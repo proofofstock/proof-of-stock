@@ -1,5 +1,5 @@
 {
-  "_finding": "Aerodrome's quote on Base is read from its own contracts (docs/simulate-buy-tz.md §3.1, outside review of #266): a Quoter is used only while its factory() is the pinned factory; a pool whose quote reverts, stops at the price limit (input left over) or answers anything but the Quoter's four words is skipped, and only confirmed absence is no_route; the base fee comes from the block header.",
+  "_finding": "Aerodrome's quote on Base is read from its own contracts (docs/simulate-buy-tz.md §3.1, outside review of #266): a Quoter is used only while its factory() is the pinned factory; a pool whose quote reverts, stops at the price limit (input left over) or answers anything but the Quoter's four words is skipped, and only confirmed absence is no_route; the base fee comes from the block header. v2.3: the pair's pools in a factory with no confirmed Quoter make the answer venue_unconfirmed, never no_route, and the chosen pool's own mid (slot0, same block) gives the impact the fitness rule reads.",
   "target": "apps/simulate/quote-aerodrome.mjs",
   "runner": [
     "node",
@@ -26,8 +26,8 @@
     },
     {
       "name": "an unreadable answer is called no route",
-      "find": "  if (!best) return unreadable ? out({ result: 'unknown', reason: 'quote_empty', pools, routerPaired }) : out({ result: 'no_route', pools, routerPaired })",
-      "replace": "  if (!best) return out({ result: 'no_route', pools, routerPaired })",
+      "find": "    if (unreadable || unconfirmedUnreadable) return out({ result: 'unknown', reason: 'quote_empty', pools, routerPaired })",
+      "replace": "    if (unconfirmedUnreadable) return out({ result: 'unknown', reason: 'quote_empty', pools, routerPaired })",
       "expect": "FAIL a successful answer that is not the Quoter"
     },
     {
@@ -41,6 +41,42 @@
       "find": "    if (!pool) { unreadable++; return }",
       "replace": "    if (!pool) { if (poolR && poolR.success) unreadable++; return }",
       "expect": "FAIL a failed getPool read is unreadable"
+    },
+    {
+      "name": "pools in the unconfirmed factory are ignored",
+      "find": "    if (unconfirmedPools) return out({ result: 'unknown', reason: 'venue_unconfirmed', pools, routerPaired })\n",
+      "replace": "",
+      "expect": "FAIL pools only in an unconfirmed factory, no other route"
+    },
+    {
+      "name": "an unreadable getPool in the unconfirmed factory is read as absent",
+      "find": "    if (unreadable || unconfirmedUnreadable) return",
+      "replace": "    if (unreadable) return",
+      "expect": "FAIL ...an unreadable getPool there is unreadable too"
+    },
+    {
+      "name": "the pool mid is not read",
+      "find": "  if (withMid) {",
+      "replace": "  if (false) {",
+      "expect": "FAIL a drained pool: Aerodrome's line unfit"
+    },
+    {
+      "name": "the mid is read the wrong way round",
+      "find": "  const r = midRatio({ amountIn, amountOut, mid: { sqrtPriceX96, zeroForOne: low(tokenIn) < low(tokenOut) } })",
+      "replace": "  const r = midRatio({ amountIn, amountOut, mid: { sqrtPriceX96, zeroForOne: low(tokenIn) > low(tokenOut) } })",
+      "expect": "FAIL the impact against the pool mid: token0 in"
+    },
+    {
+      "name": "the pool mid is read at the height, not the quote's hash",
+      "find": "[{ to: MULTICALL3, data: encodeAggregate3([{ to: best.pool, data: '0x' + SELECTORS.slot0 }]) }, tag]",
+      "replace": "[{ to: MULTICALL3, data: encodeAggregate3([{ to: best.pool, data: '0x' + SELECTORS.slot0 }]) }, 'latest']",
+      "expect": "FAIL the Aerodrome quote and its pool mid are read at one block hash"
+    },
+    {
+      "name": "a displaced block is not read again",
+      "find": "      return retried ? out({ result: 'unknown', reason: 'rpc_unavailable' }) : again()\n    }",
+      "replace": "      return out({ result: 'unknown', reason: 'rpc_unavailable' })\n    }",
+      "expect": "FAIL a block displaced before the mid is read"
     }
   ]
 }

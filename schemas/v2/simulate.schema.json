@@ -63,7 +63,13 @@
             "slippage_bps": { "type": "integer", "minimum": 1, "maximum": 500 },
             "gas": { "type": "object", "required": ["units", "usd", "basis"], "properties": { "units": { "type": ["number", "null"] }, "usd": { "type": ["number", "null"] }, "basis": { "enum": ["pool_swap_only", "aggregator_estimate", null], "description": "pool_swap_only: the Quoter's estimate of the pool's own swap at the block's base fee, without the router and the L1 data fee, so not the whole cost of a transaction" } } },
             "route": { "$ref": "#/definitions/route" },
-            "untrusted_text": { "type": "string" }
+            "untrusted_text": { "type": "string" },
+            "fit": { "$ref": "#/definitions/fit" },
+            "unfit": { "$ref": "#/definitions/fit_fields/properties/unfit" },
+            "pool_price_impact": { "$ref": "#/definitions/fit_fields/properties/pool_price_impact" },
+                "impact_basis": { "$ref": "#/definitions/fit_fields/properties/impact_basis" },
+            "sell_back_share": { "$ref": "#/definitions/fit_fields/properties/sell_back_share" },
+            "fit_rule": { "type": "object", "description": "Base: the thresholds a quote is held to before it is the price", "required": ["max_pool_impact", "min_sell_back_share", "max_divergence"], "properties": { "max_pool_impact": { "type": "number" }, "min_sell_back_share": { "type": "number" }, "max_divergence": { "type": "number" } } }
           }
         }
       ]
@@ -127,11 +133,40 @@
         {
           "type": "object",
           "properties": {
-            "aerodrome": { "type": "object", "required": ["link"], "properties": { "link": { "type": ["string", "null"] } } },
+            "aerodrome": {
+              "type": "object",
+              "required": ["link"],
+              "description": "the Aerodrome link, and, when Aerodrome's quote is not the primary, its line: the same fields as the kyberswap line",
+              "properties": {
+                "link": { "type": ["string", "null"] },
+                "result": { "$ref": "#/definitions/quote_result" },
+                "reason": { "$ref": "#/definitions/quote_reason" },
+                "quoted_at": { "type": ["string", "null"] },
+                "cached": { "type": "boolean" },
+                "tokens_out": { "type": ["number", "null"] },
+                "tokens_out_base_units": { "type": ["string", "null"] },
+                "effective_price_usd": { "type": ["number", "null"] },
+                "more_than_primary": { "type": ["boolean", "null"] },
+                "same_route": { "type": "boolean" },
+                "gas": { "type": "object" },
+                "route": { "$ref": "#/definitions/route" },
+                "untrusted_text": { "type": "string" },
+                "fit": { "$ref": "#/definitions/fit" },
+                "unfit": { "$ref": "#/definitions/fit_fields/properties/unfit" },
+                "pool_price_impact": { "$ref": "#/definitions/fit_fields/properties/pool_price_impact" },
+                "impact_basis": { "$ref": "#/definitions/fit_fields/properties/impact_basis" },
+                "sell_back_share": { "$ref": "#/definitions/fit_fields/properties/sell_back_share" }
+              }
+            },
             "kyberswap": {
               "type": "object",
               "required": ["result", "tokens_out", "effective_price_usd", "more_than_primary", "same_route"],
               "properties": {
+                "fit": { "$ref": "#/definitions/fit" },
+                "unfit": { "$ref": "#/definitions/fit_fields/properties/unfit" },
+                "pool_price_impact": { "$ref": "#/definitions/fit_fields/properties/pool_price_impact" },
+                "impact_basis": { "$ref": "#/definitions/fit_fields/properties/impact_basis" },
+                "sell_back_share": { "$ref": "#/definitions/fit_fields/properties/sell_back_share" },
                 "result": { "$ref": "#/definitions/quote_result" },
                 "reason": { "$ref": "#/definitions/quote_reason" },
                 "quoted_at": { "type": ["string", "null"] },
@@ -205,7 +240,19 @@
   },
   "definitions": {
     "quote_result": { "enum": ["ok", "no_route", "unknown"] },
-    "quote_reason": { "enum": ["aggregator_unavailable", "aggregator_busy", "quote_mismatch", "quote_empty", "quoter_mismatch", "venue_unconfirmed", "rpc_unavailable", "decimals_unavailable", "no_buy_quote", "timed_out", "venue_not_allowed_by_issuer", "wallet_not_allowed_by_issuer", "venue_unchecked"] },
+    "quote_reason": { "enum": ["aggregator_unavailable", "aggregator_busy", "quote_mismatch", "quote_empty", "quoter_mismatch", "venue_unconfirmed", "rpc_unavailable", "decimals_unavailable", "no_buy_quote", "timed_out", "venue_not_allowed_by_issuer", "wallet_not_allowed_by_issuer", "venue_unchecked", "venue_unsupported", "no_fit_quote"], "description": "venue_unconfirmed: the pair has pools only in a factory whose quoter is not confirmed; venue_unsupported: no Aerodrome pool, and the aggregator delivers from a Uniswap v4 pool; no_fit_quote: a quote was read on Base but none is fit (see unfit_reason)" },
+    "unfit_reason": { "enum": ["pool_thin", "sell_back_low", "diverges_from_aggregator", "diverges_from_aerodrome"], "description": "why a quote that was read is not the price (docs/simulate-buy-tz.md §3.4): pool_thin, more than fit_rule.max_pool_impact over its own pool mid; sell_back_low, its sell-back returns under fit_rule.min_sell_back_share of the input; diverges_from_*, more than fit_rule.max_divergence below the other fit line" },
+    "fit": { "type": ["boolean", "null"], "description": "Base: whether this line passed the guards of docs/simulate-buy-tz.md §3.4; null when it has no quote" },
+    "fit_fields": {
+      "type": "object",
+      "properties": {
+        "fit": { "$ref": "#/definitions/fit" },
+        "unfit": { "type": "array", "items": { "$ref": "#/definitions/unfit_reason" }, "uniqueItems": true },
+        "pool_price_impact": { "type": ["number", "null"], "description": "the effective price over the quoted pool's own mid (slot0 at the quote's block), minus one; fee included" },
+        "impact_basis": { "enum": ["own_pool_mid", "single_pool_mid", "not_measured", null], "description": "what pool_price_impact was measured on: own_pool_mid (Aerodrome's quoted pool), single_pool_mid (KyberSwap's own output, its whole route being that one pool), not_measured (a route across pools: judged by its sell-back and the divergence only)" },
+        "sell_back_share": { "type": ["number", "null"], "minimum": 0, "description": "this line's sell-back of the tokens over the input; null when not read" }
+      }
+    },
     "route": {
       "oneOf": [
         { "type": "null" },

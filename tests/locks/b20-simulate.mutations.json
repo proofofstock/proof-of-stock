@@ -56,14 +56,14 @@
     },
     {
       "name": "a wallet refused as sender still gets a sell-back",
-      "find": "      : issuerPolicy && issuerPolicy.send === false ? Promise.resolve({ result: 'unknown', reason: 'wallet_not_allowed_by_issuer', source: C.primary, quotedAt: null })\n",
+      "find": "      : issuerPolicy && issuerPolicy.send === false ? Promise.resolve({ result: 'unknown', reason: 'wallet_not_allowed_by_issuer', source, quotedAt: null })\n",
       "replace": "",
       "expect": "FAIL a wallet the sender policy refuses"
     },
     {
       "name": "the sell-back checks the buy pool",
       "find": "{ address: sb.pool, scopes: ['receiver'] }",
-      "replace": "{ address: quote.pool, scopes: ['receiver'] }",
+      "replace": "{ address: q.pool, scopes: ['receiver'] }",
       "expect": "FAIL the sell-back through another pool, that pool refused as a receiver"
     },
     {

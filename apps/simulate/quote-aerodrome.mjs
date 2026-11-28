@@ -6,7 +6,11 @@
 //   README ("Gauges V3 Deployment" and the deployments before it) publishes them. We quote only through a factory whose
 //   pair is pinned below, and every quote first asks the Quoter's and the Router's `factory()` in the same batch: a pair
 //   that does not answer its own factory is off (`quoter_mismatch`), never guessed. A factory the recorder reads with
-//   no confirmed Quoter gets no quote and is named (`venue_unconfirmed`).
+//   no confirmed Quoter gets no quote, and when the token's pools sit only there the answer says so
+//   (`venue_unconfirmed`): its getPool is asked in the same batch, so such a token is never called `no_route`.
+// ⚠ THE POOL'S OWN MID, BESIDE THE QUOTE (v2.3). The chosen pool's slot0 is read at the same block, and the quote's
+//   effective price is compared with that pool's own mid price: a drained one-sided pool answers a real but tiny
+//   amount, and this impact is what tells the orchestration it is not a price to answer with (simulate.mjs fitOf).
 // ⚠ A REVERT IS A SKIP, NEVER A ZERO. The Quoter reverts for a tick spacing with no pool, or a pool it cannot route the
 //   size through; that pool is skipped and counted. Only a decoded amount above zero is a quote.
 // ⚠ ONE POOL, ONE HOP. The answer is the best single-pool quote for the exact size; a split across pools or a route
@@ -17,6 +21,7 @@
 // book does not keep a pool's tick spacing, so the book is not read here; the factory's getPool names each pool.
 
 import { keccak256 } from '../../evm/core/stocks/evm-tx.mjs'
+import { midRatio, impactOfRatio } from '../../evm/core/stocks/simulate.mjs'
 import { ONCHAIN, MULTICALL3, encodeAggregate3, decodeAggregate3Result, args as abi } from '../../scripts/stocks/onchain-pools.mjs'
 
 const sel = (sig) => keccak256(Buffer.from(sig, 'utf8')).subarray(0, 4).toString('hex')
@@ -25,6 +30,7 @@ export const SELECTORS = Object.freeze({
   exactInputSingle: sel('exactInputSingle((address,address,int24,address,uint256,uint256,uint256,uint160))'),
   factory: sel('factory()'),
   getPool: sel('getPool(address,address,int24)'),
+  slot0: sel('slot0()'),
 })
 
 /**
@@ -35,7 +41,15 @@ export const SELECTORS = Object.freeze({
 export const SLIPSTREAM = Object.freeze([
   Object.freeze({ factory: '0xf8f2eb4940cfe7d13603dddd87f123820fc061ef', quoter: '0x514c8b5f54112481e28028f1166bd78501089259', router: '0x698cb2b6dd822994581fea6ea4fc755d1363a92f', source: 'slipstream README, Gauges V3 Deployment, read 27.11.2026' }),
 ])
-/** The recorder's other Base Slipstream factory (dexId `aero`): no Quoter is confirmed for it, so it is not quoted. */
+/**
+ * The recorder's other Base Slipstream factory (dexId `aero`): no Quoter is confirmed for it, so it is not quoted.
+ * Checked 28.11.2026 by eth_call: none of the Quoters, MixedQuoters, SwapRouters or position managers that
+ * aerodrome-finance/slipstream's README lists (Initial, Gauge Caps and Gauges V3 deployments) answers this factory from
+ * `factory()`; each answers its own deployment's factory. BaseScan's verified source names it CLFactory with the public
+ * tag "Dromos: CL Factory", and the position manager in its constructor answers it from `factory()`: a Slipstream fork
+ * with no published Quoter and SwapRouter pair, not one of Aerodrome's deployments. Its pools are asked for (getPool) so
+ * that a token trading only there is said as `venue_unconfirmed`, never as `no_route`.
+ */
 export const UNCONFIRMED_FACTORIES = Object.freeze(['0x9cb220581b91b0c83223012fe69688b92ad07a76'])
 export const BASE_USDC = '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913'
 export const BASE_WETH = '0x4200000000000000000000000000000000000006'
@@ -101,7 +115,7 @@ const QTY = /^0x[0-9a-fA-F]{1,64}$/
  * the price limit. A pool that answered with something that is not the Quoter's four words, or with a zero, makes the
  * answer `unknown` (quote_empty) when nothing else answered: an unreadable reply is not an empty market.
  */
-export async function aerodromeQuote ({ fetchImpl, rpcUrl, tokenIn, tokenOut, amountIn, now = Date.now, withGasPrice = true, deployment = SLIPSTREAM[0] }) {
+export async function aerodromeQuote ({ fetchImpl, rpcUrl, tokenIn, tokenOut, amountIn, now = Date.now, withGasPrice = true, withMid = withGasPrice, deployment = SLIPSTREAM[0], unconfirmed = UNCONFIRMED_FACTORIES, retried = false }) {
   const out = (o) => ({ source: 'aerodrome', quotedAt: now(), unconfirmed_factories: [...UNCONFIRMED_FACTORIES], ...o })
   const spacings = spacingsOf(deployment.factory)
   if (!spacings.length) return out({ result: 'unknown', reason: 'venue_unconfirmed' })
@@ -116,17 +130,26 @@ export async function aerodromeQuote ({ fetchImpl, rpcUrl, tokenIn, tokenOut, am
     calls.push({ to: deployment.factory, data: '0x' + SELECTORS.getPool + abi.addr(tokenIn) + abi.addr(tokenOut) + abi.int(ts) })
     calls.push({ to: deployment.quoter, data: encodeQuote({ tokenIn, tokenOut, amountIn, tickSpacing: ts }) })
   }
-  let res, block, baseFee
-  try {
+  // The factories with no confirmed Quoter: only whether the pair has a pool there, at each of their tick spacings.
+  const elsewhereAt = calls.length
+  const elsewhere = unconfirmed.flatMap((f) => spacingsOf(f).map((ts) => ({ to: low(f), data: '0x' + SELECTORS.getPool + abi.addr(tokenIn) + abi.addr(tokenOut) + abi.int(ts) })))
+  calls.push(...elsewhere)
+  // One block for the whole quote: the head's hash, and every read pinned to it with requireCanonical (EIP-1898), the
+  // pool's mid included, so a block replaced between two reads can never pair one block's quote with another's mid. A
+  // hash the node no longer holds as canonical is retried once from a fresh head; twice is rpc_unavailable.
+  let res, tag, baseFee
+  const readHead = async () => {
     // The base fee from the block header, never from BASEFEE inside a fee-less eth_call (a node may report zero there).
     const head = await rpc(fetchImpl, rpcUrl, 'eth_getBlockByNumber', ['latest', false])
-    if (!head || !QTY.test(String(head.number))) return out({ result: 'unknown', reason: 'rpc_unavailable' })
-    block = String(head.number)
+    if (!head || !QTY.test(String(head.number)) || !/^0x[0-9a-fA-F]{64}$/.test(String(head.hash))) throw new Error('no head')
+    tag = { blockHash: String(head.hash).toLowerCase(), requireCanonical: true }
     baseFee = QTY.test(String(head.baseFeePerGas)) ? BigInt(head.baseFeePerGas) : null
-    const raw = await rpc(fetchImpl, rpcUrl, 'eth_call', [{ to: MULTICALL3, data: encodeAggregate3(calls) }, block])
-    if (typeof raw !== 'string' || !/^0x([0-9a-fA-F]{2})*$/.test(raw)) return out({ result: 'unknown', reason: 'rpc_unavailable' })
-    res = decodeAggregate3Result(raw)
-  } catch (_) { return out({ result: 'unknown', reason: 'rpc_unavailable' }) }
+    const raw = await rpc(fetchImpl, rpcUrl, 'eth_call', [{ to: MULTICALL3, data: encodeAggregate3(calls) }, tag])
+    if (typeof raw !== 'string' || !/^0x([0-9a-fA-F]{2})*$/.test(raw)) throw new Error('unreadable')
+    return decodeAggregate3Result(raw)
+  }
+  const again = () => aerodromeQuote({ fetchImpl, rpcUrl, tokenIn, tokenOut, amountIn, now, withGasPrice, withMid, deployment, unconfirmed, retried: true })
+  try { res = await readHead() } catch (_) { return retried ? out({ result: 'unknown', reason: 'rpc_unavailable' }) : again() }
   if (res.length !== calls.length || res.some((r) => !r || !/^0x([0-9a-fA-F]{2})*$/.test(String(r.data)))) return out({ result: 'unknown', reason: 'rpc_unavailable' })
   const addrOf = (r) => (r && r.success && HEX_WORDS(r.data, 1) && /^0x0{24}/.test(r.data) ? '0x' + r.data.slice(26).toLowerCase() : null)
   // The pairing, read in the same batch as the quote: a Quoter that names another factory quotes another venue.
@@ -149,8 +172,32 @@ export async function aerodromeQuote ({ fetchImpl, rpcUrl, tokenIn, tokenOut, am
     if (hitLimit(tokenIn, tokenOut, sqrtAfter)) { partial++; return }
     if (!best || amountOut > best.amountOut) best = { amountOut, gas, ts, pool }
   })
-  const pools = { quoted, reverted, partial, unreadable }
-  if (!best) return unreadable ? out({ result: 'unknown', reason: 'quote_empty', pools, routerPaired }) : out({ result: 'no_route', pools, routerPaired })
+  // The pools in a factory we cannot quote: counted, and when they are all the token has, the answer says so.
+  let unconfirmedPools = 0, unconfirmedUnreadable = 0
+  elsewhere.forEach((_, i) => { const p = addrOf(res[elsewhereAt + i]); if (!p) unconfirmedUnreadable++; else if (!/^0x0{40}$/.test(p)) unconfirmedPools++ })
+  const pools = { quoted, reverted, partial, unreadable, unconfirmed: unconfirmedPools }
+  if (!best) {
+    if (unreadable || unconfirmedUnreadable) return out({ result: 'unknown', reason: 'quote_empty', pools, routerPaired })
+    // A pool exists, but in a factory whose Quoter is not confirmed: not quoted, and not "no route" either.
+    if (unconfirmedPools) return out({ result: 'unknown', reason: 'venue_unconfirmed', pools, routerPaired })
+    return out({ result: 'no_route', pools, routerPaired })
+  }
+  // The chosen pool's own mid at the same block hash: slot0's sqrtPriceX96, through Multicall3 so that a pool whose
+  // slot0 reverts leaves the mid unread (not judged) while a displaced block is retried. A block the node no longer
+  // holds as canonical here makes the whole quote be read again, once, from a fresh head.
+  let mid = null
+  if (withMid) {
+    const midAt = async () => {
+      const raw = await rpc(fetchImpl, rpcUrl, 'eth_call', [{ to: MULTICALL3, data: encodeAggregate3([{ to: best.pool, data: '0x' + SELECTORS.slot0 }]) }, tag])
+      const r = decodeAggregate3Result(raw)[0]
+      const sqrt = r && r.success && /^0x[0-9a-fA-F]{64,}$/.test(String(r.data)) ? UINT(String(r.data).slice(2), 0) : 0n
+      return sqrt > MIN_SQRT_RATIO && sqrt < MAX_SQRT_RATIO ? { sqrtPriceX96: sqrt.toString(), zeroForOne: low(tokenIn) < low(tokenOut), block_hash: tag.blockHash } : null
+    }
+    try { mid = await midAt() } catch (_) {
+      return retried ? out({ result: 'unknown', reason: 'rpc_unavailable' }) : again()
+    }
+  }
+  const poolImpact = mid ? impactVsMid({ tokenIn, tokenOut, amountIn: BigInt(amountIn), amountOut: best.amountOut, sqrtPriceX96: BigInt(mid.sqrtPriceX96) }) : null
   let gasUsd = null
   if (withGasPrice && baseFee != null && baseFee > 0n) {
     const eth = spacings.map((_, i) => res[ethAt + i]).filter((r) => r && r.success && HEX_WORDS(r.data, 4) && !hitLimit(BASE_WETH, BASE_USDC, UINT(r.data.slice(2), 1))).map((r) => UINT(r.data.slice(2), 0)).reduce((m, x) => (x > m ? x : m), 0n)
@@ -162,6 +209,17 @@ export async function aerodromeQuote ({ fetchImpl, rpcUrl, tokenIn, tokenOut, am
     // The Quoter's estimate covers the pool's own swap: not the router, not the L1 data fee. Said so in the answer.
     gasBasis: 'pool_swap_only',
     route: { kind: 'single_pool', pools: [`aerodrome-cl-${best.ts}`], hops: 1, tick_spacing: best.ts, pool: best.pool },
-    pool: best.pool, tickSpacing: best.ts, deployment, routerPaired, pools,
+    pool: best.pool, tickSpacing: best.ts, deployment, routerPaired, pools, poolImpact, mid, block_hash: tag.blockHash,
   })
+}
+
+/**
+ * The quote's effective price against the pool's own mid, minus one: what the mid would give for `amountIn` (the price
+ * sqrtPriceX96^2 / 2^192 is token1 per token0, in base units; token0 is the lower address) over what the quote gives.
+ * Above zero is paying more than the mid; the pool's fee is in it. Null when the mid is not a price (zero, or past
+ * Slipstream's bounds).
+ */
+export function impactVsMid ({ tokenIn, tokenOut, amountIn, amountOut, sqrtPriceX96 }) {
+  const r = midRatio({ amountIn, amountOut, mid: { sqrtPriceX96, zeroForOne: low(tokenIn) < low(tokenOut) } })
+  return r ? impactOfRatio(r) : null
 }

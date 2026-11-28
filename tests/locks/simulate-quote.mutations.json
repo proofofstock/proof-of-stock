@@ -67,9 +67,9 @@
       "expect": "FAIL a missing gasUsd stays null"
     },
     {
-      "name": "a swap build without executor data is run",
-      "find": "  if (desc.entry === 'swap' && !(BigInt(desc.executorBytes) > 0n)) return { ok: false, reason: 'build_unverified', to: low(tx.routerAddress) }\n",
-      "replace": "",
+      "name": "a swap build without executor data is run (both guards that need it removed)",
+      "find": "  if (desc.entry === 'swap' && !(BigInt(desc.executorBytes) > 0n)) return { ok: false, reason: 'build_unverified', to: low(tx.routerAddress) }\n  // The swap built must be the route quoted (v2.3). Its input goes only to a pool of that route or to the executor the\n  // same call names (a live build sends it to the executor, 28.11), and every pool of the quoted route is named in the\n  // executor's own data, where the path it runs is written. A build that sends the input elsewhere, or whose path does\n  // not name the quoted pools, is not run. (Read 28.11 against live builds on Base: each named its route's pools there.)\n  const pools = [...new Set((Array.isArray(routePools) ? routePools : []).map(low))]\n  const exe = String(desc.executorData || '')\n  const receiversOk = desc.srcReceivers.length > 0 && desc.srcReceivers.every((r) => pools.includes(low(r)) || low(r) === low(desc.callTarget))\n  const pathOk = pools.length > 0 && pools.every((p) => /^0x([0-9a-f]{40}|[0-9a-f]{64})$/.test(p) && exe.includes(p.slice(2)))\n",
+      "replace": "  // The swap built must be the route quoted (v2.3). Its input goes only to a pool of that route or to the executor the\n  // same call names (a live build sends it to the executor, 28.11), and every pool of the quoted route is named in the\n  // executor's own data, where the path it runs is written. A build that sends the input elsewhere, or whose path does\n  // not name the quoted pools, is not run. (Read 28.11 against live builds on Base: each named its route's pools there.)\n  const pools = [...new Set((Array.isArray(routePools) ? routePools : []).map(low))]\n  const exe = String(desc.executorData || '')\n  const receiversOk = desc.srcReceivers.length > 0 && desc.srcReceivers.every((r) => pools.includes(low(r)) || low(r) === low(desc.callTarget))\n  const pathOk = true\n",
       "expect": "FAIL a swap build with no executor data"
     },
     {

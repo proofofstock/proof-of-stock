@@ -66,6 +66,37 @@ export function routeProblem (rs, tokenIn, tokenOut, amountIn) {
 }
 
 /**
+ * The route's own outputs held to the summary's: the paths' last hops must each name a base-unit amount out, and their
+ * sum must be the summary's amountOut, less an explicit fee the summary itself declares on the output
+ * (`extraFee.chargeFeeBy: "currency_out"`, an amount or, with `isInBps`, basis points of the sum, rounded either way by
+ * one unit). Anything else is a summary whose price its own route contradicts: null when they agree, else the reason.
+ */
+export function outputProblem (rs) {
+  if (!isUnits(rs.amountOut)) return 'quote_mismatch'
+  let sum = 0n
+  for (const p of rs.route) {
+    const last = p[p.length - 1]
+    if (!isUnits(last.amountOut)) return 'quote_mismatch'
+    sum += BigInt(last.amountOut)
+  }
+  const out = BigInt(rs.amountOut)
+  if (sum === out) return null
+  const f = rs.extraFee && typeof rs.extraFee === 'object' ? rs.extraFee : null
+  if (!f || f.chargeFeeBy !== 'currency_out' || !isUnits(String(f.feeAmount ?? ''))) return 'quote_mismatch'
+  const fee = f.isInBps ? (sum * BigInt(f.feeAmount)) / 10_000n : BigInt(f.feeAmount)
+  const d = sum - fee - out
+  return d >= -1n && d <= 1n ? null : 'quote_mismatch'
+}
+
+/** The one pool a whole route goes through, every path a single hop in it; null for any other route. */
+export function singlePoolOf (rs) {
+  const swaps = rs.route.flat()
+  if (!rs.route.every((p) => p.length === 1)) return null
+  const pools = [...new Set(swaps.map((s) => low(s.pool)))]
+  return pools.length === 1 && ADDRESS.test(pools[0]) ? pools[0] : null
+}
+
+/**
  * One quote: { result: 'ok', source, amountOut, amountIn, gasUnits, gasUsd, route: { kind, pools, hops }, poolAddresses,
  * deliveringPool, routeSummary, quotedAt } or { result: 'no_route' | 'unknown', reason }.
  */
@@ -85,7 +116,8 @@ export async function kyberQuote ({ fetchImpl, chain, tokenIn, tokenOut, amountI
   if (!isUnits(rs.amountIn) || rs.amountIn !== String(amountIn)) return { result: 'unknown', reason: 'quote_mismatch', source: 'kyberswap', quotedAt: at }
   if (!isUnits(rs.amountOut) || !(BigInt(rs.amountOut) > 0n)) return { result: 'unknown', reason: 'quote_empty', source: 'kyberswap', quotedAt: at }
   // ...and so is a summary whose route ends in another token than the one it names.
-  const bad = routeProblem(rs, tokenIn, tokenOut, amountIn)
+  // ...and so is one whose route's own outputs do not add up to the amount it names (v2.3).
+  const bad = routeProblem(rs, tokenIn, tokenOut, amountIn) || outputProblem(rs)
   if (bad) return { result: 'unknown', reason: bad, source: 'kyberswap', quotedAt: at }
   const swaps = rs.route.flat()
   const pools = [...new Set(swaps.map((s) => labelOf(s.exchange)))]
@@ -101,12 +133,18 @@ export async function kyberQuote ({ fetchImpl, chain, tokenIn, tokenOut, amountI
   const isV4 = (s) => /^0x[0-9a-f]{64}$/.test(low(s.pool)) && /v4/i.test(String(s.exchange || ''))
   const deliveringV4 = delivering_.some(isV4)
   const deliveringOpaque = delivering_.some((s) => !ADDRESS.test(low(s.pool)) && !isV4(s))
+  // The other end, for a sell-back: every pool that takes tokenIn in (the receiver of that transfer), the v4
+  // PoolManager when such a hop is a v4 pool, and whether one of them cannot be named.
+  const receiving_ = swaps.filter((s) => low(s.tokenIn) === low(tokenIn))
+  const receivingPools = [...new Set(receiving_.filter((s) => ADDRESS.test(low(s.pool))).map((s) => low(s.pool)))]
+  const receivingV4 = receiving_.some(isV4)
+  const receivingOpaque = receiving_.some((s) => !ADDRESS.test(low(s.pool)) && !isV4(s))
   const gas = numOrNull(rs.gas), gasUsd = numOrNull(rs.gasUsd)
   return {
     result: 'ok', source: 'kyberswap', amountIn: rs.amountIn, amountOut: rs.amountOut, quotedAt: at,
     gasUnits: gas != null && gas > 0 ? gas : null, gasUsd, gasBasis: 'aggregator_estimate',
     route: { kind: 'aggregator', pools, hops: Math.max(...rs.route.map((x) => x.length)), splits: rs.route.length },
-    poolAddresses, deliveringPool: delivering ? low(delivering.pool) : null, deliveringPools, deliveringV4, deliveringOpaque, routeSummary: rs,
+    poolAddresses, deliveringPool: delivering ? low(delivering.pool) : null, deliveringPools, deliveringV4, deliveringOpaque, receivingPools, receivingV4, receivingOpaque, singlePool: singlePoolOf(rs), routePools: [...new Set(swaps.map((s) => low(s.pool)))], routeSummary: rs,
   }
 }
 
@@ -133,21 +171,22 @@ export function decodeKyberSwap (data) {
   const addr = (i) => { const x = w(i); if (x >> 160n) throw new Error('not an address'); return '0x' + x.toString(16).padStart(40, '0') }
   const arr = (i, kind) => { const n = Number(w(i)); if (n > 64) throw new Error('too long'); return Array.from({ length: n }, (_, k) => (kind === 'addr' ? addr(i + 1 + k) : w(i + 1 + k).toString())) }
   try {
-    let d, entry, executorBytes
-    if (h.startsWith(ROUTER_SELECTORS.swap)) { const t = at(w(0)); d = t + at(w(t + 3)); executorBytes = w(t + at(w(t + 2))); entry = 'swap' }
-    else if (h.startsWith(ROUTER_SELECTORS.swapSimpleMode)) { d = at(w(1)); executorBytes = w(at(w(2))); entry = 'swapSimpleMode' }
+    let d, entry, executorBytes, callTarget, dataAt
+    if (h.startsWith(ROUTER_SELECTORS.swap)) { const t = at(w(0)); d = t + at(w(t + 3)); dataAt = t + at(w(t + 2)); executorBytes = w(dataAt); callTarget = addr(t); entry = 'swap' }
+    else if (h.startsWith(ROUTER_SELECTORS.swapSimpleMode)) { d = at(w(1)); dataAt = at(w(2)); executorBytes = w(dataAt); callTarget = addr(0); entry = 'swapSimpleMode' }
     else return null
-    return { entry, srcToken: addr(d), dstToken: addr(d + 1), srcReceivers: arr(d + at(w(d + 2)), 'addr'), srcAmounts: arr(d + at(w(d + 3))), dstReceiver: addr(d + 6), amount: w(d + 7).toString(), minReturnAmount: w(d + 8).toString(), flags: w(d + 9).toString(), executorBytes: executorBytes.toString() }
+    return { entry, srcToken: addr(d), dstToken: addr(d + 1), srcReceivers: arr(d + at(w(d + 2)), 'addr'), srcAmounts: arr(d + at(w(d + 3))), dstReceiver: addr(d + 6), amount: w(d + 7).toString(), minReturnAmount: w(d + 8).toString(), flags: w(d + 9).toString(), executorBytes: executorBytes.toString(), callTarget, executorData: executorBytes > BigInt(body.length) ? null : body.slice((dataAt + 1) * 64, (dataAt + 1) * 64 + Number(executorBytes) * 2) }
   } catch (_) { return null }
 }
 
 /**
  * The swap KyberSwap builds for `wallet` from a quote's routeSummary, decoded and held to what was asked: { ok: true,
  * to, data, payTo, desc } or { ok: false, reason }. `build_unverified` is a call we cannot decode (another entry point);
- * `build_mismatch` one that sells another token, buys another, pays someone else or spends another amount. Neither is
+ * `build_mismatch` one that sells another token, buys another, pays someone else or spends another amount; a build whose
+ * input goes to a receiver outside the quoted route's pools (`routePools`) is `build_unverified` too. Neither is
  * run. The router it names is checked against the allowlist by the simulator.
  */
-export async function kyberBuild ({ fetchImpl, chain, routeSummary, wallet, slippageBps, tokenIn, tokenOut, amountIn, deadline = null }) {
+export async function kyberBuild ({ fetchImpl, chain, routeSummary, wallet, slippageBps, tokenIn, tokenOut, amountIn, deadline = null, routePools = null }) {
   const p = CHAIN_PATH[chain]
   if (!p || !routeSummary) return { ok: false, reason: 'build_failed' }
   const r = await getJson(fetchImpl, `${KYBER_API}/${p}/api/v1/route/build`, { method: 'POST', headers: headers({ 'content-type': 'application/json' }), body: JSON.stringify({ routeSummary, sender: wallet, recipient: wallet, slippageTolerance: slippageBps, ...(Number.isFinite(deadline) ? { deadline } : {}) }) })
@@ -164,6 +203,15 @@ export async function kyberBuild ({ fetchImpl, chain, routeSummary, wallet, slip
   const partialFill = (BigInt(desc.flags) & PARTIAL_FILL) !== 0n
   if (desc.srcToken !== low(tokenIn) || desc.dstToken !== low(tokenOut) || !paysWallet || desc.amount !== String(amountIn) || partialFill || !(BigInt(desc.minReturnAmount) > 0n)) return { ok: false, reason: 'build_mismatch', to: low(tx.routerAddress) }
   if (desc.entry === 'swap' && !(BigInt(desc.executorBytes) > 0n)) return { ok: false, reason: 'build_unverified', to: low(tx.routerAddress) }
+  // The swap built must be the route quoted (v2.3). Its input goes only to a pool of that route or to the executor the
+  // same call names (a live build sends it to the executor, 28.11), and every pool of the quoted route is named in the
+  // executor's own data, where the path it runs is written. A build that sends the input elsewhere, or whose path does
+  // not name the quoted pools, is not run. (Read 28.11 against live builds on Base: each named its route's pools there.)
+  const pools = [...new Set((Array.isArray(routePools) ? routePools : []).map(low))]
+  const exe = String(desc.executorData || '')
+  const receiversOk = desc.srcReceivers.length > 0 && desc.srcReceivers.every((r) => pools.includes(low(r)) || low(r) === low(desc.callTarget))
+  const pathOk = pools.length > 0 && pools.every((p) => /^0x([0-9a-f]{40}|[0-9a-f]{64})$/.test(p) && exe.includes(p.slice(2)))
+  if (!receiversOk || !pathOk) return { ok: false, reason: 'build_unverified', to: low(tx.routerAddress) }
   return { ok: true, to: low(tx.routerAddress), data: String(tx.data).toLowerCase(), payTo: desc.srcReceivers[0] || null, desc, deadline: Number.isFinite(deadline) ? deadline : null }
 }
 

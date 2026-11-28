@@ -12,6 +12,14 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
 
 ## [Unreleased]
 
+### Fixed
+- **`simulate_buy` on Base answers with a fit quote, never with a drained pool's.** Both Aerodrome's single pool and KyberSwap are read; a quote more than 5% over its own pool's mid, whose sell-back returns under half the input, or more than 2% below the other fit line, is not the price (docs/simulate-buy-tz.md §3.4). Aerodrome stays the primary while it is fit; otherwise KyberSwap is, with `quote.source: "kyberswap"` and the lead saying that Aerodrome's pool would give far less. None fit is `checked`, `quote.reason: "no_fit_quote"`. With a wallet, the dry run follows the primary (KyberSwap's build when it is the primary).
+- **The guards are held to the numbers they read.** KyberSwap's impact is its own output against the mid of the one pool its whole route uses, never Aerodrome's; another route is `impact_basis: "not_measured"`. The 5% cutoff is exact (exactly 5% passes). Aerodrome's quote and its pool mid are read at one canonical block hash, retried once if displaced. A KyberSwap summary its own route's outputs contradict is `quote_mismatch`, and a build that is not the quoted route (its input sent to anyone but the route's pools or the executor the call names, or an executor path that does not name every quoted pool) is `build_unverified`, never run.
+- **A token whose pools sit only in the unconfirmed Slipstream factory, or only on Uniswap v4, is no longer `no_route`** on Base: its Aerodrome line is `venue_unconfirmed` or `venue_unsupported`, and KyberSwap's quote is the answer.
+
+### Added
+- `schemas/v2/simulate.schema.json`: `quote.fit`, `unfit`, `pool_price_impact`, `sell_back_share`, `fit_rule`; the same fit fields on the `venues` lines; `venues.aerodrome` carries its full line when it is not the price; quote reasons `no_fit_quote` and `venue_unsupported`.
+
 ## [0.10.1] - 2026-11-28
 
 The site moves to proofofstock.com; proofofstock.xyz keeps answering every machine path, forever.

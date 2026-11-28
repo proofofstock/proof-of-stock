@@ -1,0 +1,34 @@
+{
+  "_finding": "KyberSwap's answer is held to itself and to the swap it builds (review of #282): a summary whose route's own final outputs do not add up to its amountOut, less a fee it declares on the output, is quote_mismatch and never priced; a build whose input goes to a receiver outside the quoted route's pools is build_unverified and never run.",
+  "target": "apps/simulate/quote-kyberswap.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-simulate.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the route's outputs are not reconciled",
+      "find": "routeProblem(rs, tokenIn, tokenOut, amountIn) || outputProblem(rs)",
+      "replace": "routeProblem(rs, tokenIn, tokenOut, amountIn)",
+      "expect": "FAIL a KyberSwap summary its own route contradicts"
+    },
+    {
+      "name": "a declared output fee is not allowed for",
+      "find": "  const d = sum - fee - out",
+      "replace": "  const d = sum - out",
+      "expect": "FAIL ...an explicit fee on the output the summary declares is allowed"
+    },
+    {
+      "name": "the build may send the input to any receiver",
+      "find": "desc.srcReceivers.every((r) => pools.includes(low(r)) || low(r) === low(desc.callTarget))",
+      "replace": "true",
+      "expect": "FAIL a build whose input goes to a pool outside the quoted route"
+    },
+    {
+      "name": "the build's path is not held to the quoted pools",
+      "find": "  const pathOk = pools.length > 0 && pools.every((p) => /^0x([0-9a-f]{40}|[0-9a-f]{64})$/.test(p) && exe.includes(p.slice(2)))",
+      "replace": "  const pathOk = true",
+      "expect": "FAIL ...on Base too, with KyberSwap the primary: a build whose path names"
+    }
+  ]
+}

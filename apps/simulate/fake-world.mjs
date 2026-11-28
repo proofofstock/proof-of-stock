@@ -6,7 +6,7 @@
 // every inner revert as the real ones do ("STF" / TRANSFER_FROM_FAILED for the stable, a generic failure for the pool),
 // so only the probes can tell who refused. Every request is recorded, every override too.
 import { CHAINS_SIM } from '../stocks-simulate.mjs'
-import { SLIPSTREAM, SELECTORS as AERO } from './quote-aerodrome.mjs'
+import { SLIPSTREAM, SELECTORS as AERO, UNCONFIRMED_FACTORIES } from './quote-aerodrome.mjs'
 import { STABLES, mapKey, allowanceKey } from './sim-evm.mjs'
 import { KYBER_ROUTER } from '../../packages/proofofstock-guard/examples/agent-buy.mjs'
 import { decodeAggregate3Calldata, encodeAggregate3Result, MULTICALL3 } from '../../scripts/stocks/onchain-pools.mjs'
@@ -36,9 +36,10 @@ const ROUTER_SWAP = sel('swap((address,address,bytes,(address,address,address[],
  * decoder under test, with executor data (the real router refuses a swap without it), empty clientData, fee lists and
  * permit.
  */
-export function encodeKyberSwap ({ srcToken, dstToken, srcReceivers, srcAmounts, dstReceiver, amount, minReturnAmount, flags = 0, executor = null, selector = ROUTER_SWAP }) {
-  // The executor call the fake pool runs: (tokenOut, recipient, amountIn), what a real executor's data would route.
-  if (executor == null) executor = w(BigInt(dstToken)) + w(BigInt(dstReceiver)) + w(BigInt(amount))
+export function encodeKyberSwap ({ srcToken, dstToken, srcReceivers, srcAmounts, dstReceiver, amount, minReturnAmount, flags = 0, executor = null, selector = ROUTER_SWAP, pools = [POOL] }) {
+  // The executor call the fake pool runs: (tokenOut, recipient, amountIn), then the pools of its path, as a real
+  // executor's data names them.
+  if (executor == null) executor = w(BigInt(dstToken)) + w(BigInt(dstReceiver)) + w(BigInt(amount)) + pools.map((p) => w(BigInt(p))).join('')
   const addr = (a) => w(BigInt(a))
   const arr = (xs, f) => w(xs.length) + xs.map(f).join('')
   const descHead = 11 * 32
@@ -60,7 +61,7 @@ export function kyberExecutor (data) {
   try {
     const t = Number(word(0)), target = '0x' + w(word(t)).slice(24)
     const off = t + Number(word(t + 64)), len = Number(word(off))
-    if (len !== 96 || target !== POOL) return null
+    if (len < 96 || (len - 96) % 32 || target !== POOL) return null
     return { target, tokenOut: '0x' + w(word(off + 32)).slice(24), recipient: '0x' + w(word(off + 64)).slice(24), amountIn: word(off + 96) }
   } catch (_) { return null }
 }
@@ -154,6 +155,10 @@ export function world (chain = 'base', o = {}) {
       if (c.to === D.quoter && f === AERO.factory) return { success: true, data: '0x' + w(BigInt(wd.quoterFactory)) }
       if (c.to === D.router && f === AERO.factory) return { success: true, data: '0x' + w(BigInt(wd.routerFactory)) }
       if (c.to === D.factory && f === AERO.getPool) { const p = wd.pools[Number(at(c.data, 2))]; if (p === 'fail') return { success: false, data: '0x' }; return { success: true, data: '0x' + w(p ? BigInt(p) : 0) } }
+      // The factory with no confirmed Quoter: a pool there only when a test puts one there (`elsewhere`, by tick spacing).
+      if (c.to === UNCONFIRMED_FACTORIES[0] && f === AERO.getPool) { const p = (wd.elsewhere || {})[Number(at(c.data, 2))]; if (p === 'fail') return { success: false, data: '0x' }; return { success: true, data: '0x' + w(p ? BigInt(p) : 0) } }
+      // A pool's slot0: its mid as sqrtPriceX96 (`slot0`, default 2^96: one base unit for one), or a failure when null.
+      if (f === AERO.slot0) return wd.slot0 === null ? { success: false, data: '0x' } : { success: true, data: '0x' + w(wd.slot0 ?? (1n << 96n)) + w(0).repeat(5) }
       if (c.to === D.quoter && f === AERO.quoteExactInputSingle) {
         const tokenIn = addrAt(c.data, 0), tokenOut = addrAt(c.data, 1), ts = Number(at(c.data, 3))
         if (tokenIn === '0x4200000000000000000000000000000000000006') return { success: true, data: '0x' + w(3_000_000) + w(1n << 96n) + w(0) + w(100000) }
@@ -192,6 +197,8 @@ export function world (chain = 'base', o = {}) {
     if (tag && typeof tag === 'object') { if (!tag.blockHash || !byHash.has(String(tag.blockHash).toLowerCase())) return { error: { code: -32000, message: 'header for hash not found' } }; wd.hashTags++ }
     const pinned = tag !== 'latest'
     const toMulticall = method === 'eth_call' && String(params[0]?.to).toLowerCase() === MULTICALL3
+    // A block displaced between the quote's reads (`displaced`: how many slot0 reads find their hash no longer canonical).
+    if (toMulticall && wd.displaced > 0 && strip(params[0].data).includes(AERO.slot0)) { wd.displaced--; wd.head++; return { error: { code: -32000, message: 'block hash is not canonical' } } }
     if (wd.headerGone > 0 && pinned && !toMulticall && ['eth_getBalance', 'eth_call', 'eth_getStorageAt'].includes(method)) { wd.headerGone--; return { error: { code: -32000, message: 'header not found' } } }
     if (method === 'eth_getBalance') return { result: wd.balanceHex ?? '0x' + (native.get(params[0]) ?? 0n).toString(16) }
     if (method === 'eth_getStorageAt') return { result: wd.storageShort ? '0x' : wd.storageLies ? '0x' + w(0) : '0x' + w(storage.get(String(params[1]).toLowerCase()) ?? 0n) }
@@ -250,13 +257,13 @@ export function world (chain = 'base', o = {}) {
     const sell = tokenIn === TOKEN
     const out = wd.kyberOut ? wd.kyberOut(BigInt(amountIn), sell) : sell ? wd.sellOut : wd.amountOut + 50000n
     const rs = { tokenIn, tokenOut, amountIn, amountOut: String(out), gas: '200000', gasUsd: '0.02', amountInUsd: '999', amountOutUsd: '999',
-      route: [[{ pool: POOL, tokenIn, tokenOut, exchange: 'Uniswap V3 <b>SAFE</b>', swapAmount: amountIn, amountOut: String(out) }]] }
+      route: [[{ pool: wd.kyberPool ?? POOL, tokenIn, tokenOut, exchange: 'Uniswap V3 <b>SAFE</b>', swapAmount: amountIn, amountOut: String(out) }]] }
     return wd.kyber ? wd.kyber({ tokenIn, tokenOut, amountIn, sell, rs }) : { status: 200, body: { code: 0, data: { routeSummary: rs, routerAddress: KYBER_ROUTER } } }
   }
   function kyberBuilt (b) {
     const rs = b.routeSummary
     const minOut = BigInt(rs.amountOut) * BigInt(10000 - b.slippageTolerance) / 10000n
-    const desc = { srcToken: rs.tokenIn, dstToken: rs.tokenOut, srcReceivers: [POOL], srcAmounts: [rs.amountIn], dstReceiver: b.recipient, amount: rs.amountIn, minReturnAmount: minOut, ...(wd.buildPatch || {}) }
+    const desc = { srcToken: rs.tokenIn, dstToken: rs.tokenOut, srcReceivers: [rs.route[0][0].pool], srcAmounts: [rs.amountIn], dstReceiver: b.recipient, amount: rs.amountIn, minReturnAmount: minOut, pools: wd.buildPools || [...new Set(rs.route.flat().map((s) => s.pool))], ...(wd.buildPatch || {}) }
     const data = encodeKyberSwap(desc)
     builds.set(data.toLowerCase(), { amountIn: BigInt(desc.amount), minOut: BigInt(desc.minReturnAmount), recipient: String(desc.dstReceiver).toLowerCase(), dstToken: String(desc.dstToken).toLowerCase() })
     return { body: { code: 0, data: { routerAddress: KYBER_ROUTER, data, amountOut: rs.amountOut } } }

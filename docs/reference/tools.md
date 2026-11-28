@@ -928,7 +928,7 @@ the same answer as [`GET` / `POST /api/simulate`](./http-api.md#route-simulate).
 function [`verify_stock_tokens`](#tool-verify_stock_tokens) calls: a look-alike or a token not on the issuer's list is
 refused, with `use_instead` naming the listed contract, and **no quote is made for it at all**, so the tool cannot be
 used to find liquidity for a look-alike. For a listed token: a live quote (on Base, Aerodrome's own pools read from its
-contracts, with KyberSwap across venues as a second line; on Robinhood Chain, KyberSwap), the effective price and
+contracts, and KyberSwap across venues, the fit one of the two as the price; on Robinhood Chain, KyberSwap), the effective price and
 premium over the issuer's reference against a limit, the minimum received, gas, the sell-back, and the market session
 and the reference's age. With a public wallet address, also a dry run of that swap for that wallet by `eth_call` at one
 block. Nothing is signed or sent, and no transaction is returned.
@@ -954,6 +954,20 @@ symbol: a look-alike's symbol and name, the caller's ticker, a revert reason and
 the JSON as data, labelled. The limit is named by its source ("the limit you gave" or "the default limit"), and a
 result that rests on an override says what the wallet lacks before it says the swap did not revert.
 
+**Which quote is the price, on Base.** Both lines are read, and a line is the price only when it is fit for the size:
+its effective price at most 5% over a pool's mid (Aerodrome's single pool, read from `slot0` at the quote's own
+canonical block hash; KyberSwap measured on its own output only when its whole route is that one pool, otherwise
+`impact_basis: "not_measured"`),
+its sell-back returning at least half of the input, and, against the other fit line, at most 2% less. Aerodrome is
+the price while it is fit (the buy button opens it); otherwise a fit KyberSwap line is, with
+`quote.source: "kyberswap"`, and the lead says plainly that Aerodrome's best single pool would give far less, without
+a price of its own. A drained pool can give a real but tiny amount: it is shown in `venues.aerodrome` with
+`fit: false` and `unfit` (`pool_thin`, `sell_back_low`, `diverges_from_aggregator`), never as the answer. When a
+quote was read but none is fit, the outcome is `checked` with `quote.reason: "no_fit_quote"`. A token whose pools sit
+only in a factory with no confirmed quoter is `venue_unconfirmed`, and one that trades only on Uniswap v4 is
+`venue_unsupported`: never `no_route` while KyberSwap quotes it. With a wallet, the dry run runs the primary's own
+swap (KyberSwap's build when it is the primary).
+
 ### Input
 
 | Name | Type | Required | Constraint |
@@ -976,11 +990,11 @@ and the fields are described under [`/api/simulate`](./http-api.md#route-simulat
 | `outcome` | `refused` (the verdict stopped it; `verdict.reason` says why), `quoted` (the buy quote exists) or `checked` (the verdict passed and no quote could be made). No outcome means "go" |
 | `verdict` | the body `verify_stock_tokens` gives for the address, with `use_instead` and `list_proof` from the same registry read as the reference |
 | `amount_in` | `usd`, `asset` (USDC or USDG), `address`, `base_units`, `stable_assumed_usd: 1` |
-| `quote` | `result` (`ok`, `no_route` or `unknown` with a `reason`), `source` (`aerodrome` or `kyberswap`), `quoted_at`, `age_s`, `valid_for_s`, `cached`, `tokens_out`, `effective_price_usd`, `min_received`, `slippage_bps`, `gas`, `route`. A quote names no block: the aggregator does not say which one it quoted at |
+| `quote` | `result` (`ok`, `no_route` or `unknown` with a `reason`), `source` (`aerodrome` or `kyberswap`), `quoted_at`, `age_s`, `valid_for_s`, `cached`, `tokens_out`, `effective_price_usd`, `min_received`, `slippage_bps`, `gas`, `route`; on Base also `fit`, `unfit`, `pool_price_impact`, `sell_back_share` and `fit_rule` (the three thresholds). A quote names no block: the aggregator does not say which one it quoted at |
 | `premium` | `reference_usd`, `effective_premium` (or `null` with `premium_refused`), `mid_premium` (the passport's, at the pool's mid), `price_impact` (against the recorder's mid, or `null` with `price_impact_refused`) |
 | `premium_check` | `within` is `abs(effective_premium) <= limit`, both ways; `null` with `within_refused` for a held reference, a reference of unknown age, or no premium |
 | `sell_back` | the reverse quote for the tokens just quoted: `usd_back`, `round_trip_cost` |
-| `venues` | on Base: `aerodrome.link` (its swap page with the checked contract filled in) and `kyberswap`, the second line, with `more_than_primary` and `same_route` as facts |
+| `venues` | on Base: `aerodrome.link` (its swap page with the checked contract filled in) and the line that is not the price (`kyberswap` beside Aerodrome, or `aerodrome` beside KyberSwap; both when none is fit), with `more_than_primary`, `same_route`, `fit` and `unfit` as facts |
 | `simulation` | with a wallet only: `would_succeed`, `would_revert` (with `revert.kind`) or `unknown` (with `reason`), `head_block`, `wallet_state`, `simulated_with` |
 | `context` | `market`, `reference` (held, halted, its age), `notes`, `liquidity` (the passport's pool depth and `thin`), `transfers` (Base: the token's B20 transfer rules, `state`, `reason`, `checked_at`, `age_s`; `null` on Robinhood Chain) |
 | `not_trading_signal`, `disclaimer` | `true`, and "It is not investment advice." |

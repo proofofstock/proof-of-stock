@@ -11,6 +11,7 @@ import {
   assemble, parseInput, refusalOf, resolveTicker, minReceived, withinLimit, premiumOf, looksLikeKey, unitsOf, leadOf,
   BANNED_WORDS, withoutAllowed, DEFAULT_MAX_PREMIUM, DEFAULT_SLIPPAGE_BPS, KEY_WARNING, SIMULATE_UNITS, SIMULATE_WALLET_UNITS, QUOTE_TTL_S,
   OUTCOMES, REFUSALS, QUOTE_RESULTS, QUOTE_REASONS, PREMIUM_REFUSALS, WITHIN_REFUSALS, IMPACT_REFUSALS, SIM_RESULTS, SIM_REASONS, REVERT_KINDS, PROBES, OVERRIDES, CONTEXT_NOTES, QUOTE_SOURCES, GAS_BASES, withinExact,
+  UNFIT_REASONS, MAX_POOL_IMPACT, MAX_POOL_IMPACT_BPS, MIN_SELL_BACK_BPS, MAX_DIVERGENCE_BPS, FIT_RULE, IMPACT_BASES, fitOf, selectPrimary, midRatio, impactOver,
 } from './simulate.mjs'
 import { SLIPPAGE_BPS } from '../../../packages/proofofstock-guard/examples/agent-buy.mjs'
 import { MAX_REFERENCE_SPREAD } from './peg.mjs'
@@ -186,6 +187,7 @@ console.log('the answer and its schema')
     ['revert.probe', P.simulation.properties.revert.oneOf[1].properties.probe.enum.filter(Boolean), PROBES], ['simulated_with', P.simulation.properties.simulated_with.items.enum, OVERRIDES],
     ['context.notes', P.context.properties.notes.items.enum, CONTEXT_NOTES],
     ['quote.gas.basis', Q.gas.properties.basis.enum.filter(Boolean), GAS_BASES],
+    ['unfit', D.unfit_reason.enum, UNFIT_REASONS], ['impact_basis', D.fit_fields.properties.impact_basis.enum.filter(Boolean), IMPACT_BASES],
   ]
   for (const [k, inSchema, inCode] of pairs) check(`the ${k} enum equals the code's`, JSON.stringify(inSchema) === JSON.stringify([...inCode]), JSON.stringify(inSchema) + ' vs ' + JSON.stringify(inCode))
 }
@@ -204,6 +206,67 @@ console.log('the issuer\'s B20 rules in the answer')
   check('a wallet the receiver policy refuses: would_revert said as the chain\'s fact, and it validates', /receiver policy on Base refuses the wallet/.test(w.summary) && valid(w), JSON.stringify(valid.errors))
   check('unknown never refuses: an unknown reading is an answer with the reason said', build({ extra: { transfers: tr('unknown', 'stale') } }).outcome === 'quoted' && /could not be read \(stale\)/.test(build({ extra: { transfers: tr('unknown', 'stale') } }).summary))
   check('no reading (Robinhood Chain): context.transfers null and nothing said', build().context.transfers === null && !/transfer rules/.test(build().summary))
+}
+
+console.log('the primary on Base is the fit quote (v2.3, §3.4)')
+{
+  // Made-up numbers: $25 in (25,000,000 USDC units); a fair pool gives 0.249 TSLAc, a drained one 0.0001.
+  const IN = '25000000'
+  // The pool mid at sqrtPriceX96 = 2^96, USDC (token0) in: one base unit for one, so $25 is 25,000,000 units at the mid.
+  const MID = { sqrtPriceX96: (1n << 96n).toString(), zeroForOne: true }
+  const POOLA = '0x' + '9c'.repeat(20)
+  const aero = (o = {}) => okQuote({ amountOut: '24900000', mid: MID, pool: POOLA, ...o })
+  const kyb = (o = {}) => ({ result: 'ok', source: 'kyberswap', amountIn: IN, amountOut: '24950000', quotedAt: NOW - 1000, route: { kind: 'aggregator', pools: ['aerodrome-cl'], hops: 1 }, ...o })
+  const sell = (out) => ({ result: 'ok', amountOut: out })
+  check('the thresholds: 5% over the pool mid, a sell-back of at least 50%, at most 2% between two fit lines', MAX_POOL_IMPACT === 0.05 && MAX_POOL_IMPACT_BPS === 500n && MIN_SELL_BACK_BPS === 5000n && MAX_DIVERGENCE_BPS === 200n && FIT_RULE.max_pool_impact === 0.05 && FIT_RULE.min_sell_back_share === 0.5 && FIT_RULE.max_divergence === 0.02)
+  // A drained one-sided pool: real on chain, but its price is many times its own mid, and the sell-back returns cents.
+  const drained = aero({ amountOut: '10000' })
+  const d = selectPrimary({ aerodrome: drained, kyberswap: kyb(), sells: { aerodrome: sell('30000'), kyberswap: sell('24900000') }, amountIn: IN })
+  check('a drained pool (huge impact, cents back) is unfit: pool_thin and sell_back_low, and KyberSwap is the primary', d.primary === 'kyberswap' && d.lines.aerodrome.fit === false && d.lines.aerodrome.unfit.includes('pool_thin') && d.lines.aerodrome.unfit.includes('sell_back_low') && d.lines.kyberswap.fit === true, JSON.stringify(d))
+  check('...the impact alone is enough, and so is the sell-back alone', selectPrimary({ aerodrome: drained, kyberswap: kyb(), sells: {}, amountIn: IN }).lines.aerodrome.unfit.join() === 'pool_thin' && selectPrimary({ aerodrome: aero({ mid: null }), kyberswap: null, sells: { aerodrome: sell('100000') }, amountIn: IN }).lines.aerodrome.unfit.join() === 'sell_back_low')
+  // Exactly 5%: the mid gives 21,000,000 for 21,000,000 in, the quote 20,000,000 (in floating point 0.050000000000000044).
+  const r5 = midRatio({ amountIn: '21000000', amountOut: '20000000', mid: MID }), r5up = midRatio({ amountIn: '21000000', amountOut: '19999999', mid: MID })
+  check('the edges: exactly 5% impact (exact arithmetic) and exactly half back are fit; past them is not', impactOver(r5) === false && fitOf({ quote: aero({ amountOut: '20000000' }), sellBack: sell('10500000'), amountIn: '21000000', ratio: r5 }).fit === true && fitOf({ quote: aero(), sellBack: sell('12499999'), amountIn: IN }).fit === false && impactOver(r5up) === true && fitOf({ quote: aero({ amountOut: '19999999' }), amountIn: '21000000', ratio: r5up }).unfit.join() === 'pool_thin')
+  check('...and both token orders: token1 in at the same mid is the same ratio the other way', JSON.stringify(midRatio({ amountIn: '4', amountOut: '1', mid: { sqrtPriceX96: (2n << 96n).toString(), zeroForOne: false } }).map(String)) === JSON.stringify(['25108406941546723055343157692830665664409421777856138051584', '25108406941546723055343157692830665664409421777856138051584']))
+  check('a guard with nothing read is not judged: no mid and no sell-back leave a quote fit', fitOf({ quote: aero(), amountIn: IN, ratio: null }).fit === true && fitOf({ quote: aero(), amountIn: IN }).impact_basis === 'not_measured' && fitOf({ quote: aero(), sellBack: { result: 'unknown', reason: 'timed_out' }, amountIn: IN }).fit === true)
+  const agree = selectPrimary({ aerodrome: aero(), kyberswap: kyb(), sells: { aerodrome: sell('24950000') }, amountIn: IN })
+  check('two fit lines that agree within 2% keep Aerodrome as the primary, KyberSwap larger or not', agree.primary === 'aerodrome' && agree.lines.kyberswap.fit === true && selectPrimary({ aerodrome: aero({ amountOut: '24950000' }), kyberswap: kyb({ amountOut: '24900000' }), sells: {}, amountIn: IN }).primary === 'aerodrome')
+  const wide = selectPrimary({ aerodrome: aero({ amountOut: '24000000' }), kyberswap: kyb({ amountOut: '24950000' }), sells: {}, amountIn: IN })
+  check('two fit lines more than 2% apart: the larger is the primary, the smaller unfit (diverges_from_aggregator)', wide.primary === 'kyberswap' && wide.lines.aerodrome.unfit.join() === 'diverges_from_aggregator')
+  const wideK = selectPrimary({ aerodrome: aero({ amountOut: '24950000' }), kyberswap: kyb({ amountOut: '24000000' }), sells: {}, amountIn: IN })
+  check('...the other way round too: KyberSwap smaller by more than 2% is unfit (diverges_from_aerodrome)', wideK.primary === 'aerodrome' && wideK.lines.kyberswap.unfit.join() === 'diverges_from_aerodrome')
+  check('the 2% edge: 98% of the larger is within, below it is not', selectPrimary({ aerodrome: aero({ amountOut: '98', mid: null }), kyberswap: kyb({ amountOut: '100' }), sells: {}, amountIn: IN }).primary === 'aerodrome' && selectPrimary({ aerodrome: aero({ amountOut: '97', mid: null }), kyberswap: kyb({ amountOut: '100' }), sells: {}, amountIn: IN }).primary === 'kyberswap')
+  check('divergence is measured between fit lines only: an unfit larger line makes nothing smaller unfit', selectPrimary({ aerodrome: aero(), kyberswap: kyb({ amountOut: '90000000' }), sells: { kyberswap: sell('1000') }, amountIn: IN }).primary === 'aerodrome')
+  const none = selectPrimary({ aerodrome: drained, kyberswap: kyb(), sells: { aerodrome: sell('30000'), kyberswap: { result: 'no_route' } }, amountIn: IN })
+  check('neither fit: no primary, no_fit_quote (a sell-back with no route returns nothing)', none.primary === null && none.reason === 'no_fit_quote' && none.lines.kyberswap.unfit.join() === 'sell_back_low')
+  check('nothing read at all: no primary and no reason (the caller answers with Aerodrome\'s own no_route or unknown)', selectPrimary({ aerodrome: { result: 'no_route' }, kyberswap: { result: 'unknown', reason: 'aggregator_busy' }, amountIn: IN }).reason === null)
+  // KyberSwap never takes Aerodrome's impact: through the one pool whose mid was read, its own output is measured.
+  const thinK = selectPrimary({ aerodrome: aero(), kyberswap: kyb({ amountOut: '23000000', singlePool: POOLA }), sells: { aerodrome: sell('100') }, amountIn: IN })
+  check('KyberSwap through the single pool Aerodrome read: its own output against that mid (8.7% is pool_thin), never Aerodrome\'s 0.4%', thinK.lines.kyberswap.unfit.join() === 'pool_thin' && thinK.lines.kyberswap.impact_basis === 'single_pool_mid' && Math.abs(thinK.lines.kyberswap.pool_price_impact - (25 / 23 - 1)) < 1e-9 && thinK.reason === 'no_fit_quote', JSON.stringify(thinK.lines.kyberswap))
+  const fairK = selectPrimary({ aerodrome: aero(), kyberswap: kyb({ singlePool: POOLA }), sells: { aerodrome: sell('100') }, amountIn: IN })
+  check('...the same pool with a fair output of its own is fit on that basis', fairK.primary === 'kyberswap' && fairK.lines.kyberswap.impact_basis === 'single_pool_mid' && fairK.lines.kyberswap.pool_price_impact < 0.01)
+  const splitK = selectPrimary({ aerodrome: aero(), kyberswap: kyb({ amountOut: '23000000', singlePool: null }), sells: { aerodrome: sell('100') }, amountIn: IN })
+  check('...a route across pools has no single mid: not measured, judged by its sell-back and the divergence only', splitK.lines.kyberswap.impact_basis === 'not_measured' && splitK.lines.kyberswap.pool_price_impact === null && splitK.primary === 'kyberswap')
+
+  // The answers. KyberSwap primary: the lead names KyberSwap as the source and says Aerodrome's pool gives far less,
+  // never with a price of its own.
+  const kq = kyb({ gasUnits: 200000, gasUsd: 0.02, gasBasis: 'aggregator_estimate' })
+  const ak = assemble({ input: inp(), verify: listed, passport: passport(), quote: kq, sellBack: { result: 'ok', source: 'kyberswap', amountIn: '24950000', amountOut: '24900000', quotedAt: NOW }, second: [drained], selection: d, stable: USDC, decimals: 8, links: { aerodrome: 'https://aerodrome.finance/swap' }, now: NOW })
+  const drainedPrice = '$' + (25 / 0.0001).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  check('KyberSwap primary: quoted, the source named in the lead, and it validates', ak.outcome === 'quoted' && ak.quote.source === 'kyberswap' && ak.quote.fit === true && ak.quote.fit_rule.max_divergence === 0.02 && /\(KyberSwap\)/.test(ak.summary) && valid(ak), JSON.stringify(valid.errors))
+  check('...Aerodrome\'s line is kept, marked unfit with its reasons, beside the link', ak.venues.aerodrome.link && ak.venues.aerodrome.result === 'ok' && ak.venues.aerodrome.fit === false && ak.venues.aerodrome.unfit.includes('pool_thin') && ak.venues.aerodrome.more_than_primary === false)
+  check('...the lead says plainly that Aerodrome\'s pool would give far less, and never says its price', /Aerodrome's best single pool would give far less for the same amount/.test(ak.summary) && !ak.summary.includes(drainedPrice) && !/Aerodrome, one pool/.test(ak.summary), ak.summary)
+  check('...the premium is the primary\'s own: KyberSwap\'s effective price over the reference', Math.abs(ak.premium.effective_premium - (25 / 0.2495 / 100 - 1)) < 1e-12)
+  check('...no word of advice there', !BANNED_WORDS.test(withoutAllowed(ak.summary)), ak.summary)
+  // An unfit quote handed in as the primary is never quoted: it becomes a line, and the quote no_fit_quote.
+  const forced = assemble({ input: inp(), verify: listed, passport: passport(), quote: drained, sellBack: okSell, second: [kyb()], selection: none, stable: USDC, decimals: 8, links: { aerodrome: 'https://aerodrome.finance/swap' }, now: NOW })
+  check('an unfit quote is never the answer: outcome checked, quote unknown no_fit_quote, no premium, no sell-back', forced.outcome === 'checked' && forced.quote.result === 'unknown' && forced.quote.reason === 'no_fit_quote' && forced.premium.effective_premium === null && forced.sell_back.reason === 'no_buy_quote' && valid(forced), JSON.stringify(valid.errors))
+  check('...both lines are said with why, and the lead gives no price for the size', forced.venues.aerodrome.fit === false && forced.venues.kyberswap.fit === false && /is fit to answer with/.test(forced.summary) && /there is no price for this size/.test(forced.summary) && !forced.summary.includes(drainedPrice) && !/would get/.test(forced.summary), forced.summary)
+  check('...no word of advice there either', !BANNED_WORDS.test(withoutAllowed(forced.summary)), forced.summary)
+  const unc = assemble({ input: inp(), verify: listed, passport: passport(), quote: kq, sellBack: okSell, second: [{ result: 'unknown', reason: 'venue_unconfirmed', source: 'aerodrome', quotedAt: NOW }], selection: selectPrimary({ aerodrome: { result: 'unknown', reason: 'venue_unconfirmed' }, kyberswap: kq, amountIn: IN }), stable: USDC, decimals: 8, links: { aerodrome: 'l' }, now: NOW })
+  check('pools only in an unconfirmed factory: Aerodrome\'s line venue_unconfirmed, KyberSwap the primary, said in words', unc.outcome === 'quoted' && unc.venues.aerodrome.reason === 'venue_unconfirmed' && /quoter is not confirmed/.test(unc.summary) && !/no route/i.test(unc.summary) && valid(unc), JSON.stringify(valid.errors))
+  const rh = build()
+  check('without a selection (Robinhood Chain, or a test) nothing about fitness is added', !('fit' in rh.quote) && !('fit_rule' in rh.quote))
 }
 
 console.log('it never sends')

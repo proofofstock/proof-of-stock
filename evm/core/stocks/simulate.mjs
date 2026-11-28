@@ -41,7 +41,9 @@ export const OUTCOMES = Object.freeze(['quoted', 'checked', 'refused'])
 export const REFUSALS = Object.freeze(['impostor', 'not_listed', 'not_minted', 'paused', 'paused_unknown', 'ticker_not_exact', 'ticker_ambiguous', 'transfers_paused'])
 export const QUOTE_RESULTS = Object.freeze(['ok', 'no_route', 'unknown'])
 export const QUOTE_SOURCES = Object.freeze(['aerodrome', 'kyberswap'])
-export const QUOTE_REASONS = Object.freeze(['aggregator_unavailable', 'aggregator_busy', 'quote_mismatch', 'quote_empty', 'quoter_mismatch', 'venue_unconfirmed', 'rpc_unavailable', 'decimals_unavailable', 'no_buy_quote', 'timed_out', 'venue_not_allowed_by_issuer', 'wallet_not_allowed_by_issuer', 'venue_unchecked'])
+export const QUOTE_REASONS = Object.freeze(['aggregator_unavailable', 'aggregator_busy', 'quote_mismatch', 'quote_empty', 'quoter_mismatch', 'venue_unconfirmed', 'rpc_unavailable', 'decimals_unavailable', 'no_buy_quote', 'timed_out', 'venue_not_allowed_by_issuer', 'wallet_not_allowed_by_issuer', 'venue_unchecked', 'venue_unsupported', 'no_fit_quote'])
+/** Why a quote that was read is not used as the price (§3.4): see fitOf. */
+export const UNFIT_REASONS = Object.freeze(['pool_thin', 'sell_back_low', 'diverges_from_aggregator', 'diverges_from_aerodrome'])
 /** What `quote.gas` covers: the Quoter's estimate of the pool's own swap (not the router, not the L1 data fee), or the
  * aggregator's own estimate of its route. */
 export const GAS_BASES = Object.freeze(['pool_swap_only', 'aggregator_estimate'])
@@ -254,6 +256,111 @@ export function contextOf (passport, now, { mintedUnknown = false, transfers = n
   }
 }
 
+// ── Which quote is the answer on Base (v2.3, docs/simulate-buy-tz.md §3.4) ──────────────────────────────────────────
+// Both sources are read; a quote is a price we answer with only when it is fit for the size. Three guards, each a fact
+// we computed, never a judgement of the token:
+/**
+ * The most a single-pool quote may pay over that pool's own mid (slot0, same block), fee included, in basis points:
+ * 5%. Past the 3% default premium limit with room for the pool's fee, while a pool that holds real depth on both sides
+ * moves far less than that for the sizes this tool takes. A drained one-sided pool moves its price by multiples for a
+ * few dollars. Compared in exact integer arithmetic: exactly 5% passes.
+ */
+export const MAX_POOL_IMPACT_BPS = 500n
+export const MAX_POOL_IMPACT = Number(MAX_POOL_IMPACT_BPS) / 10_000
+/**
+ * The least share of the input the sell-back of the bought tokens must return, in basis points: 50%. A real pool loses
+ * its fee twice and its impact twice on a round trip, a few percent; a pool that gives back under half of what went in
+ * cannot be exited near the price it quoted, so that price is not one a holder of the tokens could see again.
+ */
+export const MIN_SELL_BACK_BPS = 5000n
+/**
+ * The most two fit quotes of the same moment may differ, in basis points of the larger: 2%, four times the default
+ * 0.5% slippage. Past it they are not the same market, and the smaller one is a price a route across venues beats by
+ * more than any slippage allowance covers, so the smaller is not used.
+ */
+export const MAX_DIVERGENCE_BPS = 200n
+/** The three thresholds as the answer states them beside the quote. */
+export const FIT_RULE = Object.freeze({ max_pool_impact: MAX_POOL_IMPACT, min_sell_back_share: Number(MIN_SELL_BACK_BPS) / 10_000, max_divergence: Number(MAX_DIVERGENCE_BPS) / 10_000 })
+/**
+ * What a line's impact was measured against: its own Aerodrome pool's mid; the mid of the one pool KyberSwap's whole
+ * route goes through, against KyberSwap's own output; or nothing (a route across pools has no single mid), when the
+ * line is judged by its sell-back and the divergence only.
+ */
+export const IMPACT_BASES = Object.freeze(['own_pool_mid', 'single_pool_mid', 'not_measured'])
+const FIT_SOURCES = Object.freeze(['aerodrome', 'kyberswap'])
+const DIVERGES = Object.freeze({ aerodrome: 'diverges_from_aggregator', kyberswap: 'diverges_from_aerodrome' })
+const Q192 = 1n << 192n
+const SQRT_MIN = 4295128739n, SQRT_MAX = 1461446703485210103287273052203988822378723970342n
+
+/**
+ * The effective price over a pool's mid, as an exact fraction [num, den] of bigints: what the mid would give for
+ * `amountIn` over what was quoted. The mid's price sqrtPriceX96^2 / 2^192 is token1 per token0 in base units;
+ * `zeroForOne` says the input is token0 (the lower address). Null when the mid is not a price.
+ */
+export function midRatio ({ amountIn, amountOut, mid }) {
+  if (!mid || mid.sqrtPriceX96 == null) return null
+  let s, a, o
+  try { s = BigInt(mid.sqrtPriceX96); a = BigInt(amountIn); o = BigInt(amountOut) } catch (_) { return null }
+  if (!(s > SQRT_MIN && s < SQRT_MAX) || !(a > 0n) || !(o > 0n)) return null
+  return mid.zeroForOne ? [a * s * s, Q192 * o] : [a * Q192, s * s * o]
+}
+/** The ratio as an impact for display only (rounded to 1e-12); every decision reads the fraction. */
+export const impactOfRatio = (r) => { const x = Number((r[0] * 10n ** 12n) / r[1]) / 1e12 - 1; return Number.isFinite(x) ? x : null }
+/** More than MAX_POOL_IMPACT_BPS over the mid, exactly: num / den > 1 + bps / 10,000. */
+export const impactOver = (r) => r[0] * 10_000n > r[1] * (10_000n + MAX_POOL_IMPACT_BPS)
+
+/**
+ * One source's own guards: the impact against a pool mid (`ratio`, from midRatio; null when there is none to measure),
+ * and its sell-back's share of the input. A guard with nothing read is not judged: null never makes a quote unfit, and
+ * a sell-back with no route returns nothing, which is under any share. `basis` says what the impact was measured on.
+ */
+export function fitOf ({ quote, sellBack = null, amountIn, ratio = null, basis = ratio ? 'own_pool_mid' : 'not_measured' }) {
+  const none = { fit: null, unfit: [], pool_price_impact: null, impact_basis: null, sell_back_share: null }
+  if (!quote || quote.result !== 'ok' || !isUnits(quote.amountOut) || !(BigInt(quote.amountOut) > 0n)) return none
+  const unfit = []
+  const pool_price_impact = ratio ? impactOfRatio(ratio) : null
+  if (ratio && impactOver(ratio)) unfit.push('pool_thin')
+  let sell_back_share = null
+  const a = BigInt(amountIn)
+  if (sellBack && sellBack.result === 'ok' && isUnits(sellBack.amountOut) && a > 0n) {
+    const back = BigInt(sellBack.amountOut)
+    sell_back_share = Number((back * 10_000n) / a) / 10_000
+    if (back * 10_000n < a * MIN_SELL_BACK_BPS) unfit.push('sell_back_low')
+  } else if (sellBack && sellBack.result === 'no_route') { sell_back_share = 0; unfit.push('sell_back_low') }
+  return { fit: unfit.length === 0, unfit, pool_price_impact, impact_basis: ratio ? basis : 'not_measured', sell_back_share }
+}
+
+/**
+ * The primary quote on Base: each source's own guards first, then, between two that pass them, the divergence: the
+ * smaller one, when it is more than MAX_DIVERGENCE_BPS below the larger, is unfit. The primary is Aerodrome while it is
+ * fit (the buy button opens it, and a fit KyberSwap line then agrees with it), else KyberSwap while it is fit. A quote
+ * read but none fit is `no_fit_quote`: the answer is never `quoted` from an unfit one. With no quote read at all,
+ * primary is null and reason null: the caller answers with Aerodrome's own no_route or unknown.
+ *
+ * KyberSwap never takes Aerodrome's impact: when its whole route is the one pool Aerodrome's mid was read for
+ * (`singlePool`, from its own route), its own output is measured against that mid; otherwise it is not measured.
+ * @returns {{ primary: 'aerodrome'|'kyberswap'|null, reason: null|'no_fit_quote', lines: object }}
+ */
+export function selectPrimary ({ aerodrome = null, kyberswap = null, sells = {}, amountIn }) {
+  const aeroOk = aerodrome && aerodrome.result === 'ok'
+  const aeroRatio = aeroOk ? midRatio({ amountIn, amountOut: aerodrome.amountOut, mid: aerodrome.mid }) : null
+  const onePool = aeroOk && aerodrome.mid && kyberswap && kyberswap.result === 'ok' && kyberswap.singlePool && kyberswap.singlePool === String(aerodrome.pool || '').toLowerCase()
+  const kyberRatio = onePool ? midRatio({ amountIn, amountOut: kyberswap.amountOut, mid: aerodrome.mid }) : null
+  const lines = {
+    aerodrome: fitOf({ quote: aerodrome, sellBack: sells.aerodrome, amountIn, ratio: aeroRatio, basis: 'own_pool_mid' }),
+    kyberswap: fitOf({ quote: kyberswap, sellBack: sells.kyberswap, amountIn, ratio: kyberRatio, basis: 'single_pool_mid' }),
+  }
+  if (lines.aerodrome.fit && lines.kyberswap.fit) {
+    const a = BigInt(aerodrome.amountOut), k = BigInt(kyberswap.amountOut)
+    const [small, big] = a < k ? ['aerodrome', k] : ['kyberswap', a]
+    const s = small === 'aerodrome' ? a : k
+    if (s * 10_000n < big * (10_000n - MAX_DIVERGENCE_BPS)) lines[small] = { ...lines[small], fit: false, unfit: [...lines[small].unfit, DIVERGES[small]] }
+  }
+  const primary = FIT_SOURCES.find((src) => lines[src].fit === true) || null
+  const anyRead = FIT_SOURCES.some((src) => lines[src].fit !== null)
+  return { primary, reason: !primary && anyRead ? 'no_fit_quote' : null, lines }
+}
+
 /** A quote adapter's answer as the `quote` block: amounts in base units become numbers here, and only here. */
 function quoteBlock (q, { decimals, usd, slippageBps, now }) {
   const head = { result: q?.result || 'unknown', source: q?.source ?? null }
@@ -340,6 +447,8 @@ export function leadOf (a) {
   const venue = q.source === 'aerodrome' ? 'Aerodrome, one pool' : 'KyberSwap'
   if (a.outcome === 'checked' && q.reason === 'venue_not_allowed_by_issuer') {
     parts.push(`The issuer's B20 rules on chain refuse the ${q.source === 'aerodrome' ? 'Aerodrome router or pool' : 'router'} this quote would use, so there is no ${q.source === 'aerodrome' ? 'Aerodrome' : 'KyberSwap'} price for ${usdWords(a.amount_in.usd)}.`)
+  } else if (a.outcome === 'checked' && q.reason === 'no_fit_quote') {
+    parts.push(`No quote read for ${usdWords(a.amount_in.usd)} of ${C.stable} is fit to answer with (the lines that follow say why), so there is no price for this size.`)
   } else if (a.outcome === 'checked') {
     parts.push(q.result === 'no_route'
       ? `No route was found for ${usdWords(a.amount_in.usd)} of ${C.stable} on ${q.source === 'aerodrome' ? 'Aerodrome\'s pools' : 'the aggregator'}, so there is no price for this size.`
@@ -356,9 +465,26 @@ export function leadOf (a) {
     const sb = a.sell_back
     parts.push(sb.result === 'ok' ? `The sell-back of those tokens, quoted now, returns ${usdWords(sb.usd_back)}.` : sb.reason === 'wallet_not_allowed_by_issuer' ? 'The issuer\'s B20 sender policy on chain refuses this wallet, so no sell-back is quoted for it.' : sb.reason === 'venue_not_allowed_by_issuer' ? 'The issuer\'s B20 rules on chain refuse the router the sell-back would use, so no sell-back is quoted.' : sb.result === 'no_route' ? 'No route was found for the sell-back of those tokens.' : `No sell-back quote could be read (${sb.reason}).`)
   }
+  // The other lines. A line that is not the price is never said with a price of its own: its tokens, and why not.
+  const notUsed = (l) => (l.fit === false ? `; it is not used as the price (${l.unfit.join(', ')})` : '')
+  const ae = a.venues?.aerodrome
+  if (ae && ae.result !== undefined) {
+    if (ae.result === 'ok') {
+      const primaryOk = q.result === 'ok' && q.tokens_out_base_units != null
+      const less = primaryOk && BigInt(ae.tokens_out_base_units) < BigInt(q.tokens_out_base_units)
+      const far = less && BigInt(ae.tokens_out_base_units) * 2n < BigInt(q.tokens_out_base_units)
+      parts.push(less
+        ? `Aerodrome's best single pool would give ${far ? 'far ' : ''}less for the same amount, ${tokWords(ae.tokens_out)} ${v.symbol}, so its quote is not the price here (${ae.unfit.join(', ') || 'smaller'}).`
+        : `Aerodrome's best single pool would give ${tokWords(ae.tokens_out)} ${v.symbol} for the same amount${notUsed(ae)}.`)
+    } else if (ae.reason === 'venue_not_allowed_by_issuer') parts.push('The issuer\'s B20 rules on chain refuse the Aerodrome router or pool, so its line is not used.')
+    else if (ae.result === 'no_route') parts.push('Aerodrome\'s pools have no route for this size.')
+    else if (ae.reason === 'venue_unconfirmed') parts.push('The token\'s pools on Base sit in a pool factory whose quoter is not confirmed, so Aerodrome\'s line is not read (venue_unconfirmed).')
+    else if (ae.reason === 'venue_unsupported') parts.push('The token trades on a venue Aerodrome\'s quoter does not cover (Uniswap v4), so Aerodrome\'s line has no quote (venue_unsupported).')
+    else parts.push(`Aerodrome's line could not be read (${ae.reason}).`)
+  }
   const k = a.venues?.kyberswap
   if (k && k.reason === 'venue_not_allowed_by_issuer') parts.push('The issuer\'s B20 rules on chain refuse KyberSwap\'s router, so its line was not asked.')
-  else if (k) parts.push(k.result === 'ok' ? `KyberSwap, across venues, quotes ${tokWords(k.tokens_out)} ${v.symbol} for the same amount${k.same_route ? ', through the same pool' : ''}.` : `KyberSwap's line could not be read (${k.result === 'no_route' ? 'no route' : k.reason}).`)
+  else if (k) parts.push(k.result === 'ok' ? `KyberSwap, across venues, quotes ${tokWords(k.tokens_out)} ${v.symbol} for the same amount${k.same_route ? ', through the same pool' : ''}${notUsed(k)}.` : `KyberSwap's line could not be read (${k.result === 'no_route' ? 'no route' : k.reason}).`)
   const sim = a.simulation
   if (sim) {
     const w = short(sim.wallet)
@@ -387,7 +513,8 @@ export function leadOf (a) {
  * @param {string} [o.query]        the caller's token as given (data, never in the sentence)
  * @param {object} [o.quote]        the primary quote adapter's answer
  * @param {object} [o.sellBack]     the sell-back's
- * @param {object} [o.second]       KyberSwap's line on Base
+ * @param {object|object[]} [o.second] the other lines on Base: KyberSwap beside Aerodrome, or Aerodrome beside KyberSwap
+ * @param {object} [o.selection]    selectPrimary's answer (Base): each line's fitness; the quote must be its fit primary
  * @param {object} [o.simulation]   sim-evm's block, or null without a wallet
  * @param {object} o.stable         { symbol, address, decimals }
  * @param {number|null} [o.decimals] the token's decimals as read from the chain
@@ -395,7 +522,7 @@ export function leadOf (a) {
  * @param {object} [o.transfers]    the token's B20 transfer rules (evm/core/stocks/b20.mjs transfersOf), Base only
  * @param {number} o.now
  */
-export function assemble ({ input, verify = null, listProof = null, passport = null, current = null, refusal = null, candidates = null, query = null, quote = null, sellBack = null, second = null, simulation = null, stable, decimals = null, links = {}, transfers = null, now }) {
+export function assemble ({ input, verify = null, listProof = null, passport = null, current = null, refusal = null, candidates = null, query = null, quote = null, sellBack = null, second = null, simulation = null, stable, decimals = null, links = {}, transfers = null, selection = null, now }) {
   const base = { summary: '', outcome: 'refused', generated_at: new Date(now).toISOString(), chain: input.chain, not_trading_signal: true, disclaimer: DISCLAIMER, query: query ?? input.token }
   const amountIn = { usd: input.usd, asset: stable.symbol, address: stable.address, base_units: BigInt(Math.round(input.usd * 100)) * 10n ** BigInt(stable.decimals) / 100n + '', stable_assumed_usd: 1 }
   const verdict = verify
@@ -413,6 +540,11 @@ export function assemble ({ input, verify = null, listProof = null, passport = n
   }
   const mintedUnknown = passport.issuer.minted == null
   const context = contextOf(passport, now, { mintedUnknown, transfers })
+  // A quote handed in that its selection does not call fit is not the price: it becomes a line, and the quote no_fit_quote.
+  if (selection && quote && quote.result === 'ok' && !(selection.lines && selection.lines[quote.source] && selection.lines[quote.source].fit === true)) {
+    second = [quote, ...(Array.isArray(second) ? second : second ? [second] : [])]
+    quote = { result: 'unknown', reason: 'no_fit_quote', source: null, quotedAt: null }
+  }
   const q = quoteBlock(quote, { decimals, usd: input.usd, slippageBps: input.slippageBps, now })
   const ok = q.result === 'ok'
   const premium = premiumOf(ok ? q.effective_price_usd : null, passport, now)
@@ -420,13 +552,20 @@ export function assemble ({ input, verify = null, listProof = null, passport = n
   const sb = sellBackBlock(sellBack, { stableDecimals: stable.decimals, usd: input.usd, now, buyOk: ok })
   const venues = {}
   if (links.aerodrome) venues.aerodrome = { link: links.aerodrome }
-  if (second) {
-    const k = quoteBlock(second, { decimals, usd: input.usd, slippageBps: input.slippageBps, now })
-    venues.kyberswap = { result: k.result, ...(k.reason ? { reason: k.reason } : {}), quoted_at: k.quoted_at, cached: k.cached, tokens_out: k.tokens_out, tokens_out_base_units: k.tokens_out_base_units,
+  // The fitness of each line (Base, v2.3 §3.4): said beside its numbers, with the rule's thresholds on the quote.
+  const fitFields = (src) => (selection && selection.lines && selection.lines[src] ? { ...selection.lines[src] } : {})
+  // The lines that are not the primary: KyberSwap beside Aerodrome, Aerodrome beside KyberSwap, or both when none is fit.
+  for (const s of (Array.isArray(second) ? second : second ? [second] : [])) {
+    if (!s || !QUOTE_SOURCES.includes(s.source)) continue
+    const k = quoteBlock(s, { decimals, usd: input.usd, slippageBps: input.slippageBps, now })
+    venues[s.source] = { ...(venues[s.source] || {}), result: k.result, ...(k.reason ? { reason: k.reason } : {}), quoted_at: k.quoted_at, cached: k.cached, tokens_out: k.tokens_out, tokens_out_base_units: k.tokens_out_base_units,
       effective_price_usd: k.effective_price_usd, more_than_primary: ok && k.result === 'ok' ? (BigInt(k.tokens_out_base_units) > BigInt(q.tokens_out_base_units) ? true : BigInt(k.tokens_out_base_units) < BigInt(q.tokens_out_base_units) ? false : null) : null,
-      same_route: Boolean(second.samePool), gas: k.gas, route: k.route, untrusted_text: UNTRUSTED_TEXT_NOTE }
+      same_route: Boolean(s.samePool), gas: k.gas, route: k.route, untrusted_text: UNTRUSTED_TEXT_NOTE, ...fitFields(s.source) }
   }
-  const a = { ...base, outcome: ok ? 'quoted' : 'checked', verdict, amount_in: amountIn, quote: { ...q, ...(q.route ? { untrusted_text: UNTRUSTED_TEXT_NOTE } : {}) }, premium, premium_check: premiumCheck, sell_back: sb, venues,
+  const fitOfQuote = selection ? { ...(q.source && selection.lines[q.source] ? selection.lines[q.source] : { fit: null, unfit: [], pool_price_impact: null, impact_basis: null, sell_back_share: null }), fit_rule: { ...FIT_RULE } } : {}
+  // `quoted` only from a fit primary: an unfit line never reaches here as the quote (selectPrimary), and this holds it.
+  const quotedOk = ok && (!selection || fitOfQuote.fit === true)
+  const a = { ...base, outcome: quotedOk ? 'quoted' : 'checked', verdict, amount_in: amountIn, quote: { ...q, ...(q.route ? { untrusted_text: UNTRUSTED_TEXT_NOTE } : {}), ...fitOfQuote }, premium, premium_check: premiumCheck, sell_back: sb, venues,
     ...(simulation ? { simulation } : {}), context, links: { passport: links.passport ?? null, docs: links.docs ?? null } }
   a.summary = leadOf(a)
   return a
