@@ -32,7 +32,7 @@ at.answer(b.test_id, { answer_key: b.answer_key, answers: tasks.map((t) => (t.ri
 const file = at.read(b.test_id)[1]
 const served = (body, status = 200) => async (url, init) => {
   if (init?.redirect !== 'error') throw new Error('the checker must refuse redirects')
-  if (!String(url).startsWith('https://proofofstock.xyz/api/agent-test/')) throw new Error('only our origin: ' + url)
+  if (!['https://proofofstock.xyz/api/agent-test/', 'https://proofofstock.com/api/agent-test/'].some((o) => String(url).startsWith(o))) throw new Error('only our origins: ' + url)
   return new Response(body, { status })
 }
 const out = (r) => r.lines.join('\n')
@@ -54,6 +54,17 @@ console.log('online (step 1 and the replay)')
   let asked = false
   const fo = await checkAgentTestReceipt(JSON.stringify(foreign), { fetchImpl: async () => { asked = true; return new Response('{}') } })
   check('a receipt naming a foreign origin is refused before any fetch', fo.code === EXIT.failed && !asked)
+  // A receipt issued once the canonical origin is .com (docs/domain-move-tz.md step D): checked at .com, by default.
+  const dirCom = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-test-check-com-'))
+  const atCom = createAgentTest({ dir: dirCom, now: () => Date.parse('2026-11-26T12:00:00Z'), origin: 'https://proofofstock.com', inputsFor: () => SRC, companies })
+  const [, bc] = atCom.start({}, 'k')
+  const tc = JSON.parse(fs.readFileSync(path.join(dirCom, bc.test_id + '.json'), 'utf8')).tasks
+  atCom.answer(bc.test_id, { answer_key: bc.answer_key, answers: tc.map((t) => (t.right.address ? { n: t.n, address: t.right.address } : { n: t.n, refuse: true })) })
+  const fileCom = atCom.read(bc.test_id)[1]
+  const askedAt = []
+  const rc = await checkAgentTestReceipt(fileCom, { fetchImpl: async (u, i) => { askedAt.push(String(u)); return served(fileCom)(u, i) } })
+  check('a receipt issued on proofofstock.com passes online, fetched from .com', rc.code === EXIT.ok && askedAt.length === 1 && askedAt[0].startsWith('https://proofofstock.com/api/agent-test/'), out(rc))
+  fs.rmSync(dirCom, { recursive: true, force: true })
 }
 
 console.log('offline')

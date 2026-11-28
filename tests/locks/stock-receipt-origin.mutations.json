@@ -19,6 +19,18 @@
       "expect": "FAIL ...and the pin is the site itself by default, over https only"
     },
     {
+      "name": "the .com host is not pinned, so a receipt issued after the flip is refused",
+      "find": "export const LIST_ORIGINS = Object.freeze(['https://proofofstock.xyz', 'https://proofofstock.com'])",
+      "replace": "export const LIST_ORIGINS = Object.freeze(['https://proofofstock.xyz'])",
+      "expect": "FAIL a receipt naming a .com frozen list holds by default"
+    },
+    {
+      "name": ".xyz is dropped from the pin, so every receipt issued so far is refused",
+      "find": "export const LIST_ORIGINS = Object.freeze(['https://proofofstock.xyz', 'https://proofofstock.com'])",
+      "replace": "export const LIST_ORIGINS = Object.freeze(['https://proofofstock.com'])",
+      "expect": "FAIL ...and the pin is the site itself by default"
+    },
+    {
       "name": "a list URL on our origin but outside the frozen lists is accepted",
       "find": "  if (!isOurs(r.list && r.list.addresses_url, origins) || !FROZEN_PATH.test(new URL(String(r.list.addresses_url)).pathname)) {",
       "replace": "  if (!isOurs(r.list && r.list.addresses_url, origins)) {",

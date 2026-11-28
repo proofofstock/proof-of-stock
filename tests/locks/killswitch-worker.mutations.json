@@ -29,6 +29,12 @@
       "find": "try { const v = await env.POS_KS.get(key, { type: 'json', cacheTtl }); return { ok: true, value: v && typeof v === 'object' ? v : null } } catch (_) { return { ok: false, value: null } }",
       "replace": "try { const v = await env.POS_KS.get(key, { type: 'json', cacheTtl }); return { ok: true, value: v && typeof v === 'object' ? v : null } } catch (_) { return { ok: true, value: { at: 'x' } } }",
       "expect": "FAIL KV unreadable on a request: it passes"
+    },
+    {
+      "name": "every request reads the store, pages included",
+      "find": "  if (isBlocked(new URL(request.url).pathname)) {",
+      "replace": "  if (true) {",
+      "expect": "FAIL ...and a page passes through without a store read"
     }
   ]
 }

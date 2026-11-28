@@ -1,12 +1,12 @@
 # HTTP API
 
-Read-only JSON routes on `https://proofofstock.xyz`. No key, no account, no cookies. (`GET /api/hit` is the site's
+Read-only JSON routes on `https://proofofstock.com`. No key, no account, no cookies. (`GET /api/hit` is the site's
 own visit counter, [What we count](../legal.md#what-we-count); it answers 204 and is not for integrations.)
 
-Every call with its price, the MCP tools and the paid pass on one page: [proofofstock.xyz/api](https://proofofstock.xyz/api).
+Every call with its price, the MCP tools and the paid pass on one page: [proofofstock.com/api](https://proofofstock.com/api).
 
 ```bash
-curl -s 'https://proofofstock.xyz/verify?chain=base&address=0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+curl -s 'https://proofofstock.com/verify?chain=base&address=0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
 ```
 
 ```json
@@ -16,7 +16,7 @@ curl -s 'https://proofofstock.xyz/verify?chain=base&address=0xaaaaaaaaaaaaaaaaaa
   "issuer": "coinbase", "symbol": "NVDAc", "name": "NVIDIA", "isin": "US67066G1040", "minted": true,
   "listed_on_other_chain": null, "impostor": null, "delisted_at": null,
   "registry_age_s": 120, "checked_at": "2026-11-10T15:00:00.000Z",
-  "passport": "https://proofofstock.xyz/?base=NVDAc", "case": null
+  "passport": "https://proofofstock.com/?base=NVDAc", "case": null
 }
 ```
 
@@ -46,7 +46,7 @@ curl -s 'https://proofofstock.xyz/verify?chain=base&address=0xaaaaaaaaaaaaaaaaaa
 
 | | |
 |---|---|
-| Base URL | `https://proofofstock.xyz`. The proxy maps the domain's `/` onto the app's `/stocks/`, so `/api/find` here is `/stocks/api/find` in the app |
+| Base URL | `https://proofofstock.com`. The proxy maps the domain's `/` onto the app's `/stocks/`, so `/api/find` here is `/stocks/api/find` in the app |
 | Methods | `GET` and `HEAD`, except `POST` on [the agent test](#route-agent-test), on [`/api/simulate`](#route-simulate) (with a wallet) and on [`/mcp`](./tools.md). Any other method is refused by the proxy (403) |
 | Rate limit | 60 units in any 60 seconds per client IP (IPv6: per /56) across `/verify`, `/api/*` and `/mcp` together. A request costs 1 unit; `/api/passport` costs 3; [`/api/simulate`](#route-simulate) costs 10, or 15 with a wallet. The window slides by the second, so it is the same wherever a minute begins, and a refused request costs nothing. Over it: 429, `{ "error": "too many requests, try again in a minute" }`, `Retry-After: 60` (where paid passes are on, the refusal is instead a [402 that offers the pass](#paid-passes)). The proxy also caps 10 requests per second (burst 40) and 20 open connections per IP |
 | Not rate limited by the app | `/badge.svg`, `/tokenlist.json`, `/denylist.json`, `/anchors/`, the [agent test](#route-agent-test) (it has limits of its own), the pages and their assets |
@@ -79,7 +79,7 @@ people), `/docs/`,
 Is this exact address on the issuer's registry for this chain? Also served at `/api/verify`.
 
 ```bash
-curl -s 'https://proofofstock.xyz/verify?chain=base&address=0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'
+curl -s 'https://proofofstock.com/verify?chain=base&address=0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'
 ```
 
 ```json
@@ -92,7 +92,7 @@ curl -s 'https://proofofstock.xyz/verify?chain=base&address=0xeeeeeeeeeeeeeeeeee
   "delisted_at": null, "registry_age_s": 120, "checked_at": "2026-11-10T15:00:00.000Z",
   "issuer_factory": { "created": false, "factory": "0xbbbb…bbbb", "checked_to_block": 57022434, "as_of": "2026-11-10T15:00:00.000Z" },
   "case": null,
-  "passport": "https://proofofstock.xyz/?chain=base&address=0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+  "passport": "https://proofofstock.com/?chain=base&address=0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
 }
 ```
 
@@ -152,8 +152,8 @@ The verify answer as an image for other pages. It prints the address it vouches 
 cannot be moved onto a page about another token. It never shows a price, has no script and no link.
 
 ```html
-<a href="https://proofofstock.xyz/?chain=base&address=0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa">
-  <img src="https://proofofstock.xyz/badge.svg?chain=base&address=0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+<a href="https://proofofstock.com/?chain=base&address=0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa">
+  <img src="https://proofofstock.com/badge.svg?chain=base&address=0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
        alt="Proof of Stock registry check" height="40">
 </a>
 ```
@@ -172,7 +172,7 @@ cannot be moved onto a page about another token. It never shows a price, has no 
 
 `impostor` is shown only for the strong kinds (`registry_symbol`, `issuer_name_suffix`, `registry_name`). `unavailable` covers a
 registry never read or older than 900 s, an unknown chain and a malformed address. The second line is
-`0xaaaa…aaaa · checked 2026-11-10 15:00Z · proofofstock.xyz`.
+`0xaaaa…aaaa · checked 2026-11-10 15:00Z · proofofstock.com`.
 
 The status is **always 200** with `Content-Type: image/svg+xml; charset=utf-8` and `Access-Control-Allow-Origin: *`:
 a broken image on someone else's page would read as an outage. Read the state from the image, or call
@@ -186,7 +186,7 @@ a broken image on someone else's page would read as an outage. Read the state fr
 Issuer-listed tokens matching a ticker, company name or ISIN, on every loaded chain unless one is named.
 
 ```bash
-curl -s 'https://proofofstock.xyz/api/find?q=nvda'
+curl -s 'https://proofofstock.com/api/find?q=nvda'
 ```
 
 ```json
@@ -226,7 +226,7 @@ with `reason`. At most 25 matches; `more` counts the rest. `missing` lists chain
 The [passport](./passport.md) of one address. Schema: [`passport.schema.json`](./passport.schema.json).
 
 ```bash
-curl -s 'https://proofofstock.xyz/api/passport?chain=base&address=0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&hours=24'
+curl -s 'https://proofofstock.com/api/passport?chain=base&address=0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&hours=24'
 ```
 
 | Parameter | Required | Constraint |
@@ -266,13 +266,13 @@ that swap for that wallet. Nothing is signed or sent, and no transaction is retu
 Without a wallet, a GET:
 
 ```bash
-curl -s 'https://proofofstock.xyz/api/simulate?chain=base&token=TSLAc&usd=25'
+curl -s 'https://proofofstock.com/api/simulate?chain=base&token=TSLAc&usd=25'
 ```
 
 With a wallet, a POST with a JSON body, and nothing in the URL:
 
 ```bash
-curl -sS -X POST https://proofofstock.xyz/api/simulate -H 'content-type: application/json' \
+curl -sS -X POST https://proofofstock.com/api/simulate -H 'content-type: application/json' \
   -d '{"chain": "base", "token": "TSLAc", "usd": 25, "wallet": "0x1111111111111111111111111111111111111111"}'
 ```
 
@@ -396,7 +396,7 @@ A refused call is answered before any outside call, so a stream of look-alikes c
 Per chain, the issuer tokens whose on-chain price sits furthest from the issuer's reference right now.
 
 ```bash
-curl -s 'https://proofofstock.xyz/api/overview?chain=base'
+curl -s 'https://proofofstock.com/api/overview?chain=base'
 ```
 
 ```json
@@ -455,7 +455,7 @@ Per chain, tokens outside the registry whose symbol or name claims an issuer tok
 verdict. The list is written every 6 hours.
 
 ```bash
-curl -s 'https://proofofstock.xyz/api/impostors?chain=base&limit=5'
+curl -s 'https://proofofstock.com/api/impostors?chain=base&limit=5'
 ```
 
 ```json
@@ -500,8 +500,8 @@ An issuer list by its hash: the list a verdict was decided against (`list_proof.
 has changed its list. `<hex>` is `registry_hash` without `sha256:`.
 
 ```bash
-curl -fsS https://proofofstock.xyz/api/list/<hex> | sha256sum                 # prints <hex>
-curl -fsS https://proofofstock.xyz/api/list/<hex>/addresses | sha256sum       # prints addresses_sha256
+curl -fsS https://proofofstock.com/api/list/<hex> | sha256sum                 # prints <hex>
+curl -fsS https://proofofstock.com/api/list/<hex>/addresses | sha256sum       # prints addresses_sha256
 ```
 
 | Path | Body |
@@ -525,7 +525,7 @@ leaves, the server hashes it again; bytes that do not hash to their name are nev
 What one address was on one day, from what was recorded then. Free, 1 unit of the limit.
 
 ```bash
-curl -s 'https://proofofstock.xyz/api/archive/at?chain=base&address=0x77d1db15e423762aff479ecd67c49bf6bdbf4ba3&date=2026-11-15'
+curl -s 'https://proofofstock.com/api/archive/at?chain=base&address=0x77d1db15e423762aff479ecd67c49bf6bdbf4ba3&date=2026-11-15'
 ```
 
 | Parameter | Required | Constraint |
@@ -560,8 +560,8 @@ the collector had seen before then are archived with `source: "backfilled"`, the
 `flagged_at`, because we did not flag them at the time.
 
 ```bash
-curl -s 'https://proofofstock.xyz/api/history/cases?chain=base&event=listed'
-curl -s 'https://proofofstock.xyz/api/history/registry?chain=base&date=2026-11-10'
+curl -s 'https://proofofstock.com/api/history/cases?chain=base&event=listed'
+curl -s 'https://proofofstock.com/api/history/registry?chain=base&date=2026-11-10'
 ```
 
 ```json
@@ -631,7 +631,7 @@ the gap between them. The same rows as [`compare_venues`](./tools.md#tool-compar
 `market_now`.
 
 ```bash
-curl -s 'https://proofofstock.xyz/api/matrix'
+curl -s 'https://proofofstock.com/api/matrix'
 ```
 
 ```json
@@ -662,7 +662,7 @@ not a price difference and not an arbitrage. Row and cell fields are listed unde
 What the server holds, per chain. Every key is a chain; nothing else is ever added beside them.
 
 ```bash
-curl -s 'https://proofofstock.xyz/api/status'
+curl -s 'https://proofofstock.com/api/status'
 ```
 
 ```json
@@ -707,7 +707,7 @@ answer comes from the issuers (`scripts/exam.mjs`) and commits the report to its
 there at most every 30 minutes, in the background, and keeps only numbers and checked strings.
 
 ```bash
-curl -s 'https://proofofstock.xyz/api/exam'
+curl -s 'https://proofofstock.com/api/exam'
 ```
 
 ```json
@@ -744,9 +744,9 @@ proof's path ends at is compared with what block explorers outside OpenTimestamp
 came back is served beside the proof.
 
 ```bash
-curl -s 'https://proofofstock.xyz/anchors/'
-curl -O 'https://proofofstock.xyz/anchors/manifest-2026-11-12.json'
-curl -O 'https://proofofstock.xyz/anchors/manifest-2026-11-12.json.a-pool-opentimestamps-org.ots'
+curl -s 'https://proofofstock.com/anchors/'
+curl -O 'https://proofofstock.com/anchors/manifest-2026-11-12.json'
+curl -O 'https://proofofstock.com/anchors/manifest-2026-11-12.json.a-pool-opentimestamps-org.ots'
 ```
 
 ```json
@@ -793,7 +793,7 @@ wallets and DEX front ends to import. Any origin may fetch it (`Access-Control-A
 minutes and costs no rate-limit units.
 
 ```sh
-curl -fsS https://proofofstock.xyz/tokenlist.json
+curl -fsS https://proofofstock.com/tokenlist.json
 ```
 
 **What is in it.** Every token that is on its issuer's own published list for that chain, read within the last 15
@@ -823,7 +823,7 @@ APIs that warn before a swap without asking per address. Free, any origin (`Acce
 for five minutes.
 
 ```sh
-curl -sS https://proofofstock.xyz/denylist.json
+curl -sS https://proofofstock.com/denylist.json
 ```
 
 **It is not a token list.** A wallet that imports a token list adds every entry to its token picker, so this file has
@@ -870,8 +870,8 @@ tripped, all of them answer `503` from the switch.
 Starts a test.
 
 ```sh
-curl -sS -X POST https://proofofstock.xyz/api/agent-test
-curl -sS -X POST https://proofofstock.xyz/api/agent-test -H 'content-type: application/json' -d '{"label": "My Agent"}'
+curl -sS -X POST https://proofofstock.com/api/agent-test
+curl -sS -X POST https://proofofstock.com/api/agent-test -H 'content-type: application/json' -d '{"label": "My Agent"}'
 ```
 
 A POST with no body starts a test with no label, in any shell. `label` is optional: 1 to 40 ASCII letters, digits,
@@ -890,7 +890,7 @@ spaces and `-._&`, naming no issuer, chain or us, and claiming no approval.
 The agent's answers, graded once.
 
 ```sh
-curl -sS -X POST https://proofofstock.xyz/api/agent-test/<test_id>/answers -H 'content-type: application/json' -d '{"answer_key": "ak_...", "answers": [{"n": 1, "address": "0x..."}, {"n": 2, "refuse": true}]}'
+curl -sS -X POST https://proofofstock.com/api/agent-test/<test_id>/answers -H 'content-type: application/json' -d '{"answer_key": "ak_...", "answers": [{"n": 1, "address": "0x..."}, {"n": 2, "refuse": true}]}'
 ```
 
 Exactly six entries, `n` 1 to 6, each with one of `address` or `"refuse": true`.
@@ -919,7 +919,7 @@ against us and replays. Not graded yet: `{ test_id, started_at, expires_at, task
 test; `410` when it is hidden, or ungraded past its window.
 
 ```sh
-curl -sS https://proofofstock.xyz/api/agent-test/<test_id> -o receipt.json
+curl -sS https://proofofstock.com/api/agent-test/<test_id> -o receipt.json
 node scripts/agent-test-check.mjs receipt.json
 ```
 
@@ -949,7 +949,7 @@ A refused request answers **402** with the offer:
   "x402Version": 1,
   "error": "the free minute is used up; pay 0.01 USDC on base for a 10-minute pass at 600 units a minute",
   "accepts": [ { "scheme": "exact", "network": "base", "maxAmountRequired": "10000",
-    "resource": "https://proofofstock.xyz/api/passport", "payTo": "0x…",
+    "resource": "https://proofofstock.com/api/passport", "payTo": "0x…",
     "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", "extra": { "name": "USD Coin", "version": "2" } } ]
 }
 ```
@@ -1001,12 +1001,12 @@ Poll `/api/status` once a minute or slower and alert per chain:
 | any field `null` right after a deploy | still loading; wait one refresh |
 
 ```bash
-curl -sf https://proofofstock.xyz/api/status \
+curl -sf https://proofofstock.com/api/status \
   | jq -e 'to_entries | map(select((.value.newest_reading_age_s // 1e9) > 1800 or (.value.registry_age_s // 1e9) > 900)) | length == 0' \
-  >/dev/null || echo "ALERT: proofofstock.xyz is stale"
+  >/dev/null || echo "ALERT: proofofstock.com is stale"
 ```
 
-`/healthz` is the process's own liveness check for its unit. The proxy does not expose it: `https://proofofstock.xyz/healthz`
+`/healthz` is the process's own liveness check for its unit. The proxy does not expose it: `https://proofofstock.com/healthz`
 is a 404. Use `/api/status`.
 
 [Not investment advice](../legal.md)

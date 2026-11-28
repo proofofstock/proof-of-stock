@@ -1,4 +1,4 @@
-# The public exam (scripts/exam.mjs): once a day proofofstock.xyz is asked about every token whose right answer comes
+# The public exam (scripts/exam.mjs): once a day proofofstock.com is asked about every token whose right answer comes
 # from the issuers, and the report is committed to the `exam` branch of the public repository, so the history is the
 # evidence. Public repository only; in the private one the job is skipped. Writes to `exam` and nothing else.
 name: Exam

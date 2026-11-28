@@ -9,7 +9,7 @@
 //
 // Run: node deployment/cloudflare/killswitch/killswitch.test.mjs
 import fs from 'node:fs'
-import { observe, decide, addressesSha256, isBlocked, normalizePath, suspended, readIssuer, CONFIG, GRACE_MS, WARMUP_MS, STRIKES_TO_TRIP, UNKNOWN_ALERT_MS, PERSIST_EVERY_MS, USER_AGENT } from './logic.mjs'
+import { observe, decide, addressesSha256, isBlocked, normalizePath, suspended, readIssuer, unitsOf, CONFIG, GRACE_MS, WARMUP_MS, STRIKES_TO_TRIP, UNKNOWN_ALERT_MS, PERSIST_EVERY_MS, USER_AGENT } from './logic.mjs'
 import { runOnce, handle, readKey } from './worker.mjs'
 
 let passed = 0, failed = 0
@@ -23,15 +23,21 @@ const B = (n) => CONFIG.chains.base.prefix + n.toString(16).padStart(18, '0')
 const R = (n) => '0x' + n.toString(16).padStart(40, '0')
 const PROBE_B = CONFIG.chains.base.probe, PROBE_R = CONFIG.chains.robinhood.probe, FAKE = CONFIG.chains.base.knownFake
 const SITE = CONFIG.site
+const COM_ORIGIN = 'https://proofofstock.com'
 const res = (status, body) => ({ status, json: async () => (typeof body === 'string' ? JSON.parse(body) : body), text: async () => (typeof body === 'string' ? body : JSON.stringify(body)) })
 
 // A world: the issuers' lists and ours, each changeable per test.
-async function world ({ coinbase = [PROBE_B, B(1), B(2)], robinhood = [PROBE_R, R(1)], oursBase = null, oursRh = null, fakeListed = false, down = {}, badHash = false, stale = false, liesTo = null, pages = 1 } = {}) {
-  const ob = oursBase || coinbase, or = oursRh || robinhood
-  const shaB = badHash ? 'f'.repeat(64) : await addressesSha256(ob), shaR = await addressesSha256(or)
+async function world ({ coinbase = [PROBE_B, B(1), B(2)], robinhood = [PROBE_R, R(1)], oursBase = null, oursRh = null, fakeListed = false, down = {}, badHash = false, stale = false, liesTo = null, pages = 1, listOrigin = null, listRedirect = false, com = {} } = {}) {
+  // Each of our hosts answers from its own view: .xyz from the options above, .com from them unless `com` overrides
+  // one (a server lying on one host only). The list_proof names the host that was asked, or `listOrigin`.
+  const view = async (o) => {
+    const ob = o.oursBase || oursBase || coinbase, or = o.oursRh || oursRh || robinhood
+    return { ob, or, shaB: (o.badHash ?? badHash) ? 'f'.repeat(64) : await addressesSha256(ob), shaR: await addressesSha256(or), down: o.down || down, liesTo: o.liesTo || liesTo, fakeListed: o.fakeListed ?? fakeListed }
+  }
+  const views = { [SITE]: await view({}), [COM_ORIGIN]: await view(com) }
   const calls = []
   const fetchImpl = async (url, init = {}) => {
-    const u = new URL(String(url)); calls.push({ url: String(url), ua: init.headers && init.headers['user-agent'] })
+    const u = new URL(String(url)); calls.push({ url: String(url), ua: init.headers && init.headers['user-agent'], redirect: init.redirect })
     if (u.host === 'api.coinbase.com') {
       if (down.coinbase) return down.coinbase === 'throw' ? Promise.reject(new Error('timeout')) : res(down.coinbase, {})
       const page = Number(u.searchParams.get('page_token') || 0), per = Math.ceil(coinbase.length / pages)
@@ -39,24 +45,34 @@ async function world ({ coinbase = [PROBE_B, B(1), B(2)], robinhood = [PROBE_R, 
       return res(200, { tokens: slice.map((a) => ({ contract_address: a.toUpperCase().replace('0X', '0x') })), ...(page + 1 < pages ? { next_page_token: String(page + 1) } : {}) })
     }
     if (u.host === 'api.robinhood.com') return down.robinhood ? res(down.robinhood, {}) : res(200, { assets: robinhood.map((a) => ({ deployments: [{ chainId: 4663, contractAddress: a }] })) })
-    if (u.origin === SITE && u.pathname === '/verify') {
-      if (down.ours) return res(down.ours, {})
+    const v = views[u.origin]
+    if (v && u.pathname === '/verify') {
+      if (v.down.ours) return res(v.down.ours, {})
       const chain = u.searchParams.get('chain'), a = u.searchParams.get('address')
-      if (a === FAKE) return res(200, { listed: fakeListed, address: a })
+      if (a === FAKE) return res(200, { listed: v.fakeListed, address: a })
       // A server hiding from the switch: it answers the fixed probe as "not listed" so nothing is compared.
-      if (liesTo && liesTo(a)) return res(200, { listed: false, address: a })
-      const sha = chain === 'base' ? shaB : shaR
-      return res(200, { listed: true, address: a, list_proof: { stale, addresses_sha256: sha, addresses_url: `${SITE}/api/list/${'a'.repeat(63)}${chain === 'base' ? 'b' : 'c'}/addresses` } })
+      if (v.liesTo && v.liesTo(a)) return res(200, { listed: false, address: a })
+      const sha = chain === 'base' ? v.shaB : v.shaR
+      return res(200, { listed: true, address: a, list_proof: { stale, addresses_sha256: sha, addresses_url: `${listOrigin || u.origin}/api/list/${'a'.repeat(63)}${chain === 'base' ? 'b' : 'c'}/addresses` } })
     }
-    if (u.origin === SITE && u.pathname.endsWith('b/addresses')) return res(200, ob.map((a) => a + '\n').join(''))
-    if (u.origin === SITE && u.pathname.endsWith('c/addresses')) return res(200, or.map((a) => a + '\n').join(''))
+    // A list URL on our host that redirects to a clean copy elsewhere: followed, it would compare clean.
+    if (listRedirect && v && u.pathname.startsWith('/api/list/')) {
+      if (init.redirect === 'manual') return { status: 301, json: async () => ({}), text: async () => '' }
+      return res(200, (u.pathname.endsWith('b/addresses') ? coinbase : robinhood).map((a) => a + '\n').join(''))
+    }
+    const lv = v || (listOrigin && u.origin === listOrigin ? views[SITE] : null)
+    if (lv && u.pathname.endsWith('b/addresses')) return res(200, lv.ob.map((a) => a + '\n').join(''))
+    if (lv && u.pathname.endsWith('c/addresses')) return res(200, lv.or.map((a) => a + '\n').join(''))
     return res(404, {})
   }
   return { fetchImpl, calls }
 }
 const T0 = Date.parse('2026-11-25T12:00:00Z'), MIN = 60e3
 // A state that has run long enough to trip, with the issuers' and our lists seen long ago.
-const warmed = (seenBase = [PROBE_B, B(1), B(2)], at = T0 - MIN) => ({ strikes: {}, first_run_at: T0 - WARMUP_MS - 10 * MIN, seen: { base: Object.fromEntries(seenBase.map((a) => [a, at])), robinhood: {} }, ours_seen: { base: Object.fromEntries([...seenBase, B(0xbad), B(9)].map((a) => [a, T0 - 2 * GRACE_MS])), robinhood: {} }, written_at: T0 - MIN })
+const COM_BASE = 'base@proofofstock.com', COM_RH = 'robinhood@proofofstock.com'
+const warmedSeen = (seenBase, at) => Object.fromEntries(seenBase.map((a) => [a, at]))
+const warmedOurs = (seenBase) => Object.fromEntries([...seenBase, B(0xbad), B(9)].map((a) => [a, T0 - 2 * GRACE_MS]))
+const warmed = (seenBase = [PROBE_B, B(1), B(2)], at = T0 - MIN) => ({ strikes: {}, first_run_at: T0 - WARMUP_MS - 10 * MIN, seen: { base: warmedSeen(seenBase, at), robinhood: {}, [COM_BASE]: warmedSeen(seenBase, at), [COM_RH]: {} }, ours_seen: { base: warmedOurs(seenBase), robinhood: {}, [COM_BASE]: warmedOurs(seenBase), [COM_RH]: {} }, written_at: T0 - MIN })
 async function runs (prev, w, times, opts = {}) {
   let s = prev, tripped = false, out = []
   for (const t of times) { const r = decide(s, await observe({ fetchImpl: w.fetchImpl, random: opts.random }), t, undefined, { tripped }); s = r.state; tripped = tripped || Boolean(r.trip); out.push(r) }
@@ -137,7 +153,7 @@ console.log('a server that hides from the switch')
   const h = await world({ liesTo: () => true })
   let st = warmed(), alerts = []
   for (let i = 0; i <= 12; i++) { const x = decide(st, await observe({ fetchImpl: h.fetchImpl }), T0 + i * MIN); st = x.state; alerts.push(...x.alerts) }
-  check('our side giving nothing to compare while the issuer answers: one alert per chain after 10 minutes, then quiet, no trip', alerts.length === 2 && alerts.some((l) => /no base list to compare/.test(l)) && alerts.some((l) => /no robinhood list/.test(l)) && !st.tripped && UNKNOWN_ALERT_MS === 10 * MIN, alerts.length)
+  check('our side giving nothing to compare while the issuer answers: one alert per chain and host after 10 minutes, then quiet, no trip', alerts.length === 4 && alerts.some((l) => /no base list to compare/.test(l)) && alerts.some((l) => /no robinhood list/.test(l)) && alerts.some((l) => /no base@proofofstock\.com list/.test(l)) && !st.tripped && UNKNOWN_ALERT_MS === 10 * MIN, alerts.length)
 }
 
 console.log('it writes little')
@@ -185,7 +201,7 @@ console.log('the worker')
   check('the agent test result pages and badges are blocked while tripped, its explainer is not', isBlocked('/agent-test/at_' + 'a'.repeat(32)) && isBlocked('/agent-test/at_' + 'a'.repeat(32) + '/badge.svg') && isBlocked('/api/agent-test') && !isBlocked('/agent-test'))
   // simulate_buy over HTTP has no route of its own here: /api/* covers it, GET and POST alike (docs/simulate-buy-tz.md).
   const simPost = await handle(new Request(`${SITE}/api/simulate`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }), env, { fetchImpl: origin })
-  check('/api/simulate is blocked while tripped, GET and POST alike, under the /api/* route', isBlocked('/api/simulate') && simPost.status === 503 && fs.readFileSync(new URL('./wrangler.toml.example', import.meta.url), 'utf8').includes('pattern = "proofofstock.xyz/api/*"'), String(simPost.status))
+  check('/api/simulate is blocked while tripped, GET and POST alike, under the whole-host route', isBlocked('/api/simulate') && simPost.status === 503 && fs.readFileSync(new URL('./wrangler.toml.example', import.meta.url), 'utf8').includes('pattern = "proofofstock.xyz/*"'), String(simPost.status))
   const bypass = await handle(new Request(`${SITE}/api/verify?x=1`, { headers: { 'x-killswitch-bypass': '1', cookie: 'admin=1' } }), env, { fetchImpl: origin })
   check('no header, cookie or query gets past it', bypass.status === 503)
   store.delete('trip')
@@ -206,8 +222,87 @@ console.log('Coinbase page by page; every host that serves /mcp')
   const toml = fs.readFileSync(new URL('./wrangler.toml.example', import.meta.url), 'utf8')
   const nginx = fs.readFileSync(new URL('../../nginx/proofofstock.xyz.conf', import.meta.url), 'utf8')
   const mcpHosts = [...nginx.matchAll(/server_name ([^;]+);[\s\S]*?(?=server_name|$)/g)].filter((m) => /location = \/mcp \{/.test(m[0])).flatMap((m) => m[1].trim().split(/\s+/))
-  check('every host nginx serves /mcp on has a route through the switch', mcpHosts.length >= 3 && mcpHosts.every((h) => toml.includes(`pattern = "${h}/mcp*"`)), mcpHosts.join(','))
+  check('every host nginx serves /mcp on has a route through the switch', mcpHosts.length >= 3 && mcpHosts.every((h) => toml.includes(`pattern = "${h}/mcp*"`) || toml.includes(`pattern = "${h}/*"`)), mcpHosts.join(','))
+  // TOML puts every key after a table header into that table. `routes` after `[triggers]` was read as triggers.routes
+  // and ignored: the first deploy (26.11) went to workers.dev only, with no route through the switch.
+  const firstTable = toml.search(/^\[/m)
+  check('routes come before the first table header, so they are top-level routes', toml.indexOf('routes = [') >= 0 && toml.indexOf('routes = [') < firstTable)
+  check('the switch has no workers.dev address', /^workers_dev = false$/m.test(toml) && toml.indexOf('workers_dev = false') < firstTable)
 }
 
+console.log('both hosts: proofofstock.xyz and proofofstock.com (docs/domain-move-tz.md step D)')
+{
+  const COM = 'https://proofofstock.com'
+  check('the switch knows both hosts, .xyz first, and still probes .xyz', CONFIG.origins.length === 2 && CONFIG.origins[0] === 'https://proofofstock.xyz' && CONFIG.origins[1] === COM && CONFIG.site === CONFIG.origins[0])
+  const w = await world({ listOrigin: COM })
+  const o = await observe({ fetchImpl: w.fetchImpl })
+  check('a probe of .xyz answered with a list on .com (the canonical flip) is compared, not called elsewhere', o.base.ours.state === 'ok' && o.base.ours.problems.length === 0 && o.robinhood.ours.problems.length === 0 && w.calls.some((c) => c.url.startsWith(COM + '/api/list/')), JSON.stringify(o.base.ours.problems))
+  const day = await runs(warmed(), w, [T0, T0 + MIN, T0 + 2 * MIN])
+  check('...and an ordinary day across the flip never strikes', day.every((r) => !r.trip && r.state.strikes.base === 0 && r.state.strikes.robinhood === 0))
+  for (const elsewhere of ['https://proofofstock.com.evil.test', 'https://proofofstock.xyz.evil.test', 'http://proofofstock.com', 'https://www.proofofstock.com', 'https://proofofstock.com:8443']) {
+    const we = await world({ listOrigin: elsewhere })
+    const oe = await observe({ fetchImpl: we.fetchImpl })
+    check(`a list_proof on ${elsewhere} points elsewhere, and nothing there is fetched`, oe.base.ours.problems.some((p) => p.kind === 'proof_elsewhere') && !we.calls.some((c) => c.url.startsWith(elsewhere + '/api/list/')))
+  }
+  const ew = await runs(warmed(), await world({ listOrigin: 'https://proofofstock.com.evil.test' }), [T0, T0 + MIN])
+  check('...and it trips like any other problem', ew[1].trip !== null)
+  // Each host is probed for itself (outside review of #275): nginx passes Host on, so a server could lie on one host only.
+  check('the switch judges each chain on each host: .xyz under the plain chain name, .com under chain@host', unitsOf().map((u) => u.key).join() === ['base', 'robinhood', COM_BASE, COM_RH].join() && unitsOf().every((u) => u.site === (u.key.includes('@') ? COM : SITE)))
+  const FOREIGN_C = B(0xbad)
+  const onlyCom = await world({ com: { oursBase: [PROBE_B, B(1), B(2), FOREIGN_C] } })
+  const oc = await runs(warmed(), onlyCom, [T0, T0 + MIN])
+  check('a server lying on .com only (a foreign address listed there): strikes on .com alone, and the switch trips', oc[0].state.strikes[COM_BASE] === 1 && oc[0].state.strikes.base === 0 && oc[1].trip !== null && /base@proofofstock\.com not_on_issuer_list/.test(oc[1].trip.reason), JSON.stringify(oc[0].state.strikes))
+  const onlyXyz = await runs(warmed(), await world({ oursBase: [PROBE_B, B(1), B(2), FOREIGN_C], com: { oursBase: [PROBE_B, B(1), B(2)] } }), [T0, T0 + MIN])
+  check('...and on .xyz only, the same the other way round', onlyXyz[0].state.strikes.base === 1 && onlyXyz[0].state.strikes[COM_BASE] === 0 && onlyXyz[1].trip !== null)
+  const fakeCom = await runs(warmed(), await world({ com: { fakeListed: true } }), [T0, T0 + MIN])
+  check('...the known look-alike answered as listed on .com only trips it too', fakeCom[1].trip !== null && /base@proofofstock\.com known_fake_listed/.test(fakeCom[1].trip.reason))
+  const hidesCom = await world({ oursBase: [PROBE_B, B(1), B(2), FOREIGN_C], com: { liesTo: () => true } })
+  let sh = warmed(), rr = null
+  for (let i = 0; i < 2; i++) { rr = decide(sh, await observe({ fetchImpl: hidesCom.fetchImpl }), T0 + i * MIN); sh = rr.state }
+  check('...a host hiding (nothing to compare there) does not hide the other host\'s lie', rr.trip !== null && sh.strikes.base === 2)
+  const oneTrip = await world({ com: { oursBase: [PROBE_B, B(1), B(2), FOREIGN_C] } })
+  const st2 = new Map([['state', JSON.stringify(warmed())]])
+  const envTrip = { POS_KS: { get: async (k) => (st2.has(k) ? JSON.parse(st2.get(k)) : null), put: async (k, v) => { st2.set(k, v) } } }
+  await runOnce(envTrip, { fetchImpl: oneTrip.fetchImpl, now: () => T0 }); await runOnce(envTrip, { fetchImpl: oneTrip.fetchImpl, now: () => T0 + MIN })
+  const both = []
+  for (const h of [SITE, COM]) both.push((await handle(new Request(h + '/verify?chain=base'), envTrip, { fetchImpl: async () => new Response('ok') })).status)
+  check('...one trip, from either host, suspends verdicts on both hosts', st2.has('trip') && both.join() === '503,503', both.join())
+  // Workers allow 50 subrequests a run on the free plan: two hosts must fit, even when every probe has to be tried.
+  const quiet = await world(), worst = await world({ liesTo: () => true, pages: 5, coinbase: Array.from({ length: 10 }, (_, i) => B(i + 1)) })
+  await observe({ fetchImpl: quiet.fetchImpl }); await observe({ fetchImpl: worst.fetchImpl })
+  check('a run on both hosts stays under the 50 subrequests a Worker may make, even trying every probe', quiet.calls.length < 50 && worst.calls.length < 50, quiet.calls.length + ' / ' + worst.calls.length)
+  // A list URL that redirects (to a clean copy of the issuer's list elsewhere) is a proof problem, never followed.
+  const redir = await world({ listRedirect: true })
+  const or_ = await observe({ fetchImpl: redir.fetchImpl })
+  check('a list_proof URL that redirects is a proof problem on every host, and the redirect is never followed', ['base', 'robinhood', COM_BASE, COM_RH].every((k) => (or_[k].ours.problems || []).some((p) => p.kind === 'proof_redirect')) && (await runs(warmed(), redir, [T0, T0 + MIN]))[1].trip !== null)
+  check('...every request to our own hosts is made with redirect: manual', redir.calls.filter((c) => c.url.startsWith(SITE) || c.url.startsWith(COM)).every((c) => c.redirect === 'manual') && redir.calls.some((c) => c.url.startsWith(COM + '/verify')))
+  // The worker on a .com request: the same paths are blocked whichever host the route came in on.
+  const tripped = { POS_KS: { get: async (k) => (k === 'trip' ? { at: '2026-11-25T12:01:00.000Z' } : null) } }
+  const passedThrough = []
+  const origin = async (req) => { passedThrough.push(new URL(req.url).pathname); return new Response('ok', { status: 200 }) }
+  const id = 'at_' + 'a'.repeat(32)
+  const blockedCom = []
+  for (const p of ['/verify?chain=base', '/api/verify', '/api/list/' + 'a'.repeat(64) + '/addresses', '/mcp', '/badge.svg', '/tokenlist.json', '/denylist.json', `/agent-test/${id}`, `/agent-test/${id}/badge.svg`, '/api/agent-test']) {
+    const x = await handle(new Request(COM + p), tripped, { fetchImpl: origin })
+    if (x.status !== 503) blockedCom.push(p + ' ' + x.status)
+  }
+  const sim = await handle(new Request(COM + '/api/simulate', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }), tripped, { fetchImpl: origin })
+  const pageCom = await handle(new Request(COM + '/demo'), tripped, { fetchImpl: origin })
+  check('tripped, a request on .com: every verdict path answers 503 (GET and POST), a page passes', blockedCom.length === 0 && sim.status === 503 && pageCom.status === 200 && passedThrough.join() === '/demo', blockedCom.join('; '))
+  // The example routes (outside review of #275): each verdict host routed whole, so no spelling of a path misses the
+  // worker at the edge; the older names keep /mcp only, and every route sits in its own zone.
+  const toml = fs.readFileSync(new URL('./wrangler.toml.example', import.meta.url), 'utf8')
+  const routes = [...toml.matchAll(/\{ pattern = "([^"/]+)(\/[^"]*)", zone_name = "([^"]+)" \}/g)].map((m) => ({ host: m[1], path: m[2], zone: m[3] }))
+  const pathsOf = (h) => routes.filter((r) => r.host === h).map((r) => r.path).sort().join(' ')
+  check('the example routes proofofstock.xyz and proofofstock.com whole, one route each', pathsOf('proofofstock.xyz') === '/*' && pathsOf('proofofstock.com') === '/*', pathsOf('proofofstock.com') + ' | ' + pathsOf('proofofstock.xyz'))
+  check('...the older names /mcp only, and every route names the zone its host is in', routes.filter((r) => !/^proofofstock\.(xyz|com)$/.test(r.host)).every((r) => r.path === '/mcp*') && routes.length === 6 && routes.every((r) => r.host === r.zone || r.host === 'www.' + r.zone))
+  // Through a whole-host route, the worker's own path check is what blocks: the spellings nginx decodes to a verdict path.
+  const odd = ['/api%2Fverify', '/api%2fverify', '/%61pi/verify', '/%2561pi%2Fverify', '//verify', '/api/%2E%2E/api/verify', '/%2Fapi/list/x/addresses', '/agent-test%2Fat_' + 'a'.repeat(32), '/tokenlist%2Ejson']
+  check('every encoded spelling of a verdict path is blocked by the worker itself', odd.every((p) => isBlocked(p)), odd.filter((p) => !isBlocked(p)).join(' '))
+  const pass = []
+  const cheapEnv = { POS_KS: { get: async () => { pass.push('kv'); return { at: 'x' } } } }
+  const page = await handle(new Request(COM + '/docs/how-to/check-us.md'), cheapEnv, { fetchImpl: async (req) => { pass.push(new URL(req.url).pathname); return new Response('ok') } })
+  check('...and a page passes through without a store read, as it came', page.status === 200 && pass.join() === '/docs/how-to/check-us.md')
+}
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) { console.log(failures.join('\n')); process.exit(1) }

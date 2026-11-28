@@ -18,7 +18,7 @@ against Robinhood's.
 ## Check one address with `/verify`
 
 ```bash
-curl -s 'https://proofofstock.xyz/verify?chain=base&address=0x35b76a8fbfbac68c449a4a4a8d1bcda0d486f703' | jq '{listed, impostor, listed_on_other_chain, registry_age_s}'
+curl -s 'https://proofofstock.com/verify?chain=base&address=0x35b76a8fbfbac68c449a4a4a8d1bcda0d486f703' | jq '{listed, impostor, listed_on_other_chain, registry_age_s}'
 ```
 
 ```json
@@ -65,8 +65,8 @@ Two more fields worth knowing:
 ## Show the answer on a page with the badge
 
 ```html
-<a href="https://proofofstock.xyz/?chain=base&address=0xb200000000000000000000397293cb8cda9a10c5">
-  <img src="https://proofofstock.xyz/badge.svg?chain=base&address=0xb200000000000000000000397293cb8cda9a10c5" alt="Proof of Stock">
+<a href="https://proofofstock.com/?chain=base&address=0xb200000000000000000000397293cb8cda9a10c5">
+  <img src="https://proofofstock.com/badge.svg?chain=base&address=0xb200000000000000000000397293cb8cda9a10c5" alt="Proof of Stock">
 </a>
 ```
 
@@ -88,7 +88,7 @@ image. It is cached for 5 minutes when listed, 1 minute otherwise, and not at al
 Connect the agent first ([tutorial](../tutorials/connect-an-agent.md)). Then call the tool with up to 50 addresses:
 
 ```bash
-curl -s https://proofofstock.xyz/mcp \
+curl -s https://proofofstock.com/mcp \
   -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"verify_stock_tokens","arguments":{"chain":"base","addresses":["0xb200000000000000000000397293cb8cda9a10c5","0x35b76a8fbfbac68c449a4a4a8d1bcda0d486f703"]}}}' \
   | jq -r '.result.content[0].text'
@@ -136,7 +136,7 @@ if (!d.allow) {
   minute, has the address. In a browser the issuers' APIs cannot be read (they send no CORS headers), so there
   `crossCheck` is off and the prefix check stands alone.
 
-So a proofofstock.xyz that was broken into can still refuse a buy, but cannot make one.
+So a proofofstock.com that was broken into can still refuse a buy, but cannot make one.
 
 | `decision` | `allow` | When |
 |---|---|---|

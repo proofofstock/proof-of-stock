@@ -7,7 +7,7 @@ list has changed and without trusting us.
 ## Get one
 
 ```bash
-curl -s 'https://proofofstock.xyz/verify?chain=base&address=0xb20000000000000000000078ee7ce2fe4908108c&receipt=1' | jq .receipt > receipt.json
+curl -s 'https://proofofstock.com/verify?chain=base&address=0xb20000000000000000000078ee7ce2fe4908108c&receipt=1' | jq .receipt > receipt.json
 ```
 
 The receipt holds:

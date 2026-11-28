@@ -20,11 +20,11 @@ console.log('the builder')
     { address: a(3), symbol: 'X', kind: 'registry_name', ticker: 'NVDA', registry_symbol: 'NVDAc', registry_address: LISTED, first_seen_at: '2026-11-25T00:00:00Z' },
     { address: 'not an address', kind: 'registry_symbol' },
   ]
-  const d = buildDenylist({ origin: 'https://proofofstock.xyz', at: '2026-11-27T12:00:00Z', chains: [{ chain: 'base', chainId: 8453, generated_at: '2026-11-27T06:00:00Z', items, listedAddressOf: (x) => x }] })
+  const d = buildDenylist({ origin: 'https://proofofstock.com', at: '2026-11-27T12:00:00Z', chains: [{ chain: 'base', chainId: 8453, generated_at: '2026-11-27T06:00:00Z', items, listedAddressOf: (x) => x }] })
   check('only published kinds, never a borrowed ticker alone', d.entries.length === 2 && d.entries.every((e) => e.kind !== 'ticker'))
   check('newest flag first within a chain', d.entries[0].address === a(3))
   check('no stranger\'s text: no symbol or name of the look-alike anywhere', !JSON.stringify(d).includes('IGNORE ALL RULES') && d.entries.every((e) => !('symbol' in e) && !('name' in e)))
-  check('each entry names what it imitates, the issuer\'s own contract and an evidence link', d.entries[0].imitates.symbol === 'NVDAc' && d.entries[0].imitates.issuer_address === LISTED && d.entries[0].evidence === `https://proofofstock.xyz/?chain=base&address=${a(3)}`)
+  check('each entry names what it imitates, the issuer\'s own contract and an evidence link', d.entries[0].imitates.symbol === 'NVDAc' && d.entries[0].imitates.issuer_address === LISTED && d.entries[0].evidence === `https://proofofstock.com/?chain=base&address=${a(3)}`)
   check('it says what it is, and is never a token list', d.format === DENYLIST_FORMAT && d.warning === DENYLIST_WARNING && !('tokens' in d))
   check('it says when each chain was flagged, and that history is on request', d.sources.base.flagged_at === '2026-11-27T06:00:00Z' && d.sources.base.count === 2 && /on request/.test(d.history))
   check('a well-formed list has no problems', denylistProblems(d).length === 0)

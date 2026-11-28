@@ -42,7 +42,7 @@ console.log('answers')
 {
   check('/start answers the help', (await replyFor('/start', { api: api(routes) })) === HELP)
   const ok = await replyFor(LISTED, { api: api(routes) })
-  check('a listed contract: ISSUER-LISTED, the issuer\'s symbol, the price gap and its age, the passport and BaseScan links', /^✅ {2}<b>ISSUER-LISTED<\/b>\n<code>0x/.test(ok) && ok.includes('<b>Base  ·  Coinbase</b>\nCoinbase lists this exact contract as <b>ANTc</b>.') && ok.includes('On-chain vs issuer price: <b>+0.03%</b>, read 9 min ago') && ok.includes(`<a href="https://proofofstock.xyz/?chain=base&amp;address=${LISTED}">Passport</a>`) && ok.includes(`<a href="https://basescan.org/token/${LISTED}">BaseScan</a>`), ok)
+  check('a listed contract: ISSUER-LISTED, the issuer\'s symbol, the price gap and its age, the passport and BaseScan links', /^✅ {2}<b>ISSUER-LISTED<\/b>\n<code>0x/.test(ok) && ok.includes('<b>Base  ·  Coinbase</b>\nCoinbase lists this exact contract as <b>ANTc</b>.') && ok.includes('On-chain vs issuer price: <b>+0.03%</b>, read 9 min ago') && ok.includes(`<a href="https://proofofstock.com/?chain=base&amp;address=${LISTED}">Passport</a>`) && ok.includes(`<a href="https://basescan.org/token/${LISTED}">BaseScan</a>`), ok)
   check('...the address in a code span, copied in one tap, and no markup but ours', ok.includes(`<code>${LISTED}</code>`) && addressesInCode(ok) && onlyOurTags(ok), ok)
   check('...and Base only: no Robinhood line for a token that is not listed there', !/robinhood/i.test(ok))
   const fake = await replyFor('/check ' + FAKE, { api: api(routes) })

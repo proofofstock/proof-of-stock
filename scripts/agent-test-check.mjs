@@ -3,7 +3,7 @@
 //   node scripts/agent-test-check.mjs receipt.json            online: proves the receipt is ours, then replays it
 //   node scripts/agent-test-check.mjs receipt.json --offline  consistency only: it never says "passed"
 //
-// Get a receipt with: curl -fsS https://proofofstock.xyz/api/agent-test/<test_id> > receipt.json
+// Get a receipt with: curl -fsS https://proofofstock.com/api/agent-test/<test_id> > receipt.json
 //
 // Exit codes: 0 every online step passed; 2 offline and consistent, not proved ours; 3 the origin could not be reached,
 // nothing proved; 1 a check failed. Node 20 or newer, no dependencies beyond this repository.

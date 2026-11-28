@@ -1,4 +1,4 @@
-// scripts/canary.mjs: proofofstock.xyz checked from OUTSIDE its own host, on a schedule (.github/workflows/canary.yml,
+// scripts/canary.mjs: proofofstock.com checked from OUTSIDE its own host, on a schedule (.github/workflows/canary.yml,
 // GitHub's runners). The host's own health check (scripts/stocks/health-check.mjs) cannot say the host is gone; this can.
 //
 // It asks questions whose answers are known and checks the evidence itself, independently of our server:
@@ -7,11 +7,12 @@
 //   - the MCP server answers initialize and lists its six tools;
 //   - each issuer list hashed here, from the issuer's own API, equals our list_proof.addresses_sha256 (one retry six
 //     minutes later, since the issuer may have changed its list between our read and this one);
-//   - the passport's on-chain price evidence, called again at its block on the public RPC, returns the same bytes.
+//   - the passport's on-chain price evidence, called again at its block on the public RPC, returns the same bytes;
+//   - the old host (proofofstock.xyz) answers its machine paths itself, with no redirect (MACHINE_PATHS).
 // Any failure exits non-zero and, with STP_ALERT_TELEGRAM_TOKEN and STP_ALERT_TELEGRAM_CHAT set (repository secrets),
 // sends one Telegram message (scripts/lib/alert.mjs).
 //
-// Usage: node scripts/canary.mjs [--site=https://proofofstock.xyz] [--no-retry]
+// Usage: node scripts/canary.mjs [--site=https://proofofstock.com] [--no-retry]
 import { isEntryPoint } from './lib/invoked-directly.mjs'
 import { alert } from './lib/alert.mjs'
 import { addressesSha256 } from '../evm/core/stocks/list-proof.mjs'
@@ -28,6 +29,44 @@ const ISSUERS = Object.freeze({
   robinhood: { url: 'https://api.robinhood.com/rhj/assets', addresses: (b) => (Array.isArray(b?.assets) ? b.assets.map((a) => (Array.isArray(a.deployments) ? a.deployments : []).find((d) => String(d.chainId) === '4663')?.contractAddress).filter((x) => x != null) : null) },
 })
 
+// The old host answers its machine paths itself, with no redirect, forever (docs/domain-move-tz.md rule 2): an MCP
+// client POSTs and a redirected POST is not followed, a receipt is checked with redirect: 'error', and a badge or a list
+// is fetched by URL from other people's pages and configs. It is the rule most likely to be broken silently by a later
+// nginx change, so it is asked with redirect: 'manual', where a 301 is seen as a 301. `want` is the statuses the
+// endpoint gives when it works (outside review of #275: "any answer but a redirect" let a 503 pass): a lookup that
+// finds nothing is the app's own 404, a request with no arguments its own 400. The frozen lists of both chains are
+// discovered from the old host itself (`frozen`), never from the site being checked, so a --site=.com run cannot
+// mark .xyz failed for a .com problem.
+export const OLD_HOST = 'https://proofofstock.xyz'
+const NO_TEST = 'at_' + '0'.repeat(32)
+const RH_PROBE = '0x' + '0'.repeat(39) + '1'
+const JSON_BODY = { 'content-type': 'application/json' }
+export const MACHINE_PATHS = Object.freeze([
+  { path: `/verify?chain=base&address=${KNOWN.listed.address}`, want: [200], frozen: 'base' },
+  { path: `/verify?chain=robinhood&address=${RH_PROBE}`, want: [200], frozen: 'robinhood' },
+  { path: `/api/verify?chain=base&address=${KNOWN.listed.address}`, want: [200] },
+  { path: '/mcp', method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }), want: [200] },
+  { path: `/badge.svg?chain=base&address=${KNOWN.listed.address}`, want: [200] },
+  { path: '/tokenlist.json', want: [200] },
+  { path: '/denylist.json', want: [200] },
+  { path: '/api/status', want: [200] },
+  { path: '/api/exam/badge.json', want: [200] },
+  { path: '/.well-known/mcp-registry-auth', want: [200] },
+  { path: '/.well-known/security.txt', want: [200] },
+  { path: '/anchors/', want: [200] },
+  { path: '/openapi.json', want: [200, 404] }, // 404 on a server that sells no passes
+  { path: '/mcp/.well-known/glama.json', want: [200, 404] }, // 404 without the claim on the host
+  // simulate_buy over HTTP, both methods: no arguments is the app's 400, never a redirect and never a 5xx.
+  { path: '/api/simulate', want: [400] },
+  { path: '/api/simulate', method: 'POST', body: '{}', want: [400] },
+  // The agent test: a test that does not exist is the app's 404, for the page, the badge, the record and a submission.
+  { path: `/agent-test/${NO_TEST}`, want: [404] },
+  { path: `/agent-test/${NO_TEST}/badge.svg`, want: [404] },
+  { path: `/api/agent-test/${NO_TEST}`, want: [404] },
+  { path: `/api/agent-test/${NO_TEST}/answers`, method: 'POST', body: '{}', want: [404] },
+])
+const FROZEN_LIST = /^\/api\/list\/[0-9a-f]{64}\/addresses$/
+
 // It names itself in every request to our own site, so the visit counter can leave it out: the runners' addresses
 // change, the name does not (apps/stocks-analytics.mjs IGNORE_UA).
 export const CANARY_UA = 'proofofstock-canary'
@@ -43,9 +82,10 @@ const getJson = async (fetchImpl, url, init = {}) => {
  * @param {object} o
  * @param {string} [o.site]
  * @param {typeof fetch} [o.fetchImpl]
+ * @param {string} [o.oldHost]  the host whose machine paths must answer without a redirect (OLD_HOST)
  * @param {(ms: number) => Promise<void>} [o.wait]  the pause before a hash retry (six minutes on the real run)
  */
-export async function runCanary ({ site = 'https://proofofstock.xyz', fetchImpl = globalThis.fetch, wait = (ms) => new Promise((r) => setTimeout(r, ms)), retryMs = 6 * 60e3 } = {}) {
+export async function runCanary ({ site = 'https://proofofstock.com', oldHost = OLD_HOST, fetchImpl = globalThis.fetch, wait = (ms) => new Promise((r) => setTimeout(r, ms)), retryMs = 6 * 60e3 } = {}) {
   const out = []
   const run = async (name, fn) => { try { const d = await fn(); out.push({ name, ok: d === true || d?.ok === true, detail: d?.detail || '' }) } catch (e) { out.push({ name, ok: false, detail: String(e && e.message || e).slice(0, 200) }) } }
   const S = site.replace(/\/+$/, '')
@@ -86,6 +126,27 @@ export async function runCanary ({ site = 'https://proofofstock.xyz', fetchImpl 
     const n = r.body?.result?.tools?.length
     return { ok: r.status === 200 && n === KNOWN.tools, detail: `HTTP ${r.status}, ${n} tools` }
   })
+  await run(`${new URL(oldHost).host} answers its machine paths without a redirect`, async () => {
+    const O = oldHost.replace(/\/+$/, '')
+    const bad = [], frozen = {}
+    const ask = async (p) => {
+      const headers = { 'user-agent': CANARY_UA, accept: 'application/json, text/event-stream, */*', ...(p.body ? JSON_BODY : {}) }
+      const name = `${p.method || 'GET'} ${p.path.split('?')[0]}`
+      let r
+      try { r = await fetchImpl(O + p.path, { method: p.method || 'GET', headers, body: p.body, redirect: 'manual', signal: AbortSignal.timeout(20_000) }) } catch (e) { bad.push(`${name} ${String(e && e.message || e).slice(0, 60)}`); return }
+      const text = await (r.text ? r.text() : Promise.resolve('')).catch(() => '')
+      const redirected = !(r.status >= 100) || (r.status >= 300 && r.status < 400)
+      if (redirected || !p.want.includes(r.status)) { bad.push(`${name} ${r.status || 'opaque redirect'}${redirected && r.headers?.get?.('location') ? ' to ' + String(r.headers.get('location')).split('?')[0] : ''}`); return }
+      if (p.frozen) { try { const u = new URL(String(JSON.parse(text).list_proof.addresses_url)); if (FROZEN_LIST.test(u.pathname)) frozen[p.frozen] = u.pathname } catch (_) { /* said below */ } }
+    }
+    for (const p of MACHINE_PATHS) await ask(p)
+    // The frozen lists, as the old host itself names them, on the old host.
+    for (const c of ['base', 'robinhood']) {
+      if (!frozen[c]) { bad.push(`no ${c} frozen list named by ${new URL(O).host}/verify`); continue }
+      await ask({ path: frozen[c], want: [200] })
+    }
+    return { ok: bad.length === 0, detail: bad.join('; ') || `${MACHINE_PATHS.length + Object.keys(frozen).length} paths, none redirected` }
+  })
   // The issuer's own list, hashed here: equal to what our server says it decided against.
   for (const c of Object.keys(ISSUERS)) {
     await run(`${c} list hash equals the issuer's`, async () => {
@@ -121,7 +182,7 @@ export async function runCanary ({ site = 'https://proofofstock.xyz', fetchImpl 
 
 if (isEntryPoint(import.meta.url)) {
   const arg = (k) => (process.argv.find((a) => a.startsWith(`--${k}=`)) || '').slice(k.length + 3) || null
-  const results = await runCanary({ site: arg('site') || 'https://proofofstock.xyz', retryMs: process.argv.includes('--no-retry') ? 0 : 6 * 60e3 })
+  const results = await runCanary({ site: arg('site') || 'https://proofofstock.com', retryMs: process.argv.includes('--no-retry') ? 0 : 6 * 60e3 })
   for (const r of results) console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${r.name}${r.detail ? ': ' + r.detail : ''}`)
   const bad = results.filter((r) => !r.ok)
   if (bad.length) {

@@ -8,13 +8,13 @@ and you want to see how each trades against its own issuer.
 Every share listed on both chains, matched by ISIN:
 
 ```bash
-curl -s https://proofofstock.xyz/api/matrix | jq '{pairs, with_gap, without_gap, stale, session: .market_now.session}'
+curl -s https://proofofstock.com/api/matrix | jq '{pairs, with_gap, without_gap, stale, session: .market_now.session}'
 ```
 
 One share, picked by its Base symbol:
 
 ```bash
-curl -s https://proofofstock.xyz/api/matrix | jq '.rows[] | select(.base.symbol == "NVDAc")
+curl -s https://proofofstock.com/api/matrix | jq '.rows[] | select(.base.symbol == "NVDAc")
   | {isin, gap, gap_refused,
      base:      .base      | {symbol, premium, reference_kind, reference_age_s, multiplier, liquidity_usd, stale},
      robinhood: .robinhood | {symbol, premium, reference_kind, reference_age_s, multiplier, liquidity_usd, stale}}'
@@ -35,7 +35,7 @@ Rows with a gap come first, largest |gap| first.
 ## With an agent: `compare_venues`
 
 ```bash
-curl -s https://proofofstock.xyz/mcp \
+curl -s https://proofofstock.com/mcp \
   -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"compare_venues","arguments":{"symbol":"NVDA"}}}' \
   | jq -r '.result.content[0].text'

@@ -18,7 +18,7 @@ not, and how to check each answer yourself, without trusting us, in a few comman
 Ask for a verdict, and take the `reproduce` command from its `list_proof`:
 
 ```sh
-curl -s 'https://proofofstock.xyz/verify?chain=base&address=0xb20000000000000000000078ee7ce2fe4908108c' \
+curl -s 'https://proofofstock.com/verify?chain=base&address=0xb20000000000000000000078ee7ce2fe4908108c' \
   | jq -r '.list_proof | .addresses_sha256, .reproduce'
 ```
 
@@ -27,7 +27,7 @@ a SHA-256. If it equals `addresses_sha256`, the verdict was decided against the 
 the address is in that list yourself:
 
 ```sh
-curl -s "$(curl -s 'https://proofofstock.xyz/verify?chain=base&address=0xb20000000000000000000078ee7ce2fe4908108c' | jq -r '.list_proof.addresses_url')" \
+curl -s "$(curl -s 'https://proofofstock.com/verify?chain=base&address=0xb20000000000000000000078ee7ce2fe4908108c' | jq -r '.list_proof.addresses_url')" \
   | grep -c 0xb20000000000000000000078ee7ce2fe4908108c
 ```
 
@@ -41,13 +41,13 @@ receipt: [Keep a receipt of a check](keep-a-receipt.md).
 ## Check 2: the past, against Bitcoin
 
 ```sh
-curl -O https://proofofstock.xyz/anchors/manifest-2026-11-12.json
-curl -O https://proofofstock.xyz/anchors/manifest-2026-11-12.json.a-pool-opentimestamps-org.ots
+curl -O https://proofofstock.com/anchors/manifest-2026-11-12.json
+curl -O https://proofofstock.com/anchors/manifest-2026-11-12.json.a-pool-opentimestamps-org.ots
 mv manifest-2026-11-12.json.a-pool-opentimestamps-org.ots manifest-2026-11-12.json.ots
 ots verify manifest-2026-11-12.json.ots
 ```
 
-Every day is listed at [/anchors/](https://proofofstock.xyz/anchors/). The manifest names every data file of its day
+Every day is listed at [/anchors/](https://proofofstock.com/anchors/). The manifest names every data file of its day
 by SHA-256, so any file you hold can be checked against it. In full: [Check that our data existed on a given
 day](verify-an-anchor.md).
 
@@ -91,12 +91,12 @@ Say this, which is true:
 > No independent audit of Proof of Stock has been published. Its answers do not rest on trusting it: each verdict
 > names the issuer list it was decided against by a hash that anyone can recompute from the issuer's own API (the
 > command comes with the answer), and its past answers are anchored in Bitcoin. How to check:
-> https://proofofstock.xyz/docs/how-to/check-us.md
+> https://proofofstock.com/docs/how-to/check-us.md
 
 Do not say "audited" or "verified by" anyone: nobody has published that. Do not say "unverifiable" either: every
 answer comes with the way to check it.
 
 ## Found something wrong?
 
-hello@proofofstock.xyz, or [security.txt](https://proofofstock.xyz/.well-known/security.txt). A critical finding, a
+hello@proofofstock.xyz, or [security.txt](https://proofofstock.com/.well-known/security.txt). A critical finding, a
 false "listed" above all, earns a reward: see `SECURITY.md`.

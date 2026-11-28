@@ -22,7 +22,7 @@ drifts against a held price. A gap then is expected and says little. While the m
 
 ## Option A: poll `/api/overview` (all tokens, one request)
 
-`GET https://proofofstock.xyz/api/overview` returns, per chain, the tokens with a current premium, furthest from their
+`GET https://proofofstock.com/api/overview` returns, per chain, the tokens with a current premium, furthest from their
 reference first, at most 12 per chain. Each row has `premium`, `observed_at`, `reference_age_s` and `halted`.
 
 `reference_age_s` is the reference's age now, in seconds. `observed_at` is when our reading was taken; readings are
@@ -32,7 +32,7 @@ Save as `gap-alert.mjs` and run `node gap-alert.mjs` (Node 18 or later):
 
 ```js
 // gap-alert.mjs: print an alert when |premium| > 0.5% while the market is open and the reference is fresh.
-const SITE = 'https://proofofstock.xyz'
+const SITE = 'https://proofofstock.com'
 const THRESHOLD = 0.005            // a fraction: 0.5%
 const MAX_REFERENCE_AGE_S = 1800   // 30 min, the passport's reference_held_market_open line
 const POLL_MS = 15 * 60e3          // the recorder writes every 15 min; polling faster finds nothing new
@@ -59,7 +59,7 @@ async function check () {
         alerted.add(key)
         console.log(`[${new Date(now).toISOString()}] ${chain} ${row.symbol} ${(row.premium * 100).toFixed(2)}% ` +
           `vs reference (reference ${Math.round(refAgeS / 60)} min old, reading ${Math.round(readingAgeS / 60)} min old) ` +
-          `https://proofofstock.xyz/?chain=${chain}&address=${row.address}`)
+          `https://proofofstock.com/?chain=${chain}&address=${row.address}`)
       } else if (!wide) {
         alerted.delete(key)
       }
@@ -84,7 +84,7 @@ When you care about specific tokens, the passport gives the same facts with the 
 
 ```js
 async function passport (chain, address) {
-  const r = await fetch('https://proofofstock.xyz/mcp', {
+  const r = await fetch('https://proofofstock.com/mcp', {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',

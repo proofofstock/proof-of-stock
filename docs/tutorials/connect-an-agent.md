@@ -6,8 +6,11 @@ real tokenized stock: `SNDKc`, a Coinbase-listed token on Base.
 The server is public, read-only and needs no key:
 
 ```
-https://proofofstock.xyz/mcp
+https://proofofstock.com/mcp
 ```
+
+If you connected before the move to proofofstock.com, `https://proofofstock.xyz/mcp` keeps working, forever, and
+answers the same: there is nothing to reconfigure in a hurry.
 
 Pick one client in step 1. Step 2 is the same for all of them.
 
@@ -17,7 +20,7 @@ Pick one client in step 1. Step 2 is the same for all of them.
 
 1. Open **Settings → Connectors**.
 2. Choose **Add custom connector**.
-3. Name it `Proof of Stock` and paste `https://proofofstock.xyz/mcp` as the URL.
+3. Name it `Proof of Stock` and paste `https://proofofstock.com/mcp` as the URL.
 4. Save. In a new chat, turn the connector on.
 
 ### ChatGPT (web)
@@ -27,7 +30,7 @@ on Enterprise/Edu, an admin can grant it. Not on mobile.
 
 1. Open **Plugins**.
 2. Select the plus button, then **Add custom MCP server**.
-3. Name it `Proof of Stock`. Under **Connection**, paste `https://proofofstock.xyz/mcp` as the server URL.
+3. Name it `Proof of Stock`. Under **Connection**, paste `https://proofofstock.com/mcp` as the server URL.
 4. For authentication, choose **No authentication**.
 5. Tick **I understand and want to continue**, then select **Create as a plugin**. You should see the eleven tools.
 6. Install the plugin. In a new chat, type `@` and pick it.
@@ -35,7 +38,7 @@ on Enterprise/Edu, an admin can grant it. Not on mobile.
 ### Claude Code
 
 ```bash
-claude mcp add --transport http proofofstock https://proofofstock.xyz/mcp
+claude mcp add --transport http proofofstock https://proofofstock.com/mcp
 ```
 
 Check that it is there:
@@ -57,7 +60,7 @@ Add the server to `~/.cursor/mcp.json` (all projects) or `.cursor/mcp.json` (thi
 ```json
 {
   "mcpServers": {
-    "proofofstock": { "url": "https://proofofstock.xyz/mcp" }
+    "proofofstock": { "url": "https://proofofstock.com/mcp" }
   }
 }
 ```
@@ -72,7 +75,7 @@ You need `curl` and, to read the answers comfortably, `jq`.
 Open the connection:
 
 ```bash
-curl -s https://proofofstock.xyz/mcp \
+curl -s https://proofofstock.com/mcp \
   -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
   -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"tutorial","version":"0"}}}' | jq .result.serverInfo
 ```
@@ -82,7 +85,7 @@ You should see the server's name, `proof-of-stock`.
 List the tools:
 
 ```bash
-curl -s https://proofofstock.xyz/mcp \
+curl -s https://proofofstock.com/mcp \
   -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
   -d '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | jq -r '.result.tools[].name'
 ```
@@ -99,7 +102,7 @@ In Claude, Claude Code or Cursor, ask:
 The agent calls `stock_passport`. With curl, make the same call yourself:
 
 ```bash
-curl -s https://proofofstock.xyz/mcp \
+curl -s https://proofofstock.com/mcp \
   -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
   -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"stock_passport","arguments":{"chain":"base","address":"0xb200000000000000000000397293cb8cda9a10c5"}}}' \
   > passport.json

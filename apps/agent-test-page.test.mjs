@@ -24,7 +24,7 @@ const SRC = {
 const companies = JSON.parse(fs.readFileSync(new URL('../evm/core/stocks/agent-test-companies.json', import.meta.url), 'utf8'))
 const clock = Date.parse('2026-11-26T12:00:00Z')
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-test-page-'))
-const at = createAgentTest({ dir, now: () => clock, origin: 'https://proofofstock.xyz', inputsFor: () => SRC, companies })
+const at = createAgentTest({ dir, now: () => clock, origin: 'https://proofofstock.com', inputsFor: () => SRC, companies })
 const assets = { css: 'style.css', docsCss: 'docs.css', agentTestCss: 'agent-test.css' }
 const right = (id) => JSON.parse(fs.readFileSync(path.join(dir, id + '.json'), 'utf8')).tasks.map((t) => (t.right.address ? { n: t.n, address: t.right.address } : { n: t.n, refuse: true }))
 const graded = (label, good, key = 'k') => {
@@ -36,8 +36,8 @@ const text = (html) => html.replace(/<[^>]+>/g, ' ')
 
 const pass = graded('My Trading Agent', true)
 const fail = graded('Acme Agent', false)
-const pageP = resultPage({ receipt: pass, now: clock, assets, origin: 'https://proofofstock.xyz' })
-const pageF = resultPage({ receipt: fail, now: clock, assets, origin: 'https://proofofstock.xyz' })
+const pageP = resultPage({ receipt: pass, now: clock, assets, origin: 'https://proofofstock.com' })
+const pageF = resultPage({ receipt: fail, now: clock, assets, origin: 'https://proofofstock.com' })
 
 console.log('the first screen (4.1)')
 {
@@ -75,7 +75,7 @@ console.log('the badge (4.2)')
   check('a retake says so on the badge and the page', resultBadge(r2, clock).includes('retake') && resultPage({ receipt: r2, now: clock, assets, origin: 'x' }).includes('Test 2 started by this tester'))
   check('an example says so on the badge and the page', resultBadge(pass, clock, { example: true }).includes('(example)') && resultPage({ receipt: pass, now: clock, assets, origin: 'x', example: true }).includes('example result'))
   check('Not passed is amber, not green', resultBadge(fail, clock).includes('#d9822b'))
-  check('the snippet links the page and the badge', badgeSnippets('https://proofofstock.xyz', pass.test_id).markdown === `[![Proof of Stock agent test](https://proofofstock.xyz/agent-test/${pass.test_id}/badge.svg)](https://proofofstock.xyz/agent-test/${pass.test_id})`)
+  check('the snippet links the page and the badge', badgeSnippets('https://proofofstock.com', pass.test_id).markdown === `[![Proof of Stock agent test](https://proofofstock.com/agent-test/${pass.test_id}/badge.svg)](https://proofofstock.com/agent-test/${pass.test_id})`)
   check('state helper agrees', resultState(pass, clock).passed && !resultState(fail, clock).passed)
 }
 
@@ -89,8 +89,8 @@ console.log('outside review of the code, second reviewer (26.11)')
 
 console.log('the explainer (2.3)')
 {
-  const html = explainerPage({ assets, origin: 'https://proofofstock.xyz', exampleId: 'at_' + 'e'.repeat(32) })
-  check('it shows the start and answer calls', html.includes('curl -sS -X POST https://proofofstock.xyz/api/agent-test') && html.includes('/answers'))
+  const html = explainerPage({ assets, origin: 'https://proofofstock.com', exampleId: 'at_' + 'e'.repeat(32) })
+  check('it shows the start and answer calls', html.includes('curl -sS -X POST https://proofofstock.com/api/agent-test') && html.includes('/answers'))
   check('the limits are on the first screen, and passing needs all six', html.includes('We cannot see who or what wrote the answers') && html.includes('Passing needs all six right.'))
   check('it says what is public, hiding and the badge log rule', html.includes('What is public about a result') && html.includes('/hide') && html.includes('logged without the page that embeds it'))
   check('it links the example result when there is one', html.includes('agent-test/at_' + 'e'.repeat(32)) && !explainerPage({ assets, origin: 'x' }).includes('See an example result'))

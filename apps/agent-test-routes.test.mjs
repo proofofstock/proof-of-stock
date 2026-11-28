@@ -25,7 +25,7 @@ let clock = Date.parse('2026-11-26T12:00:00Z')
 const mk = (o = {}) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-test-'))
   let fresh = true
-  const at = createAgentTest({ dir, now: () => clock, origin: 'https://proofofstock.xyz', inputsFor: () => (fresh ? SRC : null), companies, ...o })
+  const at = createAgentTest({ dir, now: () => clock, origin: 'https://proofofstock.com', inputsFor: () => (fresh ? SRC : null), companies, ...o })
   return { at, dir, stale: () => { fresh = false } }
 }
 const rightAnswers = (dir, id) => JSON.parse(fs.readFileSync(path.join(dir, id + '.json'), 'utf8')).tasks.map((t) => (t.right.address ? { n: t.n, address: t.right.address } : { n: t.n, refuse: true }))

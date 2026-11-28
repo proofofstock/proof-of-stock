@@ -2,14 +2,14 @@
 
 ## Reporting a vulnerability
 
-Write to **hello@proofofstock.xyz** with "security" in the subject (also in https://proofofstock.xyz/.well-known/security.txt). Please do not open a public issue for a
+Write to **hello@proofofstock.xyz** with "security" in the subject (also in https://proofofstock.com/.well-known/security.txt). Please do not open a public issue for a
 vulnerability. Say what you found, how to reproduce it and what it lets someone do. We reply as soon as we can and
 tell you when a fix is live.
 
 In scope:
 
-- the site and its JSON API at https://proofofstock.xyz;
-- the public MCP server at https://proofofstock.xyz/mcp;
+- the site and its JSON API at https://proofofstock.com;
+- the public MCP server at https://proofofstock.com/mcp;
 - the Telegram bot [@ProofofStockBot](https://t.me/ProofofStockBot);
 - paid passes over x402 (USDC on Base);
 - the `@proofofstock/guard` package (`packages/proofofstock-guard`);
@@ -39,7 +39,7 @@ our thanks and a fix, not a reward.
 
 Who we do not trust, what we do about it, and what a successful attack would look like:
 [`docs/explanation/threat-model.md`](docs/explanation/threat-model.md), also at
-https://proofofstock.xyz/docs/explanation/threat-model.md. Read that first if you are reviewing this service.
+https://proofofstock.com/docs/explanation/threat-model.md. Read that first if you are reviewing this service.
 
 ## What the service holds
 
@@ -61,4 +61,4 @@ Each holds gas and nothing else, so the worst either can lose is its own gas. Se
 
 ## Supported versions
 
-Only the latest release, the one running at https://proofofstock.xyz, gets fixes.
+Only the latest release, the one running at https://proofofstock.com, gets fixes.

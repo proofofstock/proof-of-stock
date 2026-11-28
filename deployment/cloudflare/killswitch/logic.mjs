@@ -1,5 +1,5 @@
 // deployment/cloudflare/killswitch/logic.mjs: the kill switch's decision, pure (owner, 25.11). It runs in a Cloudflare
-// Worker in front of proofofstock.xyz (worker.mjs), so it stands outside our host: a host that was broken into cannot
+// Worker in front of proofofstock.xyz and proofofstock.com (worker.mjs), so it stands outside our host: a host that was broken into cannot
 // switch it off.
 //
 // Once a minute it reads, for each chain, two things that do not pass through each other:
@@ -49,7 +49,12 @@ export const USER_AGENT = 'Mozilla/5.0 (compatible)'
 const ADDRESS = /^0x[0-9a-f]{40}$/
 
 export const CONFIG = Object.freeze({
+  // The host the switch probes. Both of our hosts reach the same backend, so one probe is enough.
   site: 'https://proofofstock.xyz',
+  // Our hosts (docs/domain-move-tz.md step D). Each is probed for itself (unitsOf), and a list_proof on either is ours:
+  // when the canonical origin flips to .com, a probe of .xyz is answered with a .com addresses_url, and that must be
+  // compared, not taken for a proof pointing elsewhere (which would trip the switch on the flip itself).
+  origins: Object.freeze(['https://proofofstock.xyz', 'https://proofofstock.com']),
   chains: Object.freeze({
     base: Object.freeze({
       issuer: 'coinbase',
@@ -79,10 +84,12 @@ export async function addressesSha256 (addresses) {
   return [...new Uint8Array(d)].map((x) => x.toString(16).padStart(2, '0')).join('')
 }
 
-async function get (fetchImpl, url, timeoutMs, kind = 'json') {
+// Our own server is asked with redirect: 'manual' (outside review of #275): a list URL on our host that redirected to a
+// clean copy of the issuer's list elsewhere would otherwise compare clean. A redirect is seen as one, never followed.
+async function get (fetchImpl, url, timeoutMs, kind = 'json', redirect = 'follow') {
   try {
-    const r = await fetchImpl(url, { headers: { accept: kind === 'json' ? 'application/json' : 'text/plain', 'user-agent': USER_AGENT }, signal: AbortSignal.timeout(timeoutMs) })
-    if (r.status !== 200) return { ok: false, status: r.status }
+    const r = await fetchImpl(url, { headers: { accept: kind === 'json' ? 'application/json' : 'text/plain', 'user-agent': USER_AGENT }, redirect, signal: AbortSignal.timeout(timeoutMs) })
+    if (r.status !== 200) return { ok: false, status: r.status || 'opaque redirect', redirected: !(r.status >= 100) || (r.status >= 300 && r.status < 400) }
     return { ok: true, body: kind === 'json' ? await r.json() : await r.text() }
   } catch (e) { return { ok: false, status: 'error' } }
 }
@@ -104,19 +111,25 @@ export async function readIssuer (issuer, { fetchImpl, timeoutMs = 15000 }) {
   return { state: 'unknown', why: `issuer ${issuer} list longer than ${ISSUER_MAX_PAGES} pages` }
 }
 
+/** Whether a URL is on one of our hosts: https, no credentials, no port, the exact origin (never a prefix of it). */
+export function onOurHost (url, origins) {
+  let u
+  try { u = new URL(String(url)) } catch (_) { return false }
+  return u.protocol === 'https:' && !u.username && !u.password && origins.includes(u.origin)
+}
 /**
  * What our server says now, for one chain. The probe is drawn at random from the issuer's own list (up to PROBE_TRIES),
  * then the fixed one: a server cannot answer a fixed probe honestly and lie to the rest. { state: 'unknown' } when
  * nothing usable came back (never a problem).
  */
-export async function readOurs (chain, cfg, { fetchImpl, site, issuerAddresses = null, random = Math.random, timeoutMs = 15000 }) {
+export async function readOurs (chain, cfg, { fetchImpl, site, origins = [site], issuerAddresses = null, random = Math.random, timeoutMs = 15000 }) {
   const pool = (issuerAddresses || []).filter((a) => ADDRESS.test(a))
   const probes = []
   for (let i = 0; i < PROBE_TRIES && pool.length; i++) probes.push(pool[Math.floor(random() * pool.length)])
   probes.push(cfg.probe)
   let v = null, why = 'no probe answered with a list'
   for (const probe of probes) {
-    const g = await get(fetchImpl, `${site}/verify?chain=${chain}&address=${probe}`, timeoutMs)
+    const g = await get(fetchImpl, `${site}/verify?chain=${chain}&address=${probe}`, timeoutMs, 'json', 'manual')
     if (!g.ok || !g.body || typeof g.body !== 'object') { why = `our /verify answered ${g.status}`; continue }
     const p = g.body.list_proof
     if (g.body.listed !== true || !p || !p.addresses_url || !/^[0-9a-f]{64}$/.test(String(p.addresses_sha256))) { why = 'our probe answer carries no list to compare'; continue }
@@ -125,27 +138,43 @@ export async function readOurs (chain, cfg, { fetchImpl, site, issuerAddresses =
   }
   if (!v) return { state: 'unknown', why }
   const p = v.list_proof
-  if (!String(p.addresses_url).startsWith(site + '/')) return { state: 'ok', listed: [], problems: [{ kind: 'proof_elsewhere', detail: `list_proof points outside ${site}` }] }
-  const a = await get(fetchImpl, p.addresses_url, timeoutMs, 'text')
+  if (!onOurHost(p.addresses_url, origins)) return { state: 'ok', listed: [], problems: [{ kind: 'proof_elsewhere', detail: `list_proof points outside ${origins.join(', ')}` }] }
+  const a = await get(fetchImpl, p.addresses_url, timeoutMs, 'text', 'manual')
+  if (a.redirected) return { state: 'ok', listed: [], problems: [{ kind: 'proof_redirect', detail: `our list at the list_proof's URL answered ${a.status}, a redirect` }] }
   if (!a.ok) return { state: 'unknown', why: `our list answered ${a.status}` }
   const listed = String(a.body).split('\n').map((s) => s.trim().toLowerCase()).filter(Boolean)
   const problems = []
   if (!listed.every((x) => ADDRESS.test(x))) problems.push({ kind: 'proof_malformed', detail: 'our list holds something that is not an address' })
   else if (await addressesSha256(listed) !== p.addresses_sha256) problems.push({ kind: 'proof_mismatch', detail: 'our list does not hash to the list_proof that names it' })
   if (cfg.knownFake) {
-    const f = await get(fetchImpl, `${site}/verify?chain=${chain}&address=${cfg.knownFake}`, timeoutMs)
+    const f = await get(fetchImpl, `${site}/verify?chain=${chain}&address=${cfg.knownFake}`, timeoutMs, 'json', 'manual')
     if (f.ok && f.body && f.body.listed === true) problems.push({ kind: 'known_fake_listed', address: cfg.knownFake, detail: 'the known look-alike is answered as listed' })
   }
   return { state: 'ok', listed, problems }
 }
 
-/** One run's readings, for every chain: the issuer first, so our side can be probed with the issuer's own tokens. */
+/**
+ * What the switch judges: each chain on each of our hosts (outside review of #275). nginx passes Host on, so a server
+ * that was broken into could answer .xyz honestly and lie on .com: each host is probed for itself, and keeps its own
+ * strikes. The first host's units keep the plain chain name ("base"), so a state written before stays valid; another
+ * host's are "<chain>@<host>". One trip blocks every route on every host.
+ */
+export function unitsOf (config = CONFIG) {
+  const hosts = config.origins || [config.site]
+  const out = []
+  hosts.forEach((site, i) => { for (const [chain, cfg] of Object.entries(config.chains)) out.push({ key: i === 0 ? chain : `${chain}@${new URL(site).host}`, chain, cfg, site }) })
+  return out
+}
+
+/** One run's readings, for every chain on every host: the issuers first, so each host is probed with the issuer's own tokens. */
 export async function observe ({ fetchImpl = globalThis.fetch, config = CONFIG, timeoutMs = 15000, random = Math.random } = {}) {
+  const issuers = {}
+  for (const [chain, cfg] of Object.entries(config.chains)) issuers[chain] = await readIssuer(cfg.issuer, { fetchImpl, timeoutMs })
   const out = {}
-  for (const [chain, cfg] of Object.entries(config.chains)) {
-    const issuer = await readIssuer(cfg.issuer, { fetchImpl, timeoutMs })
-    const ours = await readOurs(chain, cfg, { fetchImpl, site: config.site, timeoutMs, random, issuerAddresses: issuer.state === 'ok' ? issuer.addresses : null })
-    out[chain] = { issuer, ours }
+  for (const u of unitsOf(config)) {
+    const issuer = issuers[u.chain]
+    const ours = await readOurs(u.chain, u.cfg, { fetchImpl, site: u.site, origins: config.origins || [config.site], timeoutMs, random, issuerAddresses: issuer.state === 'ok' ? issuer.addresses : null })
+    out[u.key] = { issuer, ours }
   }
   return out
 }
@@ -160,7 +189,8 @@ const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {})
  */
 export function decide (prev, obs, now, config = CONFIG, { tripped = false } = {}) {
   const p = obj(prev)
-  const chains = Object.keys(config.chains)
+  const units = unitsOf(config)
+  const chains = units.map((u) => u.key)
   const seen = {}, oursSeen = {}, strikes = {}, unknownSince = {}, unknownAlerted = {}
   const problems = [], unknown = [], alerts = []
   for (const c of chains) {
@@ -177,7 +207,7 @@ export function decide (prev, obs, now, config = CONFIG, { tripped = false } = {
     if (ours && ours.state === 'ok') for (const a of ours.listed) oursSeen[c][a] = Number.isFinite(os[a]) ? os[a] : now
     else for (const [a, t] of Object.entries(os)) if (Number.isFinite(t)) oursSeen[c][a] = t
   }
-  for (const [c, cfg] of Object.entries(config.chains)) {
+  for (const { key: c, cfg } of units) {
     const o = obs[c] || {}
     const ours = o.ours || { state: 'unknown', why: 'not read' }, iss = o.issuer || { state: 'unknown', why: 'not read' }
     const mine = []

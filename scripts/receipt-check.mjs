@@ -2,7 +2,7 @@
 //
 //   node scripts/receipt-check.mjs receipt.json
 //
-// Get a receipt with: curl 'https://proofofstock.xyz/verify?chain=base&address=0x...&receipt=1' | jq .receipt
+// Get a receipt with: curl 'https://proofofstock.com/verify?chain=base&address=0x...&receipt=1' | jq .receipt
 // It checks the receipt's own SHA-256, fetches the frozen issuer list it names, checks that list's SHA-256, and derives
 // the verdict again from it. Exit 0 when every check passes, 1 when one fails. Node 20 or newer, no dependencies.
 import fs from 'node:fs'

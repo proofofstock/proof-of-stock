@@ -47,6 +47,8 @@ export const RPC_TIMEOUT_MS = 8_000
 export const PARALLEL = 4
 /** A failed chunk is asked again this many times on the same RPC. */
 export const CHUNK_RETRIES = 1
+/** The pause before asking again after a 429 from a public RPC. */
+export const RATE_LIMIT_PAUSE_MS = 1500
 /** A whole cycle's deadline, well inside the 5-minute refresh. */
 export const CYCLE_DEADLINE_MS = 120_000
 /**
@@ -175,7 +177,11 @@ export async function multicallAt (fetchImpl, url, calls, hash, { deadline = Inf
       let last = null
       for (let attempt = 0; attempt <= CHUNK_RETRIES; attempt++) {
         if (clock() > deadline) throw fail('deadline')
-        try { return decodeAggregate3Strict(await rpc(fetchImpl, url, 'eth_call', [{ to: MULTICALL3, data: encodeAggregate3(part) }, pinOf(hash)]), part.length) } catch (e) { last = e }
+        try { return decodeAggregate3Strict(await rpc(fetchImpl, url, 'eth_call', [{ to: MULTICALL3, data: encodeAggregate3(part) }, pinOf(hash)]), part.length) } catch (e) {
+          last = e
+          // A public RPC that says 429 (too many requests) is asked again after a pause, not at once.
+          if (/:429$/.test(String(e?.detail || '')) && attempt < CHUNK_RETRIES) await new Promise((res) => setTimeout(res, RATE_LIMIT_PAUSE_MS))
+        }
       }
       throw last
     })
@@ -373,7 +379,7 @@ export function createB20Reader ({ fetchImpl, env = process.env, now = () => Dat
     let ra, rb
     try {
       ;[ra, rb] = await Promise.all(okHeads.map((x) => readTokens({ fetchImpl, url: x.url, tokens, head: common, deadline, clock: now })))
-    } catch (e) { return failCycle(tokens, codeOf(e), 'single_source') }
+    } catch (e) { return failCycle(tokens, codeOf(e), 'single_source', e?.detail || null) }
     if (now() > deadline) return failCycle(tokens, 'deadline')
     // A block that went stale while the cycle ran is no reading to compare or publish.
     if (now() - common.time > STALE_S * 1000) return failCycle(tokens, 'head_stale')

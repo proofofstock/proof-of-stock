@@ -1,6 +1,6 @@
 {
   "name": "@proofofstock/guard",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Pre-trade check for agents buying tokenized stocks on Base and Robinhood Chain: is this exact contract on the issuer's own registry?",
   "license": "MIT",
   "repository": {
@@ -8,7 +8,7 @@
     "url": "git+https://github.com/proofofstock/proof-of-stock.git",
     "directory": "packages/proofofstock-guard"
   },
-  "homepage": "https://proofofstock.xyz/docs/",
+  "homepage": "https://proofofstock.com/docs/",
   "type": "module",
   "exports": {
     ".": {

@@ -1,4 +1,4 @@
-# The outside check (scripts/canary.mjs): proofofstock.xyz asked known questions from GitHub's runners every 30
+# The outside check (scripts/canary.mjs): proofofstock.com asked known questions from GitHub's runners every 30
 # minutes, its list hashes and price evidence checked independently. It runs only in the public repository, where
 # hosted runners are free; in the private one the job is skipped and costs nothing.
 # Secrets (repository settings of proofofstock/proof-of-stock, set by the owner): STP_ALERT_TELEGRAM_TOKEN and

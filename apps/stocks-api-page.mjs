@@ -133,7 +133,7 @@ export const usdc = (priceUsd) => `${Number(priceUsd).toString()} USDC`
 
 /**
  * @param {object} p
- * @param {string} p.origin     the public site, e.g. https://proofofstock.xyz
+ * @param {string} p.origin     the public site, e.g. https://proofofstock.com
  * @param {string} p.version
  * @param {object} p.assets     { css, docsCss, apiJs, beacon }
  * @param {object[]} p.tools    the MCP server's tools (stocks-mcp-http.mjs toolsFor)

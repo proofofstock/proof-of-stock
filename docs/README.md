@@ -15,9 +15,9 @@ No key, no sign-up.
 
 ```bash
 # an agent: the MCP server
-claude mcp add --transport http proofofstock https://proofofstock.xyz/mcp
+claude mcp add --transport http proofofstock https://proofofstock.com/mcp
 # anything else: plain HTTP
-curl -s 'https://proofofstock.xyz/verify?chain=base&address=0xb20000000000000000000078ee7ce2fe4908108c'
+curl -s 'https://proofofstock.com/verify?chain=base&address=0xb20000000000000000000078ee7ce2fe4908108c'
 ```
 
 ## Tutorials
@@ -68,7 +68,7 @@ Why it works the way it does.
 
 ## Also
 
-- [The Demo Agent](https://proofofstock.xyz/demo): an agent searches the market for a stock by name and Proof of
+- [The Demo Agent](https://proofofstock.com/demo): an agent searches the market for a stock by name and Proof of
   Stock tells the original from the rest, live in the browser; nothing is signed.
 - [Threat model](explanation/threat-model.md): who this service does not trust and what it does about each of them,
   what it refuses to claim, what it does not defend against, and what a successful attack would look like.

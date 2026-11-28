@@ -32,7 +32,7 @@ export const AI_CRAWLERS = Object.freeze([
  * Crawl everything a person reads; keep the JSON API and the MCP endpoint out. `/verify` is the JSON lookup (the page
  * for a token is `/?chain=…&address=…`). The API answers also carry X-Robots-Tag: noindex, for a crawler that ignores
  * this file.
- * @param {string} site  origin plus public path, e.g. https://proofofstock.xyz
+ * @param {string} site  origin plus public path, e.g. https://proofofstock.com
  * @param {string} [path] the public path alone ('' in production)
  */
 /**
@@ -117,7 +117,7 @@ function siteNodes (site, { logo }) {
       contactPoint: { '@type': 'ContactPoint', email: CONTACT_EMAIL, contactType: 'customer support', availableLanguage: 'en' },
       sameAs: [...PROFILES],
     },
-    { '@type': 'WebSite', '@id': `${site}/#website`, name: SITE_NAME, alternateName: 'proofofstock.xyz', url: `${site}/`, inLanguage: 'en', publisher: { '@id': `${site}/#organization` } },
+    { '@type': 'WebSite', '@id': `${site}/#website`, name: SITE_NAME, alternateName: ['proofofstock.com', 'proofofstock.xyz'], url: `${site}/`, inLanguage: 'en', publisher: { '@id': `${site}/#organization` } },
   ]
 }
 

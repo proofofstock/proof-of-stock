@@ -257,7 +257,7 @@
     return [' ' + '_'.repeat(t.length + 2), '< ' + t + ' >', ' ' + '-'.repeat(t.length + 2),
       '        \\   ^__^', '         \\  (oo)\\_______', '            (__)\\       )\\/\\', '                ||----w |', '                ||     ||']
   }
-  const mcpUrl = () => ($('#mcp-url') && $('#mcp-url').textContent.trim()) || 'https://proofofstock.xyz/mcp'
+  const mcpUrl = () => ($('#mcp-url') && $('#mcp-url').textContent.trim()) || 'https://proofofstock.com/mcp'
 
   /**
    * One of the hidden commands, drawn into `out`, or false. Called only where the issuers matched nothing.

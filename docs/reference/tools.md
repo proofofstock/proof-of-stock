@@ -8,7 +8,7 @@ the other only settles a paid pass a buyer has signed for, see [pay per call](..
 reaches either.)
 
 ```bash
-curl -s https://proofofstock.xyz/mcp \
+curl -s https://proofofstock.com/mcp \
   -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
@@ -33,7 +33,7 @@ curl -s https://proofofstock.xyz/mcp \
 
 | | |
 |---|---|
-| Endpoint | `POST https://proofofstock.xyz/mcp` |
+| Endpoint | `POST https://proofofstock.com/mcp` |
 | Transport | MCP Streamable HTTP, stateless. One JSON-RPC 2.0 message per POST, one `application/json` answer. No SSE stream, no `Mcp-Session-Id`: every call stands alone |
 | Protocol versions | `2025-06-18`, `2025-03-26`, `2024-11-05`. `initialize` answers the version the client asks for when it is one of these, else `2025-06-18`. A request whose `MCP-Protocol-Version` header names any other version is refused with HTTP 400 |
 | Auth | none. The proxy strips `Authorization` and `Cookie` |
@@ -44,7 +44,7 @@ curl -s https://proofofstock.xyz/mcp \
 | Methods | `initialize`, `ping`, `tools/list`, `tools/call`. Notifications (no `id`) and client responses (`id` with `result` or `error`) get 202 with no body |
 
 ```bash
-curl -s https://proofofstock.xyz/mcp -H 'content-type: application/json' \
+curl -s https://proofofstock.com/mcp -H 'content-type: application/json' \
   -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"me","version":"1"}}}'
 ```
 
@@ -54,13 +54,13 @@ curl -s https://proofofstock.xyz/mcp -H 'content-type: application/json' \
   "result": {
     "protocolVersion": "2025-06-18",
     "capabilities": { "tools": { "listChanged": false } },
-    "serverInfo": { "name": "proof-of-stock", "title": "Proof of Stock", "version": "__VERSION__", "websiteUrl": "https://proofofstock.xyz" },
+    "serverInfo": { "name": "proof-of-stock", "title": "Proof of Stock", "version": "__VERSION__", "websiteUrl": "https://proofofstock.com" },
     "instructions": "Checks tokenized stocks, the real-world assets (RWA) that trade on-chain, on Base (Coinbase registry) and Robinhood Chain (Robinhood registry): …"
   }
 }
 ```
 
-A browser that opens `https://proofofstock.xyz/mcp` (`Accept: text/html`, no `text/event-stream`) is redirected (302)
+A browser that opens `https://proofofstock.com/mcp` (`Accept: text/html`, no `text/event-stream`) is redirected (302)
 to the page's section on connecting an agent.
 
 <a id="answer-shape"></a>
@@ -114,7 +114,7 @@ each IP to 10 requests per second (burst 40) and 20 open connections, answering 
 Find issuer-listed tokens on one chain by ticker, company name or ISIN, and get the issuer's own contract addresses.
 
 ```bash
-curl -s https://proofofstock.xyz/mcp -H 'content-type: application/json' \
+curl -s https://proofofstock.com/mcp -H 'content-type: application/json' \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"find_stock_token","arguments":{"chain":"base","query":"nvda"}}}'
 ```
 
@@ -210,7 +210,7 @@ An empty answer says only that the issuer lists no such token. It says nothing a
 The whole issuer registry of one chain.
 
 ```bash
-curl -s https://proofofstock.xyz/mcp -H 'content-type: application/json' \
+curl -s https://proofofstock.com/mcp -H 'content-type: application/json' \
   -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_stock_tokens","arguments":{"chain":"base"}}}'
 ```
 
@@ -274,7 +274,7 @@ The [passport](./passport.md) of one address: listed or not, what its name imita
 age, the latest on-chain price and premium, the premium by US session, and every gap as a note code.
 
 ```bash
-curl -s https://proofofstock.xyz/mcp -H 'content-type: application/json' \
+curl -s https://proofofstock.com/mcp -H 'content-type: application/json' \
   -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"stock_passport","arguments":{"chain":"robinhood","address":"0xcccccccccccccccccccccccccccccccccccccccc"}}}'
 ```
 
@@ -356,7 +356,7 @@ blocks, confirmed by a second RPC on Base, where the address must also carry Coi
 ([methodology](../explanation/methodology.md#how-issuer-listed-is-decided)).
 
 ```bash
-curl -s https://proofofstock.xyz/mcp -H 'content-type: application/json' \
+curl -s https://proofofstock.com/mcp -H 'content-type: application/json' \
   -d '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"verify_stock_tokens","arguments":{"chain":"base","addresses":["0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","0x7777777777777777777777777777777777777777"]}}}'
 ```
 
@@ -375,12 +375,12 @@ curl -s https://proofofstock.xyz/mcp -H 'content-type: application/json' \
         { "listed": true, "registries_checked": ["coinbase:base"], "chain": "base", "address": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "issuer": "coinbase", "symbol": "NVDAc", "name": "NVIDIA", "isin": "US67066G1040", "minted": true,
           "listed_on_other_chain": null, "impostor": null, "delisted_at": null, "registry_age_s": 120,
-          "checked_at": "2026-11-10T15:00:00.000Z", "passport": "https://proofofstock.xyz/?base=NVDAc" },
+          "checked_at": "2026-11-10T15:00:00.000Z", "passport": "https://proofofstock.com/?base=NVDAc" },
         { "listed": false, "registries_checked": ["coinbase:base"], "chain": "base", "address": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
           "issuer": null, "symbol": null, "name": null, "isin": null, "minted": null, "listed_on_other_chain": null,
           "impostor": { "kinds": ["registry_symbol"], "imitates_symbol": "NVDAc", "listed_address": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
           "delisted_at": null, "registry_age_s": 120, "checked_at": "2026-11-10T15:00:00.000Z",
-          "passport": "https://proofofstock.xyz/?chain=base&address=0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee" },
+          "passport": "https://proofofstock.com/?chain=base&address=0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee" },
         { "listed": false, "address": "0x7777777777777777777777777777777777777777", "impostor": null, "…": "…" }
       ]
     }
@@ -453,7 +453,7 @@ was recorded at the time is what nobody can rebuild later. The full archive is a
 hello@proofofstock.xyz.
 
 ```bash
-curl -s https://proofofstock.xyz/mcp -H 'content-type: application/json' \
+curl -s https://proofofstock.com/mcp -H 'content-type: application/json' \
   -d '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"recent_impostors","arguments":{"chain":"base","since":"2026-11-09"}}}'
 ```
 
@@ -521,7 +521,7 @@ The same share on Base (Coinbase) and Robinhood Chain (Robinhood), matched by IS
 issuer's reference, and the gap between the two premiums.
 
 ```bash
-curl -s https://proofofstock.xyz/mcp -H 'content-type: application/json' \
+curl -s https://proofofstock.com/mcp -H 'content-type: application/json' \
   -d '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"compare_venues","arguments":{"symbol":"NVDA"}}}'
 ```
 
@@ -634,7 +634,7 @@ node run by somebody else has confirmed it: the endpoint we send a transaction t
 than a few hours of calendar aggregation). A mirror that disagrees with the root is a fact about the mirror.
 
 ```bash
-curl -s https://proofofstock.xyz/mcp -H 'content-type: application/json'   -d '{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"verify_anchor","arguments":{"day":"2026-11-12"}}}'
+curl -s https://proofofstock.com/mcp -H 'content-type: application/json'   -d '{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"verify_anchor","arguments":{"day":"2026-11-12"}}}'
 ```
 
 ```json
@@ -648,8 +648,8 @@ curl -s https://proofofstock.xyz/mcp -H 'content-type: application/json'   -d '{
     "structuredContent": {
       "summary": "Our data files of 2026-11-12 hash to 9f2c… …",
       "day": "2026-11-12", "sha256": "9f2c…", "root": "bitcoin",
-      "manifest_url": "https://proofofstock.xyz/anchors/manifest-2026-11-12.json",
-      "proofs": [{ "file": "manifest-2026-11-12.json.a-pool-opentimestamps-org.ots", "calendar": "a-pool-opentimestamps-org", "state": "bitcoin", "bitcoin_block": 900123, "url": "https://proofofstock.xyz/anchors/manifest-2026-11-12.json.a-pool-opentimestamps-org.ots" }],
+      "manifest_url": "https://proofofstock.com/anchors/manifest-2026-11-12.json",
+      "proofs": [{ "file": "manifest-2026-11-12.json.a-pool-opentimestamps-org.ots", "calendar": "a-pool-opentimestamps-org", "state": "bitcoin", "bitcoin_block": 900123, "url": "https://proofofstock.com/anchors/manifest-2026-11-12.json.a-pool-opentimestamps-org.ots" }],
       "mirrors": [{ "chain": "base", "chain_id": 8453, "tx": "0x…", "status": "confirmed", "block": 57057206, "explorer": "https://basescan.org/tx/0x…" }],
       "days": ["2026-11-12", "2026-11-11"],
       "how_to_check": ["Fetch the manifest and recompute its SHA-256: it must be the sha256 above.", "…"]
@@ -708,7 +708,7 @@ same function. Each row says when its on-chain price was read and how old its re
 sources. A premium is a fact about two prices with their times, not a trade signal.
 
 ```bash
-curl -s https://proofofstock.xyz/mcp -H 'content-type: application/json' \
+curl -s https://proofofstock.com/mcp -H 'content-type: application/json' \
   -d '{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"largest_gaps","arguments":{"chain":"base"}}}'
 ```
 
@@ -780,11 +780,11 @@ curl -s https://proofofstock.xyz/mcp -H 'content-type: application/json' \
 
 How fresh this service's data is, per chain: when the issuer list was last read, when the newest on-chain pool price
 was recorded, and when the look-alike list was rebuilt, each with its age and a state judged against the cadence that
-part keeps. The same facts and the same thresholds as the [status page](https://proofofstock.xyz/status) and
+part keeps. The same facts and the same thresholds as the [status page](https://proofofstock.com/status) and
 `GET /api/status`. Ask it before trusting an answer that seems old.
 
 ```bash
-curl -s https://proofofstock.xyz/mcp -H 'content-type: application/json' \
+curl -s https://proofofstock.com/mcp -H 'content-type: application/json' \
   -d '{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"data_freshness","arguments":{}}}'
 ```
 
@@ -793,7 +793,7 @@ curl -s https://proofofstock.xyz/mcp -H 'content-type: application/json' \
   "jsonrpc": "2.0", "id": 9,
   "result": {
     "content": [
-      { "type": "text", "text": "Something is running late. Base: issuer list read 2 min ago (up to date), newest on-chain pool price recorded 40 min ago (RUNNING LATE), look-alike list rebuilt 60 min ago (up to date). Robinhood Chain: … As of 2026-11-23T12:00:00.000Z; the same facts as https://proofofstock.xyz/status." },
+      { "type": "text", "text": "Something is running late. Base: issuer list read 2 min ago (up to date), newest on-chain pool price recorded 40 min ago (RUNNING LATE), look-alike list rebuilt 60 min ago (up to date). Robinhood Chain: … As of 2026-11-23T12:00:00.000Z; the same facts as https://proofofstock.com/status." },
       { "type": "text", "text": "{\"summary\":\"Something is running late. …\", …}" }
     ],
     "structuredContent": {
@@ -853,7 +853,7 @@ look-alike case and what it imitated, and that day's anchor. When nothing was re
 `UNKNOWN`; it never guesses.
 
 ```bash
-curl -s https://proofofstock.xyz/mcp -H 'content-type: application/json' \
+curl -s https://proofofstock.com/mcp -H 'content-type: application/json' \
   -d '{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"address_on_date","arguments":{"chain":"base","address":"0x1111111111111111111111111111111111111111","date":"2026-11-15"}}}'
 ```
 
@@ -871,7 +871,7 @@ curl -s https://proofofstock.xyz/mcp -H 'content-type: application/json' \
         "format": "proofofstock-archive-at/1",
         "question": { "chain": "base", "address": "0x1111…1111", "date": "2026-11-15" },
         "verdict_on_date": "impostor", "listed": false, "issuer_record": null,
-        "list": { "registry_hash": "sha256:…", "in_force_since": "2026-11-10T12:52:00Z", "records": 1, "addresses_sha256": "…", "list_url": "https://proofofstock.xyz/api/list/…", "addresses_url": "https://proofofstock.xyz/api/list/…/addresses" },
+        "list": { "registry_hash": "sha256:…", "in_force_since": "2026-11-10T12:52:00Z", "records": 1, "addresses_sha256": "…", "list_url": "https://proofofstock.com/api/list/…", "addresses_url": "https://proofofstock.com/api/list/…/addresses" },
         "case": { "status": "open", "kind": "registry_name", "imitates_symbol": "HOGc", "listed_address": "0xaaaa…aaaa", "symbol": "…", "name": "…" },
         "anchors": { "list_recorded": null, "date": null },
         "sha256": "…"
@@ -937,7 +937,7 @@ Its annotations differ from the other tools': `readOnlyHint: true`, `destructive
 `openWorldHint: true`. It changes nothing, but it reaches outside and two calls may differ.
 
 ```bash
-curl -s https://proofofstock.xyz/mcp -H 'content-type: application/json' \
+curl -s https://proofofstock.com/mcp -H 'content-type: application/json' \
   -d '{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"simulate_buy","arguments":{"chain":"base","token":"TSLAc","usd":25}}}'
 ```
 

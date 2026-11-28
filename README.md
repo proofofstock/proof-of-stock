@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/proofofstock/proof-of-stock/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/proofofstock/proof-of-stock/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
-[![Public exam](https://img.shields.io/endpoint?url=https%3A%2F%2Fproofofstock.xyz%2Fapi%2Fexam%2Fbadge.json)](https://github.com/proofofstock/proof-of-stock/tree/exam)
+[![Public exam](https://img.shields.io/endpoint?url=https%3A%2F%2Fproofofstock.com%2Fapi%2Fexam%2Fbadge.json)](https://github.com/proofofstock/proof-of-stock/tree/exam)
 [![Proof of Stock MCP connector: tool definition quality and endpoint health on Glama](https://glama.ai/mcp/connectors/xyz.proofofstock/proof-of-stock/badges/score.svg)](https://glama.ai/mcp/connectors/xyz.proofofstock/proof-of-stock)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/proofofstock/proof-of-stock/badge)](https://scorecard.dev/viewer/?uri=github.com/proofofstock/proof-of-stock)
 
@@ -10,7 +10,7 @@
 
 Anyone can deploy a token called "NVIDIA" in a minute, and look-alikes of the issuers' stock tokens keep appearing
 on the same chains. An agent that buys by name buys whichever it finds first. The live list of the ones we flagged is at
-[proofofstock.xyz/history](https://proofofstock.xyz/history).
+[proofofstock.com/history](https://proofofstock.com/history).
 
 **Is this stock token the real one?** Paste an address or a ticker; we check it against the issuer's own list on Base
 (Coinbase) and Robinhood Chain (Robinhood). Tokenized stocks are a kind of real-world asset (RWA); we check stocks only,
@@ -41,36 +41,37 @@ short. The dated record is [CHANGELOG.md](CHANGELOG.md); in one line per release
 | 2026-11-15 | 0.7.0 | Paid passes over the free rate, paid in USDC on Base over x402 |
 | 2026-11-20 | 0.8.0 | Payment alarms reach Telegram; look-alikes found by symbol search across DEX aggregators |
 | 2026-11-24 | 0.9.0 | Ten MCP tools; a Telegram bot, @ProofofStockBot; `/api`, every call with its price; tabs on every page; a badge to embed from each passport; paid passes over x402 v2 too; a Bankr skill in review |
+| 2026-11-28 | 0.10.1 | proofofstock.com is the site; proofofstock.xyz keeps answering machine paths; guard 0.4.0 asks .com by default |
 | 2026-11-28 | 0.10.0 | `simulate_buy`, a dry run of a buy before spending; the issuer's B20 transfer rules on Base; list locks: a listed record needs the issuer's factory on chain; a kill switch off our host; `/tokenlist.json` and `/denylist.json`; the agent test; pool depth on every passport; the Demo Agent at `/demo`; alerts when npm or the MCP registry lag behind |
 
 </details>
 
 <table>
   <tr>
-    <td width="50%"><a href="https://proofofstock.xyz/?base=NVDAc"><img src="docs/assets/readme/passport-nvda.png" width="400" alt="Passport of NVDAc on Base: issuer-listed, issuer price and on-chain price"></a><br><b>A token passport.</b> NVDAc on Base, on Coinbase's list.</td>
-    <td width="50%"><a href="https://proofofstock.xyz/?chain=base&amp;address=0x35b76a8fbfbac68c449a4a4a8d1bcda0d486f703"><img src="docs/assets/readme/impostor-sndkc.png" width="400" alt="A contract named SNDKc that is not on the issuer's list"></a><br><b>An impostor.</b> Calls itself SNDKc; not on the issuer's list.</td>
+    <td width="50%"><a href="https://proofofstock.com/?base=NVDAc"><img src="docs/assets/readme/passport-nvda.png" width="400" alt="Passport of NVDAc on Base: issuer-listed, issuer price and on-chain price"></a><br><b>A token passport.</b> NVDAc on Base, on Coinbase's list.</td>
+    <td width="50%"><a href="https://proofofstock.com/?chain=base&amp;address=0x35b76a8fbfbac68c449a4a4a8d1bcda0d486f703"><img src="docs/assets/readme/impostor-sndkc.png" width="400" alt="A contract named SNDKc that is not on the issuer's list"></a><br><b>An impostor.</b> Calls itself SNDKc; not on the issuer's list.</td>
   </tr>
   <tr>
-    <td><a href="https://proofofstock.xyz/history"><img src="docs/assets/readme/look-alikes.png" width="400" alt="Table of look-alike tokens flagged this week"></a><br><b>Look-alikes flagged.</b> The weekly list; the archive is at <a href="https://proofofstock.xyz/history">/history</a>.</td>
-    <td><a href="https://proofofstock.xyz/#mcp"><img src="docs/assets/readme/connect-an-agent.png" width="400" alt="Connect card with the MCP server URL and setup for Claude Code, ChatGPT and mcp.json"></a><br><b>Ask it from your agent.</b> A public MCP server, no key.</td>
+    <td><a href="https://proofofstock.com/history"><img src="docs/assets/readme/look-alikes.png" width="400" alt="Table of look-alike tokens flagged this week"></a><br><b>Look-alikes flagged.</b> The weekly list; the archive is at <a href="https://proofofstock.com/history">/history</a>.</td>
+    <td><a href="https://proofofstock.com/#mcp"><img src="docs/assets/readme/connect-an-agent.png" width="400" alt="Connect card with the MCP server URL and setup for Claude Code, ChatGPT and mcp.json"></a><br><b>Ask it from your agent.</b> A public MCP server, no key.</td>
   </tr>
   <tr>
-    <td><a href="https://proofofstock.xyz/status"><img src="docs/assets/readme/status.png" width="400" alt="Status page: registries, price readings and impostor lists for both chains"></a><br><b>Status.</b> How fresh each registry, price and list is.</td>
+    <td><a href="https://proofofstock.com/status"><img src="docs/assets/readme/status.png" width="400" alt="Status page: registries, price readings and impostor lists for both chains"></a><br><b>Status.</b> How fresh each registry, price and list is.</td>
     <td>
       <b>Links</b><br>
-      <a href="https://proofofstock.xyz">Site</a> ·
-      <a href="https://proofofstock.xyz/?base=NVDAc">Passport</a> ·
-      <a href="https://proofofstock.xyz/verify?chain=base&amp;address=0x35b76a8fbfbac68c449a4a4a8d1bcda0d486f703">/verify</a> ·
-      <a href="https://proofofstock.xyz/history">/history</a> ·
-      <a href="https://proofofstock.xyz/status">/status</a> ·
-      <a href="https://proofofstock.xyz/anchors">/anchors</a> ·
-      <a href="https://proofofstock.xyz/api">/api</a> ·
-      <a href="https://proofofstock.xyz/tokenlist.json">/tokenlist.json</a> ·
-      <a href="https://proofofstock.xyz/denylist.json">/denylist.json</a> ·
-      <a href="https://proofofstock.xyz/agent-test">/agent-test</a> ·
-      <a href="https://proofofstock.xyz/demo">/demo</a> ·
-      <a href="https://proofofstock.xyz/docs/">Docs</a><br><br>
-      <b>MCP</b> <code>https://proofofstock.xyz/mcp</code><br>
+      <a href="https://proofofstock.com">Site</a> ·
+      <a href="https://proofofstock.com/?base=NVDAc">Passport</a> ·
+      <a href="https://proofofstock.com/verify?chain=base&amp;address=0x35b76a8fbfbac68c449a4a4a8d1bcda0d486f703">/verify</a> ·
+      <a href="https://proofofstock.com/history">/history</a> ·
+      <a href="https://proofofstock.com/status">/status</a> ·
+      <a href="https://proofofstock.com/anchors">/anchors</a> ·
+      <a href="https://proofofstock.com/api">/api</a> ·
+      <a href="https://proofofstock.com/tokenlist.json">/tokenlist.json</a> ·
+      <a href="https://proofofstock.com/denylist.json">/denylist.json</a> ·
+      <a href="https://proofofstock.com/agent-test">/agent-test</a> ·
+      <a href="https://proofofstock.com/demo">/demo</a> ·
+      <a href="https://proofofstock.com/docs/">Docs</a><br><br>
+      <b>MCP</b> <code>https://proofofstock.com/mcp</code><br>
       <b>MCP registry</b> <a href="https://registry.modelcontextprotocol.io/v0/servers?search=xyz.proofofstock"><code>xyz.proofofstock/proof-of-stock</code></a><br><br>
       <b>Contact</b> <a href="mailto:hello@proofofstock.xyz">hello@proofofstock.xyz</a>
     </td>
@@ -89,7 +90,7 @@ It is for:
 - **people buying stock tokens**, who want to check a contract before they buy;
 - **agent builders**, whose agents need the same check before a swap.
 
-Live at **[proofofstock.xyz](https://proofofstock.xyz)**. Documentation: [proofofstock.xyz/docs](https://proofofstock.xyz/docs/).
+Live at **[proofofstock.com](https://proofofstock.com)**. Documentation: [proofofstock.com/docs](https://proofofstock.com/docs/).
 
 ## Use it
 
@@ -97,14 +98,14 @@ No key and no sign-up for any of these, within the free limit.
 
 | | |
 |---|---|
-| **Site** | [proofofstock.xyz](https://proofofstock.xyz): paste an address or type a ticker. |
-| **Demo Agent** | [proofofstock.xyz/demo](https://proofofstock.xyz/demo): an agent searches the market for a stock by name, and Proof of Stock tells the original from the rest, live in the browser. Nothing is signed. |
+| **Site** | [proofofstock.com](https://proofofstock.com): paste an address or type a ticker. |
+| **Demo Agent** | [proofofstock.com/demo](https://proofofstock.com/demo): an agent searches the market for a stock by name, and Proof of Stock tells the original from the rest, live in the browser. Nothing is signed. |
 | **Telegram bot** | [@ProofofStockBot](https://t.me/ProofofStockBot): send it a contract address for the verdict, or a ticker for the issuer's own contract. |
-| **MCP server** | `https://proofofstock.xyz/mcp` (Streamable HTTP, stateless). Eleven tools: `find_stock_token`, `list_stock_tokens`, `stock_passport`, `verify_stock_tokens`, `recent_impostors`, `compare_venues`, `verify_anchor`, `largest_gaps`, `data_freshness`, `address_on_date`, `simulate_buy`. |
-| **JSON API** | `GET /verify`, `GET /badge.svg`, `GET /api/passport` and more. Every route and tool with what it costs: [proofofstock.xyz/api](https://proofofstock.xyz/api). Reference: [HTTP API](docs/reference/http-api.md). |
-| **Token list** | [`/tokenlist.json`](https://proofofstock.xyz/tokenlist.json): the issuer-listed tokens that trade in a pool, as a Uniswap token list for a wallet or DEX front end to import. Never an impostor. [Reference](docs/reference/http-api.md#route-tokenlist). |
-| **Look-alike list** | [`/denylist.json`](https://proofofstock.xyz/denylist.json): every look-alike we flag right now, on both chains, in one file, for a wallet or security API to warn before a swap. Not a token list. [Reference](docs/reference/http-api.md#route-denylist). |
-| **Agent test** | [proofofstock.xyz/agent-test](https://proofofstock.xyz/agent-test): `curl -sS -X POST https://proofofstock.xyz/api/agent-test` gives your agent six buying tasks, graded against the issuers' own lists, with a result page and a badge. Nothing is bought. [Test your agent](docs/how-to/test-your-agent.md). |
+| **MCP server** | `https://proofofstock.com/mcp` (Streamable HTTP, stateless). Eleven tools: `find_stock_token`, `list_stock_tokens`, `stock_passport`, `verify_stock_tokens`, `recent_impostors`, `compare_venues`, `verify_anchor`, `largest_gaps`, `data_freshness`, `address_on_date`, `simulate_buy`. |
+| **JSON API** | `GET /verify`, `GET /badge.svg`, `GET /api/passport` and more. Every route and tool with what it costs: [proofofstock.com/api](https://proofofstock.com/api). Reference: [HTTP API](docs/reference/http-api.md). |
+| **Token list** | [`/tokenlist.json`](https://proofofstock.com/tokenlist.json): the issuer-listed tokens that trade in a pool, as a Uniswap token list for a wallet or DEX front end to import. Never an impostor. [Reference](docs/reference/http-api.md#route-tokenlist). |
+| **Look-alike list** | [`/denylist.json`](https://proofofstock.com/denylist.json): every look-alike we flag right now, on both chains, in one file, for a wallet or security API to warn before a swap. Not a token list. [Reference](docs/reference/http-api.md#route-denylist). |
+| **Agent test** | [proofofstock.com/agent-test](https://proofofstock.com/agent-test): `curl -sS -X POST https://proofofstock.com/api/agent-test` gives your agent six buying tasks, graded against the issuers' own lists, with a result page and a badge. Nothing is bought. [Test your agent](docs/how-to/test-your-agent.md). |
 | **Guard** | `@proofofstock/guard`, a pre-trade check for Node agents, with a Coinbase AgentKit action. `npm install @proofofstock/guard`, no dependencies. It lives in [`packages/proofofstock-guard`](packages/proofofstock-guard/). |
 | **Bankr skill** | `proof-of-stock`, the same check for Bankr agents, in review for Bankr's skill catalog ([the submission](https://github.com/BankrBot/skills/pull/860)). It lives in [`packages/bankr-skill`](packages/bankr-skill/). |
 | **Past the free limit** | An agent can pay for itself: a short pass in USDC on Base over x402 (v1 or v2), no account. See [Pay per call](docs/how-to/pay-per-call.md). |
@@ -112,7 +113,7 @@ No key and no sign-up for any of these, within the free limit.
 Add the MCP server to Claude Code:
 
 ```bash
-claude mcp add --transport http proofofstock https://proofofstock.xyz/mcp
+claude mcp add --transport http proofofstock https://proofofstock.com/mcp
 ```
 
 Claude, ChatGPT, Cursor and raw JSON-RPC are covered in the [tutorial](docs/tutorials/connect-an-agent.md).
@@ -133,7 +134,7 @@ A checker is worth something only if you do not have to take its word. Each of t
   a record on the issuer's list counts as listed only when that factory created it; on Base a second RPC must confirm
   it and the address must carry Coinbase's pinned prefix. A record the chain does not back is held with no verdict, so
   a verdict never rests on the issuer's HTTP list alone, and a new listing turns listed some minutes after its
-  creation. Today's counts are on [the status page](https://proofofstock.xyz/status).
+  creation. Today's counts are on [the status page](https://proofofstock.com/status).
 - **A kill switch off our host.** A Cloudflare Worker in the owner's own account compares our list with each issuer's
   own once a minute. If our server would call listed something the issuer does not list, it trips, and every verdict
   route answers `503` until the owner clears it ([`deployment/KILLSWITCH.md`](deployment/KILLSWITCH.md)).
@@ -157,7 +158,7 @@ A checker is worth something only if you do not have to take its word. Each of t
 Check one address on Base. This one calls itself `SNDKc` but is not on Coinbase's registry:
 
 ```bash
-curl -s 'https://proofofstock.xyz/verify?chain=base&address=0x35b76a8fbfbac68c449a4a4a8d1bcda0d486f703' \
+curl -s 'https://proofofstock.com/verify?chain=base&address=0x35b76a8fbfbac68c449a4a4a8d1bcda0d486f703' \
   | jq '{listed, impostor, listed_on_other_chain, registry_age_s}'
 ```
 
@@ -218,12 +219,12 @@ DexScreener and GeckoTerminal.
 | `schemas/v2/` | schemas of the recorded rows, checked on every write |
 | `tests/locks/` | the mutation locks |
 | `deployment/` | the nginx and systemd units the live site runs on |
-| `docs/` | the documentation served at [proofofstock.xyz/docs](https://proofofstock.xyz/docs/) |
+| `docs/` | the documentation served at [proofofstock.com/docs](https://proofofstock.com/docs/) |
 
 ## Licence, security, contact
 
 - Code under the [MIT licence](LICENSE).
-- **The name is not the code.** "Proof of Stock", the domain proofofstock.xyz and the badge are trademarks of the
+- **The name is not the code.** "Proof of Stock", the domains proofofstock.com and proofofstock.xyz and the badge are trademarks of the
   project's owner and are not covered by that licence. Fork the code, run it, sell what you build with it. What you
   may not do is publish it under this name or badge, or let a reader think an answer came from here when it did
   not: the whole point of this service is that a verdict can be traced to who made it.

@@ -33,7 +33,7 @@ const list = buildTokenList({
     { chainId: 8453, issuer: 'coinbase', records: [{ address: A, symbol: 'NVDAc', name: 'NVIDIA Corporation, Common', isin: 'US67066G1040', multiplier: 1 }, { address: B, symbol: 'AAPLc', name: 'Apple' }], decimals: new Map([[A, 8]]) },
     { chainId: 4663, issuer: 'robinhood', records: [{ address: C, symbol: 'TSLA', name: 'Tesla • Robinhood Token' }], decimals: new Map([[C, 18]]) },
   ],
-  at, logoURI: 'https://proofofstock.xyz/logo.png',
+  at, logoURI: 'https://proofofstock.com/logo.png',
 })
 check('only listed tokens with known decimals are in it: one per chain here, B has no pool and is left out', list.tokens.length === 2 && list.tokens.every((t) => t.address.toLowerCase() !== B), JSON.stringify(list.tokens.map((t) => t.symbol)))
 check('addresses are checksummed, as wallets expect', list.tokens.every((t) => /^0x[0-9a-fA-F]{40}$/.test(t.address) && t.address !== t.address.toLowerCase()))

@@ -25,7 +25,7 @@ const check = (label, cond, detail) => {
 const read = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8')
 const html = read('./stocks-web/index.html')
 const description = JSON.parse(read('../server.json')).description
-const llms = llmsTxt(loadDocs(), 'https://proofofstock.xyz', '0.0.0')
+const llms = llmsTxt(loadDocs(), 'https://proofofstock.com', '0.0.0')
 // The landing's links are relative to the site's root ("tokenlist.json"); llms.txt names full URLs.
 const linked = (route) => html.includes(`href="${route.slice(1)}"`) || html.includes(`href="${route}"`)
 const outside = (s) => description.includes(s) || llms.includes(s)
@@ -50,15 +50,15 @@ console.log('every route the kill switch guards')
   check('the parse found the guarded routes', routes.length >= 6 && routes.includes(TOKEN_LIST_PATH) && routes.includes(DENYLIST_PATH) && routes.includes('/mcp') && routes.includes('/agent-test'), routes.join(' '))
   const offLanding = routes.filter((r) => !linked(r) && !html.includes(r) && !(r === '/mcp' && html.includes('__MCP_URL__')))
   check('each is named or linked on the landing page', offLanding.length === 0, offLanding.join(', '))
-  const offOutside = routes.filter((r) => !llms.includes('https://proofofstock.xyz' + r) && !outside(r))
+  const offOutside = routes.filter((r) => !llms.includes('https://proofofstock.com' + r) && !outside(r))
   check('...and in llms.txt', offOutside.length === 0, offOutside.join(', '))
 }
 
 console.log('the capabilities the owner named, 27.11')
 {
-  check('/tokenlist.json: linked from the landing and named in llms.txt', linked(TOKEN_LIST_PATH) && llms.includes('https://proofofstock.xyz' + TOKEN_LIST_PATH))
-  check('/denylist.json: linked from the landing and named in llms.txt', linked(DENYLIST_PATH) && llms.includes('https://proofofstock.xyz' + DENYLIST_PATH))
-  check('the agent test: linked from the landing and named in llms.txt', linked('/agent-test') && /\[Agent test\]\(https:\/\/proofofstock\.xyz\/agent-test\)/.test(llms))
+  check('/tokenlist.json: linked from the landing and named in llms.txt', linked(TOKEN_LIST_PATH) && llms.includes('https://proofofstock.com' + TOKEN_LIST_PATH))
+  check('/denylist.json: linked from the landing and named in llms.txt', linked(DENYLIST_PATH) && llms.includes('https://proofofstock.com' + DENYLIST_PATH))
+  check('the agent test: linked from the landing and named in llms.txt', linked('/agent-test') && /\[Agent test\]\(https:\/\/proofofstock\.com\/agent-test\)/.test(llms))
   // The landing says it among what we check, in plain words; outside, the registry's description says "transfer rules"
   // and llms.txt names B20.
   const checks = (html.match(/<section class="checks"[\s\S]*?<\/section>/) || [''])[0]

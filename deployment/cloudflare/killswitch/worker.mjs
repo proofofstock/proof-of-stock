@@ -1,8 +1,9 @@
 // deployment/cloudflare/killswitch/worker.mjs: the kill switch as a Cloudflare Worker (owner, 25.11). The decision is
 // logic.mjs; this file only wires it to Cloudflare:
 //   - scheduled (cron, every minute): read the stored state, observe, decide, write only what changed, alert;
-//   - fetch (routes on the verdict paths of every host that serves them, wrangler.toml.example): while tripped, answer
-//     503; otherwise pass the request on unchanged.
+//   - fetch (each verdict host routed whole, wrangler.toml.example): a verdict path, as the origin will see it, answers
+//     503 while tripped; anything else, pages included, is passed on unchanged with no store read, so the routes that
+//     now carry every page cost one cheap invocation each.
 //
 // Bindings (set by the owner in Cloudflare, never in this repository):
 //   POS_KS            a KV namespace: "trip" (written once, when it trips) and "state" (the decision's memory)

@@ -107,7 +107,7 @@ const ev = (o) => JSON.stringify({ _schema_version: '1.0', chain_id: 8453, sourc
 fs.writeFileSync(path.join(dir, 'cases-2026-11-17.jsonl'), ev({ event: 'opened', at: '2026-11-14T06:23:50Z' }) + '\n')
 const history = createHistoryStore({ roots: { base: root } })
 history.refresh('base')
-const at = (address, date, now = Date.parse('2026-11-19T12:00:00Z')) => archiveAt({ history, origin: 'https://proofofstock.xyz', chains: ['base', 'robinhood'], chain: 'base', address, date, now })
+const at = (address, date, now = Date.parse('2026-11-19T12:00:00Z')) => archiveAt({ history, origin: 'https://proofofstock.com', chains: ['base', 'robinhood'], chain: 'base', address, date, now })
 const mcp = createMcpHttp({ chains: ['base', 'robinhood'], archiveAt: (c, a, d) => at(a, d), gaps: () => board, freshness: () => f })
 const call = async (name, args) => (await mcp.handle(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }))).json
 const imp = (await call('address_on_date', { chain: 'base', address: FAKE, date: '2026-11-15' })).result

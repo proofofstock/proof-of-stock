@@ -72,7 +72,7 @@ console.log('linked from nowhere')
   const docs = []
   const walk = (d) => { for (const n of fs.readdirSync(d)) { const p = path.join(d, n); if (fs.statSync(p).isDirectory()) walk(p); else if (n.endsWith('.md')) docs.push(fs.readFileSync(p, 'utf8')) } }
   walk(fileURLPath('../docs'))
-  check('not in the README or the docs', ![readme, ...docs].some((t) => /proofofstock\.xyz\/lab\b|\]\(\/?lab\)|href="\/?lab"/.test(t)))
+  check('not in the README or the docs', ![readme, ...docs].some((t) => /proofofstock\.(?:com|xyz)\/lab\b|\]\(\/?lab\)|href="\/?lab"/.test(t)))
   for (const f of ['stocks-web/index.html', 'stocks-web/app.js', 'stocks-nav.mjs', 'stocks-docs.mjs']) {
     check(`${f} has no link to it`, !/["'(]\.?\/?lab["')?#]/.test(fs.readFileSync(new URL('./' + f, import.meta.url), 'utf8')))
   }

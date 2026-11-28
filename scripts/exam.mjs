@@ -1,4 +1,4 @@
-// scripts/exam.mjs: the public exam. Once a day (.github/workflows/exam.yml) proofofstock.xyz is asked about every token
+// scripts/exam.mjs: the public exam. Once a day (.github/workflows/exam.yml) proofofstock.com is asked about every token
 // whose right answer can be known WITHOUT it, and the report says how it did, with the inputs' hashes so anyone can
 // rerun it: `node scripts/exam.mjs --out=exam`.
 //
@@ -36,7 +36,7 @@ export function strangers (day, n = 10) {
 /**
  * @returns {Promise<object>} the report: { version, day, site, set: {...hashes, counts}, metrics, failures, timings }
  */
-export async function runExam ({ site = 'https://proofofstock.xyz', fetchImpl = globalThis.fetch, now = Date.now, pauseMs = 6000, replays = 10, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+export async function runExam ({ site = 'https://proofofstock.com', fetchImpl = globalThis.fetch, now = Date.now, pauseMs = 6000, replays = 10, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   const S = site.replace(/\/+$/, '')
   const started = now(), day = new Date(started).toISOString().slice(0, 10)
   const get = async (url, init = {}) => {
@@ -157,7 +157,7 @@ export function reportMarkdown (r) {
 if (isEntryPoint(import.meta.url)) {
   const arg = (k) => (process.argv.find((a) => a.startsWith(`--${k}=`)) || '').slice(k.length + 3) || null
   const out = arg('out') || 'exam'
-  const r = await runExam({ site: arg('site') || 'https://proofofstock.xyz' })
+  const r = await runExam({ site: arg('site') || 'https://proofofstock.com' })
   fs.mkdirSync(out, { recursive: true })
   const { _set, ...report } = r
   fs.writeFileSync(path.join(out, `${r.day}.json`), JSON.stringify(report, null, 1) + '\n')

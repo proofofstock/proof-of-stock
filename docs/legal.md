@@ -1,6 +1,6 @@
 # Legal
 
-This is the one canonical text for Proof of Stock: the site at proofofstock.xyz, its HTTP API, its MCP
+This is the one canonical text for Proof of Stock: the site at proofofstock.com, its HTTP API, its MCP
 server and the `@proofofstock/guard` package. Other pages link here instead of repeating it.
 
 ## Not investment advice

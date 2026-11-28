@@ -1,6 +1,6 @@
 # The private dashboard at /stats
 
-`https://proofofstock.xyz/stats` is the owner's dashboard: visits by day, the MCP agents with discovery kept apart from
+`https://proofofstock.com/stats` is the owner's dashboard: visits by day, the MCP agents with discovery kept apart from
 use, the recorder's last runs per chain and the latest public exam. It shows aggregates only, from the same counter as
 `scripts/stocks/analytics-report.mjs`: no pseudonym, no address, no user agent.
 

@@ -152,6 +152,13 @@ console.log('a failed cycle keeps what is current, and is journaled by code only
   check('the journal names codes only: no provider text, no address it echoed', s.logs.filter((m) => m.startsWith('[b20] read failed')).length >= 2 && !s.logs.some((m) => m.includes(ECHO)))
   const named = s.logs.find((m) => m.startsWith('[b20] read failed') && m.includes('('))
   check('...and says which of our RPCs failed and its HTTP status, as fixed words', Boolean(named) && named.includes(new URL(B).host) && /:503\b/.test(named) && !/0x[0-9a-f]{40}/i.test(named), named)
+  // A batch read refused with 429 on one RPC: the journal names that RPC and the status, after a paused retry.
+  const q = setup()
+  let asked = 0
+  q.node.downMethods.set(B, (body) => body.method === 'eth_call' && ++asked && 429)
+  await q.cycle()
+  const qline = q.logs.find((m) => m.startsWith('[b20] read failed'))
+  check('a 429 on a batch read: asked again after a pause, then journaled with our RPC host and the status', asked >= 2 && Boolean(qline) && qline.includes(new URL(B).host + ':429') && !/0x[0-9a-f]{40}/i.test(qline), qline)
   // A chunk that fails once is asked again on the same RPC.
   const r = setup()
   let failures = 0

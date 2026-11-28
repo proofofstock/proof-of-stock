@@ -84,7 +84,9 @@ export function b20Node (chain, { head = 40_000_000, now = () => Date.now() } = 
     const reply = (j, status = 200) => ({ ok: status < 400, status, json: async () => ({ jsonrpc: '2.0', id: 1, ...j }) })
     if (node.down.has(u) || node.down.has('*')) return reply({ error: { code: -32000, message: 'down 0x' + 'ab'.repeat(20) } }, 503)
     const dm = node.downMethods.get(u)
-    if (dm && dm(body)) return reply({ error: { code: -32000, message: 'failed for 0x' + 'ab'.repeat(20) } })
+    const dmr = dm ? dm(body) : false
+    // A number is an HTTP status to answer with (429, 503...); true is a JSON-RPC error at 200.
+    if (dmr) return reply({ error: { code: -32000, message: 'failed for 0x' + 'ab'.repeat(20) } }, typeof dmr === 'number' ? dmr : 200)
     if (body.method === 'eth_getBlockByNumber') {
       const tag = body.params[0]
       const n = tag === 'latest' || tag === 'safe' ? headOf(u) : Number(BigInt(tag))

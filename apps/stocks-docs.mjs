@@ -9,6 +9,9 @@
 import { Marked } from 'marked'
 import { PROFILES } from './stocks-seo.mjs'
 import { siteBar, tabOfDoc } from './stocks-nav.mjs'
+import { isOurs, LIST_ORIGINS } from '../evm/core/stocks/receipt.mjs'
+// Any page of ours: what a docs link is resolved against before its origin is compared.
+const DOCS_BASE = LIST_ORIGINS[0] + '/docs/'
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 export const slug = (s) => String(s).toLowerCase().replace(/<[^>]+>/g, '').replace(/&[a-z]+;/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
@@ -100,7 +103,13 @@ export function createDocsRenderer ({ docs, version, released, assets, sourceUrl
           const text = this.parser.parseInline(tokens)
           // Only web, mail, relative and in-page links: a javascript: or data: link is shown as its text.
           if (/^[a-z][a-z0-9+.-]*:/i.test(href) && !/^(https?|mailto):/i.test(href)) return text
-          const external = /^https?:\/\//.test(href) && !href.startsWith('https://proofofstock.xyz')
+          // Ours is either of our hosts by its exact origin (LIST_ORIGINS): a link to .com opens in the same tab before
+          // and after the move, and a look-alike such as proofofstock.xyz.example.com is outside. The link is resolved
+          // against a page of ours first, so //example.com and HTTPS://example.com are seen as the web links they are
+          // (outside review of #275); a relative link resolves to ours and a mailto: link is no web link, as before.
+          let resolved = null
+          try { resolved = new URL(href, DOCS_BASE) } catch (_) { /* unparseable: shown as written, in place */ }
+          const external = Boolean(resolved && /^https?:$/.test(resolved.protocol) && !isOurs(resolved.href))
           return `<a href="${esc(href)}"${title ? ` title="${esc(title)}"` : ''}${external ? ' target="_blank" rel="noopener noreferrer nofollow"' : ''}>${text}</a>`
         },
         table (token) {

@@ -1,4 +1,4 @@
-// apps/stocks-web.mjs: the public stock-token passport site (proofofstock.xyz): one page and three read-only JSON
+// apps/stocks-web.mjs: the public stock-token passport site (proofofstock.com): one page and three read-only JSON
 // routes, in a process of its own (ADR-0003), behind nginx.
 //
 // Everything lives under BASE_PATH (/stocks), so the domain's root stays free for other pages:
@@ -32,7 +32,7 @@
 // `not_trading_signal: true` and the page says the same in words. Strict CSP: the page loads only its own files.
 //
 // Env: STOCKS_WEB_PORT (3005), STOCKS_WEB_HOST (127.0.0.1), STOCKS_ROOT_BASE, STOCKS_ROOT_ROBINHOOD,
-// STOCKS_PUBLIC_ORIGIN (https://proofofstock.xyz) and STOCKS_PUBLIC_PATH (''): where the public sees the site. nginx maps
+// STOCKS_PUBLIC_ORIGIN (https://proofofstock.com) and STOCKS_PUBLIC_PATH (''): where the public sees the site. nginx maps
 // the domain's root onto BASE_PATH (deployment/nginx/proofofstock.xyz.conf), so links and the MCP URL the page shows are
 // built from these two, never from BASE_PATH.
 
@@ -167,8 +167,15 @@ const STATIC = Object.freeze({
   '/fonts/martian-mono-latin.woff2': ['fonts/martian-mono-latin.woff2', 'font/woff2'],
   '/fonts/martian-mono-latin-ext.woff2': ['fonts/martian-mono-latin-ext.woff2', 'font/woff2'],
   '/fonts/OFL.txt': ['fonts/OFL.txt', 'text/plain; charset=utf-8'],
+  // Bing Webmaster Tools' proof that the owner controls the site (28.11): a public token, not a secret.
+  '/BingSiteAuth.xml': ['BingSiteAuth.xml', 'application/xml; charset=utf-8'],
 })
 /** The one line the MCP registry reads at /.well-known/mcp-registry-auth: an Ed25519 public key, base64 of 32 bytes. */
+// The canonical host (docs/domain-move-tz.md step H): every link, canonical tag, sitemap entry, receipt URL and MCP
+// URL the app writes, unless STOCKS_PUBLIC_ORIGIN says otherwise. proofofstock.xyz keeps answering its machine paths
+// directly, forever, and stays in LIST_ORIGINS (evm/core/stocks/receipt.mjs) so every receipt it issued still checks.
+export const DEFAULT_PUBLIC_ORIGIN = 'https://proofofstock.com'
+
 export const MCP_REGISTRY_AUTH_RE = /^v=MCPv1; k=ed25519; p=[A-Za-z0-9+/]{43}=$/
 /** The claim Glama reads at /mcp/.well-known/glama.json to prove this endpoint is ours (deployment/glama-claim). */
 export const GLAMA_CLAIM_RE = /^glama_claim_[A-Za-z0-9_-]{16,96}$/
@@ -299,7 +306,7 @@ export function clientKey (ip) {
 export function createStocksWeb ({
   roots = { base: process.env.STOCKS_ROOT_BASE || '/var/lib/pos/base', robinhood: process.env.STOCKS_ROOT_ROBINHOOD || '/var/lib/pos/robinhood' },
   fetchImpl = fetch, now = () => Date.now(), windowH = DEFAULT_WINDOW_H, log = (m) => console.log(m),
-  publicOrigin = process.env.STOCKS_PUBLIC_ORIGIN || 'https://proofofstock.xyz',
+  publicOrigin = process.env.STOCKS_PUBLIC_ORIGIN || DEFAULT_PUBLIC_ORIGIN,
   publicPath = process.env.STOCKS_PUBLIC_PATH ?? '',
   analytics: analyticsOpts = {}, // apps/stocks-analytics.mjs options; { enabled: false } turns the counter off
   exam: examOpts = {}, // apps/stocks-exam.mjs options; { url: null } turns the exam summary off

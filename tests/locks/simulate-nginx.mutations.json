@@ -11,7 +11,7 @@
       "find": "location ^~ /api/simulate {",
       "replace": "location ^~ /api/simulate/ {",
       "expect": "FAIL /api/simulate.json, /api/simulate/x and /api/simulate/.env land in the quiet 404 location",
-      "occurrences": 5
+      "occurrences": 7
     },
     {
       "name": "the simulate log format keeps the query",

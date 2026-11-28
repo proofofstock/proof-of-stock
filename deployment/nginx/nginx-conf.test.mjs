@@ -16,8 +16,9 @@ console.log('regex locations')
   const bad = lines.filter(([, l]) => { const m = /^\s*location\s+~\*?\s+("[^"]*"|\S+)\s*\{/.exec(l); return !m || (!m[1].startsWith('"') && /\{\d/.test(l)) })
   check('every regex location that holds a brace is quoted', bad.length === 0, bad.map(([n, l]) => n + ': ' + l.trim()).join(' | '))
   check('the agent-test API location is anchored to its exact routes', conf.includes('location ~ "^/api/agent-test(/at_[0-9a-f]{32}(/answers|/hide)?)?$" {'))
-  // /mcp has its own form (GET POST OPTIONS DELETE) on each host; the agent-test API and /api/simulate are the two others.
-  check('POST is allowed nowhere else outside /mcp, the agent-test API and /api/simulate', (conf.match(/limit_except[^{]*\{/g) || []).filter((x) => /POST/.test(x) && !/POST OPTIONS DELETE/.test(x)).length === 2)
+  // /mcp has its own form (GET POST OPTIONS DELETE) on each host; the agent-test API and /api/simulate are the two others,
+  // on each of the two hosts that serve the site (.xyz and, since 28.11, .com).
+  check('POST is allowed nowhere else outside /mcp, the agent-test API and /api/simulate', (conf.match(/limit_except[^{]*\{/g) || []).filter((x) => /POST/.test(x) && !/POST OPTIONS DELETE/.test(x)).length === 4)
   check('the badge location logs without the Referer', /location ~ "\^\/agent-test\/at_\[0-9a-f\]\{32\}\/badge\\\.svg\$" \{\n\s+access_log \/var\/log\/pos\/access\.log pos_badge;/.test(conf))
 }
 
@@ -39,7 +40,7 @@ console.log('simulate_buy: the wallet only in a body the logs never write (docs/
     const l = (b.match(/location = \/api\/simulate \{[\s\S]*?\n {4}\}/) || [''])[0]
     return !l || !/access_log \/var\/log\/pos\/access\.log pos_simulate;/.test(l) || !/error_log \/var\/log\/pos\/error\.log emerg;/.test(l) || /\n {4}return /.test(b)
   })
-  check('every server block logs /api/simulate without its query and with an emerg error log, redirects included', blocks.length === 5 && bad.length === 0, bad.map((b) => (b.match(/server_name ([^;]+);/) || [])[1]).join(' | '))
+  check('every server block logs /api/simulate without its query and with an emerg error log, redirects included', blocks.length === 7 && bad.length === 0, bad.map((b) => (b.match(/server_name ([^;]+);/) || [])[1]).join(' | '))
   // nginx's own choice, modelled: an exact location wins its path; otherwise the longest prefix, and a ^~ prefix stops
   // the regex locations from being tried. Every host must send these paths to its quiet 404 location.
   const choose = (b, path) => {
@@ -55,10 +56,78 @@ console.log('simulate_buy: the wallet only in a body the logs never write (docs/
   const odd = []
   for (const b of blocks) for (const path of ['/api/simulate.json', '/api/simulate/x', '/api/simulate/.env', '/api/simulatex']) if (!/return 404;/.test(lands(b, path)) || !/pos_simulate/.test(lands(b, path))) odd.push((b.match(/server_name ([^;]+);/) || [])[1] + ' ' + path)
   check('/api/simulate.json, /api/simulate/x and /api/simulate/.env land in the quiet 404 location on every host, the exact path in its own', odd.length === 0 && blocks.every((b) => /location = \/api\/simulate/.test(lands(b, '/api/simulate'))), odd.join(' | '))
-  check('...and on every host anything starting /api/simulate is answered 404 in place, never proxied, logged the same quiet way', blocks.every((b) => { const sub = (b.match(/location \^~ \/api\/simulate \{[\s\S]*?\n {4}\}/) || [''])[0]; return /access_log \/var\/log\/pos\/access\.log pos_simulate;/.test(sub) && /error_log \/var\/log\/pos\/error\.log emerg;/.test(sub) && /return 404;/.test(sub) && !/proxy_pass/.test(sub) }) && (conf.match(/location = \/api\/simulate \{/g) || []).length === 5)
+  check('...and on every host anything starting /api/simulate is answered 404 in place, never proxied, logged the same quiet way', blocks.every((b) => { const sub = (b.match(/location \^~ \/api\/simulate \{[\s\S]*?\n {4}\}/) || [''])[0]; return /access_log \/var\/log\/pos\/access\.log pos_simulate;/.test(sub) && /error_log \/var\/log\/pos\/error\.log emerg;/.test(sub) && /return 404;/.test(sub) && !/proxy_pass/.test(sub) }) && (conf.match(/location = \/api\/simulate \{/g) || []).length === 7)
   const noLimit = blocks.filter((b) => !/location = \/mcp/.test(b) && !/proxy_pass/.test(b))
-  check('the blocks that only redirect read no body, so no body size turns a redirect into a 413', noLimit.length === 2 && noLimit.every((b) => /\n {4}client_max_body_size 0;/.test(b)))
+  check('the blocks that only redirect read no body, so no body size turns a redirect into a 413', noLimit.length === 3 && noLimit.every((b) => /\n {4}client_max_body_size 0;/.test(b)))
   check('...the location comes before the catch-all, which takes GET and HEAD only', conf.indexOf('location = /api/simulate {') > 0 && conf.indexOf('location = /api/simulate {') < conf.indexOf('    location / {'))
+}
+
+console.log('proofofstock.com is the site; proofofstock.xyz keeps its machine paths (docs/domain-move-tz.md steps B and G)')
+{
+  const blockOf = (name) => {
+    const i = conf.indexOf(`    server_name ${name};`)
+    const s = conf.lastIndexOf('server {', i)
+    const e = conf.indexOf('\n}\n', i)
+    return i < 0 || s < 0 || e < 0 ? null : conf.slice(s, e + 2)
+  }
+  const xyz = blockOf('proofofstock.xyz'), com = blockOf('proofofstock.com'), wwwCom = blockOf('www.proofofstock.com')
+  // nginx's own choice, modelled as above: an exact location wins its path; otherwise the longest prefix, and a ^~
+  // prefix stops the regex locations from being tried; otherwise the first regex that matches, in file order.
+  const locsOf = (b) => [...b.matchAll(/\n {4}location (=|\^~|~\*?)?\s*("[^"]*"|\S+) \{/g)].map((m) => {
+    const lineEnd = b.indexOf('\n', m.index + 1)
+    const oneLine = /\}\s*$/.test(b.slice(m.index, lineEnd))
+    const end = oneLine ? lineEnd : b.indexOf('\n    }', m.index) + '\n    }'.length
+    return { mod: m[1] || '', pat: m[2].replace(/^"|"$/g, ''), text: b.slice(m.index + 1, end) }
+  })
+  const choose = (b, path) => {
+    const locs = locsOf(b)
+    const exact = locs.find((l) => l.mod === '=' && l.pat === path)
+    if (exact) return exact
+    const prefix = locs.filter((l) => (l.mod === '' || l.mod === '^~') && path.startsWith(l.pat)).sort((x, y) => y.pat.length - x.pat.length)[0]
+    if (prefix && prefix.mod === '^~') return prefix
+    const rx = locs.find((l) => l.mod.startsWith('~') && new RegExp(l.pat).test(path))
+    return rx || prefix || null
+  }
+  const ID = 'at_' + '0123456789abcdef'.repeat(2)
+  // Rule 2 of the plan, path by path: each of these answers on .xyz itself, forever.
+  const MACHINE = ['/mcp', '/verify', '/badge.svg', '/tokenlist.json', '/denylist.json', '/openapi.json',
+    '/api/verify', '/api/status', '/api/status/b20/events', '/api/find', '/api/passport', '/api/list/' + 'ab'.repeat(32) + '/addresses',
+    '/api/simulate', '/api/agent-test', `/api/agent-test/${ID}`, `/api/agent-test/${ID}/answers`, `/api/agent-test/${ID}/hide`,
+    '/api/exam/badge.json', '/anchors', '/anchors/', '/anchors/manifest-2026-11-20.json', `/agent-test/${ID}`, `/agent-test/${ID}/badge.svg`,
+    '/.well-known/security.txt', '/.well-known/mcp-registry-auth', '/.well-known/402index-verify.txt', '/mcp/.well-known/glama.json',
+    '/style.css', '/docs.css', '/agent-test.css', '/favicon.svg', '/fonts/onest-latin.woff2']
+  // Pages and the pages' own files: these move to proofofstock.com with a 301.
+  const PAGES = ['/', '/demo', '/agent-test', '/agent-test/', '/docs', '/docs/', '/docs/reference/http-api.md', '/api', '/history', '/status',
+    '/stats', '/llms.txt', '/llms-full.txt', '/sitemap.xml', '/robots.txt', '/schemas/v2/simulate.schema.json', '/CHANGELOG.md',
+    '/app.js', '/docs.js', '/api.js', '/demo.js', '/demo.css', '/beacon.js', '/og.png', '/logo.png', '/favicon.ico', '/guard/0123456789ab/index.mjs', '/lab']
+  const proxied = (l) => Boolean(l) && /\n\s+proxy_pass http:\/\/127\.0\.0\.1:3005\/stocks/.test(l.text) && !/\breturn\b/.test(l.text)
+  const MOVE = 'return 301 https://proofofstock.com$request_uri;'
+  check('the .xyz, .com and www.proofofstock.com blocks exist, one each', Boolean(xyz && com && wwwCom) && conf.split('    server_name proofofstock.xyz;').length === 2 && conf.split('    server_name proofofstock.com;').length === 2)
+  const notProxied = MACHINE.filter((p) => !proxied(choose(xyz, p)))
+  check('every machine path on proofofstock.xyz lands in a location that proxies to the app, none in a redirect', notProxied.length === 0, notProxied.join(' '))
+  const notMoved = PAGES.filter((p) => { const l = choose(xyz, p); return !l || !l.text.includes(MOVE) || /proxy_pass/.test(l.text) })
+  check('every page path on proofofstock.xyz lands in the 301 to https://proofofstock.com$request_uri', notMoved.length === 0, notMoved.join(' '))
+  check('...the API page (/api) moves while the API (/api/...) stays: one slash apart', choose(xyz, '/api').text.includes(MOVE) && proxied(choose(xyz, '/api/status')))
+  check('...and the agent test explainer moves while a result page and its badge stay', choose(xyz, '/agent-test').text.includes(MOVE) && proxied(choose(xyz, `/agent-test/${ID}`)) && proxied(choose(xyz, `/agent-test/${ID}/badge.svg`)) && choose(xyz, `/agent-test/${ID}x`).text.includes(MOVE))
+  const comOff = [...MACHINE, ...PAGES].filter((p) => !proxied(choose(com, p)))
+  check('proofofstock.com serves every one of those paths itself, pages and machine paths alike', comOff.length === 0, comOff.join(' '))
+  // The two blocks cannot drift: a machine location on .xyz is either the .com block's own location, byte for byte, or
+  // the .com catch-all (its limits and headers) with only the matched path and the proxied path changed.
+  const comLocs = locsOf(com).map((l) => l.text)
+  const comAll = (locsOf(com).find((l) => l.mod === '' && l.pat === '/') || {}).text || ''
+  const shape = (s) => s.replace(/^[^\n]*\n/, 'location {\n').replace(/\n\s+proxy_pass [^\n]*/, '')
+  const drift = locsOf(xyz).filter((l) => /proxy_pass/.test(l.text) && !comLocs.includes(l.text) && shape(l.text) !== shape(comAll)).map((l) => l.pat)
+  check('every proxied location on .xyz is the .com block\'s own, or its catch-all with only the paths changed', comAll.length > 0 && drift.length === 0, drift.join(' '))
+  check('...and .xyz carries every machine location .com has by name (/mcp, the dot-paths, the agent test API, /api/simulate, the badge)', locsOf(com).filter((l) => l.pat !== '/' && l.pat !== '/stats').every((l) => locsOf(xyz).some((x) => x.text === l.text)))
+  const head = (b) => b.slice(0, b.indexOf('\n    location '))
+  check('the .xyz block\'s server settings are the .com block\'s, but for its name and its own certificate', head(xyz).replace('server_name proofofstock.xyz;', 'server_name proofofstock.com;').replaceAll('/etc/letsencrypt/live/proofofstock.xyz/', '/etc/letsencrypt/live/proofofstock.com/') === head(com))
+  check('/stats, the owner\'s dashboard, is on the canonical host only', /location = \/stats \{/.test(com) && !/location = \/stats/.test(xyz) && (conf.match(/location = \/stats \{/g) || []).length === 1)
+  check('every redirect in the file goes to https://proofofstock.com, in one hop, and none to .xyz', (conf.match(/return 30\d [^;]*;/g) || []).every((r) => r === MOVE) && !/return 30\d https:\/\/proofofstock\.xyz/.test(conf))
+  check('www.proofofstock.com redirects everything to the bare name, on the .com certificate by a static path', /listen 443 ssl;/.test(wwwCom) && wwwCom.includes('ssl_certificate /etc/letsencrypt/live/proofofstock.com/fullchain.pem;') && wwwCom.includes('ssl_certificate_key /etc/letsencrypt/live/proofofstock.com/privkey.pem;') && !/proxy_pass/.test(wwwCom) && choose(wwwCom, '/docs/').text.includes(MOVE))
+  const plain = (conf.match(/listen 80;\n\s+server_name ([^;]+);/) || [])[1] || ''
+  check('plain http answers every name, the two .com names included, and moves all of it to proofofstock.com', ['proofofstock.com', 'www.proofofstock.com', 'proofofstock.xyz', 'www.proofofstock.xyz', 'stockofproof.xyz', 'www.stockofproof.xyz', 'tickerproof.xyz', 'www.tickerproof.xyz'].every((n) => plain.split(/\s+/).includes(n)))
+  check('the older names and www.proofofstock.xyz move pages to proofofstock.com, and the older names still serve /mcp', ['www.proofofstock.xyz', 'stockofproof.xyz www.stockofproof.xyz', 'tickerproof.xyz www.tickerproof.xyz'].every((n) => { const b = blockOf(n); return b && choose(b, '/docs/').text.includes(MOVE) && choose(b, '/').text.includes(MOVE) }) && ['stockofproof.xyz www.stockofproof.xyz', 'tickerproof.xyz www.tickerproof.xyz'].every((n) => proxied(choose(blockOf(n), '/mcp'))))
+  check('no certificate path holds a variable (a worker would load it per handshake and cannot read the key)', !/ssl_certificate(_key)?\s+[^;]*\$/.test(conf))
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

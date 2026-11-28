@@ -73,6 +73,13 @@ console.log('checking one')
   const bad = await checkReceipt(elsewhere, { fetchImpl: async (u) => { asked.push(String(u)); return new Response(listText) }, origins: ORIGINS })
   check('a receipt pointing anywhere but our archive fails, and nothing of the author is fetched', !bad.ok && asked.length === 0 && /not our archive/.test(bad.checks.find((c) => c.check === 'frozen list').detail))
   check('...and the pin is the site itself by default, over https only', LIST_ORIGINS[0] === 'https://proofofstock.xyz' && isOurs('https://proofofstock.xyz/api/list/h/addresses') && !isOurs('http://proofofstock.xyz/x') && !isOurs('https://proofofstock.xyz.evil.test/x') && !isOurs('https://user:pw@proofofstock.xyz/x'))
+  check('...and the pin is both of our hosts, .xyz first, each over https only and never a look-alike of either', LIST_ORIGINS.length === 2 && LIST_ORIGINS[0] === 'https://proofofstock.xyz' && LIST_ORIGINS[1] === 'https://proofofstock.com' && isOurs('https://proofofstock.com/api/list/h/addresses') && !isOurs('http://proofofstock.com/x') && !isOurs('https://proofofstock.com.evil.test/x') && !isOurs('https://www.proofofstock.com/x') && !isOurs('https://proofofstock.com:8443/x'))
+  // A receipt whose frozen list is on .com (what a release after the flip issues) holds, fetched from .com, by default.
+  const onCom = { ...listed, list: { ...listed.list, addresses_url: 'https://proofofstock.com/api/list/' + 'a'.repeat(64) + '/addresses' } }
+  onCom.sha256 = receiptHash(onCom)
+  const askedCom = []
+  const com = await checkReceipt(onCom, { fetchImpl: async (u) => { askedCom.push(String(u)); return new Response(listText, { headers: { 'x-pos-chain': onCom.chain } }) } })
+  check('a receipt naming a .com frozen list holds by default, and only .com is asked', com.ok && askedCom.length === 1 && askedCom[0].startsWith('https://proofofstock.com/api/list/'), JSON.stringify(com.checks.filter((c) => !c.ok)))
   const notOurs = await checkReceipt({ format: 'something-else' })
   check('something that is not a receipt fails', !notOurs.ok)
 }

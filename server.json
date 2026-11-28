@@ -3,11 +3,11 @@
   "name": "xyz.proofofstock/proof-of-stock",
   "title": "Proof of Stock",
   "description": "Is a stock token the issuer's? Prices, depth, transfer rules; simulate a buy. Base, Robinhood Chain.",
-  "version": "0.10.0",
-  "websiteUrl": "https://proofofstock.xyz",
+  "version": "0.10.1",
+  "websiteUrl": "https://proofofstock.com",
   "icons": [
     {
-      "src": "https://proofofstock.xyz/logo.png",
+      "src": "https://proofofstock.com/logo.png",
       "mimeType": "image/png",
       "sizes": [
         "512x512"
@@ -21,7 +21,7 @@
   "remotes": [
     {
       "type": "streamable-http",
-      "url": "https://proofofstock.xyz/mcp"
+      "url": "https://proofofstock.com/mcp"
     }
   ]
 }

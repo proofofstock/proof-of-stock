@@ -33,7 +33,7 @@ const DEFAULT_ROOT = Object.freeze(Object.fromEntries(Object.keys(CHAINS).map((c
 const DEFAULT_TOKEN_DATASET = Object.freeze(Object.fromEntries(Object.keys(CHAINS).map((c) => [c, tokenDataset(c)])))
 const CHAIN_ENUM = Object.keys(CHAINS)
 // One canonical disclaimer (docs/legal.md, served at /docs/legal.md); the tools point at it instead of repeating it.
-const NOTICE = 'Facts with their time and source, not advice: https://proofofstock.xyz/docs/legal.md'
+const NOTICE = 'Facts with their time and source, not advice: https://proofofstock.com/docs/legal.md'
 const CHAIN_HINT = 'Two chains: base (Coinbase\'s tokens, symbols end in "c", e.g. NVDAc) and robinhood (Robinhood\'s, e.g. NVDA). When the user names no chain, call it for both.'
 const UNITS = 'Readings are recorded every 15 minutes (latest.cadence_s), so "latest" is a recorded reading, not a live quote: see latest.age_s. premium compares the latest on-chain price with the issuer reference, whose own age is reference.age_s; when the two are far apart in time, latest.premium_at_reference_time gives the premium of one moment. sources names every source and the pool rule.' + ' Every answer opens with one plain sentence; quote it. In the JSON, premium and spread are FRACTIONS (0.01 = 1%; premium > 0 means the on-chain price is above the issuer\'s), *_age_s and age_s are seconds before generated_at, prices are USD per token. A token is worth `multiplier` shares, and the issuer\'s reference is already per token. reference.kind: nav_total_return = Coinbase\'s NAV, token_bid_ask_mid = the mid of Robinhood\'s token bid/ask. notes are codes for every gap (e.g. reading_stale = our last reading is over 30 min old, pools_capped = the pool count is a minimum).'
 

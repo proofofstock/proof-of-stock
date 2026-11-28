@@ -27,7 +27,7 @@ check('both passport cards carry it: the issuer\'s token and one outside the lis
 console.log('the how-to and the /api page')
 const how = read('../docs/how-to/embed-a-badge.md')
 check('the how-to says every state the badge can take, and that it never shows a price', ['Issuer-listed', 'Imitates', 'Not in the Coinbase registry', 'Registry unavailable'].every((s) => how.includes(s)) && /never shows a price/.test(how))
-check('...with HTML and Markdown that match what the passport offers', how.includes('<img src="https://proofofstock.xyz/badge.svg?chain=base&address=0x…" alt="Proof of Stock verdict"') && how.includes('[![Proof of Stock verdict](https://proofofstock.xyz/badge.svg?chain=base&address=0x…)](https://proofofstock.xyz/?chain=base&address=0x…)'))
+check('...with HTML and Markdown that match what the passport offers', how.includes('<img src="https://proofofstock.com/badge.svg?chain=base&address=0x…" alt="Proof of Stock verdict"') && how.includes('[![Proof of Stock verdict](https://proofofstock.com/badge.svg?chain=base&address=0x…)](https://proofofstock.com/?chain=base&address=0x…)'))
 check('...and it is in the docs index', read('../docs/README.md').includes('(how-to/embed-a-badge.md)'))
 check('the /api badge card points at it', /embed-a-badge\.md/.test(read('./stocks-api-page.mjs')))
 const css = read('./stocks-web/style.css')

@@ -14,7 +14,7 @@
 // written down here: a local path of the operator's is one of the things the public export refuses.
 //
 // Run:
-//   node scripts/ops/cf-analytics.mjs                        the last 7 days of proofofstock.xyz
+//   node scripts/ops/cf-analytics.mjs                        the last 7 days of proofofstock.com
 //   node scripts/ops/cf-analytics.mjs --days 30 --countries  a month, with where the requests came from
 //   node scripts/ops/cf-analytics.mjs --zone other.example   another zone the token can read
 //   node scripts/ops/cf-analytics.mjs --history <file> --quiet  keep the days in a file, say only how many there are
@@ -27,7 +27,7 @@
 import fs from 'node:fs'
 
 const API = 'https://api.cloudflare.com/client/v4'
-const DEFAULT_ZONE = 'proofofstock.xyz'
+const DEFAULT_ZONE = 'proofofstock.com'
 const EX_USAGE = 1
 const EX_TEMPFAIL = 75
 

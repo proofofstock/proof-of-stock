@@ -12,6 +12,14 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-11-28
+
+The site moves to proofofstock.com; proofofstock.xyz keeps answering every machine path, forever.
+
+### Changed
+- **The site is proofofstock.com** (docs/domain-move-tz.md step H). The app's default public origin, so every link, canonical tag, sitemap entry, `llms.txt`, receipt URL and MCP URL it writes, is `https://proofofstock.com`; so are `server.json`'s website, icon and remote URL (the registry name stays `xyz.proofofstock/proof-of-stock`), the docs, the README, SECURITY.md, the badge's footer, the canary's and the exam's site, the analytics default zone and the Telegram bot's links. **proofofstock.xyz keeps answering, forever:** `/mcp`, `/verify`, `/api/*`, `/badge.svg`, `/tokenlist.json`, `/denylist.json`, `/openapi.json`, `/anchors/*`, `/.well-known/*`, the agent test's result pages and badges answer there directly, with no redirect, so every receipt already issued still checks (`LIST_ORIGINS` keeps both hosts), every installed guard keeps working and nobody has to reconfigure an agent. A copy of `scripts/receipt-check.mjs` taken before this release refuses a `.com` receipt; take the current one. The contact address stays hello@proofofstock.xyz.
+- **`@proofofstock/guard` 0.4.0 asks proofofstock.com by default.** The default `endpoint` is `https://proofofstock.com`; 0.3.x and earlier keep asking `https://proofofstock.xyz/verify`, which keeps answering directly. Pass `endpoint` to pin either host.
+
 ## [0.10.0] - 2026-11-28
 
 Before a buy, more than the verdict: `simulate_buy` says what a dollar amount of a listed stock token would get right now, and the passport shows the pool depth and, on Base, the issuer's B20 transfer rules (open, restricted or paused) read from the chain. A listed record now needs the issuer's factory on chain, and a kill switch runs off our host. New for wallets and front ends: `/tokenlist.json` and `/denylist.json`; for agent builders: the agent test and the Demo Agent. And checks that keep what lives outside the repository from going stale: the health check alerts when npm or the MCP registry lag behind the repository, or when a week of changes waits unreleased.

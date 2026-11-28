@@ -17,7 +17,7 @@ a page about another token. It changes by itself when the issuer's list does. It
 
 ## The quickest way
 
-Open the token on [proofofstock.xyz](https://proofofstock.xyz): paste its address, or type its ticker and pick it. In its
+Open the token on [proofofstock.com](https://proofofstock.com): paste its address, or type its ticker and pick it. In its
 passport, open **embed this badge**: the badge as it looks now, and the HTML and the Markdown to copy.
 
 ## By hand
@@ -25,13 +25,13 @@ passport, open **embed this badge**: the badge as it looks now, and the HTML and
 Put the chain (`base` or `robinhood`) and the contract address in the URL:
 
 ```html
-<a href="https://proofofstock.xyz/?chain=base&address=0x…">
-  <img src="https://proofofstock.xyz/badge.svg?chain=base&address=0x…" alt="Proof of Stock verdict" height="40">
+<a href="https://proofofstock.com/?chain=base&address=0x…">
+  <img src="https://proofofstock.com/badge.svg?chain=base&address=0x…" alt="Proof of Stock verdict" height="40">
 </a>
 ```
 
 ```markdown
-[![Proof of Stock verdict](https://proofofstock.xyz/badge.svg?chain=base&address=0x…)](https://proofofstock.xyz/?chain=base&address=0x…)
+[![Proof of Stock verdict](https://proofofstock.com/badge.svg?chain=base&address=0x…)](https://proofofstock.com/?chain=base&address=0x…)
 ```
 
 The link takes a reader to the token's passport, where the verdict comes with its evidence.

@@ -25,7 +25,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-export const SITE = 'https://proofofstock.xyz'
+export const SITE = 'https://proofofstock.com'
 export const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/
 const TICKER_RE = /^[A-Za-z0-9.\- ]{1,40}$/
 const SYMBOL_RE = /^[A-Za-z0-9.]{1,16}$/
@@ -62,7 +62,7 @@ export const HELP = [
   '',
   'Tap an address in a reply to copy it.',
   NOT_ADVICE,
-  link(SITE, 'proofofstock.xyz'),
+  link(SITE, 'proofofstock.com'),
 ].join('\n')
 
 /** Read the bot token from its credential file. Returns null when there is none. */

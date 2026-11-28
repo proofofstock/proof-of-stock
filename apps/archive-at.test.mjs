@@ -36,7 +36,7 @@ fs.writeFileSync(path.join(dir, 'cases-2026-11-17.jsonl'), [ev({ event: 'opened'
 const history = createHistoryStore({ roots: { base: root } })
 history.refresh('base')
 const anchors = { '2026-11-10': { day: '2026-11-10', sha256: 'c'.repeat(64), manifest_url: 'https://x/anchors/manifest-2026-11-10.json', mirrors: [{ chain: 'base', tx: '0x' + 'd'.repeat(64), status: 'confirmed', extra: 1 }] } }
-const ask = (address, date) => archiveAt({ history, anchorOf: (d) => anchors[d] || null, origin: 'https://proofofstock.xyz', chains: ['base', 'robinhood'], chain: 'base', address, date, now: Date.parse('2026-11-19T12:00:00Z') })
+const ask = (address, date) => archiveAt({ history, anchorOf: (d) => anchors[d] || null, origin: 'https://proofofstock.com', chains: ['base', 'robinhood'], chain: 'base', address, date, now: Date.parse('2026-11-19T12:00:00Z') })
 
 console.log('what an address was on a day')
 {
@@ -60,7 +60,7 @@ console.log('what it can be checked against')
   const a = ask(HOGc, '2026-11-15').body.attestation
   const { sha256, ...rest } = a
   check('the attestation\'s hash covers everything in it', sha256 === crypto.createHash('sha256').update(canonical(rest)).digest('hex'))
-  check('it names the frozen list by URL and by the hash of its sorted addresses', a.list.list_url === `https://proofofstock.xyz/api/list/${h1.slice(7)}` && a.list.addresses_url.endsWith('/addresses') && a.list.addresses_sha256 === addressesSha256(before))
+  check('it names the frozen list by URL and by the hash of its sorted addresses', a.list.list_url === `https://proofofstock.com/api/list/${h1.slice(7)}` && a.list.addresses_url.endsWith('/addresses') && a.list.addresses_sha256 === addressesSha256(before))
   check('...and the anchor of the day that list was recorded, with only what a reader needs from the mirrors', a.anchors.list_recorded && a.anchors.list_recorded.day === '2026-11-10' && JSON.stringify(a.anchors.list_recorded.mirrors) === JSON.stringify([{ chain: 'base', tx: '0x' + 'd'.repeat(64) }]))
   // A mirror's status moves (pending to confirmed); hashed, the same question about a past day would change its answer.
   const again = ask(HOGc, '2026-11-15').body.attestation

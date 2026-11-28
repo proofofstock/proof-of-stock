@@ -16,12 +16,12 @@ about the mirror.
 
 ## Check one day
 
-1. List the days: `https://proofofstock.xyz/anchors/`.
+1. List the days: `https://proofofstock.com/anchors/`.
 2. Download the day's manifest and one of its `.ots` proofs, for example:
 
    ```sh
-   curl -O https://proofofstock.xyz/anchors/manifest-2026-11-12.json
-   curl -O https://proofofstock.xyz/anchors/manifest-2026-11-12.json.a-pool-opentimestamps-org.ots
+   curl -O https://proofofstock.com/anchors/manifest-2026-11-12.json
+   curl -O https://proofofstock.com/anchors/manifest-2026-11-12.json.a-pool-opentimestamps-org.ots
    ```
 
 3. With the OpenTimestamps client (`pip install opentimestamps-client`), check it:
@@ -41,7 +41,7 @@ about the mirror.
 
 ## Check the mirrors
 
-5. The mirror record of a day sits beside the manifest: `https://proofofstock.xyz/anchors/mirror-2026-11-12.json`.
+5. The mirror record of a day sits beside the manifest: `https://proofofstock.com/anchors/mirror-2026-11-12.json`.
    It names, per chain, the transaction hash and the address that sent it. Open the transaction in any explorer: its
    calldata is ASCII and reads `proofofstock anchor 2026-11-12 sha256:<hash>`, which must be the same hash as the
    manifest's. On Base the line may be followed by our Base Builder Code ([ERC-8021](https://docs.base.org/specifications/builder-codes/for-app-developers):

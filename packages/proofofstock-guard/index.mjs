@@ -1,6 +1,6 @@
 // @proofofstock/guard: a pre-trade check for agents that buy tokenized stocks on Base or Robinhood Chain.
 //
-// Before an agent swaps into a token that claims to be a stock, it asks proofofstock.xyz whether that exact contract is
+// Before an agent swaps into a token that claims to be a stock, it asks proofofstock.com whether that exact contract is
 // on the issuer's own registry (Coinbase on Base, Robinhood on Robinhood Chain). The guard turns the answer into a
 // decision the agent can act on: buy, refuse, or refuse and use the issuer-listed address instead.
 //
@@ -12,7 +12,7 @@
 // ⚠ IT DOES NOT TAKE OUR WORD FOR IT (0.3.0, owner 25.11: the server is the one point every verdict passes through). A
 // "listed" answer is believed only if (1) on Base, the address has the form every Coinbase stock token has
 // (ISSUER_ADDRESS_PREFIX, pinned here, never read from an answer), and (2) by default, the issuer's own list, read by
-// the guard itself, has the address. The issuer is chosen by the chain, never by the answer. A proofofstock.xyz that
+// the guard itself, has the address. The issuer is chosen by the chain, never by the answer. A proofofstock.com that
 // was broken into can then still refuse a buy, but cannot make one: anything that does not match is "unknown".
 // In a browser the issuers' APIs cannot be read (they send no CORS headers), so there crossCheck defaults to off and
 // the prefix is the check that stands.
@@ -22,8 +22,8 @@
 //
 // No dependencies; Node 20.19+ (ESM, also loadable with require()) or any runtime with fetch and WebCrypto.
 
-export const VERSION = '0.3.1'
-export const DEFAULT_ENDPOINT = 'https://proofofstock.xyz'
+export const VERSION = '0.4.0'
+export const DEFAULT_ENDPOINT = 'https://proofofstock.com'
 export const MAX_BATCH = 50
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
 const CHAINS = new Set(['base', 'robinhood'])
@@ -47,7 +47,7 @@ export const ISSUER_MAX_PAGES = 5
 // A page, or a Web Worker or Service Worker: the issuers' APIs send no CORS headers to any of them (outside review, 25.11).
 const IN_BROWSER = (typeof globalThis.window !== 'undefined' && typeof globalThis.document !== 'undefined') || typeof globalThis.WorkerGlobalScope !== 'undefined'
 
-// The issuers' lists, read the way proofofstock.xyz reads them (evm/core/stocks/list-proof.mjs): the same addresses,
+// The issuers' lists, read the way proofofstock.com reads them (evm/core/stocks/list-proof.mjs): the same addresses,
 // lowercase, sorted bytewise, one per line, each line ending in "\n", hashed with SHA-256. A test in the repository holds
 // the two in step on one fixture.
 const ISSUER_LISTS = Object.freeze({
@@ -58,7 +58,7 @@ const ISSUER_LISTS = Object.freeze({
   robinhood: { url: 'https://api.robinhood.com/rhj/assets', addresses: (b) => (Array.isArray(b?.assets) ? b.assets.map((a) => (Array.isArray(a.deployments) ? a.deployments : []).find((d) => String(d.chainId) === String(CHAIN_ID.robinhood))?.contractAddress).filter((x) => x != null) : null) },
 })
 
-/** SHA-256 hex of the addresses as proofofstock.xyz hashes them (list_proof.addresses_sha256). */
+/** SHA-256 hex of the addresses as proofofstock.com hashes them (list_proof.addresses_sha256). */
 export async function addressesSha256 (addresses) {
   const text = addresses.map((a) => String(a).toLowerCase()).sort().map((a) => a + '\n').join('')
   const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
@@ -130,7 +130,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 /**
  * @param {object} [o]
- * @param {string} [o.endpoint]         the passport site (default https://proofofstock.xyz)
+ * @param {string} [o.endpoint]         the passport site (default https://proofofstock.com)
  * @param {typeof fetch} [o.fetchImpl]
  * @param {number} [o.timeoutMs]        per request (default 8000)
  * @param {boolean} [o.failOpen]        allow a buy when the registry cannot be read (default false)
@@ -251,7 +251,7 @@ export function createGuard ({ endpoint = DEFAULT_ENDPOINT, fetchImpl = globalTh
   }
 
   const invalid = (why) => ({ allow: false, decision: 'invalid_input', reason: why, use_instead: null, verify: null })
-  // A 503 that says the chain contradicts the issuer's list for this address (proofofstock.xyz's list locks) is an
+  // A 503 that says the chain contradicts the issuer's list for this address (proofofstock.com's list locks) is an
   // answer, not an outage: failOpen never turns it into a buy (outside review, 25.11). Any other 503 is an outage.
   const couldNot = (tokenAddress, chain, v) => {
     const reason = v.body && typeof v.body.reason === 'string' ? v.body.reason : null

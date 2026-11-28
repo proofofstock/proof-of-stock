@@ -6,7 +6,7 @@ Machine-readable form: [`passport.schema.json`](./passport.schema.json) (draft-0
 `node docs/reference/passport-schema.test.mjs`.
 
 ```bash
-curl -s 'https://proofofstock.xyz/api/passport?chain=base&address=0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+curl -s 'https://proofofstock.com/api/passport?chain=base&address=0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
 ```
 
 ```json

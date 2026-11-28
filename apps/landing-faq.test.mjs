@@ -344,9 +344,9 @@ check('...and the npm line installs the published package, which the page says h
   const tut = howTo[3]
   const appJs = fs.readFileSync(new URL('./stocks-web/app.js', import.meta.url), 'utf8')
   check('...after a click every copy button gets its own label back (copy URL stays copy URL)', /const label = copy\.textContent\n/.test(appJs) && /setTimeout\(\(\) => \{ copy\.textContent = label \}, 1600\)/.test(appJs) && !/copy\.textContent = 'copy'/.test(appJs))
-  check('the client name is proofofstock in the command and the JSON, here and in every how-to; stock-passport is left only in the tutorial\'s remove line', /<pre id="mcp-cc">claude mcp add --transport http proofofstock /.test(agents) && /"mcpServers": \{\n {4}"proofofstock": \{ "type": "http", "url": "[^"]+" \}\n {2}\}/.test(agents) && ![agents, ...howTo].some((t) => t.replace('claude mcp remove stock-passport', '').includes('stock-passport')) && tut.includes('claude mcp remove stock-passport') &&howTo.every((t) => !/claude mcp add/.test(t) || /claude mcp add --transport http proofofstock https:\/\/proofofstock\.xyz\/mcp/.test(t)))
+  check('the client name is proofofstock in the command and the JSON, here and in every how-to; stock-passport is left only in the tutorial\'s remove line', /<pre id="mcp-cc">claude mcp add --transport http proofofstock /.test(agents) && /"mcpServers": \{\n {4}"proofofstock": \{ "type": "http", "url": "[^"]+" \}\n {2}\}/.test(agents) && ![agents, ...howTo].some((t) => t.replace('claude mcp remove stock-passport', '').includes('stock-passport')) && tut.includes('claude mcp remove stock-passport') &&howTo.every((t) => !/claude mcp add/.test(t) || /claude mcp add --transport http proofofstock https:\/\/proofofstock\.com\/mcp/.test(t)))
   const tutGpt = (tut.match(/### ChatGPT \(web\)\n([\s\S]*?)\n### /) || [])[1] || ''
-  check('...the tutorial gives the same ChatGPT plans and steps as the card, install and @ included, with the public URL', /\*\*Plugins\*\*/.test(tutGpt) && /\*\*Add custom MCP server\*\*/.test(tutGpt) && /`https:\/\/proofofstock\.xyz\/mcp`/.test(tutGpt) && /\*\*No authentication\*\*/.test(tutGpt) && /\*\*Create as a plugin\*\*/.test(tutGpt) && /Pro, Business or Enterprise\/Edu/.test(tutGpt) && /Install the plugin\. In a new chat, type `@` and pick it/.test(tutGpt))
+  check('...the tutorial gives the same ChatGPT plans and steps as the card, install and @ included, with the public URL', /\*\*Plugins\*\*/.test(tutGpt) && /\*\*Add custom MCP server\*\*/.test(tutGpt) && /`https:\/\/proofofstock\.com\/mcp`/.test(tutGpt) && /\*\*No authentication\*\*/.test(tutGpt) && /\*\*Create as a plugin\*\*/.test(tutGpt) && /Pro, Business or Enterprise\/Edu/.test(tutGpt) && /Install the plugin\. In a new chat, type `@` and pick it/.test(tutGpt))
 }
 
 // Outside review (21.11): "units" is our internal word. The FAQ says calls, in the page and in its FAQ markup alike,
@@ -359,7 +359,7 @@ console.log('plain words, and the exam beside the README title')
   check('the FAQ says calls, not units, and the page and its FAQ markup say the same', faq.includes(said) && ld.includes(said) && !/\bunits?\b/.test(faq) && !/\bunits?\b/.test(ld))
   const readme = fs.readFileSync(new URL('../README.md', import.meta.url), 'utf8')
   const head = readme.split('\n## ')[0]
-  check('the README shows the public exam beside its title, read live from the site', head.includes('https://img.shields.io/endpoint?url=https%3A%2F%2Fproofofstock.xyz%2Fapi%2Fexam%2Fbadge.json') && head.includes('](https://github.com/proofofstock/proof-of-stock/tree/exam)'))
+  check('the README shows the public exam beside its title, read live from the site', head.includes('https://img.shields.io/endpoint?url=https%3A%2F%2Fproofofstock.com%2Fapi%2Fexam%2Fbadge.json') && head.includes('](https://github.com/proofofstock/proof-of-stock/tree/exam)'))
   check('...and writes no score into the repository', !/exam[^\n]*\b\d+\/\d+\b/i.test(head))
 }
 

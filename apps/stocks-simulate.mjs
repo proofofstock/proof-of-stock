@@ -69,7 +69,7 @@ export const CHAINS_SIM = Object.freeze({
  * @param {object} [o.env]       STP_RPC_BASE / STP_RPC_ROBINHOOD (scripts/stocks/onchain-pools.mjs), STP_AGGREGATOR_PER_S
  * @param {string} [o.origin]    the public site, for the links
  */
-export function createSimulator ({ data, fetchImpl, env = process.env, now = Date.now, log = () => {}, origin = 'https://proofofstock.xyz', aggregatorPerS = null, budgetMs = ANSWER_BUDGET_MS } = {}) {
+export function createSimulator ({ data, fetchImpl, env = process.env, now = Date.now, log = () => {}, origin = 'https://proofofstock.com', aggregatorPerS = null, budgetMs = ANSWER_BUDGET_MS } = {}) {
   // Unset is the default; anything set must be a whole number, and at least MIN_FAIR_CAP. Zero, a word or a fraction is
   // a configuration error, refused at start, never quietly read as the default.
   const rawCap = aggregatorPerS ?? env.STP_AGGREGATOR_PER_S

@@ -42,7 +42,10 @@ export function makeReceipt ({ body, proof, appVersion, at }) {
 }
 
 // The archive a receipt can be checked against. A self-hosted instance passes its own through `origins`.
-export const LIST_ORIGINS = Object.freeze(['https://proofofstock.xyz'])
+// Both of our hosts, .xyz first (docs/domain-move-tz.md step D): every receipt issued so far names .xyz and keeps
+// verifying there forever, and .com is accepted BEFORE the canonical origin flips, so a release that issues .com
+// receipts never meets a checker that refuses them.
+export const LIST_ORIGINS = Object.freeze(['https://proofofstock.xyz', 'https://proofofstock.com'])
 // What a receipt may say, and the header our archive names a frozen list's chain by (the body is the hashed list, so the
 // chain cannot ride inside it). Outside review, 24.11: a receipt that pointed at another chain's list, or that said
 // "impostor" while its own listed field said otherwise, was printed as holding.

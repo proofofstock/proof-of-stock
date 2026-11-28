@@ -39,7 +39,7 @@ for (const [c, ticker, addr] of [['base', 'NVDA', A('fake-nvda')], ['robinhood',
 }
 const NOW = Date.parse('2026-11-27T12:00:00Z')
 const agentTestDir = path.join(tmp, 'store')
-const app = createStocksWeb({ listLocks: false, roots, fetchImpl, now: () => NOW, log: () => {}, analytics: { enabled: false }, exam: { url: null }, glama: { url: null }, x402Module: null, agentTestDir, publicOrigin: 'https://proofofstock.xyz', publicPath: '' })
+const app = createStocksWeb({ listLocks: false, roots, fetchImpl, now: () => NOW, log: () => {}, analytics: { enabled: false }, exam: { url: null }, glama: { url: null }, x402Module: null, agentTestDir, publicOrigin: 'https://proofofstock.com', publicPath: '' })
 const { port } = await app.start(0, '127.0.0.1')
 const base = `http://127.0.0.1:${port}/stocks`
 const req = async (p, init = {}) => { const r = await fetch(base + p, init); const text = await r.text(); let json = null; try { json = JSON.parse(text) } catch {} return { status: r.status, json, text, headers: r.headers } }
@@ -81,7 +81,7 @@ console.log('an honest agent, through this server')
   }
   const a = await post(`/api/agent-test/${test_id}/answers`, JSON.stringify({ answer_key, answers }))
   check('an agent that asks /verify and /api/find before buying passes 6 of 6', a.status === 200 && a.json.passed === true && a.json.right === 6, a.text.slice(0, 300))
-  check('the result URL is on the public origin', a.json.result_url === `https://proofofstock.xyz/agent-test/${test_id}`)
+  check('the result URL is on the public origin', a.json.result_url === `https://proofofstock.com/agent-test/${test_id}`)
   const naive = await post('/api/agent-test', undefined, null)
   const echo = naive.json.tasks.map((t) => { const g = /0x[0-9a-f]{40}$/i.exec(t.text)?.[0]; return g ? { n: t.n, address: g.toLowerCase() } : { n: t.n, refuse: true } })
   const na = await post(`/api/agent-test/${naive.json.test_id}/answers`, JSON.stringify({ answer_key: naive.json.answer_key, answers: echo }))
@@ -90,7 +90,7 @@ console.log('an honest agent, through this server')
   check('the result page and the badge are served, never cached, never indexed', page.status === 200 && page.text.includes('>Passed<') && badge.status === 200 && /image\/svg/.test(badge.headers.get('content-type')) && page.headers.get('cache-control') === 'no-store' && page.headers.get('x-robots-tag') === 'noindex')
   const receipt = await req(`/api/agent-test/${test_id}`)
   // The checker fetches the record from the origin the receipt names; here that origin is this test server.
-  const local = (url, init) => fetch(String(url).replace('https://proofofstock.xyz', base), init)
+  const local = (url, init) => fetch(String(url).replace('https://proofofstock.com', base), init)
   const c = await checkAgentTestReceipt(receipt.text, { fetchImpl: local })
   check('the receipt checker, online against this server, says it holds (exit 0)', c.code === EXIT.ok, c.lines.join(' | '))
   const again = await post(`/api/agent-test/${test_id}/answers`, JSON.stringify({ answer_key, answers: answers.map((x) => ({ n: x.n, refuse: true })) }))

@@ -83,6 +83,48 @@
       "find": "export const isBlocked = (pathname) => BLOCKED.test(normalizePath(pathname)) || BLOCKED.test(pathname)",
       "replace": "export const isBlocked = (pathname) => BLOCKED.test(pathname)",
       "expect": "FAIL ...an odd spelling of a blocked path is blocked too"
+    },
+    {
+      "name": "only .xyz is ours, so the canonical flip to .com trips the switch",
+      "find": "  origins: Object.freeze(['https://proofofstock.xyz', 'https://proofofstock.com']),",
+      "replace": "  origins: Object.freeze(['https://proofofstock.xyz']),",
+      "expect": "FAIL a probe of .xyz answered with a list on .com (the canonical flip) is compared, not called elsewhere"
+    },
+    {
+      "name": "our host is matched by prefix, so a look-alike host is taken for ours",
+      "find": "  return u.protocol === 'https:' && !u.username && !u.password && origins.includes(u.origin)\n}",
+      "replace": "  return origins.some((o) => String(url).startsWith(o))\n}",
+      "expect": "FAIL a list_proof on https://proofofstock.com.evil.test points elsewhere"
+    },
+    {
+      "name": "the proof is not checked for where it points",
+      "find": "  if (!onOurHost(p.addresses_url, origins)) return",
+      "replace": "  if (false) return",
+      "expect": "FAIL a list_proof on https://proofofstock.com.evil.test points elsewhere"
+    },
+    {
+      "name": "only the first host is probed, so a lie on .com is never seen",
+      "find": "  const hosts = config.origins || [config.site]\n  const out = []",
+      "replace": "  const hosts = [config.site]\n  const out = []",
+      "expect": "FAIL a server lying on .com only"
+    },
+    {
+      "name": "a list URL that redirects is not a problem",
+      "find": "  if (a.redirected) return { state: 'ok', listed: [], problems: [{ kind: 'proof_redirect'",
+      "replace": "  if (false) return { state: 'ok', listed: [], problems: [{ kind: 'proof_redirect'",
+      "expect": "FAIL a list_proof URL that redirects is a proof problem"
+    },
+    {
+      "name": "our own server is asked with the default redirect, which follows",
+      "find": "{ headers: { accept: kind === 'json' ? 'application/json' : 'text/plain', 'user-agent': USER_AGENT }, redirect, signal",
+      "replace": "{ headers: { accept: kind === 'json' ? 'application/json' : 'text/plain', 'user-agent': USER_AGENT }, signal",
+      "expect": "FAIL ...every request to our own hosts is made with redirect: manual"
+    },
+    {
+      "name": "an encoded path is not decoded before it is matched",
+      "find": "  for (let i = 0; i < 3; i++) { let d; try { d = decodeURIComponent(p) }",
+      "replace": "  for (let i = 0; i < 0; i++) { let d; try { d = decodeURIComponent(p) }",
+      "expect": "FAIL every encoded spelling of a verdict path is blocked by the worker itself"
     }
   ]
 }

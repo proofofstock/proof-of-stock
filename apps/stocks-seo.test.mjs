@@ -13,7 +13,7 @@ const check = (label, cond, detail) => {
   const line = '  FAIL ' + label + (detail ? ': ' + detail : '')
   failures.push(line); console.log(line)
 }
-const SITE = 'https://proofofstock.xyz'
+const SITE = 'https://proofofstock.com'
 
 console.log('robots.txt')
 {
@@ -21,7 +21,7 @@ console.log('robots.txt')
   check('every crawler may read the pages', /^User-agent: \*$/m.test(r) && /^Allow: \/$/m.test(r) && !/^Disallow: \/$/m.test(r))
   check('the JSON API, the JSON lookup and the MCP endpoint are kept out', /^Disallow: \/api\/$/m.test(r) && /^Disallow: \/verify$/m.test(r) && /^Disallow: \/mcp$/m.test(r))
   check('docs, llms.txt and the badge are not disallowed', !/^Disallow: \/(docs|llms|badge)/m.test(r))
-  check('it names the sitemap by its absolute URL', /^Sitemap: https:\/\/proofofstock\.xyz\/sitemap\.xml$/m.test(r))
+  check('it names the sitemap by its absolute URL', /^Sitemap: https:\/\/proofofstock\.com\/sitemap\.xml$/m.test(r))
   // RFC 9309: a crawler obeys the group that names it, else the * group. Each must keep the API out on its own.
   const groups = r.split(/\n\s*\n/).filter((g) => /^User-agent:/m.test(g))
   const named = groups.find((g) => /^User-agent: GPTBot$/m.test(g))
@@ -44,7 +44,7 @@ console.log('sitemap')
   check('one short link per listed symbol, encoded, duplicates folded', locs.filter((l) => l === SITE + '/?base=NVDAc').length === 1 && locs.includes(SITE + '/?base=A%26B') && locs.includes(SITE + '/?robinhood=TSLA'))
   check('the docs carry the release date, the live pages none', urls.find((u) => u.loc === SITE + '/docs/legal.md').lastmod === '2026-11-11' && !urls.find((u) => u.loc === SITE + '/status').lastmod && !urls.find((u) => u.loc === SITE + '/?robinhood=TSLA').lastmod)
   const x = sitemapXml([{ loc: SITE + '/?a=1&b=<2>' }, { loc: SITE + '/?a=1&b=<2>' }, { loc: SITE + '/', lastmod: '2026-11-11' }, null])
-  check('XML is escaped and each URL is listed once', x.includes('<loc>https://proofofstock.xyz/?a=1&amp;b=&lt;2&gt;</loc>') && (x.match(/<url>/g) || []).length === 2 && x.includes('<lastmod>2026-11-11</lastmod>'))
+  check('XML is escaped and each URL is listed once', x.includes('<loc>https://proofofstock.com/?a=1&amp;b=&lt;2&gt;</loc>') && (x.match(/<url>/g) || []).length === 2 && x.includes('<lastmod>2026-11-11</lastmod>'))
   check('the urlset is the sitemaps.org one', /^<\?xml version="1\.0" encoding="UTF-8"\?>\n<urlset xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9">\n/.test(x) && x.trimEnd().endsWith('</urlset>'))
   check('no released date, no lastmod', !sitemapXml(sitemapUrls({ site: SITE, docs: ['legal.md'] })).includes('lastmod'))
   check('docUrl: README.md is the docs home', docUrl(SITE, 'README.md') === SITE + '/docs/' && docUrl(SITE, 'legal.md') === SITE + '/docs/legal.md')

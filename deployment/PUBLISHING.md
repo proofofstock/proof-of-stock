@@ -49,9 +49,9 @@ the package directory), but it produces a version without provenance, so it is f
 
 ## 2. The official MCP registry
 
-`server.json` at the repository root describes the remote server (`https://proofofstock.xyz/mcp`). Its `version` must match `package.json`, and a test checks this.
+`server.json` at the repository root describes the remote server (`https://proofofstock.com/mcp`). Its `version` must match `package.json`, and a test checks this.
 
-The name is on our own domain, `xyz.proofofstock/proof-of-stock` (reverse DNS of proofofstock.xyz, the registry's form), so a reader sees the listing comes from the domain the server runs on (owner, 12.11). The registry proves it over HTTP:
+The name is on our own domain, `xyz.proofofstock/proof-of-stock` (reverse DNS of proofofstock.xyz, the registry's form), so a reader sees the listing comes from the domain the server runs on (owner, 12.11). The name stays after the move to proofofstock.com (docs/domain-move-tz.md 1.3): proofofstock.xyz is ours for good and keeps serving the proof below, and only the URLs in `server.json` point at the canonical host. The registry proves it over HTTP:
 
 - `deployment/mcp-registry-auth` holds one line, `v=MCPv1; k=ed25519; p=<public key>`. The site serves it at `https://proofofstock.xyz/.well-known/mcp-registry-auth` (an exact nginx location, like security.txt).
 - The private half lives only in the public repository's secret `MCP_REGISTRY_KEY`. The owner made the pair on their own machine and put the private half straight into the secret; it is in no file here and no host.
@@ -67,7 +67,7 @@ Several catalogs (PulseMCP, GitHub's MCP list and others) read from the official
 
 ## 3. Smithery
 
-smithery.ai → Add server → "URL / remote" → `https://proofofstock.xyz/mcp`. It needs no key and no configuration.
+smithery.ai → Add server → "URL / remote" → `https://proofofstock.com/mcp`. It needs no key and no configuration.
 
 ## 4. Glama: claiming the connector
 
@@ -90,7 +90,7 @@ unset C
 chown root:root /etc/pos/web.env; chmod 0600 /etc/pos/web.env
 sed 's/=.*/=.../' /etc/pos/web.env; stat -c '%U:%G %a %n' /etc/pos/web.env
 systemctl restart stp-web
-curl -fsS https://proofofstock.xyz/mcp/.well-known/glama.json; echo
+curl -fsS https://proofofstock.com/mcp/.well-known/glama.json; echo
 ```
 
 The unit reads `/etc/pos/web.env` through `EnvironmentFile=-`, so an absent file is the normal state. The vhost needs

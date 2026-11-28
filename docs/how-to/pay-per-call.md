@@ -1,6 +1,6 @@
 # Pay per call: a pass over the free minute
 
-Use this when your agent or service needs more than the free minute of proofofstock.xyz (60 units in any 60 seconds)
+Use this when your agent or service needs more than the free minute of proofofstock.com (60 units in any 60 seconds)
 and you would rather pay a small amount than wait. A pass is **0.01 USDC on Base for 10 minutes at 600 units a
 minute**, ten times the free rate, bound to your client on the server. Nothing else changes: the same routes, the same
 answers, no account and no key. A sporadic reader never pays anything, and never sees a price.
@@ -24,7 +24,7 @@ check the payment ourselves first, and the USDC goes to the same payee named in 
 
 ## Buying a pass up front: `GET /api/pass`
 
-To buy before you need it, ask `https://proofofstock.xyz/api/pass`. Without a live pass it always answers the 402,
+To buy before you need it, ask `https://proofofstock.com/api/pass`. Without a live pass it always answers the 402,
 whatever is left of your free minute, with the v2 offer in the body as well as the header and an x402 Bazaar
 description of the route. Paid, it answers what the pass is:
 
@@ -33,7 +33,7 @@ description of the route. Paid, it answers what the pass is:
 ```
 
 With a live pass it answers the same without asking for anything. The route is listed for x402 catalogues at
-`https://proofofstock.xyz/openapi.json`. It costs no unit of the free minute.
+`https://proofofstock.com/openapi.json`. It costs no unit of the free minute.
 
 ## With an x402 client library
 
@@ -50,7 +50,7 @@ const account = privateKeyToAccount(process.env.PAYER_KEY)
 const wallet = createWalletClient({ account, chain: base, transport: http() })
 const fetchWithPay = wrapFetchWithPayment(fetch, wallet)
 
-const res = await fetchWithPay('https://proofofstock.xyz/verify?chain=base&address=0x35b7...f703')
+const res = await fetchWithPay('https://proofofstock.com/verify?chain=base&address=0x35b7...f703')
 // a request under the free rate is served as always; a refused one is paid and retried by the wrapper
 console.log(res.status, await res.json())
 ```
@@ -66,7 +66,7 @@ practice this is a job for a script, not for a person:
 
 ```bash
 # 1. ask, and be told the price (once the free minute is used up; or ask /api/pass, which always names it)
-URL='https://proofofstock.xyz/api/passport?chain=base&address=<token address>'
+URL='https://proofofstock.com/api/passport?chain=base&address=<token address>'
 curl -s -D - -o /dev/null "$URL" | head -1            # HTTP/1.1 402
 curl -s "$URL" | jq '.accepts[0] | {maxAmountRequired, payTo, asset}'
 

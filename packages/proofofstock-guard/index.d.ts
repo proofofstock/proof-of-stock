@@ -60,7 +60,7 @@ export interface Decision {
 }
 
 export interface GuardOptions {
-  /** default https://proofofstock.xyz */
+  /** default https://proofofstock.com */
   endpoint?: string
   fetchImpl?: typeof fetch
   /** per request, default 8000 */

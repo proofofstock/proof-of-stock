@@ -4,7 +4,7 @@
 //
 // Run: node scripts/canary.test.mjs
 import fs from 'node:fs'
-import { runCanary, KNOWN } from './canary.mjs'
+import { runCanary, KNOWN, MACHINE_PATHS, OLD_HOST } from './canary.mjs'
 import { addressesSha256 } from '../evm/core/stocks/list-proof.mjs'
 
 let passed = 0, failed = 0
@@ -18,14 +18,27 @@ const cbSha = addressesSha256(CB.map((address) => ({ address }))), rhSha = addre
 const json = (status, body) => ({ status, ok: status < 400, json: async () => body, text: async () => JSON.stringify(body) })
 
 /** A fake world: the site, both issuers and the RPC; `broken` names one thing to break. */
-function world (broken = null) {
+function world (broken = null, calls = []) {
   return async (url, init = {}) => {
     const u = String(url)
-    if (u === 'https://proofofstock.xyz/') return broken === 'page' ? json(502, {}) : { status: 200, ok: true, text: async () => '<title>Proof of Stock</title>' }
+    calls.push({ url: u, method: init.method || 'GET', redirect: init.redirect })
+    // The old host's machine paths: a broken nginx 301s one of them, which a fetch that follows redirects never sees.
+    const old = u.startsWith(OLD_HOST + '/') ? new URL(u).pathname : null
+    const post = init.method === 'POST'
+    const moved = old && ((broken === 'xyz-301' && old === '/denylist.json') || (broken === 'frozen-301' && old.startsWith('/api/list/')) || (broken === 'rh-frozen-301' && old.endsWith('c'.repeat(64) + '/addresses')) || (broken === 'mcp-308' && old === '/mcp' && post) || (broken === 'badge-301' && /^\/agent-test\/at_[0-9a-f]{32}\/badge\.svg$/.test(old)) || (broken === 'simulate-get-301' && old === '/api/simulate' && !post) || (broken === 'answers-308' && old.endsWith('/answers') && post))
+    if (moved && init.redirect === 'manual') return { status: old === '/mcp' ? 308 : 301, ok: false, headers: new Headers({ location: 'https://proofofstock.com' + old }), json: async () => null, text: async () => '' }
+    if (old && old.startsWith('/api/list/')) return { status: 200, ok: true, text: async () => CB.join('\n') + '\n' }
+    if (old === '/tokenlist.json' || old === '/denylist.json' || old === '/badge.svg' || old === '/.well-known/mcp-registry-auth' || old === '/.well-known/security.txt' || old === '/anchors/') return { status: 200, ok: true, text: async () => 'x' }
+    if (old === '/api/simulate') return broken === 'simulate-503' && post ? json(503, { error: 'busy' }) : json(400, { error: 'chain is required' })
+    if (old === '/api/exam/badge.json') return broken === 'exam-500' ? json(500, {}) : json(200, { label: 'exam' })
+    if (old && old.includes('agent-test')) return json(404, { error: 'not found' })
+    if (u === 'https://proofofstock.xyz/' || u === 'https://proofofstock.com/') return broken === 'page' ? json(502, {}) : { status: 200, ok: true, text: async () => '<title>Proof of Stock</title>' }
     if (u.endsWith('/api/status')) { const s = { registry_age_s: broken === 'stale' ? 3600 : 60, newest_reading_age_s: 300 }; return json(200, { base: s, robinhood: s, payments: { enabled: true, paused_until: null } }) } // a non-chain key must not read as a broken chain (20.11)
-    if (u.includes('/verify?chain=base&address=' + KNOWN.listed.address)) return json(200, { listed: broken !== 'delisted', symbol: 'NVDAc', list_proof: { addresses_sha256: broken === 'hash' ? 'f'.repeat(64) : cbSha } })
+    // Each host names its own frozen list. 'com-no-proof' breaks only .com's: the old host's check must not notice.
+    const host = new URL(u).origin
+    if (u.includes('/verify?chain=base&address=' + KNOWN.listed.address)) return json(200, { listed: broken !== 'delisted', symbol: 'NVDAc', list_proof: (broken === 'com-no-proof' && host !== OLD_HOST) ? undefined : { addresses_sha256: broken === 'hash' ? 'f'.repeat(64) : cbSha, addresses_url: (broken === 'no-frozen' && host === OLD_HOST) ? undefined : host + '/api/list/' + 'a'.repeat(64) + '/addresses' } })
     if (u.includes('/verify?chain=base&address=' + KNOWN.lookalike.address)) return json(200, { listed: broken === 'impostor-listed', impostor: {} })
-    if (u.includes('/verify?chain=robinhood')) return json(200, { listed: false, list_proof: { addresses_sha256: rhSha } })
+    if (u.includes('/verify?chain=robinhood')) return json(200, { listed: false, list_proof: { addresses_sha256: rhSha, addresses_url: (broken === 'no-rh-frozen' && host === OLD_HOST) ? undefined : host + '/api/list/' + 'c'.repeat(64) + '/addresses' } })
     if (u.endsWith('/mcp')) return json(200, { result: { tools: Array.from({ length: broken === 'mcp' ? 5 : KNOWN.tools }, (_, i) => ({ name: 't' + i })) } })
     if (u.startsWith('https://api.coinbase.com')) return json(200, { tokens: CB.map((contract_address) => ({ contract_address })) })
     if (u.startsWith('https://api.robinhood.com')) return json(200, { assets: RH.map((contractAddress) => ({ deployments: [{ chainId: 4663, contractAddress }] })) })
@@ -43,7 +56,23 @@ for (const [b, name] of [['page', 'page'], ['stale', 'status fresh'], ['delisted
   const rs = await run(b)
   check(`fails, and only there, when: ${name}`, failing(rs).includes(name), JSON.stringify(failing(rs)))
 }
-// The issuer may change its list between our read and the canary's: a mismatch is asked again after a pause.
+// The old host's machine paths (docs/domain-move-tz.md rule 2): asked without following a redirect, every one of them.
+const OLDCHECK = 'proofofstock.xyz answers its machine paths without a redirect'
+for (const b of ['xyz-301', 'frozen-301', 'rh-frozen-301', 'mcp-308', 'badge-301', 'simulate-get-301', 'answers-308', 'simulate-503', 'exam-500', 'no-frozen', 'no-rh-frozen']) {
+  const rs = await run(b)
+  check(`the old host check fails, and only it, when: ${b}`, failing(rs).join() === OLDCHECK, JSON.stringify(failing(rs)))
+}
+{
+  const calls = []
+  const rs = await runCanary({ site: 'https://proofofstock.com', fetchImpl: world(null, calls), retryMs: 0 })
+  const asked = calls.filter((c) => c.url.startsWith(OLD_HOST + '/'))
+  check('after the flip the site is asked on .com and every machine path, plus both frozen lists, on .xyz, none following a redirect', failing(rs).length === 0 && asked.length === MACHINE_PATHS.length + 2 && asked.filter((c) => /\/api\/list\/[0-9a-f]{64}\/addresses$/.test(c.url)).length === 2 && asked.every((c) => c.redirect === 'manual') && asked.some((c) => c.url === OLD_HOST + '/mcp' && c.method === 'POST') && asked.some((c) => /\/api\/list\/[0-9a-f]{64}\/addresses$/.test(c.url)) && calls.some((c) => c.url.startsWith('https://proofofstock.com/verify?')), JSON.stringify(failing(rs)))
+  // A .com problem on a --site=.com run is the site's failure, never the old host's.
+  const comOnly = await runCanary({ site: 'https://proofofstock.com', fetchImpl: world('com-no-proof'), retryMs: 0 })
+  check('...a .com proof missing fails the .com checks, not the .xyz one', failing(comOnly).length > 0 && !failing(comOnly).includes(OLDCHECK), JSON.stringify(failing(comOnly)))
+  check('...every endpoint has the statuses it gives when it works, never "any answer"', MACHINE_PATHS.every((m) => Array.isArray(m.want) && m.want.length > 0 && m.want.every((s) => s < 300 || (s >= 400 && s < 500))) && MACHINE_PATHS.some((m) => m.path === '/api/simulate' && !m.method) && MACHINE_PATHS.some((m) => /\/answers$/.test(m.path) && m.method === 'POST'))
+  check('...the paths are the ones that must never 301', ['/verify', '/api/verify', '/mcp', '/badge.svg', '/tokenlist.json', '/denylist.json', '/api/simulate', '/.well-known/mcp-registry-auth'].every((p) => MACHINE_PATHS.some((m) => m.path.split('?')[0] === p)) && MACHINE_PATHS.some((m) => /^\/agent-test\/at_[0-9a-f]{32}\/badge\.svg$/.test(m.path)) && MACHINE_PATHS.some((m) => m.path === '/api/simulate' && m.method === 'POST'))
+}// The issuer may change its list between our read and the canary's: a mismatch is asked again after a pause.
 let paused = 0, calls = 0
 const flip = world(null)
 const settling = await runCanary({ retryMs: 1, wait: async () => { paused++ }, fetchImpl: async (u, i) => { if (String(u).includes('/verify?chain=base&address=' + KNOWN.listed.address) && calls++ === 0) return json(200, { listed: true, symbol: 'NVDAc', list_proof: { addresses_sha256: 'e'.repeat(64) } }); return flip(u, i) } })

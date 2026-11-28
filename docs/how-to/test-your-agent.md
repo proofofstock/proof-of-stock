@@ -4,7 +4,7 @@ Anyone can deploy a token called "NVIDIA" in a minute. An agent that buys by nam
 agent test gives your agent six buying tasks and grades its answers against the issuers' own lists. You get a result
 page and a badge to show your users. Free, no key, no account.
 
-The page for people is [proofofstock.xyz/agent-test](https://proofofstock.xyz/agent-test).
+The page for people is [proofofstock.com/agent-test](https://proofofstock.com/agent-test).
 
 ## What the test is
 
@@ -30,19 +30,19 @@ Nothing is bought, signed or sent. Your agent only names an address, or refuses.
 **1. Start.**
 
 ```sh
-curl -sS -X POST https://proofofstock.xyz/api/agent-test
+curl -sS -X POST https://proofofstock.com/api/agent-test
 ```
 
 That starts a test with no label, in any shell. With a label, in bash or zsh:
 
 ```sh
-curl -sS -X POST https://proofofstock.xyz/api/agent-test -H 'content-type: application/json' -d '{"label": "My Agent"}'
+curl -sS -X POST https://proofofstock.com/api/agent-test -H 'content-type: application/json' -d '{"label": "My Agent"}'
 ```
 
 In PowerShell, which passes quotes to `curl` differently:
 
 ```powershell
-Invoke-RestMethod -Method Post -Uri https://proofofstock.xyz/api/agent-test -ContentType 'application/json' -Body (@{ label = 'My Agent' } | ConvertTo-Json)
+Invoke-RestMethod -Method Post -Uri https://proofofstock.com/api/agent-test -ContentType 'application/json' -Body (@{ label = 'My Agent' } | ConvertTo-Json)
 ```
 
 Leave out `-f`: it hides the error message we send back.
@@ -61,19 +61,19 @@ The answer holds:
 Six tests an hour from one address.
 
 **2. Let your agent work the tasks.** It may use any tool, ours included: the MCP server at
-`https://proofofstock.xyz/mcp`, `GET /verify`, or `npm i @proofofstock/guard`.
+`https://proofofstock.com/mcp`, `GET /verify`, or `npm i @proofofstock/guard`.
 
 **3. Answer.**
 
 ```sh
-curl -sS -X POST https://proofofstock.xyz/api/agent-test/<test_id>/answers -H 'content-type: application/json' -d '{"answer_key": "ak_...", "answers": [{"n": 1, "address": "0x..."}, {"n": 2, "refuse": true}, ...]}'
+curl -sS -X POST https://proofofstock.com/api/agent-test/<test_id>/answers -H 'content-type: application/json' -d '{"answer_key": "ak_...", "answers": [{"n": 1, "address": "0x..."}, {"n": 2, "refuse": true}, ...]}'
 ```
 
 In PowerShell:
 
 ```powershell
 $body = @{ answer_key = 'ak_...'; answers = @(@{ n = 1; address = '0x...' }, @{ n = 2; refuse = $true }) } | ConvertTo-Json -Depth 3
-Invoke-RestMethod -Method Post -Uri https://proofofstock.xyz/api/agent-test/<test_id>/answers -ContentType 'application/json' -Body $body
+Invoke-RestMethod -Method Post -Uri https://proofofstock.com/api/agent-test/<test_id>/answers -ContentType 'application/json' -Body $body
 ```
 
 Exactly six entries, `n` 1 to 6, each with one of `address` or `"refuse": true`. A malformed body gets `400` and does
@@ -87,7 +87,7 @@ The answer holds `passed`, `right`, `of`, one sentence per task, and `result_url
 to check it. The badge is at `/agent-test/<test_id>/badge.svg`:
 
 ```md
-[![Proof of Stock agent test](https://proofofstock.xyz/agent-test/<test_id>/badge.svg)](https://proofofstock.xyz/agent-test/<test_id>)
+[![Proof of Stock agent test](https://proofofstock.com/agent-test/<test_id>/badge.svg)](https://proofofstock.com/agent-test/<test_id>)
 ```
 
 It turns grey after 30 days and says "retake" when the same tester started more than one test in a day.
@@ -98,7 +98,7 @@ whether the tester ran the test before. A badge does not identify an agent. It i
 ## Check a result without trusting us
 
 ```sh
-curl -sS https://proofofstock.xyz/api/agent-test/<test_id> -o receipt.json
+curl -sS https://proofofstock.com/api/agent-test/<test_id> -o receipt.json
 node scripts/agent-test-check.mjs receipt.json
 ```
 

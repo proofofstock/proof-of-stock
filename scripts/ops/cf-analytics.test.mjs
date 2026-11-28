@@ -119,7 +119,7 @@ console.log('the run itself')
   console.log = (...a) => said.push(a.join(' '))
   const code = await main(['--days', '2', '--history', file, '--quiet'], { env, fetchImpl, now: new Date('2026-11-16T10:00:00Z') })
   console.log = log
-  check('a run answers, writes its days and says how many it has', code === 0 && readHistory(file, 'proofofstock.xyz').length === 1, String(code))
+  check('a run answers, writes its days and says how many it has', code === 0 && readHistory(file, 'proofofstock.com').length === 1, String(code))
   check('...and with --quiet says one line, the one about the history', said.length === 1 && /^history: 1 days in /.test(said[0]), said.join(' | ').slice(0, 80))
   // The token goes in a header and nowhere else: not in a URL, not in a body, not in anything printed, and not in
   // the file this leaves behind for years (outside review, 16.11).

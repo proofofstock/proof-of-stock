@@ -51,13 +51,28 @@ Code: `deployment/cloudflare/killswitch/`. `logic.mjs` holds the rule, `worker.m
 - `/denylist.json*`
 - `/agent-test/*`: the agent test's result pages and badges (its API is under `/api/*` already)
 
-**How a path is matched.** It is matched as the origin will see it: `//verify`, `/%76erify` and `/a/../verify` are all
-`/verify`. Also turn on Cloudflare's URL normalization for the zone (Rules → Settings → Normalize incoming URLs).
+**How a path is matched.** By the worker, as the origin will see it: `//verify`, `/%76erify`, `/a/../verify`,
+`/api%2Fverify` and `/%61pi/verify` are all a verdict path. That is why each verdict host is routed **whole**
+(`proofofstock.xyz/*`, `proofofstock.com/*`), not path by path: Cloudflare keeps an encoded slash, so `/api%2Fverify`
+matched no `/api/*` route at the edge while nginx decoded it and proxied `/api/verify` (outside review, 28.11). Also
+turn on Cloudflare's URL normalization in each zone (Rules, Settings, Normalize incoming URLs).
 
-**Hosts:**
-- `proofofstock.xyz`;
-- `/mcp` on `stockofproof.xyz` and `tickerproof.xyz`, with their `www`. nginx serves `/mcp` there too; everything else
-  on those hosts is a 301 to `proofofstock.xyz`.
+**Hosts and routes** (`wrangler.toml.example`):
+- `proofofstock.com/*`, the canonical host since the move (`docs/domain-move-tz.md`), and `proofofstock.xyz/*`. Both
+  answer the same verdict paths, and `.xyz` keeps answering them directly after the move. A page passes through the
+  worker as it came, with no store read;
+- `/mcp*` on `stockofproof.xyz` and `tickerproof.xyz`, with their `www`. nginx serves `/mcp` there and nothing else:
+  every other path is a 301 to a host routed whole. `/mcp` holds no slash to encode, and an encoded letter is decoded
+  by the zone's URL normalization;
+- `www.proofofstock.xyz` and `www.proofofstock.com` need no route: everything there is a 301.
+
+**Probed on both hosts.** Each run asks `/verify` on `proofofstock.xyz` and on `proofofstock.com`, with its own
+random probe, and keeps strikes for each chain on each host (`base`, `robinhood` for `.xyz`;
+`base@proofofstock.com`, `robinhood@proofofstock.com`): nginx passes the host on, so a server that was broken into
+could answer one host honestly and lie on the other. Two runs in a row with a problem on any one of them trip the
+switch, and the trip suspends every verdict route on every host. A `list_proof` on either host is ours; anything
+else is a problem. Our server is asked with `redirect: 'manual'`: a list URL that redirects is a problem, never
+followed to whatever it points at. A run makes at most about thirty subrequests, under the free plan's fifty.
 
 Each zone must be in the same Cloudflare account. No header, cookie or query gets past a tripped switch.
 
@@ -88,8 +103,15 @@ A quiet day is under 250 writes. Over the limit, writes fail and the switch cann
 Each failed run alerts, so a run of such alerts means: move to the Workers Paid plan, where KV writes are not capped
 this way.
 
-The cron trigger and the routes also need the zone to allow Workers. The free plan's Worker request quota covers the
-verdict routes' traffic today; check it against `/status` before relying on it.
+The cron trigger and the routes also need the zone to allow Workers.
+
+**Request volume.** With the hosts routed whole, every request to `proofofstock.xyz` and `proofofstock.com` invokes
+the worker, pages and static files included, not only the verdict paths. A page costs one invocation and almost no
+CPU: the path is normalized and matched, and the request is passed on unchanged with no store read. The free plan
+allows 100,000 Worker requests a day per account, across every zone. Check the site's daily requests (the
+Cloudflare dashboard, or `scripts/ops/cf-analytics.mjs`) against that before relying on it. Over the quota, a route
+set to "fail closed" answers an error page and one set to "fail open" goes straight to the origin, verdicts
+included: on the free plan, choose before the quota is reached, or move to the paid plan, whose quota is far larger.
 
 ## Setup (the owner, once)
 

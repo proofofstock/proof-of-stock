@@ -26,7 +26,7 @@ const PER_MINUTE = Number((server.match(/const RATE = \{ perMinute: (\d+) \}/) |
 const LIMITS = { perMinute: PER_MINUTE, passportUnits: PASSPORT_UNITS, freeBatch: MAX_VERIFY_BATCH, paidBatch: PAID_VERIFY_BATCH }
 const PASS = { priceUsd: 0.01, passMinutes: 10, passRate: 600 }
 const tools = toolsFor(24)
-const render = (pass) => apiPage({ origin: 'https://proofofstock.xyz', version: '9.9.9', assets: { css: 'style.css', docsCss: 'docs.css', apiJs: 'api.js' }, tools, limits: LIMITS, pass })
+const render = (pass) => apiPage({ origin: 'https://proofofstock.com', version: '9.9.9', assets: { css: 'style.css', docsCss: 'docs.css', apiJs: 'api.js' }, tools, limits: LIMITS, pass })
 const card = (page, id) => (page.match(new RegExp(`<article class="[^"]*" id="${id}">[\\s\\S]*?</article>`)) || [''])[0]
 const costOf = (c) => unesc((c.match(/<span class="ap-cost [^"]*">([^<]*)<\/span>/) || [])[1] || '')
 
@@ -64,7 +64,7 @@ console.log('the prices are the server\'s')
     check(`${t.name}: the page says ${words}, the limiter charges its example ${units}`, words === want && (TOOL_INFO[t.name].cost !== 'batch' || units === Math.ceil(TOOL_INFO[t.name].args.addresses.length / 10)))
   }
   check('what a minute buys is the limiter\'s arithmetic', onPage.includes(`<b>${Math.floor(PER_MINUTE / PASSPORT_UNITS)}</b><span>passports`) && onPage.includes(`<b>${Math.floor(PER_MINUTE / Math.ceil(MAX_VERIFY_BATCH / 10)) * MAX_VERIFY_BATCH}</b><span>addresses checked`))
-  check('with passes on: the pass\'s price, length and rate are the payment module\'s', costOf(card(onPage, 'r-pass')) === '0.01 USDC' && onPage.includes('0.01 USDC on Base buys 10 minutes at 600 units a minute') && card(onPage, 'r-pass').includes('curl -i &#39;https://proofofstock.xyz/api/pass&#39;'))
+  check('with passes on: the pass\'s price, length and rate are the payment module\'s', costOf(card(onPage, 'r-pass')) === '0.01 USDC' && onPage.includes('0.01 USDC on Base buys 10 minutes at 600 units a minute') && card(onPage, 'r-pass').includes('curl -i &#39;https://proofofstock.com/api/pass&#39;'))
   check('…another price is printed as given, not as 0.01', render({ priceUsd: 0.05, passMinutes: 30, passRate: 900 }).includes('0.05 USDC on Base buys 30 minutes at 900 units a minute'))
   check('…and it says both x402 versions are taken', /x402, version 1 or 2/.test(onPage) && /\(v1\)/.test(card(onPage, 'r-pass')) && /\(v2\)/.test(card(onPage, 'r-pass')))
   // Review 23.11: /api/pass answers its 402 as v2 in the body too, so the card never says the body is v1.
@@ -82,7 +82,7 @@ console.log('a reader that runs no script gets all of it')
   check('no inline script or style, no handler: the CSP holds', !/<script(?![^>]*\ssrc=)|<style|\sstyle=|\son[a-z]+=/.test(onPage))
   check('the only script is api.js, and it only adds copy buttons', [...onPage.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]).join() === 'api.js' && !/fetch\(|innerHTML/.test(read('./stocks-web/api.js')))
   check('the copy buttons are hidden until the script shows them: no dead button without it', [...onPage.matchAll(/<button[^>]*>/g)].every((m) => /\shidden>$/.test(m[0])) && read('./stocks-web/api.js').includes('b.hidden = false'))
-  check('every example is plain text in the page, escaped', HTTP_ROUTES.every((r) => onPage.includes(r.example('https://proofofstock.xyz').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])))))
+  check('every example is plain text in the page, escaped', HTTP_ROUTES.every((r) => onPage.includes(r.example('https://proofofstock.com').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])))))
   const unstyled = [...new Set([...onPage.matchAll(/class="([^"]+)"/g)].flatMap((m) => m[1].split(/\s+/)))].filter((c) => c.startsWith('ap') && !new RegExp('\\.' + c + '[\\s{.:,\\[]').test(docsCss))
   check('every ap- class it uses is styled', !unstyled.length, unstyled.join(' '))
   check('on a phone the cards stack in one column', /@media \(max-width: 900px\) \{ \.ap-list, \.ap-tiers, \.ap-buys \{ grid-template-columns: minmax\(0, 1fr\); \} \}/.test(docsCss))
@@ -106,7 +106,7 @@ try {
     check('GET /api is a page: 200, text/html, the CSP header on it', r.status === 200 && /text\/html/.test(r.headers.get('content-type')) && /script-src 'self'/.test(r.headers.get('content-security-policy') || ''))
     check('served with passes on, it shows the pass at 0.01 USDC', costOf(card(page, 'r-pass')) === '0.01 USDC')
     check(`served, the passport is priced at the limiter's ${PASSPORT_UNITS} units`, costOf(card(page, 'r-passport')) === `${PASSPORT_UNITS} units` && page.includes(`<b>${PER_MINUTE} units</b>`))
-    check('its head has a canonical link to the public /api', page.includes('<link rel="canonical" href="https://proofofstock.xyz/api">'))
+    check('its head has a canonical link to the public /api', page.includes('<link rel="canonical" href="https://proofofstock.com/api">'))
     const js = await fetch(b + '/' + (page.match(/<script src="(api\.js\?v=[0-9a-f]+)"/) || [])[1])
     check('api.js is served, by content hash', js.status === 200 && /javascript/.test(js.headers.get('content-type')))
     check('every relative link on it opens a page or a file of the site', (await Promise.all([...new Set([...page.matchAll(/href="((?:docs\/|\.\/|api|status|history)[^"#]*)/g)].map((m) => m[1]))]

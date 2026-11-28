@@ -312,11 +312,11 @@ console.log('the beacon in a page')
   let clock = 1_000_000
   const listeners = {}
   class FakeEl { constructor (sel, data) { this.sel = sel; this.dataset = data || {} } closest (q) { return q.split(',').some((p) => p.trim() === this.sel) ? this : null } }
-  const loc = { host: 'proofofstock.xyz', pathname: '/', search: `?chain=base&address=${A}`, get href () { return 'https://proofofstock.xyz' + this.pathname + this.search } }
+  const loc = { host: 'proofofstock.com', pathname: '/', search: `?chain=base&address=${A}`, get href () { return 'https://proofofstock.com' + this.pathname + this.search } }
   const history = { pushState (_s, _t, url) { const u = new URL(url, loc.href); loc.pathname = u.pathname; loc.search = u.search }, replaceState (s, t, url) { this.pushState(s, t, url) } }
   const ctx = vm.createContext({
     URL, URLSearchParams, location: loc, history,
-    document: { currentScript: { src: 'https://proofofstock.xyz/beacon.js' }, visibilityState: 'visible', referrer: '', addEventListener (t, fn) { (listeners[t] ||= []).push(fn) }, querySelectorAll: () => [], querySelector: () => null },
+    document: { currentScript: { src: 'https://proofofstock.com/beacon.js' }, visibilityState: 'visible', referrer: '', addEventListener (t, fn) { (listeners[t] ||= []).push(fn) }, querySelectorAll: () => [], querySelector: () => null },
     Element: FakeEl,
     addEventListener () {}, fetch: (u) => { sent.push(Object.fromEntries(new URL(u).searchParams)); return Promise.resolve() },
     Date: { now: () => clock }, Math,
@@ -349,8 +349,8 @@ console.log('the beacon in a page')
   let tid = 0, observer = null
   const els = Object.fromEntries(['.checks', '.why', '.agents', '.faq', '.foot'].map((s) => [s, { sel: s, dataset: {} }]))
   const ctx = vm.createContext({
-    URL, URLSearchParams, location: { host: 'proofofstock.xyz', pathname: '/', search: '', href: 'https://proofofstock.xyz/' }, history: { pushState () {}, replaceState () {} },
-    document: { currentScript: { src: 'https://proofofstock.xyz/beacon.js' }, visibilityState: 'visible', referrer: '', addEventListener () {}, querySelectorAll: () => [], querySelector: (s) => els[s] || null },
+    URL, URLSearchParams, location: { host: 'proofofstock.com', pathname: '/', search: '', href: 'https://proofofstock.com/' }, history: { pushState () {}, replaceState () {} },
+    document: { currentScript: { src: 'https://proofofstock.com/beacon.js' }, visibilityState: 'visible', referrer: '', addEventListener () {}, querySelectorAll: () => [], querySelector: (s) => els[s] || null },
     Element: class {}, addEventListener () {}, fetch: (u) => { sent.push(Object.fromEntries(new URL(u).searchParams)); return Promise.resolve() },
     Date: { now: () => 1_000_000 }, Math,
     setTimeout: (fn) => { timers.set(++tid, fn); return tid }, clearTimeout: (id) => timers.delete(id),
