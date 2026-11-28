@@ -32,7 +32,7 @@
     },
     {
       "name": "one RPC decides alone",
-      "find": "    if (okHeads.length < 2) return failCycle(tokens, heads.find((x) => x.problem)?.problem || 'single_source', 'single_source')",
+      "find": "    if (okHeads.length < 2) return failCycle(tokens, heads.find((x) => x.problem)?.problem || 'single_source', 'single_source', why)",
       "replace": "    if (okHeads.length < 2) okHeads.push(okHeads[0])",
       "expect": "FAIL the second RPC down: the cycle is single_source"
     },

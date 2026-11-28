@@ -140,7 +140,7 @@
 
 /* the tokens the search found, turned by Proof of Stock's verdicts */
 .dm-cands { display: flex; flex-direction: column; gap: 6px; margin: 12px 0 0; padding: 0; list-style: none; }
-.dm-cand { display: grid; grid-template-columns: minmax(64px, max-content) minmax(0, 1fr) auto auto minmax(150px, max-content); align-items: center; gap: 4px 12px; padding: 8px 11px; border: 1px solid var(--hair); border-left: 3px solid var(--line); border-radius: 9px; background: #0b0d12; font: 13px/1.35 var(--sans); transition: border-color .3s, background .3s; }
+.dm-cand { display: grid; grid-template-columns: minmax(64px, max-content) minmax(0, 1fr) auto auto minmax(150px, max-content); align-items: center; gap: 4px 12px; padding: 8px 11px; border: 0; border-left: 3px solid var(--line); border-radius: 0; background: #0b0d12; font: 13px/1.35 var(--sans); transition: border-color .3s, background .3s; }
 .dm-c-sym { color: var(--text); font: 600 12.5px/1.3 var(--mono); overflow-wrap: anywhere; }
 .dm-c-name { min-width: 0; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dm-cand:not(.ok) .dm-c-name { color: var(--faint); font-style: italic; font-size: 12px; }

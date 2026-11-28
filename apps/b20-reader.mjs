@@ -71,7 +71,11 @@ export const VENUE_ROUTERS = Object.freeze({ kyberRouter: KYBER_ROUTER, aerodrom
 export const ERROR_CODES = Object.freeze(['rpc_http', 'rpc_error', 'rpc_timeout', 'no_block', 'bad_answer', 'head_ahead', 'head_stale', 'head_behind', 'head_implausible', 'hash_mismatch', 'time_mismatch', 'deadline', 'single_source', 'rpc_disagree', 'no_tokens', 'outbox_write_failed'])
 
 const low = (s) => String(s || '').toLowerCase()
-const fail = (code) => Object.assign(new Error(code), { code })
+// `detail` is fixed vocabulary too: an HTTP status number, or a network error's code (ECONNRESET, UND_ERR_...), and the
+// host of the RPC that failed, which is our own configuration. Never a provider's text.
+const DETAIL = /^[A-Za-z0-9_.:-]{1,64}$/
+const fail = (code, detail = null) => Object.assign(new Error(code), { code, detail: detail != null && DETAIL.test(String(detail)) ? String(detail) : null })
+const hostOf = (url) => { try { return new URL(url).host } catch (_) { return null } }
 const codeOf = (e) => (e && ERROR_CODES.includes(e.code) ? e.code : e && e.name === 'TimeoutError' ? 'rpc_timeout' : 'rpc_error')
 const monoNow = () => performance.now()
 /**
@@ -95,8 +99,8 @@ export function rpcPairOf (env = process.env) {
 
 async function rpc (fetchImpl, url, method, params) {
   let r
-  try { r = await fetchImpl(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(RPC_TIMEOUT_MS) }) } catch (e) { throw fail(e && e.name === 'TimeoutError' ? 'rpc_timeout' : 'rpc_http') }
-  if (!r || !r.ok) throw fail('rpc_http')
+  try { r = await fetchImpl(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(RPC_TIMEOUT_MS) }) } catch (e) { throw fail(e && e.name === 'TimeoutError' ? 'rpc_timeout' : 'rpc_http', [hostOf(url), e?.cause?.code || e?.name].filter(Boolean).join(':')) }
+  if (!r || !r.ok) throw fail('rpc_http', [hostOf(url), r ? r.status : 'none'].join(':'))
   let j
   try { j = await r.json() } catch (_) { throw fail('bad_answer') }
   if (!j || j.error || j.result == null) throw fail('rpc_error')
@@ -305,10 +309,10 @@ export function createB20Reader ({ fetchImpl, env = process.env, now = () => Dat
   }
 
   /** A failed cycle: what is still current stays; everything else is unknown with `state`. */
-  function failCycle (tokens, code, state = null) {
+  function failCycle (tokens, code, state = null, detail = null) {
     counters.failed++
     counters.last_error = code
-    log(`[b20] read failed: ${code}`)
+    log(`[b20] read failed: ${code}${detail ? ' (' + detail + ')' : ''}`)
     const t = now()
     for (const tk of tokens) {
       const r = readings.get(tk.address)
@@ -336,7 +340,7 @@ export function createB20Reader ({ fetchImpl, env = process.env, now = () => Dat
     const urls = rpcPairOf(env)
     if (urls.length < 2) return failCycle(tokens, 'single_source', 'single_source')
     // 1. Each RPC's safe head.
-    const heads = await Promise.all(urls.map(async (url) => { try { const h = await pinTag(fetchImpl, url, 'safe'); return { url, h, problem: headProblem(h) } } catch (e) { return { url, h: null, problem: codeOf(e) } } }))
+    const heads = await Promise.all(urls.map(async (url) => { try { const h = await pinTag(fetchImpl, url, 'safe'); const problem = headProblem(h); return { url, h, problem, detail: problem ? hostOf(url) : null } } catch (e) { return { url, h: null, problem: codeOf(e), detail: e?.detail || hostOf(url) } } }))
     // A lock-out: every head below the watermark, or every head implausible against it, for LOCKOUT_CYCLES cycles.
     const behind = heads.every((x) => x.problem === 'head_behind'), odd = heads.every((x) => x.problem === 'head_implausible')
     if (behind || odd) {
@@ -347,8 +351,9 @@ export function createB20Reader ({ fetchImpl, env = process.env, now = () => Dat
     lowCycles = 0; implausibleCycles = 0
     const okHeads = heads.filter((x) => x.h && !x.problem)
     // No usable head at all is a failed read; one usable head is one node, which must not decide.
-    if (!okHeads.length) return failCycle(tokens, heads.find((x) => x.problem)?.problem || 'rpc_error')
-    if (okHeads.length < 2) return failCycle(tokens, heads.find((x) => x.problem)?.problem || 'single_source', 'single_source')
+    const why = heads.filter((x) => x.problem).map((x) => x.detail).filter(Boolean).join(',') || null
+    if (!okHeads.length) return failCycle(tokens, heads.find((x) => x.problem)?.problem || 'rpc_error', null, why)
+    if (okHeads.length < 2) return failCycle(tokens, heads.find((x) => x.problem)?.problem || 'single_source', 'single_source', why)
     // 2. The two heads near each other, by number against time; then one common block, the same hash on both.
     const [a, b] = okHeads
     if (!plausibleStep(a.h, b.h)) return failCycle(tokens, 'head_implausible', 'rpc_disagree')
@@ -363,7 +368,7 @@ export function createB20Reader ({ fetchImpl, env = process.env, now = () => Dat
       const bad = headProblem(ca)
       if (bad) return failCycle(tokens, bad, 'rpc_disagree')
       common = ca
-    } catch (e) { return failCycle(tokens, codeOf(e), 'single_source') }
+    } catch (e) { return failCycle(tokens, codeOf(e), 'single_source', e?.detail || null) }
     // 3. Every read on both, at that hash; compared token by token.
     let ra, rb
     try {

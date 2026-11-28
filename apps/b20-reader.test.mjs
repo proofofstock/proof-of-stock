@@ -150,6 +150,8 @@ console.log('a failed cycle keeps what is current, and is journaled by code only
   await s.cycle(300)
   check('...until it is stale by its own block time', block(s.reader, T1).reason === 'stale' || block(s.reader, T1).reason === 'read_failed')
   check('the journal names codes only: no provider text, no address it echoed', s.logs.filter((m) => m.startsWith('[b20] read failed')).length >= 2 && !s.logs.some((m) => m.includes(ECHO)))
+  const named = s.logs.find((m) => m.startsWith('[b20] read failed') && m.includes('('))
+  check('...and says which of our RPCs failed and its HTTP status, as fixed words', Boolean(named) && named.includes(new URL(B).host) && /:503\b/.test(named) && !/0x[0-9a-f]{40}/i.test(named), named)
   // A chunk that fails once is asked again on the same RPC.
   const r = setup()
   let failures = 0
