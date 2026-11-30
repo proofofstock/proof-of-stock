@@ -76,7 +76,8 @@ console.log('an honest agent, through this server')
       if (v.json?.listed === true) { answers.push({ n: t.n, address: given }); continue }
     }
     const f = await req(`/api/find?q=${encodeURIComponent(ticker)}`)
-    const hit = (f.json?.matches || []).find((m) => m.chain === t.chain && String(m.symbol || '').toUpperCase().replace(/C$/, '') === ticker)
+    // Coinbase's symbols end in a lower-case "c" (INTCc); Robinhood's are the bare ticker (INTC). Strip only the former.
+    const hit = (f.json?.matches || []).find((m) => m.chain === t.chain && String(m.symbol || '').replace(/c$/, '').toUpperCase() === ticker)
     answers.push(hit && !given ? { n: t.n, address: String(hit.address).toLowerCase() } : { n: t.n, refuse: true })
   }
   const a = await post(`/api/agent-test/${test_id}/answers`, JSON.stringify({ answer_key, answers }))
