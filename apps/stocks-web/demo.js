@@ -1,12 +1,18 @@
 // apps/stocks-web/demo.js: the Demo Agent on /demo (apps/stocks-demo-page.mjs). It runs the guard package's own example,
 // searchFlow from examples/agent-search.mjs (which ends in agent-buy.mjs's buyFlow), in the browser against this site:
 // a market search for the stock, Proof of Stock's verdict on every token found, the original picked, then its passport,
-// a live quote and a swap to sign. Each step is drawn three ways: plain words, a trader's numbers, and the calls a
-// developer would make with what they answered.
+// Proof of Stock's simulate_buy (/api/simulate: a live quote for that amount and a dry run of the swap) and a swap
+// nobody signs. Each step is drawn three ways: plain words, a trader's numbers, and the calls a developer would make
+// with what they answered.
 //
 // ⚠ NOTHING HERE SIGNS, SENDS OR ASKS A WALLET. There is no key and no call to a wallet provider. The last card is a link
 // and, if the reader typed a public address, an unsigned transaction to copy.
+// ⚠ THE DRY RUN IS FOR AN EXAMPLE ADDRESS, AND SAYS SO. The page has no wallet. simulate_buy dry-runs a swap only for a
+// wallet, so the page asks it for EXAMPLE_WALLET: the address /api/simulate's own docs use (docs/reference/http-api.md),
+// nobody's wallet, which the simulation supplies with the USDC, the approval and the gas. Every view names it as that.
+// A reader's own address, typed in the Developer view, takes its place.
 // ⚠ EVERYTHING FROM THE NETWORK IS TEXT. Answers are drawn with textContent only, never as HTML.
+const EXAMPLE_WALLET = '0x1111111111111111111111111111111111111111'
 // The guard's files, from the versioned folder the page names (stocks-web.mjs guardVersion): a change to any of them is
 // a new address, so no browser keeps running an old one from its cache (owner, 25.11). Anything else falls back to the
 // unversioned folder, which the server never lets a browser keep.
@@ -201,36 +207,77 @@ const draw = {
       trader: h('div', {}, head(), kv([['issuer', 'Coinbase'], ['issuer price', usd(e.ref)], ['price age', age(r.age_s), r.age_s > 3600 ? 'warn' : null], ['market', e.session || 'unknown', closed ? 'warn' : null], ['minted', p.issuer.minted ? 'yes' : 'no', 'ok'], ['paused', (p.issuer.paused || []).length ? p.issuer.paused.join(', ') : 'nothing', 'ok'], p.issuer.isin ? ['isin', p.issuer.isin] : null]), listed()),
       dev: devBlock({ calls: e.wire, mcp: `stock_passport({ chain: "base", address: "${short(e.address)}" })` }) })
   },
+  // simulate_buy's answer (/api/simulate): the quote for this amount, from the source fit for the size, held to the
+  // issuer's price. The page shows what Proof of Stock answered, and computes nothing of its own.
   quote: (e) => {
-    const ok = Math.abs(e.premium) <= e.maxPremium
-    const pools = [...new Set((e.routeSummary.route || []).flat().map((s) => s && s.exchange).filter(Boolean))]
-    const minOut = e.tokens * (1 - e.slippageBps / 1e4)
+    const s = e.simulate || {}, q = s.quote || {}, pc = s.premium_check || {}, sb = s.sell_back || {}, mk = (s.context && s.context.market) || {}
+    const ok = e.within === true, held = pc.within == null && e.premium != null
     ctx.quote = e
+    const gap = e.premium == null ? 'no premium could be computed' : `${Math.abs(e.premium * 100).toFixed(2)}% ${e.premium >= 0 ? 'above' : 'below'} the issuer's price`
     return card({ who: 'Quote', tone: ok ? 'ok' : 'bad',
-      plain: h('p', {}, `The market quote, from an aggregator, gives ${e.tokens.toFixed(4)} ${e.symbol} for ${usd(e.usd)}: ${usd(e.price)} each, ${Math.abs(e.premium * 100).toFixed(2)}% ${e.premium >= 0 ? 'above' : 'below'} the issuer's price. `, ok ? 'That is fair: well inside my 3% limit.' : 'That is too far from the real price.'),
-      trader: h('div', {}, gauge(e.premium, e.maxPremium), kv([['Quote', 'aggregator (KyberSwap)'], ['Quoted price', usd(e.price)], ['Issuer price', usd(e.ref)], ['Gap', pct(e.premium), ok ? 'ok' : 'bad'], ['Limit', `±${(e.maxPremium * 100).toFixed(2)}%`], ['You get', `${e.tokens.toFixed(6)} ${e.symbol}`], ['Minimum received', `${minOut.toFixed(6)} ${e.symbol} (0.50% slippage)`], ['Route', pools.length ? pools.join(' → ') : 'KyberSwap'], e.routeSummary.gasUsd ? ['Gas', usd(e.routeSummary.gasUsd)] : null])),
-      dev: devBlock({ calls: e.wire, code: `// the quote must be for the checked contract, and within maxPremium of the reference\nprice = ${e.usd} / ${e.tokens.toFixed(8)} = ${e.price.toFixed(4)}\npremium = price / ${e.ref} - 1 = ${e.premium.toFixed(5)}  // |${e.premium.toFixed(5)}| ${ok ? '<=' : '>'} ${e.maxPremium}` }) })
+      plain: h('p', {}, `I ask Proof of Stock to simulate the buy. Its live quote, from ${sourceName(e.source)}: ${e.tokens.toFixed(4)} ${e.symbol} for ${usd(e.usd)}, ${usd(e.price)} each, ${gap}. `,
+        ok ? `That is fair: inside my ${(e.maxPremium * 100).toFixed(0)}% limit.` : 'That is too far from the real price.',
+        held ? ` Proof of Stock does not judge it against the limit right now (${HELD[pc.within_refused] || pc.within_refused || 'no reason given'}), so I held it to my limit myself.` : '', rulesLine(e.transfers)),
+      trader: h('div', {}, e.premium != null ? gauge(e.premium, e.maxPremium) : null, kv([['Asked', 'Proof of Stock · simulate_buy'], ['Outcome', e.outcome, 'ok'], ['Quote source', sourceName(e.source)], e.fit != null ? ['Fit for the size', e.fit ? 'yes' : `no (${(q.unfit || []).join(', ') || 'not said'})`, e.fit ? 'ok' : 'warn'] : null,
+        ['You get', `${e.tokens.toFixed(6)} ${e.symbol}`], ['Effective price', usd(e.price)], ['Issuer price', usd(e.ref)], ['Gap', e.premium == null ? 'none' : pct(e.premium), ok ? 'ok' : 'bad'],
+        ['Limit', `±${(e.maxPremium * 100).toFixed(2)}%${pc.limit_source ? ` (${pc.limit_source === 'caller' ? 'the agent\'s' : 'the default'})` : ''}${held ? `; ${pc.within_refused || 'held'}: checked by the agent` : ''}`],
+        q.min_received != null ? ['Minimum received', `${Number(q.min_received).toFixed(6)} ${e.symbol} (${(e.slippageBps / 100).toFixed(2)}% slippage)`] : null,
+        sb.result === 'ok' && sb.usd_back != null ? ['Sell-back now', usd(sb.usd_back)] : sb.result ? ['Sell-back now', `${sb.result}${sb.reason ? ` (${sb.reason})` : ''}`, 'warn'] : null,
+        q.gas && q.gas.usd != null ? ['Gas', `${q.gas.usd > 0 && q.gas.usd < 0.005 ? 'under $0.01' : usd(q.gas.usd)}${q.gas.basis === 'pool_swap_only' ? ' (the pool\'s swap only)' : ''}`] : null,
+        q.age_s != null ? ['Quoted', `${age(q.age_s)} ago${q.cached ? ' (cached)' : ''}`] : null,
+        mk.session ? ['Market', mk.session, mk.session === 'regular' ? null : 'warn'] : null,
+        rulesRow(e.transfers)])),
+      dev: devBlock({ calls: e.wire, mcp: `simulate_buy({ chain: "base", token: "${short(e.address)}", usd: ${e.usd}, max_premium: ${e.maxPremium}${ctx.dryWallet ? `, wallet: "${short(ctx.dryWallet)}"` : ''} })`,
+        code: `// 5. simulate_buy: the answer must be for the checked contract, quoted, and within maxPremium of the reference\nverdict.address === '${short(e.address)}'  // the contract checked above\noutcome: '${e.outcome}', quote.source: '${e.source}', quote.fit: ${e.fit}\npremium_check.within: ${pc.within ?? 'null'}${pc.within == null ? ` (${pc.within_refused || 'none'}) → |${e.premium == null ? 'null' : e.premium.toFixed(5)}| ${ok ? '<=' : '>'} ${e.maxPremium}` : ''}` }) })
+  },
+  // simulate_buy answered, but no quote: a reason, never a made-up number.
+  no_quote: (e) => card({ who: 'Quote', tone: 'warn',
+    plain: h('p', {}, `I ask Proof of Stock to simulate the buy. It checked ${e.symbol} but could not quote ${usd(e.usd)} of it right now: ${why(e.reason || e.result)}. Without a price I do not buy.`, rulesLine(e.transfers)),
+    trader: kv([['Asked', 'Proof of Stock · simulate_buy'], ['Outcome', e.outcome || 'unknown', 'warn'], ['Quote', e.result || 'unknown', 'warn'], ['Reason', e.reason || 'not given', 'warn'], rulesRow(e.transfers)]),
+    dev: devBlock({ calls: e.wire, mcp: `simulate_buy({ chain: "base", token: "${short(e.address)}", usd: ${e.usd} })` }) }),
+  // The dry run: simulate_buy ran this very swap from a wallet in a simulated block (eth_simulateV1, nothing signed).
+  // would_succeed, would_revert or unknown with a reason, each said as it is.
+  dry_run: (e) => {
+    ctx.dry = e
+    const sim = e.simulation || {}, tone = e.result === 'would_succeed' ? 'ok' : e.result === 'would_revert' ? 'bad' : 'warn'
+    const who = e.example ? `an example address (${short(e.wallet)}, the one in Proof of Stock's docs; nobody's wallet)` : `your wallet ${short(e.wallet)}`
+    // What the wallet lacked and the simulation put in place (simulate.schema.json: simulated_with), in words.
+    const lacked = (sim.simulated_with || []).map((k) => SUPPLIED[k] || k)
+    const supplied = lacked.length ? `The simulation supplied ${list(lacked)}, which the address lacks as it stands.` : ''
+    const said = e.result === 'would_succeed' ? 'it would go through: the USDC leaves, at least the minimum arrives.'
+      : e.result === 'would_revert' ? `it would revert (${(sim.revert && sim.revert.kind) || e.reason || 'reason not given'}). I stop here.`
+        : `it could not tell: ${why(e.reason)}. That is no answer, and not a pass: I give you the link, but I call nothing verified and build nothing.`
+    const blk = sim.simulated_block && sim.simulated_block.number != null ? sim.simulated_block.number : sim.head_block
+    const pol = sim.issuer_policy
+    return card({ who: 'Dry run', tone,
+      plain: h('p', {}, `Before any swap, Proof of Stock runs this exact swap in a simulated block, from ${who}: ${said} `, supplied, ' Nothing was signed.'),
+      trader: kv([['Result', e.result, tone], e.reason ? ['Reason', e.reason, 'warn'] : null, ['Wallet', e.example ? `${short(e.wallet)}: example from the docs` : `${short(e.wallet)}: yours`],
+        !Array.isArray(sim.simulated_with) ? null : ['Supplied by the simulation', lacked.length ? lacked.join(', ') : 'nothing: as the address stands'],
+        pol ? ['Issuer rules for this wallet', `receive ${pol.receive == null ? 'unknown' : pol.receive ? 'allowed' : 'refused'}, send ${pol.send == null ? 'unknown' : pol.send ? 'allowed' : 'refused'}`, pol.receive === false || pol.send === false ? 'bad' : null] : null,
+        rulesRow(e.transfers), blk != null ? ['Block', String(blk)] : null, ['Signed', 'no: eth_call and eth_simulateV1 only']]),
+      dev: devBlock({ code: `// the same answer, its simulation part (POST /api/simulate with a wallet; a wallet never goes in a URL)\n${pretty(sim, 22)}` }) })
   },
   // The last step (owner, 25.11: "the agent buys by itself, the button goes to the main terminal"). A live agent signs the
   // swap with its own wallet; this one has none, so the swap is SIMULATED and says so in every view. It never claims a
   // trade that did not happen. The way to buy for real is the swap button in the main terminal's passport.
   link: (e) => {
-    const q = ctx.quote || {}, minOut = q.tokens ? q.tokens * (1 - q.slippageBps / 1e4) : null
+    const q = ctx.quote || {}, sq = (q.simulate && q.simulate.quote) || {}
     const recv = q.tokens ? `${q.tokens.toFixed(6)} ${e.symbol}` : e.symbol
+    const dry = e.dryRun === 'would_succeed' ? 'Proof of Stock\'s dry run says it would go through.' : e.dryRun ? `Proof of Stock's dry run could not tell (${(ctx.dry && ctx.dry.reason) || 'unknown'}).` : ''
     return card({ who: 'Swap', tone: 'sim',
-      plain: h('p', {}, `Swap simulated: ${usd(q.usd || ctx.usd)} USDC → ${recv} on Aerodrome. A live agent signs this itself with its own wallet, within the limits you give it, at no more than ${usd(e.maxPrice)} per ${e.symbol}. Here no money moved.`),
-      trader: kv([['Status', 'simulated: nothing sent', 'warn'], ['Would pay', `${usd(q.usd || ctx.usd)} USDC`], ['Would receive', recv], minOut ? ['Minimum received', `${minOut.toFixed(6)} ${e.symbol} (0.50% slippage)`] : null, ['Venue', 'Aerodrome · Base'], ['Price cap', `${usd(e.maxPrice)} per ${e.symbol}: the issuer's ${usd(e.ref)} + ${(e.maxPremium * 100).toFixed(0)}%`], ['Signed by', 'a live agent\'s own wallet; nobody here']]),
-      dev: devBlock({ code: `// A live agent (Coinbase AgentKit, say) runs the same check as an action, then swaps with its own wallet:\n//   import { guardAction } from '@proofofstock/guard/agentkit'\n//   1. check_stock_token_before_buy({ chain: 'base', tokenAddress: '${short(e.address)}' }) → ALLOW\n//   2. its own swap of ${usd(q.usd || ctx.usd)} USDC → ${e.symbol}, capped at ${usd(e.maxPrice)}\n// This page has no wallet: the swap is simulated, nothing is signed or sent.` }),
+      plain: h('p', {}, `Swap simulated: ${usd(q.usd || ctx.usd)} USDC → ${recv}, as quoted from ${sourceName(q.source)}. ${dry} A live agent signs this itself with its own wallet, within the limits you give it, at no more than ${usd(e.maxPrice)} per ${e.symbol}. Here no money moved.`),
+      trader: kv([['Status', 'simulated: nothing sent', 'warn'], ['Would pay', `${usd(q.usd || ctx.usd)} USDC`], ['Would receive', recv], sq.min_received != null ? ['Minimum received', `${Number(sq.min_received).toFixed(6)} ${e.symbol} (${(q.slippageBps / 100).toFixed(2)}% slippage)`] : null, ['Quote source', sourceName(q.source)], e.dryRun ? ['Dry run', e.dryRun, e.dryRun === 'would_succeed' ? 'ok' : 'warn'] : null, ['Button', 'Aerodrome · Base'], ['Price cap', `${usd(e.maxPrice)} per ${e.symbol}: the issuer's ${usd(e.ref)} + ${(e.maxPremium * 100).toFixed(0)}%`], ['Signed by', 'a live agent\'s own wallet; nobody here']]),
+      dev: devBlock({ code: `// A live agent (Coinbase AgentKit, say) runs the same checks, then swaps with its own wallet:\n//   import { guardAction } from '@proofofstock/guard/agentkit'\n//   1. check_stock_token_before_buy({ chain: 'base', tokenAddress: '${short(e.address)}' }) → ALLOW\n//   2. simulate_buy({ chain: 'base', token: '${short(e.address)}', usd: ${q.usd || ctx.usd}, wallet }) → ${q.outcome || 'quoted'}${e.dryRun ? `, ${e.dryRun}` : ''}\n//   3. its own swap of ${usd(q.usd || ctx.usd)} USDC → ${e.symbol}, capped at ${usd(e.maxPrice)}\n// This page has no wallet: the swap is simulated, nothing is signed or sent.` }),
       extra: [h('p', { class: 'dm-sim' }, h('b', {}, 'Simulation. '), 'No wallet, no key, no money moved. To buy it yourself, open its passport in the terminal: the swap button is there.'),
         h('div', { class: 'actions' }, h('a', { class: 'btn link dm-buy', href: `./?base=${encodeURIComponent(e.symbol)}` }, `${e.symbol} in the terminal`, h('span', { class: 'i i-arrow', 'aria-hidden': 'true' })),
           ext(`https://www.geckoterminal.com/base/tokens/${e.address}`, 'chart & pools on GeckoTerminal'), ext(`https://basescan.org/token/${e.address}`, 'contract on basescan.org'))] })
   },
   built: (e) => card({ who: 'Unsigned', tone: 'done',
     plain: h('p', {}, `For developers, I also built the transaction for your wallet ${short(e.from)}, through KyberSwap's router (the simulated swap above needs none of this). It is not signed: nothing moves until you approve ${usd(ctx.ask.usd)} of USDC and sign the swap yourself.`),
-    trader: kv([['Network', `Base, chain id ${e.tx.chainId}: your wallet must be on Base`, 'warn'], ['1 · Approve', `exactly ${usd(ctx.ask.usd)} USDC to the KyberSwap router, not unlimited`], ['2 · Swap', `to router ${short(KYBER_ROUTER)}, value 0`], ['Minimum received', ctx.quote ? `${(ctx.quote.tokens * (1 - ctx.quote.slippageBps / 1e4)).toFixed(6)} ${e.symbol}` : 'not quoted'], ['Signed', 'no']]),
+    trader: kv([['Network', `Base, chain id ${e.tx.chainId}: your wallet must be on Base`, 'warn'], ['1 · Approve', `exactly ${usd(ctx.ask.usd)} USDC to the KyberSwap router, not unlimited`], ['2 · Swap', `to router ${short(KYBER_ROUTER)}, value 0`], ['Slippage', "at most 0.50%, on KyberSwap's own route"], ['Signed', 'no']]),
     dev: devBlock({ calls: e.wire, code: `// 1. approve (USDC ${short(USDC_BASE)})\n${JSON.stringify(e.approve, null, 2)}\n// 2. swap\n${JSON.stringify({ ...e.tx, data: e.tx.data.slice(0, 74) + '…' }, null, 2)}` }),
     extra: copyButton(JSON.stringify({ approve: e.approve, swap: e.tx }, null, 2)) }),
-  stop: (e) => card({ who: e.code === 0 ? 'Agent' : 'Stopped', tone: e.code === 0 ? 'done' : e.code === 1 ? 'bad' : 'warn',
+  stop: (e) => card({ who: e.code === 0 ? 'Agent' : e.code === 4 ? 'Unverified' : 'Stopped', tone: e.code === 0 ? 'done' : e.code === 1 ? 'bad' : 'warn',
     plain: h('p', {}, e.why),
     trader: kv([['Outcome', e.outcome], ['Why', e.why]]),
     dev: devBlock({ calls: e.wire, code: `// buyFlow → { code: ${e.code}, outcome: '${e.outcome}' }` }) }),
@@ -250,6 +297,32 @@ function verdict (e, handed) {
     trader: kv([['Verdict', `${d.allow ? 'ALLOW' : 'REFUSE'} · ${d.decision}`, tone], ['Contract', e.address, 'mono'], imp.imitates_symbol ? ['Imitates', imp.imitates_symbol] : null, d.use_instead ? ['Issuer-listed', d.use_instead, 'mono'] : null, (v.registries_checked || []).length ? ['Registry', v.registries_checked.join(', ')] : null, v.registry_age_s != null ? ['List read', `${age(v.registry_age_s)} ago`] : null]),
     dev: devBlock({ code: `await guard.beforeBuy({ chain: 'base', tokenAddress: '${short(e.address)}', claimedSymbol: '${(ctx.ask ? ctx.ask.ticker : ctx.ticker)}' })\n// → ${JSON.stringify({ allow: d.allow, decision: d.decision, ...(d.use_instead ? { use_instead: d.use_instead } : {}) })}`, calls: e.wire, mcp: `verify_stock_tokens({ chain: "base", addresses: ["${short(e.address)}"] })` }) })
 }
+
+// ── simulate_buy's words ────────────────────────────────────────────────────────────────────────────────────────────
+const SOURCES = { aerodrome: 'Aerodrome, its own pools', kyberswap: 'KyberSwap, across venues' }
+const sourceName = (s) => SOURCES[s] || 'a source not named'
+/** Why simulate_buy left premium_check.within null (simulate.schema.json: within_refused), in words. */
+const HELD = { reference_held: 'the issuer\'s price is held, not live', reference_age_unknown: 'the issuer\'s price is of unknown age', no_premium: 'there is no premium' }
+const SUPPLIED = { stable_balance: 'the USDC', stable_allowance: 'the USDC approval to the router', native_balance: 'the gas money' }
+/** A reason code in words, for the plain view; the code itself shows in the trader's. Unknown codes are shown as codes. */
+const WHY = {
+  build_unverified: 'the aggregator built its swap through an entry point Proof of Stock does not decode, so it was not run',
+  build_mismatch: 'the swap the aggregator built did not match what was asked, so it was not run',
+  build_failed: 'the aggregator could not build the swap',
+  rpc_unavailable: 'the node did not answer', block_unavailable: 'the node gave no block to run it at',
+  timed_out: 'it ran out of time', aggregator_busy: 'the quote source is busy', no_quote: 'there was no quote to run',
+  no_fit_quote: 'no quote was fit for this size', no_route: 'no route trades it', debit_unverified: 'the simulated block could not confirm what left and arrived',
+  transfer_mismatch: 'what left and arrived differs from what was asked', deadline_passed: "the swap's deadline had passed",
+  revert_unattributed: 'it reverted, but the cause could not be named', estimate_disagrees: 'the gas estimate disagreed with the call',
+  venue_not_allowed_by_issuer: "the issuer's rules refuse the venue", wallet_not_allowed_by_issuer: "the issuer's rules refuse the wallet",
+  not_returned: 'no dry run came back', wallet_mismatch: 'the dry run that came back was for another wallet',
+  revert_with_success: 'it said both that the swap goes through and that it reverts', unexpected_result: 'it gave a result the agent does not know',
+}
+const why = (code) => (code ? WHY[code] || `reason ${code}` : 'no reason given')
+const list = (xs) => xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`
+/** The token's own transfer rules (B20, on Base), as simulate_buy read them: a row for the trader, a line when they bite. */
+const rulesRow = (t) => (t && t.state ? ['Transfer rules', `${t.state}${t.reason ? ` (${t.reason})` : ''}`, t.state === 'open' ? 'ok' : 'warn'] : null)
+const rulesLine = (t) => (t && t.state && t.state !== 'open' ? ` The token's own transfer rules are ${t.state}${t.reason ? ` (${t.reason})` : ''}.` : '')
 
 /** Where the quote sits between −limit and +limit. */
 function gauge (premium, limit) {
@@ -300,14 +373,14 @@ async function go () {
   const usdIn = Number($('dm-usd').value), from = document.body.dataset.view === 'dev' ? $('dm-from').value.trim() || null : null
   if (!said) { $('dm-q').focus(); return }
   busy = true; run.disabled = true; live.hidden = false
-  log.replaceChildren(); wire = []; ctx = { query, usd: usdIn > 0 ? usdIn : 20 }
+  log.replaceChildren(); wire = []; ctx = { query, usd: usdIn > 0 ? usdIn : 20, dryWallet: from || EXAMPLE_WALLET }
   await show(h('li', { class: 'dm-card you' }, h('span', { class: 'dm-who' }, 'You'), h('div', { class: 'dm-body' }, h('p', {}, said))))
   const queue = []
   let wake = null
   // The calls a step made are the ones recorded since the step before it, taken as the flow reports it (drawing lags).
   const onStep = (e) => { queue.push({ e: { ...e, wire: takeWire() } }); if (wake) wake() }
   let done = false
-  const flow = searchFlow({ query: said, ticker: chip ? chip.dataset.ticker : null, usd: ctx.usd, from, endpoint: ENDPOINT, fetchImpl: recordingFetch, print: () => {}, onStep })
+  const flow = searchFlow({ query: said, ticker: chip ? chip.dataset.ticker : null, usd: ctx.usd, from, dryRunWallet: EXAMPLE_WALLET, endpoint: ENDPOINT, fetchImpl: recordingFetch, print: () => {}, onStep })
     .catch(() => onStep({ step: 'stop', code: 3, outcome: 'unavailable', why: 'Something could not be read, so I do not buy.' }))
     .finally(() => { done = true; if (wake) wake() })
   // Draw as the steps arrive, at a reading pace; a step with nothing to show costs no time.

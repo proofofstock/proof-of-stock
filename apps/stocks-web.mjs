@@ -1272,7 +1272,9 @@ export function createStocksWeb ({
       send(res, 429, mcp ? { jsonrpc: '2.0', id: null, error: { code: -32000, message: capped.error } } : { error: capped.error, retry_after_s: capped.waitS }, undefined, { ...headers, ...cors, ...noStore, 'retry-after': String(capped.waitS) })
       return true
     }
-    const r = await x402.purchase(pay.header, key)
+    // The route it was paid on goes to the facilitator with the payment (30.11, the x402 Bazaar). The free routes carry no
+    // Bazaar extension: they answer 200 to a stranger, and the Bazaar lists only a route that answers a stranger with 402.
+    const r = await x402.purchase(pay.header, key, { resource: resourceOf(req), extensions: null })
     if (!r.ok) {
       if (!r.pending) failNoted(key)
       const body = mcp ? { jsonrpc: '2.0', id: null, error: { code: -32000, message: r.error } } : { error: r.error, ...(r.pending ? { pending: true } : {}) }
@@ -1311,7 +1313,8 @@ export function createStocksWeb ({
       send(res, 429, { error: capped.error, retry_after_s: capped.waitS }, undefined, { ...cors, ...noStore, 'retry-after': String(capped.waitS) })
       return true
     }
-    const r = await x402.purchase(pay.header, key)
+    // The route and its Bazaar extension go to the facilitator with the payment, the same ones its 402 named (30.11).
+    const r = await x402.purchase(pay.header, key, { resource: resourceOf(req), extensions })
     if (!r.ok) {
       if (!r.pending) failNoted(key)
       send(res, r.status || 402, { error: r.error, ...(r.pending ? { pending: true } : {}) }, undefined, { ...cors, ...noStore, ...PAY_EXPOSE, ...receiptHeaders(r, pay.version), ...(r.retryAfterS ? { 'retry-after': String(r.retryAfterS) } : {}) })

@@ -595,13 +595,14 @@ console.log('the payment state carries the sales read from Base')
 console.log('x402 v2 on the wire, and the pass as a route')
 {
   const passes = new Map()
+  const offered = [] // what each purchase was told of the route it was paid on: { resource, extensions }
   const v1Offer = ({ resource, error }) => ({ x402Version: 1, error, accepts: [{ scheme: 'exact', network: 'base', maxAmountRequired: '10000', resource }] })
   const v2Offer = ({ resource, error, extensions }) => ({ x402Version: 2, error, resource: { url: resource }, accepts: [{ scheme: 'exact', network: 'eip155:8453', amount: '10000' }], ...(extensions ? { extensions } : {}) })
   const stand = (withV2) => () => ({
     enabled: true, wallet: '0x' + '5e'.repeat(20), priceUsd: 0.01, passMinutes: 10, passRate: 600, description: 'pay 0.01 USDC on base for a 10-minute pass',
     pausedUntil: () => 0, accepts: v1Offer, ...(withV2 ? { acceptsV2: v2Offer } : {}),
     passActive: (k) => (passes.get(k) || 0) > Date.now(), passUntil: (k) => passes.get(k) || 0,
-    purchase: async (h, k) => (h === 'good' ? (passes.set(k, Date.now() + 600e3), { ok: true, header: 'v1-receipt', headerV2: 'v2-receipt' }) : { ok: false, status: 402, error: 'the signature does not belong to the payer' }),
+    purchase: async (h, k, o) => (offered.push(o), h === 'good' ? (passes.set(k, Date.now() + 600e3), { ok: true, header: 'v1-receipt', headerV2: 'v2-receipt' }) : { ok: false, status: 402, error: 'the signature does not belong to the payer' }),
   })
   const quiet = async () => '0x0'
   const appP = createStocksWeb({ listLocks: false, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402: { payTo: '0x' + 'd6'.repeat(20) }, x402Module: stand(true), baseCall: quiet })
@@ -622,6 +623,10 @@ console.log('x402 v2 on the wire, and the pass as a route')
     const v2body = await v2paid.json()
     check('paid in v2 (PAYMENT-SIGNATURE): 200, what the pass is, and the receipt in PAYMENT-RESPONSE only', v2paid.status === 200 && v2body.pass?.active === true && v2body.pass.minutes === 10 && v2body.pass.units_per_minute === 600 && !Number.isNaN(Date.parse(v2body.pass.until)) && v2paid.headers.get('payment-response') === 'v2-receipt' && !v2paid.headers.get('x-payment-response'), JSON.stringify(v2body))
     const v1paid = await P('/api/pass', { 'x-real-ip': '198.51.100.3', 'x-payment': 'good' })
+    // The x402 Bazaar (30.11) catalogues a route from the resource and the Bazaar extension that reach the facilitator's
+    // settle; the module puts them there from what the gate hands it, so the gate must hand it this route's own.
+    const sold = offered.at(-1)
+    check('a v2 payment on /api/pass hands the purchase this route and the same Bazaar extension its 402 named, for the settle', sold?.resource === 'https://proofofstock.com/api/pass' && sold.extensions?.bazaar && JSON.stringify(sold.extensions) === JSON.stringify(body.extensions), String(JSON.stringify(sold)).slice(0, 160))
     check('paid in v1 (X-PAYMENT): 200, and the receipt in X-PAYMENT-RESPONSE only', v1paid.status === 200 && v1paid.headers.get('x-payment-response') === 'v1-receipt' && !v1paid.headers.get('payment-response'))
     check('a client whose pass is live is told what it has, not asked to pay again', (await P('/api/pass', { 'x-real-ip': '198.51.100.2' })).status === 200)
     const bad = await P('/api/pass', { 'x-real-ip': '198.51.100.4', 'payment-signature': 'forged' })
@@ -630,7 +635,19 @@ console.log('x402 v2 on the wire, and the pass as a route')
     for (let i = 0; i < 61; i++) lim = await P('/api/find?chain=base&q=nvda', { 'x-real-ip': '198.51.100.5' })
     const limBody = await lim.json()
     check('past the free minute on any route: the v1 body its clients read, and the v2 offer in PAYMENT-REQUIRED beside it', lim.status === 402 && limBody.x402Version === 1 && decode(lim.headers.get('payment-required'))?.x402Version === 2 && !decode(lim.headers.get('payment-required'))?.extensions)
+    const paidHere = await P('/api/find?chain=base&q=nvda', { 'x-real-ip': '198.51.100.5', 'payment-signature': 'good' })
+    const soldHere = offered.at(-1)
+    check('...and a payment past the free minute hands it that route and no Bazaar extension: a route free to a stranger cannot be listed', paidHere.status === 200 && soldHere?.resource === 'https://proofofstock.com/api/find' && soldHere.extensions === null, JSON.stringify(soldHere))
     const api = await (await P('/openapi.json')).json()
+    // Every route a catalogue is given is one the Bazaar can list: a 402 to a stranger, in v2, with its Bazaar extension
+    // whose declared call validates against its own schema's input (type, method, no field the schema does not name).
+    for (const p of Object.keys(api.paths || {})) {
+      const r = await P(p, { 'x-real-ip': '198.51.100.7' })
+      const bz = decode(r.headers.get('payment-required'))?.extensions?.bazaar
+      const inSchema = bz?.schema?.properties?.input
+      const input = bz?.info?.input || {}
+      check(`${p}: the 402 carries a Bazaar extension whose input matches its schema`, r.status === 402 && bz?.schema?.$schema === 'https://json-schema.org/draft/2020-12/schema' && bz.schema.required?.includes('input') && input.type === 'http' && inSchema?.properties?.method?.enum?.includes(input.method) && Object.keys(input).every((k) => k in (inSchema?.properties || {})) && (inSchema?.required || []).every((k) => k in input) && bz.info.output?.type === 'json' && bz.info.output.example != null, JSON.stringify(bz?.info))
+    }
     const op = api.paths?.['/api/pass']?.get
     check('/openapi.json lists the paid route with its price over x402 and its 402, at the public origin', api.openapi?.startsWith('3.') && api.servers?.[0]?.url === 'https://proofofstock.com' && op?.['x-payment-info']?.protocols?.includes('x402') && op['x-payment-info'].price?.amount === '0.01' && op['x-payment-info'].price.currency === 'USD' && op.responses?.['402'] && op.responses?.['200'])
     check('...and only that route: every route it names answers 402 to a stranger', Object.keys(api.paths || {}).length === 1)

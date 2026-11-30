@@ -20,6 +20,20 @@ export const DENYLIST_WARNING = 'Every address in this file is NOT the issuer\'s
 const HEX40 = /^0x[0-9a-f]{40}$/
 
 /**
+ * The issuer token a look-alike copies, or null when it copies none in particular. An `issuer_name_suffix` flag is the
+ * issuer's naming ("… Robinhood Token") on a name that matches no listed token: there is no symbol, ticker or contract
+ * to name, and an object of three nulls read as a broken entry. `kind` says what it copies. A symbol with its contract
+ * held by the list locks keeps the object, with `issuer_address: null`.
+ */
+export function imitatesOf (i, listedAddressOf) {
+  const symbol = typeof i?.registry_symbol === 'string' && i.registry_symbol ? i.registry_symbol : null
+  const ticker = typeof i?.ticker === 'string' && i.ticker ? i.ticker : null
+  if (!symbol && !ticker) return null
+  const issuer = listedAddressOf && i.registry_address ? listedAddressOf(i.registry_address) ?? null : null
+  return { symbol, ticker, issuer_address: issuer }
+}
+
+/**
  * @param chains  [{ chain, chainId, generated_at, items: impostors.json items, listedAddressOf(addr) → issuer address or null }]
  * @param origin  the public origin, for the evidence links
  * @param at      when this file is answered (ISO)
@@ -32,12 +46,11 @@ export function buildDenylist ({ chains, origin, at }) {
     for (const i of c.items || []) {
       const address = String(i?.address || '').toLowerCase()
       if (!HEX40.test(address) || !PUBLISHED_KINDS.includes(i.kind)) continue
-      const issuer = c.listedAddressOf ? c.listedAddressOf(i.registry_address) : null
       entries.push({
         chain: c.chain,
         chainId: c.chainId,
         address,
-        imitates: { symbol: typeof i.registry_symbol === 'string' ? i.registry_symbol : null, ticker: typeof i.ticker === 'string' ? i.ticker : null, issuer_address: issuer },
+        imitates: imitatesOf(i, c.listedAddressOf),
         kind: i.kind,
         first_seen_at: i.first_seen_at ?? null,
         evidence: `${origin}/?chain=${encodeURIComponent(c.chain)}&address=${address}`,
@@ -76,6 +89,8 @@ export function denylistProblems (d) {
     if (!HEX40.test(e.address)) p.push(`address ${e.address}`)
     if (!PUBLISHED_KINDS.includes(e.kind)) p.push(`kind ${e.kind}`)
     if ('name' in e || 'symbol' in e || 'logoURI' in e) p.push(`stranger text or token fields on ${e.address}`)
+    // null, or an object that names something: never three nulls, which a reader takes for a broken entry.
+    if (e.imitates !== null && !(e.imitates && (e.imitates.symbol || e.imitates.ticker))) p.push(`imitates on ${e.address}: null or a symbol, never empty`)
     const k = e.chain + ':' + e.address
     if (seen.has(k)) p.push(`duplicate ${k}`)
     seen.add(k)

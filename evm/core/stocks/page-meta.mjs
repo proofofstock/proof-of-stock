@@ -9,7 +9,7 @@
 
 export const SITE_TITLE = 'Proof of Stock'
 // No apostrophe: escaped as &#39; it is shown raw by readers that do not decode entities (x402scan, 22.11).
-export const SITE_DESCRIPTION = 'Tokenized stocks (RWA) on Base: check that a token is on the issuer list of its stock tokens, and how far its on-chain price is from the issuer price. Built for AI agents.'
+export const SITE_DESCRIPTION = 'Proof before your agent buys a tokenized stock (RWA) on Base: that it is on the issuer list, how far its price is from the issuer price, and what a simulated buy would get.'
 const CHAIN_LABEL = Object.freeze({ base: 'Base', robinhood: 'Robinhood Chain' })
 const ISSUER_LABEL = Object.freeze({ coinbase: 'Coinbase', robinhood: 'Robinhood' })
 

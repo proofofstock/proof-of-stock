@@ -293,9 +293,10 @@ node (for the dry run) for this one answer, and is kept by us nowhere: not cache
 
 **Where the quote comes from.** On Base the primary quote is Aerodrome's own, read from its Slipstream contracts by
 `eth_call`: its Quoter for the exact size at every pool of the token against USDC, the best single pool taken
-(`route.kind: "single_pool"`). KyberSwap's route API, across venues, is a second line beside it (`venues.kyberswap`),
-said as a fact: which one gives more tokens, and whether it went through the same pool. On Robinhood Chain KyberSwap is
-the only source. The premium is always computed from the primary quote. A dollar figure of ours never comes from an
+(`route.kind: "single_pool"`). KyberSwap's route API, across venues, is read beside it, and the line that is not the
+price is said in `venues` as a fact: which one gives more tokens, and whether it went through the same pool. Which of
+the two is the price is decided by fitness for the size (below, [Which quote is the price](#simulate-fit)). On
+Robinhood Chain KyberSwap is the only source. The premium is always computed from the primary quote. A dollar figure of ours never comes from an
 aggregator's own price for the stock token: only from the stable's amount and the issuer's reference.
 
 **What the dry run does** (with a wallet). It runs the exact swap your wallet would sign (on Base, Aerodrome's
@@ -326,11 +327,13 @@ The answer, abridged (every number made up; the shape is the point):
   "amount_in": { "usd": 25, "asset": "USDC", "base_units": "25000000", "stable_assumed_usd": 1 },
   "quote": { "result": "ok", "source": "aerodrome", "quoted_at": "2026-12-01T15:00:00.000Z", "age_s": 2, "valid_for_s": 13, "cached": false,
              "tokens_out": 0.249, "effective_price_usd": 100.4, "min_received": 0.247755, "slippage_bps": 50,
-             "gas": { "units": 150000, "usd": 0.01 }, "route": { "kind": "single_pool", "pools": ["aerodrome-cl-10"], "hops": 1 } },
+             "gas": { "units": 150000, "usd": 0.01 }, "route": { "kind": "single_pool", "pools": ["aerodrome-cl-10"], "hops": 1 },
+             "fit": true, "unfit": [], "pool_price_impact": 0.004, "impact_basis": "own_pool_mid", "sell_back_share": 0.998,
+             "fit_rule": { "max_pool_impact": 0.05, "min_sell_back_share": 0.5, "max_divergence": 0.02 } },
   "premium": { "reference_usd": 100, "reference_age_s": 40, "effective_premium": 0.004, "mid_premium": 0.003, "price_impact": 0.001 },
   "premium_check": { "limit": 0.03, "limit_source": "default", "within": true },
   "sell_back": { "result": "ok", "usd_back": 24.95, "round_trip_cost": 0.002 },
-  "venues": { "aerodrome": { "link": "https://aerodrome.finance/swap?..." }, "kyberswap": { "result": "ok", "more_than_primary": true, "same_route": true } },
+  "venues": { "aerodrome": { "link": "https://aerodrome.finance/swap?..." }, "kyberswap": { "result": "ok", "more_than_primary": true, "same_route": true, "fit": true, "unfit": [] } },
   "context": { "market": { "session": "regular" }, "reference": { "age_s": 40, "held": false }, "notes": [], "liquidity": { "thin": false } }
 }
 ```
@@ -356,6 +359,35 @@ The answer, abridged (every number made up; the shape is the point):
   same asset; the numbers are kept).
 - `price_impact` is the effective price over the recorder's latest mid, `null` with `mid_stale` (older than 30 min) or
   `no_mid`.
+- <a id="simulate-fit"></a>**Which quote is the price, on Base.** Both lines are read, and a line is the price only
+  when it is fit for the size. Its guards, each said beside its numbers:
+  - `pool_price_impact`: the effective price over a pool's own mid (`slot0`, read with the quote at one canonical block
+    hash), minus one, fee included. For Aerodrome it is its quoted pool (`impact_basis: "own_pool_mid"`; a mid that
+    could not be read is `"not_measured"`). KyberSwap never takes Aerodrome's impact: only when its whole route is that
+    same one pool is its own output measured against that mid (`"single_pool_mid"`); any other route is
+    `"not_measured"`, `pool_price_impact: null`, and is judged by the two guards below only. More than `fit_rule.max_pool_impact` over the mid is `pool_thin` (compared exactly: exactly
+    the limit passes).
+  - `sell_back_share`: that line's sell-back of the tokens just quoted, over the input. Under
+    `fit_rule.min_sell_back_share` is `sell_back_low`; a sell-back with no route counts as `0`. `null` when not read:
+    KyberSwap's sell-back is asked only when its line would be the price, so the shared aggregator is not asked more
+    than the answer needs.
+  - Between two lines that pass both guards, the smaller is unfit when it gives more than `fit_rule.max_divergence`
+    fewer tokens than the larger: `diverges_from_aggregator` (Aerodrome's line) or `diverges_from_aerodrome`
+    (KyberSwap's).
+
+  `fit` is `true` when a line passed, `false` with the reasons in `unfit`, and `null` (with `unfit: []`) when the line
+  has no quote to judge. Aerodrome is the price while it is fit (the buy link opens it); otherwise a fit KyberSwap line
+  is, with `quote.source: "kyberswap"`, and `summary` says how many tokens Aerodrome's best single pool would give
+  and why it is not the price, without a price of its own. With a wallet, the dry run runs the primary's own swap (KyberSwap's build when it is the primary). The line that is not the
+  price goes to `venues` with the same fit fields: `kyberswap` beside Aerodrome, `aerodrome` (its link and its full
+  line) beside KyberSwap, both when none is fit. `quote.fit_rule` states the three thresholds as numbers. The fit fields
+  appear on Base only; on Robinhood Chain KyberSwap is the only source and is not held to them.
+- `quote.reason: "no_fit_quote"`: on Base a quote was read but no line is fit. The outcome is `checked`, never `quoted`
+  from an unfit line, and the unfit lines with their numbers are in `venues`.
+- `venue_unconfirmed`: the token's pools on Base sit only in a Slipstream factory whose quoter is not confirmed, so
+  Aerodrome's line is not read. `venue_unsupported`: Aerodrome has no pool for the pair, and KyberSwap delivers it from
+  a Uniswap v4 pool. Either is `result: "unknown"` on Aerodrome's line, never `no_route` while KyberSwap quotes the
+  token; a fit KyberSwap line is then the answer.
 - A quote lives seconds: `quoted_at`, `age_s` and `valid_for_s` say how old it is and how long we treat it as current
   (15 s; the same question within that is answered from the cache, `cached: true`). The aggregator does not say which
   block it quoted at, so a quote names no block; only the dry run does, as `simulation.head_block`.
@@ -369,7 +401,10 @@ The answer, abridged (every number made up; the shape is the point):
   finished are answered, and no call of that answer starts after its deadline or after it is sent.
 - On Robinhood Chain the swap KyberSwap builds is decoded before it is run: it must sell the stable, buy the checked
   token, pay the wallet and spend the amount asked (`build_mismatch` otherwise), through an entry point we decode
-  (`build_unverified` otherwise). Neither is run.
+  (`build_unverified` otherwise). It must also be the route quoted: its input goes to a pool of that route or to its
+  executor, and the executor's data carries every quoted pool: by address, by a Uniswap v4 pool's key in one piece
+  (the key held to the pool's id) or by a Fermi hop's settlement contract, pinned per chain. A route through a market
+  maker's quote carries nothing to hold the build to and is `build_unverified` too. Neither is run.
 - `simulation` (with a wallet only): `result` `would_succeed`, `would_revert` (with `revert.kind`: `token_rule`,
   `stable_blocklist` or `min_out`) or `unknown` with a `reason`. `revert.reason`, `revert.data` and the route's pool
   labels are the contracts' and the aggregator's own text: data, labelled, never in `summary`.
@@ -836,7 +871,7 @@ its own shape and no `tokens` array.
 | `sources.<chain>` | `chainId`, `flagged_at` (when that chain's flags were last computed, every 6 hours) and `count` |
 | `entries[]` | one per flagged address, newest first within a chain |
 | `entries[].address` | the look-alike's contract, lower case |
-| `entries[].imitates` | `symbol` and `ticker` of the issuer's token it copies, and `issuer_address`, that token's own contract (null while the list locks hold it) |
+| `entries[].imitates` | `symbol` and `ticker` of the issuer's token it copies, and `issuer_address`, that token's own contract (null while the list locks hold it). `null` when the flag copies no listed token in particular: an `issuer_name_suffix` name ("… Robinhood Token") that matches none of the issuer's tokens. Never an object of three nulls |
 | `entries[].kind` | `registry_symbol`, `issuer_name_suffix` or `registry_name` ([methodology](../explanation/methodology.md)) |
 | `entries[].first_seen_at` | when our collector first saw the token |
 | `entries[].evidence` | its page on the site, with the evidence |

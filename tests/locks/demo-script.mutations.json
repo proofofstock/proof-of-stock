@@ -1,5 +1,5 @@
 {
-  "_finding": "Owner, 25.11: the agent on /demo draws answers from three outside services (ours, KyberSwap, Base's RPC) and must never put one on the page as HTML, nor tell a step the example does not take.",
+  "_finding": "Owner, 25.11: the agent on /demo draws answers from outside services (ours, GeckoTerminal, KyberSwap for a wallet's swap) and must never put one on the page as HTML, nor tell a step the example does not take. Owner, 30.11: its quote and dry run are Proof of Stock's simulate_buy, named by source, and the dry run is for the docs' example address, said so.",
   "target": "apps/stocks-web/demo.js",
   "runner": [
     "node",
@@ -79,10 +79,10 @@
       "expect": "FAIL the last step is a simulated swap"
     },
     {
-      "name": "the quote is passed off as a price on Aerodrome",
-      "find": "The market quote, from an aggregator, gives",
-      "replace": "The exchange gives",
-      "expect": "FAIL the quote is named as the aggregator's"
+      "name": "the quote is no longer named as simulate_buy's, by its source",
+      "find": "I ask Proof of Stock to simulate the buy. Its live quote, from ${sourceName(e.source)}:",
+      "replace": "The exchange gives:",
+      "expect": "FAIL the quote is simulate_buy's, named by its source"
     },
     {
       "name": "a run no longer waits for the guard's files (an early click is lost or breaks)",
@@ -95,6 +95,42 @@
       "find": "log.replaceChildren(draw.stop({ code: 3",
       "replace": "console.log(({ code: 3",
       "expect": "FAIL ...and if they never arrive, the agent says it stopped"
+    },
+    {
+      "name": "the dry run is asked for an address the docs do not use",
+      "find": "const EXAMPLE_WALLET = '0x1111111111111111111111111111111111111111'",
+      "replace": "const EXAMPLE_WALLET = '0x2222222222222222222222222222222222222222'",
+      "expect": "FAIL the dry run is for the example address of /api/simulate's own docs"
+    },
+    {
+      "name": "the example address is passed off as a wallet",
+      "find": "an example address (${short(e.wallet)}, the one in Proof of Stock's docs; nobody's wallet)",
+      "replace": "a wallet (${short(e.wallet)})",
+      "expect": "FAIL ...said to be an example, nobody's wallet"
+    },
+    {
+      "name": "the reader's own wallet is not dry-run for",
+      "find": "dryWallet: from || EXAMPLE_WALLET",
+      "replace": "dryWallet: EXAMPLE_WALLET",
+      "expect": "FAIL ...and a reader's own address, typed in the Developer view, takes its place"
+    },
+    {
+      "name": "a dry run that cannot tell is drawn as a success",
+      "find": "e.result === 'would_succeed' ? 'ok' : e.result === 'would_revert' ? 'bad' : 'warn'",
+      "replace": "e.result === 'would_revert' ? 'bad' : 'ok'",
+      "expect": "FAIL a dry run or a quote that cannot tell is drawn with its reason"
+    },
+    {
+      "name": "the dry run step is not drawn",
+      "find": "  dry_run: (e) => {",
+      "replace": "  dry_run_: (e) => {",
+      "expect": "FAIL it draws the examples' dry_run step"
+    },
+    {
+      "name": "an unverified buy is drawn as an ordinary stop",
+      "find": "e.code === 4 ? 'Unverified' : 'Stopped'",
+      "replace": "'Stopped'",
+      "expect": "FAIL an unverified buy (exit 4) is drawn as unverified"
     }
   ]
 }

@@ -358,6 +358,7 @@ is public and each can be run without us, which is the point: a check you have t
 Keeping one answer, rather than checking the whole service, is a different thing:
 [Keep a receipt of a check](../how-to/keep-a-receipt.md).
 
+<a id="b20-transfer-rules"></a>
 ## The issuer's on-chain transfer rules (B20)
 
 Every Coinbase stock token on Base is a B20 token, Base's native token standard. Since the Denim upgrade the issuer can,

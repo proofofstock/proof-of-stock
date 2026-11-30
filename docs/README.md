@@ -7,6 +7,8 @@ issuer's own, what the issuer says it is worth, and how far the chain trades fro
 Is 0x… on Base the issuer's tokenized stock?      → /verify, verify_stock_tokens
 What does the issuer say it is worth, and since?  → stock_passport: reference, reference.age_s
 How far does the chain trade from that?            → stock_passport: latest.premium
+What would $25 get, and would the swap pass?      → /api/simulate, simulate_buy
+May the issuer's own rules stop a transfer?       → stock_passport: latest.transfers (B20, Base)
 ```
 
 ## Quick start
@@ -54,6 +56,14 @@ Every field, tool and route.
 - [The passport](reference/passport.md): every field and note code.
 - [MCP tools](reference/tools.md): inputs and answers of each tool.
 - [HTTP API](reference/http-api.md): routes, status codes, caching and rate limits.
+- [A quote for an amount and a trial buy, `/api/simulate`](reference/http-api.md#route-simulate): the verdict first,
+  then for a listed token a live quote for that exact size, the premium over the issuer's reference, the sell-back and,
+  with a wallet, a dry run of the swap; nothing is signed or sent. The same answer as the MCP tool
+  [`simulate_buy`](reference/tools.md#tool-simulate_buy).
+- [Which quote is the price](reference/http-api.md#simulate-fit): on Base, Aerodrome's pool and KyberSwap are both
+  read, and a quote is used only when it is fit for the size (`fit`, `unfit`, `impact_basis`, `no_fit_quote`).
+- [The issuer's transfer rules, the passport's `transfers`](reference/passport.md#field-transfers): what a Coinbase
+  token's own B20 policies and pause allow on Base, and how `simulate_buy` reads them before any quote.
 - [The token list, `/tokenlist.json`](reference/http-api.md#route-tokenlist): the issuer-listed tokens that trade in a
   pool, as a Uniswap token list for a wallet or DEX front end to import.
 - [The look-alike list, `/denylist.json`](reference/http-api.md#route-denylist): every look-alike flagged right now,
@@ -65,6 +75,9 @@ Why it works the way it does.
 
 - [Methodology](explanation/methodology.md): the sources and cadence of each layer, how "issuer-listed" and
   impostors are decided, how the premium is computed, market sessions, quarantine and known limitations.
+- [The issuer's on-chain transfer rules (B20)](explanation/methodology.md#b20-transfer-rules):
+  what the B20 policies and pause can do to a transfer, why a rule is the issuer's decision and not a verdict, and how
+  old a reading may be.
 
 ## Also
 

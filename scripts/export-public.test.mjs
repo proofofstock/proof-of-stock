@@ -100,6 +100,10 @@ try {
     // CodeQL's init and analyze must move together: one pull request per ecosystem, never one per action.
     check('...grouping every update of an ecosystem into one pull request', (fs.readFileSync(dep, 'utf8').match(/patterns: \['\*'\]/g) || []).length === 2)
     check('the public CI runs on hosted runners', /runs-on: ubuntu-latest/.test(ci) && !/self-hosted/i.test(ci))
+    // The public CI runs the same lock shards as the private one: a shard list that drifted would drop locks there.
+    const shardList = (y) => (y.match(/shard: \[[^\]]*\]/g) || []).join()
+    check('the public CI runs the tests and the private CI\'s lock shards', /\n      - run: npm test\n/.test(ci) && /npm run locks -- --shard \$\{\{ matrix\.shard \}\}/.test(ci) &&
+      shardList(ci) !== '' && shardList(ci) === shardList(fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8')))
     // The private .gitignore is a map of what is worth taking (owner, 24.11): the public one is plain patterns only.
     const ign = fs.readFileSync(path.join(r.dest, '.gitignore'), 'utf8')
     const privIgn = fs.readFileSync(path.join(repo, '.gitignore'), 'utf8')

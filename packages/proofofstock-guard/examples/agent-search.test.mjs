@@ -31,8 +31,13 @@ function world (over = {}) {
     verify: (list) => ({ results: list.map(answer), list_proof: proof }),
     find: () => ({ match: 'exact', matches: [{ chain: 'robinhood', symbol: 'CRCL', name: 'Circle' }, { chain: 'base', symbol: 'CRCLc', name: 'Circle Internet Group Inc.', address: REAL }] }),
     passport: () => ({ issuer: { minted: true, paused: [] }, reference: { price_usd: 46 }, market_now: { session: 'regular' } }),
+    // simulate_buy (/api/simulate), every number made up: $46.20 a token against a $46 reference, within the limit.
+    // The quote's minimum sits just under the fake KyberSwap route below, so a built swap passes it.
+    simulate: (a) => ({ outcome: 'quoted', chain: a.chain, verdict: { listed: true, address: String(a.token).toLowerCase() }, amount_in: { usd: Number(a.usd) },
+      quote: { result: 'ok', source: 'aerodrome', fit: true, tokens_out: Number(a.usd) / 46.2, decimals: 8, min_received_base_units: String(Math.floor(Number(a.usd) / 46.2 * 1e8 * 0.995)), effective_price_usd: 46.2, slippage_bps: Number(a.slippage_bps) },
+      premium: { reference_usd: 46, effective_premium: 46.2 / 46 - 1 }, premium_check: { limit: Number(a.max_premium), within: Math.abs(46.2 / 46 - 1) <= Number(a.max_premium) },
+      context: { transfers: { state: 'open', reason: null } }, ...(a.wallet ? { simulation: { result: 'would_succeed', reason: null, wallet: a.wallet, revert: null } } : {}) }),
     routes: (q) => ({ data: { routeSummary: { tokenIn: q.get('tokenIn'), tokenOut: q.get('tokenOut'), amountIn: q.get('amountIn'), amountOut: String(Math.round(Number(q.get('amountIn')) / 1e6 / 46.2 * 1e8)), route: [] } } }),
-    decimals: () => ({ result: '0x08' }),
     build: () => ({ data: { routerAddress: KYBER_ROUTER, data: '0xe21fd0e9' + '00'.repeat(64) } }),
     ...over,
   }
@@ -45,9 +50,9 @@ function world (over = {}) {
     if (u.pathname === '/verify') return pick((a) => { const b = w.verify([a]); return b && b.results ? { ...b.results[0], list_proof: proof } : b }, u.searchParams.get('address'))
     if (u.pathname === '/api/find') return pick(w.find, u.searchParams.get('q'))
     if (u.pathname === '/api/passport') return pick(w.passport, u.searchParams.get('address'))
+    if (u.pathname === '/api/simulate') return pick(w.simulate, init.method === 'POST' ? JSON.parse(init.body) : Object.fromEntries(u.searchParams))
     if (u.pathname.endsWith('/routes')) return pick(w.routes, u.searchParams)
     if (u.pathname.endsWith('/route/build')) return pick(w.build, JSON.parse(init.body))
-    if (u.host === 'mainnet.base.org') return pick(w.decimals, JSON.parse(init.body))
     // The guard reads Coinbase's own list itself (0.3.0): the issuer-listed contract is on it, nothing else.
     if (u.host === 'api.coinbase.com') return res(200, { tokens: [{ contract_address: REAL }] })
     return res(404, {})
@@ -61,6 +66,8 @@ async function go (args, over) {
   return { ...r, text: out.join('\n'), calls, steps }
 }
 const stepOf = (r, name) => r.steps.find((e) => e.step === name)
+const sims = (r) => r.calls.filter((c) => new URL(c.url).pathname === '/api/simulate')
+const simArgs = (c) => (c.init.method === 'POST' ? JSON.parse(c.init.body) : Object.fromEntries(new URL(c.url).searchParams))
 
 console.log('the market search')
 {
@@ -91,10 +98,13 @@ console.log('the search, then the buy')
   check('the look-alikes are refused as impostors, naming what they copy', v.filter((x) => x.decision === 'impostor').map((x) => x.address).sort().join() === [FAKE1, FAKE2].sort().join() && v.filter((x) => x.decision === 'impostor').every((x) => x.imitates === 'CRCLc' && !x.allow))
   check('another issuer\'s token is "not listed", refused, and said not to be fake for that', v.find((x) => x.address === OTHER).decision === 'not_listed' && !v.find((x) => x.address === OTHER).allow && /does not make it fake/.test(v.find((x) => x.address === OTHER).reason) && !/scam/i.test(v.find((x) => x.address === OTHER).reason))
   check('the pick is the one the issuer lists', stepOf(r, 'pick').address === REAL && stepOf(r, 'pick').how === 'search' && v.find((x) => x.address === REAL).listed_symbol === 'CRCLc')
-  check('the quote is asked for the pick only, never a look-alike', r.calls.filter((c) => c.url.includes('/routes')).every((c) => new URL(c.url).searchParams.get('tokenOut') === REAL) && r.code === 0 && r.outcome === 'quoted', r.text)
+  check('the quote is asked for the pick only, never a look-alike', sims(r).length === 1 && simArgs(sims(r)[0]).token === REAL && r.code === 0 && r.outcome === 'quoted', r.text)
   check('...and nothing is ever sent', !r.calls.some((c) => /eth_send|signature|private/i.test(String(c.init.body || '') + c.url)))
   const w = await go({ query: 'Circle', ticker: 'CRCL', from: '0x' + 'ab'.repeat(20), usd: 2 })
   check('with a wallet: the unsigned swap of the amount asked, for the pick', w.code === 0 && w.outcome === 'built' && w.calls.some((c) => c.url.includes('/routes') && new URL(c.url).searchParams.get('amountIn') === '2000000'), w.text)
+  check('...dry-run first for that wallet, in a POST body', simArgs(sims(w)[0]).wallet === '0x' + 'ab'.repeat(20) && sims(w)[0].init.method === 'POST' && stepOf(w, 'dry_run').example === false)
+  const ex = await go({ query: 'Circle', ticker: 'CRCL', dryRunWallet: '0x' + '11'.repeat(20) })
+  check('a dry-run wallet is handed on to the buy: dry-run for, named an example, nothing built', simArgs(sims(ex)[0]).wallet === '0x' + '11'.repeat(20) && stepOf(ex, 'dry_run').example === true && ex.outcome === 'quoted' && !ex.calls.some((c) => c.url.includes('/route')), ex.text)
 }
 
 console.log('when the search does not surface the original')
@@ -125,9 +135,9 @@ console.log('a request in a person\'s words (owner, 25.11: "Tesla 7000$" was sea
   check('the stock and the amount come apart, in any order, in English or Russian, with $, usd, k or \u0442\u044b\u0441\u044f\u0447', bad.length === 0, bad.join(' | '))
   check('an amount alone names no stock', parseIntent('7000').query === '' && parseIntent('7000').usd === 7000)
   const r = await go({ query: 'Tesla 7000$' }, { find: () => ({ match: 'exact', matches: [{ chain: 'base', symbol: 'CRCLc', name: 'Circle Internet Group Inc.' }] }) })
-  check('...and the flow searches for the stock and quotes the amount', r.calls[0].url === 'https://pos.test/api/find?q=Tesla' && stepOf(r, 'search').usd === 7000 && r.calls.some((c) => c.url.includes('/routes') && new URL(c.url).searchParams.get('amountIn') === '7000000000'), r.text)
+  check('...and the flow searches for the stock and quotes the amount', r.calls[0].url === 'https://pos.test/api/find?q=Tesla' && stepOf(r, 'search').usd === 7000 && sims(r).length === 1 && simArgs(sims(r)[0]).usd === '7000', r.text)
   const field = await go({ query: 'Circle', ticker: 'CRCL', usd: 5 })
-  check('without an amount in the words, the amount given beside them is used', field.calls.some((c) => c.url.includes('/routes') && new URL(c.url).searchParams.get('amountIn') === '5000000'))
+  check('without an amount in the words, the amount given beside them is used', sims(field).length === 1 && simArgs(sims(field)[0]).usd === '5')
   const none = await go({ query: '7000 usd', ticker: null })
   check('an amount with no stock: asked which stock, nothing bought', none.code === 2 && /which stock/.test(none.text))
 }
@@ -135,7 +145,7 @@ console.log('a request in a person\'s words (owner, 25.11: "Tesla 7000$" was sea
 console.log('anything unread stops it (exit 3)')
 for (const [label, over] of [['the market search', { gecko: () => ({ __status: 500 }) }], ['the batch check', { batch: () => ({ __status: 503 }) }], ['the issuer-listed search', { find: () => ({ __status: 503 }) }]]) {
   const r = await go({ query: 'Circle', ticker: label === 'the issuer-listed search' ? null : 'CRCL' }, over)
-  check(`${label} unreadable: exit 3, no quote`, r.code === 3 && !r.calls.some((c) => c.url.includes('/routes')), r.text)
+  check(`${label} unreadable: exit 3, no quote`, r.code === 3 && !sims(r).length && !r.calls.some((c) => c.url.includes('/routes')), r.text)
 }
 {
   const bad = await go({ query: '', ticker: 'CRCL' })

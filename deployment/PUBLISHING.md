@@ -278,6 +278,21 @@ told to send the same payment again, and that retry asks the chain (the USDC `Au
 else. Sales settled by CDP do not come from the settlement wallet, so the wallet's count on `/status` covers v1 only;
 the v2 ones are on x402scan.
 
+**The x402 Bazaar** (Coinbase's catalogue, 30.11). There is no form to fill in: CDP lists a route after a payment for
+it has settled through the facilitator, if that payment carries the route's `resource` and `extensions.bazaar`. The
+gates hand the module the route a payment was made on, and the module puts our own resource and Bazaar extension into
+the payment it sends to verify and settle (`discoveryPayload`). A buyer's echo is not trusted for either. Only a
+route that answers a stranger with 402 can be listed, which today is `/api/pass`. So after a release that carries the
+module, **one real paid v2 call to `https://proofofstock.com/api/pass` on Base mainnet** starts the listing. The owner
+makes that call; it takes up to 15 minutes to show. Before it, the free check needs no key:
+
+```sh
+curl -s -X POST https://api.cdp.coinbase.com/platform/v2/x402/validate -H 'content-type: application/json' \
+  -d '{"resource":"https://proofofstock.com/api/pass","method":"GET"}'
+```
+
+It should say `"valid":true`. A listing with no settlement for 30 days is removed.
+
 ## The Telegram bot
 
 `scripts/stocks/tg-bot.mjs`, run by `deployment/systemd/stp-tg-bot.service`. Send it a contract address and it answers

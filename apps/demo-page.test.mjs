@@ -1,7 +1,8 @@
 // apps/demo-page.test.mjs: /demo, the Demo Agent (owner, 25.11): it searches the market for a stock and lets Proof of
-// Stock tell the original from the fakes. The page must run the guard package's own examples (not copies), reach only
-// GeckoTerminal, KyberSwap and Base's RPC beyond this site, and only on this page, never ask a wallet for anything, draw
-// what the network says as text only, credit each verdict to Proof of Stock, and tell the run three ways.
+// Stock tell the original from the fakes. The page must run the guard package's own examples (not copies), take its quote
+// and dry run from this site's simulate_buy, reach only GeckoTerminal and KyberSwap beyond this site, and only on this
+// page, never ask a wallet for anything, dry-run only for the docs' own example address and say so, draw what the
+// network says as text only, credit each verdict to Proof of Stock, and tell the run three ways.
 //
 // Run: node apps/demo-page.test.mjs
 import fs from 'node:fs'
@@ -10,7 +11,7 @@ import path from 'node:path'
 import { createStocksWeb, SECURITY_HEADERS } from './stocks-web.mjs'
 import { demoPage, demoCsp, DEMO_HOSTS, DEMO_STOCKS, DEMO_AMOUNTS, VIEWS, STEPS } from './stocks-demo-page.mjs'
 import { TABS } from './stocks-nav.mjs'
-import { KYBER, BASE_RPC } from '../packages/proofofstock-guard/examples/agent-buy.mjs'
+import { KYBER } from '../packages/proofofstock-guard/examples/agent-buy.mjs'
 import { GECKO } from '../packages/proofofstock-guard/examples/agent-search.mjs'
 
 let passed = 0, failed = 0
@@ -45,11 +46,11 @@ console.log('the page itself')
   check('the script is a module, from this site', /<script type="module" src="demo\.js"><\/script>/.test(html))
 }
 
-console.log('the CSP: three more hosts, on this page only')
+console.log('the CSP: two more hosts, on this page only')
 {
   const base = directives(SECURITY_HEADERS['content-security-policy']), demo = directives(demoCsp(SECURITY_HEADERS['content-security-policy']))
-  check('the hosts are the examples\' own: GeckoTerminal\'s search, KyberSwap\'s aggregator and Base\'s RPC', DEMO_HOSTS.join() === [new URL(GECKO).origin, new URL(KYBER).origin, new URL(BASE_RPC).origin].join() && DEMO_HOSTS.every((h) => /^https:\/\/[a-z0-9.-]+$/.test(h)))
-  check('connect-src gains exactly those three', demo['connect-src'] === `'self' ${DEMO_HOSTS.join(' ')}`, demo['connect-src'])
+  check('the hosts are the examples\' own: GeckoTerminal\'s search and KyberSwap\'s aggregator (the swap built for a wallet)', DEMO_HOSTS.join() === [new URL(GECKO).origin, new URL(KYBER).origin].join() && DEMO_HOSTS.every((h) => /^https:\/\/[a-z0-9.-]+$/.test(h)))
+  check('connect-src gains exactly those two', demo['connect-src'] === `'self' ${DEMO_HOSTS.join(' ')}`, demo['connect-src'])
   check('...and every other directive is the site\'s, unchanged', Object.keys(base).every((k) => k === 'connect-src' || base[k] === demo[k]) && Object.keys(demo).length === Object.keys(base).length)
 }
 
@@ -85,10 +86,24 @@ console.log('the script: the examples themselves, text only, no wallet')
   // Owner, 25.11: the button opened KyberSwap on Ethereum for a wallet left there. The line stands outside the three
   // tellings, so every view shows it, and the button names the network too.
   check('the example still tells a person the trade is on Base (the terminal\'s button says it too)', /network: BASE_ONLY/.test(buy))
-  // Owner, 25.11: the button opens Aerodrome, while the quote is an aggregator's. The page says so, and gives the
-  // highest price to accept there, in plain words and in the trader's view.
-  check('the quote is named as the aggregator\'s, and the swap is capped at the issuer\'s price + 3%', /The market quote, from an aggregator/.test(js) && /at no more than \$\{usd\(e\.maxPrice\)\} per/.test(js) && /\['Price cap', /.test(js) && /maxPrice = ref \* \(1 \+ maxPremium\)/.test(buy))
-  for (const [step, file] of [['search', search], ['candidates', search], ['verdicts', search], ['pick', search], ['find', buy], ['guard_real', buy], ['passport', buy], ['quote', buy], ['link', buy], ['built', buy], ['stop', buy]]) {
+  // Owner, 25.11: the button opens Aerodrome, while the quote is not Aerodrome's own page. The page says whose it is, and
+  // gives the highest price to accept there, in plain words and in the trader's view.
+  // Owner, 30.11: the demo shows simulate_buy. The quote is Proof of Stock's answer, named by its source, never a price
+  // the page or the example worked out from an aggregator on its own.
+  check('the quote is simulate_buy\'s, named by its source, and the swap is capped at the issuer\'s price + 3%', /I ask Proof of Stock to simulate the buy\. Its live quote, from \$\{sourceName\(e\.source\)\}/.test(js) && /\['Quote source', sourceName\(/.test(js) && /\['Asked', 'Proof of Stock · simulate_buy'\]/.test(js) && /at no more than \$\{usd\(e\.maxPrice\)\} per/.test(js) && /\['Price cap', /.test(js) && /maxPrice = ref \* \(1 \+ maxPremium\)/.test(buy) && /`\$\{endpoint\}\/api\/simulate`/.test(buy) && !/routeSummary|amountOut|aggregator-api/.test(js))
+  // simulate_buy dry-runs a swap only for a wallet, and the page has none: it asks for the example address the route's own
+  // docs use, never one made up, and says in every view that it is an example (task, 30.11: "do not make one up").
+  {
+    const docsWallet = (read('../docs/reference/http-api.md').match(/-X POST https:\/\/proofofstock\.com\/api\/simulate[\s\S]{0,200}?"wallet": "(0x[0-9a-fA-F]{40})"/) || [])[1]
+    check('the dry run is for the example address of /api/simulate\'s own docs, handed to the example as such', Boolean(docsWallet) && js.includes(`const EXAMPLE_WALLET = '${docsWallet}'`) && /dryRunWallet: EXAMPLE_WALLET,/.test(js) && /dryRunWallet, maxPremium/.test(search))
+    check('...said to be an example, nobody\'s wallet, in plain words and in the trader\'s view', /an example address \(\$\{short\(e\.wallet\)\}, the one in Proof of Stock's docs; nobody's wallet\)/.test(js) && /`\$\{short\(e\.wallet\)\}: example from the docs`/.test(js) && /dry run is for an example address from Proof of Stock\\'s docs/.test(read('./stocks-demo-page.mjs')))
+    check('...and a reader\'s own address, typed in the Developer view, takes its place', /dryWallet: from \|\| EXAMPLE_WALLET/.test(js) && /const wallet = from \|\| dryRunWallet \|\| null/.test(buy))
+  }
+  check('a dry run or a quote that cannot tell is drawn with its reason, not as a success', /it could not tell: \$\{why\(e\.reason\)\}/.test(js) && /could not quote \$\{usd\(e\.usd\)\} of it right now: \$\{why\(e\.reason \|\| e\.result\)\}/.test(js) && /e\.result === 'would_succeed' \? 'ok' : e\.result === 'would_revert' \? 'bad' : 'warn'/.test(js) && /build_unverified: /.test(js))
+  // Outside review, 30.11: a dry run that cannot confirm the swap ends the buy as unverified (exit 4), not as a pass.
+  check('an unverified buy (exit 4) is drawn as unverified, and the dry run\'s unknown is never called a pass', /e\.code === 4 \? 'Unverified' : 'Stopped'/.test(js) && /That is no answer, and not a pass: I give you the link, but I call nothing verified and build nothing\./.test(js) && /\['wallet_mismatch', 'revert_with_success', 'unexpected_result'\]|wallet_mismatch: .*revert_with_success: .*unexpected_result: /s.test(js) && /return \{ \.\.\.stop\(4, 'unverified'/.test(buy))
+  check('the token\'s own transfer rules are shown when simulate_buy reads them', /const rulesRow = \(t\) => \(t && t\.state \? \['Transfer rules'/.test(js) && (js.match(/rulesRow\(e\.transfers\)/g) || []).length === 3)
+  for (const [step, file] of [['search', search], ['candidates', search], ['verdicts', search], ['pick', search], ['find', buy], ['guard_real', buy], ['passport', buy], ['quote', buy], ['no_quote', buy], ['dry_run', buy], ['link', buy], ['built', buy], ['stop', buy]]) {
     check(`it draws the examples' ${step} step`, new RegExp(`\\b${step}: \\(e\\) =>`).test(js) && file.includes(`step('${step}'`))
   }
 }

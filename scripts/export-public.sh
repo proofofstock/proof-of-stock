@@ -53,7 +53,8 @@ done
 rm -f "$DEST/scripts/public-deny.txt"
 
 # CI: the private repository runs on our own runner. A public repository must not: anyone's pull request would run
-# its code on our machine. The public copy runs on GitHub's hosted runners, read-only token, no secrets.
+# its code on our machine. The public copy runs on GitHub's hosted runners, read-only token, no secrets. There each
+# job gets its own machine, so the tests and both lock shards run side by side.
 mkdir -p "$DEST/.github/workflows"
 cat > "$DEST/.github/workflows/ci.yml" <<'YML'
 name: CI
@@ -79,7 +80,23 @@ jobs:
           node-version: 22
       - run: npm ci --no-audit --no-fund
       - run: npm test
-      - run: npm run locks
+  locks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1/2', '2/2']
+    name: locks ${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - run: npm run locks -- --shard ${{ matrix.shard }}
 YML
 
 # Dependabot: in the public copy only. Its pull requests there run on GitHub's hosted runners with no secrets; in the

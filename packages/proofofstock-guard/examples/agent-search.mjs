@@ -5,8 +5,9 @@
 //   1. search a public DEX index (GeckoTerminal, no key) for tokens on Base whose symbol or name claims the stock;
 //   2. ask the guard about every one of them in one batch: impostor, not on the issuer's list, or the issuer's own;
 //   3. take the one the issuer lists (else the address the guard names instead, else the issuer-listed search);
-//   4. hand it to examples/agent-buy.mjs, which checks it once more, reads its passport, holds a live KyberSwap quote
-//      to the issuer's price and ends with a link or an unsigned swap.
+//   4. hand it to examples/agent-buy.mjs, which checks it once more, reads its passport, asks Proof of Stock's
+//      simulate_buy for a live quote held to the issuer's price (and, with a wallet, a dry run of the swap), and ends
+//      with a link or an unsigned swap.
 //
 // ⚠ IT NEVER SIGNS AND NEVER SENDS, like agent-buy.mjs, whose money path it reuses unchanged.
 // ⚠ "NOT ON THE ISSUER'S LIST" IS NOT "FAKE". Another issuer's genuine token (Dinari, for one) is not on Coinbase's list
@@ -132,10 +133,11 @@ export async function searchCandidates ({ ticker, name }, { fetchImpl = globalTh
  * @param {string} [o.ticker]       the ticker, when the caller already knows it (the page's buttons do); else it is
  *                                  read from the issuer-listed search
  * @param {number} [o.usd]          how much to quote when the request names no amount (default 20)
- * @param {string} [o.from]         the user's wallet: build the unsigned swap for it
+ * @param {string} [o.from]         the user's wallet: dry-run the swap for it and build the unsigned swap for it
+ * @param {string} [o.dryRunWallet] without `from`: a public address to dry-run the swap for only (agent-buy.mjs)
  * @param {function} [o.onStep]     called with { step, ... } at each step, this file's and agent-buy.mjs's
  */
-export async function searchFlow ({ query, ticker = null, usd = 20, from = null, maxPremium = 0.03, fetchImpl = globalThis.fetch, print = console.log, endpoint = DEFAULT_ENDPOINT, onStep = null } = {}) {
+export async function searchFlow ({ query, ticker = null, usd = 20, from = null, dryRunWallet = null, maxPremium = 0.03, fetchImpl = globalThis.fetch, print = console.log, endpoint = DEFAULT_ENDPOINT, onStep = null } = {}) {
   const say = (who, s) => print(`${who.padEnd(6)} ${s}`)
   const step = (name, o = {}) => { try { if (onStep) onStep({ step: name, ...o }) } catch (_) {} }
   const stop = (code, outcome, why) => { say('agent', why); step('stop', { code, outcome, why }); return { code, outcome } }
@@ -186,7 +188,7 @@ export async function searchFlow ({ query, ticker = null, usd = 20, from = null,
   say('agent', picked ? `The issuer's own ${ticker} is ${picked.address}. Buying that one only.` : `The search did not turn up the issuer's own ${ticker}; asking the issuer-listed search.`)
 
   // 4. The buy: agent-buy.mjs, handed the original (or nothing: then it looks the ticker up itself).
-  return buyFlow({ request: `buy $${Number(usd)} of ${ticker} on Base`, handed: picked ? picked.address : null, from, maxPremium, fetchImpl, print, endpoint, onStep })
+  return buyFlow({ request: `buy $${Number(usd)} of ${ticker} on Base`, handed: picked ? picked.address : null, from, dryRunWallet, maxPremium, fetchImpl, print, endpoint, onStep })
 }
 
 const isMain = globalThis.process?.argv?.[1] && import.meta.url === new URL('file://' + process.argv[1].replace(/\\/g, '/').replace(/^(?=[A-Za-z]:)/, '/')).href

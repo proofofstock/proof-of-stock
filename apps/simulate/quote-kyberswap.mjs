@@ -12,6 +12,9 @@
 // ⚠ IT NEVER SIGNS AND NEVER SENDS. `build` asks for calldata for the dry run; nothing here holds a key.
 
 import { keccak256 } from '../../evm/core/stocks/evm-tx.mjs'
+import { UNISWAP_V4_POOL_MANAGER } from '../../evm/core/stocks/b20.mjs'
+import { BASE_DESCRIPTOR } from '../../evm/chains/base/descriptor.mjs'
+import { ROBINHOOD_DESCRIPTOR } from '../../evm/chains/robinhood/descriptor.mjs'
 
 export const KYBER_API = 'https://aggregator-api.kyberswap.com'
 export const KYBER_CLIENT_ID = 'proofofstock-server'
@@ -148,6 +151,72 @@ export async function kyberQuote ({ fetchImpl, chain, tokenIn, tokenOut, amountI
   }
 }
 
+// ── What each quoted pool must leave in the executor data ─────────────────────────────────────────────────────────
+// A pool with an address is named by it. A Uniswap v4 pool has no address: the route names it by its id, and the
+// executor carries its PoolKey instead (read 30.11 against live builds on both chains). The id is keccak256 of the
+// ABI-encoded key, so the key KyberSwap sends with the hop is held to the id first, and then found in the executor.
+// A Fermi hop names its settlement contract in a composite id. Any other pool (a market maker's quote, an id we cannot
+// recompute) has nothing to hold the build to, and its build stays `build_unverified`.
+
+/** The v4 PoolManager each chain's v4 hops go through. Robinhood Chain's as KyberSwap's own routes name it (30.11). */
+export const V4_POOL_MANAGERS = Object.freeze({ base: UNISWAP_V4_POOL_MANAGER.toLowerCase(), robinhood: '0x8366a39cc670b4001a1121b8f6a443a643e40951' })
+/** The wrapped native token a route names where a v4 pool holds native ETH (currency 0x0), per chain (the descriptors). */
+export const WRAPPED_NATIVE = Object.freeze({ base: BASE_DESCRIPTOR.wrappedNative.toLowerCase(), robinhood: ROBINHOOD_DESCRIPTOR.wrappedNative.toLowerCase() })
+/** Fermi's settlement contract per chain, as every Fermi hop on Base named it (30.11). A chain without one has none. */
+export const FERMI_SETTLEMENT = Object.freeze({ base: '0xe2e3f51dd6b30b665fbe857e5a9abd12280fd0cf' })
+const word = (hex) => hex.padStart(64, '0')
+const ZERO_ADDRESS = '0x' + '0'.repeat(40)
+/** A v4 pool's currency for a hop's token: the token itself, or native ETH (0x0) where the route names the wrapped one. */
+const currencyOf = (pxToken, hopToken, chain) => (pxToken === hopToken || (pxToken === ZERO_ADDRESS && hopToken === WRAPPED_NATIVE[chain]) ? pxToken : null)
+const isInt = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi
+
+/** A v4 pool's id from its key: keccak256(abi.encode(currency0, currency1, fee, tickSpacing, hooks)), 0x-hex. */
+export function v4PoolId ({ currency0, currency1, fee, tickSpacing, hooks }) {
+  const ts = BigInt.asUintN(256, BigInt(tickSpacing)).toString(16)
+  const hex = word(low(currency0).slice(2)) + word(low(currency1).slice(2)) + word(fee.toString(16)) + word(ts) + word(low(hooks).slice(2))
+  return '0x' + keccak256(Buffer.from(hex, 'hex')).toString('hex')
+}
+
+/**
+ * What one hop's pool must leave in the executor data for the build to be the route quoted: hex strings (no 0x) that
+ * must all appear there, or a pattern that must match it, or null when the hop names its pool in a way no build can be
+ * held to.
+ */
+export function poolEvidence (s, chain) {
+  const pool = low(s && s.pool), tIn = low(s && s.tokenIn), tOut = low(s && s.tokenOut)
+  if (ADDRESS.test(pool)) return [pool.slice(2)]
+  const ex = String((s && s.exchange) || '')
+  const px = s && s.poolExtra && typeof s.poolExtra === 'object' ? s.poolExtra : null
+  if (/^0x[0-9a-f]{64}$/.test(pool) && /^uniswap-v4/.test(ex) && px) {
+    const manager = V4_POOL_MANAGERS[chain]
+    const hooks = low(px.hookAddress)
+    if (!manager || low(px.manager) !== manager || !ADDRESS.test(hooks) || !isInt(px.fee, 0, 0xffffff) || !isInt(px.tickSpacing, 1, 0x7fff)) return null
+    if (!ADDRESS.test(tIn) || !ADDRESS.test(tOut) || tIn === tOut) return null
+    const cIn = currencyOf(low(px.tokenIn), tIn, chain), cOut = currencyOf(low(px.tokenOut), tOut, chain)
+    if (!cIn || !cOut || cIn === cOut) return null
+    const [currency0, currency1] = cIn < cOut ? [cIn, cOut] : [cOut, cIn]
+    if (v4PoolId({ currency0, currency1, fee: px.fee, tickSpacing: px.tickSpacing, hooks }) !== pool) return null
+    // The manager it is called on, and the key as v4's own swap encodes it, in one piece: the input currency, four
+    // words (amount and offsets), then the path key: the output currency, fee, tick spacing, hooks. Every live v4
+    // build read on both chains (30.11) carried it so; a key scattered across the data is not this pool.
+    const key = word(cIn.slice(2)) + '(?:[0-9a-f]{64}){4}' + word(cOut.slice(2)) + word(px.fee.toString(16)) + word(px.tickSpacing.toString(16)) + word(hooks.slice(2))
+    return [manager.slice(2), new RegExp(key)]
+  }
+  // A Fermi hop: "settlement_tokenOut_tokenIn" (as every live Fermi hop on Base named it, 30.11), the settlement
+  // contract pinned for the chain, and both tokens of the pair carried in the executor data with it.
+  const m = /^(0x[0-9a-f]{40})_(0x[0-9a-f]{40})_(0x[0-9a-f]{40})$/.exec(pool)
+  const fermi = FERMI_SETTLEMENT[chain]
+  if (m && ex === 'fermi' && fermi && m[1] === fermi && px && low(px.fS) === fermi && m[2] === tOut && m[3] === tIn) return [fermi.slice(2), tIn.slice(2), tOut.slice(2)]
+  return null
+}
+
+/** The evidence of every distinct pool of a quoted route, in route order; an entry is null where a pool has none. */
+export function routeEvidence (rs, chain) {
+  const seen = new Map()
+  for (const s of (rs && Array.isArray(rs.route) ? rs.route : []).flat()) if (s && !seen.has(low(s.pool))) seen.set(low(s.pool), poolEvidence(s, chain))
+  return [...seen.values()]
+}
+
 // ── The built swap, decoded ───────────────────────────────────────────────────────────────────────────────────────
 // KyberSwap's MetaAggregationRouterV2 takes a SwapDescriptionV2 in either of its two entry points; both are decoded
 // here, strictly, and nothing else is run. Read from the router's verified source and checked 27.11 against a live
@@ -183,8 +252,8 @@ export function decodeKyberSwap (data) {
  * The swap KyberSwap builds for `wallet` from a quote's routeSummary, decoded and held to what was asked: { ok: true,
  * to, data, payTo, desc } or { ok: false, reason }. `build_unverified` is a call we cannot decode (another entry point);
  * `build_mismatch` one that sells another token, buys another, pays someone else or spends another amount; a build whose
- * input goes to a receiver outside the quoted route's pools (`routePools`) is `build_unverified` too. Neither is
- * run. The router it names is checked against the allowlist by the simulator.
+ * input goes to a receiver outside the quoted route's pools (`routePools`), or whose executor data does not carry
+ * every pool of the quoted `routeSummary` (routeEvidence), is `build_unverified` too. Neither is run. The router it names is checked against the allowlist by the simulator.
  */
 export async function kyberBuild ({ fetchImpl, chain, routeSummary, wallet, slippageBps, tokenIn, tokenOut, amountIn, deadline = null, routePools = null }) {
   const p = CHAIN_PATH[chain]
@@ -204,13 +273,15 @@ export async function kyberBuild ({ fetchImpl, chain, routeSummary, wallet, slip
   if (desc.srcToken !== low(tokenIn) || desc.dstToken !== low(tokenOut) || !paysWallet || desc.amount !== String(amountIn) || partialFill || !(BigInt(desc.minReturnAmount) > 0n)) return { ok: false, reason: 'build_mismatch', to: low(tx.routerAddress) }
   if (desc.entry === 'swap' && !(BigInt(desc.executorBytes) > 0n)) return { ok: false, reason: 'build_unverified', to: low(tx.routerAddress) }
   // The swap built must be the route quoted (v2.3). Its input goes only to a pool of that route or to the executor the
-  // same call names (a live build sends it to the executor, 28.11), and every pool of the quoted route is named in the
-  // executor's own data, where the path it runs is written. A build that sends the input elsewhere, or whose path does
-  // not name the quoted pools, is not run. (Read 28.11 against live builds on Base: each named its route's pools there.)
+  // same call names (a live build sends it to the executor, 28.11), and every pool of the quoted route leaves its
+  // evidence in the executor's own data, where the path it runs is written: its address, or a v4 pool's key held to its
+  // id (poolEvidence). A build that sends the input elsewhere, or whose path does not carry the quoted pools, is not
+  // run. (Read 28.11 and 30.11 against live builds on both chains.)
   const pools = [...new Set((Array.isArray(routePools) ? routePools : []).map(low))]
   const exe = String(desc.executorData || '')
   const receiversOk = desc.srcReceivers.length > 0 && desc.srcReceivers.every((r) => pools.includes(low(r)) || low(r) === low(desc.callTarget))
-  const pathOk = pools.length > 0 && pools.every((p) => /^0x([0-9a-f]{40}|[0-9a-f]{64})$/.test(p) && exe.includes(p.slice(2)))
+  const evidence = routeEvidence(routeSummary, chain)
+  const pathOk = pools.length > 0 && evidence.length > 0 && evidence.every((e) => Array.isArray(e) && e.length > 0 && e.every((x) => (typeof x === 'string' ? exe.includes(x) : x.test(exe))))
   if (!receiversOk || !pathOk) return { ok: false, reason: 'build_unverified', to: low(tx.routerAddress) }
   return { ok: true, to: low(tx.routerAddress), data: String(tx.data).toLowerCase(), payTo: desc.srcReceivers[0] || null, desc, deadline: Number.isFinite(deadline) ? deadline : null }
 }

@@ -1,7 +1,7 @@
 {
   "name": "@proofofstock/guard",
   "version": "0.4.0",
-  "description": "Pre-trade check for agents buying tokenized stocks on Base and Robinhood Chain: is this exact contract on the issuer's own registry?",
+  "description": "Proof before your agent buys a tokenized stock: a pre-trade check that this exact contract is on the issuer's own registry. Base and Robinhood Chain.",
   "license": "MIT",
   "repository": {
     "type": "git",

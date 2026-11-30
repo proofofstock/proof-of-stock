@@ -15,6 +15,7 @@ import { SELECTORS as AERO, impactVsMid } from './simulate/quote-aerodrome.mjs'
 import { STABLES, mapKey, allowanceKey, simulateSwap } from './simulate/sim-evm.mjs'
 import { world, T, X, OTHER, W, POOL, POOL2, D, REVERT, HIGH, OTHER_ROUTER, w, strip } from './simulate/fake-world.mjs'
 import { KYBER_ROUTER } from '../packages/proofofstock-guard/examples/agent-buy.mjs'
+import { V4_POOL_MANAGERS, WRAPPED_NATIVE, FERMI_SETTLEMENT, v4PoolId, poolEvidence } from './simulate/quote-kyberswap.mjs'
 import { createB20Chain } from './simulate/fake-b20.mjs'
 import { createB20Reader } from './b20-reader.mjs'
 import { transfersOf, ORDINARY_WALLET, UNISWAP_V4_POOL_MANAGER } from '../evm/core/stocks/b20.mjs'
@@ -403,6 +404,83 @@ console.log('Base: the primary is the fit quote (v2.3, §3.4)')
   check('a build whose input goes to a pool outside the quoted route: build_unverified, never would_succeed', elsewhereBuild.body.simulation.result === 'unknown' && elsewhereBuild.body.simulation.reason === 'build_unverified', JSON.stringify(elsewhereBuild.body.simulation))
   const baseElse = await run(world('base', { quotes: { 1: REVERT, 10: 10000n, 50: REVERT }, sellOut: 30000n, kyberOut: kyberFair, kyberPool: ELSE, buildPools: [POOL] }), { wallet: W })
   check('...on Base too, with KyberSwap the primary: a build whose path names Aerodrome\'s pool instead of the route\'s is build_unverified', baseElse.body.quote.source === 'kyberswap' && baseElse.body.simulation.reason === 'build_unverified', JSON.stringify(baseElse.body.simulation))
+  // A Uniswap v4 hop has no pool address: the route names the pool by its id and sends its key with the hop; the build
+  // carries the key, not the id, as v4's own swap encodes it: the input currency, four words, then the output currency,
+  // fee, tick spacing and hooks (read 30.11 against live builds). The key is held to the id, then found in one piece.
+  const PM = V4_POOL_MANAGERS.robinhood, HOOKS = '0x' + '0'.repeat(40), ZERO = '0x' + '0'.repeat(40)
+  const SRH = STABLES.robinhood.address.toLowerCase(), TL = T.toLowerCase()
+  const [c0, c1] = [SRH, TL].sort()
+  check('a v4 pool id is keccak256 of its ABI-encoded key (a pool read on Robinhood Chain, 30.11)', v4PoolId({ currency0: '0x5fc5360d0400a0fd4f2af552add042d716f1d168', currency1: '0xd95b44124e475743a7589e68f3d74008a5536d44', fee: 10000, tickSpacing: 100, hooks: HOOKS }) === '0x5d0434f1dcf45ff9450c1a63b5c9e088f90cfebf483458164e81be6fb96e2b2a')
+  const V4ID = v4PoolId({ currency0: c0, currency1: c1, fee: 3000, tickSpacing: 60, hooks: HOOKS })
+  const hop = (pool, exchange, poolExtra) => ({ rs, sell }) => ({ status: 200, body: { code: 0, data: { routeSummary: sell ? rs : { ...rs, route: [[{ ...rs.route[0][0], pool, exchange, poolExtra }]] } } } })
+  const v4hop = (over = {}) => hop(V4ID, 'uniswap-v4', { tokenIn: SRH, tokenOut: T, fee: 3000, tickSpacing: 60, hookAddress: HOOKS, manager: PM, ...over })
+  // The key as a live build lays it out: the input currency, four words (amount and offsets), the path key.
+  const keyAt = (cIn, cOut, fee = 3000, ts = 60, hooks = 0) => [cIn, 1, 2, 3, 4, cOut, fee, ts, hooks]
+  // The build's input goes to the executor (the call target), as a live one does; its data carries the key's words.
+  const v4run = (kyber, buildPools, chain = 'robinhood', o = {}) => run(world(chain, { kyber, buildPools, buildPatch: { srcReceivers: [POOL] }, ...o }), { ...(chain === 'robinhood' ? { chain } : {}), wallet: W })
+  const v4ok = await v4run(v4hop(), [PM, ...keyAt(SRH, TL)])
+  check('a v4 hop whose key hashes to its id, carried in one piece in the executor data: the build is run and answers', v4ok.body.simulation.result === 'would_succeed', JSON.stringify(v4ok.body.simulation))
+  for (const [what, pools] of [
+    ['another fee tier', [PM, ...keyAt(SRH, TL, 500)]],
+    ['another tick spacing', [PM, ...keyAt(SRH, TL, 3000, 10)]],
+    ['other hooks', [PM, ...keyAt(SRH, TL, 3000, 60, OTHER)]],
+    ['another output currency', [PM, ...keyAt(SRH, OTHER)]],
+    ['another input currency', [PM, SRH, ...keyAt(OTHER, TL)]],
+    ['the key scattered: the input currency elsewhere, the path key of a pool from another token', [PM, SRH, 9, ...keyAt(OTHER, TL)]],
+    ['no PoolManager', keyAt(SRH, TL)],
+  ]) {
+    const r = await v4run(v4hop(), pools)
+    check(`...a build whose executor carries ${what}: build_unverified`, r.body.simulation.reason === 'build_unverified', JSON.stringify(r.body.simulation))
+  }
+  const v4lie = await v4run(v4hop({ fee: 500 }), [PM, ...keyAt(SRH, TL, 500)])
+  check('...a key sent with the hop that does not hash to the quoted id: build_unverified, whatever the build carries', v4lie.body.simulation.reason === 'build_unverified', JSON.stringify(v4lie.body.simulation))
+  const v4pm = await v4run(v4hop({ manager: OTHER }), [OTHER, PM, ...keyAt(SRH, TL)])
+  check('...a v4 hop on a PoolManager that is not the chain\'s: build_unverified', v4pm.body.simulation.reason === 'build_unverified', JSON.stringify(v4pm.body.simulation))
+  // A pool of another pair, consistent in itself (its key hashes to its id, the build carries it), on a hop that says
+  // it sells the stable: not the hop's pool.
+  const OTHER_ID = v4PoolId({ currency0: [OTHER.toLowerCase(), TL].sort()[0], currency1: [OTHER.toLowerCase(), TL].sort()[1], fee: 3000, tickSpacing: 60, hooks: HOOKS })
+  const v4tok = await v4run(hop(OTHER_ID, 'uniswap-v4', { tokenIn: OTHER, tokenOut: T, fee: 3000, tickSpacing: 60, hookAddress: HOOKS, manager: PM }), [PM, ...keyAt(OTHER.toLowerCase(), TL)])
+  check('...a key whose token is not the hop\'s: build_unverified',v4tok.body.simulation.reason === 'build_unverified', JSON.stringify(v4tok.body.simulation))
+  check('...and an id with no key, or a key outside its ranges, has no evidence', poolEvidence({ pool: V4ID, tokenIn: c0, tokenOut: c1, exchange: 'uniswap-v4' }, 'robinhood') === null &&
+    poolEvidence({ pool: V4ID, tokenIn: SRH, tokenOut: TL, exchange: 'uniswap-v4', poolExtra: { tokenIn: SRH, tokenOut: TL, fee: 3000, tickSpacing: 0, hookAddress: HOOKS, manager: PM } }, 'robinhood') === null &&
+    poolEvidence({ pool: V4ID, tokenIn: SRH, tokenOut: TL, exchange: 'uniswap-v4', poolExtra: { tokenIn: SRH, tokenOut: TL, fee: 3000, tickSpacing: 60, hookAddress: 'none', manager: PM } }, 'robinhood') === null &&
+    poolEvidence({ pool: V4ID, tokenIn: SRH, tokenOut: TL, exchange: 'uniswap-v4', poolExtra: { tokenIn: SRH, tokenOut: TL, fee: 3000, tickSpacing: 60, hookAddress: HOOKS, manager: PM } }, 'solana') === null &&
+    poolEvidence({ pool: V4ID, tokenIn: SRH, tokenOut: TL, exchange: 'ekubo-v3', poolExtra: { tokenIn: SRH, tokenOut: TL, fee: 3000, tickSpacing: 60, hookAddress: HOOKS, manager: PM } }, 'robinhood') === null)
+  // Two hops: the stable to wrapped ETH through a pool with an address, then a v4 pool that holds native ETH (currency
+  // 0x0) while the route names the wrapped token, as KyberSwap's routes on Robinhood Chain do (30.11).
+  const WN = WRAPPED_NATIVE.robinhood
+  const V4N = v4PoolId({ currency0: ZERO, currency1: TL, fee: 3000, tickSpacing: 60, hooks: HOOKS })
+  const twoHop = (mid, pxIn) => ({ rs, sell }) => ({ status: 200, body: { code: 0, data: { routeSummary: sell ? rs : { ...rs, route: [[
+    { pool: POOL2, tokenIn: rs.tokenIn, tokenOut: mid, exchange: 'uniswap-v3', swapAmount: rs.amountIn, amountOut: '1000' },
+    { pool: V4N, tokenIn: mid, tokenOut: rs.tokenOut, exchange: 'uniswap-v4', swapAmount: '1000', amountOut: rs.amountOut, poolExtra: { tokenIn: pxIn, tokenOut: rs.tokenOut, fee: 3000, tickSpacing: 60, hookAddress: HOOKS, manager: PM } }]] } } } })
+  const nat = await v4run(twoHop(WN, ZERO), [POOL2, PM, ...keyAt(ZERO, TL)])
+  check('a route through an address pool and a native-ETH v4 pool, both carried: the build is run', nat.body.simulation.result === 'would_succeed', JSON.stringify(nat.body.simulation))
+  const natMiss = await v4run(twoHop(WN, ZERO), [PM, ...keyAt(ZERO, TL)])
+  check('...the same build without the first pool: build_unverified (every pool of the route is held)', natMiss.body.simulation.reason === 'build_unverified', JSON.stringify(natMiss.body.simulation))
+  const natElse = await v4run(twoHop(OTHER, ZERO), [POOL2, PM, ...keyAt(ZERO, TL)])
+  check('...native ETH in the key where the route names another token than the wrapped one: build_unverified', natElse.body.simulation.reason === 'build_unverified', JSON.stringify(natElse.body.simulation))
+  // A Fermi hop names its settlement contract in a composite id; that contract is pinned per chain (Base's only).
+  const FB = FERMI_SETTLEMENT.base
+  const fermi = (head, fS) => ({ rs, sell }) => hop(`${head}_${rs.tokenOut}_${rs.tokenIn}`.toLowerCase(), 'fermi', { fS })({ rs, sell })
+  const baseKy = { quotes: { 1: REVERT, 10: 10000n, 50: REVERT }, sellOut: 30000n, kyberOut: kyberFair }
+  const SB = STABLES.base.address.toLowerCase()
+  const fOk = await v4run(fermi(FB, FB), [FB, SB], 'base', baseKy)
+  check('a Fermi hop on Base through its pinned settlement contract, carried in the executor data: the build is run', fOk.body.quote.source === 'kyberswap' && fOk.body.simulation.result === 'would_succeed', JSON.stringify([fOk.body.quote.source, fOk.body.simulation]))
+  const fPair = await v4run(fermi(FB, FB), [FB], 'base', baseKy)
+  check('...a Fermi build that does not carry the input token of the pair: build_unverified', fPair.body.simulation.reason === 'build_unverified', JSON.stringify(fPair.body.simulation))
+  const fElse = await v4run(fermi(OTHER, OTHER), [OTHER, SB], 'base', baseKy)
+  check('...a Fermi hop through any other contract, however consistent: build_unverified', fElse.body.simulation.reason === 'build_unverified', JSON.stringify(fElse.body.simulation))
+  const fRh = await v4run(fermi(FB, FB), [FB, SRH])
+  check('...a Fermi hop on Robinhood Chain, where none is pinned: build_unverified', fRh.body.simulation.reason === 'build_unverified', JSON.stringify(fRh.body.simulation))
+  check('...and a Fermi id whose tokens are not the hop\'s has no evidence', poolEvidence({ pool: `${FB}_${OTHER}_${SRH}`, tokenIn: SRH, tokenOut: TL, exchange: 'fermi', poolExtra: { fS: FB } }, 'base') === null)
+  // Live shapes read 30.11: a Fermi hop on Base, and a v4 hop on Base through Uniswap's PoolManager.
+  const liveFermi = { pool: '0xe2e3f51dd6b30b665fbe857e5a9abd12280fd0cf_0xb200000000000000000000000d3176ee4af1102d_0x833589fcd6edb6e08f4c7c32d4f71b54bda02913', tokenIn: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913', tokenOut: '0xb200000000000000000000000d3176ee4af1102d', exchange: 'fermi', poolExtra: { fS: '0xe2e3f51dd6b30b665fbe857e5a9abd12280fd0cf' } }
+  check('a live Fermi hop on Base has evidence: its settlement contract and both tokens', JSON.stringify(poolEvidence(liveFermi, 'base')) === JSON.stringify(['e2e3f51dd6b30b665fbe857e5a9abd12280fd0cf', '833589fcd6edb6e08f4c7c32d4f71b54bda02913', 'b200000000000000000000000d3176ee4af1102d']))
+  const SBL = STABLES.base.address.toLowerCase(), baseId = v4PoolId({ currency0: [SBL, TL].sort()[0], currency1: [SBL, TL].sort()[1], fee: 3000, tickSpacing: 60, hooks: HOOKS })
+  const baseV4 = poolEvidence({ pool: baseId, tokenIn: SBL, tokenOut: TL, exchange: 'uniswap-v4', poolExtra: { tokenIn: SBL, tokenOut: TL, fee: 3000, tickSpacing: 60, hookAddress: HOOKS, manager: UNISWAP_V4_POOL_MANAGER } }, 'base')
+  check('a v4 hop on Base through the Uniswap PoolManager has evidence, the manager in lower case', Array.isArray(baseV4) && baseV4[0] === UNISWAP_V4_POOL_MANAGER.toLowerCase().slice(2))
+  const pmm = await v4run(({ rs, sell }) => hop(`pmm_19_${rs.tokenOut}_${rs.tokenIn}`.toLowerCase(), 'pmm-19', { approvalAddress: '' })({ rs, sell }), [POOL])
+  check('a market maker\'s quote (no pool to hold the build to): build_unverified, never run', pmm.body.simulation.result === 'unknown' && pmm.body.simulation.reason === 'build_unverified', JSON.stringify(pmm.body.simulation))
   // The quote and the pool's mid at one canonical block hash; a block displaced between them is read again once.
   const pinned = (wd) => wd.requests.filter((q) => q.kind === 'rpc' && q.method === 'eth_call' && String(q.params[0].to).toLowerCase() === '0xca11bde05977b3631167028862be2a173976ca11' && (strip(q.params[0].data).includes(AERO.quoteExactInputSingle) || strip(q.params[0].data).includes(AERO.slot0))).map((q) => q.params[1])
   const oneW = world('base')

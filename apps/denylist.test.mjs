@@ -32,6 +32,26 @@ console.log('the builder')
   check('a stranger\'s symbol on an entry is a problem', denylistProblems({ ...d, entries: [{ ...d.entries[0], symbol: 'x' }] }).length > 0)
 }
 
+console.log('what an entry imitates')
+{
+  // A Robinhood-suffix name that matches no listed token: the flag has no symbol, ticker or contract to name.
+  const items = [
+    { address: a(5), kind: 'issuer_name_suffix', ticker: null, registry_symbol: null, registry_address: null, first_seen_at: '2026-11-20T00:00:00Z' },
+    { address: a(6), kind: 'issuer_name_suffix', ticker: 'TSLA', registry_symbol: 'TSLA', registry_address: LISTED, first_seen_at: '2026-11-21T00:00:00Z' },
+    { address: a(7), kind: 'registry_symbol', ticker: 'NVDA', registry_symbol: 'NVDAc', registry_address: '0x' + 'dd'.repeat(20), first_seen_at: '2026-11-22T00:00:00Z' },
+    { address: a(8), kind: 'issuer_name_suffix', first_seen_at: '2026-11-23T00:00:00Z' },
+  ]
+  // The list locks hold a7's original: no trusted contract to name.
+  const d = buildDenylist({ origin: 'https://proofofstock.com', at: '2026-11-27T12:00:00Z', chains: [{ chain: 'robinhood', chainId: 4663, generated_at: '2026-11-27T06:00:00Z', items, listedAddressOf: (x) => (x === LISTED ? x : null) }] })
+  const by = Object.fromEntries(d.entries.map((e) => [e.address, e]))
+  check('a naming flag that copies no listed token says imitates: null, not an object of nulls', by[a(5)].imitates === null && by[a(8)].imitates === null && by[a(5)].kind === 'issuer_name_suffix')
+  check('a naming flag that matched a listed token names it and its contract', by[a(6)].imitates?.symbol === 'TSLA' && by[a(6)].imitates.ticker === 'TSLA' && by[a(6)].imitates.issuer_address === LISTED)
+  check('a symbol whose contract the list locks hold keeps the symbol, issuer_address null', by[a(7)].imitates?.symbol === 'NVDAc' && by[a(7)].imitates.issuer_address === null)
+  check('such a list has no problems', denylistProblems(d).length === 0)
+  check('an imitates of three nulls is a problem', denylistProblems({ ...d, entries: [{ ...by[a(7)], imitates: { symbol: null, ticker: null, issuer_address: null } }] }).length > 0)
+  check('a missing imitates is a problem', denylistProblems({ ...d, entries: [(({ imitates, ...e }) => e)(by[a(7)])] }).length > 0)
+}
+
 console.log('the route')
 {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'denylist-'))

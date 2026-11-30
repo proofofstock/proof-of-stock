@@ -5,26 +5,36 @@
 //   2. guard.beforeBuy on the handed contract: a look-alike is refused;
 //   3. resolve the issuer's own contract (the guard's use_instead, else /api/find) and check THAT one with the guard;
 //   4. read its passport: minted, not paused, the issuer's reference price;
-//   5. ask a public DEX aggregator (KyberSwap, no key) for a USDC -> token quote, and refuse it unless the quote is for
-//      the very contract checked in step 3 and its price sits within maxPremium of the issuer's reference;
+//   5. ask Proof of Stock's simulate_buy (/api/simulate) what that amount gets right now: a live quote for that exact
+//      size (Aerodrome's own pools or KyberSwap, whichever is fit for it), held to the issuer's reference, and, with a
+//      wallet, a dry run of the swap simulate_buy constructs for that wallet, in a simulated block. The answer must be
+//      for the very contract, chain and amount asked; a price further than maxPremium from the reference (by the
+//      service's check or the agent's own), or a dry run that reverts, stops the buy;
 //   6. print an Aerodrome link with the checked contract filled in, for a person to swap in the browser, with the
-//      highest price to accept there (Aerodrome shows its own final price; the quote above is the aggregator's);
-//   7. with --from <address> only: build the unsigned swap for that wallet, through KyberSwap's router.
+//      highest price to accept there (Aerodrome shows its own final price);
+//   7. with --from <address> only, and only after a dry run that succeeded for that wallet: build the unsigned swap
+//      through KyberSwap's router (simulate_buy returns no transaction). That fresh route is held to the quote's
+//      minimum and to the reference again before it is built.
 //
-// ⚠ IT NEVER SIGNS AND NEVER SENDS. There is no key anywhere in this file. Step 6 prints a transaction for the user's own
-// wallet to review and sign; without --from the flow stops at the quote.
-// ⚠ IT FAILS CLOSED. Any step that cannot be read stops the buy (exit 3), the same as the guard does.
+// ⚠ IT NEVER SIGNS AND NEVER SENDS. There is no key anywhere in this file. Step 7 prints a transaction for the user's own
+// wallet to review and sign; without --from the flow stops at the quote. The dry run in step 5 is Proof of Stock's
+// eth_call and eth_simulateV1 for a public address: nothing is signed there either.
+// ⚠ IT FAILS CLOSED. Any step that cannot be read stops the buy (exit 3), the same as the guard does. A dry run that
+// cannot confirm the swap (unknown, missing, for another wallet, a result it does not know) is not a pass: the link is
+// still printed, but the buy ends as `unverified` (exit 4) and nothing is built.
+// ⚠ THE SERVICE'S WORDS ARE DATA. Reasons, results, sources and kinds are printed and handed on only as codes
+// (^[a-z0-9_]{1,40}$, `code`); anything else in them is dropped.
 //
 // Run (needs outbound HTTPS):
 //   node packages/proofofstock-guard/examples/agent-buy.mjs
 //   node packages/proofofstock-guard/examples/agent-buy.mjs "buy $20 of SNDK on Base" --handed 0x35b7...f703 [--from 0x...]
-// Exit: 0 quoted or built, 1 refused by a check, 2 bad input, 3 something could not be read.
+// Exit: 0 quoted or built, 1 refused by a check, 2 bad input, 3 something could not be read, 4 quoted but the dry run
+// could not confirm the swap (nothing built).
 
 import { createGuard, DEFAULT_ENDPOINT } from '../index.mjs'
 
 export const USDC_BASE = '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913'
 export const KYBER = 'https://aggregator-api.kyberswap.com/base/api/v1'
-export const BASE_RPC = 'https://mainnet.base.org'
 /** Base's chain id. Every contract here exists on Base only; a wallet on another network must not sign for them. */
 export const BASE_CHAIN_ID = 8453
 /** What a person is told beside the swap: the network, and when to stop (owner, 25.11: a wallet left on Ethereum took
@@ -33,8 +43,10 @@ export const BASE_ONLY = 'This trade is on Base: Aerodrome runs on Base, and the
 // KyberSwap's MetaAggregationRouterV2 on Base. A built swap to any other contract is refused: the aggregator chooses the
 // route, never where the user's USDC goes.
 export const KYBER_ROUTER = '0x6131b5fae19ea4f9d964eac0408e4408b66337b5'
-/** The slippage the built swap allows, in basis points: the least it may deliver is the quote less this. */
+/** The slippage the quote's minimum received and the built swap allow, in basis points. */
 export const SLIPPAGE_BPS = 50
+/** How long the agent waits for simulate_buy: the server answers within its own 20 s, the dry run included. */
+export const SIMULATE_TIMEOUT_MS = 25000
 
 /** The unsigned USDC approve the swap needs first: exactly `amount` (base units) to `spender`, never an unlimited one. */
 export function approveUsdc (spender, amount) {
@@ -54,6 +66,11 @@ export function swapLink (address) {
   return `https://aerodrome.finance/swap?from=${USDC_BASE}&to=${String(address).toLowerCase()}&chain0=${BASE_CHAIN_ID}&chain1=${BASE_CHAIN_ID}`
 }
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
+/** An enum-like field of a service's answer (a reason, a result, a source, a kind) as a code, or null: only lower-case
+ * letters, digits and _, so nothing else in it is ever printed or handed on as one. */
+export const code = (x) => (typeof x === 'string' && /^[a-z0-9_]{1,40}$/.test(x) ? x : null)
+/** A service's sentence for a person: one line, no control or direction characters, at most 160 characters. */
+const plainText = (x) => String(x).replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160)
 const CLIENT = { 'x-client-id': 'proofofstock-example', accept: 'application/json' }
 
 /** "buy $20 of SNDK on Base" -> { usd: 20, ticker: 'SNDK', chain: 'base' }, or null. */
@@ -70,27 +87,31 @@ export function parseRequest (text) {
  * @param {object} o
  * @param {string} o.request          the user's sentence
  * @param {string} [o.handed]         the contract the agent was handed, if any
- * @param {string} [o.from]           the user's wallet: build the unsigned swap for it
+ * @param {string} [o.from]           the user's wallet: dry-run the swap for it, and build the unsigned swap for it
+ * @param {string} [o.dryRunWallet]   without `from`: a public address to dry-run the swap for, and nothing else (no swap
+ *                                    is ever built for it). The page at /demo has no wallet: it passes the example
+ *                                    address of /api/simulate's own docs, and says so
  * @param {number} [o.maxPremium]     refuse a quote further than this from the issuer's reference (default 0.03)
  * @param {function} [o.onStep]       called with { step, ... } at each step, for a page that draws the flow (apps/stocks-web/demo.js);
  *                                    it only watches: what it returns or throws changes nothing in the flow
  */
-export async function buyFlow ({ request, handed = null, from = null, maxPremium = 0.03, fetchImpl = globalThis.fetch, print = console.log, endpoint = DEFAULT_ENDPOINT, onStep = null } = {}) {
+export async function buyFlow ({ request, handed = null, from = null, dryRunWallet = null, maxPremium = 0.03, fetchImpl = globalThis.fetch, print = console.log, endpoint = DEFAULT_ENDPOINT, onStep = null } = {}) {
   const say = (who, s) => print(`${who.padEnd(6)} ${s}`)
   const step = (name, o = {}) => { try { if (onStep) onStep({ step: name, ...o }) } catch (_) {} }
   const stop = (code, outcome, why) => { say('agent', why); step('stop', { code, outcome, why }); return { code, outcome } }
-  const getJson = async (url, init = {}) => {
+  const answer = async (url, init = {}, ms = 10000) => {
     try {
-      const r = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(10000) })
-      const body = await r.json().catch(() => null)
-      return r.status === 200 && body ? body : null
-    } catch (_) { return null }
+      const r = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(ms) })
+      return { status: r.status, body: await r.json().catch(() => null) }
+    } catch (_) { return { status: 0, body: null } }
   }
+  const getJson = async (url, init = {}) => { const a = await answer(url, init); return a.status === 200 && a.body ? a.body : null }
 
   // 1. The request.
   const ask = parseRequest(request)
   if (!ask) return stop(2, 'bad_input', 'I read requests of the form "buy $20 of SNDK on Base". Nothing bought.')
   if (from != null && !ADDRESS.test(from)) return stop(2, 'bad_input', '--from must be 0x followed by 40 hex characters. Nothing bought.')
+  if (dryRunWallet != null && !ADDRESS.test(dryRunWallet)) return stop(2, 'bad_input', 'the dry-run wallet must be 0x followed by 40 hex characters. Nothing bought.')
   if (handed != null && !ADDRESS.test(handed)) return stop(2, 'bad_input', 'the handed contract must be 0x followed by 40 hex characters. Nothing bought.')
   say('user', `buy $${ask.usd} of ${ask.ticker} on ${ask.chain}`)
   step('request', { ask })
@@ -139,34 +160,96 @@ export async function buyFlow ({ request, handed = null, from = null, maxPremium
 
   if (ask.chain !== 'base') return stop(0, 'checked', `This example quotes on Base only; ${symbol} on ${ask.chain} is checked and ready for your own venue.`)
 
-  // 5. The quote, held to the contract checked above and to the issuer's reference.
-  const amountIn = String(Math.round(ask.usd * 1e6))
-  const q = await getJson(`${KYBER}/routes?tokenIn=${USDC_BASE}&tokenOut=${address}&amountIn=${amountIn}`, { headers: CLIENT })
-  const rs = q && q.data && q.data.routeSummary
-  if (!rs) return stop(3, 'unavailable', 'No quote could be read, so I do not buy.')
-  if (String(rs.tokenOut).toLowerCase() !== address || String(rs.tokenIn).toLowerCase() !== USDC_BASE || String(rs.amountIn) !== amountIn) {
-    return stop(1, 'refused', 'The quote is not for the contract I checked. Nothing bought.')
+  // 5. simulate_buy: the quote for this exact amount, held to the contract checked above and to the issuer's reference,
+  // and with a wallet the dry run of that swap. A wallet goes in a POST body, never in a URL (the web server logs URLs).
+  const wallet = from || dryRunWallet || null
+  const args = { chain: ask.chain, token: address, usd: ask.usd, slippage_bps: SLIPPAGE_BPS, max_premium: maxPremium }
+  const viaPost = Boolean(wallet)
+  const sim = viaPost
+    ? await answer(`${endpoint}/api/simulate`, { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify({ ...args, wallet }) }, SIMULATE_TIMEOUT_MS)
+    : await answer(`${endpoint}/api/simulate?${new URLSearchParams(Object.entries(args).map(([k, v]) => [k, String(v)]))}`, { headers: { accept: 'application/json' } }, SIMULATE_TIMEOUT_MS)
+  const s = sim.body
+  if (sim.status === 429) return stop(3, 'unavailable', 'Proof of Stock\'s rate limit is used up for now (a simulation costs more than a check). Try again in a minute. Nothing bought.')
+  if (sim.status === 400 && s && typeof s.error === 'string') return stop(2, 'bad_input', `Proof of Stock would not simulate that: ${plainText(s.error)}. Nothing bought.`)
+  if (sim.status !== 200 || !s || !s.verdict || !s.quote) return stop(3, 'unavailable', 'The simulation could not be read, so I do not buy.')
+  // A refusal stops the buy whatever else the answer holds, and says the service's reason even with no address in it.
+  if (s.outcome === 'refused') return stop(1, 'refused', `Proof of Stock refused to quote ${symbol} (${code(s.verdict.reason) || 'no reason given'}). Nothing bought.`)
+  if (String(s.verdict.address || '').toLowerCase() !== address) return stop(1, 'refused', 'The simulation is not for the contract I checked. Nothing bought.')
+  if (s.chain !== ask.chain) return stop(1, 'refused', `The simulation is not for ${ask.chain}. Nothing bought.`)
+  if (!s.amount_in || Number(s.amount_in.usd) !== ask.usd) return stop(1, 'refused', `The simulation is not for the $${ask.usd} I asked about. Nothing bought.`)
+  const q = s.quote, transfers = s.context && s.context.transfers ? { state: code(s.context.transfers.state), reason: code(s.context.transfers.reason) } : null
+  const source = code(q.source)
+  // Both halves: an answer that is not `quoted`, and a quote that is not `ok`, each stop the buy on its own.
+  if (s.outcome !== 'quoted' || q.result !== 'ok') {
+    const result = code(q.result), reason = code(q.reason)
+    step('no_quote', { address, symbol, usd: ask.usd, outcome: code(s.outcome), result, reason, transfers, simulate: s })
+    return stop(3, 'unavailable', `No quote for $${ask.usd} of ${symbol} could be made right now (${reason || result || 'no reason given'}), so I do not buy.`)
   }
-  const dec = await getJson(BASE_RPC, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_call', params: [{ to: address, data: '0x313ce567' }, 'latest'] }) })
-  const decimals = dec && /^0x[0-9a-f]+$/i.test(String(dec.result)) ? Number(BigInt(dec.result)) : NaN
-  if (!Number.isInteger(decimals) || decimals > 36) return stop(3, 'unavailable', `${symbol}'s decimals could not be read from the chain, so I do not buy.`)
-  const tokens = Number(rs.amountOut) / 10 ** decimals
-  if (!(tokens > 0)) return stop(1, 'refused', 'The quote gives nothing for the money. Nothing bought.')
-  const price = ask.usd / tokens, premium = price / ref - 1
-  say('quote', `$${ask.usd} USDC -> ${tokens.toFixed(6)} ${symbol} at $${price.toFixed(2)}, ${(premium * 100).toFixed(2)}% from the issuer's reference.`)
-  step('quote', { address, symbol, usd: ask.usd, tokens, price, ref, premium, maxPremium, decimals, slippageBps: SLIPPAGE_BPS, routeSummary: rs })
-  if (Math.abs(premium) > maxPremium) return stop(1, 'refused', `That is more than ${(maxPremium * 100).toFixed(1)}% from the reference. Not buying at this price.`)
+  const tokens = Number(q.tokens_out), price = Number(q.effective_price_usd)
+  if (!(tokens > 0) || !(price > 0)) return stop(1, 'refused', 'The quote gives nothing for the money. Nothing bought.')
+  // The limit, held twice: Proof of Stock's own check of it must not say no, and the agent's arithmetic must say yes, on
+  // the service's premium and on the price it works out itself (the amount over the tokens) against the reference. Where
+  // the service declines to judge (a reference held from the last close, or of unknown age) the agent's check is the
+  // one that decides, as it always has; with no premium at all it stops.
+  const pm = s.premium || {}, check = s.premium_check || {}
+  const premium = Number.isFinite(pm.effective_premium) ? pm.effective_premium : null
+  const sref = Number(pm.reference_usd) > 0 ? Number(pm.reference_usd) : ref
+  const ownPremium = ask.usd / tokens / sref - 1
+  const ownWithin = premium != null && Math.abs(premium) <= maxPremium && Math.abs(ownPremium) <= maxPremium
+  const within = premium == null ? null : check.within !== false && ownWithin
+  say('quote', `$${ask.usd} USDC -> ${tokens.toFixed(6)} ${symbol} at $${price.toFixed(2)} (${source || 'source not named'}), ${premium == null ? 'with no premium over the reference' : `${(premium * 100).toFixed(2)}% from the issuer's reference`}.`)
+  step('quote', { address, symbol, usd: ask.usd, tokens, price, ref: sref, premium, maxPremium, within, slippageBps: q.slippage_bps || SLIPPAGE_BPS, source, fit: typeof q.fit === 'boolean' ? q.fit : null, outcome: 'quoted', transfers, simulate: s })
+  if (within == null) return stop(3, 'unavailable', `The price could not be held to the issuer's reference (${code(pm.premium_refused) || code(check.within_refused) || 'no premium'}), so I do not buy.`)
+  if (!within) return stop(1, 'refused', `That is more than ${(maxPremium * 100).toFixed(1)}% from the reference. Not buying at this price.`)
 
-  // 6. The swap for a person in a browser: Aerodrome, the checked contract already in place, no search by name. The
-  // quote above is the aggregator's; Aerodrome shows its own, so the person is given the highest price to accept there.
+  // The dry run, with a wallet: simulate_buy's own construction of the swap, run from that wallet in a simulated block (it
+  // returns no transaction, so it is not the one step 7 builds; that one is held to this quote there). It counts only
+  // as `would_succeed` with no revert, for the very wallet sent. `would_revert` stops the buy. Anything else (unknown, a
+  // missing answer, another wallet, a string it does not know) is `unknown` with its reason: the link is still given,
+  // but the buy ends as unverified (exit 4) and nothing is built.
+  const dry = wallet ? s.simulation || null : null
+  let verified = null
+  if (wallet) {
+    const said = dry ? code(dry.result) : null
+    const otherWallet = dry && String(dry.wallet || '').toLowerCase() !== wallet.toLowerCase()
+    verified = said === 'would_succeed' && dry.revert == null && !otherWallet
+    const result = verified ? 'would_succeed' : said === 'would_revert' && !otherWallet ? 'would_revert' : 'unknown'
+    const reason = verified ? null : !dry ? 'not_returned' : otherWallet ? 'wallet_mismatch' : said === 'would_succeed' ? 'revert_with_success'
+      : result === 'unknown' && said !== 'unknown' ? 'unexpected_result' : code(dry.reason)
+    say('dry', `${result}${reason ? ` (${reason})` : ''}${from ? '' : `, for ${wallet}, an example address`}.`)
+    step('dry_run', { address, symbol, wallet, example: !from, result, reason, simulation: dry, transfers })
+    if (result === 'would_revert') return stop(1, 'refused', `The dry run says this swap would revert${dry.revert && code(dry.revert.kind) ? ` (${code(dry.revert.kind)})` : reason ? ` (${reason})` : ''}. Not buying.`)
+  }
+
+  // 6. The swap for a person in a browser: Aerodrome, the checked contract already in place, no search by name. Aerodrome
+  // shows its own final price, so the person is given the highest price to accept there.
   const link = swapLink(address)
   const maxPrice = ref * (1 + maxPremium)
   say('link', link)
-  step('link', { link, address, symbol, chainId: BASE_CHAIN_ID, network: BASE_ONLY, ref, maxPremium, maxPrice })
+  step('link', { link, address, symbol, chainId: BASE_CHAIN_ID, network: BASE_ONLY, ref, maxPremium, maxPrice, dryRun: wallet ? (verified ? 'would_succeed' : 'unknown') : null })
   say('', `opens USDC -> ${symbol} on Aerodrome with ${address} filled in; check that address in your wallet before you sign.`)
   say('', `Aerodrome shows its own price: accept at most $${maxPrice.toFixed(2)} per ${symbol} (${(maxPremium * 100).toFixed(1)}% above the issuer's $${ref.toFixed(2)}).`)
   say('', BASE_ONLY)
-  if (!from) { say('agent', `Ready to swap into ${address} (${symbol}). Pass --from <your wallet> to build the transaction; nothing is signed here.`); return { code: 0, outcome: 'quoted', link, address, symbol } }
+  if (wallet && !verified) return { ...stop(4, 'unverified', 'The dry run could not confirm this swap, so I call nothing verified and build nothing. The link above is yours to judge.'), link, address, symbol }
+  if (!from) { say('agent', `Ready to swap into ${address} (${symbol}). Pass --from <your wallet> to dry-run it for that wallet and build the transaction; nothing is signed here.`); return { code: 0, outcome: 'quoted', link, address, symbol } }
+
+  // 7. The unsigned swap. simulate_buy returns no transaction, so the route is asked of KyberSwap here, for the contract
+  // checked above and the amount asked only, and built for the user's own wallet, to KyberSwap's router only.
+  const amountIn = String(Math.round(ask.usd * 1e6))
+  const r = await getJson(`${KYBER}/routes?tokenIn=${USDC_BASE}&tokenOut=${address}&amountIn=${amountIn}`, { headers: CLIENT })
+  const rs = r && r.data && r.data.routeSummary
+  if (!rs) return stop(3, 'unavailable', 'No route to build the swap could be read, so I do not buy.')
+  if (String(rs.tokenOut).toLowerCase() !== address || String(rs.tokenIn).toLowerCase() !== USDC_BASE || String(rs.amountIn) !== amountIn) {
+    return stop(1, 'refused', 'The route is not for the contract I checked. Nothing bought.')
+  }
+  // The route is fresh, so it is held to a price again before anything is built: at least the minimum the simulated
+  // quote promised at this slippage, and within maxPremium of the issuer's reference by its own amount out.
+  const decimals = q.decimals, minOut = String(q.min_received_base_units || '')
+  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 36 || !/^\d{1,40}$/.test(minOut) || !/^\d{1,40}$/.test(String(rs.amountOut))) return stop(3, 'unavailable', 'The route could not be held to the quote, so I do not buy.')
+  const routeTokens = Number(rs.amountOut) / 10 ** decimals, routePremium = ask.usd / routeTokens / sref - 1
+  if (BigInt(rs.amountOut) < BigInt(minOut) || !(routeTokens > 0) || Math.abs(routePremium) > maxPremium) {
+    return stop(1, 'refused', `The route to build gives less than the quote's minimum, or is more than ${(maxPremium * 100).toFixed(1)}% from the reference. Not building it.`)
+  }
   const b = await getJson(`${KYBER}/route/build`, { method: 'POST', headers: { ...CLIENT, 'content-type': 'application/json' }, body: JSON.stringify({ routeSummary: rs, sender: from, recipient: from, slippageTolerance: SLIPPAGE_BPS }) })
   const tx = b && b.data
   if (!tx || !ADDRESS.test(String(tx.routerAddress || '')) || !/^0x[0-9a-f]+$/i.test(String(tx.data || ''))) return stop(3, 'unavailable', 'The swap could not be built, so I do not buy.')
