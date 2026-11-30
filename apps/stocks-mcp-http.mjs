@@ -48,7 +48,7 @@ export const SAFETY_TOOLS = Object.freeze([
   },
   {
     name: 'recent_impostors',
-    description: 'Tokens on a chain FIRST FLAGGED IN THE LAST 7 DAYS whose symbol or name copies an issuer-listed stock token while their contract is not in that registry, newest first (at most 50), optionally since an ISO time within that window. This is a window, not the whole list: the answer carries `window_days`, `count` for the window and `listed_total` for every look-alike on the list. Each names what it imitates and the listed address. The window is deliberate: the archive answers questions and is not a bulk download. Any one address gets its whole case at any age from verify_stock_tokens or stock_passport, and the full archive is available on request (hello@proofofstock.xyz). A claim with evidence, not a verdict.',
+    description: 'Tokens on a chain FIRST FLAGGED IN THE LAST 7 DAYS whose symbol or name copies an issuer-listed stock token while their contract is not in that registry, newest first (at most 50), optionally since an ISO time within that window. This is a window, not the whole list: the answer carries `window_days`, `count` for the window and `listed_total` for every look-alike on the list. Each names what it imitates and the listed address. The window is deliberate: the archive answers questions and is not a bulk download. Any one address gets its whole case at any age from verify_stock_tokens or stock_passport, and the full archive is available on request (hello@proofofstock.com). A claim with evidence, not a verdict.',
     inputSchema: { type: 'object', properties: { chain: { type: 'string', enum: CHAINS_ENUM, description: 'which chain and issuer list to check: base (Coinbase\'s list) or robinhood (Robinhood Chain, Robinhood\'s list)' }, since: { type: 'string', maxLength: 29, pattern: ISO_TIME_PATTERN, description: 'only look-alikes first flagged at or after this ISO 8601 time, e.g. 2026-11-12T00:00:00Z; omit for the newest 50' } }, required: ['chain'], additionalProperties: false },
     annotations: { title: 'Recent impostors', ...READ_ONLY },
   },
@@ -98,7 +98,7 @@ export const SITE_TOOLS = Object.freeze([
   },
   {
     name: 'address_on_date',
-    description: 'What a contract address was on a past UTC day, from the archive recorded at the time, never from today\'s state: whether it was on the issuer\'s list in force that day (named by the list\'s hash, with the URL of that exact list), whether it was an open look-alike case and what it imitated, and that day\'s anchor. If nothing was recorded for that day the answer says UNKNOWN; it never guesses. One address, one day per call, deliberately: the archive answers questions and is not a bulk download (the full archive is available on request, hello@proofofstock.xyz). The days that are anchored are listed by verify_anchor. Facts with their time and source, not advice.',
+    description: 'What a contract address was on a past UTC day, from the archive recorded at the time, never from today\'s state: whether it was on the issuer\'s list in force that day (named by the list\'s hash, with the URL of that exact list), whether it was an open look-alike case and what it imitated, and that day\'s anchor. If nothing was recorded for that day the answer says UNKNOWN; it never guesses. One address, one day per call, deliberately: the archive answers questions and is not a bulk download (the full archive is available on request, hello@proofofstock.com). The days that are anchored are listed by verify_anchor. Facts with their time and source, not advice.',
     inputSchema: { type: 'object', properties: { chain: { type: 'string', enum: CHAINS_ENUM, description: 'which chain and issuer list: base (Coinbase\'s list) or robinhood (Robinhood Chain, Robinhood\'s list)' }, address: { type: 'string', pattern: '^0x[0-9a-fA-F]{40}$', description: 'the token contract address, 0x and 40 hex digits' }, date: { type: 'string', maxLength: 10, pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: 'the UTC day to ask about, YYYY-MM-DD, e.g. 2026-11-15; today answers as of now' } }, required: ['chain', 'address', 'date'], additionalProperties: false },
     annotations: { title: 'An address on a past day', ...READ_ONLY },
   },
@@ -226,7 +226,7 @@ export function anchorLead (r) {
       : pending
         ? `is waiting for a Bitcoin block: ${pending} OpenTimestamps proof${pending === 1 ? '' : 's'} still pending, which normally completes within a day`
         : foreign
-          ? `has NO valid proof: ${foreign} OpenTimestamps proof${foreign === 1 ? '' : 's'} beside this day commit to different bytes, which means the manifest was changed after it was stamped. Do not rely on this day, and please tell us at hello@proofofstock.xyz`
+          ? `has NO valid proof: ${foreign} OpenTimestamps proof${foreign === 1 ? '' : 's'} beside this day commit to different bytes, which means the manifest was changed after it was stamped. Do not rely on this day, and please tell us at hello@proofofstock.com`
           : 'has no readable OpenTimestamps proof, which is a fault on our side and should be reported'
   // A submitted transaction is not a published one: it can still be dropped. Confirmed and pending are said apart,
   // so an agent never passes on "it is on Base" for something no block holds yet.
@@ -245,7 +245,7 @@ export function anchorLead (r) {
   const against = r.mirrors.filter((m) => hashed(m) && m.status === 'contradicted')
   const mirrored = (confirmed.length ? ` The same hash is in a transaction on ${named(confirmed)}, confirmed by a node run by somebody other than that chain's own operator.` : '')
     + (oneWitness.length ? ` A transaction on ${named(oneWitness)} is in a block according to the endpoint we sent it to, and no independent node has confirmed that yet, so treat it as unconfirmed.` : '')
-    + (against.length ? ` ⚠ A transaction on ${named(against)} is CONTRADICTED by an independent node, which sees something else at that hash: do not rely on that mirror, and please tell us at hello@proofofstock.xyz.` : '')
+    + (against.length ? ` ⚠ A transaction on ${named(against)} is CONTRADICTED by an independent node, which sees something else at that hash: do not rely on that mirror, and please tell us at hello@proofofstock.com.` : '')
     + (inFlight.length ? ` It has also been sent to ${named(inFlight)}, and is not in a block there yet.` : '')
     + (confirmed.length || inFlight.length || oneWitness.length || against.length ? '' : ' It has no mirror transaction on Base or Robinhood Chain for that day.')
   // Not "our data files hash to X": X is the hash of the MANIFEST, which names each data file by its own SHA-256. An

@@ -635,7 +635,7 @@ console.log('x402 v2 on the wire, and the pass as a route')
     check('/openapi.json lists the paid route with its price over x402 and its 402, at the public origin', api.openapi?.startsWith('3.') && api.servers?.[0]?.url === 'https://proofofstock.com' && op?.['x-payment-info']?.protocols?.includes('x402') && op['x-payment-info'].price?.amount === '0.01' && op['x-payment-info'].price.currency === 'USD' && op.responses?.['402'] && op.responses?.['200'])
     check('...and only that route: every route it names answers 402 to a stranger', Object.keys(api.paths || {}).length === 1)
     check('...and says what the route is about, for catalogues that tag by reading it: tokenized stock (RWA) verification', /^Tokenized stock \(RWA\) verification/.test(op?.summary || '') && /^Tokenized stock \(RWA\) verification/.test(api.info?.description || '') && (op?.tags || []).includes('RWA') && (api.tags || []).some((t) => t.name === 'RWA'))
-    check('...with our public contact email, which x402scan reads to verify ownership', api.info?.contact?.email === 'hello@proofofstock.xyz' && api.info.contact.url === 'https://proofofstock.com')
+    check('...with our public contact email, which x402scan reads to verify ownership', api.info?.contact?.email === 'hello@proofofstock.com' && api.info.contact.url === 'https://proofofstock.com')
     const landing = await (await P('/')).text()
     const metaDesc = [...landing.matchAll(/<meta (?:name|property)="(?:description|og:description|twitter:description)" content="([^"]*)"/g)].map((m) => m[1])
     check('the page description a catalogue copies has no apostrophe to show as &#39;', metaDesc.length >= 2 && metaDesc.every((d) => d.length > 40 && !d.includes('&#39;') && !d.includes("'")), metaDesc[0])
@@ -707,8 +707,8 @@ console.log('the public MCP endpoint')
     const r = await get('/stocks/.well-known/security.txt')
     const t = await r.text()
     const exp = Date.parse((t.match(/^Expires: (.+)$/m) || [])[1])
-    check('security.txt (RFC 9116): a contact, an expiry under a year ahead, the canonical address', r.status === 200 && /^text\/plain/.test(r.headers.get('content-type')) && /^Contact: mailto:hello@proofofstock\.xyz$/m.test(t) && exp > NOW && exp - NOW <= 366 * 864e5 && /^Canonical: https:\/\/proofofstock\.com\/\.well-known\/security\.txt$/m.test(t), t)
-    check('...and no other mailbox', (t.match(/[\w.+-]+@[\w.-]+/g) || []).every((m) => m === 'hello@proofofstock.xyz'))
+    check('security.txt (RFC 9116): a contact, an expiry under a year ahead, the canonical address', r.status === 200 && /^text\/plain/.test(r.headers.get('content-type')) && /^Contact: mailto:hello@proofofstock.com$/m.test(t) && exp > NOW && exp - NOW <= 366 * 864e5 && /^Canonical: https:\/\/proofofstock\.com\/\.well-known\/security\.txt$/m.test(t), t)
+    check('...and no other mailbox', (t.match(/[\w.+-]+@[\w.-]+/g) || []).every((m) => m === 'hello@proofofstock.com'))
   }
   {
     // The MCP registry's proof of the domain: the committed public key, served as one line, or 404 while there is none.
@@ -1387,7 +1387,7 @@ console.log('search engines, AI crawlers and link previews')
   const byType = (t) => nodes.find((n) => n['@type'] === t)
   check('the home JSON-LD names the organisation, the site, the web app and the MCP server', homeLd.length === 1 && byType('Organization')?.name === 'Proof of Stock' && byType('WebSite')?.url === 'https://proofofstock.com/' && byType('WebApplication')?.applicationCategory === 'FinanceApplication' && byType('SoftwareApplication')?.url === 'https://proofofstock.com/mcp')
   const emails = JSON.stringify(homeLd).match(/[\w.+-]+@[\w-]+\.[\w.]+/g) || []
-  check('...with hello@proofofstock.xyz as the only contact', emails.length > 0 && emails.every((e) => e === 'hello@proofofstock.xyz'), emails.join(' '))
+  check('...with hello@proofofstock.com as the only contact', emails.length > 0 && emails.every((e) => e === 'hello@proofofstock.com'), emails.join(' '))
   check('...and the version the footer shows', byType('WebApplication')?.softwareVersion === JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version)
 
   const listed = await (await g('/stocks/?chain=base&address=' + A)).text()
@@ -1462,7 +1462,7 @@ console.log('search engines, AI crawlers and link previews')
   }
 
   const llms = await (await g('/stocks/llms.txt')).text()
-  check('llms.txt starts an agent at the MCP server, the HTTP API, the guard and the full text', /## Start here\n\n- \[MCP server\]\(https:\/\/proofofstock\.com\/mcp\)/.test(llms) && /\[HTTP API\]\(https:\/\/proofofstock\.com\/docs\/reference\/http-api\.md\)/.test(llms) && /@proofofstock\/guard/.test(llms) && /\[Every page in one file\]\(https:\/\/proofofstock\.com\/llms-full\.txt\)/.test(llms) && /hello@proofofstock\.xyz/.test(llms))
+  check('llms.txt starts an agent at the MCP server, the HTTP API, the guard and the full text', /## Start here\n\n- \[MCP server\]\(https:\/\/proofofstock\.com\/mcp\)/.test(llms) && /\[HTTP API\]\(https:\/\/proofofstock\.com\/docs\/reference\/http-api\.md\)/.test(llms) && /@proofofstock\/guard/.test(llms) && /\[Every page in one file\]\(https:\/\/proofofstock\.com\/llms-full\.txt\)/.test(llms) && /hello@proofofstock.com/.test(llms))
   await app.stop()
 
   const other = createStocksWeb({ listLocks: false, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl, now: () => NOW, log: () => {}, publicOrigin: 'https://example.test', publicPath: '/x' })

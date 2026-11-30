@@ -203,5 +203,5 @@ fi
 cd "$DEST"
 git init -q -b main
 git add -A
-git -c user.name='Proof of Stock' -c user.email='hello@proofofstock.xyz' commit -q -m "Proof of Stock $(node -p "require('./package.json').version")"
+git -c user.name='Proof of Stock' -c user.email='hello@proofofstock.com' commit -q -m "Proof of Stock $(node -p "require('./package.json').version")"
 echo "exported $(git -C "$ROOT" rev-parse --short "$REV") to $DEST as one commit: $(git rev-parse --short HEAD), $(git ls-files | wc -l) files"

@@ -150,7 +150,7 @@ export function reportMarkdown (r) {
     `| /verify batch latency p50 / p95 | ${m.verify_ms.p50} / ${m.verify_ms.p95} ms | reported as is |`, '',
     `Set: A ${r.set.counts.A} issuer-listed, B ${r.set.counts.B} look-alikes flagged this week, C ${r.set.counts.C} strangers, D ${r.set.counts.D} asked on the other chain.`, '',
     r.failures_total ? `## Failures (${r.failures_total})\n\n` + r.failures.map((f) => `- ${f.group} \`${f.address}\`: ${f.why}`).join('\n') : 'No failures.', '',
-    'Listed agrees with the issuer by definition; the weight of this exam is in the look-alikes, the honest refusals and the evidence. Found a wrong verdict? hello@proofofstock.xyz', '',
+    'Listed agrees with the issuer by definition; the weight of this exam is in the look-alikes, the honest refusals and the evidence. Found a wrong verdict? hello@proofofstock.com', '',
   ].join('\n')
 }
 

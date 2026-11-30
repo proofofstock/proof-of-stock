@@ -128,7 +128,7 @@ The site's GitHub links (a footer chip, the docs top bar and the docs footer) po
    cd /tmp/pos-public
    git remote add origin https://github.com/proofofstock/proof-of-stock && git fetch -q origin main
    git reset --soft FETCH_HEAD                                 # same tree, parent = the public main
-   git -c user.name='Proof of Stock' -c user.email=hello@proofofstock.xyz commit -q -C HEAD@{1}
+   git -c user.name='Proof of Stock' -c user.email=hello@proofofstock.com commit -q -C HEAD@{1}
    git log -1 --format='%an <%ae> / %cn <%ce>'                  # both must be Proof of Stock <hello@…>, never a person
    git push origin HEAD:main
    ```

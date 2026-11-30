@@ -61,7 +61,7 @@ const cases = [
 ]
 for (const [lie, test, what] of cases) { const r = await exam(lie); check(`it catches: ${what}`, test(r), JSON.stringify(r.metrics)) }
 const md = reportMarkdown(ok)
-check('the report says what was asked, the set hash, every check and how to rerun', md.includes(ok.set.sha256) && /node scripts\/exam\.mjs/.test(md) && /False "listed"/.test(md) && /hello@proofofstock\.xyz/.test(md))
+check('the report says what was asked, the set hash, every check and how to rerun', md.includes(ok.set.sha256) && /node scripts\/exam\.mjs/.test(md) && /False "listed"/.test(md) && /hello@proofofstock.com/.test(md))
 let threw = false
 try { await runExam({ fetchImpl: async () => json(503, {}), pauseMs: 0, sleep: async () => {} }) } catch (_) { threw = true }
 check('no exam without the truth: an issuer list that cannot be read stops it', threw)

@@ -2,7 +2,7 @@
 //
 // For wallets, DEX front ends, trackers and security APIs that want to warn before a swap without asking us per address
 // (owner, 27.11: "free: the open look-alikes only"). The history, and a feed of what changed since a given time, are not
-// here: they stay on request (hello@proofofstock.xyz).
+// here: they stay on request (hello@proofofstock.com).
 //
 // ⚠ IT IS NOT A TOKEN LIST. A wallet that imports a token list adds every entry to its token picker; a list of fakes in
 //   that format would put the fakes in front of people. So this file has its own shape, says what it is in `warning`,
@@ -60,7 +60,7 @@ export function buildDenylist ({ chains, origin, at }) {
       registry_name: 'uses a listed company\'s whole name, backed by its symbol when the name is one word',
     },
     method: `${origin}/docs/explanation/methodology.md`,
-    history: 'Only open flags are here. Closed cases, the dated archive and a feed of changes are available on request: hello@proofofstock.xyz',
+    history: 'Only open flags are here. Closed cases, the dated archive and a feed of changes are available on request: hello@proofofstock.com',
     entries,
   }
 }

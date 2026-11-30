@@ -1,10 +1,12 @@
 # Proof of Stock™
 
 [![CI](https://github.com/proofofstock/proof-of-stock/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/proofofstock/proof-of-stock/actions/workflows/ci.yml)
-[![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
+[![npm: @proofofstock/guard](https://img.shields.io/npm/v/@proofofstock/guard)](https://www.npmjs.com/package/@proofofstock/guard)
 [![Public exam](https://img.shields.io/endpoint?url=https%3A%2F%2Fproofofstock.com%2Fapi%2Fexam%2Fbadge.json)](https://github.com/proofofstock/proof-of-stock/tree/exam)
 [![Proof of Stock MCP connector: tool definition quality and endpoint health on Glama](https://glama.ai/mcp/connectors/xyz.proofofstock/proof-of-stock/badges/score.svg)](https://glama.ai/mcp/connectors/xyz.proofofstock/proof-of-stock)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/proofofstock/proof-of-stock/badge)](https://scorecard.dev/viewer/?uri=github.com/proofofstock/proof-of-stock)
+
+<p align="center"><a href="https://proofofstock.com/demo"><img src="docs/assets/readme/demo-agent.gif" width="720" alt="The Demo Agent searches Base for Amazon, finds six tokens that call themselves AMZN, asks Proof of Stock which one Coinbase listed, and buys only that one in a simulated swap"></a><br><sub>Six tokens call themselves AMZN. The agent asks us which one the issuer listed, and buys only that one. <a href="https://proofofstock.com/demo">Try the Demo Agent</a>.</sub></p>
 
 ## At a glance
 
@@ -48,15 +50,18 @@ short. The dated record is [CHANGELOG.md](CHANGELOG.md); in one line per release
 
 <table>
   <tr>
-    <td width="50%"><a href="https://proofofstock.com/?base=NVDAc"><img src="docs/assets/readme/passport-nvda.png" width="400" alt="Passport of NVDAc on Base: issuer-listed, issuer price and on-chain price"></a><br><b>A token passport.</b> NVDAc on Base, on Coinbase's list.</td>
-    <td width="50%"><a href="https://proofofstock.com/?chain=base&amp;address=0x35b76a8fbfbac68c449a4a4a8d1bcda0d486f703"><img src="docs/assets/readme/impostor-sndkc.png" width="400" alt="A contract named SNDKc that is not on the issuer's list"></a><br><b>An impostor.</b> Calls itself SNDKc; not on the issuer's list.</td>
+    <td width="50%"><a href="https://proofofstock.com/?chain=base&amp;address=0x35b76a8fbfbac68c449a4a4a8d1bcda0d486f703"><img src="docs/assets/readme/impostor-sndkc.png" width="400" alt="A contract named SNDKc that is not on the issuer's list"></a><br><b>An impostor.</b> Calls itself SNDKc; the issuer never listed it and its factory never made it.</td>
+    <td width="50%"><a href="https://proofofstock.com/?base=NVDAc"><img src="docs/assets/readme/passport-nvda.png" width="400" alt="Passport of NVDAc on Base: issuer-listed, made by Coinbase's token factory, issuer and on-chain price, transfers open, pool depth"></a><br><b>A token passport.</b> NVDAc on Base: on Coinbase's list, made by its factory, transfers open, priced against the issuer.</td>
   </tr>
   <tr>
-    <td><a href="https://proofofstock.com/history"><img src="docs/assets/readme/look-alikes.png" width="400" alt="Table of look-alike tokens flagged this week"></a><br><b>Look-alikes flagged.</b> The weekly list; the archive is at <a href="https://proofofstock.com/history">/history</a>.</td>
-    <td><a href="https://proofofstock.com/#mcp"><img src="docs/assets/readme/connect-an-agent.png" width="400" alt="Connect card with the MCP server URL and setup for Claude Code, ChatGPT and mcp.json"></a><br><b>Ask it from your agent.</b> A public MCP server, no key.</td>
+    <td><a href="https://proofofstock.com/agent-test"><img src="docs/assets/readme/agent-test.png" width="400" alt="Agent test result: passed six of six buying tasks"></a><br><b>The agent test.</b> Six buying tasks for your bot; a result page and a badge.</td>
+    <td><a href="https://proofofstock.com/history"><img src="docs/assets/readme/look-alikes.png" width="400" alt="Table of look-alike tokens flagged this week"></a><br><b>Look-alikes flagged.</b> The weekly list; every one also in <a href="https://proofofstock.com/denylist.json">/denylist.json</a>.</td>
   </tr>
   <tr>
-    <td><a href="https://proofofstock.com/status"><img src="docs/assets/readme/status.png" width="400" alt="Status page: registries, price readings and impostor lists for both chains"></a><br><b>Status.</b> How fresh each registry, price and list is.</td>
+    <td><a href="https://proofofstock.com/"><img src="docs/assets/readme/sealed-record.png" width="400" alt="A record sealed on its day: try to rewrite it in your browser and the seal no longer matches"></a><br><b>We can't rewrite the past.</b> Each day's record is sealed on Base and in Bitcoin.</td>
+    <td><a href="https://proofofstock.com/#mcp"><img src="docs/assets/readme/connect-an-agent.png" width="400" alt="Connect card with the MCP server URL and setup for Claude Code, ChatGPT and mcp.json"></a><br><b>Ask it from your agent.</b> A public MCP server, eleven tools, no key.</td>
+  </tr>
+  <tr>
     <td>
       <b>Links</b><br>
       <a href="https://proofofstock.com">Site</a> ·
@@ -73,7 +78,7 @@ short. The dated record is [CHANGELOG.md](CHANGELOG.md); in one line per release
       <a href="https://proofofstock.com/docs/">Docs</a><br><br>
       <b>MCP</b> <code>https://proofofstock.com/mcp</code><br>
       <b>MCP registry</b> <a href="https://registry.modelcontextprotocol.io/v0/servers?search=xyz.proofofstock"><code>xyz.proofofstock/proof-of-stock</code></a><br><br>
-      <b>Contact</b> <a href="mailto:hello@proofofstock.xyz">hello@proofofstock.xyz</a>
+      <b>Contact</b> <a href="mailto:hello@proofofstock.com">hello@proofofstock.com</a>
     </td>
   </tr>
 </table>
@@ -229,5 +234,5 @@ DexScreener and GeckoTerminal.
   may not do is publish it under this name or badge, or let a reader think an answer came from here when it did
   not: the whole point of this service is that a verdict can be traced to who made it.
 - Found a vulnerability? See [SECURITY.md](SECURITY.md). Please do not open a public issue for it.
-- Contact: [hello@proofofstock.xyz](mailto:hello@proofofstock.xyz).
+- Contact: [hello@proofofstock.com](mailto:hello@proofofstock.com).
 - What changed in each release: [CHANGELOG.md](CHANGELOG.md).

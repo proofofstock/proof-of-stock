@@ -3,12 +3,12 @@
 //
 // Pure: the server (apps/stocks-web.mjs) passes in what it holds (origin, docs, registry symbols, release date).
 //
-// ⚠ THE ONLY CONTACT IS hello@proofofstock.xyz, and the only profiles the project's own (PROFILES). No person, host or
+// ⚠ THE ONLY CONTACT IS hello@proofofstock.com, and the only profiles the project's own (PROFILES). No person, host or
 //   other project is named here.
 
 import { SITE_NAME, SITE_DESCRIPTION } from '../evm/core/stocks/page-meta.mjs'
 
-export const CONTACT_EMAIL = 'hello@proofofstock.xyz'
+export const CONTACT_EMAIL = 'hello@proofofstock.com'
 // The project's own profiles (owner, 11.11): shown in the footer and as the organisation's sameAs.
 export const PROFILES = Object.freeze(['https://x.com/proofofstock', 'https://t.me/proofofstockchannel'])
 

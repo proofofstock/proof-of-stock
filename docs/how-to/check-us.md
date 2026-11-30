@@ -98,5 +98,5 @@ answer comes with the way to check it.
 
 ## Found something wrong?
 
-hello@proofofstock.xyz, or [security.txt](https://proofofstock.com/.well-known/security.txt). A critical finding, a
+hello@proofofstock.com, or [security.txt](https://proofofstock.com/.well-known/security.txt). A critical finding, a
 false "listed" above all, earns a reward: see `SECURITY.md`.

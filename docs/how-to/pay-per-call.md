@@ -97,7 +97,7 @@ hash is on BaseScan, and anyone can check the payment there.
 | 402, `the free minute is used up` | the normal offer; pay it or wait `Retry-After` |
 | 402, `it has not been taken` | checked against the chain before anything was sent, and refused: the window too short, no USDC, a contract wallet, the node down; nothing moved, the authorization is still yours |
 | 402, `pending: true`, `the payment was broadcast and is not confirmed yet (tx 0x…)` | the transaction is on its way; `X-PAYMENT-RESPONSE` carries `settlement_pending` and the hash. Send the same request with the **same** `X-PAYMENT` again every 10 to 15 seconds: once it lands you get the pass, and you are never charged twice. The pass is granted when it lands even if you never ask again |
-| 402, `if your USDC moved, it is on the record and will be refunded` | sent, but it did not settle as our payment; every settlement is logged with its transaction, write to hello@proofofstock.xyz with the hash |
+| 402, `if your USDC moved, it is on the record and will be refunded` | sent, but it did not settle as our payment; every settlement is logged with its transaction, write to hello@proofofstock.com with the hash |
 | 402, `this payment has already been used` | a replay, or another client presenting your authorization; sign a payment with a fresh nonce |
 | 429, `this payment is being settled` | the same authorization is in flight already; send it again in a few seconds |
 | 429, `a pass was bought here recently` | purchase pacing: one broadcast purchase per client and per payer every 5 minutes |

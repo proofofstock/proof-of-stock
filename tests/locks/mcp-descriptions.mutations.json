@@ -20,8 +20,8 @@
     },
     {
       "name": "address_on_date drops where the full archive is",
-      "find": "(the full archive is available on request, hello@proofofstock.xyz). The days that are anchored",
-      "replace": "(hello@proofofstock.xyz). The days that are anchored",
+      "find": "(the full archive is available on request, hello@proofofstock.com). The days that are anchored",
+      "replace": "(hello@proofofstock.com). The days that are anchored",
       "expect": "FAIL address_on_date says its window is deliberate, not a bulk download, and the full archive is on request"
     },
     {

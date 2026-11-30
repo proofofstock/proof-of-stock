@@ -9,7 +9,7 @@
 // free ones answer 200. They are documented at /docs/reference/http-api.md and /llms.txt.
 
 /** The one public contact, the address on every page and in security.txt. */
-export const CONTACT_EMAIL = 'hello@proofofstock.xyz'
+export const CONTACT_EMAIL = 'hello@proofofstock.com'
 
 /** What GET /api/pass answers once paid, as the example both documents show. */
 export function passExample ({ passMinutes, passRate }) {

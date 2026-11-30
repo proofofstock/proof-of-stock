@@ -294,7 +294,7 @@
     const email = /[^\s@]+@[^\s@]+\.[a-z]{2,}/
     if (greeting.test(t) || reaching.test(t) || email.test(t) || (t.includes('?') && /\s/.test(t))) {
       return say(['Nobody is reading this box, but we do read mail.', ''],
-        ['Write to hello@proofofstock.xyz and a person answers.', ''],
+        ['Write to hello@proofofstock.com and a person answers.', ''],
         ['If you came for a token, paste its contract address instead: that part is answered right here, in a second.', 'faint'])
     }
     return false

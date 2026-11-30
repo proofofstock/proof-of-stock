@@ -37,7 +37,7 @@ about the mirror.
    `ots verify` checks the proof against a Bitcoin node of your own; `ots info` shows which block attests it.
 
 4. To check a data file against the manifest, compare its SHA-256 with the manifest's `files` entry. The data files
-   themselves are available on request: hello@proofofstock.xyz.
+   themselves are available on request: hello@proofofstock.com.
 
 ## Check the mirrors
 

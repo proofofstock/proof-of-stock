@@ -20,7 +20,7 @@ import { replayCases, HISTORY_DIR } from '../evm/core/stocks/history.mjs'
 //   The full archive is available on request.
 export const BULK_WINDOW_DAYS = 7
 export const BULK_MAX = 50
-export const FULL_ARCHIVE = 'The full archive is available on request: hello@proofofstock.xyz'
+export const FULL_ARCHIVE = 'The full archive is available on request: hello@proofofstock.com'
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 // A missing directory is an archive not started; any other error is thrown, so refresh() keeps the last good copy and

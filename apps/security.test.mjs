@@ -62,16 +62,16 @@ console.log('history fields are escaped')
 
 console.log('docs links')
 {
-  const docs = new Map([['README.md', '# Home\n'], ['how-to/x.md', '# T\n\nSee [a](javascript:alert(1)) [b](data:text/html,x) [c](https://example.com) [d](./x.md) [e](#top) [f](mailto:hello@proofofstock.xyz).\n']])
+  const docs = new Map([['README.md', '# Home\n'], ['how-to/x.md', '# T\n\nSee [a](javascript:alert(1)) [b](data:text/html,x) [c](https://example.com) [d](./x.md) [e](#top) [f](mailto:hello@proofofstock.com).\n']])
   const html = createDocsRenderer({ docs, version: '0', released: 'x', assets: { css: 'a', docsCss: 'b', docsJs: 'c' } }).render('how-to/x.md')
   check('javascript: and data: links are shown as text', !/<a href="(javascript|data):/i.test(html))
   check('web, relative, anchor and mail links stay links', /href="https:\/\/example\.com"/.test(html) && /href="\.\/x\.md"/.test(html) && /href="#top"/.test(html) && /href="mailto:/.test(html))
   // Our own origin is either host (docs/domain-move-tz.md step D): those links open in place, a look-alike opens apart.
-  const own = new Map([['README.md', '# Home\n'], ['how-to/y.md', '# T\n\n[x](https://proofofstock.xyz/verify) [c](https://proofofstock.com/verify) [l](https://proofofstock.xyz.example.com/a) [m](https://proofofstock.com.example.com/a) [h](http://proofofstock.com/a) [s](//example.com/s) [u](HTTPS://example.com/u) [r](../reference/tools.md) [p](/verify) [e](mailto:hello@proofofstock.xyz)\n']])
+  const own = new Map([['README.md', '# Home\n'], ['how-to/y.md', '# T\n\n[x](https://proofofstock.xyz/verify) [c](https://proofofstock.com/verify) [l](https://proofofstock.xyz.example.com/a) [m](https://proofofstock.com.example.com/a) [h](http://proofofstock.com/a) [s](//example.com/s) [u](HTTPS://example.com/u) [r](../reference/tools.md) [p](/verify) [e](mailto:hello@proofofstock.com)\n']])
   const oh = createDocsRenderer({ docs: own, version: '0', released: 'x', assets: { css: 'a', docsCss: 'b', docsJs: 'c' } }).render('how-to/y.md')
   const opensApart = (u) => new RegExp(`<a href="${u.replace(/[.?/]/g, '\\$&')}" target="_blank"`).test(oh)
   check('a link to either of our hosts opens in place, a look-alike of either and plain http open apart', !opensApart('https://proofofstock.xyz/verify') && !opensApart('https://proofofstock.com/verify') && oh.includes('href="https://proofofstock.com/verify"') && opensApart('https://proofofstock.xyz.example.com/a') && opensApart('https://proofofstock.com.example.com/a') && opensApart('http://proofofstock.com/a'))
-  check('...a scheme-relative or upper-case web link opens apart too; relative, root and mail links stay in place', opensApart('//example.com/s') && opensApart('HTTPS://example.com/u') && !opensApart('../reference/tools.md') && !opensApart('/verify') && !/mailto:[^"]*" target/.test(oh) && oh.includes('href="mailto:hello@proofofstock.xyz"'))
+  check('...a scheme-relative or upper-case web link opens apart too; relative, root and mail links stay in place', opensApart('//example.com/s') && opensApart('HTTPS://example.com/u') && !opensApart('../reference/tools.md') && !opensApart('/verify') && !/mailto:[^"]*" target/.test(oh) && oh.includes('href="mailto:hello@proofofstock.com"'))
 }
 
 console.log('tool arguments')

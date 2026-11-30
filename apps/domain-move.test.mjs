@@ -58,7 +58,7 @@ console.log('the served docs')
   const left = []
   for (const f of files) {
     read(f).split('\n').forEach((line, i) => {
-      const bare = line.replace(/hello@proofofstock\.xyz/g, '').replace(/proofofstock\.xyz\.conf/g, '')
+      const bare = line.replace(/hello@proofofstock.com/g, '').replace(/proofofstock\.xyz\.conf/g, '')
       if (/proofofstock\.xyz/.test(bare) && !/keeps? (working|answering)|proofofstock\.com and proofofstock\.xyz/.test(line)) left.push(`${f}:${i + 1}`)
     })
   }

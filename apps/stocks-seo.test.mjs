@@ -1,5 +1,5 @@
 // apps/stocks-seo.test.mjs: robots.txt keeps the API and /mcp out and names the sitemap; the sitemap lists the pages
-// and the listed tokens, escaped and once each; the JSON-LD names only hello@proofofstock.xyz.
+// and the listed tokens, escaped and once each; the JSON-LD names only hello@proofofstock.com.
 //
 // Run: node apps/stocks-seo.test.mjs
 
@@ -56,13 +56,13 @@ console.log('JSON-LD')
   const home = homeJsonLd({ site: SITE, version: '9.9.9', ...seo })
   const g = home['@graph'], t = (k) => g.find((n) => n['@type'] === k)
   check('schema.org, one graph', home['@context'] === 'https://schema.org' && Array.isArray(g))
-  check('the organisation is Proof of Stock, reachable at hello@ only, with a raster logo', t('Organization').name === 'Proof of Stock' && t('Organization').email === CONTACT_EMAIL && t('Organization').contactPoint.email === CONTACT_EMAIL && t('Organization').logo.url === seo.logo && CONTACT_EMAIL === 'hello@proofofstock.xyz')
+  check('the organisation is Proof of Stock, reachable at hello@ only, with a raster logo', t('Organization').name === 'Proof of Stock' && t('Organization').email === CONTACT_EMAIL && t('Organization').contactPoint.email === CONTACT_EMAIL && t('Organization').logo.url === seo.logo && CONTACT_EMAIL === 'hello@proofofstock.com')
   check('the site, the organisation and the app share one name, the old product name gone', t('WebSite').name === 'Proof of Stock' && t('WebApplication').name === 'Proof of Stock' && t('SoftwareApplication').name === 'Proof of Stock MCP server' && !JSON.stringify(home).includes('Stock Token Passport'))
   check('the web app: free, its version, the preview image', t('WebApplication').softwareVersion === '9.9.9' && t('WebApplication').offers.price === '0' && t('WebApplication').image === seo.image)
   check('the MCP server is its own application, pointing at its tools reference', t('SoftwareApplication').url === SITE + '/mcp' && t('SoftwareApplication').softwareHelp.url === SITE + '/docs/reference/tools.md')
   check('every @id reference resolves inside the graph', (() => { const ids = new Set(g.map((n) => n['@id'])); const refs = JSON.stringify(home).match(/\{"@id":"[^"]+"\}/g) || []; return refs.length > 0 && refs.every((r) => ids.has(JSON.parse(r)['@id'])) })())
   const all = JSON.stringify([home, docJsonLd({ site: SITE, url: SITE + '/docs/legal.md', title: 'Legal', description: 'd', version: '1', ...seo }), pageJsonLd({ site: SITE, url: SITE + '/status', title: 'S', description: 'd', logo: seo.logo })])
-  check('no address but hello@proofofstock.xyz appears in any graph', (all.match(/[\w.+-]+@[\w-]+\.[\w.]+/g) || []).every((e) => e === CONTACT_EMAIL))
+  check('no address but hello@proofofstock.com appears in any graph', (all.match(/[\w.+-]+@[\w-]+\.[\w.]+/g) || []).every((e) => e === CONTACT_EMAIL))
   const doc = docJsonLd({ site: SITE, url: SITE + '/docs/legal.md', title: 'x'.repeat(200), description: 'd', version: '1', ...seo })
   check('a docs page is a TechArticle with a headline search engines accept', doc['@graph'].some((n) => n['@type'] === 'TechArticle' && n.headline.length === 110 && n.url === SITE + '/docs/legal.md'))
 }

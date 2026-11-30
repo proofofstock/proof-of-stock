@@ -551,7 +551,7 @@ not a download.
 <a id="route-history"></a>
 ## `GET /api/history/cases` and `GET /api/history/registry`
 
-The dated archive (`/history` is the same for people). **A list shows the last 7 days of observed events, at most 50 rows; cases archived from the collector's earlier history are not listed.** Any one address keeps its whole case in `/verify` and `/api/passport` (`case`), and the counts cover the whole archive. The full archive is available on request: hello@proofofstock.xyz. Every row is appended and never rewritten. A case is one
+The dated archive (`/history` is the same for people). **A list shows the last 7 days of observed events, at most 50 rows; cases archived from the collector's earlier history are not listed.** Any one address keeps its whole case in `/verify` and `/api/passport` (`case`), and the counts cover the whole archive. The full archive is available on request: hello@proofofstock.com. Every row is appended and never rewritten. A case is one
 address outside the registry that claimed an issuer token; each change of it is an event: `opened`, `kind_changed`,
 `listed` (the issuer later listed that address) or `gone` (the case closed). A `gone` event carries `gone_reason`:
 `imitated_left_list` when the listed stock it imitated left the issuer's list, `rule_narrowed` when our rule was narrowed and no longer holds the case (26 Nov 2026: a one-word company name now needs the symbol to back it; the token did not change), `no_longer_matches` otherwise. Closes
@@ -779,7 +779,7 @@ address, value zero. `btc-check-<day>.json` names, per proof, the merkle root it
 confirmed the block at that height really has it. For one answer with all of it, there is the MCP tool
 [`verify_anchor`](tools.md#tool-verify_anchor).
 
-The data files themselves are available on request: hello@proofofstock.xyz. These routes are outside `/api/`, so
+The data files themselves are available on request: hello@proofofstock.com. These routes are outside `/api/`, so
 they do not count against the per-client rate limit. Both carry `Access-Control-Allow-Origin: *`; the index is
 `Cache-Control: public, max-age=300` and a file `max-age=3600`. A name that is not an anchor file is a 404.
 
@@ -844,7 +844,7 @@ its own shape and no `tokens` array.
 **What is not in it.**
 - The look-alike's own symbol and name. They are text its creator chose, and the reader is often a program. The
   evidence page shows them, labelled.
-- Closed cases, the dated archive and a feed of changes. Those are on request: hello@proofofstock.xyz.
+- Closed cases, the dated archive and a feed of changes. Those are on request: hello@proofofstock.com.
 - A borrowed ticker alone (`ticker`). It is counted, never flagged.
 
 **When it is not answered.**

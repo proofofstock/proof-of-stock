@@ -12,6 +12,9 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
 
 ## [Unreleased]
 
+### Changed
+- **The contact address is hello@proofofstock.com** everywhere the site, the docs, the MCP descriptions and security.txt name one. hello@proofofstock.xyz keeps forwarding.
+
 ### Fixed
 - **`simulate_buy` on Base answers with a fit quote, never with a drained pool's.** Both Aerodrome's single pool and KyberSwap are read; a quote more than 5% over its own pool's mid, whose sell-back returns under half the input, or more than 2% below the other fit line, is not the price (docs/simulate-buy-tz.md §3.4). Aerodrome stays the primary while it is fit; otherwise KyberSwap is, with `quote.source: "kyberswap"` and the lead saying that Aerodrome's pool would give far less. None fit is `checked`, `quote.reason: "no_fit_quote"`. With a wallet, the dry run follows the primary (KyberSwap's build when it is the primary).
 - **The guards are held to the numbers they read.** KyberSwap's impact is its own output against the mid of the one pool its whole route uses, never Aerodrome's; another route is `impact_basis: "not_measured"`. The 5% cutoff is exact (exactly 5% passes). Aerodrome's quote and its pool mid are read at one canonical block hash, retried once if displaced. A KyberSwap summary its own route's outputs contradict is `quote_mismatch`, and a build that is not the quoted route (its input sent to anyone but the route's pools or the executor the call names, or an executor path that does not name every quoted pool) is `build_unverified`, never run.

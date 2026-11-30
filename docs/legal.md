@@ -123,6 +123,6 @@ who is reading. Nothing else on the page reaches a third party.
 
 ## Contact
 
-hello@proofofstock.xyz
+hello@proofofstock.com
 
 [Not investment advice](#not-investment-advice)

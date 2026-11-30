@@ -216,6 +216,6 @@ since anyone can read them from `tools/list` on the open endpoint. What it finds
 
 ## Telling us
 
-hello@proofofstock.xyz, or a private advisory on the repository. A critical finding (a false "listed", a pass without
+hello@proofofstock.com, or a private advisory on the repository. A critical finding (a false "listed", a pass without
 its payment, somebody's text in a sentence of ours) earns 100 USD in USDC on Base; the terms are in `SECURITY.md`. If
 you find a claim this service makes that is not true, that is the finding we want most.

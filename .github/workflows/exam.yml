@@ -31,7 +31,7 @@ jobs:
       - name: Publish the report to the exam branch
         run: |
           git config user.name 'Proof of Stock'
-          git config user.email 'hello@proofofstock.xyz'
+          git config user.email 'hello@proofofstock.com'
           git fetch origin exam || true
           if git show-ref --quiet refs/remotes/origin/exam; then git switch -c exam origin/exam; else git switch --orphan exam; git rm -rf --quiet . || true; fi
           mkdir -p reports
