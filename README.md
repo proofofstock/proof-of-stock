@@ -1,5 +1,9 @@
 # Proof of Stock™
 
+**Stops AI agents from buying fake stock tokens.**<br>
+Before an agent spends money on a tokenized stock, it asks Proof of Stock: is this the issuer's own contract, can it be
+transferred, and what would the buy really get? A public MCP server and an npm guard, free, no key.
+
 [![CI](https://github.com/proofofstock/proof-of-stock/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/proofofstock/proof-of-stock/actions/workflows/ci.yml)
 [![npm: @proofofstock/guard](https://img.shields.io/npm/v/@proofofstock/guard)](https://www.npmjs.com/package/@proofofstock/guard)
 [![Public exam](https://img.shields.io/endpoint?url=https%3A%2F%2Fproofofstock.com%2Fapi%2Fexam%2Fbadge.json)](https://github.com/proofofstock/proof-of-stock/tree/exam)
