@@ -1,17 +1,17 @@
 {
  "version": 1,
- "day": "2026-11-29",
+ "day": "2026-11-30",
  "site": "https://proofofstock.com",
- "started_at": "2026-11-29T15:50:12.673Z",
- "finished_at": "2026-11-29T15:52:30.809Z",
+ "started_at": "2026-11-30T19:40:34.120Z",
+ "finished_at": "2026-11-30T19:42:59.231Z",
  "set": {
   "counts": {
    "A": 640,
-   "B": 41,
+   "B": 46,
    "C": 26,
    "D": 20
   },
-  "sha256": "0bdfad40f666017b90c701905dc25ef25029482db617df2060a833e1c5bbb54e",
+  "sha256": "ea03b3721be0b5c5dd0aade7cb875da104a4e5ef1441bbfa6eb5949a9e4bed64",
   "issuer_list_sha256": {
    "base": "5e21f25cd9d143828b8d9dcda1cf132a5f8daeb8c120a5be3898930b3e9de211",
    "robinhood": "3726b934cfecef05bc247c7a905e313565c30e55a6d62e5ed102bbe0df32e7f7"
@@ -21,12 +21,12 @@
   "false_listed": 0,
   "false_not_listed": 0,
   "real_called_fake": 0,
-  "lookalikes": 41,
-  "lookalikes_caught": 41,
+  "lookalikes": 46,
+  "lookalikes_caught": 46,
   "minted_wrong": 0,
   "refused": 0,
   "not_listed_while_refusing": 0,
-  "asked": 727,
+  "asked": 732,
   "lookalikes_caught_pct": 100,
   "list_proof": {
    "base": {
@@ -41,15 +41,15 @@
    }
   },
   "price_evidence": {
-   "tried": 5,
-   "onchain": 5,
-   "same_bytes": 5,
+   "tried": 4,
+   "onchain": 4,
+   "same_bytes": 4,
    "none": 0
   },
   "verify_ms": {
-   "p50": 593,
-   "p95": 640,
-   "batches": 15
+   "p50": 531,
+   "p95": 939,
+   "batches": 16
   }
  },
  "failures": [],
