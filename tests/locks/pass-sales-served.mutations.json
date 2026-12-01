@@ -8,9 +8,15 @@
   "mutations": [
     {
       "name": "the payment state leaves the sales out",
-      "find": "sales: passSales.snapshot()",
+      "find": "sales: withoutPayer(passSales.snapshot())",
       "replace": "sales: null",
       "expect": "FAIL the payment state carries the sales as Base has them: the count of the wallet and its latest settlement"
+    },
+    {
+      "name": "the payment state names the buyer",
+      "find": "sales: withoutPayer(passSales.snapshot())",
+      "replace": "sales: passSales.snapshot()",
+      "expect": "FAIL the payment state carries the sales as Base has them: the count of the wallet and its latest settlement, never the buyer"
     }
   ]
 }

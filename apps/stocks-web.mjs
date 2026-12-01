@@ -868,11 +868,15 @@ export function createStocksWeb ({
     ? createPassSales({ wallet: x402.wallet, payTo: x402Opts.payTo || process.env.STP_X402_PAY_TO, now, log,
       call: baseCall || rpcCaller({ url: process.env.STP_RPC_BASE || 'https://mainnet.base.org', fetchImpl }), ...(baseCall ? { pauseMs: 0 } : {}) })
     : null
+  // Who bought a pass is not ours to show (outside scan, 30.11): the sale's transaction stays, as proof a sale was made,
+  // and whether it was our own test wallet; the buyer's address does not. The chain itself is public, but we do not
+  // put a customer's wallet in our own status.
+  const withoutPayer = (snap) => (snap && snap.latest ? { ...snap, latest: (({ payer: _p, ...rest }) => rest)(snap.latest) } : snap)
   function paymentsStatus () {
     if (!x402.enabled) return { enabled: false }
     const t = now(), paused = typeof x402.pausedUntil === 'function' ? x402.pausedUntil() : 0
     return { enabled: true, settlement_wallet: x402.wallet || null, paused_until: paused > t ? new Date(paused).toISOString() : null,
-      late_settlements: lateSettlements.filter((e) => t - Date.parse(e.at) < 24 * 3600e3), sales: passSales.snapshot(),
+      late_settlements: lateSettlements.filter((e) => t - Date.parse(e.at) < 24 * 3600e3), sales: withoutPayer(passSales.snapshot()),
       // Who settles an x402 v2 payment: Coinbase's facilitator ('cdp') or our settlement wallet ('self'), 22.11.
       settles_v2: x402.settlesV2 === 'cdp' ? 'cdp' : 'self' }
   }
@@ -913,7 +917,7 @@ export function createStocksWeb ({
         // (docs/b20-transfers-tz.md §5), for scripts/stocks/health-check.mjs, which keeps its own copy and alerts on each
         // change not told: per token the bound ids, the pause and each answer by account name and scope. The probe wallet
         // is named, never given by its address; no caller's wallet is in them.
-        ...(c === 'base' ? { b20: b20 ? { reader: 'on', durable: b20.durable, cycles: b20.counters.cycles, failed_cycles: b20.counters.failed, last_ok_at: b20.counters.last_ok_at, last_error: b20.counters.last_error, last_event: b20.events(0, 0).last, tokens: b20.snapshots(), changes: b20.changes() } : { reader: 'off', durable: false, cycles: 0, failed_cycles: 0, last_ok_at: null, last_error: null, last_event: 0, tokens: {}, changes: [] } } : {}) }]
+        ...(c === 'base' ? { b20: b20 ? { reader: 'on', durable: b20.durable, cycles: b20.counters.cycles, failed_cycles: b20.counters.failed, last_ok_at: b20.counters.last_ok_at, last_error: b20.counters.last_error, last_event: b20.events(0, 0).last, tokens_count: Object.keys(b20.snapshots() || {}).length } : { reader: 'off', durable: false, cycles: 0, failed_cycles: 0, last_ok_at: null, last_error: null, last_event: 0, tokens_count: 0 } } : {}) }]
     }))
   }
 
@@ -1651,6 +1655,11 @@ export function createStocksWeb ({
     }
     if (sub === '/api/status/payments') {
       return send(res, 200, paymentsStatus(), undefined, { 'cache-control': 'no-store' })
+    }
+    // Each trusted Base token's B20 baseline and the recent changes: a few hundred KB, so its own route. /api/status,
+    // which every page view of the landing reads for its greeting, keeps the reader's counters only (outside scan, 30.11).
+    if (sub === '/api/status/b20') {
+      return send(res, 200, b20 ? { reader: 'on', tokens: b20.snapshots(), changes: b20.changes() } : { reader: 'off', tokens: {}, changes: [] }, undefined, { 'cache-control': 'no-store' })
     }
 
     // The pass on its own: a route made to be bought (22.11, x402 v2 and the catalogues that list paid routes). Without a

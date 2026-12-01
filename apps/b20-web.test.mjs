@@ -116,20 +116,24 @@ console.log('a token with no price reading')
 
 console.log('the status path for health-check')
 {
-  const st = await get('/api/status')
+  const st0 = await get('/api/status')
+  check('/api/status keeps the reader counters and only a count of tokens: the baselines are their own route, not on every page view', st0.json.base.b20.reader === 'on' && !('tokens' in st0.json.base.b20) && !('changes' in st0.json.base.b20) && Number.isInteger(st0.json.base.b20.tokens_count) && st0.json.base.b20.tokens_count > 0)
+  const st = await get('/api/status/b20')
+  st.json = { base: { b20: st.json } }
   const tk = st.json.base.b20.tokens
-  check('/api/status carries base.b20 with its reader on and each trusted token\'s baseline', st.status === 200 && st.json.base.b20.reader === 'on' && tk[PAU]?.paused === true && tk[OK]?.policies?.receiver === '9' && tk[OK]?.answers?.['ordinary_wallet|receiver'] === false && !(NEW in tk) && !('b20' in st.json.robinhood))
+  check('/api/status carries base.b20 with its reader on and each trusted token\'s baseline', st.status === 200 && st.json.base.b20.reader === 'on' && tk[PAU]?.paused === true && tk[OK]?.policies?.receiver === '9' && tk[OK]?.answers?.['ordinary_wallet|receiver'] === false && !(NEW in tk) && !('b20' in st0.json.robinhood))
   // PAU is unpaused on chain; the next cycle's baseline says it, for health-check to diff against its own copy.
   chain.tokens[PAU].paused = false
   node.head++
   await app.b20Refresh()
-  const st2 = await get('/api/status')
+  const st2 = await get('/api/status/b20')
+  st2.json = { base: { b20: st2.json } }
   check('after a change the baseline on /api/status follows it, with its block', st2.json.base.b20.tokens[PAU]?.paused === false && st2.json.base.b20.tokens[PAU]?.block === node.head)
   const lst = st2.json.base.b20.changes || []
   check('...and the change itself is listed, with its block and time, for the polls that would miss it', lst.some((c) => c.token === PAU && c.kind === 'paused' && c.from === true && c.to === false && c.block === node.head && typeof c.at === 'string'), JSON.stringify(lst))
   const evs = await get('/api/status/b20/events?after=0')
   check('/api/status/b20/events gives the outbox after a cursor, with the oldest and last sequence', evs.status === 200 && evs.json.events.some((e) => e.token === PAU && e.kind === 'paused' && /^b20-\d+-[0-9a-f]{12}$/.test(e.id)) && evs.json.last >= 1 && (await get('/api/status/b20/events?after=' + evs.json.last)).json.events.length === 0)
-  check('/api/status says when the reader last read both RPCs, and its outbox is in memory here', typeof st2.json.base.b20.last_ok_at === 'string' && st2.json.base.b20.durable === false)
+  check('/api/status says when the reader last read both RPCs, and its outbox is in memory here', typeof st0.json.base.b20.last_ok_at === 'string' && st0.json.base.b20.durable === false)
   const raw = JSON.stringify(st2.json)
   check('the public status never carries the probe wallet\'s address', !raw.includes(ORDINARY_WALLET.slice(2)))
   chain.tokens[PAU].paused = true

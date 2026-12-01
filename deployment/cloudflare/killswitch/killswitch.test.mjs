@@ -10,7 +10,7 @@
 // Run: node deployment/cloudflare/killswitch/killswitch.test.mjs
 import fs from 'node:fs'
 import { observe, decide, addressesSha256, isBlocked, normalizePath, suspended, readIssuer, unitsOf, CONFIG, GRACE_MS, WARMUP_MS, STRIKES_TO_TRIP, UNKNOWN_ALERT_MS, PERSIST_EVERY_MS, USER_AGENT } from './logic.mjs'
-import { runOnce, handle, readKey } from './worker.mjs'
+import { runOnce, handle, readKey, KV_CACHE_TTL_S } from './worker.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -185,7 +185,7 @@ console.log('the worker')
   // A store that could not be read: no run, nothing written, an alert.
   const before = store.get('state')
   const broken = { ...env, POS_KS: { get: async (k) => { if (k === 'state') throw new Error('kv down'); return store.has(k) ? JSON.parse(store.get(k)) : null }, put: async (k, v) => { store.set(k, v) } } }
-  const rr = await runOnce(broken, { fetchImpl: f, now: () => T0 + 3 * MIN })
+  const rr = await runOnce(broken, { fetchImpl: f, now: () => T0 + 60 * MIN }) // on the hour: that alert is hourly
   check('a failed read of the store is no run: nothing written, the trip stays, an alert goes out', rr.skipped && store.get('state') === before && store.has('trip') && sent.some((m) => /could not be read/.test(m.text)))
   check('readKey tells a missing key from a failed read', (await readKey({ POS_KS: { get: async () => null } }, 'x')).ok === true && (await readKey({ POS_KS: { get: async () => { throw new Error('x') } } }, 'x')).ok === false)
   const passed_ = []
@@ -209,6 +209,53 @@ console.log('the worker')
   check('KV unreadable on a request: it passes (a broken switch must not take the site down)', (await handle(new Request(`${SITE}/verify`), { POS_KS: { get: async () => { throw new Error('kv down') } } }, { fetchImpl: origin })).status === 200)
   const r = suspended({ at: '2026-11-25T12:01:00.000Z' })
   check('503, no-store, a reason a person can read, and the time', r.status === 503 && r.headers['cache-control'] === 'no-store' && /verdicts suspended/.test(r.body) && /2026-11-25T12:01/.test(r.body))
+}
+
+console.log('a month unattended (outside review, 30.11)')
+{
+  // Addresses that joined the list at different times used to keep their own refresh phase: each phase was a write.
+  const many = [PROBE_B, ...Array.from({ length: 11 }, (_, i) => B(0x100 + i))]
+  const w = await world({ coinbase: many })
+  const staggered = warmed(many, T0)
+  staggered.seen.base = Object.fromEntries(many.map((a, i) => [a, T0 - i * 80e3]))
+  let s = staggered, writes = 0
+  for (let i = 0; i < 60; i++) { const r = decide(s, await observe({ fetchImpl: w.fetchImpl }), T0 + i * MIN); if (r.persist) writes++; s = r.state }
+  check(`twelve addresses seen at twelve different times still write at most 10 times an hour, not once per address`, writes > 0 && writes <= 10, `writes=${writes}`)
+
+  // A state write that fails must not swallow the run's alerts, the trip's above all.
+  const nearly = warmed(); nearly.strikes = { base: STRIKES_TO_TRIP - 1, [COM_BASE]: STRIKES_TO_TRIP - 1 }
+  const st = new Map([['state', JSON.stringify(nearly)]])
+  const sent = []
+  const env = { POS_KS: { get: async (k) => (st.has(k) ? JSON.parse(st.get(k)) : null), put: async (k, v) => { if (k === 'state') throw new Error('KV write limit'); st.set(k, v) } }, TG_TOKEN: 't', TG_CHAT: 'c' }
+  const bad = await world({ oursBase: [PROBE_B, B(1), B(2), B(0xbad)] })
+  const f = async (url, init) => { if (String(url).startsWith('https://api.telegram.org/')) { sent.push(JSON.parse(init.body)); return res(200, {}) } return bad.fetchImpl(url, init) }
+  try { await runOnce(env, { fetchImpl: f, now: () => T0 }) } catch (_) { /* a run that throws has sent nothing: the check below says so */ }
+  check('the state cannot be written: the trip is still written and alerted, and so is the failed write (on the hour)', st.has('trip') && sent.some((m) => /TRIPPED/.test(m.text)) && sent.some((m) => /could not be written/.test(m.text)), JSON.stringify(sent.map((m) => m.text.slice(0, 60))))
+
+  // A trip that cannot be written is said, never swallowed.
+  const st2 = new Map([['state', JSON.stringify(nearly)]])
+  const sent2 = []
+  const env2 = { POS_KS: { get: async (k) => (st2.has(k) ? JSON.parse(st2.get(k)) : null), put: async (k, v) => { if (k === 'trip') throw new Error('KV write limit'); st2.set(k, v) } }, TG_TOKEN: 't', TG_CHAT: 'c' }
+  const f2 = async (url, init) => { if (String(url).startsWith('https://api.telegram.org/')) { sent2.push(JSON.parse(init.body)); return res(200, {}) } return bad.fetchImpl(url, init) }
+  try { await runOnce(env2, { fetchImpl: f2, now: () => T0 + 7 * MIN }) } catch (_) { /* a run that throws has sent nothing: the check below says so */ }
+  check('the trip cannot be written: said at once, any minute, that verdicts are NOT suspended', !st2.has('trip') && sent2.some((m) => /could not write the trip/.test(m.text) && /NOT suspended/.test(m.text)), JSON.stringify(sent2.map((m) => m.text.slice(0, 60))))
+  // A trip that was read is obeyed even when its answer cannot be built.
+  const weird = { POS_KS: { get: async () => ({ get at () { throw new Error('old record') } }) } }
+  let obeyed
+  try { obeyed = await handle(new Request(`${SITE}/verify?chain=base`), weird, { fetchImpl: async () => new Response('ok', { status: 200 }) }) } catch (_) { obeyed = { status: 'threw' } }
+  check('a read trip whose answer cannot be built is still a 503, never passed on', obeyed.status === 503)
+  // A fault of the switch's own on the request path passes the request on.
+  const origin2 = async () => new Response('ok', { status: 200 })
+  let odd
+  try { odd = await handle({ url: 'not a url at all' }, { POS_KS: { get: async () => ({ at: 'x' }) } }, { fetchImpl: origin2 }) } catch (_) { odd = { status: 'threw' } }
+  check('a request the switch cannot parse is passed on, never turned into an error page', odd.status === 200)
+
+  // One cache time for every read, at a value Cloudflare accepts under any rule.
+  const asked = []
+  const spy = { POS_KS: { get: async (k, o) => { asked.push(o && o.cacheTtl); return null } } }
+  await handle(new Request(`${SITE}/verify?chain=base`), spy, { fetchImpl: origin2 })
+  await runOnce({ ...spy, POS_KS: { ...spy.POS_KS, put: async () => {} } }, { fetchImpl: (await world()).fetchImpl, now: () => T0 })
+  check(`every KV read asks for the same cache time, ${KV_CACHE_TTL_S} s`, asked.length >= 3 && asked.every((t) => t === KV_CACHE_TTL_S) && KV_CACHE_TTL_S >= 60, JSON.stringify(asked))
 }
 
 console.log('Coinbase page by page; every host that serves /mcp')

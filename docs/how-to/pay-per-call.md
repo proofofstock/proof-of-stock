@@ -37,26 +37,32 @@ With a live pass it answers the same without asking for anything. The route is l
 
 ## With an x402 client library
 
-Any x402-capable HTTP wrapper settles the 402 by itself. With the `x402-fetch` wrapper and an EIP-3009 capable wallet
-on Base:
+Any x402-capable HTTP wrapper settles the 402 by itself. Use a v2 client: a v2 payment is settled by Coinbase's
+facilitator, and that is also what lists the route in Coinbase's x402 Bazaar. With `@x402/fetch` and an EIP-3009
+capable wallet on Base (no ETH needed: the payment is a signed authorization, and the facilitator pays the gas):
 
 ```js
-import { createWalletClient, http } from 'viem'
+import { wrapFetchWithPaymentFromConfig, decodePaymentResponseHeader } from '@x402/fetch'
+import { ExactEvmScheme } from '@x402/evm'
 import { privateKeyToAccount } from 'viem/accounts'
-import { base } from 'viem/chains'
-import { wrapFetchWithPayment } from 'x402-fetch'
 
 const account = privateKeyToAccount(process.env.PAYER_KEY)
-const wallet = createWalletClient({ account, chain: base, transport: http() })
-const fetchWithPay = wrapFetchWithPayment(fetch, wallet)
+const fetchWithPay = wrapFetchWithPaymentFromConfig(fetch, {
+  schemes: [{ network: 'eip155:8453', client: new ExactEvmScheme(account) }],
+})
 
-const res = await fetchWithPay('https://proofofstock.com/verify?chain=base&address=0x35b7...f703')
-// a request under the free rate is served as always; a refused one is paid and retried by the wrapper
-console.log(res.status, await res.json())
+const res = await fetchWithPay('https://proofofstock.com/api/pass')
+console.log(res.status, await res.json())                 // 200 { pass: { active: true, ... } }
+const receipt = res.headers.get('payment-response')
+if (receipt) console.log(decodePaymentResponseHeader(receipt).transaction)   // the hash, on BaseScan
 ```
 
-The wrapper reads the 402's `accepts`, builds the payment, retries, and exposes the settlement receipt in the
-`X-PAYMENT-RESPONSE` response header.
+The wrapper reads the offer in `PAYMENT-REQUIRED`, signs the payment, retries with `PAYMENT-SIGNATURE`, and exposes
+the receipt in `PAYMENT-RESPONSE`. The same wrapper around any other route pays only when that route is refused.
+Check the offer before you sign: the price is 0.01 USDC (`amount` 10000, six decimals) on `eip155:8453`.
+
+An older v1 client (`x402-fetch`, `X-PAYMENT`) still buys the same pass, settled by our own wallet, but it is not
+counted by the Bazaar.
 
 ## By hand, in a terminal
 

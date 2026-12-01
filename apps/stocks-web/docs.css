@@ -82,6 +82,8 @@ body.dx a { text-decoration: none; }
 .prose h3 { color: var(--text); font: 600 18px/1.35 var(--sans); margin: 34px 0 10px; }
 .prose h4 { color: var(--text); font: 600 15.5px/1.35 var(--sans); margin: 26px 0 8px; }
 .prose h2, .prose h3, .prose h4 { position: relative; scroll-margin-top: 80px; }
+/* The anchors a page sets by hand (<a id="route-verify"></a>) stop below the sticky bar like the headings. */
+.prose a[id] { scroll-margin-top: 80px; }
 .prose .anchor { margin-left: 10px; color: var(--faint); opacity: 0; font-weight: 400; transition: opacity .15s; }
 .prose h2:hover .anchor, .prose h3:hover .anchor, .prose h4:hover .anchor { opacity: 1; }
 .prose p, .prose ul, .prose ol { margin: 0 0 16px; }

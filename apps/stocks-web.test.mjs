@@ -491,6 +491,7 @@ if (!x402mod) {
     const payState = await hit('/stocks/api/status/payments', { headers: ip2 })
     const payStateBody = await payState.json()
     check('the payment state answers a client the free minute prices with a 402: the state, not the price', payState.status === 200 && payStateBody.enabled === true)
+    check('...and it names no buyer: no payer address anywhere in it', !/"payer"/.test(JSON.stringify(payStateBody)))
     t += 11 * 60e3
     const back = []
     for (let i = 0; i < 61; i++) back.push((await hit('/stocks/api/status', { headers: ip })).status)
@@ -575,7 +576,7 @@ console.log('the payment state carries the sales read from Base')
     check('a module that does not say who settles v2 is our own settlement', first.settles_v2 === 'self')
     let withSales
     for (let i = 0; i < 50 && !(withSales = await state()).sales?.latest; i++) await new Promise((r) => setTimeout(r, 20))
-    check('the payment state carries the sales as Base has them: the count of the wallet and its latest settlement', withSales.sales?.settlement_transactions === 1 && withSales.sales.latest?.transaction === '0x' + 'c1'.repeat(32) && withSales.sales.latest.payer === '0x' + 'ab'.repeat(20) && withSales.sales.latest.ours === false, JSON.stringify(withSales.sales))
+    check('the payment state carries the sales as Base has them: the count of the wallet and its latest settlement, never the buyer', withSales.sales?.settlement_transactions === 1 && withSales.sales.latest?.transaction === '0x' + 'c1'.repeat(32) && !('payer' in withSales.sales.latest) && withSales.sales.latest.ours === false, JSON.stringify(withSales.sales))
   } finally { await appS.stop() }
   const appC = createStocksWeb({ listLocks: false, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402: { payTo: PAYEE }, x402Module: () => ({ ...stand(), settlesV2: 'cdp' }), baseCall: saleChain })
   const { port: pcd } = await appC.start(0, '127.0.0.1')
@@ -1599,7 +1600,8 @@ console.log('deployment')
   const serving = servers443.filter((b) => /proxy_pass/.test(b))
   check('the vhost keys its limits by an IPv6 /56, like the app, through one map', /map \$binary_remote_addr \$stocks_client \{\s*"~\^\(\?s\)\(\?<stocks_v6_56>\.\{7\}\)\.\{9\}\$" \$stocks_v6_56;\s*default \$binary_remote_addr;\s*\}/.test(vhost) && /limit_req_zone \$stocks_client zone=stocks_req56/.test(vhost) && /limit_conn_zone \$stocks_client zone=stocks_conn56/.test(vhost) && !/_zone \$binary_remote_addr/.test(vhost))
   check('every server that reaches the app limits requests and connections', serving.length === 4 && serving.every((b) => /limit_req zone=stocks_req56/.test(b) && /limit_conn stocks_conn56 \d+;/.test(b) && /limit_conn_status 429;/.test(b)))
-  check('every https server sends HSTS', servers443.length === 6 && servers443.every((b) => /add_header Strict-Transport-Security "max-age=\d{7,}" always;/.test(b)))
+  check('the /stats password takes six attempts a minute per client, in a zone of its own (outside scan, 30.11)', /limit_req_zone \$stocks_client zone=stats_auth:\d+m rate=6r\/m;/.test(vhost) && /location = \/stats \{[\s\S]{0,200}?limit_req zone=stats_auth burst=5 nodelay;\s*limit_req_status 429;/.test(vhost))
+  check('every https server sends HSTS, subdomains included (owner, 30.11: there are none but www)', servers443.length === 6 && servers443.every((b) => /add_header Strict-Transport-Security "max-age=\d{7,}; includeSubDomains" always;/.test(b)))
   check('the unit hides other processes and keeps its files private', /^ProtectProc=invisible$/m.test(unit) && /^UMask=0077$/m.test(unit))
 }
 

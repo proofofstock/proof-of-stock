@@ -1,6 +1,8 @@
 // apps/stocks-web/docs.js: the docs search box: titles and section headings of every page, filtered as you type.
 // ⌘K / Ctrl+K or "/" focuses it, arrows move, Enter opens. The pages read fully without this script.
 'use strict'
+// A link to /docs/...#section lands at once; in-page jumps animate only after that (style.css, html.smooth-jumps).
+window.addEventListener('load', () => { setTimeout(() => document.documentElement.classList.add('smooth-jumps'), 0) })
 ;(function () {
   const q = document.getElementById('dx-q'), box = document.getElementById('dx-res'), raw = document.getElementById('dx-index')
   if (!q || !box || !raw) return

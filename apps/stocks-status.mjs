@@ -153,7 +153,8 @@ const dayOf = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric
 
 /**
  * The sales, as the chain has them (apps/pass-sales.mjs): the settlement wallet's own transaction count, and its
- * latest settlement linked, with who paid it. A sale of our own is said to be ours, so a test purchase never reads as
+ * latest settlement linked, and whether it was ours; a customer is never named by address (outside scan, 30.11). A
+ * sale of our own is said to be ours, so a test purchase never reads as
  * a customer. Nothing until the first read from Base has come back.
  */
 function salesOf (s) {
@@ -168,7 +169,7 @@ function salesOf (s) {
     ? ': it was sent and reverted, so it paid nothing out'
     : l.ours
       ? `, paid by our own test wallet${n === 1 ? '. No one else has bought a pass yet' : ''}`
-      : /^0x[0-9a-f]{40}$/.test(String(l.payer)) ? `, paid by <a href="https://basescan.org/address/${esc(l.payer)}">${esc(short(l.payer))}</a>` : ''
+      : ', paid by a customer'
   return `${tile}<p class="st-detail">Latest settlement: ${link} on BaseScan${when}${who}.</p>`
 }
 

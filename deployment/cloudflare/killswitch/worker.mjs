@@ -22,36 +22,59 @@
 import { observe, decide, isBlocked, suspended } from './logic.mjs'
 
 /** A KV read that tells a missing key ({ ok: true, value: null }) from a failed read ({ ok: false }). */
-export async function readKey (env, key, cacheTtl = 30) {
+// One cache time for every read, at a value Cloudflare accepts under any of its rules (60 s): a cacheTtl it refused
+// would throw, read as a failed read, and let every request past (outside review, 30.11).
+export const KV_CACHE_TTL_S = 60
+
+export async function readKey (env, key, cacheTtl = KV_CACHE_TTL_S) {
   try { const v = await env.POS_KS.get(key, { type: 'json', cacheTtl }); return { ok: true, value: v && typeof v === 'object' ? v : null } } catch (_) { return { ok: false, value: null } }
 }
 
 async function alert (env, fetchImpl, text) {
   if (!env.TG_TOKEN || !env.TG_CHAT) return
-  try { await fetchImpl(`https://api.telegram.org/bot${env.TG_TOKEN}/sendMessage`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ chat_id: env.TG_CHAT, text }) }) } catch (_) { /* best effort */ }
+  // Telegram's answer is read: a revoked token or a blocked bot shows in the Worker's log instead of vanishing.
+  try { const r = await fetchImpl(`https://api.telegram.org/bot${env.TG_TOKEN}/sendMessage`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ chat_id: env.TG_CHAT, text: String(text).slice(0, 3800) }) }); if (r && r.ok === false) console.log(`kill switch alert not delivered: HTTP ${r.status}`) } catch (e) { console.log(`kill switch alert not delivered: ${String(e && e.message || e).slice(0, 120)}`) }
 }
 
 export async function runOnce (env, { fetchImpl = globalThis.fetch, now = () => Date.now(), random = Math.random } = {}) {
-  const [trip, prev] = await Promise.all([readKey(env, 'trip', 60), readKey(env, 'state', 60)])
+  const [trip, prev] = await Promise.all([readKey(env, 'trip'), readKey(env, 'state')])
+  const onTheHour = Math.floor(now() / 60e3) % 60 === 0
   if (!trip.ok || !prev.ok) {
-    await alert(env, fetchImpl, 'Proof of Stock kill switch: its store could not be read, so this run checked nothing and wrote nothing.')
+    // Once an hour: a store that stays unreadable must not send 1,440 of these a day.
+    if (onTheHour) await alert(env, fetchImpl, 'Proof of Stock kill switch: its store could not be read, so this run checked nothing and wrote nothing.')
     return { skipped: 'store unreadable' }
   }
   const obs = await observe({ fetchImpl, random })
   const r = decide(prev.value, obs, now(), undefined, { tripped: Boolean(trip.value) })
-  // The trip first, once: if writing the state fails after it, the trip still stands.
-  if (r.trip && !trip.value) await env.POS_KS.put('trip', JSON.stringify(r.trip))
-  if (r.persist) await env.POS_KS.put('state', JSON.stringify(r.state))
-  for (const line of r.alerts) await alert(env, fetchImpl, line)
+  // The trip first, once: if writing the state fails after it, the trip still stands. Neither write failing may swallow
+  // this run's alerts (outside review, 30.11): a trip that could not be written is said, every run, until it can be.
+  let unwritten = null, tripUnwritten = null
+  if (r.trip && !trip.value) { try { await env.POS_KS.put('trip', JSON.stringify(r.trip)) } catch (e) { tripUnwritten = e } }
+  if (tripUnwritten) await alert(env, fetchImpl, `Proof of Stock kill switch: it decided to TRIP (${String(r.trip.reason || '').slice(0, 200)}) but could not write the trip (${String(tripUnwritten && tripUnwritten.message || tripUnwritten).slice(0, 120)}). Verdicts are NOT suspended. Check now.`)
+  if (r.persist) { try { await env.POS_KS.put('state', JSON.stringify(r.state)) } catch (e) { unwritten = e } }
+  // While the state cannot be written, the same alerts would be decided again every minute from the same stale state:
+  // they go out on the hour only. A trip's alert always goes out.
+  for (const line of r.alerts) if (!unwritten || onTheHour || /TRIPPED/.test(line)) await alert(env, fetchImpl, line)
+  // Once an hour, not every minute: while writes fail the switch cannot count strikes, and it says so without burying
+  // every other message under 1,440 of these a day.
+  if (unwritten && onTheHour) await alert(env, fetchImpl, `Proof of Stock kill switch: its state could not be written (${String(unwritten && unwritten.message || unwritten).slice(0, 160)}); it cannot count strikes or trip until writes work again.`)
   return r
 }
 
 export async function handle (request, env, { fetchImpl = globalThis.fetch } = {}) {
-  if (isBlocked(new URL(request.url).pathname)) {
-    const t = await readKey(env, 'trip', 30)
-    if (t.ok && t.value) { const r = suspended(t.value); return new Response(r.body, { status: r.status, headers: r.headers }) }
-  }
-  return fetchImpl(request)
+  // Any fault of the switch's own on the request path passes the request on: a path shape nobody tried must not turn
+  // into an error page for the whole site (outside review, 30.11). A trip that was read is still always obeyed.
+  let answer = null
+  try {
+    if (isBlocked(new URL(request.url).pathname)) {
+      const t = await readKey(env, 'trip')
+      if (t.ok && t.value) {
+        // A trip that was read is obeyed even when its answer cannot be built (an old or hand-written record): a plain 503.
+        try { const r = suspended(t.value); answer = new Response(r.body, { status: r.status, headers: r.headers }) } catch (_) { answer = new Response('{"error":"verdicts suspended"}', { status: 503, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } }) }
+      }
+    }
+  } catch (e) { console.log(`kill switch passed a request on its own fault: ${String(e && e.message || e).slice(0, 120)}`) }
+  return answer || fetchImpl(request)
 }
 
 export default {

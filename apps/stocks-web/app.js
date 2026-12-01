@@ -1159,3 +1159,99 @@
   }
   shieldMotion(document.querySelector('.hero-shield'), window)
 })()
+
+// ---------- jumps to a section ----------
+// A link to /#mcp, #faq or any other id on the landing lands with the section right under the site bar (owner, 30.11:
+// "#mcp does not take you where it should"). The browser's own jump happens before the script has drawn the blocks
+// above (the tape, the board of findings, the seal), and they then grow by a screen or more; a smooth scroll aims at
+// where the section was when it started. So: every jump is measured against the bar, and while the page is still being
+// drawn the target is put back under it each time the page changes height, until the reader scrolls, taps or types
+// themselves, or a few seconds pass. A link on the page to a section here is handled the same way, from the first click.
+;(function () {
+  function landingAnchors(win, opts) {
+    const o = Object.assign({ settleMs: 10000, gap: 12 }, opts)
+    const doc = win.document, root = doc.documentElement
+    const reduce = Boolean(win.matchMedia && win.matchMedia('(prefers-reduced-motion: reduce)').matches)
+    // The bar is sticky on a desktop (one row or two) and scrolls away on a phone: only a sticky bar covers a section.
+    const offset = () => {
+      const bar = doc.querySelector('.site-bar')
+      const pos = bar ? win.getComputedStyle(bar).position : ''
+      return (pos === 'sticky' || pos === 'fixed' ? Math.round(bar.getBoundingClientRect().height) : 0) + o.gap
+    }
+    const pad = () => { root.style.scrollPaddingTop = offset() + 'px' }
+    // The element a hash names; a hidden one (#agent-apps before the apps arrive) stands for the section around it.
+    const target = (hash) => {
+      let id = ''
+      try { id = decodeURIComponent(String(hash || '').replace(/^#/, '')) } catch { return null }
+      const el = id ? doc.getElementById(id) : null
+      if (!el) return null
+      return el.closest('[hidden]') ? (el.parentElement && el.parentElement.closest('section[id]:not([hidden])')) || null : el
+    }
+    const yOf = (el) => Math.max(0, Math.round(win.scrollY + el.getBoundingClientRect().top - offset()))
+    // Instant whatever html's scroll-behavior says: a correction must not start an animation of its own.
+    const jump = (y) => {
+      const was = root.style.scrollBehavior
+      root.style.scrollBehavior = 'auto'
+      win.scrollTo(0, y)
+      root.style.scrollBehavior = was
+    }
+    let hold = null, tick = 0 // hold: { hash, until, smooth }
+    const release = () => { hold = null; if (tick) { win.clearInterval(tick); tick = 0 } }
+    const keep = () => {
+      if (!hold || hold.smooth) return
+      if (Date.now() > hold.until || win.location.hash !== hold.hash) return release()
+      const el = target(hold.hash)
+      if (el && Math.abs(el.getBoundingClientRect().top - offset()) > 2) jump(yOf(el))
+    }
+    // Besides every change of height, a look a few times a second: until the page has loaded the browser keeps
+    // re-applying its own jump (for a section still hidden, to the top of the page) over ours.
+    const holdOn = (hash) => {
+      hold = { hash, until: Date.now() + o.settleMs, smooth: false }
+      if (!tick) tick = win.setInterval(keep, 250)
+    }
+    const go = (hash, smooth) => {
+      const el = target(hash)
+      holdOn(hash)
+      if (!el) return false // #seal before seal.js shows it: keep() lands it once it is there
+      pad()
+      if (smooth && !reduce) {
+        // The animation aims where the section is now; when it ends, keep() puts it where the section has got to.
+        hold.smooth = true
+        win.scrollTo({ top: yOf(el), behavior: 'smooth' })
+        const done = () => { if (hold && hold.smooth) { hold.smooth = false; keep() } }
+        if ('onscrollend' in win) win.addEventListener('scrollend', done, { once: true })
+        win.setTimeout(done, 900)
+      } else jump(yOf(el))
+      return true
+    }
+    // The reader takes over: no more corrections.
+    for (const ev of ['wheel', 'touchstart', 'keydown', 'pointerdown']) win.addEventListener(ev, release, { passive: true, capture: true })
+    // The page changes height while it is drawn: put the target back each time (keep() waits out an animation).
+    const changed = () => keep()
+    if (win.ResizeObserver && doc.body) new win.ResizeObserver(changed).observe(doc.body)
+    win.addEventListener('load', changed)
+    win.addEventListener('resize', () => { pad(); changed() })
+    win.addEventListener('hashchange', () => go(win.location.hash, false))
+    // A link to a section of this very page: the same jump, recorded in the address so it can be shared.
+    doc.addEventListener('click', (e) => {
+      if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+      const a = e.target && e.target.closest ? e.target.closest('a[href*="#"]') : null
+      if (!a || (a.target && a.target !== '_self')) return
+      let u
+      try { u = new URL(a.getAttribute('href'), win.location.href) } catch { return }
+      const here = win.location
+      if (u.origin !== here.origin || u.pathname !== here.pathname || u.search !== here.search || !u.hash || !target(u.hash)) return
+      e.preventDefault()
+      if (u.hash !== here.hash) win.history.pushState(null, '', u.hash)
+      go(u.hash, true)
+    })
+    pad()
+    if (win.location.hash) {
+      // History restored a position of the reader's own: leave it.
+      const nav = win.performance && win.performance.getEntriesByType ? win.performance.getEntriesByType('navigation')[0] : null
+      if (!(nav && nav.type === 'back_forward')) go(win.location.hash, false)
+    }
+    return { go, offset, target }
+  }
+  landingAnchors(window)
+})()

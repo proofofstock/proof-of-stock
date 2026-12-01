@@ -199,7 +199,11 @@ export function decide (prev, obs, now, config = CONFIG, { tripped = false } = {
     seen[c] = {}
     for (const [a, t] of Object.entries(old)) if (Number.isFinite(t) && now - t <= SEEN_KEEP_MS) seen[c][a] = t
     const iss = obs[c] && obs[c].issuer
-    if (iss && iss.state === 'ok') for (const a of iss.addresses) if (!(a in seen[c]) || now - seen[c][a] >= SEEN_REFRESH_MS) seen[c][a] = now
+    // All of a chain's addresses are stamped together: when one is new or due, every address on the list is stamped now.
+    // Stamped one by one, each address kept its own phase, every phase was a write each SEEN_REFRESH_MS, and a dozen
+    // phases passed the free plan's 1,000 writes a day, after which the switch could neither count nor trip (outside
+    // review, 30.11).
+    if (iss && iss.state === 'ok' && Array.isArray(iss.addresses) && iss.addresses.some((a) => !(a in seen[c]) || now - seen[c][a] >= SEEN_REFRESH_MS)) for (const a of iss.addresses) seen[c][a] = now
     // When each address first showed on OUR list, so a listing we saw before the switch did is given its grace.
     const os = obj(obj(p.ours_seen)[c])
     oursSeen[c] = {}

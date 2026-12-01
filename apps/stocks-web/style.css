@@ -34,7 +34,10 @@ body:not(.no-rh) .base-only { display: none !important; }
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; }
-body { background: var(--ink); color: var(--text); font: 14px/1.6 var(--mono); min-height: 100vh; padding: 0 16px 24px; overflow-x: hidden;
+/* One scroller, the window (30.11: #mcp and #faq links stopped short). overflow-x: hidden made body's overflow-y
+   compute to auto, a second scroll box a browser may honour, and then an anchor jump moves one box while the page
+   measures the other. clip cuts the sideways spill the same way and makes no scroll box at all. */
+body { background: var(--ink); color: var(--text); font: 14px/1.6 var(--mono); min-height: 100vh; padding: 0 16px 24px; overflow-x: clip;
   -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; }
 /* Icons: vector masks painted in the text colour, so they stay sharp at any size and pixel density. A font glyph
    (×, ❯, ↗, ▸) rasterises soft at small sizes and depends on which font has it. data: images are allowed by img-src. */
@@ -470,10 +473,15 @@ a.btn { text-decoration: none; display: inline-block; }
   .wire:hover .wire-go .i-arrow { transform: rotate(90deg) translateX(2px); }
 }
 @keyframes wire-packet { 0% { left: 0; opacity: 0; } 8% { opacity: 1; } 30% { left: calc(100% - 5px); opacity: 1; } 36%, 100% { left: calc(100% - 5px); opacity: 0; } }
-/* A jump to #mcp, #faq or #findings, and the terminal's scrollIntoView, stop below the sticky site bar (60px and its border). */
+/* A jump to #mcp, #faq or #findings, and the terminal's scrollIntoView, stop below the sticky site bar (60px and its border).
+   The fallback without the script: app.js (landingAnchors) measures the bar, which is taller where its tabs wrap, writes
+   the same padding inline and jumps again once the blocks above have been drawn. */
 html:has(.tape) { scroll-padding-top: 72px; } /* the landing only: docs headings keep their own 80px */
 @media (max-width: 760px) { html:has(.tape) { scroll-padding-top: 12px; } } /* the bar is not sticky on a phone */
-@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+/* Smooth only once the page has loaded (docs.js sets .smooth-jumps): smooth on html also turned the browser's own jump
+   to a link's #section into an animation, aimed where the section was before the page finished drawing (30.11). The
+   landing's links are moved by app.js, which animates a click itself and lands a fresh link at once. */
+@media (prefers-reduced-motion: no-preference) { html.smooth-jumps { scroll-behavior: smooth; } }
 @media (prefers-reduced-motion: reduce) { .wire-l { animation: none; opacity: 1; } .wire-packet { animation: none; } .wire, .wire-go .i-arrow { transition: none; } .wire:hover { transform: none; } }
 
 /* sections */

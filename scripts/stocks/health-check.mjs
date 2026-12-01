@@ -437,7 +437,7 @@ export function standaloneChecks (now, { env = process.env } = {}) {
   const maxH = Number(env.STP_TOKEN_STREAM_MAX_AGE_H)
   const out = tokenStreamChecks({ newest, now, maxAgeS: maxH > 0 ? maxH * 3600 : TOKEN_STREAM_MAX_AGE_S })
   // Only where the unit names the status file: before the cutover there is no backup to check, and no alert for it.
-  if (env.POS_BACKUP_STATUS) out.push(...backupChecks({ status: readBackupStatus(env.POS_BACKUP_STATUS), now }))
+  if (env.POS_BACKUP_STATUS) { const st = readBackupStatus(env.POS_BACKUP_STATUS); out.push(...backupChecks({ status: st, now }), ...backupErrorChecks({ status: st })) }
   return out
 }
 
@@ -565,6 +565,101 @@ export async function outsideChecks ({ now, env = process.env, fetchImpl = fetch
   return checks
 }
 
+// ── What a month unattended would not have shown (outside review, 30.11) ─────────────────────────────────────────
+// The host's free space (it is shared with other projects, and a full disk stops the recorder, the ledger and the
+// backup at once), the daily anchoring, a backup whose check failed beside a fresh success, units that crash and are
+// restarted by systemd without ever entering "failed", and a payments status the site stopped answering. And once a
+// day, a message that says the checks ran at all: silence must mean something.
+
+export const DISK_MIN_FREE_BYTES = 10 * 2 ** 30
+export const DISK_MIN_FREE_SHARE = 0.08
+/** Free space of each filesystem the service writes to: [{ path, free, total } | { path, error }]. */
+export function diskChecks ({ disks = [] }) {
+  return disks.map((d) => {
+    const key = 'disk:' + d.path
+    if (d.error || !(d.total > 0)) return { key, bad: true, text: `the free space under ${d.path} could not be read (${String(d.error || 'no size').slice(0, 80)}).` }
+    const gib = (b) => (b / 2 ** 30).toFixed(1)
+    const low = d.free < DISK_MIN_FREE_BYTES || d.free / d.total < DISK_MIN_FREE_SHARE
+    return { key, bad: low, text: low
+      ? `only ${gib(d.free)} GiB of ${gib(d.total)} GiB is free under ${d.path}. A full disk stops the price recorder, the pass ledger and the backup together; the disk is shared with other projects.`
+      : `free space under ${d.path} is back above ${gib(DISK_MIN_FREE_BYTES)} GiB.` }
+  })
+}
+
+/** The newest day an anchor manifest was written for (manifest-YYYY-MM-DD.json), or null. */
+export function newestManifestDay (dir) {
+  const days = fs.readdirSync(dir).map((f) => /^manifest-(\d{4}-\d{2}-\d{2})\.json$/.exec(f)).filter(Boolean).map((m) => m[1]).sort()
+  return days.length ? days[days.length - 1] : null
+}
+export const ANCHOR_MAX_DAYS = 2
+/** Day D is anchored at 00:20 UTC on D+1 (deployment/systemd/stp-anchor.timer); two days without one is a stop. */
+export function anchorChecks ({ newestDay, error = null, now, maxDays = ANCHOR_MAX_DAYS }) {
+  const key = 'anchor:daily'
+  if (error) return [{ key, bad: true, text: `the anchors could not be read (${String(error).slice(0, 80)}).` }]
+  const today = Date.parse(new Date(now).toISOString().slice(0, 10) + 'T00:00:00Z')
+  const days = newestDay ? Math.round((today - Date.parse(newestDay + 'T00:00:00Z')) / 864e5) : null
+  const late = days == null || days > maxDays
+  return [{ key, bad: late, text: late
+    ? `no day has been anchored ${days == null ? 'yet' : `since ${newestDay} (${days} days)`}. A day that is not anchored then can never be proven later.`
+    : 'the daily anchoring runs again.' }]
+}
+
+/** A backup run can succeed and then fail its check or prune: that error must not wait for the success to age. */
+export function backupErrorChecks ({ status }) {
+  const err = status && status.last_error ? String(status.last_error).slice(0, 120) : null
+  const okAt = Date.parse(status && status.last_success_at), tried = Date.parse(status && status.last_attempt_at)
+  // pos-backup.mjs stamps the attempt when a run starts and the success when its copy ends: a success at or after the
+  // latest attempt's start is this run's, and an error beside it came after the copy (its check or prune).
+  const bad = Boolean(err) && Number.isFinite(okAt) && Number.isFinite(tried) && okAt >= tried
+  return [{ key: 'backup:check', bad, text: bad ? `the last backup run copied the data but then failed: ${err}. A repository that fails its check may not restore.` : 'the backup runs end without an error again.' }]
+}
+
+/** Units that systemd restarts on a crash never enter "failed": a count that grew since the last run is the sign. */
+export function restartChecks ({ counts = {}, prev = {} }) {
+  return Object.entries(counts).filter(([, n]) => Number.isInteger(n)).map(([unit, n]) => {
+    const before = Number.isInteger(prev[unit]) ? prev[unit] : n
+    const grew = n > before
+    return { key: 'restarts:' + unit, bad: grew, text: grew ? `${unit} crashed and was restarted ${n - before} time(s) since the last check.` : `${unit} runs without crashing again.` }
+  })
+}
+
+/** The payments status: the site up but its payments status not answering is a check that went blind, not a pass. */
+export function paymentsReadChecks ({ siteUp, answered, payments }) {
+  const out = [{ key: 'payments:unreadable', bad: siteUp && !answered, text: siteUp && !answered ? 'the site answers, but its payments status does not: the pass checks are not running.' : 'the payments status answers again.' }]
+  if (answered && payments && payments.enabled) {
+    const ok = /^0x[0-9a-fA-F]{40}$/.test(String(payments.settlement_wallet || ''))
+    out.push({ key: 'payments:wallet', bad: !ok, text: ok ? 'the settlement wallet is named again.' : 'passes are on, but the status names no settlement wallet: its gas is not being checked.' })
+  }
+  return out
+}
+
+/** Once a day: what was checked and what is red. Silence then means the checks themselves stopped. */
+export const HEARTBEAT_HOUR_UTC = 9
+export function heartbeatDue ({ lastDay, now, hour = HEARTBEAT_HOUR_UTC }) {
+  const d = new Date(now)
+  return d.getUTCHours() >= hour && lastDay !== d.toISOString().slice(0, 10)
+}
+export function heartbeatText (checks, notChecked = []) {
+  const red = checks.filter((c) => c.bad).map((c) => c.key)
+  const blind = notChecked.length ? ` Not checked this time: ${notChecked.join(', ')}.` : ''
+  return (red.length ? `daily check: ${red.length} of ${checks.length} checks red: ${red.slice(0, 12).join(', ')}${red.length > 12 ? ', ...' : ''}.` : `daily check: all ${checks.length} checks green. This message comes once a day; a day without it means the checks did not run.`) + blind
+}
+const smallState = (file) => { try { const j = JSON.parse(fs.readFileSync(file, 'utf8')); return j && typeof j === 'object' ? j : {} } catch (_) { return {} } }
+const writeSmall = (file, v) => { try { fs.writeFileSync(file + '.tmp', JSON.stringify(v)); fs.renameSync(file + '.tmp', file); return true } catch (_) { return false } }
+export const WATCHED_UNITS = Object.freeze(['stp-web.service', 'stp-tg-bot.service'])
+
+// The outside canary (public repository, GitHub Actions) tells only of failures, so a canary GitHub stopped running looks
+// like a healthy site. GitHub drops many scheduled runs on a quiet repository (gaps of half a day are normal); a whole
+// day without one completed run means the schedule was disabled. GitHub's API not answering is not news.
+export const CANARY_RUNS_URL = 'https://api.github.com/repos/proofofstock/proof-of-stock/actions/workflows/canary.yml/runs?per_page=1&status=completed'
+export const CANARY_MAX_AGE_S = 24 * 3600
+export function canaryChecks ({ newestAt = null, error = null, now, maxAgeS = CANARY_MAX_AGE_S }) {
+  if (error) return []
+  const t = Date.parse(newestAt)
+  const old = !Number.isFinite(t) || (now - t) / 1000 > maxAgeS
+  return [{ key: 'canary:runs', bad: old, text: old ? `the outside canary has not completed a run ${Number.isFinite(t) ? 'since ' + new Date(t).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : 'at all'}: GitHub may have disabled its schedule, and the site is no longer watched from outside.` : 'the outside canary runs again.' }]
+}
+
 if (isEntryPoint(import.meta.url)) {
   const arg = (k) => (process.argv.find((a) => a.startsWith(`--${k}=`)) || '').slice(k.length + 3) || null
   const site = (arg('site') || 'http://127.0.0.1:3005/stocks').replace(/\/+$/, '')
@@ -585,17 +680,47 @@ if (isEntryPoint(import.meta.url)) {
   checks.push(...await outsideChecks({ now }))
   let payments = null
   try { const r = await fetch(site + '/api/status/payments', { signal: AbortSignal.timeout(10_000) }); if (r.ok) payments = await r.json() } catch (_) { /* the site check above already says the site is down */ }
+  checks.push(...paymentsReadChecks({ siteUp: Boolean(status), answered: Boolean(payments && typeof payments.enabled === 'boolean'), payments }))
   if (payments && payments.enabled) {
     let balanceWei = null, balanceError = null
     if (/^0x[0-9a-fA-F]{40}$/.test(payments.settlement_wallet || '')) { try { balanceWei = await baseBalance(payments.settlement_wallet) } catch (e) { balanceError = String(e && e.message || e) } }
     checks.push(...paymentChecks({ payments, balanceWei, balanceError, now }))
   }
+  // The host and what nobody else watches (outside review, 30.11).
+  const stateDir = path.dirname(process.env.STP_ALERT_STATE || '/var/lib/stp-alerts/state.json')
+  const disks = [], fsSeen = new Set()
+  for (const p of (process.env.STP_DISK_PATHS || '/var/lib/pos,/var/log').split(',').filter(Boolean)) {
+    try { const st = fs.statfsSync(p); const id = st.blocks + ':' + st.bsize; if (fsSeen.has(id)) continue; fsSeen.add(id); disks.push({ path: p, free: st.bavail * st.bsize, total: st.blocks * st.bsize }) } catch (e) { disks.push({ path: p, error: (e && e.code) || String(e) }) }
+  }
+  checks.push(...diskChecks({ disks }))
+  let newestDay = null, anchorError = null
+  try { newestDay = newestManifestDay(process.env.STP_ANCHOR_DIR || '/var/lib/stp-anchors') } catch (e) { anchorError = (e && e.code) || String(e) }
+  checks.push(...anchorChecks({ newestDay, error: anchorError, now }))
+  const { execFileSync } = await import('node:child_process')
+  const counts = {}
+  for (const u of WATCHED_UNITS) { try { const v = execFileSync('systemctl', ['show', '-p', 'NRestarts', '--value', u], { encoding: 'utf8', timeout: 5000 }).trim(); counts[u] = /^\d+$/.test(v) ? Number(v) : null } catch (_) { counts[u] = null } }
+  const restartsFile = path.join(stateDir, 'restarts.json')
+  const prevCounts = smallState(restartsFile)
+  checks.push(...restartChecks({ counts, prev: prevCounts }))
+  let canaryAt = null, canaryError = null
+  try { const r = await fetch(CANARY_RUNS_URL, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'proofofstock-health' }, signal: AbortSignal.timeout(10_000) }); if (r.ok) { const j = await r.json(); canaryAt = j && j.workflow_runs && j.workflow_runs[0] ? j.workflow_runs[0].created_at : null } else canaryError = 'HTTP ' + r.status } catch (e) { canaryError = String(e && e.name || e) }
+  checks.push(...canaryChecks({ newestAt: canaryAt, error: canaryError, now }))
+  const notChecked = canaryError ? ['the outside canary (GitHub: ' + canaryError + ')'] : []
   const sent = []
   for (const ch of checks) sent.push([ch.key, await alert({ key: ch.key, text: ch.text, ok: !ch.bad })])
   // The B20 outbox: its events after our cursor, read page by page from the site (docs/b20-transfers-tz.md §5).
   const b20 = await sendB20Events({ file: b20SentFile(), fetchEvents: async (after) => { const r = await fetch(site + '/api/status/b20/events?after=' + after, { signal: AbortSignal.timeout(10_000) }); if (!r.ok) throw new Error('b20 events'); return r.json() } })
   for (const id of b20.sent) sent.push(['b20:' + id, 'sent'])
   for (const ch of b20.checks) sent.push([ch.key, await alert({ key: ch.key, text: ch.text, ok: !ch.bad })])
+  // The restart counts are kept only once their alerts are out, and an unreadable count keeps the last known one.
+  writeSmall(restartsFile, { ...prevCounts, ...Object.fromEntries(Object.entries(counts).filter(([, n]) => Number.isInteger(n))) })
   const bad = checks.filter((c) => c.bad).map((c) => c.key)
+  // Once a day, the checks say they ran (outside review, 30.11): a day without this message means they did not.
+  const hbFile = path.join(stateDir, 'heartbeat.json')
+  // The day is marked before the message goes out: a marker that cannot be written sends nothing rather than one
+  // message every 15 minutes; the disk check says why.
+  if (heartbeatDue({ lastDay: smallState(hbFile).day, now }) && writeSmall(hbFile, { day: new Date(now).toISOString().slice(0, 10) })) {
+    await sendTelegram('Proof of Stock: ' + heartbeatText(checks, notChecked), { env: process.env })
+  }
   console.log('[stp-health] ' + JSON.stringify({ bad, sent: sent.filter(([, s]) => s === 'sent').map(([k]) => k) }))
 }
