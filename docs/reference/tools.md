@@ -410,10 +410,13 @@ Each result:
 | Field | Type | Null means |
 |---|---|---|
 | `listed` | boolean | never null. `true` only when the exact address is in the registry and the chain backs it |
-| `registries_checked` | string[] | never null. `["coinbase:base"]` or `["robinhood:robinhood"]` |
+| `registries_checked` | string[] | never null. Every list the answer was decided against: `["coinbase:base"]` on Base; on Robinhood Chain `["robinhood:robinhood", "ondo:robinhood"]`, or `["robinhood:robinhood"]` alone while Ondo's list is not fresh |
+| `co_registries_unavailable` | string[] | Robinhood Chain only (absent on Base). The other issuers' lists on this chain that could not decide this answer because they were not read in the last hour, e.g. `["ondo:robinhood"]`: a `listed: false` says nothing about those issuers' tokens |
 | `chain`, `address`, `checked_at` | string | never null |
-| `issuer`, `symbol`, `name`, `isin` | string or null | not listed |
-| `minted` | boolean or null | not listed, or Robinhood (its API reports no supply) |
+| `issuer`, `symbol`, `name`, `isin` | string or null | not listed. `issuer` is `coinbase`, `robinhood` or `ondo` (an address on Ondo's own list on Robinhood Chain) |
+| `asset_class` | string or null | not listed. What the listing issuer issues: `"stock"` for every issuer read today; other values may come (`stablecoin`), so treat an unknown one as unknown |
+| `co_registry_age_s` | integer | present only when `issuer` is `ondo`: the age of Ondo's list in seconds (`registry_age_s` stays Robinhood's) |
+| `minted` | boolean or null | not listed, or Robinhood or Ondo (neither list reports supply) |
 | `listed_on_other_chain` | object or null | `{ chain, symbol }` when the address is not listed here but is on the other chain's registry |
 | `impostor` | object or null | `{ kinds, imitates_symbol, listed_address }`, set only when not listed and the impostor list names it with kind `registry_symbol`, `issuer_name_suffix` or `registry_name` |
 | `issuer_like_address` | object or null | `{ prefix, note }` when the address is not listed but starts like every address on the issuer's list (Coinbase's all start `0xb2` and twenty zeros): it is still not the issuer's token, and never an impostor for that alone. The start is read from the list, so a list without a long shared start (Robinhood) never sets it |

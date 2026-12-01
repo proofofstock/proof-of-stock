@@ -176,5 +176,16 @@ console.log('isMajor and the alert line')
   check('TRACK_FROM_USD is the pricing floor', TRACK_FROM_USD === 10000)
 }
 
+// A pair a source lists with no liquidity object at all (first prod run, 01.12: the sort in eligiblePools threw on it and
+// the whole token's pool life was skipped). It is kept as present with no depth, and its neighbours are still read.
+{
+  const T = '0x' + 'a'.repeat(40), U = '0x' + 'b'.repeat(40), P = (d) => '0x' + d.repeat(40)
+  const pair = (addr, liq) => ({ pairAddress: addr, dexId: 'x', baseToken: { address: T }, quoteToken: { address: U }, priceUsd: '10', ...(liq === undefined ? {} : { liquidity: liq }) })
+  let got = null, err = null
+  try { got = poolsOf(T, [pair(P('1'), undefined), pair(P('2'), { usd: 50000 }), pair(P('3'), {})], new Set([U])) } catch (e) { err = e }
+  check('a pair with no liquidity does not throw, and the deep one beside it is still read', !err && got && got.find((p) => p.pool === P('2'))?.liquidity_usd === 50000, err ? err.message : JSON.stringify(got))
+  check('...and the pairs without depth are kept as present, with liquidity_usd null', Boolean(got) && ['1', '3'].every((d) => got.find((p) => p.pool === P(d))?.liquidity_usd === null))
+}
+
 console.log(`\n${passed} passed, ${failed} failed`)
 process.exit(failed ? 1 : 0)

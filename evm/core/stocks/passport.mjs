@@ -16,6 +16,7 @@ import { symbolLabel, nameLabel, UNTRUSTED_TEXT_NOTE } from './untrusted-text.mj
 import { usEquitySession } from './market-session.mjs'
 import { resemblance } from './impostor.mjs'
 import { mintedOf } from './registries.mjs'
+import { assetClassOf } from './issuers.mjs'
 import { noteOf as transfersNote } from './b20.mjs'
 
 // A reference older than this is "held": the issuer is not updating it right now.
@@ -112,7 +113,7 @@ export function buildPassport ({ address, chainId, registry, readings = [], iden
 
   if (!rec) {
     notes.push('not_in_registry')
-    return { ...base, in_registry: false, issuer: null, resembles: resemblance({ address: addr, ...identity }, registry),
+    return { ...base, in_registry: false, issuer: null, asset_class: null, resembles: resemblance({ address: addr, ...identity }, registry),
       // ⚠ The creator's own text: shown as a label (one line, cut), never as written. resemblance() above reads the full text.
       untrusted_text: UNTRUSTED_TEXT_NOTE, identity: { symbol: symbolLabel(identity.symbol), name: nameLabel(identity.name) }, latest: null, series: null, notes }
   }
@@ -175,6 +176,8 @@ export function buildPassport ({ address, chainId, registry, readings = [], iden
     ...base,
     in_registry: true,
     resembles: null,
+    // What the issuer issues (evm/core/stocks/issuers.mjs): 'stock' for every issuer read today.
+    asset_class: assetClassOf(rec.issuer),
     issuer: {
       name: rec.issuer, symbol: rec.symbol, token_name: rec.name ?? null, isin: rec.isin, minted: mintedOf(rec),
       multiplier: latest ? latest.multiplier : rec.multiplier, multiplier_pending: pending ?? null,

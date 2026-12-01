@@ -21,6 +21,8 @@ with such a name hides the whole agent. It is a view beside the split, never the
 by behaviour, and a checker that calls a tool is still use there. A name is what a client chose to send, so the view
 can only undercount checkers: one with a plain name, or with no name, still shows as an agent.
 
+**Came back** (owner, 01.12): which apps called a tool on two days or more, and on how many days in a row. The chart shows, per day, the client names that called a tool and how many of them also called the day before; the list shows each name with its longest run, its days and its last day (`returningNames` in `apps/stocks-stats.mjs`). It goes **by name only**: a visitor is a daily pseudonym, so one agent cannot be followed from one day to the next. A name is a kind of app, not a person ("claude-code" is many people). A day keeps its ten most active names, so a rare name may be missed. A day with no file breaks a run; it never joins one.
+
 It fits one desktop screen: six tiles on top, then tabs (Overview, Visits, MCP, Agents, Recorder, Exam, Days) made of radio
 inputs and CSS, and histograms drawn on the server as inline SVG. On a phone it is one column and scrolls. It does
 not refresh itself (a reload would reset the open tab); reload it to see new numbers.

@@ -144,6 +144,15 @@ is still not listed. With `addresses`, one held address fails the whole batch wi
 
 A registry the server cannot read, or a record it holds, is never answered `listed: false`.
 
+**Another issuer on the same chain.** On Robinhood Chain the server also reads Ondo's own list (the CSV linked from
+`https://docs.ondo.finance/addresses`, every 15 minutes, used for an hour after a good read). An address on it is
+`listed: true` with `issuer: "ondo"`, `asset_class: "stock"` and its own `list_proof` (issuer `ondo`); in a batch that
+result carries its own `list_proof` beside the batch's. Ondo's list only widens the yes: Robinhood's answer for its own
+tokens is unchanged, and a look-alike flag our collector raised on a token Ondo lists is dropped. `registries_checked`
+names Ondo's list when it decided the answer; while it is not fresh the answer is decided against Robinhood's alone and
+`co_registries_unavailable` names Ondo's, never a `503`. No factory check is made for Ondo's tokens yet. The
+`@proofofstock/guard` package does not yet accept an Ondo listing: it answers `unknown` and does not buy.
+
 ---
 
 <a id="route-badge"></a>

@@ -45,7 +45,7 @@ import { fileURLToPath } from 'node:url'
 import { isEntryPoint } from '../scripts/lib/invoked-directly.mjs'
 import { CHAINS } from '../scripts/stocks/stock-peg.mjs'
 import { validMirror, caughtUp as mirrorCaughtUp } from '../scripts/stocks/issuer-mirror.mjs'
-import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL } from '../evm/core/stocks/registries.mjs'
+import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL, ONDO_ADDRESSES_URL } from '../evm/core/stocks/registries.mjs'
 import { MIN_POOL_LIQUIDITY_USD } from '../evm/core/stocks/peg.mjs'
 import { RECORDER_CADENCE_S } from '../evm/core/stocks/passport.mjs'
 
@@ -57,6 +57,10 @@ export const OVERVIEW_STALE_S = 1800
 const SOURCES = Object.freeze({
   base: { registry: COINBASE_URL, reference: 'Coinbase NAV per token (nav_price, total return), from the same registry' },
   robinhood: { registry: ROBINHOOD_ASSETS_URL, reference: `Robinhood token bid/ask (${ROBINHOOD_PRICES_URL}): the share quote times the token multiplier, so per TOKEN; with multiplier 1 it equals the share's mid` },
+})
+// The same, for a co-issuer's list (apps/stocks-co-issuers.mjs): the page that links its list, and why there is no price.
+const CO_SOURCES = Object.freeze({
+  ondo: { registry: ONDO_ADDRESSES_URL, reference: 'none: Ondo publishes its token prices only behind an API key, and its list carries no shares multiplier for this chain; the price recorder does not follow Ondo tokens yet' },
 })
 import { buildPassport, DEFAULT_WINDOW_H, PUBLIC_WINDOW_H } from '../evm/core/stocks/passport.mjs'
 import { usEquitySession } from '../evm/core/stocks/market-session.mjs'
@@ -74,6 +78,7 @@ import { verifyToken, badgeSvg, badgeState, issuerPrefixOf, ISSUER_LABEL as VERI
 import { mintedOf } from '../evm/core/stocks/registries.mjs'
 import { createDocsRenderer } from './stocks-docs.mjs'
 import { stampList, listProof, listBytes } from '../evm/core/stocks/list-proof.mjs'
+import { createCoLists } from './stocks-co-issuers.mjs'
 import { canonicalRegistry, firstListedTimes } from '../evm/core/stocks/history.mjs'
 import { isIsoTime } from '../scripts/lib/mcp-args.mjs'
 import { statusPage, usageOf, appsSentenceHtml, withApps } from './stocks-status.mjs'
@@ -348,8 +353,12 @@ export function createStocksWeb ({
   // cycle through the factory mirror's RPC pair; unset, the site's own fetchImpl and the host's environment. A test hands
   // in its fake node here, or enabled: false. The alert is scripts/stocks/health-check.mjs's, from /api/status.
   b20: b20Opts = {},
+  coIssuers: coOpts = {}, // apps/stocks-co-issuers.mjs options; { enabled: false } answers with the primary lists only
 } = {}) {
   const registries = new Map() // chain → { records, at, error }
+  // Other issuers' lists on the same chains (Ondo on Robinhood Chain): read on their own clock, they only widen /verify and
+  // the passport (apps/stocks-co-issuers.mjs).
+  const coLists = createCoLists({ chainIds: Object.fromEntries(Object.keys(CHAINS).map((c) => [c, CHAINS[c].chainId])), fetchImpl: coOpts.fetchImpl || fetchImpl, now, log, listBase: `${publicOrigin}${publicPath}/api/list`, ...coOpts })
   // Addresses that were listed and have left the registry, since this process started: chain → Map(address → { at, symbol }).
   const delisted = new Map(Object.keys(CHAINS).map((c) => [c, new Map()]))
   const windows = Object.fromEntries(Object.keys(CHAINS).map((c) => [c, createWindowCache({ root: roots[c], windowH, now })]))
@@ -472,6 +481,8 @@ export function createStocksWeb ({
   }
   /** A list by the hex of its registry_hash: this server's recent reads, then the archive. null when nobody has it. */
   function listByHash (hex) {
+    const co = coLists.listByHash(hex)
+    if (co) return co
     for (const [c, m] of recentLists) if (m.has(hex)) return { chain: c, canonical: m.get(hex) }
     for (const c of Object.keys(CHAINS)) {
       const hit = (history.raw(c).registry || []).find((r) => r.row?.hash === 'sha256:' + hex)
@@ -567,6 +578,8 @@ export function createStocksWeb ({
     // The B20 rules of the trusted Base records, after the list they read is in. Not awaited: a slow node must not hold
     // the start of the site or the next refresh; a cycle still running is not started twice (apps/b20-reader.mjs).
     refreshB20().catch((e) => internal('b20', e, null))
+    // Not awaited either: a slow file share must not hold the site; a list read recently is not read again.
+    coLists.refresh().catch((e) => internal('co-issuers', e, null))
   }
 
   // ── The B20 transfer rules (docs/b20-transfers-tz.md) ────────────────────────────────────────────────────────────
@@ -841,6 +854,7 @@ export function createStocksWeb ({
     const held = lr.held.get(addr)
     if (held) return { status: 503, body: { error: 'no verdict: the issuer list names this address, but the chain does not back it', reason: held.reason, held_since: held.since, chain, address: addr, issuer_factory: factoryFact(chain, addr), registry_age_s: Math.round((now() - reg.at) / 1000) } }
     const inRegistry = lr.trusted.some((r) => r.address === addr)
+    if (!inRegistry && !lr.raw.some((r) => r.address === addr)) { const co = coPassport(chain, addr, hours); if (co) return co }
     const w = windows[chain].get()
     const identity = inRegistry ? {} : nameOf(chain, addr)
     // Built against the raw fresh list: a held record never gets here (503 above), so in_registry is the trusted answer,
@@ -869,6 +883,26 @@ export function createStocksWeb ({
     const sources = { ...SOURCES[chain], dex: DEX_SOURCE, recorded_every_s: RECORDER_CADENCE_S,
       pools_counted: { min_liquidity_usd: MIN_POOL_LIQUIDITY_USD, paired_with_addresses: [...(C.referenceAssets || [])], rule: 'a pool prices the token only against the chain\'s dollar stablecoins or wrapped ETH, matched by address; the deepest one is used' } }
     return { status: 200, body: { ...p, chain, links, sources, issuer_factory: factoryFact(chain, addr), issuer_like_address: inRegistry ? null : issuerLike(chain, addr, lr.trusted), list_proof: proofOf(chain, reg), same_stock_elsewhere: elsewhere, series_points: points, impostor_listing: listed ? { first_seen_at: listed.first_seen_at, same_deployer_impostors: listed.same_deployer_impostors ?? null } : null, case: caseSummary(chain, addr), readings_loaded: Boolean(w.window), registry_age_s: Math.round((now() - reg.at) / 1000) } }
+  }
+
+  /**
+   * The passport of an address another issuer's own list names on this chain (apps/stocks-co-issuers.mjs), or null. The
+   * price recorder follows the primary list only, so it has no readings, no series and no pools: it says so (notes), and
+   * every field is the same shape as a primary passport's.
+   */
+  function coPassport (chain, addr, hours) {
+    const hit = coLists.listingOf(chain, addr)
+    if (!hit) return null
+    const C = CHAINS[chain]
+    const p = buildPassport({ address: addr, chainId: C.chainId, registry: hit.records, readings: [], identity: {}, now: now(), windowH: Math.min(hours, windowH), transfers: null })
+    return { status: 200, body: { ...p, chain,
+      links: { dex: `https://www.geckoterminal.com/${C.gecko}/tokens/${addr}`, explorer: C.explorer ? `${C.explorer}/token/${addr}` : null },
+      // The same shape as a primary passport's sources: the recorder's rules are stated, and notes say it has no readings here.
+      sources: { registry: CO_SOURCES[hit.issuer]?.registry ?? SOURCES[chain].registry, reference: CO_SOURCES[hit.issuer]?.reference ?? 'none', dex: DEX_SOURCE, recorded_every_s: RECORDER_CADENCE_S,
+        pools_counted: { min_liquidity_usd: MIN_POOL_LIQUIDITY_USD, paired_with_addresses: [...(C.referenceAssets || [])], rule: 'a pool prices the token only against the chain\'s dollar stablecoins or wrapped ETH, matched by address; the deepest one is used' } },
+      issuer_factory: null, issuer_like_address: null, list_proof: coLists.proofOf(chain, hit.issuer), same_stock_elsewhere: [], series_points: [],
+      // registry_age_s: the age of the list that decided this passport, Ondo's (hit.at), not the primary list's.
+      impostor_listing: null, case: null, readings_loaded: false, registry_age_s: Math.max(0, Math.round((now() - hit.at) / 1000)) } }
   }
 
   /** What the server holds, per chain, with ages: the numbers behind /api/status and /status. */
@@ -1019,7 +1053,9 @@ export function createStocksWeb ({
     // The factory fact rides along both when the list answered and when it could not: then it is the only fact, labelled.
     if (r.status === 'ok' || r.status === 'unavailable') r.body.issuer_factory = factoryFact(chain, addr)
     if (r.status === 'ok') {
-      r.body.passport = r.body.listed ? `${publicOrigin}${publicPath}/?${chain}=${encodeURIComponent(r.body.symbol)}` : `${publicOrigin}${publicPath}/?chain=${chain}&address=${r.body.address}`
+      // Another issuer's own list on this chain may name the address (apps/stocks-co-issuers.mjs): listed, by that issuer.
+      r.body = coLists.widenVerify(chain, r.body)
+      r.body.passport = r.body.listed && r.body.issuer === CHAINS[chain].issuer ? `${publicOrigin}${publicPath}/?${chain}=${encodeURIComponent(r.body.symbol)}` : `${publicOrigin}${publicPath}/?chain=${chain}&address=${r.body.address}`
       if (!r.body.listed && !r.body.impostor && imp?.truncated) r.body.impostor_list_truncated = true
       r.body.case = caseSummary(chain, r.body.address)
     }
@@ -1027,14 +1063,22 @@ export function createStocksWeb ({
   }
 
   /** The impostor list, newest first, optionally since a time: what an agent polls for new look-alikes. */
+  // A look-alike list never publishes a token another issuer's own list names on that chain (an Ondo "TSLAon" beside
+  // Robinhood's TSLA reads as a copy to the collector, which knows one issuer per chain).
+  function notCoListed (chain, items) {
+    const co = coLists.addressesOf(chain)
+    return co.size ? items.filter((i) => !co.has(i.address)) : items
+  }
+
   function recentImpostors (chain, since) {
     const j = impostors.get(chain)
     if (!j || !j.items) throw unavailable(`the ${chain} impostor list is ${j?.error || 'not loaded'}`)
     const from = now() - BULK_WINDOW_DAYS * 86400e3
     const t = Math.max(from, since ? Date.parse(since) : from)
-    const items = j.items.filter((i) => i.first_seen_at && Date.parse(i.first_seen_at) >= t)
+    const published = notCoListed(chain, j.items)
+    const items = published.filter((i) => i.first_seen_at && Date.parse(i.first_seen_at) >= t)
       .sort((a, b) => String(b.first_seen_at).localeCompare(String(a.first_seen_at)))
-    return { chain, generated_at: j.generated_at, since: since || null, window_days: BULK_WINDOW_DAYS, count: items.length, listed_total: j.items.length, older: FULL_ARCHIVE, note: j.note, untrusted_text: UNTRUSTED_TEXT_NOTE, items: items.slice(0, BULK_MAX).map((i) => ({ address: i.address, symbol: i.symbol, name: i.name, kind: i.kind, imitates_symbol: i.registry_symbol ?? null, ...originalOf(chain, i.registry_address), first_seen_at: i.first_seen_at })) }
+    return { chain, generated_at: j.generated_at, since: since || null, window_days: BULK_WINDOW_DAYS, count: items.length, listed_total: published.length, older: FULL_ARCHIVE, note: j.note, untrusted_text: UNTRUSTED_TEXT_NOTE, items: items.slice(0, BULK_MAX).map((i) => ({ address: i.address, symbol: i.symbol, name: i.name, kind: i.kind, imitates_symbol: i.registry_symbol ?? null, ...originalOf(chain, i.registry_address), first_seen_at: i.first_seen_at })) }
   }
 
   /** The Base ↔ Robinhood matrix from memory, or null with the chains whose registry has not loaded. */
@@ -1471,7 +1515,7 @@ export function createStocksWeb ({
       const cors = { 'access-control-allow-origin': '*' }
       const unread = Object.keys(CHAINS).filter((c) => !impostors.get(c)?.items)
       if (unread.length) return send(res, 503, { error: `the ${unread.join(' and ')} list of flags could not be read right now` }, undefined, { ...cors, 'retry-after': '60' })
-      const d = buildDenylist({ origin: publicOrigin + publicPath, at: new Date(now()).toISOString(), chains: Object.keys(CHAINS).map((c) => ({ chain: c, chainId: CHAINS[c].chainId, generated_at: impostors.get(c).generated_at ?? null, items: impostors.get(c).items, listedAddressOf: (a) => originalOf(c, a).listed_address })) })
+      const d = buildDenylist({ origin: publicOrigin + publicPath, at: new Date(now()).toISOString(), chains: Object.keys(CHAINS).map((c) => ({ chain: c, chainId: CHAINS[c].chainId, generated_at: impostors.get(c).generated_at ?? null, items: notCoListed(c, impostors.get(c).items), listedAddressOf: (a) => originalOf(c, a).listed_address })) })
       const problems = denylistProblems(d)
       if (problems.length) { log(`[denylist] ${problems.length} problems, first: ${problems[0]}`); return send(res, 500, { error: 'the list failed its own check and is withheld' }, undefined, cors) }
       return send(res, 200, d, undefined, { ...cors, 'cache-control': 'public, max-age=300' })
@@ -1559,7 +1603,7 @@ export function createStocksWeb ({
         const proof = proofOf(c, reg)
         const body = { chain: c, count: results.length, listed: results.filter((r) => r.listed).length, impostors: results.filter((r) => r.impostor).length, results, list_proof: proof }
         // A paid batch is never shared by a cache: a "cache everything" rule at the edge would hand it to unpaid clients.
-        return send(res, 200, body, undefined, { ...cors, 'cache-control': big ? 'private, no-store' : proof?.stale ? 'no-store' : 'public, max-age=60' })
+        return send(res, 200, body, undefined, { ...cors, 'cache-control': big ? 'private, no-store' : proof?.stale || results.some((x) => x.list_proof?.stale) ? 'no-store' : 'public, max-age=60' })
       }
       if (await limitGate(req, res, { cors })) return
       // A bare /verify, with no address at all, is mostly a person who clicked a link: still a 400, but one that shows
@@ -1577,8 +1621,9 @@ export function createStocksWeb ({
       if (r.status === 'unavailable') return send(res, 503, r.body, undefined, { 'access-control-allow-origin': '*', 'cache-control': 'no-store', 'retry-after': '60' })
       const proof = proofOf(c, reg)
       // receipt=1: a receipt of this check to keep (evm/core/stocks/receipt.mjs); scripts/receipt-check.mjs checks it later.
-      if (url.searchParams.get('receipt') === '1') return send(res, 200, { ...r.body, list_proof: proof, receipt: makeReceipt({ body: r.body, proof, appVersion, at: now() }) }, undefined, { 'access-control-allow-origin': '*', 'cache-control': 'no-store' })
-      return send(res, 200, { ...r.body, list_proof: proof }, undefined, { 'access-control-allow-origin': '*', 'cache-control': proof?.stale ? 'no-store' : r.body.listed ? 'public, max-age=300' : 'public, max-age=60' })
+      if (url.searchParams.get('receipt') === '1') return send(res, 200, { ...r.body, list_proof: r.body.list_proof ?? proof, receipt: makeReceipt({ body: r.body, proof: r.body.list_proof ?? proof, appVersion, at: now() }) }, undefined, { 'access-control-allow-origin': '*', 'cache-control': 'no-store' })
+      const lp = r.body.list_proof ?? proof
+      return send(res, 200, { ...r.body, list_proof: lp }, undefined, { 'access-control-allow-origin': '*', 'cache-control': lp?.stale ? 'no-store' : r.body.listed ? 'public, max-age=300' : 'public, max-age=60' })
     }
     // The owner's dashboard. Only nginx's password-protected location sets the gate header (and every other location
     // clears it), so a request that did not pass the password gets the same 404 as any unknown path.
@@ -1819,6 +1864,8 @@ export function createStocksWeb ({
     // The B20 reader's cycle, for the tests that run one on purpose; the timer runs it in refreshAll.
     b20Refresh: () => refreshB20(),
     examRefresh: (force) => exam.refresh(force),
+    // The co-issuer lists (apps/stocks-co-issuers.mjs), for the tests that wait for a read refreshAll does not await.
+    coRefresh: () => coLists.refresh(),
     // `fd` is a listening socket handed over by systemd (systemdListenFd); without one the server binds port and host.
     async start (port, host, { fd = null } = {}) {
       await refreshAll()

@@ -13,6 +13,7 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
 ## [Unreleased]
 
 ### Added
+- **Stats: which apps came back** (owner, 01.12). The Agents tab of /stats shows, per day, the client names that called a tool and how many also called the day before, and lists every name with a call on two days or more and its longest run. By name only: visitors stay daily pseudonyms.
 - **The life of each pool** (owner, 01.12). The recorder now sees every pool of each 15-minute reading, not only the five
   deepest a reading keeps, and appends an event when a pool's life changes: `born` (first reading with at least $10,000),
   `drop` (half the depth gone within an hour), `drained` (below $10,000), `revived` and `gone` (absent from four complete
@@ -22,8 +23,11 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   `latest.liquidity` gains `deepest_pool_life` and `pool_events_24h`; `simulate_buy` says when a pool of the token
   drained, halved or vanished in the last 24 hours. The owner gets a Telegram message for the big ones (a drop of the
   token's deepest pool; a drain or disappearance of it or of a pool that once held $50,000). A depth fact beside the verdict, which it never changes.
+- **A second issuer on one chain: Ondo on Robinhood Chain** (plan, stage 5, 01.12). The server reads Ondo's own token list (the CSV its addresses page links) beside Robinhood's. `/verify`, the badge and the passport answer `listed`/`in_registry` with `issuer: "ondo"` for an address on it; `registries_checked` names both lists, and `co_registries_unavailable` names Ondo's while it is not fresh. Robinhood's own answers, the price recorder, the list locks, the archive and `/tokenlist.json` are unchanged. A look-alike flag on a token Ondo lists is left out of `/denylist.json` and `/api/impostors`. No price, readings or factory check for Ondo tokens yet; the guard package does not accept an Ondo listing yet (it answers `unknown`).
+- **`asset_class`** in `/verify` results and in the passport: `"stock"` for every issuer read today, `null` when listed nowhere. Passport schema v0.6.0: `asset_class` (required in both shapes), issuer `ondo`, `list_proof.ledger` may be `null`. New fields and enum values only, a minor change by the rules above; a client that validates passports against v0.5.0 with its `additionalProperties: false` rejects every new passport and must move to v0.6.0.
 
 ### Changed
+- **Pool life reads a token whose source lists a pair with no depth**: such a pair is kept as present with no depth instead of stopping the whole token's pool life for that run (first production run, 01.12).
 - **/history fits a screen** (owner, 01.12): one chain at a time (`?chain=`), the newest 10 look-alike cases and 5 registry snapshots, the rest of the 7-day window behind `?show=all` (still at most 50); the page was both chains with up to 58 rows each. For code: `GET /api/history` (per-chain counts and links), `<link rel="alternate">` and a JSON-LD `Dataset` in the head, and `data-*` fields and `<time datetime>` on every row.
 - **The status names no buyer** (outside scan of the live site, 30.11): `/api/status/payments` and the /status page no longer show the wallet that bought the latest pass; the sale's transaction and whether it was our own test wallet stay.
 - **`/api/status` is light again**: the B20 baselines of every Base token, which the landing page downloaded on every visit, move to `GET /api/status/b20`; `/api/status` keeps the reader's counters and `tokens_count`.

@@ -103,6 +103,39 @@ function notCounted (ignoring) {
   ].join('')}</ul>`, { sub: `since ${ignoring.since} · earlier days still hold ours` })
 }
 
+/**
+ * Apps that came back (owner, 01.12: "agents that called a tool 2+ days in a row"). By the NAME an MCP client sends,
+ * among those that called a tool (checkers left out upstream, `mcp_agent_names`): a visitor is a daily pseudonym
+ * (apps/stocks-analytics.mjs), so one agent cannot be followed from one day to the next, and a name is a kind of app,
+ * not a person ("claude-code" is many people). A day keeps its ten most active names, so a rare name may be missed.
+ * `days` is the page's list, oldest first, a day with no file carrying summary null.
+ * @returns {{ perDay: { day, names: number|null, again: number }[], names: { name, days, streak, last }[] }}
+ */
+export function returningNames (days) {
+  const NO_NAME = new Set(['(no name)', 'other', ''])
+  const namesOf = (s) => new Set((s?.mcp_agent_names || []).map((e) => String(Array.isArray(e) ? e[0] : '').trim().toLowerCase()).filter((x) => !NO_NAME.has(x)))
+  const perDay = [], byName = new Map()
+  let prev = null, prevDay = null
+  for (const { day, summary } of days) {
+    if (!summary) { perDay.push({ day, names: null, again: 0 }); prev = null; prevDay = day; continue }
+    const set = namesOf(summary)
+    // "The day before" is the calendar day before, with data: a gap in the files breaks a run, it never joins one.
+    const consecutive = prev && prevDay && Date.parse(day) - Date.parse(prevDay) === 864e5
+    perDay.push({ day, names: set.size, again: consecutive ? [...set].filter((x) => prev.has(x)).length : 0 })
+    for (const x of set) {
+      const r = byName.get(x) || { name: x, days: 0, streak: 0, run: 0, last: null }
+      r.run = consecutive && prev.has(x) ? r.run + 1 : 1
+      r.days++; r.streak = Math.max(r.streak, r.run); r.last = day
+      byName.set(x, r)
+    }
+    prev = set; prevDay = day
+  }
+  const names = [...byName.values()].filter((r) => r.days >= 2)
+    .sort((a, b) => b.streak - a.streak || b.days - a.days || (a.last < b.last ? 1 : a.last > b.last ? -1 : 0) || a.name.localeCompare(b.name))
+    .map(({ name, days: d, streak, last }) => ({ name, days: d, streak, last }))
+  return { perDay, names }
+}
+
 export function statsPage ({ days, runs, exam, now, version, assets, ignoring = null }) {
   const today = new Date(now).toISOString().slice(0, 10)
   const real = days.filter((d) => d.summary)
@@ -189,7 +222,18 @@ export function statsPage ({ days, runs, exam, now, version, assets, ignoring = 
     ? `<p class="sx-none">${checkerUsers ? `only checkers called a tool ${esc(when)}: ${checkerUsers}, hidden here` : `no tool call ${esc(when)}`}</p>`
     : topList(ts?.mcp_agent_names, { limit: 7, cls: 'mcp' })
   const agentTotals = real.reduce((a, { summary: s }) => ({ calls: a.calls + num(s.mcp_agent_tool_calls), days: a.days + (num(s.mcp_agent_use_agents) > 0 ? 1 : 0) }), { calls: 0, days: 0 })
+  // Apps that came back, by name (returningNames above): the chart is the names that called a tool each day and how
+  // many of them also called the day before; the list is every name with a call on two days or more.
+  const back = returningNames(days)
+  const backChart = histogram({
+    title: 'Apps that called a tool, by name', kind: 'mcp', legend: `${key('b0', 'names')}${key('b1', 'also the day before')}`, aria: 'Client names that called a tool by day, and those that also called the day before',
+    slots: back.perDay.map(({ day, names, again }) => ({ label: dd(day), value: names, front: again, title: names == null ? `${day}: no data` : `${day}: ${names} names called a tool, ${again} of them also the day before` })),
+  })
+  const backList = back.names.length
+    ? `<ul class="sx-kv">${back.names.slice(0, 8).map((r) => `<li><span class="k" title="${esc(r.name)}">${esc(r.name)}</span><span class="v">${r.streak >= 2 ? `${r.streak} days in a row · ` : ''}${r.days} days · last ${esc(dd(r.last))}</span></li>`).join('')}</ul>${back.names.length > 8 ? `<p class="sx-more">and ${back.names.length - 8} more</p>` : ''}`
+    : '<p class="sx-none">no name called a tool on two days yet</p>'
   const agents = `<div class="sx-row c2">${agentReq}${agentClients}</div>
+    <div class="sx-row c2">${backChart}${card('Came back', backList, { sub: 'by the name a client sends · a name is an app, not a person' })}</div>
     <div class="sx-row c3">${card('Without checkers', agentSplit, { sub: `${when} · by the name a client sends` })}${card('Who called a tool', whoCalled, { sub: `${when} · checkers hidden` })}${card('Over the days shown', `<ul class="sx-kv"><li><span class="k">tool calls</span><span class="v">${agentTotals.calls}</span></li><li><span class="k">days with a call</span><span class="v">${agentTotals.days} of ${real.length}</span></li></ul>`, { sub: 'checkers hidden' })}</div>`
 
   // Recorder: per chain, a chart of the last runs' time against their budget, and the table.

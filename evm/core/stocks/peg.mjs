@@ -86,7 +86,11 @@ export function tokenPriceIn (token, p, referenceAssets = null) {
 export function eligiblePools (token, pairs, minLiquidityUsd = MIN_POOL_LIQUIDITY_USD, referenceAssets = null) {
   const out = []
   for (const p of Array.isArray(pairs) ? pairs : []) {
-    if (!(num(p?.liquidity?.usd) >= minLiquidityUsd)) continue
+    // A pair with no depth at all is never eligible. Checked apart from the floor: in JS `null >= 0` is true, so with
+    // a floor of 0 (pool life asks for every depth) a pair without `liquidity` got through and the sort below threw on
+    // it, skipping that token's pool life (first prod run, 01.12).
+    const depth = num(p?.liquidity?.usd)
+    if (depth == null || !(depth >= minLiquidityUsd)) continue
     const tp = tokenPriceIn(token, p, referenceAssets)
     if (tp) out.push({ ...p, _price: tp.price, _side: tp.side })
   }

@@ -887,7 +887,8 @@ console.log('the public MCP endpoint')
     const lead = (mcpSrc.match(/if \(name === 'recent_impostors'\)[\s\S]*?\n {6}\}/) || [''])[0]
     check('recent_impostors says its number is the window, not the whole list', /first flagged/.test(lead) && /window_days/.test(lead) && /listed_total/.test(lead) && !/imitate\$\{/.test(lead), lead.slice(0, 80))
     const web = fs.readFileSync(new URL('./stocks-web.mjs', import.meta.url), 'utf8')
-    check('...and the whole list is counted into the answer', /listed_total: j\.items\.length/.test(web))
+    // The whole published list: every flag but those another issuer's own list names (apps/stocks-co-issuers.mjs).
+    check('...and the whole list is counted into the answer', /const published = notCoListed\(chain, j\.items\)\n/.test(web) && /listed_total: published\.length/.test(web))
     check('...and the tool description warns that it is a window', /FIRST FLAGGED IN THE LAST 7 DAYS/.test((await (await rpc({ jsonrpc: '2.0', id: 34, method: 'tools/list' })).json()).result.tools.find((t) => t.name === 'recent_impostors').description))
     // An argument whose own description names a number the schema then refuses teaches an agent to distrust us.
     const hours = (await (await rpc({ jsonrpc: '2.0', id: 35, method: 'tools/list' })).json()).result.tools.find((t) => t.name === 'stock_passport').inputSchema.properties.hours

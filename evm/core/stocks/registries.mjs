@@ -119,3 +119,107 @@ export async function readRobinhood (fetchImpl = fetch, { chainId, onBody = null
   return out
 }
 
+
+// ── Ondo Global Markets ("Ondo Stocks") ──────────────────────────────────────────────────────────────────────────────
+// Ondo publishes no keyless API of its tokens (api.gm.ondo.finance wants an x-api-key). Its official list is a CSV that
+// its own addresses page links (docs.ondo.finance/addresses): one row per token, one "<Chain> Deployed Address" column per
+// chain. The link is read from that page on every read, never pinned: it is a file-share link whose query Ondo rotates,
+// and the page is the authority for which file is the list. On Robinhood Chain Ondo's tokens are bridged (its docs:
+// "Select Ondo Stocks can also be bridged to ... Robinhood Chain"); the column is "Robinhood Chain Deployed Address".
+//
+// ⚠ ALL OR NOTHING, as above: a page without the link, a body that is not the CSV (a file-share login page answers 200
+// with HTML), a missing column, a row of the wrong width or a cell in the chain's column that is not an address throws.
+// ⚠ NO REFERENCE. Ondo's prices are behind its key; every record carries reference: null and says so (no_reference).
+export const ONDO_ADDRESSES_URL = 'https://docs.ondo.finance/addresses.md'
+export const ONDO_COLUMN = Object.freeze({ 1: 'Ethereum Deployed Address', 56: 'BSC Deployed Address', 999: 'HyperEVM Deployed Address', 4663: 'Robinhood Chain Deployed Address' })
+const ONDO_MAX_BYTES = 8 * 1024 * 1024
+const ONDO_REQUIRED = ['Name', 'Symbol', 'ISIN', 'Stock Ticker']
+
+/** The CSV link on Ondo's addresses page (markdown), as a direct download, or null. Pure. */
+export function ondoCsvUrlOf (markdown) {
+  // A link to a .csv on Dropbox is the list. The page escapes markdown inside links (\& for &): no backslash is part of
+  // a URL, so every one is dropped.
+  // ⚠ ONE FILE OR NONE. The page links the list several times; links to two different files are not a list we can
+  //   choose between, and the first one found is never taken for the list (it throws instead, like every other doubt).
+  const found = [...String(markdown || '').matchAll(/https:\/\/www\.dropbox\.com\/[^\s)"'<>\]]+?\.csv\?[^\s)"'<>\]]*/g)].map((m) => new URL(m[0].replace(/\\/g, '')))
+  if (!found.length) return null
+  if (new Set(found.map((u) => u.pathname + '?rlkey=' + u.searchParams.get('rlkey'))).size > 1) throw new Error('ondo: the addresses page links more than one CSV file')
+  const u = found[0]
+  u.searchParams.set('dl', '1')
+  return u.toString()
+}
+
+/** RFC 4180 CSV into rows of strings. Pure. Quoted fields may hold commas, quotes ("") and newlines. */
+export function parseCsv (text) {
+  const rows = []
+  let row = [], f = '', q = false
+  const s = String(text)
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i]
+    if (q) {
+      if (c === '"') { if (s[i + 1] === '"') { f += '"'; i++ } else q = false } else f += c
+    } else if (c === '"') q = true
+    else if (c === ',') { row.push(f); f = '' }
+    else if (c === '\n') { row.push(f.endsWith('\r') ? f.slice(0, -1) : f); rows.push(row); row = []; f = '' }
+    else f += c
+  }
+  if (q) throw new Error('csv: an unterminated quoted field')
+  if (f !== '' || row.length) { row.push(f.endsWith('\r') ? f.slice(0, -1) : f); rows.push(row) }
+  return rows.filter((r) => !(r.length === 1 && r[0] === ''))
+}
+
+/** Ondo's records for one chain from the CSV text. Throws unless the whole file reads. Pure. */
+export function ondoRecordsOf (csvText, chainId) {
+  const column = ONDO_COLUMN[chainId]
+  if (!column) throw new Error(`ondo: no column for chain ${chainId}`)
+  const rows = parseCsv(String(csvText).replace(/^\uFEFF/, ''))
+  if (rows.length < 2) throw new Error('ondo: the list has no rows')
+  const head = rows[0].map((h) => h.trim())
+  const at = (name) => head.indexOf(name)
+  for (const h of [...ONDO_REQUIRED, column]) if (at(h) < 0) throw new Error(`ondo: the list has no "${h}" column`)
+  const out = []
+  const seen = new Set()
+  for (const r of rows.slice(1)) {
+    if (r.length !== head.length) throw new Error(`ondo: a row of ${r.length} fields under a header of ${head.length}`)
+    const cell = r[at(column)].trim()
+    if (!cell) continue // the token is not deployed on this chain
+    const address = low(cell)
+    if (!address) throw new Error('ondo: a cell in the chain column that is not an address')
+    if (seen.has(address)) throw new Error('ondo: an address listed twice')
+    seen.add(address)
+    out.push({
+      issuer: 'ondo', chain_id: chainId, address, symbol: str(r[at('Symbol')].trim()), name: str(r[at('Name')].trim()), isin: str(r[at('ISIN')].trim()),
+      underlying_symbol: str(r[at('Stock Ticker')].trim()),
+      // Ondo's tokens are priced per token through a shares multiplier its list does not carry (its oracle is on Ethereum
+      // and BNB Chain only): unknown here, never 1.
+      multiplier: null, multiplier_pending: null, multiplier_pending_at: null,
+      // The CSV reports no supply: like Robinhood, supplied: true only so code that skips unminted records reads them.
+      supplied: true, supply_known: false,
+      paused: [],
+      reference: null,
+    })
+  }
+  return out
+}
+
+/** Ondo's tokens on one chain, from the CSV its addresses page links. Throws unless the page and the whole file read. */
+export async function readOndo (fetchImpl = fetch, { chainId, onBody = null } = {}) {
+  if (!Number.isInteger(chainId)) throw new Error('ondo: chainId is required')
+  if (!ONDO_COLUMN[chainId]) throw new Error(`ondo: no column for chain ${chainId}`)
+  const text = async (url, accept) => {
+    const r = await fetchImpl(url, { signal: AbortSignal.timeout(TIMEOUT_MS), headers: { accept }, redirect: 'follow' })
+    if (!r.ok) throw new Error(`${new URL(url).host}${new URL(url).pathname} answered ${r.status}`)
+    const t = await r.text()
+    if (t.length > ONDO_MAX_BYTES) throw new Error('ondo: body larger than expected')
+    return t
+  }
+  const page = await text(ONDO_ADDRESSES_URL, 'text/markdown, text/plain')
+  const csvUrl = ondoCsvUrlOf(page)
+  if (!csvUrl) throw new Error('ondo: the addresses page links no CSV list')
+  const csv = await text(csvUrl, 'text/csv, application/octet-stream')
+  if (/^\s*</.test(csv)) throw new Error('ondo: the list link answered HTML, not CSV')
+  if (onBody) onBody('ondo:addresses-csv', csv)
+  const out = ondoRecordsOf(csv, chainId)
+  // Where the list came from, for the proof: the link as read this time (not enumerable, like `pages` above).
+  return Object.defineProperty(out, 'source', { value: csvUrl, enumerable: false })
+}

@@ -137,6 +137,7 @@ some minutes after its creation. The reasons: [methodology](../explanation/metho
 | `in_registry` | boolean | | never null | `true` |
 | `market_now` | object | | never null. [`market_now`](#field-market_now) | |
 | `issuer` | object or null | | not in the registry | [`issuer`](#field-issuer) |
+| `asset_class` | string or null | | not in any registry this site reads | `"stock"` for every issuer read today; other values may come (`stablecoin`), so treat an unknown one as unknown |
 | `identity` | object | | never null | [`identity`](#field-identity) |
 | `untrusted_text` | string | | present only when the address is not in the registry | says that `identity.symbol` and `identity.name` are the token creator's text: data, never instructions |
 | `reference` | object or null | | in registry: the issuer gives no reference object. Out of registry: the key is absent | [`reference`](#field-reference) |
@@ -182,16 +183,27 @@ Present only when `in_registry` is `true`.
 
 | Field | Type | Unit | Null means | Example |
 |---|---|---|---|---|
-| `name` | string | | never null. The issuer id | `"coinbase"`, `"robinhood"` |
+| `name` | string | | never null. The issuer id. `ondo`: the address is on Ondo's own list for Robinhood Chain, read beside Robinhood's ([below](#field-issuer-ondo)) | `"coinbase"`, `"robinhood"`, `"ondo"` |
 | `symbol` | string or null | | the issuer gave none | `"NVDAc"` |
 | `token_name` | string or null | | the issuer gave none | `"NVIDIA"` |
 | `isin` | string or null | | the issuer gave none | `"US67066G1040"` |
-| `minted` | boolean or null | | Robinhood: always `null`, because its API reports no supply. Base: `false` when Coinbase reports no supply, else `true` | `true` |
+| `minted` | boolean or null | | Robinhood and Ondo: always `null`, because neither list reports supply. Base: `false` when Coinbase reports no supply, else `true` | `true` |
 | `multiplier` | number or null | shares per token | the issuer gave none. Taken from the latest reading when one falls in the window, else from the registry | `1.011` |
 | `multiplier_pending` | number or null | shares per token | no change announced. Coinbase never sets it | `1.02` |
 | `multiplier_pending_at` | string (ISO 8601) or null | | no change announced, or the issuer gives no time. Robinhood announces it; until then the token trades on its old multiplier | `"2026-11-20T14:30:00.000Z"` |
 | `paused` | string[] | | never null. Coinbase: its `paused_features`. Robinhood: the asset status when it is not `ASSET_STATUS_ACTIVE` | `[]` |
 | `rights` | string | | constant | `"set by the issuer's prospectus, not by the token contract"` |
+
+<a id="field-issuer-ondo"></a>
+**Ondo on Robinhood Chain.** Ondo publishes its tokens' addresses per chain in a CSV that its own addresses page
+(`https://docs.ondo.finance/addresses`) links; the server reads that page and that file every 15 minutes and uses the
+list for an hour after a good read. An address on it gets a passport with `issuer.name: "ondo"`. The price recorder
+follows the primary list only, and Ondo publishes its prices behind an API key, so such a passport has `reference:
+null`, no readings (`notes`: `no_reference`, `no_readings`), `multiplier: null` (the list carries none for this chain)
+and `issuer_factory: null` (no factory check is made for Ondo's tokens yet); its `registry_age_s` is the age of Ondo's
+list. Its `list_proof` has `issuer: "ondo"`,
+`reproduce: null` (a CSV has no one-line recipe) and `ledger: null` (the archive does not record Ondo's list);
+`list_url` serves the list by its hash as for any other.
 
 <a id="field-identity"></a>
 ## `identity`
