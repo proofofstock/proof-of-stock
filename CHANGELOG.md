@@ -13,6 +13,7 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
 ## [Unreleased]
 
 ### Changed
+- **/history fits a screen** (owner, 01.12): one chain at a time (`?chain=`), the newest 10 look-alike cases and 5 registry snapshots, the rest of the 7-day window behind `?show=all` (still at most 50); the page was both chains with up to 58 rows each. For code: `GET /api/history` (per-chain counts and links), `<link rel="alternate">` and a JSON-LD `Dataset` in the head, and `data-*` fields and `<time datetime>` on every row.
 - **The status names no buyer** (outside scan of the live site, 30.11): `/api/status/payments` and the /status page no longer show the wallet that bought the latest pass; the sale's transaction and whether it was our own test wallet stay.
 - **`/api/status` is light again**: the B20 baselines of every Base token, which the landing page downloaded on every visit, move to `GET /api/status/b20`; `/api/status` keeps the reader's counters and `tokens_count`.
 - **nginx**: `/stats` takes six password attempts a minute per client; HSTS covers subdomains.

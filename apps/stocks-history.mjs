@@ -129,33 +129,81 @@ function addressOut (e, explorer) {
   return `<details class="hs-out"><summary title="Open on ${esc(host)}, after a warning">${code}</summary><div class="hs-warn" role="note"><b>&#9888; This is a look-alike, not the stock.</b> It is not ${what}. Reading it on the explorer is safe; do not buy it, approve it or send anything to it. <a href="${href}" target="_blank" rel="noopener noreferrer nofollow">I understand, open the contract on ${esc(host)}</a></div></details>`
 }
 
-/** The /history page for people: per chain, the registry snapshots and the case timeline, each with its date and source. */
-export function historyPage ({ store, chains, now, version, assets, explorers = {} }) {
-  const sections = chains.map((c) => {
-    const [chainName, issuer] = CHAIN[c] || [c, c]
-    const cs = store.cases(c, { limit: BULK_MAX })
+// ⚠ ONE SCREEN, NOT A KILOMETRE (owner, 01.12): the page showed both chains, 8 snapshots and 50 cases each, about 55,000
+//   pixels. Now one chain at a time (?chain=), the newest CASES_SHOWN cases and REGISTRY_SHOWN snapshots, and the rest
+//   of the window behind ?show=all (still at most BULK_MAX: the window rule above holds for the page too). Everything
+//   older is in the API, which the page names, links in <head> and describes in JSON-LD, so an agent never has to
+//   scrape the page; each row also carries its machine fields as data-* and <time datetime>.
+export const CASES_SHOWN = 10
+export const REGISTRY_SHOWN = 5
+
+/** The /history summary for code: per chain, counts and where the full lists are. GET /api/history. */
+export function historyIndex ({ store, chains, now }) {
+  const out = {}
+  for (const c of chains) {
+    const cs = store.cases(c, { limit: 1 })
     const reg = store.registry(c)
-    const regRows = reg.snapshots.slice(0, 8).map((r) => `<li class="hs-row"><span class="hs-date">${esc(String(r.fetched_at).slice(0, 16).replace('T', ' '))}</span><span class="hs-ev reg">registry</span><span class="hs-what">${esc(issuer)} listed <b>${esc(r.records)}</b> tokens${r.prev_hash ? ` · ${[r.added && `+${r.added}`, r.removed && `−${r.removed}`, r.changed && `${r.changed} changed`].filter(Boolean).join(' · ')}` : ' · first snapshot'}</span><code class="hs-hash" title="${esc(r.hash)}">${esc(r.hash.slice(7, 19))}</code></li>`).join('')
-    const evRows = cs.events.map((e) => {
-      const word = { opened: 'flagged', kind_changed: 'changed', listed: 'listed by issuer', gone: 'closed' }[e.event] || e.event
-      const why = e.event !== 'gone' ? '' : e.gone_reason === 'imitated_left_list' ? ` &middot; closed because ${esc(e.imitates_symbol || 'the stock it imitated')} left the ${esc(issuer)} list` : e.gone_reason === 'rule_narrowed' ? ' &middot; closed: our name rule was narrowed; the token did not change' : ' &middot; closed: it no longer copies a listed stock'
-      const how = e.source === 'backfilled' ? `<span class="hs-src" title="Archived from our collector's earlier history when the archive began; first seen ${esc(String(e.first_seen_at || '').slice(0, 10))}">from collector history</span>` : ''
-      const href = `./?chain=${esc(c)}&amp;address=${esc(e.address)}`
-      return `<li class="hs-row"><span class="hs-date">${esc(String(e.source === 'backfilled' ? e.first_seen_at || e.at : e.at).slice(0, 10))}</span><span class="hs-ev ${esc(e.event)}">${esc(word)}</span><span class="hs-what"><a href="${href}">${esc(e.symbol || '?')}</a> ${esc((KIND[e.kind] || (() => e.kind))(e))}, not in the ${esc(issuer)} registry &middot; ${addressOut(e, explorers[c])}${why} ${how}</span></li>`
-    }).join('')
-    return `<section class="hs-chain"><h2>${esc(chainName)}</h2>
-  <div class="hs-stats"><div><b>${cs.counts.open}</b><span>open cases</span></div><div><b>${cs.counts.listed}</b><span>later listed by ${esc(issuer)}</span></div><div><b>${reg.count}</b><span>registry snapshot${reg.count === 1 ? '' : 's'}</span></div><div><b>${esc(cs.archive_started_at ? cs.archive_started_at.slice(0, 10) : 'not yet')}</b><span>${cs.archive_started_at ? 'case archive began' : 'case archive starts with the next impostor run'}</span></div></div>
-  <h3>Registry snapshots${reg.count > 8 ? `, the newest 8 of ${esc(reg.count)}` : ''}</h3><ul class="hs-list">${regRows || '<li class="hs-empty">No snapshot recorded yet.</li>'}</ul>${reg.count > 8 ? `<p class="hs-more">Every snapshot: <a href="api/history/registry?chain=${esc(c)}">/api/history/registry?chain=${esc(c)}</a>; add <code>&amp;date=YYYY-MM-DD</code> for the full list in force that day.</p>` : ''}
-  <h3>Cases of the last ${BULK_WINDOW_DAYS} days, newest first</h3><ul class="hs-list">${evRows || `<li class="hs-empty">No new case in the last ${BULK_WINDOW_DAYS} days. The open cases counted above were first seen earlier. The impostor list is archived every 6 hours.</li>`}</ul>
-  <p class="hs-more">Events of the last ${BULK_WINDOW_DAYS} days. Every address keeps its whole case: open its passport or <a href="docs/reference/http-api.md#route-verify">/verify</a>. ${esc(FULL_ARCHIVE)}.</p>
-</section>`
+    const last = reg.snapshots[0] || null
+    out[c] = {
+      issuer: (CHAIN[c] || [c, c])[1],
+      case_archive_started_at: cs.archive_started_at ?? null,
+      cases: { counts: cs.counts, window_days: BULK_WINDOW_DAYS, in_window: cs.count ?? null, list: `api/history/cases?chain=${c}` },
+      registry: { snapshots: reg.count, latest: last ? { fetched_at: last.fetched_at, records: last.records, hash: last.hash } : null, list: `api/history/registry?chain=${c}`, on_a_day: `api/history/registry?chain=${c}&date=YYYY-MM-DD` },
+      page: `history?chain=${c}`,
+      error: cs.error || reg.error || null,
+    }
+  }
+  return { generated_at: new Date(now).toISOString(), append_only: true, chains: out, older: FULL_ARCHIVE, untrusted_text: UNTRUSTED_TEXT_NOTE }
+}
+
+const when = (iso, n) => `<time class="hs-date" datetime="${esc(iso)}">${esc(String(iso).slice(0, n).replace('T', ' '))}</time>`
+
+/** The /history page for people: one chain at a time, a summary, the newest cases and registry snapshots. */
+export function historyPage ({ store, chains, now, version, assets, explorers = {}, chain = null, showAll = false, origin = '' }) {
+  const c = chains.includes(chain) ? chain : chains[0]
+  const [chainName, issuer] = CHAIN[c] || [c, c]
+  const cs = store.cases(c, { limit: BULK_MAX })
+  const reg = store.registry(c)
+  const inWindow = cs.count ?? cs.events.length
+  const shownCases = showAll ? cs.events : cs.events.slice(0, CASES_SHOWN)
+  const shownReg = reg.snapshots.slice(0, REGISTRY_SHOWN)
+  const self = (o) => `history?chain=${esc(c)}${o.all ? '&amp;show=all' : ''}`
+  const tabs = chains.length > 1 ? `<nav class="hs-tabs" aria-label="Chain">${chains.map((x) => `<a href="history?chain=${esc(x)}"${x === c ? ' aria-current="page"' : ''}>${esc((CHAIN[x] || [x])[0])}</a>`).join('')}</nav>` : ''
+  const regRows = shownReg.map((r) => `<li class="hs-row reg" data-hash="${esc(r.hash)}" data-records="${esc(r.records)}">${when(r.fetched_at, 16)}<span class="hs-ev reg">registry</span><span class="hs-what"><b>${esc(r.records)}</b> tokens${r.prev_hash ? ` · ${[r.added && `+${r.added}`, r.removed && `−${r.removed}`, r.changed && `${r.changed} changed`].filter(Boolean).join(' · ')}` : ' · first snapshot'}</span><code class="hs-hash" title="${esc(r.hash)}">${esc(String(r.hash).slice(7, 19))}</code></li>`).join('')
+  const evRows = shownCases.map((e) => {
+    const word = { opened: 'flagged', kind_changed: 'changed', listed: 'listed by issuer', gone: 'closed' }[e.event] || e.event
+    const why = e.event !== 'gone' ? '' : e.gone_reason === 'imitated_left_list' ? ` &middot; closed because ${esc(e.imitates_symbol || 'the stock it imitated')} left the ${esc(issuer)} list` : e.gone_reason === 'rule_narrowed' ? ' &middot; closed: our name rule was narrowed; the token did not change' : ' &middot; closed: it no longer copies a listed stock'
+    const how = e.source === 'backfilled' ? `<span class="hs-src" title="Archived from our collector's earlier history when the archive began; first seen ${esc(String(e.first_seen_at || '').slice(0, 10))}">from collector history</span>` : ''
+    const href = `./?chain=${esc(c)}&amp;address=${esc(e.address)}`
+    const at = e.source === 'backfilled' ? e.first_seen_at || e.at : e.at
+    return `<li class="hs-row" data-event="${esc(e.event)}" data-address="${esc(e.address)}" data-kind="${esc(e.kind)}">${when(at, 10)}<span class="hs-ev ${esc(e.event)}">${esc(word)}</span><span class="hs-what"><a href="${href}">${esc(e.symbol || '?')}</a> ${esc((KIND[e.kind] || (() => e.kind))(e))} &middot; ${addressOut(e, explorers[c])}${why} ${how}</span></li>`
   }).join('')
+  const more = !showAll && inWindow > shownCases.length
+    ? `<p class="hs-more"><a href="${self({ all: true })}">Show all ${esc(Math.min(inWindow, BULK_MAX))} of the last ${BULK_WINDOW_DAYS} days</a>${inWindow > BULK_MAX ? ` (the newest ${BULK_MAX} of ${esc(inWindow)})` : ''} · JSON: <a href="api/history/cases?chain=${esc(c)}">/api/history/cases?chain=${esc(c)}</a></p>`
+    : showAll ? `<p class="hs-more"><a href="${self({ all: false })}">Show the newest ${CASES_SHOWN}</a> · JSON: <a href="api/history/cases?chain=${esc(c)}">/api/history/cases?chain=${esc(c)}</a></p>` : ''
+  const section = `<section class="hs-chain" data-chain="${esc(c)}"><h2>${esc(chainName)} <span class="hs-issuer">· ${esc(issuer)} registry</span></h2>
+  <div class="hs-stats"><div><b>${esc(cs.counts.open)}</b><span>open cases</span></div><div><b>${esc(inWindow)}</b><span>case events, last ${BULK_WINDOW_DAYS} days</span></div><div><b>${esc(cs.counts.listed)}</b><span>later listed by ${esc(issuer)}</span></div><div><b>${esc(reg.count)}</b><span>registry snapshot${reg.count === 1 ? '' : 's'}${cs.archive_started_at ? ` since ${esc(cs.archive_started_at.slice(0, 10))}` : ''}</span></div></div>
+  <h3>Look-alike cases, newest first${showAll ? '' : inWindow > CASES_SHOWN ? `: ${CASES_SHOWN} of ${esc(inWindow)}` : ''}</h3><ul class="hs-list">${evRows || `<li class="hs-empty">No new case in the last ${BULK_WINDOW_DAYS} days. The open cases counted above were first seen earlier. The impostor list is archived every 6 hours.</li>`}</ul>${more}
+  <h3>Registry snapshots${reg.count > REGISTRY_SHOWN ? `, the newest ${REGISTRY_SHOWN} of ${esc(reg.count)}` : ''}</h3><ul class="hs-list">${regRows || '<li class="hs-empty">No snapshot recorded yet.</li>'}</ul>${reg.count > REGISTRY_SHOWN ? `<p class="hs-more">Every snapshot: <a href="api/history/registry?chain=${esc(c)}">/api/history/registry?chain=${esc(c)}</a>; add <code>&amp;date=YYYY-MM-DD</code> for the full list in force that day.</p>` : ''}
+</section>`
+  const machine = `<section class="hs-api" aria-label="For code"><h3>For code</h3><ul>
+  <li><a href="api/history">/api/history</a> · counts and links for every chain</li>
+  <li><a href="api/history/cases?chain=${esc(c)}">/api/history/cases?chain=${esc(c)}</a> · case events of the last ${BULK_WINDOW_DAYS} days, newest first, at most ${BULK_MAX}; <code>&amp;event=opened|kind_changed|listed|gone</code>, <code>&amp;since=ISO</code></li>
+  <li><a href="api/history/registry?chain=${esc(c)}">/api/history/registry?chain=${esc(c)}</a> · every snapshot; <code>&amp;date=YYYY-MM-DD</code> for the list in force that day</li>
+  <li>One address, its whole case: <a href="docs/reference/http-api.md#route-verify">/verify</a> or its passport. ${esc(FULL_ARCHIVE)}.</li></ul></section>`
+  const ld = JSON.stringify({ '@context': 'https://schema.org', '@type': 'Dataset', name: 'Proof of Stock history', description: 'Append-only archive of issuer registry snapshots and look-alike token cases, per chain.',
+    isAccessibleForFree: true, distribution: [
+      { '@type': 'DataDownload', encodingFormat: 'application/json', contentUrl: `${origin}/api/history` },
+      ...chains.flatMap((x) => [{ '@type': 'DataDownload', encodingFormat: 'application/json', contentUrl: `${origin}/api/history/cases?chain=${x}` }, { '@type': 'DataDownload', encodingFormat: 'application/json', contentUrl: `${origin}/api/history/registry?chain=${x}` }])] }).replace(/</g, '\\u003c')
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>History · Proof of Stock</title>
+  <link rel="alternate" type="application/json" href="api/history" title="History summary (JSON)">
+  <link rel="alternate" type="application/json" href="api/history/cases?chain=${esc(c)}" title="Case events (JSON)">
+  <script type="application/ld+json">${ld}</script>
   <meta name="description" content="What each issuer listed and which contracts imitated their stock tokens, dated, append-only.">
   <meta name="theme-color" content="#08090c">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2080%2092%22%20width%3D%2280%22%20height%3D%2292%22%20role%3D%22img%22%20aria-label%3D%22Proof%20of%20Stock%20guard%22%3E%3Ctitle%3EProof%20of%20Stock%20guard%3C%2Ftitle%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g-plate%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%220.35%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%231B2742%22%2F%3E%3Cstop%20offset%3D%220.45%22%20stop-color%3D%22%230D1526%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23070C18%22%2F%3E%3C%2FlinearGradient%3E%3ClinearGradient%20id%3D%22g-rim%22%20x1%3D%220.1%22%20y1%3D%220%22%20x2%3D%220.9%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%23A9C8FF%22%2F%3E%3Cstop%20offset%3D%220.35%22%20stop-color%3D%22%234B87FF%22%2F%3E%3Cstop%20offset%3D%220.75%22%20stop-color%3D%22%231E4FD8%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%2315347F%22%2F%3E%3C%2FlinearGradient%3E%3ClinearGradient%20id%3D%22g-disc%22%20x1%3D%220.2%22%20y1%3D%220%22%20x2%3D%220.8%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%239CC0FF%22%2F%3E%3Cstop%20offset%3D%220.4%22%20stop-color%3D%22%234B87FF%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%232A5FD8%22%2F%3E%3C%2FlinearGradient%3E%3ClinearGradient%20id%3D%22g-gloss%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%220%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%23FFFFFF%22%20stop-opacity%3D%220.26%22%2F%3E%3Cstop%20offset%3D%220.55%22%20stop-color%3D%22%23FFFFFF%22%20stop-opacity%3D%220.06%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23FFFFFF%22%20stop-opacity%3D%220%22%2F%3E%3C%2FlinearGradient%3E%3CradialGradient%20id%3D%22g-glow%22%20cx%3D%220.5%22%20cy%3D%220.42%22%20r%3D%220.6%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%234B87FF%22%20stop-opacity%3D%220.35%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%234B87FF%22%20stop-opacity%3D%220%22%2F%3E%3C%2FradialGradient%3E%3Cpath%20id%3D%22g-shape%22%20d%3D%22M40%204%2072%2013v30c0%2018.5-12.8%2032.4-32%2041.6C20.8%2075.4%208%2061.5%208%2043V13z%22%2F%3E%3CclipPath%20id%3D%22g-clip%22%3E%3Cuse%20href%3D%22%23g-shape%22%2F%3E%3C%2FclipPath%3E%3Cfilter%20id%3D%22f-drop%22%20x%3D%22-30%25%22%20y%3D%22-25%25%22%20width%3D%22160%25%22%20height%3D%22160%25%22%3E%3CfeDropShadow%20dx%3D%220%22%20dy%3D%223%22%20stdDeviation%3D%223.2%22%20flood-color%3D%22%2304070F%22%20flood-opacity%3D%220.75%22%2F%3E%3C%2Ffilter%3E%3Cfilter%20id%3D%22f-emboss%22%20x%3D%22-20%25%22%20y%3D%22-20%25%22%20width%3D%22140%25%22%20height%3D%22140%25%22%3E%3CfeOffset%20in%3D%22SourceAlpha%22%20dx%3D%220%22%20dy%3D%221.4%22%20result%3D%22o%22%2F%3E%3CfeGaussianBlur%20in%3D%22o%22%20stdDeviation%3D%221.1%22%20result%3D%22b%22%2F%3E%3CfeFlood%20flood-color%3D%22%2304070F%22%20flood-opacity%3D%220.55%22%2F%3E%3CfeComposite%20in2%3D%22b%22%20operator%3D%22in%22%20result%3D%22sh%22%2F%3E%3CfeMerge%3E%3CfeMergeNode%20in%3D%22sh%22%2F%3E%3CfeMergeNode%20in%3D%22SourceGraphic%22%2F%3E%3C%2FfeMerge%3E%3C%2Ffilter%3E%3C%2Fdefs%3E%3Cg%20filter%3D%22url%28%23f-drop%29%22%3E%3Cuse%20href%3D%22%23g-shape%22%20fill%3D%22url%28%23g-plate%29%22%2F%3E%3Cg%20clip-path%3D%22url%28%23g-clip%29%22%3E%3Crect%20x%3D%220%22%20y%3D%220%22%20width%3D%2280%22%20height%3D%2292%22%20fill%3D%22url%28%23g-glow%29%22%2F%3E%3Cpath%20d%3D%22M8%2013%2040%204l32%209v16c-10%206.5-22%2010-32%2010S18%2035.5%208%2029z%22%20fill%3D%22url%28%23g-gloss%29%22%2F%3E%3Cg%20filter%3D%22url%28%23f-emboss%29%22%20transform%3D%22translate%2840%2043%29%20scale%282.55%29%20translate%28-8%20-8%29%22%3E%3Ccircle%20cx%3D%228%22%20cy%3D%228%22%20r%3D%227%22%20fill%3D%22url%28%23g-disc%29%22%2F%3E%3Cpath%20d%3D%22M-8%208h14V6h4v2h14v1H9V7H7v2H-8z%22%20fill%3D%22%230B1020%22%20fill-opacity%3D%220.92%22%2F%3E%3C%2Fg%3E%3C%2Fg%3E%3Cuse%20href%3D%22%23g-shape%22%20fill%3D%22none%22%20stroke%3D%22url%28%23g-rim%29%22%20stroke-width%3D%223%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cuse%20href%3D%22%23g-shape%22%20fill%3D%22none%22%20stroke%3D%22%23FFFFFF%22%20stroke-opacity%3D%220.18%22%20stroke-width%3D%221%22%20stroke-linejoin%3D%22round%22%20transform%3D%22translate%280%201.1%29%20scale%280.985%29%20translate%280.6%200%29%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E">
@@ -167,9 +215,11 @@ export function historyPage ({ store, chains, now, version, assets, explorers = 
   ${siteBar({ current: 'history' })}
   <main class="hs-main">
     <h1>History</h1>
-    <p class="hs-lede">What each issuer listed, and which contracts used its tokens' names, with dates. Every row is appended and never rewritten. A case from before the archive began is marked as coming from our collector's history.</p>
-    ${sections}
-    <p class="st-note">Updated ${esc(new Date(now).toISOString().slice(0, 16).replace('T', ' '))} UTC · v${esc(version)} · for code: <a href="api/history/cases">/api/history/cases</a>, <a href="api/history/registry">/api/history/registry</a> · "Not in the registry" is a fact about one list, not a verdict on a token.</p>
+    <p class="hs-lede">What each issuer listed, and which contracts copied its stock tokens' names, with dates. Append-only: a row is never rewritten.</p>
+    ${tabs}
+    ${section}
+    ${machine}
+    <p class="st-note">Updated ${esc(new Date(now).toISOString().slice(0, 16).replace('T', ' '))} UTC · v${esc(version)} · "Not in the registry" is a fact about one list, not a verdict on a token.</p>
   </main>
 </body>
 </html>`

@@ -28,7 +28,7 @@ curl -s 'https://proofofstock.com/verify?chain=base&address=0xaaaaaaaaaaaaaaaaaa
 - [`GET` and `POST /api/simulate`](#route-simulate)
 - [`GET /api/overview`](#route-overview)
 - [`GET /api/impostors`](#route-impostors)
-- [`GET /api/history/cases` and `/api/history/registry`](#route-history)
+- [`GET /api/history`, `/api/history/cases` and `/api/history/registry`](#route-history)
 - [`GET /api/archive/at`](#route-archive-at)
 - [`GET /api/list/<hex>`](#route-list)
 - [`GET /api/matrix`](#route-matrix)
@@ -584,7 +584,9 @@ not a download.
 ---
 
 <a id="route-history"></a>
-## `GET /api/history/cases` and `GET /api/history/registry`
+## `GET /api/history`, `GET /api/history/cases` and `GET /api/history/registry`
+
+`GET /api/history` is the summary: per chain, the case counts, how many events the 7-day window holds, the newest registry snapshot (time, record count, hash) and the paths of the two lists below. It carries no case rows. The `/history` page shows one chain at a time (`?chain=base|robinhood`), the newest 10 cases and 5 snapshots, and the rest of the window with `?show=all`; its `<head>` links this route and describes the lists as a JSON-LD `Dataset`.
 
 The dated archive (`/history` is the same for people). **A list shows the last 7 days of observed events, at most 50 rows; cases archived from the collector's earlier history are not listed.** Any one address keeps its whole case in `/verify` and `/api/passport` (`case`), and the counts cover the whole archive. The full archive is available on request: hello@proofofstock.com. Every row is appended and never rewritten. A case is one
 address outside the registry that claimed an issuer token; each change of it is an event: `opened`, `kind_changed`,

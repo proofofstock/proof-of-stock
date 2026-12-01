@@ -226,7 +226,7 @@ body.dx a { text-decoration: none; }
 
 .ic-gh { --ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='black' d='M8 .2a8 8 0 0 0-2.5 15.6c.4 0 .5-.2.5-.4v-1.5c-2.2.5-2.7-1-2.7-1-.4-.9-.9-1.2-.9-1.2-.7-.5.1-.5.1-.5.8.1 1.2.8 1.2.8.7 1.3 1.9.9 2.4.7 0-.5.3-.9.5-1.1-1.8-.2-3.6-.9-3.6-4 0-.9.3-1.6.8-2.1-.1-.2-.4-1 .1-2.1 0 0 .7-.2 2.2.8a7.6 7.6 0 0 1 4 0c1.5-1 2.2-.8 2.2-.8.4 1.1.2 1.9.1 2.1.5.6.8 1.3.8 2.1 0 3.1-1.9 3.8-3.6 4 .3.3.6.8.6 1.5v2.2c0 .2.1.5.6.4A8 8 0 0 0 8 .2z'/%3E%3C/svg%3E"); }
 
-/* /history (apps/stocks-history.mjs): per chain, registry snapshots and the case timeline. */
+/* /history (apps/stocks-history.mjs): one chain at a time, the newest cases and registry snapshots, then the API. */
 .hs-main { max-width: 960px; margin: 0 auto; padding: 36px 16px 20px; }
 .hs-main h1 { margin: 0 0 8px; font: 700 26px/1.2 var(--sans); }
 .hs-lede { margin: 0 0 24px; color: var(--dim); font: 15px/1.55 var(--sans); max-width: 70ch; }
@@ -257,7 +257,17 @@ body.dx a { text-decoration: none; }
 .hs-warn a { display: inline-block; margin-top: 6px; color: var(--bad, #e5484d); font-weight: 600; }
 .hs-src { margin-left: 6px; padding: 1px 6px; border: 1px solid var(--line); border-radius: 6px; color: var(--faint); font: 11px/1.4 var(--mono); }
 .hs-empty, .hs-more { color: var(--faint); font: 13px/1.5 var(--sans); padding: 7px 0; }
-@media (max-width: 760px) { .hs-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .hs-row { grid-template-columns: 1fr; gap: 2px; } }
+.hs-tabs { display: flex; gap: 6px; margin: 0 0 14px; }
+.hs-tabs a { padding: 7px 14px; border: 1px solid var(--line); border-radius: 999px; color: var(--dim); font: 600 13px/1.2 var(--sans); text-decoration: none; }
+.hs-tabs a:hover { color: inherit; }
+.hs-tabs a[aria-current="page"] { color: inherit; border-color: var(--accent, #4b87ff); background: color-mix(in srgb, var(--accent, #4b87ff) 14%, transparent); }
+.hs-issuer { color: var(--faint); font-weight: 400; font-size: 14px; }
+.hs-more a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.hs-api { margin: 0 0 24px; padding: 14px 20px; border: 1px dashed var(--line); border-radius: 12px; }
+.hs-api h3 { margin: 0 0 8px; color: var(--dim); font: 600 12px/1.3 var(--mono); text-transform: uppercase; letter-spacing: .06em; }
+.hs-api ul { margin: 0; padding-left: 18px; color: var(--faint); font: 13px/1.7 var(--sans); }
+.hs-api a { color: inherit; font-family: var(--mono); }
+@media (max-width: 760px) { .hs-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .hs-row { grid-template-columns: auto 1fr; gap: 2px 10px; } .hs-what, .hs-hash { grid-column: 1 / -1; } }
 
 /* /api: every call with its price (apps/stocks-api-page.mjs). A hero with the three tiers, then one card per call:
    the method, the path, the price as a chip, what it answers, a copyable example. Chip colours carry the price: green

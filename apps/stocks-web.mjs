@@ -81,7 +81,7 @@ import { statsPage, lastRuns, STATS_GATE } from './stocks-stats.mjs'
 import { ANCHOR_FILE_RE, anchorDays, anchorFor } from '../scripts/stocks/anchor.mjs'
 import { makeReceipt, LIST_CHAIN_HEADER } from '../evm/core/stocks/receipt.mjs'
 import { dailySummaries } from '../scripts/stocks/analytics-report.mjs'
-import { createHistoryStore, historyPage, BULK_WINDOW_DAYS, BULK_MAX, FULL_ARCHIVE } from './stocks-history.mjs'
+import { createHistoryStore, historyPage, historyIndex, BULK_WINDOW_DAYS, BULK_MAX, FULL_ARCHIVE } from './stocks-history.mjs'
 import { createAnalytics, parseHit } from './stocks-analytics.mjs'
 import { findAcross, sameStockElsewhere, overview, matrix, isinsOfTicker, MATRIX_VENUES } from '../evm/core/stocks/cross-chain.mjs'
 import { symbolLabel, nameLabel, UNTRUSTED_TEXT_NOTE } from '../evm/core/stocks/untrusted-text.mjs'
@@ -1423,7 +1423,7 @@ export function createStocksWeb ({
     if (url.pathname === BASE_PATH) return send(res, 301, { moved: BASE_PATH + '/' }, undefined, { location: BASE_PATH + '/' + url.search })
     if (!url.pathname.startsWith(BASE_PATH + '/')) return send(res, 404, { error: 'not found' })
     const sub = url.pathname.slice(BASE_PATH.length)
-    const useRoute = sub === '/verify' || sub === '/api/verify' ? 'verify' : sub === '/badge.svg' ? 'badge' : sub.startsWith('/api/history/') ? 'history' : sub.startsWith('/api/list/') ? 'list' : ({ '/api/find': 'find', '/api/passport': 'passport', '/api/overview': 'overview', '/api/impostors': 'impostors', '/api/matrix': 'matrix', '/api/archive/at': 'archive' })[sub] || null
+    const useRoute = sub === '/verify' || sub === '/api/verify' ? 'verify' : sub === '/badge.svg' ? 'badge' : sub === '/api/history' || sub.startsWith('/api/history/') ? 'history' : sub.startsWith('/api/list/') ? 'list' : ({ '/api/find': 'find', '/api/passport': 'passport', '/api/overview': 'overview', '/api/impostors': 'impostors', '/api/matrix': 'matrix', '/api/archive/at': 'archive' })[sub] || null
     if (useRoute && req.method === 'GET') {
       const n = useRoute === 'verify' && url.searchParams.get('addresses') ? url.searchParams.get('addresses').split(',').map((s) => s.trim()).filter(Boolean).length : 1
       res.once('finish', () => { if (res.statusCode < 400) analytics.api(clientIp(req), req.headers, useRoute, n) })
@@ -1600,7 +1600,10 @@ export function createStocksWeb ({
     }
     if (sub === '/history') {
       analytics.load(clientIp(req), req.headers, '/history')
-      return send(res, 200, cachedPage('/history', () => withPageHead('/history', historyPage({ store: history, chains: Object.keys(CHAINS), explorers: Object.fromEntries(Object.entries(CHAINS).map(([c, v]) => [c, v.explorer])), now: now(), version: appVersion, assets: { css: `style.css?v=${version('/style.css')}`, docsCss: `docs.css?v=${version('/docs.css')}`, beacon: `beacon.js?v=${version('/beacon.js')}` } }))), 'text/html; charset=utf-8', { 'cache-control': 'public, max-age=300' })
+      // One chain at a time; an unknown ?chain= gets the first chain, not an error (a person followed a link).
+      const hc = CHAINS[url.searchParams.get('chain')] ? url.searchParams.get('chain') : Object.keys(CHAINS)[0]
+      const all = url.searchParams.get('show') === 'all'
+      return send(res, 200, cachedPage(`/history?${hc}${all ? '&all' : ''}`, () => withPageHead('/history', historyPage({ store: history, chain: hc, showAll: all, origin: site, chains: Object.keys(CHAINS), explorers: Object.fromEntries(Object.entries(CHAINS).map(([c, v]) => [c, v.explorer])), now: now(), version: appVersion, assets: { css: `style.css?v=${version('/style.css')}`, docsCss: `docs.css?v=${version('/docs.css')}`, beacon: `beacon.js?v=${version('/beacon.js')}` } }))), 'text/html; charset=utf-8', { 'cache-control': 'public, max-age=300' })
     }
     // Every call with its price (owner, 22.11). Fixed at start like the docs: built once, on first request.
     if (sub === '/api') {
@@ -1702,6 +1705,7 @@ export function createStocksWeb ({
       const r = exam.get()
       return send(res, r.status, r.body, undefined, { 'access-control-allow-origin': '*', 'cache-control': r.status === 200 ? 'public, max-age=300' : 'no-store' })
     }
+    if (sub === '/api/history') return send(res, 200, historyIndex({ store: history, chains: Object.keys(CHAINS), now: now() }), undefined, { 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=300' })
     if (sub === '/api/history/cases' || sub === '/api/history/registry') {
       const cors = { 'access-control-allow-origin': '*' }
       const chains = chain ? [chain] : Object.keys(CHAINS)
