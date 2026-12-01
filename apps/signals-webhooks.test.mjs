@@ -5,8 +5,11 @@
 //
 // Run: node apps/signals-webhooks.test.mjs
 import http from 'node:http'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import crypto from 'node:crypto'
-import { isPrivateAddress, checkTarget, guardedLookup, deliver, createWebhooks, signBody, BACKOFF_S, CREATES_PER_HOUR, BATCH_MAX, MAX_REDIRECTS, TEST_EVERY_S } from './signals-webhooks.mjs'
+import { isPrivateAddress, checkTarget, guardedLookup, resolverLookup, deliver, createWebhooks, signBody, BACKOFF_S, CREATES_PER_HOUR, BATCH_MAX, MAX_REDIRECTS, TEST_EVERY_S, KEY_GONE_DELETE_DAYS, WEBHOOKS_FILE } from './signals-webhooks.mjs'
 import { createSignalStore } from './signals-store.mjs'
 
 let passed = 0, failed = 0
@@ -95,8 +98,8 @@ console.log('subscriptions and the delivery loop')
   let answer = { ok: true, status: 200 }
   const send = async (url, body, headers) => { sent.push({ url: url.href, body, headers }); return answer }
   const resolve = (h, o, cb) => cb(null, h === 'private.partner.io' ? [{ address: '192.168.0.10', family: 4 }] : [{ address: '93.184.216.34', family: 4 }])
-  const active = new Set(['k1', 'k2'])
-  const wh = createWebhooks({ store, chains: ['base', 'robinhood'], now: () => T, send, resolve, keyActive: (id) => active.has(id) })
+  const keyStates = new Map([['k1', 'active'], ['k2', 'active']])
+  const wh = createWebhooks({ store, chains: ['base', 'robinhood'], now: () => T, send, resolve, keyState: (id) => keyStates.get(id) || 'unknown' })
   const k1 = { id: 'k1', webhooks_max: 2 }, k2 = { id: 'k2', webhooks_max: 1 }
   check('a private target is refused when the subscription is made, in words that do not say which way it failed', /does not resolve to a public address/.test((await wh.create(k1, { url: 'https://private.partner.io/h' })).body.error))
   check('unknown fields, bad types and bad tokens are refused', (await wh.create(k1, { url: 'https://a.partner.io/h', secret: 'x' })).status === 400 && (await wh.create(k1, { url: 'https://a.partner.io/h', types: ['nope'] })).status === 400 && (await wh.create(k1, { url: 'https://a.partner.io/h', tokens: ['0x1'] })).status === 400)
@@ -149,14 +152,34 @@ console.log('subscriptions and the delivery loop')
   await wh.tick(); await wh.tick()
   check(`a backlog goes out ${BATCH_MAX} at a time, nothing lost or doubled`, sent.length === n0 + 2 && JSON.parse(sent[n0].body).signals.length === BATCH_MAX && JSON.parse(sent[n0 + 1].body).signals.length === 5)
 
-  active.delete('k1')
+  // Keys that did not load (a missing keys directory) say nothing about a key: its subscriptions wait, never pause.
+  keyStates.set('k1', 'unloaded')
+  T += 1000
+  store.ingest([mk(190, A(1), 'issuer_delisted')])
+  await wh.tick()
+  check('keys that did not load pause nothing: the subscription waits, undelivered and active', sent.length === n0 + 2 && wh.list(k1).body.subscriptions[0].state === 'active')
+  keyStates.set('k1', 'unknown')
+  await wh.tick()
+  check('...nor does a key id the keys file does not hold', sent.length === n0 + 2 && wh.list(k1).body.subscriptions[0].state === 'active')
+  keyStates.set('k1', 'active')
+  await wh.tick()
+  check('...and once the key reads as active, what waited goes out', sent.length === n0 + 3 && JSON.parse(sent[n0 + 2].body).signals.map((x) => x.id.slice(-3)).join() === '190')
+
+  keyStates.set('k1', 'revoked')
   T += 1000
   store.ingest([mk(200, A(1), 'issuer_delisted')])
   await wh.tick()
-  check('a revoked key\'s subscriptions are not delivered, and are paused for good', sent.length === n0 + 2 && wh.list(k1).body.subscriptions[0].disabled_reason === 'key_inactive')
-  active.add('k1')
+  check('a revoked key\'s subscriptions are not delivered, and are paused for good', sent.length === n0 + 3 && wh.list(k1).body.subscriptions[0].disabled_reason === 'key_inactive')
+  keyStates.set('k1', 'active')
   await wh.tick()
-  check('...a key live again does not resume them on its own', sent.length === n0 + 2)
+  check('...a key live again does not resume them on its own', sent.length === n0 + 3)
+  keyStates.set('k1', 'expired')
+  T += KEY_GONE_DELETE_DAYS * 86400e3 - 1000
+  await wh.tick()
+  check('a gone key\'s paused subscription is kept until its days are up', wh.list(k1).body.subscriptions.length === 1)
+  T += 2000
+  await wh.tick()
+  check(`...and deleted ${KEY_GONE_DELETE_DAYS} days after its key went: nobody else can remove it`, wh.list(k1).body.subscriptions.length === 0 && KEY_GONE_DELETE_DAYS === 30)
 
   const race = await Promise.all([1, 2, 3].map((i) => wh.create(k2, { url: `https://race${i}.partner.io/h` })))
   check('requests made at once do not pass the cap together: it is checked again after the resolution', race.filter((r) => r.status === 201).length === 1 && race.filter((r) => r.status === 409).length === 2, race.map((r) => r.status).join())
@@ -164,11 +187,69 @@ console.log('subscriptions and the delivery loop')
   check('a key holds its webhooks_max subscriptions at most', (await wh.create(k2, { url: 'https://b.partner.io/h' })).status === 201 && (await wh.create(k2, { url: 'https://c.partner.io/h' })).status === 409)
   check('a deletion removes it', wh.remove(k2, wh.list(k2).body.subscriptions[0].id).status === 200 && wh.list(k2).body.subscriptions.length === 0)
   const big = { id: 'k3', webhooks_max: 100 }
+  keyStates.set('k3', 'active')
   const codes = []
   for (let i = 0; i < CREATES_PER_HOUR + 1; i++) codes.push((await wh.create(big, { url: `https://h${i}.partner.io/h` })).status)
   check(`at most ${CREATES_PER_HOUR} creations per key per hour`, codes.filter((x) => x === 201).length === CREATES_PER_HOUR && codes[CREATES_PER_HOUR] === 429)
   const st = wh.status()
   check('the status counts, no URL and no secret', Object.keys(st).join() === 'subscriptions,paused,retrying' && st.subscriptions === wh.size && Number.isInteger(st.paused) && !/partner.io|whsec_/.test(JSON.stringify(st)))
+}
+
+console.log('a webhooks.json that does not read is never written over')
+{
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stp-wh-'))
+  const file = path.join(dir, WEBHOOKS_FILE)
+  const torn = '{"subscriptions":[{"id":"wh_0123456789abcdef","secret":"whsec_x"'
+  fs.writeFileSync(file, torn)
+  const store = createSignalStore({ now: () => NOW })
+  const logs = []
+  const wh = createWebhooks({ store, dir, chains: ['base'], now: () => NOW, send: async () => ({ ok: true, status: 200 }), resolve: (h, o, cb) => cb(null, [{ address: '93.184.216.34', family: 4 }]), keyState: () => 'active', log: (l) => logs.push(l) })
+  const made = await wh.create({ id: 'k1', webhooks_max: 3 }, { url: 'https://a.partner.io/h' })
+  await wh.tick()
+  check('a torn file: no subscription is made (503), and the file is exactly as it was', made.status === 503 && fs.readFileSync(file, 'utf8') === torn)
+  check('...the status says so, and the log', wh.status().file_unreadable === true && wh.durable === false && logs.some((l) => /could not be read/.test(l)))
+  fs.writeFileSync(file, JSON.stringify({ other: [] }))
+  const wh2 = createWebhooks({ store, dir, chains: ['base'], now: () => NOW, resolve: (h, o, cb) => cb(null, [{ address: '93.184.216.34', family: 4 }]), keyState: () => 'active' })
+  check('a file of another shape is held the same way', (await wh2.create({ id: 'k1', webhooks_max: 3 }, { url: 'https://a.partner.io/h' })).status === 503 && fs.readFileSync(file, 'utf8') === '{"other":[]}')
+  fs.unlinkSync(file)
+  const wh3 = createWebhooks({ store, dir, chains: ['base'], now: () => NOW, resolve: (h, o, cb) => cb(null, [{ address: '93.184.216.34', family: 4 }]), keyState: () => 'active' })
+  check('no file at all is a clean start: a subscription is made and written', (await wh3.create({ id: 'k1', webhooks_max: 3 }, { url: 'https://a.partner.io/h' })).status === 201 && JSON.parse(fs.readFileSync(file, 'utf8')).subscriptions.length === 1 && !wh3.status().file_unreadable)
+  fs.rmSync(dir, { recursive: true, force: true })
+}
+
+console.log('name resolution: the resolver, bounded, never dns.lookup')
+{
+  // A fake of dns.promises.Resolver: each name answers as the table says, or never.
+  const made = []
+  const table = { 'v4.partner.io': { a: ['93.184.216.34'] }, 'v6.partner.io': { aaaa: ['2606:2800:220:1::1'] }, 'both.partner.io': { a: ['93.184.216.34'], aaaa: ['2606:2800:220:1::1'] } }
+  class FakeResolver {
+    constructor (o) { this.o = o; made.push(o) }
+    cancel () {}
+    q (h, k) { const e = table[h]; if (h.startsWith('hang')) return new Promise(() => {}); if (e && e[k]) return Promise.resolve(e[k]); return Promise.reject(Object.assign(new Error('x'), { code: 'ENODATA' })) }
+    resolve4 (h) { return this.q(h, 'a') }
+    resolve6 (h) { return this.q(h, 'aaaa') }
+  }
+  const look = (fn, h) => new Promise((r) => fn(h, { all: true }, (err, list) => r({ err, list })))
+  const rl = resolverLookup({ timeoutMs: 50, maxInFlight: 2, Resolver: FakeResolver })
+  const both = await look(rl, 'both.partner.io')
+  check('A and AAAA together, as dns.lookup answers with all', !both.err && both.list.map((x) => `${x.family}:${x.address}`).join() === '4:93.184.216.34,6:2606:2800:220:1::1')
+  check('...through a resolver of one try with a timeout', made.every((o) => o.tries === 1 && o.timeout === 50))
+  const six = await look(rl, 'v6.partner.io')
+  check('a name with only AAAA resolves', !six.err && six.list.length === 1 && six.list[0].family === 6)
+  const none = await look(rl, 'nothing.partner.io')
+  check('a name with neither is ENOTFOUND', none.err && none.err.code === 'ENOTFOUND')
+  const t0 = Date.now()
+  const hang1 = look(rl, 'hang1.partner.io'), hang2 = look(rl, 'hang2.partner.io')
+  const busy = await look(rl, 'v4.partner.io')
+  check('past the resolutions in flight, a lookup fails at once as busy', busy.err && busy.err.code === 'EDNSBUSY')
+  const [h1] = await Promise.all([hang1, hang2])
+  check('a name server that never answers fails within the bound, as a timeout', h1.err && h1.err.code === 'EDNSTIMEOUT' && Date.now() - t0 < 2000)
+  const after = await look(rl, 'v4.partner.io')
+  check('...and frees its place', !after.err && after.list[0].address === '93.184.216.34')
+  const r = await deliver(new URL('https://hang3.partner.io/x'), '{}', {}, { lookup: guardedLookup({ resolve: resolverLookup({ timeoutMs: 50, Resolver: FakeResolver }) }), timeoutMs: 3000 })
+  check('a delivery whose name hangs fails as dns_timeout, never holding the connection', r.ok === false && r.error === 'dns_timeout', JSON.stringify(r))
+  const priv = await deliver(new URL('https://p.partner.io/x'), '{}', {}, { lookup: guardedLookup({ resolve: resolverLookup({ Resolver: class extends FakeResolver { resolve4 () { return Promise.resolve(['10.1.2.3']) } } }) }), timeoutMs: 3000 })
+  check('...and the resolved address is still checked: a private one never connects', priv.ok === false && priv.error === 'private_address', JSON.stringify(priv))
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

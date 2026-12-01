@@ -47,6 +47,12 @@
       "find": "const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? String(v) : v == null ? 'none' : 'unreadable')",
       "replace": "const num = (v) => String(v)",
       "expect": "FAIL the issuer's text reaches a summary only as a label: no new line, no foreign multiplier or flag"
+    },
+    {
+      "name": "a token filter is ignored when no types are given",
+      "find": "  if (!f.types && !f.tokens) return true\n",
+      "replace": "  if (!f.types) return true\n",
+      "expect": "FAIL a token filter: exactly the signals of its tokens"
     }
   ]
 }

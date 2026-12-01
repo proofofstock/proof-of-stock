@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "a revoked key is taken",
-      "find": "    if (rec.revoked_at) return",
-      "replace": "    if (false) return",
+      "find": "    if (rec.revoked_at) return { ok: false",
+      "replace": "    if (false) return { ok: false",
       "expect": "FAIL a revoked key: 401 with the reason"
     },
     {
@@ -23,6 +23,12 @@
       "find": "    if (b.n + units > key.units_per_minute) return false\n",
       "replace": "",
       "expect": "FAIL a key is held to its own minute (30 units here), with the reason"
+    },
+    {
+      "name": "a revoked key reads as active to the webhooks",
+      "find": "    if (rec.revoked_at) return 'revoked'\n",
+      "replace": "",
+      "expect": "FAIL a revoked key's webhooks stop"
     }
   ]
 }

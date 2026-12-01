@@ -67,6 +67,7 @@ export function writeKeysFile (dir, j) { fs.mkdirSync(dir, { recursive: true });
  */
 export function createPartnerKeys ({ dir = null, now = () => Date.now(), log = () => {} } = {}) {
   let byId = new Map(), loadedAt = -Infinity, mtime = null
+  let readOnce = false // the keys file read cleanly the last time it was there
   const buckets = new Map() // key id -> { sec, n, slots }
 
   function load () {
@@ -74,12 +75,14 @@ export function createPartnerKeys ({ dir = null, now = () => Date.now(), log = (
     if (now() - loadedAt < RELOAD_MS) return
     loadedAt = now()
     let st = null
-    try { st = fs.statSync(path.join(dir, KEYS_FILE)) } catch (e) { if (e.code === 'ENOENT') { byId = new Map(); mtime = null; return } }
+    // A file that is gone is no keys, for requests; for the webhooks it is 'unloaded' (state() below), never 'revoked'.
+    try { st = fs.statSync(path.join(dir, KEYS_FILE)) } catch (e) { if (e.code === 'ENOENT') { byId = new Map(); mtime = null; readOnce = false; return } }
     if (st && mtime === st.mtimeMs) return
     try {
       const j = readKeysFile(dir)
       byId = new Map(j.keys.filter((k) => k && /^[0-9a-f]{8}$/.test(k.id) && /^sha256:[0-9a-f]{64}$/.test(k.hash)).map((k) => [k.id, k]))
       mtime = st ? st.mtimeMs : null
+      readOnce = true
     } catch (e) {
       // A file the site cannot read keeps the keys it last read: a torn edit must not lock every partner out.
       log(`[partner-keys] ${String(e && e.message || e).slice(0, 160)}`)
@@ -118,12 +121,21 @@ export function createPartnerKeys ({ dir = null, now = () => Date.now(), log = (
   }
 
   /** Whether a key id is live now (held, not revoked, not expired): a webhook of any other key is not delivered. */
-  function active (id) {
+  const active = (id) => state(id) === 'active'
+  /**
+   * A key id's state for the webhooks: 'active'; 'revoked' or 'expired' when its record says so; 'unknown' when the
+   * keys read and hold no such id; 'unloaded' when no keys file has been read (none configured, missing, unreadable).
+   * Only the record's own word pauses a subscription for good: a missing directory must not.
+   */
+  function state (id) {
     load()
     const rec = byId.get(id)
-    return Boolean(rec && !rec.revoked_at && (rec.expires_at == null || Date.parse(rec.expires_at) > now()))
+    if (!rec) return readOnce ? 'unknown' : 'unloaded'
+    if (rec.revoked_at) return 'revoked'
+    if (rec.expires_at != null && !(Date.parse(rec.expires_at) > now())) return 'expired'
+    return 'active'
   }
   /** Whether the server holds any keys: the partner tier is on only then. */
   const enabled = () => { load(); return byId.size > 0 }
-  return { fromRequest, charge, active, enabled, header: KEY_HEADER }
+  return { fromRequest, charge, active, state, enabled, header: KEY_HEADER }
 }

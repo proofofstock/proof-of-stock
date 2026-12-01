@@ -17,6 +17,12 @@
       "find": "if ([...url.searchParams.keys()].some((k) => CREDENTIAL_PARAM.test(k))) {",
       "replace": "if (false) {",
       "expect": "FAIL a key in the URL is refused, saying why, under any of its usual names"
+    },
+    {
+      "name": "the free status shows what moves when a signal arrives",
+      "find": "...(full ? { last_seq: store.hw, held: store.size, last_new: lastNew } : {})",
+      "replace": "last_seq: store.hw, held: store.size, last_new: lastNew",
+      "expect": "FAIL ...the free view does not show what moves when a signal arrives"
     }
   ]
 }

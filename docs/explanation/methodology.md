@@ -103,25 +103,30 @@ event when the pool's life changes (`<root>/stock-peg/history/pools-<day>.jsonl`
 | `drop` | the depth is half or less of the highest reading in the hour before, and still is in every reading for 2 hours. At most one per pool in 6 hours: a pool bleeding out over many runs is one story |
 | `drained` | the depth falls below $10,000, and still is in every reading for 2 hours |
 | `revived` | back at $10,000 or more after `drained` or `gone` |
-| `gone` | absent from 4 complete readings in a row, an hour |
+| `gone` | absent from 4 complete readings in a row, an hour; for a pool that came back from a fall or a disappearance in the last 7 days, absent for 6 hours too |
 
 **Doubt writes nothing.** A reading counts toward `gone` only when it is complete: DexScreener answered without error,
 its list was not cut at its cap of 30, and the chain was read for the token (a pool only the factories know of is
-missing whenever the chain is not read). A token not read in a run is not touched at all.
+missing whenever the chain is not read). A token not read in a run is not touched at all. A pending drop or drain is
+dropped by a reading that lists the pool with no depth, or does not list it: "every reading since" cannot be said of a
+reading that did not show it.
 
 **A fall must hold.** Over the recorded history most halvings of the deepest pools on Base were back in the very next
 reading: one venue's pools flicker. And some pools are run by a liquidity manager that takes every dollar out and puts
 it back seconds to minutes later, all day: on 1 December a Robinhood Chain pool read empty several times in a row
 while the chain showed it full again minutes after. Each reading was true; the pool was not drained. So a drop
-or a drain is written only when every reading on the same basis still shows it for 2 hours, with the depth from before
+or a drain is written only when every reading still shows it for 2 hours, with the depth from before
 the fall, and for 6 hours when the pool has come back from one in the last 7 days. A real drain stays drained and is
 written hours late; that is the price. A drain the pool then revives from, or a drop it comes back above, stays in the
 archive but is no longer a recent warning in the passport or in `simulate_buy`; the owner hears of the revival of a pool
 that once held $50,000.
 
-**A depth is compared only on the same basis.** The same pool is valued from the chain with both sides, from the chain
+**A drop is compared only on the same basis.** The same pool is valued from the chain with both sides, from the chain
 with the dollar side only (when the issuer gives no price the stock side is not counted), or by an aggregator. A switch
-between them moves the number with no money moving, so neither a drop nor a drain is decided across one.
+between them moves the number with no money moving, so a drop is judged only against readings valued the same way, and
+a reading valued another way neither confirms nor ends it. A drain is judged on every basis: under $10,000 however it
+is valued is under it, and one reading at $10,000 or more on any basis ends it. Judged per basis, a pool falling to
+almost nothing while the chain and an aggregator took turns was never written drained.
 
 **The depth is the reading's**: the same `liquidity_usd` the passport shows (the chain's where it reads the pool, the
 aggregator's for Uniswap v4), not a second opinion. An event carries the depth before and after, the pool's peak and

@@ -79,6 +79,8 @@ export const POLICY_FIELDS = Object.freeze({
 /** The pool events that fail pool_not_drained_24h (the pool-life events of a fall, not of a birth or a revival). */
 export const POOL_FALL_EVENTS = Object.freeze(['drop', 'drained', 'gone'])
 export const POOL_WINDOW_S = 86400
+// Pool life states (evm/core/stocks/pool-life.mjs) of a pool that already fell.
+export const POOL_DOWN_STATES = Object.freeze(['drained', 'gone'])
 /** The B20 reasons for an unread rule set that simulate_buy carries, and the list locks' reasons that contradict a listing. */
 export const CONTRADICTED = Object.freeze(['factory_conflict', 'issuer_prefix_mismatch'])
 /** Why a rule is `ok: null`: a fixed enum, never free text. */
@@ -95,6 +97,8 @@ export const UNKNOWN_REASONS = Object.freeze([
   // Another issuer's own list on this chain names the contract (Ondo on Robinhood Chain): its listing is real, but the
   // guard checks a purchase only against the chain's own issuer, whose quote, reference and rules it reads.
   'other_issuer',
+  // pool_not_drained_24h: the tracked pool is drained or gone already, from before the window.
+  'pool_down',
 ])
 /** Why a rule is `ok: false`, where the value alone does not say it. */
 export const FAIL_REASONS = Object.freeze([
@@ -226,37 +230,48 @@ export function poolLifeOf (passport) {
  * Robinhood Chain). The last two hold by default and are named in the sentence; policy.strict makes them unknown.
  */
 export const BASES = Object.freeze(['checked', 'not_reported', 'not_applicable'])
-export const NO_SOURCE_BASES = Object.freeze(['not_reported', 'not_applicable'])
+// The bases strict refuses: only not_reported. not_applicable is a fact about the chain (Robinhood Chain has no B20 rules), not a missing read.
+export const NO_SOURCE_BASES = Object.freeze(['not_reported'])
+// The bases named in an allow's sentence, as holding with nothing to read.
+const NAMED_BASES = Object.freeze(['not_reported', 'not_applicable'])
 const r = (rule, ok, { value = null, limit = null, evidence = null, reason = null, basis = 'checked' } = {}) => ({ rule, ok, value, limit, evidence, basis, ...(reason ? { reason } : {}) })
 const isAddr = (s) => typeof s === 'string' && /^0x[0-9a-fA-F]{40}$/.test(s)
 const low = (s) => (isAddr(s) ? s.toLowerCase() : null)
 const listProofOf = (sim) => (sim && sim.verdict && sim.verdict.list_proof) || null
 const shaOf = (p) => (p && typeof p.addresses_sha256 === 'string' ? p.addresses_sha256 : null)
 
-function listedRule (sim, token) {
+function listedRule (sim, input) {
+  const token = input.token
   const v = sim.verdict || {}
   const proof = listProofOf(sim)
   const ev = { registries_checked: v.registries_checked ?? null, list_proof: proof }
   if (v.address != null && v.address !== token) return r('issuer_listed', null, { evidence: ev, reason: 'answer_mismatch' })
+  // Listed by another issuer on this chain: not the chain's own issuer's listing, and not checked here. Unknown.
+  const co = coListingOf(input, sim)
+  if (co) return r('issuer_listed', null, { value: 'other_issuer', evidence: { ...ev, listed_by: co.label }, reason: 'other_issuer' })
   if (v.listed === true && v.address && shaOf(proof)) return r('issuer_listed', true, { value: true, evidence: { ...ev, symbol: v.symbol ?? null } })
   if (v.listed === true) return r('issuer_listed', null, { value: true, evidence: ev, reason: 'registry_unavailable' })
   return r('issuer_listed', false, { value: false, evidence: ev, reason: 'not_listed' })
 }
 /**
- * The other issuer's listing, when simulate_buy (which reads the chain's own issuer list) found the contract on no list
- * and the passport finds it on another issuer's own list for this chain: { label, list_proof }, or null. The name comes
- * from our registry record, never from the token.
+ * The other issuer's listing: simulate_buy's verdict (the site's /verify, widened by the co-issuer lists) says listed,
+ * by an issuer that is not the chain's own. { label, list_proof }, or null. The guard reads the chain's own issuer's
+ * reference, multiplier and rules, so such a listing is real but not checked here. The name is our registry key's label,
+ * never the token's text.
  */
-export function coListingOf (input, sim, passport) {
+export function coListingOf (input, sim) {
   const v = (sim && sim.verdict) || {}
-  if (v.listed === true || !passport || passport.in_registry !== true || passport.address !== input.token) return null
-  const name = passport.issuer && passport.issuer.name
-  if (typeof name !== 'string' || name === PRIMARY_KEY[input.chain]) return null
-  return { label: Object.hasOwn(CO_ISSUER_LABEL, name) ? CO_ISSUER_LABEL[name] : 'another issuer', list_proof: passport.list_proof ?? null }
+  if (v.listed !== true) return null
+  const name = v.issuer
+  if (name === PRIMARY_KEY[input.chain]) return null
+  // Anything else, a missing or malformed issuer included, is not the chain's own listing: fail closed.
+  return { label: typeof name === 'string' && Object.hasOwn(CO_ISSUER_LABEL, name) ? CO_ISSUER_LABEL[name] : 'another issuer', list_proof: listProofOf(sim) }
 }
-function lookalikeRule (sim) {
+function lookalikeRule (sim, input) {
   const v = sim.verdict || {}
   const ev = { impostor: v.impostor ?? null, issuer_like_address: v.issuer_like_address ? { prefix: v.issuer_like_address.prefix } : null, use_instead: v.use_instead ?? null }
+  const co = coListingOf(input, sim)
+  if (co) return r('not_lookalike', null, { value: 'other_issuer', evidence: { ...ev, listed_by: co.label }, reason: 'other_issuer' })
   if (v.impostor) return r('not_lookalike', false, { value: false, evidence: ev, reason: 'impostor' })
   if (v.issuer_like_address) return r('not_lookalike', false, { value: false, evidence: ev, reason: 'issuer_like_address' })
   // The exact address on the issuer's list is the issuer's own contract: it copies nothing.
@@ -353,13 +368,18 @@ function transfersRule (sim, { chain, wallet }) {
   if (wallet && pol && pol.receive === true) return r('transfers_allow_buyer', true, { value: 'restricted_wallet_allowed', evidence: ev })
   return r('transfers_allow_buyer', null, { value: 'restricted', evidence: ev, reason: 'buyer_unknown' })
 }
-function multiplierRule (passport) {
+function multiplierRule (passport, chain) {
   if (!passport) return r('multiplier_not_pending', null, { reason: 'passport_unavailable' })
   const iss = passport.issuer
   if (!iss) return r('multiplier_not_pending', null, { reason: 'passport_unavailable' })
   const ev = { multiplier: iss.multiplier ?? null, multiplier_pending: iss.multiplier_pending ?? null, multiplier_pending_at: iss.multiplier_pending_at ?? null }
   const pending = iss.multiplier_pending != null && iss.multiplier_pending !== iss.multiplier
-  return pending ? r('multiplier_not_pending', false, { value: iss.multiplier_pending, evidence: ev, reason: 'pending' }) : r('multiplier_not_pending', true, { value: null, evidence: ev })
+  if (pending) return r('multiplier_not_pending', false, { value: iss.multiplier_pending, evidence: ev, reason: 'pending' })
+  // No multiplier at all (a list that carries none): no pending one is no evidence that none is coming.
+  if (iss.multiplier == null) return r('multiplier_not_pending', null, { evidence: ev, reason: 'no_source' })
+  // Coinbase's list carries the multiplier but no pending one (evm/core/stocks/registries.mjs): held, and named.
+  if (chain === 'base') return r('multiplier_not_pending', true, { value: 'not_reported', basis: 'not_reported', evidence: { ...ev, note: 'the issuer\'s list publishes no pending multiplier' } })
+  return r('multiplier_not_pending', true, { value: null, evidence: ev })
 }
 function poolRule (sim, passport) {
   if (!passport) return r('pool_not_drained_24h', null, { limit: POOL_WINDOW_S, reason: 'passport_unavailable' })
@@ -375,6 +395,9 @@ function poolRule (sim, passport) {
   // No event is evidence only for a pool pool life tracks: the deepest one, which it names.
   // Silence is evidence only for a pool pool life tracks, and it names one (the deepest): every pool checked must be it.
   if (!pools.length || !life.tracked_pool || !pools.every((x) => x === life.tracked_pool)) return r('pool_not_drained_24h', null, { limit: POOL_WINDOW_S, evidence: ev, reason: 'pool_not_tracked' })
+  // No event in the window, but the pool is already down (it fell before the window): silence proves nothing.
+  if (POOL_DOWN_STATES.includes(life.tracked_state)) return r('pool_not_drained_24h', null, { limit: POOL_WINDOW_S, evidence: ev, reason: 'pool_down' })
+  if (life.tracked_state !== 'alive') return r('pool_not_drained_24h', null, { limit: POOL_WINDOW_S, evidence: ev, reason: 'pool_life_unavailable' })
   return r('pool_not_drained_24h', true, { value: 0, limit: POOL_WINDOW_S, evidence: { ...ev, events: [] } })
 }
 
@@ -396,14 +419,7 @@ export function rulesOf ({ input, sim, passport }) {
   const why = refused ? (sim.verdict && sim.verdict.reason) || null : null
   // A rule the policy turned off is not computed at all: a limit of null is compared with nothing.
   const gate = (rule, f) => (enforcedOf(rule, P) ? f() : r(rule, null, { reason: 'turned_off' }))
-  const out = [listedRule(sim, input.token), lookalikeRule(sim), haltRule(pp)]
-  // Listed by another issuer on this chain: neither "not listed" nor a look-alike, and not checked here. Unknown.
-  const co = coListingOf(input, sim, passport)
-  if (co) {
-    const ev = { listed_by: co.label, list_proof: co.list_proof, registries_checked: (sim.verdict && sim.verdict.registries_checked) ?? null }
-    out[0] = r('issuer_listed', null, { value: 'other_issuer', evidence: ev, reason: 'other_issuer' })
-    out[1] = r('not_lookalike', null, { value: 'other_issuer', evidence: { listed_by: co.label }, reason: 'other_issuer' })
-  }
+  const out = [listedRule(sim, input), lookalikeRule(sim, input), haltRule(pp)]
   if (refused) {
     // The flow stopped at the verdict: the rules that need a quote were not reached. The refusal itself is a rule's fact.
     const sb = why === 'not_minted' || why === 'paused' ? r('simulated_buy', false, { value: why, reason: why, evidence: { outcome: 'refused' } })
@@ -415,7 +431,7 @@ export function rulesOf ({ input, sim, passport }) {
       sb,
       gate('max_price_impact', () => notReached('max_price_impact', P.max_price_impact)),
       sim.verdict && sim.verdict.listed ? transfersRule(sim, input) : notReached('transfers_allow_buyer'),
-      gate('multiplier_not_pending', () => (pp && pp.issuer ? multiplierRule(pp) : notReached('multiplier_not_pending'))),
+      gate('multiplier_not_pending', () => (pp && pp.issuer ? multiplierRule(pp, input.chain) : notReached('multiplier_not_pending'))),
       gate('pool_not_drained_24h', () => notReached('pool_not_drained_24h', POOL_WINDOW_S)))
   } else {
     out.push(
@@ -425,7 +441,7 @@ export function rulesOf ({ input, sim, passport }) {
       simulatedRule(sim, { wallet: input.wallet, requireDryRun: P.require_dry_run }),
       gate('max_price_impact', () => impactRule(sim, P.max_price_impact)),
       transfersRule(sim, input),
-      gate('multiplier_not_pending', () => multiplierRule(pp)),
+      gate('multiplier_not_pending', () => multiplierRule(pp, input.chain)),
       gate('pool_not_drained_24h', () => poolRule(sim, pp)))
   }
   return out.map((x) => {
@@ -466,11 +482,12 @@ const ruleWords = (x) => { const v = valueWords(x); return `${x.rule} (${x.reaso
 export function leadOf (a) {
   const chain = CHAINS[a.chain]
   const on = a.rules.filter((x) => x.enforced)
-  const sym = a.symbol ? `${a.symbol} (issuer-listed)` : 'this contract'
+  const own = ISSUER_OF_CHAIN[a.chain]
+  const sym = a.symbol ? `${a.symbol} (${a.issuer && a.issuer !== own ? `listed by ${a.issuer}` : 'issuer-listed'})` : 'this contract'
   const what = `${usdWords(a.usd)} of ${sym} on ${chain}`
   const tail = 'Under this policy, at the times its evidence states; not advice.'
   // A rule that holds because the issuer or the chain publishes nothing to check is named, never folded into "held".
-  const vacuous = on.filter((x) => x.ok === true && NO_SOURCE_BASES.includes(x.basis)).map((x) => `${x.rule} (${x.basis})`)
+  const vacuous = on.filter((x) => x.ok === true && NAMED_BASES.includes(x.basis)).map((x) => `${x.rule} (${x.basis})`)
   if (a.decision === 'allow') return `ALLOW for ${what}: all ${on.length} enforced rules held${vacuous.length ? `, ${vacuous.join(' and ')} because there is nothing to read` : ''}. ${tail}`
   if (a.decision === 'deny') return `DENY for ${what}: ${on.filter((x) => x.ok === false).map(ruleWords).join('; ')}. ${tail}`
   const unk = on.filter((x) => x.ok !== true)
@@ -492,9 +509,10 @@ export function assemble ({ input, sim, passport, now, links = {} }) {
   const rules = rulesOf({ input, sim, passport })
   const decision = decisionOf(rules)
   const v = sim.verdict || {}
+  const co = coListingOf(input, sim)
   const a = {
     summary: '', decision, generated_at: new Date(now).toISOString(), chain: input.chain, token: input.token, usd: input.usd,
-    symbol: v.listed === true ? v.symbol ?? null : null, issuer: ISSUER_OF_CHAIN[input.chain],
+    symbol: v.listed === true ? v.symbol ?? null : null, issuer: co ? co.label : ISSUER_OF_CHAIN[input.chain],
     wallet_checked: Boolean(input.wallet), policy: { ...input.policy }, policy_source: { ...input.policySource },
     rules, failed: rules.filter((x) => x.enforced && x.ok === false).map((x) => x.rule), unchecked: rules.filter((x) => x.enforced && x.ok !== true && x.ok !== false).map((x) => x.rule),
     list_proof: listProofOf(sim), use_instead: v.use_instead ?? null,

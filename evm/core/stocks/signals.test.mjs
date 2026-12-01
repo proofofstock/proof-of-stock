@@ -181,5 +181,50 @@ console.log('the store')
   fs.rmSync(dir, { recursive: true, force: true })
 }
 
+console.log('a stored signal whose intake time does not parse blanks nothing')
+{
+  const d2 = fs.mkdtempSync(path.join(os.tmpdir(), 'stp-sig-nan-'))
+  const mk = (seq, seen) => ({ seq, id: 'sg_' + String(seq).padStart(24, '0'), type: 'issuer_delisted', chain: 'base', token: A(seq), related_token: null, symbol: null, at: iso(NOW - (10 - seq) * 60e3), seen_at: seen, source: 'x', summary: 's', data: {}, evidence: { url: O } })
+  fs.writeFileSync(path.join(d2, 'signals-state.json'), JSON.stringify({ epoch: 'ab'.repeat(8), hw: 4, signals: [mk(1, iso(NOW - 9 * 60e3)), mk(2, ''), mk(3, iso(NOW - 7 * 60e3)), mk(4, iso(NOW - 6 * 60e3))], evicted: [] }))
+  const st = createSignalStore({ dir: d2, now: () => NOW })
+  const pg = st.page({ floorMs: NOW - 86400e3, limit: 50 })
+  const nw = st.page({ floorMs: NOW - 86400e3, visibleMs: NOW, limit: 50, newest: true })
+  check('every other signal is still served, the cursor and the newest view alike', pg.signals.map((x) => x.seq).join() === '1,2,3,4' && nw.signals.map((x) => x.seq).join() === '1,2,3,4', pg.signals.map((x) => x.seq).join() + ' / ' + nw.signals.map((x) => x.seq).join())
+  fs.rmSync(d2, { recursive: true, force: true })
+}
+
+console.log('the store reads a page by numbers: binary searches, sets, cheap tests first')
+{
+  let T = NOW - 3 * 86400e3
+  const st = createSignalStore({ now: () => T })
+  const sg = (i, token, atMs, type = 'issuer_delisted', related = null) => ({ id: 'sg_' + String(i).padStart(24, '0'), type, chain: 'base', token, related_token: related, symbol: null, at: iso(atMs), source: 'x', summary: 's', data: {}, evidence: { url: O } })
+  // Three days of intake, a signal an hour, each about its own hour.
+  for (let h = 0; h < 72; h++) { st.ingest([sg(h, A(h % 5), T - 60e3)]); T += 3600e3 }
+  // A fact from two days ago, learned only now: taken last, numbered last.
+  st.ingest([sg(500, A(7), NOW - 2 * 86400e3)])
+  const all = st.page({ floorMs: NOW - 7 * 86400e3, limit: 500 })
+  check('the whole window in order of intake, the late fact last', all.signals.length === 73 && all.signals[72].id.endsWith('500') && !all.has_more)
+  const since = st.page({ floorMs: NOW - 7 * 86400e3, sinceMs: NOW - 2 * 86400e3 - 1, limit: 500 })
+  check('since: only facts at or after it, and the fact learned late is among them', since.signals.some((x) => x.id.endsWith('500')) && since.signals.every((x) => Date.parse(x.at) >= NOW - 2 * 86400e3 - 1) && since.signals.length === 48, String(since.signals.length))
+  const c = parseCursor(all.cursor_next)
+  const skip = st.page({ cursor: cursorOf(st.epoch, 10), floorMs: NOW - 7 * 86400e3, sinceMs: NOW - 2 * 3600e3, limit: 500 })
+  check('a cursor with a since past most of the list: the cursor moves to the end, nothing older on the page', skip.signals.length === 1 && skip.cursor_next === cursorOf(st.epoch, c.seq), skip.cursor_next)
+  const none = st.page({ cursor: cursorOf(st.epoch, 3), floorMs: NOW - 7 * 86400e3, sinceMs: NOW + 3 * 3600e3, limit: 5 })
+  check('...even when nothing at all is new enough: read past, never stuck', none.signals.length === 0 && none.cursor_next === cursorOf(st.epoch, c.seq), none.cursor_next)
+  const tok = st.page({ floorMs: NOW - 7 * 86400e3, limit: 500, filter: parseFilter({ tokens: [A(3), A(7)].join(',') }, { chains: ['base'] }) })
+  check('a token filter: exactly the signals of its tokens', tok.signals.length === 15 && tok.signals.every((x) => x.token === A(3) || x.token === A(7)), String(tok.signals.length))
+  const look = st.page({ floorMs: NOW - 7 * 86400e3, limit: 500, filter: { chain: null, types: null, tokens: [A(1)] } })
+  check('...the same with a filter object built by hand (its set is built once, beside it)', look.signals.length === 15)
+  const free = st.page({ floorMs: NOW - 86400e3, visibleMs: NOW - 3600e3, limit: 20, newest: true })
+  check('the newest view: the delay hides the latest intake, the floor the old facts, the late fact included', free.signals.length === 20 && free.signals.every((x) => Date.parse(x.seen_at) <= NOW - 3600e3 && Date.parse(x.at) >= NOW - 86400e3))
+  const lateFree = st.page({ floorMs: NOW - 3 * 86400e3, limit: 200, newest: true })
+  check('...and a fact learned late with an old time still shows when the floor allows it', lateFree.signals.some((x) => x.id.endsWith('500')))
+  const aft = st.after(70, null, 10)
+  check('after(): the signals past a sequence, by binary search', aft.signals.map((x) => x.seq).join() === '71,72,73' && aft.scanned_to === 73)
+  const aftF = st.after(0, { chain: null, types: null, tokens: [A(7)] }, 10)
+  check('...with a filter: only its matches, scanned to the end', aftF.signals.length === 1 && aftF.signals[0].id.endsWith('500') && aftF.scanned_to === 73)
+  check('matches(): a look-alike matches through the stock it copies', matches(sg(1, A(9), NOW, 'lookalike_opened', A(1)), { tokens: [A(1)] }) && !matches(sg(1, A(9), NOW, 'lookalike_opened', A(2)), { tokens: [A(1)] }))
+}
+
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) { for (const l of failures) console.log(l); process.exit(1) }

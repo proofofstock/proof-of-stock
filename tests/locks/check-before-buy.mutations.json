@@ -1,5 +1,5 @@
 {
-  "_finding": "check_before_buy decides ALLOW, DENY or UNKNOWN for a planned purchase (evm/core/stocks/check-before-buy.mjs). No evidence, no allow: an enforced rule that could not be checked makes the decision unknown, a failed one deny; listed needs the list proof; the fixed rules cannot be named in a policy; a rule turned off is not computed; pool life that is not served, a stale depth, a restricted token for an unknown buyer and a missing dry run are unknown, never held; a passport from another read of the issuer list is not mixed in; a look-alike's text never enters the sentence. A rule that holds only because its source publishes nothing (Base halts: not_reported; Robinhood Chain B20: not_applicable) says so in basis and in the sentence, and policy.strict makes it unknown (no_source) without touching any other rule. A contract another issuer lists on the chain (Ondo on Robinhood Chain) is unknown (other_issuer), never deny as not listed or a look-alike, and never allow.",
+  "_finding": "check_before_buy decides ALLOW, DENY or UNKNOWN for a planned purchase (evm/core/stocks/check-before-buy.mjs). No evidence, no allow: an enforced rule that could not be checked makes the decision unknown, a failed one deny; listed needs the list proof; the fixed rules cannot be named in a policy; a rule turned off is not computed; pool life that is not served, a stale depth, a restricted token for an unknown buyer and a missing dry run are unknown, never held; a passport from another read of the issuer list is not mixed in; a look-alike's text never enters the sentence. A rule that holds only because its source publishes nothing (Base halts: not_reported; Robinhood Chain B20: not_applicable) says so in basis and in the sentence, and policy.strict makes it unknown (no_source) without touching any other rule. A contract another issuer lists on the chain (Ondo on Robinhood Chain), which /verify reports as listed by that issuer, is unknown (other_issuer) by the verdict's issuer, never the chain's own listing and never allow. strict refuses only not_reported; not_applicable is a fact and holds. multiplier_not_pending is not_reported on Base and unknown with no multiplier. A tracked pool already drained or gone is unknown, not silence.",
   "target": "evm/core/stocks/check-before-buy.mjs",
   "runner": [
     "node",
@@ -106,55 +106,109 @@
       "name": "strict is ignored",
       "find": "    if (P.strict && y.enforced && y.ok === true && NO_SOURCE_BASES.includes(y.basis)) return { ...y, ok: null, reason: 'no_source' }\n",
       "replace": "",
-      "expect": "FAIL Base, Coinbase NAV with no halt field, strict"
+      "expect": "FAIL Base, strict: both are unknown (no_source)"
     },
     {
       "name": "a missing halt field reads as checked",
       "find": "return r('trading_not_halted', true, { value: 'not_reported', basis: 'not_reported', evidence:",
       "replace": "return r('trading_not_halted', true, { value: 'not_reported', evidence:",
-      "expect": "FAIL Base, Coinbase NAV with no halt field, default"
+      "expect": "FAIL Base, default: the halt and the pending multiplier hold as not_reported"
     },
     {
       "name": "Robinhood with no B20 reads as checked",
       "find": "return r('transfers_allow_buyer', true, { value: 'not_applicable', basis: 'not_applicable', evidence:",
       "replace": "return r('transfers_allow_buyer', true, { value: 'not_applicable', evidence:",
-      "expect": "FAIL Robinhood Chain, no B20 rules, default"
+      "expect": "FAIL Robinhood Chain, default: transfers_allow_buyer holds as not_applicable"
     },
     {
       "name": "strict reaches every rule",
       "find": "P.strict && y.enforced && y.ok === true && NO_SOURCE_BASES.includes(y.basis)",
-      "replace": "P.strict && y.enforced && y.ok === true",
-      "expect": "FAIL Base, every rule checked: strict changes no rule"
+      "replace": "P.strict && y.enforced && y.ok === true && y.basis !== 'checked'",
+      "expect": "FAIL Robinhood Chain, strict: not_applicable still holds"
     },
     {
       "name": "the allow no longer names a rule with no source",
       "find": "  if (a.decision === 'allow') return `ALLOW for ${what}: all ${on.length} enforced rules held${vacuous.length ? `, ${vacuous.join(' and ')} because there is nothing to read` : ''}. ${tail}`",
       "replace": "  if (a.decision === 'allow') return `ALLOW for ${what}: all ${on.length} enforced rules held. ${tail}`",
-      "expect": "FAIL Robinhood Chain, no B20 rules, default"
+      "expect": "FAIL Robinhood Chain, default: transfers_allow_buyer holds as not_applicable"
     },
     {
       "name": "co-listing ignored",
-      "find": "  if (co) {\n    const ev = { listed_by",
-      "replace": "  if (false) {\n    const ev = { listed_by",
-      "expect": "FAIL an Ondo listing is unknown, not deny"
+      "find": "  const co = coListingOf(input, sim)\n  if (co) return r('issuer_listed'",
+      "replace": "  const co = null\n  if (co) return r('issuer_listed'",
+      "expect": "FAIL an Ondo listing is unknown"
     },
     {
       "name": "primary issuer counted as other",
-      "find": "if (typeof name !== 'string' || name === PRIMARY_KEY[input.chain]) return null",
-      "replace": "if (typeof name !== 'string') return null",
-      "expect": "FAIL a passport of the chain's own issuer does not make"
+      "find": "  if (name === PRIMARY_KEY[input.chain]) return null\n",
+      "replace": "",
+      "expect": "FAIL the chain's own issuer in the verdict is not other_issuer"
     },
     {
-      "name": "co-listing of another address",
-      "find": "passport.in_registry !== true || passport.address !== input.token) return null",
-      "replace": "passport.in_registry !== true) return null",
-      "expect": "FAIL a co-issuer passport for another address is not used"
+      "name": "a not-listed verdict counted as other issuer",
+      "find": "  if (v.listed !== true) return null\n  const name = v.issuer",
+      "replace": "  const name = v.issuer",
+      "expect": "FAIL a not-listed verdict is never other_issuer"
     },
     {
       "name": "co-listing sentence generic",
       "find": "  if (co) return `UNKNOWN",
       "replace": "  if (false) return `UNKNOWN",
       "expect": "FAIL ...the sentence says whose list it is on"
+    },
+    {
+      "name": "co-listing in the look-alike rule ignored",
+      "find": "  const co = coListingOf(input, sim)\n  if (co) return r('not_lookalike'",
+      "replace": "  const co = null\n  if (co) return r('not_lookalike'",
+      "expect": "FAIL an Ondo listing is unknown"
+    },
+    {
+      "name": "the answer names the chain issuer for a co-listing",
+      "find": "issuer: co ? co.label : ISSUER_OF_CHAIN[input.chain],",
+      "replace": "issuer: ISSUER_OF_CHAIN[input.chain],",
+      "expect": "FAIL ...the evidence names Ondo, and the answer names Ondo as the issuer"
+    },
+    {
+      "name": "no multiplier reads as held",
+      "find": "  if (iss.multiplier == null) return r('multiplier_not_pending', null, { evidence: ev, reason: 'no_source' })\n",
+      "replace": "",
+      "expect": "FAIL no multiplier at all: unknown (no_source)"
+    },
+    {
+      "name": "Coinbase multiplier reads as checked",
+      "find": "  if (chain === 'base') return r('multiplier_not_pending', true, { value: 'not_reported', basis: 'not_reported',",
+      "replace": "  if (chain === 'nowhere') return r('multiplier_not_pending', true, { value: 'not_reported', basis: 'not_reported',",
+      "expect": "FAIL Base: Coinbase publishes no pending multiplier"
+    },
+    {
+      "name": "a pool already down reads as silence",
+      "find": "  if (POOL_DOWN_STATES.includes(life.tracked_state)) return r('pool_not_drained_24h', null,",
+      "replace": "  if (false) return r('pool_not_drained_24h', null,",
+      "expect": "FAIL the tracked pool already drained or gone"
+    },
+    {
+      "name": "a malformed issuer reads as the chain own listing",
+      "find": "  if (name === PRIMARY_KEY[input.chain]) return null\n",
+      "replace": "  if (typeof name !== 'string' || name === PRIMARY_KEY[input.chain]) return null\n",
+      "expect": "FAIL a listed verdict whose issuer is null"
+    },
+    {
+      "name": "no multiplier hides a pending one",
+      "find": "  if (pending) return r('multiplier_not_pending', false, { value: iss.multiplier_pending, evidence: ev, reason: 'pending' })\n  // No multiplier at all",
+      "replace": "  if (pending && iss.multiplier != null) return r('multiplier_not_pending', false, { value: iss.multiplier_pending, evidence: ev, reason: 'pending' })\n  // No multiplier at all",
+      "expect": "FAIL a pending multiplier with no current one still denies"
+    },
+    {
+      "name": "an unknown pool state is silence",
+      "find": "  if (life.tracked_state !== 'alive') return r('pool_not_drained_24h', null,",
+      "replace": "  if (false) return r('pool_not_drained_24h', null,",
+      "expect": "FAIL ...a pool life state missing or unknown to us is not silence"
+    },
+    {
+      "name": "co-listing checked after the look-alike",
+      "find": "  const co = coListingOf(input, sim)\n  if (co) return r('not_lookalike', null, { value: 'other_issuer', evidence: { ...ev, listed_by: co.label }, reason: 'other_issuer' })\n  if (v.impostor) return r('not_lookalike', false, { value: false, evidence: ev, reason: 'impostor' })",
+      "replace": "  if (v.impostor) return r('not_lookalike', false, { value: false, evidence: ev, reason: 'impostor' })\n  const co = coListingOf(input, sim)\n  if (co) return r('not_lookalike', null, { value: 'other_issuer', evidence: { ...ev, listed_by: co.label }, reason: 'other_issuer' })",
+      "expect": "FAIL ...a one-issuer look-alike reading of an Ondo listing is not a deny"
     }
   ]
 }

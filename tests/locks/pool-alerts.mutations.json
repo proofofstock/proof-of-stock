@@ -1,5 +1,5 @@
 {
-  "_finding": "Pool alerts (owner, 01.12.2026): the first run starts at the end and tells nothing old, a refused message keeps the cursor so nothing is lost, an unreadable cursor is a health alert, and only major events are told.",
+  "_finding": "Pool alerts (owner, 01.12.2026): the first run starts at the end and tells nothing old, a refused message keeps the cursor so nothing is lost, an unreadable cursor is a health alert, and only major events are told. The cursor is written before the message goes, and put back when Telegram refuses (outside review, 01.12).",
   "target": "scripts/stocks/health-check.mjs",
   "runner": [
     "node",
@@ -14,8 +14,8 @@
     },
     {
       "name": "a refused message moves the cursor",
-      "find": "    if (!res || !res.ok) return { told: 0, checks } // the cursors stay: the next run tries again\n",
-      "replace": "",
+      "find": "    if (!write(file, state)) checks.push(",
+      "replace": "    if (!true) checks.push(",
       "expect": "FAIL a refused message keeps the cursor"
     },
     {
@@ -35,6 +35,18 @@
       "find": "    lines.pop() // after the last newline",
       "replace": "    // after the last newline",
       "expect": "FAIL reads every day, leaves a line still being written"
+    },
+    {
+      "name": "a cursor that cannot be written still sends",
+      "find": "    if (!ok) return { told: 0, checks }\n",
+      "replace": "",
+      "expect": "FAIL a cursor that cannot be written sends nothing"
+    },
+    {
+      "name": "a send that throws leaves the cursor moved",
+      "find": "  try { res = await send(text) } catch (_) { res = null }",
+      "replace": "  res = await send(text).catch(() => ({ ok: true }))",
+      "expect": "FAIL so does a send that throws"
     }
   ]
 }

@@ -22,7 +22,8 @@
     "peak_at": { "type": "string", "format": "date-time" },
     "born_at": { "type": "string", "format": "date-time", "description": "first reading at the tracking depth, not a deploy time" },
     "born_source": { "enum": ["observed", "already_live"] },
-    "token_deepest": { "type": "boolean", "description": "the pool was the token's deepest tracked pool in the reading before (for born: in this one)" }
+    "token_deepest": { "type": "boolean", "description": "the pool was the token's deepest tracked pool in the reading before (for born: in this one)" },
+    "since": { "type": ["string", "null"], "format": "date-time", "description": "the first reading the event stands on: for drop and drained the first that showed the fall, for gone the first complete reading without the pool, for revived the drained or gone event it ends; null for born. With the token, the pool and the event it is the event's identity: a repeated run does not write it twice. Absent on rows of pool-life-v2 and before" }
   },
   "additionalProperties": false,
   "allOf": [

@@ -17,6 +17,12 @@
       "find": "sales: withoutPayer(passSales.snapshot())",
       "replace": "sales: passSales.snapshot()",
       "expect": "FAIL the payment state carries the sales as Base has them: the count of the wallet and its latest settlement, never the buyer"
+    },
+    {
+      "name": "the buyer is shown under another name",
+      "find": "({ payer: _p, ...rest }) => rest",
+      "replace": "({ payer: _p, ...rest }) => ({ ...rest, buyer: _p })",
+      "expect": "FAIL ...the buyer's address is nowhere in the state, under any field name"
     }
   ]
 }

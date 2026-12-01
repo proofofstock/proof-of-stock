@@ -62,8 +62,8 @@
     },
     {
       "name": "a revoked key's subscriptions resume when it is live again",
-      "find": "if (!s.disabled_reason && !keyActive(s.key_id)) { s.disabled_reason = 'key_inactive'; paused++ }",
-      "replace": "if (false) { paused++ }",
+      "find": "if (gone && !s.disabled_reason) { s.disabled_reason = 'key_inactive'; s.disabled_at = now(); changed++ }",
+      "replace": "if (false) { changed++ }",
       "expect": "FAIL a revoked key's subscriptions are not delivered, and are paused for good"
     },
     {
@@ -71,6 +71,30 @@
       "find": "list.some((a) => isPrivateAddress(a.address) || self.has(String(a.address).toLowerCase()))",
       "replace": "list.some((a) => isPrivateAddress(a.address))",
       "expect": "FAIL the host's own public address is refused, after resolution and as a literal"
+    },
+    {
+      "name": "keys that did not load pause every subscription",
+      "find": "const gone = st === 'revoked' || st === 'expired'",
+      "replace": "const gone = st !== 'active'",
+      "expect": "FAIL keys that did not load pause nothing: the subscription waits, undelivered and active"
+    },
+    {
+      "name": "a gone key's subscriptions are kept for ever",
+      "find": "{ subs.delete(id); changed++; log(",
+      "replace": "{ changed++; log(",
+      "expect": "FAIL ...and deleted 30 days after its key went: nobody else can remove it"
+    },
+    {
+      "name": "a webhooks.json that did not read is written over",
+      "find": "{ unreadable = true; log(",
+      "replace": "{ log(",
+      "expect": "FAIL a torn file: no subscription is made (503), and the file is exactly as it was"
+    },
+    {
+      "name": "resolutions in flight are not bounded",
+      "find": "if (busy >= maxInFlight) return cb(",
+      "replace": "if (false) return cb(",
+      "expect": "FAIL past the resolutions in flight, a lookup fails at once as busy"
     }
   ]
 }

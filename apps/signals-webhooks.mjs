@@ -43,6 +43,12 @@ export const CREATES_PER_HOUR = 10
 export const TEST_EVERY_S = 60
 export const URL_MAX = 2048
 export const TICK_MS = 10e3
+/** A target's name resolution: one try, and an answer within this, or the delivery fails as `dns_timeout`. */
+export const DNS_TIMEOUT_MS = 2000
+/** Resolutions at once: past it a delivery fails as `dns_busy` and retries, so a slow resolver holds no more than this. */
+export const DNS_MAX_IN_FLIGHT = 8
+/** A subscription paused because its key was revoked or expired is deleted this long after: nobody can remove it. */
+export const KEY_GONE_DELETE_DAYS = 30
 export const SIGNATURE_HEADER = 'x-pos-signature'
 export const USER_AGENT = 'ProofOfStock-Signals/1 (+https://proofofstock.com/docs/how-to/subscribe-to-signals.md)'
 
@@ -107,10 +113,38 @@ export function checkTarget (raw, { allowHttp = false, allowPrivate = false, sel
 }
 
 /**
+ * Resolves a name to its A and AAAA addresses through the resolver itself, the way dns.lookup answers ({ all: true }):
+ * [{ address, family }]. Not dns.lookup: that one runs getaddrinfo on libuv's small thread pool with no timeout of its
+ * own, so a target whose name server never answers would hold a thread the whole site's file reads share. Here one try,
+ * DNS_TIMEOUT_MS at most, and at most DNS_MAX_IN_FLIGHT at once. /etc/hosts is not read: a target is a public name.
+ */
+export function resolverLookup ({ timeoutMs = DNS_TIMEOUT_MS, maxInFlight = DNS_MAX_IN_FLIGHT, Resolver = dns.promises.Resolver } = {}) {
+  let busy = 0
+  return function resolve (hostname, _options, cb) {
+    if (busy >= maxInFlight) return cb(Object.assign(new Error('too many resolutions at once'), { code: 'EDNSBUSY' }))
+    busy++
+    const r = new Resolver({ timeout: timeoutMs, tries: 1 })
+    let done = false
+    const finish = (err, list) => { if (done) return; done = true; busy--; clearTimeout(timer); try { r.cancel() } catch (_) {}
+      cb(err, list)
+    }
+    // The resolver's own timeout is per query; this one holds the whole resolution to the same bound.
+    const timer = setTimeout(() => finish(Object.assign(new Error('resolution timed out'), { code: 'EDNSTIMEOUT' })), timeoutMs + 250)
+    const one = (p, family) => p.then((a) => a.map((address) => ({ address, family })), (e) => (e && e.code === 'ECANCELLED' ? [] : Promise.reject(e)))
+    Promise.allSettled([one(r.resolve4(hostname), 4), one(r.resolve6(hostname), 6)]).then(([a, b]) => {
+      const list = [...(a.status === 'fulfilled' ? a.value : []), ...(b.status === 'fulfilled' ? b.value : [])]
+      if (list.length) return finish(null, list)
+      const e = [a, b].map((x) => x.reason).find((x) => x && x.code === 'ETIMEOUT')
+      finish(e ? Object.assign(new Error('resolution timed out'), { code: 'EDNSTIMEOUT' }) : Object.assign(new Error('no address'), { code: 'ENOTFOUND' }))
+    })
+  }
+}
+
+/**
  * The lookup the delivery connects with: every address the name resolves to must be public, and the connection takes
  * one of them. Node calls it with { all: true } or without; both are answered.
  */
-export function guardedLookup ({ resolve = dns.lookup, allowPrivate = false, self = new Set() } = {}) {
+export function guardedLookup ({ resolve = resolverLookup(), allowPrivate = false, self = new Set() } = {}) {
   return function lookup (hostname, options, cb) {
     if (typeof options === 'function') { cb = options; options = {} }
     resolve(hostname, { all: true, verbatim: true }, (err, addrs) => {
@@ -151,7 +185,8 @@ export function deliver (target, body, headers, { lookup = guardedLookup(), allo
         finish(s >= 200 && s < 300 ? { ok: true, status: s } : { ok: false, status: s, error: s >= 300 && s < 400 ? 'redirect_not_followed' : 'http_' + s })
         res.destroy()
       })
-      req.on('error', (e) => finish({ ok: false, status: null, error: e && e.code === 'EPRIVATE' ? 'private_address' : String(e && e.code || 'network_error').toLowerCase() }))
+      const named = { EPRIVATE: 'private_address', EDNSTIMEOUT: 'dns_timeout', EDNSBUSY: 'dns_busy' }
+      req.on('error', (e) => finish({ ok: false, status: null, error: named[e && e.code] || String(e && e.code || 'network_error').toLowerCase() }))
       req.end(body)
     } catch (e) { finish({ ok: false, status: null, error: 'request_failed' }) }
   })
@@ -172,25 +207,34 @@ export const publicSubscription = (s) => ({ id: s.id, url: s.url, chain: s.filte
  * @param {string[]} o.chains
  * @param {Function} [o.send]   deliver(), replaceable in tests
  * @param {object} [o.unsafe]   { allowHttp, allowPrivate }: the tests' local receiver only
- * @param {(id:string)=>boolean} [o.keyActive]  whether the key a subscription belongs to is live
+ * @param {(id:string)=>string} [o.keyState]  the state of the key a subscription belongs to (partner-keys' state()):
+ *   'active' delivers; 'revoked' and 'expired' pause it for good; anything else ('unknown', 'unloaded') only waits
  */
-export function createWebhooks ({ store, dir = null, chains, now = () => Date.now(), log = () => {}, send = deliver, resolve = dns.lookup, unsafe = {}, origin = '', keyActive = () => false, self = selfAddresses() }) {
+export function createWebhooks ({ store, dir = null, chains, now = () => Date.now(), log = () => {}, send = deliver, resolve = resolverLookup(), unsafe = {}, origin = '', keyState = () => 'unloaded', self = selfAddresses() }) {
   const allowHttp = unsafe.allowHttp === true, allowPrivate = unsafe.allowPrivate === true
   const lookup = guardedLookup({ resolve, allowPrivate, self })
   const file = dir ? path.join(dir, WEBHOOKS_FILE) : null
   let subs = new Map()
+  // ⚠ A FILE THAT DID NOT READ IS NEVER WRITTEN OVER. It holds every partner's subscriptions and their secrets, and the
+  //   first change would replace it with what this process holds: nothing. Until it reads cleanly (the owner repairs it,
+  //   then restarts), the subscriptions are read-only here: none is made, changed or delivered, and the status says so.
+  let unreadable = false
   if (file) {
     try {
       const j = JSON.parse(fs.readFileSync(file, 'utf8'))
-      for (const s of (j && Array.isArray(j.subscriptions) ? j.subscriptions : [])) if (s && /^wh_[0-9a-f]{16}$/.test(s.id) && typeof s.secret === 'string') subs.set(s.id, s)
-    } catch (e) { if (e.code !== 'ENOENT') log('[webhooks] webhooks.json could not be read; no subscription is delivered until it is fixed') }
+      if (!j || !Array.isArray(j.subscriptions)) throw new Error('no subscriptions array')
+      for (const s of j.subscriptions) if (s && /^wh_[0-9a-f]{16}$/.test(s.id) && typeof s.secret === 'string') subs.set(s.id, s)
+    } catch (e) {
+      if (e.code !== 'ENOENT') { unreadable = true; log('[webhooks] webhooks.json could not be read; it is left as it is, and no subscription is made, changed or delivered until it reads') }
+    }
   }
+  const READ_ONLY = { status: 503, body: { error: 'subscriptions are read-only on this server for now; ask hello@proofofstock.com' }, headers: { 'retry-after': '3600' } }
   const creates = new Map() // key id -> [ms of each creation in the last hour]
   const inFlight = new Set()
   let timer = null
 
   function persist () {
-    if (!file) return
+    if (!file || unreadable) return
     try { writeAtomic(file, { subscriptions: [...subs.values()] }) } catch (e) { log(`[webhooks] webhooks.json could not be written: ${String(e && e.code || e).slice(0, 80)}`) }
   }
   const ofKey = (keyId) => [...subs.values()].filter((s) => s.key_id === keyId)
@@ -211,6 +255,7 @@ export function createWebhooks ({ store, dir = null, chains, now = () => Date.no
       if (subs.size >= SUBSCRIPTIONS_MAX) return { status: 503, body: { error: 'the server holds as many subscriptions as it takes; ask hello@proofofstock.com' }, headers: { 'retry-after': '3600' } }
       return null
     }
+    if (unreadable) return READ_ONLY
     if (!body || typeof body !== 'object' || Array.isArray(body)) return { status: 400, body: { error: 'the body must be a JSON object: { url, chain?, tokens?, types? }' } }
     const extra = Object.keys(body).filter((k) => !['url', 'chain', 'tokens', 'types'].includes(k))
     if (extra.length) return { status: 400, body: { error: `unknown field ${extra[0]}; a subscription takes url, chain, tokens and types` } }
@@ -239,6 +284,7 @@ export function createWebhooks ({ store, dir = null, chains, now = () => Date.no
   function remove (key, id) {
     const s = subs.get(id)
     if (!s || s.key_id !== key.id) return { status: 404, body: { error: 'no such subscription for this key' } }
+    if (unreadable) return READ_ONLY
     subs.delete(id); persist()
     return { status: 200, body: { deleted: id } }
   }
@@ -259,6 +305,7 @@ export function createWebhooks ({ store, dir = null, chains, now = () => Date.no
   async function test (key, id) {
     const s = subs.get(id)
     if (!s || s.key_id !== key.id) return { status: 404, body: { error: 'no such subscription for this key' } }
+    if (unreadable) return READ_ONLY
     if (now() - (s.last_test_at || 0) < TEST_EVERY_S * 1000) return { status: 429, body: { error: `one test per ${TEST_EVERY_S} seconds per subscription` }, headers: { 'retry-after': String(Math.ceil((TEST_EVERY_S * 1000 - (now() - s.last_test_at)) / 1000)) } }
     s.last_test_at = now()
     const r = await post(s, payloadOf(s, [], 'ping'))
@@ -290,7 +337,7 @@ export function createWebhooks ({ store, dir = null, chains, now = () => Date.no
         s.delivered += signals.length; s.attempt = 0; s.next_at = now(); s.last_ok_at = new Date(now()).toISOString(); s.last_error = null
       } else {
         s.attempt = (s.attempt || 0) + 1; s.last_error = r.error
-        if (s.attempt > BACKOFF_S.length) { s.disabled_reason = 'failing'; s.attempt = 0; log(`[webhooks] ${s.id} paused after ${BACKOFF_S.length + 1} failed deliveries (${r.error})`) } else s.next_at = now() + BACKOFF_S[s.attempt - 1] * 1000
+        if (s.attempt > BACKOFF_S.length) { s.disabled_reason = 'failing'; s.disabled_at = now(); s.attempt = 0; log(`[webhooks] ${s.id} paused after ${BACKOFF_S.length + 1} failed deliveries (${r.error})`) } else s.next_at = now() + BACKOFF_S[s.attempt - 1] * 1000
       }
     } finally { inFlight.delete(s.id); if (changed) persist() }
   }
@@ -301,12 +348,23 @@ export function createWebhooks ({ store, dir = null, chains, now = () => Date.no
    * with the others. The returned promise is the deliveries this pass started.
    */
   function tick () {
-    // A revoked or expired key's subscriptions are paused for good: were the key ever live again, they would wait for a
-    // test from that key, never resume on their own with the backlog.
-    let paused = 0
-    for (const s of subs.values()) if (!s.disabled_reason && !keyActive(s.key_id)) { s.disabled_reason = 'key_inactive'; paused++ }
-    if (paused) persist()
-    const due = [...subs.values()].filter((s) => !s.disabled_reason && s.next_at <= now() && !inFlight.has(s.id) && keyActive(s.key_id))
+    if (unreadable) return Promise.resolve([])
+    // A key the owner revoked, or one that expired, pauses its subscriptions for good: were the key ever live again, they
+    // would wait for a test from that key, never resume on their own with the backlog. Only a key record that says so
+    // does this: keys that are not loaded (a missing or unreadable keys file) or an id the file does not hold leave the
+    // subscriptions waiting, delivered again as soon as the key reads as active.
+    // ⚠ A paused subscription of a gone key is deleted KEY_GONE_DELETE_DAYS later: its partner can no longer remove it.
+    let changed = 0
+    for (const [id, s] of subs) {
+      const st = keyState(s.key_id)
+      const gone = st === 'revoked' || st === 'expired'
+      if (gone && !s.disabled_reason) { s.disabled_reason = 'key_inactive'; s.disabled_at = now(); changed++ }
+      if (gone && s.disabled_reason === 'key_inactive') {
+        if (!Number.isFinite(s.disabled_at)) { s.disabled_at = now(); changed++ } else if (now() - s.disabled_at > KEY_GONE_DELETE_DAYS * 86400e3 && !inFlight.has(id)) { subs.delete(id); changed++; log(`[webhooks] ${id} deleted: its key has been gone ${KEY_GONE_DELETE_DAYS} days`) }
+      }
+    }
+    if (changed) persist()
+    const due = [...subs.values()].filter((s) => !s.disabled_reason && s.next_at <= now() && !inFlight.has(s.id) && keyState(s.key_id) === 'active')
     const started = due.slice(0, Math.max(0, IN_FLIGHT_MAX - inFlight.size)).map((s) => runOne(s).catch((e) => log(`[webhooks] ${s.id}: ${String(e && e.message || e).slice(0, 120)}`)))
     return Promise.all(started)
   }
@@ -316,8 +374,8 @@ export function createWebhooks ({ store, dir = null, chains, now = () => Date.no
     start () { if (!timer) { timer = setInterval(() => { tick().catch(() => {}) }, TICK_MS); timer.unref() } },
     stop () { clearInterval(timer); timer = null },
     get size () { return subs.size },
-    get durable () { return Boolean(file) },
+    get durable () { return Boolean(file) && !unreadable },
     /** For /api/status: how many subscriptions, how many paused, how many waiting on a retry. No URL, no key. */
-    status: () => { const all = [...subs.values()]; return { subscriptions: all.length, paused: all.filter((s) => s.disabled_reason).length, retrying: all.filter((s) => !s.disabled_reason && s.attempt > 0).length } },
+    status: () => { const all = [...subs.values()]; return { ...(unreadable ? { file_unreadable: true } : {}), subscriptions: all.length, paused: all.filter((s) => s.disabled_reason).length, retrying: all.filter((s) => !s.disabled_reason && s.attempt > 0).length } },
   }
 }

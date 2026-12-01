@@ -159,7 +159,7 @@ console.log('a blinking pool (01.12, Robinhood Chain META, Uniswap v3): a manage
   // A written drain the pool comes back from is a bounce too.
   const back = steps([rd([p(P1, IN)]), ...lows(H + 1, () => rd([p(P1, OUT)])), rd([p(P1, IN)])])
   check('a revival marks the pool as one that comes back', back.events.map((e) => e.event).join() === 'born,drained,revived' && typeof back.recs[P1].bounced_at === 'string', back.events.map((e) => e.event).join())
-  check('events carry rule v2', POOL_RULE_VERSION === 'pool-life-v2' && back.events.every((e) => e.rule_version === 'pool-life-v2'))
+  check('events carry rule v3', POOL_RULE_VERSION === 'pool-life-v3' && back.events.every((e) => e.rule_version === 'pool-life-v3'))
 }
 
 console.log('the deepest pool is the one before the reading')
@@ -173,7 +173,7 @@ console.log('the deepest pool is the one before the reading')
 
 console.log('every event passes its schema; the schema refuses the wrong shapes')
 {
-  const all = [...steps([rd([p(P1, 80000)]), ...lows(H + 1, () => rd([p(P1, 30000)])), ...lows(H + 1, () => rd([p(P1, 3000)])), rd([p(P1, 60000)]), ...Array.from({ length: GONE_AFTER_RUNS }, () => rd([], true))]).events, ...steps([rd([p(V4, 20000)])], true).events]
+  const all = [...steps([rd([p(P1, 80000)]), ...lows(H + 1, () => rd([p(P1, 30000)])), ...lows(H + 1, () => rd([p(P1, 3000)])), rd([p(P1, 60000)]), ...Array.from({ length: Math.ceil(HOLD_BOUNCED_MS / RUN) + 1 }, () => rd([], true))]).events, ...steps([rd([p(V4, 20000)])], true).events]
   check('five kinds seen', new Set(all.map((e) => e.event)).size === 5, all.map((e) => e.event).join())
   const bad = all.filter((e) => !validateV2('stock-pool-event', e).valid)
   check('all valid', bad.length === 0, JSON.stringify(bad.map((e) => validateV2('stock-pool-event', e).errors)))
@@ -233,6 +233,79 @@ console.log('isMajor and the alert line')
   try { got = poolsOf(T, [pair(P('1'), undefined), pair(P('2'), { usd: 50000 }), pair(P('3'), {})], new Set([U])) } catch (e) { err = e }
   check('a pair with no liquidity does not throw, and the deep one beside it is still read', !err && got && got.find((p) => p.pool === P('2'))?.liquidity_usd === 50000, err ? err.message : JSON.stringify(got))
   check('...and the pairs without depth are kept as present, with liquidity_usd null', Boolean(got) && ['1', '3'].every((d) => got.find((p) => p.pool === P(d))?.liquidity_usd === null))
+}
+
+console.log('outside review of the deployed pool life (01.12)')
+{
+  const b = (pool, usd, basis) => ({ pool, dex_id: 'uniswap', liquidity_usd: usd, basis })
+  // 1. A pool drained to exactly $0: `null >= 0` kept the unvalued seed, and it was never drained.
+  const zero = poolsOf(T, [pair(P1, 0)], REF)
+  check('poolsOf keeps a pool at $0 with its depth, not as unvalued', zero.length === 1 && zero[0].liquidity_usd === 0, JSON.stringify(zero))
+  const z = steps([rd(poolsOf(T, [pair(P1, 80000)], REF)), ...lows(H + 1, () => rd(poolsOf(T, [pair(P1, 0)], REF)))])
+  check('...and through stepToken it is drained', z.events.filter((e) => e.event === 'drained').length === 1 && z.recs[P1].state === 'drained', z.events.map((e) => e.event).join())
+  // 2. The chain and an aggregator taking turns while the pool falls from $100,000 to $2,000 over 40 readings.
+  const falling = Array.from({ length: 40 }, (_, i) => rd([b(P1, Math.round(100000 * Math.pow(0.02, i / 39)), i % 2 ? 'aggregator' : 'chain')]))
+  const alt = steps(falling)
+  check('a real drain with the basis alternating is written', alt.events.filter((e) => e.event === 'drained').length === 1, alt.events.map((e) => e.event).join())
+  const altBlink = steps([rd([b(P1, 200000, 'chain')]), ...lows(H * 2, (i) => rd([i % 2 ? b(P1, 200000, 'aggregator') : b(P1, 8000, 'chain')]))])
+  check('but a reading at depth on either basis ends a drain', altBlink.events.every((e) => e.event === 'born'), altBlink.events.map((e) => e.event).join())
+  const altDrop = steps([rd([b(P1, 100000, 'chain')]), rd([b(P1, 100000, 'aggregator')]), ...lows(H * 2 + 2, (i) => rd([i % 2 ? b(P1, 90000, 'aggregator') : b(P1, 40000, 'chain')]))])
+  check('a drop is judged on its own basis: the other one\'s readings neither confirm nor end it', altDrop.events.filter((e) => e.event === 'drop').length === 1, altDrop.events.map((e) => e.event).join())
+  const v2rec = { ...steps([rd([b(P1, 100000, 'chain')])]).recs[P1], recent: [[T0, 100000]], last_basis: 'chain' }
+  const mig = stepToken({ [P1]: v2rec }, rd([b(P1, 40000, 'chain')]), { at: T0 + RUN, chainId: 8453 })
+  check('a v2 record\'s readings (no basis each) count as its last basis', mig.recs[P1].pending?.kind === 'drop' && mig.recs[P1].pending.basis === 'chain', JSON.stringify(mig.recs[P1].pending))
+  const v2pend = { ...v2rec, recent: [[T0, 100000], [T0 + RUN, 40000]], pending: { kind: 'drop', before: 100000, readings: 1, since: new Date(T0 + RUN).toISOString(), deepest: true } }
+  let r2 = { [P1]: v2pend }, e2 = []
+  for (let i = 2; i <= H + 3; i++) { const s = stepToken(r2, rd([b(P1, i % 2 ? 90000 : 40000, i % 2 ? 'aggregator' : 'chain')]), { at: T0 + i * RUN, chainId: 8453 }); r2 = s.recs; e2 = e2.concat(s.events) }
+  check('a v2 pending drop (no basis) is judged on the record\'s last basis', e2.filter((e) => e.event === 'drop').length === 1, e2.map((e) => e.event).join())
+  const dl = steps([rd([b(P1, 100000, 'chain_dollar_side')]), ...lows(H + 1, () => rd([b(P1, 40000, 'chain_dollar_side')])), rd([b(P1, 80000, 'chain')])])
+  check('a written drop is not come back from on another basis', dl.events.some((e) => e.event === 'drop') && dl.recs[P1].bounced_at == null && dl.recs[P1].drop_line != null, JSON.stringify([dl.events.map((e) => e.event), dl.recs[P1].bounced_at]))
+  // 3. A pending fall is not held through a reading that does not show the pool.
+  const unv = steps([rd([p(P1, 80000)]), rd([p(P1, 3000)]), rd([p(P1, null)]), ...lows(H - 1, () => rd([p(P1, 3000)]))])
+  check('a reading with no depth ends a pending fall: its hold starts again', unv.events.every((e) => e.event !== 'drained'), unv.events.map((e) => e.event).join())
+  const uns = steps([rd([p(P1, 80000), p(P2, 20000)]), rd([p(P1, 3000), p(P2, 20000)]), rd([p(P2, 20000)], false), ...lows(H - 1, () => rd([p(P1, 3000), p(P2, 20000)]))])
+  check('so does a reading without the pool, complete or not', uns.events.every((e) => e.event !== 'drained'), uns.events.map((e) => e.event).join())
+  // 4. A gone pool that comes back blinks: it must be missing longer before it is gone again.
+  const Hb = Math.ceil(HOLD_BOUNCED_MS / RUN)
+  const flap = steps([rd([p(P1, 70000)]), ...lows(GONE_AFTER_RUNS, () => rd([], true)), rd([p(P1, 70000)]), ...lows(GONE_AFTER_RUNS + 1, () => rd([], true))])
+  check('a pool back from gone is one that comes back, and is not gone again within the longer hold', typeof flap.recs[P1].bounced_at === 'string' && flap.events.filter((e) => e.event === 'gone').length === 1, flap.events.map((e) => e.event).join())
+  const flap2 = steps([rd([p(P1, 70000)]), ...lows(GONE_AFTER_RUNS, () => rd([], true)), rd([p(P1, 70000)]), ...lows(Hb + 1, () => rd([], true))])
+  check('...but is once it has been missing that long', flap2.events.filter((e) => e.event === 'gone').length === 2, flap2.events.map((e) => e.event).join())
+  // 6. Every event carries the first reading it stands on: its identity with the token, the pool and the kind.
+  check('events carry since', z.events.find((e) => e.event === 'drained').since === new Date(T0 + RUN).toISOString() && z.events[0].since === null)
+}
+
+console.log('recordPools: one bad record, a repeated run')
+{
+  // 5. One token's record that cannot be folded is counted invalid; the other tokens go on.
+  const T2 = '0x' + 'b2'.repeat(20)
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'stp-pool-life-'))
+  recordPools({ root, readings: [rd([p(P1, 80000)]), { ...rd([p(P2, 80000)]), token: T2 }], chainId: 8453, at: T0 })
+  const sp = path.join(root, 'stock-peg', 'pool-life.json')
+  const st = JSON.parse(fs.readFileSync(sp, 'utf8')); st.tokens[T][P1].recent = 5; fs.writeFileSync(sp, JSON.stringify(st))
+  const logs = []
+  let r
+  try { r = recordPools({ root, readings: [rd([p(P1, 80000)]), { ...rd([p(P2, 80000), p(P1, 30000)]), token: T2 }], chainId: 8453, at: T0 + RUN, log: (m) => logs.push(m) }) } catch (e) { r = { threw: String(e) } }
+  check('a token that cannot be folded is invalid, the next token is folded', r.invalid === 1 && r.written === 1 && logs.some((m) => m.includes(T)), JSON.stringify(r))
+  check('...and the bad record is kept as it was, not lost', readPoolState(root).tokens[T][P1].recent === 5)
+  // 6. A run killed after its events and before its state is repeated from the old state: its events are not written twice.
+  const c = fs.mkdtempSync(path.join(os.tmpdir(), 'stp-pool-life-'))
+  for (let i = 0; i <= H; i++) recordPools({ root: c, readings: [rd([p(P1, i ? 2000 : 80000)])], chainId: 8453, at: T0 + i * RUN })
+  const cp = path.join(c, 'stock-peg', 'pool-life.json'), saved = fs.readFileSync(cp)
+  const w1 = recordPools({ root: c, readings: [rd([p(P1, 2000)])], chainId: 8453, at: T0 + (H + 1) * RUN })
+  fs.writeFileSync(cp, saved) // the state as if the run had died before writing it
+  const w2 = recordPools({ root: c, readings: [rd([p(P1, 2000)])], chainId: 8453, at: T0 + (H + 2) * RUN })
+  const rows = fs.readdirSync(path.join(c, 'stock-peg', HISTORY_DIR)).flatMap((f) => fs.readFileSync(path.join(c, 'stock-peg', HISTORY_DIR, f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)))
+  check('the drain is written once, the repeat counted as nothing written', w1.written === 1 && w2.written === 0 && !w2.events.drained && rows.filter((e) => e.event === 'drained').length === 1, JSON.stringify([w1, w2, rows.map((e) => e.event)]))
+  // A row of an older rule has no since: it must not stand for a new event whose since is unknown (outside review).
+  const o = fs.mkdtempSync(path.join(os.tmpdir(), 'stp-pool-life-'))
+  recordPools({ root: o, readings: [rd([p(P1, 80000)])], chainId: 8453, at: T0 })
+  const op = path.join(o, 'stock-peg', 'pool-life.json'), os2 = JSON.parse(fs.readFileSync(op, 'utf8'))
+  os2.tokens[T][P1].state = 'drained'; fs.writeFileSync(op, JSON.stringify(os2)) // drained by v2: no state_at
+  const hd = path.join(o, 'stock-peg', HISTORY_DIR), hf = path.join(hd, fs.readdirSync(hd)[0])
+  fs.appendFileSync(hf, JSON.stringify({ rule_version: 'pool-life-v2', token_address: T, pool: P1, event: 'revived' }) + '\n')
+  const rv = recordPools({ root: o, readings: [rd([p(P1, 80000)])], chainId: 8453, at: T0 + RUN })
+  check('a v2 revived row does not hide the first revival after the upgrade', rv.written === 1 && rv.events.revived === 1, JSON.stringify(rv))
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

@@ -58,6 +58,24 @@ console.log('sendPoolEvents')
   check('an unreadable cursor stops it and is a health alert', e.checks.some((x) => x.key === 'pools:state' && x.bad) && texts.length === 2)
   const g = await sendPoolEvents({ roots: { base: root }, file: path.join(newRoot(), 'x.json'), send: ok, write: () => false })
   check('a cursor that cannot be written is a health alert', g.checks.some((x) => x.key === 'pools:state' && x.bad))
+  {
+    // Outside review, 01.12: the cursor was written after the send, so a cursor that could not be written sent again
+    // every run. Now it is written first, and nothing goes when it cannot be.
+    const r2 = newRoot(), f2 = path.join(newRoot(), 'c.json'), sent2 = []
+    put(r2, '2026-12-01', [ev('born')])
+    await sendPoolEvents({ roots: { base: r2 }, file: f2, send: ok })
+    put(r2, '2026-12-01', [ev('drained')])
+    let seenAtSend = null
+    await sendPoolEvents({ roots: { base: r2 }, file: f2, send: async (t) => { seenAtSend = JSON.parse(fs.readFileSync(f2, 'utf8')).base.line; sent2.push(t); return { ok: true } } })
+    check('the cursor is moved before the message goes', seenAtSend === 2, String(seenAtSend))
+    put(r2, '2026-12-01', [ev('gone', { after_usd: null })])
+    const w = await sendPoolEvents({ roots: { base: r2 }, file: f2, send: async (t) => { sent2.push(t); return { ok: true } }, write: () => false })
+    check('a cursor that cannot be written sends nothing, and is a health alert', sent2.length === 1 && w.told === 0 && w.checks.some((x) => x.key === 'pools:state' && x.bad), JSON.stringify(w))
+    const back = await sendPoolEvents({ roots: { base: r2 }, file: f2, send: async () => ({ ok: false }) })
+    check('a refused message puts the cursor back', back.told === 0 && JSON.parse(fs.readFileSync(f2, 'utf8')).base.line === 2)
+    const thrown = await sendPoolEvents({ roots: { base: r2 }, file: f2, send: async () => { throw new Error('network') } })
+    check('so does a send that throws', thrown.told === 0 && JSON.parse(fs.readFileSync(f2, 'utf8')).base.line === 2)
+  }
   const bad = newRoot()
   fs.mkdirSync(path.join(bad, 'stock-peg'), { recursive: true }); fs.writeFileSync(path.join(bad, 'stock-peg', 'history'), 'a file, not a directory')
   const h = await sendPoolEvents({ roots: { base: bad }, file: path.join(newRoot(), 'y.json'), send: ok })

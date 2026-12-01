@@ -17,6 +17,7 @@ import { ISSUER_ADDRESS_PREFIX } from '../evm/core/stocks/verify.mjs'
 import { createB20Chain, b20Node } from './simulate/fake-b20.mjs'
 import { run as partnerKey } from '../scripts/stocks/partner-key.mjs'
 import { FREE_DELAY_S, FREE_LIMIT } from './stocks-signals.mjs'
+import { createPartnerKeys, newKey, writeKeysFile } from './partner-keys.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -215,7 +216,40 @@ console.log('webhooks')
   check('another key cannot delete it', (await req('DELETE', `/api/signals/webhooks/${id}`, null, K)).status === 401)
   const st = await get('/api/status/signals')
   check('/api/status/signals: counts, no key and no URL', st.status === 200 && st.json.webhooks.subscriptions === 1 && st.json.durable === true && !JSON.stringify(st.json).includes('127.0.0.1') && !JSON.stringify(st.json).includes('whsec_'))
+  check('...the free view does not show what moves when a signal arrives: no sequence, no count held, no count of new ones', !('last_seq' in st.json) && !('held' in st.json) && !('last_new' in st.json) && 'last_ok_at' in st.json)
+  const stK = await get('/api/status/signals', K2)
+  check('...a partner key sees them', stK.status === 200 && Number.isInteger(stK.json.last_seq) && stK.json.last_seq > 0 && Number.isInteger(stK.json.held) && Number.isInteger(stK.json.last_new))
   check('the owner deletes nothing by hand: the key deletes its own', (await req('DELETE', `/api/signals/webhooks/${id}`, null, K2)).status === 200 && (await req('GET', '/api/signals/webhooks', null, K2)).json.subscriptions.length === 0)
+}
+
+console.log('/api/status/b20: a unit like any API read')
+{
+  const ipB = { 'x-real-ip': '198.51.100.77' }
+  const codes = []
+  for (let i = 0; i < 61; i++) codes.push((await get('/api/status/b20', ipB)).status)
+  check('/api/status/b20 costs a unit: a client that polls it in a loop meets the free minute', codes.slice(0, 60).every((c) => c === 200) && codes[60] === 429, codes.slice(58).join())
+  check('...another client is untouched', (await get('/api/status/b20', { 'x-real-ip': '198.51.100.78' })).status === 200)
+}
+
+console.log('a key state, as the webhooks read it')
+{
+  let T = Date.parse('2026-12-01T12:00:00Z')
+  const kdir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'stp-keys-')), 'keys')
+  const keys = createPartnerKeys({ dir: kdir, now: () => T })
+  check('no keys directory: every key is unloaded, none revoked', keys.state('0123abcd') === 'unloaded')
+  const live = newKey({ name: 'live', now: T }), gone = newKey({ name: 'gone', now: T }), old = newKey({ name: 'old', now: T, expiresAt: new Date(T - 1000).toISOString() })
+  gone.record.revoked_at = new Date(T).toISOString()
+  writeKeysFile(kdir, { keys: [live.record, gone.record, old.record] })
+  T += 11e3
+  check('a revoked key\'s webhooks stop: revoked, expired and active each read as such', keys.state(gone.record.id) === 'revoked' && keys.state(old.record.id) === 'expired' && keys.state(live.record.id) === 'active')
+  check('...an id the file does not hold is unknown, never revoked', keys.state('0123abcd') === 'unknown')
+  fs.writeFileSync(path.join(kdir, 'partner-keys.json'), '{"keys": [')
+  T += 11e3
+  check('...a file that stops reading keeps what it last read', keys.state(live.record.id) === 'active' && keys.state(gone.record.id) === 'revoked')
+  fs.unlinkSync(path.join(kdir, 'partner-keys.json'))
+  T += 11e3
+  check('...a file that is gone is unloaded again, never revoked', keys.state(gone.record.id) === 'unloaded' && keys.state(live.record.id) === 'unloaded')
+  fs.rmSync(path.dirname(kdir), { recursive: true, force: true })
 }
 
 console.log('the MCP tool')

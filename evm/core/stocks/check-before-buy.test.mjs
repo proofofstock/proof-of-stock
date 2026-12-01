@@ -89,7 +89,7 @@ console.log('allow needs every enforced rule to hold')
   check('the premium is the exact one, against the policy\'s limit', Math.abs(rule(a, 'max_premium').value - (25 / 0.249 / 100 - 1)) < 1e-9 && rule(a, 'max_premium').limit === 0.03)
   check('the impact is against the recorded mid', Math.abs(rule(a, 'max_price_impact').value - (100.40160642570281 / 100.3 - 1)) < 1e-9)
   check('the depth is the passport\'s, with its reading\'s time', rule(a, 'min_liquidity').value === 2e6 && rule(a, 'min_liquidity').evidence.observed_at === '2026-12-01T14:55:02Z')
-  check('the lead opens with the decision and names the issuer\'s symbol', /^ALLOW for \$25\.00 of TSLAc \(issuer-listed\) on Base: all 10 enforced rules held\./.test(a.summary), a.summary)
+  check('the lead opens with the decision and names the issuer\'s symbol', /^ALLOW for \$25\.00 of TSLAc \(issuer-listed\) on Base: all 10 enforced rules held, multiplier_not_pending \(not_reported\) because there is nothing to read\./.test(a.summary), a.summary)
   check('the wallet is never echoed; the answer says only that it was checked', (() => { const w = decide(world({ args: { wallet: W }, simulation: { result: 'would_succeed', wallet: W } })); return w.wallet_checked === true && !JSON.stringify({ ...w, rules: null }).includes(W.slice(2)) })())
   const b = decide(world())
   check('deterministic: the same inputs and data give the same answer, byte for byte', JSON.stringify(a) === JSON.stringify(b))
@@ -206,6 +206,10 @@ console.log('the second outside review (01.12)')
   check('a pool address in capitals is the same pool: its fall is seen', rule(cs, 'pool_not_drained_24h').reason === 'pool_fell')
   const split = decide(world({ ...on, quote: { route: { kind: 'single_pool', pool: OTHER } }, pp: { latest: { liquidity: { deepest_pool_life: { pool: POOL, state: 'alive' }, pool_events_24h: [] } } } }))
   check('the quoted pool is not the one pool life tracks: no silence counts for it, unknown', rule(split, 'pool_not_drained_24h').reason === 'pool_not_tracked')
+  const down = (state) => decide(world({ ...on, pp: { latest: { liquidity: { deepest_pool_life: { pool: POOL, state }, pool_events_24h: [] } } } }))
+  check('the tracked pool already drained or gone, no event in the window: unknown (pool_down), not held', ['drained', 'gone'].every((st) => rule(down(st), 'pool_not_drained_24h').ok === null && rule(down(st), 'pool_not_drained_24h').reason === 'pool_down' && down(st).decision === 'unknown'))
+  check('...a pool alive is silence that counts', rule(down('alive'), 'pool_not_drained_24h').ok === true)
+  check('...a pool life state missing or unknown to us is not silence: unknown', [null, 'revived', 'weird'].every((st) => rule(down(st), 'pool_not_drained_24h').ok === null && rule(down(st), 'pool_not_drained_24h').reason === 'pool_life_unavailable'))
   const cbAllow = decide(world({ pp: { reference: { halted: null } } }))
   check('an allow that rests on a rule with nothing to read names it in the sentence', /trading_not_halted \(not_reported\)/.test(cbAllow.summary), cbAllow.summary)
 }
@@ -213,29 +217,26 @@ console.log('the second outside review (01.12)')
 console.log('rules with nothing to read: basis, and the strict policy (owner, 01.12)')
 {
   const rhVerify = { ...listed, chain: 'robinhood', issuer: 'robinhood', symbol: 'TSLA' }
-  const cases = [
-    // [label, chain, world options, the rule with nothing to read, its basis]
-    ['Base, Coinbase NAV with no halt field', 'base', { pp: { reference: { halted: null } } }, 'trading_not_halted', 'not_reported'],
-    ['Robinhood Chain, no B20 rules', 'robinhood', { verify: rhVerify, pp: { reference: { kind: 'token_bid_ask_mid', halted: false } } }, 'transfers_allow_buyer', 'not_applicable'],
-  ]
-  for (const [label, chain, o, name, basis] of cases) {
-    const lax = decide(world({ ...o, chain }))
-    const strict = decide(world({ ...o, chain, args: { policy: { strict: true } } }))
-    check(`${label}, default: ${name} holds with basis ${basis}, and the allow names it`, lax.decision === 'allow' && rule(lax, name).ok === true && rule(lax, name).basis === basis && lax.summary.includes(`${name} (${basis})`), lax.summary)
-    check(`${label}, strict: ${name} is unknown (no_source), its basis kept, and the decision unknown`, strict.decision === 'unknown' && rule(strict, name).ok === null && rule(strict, name).reason === 'no_source' && rule(strict, name).basis === basis && strict.unchecked.includes(name) && strict.policy.strict === true && strict.policy_source.strict === 'caller')
-    check(`${label}, strict: every other rule is as it was without strict`, strict.rules.filter((x) => x.rule !== name).every((x) => JSON.stringify(x) === JSON.stringify(rule(lax, x.rule))))
-  }
-  // A token whose every rule has a fact behind it: strict changes nothing.
-  const fact = decide(world())
-  const factStrict = decide(world({ args: { policy: { strict: true } } }))
-  check('Base, every rule checked: strict changes no rule and allows the same', fact.decision === 'allow' && factStrict.decision === 'allow' && JSON.stringify(fact.rules) === JSON.stringify(factStrict.rules))
-  const rhStrictHalt = decide(world({ chain: 'robinhood', verify: rhVerify, pp: { reference: { kind: 'token_bid_ask_mid', halted: false } }, args: { policy: { strict: true } } }))
-  check('Robinhood Chain, strict: the halt read from the quote stays checked and held', rule(rhStrictHalt, 'trading_not_halted').ok === true && rule(rhStrictHalt, 'trading_not_halted').basis === 'checked')
-  check('every rule carries a basis from the fixed list; only those two rules ever have no source', [fact, decide(world({ pp: { reference: { halted: null } } })), decide(world({ chain: 'robinhood', verify: rhVerify }))].every((a) => a.rules.every((x) => BASES.includes(x.basis) && (x.basis === 'checked' || ['trading_not_halted', 'transfers_allow_buyer'].includes(x.rule)))))
+  const rhRef = { reference: { kind: 'token_bid_ask_mid', halted: false } }
+  // Base: Coinbase's list has no halt field and no pending multiplier: both hold as not_reported, and strict refuses both.
+  const cbLax = decide(world({ pp: { reference: { halted: null } } }))
+  const cbStrict = decide(world({ pp: { reference: { halted: null } }, args: { policy: { strict: true } } }))
+  const NR = ['trading_not_halted', 'multiplier_not_pending']
+  check('Base, default: the halt and the pending multiplier hold as not_reported, and the allow names both', cbLax.decision === 'allow' && NR.every((n) => rule(cbLax, n).ok === true && rule(cbLax, n).basis === 'not_reported' && cbLax.summary.includes(`${n} (not_reported)`)), cbLax.summary)
+  check('Base, strict: both are unknown (no_source), their basis kept, and the decision unknown', cbStrict.decision === 'unknown' && NR.every((n) => rule(cbStrict, n).ok === null && rule(cbStrict, n).reason === 'no_source' && rule(cbStrict, n).basis === 'not_reported' && cbStrict.unchecked.includes(n)) && cbStrict.policy.strict === true && cbStrict.policy_source.strict === 'caller')
+  check('Base, strict: every other rule is as it was without strict', cbStrict.rules.filter((x) => !NR.includes(x.rule)).every((x) => JSON.stringify(x) === JSON.stringify(rule(cbLax, x.rule))))
+  // Robinhood Chain: no B20 rules is a fact about the chain, not a missing read: strict keeps it held.
+  const rhLax = decide(world({ chain: 'robinhood', verify: rhVerify, pp: rhRef }))
+  const rhStrict = decide(world({ chain: 'robinhood', verify: rhVerify, pp: rhRef, args: { policy: { strict: true } } }))
+  check('Robinhood Chain, default: transfers_allow_buyer holds as not_applicable, and the allow names it', rhLax.decision === 'allow' && rule(rhLax, 'transfers_allow_buyer').basis === 'not_applicable' && rhLax.summary.includes('transfers_allow_buyer (not_applicable)'), rhLax.summary)
+  check('Robinhood Chain, strict: not_applicable still holds, every rule is the same, and the decision is allow', rhStrict.decision === 'allow' && rule(rhStrict, 'transfers_allow_buyer').ok === true && JSON.stringify(rhStrict.rules) === JSON.stringify(rhLax.rules))
+  check('Robinhood Chain, strict: the halt read from the quote stays checked and held', rule(rhStrict, 'trading_not_halted').ok === true && rule(rhStrict, 'trading_not_halted').basis === 'checked')
+  check('every rule carries a basis from the fixed list; only those three rules ever rest on anything but a check', [cbLax, rhLax, decide(world())].every((a) => a.rules.every((x) => BASES.includes(x.basis) && (x.basis === 'checked' || ['trading_not_halted', 'transfers_allow_buyer', 'multiplier_not_pending'].includes(x.rule)))))
   check('strict never turns a failed rule into unknown: a deny stays a deny', decide(world({ args: { policy: { strict: true } }, pp: { reference: { halted: true } } })).decision === 'deny')
   check('strict does not touch a rule that is off', (() => { const a = decide(world({ args: { policy: { strict: true, max_premium: null } } })); return rule(a, 'max_premium').reason === 'turned_off' && rule(a, 'max_premium').enforced === false })())
+  check('strict with the pending multiplier turned off on Base: only the halt, if unreported, is left', decide(world({ args: { policy: { strict: true, multiplier_not_pending: false } } })).decision === 'allow')
   check('strict from a URL is the text true or false', parsePolicy({ strict: 'true' }, { fromText: true }).policy.strict === true && /true or false/.test(parsePolicy({ strict: 'yes' }, { fromText: true }).error || ''))
-  check('no_source is in the fixed enum, and the no-source bases are the two named', UNKNOWN_REASONS.includes('no_source') && NO_SOURCE_BASES.join() === 'not_reported,not_applicable')
+  check('no_source is in the fixed enum, and only not_reported is no source', UNKNOWN_REASONS.includes('no_source') && NO_SOURCE_BASES.join() === 'not_reported')
 }
 
 console.log('the quote and the dry run')
@@ -281,6 +282,13 @@ console.log('the issuer\'s transfer rules, the multiplier, the pool')
   check('...turned off by the caller: allow', multOff.decision === 'allow' && rule(multOff, 'multiplier_not_pending').reason === 'turned_off')
   const same = decide(world({ pp: { issuer: { multiplier: 2, multiplier_pending: 2 } } }))
   check('a pending value equal to the current one is no change', rule(same, 'multiplier_not_pending').ok === true)
+  check('Base: Coinbase publishes no pending multiplier, so the rule holds as not_reported, never as checked', rule(same, 'multiplier_not_pending').basis === 'not_reported' && rule(same, 'multiplier_not_pending').value === 'not_reported')
+  const rhMult = decide(world({ chain: 'robinhood', verify: { ...listed, chain: 'robinhood', issuer: 'robinhood', symbol: 'TSLA' } }))
+  check('Robinhood Chain: its list carries the pending multiplier, so no pending one is checked and held', rule(rhMult, 'multiplier_not_pending').ok === true && rule(rhMult, 'multiplier_not_pending').basis === 'checked')
+  const noMult = decide(world({ chain: 'robinhood', verify: { ...listed, chain: 'robinhood', issuer: 'robinhood', symbol: 'TSLA' }, pp: { issuer: { multiplier: null } } }))
+  const pendNoMult = decide(world({ chain: 'robinhood', verify: { ...listed, chain: 'robinhood', issuer: 'robinhood', symbol: 'TSLA' }, pp: { issuer: { multiplier: null, multiplier_pending: 2 } } }))
+  check('a pending multiplier with no current one still denies', rule(pendNoMult, 'multiplier_not_pending').ok === false && rule(pendNoMult, 'multiplier_not_pending').reason === 'pending')
+  check('no multiplier at all: unknown (no_source), never held', rule(noMult, 'multiplier_not_pending').ok === null && rule(noMult, 'multiplier_not_pending').reason === 'no_source' && noMult.decision === 'unknown')
 
   const on = { args: { policy: { pool_not_drained_24h: true } } }
   const absent = decide(world(on))
@@ -336,20 +344,26 @@ console.log('the decision rule')
 
 console.log('another issuer on the chain (Ondo on Robinhood Chain)')
 {
-  // simulate_buy reads Robinhood's list only, so it finds an Ondo contract on no list; the passport finds it on Ondo's.
+  // simulate_buy's verdict is the site's /verify, widened by Ondo's list: listed, by Ondo, with Ondo's list proof.
   const OLP = { issuer: 'ondo', addresses_sha256: 'cd'.repeat(32), read_at: '2026-12-01T14:00:00Z' }
-  const rhNone = { listed: false, chain: 'robinhood', address: X, issuer: null, symbol: null, impostor: null, registries_checked: ['robinhood:robinhood'] }
-  const ondoPass = { ...passport({ address: X, list_proof: OLP, reference: null, latest: null }), in_registry: true, asset_class: 'stock', issuer: { name: 'ondo', symbol: 'TSLAon', minted: true, paused: [], multiplier: null, multiplier_pending: null, multiplier_pending_at: null } }
-  const o = decide(world({ chain: 'robinhood', verify: rhNone, passportOverride: ondoPass }))
-  check('an Ondo listing is unknown, not deny: issuer_listed and not_lookalike other_issuer', o.decision === 'unknown' && rule(o, 'issuer_listed').ok === null && rule(o, 'issuer_listed').reason === 'other_issuer' && rule(o, 'not_lookalike').reason === 'other_issuer', JSON.stringify(o.rules.slice(0, 2)))
-  check('...the evidence names Ondo and its own list proof', rule(o, 'issuer_listed').evidence.listed_by === 'Ondo' && rule(o, 'issuer_listed').evidence.list_proof === OLP)
-  check('...the sentence says whose list it is on, and names none of the token\'s text', /on Ondo's own list, not Robinhood's/.test(o.summary) && !/TSLAon/.test(o.summary) && o.symbol === null && o.quote === null, o.summary)
-  check('...the strictest policy keeps it unknown', decide(world({ chain: 'robinhood', verify: rhNone, passportOverride: ondoPass, args: { policy: { strict: true } } })).decision === 'unknown')
-  const asImpostor = decide(world({ chain: 'robinhood', verify: { ...rhNone, impostor: { kinds: ['registry_symbol'], imitates_symbol: 'TSLA', listed_address: A } }, passportOverride: ondoPass }))
-  check('...a one-issuer look-alike reading of an Ondo contract is not a deny', asImpostor.decision === 'unknown' && rule(asImpostor, 'not_lookalike').reason === 'other_issuer')
-  check('a passport of the chain\'s own issuer does not make a not-listed answer other_issuer', decide(world({ chain: 'robinhood', verify: rhNone, passportOverride: { ...ondoPass, issuer: { ...ondoPass.issuer, name: 'robinhood' } } })).decision === 'deny')
-  check('a co-issuer passport for another address is not used', decide(world({ chain: 'robinhood', verify: rhNone, passportOverride: { ...ondoPass, address: A } })).decision === 'deny')
-  check('a passport not in a registry is not a co-listing', decide(world({ chain: 'robinhood', verify: rhNone, passportOverride: { ...ondoPass, in_registry: false } })).decision === 'deny')
+  const ondoV = { ...listed, chain: 'robinhood', address: X, issuer: 'ondo', symbol: 'TSLAon', registries_checked: ['robinhood:robinhood', 'ondo:robinhood'], list_proof: OLP }
+  const ondoPass = { ...passport({ address: X, list_proof: OLP }), in_registry: true, issuer: { name: 'ondo', symbol: 'TSLAon', minted: true, paused: [], multiplier: null, multiplier_pending: null, multiplier_pending_at: null } }
+  const ow = (o = {}) => world({ chain: 'robinhood', verify: ondoV, pp: { reference: { kind: 'token_bid_ask_mid', halted: false } }, passportOverride: ondoPass, ...o })
+  const o = decide(ow())
+  check('an Ondo listing is unknown: issuer_listed and not_lookalike other_issuer, even with every other fact in place', o.decision === 'unknown' && rule(o, 'issuer_listed').ok === null && rule(o, 'issuer_listed').reason === 'other_issuer' && rule(o, 'not_lookalike').ok === null && rule(o, 'not_lookalike').reason === 'other_issuer', JSON.stringify(o.rules.slice(0, 2)))
+  check('...the evidence names Ondo, and the answer names Ondo as the issuer, not Robinhood', rule(o, 'issuer_listed').evidence.listed_by === 'Ondo' && o.issuer === 'Ondo')
+  check('...the sentence says whose list it is on', /on Ondo's own list, not Robinhood's/.test(o.summary) && /\(listed by Ondo\)/.test(o.summary) && !/issuer-listed/.test(o.summary), o.summary)
+  check('...no policy makes it allow: the loosest, and strict', decide(ow({ args: { policy: { max_premium: null, max_reference_age_s: null, min_liquidity_usd: null, max_price_impact: null, multiplier_not_pending: false } } })).decision === 'unknown' && decide(ow({ args: { policy: { strict: true } } })).decision === 'unknown')
+  const pend = decide(world({ chain: 'robinhood', verify: { ...ondoV, list_proof: LP }, pp: { address: X, issuer: { name: 'ondo', multiplier: 1, multiplier_pending: 2 } } }))
+  check('...a failed rule still decides: a pending multiplier is not hidden behind other_issuer', pend.decision === 'deny', JSON.stringify(pend.rules.map((x) => [x.rule, x.ok, x.reason])))
+  const asImpostor = decide(ow({ verify: { ...ondoV, impostor: { kinds: ['registry_symbol'], imitates_symbol: 'TSLA', listed_address: A } } }))
+  check('...a one-issuer look-alike reading of an Ondo listing is not a deny: unknown, other_issuer', asImpostor.decision === 'unknown' && rule(asImpostor, 'not_lookalike').reason === 'other_issuer')
+  for (const bad of [null, undefined, 7, { x: 1 }, 'Robinhood', '__proto__']) {
+    const m = decide(ow({ verify: { ...ondoV, issuer: bad } }))
+    check(`a listed verdict whose issuer is ${JSON.stringify(bad) ?? 'undefined'} is not the chain's own listing: unknown, another issuer`, m.decision === 'unknown' && rule(m, 'issuer_listed').reason === 'other_issuer' && m.issuer === 'another issuer')
+  }
+  check('the chain\'s own issuer in the verdict is not other_issuer', decide(world({ chain: 'robinhood', verify: { ...ondoV, issuer: 'robinhood' } })).rules.every((x) => x.reason !== 'other_issuer'))
+  check('a not-listed verdict is never other_issuer, whatever the passport says', decide(world({ chain: 'robinhood', verify: { ...ondoV, listed: false, symbol: null }, passportOverride: ondoPass })).decision === 'deny')
   check('other_issuer is in the fixed enum', UNKNOWN_REASONS.includes('other_issuer'))
 }
 

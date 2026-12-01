@@ -69,18 +69,20 @@ export function createCheckRoute ({ checker, limitGate, readJsonBody, send, clie
     const startedAt = now()
     if (req.method === 'OPTIONS') return send(res, 204, '', 'text/plain', CHECK_HEADERS)
     let raw, fromText = true
+    // A refused call costs one unit, as on MCP (batchUnits): refusals are not a free way to probe the parser.
+    const refuse = async (status, error) => { if (await limitGate(req, res, { units: 1, cors: CHECK_HEADERS })) return; return send(res, status, { error }, undefined, CHECK_HEADERS) }
     if (req.method === 'GET' || req.method === 'HEAD') {
-      if (url.searchParams.has('wallet')) return send(res, 400, { error: WALLET_IN_URL }, undefined, CHECK_HEADERS)
+      if (url.searchParams.has('wallet')) return refuse(400, WALLET_IN_URL)
       raw = policyFromQuery(Object.fromEntries(url.searchParams))
     } else if (req.method === 'POST') {
-      if (url.search) return send(res, 400, { error: 'POST the arguments as a JSON body, with nothing in the URL' }, undefined, CHECK_HEADERS)
+      if (url.search) return refuse(400, 'POST the arguments as a JSON body, with nothing in the URL')
       const b = await readJsonBody(req, CHECK_MAX_BODY)
-      if (b.status) return send(res, b.status, { error: b.error }, undefined, CHECK_HEADERS)
+      if (b.status) return refuse(b.status, b.error)
       raw = b.json
       fromText = false
     } else return send(res, 405, { error: 'method not allowed' }, undefined, { ...CHECK_HEADERS, allow: 'GET, HEAD, POST, OPTIONS' })
     const p = parseInput(raw, { fromText })
-    if (p.error) return send(res, 400, { error: p.error }, undefined, CHECK_HEADERS)
+    if (p.error) return refuse(400, p.error)
     const charge = {}
     if (await limitGate(req, res, { units: unitsOf(raw), cors: CHECK_HEADERS, charge })) return
     const r = await checker.run(raw, { fromText, ip: clientIp(req), charge, startedAt })
@@ -112,8 +114,8 @@ export const CHECK_TOOLS = Object.freeze([
         max_price_impact: num(`the most the effective price may sit above the recorded pool mid, as a fraction, 0 to ${MAX_PRICE_IMPACT_MAX} (default ${DEFAULT_MAX_PRICE_IMPACT}); null turns the rule off`, { minimum: 0, maximum: MAX_PRICE_IMPACT_MAX }),
         require_dry_run: { type: 'boolean', description: 'true: no ALLOW without a wallet and a dry run that would succeed' },
         multiplier_not_pending: { type: 'boolean', description: 'false: a pending change of the share multiplier does not deny' },
-        strict: { type: 'boolean', description: 'true: an enforced rule that holds only because its source publishes nothing to check (basis not_reported or not_applicable) is unknown, reason no_source; default false' },
-        pool_not_drained_24h: { type: 'boolean', description: 'true: deny when the quoted or deepest pool dropped, drained or disappeared in the last 24 hours (unknown where pool life does not track the pool: under its $10,000 floor, or no reading)' },
+        strict: { type: 'boolean', description: 'true: an enforced rule that holds only because the issuer publishes nothing to check (basis not_reported: Base halts and pending multipliers) is unknown, reason no_source; not_applicable (no B20 on Robinhood Chain) still holds; default false' },
+        pool_not_drained_24h: { type: 'boolean', description: 'true: deny when the quoted or deepest pool dropped, drained or disappeared in the last 24 hours (unknown where pool life does not track the pool: under its $10,000 floor, or no reading; unknown, pool_down, when the tracked pool is drained or gone already)' },
       } },
     }, required: ['chain', 'token', 'usd'], additionalProperties: false },
     annotations: { title: 'Allow or deny a planned purchase under a policy', readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: true },

@@ -29,6 +29,18 @@
       "find": "pools: sigOpts.pools !== undefined ? sigOpts.pools : poolStore,",
       "replace": "pools: null,",
       "expect": "FAIL pool life: the drained pool is a signal, the birth is not"
+    },
+    {
+      "name": "a partner key does not see the full status",
+      "find": "signals.status({ full: Boolean(pk && pk.ok) })",
+      "replace": "signals.status({ full: false })",
+      "expect": "FAIL ...a partner key sees them"
+    },
+    {
+      "name": "/api/status/b20 is free",
+      "find": "      if (await limitGate(req, res, {})) return\n      const t = performance.now()\n",
+      "replace": "      const t = performance.now()\n",
+      "expect": "FAIL /api/status/b20 costs a unit"
     }
   ]
 }

@@ -290,12 +290,24 @@ export function parseFilter ({ chain = null, tokens = null, types = null } = {},
   return { chain: chain || null, tokens: tk && tk.length ? [...new Set(tk.map((a) => a.toLowerCase()))] : null, types: ty && ty.length ? [...new Set(ty)] : null }
 }
 
+// A filter's token and type lists as sets, built once per filter object: a filter of 200 tokens is read against every
+// signal of a page and of every webhook tick, and an array would be walked for each one. The filter itself stays plain
+// JSON (a subscription's filter is written to webhooks.json), so the sets live beside it, keyed by the object.
+const SETS = new WeakMap()
+function setsOf (f) {
+  let s = SETS.get(f)
+  if (!s) { s = { tokens: f.tokens ? new Set(f.tokens) : null, types: f.types ? new Set(f.types) : null }; SETS.set(f, s) }
+  return s
+}
+
 /** Whether a signal passes a parsed filter: a token filter matches the token and the listed stock a look-alike copies. */
 export function matches (s, f) {
   if (!f) return true
   if (f.chain && s.chain !== f.chain) return false
-  if (f.types && !f.types.includes(s.type)) return false
-  if (f.tokens && !f.tokens.includes(s.token) && !(s.related_token && f.tokens.includes(s.related_token))) return false
+  if (!f.types && !f.tokens) return true
+  const sets = setsOf(f)
+  if (sets.types && !sets.types.has(s.type)) return false
+  if (sets.tokens && !sets.tokens.has(s.token) && !(s.related_token && sets.tokens.has(s.related_token))) return false
   return true
 }
 

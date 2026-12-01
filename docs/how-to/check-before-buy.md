@@ -46,7 +46,7 @@ Every field has a default; send only what you change. A number set to `null` (or
 | `require_dry_run` | false | you never want an allow without your wallet's own dry run | (off is the default) |
 | `multiplier_not_pending` | true | (on is the default) | you have read the issuer's notice of the split |
 | `pool_not_drained_24h` | false | you want no pool that dropped, drained or vanished in a day | (off is the default: a pool under pool life's $10,000 floor is not tracked, and the rule then answers `unknown`) |
-| `strict` | false | you want no allow that rests on a rule with nothing to read: Base's halts (`basis: not_reported`), Robinhood Chain's B20 (`not_applicable`) | (off is the default: those rules hold and the allow names them) |
+| `strict` | false | you want no allow that rests on a field the issuer does not publish: Base's halts and pending multipliers (`basis: not_reported`), so no allow on Base today | (off is the default: those rules hold and the allow names them. Robinhood Chain's B20 `not_applicable` holds either way) |
 
 The issuer's list, the look-alike check, a halt and the issuer's transfer rules are not in the table: they are always
 checked, and a policy that names one is refused.

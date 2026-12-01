@@ -52,7 +52,7 @@ export function createSignals ({ chains, origin, history, readingsOf, trustedOf,
   // The keys live where this process can read and not write (STP_PARTNER_KEYS_DIR on the host): a process taken over
   // cannot mint itself one. Without that setting they sit beside the store.
   const keys = createPartnerKeys({ dir: keysDir, now, log })
-  const webhooks = createWebhooks({ store, dir, chains, now, log, origin, keyActive: (id) => keys.active(id), ...whOpts })
+  const webhooks = createWebhooks({ store, dir, chains, now, log, origin, keyState: (id) => keys.state(id), ...whOpts })
   const counters = { refreshes: 0, failed: 0, last_ok_at: null, last_error: null, last_new: 0 }
 
   /**
@@ -157,8 +157,15 @@ export function createSignals ({ chains, origin, history, readingsOf, trustedOf,
     refresh, route, feed, store, keys, webhooks,
     /** The MCP tool's answer: the free tier, always (an MCP client sends no key). */
     recent: (args = {}) => feed({ chain: args.chain ?? null, tokens: args.tokens ?? null, types: args.types ?? null, since: args.since ?? null, limit: args.limit ?? null }, 'free'),
-    /** For /api/status: the feed's state, no key and no URL. */
-    status: () => ({ durable: store.durable, epoch: store.epoch, last_seq: store.hw, held: store.size, capped: store.capped, keys_loaded: keys.enabled(), ...counters, webhooks: webhooks.status() }),
+    /**
+     * For /api/status/signals: the feed's state, no key and no URL. The sequence, the count held and the last refresh's
+     * new signals change the moment a signal is taken, an hour before the free feed shows it: only `full` (a partner
+     * key) gets them, so the free tier cannot read a new signal's arrival off the status.
+     */
+    status: ({ full = false } = {}) => {
+      const { last_new: lastNew, ...rest } = counters
+      return { durable: store.durable, epoch: store.epoch, ...(full ? { last_seq: store.hw, held: store.size, last_new: lastNew } : {}), capped: store.capped, keys_loaded: keys.enabled(), ...rest, webhooks: webhooks.status() }
+    },
     start () { webhooks.start() },
     stop () { webhooks.stop() },
   }

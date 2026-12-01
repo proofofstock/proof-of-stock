@@ -495,19 +495,21 @@ In the order the answer lists them. A **fixed** rule is always enforced; a polic
 | `simulated_buy` | `require_dry_run` (false) | a fit quote exists for this size; with a wallet, the dry run would succeed | no route, no fit quote, a venue or wallet the issuer refuses, a dry run that would revert, a token not minted or paused |
 | `max_price_impact` | `max_price_impact` (0.02) | the effective price is at most that far above the recorded pool mid | it is further |
 | `transfers_allow_buyer` | fixed | Base: the token's B20 rules are open, or restricted and the buyer's own read allows the wallet. Robinhood Chain: `not_applicable` (no B20 rules; the dry run meets any the token enforces) | transfers are paused on chain, or the receiver policy refuses the wallet |
-| `multiplier_not_pending` | `multiplier_not_pending` (true) | no change of the share multiplier is pending | one is |
-| `pool_not_drained_24h` | `pool_not_drained_24h` (false) | the quoted pool and the deepest pool had no `drop`, `drained` or `gone` event in the last 24 hours, and pool life tracks the deepest one | one of them had |
-| (any rule) | `strict` (false) | `strict: true`: a rule that holds only because its source publishes nothing (`basis` `not_reported` or `not_applicable`, below) is `ok: null`, `reason: "no_source"` instead, so the decision is `unknown` | it never turns a failed rule into anything else |
+| `multiplier_not_pending` | `multiplier_not_pending` (true) | no change of the share multiplier is pending. Base: `not_reported` (Coinbase's list carries no pending multiplier). A list with no multiplier at all: `unknown`, `no_source` | one is |
+| `pool_not_drained_24h` | `pool_not_drained_24h` (false) | the quoted pool and the deepest pool had no `drop`, `drained` or `gone` event in the last 24 hours, pool life tracks the deepest one, and it is not drained or gone already (else `unknown`, `pool_down`) | one of them had |
+| (any rule) | `strict` (false) | `strict: true`: a rule that holds only because the issuer publishes nothing to check (`basis` `not_reported`, below) is `ok: null`, `reason: "no_source"` instead, so the decision is `unknown` | it never turns a failed rule into anything else |
 
 **What a rule rests on: `basis`.** Every rule carries `basis`, one of three values:
 
 - `checked`: a fact read, or to be read, from its source.
-- `not_reported`: the issuer publishes no field to check. Today only `trading_not_halted` on Base: Coinbase's list carries a NAV and no halt field.
+- `not_reported`: the issuer publishes no field to check. Today `trading_not_halted` and `multiplier_not_pending` on Base: Coinbase's list carries a NAV, no halt field and no pending multiplier.
 - `not_applicable`: the chain has no such rules. Today only `transfers_allow_buyer` on Robinhood Chain: no B20.
 
 By default the last two hold (`ok: true`), and an `allow` that rests on one names it in its sentence ("trading_not_halted
-(not_reported) because there is nothing to read"). With `policy.strict: true` they are `ok: null` with `reason:
-"no_source"`, their `basis` kept, and the decision is `unknown`: no source, no allow. `strict` changes no other rule.
+(not_reported) because there is nothing to read"). With `policy.strict: true` the `not_reported` ones are `ok: null`
+with `reason: "no_source"`, their `basis` kept, and the decision is `unknown`: no source, no allow. So on Base `strict`
+never allows today. `not_applicable` is a fact about the chain, not a missing read, and holds under `strict` too.
+`strict` changes no other rule.
 
 `simulated_buy` is always enforced: `require_dry_run` only adds the dry run, which then needs a wallet. With a wallet
 the dry run is checked whatever `require_dry_run` says. `pool_not_drained_24h` reads the pool-life events the passport
@@ -551,14 +553,14 @@ The numbers above are made up, and the rules are cut to three. Each rule is
 `checked`, `not_reported` or `not_applicable` (above); `reason` says why a rule
 failed (`over_limit`, `under_limit`, `no_pool`, `no_route`, `no_fit_quote`, `would_revert`, `pending`, `pool_fell`, …)
 or why it could not be checked (`reference_held`, `reading_stale`, `no_mid`, `mid_stale`, `quote_unavailable`,
-`no_wallet`, `buyer_unknown`, `transfers_unread`, `pool_life_unavailable`, `not_reached`, `passport_unavailable`, `no_source` under `strict`, …);
+`no_wallet`, `buyer_unknown`, `transfers_unread`, `pool_life_unavailable`, `pool_down`, `not_reached`, `passport_unavailable`, `no_source`, `other_issuer`, …);
 `turned_off` marks a rule the policy turned off, never counted. `failed` and `unchecked` name the enforced rules that
 decided a `deny` or an `unknown`. A token refused before any quote (a look-alike, not on the list) is `deny` with the
 quote's rules `not_reached`: a look-alike is never priced. When the issuer's list cannot be read, or the chain does not
 back a listing yet, the answer is still a 200 with `decision: "unknown"` (a listing the chain contradicts: `deny`); a
-quote source over its share is a 503 with `Retry-After`, as on `/api/simulate`. A contract another issuer lists on the same chain (Ondo on Robinhood Chain) is `unknown`: `issuer_listed` and `not_lookalike` are `ok: null`, `reason: "other_issuer"`, with `evidence.listed_by` and that list's own `list_proof`. The check reads only the chain's own issuer's list, quote and rules, so such a contract is neither denied as unlisted nor allowed.
+quote source over its share is a 503 with `Retry-After`, as on `/api/simulate`. A contract another issuer lists on the same chain (Ondo on Robinhood Chain: `/verify` says `listed: true`, `issuer: "ondo"`) is `unknown`: `issuer_listed` and `not_lookalike` are `ok: null`, `reason: "other_issuer"`, with `evidence.listed_by`, and the answer's `issuer` is that issuer. The check reads the chain's own issuer's reference, multiplier and rules, so such a contract is neither denied as unlisted nor allowed; a rule that fails still makes it `deny`.
 
-**Cost.** The same as `/api/simulate`: 10 units of the free minute, 15 with a wallet. The policy costs nothing.
+**Cost.** The same as `/api/simulate`: 10 units of the free minute, 15 with a wallet. The policy costs nothing. A refused call (400) costs 1 unit, as on MCP.
 
 ---
 
@@ -812,13 +814,16 @@ say what each event means.
 | `drop` | the depth fell by half or more of the highest reading in the hour before, and every reading for 2 hours still shows it (6 hours for a pool that came back from one in the last 7 days); at most once per pool in 6 hours |
 | `drained` | the depth fell below $10,000, and every reading for 2 hours still shows it (6 hours for a pool that came back from one in the last 7 days) |
 | `revived` | back at $10,000 or more after `drained` or `gone` |
-| `gone` | absent from 4 complete readings in a row (a reading where a source failed or a list was cut at its cap does not count) |
+| `gone` | absent from 4 complete readings in a row (a reading where a source failed or a list was cut at its cap does not count); 6 hours for a pool that came back from one in the last 7 days |
 
-A depth is compared only with readings valued the same way (from the chain with both sides, the chain with the dollar
-side only, or an aggregator), so a change of source is never a drop. Every event carries `before_usd` and `after_usd`
-(for `drop`, before is the highest reading of the hour before the fall), the
-pool's `peak_usd` and `peak_at`, `born_at`, and `token_deepest`: the pool was the token's deepest tracked pool in the
-reading before.
+A drop is compared only with readings valued the same way (from the chain with both sides, the chain with the dollar
+side only, or an aggregator), so a change of source is never a drop; a drain is under $10,000 on any of them. Every event
+carries `before_usd` and `after_usd` (for `drop`, before is the highest reading of the hour before the fall), the
+pool's `peak_usd` and `peak_at`, `born_at`, `token_deepest`: the pool was the token's deepest tracked pool in the
+reading before, and `since`: the first reading the event stands on (for `drop` and `drained` the first that showed the
+fall, for `gone` the first complete reading without the pool, for `revived` the event it ends; `null` for `born`, absent
+on events of rule `pool-life-v2` and before). With the token, the pool and the event it is the event's identity: a run
+repeated after a crash does not write it twice.
 
 ```bash
 curl -s 'https://proofofstock.com/api/history/pools?chain=base&event=drained'
@@ -834,7 +839,8 @@ curl -s 'https://proofofstock.com/api/history/pools?chain=base&token=0xaaaaaaaaa
     "token": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "symbol": "AAPLc",
     "pool": "0x1111111111111111111111111111111111111111", "dex_id": "uniswap",
     "before_usd": 64000, "after_usd": 3100, "peak_usd": 90000, "peak_at": "2026-12-01T18:30:00.000Z",
-    "born_at": "2026-12-01T12:00:00.000Z", "born_source": "already_live", "token_deepest": true
+    "born_at": "2026-12-01T12:00:00.000Z", "born_source": "already_live", "token_deepest": true,
+    "since": "2026-12-02T07:15:00.000Z"
   }]
 }
 ```
@@ -909,9 +915,9 @@ curl -s 'https://proofofstock.com/api/status'
 
 The state of paid passes is its own route, `GET /api/status/payments`: `{ "enabled": false }` where paid passes are off. Otherwise: `settlement_wallet` is the address that sends the settlement transactions and pays their gas (the sender of every one on chain); `paused_until` is set while selling is paused after failed settlements; `late_settlements` lists, for 24 hours, the transactions that were sent and had no receipt after 10 minutes (`{ transaction, at }`). Our own health check alerts on these (`deployment/PUBLISHING.md`). This route costs no unit of the rate limit, so a monitor past its free minute still reads the state. `settles_v2` is `"cdp"` when x402 v2 payments are settled by Coinbase's x402 facilitator and `"self"` when our settlement wallet settles them; v1 payments always settle through the wallet, so `sales` counts those only. `sales` is what the settlement wallet has done, read from Base every 10 minutes, or null before the first read: `settlement_transactions` is the wallet's own transaction count (one per pass sold, the number BaseScan shows), and `latest` its newest settlement: `transaction`, `at` (the block time), `settled` (false when it reverted and paid nothing out), and `ours`, true when it was our own test wallet. The buyer is not named: the transaction is public on BaseScan, but our status does not put a customer's wallet on show.
 
-On Base, `/api/status` also carries `b20`: the B20 reader's counters (`reader`, `durable`, `cycles`, `failed_cycles`, `last_ok_at`, `last_error`, `last_event`) and `tokens_count`. Each trusted token's B20 baseline and the recent changes are their own route, `GET /api/status/b20` (`{ reader, tokens, changes }`), so the landing page, which reads `/api/status` on every visit, does not carry them.
+On Base, `/api/status` also carries `b20`: the B20 reader's counters (`reader`, `durable`, `cycles`, `failed_cycles`, `last_ok_at`, `last_error`, `last_event`) and `tokens_count`. Each trusted token's B20 baseline and the recent changes are their own route, `GET /api/status/b20` (`{ reader, tokens, changes }`), so the landing page, which reads `/api/status` on every visit, does not carry them. Unlike the other status routes it costs 1 unit, and its body is rebuilt at most every 10 seconds or after a new B20 reading.
 
-The [signal feed](#route-signals)'s state is `GET /api/status/signals`, for monitoring like the payment state and outside the rate limit: `durable` (whether the feed and its subscriptions survive a restart), `epoch`, `last_seq`, `held`, `capped` (signals let go inside the window because the store was full; above zero, its cap is too small), `keys_loaded`, `refreshes`, `failed`, `last_ok_at`, `last_error`, `last_new`, and `webhooks`: `{ subscriptions, paused, retrying }`. Counts only: no key, no subscription URL.
+The [signal feed](#route-signals)'s state is `GET /api/status/signals`, for monitoring like the payment state and outside the rate limit: `durable` (whether the feed and its subscriptions survive a restart), `epoch`, `capped` (signals let go inside the window because the store was full; above zero, its cap is too small), `keys_loaded`, `refreshes`, `failed`, `last_ok_at`, `last_error`, and `webhooks`: `{ subscriptions, paused, retrying }`, plus `file_unreadable: true` while the subscriptions file does not read. With a partner key it also gives `last_seq`, `held` and `last_new`, which change the moment a signal is taken: the free view would otherwise show a signal's arrival an hour before the free feed does. Counts only: no key, no subscription URL.
 
 | Field | Type | Unit | Null means |
 |---|---|---|---|
@@ -1247,7 +1253,7 @@ plain sentence; a look-alike's own text is never in it), `data`, `evidence` (`ur
 | `premium_above` | `peg_readings` | the premium of the token's deepest pool over the issuer's reference reached 3% either way, and the next reading (15 minutes later) still showed it; signalled at that second reading. `data.premium`, `first_premium`, `first_at`, `threshold`, `market` | the passport, and the day whose data files and [anchor](#route-anchors) hold the readings |
 | `premium_back` | `peg_readings` | after a `premium_above`, back under 1.5% in two readings in a row. A refused premium breaks a pair; readings that open above 3% signal no rise, only a return the readings saw | the same |
 | `b20_rule_changed` | `b20_rules` | a trusted Base token's [transfer rules](./passport.md#field-transfers) changed at a block two RPCs agreed on: `data.kind` (`paused`, `policy_id` or `answer`), `scope`, `account` (by kind, never a wallet address), `from`, `to` | the B20 outbox event, `block`, `block_hash`, `block_url` |
-| `pool_drop`, `pool_drained`, `pool_gone` | `pool_life` | from [pool life](#route-history): a tracked pool's depth fell by half within the hour, fell below $10,000, or the pool was absent from four complete readings, each held by the next reading; `data.pool`, `before_usd`, `after_usd`, `peak_usd`, `token_deepest`. A birth or a revival is not a signal, and a pool already live when the archive began is never one | the token's pools (`/api/history/pools`), `pool_url` |
+| `pool_drop`, `pool_drained`, `pool_gone` | `pool_life` | from [pool life](#route-history): a tracked pool's depth fell by half within the hour, fell below $10,000, or the pool was absent from four complete readings, each held for hours ([rules](#route-history-pools)); `data.pool`, `before_usd`, `after_usd`, `peak_usd`, `token_deepest`. A birth or a revival is not a signal, and a pool already live when the archive began is never one | the token's pools (`/api/history/pools`), `pool_url` |
 
 `Cache-Control: no-store`. A filter that does not parse is a 400 before anything is charged.
 
@@ -1284,7 +1290,8 @@ subscription starts at the current signal; nothing from before it is sent.
 | Retries | the same batch with the same `delivery` id after 30 s, 2 min, 10 min, 30 min, 1 h, 3 h and 6 h. After the last one the subscription is paused (`state: "paused"`, `disabled_reason: "failing"`) |
 | Test | `POST /api/signals/webhooks/<id>/test` sends `kind: "ping"` with no signals, signed the same way, once a minute per subscription. A ping that lands resumes a paused subscription where it stopped, while the feed's 7-day window still holds that point; past it, from the current signal, and `missed` counts what it skipped |
 | Limits | a key's own number of subscriptions (3 by default), 10 new subscriptions per key per hour, 500 on the server |
-| A revoked key | its subscriptions are paused for good (`disabled_reason: "key_inactive"`) and no longer delivered |
+| A revoked key | its subscriptions are paused for good (`disabled_reason: "key_inactive"`), no longer delivered, and deleted 30 days later. Only the key's own record pauses them: while the server's keys cannot be read, deliveries wait and resume, nothing is paused |
+| Name resolution | the target's name is resolved with one try and a 2-second bound, at most 8 at once; a delivery that meets either is a failure (`dns_timeout`, `dns_busy`) and is retried like any other |
 | Our own host | the host's own addresses, public ones included, are refused like private ones |
 
 How to receive and check a delivery, with code: [Subscribe to signals](../how-to/subscribe-to-signals.md).

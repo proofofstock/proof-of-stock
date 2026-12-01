@@ -78,6 +78,15 @@ console.log('simulate_buy: the wallet only in a body the logs never write (docs/
   const cbOdd = []
   for (const b of blocks) for (const path of ['/api/check_before_buy.json', '/api/check_before_buy/x', '/api/check_before_buyx']) if (!/return 404;/.test(lands(b, path)) || !/pos_simulate/.test(lands(b, path))) cbOdd.push((b.match(/server_name ([^;]+);/) || [])[1] + ' ' + path)
   check('/api/check_before_buy.json and /api/check_before_buy/x land in the quiet 404 location on every host, the exact path in its own', cbOdd.length === 0 && blocks.every((b) => /location = \/api\/check_before_buy/.test(lands(b, '/api/check_before_buy'))), cbOdd.join(' | '))
+  // The signal feed's query names the tokens a partner watches, and a key sent there by mistake would sit in it: the
+  // exact path is logged without its query on every host, proxied GET-only where the site is served.
+  const sgBad = blocks.filter((b) => {
+    const l = (b.match(/location = \/api\/signals \{[\s\S]*?\n {4}\}/) || [''])[0]
+    return !l || !/access_log \/var\/log\/pos\/access\.log pos_simulate;/.test(l) || !/error_log \/var\/log\/pos\/error\.log emerg;/.test(l) || !/location = \/api\/signals \{/.test(lands(b, '/api/signals'))
+  })
+  check('every server block logs /api/signals without its query, with an emerg error log, redirects included', sgBad.length === 0 && (conf.match(/location = \/api\/signals \{/g) || []).length === 7, sgBad.map((b) => (b.match(/server_name ([^;]+);/) || [])[1]).join(' | '))
+  const sgServed = [...conf.matchAll(/location = \/api\/signals \{[\s\S]*?\n {4}\}/g)].map((m) => m[0]).filter((l) => /proxy_pass/.test(l))
+  check('...where it is served, GET and HEAD only, proxied to its own path with the query passed on', sgServed.length === 2 && sgServed.every((l) => /limit_except GET HEAD \{ deny all; \}/.test(l) && /proxy_pass http:\/\/127\.0\.0\.1:3005\/stocks\/api\/signals;/.test(l)))
 }
 
 console.log('proofofstock.com is the site; proofofstock.xyz keeps its machine paths (docs/domain-move-tz.md steps B and G)')

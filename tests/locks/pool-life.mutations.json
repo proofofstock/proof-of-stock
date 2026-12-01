@@ -1,5 +1,5 @@
 {
-  "_finding": "The life of each pool (owner, 01.12.2026): a pool is born at the pricing depth, a drop is half the hour's highest, drained is below the pricing depth, gone needs complete readings in a row, and a torn state is never read as empty (it would make every pool born again). A drop or drain must hold for two readings: a flicker is not a drain.",
+  "_finding": "The life of each pool (owner, 01.12.2026): a pool is born at the pricing depth, a drop is half the hour's highest, drained is below the pricing depth, gone needs complete readings in a row, and a torn state is never read as empty (it would make every pool born again). A drop or drain must hold for two readings: a flicker is not a drain. A drop is judged on its own basis; a drain on any (outside review, 01.12).",
   "target": "evm/core/stocks/pool-life.mjs",
   "runner": [
     "node",
@@ -32,26 +32,26 @@
     },
     {
       "name": "a fall from more than an hour ago counts as a drop",
-      "find": "const windowMax = r.recent.filter(([t]) => at - t <= DROP_WINDOW_MS)",
-      "replace": "const windowMax = r.recent.filter(() => true)",
+      "find": "const windowMax = r.recent.filter(([t, , b]) => at - t <= DROP_WINDOW_MS && b === basis)",
+      "replace": "const windowMax = r.recent.filter(([t, , b]) => b === basis)",
       "expect": "FAIL a fall from a reading more than an hour old is not a drop"
     },
     {
       "name": "a change of basis is compared like any reading",
-      "find": "    const sameBasis = (p.basis ?? null) === (r.last_basis ?? null)\n",
-      "replace": "    const sameBasis = true\n",
+      "find": " && b === basis)\n      .reduce",
+      "replace": ")\n      .reduce",
       "expect": "FAIL halving when the issuer price went missing is not a drop"
     },
     {
       "name": "an incomplete reading counts toward gone",
-      "find": "if (reading.complete) {",
-      "replace": "if (true) {",
+      "find": "    if (!reading.complete) continue\n",
+      "replace": "",
       "expect": "FAIL incomplete readings never make it gone"
     },
     {
       "name": "gone after one miss",
-      "find": "if (r.missing_runs >= GONE_AFTER_RUNS)",
-      "replace": "if (r.missing_runs >= 1)",
+      "find": "if (r.missing_runs >= GONE_AFTER_RUNS && ",
+      "replace": "if (r.missing_runs >= 1 && ",
       "expect": "FAIL one short is not gone"
     },
     {
@@ -62,8 +62,8 @@
     },
     {
       "name": "deepest is decided at the confirming reading",
-      "find": "ev('drained', p.pool, r, from, usd, { token_deepest: pend ? pend.deepest : p.pool === prevDeepest })",
-      "replace": "ev('drained', p.pool, r, from, usd, { token_deepest: p.pool === prevDeepest })",
+      "find": "ev('drained', p.pool, r, from, usd, { token_deepest: pend ? pend.deepest : p.pool === prevDeepest, since })",
+      "replace": "ev('drained', p.pool, r, from, usd, { token_deepest: p.pool === prevDeepest, since })",
       "expect": "FAIL P1 drained as the deepest"
     },
     {
@@ -86,7 +86,7 @@
     },
     {
       "name": "a listed pool without a depth counts as missing",
-      "find": "    if (usd == null) { if (r) r.missing_runs = 0; continue }\n",
+      "find": "    if (usd == null) { if (r) { r.missing_runs = 0; r.missing_since = null; r.pending = null } continue }\n",
       "replace": "    if (usd == null) { seen.delete(p.pool); continue }\n",
       "expect": "FAIL a pool listed without a depth for many complete readings is not gone, nor drained"
     }

@@ -89,6 +89,25 @@ LockPersonality=true
 # only: the unit holds no capability, so it can change nothing through it, and without this line the call throws and
 # the server's own visits are counted (observed on the host, 13.11).
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+# A backstop under the webhooks' own target check (apps/signals-webhooks.mjs, outside review 01.12): whatever a bug in
+# that check lets through, the kernel refuses this unit a connection to a private, link-local (the cloud metadata
+# address), carrier-grade NAT, multicast or reserved address. Loopback stays open: nginx reaches the app on
+# 127.0.0.1:3005, and the system's stub resolver answers on 127.0.0.53.
+# Everything the site itself connects to is a public name, so none of it is in these ranges:
+#   the issuers' lists     api.robinhood.com, api.coinbase.com, docs.ondo.finance
+#   chain reads            mainnet.base.org, rpc.mainnet.chain.robinhood.com, base.gateway.tenderly.co, or the RPCs
+#                          STP_RPC_BASE / STP_RPC_ROBINHOOD name in /etc/pos/web.env
+#   simulate_buy           aggregator-api.kyberswap.com
+#   the public exam        raw.githubusercontent.com
+#   the MCP badge          glama.ai
+#   paid passes            api.cdp.coinbase.com (the facilitator), the Base RPC above
+#   webhooks               partners' public https targets
+# ⚠ BEFORE INSTALLING, on the host: /etc/resolv.conf must name 127.0.0.53 (systemd-resolved) or a public resolver, not
+#   one in these ranges (some providers hand out 10.x or 169.254.x resolvers), or every name stops resolving for the
+#   site; and any RPC set in /etc/pos/web.env must be a public address. Not covered: the host's own public address,
+#   which only the host knows; the webhooks' own check refuses that one.
+IPAddressAllow=localhost
+IPAddressDeny=0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 169.254.0.0/16 172.16.0.0/12 192.0.0.0/24 192.168.0.0/16 198.18.0.0/15 224.0.0.0/4 240.0.0.0/4 ::/128 fc00::/7 fe80::/10 ff00::/8
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallFilter=~@privileged @resources @mount @reboot @swap @raw-io @module @debug @cpu-emulation @obsolete

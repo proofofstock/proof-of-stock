@@ -14,14 +14,14 @@
     },
     {
       "name": "a pool that came back holds no longer",
-      "find": "const hold = r.bounced_at && at - Date.parse(r.bounced_at) < BOUNCE_MEMORY_MS ? HOLD_BOUNCED_MS : HOLD_MS",
-      "replace": "const hold = HOLD_MS",
+      "find": "const bouncing = (r, at) => Boolean(r.bounced_at) && at - Date.parse(r.bounced_at) < BOUNCE_MEMORY_MS\n",
+      "replace": "const bouncing = (r, at) => false\n",
       "expect": "FAIL a pool that came back lately: the ordinary hold is not enough"
     },
     {
       "name": "a bounce is never forgotten",
-      "find": "const hold = r.bounced_at && at - Date.parse(r.bounced_at) < BOUNCE_MEMORY_MS ? HOLD_BOUNCED_MS : HOLD_MS",
-      "replace": "const hold = r.bounced_at ? HOLD_BOUNCED_MS : HOLD_MS",
+      "find": "const bouncing = (r, at) => Boolean(r.bounced_at) && at - Date.parse(r.bounced_at) < BOUNCE_MEMORY_MS\n",
+      "replace": "const bouncing = (r, at) => Boolean(r.bounced_at)\n",
       "expect": "FAIL a bounce older than BOUNCE_MEMORY_MS is forgotten"
     },
     {
@@ -32,8 +32,8 @@
     },
     {
       "name": "a revival is not remembered",
-      "find": "r.state = 'alive'; r.bounced_at = atIso; ev('revived'",
-      "replace": "r.state = 'alive'; ev('revived'",
+      "find": "r.state = 'alive'; r.bounced_at = atIso; ev('revived', p.pool, r, before, usd, { since: r.state_at ?? null }) }\n",
+      "replace": "r.state = 'alive'; ev('revived', p.pool, r, before, usd, { since: r.state_at ?? null }) }\n",
       "expect": "FAIL a revival marks the pool as one that comes back"
     },
     {

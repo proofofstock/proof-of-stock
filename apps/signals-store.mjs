@@ -41,6 +41,20 @@ export function createSignalStore ({ dir = null, now = () => Date.now(), log = (
   let epoch = crypto.randomBytes(8).toString('hex'), hw = 0
   let list = [] // oldest first, by seq
   let byId = new Map()
+  // Each held signal's fact time and intake time as numbers, beside `list` and in its order: a page is read with
+  // comparisons of numbers and binary searches, never by parsing every held signal's dates on every request.
+  let atMs = new Float64Array(0), seenMs = new Float64Array(0)
+  const reindex = () => {
+    atMs = Float64Array.from(list, (x) => Date.parse(x.at))
+    // The intake time never goes back in `list` order, even if the clock did: the visible signals stay a prefix. A time
+    // that does not parse (a hand-edited file) counts as the one before it, never as NaN: NaN would carry through the
+    // running maximum and blank every page from that signal on (outside review, 01.12).
+    let m = -Infinity
+    seenMs = Float64Array.from(list, (x) => { const t = Date.parse(x.seen_at); if (Number.isFinite(t)) m = Math.max(m, t); return m })
+  }
+  /** The first index whose value is above `v`, in an ascending array of `n` read through `get`. */
+  const firstAbove = (n, get, v) => { let lo = 0, hi = n; while (lo < hi) { const mid = (lo + hi) >> 1; if (get(mid) > v) hi = mid; else lo = mid + 1 } return lo }
+  const firstAtOrAbove = (n, get, v) => { let lo = 0, hi = n; while (lo < hi) { const mid = (lo + hi) >> 1; if (get(mid) >= v) hi = mid; else lo = mid + 1 } return lo }
   // ⚠ AN EVICTED FACT STAYS SEEN. The archives give every fact of the window on every refresh; a fact let go for the
   //   count cap and then forgotten would be numbered again, and every reader would get it again, every refresh.
   let evicted = new Map() // id -> ms of its fact time, while inside the window
@@ -53,9 +67,10 @@ export function createSignalStore ({ dir = null, now = () => Date.now(), log = (
       const j = JSON.parse(fs.readFileSync(file, 'utf8'))
       if (j && /^[0-9a-f]{16}$/.test(j.epoch) && Array.isArray(j.signals)) {
         epoch = j.epoch
-        list = j.signals.filter((x) => x && typeof x.id === 'string' && Number.isInteger(x.seq) && typeof x.at === 'string' && typeof x.seen_at === 'string').sort((a, b) => a.seq - b.seq)
+        list = j.signals.filter((x) => x && typeof x.id === 'string' && Number.isInteger(x.seq) && typeof x.at === 'string' && typeof x.seen_at === 'string' && Number.isFinite(Date.parse(x.at))).sort((a, b) => a.seq - b.seq)
         hw = Math.max(Number.isInteger(j.hw) ? j.hw : 0, list.length ? list[list.length - 1].seq : 0)
         for (const x of list) byId.set(x.id, x)
+        reindex()
         if (Array.isArray(j.evicted)) for (const e of j.evicted) if (Array.isArray(e) && typeof e[0] === 'string' && Number.isFinite(e[1])) evicted.set(e[0], e[1])
         durable = true
       } else durable = keepAside('has another shape')
@@ -111,6 +126,7 @@ export function createSignalStore ({ dir = null, now = () => Date.now(), log = (
     if (!write({ hw: n, ...st })) return []
     hw = n; list = st.list; evicted = st.evicted
     byId = new Map(list.map((x) => [x.id, x]))
+    reindex()
     if (st.overCap) { capped += st.overCap; log(`[signals] the store is at its cap of ${max}: ${st.overCap} signals let go inside the window`) }
     return out
   }
@@ -132,20 +148,27 @@ export function createSignalStore ({ dir = null, now = () => Date.now(), log = (
     const reset = Boolean(cursor) && (!c || c.epoch !== epoch)
     const after = c && !reset ? c.seq : 0
     // Visible: taken by visibleMs. The store numbers in the order it takes, so the visible signals are a prefix.
-    let end = list.length
-    while (end > 0 && Date.parse(list[end - 1].seen_at) > visibleMs) end--
-    const ok = (s) => s.seq > after && Date.parse(s.at) >= floorMs && (sinceMs == null || Date.parse(s.at) >= sinceMs) && matches(s, filter)
+    const n = list.length
+    const end = visibleMs === Infinity ? n : firstAbove(n, (i) => seenMs[i], visibleMs)
+    // The oldest fact time this page may show. A signal is taken after its fact, give or take FUTURE_SLACK_MS, so one
+    // taken before minAt - FUTURE_SLACK_MS cannot be on the page: the scan starts after them, by a binary search.
+    const minAt = sinceMs == null ? floorMs : Math.max(floorMs, sinceMs)
+    const startSeen = firstAtOrAbove(n, (i) => seenMs[i], minAt - FUTURE_SLACK_MS)
+    // The cheap tests first: the sequence and the fact time are numbers held beside the list; the filter last.
+    const ok = (i) => atMs[i] >= minAt && matches(list[i], filter)
     let picked = [], lastScanned = after, more = false
     if (newest && !c) {
-      for (let i = end - 1; i >= 0 && picked.length < limit; i--) if (ok(list[i])) picked.push(list[i])
+      for (let i = end - 1; i >= startSeen && picked.length < limit; i--) if (ok(i)) picked.push(list[i])
       picked.reverse()
       lastScanned = end ? list[end - 1].seq : after
     } else {
-      for (let i = 0; i < end; i++) {
-        const s = list[i]
-        if (s.seq <= after) continue
-        if (ok(s)) { if (picked.length === limit) { more = true; break } picked.push(s) }
-        lastScanned = s.seq
+      const from = Math.max(startSeen, firstAbove(n, (i) => list[i].seq, after))
+      // Everything skipped below `from` is either at or before the cursor or too old for this page: read past all the same.
+      const upto = Math.min(from, end)
+      if (upto > 0 && list[upto - 1].seq > lastScanned) lastScanned = list[upto - 1].seq
+      for (let i = from; i < end; i++) {
+        if (ok(i)) { if (picked.length === limit) { more = true; break } picked.push(list[i]) }
+        lastScanned = list[i].seq
       }
       if (more) lastScanned = picked[picked.length - 1].seq
     }
@@ -159,8 +182,8 @@ export function createSignalStore ({ dir = null, now = () => Date.now(), log = (
     limit = Math.max(1, Math.floor(Number(limit)) || 1)
     const picked = []
     let scanned = seq
-    for (const s of list) {
-      if (s.seq <= seq) continue
+    for (let i = firstAbove(list.length, (j) => list[j].seq, seq); i < list.length; i++) {
+      const s = list[i]
       if (matches(s, filter)) { if (picked.length === limit) break; picked.push(s) }
       scanned = s.seq
     }

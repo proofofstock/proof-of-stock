@@ -1130,9 +1130,9 @@ same answer, rule by rule, in the same order.
 | `min_liquidity_usd` | 50000 | `min_liquidity`: the deepest pool recorded holds at least that, at a reading at most 30 minutes old |
 | `max_price_impact` | 0.02 | `max_price_impact`: the effective price at most that fraction above the recorded pool mid |
 | `require_dry_run` | `false` | `simulated_buy` also needs a wallet and a dry run that would succeed (a fit quote is always needed) |
-| `multiplier_not_pending` | `true` | `multiplier_not_pending`: no change of the share multiplier pending |
-| `pool_not_drained_24h` | `false` | `pool_not_drained_24h`: no `drop`, `drained` or `gone` of the quoted or deepest pool in 24 h; `unknown` where pool life does not track the pool |
-| `strict` | `false` | any rule: one that holds only because its source publishes nothing (`basis` `not_reported`: Base halts; `not_applicable`: B20 on Robinhood Chain) is `unknown` instead, `reason: "no_source"` |
+| `multiplier_not_pending` | `true` | `multiplier_not_pending`: no change of the share multiplier pending; on Base `basis: not_reported` (Coinbase publishes no pending multiplier); `unknown` (`no_source`) where the list carries no multiplier |
+| `pool_not_drained_24h` | `false` | `pool_not_drained_24h`: no `drop`, `drained` or `gone` of the quoted or deepest pool in 24 h; `unknown` where pool life does not track the pool, or the tracked pool is drained or gone already (`pool_down`) |
+| `strict` | `false` | any rule: one that holds only because the issuer publishes nothing to check (`basis: not_reported`: Base halts and pending multipliers) is `unknown` instead, `reason: "no_source"`. `not_applicable` (no B20 on Robinhood Chain) is a fact about the chain and still holds. So on Base `strict` never allows today; on Robinhood Chain it can |
 
 A number field set to `null` turns its rule off (`enforced: false`, `reason: "turned_off"`). Always enforced, never in
 a policy: `issuer_listed`, `not_lookalike`, `trading_not_halted`, `transfers_allow_buyer`.
@@ -1155,7 +1155,7 @@ effective price and minimum received), `simulate_outcome`, `wallet_checked` (the
 | `-32602` | a missing or malformed argument, a key-shaped value anywhere in the arguments or the policy (refused before anything else, never echoed), or any other argument |
 
 The issuer's list unreadable, or a listing the chain does not back yet, is not an error: it is `decision: "unknown"`
-with `issuer_listed` `ok: null` and its reason, and a listing the chain contradicts is `deny`. A contract another issuer lists on the same chain (Ondo on Robinhood Chain) is `unknown`: `issuer_listed` and `not_lookalike` are `ok: null`, `reason: "other_issuer"`, with `evidence.listed_by` and that list's own `list_proof`. The check reads only the chain's own issuer's list, quote and rules, so such a contract is neither denied as unlisted nor allowed.
+with `issuer_listed` `ok: null` and its reason, and a listing the chain contradicts is `deny`. A contract another issuer lists on the same chain (Ondo on Robinhood Chain: `/verify` says `listed: true`, `issuer: "ondo"`) is `unknown`: `issuer_listed` and `not_lookalike` are `ok: null`, `reason: "other_issuer"`, with `evidence.listed_by`, and the answer's `issuer` is that issuer. The check reads the chain's own issuer's reference, multiplier and rules, so such a contract is neither denied as unlisted nor allowed; a rule that fails still makes it `deny`.
 
 ### Limits
 

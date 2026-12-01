@@ -8,7 +8,7 @@
   "mutations": [
     {
       "name": "a wallet in a URL is accepted",
-      "find": "      if (url.searchParams.has('wallet')) return send(res, 400, { error: WALLET_IN_URL }, undefined, CHECK_HEADERS)\n",
+      "find": "      if (url.searchParams.has('wallet')) return refuse(400, WALLET_IN_URL)\n",
       "replace": "",
       "expect": "FAIL a wallet in a URL"
     },
@@ -20,9 +20,9 @@
     },
     {
       "name": "the arguments are checked after the charge",
-      "find": "    if (p.error) return send(res, 400, { error: p.error }, undefined, CHECK_HEADERS)\n    const charge = {}\n",
+      "find": "    if (p.error) return refuse(400, p.error)\n    const charge = {}\n",
       "replace": "    const charge = {}\n",
-      "expect": "FAIL a fixed rule in the query: 400, nothing charged"
+      "expect": "FAIL a fixed rule in the query: 400, one unit as on MCP"
     },
     {
       "name": "a key inside the policy is not looked for",
@@ -35,6 +35,18 @@
       "find": "if (sim.status === 503 && ((typeof sb.reason === 'string' && sb.reason) || sb.error === 'registry unavailable'))",
       "replace": "if (sim.status === 503)",
       "expect": "FAIL any other 503"
+    },
+    {
+      "name": "a refused call is free",
+      "find": "const refuse = async (status, error) => { if (await limitGate(req, res, { units: 1, cors: CHECK_HEADERS })) return; return",
+      "replace": "const refuse = async (status, error) => {",
+      "expect": "FAIL a wallet in a URL: 400 with the reason, one unit"
+    },
+    {
+      "name": "a body refusal is free",
+      "find": "      if (b.status) return refuse(b.status, b.error)",
+      "replace": "      if (b.status) return send(res, b.status, { error: b.error }, undefined, CHECK_HEADERS)",
+      "expect": "FAIL a body over 1 KB: 413, one unit"
     }
   ]
 }

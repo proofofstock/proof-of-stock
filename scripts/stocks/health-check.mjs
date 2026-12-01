@@ -99,7 +99,7 @@ export function evaluate ({ status, siteError = null, runs = {}, prevRuns = {}, 
       put(`disagree:${c}`, dis > THRESHOLDS.disagree_share, dis > THRESHOLDS.disagree_share ? `${n}: for ${run.refused.sources_disagree} of ${tokens} tokens the chain and an aggregator disagree by more than 2% on the deepest pool. One of the sources may be wrong.` : `${n}: the price sources agree again.`)
     }
     // The life of each pool: a run row of a release before it has no pool_life, and says nothing.
-    if (run.pool_life) put(`pool-life:${c}`, Boolean(run.pool_life.error || run.pool_life.invalid), run.pool_life.error ? `${n}: the pool life was not written in the last run (${String(run.pool_life.error).slice(0, 120)}). Pool events and their alerts are missing until it is.` : run.pool_life.invalid ? `${n}: ${run.pool_life.invalid} pool event(s) failed their schema in the last run and were not written.` : `${n}: the pool life is written again.`)
+    if (run.pool_life) put(`pool-life:${c}`, Boolean(run.pool_life.error || run.pool_life.invalid), run.pool_life.error ? `${n}: the pool life was not written in the last run (${String(run.pool_life.error).slice(0, 120)}). Pool events and their alerts are missing until it is.` : run.pool_life.invalid ? `${n}: ${run.pool_life.invalid} pool event(s) failed their schema, or token record(s) could not be folded, in the last run; they were not written.` : `${n}: the pool life is written again.`)
     slowRuns(put, n, 'slow:' + c, run, prevRuns[c])
     mirrorChecks(put, n, c, mirrors[c], now)
     const sc = run.shape_changes || {}
@@ -390,9 +390,10 @@ export function poolMessage (byChain) {
 }
 
 /**
- * Read each chain's new pool events, tell the major ones in one message, move the cursors. A message Telegram does not
- * take leaves the cursors where they were, so it is tried again next run (at-least-once). A cursor file that cannot be
- * read stops this and is a health alert; one that cannot be written too.
+ * Read each chain's new pool events, move the cursors, then tell the major ones in one message. The cursors are written
+ * before the message goes: written after, a cursor file that could not be written sent the same message every run
+ * (outside review, 01.12). A message Telegram does not take puts the cursors back, so it is tried again next run. A
+ * cursor file that cannot be read or written stops this and is a health alert.
  * @returns {Promise<{ told: number, checks: object[] }>}
  */
 export async function sendPoolEvents ({ roots, file = poolsSentFile(), send = (text) => sendTelegram(text, { env: process.env }), write = writeB20State }) {
@@ -412,17 +413,21 @@ export async function sendPoolEvents ({ roots, file = poolsSentFile(), send = (t
     if (r.end) next[c] = r.end
   }
   const text = poolMessage(byChain)
-  let told = 0
-  if (text) {
-    const res = await send(text)
-    if (!res || !res.ok) return { told: 0, checks } // the cursors stay: the next run tries again
-    told = Math.min(POOL_BATCH_LINES, Object.values(byChain).flat().filter(isMajor).length) // the rest were counted, with a link
-  }
   if (JSON.stringify(next) !== JSON.stringify(state)) {
     const ok = write(file, next)
-    checks.push(check('pools:state', !ok, ok ? 'The pool alert cursor file is written again.' : 'The pool alert cursor file cannot be written; the last pool message may be sent again.'))
+    checks.push(check('pools:state', !ok, ok ? 'The pool alert cursor file is written again.' : 'The pool alert cursor file cannot be written, so pool changes are not being told (none is sent until it can be: the same message would go every run).'))
+    if (!ok) return { told: 0, checks }
   }
-  return { told, checks }
+  if (!text) return { told: 0, checks }
+  let res = null
+  try { res = await send(text) } catch (_) { res = null } // a send that throws is a refused one: the cursors go back too
+  if (!res || !res.ok) {
+    // The cursors go back, so the next run tries again. If they cannot, these events are not told: said, not repeated.
+    // A run killed while the message is on its way leaves them moved: at most once, never every run.
+    if (!write(file, state)) checks.push(check('pools:restore', true, 'Telegram refused the pool message and the pool alert cursor could not be put back; those events will not be told.'))
+    return { told: 0, checks }
+  }
+  return { told: Math.min(POOL_BATCH_LINES, Object.values(byChain).flat().filter(isMajor).length), checks } // the rest were counted, with a link
 }
 
 export const TOKEN_STREAM_MAX_AGE_S = 8 * 3600

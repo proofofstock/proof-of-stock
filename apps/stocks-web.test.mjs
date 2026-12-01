@@ -491,7 +491,10 @@ if (!x402mod) {
     const payState = await hit('/stocks/api/status/payments', { headers: ip2 })
     const payStateBody = await payState.json()
     check('the payment state answers a client the free minute prices with a 402: the state, not the price', payState.status === 200 && payStateBody.enabled === true)
-    check('...and it names no buyer: no payer address anywhere in it', !/"payer"/.test(JSON.stringify(payStateBody)))
+    // This setup reads no sales from Base (`sales` stays null), so a check on the sale's fields here could never fail;
+    // the sale with its buyer is checked in "the payment state carries the sales read from Base" below. What this one
+    // holds: the wallet that just paid is in no part of the state, under any field name.
+    check('...and the wallet that just paid appears nowhere in it, under any name', !JSON.stringify(payStateBody).toLowerCase().includes(payer.slice(2).toLowerCase()))
     t += 11 * 60e3
     const back = []
     for (let i = 0; i < 61; i++) back.push((await hit('/stocks/api/status', { headers: ip })).status)
@@ -577,6 +580,9 @@ console.log('the payment state carries the sales read from Base')
     let withSales
     for (let i = 0; i < 50 && !(withSales = await state()).sales?.latest; i++) await new Promise((r) => setTimeout(r, 20))
     check('the payment state carries the sales as Base has them: the count of the wallet and its latest settlement, never the buyer', withSales.sales?.settlement_transactions === 1 && withSales.sales.latest?.transaction === '0x' + 'c1'.repeat(32) && !('payer' in withSales.sales.latest) && withSales.sales.latest.ours === false, JSON.stringify(withSales.sales))
+    // The buyer of that sale ('ab' x 20 in the transfer the chain plays) by its address, not by a field name: a rename
+    // of the field would pass the check above and still show the wallet.
+    check('...the buyer\'s address is nowhere in the state, under any field name', !JSON.stringify(withSales).toLowerCase().includes('ab'.repeat(20)))
   } finally { await appS.stop() }
   const appC = createStocksWeb({ listLocks: false, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402: { payTo: PAYEE }, x402Module: () => ({ ...stand(), settlesV2: 'cdp' }), baseCall: saleChain })
   const { port: pcd } = await appC.start(0, '127.0.0.1')
@@ -1543,14 +1549,17 @@ console.log('deployment')
 {
   const unit = fs.readFileSync(new URL('../deployment/systemd/stp-web.service', import.meta.url), 'utf8')
   const vhost = fs.readFileSync(new URL('../deployment/nginx/proofofstock.xyz.conf', import.meta.url), 'utf8')
+  // The egress backstop: private, link-local (metadata), CGNAT, multicast and reserved ranges denied, loopback allowed.
+  const deny = ((unit.match(/^IPAddressDeny=(.*)$/m) || [])[1] || '').split(/\s+/)
+  check('the unit denies the private, metadata, CGNAT and reserved ranges, and keeps loopback open for nginx and the resolver', /^IPAddressAllow=localhost$/m.test(unit) && ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '169.254.0.0/16', '100.64.0.0/10', 'fc00::/7', 'fe80::/10'].every((r) => deny.includes(r)) && !deny.some((r) => /^127\.|^::1|^any$/.test(r)))
   check('the unit runs this app from the deployed release, on loopback', /WorkingDirectory=\/opt\/stp\/current/.test(unit) && /apps\/stocks-web\.mjs/.test(unit) && /STOCKS_WEB_HOST=127\.0\.0\.1/.test(unit))
   check('the unit and the vhost agree on the port', /STOCKS_WEB_PORT=3005/.test(unit) && /proxy_pass http:\/\/127\.0\.0\.1:3005\/stocks\/;/.test(vhost))
   check('the vhost is public: no auth_basic directive outside the owner\'s /stats', !/^\s*auth_basic\s/m.test(vhost.replace(/location = \/stats \{[\s\S]*?\n {4}\}/g, '')))
   check('the vhost passes the client as X-Real-IP and clears X-Forwarded-For, cookies and auth', /X-Real-IP \$remote_addr/.test(vhost) && /X-Forwarded-For ""/.test(vhost) && /Cookie ""/.test(vhost) && /Authorization ""/.test(vhost))
   check('the domain root is the app\'s /stocks/, and dot-files are refused', /location \/ \{\s*limit_except GET HEAD \{ deny all; \}\s*proxy_pass http:\/\/127\.0\.0\.1:3005\/stocks\/;/.test(vhost) && /location ~ \/\\\. \{ return 404; \}/.test(vhost))
   check('the vhost sends /mcp to the app, which answers GET and DELETE with 405 and an oversized body with its own 413', /location = \/mcp \{\s*limit_except GET POST OPTIONS DELETE \{ deny all; \}\s*[^}]*?client_max_body_size 32k;\s*proxy_pass http:\/\/127\.0\.0\.1:3005\/stocks\/mcp;/.test(vhost))
-  // Three times per redirecting block: /api/simulate and /api/check_before_buy in locations of their own with a query-free log, and everything else.
-  check('www, the older names, plain http and the pages of proofofstock.xyz go to https://proofofstock.com', (vhost.match(/return 301 https:\/\/proofofstock\.com\$request_uri;/g) || []).length === 16 && !/return 301 https:\/\/proofofstock\.xyz/.test(vhost) && /server_name tickerproof\.xyz www\.tickerproof\.xyz;/.test(vhost) && /server_name stockofproof\.xyz www\.stockofproof\.xyz;/.test(vhost))
+  // Four times per redirecting block: /api/simulate, /api/check_before_buy and /api/signals in locations of their own with a query-free log, and everything else.
+  check('www, the older names, plain http and the pages of proofofstock.xyz go to https://proofofstock.com', (vhost.match(/return 301 https:\/\/proofofstock\.com\$request_uri;/g) || []).length === 21 && !/return 301 https:\/\/proofofstock\.xyz/.test(vhost) && /server_name tickerproof\.xyz www\.tickerproof\.xyz;/.test(vhost) && /server_name stockofproof\.xyz www\.stockofproof\.xyz;/.test(vhost))
   check('the older names still serve /mcp in place: a redirected POST is not followed', (vhost.match(/proxy_pass http:\/\/127\.0\.0\.1:3005\/stocks\/mcp;/g) || []).length === 4)
   check('the vhost allows GET and HEAD only, and rate limits', /limit_except GET HEAD \{ deny all; \}/.test(vhost) && /limit_req zone=stocks_req56/.test(vhost))
   check('every server block hides the nginx version on its own error pages', (vhost.match(/^server \{/gm) || []).length === (vhost.match(/^    server_tokens off;/gm) || []).length && /server_tokens off;/.test(vhost))

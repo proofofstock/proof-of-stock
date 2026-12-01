@@ -601,6 +601,9 @@ export function createStocksWeb ({
   // one they are held in memory, and a restart forgets them.
   const b20 = b20Opts.enabled === false ? null : createB20Reader({ fetchImpl: b20Opts.fetchImpl || fetchImpl, env: b20Opts.env || process.env, now, log, dir: b20Opts.dir ?? (process.env.STP_B20_DIR || null), ...(b20Opts.mono ? { mono: b20Opts.mono } : {}) })
   const b20Mono = b20Opts.mono || (() => performance.now())
+  // /api/status/b20's body, built at most this often (the route below).
+  const B20_STATUS_CACHE_MS = 10e3
+  let b20StatusBody = null
   /** A token's pools for the B20 check, deepest first: the latest reading's pools by depth, then the recorder's book. */
   function b20PoolsOf (addr) {
     const latest = windows.base.get().window?.byToken.get(addr)?.latest
@@ -622,7 +625,8 @@ export function createStocksWeb ({
   })
   function refreshB20 () {
     const records = b20 ? freshRecords('base') : null
-    return records ? b20.refresh(records, { poolsOf: b20PoolsOf }) : Promise.resolve()
+    // A new reading drops /api/status/b20's cached body: the route never answers older than the reader.
+    return records ? b20.refresh(records, { poolsOf: b20PoolsOf }).finally(() => { b20StatusBody = null }) : Promise.resolve()
   }
   /** The passport's `latest.transfers` for a trusted Base record: the reader's last reading with its age, never a guess. */
   function transfersBlock (addr) {
@@ -1781,17 +1785,25 @@ export function createStocksWeb ({
       const limit = Math.min(200, Math.max(1, Math.floor(Number(url.searchParams.get('limit')) || 200)))
       return send(res, 200, b20 ? { reader: 'on', durable: b20.durable, ...b20.events(after, limit) } : { reader: 'off', durable: false, events: [], oldest: null, last: 0 }, undefined, { 'cache-control': 'no-store' })
     }
-    // The signal feed's state, for monitoring like the payment state: counts only, no key, no URL, no unit.
+    // The signal feed's state, for monitoring like the payment state: counts only, no key, no URL, no unit. What moves
+    // when a signal arrives is shown to a partner key only (apps/stocks-signals.mjs status()).
     if (sub === '/api/status/signals') {
-      return send(res, 200, signals.status(), undefined, { 'cache-control': 'no-store' })
+      const pk = signals.keys.fromRequest(req)
+      return send(res, 200, signals.status({ full: Boolean(pk && pk.ok) }), undefined, { 'cache-control': 'no-store' })
     }
     if (sub === '/api/status/payments') {
       return send(res, 200, paymentsStatus(), undefined, { 'cache-control': 'no-store' })
     }
     // Each trusted Base token's B20 baseline and the recent changes: a few hundred KB, so its own route. /api/status,
     // which every page view of the landing reads for its greeting, keeps the reader's counters only (outside scan, 30.11).
+    // ⚠ It is the one heavy status route, so it costs a unit like any API read, and its body is built at most once every
+    //   B20_STATUS_CACHE_MS, by the process's monotonic clock: a client polling it in a loop reads the same bytes
+    //   (outside review, 01.12). No monitor reads it; stp-health reads /api/status/b20/events.
     if (sub === '/api/status/b20') {
-      return send(res, 200, b20 ? { reader: 'on', tokens: b20.snapshots(), changes: b20.changes() } : { reader: 'off', tokens: {}, changes: [] }, undefined, { 'cache-control': 'no-store' })
+      if (await limitGate(req, res, {})) return
+      const t = performance.now()
+      if (!b20StatusBody || t - b20StatusBody.at >= B20_STATUS_CACHE_MS) b20StatusBody = { at: t, buf: Buffer.from(JSON.stringify(b20 ? { reader: 'on', tokens: b20.snapshots(), changes: b20.changes() } : { reader: 'off', tokens: {}, changes: [] })) }
+      return send(res, 200, b20StatusBody.buf, undefined, { 'cache-control': 'no-store' })
     }
 
     // The pass on its own: a route made to be bought (22.11, x402 v2 and the catalogues that list paid routes). Without a

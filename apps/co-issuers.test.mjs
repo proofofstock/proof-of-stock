@@ -47,7 +47,7 @@ fs.writeFileSync(path.join(roots.robinhood, 'stock-peg', 'impostors.json'), JSON
   { address: COPY, symbol: 'EXA', name: 'Example', kind: 'registry_symbol', ticker: 'EXA', registry_symbol: 'EXA', registry_address: RH, first_seen_at: '2026-11-30T01:00:00Z' },
 ] }))
 
-const mk = (opts = {}) => createStocksWeb({ listLocks: false, roots, fetchImpl, now: () => clock, log: () => {}, analytics: { enabled: false }, exam: { url: null }, glama: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'at'), ...opts })
+const mk = (opts = {}) => createStocksWeb({ listLocks: false, roots, fetchImpl, now: () => clock, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'at'), ...opts })
 const ajv = new Ajv({ strict: false, allErrors: true })
 addFormats(ajv)
 const validate = ajv.compile(JSON.parse(fs.readFileSync(new URL('../docs/reference/passport.schema.json', import.meta.url), 'utf8')))
@@ -76,6 +76,20 @@ console.log('/verify')
   check('the batch: the Ondo result carries its own proof, the top-level proof stays Robinhood\'s', batch.listed === 2 && byAddr[ONDO]?.list_proof?.issuer === 'ondo' && batch.list_proof.issuer === 'robinhood' && byAddr[NOWHERE].listed === false)
   const badge = await get(`/badge.svg?chain=robinhood&address=${ONDO}`)
   check('the badge says Issuer-listed, Ondo', badge.status === 200 && /Ondo/.test(badge.body) && /Issuer-listed/.test(badge.body))
+}
+
+console.log('check_before_buy')
+{
+  // Through the site: simulate_buy's verdict is /verify widened by Ondo's list, so the guard sees listed, by Ondo.
+  const k = await get(`/api/check_before_buy?chain=robinhood&token=${ONDO}&usd=25`)
+  const rule = (n) => (k.body.rules || []).find((x) => x.rule === n) || {}
+  check('an Ondo token: 200, unknown, issuer_listed and not_lookalike other_issuer', k.status === 200 && k.body.decision === 'unknown' && rule('issuer_listed').reason === 'other_issuer' && rule('not_lookalike').reason === 'other_issuer', JSON.stringify(k.body.rules?.slice(0, 2)))
+  check('...the answer names Ondo as the issuer and in the sentence, never Robinhood as the lister', k.body.issuer === 'Ondo' && rule('issuer_listed').evidence?.listed_by === 'Ondo' && /on Ondo's own list, not Robinhood's/.test(k.body.summary) && !/issuer-listed/.test(k.body.summary), k.body.summary)
+  check('...Ondo\'s list carries no multiplier: multiplier_not_pending is unknown, never held', rule('multiplier_not_pending').ok !== true)
+  const strict = await get(`/api/check_before_buy?chain=robinhood&token=${ONDO}&usd=25&strict=true`)
+  check('...strict keeps it unknown', strict.status === 200 && strict.body.decision === 'unknown' && strict.body.rules.find((x) => x.rule === 'issuer_listed').reason === 'other_issuer')
+  const own = await get(`/api/check_before_buy?chain=robinhood&token=${RH}&usd=25`)
+  check('Robinhood\'s own token on the same chain is not other_issuer, and names Robinhood', own.status === 200 && own.body.issuer === 'Robinhood' && own.body.rules.every((x) => x.reason !== 'other_issuer'), JSON.stringify(own.body.rules?.slice(0, 2)))
 }
 
 console.log('the passport')
