@@ -10,6 +10,7 @@
 
 import { siteBar } from './stocks-nav.mjs'
 import { SIMULATE_UNITS, SIMULATE_WALLET_UNITS } from '../evm/core/stocks/simulate.mjs'
+import { SERIES_MAX_DAYS, SERIES_COST_PER_DAY, SERIES_CREDITS_PER_PASS, SERIES_UNITS, SERIES_SINCE } from './stocks-series.mjs'
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 
@@ -40,6 +41,12 @@ export const HTTP_ROUTES = Object.freeze([
   { id: 'simulate-wallet', method: 'POST', path: '/api/simulate', params: 'chain, token, usd, wallet', cost: SIMULATE_WALLET_UNITS, doc: 'route-simulate',
     ask: 'The same with your public wallet address, in a JSON body only (a URL is written to the web server\'s log): that swap run as a dry run by eth_call for your wallet, and whether it would revert, and why. Never send a private key.',
     example: (o) => `curl -sS -X POST ${o}/api/simulate -H 'content-type: application/json' -d '{"chain": "base", "token": "${EXAMPLE_ADDRESS}", "usd": 25, "wallet": "0x..."}'` },
+  { id: 'check', path: '/api/check_before_buy', params: 'chain, token, usd, slippage_bps, policy fields', cost: SIMULATE_UNITS, doc: 'route-check-before-buy',
+    ask: 'One answer before a purchase: ALLOW, DENY or UNKNOWN for that contract and amount, under your policy (max premium, reference age, pool depth, price impact, multiplier, pool life), each rule with its value, limit and evidence. The issuer\'s list is always required. A rule that cannot be checked gives UNKNOWN, never ALLOW.',
+    example: (o) => `curl -s '${o}/api/check_before_buy?chain=base&token=${EXAMPLE_ADDRESS}&usd=25&max_premium=0.02'` },
+  { id: 'check-wallet', method: 'POST', path: '/api/check_before_buy', params: 'chain, token, usd, wallet, policy', cost: SIMULATE_WALLET_UNITS, doc: 'route-check-before-buy',
+    ask: 'The same with the buyer\'s public wallet, in a JSON body only: the dry run of that swap and the issuer\'s transfer rules for that wallet become rules too. Never send a private key.',
+    example: (o) => `curl -sS -X POST ${o}/api/check_before_buy -H 'content-type: application/json' -d '{"chain": "base", "token": "${EXAMPLE_ADDRESS}", "usd": 25, "wallet": "0x...", "policy": {"require_dry_run": true}}'` },
   { id: 'overview', path: '/api/overview', params: 'chain', cost: 1, doc: 'route-overview',
     ask: 'Per chain, the tokens whose on-chain price sits furthest from the issuer\'s, as of the latest reading (every 15 minutes, not a live quote).',
     example: (o) => `curl -s '${o}/api/overview?chain=base'` },
@@ -103,6 +110,18 @@ export const HTTP_ROUTES = Object.freeze([
   { id: 'agent-test-badge', path: '/agent-test/<id>/badge.svg', params: '', cost: 0, doc: 'route-agent-test-page',
     ask: 'The result\'s badge for your README, grey after 30 days. See docs/how-to/test-your-agent.md.',
     example: (o) => `[![Proof of Stock agent test](${o}/agent-test/<test_id>/badge.svg)](${o}/agent-test/<test_id>)` },
+  { id: 'signals', path: '/api/signals', params: 'chain, types, tokens, since, cursor, limit', cost: 1, doc: 'route-signals',
+    ask: 'What changed, as facts with evidence: listings and delistings, multipliers and pauses, look-alikes opened and closed, premium crossings, B20 rule changes. Free: an hour late, the newest 20 of the last day; live with a partner key (X-POS-Key) or an x402 pass.',
+    example: (o) => `curl -s '${o}/api/signals?chain=base&types=lookalike_opened,issuer_delisted'` },
+  { id: 'signals-webhooks', path: '/api/signals/webhooks', params: 'X-POS-Key', cost: 1, doc: 'route-signals-webhooks',
+    ask: 'A partner key\'s webhook subscriptions, each with its state and last delivery; DELETE /api/signals/webhooks/<id> removes one. Partner keys only.',
+    example: (o) => `curl -s '${o}/api/signals/webhooks' -H "X-POS-Key: $POS_KEY"` },
+  { id: 'signals-webhooks-create', method: 'POST', path: '/api/signals/webhooks', params: 'url, chain, tokens, types', cost: 1, doc: 'route-signals-webhooks',
+    ask: 'Subscribe an https URL to signals for a token list and signal types: each delivery signed (HMAC-SHA256), retried with backoff. The secret is shown once. Partner keys only.',
+    example: (o) => `curl -s -X POST '${o}/api/signals/webhooks' -H "X-POS-Key: $POS_KEY" -H 'content-type: application/json' -d '{"url":"https://hooks.example.com/pos","types":["lookalike_opened","issuer_delisted"]}'` },
+  { id: 'signals-webhooks-test', method: 'POST', path: '/api/signals/webhooks/<id>/test', params: '', cost: 1, doc: 'route-signals-webhooks',
+    ask: 'A signed ping to the subscription\'s URL, once a minute; one that lands resumes a paused subscription from the current signal.',
+    example: (o) => `curl -s -X POST '${o}/api/signals/webhooks/<id>/test' -H "X-POS-Key: $POS_KEY"` },
   { id: 'payments', path: '/api/status/payments', params: '', cost: 0, doc: 'route-status',
     ask: 'The state of paid passes, for monitoring: on or off, who settles them, and the latest settlement.',
     example: (o) => `curl -s '${o}/api/status/payments'` },
@@ -120,6 +139,8 @@ export const TOOL_INFO = Object.freeze({
   largest_gaps: { cost: 1, ask: 'The landing board: the listed tokens whose on-chain price sits furthest from the issuer\'s, with when each was read.', args: { chain: 'base' } },
   data_freshness: { cost: 1, ask: 'When each issuer list and pool price was last read, and whether it is late: the facts of /status.', args: {} },
   simulate_buy: { cost: SIMULATE_UNITS, ask: 'What a dollar amount would get right now for that exact size, after the verdict: the quote, the effective premium against your limit, the sell-back and, with a public wallet, a dry run of that swap. Nothing is signed. ' + SIMULATE_WALLET_UNITS + ' units with a wallet.', args: { chain: 'base', token: EXAMPLE_ADDRESS, usd: 25 } },
+  recent_signals: { cost: 1, ask: 'What changed lately, as facts with evidence (listings, look-alikes, premium crossings, rule changes): the free view, an hour late.', args: { chain: 'base' } },
+  check_before_buy: { cost: SIMULATE_UNITS, ask: 'ALLOW, DENY or UNKNOWN for a planned purchase under your policy, each rule with its value, limit and evidence; the issuer\'s list is always required, and no evidence means no ALLOW. ' + SIMULATE_WALLET_UNITS + ' units with a wallet.', args: { chain: 'base', token: EXAMPLE_ADDRESS, usd: 25, policy: { max_premium: 0.02 } } },
   address_on_date: { cost: 1, ask: 'What an address was on a past UTC day, from the archive recorded then; UNKNOWN when nothing was.', args: { chain: 'base', address: EXAMPLE_ADDRESS, date: '2026-11-20' } },
 })
 
@@ -194,6 +215,13 @@ export function apiPage ({ origin, version, assets, tools, limits, pass = null }
         ${codeBlock(`curl -s "${origin}/verify?chain=base&addresses=$ADDRS"   # ADDRS: ${freeBatch + 1} to ${paidBatch} addresses, comma-separated`)}
         <a class="ap-doc" href="docs/reference/http-api.md#route-verify">Reference<span class="i i-arrow" aria-hidden="true"></span></a>
       </article>
+      <article class="ap-route ap-paid" id="r-series">
+        <div class="ap-route-head"><span class="ap-m">GET</span><code class="ap-path">/api/history/series</code><span class="ap-cost paid">about ${esc(usdc(pass.priceUsd))} a request</span></div>
+        <p class="ap-ask">About ${esc(usdc(pass.priceUsd))} for a full request: one pass pays for a month of one token by the day, or a week by the hour. One token's recorded history since ${esc(SERIES_SINCE)}, by day or by hour: the premium over the issuer's reference (median, min, max), the deepest pool's liquidity, the eligible pools, the reference's age, and the registry changes and look-alike cases of those days, each day tied to its anchored file. Sold only with a pass: a pass buys ${esc(String(SERIES_CREDITS_PER_PASS))} series credits; a day costs ${esc(String(SERIES_COST_PER_DAY.day))} by the day, ${esc(String(SERIES_COST_PER_DAY.hour))} by the hour, and only a day with readings of the token is billed; one request covers up to ${esc(String(SERIES_MAX_DAYS.day))} days by the day or ${esc(String(SERIES_MAX_DAYS.hour))} by the hour, and takes ${esc(String(SERIES_UNITS))} units of the pass's rate. A bad range or an unknown token is refused before any payment.</p>
+        <p class="ap-params"><span>params</span> <code>chain</code> <code>token</code> <code>from</code> <code>to</code> <code>interval</code></p>
+        ${codeBlock(`curl -i '${origin}/api/history/series?chain=base&token=${EXAMPLE_ADDRESS}&from=2026-11-10&to=2026-11-16'`)}
+        <a class="ap-doc" href="docs/reference/http-api.md#route-series">Reference<span class="i i-arrow" aria-hidden="true"></span></a>
+      </article>
       <article class="ap-route ap-paid ap-wide" id="r-any">
         <div class="ap-route-head"><span class="ap-m any">ANY</span><code class="ap-path">every route above, and /mcp</code><span class="ap-cost paid">over the free minute</span></div>
         <p class="ap-ask">A client past ${esc(String(perMinute))} units in 60 seconds gets the same offer as a 402 instead of a plain 429. Pay it, retry the request with X-PAYMENT (v1) or PAYMENT-SIGNATURE (v2), and the call is served with the pass started.</p>
@@ -242,7 +270,7 @@ export function apiPage ({ origin, version, assets, tools, limits, pass = null }
 
     <section class="ap-sec" id="http" aria-labelledby="http-title">
       <div class="ap-sec-head"><h2 id="http-title">HTTP API</h2><span class="ap-badge free">free</span></div>
-      <p class="ap-sec-lede">Read-only JSON over GET at <code>${esc(origin)}</code>; only the agent test and <code>/api/simulate</code> with a wallet take a POST. A refused request costs nothing; over the limit the answer says when to come back.</p>
+      <p class="ap-sec-lede">Read-only JSON over GET at <code>${esc(origin)}</code>; only the agent test, <code>/api/simulate</code> and <code>/api/check_before_buy</code> with a wallet take a POST. A refused request costs nothing; over the limit the answer says when to come back.</p>
       <div class="ap-list">${HTTP_ROUTES.map(route).join('')}
       </div>
     </section>

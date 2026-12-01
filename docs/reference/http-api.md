@@ -1,6 +1,6 @@
 # HTTP API
 
-Read-only JSON routes on `https://proofofstock.com`. No key, no account, no cookies. (`GET /api/hit` is the site's
+Read-only JSON routes on `https://proofofstock.com`. No key, no account, no cookies; a [partner key](#route-signals) is optional, for a higher rate and the live signal feed. (`GET /api/hit` is the site's
 own visit counter, [What we count](../legal.md#what-we-count); it answers 204 and is not for integrations.)
 
 Every call with its price, the MCP tools and the paid pass on one page: [proofofstock.com/api](https://proofofstock.com/api).
@@ -26,6 +26,7 @@ curl -s 'https://proofofstock.com/verify?chain=base&address=0xaaaaaaaaaaaaaaaaaa
 - [`GET /api/find`](#route-find)
 - [`GET /api/passport`](#route-passport)
 - [`GET` and `POST /api/simulate`](#route-simulate)
+- [`GET` and `POST /api/check_before_buy`](#route-check-before-buy)
 - [`GET /api/overview`](#route-overview)
 - [`GET /api/impostors`](#route-impostors)
 - [`GET /api/history`, `/api/history/cases` and `/api/history/registry`](#route-history)
@@ -39,7 +40,9 @@ curl -s 'https://proofofstock.com/verify?chain=base&address=0xaaaaaaaaaaaaaaaaaa
 - [`GET /tokenlist.json`](#route-tokenlist)
 - [`GET /denylist.json`](#route-denylist)
 - [The agent test](#route-agent-test)
+- [`GET /api/signals` and webhooks](#route-signals)
 - [Paid passes (x402)](#paid-passes)
+- [`GET /api/history/series`, paid](#route-series)
 - [Monitoring](#monitoring)
 
 <a id="basics"></a>
@@ -48,11 +51,11 @@ curl -s 'https://proofofstock.com/verify?chain=base&address=0xaaaaaaaaaaaaaaaaaa
 | | |
 |---|---|
 | Base URL | `https://proofofstock.com`. The proxy maps the domain's `/` onto the app's `/stocks/`, so `/api/find` here is `/stocks/api/find` in the app |
-| Methods | `GET` and `HEAD`, except `POST` on [the agent test](#route-agent-test), on [`/api/simulate`](#route-simulate) (with a wallet) and on [`/mcp`](./tools.md). Any other method is refused by the proxy (403) |
-| Rate limit | 60 units in any 60 seconds per client IP (IPv6: per /56) across `/verify`, `/api/*` and `/mcp` together. A request costs 1 unit; `/api/passport` costs 3; [`/api/simulate`](#route-simulate) costs 10, or 15 with a wallet. The window slides by the second, so it is the same wherever a minute begins, and a refused request costs nothing. Over it: 429, `{ "error": "too many requests, try again in a minute" }`, `Retry-After: 60` (where paid passes are on, the refusal is instead a [402 that offers the pass](#paid-passes)). The proxy also caps 10 requests per second (burst 40) and 20 open connections per IP |
+| Methods | `GET` and `HEAD`, except `POST` on [the agent test](#route-agent-test), on [`/api/simulate`](#route-simulate) and [`/api/check_before_buy`](#route-check-before-buy) (with a wallet) and on [`/mcp`](./tools.md), and `POST` and `DELETE` on [the webhooks](#route-signals-webhooks). Any other method is refused by the proxy (403) |
+| Rate limit | 60 units in any 60 seconds per client IP (IPv6: per /56) across `/verify`, `/api/*` and `/mcp` together. A request costs 1 unit; `/api/passport` costs 3; [`/api/simulate`](#route-simulate) and [`/api/check_before_buy`](#route-check-before-buy) cost 10, or 15 with a wallet. The window slides by the second, so it is the same wherever a minute begins, and a refused request costs nothing. Over it: 429, `{ "error": "too many requests, try again in a minute" }`, `Retry-After: 60` (where paid passes are on, the refusal is instead a [402 that offers the pass](#paid-passes)). The proxy also caps 10 requests per second (burst 40) and 20 open connections per IP |
 | Not rate limited by the app | `/badge.svg`, `/tokenlist.json`, `/denylist.json`, `/anchors/`, the [agent test](#route-agent-test) (it has limits of its own), the pages and their assets |
 | Errors | JSON `{ "error": "<words>" }`. 400 bad input, 404 unknown path (`{ "error": "not found" }`), 503 no verdict (a registry not loaded yet or stale, a record [held by the list locks](#route-verify), or the [kill switch](#kill-switch)), 500 `{ "error": "internal error" }`. Error texts are fixed public sentences; internal causes are never returned |
-| Freshness | Every answer comes from memory. The server rereads the issuer registries and the readings every 300 s; nothing on the request path calls out, except [`/api/simulate`](#route-simulate), which asks an aggregator and a node for a live quote after its verdict from memory |
+| Freshness | Every answer comes from memory. The server rereads the issuer registries and the readings every 300 s; nothing on the request path calls out, except [`/api/simulate`](#route-simulate) and [`/api/check_before_buy`](#route-check-before-buy), which ask an aggregator and a node for a live quote after the verdict from memory |
 | Units | as in the [passport](./passport.md#units): premium and spread are fractions, prices USD per token, ages integer seconds |
 | `chain` | `base` (Coinbase registry, chain id 8453) or `robinhood` (Robinhood registry, chain id 4663) |
 | `address` | `0x` and 40 hex characters, any case; answers use lower case |
@@ -435,6 +438,130 @@ A refused call is answered before any outside call, so a stream of look-alikes c
 
 ---
 
+<a id="route-check-before-buy"></a>
+## `GET /api/check_before_buy` and `POST /api/check_before_buy`
+
+One answer before a purchase of a tokenized stock: `allow`, `deny` or `unknown` for that exact contract and dollar
+amount, under a policy you may tighten or loosen, with every rule's value, limit and evidence. The same answer as the
+MCP tool [`check_before_buy`](./tools.md#tool-check_before_buy). It asks nothing new of the world: the verdict, the
+quote and the dry run are [`/api/simulate`](#route-simulate)'s for the same chain, token and amount, and the
+reference, the depth, the multiplier and the pool life are the [passport](#route-passport)'s from the same issuer
+list. A how-to with an agent: [Check before a buy](../how-to/check-before-buy.md).
+
+**No evidence, no allow.** A rule is `ok: true` only on a fact read and shown in its `evidence`. A rule that could not
+be checked is `ok: null` with a `reason` from a fixed list, and one such rule among the enforced ones makes the
+decision `unknown`, never `allow`. A rule that failed is `ok: false`, and the decision is `deny` whatever the others
+say. The same inputs and the same data give the same answer, rule by rule, in the same order.
+
+Without a wallet, a GET; the policy fields go in the query as they are named, and `off` turns a number rule off:
+
+```bash
+curl -s 'https://proofofstock.com/api/check_before_buy?chain=base&token=0xb2000000000000000000001e800a7f5189430cd0&usd=500&max_premium=0.02&min_liquidity_usd=100000'
+```
+
+With the buyer's wallet, a POST with a JSON body (nothing in the URL), the policy as an object, `null` turning a
+number rule off:
+
+```bash
+curl -sS -X POST https://proofofstock.com/api/check_before_buy -H 'content-type: application/json' \
+  -d '{"chain": "base", "token": "0xb2000000000000000000001e800a7f5189430cd0", "usd": 500, "wallet": "0x1111111111111111111111111111111111111111", "policy": {"require_dry_run": true, "max_reference_age_s": null}}'
+```
+
+The wallet travels as it does for [`/api/simulate`](#route-simulate): in a POST body only (a GET that carries it is
+refused with a 400 that says why), to the aggregator and the node for this one answer, kept nowhere. The answer never
+echoes it: it says `wallet_checked: true`.
+
+| Field | Required | Constraint |
+|---|---|---|
+| `chain` | yes | `base` or `robinhood` |
+| `token` | yes | the contract address (`0x` + 40 hex). A ticker is not taken here: find the address with [`/api/find`](#route-find) first |
+| `usd` | yes | 1 to 1,000,000, at most 2 decimals, in the chain's dollar stable |
+| `slippage_bps` | no | 1 to 500, default 50, for the quote's minimum received |
+| `wallet` | no | POST only. The buyer's **public** address. A 64-hex string anywhere in the arguments is refused, and not echoed |
+| `policy` | no | POST: an object. GET: its fields as query fields. The fields are below; any other name is refused, and so is a fixed rule's name |
+
+### The rules
+
+In the order the answer lists them. A **fixed** rule is always enforced; a policy that names one is refused with a 400.
+
+| Rule | Policy field (default) | `ok: true` when | `ok: false` when |
+|---|---|---|---|
+| `issuer_listed` | fixed | the exact address is on the issuer's list, the chain backs that listing, and the answer carries the `list_proof` | the address is not on the list, or the chain contradicts the listing (`factory_conflict`, `issuer_prefix_mismatch`) |
+| `not_lookalike` | fixed | the address is the issuer's own | it copies a listed symbol or the issuer's naming (`impostor`), or the issuer's address form (`issuer_like_address`) |
+| `trading_not_halted` | fixed | the issuer's reference says trading is not halted; on Base, whose list publishes no halt field, `not_reported` (a Robinhood quote missing the field is `unknown`) | it says halted |
+| `max_premium` | `max_premium` (0.03) | the effective price of this size is within the limit of the issuer's reference, both ways, in exact arithmetic (`/api/simulate`'s `premium_check.within`) | it is outside |
+| `max_reference_age` | `max_reference_age_s` (3600) | the reference was updated at most that many seconds ago | it is older |
+| `min_liquidity` | `min_liquidity_usd` (50000) | the deepest pool recorded holds at least that much, at a reading at most 1,800 s old | it holds less, or the reading found no pool |
+| `simulated_buy` | `require_dry_run` (false) | a fit quote exists for this size; with a wallet, the dry run would succeed | no route, no fit quote, a venue or wallet the issuer refuses, a dry run that would revert, a token not minted or paused |
+| `max_price_impact` | `max_price_impact` (0.02) | the effective price is at most that far above the recorded pool mid | it is further |
+| `transfers_allow_buyer` | fixed | Base: the token's B20 rules are open, or restricted and the buyer's own read allows the wallet. Robinhood Chain: `not_applicable` (no B20 rules; the dry run meets any the token enforces) | transfers are paused on chain, or the receiver policy refuses the wallet |
+| `multiplier_not_pending` | `multiplier_not_pending` (true) | no change of the share multiplier is pending | one is |
+| `pool_not_drained_24h` | `pool_not_drained_24h` (false) | the quoted pool and the deepest pool had no `drop`, `drained` or `gone` event in the last 24 hours, and pool life tracks the deepest one | one of them had |
+| (any rule) | `strict` (false) | `strict: true`: a rule that holds only because its source publishes nothing (`basis` `not_reported` or `not_applicable`, below) is `ok: null`, `reason: "no_source"` instead, so the decision is `unknown` | it never turns a failed rule into anything else |
+
+**What a rule rests on: `basis`.** Every rule carries `basis`, one of three values:
+
+- `checked`: a fact read, or to be read, from its source.
+- `not_reported`: the issuer publishes no field to check. Today only `trading_not_halted` on Base: Coinbase's list carries a NAV and no halt field.
+- `not_applicable`: the chain has no such rules. Today only `transfers_allow_buyer` on Robinhood Chain: no B20.
+
+By default the last two hold (`ok: true`), and an `allow` that rests on one names it in its sentence ("trading_not_halted
+(not_reported) because there is nothing to read"). With `policy.strict: true` they are `ok: null` with `reason:
+"no_source"`, their `basis` kept, and the decision is `unknown`: no source, no allow. `strict` changes no other rule.
+
+`simulated_buy` is always enforced: `require_dry_run` only adds the dry run, which then needs a wallet. With a wallet
+the dry run is checked whatever `require_dry_run` says. `pool_not_drained_24h` reads the pool-life events the passport
+carries (`latest.liquidity.deepest_pool_life` and `pool_events_24h`, from [pool life](#route-history)). Silence counts
+only for the pool pool life tracks: a quoted pool that is not it, a pool under its $10,000 floor, or a passport
+without the block is `unknown` (`pool_not_tracked`, `pool_life_unavailable`), which is why the rule is off by default.
+
+The defaults are constants of ours, used elsewhere already: the 3% premium limit of `simulate_buy` and /demo, the hour
+after which a passport calls a reference held, the depth below which it calls a pool thin. The 2% price impact is
+chosen here. On a weekend the issuer's reference is held and older than an hour, so the default policy answers `deny`
+(`max_reference_age`) then: that is the policy saying what it found, and a caller who accepts a held reference sets
+`max_reference_age_s` higher, or to `null` together with `max_premium` (a held reference is not compared).
+
+### The answer
+
+```json
+{
+  "summary": "DENY for $500.00 of NVDAc (issuer-listed) on Base: max_reference_age (over_limit, 7322 s against 3600 s). Under this policy, at the times its evidence states; not advice.",
+  "decision": "deny",
+  "generated_at": "2026-12-01T15:00:04.000Z",
+  "chain": "base", "token": "0xb2000000000000000000001e800a7f5189430cd0", "usd": 500,
+  "symbol": "NVDAc", "issuer": "Coinbase", "wallet_checked": false,
+  "policy": { "max_premium": 0.03, "max_reference_age_s": 3600, "min_liquidity_usd": 50000, "max_price_impact": 0.02, "require_dry_run": false, "multiplier_not_pending": true, "pool_not_drained_24h": false, "strict": false },
+  "policy_source": { "max_premium": "default", "...": "default" },
+  "rules": [
+    { "rule": "issuer_listed", "ok": true, "value": true, "limit": null, "evidence": { "registries_checked": ["coinbase:base"], "list_proof": { "...": "..." }, "symbol": "NVDAc" }, "basis": "checked", "enforced": true },
+    { "rule": "max_reference_age", "ok": false, "value": 7322, "limit": 3600, "evidence": { "reference_kind": "nav_total_return", "updated_at": "2026-12-01T12:58:02Z", "market_session": "closed" }, "reason": "over_limit", "basis": "checked", "enforced": true },
+    { "rule": "pool_not_drained_24h", "ok": null, "value": null, "limit": null, "evidence": null, "reason": "turned_off", "basis": "checked", "enforced": false }
+  ],
+  "failed": ["max_reference_age"], "unchecked": [],
+  "list_proof": { "...": "..." }, "use_instead": null,
+  "quote": { "source": "aerodrome", "quoted_at": "2026-12-01T15:00:03.000Z", "valid_for_s": 14, "tokens_out": 2.7, "effective_price_usd": 185.18, "min_received": 2.6865, "slippage_bps": 50 },
+  "simulate_outcome": "quoted",
+  "disclaimer": "allow means each enforced rule of this policy held at the time its evidence states. It is not investment advice.",
+  "links": { "simulate": "…", "passport": "…", "docs": "…" }
+}
+```
+
+The numbers above are made up, and the rules are cut to three. Each rule is
+`{ rule, ok, value, limit, evidence, basis, reason?, enforced }`: `ok` is `true`, `false` or `null`; `basis` is
+`checked`, `not_reported` or `not_applicable` (above); `reason` says why a rule
+failed (`over_limit`, `under_limit`, `no_pool`, `no_route`, `no_fit_quote`, `would_revert`, `pending`, `pool_fell`, …)
+or why it could not be checked (`reference_held`, `reading_stale`, `no_mid`, `mid_stale`, `quote_unavailable`,
+`no_wallet`, `buyer_unknown`, `transfers_unread`, `pool_life_unavailable`, `not_reached`, `passport_unavailable`, `no_source` under `strict`, …);
+`turned_off` marks a rule the policy turned off, never counted. `failed` and `unchecked` name the enforced rules that
+decided a `deny` or an `unknown`. A token refused before any quote (a look-alike, not on the list) is `deny` with the
+quote's rules `not_reached`: a look-alike is never priced. When the issuer's list cannot be read, or the chain does not
+back a listing yet, the answer is still a 200 with `decision: "unknown"` (a listing the chain contradicts: `deny`); a
+quote source over its share is a 503 with `Retry-After`, as on `/api/simulate`. A contract another issuer lists on the same chain (Ondo on Robinhood Chain) is `unknown`: `issuer_listed` and `not_lookalike` are `ok: null`, `reason: "other_issuer"`, with `evidence.listed_by` and that list's own `list_proof`. The check reads only the chain's own issuer's list, quote and rules, so such a contract is neither denied as unlisted nor allowed.
+
+**Cost.** The same as `/api/simulate`: 10 units of the free minute, 15 with a wallet. The policy costs nothing.
+
+---
+
 <a id="route-overview"></a>
 ## `GET /api/overview`
 
@@ -682,8 +809,8 @@ say what each event means.
 | Event | When |
 |---|---|
 | `born` | the first reading with at least $10,000 in the pool. A first sighting at that depth, not a deploy time; `source: "already_live"` when it was already that deep when the archive of its chain began |
-| `drop` | the depth fell by half or more of the highest reading in the hour before, and the next reading still shows it; at most once per pool in 6 hours |
-| `drained` | the depth fell below $10,000, and the next reading still shows it |
+| `drop` | the depth fell by half or more of the highest reading in the hour before, and every reading for 2 hours still shows it (6 hours for a pool that came back from one in the last 7 days); at most once per pool in 6 hours |
+| `drained` | the depth fell below $10,000, and every reading for 2 hours still shows it (6 hours for a pool that came back from one in the last 7 days) |
 | `revived` | back at $10,000 or more after `drained` or `gone` |
 | `gone` | absent from 4 complete readings in a row (a reading where a source failed or a list was cut at its cap does not count) |
 
@@ -783,6 +910,8 @@ curl -s 'https://proofofstock.com/api/status'
 The state of paid passes is its own route, `GET /api/status/payments`: `{ "enabled": false }` where paid passes are off. Otherwise: `settlement_wallet` is the address that sends the settlement transactions and pays their gas (the sender of every one on chain); `paused_until` is set while selling is paused after failed settlements; `late_settlements` lists, for 24 hours, the transactions that were sent and had no receipt after 10 minutes (`{ transaction, at }`). Our own health check alerts on these (`deployment/PUBLISHING.md`). This route costs no unit of the rate limit, so a monitor past its free minute still reads the state. `settles_v2` is `"cdp"` when x402 v2 payments are settled by Coinbase's x402 facilitator and `"self"` when our settlement wallet settles them; v1 payments always settle through the wallet, so `sales` counts those only. `sales` is what the settlement wallet has done, read from Base every 10 minutes, or null before the first read: `settlement_transactions` is the wallet's own transaction count (one per pass sold, the number BaseScan shows), and `latest` its newest settlement: `transaction`, `at` (the block time), `settled` (false when it reverted and paid nothing out), and `ours`, true when it was our own test wallet. The buyer is not named: the transaction is public on BaseScan, but our status does not put a customer's wallet on show.
 
 On Base, `/api/status` also carries `b20`: the B20 reader's counters (`reader`, `durable`, `cycles`, `failed_cycles`, `last_ok_at`, `last_error`, `last_event`) and `tokens_count`. Each trusted token's B20 baseline and the recent changes are their own route, `GET /api/status/b20` (`{ reader, tokens, changes }`), so the landing page, which reads `/api/status` on every visit, does not carry them.
+
+The [signal feed](#route-signals)'s state is `GET /api/status/signals`, for monitoring like the payment state and outside the rate limit: `durable` (whether the feed and its subscriptions survive a restart), `epoch`, `last_seq`, `held`, `capped` (signals let go inside the window because the store was full; above zero, its cap is too small), `keys_loaded`, `refreshes`, `failed`, `last_ok_at`, `last_error`, `last_new`, and `webhooks`: `{ subscriptions, paused, retrying }`. Counts only: no key, no subscription URL.
 
 | Field | Type | Unit | Null means |
 |---|---|---|---|
@@ -1035,6 +1164,131 @@ people.
 
 ---
 
+<a id="route-signals"></a>
+## `GET /api/signals`
+
+What changed, as facts with evidence: each signal says what happened, when, where it was learned, and links to a
+public route of this site that shows the same fact. Facts, not trading signals or advice: check `evidence.url` before
+acting on one.
+
+```bash
+curl -s 'https://proofofstock.com/api/signals?chain=base&types=lookalike_opened,issuer_delisted'
+```
+
+```json
+{
+  "generated_at": "2026-12-01T12:00:00.000Z", "tier": "free", "not_trading_signal": true,
+  "note": "Facts with their time, source and evidence, not trading signals or advice. …",
+  "delayed_s": 3600, "window_from": "2026-11-30T12:00:00.000Z", "limit": 20,
+  "upgrade": "Live signals, 200 a page over 7 days, and webhooks: a partner key …",
+  "filter": { "chain": "base", "tokens": null, "types": ["lookalike_opened", "issuer_delisted"], "since": null },
+  "count": 1, "has_more": false, "cursor": "5f0c8a1e2b3d4c6a-118",
+  "signals": [{
+    "seq": 117, "id": "sg_3f6e0c1d9a8b7c6d5e4f3a2b", "type": "lookalike_opened", "chain": "base",
+    "token": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "related_token": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "symbol": null,
+    "at": "2026-12-01T09:15:00.000Z", "seen_at": "2026-12-01T09:20:00.000Z", "source": "lookalike_archive",
+    "summary": "A token on base, 0xeeee…eeee, was flagged imitating NVDAc.",
+    "data": { "kind": "registry_symbol", "imitates_symbol": "NVDAc", "look_alike_symbol": "NVDAc", "look_alike_name": "NVIDIA", "first_seen_at": "2026-12-01T09:10:00.000Z" },
+    "evidence": { "url": "https://proofofstock.com/api/history/cases?chain=base&since=2026-12-01T09%3A15%3A00.000Z&event=opened", "verify_url": "https://proofofstock.com/verify?chain=base&address=0xeeee…" }
+  }],
+  "types_doc": "https://proofofstock.com/docs/reference/http-api.md#route-signals"
+}
+```
+
+| Parameter | |
+|---|---|
+| `chain` | `base` or `robinhood`; omit for both |
+| `types` | comma-separated signal types (below); omit for all |
+| `tokens` | comma-separated token addresses, at most 200. A token also matches a look-alike that copies it (`related_token`) |
+| `since` | an ISO time: only facts (`at`) at or after it |
+| `cursor` | the `cursor` of an earlier answer: the signals the feed took after it, oldest first |
+| `limit` | 1 to 20 (free) or 1 to 200 (partner or pass) |
+
+**The tiers.**
+
+| | Free | x402 pass | Partner key |
+|---|---|---|---|
+| How | nothing | a live [pass](#route-pass) for this client | `X-POS-Key: <key>` header |
+| Delay | signals the feed took at least an hour ago | none | none |
+| Window | the last 24 hours | the last 7 days | the last 7 days |
+| Per answer | the newest 20, or 20 after a cursor | 200 | 200 |
+| Rate | 1 unit of the free minute | 1 unit of the pass's minute | 1 unit of the key's own minute |
+| [Webhooks](#route-signals-webhooks) | no | no | yes |
+
+A key travels in the `X-POS-Key` header and never in a URL: a request on `/api/signals` with `key=`, `api_key=`,
+`token=` or a like name in its query is refused (400), because the web server writes URLs to its log. A key the server does not hold, a revoked or an expired one is a 401
+with the reason, on every limited route, never a quiet fall back to the free minute. Keys are issued by the owner
+(hello@proofofstock.com); the server keeps only their SHA-256. With a key, every limited route (`/verify`, `/api/*`,
+`/mcp`) is charged to the key's own minute (600 units by default) instead of the client's address.
+
+**The cursor.** The feed numbers each signal (`seq`) when it first takes it, and the cursor is that number: a fact
+learned late (a recorder run that finished after a refresh, a listing the [list locks](#route-verify) released an
+hour later) still reaches a reader whose cursor moved past its time, so `at` can be older than the signal before it.
+Follow `cursor` while `has_more` is true; afterwards ask again later with the last `cursor`. A cursor from an earlier
+run of the feed (the store was reset) is answered from the start of your window with `cursor_reset: true`; a cursor
+older than the feed's window is answered with `gap: true` (the signals in between left the window; the archives they
+came from still hold them). Dedupe by `id`: the same fact always has the same id.
+
+**The signals.** Each signal: `seq`, `id`, `type`, `chain`, `token`, `related_token` (for a look-alike, the listed
+token it copies, while the chain backs that token; else null), `symbol` (the issuer's symbol for the token; null for a
+look-alike, whose `data.imitates_symbol` names the stock it copies, so a map from token to symbol never labels a
+look-alike with the stock's name), `at` (when the source observed the fact), `seen_at` (when the feed took it), `source`, `summary` (one
+plain sentence; a look-alike's own text is never in it), `data`, `evidence` (`url` always; more where the source has it).
+
+| `type` | `source` | Fires when | `evidence` |
+|---|---|---|---|
+| `issuer_listed` | `issuer_registry` | a registry snapshot (H2) added the token, **and the chain backs it** as `/verify` requires (a record the list locks hold is signalled once they release it, with the snapshot's time, and never if they do not) | the day's snapshot index, `registry_hash`, `prev_hash`, `list_url` (that exact list), `verify_url` |
+| `issuer_delisted` | `issuer_registry` | a snapshot no longer holds the token. Both carry the size of that snapshot's change (`data.added_in_snapshot`, `removed_in_snapshot`, `records_before`, `records_after`): a mass removal is visible on each of its signals | the same |
+| `multiplier_changed` | `issuer_registry` | the token's `multiplier` or `multiplier_pending` changed; `data.from`, `to`, `pending_from`, `pending_to` | the same |
+| `pause_changed` | `issuer_registry` | the token's pause flags on the issuer's list changed; `data.from`, `to` | the same |
+| `lookalike_opened` | `lookalike_archive` | a case opened in the look-alike archive (H1), observed (a backfilled case is not a signal) | the case events at that time, `verify_url` |
+| `lookalike_changed` | `lookalike_archive` | an open case now matches another way (`data.previous_kind`) | the same |
+| `lookalike_closed` | `lookalike_archive` | a case closed; `data.reason`: `listed_by_issuer`, `imitated_left_list`, `no_longer_matches` or `rule_narrowed` | the same |
+| `premium_above` | `peg_readings` | the premium of the token's deepest pool over the issuer's reference reached 3% either way, and the next reading (15 minutes later) still showed it; signalled at that second reading. `data.premium`, `first_premium`, `first_at`, `threshold`, `market` | the passport, and the day whose data files and [anchor](#route-anchors) hold the readings |
+| `premium_back` | `peg_readings` | after a `premium_above`, back under 1.5% in two readings in a row. A refused premium breaks a pair; readings that open above 3% signal no rise, only a return the readings saw | the same |
+| `b20_rule_changed` | `b20_rules` | a trusted Base token's [transfer rules](./passport.md#field-transfers) changed at a block two RPCs agreed on: `data.kind` (`paused`, `policy_id` or `answer`), `scope`, `account` (by kind, never a wallet address), `from`, `to` | the B20 outbox event, `block`, `block_hash`, `block_url` |
+| `pool_drop`, `pool_drained`, `pool_gone` | `pool_life` | from [pool life](#route-history): a tracked pool's depth fell by half within the hour, fell below $10,000, or the pool was absent from four complete readings, each held by the next reading; `data.pool`, `before_usd`, `after_usd`, `peak_usd`, `token_deepest`. A birth or a revival is not a signal, and a pool already live when the archive began is never one | the token's pools (`/api/history/pools`), `pool_url` |
+
+`Cache-Control: no-store`. A filter that does not parse is a 400 before anything is charged.
+
+<a id="route-signals-webhooks"></a>
+### `GET /api/signals/webhooks`, `POST /api/signals/webhooks` and `POST /api/signals/webhooks/<id>/test`
+
+Webhooks for partner keys: each new signal that matches a subscription is POSTed to its URL. Every call here needs
+`X-POS-Key` and costs 1 unit of the key's minute. `DELETE /api/signals/webhooks/<id>` removes a subscription.
+
+```bash
+curl -s -X POST 'https://proofofstock.com/api/signals/webhooks' -H "X-POS-Key: $POS_KEY" -H 'content-type: application/json' \
+  -d '{"url":"https://hooks.example.com/pos","chain":"base","tokens":["0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"],"types":["lookalike_opened","issuer_delisted","premium_above"]}'
+```
+
+```json
+{
+  "subscription": { "id": "wh_0123456789abcdef", "url": "https://hooks.example.com/pos", "chain": "base", "tokens": ["0xaaaa…"], "types": ["lookalike_opened", "issuer_delisted", "premium_above"],
+    "created_at": "2026-12-01T12:00:00.000Z", "state": "active", "disabled_reason": null, "last_ok_at": null, "last_error": null, "last_status": null,
+    "attempt": 0, "next_attempt_at": null, "delivered": 0, "missed": 0 },
+  "secret": "whsec_…", "secret_note": "Shown once. …"
+}
+```
+
+The body is `{ url, chain?, tokens?, types? }` (at most 4 KB, `application/json`): the same filter as the feed's. A new
+subscription starts at the current signal; nothing from before it is sent.
+
+| Rule | |
+|---|---|
+| Target | `https` on port 443, a public host name or address. No user or password in the URL, no fragment. A private, loopback, link-local, metadata, carrier-grade NAT or other reserved address is refused, as a literal and after resolution: every address the name resolves to is checked, and the connection goes to one that passed. Names that are local by definition (`localhost`, `*.local`, `*.internal`, …) are refused |
+| Redirects | not followed. A 3xx is a failed delivery (`redirect_not_followed`) |
+| Delivery | `POST`, `content-type: application/json`, `user-agent: ProofOfStock-Signals/1 (…)`, at most 50 signals a delivery, oldest first. Body: `{ subscription, delivery, kind: "signals", sent_at, not_trading_signal: true, signals: [...] }`, each signal as the feed gives it |
+| Signature | `X-POS-Signature: t=<unix seconds>,v1=<hex>`, where `v1` is HMAC-SHA256 of `<t>.<raw body>` under the subscription's secret. Check it, reject a `t` more than 5 minutes off, and dedupe by `delivery` and each signal's `id` |
+| Success | any 2xx within 5 seconds. The answer's body is read for at most 1 KB and ignored |
+| Retries | the same batch with the same `delivery` id after 30 s, 2 min, 10 min, 30 min, 1 h, 3 h and 6 h. After the last one the subscription is paused (`state: "paused"`, `disabled_reason: "failing"`) |
+| Test | `POST /api/signals/webhooks/<id>/test` sends `kind: "ping"` with no signals, signed the same way, once a minute per subscription. A ping that lands resumes a paused subscription where it stopped, while the feed's 7-day window still holds that point; past it, from the current signal, and `missed` counts what it skipped |
+| Limits | a key's own number of subscriptions (3 by default), 10 new subscriptions per key per hour, 500 on the server |
+| A revoked key | its subscriptions are paused for good (`disabled_reason: "key_inactive"`) and no longer delivered |
+| Our own host | the host's own addresses, public ones included, are refused like private ones |
+
+How to receive and check a delivery, with code: [Subscribe to signals](../how-to/subscribe-to-signals.md).
+
 <a id="paid-passes"></a>
 ## Paid passes (x402)
 
@@ -1085,6 +1339,56 @@ Only the paid route is in it; the free API is this page.
 | Failure | 402 `it has not been taken`: the signature verified but no transaction was broadcast |
 | Over the pass | a client over even 600 units a minute gets the plain 429, `Retry-After: 5`; a pass is never sold to whoever has one |
 | Off by default | without the host's payee and settlement key file every refusal stays the plain 429 of the day before, and no 402 is ever served |
+
+<a id="route-series"></a>
+### `GET /api/history/series`
+
+One token's recorded history on one chain over a range of UTC days, by day or by hour, from the readings taken every
+15 minutes since 2026-11-08. Sold only with a pass: what is recorded and how is on
+[the history dataset](../explanation/history-dataset.md). The free one-address-one-day window,
+[`/api/archive/at`](#route-archive-at), stays free and unchanged.
+
+```bash
+curl -i 'https://proofofstock.com/api/history/series?chain=base&token=0xb20000000000000000000078ee7ce2fe4908108c&from=2026-11-10&to=2026-11-16'
+```
+
+| Parameter | Required | Constraint |
+|---|---|---|
+| `chain` | yes | `base` or `robinhood` |
+| `token` | yes | `0x` + 40 hex: an issuer-listed token the recorder has read |
+| `from` | yes | `YYYY-MM-DD`, a real calendar day; a day before 2026-11-08 starts the range at 2026-11-08 |
+| `to` | no | `YYYY-MM-DD`, not before `from`, not in the future. Default: as far as one request goes, or today |
+| `interval` | no | `day` (default) or `hour` |
+
+**Price: about 0.01 USDC for a full request.** One pass (0.01 USDC) pays for a month of one token by the day, or a
+week by the hour. In detail: a pass buys **31 series credits**, beside its rate. A day of the range that has readings of the token costs
+**1 credit by the day, 4 by the hour**; a day without them (not yet summarised, or the token not read that day) is in
+the answer with `billed: false` and costs nothing. One request covers at most **31 days by the day or 7 by the hour**, and takes 10 units of the pass's rate.
+Credits are counted per pass: they end with it, and buying another pass, even while one is live, buys 31 more. The
+answer says what it cost and what is left: `credits: { cost, left, per_pass }`.
+
+**Before any payment.** Every refusal comes first and costs nothing: `400` for a bad chain, token, interval or range;
+`404` for a token never read on that chain, or a range in which no summary holds readings of it; `503` while no summary is loaded. Then,
+without a live pass, or with one whose credits do not cover the request, the answer is the pass's **402**; pay it as on
+any route ([Paid passes](#paid-passes)). Replaying a payment already used buys no credits. `404` where passes are off.
+
+**The answer** (`format: "proofofstock-series/1"`, `Cache-Control: private, no-store`):
+
+- `points`: one per day (`t: "2026-11-10"`) or per hour (`t: "2026-11-10T13:00:00Z"`) that has readings, each with
+  `readings`, `priced`, `premium` (`median`, `min`, `max`, a fraction: `0.01` is 1% above the reference),
+  `deepest_pool_liquidity_usd` (`median`, `min`), `eligible_pools` (`median`, `max`), `reference_age_s` (`median`,
+  `max`) and `refused` (readings without a premium, by reason). `fields` repeats these meanings in the answer;
+- `days`: every day of the range with its `status` (`complete`, `partial` for a day not yet settled, `no_readings` for
+  the token that day, `not_summarized`), whether it was `billed`, the `source` day file it was built from (`file`, `bytes`, `sha256`) and that
+  day's `anchor` (`sha256`, `manifest_url`), null until the night after the day;
+- `registry_changes`: the issuer-registry snapshots of the range that added, removed or changed the token, by hash;
+- `case_events`: the look-alike case events of the range about tokens imitating it (as in
+  [`/api/history/cases`](#route-history)), at most 200 each, with `events_truncated` when there were more;
+- `evidence`, `not` and `untrusted_text`: what the numbers rest on and what they are not.
+
+A day's numbers are built once by a job on the server from that day's file, never from many days per request. The
+`sha256` of `source` is the hash the day's anchor manifest commits to Bitcoin: fetch `manifest_url`, find the file, and
+the numbers are tied to bytes that cannot have changed since. The summary itself is derived and is not anchored.
 
 ---
 

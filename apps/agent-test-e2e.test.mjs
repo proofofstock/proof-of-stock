@@ -39,7 +39,7 @@ for (const [c, ticker, addr] of [['base', 'NVDA', A('fake-nvda')], ['robinhood',
 }
 const NOW = Date.parse('2026-11-27T12:00:00Z')
 const agentTestDir = path.join(tmp, 'store')
-const app = createStocksWeb({ listLocks: false, roots, fetchImpl, now: () => NOW, log: () => {}, analytics: { enabled: false }, exam: { url: null }, glama: { url: null }, x402Module: null, agentTestDir, publicOrigin: 'https://proofofstock.com', publicPath: '' })
+const app = createStocksWeb({ listLocks: false, roots, fetchImpl, now: () => NOW, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir, publicOrigin: 'https://proofofstock.com', publicPath: '' })
 const { port } = await app.start(0, '127.0.0.1')
 const base = `http://127.0.0.1:${port}/stocks`
 const req = async (p, init = {}) => { const r = await fetch(base + p, init); const text = await r.text(); let json = null; try { json = JSON.parse(text) } catch {} return { status: r.status, json, text, headers: r.headers } }

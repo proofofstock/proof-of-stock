@@ -100,8 +100,8 @@ event when the pool's life changes (`<root>/stock-peg/history/pools-<day>.jsonl`
 | Event | Rule |
 |---|---|
 | `born` | the first reading with at least $10,000 in the pool, the depth a pool needs to price a token. It is when we first saw it at that depth, not when it was deployed. On a chain's first run nothing before is known, so what is already deep is written with `source: "already_live"`, never as a birth we watched |
-| `drop` | the depth is half or less of the highest reading in the hour before, and still is in the next reading. At most one per pool in 6 hours: a pool bleeding out over many runs is one story |
-| `drained` | the depth falls below $10,000, and still is in the next reading |
+| `drop` | the depth is half or less of the highest reading in the hour before, and still is in every reading for 2 hours. At most one per pool in 6 hours: a pool bleeding out over many runs is one story |
+| `drained` | the depth falls below $10,000, and still is in every reading for 2 hours |
 | `revived` | back at $10,000 or more after `drained` or `gone` |
 | `gone` | absent from 4 complete readings in a row, an hour |
 
@@ -109,9 +109,15 @@ event when the pool's life changes (`<root>/stock-peg/history/pools-<day>.jsonl`
 its list was not cut at its cap of 30, and the chain was read for the token (a pool only the factories know of is
 missing whenever the chain is not read). A token not read in a run is not touched at all.
 
-**A fall must hold for two readings.** Over the recorded history most halvings of the deepest pools on Base were back
-in the very next reading: one venue's pools flicker. A flicker is not a drain, so a drop or a drain is written when the
-next reading on the same basis still shows it, 15 minutes later, with the depth from before the fall.
+**A fall must hold.** Over the recorded history most halvings of the deepest pools on Base were back in the very next
+reading: one venue's pools flicker. And some pools are run by a liquidity manager that takes every dollar out and puts
+it back seconds to minutes later, all day: on 1 December a Robinhood Chain pool read empty several times in a row
+while the chain showed it full again minutes after. Each reading was true; the pool was not drained. So a drop
+or a drain is written only when every reading on the same basis still shows it for 2 hours, with the depth from before
+the fall, and for 6 hours when the pool has come back from one in the last 7 days. A real drain stays drained and is
+written hours late; that is the price. A drain the pool then revives from, or a drop it comes back above, stays in the
+archive but is no longer a recent warning in the passport or in `simulate_buy`; the owner hears of the revival of a pool
+that once held $50,000.
 
 **A depth is compared only on the same basis.** The same pool is valued from the chain with both sides, from the chain
 with the dollar side only (when the issuer gives no price the stock side is not counted), or by an aggregator. A switch

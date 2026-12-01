@@ -22,7 +22,7 @@
       "name": "drops repeat every run",
       "find": "const dropFree = !r.last_drop_at || at - Date.parse(r.last_drop_at) >= DROP_REPEAT_MS",
       "replace": "const dropFree = true",
-      "expect": "FAIL a second within 6 hours is not"
+      "expect": "FAIL a second within 6 hours is not, even held"
     },
     {
       "name": "a single reading is enough",

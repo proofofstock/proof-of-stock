@@ -1,0 +1,52 @@
+{
+  "_finding": "The signal model says only what its archives hold: a listing the list locks hold is not signalled, a backfilled case is no signal, a premium crossing needs the next reading, a look-alike's original is named only while trusted, and no wallet address rides on a B20 signal (evm/core/stocks/signals.mjs).",
+  "target": "evm/core/stocks/signals.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/signals.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a held listing is signalled",
+      "find": "        if (!trusted(t)) continue\n",
+      "replace": "",
+      "expect": "FAIL an addition the list locks hold is not signalled"
+    },
+    {
+      "name": "a backfilled case is a signal",
+      "find": "if (!e || e.source !== 'observed') continue",
+      "replace": "if (!e) continue",
+      "expect": "FAIL observed events only: a backfilled case was never seen happen"
+    },
+    {
+      "name": "one reading is a crossing",
+      "find": "    } else pending = { t, p, to: cls }",
+      "replace": "    } else { out.push({ type: cls === 'out' ? 'premium_above' : 'premium_back', at: t, premium: p, first_at: t, first_premium: p }); state = cls }",
+      "expect": "FAIL above: the confirming reading, with the first one named"
+    },
+    {
+      "name": "an untrusted original is named",
+      "find": "const related = original && trusted(original) ? original : null",
+      "replace": "const related = original",
+      "expect": "FAIL an original the locks do not back is not named"
+    },
+    {
+      "name": "a B20 signal carries the account's address",
+      "find": "    const account = typeof e.account === 'string' && /^[a-z_]{1,40}$/.test(e.account) ? e.account : null\n",
+      "replace": "    const account = e.account ?? null\n",
+      "expect": "FAIL an account that is not a kind name is not carried"
+    },
+    {
+      "name": "a look-alike carries the stock's symbol",
+      "find": "    const base = { chain, token: t, related, symbol: null,",
+      "replace": "    const base = { chain, token: t, related, symbol: imitates,",
+      "expect": "FAIL an opening names the original while it is trusted; its own symbol is null, never the stock it imitates"
+    },
+    {
+      "name": "the issuer's multiplier is quoted as written",
+      "find": "const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? String(v) : v == null ? 'none' : 'unreadable')",
+      "replace": "const num = (v) => String(v)",
+      "expect": "FAIL the issuer's text reaches a summary only as a label: no new line, no foreign multiplier or flag"
+    }
+  ]
+}

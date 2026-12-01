@@ -12,7 +12,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { HISTORY_DIR } from '../evm/core/stocks/history.mjs'
-import { STATE_FILE, EVENTS_PREFIX, POOL_EVENTS, TRACK_FROM_USD, DROP_SHARE, GONE_AFTER_RUNS } from '../evm/core/stocks/pool-life.mjs'
+import { STATE_FILE, EVENTS_PREFIX, POOL_EVENTS, TRACK_FROM_USD, DROP_SHARE, GONE_AFTER_RUNS, HOLD_MS, HOLD_BOUNCED_MS } from '../evm/core/stocks/pool-life.mjs'
 import { BULK_WINDOW_DAYS, BULK_MAX, FULL_ARCHIVE } from './stocks-history.mjs'
 
 /** How far back the site holds pool events in memory: older ones stay on disk. */
@@ -21,8 +21,9 @@ export const POOL_KEEP_DAYS = 30
 export const POOL_RULES = Object.freeze({
   tracked_from_usd: TRACK_FROM_USD,
   born: `first reading with at least $${TRACK_FROM_USD} in the pool (not a deploy time); source already_live: it was that deep when the archive began`,
-  drop: `the depth fell by ${DROP_SHARE === 0.5 ? 'half' : Math.round(DROP_SHARE * 100) + '%'} or more of the highest reading in the hour before, and the next reading still showed it; at most once per pool in 6 hours`,
-  drained: `the depth fell below $${TRACK_FROM_USD}, and the next reading still showed it`,
+  drop: `the depth fell by ${DROP_SHARE === 0.5 ? 'half' : Math.round(DROP_SHARE * 100) + '%'} or more of the highest reading in the hour before, and every reading for ${HOLD_MS / 3600e3} hours still showed it (${HOLD_BOUNCED_MS / 3600e3} hours for a pool seen coming back in the last week); at most once per pool in 6 hours`,
+  drained: `the depth fell below $${TRACK_FROM_USD}, and every reading for ${HOLD_MS / 3600e3} hours still showed it (${HOLD_BOUNCED_MS / 3600e3} hours for a pool seen coming back in the last week)`,
+  hold: 'some pools are run by a manager that takes the money out and puts it back within minutes; a drop or a drain is written only once it has held, and one the pool came back from is no longer a recent warning',
   basis: 'a depth is compared only with readings valued the same way (the chain with both sides, the chain with the dollar side only, or an aggregator)',
   revived: `back at $${TRACK_FROM_USD} or more after drained or gone`,
   gone: `absent from ${GONE_AFTER_RUNS} complete readings in a row (15 minutes apart)`,
@@ -98,7 +99,11 @@ export function createPoolStore ({ roots, now = () => Date.now(), log = () => {}
     const evs = s.byToken.get(address) || []
     const lastOf = (p) => { for (let i = evs.length - 1; i >= 0; i--) if (evs[i].pool === p) return { event: evs[i].event, at: evs[i].at }; return null }
     const since = now() - withinMs
-    const recent = evs.filter((e) => ['drop', 'drained', 'gone'].includes(e.event) && Date.parse(e.at) >= since).map(publicPoolEvent)
+    // An event the pool has since come back from is history, not a warning (01.12: a managed pool read empty, then full):
+    // a drain or a disappearance followed by its revival, a drop whose pool holds more than the drop's line again.
+    const back = (e, i) => evs.slice(i + 1).some((x) => x.pool === e.pool && x.event === 'revived') ||
+      (e.event === 'drop' && recs[e.pool]?.state === 'alive' && Number(e.before_usd) > 0 && recs[e.pool].last_usd > e.before_usd * (1 - DROP_SHARE))
+    const recent = evs.map((e, i) => [e, i]).filter(([e, i]) => ['drop', 'drained', 'gone'].includes(e.event) && Date.parse(e.at) >= since && !back(e, i)).map(([e]) => publicPoolEvent(e))
     return { pool: key ? { ...publicPool(key, recs[key]), last_event: lastOf(key) } : null, recent }
   }
 

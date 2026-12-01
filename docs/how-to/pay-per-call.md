@@ -35,6 +35,13 @@ description of the route. Paid, it answers what the pass is:
 With a live pass it answers the same without asking for anything. The route is listed for x402 catalogues at
 `https://proofofstock.com/openapi.json`. It costs no unit of the free minute.
 
+## The one route sold only with a pass: the history series
+
+`GET /api/history/series` answers one token's recorded history over a range of days, and only under a pass: a pass
+buys 31 series credits beside its rate (a day with readings costs 1 by the day, 4 by the hour), and a new pass buys 31 more. The
+payment is the same as everywhere else on this page. What it serves and its price units:
+[the history dataset](../explanation/history-dataset.md) and [the reference](../reference/http-api.md#route-series).
+
 ## With an x402 client library
 
 Any x402-capable HTTP wrapper settles the 402 by itself. Use a v2 client: a v2 payment is settled by Coinbase's

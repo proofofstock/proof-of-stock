@@ -66,7 +66,7 @@ console.log('the route')
   }
   fs.mkdirSync(path.join(roots.base, 'stock-peg'), { recursive: true })
   fs.writeFileSync(path.join(roots.base, 'stock-peg', 'impostors.json'), JSON.stringify({ generated_at: '2026-11-27T06:00:00Z', chain: 'base', counts: {}, items: [{ address: a(4), symbol: 'NVDAc', name: 'x', kind: 'registry_symbol', ticker: 'NVDA', registry_symbol: 'NVDAc', registry_address: LISTED, first_seen_at: '2026-11-26T00:00:00Z' }] }))
-  const mk = () => createStocksWeb({ listLocks: false, roots, fetchImpl, now: () => Date.parse('2026-11-27T12:00:00Z'), log: () => {}, analytics: { enabled: false }, exam: { url: null }, glama: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'at') })
+  const mk = () => createStocksWeb({ listLocks: false, roots, fetchImpl, now: () => Date.parse('2026-11-27T12:00:00Z'), log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'at') })
   let app = mk(); let { port } = await app.start(0, '127.0.0.1')
   let r = await fetch(`http://127.0.0.1:${port}/stocks/denylist.json`)
   check('with one chain\'s flags unread, 503 rather than half a list', r.status === 503 && r.headers.get('retry-after') === '60')

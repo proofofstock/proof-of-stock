@@ -27,7 +27,7 @@ console.log('the canonical host')
   const saved = process.env.STOCKS_PUBLIC_ORIGIN
   delete process.env.STOCKS_PUBLIC_ORIGIN
   const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-domain-'))
-  const app = createStocksWeb({ listLocks: false, roots: { base: empty, robinhood: empty }, fetchImpl: async () => { throw new Error('offline') }, log: () => {}, analytics: { enabled: false }, exam: { url: null }, glama: { url: null }, x402Module: null })
+  const app = createStocksWeb({ listLocks: false, roots: { base: empty, robinhood: empty }, fetchImpl: async () => { throw new Error('offline') }, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null })
   if (saved !== undefined) process.env.STOCKS_PUBLIC_ORIGIN = saved
   const { port } = await app.start(0, '127.0.0.1')
   try {

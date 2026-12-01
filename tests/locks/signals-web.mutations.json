@@ -1,0 +1,34 @@
+{
+  "_finding": "The feed on the served routes: the limit gate refuses a wrong key and charges a right one to its own minute, the derivation reads the trusted records only, the refresh runs the feed, the free tier is an hour late, a key in a URL is refused, a revoked key is refused (apps/stocks-web.mjs, apps/stocks-signals.mjs, apps/partner-keys.mjs).",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/signals-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the limit gate ignores keys",
+      "find": "    const pk = signals.keys.fromRequest(req)\n    if (pk) {",
+      "replace": "    const pk = null\n    if (pk) {",
+      "expect": "FAIL ...on every limited route"
+    },
+    {
+      "name": "the raw list decides what is listed",
+      "find": "trustedSet: (c) => { const r = freshRecords(c);",
+      "replace": "trustedSet: (c) => { const r = rawFreshRecords(c);",
+      "expect": "FAIL an addition the list locks hold is not signalled"
+    },
+    {
+      "name": "the refresh does not run the feed",
+      "find": "    signals.refresh()\n  }\n",
+      "replace": "  }\n",
+      "expect": "FAIL a new matching signal is delivered, and only that one"
+    },
+    {
+      "name": "pool life is not read",
+      "find": "pools: sigOpts.pools !== undefined ? sigOpts.pools : poolStore,",
+      "replace": "pools: null,",
+      "expect": "FAIL pool life: the drained pool is a signal, the birth is not"
+    }
+  ]
+}

@@ -16,9 +16,14 @@ console.log('regex locations')
   const bad = lines.filter(([, l]) => { const m = /^\s*location\s+~\*?\s+("[^"]*"|\S+)\s*\{/.exec(l); return !m || (!m[1].startsWith('"') && /\{\d/.test(l)) })
   check('every regex location that holds a brace is quoted', bad.length === 0, bad.map(([n, l]) => n + ': ' + l.trim()).join(' | '))
   check('the agent-test API location is anchored to its exact routes', conf.includes('location ~ "^/api/agent-test(/at_[0-9a-f]{32}(/answers|/hide)?)?$" {'))
-  // /mcp has its own form (GET POST OPTIONS DELETE) on each host; the agent-test API and /api/simulate are the two others,
-  // on each of the two hosts that serve the site (.xyz and, since 28.11, .com).
-  check('POST is allowed nowhere else outside /mcp, the agent-test API and /api/simulate', (conf.match(/limit_except[^{]*\{/g) || []).filter((x) => /POST/.test(x) && !/POST OPTIONS DELETE/.test(x)).length === 4)
+  // /mcp has its own form (GET POST OPTIONS DELETE) on each host; the agent-test API, /api/simulate,
+  // /api/check_before_buy and the signal feed's webhooks are the four others, on each of the two hosts that serve the
+  // site (.xyz and, since 28.11, .com).
+  check('POST is allowed nowhere else outside /mcp, the agent-test API, /api/simulate, /api/check_before_buy and the webhooks', (conf.match(/limit_except[^{]*\{/g) || []).filter((x) => /POST/.test(x) && !/POST OPTIONS DELETE/.test(x)).length === 8)
+  // The webhook routes: anchored to their exact paths, on both hosts, the one location besides /mcp that takes DELETE.
+  const wh = 'location ~ "^/api/signals/webhooks(/wh_[0-9a-f]{16}(/test)?)?$" {\n        limit_except GET HEAD POST DELETE { deny all; }\n        client_max_body_size 4k;\n        proxy_pass http://127.0.0.1:3005/stocks$uri;'
+  check('the webhook location is anchored to its exact routes, on .xyz and .com, with its own 4 KB body cap', conf.split(wh).length === 3)
+  check('...and DELETE is allowed nowhere else outside /mcp', (conf.match(/limit_except[^{]*\{/g) || []).filter((x) => /DELETE/.test(x) && !/POST OPTIONS DELETE/.test(x)).length === 2)
   check('the badge location logs without the Referer', /location ~ "\^\/agent-test\/at_\[0-9a-f\]\{32\}\/badge\\\.svg\$" \{\n\s+access_log \/var\/log\/pos\/access\.log pos_badge;/.test(conf))
 }
 
@@ -60,6 +65,19 @@ console.log('simulate_buy: the wallet only in a body the logs never write (docs/
   const noLimit = blocks.filter((b) => !/location = \/mcp/.test(b) && !/proxy_pass/.test(b))
   check('the blocks that only redirect read no body, so no body size turns a redirect into a 413', noLimit.length === 3 && noLimit.every((b) => /\n {4}client_max_body_size 0;/.test(b)))
   check('...the location comes before the catch-all, which takes GET and HEAD only', conf.indexOf('location = /api/simulate {') > 0 && conf.indexOf('location = /api/simulate {') < conf.indexOf('    location / {'))
+
+  // check_before_buy takes the same wallet the same way (apps/stocks-check-before-buy.mjs): the same exact location, the
+  // same quiet log, the same 404 in place for anything else that starts with it, on every host.
+  const cb = (conf.match(/location = \/api\/check_before_buy \{[\s\S]*?\n {4}\}/) || [''])[0]
+  check('/api/check_before_buy: an exact location that allows POST with a 1 KB body cap and proxies only its own path', /limit_except GET HEAD POST OPTIONS \{ deny all; \}/.test(cb) && /client_max_body_size 1k;/.test(cb) && /proxy_pass http:\/\/127\.0\.0\.1:3005\/stocks\/api\/check_before_buy;/.test(cb))
+  const cbBad = blocks.filter((b) => {
+    const l = (b.match(/location = \/api\/check_before_buy \{[\s\S]*?\n {4}\}/) || [''])[0]
+    return !l || !/access_log \/var\/log\/pos\/access\.log pos_simulate;/.test(l) || !/error_log \/var\/log\/pos\/error\.log emerg;/.test(l)
+  })
+  check('every server block logs /api/check_before_buy without its query and with an emerg error log, redirects included', cbBad.length === 0 && (conf.match(/location = \/api\/check_before_buy \{/g) || []).length === 7, cbBad.map((b) => (b.match(/server_name ([^;]+);/) || [])[1]).join(' | '))
+  const cbOdd = []
+  for (const b of blocks) for (const path of ['/api/check_before_buy.json', '/api/check_before_buy/x', '/api/check_before_buyx']) if (!/return 404;/.test(lands(b, path)) || !/pos_simulate/.test(lands(b, path))) cbOdd.push((b.match(/server_name ([^;]+);/) || [])[1] + ' ' + path)
+  check('/api/check_before_buy.json and /api/check_before_buy/x land in the quiet 404 location on every host, the exact path in its own', cbOdd.length === 0 && blocks.every((b) => /location = \/api\/check_before_buy/.test(lands(b, '/api/check_before_buy'))), cbOdd.join(' | '))
 }
 
 console.log('proofofstock.com is the site; proofofstock.xyz keeps its machine paths (docs/domain-move-tz.md steps B and G)')

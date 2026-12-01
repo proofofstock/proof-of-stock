@@ -33,16 +33,16 @@ const SECTIONS = [
   { label: 'Releases', match: (k) => k === 'changelog.md' },
 ]
 const ICON = {
-  'README.md': 'home', 'tutorials/connect-an-agent.md': 'plug', 'how-to/check-before-listing.md': 'shield', 'how-to/alert-on-gap.md': 'bell',
+  'README.md': 'home', 'tutorials/connect-an-agent.md': 'plug', 'how-to/check-before-listing.md': 'shield', 'how-to/check-before-buy.md': 'shield', 'how-to/alert-on-gap.md': 'bell',
   'how-to/compare-venues.md': 'scale', 'reference/passport.md': 'id', 'reference/tools.md': 'terminal', 'reference/http-api.md': 'globe',
   'explanation/methodology.md': 'bulb', 'legal.md': 'doc', 'changelog.md': 'doc',
 }
 const SHORT = {
-  'tutorials/connect-an-agent.md': 'Connect an agent', 'how-to/check-before-listing.md': 'Check before listing', 'how-to/alert-on-gap.md': 'Alert on a gap',
+  'tutorials/connect-an-agent.md': 'Connect an agent', 'how-to/check-before-listing.md': 'Check before listing', 'how-to/check-before-buy.md': 'Check before a buy', 'how-to/alert-on-gap.md': 'Alert on a gap',
   'how-to/compare-venues.md': 'Compare venues', 'reference/passport.md': 'The passport', 'reference/tools.md': 'MCP tools', 'reference/http-api.md': 'HTTP API',
   'explanation/methodology.md': 'Methodology', 'legal.md': 'Legal', 'changelog.md': 'Changelog',
 }
-const ORDER = ['README.md', 'tutorials/connect-an-agent.md', 'how-to/check-before-listing.md', 'how-to/alert-on-gap.md', 'how-to/compare-venues.md',
+const ORDER = ['README.md', 'tutorials/connect-an-agent.md', 'how-to/check-before-listing.md', 'how-to/check-before-buy.md', 'how-to/alert-on-gap.md', 'how-to/compare-venues.md',
   'reference/passport.md', 'reference/tools.md', 'reference/http-api.md', 'explanation/methodology.md', 'legal.md']
 
 /**

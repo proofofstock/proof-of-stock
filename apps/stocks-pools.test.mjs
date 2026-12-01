@@ -53,6 +53,26 @@ console.log('the store')
   check('...and the token\'s drop, drained, gone events of the last 24 hours (not the birth, not older)', l.recent.length === 1 && l.recent[0].event === 'drop', JSON.stringify(l.recent))
   check('a pool it does not track falls back to the deepest alive one', s.lifeOf('base', A, { pool: '0x' + '99'.repeat(20) }).pool.pool === P1)
   check('a token with nothing tracked: no pool, no events', s.lifeOf('base', B).pool === null && s.lifeOf('base', B).recent.length === 0)
+  {
+    // 01.12, Robinhood Chain: a managed pool written drained, full again the next hour (a synthetic shape). The passport
+    // and simulate_buy must not keep warning of a drain the pool came back from; the events stay in the archive.
+    const r2 = path.join(tmp, 'blink'), sp2 = path.join(r2, 'stock-peg'), h2 = path.join(sp2, 'history')
+    fs.mkdirSync(h2, { recursive: true })
+    fs.writeFileSync(path.join(sp2, 'pool-life.json'), JSON.stringify({ _schema_version: '1.0', chain_id: 8453, started_at: '2026-12-01T00:00:00.000Z', tokens: {
+      [A]: { [P1]: rec({ last_usd: 200000, peak_usd: 200000, bounced_at: '2026-12-02T12:10:00.000Z' }), [P2]: rec({ last_usd: 60000, peak_usd: 100000 }), [P3]: rec({ last_usd: 30000, peak_usd: 100000 }) },
+    } }))
+    fs.writeFileSync(path.join(h2, 'pools-2026-12-02.jsonl'), [
+      ev('drained', P1, '2026-12-02T11:24:00.000Z', { before_usd: 200000, after_usd: 8000, token_deepest: false, peak_usd: 200000 }),
+      ev('revived', P1, '2026-12-02T12:10:00.000Z', { before_usd: 8000, after_usd: 200000, token_deepest: false, peak_usd: 200000 }),
+      ev('drop', P2, '2026-12-02T12:30:00.000Z', { before_usd: 100000, after_usd: 40000 }), // back to $60k: above the drop's line
+      ev('drop', P3, '2026-12-02T12:45:00.000Z', { before_usd: 100000, after_usd: 30000 }), // still at $30k: a warning
+    ].join('\n') + '\n')
+    const s2 = createPoolStore({ roots: { base: r2 }, now: () => NOW })
+    s2.refresh('base')
+    const l2 = s2.lifeOf('base', A)
+    check('a drain the pool revived from, and a drop it came back above, are not recent warnings; a drop it stays under is', l2.recent.length === 1 && l2.recent[0].pool === P3, JSON.stringify(l2.recent.map((e) => [e.event, e.pool])))
+    check('...and the archive still holds every event', s2.token('base', A).events.length === 4)
+  }
   const bad = createPoolStore({ roots: { base: baseRoot }, now: () => NOW, log: () => {} })
   bad.refresh('base')
   fs.writeFileSync(path.join(sp, 'pool-life.json.bak'), fs.readFileSync(path.join(sp, 'pool-life.json')))

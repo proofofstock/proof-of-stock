@@ -1,0 +1,53 @@
+{
+  "_finding": "Stage 4 of the December plan, 01.12: the archive by the range is sold, never given (owner, 10.11 and 19.11: a window, not a download). A pass buys a bounded number of series credits, one request covers a bounded range, and a pass that has spent its credits buys nothing more until another is paid.",
+  "target": "apps/stocks-series.mjs",
+  "runner": [
+    "node",
+    "apps/history-series.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "credits are never spent",
+      "find": "spent.set(k, (spent.get(k) || 0) + cost)",
+      "replace": "spent.set(k, 0)",
+      "expect": "FAIL a live pass holds its credits"
+    },
+    {
+      "name": "a new pass does not buy new credits",
+      "find": "const keyOf = (client, until) => `${client}|${until}`",
+      "replace": "const keyOf = (client, until) => `${client}`",
+      "expect": "FAIL another pass (a later end) buys new credits"
+    },
+    {
+      "name": "the range is not capped",
+      "find": "if (days > max) return",
+      "replace": "if (days > max * 100) return",
+      "expect": "FAIL a range longer than one request covers is refused"
+    },
+    {
+      "name": "an hourly day costs the same as a daily one",
+      "find": "return { billable, cost: billable * SERIES_COST_PER_DAY[interval] }",
+      "replace": "return { billable, cost: billable }",
+      "expect": "FAIL by the hour: one point per hour with readings, under the same pass"
+    },
+    {
+      "name": "a range with no billable day goes on to be paid for",
+      "find": "if (!billable) return",
+      "replace": "if (false) return",
+      "expect": "FAIL a known token over days no summary holds: a 404 before any payment"
+    }
+  ,
+    {
+      "name": "a gap in the record is billed",
+      "find": "if (s.days.get(d)?.tokens.has(token)) billable++",
+      "replace": "billable++",
+      "expect": "FAIL only a day whose summary holds the token is billed"
+    },
+    {
+      "name": "the hours reader trusts any file",
+      "find": "if (j.format !== DAILY_FORMAT || j.day !== day || !j.tokens || typeof j.tokens !== 'object') throw new Error(`peg-daily-${day}.json is not a ${DAILY_FORMAT} summary of its day`)\n      hit =",
+      "replace": "hit =",
+      "expect": "FAIL a summary that is not one is never served by the hour"
+    }
+  ]
+}

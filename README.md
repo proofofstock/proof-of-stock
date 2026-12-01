@@ -63,7 +63,7 @@ short. The dated record is [CHANGELOG.md](CHANGELOG.md); in one line per release
   </tr>
   <tr>
     <td><a href="https://proofofstock.com/"><img src="docs/assets/readme/sealed-record.png" width="400" alt="A record sealed on its day: try to rewrite it in your browser and the seal no longer matches"></a><br><b>We can't rewrite the past.</b> Each day's record is sealed on Base and in Bitcoin.</td>
-    <td><a href="https://proofofstock.com/#mcp"><img src="docs/assets/readme/connect-an-agent.png" width="400" alt="Connect card with the MCP server URL and setup for Claude Code, ChatGPT and mcp.json"></a><br><b>Ask it from your agent.</b> A public MCP server, eleven tools, no key.</td>
+    <td><a href="https://proofofstock.com/#mcp"><img src="docs/assets/readme/connect-an-agent.png" width="400" alt="Connect card with the MCP server URL and setup for Claude Code, ChatGPT and mcp.json"></a><br><b>Ask it from your agent.</b> A public MCP server, thirteen tools, no key.</td>
   </tr>
   <tr>
     <td>
@@ -110,7 +110,7 @@ No key and no sign-up for any of these, within the free limit.
 | **Site** | [proofofstock.com](https://proofofstock.com): paste an address or type a ticker. |
 | **Demo Agent** | [proofofstock.com/demo](https://proofofstock.com/demo): an agent searches the market for a stock by name, and Proof of Stock tells the original from the rest, live in the browser. Nothing is signed. |
 | **Telegram bot** | [@ProofofStockBot](https://t.me/ProofofStockBot): send it a contract address for the verdict, or a ticker for the issuer's own contract. |
-| **MCP server** | `https://proofofstock.com/mcp` (Streamable HTTP, stateless). Eleven tools: `find_stock_token`, `list_stock_tokens`, `stock_passport`, `verify_stock_tokens`, `recent_impostors`, `compare_venues`, `verify_anchor`, `largest_gaps`, `data_freshness`, `address_on_date`, `simulate_buy`. |
+| **MCP server** | `https://proofofstock.com/mcp` (Streamable HTTP, stateless). Thirteen tools: `find_stock_token`, `list_stock_tokens`, `stock_passport`, `verify_stock_tokens`, `recent_impostors`, `compare_venues`, `verify_anchor`, `largest_gaps`, `data_freshness`, `address_on_date`, `simulate_buy`, `check_before_buy`, `recent_signals`. |
 | **JSON API** | `GET /verify`, `GET /badge.svg`, `GET /api/passport` and more. Every route and tool with what it costs: [proofofstock.com/api](https://proofofstock.com/api). Reference: [HTTP API](docs/reference/http-api.md). |
 | **Token list** | [`/tokenlist.json`](https://proofofstock.com/tokenlist.json): the issuer-listed tokens that trade in a pool, as a Uniswap token list for a wallet or DEX front end to import. Never an impostor. [Reference](docs/reference/http-api.md#route-tokenlist). |
 | **Look-alike list** | [`/denylist.json`](https://proofofstock.com/denylist.json): every look-alike we flag right now, on both chains, in one file, for a wallet or security API to warn before a swap. Not a token list. [Reference](docs/reference/http-api.md#route-denylist). |

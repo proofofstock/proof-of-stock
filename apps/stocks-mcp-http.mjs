@@ -16,6 +16,8 @@ import fs from 'node:fs'
 import { TOOLS } from '../scripts/stocks/passport-mcp.mjs'
 import { invalid, ISO_TIME_PATTERN, isIsoTime } from '../scripts/lib/mcp-args.mjs'
 import { LIMITS, judge } from './stocks-status.mjs'
+import { TYPE_NAMES as SIGNAL_TYPE_NAMES, PREMIUM_SIGNAL_AT } from '../evm/core/stocks/signals.mjs'
+import { CHECK_TOOLS, checkToolCall, keyIn } from './stocks-check-before-buy.mjs'
 import { looksLikeKey, KEY_WARNING, USD_MIN, USD_MAX, SLIPPAGE_MIN, SLIPPAGE_MAX, MAX_PREMIUM_MAX, DEFAULT_SLIPPAGE_BPS, DEFAULT_MAX_PREMIUM, SIMULATE_UNITS, SIMULATE_WALLET_UNITS, QUOTE_TTL_S } from '../evm/core/stocks/simulate.mjs'
 
 export const SUPPORTED_VERSIONS = Object.freeze(['2025-06-18', '2025-03-26', '2024-11-05'])
@@ -29,7 +31,7 @@ export function toolsFor (maxHours) {
     // the server then refused 72. An argument whose own description is refused teaches an agent to distrust us.
     const description = `how many hours back the premium history in \`series\` (and \`series_points\`) reaches, 1 to ${maxHours} (this server shows at most ${maxHours})`
     return { ...t, inputSchema: { ...t.inputSchema, properties: { ...t.inputSchema.properties, hours: { ...h, maximum: maxHours, description } } } }
-  }), ...SAFETY_TOOLS, ...VENUE_TOOLS, ...ANCHOR_TOOLS, ...SITE_TOOLS, ...SIMULATE_TOOLS]
+  }), ...SAFETY_TOOLS, ...VENUE_TOOLS, ...ANCHOR_TOOLS, ...SITE_TOOLS, ...SIMULATE_TOOLS, ...CHECK_TOOLS, ...SIGNAL_TOOLS]
 }
 
 const READ_ONLY = Object.freeze({ readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false })
@@ -122,6 +124,24 @@ export const SIMULATE_TOOLS = Object.freeze([
     annotations: { title: 'Size-aware dry run of a swap into a stock token', readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   },
 ])
+/**
+ * The signal feed (apps/stocks-signals.mjs), its free tier: facts with evidence, an hour late, the newest 20 of the last
+ * day. The live feed and webhooks need a partner key, which an MCP client does not send.
+ */
+export const SIGNAL_TOOLS = Object.freeze([
+  {
+    name: 'recent_signals',
+    description: `What changed lately, as facts with evidence, newest first: the issuer added or removed a token, a multiplier or pause changed on its list, a look-alike was flagged or its case closed, a token's deepest pool crossed a ${PREMIUM_SIGNAL_AT * 100}% premium over the issuer's reference (or came back), a B20 transfer rule changed on Base, a tracked pool dropped, drained or vanished. Each signal carries its time, its source and evidence.url, a public route that shows the same fact: check it before acting. This is the free view: signals at least an hour old, from the last 24 hours, at most 20. Live signals and webhooks need a partner key over HTTP (GET /api/signals with X-POS-Key). Filter by chain, signal types and token addresses (a token also matches look-alikes that copy it). Facts, not trading signals or advice.`,
+    inputSchema: { type: 'object', properties: {
+      chain: { type: 'string', enum: CHAINS_ENUM, description: 'base or robinhood; omit for both' },
+      types: { type: 'array', minItems: 1, maxItems: SIGNAL_TYPE_NAMES.length, items: { type: 'string', enum: SIGNAL_TYPE_NAMES }, description: `only these signal types: ${SIGNAL_TYPE_NAMES.join(', ')}` },
+      tokens: { type: 'array', minItems: 1, maxItems: 50, items: { type: 'string', pattern: '^0x[0-9a-fA-F]{40}$' }, description: 'only signals about these token addresses, or look-alikes copying them' },
+      since: { type: 'string', maxLength: 29, pattern: ISO_TIME_PATTERN, description: 'only facts at or after this ISO 8601 time' },
+    }, additionalProperties: false },
+    annotations: { title: 'Recent signals', ...READ_ONLY },
+  },
+])
+
 // The version is package.json's: one number for the site, the MCP server and the docs (CHANGELOG.md).
 const SERVER_INFO = Object.freeze({ name: 'proof-of-stock', title: 'Proof of Stock', version: JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version, websiteUrl: 'https://proofofstock.com' })
 // The last sentence of a listed passport's lead: an agent quoting "ISSUER-LISTED" must not pass it on as "fairly priced".
@@ -362,6 +382,7 @@ export function createMcpHttp (data) {
         }
         return text(r.body, r.body.summary)
       }
+      if (name === 'check_before_buy') return checkToolCall(data.check, args, ctx, { text, fail })
       if (name === 'find_stock_token') {
         const q = String(args.query || '').trim().slice(0, 64)
         if (!q) return fail('query is required')
@@ -423,6 +444,16 @@ export function createMcpHttp (data) {
         const r = data.anchor ? data.anchor(args.day || null) : null
         if (!r) return fail(args.day ? `no anchor for ${args.day}: the days we hold are at /anchors/` : 'no day has been anchored yet')
         return text(r, anchorLead(r))
+      }
+      if (name === 'recent_signals') {
+        const r = data.signals ? data.signals(args) : { status: 503, body: { error: 'the signal feed is not available on this server' } }
+        if (r.status !== 200) return fail(r.body.error)
+        const b = r.body
+        // The types and the issuer's symbols only: a look-alike's own text stays in the data, labelled (untrusted-text.mjs).
+        const kinds = {}
+        for (const x of b.signals) kinds[x.type] = (kinds[x.type] || 0) + 1
+        const what = Object.entries(kinds).map(([k, n]) => `${n} ${k}`).join(', ')
+        return text(b, (b.count ? `${b.count} signal${b.count === 1 ? '' : 's'} (${what}), newest last, from the free view: at least ${Math.round(b.delayed_s / 60)} minutes old, since ${b.window_from}.` : `No signal in the free view (at least ${Math.round(b.delayed_s / 60)} minutes old, since ${b.window_from}) matches.`) + ' Each carries evidence.url; check it before acting. Facts, not advice.')
       }
       if (name === 'largest_gaps') {
         const r = data.gaps(args.chain || null)
@@ -490,6 +521,7 @@ export function createMcpHttp (data) {
         const args = p.arguments === undefined ? {} : p.arguments
         // A private key is refused before anything else, and never echoed (docs/simulate-buy-tz.md §1).
         if (tool.name === 'simulate_buy' && looksLikeKey(args)) return error(-32602, `invalid arguments for ${tool.name}: ${KEY_WARNING}`)
+        if (tool.name === 'check_before_buy' && keyIn(args)) return error(-32602, `invalid arguments for ${tool.name}: ${KEY_WARNING}`)
         const problem = invalid(tool.inputSchema, args)
         if (problem) return error(-32602, `invalid arguments for ${tool.name}: ${problem}`)
         return reply(await call(tool.name, args, ctx))

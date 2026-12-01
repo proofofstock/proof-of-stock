@@ -19,6 +19,11 @@
 //   or by an aggregator (a run where the chain was not read, or Uniswap v4). A switch between them moves the number by
 //   up to half with no money moving. A reading on another basis than the last starts the comparison afresh: no drop and
 //   no drain is decided across it.
+// ⚠ A DEPTH CAN BLINK. Some pools are run by a liquidity manager that takes every dollar out and puts it back seconds to
+//   minutes later, all day (seen 01.12 on a Robinhood Chain Uniswap v3 pool). Every reading of the chain is then true,
+//   and several of them in a row can still land in the empty windows. So a drop or a drain is written only when it has held on every reading for HOLD_MS, and for HOLD_BOUNCED_MS
+//   when the pool has been seen to come back from one within BOUNCE_MEMORY_MS. A real drain stays drained; it is told
+//   hours late, and that is the price.
 //
 // Files, under <root>/stock-peg/:
 //   pool-life.json                   working state, one record per tracked pool (rewritten each run, atomically)
@@ -29,7 +34,7 @@ import path from 'node:path'
 import { eligiblePools, MIN_POOL_LIQUIDITY_USD } from './peg.mjs'
 import { HISTORY_DIR } from './history.mjs'
 
-export const POOL_RULE_VERSION = 'pool-life-v1'
+export const POOL_RULE_VERSION = 'pool-life-v2'
 /** A pool is tracked from the first reading at or above this: the depth peg.mjs needs to price a token from it. */
 export const TRACK_FROM_USD = MIN_POOL_LIQUIDITY_USD
 /** A drop is the depth falling by at least this share of the highest reading within DROP_WINDOW_MS before it. */
@@ -41,8 +46,14 @@ export const DROP_REPEAT_MS = 6 * 3600e3
 export const GONE_AFTER_RUNS = 4
 /** A drop or a drain is written only when the next reading on the same basis still shows it. Measured over the recorded
  *  history on 01.12: most drops of the deepest pools on Base came back in the very next reading (one venue's pools
- *  flicker), and a flicker is not a drain. It costs one run, 15 minutes, on a real one. */
+ *  flicker), and a flicker is not a drain. */
 export const CONFIRM_READINGS = 2
+/** ...and only when every same-basis reading since the first one that showed it still shows it, this long after that
+ *  first one (pool-life-v2, 01.12: a managed pool read empty several times in a row, and was full again). */
+export const HOLD_MS = 2 * 3600e3
+/** The hold for a pool that came back from a pending or written drop or drain within BOUNCE_MEMORY_MS: it blinks. */
+export const HOLD_BOUNCED_MS = 6 * 3600e3
+export const BOUNCE_MEMORY_MS = 7 * 86400e3
 /** An event is worth waking the owner for: a drop of the token's deepest pool; a drain or a disappearance of the
  *  deepest pool or of one that ever held this much. Equal to passport.mjs THIN_LIQUIDITY_USD (a test holds them equal;
  *  imported there would make a cycle). A drop of a side pool is kept and served, not told. */
@@ -126,29 +137,41 @@ export function stepToken (recs, reading, { at, chainId, firstArchive = false })
     if (!sameBasis) r.recent = [] // valued another way: the hour before is not comparable
     const windowMax = r.recent.filter(([t]) => at - t <= DROP_WINDOW_MS).reduce((m, [, v]) => Math.max(m, v), -Infinity)
     if (usd > r.peak_usd) { r.peak_usd = usd; r.peak_at = atIso }
-    // A drop or a drain seen once is pending: written when the next reading on the same basis still shows it
-    // (CONFIRM_READINGS), with the depth from before the fall and whether the pool was the deepest then.
+    // A drop or a drain seen once is pending: written when every reading on the same basis since still shows it, for
+    // HOLD_MS (HOLD_BOUNCED_MS for a pool that blinks) and CONFIRM_READINGS readings at least, with the depth from before
+    // the fall and whether the pool was the deepest then.
     const pend = sameBasis && r.pending ? r.pending : null
     const n = pend ? pend.readings + 1 : 1
     r.pending = null
     const dropFree = !r.last_drop_at || at - Date.parse(r.last_drop_at) >= DROP_REPEAT_MS
+    // Held long enough to be written (HOLD_MS; HOLD_BOUNCED_MS for a pool seen to come back lately), counted from the
+    // first reading that showed it.
+    const hold = r.bounced_at && at - Date.parse(r.bounced_at) < BOUNCE_MEMORY_MS ? HOLD_BOUNCED_MS : HOLD_MS
+    const held = (since, k = n) => k >= CONFIRM_READINGS && at - Date.parse(since) >= hold
+    const eventsBefore = events.length
     if (r.state === 'gone') {
       if (usd >= TRACK_FROM_USD) { r.state = 'alive'; ev('revived', p.pool, r, before, usd) } else r.state = 'drained' // a gone pool seen again, still shallow
     } else if (r.state === 'drained') {
-      if (usd >= TRACK_FROM_USD && sameBasis) { r.state = 'alive'; ev('revived', p.pool, r, before, usd) }
+      if (usd >= TRACK_FROM_USD && sameBasis) { r.state = 'alive'; r.bounced_at = atIso; ev('revived', p.pool, r, before, usd) }
     } else if (!sameBasis) {
       // Neither a drop nor a drain is decided across a change of basis; the next reading compares on the new one.
     } else if (usd < TRACK_FROM_USD) {
-      const from = pend ? pend.before : before
-      if (n >= CONFIRM_READINGS) { r.state = 'drained'; ev('drained', p.pool, r, from, usd, { token_deepest: pend ? pend.deepest : p.pool === prevDeepest }) }
-      else r.pending = { kind: 'drained', before: from, readings: n, since: atIso, deepest: pend ? pend.deepest : p.pool === prevDeepest }
+      // The hold of a drain counts from the first reading below the floor, also when a drop was pending before it
+      // (outside review, 01.12: a halving held for two hours, then one reading under $10,000, was written drained).
+      const from = pend ? pend.before : before, cont = pend && pend.kind === 'drained', since = cont ? pend.since : atIso, k = cont ? n : 1
+      if (held(since, k)) { r.state = 'drained'; ev('drained', p.pool, r, from, usd, { token_deepest: pend ? pend.deepest : p.pool === prevDeepest }) }
+      else r.pending = { kind: 'drained', before: from, readings: k, since, deepest: pend ? pend.deepest : p.pool === prevDeepest }
     } else if (pend && pend.kind === 'drop' && usd <= pend.before * (1 - DROP_SHARE) && dropFree) {
-      if (n >= CONFIRM_READINGS) { r.last_drop_at = atIso; ev('drop', p.pool, r, pend.before, usd, { token_deepest: pend.deepest }) }
+      if (held(pend.since)) { r.last_drop_at = atIso; r.drop_line = pend.before * (1 - DROP_SHARE); ev('drop', p.pool, r, pend.before, usd, { token_deepest: pend.deepest }) }
       else r.pending = { ...pend, readings: n }
     } else if (windowMax > 0 && usd <= windowMax * (1 - DROP_SHARE) && dropFree) {
-      if (CONFIRM_READINGS <= 1) { r.last_drop_at = atIso; ev('drop', p.pool, r, windowMax, usd) }
+      if (CONFIRM_READINGS <= 1 && HOLD_MS <= 0) { r.last_drop_at = atIso; ev('drop', p.pool, r, windowMax, usd) }
       else r.pending = { kind: 'drop', before: windowMax, readings: 1, since: atIso, deepest: p.pool === prevDeepest }
     }
+    // A pending drop or drain the depth came back from: the pool blinks, and its next one must hold longer.
+    if (pend && !r.pending && events.length === eventsBefore) r.bounced_at = atIso
+    // So is a written drop the depth came back above (outside review, 01.12).
+    if (r.drop_line != null && r.state === 'alive' && events.length === eventsBefore && sameBasis && usd > r.drop_line) { r.bounced_at = atIso; r.drop_line = null }
     if (p.dex_id) r.dex_id = p.dex_id
     r.last_usd = usd; r.last_at = atIso; r.last_basis = p.basis ?? null; r.missing_runs = 0
     r.recent = [...r.recent.filter(([t]) => at - t < DROP_WINDOW_MS), [at, usd]]
@@ -233,8 +256,11 @@ export function recordPools ({ root, readings, chainId, at, validate = null, log
   return { written: ok.length, invalid, events: by, tracked, first: firstArchive }
 }
 
-/** Whether the owner should hear about this event now (scripts/stocks/health-check.mjs). */
+/** Whether the owner should hear about this event now (scripts/stocks/health-check.mjs). A revival of a pool that once
+ *  held MAJOR_PEAK_USD is told too: its drain or disappearance was, and the owner should not be left believing it (a
+ *  deepest pool that never held that much is not: a revived pool is not the deepest of its reading). */
 export const isMajor = (e) => Boolean(e) && (e.event === 'drop' ? e.token_deepest === true
+  : e.event === 'revived' ? num(e.peak_usd) >= MAJOR_PEAK_USD
   : (e.event === 'drained' || e.event === 'gone') && (e.token_deepest === true || num(e.peak_usd) >= MAJOR_PEAK_USD))
 
 const usdShort = (v) => (v == null ? '?' : v >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `$${Math.round(v / 1e3)}k` : `$${Math.round(v)}`)

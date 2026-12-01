@@ -40,7 +40,15 @@ EnvironmentFile=-/etc/pos/web.env
 # The B20 outbox and baseline (apps/b20-reader.mjs): the changes seen, kept until stp-health has told them, and the
 # rules as last read, so a restart loses nothing. systemd creates /var/lib/stp-b20 for the unit.
 Environment=STP_B20_DIR=/var/lib/stp-b20
-StateDirectory=stp-analytics stp-agent-test stp-b20
+# The signal feed and its webhook subscriptions (apps/stocks-signals.mjs): the feed's numbering and window, and each
+# subscription's cursor and secret.
+Environment=STP_SIGNALS_DIR=/var/lib/stp-signals
+# The partner keys (their SHA-256 only) in a directory of their own that this unit reads and cannot write: it is not in
+# ReadWritePaths, and ProtectSystem=strict makes the rest read-only, so a process taken over cannot mint itself a key.
+# Made once by the owner: install -d -m 0700 -o pos -g pos /var/lib/stp-partner-keys; keys are issued into it with
+# sudo -u pos node scripts/stocks/partner-key.mjs issue --name <partner> (STP_PARTNER_KEYS_DIR set in that shell).
+Environment=STP_PARTNER_KEYS_DIR=/var/lib/stp-partner-keys
+StateDirectory=stp-analytics stp-agent-test stp-b20 stp-signals
 StateDirectoryMode=0700
 ExecStart=/usr/bin/node apps/stocks-web.mjs
 Restart=on-failure
@@ -58,7 +66,7 @@ AmbientCapabilities=
 ProtectProc=invisible
 UMask=0077
 ProtectSystem=strict
-ReadWritePaths=/var/lib/stp-analytics /var/lib/stp-agent-test /var/lib/stp-b20
+ReadWritePaths=/var/lib/stp-analytics /var/lib/stp-agent-test /var/lib/stp-b20 /var/lib/stp-signals
 # The recorder's private copies of third-party answers are not the site's to read: the path does not exist for it.
 InaccessiblePaths=-/var/lib/stp-raw
 # The owner's secrets do not exist for it (systemd itself reads EnvironmentFile= before this applies).

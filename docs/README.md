@@ -35,8 +35,12 @@ Recipes for one task each.
 
 - [Check a contract before listing or buying it](how-to/check-before-listing.md): `/verify`, the badge,
   `verify_stock_tokens` and `@proofofstock/guard`.
+- [Check a purchase against your own policy](how-to/check-before-buy.md): `check_before_buy`, one allow, deny or
+  unknown for a contract and an amount, with the evidence for each rule, and an agent that obeys it.
 - [Alert when the on-chain price drifts from the issuer's reference](how-to/alert-on-gap.md): poll `/api/overview` or
   `stock_passport`, with a small Node script.
+- [Subscribe to signals](how-to/subscribe-to-signals.md): what changed (listings, look-alikes, premium crossings,
+  transfer rules) as facts with evidence: the free feed, the live feed with a partner key, signed webhooks.
 - [Compare one stock across Base and Robinhood Chain](how-to/compare-venues.md): `/api/matrix` and `compare_venues`.
 - [Check us, not just our answers](how-to/check-us.md): what we could and could not fake, the three checks of an
   answer you can run without us, and what an agent should say when asked whether the service is audited.
@@ -78,6 +82,8 @@ Why it works the way it does.
 - [The issuer's on-chain transfer rules (B20)](explanation/methodology.md#b20-transfer-rules):
   what the B20 policies and pause can do to a transfer, why a rule is the issuer's decision and not a verdict, and how
   old a reading may be.
+- [The history dataset](explanation/history-dataset.md): what has been recorded every 15 minutes since 8 November
+  2026, the evidence each day rests on, what it is not, and how to buy a token's series with an x402 pass.
 
 ## Also
 

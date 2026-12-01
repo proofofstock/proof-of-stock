@@ -1,0 +1,28 @@
+{
+  "_finding": "A drain the pool revived from, or a drop it came back above, is history, not a recent warning: the passport and simulate_buy kept warning of a drain of a managed pool that was full again (01.12, Robinhood Chain). The archive keeps every event.",
+  "target": "apps/stocks-pools.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-pools.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a revived drain still warns",
+      "find": "evs.slice(i + 1).some((x) => x.pool === e.pool && x.event === 'revived') ||",
+      "replace": "false ||",
+      "expect": "FAIL a drain the pool revived from"
+    },
+    {
+      "name": "a drop the pool came back above still warns",
+      "find": "recs[e.pool].last_usd > e.before_usd * (1 - DROP_SHARE))",
+      "replace": "false)",
+      "expect": "FAIL a drain the pool revived from, and a drop it came back above"
+    },
+    {
+      "name": "every drop is cleared",
+      "find": "recs[e.pool].last_usd > e.before_usd * (1 - DROP_SHARE))",
+      "replace": "true)",
+      "expect": "FAIL a drain the pool revived from, and a drop it came back above, are not recent warnings; a drop it stays under is"
+    }
+  ]
+}

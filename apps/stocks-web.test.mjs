@@ -156,13 +156,6 @@ console.log('the page')
   check('the fonts travel with their licence', ofl.status === 200 && (await ofl.text()).split('SIL OPEN FONT LICENSE Version 1.1').length === 3)
   }
   check('POST is refused', (await get('/stocks/api/find?chain=base&q=nvda', { method: 'POST' })).status === 405)
-  {
-    // The footer's Glama badge (apps/stocks-glama.mjs, 24.11). This app's fetch answers 404 for it, so the route serves
-    // our fallback chip, never a broken image, under a CSP of its own that runs nothing.
-    const b = await get('/stocks/glama-badge.svg')
-    const body = await b.text(), csp = b.headers.get('content-security-policy') || ''
-    check('/glama-badge.svg answers an SVG under a CSP that runs nothing, our fallback while no badge was read', b.status === 200 && /^image\/svg\+xml/.test(b.headers.get('content-type')) && /default-src 'none'/.test(csp) && !/script-src/.test(csp) && /^<svg/.test(body) && />Glama</.test(body), `${b.status} ${csp}`)
-  }
   const bare = await get('/stocks?chain=robinhood', { redirect: 'manual' })
   check('/stocks redirects to /stocks/, keeping the query', bare.status === 301 && bare.headers.get('location') === '/stocks/?chain=robinhood')
   check('the root and the old unprefixed API are not served', (await get('/')).status === 404 && (await get('/api/status')).status === 404)
@@ -253,7 +246,7 @@ console.log('the history archive')
       // 24.11): before, only /verify said so, and the passport, find, list, the page and the board kept answering
       // ISSUER-LISTED from the old copy for as long as the issuer was unreachable.
       let down = false, t = NOW
-      const st = createStocksWeb({ listLocks: false, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl: (u) => (down && String(u).startsWith(COINBASE_URL) ? Promise.reject(new Error('down')) : fetchImpl(u)), now: () => t, log: () => {}, analytics: { enabled: false }, exam: { url: null }, glama: { url: null } })
+      const st = createStocksWeb({ listLocks: false, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl: (u) => (down && String(u).startsWith(COINBASE_URL) ? Promise.reject(new Error('down')) : fetchImpl(u)), now: () => t, log: () => {}, analytics: { enabled: false }, exam: { url: null } })
       const { port: sp } = await st.start(0, '127.0.0.1')
       const g = (u, init = {}) => fetch(`http://127.0.0.1:${sp}/stocks${u}`, { ...init, headers: { 'x-real-ip': '198.51.100.61', ...(init.headers || {}) } })
       const call = async (name, args) => (await (await g('/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) })).json()).result
@@ -284,7 +277,7 @@ console.log('the history archive')
       const tok = (a, sym) => ({ contract_address: a, symbol: sym, name: sym, isin: 'US0000000000', multiplier: '1', nav_price: '1', nav_price_updated_at: '2026-11-06T21:00:00Z', total_supply: '5' })
       const B2 = '0x' + 'b2'.repeat(20), B3 = '0x' + 'b3'.repeat(20)
       let tokens = [tok(A, 'NVDAc'), tok(B2, 'AAAc'), tok(B3, 'BBBc')], t = NOW
-      const em = createStocksWeb({ listLocks: false, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl: (u) => (String(u).startsWith(COINBASE_URL) ? Promise.resolve({ ok: true, status: 200, json: async () => ({ tokens }) }) : fetchImpl(u)), now: () => t, log: () => {}, analytics: { enabled: false }, exam: { url: null }, glama: { url: null } })
+      const em = createStocksWeb({ listLocks: false, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl: (u) => (String(u).startsWith(COINBASE_URL) ? Promise.resolve({ ok: true, status: 200, json: async () => ({ tokens }) }) : fetchImpl(u)), now: () => t, log: () => {}, analytics: { enabled: false }, exam: { url: null } })
       const { port: ep } = await em.start(0, '127.0.0.1')
       const v = async (a) => (await fetch(`http://127.0.0.1:${ep}/stocks/api/verify?chain=base&address=${a}`, { headers: { 'x-real-ip': '198.51.100.62' } })).json()
       tokens = []; t += 60e3; await em.refreshAll()
@@ -790,7 +783,7 @@ console.log('the public MCP endpoint')
   check('a notification is 202 with no body', note.status === 202 && (await note.text()) === '')
   const list = await (await rpc({ jsonrpc: '2.0', id: 3, method: 'tools/list' })).json()
   // simulate_buy is the one name with "buy" in it: a quote and a dry run that sign nothing (docs/simulate-buy-tz.md).
-  check('eleven read-only tools, none of them trading', list.result.tools.length === 11 && list.result.tools.every((t) => t.annotations && t.annotations.readOnlyHint === true && t.annotations.destructiveHint === false) && !list.result.tools.some((t) => t.name !== 'simulate_buy' && /buy|sell|swap|trade/.test(t.name)))
+  check('thirteen read-only tools, none of them trading', list.result.tools.length === 13 && list.result.tools.every((t) => t.annotations && t.annotations.readOnlyHint === true && t.annotations.destructiveHint === false) && !list.result.tools.some((t) => !['simulate_buy', 'check_before_buy'].includes(t.name) && /buy|sell|swap|trade/.test(t.name)))
   const simTool = list.result.tools.find((t) => t.name === 'simulate_buy')
   check('tools/list carries simulate_buy with openWorldHint true and idempotentHint false, its description ending "Facts, not advice."', simTool && simTool.annotations.openWorldHint === true && simTool.annotations.idempotentHint === false && simTool.description.endsWith('Facts, not advice.'))
   check('...and the newest of them hands over an anchor, which is a read as well', list.result.tools.some((t) => t.name === 'verify_anchor' && t.annotations.readOnlyHint === true))
@@ -912,7 +905,7 @@ console.log('the public MCP endpoint')
   check('a non-string method is refused', (await raw({ jsonrpc: '2.0', id: 30, method: 5 })).json?.error?.code === -32600)
   check('an id with no method, result or error is refused', (await raw({ jsonrpc: '2.0', id: 31 })).json?.error?.code === -32600)
   check('a client response (id with result) is accepted with 202', (await rpc({ jsonrpc: '2.0', id: 32, result: {} })).status === 202)
-  check('tools are annotated read-only and idempotent (simulate_buy read-only, and not idempotent: a quote moves)', list.result.tools.every((t) => t.annotations && t.annotations.readOnlyHint === true && t.annotations.destructiveHint === false && t.annotations.idempotentHint === (t.name !== 'simulate_buy')))
+  check('tools are annotated read-only and idempotent (simulate_buy and check_before_buy read-only, and not idempotent: a quote moves)', list.result.tools.every((t) => t.annotations && t.annotations.readOnlyHint === true && t.annotations.destructiveHint === false && t.annotations.idempotentHint === !['simulate_buy', 'check_before_buy'].includes(t.name)))
   const nameOnly = passportLead({ in_registry: false, address: '0x' + '9a'.repeat(20), resembles: { kind: 'issuer_name_suffix', ticker: null, registry_symbol: null, registry_address: null } }, 'Robinhood Chain')
   check('a name-only impostor never reads "imitates null"', !/null/.test(nameOnly) && /copies the way the issuer names its stock tokens/.test(nameOnly), nameOnly)
   check('GET is 405: no SSE stream is offered', (await get('/stocks/mcp')).status === 405)
@@ -1516,12 +1509,6 @@ console.log('source link')
   check('while the repository is private, no page links to it (no GitHub 404 for a visitor)', !hidden.home.includes('github.com/proofofstock') && !hidden.doc.includes('github.com/proofofstock') && !hidden.home.includes('<!--source-->'))
   const shown = await pages({ source: GH })
   check('once it is public, the footer and the docs link to the source', shown.home.includes(`href="${GH}"`) && shown.doc.includes(`href="${GH}"`))
-  {
-    // The Glama badge (owner, 24.11): an image from OUR origin in the landing's footer, before the profile icons, linking
-    // to the connector page. The test app reads no badge (its fetch answers 404), so the route serves our fallback chip.
-    const foot = (shown.home.match(/<footer class="foot">[\s\S]*?<\/footer>/) || [''])[0]
-    check('the footer shows the Glama badge from our origin, linking to the connector on Glama, before the icons', /<a class="foot-glama" href="https:\/\/glama\.ai\/mcp\/connectors\/xyz\.proofofstock\/proof-of-stock"[^>]*><img src="glama-badge\.svg"/.test(foot) && foot.indexOf('foot-glama') < foot.indexOf('foot-social') && !/<img[^>]*src="https?:/.test(foot))
-  }
   check('...and the exam chip sits with the proof links right after Status, hidden until the page has a fresh result', /id="foot-status"[\s\S]{0,90}<a id="exam-chip" class="foot-link exam" href="https:\/\/github\.com\/proofofstock\/proof-of-stock\/tree\/exam" target="_blank" rel="noopener noreferrer" hidden>/.test(shown.home) && !hidden.home.includes('exam-chip') && !shown.home.includes('<!--exam-->'))
   {
     // The bottom of every page: X, Telegram, GitHub, in that order and nothing after them (owner, 12.11). The landing
@@ -1562,8 +1549,8 @@ console.log('deployment')
   check('the vhost passes the client as X-Real-IP and clears X-Forwarded-For, cookies and auth', /X-Real-IP \$remote_addr/.test(vhost) && /X-Forwarded-For ""/.test(vhost) && /Cookie ""/.test(vhost) && /Authorization ""/.test(vhost))
   check('the domain root is the app\'s /stocks/, and dot-files are refused', /location \/ \{\s*limit_except GET HEAD \{ deny all; \}\s*proxy_pass http:\/\/127\.0\.0\.1:3005\/stocks\/;/.test(vhost) && /location ~ \/\\\. \{ return 404; \}/.test(vhost))
   check('the vhost sends /mcp to the app, which answers GET and DELETE with 405 and an oversized body with its own 413', /location = \/mcp \{\s*limit_except GET POST OPTIONS DELETE \{ deny all; \}\s*[^}]*?client_max_body_size 32k;\s*proxy_pass http:\/\/127\.0\.0\.1:3005\/stocks\/mcp;/.test(vhost))
-  // Twice per redirecting block: /api/simulate in a location of its own with a query-free log, and everything else.
-  check('www, the older names, plain http and the pages of proofofstock.xyz go to https://proofofstock.com', (vhost.match(/return 301 https:\/\/proofofstock\.com\$request_uri;/g) || []).length === 11 && !/return 301 https:\/\/proofofstock\.xyz/.test(vhost) && /server_name tickerproof\.xyz www\.tickerproof\.xyz;/.test(vhost) && /server_name stockofproof\.xyz www\.stockofproof\.xyz;/.test(vhost))
+  // Three times per redirecting block: /api/simulate and /api/check_before_buy in locations of their own with a query-free log, and everything else.
+  check('www, the older names, plain http and the pages of proofofstock.xyz go to https://proofofstock.com', (vhost.match(/return 301 https:\/\/proofofstock\.com\$request_uri;/g) || []).length === 16 && !/return 301 https:\/\/proofofstock\.xyz/.test(vhost) && /server_name tickerproof\.xyz www\.tickerproof\.xyz;/.test(vhost) && /server_name stockofproof\.xyz www\.stockofproof\.xyz;/.test(vhost))
   check('the older names still serve /mcp in place: a redirected POST is not followed', (vhost.match(/proxy_pass http:\/\/127\.0\.0\.1:3005\/stocks\/mcp;/g) || []).length === 4)
   check('the vhost allows GET and HEAD only, and rate limits', /limit_except GET HEAD \{ deny all; \}/.test(vhost) && /limit_req zone=stocks_req56/.test(vhost))
   check('every server block hides the nginx version on its own error pages', (vhost.match(/^server \{/gm) || []).length === (vhost.match(/^    server_tokens off;/gm) || []).length && /server_tokens off;/.test(vhost))
@@ -1716,7 +1703,7 @@ console.log('simulate_buy over HTTP and MCP (docs/simulate-buy-tz.md)')
   const adir = fs.mkdtempSync(path.join(os.tmpdir(), 'sim-analytics-'))
   // The B20 checks have their own suites (apps/b20-web.test.mjs, apps/stocks-simulate.test.mjs): off here, so the fake
   // world's old block times do not make every Base line venue_unchecked.
-  const mk = (wd, extra = {}) => createStocksWeb({ listLocks: false, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl, now: () => NOW, log: (m) => said.push(String(m)), analytics: { dir: adir, interfaces: () => ({}) }, exam: { url: null }, glama: { url: null }, x402Module: null, simulate: { fetchImpl: wd.fetchImpl }, b20: { enabled: false }, ...extra })
+  const mk = (wd, extra = {}) => createStocksWeb({ listLocks: false, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl, now: () => NOW, log: (m) => said.push(String(m)), analytics: { dir: adir, interfaces: () => ({}) }, exam: { url: null }, x402Module: null, simulate: { fetchImpl: wd.fetchImpl }, b20: { enabled: false }, ...extra })
   const serve = async (app) => { const { port: p } = await app.start(0, '127.0.0.1'); return p }
   const wdH = world('base', { token: A }), wdM = world('base', { token: A })
   const appH = mk(wdH), appM = mk(wdM)

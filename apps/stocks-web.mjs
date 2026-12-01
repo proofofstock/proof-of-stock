@@ -9,6 +9,7 @@
 //   GET /stocks/api/passport?chain&address[&hours]   with the same share (same ISIN) on the other chain
 //   GET /stocks/api/simulate?chain&token&usd[&slippage_bps&max_premium]   what $usd would get now (simulate_buy), no wallet
 //   POST /stocks/api/simulate          the same with a wallet, in a JSON body only (docs/simulate-buy-tz.md)
+//   GET|POST /stocks/api/check_before_buy  ALLOW/DENY/UNKNOWN under a policy, over simulate_buy and the passport (apps/stocks-check-before-buy.mjs)
 //   GET /stocks/api/matrix             every share (ISIN) listed on both Base and Robinhood: each venue's premium, the gap
 //   GET /stocks/api                    every call with its price, for people (apps/stocks-api-page.mjs)
 //   GET /stocks/api/status             what the server holds: registry and readings age per chain
@@ -17,6 +18,7 @@
 //   GET /stocks/api/history/cases?chain[&since&event&limit]          case events, newest first, at most 50, no paging
 //   GET /stocks/api/history/registry?chain[&date]                    snapshot index, or the snapshot in force on a day
 //   GET /stocks/api/history/pools?chain[&token|&since&event&limit]   the life of each pool: a token's pools and events, or a week's events
+//   GET /stocks/api/history/series?chain&token&from[&to&interval]    paid: one token's series by day or hour (apps/stocks-series.mjs)
 //   GET /stocks/api/hit?k&p[&t&c&a&s&r]  the page's own visit counter (apps/stocks-web/beacon.js, apps/stocks-analytics.mjs); 204
 //   POST /stocks/mcp                   the same passport as a public MCP server (apps/stocks-mcp-http.mjs)
 //   GET /healthz                       for the deploy gate, not proxied: 200 once at least one issuer registry is loaded, else 503
@@ -83,6 +85,7 @@ import { canonicalRegistry, firstListedTimes } from '../evm/core/stocks/history.
 import { isIsoTime } from '../scripts/lib/mcp-args.mjs'
 import { statusPage, usageOf, appsSentenceHtml, withApps } from './stocks-status.mjs'
 import { archiveAt } from './stocks-archive.mjs'
+import { createSeriesStore, createSeriesBudget, parseSeriesQuery, seriesAnswer, SERIES_UNITS } from './stocks-series.mjs'
 import { statsPage, lastRuns, STATS_GATE } from './stocks-stats.mjs'
 import { ANCHOR_FILE_RE, anchorDays, anchorFor } from '../scripts/stocks/anchor.mjs'
 import { makeReceipt, LIST_CHAIN_HEADER } from '../evm/core/stocks/receipt.mjs'
@@ -94,16 +97,18 @@ import { createAnalytics, parseHit } from './stocks-analytics.mjs'
 import { findAcross, sameStockElsewhere, overview, matrix, isinsOfTicker, MATRIX_VENUES } from '../evm/core/stocks/cross-chain.mjs'
 import { symbolLabel, nameLabel, UNTRUSTED_TEXT_NOTE } from '../evm/core/stocks/untrusted-text.mjs'
 import { createExamCache, EXAM_CHIP_HTML } from './stocks-exam.mjs'
-import { createGlamaBadge, glamaFooterHtml, GLAMA_BADGE_CSP, GLAMA_BADGE_PATH, GLAMA_FALLBACK_SVG } from './stocks-glama.mjs'
 import { boardOf, withBoard, BOARD_LIMIT } from './stocks-board.mjs'
 import { createPassSales, rpcCaller } from './pass-sales.mjs'
 import { passBazaar, openApiOf } from './x402-discovery.mjs'
 import { createAgentTest, readJsonBody } from './stocks-agent-test.mjs'
 import { createSimulator } from './stocks-simulate.mjs'
+import { createChecker, createCheckRoute, CHECK_PATH, unitsOf as checkUnits } from './stocks-check-before-buy.mjs'
+import { parseInput as parseCheck } from '../evm/core/stocks/check-before-buy.mjs'
 import { createB20Reader } from './b20-reader.mjs'
 import { transfersOf } from '../evm/core/stocks/b20.mjs'
 import { parseInput as parseSimulate, unitsOf as simulateUnits, SIMULATE_UNITS, SIMULATE_WALLET_UNITS, WALLET_IN_URL } from '../evm/core/stocks/simulate.mjs'
 import { resultPage, resultBadge, explainerPage } from './stocks-agent-test-page.mjs'
+import { createSignals } from './stocks-signals.mjs'
 
 // The paid-pass module is a host file, never a tracked one (owner, 15.11): this repository is exported to a public
 // one, and the money path is not for export. A checkout without the file is the free service exactly; the import is
@@ -246,11 +251,13 @@ export function llmsTxt (docs, origin, version, passLine = null) {
     docs.has('reference/http-api.md') ? `- [HTTP API](${origin}/docs/reference/http-api.md): read-only JSON routes, e.g. ${origin}/verify?chain=base&address=0x…` : null,
     docs.has('reference/passport.schema.json') ? `- [Passport JSON Schema](${origin}/docs/reference/passport.schema.json): the shape of one passport answer` : null,
     docs.has('how-to/check-before-listing.md') ? `- [Pre-trade guard for agents](${origin}/docs/how-to/check-before-listing.md): npm install @proofofstock/guard, beforeBuy() refuses a token the issuer did not list (fails closed, no dependencies)` : null,
+    docs.has('how-to/check-before-buy.md') ? `- [Allow or deny a purchase under your policy](${origin}/docs/how-to/check-before-buy.md): GET or POST ${origin}/api/check_before_buy, or the MCP tool check_before_buy; ALLOW, DENY or UNKNOWN with each rule's evidence, and no evidence means no ALLOW` : null,
     docs.has('reference/passport.md') ? `- [Issuer transfer rules (B20)](${origin}/docs/reference/passport.md#field-transfers): on Base, each listed token's transfer rules as the chain holds them, open, restricted or paused, on the passport and in simulate_buy` : null,
     `- [Token list](${origin}/tokenlist.json): the issuer-listed tokens that trade in a pool, as a Uniswap token list to import; never an impostor`,
     `- [Look-alike list](${origin}/denylist.json): every look-alike flagged right now, on both chains, in one file, to warn before a swap; not a token list`,
     `- [Agent test](${origin}/agent-test): POST ${origin}/api/agent-test (no body needed) for six buying tasks graded against the issuers' own lists, with a result page and a badge; nothing is bought` + (docs.has('how-to/test-your-agent.md') ? `; how: ${origin}/docs/how-to/test-your-agent.md` : ''),
     `- [Demo Agent](${origin}/demo): an agent searches the market for a stock by name and Proof of Stock tells the original from the rest, live in the browser; nothing is signed`,
+    docs.has('how-to/subscribe-to-signals.md') ? `- [Signal feed](${origin}/docs/how-to/subscribe-to-signals.md): GET ${origin}/api/signals, what changed as facts with evidence (listings, look-alikes, premium crossings, B20 rule changes); free an hour late, live and with signed webhooks for a partner key` : null,
     passLine,
     `- [Every page in one file](${origin}/llms-full.txt)`,
     `- [Status](${origin}/status), [the week's cases](${origin}/history) and [the daily anchors](${origin}/anchors/)`,
@@ -290,6 +297,8 @@ export function batchUnits (raw) {
     // simulate_buy reaches an aggregator and a node: 10 units, 15 with a wallet (docs/simulate-buy-tz.md §5.4).
     // Arguments that do not parse cost 1, like any refused call: the extra units are charged only for a call that runs.
     if (m && m.method === 'tools/call' && m.params && m.params.name === 'simulate_buy') return parseSimulate(m.params.arguments ?? {}).error ? 1 : simulateUnits(m.params.arguments)
+    // check_before_buy is simulate_buy's work and the passport's read: the same units (apps/stocks-check-before-buy.mjs).
+    if (m && m.method === 'tools/call' && m.params && m.params.name === 'check_before_buy') return parseCheck(m.params.arguments ?? {}).error ? 1 : checkUnits(m.params.arguments)
     const a = m && m.method === 'tools/call' && m.params && m.params.name === 'verify_stock_tokens' && m.params.arguments && m.params.arguments.addresses
     return Array.isArray(a) ? Math.max(1, Math.ceil(a.length / 10)) : 1
   } catch (_) { return 1 }
@@ -318,7 +327,6 @@ export function createStocksWeb ({
   publicPath = process.env.STOCKS_PUBLIC_PATH ?? '',
   analytics: analyticsOpts = {}, // apps/stocks-analytics.mjs options; { enabled: false } turns the counter off
   exam: examOpts = {}, // apps/stocks-exam.mjs options; { url: null } turns the exam summary off
-  glama: glamaOpts = {}, // apps/stocks-glama.mjs options; { url: null } leaves the footer badge on its fallback
   x402: x402Opts = {}, // evm/core/stocks/x402.mjs options; {} with no host env is off, and then nothing changes
   // The module itself, so a test can be a host that asked for passes and did not get it. Null is that host.
   x402Module = createX402,
@@ -354,6 +362,10 @@ export function createStocksWeb ({
   // in its fake node here, or enabled: false. The alert is scripts/stocks/health-check.mjs's, from /api/status.
   b20: b20Opts = {},
   coIssuers: coOpts = {}, // apps/stocks-co-issuers.mjs options; { enabled: false } answers with the primary lists only
+  // The signal feed, its webhooks and the partner keys (apps/stocks-signals.mjs): { dir, pools, webhooks }. `dir` is
+  // STP_SIGNALS_DIR on the host; without one the feed lives in memory and no partner key exists. `pools` replaces pool
+  // life's store (the site's own by default); null leaves the pool signals out.
+  signals: sigOpts = {},
 } = {}) {
   const registries = new Map() // chain → { records, at, error }
   // Other issuers' lists on the same chains (Ondo on Robinhood Chain): read on their own clock, they only widen /verify and
@@ -370,6 +382,9 @@ export function createStocksWeb ({
   const history = createHistoryStore({ roots, now, log })
   // The life of each pool (evm/core/stocks/pool-life.mjs), as the recorder wrote it.
   const poolStore = createPoolStore({ roots, now, log })
+  // The paid history series (apps/stocks-series.mjs): the daily summaries in memory, and each pass's series credits.
+  const series = createSeriesStore({ roots, log })
+  const seriesBudget = createSeriesBudget({ now })
   const analytics = createAnalytics({ now, log, ...analyticsOpts })
   const docs = loadDocs()
   // The changelog is a docs page (/docs/changelog.md): the repository's own CHANGELOG.md, its links into docs/ rebased.
@@ -382,9 +397,6 @@ export function createStocksWeb ({
   // The public exam's report is read from GitHub in the background, at most every 30 minutes; a request reads memory.
   // Like the source link, only while the source is public: before that there is no exam branch to read or link to.
   const exam = createExamCache({ fetchImpl, now, log, ...(sourceUrl ? {} : { url: null }), ...examOpts })
-  // The Glama badge of our MCP connector, fetched by the server at most hourly and served from our origin, so a
-  // visitor's browser never asks glama.ai for it (apps/stocks-glama.mjs, owner 24.11).
-  const glama = createGlamaBadge({ fetchImpl, now, log, ...glamaOpts })
   // The release date is the changelog's for this version ("## [0.3.0] - 2026-11-10"), shown as "10 Nov 2026".
   // The sitemap's lastmod for the home and the docs is the same date, as YYYY-MM-DD (null when unreleased).
   const releasedIso = (() => {
@@ -444,7 +456,6 @@ export function createStocksWeb ({
   static_['/'].body = Buffer.from(String(static_['/'].body).replace('href="style.css"', `href="style.css?v=${version('/style.css')}"`).replace('src="app.js"', `src="app.js?v=${version('/app.js')}"`).replace('src="beacon.js"', `src="beacon.js?v=${version('/beacon.js')}"`).replace('src="seal.js"', `src="seal.js?v=${version('/seal.js')}"`)
     .replaceAll('__MCP_URL__', publicOrigin + publicPath + '/mcp').replaceAll('__VERSION__', appVersion).replaceAll('__RELEASED__', released)
     .replace('<!--source-->', sourceUrl ? sourceIcon(sourceUrl) : '').replace('<!--exam-->', sourceUrl ? EXAM_CHIP_HTML : '')
-    .replace('<!--glama-->', glamaFooterHtml(GLAMA_BADGE_PATH.slice(1)))
     // The site's tabs (apps/stocks-nav.mjs), the same bar every other page has.
     .replace('<!--site-bar-->', () => siteBar({ current: 'home' }))
     // The paid-pass block promises a payment path: a server without one (passes off, a local copy) never shows it.
@@ -573,13 +584,14 @@ export function createStocksWeb ({
   async function refreshAll () {
     // Not awaited: a slow GitHub must not hold the start of the site or a registry refresh.
     exam.refresh().catch(() => {})
-    glama.refresh().catch(() => {})
-    await Promise.all(Object.keys(CHAINS).flatMap((c) => [refreshRegistry(c), windows[c].refresh(), Promise.resolve(refreshImpostors(c)), Promise.resolve(refreshNames(c)), Promise.resolve(refreshDecimals(c)), Promise.resolve(history.refresh(c)), Promise.resolve(poolStore.refresh(c))]))
+    await Promise.all(Object.keys(CHAINS).flatMap((c) => [refreshRegistry(c), windows[c].refresh(), Promise.resolve(refreshImpostors(c)), Promise.resolve(refreshNames(c)), Promise.resolve(refreshDecimals(c)), Promise.resolve(history.refresh(c)), Promise.resolve(poolStore.refresh(c)), Promise.resolve(series.refresh(c))]))
     // The B20 rules of the trusted Base records, after the list they read is in. Not awaited: a slow node must not hold
     // the start of the site or the next refresh; a cycle still running is not started twice (apps/b20-reader.mjs).
     refreshB20().catch((e) => internal('b20', e, null))
     // Not awaited either: a slow file share must not hold the site; a list read recently is not read again.
     coLists.refresh().catch((e) => internal('co-issuers', e, null))
+    // The signal feed, from what was just read (apps/stocks-signals.mjs): from memory, never throws.
+    signals.refresh()
   }
 
   // ── The B20 transfer rules (docs/b20-transfers-tz.md) ────────────────────────────────────────────────────────────
@@ -597,6 +609,17 @@ export function createStocksWeb ({
     const own = top.map((p) => String(p?.pair_address || '').toLowerCase()).filter((a) => /^0x[0-9a-f]{40}$/.test(a))
     return [...new Set([...own, ...(poolBook.get('base')?.get(addr) || [])])]
   }
+  // ── The signal feed and the partner tier (apps/stocks-signals.mjs) ──────────────────────────────────────────────
+  const signals = createSignals({
+    chains: Object.keys(CHAINS), origin: publicOrigin + publicPath, history, now, log,
+    readingsOf: (c) => windows[c].get().window?.byToken || null,
+    trustedOf: (c) => freshRecords(c),
+    trustedSet: (c) => { const r = freshRecords(c); return r ? new Set(r.map((x) => x.address)) : null },
+    b20, pools: sigOpts.pools !== undefined ? sigOpts.pools : poolStore, session: usEquitySession,
+    explorers: Object.fromEntries(Object.keys(CHAINS).map((c) => [c, CHAINS[c].explorer || null])),
+    dir: sigOpts.dir !== undefined ? sigOpts.dir : (process.env.STP_SIGNALS_DIR || null), webhooks: sigOpts.webhooks || {},
+    keysDir: sigOpts.keysDir !== undefined ? sigOpts.keysDir : (process.env.STP_PARTNER_KEYS_DIR || sigOpts.dir || process.env.STP_SIGNALS_DIR || null),
+  })
   function refreshB20 () {
     const records = b20 ? freshRecords('base') : null
     return records ? b20.refresh(records, { poolsOf: b20PoolsOf }) : Promise.resolve()
@@ -1110,12 +1133,13 @@ export function createStocksWeb ({
   const proofOf = (c, r = registries.get(c)) => listProof(r?.stamp, { readAt: r?.at, stale: Boolean(r?.error), ledgerUrl: `${publicOrigin}${publicPath}/api/history/registry?chain=${c}`, listBase: `${publicOrigin}${publicPath}/api/list` })
   const sourceOf = (c) => { const r = registries.get(c); return { generated_at: new Date(now()).toISOString(), source: `${CHAINS[c].issuer} issuer registry`, registry_age_s: r?.at ? Math.round((now() - r.at) / 1000) : null } }
   /** One address on one day, from the archive (apps/stocks-archive.mjs): /api/archive/at and address_on_date. */
-  function archiveOn (chain, address, date) {
+  /** A day's anchor as the answers name it (archive-at, the series), or null. */
+  const anchorOf = (d) => {
     const dir = process.env.STP_ANCHOR_DIR || null
-    const anchorOf = (d) => {
-      const a = dir ? anchorFor(dir, d) : null
-      return a ? { day: a.day, sha256: a.sha256, manifest_url: `${publicOrigin}${publicPath}/anchors/${a.manifest}`, mirrors: a.mirrors } : null
-    }
+    const a = dir ? anchorFor(dir, d) : null
+    return a ? { day: a.day, sha256: a.sha256, manifest_url: `${publicOrigin}${publicPath}/anchors/${a.manifest}`, mirrors: a.mirrors } : null
+  }
+  function archiveOn (chain, address, date) {
     const r = archiveAt({ history, anchorOf, origin: publicOrigin + publicPath, chains: Object.keys(CHAINS), chain, address, date, now: now() })
     // The archive says what the issuer's list held that day. For an address the chain does not back now, that is no
     // verdict, and the sentence agents are told to quote says so (outside review, 25.11).
@@ -1184,6 +1208,8 @@ export function createStocksWeb ({
     if (r.busy) refund(charge, simulateUnits(p.input) - PASSPORT_UNITS)
     return r
   }
+  // check_before_buy (apps/stocks-check-before-buy.mjs): simulateOf's answer and the passport, under the caller's policy.
+  const checker = createChecker({ simulate: (a, ctx) => simulateOf(a, ctx), passport: (c, a) => passportOf(c, a, null), now, origin: publicOrigin + publicPath })
   // The tools as the MCP server lists them, for /api: one list, so the page cannot name a tool the server lacks.
   const mcpTools = toolsFor(Math.min(PUBLIC_HOURS, windowH))
   let apiHtml = null
@@ -1226,6 +1252,8 @@ export function createStocksWeb ({
     freshness: () => freshnessOf(statusNumbers(), now()),
     archiveAt: archiveOn,
     simulate: (args, ctx = {}) => simulateOf(args, { ip: ctx.ip || null, charge: ctx.charge || null, startedAt: ctx.startedAt ?? null }),
+    signals: (args) => signals.recent(args),
+    check: (args, ctx = {}) => checker.run(args, { ip: ctx.ip || null, charge: ctx.charge || null, startedAt: ctx.startedAt ?? null }),
   })
   // No `authorization` among the allowed headers: the server takes no credentials and nginx clears the header before
   // the app, so allowing it only told a browser page it could send one (pentest, 22.11).
@@ -1310,6 +1338,15 @@ export function createStocksWeb ({
   }
 
   async function limitGate (req, res, { units = 1, cors = {}, headers = {}, mcp = false, charge = null } = {}) {
+    // A partner key is charged to its own minute (apps/partner-keys.mjs), never to the address; a key this server does
+    // not hold is refused with the reason, never quietly served on the free minute.
+    const pk = signals.keys.fromRequest(req)
+    if (pk) {
+      if (pk.ok && signals.keys.charge(pk.key, units)) return false
+      const message = pk.ok ? `this key allows ${pk.key.units_per_minute} units a minute; slow down a little` : pk.error
+      send(res, pk.ok ? 429 : pk.status, mcp ? { jsonrpc: '2.0', id: null, error: { code: -32000, message } } : { error: message }, undefined, { ...headers, ...cors, 'cache-control': 'no-store', ...(pk.ok ? { 'retry-after': '5' } : {}) })
+      return true
+    }
     const ip = clientIp(req)
     if (!limited(ip, units, charge)) return false
     const key = clientKey(ip)
@@ -1352,9 +1389,11 @@ export function createStocksWeb ({
    * the same 402 as the limiter's, with the reason, and one that answers with X-PAYMENT buys the pass through the same
    * x402.purchase as limitGate, so there is one way to pay and one price. Returns true when it has answered.
    */
-  async function passGate (req, res, { cors = {}, why, extensions = null, v2Body = false }) {
+  // `spent`, when given, says a live pass has already used what this route sells per pass (the series credits): such a
+  // client is offered a new pass as one without a pass would be, and paying for it buys the route again.
+  async function passGate (req, res, { cors = {}, why, extensions = null, v2Body = false, spent = null }) {
     const key = clientKey(clientIp(req))
-    if (x402.passActive(key)) return false
+    if (x402.passActive(key) && !(spent && spent())) return false
     const noStore = { 'cache-control': 'no-store' }
     const pay = paymentOf(req)
     if (!pay) {
@@ -1384,6 +1423,35 @@ export function createStocksWeb ({
     return false
   }
   const passFails = new Map() // client key -> { since, n }: failed purchases on passGate in the current window
+
+  /** GET /api/history/series: checked whole before any payment, then a pass with credits left, then the answer. */
+  async function routeSeries (req, res, url) {
+    const cors = { 'access-control-allow-origin': '*' }
+    const noStore = { ...cors, 'cache-control': 'private, no-store' }
+    // Credits belong to a pass by its end time: a payment module that cannot say when a pass ends cannot sell them.
+    if (!x402.enabled || typeof x402.passUntil !== 'function') return send(res, 404, { error: 'the history series is sold with paid passes, which are not enabled on this server' }, undefined, cors)
+    const parsed = parseSeriesQuery(url.searchParams, { chains: Object.keys(CHAINS), now: now() })
+    if (parsed.status) return send(res, parsed.status, { error: parsed.error }, undefined, cors)
+    const pre = series.precheck(parsed)
+    if (pre.status) return send(res, pre.status, { error: pre.error }, undefined, { ...cors, ...(pre.status === 503 ? { 'retry-after': '300' } : {}) })
+    const q = { ...parsed, cost: pre.cost }
+    const key = clientKey(clientIp(req))
+    const until = () => x402.passUntil(key)
+    const why = `the history series is paid: this request takes ${q.cost} of the ${seriesBudget.perPass} series credits a pass buys`
+    if (await passGate(req, res, { cors, why, spent: () => !seriesBudget.has(key, until(), q.cost) })) return
+    if (await limitGate(req, res, { units: SERIES_UNITS, cors })) return
+    // Built before the credits are spent: an answer that fails to build costs none of them.
+    let body
+    try { body = await seriesAnswer({ store: series, history, anchorOf, query: q, now: now() }) } catch (e) {
+      log(`[series] ${String(e && e.message || e).slice(0, 300)}`)
+      return send(res, 503, { error: 'the series could not be read; no credits were spent' }, undefined, { ...noStore, 'retry-after': '60' })
+    }
+    // Two requests of one client at once may both pass the gate; only one spends the last credits.
+    if (!seriesBudget.take(key, until(), q.cost)) return send(res, 429, { error: 'this pass has no series credits left for this request; buy another pass' }, undefined, { ...noStore, 'retry-after': '1' })
+    body.credits = { cost: q.cost, left: seriesBudget.left(key, until()), per_pass: seriesBudget.perPass }
+    // Paid: never shared by a cache, at the edge or anywhere else.
+    return send(res, 200, body, undefined, noStore)
+  }
 
   async function routeMcp (req, res) {
     const startedAt = now() // simulate_buy's deadline runs from here, before the rate gate
@@ -1445,6 +1513,8 @@ export function createStocksWeb ({
     return send(res, r.status, r.body, undefined, { ...SIM_HEADERS, ...(r.headers || {}) })
   }
 
+  const routeCheck = createCheckRoute({ checker, limitGate, readJsonBody, send, clientIp, now })
+
   async function route (req, res) {
     let url
     try { url = new URL(req.url, 'http://local') } catch (_) { return send(res, 404, { error: 'not found' }) }
@@ -1463,6 +1533,11 @@ export function createStocksWeb ({
     }
     if (url.pathname === BASE_PATH + '/mcp') return routeMcp(req, res)
     if (url.pathname === BASE_PATH + '/api/simulate') return routeSimulate(req, res, url)
+    if (url.pathname === BASE_PATH + CHECK_PATH) return routeCheck(req, res, url)
+    // The signal feed and its webhooks (apps/stocks-signals.mjs): before the GET-only rule, since webhooks take POST and DELETE.
+    if (url.pathname === BASE_PATH + '/api/signals' || url.pathname.startsWith(BASE_PATH + '/api/signals/')) {
+      return signals.route(req, res, url, url.pathname.slice(BASE_PATH.length), { send, limitGate, passActive: (r) => x402.enabled && x402.passActive(clientKey(clientIp(r))) })
+    }
     if (url.pathname.startsWith(BASE_PATH + '/api/agent-test')) {
       const out = await agentTest.handle(req.method, url.pathname.slice(BASE_PATH.length), () => readJsonBody(req), clientKey(clientIp(req)))
       if (out) { const [s, b, extra = {}, raw] = out; return raw ? send(res, s, b, 'application/json; charset=utf-8', extra) : send(res, s, b, undefined, extra) }
@@ -1544,12 +1619,6 @@ export function createStocksWeb ({
     // The badge: an image other pages embed. It answers from memory, is cached at the CDN and is not rate limited per
     // address of the requester, because image proxies fetch it from a handful of addresses. It is always 200: a broken
     // image on someone else's page would read as our outage.
-    // The Glama badge from memory: the last copy that passed checkBadgeSvg, or our plain chip until one has. Its own CSP
-    // allows no script, so even opened on its own it runs nothing.
-    if (sub === GLAMA_BADGE_PATH) {
-      const svg = glama.get()
-      return send(res, 200, svg || GLAMA_FALLBACK_SVG, 'image/svg+xml; charset=utf-8', { 'cache-control': svg ? 'public, max-age=3600' : 'public, max-age=300', 'content-security-policy': GLAMA_BADGE_CSP })
-    }
     if (sub === '/badge.svg') {
       const c = url.searchParams.get('chain'), a = url.searchParams.get('address')
       const r = CHAINS[c] ? verifyOf(c, a) : { status: 'unavailable', body: { address: a } }
@@ -1712,6 +1781,10 @@ export function createStocksWeb ({
       const limit = Math.min(200, Math.max(1, Math.floor(Number(url.searchParams.get('limit')) || 200)))
       return send(res, 200, b20 ? { reader: 'on', durable: b20.durable, ...b20.events(after, limit) } : { reader: 'off', durable: false, events: [], oldest: null, last: 0 }, undefined, { 'cache-control': 'no-store' })
     }
+    // The signal feed's state, for monitoring like the payment state: counts only, no key, no URL, no unit.
+    if (sub === '/api/status/signals') {
+      return send(res, 200, signals.status(), undefined, { 'cache-control': 'no-store' })
+    }
     if (sub === '/api/status/payments') {
       return send(res, 200, paymentsStatus(), undefined, { 'cache-control': 'no-store' })
     }
@@ -1732,6 +1805,9 @@ export function createStocksWeb ({
       const until = typeof x402.passUntil === 'function' ? x402.passUntil(clientKey(clientIp(req))) : 0
       return send(res, 200, { pass: { active: true, until: until ? new Date(until).toISOString() : null, minutes: x402.passMinutes, units_per_minute: x402.passRate } }, undefined, { ...cors, 'cache-control': 'no-store' })
     }
+
+    // The paid history series (apps/stocks-series.mjs): every refusal first, then the pass and its credits.
+    if (sub === '/api/history/series') return routeSeries(req, res, url)
 
     if (await limitGate(req, res, { units: sub === '/api/passport' ? PASSPORT_UNITS : 1 })) return
 
@@ -1871,6 +1947,7 @@ export function createStocksWeb ({
       await refreshAll()
       timer = setInterval(() => { refreshAll().catch(() => {}) }, REGISTRY_TTL_MS); timer.unref()
       sweepTimer = setInterval(() => { try { agentTest.sweep() } catch (e) { log(`[agent-test] sweep: ${e.message}`) } }, 3600e3); sweepTimer.unref()
+      signals.start()
       await new Promise((resolve) => (fd != null ? server.listen({ fd }, resolve) : server.listen(port, host, resolve)))
       return server.address()
     },
@@ -1879,7 +1956,9 @@ export function createStocksWeb ({
     limiter: { limited: (ip, units, charge) => limited(ip, units, charge), refund },
     // simulate_buy's view of the site (the verdict, the list proof, the passport), for the tests of one snapshot.
     simData,
-    async stop () { clearInterval(timer); clearInterval(sweepTimer); await new Promise((resolve) => server.close(resolve)) },
+    // The signal feed, its webhooks and keys, for the tests (apps/stocks-signals.mjs).
+    signals,
+    async stop () { clearInterval(timer); clearInterval(sweepTimer); signals.stop(); await new Promise((resolve) => server.close(resolve)) },
   }
 }
 

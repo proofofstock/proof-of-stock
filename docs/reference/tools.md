@@ -1,8 +1,8 @@
 # MCP tools
 
-Eleven read-only tools on a public MCP server. None of them trades, and none signs anything for a caller: the one that
-reaches outside, [`simulate_buy`](#tool-simulate_buy), asks an aggregator and a node for a quote and a dry run, and
-returns no transaction. (The project
+Thirteen read-only tools on a public MCP server. None of them trades, and none signs anything for a caller: the two that
+reach outside, [`simulate_buy`](#tool-simulate_buy) and [`check_before_buy`](#tool-check_before_buy), which runs it,
+ask an aggregator and a node for a quote and a dry run, and return no transaction. (The project
 holds two keys, on its own host: one writes nothing but our daily anchor, see [`verify_anchor`](#tool-verify_anchor);
 the other only settles a paid pass a buyer has signed for, see [pay per call](../how-to/pay-per-call.md). No tool
 reaches either.)
@@ -21,12 +21,14 @@ curl -s https://proofofstock.com/mcp \
 - [`stock_passport`](#tool-stock_passport)
 - [`verify_stock_tokens`](#tool-verify_stock_tokens)
 - [`recent_impostors`](#tool-recent_impostors)
+- [`recent_signals`](#tool-recent_signals)
 - [`compare_venues`](#tool-compare_venues)
 - [`verify_anchor`](#tool-verify_anchor)
 - [`largest_gaps`](#tool-largest_gaps)
 - [`data_freshness`](#tool-data_freshness)
 - [`address_on_date`](#tool-address_on_date)
 - [`simulate_buy`](#tool-simulate_buy)
+- [`check_before_buy`](#tool-check_before_buy)
 
 <a id="protocol"></a>
 ## Protocol
@@ -514,6 +516,48 @@ curl -s https://proofofstock.com/mcp -H 'content-type: application/json' \
 
 50 items per answer. The list is regenerated every 6 hours, so a token deployed since then is not in it yet; check it
 with [`stock_passport`](#tool-stock_passport), whose `resembles` is computed per request.
+
+---
+
+<a id="tool-recent_signals"></a>
+## `recent_signals`
+
+What changed lately, as facts with evidence: the free view of the [signal feed](./http-api.md#route-signals). Signals
+the feed took at least an hour ago, from the last 24 hours, the newest 20, oldest first. The live feed, its cursor and
+webhooks are for partner keys over HTTP (`GET /api/signals` with `X-POS-Key`): an MCP client sends no key.
+
+```bash
+curl -s https://proofofstock.com/mcp -H 'content-type: application/json' \
+  -d '{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"recent_signals","arguments":{"chain":"base","types":["lookalike_opened","issuer_delisted"]}}}'
+```
+
+The lead sentence counts the signals by type and says the view is delayed; `structuredContent` is the HTTP route's
+answer for the free tier, with `signals[]` as described there.
+
+### Input
+
+| Name | Type | Required | Constraint |
+|---|---|---|---|
+| `chain` | string | no | `base` or `robinhood`; omit for both |
+| `types` | string[] | no | signal types (`issuer_listed`, `issuer_delisted`, `multiplier_changed`, `pause_changed`, `lookalike_opened`, `lookalike_changed`, `lookalike_closed`, `premium_above`, `premium_back`, `b20_rule_changed`, `pool_drop`, `pool_drained`, `pool_gone`) |
+| `tokens` | string[] | no | 1 to 50 token addresses; a token also matches a look-alike that copies it |
+| `since` | string | no | an ISO time: only facts at or after it |
+
+### Output
+
+The HTTP route's answer (`tier: "free"`, `delayed_s: 3600`, `window_from`, `count`, `signals[]`), with `summary`.
+
+### Errors
+
+| Kind | When |
+|---|---|
+| `isError` | an unknown signal type or an address of the wrong form in a list; `since must be an ISO time` |
+| `-32602` | an unknown argument, a list that is not a list, an argument of the wrong form |
+
+### Limits
+
+1 unit. 20 signals per answer, an hour late, from the last 24 hours. Every signal carries `evidence.url`: check it
+before acting on one. Facts, not trading signals or advice.
 
 ---
 
@@ -1050,5 +1094,72 @@ lead sentence, and a revert text that carries it is redacted. On Robinhood Chain
 10 units of the rate limit, 15 with a wallet. A quote is treated as current for 15 s, and the same question within that
 is answered from the cache (`cached: true`); a dry run is never cached. The wallet is sent to the aggregator's swap
 builder and to the node for this one answer, and is kept by us nowhere.
+
+---
+
+<a id="tool-check_before_buy"></a>
+## `check_before_buy`
+
+One call before a purchase of a tokenized stock: `allow`, `deny` or `unknown` for that exact contract and dollar
+amount, under a policy, with every rule's value, limit and evidence. It runs [`simulate_buy`](#tool-simulate_buy) for
+the same chain, token and amount (the verdict, the quote and, with a wallet, the dry run) and reads the token's
+[passport](#tool-stock_passport) from the same issuer list (the reference, the depth, the multiplier, the pool life),
+then applies the policy. Nothing is signed or sent. The same answer as
+[`GET` and `POST /api/check_before_buy`](./http-api.md#route-check-before-buy), where the rules are tabled in full;
+an agent using it: [Check before a buy](../how-to/check-before-buy.md).
+
+**No evidence, no allow.** A rule that could not be checked is `ok: null`, and one such rule among the enforced ones
+makes the decision `unknown`, never `allow`; a rule that failed makes it `deny`. The same inputs and data give the
+same answer, rule by rule, in the same order.
+
+### Input
+
+| Argument | Required | Constraint |
+|---|---|---|
+| `chain` | yes | `base` or `robinhood` |
+| `token` | yes | the contract address, `0x` + 40 hex (a ticker is not taken: [`find_stock_token`](#tool-find_stock_token) first) |
+| `usd` | yes | 1 to 1,000,000, at most 2 decimals |
+| `slippage_bps` | no | 1 to 500, default 50 |
+| `wallet` | no | the buyer's **public** address: the dry run and the issuer's transfer rules for that wallet become rules too |
+| `policy` | no | an object of the fields below; any other name, and any fixed rule's name, is refused |
+
+| Policy field | Default | Rule |
+|---|---|---|
+| `max_premium` | 0.03 | `max_premium`: the effective price of this size within that fraction of the issuer's reference, both ways |
+| `max_reference_age_s` | 3600 | `max_reference_age`: the reference updated at most that many seconds ago |
+| `min_liquidity_usd` | 50000 | `min_liquidity`: the deepest pool recorded holds at least that, at a reading at most 30 minutes old |
+| `max_price_impact` | 0.02 | `max_price_impact`: the effective price at most that fraction above the recorded pool mid |
+| `require_dry_run` | `false` | `simulated_buy` also needs a wallet and a dry run that would succeed (a fit quote is always needed) |
+| `multiplier_not_pending` | `true` | `multiplier_not_pending`: no change of the share multiplier pending |
+| `pool_not_drained_24h` | `false` | `pool_not_drained_24h`: no `drop`, `drained` or `gone` of the quoted or deepest pool in 24 h; `unknown` where pool life does not track the pool |
+| `strict` | `false` | any rule: one that holds only because its source publishes nothing (`basis` `not_reported`: Base halts; `not_applicable`: B20 on Robinhood Chain) is `unknown` instead, `reason: "no_source"` |
+
+A number field set to `null` turns its rule off (`enforced: false`, `reason: "turned_off"`). Always enforced, never in
+a policy: `issuer_listed`, `not_lookalike`, `trading_not_halted`, `transfers_allow_buyer`.
+
+### Output
+
+`structuredContent` is the HTTP answer: `summary` (the lead sentence: the decision, the issuer's symbol for a listed
+token, and the rules that decided it, by name, with their numbers), `decision`, `rules` (each
+`{ rule, ok, value, limit, evidence, basis, reason?, enforced }`, `basis` being `checked`, `not_reported` or
+`not_applicable`), `failed`, `unchecked`, `policy` and `policy_source`,
+`list_proof`, `use_instead` (for a look-alike, the listed contract), `quote` (the fit quote's source, time, tokens out,
+effective price and minimum received), `simulate_outcome`, `wallet_checked` (the wallet itself is never echoed),
+`disclaimer` and `links`.
+
+### Errors
+
+| Kind | When |
+|---|---|
+| `isError` | `the quote source is busy; try again in a few seconds`, as `simulate_buy` |
+| `-32602` | a missing or malformed argument, a key-shaped value anywhere in the arguments or the policy (refused before anything else, never echoed), or any other argument |
+
+The issuer's list unreadable, or a listing the chain does not back yet, is not an error: it is `decision: "unknown"`
+with `issuer_listed` `ok: null` and its reason, and a listing the chain contradicts is `deny`. A contract another issuer lists on the same chain (Ondo on Robinhood Chain) is `unknown`: `issuer_listed` and `not_lookalike` are `ok: null`, `reason: "other_issuer"`, with `evidence.listed_by` and that list's own `list_proof`. The check reads only the chain's own issuer's list, quote and rules, so such a contract is neither denied as unlisted nor allowed.
+
+### Limits
+
+The same as `simulate_buy`: 10 units of the rate limit, 15 with a wallet; the policy costs nothing. The wallet goes to
+the aggregator and the node through `simulate_buy` for this one answer, and is kept by us nowhere.
 
 [Not investment advice](../legal.md)
