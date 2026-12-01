@@ -25,6 +25,7 @@ import { alert, sendTelegram } from '../lib/alert.mjs'
 import { dataRoot, tokenDataset } from './data-roots.mjs'
 import { readStatus } from '../ops/pos-backup.mjs'
 import { changeText } from '../../evm/core/stocks/b20.mjs'
+import { isMajor, eventLine } from '../../evm/core/stocks/pool-life.mjs'
 
 export const THRESHOLDS = Object.freeze({
   registry_age_s: 900, // the site answers 503 for the chain past this (evm/core/stocks/verify.mjs REGISTRY_FRESH_S)
@@ -97,6 +98,8 @@ export function evaluate ({ status, siteError = null, runs = {}, prevRuns = {}, 
       const dis = (run.refused?.sources_disagree || 0) / tokens
       put(`disagree:${c}`, dis > THRESHOLDS.disagree_share, dis > THRESHOLDS.disagree_share ? `${n}: for ${run.refused.sources_disagree} of ${tokens} tokens the chain and an aggregator disagree by more than 2% on the deepest pool. One of the sources may be wrong.` : `${n}: the price sources agree again.`)
     }
+    // The life of each pool: a run row of a release before it has no pool_life, and says nothing.
+    if (run.pool_life) put(`pool-life:${c}`, Boolean(run.pool_life.error || run.pool_life.invalid), run.pool_life.error ? `${n}: the pool life was not written in the last run (${String(run.pool_life.error).slice(0, 120)}). Pool events and their alerts are missing until it is.` : run.pool_life.invalid ? `${n}: ${run.pool_life.invalid} pool event(s) failed their schema in the last run and were not written.` : `${n}: the pool life is written again.`)
     slowRuns(put, n, 'slow:' + c, run, prevRuns[c])
     mirrorChecks(put, n, c, mirrors[c], now)
     const sc = run.shape_changes || {}
@@ -335,6 +338,91 @@ export async function sendB20Events ({ fetchEvents, file, send = (text) => sendT
   }
   checks.push(stateCheck(false, 'The B20 alert cursor file is readable and written again.'))
   return { sent, checks }
+}
+
+// ---------------------------------------------------------------------------------------------------------------- pools
+// The life of each pool (evm/core/stocks/pool-life.mjs): the recorder appends events to each chain's
+// <root>/stock-peg/history/pools-<day>.jsonl; the big ones (isMajor: the token's deepest pool, or one that once held
+// MAJOR_PEAK_USD) are told to the owner here, read with a cursor per chain { day, line } kept beside the alert state.
+// A chain with no cursor yet starts at the end of what is written: the first run of the archive is the pools already
+// live, and nothing in it is news.
+/** Where health-check keeps its pool cursor: STP_POOLS_SENT, else beside the alert state. */
+export const poolsSentFile = (env = process.env) => env.STP_POOLS_SENT || path.join(path.dirname(env.STP_ALERT_STATE || '/var/lib/stp-alerts/state.json'), 'pools-sent.json')
+/** At most this many event lines in one message; the rest are counted, with where to read them. */
+export const POOL_BATCH_LINES = 15
+const POOL_FILE = /^pools-(\d{4}-\d{2}-\d{2})\.jsonl$/
+
+/**
+ * Known limit: a row appended to a day file older than the cursor's day (the host clock stepping back across midnight)
+ * is not read. The recorder names its files by its own clock and never writes an older day on purpose.
+ * The events after a cursor, and the new end. Lines are counted as written (a torn line is a line, skipped when parsed),
+ * so a position stays the same however often it is read. A last line with no newline yet is left for the next run. An
+ * unreadable directory throws; a missing one is no events.
+ */
+export function poolEventsAfter (root, cursor = null) {
+  const dir = path.join(root, 'stock-peg', 'history')
+  let names
+  try { names = fs.readdirSync(dir) } catch (e) { if (e && e.code === 'ENOENT') return { events: [], end: cursor }; throw e }
+  const days = names.map((f) => f.match(POOL_FILE)).filter(Boolean).map((m) => m[1]).sort()
+  const events = []
+  let end = cursor
+  for (const d of days) {
+    if (cursor && d < cursor.day) continue
+    const raw = fs.readFileSync(path.join(dir, `pools-${d}.jsonl`), 'utf8')
+    const lines = raw.split('\n')
+    lines.pop() // after the last newline: '' when the file ends with one, else a line still being written
+    const from = cursor && d === cursor.day ? cursor.line : 0
+    for (let i = from; i < lines.length; i++) { try { events.push(JSON.parse(lines[i])) } catch (_) { /* torn */ } }
+    end = { day: d, line: Math.max(from, lines.length) }
+  }
+  return { events, end }
+}
+
+/** The message for one run's major events, all chains together; null when there are none. */
+export function poolMessage (byChain) {
+  const lines = [], more = []
+  for (const [c, evs] of Object.entries(byChain)) {
+    for (const e of evs.filter(isMajor)) { if (lines.length < POOL_BATCH_LINES) lines.push(eventLine(e, CHAIN_NAME[c] || c)); else more.push(c) }
+  }
+  if (!lines.length) return null
+  const tail = more.length ? `\n...and ${more.length} more (${[...new Set(more)].map((c) => '/api/history/pools?chain=' + c).join(', ')}).` : ''
+  return 'Proof of Stock: pools changed (a depth fact, not a verdict):\n' + lines.join('\n') + tail
+}
+
+/**
+ * Read each chain's new pool events, tell the major ones in one message, move the cursors. A message Telegram does not
+ * take leaves the cursors where they were, so it is tried again next run (at-least-once). A cursor file that cannot be
+ * read stops this and is a health alert; one that cannot be written too.
+ * @returns {Promise<{ told: number, checks: object[] }>}
+ */
+export async function sendPoolEvents ({ roots, file = poolsSentFile(), send = (text) => sendTelegram(text, { env: process.env }), write = writeB20State }) {
+  const check = (key, bad, text) => ({ key, bad, text })
+  let state = {}
+  try { state = JSON.parse(fs.readFileSync(file, 'utf8')) } catch (e) {
+    if (!(e && e.code === 'ENOENT')) return { told: 0, checks: [check('pools:state', true, 'The pool alert cursor file cannot be read, so pool changes are not being told. Fix or remove it (removing it starts again from the end, telling nothing old).')] }
+  }
+  if (!state || typeof state !== 'object' || Array.isArray(state)) return { told: 0, checks: [check('pools:state', true, 'The pool alert cursor file holds no cursor, so pool changes are not being told. Fix or remove it.')] }
+  const checks = [], byChain = {}, next = { ...state }
+  for (const [c, root] of Object.entries(roots)) {
+    const cur = state[c] && typeof state[c].day === 'string' && Number.isInteger(state[c].line) && state[c].line >= 0 ? state[c] : null
+    let r
+    try { r = poolEventsAfter(root, cur) } catch (e) { checks.push(check(`pools:${c}:read`, true, `${CHAIN_NAME[c] || c}: the pool events cannot be read (${(e && e.code) || e}).`)); continue }
+    checks.push(check(`pools:${c}:read`, false, `${CHAIN_NAME[c] || c}: the pool events are read again.`))
+    if (cur) byChain[c] = r.events
+    if (r.end) next[c] = r.end
+  }
+  const text = poolMessage(byChain)
+  let told = 0
+  if (text) {
+    const res = await send(text)
+    if (!res || !res.ok) return { told: 0, checks } // the cursors stay: the next run tries again
+    told = Math.min(POOL_BATCH_LINES, Object.values(byChain).flat().filter(isMajor).length) // the rest were counted, with a link
+  }
+  if (JSON.stringify(next) !== JSON.stringify(state)) {
+    const ok = write(file, next)
+    checks.push(check('pools:state', !ok, ok ? 'The pool alert cursor file is written again.' : 'The pool alert cursor file cannot be written; the last pool message may be sent again.'))
+  }
+  return { told, checks }
 }
 
 export const TOKEN_STREAM_MAX_AGE_S = 8 * 3600
@@ -712,6 +800,10 @@ if (isEntryPoint(import.meta.url)) {
   const b20 = await sendB20Events({ file: b20SentFile(), fetchEvents: async (after) => { const r = await fetch(site + '/api/status/b20/events?after=' + after, { signal: AbortSignal.timeout(10_000) }); if (!r.ok) throw new Error('b20 events'); return r.json() } })
   for (const id of b20.sent) sent.push(['b20:' + id, 'sent'])
   for (const ch of b20.checks) sent.push([ch.key, await alert({ key: ch.key, text: ch.text, ok: !ch.bad })])
+  // The life of each pool: its major events since our cursor, in one message.
+  const pools = await sendPoolEvents({ roots })
+  if (pools.told) sent.push(['pools', 'sent'])
+  for (const ch of pools.checks) sent.push([ch.key, await alert({ key: ch.key, text: ch.text, ok: !ch.bad })])
   // The restart counts are kept only once their alerts are out, and an unreadable count keeps the last known one.
   writeSmall(restartsFile, { ...prevCounts, ...Object.fromEntries(Object.entries(counts).filter(([, n]) => Number.isInteger(n))) })
   const bad = checks.filter((c) => c.bad).map((c) => c.key)

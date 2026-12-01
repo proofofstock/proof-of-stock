@@ -45,6 +45,7 @@ import { GECKO_PACE_MS, GECKO_BUDGET, readTopups, writeTopups, schedule, startLa
 import { prepareOnchain, readTokenOnchain, mergeOnchain, learn, evidenceOf, saveOnchain, ONCHAIN } from './onchain-pools.mjs'
 import { snapshotOf, openRawStore } from './raw-store.mjs'
 import { recordRegistry } from '../../evm/core/stocks/history.mjs'
+import { poolsOf, recordPools } from '../../evm/core/stocks/pool-life.mjs'
 import { shapeOf, mergeShapes, shapeChanges, OPTIONAL_PATHS } from '../../evm/core/stocks/shape.mjs'
 
 // Which issuer publishes for which chain, and that chain's DexScreener and GeckoTerminal names. The chain id comes from
@@ -194,6 +195,8 @@ export async function runStockPeg ({ chain, root, fetchImpl = fetch, now = () =>
     // Private copies of the aggregators' answers (scripts/stocks/raw-store.mjs): off unless STP_RAW_SNAPSHOTS=1.
     raw = openRawStore({ chain, env, now, log })
     lane = startLane({ fetchImpl, network: C.gecko, addresses: lanePlan, paceMs: geckoPaceMs, stopAt: deadline != null ? deadline - SUPPLEMENT_STOP_MS : null, now })
+    // Each token's pools at every depth, for the life of each pool (evm/core/stocks/pool-life.mjs), folded in after the loop.
+    const poolReadings = []
     for (const rec of wanted) {
       if (deadline != null && now() >= deadline) { run.aborted = `time budget: stopped before token ${run.rows_written + run.rows_invalid + 1} of ${wanted.length}`; break }
       // DexScreener allows 300 requests a minute for token-pairs; a start every paceMs (250 ms: 240 a minute) keeps to 80% of
@@ -243,6 +246,13 @@ export async function runStockPeg ({ chain, root, fetchImpl = fetch, now = () =>
       const reading = pegReading(rec.address, rec.reference, pairs, { referenceAssets: C.referenceAssets })
       // Capped is DexScreener's cap, cleared only by GeckoTerminal showing the end of the list.
       reading.pools.capped = stillCapped != null ? stillCapped : dsCapped
+      // Complete: every source this run counts on answered, and no list was cut at its cap. Only then does a pool missing
+      // from it count toward "gone"; a pool only the chain knows of is missing whenever the chain was not read.
+      // Guarded here too: the readings of the tokens after this one never depend on pool life (outside review, 01.12).
+      try {
+        poolReadings.push({ token: rec.address, symbol: rec.symbol ?? null, pools: Array.isArray(pairs) ? poolsOf(rec.address, pairs, C.referenceAssets, { tokenPriced: Number(rec.reference?.price_usd) > 0 }) : null,
+          complete: Array.isArray(pairs) && !pairError && !reading.pools.capped && Boolean(chainState.ok && chainP) && !onchainError })
+      } catch (e) { log('[stock-peg] pool life skipped ' + rec.address + ': ' + String(e && e.message || e).slice(0, 200)) }
       // When the full list was last completed from GeckoTerminal: this run, an earlier one, or never (null).
       reading.pools.topped_up_at = toppedAt
       // A bid/ask reference is aged from when it last changed (see unchangedSince); a NAV carries its own update time.
@@ -268,6 +278,14 @@ export async function runStockPeg ({ chain, root, fetchImpl = fetch, now = () =>
         if (row.premium_refused) run.refused[row.premium_refused] = (run.refused[row.premium_refused] || 0) + 1
       }
     }
+    // The life of each pool. A failure here never costs the readings above, but it fails the unit (as the registry
+    // snapshot does), so the health check sees it.
+    try {
+      const pl = recordPools({ root, readings: poolReadings, chainId: C.chainId, at: now(), validate: validateV2, log })
+      run.pool_life = { written: pl.written, invalid: pl.invalid, tracked: pl.tracked }
+      if (pl.written || pl.invalid) log('[stock-peg] pool life ' + JSON.stringify({ chain, ...pl }))
+      if (pl.invalid) onHistoryError()
+    } catch (e) { run.pool_life = { error: String(e && e.message || e).slice(0, 300) }; log('[stock-peg] ALARM pool life not written: ' + (e && e.message || e)); onHistoryError() }
   }
   } catch (e) {
     // The run row is written whatever happens, so a run that died midway is never mistaken for one that never ran.

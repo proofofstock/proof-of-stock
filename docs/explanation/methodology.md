@@ -89,6 +89,43 @@ by more than **2%**, the premium is refused as `sources_disagree`; the chain's p
 The RPC can be replaced by setting `STP_RPC_BASE` or `STP_RPC_ROBINHOOD` (a keyed provider). The run row then says
 `onchain.rpc: "custom"`; the URL is never written, and the evidence always names the public RPC.
 
+<a id="pool-life"></a>
+## The life of each pool
+
+A reading keeps the five deepest pools that can price the token. A pool that leaves those five may have been emptied,
+or others may have grown past it, and the rows cannot say which. So each run also hands every pool it saw, at any depth,
+to `evm/core/stocks/pool-life.mjs`, which keeps one record per pool (`<root>/stock-peg/pool-life.json`) and appends an
+event when the pool's life changes (`<root>/stock-peg/history/pools-<day>.jsonl`, append-only).
+
+| Event | Rule |
+|---|---|
+| `born` | the first reading with at least $10,000 in the pool, the depth a pool needs to price a token. It is when we first saw it at that depth, not when it was deployed. On a chain's first run nothing before is known, so what is already deep is written with `source: "already_live"`, never as a birth we watched |
+| `drop` | the depth is half or less of the highest reading in the hour before, and still is in the next reading. At most one per pool in 6 hours: a pool bleeding out over many runs is one story |
+| `drained` | the depth falls below $10,000, and still is in the next reading |
+| `revived` | back at $10,000 or more after `drained` or `gone` |
+| `gone` | absent from 4 complete readings in a row, an hour |
+
+**Doubt writes nothing.** A reading counts toward `gone` only when it is complete: DexScreener answered without error,
+its list was not cut at its cap of 30, and the chain was read for the token (a pool only the factories know of is
+missing whenever the chain is not read). A token not read in a run is not touched at all.
+
+**A fall must hold for two readings.** Over the recorded history most halvings of the deepest pools on Base were back
+in the very next reading: one venue's pools flicker. A flicker is not a drain, so a drop or a drain is written when the
+next reading on the same basis still shows it, 15 minutes later, with the depth from before the fall.
+
+**A depth is compared only on the same basis.** The same pool is valued from the chain with both sides, from the chain
+with the dollar side only (when the issuer gives no price the stock side is not counted), or by an aggregator. A switch
+between them moves the number with no money moving, so neither a drop nor a drain is decided across one.
+
+**The depth is the reading's**: the same `liquidity_usd` the passport shows (the chain's where it reads the pool, the
+aggregator's for Uniswap v4), not a second opinion. An event carries the depth before and after, the pool's peak and
+when it was, and whether it was the token's deepest pool in the reading before.
+
+The owner hears about the big ones in Telegram, from the health check (`scripts/stocks/health-check.mjs`): a `drop`
+of the token's deepest pool, and a `drained` or `gone` of the deepest pool or of one that once held $50,000 (the
+passport's thin line). A drop of a side pool is kept and served, not told. The
+first run of the alerts starts at the end of what is written: the pools already live are not news.
+
 ## Evidence for each price
 
 Every reading says what its DEX price rests on, in `price_evidence`. It covers **the DEX leg only**. The issuer's
@@ -124,6 +161,7 @@ data (`scripts/stocks/raw-store.mjs`).
 | The site rereads both registries | every 5 minutes | `REGISTRY_TTL_MS` in `apps/stocks-web.mjs` |
 | The site rereads the recorded readings, the impostor list and the names file | every 5 minutes, with the registries | `refreshAll()` in `apps/stocks-web.mjs` |
 | The recorder takes a reading of every token | every 15 minutes, at minutes 07, 22, 37 and 52, with up to 30 s of random delay | `deployment/systemd/stp-peg.timer` |
+| The life of each pool is updated | with every recorder run, from the same reading | `scripts/stocks/stock-peg.mjs`, `evm/core/stocks/pool-life.mjs` |
 | The impostor list is rebuilt | every 6 hours, at 23 minutes past 00, 06, 12 and 18 (host time), and 5 minutes after boot | `deployment/systemd/stp-impostors.timer` |
 
 One recorder run reads Base first, then Robinhood, one token at a time with a pause between tokens. So the readings

@@ -136,6 +136,10 @@ function addressOut (e, explorer) {
 //   scrape the page; each row also carries its machine fields as data-* and <time datetime>.
 export const CASES_SHOWN = 10
 export const REGISTRY_SHOWN = 5
+/** The life of each pool (apps/stocks-pools.mjs): the newest drops, drains and disappearances shown; the rest is JSON. */
+export const POOLS_SHOWN = 5
+const POOL_SHOWN_EVENTS = ['drop', 'drained', 'gone']
+const usdShort = (v) => (v == null ? '?' : v >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `$${Math.round(v / 1e3)}k` : `$${Math.round(v)}`)
 
 /** The /history summary for code: per chain, counts and where the full lists are. GET /api/history. */
 export function historyIndex ({ store, chains, now }) {
@@ -159,7 +163,7 @@ export function historyIndex ({ store, chains, now }) {
 const when = (iso, n) => `<time class="hs-date" datetime="${esc(iso)}">${esc(String(iso).slice(0, n).replace('T', ' '))}</time>`
 
 /** The /history page for people: one chain at a time, a summary, the newest cases and registry snapshots. */
-export function historyPage ({ store, chains, now, version, assets, explorers = {}, chain = null, showAll = false, origin = '' }) {
+export function historyPage ({ store, chains, now, version, assets, explorers = {}, chain = null, showAll = false, origin = '', pools = null }) {
   const c = chains.includes(chain) ? chain : chains[0]
   const [chainName, issuer] = CHAIN[c] || [c, c]
   const cs = store.cases(c, { limit: BULK_MAX })
@@ -181,20 +185,32 @@ export function historyPage ({ store, chains, now, version, assets, explorers = 
   const more = !showAll && inWindow > shownCases.length
     ? `<p class="hs-more"><a href="${self({ all: true })}">Show all ${esc(Math.min(inWindow, BULK_MAX))} of the last ${BULK_WINDOW_DAYS} days</a>${inWindow > BULK_MAX ? ` (the newest ${BULK_MAX} of ${esc(inWindow)})` : ''} · JSON: <a href="api/history/cases?chain=${esc(c)}">/api/history/cases?chain=${esc(c)}</a></p>`
     : showAll ? `<p class="hs-more"><a href="${self({ all: false })}">Show the newest ${CASES_SHOWN}</a> · JSON: <a href="api/history/cases?chain=${esc(c)}">/api/history/cases?chain=${esc(c)}</a></p>` : ''
+  // The life of each pool, when the site hands its store in: the newest drops, drains and disappearances on this chain.
+  // A depth fact, not a verdict; births (most of them pools already deep when tracking began) are left to the JSON.
+  let poolPart = ''
+  if (pools) {
+    const pl = pools.list(c, { limit: BULK_MAX })
+    const shown = pl.events.filter((e) => POOL_SHOWN_EVENTS.includes(e.event)).slice(0, POOLS_SHOWN)
+    const word = { drop: 'lost half', drained: 'drained', gone: 'gone' }
+    const rows = shown.map((e) => `<li class="hs-row pool" data-event="${esc(e.event)}" data-token="${esc(e.token)}" data-pool="${esc(e.pool)}" data-before-usd="${esc(e.before_usd ?? '')}" data-after-usd="${esc(e.after_usd ?? '')}" data-peak-usd="${esc(e.peak_usd ?? '')}">${when(e.at, 16)}<span class="hs-ev ${esc(e.event)}">${esc(word[e.event] || e.event)}</span><span class="hs-what"><a href="./?chain=${esc(c)}&amp;address=${esc(e.token)}">${esc(e.symbol || '?')}</a> ${e.token_deepest ? 'deepest pool' : 'a pool'} (${esc(e.dex_id || 'dex')} <code title="${esc(e.pool)}">${esc(short(e.pool))}</code>) ${e.event === 'gone' ? `last ${esc(usdShort(e.before_usd))}` : `${esc(usdShort(e.before_usd))} &rarr; ${esc(usdShort(e.after_usd))}`} &middot; peak ${esc(usdShort(e.peak_usd))}</span></li>`).join('')
+    poolPart = `<h3>Pool life, newest first</h3><ul class="hs-list">${rows || `<li class="hs-empty">No pool lost half its depth, drained or vanished in the last ${BULK_WINDOW_DAYS} days${pl.tracking_started_at ? ` (tracked since ${esc(String(pl.tracking_started_at).slice(0, 10))})` : ''}.</li>`}</ul><p class="hs-more">${esc(pl.tracked)} pools tracked · a depth fact, not a verdict · JSON: <a href="api/history/pools?chain=${esc(c)}">/api/history/pools?chain=${esc(c)}</a></p>`
+  }
   const section = `<section class="hs-chain" data-chain="${esc(c)}"><h2>${esc(chainName)} <span class="hs-issuer">· ${esc(issuer)} registry</span></h2>
   <div class="hs-stats"><div><b>${esc(cs.counts.open)}</b><span>open cases</span></div><div><b>${esc(inWindow)}</b><span>case events, last ${BULK_WINDOW_DAYS} days</span></div><div><b>${esc(cs.counts.listed)}</b><span>later listed by ${esc(issuer)}</span></div><div><b>${esc(reg.count)}</b><span>registry snapshot${reg.count === 1 ? '' : 's'}${cs.archive_started_at ? ` since ${esc(cs.archive_started_at.slice(0, 10))}` : ''}</span></div></div>
   <h3>Look-alike cases, newest first${showAll ? '' : inWindow > CASES_SHOWN ? `: ${CASES_SHOWN} of ${esc(inWindow)}` : ''}</h3><ul class="hs-list">${evRows || `<li class="hs-empty">No new case in the last ${BULK_WINDOW_DAYS} days. The open cases counted above were first seen earlier. The impostor list is archived every 6 hours.</li>`}</ul>${more}
   <h3>Registry snapshots${reg.count > REGISTRY_SHOWN ? `, the newest ${REGISTRY_SHOWN} of ${esc(reg.count)}` : ''}</h3><ul class="hs-list">${regRows || '<li class="hs-empty">No snapshot recorded yet.</li>'}</ul>${reg.count > REGISTRY_SHOWN ? `<p class="hs-more">Every snapshot: <a href="api/history/registry?chain=${esc(c)}">/api/history/registry?chain=${esc(c)}</a>; add <code>&amp;date=YYYY-MM-DD</code> for the full list in force that day.</p>` : ''}
+  ${poolPart}
 </section>`
   const machine = `<section class="hs-api" aria-label="For code"><h3>For code</h3><ul>
   <li><a href="api/history">/api/history</a> · counts and links for every chain</li>
   <li><a href="api/history/cases?chain=${esc(c)}">/api/history/cases?chain=${esc(c)}</a> · case events of the last ${BULK_WINDOW_DAYS} days, newest first, at most ${BULK_MAX}; <code>&amp;event=opened|kind_changed|listed|gone</code>, <code>&amp;since=ISO</code></li>
   <li><a href="api/history/registry?chain=${esc(c)}">/api/history/registry?chain=${esc(c)}</a> · every snapshot; <code>&amp;date=YYYY-MM-DD</code> for the list in force that day</li>
+  ${pools ? `<li><a href="api/history/pools?chain=${esc(c)}">/api/history/pools?chain=${esc(c)}</a> · pool life events of the last ${BULK_WINDOW_DAYS} days; <code>&amp;event=born|drop|drained|revived|gone</code>, <code>&amp;token=0x...</code> for one token's pools</li>` : ''}
   <li>One address, its whole case: <a href="docs/reference/http-api.md#route-verify">/verify</a> or its passport. ${esc(FULL_ARCHIVE)}.</li></ul></section>`
-  const ld = JSON.stringify({ '@context': 'https://schema.org', '@type': 'Dataset', name: 'Proof of Stock history', description: 'Append-only archive of issuer registry snapshots and look-alike token cases, per chain.',
+  const ld = JSON.stringify({ '@context': 'https://schema.org', '@type': 'Dataset', name: 'Proof of Stock history', description: `Append-only archive of issuer registry snapshots and look-alike token cases${pools ? ', and the life of each pool a listed token trades in' : ''}, per chain.`,
     isAccessibleForFree: true, distribution: [
       { '@type': 'DataDownload', encodingFormat: 'application/json', contentUrl: `${origin}/api/history` },
-      ...chains.flatMap((x) => [{ '@type': 'DataDownload', encodingFormat: 'application/json', contentUrl: `${origin}/api/history/cases?chain=${x}` }, { '@type': 'DataDownload', encodingFormat: 'application/json', contentUrl: `${origin}/api/history/registry?chain=${x}` }])] }).replace(/</g, '\\u003c')
+      ...chains.flatMap((x) => [{ '@type': 'DataDownload', encodingFormat: 'application/json', contentUrl: `${origin}/api/history/cases?chain=${x}` }, { '@type': 'DataDownload', encodingFormat: 'application/json', contentUrl: `${origin}/api/history/registry?chain=${x}` }, ...(pools ? [{ '@type': 'DataDownload', encodingFormat: 'application/json', contentUrl: `${origin}/api/history/pools?chain=${x}` }] : [])])] }).replace(/</g, '\\u003c')
   return `<!doctype html>
 <html lang="en">
 <head>

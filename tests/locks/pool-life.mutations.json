@@ -1,0 +1,94 @@
+{
+  "_finding": "The life of each pool (owner, 01.12.2026): a pool is born at the pricing depth, a drop is half the hour's highest, drained is below the pricing depth, gone needs complete readings in a row, and a torn state is never read as empty (it would make every pool born again). A drop or drain must hold for two readings: a flicker is not a drain.",
+  "target": "evm/core/stocks/pool-life.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/pool-life.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a shallow pool is tracked",
+      "find": "if (usd < TRACK_FROM_USD) continue // never deep: not tracked",
+      "replace": "if (usd < 0) continue",
+      "expect": "FAIL a pool below the tracking depth is not tracked"
+    },
+    {
+      "name": "the first archive run is a birth we watched",
+      "find": "source: event === 'born' && firstArchive ? 'already_live' : 'observed'",
+      "replace": "source: 'observed'",
+      "expect": "FAIL on the first archive run it is already_live"
+    },
+    {
+      "name": "drops repeat every run",
+      "find": "const dropFree = !r.last_drop_at || at - Date.parse(r.last_drop_at) >= DROP_REPEAT_MS",
+      "replace": "const dropFree = true",
+      "expect": "FAIL a second within 6 hours is not"
+    },
+    {
+      "name": "a single reading is enough",
+      "find": "export const CONFIRM_READINGS = 2\n",
+      "replace": "export const CONFIRM_READINGS = 1\n",
+      "expect": "FAIL a flicker (back in the next reading) is not a drop"
+    },
+    {
+      "name": "a fall from more than an hour ago counts as a drop",
+      "find": "const windowMax = r.recent.filter(([t]) => at - t <= DROP_WINDOW_MS)",
+      "replace": "const windowMax = r.recent.filter(() => true)",
+      "expect": "FAIL a fall from a reading more than an hour old is not a drop"
+    },
+    {
+      "name": "a change of basis is compared like any reading",
+      "find": "    const sameBasis = (p.basis ?? null) === (r.last_basis ?? null)\n",
+      "replace": "    const sameBasis = true\n",
+      "expect": "FAIL halving when the issuer price went missing is not a drop"
+    },
+    {
+      "name": "an incomplete reading counts toward gone",
+      "find": "if (reading.complete) {",
+      "replace": "if (true) {",
+      "expect": "FAIL incomplete readings never make it gone"
+    },
+    {
+      "name": "gone after one miss",
+      "find": "if (r.missing_runs >= GONE_AFTER_RUNS)",
+      "replace": "if (r.missing_runs >= 1)",
+      "expect": "FAIL one short is not gone"
+    },
+    {
+      "name": "gone is written again and again",
+      "find": "if (seen.has(pool) || r.state === 'gone') continue",
+      "replace": "if (seen.has(pool)) continue",
+      "expect": "FAIL gone is written once"
+    },
+    {
+      "name": "deepest is decided at the confirming reading",
+      "find": "ev('drained', p.pool, r, from, usd, { token_deepest: pend ? pend.deepest : p.pool === prevDeepest })",
+      "replace": "ev('drained', p.pool, r, from, usd, { token_deepest: p.pool === prevDeepest })",
+      "expect": "FAIL P1 drained as the deepest"
+    },
+    {
+      "name": "a torn state reads as empty",
+      "find": "  const s = JSON.parse(text)\n",
+      "replace": "  let s; try { s = JSON.parse(text) } catch (_) { return null }\n",
+      "expect": "FAIL a torn state throws instead of reading as empty"
+    },
+    {
+      "name": "a side pool is major",
+      "find": "(e.token_deepest === true || num(e.peak_usd) >= MAJOR_PEAK_USD)",
+      "replace": "true",
+      "expect": "FAIL a small side pool is not major"
+    },
+    {
+      "name": "a drop of a side pool is told",
+      "find": "(e.event === 'drop' ? e.token_deepest === true",
+      "replace": "(e.event === 'drop' ? true",
+      "expect": "FAIL a drop of a side pool is not, even one that held 50000"
+    },
+    {
+      "name": "a listed pool without a depth counts as missing",
+      "find": "    if (usd == null) { if (r) r.missing_runs = 0; continue }\n",
+      "replace": "    if (usd == null) { seen.delete(p.pool); continue }\n",
+      "expect": "FAIL a pool listed without a depth for many complete readings is not gone, nor drained"
+    }
+  ]
+}

@@ -182,7 +182,26 @@
             "deepest_pool_usd": { "type": ["number", "null"], "minimum": 0 },
             "thin": { "type": "boolean" },
             "thin_below_usd": { "type": "number", "minimum": 0 },
-            "basis": { "type": "string" }
+            "basis": { "type": "string" },
+            "deepest_pool_life": {
+              "description": "the life of the deepest pool (evm/core/stocks/pool-life.mjs); null when the recorder tracks no live pool of the token",
+              "type": ["object", "null"],
+              "required": ["pool", "dex_id", "state", "born_at", "born_source", "peak_usd", "peak_at", "last_usd", "last_at", "last_event"],
+              "additionalProperties": false,
+              "properties": {
+                "pool": { "type": "string" },
+                "dex_id": { "$ref": "#/definitions/string_or_null" },
+                "state": { "enum": ["alive", "drained", "gone"] },
+                "born_at": { "$ref": "#/definitions/iso_time" },
+                "born_source": { "enum": ["observed", "already_live"] },
+                "peak_usd": { "type": "number", "minimum": 0 },
+                "peak_at": { "$ref": "#/definitions/iso_time" },
+                "last_usd": { "type": "number", "minimum": 0 },
+                "last_at": { "$ref": "#/definitions/iso_time" },
+                "last_event": { "type": ["object", "null"], "required": ["event", "at"], "additionalProperties": false, "properties": { "event": { "enum": ["born", "drop", "drained", "revived", "gone"] }, "at": { "$ref": "#/definitions/iso_time" } } }
+              }
+            },
+            "pool_events_24h": { "type": "array", "description": "the token's drop, drained and gone pool events of the last 24 hours (/api/history/pools), newest last", "items": { "type": "object", "required": ["event", "at", "pool"], "properties": { "event": { "enum": ["drop", "drained", "gone"] } } } }
           }
         },
         "transfers": { "$ref": "#/definitions/transfers" }

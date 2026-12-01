@@ -15,7 +15,8 @@ function compile (file) {
   return ajv.compile(copy)
 }
 const VALIDATORS = { 'stock-peg': compile('stock-peg.schema.json'), 'stock-peg-run': compile('stock-peg-run.schema.json'),
-  'stock-case': compile('stock-case.schema.json'), 'stock-registry-snapshot': compile('stock-registry-snapshot.schema.json') }
+  'stock-case': compile('stock-case.schema.json'), 'stock-registry-snapshot': compile('stock-registry-snapshot.schema.json'),
+  'stock-pool-event': compile('stock-pool-event.schema.json') }
 export const V2_SCHEMA_KINDS = Object.keys(VALIDATORS)
 /** @returns {{ valid: boolean, errors: Array }} */
 export function validateV2 (kind, row) {

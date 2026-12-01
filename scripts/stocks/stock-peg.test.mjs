@@ -72,6 +72,14 @@ console.log('a Base run')
   check('a failed pair read is recorded on the row', b.pools.seen === null && /socket hang up/.test(b.pools.error))
   check('one manifest row, valid, complete', runs.length === 1 && validateV2('stock-peg-run', runs[0]).valid && runs[0].registry.complete === true)
   check('the manifest counts the refusals and the read errors', runs[0].refused.no_reference === 1 && runs[0].pair_read_errors === 1 && runs[0].rows_written === 2)
+  {
+    // The life of each pool (evm/core/stocks/pool-life.mjs): the first run of a chain finds A's pool already deep.
+    const ev = lines(path.join(root, 'stock-peg', 'history', 'pools-2026-11-08.jsonl'))
+    check('pool life: A\'s pool is tracked, already_live on the first run; B, unread, has none', ev.length === 1 && ev[0].event === 'born' && ev[0].source === 'already_live' && ev[0].token_address === A && ev[0].symbol === 'NVDAc' && validateV2('stock-pool-event', ev[0]).valid, JSON.stringify(ev))
+    check('...and the run row counts it', runs[0].pool_life?.tracked === 1 && runs[0].pool_life.written === 1, JSON.stringify(runs[0].pool_life))
+    const st = JSON.parse(fs.readFileSync(path.join(root, 'stock-peg', 'pool-life.json'), 'utf8'))
+    check('...a run that could not reach the chain is not complete: a miss would not count toward gone', st.tokens[A] && Object.values(st.tokens[A])[0].missing_runs === 0)
+  }
   // 12.11: a Robinhood run reached its deadline. The run row now says how long it took, what it was given, and where
   // the time went, per source (TZ recorder speed 4.1).
   const t = runs[0].timing

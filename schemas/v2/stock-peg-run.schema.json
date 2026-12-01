@@ -30,6 +30,11 @@
     "supplemented": { "type": "integer", "minimum": 0, "description": "tokens whose pools were completed from GeckoTerminal" },
     "supplement_errors": { "type": "integer", "minimum": 0, "description": "GeckoTerminal reads that failed; those rows keep the DexScreener pools" },
     "supplement_skipped": { "type": "integer", "minimum": 0, "description": "full lists not topped up from GeckoTerminal because the run was near its deadline; those rows keep the DexScreener pools" },
+    "pool_life": {
+      "description": "the life of each pool (evm/core/stocks/pool-life.mjs): events written, refused by their schema, pools tracked; or why it was not written",
+      "type": "object", "additionalProperties": false,
+      "properties": { "written": { "type": "integer", "minimum": 0 }, "invalid": { "type": "integer", "minimum": 0 }, "tracked": { "type": "integer", "minimum": 0 }, "error": { "type": "string" } }
+    },
     "shape_changes": {
       "type": "object",
       "description": "what changed in a third party's answer format since the last run (evm/core/stocks/shape.mjs), per source; empty when nothing did. Absent from runs before 12.11",

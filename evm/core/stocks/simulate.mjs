@@ -443,6 +443,10 @@ export function leadOf (a) {
   if (tr && tr.state === 'restricted') parts.push(`The issuer's B20 rules on ${C.name} restrict this token's transfers (${tr.reason}, read ${ageWords(tr.age_s)}).`)
   else if (tr && tr.state === 'unknown') parts.push(`The token's on-chain transfer rules could not be read (${tr.reason}).`)
   if (ctx.liquidity?.thin) parts.push(`The deepest pool we recorded is thin (${ctx.liquidity.deepest_pool_usd == null ? 'no depth read' : 'about ' + usd0(ctx.liquidity.deepest_pool_usd)}, below the ${usd0(ctx.liquidity.thin_below_usd)} we call thin), so the size moves the price.`)
+  // The life of the token's pools (evm/core/stocks/pool-life.mjs): a pool that drained, halved or vanished in the last
+  // 24 hours is said, newest first, at most two; the depth above is after it.
+  const pe = Array.isArray(ctx.liquidity?.pool_events_24h) ? ctx.liquidity.pool_events_24h.slice().reverse() : []
+  if (pe.length) parts.push(`In the last 24 hours ${pe.slice(0, 2).map((e) => `${e.token_deepest ? 'its deepest pool' : 'a pool'} ${e.event === 'gone' ? 'vanished' : e.event === 'drained' ? 'drained' : 'lost half its depth'} (${e.before_usd == null ? '?' : usd0(e.before_usd)}${e.after_usd == null ? '' : ' to ' + usd0(e.after_usd)}, at ${String(e.at).slice(11, 16)} UTC ${String(e.at).slice(0, 10)})`).join(', and ')}${pe.length > 2 ? `, and ${pe.length - 2} more` : ''}: depth can leave as fast again.`)
   const q = a.quote
   const venue = q.source === 'aerodrome' ? 'Aerodrome, one pool' : 'KyberSwap'
   if (a.outcome === 'checked' && q.reason === 'venue_not_allowed_by_issuer') {

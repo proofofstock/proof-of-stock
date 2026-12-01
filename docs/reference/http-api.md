@@ -29,6 +29,7 @@ curl -s 'https://proofofstock.com/verify?chain=base&address=0xaaaaaaaaaaaaaaaaaa
 - [`GET /api/overview`](#route-overview)
 - [`GET /api/impostors`](#route-impostors)
 - [`GET /api/history`, `/api/history/cases` and `/api/history/registry`](#route-history)
+- [`GET /api/history/pools`](#route-history-pools)
 - [`GET /api/archive/at`](#route-archive-at)
 - [`GET /api/list/<hex>`](#route-list)
 - [`GET /api/matrix`](#route-matrix)
@@ -586,7 +587,7 @@ not a download.
 <a id="route-history"></a>
 ## `GET /api/history`, `GET /api/history/cases` and `GET /api/history/registry`
 
-`GET /api/history` is the summary: per chain, the case counts, how many events the 7-day window holds, the newest registry snapshot (time, record count, hash) and the paths of the two lists below. It carries no case rows. The `/history` page shows one chain at a time (`?chain=base|robinhood`), the newest 10 cases and 5 snapshots, and the rest of the window with `?show=all`; its `<head>` links this route and describes the lists as a JSON-LD `Dataset`.
+`GET /api/history` is the summary: per chain, the case counts, how many events the 7-day window holds, the newest registry snapshot (time, record count, hash) and the paths of the two lists below, and under `pools` how many pools are tracked, the week's pool event counts and the paths of [`/api/history/pools`](#route-history-pools). It carries no case rows. The `/history` page shows one chain at a time (`?chain=base|robinhood`), the newest 10 cases and 5 snapshots, and the rest of the window with `?show=all`; its `<head>` links this route and describes the lists as a JSON-LD `Dataset`.
 
 The dated archive (`/history` is the same for people). **A list shows the last 7 days of observed events, at most 50 rows; cases archived from the collector's earlier history are not listed.** Any one address keeps its whole case in `/verify` and `/api/passport` (`case`), and the counts cover the whole archive. The full archive is available on request: hello@proofofstock.com. Every row is appended and never rewritten. A case is one
 address outside the registry that claimed an issuer token; each change of it is an event: `opened`, `kind_changed`,
@@ -659,6 +660,59 @@ address never was one.
 `Cache-Control: public, max-age=300`, `Access-Control-Allow-Origin: *`. 400 for a bad parameter.
 
 ---
+
+<a id="route-history-pools"></a>
+## `GET /api/history/pools`
+
+The life of each pool a listed token trades in: when it first held enough to price the token, how deep it got, and when
+it lost that depth or vanished. **A depth fact, not a verdict**: nothing here changes whether a token is the issuer's.
+The recorder sees every pool of each 15-minute reading (not only the five deepest a reading keeps) and appends an event
+when a pool's life changes ([methodology](../explanation/methodology.md#pool-life)). Each answer carries `rules`, which
+say what each event means.
+
+| Event | When |
+|---|---|
+| `born` | the first reading with at least $10,000 in the pool. A first sighting at that depth, not a deploy time; `source: "already_live"` when it was already that deep when the archive of its chain began |
+| `drop` | the depth fell by half or more of the highest reading in the hour before, and the next reading still shows it; at most once per pool in 6 hours |
+| `drained` | the depth fell below $10,000, and the next reading still shows it |
+| `revived` | back at $10,000 or more after `drained` or `gone` |
+| `gone` | absent from 4 complete readings in a row (a reading where a source failed or a list was cut at its cap does not count) |
+
+A depth is compared only with readings valued the same way (from the chain with both sides, the chain with the dollar
+side only, or an aggregator), so a change of source is never a drop. Every event carries `before_usd` and `after_usd`
+(for `drop`, before is the highest reading of the hour before the fall), the
+pool's `peak_usd` and `peak_at`, `born_at`, and `token_deepest`: the pool was the token's deepest tracked pool in the
+reading before.
+
+```bash
+curl -s 'https://proofofstock.com/api/history/pools?chain=base&event=drained'
+curl -s 'https://proofofstock.com/api/history/pools?chain=base&token=0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+```
+
+```json
+{
+  "chain": "base", "tracking_started_at": "2026-12-01T12:00:00.000Z", "tracked": 2, "window_days": 7, "count": 1,
+  "counts": { "drained": 1 }, "error": null,
+  "events": [{
+    "event": "drained", "at": "2026-12-02T09:15:00.000Z", "source": "observed",
+    "token": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "symbol": "AAPLc",
+    "pool": "0x1111111111111111111111111111111111111111", "dex_id": "uniswap",
+    "before_usd": 64000, "after_usd": 3100, "peak_usd": 90000, "peak_at": "2026-12-01T18:30:00.000Z",
+    "born_at": "2026-12-01T12:00:00.000Z", "born_source": "already_live", "token_deepest": true
+  }]
+}
+```
+
+| Parameter | Constraint |
+|---|---|
+| `chain` | `base` or `robinhood`; omitted: every chain, under `chains` |
+| `token` | a `0x` address, needs `chain`: that token's tracked pools (`pools`: alive ones deepest first, then drained and gone ones) and its last 50 events of the last 30 days, whenever in them |
+| `event` | `born`, `drop`, `drained`, `revived` or `gone` |
+| `since` | an ISO time; events at or after it |
+| `limit` | 1..50, default 50: the newest events of the last 7 days. No paging; `count` says how many the window holds |
+
+The passport carries the deepest pool's life in [`latest.liquidity`](./passport.md#field-liquidity), and `simulate_buy`
+says when a pool of the token drained, dropped or vanished in the last 24 hours.
 
 <a id="route-matrix"></a>
 ## `GET /api/matrix`

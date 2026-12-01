@@ -16,6 +16,7 @@
 //   GET /stocks/history                the dated, append-only archive: registry snapshots and impostor cases (apps/stocks-history.mjs)
 //   GET /stocks/api/history/cases?chain[&since&event&limit]          case events, newest first, at most 50, no paging
 //   GET /stocks/api/history/registry?chain[&date]                    snapshot index, or the snapshot in force on a day
+//   GET /stocks/api/history/pools?chain[&token|&since&event&limit]   the life of each pool: a token's pools and events, or a week's events
 //   GET /stocks/api/hit?k&p[&t&c&a&s&r]  the page's own visit counter (apps/stocks-web/beacon.js, apps/stocks-analytics.mjs); 204
 //   POST /stocks/mcp                   the same passport as a public MCP server (apps/stocks-mcp-http.mjs)
 //   GET /healthz                       for the deploy gate, not proxied: 200 once at least one issuer registry is loaded, else 503
@@ -82,6 +83,8 @@ import { ANCHOR_FILE_RE, anchorDays, anchorFor } from '../scripts/stocks/anchor.
 import { makeReceipt, LIST_CHAIN_HEADER } from '../evm/core/stocks/receipt.mjs'
 import { dailySummaries } from '../scripts/stocks/analytics-report.mjs'
 import { createHistoryStore, historyPage, historyIndex, BULK_WINDOW_DAYS, BULK_MAX, FULL_ARCHIVE } from './stocks-history.mjs'
+import { createPoolStore } from './stocks-pools.mjs'
+import { POOL_EVENTS } from '../evm/core/stocks/pool-life.mjs'
 import { createAnalytics, parseHit } from './stocks-analytics.mjs'
 import { findAcross, sameStockElsewhere, overview, matrix, isinsOfTicker, MATRIX_VENUES } from '../evm/core/stocks/cross-chain.mjs'
 import { symbolLabel, nameLabel, UNTRUSTED_TEXT_NOTE } from '../evm/core/stocks/untrusted-text.mjs'
@@ -356,6 +359,8 @@ export function createStocksWeb ({
   const impostors = new Map() // chain → the parsed impostors.json, or { error }
   const buckets = new Map() // client key → { sec, n, slots }: its last second seen, units in the window, units per second
   const history = createHistoryStore({ roots, now, log })
+  // The life of each pool (evm/core/stocks/pool-life.mjs), as the recorder wrote it.
+  const poolStore = createPoolStore({ roots, now, log })
   const analytics = createAnalytics({ now, log, ...analyticsOpts })
   const docs = loadDocs()
   // The changelog is a docs page (/docs/changelog.md): the repository's own CHANGELOG.md, its links into docs/ rebased.
@@ -558,7 +563,7 @@ export function createStocksWeb ({
     // Not awaited: a slow GitHub must not hold the start of the site or a registry refresh.
     exam.refresh().catch(() => {})
     glama.refresh().catch(() => {})
-    await Promise.all(Object.keys(CHAINS).flatMap((c) => [refreshRegistry(c), windows[c].refresh(), Promise.resolve(refreshImpostors(c)), Promise.resolve(refreshNames(c)), Promise.resolve(refreshDecimals(c)), Promise.resolve(history.refresh(c))]))
+    await Promise.all(Object.keys(CHAINS).flatMap((c) => [refreshRegistry(c), windows[c].refresh(), Promise.resolve(refreshImpostors(c)), Promise.resolve(refreshNames(c)), Promise.resolve(refreshDecimals(c)), Promise.resolve(history.refresh(c)), Promise.resolve(poolStore.refresh(c))]))
     // The B20 rules of the trusted Base records, after the list they read is in. Not awaited: a slow node must not hold
     // the start of the site or the next refresh; a cycle still running is not started twice (apps/b20-reader.mjs).
     refreshB20().catch((e) => internal('b20', e, null))
@@ -843,6 +848,12 @@ export function createStocksWeb ({
     const p = buildPassport({ address: addr, chainId: CHAINS[chain].chainId, registry: lr.raw, readings: inRegistry && w.window ? readingsOf(w.window.byToken.get(addr), addr) : [], identity, now: now(), windowH: Math.min(hours, windowH),
       // The issuer's B20 rules (Base only): a fact beside the verdict, which they never change.
       transfers: chain === 'base' && inRegistry ? transfersBlock(addr) : null })
+    // The life of the deepest pool, and the token's pool events of the last 24 hours (evm/core/stocks/pool-life.mjs):
+    // a depth fact beside the verdict, which it never changes. simulate_buy reads it from here too.
+    if (inRegistry && p.latest && p.latest.liquidity) {
+      const life = poolStore.lifeOf(chain, addr, { pool: p.latest.dex_pool })
+      p.latest.liquidity = { ...p.latest.liquidity, deepest_pool_life: life.pool, pool_events_24h: life.recent }
+    }
     if (p.resembles && p.resembles.registry_address && lr.held.has(p.resembles.registry_address)) p.resembles = { ...p.resembles, registry_address: null }
     const elsewhere = inRegistry ? sameStockElsewhere(loaded().byChain, chain, addr, now(), hours * 3600) : []
     const listed = inRegistry ? null : impostors.get(chain)?.byAddress?.get(addr) || null
@@ -1603,7 +1614,7 @@ export function createStocksWeb ({
       // One chain at a time; an unknown ?chain= gets the first chain, not an error (a person followed a link).
       const hc = CHAINS[url.searchParams.get('chain')] ? url.searchParams.get('chain') : Object.keys(CHAINS)[0]
       const all = url.searchParams.get('show') === 'all'
-      return send(res, 200, cachedPage(`/history?${hc}${all ? '&all' : ''}`, () => withPageHead('/history', historyPage({ store: history, chain: hc, showAll: all, origin: site, chains: Object.keys(CHAINS), explorers: Object.fromEntries(Object.entries(CHAINS).map(([c, v]) => [c, v.explorer])), now: now(), version: appVersion, assets: { css: `style.css?v=${version('/style.css')}`, docsCss: `docs.css?v=${version('/docs.css')}`, beacon: `beacon.js?v=${version('/beacon.js')}` } }))), 'text/html; charset=utf-8', { 'cache-control': 'public, max-age=300' })
+      return send(res, 200, cachedPage(`/history?${hc}${all ? '&all' : ''}`, () => withPageHead('/history', historyPage({ store: history, pools: poolStore, chain: hc, showAll: all, origin: site, chains: Object.keys(CHAINS), explorers: Object.fromEntries(Object.entries(CHAINS).map(([c, v]) => [c, v.explorer])), now: now(), version: appVersion, assets: { css: `style.css?v=${version('/style.css')}`, docsCss: `docs.css?v=${version('/docs.css')}`, beacon: `beacon.js?v=${version('/beacon.js')}` } }))), 'text/html; charset=utf-8', { 'cache-control': 'public, max-age=300' })
     }
     // Every call with its price (owner, 22.11). Fixed at start like the docs: built once, on first request.
     if (sub === '/api') {
@@ -1705,7 +1716,15 @@ export function createStocksWeb ({
       const r = exam.get()
       return send(res, r.status, r.body, undefined, { 'access-control-allow-origin': '*', 'cache-control': r.status === 200 ? 'public, max-age=300' : 'no-store' })
     }
-    if (sub === '/api/history') return send(res, 200, historyIndex({ store: history, chains: Object.keys(CHAINS), now: now() }), undefined, { 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=300' })
+    if (sub === '/api/history') {
+      // The index, with where the life of each pool is (apps/stocks-pools.mjs) beside the cases and the registry.
+      const idx = historyIndex({ store: history, chains: Object.keys(CHAINS), now: now() })
+      for (const c of Object.keys(idx.chains || {})) {
+        const pl = poolStore.list(c, { limit: 1 })
+        idx.chains[c].pools = { tracked: pl.tracked, tracking_started_at: pl.tracking_started_at, counts: pl.counts, window_days: pl.window_days, in_window: pl.count, list: `api/history/pools?chain=${c}`, token: `api/history/pools?chain=${c}&token=0x...` }
+      }
+      return send(res, 200, idx, undefined, { 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=300' })
+    }
     if (sub === '/api/history/cases' || sub === '/api/history/registry') {
       const cors = { 'access-control-allow-origin': '*' }
       const chains = chain ? [chain] : Object.keys(CHAINS)
@@ -1723,6 +1742,25 @@ export function createStocksWeb ({
       if (event && !['opened', 'kind_changed', 'listed', 'gone'].includes(event)) return send(res, 400, { error: 'event must be one of opened, kind_changed, listed, gone' }, undefined, cors)
       const opts = { since, event, limit: Math.min(BULK_MAX, Math.max(1, Number(url.searchParams.get('limit')) || BULK_MAX)) }
       const out = chains.map((c) => history.cases(c, opts))
+      return send(res, 200, chain ? out[0] : { chains: Object.fromEntries(chains.map((c, i) => [c, out[i]])) }, undefined, { ...cors, 'cache-control': 'public, max-age=300' })
+    }
+    // The life of each pool (apps/stocks-pools.mjs): one token's pools and events, or every token's events of the week.
+    if (sub === '/api/history/pools') {
+      const cors = { 'access-control-allow-origin': '*' }
+      if (chain && !CHAINS[chain]) return send(res, 400, { error: `chain must be one of ${Object.keys(CHAINS).join(', ')}` }, undefined, cors)
+      const token = url.searchParams.get('token')
+      if (token != null) {
+        if (!chain) return send(res, 400, { error: 'token needs a chain' }, undefined, cors)
+        if (!/^0x[0-9a-fA-F]{40}$/.test(token)) return send(res, 400, { error: 'token must be a 0x address' }, undefined, cors)
+        return send(res, 200, poolStore.token(chain, token.toLowerCase()), undefined, { ...cors, 'cache-control': 'public, max-age=300' })
+      }
+      const since = url.searchParams.get('since')
+      if (since && !isIsoTime(since)) return send(res, 400, { error: 'since must be an ISO time' }, undefined, cors)
+      const event = url.searchParams.get('event')
+      if (event && !POOL_EVENTS.includes(event)) return send(res, 400, { error: `event must be one of ${POOL_EVENTS.join(', ')}` }, undefined, cors)
+      const opts = { since, event, limit: Math.min(BULK_MAX, Math.max(1, Number(url.searchParams.get('limit')) || BULK_MAX)) }
+      const chains = chain ? [chain] : Object.keys(CHAINS)
+      const out = chains.map((c) => poolStore.list(c, opts))
       return send(res, 200, chain ? out[0] : { chains: Object.fromEntries(chains.map((c, i) => [c, out[i]])) }, undefined, { ...cors, 'cache-control': 'public, max-age=300' })
     }
     // One address on one day, from the archive, free (apps/stocks-archive.mjs). A window, not a download.

@@ -12,6 +12,17 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
 
 ## [Unreleased]
 
+### Added
+- **The life of each pool** (owner, 01.12). The recorder now sees every pool of each 15-minute reading, not only the five
+  deepest a reading keeps, and appends an event when a pool's life changes: `born` (first reading with at least $10,000),
+  `drop` (half the depth gone within an hour), `drained` (below $10,000), `revived` and `gone` (absent from four complete
+  readings in a row). A drop or a drain must still show in the next reading, and is never decided across a change in how
+  the depth was valued: a flicker or a change of source is not a drain. Events are append-only under `history/pools-<day>.jsonl` (`schemas/v2/stock-pool-event.schema.json`).
+  New route `GET /api/history/pools` (a token's pools and events, or the week's events); the passport's
+  `latest.liquidity` gains `deepest_pool_life` and `pool_events_24h`; `simulate_buy` says when a pool of the token
+  drained, halved or vanished in the last 24 hours. The owner gets a Telegram message for the big ones (a drop of the
+  token's deepest pool; a drain or disappearance of it or of a pool that once held $50,000). A depth fact beside the verdict, which it never changes.
+
 ### Changed
 - **/history fits a screen** (owner, 01.12): one chain at a time (`?chain=`), the newest 10 look-alike cases and 5 registry snapshots, the rest of the 7-day window behind `?show=all` (still at most 50); the page was both chains with up to 58 rows each. For code: `GET /api/history` (per-chain counts and links), `<link rel="alternate">` and a JSON-LD `Dataset` in the head, and `data-*` fields and `<time datetime>` on every row.
 - **The status names no buyer** (outside scan of the live site, 30.11): `/api/status/payments` and the /status page no longer show the wallet that bought the latest pass; the sale's transaction and whether it was our own test wallet stay.

@@ -1,0 +1,106 @@
+// apps/stocks-pools.mjs: the life of each pool as the site serves it (evm/core/stocks/pool-life.mjs): the recorder's
+// working state (pool-life.json, one record per tracked pool) and its event archive (history/pools-<day>.jsonl).
+// Read-only: the site never writes either. Held whole, refreshed with the site's background refresh; a read that fails
+// keeps the last good copy and says so.
+//
+// ⚠ LISTS ARE A WINDOW, A TOKEN IS ALWAYS ANSWERED. As with the case archive (apps/stocks-history.mjs): a list across
+//   tokens shows the last BULK_WINDOW_DAYS days, at most BULK_MAX events; one token gets its pools and its last
+//   BULK_MAX events whenever they happened.
+// ⚠ A DEPTH FACT, NOT A VERDICT. Nothing here changes whether a token is the issuer's; it says how deep its pools are and
+//   were, which is what a buyer needs before a trade.
+
+import fs from 'node:fs'
+import path from 'node:path'
+import { HISTORY_DIR } from '../evm/core/stocks/history.mjs'
+import { STATE_FILE, EVENTS_PREFIX, POOL_EVENTS, TRACK_FROM_USD, DROP_SHARE, GONE_AFTER_RUNS } from '../evm/core/stocks/pool-life.mjs'
+import { BULK_WINDOW_DAYS, BULK_MAX, FULL_ARCHIVE } from './stocks-history.mjs'
+
+/** How far back the site holds pool events in memory: older ones stay on disk. */
+export const POOL_KEEP_DAYS = 30
+/** What a pool event is, in every answer that carries one. */
+export const POOL_RULES = Object.freeze({
+  tracked_from_usd: TRACK_FROM_USD,
+  born: `first reading with at least $${TRACK_FROM_USD} in the pool (not a deploy time); source already_live: it was that deep when the archive began`,
+  drop: `the depth fell by ${DROP_SHARE === 0.5 ? 'half' : Math.round(DROP_SHARE * 100) + '%'} or more of the highest reading in the hour before, and the next reading still showed it; at most once per pool in 6 hours`,
+  drained: `the depth fell below $${TRACK_FROM_USD}, and the next reading still showed it`,
+  basis: 'a depth is compared only with readings valued the same way (the chain with both sides, the chain with the dollar side only, or an aggregator)',
+  revived: `back at $${TRACK_FROM_USD} or more after drained or gone`,
+  gone: `absent from ${GONE_AFTER_RUNS} complete readings in a row (15 minutes apart)`,
+  depth: 'both sides of the pool in US dollars, as the reading takes it: the chain\'s where it reads the pool, the aggregator\'s otherwise',
+})
+const DAY_FILE = new RegExp('^' + EVENTS_PREFIX + '(\\d{4}-\\d{2}-\\d{2})\\.jsonl$')
+const rowsOf = (file) => fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)] } catch { return [] } })
+
+/** What the public sees of an event. */
+export const publicPoolEvent = (e) => ({ event: e.event, at: e.at, source: e.source, token: e.token_address, symbol: e.symbol ?? null, pool: e.pool, dex_id: e.dex_id ?? null,
+  before_usd: e.before_usd ?? null, after_usd: e.after_usd ?? null, peak_usd: e.peak_usd ?? null, peak_at: e.peak_at ?? null, born_at: e.born_at ?? null, born_source: e.born_source ?? null, token_deepest: e.token_deepest === true })
+/** What the public sees of a pool's record. */
+export const publicPool = (pool, r) => ({ pool, dex_id: r.dex_id ?? null, state: r.state, born_at: r.born_at, born_source: r.born_source, peak_usd: r.peak_usd, peak_at: r.peak_at, last_usd: r.last_usd, last_at: r.last_at })
+
+export function createPoolStore ({ roots, now = () => Date.now(), log = () => {} }) {
+  const state = new Map() // chain -> { tokens, events (oldest first), byToken: Map, startedAt, error }
+
+  function refresh (chain) {
+    const base = path.join(roots[chain], 'stock-peg')
+    try {
+      let tokens = {}, startedAt = null
+      try { const s = JSON.parse(fs.readFileSync(path.join(base, STATE_FILE), 'utf8')); tokens = s && s.tokens && typeof s.tokens === 'object' ? s.tokens : {}; startedAt = s?.started_at ?? null } catch (e) { if (!(e && e.code === 'ENOENT')) throw e }
+      const dir = path.join(base, HISTORY_DIR)
+      let names = []
+      try { names = fs.readdirSync(dir) } catch (e) { if (!(e && e.code === 'ENOENT')) throw e }
+      const from = new Date(now() - POOL_KEEP_DAYS * 86400e3).toISOString().slice(0, 10)
+      const events = names.map((f) => f.match(DAY_FILE)).filter((m) => m && m[1] >= from).map((m) => m[0]).sort()
+        .flatMap((f) => rowsOf(path.join(dir, f))).filter((e) => e && POOL_EVENTS.includes(e.event) && typeof e.token_address === 'string')
+      const byToken = new Map()
+      for (const e of events) { if (!byToken.has(e.token_address)) byToken.set(e.token_address, []); byToken.get(e.token_address).push(e) }
+      state.set(chain, { tokens, events, byToken, startedAt, error: null })
+    } catch (e) {
+      const prev = state.get(chain)
+      state.set(chain, { ...(prev || { tokens: {}, events: [], byToken: new Map(), startedAt: null }), error: 'the pool archive could not be read' })
+      log(`[pools ${chain}] ${String(e && e.message || e).slice(0, 300)}`)
+    }
+  }
+  const of = (chain) => state.get(chain) || { tokens: {}, events: [], byToken: new Map(), startedAt: null, error: 'not loaded yet' }
+
+  /** One token: its tracked pools, deepest first, and its last BULK_MAX events, newest first. */
+  function token (chain, address) {
+    const s = of(chain)
+    const recs = s.tokens[address] || {}
+    // Alive pools first, deepest first; then the drained and gone ones, latest seen first.
+    const pools = Object.entries(recs).map(([p, r]) => publicPool(p, r))
+      .sort((a, b) => (b.state === 'alive') - (a.state === 'alive') || (a.state === 'alive' ? b.last_usd - a.last_usd : String(b.last_at).localeCompare(String(a.last_at))))
+    const ev = (s.byToken.get(address) || []).slice(-BULK_MAX).reverse().map(publicPoolEvent)
+    return { chain, token: address, tracking_started_at: s.startedAt, rules: POOL_RULES, pools, events: ev, events_kept_days: POOL_KEEP_DAYS, error: s.error }
+  }
+
+  /** Events across tokens in the last BULK_WINDOW_DAYS days, newest first, at most BULK_MAX; count says how many. */
+  function list (chain, { since = null, event = null, limit = BULK_MAX } = {}) {
+    const s = of(chain)
+    const from = now() - BULK_WINDOW_DAYS * 86400e3
+    const t = Math.max(from, since ? Date.parse(since) : from)
+    limit = Math.min(BULK_MAX, Math.max(1, limit))
+    const all = s.events.filter((e) => (!event || e.event === event) && Date.parse(e.at) >= t).reverse()
+    const counts = {}
+    for (const e of all) counts[e.event] = (counts[e.event] || 0) + 1
+    const tracked = Object.values(s.tokens).reduce((n, r) => n + Object.keys(r).length, 0)
+    return { chain, tracking_started_at: s.startedAt, tracked, rules: POOL_RULES, window_days: BULK_WINDOW_DAYS, window_from: new Date(from).toISOString(), count: all.length, counts, events: all.slice(0, limit).map(publicPoolEvent), older: FULL_ARCHIVE, error: s.error }
+  }
+
+  /**
+   * The deepest alive pool of a token in the recorder's state, with its life, for the passport; and the token's
+   * drop/drained/gone events within `withinMs`, for simulate_buy. Null pool when nothing is tracked.
+   */
+  function lifeOf (chain, address, { pool = null, withinMs = 86400e3 } = {}) {
+    const s = of(chain)
+    const recs = s.tokens[address] || {}
+    let key = pool && recs[pool] ? pool : null
+    if (!key) for (const [p, r] of Object.entries(recs)) if (r.state === 'alive' && (!key || r.last_usd > recs[key].last_usd)) key = p
+    const evs = s.byToken.get(address) || []
+    const lastOf = (p) => { for (let i = evs.length - 1; i >= 0; i--) if (evs[i].pool === p) return { event: evs[i].event, at: evs[i].at }; return null }
+    const since = now() - withinMs
+    const recent = evs.filter((e) => ['drop', 'drained', 'gone'].includes(e.event) && Date.parse(e.at) >= since).map(publicPoolEvent)
+    return { pool: key ? { ...publicPool(key, recs[key]), last_event: lastOf(key) } : null, recent }
+  }
+
+  return { refresh, token, list, lifeOf, raw: of }
+}

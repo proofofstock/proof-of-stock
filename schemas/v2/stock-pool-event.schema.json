@@ -1,0 +1,33 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://proofofstock.xyz/schemas/v2/stock-pool-event.schema.json",
+  "title": "Pool life event",
+  "description": "One row per change in the life of a pool a listed stock token trades in (evm/core/stocks/pool-life.mjs). Append-only. born: first reading at or above the tracking depth (source already_live: it was already that deep when this chain's archive began, birth time unknown). drop: the depth fell by half or more of the highest reading in the hour before. drained: fell below the tracking depth. revived: back above it. gone: absent from complete readings several runs in a row.",
+  "type": "object",
+  "required": ["_schema_version", "chain_id", "event", "at", "source", "rule_version", "token_address", "symbol", "pool", "dex_id", "before_usd", "after_usd", "peak_usd", "peak_at", "born_at", "born_source", "token_deepest"],
+  "properties": {
+    "_schema_version": { "const": "1.0" },
+    "chain_id": { "type": "integer" },
+    "event": { "enum": ["born", "drop", "drained", "revived", "gone"] },
+    "at": { "type": "string", "format": "date-time", "description": "the reading that showed it" },
+    "source": { "enum": ["observed", "already_live"] },
+    "rule_version": { "type": "string", "minLength": 1 },
+    "token_address": { "type": "string", "pattern": "^0x[0-9a-f]{40}$" },
+    "symbol": { "type": ["string", "null"], "description": "the issuer's symbol for the token, from its registry" },
+    "pool": { "type": "string", "pattern": "^0x[0-9a-f]{40}([0-9a-f]{24})?$", "description": "the pool contract, or a Uniswap v4 pool id" },
+    "dex_id": { "type": ["string", "null"] },
+    "before_usd": { "type": ["number", "null"], "minimum": 0, "description": "the depth before: the previous reading; for drop the highest reading of the hour before; null for born" },
+    "after_usd": { "type": ["number", "null"], "minimum": 0, "description": "the depth in this reading; null for gone" },
+    "peak_usd": { "type": "number", "minimum": 0 },
+    "peak_at": { "type": "string", "format": "date-time" },
+    "born_at": { "type": "string", "format": "date-time", "description": "first reading at the tracking depth, not a deploy time" },
+    "born_source": { "enum": ["observed", "already_live"] },
+    "token_deepest": { "type": "boolean", "description": "the pool was the token's deepest tracked pool in the reading before (for born: in this one)" }
+  },
+  "additionalProperties": false,
+  "allOf": [
+    { "if": { "properties": { "event": { "const": "born" } } }, "then": { "properties": { "before_usd": { "type": "null" }, "after_usd": { "type": "number" } } } },
+    { "if": { "properties": { "event": { "const": "gone" } } }, "then": { "properties": { "after_usd": { "type": "null" }, "source": { "const": "observed" } } } },
+    { "if": { "properties": { "event": { "enum": ["drop", "drained", "revived"] } } }, "then": { "properties": { "before_usd": { "type": "number" }, "after_usd": { "type": "number" }, "source": { "const": "observed" } } } }
+  ]
+}

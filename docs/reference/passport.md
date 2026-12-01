@@ -331,6 +331,14 @@ quote: what a given trade would cost depends on the pool's shape and the trade's
 | `thin` | boolean | never null. `true` when `deepest_pool_usd` is below `thin_below_usd`, or null | `false` |
 | `thin_below_usd` | number | never null. The threshold, 50,000 USD (`THIN_LIQUIDITY_USD`), a constant we chose | `50000` |
 | `basis` | string | never null. What the number is, in words | |
+| `deepest_pool_life` | object or null | the recorder tracks no live pool of the token yet. Absent on a passport of a token not on the issuer's list | see below |
+| `pool_events_24h` | array | never null (may be empty). The token's `drop`, `drained` and `gone` [pool events](./http-api.md#route-history-pools) of the last 24 hours, newest last | |
+
+`deepest_pool_life` is the life of the deepest pool (the one the price is read from, or else the deepest the recorder
+tracks): `pool`, `dex_id`, `state` (`alive`, `drained`, `gone`), `born_at` and `born_source` (`observed`, or
+`already_live` when it was already deep when tracking began: not a deploy time), `peak_usd` and `peak_at`, `last_usd`
+and `last_at`, and `last_event` (`{ event, at }` or null). A pool whose `peak_usd` is many times `last_usd` has been
+emptied before; a `born_at` of yesterday means a new pool.
 
 Why 50,000 USD: in a constant-product pool a trade of `x` moves the price by about `2x / depth`, so in a pool of 50,000
 USD a trade of 2,500 USD moves it by about 10%. `thin` is a fact about the pool, not advice.
