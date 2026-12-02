@@ -20,9 +20,15 @@
     },
     {
       "name": "the context carries a quote beside a reference",
-      "find": "market_quote: !ref && passport?.latest?.market_quote ?",
+      "find": "market_quote: !(ref && ref.price_usd > 0) && passport?.latest?.market_quote ?",
       "replace": "market_quote: passport?.latest?.market_quote ?",
       "expect": "FAIL with an issuer price there is no market quote"
+    },
+    {
+      "name": "a priceless reference object hides the quote",
+      "find": "market_quote: !(ref && ref.price_usd > 0) && passport?.latest?.market_quote ?",
+      "replace": "market_quote: !ref && passport?.latest?.market_quote ?",
+      "expect": "FAIL a reference object without a price (the served shape) still shows the market quote"
     }
   ]
 }

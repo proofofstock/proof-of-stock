@@ -374,6 +374,11 @@ console.log('a market quote where the issuer gives no price: shown, never used (
   const a = decide(w)
   check('no issuer price: the premium and age rules stay unknown (no_reference), the market quote passes nothing', a.decision === 'unknown' && rule(a, 'max_premium').ok === null && rule(a, 'max_reference_age').ok === null && rule(a, 'max_reference_age').reason === 'no_reference', JSON.stringify(a.rules.map((x) => [x.rule, x.ok, x.reason])))
   check('simulate_buy shows it for orientation, as Robinhood\'s and used by no check', w.sim.summary.includes("For orientation only: Robinhood's mid for the same share is $100.00 per token") && w.sim.summary.includes("not Coinbase's price, and no check here uses it") && w.sim.context.market_quote?.price_usd === 100, w.sim.summary)
+  // As the site serves it: a Coinbase record without a NAV keeps a reference object whose price is null (02.12, on prod).
+  const navless = { kind: 'nav_total_return', price_usd: null, updated_at: null, age_s: null, halted: null, bid: null, ask: null, spread: null }
+  const pNav = passport({ latest: { market_quote: mq } }); pNav.reference = navless
+  const simNavless = (() => { const p = parseInput({ chain: 'base', token: A, usd: 25 }).input; const si = simParse(simulateArgsOf(p)).input; return simAssemble({ input: si, verify: listed, listProof: LP, passport: pNav, quote: okQuote(), sellBack: okSell, stable: USDC, decimals: 8, transfers: OPEN, simulation: null, now: NOW }) })()
+  check('a reference object without a price (the served shape) still shows the market quote', simNavless.summary.includes('For orientation only') && simNavless.context.market_quote?.price_usd === 100, simNavless.summary)
   const withRef = world({ pp: { latest: { market_quote: mq } } })
   check('with an issuer price there is no market quote, in the text or the context', !withRef.sim.summary.includes('For orientation only') && withRef.sim.context.market_quote === null, withRef.sim.summary)
   // A quote that would fail every rule it could reach: halted, wide, a week old. The answer is the same as without it.

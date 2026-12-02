@@ -252,8 +252,9 @@ export function contextOf (passport, now, { mintedUnknown = false, transfers = n
     notes,
     liquidity: passport?.latest?.liquidity ?? null,
     // Where the issuer gives no price: another issuer's market quote for the same share, for orientation only. No decision,
-    // rule or figure of this answer comes from it (evm/core/stocks/registries.mjs); only where there is no reference.
-    market_quote: !ref && passport?.latest?.market_quote ? (({ source, price_usd, bid, ask, served_at, age_s, halted }) => ({ source, price_usd, bid: bid ?? null, ask: ask ?? null, served_at: served_at ?? null, age_s: age_s ?? null, halted: halted ?? null }))(passport.latest.market_quote) : null,
+    // rule or figure of this answer comes from it (evm/core/stocks/registries.mjs); only where there is no usable reference
+    // (a Coinbase record without a NAV still carries a reference object, with price_usd null).
+    market_quote: !(ref && ref.price_usd > 0) && passport?.latest?.market_quote ? (({ source, price_usd, bid, ask, served_at, age_s, halted }) => ({ source, price_usd, bid: bid ?? null, ask: ask ?? null, served_at: served_at ?? null, age_s: age_s ?? null, halted: halted ?? null }))(passport.latest.market_quote) : null,
     // Base only: null on Robinhood Chain, and wherever the site has no reading to hand in.
     transfers: transfersContext(transfers),
   }
