@@ -352,6 +352,12 @@ a.btn { text-decoration: none; display: inline-block; }
 .bg-glow.b { --glow: #1a3fd6; right: -36vmax; bottom: -40vmax; opacity: .16; animation-duration: 46s; }
 @keyframes drift { to { transform: translate3d(6vmax, 4vmax, 0); } }
 .bg-scan { position: absolute; inset: 0; background: repeating-linear-gradient(to bottom, rgba(255, 255, 255, .012) 0 1px, transparent 1px 4px); }
+/* Soft rings along the cursor (apps/stocks-web/ripples.js): transform and opacity only, so the compositor does the work. */
+.bg-ring { position: absolute; left: 0; top: 0; width: 240px; height: 240px; margin: -120px 0 0 -120px; border-radius: 50%; pointer-events: none;
+  border: 1px solid rgba(77, 139, 255, .45); box-shadow: 0 0 40px rgba(0, 82, 255, .18) inset; opacity: 0; will-change: transform, opacity;
+  animation: bg-ring 3.2s cubic-bezier(.2, .6, .2, 1) forwards; }
+@keyframes bg-ring { 0% { opacity: .55; transform: translate3d(var(--rx), var(--ry), 0) scale(.15); } 100% { opacity: 0; transform: translate3d(var(--rx), var(--ry), 0) scale(1.35); } }
+@media (prefers-reduced-motion: reduce) { .bg-ring { display: none; } }
 
 /* The site bar (apps/stocks-nav.mjs): the brand, the tabs and the call to connect, on every page. Sticky on a desktop;
    on a phone it scrolls away with the page and the tabs wrap. Full width: the landing's body has a 16px

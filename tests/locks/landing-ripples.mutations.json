@@ -1,0 +1,34 @@
+{
+  "_finding": "The landing's soft rings must cost nothing (owner, 02.12.2026): fine pointer only, never with reduced motion or a hidden tab, at most 14 alive, each removed.",
+  "target": "apps/stocks-web/ripples.js",
+  "runner": [
+    "node",
+    "apps/landing-ripples.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "no cap on rings",
+      "find": "if (document.hidden || alive >= RING_MAX) return",
+      "replace": "if (document.hidden) return",
+      "expect": "FAIL a ring every 90 px of mouse travel, at most 14 alive"
+    },
+    {
+      "name": "rings are never removed",
+      "find": "r.addEventListener('animationend', done, { once: true })",
+      "replace": "",
+      "expect": "FAIL each ring removes itself"
+    },
+    {
+      "name": "touch screens get rings",
+      "find": "if (!matchMedia('(pointer: fine)').matches || matchMedia('(prefers-reduced-motion: reduce)').matches) return",
+      "replace": "if (matchMedia('(prefers-reduced-motion: reduce)').matches) return",
+      "expect": "FAIL nothing at all without a fine pointer"
+    },
+    {
+      "name": "rings while hidden",
+      "find": "if (document.hidden || alive >= RING_MAX) return",
+      "replace": "if (alive >= RING_MAX) return",
+      "expect": "FAIL nothing while the tab is hidden"
+    }
+  ]
+}
