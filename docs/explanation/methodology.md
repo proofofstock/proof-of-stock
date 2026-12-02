@@ -128,6 +128,15 @@ a reading valued another way neither confirms nor ends it. A drain is judged on 
 is valued is under it, and one reading at $10,000 or more on any basis ends it. Judged per basis, a pool falling to
 almost nothing while the chain and an aggregator took turns was never written drained.
 
+**A rise must hold too** (rule `pool-life-v4`, 2 December 2026). On 1 and 2 December money was put into empty Aerodrome
+pools for minutes to an hour, and taken out again. A fall was written only after its hold, a rise at
+once, so each visit became a `born` or a `revived` and, two hours later, a `drained`. Now a pool is `born` or
+`revived` only when every reading for 2 hours has shown it at $10,000 or more: told late, as a fall is. What was already
+deep on the first run of a chain's archive is `already_live` at once; `born_at` is the first reading at depth, the row
+the reading that completed the hold. Valued on the dollar side only, the stock side beside it is not counted: such a
+reading is at depth when the dollar side alone reaches $10,000, under the floor when it is under $5,000, and between the
+two it decides nothing and ends nothing pending. Each event says how the reading it stands on was valued (`basis`).
+
 **The depth is the reading's**: the same `liquidity_usd` the passport shows (the chain's where it reads the pool, the
 aggregator's for Uniswap v4), not a second opinion. An event carries the depth before and after, the pool's peak and
 when it was, and whether it was the token's deepest pool in the reading before.

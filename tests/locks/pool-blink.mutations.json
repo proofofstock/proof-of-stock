@@ -26,20 +26,20 @@
     },
     {
       "name": "a pending fall the pool came back from is not remembered",
-      "find": "    if (pend && !r.pending && events.length === eventsBefore) r.bounced_at = atIso\n",
+      "find": "    if (pend && pend.kind !== 'revived' && !r.pending && events.length === eventsBefore) r.bounced_at = atIso\n",
       "replace": "",
       "expect": "FAIL and the pool is remembered as one that comes back"
     },
     {
       "name": "a revival is not remembered",
-      "find": "r.state = 'alive'; r.bounced_at = atIso; ev('revived', p.pool, r, before, usd, { since: r.state_at ?? null }) }\n",
-      "replace": "r.state = 'alive'; ev('revived', p.pool, r, before, usd, { since: r.state_at ?? null }) }\n",
+      "find": "r.state = 'alive'; r.bounced_at = atIso; r.down_usd = null;",
+      "replace": "r.state = 'alive'; r.down_usd = null;",
       "expect": "FAIL a revival marks the pool as one that comes back"
     },
     {
       "name": "the hold restarts at every reading of a drain",
-      "find": "since = cont ? pend.since : atIso",
-      "replace": "since = atIso",
+      "find": "cont = pend && pend.kind === 'drained', since = cont ? pend.since : atIso",
+      "replace": "cont = pend && pend.kind === 'drained', since = atIso",
       "expect": "FAIL born, drained once, revived"
     },
     {

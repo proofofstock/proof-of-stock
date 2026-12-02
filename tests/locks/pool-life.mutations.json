@@ -1,5 +1,5 @@
 {
-  "_finding": "The life of each pool (owner, 01.12.2026): a pool is born at the pricing depth, a drop is half the hour's highest, drained is below the pricing depth, gone needs complete readings in a row, and a torn state is never read as empty (it would make every pool born again). A drop or drain must hold for two readings: a flicker is not a drain. A drop is judged on its own basis; a drain on any (outside review, 01.12).",
+  "_finding": "The life of each pool (owner, 01.12.2026): a pool is born at the pricing depth, a drop is half the hour's highest, drained is below the pricing depth, gone needs complete readings in a row, and a torn state is never read as empty (it would make every pool born again). A drop or drain must hold for two readings: a flicker is not a drain. A drop is judged on its own basis; a drain on any (outside review, 01.12). pool-life-v4 (02.12): a rise (born, revived) must hold on every reading for HOLD_MS, as a fall does; the dollar side alone between half the floor and the floor decides nothing (outside review, 02.12).",
   "target": "evm/core/stocks/pool-life.mjs",
   "runner": [
     "node",
@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "a shallow pool is tracked",
-      "find": "if (usd < TRACK_FROM_USD) continue // never deep: not tracked",
-      "replace": "if (usd < 0) continue",
+      "find": "if (under) { delete cand[p.pool]; continue } // never deep, or not deep for long",
+      "replace": "if (usd < 0) { delete cand[p.pool]; continue } // never deep, or not deep for long",
       "expect": "FAIL a pool below the tracking depth is not tracked"
     },
     {
@@ -56,14 +56,14 @@
     },
     {
       "name": "gone is written again and again",
-      "find": "if (seen.has(pool) || r.state === 'gone') continue",
-      "replace": "if (seen.has(pool)) continue",
+      "find": "    if (r.state === 'gone') continue\n    if (!reading.complete) continue",
+      "replace": "    if (!reading.complete) continue",
       "expect": "FAIL gone is written once"
     },
     {
       "name": "deepest is decided at the confirming reading",
-      "find": "ev('drained', p.pool, r, from, usd, { token_deepest: pend ? pend.deepest : p.pool === prevDeepest, since })",
-      "replace": "ev('drained', p.pool, r, from, usd, { token_deepest: p.pool === prevDeepest, since })",
+      "find": "ev('drained', p.pool, r, from, usd, { token_deepest: pend ? pend.deepest : p.pool === prevDeepest, since, basis })",
+      "replace": "ev('drained', p.pool, r, from, usd, { token_deepest: p.pool === prevDeepest, since, basis })",
       "expect": "FAIL P1 drained as the deepest"
     },
     {
@@ -86,9 +86,105 @@
     },
     {
       "name": "a listed pool without a depth counts as missing",
-      "find": "    if (usd == null) { if (r) { r.missing_runs = 0; r.missing_since = null; r.pending = null } continue }\n",
-      "replace": "    if (usd == null) { seen.delete(p.pool); continue }\n",
+      "find": "    if (usd == null) { delete cand[p.pool]; if (r) { r.missing_runs = 0; r.missing_since = null; r.pending = null } continue }\n",
+      "replace": "    if (usd == null) { delete cand[p.pool]; seen.delete(p.pool); continue }\n",
       "expect": "FAIL a pool listed without a depth for many complete readings is not gone, nor drained"
+    },
+    {
+      "name": "the dollar side is held to the whole floor",
+      "find": "usd >= TRACK_FROM_USD / 2 && usd < TRACK_FROM_USD ? null",
+      "replace": "usd >= 0 && usd < TRACK_FROM_USD ? null",
+      "expect": "FAIL ...under half of it, it is"
+    },
+    {
+      "name": "a rise is written at once",
+      "find": "if (!firstArchive && !rose(c.since, c.readings)) { cand[p.pool] = c; continue }",
+      "replace": "",
+      "expect": "FAIL money in a pool for under an hour is never born"
+    },
+    {
+      "name": "a revival is written at once",
+      "find": "if (rose(since, k)) { r.state = 'alive'",
+      "replace": "if (true) { r.state = 'alive'",
+      "expect": "FAIL a visit does not revive a drained pool"
+    },
+    {
+      "name": "a rise ignores a dip under the floor",
+      "find": "if (under) { delete cand[p.pool]; continue } // never deep, or not deep for long: not tracked",
+      "replace": "if (under) { continue }",
+      "expect": "FAIL ...so does a reading under the floor"
+    },
+    {
+      "name": "a candidate is kept through a complete reading without it",
+      "find": "if (reading.complete) for (const pool of Object.keys(cand)) if (!seen.has(pool)) delete cand[pool]",
+      "replace": "",
+      "expect": "FAIL a reading without it starts the rise again"
+    },
+    {
+      "name": "an incomplete reading restarts a candidate",
+      "find": "if (reading.complete) for (const pool of Object.keys(cand))",
+      "replace": "for (const pool of Object.keys(cand))",
+      "expect": "FAIL an incomplete reading without it does not"
+    },
+    {
+      "name": "a reading with no depth keeps a candidate",
+      "find": "if (usd == null) { delete cand[p.pool]; if (r)",
+      "replace": "if (usd == null) { if (r)",
+      "expect": "FAIL a reading that lists a candidate without a depth starts its rise again"
+    },
+    {
+      "name": "the dollar side between half and whole ends a pending drain",
+      "find": "basis === 'chain_dollar_side' && usd >= TRACK_FROM_USD / 2 && usd < TRACK_FROM_USD ? null : usd < TRACK_FROM_USD",
+      "replace": "usd < (basis === 'chain_dollar_side' ? TRACK_FROM_USD / 2 : TRACK_FROM_USD)",
+      "expect": "FAIL the chain under the floor and the dollar side between half and whole taking turns"
+    },
+    {
+      "name": "a held revival says the first depth of its hold",
+      "find": "from = cont ? pend.before : (r.down_usd ?? before)",
+      "replace": "from = before",
+      "expect": "FAIL a held revival says the depth it came back from"
+    },
+    {
+      "name": "born_at is the reading that completed the hold",
+      "find": "born_at: firstArchive ? atIso : c.since",
+      "replace": "born_at: atIso",
+      "expect": "FAIL born_at is the first reading at depth"
+    },
+    {
+      "name": "a deeper candidate makes a born pool not the deepest",
+      "find": "(depthNow.get(q) ?? -1) > e.after_usd)",
+      "replace": "(depthNow.get(q) ?? -1) > e.after_usd) && !reading.pools.some((q) => q.pool !== e.pool && q.liquidity_usd > e.after_usd)",
+      "expect": "FAIL a candidate deeper than a newly born pool"
+    },
+    {
+      "name": "a gone pool keeps its pending revival through a missing reading",
+      "find": "    if (seen.has(pool)) continue\n    r.pending = null",
+      "replace": "    if (seen.has(pool) || r.state === 'gone') continue\n    r.pending = null",
+      "expect": "FAIL a gone pool's pending revival does not survive readings without it"
+    },
+    {
+      "name": "a broken revival hold forgets the depth it was down at",
+      "find": "from = cont ? pend.before : (r.down_usd ?? before)",
+      "replace": "from = cont ? pend.before : before",
+      "expect": "FAIL a revival whose hold was broken still says the depth it was down at"
+    },
+    {
+      "name": "born token_deepest ignores pools born later in the reading",
+      "find": "e.token_deepest = !Object.entries(next).some(",
+      "replace": "e.token_deepest = true || !Object.entries(next).some(",
+      "expect": "FAIL on the first run the shallower pool listed first is not the deepest"
+    },
+    {
+      "name": "a candidate survives a long gap",
+      "find": "if (o && !(o.last_at && at - Date.parse(o.last_at) > CANDIDATE_GAP_MS)) {",
+      "replace": "if (o) {",
+      "expect": "FAIL a candidate seen once, then again after a long gap"
+    },
+    {
+      "name": "a born pool forgets the readings of its hold",
+      "find": "recent: c.recent.slice(0, -1).concat([[at, usd, basis]])",
+      "replace": "recent: [[at, usd, basis]]",
+      "expect": "FAIL the hold keeps its readings"
     }
   ]
 }

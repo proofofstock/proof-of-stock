@@ -44,8 +44,8 @@
     },
     {
       "name": "a pool back from gone is not remembered",
-      "find": "r.state = 'alive'; r.bounced_at = atIso; ev('revived', p.pool, r, before, usd, { since: r.state_at ?? null }) } else",
-      "replace": "r.state = 'alive'; ev('revived', p.pool, r, before, usd, { since: r.state_at ?? null }) } else",
+      "find": "r.state = 'alive'; r.bounced_at = atIso; r.down_usd = null;",
+      "replace": "r.state = 'alive'; r.down_usd = null;",
       "expect": "FAIL a pool back from gone is one that comes back"
     },
     {
@@ -56,8 +56,8 @@
     },
     {
       "name": "one bad record stops the chain",
-      "find": "{ at, chainId, firstArchive }) } catch (e) {\n",
-      "replace": "{ at, chainId, firstArchive }) } catch (e) { throw e\n",
+      "find": "{ at, chainId, firstArchive, candidates: state.candidates?.[token], riseHoldMs }) } catch (e) {",
+      "replace": "{ at, chainId, firstArchive, candidates: state.candidates?.[token], riseHoldMs }) } catch (e) { throw e",
       "expect": "FAIL a token that cannot be folded is invalid"
     },
     {
@@ -68,8 +68,8 @@
     },
     {
       "name": "events carry no since",
-      "find": "since: extra.since ?? null })",
-      "replace": "since: null })",
+      "find": "since: extra.since ?? null, basis: extra.basis ?? null })",
+      "replace": "since: null, basis: extra.basis ?? null })",
       "expect": "FAIL events carry since"
     },
     {

@@ -23,7 +23,8 @@
     "born_at": { "type": "string", "format": "date-time", "description": "first reading at the tracking depth, not a deploy time" },
     "born_source": { "enum": ["observed", "already_live"] },
     "token_deepest": { "type": "boolean", "description": "the pool was the token's deepest tracked pool in the reading before (for born: in this one)" },
-    "since": { "type": ["string", "null"], "format": "date-time", "description": "the first reading the event stands on: for drop and drained the first that showed the fall, for gone the first complete reading without the pool, for revived the drained or gone event it ends; null for born. With the token, the pool and the event it is the event's identity: a repeated run does not write it twice. Absent on rows of pool-life-v2 and before" }
+    "since": { "type": ["string", "null"], "format": "date-time", "description": "the first reading the event stands on: for drop and drained the first that showed the fall, for gone the first complete reading without the pool, for revived the drained or gone event it ends; null for born. With the token, the pool and the event it is the event's identity: a repeated run does not write it twice. Absent on rows of pool-life-v2 and before" },
+    "basis": { "enum": ["chain", "chain_dollar_side", "aggregator", null], "description": "how the depth of the reading the event stands on was valued: from the chain with both sides, from the chain with the dollar side only (the issuer gave no price: under the floor when under half of it), or by an aggregator; null for gone. Absent on rows of pool-life-v3 and before" }
   },
   "additionalProperties": false,
   "allOf": [

@@ -817,7 +817,11 @@ say what each event means.
 | `gone` | absent from 4 complete readings in a row (a reading where a source failed or a list was cut at its cap does not count); 6 hours for a pool that came back from one in the last 7 days |
 
 A drop is compared only with readings valued the same way (from the chain with both sides, the chain with the dollar
-side only, or an aggregator), so a change of source is never a drop; a drain is under $10,000 on any of them. Every event
+side only, or an aggregator), so a change of source is never a drop; a drain is under $10,000 on any of them (on the
+dollar side only, the stock side is not counted: under $5,000 is under the floor, and $5,000 to $10,000 decides nothing).
+Since `pool-life-v4`, `born` and `revived` are written only once every reading for 2 hours has shown the pool at $10,000
+or more, as a fall must hold before it is written; `born_at` is the first of those readings. Events
+of `pool-life-v4` carry `basis`: `chain`, `chain_dollar_side`, `aggregator`, or `null` for `gone`. Every event
 carries `before_usd` and `after_usd` (for `drop`, before is the highest reading of the hour before the fall), the
 pool's `peak_usd` and `peak_at`, `born_at`, `token_deepest`: the pool was the token's deepest tracked pool in the
 reading before, and `since`: the first reading the event stands on (for `drop` and `drained` the first that showed the
