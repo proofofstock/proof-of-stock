@@ -36,7 +36,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { isEntryPoint } from '../lib/invoked-directly.mjs'
 import { validateV2 } from '../../schemas/v2/validate.mjs'
-import { readCoinbase, readRobinhood } from '../../evm/core/stocks/registries.mjs'
+import { readCoinbase, readRobinhood, readShareQuotes, marketQuoteOf } from '../../evm/core/stocks/registries.mjs'
 import { BASE_DESCRIPTOR } from '../../evm/chains/base/descriptor.mjs'
 import { ROBINHOOD_DESCRIPTOR } from '../../evm/chains/robinhood/descriptor.mjs'
 import { pegReading, DEXSCREENER_PAIR_CAP } from '../../evm/core/stocks/peg.mjs'
@@ -57,7 +57,7 @@ export function referenceAssetsOf (d) {
 }
 // No prototype: a ?chain= of "constructor" or "__proto__" must not find an inherited member (it used to answer 500).
 export const CHAINS = Object.freeze(Object.assign(Object.create(null), {
-  base: { issuer: 'coinbase', read: readCoinbase, slug: 'base', gecko: 'base', chainId: BASE_DESCRIPTOR.chainId, explorer: BASE_DESCRIPTOR.explorer?.webUrl || null, referenceAssets: referenceAssetsOf(BASE_DESCRIPTOR) },
+  base: { issuer: 'coinbase', read: readCoinbase, marketQuotes: true, slug: 'base', gecko: 'base', chainId: BASE_DESCRIPTOR.chainId, explorer: BASE_DESCRIPTOR.explorer?.webUrl || null, referenceAssets: referenceAssetsOf(BASE_DESCRIPTOR) },
   robinhood: { issuer: 'robinhood', read: readRobinhood, slug: 'robinhood', gecko: 'robinhood', chainId: ROBINHOOD_DESCRIPTOR.chainId, explorer: ROBINHOOD_DESCRIPTOR.explorer?.webUrl || null, referenceAssets: referenceAssetsOf(ROBINHOOD_DESCRIPTOR) },
 }))
 // DexScreener answers in about 0.15 s (p95 0.19 s, measured on the host 12.11); a request still open after 6 s is
@@ -182,6 +182,16 @@ export async function runStockPeg ({ chain, root, fetchImpl = fetch, now = () =>
   try {
   if (records) {
     const listed = records.filter((r) => r.chain_id === C.chainId && r.supplied)
+    // Coinbase gives no price for most of its tokens: beside those readings, Robinhood's quote for the same share, for
+    // orientation and never as the reference (evm/core/stocks/registries.mjs). A failed read costs only the quotes.
+    const marketQuotes = new Map()
+    if (C.marketQuotes) {
+      try {
+        const quotes = await readShareQuotes(fetchImpl)
+        for (const rec of listed) { const m = marketQuoteOf(rec, quotes); if (m) marketQuotes.set(rec.address, m) }
+        run.market_quotes = 0 // counted as rows carrying one are written
+      } catch (e) { run.market_quotes = { error: String(e && e.message || e).slice(0, 200) } }
+    }
     // GeckoTerminal top-ups run as one paced lane beside this loop (scripts/stocks/gecko-lane.mjs); the tokens it will
     // top up go last, so their answers are usually in by the time the loop reaches them.
     const lanePlan = C.gecko ? schedule(topups, listed.map((r) => r.address), geckoBudget ?? GECKO_BUDGET[chain] ?? 0, now()) : []
@@ -268,11 +278,15 @@ export async function runStockPeg ({ chain, root, fetchImpl = fetch, now = () =>
         dex_inside_quote: reading.dex_inside_quote,
         price_evidence: priceEvidence(chain, reading._best, chainRead),
         reference_evidence: 'issuer_api_not_reproducible',
+        ...(marketQuotes.has(rec.address) ? { market_quote: marketQuotes.get(rec.address) } : {}),
       }
-      const v = validateV2('stock-peg', row)
+      let v = validateV2('stock-peg', row)
+      // A market quote is for orientation: one the schema refuses is dropped, never the reading with it.
+      if (!v.valid && row.market_quote) { delete row.market_quote; v = validateV2('stock-peg', row) }
       if (!v.valid) { run.rows_invalid++; log(`[stock-peg] invalid row ${rec.address}: ${JSON.stringify(v.errors).slice(0, 300)}`) } else {
         fs.appendFileSync(path.join(outDir, `stock-peg-${day(at)}.jsonl`), JSON.stringify(row) + '\n')
         run.rows_written++
+        if (row.market_quote && typeof run.market_quotes === 'number') run.market_quotes++
         // A private copy of the answers behind a premium, after the row: one that cannot be written never costs the reading.
         if (row.premium != null && raw.on) raw.keep(day(at), runId, rec.address, snaps)
         if (row.premium_refused) run.refused[row.premium_refused] = (run.refused[row.premium_refused] || 0) + 1

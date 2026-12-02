@@ -744,14 +744,28 @@ export const WATCHED_UNITS = Object.freeze(['stp-web.service', 'stp-tg-bot.servi
 // The outside canary (public repository, GitHub Actions) tells only of failures, so a canary GitHub stopped running looks
 // like a healthy site. GitHub drops many scheduled runs on a quiet repository (gaps of half a day are normal); a whole
 // day without one completed run means the schedule was disabled. GitHub's API not answering is not news.
-export const CANARY_RUNS_URL = 'https://api.github.com/repos/proofofstock/proof-of-stock/actions/workflows/canary.yml/runs?per_page=1&status=completed'
+// And its failures are told from here too (owner, 02.12.2026): the canary itself alerts only with a bot secret, which the
+// public repository holds no more than it ever will (no secrets in a public repository), so on 01.12 it failed for hours
+// and nobody was told. CANARY_FAILED_IN_A_ROW completed runs that all failed is an alert: one can be GitHub's network.
+export const CANARY_RUNS_URL = 'https://api.github.com/repos/proofofstock/proof-of-stock/actions/workflows/canary.yml/runs?per_page=2&status=completed'
 export const CANARY_MAX_AGE_S = 24 * 3600
-export function canaryChecks ({ newestAt = null, error = null, now, maxAgeS = CANARY_MAX_AGE_S }) {
+export const CANARY_FAILED_IN_A_ROW = 2
+/** @param runs the newest completed runs, newest first: [{ conclusion, url }]; null when not read */
+export function canaryChecks ({ newestAt = null, error = null, now, maxAgeS = CANARY_MAX_AGE_S, runs = null, inARow = CANARY_FAILED_IN_A_ROW }) {
   if (error) return []
   const t = Date.parse(newestAt)
   const old = !Number.isFinite(t) || (now - t) / 1000 > maxAgeS
-  return [{ key: 'canary:runs', bad: old, text: old ? `the outside canary has not completed a run ${Number.isFinite(t) ? 'since ' + new Date(t).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : 'at all'}: GitHub may have disabled its schedule, and the site is no longer watched from outside.` : 'the outside canary runs again.' }]
+  const out = [{ key: 'canary:runs', bad: old, text: old ? `the outside canary has not completed a run ${Number.isFinite(t) ? 'since ' + new Date(t).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : 'at all'}: GitHub may have disabled its schedule, and the site is no longer watched from outside.` : 'the outside canary runs again.' }]
+  if (Array.isArray(runs) && runs.length >= inARow) {
+    const last = runs.slice(0, inARow), failed = last.every((r) => r && r.conclusion !== 'success')
+    out.push({ key: 'canary:failed', bad: failed, text: failed
+      ? `the outside canary failed ${inARow} runs in a row (newest: ${last[0].conclusion || 'no conclusion'}${last[0].url ? ', ' + last[0].url : ''}). It checks the site as a stranger would: read what it says.`
+      : 'the outside canary passes again.' })
+  }
+  return out
 }
+/** The canary's newest completed runs from GitHub's public answer, newest first; a link outside the public repository is dropped. */
+export const canaryRunsOf = (j) => (j && Array.isArray(j.workflow_runs) ? j.workflow_runs.map((w) => ({ conclusion: typeof w.conclusion === 'string' ? w.conclusion : null, url: typeof w.html_url === 'string' && w.html_url.startsWith('https://github.com/proofofstock/proof-of-stock/') ? w.html_url : null })) : null)
 
 if (isEntryPoint(import.meta.url)) {
   const arg = (k) => (process.argv.find((a) => a.startsWith(`--${k}=`)) || '').slice(k.length + 3) || null
@@ -795,9 +809,9 @@ if (isEntryPoint(import.meta.url)) {
   const restartsFile = path.join(stateDir, 'restarts.json')
   const prevCounts = smallState(restartsFile)
   checks.push(...restartChecks({ counts, prev: prevCounts }))
-  let canaryAt = null, canaryError = null
-  try { const r = await fetch(CANARY_RUNS_URL, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'proofofstock-health' }, signal: AbortSignal.timeout(10_000) }); if (r.ok) { const j = await r.json(); canaryAt = j && j.workflow_runs && j.workflow_runs[0] ? j.workflow_runs[0].created_at : null } else canaryError = 'HTTP ' + r.status } catch (e) { canaryError = String(e && e.name || e) }
-  checks.push(...canaryChecks({ newestAt: canaryAt, error: canaryError, now }))
+  let canaryAt = null, canaryError = null, canaryRuns = null
+  try { const r = await fetch(CANARY_RUNS_URL, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'proofofstock-health' }, signal: AbortSignal.timeout(10_000) }); if (r.ok) { const j = await r.json(); canaryAt = j && j.workflow_runs && j.workflow_runs[0] ? j.workflow_runs[0].created_at : null; canaryRuns = canaryRunsOf(j) } else canaryError = 'HTTP ' + r.status } catch (e) { canaryError = String(e && e.name || e) }
+  checks.push(...canaryChecks({ newestAt: canaryAt, error: canaryError, now, runs: canaryRuns }))
   const notChecked = canaryError ? ['the outside canary (GitHub: ' + canaryError + ')'] : []
   const sent = []
   for (const ch of checks) sent.push([ch.key, await alert({ key: ch.key, text: ch.text, ok: !ch.bad })])

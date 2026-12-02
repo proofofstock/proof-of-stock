@@ -29,6 +29,7 @@
     "pair_read_errors": { "type": "integer", "minimum": 0 },
     "supplemented": { "type": "integer", "minimum": 0, "description": "tokens whose pools were completed from GeckoTerminal" },
     "supplement_errors": { "type": "integer", "minimum": 0, "description": "GeckoTerminal reads that failed; those rows keep the DexScreener pools" },
+    "market_quotes": { "oneOf": [ { "type": "integer", "minimum": 0 }, { "type": "object", "additionalProperties": false, "required": ["error"], "properties": { "error": { "type": "string" } } } ], "description": "records the issuer gives no price for that got a market_quote beside the reading (Robinhood's quote for the same share, never a reference), or why none could be read" },
     "supplement_skipped": { "type": "integer", "minimum": 0, "description": "full lists not topped up from GeckoTerminal because the run was near its deadline; those rows keep the DexScreener pools" },
     "pool_life": {
       "description": "the life of each pool (evm/core/stocks/pool-life.mjs): events written, refused by their schema, pools tracked; or why it was not written",

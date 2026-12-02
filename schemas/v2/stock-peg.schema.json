@@ -105,6 +105,7 @@
         }
       ]
     },
+    "market_quote": { "type": "object", "additionalProperties": false, "required": ["source", "of", "price_usd", "bid", "ask", "share_bid", "share_ask", "multiplier", "served_at", "halted", "note"], "description": "only where the issuer gives no price: another issuer's market quote for the same share (Robinhood, by ISIN) times this token's multiplier, per token. For orientation; never the reference, and no premium, rule or signal reads it", "properties": { "source": { "const": "robinhood" }, "of": { "type": "string" }, "price_usd": { "type": "number", "exclusiveMinimum": 0 }, "bid": { "type": "number", "exclusiveMinimum": 0 }, "ask": { "type": "number", "exclusiveMinimum": 0 }, "share_bid": { "type": "number", "exclusiveMinimum": 0 }, "share_ask": { "type": "number", "exclusiveMinimum": 0 }, "multiplier": { "type": "number", "exclusiveMinimum": 0 }, "served_at": { "type": ["string", "null"], "format": "date-time", "description": "when Robinhood's server answered, not when the quote last changed" }, "halted": { "type": ["boolean", "null"] }, "note": { "type": "string" } } },
     "reference_evidence": { "const": "issuer_api_not_reproducible", "description": "the issuer's reference is an API answer nobody can ask for again; price_evidence covers the DEX leg only. Absent from rows recorded before the recorder read the chain" }
   },
   "additionalProperties": false

@@ -251,6 +251,9 @@ export function contextOf (passport, now, { mintedUnknown = false, transfers = n
     reference: ref ? { kind: ref.kind ?? null, price_usd: ref.price_usd ?? null, updated_at: ref.updated_at ?? null, age_s: ref.age_s ?? null, held, halted: ref.halted === true, bid: ref.bid ?? null, ask: ref.ask ?? null, spread: ref.spread ?? null } : null,
     notes,
     liquidity: passport?.latest?.liquidity ?? null,
+    // Where the issuer gives no price: another issuer's market quote for the same share, for orientation only. No decision,
+    // rule or figure of this answer comes from it (evm/core/stocks/registries.mjs); only where there is no reference.
+    market_quote: !ref && passport?.latest?.market_quote ? (({ source, price_usd, bid, ask, served_at, age_s, halted }) => ({ source, price_usd, bid: bid ?? null, ask: ask ?? null, served_at: served_at ?? null, age_s: age_s ?? null, halted: halted ?? null }))(passport.latest.market_quote) : null,
     // Base only: null on Robinhood Chain, and wherever the site has no reading to hand in.
     transfers: transfersContext(transfers),
   }
@@ -464,7 +467,15 @@ export function leadOf (a) {
       s += `: ${pctWords(p.effective_premium)} ${p.effective_premium >= 0 ? 'above' : 'below'} ${who}'s reference of ${usdWords(p.reference_usd)} (updated ${ageWords(p.reference_age_s)})`
       const lim = `the ${pctWords(pc.limit)} ${pc.limit_source === 'caller' ? 'limit you gave' : 'default limit'}`
       s += pc.within === true ? `, within ${lim}.` : pc.within === false ? `, outside ${lim}.` : `; it is not compared with ${lim} (${pc.within_refused}).`
-    } else s += `; no premium over ${who}'s reference is computed (${p.premium_refused}).`
+    } else {
+      s += `; no premium over ${who}'s reference is computed (${p.premium_refused}).`
+      // For orientation only, and said so: another issuer's quote, never the reference, and nothing here uses it.
+      const mq = ctx.market_quote
+      if (p.premium_refused === 'no_reference' && mq && mq.price_usd > 0) {
+        const when = Number.isFinite(mq.age_s) && mq.age_s >= 0 ? `served ${ageWords(mq.age_s)}` : 'serve time unknown'
+        s += ` For orientation only: Robinhood's mid for the same share is ${usdWords(mq.price_usd)} per token (${when}${mq.halted === true ? ', and Robinhood reports the share halted: the quote is frozen' : ''}); not ${who}'s price, and no check here uses it.`
+      }
+    }
     parts.push(s)
     const sb = a.sell_back
     parts.push(sb.result === 'ok' ? `The sell-back of those tokens, quoted now, returns ${usdWords(sb.usd_back)}.` : sb.reason === 'wallet_not_allowed_by_issuer' ? 'The issuer\'s B20 sender policy on chain refuses this wallet, so no sell-back is quoted for it.' : sb.reason === 'venue_not_allowed_by_issuer' ? 'The issuer\'s B20 rules on chain refuse the router the sell-back would use, so no sell-back is quoted.' : sb.result === 'no_route' ? 'No route was found for the sell-back of those tokens.' : `No sell-back quote could be read (${sb.reason}).`)

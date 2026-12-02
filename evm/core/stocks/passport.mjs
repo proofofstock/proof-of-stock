@@ -202,6 +202,9 @@ export function buildPassport ({ address, chainId, registry, readings = [], iden
       pools: { seen: latest.pools.seen, eligible: latest.pools.eligible, capped: latest.pools.capped, top: latest.pools.top },
       liquidity: liquidityOf(latest.pools),
       transfers: transfers ?? null,
+      // Where the issuer gives no price: another issuer's market quote for the same share, for orientation only. Never the
+      // reference: no premium, note or rule reads it (evm/core/stocks/registries.mjs).
+      market_quote: latest.market_quote ? { ...latest.market_quote, age_s: latest.market_quote.served_at ? Math.round((now - Date.parse(latest.market_quote.served_at)) / 1000) : null } : null,
     } : null,
     // The B20 rules on their own, whether or not there is a price reading (a token listed today has none yet); the same
     // object as latest.transfers when there is one.

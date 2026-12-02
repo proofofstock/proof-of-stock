@@ -20,8 +20,8 @@
     },
     {
       "name": "latest.transfers is left out",
-      "find": "      transfers: transfers ?? null,\n    } : null,",
-      "replace": "    } : null,",
+      "find": "      transfers: transfers ?? null,\n      // Where the issuer gives no price",
+      "replace": "      // Where the issuer gives no price",
       "expect": "FAIL the passport: in_registry, the issuer named, latest.transfers restricted with its note"
     },
     {

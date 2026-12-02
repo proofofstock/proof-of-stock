@@ -367,5 +367,22 @@ console.log('another issuer on the chain (Ondo on Robinhood Chain)')
   check('other_issuer is in the fixed enum', UNKNOWN_REASONS.includes('other_issuer'))
 }
 
+console.log('a market quote where the issuer gives no price: shown, never used (owner, 02.12)')
+{
+  const mq = { source: 'robinhood', of: 'the same share, by ISIN', price_usd: 100, bid: 99.9, ask: 100.1, share_bid: 99.9, share_ask: 100.1, multiplier: 1, served_at: '2026-12-01T15:00:00Z', halted: false, note: 'n', age_s: 2 }
+  const w = world({ pp: { reference: null, latest: { market_quote: mq } } })
+  const a = decide(w)
+  check('no issuer price: the premium and age rules stay unknown (no_reference), the market quote passes nothing', a.decision === 'unknown' && rule(a, 'max_premium').ok === null && rule(a, 'max_reference_age').ok === null && rule(a, 'max_reference_age').reason === 'no_reference', JSON.stringify(a.rules.map((x) => [x.rule, x.ok, x.reason])))
+  check('simulate_buy shows it for orientation, as Robinhood\'s and used by no check', w.sim.summary.includes("For orientation only: Robinhood's mid for the same share is $100.00 per token") && w.sim.summary.includes("not Coinbase's price, and no check here uses it") && w.sim.context.market_quote?.price_usd === 100, w.sim.summary)
+  const withRef = world({ pp: { latest: { market_quote: mq } } })
+  check('with an issuer price there is no market quote, in the text or the context', !withRef.sim.summary.includes('For orientation only') && withRef.sim.context.market_quote === null, withRef.sim.summary)
+  // A quote that would fail every rule it could reach: halted, wide, a week old. The answer is the same as without it.
+  const bad = { ...mq, halted: true, bid: 50, ask: 150, share_bid: 50, share_ask: 150, age_s: 7 * 86400 }
+  const wBad = world({ pp: { reference: null, latest: { market_quote: bad } } }), wNone = world({ pp: { reference: null } })
+  const strip = (x) => JSON.stringify({ rules: x.rules, decision: x.decision })
+  check('a halted, wide, week-old market quote changes no rule and no note', strip(decide(wBad)) === strip(decide(wNone)) && JSON.stringify(wBad.sim.context.notes) === JSON.stringify(wNone.sim.context.notes), strip(decide(wBad)))
+  check('...and a halted share is said to be halted, the quote frozen', wBad.sim.summary.includes('Robinhood reports the share halted: the quote is frozen'), wBad.sim.summary)
+}
+
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) { console.log(failures.join('\n')); process.exit(1) }

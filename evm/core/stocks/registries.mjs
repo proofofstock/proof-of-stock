@@ -12,6 +12,12 @@
 // short: a short list reads downstream as "these tokens are not stocks", which is the error this module exists to
 // prevent. A missing PRICE is different, the list is still true, and the token gets a null reference.
 //
+// ⚠ A MARKET QUOTE IS NOT A REFERENCE (owner, 02.12.2026). Coinbase publishes nav_price for a few of its minted tokens
+//   only. For the others the recorder keeps, beside the reading and apart from `reference`, Robinhood's quote for the
+//   SAME SHARE (matched by ISIN) scaled by Coinbase's own multiplier: `market_quote`, for orientation. No rule, premium,
+//   signal or verdict reads it: it is another issuer's market quote, not the issuer's price, and a check that rested on
+//   it would no longer be the check we promise. (On every token with both, the share mid times Coinbase's multiplier
+//   matched the NAV: the units are per share, the multiplier shares per token.)
 // ⚠ ABSENT IS NOT ZERO. Coinbase omits default-valued fields (no `total_supply` means none minted, no `nav_price`
 // means no feed). Every number here is null when the field is absent, never 0.
 
@@ -66,6 +72,42 @@ export async function readCoinbase (fetchImpl = fetch, { chainId, onBody = null 
     if (!token) return Object.defineProperty(out, 'pages', { value: page + 1, enumerable: false })
   }
   throw new Error(`coinbase: more than ${MAX_PAGES} pages`)
+}
+
+/**
+ * Robinhood's quote for each SHARE it tokenizes, by ISIN: { bid, ask, served_at, halted } per share (not per token: the
+ * documented bid / ask, not tokenBid / tokenAsk). For a market quote only (see the header). Throws when either answer is
+ * not the shape: the caller keeps going without.
+ */
+export async function readShareQuotes (fetchImpl = fetch) {
+  const [assets, prices] = await Promise.all([getJson(fetchImpl, ROBINHOOD_ASSETS_URL), getJson(fetchImpl, ROBINHOOD_PRICES_URL)])
+  if (!assets || !Array.isArray(assets.assets) || !prices || !Array.isArray(prices.quotes)) throw new Error('robinhood: share quotes not the shape')
+  const bySymbol = new Map(prices.quotes.map((q) => [q.tokenSymbol, q]))
+  const out = new Map()
+  for (const a of assets.assets) {
+    const isin = str(a.isin), q = bySymbol.get(a.tokenSymbol)
+    if (!isin || !q || out.has(isin)) continue
+    const bid = num(q.bid), ask = num(q.ask)
+    if (!(bid > 0 && ask > 0 && ask >= bid)) continue
+    // generatedAt is when Robinhood's server answered, not when the quote last changed: served_at, and said so.
+    out.set(isin, { bid, ask, served_at: iso(q.generatedAt), halted: typeof q.isTradingHalt === 'boolean' ? q.isTradingHalt : null })
+  }
+  return out
+}
+
+/**
+ * The market quote for a record the issuer gives no price for: Robinhood's quote for the same share times the record's
+ * own multiplier (shares per token), per token. null when the record has a price, no ISIN, no multiplier, or no quote.
+ * For orientation only (see the header): never a reference.
+ */
+export function marketQuoteOf (rec, quotes) {
+  if (!rec || (rec.reference && rec.reference.price_usd > 0) || !quotes) return null
+  const q = rec.isin ? quotes.get(rec.isin) : null
+  const mult = num(rec.multiplier)
+  if (!q || !(mult > 0)) return null
+  const bid = q.bid * mult, ask = q.ask * mult
+  return { source: 'robinhood', of: 'the same share, by ISIN', price_usd: (bid + ask) / 2, bid, ask, share_bid: q.bid, share_ask: q.ask, multiplier: mult, served_at: q.served_at, halted: q.halted,
+    note: 'another issuer\'s market quote for the share, times this token\'s multiplier; not the issuer\'s price, and no check uses it' }
 }
 
 /** Robinhood stock tokens on its chain, with their token-unit quotes. The list throws; the prices may fail alone.

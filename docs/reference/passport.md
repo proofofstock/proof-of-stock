@@ -251,6 +251,15 @@ reference looking fresh.
 | `nav_total_return` | `base` | Coinbase's `nav_price` from `https://api.coinbase.com/v1/tokenized-stocks`: a Chainlink total-return NAV per token, with the corporate-action multiplier already in it. `updated_at` is Coinbase's `nav_price_updated_at`. |
 | `token_bid_ask_mid` | `robinhood` | The mid of Robinhood's **token** bid and ask from `https://api.robinhood.com/rhj/prices`: `(tokenBid + tokenAsk) / 2`. `tokenBid` and `tokenAsk` are the share's quote times `currentMultiplier`, so per token. With multiplier 1 the mid equals the share's mid. If Robinhood stops sending them, the code scales the documented share `bid` / `ask` by `currentMultiplier` itself. `updated_at` is when the quote last changed, tracked by the recorder across runs; Robinhood's `generatedAt` is only when its server answered. |
 
+**`latest.market_quote`: a market quote, never a reference.** Coinbase publishes `nav_price` for a few of its minted
+tokens only. Where it gives none, the reading carries, beside it, Robinhood's quote for the **same share** (matched by
+ISIN; the documented per-share `bid` / `ask` of `https://api.robinhood.com/rhj/prices`) times the Coinbase token's own
+`multiplier`, per token: `source`, `price_usd`, `bid`, `ask`, `share_bid`, `share_ask`, `multiplier`,
+`served_at` (when Robinhood's server answered, not when the quote last changed), `age_s`, `halted`. It is for
+orientation. The reference stays `null`, and no premium, note, rule of `check_before_buy` or signal reads the market
+quote: it is another issuer's quote, not the issuer's price. `null` where the issuer gives a price, or Robinhood does not
+quote the share.
+
 Neither reference is multiplied again. The premium of a token with multiplier 1.011 is not shifted by 1.1%.
 
 When a Robinhood token has no reading in the window, `reference` comes from the registry and its `updated_at` is Robinhood's
