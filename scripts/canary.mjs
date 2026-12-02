@@ -22,7 +22,10 @@ import { addressesSha256 } from '../evm/core/stocks/list-proof.mjs'
 export const KNOWN = Object.freeze({
   listed: { chain: 'base', address: '0xb20000000000000000000078ee7ce2fe4908108c', symbol: 'NVDAc' },
   lookalike: { chain: 'base', address: '0x02ecff464a843629b63b8462e42ffc35e38bb384' },
-  tools: 11,
+  // The tool names the server offers, sorted. Kept as a list here because the canary runs with no npm install and the
+  // server code pulls in packages; canary.test.mjs checks this list against the server code, so adding a tool fails the
+  // PR instead of every canary run after the deploy.
+  tools: Object.freeze(['address_on_date', 'check_before_buy', 'compare_venues', 'data_freshness', 'find_stock_token', 'largest_gaps', 'list_stock_tokens', 'recent_impostors', 'recent_signals', 'simulate_buy', 'stock_passport', 'verify_anchor', 'verify_stock_tokens']),
 })
 const ISSUERS = Object.freeze({
   base: { url: 'https://api.coinbase.com/v1/tokenized-stocks?page_size=500', addresses: (b) => (Array.isArray(b?.tokens) && !b.next_page_token ? b.tokens.map((t) => t.contract_address) : null) },
@@ -123,8 +126,12 @@ export async function runCanary ({ site = 'https://proofofstock.com', oldHost = 
   })
   await run('the MCP server lists its tools', async () => {
     const r = await getJson(fetchImpl, S + '/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'user-agent': CANARY_UA }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) })
-    const n = r.body?.result?.tools?.length
-    return { ok: r.status === 200 && n === KNOWN.tools, detail: `HTTP ${r.status}, ${n} tools` }
+    const got = Array.isArray(r.body?.result?.tools) ? r.body.result.tools.map((t) => t?.name).sort() : null
+    const missing = got ? KNOWN.tools.filter((n) => !got.includes(n)) : KNOWN.tools
+    const extra = got ? got.filter((n) => !KNOWN.tools.includes(n)) : []
+    const ok = r.status === 200 && got !== null && missing.length === 0 && extra.length === 0
+    const diff = [missing.length ? `missing ${missing.join(', ')}` : '', extra.length ? `unexpected ${extra.join(', ')}` : ''].filter(Boolean).join('; ')
+    return { ok, detail: `HTTP ${r.status}, ${got ? got.length : 'no'} tools of ${KNOWN.tools.length} expected${diff ? ' (' + diff + ')' : ''}` }
   })
   await run(`${new URL(oldHost).host} answers its machine paths without a redirect`, async () => {
     const O = oldHost.replace(/\/+$/, '')

@@ -6,6 +6,7 @@
 import fs from 'node:fs'
 import { runCanary, KNOWN, MACHINE_PATHS, OLD_HOST } from './canary.mjs'
 import { addressesSha256 } from '../evm/core/stocks/list-proof.mjs'
+import { toolsFor } from '../apps/stocks-mcp-http.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -39,7 +40,7 @@ function world (broken = null, calls = []) {
     if (u.includes('/verify?chain=base&address=' + KNOWN.listed.address)) return json(200, { listed: broken !== 'delisted', symbol: 'NVDAc', list_proof: (broken === 'com-no-proof' && host !== OLD_HOST) ? undefined : { addresses_sha256: broken === 'hash' ? 'f'.repeat(64) : cbSha, addresses_url: (broken === 'no-frozen' && host === OLD_HOST) ? undefined : host + '/api/list/' + 'a'.repeat(64) + '/addresses' } })
     if (u.includes('/verify?chain=base&address=' + KNOWN.lookalike.address)) return json(200, { listed: broken === 'impostor-listed', impostor: {} })
     if (u.includes('/verify?chain=robinhood')) return json(200, { listed: false, list_proof: { addresses_sha256: rhSha, addresses_url: (broken === 'no-rh-frozen' && host === OLD_HOST) ? undefined : host + '/api/list/' + 'c'.repeat(64) + '/addresses' } })
-    if (u.endsWith('/mcp')) return json(200, { result: { tools: Array.from({ length: broken === 'mcp' ? 5 : KNOWN.tools }, (_, i) => ({ name: 't' + i })) } })
+    if (u.endsWith('/mcp')) return json(200, { result: { tools: (broken === 'mcp' ? KNOWN.tools.slice(1) : KNOWN.tools).map((name) => ({ name })) } })
     if (u.startsWith('https://api.coinbase.com')) return json(200, { tokens: CB.map((contract_address) => ({ contract_address })) })
     if (u.startsWith('https://api.robinhood.com')) return json(200, { assets: RH.map((contractAddress) => ({ deployments: [{ chainId: 4663, contractAddress }] })) })
     if (u.includes('/api/passport')) return json(200, { latest: { price_evidence: { evidence: 'onchain', rpc: 'https://rpc.example', multicall: '0xca11', calldata: '0x1234', block_number: 100, return_data: '0xabcd' } } })
@@ -51,6 +52,8 @@ const run = (broken, o = {}) => runCanary({ fetchImpl: world(broken), retryMs: 0
 const failing = (rs) => rs.filter((r) => !r.ok).map((r) => r.name)
 
 const ok = await run(null)
+const served = toolsFor(1).map((t) => t.name).sort()
+check('the canary expects exactly the tools the server code offers', JSON.stringify(served) === JSON.stringify([...KNOWN.tools]), `server: ${served.join(', ')}`)
 check('a healthy site passes every check', ok.length >= 9 && failing(ok).length === 0, JSON.stringify(failing(ok)))
 for (const [b, name] of [['page', 'page'], ['stale', 'status fresh'], ['delisted', 'a listed token is listed, with its proof'], ['impostor-listed', 'a known look-alike is not listed'], ['mcp', 'the MCP server lists its tools'], ['hash', 'base list hash equals the issuer\'s'], ['replay', 'price evidence replays on chain']]) {
   const rs = await run(b)
