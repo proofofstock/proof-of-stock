@@ -16,7 +16,7 @@
 //   states. It is not advice, and the answer says so. No sentence of ours names a token's own text: only the issuer's
 //   symbol (a listed token), our rule names and reason codes, and numbers we computed.
 
-import { DEFAULT_MAX_PREMIUM, MAX_PREMIUM_MAX, USD_MIN, USD_MAX, SLIPPAGE_MIN, SLIPPAGE_MAX, DEFAULT_SLIPPAGE_BPS, looksLikeKey, KEY_WARNING, WALLET_IN_URL, unitsOf as simulateUnits, DISCLAIMER } from './simulate.mjs'
+import { DEFAULT_MAX_PREMIUM, MAX_PREMIUM_MAX, USD_MIN, USD_MAX, SLIPPAGE_MIN, SLIPPAGE_MAX, DEFAULT_SLIPPAGE_BPS, looksLikeKey, KEY_WARNING, WALLET_IN_URL, unitsOf as simulateUnits, DISCLAIMER, PRICE_IMPACT_BASES } from './simulate.mjs'
 import { THIN_LIQUIDITY_USD, REFERENCE_HELD_S, READING_STALE_S } from './passport.mjs'
 
 /** The three decisions. */
@@ -34,7 +34,7 @@ export const RULES = Object.freeze([
   Object.freeze({ rule: 'max_reference_age', field: 'max_reference_age_s', what: 'the issuer\'s reference price was updated within the limit, in seconds' }),
   Object.freeze({ rule: 'min_liquidity', field: 'min_liquidity_usd', what: 'the deepest pool recorded holds at least the limit, in US dollars, at a reading at most 30 minutes old' }),
   Object.freeze({ rule: 'simulated_buy', field: 'require_dry_run', what: 'a fit quote exists for this exact size; with a wallet, the dry run of that swap would succeed for it' }),
-  Object.freeze({ rule: 'max_price_impact', field: 'max_price_impact', what: 'the effective price of this size is at most the limit above the recorded pool mid' }),
+  Object.freeze({ rule: 'max_price_impact', field: 'max_price_impact', what: 'the effective price of this size is at most the limit above a pool mid read at the quote\'s block' }),
   Object.freeze({ rule: 'transfers_allow_buyer', fixed: true, what: 'the issuer\'s on-chain transfer rules (B20, Base) do not refuse the buyer, where the buyer is known' }),
   Object.freeze({ rule: 'multiplier_not_pending', field: 'multiplier_not_pending', what: 'no change of the token\'s share multiplier is pending' }),
   Object.freeze({ rule: 'pool_not_drained_24h', field: 'pool_not_drained_24h', what: 'the quoted pool and the deepest pool had no drop, drain or disappearance in the last 24 hours' }),
@@ -43,7 +43,7 @@ export const RULE_NAMES = Object.freeze(RULES.map((r) => r.rule))
 /** The rules no policy turns off, by name: naming one in a policy is refused. */
 export const FIXED_RULES = Object.freeze(RULES.filter((r) => r.fixed).map((r) => r.rule))
 
-/** The price impact a buy of this size may have over the recorded pool mid, by default: 2%. A constant we chose. */
+/** The price impact a buy of this size may have over a pool mid read with the quote, by default: 2%. A constant we chose. */
 export const DEFAULT_MAX_PRICE_IMPACT = 0.02
 export const MAX_PRICE_IMPACT_MAX = 0.5
 export const REFERENCE_AGE_MIN_S = 60
@@ -86,7 +86,11 @@ export const CONTRADICTED = Object.freeze(['factory_conflict', 'issuer_prefix_mi
 /** Why a rule is `ok: null`: a fixed enum, never free text. */
 export const UNKNOWN_REASONS = Object.freeze([
   'registry_unavailable', 'listing_not_backed_yet', 'not_reached', 'passport_unavailable', 'no_reference', 'reference_age_unknown',
-  'reference_held', 'no_premium', 'no_reading', 'reading_stale', 'quote_unavailable', 'no_wallet', 'dry_run_unknown', 'no_mid', 'mid_stale',
+  'reference_held', 'no_premium', 'no_reading', 'reading_stale', 'quote_unavailable', 'no_wallet', 'dry_run_unknown',
+  // max_price_impact: no pool mid was read with the quote (a route across pools, an unreadable slot0, a chain where
+  // no pool is read). The recorder's mid is never used instead: it is minutes old. no_mid and mid_stale were its reasons
+  // while it was; they are no longer said, and stay so that the enum loses no value.
+  'no_mid_at_quote', 'no_mid', 'mid_stale',
   'transfers_unread', 'buyer_unknown', 'pool_life_unavailable', 'pool_not_tracked', 'paused_unknown', 'not_lookalike_unproven',
   // Not unknown, and never counted: the caller's policy turned the rule off (enforced: false).
   'turned_off',
@@ -354,13 +358,20 @@ function simulatedRule (sim, { wallet, requireDryRun }) {
   if (requireDryRun) return r('simulated_buy', null, { value: 'quoted', limit, evidence: ev, reason: 'no_wallet' })
   return r('simulated_buy', true, { value: 'quoted', limit, evidence: ev })
 }
+/** What the impact was measured against, said in the evidence: a pool mid (slot0) read with the quote. */
+const IMPACT_AGAINST = Object.freeze({ own_pool_mid: 'the quoted pool\'s own mid (slot0), read at the quote\'s block', single_pool_mid: 'the mid of the one pool the whole route goes through (slot0), read with the quote' })
 function impactRule (sim, limit) {
   const p = sim.premium || null
-  const ev = p ? { against: 'the recorded mid of the deepest pool (the passport\'s latest reading)', mid_age_s: p.mid_age_s ?? null, effective_price_usd: sim.quote ? sim.quote.effective_price_usd ?? null : null } : null
-  if (!p || !sim.quote || sim.quote.result !== 'ok') return r('max_price_impact', null, { limit, evidence: ev, reason: 'quote_unavailable' })
-  if (p.price_impact == null) return r('max_price_impact', null, { limit, evidence: ev, reason: p.price_impact_refused === 'mid_stale' ? 'mid_stale' : p.price_impact_refused === 'no_quote' ? 'quote_unavailable' : 'no_mid' })
+  const q = sim.quote || null
+  const basis = p && PRICE_IMPACT_BASES.includes(p.price_impact_basis) ? p.price_impact_basis : null
+  const ev = p ? { against: basis ? IMPACT_AGAINST[basis] : null, impact_basis: basis, quoted_at: q ? q.quoted_at ?? null : null, effective_price_usd: q ? q.effective_price_usd ?? null : null } : null
+  if (!p || !q || q.result !== 'ok') return r('max_price_impact', null, { limit, evidence: ev, reason: 'quote_unavailable' })
+  if (p.price_impact == null && p.price_impact_refused === 'no_quote') return r('max_price_impact', null, { limit, evidence: ev, reason: 'quote_unavailable' })
+  // Never the recorder's mid: minutes old, the market's move since it was read would be counted as the trade's impact.
+  // A number is taken only with a basis that says it was measured against a mid read with the quote: an answer without
+  // one (an older simulate_buy, which measured against the recorder's mid) decides nothing.
+  if (!basis || !Number.isFinite(p.price_impact)) return r('max_price_impact', null, { limit, evidence: ev, reason: 'no_mid_at_quote' })
   // One way: a price below the mid is no impact against the buyer.
-  if (!Number.isFinite(p.price_impact)) return r('max_price_impact', null, { limit, evidence: ev, reason: 'no_mid' })
   return p.price_impact <= limit ? r('max_price_impact', true, { value: p.price_impact, limit, evidence: ev }) : r('max_price_impact', false, { value: p.price_impact, limit, evidence: ev, reason: 'over_limit' })
 }
 function transfersRule (sim, { chain, wallet }) {

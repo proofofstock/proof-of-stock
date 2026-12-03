@@ -118,7 +118,7 @@
       "name": "Robinhood with no B20 reads as checked",
       "find": "return r('transfers_allow_buyer', true, { value: 'not_applicable', basis: 'not_applicable', evidence:",
       "replace": "return r('transfers_allow_buyer', true, { value: 'not_applicable', evidence:",
-      "expect": "FAIL Robinhood Chain, default: transfers_allow_buyer holds as not_applicable"
+      "expect": "FAIL Robinhood Chain, impact off: transfers_allow_buyer holds as not_applicable"
     },
     {
       "name": "strict reaches every rule",
@@ -130,7 +130,7 @@
       "name": "the allow no longer names a rule with no source",
       "find": "  if (a.decision === 'allow') return `ALLOW for ${what}: all ${on.length} enforced rules held${vacuous.length ? `, ${vacuous.join(' and ')} because there is nothing to read` : ''}. ${tail}`",
       "replace": "  if (a.decision === 'allow') return `ALLOW for ${what}: all ${on.length} enforced rules held. ${tail}`",
-      "expect": "FAIL Robinhood Chain, default: transfers_allow_buyer holds as not_applicable"
+      "expect": "FAIL Robinhood Chain, impact off: transfers_allow_buyer holds as not_applicable"
     },
     {
       "name": "co-listing ignored",

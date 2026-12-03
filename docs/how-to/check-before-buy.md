@@ -44,7 +44,7 @@ Every field has a default; send only what you change. A number set to `null` (or
 | `max_premium` | 0.03 | the agent trades size and every basis point counts | you accept a wider spread on a thin name |
 | `max_reference_age_s` | 3600 | you want a `deny`, not an `unknown`, on an old price: a limit you set denies past it, while the default only leaves the rule unknown (`reference_held`) | you accept the issuer's last price over a weekend |
 | `min_liquidity_usd` | 50000 | you may need to sell the position back soon | you buy small amounts of a new listing |
-| `max_price_impact` | 0.02 | the amount is large against the pool | the amount is tiny and fees dominate |
+| `max_price_impact` | 0.02 | the amount is large against the pool | the amount is tiny and fees dominate, or the route has no single pool whose mid is read with the quote (a KyberSwap route across pools, Robinhood Chain), where the rule is `unknown` (`no_mid_at_quote`) |
 | `require_dry_run` | false | you never want an allow without your wallet's own dry run | (off is the default) |
 | `multiplier_not_pending` | true | (on is the default) | you have read the issuer's notice of the split |
 | `pool_not_drained_24h` | false | you want no pool that dropped, drained or vanished in a day | (off is the default: a pool under pool life's $10,000 floor is not tracked, and the rule then answers `unknown`) |

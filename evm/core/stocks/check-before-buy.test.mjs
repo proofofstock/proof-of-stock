@@ -8,7 +8,7 @@ import {
   parseInput, parsePolicy, policyFromQuery, simulateArgsOf, unitsOf, rulesOf, decisionOf, assemble, assembleNoVerdict, poolLifeOf, enforcedOf,
   DEFAULT_POLICY, RULE_NAMES, FIXED_RULES, BASES, NO_SOURCE_BASES, UNKNOWN_REASONS, FAIL_REASONS, DECISIONS, KEY_WARNING, WALLET_IN_URL,
 } from './check-before-buy.mjs'
-import { assemble as simAssemble, parseInput as simParse, DEFAULT_MAX_PREMIUM, BANNED_WORDS } from './simulate.mjs'
+import { assemble as simAssemble, parseInput as simParse, selectPrimary, DEFAULT_MAX_PREMIUM, BANNED_WORDS } from './simulate.mjs'
 import { THIN_LIQUIDITY_USD, REFERENCE_HELD_S } from './passport.mjs'
 
 let passed = 0, failed = 0
@@ -40,15 +40,25 @@ const passport = (o = {}) => ({
 const okQuote = (o = {}) => ({ result: 'ok', source: 'aerodrome', amountIn: '25000000', amountOut: '24900000', quotedAt: NOW - 2000, gasUnits: 120000, gasUsd: 0.01, route: { kind: 'single_pool', pools: ['aerodrome-cl-10'], hops: 1, tick_spacing: 10, pool: POOL }, ...o })
 const okSell = { result: 'ok', source: 'aerodrome', amountIn: '24900000', amountOut: '24950000', quotedAt: NOW }
 const OPEN = { state: 'open', reason: null, checked_at: '2026-12-01T14:58:00Z', age_s: 120, block: 1, source: 's' }
+// The quoted pool's own mid, as Aerodrome's adapter reads it (slot0 at the quote's block): a made-up $100.30, the same
+// as the recorded reading's, so the impact is +0.10%. USDC (token0, 6 decimals) in, TSLAc (8 decimals) out: the mid's
+// price is 10^8 / (100.3 * 10^6) = 1000 / 1003 base units for one, and sqrtPriceX96 = isqrt(1000 * 2^192 / 1003).
+const isqrt = (n) => { let x = n, y = (x + 1n) / 2n; while (y < x) { x = y; y = (x + n / x) / 2n } return x }
+const midAt = (usd) => ({ sqrtPriceX96: isqrt((10n ** 8n * 1000n * (1n << 192n)) / (BigInt(Math.round(usd * 1000)) * 10n ** 6n)).toString(), zeroForOne: true })
+const MID = midAt(100.3)
 
 /** The check's input and simulate_buy's answer for the same question, and the passport. */
-function world ({ args = {}, verify = listed, pp = {}, quote = {}, noQuote = false, simulation = null, transfers = OPEN, chain = 'base', passportOverride } = {}) {
+function world ({ args = {}, verify = listed, pp = {}, quote = {}, noQuote = false, simulation = null, transfers = OPEN, chain = 'base', passportOverride, mid = MID } = {}) {
   const p = parseInput({ chain, token: verify.address || A, usd: 25, ...args })
   if (p.error) throw new Error(p.error)
   const input = p.input
   const simIn = simParse(simulateArgsOf(input)).input
   const passportFull = passport(pp)
-  const sim = simAssemble({ input: simIn, verify, listProof: LP, passport: verify.listed ? passportFull : null, quote: noQuote ? null : okQuote(quote), sellBack: okSell, stable: USDC, decimals: 8, transfers: chain === 'base' ? transfers : null, simulation, now: NOW })
+  // On Base the quote is chosen by selectPrimary, with the pool mid read beside it; Robinhood Chain reads no pool.
+  const q = noQuote ? null : okQuote({ ...(chain === 'base' && mid ? { mid } : {}), ...quote })
+  const amountIn = String(Math.round(simIn.usd * 1e6))
+  const selection = chain === 'base' && q ? selectPrimary({ [q.source === 'kyberswap' ? 'kyberswap' : 'aerodrome']: q, sells: { [q.source]: okSell }, amountIn }) : null
+  const sim = simAssemble({ input: simIn, verify, listProof: LP, passport: verify.listed ? passportFull : null, quote: q, sellBack: okSell, stable: USDC, decimals: 8, transfers: chain === 'base' ? transfers : null, simulation, selection, now: NOW })
   return { input, sim, passport: passportOverride === undefined ? passportFull : passportOverride }
 }
 const decide = (w) => assemble({ ...w, now: NOW })
@@ -87,7 +97,7 @@ console.log('allow needs every enforced rule to hold')
   check('every true carries evidence', a.rules.filter((x) => x.ok === true).every((x) => x.evidence && typeof x.evidence === 'object'))
   check('issuer_listed carries the list proof it was decided against', rule(a, 'issuer_listed').evidence.list_proof.addresses_sha256 === LP.addresses_sha256 && a.list_proof.addresses_sha256 === LP.addresses_sha256)
   check('the premium is the exact one, against the policy\'s limit', Math.abs(rule(a, 'max_premium').value - (25 / 0.249 / 100 - 1)) < 1e-9 && rule(a, 'max_premium').limit === 0.03)
-  check('the impact is against the recorded mid', Math.abs(rule(a, 'max_price_impact').value - (100.40160642570281 / 100.3 - 1)) < 1e-9)
+  check('the impact is against the pool mid read at the quote\'s block, said in the evidence', Math.abs(rule(a, 'max_price_impact').value - (100.40160642570281 / 100.3 - 1)) < 1e-9 && rule(a, 'max_price_impact').evidence.impact_basis === 'own_pool_mid' && /read at the quote's block/.test(rule(a, 'max_price_impact').evidence.against))
   check('the depth is the passport\'s, with its reading\'s time', rule(a, 'min_liquidity').value === 2e6 && rule(a, 'min_liquidity').evidence.observed_at === '2026-12-01T14:55:02Z')
   check('the lead opens with the decision and names the issuer\'s symbol', /^ALLOW for \$25\.00 of TSLAc \(issuer-listed\) on Base: all 10 enforced rules held, multiplier_not_pending \(not_reported\) because there is nothing to read\./.test(a.summary), a.summary)
   check('the wallet is never echoed; the answer says only that it was checked', (() => { const w = decide(world({ args: { wallet: W }, simulation: { result: 'would_succeed', wallet: W } })); return w.wallet_checked === true && !JSON.stringify({ ...w, rules: null }).includes(W.slice(2)) })())
@@ -166,8 +176,25 @@ console.log('price, age, depth')
   check('the depth rule off: not computed, not counted, allow', off.decision === 'allow' && rule(off, 'min_liquidity').reason === 'turned_off' && rule(off, 'min_liquidity').value === null)
   const impact = decide(world({ args: { policy: { max_price_impact: 0.0005 } } }))
   check('an impact past the limit: deny on max_price_impact', impact.decision === 'deny' && rule(impact, 'max_price_impact').reason === 'over_limit')
-  const midStale = decide(world({ pp: { latest: { age_s: 2000 } } }))
-  check('a mid that is not current: the impact is unknown (mid_stale)', midStale.decision !== 'allow' && rule(midStale, 'max_price_impact').ok === null && rule(midStale, 'max_price_impact').reason === 'mid_stale')
+  const a0 = decide(world())
+  // The recorder's mid is minutes old: how far the market moved since it was read is not the trade's impact. Made up:
+  // the pool's mid at the quote is $100.30 (+0.10%); the recorded one says $101.50 (the market fell since) or $98.00.
+  const fell = decide(world({ pp: { latest: { dex_price_usd: 101.5 } } })), rose = decide(world({ pp: { latest: { dex_price_usd: 98 } } }))
+  check('the recorder\'s mid never sets the impact: a market that fell or rose since that reading changes nothing', JSON.stringify(rule(fell, 'max_price_impact')) === JSON.stringify(rule(a0, 'max_price_impact')) && JSON.stringify(rule(rose, 'max_price_impact')) === JSON.stringify(rule(a0, 'max_price_impact')) && rose.decision === 'allow')
+  const past = decide(world({ mid: midAt(98) }))
+  check('the pool\'s own mid at the quote 2.45% under the price: deny (over_limit), whatever the reading said', past.decision === 'deny' && rule(past, 'max_price_impact').reason === 'over_limit' && Math.abs(rule(past, 'max_price_impact').value - (100.40160642570281 / 98 - 1)) < 1e-9)
+  const below = decide(world({ mid: midAt(103), pp: { latest: { dex_price_usd: 98 } } }))
+  check('...and a price 2.52% under the pool\'s mid at the quote holds (one way), though the reading would have said +2.45%', below.decision === 'allow' && rule(below, 'max_price_impact').ok === true && rule(below, 'max_price_impact').value < 0)
+  const noSlot0 = decide(world({ mid: null, pp: { latest: { age_s: 0 } } }))
+  check('no pool mid read with the quote: the impact is unknown (no_mid_at_quote), even beside a reading taken just now', noSlot0.decision === 'unknown' && rule(noSlot0, 'max_price_impact').ok === null && rule(noSlot0, 'max_price_impact').reason === 'no_mid_at_quote' && rule(noSlot0, 'max_price_impact').evidence.impact_basis === null)
+  // An answer whose impact says no basis (a simulate_buy from before this rule, measured against the recorder's mid)
+  // decides nothing, and neither does a number that is not finite.
+  const unbased = world(); delete unbased.sim.premium.price_impact_basis
+  check('an impact with no basis that says it was read with the quote: unknown (no_mid_at_quote), never allow', decide(unbased).decision === 'unknown' && rule(decide(unbased), 'max_price_impact').reason === 'no_mid_at_quote')
+  const inf = world(); inf.sim.premium.price_impact = -Infinity
+  check('a non-finite impact on a good basis: unknown (no_mid_at_quote), never a hold', decide(inf).decision === 'unknown' && rule(decide(inf), 'max_price_impact').ok === null)
+  const oldReading = decide(world({ pp: { latest: { age_s: 2000 } } }))
+  check('a reading older than half an hour does not touch an impact measured at the quote', rule(oldReading, 'max_price_impact').ok === true && rule(oldReading, 'max_price_impact').value === rule(a0, 'max_price_impact').value)
 }
 
 console.log('no reference, no reading (outside review, 01.12)')
@@ -177,7 +204,7 @@ console.log('no reference, no reading (outside review, 01.12)')
   const noPrice = decide(world({ pp: { reference: { price_usd: null } } }))
   check('a reference with no price: unknown, never allow', noPrice.decision === 'unknown' && rule(noPrice, 'max_reference_age').reason === 'no_reference' && rule(noPrice, 'max_premium').ok === null)
   const noLatest = decide(world({ pp: { latest: null } }))
-  check('no recorded reading: depth and impact unknown, the decision unknown', noLatest.decision === 'unknown' && rule(noLatest, 'min_liquidity').reason === 'no_reading' && rule(noLatest, 'max_price_impact').ok === null)
+  check('no recorded reading: depth unknown, the decision unknown; the impact is still the quote\'s own', noLatest.decision === 'unknown' && rule(noLatest, 'min_liquidity').reason === 'no_reading' && rule(noLatest, 'max_price_impact').ok === true)
   const noImpact = decide(world({ args: { policy: { max_price_impact: null } }, pp: { latest: { age_s: 2000 } } }))
   check('the impact rule off: a stale mid no longer counts for it', rule(noImpact, 'max_price_impact').reason === 'turned_off' && rule(noImpact, 'max_price_impact').enforced === false)
   const loosest = { max_premium: null, max_reference_age_s: null, min_liquidity_usd: null, max_price_impact: null, require_dry_run: false, multiplier_not_pending: false, pool_not_drained_24h: false }
@@ -239,9 +266,13 @@ console.log('rules with nothing to read: basis, and the strict policy (owner, 01
   check('Base, strict: both are unknown (no_source), their basis kept, and the decision unknown', cbStrict.decision === 'unknown' && NR.every((n) => rule(cbStrict, n).ok === null && rule(cbStrict, n).reason === 'no_source' && rule(cbStrict, n).basis === 'not_reported' && cbStrict.unchecked.includes(n)) && cbStrict.policy.strict === true && cbStrict.policy_source.strict === 'caller')
   check('Base, strict: every other rule is as it was without strict', cbStrict.rules.filter((x) => !NR.includes(x.rule)).every((x) => JSON.stringify(x) === JSON.stringify(rule(cbLax, x.rule))))
   // Robinhood Chain: no B20 rules is a fact about the chain, not a missing read: strict keeps it held.
-  const rhLax = decide(world({ chain: 'robinhood', verify: rhVerify, pp: rhRef }))
-  const rhStrict = decide(world({ chain: 'robinhood', verify: rhVerify, pp: rhRef, args: { policy: { strict: true } } }))
-  check('Robinhood Chain, default: transfers_allow_buyer holds as not_applicable, and the allow names it', rhLax.decision === 'allow' && rule(rhLax, 'transfers_allow_buyer').basis === 'not_applicable' && rhLax.summary.includes('transfers_allow_buyer (not_applicable)'), rhLax.summary)
+  // Robinhood Chain reads no pool at the quote, so its impact is unknown under the default policy (pinned below); these
+  // checks are about the transfer rules, with the impact rule turned off.
+  const rhDefault = decide(world({ chain: 'robinhood', verify: rhVerify, pp: rhRef }))
+  check('Robinhood Chain, default policy: no pool mid is read with the quote, so the impact is unknown (no_mid_at_quote) and so is the decision', rhDefault.decision === 'unknown' && rule(rhDefault, 'max_price_impact').reason === 'no_mid_at_quote' && rhDefault.unchecked.join() === 'max_price_impact', JSON.stringify(rhDefault.unchecked))
+  const rhLax = decide(world({ chain: 'robinhood', verify: rhVerify, pp: rhRef, args: { policy: { max_price_impact: null } } }))
+  const rhStrict = decide(world({ chain: 'robinhood', verify: rhVerify, pp: rhRef, args: { policy: { strict: true, max_price_impact: null } } }))
+  check('Robinhood Chain, impact off: transfers_allow_buyer holds as not_applicable, and the allow names it', rhLax.decision === 'allow' && rule(rhLax, 'transfers_allow_buyer').basis === 'not_applicable' && rhLax.summary.includes('transfers_allow_buyer (not_applicable)'), rhLax.summary)
   check('Robinhood Chain, strict: not_applicable still holds, every rule is the same, and the decision is allow', rhStrict.decision === 'allow' && rule(rhStrict, 'transfers_allow_buyer').ok === true && JSON.stringify(rhStrict.rules) === JSON.stringify(rhLax.rules))
   check('Robinhood Chain, strict: the halt read from the quote stays checked and held', rule(rhStrict, 'trading_not_halted').ok === true && rule(rhStrict, 'trading_not_halted').basis === 'checked')
   check('every rule carries a basis from the fixed list; only those three rules ever rest on anything but a check', [cbLax, rhLax, decide(world())].every((a) => a.rules.every((x) => BASES.includes(x.basis) && (x.basis === 'checked' || ['trading_not_halted', 'transfers_allow_buyer', 'multiplier_not_pending'].includes(x.rule)))))

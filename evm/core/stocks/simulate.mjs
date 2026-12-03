@@ -15,7 +15,6 @@
 
 import { usEquitySession } from './market-session.mjs'
 import { MAX_REFERENCE_SPREAD, MAX_PLAUSIBLE_RATIO } from './peg.mjs'
-import { READING_STALE_S } from './passport.mjs'
 import { UNTRUSTED_TEXT_NOTE } from './untrusted-text.mjs'
 
 /** Rate-limit units of one call: a passport's work plus the outside calls (docs/simulate-buy-tz.md §5.4). */
@@ -49,7 +48,15 @@ export const UNFIT_REASONS = Object.freeze(['pool_thin', 'sell_back_low', 'diver
 export const GAS_BASES = Object.freeze(['pool_swap_only', 'aggregator_estimate'])
 export const PREMIUM_REFUSALS = Object.freeze(['no_reference', 'reference_spread_wide', 'implausible_vs_reference', 'no_quote'])
 export const WITHIN_REFUSALS = Object.freeze(['reference_age_unknown', 'reference_held', 'no_premium'])
-export const IMPACT_REFUSALS = Object.freeze(['mid_stale', 'no_mid', 'no_quote'])
+/**
+ * Why `premium.price_impact` is null: no_mid_at_quote, no pool mid was read with the quote (a route across
+ * pools, a slot0 that could not be read, a chain where no pool is read); no_quote, there is no price to measure.
+ * mid_stale and no_mid were said while the impact was measured against the recorder's mid; they are no longer said, and
+ * stay in the enum so that it loses no value.
+ */
+export const IMPACT_REFUSALS = Object.freeze(['no_mid_at_quote', 'no_quote', 'mid_stale', 'no_mid'])
+/** What `premium.price_impact` was measured on: the same two bases as a line's pool_price_impact (IMPACT_BASES). */
+export const PRICE_IMPACT_BASES = Object.freeze(['own_pool_mid', 'single_pool_mid'])
 export const SIM_RESULTS = Object.freeze(['would_succeed', 'would_revert', 'unknown'])
 export const SIM_REASONS = Object.freeze(['no_quote', 'build_failed', 'router_not_allowed', 'rpc_unavailable', 'block_unavailable', 'rpc_gas_cap', 'override_unverified', 'override_suspect', 'revert_empty', 'return_undecodable', 'below_min_out', 'estimate_disagrees', 'revert_unattributed', 'no_probe_pool', 'build_unverified', 'build_mismatch', 'aggregator_busy', 'timed_out', 'debit_unverified', 'transfer_mismatch', 'deadline_passed', 'wallet_not_allowed_by_issuer'])
 export const REVERT_KINDS = Object.freeze(['token_rule', 'stable_blocklist', 'min_out', 'issuer_policy'])
@@ -199,12 +206,16 @@ const spreadWide = (ref) => {
   return crossed || (s != null && (s < 0 || s > MAX_REFERENCE_SPREAD))
 }
 
-/** The premium block from the effective price and the passport (§3.3). */
-export function premiumOf (effectivePrice, passport, now) {
+/**
+ * The premium block from the effective price and the passport (§3.3), and the price impact from `atQuote`: the primary
+ * line's own fitness ({ pool_price_impact, impact_basis }, selectPrimary's line), whose mid is a pool's slot0 read with
+ * the quote (Aerodrome's, at its quote's own block).
+ */
+export function premiumOf (effectivePrice, passport, now, atQuote = null) {
   const ref = passport?.reference || null
   const latest = passport?.latest || null
   const out = { reference_usd: ref && ref.price_usd > 0 ? ref.price_usd : null, reference_kind: ref ? ref.kind ?? null : null, reference_age_s: ref ? ref.age_s ?? null : null,
-    effective_premium: null, mid_premium: latest ? latest.premium ?? null : null, mid_age_s: latest ? latest.age_s ?? null : null, price_impact: null }
+    effective_premium: null, mid_premium: latest ? latest.premium ?? null : null, mid_age_s: latest ? latest.age_s ?? null : null, price_impact: null, price_impact_basis: null }
   if (!(effectivePrice > 0)) return { ...out, premium_refused: 'no_quote', price_impact_refused: 'no_quote' }
   // The reference is in token units, as the issuer gives it: no multiplier is applied (peg.mjs's rule).
   if (!(out.reference_usd > 0)) out.premium_refused = 'no_reference'
@@ -214,11 +225,12 @@ export function premiumOf (effectivePrice, passport, now) {
     if (!(ratio > 0) || ratio > MAX_PLAUSIBLE_RATIO || ratio < 1 / MAX_PLAUSIBLE_RATIO) out.premium_refused = 'implausible_vs_reference'
     else out.effective_premium = ratio - 1
   }
-  // Our price impact is against the recorder's mid from an eligible pool, only while that mid is current.
-  const midOk = latest && latest.dex_price_usd > 0 && (latest.pools?.eligible ?? 0) > 0 && !['implausible_vs_reference', 'sources_disagree', 'no_eligible_pool', 'no_pairs', 'pairs_unavailable'].includes(latest.premium_refused)
-  if (!midOk) out.price_impact_refused = 'no_mid'
-  else if (!(latest.age_s <= READING_STALE_S)) out.price_impact_refused = 'mid_stale'
-  else out.price_impact = effectivePrice / latest.dex_price_usd - 1
+  // The impact is measured only against a pool mid read with the quote. Never against the recorder's mid
+  // (mid_premium, mid_age_s): that reading is minutes old, and how far the market moved since it was read would be
+  // counted as the trade's own impact, either way round: a move up hides a real impact, a move down makes one up.
+  const basis = atQuote && PRICE_IMPACT_BASES.includes(atQuote.impact_basis) ? atQuote.impact_basis : null
+  if (basis && Number.isFinite(atQuote.pool_price_impact)) { out.price_impact = atQuote.pool_price_impact; out.price_impact_basis = basis }
+  else out.price_impact_refused = 'no_mid_at_quote'
   return out
 }
 
@@ -563,7 +575,7 @@ export function assemble ({ input, verify = null, listProof = null, passport = n
   }
   const q = quoteBlock(quote, { decimals, usd: input.usd, slippageBps: input.slippageBps, now })
   const ok = q.result === 'ok'
-  const premium = premiumOf(ok ? q.effective_price_usd : null, passport, now)
+  const premium = premiumOf(ok ? q.effective_price_usd : null, passport, now, ok && selection && selection.lines ? selection.lines[q.source] ?? null : null)
   const premiumCheck = premiumCheckOf(premium, { limit: input.maxPremium, limitSource: input.limitSource }, context.notes, ok ? { usd: input.usd, amountOut: q.tokens_out_base_units, decimals } : null)
   const sb = sellBackBlock(sellBack, { stableDecimals: stable.decimals, usd: input.usd, now, buyOk: ok })
   const venues = {}

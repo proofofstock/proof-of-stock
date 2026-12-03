@@ -341,9 +341,9 @@ The answer, abridged (every number made up; the shape is the point):
   "quote": { "result": "ok", "source": "aerodrome", "quoted_at": "2026-12-01T15:00:00.000Z", "age_s": 2, "valid_for_s": 13, "cached": false,
              "tokens_out": 0.249, "effective_price_usd": 100.4, "min_received": 0.247755, "slippage_bps": 50,
              "gas": { "units": 150000, "usd": 0.01 }, "route": { "kind": "single_pool", "pools": ["aerodrome-cl-10"], "hops": 1 },
-             "fit": true, "unfit": [], "pool_price_impact": 0.004, "impact_basis": "own_pool_mid", "sell_back_share": 0.998,
+             "fit": true, "unfit": [], "pool_price_impact": 0.002, "impact_basis": "own_pool_mid", "sell_back_share": 0.998,
              "fit_rule": { "max_pool_impact": 0.05, "min_sell_back_share": 0.5, "max_divergence": 0.02 } },
-  "premium": { "reference_usd": 100, "reference_age_s": 40, "effective_premium": 0.004, "mid_premium": 0.003, "price_impact": 0.001 },
+  "premium": { "reference_usd": 100, "reference_age_s": 40, "effective_premium": 0.004, "mid_premium": 0.003, "price_impact": 0.002, "price_impact_basis": "own_pool_mid" },
   "premium_check": { "limit": 0.03, "limit_source": "default", "within": true },
   "sell_back": { "result": "ok", "usd_back": 24.95, "round_trip_cost": 0.002 },
   "venues": { "aerodrome": { "link": "https://aerodrome.finance/swap?..." }, "kyberswap": { "result": "ok", "more_than_primary": true, "same_route": true, "fit": true, "unfit": [] } },
@@ -370,8 +370,12 @@ The answer, abridged (every number made up; the shape is the point):
 - `effective_premium` is `null` with `premium_refused` for `no_reference`, `reference_spread_wide` (a quote whose spread
   is too wide or crossed) and `implausible_vs_reference` (a price more than 4x or less than 1/4 of the reference: not the
   same asset; the numbers are kept).
-- `price_impact` is the effective price over the recorder's latest mid, `null` with `mid_stale` (older than 30 min) or
-  `no_mid`.
+- `price_impact` is the effective price over a pool mid (`slot0`) read with the quote, minus one, fee
+  included: the primary line's `pool_price_impact` when its `impact_basis` is `own_pool_mid` or `single_pool_mid`, said
+  in `price_impact_basis`. It is never measured against the recorder's mid (`mid_premium`, `mid_age_s`): a reading is
+  taken every 15 minutes, and how far the market moved since would be counted as the trade's own impact, either way
+  round. Where no pool mid was read with the quote (a KyberSwap route across pools, a `slot0` that could not be read,
+  Robinhood Chain) it is `null` with `price_impact_refused: "no_mid_at_quote"`; with no quote, `"no_quote"`.
 - <a id="simulate-fit"></a>**Which quote is the price, on Base.** Both lines are read, and a line is the price only
   when it is fit for the size. Its guards, each said beside its numbers:
   - `pool_price_impact`: the effective price over a pool's own mid (`slot0`, read with the quote at one canonical block
@@ -493,7 +497,7 @@ In the order the answer lists them. A **fixed** rule is always enforced; a polic
 | `max_reference_age` | `max_reference_age_s` (3600) | the reference was updated at most that many seconds ago | it is older than a limit the caller set (`policy_source` `caller`). Older than the default limit, the rule is `unknown`, `reason: "reference_held"` |
 | `min_liquidity` | `min_liquidity_usd` (50000) | the deepest pool recorded holds at least that much, at a reading at most 1,800 s old | it holds less, or the reading found no pool |
 | `simulated_buy` | `require_dry_run` (false) | a fit quote exists for this size; with a wallet, the dry run would succeed | no route, no fit quote, a venue or wallet the issuer refuses, a dry run that would revert, a token not minted or paused |
-| `max_price_impact` | `max_price_impact` (0.02) | the effective price is at most that far above the recorded pool mid | it is further |
+| `max_price_impact` | `max_price_impact` (0.02) | the effective price is at most that far above a pool mid read with the quote (`simulate_buy`'s `price_impact`); `unknown`, `no_mid_at_quote`, where none was read (a KyberSwap route across pools, Robinhood Chain) | it is further |
 | `transfers_allow_buyer` | fixed | Base: the token's B20 rules are open, or restricted and the buyer's own read allows the wallet. Robinhood Chain: `not_applicable` (no B20 rules; the dry run meets any the token enforces) | transfers are paused on chain, or the receiver policy refuses the wallet |
 | `multiplier_not_pending` | `multiplier_not_pending` (true) | no change of the share multiplier is pending. Base: `not_reported` (Coinbase's list carries no pending multiplier). A list with no multiplier at all: `unknown`, `no_source` | one is |
 | `pool_not_drained_24h` | `pool_not_drained_24h` (false) | the quoted pool and the deepest pool had no `drop`, `drained` or `gone` event in the last 24 hours, pool life tracks the deepest one, and it is not drained or gone already (else `unknown`, `pool_down`) | one of them had |
@@ -554,7 +558,7 @@ The numbers above are made up, and the rules are cut to three. Each rule is
 `{ rule, ok, value, limit, evidence, basis, reason?, enforced }`: `ok` is `true`, `false` or `null`; `basis` is
 `checked`, `not_reported` or `not_applicable` (above); `reason` says why a rule
 failed (`over_limit`, `under_limit`, `no_pool`, `no_route`, `no_fit_quote`, `would_revert`, `pending`, `pool_fell`, …)
-or why it could not be checked (`reference_held`, `reading_stale`, `no_mid`, `mid_stale`, `quote_unavailable`,
+or why it could not be checked (`reference_held`, `reading_stale`, `no_mid_at_quote`, `quote_unavailable`,
 `no_wallet`, `buyer_unknown`, `transfers_unread`, `pool_life_unavailable`, `pool_down`, `not_reached`, `passport_unavailable`, `no_source`, `other_issuer`, …);
 `turned_off` marks a rule the policy turned off, never counted. `failed` and `unchecked` name the enforced rules that
 decided a `deny` or an `unknown`. A token refused before any quote (a look-alike, not on the list) is `deny` with the

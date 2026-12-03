@@ -9,7 +9,7 @@ import { createChecker, createCheckRoute, CHECK_TOOLS, CHECK_PATH, checkToolCall
 import { createMcpHttp, toolsFor } from './stocks-mcp-http.mjs'
 import { readJsonBody } from './stocks-agent-test.mjs'
 import { batchUnits } from './stocks-web.mjs'
-import { assemble as simAssemble, parseInput as simParse } from '../evm/core/stocks/simulate.mjs'
+import { assemble as simAssemble, parseInput as simParse, selectPrimary } from '../evm/core/stocks/simulate.mjs'
 import { KEY_WARNING } from '../evm/core/stocks/check-before-buy.mjs'
 
 let passed = 0, failed = 0
@@ -28,7 +28,9 @@ const passport = { address: A, list_proof: LP, issuer: { symbol: 'TSLAc', minted
   reference: { kind: 'nav_total_return', price_usd: 100, updated_at: '2026-12-01T14:59:22Z', age_s: 40, halted: false },
   latest: { observed_at: '2026-12-01T14:55:02Z', dex_price_usd: 100.3, dex_pool: POOL, age_s: 300, premium: 0.003, premium_refused: null, pools: { eligible: 1 }, liquidity: { deepest_pool_usd: 2e6, thin: false } },
   notes: [], market_now: { session: 'regular' } }
-const quote = { result: 'ok', source: 'aerodrome', amountIn: '25000000', amountOut: '24900000', quotedAt: NOW - 2000, route: { kind: 'single_pool', pool: POOL } }
+// The pool's own mid read with the quote (slot0 at its block): a made-up $100.00, so the impact is +0.40%.
+const quote = { result: 'ok', source: 'aerodrome', amountIn: '25000000', amountOut: '24900000', quotedAt: NOW - 2000, route: { kind: 'single_pool', pool: POOL }, mid: { sqrtPriceX96: (1n << 96n).toString(), zeroForOne: true } }
+const selection = selectPrimary({ aerodrome: quote, sells: { aerodrome: { result: 'ok', amountOut: '24950000' } }, amountIn: '25000000' })
 
 // A fake site: simulateOf answers from simulate.mjs's own assemble; every call is logged in order.
 function site ({ simStatus = 200, simBody = null, busy = false } = {}) {
@@ -38,7 +40,7 @@ function site ({ simStatus = 200, simBody = null, busy = false } = {}) {
     if (busy) return { status: 503, busy: true, body: { error: 'the quote source is busy; try again in a few seconds', retry_after_s: 2 }, headers: { 'retry-after': '2' } }
     if (simStatus !== 200) return { status: simStatus, body: simBody }
     const input = simParse(args).input
-    return { status: 200, body: simAssemble({ input, verify: listed, listProof: LP, passport, quote, stable: USDC, decimals: 8, transfers: { state: 'open', reason: null }, simulation: args.wallet ? { result: 'would_succeed', wallet: args.wallet } : null, now: NOW }) }
+    return { status: 200, body: simAssemble({ input, verify: listed, listProof: LP, passport, quote, selection, stable: USDC, decimals: 8, transfers: { state: 'open', reason: null }, simulation: args.wallet ? { result: 'would_succeed', wallet: args.wallet } : null, now: NOW }) }
   }
   const pass = async (c, a) => { calls.push(['passport', c, a]); return { status: 200, body: passport } }
   return { calls, checker: createChecker({ simulate, passport: pass, now: () => NOW, origin: 'https://example.test' }) }

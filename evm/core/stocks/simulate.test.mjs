@@ -11,7 +11,7 @@ import {
   assemble, parseInput, refusalOf, resolveTicker, minReceived, withinLimit, premiumOf, looksLikeKey, unitsOf, leadOf,
   BANNED_WORDS, withoutAllowed, DEFAULT_MAX_PREMIUM, DEFAULT_SLIPPAGE_BPS, KEY_WARNING, SIMULATE_UNITS, SIMULATE_WALLET_UNITS, QUOTE_TTL_S,
   OUTCOMES, REFUSALS, QUOTE_RESULTS, QUOTE_REASONS, PREMIUM_REFUSALS, WITHIN_REFUSALS, IMPACT_REFUSALS, SIM_RESULTS, SIM_REASONS, REVERT_KINDS, PROBES, OVERRIDES, CONTEXT_NOTES, QUOTE_SOURCES, GAS_BASES, withinExact,
-  UNFIT_REASONS, MAX_POOL_IMPACT, MAX_POOL_IMPACT_BPS, MIN_SELL_BACK_BPS, MAX_DIVERGENCE_BPS, FIT_RULE, IMPACT_BASES, fitOf, selectPrimary, midRatio, impactOver,
+  UNFIT_REASONS, MAX_POOL_IMPACT, MAX_POOL_IMPACT_BPS, MIN_SELL_BACK_BPS, MAX_DIVERGENCE_BPS, FIT_RULE, IMPACT_BASES, PRICE_IMPACT_BASES, fitOf, selectPrimary, midRatio, impactOver,
 } from './simulate.mjs'
 import { SLIPPAGE_BPS } from '../../../packages/proofofstock-guard/examples/agent-buy.mjs'
 import { MAX_REFERENCE_SPREAD } from './peg.mjs'
@@ -133,9 +133,10 @@ console.log('the premium')
   const tiny = build({ input: { usd: 100000.01, max_premium: 1e-7 }, passport: { reference: { price_usd: 100000 } }, quote: { amountOut: '100000000' } }).premium_check
   check('exact for any limit, an exponent included: $100,000.01 against $100,000 at a 1e-7 limit is within', tiny.within === true, JSON.stringify(tiny))
   check('...the exact comparison is the one used: the float alone would say outside', (103 / 100 - 1) > 0.03 && withinExact({ usd: 103, amountOut: '100000000', decimals: 8, reference: 100, limit: 0.03 }) === true)
-  const stale = build({ passport: { latest: { age_s: READING_STALE_S + 1 } } })
-  check('price_impact is null with mid_stale when the mid is older than READING_STALE_S', stale.premium.price_impact === null && stale.premium.price_impact_refused === 'mid_stale')
-  check('...and no_mid when there is no recorded mid', build({ passport: { latest: null } }).premium.price_impact_refused === 'no_mid')
+  const fresh = build({ passport: { latest: { age_s: 0 } } })
+  check('no pool mid read with the quote: price_impact null (no_mid_at_quote), even beside a recorded mid read just now', fresh.premium.price_impact === null && fresh.premium.price_impact_basis === null && fresh.premium.price_impact_refused === 'no_mid_at_quote')
+  check("...and with no recorded mid either; mid_premium and mid_age_s stay the recorder's", build({ passport: { latest: null } }).premium.price_impact_refused === 'no_mid_at_quote' && fresh.premium.mid_premium === 0.003 && fresh.premium.mid_age_s === 0)
+  check('...no quote: no_quote', build({ quote: { result: 'no_route' } }).premium.price_impact_refused === 'no_quote')
 }
 
 console.log('the lead sentence')
@@ -188,6 +189,7 @@ console.log('the answer and its schema')
     ['context.notes', P.context.properties.notes.items.enum, CONTEXT_NOTES],
     ['quote.gas.basis', Q.gas.properties.basis.enum.filter(Boolean), GAS_BASES],
     ['unfit', D.unfit_reason.enum, UNFIT_REASONS], ['impact_basis', D.fit_fields.properties.impact_basis.enum.filter(Boolean), IMPACT_BASES],
+    ['price_impact_basis', P.premium.oneOf[1].properties.price_impact_basis.enum.filter(Boolean), PRICE_IMPACT_BASES],
   ]
   for (const [k, inSchema, inCode] of pairs) check(`the ${k} enum equals the code's`, JSON.stringify(inSchema) === JSON.stringify([...inCode]), JSON.stringify(inSchema) + ' vs ' + JSON.stringify(inCode))
 }
@@ -247,6 +249,32 @@ console.log('the primary on Base is the fit quote (v2.3, §3.4)')
   check('...the same pool with a fair output of its own is fit on that basis', fairK.primary === 'kyberswap' && fairK.lines.kyberswap.impact_basis === 'single_pool_mid' && fairK.lines.kyberswap.pool_price_impact < 0.01)
   const splitK = selectPrimary({ aerodrome: aero(), kyberswap: kyb({ amountOut: '23000000', singlePool: null }), sells: { aerodrome: sell('100') }, amountIn: IN })
   check('...a route across pools has no single mid: not measured, judged by its sell-back and the divergence only', splitK.lines.kyberswap.impact_basis === 'not_measured' && splitK.lines.kyberswap.pool_price_impact === null && splitK.primary === 'kyberswap')
+
+  // The price impact (premium.price_impact) is measured against the pool mid read at the quote's own block, never the
+  // recorder's mid. Made up: at MID, $25 buys 0.25 TSLAc ($100.00); the quote gives 0.249 ($100.40), +0.40% over it. The
+  // recorder's mid, minutes old, says $101.50 (the market fell since) or $99.00 (it rose): against either the same
+  // quote would read -1.08% or +1.42%, the market's move and not the trade's.
+  const own = selectPrimary({ aerodrome: aero(), kyberswap: null, sells: { aerodrome: sell('24950000') }, amountIn: IN })
+  const at = (recorded, o = {}) => assemble({ input: inp(), verify: listed, passport: passport({ latest: { dex_price_usd: recorded, age_s: o.age ?? 600 } }), quote: o.quote || aero(), sellBack: okSell, selection: o.selection || own, stable: USDC, decimals: 8, now: NOW })
+  const down = at(101.5), up = at(99)
+  check("the impact is the quoted pool's own, at the quote's block: +0.40%, basis own_pool_mid", down.premium.price_impact === own.lines.aerodrome.pool_price_impact && Math.abs(down.premium.price_impact - (25 / 0.249 / 100 - 1)) < 1e-9 && down.premium.price_impact_basis === 'own_pool_mid', JSON.stringify(down.premium))
+  check("...whatever the recorder's mid says: a market that fell or rose since that reading changes nothing", JSON.stringify(down.premium.price_impact) === JSON.stringify(up.premium.price_impact) && Math.abs(down.premium.price_impact - (100.40160642570281 / 101.5 - 1)) > 0.01 && Math.abs(up.premium.price_impact - (100.40160642570281 / 99 - 1)) > 0.01)
+  check('...and it validates', valid(down), JSON.stringify(valid.errors))
+  const noSlot0 = selectPrimary({ aerodrome: aero({ mid: null }), kyberswap: null, sells: { aerodrome: sell('24950000') }, amountIn: IN })
+  check("a slot0 that could not be read: no impact (no_mid_at_quote), not the recorder's instead", at(100.3, { quote: aero({ mid: null }), selection: noSlot0, age: 0 }).premium.price_impact_refused === 'no_mid_at_quote' && at(100.3, { quote: aero({ mid: null }), selection: noSlot0, age: 0 }).premium.price_impact === null)
+  const viaPool = selectPrimary({ aerodrome: aero({ amountOut: '24000000' }), kyberswap: kyb({ singlePool: POOLA }), sells: { aerodrome: sell('100'), kyberswap: sell('24900000') }, amountIn: IN })
+  const kp = at(101.5, { quote: kyb({ singlePool: POOLA }), selection: viaPool })
+  check('KyberSwap primary through the one pool whose mid was read: its own output against that mid, single_pool_mid', viaPool.primary === 'kyberswap' && kp.premium.price_impact === viaPool.lines.kyberswap.pool_price_impact && kp.premium.price_impact_basis === 'single_pool_mid' && valid(kp), JSON.stringify(kp.premium))
+  const across = selectPrimary({ aerodrome: aero({ amountOut: '24000000' }), kyberswap: kyb(), sells: { aerodrome: sell('100'), kyberswap: sell('24900000') }, amountIn: IN })
+  const kx = at(101.5, { quote: kyb(), selection: across, age: 0 })
+  check("KyberSwap primary across pools: no single mid at the quote, so no impact (no_mid_at_quote), never Aerodrome's or the recorder's", across.primary === 'kyberswap' && kx.premium.price_impact === null && kx.premium.price_impact_refused === 'no_mid_at_quote' && kx.premium.price_impact_basis === null && valid(kx), JSON.stringify(kx.premium))
+
+  const moved = at(100.3, { quote: aero({ amountOut: '24000000' }), selection: across, age: 0 })
+  check('an unfit quote handed in is not the price: no impact (no_quote), not that line\'s own', moved.quote.reason === 'no_fit_quote' && moved.premium.price_impact === null && moved.premium.price_impact_refused === 'no_quote')
+  const P0 = passport({ latest: { age_s: 0 } })
+  const direct = (atQuote) => premiumOf(100.4, P0, NOW, atQuote)
+  check('only a number on an at-quote basis is an impact: not_measured, an unknown basis, a null or an infinite one are not', [{ impact_basis: 'not_measured', pool_price_impact: 0.001 }, { impact_basis: 'recorded_mid', pool_price_impact: 0.001 }, { impact_basis: 'own_pool_mid', pool_price_impact: null }, { impact_basis: 'own_pool_mid', pool_price_impact: -Infinity }].every((x) => { const d = direct(x); return d.price_impact === null && d.price_impact_basis === null && d.price_impact_refused === 'no_mid_at_quote' }))
+  check('the at-quote bases are bases a line says', PRICE_IMPACT_BASES.every((b) => IMPACT_BASES.includes(b) && b !== 'not_measured'))
 
   // The answers. KyberSwap primary: the lead names KyberSwap as the source and says Aerodrome's pool gives far less,
   // never with a price of its own.

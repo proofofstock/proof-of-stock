@@ -79,7 +79,7 @@
         { "type": "null" },
         {
           "type": "object",
-          "required": ["reference_usd", "reference_kind", "reference_age_s", "effective_premium", "mid_premium", "mid_age_s", "price_impact"],
+          "required": ["reference_usd", "reference_kind", "reference_age_s", "effective_premium", "mid_premium", "mid_age_s", "price_impact", "price_impact_basis"],
           "properties": {
             "reference_usd": { "type": ["number", "null"] },
             "reference_kind": { "type": ["string", "null"] },
@@ -88,8 +88,9 @@
             "premium_refused": { "enum": ["no_reference", "reference_spread_wide", "implausible_vs_reference", "no_quote"] },
             "mid_premium": { "type": ["number", "null"] },
             "mid_age_s": { "type": ["integer", "null"] },
-            "price_impact": { "type": ["number", "null"] },
-            "price_impact_refused": { "enum": ["mid_stale", "no_mid", "no_quote"] }
+            "price_impact": { "type": ["number", "null"], "description": "the effective price over a pool mid (slot0) read with the quote, minus one; fee included. Never against the recorder's mid (mid_premium, mid_age_s), which is minutes old" },
+            "price_impact_basis": { "enum": ["own_pool_mid", "single_pool_mid", null], "description": "what price_impact was measured on, as the quote's impact_basis: own_pool_mid (Aerodrome's quoted pool) or single_pool_mid (KyberSwap's whole route being that one pool); null when there is no impact" },
+            "price_impact_refused": { "enum": ["no_mid_at_quote", "no_quote", "mid_stale", "no_mid"], "description": "no_mid_at_quote: no pool mid was read with the quote (a route across pools, an unreadable slot0, a chain where no pool is read). mid_stale and no_mid are no longer said (they were reasons of the recorder's mid)" }
           }
         }
       ]

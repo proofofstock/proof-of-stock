@@ -1038,7 +1038,7 @@ and the fields are described under [`/api/simulate`](./http-api.md#route-simulat
 | `verdict` | the body `verify_stock_tokens` gives for the address, with `use_instead` and `list_proof` from the same registry read as the reference |
 | `amount_in` | `usd`, `asset` (USDC or USDG), `address`, `base_units`, `stable_assumed_usd: 1` |
 | `quote` | `result` (`ok`, `no_route` or `unknown` with a `reason`), `source` (`aerodrome` or `kyberswap`), `quoted_at`, `age_s`, `valid_for_s`, `cached`, `tokens_out`, `effective_price_usd`, `min_received`, `slippage_bps`, `gas`, `route`; on Base also `fit`, `unfit`, `pool_price_impact`, `sell_back_share` and `fit_rule` (the three thresholds). A quote names no block: the aggregator does not say which one it quoted at |
-| `premium` | `reference_usd`, `effective_premium` (or `null` with `premium_refused`), `mid_premium` (the passport's, at the pool's mid), `price_impact` (against the recorder's mid, or `null` with `price_impact_refused`) |
+| `premium` | `reference_usd`, `effective_premium` (or `null` with `premium_refused`), `mid_premium` (the passport's, at the pool's mid), `price_impact` (against a pool mid read with the quote, its basis in `price_impact_basis`; never the recorder's mid; or `null` with `price_impact_refused`: `no_mid_at_quote`, `no_quote`) |
 | `premium_check` | `within` is `abs(effective_premium) <= limit`, both ways; `null` with `within_refused` for a held reference, a reference of unknown age, or no premium |
 | `sell_back` | the reverse quote for the tokens just quoted: `usd_back`, `round_trip_cost` |
 | `venues` | on Base: `aerodrome.link` (its swap page with the checked contract filled in) and the line that is not the price (`kyberswap` beside Aerodrome, or `aerodrome` beside KyberSwap; both when none is fit), with `more_than_primary`, `same_route`, `fit` and `unfit` as facts |
@@ -1128,7 +1128,7 @@ same answer, rule by rule, in the same order.
 | `max_premium` | 0.03 | `max_premium`: the effective price of this size within that fraction of the issuer's reference, both ways |
 | `max_reference_age_s` | 3600 | `max_reference_age`: the reference updated at most that many seconds ago; past the default the rule is `unknown` (`reference_held`), past a limit you set it fails |
 | `min_liquidity_usd` | 50000 | `min_liquidity`: the deepest pool recorded holds at least that, at a reading at most 30 minutes old |
-| `max_price_impact` | 0.02 | `max_price_impact`: the effective price at most that fraction above the recorded pool mid |
+| `max_price_impact` | 0.02 | `max_price_impact`: the effective price at most that fraction above a pool mid read with the quote; unknown (`no_mid_at_quote`) where none was read |
 | `require_dry_run` | `false` | `simulated_buy` also needs a wallet and a dry run that would succeed (a fit quote is always needed) |
 | `multiplier_not_pending` | `true` | `multiplier_not_pending`: no change of the share multiplier pending; on Base `basis: not_reported` (Coinbase publishes no pending multiplier); `unknown` (`no_source`) where the list carries no multiplier |
 | `pool_not_drained_24h` | `false` | `pool_not_drained_24h`: no `drop`, `drained` or `gone` of the quoted or deepest pool in 24 h; `unknown` where pool life does not track the pool, or the tracked pool is drained or gone already (`pool_down`) |
