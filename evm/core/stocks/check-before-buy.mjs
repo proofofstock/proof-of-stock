@@ -303,13 +303,22 @@ function premiumRule (sim, limit) {
   const why = c.within_refused === 'reference_held' ? 'reference_held' : c.within_refused === 'reference_age_unknown' ? 'reference_age_unknown' : 'no_premium'
   return r('max_premium', null, { value, limit, evidence: ev, reason: why })
 }
-function referenceAgeRule (passport, limit) {
+/**
+ * The reference's age against the limit. Past the DEFAULT limit the rule is unknown (`reference_held`), not failed
+ * (owner, 03.12.2026): Coinbase refreshes its NAV at irregular times, often more than an hour apart in the US session
+ * and all night, so a default that failed on age denied the tokens whose issuer publishes a price while a token with no
+ * price at all was only unknown. An old price is missing evidence, not evidence against the token: the same word
+ * max_premium already gives a held reference. A limit the caller set is the caller's own condition: past it, a deny.
+ */
+function referenceAgeRule (passport, limit, { callerSet = false } = {}) {
   if (!passport) return r('max_reference_age', null, { limit, reason: 'passport_unavailable' })
   const ref = passport.reference
   if (!ref || !(ref.price_usd > 0)) return r('max_reference_age', null, { limit, reason: 'no_reference' })
   const ev = { reference_kind: ref.kind ?? null, updated_at: ref.updated_at ?? null, market_session: passport.market_now ? passport.market_now.session ?? null : null }
   if (!Number.isFinite(ref.age_s) || ref.age_s < 0) return r('max_reference_age', null, { limit, evidence: ev, reason: 'reference_age_unknown' })
-  return ref.age_s <= limit ? r('max_reference_age', true, { value: ref.age_s, limit, evidence: ev }) : r('max_reference_age', false, { value: ref.age_s, limit, evidence: ev, reason: 'over_limit' })
+  if (ref.age_s <= limit) return r('max_reference_age', true, { value: ref.age_s, limit, evidence: ev })
+  return callerSet ? r('max_reference_age', false, { value: ref.age_s, limit, evidence: ev, reason: 'over_limit' })
+    : r('max_reference_age', null, { value: ref.age_s, limit, evidence: ev, reason: 'reference_held' })
 }
 function liquidityRule (passport, limit) {
   if (!passport) return r('min_liquidity', null, { limit, reason: 'passport_unavailable' })
@@ -418,6 +427,9 @@ export function rulesOf ({ input, sim, passport }) {
   const refused = sim.outcome === 'refused'
   const why = refused ? (sim.verdict && sim.verdict.reason) || null : null
   // A rule the policy turned off is not computed at all: a limit of null is compared with nothing.
+  // Only a limit that says it is the default softens an old reference to unknown; anything else, a missing source
+  // included, is taken as the caller's own condition and denies past it (outside review, 03.12: fail closed).
+  const ageLimitIsCallers = !(input.policySource && input.policySource.max_reference_age_s === 'default')
   const gate = (rule, f) => (enforcedOf(rule, P) ? f() : r(rule, null, { reason: 'turned_off' }))
   const out = [listedRule(sim, input), lookalikeRule(sim, input), haltRule(pp)]
   if (refused) {
@@ -426,7 +438,7 @@ export function rulesOf ({ input, sim, passport }) {
       : why === 'paused_unknown' ? r('simulated_buy', null, { value: why, reason: 'paused_unknown', evidence: { outcome: 'refused' } }) : notReached('simulated_buy')
     out.push(
       gate('max_premium', () => notReached('max_premium', P.max_premium)),
-      gate('max_reference_age', () => referenceAgeRule(pp, P.max_reference_age_s)),
+      gate('max_reference_age', () => referenceAgeRule(pp, P.max_reference_age_s, { callerSet: ageLimitIsCallers })),
       gate('min_liquidity', () => liquidityRule(pp, P.min_liquidity_usd)),
       sb,
       gate('max_price_impact', () => notReached('max_price_impact', P.max_price_impact)),
@@ -436,7 +448,7 @@ export function rulesOf ({ input, sim, passport }) {
   } else {
     out.push(
       gate('max_premium', () => premiumRule(sim, P.max_premium)),
-      gate('max_reference_age', () => referenceAgeRule(pp, P.max_reference_age_s)),
+      gate('max_reference_age', () => referenceAgeRule(pp, P.max_reference_age_s, { callerSet: ageLimitIsCallers })),
       gate('min_liquidity', () => liquidityRule(pp, P.min_liquidity_usd)),
       simulatedRule(sim, { wallet: input.wallet, requireDryRun: P.require_dry_run }),
       gate('max_price_impact', () => impactRule(sim, P.max_price_impact)),

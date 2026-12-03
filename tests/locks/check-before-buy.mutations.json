@@ -1,5 +1,5 @@
 {
-  "_finding": "check_before_buy decides ALLOW, DENY or UNKNOWN for a planned purchase (evm/core/stocks/check-before-buy.mjs). No evidence, no allow: an enforced rule that could not be checked makes the decision unknown, a failed one deny; listed needs the list proof; the fixed rules cannot be named in a policy; a rule turned off is not computed; pool life that is not served, a stale depth, a restricted token for an unknown buyer and a missing dry run are unknown, never held; a passport from another read of the issuer list is not mixed in; a look-alike's text never enters the sentence. A rule that holds only because its source publishes nothing (Base halts: not_reported; Robinhood Chain B20: not_applicable) says so in basis and in the sentence, and policy.strict makes it unknown (no_source) without touching any other rule. A contract another issuer lists on the chain (Ondo on Robinhood Chain), which /verify reports as listed by that issuer, is unknown (other_issuer) by the verdict's issuer, never the chain's own listing and never allow. strict refuses only not_reported; not_applicable is a fact and holds. multiplier_not_pending is not_reported on Base and unknown with no multiplier. A tracked pool already drained or gone is unknown, not silence.",
+  "_finding": "check_before_buy decides ALLOW, DENY or UNKNOWN for a planned purchase (evm/core/stocks/check-before-buy.mjs). No evidence, no allow: an enforced rule that could not be checked makes the decision unknown, a failed one deny; listed needs the list proof; the fixed rules cannot be named in a policy; a rule turned off is not computed; pool life that is not served, a stale depth, a restricted token for an unknown buyer and a missing dry run are unknown, never held; a passport from another read of the issuer list is not mixed in; a look-alike's text never enters the sentence. A rule that holds only because its source publishes nothing (Base halts: not_reported; Robinhood Chain B20: not_applicable) says so in basis and in the sentence, and policy.strict makes it unknown (no_source) without touching any other rule. A contract another issuer lists on the chain (Ondo on Robinhood Chain), which /verify reports as listed by that issuer, is unknown (other_issuer) by the verdict's issuer, never the chain's own listing and never allow. strict refuses only not_reported; not_applicable is a fact and holds. multiplier_not_pending is not_reported on Base and unknown with no multiplier. A tracked pool already drained or gone is unknown, not silence. An issuer reference older than the DEFAULT age limit is unknown (reference_held), never deny (owner, 03.12.2026: Coinbase refreshes its NAV at irregular times); past a limit the caller set, it is a deny. Only a limit marked default softens it: an input with no policy source denies (fail closed).",
   "target": "evm/core/stocks/check-before-buy.mjs",
   "runner": [
     "node",
@@ -209,6 +209,24 @@
       "find": "  const co = coListingOf(input, sim)\n  if (co) return r('not_lookalike', null, { value: 'other_issuer', evidence: { ...ev, listed_by: co.label }, reason: 'other_issuer' })\n  if (v.impostor) return r('not_lookalike', false, { value: false, evidence: ev, reason: 'impostor' })",
       "replace": "  if (v.impostor) return r('not_lookalike', false, { value: false, evidence: ev, reason: 'impostor' })\n  const co = coListingOf(input, sim)\n  if (co) return r('not_lookalike', null, { value: 'other_issuer', evidence: { ...ev, listed_by: co.label }, reason: 'other_issuer' })",
       "expect": "FAIL ...a one-issuer look-alike reading of an Ondo listing is not a deny"
+    },
+    {
+      "name": "an old reference under the default limit denies again",
+      "find": "  return callerSet ? r('max_reference_age', false,",
+      "replace": "  return true ? r('max_reference_age', false,",
+      "expect": "FAIL a held reference under the default limit"
+    },
+    {
+      "name": "a limit the caller set no longer denies an old reference",
+      "find": "  return callerSet ? r('max_reference_age', false,",
+      "replace": "  return false ? r('max_reference_age', false,",
+      "expect": "FAIL a held reference past a limit the caller set"
+    },
+    {
+      "name": "a missing policy source softens an old reference",
+      "find": "const ageLimitIsCallers = !(input.policySource && input.policySource.max_reference_age_s === 'default')",
+      "replace": "const ageLimitIsCallers = !!(input.policySource && input.policySource.max_reference_age_s === 'caller')",
+      "expect": "FAIL an input with no policy source fails closed"
     }
   ]
 }

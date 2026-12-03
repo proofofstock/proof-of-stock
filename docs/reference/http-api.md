@@ -490,7 +490,7 @@ In the order the answer lists them. A **fixed** rule is always enforced; a polic
 | `not_lookalike` | fixed | the address is the issuer's own | it copies a listed symbol or the issuer's naming (`impostor`), or the issuer's address form (`issuer_like_address`) |
 | `trading_not_halted` | fixed | the issuer's reference says trading is not halted; on Base, whose list publishes no halt field, `not_reported` (a Robinhood quote missing the field is `unknown`) | it says halted |
 | `max_premium` | `max_premium` (0.03) | the effective price of this size is within the limit of the issuer's reference, both ways, in exact arithmetic (`/api/simulate`'s `premium_check.within`) | it is outside |
-| `max_reference_age` | `max_reference_age_s` (3600) | the reference was updated at most that many seconds ago | it is older |
+| `max_reference_age` | `max_reference_age_s` (3600) | the reference was updated at most that many seconds ago | it is older than a limit the caller set (`policy_source` `caller`). Older than the default limit, the rule is `unknown`, `reason: "reference_held"` |
 | `min_liquidity` | `min_liquidity_usd` (50000) | the deepest pool recorded holds at least that much, at a reading at most 1,800 s old | it holds less, or the reading found no pool |
 | `simulated_buy` | `require_dry_run` (false) | a fit quote exists for this size; with a wallet, the dry run would succeed | no route, no fit quote, a venue or wallet the issuer refuses, a dry run that would revert, a token not minted or paused |
 | `max_price_impact` | `max_price_impact` (0.02) | the effective price is at most that far above the recorded pool mid | it is further |
@@ -519,9 +519,11 @@ without the block is `unknown` (`pool_not_tracked`, `pool_life_unavailable`), wh
 
 The defaults are constants of ours, used elsewhere already: the 3% premium limit of `simulate_buy` and /demo, the hour
 after which a passport calls a reference held, the depth below which it calls a pool thin. The 2% price impact is
-chosen here. On a weekend the issuer's reference is held and older than an hour, so the default policy answers `deny`
-(`max_reference_age`) then: that is the policy saying what it found, and a caller who accepts a held reference sets
-`max_reference_age_s` higher, or to `null` together with `max_premium` (a held reference is not compared).
+chosen here. A reference older than the default hour is `unknown` (`reference_held`), not a failure: on a weekend, at
+night, and on Base often within the session too (Coinbase refreshes its NAV at irregular times), an old price is
+missing evidence, not evidence against the token, as it already is for `max_premium`. The default policy then answers
+`unknown`. A caller who sets `max_reference_age_s` itself, even to 3600, gets a `deny` past it; a caller who accepts a
+held reference sets it higher, or to `null` together with `max_premium` (a held reference is not compared).
 
 ### The answer
 
@@ -533,7 +535,7 @@ chosen here. On a weekend the issuer's reference is held and older than an hour,
   "chain": "base", "token": "0xb2000000000000000000001e800a7f5189430cd0", "usd": 500,
   "symbol": "NVDAc", "issuer": "Coinbase", "wallet_checked": false,
   "policy": { "max_premium": 0.03, "max_reference_age_s": 3600, "min_liquidity_usd": 50000, "max_price_impact": 0.02, "require_dry_run": false, "multiplier_not_pending": true, "pool_not_drained_24h": false, "strict": false },
-  "policy_source": { "max_premium": "default", "...": "default" },
+  "policy_source": { "max_reference_age_s": "caller", "...": "default" },
   "rules": [
     { "rule": "issuer_listed", "ok": true, "value": true, "limit": null, "evidence": { "registries_checked": ["coinbase:base"], "list_proof": { "...": "..." }, "symbol": "NVDAc" }, "basis": "checked", "enforced": true },
     { "rule": "max_reference_age", "ok": false, "value": 7322, "limit": 3600, "evidence": { "reference_kind": "nav_total_return", "updated_at": "2026-12-01T12:58:02Z", "market_session": "closed" }, "reason": "over_limit", "basis": "checked", "enforced": true },

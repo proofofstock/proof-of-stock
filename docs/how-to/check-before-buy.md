@@ -29,8 +29,10 @@ Read it in this order:
    failed, but at least one could not be checked, named in `unchecked`. **Treat `unknown` as "not now"**, never as
    allow: no evidence, no allow.
 2. **`rules`.** Each one says what was measured (`value`), against what (`limit`), from which reading (`evidence`),
-   and, when it did not hold, why (`reason`). A `deny` on `max_reference_age` on a Saturday is the issuer's price
-   standing still while the market is closed; a `deny` on `min_liquidity` is a pool too thin for the limit you set.
+   and, when it did not hold, why (`reason`). An `unknown` on `max_reference_age` (`reference_held`) is the issuer's
+   price standing still: over a weekend, at night, and on Base often for more than an hour in the session, since
+   Coinbase refreshes it at irregular times; it is a `deny` only past a limit you set yourself. A `deny` on
+   `min_liquidity` is a pool too thin for the limit you set.
 3. **`use_instead`.** For a look-alike, the issuer-listed contract. The look-alike itself is never priced.
 
 ## Set your own policy
@@ -40,7 +42,7 @@ Every field has a default; send only what you change. A number set to `null` (or
 | Field | Default | Tighten when | Loosen when |
 |---|---|---|---|
 | `max_premium` | 0.03 | the agent trades size and every basis point counts | you accept a wider spread on a thin name |
-| `max_reference_age_s` | 3600 | you only buy while the exchange is open | you accept the issuer's last price over a weekend |
+| `max_reference_age_s` | 3600 | you want a `deny`, not an `unknown`, on an old price: a limit you set denies past it, while the default only leaves the rule unknown (`reference_held`) | you accept the issuer's last price over a weekend |
 | `min_liquidity_usd` | 50000 | you may need to sell the position back soon | you buy small amounts of a new listing |
 | `max_price_impact` | 0.02 | the amount is large against the pool | the amount is tiny and fees dominate |
 | `require_dry_run` | false | you never want an allow without your wallet's own dry run | (off is the default) |

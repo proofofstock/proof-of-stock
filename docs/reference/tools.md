@@ -1126,7 +1126,7 @@ same answer, rule by rule, in the same order.
 | Policy field | Default | Rule |
 |---|---|---|
 | `max_premium` | 0.03 | `max_premium`: the effective price of this size within that fraction of the issuer's reference, both ways |
-| `max_reference_age_s` | 3600 | `max_reference_age`: the reference updated at most that many seconds ago |
+| `max_reference_age_s` | 3600 | `max_reference_age`: the reference updated at most that many seconds ago; past the default the rule is `unknown` (`reference_held`), past a limit you set it fails |
 | `min_liquidity_usd` | 50000 | `min_liquidity`: the deepest pool recorded holds at least that, at a reading at most 30 minutes old |
 | `max_price_impact` | 0.02 | `max_price_impact`: the effective price at most that fraction above the recorded pool mid |
 | `require_dry_run` | `false` | `simulated_buy` also needs a wallet and a dry run that would succeed (a fit quote is always needed) |
