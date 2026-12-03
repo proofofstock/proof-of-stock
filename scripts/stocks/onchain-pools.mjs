@@ -138,13 +138,48 @@ async function rpc (fetchImpl, url, method, params, timeoutMs = RPC_TIMEOUT_MS) 
   const r = await fetchImpl(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(timeoutMs) })
   if (!r.ok) throw new Error(`rpc answered ${r.status}`)
   const j = await r.json()
+  if (j && !j.error && j.result === null) throw new NullAnswer('rpc: no result')
   if (!j || j.error || j.result == null) throw new Error('rpc: ' + String(j?.error?.message || 'no result').slice(0, 120))
   return j.result
 }
+/** The node answered `result: null` and no error: for a block asked for by number, it has not reached that block. */
+class NullAnswer extends Error {}
+/**
+ * ⚠ A PUBLIC RPC IS SEVERAL NODES. https://mainnet.base.org hands each request to one of a pool of nodes, and they are
+ * not all at the same height: the node that named the head can be a block or two ahead of the node that gets the next
+ * request, which then answers "block not found" for a block that exists. How often depends on where the host stands:
+ * after the server move of 03.12.2026 it began failing runs that had never failed before, and each failed run priced
+ * the chain from the aggregators alone.
+ * So the block is pinned PIN_BEHIND blocks under the head (about 4 s on Base), and a read the node answers with "this
+ * block is not here yet" is asked again, NOT_YET_TRIES times in all, NOT_YET_PAUSE_MS apart. Any other failure is
+ * thrown at once, as before.
+ */
+export const PIN_BEHIND = 2
+export const NOT_YET_TRIES = 3
+const NOT_YET_PAUSE_MS = 1_000
+const NOT_YET = /block not found|header not found|unknown block/i
+/** `nullIsNotYet`: a block asked for by number that the node answers with null has not reached that node yet. */
+async function rpcAtBlock (fetchImpl, url, method, params, timeoutMs, { nullIsNotYet = false } = {}) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await rpc(fetchImpl, url, method, params, timeoutMs)
+    } catch (e) {
+      const said = String(e && e.message)
+      const nullAnswer = nullIsNotYet && e instanceof NullAnswer
+      if (!nullAnswer && !NOT_YET.test(said)) throw e
+      if (attempt >= NOT_YET_TRIES) throw nullAnswer ? new Error(`rpc: block not found: ${params[0]}`) : e
+      await new Promise((resolve) => setTimeout(resolve, NOT_YET_PAUSE_MS))
+    }
+  }
+}
 export async function pinBlock (fetchImpl, url) {
-  const b = await rpc(fetchImpl, url, 'eth_getBlockByNumber', ['latest', false])
+  const head = await rpc(fetchImpl, url, 'eth_getBlockByNumber', ['latest', false])
+  const top = parseInt(head?.number, 16)
+  if (!(top > PIN_BEHIND)) throw new Error('rpc: no block')
+  const want = top - PIN_BEHIND
+  const b = await rpcAtBlock(fetchImpl, url, 'eth_getBlockByNumber', ['0x' + want.toString(16), false], RPC_TIMEOUT_MS, { nullIsNotYet: true })
   const number = parseInt(b?.number, 16)
-  if (!(number > 0) || !/^0x[0-9a-f]{64}$/i.test(String(b?.hash))) throw new Error('rpc: no block')
+  if (number !== want || !/^0x[0-9a-f]{64}$/i.test(String(b?.hash))) throw new Error('rpc: no block')
   return { number, hash: b.hash.toLowerCase() }
 }
 /** Every call at one block, in chunks; results in order, each { success, data }. */
@@ -152,7 +187,7 @@ export async function multicall (fetchImpl, url, calls, blockNumber) {
   const out = []
   for (let i = 0; i < calls.length; i += CHUNK) {
     const part = calls.slice(i, i + CHUNK)
-    const res = decodeAggregate3Result(await rpc(fetchImpl, url, 'eth_call', [{ to: MULTICALL3, data: encodeAggregate3(part) }, '0x' + blockNumber.toString(16)], part.length > LARGE_CALL ? RPC_LARGE_TIMEOUT_MS : RPC_TIMEOUT_MS))
+    const res = decodeAggregate3Result(await rpcAtBlock(fetchImpl, url, 'eth_call', [{ to: MULTICALL3, data: encodeAggregate3(part) }, '0x' + blockNumber.toString(16)], part.length > LARGE_CALL ? RPC_LARGE_TIMEOUT_MS : RPC_TIMEOUT_MS))
     if (res.length !== part.length) throw new Error('aggregate3: result count')
     out.push(...res)
   }

@@ -2,7 +2,7 @@
 // eth_getBlockByNumber and Multicall3 aggregate3 eth_calls from a table of (contract, calldata) -> return bytes, the way a
 // node would: a call it has no entry for fails, as a revert does inside aggregate3. Not a test suite itself.
 
-import { MULTICALL3, SEL, args, decodeAggregate3Calldata, encodeAggregate3Result, priceFromSqrt } from './onchain-pools.mjs'
+import { MULTICALL3, PIN_BEHIND, SEL, args, decodeAggregate3Calldata, encodeAggregate3Result, priceFromSqrt } from './onchain-pools.mjs'
 
 const w = (n) => BigInt.asUintN(256, BigInt(n)).toString(16).padStart(64, '0')
 const a32 = (a) => a.toLowerCase().replace(/^0x/, '').padStart(64, '0')
@@ -15,12 +15,16 @@ export function sqrtX96For (price1per0, dec0, dec1) {
   return s
 }
 
+// `block` is the block a reader pins, so the head ('latest') stands PIN_BEHIND above it. `notYet`: that many of the
+// next by-number block requests and eth_calls are answered the way a node behind the head answers them (a block by
+// number is null, a call says `notYetSays`), as a public RPC's lagging node does. `wrongNumber`: a block asked for by
+// number comes back as the one under it.
 export function fakeChain ({ rpc, block = 4242, hash = '0x' + 'b1'.repeat(32) } = {}) {
   const table = new Map()
-  const log = { blocks: 0, calls: 0, atBlocks: new Set() }
+  const log = { blocks: 0, calls: 0, atBlocks: new Set(), heads: 0, notYet: 0 }
   const set = (to, data, ret) => table.set(to.toLowerCase() + ':' + data.toLowerCase(), '0x' + ret)
   const chain = {
-    log, block, hash, table,
+    log, block, hash, table, notYet: 0, notYetSays: 'block not found', wrongNumber: false,
     set,
     erc20 (addr, decimals, balances = {}) {
       set(addr, '0x' + SEL.decimals, w(decimals))
@@ -45,10 +49,20 @@ export function fakeChain ({ rpc, block = 4242, hash = '0x' + 'b1'.repeat(32) } 
         if (chain.down) return { ok: false, status: 503, json: async () => ({}) }
         const req = JSON.parse(init.body)
         const reply = (result) => ({ ok: true, status: 200, json: async () => ({ jsonrpc: '2.0', id: req.id, result }) })
-        if (req.method === 'eth_getBlockByNumber') { log.blocks++; return reply({ number: '0x' + chain.block.toString(16), hash: chain.hash }) }
+        const lagging = () => { if (chain.notYet > 0) { chain.notYet--; log.notYet++; return true } return false }
+        if (req.method === 'eth_getBlockByNumber') {
+          log.blocks++
+          const tag = req.params[0]
+          if (tag === 'latest') { log.heads++; return reply({ number: '0x' + (chain.block + PIN_BEHIND).toString(16), hash: '0x' + 'ee'.repeat(32) }) }
+          if (lagging()) return reply(null)
+          const n = parseInt(tag, 16) - (chain.wrongNumber ? 1 : 0)
+          if (n > chain.block + PIN_BEHIND) return reply(null)
+          return reply({ number: '0x' + n.toString(16), hash: n === chain.block ? chain.hash : '0x' + n.toString(16).padStart(64, 'd') })
+        }
         if (req.method === 'eth_call') {
           const [{ to, data }, tag] = req.params
           log.calls++; log.atBlocks.add(tag)
+          if (lagging()) return { ok: true, status: 200, json: async () => ({ jsonrpc: '2.0', id: req.id, error: { code: -32000, message: chain.notYetSays + ': ' + tag } }) }
           if (to.toLowerCase() !== MULTICALL3) return reply('0x')
           const calls = decodeAggregate3Calldata(data)
           return reply(encodeAggregate3Result(calls.map((c) => {

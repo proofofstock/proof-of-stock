@@ -389,10 +389,10 @@ console.log('the chain as a second source')
   check('...and its evidence says honestly that there is none: no hash, no source, no flag', JSON.stringify(c.price_evidence) === '{"evidence":"none"}' && !/sha256|[a-f0-9]{64}|snapshot|stored|digest/.test(JSON.stringify(c)), JSON.stringify(c.price_evidence))
   check('...and the rows are valid', validateV2('stock-peg', c).valid && validateV2('stock-peg-run', three.runs[0]).valid)
 
-  // The chain fails after the run began.
+  // The chain fails after the run began: the run's own pin (the head, then the block under it) goes through.
   const flaky = makeChain()
   let blocks = 0
-  const flakyFetch = (inner) => async (url, init) => { if (String(url) === cfg.rpc && init && /eth_getBlockByNumber/.test(init.body) && ++blocks > 1) return respond(503, {}); return inner(url, init) }
+  const flakyFetch = (inner) => async (url, init) => { if (String(url) === cfg.rpc && init && /eth_getBlockByNumber/.test(init.body) && ++blocks > 2) return respond(503, {}); return inner(url, init) }
   const root4 = path.join(tmp, 'chain-flaky')
   const run4 = await runStockPeg({ chain: 'base', root: root4, now: () => NOW, paceMs: 0, log: () => {}, env: { STP_RAW_DIR: rawDefault }, fetchImpl: flakyFetch(flaky.fetch(base(() => respond(200, listed())))) })
   const f = lines(path.join(root4, 'stock-peg', 'stock-peg-2026-11-08.jsonl'))[0] || { pools: {} }

@@ -10,7 +10,7 @@ import path from 'node:path'
 import {
   MULTICALL3, ONCHAIN, SEL, encodeAggregate3, decodeAggregate3Calldata, encodeAggregate3Result, decodeAggregate3Result,
   priceFromSqrt, decodePool, mergeOnchain, learn, readBook, writeBook, BOOK_FILE, BOOK_MAX_PER_TOKEN, prepareOnchain,
-  readTokenOnchain, evidenceOf, rpcUrlOf, saveOnchain,
+  readTokenOnchain, evidenceOf, rpcUrlOf, saveOnchain, pinBlock, multicall, call, PIN_BEHIND, NOT_YET_TRIES,
 } from './onchain-pools.mjs'
 import { fakeChain, sqrtX96For } from './test-fake-chain.mjs'
 import { eligiblePools, pegReading } from '../../evm/core/stocks/peg.mjs'
@@ -171,6 +171,86 @@ console.log('one run against a chain')
   const down = await prepareOnchain({ chain: 'base', dir, tokens: [LOW], referenceAssets: REFS, fetchImpl, now: () => Date.now(), env: {} })
   check('a chain that cannot be reached at the start is not used, and says why', down.ok === false && /503/.test(down.error))
   check('a token with nothing in the book is not read at all', (await readTokenOnchain({ ...st, book: { pools: {} } }, fetchImpl, HIGH)) === null)
+}
+
+console.log('a node behind the head')
+{
+  // A public RPC is several nodes at slightly different heights. The block is pinned PIN_BEHIND under the head, and a
+  // node that has not reached it yet is asked again; anything else still fails at once.
+  const RPC = 'https://rpc.lagging.example'
+  const chain = fakeChain({ rpc: RPC })
+  const TOKEN = '0x' + 'c1'.repeat(20)
+  chain.erc20(TOKEN, 18)
+  const fetchImpl = chain.fetch(async () => ({ ok: false, status: 404, json: async () => ({}) }))
+  const one = [call(TOKEN, SEL.decimals)]
+  const pin = await pinBlock(fetchImpl, RPC)
+  check('the block is pinned PIN_BEHIND blocks under the head, with its own hash', PIN_BEHIND >= 2 && pin.number === chain.block && pin.hash === chain.hash && chain.log.heads === 1, JSON.stringify(pin))
+
+  chain.notYet = 1
+  const pinLate = await pinBlock(fetchImpl, RPC).catch((e) => ({ error: String(e.message) }))
+  check('a node that answers the pinned block with null is asked again, and the pin holds', pinLate.number === chain.block && pinLate.hash === chain.hash && chain.notYet === 0, JSON.stringify(pinLate))
+  chain.notYet = 0
+
+  chain.notYet = NOT_YET_TRIES - 1
+  const before = chain.log.calls
+  const res = await multicall(fetchImpl, RPC, one, chain.block).catch((e) => ({ error: String(e.message) }))
+  check('a call a lagging node answers "block not found" is asked again, and reads', res.length === 1 && res[0].success === true && chain.log.calls - before === NOT_YET_TRIES, JSON.stringify(res) + ' ' + (chain.log.calls - before))
+  chain.notYet = 0
+
+  chain.notYet = NOT_YET_TRIES
+  let said = null
+  try { await multicall(fetchImpl, RPC, one, chain.block) } catch (e) { said = String(e.message) }
+  check('...but not without end: NOT_YET_TRIES answers of "not yet" fail the read, and say so', NOT_YET_TRIES <= 3 && /block not found/.test(String(said)) && chain.notYet === 0, String(said))
+
+  chain.notYet = NOT_YET_TRIES
+  let pinSaid = null
+  try { await pinBlock(fetchImpl, RPC) } catch (e) { pinSaid = String(e.message) }
+  check('...and a block that never reaches the node fails the pin as "block not found", naming the block', pinSaid === 'rpc: block not found: 0x' + chain.block.toString(16), String(pinSaid))
+
+  for (const says of ['header not found', 'unknown block']) {
+    chain.notYet = 1; chain.notYetSays = says
+    const r = await multicall(fetchImpl, RPC, one, chain.block).catch((e) => ({ error: String(e.message) }))
+    check(`...and so is one that says "${says}"`, r.length === 1 && r[0].success === true && chain.notYet === 0, JSON.stringify(r))
+  }
+  chain.notYet = 0; chain.notYetSays = 'block not found'
+
+  // "Not yet" first, then something else: the something else is thrown, and not asked again.
+  let tries = 0
+  const thenReverts = async (url, init) => {
+    tries++
+    const error = tries === 1 ? { code: -32000, message: 'block not found: 0x1' } : { code: 3, message: 'execution reverted' }
+    return { ok: true, status: 200, json: async () => ({ jsonrpc: '2.0', id: 1, error }) }
+  }
+  const mixed = await multicall(thenReverts, RPC, one, chain.block).then(() => 'read', (e) => String(e.message))
+  check('a "not yet" followed by another error throws that error, and asks no more', tries === 2 && /execution reverted/.test(mixed), `${tries} ${mixed}`)
+
+  // A block read that fails with an error that has no message is not a node behind the head.
+  let byNumber = 0
+  const bare = async (url, init) => {
+    const req = JSON.parse(init.body)
+    if (req.params[0] === 'latest') return { ok: true, status: 200, json: async () => ({ jsonrpc: '2.0', id: 1, result: { number: '0x100', hash: '0x' + 'ee'.repeat(32) } }) }
+    byNumber++
+    return { ok: true, status: 200, json: async () => ({ jsonrpc: '2.0', id: 1, error: { code: -32603 } }) }
+  }
+  const bareSaid = await pinBlock(bare, RPC).then(() => 'pinned', (e) => String(e.message))
+  check('...nor is a block read that fails with a bare error: asked once, and not called "block not found"', byNumber === 1 && bareSaid === 'rpc: no result', `${byNumber} ${bareSaid}`)
+
+  chain.wrongNumber = true
+  const wrong = await pinBlock(fetchImpl, RPC).then((b) => JSON.stringify(b), (e) => String(e.message))
+  chain.wrongNumber = false
+  check('a block that comes back with another number than the one asked for is not pinned', wrong === 'rpc: no block', wrong)
+
+  let asked = 0
+  const reverting = async (url, init) => { asked++; return { ok: true, status: 200, json: async () => ({ jsonrpc: '2.0', id: 1, error: { code: 3, message: 'execution reverted' } }) } }
+  let other = null
+  try { await multicall(reverting, RPC, one, chain.block) } catch (e) { other = String(e.message) }
+  check('any other error is not asked again', asked === 1 && /execution reverted/.test(String(other)), `${asked} ${other}`)
+
+  chain.down = true
+  let down = null, downAsked = 0
+  const counted = async (url, init) => { downAsked++; return fetchImpl(url, init) }
+  try { await multicall(counted, RPC, one, chain.block) } catch (e) { down = String(e.message) }
+  check('...nor a node that is down', /503/.test(String(down)) && downAsked === 1, `${downAsked} ${down}`)
 }
 
 console.log('the RPC')
