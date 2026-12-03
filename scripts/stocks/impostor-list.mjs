@@ -39,20 +39,32 @@ export const MAX_NAMES = 100_000
 export const INTERNAL_FILE = 'impostor-signals.internal.json'
 export const MAX_INTERNAL_CANDIDATES = 5_000
 
+/** The token dataset has no day file: the list is not built, and nothing is written. */
+export class DatasetMissing extends Error {}
+
 export async function buildImpostorList ({ chain, tokenDataset, fetchImpl = fetch, now = () => Date.now(), sweepState = null }) {
   const C = CHAINS[chain]
   if (!C) throw new Error(`unknown chain ${chain}`)
   if (!tokenDataset) throw new Error('tokenDataset is required: the directory of the token streams this list is built from')
+  // A DATASET THAT IS NOT THERE IS NOT AN EMPTY MARKET. dayFiles() answers a missing directory with no files, and the
+  // list built from nothing but the sweep would then say almost every look-alike is gone: the history would record each
+  // as closed, the signal feed would publish it, and the site would stop flagging them. On 03.12.2026 a server move left
+  // the dataset link out for one run and that is what happened. So no day file at all refuses before anything is read,
+  // and day files that give no token row at all (empty, unreadable) refuse once read: the same nothing, arrived otherwise.
+  const staticFiles = dayFiles(tokenDataset, 'static', 'token-static-')
+  if (!staticFiles.length) throw new DatasetMissing(`no token-static day file under ${path.join(tokenDataset, 'static')}: the token dataset is missing or empty, so this list would drop every look-alike it holds`)
   const registry = await C.read(fetchImpl, { chainId: C.chainId })
   const regSet = new Set(registry.map((r) => r.address))
   const tok = new Map() // address → { symbol, name, first, deployer }
-  let tornFiles = 0
-  for (const f of dayFiles(tokenDataset, 'static', 'token-static-')) {
+  let tornFiles = 0, tokenRows = 0
+  for (const f of staticFiles) {
     try {
       // A damaged line in the middle may be a token this list now misses: the file counts as torn, so no case closes.
       const bad = await eachJsonl(f, (o) => {
         const a = String(o.token_address || '').toLowerCase()
-        if (!/^0x[0-9a-f]{40}$/.test(a) || regSet.has(a)) return
+        if (!/^0x[0-9a-f]{40}$/.test(a)) return
+        tokenRows++
+        if (regSet.has(a)) return
         const at = Date.parse(o.observed_at)
         let t = tok.get(a)
         if (!t) { t = { symbol: null, name: null, first: null, deployer: null }; tok.set(a, t) }
@@ -64,6 +76,7 @@ export async function buildImpostorList ({ chain, tokenDataset, fetchImpl = fetc
       if (bad) tornFiles++
     } catch (_) { tornFiles++ }
   }
+  if (!tokenRows) throw new DatasetMissing(`${staticFiles.length} token-static day file(s) under ${path.join(tokenDataset, 'static')} gave no token row (${tornFiles} could not be read whole): the token dataset is empty, so this list would drop every look-alike it holds`)
   // Most tokens reach token-static before their deployer is known; the deployer backfill writes it later to its own
   // sidecar (docs/deployer-backfill-tz.md, deployers/token-deployer-*.jsonl). Only found rows fill a gap; a miss stays null.
   for (const f of dayFiles(tokenDataset, 'deployers', 'token-deployer-')) {
@@ -167,7 +180,15 @@ if (isEntryPoint(import.meta.url)) {
   // The symbol sweep first; a failed sweep withholds nothing: the list is built from the dataset and the earlier finds.
   const pegDir = path.join(root, 'stock-peg')
   try { console.log('[stock-impostors] sweep ' + JSON.stringify(await runSweep({ chain, chainCfg: CHAINS[chain], dir: pegDir }))) } catch (e) { console.error('[stock-impostors] WARN symbol sweep failed: ' + String(e && e.message || e).slice(0, 200)) }
-  const { names, internal, registry_addresses: registryAddresses, ...list } = await buildImpostorList({ chain, tokenDataset: dataset, now: () => at, sweepState: readSweep(pegDir) })
+  let built
+  try { built = await buildImpostorList({ chain, tokenDataset: dataset, now: () => at, sweepState: readSweep(pegDir) }) } catch (e) {
+    // The public files, the internal file and the history all stay as the last good run left them (only the sweep, which
+    // ran first, has kept its own finds). On Linux and Windows a write to stderr through a pipe is synchronous, so the
+    // alarm line is in the journal before the process exits.
+    if (e instanceof DatasetMissing) { console.error(`[stock-impostors] ALARM ${chain}: ${e.message}; the list, names, internal file and history are not written`); process.exit(1) }
+    throw e
+  }
+  const { names, internal, registry_addresses: registryAddresses, ...list } = built
   if (internal.sweep.listed_only_swept.length) console.log('[stock-impostors] coverage ' + JSON.stringify({ chain, listed_only_by_sweep: internal.sweep.listed_only_swept.length, tokens_only_swept: internal.sweep.tokens_only_swept }))
   writeAtomically(path.join(root, 'stock-peg', 'impostors.json'), list)
   writeAtomically(path.join(root, 'stock-peg', 'stock-names.json'), namesFile({ ...list, names }))

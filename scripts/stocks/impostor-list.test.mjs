@@ -8,7 +8,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { buildImpostorList, writeAtomically, historyNotMigrated, INTERNAL_FILE, MAX_INTERNAL_CANDIDATES } from './impostor-list.mjs'
+import { spawnSync } from 'node:child_process'
+import { buildImpostorList, writeAtomically, historyNotMigrated, DatasetMissing, INTERNAL_FILE, MAX_INTERNAL_CANDIDATES } from './impostor-list.mjs'
 import { geckoToPairs, mergePairs } from './gecko-pools.mjs'
 import { COINBASE_URL } from '../../evm/core/stocks/registries.mjs'
 
@@ -161,6 +162,45 @@ console.log('our data root and the token dataset (deployment/CUTOVER.md)')
   let threw = false
   try { await buildImpostorList({ chain: 'base', fetchImpl }) } catch (e) { threw = /tokenDataset is required/.test(e.message) }
   check('without a token dataset it refuses instead of reading the working directory', threw)
+}
+
+console.log('a token dataset that is not there (03.12.2026: a server move left its link out for one run)')
+{
+  let asked = 0
+  const counting = async (...a) => { asked++; return fetchImpl(...a) }
+  const refusal = async (dir) => { try { await buildImpostorList({ chain: 'base', tokenDataset: dir, fetchImpl: counting }); return null } catch (e) { return e } }
+  const gone = await refusal(path.join(tmp, 'no-such-dataset'))
+  check('a missing dataset directory refuses with DatasetMissing', gone instanceof DatasetMissing && /token-static/.test(gone.message), gone && gone.message)
+  const bare = path.join(tmp, 'bare-dataset'); fs.mkdirSync(bare, { recursive: true })
+  check('...so does one with no static directory', (await refusal(bare)) instanceof DatasetMissing)
+  fs.mkdirSync(path.join(bare, 'static')); fs.writeFileSync(path.join(bare, 'static', 'README'), 'not a day file\n')
+  check('...and one whose static directory holds no token-static day file', (await refusal(bare)) instanceof DatasetMissing)
+  check('...before the issuer registry is even read', asked === 0)
+  const empty = path.join(tmp, 'empty-dataset'); fs.mkdirSync(path.join(empty, 'static'), { recursive: true })
+  fs.writeFileSync(path.join(empty, 'static', 'token-static-2026-12-03.jsonl'), '')
+  const e1 = await refusal(empty)
+  check('day files with no token row (a crashed writer left them empty) refuse too', e1 instanceof DatasetMissing && /gave no token row/.test(e1.message), e1 && e1.message)
+  // A day file that cannot be read at all: a directory under a day file's name fails every read on every system.
+  const unreadable = path.join(tmp, 'unreadable-dataset'); fs.mkdirSync(path.join(unreadable, 'static', 'token-static-2026-12-03.jsonl'), { recursive: true })
+  const e2 = await refusal(unreadable)
+  check('...and so do day files none of which can be read', e2 instanceof DatasetMissing && /1 could not be read whole/.test(e2.message), e2 && e2.message)
+  // A day that saw only issuer-listed tokens is a quiet day, not a missing dataset: it builds, and lists nothing.
+  const quiet = path.join(tmp, 'quiet-dataset'); fs.mkdirSync(path.join(quiet, 'static'), { recursive: true })
+  fs.writeFileSync(path.join(quiet, 'static', 'token-static-2026-12-03.jsonl'), JSON.stringify({ token_address: A, symbol: 'NVDAc', name: 'NVIDIA', observed_at: '2026-12-03T10:00:00Z' }) + '\n')
+  const q = await refusal(quiet)
+  check('a dataset whose rows are all issuer-listed tokens still builds', q === null, q && q.message)
+
+  // The entry point, as the unit runs it: nothing it wrote before may change, the history least of all.
+  const root = path.join(tmp, 'pos-root'), peg = path.join(root, 'stock-peg')
+  const kept = { 'impostors.json': '{"listed":3}', 'stock-names.json': '{"count":5}', [INTERNAL_FILE]: '{"candidates":1}', 'history/cases-2026-12-03.jsonl': '{"event":"opened"}\n' }
+  for (const [f, text] of Object.entries(kept)) { fs.mkdirSync(path.dirname(path.join(peg, f)), { recursive: true }); fs.writeFileSync(path.join(peg, f), text) }
+  const run = spawnSync(process.execPath, [path.join(HERE, 'impostor-list.mjs'), '--chain=robinhood', `--root=${root}`, `--token-dataset=${path.join(tmp, 'no-such-dataset')}`],
+    { encoding: 'utf8', env: { ...process.env, POS_SYMBOL_SWEEP: '0' }, timeout: 60_000 })
+  check('the run fails the unit', run.status === 1, `status ${run.status}`)
+  check('...says so in the journal', /ALARM robinhood: no token-static day file/.test(run.stderr) && /history are not written/.test(run.stderr), run.stderr.slice(0, 300))
+  check('...and leaves the list, the names, the internal file and the history exactly as they were, with no file added',
+    Object.entries(kept).every(([f, text]) => fs.readFileSync(path.join(peg, f), 'utf8') === text) &&
+    fs.readdirSync(peg, { recursive: true }).map(String).sort().join() === ['history', ...Object.keys(kept).map((f) => f.split('/').join(path.sep))].sort().join())
 }
 
 fs.rmSync(tmp, { recursive: true, force: true })
