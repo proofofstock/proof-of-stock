@@ -802,8 +802,9 @@
     el.querySelector('.exam-s').textContent = e.passed + '/' + e.total
     el.classList.toggle('miss', !ok)
     const said = `Daily public exam, ${shortDay(e.day)} (${e.day}): ${e.total} tokens with answers known from the issuers, ${e.failures_total} failure${e.failures_total === 1 ? '' : 's'}${e.metrics.refused ? `, ${e.metrics.refused} refused` : ''}. Opens the reports on GitHub.`
+    // Its name is what it shows (Exam 12/12); the sentence is its description, so the name holds the words on it.
     el.title = said
-    el.setAttribute('aria-label', said)
+    el.removeAttribute('aria-label')
     el.hidden = false
   }
   async function examView (input) {

@@ -183,9 +183,12 @@ if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded
     function settle (step) {
       rows.forEach((r) => r.classList.remove('off'))
       const text = $('seal-answer-text')
-      text.replaceChildren(...(rewritten ? [el('s', `No, a look-alike of ${c.imitates}`), 'Yes, genuine'] : [`No, a look-alike of ${c.imitates}`]))
+      // The button's name is what it shows, then what it does, said only to a reader or an agent (WCAG 2.5.3): a name
+      // that left out the words on it could not be found by them.
+      const does = el('span', rewritten ? ', put our answer back' : ', rewrite our answer to: Yes, genuine')
+      does.className = 'vh'
+      text.replaceChildren(...(rewritten ? [el('s', `No, a look-alike of ${c.imitates}`), ' Yes, genuine'] : [`No, a look-alike of ${c.imitates}`]), does)
       answer.className = 'seal-edit' + (rewritten ? ' changed' : '') + (touched ? '' : ' beacon')
-      answer.setAttribute('aria-label', rewritten ? 'Put our answer back' : 'Rewrite our answer to: Yes, genuine')
       $('seal-card').classList.toggle('broken', rewritten)
       $('seal-lock').className = 'seal-lock' + (rewritten ? ' broken' : '')
       $('seal-lock-text').textContent = rewritten ? 'Seal broken' : 'Sealed ' + sealedOn

@@ -136,7 +136,7 @@
 .dm-chip span { color: var(--faint); font: 500 11px/1 var(--mono); }
 .dm-chip:hover { color: var(--text); border-color: var(--accent-hi); }
 .dm-chip[aria-pressed="true"] { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
-.dm-chip[aria-pressed="true"] span { color: #c9d8ff; }
+.dm-chip[aria-pressed="true"] span { color: #e6edff; }
 
 /* the tokens the search found, turned by Proof of Stock's verdicts */
 .dm-cands { display: flex; flex-direction: column; gap: 6px; margin: 12px 0 0; padding: 0; list-style: none; }

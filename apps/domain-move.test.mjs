@@ -66,4 +66,6 @@ console.log('the served docs')
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)
-process.exit(failed ? 1 : 0)
+// Not process.exit: an exit forced while the stopped server's sockets still close aborts node on Windows (libuv's
+// UV_HANDLE_CLOSING assertion, 04.12), a pass reported as a crash. Nothing is left running, so the suite ends by itself.
+process.exitCode = failed ? 1 : 0

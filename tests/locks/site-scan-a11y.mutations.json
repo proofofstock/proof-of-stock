@@ -1,0 +1,22 @@
+{
+  "_finding": "Lighthouse on / (04.12): role=group on a nav broke the accessibility tree agents read, the window dots were 13px targets, and the faint grey read under 4.5:1.",
+  "target": "apps/stocks-web/style.css",
+  "runner": [
+    "node",
+    "apps/site-scan.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the faint grey back under 4.5:1",
+      "find": "  --faint: #788194;",
+      "replace": "  --faint: #727b8e;",
+      "expect": "FAIL --faint text reads at 4.5:1 on the lightest panel it sits on"
+    },
+    {
+      "name": "the dots back to 13px",
+      "find": ".dot { position: relative; width: 24px; height: 24px;",
+      "replace": ".dot { position: relative; width: 13px; height: 13px;",
+      "expect": "FAIL each window dot is a 24px target, the disc drawn inside it"
+    }
+  ]
+}

@@ -203,7 +203,18 @@ export const SECURITY_HEADERS = Object.freeze({
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'strict-origin-when-cross-origin',
   'x-frame-options': 'DENY',
+  // No page here asks for a sensor, a camera, a location or the Payment Request API (x402 is an HTTP 402, not that API):
+  // none is granted, to this page or to anything it might ever embed. Only features Chrome knows, so no console warning.
+  'permissions-policy': 'accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=(), browsing-topics=()',
+  // The site opens no window that talks back to it, and no other site's window may hold a handle on ours.
+  'cross-origin-opener-policy': 'same-origin',
+  // Only this site loads its own files in a page. What is shared on purpose (every CORS answer, the badges, the logo and
+  // the icons) is marked cross-origin in send(): see sharedResource.
+  'cross-origin-resource-policy': 'same-origin',
 })
+/** What another site may load in its own page: any answer that already allows every origin by CORS, and any image
+ *  (the badges, the logo the MCP registries show, the icons). A browser applies CORP to an <img> or a no-cors fetch. */
+export const sharedResource = (type, extra) => extra['access-control-allow-origin'] === '*' || /^image\//.test(type)
 const REGISTRY_TTL_MS = 5 * 60e3
 export const PAGE_CACHE_MS = 30e3 // /status and /history: one build per this long
 const RATE = { perMinute: 60 } // units in any RATE_WINDOW_S seconds, per client key
@@ -446,6 +457,11 @@ export function createStocksWeb ({
   // The page names its script and stylesheet by content hash, so a release reaches every visitor at once: the assets may
   // be cached, the page that names them may not.
   const version = (k) => crypto.createHash('sha256').update(static_[k].body).digest('hex').slice(0, 12)
+  // The stylesheet names its fonts by content hash too, as it is served, so they are kept for good like it is.
+  static_['/style.css'].body = Buffer.from(String(static_['/style.css'].body).replace(/url\('(fonts\/[a-z0-9-]+\.woff2)'\)/g, (m, f) => (STATIC['/' + f] ? `url('${f}?v=${version('/' + f)}')` : m)))
+  // A file asked for at its own content hash is that content for good: another content is another address. Read once.
+  const versions = new Map()
+  const pinnedAt = (k, v) => v != null && v === (versions.get(k) ?? versions.set(k, version(k)).get(k))
   // The lab's stylesheet is served under /lab only, with the page, so nothing of the lab answers while it is off.
   const labCss = fs.readFileSync(path.join(STATIC_DIR, 'lab.css'))
   const labCssV = crypto.createHash('sha256').update(labCss).digest('hex').slice(0, 12)
@@ -803,7 +819,7 @@ export function createStocksWeb ({
   function send (res, status, body, type = 'application/json; charset=utf-8', extra = {}) {
     const buf = Buffer.isBuffer(body) ? body : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body))
     // A JSON answer is for programs: no search engine lists it, whatever links to it.
-    res.writeHead(status, { ...SECURITY_HEADERS, 'content-type': type, 'content-length': buf.length, ...(/json/.test(type) ? { 'x-robots-tag': 'noindex' } : {}), ...extra })
+    res.writeHead(status, { ...SECURITY_HEADERS, ...(sharedResource(type, extra) ? { 'cross-origin-resource-policy': 'cross-origin' } : {}), 'content-type': type, 'content-length': buf.length, ...(/json/.test(type) ? { 'x-robots-tag': 'noindex' } : {}), ...extra })
     res.end(res.req.method === 'HEAD' ? undefined : buf)
   }
 
@@ -1572,7 +1588,9 @@ export function createStocksWeb ({
       return send(res, 200, static_[k].body, static_[k].type, { 'cache-control': 'public, max-age=31536000, immutable' })
     }
     // The same files without a version are asked again each time, so an old copy is never run from a cache.
-    if (STATIC[sub]) { const s = static_[sub]; return send(res, 200, s.body, s.type, { 'cache-control': sub.startsWith('/guard/') ? 'no-cache' : 'public, max-age=86400' }) }
+    // A file at the hash a page names (?v=) is kept a year and never asked again; at any other ?v=, an old page's, it is
+    // the file as it is now, so it gets the short cache, never the long one.
+    if (STATIC[sub]) { const s = static_[sub]; return send(res, 200, s.body, s.type, { 'cache-control': sub !== '/' && pinnedAt(sub, url.searchParams.get('v')) ? 'public, max-age=31536000, immutable' : sub.startsWith('/guard/') ? 'no-cache' : 'public, max-age=86400' }) }
     // The old address of the changelog: it is a docs page now.
     if (sub === '/CHANGELOG.md') { res.writeHead(301, { location: publicPath + '/docs/changelog.md', 'cache-control': 'public, max-age=3600' }); return res.end() }
     // The paid route described for catalogues (x402scan reads /openapi.json first). Only where passes are sold.
