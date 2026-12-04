@@ -32,8 +32,8 @@
     },
     {
       "name": "the guard's files are kept for a day at an address that never changes",
-      "find": "'cache-control': sub.startsWith('/guard/') ? 'no-cache' : 'public, max-age=86400'",
-      "replace": "'cache-control': 'public, max-age=86400'",
+      "find": ": sub.startsWith('/guard/') ? 'no-cache' : 'public, max-age=86400' })",
+      "replace": ": 'public, max-age=86400' })",
       "expect": "FAIL the unversioned agent-buy.mjs is the same file, asked again every time"
     },
     {
