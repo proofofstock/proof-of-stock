@@ -477,6 +477,12 @@
         // shown, because the reader can see the mismatch faster than any wording of ours (16.11).
         return { text: `This is the issuer's token, but the deepest pool we found prices it at ${usd(l.dex_price_usd)} against the issuer's ${usd(ref.price_usd)}. Those cannot be the same thing, so we do not call it a difference in price${stale}.`, cls: 'warn' }
       }
+      if ((l.premium_refused === 'pools_disagree' || l.premium_refused === 'sources_disagree') && l.dex_price_usd != null) {
+        // A price we found and do not trust: the deepest pool stands apart from the token's other pools (04.12), or the
+        // chain and an aggregator read that pool differently. "No pool deep enough" would be false here.
+        const why = l.premium_refused === 'pools_disagree' ? 'only an aggregator priced it, and the token\'s other pools, which agree with each other, say otherwise' : 'two sources read that pool differently'
+        return { text: `This is the issuer's token. The deepest pool we found says ${usd(l.dex_price_usd)}, but ${why}, so we do not compare it with the issuer price${stale}.`, cls: '' }
+      }
       return { text: `This is the issuer's token, but no on-chain pool is deep enough to compare with the issuer price${stale || ' right now'}.`, cls: '' }
     }
     const d = l.premium, a = Math.abs(d)

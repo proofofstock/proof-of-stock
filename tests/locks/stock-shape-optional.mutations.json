@@ -29,6 +29,13 @@
       "find": "  'coinbase:tokenized-stocks': ['tokens[].first_mint_date'],\n",
       "replace": "",
       "expect": "FAIL Coinbase's mint date that disappears is not a format change"
+    },
+    {
+      "name": "Robinhood's pending-multiplier time is a change of format again",
+      "find": "  'robinhood:assets': ['assets[].pendingMultiplierEffectiveTime'],\n",
+      "replace": "",
+      "expect": "FAIL Robinhood's pending-multiplier time that comes and goes is not a format change",
+      "_note": "Alerts of 04.12, Robinhood Chain: the field came at 19:17 and went at 19:32."
     }
   ]
 }

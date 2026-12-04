@@ -26,6 +26,7 @@
     "rows_written": { "type": "integer", "minimum": 0 },
     "rows_invalid": { "type": "integer", "minimum": 0 },
     "refused": { "type": "object", "additionalProperties": { "type": "integer" } },
+    "lone_pools": { "type": "array", "maxItems": 20, "description": "the tokens refused as pools_disagree this run (their deepest pool stood apart from their other pools), at most 20; the count is refused.pools_disagree", "items": { "type": "object", "additionalProperties": false, "required": ["symbol", "pool", "dex_id"], "properties": { "symbol": { "type": ["string", "null"] }, "pool": { "type": ["string", "null"] }, "dex_id": { "type": ["string", "null"] } } } },
     "pair_read_errors": { "type": "integer", "minimum": 0 },
     "supplemented": { "type": "integer", "minimum": 0, "description": "tokens whose pools were completed from GeckoTerminal" },
     "supplement_errors": { "type": "integer", "minimum": 0, "description": "GeckoTerminal reads that failed; those rows keep the DexScreener pools" },

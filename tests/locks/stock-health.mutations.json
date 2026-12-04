@@ -41,6 +41,19 @@
       "find": "        put(`list-awaiting:${c}`, aw != null && aw > 120,",
       "replace": "        put(`list-awaiting:${c}`, false,",
       "expect": "FAIL a record awaiting its creation for over two hours"
+    },
+    {
+      "name": "a lone deepest pool is never told",
+      "find": "    put(`lone-pool:${c}`, lone > 0, lone > 0",
+      "replace": "    put(`lone-pool:${c}`, false, lone > 0",
+      "expect": "FAIL one deepest pool apart from its token's other pools is an alert that names the token, the dex and the pool",
+      "_note": "04.12: one pool, read by an aggregator alone, gave a token false premiums for days and nobody was told."
+    },
+    {
+      "name": "a lone deepest pool is said every hour",
+      "find": "      : `${n}: every deepest pool agrees with its token's other pools again.`, { everyMs: LONE_POOL_REPEAT_MS })",
+      "replace": "      : `${n}: every deepest pool agrees with its token's other pools again.`)",
+      "expect": "FAIL ...said again every six hours while it lasts, not hourly"
     }
   ]
 }

@@ -65,6 +65,12 @@
       "find": "  return { evidence: 'none' }",
       "replace": "  return { evidence: 'none', sha256: best._snap?.sha256 || 'ab'.repeat(32) }",
       "expect": "FAIL an unminted token is not read: two rows for three records"
+    },
+    {
+      "name": "the run row does not name the lone deepest pools",
+      "find": "        if (row.premium_refused === 'pools_disagree' && (run.lone_pools ||= []).length < LONE_POOLS_MAX) run.lone_pools.push(",
+      "replace": "        if (false) run.lone_pools.push(",
+      "expect": "FAIL ...and the run row names the token, the pool and its dex for the health check"
     }
   ]
 }

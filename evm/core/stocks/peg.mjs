@@ -29,6 +29,73 @@ export const DEXSCREENER_PAIR_CAP = 30
 export const MAX_SOURCE_DISAGREEMENT = 0.02
 
 /**
+ * When the deepest pool's price rests on an aggregator alone and stands apart from the token's other pools, which agree
+ * among themselves, that price is not the market's for the token, and the premium is refused (pools_disagree).
+ *
+ * Found 04.12 on Robinhood Chain: a token's deepest pool was of a kind the chain reader cannot decode, so its price was
+ * the aggregator's alone, with nothing to cross-check it, and that price sat far from the issuer's, both ways, while the
+ * token's other pools agreed with the issuer. A gap that wide between pools of one token on one chain does not outlive a
+ * block in a real market: it is a misread pool, and the premium it gives is not the token's.
+ *
+ * Narrow on purpose (outside review, 05.12), because a pool's price moves only when someone trades in it, so other pools
+ * can lag a real move, and anyone can open pools:
+ *   - only a deepest pool the chain did NOT read is judged: a price read from the chain is the pool's own state, and is
+ *     never outvoted by other pools;
+ *   - the voters are the other eligible pools, each address once, minus any whose own two sources disagree;
+ *   - they must form one group within MAX_POOL_DISAGREEMENT of each other, of at least MIN_AGREEING_POOLS pools, holding
+ *     more than half of the voters and at least MIN_VOTING_DEPTH_SHARE of the deepest pool's depth: one stray pool
+ *     neither starts nor stops the rule, and a couple of floor-level pools cannot outvote a deep one;
+ *   - the deepest pool must be more than MAX_POOL_DISAGREEMENT from EVERY pool of that group, not only from its median;
+ *   - it is decided last, so a more specific refusal (a wide quote, a pool that cannot be this token's) keeps its name.
+ * What it never hides: a real depeg moves the other pools too, the group then sits with the deepest one, and the premium
+ * is reported however large.
+ */
+export const MAX_POOL_DISAGREEMENT = 0.02
+export const MIN_AGREEING_POOLS = 2
+export const MIN_VOTING_DEPTH_SHARE = 0.25
+
+/**
+ * The largest group of the other pools that agree within MAX_POOL_DISAGREEMENT of each other, as { prices, depth_usd,
+ * voters }, or null when it has fewer than MIN_AGREEING_POOLS pools or not more than half of the voters. `others` are
+ * eligible pairs with `_price` (eligiblePools); each address counts once, and a pool whose own two sources disagree by
+ * more than MAX_SOURCE_DISAGREEMENT does not vote. Of two groups of one size, the deeper one.
+ */
+export function poolsConsensus (others) {
+  const seen = new Set(), v = []
+  for (const p of Array.isArray(others) ? others : []) {
+    const price = num(p?._price), addr = low(p?.pairAddress)
+    if (!(price > 0) || (addr && seen.has(addr))) continue
+    const cross = num(p?._crossPrice)
+    if (cross > 0 && Math.abs(price / cross - 1) > MAX_SOURCE_DISAGREEMENT) continue
+    if (addr) seen.add(addr)
+    v.push({ price, depth: num(p?.liquidity?.usd) > 0 ? num(p.liquidity.usd) : 0 })
+  }
+  v.sort((a, b) => a.price - b.price)
+  let best = null
+  for (let i = 0; i < v.length; i++) {
+    let j = i, depth = 0
+    while (j < v.length && v[j].price / v[i].price - 1 <= MAX_POOL_DISAGREEMENT) { depth += v[j].depth; j++ }
+    const n = j - i
+    if (!best || n > best.n || (n === best.n && depth > best.depth)) best = { i, n, depth }
+  }
+  if (!best || best.n < MIN_AGREEING_POOLS || !(best.n * 2 > v.length)) return null
+  return { prices: v.slice(best.i, best.i + best.n).map((x) => x.price), depth_usd: best.depth, voters: v.length }
+}
+
+/** Whether a deepest pool's price stands apart from the token's other pools, as MAX_POOL_DISAGREEMENT describes. */
+export function standsApart (deepest, others) {
+  if (!deepest || deepest._onchain) return false
+  const price = num(deepest._price), depth = num(deepest?.liquidity?.usd)
+  if (!(price > 0)) return false
+  const self = low(deepest.pairAddress)
+  const group = poolsConsensus((Array.isArray(others) ? others : []).filter((p) => !self || low(p?.pairAddress) !== self))
+  if (!group) return false
+  // A deepest pool without a depth is never judged: the rule is biased never to hide, so a missing figure keeps the premium.
+  if (!(depth > 0) || group.depth_usd < depth * MIN_VOTING_DEPTH_SHARE) return false
+  return group.prices.every((x) => Math.abs(price / x - 1) > MAX_POOL_DISAGREEMENT)
+}
+
+/**
  * How many times the issuer's price a pool may say before we stop believing the pool rather than the market.
  *
  * A tokenized stock that really moved away from its share moves by percent: an outside report of this market in
@@ -144,5 +211,7 @@ export function pegReading (token, reference, pairs, { referenceAssets = null } 
   // can this price and the issuer's price be the same thing at all. The numbers stay in the answer either way.
   const ratio = best.price_usd / ref
   if (!(ratio > 0) || ratio > MAX_PLAUSIBLE_RATIO || ratio < 1 / MAX_PLAUSIBLE_RATIO) return out('implausible_vs_reference')
+  // Last: a deepest pool read by an aggregator alone that the token's other pools contradict (MAX_POOL_DISAGREEMENT).
+  if (standsApart(ok[0], ok.slice(1))) return out('pools_disagree')
   return out(null, ratio - 1)
 }

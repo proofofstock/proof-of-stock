@@ -86,6 +86,16 @@ by more than **2%**, the premium is refused as `sources_disagree`; the chain's p
 12.11 they differed by at most 0.2% for pools with their own contract and 1% for one v4 pool. The 2% is provisional
 (`MAX_SOURCE_DISAGREEMENT` in `evm/core/stocks/peg.mjs`).
 
+**The other pools.** A deepest pool the chain did not read (its price is an aggregator's alone) is also held against
+the token's other eligible pools. Those vote once per address, and a pool whose own two sources disagree does not vote.
+If they form a group within **2%** of each other that has at least two pools, more than half of the voters and at least
+a quarter of the deepest pool's depth, and the deepest pool is more than 2% from every pool of that group, the premium
+is refused as `pools_disagree`; the deepest pool's price stays in `dex_price_usd`. It is decided last, after the other
+refusals. The case that started it was a pool whose kind the chain reader cannot decode, priced by an aggregator far
+from the issuer while the token's other pools agreed with the issuer. A price the chain read is never outvoted, because
+other pools can lag a real move; a real depeg moves the other pools too, and is reported however large
+(`MAX_POOL_DISAGREEMENT`, `MIN_AGREEING_POOLS`, `MIN_VOTING_DEPTH_SHARE` in the same file).
+
 The RPC can be replaced by setting `STP_RPC_BASE` or `STP_RPC_ROBINHOOD` (a keyed provider). The run row then says
 `onchain.rpc: "custom"`; the URL is never written, and the evidence always names the public RPC.
 
@@ -310,6 +320,7 @@ A null premium always comes with exactly one reason, decided in this order:
 | `no_pairs` | no pool lists the token |
 | `no_eligible_pool` | pools exist, but none passes the rules above |
 | `sources_disagree` | the chain and an aggregator priced the deepest pool more than 2% apart; `dex_price_usd` is the chain's |
+| `pools_disagree` | decided last: the deepest pool, priced by an aggregator alone, is more than 2% from every pool of a group the token's other pools form (see above); `dex_price_usd` is the deepest pool's |
 | `reference_spread_wide` | the issuer's quote is wider than 1%, or crossed |
 
 ### The reference's age

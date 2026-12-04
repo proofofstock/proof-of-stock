@@ -37,6 +37,8 @@ export const THRESHOLDS = Object.freeze({
   disagree_share: 0.1, // the chain and an aggregator priced more than this share of the deepest pools more than 2% apart
 })
 const CHAIN_NAME = { base: 'Base', robinhood: 'Robinhood Chain' }
+/** How often a lone deepest pool (pools_disagree) is said again while it lasts. */
+export const LONE_POOL_REPEAT_MS = 6 * 3600 * 1000
 
 /**
  * @param {object} p
@@ -48,7 +50,7 @@ const CHAIN_NAME = { base: 'Base', robinhood: 'Robinhood Chain' }
  */
 export function evaluate ({ status, siteError = null, runs = {}, prevRuns = {}, mirrors = {}, now }) {
   const out = []
-  const put = (key, bad, text) => out.push({ key, bad: Boolean(bad), text })
+  const put = (key, bad, text, extra = {}) => out.push({ key, bad: Boolean(bad), text, ...extra })
   put('site:down', !status, status ? 'the site answers again.' : `the site does not answer on the host (${siteError || 'no answer'}). Every verdict is unavailable until it does.`)
   // The B20 reader (docs/b20-transfers-tz.md): blind when its last successful cycle is older than B20_BLIND_S, or it has
   // never had one. It clears when a cycle succeeds.
@@ -98,6 +100,15 @@ export function evaluate ({ status, siteError = null, runs = {}, prevRuns = {}, 
       const dis = (run.refused?.sources_disagree || 0) / tokens
       put(`disagree:${c}`, dis > THRESHOLDS.disagree_share, dis > THRESHOLDS.disagree_share ? `${n}: for ${run.refused.sources_disagree} of ${tokens} tokens the chain and an aggregator disagree by more than 2% on the deepest pool. One of the sources may be wrong.` : `${n}: the price sources agree again.`)
     }
+    // A deepest pool apart from its token's other pools (evm/core/stocks/peg.mjs pools_disagree): the premium is withheld,
+    // and someone should look at that pool, because it is either a kind the chain reader cannot read or an aggregator
+    // mispricing it (04.12: one such pool gave a token false premiums for days and nobody was told). Said again every
+    // LONE_POOL_REPEAT_MS while it lasts, not hourly: it is a task, not an outage.
+    const lone = run.refused?.pools_disagree || 0
+    const names = (Array.isArray(run.lone_pools) ? run.lone_pools : []).map((p) => `${p.symbol ?? '?'} (${p.dex_id ?? 'pool'} ${p.pool ?? '?'})`)
+    put(`lone-pool:${c}`, lone > 0, lone > 0
+      ? `${n}: for ${lone} token${lone === 1 ? '' : 's'} the deepest pool stands apart from the token's other pools, so no premium is shown: ${names.slice(0, 10).join(', ') || 'see the last run row'}${names.length > 10 ? ` and ${names.length - 10} more` : ''}. Check whether the chain reader can read that pool, or the aggregator misprices it.`
+      : `${n}: every deepest pool agrees with its token's other pools again.`, { everyMs: LONE_POOL_REPEAT_MS })
     // The life of each pool: a run row of a release before it has no pool_life, and says nothing.
     if (run.pool_life) put(`pool-life:${c}`, Boolean(run.pool_life.error || run.pool_life.invalid), run.pool_life.error ? `${n}: the pool life was not written in the last run (${String(run.pool_life.error).slice(0, 120)}). Pool events and their alerts are missing until it is.` : run.pool_life.invalid ? `${n}: ${run.pool_life.invalid} pool event(s) failed their schema, or token record(s) could not be folded, in the last run; they were not written.` : `${n}: the pool life is written again.`)
     slowRuns(put, n, 'slow:' + c, run, prevRuns[c])
@@ -814,7 +825,7 @@ if (isEntryPoint(import.meta.url)) {
   checks.push(...canaryChecks({ newestAt: canaryAt, error: canaryError, now, runs: canaryRuns }))
   const notChecked = canaryError ? ['the outside canary (GitHub: ' + canaryError + ')'] : []
   const sent = []
-  for (const ch of checks) sent.push([ch.key, await alert({ key: ch.key, text: ch.text, ok: !ch.bad })])
+  for (const ch of checks) sent.push([ch.key, await alert({ key: ch.key, text: ch.text, ok: !ch.bad }, ch.everyMs ? { everyMs: ch.everyMs } : undefined)])
   // The B20 outbox: its events after our cursor, read page by page from the site (docs/b20-transfers-tz.md §5).
   const b20 = await sendB20Events({ file: b20SentFile(), fetchEvents: async (after) => { const r = await fetch(site + '/api/status/b20/events?after=' + after, { signal: AbortSignal.timeout(10_000) }); if (!r.ok) throw new Error('b20 events'); return r.json() } })
   for (const id of b20.sent) sent.push(['b20:' + id, 'sent'])

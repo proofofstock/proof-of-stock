@@ -43,10 +43,14 @@ export function mergeShapes (shapes) {
  * such a path is still reported.
  * Coinbase's tokenized-stocks list drops `first_mint_date` from every token for one answer in the morning and puts it
  * back in the next (alerts of 03.12 and 04.12, Base). Nothing reads that field.
+ * Robinhood's asset list carries `pendingMultiplierEffectiveTime` only while some asset has a corporate action pending,
+ * so it comes with the first such action and goes with the last (alerts of 04.12, Robinhood Chain). The reader takes it
+ * as `multiplier_pending_at` wherever it is (evm/core/stocks/registries.mjs); its arrival is not a change of format.
  */
 export const OPTIONAL_PATHS = {
   'dexscreener:token-pairs': ['$[].boosts'],
   'coinbase:tokenized-stocks': ['tokens[].first_mint_date'],
+  'robinhood:assets': ['assets[].pendingMultiplierEffectiveTime'],
 }
 
 const isOptional = (p, optional) => optional.some((o) => p === o || p.startsWith(o + '.') || p.startsWith(o + '[]'))

@@ -65,10 +65,12 @@ export const PUBLIC_WINDOW_H = 24
 export const NOTE_CODES = Object.freeze([
   'not_in_registry', 'no_readings', 'no_reference', 'reference_held_market_closed', 'reference_held_market_open',
   'trading_halted', 'paused', 'no_dex_price', 'pools_capped', 'multiplier_change_pending', 'calendar_unknown',
-  'reference_spread_wide', 'reading_stale', 'not_minted', 'sources_disagree', 'transfers_restricted', 'transfers_paused',
+  'reference_spread_wide', 'reading_stale', 'not_minted', 'sources_disagree', 'pools_disagree', 'pool_price_implausible',
+  'transfers_restricted', 'transfers_paused',
 ])
-// The refusals that mean no DEX price was found; the others (no_reference, reference_spread_wide, sources_disagree) have a
-// DEX price and lack a usable reference, or a price two sources agree on, and get their own note.
+// The refusals that mean no DEX price was found; the others (no_reference, reference_spread_wide, sources_disagree,
+// pools_disagree, implausible_vs_reference) have a DEX price and lack a usable reference, or a price the sources or the
+// token's other pools agree on, or a price that can be this token's at all, and get their own note.
 const NO_DEX_PRICE = new Set(['pairs_unavailable', 'no_pairs', 'no_eligible_pool'])
 
 const quantile = (sorted, q) => (sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] : null)
@@ -146,6 +148,9 @@ export function buildPassport ({ address, chainId, registry, readings = [], iden
     if (latest.premium_refused === 'reference_spread_wide') notes.push('reference_spread_wide')
     // The chain and an aggregator priced the deepest pool more than 2% apart: there is a price (the chain's) and no premium.
     if (latest.premium_refused === 'sources_disagree') notes.push('sources_disagree')
+    // The deepest pool's price stands apart from the token's other pools, which agree among themselves: a misread pool,
+    // not the market. Its price is in the answer; there is no premium.
+    if (latest.premium_refused === 'pools_disagree') notes.push('pools_disagree')
     // The deepest pool we found prices this token so far from the issuer that the two cannot be the same thing: the
     // pool is not this token's (16.11). There is a price, it is in the answer, and it is not a premium.
     if (latest.premium_refused === 'implausible_vs_reference') notes.push('pool_price_implausible')

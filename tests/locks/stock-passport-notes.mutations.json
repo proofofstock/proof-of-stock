@@ -17,6 +17,12 @@
       "find": "    if (now - Date.parse(latest.observed_at) > READING_STALE_S * 1000) notes.push('reading_stale')\n",
       "replace": "",
       "expect": "FAIL a latest reading an hour old says the recorder is behind"
+    },
+    {
+      "name": "a deepest pool apart from the other pools is not named",
+      "find": "    if (latest.premium_refused === 'pools_disagree') notes.push('pools_disagree')\n",
+      "replace": "",
+      "expect": "FAIL a deepest pool apart from the token's other pools is named, not called a missing DEX price"
     }
   ]
 }

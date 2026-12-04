@@ -19,7 +19,7 @@
     "note": {
       "enum": ["not_in_registry", "no_readings", "no_reference", "reference_held_market_closed", "reference_held_market_open",
         "trading_halted", "paused", "no_dex_price", "pools_capped", "multiplier_change_pending", "calendar_unknown",
-        "reference_spread_wide", "reading_stale", "not_minted", "sources_disagree", "transfers_restricted", "transfers_paused"]
+        "reference_spread_wide", "reading_stale", "not_minted", "sources_disagree", "pools_disagree", "pool_price_implausible", "transfers_restricted", "transfers_paused"]
     },
     "transfers": {
       "description": "Base only (null on Robinhood Chain): what the token's own B20 transfer rules allow, read from Base at one block (docs/b20-transfers-tz.md, evm/core/stocks/b20.mjs). The issuer's own rule, never a verdict: it does not change in_registry. unknown when a read failed, a bound policy id does not exist, an answer did not decode, or the reading is older than 15 minutes.",
@@ -55,7 +55,7 @@
         "source": { "type": "string" }
       }
     },
-    "premium_refused": { "enum": ["no_reference", "pairs_unavailable", "no_pairs", "no_eligible_pool", "sources_disagree", "reference_spread_wide", null] },
+    "premium_refused": { "enum": ["no_reference", "pairs_unavailable", "no_pairs", "no_eligible_pool", "sources_disagree", "reference_spread_wide", "implausible_vs_reference", "pools_disagree", null] },
     "reference_kind": { "enum": ["nav_total_return", "token_bid_ask_mid"] },
     "market_now": {
       "type": "object",

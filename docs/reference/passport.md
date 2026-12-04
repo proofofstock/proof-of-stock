@@ -315,6 +315,8 @@ A null premium always carries exactly one reason. They are decided in this order
 | `no_pairs` | no source listed a pair | `null` |
 | `no_eligible_pool` | pairs exist, none is [eligible](#field-pools) | `null` |
 | `sources_disagree` | the chain and DexScreener or GeckoTerminal both priced the deepest eligible pool, and their prices for the token differ by more than 2% | set (the chain's) |
+| `pools_disagree` | decided last. The deepest eligible pool was priced by an aggregator alone (the chain did not read it), and the token's other eligible pools form a group within 2% of each other (at least two, more than half of them, at least a quarter of its depth) whose every pool is more than 2% from it: a misread pool, not the market | set (the deepest pool's) |
+| `implausible_vs_reference` | the deepest pool's price is more than 4x or under 1/4 of the issuer's price: the pool is not this token's | set |
 | `reference_spread_wide` | the issuer's `spread` is above `0.01` (1%) or below 0 (crossed) | set |
 
 <a id="field-premium_at_reference_time"></a>
@@ -525,6 +527,8 @@ Every gap in the answer is a code here. Codes appear in the order below, each at
 | `no_dex_price` | `latest.premium` is null and `premium_refused` is `pairs_unavailable`, `no_pairs` or `no_eligible_pool` |
 | `reference_spread_wide` | `latest.premium_refused` is `reference_spread_wide` |
 | `sources_disagree` | `latest.premium_refused` is `sources_disagree`: the chain and an aggregator priced the deepest pool more than 2% apart. `latest.dex_price_usd` is the chain's price |
+| `pools_disagree` | `latest.premium_refused` is `pools_disagree`: the deepest pool, priced by an aggregator alone, stands more than 2% apart from a group the token's other pools form. `latest.dex_price_usd` is that pool's price |
+| `pool_price_implausible` | `latest.premium_refused` is `implausible_vs_reference`: the deepest pool prices the token more than 4x or under 1/4 of the issuer's price, so the pool is not this token's |
 | `pools_capped` | `latest.pools.capped` is `true` |
 | `multiplier_change_pending` | `multiplier_pending` is not null and differs from `multiplier` |
 | `transfers_restricted` | Base: `latest.transfers.state` is `restricted` |

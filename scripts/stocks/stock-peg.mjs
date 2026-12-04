@@ -55,6 +55,8 @@ import { shapeOf, mergeShapes, shapeChanges, OPTIONAL_PATHS } from '../../evm/co
 export function referenceAssetsOf (d) {
   return new Set([...(d.stableAssets || []), d.wrappedNative].filter(Boolean).map((a) => String(a).toLowerCase()))
 }
+// The most deepest-pools-apart a run row names (schemas/v2/stock-peg-run.schema.json lone_pools); the count is in refused.
+export const LONE_POOLS_MAX = 20
 // No prototype: a ?chain= of "constructor" or "__proto__" must not find an inherited member (it used to answer 500).
 export const CHAINS = Object.freeze(Object.assign(Object.create(null), {
   base: { issuer: 'coinbase', read: readCoinbase, marketQuotes: true, slug: 'base', gecko: 'base', chainId: BASE_DESCRIPTOR.chainId, explorer: BASE_DESCRIPTOR.explorer?.webUrl || null, referenceAssets: referenceAssetsOf(BASE_DESCRIPTOR) },
@@ -290,6 +292,9 @@ export async function runStockPeg ({ chain, root, fetchImpl = fetch, now = () =>
         // A private copy of the answers behind a premium, after the row: one that cannot be written never costs the reading.
         if (row.premium != null && raw.on) raw.keep(day(at), runId, rec.address, snaps)
         if (row.premium_refused) run.refused[row.premium_refused] = (run.refused[row.premium_refused] || 0) + 1
+        // Which deepest pools stood apart from their token's other pools, so the health check can name them (04.12: one
+        // pool, read by an aggregator alone, gave a token false premiums for days and nobody was told).
+        if (row.premium_refused === 'pools_disagree' && (run.lone_pools ||= []).length < LONE_POOLS_MAX) run.lone_pools.push({ symbol: typeof row.symbol === 'string' ? row.symbol : null, pool: row.dex_pool ?? null, dex_id: row.pools?.top?.[0]?.dex_id ?? null })
       }
     }
     // The life of each pool. A failure here never costs the readings above, but it fails the unit (as the registry

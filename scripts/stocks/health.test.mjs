@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { alert } from '../lib/alert.mjs'
-import { evaluate, lastRun, THRESHOLDS } from './health-check.mjs'
+import { evaluate, lastRun, THRESHOLDS, LONE_POOL_REPEAT_MS } from './health-check.mjs'
 import { shapeOf, mergeShapes, shapeChanges, OPTIONAL_PATHS } from '../../evm/core/stocks/shape.mjs'
 import { recordShapes } from './stock-peg.mjs'
 
@@ -62,6 +62,14 @@ console.log('the health rules')
   check('DexScreener failing for over 20% of a run (a 429 week) is an alert', rk({ pair_read_errors: 21 }).join() === 'dexscreener:base' && rk({ pair_read_errors: 20 }).length === 0)
   check('the chain unreadable is an alert', rk({ onchain: { error: 'rpc: no block', read_errors: 0 } }).join() === 'rpc:base' && rk({ onchain: { error: null, read_errors: 30 } }).join() === 'rpc:base')
   check('sources disagreeing on over 10% of tokens is an alert', rk({ refused: { sources_disagree: 11 } }).join() === 'disagree:base')
+  {
+    const lone = evaluate({ status: { base: fresh, robinhood: fresh }, runs: { robinhood: { ...run, refused: { pools_disagree: 1 }, lone_pools: [{ symbol: 'GOOGL', pool: '0x' + '2e'.repeat(20), dex_id: 'metric' }] } }, now: NOW })
+    const c = lone.find((x) => x.key === 'lone-pool:robinhood')
+    check("one deepest pool apart from its token's other pools is an alert that names the token, the dex and the pool", bad(lone).join() === 'lone-pool:robinhood' && /GOOGL \(metric 0x2e2e/.test(c.text), c && c.text)
+    check('...said again every six hours while it lasts, not hourly', c.everyMs === LONE_POOL_REPEAT_MS && LONE_POOL_REPEAT_MS === 6 * 3600 * 1000)
+    check('no lone pool is quiet, and a run row without the field (an older release) says nothing', rk({ refused: { pools_disagree: 0 } }).length === 0 && rk({ refused: {} }).length === 0)
+    check('a count without names still alerts', rk({ refused: { pools_disagree: 2 } }).join() === 'lone-pool:base')
+  }
   check('a recorder that has not run for 30 minutes, or could not read its list, is an alert', rk({ finished_at: '2026-11-12T11:20:00Z' }).join() === 'run:base' && rk({ registry: { error: 'coinbase answered 503' } }).join() === 'run:base')
   const shaped = evaluate({ status: { base: fresh, robinhood: fresh }, runs: { base: { ...run, shape_changes: { 'coinbase:tokenized-stocks': ['new field tokens[].nav_source (string)'] } } }, now: NOW })
   check('a change in a source\'s format is an alert that names the change', bad(shaped).length === 1 && /new field tokens\[\]\.nav_source/.test(shaped.find((c) => c.bad).text))
@@ -98,6 +106,12 @@ console.log('a change of format')
   check('...nor is it when it comes back', shapeChanges(shapeOf(unminted), shapeOf(minted), { optional: cbOpt }).length === 0)
   check('...but a Coinbase field that matters is still seen gone', shapeChanges(shapeOf(minted), shapeOf({ tokens: [{ contract_address: '0x1', first_mint_date: '2026-01-01T00:00:00Z' }], next_page_token: '' }), { optional: cbOpt }).some((c) => /field tokens\[\]\.symbol is gone/.test(c)))
   check('...and a mint date that changes type is still seen', shapeChanges(shapeOf(minted), shapeOf({ tokens: [{ contract_address: '0x1', symbol: 'A', first_mint_date: 1 }], next_page_token: '' }), { optional: cbOpt }).some((c) => /first_mint_date is now number/.test(c)))
+  // Robinhood carries the effective time of a pending multiplier only while one is pending.
+  const rhOpt = OPTIONAL_PATHS['robinhood:assets']
+  const pending = { assets: [{ symbol: 'A', pendingMultiplier: '2', pendingMultiplierEffectiveTime: '2026-12-10T13:30:00Z' }] }
+  const settled = { assets: [{ symbol: 'A', pendingMultiplier: '1' }] }
+  check("Robinhood's pending-multiplier time that comes and goes is not a format change", shapeChanges(shapeOf(settled), shapeOf(pending), { optional: rhOpt }).length === 0 && shapeChanges(shapeOf(pending), shapeOf(settled), { optional: rhOpt }).length === 0)
+  check('...but it is still seen when it changes type', shapeChanges(shapeOf(pending), shapeOf({ assets: [{ symbol: 'A', pendingMultiplier: '2', pendingMultiplierEffectiveTime: 1765373400 }] }), { optional: rhOpt }).some((c) => /pendingMultiplierEffectiveTime is now number/.test(c)))
   check('shapes of pages merge into one', mergeShapes([shapeOf({ a: [1] }), shapeOf({ a: ['x'] })]).paths['a[]'].join() === 'number,string')
   // The recorder keeps the last shape and returns only what changed.
   const out = path.join(tmp, 'peg'); fs.mkdirSync(out)

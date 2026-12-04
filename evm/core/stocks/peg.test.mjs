@@ -4,7 +4,7 @@
 // Run: node evm/core/stocks/peg.test.mjs
 
 import fs from 'node:fs'
-import { pegReading, eligiblePools, DEXSCREENER_PAIR_CAP, PEG_REFUSALS, MAX_SOURCE_DISAGREEMENT, MAX_PLAUSIBLE_RATIO } from './peg.mjs'
+import { pegReading, eligiblePools, poolsConsensus, standsApart, DEXSCREENER_PAIR_CAP, PEG_REFUSALS, MAX_SOURCE_DISAGREEMENT, MAX_POOL_DISAGREEMENT, MIN_AGREEING_POOLS, MIN_VOTING_DEPTH_SHARE, MAX_PLAUSIBLE_RATIO } from './peg.mjs'
 import { POOL_SOURCES } from '../../../schemas/v2/enums.mjs'
 import { readCoinbase, readRobinhood, COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL } from './registries.mjs'
 
@@ -66,7 +66,7 @@ console.log('peg reading')
   check('...and a look-alike symbol is not the reference asset: the address is', pegReading(T, { price_usd: 4.095 }, [pair({ quoteToken: { address: MEME, symbol: 'USDG' }, priceUsd: '4.1' })], { referenceAssets: refs }).premium_refused === 'no_eligible_pool')
   check('a quote-side pool against the stable still prices it', pegReading(T, { price_usd: 100 }, [pair({ baseToken: { address: USD, symbol: 'USDG' }, quoteToken: { address: T }, priceUsd: '1', priceNative: '0.0099', liquidity: { usd: 80_000 } })], { referenceAssets: refs }).premium_refused === null)
 
-  check('every refusal is one of the schema enum', ['no_reference', 'pairs_unavailable', 'no_pairs', 'no_eligible_pool', 'sources_disagree', 'reference_spread_wide', 'implausible_vs_reference'].every((x) => PEG_REFUSALS.includes(x)) && PEG_REFUSALS.length === 7)
+  check('every refusal is one of the schema enum', ['no_reference', 'pairs_unavailable', 'no_pairs', 'no_eligible_pool', 'sources_disagree', 'pools_disagree', 'reference_spread_wide', 'implausible_vs_reference'].every((x) => PEG_REFUSALS.includes(x)) && PEG_REFUSALS.length === 8)
   {
     const schema = JSON.parse(fs.readFileSync(new URL('../../../schemas/v2/stock-peg.schema.json', import.meta.url), 'utf8'))
     const inSchema = schema.properties.premium_refused.enum.filter((x) => x !== null)
@@ -85,6 +85,47 @@ console.log('peg reading')
   const missing = pegReading(T, { price_usd: null }, [pair({ priceUsd: '101', _crossPrice: 150 })])
   check('no reference is still decided first', missing.premium_refused === 'no_reference')
   check('the deepest pair is handed back for the evidence', apart._best && apart._best._crossPrice === 110)
+
+  // The deepest pool against the token's other pools (MAX_POOL_DISAGREEMENT): a deepest pool an aggregator alone priced,
+  // apart from every pool of a group the others form, is a misread pool, not the market (04.12, Robinhood Chain). Narrowed
+  // after an outside review (05.12): chain-read pools are never outvoted, one stray pool neither starts nor stops it.
+  {
+    const at = (n, priceUsd, usd, over = {}) => pair({ pairAddress: '0x' + String(n).repeat(40), priceUsd: String(priceUsd), liquidity: { usd }, ...over })
+    const R = { price_usd: 100 }
+    const lone = pegReading(T, R, [at(1, 150, 600_000), at(2, 100.2, 500_000), at(3, 99.9, 250_000), at(4, 100.1, 60_000)])
+    check('a deepest pool apart from the others, which agree, refuses the premium as pools_disagree', lone.premium === null && lone.premium_refused === 'pools_disagree', JSON.stringify(lone.premium_refused))
+    check("...and keeps the deepest pool's price and address in the answer", lone.dex_price_usd === 150 && lone.dex_pool === '0x' + '1'.repeat(40))
+    check('...on the low side too', pegReading(T, R, [at(1, 55, 600_000), at(2, 100.2, 500_000), at(3, 99.9, 250_000)]).premium_refused === 'pools_disagree')
+    check('a deepest pool the chain read is never outvoted by other pools', pegReading(T, R, [at(1, 150, 600_000, { _onchain: { decoder: 'slot0' } }), at(2, 100.2, 500_000), at(3, 99.9, 250_000)]).premium_refused === null)
+    const depeg = pegReading(T, R, [at(1, 150, 600_000), at(2, 149.5, 500_000), at(3, 150.4, 250_000)])
+    check('a real depeg moves every pool: the others agree with the deepest one and the premium stands, however large', depeg.premium_refused === null && near(depeg.premium, 0.5), JSON.stringify(depeg.premium_refused))
+    check('one other pool cannot outvote the deepest: one against one is not a consensus', pegReading(T, R, [at(1, 150, 600_000), at(2, 100, 500_000)]).premium_refused === null && MIN_AGREEING_POOLS === 2)
+    check('other pools that disagree among themselves decide nothing', pegReading(T, R, [at(1, 150, 600_000), at(2, 100, 500_000), at(3, 120, 250_000)]).premium_refused === null)
+    check('one stray pool does not switch the rule off: the group is the majority', pegReading(T, R, [at(1, 150, 600_000), at(2, 100, 500_000), at(3, 100.1, 250_000), at(4, 103, 20_000)]).premium_refused === 'pools_disagree')
+    check('...but a group that is not more than half of the voters decides nothing', pegReading(T, R, [at(1, 150, 600_000), at(2, 100, 500_000), at(3, 100.1, 250_000), at(4, 120, 20_000), at(5, 130, 20_000)]).premium_refused === null)
+    check('two floor-level pools cannot outvote a deep one: the group must hold a quarter of its depth', pegReading(T, R, [at(1, 150, 600_000), at(2, 100, 10_001), at(3, 100.1, 10_001)]).premium_refused === null && MIN_VOTING_DEPTH_SHARE === 0.25)
+    check('...a group with a quarter of its depth does', pegReading(T, R, [at(1, 150, 600_000), at(2, 100, 100_000), at(3, 100.1, 50_000)]).premium_refused === 'pools_disagree')
+    const nearOne = pegReading(T, R, [at(1, 103.5, 600_000), at(2, 100, 500_000), at(3, 101.9, 500_000)])
+    check('the deepest pool must be apart from every pool of the group, not only from its median', nearOne.premium_refused === null && near(nearOne.premium, 0.035), JSON.stringify(nearOne.premium_refused))
+    check('the threshold is 2%: just inside keeps the premium', pegReading(T, R, [at(1, 101.99, 600_000), at(2, 100, 500_000), at(3, 100, 250_000)]).premium_refused === null)
+    check('...just past it refuses', pegReading(T, R, [at(1, 102.01, 600_000), at(2, 100, 500_000), at(3, 100, 250_000)]).premium_refused === 'pools_disagree' && MAX_POOL_DISAGREEMENT === 0.02)
+    check('a pool under the liquidity floor has no vote', pegReading(T, R, [at(1, 150, 600_000), at(2, 100, 9_000), at(3, 100, 9_000)]).premium_refused === null)
+    check("the deepest pool's own address among the others is not a voter", pegReading(T, R, [at(1, 150, 600_000), at(1, 100.5, 600_000), at(2, 100, 500_000)]).premium_refused === null)
+    check('a pool listed twice votes once', pegReading(T, R, [at(1, 150, 600_000), at(2, 100, 500_000), at(2, 100, 500_000)]).premium_refused === null)
+    check('a voter whose own two sources disagree does not vote', pegReading(T, R, [at(1, 150, 600_000), at(2, 100, 500_000), at(3, 100, 250_000, { _crossPrice: 140 })]).premium_refused === null)
+    check('the chain and the aggregator disagreeing on the deepest pool is still sources_disagree', pegReading(T, R, [at(1, 150, 600_000, { _crossPrice: 100 }), at(2, 100, 500_000), at(3, 100, 250_000)]).premium_refused === 'sources_disagree')
+    check('a wide quote keeps its own name: pools_disagree is decided last', pegReading(T, { price_usd: 100, spread: 0.05 }, [at(1, 150, 600_000), at(2, 100, 500_000), at(3, 100, 250_000)]).premium_refused === 'reference_spread_wide')
+    check('...and so does a pool that cannot be this token\'s', pegReading(T, R, [at(1, 900, 600_000), at(2, 100, 500_000), at(3, 100, 250_000)]).premium_refused === 'implausible_vs_reference')
+    check('no reference is still decided before the pools', pegReading(T, { price_usd: null }, [at(1, 150, 600_000), at(2, 100, 500_000), at(3, 100, 250_000)]).premium_refused === 'no_reference')
+    const g = poolsConsensus([{ pairAddress: 'a', _price: 99, liquidity: { usd: 10 } }, { pairAddress: 'b', _price: 100, liquidity: { usd: 20 } }, { pairAddress: 'c', _price: 98.5, liquidity: { usd: 30 } }])
+    check('consensus: the group is every pool within 2% of each other, sorted, with its depth', g && JSON.stringify(g.prices) === '[98.5,99,100]' && g.depth_usd === 60 && g.voters === 3, JSON.stringify(g))
+    check('consensus: a pool without a price does not count', JSON.stringify(poolsConsensus([{ _price: 100 }, { _price: 101 }, { _price: null }])?.prices) === '[100,101]')
+    check('consensus: two groups of one size are no majority', JSON.stringify(poolsConsensus([{ pairAddress: 'a', _price: 100, liquidity: { usd: 1 } }, { pairAddress: 'b', _price: 100, liquidity: { usd: 1 } }, { pairAddress: 'c', _price: 200, liquidity: { usd: 5 } }, { pairAddress: 'd', _price: 200, liquidity: { usd: 5 } }, { pairAddress: 'e', _price: 300, liquidity: { usd: 1 } }])) === 'null')
+    check('consensus: fewer than two pools is none', poolsConsensus([{ _price: 100 }]) === null && poolsConsensus([]) === null && poolsConsensus(null) === null)
+    check('consensus: 2% apart is one group, a hair over is not', poolsConsensus([{ _price: 100 }, { _price: 101.99 }]) !== null && poolsConsensus([{ _price: 100 }, { _price: 102.01 }]) === null)
+    check('standsApart: no deepest pool, or one without a price, is never apart', standsApart(null, []) === false && standsApart({ _price: null }, [{ _price: 1 }, { _price: 1 }]) === false)
+    check('standsApart: a deepest pool without a depth is never judged (the rule never hides on a missing figure)', standsApart({ pairAddress: 'z', _price: 150 }, [{ pairAddress: 'a', _price: 100, liquidity: { usd: 1 } }, { pairAddress: 'b', _price: 100, liquidity: { usd: 1 } }]) === false)
+  }
 
   const capped = pegReading(T, { price_usd: 100 }, Array.from({ length: DEXSCREENER_PAIR_CAP }, () => pair()))
   check('exactly the source cap of pairs is marked capped', capped.pools.capped === true && capped.pools.seen === DEXSCREENER_PAIR_CAP)

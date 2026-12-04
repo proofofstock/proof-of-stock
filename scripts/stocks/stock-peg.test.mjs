@@ -49,6 +49,18 @@ const fetchFor = ({ coinbase, pairs }) => async (url) => {
   return respond(404, {})
 }
 
+console.log('a deepest pool apart from the token\'s other pools')
+{
+  const root = path.join(tmp, 'lone')
+  const coinbase = respond(200, { tokens: [{ contract_address: A, symbol: 'NVDAc', isin: 'US1', multiplier: '1', nav_price: '100', nav_price_updated_at: '2026-11-08T11:00:00Z', total_supply: '10' }] })
+  const at = (n, price, liq) => ({ ...pairOf(A, price, liq), pairAddress: '0x' + n.repeat(20), dexId: n === 'a1' ? 'metric' : 'uniswap' })
+  await runStockPeg({ chain: 'base', root, now: () => NOW, paceMs: 0, log: () => {}, fetchImpl: fetchFor({ coinbase, pairs: { [A]: [at('a1', 150, 900_000), at('a2', 100, 500_000), at('a3', 100.4, 300_000)] } }) })
+  const row = lines(path.join(root, 'stock-peg', 'stock-peg-2026-11-08.jsonl'))[0] || {}
+  const runRow = lines(path.join(root, 'stock-peg', 'stock-peg-runs-2026-11-08.jsonl'))[0] || {}
+  check('the recorder refuses the premium as pools_disagree and keeps the pool\'s price', row.premium === null && row.premium_refused === 'pools_disagree' && row.dex_price_usd === 150 && validateV2('stock-peg', row).valid, JSON.stringify({ r: row.premium_refused, p: row.dex_price_usd }))
+  check('...and the run row names the token, the pool and its dex for the health check', runRow.refused?.pools_disagree === 1 && JSON.stringify(runRow.lone_pools) === JSON.stringify([{ symbol: 'NVDAc', pool: '0x' + 'a1'.repeat(20), dex_id: 'metric' }]) && validateV2('stock-peg-run', runRow).valid, JSON.stringify(runRow.lone_pools))
+}
+
 console.log('a Base run')
 {
   const root = path.join(tmp, 'base')
@@ -72,6 +84,7 @@ console.log('a Base run')
   check('a failed pair read is recorded on the row', b.pools.seen === null && /socket hang up/.test(b.pools.error))
   check('one manifest row, valid, complete', runs.length === 1 && validateV2('stock-peg-run', runs[0]).valid && runs[0].registry.complete === true)
   check('the manifest counts the refusals and the read errors', runs[0].refused.no_reference === 1 && runs[0].pair_read_errors === 1 && runs[0].rows_written === 2)
+  check('a run with no lone deepest pool names none', runs[0].lone_pools === undefined)
   {
     // The life of each pool (evm/core/stocks/pool-life.mjs): the first run of a chain finds A's pool already deep.
     const ev = lines(path.join(root, 'stock-peg', 'history', 'pools-2026-11-08.jsonl'))
