@@ -41,8 +41,13 @@ export function mergeShapes (shapes) {
  * DexScreener adds `boosts` to a pair only while the token has a paid boost: a run that happened to meet none reads the
  * field as gone (alert of 16.11, Robinhood Chain), and the next run that meets one reads it as new. A type change on
  * such a path is still reported.
+ * Coinbase's tokenized-stocks list drops `first_mint_date` from every token for one answer in the morning and puts it
+ * back in the next (alerts of 03.12 and 04.12, Base). Nothing reads that field.
  */
-export const OPTIONAL_PATHS = { 'dexscreener:token-pairs': ['$[].boosts'] }
+export const OPTIONAL_PATHS = {
+  'dexscreener:token-pairs': ['$[].boosts'],
+  'coinbase:tokenized-stocks': ['tokens[].first_mint_date'],
+}
 
 const isOptional = (p, optional) => optional.some((o) => p === o || p.startsWith(o + '.') || p.startsWith(o + '[]'))
 

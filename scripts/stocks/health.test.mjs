@@ -90,6 +90,14 @@ console.log('a change of format')
   check('...but the same disappearance of a field that matters is still seen', shapeChanges(shapeOf(boosted), shapeOf([{ baseToken: { address: '0x1' } }]), { optional: opt }).some((c) => /field \$\[\]\.priceUsd is gone/.test(c)))
   check('...and without the allowance the alert of 16.11 is what comes back', shapeChanges(shapeOf(boosted), shapeOf(plain)).some((c) => /field \$\[\]\.boosts\.active is gone/.test(c)))
   check('a boost that changes type is still seen', shapeChanges(shapeOf(boosted), shapeOf([{ priceUsd: '1', baseToken: { address: '0x1' }, boosts: 'yes' }]), { optional: opt }).some((c) => /boosts is now string/.test(c)))
+  // Coinbase drops the mint date from every token for one answer in the morning, then puts it back.
+  const cbOpt = OPTIONAL_PATHS['coinbase:tokenized-stocks']
+  const minted = { tokens: [{ contract_address: '0x1', symbol: 'A', first_mint_date: '2026-01-01T00:00:00Z' }], next_page_token: '' }
+  const unminted = { tokens: [{ contract_address: '0x1', symbol: 'A' }], next_page_token: '' }
+  check('Coinbase\'s mint date that disappears is not a format change', shapeChanges(shapeOf(minted), shapeOf(unminted), { optional: cbOpt }).length === 0)
+  check('...nor is it when it comes back', shapeChanges(shapeOf(unminted), shapeOf(minted), { optional: cbOpt }).length === 0)
+  check('...but a Coinbase field that matters is still seen gone', shapeChanges(shapeOf(minted), shapeOf({ tokens: [{ contract_address: '0x1', first_mint_date: '2026-01-01T00:00:00Z' }], next_page_token: '' }), { optional: cbOpt }).some((c) => /field tokens\[\]\.symbol is gone/.test(c)))
+  check('...and a mint date that changes type is still seen', shapeChanges(shapeOf(minted), shapeOf({ tokens: [{ contract_address: '0x1', symbol: 'A', first_mint_date: 1 }], next_page_token: '' }), { optional: cbOpt }).some((c) => /first_mint_date is now number/.test(c)))
   check('shapes of pages merge into one', mergeShapes([shapeOf({ a: [1] }), shapeOf({ a: ['x'] })]).paths['a[]'].join() === 'number,string')
   // The recorder keeps the last shape and returns only what changed.
   const out = path.join(tmp, 'peg'); fs.mkdirSync(out)
