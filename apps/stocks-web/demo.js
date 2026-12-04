@@ -140,7 +140,7 @@ const draw = {
   search: (e) => {
     ctx.ticker = e.ticker
     return card({ who: 'Agent',
-      plain: h('p', {}, `Got it: ${usd(e.usd)} of ${ctx.query} on Base. Searching Base for it the way anyone would: every token whose name or symbol says ${e.ticker}.`),
+      plain: h('p', {}, `Got it: ${usd(e.usd)} of ${ctx.query} on Base. Searching every token named ${e.ticker}, as anyone would.`),
       trader: kv([['Looking for', `${ctx.query} · ${e.ticker}`], ['Amount', `${usd(e.usd)} USDC`], ['Chain', 'Base'], ['Search', 'GeckoTerminal, every pool'], ['Match', e.terms.join(' or ')]]),
       dev: devBlock({ code: `await searchFlow({ query: ${JSON.stringify(ctx.query)}, ticker: ${JSON.stringify(e.ticker)} })\n// 1. searchCandidates: GeckoTerminal pools on Base, tokens carrying ${e.terms.join(' or ')}` }) })
   },
@@ -150,7 +150,7 @@ const draw = {
       h('span', { class: 'dm-c-liq' }, liq(c.liquidityUsd)), h('span', { class: 'dm-c-badge' }, 'unchecked'))))
     ctx.list = list
     return card({ who: 'Found', tone: e.candidates.length ? '' : 'warn',
-      plain: h('p', {}, e.candidates.length ? `I found ${count(e.candidates.length, 'token', 'tokens')} on Base that call themselves ${e.ticker}. They look alike. Which one is real?` : `The search turned up no token called ${e.ticker} on Base.`),
+      plain: h('p', {}, e.candidates.length ? `${count(e.candidates.length, 'token', 'tokens')} on Base call themselves ${e.ticker}. Which one is real?` : `The search turned up no token called ${e.ticker} on Base.`),
       trader: h('p', {}, `${count(e.candidates.length, 'token', 'tokens')} carrying ${e.ticker}, most liquid first. Liquidity is no proof: fakes have pools too.`),
       dev: devBlock({ calls: e.wire }),
       extra: e.candidates.length ? list : null })
@@ -160,9 +160,9 @@ const draw = {
     for (const v of e.verdicts) { if (v.decision === 'listed') n.listed++; else if (v.decision === 'impostor') n.impostor++; else n.other++ }
     const summary = h('p', { class: 'dm-sum', hidden: true }, h('span', { class: 'dm-pos' }, 'Checked by Proof of Stock'),
       `${count(n.impostor, 'fake', 'fakes')}, ${n.other} not on the issuer's list, ${count(n.listed, 'original', 'originals')}.`)
-    const note = n.other ? h('p', { class: 'dm-note', hidden: true }, 'Not on the issuer\'s list is not the same as fake: another issuer\'s token (Dinari\'s, say) is not on Coinbase\'s list either. I just cannot vouch for it, so I skip it.') : null
+    const note = n.other ? h('p', { class: 'dm-note', hidden: true }, 'Not listed is not the same as fake: another issuer\'s token (Dinari\'s, say) is not on Coinbase\'s list either. I just can\'t vouch for it, so I skip it.') : null
     const node = card({ who: 'Proof', tone: 'pos',
-      plain: h('p', {}, `I ask Proof of Stock about all ${e.verdicts.length} at once: which one did the issuer itself put on Base?`),
+      plain: h('p', {}, `One call to Proof of Stock for all ${e.verdicts.length}: which one did the issuer put on Base?`),
       trader: kv([['Checked', `${e.verdicts.length} contracts, one call`], ['Against', 'Coinbase\'s own list of its tokenized stocks'], ['Fakes', String(n.impostor), n.impostor ? 'bad' : null], ['Not listed', String(n.other)], ['Original', String(n.listed), n.listed ? 'ok' : 'warn']]),
       dev: devBlock({ code: `// 2. one batch for every candidate\nawait guard.beforeBuyMany('base', candidates.map((c) => ({ tokenAddress: c.address, claimedSymbol: '${ctx.ticker}' })))\n// → ${JSON.stringify(e.verdicts.slice(0, 3).map((v) => ({ allow: v.allow, decision: v.decision })))}${e.verdicts.length > 3 ? ' …' : ''}`, calls: e.wire, mcp: `verify_stock_tokens({ chain: "base", addresses: [${e.verdicts.length} addresses] })` }),
       extra: [summary, note] })
@@ -184,7 +184,7 @@ const draw = {
     return node
   },
   pick: (e) => card({ who: 'Original', tone: e.address ? 'ok' : 'warn',
-    plain: e.address ? h('p', {}, e.how === 'pointer' ? 'The fakes all point to the same original: ' : 'This is the one: ', h('code', {}, short(e.address)), `, the issuer's own ${e.ticker}. Found thanks to Proof of Stock. I buy this one only.`) : h('p', {}, `The search did not surface the issuer's own ${e.ticker}, so I ask Proof of Stock's issuer-listed search for it.`),
+    plain: e.address ? h('p', {}, e.how === 'pointer' ? 'The fakes all point to the original: ' : 'The original: ', h('code', {}, short(e.address)), `, the issuer's own ${e.ticker}, found by Proof of Stock. I buy only this one.`) : h('p', {}, `The search missed the issuer's own ${e.ticker}, so I ask Proof of Stock's issuer-listed search.`),
     trader: kv([['Buy', e.address || 'from the issuer-listed search', 'mono'], ['Why', e.how === 'search' ? 'the only one on the issuer\'s list' : e.how === 'pointer' ? 'named as the original in the fakes\' answers' : 'not among the search results']]),
     dev: devBlock({ code: `// 3. the pick: the listed one, else a look-alike's use_instead\n// 4. buyFlow({ request: 'buy $${ctx.usd} of ${e.ticker} on Base', handed: '${e.address ? short(e.address) : 'null'}' })` }) }),
   // agent-buy.mjs's own first steps: the pick is checked once more there; only a refusal is worth a card.
@@ -201,9 +201,9 @@ const draw = {
     ctx.symbol = e.symbol; ctx.name = p.issuer && p.issuer.token_name
     // One node per telling: a node has one parent, and the same head in two views would leave one of them without it.
     const head = () => cardHead(`${e.symbol}${ctx.name ? ' · ' + ctx.name : ''}`, e.address, 'Issuer-listed', 'ok')
-    const listed = () => h('div', { class: 'plain ok' }, `Issuer-listed: this exact contract is on Coinbase's list of its stock tokens${p.registry_age_s != null ? ` (list read ${age(p.registry_age_s)} ago)` : ''}.`)
+    const listed = () => h('div', { class: 'plain ok' }, `This exact contract is on Coinbase's list${p.registry_age_s != null ? ` (read ${age(p.registry_age_s)} ago)` : ''}.`)
     return card({ who: 'Passport', tone: 'ok', boxed: true,
-      plain: h('div', {}, head(), listed(), h('div', { class: 'plain' }, `Still issued, nothing is frozen, and the issuer's price is ${usd(e.ref)}.`, closed ? ` The US market is closed right now (${e.session}), so that is the last close.` : '')),
+      plain: h('div', {}, head(), listed(), h('div', { class: 'plain' }, `Minted, nothing frozen. Issuer's price: ${usd(e.ref)}.`, closed ? ` US market closed (${e.session}): that is the last close.` : '')),
       trader: h('div', {}, head(), kv([['issuer', 'Coinbase'], ['issuer price', usd(e.ref)], ['price age', age(r.age_s), r.age_s > 3600 ? 'warn' : null], ['market', e.session || 'unknown', closed ? 'warn' : null], ['minted', p.issuer.minted ? 'yes' : 'no', 'ok'], ['paused', (p.issuer.paused || []).length ? p.issuer.paused.join(', ') : 'nothing', 'ok'], p.issuer.isin ? ['isin', p.issuer.isin] : null]), listed()),
       dev: devBlock({ calls: e.wire, mcp: `stock_passport({ chain: "base", address: "${short(e.address)}" })` }) })
   },
@@ -215,9 +215,9 @@ const draw = {
     ctx.quote = e
     const gap = e.premium == null ? 'no premium could be computed' : `${Math.abs(e.premium * 100).toFixed(2)}% ${e.premium >= 0 ? 'above' : 'below'} the issuer's price`
     return card({ who: 'Quote', tone: ok ? 'ok' : 'bad',
-      plain: h('p', {}, `I ask Proof of Stock to simulate the buy. Its live quote, from ${sourceName(e.source)}: ${e.tokens.toFixed(4)} ${e.symbol} for ${usd(e.usd)}, ${usd(e.price)} each, ${gap}. `,
-        ok ? `That is fair: inside my ${(e.maxPremium * 100).toFixed(0)}% limit.` : 'That is too far from the real price.',
-        held ? ` Proof of Stock does not judge it against the limit right now (${HELD[pc.within_refused] || pc.within_refused || 'no reason given'}), so I held it to my limit myself.` : '', rulesLine(e.transfers)),
+      plain: h('p', {}, `Proof of Stock's simulated buy, quoted from ${sourceName(e.source)}: ${e.tokens.toFixed(4)} ${e.symbol} for ${usd(e.usd)}, ${usd(e.price)} each, ${gap}. `,
+        ok ? `Inside my ${(e.maxPremium * 100).toFixed(0)}% limit.` : 'Too far from the real price.',
+        held ? ` Proof of Stock skips the limit now (${HELD[pc.within_refused] || pc.within_refused || 'no reason given'}), so I checked it myself.` : '', rulesLine(e.transfers)),
       trader: h('div', {}, e.premium != null ? gauge(e.premium, e.maxPremium) : null, kv([['Asked', 'Proof of Stock · simulate_buy'], ['Outcome', e.outcome, 'ok'], ['Quote source', sourceName(e.source)], e.fit != null ? ['Fit for the size', e.fit ? 'yes' : `no (${(q.unfit || []).join(', ') || 'not said'})`, e.fit ? 'ok' : 'warn'] : null,
         ['You get', `${e.tokens.toFixed(6)} ${e.symbol}`], ['Effective price', usd(e.price)], ['Issuer price', usd(e.ref)], ['Gap', e.premium == null ? 'none' : pct(e.premium), ok ? 'ok' : 'bad'],
         ['Limit', `±${(e.maxPremium * 100).toFixed(2)}%${pc.limit_source ? ` (${pc.limit_source === 'caller' ? 'the agent\'s' : 'the default'})` : ''}${held ? `; ${pc.within_refused || 'held'}: checked by the agent` : ''}`],
@@ -232,7 +232,7 @@ const draw = {
   },
   // simulate_buy answered, but no quote: a reason, never a made-up number.
   no_quote: (e) => card({ who: 'Quote', tone: 'warn',
-    plain: h('p', {}, `I ask Proof of Stock to simulate the buy. It checked ${e.symbol} but could not quote ${usd(e.usd)} of it right now: ${why(e.reason || e.result)}. Without a price I do not buy.`, rulesLine(e.transfers)),
+    plain: h('p', {}, `Proof of Stock checked ${e.symbol} but could not quote ${usd(e.usd)} of it right now: ${why(e.reason || e.result)}. No price, no buy.`, rulesLine(e.transfers)),
     trader: kv([['Asked', 'Proof of Stock · simulate_buy'], ['Outcome', e.outcome || 'unknown', 'warn'], ['Quote', e.result || 'unknown', 'warn'], ['Reason', e.reason || 'not given', 'warn'], rulesRow(e.transfers)]),
     dev: devBlock({ calls: e.wire, mcp: `simulate_buy({ chain: "base", token: "${short(e.address)}", usd: ${e.usd} })` }) }),
   // The dry run: simulate_buy ran this very swap from a wallet in a simulated block (eth_simulateV1, nothing signed).
@@ -240,17 +240,17 @@ const draw = {
   dry_run: (e) => {
     ctx.dry = e
     const sim = e.simulation || {}, tone = e.result === 'would_succeed' ? 'ok' : e.result === 'would_revert' ? 'bad' : 'warn'
-    const who = e.example ? `an example address (${short(e.wallet)}, the one in Proof of Stock's docs; nobody's wallet)` : `your wallet ${short(e.wallet)}`
+    const who = e.example ? `an example address (${short(e.wallet)}, from Proof of Stock's docs; nobody's wallet)` : `your wallet ${short(e.wallet)}`
     // What the wallet lacked and the simulation put in place (simulate.schema.json: simulated_with), in words.
     const lacked = (sim.simulated_with || []).map((k) => SUPPLIED[k] || k)
-    const supplied = lacked.length ? `The simulation supplied ${list(lacked)}, which the address lacks as it stands.` : ''
-    const said = e.result === 'would_succeed' ? 'it would go through: the USDC leaves, at least the minimum arrives.'
-      : e.result === 'would_revert' ? `it would revert (${(sim.revert && sim.revert.kind) || e.reason || 'reason not given'}). I stop here.`
-        : `it could not tell: ${why(e.reason)}. That is no answer, and not a pass: I give you the link, but I call nothing verified and build nothing.`
+    const supplied = lacked.length ? `The simulation added ${list(lacked)}, which the address lacks.` : ''
+    const said = e.result === 'would_succeed' ? 'it goes through: the USDC leaves, at least the minimum arrives.'
+      : e.result === 'would_revert' ? `it reverts (${(sim.revert && sim.revert.kind) || e.reason || 'reason not given'}). I stop here.`
+        : `unknown: ${why(e.reason)}. Not a pass.`
     const blk = sim.simulated_block && sim.simulated_block.number != null ? sim.simulated_block.number : sim.head_block
     const pol = sim.issuer_policy
     return card({ who: 'Dry run', tone,
-      plain: h('p', {}, `Before any swap, Proof of Stock runs this exact swap in a simulated block, from ${who}: ${said} `, supplied, ' Nothing was signed.'),
+      plain: h('p', {}, `Proof of Stock runs this exact swap in a simulated block, from ${who}. Result: ${said} `, supplied, ' Nothing signed.'),
       trader: kv([['Result', e.result, tone], e.reason ? ['Reason', e.reason, 'warn'] : null, ['Wallet', e.example ? `${short(e.wallet)}: example from the docs` : `${short(e.wallet)}: yours`],
         !Array.isArray(sim.simulated_with) ? null : ['Supplied by the simulation', lacked.length ? lacked.join(', ') : 'nothing: as the address stands'],
         pol ? ['Issuer rules for this wallet', `receive ${pol.receive == null ? 'unknown' : pol.receive ? 'allowed' : 'refused'}, send ${pol.send == null ? 'unknown' : pol.send ? 'allowed' : 'refused'}`, pol.receive === false || pol.send === false ? 'bad' : null] : null,
@@ -265,15 +265,15 @@ const draw = {
     const recv = q.tokens ? `${q.tokens.toFixed(6)} ${e.symbol}` : e.symbol
     const dry = e.dryRun === 'would_succeed' ? 'Proof of Stock\'s dry run says it would go through.' : e.dryRun ? `Proof of Stock's dry run could not tell (${(ctx.dry && ctx.dry.reason) || 'unknown'}).` : ''
     return card({ who: 'Swap', tone: 'sim',
-      plain: h('p', {}, `Swap simulated: ${usd(q.usd || ctx.usd)} USDC → ${recv}, as quoted from ${sourceName(q.source)}. ${dry} A live agent signs this itself with its own wallet, within the limits you give it, at no more than ${usd(e.maxPrice)} per ${e.symbol}. Here no money moved.`),
+      plain: h('p', {}, `Swap simulated: ${usd(q.usd || ctx.usd)} USDC → ${recv}. A live agent signs it with its own wallet, within your limits: at most ${usd(e.maxPrice)} per ${e.symbol}.`),
       trader: kv([['Status', 'simulated: nothing sent', 'warn'], ['Would pay', `${usd(q.usd || ctx.usd)} USDC`], ['Would receive', recv], sq.min_received != null ? ['Minimum received', `${Number(sq.min_received).toFixed(6)} ${e.symbol} (${(q.slippageBps / 100).toFixed(2)}% slippage)`] : null, ['Quote source', sourceName(q.source)], e.dryRun ? ['Dry run', e.dryRun, e.dryRun === 'would_succeed' ? 'ok' : 'warn'] : null, ['Button', 'Aerodrome · Base'], ['Price cap', `${usd(e.maxPrice)} per ${e.symbol}: the issuer's ${usd(e.ref)} + ${(e.maxPremium * 100).toFixed(0)}%`], ['Signed by', 'a live agent\'s own wallet; nobody here']]),
       dev: devBlock({ code: `// A live agent (Coinbase AgentKit, say) runs the same checks, then swaps with its own wallet:\n//   import { guardAction } from '@proofofstock/guard/agentkit'\n//   1. check_stock_token_before_buy({ chain: 'base', tokenAddress: '${short(e.address)}' }) → ALLOW\n//   2. simulate_buy({ chain: 'base', token: '${short(e.address)}', usd: ${q.usd || ctx.usd}, wallet }) → ${q.outcome || 'quoted'}${e.dryRun ? `, ${e.dryRun}` : ''}\n//   3. its own swap of ${usd(q.usd || ctx.usd)} USDC → ${e.symbol}, capped at ${usd(e.maxPrice)}\n// This page has no wallet: the swap is simulated, nothing is signed or sent.` }),
-      extra: [h('p', { class: 'dm-sim' }, h('b', {}, 'Simulation. '), 'No wallet, no key, no money moved. To buy it yourself, open its passport in the terminal: the swap button is there.'),
+      extra: [h('p', { class: 'dm-sim' }, h('b', {}, 'Simulation. '), 'No wallet, no key, no money moved. To buy yourself, use the swap button in its passport.'),
         h('div', { class: 'actions' }, h('a', { class: 'btn link dm-buy', href: `./?base=${encodeURIComponent(e.symbol)}` }, `${e.symbol} in the terminal`, h('span', { class: 'i i-arrow', 'aria-hidden': 'true' })),
           ext(`https://www.geckoterminal.com/base/tokens/${e.address}`, 'chart & pools on GeckoTerminal'), ext(`https://basescan.org/token/${e.address}`, 'contract on basescan.org'))] })
   },
   built: (e) => card({ who: 'Unsigned', tone: 'done',
-    plain: h('p', {}, `For developers, I also built the transaction for your wallet ${short(e.from)}, through KyberSwap's router (the simulated swap above needs none of this). It is not signed: nothing moves until you approve ${usd(ctx.ask.usd)} of USDC and sign the swap yourself.`),
+    plain: h('p', {}, `For developers: the unsigned transaction for your wallet ${short(e.from)}, via KyberSwap's router. Nothing moves until you approve ${usd(ctx.ask.usd)} USDC and sign the swap yourself.`),
     trader: kv([['Network', `Base, chain id ${e.tx.chainId}: your wallet must be on Base`, 'warn'], ['1 · Approve', `exactly ${usd(ctx.ask.usd)} USDC to the KyberSwap router, not unlimited`], ['2 · Swap', `to router ${short(KYBER_ROUTER)}, value 0`], ['Slippage', "at most 0.50%, on KyberSwap's own route"], ['Signed', 'no']]),
     dev: devBlock({ calls: e.wire, code: `// 1. approve (USDC ${short(USDC_BASE)})\n${JSON.stringify(e.approve, null, 2)}\n// 2. swap\n${JSON.stringify({ ...e.tx, data: e.tx.data.slice(0, 74) + '…' }, null, 2)}` }),
     extra: copyButton(JSON.stringify({ approve: e.approve, swap: e.tx }, null, 2)) }),
@@ -394,7 +394,7 @@ async function go () {
     if (node.after) await node.after()
   }
   await flow
-  await show(h('li', { class: 'dm-card end' }, h('span', { class: 'dm-who' }, ''), h('div', { class: 'dm-body' }, h('p', {}, h('span', { class: 'i i-check', 'aria-hidden': 'true' }), 'Nothing was signed. No key was used. Live data at ' + new Date().toISOString().slice(11, 16) + ' UTC.'))))
+  await show(h('li', { class: 'dm-card end' }, h('span', { class: 'dm-who' }, ''), h('div', { class: 'dm-body' }, h('p', {}, h('span', { class: 'i i-check', 'aria-hidden': 'true' }), 'Nothing signed, no key used. Live data, ' + new Date().toISOString().slice(11, 16) + ' UTC.'))))
   busy = false; run.disabled = false; live.hidden = true; run.firstChild.textContent = 'Search again'
 }
 

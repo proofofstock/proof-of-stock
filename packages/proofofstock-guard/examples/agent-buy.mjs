@@ -230,7 +230,7 @@ export async function buyFlow ({ request, handed = null, from = null, dryRunWall
   say('', `opens USDC -> ${symbol} on Aerodrome with ${address} filled in; check that address in your wallet before you sign.`)
   say('', `Aerodrome shows its own price: accept at most $${maxPrice.toFixed(2)} per ${symbol} (${(maxPremium * 100).toFixed(1)}% above the issuer's $${ref.toFixed(2)}).`)
   say('', BASE_ONLY)
-  if (wallet && !verified) return { ...stop(4, 'unverified', 'The dry run could not confirm this swap, so I call nothing verified and build nothing. The link above is yours to judge.'), link, address, symbol }
+  if (wallet && !verified) return { ...stop(4, 'unverified', 'The dry run could not confirm this swap: nothing verified, nothing built. The link above is yours to judge.'), link, address, symbol }
   if (!from) { say('agent', `Ready to swap into ${address} (${symbol}). Pass --from <your wallet> to dry-run it for that wallet and build the transaction; nothing is signed here.`); return { code: 0, outcome: 'quoted', link, address, symbol } }
 
   // 7. The unsigned swap. simulate_buy returns no transaction, so the route is asked of KyberSwap here, for the contract

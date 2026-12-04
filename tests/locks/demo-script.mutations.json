@@ -74,13 +74,13 @@
     },
     {
       "name": "the simulation note is gone",
-      "find": "h('p', { class: 'dm-sim' }, h('b', {}, 'Simulation. '), 'No wallet, no key, no money moved. To buy it yourself, open its passport in the terminal: the swap button is there.'),",
+      "find": "h('p', { class: 'dm-sim' }, h('b', {}, 'Simulation. '), 'No wallet, no key, no money moved. To buy yourself, use the swap button in its passport.'),",
       "replace": "",
       "expect": "FAIL the last step is a simulated swap"
     },
     {
       "name": "the quote is no longer named as simulate_buy's, by its source",
-      "find": "I ask Proof of Stock to simulate the buy. Its live quote, from ${sourceName(e.source)}:",
+      "find": "Proof of Stock's simulated buy, quoted from ${sourceName(e.source)}:",
       "replace": "The exchange gives:",
       "expect": "FAIL the quote is simulate_buy's, named by its source"
     },
@@ -104,7 +104,7 @@
     },
     {
       "name": "the example address is passed off as a wallet",
-      "find": "an example address (${short(e.wallet)}, the one in Proof of Stock's docs; nobody's wallet)",
+      "find": "an example address (${short(e.wallet)}, from Proof of Stock's docs; nobody's wallet)",
       "replace": "a wallet (${short(e.wallet)})",
       "expect": "FAIL ...said to be an example, nobody's wallet"
     },
