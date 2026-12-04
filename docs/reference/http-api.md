@@ -371,18 +371,20 @@ The answer, abridged (every number made up; the shape is the point):
   is too wide or crossed) and `implausible_vs_reference` (a price more than 4x or less than 1/4 of the reference: not the
   same asset; the numbers are kept).
 - `price_impact` is the effective price over a pool mid (`slot0`) read with the quote, minus one, fee
-  included: the primary line's `pool_price_impact` when its `impact_basis` is `own_pool_mid` or `single_pool_mid`, said
-  in `price_impact_basis`. It is never measured against the recorder's mid (`mid_premium`, `mid_age_s`): a reading is
+  included: the primary line's `pool_price_impact` when its `impact_basis` is `own_pool_mid`, `single_pool_mid` or
+  `aerodrome_pool_mid`, said in `price_impact_basis`. It is never measured against the recorder's mid (`mid_premium`, `mid_age_s`): a reading is
   taken every 15 minutes, and how far the market moved since would be counted as the trade's own impact, either way
-  round. Where no pool mid was read with the quote (a KyberSwap route across pools, a `slot0` that could not be read,
-  Robinhood Chain) it is `null` with `price_impact_refused: "no_mid_at_quote"`; with no quote, `"no_quote"`.
+  round. Where no pool mid was read with the quote (a KyberSwap route across pools while Aerodrome's pool failed its own
+  guards, a `slot0` that could not be read, Robinhood Chain) it is `null` with `price_impact_refused: "no_mid_at_quote"`; with no quote, `"no_quote"`.
 - <a id="simulate-fit"></a>**Which quote is the price, on Base.** Both lines are read, and a line is the price only
   when it is fit for the size. Its guards, each said beside its numbers:
   - `pool_price_impact`: the effective price over a pool's own mid (`slot0`, read with the quote at one canonical block
     hash), minus one, fee included. For Aerodrome it is its quoted pool (`impact_basis: "own_pool_mid"`; a mid that
-    could not be read is `"not_measured"`). KyberSwap never takes Aerodrome's impact: only when its whole route is that
-    same one pool is its own output measured against that mid (`"single_pool_mid"`); any other route is
-    `"not_measured"`, `pool_price_impact: null`, and is judged by the two guards below only. More than `fit_rule.max_pool_impact` over the mid is `pool_thin` (compared exactly: exactly
+    could not be read is `"not_measured"`). KyberSwap never takes Aerodrome's impact: its own output is measured against that
+    mid: `"single_pool_mid"` when its whole route is that same one pool; `"aerodrome_pool_mid"` for a route across
+    pools, while Aerodrome's line passed its own two guards (a pool that is thin or sells back too little is no
+    yardstick) and its mid sits within 2% of the issuer's current reference (none while the reference is held or its
+    spread is wide). Otherwise it is `"not_measured"`, `pool_price_impact: null`, and is judged by the two guards below only. More than `fit_rule.max_pool_impact` over the mid is `pool_thin` (compared exactly: exactly
     the limit passes).
   - `sell_back_share`: that line's sell-back of the tokens just quoted, over the input. Under
     `fit_rule.min_sell_back_share` is `sell_back_low`; a sell-back with no route counts as `0`. `null` when not read:

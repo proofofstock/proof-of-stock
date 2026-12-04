@@ -191,6 +191,12 @@ console.log('price, age, depth')
   // decides nothing, and neither does a number that is not finite.
   const unbased = world(); delete unbased.sim.premium.price_impact_basis
   check('an impact with no basis that says it was read with the quote: unknown (no_mid_at_quote), never allow', decide(unbased).decision === 'unknown' && rule(decide(unbased), 'max_price_impact').reason === 'no_mid_at_quote')
+  // Owner, 04.12: an aggregator's route across pools, measured against the Aerodrome pool's mid read in the same answer,
+  // decides the rule like any at-quote basis, and says so in the evidence.
+  const agg = world(); agg.sim.premium.price_impact_basis = 'aerodrome_pool_mid'
+  check("a KyberSwap route measured against the Aerodrome pool's mid (aerodrome_pool_mid) decides the rule, said in the evidence", decide(agg).decision === 'allow' && rule(decide(agg), 'max_price_impact').ok === true && rule(decide(agg), 'max_price_impact').evidence.impact_basis === 'aerodrome_pool_mid' && /Aerodrome pool quoted in the same answer/.test(rule(decide(agg), 'max_price_impact').evidence.against))
+  const aggOver = world(); aggOver.sim.premium.price_impact_basis = 'aerodrome_pool_mid'; aggOver.sim.premium.price_impact = 0.03
+  check('...and over the limit on that basis it denies (over_limit)', decide(aggOver).decision === 'deny' && rule(decide(aggOver), 'max_price_impact').reason === 'over_limit')
   const inf = world(); inf.sim.premium.price_impact = -Infinity
   check('a non-finite impact on a good basis: unknown (no_mid_at_quote), never a hold', decide(inf).decision === 'unknown' && rule(decide(inf), 'max_price_impact').ok === null)
   const oldReading = decide(world({ pp: { latest: { age_s: 2000 } } }))

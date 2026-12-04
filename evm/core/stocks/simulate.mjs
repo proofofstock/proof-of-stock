@@ -55,8 +55,8 @@ export const WITHIN_REFUSALS = Object.freeze(['reference_age_unknown', 'referenc
  * stay in the enum so that it loses no value.
  */
 export const IMPACT_REFUSALS = Object.freeze(['no_mid_at_quote', 'no_quote', 'mid_stale', 'no_mid'])
-/** What `premium.price_impact` was measured on: the same two bases as a line's pool_price_impact (IMPACT_BASES). */
-export const PRICE_IMPACT_BASES = Object.freeze(['own_pool_mid', 'single_pool_mid'])
+/** What `premium.price_impact` was measured on: the measured bases of a line's pool_price_impact (IMPACT_BASES). */
+export const PRICE_IMPACT_BASES = Object.freeze(['own_pool_mid', 'single_pool_mid', 'aerodrome_pool_mid'])
 export const SIM_RESULTS = Object.freeze(['would_succeed', 'would_revert', 'unknown'])
 export const SIM_REASONS = Object.freeze(['no_quote', 'build_failed', 'router_not_allowed', 'rpc_unavailable', 'block_unavailable', 'rpc_gas_cap', 'override_unverified', 'override_suspect', 'revert_empty', 'return_undecodable', 'below_min_out', 'estimate_disagrees', 'revert_unattributed', 'no_probe_pool', 'build_unverified', 'build_mismatch', 'aggregator_busy', 'timed_out', 'debit_unverified', 'transfer_mismatch', 'deadline_passed', 'wallet_not_allowed_by_issuer'])
 export const REVERT_KINDS = Object.freeze(['token_rule', 'stable_blocklist', 'min_out', 'issuer_policy'])
@@ -299,10 +299,11 @@ export const MAX_DIVERGENCE_BPS = 200n
 export const FIT_RULE = Object.freeze({ max_pool_impact: MAX_POOL_IMPACT, min_sell_back_share: Number(MIN_SELL_BACK_BPS) / 10_000, max_divergence: Number(MAX_DIVERGENCE_BPS) / 10_000 })
 /**
  * What a line's impact was measured against: its own Aerodrome pool's mid; the mid of the one pool KyberSwap's whole
- * route goes through, against KyberSwap's own output; or nothing (a route across pools has no single mid), when the
- * line is judged by its sell-back and the divergence only.
+ * route goes through, against KyberSwap's own output; for a KyberSwap route across pools, KyberSwap's own output
+ * against the mid of the Aerodrome pool quoted in the same answer, while that pool passed its own guards
+ * (aerodrome_pool_mid); or nothing, when the line is judged by its sell-back and the divergence only.
  */
-export const IMPACT_BASES = Object.freeze(['own_pool_mid', 'single_pool_mid', 'not_measured'])
+export const IMPACT_BASES = Object.freeze(['own_pool_mid', 'single_pool_mid', 'aerodrome_pool_mid', 'not_measured'])
 const FIT_SOURCES = Object.freeze(['aerodrome', 'kyberswap'])
 const DIVERGES = Object.freeze({ aerodrome: 'diverges_from_aggregator', kyberswap: 'diverges_from_aerodrome' })
 const Q192 = 1n << 192n
@@ -347,24 +348,68 @@ export function fitOf ({ quote, sellBack = null, amountIn, ratio = null, basis =
 }
 
 /**
+ * How far a pool's mid may sit from the issuer's reference and still be the yardstick for an aggregator's route across
+ * pools (aerodrome_pool_mid), both ways: the tokens the mid gives for the input against those the reference gives.
+ */
+export const MAX_YARDSTICK_BPS = 200n
+
+/**
+ * The reference a yardstick is held to: the issuer's price while it is current (not held from an earlier price, no wide
+ * or crossed spread), with the token's and the stablecoin's decimals. Null otherwise, and then there is no yardstick.
+ */
+export function yardstickReference (passport, decimals, stableDecimals) {
+  const ref = passport?.reference || null
+  const notes = passport?.notes || []
+  if (!ref || !(ref.price_usd > 0) || spreadWide(ref) || !Number.isInteger(decimals) || !Number.isInteger(stableDecimals)) return null
+  if (notes.includes('reference_held_market_closed') || notes.includes('reference_held_market_open')) return null
+  return { price_usd: ref.price_usd, decimals, stable_decimals: stableDecimals }
+}
+
+/**
+ * Whether a pool's mid is within MAX_YARDSTICK_BPS of the reference, exactly: what the mid gives for `amountIn` over
+ * what the reference gives (amountIn / 10^stable_decimals / price_usd tokens). Null when either cannot be read.
+ */
+export function midNearReference ({ amountIn, mid, reference }) {
+  if (!reference) return null
+  const r = fracOf(reference.price_usd)
+  const m = midRatio({ amountIn, amountOut: '1', mid }) // the mid's output for amountIn, in base units: m[0] / m[1]
+  if (!r || !(r[0] > 0n) || !m || !Number.isInteger(reference.decimals) || !Number.isInteger(reference.stable_decimals)) return null
+  // (m0 / m1) / (amountIn × 10^d × r1 / (10^sd × r0))
+  const num = m[0] * 10n ** BigInt(reference.stable_decimals) * r[0]
+  const den = m[1] * BigInt(amountIn) * 10n ** BigInt(reference.decimals) * r[1]
+  return num * 10_000n >= den * (10_000n - MAX_YARDSTICK_BPS) && num * 10_000n <= den * (10_000n + MAX_YARDSTICK_BPS)
+}
+
+/**
  * The primary quote on Base: each source's own guards first, then, between two that pass them, the divergence: the
  * smaller one, when it is more than MAX_DIVERGENCE_BPS below the larger, is unfit. The primary is Aerodrome while it is
  * fit (the buy button opens it, and a fit KyberSwap line then agrees with it), else KyberSwap while it is fit. A quote
  * read but none fit is `no_fit_quote`: the answer is never `quoted` from an unfit one. With no quote read at all,
  * primary is null and reason null: the caller answers with Aerodrome's own no_route or unknown.
  *
- * KyberSwap never takes Aerodrome's impact: when its whole route is the one pool Aerodrome's mid was read for
- * (`singlePool`, from its own route), its own output is measured against that mid; otherwise it is not measured.
+ * KyberSwap never takes Aerodrome's impact: its own output is measured against the mid Aerodrome's pool was read at.
+ * When its whole route is that one pool (`singlePool`, from its own route) the basis is single_pool_mid. A route across
+ * pools is measured against that mid too (aerodrome_pool_mid: what the buyer pays over the market's mid, read seconds
+ * apart in the same answer), but only while Aerodrome's line passed its own guards: a pool that is thin or sells back
+ * too little is no yardstick, nor is one whose mid sits more than MAX_YARDSTICK_BPS from the issuer's current reference
+ * (`reference`, from yardstickReference), and the route is then not measured (owner, 04.12: an aggregator's better route must not
+ * leave check_before_buy's impact rule unknown). Aerodrome failing the divergence alone does not stop it: that only
+ * says KyberSwap gives more for the same input, so its price sits under Aerodrome's.
  * @returns {{ primary: 'aerodrome'|'kyberswap'|null, reason: null|'no_fit_quote', lines: object }}
  */
-export function selectPrimary ({ aerodrome = null, kyberswap = null, sells = {}, amountIn }) {
+export function selectPrimary ({ aerodrome = null, kyberswap = null, sells = {}, amountIn, reference = null }) {
   const aeroOk = aerodrome && aerodrome.result === 'ok'
   const aeroRatio = aeroOk ? midRatio({ amountIn, amountOut: aerodrome.amountOut, mid: aerodrome.mid }) : null
-  const onePool = aeroOk && aerodrome.mid && kyberswap && kyberswap.result === 'ok' && kyberswap.singlePool && kyberswap.singlePool === String(aerodrome.pool || '').toLowerCase()
-  const kyberRatio = onePool ? midRatio({ amountIn, amountOut: kyberswap.amountOut, mid: aerodrome.mid }) : null
+  const kyberOk = kyberswap && kyberswap.result === 'ok'
+  const onePool = aeroOk && aerodrome.mid && kyberOk && kyberswap.singlePool && kyberswap.singlePool === String(aerodrome.pool || '').toLowerCase()
+  const aeroLine = fitOf({ quote: aerodrome, sellBack: sells.aerodrome, amountIn, ratio: aeroRatio, basis: 'own_pool_mid' })
+  // Aerodrome's pool is a yardstick only with its mid read and its own guards passed (before the divergence below).
+  // And only with that mid near the issuer's reference: a pool parked rich passes its own guards against its own mid.
+  const yardstick = Boolean(aeroRatio) && aeroLine.fit === true && aeroOk && midNearReference({ amountIn, mid: aerodrome.mid, reference }) === true
+  const kyberRatio = kyberOk && (onePool || yardstick) ? midRatio({ amountIn, amountOut: kyberswap.amountOut, mid: aerodrome.mid }) : null
   const lines = {
-    aerodrome: fitOf({ quote: aerodrome, sellBack: sells.aerodrome, amountIn, ratio: aeroRatio, basis: 'own_pool_mid' }),
-    kyberswap: fitOf({ quote: kyberswap, sellBack: sells.kyberswap, amountIn, ratio: kyberRatio, basis: 'single_pool_mid' }),
+    aerodrome: aeroLine,
+    kyberswap: fitOf({ quote: kyberswap, sellBack: sells.kyberswap, amountIn, ratio: kyberRatio, basis: onePool ? 'single_pool_mid' : 'aerodrome_pool_mid' }),
   }
   if (lines.aerodrome.fit && lines.kyberswap.fit) {
     const a = BigInt(aerodrome.amountOut), k = BigInt(kyberswap.amountOut)

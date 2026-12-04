@@ -11,7 +11,7 @@ import {
   assemble, parseInput, refusalOf, resolveTicker, minReceived, withinLimit, premiumOf, looksLikeKey, unitsOf, leadOf,
   BANNED_WORDS, withoutAllowed, DEFAULT_MAX_PREMIUM, DEFAULT_SLIPPAGE_BPS, KEY_WARNING, SIMULATE_UNITS, SIMULATE_WALLET_UNITS, QUOTE_TTL_S,
   OUTCOMES, REFUSALS, QUOTE_RESULTS, QUOTE_REASONS, PREMIUM_REFUSALS, WITHIN_REFUSALS, IMPACT_REFUSALS, SIM_RESULTS, SIM_REASONS, REVERT_KINDS, PROBES, OVERRIDES, CONTEXT_NOTES, QUOTE_SOURCES, GAS_BASES, withinExact,
-  UNFIT_REASONS, MAX_POOL_IMPACT, MAX_POOL_IMPACT_BPS, MIN_SELL_BACK_BPS, MAX_DIVERGENCE_BPS, FIT_RULE, IMPACT_BASES, PRICE_IMPACT_BASES, fitOf, selectPrimary, midRatio, impactOver,
+  UNFIT_REASONS, MAX_POOL_IMPACT, MAX_POOL_IMPACT_BPS, MIN_SELL_BACK_BPS, MAX_DIVERGENCE_BPS, FIT_RULE, IMPACT_BASES, PRICE_IMPACT_BASES, fitOf, selectPrimary, midRatio, impactOver, midNearReference, yardstickReference, MAX_YARDSTICK_BPS,
 } from './simulate.mjs'
 import { SLIPPAGE_BPS } from '../../../packages/proofofstock-guard/examples/agent-buy.mjs'
 import { MAX_REFERENCE_SPREAD } from './peg.mjs'
@@ -267,7 +267,36 @@ console.log('the primary on Base is the fit quote (v2.3, §3.4)')
   check('KyberSwap primary through the one pool whose mid was read: its own output against that mid, single_pool_mid', viaPool.primary === 'kyberswap' && kp.premium.price_impact === viaPool.lines.kyberswap.pool_price_impact && kp.premium.price_impact_basis === 'single_pool_mid' && valid(kp), JSON.stringify(kp.premium))
   const across = selectPrimary({ aerodrome: aero({ amountOut: '24000000' }), kyberswap: kyb(), sells: { aerodrome: sell('100'), kyberswap: sell('24900000') }, amountIn: IN })
   const kx = at(101.5, { quote: kyb(), selection: across, age: 0 })
-  check("KyberSwap primary across pools: no single mid at the quote, so no impact (no_mid_at_quote), never Aerodrome's or the recorder's", across.primary === 'kyberswap' && kx.premium.price_impact === null && kx.premium.price_impact_refused === 'no_mid_at_quote' && kx.premium.price_impact_basis === null && valid(kx), JSON.stringify(kx.premium))
+  check("KyberSwap primary across pools, Aerodrome\'s pool selling back too little: no yardstick, so no impact (no_mid_at_quote), never Aerodrome's or the recorder's", across.primary === 'kyberswap' && kx.premium.price_impact === null && kx.premium.price_impact_refused === 'no_mid_at_quote' && kx.premium.price_impact_basis === null && valid(kx), JSON.stringify(kx.premium))
+  // Owner, 04.12: an aggregator's better route across pools left check_before_buy's impact rule unknown. While Aerodrome's
+  // pool passed its own guards, KyberSwap's own output is measured against that pool's mid. Made up: Aerodrome gives
+  // 0.24 TSLAc for $25 (+4.17% over its mid, under 5%, and sells back fairly) and diverges from KyberSwap's 0.2495, so
+  // KyberSwap is the primary: its own +0.20% over that mid, never Aerodrome's +4.17%.
+  const REF = { price_usd: 100, decimals: 8, stable_decimals: 6 }
+  const sound = selectPrimary({ aerodrome: aero({ amountOut: '24000000' }), kyberswap: kyb(), sells: { aerodrome: sell('23900000'), kyberswap: sell('24900000') }, amountIn: IN, reference: REF })
+  const ks = at(101.5, { quote: kyb(), selection: sound, age: 0 })
+  check('KyberSwap primary across pools, Aerodrome\'s pool sound: its own output against that pool\'s mid, aerodrome_pool_mid', sound.primary === 'kyberswap' && sound.lines.aerodrome.unfit.join() === 'diverges_from_aggregator' && sound.lines.kyberswap.impact_basis === 'aerodrome_pool_mid' && Math.abs(sound.lines.kyberswap.pool_price_impact - (25 / 24.95 - 1)) < 1e-9 && ks.premium.price_impact === sound.lines.kyberswap.pool_price_impact && ks.premium.price_impact_basis === 'aerodrome_pool_mid' && valid(ks), JSON.stringify(ks.premium))
+  check('...never Aerodrome\'s own impact in its place', Math.abs(ks.premium.price_impact - sound.lines.aerodrome.pool_price_impact) > 0.03)
+  const thinAero = selectPrimary({ aerodrome: aero({ amountOut: '10000' }), kyberswap: kyb(), sells: { aerodrome: sell('9000'), kyberswap: sell('24900000') }, amountIn: IN , reference: REF })
+  check('...a thin Aerodrome pool is no yardstick: the route across pools is not measured', thinAero.primary === 'kyberswap' && thinAero.lines.kyberswap.impact_basis === 'not_measured' && thinAero.lines.kyberswap.pool_price_impact === null)
+  const noMidAero = selectPrimary({ aerodrome: aero({ amountOut: '24000000', mid: null }), kyberswap: kyb(), sells: { aerodrome: sell('23900000'), kyberswap: sell('24900000') }, amountIn: IN , reference: REF })
+  check('...nor is one whose mid could not be read', noMidAero.primary === 'kyberswap' && noMidAero.lines.kyberswap.impact_basis === 'not_measured')
+  const unreadSell = selectPrimary({ aerodrome: aero({ amountOut: '24000000' }), kyberswap: kyb(), sells: { kyberswap: sell('24900000') }, amountIn: IN , reference: REF })
+  check('...an Aerodrome sell-back not read leaves its impact guard alone to judge it, and it passes: measured', unreadSell.lines.kyberswap.impact_basis === 'aerodrome_pool_mid')
+  // Outside review, 04.12: a pool parked rich passes its own guards against its own mid, so the yardstick is also held
+  // to the issuer's current reference, within MAX_YARDSTICK_BPS both ways.
+  const soundAt = (reference) => selectPrimary({ aerodrome: aero({ amountOut: '24000000' }), kyberswap: kyb(), sells: { aerodrome: sell('23900000'), kyberswap: sell('24900000') }, amountIn: IN, reference })
+  check('...no reference handed in: no yardstick, not measured', soundAt(null).primary === 'kyberswap' && soundAt(null).lines.kyberswap.impact_basis === 'not_measured')
+  check('...a mid 3% under the reference ($100 against $103): no yardstick', soundAt({ ...REF, price_usd: 103 }).lines.kyberswap.impact_basis === 'not_measured')
+  check('...a mid 3% over the reference ($100 against $97): no yardstick', soundAt({ ...REF, price_usd: 97 }).lines.kyberswap.impact_basis === 'not_measured')
+  check('...a mid 1.5% off the reference ($100 against $101.5): the yardstick holds', soundAt({ ...REF, price_usd: 101.5 }).lines.kyberswap.impact_basis === 'aerodrome_pool_mid')
+  check('...the edge is inside, exactly: 2% both ways', midNearReference({ amountIn: IN, mid: MID, reference: { ...REF, price_usd: 102 } }) === true && midNearReference({ amountIn: IN, mid: MID, reference: { ...REF, price_usd: 102.01 } }) === false && midNearReference({ amountIn: '50', mid: MID, reference: { price_usd: 1, decimals: 0, stable_decimals: 0 } }) === true && midNearReference({ amountIn: '50', mid: MID, reference: { price_usd: 0.98, decimals: 0, stable_decimals: 0 } }) === true && midNearReference({ amountIn: '50', mid: MID, reference: { price_usd: 1.02, decimals: 0, stable_decimals: 0 } }) === true && midNearReference({ amountIn: '50', mid: MID, reference: { price_usd: 1.0201, decimals: 0, stable_decimals: 0 } }) === false)
+  check('...the decimals count: the same price with the token\'s decimals swapped for the stablecoin\'s is no yardstick', soundAt({ price_usd: 100, decimals: 6, stable_decimals: 8 }).lines.kyberswap.impact_basis === 'not_measured')
+  check('...the single pool KyberSwap actually trades is measured whatever the reference says', selectPrimary({ aerodrome: aero({ amountOut: '24000000' }), kyberswap: kyb({ singlePool: POOLA.toLowerCase() }), sells: { aerodrome: sell('23900000'), kyberswap: sell('24900000') }, amountIn: IN, reference: null }).lines.kyberswap.impact_basis === 'single_pool_mid')
+  const yr = (o = {}, notes = []) => yardstickReference({ reference: { price_usd: 100, bid: null, ask: null, spread: null, ...o }, notes }, 8, 6)
+  check('yardstickReference: a current reference with both decimals', JSON.stringify(yr()) === JSON.stringify(REF))
+  check('...none from a reference held from an earlier price, market closed or open', yr({}, ['reference_held_market_closed']) === null && yr({}, ['reference_held_market_open']) === null)
+  check('...none from a wide or crossed spread, a missing price, or unknown decimals', yr({ spread: 0.5 }) === null && yr({ bid: 101, ask: 99 }) === null && yr({ price_usd: null }) === null && yardstickReference({ reference: { price_usd: 100 } }, null, 6) === null && yardstickReference(null, 8, 6) === null)
 
   const moved = at(100.3, { quote: aero({ amountOut: '24000000' }), selection: across, age: 0 })
   check('an unfit quote handed in is not the price: no impact (no_quote), not that line\'s own', moved.quote.reason === 'no_fit_quote' && moved.premium.price_impact === null && moved.premium.price_impact_refused === 'no_quote')

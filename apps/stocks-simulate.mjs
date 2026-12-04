@@ -29,7 +29,7 @@
 //   (STP_AGGREGATOR_PER_S), and no client key may take more than its share of a second (AGGREGATOR_SHARE), so a few
 //   addresses varying the amount past the cache cannot keep every other caller at "busy".
 
-import { assemble, refusalOf, resolveTicker, minReceived, selectPrimary, QUOTE_TTL_S } from '../evm/core/stocks/simulate.mjs'
+import { assemble, refusalOf, resolveTicker, minReceived, selectPrimary, yardstickReference, QUOTE_TTL_S } from '../evm/core/stocks/simulate.mjs'
 import { rpcUrlOf } from '../scripts/stocks/onchain-pools.mjs'
 import { KYBER_ROUTER, swapLink } from '../packages/proofofstock-guard/examples/agent-buy.mjs'
 import { aerodromeQuote, encodeExactInputSingle, decodeAmountOut, SLIPSTREAM } from './simulate/quote-aerodrome.mjs'
@@ -295,10 +295,12 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
       //    its line would be the primary without it, so the shared aggregator is asked no more than the answer needs.
       await readWalletRule()
       const sells = { aerodrome: await inTime(sellOf('aerodrome', aero), lateQuote('aerodrome')) }
-      selection = selectPrimary({ aerodrome: aero, kyberswap: kyber, sells, amountIn })
+      // The issuer's current reference, which an Aerodrome mid must sit near to be a yardstick for KyberSwap's route.
+      const yardRef = yardstickReference(passport, dec, C.stable.decimals)
+      selection = selectPrimary({ aerodrome: aero, kyberswap: kyber, sells, amountIn, reference: yardRef })
       if (selection.primary === 'kyberswap') {
         sells.kyberswap = await inTime(sellOf('kyberswap', kyber), lateQuote('kyberswap'))
-        selection = selectPrimary({ aerodrome: aero, kyberswap: kyber, sells, amountIn })
+        selection = selectPrimary({ aerodrome: aero, kyberswap: kyber, sells, amountIn, reference: yardRef })
       }
       if (selection.primary === 'aerodrome') { quote = aero; second = [kyber] } else if (selection.primary === 'kyberswap') { quote = kyber; second = [aero] }
       else if (selection.reason === 'no_fit_quote') { quote = { result: 'unknown', reason: 'no_fit_quote', source: null, quotedAt: null }; second = [aero, kyber] }

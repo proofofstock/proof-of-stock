@@ -41,6 +41,12 @@
       "find": ", routePools: q.routePools })",
       "replace": " })",
       "expect": "FAIL ...the wallet's dry run is KyberSwap's build"
+    },
+    {
+      "name": "the issuer's reference never reaches the yardstick",
+      "find": "      const yardRef = yardstickReference(passport, dec, C.stable.decimals)\n",
+      "replace": "      const yardRef = null\n",
+      "expect": "FAIL ...KyberSwap's route elsewhere is measured"
     }
   ]
 }

@@ -367,6 +367,7 @@ console.log('Base: the primary is the fit quote (v2.3, §3.4)')
   // Two fit lines more than 2% apart: 0.24 against 0.2495 (impact 4.2%, within 5%).
   const wide = await run(world('base', { quotes: { 1: REVERT, 10: 24000000n, 50: REVERT }, kyberOut: kyberFair, kyberPool: ELSE }))
   check('two fit lines more than 2% apart: the larger (KyberSwap) is the primary, Aerodrome diverges_from_aggregator', wide.body.quote.source === 'kyberswap' && wide.body.venues.aerodrome.unfit.join() === 'diverges_from_aggregator' && wide.body.venues.aerodrome.pool_price_impact < 0.05)
+  check("...KyberSwap's route elsewhere is measured against Aerodrome's pool mid, which sits at the issuer's $100 reference (aerodrome_pool_mid)", wide.body.premium.price_impact_basis === 'aerodrome_pool_mid' && Math.abs(wide.body.premium.price_impact - (25 / 24.95 - 1)) < 1e-9, JSON.stringify(wide.body.premium))
   // Neither fit: the drained pool, and a KyberSwap route whose sell-back returns cents too.
   const noneW = world('base', { quotes: { 1: REVERT, 10: 10000n, 50: REVERT }, sellOut: 30000n, kyberPool: ELSE, kyberOut: (amt, sell) => (sell ? 1000n : 24950000n) })
   const none = await run(noneW, { wallet: W })

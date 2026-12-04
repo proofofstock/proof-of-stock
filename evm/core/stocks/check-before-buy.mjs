@@ -359,7 +359,7 @@ function simulatedRule (sim, { wallet, requireDryRun }) {
   return r('simulated_buy', true, { value: 'quoted', limit, evidence: ev })
 }
 /** What the impact was measured against, said in the evidence: a pool mid (slot0) read with the quote. */
-const IMPACT_AGAINST = Object.freeze({ own_pool_mid: 'the quoted pool\'s own mid (slot0), read at the quote\'s block', single_pool_mid: 'the mid of the one pool the whole route goes through (slot0), read with the quote' })
+const IMPACT_AGAINST = Object.freeze({ own_pool_mid: 'the quoted pool\'s own mid (slot0), read at the quote\'s block', single_pool_mid: 'the mid of the one pool the whole route goes through (slot0), read with the quote', aerodrome_pool_mid: 'the mid (slot0) of the Aerodrome pool quoted in the same answer, read at its quote\'s block and within 2% of the issuer\'s current reference; the route itself is not that one pool' })
 function impactRule (sim, limit) {
   const p = sim.premium || null
   const q = sim.quote || null

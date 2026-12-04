@@ -89,7 +89,7 @@
             "mid_premium": { "type": ["number", "null"] },
             "mid_age_s": { "type": ["integer", "null"] },
             "price_impact": { "type": ["number", "null"], "description": "the effective price over a pool mid (slot0) read with the quote, minus one; fee included. Never against the recorder's mid (mid_premium, mid_age_s), which is minutes old" },
-            "price_impact_basis": { "enum": ["own_pool_mid", "single_pool_mid", null], "description": "what price_impact was measured on, as the quote's impact_basis: own_pool_mid (Aerodrome's quoted pool) or single_pool_mid (KyberSwap's whole route being that one pool); null when there is no impact" },
+            "price_impact_basis": { "enum": ["own_pool_mid", "single_pool_mid", "aerodrome_pool_mid", null], "description": "what price_impact was measured on, as the quote's impact_basis: own_pool_mid (Aerodrome's quoted pool), single_pool_mid (KyberSwap's whole route being that one pool) or aerodrome_pool_mid (KyberSwap's route across pools, against the mid of the Aerodrome pool quoted in the same answer, while that pool passed its own guards and its mid sat within 2% of the issuer's current reference); null when there is no impact" },
             "price_impact_refused": { "enum": ["no_mid_at_quote", "no_quote", "mid_stale", "no_mid"], "description": "no_mid_at_quote: no pool mid was read with the quote (a route across pools, an unreadable slot0, a chain where no pool is read). mid_stale and no_mid are no longer said (they were reasons of the recorder's mid)" }
           }
         }
@@ -251,7 +251,7 @@
         "fit": { "$ref": "#/definitions/fit" },
         "unfit": { "type": "array", "items": { "$ref": "#/definitions/unfit_reason" }, "uniqueItems": true },
         "pool_price_impact": { "type": ["number", "null"], "description": "the effective price over the quoted pool's own mid (slot0 at the quote's block), minus one; fee included" },
-        "impact_basis": { "enum": ["own_pool_mid", "single_pool_mid", "not_measured", null], "description": "what pool_price_impact was measured on: own_pool_mid (Aerodrome's quoted pool), single_pool_mid (KyberSwap's own output, its whole route being that one pool), not_measured (a route across pools: judged by its sell-back and the divergence only)" },
+        "impact_basis": { "enum": ["own_pool_mid", "single_pool_mid", "aerodrome_pool_mid", "not_measured", null], "description": "what pool_price_impact was measured on: own_pool_mid (Aerodrome's quoted pool), single_pool_mid (KyberSwap's own output, its whole route being that one pool), aerodrome_pool_mid (KyberSwap's own output on a route across pools, against the mid of the Aerodrome pool quoted in the same answer, while that pool passed its own guards and its mid sat within 2% of the issuer's current reference), not_measured (no mid to measure against: judged by its sell-back and the divergence only)" },
         "sell_back_share": { "type": ["number", "null"], "minimum": 0, "description": "this line's sell-back of the tokens over the input; null when not read" }
       }
     },
