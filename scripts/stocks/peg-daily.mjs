@@ -29,7 +29,7 @@ import crypto from 'node:crypto'
 import readline from 'node:readline'
 import { isEntryPoint } from '../lib/invoked-directly.mjs'
 import { dataRoot } from './data-roots.mjs'
-import { quarantined } from '../../evm/core/stocks/quarantine.mjs'
+import { quarantined, ageUnknown } from '../../evm/core/stocks/quarantine.mjs'
 
 export const DAILY_FORMAT = 'proofofstock-peg-daily/1'
 export const DAILY_DIR = 'daily'
@@ -61,7 +61,8 @@ function add (b, row) {
   if (liq != null) b.liq.push(liq)
   const el = row.pools ? num(row.pools.eligible) : null
   if (el != null) b.pools.push(el)
-  const age = row.reference ? num(row.reference.age_s) : null
+  // A reference age the recorder did not yet track (09.11, evm/core/stocks/quarantine.mjs ageUnknown) is left out.
+  const age = row.reference && !ageUnknown(row) ? num(row.reference.age_s) : null
   if (age != null && age >= 0) b.age.push(age)
   if (row.premium_refused) b.refused[row.premium_refused] = (b.refused[row.premium_refused] || 0) + 1
 }

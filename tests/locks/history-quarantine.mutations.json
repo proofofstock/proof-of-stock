@@ -1,0 +1,46 @@
+{
+  "_finding": "Audit of 05.12: the history and the daily summaries carried premiums the rules of later days refuse: the first night of the Robinhood recorder (a one-sided quote, a pool against another stock token, an age not tracked) and a deepest pool priced by an aggregator alone, apart from the token's other pools. Quarantine by rule, not by window: rows that pass today's rules stay.",
+  "target": "evm/core/stocks/quarantine.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/quarantine.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the first night's wide quotes stay in the history",
+      "find": "    covers: (row) => row.premium != null && row.issuer === 'robinhood' && (quoteTooWide(row.reference) || pricedAgainstOther(row)),",
+      "replace": "    covers: (row) => row.premium != null && row.issuer === 'robinhood' && pricedAgainstOther(row),",
+      "expect": "FAIL a one-sided quote before 17:30 on 09.11 is quarantined"
+    },
+    {
+      "name": "a crossed quote counts as narrow",
+      "find": "  if (!(bid > 0) || !(ask > 0) || ask < bid) return true",
+      "replace": "  if (!(bid > 0) || !(ask > 0)) return true",
+      "expect": "FAIL ...and a crossed one"
+    },
+    {
+      "name": "a misread deepest pool stays in the history",
+      "find": "      if (!standsApart(deepest, others)) return false",
+      "replace": "      return false",
+      "expect": "FAIL a misread deepest pool the chain did not read is quarantined"
+    },
+    {
+      "name": "a chain-read deepest pool is quarantined too",
+      "find": "  const deepest = { ...asPair(top[0]), ...(row.price_evidence && row.price_evidence.evidence === 'onchain' ? { _onchain: true } : {}) }",
+      "replace": "  const deepest = asPair(top[0])",
+      "expect": "FAIL ...not when the chain read it"
+    },
+    {
+      "name": "a small true premium in a pre-chain row is quarantined",
+      "find": "      if (row.price_evidence) return true",
+      "replace": "      return true",
+      "expect": "FAIL ...a pool a little apart is kept, since there the source cannot tell a lag from a misread"
+    },
+    {
+      "name": "the first night's age counts as fresh",
+      "find": "  return Boolean(row && row.issuer === 'robinhood' && row.reference && row.reference.kind === 'token_bid_ask_mid' && t < AGE_TRACKED_FROM)",
+      "replace": "  return false",
+      "expect": "FAIL a Robinhood bid/ask age before 18:40 on 09.11 is unknown"
+    }
+  ]
+}

@@ -29,6 +29,12 @@
       "find": "s.on('data', (c) => { hash.update(c); bytes += c.length })",
       "replace": "s.on('data', (c) => { bytes += c.length })",
       "expect": "FAIL the summary names the SHA-256 and size of the day file"
+    },
+    {
+      "name": "a reference age the recorder did not track is summarised as fresh",
+      "find": "  const age = row.reference && !ageUnknown(row) ? num(row.reference.age_s) : null",
+      "replace": "  const age = row.reference ? num(row.reference.age_s) : null",
+      "expect": "FAIL a reference age the recorder did not yet track is left out of the age, the reading still counts"
     }
   ]
 }

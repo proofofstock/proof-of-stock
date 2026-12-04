@@ -58,6 +58,11 @@ console.log('a day summarised')
   // Quarantine: 09.11 17:30-19:55, a priced pool not against a reference asset.
   const q = summarizeRows([row('2026-11-09T18:00:00Z', { quote: 'MEME' }), row('2026-11-09T18:00:00Z', { quote: 'USDC' })], '2026-11-09')
   check('a reading under quarantine is left out of every aggregate and counted', q.quarantined === 1 && q.tokens[TOKEN].d.n === 1)
+  // Before 09.11 18:40 the Robinhood recorder did not track how long a bid/ask quote had stood (quarantine.mjs ageUnknown).
+  const untracked = { ...row('2026-11-09T10:00:00Z', { age: 30 }), issuer: 'robinhood', reference: { kind: 'token_bid_ask_mid', age_s: 30 } }
+  const tracked = { ...row('2026-11-09T19:00:00Z', { age: 40 }), issuer: 'robinhood', reference: { kind: 'token_bid_ask_mid', age_s: 40 } }
+  const ag = summarizeRows([untracked, tracked], '2026-11-09')
+  check('a reference age the recorder did not yet track is left out of the age, the reading still counts', ag.tokens[TOKEN].d.n === 2 && JSON.stringify(ag.tokens[TOKEN].d.a) === '[40,40]', JSON.stringify(ag.tokens[TOKEN].d.a))
 }
 
 console.log('the job')
