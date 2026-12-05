@@ -411,7 +411,11 @@ export function createMcpHttp (data) {
           results.push(r.body)
         }
         const listed = results.filter((r) => r.listed), imp = results.filter((r) => r.impostor), rest = results.length - listed.length - imp.length
-        const parts = [`${listed.length} of ${results.length} address${results.length === 1 ? '' : 'es'} ${listed.length === 1 ? 'is' : 'are'} issuer-listed on ${chain}${listed.length ? ' (' + listed.map((r) => r.symbol).join(', ') + ')' : ''}.`]
+        // Each listed symbol with its own issuer where that is not the chain's (outside audit 05.12, F7d): an address on
+        // Ondo's list on Robinhood Chain is on Ondo's list, never said as Robinhood's.
+        const own = { base: 'coinbase', robinhood: 'robinhood' }[args.chain]
+        const named = (r) => (r.issuer && r.issuer !== own && ISSUER_NAME[r.issuer] ? `${r.symbol}, on ${ISSUER_NAME[r.issuer]}'s list` : r.symbol)
+        const parts = [`${listed.length} of ${results.length} address${results.length === 1 ? '' : 'es'} ${listed.length === 1 ? 'is' : 'are'} issuer-listed on ${chain}${listed.length ? ' (' + listed.map(named).join('; ') + ')' : ''}.`]
         if (imp.length) parts.push(`${imp.length} imitate${imp.length === 1 ? 's' : ''} a listed token: ` + imp.map((r) => `${r.address} ${r.impostor.imitates_symbol ? 'imitates ' + r.impostor.imitates_symbol + ', listed ' + r.impostor.listed_address : 'copies the issuer\'s naming'}`).join('; ') + '.')
         if (rest) parts.push(`${rest} ${rest === 1 ? 'is' : 'are'} not in the ${r0issuer(results)} registry (not necessarily fake: another issuer's token would be too).`)
         // An address that starts like the issuer's own is said to be not the issuer's, by address (22.11, $BINT).

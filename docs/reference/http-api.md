@@ -314,7 +314,9 @@ aggregator's own price for the stock token: only from the stable's amount and th
 
 **What the dry run does** (with a wallet). It runs the exact swap your wallet would sign (on Base, Aerodrome's
 SwapRouter `exactInputSingle` for the pool the quote chose; on Robinhood Chain, KyberSwap's built route, which must go
-to its pinned router or the run is refused) by `eth_call` and `eth_estimateGas` at one block, from your wallet. Only
+to its pinned router or the run is refused) by `eth_call` and `eth_estimateGas` at one block, from your wallet (an estimate that fails while the call returns is
+asked once more at the same block; a revert there is `estimate_disagrees`, and a node error twice leaves the verdict to
+the `eth_simulateV1` block below, whose gas is then said with `gas_basis: "simulated_block"`). Only
 what the wallet lacks is put in place by a state override: the stable balance, the approval to the router, gas money.
 The stock token's contract and storage are never overridden: its own transfer rules run as they are. `wallet_state`
 says what the wallet has as it stands, and `simulated_with` what was supplied, so you know what the result assumes. A
@@ -417,7 +419,8 @@ The answer, abridged (every number made up; the shape is the point):
   a Uniswap v4 pool. Either is `result: "unknown"` on Aerodrome's line, never `no_route` while KyberSwap quotes the
   token; a fit KyberSwap line is then the answer.
 - A quote lives seconds: `quoted_at`, `age_s` and `valid_for_s` say how old it is and how long we treat it as current
-  (15 s; the same question within that is answered from the cache, `cached: true`). `block` names the block a quote
+  (15 s). The same question is answered from the cache (`cached: true`) while a quote has more than 5 s of that left,
+  so the answer never carries a quote about to expire under it. `block` names the block a quote
   was read at, `{ number, hash }`: on Aerodrome every read of the quote is pinned to that one block, and the sell-back
   and the lines in `venues` carry their own. KyberSwap's API does not say which block it quoted at, so its `block` is
   `null`. A cached quote keeps the block it was read at. The dry run's block is `simulation.head_block`.

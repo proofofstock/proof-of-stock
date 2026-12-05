@@ -89,10 +89,14 @@ export function looksLikeKey (args) {
  * arrive as strings (a query has no other kind), which `fromText` allows and parses strictly. Returns { input } or
  * { error } in words; an error never echoes a value.
  */
+// An unknown argument's name, said back only when it cannot be a secret (outside audit 05.12, O2): a name with a long hex
+// run may be a key a caller's template put in the wrong place, and an error must not hand it back into their logs.
+export const argName = (k) => (/[0-9a-fA-F]{16,}/.test(String(k)) ? '(a name that looks like a key or an address, not repeated)' : String(k).slice(0, 40))
+
 export function parseInput (raw, { fromText = false } = {}) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { error: 'the arguments must be an object' }
   if (looksLikeKey(raw)) return { error: KEY_WARNING }
-  for (const k of Object.keys(raw)) if (!FIELDS.has(k)) return { error: `unknown argument ${String(k).slice(0, 40)}` }
+  for (const k of Object.keys(raw)) if (!FIELDS.has(k)) return { error: `unknown argument ${argName(k)}` }
   const num = (v, re) => (typeof v === 'number' ? v : fromText && typeof v === 'string' && re.test(v.trim()) ? Number(v.trim()) : NaN)
   const { chain, token } = raw
   // Own keys only: a name off the object's prototype (constructor, toString, __proto__) is no chain.

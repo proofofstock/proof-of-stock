@@ -59,6 +59,12 @@
       "find": "  if (!Number.isInteger(perS)) throw new Error(",
       "replace": "  if (false) throw new Error(",
       "expect": "FAIL STP_AGGREGATOR_PER_S of 0, a fraction or a word is refused"
+    },
+    {
+      "name": "a cached quote is reused to the end of its validity",
+      "find": "< (QUOTE_TTL_S - CACHE_SPARE_S) * 1000)",
+      "replace": "< QUOTE_TTL_S * 1000)",
+      "expect": "FAIL ...one with only the spare left is not"
     }
   ]
 }

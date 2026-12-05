@@ -204,17 +204,24 @@ export async function simulateSwap ({ fetchImpl, chain, url, rpcLabel = 'public'
 
   // 4. The swap itself, and its gas, the same way.
   const tx = { from: low(wallet), to: router, data: build.data, value: '0x0' }
-  const [sw, est] = await Promise.all([
+  const [sw, est0] = await Promise.all([
     rc('eth_call', [tx, tag, ...(ov ? [ov] : [])]),
     rc('eth_estimateGas', [tx, tag, ...(ov ? [ov] : [])]),
   ])
+  let est = est0
   if (sw.ok) {
     const out = decodeOut(sw.result)
     if (out == null) return { ...head1, ...unknown('return_undecodable') }
     if (out < minOut) return { ...head1, ...unknown('below_min_out', { amount_out_simulated_base_units: out.toString() }) }
-    // Both must agree: a call that returns while the estimate fails is not a swap that would succeed.
-    if (!est.ok) return { ...head1, ...unknown(est.kind === 'gas_cap' ? 'rpc_gas_cap' : 'estimate_disagrees', { amount_out_simulated_base_units: out.toString() }) }
-    if (qtyOf(est.result) == null) return { ...head1, ...unknown('return_undecodable', { amount_out_simulated_base_units: out.toString() }) }
+    // The estimate failed while the call returned (outside audit 05.12, O1): asked once more at the same block hash. A
+    // pinned block answers the same twice, so a failure that does not come back was the node's, not the swap's.
+    if (!est.ok && est.kind !== 'gas_cap' && est.kind !== 'late') est = await rc('eth_estimateGas', [tx, tag, ...(ov ? [ov] : [])])
+    // A revert from the estimate is a disagreement: a call that returns while the same swap reverts under the estimate
+    // is not a swap that would succeed. The RPC's own gas cap is said as such. Any other failure (the node down, an
+    // error that is not a revert) twice is no word about the swap at all: the eth_simulateV1 block below, which runs it
+    // from the wallet and reads what the wallet holds before and after, decides, and the gas is that block's.
+    if (!est.ok && (est.kind === 'revert' || est.kind === 'gas_cap' || est.kind === 'late')) return { ...head1, ...unknown(est.kind === 'gas_cap' ? 'rpc_gas_cap' : est.kind === 'late' ? late() : 'estimate_disagrees', { amount_out_simulated_base_units: out.toString() }) }
+    if (est.ok && qtyOf(est.result) == null) return { ...head1, ...unknown('return_undecodable', { amount_out_simulated_base_units: out.toString() }) }
     // The router's return and eth_call are its own word for what it did. The verdict rests on what the wallet holds:
     // one eth_simulateV1 block, under the same override, reads the wallet's stable and token balances, runs the swap
     // from the wallet, and reads both again. The stable must have fallen by exactly the amount asked and the token
@@ -241,8 +248,10 @@ export async function simulateSwap ({ fetchImpl, chain, url, rpcLabel = 'public'
     const simOut = cs ? decodeOut(cs[2].returnData) : null
     if (simOut == null || simOut < minOut) return unverified('debit_unverified', { simulated_block: simulatedBlock })
     const debit = s0 - s1, credit = t1 - t0
+    // The block's own gas for the swap, said only when it reads as a whole number a JSON number holds exactly.
+    const g = qtyOf(cs[2].gasUsed), blockGas = g != null && g > 0n && g <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(g) : null
     if (debit !== amountIn || credit < minOut) return unverified('transfer_mismatch', { simulated_block: simulatedBlock, transfers: { stable_debit_base_units: String(debit), token_credit_base_units: String(credit) } })
-    return { ...head1, result: 'would_succeed', amount_out_simulated_base_units: simOut.toString(), gas_units: Number(qtyOf(est.result)), revert: null, simulated_block: simulatedBlock, transfers: { stable_debit_base_units: debit.toString(), token_credit_base_units: credit.toString() } }
+    return { ...head1, result: 'would_succeed', amount_out_simulated_base_units: simOut.toString(), gas_units: est.ok ? Number(qtyOf(est.result)) : blockGas, ...(est.ok || blockGas == null ? {} : { gas_basis: 'simulated_block' }), revert: null, simulated_block: simulatedBlock, transfers: { stable_debit_base_units: debit.toString(), token_credit_base_units: credit.toString() } }
   }
   if (sw.kind !== 'revert') return { ...head1, ...unknown(callErr(sw)) }
   if (!strip(sw.data)) return { ...head1, ...unknown('revert_empty') }

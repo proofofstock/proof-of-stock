@@ -30,6 +30,8 @@
 //   addresses varying the amount past the cache cannot keep every other caller at "busy".
 
 import { assemble, refusalOf, resolveTicker, minReceived, selectPrimary, selectOnly, yardstickReference, QUOTE_TTL_S } from '../evm/core/stocks/simulate.mjs'
+// The seconds of validity a cached quote must still have to be reused: the time the rest of an answer may take.
+export const CACHE_SPARE_S = 5
 import { rpcUrlOf } from '../scripts/stocks/onchain-pools.mjs'
 import { KYBER_ROUTER, swapLink } from '../packages/proofofstock-guard/examples/agent-buy.mjs'
 import { aerodromeQuote, encodeExactInputSingle, decodeAmountOut, SLIPSTREAM } from './simulate/quote-aerodrome.mjs'
@@ -118,11 +120,16 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
     } else counters.rpc_calls++
     return fetchImpl(url, init)
   }
-  /** A cached answer for `key` within QUOTE_TTL_S, or a fresh one. Only CACHEABLE kinds are ever kept. */
+  /**
+   * A cached answer for `key` while it has CACHE_SPARE_S of its QUOTE_TTL_S left, or a fresh one. Only CACHEABLE kinds
+   * are ever kept. The spare is for the rest of the answer (outside audit 05.12, N2): a quote taken from the cache near
+   * the end of its life, then a dry run of several seconds, would be past its validity by the time check_before_buy
+   * reads it, and refused as quote_expired. A quote reused is one that still holds when the answer is made.
+   */
   async function viaCache (kind, key, fresh) {
     if (!CACHEABLE.has(kind)) return fresh()
     const hit = cache.get(key)
-    if (hit && now() - hit.at < QUOTE_TTL_S * 1000) return { ...hit.value, cached: true }
+    if (hit && now() - hit.at < (QUOTE_TTL_S - CACHE_SPARE_S) * 1000) return { ...hit.value, cached: true }
     const value = await fresh()
     // What could not be read is asked again next time: only an answer is kept.
     if (value && value.result && value.result !== 'unknown') {

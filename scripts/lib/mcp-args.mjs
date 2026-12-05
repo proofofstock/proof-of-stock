@@ -7,13 +7,17 @@
 export const ISO_TIME_PATTERN = '^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,3})?)?(Z|[+-]\\d{2}:\\d{2})?)?$'
 export const isIsoTime = (s) => typeof s === 'string' && new RegExp(ISO_TIME_PATTERN).test(s) && Number.isFinite(Date.parse(s))
 
+// An unknown argument's name is said back only when it cannot be a secret (outside audit 05.12, O2): a long hex run may
+// be a key put in the wrong place by a caller's template. The same rule as the tools' own parsers.
+const argName = (k) => (/[0-9a-fA-F]{16,}/.test(String(k)) ? '(a name that looks like a key or an address, not repeated)' : String(k).slice(0, 40))
+
 export function invalid (schema, args) {
   if (!args || typeof args !== 'object' || Array.isArray(args)) return 'arguments must be an object'
   const props = schema.properties || {}
   for (const k of schema.required || []) if (args[k] === undefined) return `${k} is required`
   for (const [k, v] of Object.entries(args)) {
     const s = Object.hasOwn(props, k) ? props[k] : undefined
-    if (!s) { if (schema.additionalProperties === false) return `unknown argument ${k.slice(0, 40)}`; continue }
+    if (!s) { if (schema.additionalProperties === false) return `unknown argument ${argName(k)}`; continue }
     if (s.type === 'string') {
       if (typeof v !== 'string') return `${k} must be a string`
       if (s.minLength != null && v.length < s.minLength) return `${k} is too short`

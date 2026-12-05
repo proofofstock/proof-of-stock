@@ -74,6 +74,9 @@ console.log('/verify')
   check('Base has no co-issuer: its answer names only Coinbase and carries no co field', b.listed && b.registries_checked.join(',') === 'coinbase:base' && !('co_registries_unavailable' in b) && b.asset_class === 'stock')
   const batch = (await get(`/verify?chain=robinhood&addresses=${ONDO},${RH},${NOWHERE}`)).body
   const byAddr = Object.fromEntries((batch.results || []).map((x) => [x.address, x]))
+  const mr = await (await fetch(`http://127.0.0.1:${port}/stocks/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'verify_stock_tokens', arguments: { chain: 'robinhood', addresses: [ONDO, RH] } } }) })).json()
+  const lead = mr?.result?.content?.[0]?.text || ''
+  check('MCP verify_stock_tokens: the lead names the Ondo list for the Ondo token, never the Robinhood one (outside audit 05.12, F7d)', /EXAon, on Ondo's list/.test(lead) && !/EXAon, on Robinhood/.test(lead), lead.slice(0, 300))
   check('the batch: the Ondo result carries its own proof, the top-level proof stays Robinhood\'s', batch.listed === 2 && byAddr[ONDO]?.list_proof?.issuer === 'ondo' && batch.list_proof.issuer === 'robinhood' && byAddr[NOWHERE].listed === false)
   const badge = await get(`/badge.svg?chain=robinhood&address=${ONDO}`)
   check('the badge says Issuer-listed, Ondo', badge.status === 200 && /Ondo/.test(badge.body) && /Issuer-listed/.test(badge.body))

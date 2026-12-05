@@ -37,10 +37,10 @@
       "expect": "FAIL a wrapped revert both probes pass"
     },
     {
-      "name": "would_succeed without the eth_estimateGas agreement",
-      "find": "    if (!est.ok) return { ...head1, ...unknown(est.kind === 'gas_cap' ? 'rpc_gas_cap' : 'estimate_disagrees', { amount_out_simulated_base_units: out.toString() }) }\n    if (qtyOf(est.result) == null) return { ...head1, ...unknown('return_undecodable', { amount_out_simulated_base_units: out.toString() }) }\n",
-      "replace": "",
-      "expect": "FAIL eth_call passing while eth_estimateGas fails"
+      "name": "a revert from the estimate is not a disagreement",
+      "find": "    if (!est.ok && (est.kind === 'revert' || est.kind === 'gas_cap' || est.kind === 'late')) return",
+      "replace": "    if (!est.ok && (est.kind === 'gas_cap' || est.kind === 'late')) return",
+      "expect": "FAIL eth_call passing while eth_estimateGas reverts, twice"
     },
     {
       "name": "the stock token's address is allowed into the override object",
@@ -161,6 +161,36 @@
       "find": " && low(blk.parentHash) === headHash } : null",
       "replace": " } : null",
       "expect": "FAIL a reorg (the simulated block"
+    },
+    {
+      "name": "the estimate is not asked again",
+      "find": "if (!est.ok && est.kind !== 'gas_cap' && est.kind !== 'late') est = await rc(",
+      "replace": "if (false) est = await rc(",
+      "expect": "FAIL the estimate failing once on a node error is asked again"
+    },
+    {
+      "name": "the gas from the simulated block is not said as such",
+      "find": "...(est.ok || blockGas == null ? {} : { gas_basis: 'simulated_block' }), ",
+      "replace": "",
+      "expect": "FAIL a node error twice is no word about the swap"
+    },
+    {
+      "name": "a node error twice is judged on eth_call alone",
+      "find": "    if (est.ok && qtyOf(est.result) == null)",
+      "replace": "    if (!est.ok) return { ...head1, result: 'would_succeed', amount_out_simulated_base_units: out.toString(), gas_units: null, revert: null }\n    if (est.ok && qtyOf(est.result) == null)",
+      "expect": "FAIL a node error twice and no simulated block"
+    },
+    {
+      "name": "gas_basis claimed with no gas read",
+      "find": "...(est.ok || blockGas == null ? {} : { gas_basis: 'simulated_block' })",
+      "replace": "...(est.ok ? {} : { gas_basis: 'simulated_block' })",
+      "expect": "FAIL a node error twice and a block with no gasUsed"
+    },
+    {
+      "name": "the gas cap on the retry is judged by the block",
+      "find": "(est.kind === 'revert' || est.kind === 'gas_cap' || est.kind === 'late')) return",
+      "replace": "(est.kind === 'revert' || est.kind === 'late')) return",
+      "expect": "FAIL a node error, then the gas cap on the retry"
     }
   ]
 }

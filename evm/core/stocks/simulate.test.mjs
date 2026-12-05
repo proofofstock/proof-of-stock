@@ -57,6 +57,12 @@ console.log('the arguments')
   check('a chain off the prototype of an object is no chain: constructor, toString, __proto__, hasOwnProperty, valueOf, and a list', ['constructor', 'toString', '__proto__', 'hasOwnProperty', 'valueOf', ['base']].every((c) => /chain must be one of/.test(parseInput({ chain: c, token: 'TSLA', usd: 25 }, { fromText: true }).error || '')))
   check('usd: 1 to 1,000,000, at most 2 decimals', parseInput({ chain: 'base', token: A, usd: 0.5 }).error && parseInput({ chain: 'base', token: A, usd: 1e6 + 1 }).error && parseInput({ chain: 'base', token: A, usd: 1.005 }).error && parseInput({ chain: 'base', token: A, usd: 12.34 }).input)
   check('over HTTP the numbers come as text and are parsed strictly', parseInput({ chain: 'base', token: A, usd: '25', slippage_bps: '30' }, { fromText: true }).input.slippageBps === 30 && parseInput({ chain: 'base', token: A, usd: '25e1' }, { fromText: true }).error)
+  {
+    const keyName = '0x' + 'ab'.repeat(32)
+    const e = parseInput({ chain: 'base', token: A, usd: 25, [keyName]: 1 }).error || ''
+    check('an unknown argument whose name looks like a key is refused and never repeated (outside audit 05.12, O2)', /unknown argument \(a name that looks like a key/.test(e) && !/abab/.test(e), e)
+    check('...an ordinary unknown name is still said', /unknown argument extra/.test(parseInput({ chain: 'base', token: A, usd: 25, extra: 1 }).error || ''))
+  }
   check('an unknown argument and a bad chain are refused', parseInput({ chain: 'base', token: A, usd: 25, extra: 1 }).error && parseInput({ chain: 'eth', token: A, usd: 25 }).error)
   check(`the units: ${SIMULATE_UNITS} without a wallet, ${SIMULATE_WALLET_UNITS} with one`, SIMULATE_UNITS === 10 && SIMULATE_WALLET_UNITS === 15 && unitsOf({}) === 10 && unitsOf({ wallet: W }) === 15)
 }

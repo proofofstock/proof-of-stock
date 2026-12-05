@@ -77,6 +77,10 @@ console.log('docs links')
 console.log('tool arguments')
 {
   const schema = { type: 'object', properties: { chain: { type: 'string' } }, additionalProperties: false }
+  {
+    const e = invalid(schema, { ['0x' + 'cd'.repeat(32)]: 1 }) || ''
+    check('MCP: an unknown argument whose name looks like a key is never repeated (outside audit 05.12, O2)', /unknown argument \(a name that looks like a key/.test(e) && !/cdcd/.test(e), e)
+  }
   check('__proto__ and constructor are unknown arguments, not inherited ones', /unknown argument/.test(invalid(schema, JSON.parse('{"__proto__":{"x":1}}')) || '') && /unknown argument/.test(invalid(schema, { constructor: 1 }) || ''))
 }
 

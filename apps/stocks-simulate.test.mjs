@@ -9,7 +9,7 @@
 //
 // Run: node apps/stocks-simulate.test.mjs
 import fs from 'node:fs'
-import { createSimulator, CHAINS_SIM, BUSY } from './stocks-simulate.mjs'
+import { createSimulator, CHAINS_SIM, BUSY, CACHE_SPARE_S } from './stocks-simulate.mjs'
 import { parseInput, QUOTE_TTL_S } from '../evm/core/stocks/simulate.mjs'
 import { SELECTORS as AERO, impactVsMid } from './simulate/quote-aerodrome.mjs'
 import { STABLES, mapKey, allowanceKey, simulateSwap } from './simulate/sim-evm.mjs'
@@ -197,13 +197,55 @@ console.log('every failure of the dry run is unknown, with its reason')
     ['the RPC\'s own gas cap', { gasCap: true }, 'rpc_gas_cap'],
     ['"header not found" twice', { headerGone: 8 }, 'block_unavailable'],
     ['an undecodable return', { undecodable: true }, 'return_undecodable'],
-    ['eth_call passing while eth_estimateGas fails', { estimateFails: true }, 'estimate_disagrees'],
+    ['eth_call passing while eth_estimateGas reverts, twice', { estimateFails: true, estimateRevert: true }, 'estimate_disagrees'],
     ['an RPC timeout', { rpcDown: (m) => m === 'eth_blockNumber' }, 'rpc_unavailable'],
   ]
   for (const [what, o, reason] of cases) {
     const r = await run(world('base', o), { wallet: W })
     check(`${what}: simulation unknown, ${reason}`, r.body.simulation.result === 'unknown' && r.body.simulation.reason === reason && r.body.verdict.listed === true, JSON.stringify(r.body.simulation))
   }
+  // The estimate failing while the call returns (outside audit 05.12, O1): asked again once at the same block.
+  const estAsked = (wd) => wd.requests.filter((q) => q.kind === 'rpc' && q.method === 'eth_estimateGas').length
+  const e1w = world('base', { estimateFails: 1 })
+  const e1 = await run(e1w, { wallet: W })
+  check('the estimate failing once on a node error is asked again at the same block, and the swap is judged', e1.body.simulation.result === 'would_succeed' && e1.body.simulation.gas_units === 150000 && !('gas_basis' in e1.body.simulation) && estAsked(e1w) === 2, JSON.stringify(e1.body.simulation))
+  const e2w = world('base', { estimateFails: true })
+  const e2 = await run(e2w, { wallet: W })
+  check('a node error twice is no word about the swap: the simulated block decides, and its gas is said as its own', e2.body.simulation.result === 'would_succeed' && e2.body.simulation.gas_units === 120000 && e2.body.simulation.gas_basis === 'simulated_block' && estAsked(e2w) === 2, JSON.stringify(e2.body.simulation))
+  const erw = world('base', { estimateFails: true, estimateRevert: true })
+  await run(erw, { wallet: W })
+  check('...a revert from the estimate is asked again too, and stays a disagreement', estAsked(erw) === 2)
+  const r1 = await run(world('base', { estimateFails: 1, estimateRevert: true }), { wallet: W })
+  check('a revert once, then an answer: judged', r1.body.simulation.result === 'would_succeed' && !('gas_basis' in r1.body.simulation), JSON.stringify(r1.body.simulation))
+  const nb = await run(world('base', { estimateFails: true, simulateV1Missing: true }), { wallet: W })
+  check('a node error twice and no simulated block: unknown, never would_succeed on eth_call alone', nb.body.simulation.result === 'unknown' && nb.body.simulation.reason === 'debit_unverified', JSON.stringify(nb.body.simulation))
+  const ns = await run(world('base', { estimateFails: true, simStatusFails: true }), { wallet: W })
+  check('a node error twice and a failed swap in the block: unknown, never would_succeed', ns.body.simulation.result === 'unknown', JSON.stringify(ns.body.simulation))
+  // The review of 05.12: the gate holds for every kind, and gas_basis is said only with a gas read.
+  const capW = world('base', { estimateSeq: ['cap'] })
+  const cap = await run(capW, { wallet: W })
+  check('the estimate alone at the RPC gas cap: unknown rpc_gas_cap, not asked again', cap.body.simulation.result === 'unknown' && cap.body.simulation.reason === 'rpc_gas_cap' && estAsked(capW) === 1, JSON.stringify(cap.body.simulation))
+  const nrW = world('base', { estimateSeq: ['rpc', 'revert'] })
+  const nr = await run(nrW, { wallet: W })
+  check('a node error, then a revert on the retry: estimate_disagrees', nr.body.simulation.result === 'unknown' && nr.body.simulation.reason === 'estimate_disagrees' && estAsked(nrW) === 2, JSON.stringify(nr.body.simulation))
+  const ncW = world('base', { estimateSeq: ['rpc', 'cap'] })
+  const nc = await run(ncW, { wallet: W })
+  check('a node error, then the gas cap on the retry: rpc_gas_cap', nc.body.simulation.reason === 'rpc_gas_cap', JSON.stringify(nc.body.simulation))
+  const ltW = world('base', { estimateSeq: ['rpc'], onEstimate: () => { clock += 20000 } })
+  const lt = await run(ltW, { wallet: W })
+  clock = NOW0
+  check('the time budget spent at the estimate: unknown timed_out, never would_succeed', lt.body.simulation.result === 'unknown' && lt.body.simulation.reason === 'timed_out', JSON.stringify(lt.body.simulation))
+  const ngW = world('base', { estimateFails: true, simGasUsed: null })
+  const ng = await run(ngW, { wallet: W })
+  check('a node error twice and a block with no gasUsed: judged, gas null, and no gas_basis claimed', ng.body.simulation.result === 'would_succeed' && ng.body.simulation.gas_units === null && !('gas_basis' in ng.body.simulation), JSON.stringify(ng.body.simulation))
+  const bigW = world('base', { estimateFails: true, simGasUsed: '0x' + (2n ** 60n).toString(16) })
+  const big = await run(bigW, { wallet: W })
+  check('...an absurd gasUsed past what a JSON number holds is no figure either', big.body.simulation.gas_units === null && !('gas_basis' in big.body.simulation), JSON.stringify(big.body.simulation))
+  const okRun = await run(world('base'), { wallet: W })
+  check('a clean run says no gas_basis: the gas is the estimate', okRun.body.simulation.result === 'would_succeed' && !('gas_basis' in okRun.body.simulation))
+  const gcw = world('base', { gasCap: true })
+  await run(gcw, { wallet: W })
+  check('the RPC\'s own gas cap is not asked again', estAsked(gcw) <= 1)
   const once = await run(world('base', { headerGone: 1 }), { wallet: W })
   check('"header not found" once: retried at a fresh head, then answered', once.body.simulation.result === 'would_succeed' && once.body.simulation.head_block === 30000001)
   // A build that is right in every field but names another router.
@@ -558,9 +600,16 @@ console.log('the cache and the cap')
   const b = await run(wd, { chain: 'robinhood' }, { sim })
   const n1 = wd.requests.filter((q) => q.kind === 'aggregator').length
   check('the same question within QUOTE_TTL_S is answered from the cache, with cached: true and its age', a.body.quote.cached === false && b.body.quote.cached === true && b.body.quote.age_s === 5 && b.body.quote.valid_for_s === QUOTE_TTL_S - 5 && n1 === 2)
+  clock = NOW0 + (QUOTE_TTL_S - CACHE_SPARE_S) * 1000 - 1000
+  const late1 = await run(wd, { chain: 'robinhood' }, { sim })
+  check('a cached quote with more than the spare left is still reused', late1.body.quote.cached === true)
+  clock = NOW0 + (QUOTE_TTL_S - CACHE_SPARE_S) * 1000
+  const late2 = await run(wd, { chain: 'robinhood' }, { sim })
+  check('...one with only the spare left is not: a fresh quote, so the answer never carries one about to expire (outside audit 05.12, N2)', late2.body.quote.cached === false && late2.body.quote.valid_for_s === QUOTE_TTL_S)
+  const n2 = wd.requests.filter((q) => q.kind === 'aggregator').length
   clock += QUOTE_TTL_S * 1000
   const c = await run(wd, { chain: 'robinhood' }, { sim })
-  check('...and asked again after it', c.body.quote.cached === false && wd.requests.filter((q) => q.kind === 'aggregator').length === 4)
+  check('...and asked again after it', c.body.quote.cached === false && wd.requests.filter((q) => q.kind === 'aggregator').length === n2 + 2)
   clock += 1000
   const ws = world('base')
   const simB = createSimulator({ data: siteData(), fetchImpl: ws.fetchImpl, env: {}, now, log: () => {} })

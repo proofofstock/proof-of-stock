@@ -229,7 +229,7 @@ export function world (chain = 'base', o = {}) {
           if (r.moved.creditTo === String(c.from).toLowerCase()) tokenDelta += r.moved.credit
           tokenDelta -= wd.feeTaken ?? 0n
         }
-        return { status: '0x1', returnData: r.result, logs: [] }
+        return { status: '0x1', returnData: r.result, logs: [], ...(wd.simGasUsed === null ? {} : { gasUsed: wd.simGasUsed ?? '0x1d4c0' }) }
       })
       // The simulated block is the base block's child (or, for a test, another number), with its own later time.
       const base = typeof params[1] === 'object' ? byHash.get(String(params[1].blockHash).toLowerCase()) : BigInt(params[1])
@@ -244,7 +244,19 @@ export function world (chain = 'base', o = {}) {
       if (override) wd.overrides.push(override)
       const isSwap = CHAINS_SIM[chain].routers.includes(String(tx.to).toLowerCase()) || [KYBER_ROUTER, OTHER_ROUTER].includes(String(tx.to).toLowerCase())
       if (isSwap && wd.gasCap) return { error: { code: -32000, message: 'gas required exceeds allowance (25000000)' } }
-      if (isSwap && method === 'eth_estimateGas' && wd.estimateFails) return { error: { code: -32000, message: 'gas estimation failed' } }
+      // estimateFails: true always, a number that many times; estimateRevert makes the failure a revert, not a node error.
+      // estimateSeq: one kind per swap estimate, in order ('rpc', 'revert', 'cap'), then answers; onEstimate runs on each.
+      if (isSwap && method === 'eth_estimateGas' && wd.onEstimate) wd.onEstimate()
+      if (isSwap && method === 'eth_estimateGas' && Array.isArray(wd.estimateSeq) && wd.estimateSeq.length) {
+        const k = wd.estimateSeq.shift()
+        if (k === 'revert') return { error: { code: 3, message: 'execution reverted', data: '0x' } }
+        if (k === 'cap') return { error: { code: -32000, message: 'gas required exceeds allowance (25000000)' } }
+        return { error: { code: -32000, message: 'gas estimation failed' } }
+      }
+      if (isSwap && method === 'eth_estimateGas' && wd.estimateFails) {
+        if (typeof wd.estimateFails === 'number') wd.estimateFails--
+        return wd.estimateRevert ? { error: { code: 3, message: 'execution reverted', data: '0x' } } : { error: { code: -32000, message: 'gas estimation failed' } }
+      }
       const { s, nat } = applied(override)
       const r = exec(tx, s, nat)
       if (r.revert !== undefined) return revert(r.revert, 'execution reverted')
