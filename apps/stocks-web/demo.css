@@ -13,7 +13,7 @@
 .dm-view[aria-pressed="true"] { color: var(--on-accent); background: var(--accent); }
 .dm-view:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; }
 .dm-live { display: inline-flex; align-items: center; gap: 8px; color: var(--accent-hi); font: 600 11px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; }
-.dm-live[hidden], .dm-noscript[hidden] { display: none; }
+.dm-live[hidden], .dm-noscript[hidden], .dm-err[hidden] { display: none; }
 .dm-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent-hi); animation: dm-pulse 1s ease-in-out infinite; }
 @keyframes dm-pulse { 50% { opacity: .3; transform: scale(.7); } }
 
@@ -105,6 +105,7 @@
 .dm-more label { display: block; margin: 12px 0 6px; color: var(--faint); font-size: 12.5px; }
 .dm-more input { font-size: 13px; }
 .dm-noscript { grid-column: 1 / -1; margin: 0; color: var(--warn); font: 13px/1.5 var(--sans); }
+.dm-err { grid-column: 1 / -1; margin: 0; color: var(--warn); font: 13px/1.5 var(--sans); }
 
 .dm-steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 6px 0 22px; padding: 0; list-style: none; }
 .dm-steps li { display: flex; gap: 12px; padding: 14px 16px; border: 1px solid var(--hair); border-radius: 14px; background: var(--panel); }

@@ -122,6 +122,7 @@ export function demoPage ({ version, assets }) {
           <!-- Quick amounts (owner, 26.11): a click writes "<stock> <amount>$" into the field; with no stock there, a random one. -->
           <div class="dm-amts" role="group" aria-label="Quick amounts">${amounts}</div>
         </div>
+        <p class="dm-err" id="dm-usd-err" role="alert" hidden>Enter an amount from $1 to $1,000,000, like 250 or 2,000.</p>
         <!-- The wallet is for developers only (owner, 25.11): shown in the Developer view, ignored in the others. -->
         <details class="dm-more dm-dev-only" id="dm-wallet">
           <summary>For developers: dry-run and build the swap for your wallet</summary>

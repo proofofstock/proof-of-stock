@@ -369,11 +369,14 @@ async function go () {
   const query = cleanQuery(intent.query), chip = chosenChip(query)
   // The wallet is read in the Developer view only (owner, 25.11): elsewhere it is hidden, and a value typed earlier is ignored.
   if (intent.usd != null) $('dm-usd').value = String(intent.usd)
-  if (!(Number($('dm-usd').value) > 0)) $('dm-usd').value = '20'
-  const usdIn = Number($('dm-usd').value), from = document.body.dataset.view === 'dev' ? $('dm-from').value.trim() || null : null
+  // An empty Amount is the default $20; anything else must be an amount, or nothing runs (outside QA, 05.12: -10, 0
+  // and "abc" each quietly became $20).
+  if (!$('dm-usd').value.trim()) $('dm-usd').value = '20'
+  const usdIn = amountOf($('dm-usd').value), from = document.body.dataset.view === 'dev' ? $('dm-from').value.trim() || null : null
+  if (usdIn == null) { amountError(true); return }
   if (!said) { $('dm-q').focus(); return }
   busy = true; run.disabled = true; live.hidden = false
-  log.replaceChildren(); wire = []; ctx = { query, usd: usdIn > 0 ? usdIn : 20, dryWallet: from || EXAMPLE_WALLET }
+  log.replaceChildren(); wire = []; ctx = { query, usd: usdIn, dryWallet: from || EXAMPLE_WALLET }
   await show(h('li', { class: 'dm-card you' }, h('span', { class: 'dm-who' }, 'You'), h('div', { class: 'dm-body' }, h('p', {}, said))))
   const queue = []
   let wake = null
@@ -418,7 +421,30 @@ for (const a of document.querySelectorAll('.dm-amt[data-usd]')) {
     run.focus()
   })
 }
-$('dm-clear').addEventListener('click', () => { $('dm-q').value = ''; $('dm-usd').value = '20'; mark(); $('dm-q').focus() })
+$('dm-clear').addEventListener('click', () => { $('dm-q').value = ''; $('dm-usd').value = '20'; amountError(false); mark(); $('dm-q').focus() })
+
+// The Amount field and the amount in the request are one value (outside QA, 05.12): a quick amount wrote "Tesla 100$"
+// into the request, and a later 2000 typed in Amount was overruled by it at Search. So a change in Amount rewrites the
+// amount in the request (or takes it out, while Amount holds no amount), and the two never disagree.
+/** The amount as typed: dollars from 1 to 1,000,000, at most 2 decimals, commas and a $ allowed; null otherwise. */
+function amountOf (s) {
+  const t = String(s ?? '').replace(/[\s,$]/g, '')
+  if (!/^\d{1,7}(\.\d{1,2})?$/.test(t)) return null
+  const n = Number(t)
+  return n >= 1 && n <= 1_000_000 ? n : null
+}
+function amountError (on) {
+  const err = $('dm-usd-err')
+  err.hidden = !on
+  $('dm-usd').setAttribute('aria-invalid', String(on))
+  if (on) { $('dm-usd').closest('details').open = true; $('dm-usd').focus() }
+}
+$('dm-usd').addEventListener('input', () => {
+  amountError(false)
+  const stock = amountless($('dm-q').value), n = amountOf($('dm-usd').value)
+  if (cleanQuery(stock)) $('dm-q').value = n == null ? stock : `${stock} ${n}$`
+  mark()
+})
 
 $('dm-noscript').hidden = true
 form.addEventListener('submit', (ev) => { ev.preventDefault(); go() })
