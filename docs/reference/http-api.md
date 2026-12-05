@@ -498,11 +498,11 @@ In the order the answer lists them. A **fixed** rule is always enforced; a polic
 | `max_premium` | `max_premium` (0.03) | the effective price of this size is within the limit of the issuer's reference, both ways, in exact arithmetic (`/api/simulate`'s `premium_check.within`) | it is outside |
 | `max_reference_age` | `max_reference_age_s` (3600) | the reference was updated at most that many seconds ago | it is older than a limit the caller set (`policy_source` `caller`). Older than the default limit, the rule is `unknown`, `reason: "reference_held"` |
 | `min_liquidity` | `min_liquidity_usd` (50000) | the deepest pool recorded holds at least that much, at a reading at most 1,800 s old | it holds less, or the reading found no pool |
-| `simulated_buy` | `require_dry_run` (false) | a fit quote exists for this size; with a wallet, the dry run would succeed | no route, no fit quote, a venue or wallet the issuer refuses, a dry run that would revert, a token not minted or paused |
+| `simulated_buy` | `require_dry_run` (false) | a fit quote exists for this size and the sell-back of its tokens was read and returns at least `fit_rule.min_sell_back_share` of the input (on Robinhood Chain, where `simulate_buy` judges no line, from `sell_back.usd_back` over the input); with a wallet, the dry run would succeed. A sell-back not read is `unknown`, `sell_back_unread` | no route, no fit quote, a sell-back with no route or under that share (`sell_back_low`), a venue or wallet the issuer refuses, a dry run that would revert, a token not minted or paused |
 | `max_price_impact` | `max_price_impact` (0.02) | the effective price is at most that far above a pool mid read with the quote (`simulate_buy`'s `price_impact`); `unknown`, `no_mid_at_quote`, where none was read (a KyberSwap route across pools, Robinhood Chain) | it is further |
 | `transfers_allow_buyer` | fixed | Base: the token's B20 rules are open, or restricted and the buyer's own read allows the wallet. Robinhood Chain: `not_applicable` (no B20 rules; the dry run meets any the token enforces) | transfers are paused on chain, or the receiver policy refuses the wallet |
 | `multiplier_not_pending` | `multiplier_not_pending` (true) | no change of the share multiplier is pending. Base: `not_reported` (Coinbase's list carries no pending multiplier). A list with no multiplier at all: `unknown`, `no_source` | one is |
-| `pool_not_drained_24h` | `pool_not_drained_24h` (false) | the quoted pool and the deepest pool had no `drop`, `drained` or `gone` event in the last 24 hours, pool life tracks the deepest one, and it is not drained or gone already (else `unknown`, `pool_down`) | one of them had |
+| `pool_not_drained_24h` | `pool_not_drained_24h` (false) | every pool the quote's route goes through (`route.pool`, or an aggregator route's `route.pool_ids`) and the deepest pool had no `drop`, `drained` or `gone` event in the last 24 hours, pool life tracks the deepest one, and it is not drained or gone already (else `unknown`, `pool_down`) | one of them had |
 | (any rule) | `strict` (false) | `strict: true`: a rule that holds only because the issuer publishes nothing to check (`basis` `not_reported`, below) is `ok: null`, `reason: "no_source"` instead, so the decision is `unknown` | it never turns a failed rule into anything else |
 
 **What a rule rests on: `basis`.** Every rule carries `basis`, one of three values:
@@ -520,8 +520,9 @@ never allows today. `not_applicable` is a fact about the chain, not a missing re
 `simulated_buy` is always enforced: `require_dry_run` only adds the dry run, which then needs a wallet. With a wallet
 the dry run is checked whatever `require_dry_run` says. `pool_not_drained_24h` reads the pool-life events the passport
 carries (`latest.liquidity.deepest_pool_life` and `pool_events_24h`, from [pool life](#route-history)). Silence counts
-only for the pool pool life tracks: a quoted pool that is not it, a pool under its $10,000 floor, or a passport
-without the block is `unknown` (`pool_not_tracked`, `pool_life_unavailable`), which is why the rule is off by default.
+only for the pool pool life tracks: a quoted pool that is not it, a route across pools that are not all it, a route
+whose pools are not all named (`pool_ids` null), a pool under its $10,000 floor, or a passport without the block is
+`unknown` (`pool_not_tracked`, `pool_life_unavailable`), which is why the rule is off by default.
 
 The defaults are constants of ours, used elsewhere already: the 3% premium limit of `simulate_buy` and /demo, the hour
 after which a passport calls a reference held, the depth below which it calls a pool thin. The 2% price impact is
@@ -559,8 +560,8 @@ held reference sets it higher, or to `null` together with `max_premium` (a held 
 The numbers above are made up, and the rules are cut to three. Each rule is
 `{ rule, ok, value, limit, evidence, basis, reason?, enforced }`: `ok` is `true`, `false` or `null`; `basis` is
 `checked`, `not_reported` or `not_applicable` (above); `reason` says why a rule
-failed (`over_limit`, `under_limit`, `no_pool`, `no_route`, `no_fit_quote`, `would_revert`, `pending`, `pool_fell`, …)
-or why it could not be checked (`reference_held`, `reading_stale`, `no_mid_at_quote`, `quote_unavailable`,
+failed (`over_limit`, `under_limit`, `no_pool`, `no_route`, `no_fit_quote`, `would_revert`, `pending`, `pool_fell`, `sell_back_low`, …)
+or why it could not be checked (`reference_held`, `reading_stale`, `no_mid_at_quote`, `quote_unavailable`, `sell_back_unread`,
 `no_wallet`, `buyer_unknown`, `transfers_unread`, `pool_life_unavailable`, `pool_down`, `not_reached`, `passport_unavailable`, `no_source`, `other_issuer`, …);
 `turned_off` marks a rule the policy turned off, never counted. `failed` and `unchecked` name the enforced rules that
 decided a `deny` or an `unknown`. A token refused before any quote (a look-alike, not on the list) is `deny` with the

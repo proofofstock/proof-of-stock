@@ -1,5 +1,5 @@
 {
-  "_finding": "KyberSwap's answer is held to itself and to the swap it builds (review of #282): a summary whose route's own final outputs do not add up to its amountOut, less a fee it declares on the output, is quote_mismatch and never priced; a build whose input goes to a receiver outside the quoted route's pools is build_unverified and never run. A Uniswap v4 hop is held by its key: the key sent with the hop must hash to the quoted id, on the chain's PoolManager, with native ETH only where the route names the chain's wrapped token, and be carried in one piece in the executor data (input currency, four words, output currency, fee, tick spacing, hooks); a Fermi hop by the settlement contract pinned for its chain and both tokens of its pair; a hop with neither has no evidence and its build is build_unverified.",
+  "_finding": "KyberSwap's answer is held to itself and to the swap it builds (review of #282): a summary whose route's own final outputs do not add up to its amountOut, less a fee it declares on the output, is quote_mismatch and never priced; a build whose input goes to a receiver outside the quoted route's pools is build_unverified and never run. A Uniswap v4 hop is held by its key: the key sent with the hop must hash to the quoted id, on the chain's PoolManager, with native ETH only where the route names the chain's wrapped token, and be carried in one piece in the executor data (input currency, four words, output currency, fee, tick spacing, hooks); a Fermi hop by the settlement contract pinned for its chain and both tokens of its pair; a hop with neither has no evidence and its build is build_unverified. An aggregator route names every pool it goes through (route.pool_ids, an address or a v4 id), or null when one hop names none, so check_before_buy never checks a part of the route as the whole.",
   "target": "apps/simulate/quote-kyberswap.mjs",
   "runner": [
     "node",
@@ -113,6 +113,24 @@
       "find": "return [fermi.slice(2), tIn.slice(2), tOut.slice(2)]",
       "replace": "return [fermi.slice(2)]",
       "expect": "FAIL ...a Fermi build that does not carry the input token"
+    },
+    {
+      "name": "a hop with no readable pool is left out of pool_ids",
+      "find": "const poolIds = ids.every((a) => ADDRESS.test(a) || POOL_ID.test(a)) ? [...new Set(ids)] : null",
+      "replace": "const poolIds = [...new Set(ids.filter((a) => ADDRESS.test(a) || POOL_ID.test(a)))]",
+      "expect": "FAIL ...a hop whose pool cannot be read"
+    },
+    {
+      "name": "v4 pools are not named in pool_ids",
+      "find": "const poolIds = ids.every((a) => ADDRESS.test(a) || POOL_ID.test(a)) ? [...new Set(ids)] : null",
+      "replace": "const poolIds = ids.every((a) => ADDRESS.test(a)) ? [...new Set(ids)] : null",
+      "expect": "FAIL ...the v4 pool is named in the route by its id"
+    },
+    {
+      "name": "pool_ids from the first split only",
+      "find": "  const ids = swaps.map((s) => low(s.pool))",
+      "replace": "  const ids = rs.route[0].map((s) => low(s.pool))",
+      "expect": "FAIL ...a route of two splits and two hops names all its pools"
     }
   ]
 }

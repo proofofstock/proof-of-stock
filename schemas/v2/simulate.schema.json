@@ -258,7 +258,7 @@
     "route": {
       "oneOf": [
         { "type": "null" },
-        { "type": "object", "required": ["kind", "pools", "hops"], "properties": { "kind": { "enum": ["single_pool", "aggregator"] }, "pools": { "type": "array", "items": { "type": "string", "pattern": "^[a-z0-9\\-/]{1,32}$" } }, "hops": { "type": "integer", "minimum": 0 }, "tick_spacing": { "type": "integer" }, "pool": { "type": "string" }, "splits": { "type": "integer" } } }
+        { "type": "object", "required": ["kind", "pools", "hops"], "properties": { "kind": { "enum": ["single_pool", "aggregator"] }, "pools": { "type": "array", "items": { "type": "string", "pattern": "^[a-z0-9\\-/]{1,32}$" } }, "hops": { "type": "integer", "minimum": 0 }, "tick_spacing": { "type": "integer" }, "pool": { "type": "string" }, "splits": { "type": "integer" }, "pool_ids": { "type": ["array", "null"], "description": "an aggregator route: every pool it goes through, by address (or Uniswap v4 pool id); null when a hop names no pool that can be read", "items": { "type": "string", "pattern": "^0x([0-9a-f]{40}|[0-9a-f]{64})$" } } } }
       ]
     }
   }

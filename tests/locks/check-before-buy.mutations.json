@@ -1,5 +1,5 @@
 {
-  "_finding": "check_before_buy decides ALLOW, DENY or UNKNOWN for a planned purchase (evm/core/stocks/check-before-buy.mjs). No evidence, no allow: an enforced rule that could not be checked makes the decision unknown, a failed one deny; listed needs the list proof; the fixed rules cannot be named in a policy; a rule turned off is not computed; pool life that is not served, a stale depth, a restricted token for an unknown buyer and a missing dry run are unknown, never held; a passport from another read of the issuer list is not mixed in; a look-alike's text never enters the sentence. A rule that holds only because its source publishes nothing (Base halts: not_reported; Robinhood Chain B20: not_applicable) says so in basis and in the sentence, and policy.strict makes it unknown (no_source) without touching any other rule. A contract another issuer lists on the chain (Ondo on Robinhood Chain), which /verify reports as listed by that issuer, is unknown (other_issuer) by the verdict's issuer, never the chain's own listing and never allow. strict refuses only not_reported; not_applicable is a fact and holds. multiplier_not_pending is not_reported on Base and unknown with no multiplier. A tracked pool already drained or gone is unknown, not silence. An issuer reference older than the DEFAULT age limit is unknown (reference_held), never deny (owner, 03.12.2026: Coinbase refreshes its NAV at irregular times); past a limit the caller set, it is a deny. Only a limit marked default softens it: an input with no policy source denies (fail closed).",
+  "_finding": "check_before_buy decides ALLOW, DENY or UNKNOWN for a planned purchase (evm/core/stocks/check-before-buy.mjs). No evidence, no allow: an enforced rule that could not be checked makes the decision unknown, a failed one deny; listed needs the list proof; the fixed rules cannot be named in a policy; a rule turned off is not computed; pool life that is not served, a stale depth, a restricted token for an unknown buyer and a missing dry run are unknown, never held; a passport from another read of the issuer list is not mixed in; a look-alike's text never enters the sentence. A rule that holds only because its source publishes nothing (Base halts: not_reported; Robinhood Chain B20: not_applicable) says so in basis and in the sentence, and policy.strict makes it unknown (no_source) without touching any other rule. A contract another issuer lists on the chain (Ondo on Robinhood Chain), which /verify reports as listed by that issuer, is unknown (other_issuer) by the verdict's issuer, never the chain's own listing and never allow. strict refuses only not_reported; not_applicable is a fact and holds. multiplier_not_pending is not_reported on Base and unknown with no multiplier. A tracked pool already drained or gone is unknown, not silence. An issuer reference older than the DEFAULT age limit is unknown (reference_held), never deny (owner, 03.12.2026: Coinbase refreshes its NAV at irregular times); past a limit the caller set, it is a deny. Only a limit marked default softens it: an input with no policy source denies (fail closed). Every pool a quoted route goes through is checked by pool_not_drained_24h: an aggregator route by its pool_ids, a route whose pools are not all named is unknown, never the deepest pool alone (outside audit, 05.12). simulated_buy holds only with the sell-back of the quoted tokens read and at least half the input, on Robinhood Chain too where simulate_buy judges no line; a sell-back not read is unknown (sell_back_unread), none back or under half is deny (sell_back_low), and a dry run that would succeed does not stand in for it.",
   "target": "evm/core/stocks/check-before-buy.mjs",
   "runner": [
     "node",
@@ -227,6 +227,72 @@
       "find": "const ageLimitIsCallers = !(input.policySource && input.policySource.max_reference_age_s === 'default')",
       "replace": "const ageLimitIsCallers = !!(input.policySource && input.policySource.max_reference_age_s === 'caller')",
       "expect": "FAIL an input with no policy source fails closed"
+    },
+    {
+      "name": "only route.pool is checked, an aggregator route's pools are not",
+      "find": "const quoted = routePoolsOf(sim.quote)",
+      "replace": "const quoted = sim.quote && sim.quote.route && sim.quote.route.pool ? [low(sim.quote.route.pool)] : []",
+      "expect": "FAIL KyberSwap through a second pool that drained"
+    },
+    {
+      "name": "a route whose pools are not all named passes on the deepest pool",
+      "find": "  if (quoted == null) return r('pool_not_drained_24h', null, { limit: POOL_WINDOW_S, evidence: ev, reason: 'pool_not_tracked' })\n",
+      "replace": "",
+      "expect": "FAIL a route with a hop that names no pool"
+    },
+    {
+      "name": "a v4 pool id in the route is dropped",
+      "find": "route.pool_ids.every((x) => typeof x === 'string' && POOL_ID.test(x))",
+      "replace": "route.pool_ids.every((x) => typeof x === 'string' && ADDRESS.test(x))",
+      "expect": "FAIL a Uniswap v4 pool id in the route is checked by its id"
+    },
+    {
+      "name": "a sell-back not read holds",
+      "find": "  if (exit.ok !== true) return r('simulated_buy', null, { value: 'quoted', limit, evidence: ev, reason: 'sell_back_unread' })\n",
+      "replace": "",
+      "expect": "FAIL Base, a sell-back not read (timed_out)"
+    },
+    {
+      "name": "a sell-back under the floor holds",
+      "find": "  if (exit.ok === false) return r('simulated_buy', false,",
+      "replace": "  if (exit.ok === 'never') return r('simulated_buy', false,",
+      "expect": "FAIL Robinhood Chain, a sell-back under half the input"
+    },
+    {
+      "name": "a sell-back with no route is not read, not low",
+      "find": "  if (sb.result === 'no_route') return { ok: false, evidence: { ...ev, share: 0 } }",
+      "replace": "  if (sb.result === 'no_route') return { ok: null, evidence: { ...ev, share: 0 } }",
+      "expect": "FAIL Robinhood Chain, a sell-back with no route"
+    },
+    {
+      "name": "exactly half is under the floor",
+      "find": "return { ok: share >= min, evidence: { ...ev, share } }",
+      "replace": "return { ok: share > min, evidence: { ...ev, share } }",
+      "expect": "FAIL ...exactly half the input holds"
+    },
+    {
+      "name": "the dry run stands in for the sell-back",
+      "find": "  // A quote is fit only with its sell-back read (owner, 05.12)",
+      "replace": "  if (s && s.result === 'would_succeed') return r('simulated_buy', true, { value: 'would_succeed', limit, evidence: ev })\n  // A quote is fit only with its sell-back read (owner, 05.12)",
+      "expect": "FAIL ...and a dry run that would succeed does not stand in for the sell-back"
+    },
+    {
+      "name": "a sell-back from another venue is taken",
+      "find": "  if (sb.source != null && qs != null && sb.source !== qs) return { ok: null, evidence: ev }\n",
+      "replace": "",
+      "expect": "FAIL a sell-back from another venue than the one quoted"
+    },
+    {
+      "name": "an unread sell-back hides a revert",
+      "find": "  if (s && s.result === 'would_revert') return r('simulated_buy', false,",
+      "replace": "  if (s && s.result === 'never') return r('simulated_buy', false,",
+      "expect": "FAIL a dry run that would revert is a deny even when the sell-back was not read"
+    },
+    {
+      "name": "a single-pool route is taken at its word",
+      "find": "ADDRESS.test(String(route.pool || '')) && !(route.hops > 1) && route.pool_ids == null ?",
+      "replace": "ADDRESS.test(String(route.pool || '')) ?",
+      "expect": "FAIL a single-pool route that says it has more hops"
     }
   ]
 }

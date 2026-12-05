@@ -122,6 +122,18 @@ console.log('the quotes are held to what was asked')
   check('decimals unreadable: the quote is unknown, never computed with a default', h.body.quote.result === 'unknown' && h.body.quote.reason === 'decimals_unavailable' && h.body.quote.tokens_out === null)
   const rh = await run(world('robinhood'))
   check('Robinhood Chain: KyberSwap is the primary, and its dollar figures for the token are not taken', rh.body.quote.source === 'kyberswap' && !JSON.stringify(rh.body).includes('999') && rh.body.context.notes.includes('minted_unknown'))
+  check('...its route names every pool it goes through (pool_ids), for the pool rule of check_before_buy', Array.isArray(rh.body.quote.route.pool_ids) && rh.body.quote.route.pool_ids.length > 0 && rh.body.quote.route.pool_ids.every((x) => /^0x[0-9a-f]{40}$/.test(x)), JSON.stringify(rh.body.quote.route))
+  // Two splits of two hops each through an intermediate token, one pool used by both: every pool, once, in lowercase.
+  const MID = '0x' + '3d'.repeat(20), P1 = '0x' + 'A1'.repeat(20), P2 = '0x' + 'a2'.repeat(20), P3 = '0x' + 'a3'.repeat(20)
+  const splitRoute = (rs, pools) => { const a = BigInt(rs.amountIn), o = BigInt(rs.amountOut), a1 = a / 2n, o1 = o / 2n
+    const leg = (amt, out, [x, y]) => [{ pool: x, tokenIn: rs.tokenIn, tokenOut: MID, exchange: 'uniswap-v3', swapAmount: String(amt), amountOut: '1' }, { pool: y, tokenIn: MID, tokenOut: rs.tokenOut, exchange: 'uniswap-v3', swapAmount: '1', amountOut: String(out) }]
+    return [leg(a1, o1, pools[0]), leg(a - a1, o - o1, pools[1])] }
+  const multi = await run(world('robinhood', { kyber: ({ rs, sell }) => ({ status: 200, body: { code: 0, data: { routeSummary: sell ? rs : { ...rs, route: splitRoute(rs, [[P1, P2], [P3, P1]]) } } } }) }))
+  check('...a route of two splits and two hops names all its pools, each once, in lowercase', multi.body.quote.result === 'ok' && JSON.stringify(multi.body.quote.route.pool_ids) === JSON.stringify([P1.toLowerCase(), P2, P3]), JSON.stringify(multi.body.quote.route))
+  const mixed = await run(world('robinhood', { kyber: ({ rs, sell }) => ({ status: 200, body: { code: 0, data: { routeSummary: sell ? rs : { ...rs, route: splitRoute(rs, [[P1, P2], [P3, 'pool-7']]) } } } }) }))
+  check('...one unreadable hop among readable ones: pool_ids is null, never the readable ones alone', mixed.body.quote.result === 'ok' && mixed.body.quote.route.pool_ids === null, JSON.stringify(mixed.body.quote.route))
+  const unnamed = await run(world('robinhood', { kyber: ({ rs, sell }) => ({ status: 200, body: { code: 0, data: { routeSummary: sell ? rs : { ...rs, route: [[{ ...rs.route[0][0], pool: 'pool-7' }]] } } } }) }))
+  check('...a hop whose pool cannot be read: pool_ids is null, never the pools that could be', unnamed.body.quote.result === 'ok' && unnamed.body.quote.route.pool_ids === null, JSON.stringify(unnamed.body.quote.route))
 }
 
 console.log('the dry run: only what is missing, the token as it is')
@@ -387,6 +399,7 @@ console.log('Base: the primary is the fit quote (v2.3, §3.4)')
   const v4only = ({ tokenIn, tokenOut, amountIn, sell, rs }) => ({ status: 200, body: { code: 0, data: { routeSummary: sell ? rs : { ...rs, amountOut: '24950000', route: [[{ pool: V4, tokenIn, tokenOut, exchange: 'uniswap-v4', swapAmount: amountIn, amountOut: '24950000' }]] } } } })
   const v4 = await run(world('base', { pools: {}, kyber: v4only }))
   check('only on Uniswap v4: Aerodrome\'s line venue_unsupported (never no_route), KyberSwap the primary', v4.body.venues.aerodrome.reason === 'venue_unsupported' && v4.body.quote.source === 'kyberswap' && /venue_unsupported/.test(v4.body.summary), JSON.stringify(v4.body.venues.aerodrome))
+  check('...the v4 pool is named in the route by its id', JSON.stringify(v4.body.quote.route.pool_ids) === JSON.stringify([V4]), JSON.stringify(v4.body.quote.route))
   // KyberSwap through the very pool Aerodrome quoted, with an output of its own 8.7% under that pool's mid, while
   // Aerodrome's line fails its sell-back: KyberSwap is measured on its own output, never on Aerodrome's 0.4%.
   const sameW = world('base', { sellOut: 30000n, kyberOut: (amt, sell) => (sell ? 24900000n : 23000000n) })

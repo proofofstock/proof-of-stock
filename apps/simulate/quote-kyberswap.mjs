@@ -21,6 +21,7 @@ export const KYBER_CLIENT_ID = 'proofofstock-server'
 export const AGGREGATOR_TIMEOUT_MS = 10_000
 const CHAIN_PATH = Object.freeze({ base: 'base', robinhood: 'robinhood' })
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
+const POOL_ID = /^0x[0-9a-f]{64}$/
 const UNITS = /^\d{1,78}$/
 const low = (s) => String(s || '').toLowerCase()
 
@@ -142,11 +143,15 @@ export async function kyberQuote ({ fetchImpl, chain, tokenIn, tokenOut, amountI
   const receivingPools = [...new Set(receiving_.filter((s) => ADDRESS.test(low(s.pool))).map((s) => low(s.pool)))]
   const receivingV4 = receiving_.some(isV4)
   const receivingOpaque = receiving_.some((s) => !ADDRESS.test(low(s.pool)) && !isV4(s))
+  // Every pool the route goes through, by its id, for check_before_buy's pool_not_drained_24h: null when one hop names
+  // no pool we can read (neither a 20-byte address nor a v4 pool id), so that no pool of the route goes unchecked.
+  const ids = swaps.map((s) => low(s.pool))
+  const poolIds = ids.every((a) => ADDRESS.test(a) || POOL_ID.test(a)) ? [...new Set(ids)] : null
   const gas = numOrNull(rs.gas), gasUsd = numOrNull(rs.gasUsd)
   return {
     result: 'ok', source: 'kyberswap', amountIn: rs.amountIn, amountOut: rs.amountOut, quotedAt: at,
     gasUnits: gas != null && gas > 0 ? gas : null, gasUsd, gasBasis: 'aggregator_estimate',
-    route: { kind: 'aggregator', pools, hops: Math.max(...rs.route.map((x) => x.length)), splits: rs.route.length },
+    route: { kind: 'aggregator', pools, hops: Math.max(...rs.route.map((x) => x.length)), splits: rs.route.length, pool_ids: poolIds },
     poolAddresses, deliveringPool: delivering ? low(delivering.pool) : null, deliveringPools, deliveringV4, deliveringOpaque, receivingPools, receivingV4, receivingOpaque, singlePool: singlePoolOf(rs), routePools: [...new Set(swaps.map((s) => low(s.pool)))], routeSummary: rs,
   }
 }

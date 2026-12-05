@@ -30,7 +30,9 @@ const passport = { address: A, list_proof: LP, issuer: { symbol: 'TSLAc', minted
   notes: [], market_now: { session: 'regular' } }
 // The pool's own mid read with the quote (slot0 at its block): a made-up $100.00, so the impact is +0.40%.
 const quote = { result: 'ok', source: 'aerodrome', amountIn: '25000000', amountOut: '24900000', quotedAt: NOW - 2000, route: { kind: 'single_pool', pool: POOL }, mid: { sqrtPriceX96: (1n << 96n).toString(), zeroForOne: true } }
-const selection = selectPrimary({ aerodrome: quote, sells: { aerodrome: { result: 'ok', amountOut: '24950000' } }, amountIn: '25000000' })
+// The sell-back of the quoted tokens, the same one the line was judged on, as the server hands both to assemble.
+const sellBack = { result: 'ok', source: 'aerodrome', amountIn: '24900000', amountOut: '24950000', quotedAt: NOW }
+const selection = selectPrimary({ aerodrome: quote, sells: { aerodrome: sellBack }, amountIn: '25000000' })
 
 // A fake site: simulateOf answers from simulate.mjs's own assemble; every call is logged in order.
 function site ({ simStatus = 200, simBody = null, busy = false } = {}) {
@@ -40,7 +42,7 @@ function site ({ simStatus = 200, simBody = null, busy = false } = {}) {
     if (busy) return { status: 503, busy: true, body: { error: 'the quote source is busy; try again in a few seconds', retry_after_s: 2 }, headers: { 'retry-after': '2' } }
     if (simStatus !== 200) return { status: simStatus, body: simBody }
     const input = simParse(args).input
-    return { status: 200, body: simAssemble({ input, verify: listed, listProof: LP, passport, quote, selection, stable: USDC, decimals: 8, transfers: { state: 'open', reason: null }, simulation: args.wallet ? { result: 'would_succeed', wallet: args.wallet } : null, now: NOW }) }
+    return { status: 200, body: simAssemble({ input, verify: listed, listProof: LP, passport, quote, sellBack, selection, stable: USDC, decimals: 8, transfers: { state: 'open', reason: null }, simulation: args.wallet ? { result: 'would_succeed', wallet: args.wallet } : null, now: NOW }) }
   }
   const pass = async (c, a) => { calls.push(['passport', c, a]); return { status: 200, body: passport } }
   return { calls, checker: createChecker({ simulate, passport: pass, now: () => NOW, origin: 'https://example.test' }) }

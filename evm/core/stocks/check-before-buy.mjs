@@ -16,7 +16,7 @@
 //   states. It is not advice, and the answer says so. No sentence of ours names a token's own text: only the issuer's
 //   symbol (a listed token), our rule names and reason codes, and numbers we computed.
 
-import { DEFAULT_MAX_PREMIUM, MAX_PREMIUM_MAX, USD_MIN, USD_MAX, SLIPPAGE_MIN, SLIPPAGE_MAX, DEFAULT_SLIPPAGE_BPS, looksLikeKey, KEY_WARNING, WALLET_IN_URL, unitsOf as simulateUnits, DISCLAIMER, PRICE_IMPACT_BASES } from './simulate.mjs'
+import { DEFAULT_MAX_PREMIUM, MAX_PREMIUM_MAX, USD_MIN, USD_MAX, SLIPPAGE_MIN, SLIPPAGE_MAX, DEFAULT_SLIPPAGE_BPS, looksLikeKey, KEY_WARNING, WALLET_IN_URL, unitsOf as simulateUnits, DISCLAIMER, PRICE_IMPACT_BASES, FIT_RULE } from './simulate.mjs'
 import { THIN_LIQUIDITY_USD, REFERENCE_HELD_S, READING_STALE_S } from './passport.mjs'
 
 /** The three decisions. */
@@ -33,11 +33,11 @@ export const RULES = Object.freeze([
   Object.freeze({ rule: 'max_premium', field: 'max_premium', what: 'the effective price of this size is within the limit of the issuer\'s reference, measured both ways' }),
   Object.freeze({ rule: 'max_reference_age', field: 'max_reference_age_s', what: 'the issuer\'s reference price was updated within the limit, in seconds' }),
   Object.freeze({ rule: 'min_liquidity', field: 'min_liquidity_usd', what: 'the deepest pool recorded holds at least the limit, in US dollars, at a reading at most 30 minutes old' }),
-  Object.freeze({ rule: 'simulated_buy', field: 'require_dry_run', what: 'a fit quote exists for this exact size; with a wallet, the dry run of that swap would succeed for it' }),
+  Object.freeze({ rule: 'simulated_buy', field: 'require_dry_run', what: 'a fit quote exists for this exact size, and the sell-back of its tokens was read and returns at least ' + FIT_RULE.min_sell_back_share * 100 + '% of the input; with a wallet, the dry run of that swap would succeed for it' }),
   Object.freeze({ rule: 'max_price_impact', field: 'max_price_impact', what: 'the effective price of this size is at most the limit above a pool mid read at the quote\'s block' }),
   Object.freeze({ rule: 'transfers_allow_buyer', fixed: true, what: 'the issuer\'s on-chain transfer rules (B20, Base) do not refuse the buyer, where the buyer is known' }),
   Object.freeze({ rule: 'multiplier_not_pending', field: 'multiplier_not_pending', what: 'no change of the token\'s share multiplier is pending' }),
-  Object.freeze({ rule: 'pool_not_drained_24h', field: 'pool_not_drained_24h', what: 'the quoted pool and the deepest pool had no drop, drain or disappearance in the last 24 hours' }),
+  Object.freeze({ rule: 'pool_not_drained_24h', field: 'pool_not_drained_24h', what: 'every pool the quoted route goes through and the deepest pool had no drop, drain or disappearance in the last 24 hours' }),
 ])
 export const RULE_NAMES = Object.freeze(RULES.map((r) => r.rule))
 /** The rules no policy turns off, by name: naming one in a policy is refused. */
@@ -103,18 +103,23 @@ export const UNKNOWN_REASONS = Object.freeze([
   'other_issuer',
   // pool_not_drained_24h: the tracked pool is drained or gone already, from before the window.
   'pool_down',
+  // simulated_buy: the sell-back of the quoted tokens was not read, so whether the pool can be left is not known.
+  'sell_back_unread',
 ])
 /** Why a rule is `ok: false`, where the value alone does not say it. */
 export const FAIL_REASONS = Object.freeze([
   'not_listed', 'impostor', 'issuer_like_address', 'listing_contradicted', 'halted', 'over_limit', 'under_limit', 'no_pool', 'no_route',
   'no_fit_quote', 'venue_not_allowed_by_issuer', 'wallet_not_allowed_by_issuer', 'would_revert', 'not_minted', 'paused', 'transfers_paused',
   'pending', 'pool_fell',
+  // simulated_buy: the sell-back of the quoted tokens has no route or returns under FIT_RULE.min_sell_back_share.
+  'sell_back_low',
 ])
 // The quote results simulate_buy gives that are facts about the market (no route, nothing fit, a venue the issuer
 // refuses), as against an outage of ours or theirs.
 const QUOTE_FAILS = Object.freeze(['no_fit_quote', 'venue_not_allowed_by_issuer', 'wallet_not_allowed_by_issuer'])
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
+const POOL_ID = /^0x([0-9a-fA-F]{40}|[0-9a-fA-F]{64})$/
 const CHAINS = Object.freeze({ base: 'Base', robinhood: 'Robinhood Chain' })
 const ISSUER_OF_CHAIN = Object.freeze({ base: 'Coinbase', robinhood: 'Robinhood' })
 // The registry key of each chain's own issuer, and the names of the other issuers whose lists the server reads.
@@ -336,19 +341,49 @@ function liquidityRule (passport, limit) {
   if (depth == null) return r('min_liquidity', false, { value: null, limit, evidence: ev, reason: 'no_pool' })
   return depth >= limit ? r('min_liquidity', true, { value: depth, limit, evidence: ev }) : r('min_liquidity', false, { value: depth, limit, evidence: ev, reason: 'under_limit' })
 }
+/**
+ * Whether the tokens just quoted can be sold back: the check that finds a pool that cannot be left. Read from the
+ * quote's own line where simulate_buy judged it (Base: sell_back_share), otherwise from the sell-back block against
+ * the input (Robinhood Chain, where simulate_buy judges no line). Not read is null, never held (no evidence, no allow).
+ */
+export function exitOf (sim) {
+  const sb = sim.sell_back || null
+  const min = FIT_RULE.min_sell_back_share
+  const ev = { result: sb ? sb.result ?? null : null, reason: sb ? sb.reason ?? null : null, share: null, min_share: min }
+  if (!sb || (sb.result !== 'ok' && sb.result !== 'no_route')) return { ok: null, evidence: ev }
+  // The sell-back is the quote's own venue's (stocks-simulate: sells[primary]); one from another venue says nothing here.
+  const qs = sim.quote ? sim.quote.source ?? null : null
+  if (sb.source != null && qs != null && sb.source !== qs) return { ok: null, evidence: ev }
+  if (sb.result === 'no_route') return { ok: false, evidence: { ...ev, share: 0 } }
+  const q = sim.quote || {}
+  const usdIn = sim.amount_in ? sim.amount_in.usd : null
+  const share = Number.isFinite(q.sell_back_share) ? q.sell_back_share
+    : Number.isFinite(sb.usd_back) && Number.isFinite(usdIn) && usdIn > 0 ? sb.usd_back / usdIn : null
+  if (share == null || share < 0) return { ok: null, evidence: ev }
+  return { ok: share >= min, evidence: { ...ev, share } }
+}
 function simulatedRule (sim, { wallet, requireDryRun }) {
   const q = sim.quote || null
   const s = sim.simulation || null
   const qev = q ? { quote: { result: q.result, reason: q.reason ?? null, source: q.source ?? null, quoted_at: q.quoted_at ?? null, tokens_out: q.tokens_out ?? null, min_received: q.min_received ?? null, fit: q.fit ?? null, unfit: q.unfit ?? null } } : { quote: null }
   const sev = s ? { dry_run: { result: s.result, reason: s.reason ?? null, head_block: s.head_block ?? null, revert_kind: s.revert ? s.revert.kind ?? null : null, simulated_with: s.simulated_with ?? null } } : { dry_run: null }
-  const ev = { ...qev, ...sev, outcome: sim.outcome ?? null }
-  const limit = requireDryRun ? 'a fit quote and a dry run that would succeed' : wallet ? 'a fit quote and, with the wallet given, a dry run that would succeed' : 'a fit quote'
+  const exit = exitOf(sim)
+  const ev = { ...qev, ...sev, sell_back: exit.evidence, outcome: sim.outcome ?? null }
+  const fitWords = `a fit quote whose sell-back returns at least ${FIT_RULE.min_sell_back_share * 100}% of the input`
+  const limit = requireDryRun ? `${fitWords} and a dry run that would succeed` : wallet ? `${fitWords} and, with the wallet given, a dry run that would succeed` : fitWords
   if (!q) return r('simulated_buy', null, { limit, evidence: ev, reason: 'quote_unavailable' })
   if (q.result === 'no_route') return r('simulated_buy', false, { value: 'no_route', limit, evidence: ev, reason: 'no_route' })
   if (q.result !== 'ok' || sim.outcome !== 'quoted') {
     if (QUOTE_FAILS.includes(q.reason)) return r('simulated_buy', false, { value: q.reason, limit, evidence: ev, reason: q.reason })
     return r('simulated_buy', null, { value: q.reason ?? null, limit, evidence: ev, reason: 'quote_unavailable' })
   }
+  // A quote is fit only with its sell-back read (owner, 05.12): simulate_buy's fit takes an unread sell-back as no
+  // objection, and on Robinhood Chain it judges no line at all. Before the dry run: a buy that would go through into
+  // a pool that cannot be left is not a buy this rule holds.
+  // A dry run that would revert is a fact about this buy, whatever the sell-back: it is told first.
+  if (s && s.result === 'would_revert') return r('simulated_buy', false, { value: 'would_revert', limit, evidence: ev, reason: s.reason === 'wallet_not_allowed_by_issuer' ? 'wallet_not_allowed_by_issuer' : 'would_revert' })
+  if (exit.ok === false) return r('simulated_buy', false, { value: 'sell_back_low', limit, evidence: ev, reason: 'sell_back_low' })
+  if (exit.ok !== true) return r('simulated_buy', null, { value: 'quoted', limit, evidence: ev, reason: 'sell_back_unread' })
   if (s) {
     if (s.result === 'would_succeed') return r('simulated_buy', true, { value: 'would_succeed', limit, evidence: ev })
     if (s.result === 'would_revert') return r('simulated_buy', false, { value: 'would_revert', limit, evidence: ev, reason: s.reason === 'wallet_not_allowed_by_issuer' ? 'wallet_not_allowed_by_issuer' : 'would_revert' })
@@ -401,17 +436,32 @@ function multiplierRule (passport, chain) {
   if (chain === 'base') return r('multiplier_not_pending', true, { value: 'not_reported', basis: 'not_reported', evidence: { ...ev, note: 'the issuer\'s list publishes no pending multiplier' } })
   return r('multiplier_not_pending', true, { value: null, evidence: ev })
 }
+/**
+ * The pools a quote's route goes through, by address: the one pool of a single-pool route; every pool of an aggregator
+ * route (`pool_ids`, quote-kyberswap.mjs). [] when there is no quote to buy at. null when the quote was read but its
+ * route does not name every pool (an older answer, a hop with no readable pool): then a pool goes unchecked.
+ */
+export function routePoolsOf (q) {
+  if (!q || q.result !== 'ok') return []
+  const route = q.route
+  if (!route || typeof route !== 'object') return null
+  // A single-pool route is one hop through one pool; one that says otherwise is not taken at its word.
+  if (route.kind === 'single_pool') return ADDRESS.test(String(route.pool || '')) && !(route.hops > 1) && route.pool_ids == null ? [low(route.pool)] : null
+  if (route.kind === 'aggregator' && Array.isArray(route.pool_ids) && route.pool_ids.length && route.pool_ids.every((x) => typeof x === 'string' && POOL_ID.test(x))) return [...new Set(route.pool_ids.map((x) => x.toLowerCase()))]
+  return null
+}
 function poolRule (sim, passport) {
   if (!passport) return r('pool_not_drained_24h', null, { limit: POOL_WINDOW_S, reason: 'passport_unavailable' })
   const life = poolLifeOf(passport)
   if (!life.available) return r('pool_not_drained_24h', null, { limit: POOL_WINDOW_S, reason: 'pool_life_unavailable' })
-  const route = sim.quote && sim.quote.route
-  const quoted = route ? low(route.pool) : null
+  const quoted = routePoolsOf(sim.quote)
   const deepest = passport.latest ? low(passport.latest.dex_pool) : null
-  const pools = [...new Set([quoted, deepest].filter(Boolean))]
-  const ev = { pools_checked: pools, tracked_pool: life.tracked_pool, tracked_state: life.tracked_state, window_s: POOL_WINDOW_S }
+  const pools = [...new Set([...(quoted || []), deepest].filter(Boolean))]
+  const ev = { pools_checked: pools, route_pools_named: quoted != null, tracked_pool: life.tracked_pool, tracked_state: life.tracked_state, window_s: POOL_WINDOW_S }
   const fell = life.events.filter((e) => POOL_FALL_EVENTS.includes(e.event) && pools.includes(e.pool))
   if (fell.length) return r('pool_not_drained_24h', false, { value: fell.length, limit: POOL_WINDOW_S, evidence: { ...ev, events: fell }, reason: 'pool_fell' })
+  // A quote whose route's pools cannot all be named: a pool of it goes unchecked, so nothing is held.
+  if (quoted == null) return r('pool_not_drained_24h', null, { limit: POOL_WINDOW_S, evidence: ev, reason: 'pool_not_tracked' })
   // No event is evidence only for a pool pool life tracks: the deepest one, which it names.
   // Silence is evidence only for a pool pool life tracks, and it names one (the deepest): every pool checked must be it.
   if (!pools.length || !life.tracked_pool || !pools.every((x) => x === life.tracked_pool)) return r('pool_not_drained_24h', null, { limit: POOL_WINDOW_S, evidence: ev, reason: 'pool_not_tracked' })

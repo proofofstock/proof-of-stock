@@ -95,7 +95,8 @@ export function parseInput (raw, { fromText = false } = {}) {
   for (const k of Object.keys(raw)) if (!FIELDS.has(k)) return { error: `unknown argument ${String(k).slice(0, 40)}` }
   const num = (v, re) => (typeof v === 'number' ? v : fromText && typeof v === 'string' && re.test(v.trim()) ? Number(v.trim()) : NaN)
   const { chain, token } = raw
-  if (!CHAINS[chain]) return { error: 'chain must be one of base, robinhood' }
+  // Own keys only: a name off the object's prototype (constructor, toString, __proto__) is no chain.
+  if (typeof chain !== 'string' || !Object.hasOwn(CHAINS, chain)) return { error: 'chain must be one of base, robinhood' }
   if (typeof token !== 'string' || !(ADDRESS.test(token) || TICKER.test(token))) return { error: 'token must be a contract address (0x and 40 hex digits) or a ticker (1 to 16 letters, digits, dots or dashes)' }
   const usd = num(raw.usd, /^\d{1,7}(\.\d{1,2})?$/)
   if (raw.usd === undefined) return { error: 'usd is required' }
