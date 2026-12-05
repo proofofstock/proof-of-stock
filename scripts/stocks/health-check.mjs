@@ -26,6 +26,7 @@ import { dataRoot, tokenDataset } from './data-roots.mjs'
 import { readStatus } from '../ops/pos-backup.mjs'
 import { changeText } from '../../evm/core/stocks/b20.mjs'
 import { isMajor, eventLine } from '../../evm/core/stocks/pool-life.mjs'
+import { runDigest, digestFile } from './alert-digest.mjs'
 
 export const THRESHOLDS = Object.freeze({
   registry_age_s: 900, // the site answers 503 for the chain past this (evm/core/stocks/verify.mjs REGISTRY_FRESH_S)
@@ -37,8 +38,6 @@ export const THRESHOLDS = Object.freeze({
   disagree_share: 0.1, // the chain and an aggregator priced more than this share of the deepest pools more than 2% apart
 })
 const CHAIN_NAME = { base: 'Base', robinhood: 'Robinhood Chain' }
-/** How often a lone deepest pool (pools_disagree) is said again while it lasts. */
-export const LONE_POOL_REPEAT_MS = 6 * 3600 * 1000
 
 /**
  * @param {object} p
@@ -102,13 +101,13 @@ export function evaluate ({ status, siteError = null, runs = {}, prevRuns = {}, 
     }
     // A deepest pool apart from its token's other pools (evm/core/stocks/peg.mjs pools_disagree): the premium is withheld,
     // and someone should look at that pool, because it is either a kind the chain reader cannot read or an aggregator
-    // mispricing it (04.12: one such pool gave a token false premiums for days and nobody was told). Said again every
-    // LONE_POOL_REPEAT_MS while it lasts, not hourly: it is a task, not an outage.
+    // mispricing it (04.12: one such pool gave a token false premiums for days and nobody was told). Told in the daily
+    // message (alert-digest.mjs), not at once: it is a task, not an outage, and it comes and goes with the pools' depth.
     const lone = run.refused?.pools_disagree || 0
     const names = (Array.isArray(run.lone_pools) ? run.lone_pools : []).map((p) => `${p.symbol ?? '?'} (${p.dex_id ?? 'pool'} ${p.pool ?? '?'})`)
     put(`lone-pool:${c}`, lone > 0, lone > 0
       ? `${n}: for ${lone} token${lone === 1 ? '' : 's'} the deepest pool stands apart from the token's other pools, so no premium is shown: ${names.slice(0, 10).join(', ') || 'see the last run row'}${names.length > 10 ? ` and ${names.length - 10} more` : ''}. Check whether the chain reader can read that pool, or the aggregator misprices it.`
-      : `${n}: every deepest pool agrees with its token's other pools again.`, { everyMs: LONE_POOL_REPEAT_MS })
+      : `${n}: every deepest pool agrees with its token's other pools again.`)
     // The life of each pool: a run row of a release before it has no pool_life, and says nothing.
     if (run.pool_life) put(`pool-life:${c}`, Boolean(run.pool_life.error || run.pool_life.invalid), run.pool_life.error ? `${n}: the pool life was not written in the last run (${String(run.pool_life.error).slice(0, 120)}). Pool events and their alerts are missing until it is.` : run.pool_life.invalid ? `${n}: ${run.pool_life.invalid} pool event(s) failed their schema, or token record(s) could not be folded, in the last run; they were not written.` : `${n}: the pool life is written again.`)
     slowRuns(put, n, 'slow:' + c, run, prevRuns[c])
@@ -737,8 +736,11 @@ export function paymentsReadChecks ({ siteUp, answered, payments }) {
   return out
 }
 
-/** Once a day: what was checked and what is red. Silence then means the checks themselves stopped. */
-export const HEARTBEAT_HOUR_UTC = 9
+/**
+ * Once a day: what was checked and what is red, and the digest (alert-digest.mjs) of what is told only here. Silence then
+ * means the checks themselves stopped. 06:00 UTC is 09:00 in Istanbul, the owner's morning (owner, 05.12.2026).
+ */
+export const HEARTBEAT_HOUR_UTC = 6
 export function heartbeatDue ({ lastDay, now, hour = HEARTBEAT_HOUR_UTC }) {
   const d = new Date(now)
   return d.getUTCHours() >= hour && lastDay !== d.toISOString().slice(0, 10)
@@ -825,24 +827,28 @@ if (isEntryPoint(import.meta.url)) {
   checks.push(...canaryChecks({ newestAt: canaryAt, error: canaryError, now, runs: canaryRuns }))
   const notChecked = canaryError ? ['the outside canary (GitHub: ' + canaryError + ')'] : []
   const sent = []
-  for (const ch of checks) sent.push([ch.key, await alert({ key: ch.key, text: ch.text, ok: !ch.bad }, ch.everyMs ? { everyMs: ch.everyMs } : undefined)])
   // The B20 outbox: its events after our cursor, read page by page from the site (docs/b20-transfers-tz.md §5).
   const b20 = await sendB20Events({ file: b20SentFile(), fetchEvents: async (after) => { const r = await fetch(site + '/api/status/b20/events?after=' + after, { signal: AbortSignal.timeout(10_000) }); if (!r.ok) throw new Error('b20 events'); return r.json() } })
   for (const id of b20.sent) sent.push(['b20:' + id, 'sent'])
   for (const ch of b20.checks) sent.push([ch.key, await alert({ key: ch.key, text: ch.text, ok: !ch.bad })])
-  // The life of each pool: its major events since our cursor, in one message.
-  const pools = await sendPoolEvents({ roots })
-  if (pools.told) sent.push(['pools', 'sent'])
-  for (const ch of pools.checks) sent.push([ch.key, await alert({ key: ch.key, text: ch.text, ok: !ch.bad })])
+  // The checks the daily message tells (alert-digest.mjs) and the pool events go into the digest; the rest are told at
+  // once, as before. Once a day the heartbeat says the checks ran (outside review, 30.11: a day without it means they
+  // did not), with the digest under it. Its day is marked before it goes out: a marker that cannot be written sends
+  // nothing rather than one message every 15 minutes; the disk check says why.
+  const hbFile = path.join(stateDir, 'heartbeat.json')
+  const dg = await runDigest({
+    file: digestFile(), checks, now,
+    tell: (ch) => alert({ key: ch.key, text: ch.text, ok: !ch.bad }, ch.everyMs ? { everyMs: ch.everyMs } : undefined),
+    tellPools: (send) => sendPoolEvents({ roots, send }),
+    due: () => heartbeatDue({ lastDay: smallState(hbFile).day, now }) && writeSmall(hbFile, { day: new Date(now).toISOString().slice(0, 10) }),
+    heartbeat: (instant) => heartbeatText(instant, notChecked),
+    send: (text) => sendTelegram(text, { env: process.env }),
+    alertState: smallState(process.env.STP_ALERT_STATE || '/var/lib/stp-alerts/state.json'),
+    log: (m) => console.log(m),
+  })
+  sent.push(...dg.sent)
   // The restart counts are kept only once their alerts are out, and an unreadable count keeps the last known one.
   writeSmall(restartsFile, { ...prevCounts, ...Object.fromEntries(Object.entries(counts).filter(([, n]) => Number.isInteger(n))) })
   const bad = checks.filter((c) => c.bad).map((c) => c.key)
-  // Once a day, the checks say they ran (outside review, 30.11): a day without this message means they did not.
-  const hbFile = path.join(stateDir, 'heartbeat.json')
-  // The day is marked before the message goes out: a marker that cannot be written sends nothing rather than one
-  // message every 15 minutes; the disk check says why.
-  if (heartbeatDue({ lastDay: smallState(hbFile).day, now }) && writeSmall(hbFile, { day: new Date(now).toISOString().slice(0, 10) })) {
-    await sendTelegram('Proof of Stock: ' + heartbeatText(checks, notChecked), { env: process.env })
-  }
   console.log('[stp-health] ' + JSON.stringify({ bad, sent: sent.filter(([, s]) => s === 'sent').map(([k]) => k) }))
 }

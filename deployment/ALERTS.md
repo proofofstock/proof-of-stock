@@ -19,7 +19,7 @@ off, and one more when it clears.
 | DexScreener is failing | more than 20% of a run's tokens got an error or a 429 | the last run row |
 | the chain is unreadable | the RPC failed, or more than 20% of tokens could not be read | the last run row |
 | sources disagree | more than 10% of tokens refused with `sources_disagree` | the last run row |
-| a deepest pool stands apart | any token refused with `pools_disagree`: its deepest pool is more than 2% from at least two other pools that agree; the alert names the token, the dex and the pool, is said again every 6 h while it lasts, and clears when none is left. A task, not an outage: the chain reader may not read that pool kind, or an aggregator misprices it | `lone_pools` and `refused.pools_disagree` in the last run row |
+| a deepest pool stands apart | any token refused with `pools_disagree`: its deepest pool is more than 2% from at least two other pools that agree; the line names the token, the dex and the pool. Told in the daily message, not at once (see below). A task, not an outage: the chain reader may not read that pool kind, or an aggregator misprices it | `lone_pools` and `refused.pools_disagree` in the last run row |
 | a source changed its format | a new field, a field gone, a type changed, or a list that shrank by more than 10% (Coinbase, Robinhood, DexScreener) | `shape_changes` in the run row (`evm/core/stocks/shape.mjs`) |
 | the token streams stopped | the newest `static/token-static-*` day file of a chain's token dataset (another project's collector) is older than 8 h, or cannot be read: "the token streams that feed the look-alike list have not been updated for X h; the list may be stale" | `tokenStreamChecks`, `TOKEN_STREAM_MAX_AGE_S` |
 | a token's B20 transfer rules changed | a Base token's bound policy id, its pause, or a policy's answer for an account we check changed between two readings both RPCs agreed on (docs/b20-transfers-tz.md §5). `stp-web` writes each change, with the baseline it leads to and a sequence high-water mark that never goes down, to one file written atomically, `/var/lib/stp-b20/b20-state.json` (`StateDirectory=stp-b20`), so a restart or a crash loses and repeats nothing; a write that fails commits nothing and shows as `outbox_write_failed` and one dated `[b20]` journal line; `stp-health` reads the outbox from `/api/status/b20/events` with its cursor in `/var/lib/stp-alerts/b20-sent.json`, batches a burst into few messages, each line with the change's stable id, and counts a message only when Telegram answered ok with a message id (a short `retry_after` is waited for). A cursor file it cannot read, or cannot write after a send, stops B20 alerts and is itself an alert; the file the deployed release before this one wrote there (`{ tokens, told }`) is taken as an upgrade: its outbox did not exist, so the cursor starts at 0 and everything the new outbox holds is told; any other file without a valid cursor is an error and an alert. Changes the site dropped before they were told, gaps inside the outbox and an outbox reset (a new outbox epoch) are said. During a Telegram outage nothing moves; a batch Telegram refuses while it takes other messages is moved past after three runs, and only once a loss notice naming its ids has been delivered. At-least-once: a message Telegram took whose answer was lost comes again, with the same ids. `stp-web` holds no bot token | `stp-health`, every 15 min |
@@ -28,6 +28,25 @@ off, and one more when it clears.
 | `stale:npm-guard` | the latest `@proofofstock/guard` on npm (`registry.npmjs.org/@proofofstock%2fguard/latest`) has been below the deployed release's `packages/proofofstock-guard/package.json` for more than 3 days. Publishing is the owner's step ([PUBLISHING.md](PUBLISHING.md) §1) | `stp-health`, every 15 min, `staleChecks` |
 | `stale:mcp-registry` | the official MCP registry's latest version of our server (`registry.modelcontextprotocol.io/v0/servers/<name>/versions/latest`, by the `name` in `server.json`) has been below the deployed release's `server.json` for more than 3 days ([PUBLISHING.md](PUBLISHING.md) §2) | `stp-health`, every 15 min, `staleChecks` |
 | `stale:release` | `[Unreleased]` in the deployed release's `CHANGELOG.md` has entries and its newest dated release is more than 7 days old (counted in UTC days): changes are deployed but no release is cut | `stp-health`, every 15 min, `staleChecks` |
+
+## Told at once, or in the daily message
+
+Owner, 05.12.2026: too many alerts to read. So the checks are split in two (`scripts/stocks/alert-digest.mjs`):
+
+- **At once**: everything that stops verdicts, prices, payments, backups or the site, or needs the owner's hand now: the
+  site, the issuer lists, the readings, the recorder, the chain reader, the B20 reader and its rule changes, payments,
+  backups, disks, anchors, restarts, the canary, the look-alike list, the token streams and the mirrors. A new check is
+  told at once until its exact key is named in the digest (`DIGEST_STATES`, `DIGEST_EVENTS`).
+- **In the daily message** at 06:00 UTC (09:00 in Istanbul), together with the heartbeat: a deepest pool apart
+  (`lone-pool:`), sources disagreeing (`disagree:`), DexScreener failing (`dexscreener:`), slow recorder runs
+  (`slow:`), publishing lag (`stale:`), format changes (`shape:`) and the pool events ("pools changed"). The message
+  says what is still open and since when, what came and went with its start and end, and only counts a condition that
+  cleared within an hour (a flap). It is kept in `digest.json` beside the alert state (`STP_DIGEST_STATE` overrides);
+  pool lines are written there before the pool cursor moves. The message, heartbeat included, stays under Telegram's
+  limit: what does not fit is held back for the next one and counted, never dropped, and only a delivered message
+  empties what it showed. The full digest is also written to the journal when the message goes. A digest file that
+  cannot be read or written is itself an alert at once (`digest:state`). Keys still red from before the digest began
+  are taken over from the alert state with the time they were last told.
 
 The same alert is sent at most once an hour while it lasts. The throttle and a resolution are recorded only once the message is delivered, under a lock on the state file shared by `stp-health` and `stp-alert@`, so a failed alert is tried again and no writer loses another's entry. The thresholds are `THRESHOLDS` and the constants beside
 each check in `scripts/stocks/health-check.mjs`.

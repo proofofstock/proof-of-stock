@@ -6,7 +6,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { alert } from '../lib/alert.mjs'
-import { evaluate, lastRun, THRESHOLDS, LONE_POOL_REPEAT_MS } from './health-check.mjs'
+import { evaluate, lastRun, THRESHOLDS } from './health-check.mjs'
+import { digestKind } from './alert-digest.mjs'
 import { shapeOf, mergeShapes, shapeChanges, OPTIONAL_PATHS } from '../../evm/core/stocks/shape.mjs'
 import { recordShapes } from './stock-peg.mjs'
 
@@ -66,7 +67,7 @@ console.log('the health rules')
     const lone = evaluate({ status: { base: fresh, robinhood: fresh }, runs: { robinhood: { ...run, refused: { pools_disagree: 1 }, lone_pools: [{ symbol: 'GOOGL', pool: '0x' + '2e'.repeat(20), dex_id: 'metric' }] } }, now: NOW })
     const c = lone.find((x) => x.key === 'lone-pool:robinhood')
     check("one deepest pool apart from its token's other pools is an alert that names the token, the dex and the pool", bad(lone).join() === 'lone-pool:robinhood' && /GOOGL \(metric 0x2e2e/.test(c.text), c && c.text)
-    check('...said again every six hours while it lasts, not hourly', c.everyMs === LONE_POOL_REPEAT_MS && LONE_POOL_REPEAT_MS === 6 * 3600 * 1000)
+    check('...told in the daily message, not at once: a task, not an outage', digestKind(c.key) === 'state')
     check('no lone pool is quiet, and a run row without the field (an older release) says nothing', rk({ refused: { pools_disagree: 0 } }).length === 0 && rk({ refused: {} }).length === 0)
     check('a count without names still alerts', rk({ refused: { pools_disagree: 2 } }).join() === 'lone-pool:base')
   }

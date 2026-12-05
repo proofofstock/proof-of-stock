@@ -65,8 +65,8 @@ console.log('a payments status that went quiet')
 
 console.log('once a day, the checks say they ran')
 {
-  check('due after 09:00 UTC on a day not yet told', heartbeatDue({ lastDay: '2026-12-09', now: NOW }) === true)
-  check('not twice the same day, and not before 09:00 UTC', heartbeatDue({ lastDay: '2026-12-10', now: NOW }) === false && heartbeatDue({ lastDay: '2026-12-09', now: Date.parse('2026-12-10T08:59:00Z') }) === false)
+  check('due after 06:00 UTC (09:00 in Istanbul) on a day not yet told', heartbeatDue({ lastDay: '2026-12-09', now: NOW }) === true)
+  check('not twice the same day, and not before 06:00 UTC', heartbeatDue({ lastDay: '2026-12-10', now: NOW }) === false && heartbeatDue({ lastDay: '2026-12-09', now: Date.parse('2026-12-10T05:59:00Z') }) === false)
   const green = heartbeatText([{ key: 'a', bad: false }, { key: 'b', bad: false }])
   const red = heartbeatText([{ key: 'disk:/', bad: true }, { key: 'b', bad: false }])
   check('all green says so, and says that silence means the checks did not run', /all 2 checks green/.test(green) && /did not run/.test(green))
