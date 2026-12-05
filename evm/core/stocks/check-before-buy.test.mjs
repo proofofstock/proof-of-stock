@@ -646,5 +646,15 @@ console.log('the audit of 05.12: an outage is never a deny, the list now decides
   check('the new reasons are in the enum', ['issuer_record_unavailable', 'quote_expired', 'pool_life_stale'].every((x) => UNKNOWN_REASONS.includes(x)))
 }
 
+console.log('the block the quote was read at (outside feedback, 05.12)')
+{
+  const H = '0x' + 'ab'.repeat(32)
+  const a = decide(world({ quote: { block_number: 39120456, block_hash: H } }))
+  check('the answer quote names its block, as simulate_buy read it', a.decision === 'allow' && a.quote && a.quote.block && a.quote.block.number === 39120456 && a.quote.block.hash === H, JSON.stringify(a.quote))
+  check('...and so does the simulated_buy evidence', rule(a, 'simulated_buy').evidence.quote.block?.number === 39120456)
+  const n = decide(world())
+  check('a quote that names no block: null in the answer and the evidence, and the decision is unchanged', n.decision === 'allow' && n.quote.block === null && rule(n, 'simulated_buy').evidence.quote.block === null)
+}
+
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) { console.log(failures.join('\n')); process.exit(1) }

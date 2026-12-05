@@ -433,12 +433,22 @@ export function selectOnly ({ source, quote, sellBack = null, amountIn }) {
   return { primary: line.fit === true ? source : null, reason: line.fit === false ? 'no_fit_quote' : null, lines: { [source]: line } }
 }
 
+const BLOCK_HASH = /^0x[0-9a-f]{64}$/
+/**
+ * The block a quote was read at, as { number, hash }: on Aerodrome the head every read of the quote was pinned to; null
+ * where the source does not say (KyberSwap's API names no block) or either half is not well formed.
+ */
+export function blockOf (q) {
+  const n = q ? q.block_number : null, h = q ? q.block_hash : null
+  return Number.isSafeInteger(n) && n >= 0 && typeof h === 'string' && BLOCK_HASH.test(h) ? { number: n, hash: h } : null
+}
+
 /** A quote adapter's answer as the `quote` block: amounts in base units become numbers here, and only here. */
 function quoteBlock (q, { decimals, usd, slippageBps, now }) {
   const head = { result: q?.result || 'unknown', source: q?.source ?? null }
   const t = q?.quotedAt ?? null
   const age = t != null ? Math.max(0, Math.round((now - t) / 1000)) : null
-  const times = { quoted_at: t != null ? new Date(t).toISOString() : null, age_s: age, valid_for_s: age != null ? Math.max(0, QUOTE_TTL_S - age) : null, cached: Boolean(q?.cached) }
+  const times = { quoted_at: t != null ? new Date(t).toISOString() : null, age_s: age, valid_for_s: age != null ? Math.max(0, QUOTE_TTL_S - age) : null, cached: Boolean(q?.cached), block: blockOf(q) }
   const empty = { tokens_out: null, tokens_out_base_units: null, decimals: Number.isInteger(decimals) ? decimals : null, effective_price_usd: null, min_received: null, min_received_base_units: null, slippage_bps: slippageBps, gas: { units: null, usd: null, basis: null }, route: q?.route ?? null }
   if (head.result !== 'ok') return { ...head, ...(head.result === 'unknown' ? { reason: q?.reason || 'aggregator_unavailable' } : {}), ...times, ...empty }
   // The adapter checked the amounts; this is the last line: no number from guessed decimals, no zero, no NaN price.
@@ -452,8 +462,8 @@ function quoteBlock (q, { decimals, usd, slippageBps, now }) {
 }
 
 function sellBackBlock (s, { stableDecimals, usd, now, buyOk }) {
-  if (!buyOk) return { result: 'unknown', reason: 'no_buy_quote', source: null, quoted_at: null, tokens_in_base_units: null, usd_back: null, round_trip_cost: null }
-  const head = { result: s?.result || 'unknown', source: s?.source ?? null, quoted_at: s?.quotedAt != null ? new Date(s.quotedAt).toISOString() : null, tokens_in_base_units: s?.amountIn ?? null }
+  if (!buyOk) return { result: 'unknown', reason: 'no_buy_quote', source: null, quoted_at: null, block: null, tokens_in_base_units: null, usd_back: null, round_trip_cost: null }
+  const head = { result: s?.result || 'unknown', source: s?.source ?? null, quoted_at: s?.quotedAt != null ? new Date(s.quotedAt).toISOString() : null, block: blockOf(s), tokens_in_base_units: s?.amountIn ?? null }
   if (head.result !== 'ok') return { ...head, ...(head.result === 'unknown' ? { reason: s?.reason || 'aggregator_unavailable' } : {}), usd_back: null, round_trip_cost: null }
   if (!isUnits(s.amountOut) || !(BigInt(s.amountOut) > 0n)) return { ...head, result: 'unknown', reason: 'quote_empty', usd_back: null, round_trip_cost: null }
   const back = human(s.amountOut, stableDecimals)
@@ -534,7 +544,7 @@ export function leadOf (a) {
       : `No quote could be read from ${q.source === 'aerodrome' ? 'Aerodrome\'s quoter' : 'the aggregator'} right now (${q.reason}), so there is no price for ${usdWords(a.amount_in.usd)}.`)
   } else {
     const p = a.premium, pc = a.premium_check
-    let s = `${usdWords(a.amount_in.usd)} of ${C.stable} would get ${tokWords(q.tokens_out)} ${v.symbol} at an effective ${usdWords(q.effective_price_usd)} each, quoted ${secsAgo(q.age_s)} (${venue})`
+    let s = `${usdWords(a.amount_in.usd)} of ${C.stable} would get ${tokWords(q.tokens_out)} ${v.symbol} at an effective ${usdWords(q.effective_price_usd)} each, quoted ${secsAgo(q.age_s)}${q.block ? ` at block ${q.block.number}` : ''} (${venue})`
     if (p.effective_premium != null) {
       s += `: ${pctWords(p.effective_premium)} ${p.effective_premium >= 0 ? 'above' : 'below'} ${who}'s reference of ${usdWords(p.reference_usd)} (updated ${ageWords(p.reference_age_s)})`
       const lim = `the ${pctWords(pc.limit)} ${pc.limit_source === 'caller' ? 'limit you gave' : 'default limit'}`
@@ -645,7 +655,7 @@ export function assemble ({ input, verify = null, listProof = null, passport = n
   for (const s of (Array.isArray(second) ? second : second ? [second] : [])) {
     if (!s || !QUOTE_SOURCES.includes(s.source)) continue
     const k = quoteBlock(s, { decimals, usd: input.usd, slippageBps: input.slippageBps, now })
-    venues[s.source] = { ...(venues[s.source] || {}), result: k.result, ...(k.reason ? { reason: k.reason } : {}), quoted_at: k.quoted_at, cached: k.cached, tokens_out: k.tokens_out, tokens_out_base_units: k.tokens_out_base_units,
+    venues[s.source] = { ...(venues[s.source] || {}), result: k.result, ...(k.reason ? { reason: k.reason } : {}), quoted_at: k.quoted_at, cached: k.cached, block: k.block, tokens_out: k.tokens_out, tokens_out_base_units: k.tokens_out_base_units,
       effective_price_usd: k.effective_price_usd, more_than_primary: ok && k.result === 'ok' ? (BigInt(k.tokens_out_base_units) > BigInt(q.tokens_out_base_units) ? true : BigInt(k.tokens_out_base_units) < BigInt(q.tokens_out_base_units) ? false : null) : null,
       same_route: Boolean(s.samePool), gas: k.gas, route: k.route, untrusted_text: UNTRUSTED_TEXT_NOTE, ...fitFields(s.source) }
   }

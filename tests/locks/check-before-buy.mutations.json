@@ -431,6 +431,18 @@
       "find": "(qAge == null || qAge < 0 || qAge > QUOTE_TTL_S)",
       "replace": "(qAge < 0 || qAge > QUOTE_TTL_S)",
       "expect": "FAIL a quote with no time: max_premium and max_price_impact do not hold on it either (quote_expired)"
+    },
+    {
+      "name": "the answer quote drops its block",
+      "find": "quoted_at: sim.quote.quoted_at, block: sim.quote.block ?? null,",
+      "replace": "quoted_at: sim.quote.quoted_at,",
+      "expect": "FAIL the answer quote names its block"
+    },
+    {
+      "name": "the simulated_buy evidence drops the block",
+      "find": "quoted_at: q.quoted_at ?? null, block: q.block ?? null,",
+      "replace": "quoted_at: q.quoted_at ?? null,",
+      "expect": "FAIL ...and so does the simulated_buy evidence"
     }
   ]
 }

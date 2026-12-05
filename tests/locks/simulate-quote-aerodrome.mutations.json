@@ -77,6 +77,18 @@
       "find": "      return retried ? out({ result: 'unknown', reason: 'rpc_unavailable' }) : again()\n    }",
       "replace": "      return out({ result: 'unknown', reason: 'rpc_unavailable' })\n    }",
       "expect": "FAIL a block displaced before the mid is read"
+    },
+    {
+      "name": "the quote's block number is not returned",
+      "find": "    block_number: Number.isSafeInteger(blockNumber) ? blockNumber : null,\n",
+      "replace": "",
+      "expect": "FAIL the quote names the block it was read at"
+    },
+    {
+      "name": "the block number is read off by one",
+      "find": "blockNumber = Number(BigInt(head.number))",
+      "replace": "blockNumber = Number(BigInt(head.number)) + 1",
+      "expect": "FAIL the quote names the block it was read at"
     }
   ]
 }

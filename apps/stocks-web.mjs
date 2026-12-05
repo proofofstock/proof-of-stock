@@ -217,7 +217,16 @@ export const SECURITY_HEADERS = Object.freeze({
 export const sharedResource = (type, extra) => extra['access-control-allow-origin'] === '*' || /^image\//.test(type)
 const REGISTRY_TTL_MS = 5 * 60e3
 export const PAGE_CACHE_MS = 30e3 // /status and /history: one build per this long
-const RATE = { perMinute: 60 } // units in any RATE_WINDOW_S seconds, per client key
+// The free minute: units in any RATE_WINDOW_S seconds, per client key. The owner may raise it for a while without a
+// deploy: STP_FREE_PER_MINUTE (61 to 600) until STP_FREE_UNTIL (an ISO time). Past that time, or with either missing or
+// malformed, it is FREE_PER_MINUTE again, read at each request, so a raise ends on its own.
+export const FREE_PER_MINUTE = 60
+export function freeRateOf (env = process.env, now = Date.now) {
+  const n = Number(env.STP_FREE_PER_MINUTE), until = Date.parse(env.STP_FREE_UNTIL || '')
+  const raise = Number.isInteger(n) && n > FREE_PER_MINUTE && n <= 600 && Number.isFinite(until) ? { n, until } : null
+  return { get perMinute () { return raise && now() < raise.until ? raise.n : FREE_PER_MINUTE } }
+}
+const RATE = freeRateOf()
 const RATE_WINDOW_S = 60
 const SWEEP_EVERY_S = 10
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/

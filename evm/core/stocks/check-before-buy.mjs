@@ -424,7 +424,7 @@ const quoteAgeOf = (q, now) => {
 function simulatedRule (sim, { wallet, requireDryRun, chain, now }) {
   const q = sim.quote || null
   const s = sim.simulation || null
-  const qev = q ? { quote: { result: q.result, reason: q.reason ?? null, source: q.source ?? null, quoted_at: q.quoted_at ?? null, tokens_out: q.tokens_out ?? null, min_received: q.min_received ?? null, fit: q.fit ?? null, unfit: q.unfit ?? null } } : { quote: null }
+  const qev = q ? { quote: { result: q.result, reason: q.reason ?? null, source: q.source ?? null, quoted_at: q.quoted_at ?? null, block: q.block ?? null, tokens_out: q.tokens_out ?? null, min_received: q.min_received ?? null, fit: q.fit ?? null, unfit: q.unfit ?? null } } : { quote: null }
   const sev = s ? { dry_run: { result: s.result, reason: s.reason ?? null, head_block: s.head_block ?? null, revert_kind: s.revert ? s.revert.kind ?? null : null, simulated_with: s.simulated_with ?? null } } : { dry_run: null }
   const exit = exitOf(sim)
   const ev = { ...qev, ...sev, sell_back: exit.evidence, outcome: sim.outcome ?? null }
@@ -693,7 +693,7 @@ export function assemble ({ input, sim, passport, current = null, now, links = {
     wallet_checked: Boolean(input.wallet), policy: { ...input.policy }, policy_source: { ...input.policySource },
     rules, failed: rules.filter((x) => x.enforced && x.ok === false).map((x) => x.rule), unchecked: rules.filter((x) => x.enforced && x.ok !== true && x.ok !== false).map((x) => x.rule),
     list_proof: bound ? listProofOf(sim) : null, use_instead: bound ? v.use_instead ?? null : null,
-    quote: bound && sim.outcome === 'quoted' && v.listed === true && sim.quote && sim.quote.result === 'ok' ? { source: sim.quote.source, quoted_at: sim.quote.quoted_at, valid_for_s: sim.quote.valid_for_s ?? null, tokens_out: sim.quote.tokens_out, effective_price_usd: sim.quote.effective_price_usd, min_received: sim.quote.min_received, slippage_bps: sim.quote.slippage_bps } : null,
+    quote: bound && sim.outcome === 'quoted' && v.listed === true && sim.quote && sim.quote.result === 'ok' ? { source: sim.quote.source, quoted_at: sim.quote.quoted_at, block: sim.quote.block ?? null, valid_for_s: sim.quote.valid_for_s ?? null, tokens_out: sim.quote.tokens_out, effective_price_usd: sim.quote.effective_price_usd, min_received: sim.quote.min_received, slippage_bps: sim.quote.slippage_bps } : null,
     simulate_outcome: sim.outcome ?? null,
     disclaimer: `allow means each enforced rule of this policy held at the time its evidence states. ${DISCLAIMER}`,
     links: { simulate: links.simulate ?? null, passport: links.passport ?? null, docs: links.docs ?? null },

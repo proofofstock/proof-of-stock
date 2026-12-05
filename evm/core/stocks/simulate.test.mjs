@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import Ajv from 'ajv'
 import addFormats from 'ajv-formats'
 import {
-  assemble, parseInput, refusalOf, resolveTicker, minReceived, withinLimit, premiumOf, looksLikeKey, unitsOf, leadOf,
+  assemble, blockOf, parseInput, refusalOf, resolveTicker, minReceived, withinLimit, premiumOf, looksLikeKey, unitsOf, leadOf,
   BANNED_WORDS, withoutAllowed, DEFAULT_MAX_PREMIUM, DEFAULT_SLIPPAGE_BPS, KEY_WARNING, SIMULATE_UNITS, SIMULATE_WALLET_UNITS, QUOTE_TTL_S,
   OUTCOMES, REFUSALS, QUOTE_RESULTS, QUOTE_REASONS, PREMIUM_REFUSALS, WITHIN_REFUSALS, IMPACT_REFUSALS, SIM_RESULTS, SIM_REASONS, REVERT_KINDS, PROBES, OVERRIDES, CONTEXT_NOTES, QUOTE_SOURCES, GAS_BASES, withinExact,
   UNFIT_REASONS, MAX_POOL_IMPACT, MAX_POOL_IMPACT_BPS, MIN_SELL_BACK_BPS, MAX_DIVERGENCE_BPS, FIT_RULE, IMPACT_BASES, PRICE_IMPACT_BASES, fitOf, selectPrimary, midRatio, impactOver, midNearReference, yardstickReference, MAX_YARDSTICK_BPS,
@@ -325,6 +325,39 @@ console.log('the primary on Base is the fit quote (v2.3, §3.4)')
   check('pools only in an unconfirmed factory: Aerodrome\'s line venue_unconfirmed, KyberSwap the primary, said in words', unc.outcome === 'quoted' && unc.venues.aerodrome.reason === 'venue_unconfirmed' && /quoter is not confirmed/.test(unc.summary) && !/no route/i.test(unc.summary) && valid(unc), JSON.stringify(valid.errors))
   const rh = build()
   check('without a selection (Robinhood Chain, or a test) nothing about fitness is added', !('fit' in rh.quote) && !('fit_rule' in rh.quote))
+}
+
+console.log('the block a quote was read at (outside feedback, 05.12)')
+{
+  const H = '0x' + 'ab'.repeat(32), H2 = '0x' + 'cd'.repeat(32)
+  const at = build({ quote: { block_number: 39120456, block_hash: H } })
+  check('an Aerodrome quote names its block: number and hash, as read', at.quote.block && at.quote.block.number === 39120456 && at.quote.block.hash === H, JSON.stringify(at.quote.block))
+  check('...the lead says the block beside the age', /quoted 2 seconds ago at block 39120456 \(/.test(at.summary), at.summary)
+  check('...and the answer validates against the schema', valid(at), JSON.stringify(valid.errors))
+  const none = build()
+  check('a quote that names no block (KyberSwap): block null, and the lead names none', none.quote.block === null && !/at block/.test(none.summary.split('Dry run')[0]), none.summary)
+  check('...and validates', valid(none), JSON.stringify(valid.errors))
+  const bad = [
+    { block_number: 39120456 }, { block_hash: H }, { block_number: -1, block_hash: H }, { block_number: 1.5, block_hash: H },
+    { block_number: '39120456', block_hash: H }, { block_number: 2 ** 53, block_hash: H }, { block_number: 1, block_hash: H.toUpperCase().replace('0X', '0x') },
+    { block_number: 1, block_hash: H.slice(0, 64) }, { block_number: 1, block_hash: 'latest' },
+  ]
+  check('half a block, or a malformed one, is no block: null, never a guess', bad.every((b) => blockOf(b) === null && build({ quote: b }).quote.block === null), JSON.stringify(bad.map(blockOf)))
+  check('blockOf of nothing is null', blockOf(null) === null && blockOf(undefined) === null && blockOf({}) === null)
+  check('block zero is a block', blockOf({ block_number: 0, block_hash: H })?.number === 0)
+  const sb = build({ quote: { block_number: 39120456, block_hash: H }, extra: { sellBack: { ...okSell, block_number: 39120457, block_hash: H2 } } })
+  check('the sell-back names its own block', sb.sell_back.block && sb.sell_back.block.number === 39120457 && sb.sell_back.block.hash === H2 && valid(sb), JSON.stringify(sb.sell_back))
+  check('a sell-back with no block says null', build().sell_back.block === null)
+  const unk = build({ quote: { result: 'unknown', reason: 'quote_mismatch', block_number: 1, block_hash: H } })
+  check('an unknown quote still carries the block field, and the answer validates', 'block' in unk.quote && valid(unk), JSON.stringify(valid.errors))
+  check('...with no buy quote the sell-back block is null', unk.sell_back.block === null)
+  const IN = '25000000'
+  const kq = { result: 'ok', source: 'kyberswap', amountIn: IN, amountOut: '24950000', quotedAt: NOW - 1000, route: { kind: 'aggregator', pools: ['aerodrome-cl'], hops: 1 } }
+  const aq = okQuote({ block_number: 39120456, block_hash: H })
+  const two = assemble({ input: inp(), verify: listed, passport: passport(), quote: aq, sellBack: okSell, second: [kq], stable: USDC, decimals: 8, links: { aerodrome: 'l' }, now: NOW })
+  check('each line in venues says its own block: KyberSwap beside an Aerodrome primary names none', two.quote.block?.number === 39120456 && 'block' in two.venues.kyberswap && two.venues.kyberswap.block === null && valid(two), JSON.stringify(valid.errors))
+  const three = assemble({ input: inp(), verify: listed, passport: passport(), quote: kq, sellBack: okSell, second: [{ result: 'unknown', reason: 'venue_unconfirmed', source: 'aerodrome', quotedAt: NOW, block_number: 7, block_hash: H }], selection: selectPrimary({ aerodrome: { result: 'unknown', reason: 'venue_unconfirmed' }, kyberswap: kq, amountIn: IN }), stable: USDC, decimals: 8, links: { aerodrome: 'l' }, now: NOW })
+  check('...and an Aerodrome line beside a KyberSwap primary names its own', three.venues.aerodrome.block?.number === 7 && three.quote.block === null && valid(three), JSON.stringify(valid.errors))
 }
 
 console.log('it never sends')

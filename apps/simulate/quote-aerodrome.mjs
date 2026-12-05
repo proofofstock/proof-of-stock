@@ -137,12 +137,14 @@ export async function aerodromeQuote ({ fetchImpl, rpcUrl, tokenIn, tokenOut, am
   // One block for the whole quote: the head's hash, and every read pinned to it with requireCanonical (EIP-1898), the
   // pool's mid included, so a block replaced between two reads can never pair one block's quote with another's mid. A
   // hash the node no longer holds as canonical is retried once from a fresh head; twice is rpc_unavailable.
-  let res, tag, baseFee
+  let res, tag, baseFee, blockNumber
   const readHead = async () => {
     // The base fee from the block header, never from BASEFEE inside a fee-less eth_call (a node may report zero there).
     const head = await rpc(fetchImpl, rpcUrl, 'eth_getBlockByNumber', ['latest', false])
     if (!head || !QTY.test(String(head.number)) || !/^0x[0-9a-fA-F]{64}$/.test(String(head.hash))) throw new Error('no head')
     tag = { blockHash: String(head.hash).toLowerCase(), requireCanonical: true }
+    // The block the quote was read at, said in the answer beside its hash: number and hash name one block.
+    blockNumber = Number(BigInt(head.number))
     baseFee = QTY.test(String(head.baseFeePerGas)) ? BigInt(head.baseFeePerGas) : null
     const raw = await rpc(fetchImpl, rpcUrl, 'eth_call', [{ to: MULTICALL3, data: encodeAggregate3(calls) }, tag])
     if (typeof raw !== 'string' || !/^0x([0-9a-fA-F]{2})*$/.test(raw)) throw new Error('unreadable')
@@ -210,6 +212,7 @@ export async function aerodromeQuote ({ fetchImpl, rpcUrl, tokenIn, tokenOut, am
     gasBasis: 'pool_swap_only',
     route: { kind: 'single_pool', pools: [`aerodrome-cl-${best.ts}`], hops: 1, tick_spacing: best.ts, pool: best.pool },
     pool: best.pool, tickSpacing: best.ts, deployment, routerPaired, pools, poolImpact, mid, block_hash: tag.blockHash,
+    block_number: Number.isSafeInteger(blockNumber) ? blockNumber : null,
   })
 }
 

@@ -26,6 +26,8 @@ Environment=STOCKS_WEB_PORT=3005
 Environment=STOCKS_ROOT_BASE=/var/lib/pos/base
 Environment=STOCKS_ROOT_ROBINHOOD=/var/lib/pos/robinhood
 Environment=STP_ANALYTICS_DIR=/var/lib/stp-analytics
+# A time-limited raise of the free minute goes in a drop-in, not here (apps/stocks-web.mjs freeRateOf):
+#   /etc/systemd/system/stp-web.service.d/free-raise.conf with STP_FREE_PER_MINUTE and STP_FREE_UNTIL.
 Environment=STP_ANCHOR_DIR=/var/lib/stp-anchors
 # The agent test's store (docs/agent-test-tz.md §5.2): its own state directory, the only other place it writes.
 Environment=STP_AGENT_TEST_DIR=/var/lib/stp-agent-test

@@ -45,7 +45,7 @@
         { "type": "null" },
         {
           "type": "object",
-          "required": ["result", "source", "quoted_at", "age_s", "valid_for_s", "cached", "tokens_out", "tokens_out_base_units", "decimals", "effective_price_usd", "min_received", "min_received_base_units", "slippage_bps", "gas", "route"],
+          "required": ["result", "source", "quoted_at", "age_s", "valid_for_s", "cached", "block", "tokens_out", "tokens_out_base_units", "decimals", "effective_price_usd", "min_received", "min_received_base_units", "slippage_bps", "gas", "route"],
           "properties": {
             "result": { "$ref": "#/definitions/quote_result" },
             "reason": { "$ref": "#/definitions/quote_reason" },
@@ -54,6 +54,7 @@
             "age_s": { "type": ["integer", "null"], "minimum": 0 },
             "valid_for_s": { "type": ["integer", "null"], "minimum": 0 },
             "cached": { "type": "boolean" },
+            "block": { "$ref": "#/definitions/quote_block" },
             "tokens_out": { "type": ["number", "null"], "exclusiveMinimum": 0 },
             "tokens_out_base_units": { "type": ["string", "null"], "pattern": "^[0-9]+$" },
             "decimals": { "type": ["integer", "null"] },
@@ -115,12 +116,13 @@
         { "type": "null" },
         {
           "type": "object",
-          "required": ["result", "source", "quoted_at", "usd_back", "round_trip_cost"],
+          "required": ["result", "source", "quoted_at", "block", "usd_back", "round_trip_cost"],
           "properties": {
             "result": { "$ref": "#/definitions/quote_result" },
             "reason": { "$ref": "#/definitions/quote_reason" },
             "source": { "enum": ["aerodrome", "kyberswap", null] },
             "quoted_at": { "type": ["string", "null"], "format": "date-time" },
+            "block": { "$ref": "#/definitions/quote_block" },
             "tokens_in_base_units": { "type": ["string", "null"], "pattern": "^[0-9]+$" },
             "usd_back": { "type": ["number", "null"] },
             "round_trip_cost": { "type": ["number", "null"], "description": "1 - usd_back / usd" }
@@ -144,6 +146,7 @@
                 "reason": { "$ref": "#/definitions/quote_reason" },
                 "quoted_at": { "type": ["string", "null"] },
                 "cached": { "type": "boolean" },
+                "block": { "$ref": "#/definitions/quote_block" },
                 "tokens_out": { "type": ["number", "null"] },
                 "tokens_out_base_units": { "type": ["string", "null"] },
                 "effective_price_usd": { "type": ["number", "null"] },
@@ -172,6 +175,7 @@
                 "reason": { "$ref": "#/definitions/quote_reason" },
                 "quoted_at": { "type": ["string", "null"] },
                 "cached": { "type": "boolean" },
+                "block": { "$ref": "#/definitions/quote_block" },
                 "tokens_out": { "type": ["number", "null"] },
                 "tokens_out_base_units": { "type": ["string", "null"] },
                 "effective_price_usd": { "type": ["number", "null"] },
@@ -241,6 +245,13 @@
     "links": { "type": "object", "required": ["passport", "docs"], "properties": { "passport": { "type": ["string", "null"] }, "docs": { "type": ["string", "null"] } } }
   },
   "definitions": {
+    "quote_block": {
+      "description": "the block the quote was read at: on Aerodrome the head every read of the quote was pinned to (number and hash name one block); null where the source names no block (KyberSwap's API does not)",
+      "oneOf": [
+        { "type": "null" },
+        { "type": "object", "additionalProperties": false, "required": ["number", "hash"], "properties": { "number": { "type": "integer", "minimum": 0 }, "hash": { "type": "string", "pattern": "^0x[0-9a-f]{64}$" } } }
+      ]
+    },
     "quote_result": { "enum": ["ok", "no_route", "unknown"] },
     "quote_reason": { "enum": ["aggregator_unavailable", "aggregator_busy", "quote_mismatch", "quote_empty", "quoter_mismatch", "venue_unconfirmed", "rpc_unavailable", "decimals_unavailable", "no_buy_quote", "timed_out", "venue_not_allowed_by_issuer", "wallet_not_allowed_by_issuer", "venue_unchecked", "venue_unsupported", "no_fit_quote"], "description": "venue_unconfirmed: the pair has pools only in a factory whose quoter is not confirmed; venue_unsupported: no Aerodrome pool, and the aggregator delivers from a Uniswap v4 pool; no_fit_quote: a quote was read but none is fit (see unfit_reason)" },
     "unfit_reason": { "enum": ["pool_thin", "sell_back_low", "diverges_from_aggregator", "diverges_from_aerodrome"], "description": "why a quote that was read is not the price (docs/simulate-buy-tz.md §3.4): pool_thin, more than fit_rule.max_pool_impact over its own pool mid; sell_back_low, its sell-back returns under fit_rule.min_sell_back_share of the input; diverges_from_*, more than fit_rule.max_divergence below the other fit line" },

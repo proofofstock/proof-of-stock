@@ -131,6 +131,36 @@
       "find": "  const m = /^(\\d+)(?:\\.(\\d+))?(?:e([+-]?\\d+))?$/.exec(s)",
       "replace": "  const m = /^(\\d+)(?:\\.(\\d+))?$/.exec(s)",
       "expect": "FAIL exact for any limit, an exponent included"
+    },
+    {
+      "name": "the quote names no block",
+      "find": "cached: Boolean(q?.cached), block: blockOf(q) }",
+      "replace": "cached: Boolean(q?.cached), block: null }",
+      "expect": "FAIL an Aerodrome quote names its block"
+    },
+    {
+      "name": "half a block is taken as a block",
+      "find": "Number.isSafeInteger(n) && n >= 0 && typeof h === 'string' && BLOCK_HASH.test(h)",
+      "replace": "Number.isSafeInteger(n) && n >= 0",
+      "expect": "FAIL half a block, or a malformed one, is no block"
+    },
+    {
+      "name": "the sell-back names no block",
+      "find": "block: blockOf(s), tokens_in_base_units",
+      "replace": "block: null, tokens_in_base_units",
+      "expect": "FAIL the sell-back names its own block"
+    },
+    {
+      "name": "a venues line names no block",
+      "find": "cached: k.cached, block: k.block,",
+      "replace": "cached: k.cached,",
+      "expect": "FAIL each line in venues says its own block"
+    },
+    {
+      "name": "the lead does not say the block",
+      "find": "${q.block ? ` at block ${q.block.number}` : ''}",
+      "replace": "",
+      "expect": "FAIL ...the lead says the block beside the age"
     }
   ]
 }

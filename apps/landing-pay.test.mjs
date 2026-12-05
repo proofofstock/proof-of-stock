@@ -33,7 +33,7 @@ check(`the paid batch it names is the server's (${PAID_VERIFY_BATCH})`, block.in
 // block names what a minute really buys: whole batches of the largest free size.
 const batchUnits = Math.ceil(MAX_VERIFY_BATCH / 10)
 check('the free batch cost is the one the reference states', /Costs ⌈n\/10⌉ units of the rate limit/.test(read('../docs/reference/http-api.md')))
-const perMinute = Number((server.match(/const RATE = \{ perMinute: (\d+) \}/) || [])[1])
+const perMinute = Number((server.match(/export const FREE_PER_MINUTE = (\d+)/) || [])[1])
 const perMinuteAddresses = Math.floor(perMinute / batchUnits) * MAX_VERIFY_BATCH
 check(`the free tier is what a minute really buys: up to ${perMinuteAddresses} addresses, ${MAX_VERIFY_BATCH} per call`, perMinute > 0 && block.includes(`up to ${perMinuteAddresses} addresses a minute, ${MAX_VERIFY_BATCH} per call`), block.match(/Free stays free[^<]*/)?.[0])
 check('it never promises calls a minute next to a batch size: the two are not reachable together', !/calls a minute/.test(block))

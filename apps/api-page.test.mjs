@@ -22,7 +22,7 @@ const check = (label, cond, detail) => {
 const read = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8')
 const unesc = (s) => String(s).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
 const server = read('./stocks-web.mjs'), httpDoc = read('../docs/reference/http-api.md'), toolsDoc = read('../docs/reference/tools.md'), docsCss = read('./stocks-web/docs.css')
-const PER_MINUTE = Number((server.match(/const RATE = \{ perMinute: (\d+) \}/) || [])[1])
+const PER_MINUTE = Number((server.match(/export const FREE_PER_MINUTE = (\d+)/) || [])[1])
 const LIMITS = { perMinute: PER_MINUTE, passportUnits: PASSPORT_UNITS, freeBatch: MAX_VERIFY_BATCH, paidBatch: PAID_VERIFY_BATCH }
 const PASS = { priceUsd: 0.01, passMinutes: 10, passRate: 600 }
 const tools = toolsFor(24)

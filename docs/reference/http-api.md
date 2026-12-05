@@ -334,18 +334,19 @@ The answer, abridged (every number made up; the shape is the point):
 
 ```json
 {
-  "summary": "TSLAc on Base is on Coinbase's list. US market: open. $25.00 of USDC would get 0.2490 TSLAc at an effective $100.40 each, quoted 2 seconds ago (Aerodrome, one pool): 0.40% above Coinbase's reference of $100.00 (updated 40 s ago), within the 3.00% default limit. ...",
+  "summary": "TSLAc on Base is on Coinbase's list. US market: open. $25.00 of USDC would get 0.2490 TSLAc at an effective $100.40 each, quoted 2 seconds ago at block 39120456 (Aerodrome, one pool): 0.40% above Coinbase's reference of $100.00 (updated 40 s ago), within the 3.00% default limit. ...",
   "outcome": "quoted", "chain": "base", "not_trading_signal": true, "disclaimer": "It is not investment advice.",
   "verdict": { "listed": true, "symbol": "TSLAc", "address": "0xb2000000000000000000001e800a7f5189430cd0", "use_instead": null, "list_proof": { } },
   "amount_in": { "usd": 25, "asset": "USDC", "base_units": "25000000", "stable_assumed_usd": 1 },
   "quote": { "result": "ok", "source": "aerodrome", "quoted_at": "2026-12-01T15:00:00.000Z", "age_s": 2, "valid_for_s": 13, "cached": false,
+             "block": { "number": 39120456, "hash": "0x…" },
              "tokens_out": 0.249, "effective_price_usd": 100.4, "min_received": 0.247755, "slippage_bps": 50,
              "gas": { "units": 150000, "usd": 0.01 }, "route": { "kind": "single_pool", "pools": ["aerodrome-cl-10"], "hops": 1 },
              "fit": true, "unfit": [], "pool_price_impact": 0.002, "impact_basis": "own_pool_mid", "sell_back_share": 0.998,
              "fit_rule": { "max_pool_impact": 0.05, "min_sell_back_share": 0.5, "max_divergence": 0.02 } },
   "premium": { "reference_usd": 100, "reference_age_s": 40, "effective_premium": 0.004, "mid_premium": 0.003, "price_impact": 0.002, "price_impact_basis": "own_pool_mid" },
   "premium_check": { "limit": 0.03, "limit_source": "default", "within": true },
-  "sell_back": { "result": "ok", "usd_back": 24.95, "round_trip_cost": 0.002 },
+  "sell_back": { "result": "ok", "block": { "number": 39120456, "hash": "0x…" }, "usd_back": 24.95, "round_trip_cost": 0.002 },
   "venues": { "aerodrome": { "link": "https://aerodrome.finance/swap?..." }, "kyberswap": { "result": "ok", "more_than_primary": true, "same_route": true, "fit": true, "unfit": [] } },
   "context": { "market": { "session": "regular" }, "reference": { "age_s": 40, "held": false }, "notes": [], "liquidity": { "thin": false } }
 }
@@ -416,8 +417,10 @@ The answer, abridged (every number made up; the shape is the point):
   a Uniswap v4 pool. Either is `result: "unknown"` on Aerodrome's line, never `no_route` while KyberSwap quotes the
   token; a fit KyberSwap line is then the answer.
 - A quote lives seconds: `quoted_at`, `age_s` and `valid_for_s` say how old it is and how long we treat it as current
-  (15 s; the same question within that is answered from the cache, `cached: true`). The aggregator does not say which
-  block it quoted at, so a quote names no block; only the dry run does, as `simulation.head_block`.
+  (15 s; the same question within that is answered from the cache, `cached: true`). `block` names the block a quote
+  was read at, `{ number, hash }`: on Aerodrome every read of the quote is pinned to that one block, and the sell-back
+  and the lines in `venues` carry their own. KyberSwap's API does not say which block it quoted at, so its `block` is
+  `null`. A cached quote keeps the block it was read at. The dry run's block is `simulation.head_block`.
 - `quote.gas.basis` says what the gas covers: on Base `pool_swap_only` (the Quoter's estimate of the pool's own swap
   at the block header's base fee, without the router and the L1 data fee, so not the whole cost of the transaction);
   from KyberSwap `aggregator_estimate`.
@@ -566,7 +569,7 @@ held reference sets it higher, or to `null` together with `max_premium` (a held 
   ],
   "failed": ["max_reference_age"], "unchecked": [],
   "list_proof": { "...": "..." }, "use_instead": null,
-  "quote": { "source": "aerodrome", "quoted_at": "2026-12-01T15:00:03.000Z", "valid_for_s": 14, "tokens_out": 2.7, "effective_price_usd": 185.18, "min_received": 2.6865, "slippage_bps": 50 },
+  "quote": { "source": "aerodrome", "quoted_at": "2026-12-01T15:00:03.000Z", "block": { "number": 39120456, "hash": "0x…" }, "valid_for_s": 14, "tokens_out": 2.7, "effective_price_usd": 185.18, "min_received": 2.6865, "slippage_bps": 50 },
   "simulate_outcome": "quoted",
   "disclaimer": "allow means each enforced rule of this policy held at the time its evidence states. It is not investment advice.",
   "links": { "simulate": "…", "passport": "…", "docs": "…" }
