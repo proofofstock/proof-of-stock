@@ -103,7 +103,7 @@ import { passBazaar, openApiOf } from './x402-discovery.mjs'
 import { createAgentTest, readJsonBody } from './stocks-agent-test.mjs'
 import { createSimulator } from './stocks-simulate.mjs'
 import { createChecker, createCheckRoute, CHECK_PATH, unitsOf as checkUnits } from './stocks-check-before-buy.mjs'
-import { parseInput as parseCheck } from '../evm/core/stocks/check-before-buy.mjs'
+import { parseInput as parseCheck, currentOf } from '../evm/core/stocks/check-before-buy.mjs'
 import { createB20Reader } from './b20-reader.mjs'
 import { transfersOf } from '../evm/core/stocks/b20.mjs'
 import { parseInput as parseSimulate, unitsOf as simulateUnits, SIMULATE_UNITS, SIMULATE_WALLET_UNITS, WALLET_IN_URL } from '../evm/core/stocks/simulate.mjs'
@@ -910,7 +910,8 @@ export function createStocksWeb ({
     // a depth fact beside the verdict, which it never changes. simulate_buy reads it from here too.
     if (inRegistry && p.latest && p.latest.liquidity) {
       const life = poolStore.lifeOf(chain, addr, { pool: p.latest.dex_pool })
-      p.latest.liquidity = { ...p.latest.liquidity, deepest_pool_life: life.pool, pool_events_24h: life.recent }
+      // pool_life_error: the last refresh of pool life failed and this is its last good copy (null when it read).
+      p.latest.liquidity = { ...p.latest.liquidity, deepest_pool_life: life.pool, pool_events_24h: life.recent, pool_life_error: life.error ?? null }
     }
     if (p.resembles && p.resembles.registry_address && lr.held.has(p.resembles.registry_address)) p.resembles = { ...p.resembles, registry_address: null }
     const elsewhere = inRegistry ? sameStockElsewhere(loaded().byChain, chain, addr, now(), hours * 3600) : []
@@ -1230,7 +1231,15 @@ export function createStocksWeb ({
     return r
   }
   // check_before_buy (apps/stocks-check-before-buy.mjs): simulateOf's answer and the passport, under the caller's policy.
-  const checker = createChecker({ simulate: (a, ctx) => simulateOf(a, ctx), passport: (c, a) => passportOf(c, a, null), now, origin: publicOrigin + publicPath })
+  // The passport comes with the issuer's record from the same read of the list (`current`): the halt and the pending
+  // multiplier are read from there too, since the passport's latest reading may be up to 30 minutes old.
+  const checker = createChecker({ simulate: (a, ctx) => simulateOf(a, ctx), now, origin: publicOrigin + publicPath,
+    passport: async (c, a) => {
+      const snap = registries.get(c)
+      const p = await passportOf(c, a, null, snap)
+      const rec = p.status === 200 && snap?.records ? snap.records.find((r) => r.address === a) : null
+      return rec ? { ...p, current: currentOf(rec) } : p
+    } })
   // The tools as the MCP server lists them, for /api: one list, so the page cannot name a tool the server lacks.
   const mcpTools = toolsFor(Math.min(PUBLIC_HOURS, windowH))
   let apiHtml = null

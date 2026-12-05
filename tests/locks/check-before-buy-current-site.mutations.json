@@ -1,0 +1,16 @@
+{
+  "_finding": "Review of 05.12 (outside review of the audit fixes): the halt of the list now must reach check_before_buy through the real registry path, not only through records built by hand in unit tests. Robinhood's price feed carries isTradingHalt; registries.mjs puts it in the record's reference.halted; currentOf (evm/core/stocks/check-before-buy.mjs) must read it from there, and the site's check_before_buy must deny on it.",
+  "target": "evm/core/stocks/check-before-buy.mjs",
+  "runner": [
+    "node",
+    "apps/co-issuers.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "currentOf drops the halt of the list now",
+      "find": "halted: ref ? ref.halted ?? null : null, reference_kind:",
+      "replace": "halted: null, reference_kind:",
+      "expect": "FAIL ...and the halt as the list says it now, through the registry reading of the price feed: deny on trading_not_halted"
+    }
+  ]
+}

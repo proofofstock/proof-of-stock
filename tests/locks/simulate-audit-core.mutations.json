@@ -1,0 +1,22 @@
+{
+  "_finding": "Audit of 05.12, simulate_buy's core (evm/core/stocks/simulate.mjs): selectOnly judges a chain's one line (Robinhood Chain) by fitOf on its sell-back, and an unfit one is never the price; the lead names the list the verdict is from, another issuer's for an address only that issuer lists.",
+  "target": "evm/core/stocks/simulate.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-simulate.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "selectOnly calls an unfit line fit",
+      "find": "  return { primary: line.fit === true ? source : null, reason: line.fit === false ? 'no_fit_quote' : null, lines: { [source]: line } }",
+      "replace": "  return { primary: source, reason: null, lines: { [source]: { ...line, fit: line.fit === false ? true : line.fit } } }",
+      "expect": "FAIL Robinhood Chain, the sell-back returns $0.10 of $25: checked, no_fit_quote, never quoted"
+    },
+    {
+      "name": "the lead names the chain issuer's list for a co-issuer's address",
+      "find": "  const who = coIssuer ? (Object.hasOwn(ISSUER, v.issuer) ? ISSUER[v.issuer] : 'another issuer') : ISSUER[ISSUER_OF_CHAIN[a.chain]]",
+      "replace": "  const who = ISSUER[ISSUER_OF_CHAIN[a.chain]]",
+      "expect": "FAIL ...and the lead names that list, never the chain issuer list"
+    }
+  ]
+}

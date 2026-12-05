@@ -79,6 +79,8 @@ console.log('the store')
   fs.writeFileSync(path.join(sp, 'pool-life.json'), '{"tokens":')
   bad.refresh('base')
   check('a torn state keeps the last good copy and says so', bad.token('base', A).pools.length === 3 && bad.token('base', A).error === 'the pool archive could not be read')
+  // check_before_buy's pool rule reads lifeOf: the failed refresh must reach it, or its silence would count (audit, 05.12).
+  check('...and lifeOf says so too, so the guard never counts the old copy silence as evidence', bad.lifeOf('base', A).error === 'the pool archive could not be read' && s.lifeOf('base', A).error === null)
   fs.renameSync(path.join(sp, 'pool-life.json.bak'), path.join(sp, 'pool-life.json'))
 }
 
@@ -124,6 +126,7 @@ try {
     check('the deepest pool\'s life, beside the depth', L && L.deepest_pool_life && L.deepest_pool_life.pool === P1 && L.deepest_pool_life.peak_usd === 300000 && L.deepest_pool_life.born_source === 'already_live', JSON.stringify(L))
     check('...and the token\'s pool events of the last 24 hours', Array.isArray(L.pool_events_24h) && L.pool_events_24h.length === 1 && L.pool_events_24h[0].event === 'drop')
     check('the depth itself is unchanged', L.deepest_pool_usd === 40000 && L.thin === true)
+    check('...and pool_life_error null: the refresh read, so check_before_buy may take its silence', Object.hasOwn(L, 'pool_life_error') && L.pool_life_error === null)
   }
 } finally { await app.stop?.() }
 

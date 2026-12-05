@@ -29,7 +29,7 @@
 //   (STP_AGGREGATOR_PER_S), and no client key may take more than its share of a second (AGGREGATOR_SHARE), so a few
 //   addresses varying the amount past the cache cannot keep every other caller at "busy".
 
-import { assemble, refusalOf, resolveTicker, minReceived, selectPrimary, yardstickReference, QUOTE_TTL_S } from '../evm/core/stocks/simulate.mjs'
+import { assemble, refusalOf, resolveTicker, minReceived, selectPrimary, selectOnly, yardstickReference, QUOTE_TTL_S } from '../evm/core/stocks/simulate.mjs'
 import { rpcUrlOf } from '../scripts/stocks/onchain-pools.mjs'
 import { KYBER_ROUTER, swapLink } from '../packages/proofofstock-guard/examples/agent-buy.mjs'
 import { aerodromeQuote, encodeExactInputSingle, decodeAmountOut, SLIPSTREAM } from './simulate/quote-aerodrome.mjs'
@@ -65,8 +65,8 @@ export const SOURCES = Object.freeze({
 
 /** The chains simulate_buy answers on: every one of them has an issuer list (the tool's chain enum). */
 export const CHAINS_SIM = Object.freeze({
-  base: Object.freeze({ vm: 'evm', chainId: 8453, stable: STABLES.base, primary: 'aerodrome', second: 'kyberswap', routers: Object.freeze(SLIPSTREAM.map((d) => d.router)), decodeOut: decodeAmountOut, minOutReason: MIN_OUT_SLIPSTREAM }),
-  robinhood: Object.freeze({ vm: 'evm', chainId: 4663, stable: STABLES.robinhood, primary: 'kyberswap', second: null, routers: Object.freeze([KYBER_ROUTER]), decodeOut: decodeKyberReturn, minOutReason: MIN_OUT_KYBER }),
+  base: Object.freeze({ vm: 'evm', chainId: 8453, issuer: 'coinbase', stable: STABLES.base, primary: 'aerodrome', second: 'kyberswap', routers: Object.freeze(SLIPSTREAM.map((d) => d.router)), decodeOut: decodeAmountOut, minOutReason: MIN_OUT_SLIPSTREAM }),
+  robinhood: Object.freeze({ vm: 'evm', chainId: 4663, issuer: 'robinhood', stable: STABLES.robinhood, primary: 'kyberswap', second: null, routers: Object.freeze([KYBER_ROUTER]), decodeOut: decodeKyberReturn, minOutReason: MIN_OUT_KYBER }),
 })
 
 /**
@@ -185,7 +185,11 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
     const v = data.verify(chain, address, snapshot)
     if (v.status === 'unavailable') return unavailable(v.body)
     if (v.status !== 'ok') return { status: 400, body: v.body }
-    const listProof = data.listProof(chain, snapshot)
+    // An address only another issuer's list names (Ondo on Robinhood Chain: the verdict widened by
+    // apps/stocks-co-issuers.mjs) keeps that list's own proof: the chain's own issuer's proof would name a list that does
+    // not hold it. Anything else is the chain's own list, as before.
+    const coListed = v.body.listed === true && v.body.issuer !== C.issuer && v.body.list_proof && typeof v.body.list_proof === 'object'
+    const listProof = coListed ? v.body.list_proof : data.listProof(chain, snapshot)
     links.passport = v.body.passport ?? `${origin}/?chain=${chain}&address=${address}`
     let passport = null, current = null
     if (v.body.listed) {
@@ -304,6 +308,10 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
       }
       if (selection.primary === 'aerodrome') { quote = aero; second = [kyber] } else if (selection.primary === 'kyberswap') { quote = kyber; second = [aero] }
       else if (selection.reason === 'no_fit_quote') { quote = { result: 'unknown', reason: 'no_fit_quote', source: null, quotedAt: null }; second = [aero, kyber] }
+      // Aerodrome has no pool for the pair, and KyberSwap's line was not read (down, busy, our own per-client share, an
+      // answer for another amount, a venue that could not be checked): the token may well trade elsewhere, so "no route"
+      // is not a fact here. The answer is KyberSwap's unknown, with its reason; Aerodrome's no_route is said as a line.
+      else if (aero.result === 'no_route' && kyber.result === 'unknown') { quote = kyber; second = [aero] }
       else { quote = aero; second = [kyber] }
       sellBack = selection.primary ? sells[selection.primary] ?? null : null
     } else {
@@ -347,7 +355,14 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
       !input.wallet ? Promise.resolve(null) : walletRefused ? Promise.resolve(walletRefused) : inTime(dryRun(quote), lateSim),
     ])
     sellBack = sellBack1
-    const sim = sim0 && !walletRefused ? attributeIssuer(sim0, issuerPolicy) : sim0
+    // On Robinhood Chain the one line is judged by the same guard as on Base (fitOf: its sell-back's share of the input):
+    // a quote whose tokens sell back for under half the input is not the price, and its dry run is not this answer's.
+    let simDone = sim0
+    if (C.primary !== 'aerodrome') {
+      selection = selectOnly({ source: C.primary, quote, sellBack, amountIn })
+      if (selection.reason === 'no_fit_quote' && input.wallet && !walletRefused) simDone = await noRun('no_quote')
+    }
+    const sim = simDone && !walletRefused ? attributeIssuer(simDone, issuerPolicy) : simDone
     if (sellBack && sellBack.result === 'unknown' && sellBack.reason === 'quote_mismatch') logOnce('quote_mismatch', 'sell-back', chain)
     for (const tm of timers) clearTimeout(tm)
     return { status: 200, body: assemble({ ...parts, quote, sellBack, second, selection, simulation: sim ? strip(sim) : null, now: now() }) }

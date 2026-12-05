@@ -399,10 +399,18 @@ The answer, abridged (every number made up; the shape is the point):
   is, with `quote.source: "kyberswap"`, and `summary` says how many tokens Aerodrome's best single pool would give
   and why it is not the price, without a price of its own. With a wallet, the dry run runs the primary's own swap (KyberSwap's build when it is the primary). The line that is not the
   price goes to `venues` with the same fit fields: `kyberswap` beside Aerodrome, `aerodrome` (its link and its full
-  line) beside KyberSwap, both when none is fit. `quote.fit_rule` states the three thresholds as numbers. The fit fields
-  appear on Base only; on Robinhood Chain KyberSwap is the only source and is not held to them.
-- `quote.reason: "no_fit_quote"`: on Base a quote was read but no line is fit. The outcome is `checked`, never `quoted`
-  from an unfit line, and the unfit lines with their numbers are in `venues`.
+  line) beside KyberSwap, both when none is fit. `quote.fit_rule` states the three thresholds as numbers. On Robinhood
+  Chain KyberSwap is the only source and no pool mid is read, so its one line is held to the sell-back guard alone
+  (`impact_basis: "not_measured"`); an unfit line goes to `venues.kyberswap` with its fit fields.
+- `quote.reason: "no_fit_quote"`: a quote was read but no line is fit (on Robinhood Chain: its sell-back returns under
+  `fit_rule.min_sell_back_share` of the input, or has no route). The outcome is `checked`, never `quoted` from an unfit
+  line, the unfit lines with their numbers are in `venues`, and with a wallet the dry run is not run (`no_quote`).
+- On Base, when Aerodrome has no pool for the pair and KyberSwap's line could not be read (`aggregator_unavailable`,
+  `aggregator_busy`, `quote_mismatch`, `venue_unchecked`, `timed_out`), the quote is KyberSwap's `unknown` with its
+  reason, and Aerodrome's `no_route` is said as its line in `venues`: the token may trade where only the aggregator
+  reaches, so "no route" is not claimed.
+- An address only another issuer's list names on the chain (Ondo on Robinhood Chain) keeps that list's own
+  `verdict.list_proof`, and `summary` says it is on that issuer's list, never on the chain issuer's.
 - `venue_unconfirmed`: the token's pools on Base sit only in a Slipstream factory whose quoter is not confirmed, so
   Aerodrome's line is not read. `venue_unsupported`: Aerodrome has no pool for the pair, and KyberSwap delivers it from
   a Uniswap v4 pool. Either is `result: "unknown"` on Aerodrome's line, never `no_route` while KyberSwap quotes the
@@ -494,15 +502,15 @@ In the order the answer lists them. A **fixed** rule is always enforced; a polic
 |---|---|---|---|
 | `issuer_listed` | fixed | the exact address is on the issuer's list, the chain backs that listing, and the answer carries the `list_proof` | the address is not on the list, or the chain contradicts the listing (`factory_conflict`, `issuer_prefix_mismatch`) |
 | `not_lookalike` | fixed | the address is the issuer's own | it copies a listed symbol or the issuer's naming (`impostor`), or the issuer's address form (`issuer_like_address`) |
-| `trading_not_halted` | fixed | the issuer's reference says trading is not halted; on Base, whose list publishes no halt field, `not_reported` (a Robinhood quote missing the field is `unknown`) | it says halted |
-| `max_premium` | `max_premium` (0.03) | the effective price of this size is within the limit of the issuer's reference, both ways, in exact arithmetic (`/api/simulate`'s `premium_check.within`) | it is outside |
+| `trading_not_halted` | fixed | the issuer's list as the server holds it now says trading is not halted, and the last reading does not say halted either; on Base, whose list publishes no halt field, `not_reported` (a Robinhood record missing the field is `unknown`). Without the record of the list now: `unknown`, `issuer_record_unavailable` | either the list now or the last reading says halted |
+| `max_premium` | `max_premium` (0.03) | the effective price of this size is within the limit of the issuer's reference, both ways, in exact arithmetic (`/api/simulate`'s `premium_check.within`); a quote past its validity (see `simulated_buy`) is `unknown`, `quote_expired`, either way | it is outside |
 | `max_reference_age` | `max_reference_age_s` (3600) | the reference was updated at most that many seconds ago | it is older than a limit the caller set (`policy_source` `caller`). Older than the default limit, the rule is `unknown`, `reason: "reference_held"` |
-| `min_liquidity` | `min_liquidity_usd` (50000) | the deepest pool recorded holds at least that much, at a reading at most 1,800 s old | it holds less, or the reading found no pool |
-| `simulated_buy` | `require_dry_run` (false) | a fit quote exists for this size and the sell-back of its tokens was read and returns at least `fit_rule.min_sell_back_share` of the input (on Robinhood Chain, where `simulate_buy` judges no line, from `sell_back.usd_back` over the input); with a wallet, the dry run would succeed. A sell-back not read is `unknown`, `sell_back_unread` | no route, no fit quote, a sell-back with no route or under that share (`sell_back_low`), a venue or wallet the issuer refuses, a dry run that would revert, a token not minted or paused |
-| `max_price_impact` | `max_price_impact` (0.02) | the effective price is at most that far above a pool mid read with the quote (`simulate_buy`'s `price_impact`); `unknown`, `no_mid_at_quote`, where none was read (a KyberSwap route across pools, Robinhood Chain) | it is further |
-| `transfers_allow_buyer` | fixed | Base: the token's B20 rules are open, or restricted and the buyer's own read allows the wallet. Robinhood Chain: `not_applicable` (no B20 rules; the dry run meets any the token enforces) | transfers are paused on chain, or the receiver policy refuses the wallet |
-| `multiplier_not_pending` | `multiplier_not_pending` (true) | no change of the share multiplier is pending. Base: `not_reported` (Coinbase's list carries no pending multiplier). A list with no multiplier at all: `unknown`, `no_source` | one is |
-| `pool_not_drained_24h` | `pool_not_drained_24h` (false) | every pool the quote's route goes through (`route.pool`, or an aggregator route's `route.pool_ids`) and the deepest pool had no `drop`, `drained` or `gone` event in the last 24 hours, pool life tracks the deepest one, and it is not drained or gone already (else `unknown`, `pool_down`) | one of them had |
+| `min_liquidity` | `min_liquidity_usd` (50000) | the deepest pool recorded holds at least that much, at a reading at most 1,800 s old (a reading dated in the future is `reading_stale`). A reading whose pool read failed (`latest.pools.seen` null) is `unknown`, `no_reading` | it holds less, or the source answered and found no pool |
+| `simulated_buy` | `require_dry_run` (false) | a fit quote exists for this size, at most `QUOTE_TTL_S` (15 s) old when the answer is made, and the sell-back of its tokens was read and returns at least `fit_rule.min_sell_back_share` of the input (from `quote.sell_back_share`, or `sell_back.usd_back` over the input); with a wallet, the dry run would succeed. A sell-back not read is `unknown`, `sell_back_unread`; a quote past its validity is `unknown`, `quote_expired` | no route on every line read (on Base: Aerodrome and KyberSwap both read, or one refused by the issuer; a line not read leaves it `unknown`, `quote_unavailable`), no fit quote on every line read (on Base a line not read leaves it `unknown`, `quote_unavailable`), a sell-back with no route or under that share (`sell_back_low`), a venue or wallet the issuer refuses, a dry run that would revert, a token not minted or paused |
+| `max_price_impact` | `max_price_impact` (0.02) | the effective price is at most that far above a pool mid read with the quote (`simulate_buy`'s `price_impact`); `unknown`, `no_mid_at_quote`, where none was read (a KyberSwap route across pools, Robinhood Chain); a quote past its validity is `unknown`, `quote_expired`, either way | it is further |
+| `transfers_allow_buyer` | fixed | Base: the token's B20 rules are open, or restricted and the buyer's own read allows the wallet. Robinhood Chain: `not_applicable` (no B20 rules; the dry run meets any the token enforces) | transfers are paused on chain, or the receiver policy refuses the wallet, or the sender policy refuses it (`value: "wallet_send_refused"`: the tokens could never leave it) |
+| `multiplier_not_pending` | `multiplier_not_pending` (true) | no change of the share multiplier is pending, in the issuer's list as the server holds it now or in the last reading. Base: `not_reported` (Coinbase's list carries no pending multiplier). A list with no multiplier at all: `unknown`, `no_source`; no record of the list now: `unknown`, `issuer_record_unavailable` | one is, in either |
+| `pool_not_drained_24h` | `pool_not_drained_24h` (false) | every pool the quote's route goes through (`route.pool`, or an aggregator route's `route.pool_ids`) and the deepest pool had no `drop`, `drained` or `gone` event in the last 24 hours, pool life tracks the deepest one, and it is not drained or gone already (else `unknown`, `pool_down`). Pool life must be current: its last refresh read (`pool_life_error` null, else `pool_life_unavailable`) and its last reading of the pool (`deepest_pool_life.last_at`) at most 1,800 s old (else `pool_life_stale`) | one of them had |
 | (any rule) | `strict` (false) | `strict: true`: a rule that holds only because the issuer publishes nothing to check (`basis` `not_reported`, below) is `ok: null`, `reason: "no_source"` instead, so the decision is `unknown` | it never turns a failed rule into anything else |
 
 **What a rule rests on: `basis`.** Every rule carries `basis`, one of three values:
@@ -523,6 +531,14 @@ carries (`latest.liquidity.deepest_pool_life` and `pool_events_24h`, from [pool 
 only for the pool pool life tracks: a quoted pool that is not it, a route across pools that are not all it, a route
 whose pools are not all named (`pool_ids` null), a pool under its $10,000 floor, or a passport without the block is
 `unknown` (`pool_not_tracked`, `pool_life_unavailable`), which is why the rule is off by default.
+
+`trading_not_halted` and `multiplier_not_pending` read two sources: the issuer's record as the server holds it now (the
+same read of the list as the passport, handed in beside it) and the passport's last reading, which can be up to 30
+minutes old. Either one saying halted or pending is a deny; the list now decides the rest.
+
+The answer of `simulate_buy` is used only for the question asked: the same chain, address, amount (`amount_in.usd`),
+slippage (`quote.slippage_bps`) and, with a wallet, the same wallet in its dry run. An answer to any other question
+makes every enforced rule `unknown`, `answer_mismatch`, and the answer carries no quote, symbol or list proof from it.
 
 The defaults are constants of ours, used elsewhere already: the 3% premium limit of `simulate_buy` and /demo, the hour
 after which a passport calls a reference held, the depth below which it calls a pool thin. The 2% price impact is
@@ -561,7 +577,7 @@ The numbers above are made up, and the rules are cut to three. Each rule is
 `{ rule, ok, value, limit, evidence, basis, reason?, enforced }`: `ok` is `true`, `false` or `null`; `basis` is
 `checked`, `not_reported` or `not_applicable` (above); `reason` says why a rule
 failed (`over_limit`, `under_limit`, `no_pool`, `no_route`, `no_fit_quote`, `would_revert`, `pending`, `pool_fell`, `sell_back_low`, …)
-or why it could not be checked (`reference_held`, `reading_stale`, `no_mid_at_quote`, `quote_unavailable`, `sell_back_unread`,
+or why it could not be checked (`reference_held`, `reading_stale`, `no_reading`, `no_mid_at_quote`, `quote_unavailable`, `quote_expired`, `sell_back_unread`, `issuer_record_unavailable`, `pool_life_stale`, `answer_mismatch`,
 `no_wallet`, `buyer_unknown`, `transfers_unread`, `pool_life_unavailable`, `pool_down`, `not_reached`, `passport_unavailable`, `no_source`, `other_issuer`, …);
 `turned_off` marks a rule the policy turned off, never counted. `failed` and `unchecked` name the enforced rules that
 decided a `deny` or an `unknown`. A token refused before any quote (a look-alike, not on the list) is `deny` with the

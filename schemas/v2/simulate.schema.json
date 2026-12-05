@@ -69,7 +69,7 @@
             "pool_price_impact": { "$ref": "#/definitions/fit_fields/properties/pool_price_impact" },
                 "impact_basis": { "$ref": "#/definitions/fit_fields/properties/impact_basis" },
             "sell_back_share": { "$ref": "#/definitions/fit_fields/properties/sell_back_share" },
-            "fit_rule": { "type": "object", "description": "Base: the thresholds a quote is held to before it is the price", "required": ["max_pool_impact", "min_sell_back_share", "max_divergence"], "properties": { "max_pool_impact": { "type": "number" }, "min_sell_back_share": { "type": "number" }, "max_divergence": { "type": "number" } } }
+            "fit_rule": { "type": "object", "description": "the thresholds a quote is held to before it is the price (on Robinhood Chain, where no pool mid is read, the sell-back share alone)", "required": ["max_pool_impact", "min_sell_back_share", "max_divergence"], "properties": { "max_pool_impact": { "type": "number" }, "min_sell_back_share": { "type": "number" }, "max_divergence": { "type": "number" } } }
           }
         }
       ]
@@ -242,9 +242,9 @@
   },
   "definitions": {
     "quote_result": { "enum": ["ok", "no_route", "unknown"] },
-    "quote_reason": { "enum": ["aggregator_unavailable", "aggregator_busy", "quote_mismatch", "quote_empty", "quoter_mismatch", "venue_unconfirmed", "rpc_unavailable", "decimals_unavailable", "no_buy_quote", "timed_out", "venue_not_allowed_by_issuer", "wallet_not_allowed_by_issuer", "venue_unchecked", "venue_unsupported", "no_fit_quote"], "description": "venue_unconfirmed: the pair has pools only in a factory whose quoter is not confirmed; venue_unsupported: no Aerodrome pool, and the aggregator delivers from a Uniswap v4 pool; no_fit_quote: a quote was read on Base but none is fit (see unfit_reason)" },
+    "quote_reason": { "enum": ["aggregator_unavailable", "aggregator_busy", "quote_mismatch", "quote_empty", "quoter_mismatch", "venue_unconfirmed", "rpc_unavailable", "decimals_unavailable", "no_buy_quote", "timed_out", "venue_not_allowed_by_issuer", "wallet_not_allowed_by_issuer", "venue_unchecked", "venue_unsupported", "no_fit_quote"], "description": "venue_unconfirmed: the pair has pools only in a factory whose quoter is not confirmed; venue_unsupported: no Aerodrome pool, and the aggregator delivers from a Uniswap v4 pool; no_fit_quote: a quote was read but none is fit (see unfit_reason)" },
     "unfit_reason": { "enum": ["pool_thin", "sell_back_low", "diverges_from_aggregator", "diverges_from_aerodrome"], "description": "why a quote that was read is not the price (docs/simulate-buy-tz.md §3.4): pool_thin, more than fit_rule.max_pool_impact over its own pool mid; sell_back_low, its sell-back returns under fit_rule.min_sell_back_share of the input; diverges_from_*, more than fit_rule.max_divergence below the other fit line" },
-    "fit": { "type": ["boolean", "null"], "description": "Base: whether this line passed the guards of docs/simulate-buy-tz.md §3.4; null when it has no quote" },
+    "fit": { "type": ["boolean", "null"], "description": "whether this line passed the guards of docs/simulate-buy-tz.md §3.4 (on Robinhood Chain the sell-back guard alone); null when it has no quote" },
     "fit_fields": {
       "type": "object",
       "properties": {

@@ -202,7 +202,8 @@
                 "last_event": { "type": ["object", "null"], "required": ["event", "at"], "additionalProperties": false, "properties": { "event": { "enum": ["born", "drop", "drained", "revived", "gone"] }, "at": { "$ref": "#/definitions/iso_time" } } }
               }
             },
-            "pool_events_24h": { "type": "array", "description": "the token's drop, drained and gone pool events of the last 24 hours (/api/history/pools), newest last", "items": { "type": "object", "required": ["event", "at", "pool"], "properties": { "event": { "enum": ["drop", "drained", "gone"] } } } }
+            "pool_events_24h": { "type": "array", "description": "the token's drop, drained and gone pool events of the last 24 hours (/api/history/pools), newest last", "items": { "type": "object", "required": ["event", "at", "pool"], "properties": { "event": { "enum": ["drop", "drained", "gone"] } } } },
+            "pool_life_error": { "type": ["string", "null"], "description": "null when the site's last refresh of pool life read; otherwise why it failed, and deepest_pool_life and pool_events_24h are its last good copy (check_before_buy then takes no silence from them)" }
           }
         },
         "transfers": { "$ref": "#/definitions/transfers" }

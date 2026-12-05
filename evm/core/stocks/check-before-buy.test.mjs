@@ -5,11 +5,11 @@
 //
 // Run: node evm/core/stocks/check-before-buy.test.mjs
 import {
-  parseInput, parsePolicy, policyFromQuery, simulateArgsOf, unitsOf, rulesOf, decisionOf, assemble, assembleNoVerdict, poolLifeOf, enforcedOf, routePoolsOf, exitOf,
+  parseInput, parsePolicy, policyFromQuery, simulateArgsOf, unitsOf, rulesOf, decisionOf, assemble, assembleNoVerdict, poolLifeOf, enforcedOf, routePoolsOf, exitOf, currentOf, answerBound,
   DEFAULT_POLICY, RULE_NAMES, FIXED_RULES, BASES, NO_SOURCE_BASES, UNKNOWN_REASONS, FAIL_REASONS, DECISIONS, KEY_WARNING, WALLET_IN_URL,
 } from './check-before-buy.mjs'
 import { assemble as simAssemble, parseInput as simParse, selectPrimary, DEFAULT_MAX_PREMIUM, BANNED_WORDS } from './simulate.mjs'
-import { THIN_LIQUIDITY_USD, REFERENCE_HELD_S } from './passport.mjs'
+import { THIN_LIQUIDITY_USD, REFERENCE_HELD_S, buildPassport } from './passport.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -32,13 +32,17 @@ const passport = (o = {}) => ({
   address: o.address ?? A, list_proof: o.list_proof ?? LP,
   issuer: { symbol: 'TSLAc', minted: true, paused: [], multiplier: 1, multiplier_pending: null, multiplier_pending_at: null, ...(o.issuer || {}) },
   reference: o.reference === null ? null : { kind: 'nav_total_return', price_usd: 100, updated_at: '2026-12-01T14:59:22Z', age_s: 40, halted: false, bid: null, ask: null, spread: null, ...(o.reference || {}) },
-  latest: o.latest === null ? null : { observed_at: '2026-12-01T14:55:02Z', dex_price_usd: 100.3, dex_pool: POOL, age_s: 300, premium: 0.003, premium_refused: null, pools: { eligible: 1 },
-    liquidity: { deepest_pool_usd: 2e6, thin: false, thin_below_usd: THIN_LIQUIDITY_USD, basis: 'b', ...((o.latest || {}).liquidity || {}) }, ...Object.fromEntries(Object.entries(o.latest || {}).filter(([k]) => k !== 'liquidity')) },
+  latest: o.latest === null ? null : { observed_at: '2026-12-01T14:55:02Z', dex_price_usd: 100.3, dex_pool: POOL, age_s: 300, premium: 0.003, premium_refused: null, pools: { seen: 3, eligible: 1 },
+    liquidity: { deepest_pool_usd: 2e6, thin: false, thin_below_usd: THIN_LIQUIDITY_USD, basis: 'b', pool_life_error: null, ...((o.latest || {}).liquidity || {}) }, ...Object.fromEntries(Object.entries(o.latest || {}).filter(([k]) => k !== 'liquidity')) },
   notes: o.notes || [], market_now: { session: 'regular', reason: null, holiday: null, early_close: null, ...(o.market || {}) },
 })
 // 0.249 TSLAc (8 decimals) for $25: an effective $100.40, +0.40% over the issuer, +0.10% over the pool mid.
 const okQuote = (o = {}) => ({ result: 'ok', source: 'aerodrome', amountIn: '25000000', amountOut: '24900000', quotedAt: NOW - 2000, gasUnits: 120000, gasUsd: 0.01, route: { kind: 'single_pool', pools: ['aerodrome-cl-10'], hops: 1, tick_spacing: 10, pool: POOL }, ...o })
 const okSell = { result: 'ok', source: 'aerodrome', amountIn: '24900000', amountOut: '24950000', quotedAt: NOW }
+// A sell-back that returns a twenty-fifth of the input: the line is unfit (sell_back_low).
+const LOW_SELL = { ...okSell, amountOut: '1000000' }
+// Pool life's last reading of the tracked pool: the recorder's last run, 5 minutes before the answer.
+const LIFE_AT = '2026-12-01T14:55:02Z'
 const OPEN = { state: 'open', reason: null, checked_at: '2026-12-01T14:58:00Z', age_s: 120, block: 1, source: 's' }
 // The quoted pool's own mid, as Aerodrome's adapter reads it (slot0 at the quote's block): a made-up $100.30, the same
 // as the recorded reading's, so the impact is +0.10%. USDC (token0, 6 decimals) in, TSLAc (8 decimals) out: the mid's
@@ -48,7 +52,7 @@ const midAt = (usd) => ({ sqrtPriceX96: isqrt((10n ** 8n * 1000n * (1n << 192n))
 const MID = midAt(100.3)
 
 /** The check's input and simulate_buy's answer for the same question, and the passport. */
-function world ({ args = {}, verify = listed, pp = {}, quote = {}, noQuote = false, simulation = null, transfers = OPEN, chain = 'base', passportOverride, mid = MID, sell = okSell } = {}) {
+function world ({ args = {}, verify = listed, pp = {}, quote = {}, noQuote = false, simulation = null, transfers = OPEN, chain = 'base', passportOverride, mid = MID, sell = okSell, second = null, current, simNow = NOW } = {}) {
   const p = parseInput({ chain, token: verify.address || A, usd: 25, ...args })
   if (p.error) throw new Error(p.error)
   const input = p.input
@@ -58,8 +62,13 @@ function world ({ args = {}, verify = listed, pp = {}, quote = {}, noQuote = fal
   const q = noQuote ? null : okQuote({ ...(chain === 'base' && mid ? { mid } : {}), ...quote })
   const amountIn = String(Math.round(simIn.usd * 1e6))
   const selection = chain === 'base' && q ? selectPrimary({ [q.source === 'kyberswap' ? 'kyberswap' : 'aerodrome']: q, sells: { [q.source]: sell }, amountIn }) : null
-  const sim = simAssemble({ input: simIn, verify, listProof: LP, passport: verify.listed ? passportFull : null, quote: q, sellBack: sell, stable: USDC, decimals: 8, transfers: chain === 'base' ? transfers : null, simulation, selection, now: NOW })
-  return { input, sim, passport: passportOverride === undefined ? passportFull : passportOverride }
+  // On Base simulate_buy always reads the other source too: a healthy KyberSwap line that found no route, by default.
+  const other = chain === 'base' && q ? (second === null ? { result: 'no_route', source: q.source === 'kyberswap' ? 'aerodrome' : 'kyberswap', quotedAt: NOW } : second) : null
+  const sim = simAssemble({ input: simIn, verify, listProof: LP, passport: verify.listed ? passportFull : null, quote: q, sellBack: sell, second: other, stable: USDC, decimals: 8, transfers: chain === 'base' ? transfers : null, simulation, selection, now: simNow })
+  const pass = passportOverride === undefined ? passportFull : passportOverride
+  // The issuer's record as the server holds it now: by default the same as the passport's reading.
+  const cur = current !== undefined ? current : pass && pass.issuer ? currentOf({ address: pass.address, reference: pass.reference, multiplier: pass.issuer.multiplier, multiplier_pending: pass.issuer.multiplier_pending }) : null
+  return { input, sim, passport: pass, current: cur }
 }
 const decide = (w) => assemble({ ...w, now: NOW })
 const rule = (a, name) => a.rules.find((x) => x.rule === name)
@@ -237,7 +246,7 @@ console.log('the second outside review (01.12)')
   check('a name that looks like a key is not echoed in the error', /not repeated/.test(kn.error) && !kn.error.includes('abab') && !kp.error.includes('cdcd'))
   const w0 = world()
   const other = decide({ ...w0, sim: { ...w0.sim, verdict: { ...w0.sim.verdict, address: X } } })
-  check('a simulate_buy verdict about another address: nothing of it used, unknown', other.decision === 'unknown' && rule(other, 'issuer_listed').reason === 'answer_mismatch')
+  check('a simulate_buy verdict about another address: nothing of it used, unknown', other.decision === 'unknown' && other.rules.filter((x) => x.enforced).every((x) => x.ok === null && x.reason === 'answer_mismatch'))
   const lim = decide({ ...w0, sim: { ...w0.sim, premium_check: { ...w0.sim.premium_check, limit: 0.5 } } })
   check('a premium compared with another limit than the stated one is not used', rule(lim, 'max_premium').ok === null && lim.decision === 'unknown')
   const neg = decide(world({ pp: { reference: { age_s: -5 } } }))
@@ -245,14 +254,14 @@ console.log('the second outside review (01.12)')
   const imp = decide(world({ verify: impostor }))
   check('a refused answer carries no quote block, whatever simulate_buy held', imp.quote === null)
   const on = { args: { policy: { pool_not_drained_24h: true } } }
-  const bad = decide(world({ ...on, pp: { latest: { liquidity: { deepest_pool_life: { pool: POOL, state: 'alive' }, pool_events_24h: [{ event: 'drained' }] } } } }))
+  const bad = decide(world({ ...on, pp: { latest: { liquidity: { deepest_pool_life: { pool: POOL, state: 'alive', last_at: LIFE_AT }, pool_events_24h: [{ event: 'drained' }] } } } }))
   check('a pool event that cannot be read makes pool life unreadable: unknown, never a quiet pass', rule(bad, 'pool_not_drained_24h').reason === 'pool_life_unavailable')
   const upper = '0x' + 'C0'.repeat(20)
-  const cs = decide(world({ ...on, pp: { latest: { dex_pool: upper, liquidity: { deepest_pool_life: { pool: upper, state: 'alive' }, pool_events_24h: [{ event: 'drop', at: 'x', pool: upper }] } } } }))
+  const cs = decide(world({ ...on, pp: { latest: { dex_pool: upper, liquidity: { deepest_pool_life: { pool: upper, state: 'alive', last_at: LIFE_AT }, pool_events_24h: [{ event: 'drop', at: 'x', pool: upper }] } } } }))
   check('a pool address in capitals is the same pool: its fall is seen', rule(cs, 'pool_not_drained_24h').reason === 'pool_fell')
-  const split = decide(world({ ...on, quote: { route: { kind: 'single_pool', pool: OTHER } }, pp: { latest: { liquidity: { deepest_pool_life: { pool: POOL, state: 'alive' }, pool_events_24h: [] } } } }))
+  const split = decide(world({ ...on, quote: { route: { kind: 'single_pool', pool: OTHER } }, pp: { latest: { liquidity: { deepest_pool_life: { pool: POOL, state: 'alive', last_at: LIFE_AT }, pool_events_24h: [] } } } }))
   check('the quoted pool is not the one pool life tracks: no silence counts for it, unknown', rule(split, 'pool_not_drained_24h').reason === 'pool_not_tracked')
-  const down = (state) => decide(world({ ...on, pp: { latest: { liquidity: { deepest_pool_life: { pool: POOL, state }, pool_events_24h: [] } } } }))
+  const down = (state) => decide(world({ ...on, pp: { latest: { liquidity: { deepest_pool_life: { pool: POOL, state, last_at: LIFE_AT }, pool_events_24h: [] } } } }))
   check('the tracked pool already drained or gone, no event in the window: unknown (pool_down), not held', ['drained', 'gone'].every((st) => rule(down(st), 'pool_not_drained_24h').ok === null && rule(down(st), 'pool_not_drained_24h').reason === 'pool_down' && down(st).decision === 'unknown'))
   check('...a pool alive is silence that counts', rule(down('alive'), 'pool_not_drained_24h').ok === true)
   check('...a pool life state missing or unknown to us is not silence: unknown', [null, 'revived', 'weird'].every((st) => rule(down(st), 'pool_not_drained_24h').ok === null && rule(down(st), 'pool_not_drained_24h').reason === 'pool_life_unavailable'))
@@ -295,8 +304,9 @@ console.log('the quote and the dry run')
   check('no route for the size: deny on simulated_buy', nr.decision === 'deny' && rule(nr, 'simulated_buy').reason === 'no_route')
   const busy = decide(world({ quote: { result: 'unknown', reason: 'aggregator_unavailable' } }))
   check('an aggregator that did not answer: unknown, never deny or allow', busy.decision === 'unknown' && rule(busy, 'simulated_buy').reason === 'quote_unavailable')
-  const unfit = decide(world({ quote: { result: 'unknown', reason: 'no_fit_quote' } }))
-  check('no fit quote for the size (a drained pool\'s price): deny', unfit.decision === 'deny' && rule(unfit, 'simulated_buy').reason === 'no_fit_quote')
+  // No fit quote as simulate_buy says it: Aerodrome read and unfit (its sell-back returns a twenty-fifth), KyberSwap no route.
+  const unfit = decide(world({ sell: LOW_SELL }))
+  check('no fit quote for the size (a drained pool\'s price): deny', unfit.decision === 'deny' && rule(unfit, 'simulated_buy').reason === 'no_fit_quote' && unfit.quote === null)
   const venue = decide(world({ quote: { result: 'unknown', reason: 'venue_not_allowed_by_issuer' } }))
   check('a venue the issuer refuses: deny', venue.decision === 'deny' && rule(venue, 'simulated_buy').reason === 'venue_not_allowed_by_issuer')
   const ok = decide(world({ args: { wallet: W }, simulation: { result: 'would_succeed', wallet: W, head_block: 5 } }))
@@ -343,7 +353,7 @@ console.log('the issuer\'s transfer rules, the multiplier, the pool')
   const on = { args: { policy: { pool_not_drained_24h: true } } }
   const absent = decide(world(on))
   check('the pool rule on, pool life not served: unknown (pool_life_unavailable), never allow', absent.decision === 'unknown' && rule(absent, 'pool_not_drained_24h').reason === 'pool_life_unavailable')
-  const life = (events, pool = POOL) => ({ latest: { liquidity: { deepest_pool_life: pool ? { pool, state: 'alive' } : null, pool_events_24h: events } } })
+  const life = (events, pool = POOL) => ({ latest: { liquidity: { deepest_pool_life: pool ? { pool, state: 'alive', last_at: LIFE_AT } : null, pool_events_24h: events } } })
   const quiet = decide(world({ ...on, pp: life([]) }))
   check('pool life served, the tracked deepest pool had no fall: held', quiet.decision === 'allow' && rule(quiet, 'pool_not_drained_24h').ok === true)
   const drained = decide(world({ ...on, pp: life([{ event: 'drained', at: '2026-12-01T03:00:00Z', pool: POOL, before_usd: 2e6, after_usd: 4000 }]) }))
@@ -444,7 +454,7 @@ console.log('the pools of a route across venues, and a sell-back not read (outsi
   const on = { args: { policy: { pool_not_drained_24h: true } } }
   const E = '0x' + 'e0'.repeat(20), V4 = '0x' + 'ab'.repeat(32)
   const kyber = (ids) => ({ source: 'kyberswap', route: { kind: 'aggregator', pools: ['uniswap-v3', 'aerodrome-cl'], hops: 1, splits: 2, ...(ids === undefined ? {} : { pool_ids: ids }) } })
-  const life = (events = [], pool = POOL) => ({ latest: { liquidity: { deepest_pool_life: { pool, state: 'alive' }, pool_events_24h: events } } })
+  const life = (events = [], pool = POOL) => ({ latest: { liquidity: { deepest_pool_life: { pool, state: 'alive', last_at: LIFE_AT }, pool_events_24h: events } } })
   const kOk = decide(world({ ...on, quote: kyber([POOL]), pp: life() }))
   check('KyberSwap through the tracked pool only, alive and quiet: held', rule(kOk, 'pool_not_drained_24h').ok === true && rule(kOk, 'pool_not_drained_24h').evidence.pools_checked.join() === POOL)
   const kFell = decide(world({ ...on, quote: kyber([POOL, E]), pp: life([{ event: 'drained', at: 'x', pool: E }]) }))
@@ -498,6 +508,142 @@ console.log('the pools of a route across venues, and a sell-back not read (outsi
   const otherVenue = decide({ ...other, sim: { ...other.sim, sell_back: { ...other.sim.sell_back, source: 'kyberswap' } } })
   check('a sell-back from another venue than the one quoted says nothing about this quote: unknown', rule(otherVenue, 'simulated_buy').reason === 'sell_back_unread')
   check('the new reasons are in the enums', UNKNOWN_REASONS.includes('sell_back_unread') && FAIL_REASONS.includes('sell_back_low'))
+}
+
+console.log('the audit of 05.12: an outage is never a deny, the list now decides, stale evidence holds nothing')
+{
+  // HIGH 1. Aerodrome has no pool for the pair; KyberSwap's line was not read. The token may trade where only KyberSwap
+  // reaches: no_route is not a fact, and the rule is unknown, never deny.
+  for (const reason of ['aggregator_unavailable', 'aggregator_busy', 'quote_mismatch', 'venue_unchecked', 'timed_out']) {
+    const a = decide(world({ quote: { result: 'no_route' }, second: { result: 'unknown', reason, source: 'kyberswap', quotedAt: null } }))
+    check(`Base, Aerodrome no_route and KyberSwap not read (${reason}): simulated_buy unknown (quote_unavailable), never deny`, a.decision === 'unknown' && rule(a, 'simulated_buy').ok === null && rule(a, 'simulated_buy').reason === 'quote_unavailable', JSON.stringify(rule(a, 'simulated_buy')))
+  }
+  const bothNone = decide(world({ quote: { result: 'no_route' } }))
+  check('Base, both lines read and neither has a route: deny (no_route)', bothNone.decision === 'deny' && rule(bothNone, 'simulated_buy').reason === 'no_route')
+  const refusedK = decide(world({ quote: { result: 'no_route' }, second: { result: 'unknown', reason: 'venue_not_allowed_by_issuer', source: 'kyberswap', quotedAt: null } }))
+  check('Base, Aerodrome no_route and the issuer refuses KyberSwap\'s venue: still a deny (a fact on both lines)', refusedK.decision === 'deny' && rule(refusedK, 'simulated_buy').reason === 'no_route')
+  const noVenues = (() => { const w = world({ quote: { result: 'no_route' } }); return decide({ ...w, sim: { ...w.sim, venues: {} } }) })()
+  check('Base, a no_route answer that carries no other line at all: unknown, not deny', noVenues.decision === 'unknown' && rule(noVenues, 'simulated_buy').reason === 'quote_unavailable')
+
+  // HIGH 2. The halt and the pending multiplier: the issuer's list as the server holds it now, beside the last reading.
+  const rh = { chain: 'robinhood', verify: { ...listed, chain: 'robinhood', issuer: 'robinhood', symbol: 'TSLA' }, args: { policy: { max_price_impact: null } }, pp: { reference: { kind: 'token_bid_ask_mid', halted: false } } }
+  const curRh = (o = {}) => ({ address: A, halted: false, reference_kind: 'token_bid_ask_mid', multiplier: 1, multiplier_pending: null, ...o })
+  const rhBase = decide(world({ ...rh, current: curRh() }))
+  check('Robinhood Chain, the list now and the reading agree, nothing halted or pending: allow', rhBase.decision === 'allow', JSON.stringify(rhBase.unchecked))
+  const haltNow = decide(world({ ...rh, current: curRh({ halted: true }) }))
+  check('the list now says halted, the reading 20 minutes ago did not: deny (halted)', haltNow.decision === 'deny' && rule(haltNow, 'trading_not_halted').reason === 'halted' && rule(haltNow, 'trading_not_halted').evidence.halted_in_list_now === true)
+  const haltRead = decide(world({ ...rh, pp: { reference: { kind: 'token_bid_ask_mid', halted: true } }, current: curRh() }))
+  check('...and the reading says halted while the list now does not: still deny, either source is enough', haltRead.decision === 'deny' && rule(haltRead, 'trading_not_halted').ok === false)
+  const pendNow = decide(world({ ...rh, current: curRh({ multiplier_pending: 2 }) }))
+  check('the list now names a pending multiplier the reading did not: deny (pending), its value the list\'s', pendNow.decision === 'deny' && rule(pendNow, 'multiplier_not_pending').reason === 'pending' && rule(pendNow, 'multiplier_not_pending').value === 2)
+  const noCur = decide(world({ ...rh, current: null }))
+  check('no record of the list now: both rules unknown (issuer_record_unavailable), never allow on the reading alone', noCur.decision === 'unknown' && ['trading_not_halted', 'multiplier_not_pending'].every((n) => rule(noCur, n).ok === null && rule(noCur, n).reason === 'issuer_record_unavailable'))
+  const otherCur = decide(world({ ...rh, current: curRh({ address: X }) }))
+  check('a record of another address is not this token\'s: unknown', otherCur.decision === 'unknown' && rule(otherCur, 'trading_not_halted').reason === 'issuer_record_unavailable')
+  const lacks = decide(world({ ...rh, current: curRh({ halted: null }) }))
+  check('the list now lacks the halt field on Robinhood Chain (the reading had false): unknown, not held', rule(lacks, 'trading_not_halted').ok === null && lacks.decision === 'unknown')
+  const cbNow = decide(world({ pp: { reference: { halted: null } }, current: { address: A, halted: true, reference_kind: 'nav_total_return', multiplier: 1, multiplier_pending: null } }))
+  check('Base: a halt in the list now denies, though the NAV reading carries no halt field', cbNow.decision === 'deny' && rule(cbNow, 'trading_not_halted').reason === 'halted')
+  // The real passport (buildPassport) from a reading 20 minutes old, and the record the list holds now.
+  const recNow = { issuer: 'robinhood', chain_id: 4663, address: A, symbol: 'TSLA', isin: 'US0', multiplier: 1, multiplier_pending: 2, supplied: true, paused: [],
+    reference: { kind: 'token_bid_ask_mid', price_usd: 100, bid: 99.95, ask: 100.05, spread: 0.001, updated_at: '2026-12-01T15:00:00Z', halted: true } }
+  const row = { observed_at: '2026-12-01T14:40:02Z', token_address: A, issuer: 'robinhood', multiplier: 1, multiplier_pending: null, paused: [],
+    reference: { ...recNow.reference, halted: false, updated_at: '2026-12-01T14:40:00Z', age_s: 2 },
+    pools: { seen: 3, eligible: 1, capped: false, top: [{ pair_address: POOL, liquidity_usd: 2e6, price_usd: 100.3 }] }, dex_price_usd: 100.3, dex_pool: POOL, premium: 0.003, premium_refused: null }
+  const built = { ...buildPassport({ address: A, chainId: 4663, registry: [recNow], readings: [row], now: NOW, windowH: 24 }), list_proof: LP }
+  const real = decide(world({ ...rh, passportOverride: built, current: currentOf(recNow) }))
+  check('the real passport says not halted and nothing pending (its reading); the list now says both: deny on both rules', real.decision === 'deny' && real.failed.includes('trading_not_halted') && real.failed.includes('multiplier_not_pending'), JSON.stringify(real.failed))
+  check('currentOf: the record cut to the halt and the multiplier; nothing for no record', JSON.stringify(currentOf(recNow)) === JSON.stringify({ address: A, halted: true, reference_kind: 'token_bid_ask_mid', multiplier: 1, multiplier_pending: 2 }) && currentOf(null) === null && currentOf({}) === null)
+
+  // MEDIUM 1. The pools could not be read (pools.seen null): no depth is not "no pool".
+  const outage = decide(world({ pp: { latest: { pools: { seen: null, eligible: 0 }, premium: null, premium_refused: 'pairs_unavailable', liquidity: { deepest_pool_usd: null, thin: true } } } }))
+  check('the pool read failed (pools.seen null): min_liquidity unknown (no_reading), never deny', outage.decision === 'unknown' && rule(outage, 'min_liquidity').ok === null && rule(outage, 'min_liquidity').reason === 'no_reading', JSON.stringify(rule(outage, 'min_liquidity')))
+  const none = decide(world({ pp: { latest: { pools: { seen: 0, eligible: 0 }, liquidity: { deepest_pool_usd: null, thin: true } } } }))
+  check('the source answered with no pair (pools.seen 0): deny (no_pool)', none.decision === 'deny' && rule(none, 'min_liquidity').reason === 'no_pool')
+  const future = decide(world({ pp: { latest: { age_s: -600 } } }))
+  check('a reading dated in the future (age_s negative): reading_stale, not fresh', rule(future, 'min_liquidity').ok === null && rule(future, 'min_liquidity').reason === 'reading_stale')
+
+  // MEDIUM 2. Pool life whose refresh failed, or whose last reading of the pool is old: silence is not evidence.
+  const on = { args: { policy: { pool_not_drained_24h: true } } }
+  const lifeWith = (o) => ({ latest: { liquidity: { deepest_pool_life: { pool: POOL, state: 'alive', last_at: LIFE_AT }, pool_events_24h: [], ...o } } })
+  const fresh = decide(world({ ...on, pp: lifeWith({}) }))
+  check('pool life read, the pool read 5 minutes ago: held', rule(fresh, 'pool_not_drained_24h').ok === true)
+  const torn = decide(world({ ...on, pp: lifeWith({ pool_life_error: 'the pool archive could not be read' }) }))
+  check('the site\'s last refresh of pool life failed: unknown (pool_life_unavailable), never held', rule(torn, 'pool_not_drained_24h').ok === null && rule(torn, 'pool_not_drained_24h').reason === 'pool_life_unavailable' && torn.decision === 'unknown')
+  const noFlag = (() => { const p = passport(lifeWith({})); delete p.latest.liquidity.pool_life_error; return decide(world({ ...on, passportOverride: p })) })()
+  check('a pool-life block that does not say there was no error: unknown', rule(noFlag, 'pool_not_drained_24h').ok === null)
+  const old = decide(world({ ...on, pp: lifeWith({ deepest_pool_life: { pool: POOL, state: 'alive', last_at: '2026-11-28T14:45:00Z' } }) }))
+  check('the tracked pool last read 3 days ago: unknown (pool_life_stale), its age in the evidence', rule(old, 'pool_not_drained_24h').reason === 'pool_life_stale' && rule(old, 'pool_not_drained_24h').evidence.tracked_age_s > 86400 && old.decision === 'unknown')
+  const noAt = decide(world({ ...on, pp: lifeWith({ deepest_pool_life: { pool: POOL, state: 'alive' } }) }))
+  check('...and no last reading time at all: unknown too', rule(noAt, 'pool_not_drained_24h').reason === 'pool_life_stale')
+  const oldFall = decide(world({ ...on, pp: lifeWith({ deepest_pool_life: { pool: POOL, state: 'alive', last_at: '2026-11-28T14:45:00Z' }, pool_events_24h: [{ event: 'drained', at: '2026-12-01T10:00:00Z', pool: POOL }] }) }))
+  check('a fall on record still denies, however old the last reading', oldFall.decision === 'deny' && rule(oldFall, 'pool_not_drained_24h').reason === 'pool_fell')
+
+  // LOW 1. A quote past its validity when the answer is made.
+  const at = (s) => decide(world({ quote: { quotedAt: NOW - s * 1000 } }))
+  check('a quote 15 s old holds (the validity\'s edge)', at(15).decision === 'allow')
+  const stale = at(40)
+  check('a quote 40 s old: simulated_buy unknown (quote_expired), never allow', stale.decision === 'unknown' && rule(stale, 'simulated_buy').reason === 'quote_expired' && rule(stale, 'simulated_buy').evidence.quote_age_s === 40)
+  const noTime = (() => { const w = world(); return decide({ ...w, sim: { ...w.sim, quote: { ...w.sim.quote, quoted_at: null } } }) })()
+  check('a quote with no time: unknown (quote_expired)', rule(noTime, 'simulated_buy').reason === 'quote_expired')
+  const later = assemble({ ...world(), now: NOW + 60e3 })
+  check('a fresh simulate_buy answer judged a minute later: unknown', later.decision === 'unknown' && rule(later, 'simulated_buy').reason === 'quote_expired')
+
+  // Review 05.12, Medium 1. No fit quote while another line was not read: the line not read may be the fit one.
+  const kyb = (o) => ({ source: 'kyberswap', quotedAt: NOW, ...o })
+  for (const reason of ['aggregator_unavailable', 'aggregator_busy', 'quote_mismatch', 'timed_out', 'venue_unchecked']) {
+    const w = decide(world({ sell: LOW_SELL, second: kyb({ result: 'unknown', reason }) }))
+    check('Aerodrome unfit, KyberSwap not read (' + reason + '): unknown (quote_unavailable), never deny', w.decision === 'unknown' && rule(w, 'simulated_buy').ok === null && rule(w, 'simulated_buy').reason === 'quote_unavailable')
+  }
+  const kRefused = decide(world({ sell: LOW_SELL, second: kyb({ result: 'unknown', reason: 'venue_not_allowed_by_issuer' }) }))
+  check('Aerodrome unfit, KyberSwap venue refused by the issuer: still deny (no_fit_quote)', kRefused.decision === 'deny' && rule(kRefused, 'simulated_buy').reason === 'no_fit_quote')
+  const aeroDown = decide(world({ quote: { source: 'kyberswap' }, sell: { ...LOW_SELL, source: 'kyberswap' }, second: { result: 'unknown', reason: 'rpc_unavailable', source: 'aerodrome', quotedAt: NOW } }))
+  check('KyberSwap unfit, Aerodrome not read (rpc_unavailable): unknown, never deny', aeroDown.decision === 'unknown' && rule(aeroDown, 'simulated_buy').reason === 'quote_unavailable')
+
+  // Review 05.12, Low. A quote past its validity neither holds nor fails the rules read from it.
+  const staleOver = decide(world({ quote: { quotedAt: NOW - 40e3 }, args: { policy: { max_premium: 0.003, max_price_impact: 0.0005 } } }))
+  check('a quote 40 s old over the premium limit: max_premium unknown (quote_expired), not deny', rule(staleOver, 'max_premium').ok === null && rule(staleOver, 'max_premium').reason === 'quote_expired' && staleOver.decision === 'unknown')
+  check('...and max_price_impact unknown (quote_expired) too', rule(staleOver, 'max_price_impact').ok === null && rule(staleOver, 'max_price_impact').reason === 'quote_expired')
+  const staleIn = decide(world({ quote: { quotedAt: NOW - 40e3 } }))
+  check('a quote 40 s old within the limits: max_premium and max_price_impact do not hold on it', rule(staleIn, 'max_premium').ok === null && rule(staleIn, 'max_price_impact').ok === null)
+  const freshOver = decide(world({ quote: { quotedAt: NOW - 15e3 }, args: { policy: { max_premium: 0.003 } } }))
+  check('a quote 15 s old over the premium limit still denies (over_limit)', freshOver.decision === 'deny' && rule(freshOver, 'max_premium').reason === 'over_limit')
+  const freshImpact = decide(world({ quote: { quotedAt: NOW - 15e3 }, args: { policy: { max_price_impact: 0.0005 } } }))
+  check('a quote 15 s old over the impact limit still denies (over_limit): the stale case above is a real over', freshImpact.decision === 'deny' && rule(freshImpact, 'max_price_impact').reason === 'over_limit')
+  const ahead = decide(world({ quote: { quotedAt: NOW + 60e3 } }))
+  check('a quote dated a minute ahead of the answer: unknown (quote_expired), never held', rule(ahead, 'simulated_buy').ok === null && rule(ahead, 'simulated_buy').reason === 'quote_expired')
+  const noPremium = (a) => ['max_premium', 'max_price_impact'].every((n) => rule(a, n).ok === null && rule(a, n).reason === 'quote_expired')
+  check('...and max_premium and max_price_impact do not hold on a quote dated ahead (quote_expired)', noPremium(ahead))
+  const undated = (() => { const w = world(); return decide({ ...w, sim: { ...w.sim, quote: { ...w.sim.quote, quoted_at: null } } }) })()
+  check('a quote with no time: max_premium and max_price_impact do not hold on it either (quote_expired)', noPremium(undated))
+  const lifeAhead = decide(world({ ...on, pp: lifeWith({ deepest_pool_life: { pool: POOL, state: 'alive', last_at: '2026-12-01T16:00:00Z' } }) }))
+  check('a pool last read an hour ahead of the answer: unknown (pool_life_stale), never held', rule(lifeAhead, 'pool_not_drained_24h').ok === null && rule(lifeAhead, 'pool_not_drained_24h').reason === 'pool_life_stale')
+
+  // LOW 2. The issuer's B20 sender policy refuses the wallet: the tokens could never leave it.
+  const pol = (o) => ({ result: 'would_succeed', wallet: W, head_block: 9, simulated_with: [], issuer_policy: { receive: true, send: true, head_block: 9, ...o } })
+  const sendNo = decide(world({ args: { wallet: W }, simulation: pol({ send: false }), sell: { result: 'unknown', reason: 'wallet_not_allowed_by_issuer', source: 'aerodrome', quotedAt: null } }))
+  check('the sender policy refuses the wallet: deny on transfers_allow_buyer (wallet_not_allowed_by_issuer)', sendNo.decision === 'deny' && rule(sendNo, 'transfers_allow_buyer').ok === false && rule(sendNo, 'transfers_allow_buyer').reason === 'wallet_not_allowed_by_issuer' && rule(sendNo, 'transfers_allow_buyer').value === 'wallet_send_refused')
+  const sendYes = decide(world({ args: { wallet: W }, simulation: pol({}) }))
+  check('...and both policies allowing it: allow', sendYes.decision === 'allow', JSON.stringify(sendYes.unchecked))
+
+  // LOW 3. simulate_buy's answer bound to the question: chain, address, amount, slippage, wallet.
+  const w0 = world()
+  const variants = {
+    'another amount': { ...w0.sim, amount_in: { ...w0.sim.amount_in, usd: 1 } },
+    'another chain': { ...w0.sim, chain: 'robinhood' },
+    'another slippage': { ...w0.sim, quote: { ...w0.sim.quote, slippage_bps: 500 } },
+    'no amount': { ...w0.sim, amount_in: null },
+  }
+  for (const [k, sim] of Object.entries(variants)) {
+    const a = decide({ ...w0, sim })
+    check(`an answer for ${k}: every enforced rule unknown (answer_mismatch), no quote, no symbol`, a.decision === 'unknown' && a.rules.filter((x) => x.enforced).every((x) => x.ok === null && x.reason === 'answer_mismatch') && a.quote === null && a.symbol === null && a.list_proof === null)
+  }
+  const wOther = world({ args: { wallet: W }, simulation: { result: 'would_succeed', wallet: '0x' + '22'.repeat(20), head_block: 1 } })
+  check('a dry run for another wallet: unknown (answer_mismatch)', decide(wOther).decision === 'unknown' && rule(decide(wOther), 'simulated_buy').reason === 'answer_mismatch')
+  const nrOther = (() => { const w = world({ quote: { result: 'no_route' } }); return decide({ ...w, sim: { ...w.sim, amount_in: { ...w.sim.amount_in, usd: 1 } } }) })()
+  check('a no_route answer for another amount is not a deny of this one', nrOther.decision === 'unknown')
+  check('answerBound: the answer to this question is bound', answerBound(w0.input, w0.sim) === true)
+  check('the new reasons are in the enum', ['issuer_record_unavailable', 'quote_expired', 'pool_life_stale'].every((x) => UNKNOWN_REASONS.includes(x)))
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

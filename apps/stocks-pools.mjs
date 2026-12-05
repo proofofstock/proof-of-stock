@@ -89,7 +89,8 @@ export function createPoolStore ({ roots, now = () => Date.now(), log = () => {}
 
   /**
    * The deepest alive pool of a token in the recorder's state, with its life, for the passport; and the token's
-   * drop/drained/gone events within `withinMs`, for simulate_buy. Null pool when nothing is tracked.
+   * drop/drained/gone events within `withinMs`, for simulate_buy. Null pool when nothing is tracked. `error` is the
+   * last refresh's (null when it read): a failed one keeps the last good copy, and a fall written since is not in it.
    */
   function lifeOf (chain, address, { pool = null, withinMs = 86400e3 } = {}) {
     const s = of(chain)
@@ -104,7 +105,7 @@ export function createPoolStore ({ roots, now = () => Date.now(), log = () => {}
     const back = (e, i) => evs.slice(i + 1).some((x) => x.pool === e.pool && x.event === 'revived') ||
       (e.event === 'drop' && recs[e.pool]?.state === 'alive' && Number(e.before_usd) > 0 && recs[e.pool].last_usd > e.before_usd * (1 - DROP_SHARE))
     const recent = evs.map((e, i) => [e, i]).filter(([e, i]) => ['drop', 'drained', 'gone'].includes(e.event) && Date.parse(e.at) >= since && !back(e, i)).map(([e]) => publicPoolEvent(e))
-    return { pool: key ? { ...publicPool(key, recs[key]), last_event: lastOf(key) } : null, recent }
+    return { pool: key ? { ...publicPool(key, recs[key]), last_event: lastOf(key) } : null, recent, error: s.error ?? null }
   }
 
   return { refresh, token, list, lifeOf, raw: of }

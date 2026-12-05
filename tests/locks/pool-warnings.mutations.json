@@ -23,6 +23,12 @@
       "find": "recs[e.pool].last_usd > e.before_usd * (1 - DROP_SHARE))",
       "replace": "true)",
       "expect": "FAIL a drain the pool revived from, and a drop it came back above, are not recent warnings; a drop it stays under is"
+    },
+    {
+      "name": "lifeOf hides a failed refresh",
+      "find": ", recent, error: s.error ?? null }",
+      "replace": ", recent }",
+      "expect": "FAIL ...and lifeOf says so too, so the guard never counts the old copy silence as evidence"
     }
   ]
 }

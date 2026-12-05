@@ -356,6 +356,7 @@ quote: what a given trade would cost depends on the pool's shape and the trade's
 | `basis` | string | never null. What the number is, in words | |
 | `deepest_pool_life` | object or null | the recorder tracks no live pool of the token yet. Absent on a passport of a token not on the issuer's list | see below |
 | `pool_events_24h` | array | never null (may be empty). The token's `drop`, `drained` and `gone` [pool events](./http-api.md#route-history-pools) of the last 24 hours, newest last | |
+| `pool_life_error` | string or null | null when the site's last refresh of pool life read. Otherwise why it failed: `deepest_pool_life` and `pool_events_24h` are then its last good copy, and `check_before_buy` takes no silence from them | |
 
 `deepest_pool_life` is the life of the deepest pool (the one the price is read from, or else the deepest the recorder
 tracks): `pool`, `dex_id`, `state` (`alive`, `drained`, `gone`), `born_at` and `born_source` (`observed`, or

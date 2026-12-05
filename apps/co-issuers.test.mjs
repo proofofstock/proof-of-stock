@@ -31,7 +31,8 @@ const fetchImpl = async (url) => {
   const u = String(url), ok = (body) => ({ ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) })
   if (u.startsWith(COINBASE_URL)) return ok({ tokens: [{ contract_address: LISTED_BASE, symbol: 'NVDAc', name: 'NVIDIA', isin: 'US67066G1040', multiplier: '1', nav_price: '180', nav_price_updated_at: '2026-12-01T11:00:00Z', total_supply: '5' }] })
   if (u.startsWith(ROBINHOOD_ASSETS_URL)) return ok({ assets: [{ tokenSymbol: 'EXA', tokenName: 'Example', isin: 'US0000000001', currentMultiplier: '1', status: 'ASSET_STATUS_ACTIVE', deployments: [{ chainId: 4663, contractAddress: RH }] }] })
-  if (u.startsWith(ROBINHOOD_PRICES_URL)) return ok({ quotes: [] })
+  // Robinhood's price feed says trading in EXA is halted now (no bid or ask): only the list now can tell the guard.
+  if (u.startsWith(ROBINHOOD_PRICES_URL)) return ok({ quotes: [{ tokenSymbol: 'EXA', isTradingHalt: true, generatedAt: '2026-12-01T11:59:00Z' }] })
   if (u === ONDO_ADDRESSES_URL) return { ok: true, status: 200, text: async () => PAGE }
   if (u.startsWith('https://www.dropbox.com/')) return { ok: csvStatus === 200, status: csvStatus, text: async () => csvBody }
   return { ok: false, status: 404, json: async () => ({}), text: async () => '' }
@@ -90,6 +91,11 @@ console.log('check_before_buy')
   check('...strict keeps it unknown', strict.status === 200 && strict.body.decision === 'unknown' && strict.body.rules.find((x) => x.rule === 'issuer_listed').reason === 'other_issuer')
   const own = await get(`/api/check_before_buy?chain=robinhood&token=${RH}&usd=25`)
   check('Robinhood\'s own token on the same chain is not other_issuer, and names Robinhood', own.status === 200 && own.body.issuer === 'Robinhood' && own.body.rules.every((x) => x.reason !== 'other_issuer'), JSON.stringify(own.body.rules?.slice(0, 2)))
+  // The site hands the guard the issuer's record from the same read of the list (audit, 05.12): the halt and the
+  // multiplier are read from the list now, not only from the recorder's last reading.
+  const ownRule = (n) => own.body.rules.find((x) => x.rule === n) || {}
+  check('...the guard is handed the issuer\'s record of the list now: the multiplier as the list says it, never issuer_record_unavailable', ownRule('multiplier_not_pending').evidence?.multiplier_in_list_now === 1 && ['trading_not_halted', 'multiplier_not_pending'].every((n) => ownRule(n).reason !== 'issuer_record_unavailable'), JSON.stringify([ownRule('trading_not_halted'), ownRule('multiplier_not_pending')]))
+  check('...and the halt as the list says it now, through the registry reading of the price feed: deny on trading_not_halted', ownRule('trading_not_halted').ok === false && ownRule('trading_not_halted').evidence?.halted_in_list_now === true && own.body.decision === 'deny', JSON.stringify(ownRule('trading_not_halted')))
 }
 
 console.log('the passport')

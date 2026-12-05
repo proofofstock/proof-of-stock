@@ -47,6 +47,12 @@
       "find": "      if (b.status) return refuse(b.status, b.error)",
       "replace": "      if (b.status) return send(res, b.status, { error: b.error }, undefined, CHECK_HEADERS)",
       "expect": "FAIL a body over 1 KB: 413, one unit"
+    },
+    {
+      "name": "the checker drops the record of the list now",
+      "find": "current = pass && pp.current ? pp.current : null",
+      "replace": "current = null",
+      "expect": "FAIL the record of the list now says halted (not the passport reading): deny on trading_not_halted"
     }
   ]
 }

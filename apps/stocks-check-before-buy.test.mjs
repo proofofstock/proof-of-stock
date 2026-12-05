@@ -10,7 +10,7 @@ import { createMcpHttp, toolsFor } from './stocks-mcp-http.mjs'
 import { readJsonBody } from './stocks-agent-test.mjs'
 import { batchUnits } from './stocks-web.mjs'
 import { assemble as simAssemble, parseInput as simParse, selectPrimary } from '../evm/core/stocks/simulate.mjs'
-import { KEY_WARNING } from '../evm/core/stocks/check-before-buy.mjs'
+import { KEY_WARNING, currentOf } from '../evm/core/stocks/check-before-buy.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -34,8 +34,11 @@ const quote = { result: 'ok', source: 'aerodrome', amountIn: '25000000', amountO
 const sellBack = { result: 'ok', source: 'aerodrome', amountIn: '24900000', amountOut: '24950000', quotedAt: NOW }
 const selection = selectPrimary({ aerodrome: quote, sells: { aerodrome: sellBack }, amountIn: '25000000' })
 
+// The issuer's record as the list holds it now: Coinbase's NAV carries no halt field.
+const CURRENT = currentOf({ address: A, reference: { kind: 'nav_total_return', halted: null }, multiplier: 1, multiplier_pending: null })
+
 // A fake site: simulateOf answers from simulate.mjs's own assemble; every call is logged in order.
-function site ({ simStatus = 200, simBody = null, busy = false } = {}) {
+function site ({ simStatus = 200, simBody = null, busy = false, current = CURRENT } = {}) {
   const calls = []
   const simulate = async (args, ctx) => {
     calls.push(['simulate', args, ctx])
@@ -44,7 +47,8 @@ function site ({ simStatus = 200, simBody = null, busy = false } = {}) {
     const input = simParse(args).input
     return { status: 200, body: simAssemble({ input, verify: listed, listProof: LP, passport, quote, sellBack, selection, stable: USDC, decimals: 8, transfers: { state: 'open', reason: null }, simulation: args.wallet ? { result: 'would_succeed', wallet: args.wallet } : null, now: NOW }) }
   }
-  const pass = async (c, a) => { calls.push(['passport', c, a]); return { status: 200, body: passport } }
+  // The site's passport comes with the issuer's record from the same read of the list (currentOf).
+  const pass = async (c, a) => { calls.push(['passport', c, a]); return { status: 200, body: passport, ...(current ? { current } : {}) } }
   return { calls, checker: createChecker({ simulate, passport: pass, now: () => NOW, origin: 'https://example.test' }) }
 }
 
@@ -55,6 +59,16 @@ console.log('the order of the calls')
   check('simulate_buy first, then the passport of the same token', s.calls.map((c) => c[0]).join() === 'simulate,passport' && s.calls[1][2] === A)
   check('simulate_buy is asked with the policy\'s limit, the caller\'s ip, charge and start', s.calls[0][1].max_premium === 0.02 && s.calls[0][2].ip === '1.2.3.4' && s.calls[0][2].charge.units === 10 && s.calls[0][2].startedAt === 1)
   check('a 200 with a decision and the links', r.status === 200 && r.body.decision === 'allow' && /\/api\/simulate\?chain=base&token=/.test(r.body.links.simulate), JSON.stringify(r.body.unchecked))
+  // The list now, handed in beside the passport, decides the halt and the pending multiplier (audit, 05.12).
+  const halted = site({ current: { ...CURRENT, halted: true } })
+  const hl = await halted.checker.run({ chain: 'base', token: A, usd: 25 })
+  check('the record of the list now says halted (not the passport reading): deny on trading_not_halted', hl.body.decision === 'deny' && hl.body.failed.includes('trading_not_halted'), JSON.stringify(hl.body.failed))
+  const pend = site({ current: { ...CURRENT, multiplier_pending: 2 } })
+  const pm = await pend.checker.run({ chain: 'base', token: A, usd: 25 })
+  check('...and a pending multiplier in the list now: deny on multiplier_not_pending', pm.body.decision === 'deny' && pm.body.failed.includes('multiplier_not_pending'))
+  const none = site({ current: null })
+  const n = await none.checker.run({ chain: 'base', token: A, usd: 25 })
+  check('a passport with no record of the list now: unknown, never allow on the reading alone', n.body.decision === 'unknown' && n.body.unchecked.includes('trading_not_halted'))
   const bad = site()
   const b = await bad.checker.run({ chain: 'base', token: 'TSLA', usd: 25 })
   check('bad arguments: a 400 and no call at all', b.status === 400 && bad.calls.length === 0)

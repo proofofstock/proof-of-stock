@@ -797,5 +797,42 @@ console.log('the issuer\'s B20 rules (docs/b20-transfers-tz.md §4)')
   check('Robinhood Chain: no B20 reading, context.transfers null', rh.body.context.transfers === null)
 }
 
+console.log('the audit of 05.12: no "no route" from a line not read, the list a verdict is from, the one line judged')
+{
+  // Aerodrome has no pool for the pair (getPool answers 0x0 at every tick spacing); KyberSwap's line was not read.
+  const cases = {
+    aggregator_unavailable: world('base', { pools: {}, aggregatorDown: true }),
+    aggregator_busy: world('base', { pools: {}, kyber: () => ({ status: 429, body: {} }) }),
+    quote_mismatch: world('base', { pools: {}, kyber: ({ rs }) => ({ status: 200, body: { code: 0, data: { routeSummary: { ...rs, amountIn: '1' } } } }) }),
+  }
+  for (const [reason, wd] of Object.entries(cases)) {
+    const b = (await run(wd)).body
+    check(`Base, no Aerodrome pool and KyberSwap ${reason}: the quote is KyberSwap's unknown (${reason}), never Aerodrome's no_route`, b.outcome === 'checked' && b.quote.result === 'unknown' && b.quote.source === 'kyberswap' && b.quote.reason === reason && b.venues.aerodrome.result === 'no_route', JSON.stringify([b.quote.result, b.quote.source, b.quote.reason, b.venues.aerodrome && b.venues.aerodrome.result]))
+    check(`...and the lead says the aggregator could not be read, then that Aerodrome has no route (${reason})`, /No quote could be read from the aggregator right now/.test(b.summary) && /Aerodrome's pools have no route for this size/.test(b.summary), b.summary)
+  }
+  const both = await run(world('base', { pools: {}, kyber: () => ({ status: 400, body: { code: 4008, message: 'route not found' } }) }))
+  check('Base, no Aerodrome pool and KyberSwap read with no route either: no_route, as before', both.body.quote.result === 'no_route')
+
+  // An address only Ondo's list names on Robinhood Chain: its own proof stays, and the lead names Ondo's list.
+  const ONDO_LP = { issuer: 'ondo', addresses_sha256: 'cd'.repeat(32) }
+  const ondo = siteData({ chain: 'robinhood' })
+  ondo.verify = () => ({ status: 'ok', body: { listed: true, chain: 'robinhood', address: T, issuer: 'ondo', symbol: 'TSLAon', impostor: null, list_proof: ONDO_LP } })
+  const o = await run(world('robinhood'), {}, { data: ondo })
+  check('an address only Ondo lists on Robinhood Chain: the verdict keeps that list proof', o.body.verdict.list_proof.issuer === 'ondo' && o.body.verdict.list_proof.addresses_sha256 === ONDO_LP.addresses_sha256, JSON.stringify(o.body.verdict.list_proof))
+  check('...and the lead names that list, never the chain issuer list', /is on Ondo's list/.test(o.body.summary) && !/on Robinhood's list/.test(o.body.summary), o.body.summary)
+  const own = await run(world('robinhood'), {}, { data: siteData({ chain: 'robinhood' }) })
+  check('a token on the chain issuer list: that list proof and that list, as before', own.body.verdict.list_proof.registry_hash != null && /is on Robinhood's list/.test(own.body.summary))
+
+  // Robinhood Chain: the one line judged on its sell-back (fitOf), as on Base.
+  const low = (amt, sell) => (sell ? 100000n : amt * 996n / 1000n * 100n)
+  const ub = (await run(world('robinhood', { kyberOut: low }), {}, { data: siteData({ chain: 'robinhood' }) })).body
+  check('Robinhood Chain, the sell-back returns $0.10 of $25: checked, no_fit_quote, never quoted', ub.outcome === 'checked' && ub.quote.result === 'unknown' && ub.quote.reason === 'no_fit_quote' && ub.venues.kyberswap.fit === false && ub.venues.kyberswap.unfit.includes('sell_back_low'), JSON.stringify([ub.outcome, ub.quote.reason, ub.venues && ub.venues.kyberswap && ub.venues.kyberswap.unfit]))
+  check('...and the lead says no quote is fit, and why', /is fit to answer with/.test(ub.summary) && /not used as the price \(sell_back_low\)/.test(ub.summary), ub.summary)
+  const uw = (await run(world('robinhood', { kyberOut: low }), { wallet: W }, { data: siteData({ chain: 'robinhood' }) })).body
+  check('...with a wallet: the dry run of a line that is not the price is not this answer (no_quote)', uw.simulation.result === 'unknown' && uw.simulation.reason === 'no_quote', JSON.stringify(uw.simulation && [uw.simulation.result, uw.simulation.reason]))
+  const fb = (await run(world('robinhood'), {}, { data: siteData({ chain: 'robinhood' }) })).body
+  check('Robinhood Chain, a sell-back near the input: quoted, the line judged fit, its share said', fb.outcome === 'quoted' && fb.quote.fit === true && fb.quote.sell_back_share > 0.5 && fb.quote.impact_basis === 'not_measured', JSON.stringify([fb.outcome, fb.quote.fit, fb.quote.sell_back_share]))
+}
+
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) { console.log(failures.join('\n')); process.exit(1) }

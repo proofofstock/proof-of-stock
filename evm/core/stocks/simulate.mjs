@@ -74,7 +74,7 @@ const ADDRESS = /^0x[0-9a-fA-F]{40}$/
 const TICKER = /^[A-Za-z0-9.-]{1,16}$/
 const KEYLIKE = /^(0x)?[0-9a-fA-F]{64}$/
 const CHAINS = Object.freeze({ base: { name: 'Base', stable: 'USDC' }, robinhood: { name: 'Robinhood Chain', stable: 'USDG' } })
-const ISSUER = Object.freeze({ coinbase: 'Coinbase', robinhood: 'Robinhood' })
+const ISSUER = Object.freeze({ coinbase: 'Coinbase', robinhood: 'Robinhood', ondo: 'Ondo' })
 const ISSUER_OF_CHAIN = Object.freeze({ base: 'coinbase', robinhood: 'robinhood' })
 const FIELDS = new Set(['chain', 'token', 'usd', 'slippage_bps', 'max_premium', 'wallet'])
 
@@ -423,6 +423,16 @@ export function selectPrimary ({ aerodrome = null, kyberswap = null, sells = {},
   return { primary, reason: !primary && anyRead ? 'no_fit_quote' : null, lines }
 }
 
+/**
+ * The primary where a chain has one line only (Robinhood Chain: KyberSwap): that line's own guards, as selectPrimary
+ * applies them on Base, without a pool mid (none is read there) and so judged on its sell-back alone. Unfit is
+ * `no_fit_quote`: the answer is never `quoted` from a line whose tokens sell back for under the share.
+ */
+export function selectOnly ({ source, quote, sellBack = null, amountIn }) {
+  const line = fitOf({ quote, sellBack, amountIn })
+  return { primary: line.fit === true ? source : null, reason: line.fit === false ? 'no_fit_quote' : null, lines: { [source]: line } }
+}
+
 /** A quote adapter's answer as the `quote` block: amounts in base units become numbers here, and only here. */
 function quoteBlock (q, { decimals, usd, slippageBps, now }) {
   const head = { result: q?.result || 'unknown', source: q?.source ?? null }
@@ -478,8 +488,11 @@ const list = (xs) => (xs.length <= 1 ? xs.join('') : xs.slice(0, -1).join(', ') 
 /** The lead sentence: the verdict, the market and the reference's state before any number, then the numbers (§7). */
 export function leadOf (a) {
   const C = CHAINS[a.chain]
-  const who = ISSUER[ISSUER_OF_CHAIN[a.chain]]
   const v = a.verdict || {}
+  // The list the verdict is from: the chain's own issuer's, or another issuer's that names the address (Ondo on
+  // Robinhood Chain). Never the chain's own name for a contract only another list holds.
+  const coIssuer = v.listed === true && typeof v.issuer === 'string' && v.issuer !== ISSUER_OF_CHAIN[a.chain]
+  const who = coIssuer ? (Object.hasOwn(ISSUER, v.issuer) ? ISSUER[v.issuer] : 'another issuer') : ISSUER[ISSUER_OF_CHAIN[a.chain]]
   const tail = 'Facts with their time and source, not advice.'
   if (a.outcome === 'refused') {
     const r = v.reason

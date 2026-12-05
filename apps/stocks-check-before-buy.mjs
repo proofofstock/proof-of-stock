@@ -26,7 +26,8 @@ export { unitsOf }
 /**
  * @param {object} o
  * @param {function} o.simulate  (args, ctx) → simulate_buy's { status, body, busy?, headers? } (the site's simulateOf)
- * @param {function} o.passport  (chain, address) → { status, body } (the site's passportOf)
+ * @param {function} o.passport  (chain, address) → { status, body, current? } (the site's passportOf; current is
+ *   currentOf the issuer's record from the same read of the list)
  * @param {function} [o.now]
  * @param {string} [o.origin]    the public site, for the links
  */
@@ -50,9 +51,11 @@ export function createChecker ({ simulate, passport, now = Date.now, origin = 'h
     if (sim.status === 503 && ((typeof sb.reason === 'string' && sb.reason) || sb.error === 'registry unavailable')) return { status: 200, body: assembleNoVerdict({ input, body: sb, now: now(), links: linksOf(input) }) }
     if (sim.status !== 200) return { status: sim.status, body: sim.body, ...(sim.headers ? { headers: sim.headers } : {}) }
     // The passport after the quote, from memory: a list read again in between is caught by the list-proof comparison.
-    let pass = null
-    try { const pp = await passport(input.chain, input.token); pass = pp && pp.status === 200 ? pp.body : null } catch (_) { pass = null }
-    return { status: 200, body: assemble({ input, sim: sim.body, passport: pass, now: now(), links: linksOf(input) }) }
+    // With it, the issuer's record from the same read of the list (`current`, currentOf): the halt and the pending
+    // multiplier as the list says them now, beside the reading's.
+    let pass = null, current = null
+    try { const pp = await passport(input.chain, input.token); pass = pp && pp.status === 200 ? pp.body : null; current = pass && pp.current ? pp.current : null } catch (_) { pass = null; current = null }
+    return { status: 200, body: assemble({ input, sim: sim.body, passport: pass, current, now: now(), links: linksOf(input) }) }
   }
   return { run }
 }
