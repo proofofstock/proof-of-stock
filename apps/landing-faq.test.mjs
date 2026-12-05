@@ -320,6 +320,9 @@ console.log('connecting from Claude and ChatGPT')
   // already decided to connect does not read a paragraph about it (owner, 15.11). The exact steps are not lost - the
   // card below carries the whole ChatGPT path and the tutorial carries the plans and the @ step, both checked here.
   check('Claude, ChatGPT, the clients that copy from the card, then Bankr, one short line each', items.length === 4 && items[0].startsWith('<b>Claude:</b>') && gpt.startsWith('<b>ChatGPT</b>') && /^<b>Claude Code, other clients, npm:<\/b>/.test(items[2]) && items[3].startsWith('<b>Bankr:</b>') && items.every((t) => t.replace(/<[^>]*>/g, '').length < 135), items.map((t) => t.replace(/<[^>]*>/g, '').length).join())
+  // The site links to the server's Glama listing: the remote MCP servers list takes an entry only when the provider's own
+  // website links there (owner, 05.12.2026). Beside the tool reference, so the connect column keeps its four lines.
+  check('the MCP section links to its Glama listing', agents.includes('href="https://glama.ai/mcp/connectors/xyz.proofofstock/proof-of-stock"'))
   // The rest of the path is one link away, so the link has to point at a page that exists and is the one checked at
   // the end of this block for the plans and the @ step (outside review, 15.11: an href proves nothing on its own).
   const tutHref = (gpt.match(/href="(docs\/tutorials\/[^"]+)"/) || [])[1]
