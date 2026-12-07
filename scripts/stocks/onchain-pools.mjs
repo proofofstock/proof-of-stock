@@ -15,6 +15,14 @@
 //                           so a pool's liquidity cannot be read, and the aggregator's figure stands. A v4 pool against
 //                           WETH is not read at all: its currency may be native ETH, which sorts first, and the pool id
 //                           alone does not say which (reading it the wrong way round inverts the price).
+//   oracle bid/ask (Metric) getImmutables() (word 1 our token, word 2 the other, word 3 = 1, word 4 = 10^(token decimals
+//                           - other decimals)) and getSellAndBuyPrices(): the pool's own sell and buy price of our token
+//                           in the other, as 64.64 fixed point in whole tokens; the price is their middle, and the
+//                           liquidity both balances, as for slot0. Its price is set from an oracle, not by trades, and
+//                           a pool whose oracle fails reverts (PriceProviderFailed): no price then, the pool kept as
+//                           known. Only that layout is read; any other answer is not decoded (checked 06.12 against
+//                           every such pool in the Robinhood book: one layout, the middle beside the other pools read
+//                           from the chain).
 // A pool in USD: a dollar stable counts as $1; WETH is priced from the chain's deepest WETH/stable Uniswap v3 pool, read in
 // the same call at the same block.
 //
@@ -83,6 +91,7 @@ export const ONCHAIN = Object.freeze(Object.assign(Object.create(null), {
 export const SEL = Object.freeze({
   aggregate3: '82ad56cb', token0: '0dfe1681', token1: 'd21220a7', slot0: '3850c7bd', getReserves: '0902f1ac', stable: '22be3de1',
   balanceOf: '70a08231', decimals: '313ce567', getSlot0: 'c815641c', getPoolByFee: '1698ee82', getPoolBySpacing: '28af8d0b',
+  getImmutables: 'bcdb4dad', getSellAndBuyPrices: 'ec069057',
 })
 
 const low = (s) => (typeof s === 'string' ? s.toLowerCase() : null)
@@ -213,12 +222,48 @@ export function poolCalls (e, cfg) {
   const out = [{ k: 'token0', c: call(e.pool, SEL.token0) }, { k: 'token1', c: call(e.pool, SEL.token1) }]
   if (all || e.decoder === 'v3_slot0') out.push({ k: 'slot0', c: call(e.pool, SEL.slot0) }, { k: 'balT', c: call(e.token, SEL.balanceOf, args.addr(e.pool)) }, { k: 'balO', c: call(e.other, SEL.balanceOf, args.addr(e.pool)) })
   if (all || e.decoder === 'v2_reserves') out.push({ k: 'reserves', c: call(e.pool, SEL.getReserves) }, { k: 'stable', c: call(e.pool, SEL.stable) })
+  if (all || e.decoder === 'metric_oracle') {
+    out.push({ k: 'immutables', c: call(e.pool, SEL.getImmutables) }, { k: 'bidAsk', c: call(e.pool, SEL.getSellAndBuyPrices) })
+    if (!all) out.push({ k: 'balT', c: call(e.token, SEL.balanceOf, args.addr(e.pool)) }, { k: 'balO', c: call(e.other, SEL.balanceOf, args.addr(e.pool)) })
+  }
   return out
+}
+/** The calls a decoder's price rests on: what the evidence carries. */
+export const USED_CALLS = Object.freeze({
+  v3_slot0: ['token0', 'token1', 'slot0', 'balT', 'balO'],
+  v2_reserves: ['token0', 'token1', 'reserves', 'stable'],
+  v4_stateview: ['v4'],
+  metric_oracle: ['immutables', 'bidAsk', 'balT', 'balO'],
+})
+const X64 = 2 ** 64
+/**
+ * A Metric pool (see the head of this file): its layout checked word by word against the book entry, then its sell and
+ * buy price. Returns null when the answer is not that layout (another decoder may read the pool), a reading with
+ * priceUsd null when the layout is Metric's and its prices did not answer, or the reading. When the prices call itself
+ * reverted (its oracle failed, PriceProviderFailed), the reading says `down: true`: the pool cannot trade at that block.
+ */
+function decodeMetric (res, ctx, t, o, dT, dO, usdO) {
+  const im = ok32(res.immutables, 5) ? strip(res.immutables.data) : null
+  if (!im) return null
+  const wd = (i) => im.slice(i * 64, i * 64 + 64)
+  const addrAt = (i) => (/^0{24}/.test(wd(i)) ? '0x' + wd(i).slice(24) : null)
+  if (addrAt(1) !== t || addrAt(2) !== o || BigInt('0x' + wd(3)) !== 1n) return null
+  // dT >= dO first: 10n ** a negative BigInt throws, and a throw here would cost the token's whole read.
+  if (!(dT >= dO) || BigInt('0x' + wd(4)) !== 10n ** BigInt(dT - dO)) return null
+  const known = { decoder: 'metric_oracle', token0: t, token1: o, priceUsd: null, liquidityUsd: null, dollarSideUsd: null }
+  const sell = asUint(res.bidAsk, 0), buy = asUint(res.bidAsk, 1)
+  if (res.bidAsk && res.bidAsk.success === false) return { ...known, down: true }
+  if (!(sell > 0n) || !(buy >= sell)) return known
+  const priceUsd = ((Number(sell) + Number(buy)) / 2 / X64) * usdO
+  const bT = asUint(res.balT), bO = asUint(res.balO)
+  const dollarSideUsd = bT != null && bO != null ? human(bO, dO) * usdO : null
+  const liquidityUsd = dollarSideUsd != null ? depth(human(bT, dT), dollarSideUsd, ctx.tokenUsd) : null
+  return { ...known, priceUsd, liquidityUsd, dollarSideUsd }
 }
 
 /**
  * One book entry's on-chain reading from its call results: { decoder, priceUsd (our token), liquidityUsd (null for v4),
- * token0, token1 } or { decoder: 'none' } when the pool cannot be read as one of the kinds above.
+ * dollarSideUsd (the other token's side alone, in dollars; null for v4), token0, token1 } or { decoder: 'none' } when the pool cannot be read as one of the kinds above.
  * `ctx`: { decimals: Map, usdOf(addr) -> number|null, tokenUsd: number|null }.
  *
  * ⚠ A POOL DOES NOT SET ITS OWN DEPTH. The stock token's side of a pool is valued at the ISSUER'S reference price
@@ -237,7 +282,12 @@ export function decodePool (e, res, ctx) {
     const [t0, t1] = t < o ? [t, o] : [o, t]
     const p = priceFromSqrt(sqrt, ctx.decimals.get(t0), ctx.decimals.get(t1))
     const inOther = t0 === t ? p : 1 / p
-    return { decoder: 'v4_stateview', token0: t0, token1: t1, priceUsd: inOther * usdO, liquidityUsd: null }
+    return { decoder: 'v4_stateview', token0: t0, token1: t1, priceUsd: inOther * usdO, liquidityUsd: null, dollarSideUsd: null }
+  }
+  // A Metric pool answers neither token0 nor token1: its own layout is tried first, and only it when it is known.
+  if (e.decoder === 'metric_oracle' || !e.decoder || e.decoder === 'none') {
+    const m = decodeMetric(res, ctx, t, o, dT, dO, usdO)
+    if (m || e.decoder === 'metric_oracle') return m || { decoder: 'none' }
   }
   const t0 = asAddr(res.token0), t1 = asAddr(res.token1)
   if (!t0 || !t1 || !((t0 === t && t1 === o) || (t0 === o && t1 === t))) return { decoder: 'none' }
@@ -248,8 +298,9 @@ export function decodePool (e, res, ctx) {
     const inOther = tIs0 ? p : 1 / p
     const bT = asUint(res.balT), bO = asUint(res.balO)
     const priceUsd = inOther * usdO
-    const liquidityUsd = bT != null && bO != null ? depth(human(bT, dT), human(bO, dO) * usdO, ctx.tokenUsd) : null
-    return { decoder: 'v3_slot0', token0: t0, token1: t1, priceUsd, liquidityUsd }
+    const dollarSideUsd = bT != null && bO != null ? human(bO, dO) * usdO : null
+    const liquidityUsd = dollarSideUsd != null ? depth(human(bT, dT), dollarSideUsd, ctx.tokenUsd) : null
+    return { decoder: 'v3_slot0', token0: t0, token1: t1, priceUsd, liquidityUsd, dollarSideUsd }
   }
   const r0 = asUint(res.reserves, 0), r1 = asUint(res.reserves, 1)
   if (r0 > 0n && r1 > 0n) {
@@ -257,7 +308,7 @@ export function decodePool (e, res, ctx) {
     const [rT, rO] = tIs0 ? [r0, r1] : [r1, r0]
     const inOther = human(rO, dO) / human(rT, dT)
     const priceUsd = inOther * usdO
-    return { decoder: 'v2_reserves', token0: t0, token1: t1, priceUsd, liquidityUsd: depth(human(rT, dT), human(rO, dO) * usdO, ctx.tokenUsd) }
+    return { decoder: 'v2_reserves', token0: t0, token1: t1, priceUsd, liquidityUsd: depth(human(rT, dT), human(rO, dO) * usdO, ctx.tokenUsd), dollarSideUsd: human(rO, dO) * usdO }
   }
   return { decoder: 'none' }
 }
@@ -269,12 +320,19 @@ export function decodePool (e, res, ctx) {
  * before. For a pool both see: the price is the chain's, and so is the liquidity unless the pool is v4; the aggregator's
  * own price for the token is kept as `_crossPrice`. A pool only the chain sees is added with our token on the base side.
  * Each pair the chain read carries `_onchain` (its reading), which the recorder turns into the row's evidence.
+ *
+ * `down`: pools the chain says cannot trade at the block read (a Metric pool whose oracle reverted). The aggregator's
+ * pair for such a pool keeps no price: its last price is of a pool nobody can trade with now, and with no other pool it
+ * was the premium the site showed (peg audit, 05.12). The pair stays, priceless, so it is still counted as seen and the
+ * pool's life does not take it for gone; it is never eligible, and the token's other pools decide, or none does
+ * (no_eligible_pool).
  */
-export function mergeOnchain (token, aggPairs, reads, referenceAssets, symbols = {}) {
+export function mergeOnchain (token, aggPairs, reads, referenceAssets, symbols = {}, down = null) {
   const t = low(token), out = [], used = new Set()
   const fresh = (k, r) => ({ pairAddress: k, dexId: r.dexId ?? null, baseToken: { address: t, symbol: null }, quoteToken: { address: r.other, symbol: symbols[r.other] ?? null }, priceUsd: r.priceUsd, liquidity: { usd: r.liquidityUsd }, volume: { h24: null }, _onchain: r, _crossPrice: null })
   for (const p of Array.isArray(aggPairs) ? aggPairs : []) {
     const k = low(p?.pairAddress), r = k ? reads.get(k) : null
+    if (k && down && down.has(k) && !r) { out.push({ ...p, priceUsd: null, quotePriceUsd: null, priceNative: null, _down: true }); continue }
     if (!r) { out.push(p); continue }
     used.add(k)
     const isBase = low(p?.baseToken?.address) === t
@@ -413,19 +471,20 @@ export async function readTokenOnchain (state, fetchImpl, token, { tokenUsd = nu
   }
   const stables = new Set([...state.referenceAssets].filter((a) => a !== weth))
   const ctx = { decimals: state.decimals, usdOf: (a) => (stables.has(a) ? 1 : a === weth ? ethUsd : null), tokenUsd }
-  const reads = new Map()
+  const reads = new Map(), down = new Set()
   entries.forEach((e, j) => {
     const res = Object.fromEntries(idx[j].map((x) => [x.k, results[x.i]]))
     const r = decodePool(e, res, ctx)
     if (!r) return
     if (r.decoder === 'none') { if (e.kind !== 'v4') Object.assign(book.pools[e.pool], { decoder: 'none', none_at: new Date(nowMs).toISOString() }); return }
     if (e.kind !== 'v4') { book.pools[e.pool].decoder = r.decoder; delete book.pools[e.pool].none_at }
+    if (r.down) { down.add(e.pool); return }
     if (!(r.priceUsd > 0) || !Number.isFinite(r.priceUsd)) return
-    const used = idx[j].filter((x) => (r.decoder === 'v3_slot0' ? ['token0', 'token1', 'slot0', 'balT', 'balO'] : r.decoder === 'v2_reserves' ? ['token0', 'token1', 'reserves', 'stable'] : ['v4']).includes(x.k)).map((x) => x.i)
+    const used = idx[j].filter((x) => (USED_CALLS[r.decoder] || []).includes(x.k)).map((x) => x.i)
     const usdLeg = e.other === weth ? [eth.slot0, eth.token0] : []
     reads.set(e.pool, { ...r, pool: e.pool, dexId: e.dex_id, other: e.other, decimals: [state.decimals.get(r.token0), state.decimals.get(r.token1)], usd_leg: e.other === weth ? 'weth_pool' : 'stable_at_1', eth_pool: e.other === weth ? state.ethPool.pool : null, eth_usd: e.other === weth ? ethUsd : null, _idx: [...used, ...usdLeg] })
   })
-  return { block, reads, calls, results }
+  return { block, reads, calls, results, down }
 }
 
 /**

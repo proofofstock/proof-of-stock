@@ -89,6 +89,29 @@ console.log('simulate_buy: the wallet only in a body the logs never write (docs/
   check('...where it is served, GET and HEAD only, proxied to its own path with the query passed on', sgServed.length === 2 && sgServed.every((l) => /limit_except GET HEAD \{ deny all; \}/.test(l) && /proxy_pass http:\/\/127\.0\.0\.1:3005\/stocks\/api\/signals;/.test(l)))
 }
 
+console.log('nginx\'s own errors are JSON, like the app\'s (outside audit, 07.12)')
+{
+  const blocks = conf.split(/\n(?=server \{)/).filter((b) => b.startsWith('server {'))
+  const CODES = [400, 403, 404, 405, 413, 414, 429, 500, 502, 503, 504]
+  const off = blocks.filter((b) => !/\n {4}server_tokens off;/.test(b))
+  check('every server block names no nginx version (server_tokens off)', blocks.length === 7 && off.length === 0, off.map((b) => (b.match(/server_name ([^;]+);/) || [])[1]).join(' | '))
+  const notJson = blocks.filter((b) => !CODES.every((c) => {
+    const page = new RegExp(`\\n {4}error_page ${c} = @pos_${c};`).test(b)
+    const loc = (b.match(new RegExp(`\\n {4}location @pos_${c} \\{([^\\n]*)\\}`)) || [])[1] || ''
+    const body = (loc.match(new RegExp(`return ${c} '([^']*)';`)) || [])[1]
+    let json = null
+    try { json = JSON.parse(body) } catch (_) {}
+    return page && /default_type application\/json;/.test(loc) && json && typeof json.error === 'string' && Object.keys(json).length === 1
+  }))
+  check('every server block answers its own 4xx and 5xx as { "error": ... } with Content-Type application/json, code kept', notJson.length === 0, notJson.map((b) => (b.match(/server_name ([^;]+);/) || [])[1]).join(' | '))
+  check('...and 404 says "not found" and 500 "internal error", the words the reference names', blocks.every((b) => b.includes(`return 404 '{"error":"not found"}';`) && b.includes(`return 500 '{"error":"internal error"}';`)))
+  // The request ends in the named location and is logged there: a refused /api/simulate?wallet=... must not reach the log
+  // with its query, which the quiet locations keep out.
+  const loud = [...conf.matchAll(/\n {4}location @pos_\d+ \{[^\n]*\}/g)].filter((m) => !m[0].includes('access_log /var/log/pos/access.log pos_simulate;'))
+  check('...each logged without its query string or Referer (pos_simulate), as the quiet locations are', loud.length === 0 && (conf.match(/\n {4}location @pos_\d+ \{/g) || []).length === 7 * CODES.length, loud.map((m) => m[0].trim()).join(' | '))
+  check('...and no answer of the app is replaced: no proxy_intercept_errors, and no location sets an error_page of its own', !/^\s*proxy_intercept_errors/m.test(conf) && !/\n[ \t]*\t[ \t]*error_page |\n {5,}error_page /.test(conf))
+}
+
 console.log('proofofstock.com is the site; proofofstock.xyz keeps its machine paths (docs/domain-move-tz.md steps B and G)')
 {
   const blockOf = (name) => {

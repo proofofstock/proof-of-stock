@@ -1,5 +1,6 @@
-// scripts/stocks/anchor.mjs: once a day, a manifest of the SHA-256 of every data file the day produced, chained to the
-// manifest of the day before, and its hash sent to the OpenTimestamps calendars, which commit it to Bitcoin.
+// scripts/stocks/anchor.mjs: once a day, a manifest of the SHA-256 of every append-only data file the day produced (DAY_FILES)
+// and of the look-alike list as it stands (SNAPSHOT_FILES), chained to the manifest of the day before, and its hash sent
+// to the OpenTimestamps calendars, which commit it to Bitcoin.
 //
 // Why (spec item F; the moat debate of 12.11): our history is append-only, but one server holds it, so on its own it
 // could be rewritten whole. A manifest anchored in Bitcoin proves the files existed in this exact form by that day.
@@ -39,12 +40,18 @@ export const SETTLE_MS = 5 * 60e3
 /** Thrown when a file of the day was written moments ago: the day is not finished, so its hash would not be either. */
 export class NotSettled extends Error {}
 
+/** The append-only files of a day, per chain, under <root>/stock-peg/: the readings, the run rows, and the history
+ *  archive (look-alike cases, registry changes, pool life events). Every one of them is anchored. */
+export const DAY_FILES = (day) => [`stock-peg-${day}.jsonl`, `stock-peg-runs-${day}.jsonl`, `history/cases-${day}.jsonl`, `history/registry-${day}.jsonl`, `history/pools-${day}.jsonl`]
+/** Files that are rewritten in place, anchored as they stand when the manifest is built. */
+export const SNAPSHOT_FILES = Object.freeze(['impostors.json'])
+
 export function dayFiles (roots, day, { settleMs = SETTLE_MS, now = () => Date.now() } = {}) {
   if (!DAY_RE.test(day)) throw new Error('day must be YYYY-MM-DD')
   const out = []
   for (const chain of Object.keys(roots).sort()) {
     const base = path.join(roots[chain], 'stock-peg')
-    for (const rel of [`stock-peg-${day}.jsonl`, `stock-peg-runs-${day}.jsonl`, `history/cases-${day}.jsonl`, `history/registry-${day}.jsonl`]) {
+    for (const rel of DAY_FILES(day)) {
       let buf, stat
       try { const f = path.join(base, rel); stat = fs.statSync(f); buf = fs.readFileSync(f) } catch (_) { continue }
       // A RECORDER RUN WRITES ITS ROW WHEN IT FINISHES, INTO THE FILE OF THE DAY IT STARTED. A run that began at
@@ -53,6 +60,19 @@ export function dayFiles (roots, day, { settleMs = SETTLE_MS, now = () => Date.n
       // the last few minutes stops the run, which retries later (audit, 14.11).
       if (settleMs > 0 && now() - stat.mtimeMs < settleMs) throw new NotSettled(`${chain}/${rel} was written less than ${Math.round(settleMs / 60e3)} min ago: the day is still being finished`)
       out.push({ chain, file: rel, bytes: buf.length, sha256: sha256(buf) })
+    }
+    // The look-alike list is not a day file: it is rewritten in place on every run, atomically (a rename), so it is
+    // never half-written and needs no settling. What is anchored is the list as it stood when the manifest was built,
+    // marked a snapshot with the time it was last written; its day-by-day story is history/cases-<day>.jsonl above.
+    // The time and the bytes must be of one version: read, stat, read again, and a list replaced in between (or one
+    // that is not whole JSON, if a writer ever stops renaming) stops the run like an unsettled day (outside review).
+    for (const rel of SNAPSHOT_FILES) {
+      let buf, stat, again
+      const f = path.join(base, rel)
+      try { buf = fs.readFileSync(f); stat = fs.statSync(f); again = fs.readFileSync(f) } catch (_) { continue }
+      if (!buf.equals(again)) throw new NotSettled(`${chain}/${rel} was replaced while it was read`)
+      try { JSON.parse(buf.toString('utf8')) } catch (_) { throw new NotSettled(`${chain}/${rel} is not whole JSON`) }
+      out.push({ chain, file: rel, kind: 'snapshot', written_at: new Date(stat.mtimeMs).toISOString(), bytes: buf.length, sha256: sha256(buf) })
     }
   }
   return out
@@ -82,7 +102,7 @@ export async function anchorDay ({ roots, outDir, day, fetchImpl = fetch, now = 
   const mf = path.join(outDir, `manifest-${day}.json`)
   if (!fs.existsSync(mf)) {
     const files = dayFiles(roots, day, { settleMs, now })
-    const manifest = { _schema: 'proofofstock-anchor-manifest/1', day, built_at: new Date(now()).toISOString(), previous: previousManifest(outDir, day), files, note: 'SHA-256 of each data file of the day, as written by the recorder and the history archive. The SHA-256 of this file is anchored in Bitcoin through OpenTimestamps.' }
+    const manifest = { _schema: 'proofofstock-anchor-manifest/1', day, built_at: new Date(now()).toISOString(), previous: previousManifest(outDir, day), files, note: 'SHA-256 of each append-only data file of the day (readings, run rows, look-alike cases, registry changes, pool life events), as written by the recorder and the history archive, and of the look-alike list as it stood when this manifest was built (kind: snapshot). A day file absent here was not written that day; a snapshot absent here did not exist when the manifest was built. The SHA-256 of this file is anchored in Bitcoin through OpenTimestamps.' }
     const tmp = mf + '.tmp-' + process.pid
     fs.writeFileSync(tmp, JSON.stringify(manifest, null, 2) + '\n', { flag: 'wx' })
     // Everything written here is public evidence (served at /anchors/) and is copied by the backup user, which is

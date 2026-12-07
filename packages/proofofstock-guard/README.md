@@ -17,12 +17,16 @@ answer comes from [proofofstock.com](https://proofofstock.com).
   - **The prefix is pinned.** If Coinbase ever creates stock tokens at a new kind of address, this version answers
     `unknown` for them (a refusal, never a crash) until a new version updates the pin.
   - **Only 0.3.0 and later check this.** Agents on 0.2.x still take a listed answer as it comes; update to get it.
-  - **`failOpen` covers an outage, not a contradiction (0.3.1).** A `503` from proofofstock.com saying the chain contradicts the issuer's list for the address (`factory_conflict`, `issuer_prefix_mismatch`) is refused too.
-  - **`failOpen` covers an outage, not a contradiction.** An issuer that cannot be read may be let through with `failOpen`; an issuer's list that was read and does not have the address never is.
+  - **`failOpen` covers an outage, not a contradiction (0.3.1).** An issuer that cannot be read may be let through with `failOpen`; an issuer's list that was read and does not have the address never is, and neither is a `503` from proofofstock.com saying the chain contradicts the issuer's list for the address (`factory_conflict`, `issuer_prefix_mismatch`).
   - **A failed read of the issuer's list is kept for 15 seconds**, so a batch asks once. Coinbase's list is followed page by page, up to 5 pages.
 - **Asks proofofstock.com by default (0.4.0).** The site moved to its canonical host. Versions 0.3.x and earlier ask
   `https://proofofstock.xyz/verify`, which keeps answering directly, with no redirect, forever, so they keep working
   unchanged. Pass `endpoint` to pin either host.
+- **Another issuer's listing is not a buy (0.4.1).** On Robinhood Chain the server also answers tokens on Ondo's own
+  list as listed, by Ondo. The guard vouches only for the chain's own issuer (Coinbase on Base, Robinhood on Robinhood
+  Chain): a listed answer whose `issuer` is anything else, or names none, is `unknown` and never bought, `failOpen`
+  or not. In `beforeBuyMany` each result keeps its own `list_proof`; 0.4.0 put the batch's proof on every result, so an
+  Ondo token in a batch read as Robinhood's in a browser, where the issuer's list is not read.
 - **Never throws on bad input.** `beforeBuy` answers `invalid_input` instead.
 - **"Not listed" is not "fake".** A token outside these two registries may be another issuer's genuine token. The guard
   refuses it because it cannot vouch for it, and says so in those words.
@@ -33,9 +37,10 @@ answer comes from [proofofstock.com](https://proofofstock.com).
 import { createGuard } from '@proofofstock/guard'
 
 const guard = createGuard()
-const d = await guard.beforeBuy({ chain: 'base', tokenAddress: '0x35b7…f703', claimedSymbol: 'SNDKc' })
+const d = await guard.beforeBuy({ chain: 'base', tokenAddress: '0x35b76a8fbfbac68c449a4a4a8d1bcda0d486f703', claimedSymbol: 'SNDKc' })
 if (!d.allow) {
-  console.log(d.reason)              // "… is not on the issuer registry; it imitates the issuer-listed SNDKc. The issuer-listed contract is 0xb200…10c5."
+  console.log(d.reason)              // "0x35b76a8fbfbac68c449a4a4a8d1bcda0d486f703 is not on the issuer registry; it imitates the issuer-listed SNDKc.
+                                     //  The issuer-listed contract is 0xb200000000000000000000397293cb8cda9a10c5."
   if (d.use_instead) { /* check and use d.use_instead */ }
 }
 ```
@@ -115,8 +120,12 @@ const stockGuard = customActionProvider({
 
 ## MCP
 
-The same checks are on the public MCP server at `https://proofofstock.com/mcp`. Its tools are `verify_stock_tokens`
-(up to 50 addresses), `recent_impostors`, `stock_passport`, `find_stock_token`, `list_stock_tokens` and `compare_venues`.
+The same checks are on the public MCP server at `https://proofofstock.com/mcp`. Its thirteen tools:
+`verify_stock_tokens` (up to 50 addresses), `find_stock_token`, `list_stock_tokens`, `stock_passport`,
+`recent_impostors`, `compare_venues`, `verify_anchor`, `largest_gaps`, `data_freshness`, `address_on_date`,
+`simulate_buy` (a quote and a dry run for a dollar amount, nothing signed), `check_before_buy` (allow, deny or unknown
+under your policy, with each rule's evidence) and `recent_signals`. The list with their arguments:
+[the tools reference](https://proofofstock.com/docs/reference/tools.md).
 
 ## Demo
 

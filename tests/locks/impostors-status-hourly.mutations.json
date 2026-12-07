@@ -1,0 +1,16 @@
+{
+  "_finding": "The status page judges each part by its own cadence. With the look-alike list rebuilt every hour (06.12), the old 6-hour limits would show a list five hours stale as up to date.",
+  "target": "apps/stocks-status.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the impostor list judged by the old 6-hour limits",
+      "find": "impostors: [2 * 3600, 3 * 3600]",
+      "replace": "impostors: [7 * 3600, 13 * 3600]",
+      "expect": "FAIL the impostor list, rebuilt every hour: on time at an hour and a half, late after one missed run, down after two"
+    }
+  ]
+}

@@ -9,7 +9,8 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { sendB20Events, readB20State, b20SentFile, evaluate, B20_BATCH_EVENTS, B20_BLIND_S, B20_SKIP_AFTER_RUNS } from './health-check.mjs'
+import { sendB20Events, readB20State, b20SentFile, evaluate, B20_BATCH_EVENTS, B20_BLIND_S, B20_SKIP_AFTER_RUNS, B20_PAIR_DEGRADED_CYCLES } from './health-check.mjs'
+import { digestKind } from './alert-digest.mjs'
 import { sendTelegram, alert } from '../lib/alert.mjs'
 
 let passed = 0, failed = 0
@@ -217,6 +218,18 @@ console.log('a blind reader')
   check(`a last successful cycle older than ${B20_BLIND_S / 60} min: bad`, key(st({ last_ok_at: new Date(now - (B20_BLIND_S + 60) * 1000).toISOString() })).bad === true)
   check('a recent successful cycle: clears', key(st({ last_ok_at: new Date(now - 300e3).toISOString() })).bad === false)
   check('the reader off: no such check', evaluate({ status: { base: { b20: { reader: 'off' } }, robinhood: {} }, now }).every((c) => c.key !== 'b20:base:blind'))
+}
+
+console.log('a pair that lost one RPC')
+{
+  const now = Date.parse('2026-12-01T15:00:00Z')
+  const st = (o) => ({ base: { b20: { reader: 'on', last_ok_at: new Date(now - 60e3).toISOString(), ...o } }, robinhood: {} })
+  const pair = (s) => evaluate({ status: s, now }).find((c) => c.key === 'b20:base:pair')
+  check(`the third stood in ${B20_PAIR_DEGRADED_CYCLES} cycles in a row: bad, while the reader is not blind`, B20_PAIR_DEGRADED_CYCLES >= 6 && pair(st({ third_streak: B20_PAIR_DEGRADED_CYCLES })).bad === true && /third RPC stands in/.test(pair(st({ third_streak: B20_PAIR_DEGRADED_CYCLES })).text) && evaluate({ status: st({ third_streak: B20_PAIR_DEGRADED_CYCLES }), now }).find((c) => c.key === 'b20:base:blind').bad === false)
+  check('...one cycle fewer: not yet', pair(st({ third_streak: B20_PAIR_DEGRADED_CYCLES - 1 })).bad === false)
+  check('...both of the pair back: clears', pair(st({ third_streak: 0 })).bad === false)
+  check('a site without the field: no such check', pair(st({})) === undefined)
+  check('told in the daily message, not at once', digestKind('b20:base:pair') === 'state' && digestKind('b20:base:blind') === null)
 }
 
 fs.rmSync(tmp, { recursive: true, force: true })

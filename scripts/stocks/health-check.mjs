@@ -8,6 +8,7 @@
 //   - the age of the newest token-static day file in each chain's token dataset, the input the look-alike list is built
 //     from, which another project produces (tokenStreamChecks below; scripts/stocks/data-roots.mjs);
 //   - the status file the backup of /var/lib/pos writes, when POS_BACKUP_STATUS names it (backupChecks below);
+//   - once a day, the day before's peg readings of each chain, through the peg audit (peg-audit.mjs), counters only;
 //   - the B20 transfer-rule changes in the site's outbox (/api/status/b20/events, docs/b20-transfers-tz.md §5), read
 //     with a cursor kept beside the alert state and told in batches (sendB20Events below); and whether the B20 reader is
 //     blind (evaluate). The site holds no bot token; this job does.
@@ -27,11 +28,12 @@ import { readStatus } from '../ops/pos-backup.mjs'
 import { changeText } from '../../evm/core/stocks/b20.mjs'
 import { isMajor, eventLine } from '../../evm/core/stocks/pool-life.mjs'
 import { runDigest, digestFile } from './alert-digest.mjs'
+import { auditDue, auditAll } from './peg-audit.mjs'
 
 export const THRESHOLDS = Object.freeze({
   registry_age_s: 900, // the site answers 503 for the chain past this (evm/core/stocks/verify.mjs REGISTRY_FRESH_S)
   reading_age_s: 1800, // the readings are marked stale past this
-  impostors_age_s: 8 * 3600, // the list is rebuilt every 6 hours
+  impostors_age_s: 3 * 3600, // the list is rebuilt every hour and a run takes under one: two runs missed
   run_age_s: 1800, // the recorder runs every 15 minutes
   pair_error_share: 0.2, // DexScreener answered with an error (429 included) for more than this share of a run's tokens
   onchain_error_share: 0.2, // the chain could not be read for more than this share
@@ -57,6 +59,12 @@ export function evaluate ({ status, siteError = null, runs = {}, prevRuns = {}, 
   if (b20 && b20.reader === 'on') {
     const okAt = b20.last_ok_at ? Date.parse(b20.last_ok_at) : NaN
     const blind = !Number.isFinite(okAt) || now - okAt > B20_BLIND_S * 1000
+    // One of the pair has given no usable head for an hour of cycles and the third stands in: it reads on, but one more
+    // failure leaves it blind. Told in the daily message (alert-digest), not at once. A site without the field: no check.
+    if (Number.isInteger(b20.third_streak)) {
+      const degraded = b20.third_streak >= B20_PAIR_DEGRADED_CYCLES
+      put('b20:base:pair', degraded, degraded ? `Base: one of the B20 reader's two RPCs has given no usable head for ${b20.third_streak} cycles in a row; the third RPC stands in. One more failure leaves the reader blind.` : 'Base: both RPCs of the B20 pair give a usable head again.')
+    }
     put('b20:base:blind', blind, blind ? `Base: the B20 transfer rules have not been read from both RPCs ${Number.isFinite(okAt) ? 'for ' + Math.round((now - okAt) / 60000) + ' min' : 'since the site started'}${b20.last_error ? ' (' + String(b20.last_error).slice(0, 40) + ')' : ''}. Passports say unknown and no change is seen until a read succeeds.` : 'Base: the B20 transfer rules are read again.')
   }
   for (const c of Object.keys(CHAIN_NAME)) {
@@ -78,7 +86,7 @@ export function evaluate ({ status, siteError = null, runs = {}, prevRuns = {}, 
         put(`list-conflict:${c}`, (s.held_conflicts || 0) > 0, s.held_conflicts > 0 ? `${n}: ${s.held_conflicts} record(s) on the issuer list are held because the chain contradicts them (first ${first ? first.address + ': ' + first.reason : 'unknown'}). Verdicts for them are withheld; look at the issuer's list.` : `${n}: no record on the issuer list is contradicted by the chain.`)
       }
       const impOld = s.impostors_age_s == null || s.impostors_age_s > THRESHOLDS.impostors_age_s
-      put(`impostors:${c}`, impOld, impOld ? `${n}: the look-alike list is ${s.impostors_age_s == null ? 'missing' : Math.round(s.impostors_age_s / 3600) + ' h old'} (it is rebuilt every 6 h).` : `${n}: the look-alike list is fresh again.`)
+      put(`impostors:${c}`, impOld, impOld ? `${n}: the look-alike list is ${s.impostors_age_s == null ? 'missing' : Math.round(s.impostors_age_s / 3600) + ' h old'} (it is rebuilt every hour).` : `${n}: the look-alike list is fresh again.`)
     }
     if (run === undefined) continue
     const runAge = run ? Math.round((now - Date.parse(run.finished_at || run.started_at)) / 1000) : null
@@ -233,6 +241,8 @@ export const B20_RETRY_WAIT_MAX_S = 30
 export const B20_RUN_BUDGET_MS = 60_000
 /** A reader whose last successful cycle is older than this is blind: four refresh cycles. */
 export const B20_BLIND_S = 20 * 60
+/** Cycles in a row (5 minutes each) in which the third RPC stood in for one of the B20 pair before the pair is told as degraded. */
+export const B20_PAIR_DEGRADED_CYCLES = 12
 
 /** Runs a batch may fail to reach Telegram before it is moved past, and said as undelivered. */
 export const B20_SKIP_AFTER_RUNS = 3
@@ -826,6 +836,13 @@ if (isEntryPoint(import.meta.url)) {
   try { const r = await fetch(CANARY_RUNS_URL, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'proofofstock-health' }, signal: AbortSignal.timeout(10_000) }); if (r.ok) { const j = await r.json(); canaryAt = j && j.workflow_runs && j.workflow_runs[0] ? j.workflow_runs[0].created_at : null; canaryRuns = canaryRunsOf(j) } else canaryError = 'HTTP ' + r.status } catch (e) { canaryError = String(e && e.name || e) }
   checks.push(...canaryChecks({ newestAt: canaryAt, error: canaryError, now, runs: canaryRuns }))
   const notChecked = canaryError ? ['the outside canary (GitHub: ' + canaryError + ')'] : []
+  // Once a day, the day before's readings through the peg audit (peg-audit.mjs), into the daily message. Its day is marked
+  // before it runs: an audit that cannot be marked does not run every 15 minutes, and one that fails is not retried.
+  const auditFile = path.join(stateDir, 'audit.json')
+  const auditDay = auditDue({ lastDay: smallState(auditFile).day, now })
+  if (auditDay && writeSmall(auditFile, { day: auditDay })) {
+    checks.push(...await auditAll({ day: auditDay, chains: Object.entries(roots).map(([chain, root]) => ({ chain, name: CHAIN_NAME[chain], root })) }))
+  }
   const sent = []
   // The B20 outbox: its events after our cursor, read page by page from the site (docs/b20-transfers-tz.md §5).
   const b20 = await sendB20Events({ file: b20SentFile(), fetchEvents: async (after) => { const r = await fetch(site + '/api/status/b20/events?after=' + after, { signal: AbortSignal.timeout(10_000) }); if (!r.ok) throw new Error('b20 events'); return r.json() } })

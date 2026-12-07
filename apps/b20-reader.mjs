@@ -10,7 +10,8 @@
 //   lower of the two is taken, that block is fetched by number on both and its hash must be the same; then every read
 //   is made on both at that hash (EIP-1898, requireCanonical) and compared token by token. A token the two disagree on
 //   is `unknown`, rpc_disagree; a cycle where one of them gave no answer is single_source. Neither is ever `open`, and
-//   neither moves the baseline or makes a change.
+//   neither moves the baseline or makes a change. A third RPC takes the place of one of the pair that gave no usable
+//   head, and never outvotes two that answered (thirdRpcOf).
 // ⚠ A HEAD MUST BE PLAUSIBLE. A head's number must have moved, against its time, at a block rate Base can make
 //   (MIN_BLOCK_S to MAX_BLOCK_S), from the last accepted head and from the other RPC's; one ahead of our clock is refused. The watermark
 //   moves only after the two agreed. If every head stays below it for LOCKOUT_CYCLES cycles, it is reset, loudly.
@@ -97,6 +98,37 @@ export function rpcPairOf (env = process.env) {
   const cfg = MIRRORS.base
   const urls = [env[cfg.env] || cfg.rpc, secondRpcOf('base', env)].filter(Boolean)
   return [...new Set(urls)]
+}
+
+/**
+ * ⚠ A THIRD RPC STANDS IN, IT NEVER OUTVOTES. The cycle reads two RPCs, and one of them without a usable head (stale,
+ * down, timed out) left the whole cycle blind: the B20 reader went blind on 04.12 while one gateway's `safe` head
+ * lagged. The third RPC, run by a third operator, is asked its head too, and takes the place of a pair RPC that gave no
+ * usable head. It is never a tie-breaker: two RPCs that answered and disagree stay `rpc_disagree`, whatever the third
+ * would say. STP_B20_THIRD_RPC_BASE replaces it (https only); `off` keeps the pair alone.
+ * Checked from the host on 06.12: `safe` answered, eth_call by EIP-1898 hash with requireCanonical, an unknown hash
+ * refused, and an aggregate3 of CHUNK calls answered.
+ */
+export const THIRD_RPC = 'https://base-rpc.publicnode.com'
+export const THIRD_ENV = 'STP_B20_THIRD_RPC_BASE'
+export function thirdRpcOf (env = process.env) {
+  const v = env[THIRD_ENV]
+  if (v === 'off') return null
+  if (v == null || v === '') return THIRD_RPC
+  try { const u = new URL(v); return u.protocol === 'https:' ? u.href : null } catch (_) { return null }
+}
+/** Whether STP_B20_THIRD_RPC_BASE is set to something thirdRpcOf refuses (not `off`, not an https URL). */
+export const thirdRefused = (env = process.env) => env[THIRD_ENV] != null && env[THIRD_ENV] !== '' && env[THIRD_ENV] !== 'off' && thirdRpcOf(env) == null
+/**
+ * The cycle's RPCs: the pair first, in its order, then the third. A third on the host name of one of the pair is the
+ * same operator, written another way (a trailing slash, capitals, a path, a port): it is left out, so one node never
+ * stands as two.
+ */
+export function rpcSetOf (env = process.env) {
+  const pair = rpcPairOf(env), third = thirdRpcOf(env)
+  const nameOf = (u) => { try { return new URL(u).hostname.toLowerCase() } catch (_) { return null } }
+  const names = new Set(pair.map(nameOf).filter(Boolean))
+  return third && !names.has(nameOf(third)) ? [...pair, third] : pair
 }
 
 async function rpc (fetchImpl, url, method, params) {
@@ -294,7 +326,12 @@ export function createB20Reader ({ fetchImpl, env = process.env, now = () => Dat
   let good = new Map(Object.entries(outbox.baseline())) // token -> the baseline snapshot, per scope
   const pauseAgree = new Map()
   let inFlight = null, last = null, lowCycles = 0, implausibleCycles = 0
-  const counters = { cycles: 0, failed: 0, changes: 0, last_ok_at: null, last_error: null }
+  // third_stood_in: cycles in which the third RPC took the place of a pair RPC without a usable head (rpcSetOf);
+  // third_streak: such cycles in a row, back to 0 when both of the pair give a usable head again. A pair that has lost
+  // one RPC reads on, but one more failure leaves it blind: scripts/stocks/health-check.mjs tells a long streak.
+  const counters = { cycles: 0, failed: 0, changes: 0, last_ok_at: null, last_error: null, third_stood_in: 0, third_streak: 0 }
+  // A third RPC set to something refused is said once, by name of the variable only (its value may carry a key).
+  if (thirdRefused(env)) log(`[b20] ${THIRD_ENV} refused: not an https URL; the pair reads alone`)
 
   function refresh (records, { poolsOf = () => [] } = {}) {
     if (inFlight) return inFlight
@@ -343,12 +380,15 @@ export function createB20Reader ({ fetchImpl, env = process.env, now = () => Dat
       if (outbox.commit([], Object.fromEntries(next)).ok) good = next
     }
     if (!tokens.length) return
-    const urls = rpcPairOf(env)
-    if (urls.length < 2) return failCycle(tokens, 'single_source', 'single_source')
-    // 1. Each RPC's safe head.
+    const pair = rpcPairOf(env)
+    if (pair.length < 2) return failCycle(tokens, 'single_source', 'single_source')
+    const urls = rpcSetOf(env)
+    // 1. Each RPC's safe head: the pair's, and the third's (thirdRpcOf).
     const heads = await Promise.all(urls.map(async (url) => { try { const h = await pinTag(fetchImpl, url, 'safe'); const problem = headProblem(h); return { url, h, problem, detail: problem ? hostOf(url) : null } } catch (e) { return { url, h: null, problem: codeOf(e), detail: e?.detail || hostOf(url) } } }))
-    // A lock-out: every head below the watermark, or every head implausible against it, for LOCKOUT_CYCLES cycles.
-    const behind = heads.every((x) => x.problem === 'head_behind'), odd = heads.every((x) => x.problem === 'head_implausible')
+    // A lock-out: both heads of the pair below the watermark, or both implausible against it, for LOCKOUT_CYCLES cycles.
+    // Judged on the pair alone, as before the third RPC: whatever the third says neither holds nor triggers a lock-out.
+    const pairHeads = heads.slice(0, pair.length)
+    const behind = pairHeads.every((x) => x.problem === 'head_behind'), odd = pairHeads.every((x) => x.problem === 'head_implausible')
     if (behind || odd) {
       const n = behind ? ++lowCycles : ++implausibleCycles
       if (n >= LOCKOUT_CYCLES) { log(`[b20] LOCKOUT: every head ${behind ? 'below' : 'implausible against'} the watermark for ${n} cycles; the watermark is reset`); last = null; lowCycles = 0; implausibleCycles = 0 }
@@ -361,12 +401,16 @@ export function createB20Reader ({ fetchImpl, env = process.env, now = () => Dat
     if (!okHeads.length) return failCycle(tokens, heads.find((x) => x.problem)?.problem || 'rpc_error', null, why)
     if (okHeads.length < 2) return failCycle(tokens, heads.find((x) => x.problem)?.problem || 'single_source', 'single_source', why)
     // 2. The two heads near each other, by number against time; then one common block, the same hash on both.
-    const [a, b] = okHeads
+    // The two RPCs read: the pair when both gave a usable head; otherwise the one of the pair that did, and the third.
+    // Never more than two, and never the third beside a pair that both answered.
+    const used = okHeads.slice(0, 2)
+    if (used.some((x) => !pair.includes(x.url))) { counters.third_stood_in++; counters.third_streak++ } else counters.third_streak = 0
+    const [a, b] = used
     if (!plausibleStep(a.h, b.h)) return failCycle(tokens, 'head_implausible', 'rpc_disagree')
     const n = Math.min(a.h.number, b.h.number)
     let common
     try {
-      const [ca, cb] = await Promise.all(okHeads.map((x) => (x.h.number === n ? x.h : pinTag(fetchImpl, x.url, n))))
+      const [ca, cb] = await Promise.all(used.map((x) => (x.h.number === n ? x.h : pinTag(fetchImpl, x.url, n))))
       // One block has one header: the same hash must come with the same time from both, and that time is held to the
       // bounds again. Neither RPC alone sets the time a reading is stamped with.
       if (ca.hash !== cb.hash || ca.number !== n || cb.number !== n) return failCycle(tokens, 'hash_mismatch', 'rpc_disagree')
@@ -378,7 +422,7 @@ export function createB20Reader ({ fetchImpl, env = process.env, now = () => Dat
     // 3. Every read on both, at that hash; compared token by token.
     let ra, rb
     try {
-      ;[ra, rb] = await Promise.all(okHeads.map((x) => readTokens({ fetchImpl, url: x.url, tokens, head: common, deadline, clock: now })))
+      ;[ra, rb] = await Promise.all(used.map((x) => readTokens({ fetchImpl, url: x.url, tokens, head: common, deadline, clock: now })))
     } catch (e) { return failCycle(tokens, codeOf(e), 'single_source', e?.detail || null) }
     if (now() > deadline) return failCycle(tokens, 'deadline')
     // A block that went stale while the cycle ran is no reading to compare or publish.

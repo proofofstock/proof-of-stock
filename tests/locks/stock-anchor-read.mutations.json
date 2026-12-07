@@ -59,6 +59,30 @@
       "find": "  const asRead = (m) => (m && m.status === 'confirmed' && !(m.witnessed_by || []).length ? { ...m, status: 'in-block-unwitnessed' } : m)",
       "replace": "  const asRead = (m) => m",
       "expect": "FAIL confirmed with nobody behind it reads back as in-block-unwitnessed"
+    },
+    {
+      "name": "the pool life events of the day are left out of the manifest",
+      "find": "`history/registry-${day}.jsonl`, `history/pools-${day}.jsonl`]",
+      "replace": "`history/registry-${day}.jsonl`]",
+      "expect": "FAIL ...the pool life events of that day are anchored, not those of the day before"
+    },
+    {
+      "name": "the look-alike list is left out of the manifest",
+      "find": "export const SNAPSHOT_FILES = Object.freeze(['impostors.json'])",
+      "replace": "export const SNAPSHOT_FILES = Object.freeze([])",
+      "expect": "FAIL ...and the look-alike list as it stands, marked a snapshot with the time it was written"
+    },
+    {
+      "name": "a snapshot is told as a day file",
+      "find": "out.push({ chain, file: rel, kind: 'snapshot', written_at",
+      "replace": "out.push({ chain, file: rel, written_at",
+      "expect": "FAIL ...and the look-alike list as it stands, marked a snapshot with the time it was written"
+    },
+    {
+      "name": "a torn look-alike list is anchored for good",
+      "find": "      try { JSON.parse(buf.toString('utf8')) } catch (_) { throw new NotSettled(`${chain}/${rel} is not whole JSON`) }\n",
+      "replace": "",
+      "expect": "FAIL ...and a look-alike list that is not whole JSON stops the run, never anchored torn"
     }
   ]
 }

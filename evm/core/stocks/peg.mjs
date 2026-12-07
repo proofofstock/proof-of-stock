@@ -16,6 +16,20 @@
 // made per question. Only a reference that is missing is a refusal.
 
 export const MIN_POOL_LIQUIDITY_USD = 10_000
+/**
+ * A pool counts no deeper than this many times its dollar side: the stablecoin or WETH it holds, in dollars.
+ *
+ * A pool's depth is both its sides, the stock token valued at the issuer's price. A pool that holds almost nothing but
+ * the stock token, whether its owner put in one side only or the price has left its range, read as deep, became the
+ * deepest pool, and its price was the premium; its depth was the passport's `liquidity_usd` and `check_before_buy`'s
+ * `min_liquidity` (methodology review, 07.12). Its price is where buying starts, and almost nothing can be sold into it.
+ * Twice the dollar side is what a balanced pool with that many dollars would hold, so a balanced pool keeps its depth
+ * and a one-sided one counts for its dollars. Applied where a pool is chosen and its depth reported (eligiblePools,
+ * poolSummary); a pool's life (pool-life.mjs) still follows both sides, as it always has. Where no source says what the
+ * dollar side holds (GeckoTerminal gives one figure for the pool), the depth is the source's, as before. A constant we
+ * choose, not a measurement.
+ */
+export const MAX_DEPTH_PER_DOLLAR_SIDE = 2
 // A reference quote wider than this (ask − bid over mid), or crossed, is too loose to judge an on-chain price against.
 // Measured 08-09.11: Robinhood's weekend quotes run several percent wide, so a mid against them reads as a gap that is
 // mostly the quote's own spread.
@@ -68,7 +82,7 @@ export function poolsConsensus (others) {
     const cross = num(p?._crossPrice)
     if (cross > 0 && Math.abs(price / cross - 1) > MAX_SOURCE_DISAGREEMENT) continue
     if (addr) seen.add(addr)
-    v.push({ price, depth: num(p?.liquidity?.usd) > 0 ? num(p.liquidity.usd) : 0 })
+    v.push({ price, depth: depthUsd(p) > 0 ? depthUsd(p) : 0 })
   }
   v.sort((a, b) => a.price - b.price)
   let best = null
@@ -85,7 +99,7 @@ export function poolsConsensus (others) {
 /** Whether a deepest pool's price stands apart from the token's other pools, as MAX_POOL_DISAGREEMENT describes. */
 export function standsApart (deepest, others) {
   if (!deepest || deepest._onchain) return false
-  const price = num(deepest._price), depth = num(deepest?.liquidity?.usd)
+  const price = num(deepest._price), depth = depthUsd(deepest)
   if (!(price > 0)) return false
   const self = low(deepest.pairAddress)
   const group = poolsConsensus((Array.isArray(others) ? others : []).filter((p) => !self || low(p?.pairAddress) !== self))
@@ -115,8 +129,84 @@ export const MAX_PLAUSIBLE_RATIO = 4
 // schemas/v2/enums.mjs, where the CI holds it equal to the schema's enum.
 export { PEG_REFUSALS } from '../../../schemas/v2/enums.mjs'
 
+/**
+ * What each refusal means, for the docs: `meaning` for the methodology, `when` and `dex_price_usd` for the passport
+ * reference. scripts/docs/doc-tables.mjs writes both tables from here, in PEG_REFUSALS order, and its test fails when a
+ * page differs, so the order and the list in the docs cannot drift from the code again (methodology review, 07.12).
+ */
+const pct = (x) => `${Math.round(x * 100)}%`
+export const PEG_REFUSAL_DOCS = Object.freeze({
+  no_reference: {
+    meaning: 'the issuer publishes no usable price for this token',
+    when: "the issuer's `price_usd` is missing or not above 0",
+    dex_price_usd: 'set if a pool was eligible',
+  },
+  pairs_unavailable: {
+    meaning: 'DexScreener could not be read, and the chain priced no pool for the token',
+    when: 'the DexScreener read failed and the chain priced no pool for the token',
+    dex_price_usd: '`null`',
+  },
+  no_pairs: {
+    meaning: 'no pool lists the token',
+    when: 'no source listed a pair',
+    dex_price_usd: '`null`',
+  },
+  no_eligible_pool: {
+    meaning: 'pools exist, but none passes the rules above',
+    when: 'pairs exist, none is [eligible](#field-pools)',
+    dex_price_usd: '`null`',
+  },
+  sources_disagree: {
+    meaning: `the chain and an aggregator priced the deepest pool more than ${pct(MAX_SOURCE_DISAGREEMENT)} apart; \`dex_price_usd\` is the chain's`,
+    when: `the chain and DexScreener or GeckoTerminal both priced the deepest eligible pool, and their prices for the token differ by more than ${pct(MAX_SOURCE_DISAGREEMENT)}`,
+    dex_price_usd: "set (the chain's)",
+  },
+  reference_spread_wide: {
+    meaning: `the issuer's quote is wider than ${pct(MAX_REFERENCE_SPREAD)}, or crossed`,
+    when: `the issuer's \`spread\` is above \`${MAX_REFERENCE_SPREAD}\` (${pct(MAX_REFERENCE_SPREAD)}) or below 0 (crossed)`,
+    dex_price_usd: 'set',
+  },
+  implausible_vs_reference: {
+    meaning: `the deepest pool prices the token more than ${MAX_PLAUSIBLE_RATIO} times, or under 1/${MAX_PLAUSIBLE_RATIO} of, the issuer's price: the pool is not this token's; \`dex_price_usd\` is the pool's`,
+    when: `the deepest pool's price is more than ${MAX_PLAUSIBLE_RATIO}x or under 1/${MAX_PLAUSIBLE_RATIO} of the issuer's price: the pool is not this token's`,
+    dex_price_usd: 'set',
+  },
+  pools_disagree: {
+    meaning: `decided last: the deepest pool, priced by an aggregator alone, is more than ${pct(MAX_POOL_DISAGREEMENT)} from every pool of a group the token's other pools form (see above); \`dex_price_usd\` is the deepest pool's`,
+    when: `decided last. The deepest eligible pool was priced by an aggregator alone (the chain did not read it), and the token's other eligible pools form a group within ${pct(MAX_POOL_DISAGREEMENT)} of each other (at least ${MIN_AGREEING_POOLS}, more than half of them, at least a quarter of its depth) whose every pool is more than ${pct(MAX_POOL_DISAGREEMENT)} from it: a misread pool, not the market`,
+    dex_price_usd: "set (the deepest pool's)",
+  },
+})
+
 const num = (v) => { if (v == null || v === '') return null; const n = Number(v); return Number.isFinite(n) ? n : null }
 const low = (s) => (typeof s === 'string' ? s.toLowerCase() : null)
+// The depth a pool is weighed by: the counted depth eligiblePools gives it, else the source's figure.
+const depthUsd = (p) => num(p?._depth) ?? num(p?.liquidity?.usd)
+
+/**
+ * The dollar side of a pair holding `token`: the other token's side alone, in dollars, or null when no source says.
+ * The chain's, where it read the pool's balances (onchain-pools.mjs dollarSideUsd); else DexScreener's amounts of each
+ * token (`liquidity.base`, `liquidity.quote`) times the other token's dollar price, which is `priceUsd` when the other
+ * token is the base and `priceUsd / priceNative` when it is the quote.
+ */
+export function dollarSideOf (token, p) {
+  const chain = num(p?._onchain?.dollarSideUsd)
+  if (chain != null) return Math.max(0, chain)
+  const t = low(token)
+  const isBase = low(p?.baseToken?.address) === t, isQuote = !isBase && low(p?.quoteToken?.address) === t
+  const usd = num(p?.priceUsd), nat = num(p?.priceNative)
+  if (isBase) { const q = num(p?.liquidity?.quote); return q != null && q >= 0 && usd > 0 && nat > 0 ? (q * usd) / nat : null }
+  if (isQuote) { const b = num(p?.liquidity?.base); return b != null && b >= 0 && usd > 0 ? b * usd : null }
+  return null
+}
+
+/** A pair's counted depth: its source's figure, at most MAX_DEPTH_PER_DOLLAR_SIDE times its dollar side when that is known. */
+export function countedDepth (token, p) {
+  const total = num(p?.liquidity?.usd)
+  if (total == null) return null
+  const side = dollarSideOf(token, p)
+  return side == null ? total : Math.min(total, side * MAX_DEPTH_PER_DOLLAR_SIDE)
+}
 
 /**
  * The token's USD price in one pair, from either side. DexScreener's priceUsd prices the BASE token and priceNative is
@@ -147,8 +237,9 @@ export function tokenPriceIn (token, p, referenceAssets = null) {
 }
 
 /**
- * The pairs a token's price may be read from: the token is on either side and priced (tokenPriceIn), and the pool holds
- * at least MIN_POOL_LIQUIDITY_USD. Deepest first. Each comes back with its `_price` and `_side`.
+ * The pairs a token's price may be read from: the token is on either side and priced (tokenPriceIn), and the pool's
+ * counted depth (countedDepth: at most twice its dollar side) is at least MIN_POOL_LIQUIDITY_USD. Deepest first, by that
+ * depth. Each comes back with its `_price`, `_side`, `_depth` and `_dollarSide`; `liquidity` stays the source's.
  */
 export function eligiblePools (token, pairs, minLiquidityUsd = MIN_POOL_LIQUIDITY_USD, referenceAssets = null) {
   const out = []
@@ -156,12 +247,12 @@ export function eligiblePools (token, pairs, minLiquidityUsd = MIN_POOL_LIQUIDIT
     // A pair with no depth at all is never eligible. Checked apart from the floor: in JS `null >= 0` is true, so with
     // a floor of 0 (pool life asks for every depth) a pair without `liquidity` got through and the sort below threw on
     // it, skipping that token's pool life (first prod run, 01.12).
-    const depth = num(p?.liquidity?.usd)
+    const depth = countedDepth(token, p)
     if (depth == null || !(depth >= minLiquidityUsd)) continue
     const tp = tokenPriceIn(token, p, referenceAssets)
-    if (tp) out.push({ ...p, _price: tp.price, _side: tp.side })
+    if (tp) out.push({ ...p, _price: tp.price, _side: tp.side, _depth: depth, _dollarSide: dollarSideOf(token, p) })
   }
-  return out.sort((a, b) => num(b.liquidity.usd) - num(a.liquidity.usd))
+  return out.sort((a, b) => b._depth - a._depth)
 }
 
 /** One pair, in the row's words. */
@@ -173,7 +264,9 @@ export function poolSummary (p) {
     quote_symbol: p._side === 'quote' ? (typeof p?.baseToken?.symbol === 'string' ? p.baseToken.symbol : null) : (typeof p?.quoteToken?.symbol === 'string' ? p.quoteToken.symbol : null),
     price_usd: p._price != null ? p._price : num(p.priceUsd),
     side: p._side === 'quote' ? 'quote' : 'base',
-    liquidity_usd: num(p?.liquidity?.usd),
+    // The counted depth (countedDepth), which picks the deepest pool; and the dollar side it is capped by, when known.
+    liquidity_usd: depthUsd(p),
+    dollar_side_usd: num(p?._dollarSide),
     volume_h24_usd: num(p?.volume?.h24),
   }
 }

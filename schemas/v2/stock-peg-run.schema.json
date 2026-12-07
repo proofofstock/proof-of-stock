@@ -52,7 +52,8 @@
         "discovered": { "type": "integer", "minimum": 0, "description": "pools the factories returned that the pool book did not hold" },
         "tokens_read": { "type": "integer", "minimum": 0 },
         "breaker": { "type": ["string", "null"], "description": "set when the run stopped reading the chain after several failed tokens in a row; the later rows stand on the aggregators" },
-        "read_errors": { "type": "integer", "minimum": 0, "description": "tokens whose chain read failed; those rows stand on the aggregators" }
+        "read_errors": { "type": "integer", "minimum": 0, "description": "tokens whose chain read failed; those rows stand on the aggregators" },
+        "oracle_down": { "type": "integer", "minimum": 0, "description": "pools read whose price oracle reverted (Metric pools), so they could not trade at that block; the aggregator's price for each was set aside for that reading. Absent from runs before this was counted" }
       },
       "additionalProperties": false
     },

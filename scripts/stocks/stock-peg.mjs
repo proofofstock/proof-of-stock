@@ -36,7 +36,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { isEntryPoint } from '../lib/invoked-directly.mjs'
 import { validateV2 } from '../../schemas/v2/validate.mjs'
-import { readCoinbase, readRobinhood, readShareQuotes, marketQuoteOf } from '../../evm/core/stocks/registries.mjs'
+import { readCoinbase, readRobinhood, readShareQuotes, marketQuoteOf, midMoved } from '../../evm/core/stocks/registries.mjs'
 import { BASE_DESCRIPTOR } from '../../evm/chains/base/descriptor.mjs'
 import { ROBINHOOD_DESCRIPTOR } from '../../evm/chains/robinhood/descriptor.mjs'
 import { pegReading, DEXSCREENER_PAIR_CAP } from '../../evm/core/stocks/peg.mjs'
@@ -129,6 +129,7 @@ export function timedFetch (fetchImpl, clock = () => performance.now()) {
 // has not moved all weekend. A reference's age must be how long it has been UNCHANGED, so the recorder keeps, per token,
 // the mid it last saw and since when, across runs, in <root>/stock-peg/reference-since.json. A mid seen for the first
 // time is dated from its own quote time: an underestimate the next change corrects, never a fresh-looking held price.
+// A mid has changed when it moved by more than REFERENCE_MOVE_MIN from the mid it was last dated at (midMoved).
 const SINCE_FILE = 'reference-since.json'
 function readSince (dir) { try { return JSON.parse(fs.readFileSync(path.join(dir, SINCE_FILE), 'utf8')) } catch (_) { return {} } }
 function writeSince (dir, state) { const f = path.join(dir, SINCE_FILE); const tmp = f + '.tmp-' + process.pid; fs.writeFileSync(tmp, JSON.stringify(state)); fs.renameSync(tmp, f) }
@@ -136,7 +137,7 @@ export function unchangedSince (state, address, reference, atIso) {
   const mid = reference && typeof reference.price_usd === 'number' ? reference.price_usd : null
   if (mid == null) return reference && reference.updated_at
   const prev = state[address]
-  if (!prev || prev.mid !== mid) state[address] = { mid, since: reference.quoted_at || atIso }
+  if (!prev || midMoved(prev.mid, mid)) state[address] = { mid, since: reference.quoted_at || atIso }
   return state[address].since
 }
 
@@ -202,7 +203,7 @@ export async function runStockPeg ({ chain, root, fetchImpl = fetch, now = () =>
     run.tokens_considered = wanted.length
     // The chain's side of the run. It never throws: a chain it cannot reach leaves every reading to the aggregators.
     chainState = await prepareOnchain({ chain, dir: outDir, tokens: wanted.map((r) => r.address), referenceAssets: C.referenceAssets, fetchImpl, now, env })
-    run.onchain = { rpc: chainState.rpc, error: chainState.error, discovered: chainState.discovered, tokens_read: 0, read_errors: 0, breaker: null }
+    run.onchain = { rpc: chainState.rpc, error: chainState.error, discovered: chainState.discovered, tokens_read: 0, read_errors: 0, breaker: null, oracle_down: 0 }
     let chainFails = 0, lastDexStart = -Infinity
     // Private copies of the aggregators' answers (scripts/stocks/raw-store.mjs): off unless STP_RAW_SNAPSHOTS=1.
     raw = openRawStore({ chain, env, now, log })
@@ -252,7 +253,10 @@ export async function runStockPeg ({ chain, root, fetchImpl = fetch, now = () =>
       // The pool book learns from the aggregators' answer whenever the chain was reached at the start, even after the
       // breaker stopped the reads: the next run starts with the pools this one saw.
       if (chainState.ok) learn(chainState.book, rec.address, pairs, C.referenceAssets, sources.includes('geckoterminal') ? 'geckoterminal' : 'dexscreener', new Date(now()).toISOString())
-      if (chainRead && chainRead.reads.size) { pairs = mergeOnchain(rec.address, pairs, chainRead.reads, C.referenceAssets, ONCHAIN[chain]?.symbols); sources.push('onchain') }
+      // A pool the chain says cannot trade now (a Metric pool whose oracle reverted) is set aside for this reading.
+      if (chainRead && chainRead.down?.size) run.onchain.oracle_down += chainRead.down.size
+      if (chainRead && (chainRead.reads.size || chainRead.down?.size)) pairs = mergeOnchain(rec.address, pairs, chainRead.reads, C.referenceAssets, ONCHAIN[chain]?.symbols, chainRead.down)
+      if (chainRead && chainRead.reads.size) sources.push('onchain')
       const source = sources.length ? sources.join('+') : 'dexscreener'
       const at = now()
       const reading = pegReading(rec.address, rec.reference, pairs, { referenceAssets: C.referenceAssets })

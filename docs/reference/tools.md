@@ -496,7 +496,7 @@ curl -s https://proofofstock.com/mcp -H 'content-type: application/json' \
 |---|---|---|
 | `summary` | string | the lead sentence |
 | `chain` | string | |
-| `generated_at` | string | when the impostor list was written (every 6 hours), not when this answer was |
+| `generated_at` | string | when the impostor list was written (every hour), not when this answer was |
 | `since` | string or null | the argument, as given |
 | `window_days` | integer | `7`: how far back the list reaches |
 | `count` | integer | items matching `since`, before the cut to 50 |
@@ -514,7 +514,7 @@ curl -s https://proofofstock.com/mcp -H 'content-type: application/json' \
 
 ### Limits
 
-50 items per answer. The list is regenerated every 6 hours, so a token deployed since then is not in it yet; check it
+50 items per answer. The list is regenerated every hour, so a token deployed since then is not in it yet; check it
 with [`stock_passport`](#tool-stock_passport), whose `resembles` is computed per request.
 
 ---
@@ -719,7 +719,7 @@ curl -s https://proofofstock.com/mcp -H 'content-type: application/json'   -d '{
 | `day` | string | the UTC day the manifest covers |
 | `sha256` | string | the SHA-256 of that day's manifest file: the hash that is anchored and mirrored |
 | `root` | string | `bitcoin`: which chain is the root, said in the answer rather than left to a reader |
-| `manifest_url` | string | the manifest itself, which names every data file of that day by SHA-256 |
+| `manifest_url` | string | the manifest itself, which names each record file of that day, and a snapshot of the look-alike list, by SHA-256 |
 | `proofs[]` | object[] | one per OpenTimestamps calendar: `file`, `calendar`, `state`, `bitcoin_block` and `bitcoin_merkle_root` when the proof names one, and `url` |
 | `proofs[].state` | string | `bitcoin`: the proof names a block AND we compared its merkle root with what block explorers outside OpenTimestamps report for that height. `bitcoin-claimed`: the proof names a block and nobody has confirmed it yet, so that part is the calendar's word, not ours; the root is given so you can settle it in one request. `pending`: no block yet, which is normal for the newest day. `other-digest`: the proof commits to different bytes than this manifest, which is a fault and should be reported. `unreadable` or `other`: a broken proof file |
 | `mirrors[]` | object[] | one per chain that took the write: `chain`, `chain_id`, `tx`, `status`, `block`, `explorer`, `witnessed_by`, and `from`/`to`, which are the same address |
@@ -850,7 +850,7 @@ curl -s https://proofofstock.com/mcp -H 'content-type: application/json' \
         "base": {
           "registry": { "last_at": "2026-11-23T11:58:00.000Z", "age_s": 120, "state": "ok", "on_time_within_s": 600, "down_after_s": 1800, "records": 415, "minted": 90, "error": null },
           "readings": { "last_at": "2026-11-23T11:20:00.000Z", "age_s": 2400, "state": "late", "on_time_within_s": 1800, "down_after_s": 3600, "tokens": 90, "error": null },
-          "impostors": { "last_at": "2026-11-23T11:00:00.000Z", "age_s": 3600, "state": "ok", "on_time_within_s": 25200, "down_after_s": 46800, "listed": 73 }
+          "impostors": { "last_at": "2026-11-23T11:00:00.000Z", "age_s": 3600, "state": "ok", "on_time_within_s": 7200, "down_after_s": 10800, "listed": 73 }
         }
       }
     }
@@ -875,7 +875,7 @@ None. Any argument is `-32602`.
 | `…state` | string | `ok` within `on_time_within_s`; `late` up to `down_after_s`; `down` after that, or when the part was never read. A registry that is not loaded is `down` whatever its age |
 
 The thresholds follow each part's cadence: the site re-reads the issuer lists every 5 minutes, the recorder writes
-every 15 minutes, and the look-alike list is rebuilt every 6 hours. Late is one missed beat; down is more.
+every 15 minutes, and the look-alike list is rebuilt every hour. Late is one missed beat; down is more.
 
 ### Errors
 
@@ -1043,7 +1043,7 @@ and the fields are described under [`/api/simulate`](./http-api.md#route-simulat
 | `sell_back` | the reverse quote for the tokens just quoted: `usd_back`, `round_trip_cost` |
 | `venues` | on Base: `aerodrome.link` (its swap page with the checked contract filled in) and the line that is not the price (`kyberswap` beside Aerodrome, or `aerodrome` beside KyberSwap; both when none is fit), with `more_than_primary`, `same_route`, `fit` and `unfit` as facts |
 | `simulation` | with a wallet only: `would_succeed`, `would_revert` (with `revert.kind`) or `unknown` (with `reason`), `head_block`, `wallet_state`, `simulated_with` |
-| `context` | `market`, `reference` (held, halted, its age), `notes`, `liquidity` (the passport's pool depth and `thin`), `transfers` (Base: the token's B20 transfer rules, `state`, `reason`, `checked_at`, `age_s`; `null` on Robinhood Chain) |
+| `context` | `market`, `reference` (held, halted, its age), `notes`, `liquidity` (the passport's pool depth and `thin`), `transfers` (Base: the token's B20 transfer rules, `state`, `reason`, `checked_at`, `age_s`; `null` on Robinhood Chain), `token_pause` (Robinhood Chain: the token's own `paused()` read for the answer, `paused` `true`, `false` or `null` when not read, `block`, `checked_at`, `reason`; `null` on Base) |
 | `not_trading_signal`, `disclaimer` | `true`, and "It is not investment advice." |
 
 ### Errors
@@ -1067,7 +1067,9 @@ On Base the token's own **B20 transfer rules** ([passport `transfers`](passport.
 from the site's last reading, before any outside call. A current reading of the chain's pause decides: paused on chain
 is a refusal, `verdict.reason: "transfers_paused"`, with no quote, and a pause the issuer's list still shows after the
 chain has unpaused does not refuse. The issuer's list (`paused`) is the fallback only when the chain gave no current
-answer, and the only source on Robinhood Chain. A venue is checked in the role it plays in the stock token's transfer:
+answer. On Robinhood Chain, which has no B20 rules, the token contract's own `paused()` is read for the answer at a
+pinned head: `true` is the same refusal, `transfers_paused`, with no quote; no answer is `context.token_pause.paused:
+null` and the answer goes on, never read as "not paused"; the issuer's list (`paused`) refuses as before. A venue is checked in the role it plays in the stock token's transfer:
 on an Aerodrome single-pool buy the pool pays the wallet, so the pool (as sender and caller) is checked, and a refused
 pool makes the line `unknown`, `reason: "venue_not_allowed_by_issuer"`; the Aerodrome router pulls the token only on
 the sell-back and the pool receives it there, so a router refused as the caller, or the pool the reverse quote uses refused as the
@@ -1087,7 +1089,8 @@ without the caller's own read, a revert stays `token_rule` or `revert_unattribut
 (stale, failed, disputed between the two RPCs, a policy that does not exist) never refuses: the answer goes on, and
 `context.transfers` says the state and why. When the chain and the issuer's list disagree on the pause,
 `context.transfers.pause_sources_agree` is `false` and the lead says both, the chain first. The wallet is never in the
-lead sentence, and a revert text that carries it is redacted. On Robinhood Chain `context.transfers` is `null`.
+lead sentence, and a revert text that carries it is redacted. On Robinhood Chain `context.transfers` is `null` and
+`context.token_pause` carries the token's own `paused()`.
 
 ### Limits
 
@@ -1132,7 +1135,7 @@ same answer, rule by rule, in the same order.
 | `require_dry_run` | `false` | `simulated_buy` also needs a wallet and a dry run that would succeed (a fit quote is always needed) |
 | `multiplier_not_pending` | `true` | `multiplier_not_pending`: no change of the share multiplier pending; on Base `basis: not_reported` (Coinbase publishes no pending multiplier); `unknown` (`no_source`) where the list carries no multiplier |
 | `pool_not_drained_24h` | `false` | `pool_not_drained_24h`: no `drop`, `drained` or `gone` of the quoted or deepest pool in 24 h; `unknown` where pool life does not track the pool, or the tracked pool is drained or gone already (`pool_down`) |
-| `strict` | `false` | any rule: one that holds only because the issuer publishes nothing to check (`basis: not_reported`: Base halts and pending multipliers) is `unknown` instead, `reason: "no_source"`. `not_applicable` (no B20 on Robinhood Chain) is a fact about the chain and still holds. So on Base `strict` never allows today; on Robinhood Chain it can |
+| `strict` | `false` | any rule: one that holds only because the issuer publishes nothing to check (`basis: not_reported`: Base halts and pending multipliers) is `unknown` instead, `reason: "no_source"`. So on Base `strict` never allows today; on Robinhood Chain every rule rests on a read, so it changes nothing there |
 
 A number field set to `null` turns its rule off (`enforced: false`, `reason: "turned_off"`). Always enforced, never in
 a policy: `issuer_listed`, `not_lookalike`, `trading_not_halted`, `transfers_allow_buyer`.
@@ -1141,8 +1144,8 @@ a policy: `issuer_listed`, `not_lookalike`, `trading_not_halted`, `transfers_all
 
 `structuredContent` is the HTTP answer: `summary` (the lead sentence: the decision, the issuer's symbol for a listed
 token, and the rules that decided it, by name, with their numbers), `decision`, `rules` (each
-`{ rule, ok, value, limit, evidence, basis, reason?, enforced }`, `basis` being `checked`, `not_reported` or
-`not_applicable`), `failed`, `unchecked`, `policy` and `policy_source`,
+`{ rule, ok, value, limit, evidence, basis, reason?, enforced }`, `basis` being `checked` or
+`not_reported`), `failed`, `unchecked`, `policy` and `policy_source`,
 `list_proof`, `use_instead` (for a look-alike, the listed contract), `quote` (the fit quote's source, time, tokens out,
 effective price and minimum received), `simulate_outcome`, `wallet_checked` (the wallet itself is never echoed),
 `disclaimer` and `links`.

@@ -48,6 +48,12 @@
       "replace": "    put(`lone-pool:${c}`, false, lone > 0",
       "expect": "FAIL one deepest pool apart from its token's other pools is an alert that names the token, the dex and the pool",
       "_note": "04.12: one pool, read by an aggregator alone, gave a token false premiums for days and nobody was told."
+    },
+    {
+      "name": "the look-alike list is judged by the old 6-hour timer",
+      "find": "  impostors_age_s: 3 * 3600,",
+      "replace": "  impostors_age_s: 8 * 3600,",
+      "expect": "FAIL a look-alike list from the run before the last (about 2 h) is quiet; one over 3 h old is an alert"
     }
   ]
 }

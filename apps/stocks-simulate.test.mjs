@@ -18,6 +18,9 @@ import { KYBER_ROUTER } from '../packages/proofofstock-guard/examples/agent-buy.
 import { V4_POOL_MANAGERS, WRAPPED_NATIVE, FERMI_SETTLEMENT, v4PoolId, poolEvidence } from './simulate/quote-kyberswap.mjs'
 import { createB20Chain } from './simulate/fake-b20.mjs'
 import { createB20Reader } from './b20-reader.mjs'
+import { assemble as checkAssemble, parseInput as checkParse } from '../evm/core/stocks/check-before-buy.mjs'
+import { ONCHAIN } from '../scripts/stocks/onchain-pools.mjs'
+import { PAUSED_SELECTOR, MAX_QUOTE_LAG_BLOCKS } from './simulate/pool-mid.mjs'
 import { transfersOf, ORDINARY_WALLET, UNISWAP_V4_POOL_MANAGER } from '../evm/core/stocks/b20.mjs'
 
 let passed = 0, failed = 0
@@ -126,7 +129,7 @@ console.log('the quotes are held to what was asked')
   check('decimals unreadable: the quote is unknown, never computed with a default', h.body.quote.result === 'unknown' && h.body.quote.reason === 'decimals_unavailable' && h.body.quote.tokens_out === null)
   const rh = await run(world('robinhood'))
   check('Robinhood Chain: the aggregator names no block, so the quote says null', 'block' in rh.body.quote && rh.body.quote.block === null && !/ at block /.test(rh.body.summary.split('. Dry run')[0]))
-  check('Robinhood Chain: KyberSwap is the primary, and its dollar figures for the token are not taken', rh.body.quote.source === 'kyberswap' && !JSON.stringify(rh.body).includes('999') && rh.body.context.notes.includes('minted_unknown'))
+  check('Robinhood Chain: KyberSwap is the primary, and its dollar figures for the token are not taken', rh.body.quote.source === 'kyberswap' && !JSON.stringify({ ...rh.body, context: { ...rh.body.context, token_pause: null } }).includes('999') && rh.body.context.notes.includes('minted_unknown'))
   check('...its route names every pool it goes through (pool_ids), for the pool rule of check_before_buy', Array.isArray(rh.body.quote.route.pool_ids) && rh.body.quote.route.pool_ids.length > 0 && rh.body.quote.route.pool_ids.every((x) => /^0x[0-9a-f]{40}$/.test(x)), JSON.stringify(rh.body.quote.route))
   // Two splits of two hops each through an intermediate token, one pool used by both: every pool, once, in lowercase.
   const MID = '0x' + '3d'.repeat(20), P1 = '0x' + 'A1'.repeat(20), P2 = '0x' + 'a2'.repeat(20), P3 = '0x' + 'a3'.repeat(20)
@@ -708,6 +711,26 @@ console.log('the issuer\'s B20 rules (docs/b20-transfers-tz.md §4)')
   const listOnly = await b20World({ paused: false, list: ['TRANSFER'] })
   const lr = await run(listOnly.wd, {}, { data: listOnly.data })
   check('unpaused on chain, still paused on the issuer\'s list: the chain decides, quoted, context says open', lr.body.outcome === 'quoted' && lr.body.context.transfers.state === 'open')
+  // The chain reads isPaused(TRANSFER) only. A pause of anything else on the issuer's list (MINT, REDEEM) is a pause the
+  // chain cannot see, so it is refused as it is when the chain gives no answer (outside audit, 06.12).
+  const mintOnly = await b20World({ paused: false, list: ['MINT', 'REDEEM'] })
+  const mr = await run(mintOnly.wd, {}, { data: mintOnly.data })
+  check("unpaused on chain, MINT and REDEEM paused on the issuer's list: refused paused, the chain does not speak for them", mr.body.outcome === 'refused' && mr.body.verdict.reason === 'paused' && JSON.stringify(mr.body.verdict.paused) === '["MINT","REDEEM"]', JSON.stringify(mr.body.verdict))
+  const mixed = await b20World({ paused: false, list: ['TRANSFER', 'MINT'] })
+  const xr = await run(mixed.wd, {}, { data: mixed.data })
+  check("...TRANSFER and MINT on the list, TRANSFER open on chain: refused paused for MINT alone", xr.body.outcome === 'refused' && xr.body.verdict.reason === 'paused' && JSON.stringify(xr.body.verdict.paused) === '["MINT"]', JSON.stringify(xr.body.verdict))
+  for (const strict of [false, true]) {
+    const input = checkParse({ chain: 'base', token: T, usd: 25, ...(strict ? { policy: { strict: true } } : {}) }).input
+    const d = checkAssemble({ input, sim: mr.body, passport: null, current: null, now: clock, links: {} })
+    const sb = d.rules.find((x) => x.rule === 'simulated_buy')
+    check(`...check_before_buy on that answer: deny on simulated_buy (paused), never allow, strict ${strict}`, d.decision === 'deny' && sb.ok === false && sb.reason === 'paused', JSON.stringify([d.decision, sb]))
+  }
+  const chainAndMint = await b20World({ paused: true, list: ['MINT'] })
+  const cmr = await run(chainAndMint.wd, {}, { data: chainAndMint.data })
+  check("...paused on chain and MINT on the list: the chain's reason, transfers_paused, first", cmr.body.outcome === 'refused' && cmr.body.verdict.reason === 'transfers_paused', JSON.stringify(cmr.body.verdict))
+  const lower = await b20World({ paused: false, list: ['transfer'] })
+  const lwr = await run(lower.wd, {}, { data: lower.data })
+  check("...a TRANSFER pause spelled in lower case is still the chain's to decide", lwr.body.outcome === 'quoted')
   const noChain = await b20World({ paused: false, list: ['TRANSFER'], later: 3600e3 })
   const nr = await run(noChain.wd, {}, { data: noChain.data })
   check('no current chain answer: the issuer\'s list is the fallback, refused paused', nr.body.outcome === 'refused' && nr.body.verdict.reason === 'paused' && nr.body.context.transfers.reason === 'stale')
@@ -886,6 +909,83 @@ console.log('the audit of 05.12: no "no route" from a line not read, the list a 
   check('...with a wallet: the dry run of a line that is not the price is not this answer (no_quote)', uw.simulation.result === 'unknown' && uw.simulation.reason === 'no_quote', JSON.stringify(uw.simulation && [uw.simulation.result, uw.simulation.reason]))
   const fb = (await run(world('robinhood'), {}, { data: siteData({ chain: 'robinhood' }) })).body
   check('Robinhood Chain, a sell-back near the input: quoted, the line judged fit, its share said', fb.outcome === 'quoted' && fb.quote.fit === true && fb.quote.sell_back_share > 0.5 && fb.quote.impact_basis === 'not_measured', JSON.stringify([fb.outcome, fb.quote.fit, fb.quote.sell_back_share]))
+}
+
+console.log('Robinhood Chain: the token\'s own paused() and the mid of the route\'s one pool (outside audit, 07.12)')
+{
+  const rhData = () => siteData({ chain: 'robinhood' })
+  // The route's one pool, as Uniswap's factory on Robinhood Chain names it for the pair, and KyberSwap's hop naming the
+  // block of the pool state it quoted from: ten blocks under the head.
+  const NAMED = { factory: ONCHAIN.robinhood.factories[0].address, param: 3000, pool: POOL }
+  // USDG (6 decimals) in, the token (8 decimals) out, USDG the lower address: the mid's price is token base units per
+  // USDG base unit, 10^8 / (usd * 10^6). The quote's $25 buys 0.2495 tokens: an effective $100.20.
+  const isqrt = (n) => { let x = n, y = (x + 1n) / 2n; while (y < x) { x = y; y = (x + n / x) / 2n } return x }
+  const midAt = (usd) => isqrt((10n ** 8n * 1000n * (1n << 192n)) / (BigInt(Math.round(usd * 1000)) * 10n ** 6n))
+  const rhw = (o = {}) => world('robinhood', { tokenPaused: false, rhPool: NAMED, kyberBlock: (wd) => wd.head - 10, slot0: midAt(100.1), ...o })
+  const pausedCalls = (wd) => wd.requests.filter((q) => q.kind === 'rpc' && q.method === 'eth_call' && strip(q.params[0].data).includes(PAUSED_SELECTOR))
+
+  const okW = rhw()
+  const ok = (await run(okW, {}, { data: rhData() })).body
+  check('not paused, the one pool\'s mid read at the quote\'s block: quoted, the impact measured on single_pool_mid', ok.outcome === 'quoted' && ok.quote.impact_basis === 'single_pool_mid' && ok.quote.pool_price_impact > 0 && ok.quote.pool_price_impact < 0.002 && ok.premium.price_impact_basis === 'single_pool_mid', JSON.stringify([ok.outcome, ok.quote.impact_basis, ok.quote.pool_price_impact, ok.premium.price_impact_basis]))
+  check('...and context.token_pause says paused() read false, at a block, from the chain', ok.context.token_pause?.paused === false && Number.isSafeInteger(ok.context.token_pause?.block) && ok.context.token_pause?.source === 'paused()' && ok.context.token_pause?.reason === null)
+  const slot0At = okW.requests.filter((q) => q.kind === 'rpc' && q.method === 'eth_call' && strip(q.params[0].data).includes('3850c7bd'))
+  check('...the slot0 read at the block KyberSwap\'s hop names, not at our head', slot0At.length === 1 && Number(slot0At[0].params[1]) < okW.head && Number(slot0At[0].params[1]) > okW.head - MAX_QUOTE_LAG_BLOCKS, JSON.stringify(slot0At.map((q) => q.params[1])))
+
+  const pw = rhw({ tokenPaused: true })
+  const paused = (await run(pw, {}, { data: rhData() })).body
+  check('paused() true: refused (transfers_paused), no quote, and the aggregator never asked', paused.outcome === 'refused' && paused.verdict.reason === 'transfers_paused' && paused.quote === null && pw.requests.every((q) => q.kind !== 'aggregator'))
+  check('...the lead names paused() and its block, and the context carries the reading', /paused\(\), read from Robinhood Chain at block \d+/.test(paused.summary) && paused.context.token_pause?.paused === true, paused.summary)
+  const pwW = rhw({ tokenPaused: true })
+  const pausedW = (await run(pwW, { wallet: W }, { data: rhData() })).body
+  check('...with a wallet: still refused, and no swap is run', pausedW.outcome === 'refused' && pwW.swapCalls === 0 && !pausedW.simulation)
+
+  const unread = (await run(rhw({ tokenPaused: undefined }), {}, { data: rhData() })).body
+  check('paused() that reverts: the answer goes on, the pause said as unread, never as not paused', unread.outcome === 'quoted' && unread.context.token_pause?.paused === null && unread.context.token_pause?.reason === 'unreadable')
+  const odd = (await run(rhw({ tokenPaused: 2 }), {}, { data: rhData() })).body
+  check('paused() answering a word that is not 0 or 1: unread, not paused', odd.context.token_pause?.paused === null && odd.context.token_pause?.reason === 'unreadable')
+  const down = (await run(rhw({ rpcDown: (m, p) => m === 'eth_call' && strip(p[0].data).includes(PAUSED_SELECTOR) }), {}, { data: rhData() })).body
+  check('paused() not answered at all: unread (rpc_unavailable), and the answer goes on', down.context.token_pause?.paused === null && down.context.token_pause?.reason === 'rpc_unavailable' && down.outcome === 'quoted')
+  const baseW = world('base')
+  await run(baseW)
+  check('Base: paused() is not read (the B20 reader says the pause there)', pausedCalls(baseW).length === 0)
+  check('Robinhood Chain: paused() is read, once, for the answer', pausedCalls(okW).length === 1)
+  const base = (await run(world('base'))).body
+  check('Base: context.token_pause is null', base.context.token_pause === null)
+
+  const notMeasured = async (o, label) => {
+    const b = (await run(rhw(o), {}, { data: rhData() })).body
+    check(`Robinhood Chain, ${label}: no mid, the impact not measured (as before), and the quote still judged on its sell-back`, b.outcome === 'quoted' && b.quote.impact_basis === 'not_measured' && b.quote.pool_price_impact === null && b.premium.price_impact_refused === 'no_mid_at_quote', JSON.stringify([b.outcome, b.quote.impact_basis, b.premium.price_impact_refused]))
+  }
+  await notMeasured({ rhPool: null }, 'a pool no known factory names')
+  await notMeasured({ rhPool: { ...NAMED, pool: POOL2 } }, 'a known factory naming another pool for the pair')
+  await notMeasured({ kyberBlock: null }, 'a hop that names no block')
+  await notMeasured({ kyberBlock: (wd) => wd.head + 50 }, 'a block past our head')
+  // A block further back than MAX_QUOTE_LAG_BLOCKS: its mid only when the pool has not moved since (a quiet pool).
+  let qb = null
+  const farBack = (wd) => (qb = wd.head - MAX_QUOTE_LAG_BLOCKS - 50)
+  await notMeasured({ kyberBlock: farBack, slot0At: (n) => (n === qb ? midAt(100.1) : midAt(100.5)) }, 'a block far behind our head, the pool moved since')
+  const quiet = (await run(rhw({ kyberBlock: farBack }), {}, { data: rhData() })).body
+  check('Robinhood Chain, a block far behind our head, the pool not moved since: measured', quiet.outcome === 'quoted' && quiet.quote.impact_basis === 'single_pool_mid', JSON.stringify([quiet.outcome, quiet.quote.impact_basis]))
+  await notMeasured({ slot0: null }, 'a slot0 that fails')
+  await notMeasured({ kyber: ({ rs }) => ({ status: 200, body: { code: 0, data: { routeSummary: { ...rs, route: [[{ ...rs.route[0][0], swapAmount: String(BigInt(rs.amountIn) / 2n), amountOut: String(BigInt(rs.amountOut) / 2n) }], [{ ...rs.route[0][0], pool: POOL2, swapAmount: String(BigInt(rs.amountIn) - BigInt(rs.amountIn) / 2n), amountOut: String(BigInt(rs.amountOut) - BigInt(rs.amountOut) / 2n) }]] }, routerAddress: KYBER_ROUTER } } }) }, 'a route split over two pools')
+
+  // A route through one Uniswap v4 pool: its key, sent with the hop, held to its id; no hooks; slot0 through the StateView.
+  const SRHL = STABLES.robinhood.address.toLowerCase(), TLL = T.toLowerCase(), Z40 = '0x' + '0'.repeat(40)
+  const [k0, k1] = [SRHL, TLL].sort()
+  const v4Of = (hooks = Z40) => ({ rs, sell }) => {
+    if (sell) return { status: 200, body: { code: 0, data: { routeSummary: rs } } }
+    const id = v4PoolId({ currency0: k0, currency1: k1, fee: 3000, tickSpacing: 60, hooks })
+    const hop = { ...rs.route[0][0], pool: id, exchange: 'uniswap-v4', poolExtra: { tokenIn: SRHL, tokenOut: TLL, fee: 3000, tickSpacing: 60, hookAddress: hooks, manager: V4_POOL_MANAGERS.robinhood, blockNumber: rs.route[0][0].poolExtra.blockNumber } }
+    return { status: 200, body: { code: 0, data: { routeSummary: { ...rs, route: [[hop]] } } } }
+  }
+  const v4w = rhw({ rhPool: null, kyber: v4Of() })
+  const v4b = (await run(v4w, {}, { data: rhData() })).body
+  check('a route through one hookless v4 pool: its mid read through the StateView at the quote\'s block, the impact measured', v4b.outcome === 'quoted' && v4b.quote.impact_basis === 'single_pool_mid' && v4b.quote.pool_price_impact > 0 && v4b.quote.pool_price_impact < 0.002, JSON.stringify([v4b.outcome, v4b.quote.impact_basis, v4b.quote.pool_price_impact]))
+  await notMeasured({ rhPool: null, kyber: v4Of('0x' + '4a'.repeat(20)) }, 'a route through one v4 pool with hooks')
+  const thin = (await run(rhw({ slot0: midAt(90) }), {}, { data: rhData() })).body
+  check('the quote more than pool_thin over the one pool\'s mid: not the price (no_fit_quote, pool_thin)', thin.outcome === 'checked' && thin.quote.reason === 'no_fit_quote' && thin.venues.kyberswap.unfit.includes('pool_thin') && thin.venues.kyberswap.impact_basis === 'single_pool_mid', JSON.stringify([thin.outcome, thin.quote.reason, thin.venues.kyberswap && thin.venues.kyberswap.unfit]))
+  const thinW = (await run(rhw({ slot0: midAt(90) }), { wallet: W }, { data: rhData() })).body
+  check('...with a wallet: the dry run of a quote that is not the price is not this answer (no_quote)', thinW.simulation.result === 'unknown' && thinW.simulation.reason === 'no_quote')
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

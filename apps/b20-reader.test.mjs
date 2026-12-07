@@ -11,7 +11,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { createB20Reader, rpcPairOf, walletPolicy, rolesAt, VENUE_ROUTERS, decodeAggregate3Strict, eventId, LOCKOUT_CYCLES, CYCLE_DEADLINE_MS } from './b20-reader.mjs'
+import { createB20Reader, rpcPairOf, rpcSetOf, thirdRpcOf, thirdRefused, THIRD_RPC, walletPolicy, rolesAt, VENUE_ROUTERS, decodeAggregate3Strict, eventId, LOCKOUT_CYCLES, CYCLE_DEADLINE_MS } from './b20-reader.mjs'
 import { createB20Chain, b20Node } from './simulate/fake-b20.mjs'
 import { transfersOf, ORDINARY_WALLET } from '../evm/core/stocks/b20.mjs'
 import { encodeAggregate3Result } from '../scripts/stocks/onchain-pools.mjs'
@@ -29,7 +29,10 @@ const tok = (n) => '0xb2000000000000000000' + String(n).repeat(20).slice(0, 20)
 const T1 = tok(1), T2 = tok(2), T3 = tok(3), T4 = tok(4), T5 = tok(5)
 const POOL = '0x' + '9c'.repeat(20)
 const A = 'http://rpc-a.test', B = 'http://rpc-b.test'
-const env = { STP_LOGS_RPC_BASE: A, STP_VERIFY_RPC_BASE: B }
+// The pair alone, as every section before the third RPC's own was written; that section sets C.
+const env = { STP_LOGS_RPC_BASE: A, STP_VERIFY_RPC_BASE: B, STP_B20_THIRD_RPC_BASE: 'off' }
+const C = 'https://rpc-c.test/'
+const env3 = { ...env, STP_B20_THIRD_RPC_BASE: C }
 const ECHO = 'ab'.repeat(20) // what the fake's error messages carry, as a provider echoing an address would
 let clock = Date.parse('2026-12-01T15:00:00Z')
 const now = () => clock
@@ -45,11 +48,11 @@ const tokensOf = () => ({
   [T5]: { policies: { ...zero, receiver: '77' }, paused: false },
 })
 const kindsOf = () => ({ 9: { type: 'allow', members: venues }, 4: { type: 'block', members: [KYBER_ROUTER] }, 'unknown:77': true })
-function setup ({ dir = null, records = null } = {}) {
+function setup ({ dir = null, records = null, env: envOf = env } = {}) {
   const chain = createB20Chain({ tokens: tokensOf(), kinds: kindsOf() })
   const node = b20Node(chain, { now })
   const logs = []
-  const reader = createB20Reader({ fetchImpl: node.fetchImpl, env, now, mono, log: (m) => logs.push(m), dir })
+  const reader = createB20Reader({ fetchImpl: node.fetchImpl, env: envOf, now, mono, log: (m) => logs.push(m), dir })
   const recs = records || [T1, T2, T3, T4, T5].map((address, i) => ({ address, symbol: 'S' + (i + 1) + 'c', paused: [] }))
   const cycle = async (step = 150) => { node.head += step; clock += step * 2000; monoT += step * 2000; await reader.refresh(recs, { poolsOf: () => [POOL] }) }
   return { chain, node, reader, logs, records: recs, cycle, events: () => reader.events(0, 10_000).events }
@@ -327,6 +330,88 @@ console.log('the review of the hardening')
   await hw.cycle()
   check('a high-water mark held with no rows left: the next event is seq 9001, never 1', hw.events()[0]?.seq === 9001 && hw.reader.events(0, 0).last === 9001, JSON.stringify(hw.events()[0]))
   fs.rmSync(dir, { recursive: true, force: true })
+}
+
+console.log('a third RPC stands in for one of the pair, and never outvotes')
+{
+  check('the third: built in unless set, https only, `off` keeps the pair, one of the pair is not asked twice',
+    thirdRpcOf({}) === THIRD_RPC && /^https:\/\//.test(THIRD_RPC) && thirdRpcOf({ STP_B20_THIRD_RPC_BASE: 'https://rpc-c.test' }) === C &&
+    thirdRpcOf({ STP_B20_THIRD_RPC_BASE: 'http://rpc-c.test' }) === null && thirdRpcOf({ STP_B20_THIRD_RPC_BASE: 'not a url' }) === null &&
+    JSON.stringify(rpcSetOf(env)) === JSON.stringify([A, B]) && JSON.stringify(rpcSetOf(env3)) === JSON.stringify([A, B, C]) &&
+    JSON.stringify(rpcSetOf({ STP_LOGS_RPC_BASE: C, STP_VERIFY_RPC_BASE: B, STP_B20_THIRD_RPC_BASE: C })) === JSON.stringify([C, B]))
+  // One operator written two ways is one node: a third on the host of one of the pair is left out.
+  check('a third on the host of one of the pair (a slash, capitals, a path, a port) is left out: one node never stands as two',
+    ['https://RPC-C.test', 'https://rpc-c.test/x', 'https://rpc-c.test:8443/'].every((v) => JSON.stringify(rpcSetOf({ STP_LOGS_RPC_BASE: 'https://rpc-c.test', STP_VERIFY_RPC_BASE: B, STP_B20_THIRD_RPC_BASE: v })) === JSON.stringify(['https://rpc-c.test', B])))
+  const said = []
+  createB20Reader({ fetchImpl: async () => { throw new Error('no call') }, env: { ...env, STP_B20_THIRD_RPC_BASE: 'http://key-in-here.test' }, log: (m) => said.push(m) })
+  check('a refused third is said once, by the variable\'s name, never its value', thirdRefused({ STP_B20_THIRD_RPC_BASE: 'http://x.test' }) && !thirdRefused({ STP_B20_THIRD_RPC_BASE: 'off' }) && !thirdRefused({}) &&
+    said.length === 1 && said[0].includes('STP_B20_THIRD_RPC_BASE') && !said[0].includes('key-in-here'), JSON.stringify(said))
+  const callsTo = (s, u) => s.node.requests.filter((q) => q.url === u && q.method === 'eth_call').length
+  // Both of the pair usable: the third is asked its head and nothing else.
+  const p = setup({ env: env3 })
+  await p.cycle()
+  check('both of the pair usable: read from the pair, the third asked its head only, never counted as standing in', block(p.reader, T1).state === 'open' && callsTo(p, A) > 0 && callsTo(p, B) > 0 && callsTo(p, C) === 0 && p.reader.counters.third_stood_in === 0)
+  // One gateway's safe head lags past STALE_S (the blind reader of 04.12): the third takes its place.
+  const st = setup({ env: env3 })
+  await st.cycle()
+  st.node.lags.set(A, 2 * 3600)
+  const beforeA = callsTo(st, A)
+  await st.cycle()
+  check('one of the pair with a stale head: the cycle reads the other and the third, and succeeds from two sources', st.reader.counters.last_error === null && block(st.reader, T1).state === 'open' && st.reader.get(T1).sources === 2 && callsTo(st, A) === beforeA && callsTo(st, C) > 0 && st.reader.counters.third_stood_in === 1, JSON.stringify(st.reader.counters))
+  st.node.lags.delete(A)
+  st.chain.tokens[T1].paused = true
+  st.node.down.add(B)
+  await st.cycle()
+  check('one of the pair down: the third stands in, and a change it agrees on is an event', st.reader.counters.last_error === null && st.events().some((e) => e.token === T1 && e.kind === 'paused') && st.reader.counters.third_stood_in === 2, JSON.stringify(st.reader.counters))
+  check('...two cycles in a row: the streak says so', st.reader.counters.third_streak === 2)
+  st.node.down.delete(B)
+  await st.cycle()
+  check('...and both of the pair back: the streak is 0, the count stays', st.reader.counters.third_streak === 0 && st.reader.counters.third_stood_in === 2 && st.reader.counters.last_error === null, JSON.stringify(st.reader.counters))
+  // Never a tie-breaker: the pair answered and disagrees; the third, which agrees with one of them, is not asked.
+  const g = setup({ env: env3 })
+  await g.cycle()
+  g.node.chains.set(B, createB20Chain({ tokens: { ...tokensOf(), [T1]: { policies: zero, paused: true } }, kinds: kindsOf() }))
+  await g.cycle()
+  check('the pair answered and disagrees on a token: rpc_disagree, the third never asked for a reading to outvote', block(g.reader, T1).reason === 'rpc_disagree' && callsTo(g, C) === 0 && g.reader.counters.third_stood_in === 0 && g.events().length === 0)
+  const f = setup({ env: env3 })
+  f.node.forks.set(A, 'f0')
+  await f.cycle()
+  check('the pair giving one height two hashes: rpc_disagree, whatever the third says', block(f.reader, T1).reason === 'rpc_disagree' && callsTo(f, C) === 0)
+  // The third must agree as the pair would: a third on another chain standing in is a disagreement, never a reading.
+  const x = setup({ env: env3 })
+  x.node.down.add(B)
+  x.node.forks.set(C, 'f1')
+  await x.cycle()
+  check('a third on another chain standing in: hash_mismatch, rpc_disagree, nothing open', x.reader.counters.last_error === 'hash_mismatch' && block(x.reader, T1).state === 'unknown' && x.events().length === 0, JSON.stringify(x.reader.counters))
+  const y = setup({ env: env3 })
+  await y.cycle()
+  y.node.chains.set(C, createB20Chain({ tokens: { ...tokensOf(), [T1]: { policies: zero, paused: true } }, kinds: kindsOf() }))
+  y.node.down.add(B)
+  await y.cycle()
+  check('the third standing in answers a token otherwise: that token rpc_disagree, no event', block(y.reader, T1).reason === 'rpc_disagree' && block(y.reader, T2).reason === 'ordinary_wallet_refused' && y.events().length === 0)
+  // One node never decides, the third included.
+  const o = setup({ env: env3 })
+  o.node.down.add(A); o.node.down.add(B)
+  await o.cycle()
+  check('both of the pair down, the third up: single_source, nothing open', o.reader.counters.last_error === 'rpc_http' && block(o.reader, T1).state === 'unknown' && callsTo(o, C) === 0, JSON.stringify(o.reader.counters))
+  // A pair configured as one RPC stays single_source: the third fills a gap in a cycle, not in the configuration.
+  const one = setup({ env: { STP_LOGS_RPC_BASE: A, STP_VERIFY_RPC_BASE: A, STP_B20_THIRD_RPC_BASE: C } })
+  await one.cycle()
+  check('a pair configured as one RPC: single_source with the third up, nothing read', one.reader.counters.last_error === 'single_source' && block(one.reader, T1).state === 'unknown' && one.node.requests.length === 0, JSON.stringify(one.reader.counters))
+  // The lock-out is the pair's: both below the watermark resets it, with the third up or down.
+  for (const thirdDown of [false, true]) {
+    const k = setup({ env: env3 })
+    await k.cycle()
+    for (const u of [A, B]) k.node.heads.set(u, k.node.head - 100_000)
+    if (thirdDown) k.node.down.add(C)
+    for (let i = 0; i < LOCKOUT_CYCLES; i++) await k.cycle(0)
+    check(`both of the pair below the watermark, the third ${thirdDown ? 'down' : 'up'}: the same loud LOCKOUT`, k.logs.some((m) => /LOCKOUT/.test(m)) && k.reader.counters.third_stood_in === 0)
+  }
+  const im = setup({ env: env3 })
+  await im.cycle()
+  for (const u of [A, B]) im.node.heads.set(u, im.node.head + 9_000_000)
+  for (let i = 0; i < LOCKOUT_CYCLES; i++) await im.cycle()
+  check('both of the pair implausible, the third up: the same loud LOCKOUT, the third never stands in', im.logs.some((m) => /LOCKOUT: every head implausible/.test(m)) && im.reader.counters.third_stood_in === 0 && callsTo(im, C) === 0)
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

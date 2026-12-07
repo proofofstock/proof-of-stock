@@ -99,7 +99,7 @@ import { symbolLabel, nameLabel, UNTRUSTED_TEXT_NOTE } from '../evm/core/stocks/
 import { createExamCache, EXAM_CHIP_HTML } from './stocks-exam.mjs'
 import { boardOf, withBoard, BOARD_LIMIT } from './stocks-board.mjs'
 import { createPassSales, rpcCaller } from './pass-sales.mjs'
-import { passBazaar, openApiOf } from './x402-discovery.mjs'
+import { passBazaar, seriesBazaar, openApiOf } from './x402-discovery.mjs'
 import { createAgentTest, readJsonBody } from './stocks-agent-test.mjs'
 import { createSimulator } from './stocks-simulate.mjs'
 import { createChecker, createCheckRoute, CHECK_PATH, unitsOf as checkUnits } from './stocks-check-before-buy.mjs'
@@ -294,7 +294,7 @@ export function llmsTxt (docs, origin, version, passLine = null) {
     '- A kill switch runs outside this host, as a Cloudflare Worker in the owner\'s own account. Once a minute it compares the list our server decides against with each issuer\'s own list; if our server would call listed something the issuer does not list, it trips, and /verify, /api/*, /mcp, /badge.svg, /tokenlist.json, /denylist.json and /agent-test/* answer 503 until the owner clears it.',
     '- The guard, @proofofstock/guard from 0.3.0, reads the issuer\'s own list beside our answer and pins the Base address prefix: our answer alone can refuse a buy, never make one.',
     `- An agent test result can be checked without us: scripts/agent-test-check.mjs in the repository refetches the receipt from ${origin}/api/agent-test/<id>, checks each frozen issuer list against its hash, replays the draw and grades the answers again.`,
-    `- Once a day a manifest of that day's data files is timestamped into Bitcoin through OpenTimestamps, so a reading cannot be rewritten afterwards: ${origin}/anchors/. The same hash is written on Base and on Robinhood Chain as mirrors, for reach, with Bitcoin as the root: those two chains are sequenced by the issuers we check. The MCP tool \`verify_anchor\` hands over the hash, the state of the Bitcoin proof and each mirror transaction, for a day of your choosing.`,
+    `- Once a day a manifest of that day's record files is timestamped into Bitcoin through OpenTimestamps, so a reading cannot be rewritten after its anchor: ${origin}/anchors/. The same hash is written on Base and on Robinhood Chain as mirrors, for reach, with Bitcoin as the root: those two chains are sequenced by the issuers we check. The MCP tool \`verify_anchor\` hands over the hash, the state of the Bitcoin proof and each mirror transaction, for a day of your choosing.`,
     '- Once a day a public exam asks this service about every token whose right answer comes from the issuers; the reports are committed to the `exam` branch of the public repository, with the hash of the question set.',
     '- An independent check runs on GitHub\'s runners, not on this host, and rehashes each issuer\'s list straight from the issuer. It asks to run every 30 minutes; GitHub\'s scheduler drops most of those, so in practice it lands a handful of times a day. Every run is public: github.com/proofofstock/proof-of-stock/actions.',
     '',
@@ -449,8 +449,9 @@ export function createStocksWeb ({
   const x402 = x402Module
     ? x402Module({ ...x402Opts, fetchImpl, now, log: x402Log })
     : { enabled: false, passActive: () => false, accepts: () => null, purchase: async () => ({ ok: false, error: 'paid passes are not enabled' }) }
-  // The one paid route, as catalogues read it (apps/x402-discovery.mjs): the Bazaar extension in its 402, and /openapi.json.
+  // The paid routes, as catalogues read them (apps/x402-discovery.mjs): the Bazaar extension in their 402, and /openapi.json.
   const PASS_BAZAAR = x402.enabled ? passBazaar(x402) : null
+  const SERIES_BAZAAR = x402.enabled ? seriesBazaar() : null
   const openApi = x402.enabled ? openApiOf({ origin: publicOrigin + publicPath, priceUsd: x402.priceUsd, passMinutes: x402.passMinutes, passRate: x402.passRate, version: appVersion }) : null
   const passLine = x402.enabled
     ? `- [Over the free minute](${publicOrigin + publicPath}/docs/how-to/pay-per-call.md): pay ${x402.priceUsd} USDC on base (x402 v1 or v2) for a ${x402.passMinutes}-minute pass at ${x402.passRate} units a minute; buy one up front at ${publicOrigin + publicPath}/api/pass`
@@ -1016,7 +1017,7 @@ export function createStocksWeb ({
         // (docs/b20-transfers-tz.md §5), for scripts/stocks/health-check.mjs, which keeps its own copy and alerts on each
         // change not told: per token the bound ids, the pause and each answer by account name and scope. The probe wallet
         // is named, never given by its address; no caller's wallet is in them.
-        ...(c === 'base' ? { b20: b20 ? { reader: 'on', durable: b20.durable, cycles: b20.counters.cycles, failed_cycles: b20.counters.failed, last_ok_at: b20.counters.last_ok_at, last_error: b20.counters.last_error, last_event: b20.events(0, 0).last, tokens_count: Object.keys(b20.snapshots() || {}).length } : { reader: 'off', durable: false, cycles: 0, failed_cycles: 0, last_ok_at: null, last_error: null, last_event: 0, tokens_count: 0 } } : {}) }]
+        ...(c === 'base' ? { b20: b20 ? { reader: 'on', durable: b20.durable, cycles: b20.counters.cycles, failed_cycles: b20.counters.failed, third_stood_in: b20.counters.third_stood_in ?? 0, third_streak: b20.counters.third_streak ?? 0, last_ok_at: b20.counters.last_ok_at, last_error: b20.counters.last_error, last_event: b20.events(0, 0).last, tokens_count: Object.keys(b20.snapshots() || {}).length } : { reader: 'off', durable: false, cycles: 0, failed_cycles: 0, third_stood_in: 0, third_streak: 0, last_ok_at: null, last_error: null, last_event: 0, tokens_count: 0 } } : {}) }]
     }))
   }
 
@@ -1281,7 +1282,7 @@ export function createStocksWeb ({
         day: a.day, sha256: a.sha256, root: 'bitcoin', manifest_url: at + a.manifest,
         proofs: a.proofs.map((p) => ({ ...p, url: at + p.file })),
         mirrors: a.mirrors, mirror_mismatch: a.mirror_mismatch, days: anchorDays(dir),
-        how_to_check: ['Fetch the manifest and recompute its SHA-256: it must be the sha256 above.', 'Fetch a .ots proof beside it and run: ots verify manifest-' + a.day + '.json (opentimestamps-client); a proof still pending completes with ots upgrade.', 'Read each mirror transaction on its own chain: the calldata is ASCII and says the day and this hash.', 'The manifest names every data file of that day by SHA-256, so any file you hold can be checked against it.'],
+        how_to_check: ['Fetch the manifest and recompute its SHA-256: it must be the sha256 above.', 'Fetch a .ots proof beside it and run: ots verify manifest-' + a.day + '.json (opentimestamps-client); a proof still pending completes with ots upgrade.', 'Read each mirror transaction on its own chain: the calldata is ASCII and says the day and this hash.', 'The manifest names each record file of that day, and a snapshot of the look-alike list, by SHA-256, so any of them you hold can be checked against it. It covers nothing before its anchor: until then the day is still being written.'],
       }
     },
     listProof: proofOf,
@@ -1477,7 +1478,8 @@ export function createStocksWeb ({
     const key = clientKey(clientIp(req))
     const until = () => x402.passUntil(key)
     const why = `the history series is paid: this request takes ${q.cost} of the ${seriesBudget.perPass} series credits a pass buys`
-    if (await passGate(req, res, { cors, why, spent: () => !seriesBudget.has(key, until(), q.cost) })) return
+    // Its 402 carries the Bazaar description of the call, as /api/pass's does: /openapi.json lists it as paid.
+    if (await passGate(req, res, { cors, why, extensions: SERIES_BAZAAR, spent: () => !seriesBudget.has(key, until(), q.cost) })) return
     if (await limitGate(req, res, { units: SERIES_UNITS, cors })) return
     // Built before the credits are spent: an answer that fails to build costs none of them.
     let body
@@ -1646,8 +1648,11 @@ export function createStocksWeb ({
     }
     if (sub === '/llms.txt') return send(res, 200, llms, 'text/plain; charset=utf-8', { 'cache-control': 'public, max-age=3600', 'access-control-allow-origin': '*' })
     if (sub === '/llms-full.txt') return send(res, 200, llmsFull, 'text/plain; charset=utf-8', { 'cache-control': 'public, max-age=3600', 'access-control-allow-origin': '*' })
-    if (sub === '/docs' || sub === '/docs/' || sub.startsWith('/docs/')) {
-      const rel = sub === '/docs' || sub === '/docs/' ? 'README.md' : sub.slice('/docs/'.length)
+    // /docs without its slash moves to /docs/: the index's links are relative (./how-to/...), and from /docs they would
+    // resolve one level up, to pages that do not exist. The query goes along (?format=md).
+    if (sub === '/docs') { res.writeHead(301, { location: publicPath + '/docs/' + url.search, 'cache-control': 'public, max-age=3600' }); return res.end() }
+    if (sub === '/docs/' || sub.startsWith('/docs/')) {
+      const rel = sub === '/docs/' ? 'README.md' : sub.slice('/docs/'.length)
       if (!docs.has(rel)) return send(res, 404, { error: 'no such page', index: publicOrigin + publicPath + '/docs/' })
       // A browser gets the page; an agent, curl or ?format=md gets the markdown. Varies by Accept, so it is not shared-cached.
       const wantsHtml = rel.endsWith('.md') && url.searchParams.get('format') !== 'md' && /text\/html/.test(String(req.headers.accept || ''))
@@ -1733,7 +1738,9 @@ export function createStocksWeb ({
       // receipt=1: a receipt of this check to keep (evm/core/stocks/receipt.mjs); scripts/receipt-check.mjs checks it later.
       if (url.searchParams.get('receipt') === '1') return send(res, 200, { ...r.body, list_proof: r.body.list_proof ?? proof, receipt: makeReceipt({ body: r.body, proof: r.body.list_proof ?? proof, appVersion, at: now() }) }, undefined, { 'access-control-allow-origin': '*', 'cache-control': 'no-store' })
       const lp = r.body.list_proof ?? proof
-      return send(res, 200, { ...r.body, list_proof: lp }, undefined, { 'access-control-allow-origin': '*', 'cache-control': lp?.stale ? 'no-store' : r.body.listed ? 'public, max-age=300' : 'public, max-age=60' })
+      // A minute for every answer, listed or not (outside audit, 06.12): a shared cache held "listed" for 5 minutes after
+      // the issuer took a token off, on top of the list's own read interval.
+      return send(res, 200, { ...r.body, list_proof: lp }, undefined, { 'access-control-allow-origin': '*', 'cache-control': lp?.stale ? 'no-store' : 'public, max-age=60' })
     }
     // The owner's dashboard. Only nginx's password-protected location sets the gate header (and every other location
     // clears it), so a request that did not pass the password gets the same 404 as any unknown path.
@@ -1750,7 +1757,7 @@ export function createStocksWeb ({
       try { names = dir ? fs.readdirSync(dir).filter((n) => ANCHOR_FILE_RE.test(n)).sort().reverse() : [] } catch (_) { names = [] }
       // Only a manifest names a day here: a mirror file is listed beside the day it belongs to, never read as one.
       const days = [...new Set(names.filter((n) => /^manifest-\d{4}-\d{2}-\d{2}\.json$/.test(n)).map((n) => n.slice(9, 19)))]
-      return send(res, 200, { note: 'Daily manifests of the SHA-256 of every data file, each anchored in Bitcoin through OpenTimestamps. Each proof is completed in place once Bitcoin confirms it (by the next daily run). To check one: download the manifest and a .ots proof, then run ots verify (opentimestamps-client); ots upgrade completes a proof that is still pending. Bitcoin is the root; `mirror` is the same hash written on Base and Robinhood Chain for reach, and the MCP tool verify_anchor hands all of it over in one answer.', days: days.map((d) => ({ day: d, manifest: `anchors/manifest-${d}.json`, proofs: names.filter((n) => n.startsWith(`manifest-${d}.json.`)).map((n) => `anchors/${n}`), mirror: names.includes(`mirror-${d}.json`) ? `anchors/mirror-${d}.json` : null, btc_check: names.includes(`btc-check-${d}.json`) ? `anchors/btc-check-${d}.json` : null })) }, undefined, { 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=300' })
+      return send(res, 200, { note: 'Daily manifests of the SHA-256 of each record file of the day, each anchored in Bitcoin through OpenTimestamps. Each proof is completed in place once Bitcoin confirms it (by the next daily run). To check one: download the manifest and a .ots proof, then run ots verify (opentimestamps-client); ots upgrade completes a proof that is still pending. Bitcoin is the root; `mirror` is the same hash written on Base and Robinhood Chain for reach, and the MCP tool verify_anchor hands all of it over in one answer.', days: days.map((d) => ({ day: d, manifest: `anchors/manifest-${d}.json`, proofs: names.filter((n) => n.startsWith(`manifest-${d}.json.`)).map((n) => `anchors/${n}`), mirror: names.includes(`mirror-${d}.json`) ? `anchors/mirror-${d}.json` : null, btc_check: names.includes(`btc-check-${d}.json`) ? `anchors/btc-check-${d}.json` : null })) }, undefined, { 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=300' })
     }
     if (sub.startsWith('/anchors/')) {
       const name = sub.slice('/anchors/'.length)

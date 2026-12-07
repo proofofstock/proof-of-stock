@@ -22,7 +22,7 @@ const check = (label, cond, detail) => {
 const NOW = Date.parse('2026-12-01T15:00:02Z')
 const A = '0xb2000000000000000000001e800a7f5189430cd0', W = '0x' + '11'.repeat(20), POOL = '0x' + 'c0'.repeat(20)
 const USDC = { symbol: 'USDC', address: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913', decimals: 6 }
-const LP = { issuer: 'coinbase', addresses_sha256: 'ab'.repeat(32) }
+const LP = { issuer: 'coinbase', addresses_sha256: 'ab'.repeat(32), stale: false }
 const listed = { listed: true, chain: 'base', address: A, issuer: 'coinbase', symbol: 'TSLAc', impostor: null, registries_checked: ['coinbase:base'] }
 const passport = { address: A, list_proof: LP, issuer: { symbol: 'TSLAc', minted: true, paused: [], multiplier: 1, multiplier_pending: null },
   reference: { kind: 'nav_total_return', price_usd: 100, updated_at: '2026-12-01T14:59:22Z', age_s: 40, halted: false },

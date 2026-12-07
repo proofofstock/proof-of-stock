@@ -20,7 +20,7 @@ const proof = { issuer: 'coinbase', addresses_sha256: 'a'.repeat(64), reproduce:
 const res = (status, body) => ({ status, json: async () => body })
 const tok = (address, symbol, name) => ({ id: 'base_' + address, type: 'token', attributes: { address, symbol, name } })
 const pool = (base, quote, reserve) => ({ attributes: { reserve_in_usd: String(reserve) }, relationships: { base_token: { data: { id: 'base_' + base } }, quote_token: { data: { id: 'base_' + quote } } } })
-const answer = (a) => a === REAL ? { address: REAL, listed: true, symbol: 'CRCLc', registries_checked: ['coinbase:base'], registry_age_s: 60 }
+const answer = (a) => a === REAL ? { address: REAL, listed: true, issuer: 'coinbase', symbol: 'CRCLc', registries_checked: ['coinbase:base'], registry_age_s: 60 }
   : a === FAKE1 || a === FAKE2 ? { address: a, listed: false, registries_checked: ['coinbase:base'], impostor: { kinds: ['registry_symbol'], imitates_symbol: 'CRCLc', listed_address: REAL } }
     : { address: a, listed: false, registries_checked: ['coinbase:base'] }
 

@@ -227,18 +227,19 @@ timer writes from our own dataset, falling back to the impostor list. The server
 <a id="field-reference"></a>
 ## `reference`
 
-The issuer's price for one token. Taken from the latest reading when one falls in the window, else from the registry record.
+The issuer's price for one token: the fresher of the latest reading's (when one falls in the window) and the registry record's as read when you ask, of one kind ([how](../explanation/methodology.md#the-references-age)); with no reading in the window, the registry record's.
 
 | Field | Type | Unit | Null means | Example |
 |---|---|---|---|---|
 | `kind` | string | | never null. See [reference kinds](#reference-kinds) | `"nav_total_return"` |
 | `price_usd` | number or null | USD per token | the issuer publishes no price for this token (`no_reference` note) | `180` |
-| `updated_at` | string or null | ISO time | the issuer gave no time | `"2026-11-10T14:40:00Z"` |
-| `age_s` | integer or null | seconds, `generated_at` minus `updated_at`, at least 0 | unknown: no `updated_at` and no recorded age, or a Robinhood token with no reading in the window | `1200` |
+| `updated_at` | string or null | ISO time; for a Robinhood quote from the list whose mid moved since the reading, the time the recorder asked for the reading's quote (the mid moved after it) | the issuer gave no time | `"2026-11-10T14:40:00Z"` |
+| `age_s` | integer or null | seconds, `generated_at` minus `updated_at`, at least 0 | unknown: no `updated_at` and no recorded age, or a Robinhood quote from the registry with no mid of a reading to date it from | `1200` |
 | `halted` | boolean or null | | the issuer does not say (always null for Coinbase) | `false` |
 | `bid` | number or null | USD per token | no two-sided quote (always null for Coinbase) | `180.00` |
 | `ask` | number or null | USD per token | as `bid` | `180.10` |
 | <a id="field-spread"></a>`spread` | number or null | fraction, `(ask - bid) / mid` | no bid/ask (Coinbase) | `0.000555` |
+| `read_from` | string | `reading` or `issuer_list` | never null; absent from passports before 07.12 | `"reading"` |
 
 `age_s` is measured at `generated_at`, not at the reading. A recorder that stopped would otherwise leave an old
 reference looking fresh.
@@ -249,7 +250,7 @@ reference looking fresh.
 | `kind` | Chain | What it is |
 |---|---|---|
 | `nav_total_return` | `base` | Coinbase's `nav_price` from `https://api.coinbase.com/v1/tokenized-stocks`: a Chainlink total-return NAV per token, with the corporate-action multiplier already in it. `updated_at` is Coinbase's `nav_price_updated_at`. |
-| `token_bid_ask_mid` | `robinhood` | The mid of Robinhood's **token** bid and ask from `https://api.robinhood.com/rhj/prices`: `(tokenBid + tokenAsk) / 2`. `tokenBid` and `tokenAsk` are the share's quote times `currentMultiplier`, so per token. With multiplier 1 the mid equals the share's mid. If Robinhood stops sending them, the code scales the documented share `bid` / `ask` by `currentMultiplier` itself. `updated_at` is when the quote last changed, tracked by the recorder across runs; Robinhood's `generatedAt` is only when its server answered. |
+| `token_bid_ask_mid` | `robinhood` | The mid of Robinhood's **token** bid and ask from `https://api.robinhood.com/rhj/prices`: `(tokenBid + tokenAsk) / 2`. `tokenBid` and `tokenAsk` are the share's quote times `currentMultiplier`, so per token. With multiplier 1 the mid equals the share's mid. If Robinhood stops sending them, the code scales the documented share `bid` / `ask` by `currentMultiplier` itself. `updated_at` is when the quote last changed, tracked by the recorder across runs: a change is a move of the mid by more than one basis point from the mid it last changed to, so a move in the last digits does not make a held quote look fresh. Robinhood's `generatedAt` is only when its server answered, and its prices answer has no session flag. |
 
 **`latest.market_quote`: a market quote, never a reference.** Coinbase publishes `nav_price` for a few of its minted
 tokens only. Where it gives none, the reading carries, beside it, Robinhood's quote for the **same share** (matched by
@@ -299,6 +300,11 @@ premium = dex_price_usd / reference.price_usd - 1
 applied. `premium > 0` means the on-chain price is above the issuer's reference. A stale reference is not a refusal:
 the premium is computed against it, and its age is in `reference.age_s` and in the notes.
 
+`latest.premium` is the reading's own, against the reference the recorder read with it. The passport's `reference` is
+the fresher of that one and the issuer's list as read when you ask (`reference.read_from`: `reading` or
+`issuer_list`), so with `read_from: "issuer_list"` the equation above holds for the reading's reference, not the one
+shown. `simulate_buy` and `check_before_buy` measure their premium against the one shown.
+
 This is the premium at the pool's mid price, whatever the size. What a given amount would actually pay, its
 `effective_premium` over the same reference and the price impact of that size, is
 [`simulate_buy`](./tools.md#tool-simulate_buy) (or [`/api/simulate`](./http-api.md#route-simulate)).
@@ -308,6 +314,7 @@ This is the premium at the pool's mid price, whatever the size. What a given amo
 
 A null premium always carries exactly one reason. They are decided in this order; the first that applies wins.
 
+<!-- generated from the code by scripts/docs/doc-tables.mjs: peg-refusals. Edit the code, then run it with --write. -->
 | Value | When | `dex_price_usd` |
 |---|---|---|
 | `no_reference` | the issuer's `price_usd` is missing or not above 0 | set if a pool was eligible |
@@ -315,9 +322,10 @@ A null premium always carries exactly one reason. They are decided in this order
 | `no_pairs` | no source listed a pair | `null` |
 | `no_eligible_pool` | pairs exist, none is [eligible](#field-pools) | `null` |
 | `sources_disagree` | the chain and DexScreener or GeckoTerminal both priced the deepest eligible pool, and their prices for the token differ by more than 2% | set (the chain's) |
-| `pools_disagree` | decided last. The deepest eligible pool was priced by an aggregator alone (the chain did not read it), and the token's other eligible pools form a group within 2% of each other (at least two, more than half of them, at least a quarter of its depth) whose every pool is more than 2% from it: a misread pool, not the market | set (the deepest pool's) |
-| `implausible_vs_reference` | the deepest pool's price is more than 4x or under 1/4 of the issuer's price: the pool is not this token's | set |
 | `reference_spread_wide` | the issuer's `spread` is above `0.01` (1%) or below 0 (crossed) | set |
+| `implausible_vs_reference` | the deepest pool's price is more than 4x or under 1/4 of the issuer's price: the pool is not this token's | set |
+| `pools_disagree` | decided last. The deepest eligible pool was priced by an aggregator alone (the chain did not read it), and the token's other eligible pools form a group within 2% of each other (at least 2, more than half of them, at least a quarter of its depth) whose every pool is more than 2% from it: a misread pool, not the market | set (the deepest pool's) |
+<!-- end of generated: peg-refusals -->
 
 <a id="field-premium_at_reference_time"></a>
 ### `premium_at_reference_time`
@@ -361,8 +369,10 @@ quote: what a given trade would cost depends on the pool's shape and the trade's
 `deepest_pool_life` is the life of the deepest pool (the one the price is read from, or else the deepest the recorder
 tracks): `pool`, `dex_id`, `state` (`alive`, `drained`, `gone`), `born_at` and `born_source` (`observed`, or
 `already_live` when it was already deep when tracking began: not a deploy time), `peak_usd` and `peak_at`, `last_usd`
-and `last_at`, and `last_event` (`{ event, at }` or null). A pool whose `peak_usd` is many times `last_usd` has been
-emptied before; a `born_at` of yesterday means a new pool.
+and `last_at`, `last_event` (`{ event, at }` or null), and `pending_fall` (`{ kind, since }` or null): a `drop` or a
+`drained` the recorder has seen and is still holding before it writes the event (every reading for two hours, six for
+a pool that came back from one lately). A pool whose `peak_usd` is many times `last_usd` has been emptied before; a
+`born_at` of yesterday means a new pool.
 
 Why 50,000 USD: in a constant-product pool a trade of `x` moves the price by about `2x / depth`, so in a pool of 50,000
 USD a trade of 2,500 USD moves it by about 10%. `thin` is a fact about the pool, not advice.
@@ -467,7 +477,8 @@ Each entry of `top`:
 | `quote_symbol` | string or null | | the source gave none. The OTHER token of the pair, whichever side it is on | `"USDC"` |
 | `price_usd` | number or null | USD per token | the pool cannot price the token | `180.45` |
 | `side` | string | | may be absent on older readings. `base` or `quote`: which side our token is; `quote` is priced by inversion | `"base"` |
-| `liquidity_usd` | number or null | USD | the source gave none | `2000000` |
+| `liquidity_usd` | number or null | USD: both sides, counted no deeper than twice `dollar_side_usd` when that is known ([why](../explanation/methodology.md#which-pools-count-and-why)) | the source gave none | `2000000` |
+| `dollar_side_usd` | number or null | USD: the stablecoin or WETH side alone | no source said what that side holds (GeckoTerminal); absent on readings before 07.12 | `1000000` |
 | `volume_h24_usd` | number or null | USD | the source gave none | `500000` |
 
 <a id="field-series"></a>
@@ -534,6 +545,7 @@ Every gap in the answer is a code here. Codes appear in the order below, each at
 | `multiplier_change_pending` | `multiplier_pending` is not null and differs from `multiplier` |
 | `transfers_restricted` | Base: `latest.transfers.state` is `restricted` |
 | `transfers_paused` | Base: `latest.transfers.state` is `paused` |
+| `pool_inactive` | the deepest pool (`latest.dex_pool`) has had the same price at every reading for at least an hour, and its 24 h volume is under $1,000 or unknown. Such a pool is not trading: its premium is real chain state, but it moves only with the issuer's reference, so it says little about a market. The premium is kept. No `premium_above` signal is given for a rise where the pool's price stood still at both readings |
 
 At most one of `no_reference`, `reference_held_market_open` and `reference_held_market_closed` appears.
 
@@ -570,7 +582,7 @@ kinds.
 | `same_deployer_impostors` | integer or null | the deployer is not known yet | `3`: three other listed impostors come from the same deployer |
 
 Non-null only when the token is not listed and its address is on the chain's impostor list (`impostors.json`, written
-every 6 hours). That list holds only the strong kinds, `registry_symbol`, `issuer_name_suffix` and `registry_name`. So a token can have
+every hour). That list holds only the strong kinds, `registry_symbol`, `issuer_name_suffix` and `registry_name`. So a token can have
 a `resembles` of kind `ticker` and `impostor_listing: null`, and a token first seen after the last list run has
 `impostor_listing: null` while `resembles` already names it.
 

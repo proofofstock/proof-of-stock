@@ -79,7 +79,10 @@ jobs:
         with:
           node-version: 22
       - run: npm ci --no-audit --no-fund
+      # GitHub's Ubuntu image carries Google Chrome, so the Demo Agent's browser test runs here too, never skips.
       - run: npm test
+        env:
+          POS_BROWSER_TEST: required
   locks:
     runs-on: ubuntu-latest
     timeout-minutes: 20

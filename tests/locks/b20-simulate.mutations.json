@@ -1,5 +1,5 @@
 {
-  "_finding": "simulate_buy and the B20 rules after the stress reviews (docs/b20-transfers-tz.md §4): the chain's pause decides on Base; every actor that moves the stock token is checked in its role, from the current reading or read at the head, else the line is venue_unchecked; a confirmed denial holds through an unrelated failure; the wallet read stands on its own; a wallet refused gets would_revert without a swap, one refused as sender no sell-back; the pause disagreement is said; the wallet is in no sentence and redacted from revert text.",
+  "_finding": "simulate_buy and the B20 rules after the stress reviews (docs/b20-transfers-tz.md §4): the chain's TRANSFER pause decides on Base, and any other feature the issuer's list pauses (MINT, REDEEM) stays a pause the chain cannot lift; every actor that moves the stock token is checked in its role, from the current reading or read at the head, else the line is venue_unchecked; a confirmed denial holds through an unrelated failure; the wallet read stands on its own; a wallet refused gets would_revert without a swap, one refused as sender no sell-back; the pause disagreement is said; the wallet is in no sentence and redacted from revert text.",
   "target": "apps/stocks-simulate.mjs",
   "runner": [
     "node",
@@ -14,15 +14,33 @@
     },
     {
       "name": "the issuer's list overrides the chain",
-      "find": "    const pauseFrom = chainPause === null ? current : { paused: [] }",
-      "replace": "    const pauseFrom = current",
+      "find": "    const pauseFrom = chainPause === null ? current\n",
+      "replace": "    const pauseFrom = chainPause === null || true ? current\n",
       "expect": "FAIL unpaused on chain, still paused on the issuer"
     },
     {
       "name": "the issuer's list is never the fallback",
-      "find": "    const pauseFrom = chainPause === null ? current : { paused: [] }",
-      "replace": "    const pauseFrom = { paused: [] }",
+      "find": "    const pauseFrom = chainPause === null ? current\n",
+      "replace": "    const pauseFrom = false ? current\n",
       "expect": "FAIL no current chain answer: the issuer"
+    },
+    {
+      "name": "the chain lifts every feature the issuer's list pauses",
+      "find": "listPaused.filter((f) => String(f).toUpperCase() !== 'TRANSFER')",
+      "replace": "[]",
+      "expect": "FAIL unpaused on chain, MINT and REDEEM paused on the issuer's list"
+    },
+    {
+      "name": "the chain lifts a TRANSFER pause only in upper case",
+      "find": "String(f).toUpperCase() !== 'TRANSFER'",
+      "replace": "String(f) !== 'TRANSFER'",
+      "expect": "FAIL ...a TRANSFER pause spelled in lower case"
+    },
+    {
+      "name": "a pause on chain is told as the list's other pauses",
+      "find": "      : chainPause === true ? { ...(current || {}), paused: [] }\n",
+      "replace": "",
+      "expect": "FAIL ...paused on chain and MINT on the list: the chain's reason"
     },
     {
       "name": "a refused KyberSwap router is asked anyway",

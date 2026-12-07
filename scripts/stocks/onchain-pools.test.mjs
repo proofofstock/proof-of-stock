@@ -11,6 +11,7 @@ import {
   MULTICALL3, ONCHAIN, SEL, encodeAggregate3, decodeAggregate3Calldata, encodeAggregate3Result, decodeAggregate3Result,
   priceFromSqrt, decodePool, mergeOnchain, learn, readBook, writeBook, BOOK_FILE, BOOK_MAX_PER_TOKEN, prepareOnchain,
   readTokenOnchain, evidenceOf, rpcUrlOf, saveOnchain, pinBlock, multicall, call, PIN_BEHIND, NOT_YET_TRIES,
+  poolCalls, USED_CALLS,
 } from './onchain-pools.mjs'
 import { fakeChain, sqrtX96For } from './test-fake-chain.mjs'
 import { eligiblePools, pegReading } from '../../evm/core/stocks/peg.mjs'
@@ -26,6 +27,7 @@ const check = (label, cond, detail) => {
 }
 const near = (a, b, tol = 1e-9) => Number.isFinite(a) && Math.abs(a / b - 1) < tol
 const w = (n) => BigInt(n).toString(16).padStart(64, '0')
+const strip0 = (h) => h.replace(/^0x/, '')
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'onchain-pools-'))
 
 const USDC = '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913', WETH = '0x4200000000000000000000000000000000000006'
@@ -60,6 +62,7 @@ console.log('prices from the pool')
   const a = decodePool({ pool: P1, token: LOW, other: USDC, kind: 'own' }, { token0: addr(LOW), token1: addr(USDC), slot0: slot(sqrtX96For(250, 18, 6)), balT: bal(10n ** 20n), balO: bal(5000n * 10n ** 6n) }, ctx)
   check('token0 is ours: the price is token1 per token0', a.decoder === 'v3_slot0' && near(a.priceUsd, 250), JSON.stringify(a))
   check('liquidity is both balances in dollars, the token at the issuer price', near(a.liquidityUsd, 100 * 250 + 5000))
+  check('...and the dollar side alone is the stablecoin balance', near(a.dollarSideUsd, 5000), String(a.dollarSideUsd))
   // Base, 12.11: a pool whose slot0 said ~1e40 dollars a token held dust of it. At its own price that dust was "1e37
   // dollars" and outranked every real pool; at the issuer's price it is what it is.
   const absurd = decodePool({ pool: P1, token: LOW, other: USDC, kind: 'own' }, { token0: addr(LOW), token1: addr(USDC), slot0: slot(sqrtX96For(1e40, 18, 6)), balT: bal(10n ** 15n), balO: bal(3n * 10n ** 6n) }, ctx)
@@ -77,9 +80,11 @@ console.log('prices from the pool')
   const res2 = { success: true, data: '0x' + w(10n ** 20n) + w(25_000n * 10n ** 6n) + w(1) }
   const v2 = decodePool({ pool: P1, token: LOW, other: USDC, kind: 'own' }, { token0: addr(LOW), token1: addr(USDC), slot0: { success: false, data: '0x' }, reserves: res2, stable: { success: false, data: '0x' } }, ctx)
   check('a constant-product pool is priced from its reserves', v2.decoder === 'v2_reserves' && near(v2.priceUsd, 250) && near(v2.liquidityUsd, 50_000), JSON.stringify(v2))
+  check('...and its dollar side is its stablecoin reserve', near(v2.dollarSideUsd, 25_000), String(v2.dollarSideUsd))
   check('a stable-curve pool is not read as constant product', decodePool({ pool: P1, token: LOW, other: USDC, kind: 'own' }, { token0: addr(LOW), token1: addr(USDC), reserves: res2, stable: { success: true, data: '0x' + w(1) } }, ctx).decoder === 'none')
   const v4 = decodePool({ pool: V4ID, token: HIGH, other: USDC, kind: 'v4' }, { v4: slot(sqrtX96For(1 / 400, 6, 18)) }, ctx)
   check('a v4 pool is oriented by sorted address, and has a price but no liquidity', v4.decoder === 'v4_stateview' && near(v4.priceUsd, 400) && v4.liquidityUsd === null && v4.token0 === USDC)
+  check('...nor a dollar side', v4.dollarSideUsd === null)
 }
 
 console.log('the chain wins over the aggregator')
@@ -171,6 +176,101 @@ console.log('one run against a chain')
   const down = await prepareOnchain({ chain: 'base', dir, tokens: [LOW], referenceAssets: REFS, fetchImpl, now: () => Date.now(), env: {} })
   check('a chain that cannot be reached at the start is not used, and says why', down.ok === false && /503/.test(down.error))
   check('a token with nothing in the book is not read at all', (await readTokenOnchain({ ...st, book: { pools: {} } }, fetchImpl, HIGH)) === null)
+}
+
+console.log('a Metric pool: an oracle\'s sell and buy price')
+{
+  const MP = '0x' + 'd3'.repeat(20), MW = '0x' + 'd4'.repeat(20), FACT = '0x' + 'f0'.repeat(20)
+  const X = 2n ** 64n
+  const fx = (p) => BigInt(Math.round(p * 1e6)) * X / 1_000_000n
+  const word = (n) => BigInt.asUintN(256, BigInt(n)).toString(16).padStart(64, '0')
+  const a32 = (a) => a.slice(2).padStart(64, '0')
+  // The layout read on Robinhood Chain on 06.12, with synthetic values: the factory, our token, the other, 1, the
+  // decimal scale, then words this decoder does not read.
+  const immutables = (token, other, { flag = 1n, scale = 10n ** 12n } = {}) => ({ success: true, data: '0x' + a32(FACT) + a32(token) + a32(other) + word(flag) + word(scale) + word(7) + word(10n ** 18n) })
+  const bidAsk = (sell, buy) => ({ success: true, data: '0x' + word(fx(sell)) + word(fx(buy)) })
+  const bal = (n) => ({ success: true, data: '0x' + word(n) })
+  const fail = { success: false, data: '0x' }
+  const dec = new Map([[LOW, 18], [USDC, 6], [WETH, 18]])
+  const ctx = { decimals: dec, usdOf: (a) => (a === USDC ? 1 : a === WETH ? 3000 : null), tokenUsd: 250 }
+  const e = { pool: MP, token: LOW, other: USDC, kind: 'own' }
+  const res = { token0: fail, token1: fail, slot0: fail, reserves: fail, stable: fail, immutables: immutables(LOW, USDC), bidAsk: bidAsk(249.5, 250.5), balT: bal(100n * 10n ** 18n), balO: bal(5000n * 10n ** 6n) }
+  const m = decodePool(e, res, ctx)
+  check('the price is the middle of its sell and buy price, in the other token, in dollars', m.decoder === 'metric_oracle' && near(m.priceUsd, 250, 1e-6) && m.token0 === LOW && m.token1 === USDC, JSON.stringify(m))
+  check('its liquidity is both balances, the token at the issuer\'s price', near(m.liquidityUsd, 100 * 250 + 5000, 1e-9), String(m.liquidityUsd))
+  check('...and its dollar side the asset balance alone', near(m.dollarSideUsd, 5000, 1e-9), String(m.dollarSideUsd))
+  const cheap = decodePool(e, res, { ...ctx, tokenUsd: 100 })
+  check('...never at the pool\'s own price: a pool does not set its own depth', near(cheap.priceUsd, 250, 1e-6) && near(cheap.liquidityUsd, 100 * 100 + 5000, 1e-9), String(cheap.liquidityUsd))
+  const mw = decodePool({ ...e, pool: MW, other: WETH }, { ...res, immutables: immutables(LOW, WETH, { scale: 1n }), bidAsk: bidAsk(0.08, 0.0802), balO: bal(10n ** 18n) }, ctx)
+  check('against WETH: the decimal scale is 1, and the dollar leg is the ETH price', mw.decoder === 'metric_oracle' && near(mw.priceUsd, 0.0801 * 3000, 1e-6), JSON.stringify(mw))
+  const down = decodePool(e, { ...res, bidAsk: fail }, ctx)
+  check('its oracle failed (the prices revert): known as Metric, no price, so it is not given up on for hours', down.decoder === 'metric_oracle' && down.priceUsd === null, JSON.stringify(down))
+  check('...and it says the pool cannot trade at that block', down.down === true)
+  check('a sell price over the buy price is no price', decodePool(e, { ...res, bidAsk: bidAsk(251, 250) }, ctx).priceUsd === null)
+  check('...but a prices call that answered is no proof the oracle failed: not down', !decodePool(e, { ...res, bidAsk: bidAsk(251, 250) }, ctx).down && !decodePool(e, { ...res, bidAsk: bidAsk(0, 250) }, ctx).down)
+  check('a pool whose layout is not Metric\'s is never down, whatever its prices call did', !(decodePool(e, { ...res, immutables: immutables(HIGH, USDC), bidAsk: fail }, ctx) || {}).down)
+  check('a zero sell price is no price', decodePool(e, { ...res, bidAsk: bidAsk(0, 250) }, ctx).priceUsd === null)
+  check('a pool naming another token is not read as ours', decodePool(e, { ...res, immutables: immutables(HIGH, USDC) }, ctx).decoder === 'none')
+  check('...nor the two the other way round (an orientation never checked is never guessed)', decodePool(e, { ...res, immutables: immutables(USDC, LOW) }, ctx).decoder === 'none')
+  check('a third word other than 1 is another layout: not decoded', decodePool(e, { ...res, immutables: immutables(LOW, USDC, { flag: 0n }) }, ctx).decoder === 'none')
+  check('a decimal scale that does not match the two tokens: not decoded', decodePool(e, { ...res, immutables: immutables(LOW, USDC, { scale: 10n ** 6n }) }, ctx).decoder === 'none')
+  check('a short answer is not decoded', decodePool(e, { ...res, immutables: { success: true, data: '0x' + a32(FACT) + a32(LOW) + a32(USDC) } }, ctx).decoder === 'none')
+  // A pool that answers token0/token1 and slot0 is still a v3 pool when its getImmutables does not fit.
+  const v3 = decodePool(e, { ...res, token0: { success: true, data: '0x' + a32(LOW) }, token1: { success: true, data: '0x' + a32(USDC) }, slot0: { success: true, data: '0x' + word(sqrtX96For(250, 18, 6)) + word(0) }, immutables: fail }, ctx)
+  check('a pool without that layout is read as before', v3.decoder === 'v3_slot0' && near(v3.priceUsd, 250))
+  const known = decodePool({ ...e, decoder: 'metric_oracle' }, { ...res, token0: { success: true, data: '0x' + a32(LOW) }, token1: { success: true, data: '0x' + a32(USDC) }, slot0: { success: true, data: '0x' + word(sqrtX96For(400, 18, 6)) + word(0) }, immutables: immutables(HIGH, USDC) }, ctx)
+  check('a pool known as Metric is read only as Metric: a changed layout is not decoded, never taken as v3', known.decoder === 'none', JSON.stringify(known))
+  const ks = poolCalls({ ...e, decoder: 'metric_oracle' }, ONCHAIN.robinhood).map((x) => x.k)
+  check('a pool known as Metric is asked its layout, its prices and the two balances, no v3 or v2 call', ['immutables', 'bidAsk', 'balT', 'balO'].every((k) => ks.includes(k)) && !ks.includes('slot0') && !ks.includes('reserves'), ks.join())
+  const un = poolCalls({ ...e, decoder: 'none' }, ONCHAIN.robinhood).map((x) => x.k)
+  check('a pool not yet decoded is asked every layout, Metric\'s included, each call once', ['slot0', 'reserves', 'immutables', 'bidAsk', 'balT', 'balO'].every((k) => un.includes(k)) && new Set(un).size === un.length, un.join())
+  // The recorder drops a row its schema refuses: a decoder the schema does not name would cost every reading it prices.
+  const schemaDecoders = JSON.parse(fs.readFileSync(new URL('../../schemas/v2/stock-peg.schema.json', import.meta.url), 'utf8')).properties.price_evidence.oneOf?.find((o) => o.properties?.decoder)?.properties.decoder.enum
+  check('every decoder is one the row schema names', Array.isArray(schemaDecoders) && Object.keys(USED_CALLS).every((d) => schemaDecoders.includes(d)), JSON.stringify(schemaDecoders))
+  check('a v3 pool is not asked Metric\'s calls', !poolCalls({ ...e, decoder: 'v3_slot0' }, ONCHAIN.robinhood).some((x) => x.k === 'immutables'))
+
+  // One run against a chain: the book learns the pool's decoder, and the evidence gives the price back.
+  const cfg = ONCHAIN.robinhood
+  const USDG = '0x5fc5360d0400a0fd4f2af552add042d716f1d168'
+  const chain = fakeChain({ rpc: cfg.rpc })
+  chain.erc20(USDG, 6, { [MP]: 8000n * 10n ** 6n })
+  chain.erc20(LOW, 18, { [MP]: 40n * 10n ** 18n })
+  chain.set(MP, '0x' + SEL.getImmutables, strip0(immutables(LOW, USDG).data))
+  chain.set(MP, '0x' + SEL.getSellAndBuyPrices, strip0(bidAsk(199.8, 200.2).data))
+  const fetchImpl = chain.fetch(async () => ({ ok: false, status: 404, json: async () => ({}) }))
+  const dir = path.join(tmp, 'metric'); fs.mkdirSync(dir)
+  const st = await prepareOnchain({ chain: 'robinhood', dir, tokens: [LOW], referenceAssets: new Set([USDG]), fetchImpl, now: () => Date.parse('2026-12-06T12:00:00Z'), env: {} })
+  learn(st.book, LOW, [{ pairAddress: MP, dexId: 'metric', baseToken: { address: LOW }, quoteToken: { address: USDG } }], new Set([USDG]), 'dexscreener', '2026-12-06T12:00:00.000Z')
+  st.book.pools[MP].decoder = 'none'; st.book.pools[MP].none_at = '2026-11-01T00:00:00.000Z' // learned as unreadable before this decoder
+  const got = await readTokenOnchain(st, fetchImpl, LOW, { tokenUsd: 200 })
+  const r = got.reads.get(MP)
+  check('a pool the book had as unreadable is read as Metric, and the book learns it', r && r.decoder === 'metric_oracle' && near(r.priceUsd, 200, 1e-6) && near(r.liquidityUsd, 40 * 200 + 8000) && st.book.pools[MP].decoder === 'metric_oracle' && !st.book.pools[MP].none_at, JSON.stringify(r))
+  const ev = evidenceOf('robinhood', r, got.block, got.calls, got.results)
+  const evCalls = decodeAggregate3Calldata(ev.calldata)
+  check('the evidence is exactly its layout, its prices and the two balances', ev.decoder === 'metric_oracle' && evCalls.length === 4 && evCalls.some((c) => c.to === MP && c.data === '0x' + SEL.getImmutables) && evCalls.some((c) => c.to === MP && c.data === '0x' + SEL.getSellAndBuyPrices), JSON.stringify(evCalls.map((c) => c.to.slice(0, 6) + c.data.slice(0, 10))))
+  const again = await fetchImpl(cfg.rpc, { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_call', params: [{ to: MULTICALL3, data: ev.calldata }, '0x' + ev.block_number.toString(16)] }) })
+  check('...and calling it again returns return_data byte for byte', (await again.json()).result === ev.return_data)
+  // Its oracle fails on the next run: no price, and the pool stays known (not set aside as unreadable).
+  chain.table.delete(MP + ':0x' + SEL.getSellAndBuyPrices)
+  const got2 = await readTokenOnchain(st, fetchImpl, LOW, { tokenUsd: 200 })
+  check('its oracle failing: no reading for it, and the book keeps it as Metric', !got2.reads.has(MP) && st.book.pools[MP].decoder === 'metric_oracle' && !st.book.pools[MP].none_at)
+  check('...and the read names it as a pool that cannot trade now', got2.down instanceof Set && got2.down.has(MP) && got2.down.size === 1 && got.down.size === 0)
+  // The aggregator still lists it at its last price: that price is not the market's while the pool cannot trade.
+  const OTHER = '0x' + 'd5'.repeat(20)
+  const aggMP = { pairAddress: MP, dexId: 'metric', baseToken: { address: LOW }, quoteToken: { address: USDG }, priceUsd: '263', liquidity: { usd: 9e5 }, volume: { h24: 10 } }
+  const aggOther = { pairAddress: OTHER, dexId: 'uniswap', baseToken: { address: LOW }, quoteToken: { address: USDG }, priceUsd: '201', liquidity: { usd: 5e4 }, volume: { h24: 10 } }
+  const ref = { price_usd: 200 }
+  const withOther = pegReading(LOW, ref, mergeOnchain(LOW, [aggMP, aggOther], got2.reads, new Set([USDG]), {}, got2.down), { referenceAssets: new Set([USDG]) })
+  check('a Metric pool whose oracle is down gives no price: the token\'s other pool decides', withOther.dex_pool === OTHER && withOther.premium != null && Math.abs(withOther.premium - 0.005) < 1e-9 && withOther.pools.seen === 2 && withOther.pools.eligible === 1, JSON.stringify({ p: withOther.dex_pool, s: withOther.pools }))
+  const alone = pegReading(LOW, ref, mergeOnchain(LOW, [aggMP], got2.reads, new Set([USDG]), {}, got2.down), { referenceAssets: new Set([USDG]) })
+  check('...and when it is the only pool, no premium: no eligible pool, the pool still counted as seen', alone.premium === null && alone.premium_refused === 'no_eligible_pool' && alone.pools.seen === 1, JSON.stringify({ r: alone.premium_refused, seen: alone.pools.seen }))
+  const before = pegReading(LOW, ref, mergeOnchain(LOW, [aggMP], got2.reads, new Set([USDG])), { referenceAssets: new Set([USDG]) })
+  check('...where, without the chain\'s word, the aggregator\'s last price made the premium', before.premium != null && before.dex_pool === MP)
+  const kept = mergeOnchain(LOW, [aggMP, aggOther], got2.reads, new Set([USDG]), {}, got2.down)
+  check('only the pool that is down loses its price; the other is untouched', kept.length === 2 && kept[0]._down === true && kept[0].priceUsd === null && kept[1] === aggOther)
+  check('a pool the chain priced is never set aside, whatever the set says', mergeOnchain(LOW, [aggMP], got.reads, new Set([USDG]), {}, new Set([MP]))[0].priceUsd === r.priceUsd)
+  const merged = mergeOnchain(LOW, [{ pairAddress: MP, dexId: 'metric', baseToken: { address: LOW }, quoteToken: { address: USDG }, priceUsd: '263', liquidity: { usd: 9e5 }, volume: { h24: 10 } }], got.reads, new Set([USDG]))
+  check('a Metric price read from the chain replaces the aggregator\'s, which stays as the cross-check', merged[0].priceUsd === r.priceUsd && merged[0]._crossPrice === 263 && merged[0]._onchain.decoder === 'metric_oracle')
 }
 
 console.log('a node behind the head')

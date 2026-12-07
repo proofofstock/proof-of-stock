@@ -105,7 +105,11 @@ export function createPoolStore ({ roots, now = () => Date.now(), log = () => {}
     const back = (e, i) => evs.slice(i + 1).some((x) => x.pool === e.pool && x.event === 'revived') ||
       (e.event === 'drop' && recs[e.pool]?.state === 'alive' && Number(e.before_usd) > 0 && recs[e.pool].last_usd > e.before_usd * (1 - DROP_SHARE))
     const recent = evs.map((e, i) => [e, i]).filter(([e, i]) => ['drop', 'drained', 'gone'].includes(e.event) && Date.parse(e.at) >= since && !back(e, i)).map(([e]) => publicPoolEvent(e))
-    return { pool: key ? { ...publicPool(key, recs[key]), last_event: lastOf(key) } : null, recent, error: s.error ?? null }
+    // A fall seen but not yet held long enough to be written (pool-life.mjs, HOLD_MS): no event yet, and no all-clear
+    // either. check_before_buy takes no silence from a pool with one (methodology review, 07.12).
+    const pend = key ? recs[key].pending : null
+    const pendingFall = pend && (pend.kind === 'drop' || pend.kind === 'drained') ? { kind: pend.kind, since: pend.since ?? null } : null
+    return { pool: key ? { ...publicPool(key, recs[key]), last_event: lastOf(key), pending_fall: pendingFall } : null, recent, error: s.error ?? null }
   }
 
   return { refresh, token, list, lifeOf, raw: of }

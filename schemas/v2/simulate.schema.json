@@ -70,7 +70,7 @@
             "pool_price_impact": { "$ref": "#/definitions/fit_fields/properties/pool_price_impact" },
                 "impact_basis": { "$ref": "#/definitions/fit_fields/properties/impact_basis" },
             "sell_back_share": { "$ref": "#/definitions/fit_fields/properties/sell_back_share" },
-            "fit_rule": { "type": "object", "description": "the thresholds a quote is held to before it is the price (on Robinhood Chain, where no pool mid is read, the sell-back share alone)", "required": ["max_pool_impact", "min_sell_back_share", "max_divergence"], "properties": { "max_pool_impact": { "type": "number" }, "min_sell_back_share": { "type": "number" }, "max_divergence": { "type": "number" } } }
+            "fit_rule": { "type": "object", "description": "the thresholds a quote is held to before it is the price (on Robinhood Chain the sell-back share, and the impact against the mid of the route's one pool where that mid was read at the quote's block)", "required": ["max_pool_impact", "min_sell_back_share", "max_divergence"], "properties": { "max_pool_impact": { "type": "number" }, "min_sell_back_share": { "type": "number" }, "max_divergence": { "type": "number" } } }
           }
         }
       ]
@@ -91,7 +91,7 @@
             "mid_age_s": { "type": ["integer", "null"] },
             "price_impact": { "type": ["number", "null"], "description": "the effective price over a pool mid (slot0) read with the quote, minus one; fee included. Never against the recorder's mid (mid_premium, mid_age_s), which is minutes old" },
             "price_impact_basis": { "enum": ["own_pool_mid", "single_pool_mid", "aerodrome_pool_mid", null], "description": "what price_impact was measured on, as the quote's impact_basis: own_pool_mid (Aerodrome's quoted pool), single_pool_mid (KyberSwap's whole route being that one pool) or aerodrome_pool_mid (KyberSwap's route across pools, against the mid of the Aerodrome pool quoted in the same answer, while that pool passed its own guards and its mid sat within 2% of the issuer's current reference); null when there is no impact" },
-            "price_impact_refused": { "enum": ["no_mid_at_quote", "no_quote", "mid_stale", "no_mid"], "description": "no_mid_at_quote: no pool mid was read with the quote (a route across pools, an unreadable slot0, a chain where no pool is read). mid_stale and no_mid are no longer said (they were reasons of the recorder's mid)" }
+            "price_impact_refused": { "enum": ["no_mid_at_quote", "no_quote", "mid_stale", "no_mid"], "description": "no_mid_at_quote: no pool mid was read with the quote (a route across pools, an unreadable slot0, a pool no known factory names, a quote that names no block). mid_stale and no_mid are no longer said (they were reasons of the recorder's mid)" }
           }
         }
       ]
@@ -240,6 +240,13 @@
           "description": "Base only: the token's B20 transfer rules from the site's last reading (docs/b20-transfers-tz.md); null on Robinhood Chain. unknown never refuses",
           "required": ["state", "reason", "checked_at", "age_s", "block", "source"],
           "properties": { "state": { "enum": ["open", "restricted", "paused", "unknown"] }, "reason": { "type": ["string", "null"] }, "checked_at": { "type": ["string", "null"] }, "age_s": { "type": ["integer", "null"] }, "block": { "type": ["integer", "null"] }, "source": { "type": ["string", "null"] }, "pause_chain": { "type": ["boolean", "null"] }, "pause_issuer_list": { "type": ["boolean", "null"] }, "pause_sources_agree": { "type": ["boolean", "null"], "description": "false when the chain and the issuer's list disagree on the pause; a swap meets the chain's" } }
+        },
+        "token_pause": {
+          "type": ["object", "null"],
+          "description": "Robinhood Chain only: the token contract's own paused(), read for this answer at a pinned head. true refuses the swap (verdict.reason transfers_paused); null is not read (a revert, an answer that is not 0 or 1, no answer), never not paused. null on Base, where the pause is in transfers",
+          "additionalProperties": false,
+          "required": ["paused", "block", "checked_at", "source", "reason"],
+          "properties": { "paused": { "type": ["boolean", "null"] }, "block": { "type": ["integer", "null"] }, "checked_at": { "type": ["string", "null"] }, "source": { "type": ["string", "null"] }, "reason": { "enum": [null, "unreadable", "rpc_unavailable", "timed_out"], "description": "null when the chain answered; else why there is no answer" } }
         }
       }
     },

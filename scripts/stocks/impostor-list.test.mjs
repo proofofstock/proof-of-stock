@@ -137,7 +137,11 @@ console.log('the units')
   const unit = fs.readFileSync(path.join(ROOT, 'deployment', 'systemd', 'stp-impostors.service'), 'utf8')
   const timer = fs.readFileSync(path.join(ROOT, 'deployment', 'systemd', 'stp-impostors.timer'), 'utf8')
   check('the service runs from the deployed release, both chains, one failure not skipping the other', /WorkingDirectory=\/opt\/stp\/current/.test(unit) && /--chain=base/.test(unit) && /--chain=robinhood/.test(unit) && !/impostor-list\.mjs --chain=base[^;]*&&/.test(unit))
-  check('the timer fires the service every 6 hours', /Unit=stp-impostors\.service/.test(timer) && /00\/6/.test(timer))
+  // Every hour (owner, 06.12): a copy on Robinhood Chain can be bought in six hours. Two runs must never overlap: the
+  // service's timeout ends a stuck one before the next hour.
+  const timeoutMin = Number((/^TimeoutStartSec=(\d+)min$/m.exec(unit) || [])[1])
+  check('the timer fires the service every hour, at minute 23', /^Unit=stp-impostors\.service$/m.test(timer) && /^OnCalendar=\*-\*-\* \*:23:00$/m.test(timer) && /^Persistent=true$/m.test(timer), timer)
+  check('a run is ended before the next hour starts another', /^Type=oneshot$/m.test(unit) && timeoutMin > 0 && timeoutMin < 60, String(timeoutMin))
 }
 
 console.log('our data root and the token dataset (deployment/CUTOVER.md)')

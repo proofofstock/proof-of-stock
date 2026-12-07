@@ -1,0 +1,45 @@
+{
+  "_finding": "An error nginx answers itself (a refused method, a body over the cap, the proxy's rate limit, a path answered in place, the app down) came as nginx's HTML page, while the reference promises { \"error\": ... } (outside audit, 07.12). Every server block maps its own 4xx and 5xx to a JSON answer with the code kept, and the request, which ends in that location, is logged without its query string.",
+  "target": "deployment/nginx/proofofstock.xyz.conf",
+  "runner": [
+    "node",
+    "deployment/nginx/nginx-conf.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a 413 is nginx's HTML page again",
+      "find": "    error_page 413 = @pos_413;\n",
+      "replace": "",
+      "occurrences": 7,
+      "expect": "FAIL every server block answers its own 4xx and 5xx as { \"error\": ... }"
+    },
+    {
+      "name": "the 403 is text, not JSON",
+      "find": "location @pos_403 { access_log /var/log/pos/access.log pos_simulate; default_type application/json;",
+      "replace": "location @pos_403 { access_log /var/log/pos/access.log pos_simulate; default_type text/plain;",
+      "occurrences": 7,
+      "expect": "FAIL every server block answers its own 4xx and 5xx as { \"error\": ... }"
+    },
+    {
+      "name": "a refused /api/simulate?wallet=... is logged with its query",
+      "find": "location @pos_404 { access_log /var/log/pos/access.log pos_simulate; ",
+      "replace": "location @pos_404 { ",
+      "occurrences": 7,
+      "expect": "FAIL ...each logged without its query string or Referer (pos_simulate)"
+    },
+    {
+      "name": "the app's own errors are replaced",
+      "find": "    error_page 504 = @pos_504;\n",
+      "replace": "    error_page 504 = @pos_504;\n    proxy_intercept_errors on;\n",
+      "occurrences": 7,
+      "expect": "FAIL ...and no answer of the app is replaced"
+    },
+    {
+      "name": "a block shows the nginx version",
+      "find": "server {\n    server_tokens off; # no version in a header or an error\n",
+      "replace": "server {\n",
+      "occurrences": 7,
+      "expect": "FAIL every server block names no nginx version (server_tokens off)"
+    }
+  ]
+}

@@ -27,9 +27,11 @@ let csvBody = csv([`Example Tokenized (Ondo),EXAon,${ONDO},EXA,US0000000001`, `O
 let csvStatus = 200
 
 let clock = Date.parse('2026-12-01T12:00:00Z')
+let rhListDown = false
 const fetchImpl = async (url) => {
   const u = String(url), ok = (body) => ({ ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) })
   if (u.startsWith(COINBASE_URL)) return ok({ tokens: [{ contract_address: LISTED_BASE, symbol: 'NVDAc', name: 'NVIDIA', isin: 'US67066G1040', multiplier: '1', nav_price: '180', nav_price_updated_at: '2026-12-01T11:00:00Z', total_supply: '5' }] })
+  if (u.startsWith(ROBINHOOD_ASSETS_URL) && rhListDown) return { ok: false, status: 502, json: async () => ({}), text: async () => '' }
   if (u.startsWith(ROBINHOOD_ASSETS_URL)) return ok({ assets: [{ tokenSymbol: 'EXA', tokenName: 'Example', isin: 'US0000000001', currentMultiplier: '1', status: 'ASSET_STATUS_ACTIVE', deployments: [{ chainId: 4663, contractAddress: RH }] }] })
   // Robinhood's price feed says trading in EXA is halted now (no bid or ask): only the list now can tell the guard.
   if (u.startsWith(ROBINHOOD_PRICES_URL)) return ok({ quotes: [{ tokenSymbol: 'EXA', isTradingHalt: true, generatedAt: '2026-12-01T11:59:00Z' }] })
@@ -82,6 +84,21 @@ console.log('/verify')
   check('the badge says Issuer-listed, Ondo', badge.status === 200 && /Ondo/.test(badge.body) && /Issuer-listed/.test(badge.body))
 }
 
+console.log('the guard against this site')
+{
+  // The guard's issuer check holds the server to the issuer names it sends: the real answers, one at a time and in a
+  // batch, in a browser's setting (no cross-check with the issuer), so a renamed issuer would turn every buy into
+  // unknown here first (outside audit, 06.12).
+  const { createGuard } = await import('../packages/proofofstock-guard/index.mjs')
+  const g = createGuard({ endpoint: `http://127.0.0.1:${port}/stocks`, crossCheck: false, retryDelayMs: 0 })
+  const base = await g.beforeBuy({ chain: 'base', tokenAddress: LISTED_BASE })
+  const own = await g.beforeBuy({ chain: 'robinhood', tokenAddress: RH })
+  const ondo = await g.beforeBuy({ chain: 'robinhood', tokenAddress: ONDO })
+  const [mOwn, mOndo] = await g.beforeBuyMany('robinhood', [{ tokenAddress: RH }, { tokenAddress: ONDO }])
+  check("the guard allows the chain's own issuer's token on each chain, one at a time and in a batch", base.allow === true && own.allow === true && mOwn.allow === true && mOwn.decision === 'listed', JSON.stringify([base.reason, own.reason, mOwn.reason]))
+  check("...and never Ondo's token on Robinhood Chain, one at a time or in a batch", ondo.allow === false && ondo.decision === 'unknown' && mOndo.allow === false && mOndo.decision === 'unknown', JSON.stringify([ondo.reason, mOndo.reason]))
+}
+
 console.log('check_before_buy')
 {
   // Through the site: simulate_buy's verdict is /verify widened by Ondo's list, so the guard sees listed, by Ondo.
@@ -99,6 +116,16 @@ console.log('check_before_buy')
   const ownRule = (n) => own.body.rules.find((x) => x.rule === n) || {}
   check('...the guard is handed the issuer\'s record of the list now: the multiplier as the list says it, never issuer_record_unavailable', ownRule('multiplier_not_pending').evidence?.multiplier_in_list_now === 1 && ['trading_not_halted', 'multiplier_not_pending'].every((n) => ownRule(n).reason !== 'issuer_record_unavailable'), JSON.stringify([ownRule('trading_not_halted'), ownRule('multiplier_not_pending')]))
   check('...and the halt as the list says it now, through the registry reading of the price feed: deny on trading_not_halted', ownRule('trading_not_halted').ok === false && ownRule('trading_not_halted').evidence?.halted_in_list_now === true && own.body.decision === 'deny', JSON.stringify(ownRule('trading_not_halted')))
+  check('...its issuer_listed held, on a list read just now', ownRule('issuer_listed').ok === true && ownRule('issuer_listed').evidence?.list_proof?.stale === false, JSON.stringify(ownRule('issuer_listed')))
+  // The issuer's API fails: the site keeps its last good list for up to 15 minutes and says so (list_proof.stale). A
+  // token taken off the list in the meantime would still be on it, so the list is no evidence (outside audit, 06.12).
+  rhListDown = true
+  await app.refreshAll()
+  const off = await get(`/api/check_before_buy?chain=robinhood&token=${RH}&usd=25`)
+  const offRule = (n) => (off.body.rules || []).find((x) => x.rule === n) || {}
+  rhListDown = false
+  await app.refreshAll()
+  check("the issuer's list could not be read again: issuer_listed unknown (registry_unavailable), never held on the old copy", off.status === 200 && offRule('issuer_listed').ok === null && offRule('issuer_listed').reason === 'registry_unavailable' && offRule('issuer_listed').evidence?.list_proof?.stale === true && off.body.decision !== 'allow', JSON.stringify(offRule('issuer_listed')))
 }
 
 console.log('the passport')

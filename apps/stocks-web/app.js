@@ -126,6 +126,30 @@
   const line = (text, cls) => h('div', { class: 'line' + (cls ? ' ' + cls : '') }, text)
   const mark = (c) => h('span', { class: 'chainmark ' + c }, CHAIN_LABEL[c] || c)
 
+  // The mark, small, where a check happens (owner, 07.12): a beam passes over it while we ask, and the answer draws a
+  // tick or a cross on its disc, in the answer's colour, before the band comes back. It is drawn from the hero's own
+  // shapes and colours (the hs- definitions in index.html), so the page holds one drawing; a page with no hero gets no
+  // small mark. The motion is style.css's (pos-loop, pos-yes, pos-no, pos-warn): with reduced motion it is the still
+  // mark. A failure of ours (the request did not go through) is a line of text and never carries the mark: the cross
+  // belongs to an answer.
+  const POS_BAND = 'M1 8h5V6h4v2h5A7 7 0 0 1 14.928 9H9V7H7v2H1.072A7 7 0 0 1 1 8z'
+  const POS_GLYPH = { yes: 'M4.7 8.2 7.1 10.6 11.4 5.7', no: 'M5.5 5.5 10.5 10.5M10.5 5.5 5.5 10.5' }
+  function posMark (kind) {
+    if (!document.getElementById('hs-shape')) return null
+    const shape = (attrs) => s('use', { href: '#hs-shape', ...attrs })
+    const emblem = s('g', { transform: 'translate(40 43) scale(2.55) translate(-8 -8)' })
+    emblem.append(s('circle', { cx: 8, cy: 8, r: 7, fill: 'url(#hs-disc)' }), s('path', { class: 'pos-band', d: POS_BAND, fill: '#0B1020', 'fill-opacity': 0.92 }))
+    if (kind !== 'loop') emblem.append(s('path', { class: 'pos-check', pathLength: 1, d: POS_GLYPH[kind] || POS_GLYPH.no, fill: 'none', stroke: '#FFFFFF', 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'stroke-dasharray': 1, opacity: 0 }))
+    const inside = s('g', { 'clip-path': 'url(#hs-clip)' })
+    inside.append(emblem, s('rect', { class: 'pos-scan', x: 0, y: -24, width: 80, height: 24, fill: 'url(#hs-scan)', opacity: 0 }))
+    const svg = s('svg', { viewBox: '0 0 80 92', width: 22, height: 25, class: 'pos-mark pos-' + kind, 'aria-hidden': 'true', focusable: 'false' })
+    svg.append(shape({ fill: 'url(#hs-plate)' }), inside, shape({ fill: 'none', stroke: 'url(#hs-rim)', 'stroke-width': 3, 'stroke-linejoin': 'round' }), shape({ class: 'pos-ok', fill: 'none', 'stroke-width': 3, 'stroke-linejoin': 'round', opacity: 0 }))
+    return svg
+  }
+  const checking = (text) => h('div', { class: 'line faint typing' }, posMark('loop'), text)
+  // The answer's chip with the mark beside it. The words and the colour say the answer; the mark underlines it.
+  const verdict = (cls, text) => h('span', { class: 'verdict' }, posMark(cls === 'ok' ? 'yes' : cls === 'bad' ? 'no' : 'warn'), h('span', { class: 'state ' + cls }, text))
+
   // Lookups (find, passport, verify) are kept for a minute, in flight too: switching chains back and forth, or clicking
   // a tab twice, repeats the same question, and the answer cannot change faster than the data does (lists every 5 min,
   // prices every 15). It spares the server and the visitor's rate limit (owner, 12.11). Status, the tape and the board
@@ -380,7 +404,7 @@
   }
   async function renderInto (out, c, address) {
     syncUrl({ chain: c, address })
-    out.replaceChildren(line('checking ' + address + ' on ' + (CHAIN_LABEL[c] || c) + '', 'faint typing'))
+    out.replaceChildren(checking('checking ' + address + ' on ' + (CHAIN_LABEL[c] || c) + ''))
     try {
       const p = await api(`api/passport?chain=${encodeURIComponent(c)}&address=${encodeURIComponent(address)}&series=1`)
       out.replaceChildren(render(p))
@@ -393,7 +417,7 @@
   async function passportAnywhere (address, out) {
     // Always ask every chain, the selected one first: an address pasted on the wrong tab still finds its passport.
     const chains = chain === 'all' ? CHAINS : [chain, ...CHAINS.filter((c) => c !== chain)]
-    out.replaceChildren(line('checking ' + address + '', 'faint typing'))
+    out.replaceChildren(checking('checking ' + address + ''))
     // A chain that holds the address (on the issuer's list, the chain not backing it) answers 503 with a reason: that is
     // said, ahead of another chain's "not on the list" (outside review, 25.11).
     const got = await Promise.all(chains.map((c) => api(`api/passport?chain=${c}&address=${address}&series=1`).catch((e) => (e && e.body && e.body.reason ? { held: true, chain: c, reason: e.body.reason } : null))))
@@ -620,7 +644,7 @@
       const card = h('div', { class: 'card ' + (strong ? 'is-bad' : 'is-warn') },
         h('div', { class: 'cardhead' },
           h('div', null, h('h2', null, (p.identity.symbol || 'Unknown token') + (p.identity.name ? ' · ' + p.identity.name : '')), h('div', { class: 'sub' }, where, copyAddress(p.address, false))),
-          h('span', { class: 'state ' + (strong ? 'bad' : 'warn') }, "Not on the issuer's list")),
+          verdict(strong ? 'bad' : 'warn', "Not on the issuer's list")),
         h('div', { class: 'plain bad' }, strong
           ? (r.registry_symbol || r.ticker
             ? `This is not the issuer's token. Its ${r.kind === 'registry_symbol' ? 'symbol is the same as' : 'name copies'} ${r.registry_symbol || r.ticker}, but the contract is not in the issuer's registry.`
@@ -686,7 +710,7 @@
     return h('div', { class: 'card is-ok' },
       h('div', { class: 'cardhead' },
         h('div', null, h('h2', null, i.symbol + (i.token_name ? ' · ' + i.token_name.replace(/\s+Robinhood Token$/i, '') : '')), h('div', { class: 'sub' }, where, copyAddress(p.address, true))),
-        h('span', { class: 'state ok' }, 'Issuer-listed')),
+        verdict('ok', 'Issuer-listed')),
       fields,
       h('div', { class: 'plain ok' }, `Issuer-listed: this exact contract is on ${ISSUER_LABEL[i.name] || i.name}'s list of its stock tokens${p.registry_age_s != null ? ` (list read ${age(p.registry_age_s)})` : ''}.`),
       h('div', { class: 'plain' + (bl.cls ? ' ' + bl.cls : '') }, bl.text.replace(/^This is the issuer's token\. /, '').replace(/^This is the issuer's token, but /, 'But ')),
@@ -1164,7 +1188,32 @@
     start()
     return { stop }
   }
+  // The intro (owner, 07.12): the shield fades, draws itself, runs its check and stands as the mark again. Once in a
+  // visit (the tab's session), on this page only, and never with reduced motion. style.css does the drawing under the
+  // class pos-intro; this only names the moment. The markup holds the finished mark, so a reader without scripts, or
+  // one who has seen the intro, has it at once and nothing waits on this.
+  function shieldIntro(el, win) {
+    const svg = el && el.querySelector ? el.querySelector('.shield-3d') : null
+    const mq = svg && win.matchMedia ? win.matchMedia('(prefers-reduced-motion: reduce)') : null
+    if (!mq || mq.matches) return false
+    let store = null
+    try { store = win.sessionStorage; if (store.getItem('pos-intro')) return false } catch (e) { return false }
+    const play = () => {
+      try { store.setItem('pos-intro', '1') } catch (e) { return }
+      svg.classList.add('pos-out')
+      win.setTimeout(() => { svg.classList.remove('pos-out'); svg.classList.add('pos-intro') }, 220)
+      win.setTimeout(() => svg.classList.remove('pos-intro'), 3200)
+    }
+    const doc = win.document
+    if (!doc.hidden) play()
+    else {
+      const seen = () => { if (!doc.hidden) { doc.removeEventListener('visibilitychange', seen); play() } }
+      doc.addEventListener('visibilitychange', seen)
+    }
+    return true
+  }
   shieldMotion(document.querySelector('.hero-shield'), window)
+  shieldIntro(document.querySelector('.hero-shield'), window)
 })()
 
 // ---------- jumps to a section ----------

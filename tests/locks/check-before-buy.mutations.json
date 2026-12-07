@@ -115,22 +115,16 @@
       "expect": "FAIL Base, default: the halt and the pending multiplier hold as not_reported"
     },
     {
-      "name": "Robinhood with no B20 reads as checked",
-      "find": "return r('transfers_allow_buyer', true, { value: 'not_applicable', basis: 'not_applicable', evidence:",
-      "replace": "return r('transfers_allow_buyer', true, { value: 'not_applicable', evidence:",
-      "expect": "FAIL Robinhood Chain, impact off: transfers_allow_buyer holds as not_applicable"
-    },
-    {
-      "name": "strict reaches every rule",
-      "find": "P.strict && y.enforced && y.ok === true && NO_SOURCE_BASES.includes(y.basis)",
-      "replace": "P.strict && y.enforced && y.ok === true && y.basis !== 'checked'",
-      "expect": "FAIL Robinhood Chain, strict: not_applicable still holds"
+      "name": "not_applicable comes back as a basis",
+      "find": "export const BASES = Object.freeze(['checked', 'not_reported'])",
+      "replace": "export const BASES = Object.freeze(['checked', 'not_reported', 'not_applicable'])",
+      "expect": "FAIL not_applicable is no basis any more"
     },
     {
       "name": "the allow no longer names a rule with no source",
       "find": "  if (a.decision === 'allow') return `ALLOW for ${what}: all ${on.length} enforced rules held${vacuous.length ? `, ${vacuous.join(' and ')} because there is nothing to read` : ''}. ${tail}`",
       "replace": "  if (a.decision === 'allow') return `ALLOW for ${what}: all ${on.length} enforced rules held. ${tail}`",
-      "expect": "FAIL Robinhood Chain, impact off: transfers_allow_buyer holds as not_applicable"
+      "expect": "FAIL Base, default: the halt and the pending multiplier hold as not_reported"
     },
     {
       "name": "co-listing ignored",
@@ -443,6 +437,48 @@
       "find": "quoted_at: q.quoted_at ?? null, block: q.block ?? null,",
       "replace": "quoted_at: q.quoted_at ?? null,",
       "expect": "FAIL ...and so does the simulated_buy evidence"
+    },
+    {
+      "name": "a stale issuer list still lists",
+      "find": "  if (proof && proof.stale !== false) return r('issuer_listed', null, { value: v.listed ?? null, evidence: ev, reason: 'registry_unavailable' })\n",
+      "replace": "",
+      "expect": "FAIL listed on a list the server could not read again (stale)"
+    },
+    {
+      "name": "a proof silent on staleness is taken as fresh",
+      "find": "  if (proof && proof.stale !== false) return",
+      "replace": "  if (proof && proof.stale === true) return",
+      "expect": "FAIL a proof that does not say whether its list is stale counts as stale"
+    },
+    {
+      "name": "an allow that rests on nothing to read is told as checked",
+      "find": "  return { allow_basis: unverified.length ? 'partly_unverified' : 'checked', unverified_rules: unverified }",
+      "replace": "  return { allow_basis: 'checked', unverified_rules: [] }",
+      "expect": "FAIL Base, default: the allow is partly_unverified, and names the two rules that held with nothing to read"
+    },
+    {
+      "name": "a deny or an unknown carries an allow basis",
+      "find": "  if (decision !== 'allow') return { allow_basis: null, unverified_rules: [] }",
+      "replace": "",
+      "expect": "FAIL not an allow: no basis and no list, whatever held on nothing"
+    },
+    {
+      "name": "a fall pool life is still holding passes as silence",
+      "find": "  if (life.tracked_pending) return r('pool_not_drained_24h', null,",
+      "replace": "  if (false) return r('pool_not_drained_24h', null,",
+      "expect": "FAIL a drop pool life is still holding: unknown (pool_fall_pending), never held, the fall in the evidence"
+    },
+    {
+      "name": "a block that does not say whether a fall is held passes as silence",
+      "find": "  if (life.tracked_pending === undefined) return r('pool_not_drained_24h', null,",
+      "replace": "  if (false) return r('pool_not_drained_24h', null,",
+      "expect": "FAIL a pool-life block that does not say whether a fall is being held: unknown, not held"
+    },
+    {
+      "name": "a pending fall in a shape we do not know reads as no fall held",
+      "find": "typeof pf.since === 'string' ? pf.since : null } : undefined",
+      "replace": "typeof pf.since === 'string' ? pf.since : null } : null",
+      "expect": "FAIL ...nor one that says it in a shape we do not know (a string, true, a number): only null is no fall held"
     }
   ]
 }

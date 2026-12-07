@@ -9,8 +9,11 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import zlib from 'node:zlib'
 import crypto from 'node:crypto'
-import { runStockPeg, runExitCode, CHAINS, SUPPLEMENT_STOP_MS } from './stock-peg.mjs'
+import { runStockPeg, runExitCode, CHAINS, SUPPLEMENT_STOP_MS, unchangedSince } from './stock-peg.mjs'
+import { REFERENCE_MOVE_MIN } from '../../evm/core/stocks/registries.mjs'
 import { ONCHAIN } from './onchain-pools.mjs'
+import { EVENTS_PREFIX } from '../../evm/core/stocks/pool-life.mjs'
+import { HISTORY_DIR } from '../../evm/core/stocks/history.mjs'
 import { openRawStore } from './raw-store.mjs'
 import { fakeChain, sqrtX96For } from './test-fake-chain.mjs'
 import { validateV2 } from '../../schemas/v2/validate.mjs'
@@ -185,6 +188,40 @@ console.log('a Robinhood run')
   check('the row is the Robinhood issuer on chain 4663', r && r.issuer === 'robinhood' && r.chain_id === 4663 && r.reference.kind === 'token_bid_ask_mid')
 }
 
+console.log('a Metric pool whose oracle is down')
+{
+  // Robinhood Chain, peg audit 05.12: a Metric pool's oracle reverted for days, and the aggregator's last price for it
+  // stood as the token's premium. Once the book knows the pool as Metric, a reverted oracle takes its price away.
+  const cfg = ONCHAIN.robinhood
+  const MP = '0x' + 'd3'.repeat(20), FACT = '0x' + 'f0'.repeat(20)
+  const w = (n) => BigInt(n).toString(16).padStart(64, '0'), a32 = (a) => a.slice(2).toLowerCase().padStart(64, '0')
+  const chain = fakeChain({ rpc: cfg.rpc })
+  chain.erc20(C, 18, { [MP]: 100n * 10n ** 18n })
+  chain.erc20(USDG, 6, { [MP]: 40_000n * 10n ** 6n })
+  chain.table.set(MP + ':0xbcdb4dad', '0x' + a32(FACT) + a32(C) + a32(USDG) + w(1) + w(10n ** 12n) + w(7) + w(10n ** 18n))
+  // No answer for its prices: the call reverts, as PriceProviderFailed does.
+  const fetchImpl = chain.fetch(async (url) => {
+    const u = String(url)
+    if (u.startsWith(ROBINHOOD_ASSETS_URL)) return respond(200, { assets: [{ tokenSymbol: 'TSLA', isin: 'US88160R1014', currentMultiplier: '1', status: 'ASSET_STATUS_ACTIVE', deployments: [{ chainId: 4663, contractAddress: C }] }] })
+    if (u.startsWith(ROBINHOOD_PRICES_URL)) return respond(200, { quotes: [{ tokenSymbol: 'TSLA', bid: '400', ask: '401', tokenBid: '399', tokenAsk: '401', isTradingHalt: false, generatedAt: '2026-11-08T11:59:45Z' }] })
+    if (u.includes('/token-pairs/v1/robinhood/' + C)) return respond(200, [{ ...pairOf(C, 450, 900_000, USDG, 'USDG'), pairAddress: MP, dexId: 'metric' }])
+    return respond(404, {})
+  })
+  const root = path.join(tmp, 'rh-metric-down')
+  const once = () => runStockPeg({ chain: 'robinhood', root, now: () => NOW, paceMs: 0, geckoPaceMs: 0, log: () => {}, env: { STP_RAW_DIR: path.join(tmp, 'raw-rh') }, fetchImpl })
+  await once(); await once()
+  const [first, second] = lines(path.join(root, 'stock-peg', 'stock-peg-2026-11-08.jsonl'))
+  const runs = lines(path.join(root, 'stock-peg', 'stock-peg-runs-2026-11-08.jsonl'))
+  const book = JSON.parse(fs.readFileSync(path.join(root, 'stock-peg', 'pool-book.json'), 'utf8'))
+  check('before the book knows the pool, the aggregator\'s price stands, as it did', first && first.premium != null && first.dex_pool === MP, JSON.stringify(first && { p: first.premium, r: first.premium_refused }))
+  check('once known as Metric with its oracle down: no premium, no eligible pool, the pool still seen', second && second.premium === null && second.premium_refused === 'no_eligible_pool' && second.pools.seen === 1 && second.pools.eligible === 0, JSON.stringify(second && { r: second.premium_refused, pools: second.pools }))
+  check('...the book keeps it as Metric, and the run counts it', Object.values(book.pools || {}).some((e) => e.pool === MP && e.decoder === 'metric_oracle') && runs[1] && runs[1].onchain.oracle_down === 1 && runs[0].onchain.oracle_down === 0, JSON.stringify(runs.map((r) => r.onchain)))
+  const hist = path.join(root, 'stock-peg', HISTORY_DIR)
+  const events = (fs.existsSync(hist) ? fs.readdirSync(hist) : []).filter((f) => f.startsWith(EVENTS_PREFIX)).flatMap((f) => lines(path.join(hist, f)))
+  check('...and the pool life does not take it for drained or gone', events.length >= 1 && !events.some((e) => /drained|gone|drop/.test(String(e.event || e.kind || ''))), JSON.stringify(events.map((e) => e.event || e.kind)))
+  check('...and the rows and run rows are valid', validateV2('stock-peg', second).valid && runs.every((r) => validateV2('stock-peg-run', r).valid), JSON.stringify(validateV2('stock-peg-run', runs[1]).errors || validateV2('stock-peg', second).errors))
+}
+
 console.log('a token whose DexScreener list is full')
 {
   const root = path.join(tmp, 'capped')
@@ -263,10 +300,30 @@ console.log('a Robinhood reference that does not move')
   const rows = lines(path.join(root, 'stock-peg', 'stock-peg-2026-11-08.jsonl'))
   check('an unchanged quote ages from when it was first seen, not from the server time', rows[1].reference.age_s === 6 * 3600 + 10, String(rows[1].reference.age_s))
   check('...while the server time is kept as quoted_at', rows[1].reference.quoted_at === new Date(t - 10e3).toISOString())
+  // A move in the last digits (here a quarter of a basis point of the mid) is not a new price: the age goes on.
+  t += 3600e3
+  await runStockPeg({ chain: 'robinhood', root, now: () => t, paceMs: 0, log: () => {}, fetchImpl: fetchHeld(399.91) })
+  const wobble = lines(path.join(root, 'stock-peg', 'stock-peg-2026-11-08.jsonl'))[2]
+  check('a quote that moved by less than the threshold still ages from when it was first seen', wobble.reference.age_s === 7 * 3600 + 10, String(wobble.reference.age_s))
   t += 3600e3
   await runStockPeg({ chain: 'robinhood', root, now: () => t, paceMs: 0, log: () => {}, fetchImpl: fetchHeld(401.3) })
-  const after = lines(path.join(root, 'stock-peg', 'stock-peg-2026-11-08.jsonl'))[2]
+  const after = lines(path.join(root, 'stock-peg', 'stock-peg-2026-11-08.jsonl'))[3]
   check('a quote that moved is fresh again', after.reference.age_s === 10, String(after.reference.age_s))
+}
+
+console.log('when a Robinhood mid has moved')
+{
+  const at = (h) => new Date(Date.parse('2026-12-05T12:00:00Z') + h * 3600e3).toISOString()
+  const q = (mid, h) => ({ kind: 'token_bid_ask_mid', price_usd: mid, quoted_at: at(h) })
+  const state = {}
+  check('a first mid is dated from its own quote time', unchangedSince(state, 'a', q(100, 0), at(0)) === at(0))
+  check('a mid that moved by less than the threshold keeps its date', unchangedSince(state, 'a', q(100 * (1 + REFERENCE_MOVE_MIN / 2), 1), at(1)) === at(0))
+  check('...and so does one back where it was', unchangedSince(state, 'a', q(100, 2), at(2)) === at(0))
+  // Small steps, each under the threshold, measured from the mid of the last move: they add up and count once they pass it.
+  unchangedSince(state, 'a', q(100 * (1 + REFERENCE_MOVE_MIN * 0.6), 3), at(3))
+  check('a slow drift counts once it adds up past the threshold', unchangedSince(state, 'a', q(100 * (1 + REFERENCE_MOVE_MIN * 1.2), 4), at(4)) === at(4))
+  check('a move over the threshold, down, is a new date', unchangedSince(state, 'a', q(100 * (1 + REFERENCE_MOVE_MIN * 1.2) * (1 - REFERENCE_MOVE_MIN * 1.5), 5), at(5)) === at(5))
+  check('the threshold is one basis point', REFERENCE_MOVE_MIN === 1e-4)
 }
 
 console.log('a run that dies midway')

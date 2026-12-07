@@ -29,6 +29,18 @@
       "find": "          summary: `Tokenized stock (RWA) verification: a ${passMinutes}-minute pass at ${passRate} units a minute`,",
       "replace": "          summary: `Buy a ${passMinutes}-minute pass at ${passRate} units a minute`,",
       "expect": "FAIL ...and says what the route is about, for catalogues that tag by reading it: tokenized stock (RWA) verification"
+    },
+    {
+      "name": "a free route is not declared free, so a catalogue probes it for a 402",
+      "find": "tags: ['Verification'], security: [], parameters",
+      "replace": "tags: ['Verification'], parameters",
+      "expect": "FAIL ...and the main free routes, each declared free so no catalogue probes it for a 402"
+    },
+    {
+      "name": "the history series is not listed as paid",
+      "find": "          'x-payment-info': paymentInfo,\n          responses: {\n            200: answer(",
+      "replace": "          responses: {\n            200: answer(",
+      "expect": "FAIL /openapi.json names both paid routes, the pass and the history series"
     }
   ]
 }

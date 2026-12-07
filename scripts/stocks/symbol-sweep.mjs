@@ -11,7 +11,9 @@
 //     After DS_BREAKER failures in a row it stops asking: the provider is down, not the symbol.
 //   - GeckoTerminal search, scoped to the chain, GECKO_SWEEP_BUDGET pages a run, GECKO_PACE_MS apart: its keyless API
 //     allows about 5 calls a minute per IP, and the peg recorder spends that same budget (gecko-lane.mjs). A 429 ends
-//     GeckoTerminal for the run. CROWDED symbols go first, read page by page (up to GECKO_MAX_SWEEP_PAGES): a symbol
+//     GeckoTerminal for the run. Since the list runs every hour (06.12), GeckoTerminal is asked only in a run that is
+//     GECKO_SWEEP_EVERY_MS after the last that asked it (geckoDue), so the recorder's share is what it was when the
+//     whole list ran every 6 hours; DexScreener is asked every run. CROWDED symbols go first, read page by page (up to GECKO_MAX_SWEEP_PAGES): a symbol
 //     whose DexScreener answer filled its 30-pair cap has more pools than that search shows, and a copy hides there
 //     (20.11: two vanity ANTc fakes sat on GeckoTerminal's third page of "ANTc" while DexScreener showed none). The rest
 //     of the budget rotates through the other symbols, one page each (state.gecko_cursor, state.gecko_crowded_cursor).
@@ -24,7 +26,7 @@
 //     so it is retried next run, but it is never listed on a provider's word.
 //
 // State: <root>/stock-peg/swept-tokens.json (our data root, inside the backed-up stock-peg/), written whole.
-// Never on a request path: the impostor list's entry point calls it, on its 6-hour timer.
+// Never on a request path: the impostor list's entry point calls it, on its hourly timer.
 import fs from 'node:fs'
 import path from 'node:path'
 import { readTextEvidence, decodeText } from './text-evidence.mjs'
@@ -35,6 +37,10 @@ export const DS_BREAKER = 5
 export const DS_SWEEP_BUDGET = 400
 export const GECKO_PACE_MS = 12_500
 export const GECKO_SWEEP_BUDGET = Object.freeze({ base: 12, robinhood: 12 })
+/** GeckoTerminal is searched at most this often, whatever the timer: its keyless budget is shared with the recorder. */
+export const GECKO_SWEEP_EVERY_MS = 6 * 3600e3
+/** Due this much early, so the timer's random delay never pushes the GeckoTerminal search to the seventh hour. */
+export const GECKO_DUE_SLACK_MS = 30 * 60e3
 /** DexScreener's search answers at most this many pairs: an answer this long was cut off. */
 export const DS_SEARCH_CAP = 30
 /** GeckoTerminal's search pages hold this many pools: a full page may have a next one. */
@@ -56,6 +62,16 @@ export function writeSweep (dir, state) {
   fs.mkdirSync(dir, { recursive: true })
   const f = path.join(dir, SWEEP_FILE), tmp = `${f}.tmp-${process.pid}`
   fs.writeFileSync(tmp, JSON.stringify(state)); fs.renameSync(tmp, f)
+}
+
+/**
+ * True when this run may search GeckoTerminal: it never has, or the last run that asked it was GECKO_SWEEP_EVERY_MS
+ * ago (less the slack). A time in the future or one that does not parse is due: a bad clock must not stop it for good.
+ */
+export function geckoDue (state, nowMs) {
+  const last = Date.parse(state && state.gecko_swept_at)
+  if (!Number.isFinite(last) || last > nowMs) return true
+  return nowMs - last >= GECKO_SWEEP_EVERY_MS - GECKO_DUE_SLACK_MS
 }
 
 /** The tokens on `slug` in one DexScreener search answer (base and quote side), outside the registry. */
@@ -214,12 +230,17 @@ export async function runSweep ({ chain, chainCfg, dir, fetchImpl = fetch, env =
   const registrySet = new Set(reg.map((r) => String(r.address).toLowerCase()))
   const state = readSweep(dir)
   const queries = queriesOf(reg)
+  const t = now()
+  const gecko = geckoDue(state, t)
   const s = await searchSymbols({ queries, slug: chainCfg.slug, network: chainCfg.gecko, registrySet, fetchImpl, ...(sleep ? { sleep } : {}),
-    geckoBudget: GECKO_SWEEP_BUDGET[chain] || 0, geckoCursor: state.gecko_cursor, dsCursor: state.ds_cursor, crowdedCursor: state.gecko_crowded_cursor })
+    geckoBudget: gecko ? GECKO_SWEEP_BUDGET[chain] || 0 : 0, geckoCursor: state.gecko_cursor, dsCursor: state.ds_cursor, crowdedCursor: state.gecko_crowded_cursor })
   // Ask the chain about every find whose text it has not answered yet (new ones and earlier provider-only ones).
   const ask = [...s.found.keys()].filter((a) => !(state.tokens[a] && state.tokens[a].text_from === 'chain'))
   const evidence = ask.length ? await readEvidence({ chain, chainId: chainCfg.chainId, addresses: ask, fetchImpl, env }) : new Map()
-  const m = mergeSweep(state, s.found, evidence, new Date(now()).toISOString())
-  writeSweep(dir, { ...m.state, gecko_cursor: s.gecko_cursor, gecko_crowded_cursor: s.gecko_crowded_cursor, ds_cursor: s.ds_cursor, swept_at: new Date(now()).toISOString() })
-  return { chain, queries: queries.length, crowded: s.crowded, asked: s.asked, failed: s.failed, found: s.found.size, new: m.added, read_on_chain: evidence.size, tokens: Object.keys(m.state.tokens).length }
+  const at = new Date(t).toISOString()
+  const m = mergeSweep(state, s.found, evidence, at)
+  // A run that asked GeckoTerminal at all (a 429 on the first page included) spent its turn: the next is 6 hours on.
+  writeSweep(dir, { ...m.state, gecko_cursor: s.gecko_cursor, gecko_crowded_cursor: s.gecko_crowded_cursor, ds_cursor: s.ds_cursor, swept_at: at,
+    gecko_swept_at: s.asked.geckoterminal ? at : state.gecko_swept_at ?? null })
+  return { chain, queries: queries.length, crowded: s.crowded, gecko: gecko ? 'due' : 'not due', asked: s.asked, failed: s.failed, found: s.found.size, new: m.added, read_on_chain: evidence.size, tokens: Object.keys(m.state.tokens).length }
 }

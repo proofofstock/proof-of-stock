@@ -270,7 +270,7 @@ export function anchorLead (r) {
     + (confirmed.length || inFlight.length || oneWitness.length || against.length ? '' : ' It has no mirror transaction on Base or Robinhood Chain for that day.')
   // Not "our data files hash to X": X is the hash of the MANIFEST, which names each data file by its own SHA-256. An
   // agent that hashed the files themselves would get something else and conclude we had lied (audit, 14.11).
-  return `The manifest naming every data file of ${r.day} by its SHA-256 hashes to ${r.sha256}, and that hash ${where}.${mirrored}`
+  return `The manifest naming each record file of ${r.day}, and the look-alike list as it stood, by SHA-256 hashes to ${r.sha256}, and that hash ${where}.${mirrored}`
     + ' Bitcoin is the root here on purpose: Base is sequenced by Coinbase and Robinhood Chain by Robinhood, the two issuers this service checks, so a mirror on either is for reach and speed, never the proof itself.'
     + ` To check it without us: fetch ${r.manifest_url} and its proof, run ots verify, and read each transaction's calldata, which says the day and this hash in plain text.`
 }

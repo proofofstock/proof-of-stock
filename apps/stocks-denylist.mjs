@@ -65,7 +65,7 @@ export function buildDenylist ({ chains, origin, at }) {
     name: 'Proof of Stock look-alikes',
     warning: DENYLIST_WARNING,
     generated_at: at,
-    // When each chain's list of flags was last computed (every 6 hours): a reader can tell an old list from a new one.
+    // When each chain's list of flags was last computed (every hour): a reader can tell an old list from a new one.
     sources: Object.fromEntries(chains.map((c) => [c.chain, { chainId: c.chainId, flagged_at: c.generated_at ?? null, count: counts[c.chain] }])),
     kinds: {
       registry_symbol: 'uses the issuer token\'s exact symbol',

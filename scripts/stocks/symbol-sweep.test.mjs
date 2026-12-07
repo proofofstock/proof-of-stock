@@ -6,7 +6,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { fromDexScreener, fromGecko, queriesOf, searchSymbols, mergeSweep, sweptForList, runSweep, readSweep, SWEEP_FILE, DS_BREAKER, DS_SEARCH_CAP, GECKO_SEARCH_PAGE, GECKO_MAX_SWEEP_PAGES } from './symbol-sweep.mjs'
+import { fromDexScreener, fromGecko, queriesOf, searchSymbols, mergeSweep, sweptForList, runSweep, readSweep, geckoDue, SWEEP_FILE, DS_BREAKER, DS_SEARCH_CAP, GECKO_SEARCH_PAGE, GECKO_MAX_SWEEP_PAGES, GECKO_SWEEP_EVERY_MS } from './symbol-sweep.mjs'
 import { buildImpostorList } from './impostor-list.mjs'
 import { COINBASE_URL } from '../../evm/core/stocks/registries.mjs'
 
@@ -111,6 +111,15 @@ console.log('the text comes from the chain')
   check('a registry address is never offered, whatever the state holds', !sweptForList({ tokens: { [REAL]: { text_from: 'chain', symbol: 'SNDKc' } } }, reg).has(REAL))
 }
 
+console.log('GeckoTerminal at most every 6 hours')
+{
+  const T = Date.parse('2026-12-06T12:23:00Z'), iso = (ms) => new Date(ms).toISOString()
+  check('never asked: due', geckoDue({ tokens: {} }, T) && geckoDue(null, T))
+  check('asked an hour ago: not due; five hours ago: not due either', !geckoDue({ gecko_swept_at: iso(T - 3600e3) }, T) && !geckoDue({ gecko_swept_at: iso(T - 5 * 3600e3) }, T))
+  check('asked six hours ago, or a few minutes less: due', geckoDue({ gecko_swept_at: iso(T - GECKO_SWEEP_EVERY_MS) }, T) && geckoDue({ gecko_swept_at: iso(T - GECKO_SWEEP_EVERY_MS + 4 * 60e3) }, T))
+  check('a time in the future or one that does not parse is due, so a bad clock never stops it for good', geckoDue({ gecko_swept_at: iso(T + 86400e3) }, T) && geckoDue({ gecko_swept_at: 'yesterday' }, T))
+}
+
 console.log('one run, end to end')
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sweep-'))
 {
@@ -127,6 +136,19 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sweep-'))
   asked = null
   await runSweep({ chain: 'base', chainCfg, dir, fetchImpl, sleep: async () => {}, readEvidence, env: {}, now: () => Date.parse('2026-11-20T12:23:00Z') })
   check('the next run does not ask the chain again about what it answered', asked === null)
+  // The list runs every hour (06.12); GeckoTerminal keeps its 6-hour pace, the recorder's share of its keyless budget.
+  const hits = []
+  const counting = async (u) => { hits.push(String(u).includes('geckoterminal') ? 'gt' : 'ds'); return fetchImpl(u) }
+  const hour = await runSweep({ chain: 'base', chainCfg, dir, fetchImpl: counting, sleep: async () => {}, readEvidence, env: {}, now: () => Date.parse('2026-11-20T13:24:00Z') })
+  check('an hour later DexScreener is asked and GeckoTerminal is not', hits.join() === 'ds' && hour.asked.geckoterminal === 0 && hour.gecko === 'not due' && readSweep(dir).gecko_swept_at === '2026-11-20T12:23:00.000Z', JSON.stringify({ hits, hour, at: readSweep(dir).gecko_swept_at }))
+  hits.length = 0
+  // 2 minutes short of 6 hours: the timer's random delay moved this run, not the pace.
+  const early = await runSweep({ chain: 'base', chainCfg, dir, fetchImpl: counting, sleep: async () => {}, readEvidence, env: {}, now: () => Date.parse('2026-11-20T18:21:00Z') })
+  check('six hours on, a run the random delay brought a little early asks GeckoTerminal again', hits.includes('gt') && early.gecko === 'due' && readSweep(dir).gecko_swept_at === '2026-11-20T18:21:00.000Z', JSON.stringify({ hits, early }))
+  // A 429 on its first page is a turn spent too: otherwise a busy GeckoTerminal would be asked every hour.
+  const refused = async (u) => String(u).includes('geckoterminal') ? { ok: false, status: 429, json: async () => ({}) } : fetchImpl(u)
+  const busy = await runSweep({ chain: 'base', chainCfg, dir, fetchImpl: refused, sleep: async () => {}, readEvidence, env: {}, now: () => Date.parse('2026-11-21T00:23:00Z') })
+  check('GeckoTerminal refusing the first page still counts as its 6-hourly turn', busy.asked.geckoterminal === 1 && busy.failed.geckoterminal === 1 && readSweep(dir).gecko_swept_at === '2026-11-21T00:23:00.000Z', JSON.stringify({ busy, at: readSweep(dir).gecko_swept_at }))
   const off = await runSweep({ chain: 'base', chainCfg, dir, fetchImpl: async () => { throw new Error('must not be called') }, env: { POS_SYMBOL_SWEEP: '0' } })
   check('POS_SYMBOL_SWEEP=0 turns it off without a request', off.skipped === 'POS_SYMBOL_SWEEP=0')
 

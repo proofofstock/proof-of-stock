@@ -25,11 +25,34 @@ put(roots.base, 'history/cases-2026-11-12.jsonl', '{"c":1}\n')
 put(roots.base, 'stock-peg-2026-11-11.jsonl', '{"old":1}\n')
 put(roots.robinhood, 'history/registry-2026-11-12.jsonl', '{"g":1}\n')
 put(roots.robinhood, 'pool-book.json', '{}')
+put(roots.base, 'history/pools-2026-11-12.jsonl', '{"p":1}\n')
+put(roots.base, 'history/pools-2026-11-11.jsonl', '{"p":0}\n')
+put(roots.robinhood, 'impostors.json', '{"items":[]}')
 
 console.log('the manifest')
 {
   const f = dayFiles(roots, '2026-11-12', { settleMs: 0 })
-  check('every data file of that day, per chain, with its size and SHA-256; other days and state files are left out', f.length === 4 && f.every((x) => /^[0-9a-f]{64}$/.test(x.sha256) && x.bytes > 0) && !f.some((x) => /2026-11-11|pool-book/.test(x.file)) && f[0].sha256 === sha('{"a":1}\n'), JSON.stringify(f.map((x) => x.chain + ':' + x.file)))
+  check('every data file of that day, per chain, with its size and SHA-256; other days and state files are left out', f.length === 6 && f.every((x) => /^[0-9a-f]{64}$/.test(x.sha256) && x.bytes > 0) && !f.some((x) => /2026-11-11|pool-book/.test(x.file)) && f[0].sha256 === sha('{"a":1}\n'), JSON.stringify(f.map((x) => x.chain + ':' + x.file)))
+  check('...the pool life events of that day are anchored, not those of the day before', f.some((x) => x.chain === 'base' && x.file === 'history/pools-2026-11-12.jsonl' && x.sha256 === sha('{"p":1}\n') && !x.kind) && !f.some((x) => x.file === 'history/pools-2026-11-11.jsonl'), JSON.stringify(f.map((x) => x.chain + ':' + x.file)))
+  const snap = f.find((x) => x.file === 'impostors.json')
+  check('...and the look-alike list as it stands, marked a snapshot with the time it was written', snap && snap.chain === 'robinhood' && snap.kind === 'snapshot' && /^\d{4}-\d{2}-\d{2}T/.test(snap.written_at) && snap.sha256 === sha('{"items":[]}') && f.filter((x) => x.kind === 'snapshot').length === 1, JSON.stringify(snap))
+  // The list is rewritten by a rename every run: a fresh one is whole, so it never holds the day back, while a day file
+  // still being appended to does.
+  const old = new Date(Date.now() - 3600e3)
+  for (const r of Object.values(roots)) for (const n of ['stock-peg-2026-11-12.jsonl', 'stock-peg-runs-2026-11-12.jsonl', 'history/cases-2026-11-12.jsonl', 'history/registry-2026-11-12.jsonl', 'history/pools-2026-11-12.jsonl']) { try { fs.utimesSync(path.join(r, 'stock-peg', n), old, old) } catch (_) {} }
+  let settled = null
+  try { settled = dayFiles(roots, '2026-11-12', { settleMs: 5 * 60e3 }) } catch (e) { settled = e }
+  check('...a look-alike list written a moment ago does not hold the day back', Array.isArray(settled) && settled.length === 6, String(settled && settled.message || ''))
+  put(roots.base, 'history/pools-2026-11-12.jsonl', '{"p":1}\n')
+  let held = null
+  try { dayFiles(roots, '2026-11-12', { settleMs: 5 * 60e3 }) } catch (e) { held = e }
+  check('...while a pool life file of the day written a moment ago does', held instanceof NotSettled && /pools-2026-11-12/.test(held.message), String(held && held.message))
+  // A list a writer left half-written (it should never: it renames) is not hashed into the anchor for good.
+  put(roots.robinhood, 'impostors.json', '{"items":[')
+  let torn = null
+  try { dayFiles(roots, '2026-11-12', { settleMs: 0 }) } catch (e) { torn = e }
+  check('...and a look-alike list that is not whole JSON stops the run, never anchored torn', torn instanceof NotSettled && /impostors\.json/.test(torn.message), String(torn && torn.message))
+  put(roots.robinhood, 'impostors.json', '{"items":[]}')
   let threw = false
   try { dayFiles(roots, '../etc') } catch (_) { threw = true }
   check('...and a day that is not YYYY-MM-DD is refused', threw)
@@ -61,7 +84,7 @@ console.log('a day anchored')
   const r = await anchorDay({ roots, outDir: out, day: '2026-11-12', fetchImpl, now: () => Date.parse('2026-11-13T00:20:00Z'), log: () => {}, settleMs: 0 })
   const mfBytes = fs.readFileSync(path.join(out, 'manifest-2026-11-12.json'))
   const mf = JSON.parse(mfBytes)
-  check('the manifest names the day, its files, and the SHA-256 of the day before', mf.day === '2026-11-12' && mf.files.length === 4 && mf.previous?.day === '2026-11-11' && mf.previous.sha256 === sha(fs.readFileSync(path.join(out, 'manifest-2026-11-11.json'))))
+  check('the manifest names the day, its files, and the SHA-256 of the day before', mf.day === '2026-11-12' && mf.files.length === 6 && mf.previous?.day === '2026-11-11' && mf.previous.sha256 === sha(fs.readFileSync(path.join(out, 'manifest-2026-11-11.json'))))
   check('the SHA-256 of the manifest is what each calendar is sent, by POST', r.sha256 === sha(mfBytes) && asked.filter((a) => a.body === r.sha256).every((a) => a.method === 'POST') && asked.some((a) => a.body === r.sha256))
   check('one calendar down: the other proof is written, and the run says which failed', r.proofs.filter((p) => p.state === 'stamped').length === 1 && r.proofs.filter((p) => p.state === 'failed').length === 1)
   put(roots.base, 'stock-peg-2026-11-12.jsonl', '{"a":1}\n{"late":2}\n')

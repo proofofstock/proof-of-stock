@@ -20,7 +20,7 @@
     },
     {
       "name": "one reading is a crossing",
-      "find": "    } else pending = { t, p, to: cls }",
+      "find": "    } else pending = { t, p, to: cls, still }",
       "replace": "    } else { out.push({ type: cls === 'out' ? 'premium_above' : 'premium_back', at: t, premium: p, first_at: t, first_premium: p }); state = cls }",
       "expect": "FAIL above: the confirming reading, with the first one named"
     },
@@ -53,6 +53,12 @@
       "find": "  if (!f.types && !f.tokens) return true\n",
       "replace": "  if (!f.types) return true\n",
       "expect": "FAIL a token filter: exactly the signals of its tokens"
+    },
+    {
+      "name": "a pool fall is said as held by the next reading",
+      "find": "const POOL_HOLD = `and every reading for ${HOLD_MS / 3600e3} hours since",
+      "replace": "const POOL_HOLD = `and the next reading held it, ${HOLD_MS / 3600e3} hours since",
+      "expect": "FAIL a pool fall is said as held for hours, with the hold pool life uses"
     }
   ]
 }

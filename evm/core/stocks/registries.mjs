@@ -110,6 +110,22 @@ export function marketQuoteOf (rec, quotes) {
     note: 'another issuer\'s market quote for the share, times this token\'s multiplier; not the issuer\'s price, and no check uses it' }
 }
 
+/**
+ * How far a bid/ask mid must move before its reference counts as moved, as a fraction of the mid it last moved to: one
+ * basis point. Robinhood stamps every quote with its server's time, so a reference's age is how long its mid has been
+ * unchanged (scripts/stocks/stock-peg.mjs unchangedSince, and the passport). An exact comparison of two floats took a
+ * move in the last digits for a new price and dated a held quote minutes old (methodology review, 07.12). Measured
+ * against the mid of the last move, not the last run's, so a slow drift still counts once it adds up. A constant we
+ * choose, not a measurement. Robinhood's prices answer carries no session flag to read instead (its fields: bid, ask,
+ * tokenBid, tokenAsk, isTradingHalt, generatedAt, daily figures).
+ */
+export const REFERENCE_MOVE_MIN = 1e-4
+/** Whether a mid moved from `from` to `to` by more than REFERENCE_MOVE_MIN. A missing mid on either side is a move only when the two differ. */
+export function midMoved (from, to) {
+  if (!(from > 0) || !(to > 0)) return from !== to
+  return Math.abs(to / from - 1) > REFERENCE_MOVE_MIN
+}
+
 /** Robinhood stock tokens on its chain, with their token-unit quotes. The list throws; the prices may fail alone.
  *  Only deployments whose chainId equals the caller's are listed. */
 export async function readRobinhood (fetchImpl = fetch, { chainId, onBody = null } = {}) {
@@ -132,9 +148,13 @@ export async function readRobinhood (fetchImpl = fetch, { chainId, onBody = null
     const q = quotes ? quotes.get(a.tokenSymbol) : null
     // tokenBid/tokenAsk are the share's quote scaled to one token (measured: tokenBid / bid = currentMultiplier on every
     // token). They are not in Robinhood's published docs, so if they vanish, scale the documented bid/ask ourselves.
+    // Both sides from one source: the token pair when it has both, else the share pair scaled. Taken side by side, a
+    // quote missing one token side mixed a token price with a scaled share price (methodology review, 07.12).
     const mult = num(a.currentMultiplier)
-    const bid = num(q?.tokenBid) ?? (num(q?.bid) != null && mult > 0 ? num(q.bid) * mult : null)
-    const ask = num(q?.tokenAsk) ?? (num(q?.ask) != null && mult > 0 ? num(q.ask) * mult : null)
+    const tBid = num(q?.tokenBid), tAsk = num(q?.tokenAsk)
+    const tokenPair = tBid != null && tAsk != null
+    const bid = tokenPair ? tBid : num(q?.bid) != null && mult > 0 ? num(q.bid) * mult : null
+    const ask = tokenPair ? tAsk : num(q?.ask) != null && mult > 0 ? num(q.ask) * mult : null
     const mid = bid > 0 && ask > 0 ? (bid + ask) / 2 : null
     out.push({
       issuer: 'robinhood', chain_id: chainId, address, symbol: str(a.tokenSymbol), name: str(a.tokenName), isin: str(a.isin),

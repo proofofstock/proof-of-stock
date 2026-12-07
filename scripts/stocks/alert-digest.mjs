@@ -20,10 +20,14 @@ const CHAIN = '(base|robinhood)'
 /** Checks whose state (bad, then cleared) is told in the daily message. Exact keys, never a bare prefix. */
 export const DIGEST_STATES = Object.freeze([
   new RegExp(`^lone-pool:${CHAIN}$`), new RegExp(`^disagree:${CHAIN}$`), new RegExp(`^dexscreener:${CHAIN}$`), new RegExp(`^slow:${CHAIN}$`),
-  /^stale:(npm-guard|mcp-registry|release)$/,
+  /^stale:(npm-guard|mcp-registry|release)$/, /^b20:base:pair$/,
 ])
-/** Checks that are one-off events (a new key each time, never cleared): told once, in the daily message. */
-export const DIGEST_EVENTS = Object.freeze([new RegExp(`^shape:${CHAIN}:`)])
+/**
+ * Checks that are one-off events (a new key each time, never cleared): told once, in the daily message. The peg audit of
+ * the day before (peg-audit.mjs) is one per chain and day.
+ */
+export const DIGEST_EVENTS = Object.freeze([new RegExp(`^shape:${CHAIN}:`), new RegExp(`^audit:${CHAIN}:\\d{4}-\\d{2}-\\d{2}$`)])
+const isAudit = (e) => /^audit:/.test(e.key)
 /** A condition shorter than this is a flap: counted, not described. */
 export const DIGEST_MIN_MS = 3600e3
 /** An open condition whose check has not been evaluated for this long (a key renamed or retired) is closed. */
@@ -32,6 +36,8 @@ export const DIGEST_FORGET_MS = 48 * 3600e3
 export const TELEGRAM_MAX_CHARS = 4000
 /** One line of the digest is never longer than this, so one long text never holds the rest back. */
 export const DIGEST_LINE_CHARS = 600
+/** One chain's audit of the day before is one item of several lines: it gets this much. */
+export const DIGEST_AUDIT_CHARS = 1500
 /** At most this many pool-event lines are kept; the rest are counted. */
 export const DIGEST_POOL_LINES = 30
 
@@ -117,7 +123,7 @@ export function addPools (digest, text) {
 
 const hhmm = (t) => new Date(t).toISOString().slice(5, 16).replace('T', ' ')
 const span = (ms) => ms >= 3600e3 ? `${Math.round(ms / 3600e3)} h` : `${Math.max(1, Math.round(ms / 60e3))} min`
-const clip = (s) => s.length > DIGEST_LINE_CHARS ? s.slice(0, DIGEST_LINE_CHARS - 3) + '...' : s
+const clip = (s, n = DIGEST_LINE_CHARS) => s.length > n ? s.slice(0, n - 3) + '...' : s
 
 /**
  * The digest's part of the daily message within `max` characters, and the digest to keep once it is delivered.
@@ -129,8 +135,9 @@ export function digestMessage (digest, now, max = Infinity) {
   const d = normalDigest(digest)
   const rest = { ...emptyDigest(), open: d.open }
   const sections = [
+    { title: 'Peg audit of the day before (what the site showed):', items: d.events.filter(isAudit), line: (e) => e.text, max: DIGEST_AUDIT_CHARS, keep: (x) => rest.events.push(x) },
     { title: 'Came and went:', items: d.closed, line: (c) => `- ${hhmm(c.since)} to ${hhmm(c.until)} UTC: ${c.text}`, keep: (x) => rest.closed.push(x) },
-    { title: 'Format changes:', items: d.events, line: (e) => `- ${hhmm(e.at)} UTC: ${e.text}`, keep: (x) => rest.events.push(x) },
+    { title: 'Format changes:', items: d.events.filter((e) => !isAudit(e)), line: (e) => `- ${hhmm(e.at)} UTC: ${e.text}`, keep: (x) => rest.events.push(x) },
     { title: 'Pools changed (depth facts, not verdicts):', items: d.pools, line: (l) => l, keep: (x) => rest.pools.push(x) },
   ]
   const flaps = Object.entries(d.flaps)
@@ -143,7 +150,7 @@ export function digestMessage (digest, now, max = Infinity) {
   for (const s of sections) {
     let started = false
     for (const x of s.items) {
-      const l = clip(s.line(x))
+      const l = clip(s.line(x), s.max)
       const piece = (started ? '' : (out.length ? '\n' : '') + s.title + '\n') + l
       if (!full && fits(piece)) { add(piece); started = true } else { full = true; held++; s.keep(x) }
     }

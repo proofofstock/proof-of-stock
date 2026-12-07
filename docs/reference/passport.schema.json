@@ -19,7 +19,7 @@
     "note": {
       "enum": ["not_in_registry", "no_readings", "no_reference", "reference_held_market_closed", "reference_held_market_open",
         "trading_halted", "paused", "no_dex_price", "pools_capped", "multiplier_change_pending", "calendar_unknown",
-        "reference_spread_wide", "reading_stale", "not_minted", "sources_disagree", "pools_disagree", "pool_price_implausible", "transfers_restricted", "transfers_paused"]
+        "reference_spread_wide", "reading_stale", "not_minted", "sources_disagree", "pools_disagree", "pool_price_implausible", "transfers_restricted", "transfers_paused", "pool_inactive"]
     },
     "transfers": {
       "description": "Base only (null on Robinhood Chain): what the token's own B20 transfer rules allow, read from Base at one block (docs/b20-transfers-tz.md, evm/core/stocks/b20.mjs). The issuer's own rule, never a verdict: it does not change in_registry. unknown when a read failed, a bound policy id does not exist, an answer did not decode, or the reading is older than 15 minutes.",
@@ -120,7 +120,8 @@
         "halted": { "type": ["boolean", "null"] },
         "bid": { "$ref": "#/definitions/number_or_null" },
         "ask": { "$ref": "#/definitions/number_or_null" },
-        "spread": { "$ref": "#/definitions/number_or_null" }
+        "spread": { "$ref": "#/definitions/number_or_null" },
+        "read_from": { "enum": ["reading", "issuer_list"] }
       }
     },
     "pool": {
@@ -134,6 +135,7 @@
         "price_usd": { "$ref": "#/definitions/number_or_null" },
         "side": { "enum": ["base", "quote"] },
         "liquidity_usd": { "$ref": "#/definitions/number_or_null" },
+        "dollar_side_usd": { "$ref": "#/definitions/number_or_null" },
         "volume_h24_usd": { "$ref": "#/definitions/number_or_null" }
       }
     },
@@ -187,7 +189,7 @@
             "deepest_pool_life": {
               "description": "the life of the deepest pool (evm/core/stocks/pool-life.mjs); null when the recorder tracks no live pool of the token",
               "type": ["object", "null"],
-              "required": ["pool", "dex_id", "state", "born_at", "born_source", "peak_usd", "peak_at", "last_usd", "last_at", "last_event"],
+              "required": ["pool", "dex_id", "state", "born_at", "born_source", "peak_usd", "peak_at", "last_usd", "last_at", "last_event", "pending_fall"],
               "additionalProperties": false,
               "properties": {
                 "pool": { "type": "string" },
@@ -199,7 +201,8 @@
                 "peak_at": { "$ref": "#/definitions/iso_time" },
                 "last_usd": { "type": "number", "minimum": 0 },
                 "last_at": { "$ref": "#/definitions/iso_time" },
-                "last_event": { "type": ["object", "null"], "required": ["event", "at"], "additionalProperties": false, "properties": { "event": { "enum": ["born", "drop", "drained", "revived", "gone"] }, "at": { "$ref": "#/definitions/iso_time" } } }
+                "last_event": { "type": ["object", "null"], "required": ["event", "at"], "additionalProperties": false, "properties": { "event": { "enum": ["born", "drop", "drained", "revived", "gone"] }, "at": { "$ref": "#/definitions/iso_time" } } },
+                "pending_fall": { "description": "a drop or a drain seen and not yet held long enough to be written as an event; null when none", "type": ["object", "null"], "required": ["kind", "since"], "additionalProperties": false, "properties": { "kind": { "enum": ["drop", "drained"] }, "since": { "$ref": "#/definitions/iso_time_or_null" } } }
               }
             },
             "pool_events_24h": { "type": "array", "description": "the token's drop, drained and gone pool events of the last 24 hours (/api/history/pools), newest last", "items": { "type": "object", "required": ["event", "at", "pool"], "properties": { "event": { "enum": ["drop", "drained", "gone"] } } } },

@@ -56,6 +56,7 @@
               "quote_symbol": { "type": ["string", "null"] },
               "price_usd": { "type": ["number", "null"] },
               "liquidity_usd": { "type": ["number", "null"] },
+              "dollar_side_usd": { "type": ["number", "null"], "description": "the pool's dollar side alone (its stablecoin or WETH, in dollars), which caps the counted depth liquidity_usd at twice it; null when no source said; absent before 07.12" },
               "volume_h24_usd": { "type": ["number", "null"] },
               "side": { "enum": ["base", "quote"], "description": "which side of the pair our token is; a quote-side pool is priced by inversion" }
             },
@@ -84,7 +85,7 @@
             "multicall": { "type": "string", "pattern": "^0x[a-f0-9]{40}$", "description": "Multicall3; calldata is its aggregate3 of exactly the calls the price used" },
             "calldata": { "type": "string", "pattern": "^0x82ad56cb[a-f0-9]*$" },
             "return_data": { "type": "string", "pattern": "^0x[a-f0-9]*$", "description": "what the node returned for calldata at block_number, byte for byte" },
-            "decoder": { "enum": ["v3_slot0", "v2_reserves", "v4_stateview"] },
+            "decoder": { "enum": ["v3_slot0", "v2_reserves", "v4_stateview", "metric_oracle"] },
             "pool": { "type": "string", "pattern": "^0x([a-f0-9]{40}|[a-f0-9]{64})$", "description": "the pool contract, or a Uniswap v4 pool id" },
             "token0": { "type": "string", "pattern": "^0x[a-f0-9]{40}$" },
             "token1": { "type": "string", "pattern": "^0x[a-f0-9]{40}$" },

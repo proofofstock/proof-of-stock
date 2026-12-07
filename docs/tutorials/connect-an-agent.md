@@ -90,8 +90,9 @@ curl -s https://proofofstock.com/mcp \
   -d '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | jq -r '.result.tools[].name'
 ```
 
-You should see ten names: `find_stock_token`, `list_stock_tokens`, `stock_passport`, `verify_stock_tokens`,
-`recent_impostors`, `compare_venues`, `verify_anchor`, `largest_gaps`, `data_freshness` and `address_on_date`. Each is described in [the tools reference](../reference/tools.md).
+You should see thirteen names: `find_stock_token`, `list_stock_tokens`, `stock_passport`, `verify_stock_tokens`,
+`recent_impostors`, `compare_venues`, `verify_anchor`, `largest_gaps`, `data_freshness`, `address_on_date`,
+`simulate_buy`, `check_before_buy` and `recent_signals`. Each is described in [the tools reference](../reference/tools.md).
 
 ## Step 2: ask for a passport
 

@@ -31,7 +31,7 @@
     <filter id="f-drop" x="-30%" y="-25%" width="160%" height="160%">
       <feDropShadow dx="0" dy="3" stdDeviation="3.2" flood-color="#04070F" flood-opacity="0.75"/>
     </filter>
-    <filter id="f-emboss" x="-20%" y="-20%" width="140%" height="140%">
+    <filter id="f-emboss" x="-40%" y="-20%" width="180%" height="140%">
       <feOffset in="SourceAlpha" dx="0" dy="1.4" result="o"/>
       <feGaussianBlur in="o" stdDeviation="1.1" result="b"/>
       <feFlood flood-color="#04070F" flood-opacity="0.55"/>
@@ -46,7 +46,7 @@
       <path d="M8 13 40 4l32 9v16c-10 6.5-22 10-32 10S18 35.5 8 29z" fill="url(#g-gloss)"/>
       <g filter="url(#f-emboss)" transform="translate(40 43) scale(2.55) translate(-8 -8)">
         <circle cx="8" cy="8" r="7" fill="url(#g-disc)"/>
-        <path d="M-8 8h14V6h4v2h14v1H9V7H7v2H-8z" fill="#0B1020" fill-opacity="0.92"/>
+        <path d="M1 8h5V6h4v2h5A7 7 0 0 1 14.928 9H9V7H7v2H1.072A7 7 0 0 1 1 8z" fill="#0B1020" fill-opacity="0.92"/>
       </g>
     </g>
     <use href="#g-shape" fill="none" stroke="url(#g-rim)" stroke-width="3" stroke-linejoin="round"/>

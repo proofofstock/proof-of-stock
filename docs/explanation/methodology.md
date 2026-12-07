@@ -12,6 +12,12 @@ reference price; every layer below reads that issuer first and the chain second.
 layers works the way it does. The field-by-field description is in
 [the passport reference](../reference/passport.md); the routes are in [the HTTP API reference](../reference/http-api.md).
 
+**Methodology version 2026-12-07.** What changed, and when: [Version and changes](#changelog). What we take as given
+without checking it: [Assumptions](#assumptions). The terms and their formulas: [Glossary](#glossary). How to repeat
+an answer without us, and what cannot be repeated: [How to reproduce an answer](#reproduce). This page carries no
+figures from our own measurements of coverage or accuracy; those are live at [`/api/overview`](../reference/http-api.md#route-overview)
+and [`/api/exam`](../reference/http-api.md#route-exam).
+
 ## Sources, per layer
 
 | Layer | Base (chain 8453) | Robinhood Chain (chain 4663) |
@@ -62,6 +68,7 @@ time is read from the chain from the next run on (15 minutes later); the factori
 | A pool with its own contract and `slot0` (Uniswap v3 and its forks) | `token0`, `token1`, `slot0`, each token's `balanceOf(pool)` | from `sqrtPriceX96` | both balances in dollars |
 | A constant-product pool | `token0`, `token1`, `getReserves`, `stable` | reserves ratio | both reserves in dollars; a pool whose `stable()` is true is a different curve and is not read |
 | Uniswap v4 | `StateView.getSlot0(poolId)` | from `sqrtPriceX96` | **not readable**: v4 keeps all pools' tokens in one contract, so the aggregator's figure is used |
+| A Metric pool (Robinhood Chain), whose price an oracle sets | `getImmutables`, `getSellAndBuyPrices`, each token's `balanceOf(pool)` | the middle of its sell and buy price (64.64 fixed point) | both balances in dollars; read only when `getImmutables` names the token and the asset in that order with the decimal scale of the two; a pool whose oracle fails has no price, and the aggregator's price for it is set aside |
 
 A stablecoin counts as $1. WETH is priced from the chain's deepest WETH/stable Uniswap v3 pool, read in the same call
 at the same block. **A pool does not set its own depth:** in "both balances in dollars", the stock token's balance is
@@ -69,7 +76,13 @@ valued at the issuer's reference price, never at the pool's own price, and is no
 no price (then only the stablecoin or WETH side counts). On 12.11 two Base pools whose `slot0` said about 1e40 dollars
 a token held dust of it; at their own price that dust would have been the deepest pool on the chain. A Uniswap v4 pool against WETH is not read: its currency may be native ETH, which sorts first, and
 the pool id alone does not say which. A pool whose `token0`/`token1` are not the token and the asset the listing
-claimed is not read either. Pools the code cannot decode (some forks) keep the aggregator's figures.
+claimed is not read either. Pools the code cannot decode (some forks) keep the aggregator's figures. A Metric pool's
+price is not a trade's: its oracle sets it, and the pool answers with it or reverts. Until 06.12 these pools were not
+read, and an aggregator's price for one of them, far from every other pool of the token, was the premium shown for days;
+now the chain's price stands, and the aggregator's, more than 2% away, refuses the premium as `sources_disagree`.
+While a known Metric pool's oracle reverts, the pool cannot trade at that block: the aggregator's last price for it is
+set aside for that reading (the pool is still counted as seen, never as eligible), so the token's other pools decide,
+or, with none, the premium is refused as `no_eligible_pool`. The run row counts such pools as `onchain.oracle_down`.
 
 **The chain wins.** For a pool both the chain and an aggregator see, the price is the chain's, and so is the liquidity
 unless the pool is Uniswap v4. This was decided on 12.11.2026, after the chain showed that 16 Base pools
@@ -192,7 +205,7 @@ data (`scripts/stocks/raw-store.mjs`).
 | The site rereads the recorded readings, the impostor list and the names file | every 5 minutes, with the registries | `refreshAll()` in `apps/stocks-web.mjs` |
 | The recorder takes a reading of every token | every 15 minutes, at minutes 07, 22, 37 and 52, with up to 30 s of random delay | `deployment/systemd/stp-peg.timer` |
 | The life of each pool is updated | with every recorder run, from the same reading | `scripts/stocks/stock-peg.mjs`, `evm/core/stocks/pool-life.mjs` |
-| The impostor list is rebuilt | every 6 hours, at 23 minutes past 00, 06, 12 and 18 (host time), and 5 minutes after boot | `deployment/systemd/stp-impostors.timer` |
+| The impostor list is rebuilt | every hour, at 23 minutes past, with up to 2 minutes of random delay, and 5 minutes after boot | `deployment/systemd/stp-impostors.timer` |
 
 One recorder run reads Base first, then Robinhood, one token at a time with a pause between tokens. So the readings
 of one run are spread over several minutes, and each carries its own `observed_at`. On Base the recorder skips tokens
@@ -230,6 +243,12 @@ A record on the list that fails is **held**: it gets no verdict, never `listed: 
 So a genuine new listing becomes listed some minutes after its creation, not at once: the mirror scans every 15
 minutes and only to finalized blocks. The issuer's list as served is still recorded in `list_proof` and the
 `/api/list` archive.
+
+A held record has no verdict on `/verify`, but a purchase is a different question. `check_before_buy` answers `deny`,
+`issuer_listed` with `reason: "listing_contradicted"`, when the hold says the chain contradicts the listing
+(`factory_conflict`, or `issuer_prefix_mismatch` on Base): whatever the token is, the chain says the issuer did not
+create it, and buying it is not buying the issuer's token. A record held only because the chain has not caught up
+(`awaiting_factory_confirmation`, `factory_check_unavailable`) is `unknown`, `listing_not_backed_yet`.
 
 - A symbol, a name or an address that looks similar never makes a token listed.
 - Case does not matter: addresses are compared in lower case.
@@ -273,6 +292,11 @@ premium = deepest_eligible_pool_price / reference_price - 1
 `premium` is a fraction: `0.004` means the on-chain price is 0.4% above the issuer's reference, and a negative value
 means below. The code is `pegReading()` in `evm/core/stocks/peg.mjs`.
 
+`simulate_buy`'s `effective_premium` is another number: the price of one quoted trade (dollars in divided by tokens
+out) over the same reference. It includes the pool's fee and the trade's own price impact, and it counts the stablecoin
+paid in at $1 (`amount_in.stable_assumed_usd`). So for the same pool it sits above `premium` by about the fee and the
+impact even when the market has not moved.
+
 ### Which pools count, and why
 
 A pool prices the stock token only when **all** of these hold:
@@ -282,11 +306,21 @@ A pool prices the stock token only when **all** of these hold:
    addresses come from the chain descriptor (`evm/chains/<chain>/descriptor.mjs`) and every passport lists them in
    `sources.pools_counted.paired_with_addresses`.
 3. The pool holds at least **$10,000** of liquidity: as the chain reads it, where the chain read the pool; else (and
-   for Uniswap v4 always) as the aggregator reports it.
+   for Uniswap v4 always) as the aggregator reports it. Counted no deeper than **twice its dollar side** (the
+   stablecoin or WETH it holds), where a source says what that side holds: the chain's balances, else DexScreener's
+   amount of each token. GeckoTerminal gives one figure for the whole pool, which then stands.
 4. There is a usable price for the token on its side of the pool: the chain's, where the chain read the pool; else the
    aggregator's (base side: `priceUsd`; quote side: GeckoTerminal's `quotePriceUsd`, else `priceUsd / priceNative`).
 
-Of the pools that pass, the deepest one sets the price.
+Of the pools that pass, the deepest one sets the price, by that counted depth.
+
+Why the dollar side caps the depth: a pool's depth is both its sides, the stock token valued at the issuer's price. A
+pool that holds almost nothing but the stock token (one side put in alone, or a price that has left its range) read as
+deep, became the deepest pool and set the premium, and its depth was the passport's `liquidity_usd` and
+`check_before_buy`'s `min_liquidity`. Its price is only where buying starts; almost nothing can be sold into it. Twice
+the dollar side is what a balanced pool with those dollars holds, so a balanced pool keeps its depth and a one-sided
+one counts for its dollars. Each pool of a reading carries the dollar side beside its depth (`dollar_side_usd`). A
+pool's life (below) still follows both sides, as it always has.
 
 Why the pairing rule: a source's dollar price for a pool is the price of the *other* token carried across. Against a
 stablecoin or WETH that is a market price. Against a memecoin it is circular. On Robinhood Chain memecoins are often
@@ -313,6 +347,7 @@ them.
 
 A null premium always comes with exactly one reason, decided in this order:
 
+<!-- generated from the code by scripts/docs/doc-tables.mjs: peg-refusals. Edit the code, then run it with --write. -->
 | `premium_refused` | Meaning |
 |---|---|
 | `no_reference` | the issuer publishes no usable price for this token |
@@ -320,8 +355,10 @@ A null premium always comes with exactly one reason, decided in this order:
 | `no_pairs` | no pool lists the token |
 | `no_eligible_pool` | pools exist, but none passes the rules above |
 | `sources_disagree` | the chain and an aggregator priced the deepest pool more than 2% apart; `dex_price_usd` is the chain's |
-| `pools_disagree` | decided last: the deepest pool, priced by an aggregator alone, is more than 2% from every pool of a group the token's other pools form (see above); `dex_price_usd` is the deepest pool's |
 | `reference_spread_wide` | the issuer's quote is wider than 1%, or crossed |
+| `implausible_vs_reference` | the deepest pool prices the token more than 4 times, or under 1/4 of, the issuer's price: the pool is not this token's; `dex_price_usd` is the pool's |
+| `pools_disagree` | decided last: the deepest pool, priced by an aggregator alone, is more than 2% from every pool of a group the token's other pools form (see above); `dex_price_usd` is the deepest pool's |
+<!-- end of generated: peg-refusals -->
 
 ### The reference's age
 
@@ -333,7 +370,16 @@ The premium is only as meaningful as the reference is recent, so every reference
   (`<root>/stock-peg/reference-since.json`). The age is the time since the mid last **changed**.
 
 The passport recomputes the age against the time you ask, so a stopped recorder cannot leave an old reference looking
-fresh.
+fresh. And it shows the fresher of two references: the last reading's, which the recorder read once at the start of its
+run, and the issuer's list as the site read it minutes ago (`reference.read_from`). A Coinbase NAV is the one with the
+later update time. A Robinhood mid is the reading's while the list's mid has not moved past one basis point from it,
+aged from when it last moved; once it has, the list's, aged from the time the recorder asked for the reading's quote:
+the mid moved after that, so that is the most it can be (this takes the list's answer as current when it was given: a
+list served from a cache older than the recorder's quote would not be). Only a list quote from after the recorder asked is newer at
+all; an older one leaves the reading's. The newer list's halt flag stands either way: a halt holds the mid still. Two
+kinds of reference are never mixed. `simulate_buy` and
+`check_before_buy` measure their premium against the reference the passport shows; `latest.premium` stays the
+reading's own.
 
 ### Two moments: `premium` and `premium_at_reference_time`
 
@@ -343,6 +389,11 @@ first priced reading taken at or after the reference last moved, so both prices 
 how long after the reference change that reading was taken. Only a reading within two recorder runs (1800 s) of the
 change counts, and only inside the requested window: when the reference moved before the window began, or no priced
 reading followed it within 1800 s, the field is `null` rather than a reading from another moment.
+
+`latest.premium` is against the reference the recorder read with that reading. The passport's `reference` may be a
+newer one from the issuer's list (`reference.read_from: "issuer_list"`), and then its age and the held notes describe
+the newer one, not the one `latest.premium` was computed against. `premium_at_reference_time` describes the readings,
+so it is dated from the reading's own reference, as before.
 
 ## Why US market sessions matter
 
@@ -386,30 +437,60 @@ and why `premium_at_reference_time` exists.
 The dataset is append-only. When readings are known to be wrong, they stay on disk, and the site leaves them out of
 every chart and statistic. The list is `KNOWN_BAD` in `evm/core/stocks/quarantine.mjs`.
 
-One window is quarantined today:
+<!-- generated from the code by scripts/docs/doc-tables.mjs: quarantine. Edit the code, then run it with --write. -->
+Three windows are quarantined today:
 
 | Window (UTC) | What went wrong | Which rows | Fixed by |
 |---|---|---|---|
-| 2026-11-09 17:30 to 19:55 | the recorder priced stock tokens from memecoin pools, which is circular (see above) | rows of that span with a premium whose deepest pool was not against `USDC`, `USDBC`, `DAI`, `WETH`, `USDG` or `ETH` | the same day: the recorder now prices only against dollar stables or WETH, matched by address |
+| 2026-11-08 00:00 to 2026-11-09 17:30 | the first night of the Robinhood recorder: a quote too wide to price against, or a pool against another stock token | Robinhood rows of that span with a premium whose issuer quote, from its own bid and ask, is crossed or wider than 1%, or whose deepest pool is not against a dollar stable or WETH | the next day: the recorder refuses a quote too wide to price against (reference_spread_wide) and prices only against dollar stables or WETH |
+| 2026-11-08 00:00 to 2026-12-07 00:00 | a deepest pool priced by an aggregator alone, apart from the token's other pools (pools_disagree, shipped 05.12) | rows with a premium whose deepest pool, read by an aggregator alone, the same rule finds apart from the other pools on the row; on rows from before the chain was read, only when more than 10% apart | the pools_disagree refusal (05.12) |
+| 2026-11-09 17:30 to 2026-11-09 19:55 | circular prices from memecoin pools, fixed the same day | rows of that span with a premium whose deepest pool was not against USDC, USDBC, DAI, WETH, USDG or ETH, matched by quote_symbol: rows of that span store no quote address | the same day: the recorder prices only against dollar stables or WETH, matched by address |
+<!-- end of generated: quarantine -->
 
-Rows of that window that were priced against one of those assets are kept. This filter matches the pool by
-`quote_symbol`, because rows of that span store no quote address.
+Rows of those spans that no rule covers are kept.
 
 <a id="evidence-rule"></a>
 ## Evidence rule
 
 No evidence, no claim. Every positive statement an answer makes carries the field that lets you check it; where that
-field is missing, the statement is `null`, not `true`. The tests run every kind of answer through this rule
+field is missing, the statement is `null`, not `true`. There is one exception, by default, and it is named in every
+answer it touches: [rules that hold with nothing to read](#evidence-exception). The tests run every kind of answer through this rule
 (`evm/core/stocks/evidence-rule.mjs`), and a mutation lock proves they notice when evidence goes missing.
 
 | Claim | Evidence | Without it |
 |---|---|---|
-| `listed`, `in_registry` | [`list_proof`](../reference/passport.md#field-list_proof): the issuer list, its SHA-256 and a command to recompute it | no verdict: `/verify` answers 503 |
+| `listed`, `in_registry` | [`list_proof`](../reference/passport.md#field-list_proof): the issuer list, its SHA-256 and a command to recompute it, and [`issuer_factory`](../reference/passport.md#field-issuer_factory): the factory's creation event. What you can recompute yourself is narrower than what the proof names, see below | no verdict: `/verify` answers 503 |
 | `minted: true` | the issuer's own supply field (Coinbase `total_supply`) | `minted: null`. Robinhood reports no supply, so nothing here says a Robinhood token is minted |
 | `premium` | `latest.price_evidence`: the pool read at a block, with a command to repeat it ([how](#evidence-for-each-price)) | `price_evidence: { evidence: "none" }`: an aggregator alone priced it, so the premium is a figure with its source and time, not a proof |
 
 The passport shows `latest.price_evidence` from 12.11. A reading recorded before the chain was read says
 `evidence: "none"`. The matrix `gap` is a difference of two premiums: each side's evidence is in its passport.
+
+**What `list_proof` lets you recompute, and what it does not.**
+
+- **The set of addresses, from the issuer.** `reproduce` reads the issuer's own API and prints `addresses_sha256`: equal
+  while the issuer's list is unchanged. This is the one part of the proof you can recompute without us, for Coinbase
+  and for Robinhood.
+- **`registry_hash`, only against our copy.** It covers more than the addresses (symbol, name, ISIN, multiplier, pending
+  multiplier, supply, pause), and the issuer's API serves those beside prices that change every few minutes, so no
+  command can rebuild it from the issuer. `/api/list/<hex>` serves the bytes it names, and you can check that they hash
+  to it; that they are what the issuer served is our record, not something you can ask the issuer for again.
+- **The factory, in part.** `issuer_factory.created: true` names the factory's event (`block`, `tx`, `log_index`): any
+  explorer shows it. `created: false` is an absence up to `checked_to_block`; checking it means reading every creation
+  log of the factory, and the answer gives no command for that.
+- **Ondo's list on Robinhood Chain: nothing.** Ondo publishes its list as a file, not an API we can point a command at,
+  so its `list_proof` has `reproduce: null` and `reproduce_unavailable` says why, and no factory check is made for its
+  tokens yet (`issuer_factory: null`).
+
+<a id="evidence-exception"></a>
+**The one exception: rules that hold with nothing to read.** `check_before_buy` has two rules whose source publishes
+nothing to check on Base: `trading_not_halted` and `multiplier_not_pending` (Coinbase's list has no halt field and
+no pending multiplier: `basis: "not_reported"`). By default they hold, so that a Base token can be allowed at all. That is a
+claim without evidence, and the answer says so three ways: each rule's `basis`, the sentence ("… because there is
+nothing to read"), and two fields a program reads without parsing the sentence, `allow_basis: "partly_unverified"`
+and `unverified_rules`, the rules by name. An allow on facts read only is `allow_basis: "checked"`. `policy.strict:
+true` turns the `not_reported` ones into `unknown`, `no_source`, so on Base `strict` never allows today; it is off by
+default.
 
 ## How we check ourselves
 
@@ -422,7 +503,16 @@ is public and each can be run without us, which is the point: a check you have t
 | **A kill switch off our host** (`deployment/KILLSWITCH.md`) | every minute | A Cloudflare Worker in the owner's own account compares the list our server decides against with each issuer's own list, read straight from the issuer. If our server would call listed something the issuer does not list, it trips, and the verdict routes answer `503` until the owner clears it by hand |
 | **A public exam** (`scripts/exam.mjs`, the `exam` branch) | once a day | Every token on the issuers' lists, the week's look-alikes, strangers and listed tokens asked on the other chain, with the right answers read from the issuers themselves. It scores false "listed", false "not listed", real tokens called fakes, look-alikes missed, refusals, `list_proof` against the issuer's list, price evidence replayed on chain, and latency. The report carries the SHA-256 of the question set, so anyone can rerun it; the latest is at [`/api/exam`](../reference/http-api.md#route-exam) |
 | **An outside check** (`scripts/canary.mjs`, on GitHub's runners) | asks for every 30 min; GitHub runs it a few times a day | It runs off our host: the page, the freshness of lists and prices, a known listed token and a known look-alike, the MCP tool list, each issuer list hashed independently from the issuer's own API against our `list_proof`, and a passport's on-chain price evidence called again at its block for the same bytes |
-| **Daily anchors in Bitcoin** (`scripts/stocks/anchor.mjs`) | once a day, 00:20 UTC | A manifest of the SHA-256 of every data file the previous day produced, chained to the day before and timestamped through two OpenTimestamps calendars. It proves when the files existed in this form, so a recorded reading cannot be changed after the fact. It does not prove the reading is right: the exam is for that. The block a proof names is not taken on the calendar's word either: the merkle root its path ends at is compared daily with what block explorers outside OpenTimestamps report for that height, and until two of them agree the answer says the block is claimed, not confirmed. The same hash also goes to Base and Robinhood Chain once a day as plain text, which is reach rather than proof: those two chains are sequenced by the issuers this service checks, which is why Bitcoin is the root. Public at [`/anchors/`](../reference/http-api.md#route-anchors) |
+| **Daily anchors in Bitcoin** (`scripts/stocks/anchor.mjs`) | once a day, 00:20 UTC | A manifest of the SHA-256 of the previous day's append-only files on each chain (the readings, the run rows, the look-alike cases, the registry changes and the pool life events), and of the look-alike list as it stood when the manifest was built (`kind: "snapshot"`, with the time it was last written), chained to the day before and timestamped through two OpenTimestamps calendars. Working state rewritten in place (the pool book, `pool-life.json`, the reference ages, the names file) is not in it. It proves the files existed in this form by that day, so a reading cannot be changed after its anchor without the change showing. It does not prove the reading is right: the exam is for that. Nor does it cover the time before the anchor: see below. The block a proof names is not taken on the calendar's word either: the merkle root its path ends at is compared daily with what block explorers outside OpenTimestamps report for that height, and until two of them agree the answer says the block is claimed, not confirmed. The same hash also goes to Base and Robinhood Chain once a day as plain text, which is reach rather than proof: those two chains are sequenced by the issuers this service checks, which is why Bitcoin is the root. Public at [`/anchors/`](../reference/http-api.md#route-anchors) |
+
+<a id="anchor-limits"></a>
+**What an anchor does not cover.** A day file is written through its day and anchored after it ends, so between a
+row's write and its anchor (a day and twenty minutes for the first row of a day, longer when the run is retried) the
+host can write anything into that file, and the anchor seals whatever is there. An anchor proves a file has not changed
+since its anchor; it does not prove it was never changed before. And the day files themselves are not published: the
+manifest names them by hash, and checking one needs its exact bytes, which today only the host and its backups hold.
+What anyone can check today is the manifest's place in time, and the issuer lists this service serves by hash
+(`/api/list/<hex>`).
 
 Keeping one answer, rather than checking the whole service, is a different thing:
 [Keep a receipt of a check](../how-to/keep-a-receipt.md).
@@ -455,6 +545,105 @@ journal; the chain is what a swap meets. When a token's rules change between two
 reading is as old as the block it was read at, by the block's own time. Robinhood Chain tokens are not B20, and their pause stays what Robinhood's
 list says.
 
+<a id="assumptions"></a>
+## Assumptions
+
+What every number on this site takes as given and does not check. If one of these is false, the numbers built on it
+are wrong in the way the right-hand column says.
+
+| Assumption | Where it is used | If it is false |
+|---|---|---|
+| **A dollar stablecoin is worth $1.** Each chain's dollar stablecoins, matched by address (every passport lists them in `sources.pools_counted.paired_with_addresses`) | a pool's price against a stablecoin; the dollar side of its depth; `simulate_buy`'s amount in (`stable_assumed_usd: 1`) | a stablecoin off its peg shows up as a premium of the stock token, and as depth that is not there |
+| **WETH is priced from one pool**: the chain's deepest WETH/stablecoin Uniswap v3 pool, read in the same call at the same block | every price and depth against WETH | a push of that one pool for one block moves every WETH-paired price of that reading |
+| **A pool's price is its mid**, without its fee: `slot0`, a reserves ratio, or a Metric pool's middle of sell and buy | `premium`, `dex_price_usd` | none for the mid itself; a trade pays the fee and its impact on top, which is what `simulate_buy`'s effective premium shows |
+| **Coinbase's reference is a NAV, total return**, at its own update time, in token units (no multiplier applied) | `premium` on Base | it is not the share's last trade: dividends and corporate actions are in it, and it moves in steps |
+| **Robinhood's reference is the mid of its token bid and ask**, dated from when we first saw the mid change | `premium` and `reference.age_s` on Robinhood Chain | the mid changed somewhere between two of our readings, so its age can be short by up to one recorder interval |
+| **Our host's clock is right to within seconds.** The system's time service sets it; we publish no measure of it | every `age_s`, `observed_at`, the 15-minute and 2-hour rules | an age compares the issuer's clock or a block's time with ours: a skew between them is read as age |
+| **The NYSE calendar table is right**, through 2027 | `market_session`, the held-reference notes | a day past the table is `unknown`, never `regular` |
+| **The issuer's API is the issuer's word** | the list, the reference, the pause, the multiplier | nothing here can check it against the issuer's books: `reference_evidence: "issuer_api_not_reproducible"` |
+
+<a id="glossary"></a>
+## Glossary
+
+| Term | What it is |
+|---|---|
+| `premium` | `pool_price / reference_price - 1`, the deepest eligible pool's price over the issuer's reference, as a fraction |
+| pool price from `slot0` | token1 per token0 `= (sqrtPriceX96 / 2^96)^2 × 10^(decimals0 - decimals1)`, inverted when the stock token is token1; in dollars through the other side (a stablecoin at $1, WETH through its pool) |
+| depth, `liquidity_usd` | the pool's two balances in dollars: the stock token at the **issuer's reference**, never at the pool's own price, plus the stablecoin at $1 or WETH at its pool's price. With no reference, the dollar side only (`basis` says which) |
+| eligible pool | paired with a stablecoin or WETH by address, at least $10,000 deep, with a usable price for the token |
+| reference mid | `(tokenBid + tokenAsk) / 2` (Robinhood) |
+| spread | `(ask - bid) / mid`; above `0.01`, or crossed, the premium is refused (`reference_spread_wide`) |
+| `reference.age_s` | `now - the reference's time`: Coinbase's `nav_price_updated_at`; for Robinhood, when the mid last changed |
+| `premium_at_reference_time` | the premium of the first priced reading at or after the reference last moved, within 1,800 s of it |
+| effective price | `dollars in / tokens out` of one quote: fee and impact included |
+| `effective_premium` | `effective_price / reference_price - 1` |
+| `price_impact` | `effective_price / pool mid read with the quote - 1` |
+| `drop` | depth `<= 0.5 ×` the highest reading of the hour before on the same basis, in every reading for 2 hours (6 for a pool that came back from a fall in the last 7 days) |
+| `drained` | depth under $10,000, in every reading for 2 hours (6 likewise) |
+| `addresses_sha256` | `SHA-256` of the list's addresses, lowercase, sorted bytewise, each followed by `\n` |
+| `registry_hash` | `sha256:` + `SHA-256` of the JSON of the canonical list (address, symbol, name, ISIN, multiplier, pending multiplier, supply, pause), sorted by address |
+| manifest hash | `SHA-256` of the manifest file's bytes; each manifest names the one before it by the same hash |
+| decision | `deny` if any enforced rule is `false`; else `unknown` if any is not `true`; else `allow` |
+| `allow_basis` | on an allow, `checked` when every enforced rule held on a fact read, `partly_unverified` when one held with nothing to read ([the exception](#evidence-exception)) |
+
+<a id="reproduce"></a>
+## How to reproduce an answer
+
+Step by step, what you can repeat without us, what needs more than a public node, and what cannot be repeated at all.
+
+**A verdict (`/verify`, `verify_stock_tokens`, a passport's `issuer`).**
+
+1. Run `list_proof.reproduce`. It reads the issuer's API, not ours, and prints `addresses_sha256`. Equal: the verdict
+   was decided against the issuer's list as it is now. Different: the issuer's list has changed since `read_at`.
+2. Fetch `list_proof.addresses_url` and look for the address. That copy is ours, and it hashes to `addresses_sha256`;
+   once the issuer's list has changed, nobody can fetch the old one from the issuer.
+3. Open the factory's event named in `issuer_factory` (`tx`, `log_index`) on any explorer of the chain.
+4. Cannot be repeated: the rest of the issuer's record (symbol, name, multiplier, pause) as it was served, which
+   `registry_hash` names; a factory's `created: false` without scanning its logs yourself; anything about Ondo's list.
+
+**A price (`latest.price_evidence` in a passport).**
+
+1. With `evidence: "onchain"`, run `reproduce` (`cast call --block … <calldata>`) against a node. The output is
+   `return_data`, byte for byte.
+2. On Base a public RPC answers at old blocks. On Robinhood Chain the public RPC keeps state for minutes:
+   `reproduce_needs: "archive_rpc"` says you need a node that keeps old state.
+3. Decode `return_data` with the row's `decoder` and `decimals`: the pool's price, and WETH's when the pool is against
+   WETH.
+4. Divide by the reference and subtract one: the premium. The arithmetic is yours; the reference is our record of the
+   issuer's answer and cannot be asked for again (`reference_evidence: "issuer_api_not_reproducible"`).
+5. Cannot be repeated: a price with `evidence: "none"` (an aggregator's answer alone).
+
+**A purchase check (`simulate_buy`, `check_before_buy`).**
+
+1. The verdict inside it: as above, from its `list_proof`.
+2. The quote: `quote.source` and `quote.quoted_at`, and `quote.block` where the quote was read from the chain. An
+   aggregator's route and quote cannot be asked for again as they were; a quote lives seconds.
+3. Each rule carries its `value`, `limit`, `evidence` and `basis`: the decision follows from them by the rule in the
+   glossary, and you can recompute it from the answer alone.
+
+**The past (`/anchors/`).** Recompute the manifest's SHA-256, then `ots verify` its proof; read the mirror
+transactions on Base and Robinhood Chain. To check a day file against its manifest you need the file's bytes, which are
+not published today ([what an anchor does not cover](#anchor-limits)).
+
+**Never reproducible from outside:** that the server runs the public code; the issuer's API answers beyond the address
+set; an aggregator's prices and quotes.
+
+<a id="changelog"></a>
+## Version and changes
+
+This page is versioned by date from 2026-12-07. A change to a rule that decides an answer gets a line here, on the day it
+ships; earlier changes are listed as the page itself dated them.
+
+| Version | What changed |
+|---|---|
+| 2026-12-07 | The daily anchor also covers the pool life events and a snapshot of the look-alike list, and says what it does not cover. `check_before_buy` names an allow that rests on rules with nothing to read (`allow_basis`, `unverified_rules`), and a fall pool life is still holding is `unknown` (`pool_fall_pending`), not silence. The pool signals say the hold as it is. New: Assumptions, Glossary, How to reproduce an answer, and what `list_proof` lets you recompute |
+| 2026-12-06 | Metric pools on Robinhood Chain are read from the chain, so the cross-check against an aggregator applies to them too |
+| 2026-12-02 | A pool's rise must hold for 2 hours before `born` or `revived` (`pool-life-v4`) |
+| 2026-12-01 | A pool's fall must hold for 2 hours (6 for a pool that blinks) before `drop` or `drained` |
+| 2026-11-26 | A one-word `registry_name` counts only when the symbol backs it |
+| 2026-11-12 | The chain wins over aggregators for a pool both see; `price_evidence`; `registry_name` added |
+| 2026-11-09 | Pools count only against a stablecoin or WETH matched by address; that day's memecoin-priced rows quarantined |
+
 ## Known limitations
 
 - **Recorded, not live.** Readings are taken every 15 minutes. `latest` is the last recorded reading, and the site
@@ -470,8 +659,8 @@ list says.
   A genuine tokenized stock of another issuer shows as "not in the registry". That is a statement about these two
   lists, not about the token.
 - **Impostor coverage is limited to tokens our dataset has seen, plus what a symbol search finds.** The list is built
-  from the names our own collector recorded, and every 6 hours from a search of DexScreener (every issuer symbol) and
-  GeckoTerminal (a few symbols a run, in rotation) for tokens sold under an issuer's symbol. A token found by search is
+  from the names our own collector recorded, and every hour from a search of DexScreener (every issuer symbol) and,
+  every 6 hours, GeckoTerminal (a few symbols a run, in rotation) for tokens sold under an issuer's symbol. A token found by search is
   judged only on the symbol and name its contract returns on chain, never on the provider's text. A token that neither
   the collector saw nor a search returns has no name here, so the passport cannot say what it resembles.
 - **The Base tail-6 look-alike rule is unmeasured.** On Base every Coinbase address starts the same way, so the

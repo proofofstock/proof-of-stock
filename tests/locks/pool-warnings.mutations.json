@@ -29,6 +29,18 @@
       "find": ", recent, error: s.error ?? null }",
       "replace": ", recent }",
       "expect": "FAIL ...and lifeOf says so too, so the guard never counts the old copy silence as evidence"
+    },
+    {
+      "name": "a fall pool life is still holding is not handed to the guard",
+      "find": "    const pendingFall = pend && (pend.kind === 'drop' || pend.kind === 'drained') ? { kind: pend.kind, since: pend.since ?? null } : null",
+      "replace": "    const pendingFall = null",
+      "expect": "FAIL a fall pool life is still holding is said (pending_fall), so no silence is taken from it; none is null"
+    },
+    {
+      "name": "a revival being held is handed on as a fall",
+      "find": "const pendingFall = pend && (pend.kind === 'drop' || pend.kind === 'drained') ?",
+      "replace": "const pendingFall = pend ?",
+      "expect": "FAIL ...a revival being held is not a fall"
     }
   ]
 }

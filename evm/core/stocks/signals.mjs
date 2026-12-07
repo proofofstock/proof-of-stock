@@ -16,12 +16,16 @@
 
 import crypto from 'node:crypto'
 import { symbolLabel, nameLabel } from './untrusted-text.mjs'
-import { GONE_AFTER_RUNS, TRACK_FROM_USD } from './pool-life.mjs'
+import { GONE_AFTER_RUNS, TRACK_FROM_USD, HOLD_MS, HOLD_BOUNCED_MS, BOUNCE_MEMORY_MS } from './pool-life.mjs'
 
 /** The premium a crossing is signalled at, as a fraction: the limit simulate_buy applies by default (simulate.mjs). */
 export const PREMIUM_SIGNAL_AT = 0.03
 /** ...and the level it must come back under before a return is signalled, so one reading at the edge is not two signals. */
 export const PREMIUM_CLEAR_AT = 0.015
+
+// A pool's fall is written only once every reading has shown it for hours (pool-life.mjs): said as it is, not "the next
+// reading" (methodology review, 07.12).
+const POOL_HOLD = `and every reading for ${HOLD_MS / 3600e3} hours since still showed it (${HOLD_BOUNCED_MS / 3600e3} hours for a pool that came back from a fall in the last ${BOUNCE_MEMORY_MS / 86400e3} days)`
 
 /** Every signal type, with what it means. The docs and the API's own answers quote these. */
 export const SIGNAL_TYPES = Object.freeze({
@@ -32,11 +36,11 @@ export const SIGNAL_TYPES = Object.freeze({
   lookalike_opened: 'a token that copies an issuer-listed stock was flagged: a case opened in the look-alike archive (H1)',
   lookalike_changed: 'an open look-alike case changed what it copies',
   lookalike_closed: 'a look-alike case closed: the issuer listed the token, or it no longer copies a listed stock',
-  premium_above: `the premium of the token's deepest pool over the issuer's reference reached ${PREMIUM_SIGNAL_AT * 100}% either way, and the next reading held it`,
+  premium_above: `the premium of the token's deepest pool over the issuer's reference reached ${PREMIUM_SIGNAL_AT * 100}% either way, and the next reading held it; not when the pool's own price stood still at both readings (only the reference moved)`,
   premium_back: `the premium came back within ${PREMIUM_CLEAR_AT * 100}% after a premium_above, and the next reading held it`,
   b20_rule_changed: 'a transfer rule the issuer\'s B20 contract enforces changed on Base: a pause, a policy, or the answer for a kind of account',
-  pool_drop: 'the depth of a tracked pool fell by half or more within the hour, and the next reading held it',
-  pool_drained: `a tracked pool fell below $${TRACK_FROM_USD.toLocaleString('en-US')} of depth, and the next reading held it`,
+  pool_drop: `the depth of a tracked pool fell to half or less of its highest reading in the hour before, ${POOL_HOLD}`,
+  pool_drained: `a tracked pool fell below $${TRACK_FROM_USD.toLocaleString('en-US')} of depth, ${POOL_HOLD}`,
   pool_gone: `a tracked pool was absent from ${GONE_AFTER_RUNS} complete readings in a row`,
 })
 export const TYPE_NAMES = Object.freeze(Object.keys(SIGNAL_TYPES))
@@ -167,13 +171,17 @@ export function caseSignals ({ chain, events, from, origin, trusted = () => true
  * counts once the next reading holds it, and is signalled at that confirming reading. A refused premium (null) breaks
  * the pair. The state before the first reading is unknown, so a window that opens above the threshold says nothing:
  * a crossing is only one the readings saw happen.
- * @param {Array<[number, number|null]>} points  [ms, premium] oldest first
- * @returns {Array<{ type, at, premium, first_at, first_premium }>}
+ * ⚠ A POOL THAT DID NOT TRADE DID NOT MOVE. A rise past the threshold where the deepest pool's price stood still at both
+ *   readings of the pair (`still`, readings-window.mjs) is the issuer's reference moving, not the token's market: it is
+ *   not signalled, and the state stays where it was, so a later rise the pool itself makes is signalled then. The
+ *   return is signalled as before. A reading whose `still` is unknown counts as a pool that moved.
+ * @param {Array<[number, number|null, boolean|null, number|null]>} points  [ms, premium, still, reference age s] oldest first
+ * @returns {Array<{ type, at, premium, first_at, first_premium, reference_age_s }>}  reference_age_s at the confirming reading
  */
 export function premiumCrossings (points, { at = PREMIUM_SIGNAL_AT, clear = PREMIUM_CLEAR_AT } = {}) {
   const out = []
   let state = null, pending = null
-  for (const [t, p] of points || []) {
+  for (const [t, p, still, refAge] of points || []) {
     if (typeof p !== 'number' || !Number.isFinite(p)) { pending = null; continue }
     const a = Math.abs(p)
     const cls = a >= at ? 'out' : a < clear ? 'in' : 'mid'
@@ -181,9 +189,10 @@ export function premiumCrossings (points, { at = PREMIUM_SIGNAL_AT, clear = PREM
     if (state === null) { state = cls; continue }
     if (cls === state) { pending = null; continue }
     if (pending && pending.to === cls) {
-      out.push({ type: cls === 'out' ? 'premium_above' : 'premium_back', at: t, premium: p, first_at: pending.t, first_premium: pending.p })
+      if (cls === 'out' && pending.still === true && still === true) { pending = null; continue }
+      out.push({ type: cls === 'out' ? 'premium_above' : 'premium_back', at: t, premium: p, first_at: pending.t, first_premium: pending.p, reference_age_s: Number.isFinite(refAge) ? refAge : null })
       state = cls; pending = null
-    } else pending = { t, p, to: cls }
+    } else pending = { t, p, to: cls, still }
   }
   return out
 }
@@ -208,7 +217,9 @@ export function premiumSignals ({ chain, byToken, records, from, origin, session
         summary: above
           ? `The deepest pool of ${sym(r.symbol, t)} on ${chain} traded at ${pct(c.premium)} against the issuer's reference, past ${PREMIUM_SIGNAL_AT * 100}%, in two readings in a row.`
           : `The premium of ${sym(r.symbol, t)} on ${chain} came back to ${pct(c.premium)}, within ${PREMIUM_CLEAR_AT * 100}%, in two readings in a row.`,
-        data: { premium: c.premium, first_premium: c.first_premium, first_at: iso(c.first_at), threshold: above ? PREMIUM_SIGNAL_AT : PREMIUM_CLEAR_AT, market: session ? session(c.at).session : null },
+        // The reference's age at the confirming reading: a premium against a reference hours old is partly the market
+        // moving since (methodology review, 07.12).
+        data: { premium: c.premium, first_premium: c.first_premium, first_at: iso(c.first_at), threshold: above ? PREMIUM_SIGNAL_AT : PREMIUM_CLEAR_AT, market: session ? session(c.at).session : null, reference_age_s: c.reference_age_s ?? null },
         evidence: { url: `${origin}/api/passport?chain=${chain}&address=${t}`, readings_day: iso(c.at).slice(0, 10), anchors_url: `${origin}/anchors/`, note: 'the premium readings of that day are in the day\'s data files, whose hashes the day\'s anchor timestamps' } }))
     }
   }

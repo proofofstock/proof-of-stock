@@ -49,11 +49,15 @@ export const KNOWN_BAD = Object.freeze([
   {
     from: Date.parse('2026-11-08T00:00:00Z'), to: FIRST_NIGHT_END - 1,
     reason: 'the first night of the Robinhood recorder: a quote too wide to price against, or a pool against another stock token',
+    rows: 'Robinhood rows of that span with a premium whose issuer quote, from its own bid and ask, is crossed or wider than 1%, or whose deepest pool is not against a dollar stable or WETH',
+    fixed_by: 'the next day: the recorder refuses a quote too wide to price against (reference_spread_wide) and prices only against dollar stables or WETH',
     covers: (row) => row.premium != null && row.issuer === 'robinhood' && (quoteTooWide(row.reference) || pricedAgainstOther(row)),
   },
   {
     from: Date.parse('2026-11-08T00:00:00Z'), to: POOLS_RULE_SHIPPED,
     reason: 'a deepest pool priced by an aggregator alone, apart from the token\'s other pools (pools_disagree, shipped 05.12)',
+    rows: 'rows with a premium whose deepest pool, read by an aggregator alone, the same rule finds apart from the other pools on the row; on rows from before the chain was read, only when more than 10% apart',
+    fixed_by: 'the pools_disagree refusal (05.12)',
     covers: (row) => {
       if (row.premium == null) return false
       const { deepest, others } = poolsOfRow(row)
@@ -68,6 +72,8 @@ export const KNOWN_BAD = Object.freeze([
   {
     from: Date.parse('2026-11-09T17:30:00Z'), to: Date.parse('2026-11-09T19:55:00Z'),
     reason: 'circular prices from memecoin pools, fixed the same day',
+    rows: 'rows of that span with a premium whose deepest pool was not against USDC, USDBC, DAI, WETH, USDG or ETH, matched by quote_symbol: rows of that span store no quote address',
+    fixed_by: 'the same day: the recorder prices only against dollar stables or WETH, matched by address',
     covers: (row) => row.premium != null && pricedAgainstOther(row),
   },
 ])

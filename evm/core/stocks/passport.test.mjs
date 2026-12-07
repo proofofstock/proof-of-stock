@@ -4,7 +4,13 @@
 //
 // Run: node evm/core/stocks/passport.test.mjs
 
-import { buildPassport, NOTE_CODES, liquidityOf, THIN_LIQUIDITY_USD, LIQUIDITY_BASIS } from './passport.mjs'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { loadWindow, readingsOf } from './readings-window.mjs'
+import { buildPassport, NOTE_CODES, liquidityOf, THIN_LIQUIDITY_USD, LIQUIDITY_BASIS, POOL_INACTIVE_VOLUME_USD, dexStillSince, currentReference } from './passport.mjs'
+import { premiumOf } from './simulate.mjs'
+import { REFERENCE_MOVE_MIN } from './registries.mjs'
 import { resemblance, tickerOf } from './impostor.mjs'
 
 let passed = 0, failed = 0
@@ -61,7 +67,7 @@ console.log('a registry token')
   check('a pending multiplier change is named', pend.notes.includes('multiplier_change_pending') && pend.issuer.multiplier_pending === 1.02)
 
   // A token with no NAV still has a DEX price: saying "no DEX price" there would contradict the price shown beside it.
-  const noNav = buildPassport({ address: A, chainId: 8453, registry: [cb()], readings: [reading('2026-11-08T13:45:00Z', null, { premium_refused: 'no_reference', dex_price_usd: 181, reference: { kind: 'nav_total_return', price_usd: null, updated_at: null, age_s: null, halted: null } })], now })
+  const noNav = buildPassport({ address: A, chainId: 8453, registry: [cb({ reference: { kind: 'nav_total_return', price_usd: null, bid: null, ask: null, updated_at: null, halted: null } })], readings: [reading('2026-11-08T13:45:00Z', null, { premium_refused: 'no_reference', dex_price_usd: 181, reference: { kind: 'nav_total_return', price_usd: null, updated_at: null, age_s: null, halted: null } })], now })
   check('no reference is named as such, never as no DEX price', noNav.notes.includes('no_reference') && !noNav.notes.includes('no_dex_price'), JSON.stringify(noNav.notes))
   const wide = buildPassport({ address: A, chainId: 8453, registry: [cb()], readings: [reading('2026-11-08T13:45:00Z', null, { premium_refused: 'reference_spread_wide', dex_price_usd: 181, dex_inside_quote: true })], now })
   check('a quote too wide to price against is named, not called a missing DEX price', wide.notes.includes('reference_spread_wide') && !wide.notes.includes('no_dex_price') && wide.latest.dex_inside_quote === true)
@@ -124,6 +130,113 @@ console.log('pool depth (owner, 26.11)')
   check('nothing read: null', liquidityOf(null) === null)
   check('the threshold is 50,000 USD', THIN_LIQUIDITY_USD === 50000)
   check('the basis says it is the pool\'s size, in dollars', /deepest pool/.test(LIQUIDITY_BASIS) && /US dollars/.test(LIQUIDITY_BASIS))
+}
+
+console.log('the fresher reference: the last reading\'s or the issuer\'s list now (methodology review, 07.12)')
+{
+  // Tuesday, regular session. The recorder read the NAV at the start of a run; the site's list has read a newer one since.
+  const now = Date.parse('2026-11-10T15:00:00Z')
+  const nav = (price, at) => ({ kind: 'nav_total_return', price_usd: price, bid: null, ask: null, updated_at: at, halted: null })
+  const r = reading('2026-11-10T14:50:00Z', 0.001, { reference: { ...nav(180, '2026-11-10T14:20:00Z'), age_s: 1800 } })
+  const fresh = buildPassport({ address: A, chainId: 8453, registry: [cb({ reference: nav(181, '2026-11-10T14:55:00Z') })], readings: [r], now })
+  check('a NAV the list updated after the reading\'s is the one shown, aged from its own time', fresh.reference.price_usd === 181 && fresh.reference.age_s === 300 && fresh.reference.read_from === 'issuer_list', JSON.stringify(fresh.reference))
+  check('...and it is not called held while the exchange is open', !fresh.notes.includes('reference_held_market_open'), JSON.stringify(fresh.notes))
+  check('...while the reading itself is kept as recorded', fresh.latest.premium === 0.001)
+  check("...and the premium at reference time is still dated from the reading's own reference", fresh.latest.premium_at_reference_time && fresh.latest.premium_at_reference_time.premium === 0.001 && fresh.latest.premium_at_reference_time.lag_s === 1800, JSON.stringify(fresh.latest.premium_at_reference_time))
+  const ownOnly = buildPassport({ address: A, chainId: 8453, registry: [cb({ reference: nav(180, '2026-11-10T14:20:00Z') })], readings: [r], now })
+  check('the same NAV in both: the reading\'s, aged now', ownOnly.reference.read_from === 'reading' && ownOnly.reference.age_s === 2400 && ownOnly.notes.includes('reference_held_market_open'), JSON.stringify([ownOnly.reference, ownOnly.notes]))
+  const listOlder = currentReference(r, cb({ reference: nav(179, '2026-11-10T13:00:00Z') }), now)
+  check('a list older than the reading does not replace it', listOlder.read_from === 'reading' && listOlder.ref.price_usd === 180)
+  const listBlank = currentReference(r, cb({ reference: nav(null, '2026-11-10T14:59:00Z') }), now)
+  check('a list without a price does not replace the reading', listBlank.read_from === 'reading' && listBlank.ref.price_usd === 180)
+  const otherKind = currentReference(r, cb({ reference: { kind: 'token_bid_ask_mid', price_usd: 181, bid: 180.9, ask: 181.1, updated_at: '2026-11-10T14:59:00Z', quoted_at: '2026-11-10T14:59:00Z', halted: false } }), now)
+  check('two kinds of reference are never mixed', otherKind.read_from === 'reading' && otherKind.ref.kind === 'nav_total_return')
+  const noRef = currentReference(reading('2026-11-10T14:50:00Z', null, { reference: null }), cb({ reference: nav(181, '2026-11-10T14:55:00Z') }), now)
+  check('a reading without a reference: the list\'s', noRef.read_from === 'issuer_list' && noRef.age_s === 300)
+  const none = currentReference(null, cb({ reference: nav(181, '2026-11-10T14:55:00Z') }), now)
+  check('no reading: the list\'s, as before', none.read_from === 'issuer_list' && none.age_s === 300)
+
+  // The premium check of simulate_buy and check_before_buy reads the passport's reference.
+  const prem = premiumOf(181 * 1.01, fresh, now)
+  check('simulate_buy measures the premium against the fresher reference', prem.reference_usd === 181 && Math.abs(prem.effective_premium - 0.01) < 1e-12 && prem.reference_age_s === 300, JSON.stringify(prem))
+
+  // Robinhood: the list's quote time is only when its server answered; the recorder dates the mid from when it moved.
+  const H = '0x' + 'bb'.repeat(20)
+  const rh = (mid, at, over = {}) => ({ kind: 'token_bid_ask_mid', price_usd: mid, bid: mid - 0.05, ask: mid + 0.05, spread: 0.1 / mid, updated_at: at, quoted_at: at, halted: false, ...over })
+  const rhRec = (ref) => ({ issuer: 'robinhood', chain_id: 4663, address: H, symbol: 'TSLA', name: 'Tesla', isin: 'US88160R1014', multiplier: 1, multiplier_pending: null, supplied: true, paused: [], reference: ref })
+  // The reading's mid has not moved since 13:00; the recorder asked at 14:45.
+  const rr = { ...reading('2026-11-10T14:46:00Z', 0.001), token_address: H, reference: rh(400, '2026-11-10T13:00:00Z', { quoted_at: '2026-11-10T14:45:00Z', age_s: 6300 }) }
+  const same = buildPassport({ address: H, chainId: 4663, registry: [rhRec(rh(400 * (1 + REFERENCE_MOVE_MIN / 2), '2026-11-10T14:59:50Z'))], readings: [rr], now })
+  check('a Robinhood mid that has not moved past the threshold: the reading\'s, aged from when it last moved', same.reference.read_from === 'reading' && same.reference.price_usd === 400 && same.reference.age_s === 7200 && same.notes.includes('reference_held_market_open'), JSON.stringify([same.reference, same.notes]))
+  const moved = buildPassport({ address: H, chainId: 4663, registry: [rhRec(rh(402, '2026-11-10T14:59:50Z'))], readings: [rr], now })
+  check('a Robinhood mid that moved since the reading: the list\'s, at most as old as the reading\'s quote', moved.reference.read_from === 'issuer_list' && moved.reference.price_usd === 402 && moved.reference.updated_at === '2026-11-10T14:45:00.000Z' && moved.reference.age_s === 900 && !moved.notes.includes('reference_held_market_open'), JSON.stringify([moved.reference, moved.notes]))
+  check('...never aged from the server\'s answer', moved.reference.age_s !== 10)
+  const rrBlank = { ...rr, reference: rh(null, null) }
+  const unknown = currentReference(rrBlank, rhRec(rh(402, '2026-11-10T14:59:50Z')), now)
+  check('a Robinhood reading without a mid: the list\'s, its age unknown', unknown.read_from === 'issuer_list' && unknown.age_s === null)
+  const noQuote = currentReference({ ...rr, reference: { ...rr.reference, quoted_at: null } }, rhRec(rh(402, '2026-11-10T14:59:50Z')), now)
+  check("a moved mid with no quote time to bound it: the reading's, never seconds old", noQuote.read_from === 'reading' && noQuote.age_s === 7200, JSON.stringify(noQuote))
+  // The site's list read at 14:40, before the recorder asked at 14:45, with another mid: it is not newer.
+  const stale = buildPassport({ address: H, chainId: 4663, registry: [rhRec(rh(402, '2026-11-10T14:40:00Z'))], readings: [rr], now })
+  check("a list quote older than the reading's ask is not taken for newer, whatever its mid", stale.reference.read_from === 'reading' && stale.reference.price_usd === 400 && stale.reference.age_s === 7200 && stale.notes.includes('reference_held_market_open'), JSON.stringify([stale.reference, stale.notes]))
+  const halt = buildPassport({ address: H, chainId: 4663, registry: [rhRec(rh(400, '2026-11-10T14:59:50Z', { halted: true }))], readings: [rr], now })
+  check('a halt in the newer list is said, while the mid has not moved', halt.reference.halted === true && halt.reference.read_from === 'reading' && halt.notes.includes('trading_halted'), JSON.stringify([halt.reference, halt.notes]))
+  const resumed = currentReference({ ...rr, reference: { ...rr.reference, halted: true } }, rhRec(rh(400, '2026-11-10T14:59:50Z', { halted: false })), now)
+  check('...and so is its end', resumed.ref.halted === false)
+  const oldHalt = currentReference(rr, rhRec(rh(400, '2026-11-10T14:40:00Z', { halted: true })), now)
+  check('...but not from a list older than the reading', oldHalt.ref.halted === false)
+  const navOverRh = currentReference(rr, rhRec({ kind: 'nav_total_return', price_usd: 401, bid: null, ask: null, updated_at: '2026-11-10T14:59:00Z', halted: null }), now)
+  check('...nor a later NAV taken over a Robinhood reading', navOverRh.read_from === 'reading' && navOverRh.ref.kind === 'token_bid_ask_mid')
+  const noReading = currentReference(null, rhRec(rh(402, '2026-11-10T14:59:50Z')), now)
+  check('no Robinhood reading: the list\'s, its age unknown, as before', noReading.read_from === 'issuer_list' && noReading.age_s === null)
+}
+
+console.log('a pool that does not trade')
+{
+  const now = Date.parse('2026-11-10T16:00:00Z') // Tuesday, regular session
+  const top = (vol) => ({ seen: 1, eligible: 1, capped: false, top: [{ pair_address: '0xpool', dex_id: 'uniswap', quote_symbol: 'USDC', price_usd: 190, liquidity_usd: 100_000, volume_h24_usd: vol }] })
+  // Every 15 minutes the same pool price; the premium moves only because the reference moves.
+  const row = (iso, ref, over = {}) => reading(iso, 190 / ref - 1, { dex_price_usd: 190, reference: { kind: 'nav_total_return', price_usd: ref, updated_at: iso, age_s: 0, halted: null }, pools: top(20), ...over })
+  const series = (n, step = 900e3, end = now - 60e3) => Array.from({ length: n }, (_, i) => new Date(end - (n - 1 - i) * step).toISOString())
+  const still = series(6).map((iso, i) => row(iso, 180 + i))
+  const pass = (readings) => buildPassport({ address: A, chainId: 8453, registry: [cb()], readings, now })
+  const p = pass(still)
+  check('the deepest pool at one price for over an hour, with almost no volume: pool_inactive, the premium kept', p.notes.includes('pool_inactive') && p.latest.premium != null, JSON.stringify(p.notes))
+  check('...and it is the last note', p.notes[p.notes.length - 1] === 'pool_inactive')
+  check('under an hour: not yet', !pass(still.slice(-4)).notes.includes('pool_inactive'))
+  const traded = still.map((r, i) => (i === still.length - 1 ? { ...r, dex_price_usd: 191 } : r))
+  check('the pool moved at the latest reading: no note', !pass(traded).notes.includes('pool_inactive'))
+  const moved = still.map((r, i) => (i === 2 ? { ...r, dex_price_usd: 189 } : r))
+  check('...moved within the hour: no note', !pass(moved).notes.includes('pool_inactive'))
+  const busy = still.map((r) => ({ ...r, pools: top(POOL_INACTIVE_VOLUME_USD) }))
+  check(`a 24 h volume of $${POOL_INACTIVE_VOLUME_USD} or more: no note`, !pass(busy).notes.includes('pool_inactive'))
+  const unknownVol = still.map((r) => ({ ...r, pools: top(null) }))
+  check('an unknown volume: the still price decides', pass(unknownVol).notes.includes('pool_inactive'))
+  const otherTop = { ...top(20), top: [{ ...top(20).top[0], pair_address: '0xother' }] }
+  const otherPool = still.map((r, i) => (i === still.length - 1 ? { ...r, dex_pool: '0xother', pools: otherTop } : r))
+  check('the same price from another pool is no still pool', !pass(otherPool).notes.includes('pool_inactive'))
+  // The window's own flag (readings-window.mjs) decides where it is given, over the rows' prices.
+  const flagged = still.map((r, i) => ({ token_address: A, observed_at: r.observed_at, premium: r.premium, dex_still: i > 0 }))
+  flagged[flagged.length - 1] = { ...still[still.length - 1], dex_still: true }
+  check('the window\'s flags: the same answer from compact points', pass(flagged).notes.includes('pool_inactive'))
+  flagged[2] = { ...flagged[2], dex_still: false }
+  check('...a point flagged as moved within the hour: no note', !pass(flagged).notes.includes('pool_inactive'))
+  flagged[2] = { ...flagged[2], dex_still: null }
+  check('...a point with no DEX price breaks the run too', !pass(flagged).notes.includes('pool_inactive'))
+  // End to end: the day file through the window (loadWindow, readingsOf) to the passport, as the site builds it.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'passport-still-'))
+  fs.mkdirSync(path.join(root, 'stock-peg'))
+  const viaWindow = async (rows) => {
+    fs.writeFileSync(path.join(root, 'stock-peg', 'stock-peg-2026-11-10.jsonl'), rows.map((r) => JSON.stringify(r)).join('\n') + '\n')
+    const w = await loadWindow(root, now, 24)
+    return pass(readingsOf(w.byToken.get(A), A))
+  }
+  check('through the window: a still pool gets the note', (await viaWindow(still)).notes.includes('pool_inactive'))
+  check('...and a pool that moved within the hour does not', !(await viaWindow(moved)).notes.includes('pool_inactive'))
+  fs.rmSync(root, { recursive: true, force: true })
+  check('since when: the reading that set the price', dexStillSince(still) === Date.parse(still[0].observed_at) && dexStillSince(moved) === Date.parse(moved[3].observed_at) && dexStillSince(traded) === null)
+  const schema = JSON.parse(fs.readFileSync(new URL('../../../docs/reference/passport.schema.json', import.meta.url), 'utf8'))
+  check('the note is a known code, and in the schema', NOTE_CODES.includes('pool_inactive') && JSON.stringify(schema).includes('"pool_inactive"'))
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

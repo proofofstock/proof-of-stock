@@ -1,0 +1,34 @@
+{
+  "_finding": "The readings window keeps each reading's reference age, which a premium signal carries (methodology review, 07.12).",
+  "target": "evm/core/stocks/readings-window.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/readings-window.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the window drops the reference age",
+      "find": "      return [t, p, still, refAge]\n",
+      "replace": "      return [t, p, still, null]\n",
+      "expect": "FAIL a point carries the reading's reference age, null when it is not a number"
+    },
+    {
+      "name": "any value is taken for an age",
+      "find": "typeof o.reference.age_s === 'number' && Number.isFinite(o.reference.age_s) ? o.reference.age_s : null",
+      "replace": "o.reference.age_s !== undefined ? o.reference.age_s : null",
+      "expect": "FAIL a point carries the reading's reference age, null when it is not a number"
+    },
+    {
+      "name": "any number is taken for an age",
+      "find": "typeof o.reference.age_s === 'number' && Number.isFinite(o.reference.age_s) ? o.reference.age_s : null",
+      "replace": "typeof o.reference.age_s === 'number' ? o.reference.age_s : null",
+      "expect": "FAIL a point carries the reading's reference age, null when it is not a number"
+    },
+    {
+      "name": "an age of 0 is dropped",
+      "find": "typeof o.reference.age_s === 'number' && Number.isFinite(o.reference.age_s) ? o.reference.age_s : null",
+      "replace": "o.reference.age_s ? o.reference.age_s : null",
+      "expect": "FAIL a point carries the reading's reference age, null when it is not a number"
+    }
+  ]
+}

@@ -10,6 +10,7 @@
 // sent, so the agent stops right after it says what it was asked.
 //
 // With no browser on the machine the suite says SKIP and passes, unless POS_BROWSER_TEST=required. CHROME_BIN names one.
+// CI sets it required, both on our runner (Google Chrome on its host, 05.12) and in the public copy on GitHub's Ubuntu.
 //
 // Run: node apps/demo-browser.test.mjs
 import fs from 'node:fs'

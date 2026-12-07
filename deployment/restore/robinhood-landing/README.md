@@ -27,4 +27,9 @@ Three texts outside the page were edited and need their Robinhood words back by 
   these files would be undone too.
 - The same six files are copied here as `*.orig`.
 
+The copies carry the site icon as it was drawn then, with the band across the whole shield. Since 07.12 the band
+stays inside the disc (`apps/stocks-web/shield.svg`). After an exact restore, put the current icon back into
+`index.html` (the `<link rel="icon">`) and `style.css` (`.foot-mark`); the site test names
+the place if one is missed.
+
 Then `npm test` and ship as usual.

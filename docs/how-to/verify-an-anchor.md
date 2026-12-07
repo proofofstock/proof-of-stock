@@ -1,12 +1,15 @@
 # Check that our data existed on a given day
 
-Once a day we write a manifest: the SHA-256 of every data file the previous day produced (the price readings, the
-recorder's run rows, the case archive and the registry snapshots), with the SHA-256 of the manifest before it. The
+Once a day we write a manifest: the SHA-256 of each record file the previous day produced (the price readings, the
+recorder's run rows, the case archive, the registry snapshots and the pool life events) and of the look-alike list as it
+stood when the manifest was built (`kind: "snapshot"`), with the SHA-256 of the manifest before it. The
 manifest's own SHA-256 is sent to the public [OpenTimestamps](https://opentimestamps.org) calendars, which commit it
 to Bitcoin within a few hours.
 
-This proves **when** the files existed in exactly this form: from that day on they cannot be changed without the
-change showing. It does not prove that what they say is right; the methodology and the public exam are for that.
+This proves **when** the files existed in exactly this form: from their anchor on they cannot be changed without the
+change showing. Before it, while the day is still being written, the host could write anything into them, and the
+day files themselves are not published, so checking one needs its bytes ([what an anchor does not
+cover](../explanation/methodology.md#anchor-limits)). It does not prove that what they say is right; the methodology and the public exam are for that.
 
 The same hash is also written to Base and to Robinhood Chain, in one transaction a day, as plain readable text.
 Those are mirrors, and the order is deliberate: Base is sequenced by Coinbase and Robinhood Chain by Robinhood, the

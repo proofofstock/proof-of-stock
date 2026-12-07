@@ -74,8 +74,8 @@
     },
     {
       "name": "a long line is not clipped",
-      "find": "const clip = (s) => s.length > DIGEST_LINE_CHARS ? s.slice(0, DIGEST_LINE_CHARS - 3) + '...' : s",
-      "replace": "const clip = (s) => s",
+      "find": "const clip = (s, n = DIGEST_LINE_CHARS) => s.length > n ? s.slice(0, n - 3) + '...' : s",
+      "replace": "const clip = (s, n = DIGEST_LINE_CHARS) => s",
       "expect": "FAIL one very long line is clipped"
     },
     {

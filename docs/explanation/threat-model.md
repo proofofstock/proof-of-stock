@@ -94,8 +94,8 @@ rather than guessed when the two disagree past a threshold. An aggregator being 
 verdict.
 
 **Our own host.** An attacker with root could stop the service, write false readings from that moment on, and spend
-the gas on the anchor key. What they could not do is change the past: every day's data files are hashed into a
-manifest, the manifests are chained to each other, and each is timestamped into Bitcoin and mirrored on two chains.
+the gas on the anchor key. What they could not do is change the past once it is anchored: every day's record files are
+hashed into a manifest, the manifests are chained to each other, and each is timestamped into Bitcoin and mirrored on two chains.
 Rewriting a day breaks its hash, and the break is visible to anybody who kept an answer or reads `/anchors/`.
 
 One thing here is a deliberate trade rather than a defence. The unit that signs runs as `pos`, the same user as the

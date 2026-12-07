@@ -1,0 +1,46 @@
+{
+  "_finding": "Outside audit, 07.12: Robinhood Chain's one line (selectOnly) is measured against the mid of the route's one pool when one was read at the quote's block, and only for that same pool; the token's own paused() is carried in context.token_pause as true, false or null, and a paused token's refusal names paused(). Each mutation takes a mid it should not, drops the one it should take, or says a pause the chain did not.",
+  "target": "evm/core/stocks/simulate.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/simulate.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a mid of any pool is taken",
+      "find": "  const onePool = Boolean(mid) && typeof only === 'string' && only === String(mid.pool || '').toLowerCase()",
+      "replace": "  const onePool = Boolean(mid)",
+      "expect": "FAIL a mid of another pool than the route's one: not measured, never taken"
+    },
+    {
+      "name": "the mid is read and not used",
+      "find": "  const line = fitOf({ quote, sellBack, amountIn, ratio, basis: 'single_pool_mid' })\n",
+      "replace": "  const line = fitOf({ quote, sellBack, amountIn })\n",
+      "expect": "FAIL the mid of the route's one pool: the impact measured"
+    },
+    {
+      "name": "a paused value that is not a boolean is kept",
+      "find": "paused: t.paused === true || t.paused === false ? t.paused : null",
+      "replace": "paused: t.paused ?? null",
+      "expect": "FAIL tokenPauseContext: anything but true or false is null"
+    },
+    {
+      "name": "the pause is not carried",
+      "find": "    token_pause: tokenPauseContext(tokenPause),\n",
+      "replace": "    token_pause: null,\n",
+      "expect": "FAIL ...and the answer meets the schema, the reading in context.token_pause"
+    },
+    {
+      "name": "a v4 route's first pool counts as its only one",
+      "find": "Array.isArray(quote.routePools) && quote.routePools.length === 1 ? quote.routePools[0] : null",
+      "replace": "Array.isArray(quote.routePools) ? quote.routePools[0] : null",
+      "expect": "FAIL ...a route through that id and another pool: not measured"
+    },
+    {
+      "name": "a paused token's lead names the B20 pause",
+      "find": "    if (r === 'transfers_paused' && a.context?.token_pause?.paused === true) return",
+      "replace": "    if (false) return",
+      "expect": "FAIL paused() true: refused (transfers_paused), the lead naming paused()"
+    }
+  ]
+}

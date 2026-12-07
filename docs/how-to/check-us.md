@@ -7,7 +7,7 @@ not, and how to check each answer yourself, without trusting us, in a few comman
 
 | | Could we fake it? | Why, and how you would know |
 |---|---|---|
-| **Yesterday's answers** | No | Every day's data files are hashed into a manifest, timestamped in Bitcoin through OpenTimestamps and mirrored on Base and Robinhood Chain. Changing a past day breaks its hash. Check 2 below. |
+| **Yesterday's answers** | No | Every day's record files are hashed into a manifest, timestamped in Bitcoin through OpenTimestamps and mirrored on Base and Robinhood Chain. Changing a day after its anchor breaks its hash; before the anchor, up to a day, the host could still write anything ([what an anchor does not cover](../explanation/methodology.md#anchor-limits)). Check 2 below. |
 | **The issuer's list behind a verdict** | No | Every verdict names the list it was decided against by the SHA-256 of its sorted addresses, with a command that computes the same digest from the issuer's own API. A list we edited would not match. Check 1 below. |
 | **An on-chain price** | No | An on-chain reading carries its block, the exact call and the bytes the chain returned. Ask the chain again at that block and you get the same bytes. Check 3 below. |
 | **Today's single answer** | In principle, yes | The server could say "listed" for a contract that is not. That is why checks 1 to 3 exist, and why three locks do not rest on our host alone: the chain must back every listed record, a kill switch off our host compares our list with the issuers', and the guard package (from 0.3.0) reads the issuer's own list itself and pins the Base address prefix, so our answer alone can refuse a buy but cannot make one. A false "listed" is also the finding we pay for (`SECURITY.md`). |
@@ -47,8 +47,9 @@ mv manifest-2026-11-12.json.a-pool-opentimestamps-org.ots manifest-2026-11-12.js
 ots verify manifest-2026-11-12.json.ots
 ```
 
-Every day is listed at [/anchors/](https://proofofstock.com/anchors/). The manifest names every data file of its day
-by SHA-256, so any file you hold can be checked against it. In full: [Check that our data existed on a given
+Every day is listed at [/anchors/](https://proofofstock.com/anchors/). The manifest names each record file of its day
+(readings, run rows, look-alike cases, registry changes, pool life events) and a snapshot of the look-alike list by
+SHA-256, so any of them you hold can be checked against it. In full: [Check that our data existed on a given
 day](verify-an-anchor.md).
 
 ## Check 3: a price, against the chain

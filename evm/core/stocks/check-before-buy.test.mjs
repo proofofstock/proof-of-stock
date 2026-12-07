@@ -8,7 +8,7 @@ import {
   parseInput, parsePolicy, policyFromQuery, simulateArgsOf, unitsOf, rulesOf, decisionOf, assemble, assembleNoVerdict, poolLifeOf, enforcedOf, routePoolsOf, exitOf, currentOf, answerBound,
   DEFAULT_POLICY, RULE_NAMES, FIXED_RULES, BASES, NO_SOURCE_BASES, UNKNOWN_REASONS, FAIL_REASONS, DECISIONS, KEY_WARNING, WALLET_IN_URL,
 } from './check-before-buy.mjs'
-import { assemble as simAssemble, parseInput as simParse, selectPrimary, DEFAULT_MAX_PREMIUM, BANNED_WORDS } from './simulate.mjs'
+import { assemble as simAssemble, parseInput as simParse, selectPrimary, selectOnly, DEFAULT_MAX_PREMIUM, BANNED_WORDS } from './simulate.mjs'
 import { THIN_LIQUIDITY_USD, REFERENCE_HELD_S, buildPassport } from './passport.mjs'
 
 let passed = 0, failed = 0
@@ -23,7 +23,7 @@ const NOW = Date.parse('2026-12-01T15:00:02Z')
 const A = '0xb2000000000000000000001e800a7f5189430cd0', X = '0x' + '5a'.repeat(20), W = '0x' + '11'.repeat(20)
 const POOL = '0x' + 'c0'.repeat(20), OTHER = '0x' + 'd0'.repeat(20)
 const USDC = { symbol: 'USDC', address: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913', decimals: 6 }
-const LP = { issuer: 'coinbase', addresses_sha256: 'ab'.repeat(32), read_at: '2026-12-01T14:58:00Z' }
+const LP = { issuer: 'coinbase', addresses_sha256: 'ab'.repeat(32), read_at: '2026-12-01T14:58:00Z', stale: false }
 const listed = { listed: true, chain: 'base', address: A, issuer: 'coinbase', symbol: 'TSLAc', impostor: null, registries_checked: ['coinbase:base'] }
 const impostor = { listed: false, chain: 'base', address: X, issuer: null, symbol: null, impostor: { kinds: ['registry_symbol'], imitates_symbol: 'TSLAc', listed_address: A }, registries_checked: ['coinbase:base'] }
 
@@ -50,21 +50,27 @@ const OPEN = { state: 'open', reason: null, checked_at: '2026-12-01T14:58:00Z', 
 const isqrt = (n) => { let x = n, y = (x + 1n) / 2n; while (y < x) { x = y; y = (x + n / x) / 2n } return x }
 const midAt = (usd) => ({ sqrtPriceX96: isqrt((10n ** 8n * 1000n * (1n << 192n)) / (BigInt(Math.round(usd * 1000)) * 10n ** 6n)).toString(), zeroForOne: true })
 const MID = midAt(100.3)
+// Robinhood Chain: the token's own paused(), read for the answer (apps/simulate/pool-mid.mjs tokenPause): not paused.
+const NOT_PAUSED = { paused: false, block: 7, checked_at: '2026-12-01T15:00:00Z', source: 'paused()', reason: null }
+// With a wallet, the dry run of that wallet's own buy, succeeding.
+const DRY_OK = { result: 'would_succeed', wallet: W, head_block: 5 }
 
 /** The check's input and simulate_buy's answer for the same question, and the passport. */
-function world ({ args = {}, verify = listed, pp = {}, quote = {}, noQuote = false, simulation = null, transfers = OPEN, chain = 'base', passportOverride, mid = MID, sell = okSell, second = null, current, simNow = NOW } = {}) {
+function world ({ args = {}, verify = listed, pp = {}, quote = {}, noQuote = false, simulation = null, transfers = OPEN, chain = 'base', passportOverride, mid = MID, sell = okSell, second = null, current, simNow = NOW, tokenPause = NOT_PAUSED, rhMid = null, refusal = null } = {}) {
   const p = parseInput({ chain, token: verify.address || A, usd: 25, ...args })
   if (p.error) throw new Error(p.error)
   const input = p.input
   const simIn = simParse(simulateArgsOf(input)).input
   const passportFull = passport(pp)
-  // On Base the quote is chosen by selectPrimary, with the pool mid read beside it; Robinhood Chain reads no pool.
-  const q = noQuote ? null : okQuote({ ...(chain === 'base' && mid ? { mid } : {}), ...quote })
+  // On Base the quote is chosen by selectPrimary, with the pool mid read beside it. On Robinhood Chain by selectOnly,
+  // with `rhMid` the mid of the route's one pool read at the quote's block (apps/simulate/pool-mid.mjs), when given.
+  const q = noQuote ? null : okQuote({ ...(chain === 'base' && mid ? { mid } : {}), ...(chain !== 'base' && rhMid ? { singlePool: POOL } : {}), ...quote })
   const amountIn = String(Math.round(simIn.usd * 1e6))
-  const selection = chain === 'base' && q ? selectPrimary({ [q.source === 'kyberswap' ? 'kyberswap' : 'aerodrome']: q, sells: { [q.source]: sell }, amountIn }) : null
+  const selection = chain === 'base' && q ? selectPrimary({ [q.source === 'kyberswap' ? 'kyberswap' : 'aerodrome']: q, sells: { [q.source]: sell }, amountIn })
+    : chain !== 'base' && q && rhMid ? selectOnly({ source: q.source, quote: q, sellBack: sell, amountIn, mid: { pool: POOL, ...rhMid } }) : null
   // On Base simulate_buy always reads the other source too: a healthy KyberSwap line that found no route, by default.
   const other = chain === 'base' && q ? (second === null ? { result: 'no_route', source: q.source === 'kyberswap' ? 'aerodrome' : 'kyberswap', quotedAt: NOW } : second) : null
-  const sim = simAssemble({ input: simIn, verify, listProof: LP, passport: verify.listed ? passportFull : null, quote: q, sellBack: sell, second: other, stable: USDC, decimals: 8, transfers: chain === 'base' ? transfers : null, simulation, selection, now: simNow })
+  const sim = simAssemble({ input: simIn, verify, listProof: LP, passport: verify.listed ? passportFull : null, quote: q, sellBack: sell, second: other, stable: USDC, decimals: 8, transfers: chain === 'base' ? transfers : null, tokenPause: chain === 'base' ? null : tokenPause, refusal, simulation, selection, now: simNow })
   const pass = passportOverride === undefined ? passportFull : passportOverride
   // The issuer's record as the server holds it now: by default the same as the passport's reading.
   const cur = current !== undefined ? current : pass && pass.issuer ? currentOf({ address: pass.address, reference: pass.reference, multiplier: pass.issuer.multiplier, multiplier_pending: pass.issuer.multiplier_pending }) : null
@@ -127,6 +133,16 @@ console.log('a look-alike, a token not on the list')
   check('an issuer-like address outside the list: not_lookalike false', rule(like, 'not_lookalike').ok === false && rule(like, 'not_lookalike').reason === 'issuer_like_address')
   const noProof = decide({ ...world(), sim: { ...world().sim, verdict: { ...world().sim.verdict, list_proof: null } } })
   check('listed without a list proof is not allow: issuer_listed unknown', noProof.decision === 'unknown' && rule(noProof, 'issuer_listed').ok === null)
+  // The server failed its last read of the issuer's list and decides against its last good copy (list_proof.stale),
+  // up to 15 minutes: a token the issuer took off in the meantime is still on it (outside audit, 06.12).
+  const withProof = (proof, extra = {}) => decide({ ...world(), sim: { ...world().sim, verdict: { ...world().sim.verdict, ...extra, list_proof: proof } } })
+  const staleListed = withProof({ ...LP, stale: true })
+  check('listed on a list the server could not read again (stale): never allow, issuer_listed unknown (registry_unavailable)', staleListed.decision === 'unknown' && rule(staleListed, 'issuer_listed').ok === null && rule(staleListed, 'issuer_listed').reason === 'registry_unavailable', JSON.stringify(rule(staleListed, 'issuer_listed')))
+  const staleNot = withProof({ ...LP, stale: true }, { listed: false, symbol: null, impostor: null })
+  check('...and not listed on it: no deny on the list either, issuer_listed unknown', rule(staleNot, 'issuer_listed').ok === null && rule(staleNot, 'issuer_listed').reason === 'registry_unavailable' && staleNot.decision !== 'allow')
+  const { stale: _s, ...noStale } = LP
+  const unsaid = withProof(noStale)
+  check('a proof that does not say whether its list is stale counts as stale', unsaid.decision === 'unknown' && rule(unsaid, 'issuer_listed').reason === 'registry_unavailable')
 }
 
 console.log('no verdict')
@@ -254,14 +270,14 @@ console.log('the second outside review (01.12)')
   const imp = decide(world({ verify: impostor }))
   check('a refused answer carries no quote block, whatever simulate_buy held', imp.quote === null)
   const on = { args: { policy: { pool_not_drained_24h: true } } }
-  const bad = decide(world({ ...on, pp: { latest: { liquidity: { deepest_pool_life: { pool: POOL, state: 'alive', last_at: LIFE_AT }, pool_events_24h: [{ event: 'drained' }] } } } }))
+  const bad = decide(world({ ...on, pp: { latest: { liquidity: { deepest_pool_life: { pool: POOL, state: 'alive', last_at: LIFE_AT, pending_fall: null }, pool_events_24h: [{ event: 'drained' }] } } } }))
   check('a pool event that cannot be read makes pool life unreadable: unknown, never a quiet pass', rule(bad, 'pool_not_drained_24h').reason === 'pool_life_unavailable')
   const upper = '0x' + 'C0'.repeat(20)
-  const cs = decide(world({ ...on, pp: { latest: { dex_pool: upper, liquidity: { deepest_pool_life: { pool: upper, state: 'alive', last_at: LIFE_AT }, pool_events_24h: [{ event: 'drop', at: 'x', pool: upper }] } } } }))
+  const cs = decide(world({ ...on, pp: { latest: { dex_pool: upper, liquidity: { deepest_pool_life: { pool: upper, state: 'alive', last_at: LIFE_AT, pending_fall: null }, pool_events_24h: [{ event: 'drop', at: 'x', pool: upper }] } } } }))
   check('a pool address in capitals is the same pool: its fall is seen', rule(cs, 'pool_not_drained_24h').reason === 'pool_fell')
-  const split = decide(world({ ...on, quote: { route: { kind: 'single_pool', pool: OTHER } }, pp: { latest: { liquidity: { deepest_pool_life: { pool: POOL, state: 'alive', last_at: LIFE_AT }, pool_events_24h: [] } } } }))
+  const split = decide(world({ ...on, quote: { route: { kind: 'single_pool', pool: OTHER } }, pp: { latest: { liquidity: { deepest_pool_life: { pool: POOL, state: 'alive', last_at: LIFE_AT, pending_fall: null }, pool_events_24h: [] } } } }))
   check('the quoted pool is not the one pool life tracks: no silence counts for it, unknown', rule(split, 'pool_not_drained_24h').reason === 'pool_not_tracked')
-  const down = (state) => decide(world({ ...on, pp: { latest: { liquidity: { deepest_pool_life: { pool: POOL, state, last_at: LIFE_AT }, pool_events_24h: [] } } } }))
+  const down = (state) => decide(world({ ...on, pp: { latest: { liquidity: { deepest_pool_life: { pool: POOL, state, last_at: LIFE_AT, pending_fall: null }, pool_events_24h: [] } } } }))
   check('the tracked pool already drained or gone, no event in the window: unknown (pool_down), not held', ['drained', 'gone'].every((st) => rule(down(st), 'pool_not_drained_24h').ok === null && rule(down(st), 'pool_not_drained_24h').reason === 'pool_down' && down(st).decision === 'unknown'))
   check('...a pool alive is silence that counts', rule(down('alive'), 'pool_not_drained_24h').ok === true)
   check('...a pool life state missing or unknown to us is not silence: unknown', [null, 'revived', 'weird'].every((st) => rule(down(st), 'pool_not_drained_24h').ok === null && rule(down(st), 'pool_not_drained_24h').reason === 'pool_life_unavailable'))
@@ -280,22 +296,40 @@ console.log('rules with nothing to read: basis, and the strict policy (owner, 01
   check('Base, default: the halt and the pending multiplier hold as not_reported, and the allow names both', cbLax.decision === 'allow' && NR.every((n) => rule(cbLax, n).ok === true && rule(cbLax, n).basis === 'not_reported' && cbLax.summary.includes(`${n} (not_reported)`)), cbLax.summary)
   check('Base, strict: both are unknown (no_source), their basis kept, and the decision unknown', cbStrict.decision === 'unknown' && NR.every((n) => rule(cbStrict, n).ok === null && rule(cbStrict, n).reason === 'no_source' && rule(cbStrict, n).basis === 'not_reported' && cbStrict.unchecked.includes(n)) && cbStrict.policy.strict === true && cbStrict.policy_source.strict === 'caller')
   check('Base, strict: every other rule is as it was without strict', cbStrict.rules.filter((x) => !NR.includes(x.rule)).every((x) => JSON.stringify(x) === JSON.stringify(rule(cbLax, x.rule))))
-  // Robinhood Chain: no B20 rules is a fact about the chain, not a missing read: strict keeps it held.
-  // Robinhood Chain reads no pool at the quote, so its impact is unknown under the default policy (pinned below); these
-  // checks are about the transfer rules, with the impact rule turned off.
+  // Robinhood Chain: nothing holds there without a read (outside audit, 07.12). The impact is measured against the mid of
+  // the route's one pool, read at the quote's block; transfers_allow_buyer holds on the token's own paused() reading
+  // false and this wallet's dry run succeeding. Without either the decision is unknown, under strict or not.
   const rhDefault = decide(world({ chain: 'robinhood', verify: rhVerify, pp: rhRef }))
-  check('Robinhood Chain, default policy: no pool mid is read with the quote, so the impact is unknown (no_mid_at_quote) and so is the decision', rhDefault.decision === 'unknown' && rule(rhDefault, 'max_price_impact').reason === 'no_mid_at_quote' && rhDefault.unchecked.join() === 'max_price_impact', JSON.stringify(rhDefault.unchecked))
-  const rhLax = decide(world({ chain: 'robinhood', verify: rhVerify, pp: rhRef, args: { policy: { max_price_impact: null } } }))
-  const rhStrict = decide(world({ chain: 'robinhood', verify: rhVerify, pp: rhRef, args: { policy: { strict: true, max_price_impact: null } } }))
-  check('Robinhood Chain, impact off: transfers_allow_buyer holds as not_applicable, and the allow names it', rhLax.decision === 'allow' && rule(rhLax, 'transfers_allow_buyer').basis === 'not_applicable' && rhLax.summary.includes('transfers_allow_buyer (not_applicable)'), rhLax.summary)
-  check('Robinhood Chain, strict: not_applicable still holds, every rule is the same, and the decision is allow', rhStrict.decision === 'allow' && rule(rhStrict, 'transfers_allow_buyer').ok === true && JSON.stringify(rhStrict.rules) === JSON.stringify(rhLax.rules))
+  check('Robinhood Chain, default policy, no pool mid and no wallet: the impact is unknown (no_mid_at_quote), the transfers too (buyer_unknown), and so is the decision', rhDefault.decision === 'unknown' && rule(rhDefault, 'max_price_impact').reason === 'no_mid_at_quote' && rule(rhDefault, 'transfers_allow_buyer').reason === 'buyer_unknown' && rhDefault.unchecked.join() === 'max_price_impact,transfers_allow_buyer', JSON.stringify(rhDefault.unchecked))
+  const rhAll = { chain: 'robinhood', verify: rhVerify, pp: rhRef, quote: { source: 'kyberswap' }, sell: { ...okSell, source: 'kyberswap' }, rhMid: MID, simulation: DRY_OK }
+  const rhFull = decide(world({ ...rhAll, args: { wallet: W } }))
+  check('Robinhood Chain, default policy, the one pool\'s mid read at the quote and this wallet\'s dry run succeeding: allow, every rule on a read', rhFull.decision === 'allow' && rule(rhFull, 'max_price_impact').ok === true && rule(rhFull, 'max_price_impact').evidence.impact_basis === 'single_pool_mid' && rule(rhFull, 'transfers_allow_buyer').ok === true && rhFull.rules.every((x) => x.basis === 'checked') && !/nothing to read/.test(rhFull.summary), rhFull.summary)
+  const rhStrict = decide(world({ ...rhAll, args: { wallet: W, policy: { strict: true } } }))
+  check('Robinhood Chain, strict: the same allow, every rule the same', rhStrict.decision === 'allow' && JSON.stringify(rhStrict.rules) === JSON.stringify(rhFull.rules))
   check('Robinhood Chain, strict: the halt read from the quote stays checked and held', rule(rhStrict, 'trading_not_halted').ok === true && rule(rhStrict, 'trading_not_halted').basis === 'checked')
-  check('every rule carries a basis from the fixed list; only those three rules ever rest on anything but a check', [cbLax, rhLax, decide(world())].every((a) => a.rules.every((x) => BASES.includes(x.basis) && (x.basis === 'checked' || ['trading_not_halted', 'transfers_allow_buyer', 'multiplier_not_pending'].includes(x.rule)))))
+  // The effective price is $100.40: a mid of $98 is 2.4% under it, over the 2% default; $90 is past the 5% pool_thin guard.
+  const rhOver = decide(world({ ...rhAll, rhMid: midAt(98), args: { wallet: W } }))
+  check('Robinhood Chain, the price over the one pool\'s mid by more than the limit: deny (over_limit) on the measured impact', rhOver.decision === 'deny' && rule(rhOver, 'max_price_impact').reason === 'over_limit' && rule(rhOver, 'max_price_impact').value > 0.02, JSON.stringify(rule(rhOver, 'max_price_impact')))
+  const rhThin = decide(world({ ...rhAll, rhMid: midAt(90), args: { wallet: W } }))
+  check('Robinhood Chain, the price past pool_thin over the one pool\'s mid: the quote is not the price, deny (no_fit_quote)', rhThin.decision === 'deny' && rule(rhThin, 'simulated_buy').reason === 'no_fit_quote', JSON.stringify(rule(rhThin, 'simulated_buy')))
+  check('every rule carries a basis from the fixed list; only those two rules ever rest on anything but a check', [cbLax, rhFull, rhDefault, decide(world())].every((a) => a.rules.every((x) => BASES.includes(x.basis) && (x.basis === 'checked' || ['trading_not_halted', 'multiplier_not_pending'].includes(x.rule)))))
+  check('not_applicable is no basis any more: nothing holds because a chain has no such rules', BASES.join() === 'checked,not_reported')
   check('strict never turns a failed rule into unknown: a deny stays a deny', decide(world({ args: { policy: { strict: true } }, pp: { reference: { halted: true } } })).decision === 'deny')
   check('strict does not touch a rule that is off', (() => { const a = decide(world({ args: { policy: { strict: true, max_premium: null } } })); return rule(a, 'max_premium').reason === 'turned_off' && rule(a, 'max_premium').enforced === false })())
   check('strict with the pending multiplier turned off on Base: only the halt, if unreported, is left', decide(world({ args: { policy: { strict: true, multiplier_not_pending: false } } })).decision === 'allow')
   check('strict from a URL is the text true or false', parsePolicy({ strict: 'true' }, { fromText: true }).policy.strict === true && /true or false/.test(parsePolicy({ strict: 'yes' }, { fromText: true }).error || ''))
   check('no_source is in the fixed enum, and only not_reported is no source', UNKNOWN_REASONS.includes('no_source') && NO_SOURCE_BASES.join() === 'not_reported')
+  // "No evidence, no claim" has one exception, and a program must see it without parsing the sentence (methodology
+  // review, 07.12): allow_basis and unverified_rules.
+  check('Base, default: the allow is partly_unverified, and names the two rules that held with nothing to read', cbLax.allow_basis === 'partly_unverified' && JSON.stringify(cbLax.unverified_rules) === JSON.stringify(NR), JSON.stringify([cbLax.allow_basis, cbLax.unverified_rules]))
+  // Whatever bases the rules carry, the list is exactly the enforced rules that held on something other than a read,
+  // and an allow with any of them is never 'checked' (both chains, default and strict).
+  check('on every allow, unverified_rules is exactly the enforced rules held on no read, and only an empty list is checked', [cbLax, rhFull, rhStrict].every((a) => a.decision !== 'allow' || (JSON.stringify(a.unverified_rules) === JSON.stringify(a.rules.filter((x) => x.enforced && x.ok === true && x.basis !== 'checked').map((x) => x.rule)) && a.allow_basis === (a.unverified_rules.length ? 'partly_unverified' : 'checked'))), JSON.stringify([rhFull.allow_basis, rhFull.unverified_rules]))
+  check('Robinhood Chain, every rule on a read: the allow is checked, nothing named', rhFull.decision === 'allow' && rhFull.allow_basis === 'checked' && rhFull.unverified_rules.length === 0, JSON.stringify([rhFull.allow_basis, rhFull.unverified_rules]))
+  const allRead = decide(world({ pp: { reference: { halted: false } }, args: { policy: { multiplier_not_pending: false } } }))
+  check('every enforced rule held on a fact read: checked, and nothing named', allRead.decision === 'allow' && allRead.allow_basis === 'checked' && allRead.unverified_rules.length === 0, JSON.stringify([allRead.decision, allRead.allow_basis, allRead.unverified_rules, allRead.summary]))
+  check('not an allow: no basis and no list, whatever held on nothing', cbStrict.allow_basis === null && cbStrict.unverified_rules.length === 0 && decide(world({ pp: { reference: { halted: true } } })).allow_basis === null)
+  check('a rule turned off is never named, though it would rest on nothing', (() => { const a = decide(world({ pp: { reference: { halted: null } }, args: { policy: { multiplier_not_pending: false } } })); return a.allow_basis === 'partly_unverified' && JSON.stringify(a.unverified_rules) === '["trading_not_halted"]' })())
 }
 
 console.log('the quote and the dry run')
@@ -334,8 +368,32 @@ console.log('the issuer\'s transfer rules, the multiplier, the pool')
   check('rules that could not be read: unknown, never open', unread.decision === 'unknown' && rule(unread, 'transfers_allow_buyer').reason === 'transfers_unread')
   const none = decide(world({ transfers: null }))
   check('no reading of the rules on Base at all: unknown', none.decision === 'unknown' && rule(none, 'transfers_allow_buyer').ok === null)
-  const rh = decide(world({ chain: 'robinhood', verify: { ...listed, chain: 'robinhood', issuer: 'robinhood', symbol: 'TSLA' } }))
-  check('Robinhood Chain: no B20 rules, said as not_applicable', rule(rh, 'transfers_allow_buyer').ok === true && rule(rh, 'transfers_allow_buyer').value === 'not_applicable' && /on Robinhood Chain/.test(rh.summary))
+  // Robinhood Chain: no B20 rules. The token's own paused() and this wallet's dry run are what is read (07.12).
+  const rhV = { ...listed, chain: 'robinhood', issuer: 'robinhood', symbol: 'TSLA' }
+  const tab = (a) => rule(a, 'transfers_allow_buyer')
+  const rhDry = decide(world({ chain: 'robinhood', verify: rhV }))
+  check('Robinhood Chain, not paused, no wallet: unknown (buyer_unknown), never held on "not paused" alone', tab(rhDry).ok === null && tab(rhDry).reason === 'buyer_unknown' && tab(rhDry).value === 'not_paused' && tab(rhDry).basis === 'checked' && /on Robinhood Chain/.test(rhDry.summary))
+  const rhWet = decide(world({ chain: 'robinhood', verify: rhV, args: { wallet: W }, simulation: DRY_OK }))
+  check('Robinhood Chain, not paused and this wallet\'s dry run would succeed: held, on a read', tab(rhWet).ok === true && tab(rhWet).basis === 'checked' && tab(rhWet).evidence.token_pause.paused === false && tab(rhWet).evidence.token_pause.block === 7 && tab(rhWet).evidence.dry_run === 'would_succeed')
+  const rhRev = decide(world({ chain: 'robinhood', verify: rhV, args: { wallet: W }, simulation: { result: 'would_revert', reason: 'below_min_out', revert: { kind: 'min_out' } } }))
+  check('...a dry run that would revert: not held (buyer_unknown), and simulated_buy denies', tab(rhRev).ok === null && tab(rhRev).reason === 'buyer_unknown' && rhRev.decision === 'deny')
+  const rhDryUnk = decide(world({ chain: 'robinhood', verify: rhV, args: { wallet: W }, simulation: { result: 'unknown', reason: 'rpc_unavailable' } }))
+  check('...a dry run that could not be judged: not held (buyer_unknown)', tab(rhDryUnk).ok === null && tab(rhDryUnk).reason === 'buyer_unknown')
+  const rhNoWallet = decide(world({ chain: 'robinhood', verify: rhV, simulation: DRY_OK }))
+  check('Robinhood Chain, a dry run in an answer for no wallet of this check: not held (buyer_unknown)', tab(rhNoWallet).ok === null && tab(rhNoWallet).reason === 'buyer_unknown')
+  const rhUnread = decide(world({ chain: 'robinhood', verify: rhV, args: { wallet: W }, simulation: DRY_OK, tokenPause: { ...NOT_PAUSED, paused: null, reason: 'unreadable' } }))
+  check('Robinhood Chain, paused() not read: unknown (transfers_unread), even beside a dry run that would succeed', tab(rhUnread).ok === null && tab(rhUnread).reason === 'transfers_unread' && tab(rhUnread).evidence.token_pause.reason === 'unreadable' && rhUnread.decision === 'unknown')
+  const rhNoRead = decide(world({ chain: 'robinhood', verify: rhV, args: { wallet: W }, simulation: DRY_OK, tokenPause: null }))
+  check('Robinhood Chain, an answer with no token_pause at all (an older simulate_buy): unknown (transfers_unread)', tab(rhNoRead).ok === null && tab(rhNoRead).reason === 'transfers_unread')
+  // An answer read as it comes (simulate_buy's own context keeps only true and false): a paused that is a string.
+  const wOdd = world({ chain: 'robinhood', verify: rhV, args: { wallet: W }, simulation: DRY_OK })
+  const rhOdd = decide({ ...wOdd, sim: { ...wOdd.sim, context: { ...wOdd.sim.context, token_pause: { ...NOT_PAUSED, paused: 'false' } } } })
+  check('Robinhood Chain, a paused value that is not a boolean: unknown, never "not paused"', tab(rhOdd).ok === null && tab(rhOdd).reason === 'transfers_unread')
+  const PAUSED = { ...NOT_PAUSED, paused: true }
+  const rhRefused = decide(world({ chain: 'robinhood', verify: rhV, tokenPause: PAUSED, refusal: 'transfers_paused' }))
+  check('Robinhood Chain, paused() true: simulate_buy refuses (transfers_paused, naming paused() and the block), and the check denies', rhRefused.decision === 'deny' && tab(rhRefused).ok === false && tab(rhRefused).reason === 'transfers_paused' && rhRefused.quote === null)
+  const rhPausedOnly = decide(world({ chain: 'robinhood', verify: rhV, args: { wallet: W }, simulation: DRY_OK, tokenPause: PAUSED }))
+  check('...and a paused() reading true in an answer that was not refused: still deny, whatever the dry run said', rhPausedOnly.decision === 'deny' && tab(rhPausedOnly).ok === false && tab(rhPausedOnly).reason === 'transfers_paused')
   const mult = decide(world({ pp: { issuer: { multiplier_pending: 2 } } }))
   check('a pending multiplier: deny, with the pending value', mult.decision === 'deny' && rule(mult, 'multiplier_not_pending').value === 2)
   const multOff = decide(world({ args: { policy: { multiplier_not_pending: false } }, pp: { issuer: { multiplier_pending: 2 } } }))
@@ -353,7 +411,7 @@ console.log('the issuer\'s transfer rules, the multiplier, the pool')
   const on = { args: { policy: { pool_not_drained_24h: true } } }
   const absent = decide(world(on))
   check('the pool rule on, pool life not served: unknown (pool_life_unavailable), never allow', absent.decision === 'unknown' && rule(absent, 'pool_not_drained_24h').reason === 'pool_life_unavailable')
-  const life = (events, pool = POOL) => ({ latest: { liquidity: { deepest_pool_life: pool ? { pool, state: 'alive', last_at: LIFE_AT } : null, pool_events_24h: events } } })
+  const life = (events, pool = POOL) => ({ latest: { liquidity: { deepest_pool_life: pool ? { pool, state: 'alive', last_at: LIFE_AT, pending_fall: null } : null, pool_events_24h: events } } })
   const quiet = decide(world({ ...on, pp: life([]) }))
   check('pool life served, the tracked deepest pool had no fall: held', quiet.decision === 'allow' && rule(quiet, 'pool_not_drained_24h').ok === true)
   const drained = decide(world({ ...on, pp: life([{ event: 'drained', at: '2026-12-01T03:00:00Z', pool: POOL, before_usd: 2e6, after_usd: 4000 }]) }))
@@ -405,7 +463,7 @@ console.log('the decision rule')
 console.log('another issuer on the chain (Ondo on Robinhood Chain)')
 {
   // simulate_buy's verdict is the site's /verify, widened by Ondo's list: listed, by Ondo, with Ondo's list proof.
-  const OLP = { issuer: 'ondo', addresses_sha256: 'cd'.repeat(32), read_at: '2026-12-01T14:00:00Z' }
+  const OLP = { issuer: 'ondo', addresses_sha256: 'cd'.repeat(32), read_at: '2026-12-01T14:00:00Z', stale: false }
   const ondoV = { ...listed, chain: 'robinhood', address: X, issuer: 'ondo', symbol: 'TSLAon', registries_checked: ['robinhood:robinhood', 'ondo:robinhood'], list_proof: OLP }
   const ondoPass = { ...passport({ address: X, list_proof: OLP }), in_registry: true, issuer: { name: 'ondo', symbol: 'TSLAon', minted: true, paused: [], multiplier: null, multiplier_pending: null, multiplier_pending_at: null } }
   const ow = (o = {}) => world({ chain: 'robinhood', verify: ondoV, pp: { reference: { kind: 'token_bid_ask_mid', halted: false } }, passportOverride: ondoPass, ...o })
@@ -454,7 +512,7 @@ console.log('the pools of a route across venues, and a sell-back not read (outsi
   const on = { args: { policy: { pool_not_drained_24h: true } } }
   const E = '0x' + 'e0'.repeat(20), V4 = '0x' + 'ab'.repeat(32)
   const kyber = (ids) => ({ source: 'kyberswap', route: { kind: 'aggregator', pools: ['uniswap-v3', 'aerodrome-cl'], hops: 1, splits: 2, ...(ids === undefined ? {} : { pool_ids: ids }) } })
-  const life = (events = [], pool = POOL) => ({ latest: { liquidity: { deepest_pool_life: { pool, state: 'alive', last_at: LIFE_AT }, pool_events_24h: events } } })
+  const life = (events = [], pool = POOL) => ({ latest: { liquidity: { deepest_pool_life: { pool, state: 'alive', last_at: LIFE_AT, pending_fall: null }, pool_events_24h: events } } })
   const kOk = decide(world({ ...on, quote: kyber([POOL]), pp: life() }))
   check('KyberSwap through the tracked pool only, alive and quiet: held', rule(kOk, 'pool_not_drained_24h').ok === true && rule(kOk, 'pool_not_drained_24h').evidence.pools_checked.join() === POOL)
   const kFell = decide(world({ ...on, quote: kyber([POOL, E]), pp: life([{ event: 'drained', at: 'x', pool: E }]) }))
@@ -485,7 +543,7 @@ console.log('the pools of a route across venues, and a sell-back not read (outsi
   const noSb = decide({ ...world(), sim: { ...world().sim, sell_back: null } })
   check('an answer with no sell-back block at all: unknown', rule(noSb, 'simulated_buy').reason === 'sell_back_unread')
   const rhVerify = { ...listed, chain: 'robinhood', issuer: 'robinhood', symbol: 'TSLA' }
-  const rh = (sell, o = {}) => decide(world({ chain: 'robinhood', verify: rhVerify, pp: { reference: { kind: 'token_bid_ask_mid', halted: false } }, args: { policy: { max_price_impact: null } }, quote: { source: 'kyberswap', route: { kind: 'aggregator', pools: ['uniswap-v3'], hops: 1, splits: 1, pool_ids: [POOL] } }, sell: { ...sell, source: 'kyberswap' }, ...o }))
+  const rh = (sell, o = {}) => decide(world({ chain: 'robinhood', verify: rhVerify, pp: { reference: { kind: 'token_bid_ask_mid', halted: false } }, args: { wallet: W, policy: { max_price_impact: null } }, simulation: DRY_OK, quote: { source: 'kyberswap', route: { kind: 'aggregator', pools: ['uniswap-v3'], hops: 1, splits: 1, pool_ids: [POOL] } }, sell: { ...sell, source: 'kyberswap' }, ...o }))
   const rhOk = rh(okSell)
   check('Robinhood Chain, a sell-back read and near the input: held, its share measured in dollars', rhOk.decision === 'allow' && rule(rhOk, 'simulated_buy').ok === true && Math.abs(rule(rhOk, 'simulated_buy').evidence.sell_back.share - 24.95 / 25) < 1e-9)
   const rhLow = rh({ ...okSell, amountOut: '10000000' })
@@ -526,7 +584,7 @@ console.log('the audit of 05.12: an outage is never a deny, the list now decides
   check('Base, a no_route answer that carries no other line at all: unknown, not deny', noVenues.decision === 'unknown' && rule(noVenues, 'simulated_buy').reason === 'quote_unavailable')
 
   // HIGH 2. The halt and the pending multiplier: the issuer's list as the server holds it now, beside the last reading.
-  const rh = { chain: 'robinhood', verify: { ...listed, chain: 'robinhood', issuer: 'robinhood', symbol: 'TSLA' }, args: { policy: { max_price_impact: null } }, pp: { reference: { kind: 'token_bid_ask_mid', halted: false } } }
+  const rh = { chain: 'robinhood', verify: { ...listed, chain: 'robinhood', issuer: 'robinhood', symbol: 'TSLA' }, args: { wallet: W, policy: { max_price_impact: null } }, simulation: DRY_OK, pp: { reference: { kind: 'token_bid_ask_mid', halted: false } } }
   const curRh = (o = {}) => ({ address: A, halted: false, reference_kind: 'token_bid_ask_mid', multiplier: 1, multiplier_pending: null, ...o })
   const rhBase = decide(world({ ...rh, current: curRh() }))
   check('Robinhood Chain, the list now and the reading agree, nothing halted or pending: allow', rhBase.decision === 'allow', JSON.stringify(rhBase.unchecked))
@@ -565,7 +623,7 @@ console.log('the audit of 05.12: an outage is never a deny, the list now decides
 
   // MEDIUM 2. Pool life whose refresh failed, or whose last reading of the pool is old: silence is not evidence.
   const on = { args: { policy: { pool_not_drained_24h: true } } }
-  const lifeWith = (o) => ({ latest: { liquidity: { deepest_pool_life: { pool: POOL, state: 'alive', last_at: LIFE_AT }, pool_events_24h: [], ...o } } })
+  const lifeWith = (o) => ({ latest: { liquidity: { deepest_pool_life: { pool: POOL, state: 'alive', last_at: LIFE_AT, pending_fall: null }, pool_events_24h: [], ...o } } })
   const fresh = decide(world({ ...on, pp: lifeWith({}) }))
   check('pool life read, the pool read 5 minutes ago: held', rule(fresh, 'pool_not_drained_24h').ok === true)
   const torn = decide(world({ ...on, pp: lifeWith({ pool_life_error: 'the pool archive could not be read' }) }))
@@ -578,6 +636,15 @@ console.log('the audit of 05.12: an outage is never a deny, the list now decides
   check('...and no last reading time at all: unknown too', rule(noAt, 'pool_not_drained_24h').reason === 'pool_life_stale')
   const oldFall = decide(world({ ...on, pp: lifeWith({ deepest_pool_life: { pool: POOL, state: 'alive', last_at: '2026-11-28T14:45:00Z' }, pool_events_24h: [{ event: 'drained', at: '2026-12-01T10:00:00Z', pool: POOL }] }) }))
   check('a fall on record still denies, however old the last reading', oldFall.decision === 'deny' && rule(oldFall, 'pool_not_drained_24h').reason === 'pool_fell')
+  // A drop or a drain is written only once it has held for hours: before that there is no event, and silence would
+  // pass a pool that is falling right now (methodology review, 07.12).
+  const holding = (kind) => decide(world({ ...on, pp: lifeWith({ deepest_pool_life: { pool: POOL, state: 'alive', last_at: LIFE_AT, pending_fall: { kind, since: LIFE_AT } } }) }))
+  check('a drop pool life is still holding: unknown (pool_fall_pending), never held, the fall in the evidence', ['drop', 'drained'].every((k) => rule(holding(k), 'pool_not_drained_24h').ok === null && rule(holding(k), 'pool_not_drained_24h').reason === 'pool_fall_pending' && rule(holding(k), 'pool_not_drained_24h').evidence.pending_fall.kind === k && holding(k).decision === 'unknown'))
+  const unsaid = decide(world({ ...on, pp: lifeWith({ deepest_pool_life: { pool: POOL, state: 'alive', last_at: LIFE_AT } }) }))
+  check('a pool-life block that does not say whether a fall is being held: unknown, not held', rule(unsaid, 'pool_not_drained_24h').ok === null && rule(unsaid, 'pool_not_drained_24h').reason === 'pool_life_unavailable')
+  const garbled = (v) => decide(world({ ...on, pp: lifeWith({ deepest_pool_life: { pool: POOL, state: 'alive', last_at: LIFE_AT, pending_fall: v } }) }))
+  check('...nor one that says it in a shape we do not know (a string, true, a number): only null is no fall held', ['drop', true, 7].every((v) => rule(garbled(v), 'pool_not_drained_24h').ok === null && rule(garbled(v), 'pool_not_drained_24h').reason === 'pool_life_unavailable'))
+  check('pool_fall_pending is in the fixed enum', UNKNOWN_REASONS.includes('pool_fall_pending'))
 
   // LOW 1. A quote past its validity when the answer is made.
   const at = (s) => decide(world({ quote: { quotedAt: NOW - s * 1000 } }))

@@ -22,7 +22,7 @@ const NAMING = '0x8ee13668daa8a46f3605be5cc06c1c085c891f53', OTHER = '0x' + '12'
 const ans = (status, body) => ({ status, ok: status >= 200 && status < 300, json: async () => body })
 const PROOF = { issuer: 'coinbase', addresses_sha256: 'a'.repeat(64), reproduce: 'curl ...', stale: false, read_at: new Date().toISOString() }
 const answers = {
-  [LISTED]: ans(200, { listed: true, symbol: 'SNDKc', address: LISTED, registries_checked: ['coinbase:base'], impostor: null, registry_age_s: 60, list_proof: PROOF }),
+  [LISTED]: ans(200, { listed: true, issuer: 'coinbase', symbol: 'SNDKc', address: LISTED, registries_checked: ['coinbase:base'], impostor: null, registry_age_s: 60, list_proof: PROOF }),
   [COPY]: ans(200, { listed: false, symbol: null, address: COPY, registries_checked: ['coinbase:base'], impostor: { kinds: ['registry_symbol'], imitates_symbol: 'SNDKc', listed_address: LISTED } }),
   [NAMING]: ans(200, { listed: false, address: NAMING, registries_checked: ['robinhood:robinhood'], impostor: { kinds: ['issuer_name_suffix'], imitates_symbol: null, listed_address: null } }),
   [OTHER]: ans(200, { listed: false, address: OTHER, registries_checked: ['coinbase:base'], impostor: null, listed_on_other_chain: { chain: 'robinhood', symbol: 'TSLA' } }),
@@ -38,7 +38,7 @@ const fetchImpl = withIssuer(async (url, init) => {
   if (a === '0x' + '99'.repeat(20)) return ans(503, { error: 'registry unavailable' })
   if (a === '0x' + '98'.repeat(20)) throw new Error('connect ETIMEDOUT')
   if (a === '0x' + '97'.repeat(20)) return ans(200, { listed: 'false', symbol: 'SNDKc', address: a, registries_checked: ['coinbase:base'], impostor: null })
-  if (a === '0x' + '96'.repeat(20)) return ans(200, { listed: true, symbol: 'SNDKc', address: LISTED, registries_checked: ['coinbase:base'], impostor: null })
+  if (a === '0x' + '96'.repeat(20)) return ans(200, { listed: true, issuer: 'coinbase', symbol: 'SNDKc', address: LISTED, registries_checked: ['coinbase:base'], impostor: null })
   if (a === '0x' + '95'.repeat(20)) return ans(200, { listed: false, address: a })
   return answers[a] || ans(404, {})
 })
@@ -84,14 +84,14 @@ check('requests say who asks: user-agent proofofstock-guard/<version>', heads.so
 
 console.log('no evidence, no buy')
 {
-  const mk = (body) => createGuard({ retryDelayMs: 0, fetchImpl: withIssuer(async () => ans(200, { listed: true, symbol: 'SNDKc', address: LISTED, registries_checked: ['coinbase:base'], impostor: null, registry_age_s: 60, list_proof: PROOF, ...body })) })
+  const mk = (body) => createGuard({ retryDelayMs: 0, fetchImpl: withIssuer(async () => ans(200, { listed: true, issuer: 'coinbase', symbol: 'SNDKc', address: LISTED, registries_checked: ['coinbase:base'], impostor: null, registry_age_s: 60, list_proof: PROOF, ...body })) })
   const noProof = await mk({ list_proof: null }).beforeBuy({ chain: 'base', tokenAddress: LISTED })
   check('a listed answer without list_proof is unknown and refused', noProof.allow === false && noProof.decision === 'unknown' && /no list_proof/.test(noProof.reason))
   const stale = await mk({ list_proof: { ...PROOF, stale: true } }).beforeBuy({ chain: 'base', tokenAddress: LISTED })
   check('...so is one whose list is stale', stale.allow === false && stale.decision === 'unknown' && /stale/.test(stale.reason))
   const old = await mk({ registry_age_s: 3600 }).beforeBuy({ chain: 'base', tokenAddress: LISTED })
   check('...and one from a list read longer ago than maxRegistryAgeS (900 s)', old.allow === false && /3600 s ago/.test(old.reason))
-  const fine = await createGuard({ retryDelayMs: 0, maxRegistryAgeS: 7200, fetchImpl: withIssuer(async () => ans(200, { listed: true, symbol: 'SNDKc', address: LISTED, registries_checked: ['coinbase:base'], impostor: null, registry_age_s: 3600, list_proof: PROOF })) }).beforeBuy({ chain: 'base', tokenAddress: LISTED })
+  const fine = await createGuard({ retryDelayMs: 0, maxRegistryAgeS: 7200, fetchImpl: withIssuer(async () => ans(200, { listed: true, issuer: 'coinbase', symbol: 'SNDKc', address: LISTED, registries_checked: ['coinbase:base'], impostor: null, registry_age_s: 3600, list_proof: PROOF })) }).beforeBuy({ chain: 'base', tokenAddress: LISTED })
   check('...unless the caller allows that age', fine.allow === true)
 }
 
@@ -112,7 +112,7 @@ console.log('batches')
   const batchFetch = async (url) => {
     seen.push(String(url))
     const list = new URL(url).searchParams.get('addresses').split(',')
-    const res = list.map((a) => (a === LISTED ? { listed: true, symbol: 'SNDKc', address: a, registries_checked: ['coinbase:base'], impostor: null, registry_age_s: 60 } : { listed: false, address: a, registries_checked: ['coinbase:base'], impostor: a === COPY ? { kinds: ['registry_symbol'], imitates_symbol: 'SNDKc', listed_address: LISTED } : null }))
+    const res = list.map((a) => (a === LISTED ? { listed: true, issuer: 'coinbase', symbol: 'SNDKc', address: a, registries_checked: ['coinbase:base'], impostor: null, registry_age_s: 60 } : { listed: false, address: a, registries_checked: ['coinbase:base'], impostor: a === COPY ? { kinds: ['registry_symbol'], imitates_symbol: 'SNDKc', listed_address: LISTED } : null }))
     return ans(200, { chain: 'base', count: res.length, results: res, list_proof: PROOF })
   }
   const g = createGuard({ fetchImpl: withIssuer(batchFetch), retryDelayMs: 0 })
@@ -141,7 +141,7 @@ console.log('checking the list proof against the issuer')
   const { addressesSha256: serverSha } = await import('../../evm/core/stocks/list-proof.mjs')
   check('parity: the guard hashes a list exactly as proofofstock.com does', serverSha(list.map((address) => ({ address }))) === sha)
   // crossCheck: buy only when the issuer itself has the address.
-  const both = (issuerBody) => async (url) => (String(url).startsWith('https://proofofstock.com') ? ans(200, { listed: true, symbol: 'SNDKc', address: LISTED, registries_checked: ['coinbase:base'], impostor: null, registry_age_s: 60, list_proof: proof }) : ans(200, issuerBody))
+  const both = (issuerBody) => async (url) => (String(url).startsWith('https://proofofstock.com') ? ans(200, { listed: true, issuer: 'coinbase', symbol: 'SNDKc', address: LISTED, registries_checked: ['coinbase:base'], impostor: null, registry_age_s: 60, list_proof: proof }) : ans(200, issuerBody))
   const yes = await createGuard({ crossCheck: true, retryDelayMs: 0, fetchImpl: both({ tokens: list.map((a) => ({ contract_address: a })) }) }).beforeBuy({ chain: 'base', tokenAddress: LISTED })
   const no = await createGuard({ crossCheck: true, retryDelayMs: 0, fetchImpl: both({ tokens: [{ contract_address: COPY }] }) }).beforeBuy({ chain: 'base', tokenAddress: LISTED })
   check('crossCheck: allowed only when the issuer\'s own list has the address; otherwise unknown', yes.allow === true && yes.cross_check.status === 'match' && no.allow === false && no.decision === 'unknown' && no.cross_check.address_in_issuer_list === false)
@@ -150,7 +150,7 @@ console.log('checking the list proof against the issuer')
 console.log('it does not take our word for it (0.3.0)')
 {
   const FOREIGN = '0x' + 'c0'.repeat(20)
-  const listedAs = (address, proof = PROOF) => async (url) => (String(url).startsWith('https://proofofstock.com') ? ans(200, { listed: true, symbol: 'SNDKc', address, registries_checked: ['coinbase:base'], impostor: null, registry_age_s: 60, list_proof: proof }) : ans(200, ISSUER_BODY))
+  const listedAs = (address, proof = PROOF) => async (url) => (String(url).startsWith('https://proofofstock.com') ? ans(200, { listed: true, issuer: 'coinbase', symbol: 'SNDKc', address, registries_checked: ['coinbase:base'], impostor: null, registry_age_s: 60, list_proof: proof }) : ans(200, ISSUER_BODY))
   check('the Base prefix is pinned: 0xb2 then twenty zero hex digits; Robinhood has none; the issuer is chosen by the chain', ISSUER_ADDRESS_PREFIX.base === '0xb2' + '0'.repeat(20) && !('robinhood' in ISSUER_ADDRESS_PREFIX) && ISSUER_OF.base === 'coinbase' && ISSUER_OF.robinhood === 'robinhood')
   const forged = await createGuard({ retryDelayMs: 0, crossCheck: false, fetchImpl: listedAs(FOREIGN) }).beforeBuy({ chain: 'base', tokenAddress: FOREIGN })
   check('a server that says "listed" for a Base address without the issuer\'s form is not believed, even with crossCheck off', forged.allow === false && forged.decision === 'unknown' && /not believed/.test(forged.reason))
@@ -180,15 +180,37 @@ console.log('it does not take our word for it (0.3.0)')
   const second = await g2.beforeBuy({ chain: 'base', tokenAddress: LISTED })
   check('an issuer that could not be read is "unknown"; the failure is kept briefly (a batch asks once), then asked again', first.allow === false && first.decision === 'unknown' && again.allow === false && down === 2 && second.allow === true, `down=${down}`)
   let failing = 0
-  const batchListed = async (url) => { const u = new URL(String(url)); const list = (u.searchParams.get('addresses') || '').split(','); return ans(200, { results: list.map((a) => ({ listed: true, symbol: 'SNDKc', address: a, registries_checked: ['coinbase:base'], impostor: null, registry_age_s: 60 })), list_proof: PROOF }) }
+  const batchListed = async (url) => { const u = new URL(String(url)); const list = (u.searchParams.get('addresses') || '').split(','); return ans(200, { results: list.map((a) => ({ listed: true, issuer: 'coinbase', symbol: 'SNDKc', address: a, registries_checked: ['coinbase:base'], impostor: null, registry_age_s: 60 })), list_proof: PROOF }) }
   const g3 = createGuard({ retryDelayMs: 0, now: () => 0, fetchImpl: async (url) => (String(url).startsWith('https://api.coinbase.com/') ? (failing++, ans(503, {})) : batchListed(url)) })
   await g3.beforeBuyMany('base', Array.from({ length: 5 }, () => ({ tokenAddress: LISTED })))
   check('...a batch with the issuer down asks the issuer once, not once per token', failing === 1, `asked ${failing} times`)
   const offOpen = await createGuard({ retryDelayMs: 0, failOpen: true, fetchImpl: listedAs(PREFIXED) }).beforeBuy({ chain: 'base', tokenAddress: PREFIXED })
   check('failOpen never buys a token the issuer\'s own list, read just now, does not have', offOpen.allow === false && offOpen.cross_check.address_in_issuer_list === false && /whatever failOpen says/.test(offOpen.reason))
   const RH = '0x' + '3c'.repeat(20)
-  const rhListed = async (url) => (String(url).startsWith('https://proofofstock.com') ? ans(200, { listed: true, symbol: 'TSLA', address: RH, registries_checked: ['robinhood:robinhood'], impostor: null, registry_age_s: 60, list_proof: { ...PROOF, issuer: 'robinhood' } }) : ans(200, { assets: [{ deployments: [{ chainId: 4663, contractAddress: '0x' + '4d'.repeat(20) }] }] }))
+  const rhListed = async (url) => (String(url).startsWith('https://proofofstock.com') ? ans(200, { listed: true, issuer: 'robinhood', symbol: 'TSLA', address: RH, registries_checked: ['robinhood:robinhood'], impostor: null, registry_age_s: 60, list_proof: { ...PROOF, issuer: 'robinhood' } }) : ans(200, { assets: [{ deployments: [{ chainId: 4663, contractAddress: '0x' + '4d'.repeat(20) }] }] }))
   check('...on Robinhood too, where there is no prefix to fall back on', (await createGuard({ retryDelayMs: 0, failOpen: true, fetchImpl: rhListed }).beforeBuy({ chain: 'robinhood', tokenAddress: RH })).allow === false)
+  // Another issuer's token on the chain (Ondo's AAPLon on Robinhood Chain): the server answers it listed, by Ondo, with
+  // Ondo's own list_proof inside the result, beside the batch's proof of Robinhood's list. In a browser (no cross-check)
+  // the guard must not read it as Robinhood's listing, one at a time or in a batch (outside audit, 06.12).
+  const ONDO = '0x' + '9b'.repeat(20)
+  const ondoResult = { listed: true, issuer: 'ondo', symbol: 'AAPLon', address: ONDO, registries_checked: ['robinhood:robinhood'], impostor: null, registry_age_s: 60, list_proof: { ...PROOF, issuer: 'ondo' } }
+  const ondoServer = (result) => async (url) => {
+    const u = new URL(String(url))
+    if (u.searchParams.get('addresses')) return ans(200, { results: [result], list_proof: { ...PROOF, issuer: 'robinhood' } })
+    return ans(200, result)
+  }
+  for (const [label, result] of [['with its own Ondo list_proof', ondoResult], ["with no proof of its own, under the batch's Robinhood proof", { ...ondoResult, list_proof: undefined }]]) {
+    for (const failOpen of [false, true]) {
+      const g = createGuard({ retryDelayMs: 0, crossCheck: false, failOpen, fetchImpl: ondoServer(result) })
+      const one = await g.beforeBuy({ chain: 'robinhood', tokenAddress: ONDO })
+      const [many] = await g.beforeBuyMany('robinhood', [{ tokenAddress: ONDO }])
+      check(`a token listed by another issuer (Ondo) is not bought, ${label}, failOpen ${failOpen}: one at a time and in a batch`, one.allow === false && one.decision === 'unknown' && many.allow === false && many.decision === 'unknown', JSON.stringify([one.decision, one.allow, many.decision, many.allow]))
+    }
+  }
+  const viaBatch = await createGuard({ retryDelayMs: 0, crossCheck: false, fetchImpl: ondoServer(ondoResult) }).verifyMany('robinhood', [ONDO])
+  check("...and a batch result keeps its own list_proof; the batch's proof fills in only where a result has none", viaBatch.body.results[0].list_proof.issuer === 'ondo')
+  const unnamed = await createGuard({ retryDelayMs: 0, crossCheck: false, fetchImpl: ondoServer({ ...ondoResult, issuer: undefined, list_proof: { ...PROOF, issuer: 'robinhood' } }) }).beforeBuy({ chain: 'robinhood', tokenAddress: ONDO })
+  check('a listed answer that names no issuer is not bought', unnamed.allow === false && unnamed.decision === 'unknown')
   const pageA = '0xb2' + '0'.repeat(20) + 'aa'.repeat(9), pageB = '0xb2' + '0'.repeat(20) + 'bb'.repeat(9)
   const paged = async (url) => { const u = new URL(String(url)); return u.searchParams.get('page_token') === 'p2' ? ans(200, { tokens: [{ contract_address: pageB }] }) : ans(200, { tokens: [{ contract_address: pageA }], next_page_token: 'p2' }) }
   const two = await readIssuerList('coinbase', { fetchImpl: paged })

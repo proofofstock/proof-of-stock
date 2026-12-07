@@ -1,0 +1,28 @@
+{
+  "_finding": "The look-alike list runs every hour (06.12). Two runs must never overlap: the service is a oneshot, so a timer start while a run is going joins it, and its timeout ends a stuck run before the next hour. A timeout of an hour or more, or a service that is not a oneshot, would let runs pile into each other.",
+  "target": "deployment/systemd/stp-impostors.service",
+  "runner": [
+    "node",
+    "scripts/stocks/impostor-list.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the timeout outlives the hour",
+      "find": "TimeoutStartSec=40min",
+      "replace": "TimeoutStartSec=90min",
+      "expect": "FAIL a run is ended before the next hour starts another"
+    },
+    {
+      "name": "no timeout at all",
+      "find": "TimeoutStartSec=40min\n",
+      "replace": "",
+      "expect": "FAIL a run is ended before the next hour starts another"
+    },
+    {
+      "name": "the service is not a oneshot",
+      "find": "Type=oneshot",
+      "replace": "Type=simple",
+      "expect": "FAIL a run is ended before the next hour starts another"
+    }
+  ]
+}

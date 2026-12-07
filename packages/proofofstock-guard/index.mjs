@@ -22,7 +22,7 @@
 //
 // No dependencies; Node 20.19+ (ESM, also loadable with require()) or any runtime with fetch and WebCrypto.
 
-export const VERSION = '0.4.0'
+export const VERSION = '0.4.1'
 export const DEFAULT_ENDPOINT = 'https://proofofstock.com'
 export const MAX_BATCH = 50
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
@@ -184,7 +184,9 @@ export function createGuard ({ endpoint = DEFAULT_ENDPOINT, fetchImpl = globalTh
       for (let k = 0; k < part.length; k++) {
         const m = malformed(rs[k], part[k])
         if (m) return { status: 'error', body: { error: `malformed answer for ${part[k]}: ${m}` } }
-        results.push({ ...rs[k], list_proof: g.body.list_proof ?? null })
+        // A result's own proof wins: a token another issuer lists on this chain carries that issuer's list, and the
+        // batch's proof (the chain's own issuer) would make it look listed by the chain's issuer (outside audit, 06.12).
+        results.push({ ...rs[k], list_proof: rs[k].list_proof ?? g.body.list_proof ?? null })
       }
       proofs.push(g.body.list_proof ?? null)
     }
@@ -222,6 +224,11 @@ export function createGuard ({ endpoint = DEFAULT_ENDPOINT, fetchImpl = globalTh
       }
       if (b.list_proof && b.list_proof.issuer != null && b.list_proof.issuer !== ISSUER_OF[chain]) {
         return { allow: false, decision: 'unknown', reason: `${tokenAddress} was answered as listed against ${b.list_proof.issuer}'s list, but ${chain} is decided by ${ISSUER_OF[chain]}'s. Not buying.`, use_instead: null, verify: b }
+      }
+      // Listed by another issuer (Ondo on Robinhood Chain): this guard vouches only for the chain's own issuer's list,
+      // and failOpen never turns it into a buy. The answer's issuer decides, whatever proof rides beside it.
+      if (b.issuer !== ISSUER_OF[chain]) {
+        return { allow: false, decision: 'unknown', reason: `${tokenAddress} was answered as listed by ${typeof b.issuer === 'string' && b.issuer ? b.issuer : 'an issuer the answer does not name'}, but ${chain} is decided by ${ISSUER_OF[chain]}'s list. Not buying.`, use_instead: null, verify: b }
       }
       if (claimedSymbol && ticker(claimedSymbol) !== ticker(b.symbol)) {
         return { allow: false, decision: 'wrong_stock', reason: `${tokenAddress} is the issuer-listed ${b.symbol}, not ${claimedSymbol}. Check which stock was meant.`, use_instead: null, verify: b }

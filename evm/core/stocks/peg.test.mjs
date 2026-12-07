@@ -4,7 +4,7 @@
 // Run: node evm/core/stocks/peg.test.mjs
 
 import fs from 'node:fs'
-import { pegReading, eligiblePools, poolsConsensus, standsApart, DEXSCREENER_PAIR_CAP, PEG_REFUSALS, MAX_SOURCE_DISAGREEMENT, MAX_POOL_DISAGREEMENT, MIN_AGREEING_POOLS, MIN_VOTING_DEPTH_SHARE, MAX_PLAUSIBLE_RATIO } from './peg.mjs'
+import { pegReading, eligiblePools, poolsConsensus, standsApart, DEXSCREENER_PAIR_CAP, PEG_REFUSALS, MAX_SOURCE_DISAGREEMENT, MAX_POOL_DISAGREEMENT, MIN_AGREEING_POOLS, MIN_VOTING_DEPTH_SHARE, MAX_PLAUSIBLE_RATIO, MAX_DEPTH_PER_DOLLAR_SIDE, dollarSideOf, countedDepth, poolSummary } from './peg.mjs'
 import { POOL_SOURCES } from '../../../schemas/v2/enums.mjs'
 import { readCoinbase, readRobinhood, COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL } from './registries.mjs'
 
@@ -181,6 +181,13 @@ const fakeFetch = (routes) => async (url) => {
   check('robinhood: the server time is kept apart as quoted_at', rh[0].reference.quoted_at === '2026-11-08T12:00:00.000Z')
   const noToken = await readRobinhood(fakeFetch({ [ROBINHOOD_ASSETS_URL]: { body: { assets: [{ ...assets.assets[0], currentMultiplier: '2' }] } }, [ROBINHOOD_PRICES_URL]: { body: { quotes: [{ tokenSymbol: 'NVDA', bid: '100', ask: '101', isTradingHalt: false, generatedAt: '2026-11-08T12:00:00Z' }] } } }), { chainId: 4663 })
   check('robinhood: without tokenBid/tokenAsk the share quote is scaled by the multiplier', noToken[0].reference.bid === 200 && noToken[0].reference.ask === 202)
+  // One token side missing: both sides from the share quote, never a token bid beside a scaled share ask.
+  const halfToken = await readRobinhood(fakeFetch({ [ROBINHOOD_ASSETS_URL]: { body: { assets: [{ ...assets.assets[0], currentMultiplier: '2' }] } }, [ROBINHOOD_PRICES_URL]: { body: { quotes: [{ tokenSymbol: 'NVDA', bid: '100', ask: '101', tokenBid: '150', isTradingHalt: false, generatedAt: '2026-11-08T12:00:00Z' }] } } }), { chainId: 4663 })
+  check('robinhood: with one token side missing both sides come from the share quote, scaled', halfToken[0].reference.bid === 200 && halfToken[0].reference.ask === 202, JSON.stringify(halfToken[0].reference))
+  const halfAsk = await readRobinhood(fakeFetch({ [ROBINHOOD_ASSETS_URL]: { body: { assets: [{ ...assets.assets[0], currentMultiplier: '2' }] } }, [ROBINHOOD_PRICES_URL]: { body: { quotes: [{ tokenSymbol: 'NVDA', bid: '100', ask: '101', tokenAsk: '250', isTradingHalt: false, generatedAt: '2026-11-08T12:00:00Z' }] } } }), { chainId: 4663 })
+  check('robinhood: ...and so with the other side missing', halfAsk[0].reference.bid === 200 && halfAsk[0].reference.ask === 202, JSON.stringify(halfAsk[0].reference))
+  const halfNoMult = await readRobinhood(fakeFetch({ [ROBINHOOD_ASSETS_URL]: { body: { assets: [{ ...assets.assets[0], currentMultiplier: '0' }] } }, [ROBINHOOD_PRICES_URL]: { body: { quotes: [{ tokenSymbol: 'NVDA', bid: '100', ask: '101', tokenBid: '150', isTradingHalt: false, generatedAt: '2026-11-08T12:00:00Z' }] } } }), { chainId: 4663 })
+  check('robinhood: one token side and no multiplier to scale the share: no side at all, no mid', halfNoMult[0].reference.bid == null && halfNoMult[0].reference.ask == null && halfNoMult[0].reference.mid == null, JSON.stringify(halfNoMult[0].reference))
 
   const noPrices = await readRobinhood(fakeFetch({ [ROBINHOOD_ASSETS_URL]: { body: assets }, [ROBINHOOD_PRICES_URL]: { status: 500, body: {} } }), { chainId: 4663 })
   check('robinhood: prices down → the list stands, the reference is null', noPrices.length === 1 && noPrices[0].reference.price_usd === null)
@@ -222,6 +229,48 @@ console.log('a pool that cannot be this token')
   check('the bound is wide enough that no honest market move meets it', MAX_PLAUSIBLE_RATIO >= 3)
   // The refusal is not a silence: the pool price is what lets a reader see the mismatch for themselves.
   check('a refused reading still carries the pool price and the pool', real.dex_price_usd === 341.44 && real.dex_pool === POOL)
+}
+
+console.log('a pool counts no deeper than twice its dollar side (methodology review, 07.12)')
+{
+  const P1 = '0x' + '11'.repeat(20), P2 = '0x' + '22'.repeat(20), USDC = '0x' + '0c'.repeat(20)
+  // DexScreener gives each token's amount in the pool: with the stock token as the base, the quote is the dollar side.
+  // A pool of $1,000,000 that holds $1,000 of USDC and the rest in the stock token, priced far off.
+  const oneSided = pair({ pairAddress: P1, priceUsd: '130', priceNative: '130', quoteToken: { address: USDC, symbol: 'USDC' }, liquidity: { usd: 1_000_000, base: 7_684, quote: 1_000 } })
+  const balanced = pair({ pairAddress: P2, priceUsd: '100.5', priceNative: '100.5', quoteToken: { address: USDC, symbol: 'USDC' }, liquidity: { usd: 200_000, base: 995, quote: 100_000 } })
+  check("the dollar side of a pool with the stock token as base: the quote amount at the quote's dollar price", near(dollarSideOf(T, oneSided), 1_000))
+  check('the counted depth of a one-sided pool is twice its dollar side', countedDepth(T, oneSided) === 2_000 && MAX_DEPTH_PER_DOLLAR_SIDE === 2)
+  check('a balanced pool keeps its depth', countedDepth(T, balanced) === 200_000)
+  const r = pegReading(T, { price_usd: 100 }, [oneSided, balanced])
+  check('a one-sided pool no longer sets the premium: the balanced one does', r.dex_pool === P2 && near(r.premium, 0.005), JSON.stringify({ pool: r.dex_pool, premium: r.premium }))
+  check('...and it is not even eligible, under the floor on its dollars', r.pools.eligible === 1 && r.pools.top.length === 1)
+  check('the depth reported is the counted one, with the dollar side beside it', r.pools.top[0].liquidity_usd === 200_000 && near(r.pools.top[0].dollar_side_usd, 100_000))
+  // The stock token as the quote: the base is the dollar side, at the base's own dollar price.
+  const asQuote = pair({ pairAddress: P1, baseToken: { address: USDC, symbol: 'USDC' }, quoteToken: { address: T, symbol: 'NVDA' }, priceUsd: '1', priceNative: '0.01', liquidity: { usd: 500_000, base: 30_000, quote: 4_700 } })
+  check("the dollar side of a pool with the stock token as quote: the base amount at the base's price", near(dollarSideOf(T, asQuote), 30_000) && countedDepth(T, asQuote) === 60_000)
+  // The chain's balances, where it read the pool, say it before any aggregator.
+  const chainRead = { ...oneSided, liquidity: { usd: 900_000 }, _onchain: { dollarSideUsd: 40_000, liquidityUsd: 900_000 } }
+  check("the chain's dollar side comes first", dollarSideOf(T, chainRead) === 40_000 && countedDepth(T, chainRead) === 80_000)
+  // GeckoTerminal gives one figure for the whole pool: no dollar side, the figure stands, as before.
+  const gecko = pair({ pairAddress: P1, liquidity: { usd: 300_000 } })
+  check("with no source for the dollar side, the source's depth stands", dollarSideOf(T, gecko) === null && countedDepth(T, gecko) === 300_000)
+  check('...and the summary says the dollar side is unknown', poolSummary(eligiblePools(T, [gecko])[0]).dollar_side_usd === null)
+  // A depth never grows from the cap.
+  const dollarHeavy = pair({ pairAddress: P1, priceUsd: '100', priceNative: '100', liquidity: { usd: 50_000, base: 10, quote: 49_000 } })
+  check('a pool mostly of dollars keeps its own figure, never more', countedDepth(T, dollarHeavy) === 50_000)
+  // Pool life still follows both sides: eligiblePools keeps the source's liquidity on the pair.
+  const kept = eligiblePools(T, [oneSided], 0)[0]
+  check("eligiblePools keeps the source's liquidity and adds the counted depth beside it", kept.liquidity.usd === 1_000_000 && kept._depth === 2_000)
+  // The deepest pool is judged against the token's other pools by counted depth too.
+  const others = [1, 2, 3].map((i) => ({ pairAddress: '0x' + String(i).repeat(40), _price: 100, liquidity: { usd: 30_000 } }))
+  check('pools_disagree weighs a deepest pool by its counted depth', standsApart({ pairAddress: P1, _price: 130, liquidity: { usd: 1_000_000 }, _depth: 2_000 }, others) === true && standsApart({ pairAddress: P1, _price: 130, liquidity: { usd: 1_000_000 } }, others) === false)
+  // ...and the other pools vote with theirs: three pools of the stock token alone do not outvote a balanced deepest one.
+  const lopsided = [1, 2, 3].map((i) => ({ pairAddress: '0x' + String(i).repeat(40), _price: 100, liquidity: { usd: 300_000 }, _depth: 1_000 }))
+  check('the other pools vote with their counted depth', standsApart({ pairAddress: P1, _price: 130, liquidity: { usd: 20_000 }, _depth: 20_000 }, lopsided) === false)
+  // Two pools above the floor: the one with more in total but fewer dollars is not the deepest.
+  const heavy = pair({ pairAddress: P1, priceUsd: '130', priceNative: '130', quoteToken: { address: USDC, symbol: 'USDC' }, liquidity: { usd: 1_000_000, base: 7_538, quote: 20_000 } })
+  const both = pegReading(T, { price_usd: 100 }, [heavy, balanced])
+  check('of two eligible pools the deeper by counted depth prices the token', both.dex_pool === P2 && both.pools.eligible === 2 && both.pools.top[1].liquidity_usd === 40_000, JSON.stringify({ pool: both.dex_pool, top: both.pools.top.map((t) => t.liquidity_usd) }))
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

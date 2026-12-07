@@ -20,7 +20,7 @@ const res = (status, body) => ({ status, json: async () => body, text: async () 
 const maxxSource = (rows) => 'export const TOKENIZED_STOCKS = [\n' + rows.map(([sym, t, a]) => `  {\n    symbol: "${sym}",\n    tickerUnderlying: "${t}",\n    name: "x",\n    b20Address: "${a}",\n    chainlinkFeed: "0x${'11'.repeat(20)}",\n  },`).join('\n') + '\n]\n'
 const NVDA = '0x' + 'b3'.repeat(20)
 const proof = { issuer: 'coinbase', addresses_sha256: 'a'.repeat(64), stale: false }
-const answer = (a) => a === REAL ? { address: REAL, listed: true, symbol: 'CRCLc', registries_checked: ['coinbase:base'], registry_age_s: 60 }
+const answer = (a) => a === REAL ? { address: REAL, listed: true, issuer: 'coinbase', symbol: 'CRCLc', registries_checked: ['coinbase:base'], registry_age_s: 60 }
   : a === FAKE || a === FAKE2 ? { address: a, listed: false, registries_checked: ['coinbase:base'], impostor: { kinds: ['registry_symbol'], imitates_symbol: 'CRCLc', listed_address: REAL } }
     : { address: a, listed: false, registries_checked: ['coinbase:base'] }
 

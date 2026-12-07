@@ -113,6 +113,24 @@
       "find": "export const CONTRADICTED = Object.freeze(new Set(['factory_conflict', 'issuer_prefix_mismatch']))",
       "replace": "export const CONTRADICTED = Object.freeze(new Set(['factory_conflict']))",
       "expect": "FAIL failOpen never buys a record the server holds as issuer_prefix_mismatch"
+    },
+    {
+      "name": "a batch result takes the batch's proof over its own",
+      "find": "list_proof: rs[k].list_proof ?? g.body.list_proof ?? null",
+      "replace": "list_proof: g.body.list_proof ?? null",
+      "expect": "FAIL ...and a batch result keeps its own list_proof"
+    },
+    {
+      "name": "a listing by another issuer is believed",
+      "find": "      if (b.issuer !== ISSUER_OF[chain]) {",
+      "replace": "      if (false) {",
+      "expect": "FAIL a token listed by another issuer (Ondo) is not bought, with no proof of its own"
+    },
+    {
+      "name": "an answer that names no issuer is believed",
+      "find": "      if (b.issuer !== ISSUER_OF[chain]) {",
+      "replace": "      if (b.issuer != null && b.issuer !== ISSUER_OF[chain]) {",
+      "expect": "FAIL a listed answer that names no issuer is not bought"
     }
   ]
 }

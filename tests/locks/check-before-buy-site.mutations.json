@@ -11,6 +11,12 @@
       "find": "      return rec ? { ...p, current: currentOf(rec) } : p\n",
       "replace": "      return p\n",
       "expect": "FAIL ...the guard is handed the issuer's record of the list now: the multiplier as the list says it, never issuer_record_unavailable"
+    },
+    {
+      "name": "the site never says its list is stale",
+      "find": "listProof(r?.stamp, { readAt: r?.at, stale: Boolean(r?.error),",
+      "replace": "listProof(r?.stamp, { readAt: r?.at, stale: false,",
+      "expect": "FAIL the issuer's list could not be read again"
     }
   ]
 }

@@ -22,8 +22,8 @@
     },
     {
       "name": "the shallowest pool prices the token",
-      "find": "  return out.sort((a, b) => num(b.liquidity.usd) - num(a.liquidity.usd))",
-      "replace": "  return out.sort((a, b) => num(a.liquidity.usd) - num(b.liquidity.usd))",
+      "find": "  return out.sort((a, b) => b._depth - a._depth)",
+      "replace": "  return out.sort((a, b) => a._depth - b._depth)",
       "expect": "FAIL of two eligible pools the deeper one prices the token"
     },
     {

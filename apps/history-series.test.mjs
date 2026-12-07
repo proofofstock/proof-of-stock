@@ -16,6 +16,7 @@ import { summarizeRows, buildDay, daysToBuild, aggregate, dailyName, DAILY_DIR, 
 import { parseSeriesQuery, createSeriesBudget, createSeriesStore, SERIES_MAX_DAYS, SERIES_COST_PER_DAY, SERIES_CREDITS_PER_PASS, SERIES_SINCE, SERIES_UNITS } from './stocks-series.mjs'
 import { createStocksWeb } from './stocks-web.mjs'
 import { apiPage } from './stocks-api-page.mjs'
+import { seriesBazaar, openApiOf } from './x402-discovery.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -198,6 +199,36 @@ const url = (o, s) => `${o}/api/history/series?${s}`
     const free = await fetch(`${o}/api/archive/at?chain=base&address=${TOKEN}&date=2026-11-10`)
     check('the free window is untouched: no payment asked', free.status === 200)
   })
+}
+
+console.log('the series in the x402 catalogues (outside audit, 07.12)')
+{
+  // A module that speaks v2: the 402 carries PAYMENT-REQUIRED with what the gate named, and a purchase records what it
+  // was told of the route, as the real module puts it into the facilitator's settle.
+  const offered = []
+  let passUntil = 0
+  const v2 = () => ({
+    enabled: true, wallet: '0x' + '02'.repeat(20), priceUsd: 0.01, passMinutes: 10, passRate: 600, description: 'a pass',
+    pausedUntil: () => 0, passUntil: () => passUntil, passActive: () => NOW < passUntil, passRateOf: () => 600,
+    accepts: ({ resource, error }) => ({ x402Version: 1, error, accepts: [{ resource }] }),
+    acceptsV2: ({ resource, error, extensions }) => ({ x402Version: 2, error, resource: { url: resource }, accepts: [{ scheme: 'exact', network: 'eip155:8453', amount: '10000' }], ...(extensions ? { extensions } : {}) }),
+    purchase: async (h, k, o) => { offered.push(o); passUntil = NOW + 600e3; return { ok: true, header: 'r', headerV2: 'r2' } },
+  })
+  const decode = (h) => { try { return JSON.parse(Buffer.from(String(h), 'base64').toString('utf8')) } catch (_) { return null } }
+  await serve(v2, async (o) => {
+    const ask = await fetch(url(o, `chain=base&token=${TOKEN}&from=2026-11-10&to=2026-11-14`))
+    const bz = decode(ask.headers.get('payment-required'))?.extensions?.bazaar
+    const input = bz?.info?.input || {}, inSchema = bz?.schema?.properties?.input, qs = inSchema?.properties?.queryParams
+    check('the series\' 402 carries its Bazaar extension: a GET whose query names chain, token and days, within its schema', ask.status === 402 && JSON.stringify(bz) === JSON.stringify(seriesBazaar().bazaar) && input.method === 'GET' && Object.keys(input.queryParams || {}).every((k) => k in (qs?.properties || {})) && (qs?.required || []).every((k) => k in input.queryParams) && (inSchema?.required || []).every((k) => k in input), JSON.stringify(bz?.info))
+    const paid = await fetch(url(o, `chain=base&token=${TOKEN}&from=2026-11-10&to=2026-11-14`), { headers: { 'payment-signature': 'p' } })
+    const sold = offered.at(-1)
+    check('...and a payment on it hands the purchase this route and the same extension, for the settle', paid.status === 200 && sold?.resource === 'https://proofofstock.com/api/history/series' && JSON.stringify(sold?.extensions) === JSON.stringify(seriesBazaar()), String(JSON.stringify(sold)).slice(0, 200))
+  })
+  // The example a catalogue shows is a call that works: the parameters /openapi.json gives pass the series' own check.
+  const api = openApiOf({ origin: 'https://proofofstock.com', priceUsd: 0.01, passMinutes: 10, passRate: 600, version: '0' })
+  const ex = new URLSearchParams((api.paths['/api/history/series'].get.parameters || []).filter((p) => p.example != null).map((p) => [p.name, String(p.example)]))
+  const bzq = new URLSearchParams(Object.entries(seriesBazaar().bazaar.info.input.queryParams))
+  check('/openapi.json\'s and the Bazaar\'s example calls are valid series questions', !parseSeriesQuery(ex, { chains: ['base', 'robinhood'], now: NOW }).status && !parseSeriesQuery(bzq, { chains: ['base', 'robinhood'], now: NOW }).status)
 }
 
 console.log('the hooks and the page')

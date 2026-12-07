@@ -50,7 +50,7 @@ export const PREMIUM_REFUSALS = Object.freeze(['no_reference', 'reference_spread
 export const WITHIN_REFUSALS = Object.freeze(['reference_age_unknown', 'reference_held', 'no_premium'])
 /**
  * Why `premium.price_impact` is null: no_mid_at_quote, no pool mid was read with the quote (a route across
- * pools, a slot0 that could not be read, a chain where no pool is read); no_quote, there is no price to measure.
+ * pools, a slot0 that could not be read, a pool no known factory names); no_quote, there is no price to measure.
  * mid_stale and no_mid were said while the impact was measured against the recorder's mid; they are no longer said, and
  * stay in the enum so that it loses no value.
  */
@@ -255,8 +255,11 @@ export const transfersContext = (t) => (t ? { state: t.state, reason: t.reason ?
   // The pause as the chain says it and as the issuer's list says it, when they disagree: a swap meets the chain's.
   pause_chain: t.pause ? t.pause.chain ?? null : null, pause_issuer_list: t.pause ? t.pause.issuer_list ?? null : null, pause_sources_agree: t.pause ? t.pause.agree ?? null : null } : null)
 
+/** The token's own paused() as the context carries it (Robinhood Chain): the chain's answer, the block, and why there is none. */
+export const tokenPauseContext = (t) => (t ? { paused: t.paused === true || t.paused === false ? t.paused : null, block: Number.isSafeInteger(t.block) ? t.block : null, checked_at: t.checked_at ?? null, source: t.source ?? null, reason: t.reason ?? null } : null)
+
 /** The context block (§5.8). */
-export function contextOf (passport, now, { mintedUnknown = false, transfers = null } = {}) {
+export function contextOf (passport, now, { mintedUnknown = false, transfers = null, tokenPause = null } = {}) {
   const s = passport?.market_now || usEquitySession(now)
   const ref = passport?.reference || null
   const notes = (passport?.notes || []).filter((n) => CONTEXT_NOTES.includes(n))
@@ -274,6 +277,9 @@ export function contextOf (passport, now, { mintedUnknown = false, transfers = n
     market_quote: !(ref && ref.price_usd > 0) && passport?.latest?.market_quote ? (({ source, price_usd, bid, ask, served_at, age_s, halted }) => ({ source, price_usd, bid: bid ?? null, ask: ask ?? null, served_at: served_at ?? null, age_s: age_s ?? null, halted: halted ?? null }))(passport.latest.market_quote) : null,
     // Base only: null on Robinhood Chain, and wherever the site has no reading to hand in.
     transfers: transfersContext(transfers),
+    // Robinhood Chain only: the token contract's own paused(), read at a pinned head for this answer. null on Base (the
+    // B20 pause is in transfers) and wherever it was not read.
+    token_pause: tokenPauseContext(tokenPause),
   }
 }
 
@@ -429,11 +435,17 @@ export function selectPrimary ({ aerodrome = null, kyberswap = null, sells = {},
 
 /**
  * The primary where a chain has one line only (Robinhood Chain: KyberSwap): that line's own guards, as selectPrimary
- * applies them on Base, without a pool mid (none is read there) and so judged on its sell-back alone. Unfit is
- * `no_fit_quote`: the answer is never `quoted` from a line whose tokens sell back for under the share.
+ * applies them on Base. `mid`: the slot0 of the one pool the whole route goes through, read at the quote's own block
+ * (apps/simulate/pool-mid.mjs), as { pool, sqrtPriceX96, zeroForOne }; taken only for that same pool (the route's
+ * singlePool, or its only pool by id for a v4 pool), and then the impact is measured (single_pool_mid) and pool_thin
+ * guards it. Without one the line is judged on its sell-back alone.
+ * Unfit is `no_fit_quote`: the answer is never `quoted` from a line whose tokens sell back for under the share.
  */
-export function selectOnly ({ source, quote, sellBack = null, amountIn }) {
-  const line = fitOf({ quote, sellBack, amountIn })
+export function selectOnly ({ source, quote, sellBack = null, amountIn, mid = null }) {
+  const only = quote && quote.result === 'ok' ? (typeof quote.singlePool === 'string' ? quote.singlePool : Array.isArray(quote.routePools) && quote.routePools.length === 1 ? quote.routePools[0] : null) : null
+  const onePool = Boolean(mid) && typeof only === 'string' && only === String(mid.pool || '').toLowerCase()
+  const ratio = onePool ? midRatio({ amountIn, amountOut: quote.amountOut, mid }) : null
+  const line = fitOf({ quote, sellBack, amountIn, ratio, basis: 'single_pool_mid' })
   return { primary: line.fit === true ? source : null, reason: line.fit === false ? 'no_fit_quote' : null, lines: { [source]: line } }
 }
 
@@ -519,6 +531,7 @@ export function leadOf (a) {
     if (r === 'not_listed') return `${v.address} is not in the ${who} registry on ${C.name} (not necessarily fake: another issuer's token would not be in it either). No quote was made.`
     if (r === 'not_minted') return `${v.symbol} on ${C.name} is on ${who}'s list but not minted on this chain yet, so there is no pool. No quote was made.`
     if (r === 'paused') return `${v.symbol} on ${C.name} is on ${who}'s list and paused by the issuer (verdict.paused), so a swap would revert. No quote was made.`
+    if (r === 'transfers_paused' && a.context?.token_pause?.paused === true) return `${v.symbol} on ${C.name} is on ${who}'s list, and the token contract says it is paused (paused(), read from ${C.name} at block ${a.context.token_pause.block}), so a swap would revert. No quote was made.`
     if (r === 'transfers_paused') return `${v.symbol} on ${C.name} is on ${who}'s list, and its transfers are paused on chain (isPaused(TRANSFER), read from ${C.name} ${ageWords(a.context?.transfers?.age_s ?? null)}), so a swap would revert. No quote was made.`
     return `${v.symbol} on ${C.name} is on ${who}'s list, but whether the issuer has paused it could not be read. No quote was made.`
   }
@@ -621,9 +634,10 @@ export function leadOf (a) {
  * @param {number|null} [o.decimals] the token's decimals as read from the chain
  * @param {object} [o.links]        { passport, docs, aerodrome }
  * @param {object} [o.transfers]    the token's B20 transfer rules (evm/core/stocks/b20.mjs transfersOf), Base only
+ * @param {object} [o.tokenPause]   the token's own paused() (apps/simulate/pool-mid.mjs tokenPause), Robinhood Chain only
  * @param {number} o.now
  */
-export function assemble ({ input, verify = null, listProof = null, passport = null, current = null, refusal = null, candidates = null, query = null, quote = null, sellBack = null, second = null, simulation = null, stable, decimals = null, links = {}, transfers = null, selection = null, now }) {
+export function assemble ({ input, verify = null, listProof = null, passport = null, current = null, refusal = null, candidates = null, query = null, quote = null, sellBack = null, second = null, simulation = null, stable, decimals = null, links = {}, transfers = null, tokenPause = null, selection = null, now }) {
   const base = { summary: '', outcome: 'refused', generated_at: new Date(now).toISOString(), chain: input.chain, not_trading_signal: true, disclaimer: DISCLAIMER, query: query ?? input.token }
   const amountIn = { usd: input.usd, asset: stable.symbol, address: stable.address, base_units: BigInt(Math.round(input.usd * 100)) * 10n ** BigInt(stable.decimals) / 100n + '', stable_assumed_usd: 1 }
   const verdict = verify
@@ -635,12 +649,12 @@ export function assemble ({ input, verify = null, listProof = null, passport = n
     // A refusal is assembled without a quote, whatever the caller handed in: a look-alike is never priced (§0.1).
     const a = { ...base, outcome: 'refused', verdict: { ...verdict, reason: why, ...(candidates ? { candidates } : {}), ...(why === 'paused' ? { paused: (current || passport.issuer).paused } : {}) },
       amount_in: amountIn, quote: null, premium: null, premium_check: null, sell_back: null, venues: null,
-      context: contextOf(passport, now, { transfers }), links: { passport: links.passport ?? null, docs: links.docs ?? null } }
+      context: contextOf(passport, now, { transfers, tokenPause }), links: { passport: links.passport ?? null, docs: links.docs ?? null } }
     a.summary = leadOf(a)
     return a
   }
   const mintedUnknown = passport.issuer.minted == null
-  const context = contextOf(passport, now, { mintedUnknown, transfers })
+  const context = contextOf(passport, now, { mintedUnknown, transfers, tokenPause })
   // A quote handed in that its selection does not call fit is not the price: it becomes a line, and the quote no_fit_quote.
   if (selection && quote && quote.result === 'ok' && !(selection.lines && selection.lines[quote.source] && selection.lines[quote.source].fit === true)) {
     second = [quote, ...(Array.isArray(second) ? second : second ? [second] : [])]

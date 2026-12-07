@@ -1,5 +1,5 @@
 {
-  "_finding": "A look-alike the token dataset never saw cannot be flagged (19.11: a second SNDKc on Base with a deep pool, missed). The symbol sweep finds such tokens through the aggregators' search. Three ways it goes wrong quietly: it lists a token on a provider's text the chain never confirmed, it treats the real issuer token as a find, or it spends the keyless GeckoTerminal budget the peg recorder shares.",
+  "_finding": "A look-alike the token dataset never saw cannot be flagged (19.11: a second SNDKc on Base with a deep pool, missed). The symbol sweep finds such tokens through the aggregators' search. Three ways it goes wrong quietly: it lists a token on a provider's text the chain never confirmed, it treats the real issuer token as a find, or it spends the keyless GeckoTerminal budget the peg recorder shares. Since the list runs every hour (06.12), the last one also means asking GeckoTerminal more often than every 6 hours.",
   "target": "scripts/stocks/symbol-sweep.mjs",
   "runner": [
     "node",
@@ -89,6 +89,36 @@
       "find": "    for (let page = 1; page <= GECKO_MAX_SWEEP_PAGES && budget > 0; page++) {",
       "replace": "    for (let page = 1; budget > 0; page++) {",
       "expect": "FAIL ...never past 5 pages of one symbol"
+    },
+    {
+      "name": "GeckoTerminal is searched every hourly run",
+      "find": "  return nowMs - last >= GECKO_SWEEP_EVERY_MS - GECKO_DUE_SLACK_MS",
+      "replace": "  return true",
+      "expect": "FAIL an hour later DexScreener is asked and GeckoTerminal is not"
+    },
+    {
+      "name": "the run that asked GeckoTerminal is never recorded",
+      "find": "gecko_swept_at: s.asked.geckoterminal ? at : state.gecko_swept_at ?? null",
+      "replace": "gecko_swept_at: state.gecko_swept_at ?? null",
+      "expect": "FAIL an hour later DexScreener is asked and GeckoTerminal is not"
+    },
+    {
+      "name": "no slack for the random delay",
+      "find": "  return nowMs - last >= GECKO_SWEEP_EVERY_MS - GECKO_DUE_SLACK_MS",
+      "replace": "  return nowMs - last >= GECKO_SWEEP_EVERY_MS",
+      "expect": "FAIL six hours on, a run the random delay brought a little early asks GeckoTerminal again"
+    },
+    {
+      "name": "a future time stops GeckoTerminal",
+      "find": "  if (!Number.isFinite(last) || last > nowMs) return true",
+      "replace": "  if (!Number.isFinite(last)) return true",
+      "expect": "FAIL a time in the future or one that does not parse is due, so a bad clock never stops it for good"
+    },
+    {
+      "name": "only an answered GeckoTerminal search counts as its turn",
+      "find": "gecko_swept_at: s.asked.geckoterminal ? at",
+      "replace": "gecko_swept_at: s.asked.geckoterminal > s.failed.geckoterminal ? at",
+      "expect": "FAIL GeckoTerminal refusing the first page still counts as its 6-hourly turn"
     }
   ]
 }

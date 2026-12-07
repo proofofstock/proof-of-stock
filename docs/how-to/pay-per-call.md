@@ -73,25 +73,33 @@ counted by the Bazaar.
 
 ## By hand, in a terminal
 
-Two calls. The first names the price; the second pays it. Building `X-PAYMENT` by hand means signing an EIP-3009
-`transferWithAuthorization` for USDC on Base, with the domain the 402's `extra` names (`USD Coin`, version `2`), so in
-practice this is a job for a script, not for a person:
+Two calls. The first names the price; the second pays it. Building the payment by hand means signing an EIP-3009
+`transferWithAuthorization` for USDC on Base, with the domain the offer's `extra` names (`USD Coin`, version `2`), so
+in practice this is a job for a script, not for a person. In x402 v2 the offer is the `PAYMENT-REQUIRED` header, not
+the body:
 
 ```bash
 # 1. ask, and be told the price (once the free minute is used up; or ask /api/pass, which always names it)
 URL='https://proofofstock.com/api/passport?chain=base&address=<token address>'
 curl -s -D - -o /dev/null "$URL" | head -1            # HTTP/1.1 402
-curl -s "$URL" | jq '.accepts[0] | {maxAmountRequired, payTo, asset}'
+curl -s -D - -o /dev/null "$URL" | tr -d '\r' | sed -n 's/^payment-required: //Ip' | base64 -d \
+  | jq '.accepts[0] | {scheme, network, amount, asset, payTo}'
+# { "scheme": "exact", "network": "eip155:8453", "amount": "10000", "asset": "0x8335...", "payTo": "0x..." }
 
-# 2. pay: sign transferWithAuthorization for that exact amount to that exact payTo, then
-#    send the same request again with X-PAYMENT: base64(JSON) of
-#    { x402Version: 1, scheme: "exact", network: "base",
+# 2. pay: sign transferWithAuthorization for that exact amount to that exact payTo, then send the same request
+#    again with PAYMENT-SIGNATURE: base64(JSON) of
+#    { x402Version: 2, accepted: <accepts[0], exactly as the offer gave it>,
 #      payload: { signature: "0x...", authorization: { from, to, value, validAfter, validBefore, nonce } } }
-curl -s -D - -o /dev/null -H "X-PAYMENT: <base64 payment>" "$URL" | grep -i x-payment-response
+curl -s -D - -o /dev/null -H "PAYMENT-SIGNATURE: <base64 payment>" "$URL" | grep -i '^payment-response'
 ```
 
-The answer carries `X-PAYMENT-RESPONSE`: base64 JSON `{ success, transaction, network, payer }`. The `transaction`
-hash is on BaseScan, and anyone can check the payment there.
+The answer carries `PAYMENT-RESPONSE`: base64 JSON `{ success, transaction, network, payer }`, `network` being
+`eip155:8453`. The `transaction` hash is on BaseScan, and anyone can check the payment there.
+
+**x402 v1**, for an older client: the same offer is in the 402 body as `accepts[0]`, where the amount is
+`maxAmountRequired` and the network `base`; the payment goes in `X-PAYMENT` as base64 JSON of
+`{ x402Version: 1, scheme: "exact", network: "base", payload: { signature, authorization } }`, and the receipt comes
+back in `X-PAYMENT-RESPONSE`.
 
 ## What a pass does and does not
 

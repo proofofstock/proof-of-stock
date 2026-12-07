@@ -8,6 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { registrySignals, caseSignals, premiumCrossings, premiumSignals, b20Signals, poolSignals, poolEventsOf, parseFilter, matches, parseCursor, cursorOf, TYPE_NAMES, SIGNAL_TYPES, SOURCE_OF, PREMIUM_SIGNAL_AT } from './signals.mjs'
 import { createSignalStore } from '../../../apps/signals-store.mjs'
+import { HOLD_MS } from './pool-life.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -25,6 +26,9 @@ console.log('the model')
 {
   check('every type has a meaning and a source', TYPE_NAMES.length >= 13 && TYPE_NAMES.every((t) => SIGNAL_TYPES[t] && SOURCE_OF[t]))
   check('no meaning reads as advice', !TYPE_NAMES.some((t) => /\b(buy|sell|avoid|should)\b/i.test(SIGNAL_TYPES[t])))
+  // pool-life.mjs writes a fall only once every reading has shown it for HOLD_MS: the meaning says that, not "the next
+  // reading" (methodology review, 07.12).
+  check('a pool fall is said as held for hours, with the hold pool life uses', ['pool_drop', 'pool_drained'].every((t) => SIGNAL_TYPES[t].includes(`every reading for ${HOLD_MS / 3600e3} hours`) && !/next reading/.test(SIGNAL_TYPES[t])), SIGNAL_TYPES.pool_drop)
 }
 
 console.log('the issuer\'s list (H2)')
@@ -89,6 +93,16 @@ console.log('premium crossings')
   const s = premiumSignals({ chain: 'base', byToken: new Map([[A(1), { points: pts }], [A(7), { points: pts }]]), records: [{ address: A(1), symbol: 'OKc' }], from: FROM, origin: O, session: () => ({ session: 'regular' }) })
   check('only the trusted records are read', s.length === 4 && s.every((x) => x.token === A(1)))
   check('a premium signal carries the passport and the day of its readings as evidence', s[0].evidence.url === `${O}/api/passport?chain=base&address=${A(1)}` && s[1].evidence.readings_day === iso(t(5)).slice(0, 10) && s[0].data.market === 'regular')
+  // The reference's age at the confirming reading (methodology review, 07.12): a premium against a held reference is
+  // partly the market moving since.
+  const aged = premiumSignals({ chain: 'base', byToken: new Map([[A(1), { points: [[t(0), 0.001, false, 60], [t(1), 0.04, false, 3600], [t(2), 0.045, false, 4500]] }]]), records: [{ address: A(1), symbol: 'OKc' }], from: FROM, origin: O })
+  check('a premium signal carries the reference age at its confirming reading', aged.length === 1 && aged[0].type === 'premium_above' && aged[0].data.reference_age_s === 4500, JSON.stringify(aged.map((x) => x.data)))
+  check('...and null where the readings carry none', s.every((x) => x.data.reference_age_s === null))
+  // An age of 0 is an age; a number that is not finite is none (outside review, 07.12).
+  const ageAt = (a) => premiumCrossings([[t(0), 0.001, false, 1], [t(1), 0.04, false, 1], [t(2), 0.045, false, a]]).map((c) => c.reference_age_s)
+  check('a reference age of 0 is kept, NaN and Infinity are null', [[ageAt(0), 0], [ageAt(NaN), null], [ageAt(Infinity), null], [ageAt('60'), null]].every(([got, want]) => got.length === 1 && Object.is(got[0], want)), String([ageAt(0), ageAt(NaN), ageAt(Infinity)]))
+  const back = premiumCrossings([[t(0), 0.001, false, 1], [t(1), 0.04, false, 1], [t(2), 0.045, false, 2], [t(3), 0.001, false, 30], [t(4), 0.002, false, 900]])
+  check('a return carries the age at its own confirming reading', back.length === 2 && back[1].type === 'premium_back' && back[1].reference_age_s === 900, JSON.stringify(back))
 }
 
 console.log('B20 and pool life')
@@ -224,6 +238,30 @@ console.log('the store reads a page by numbers: binary searches, sets, cheap tes
   const aftF = st.after(0, { chain: null, types: null, tokens: [A(7)] }, 10)
   check('...with a filter: only its matches, scanned to the end', aftF.signals.length === 1 && aftF.signals[0].id.endsWith('500') && aftF.scanned_to === 73)
   check('matches(): a look-alike matches through the stock it copies', matches(sg(1, A(9), NOW, 'lookalike_opened', A(1)), { tokens: [A(1)] }) && !matches(sg(1, A(9), NOW, 'lookalike_opened', A(2)), { tokens: [A(1)] }))
+}
+
+console.log('a pool that did not trade did not move')
+{
+  const t = (i) => NOW - (20 - i) * 900e3
+  // [ms, premium, still]: the pool's price stood still (true), moved (false), or is unknown (null).
+  const frozen = premiumCrossings([[t(0), 0.001, false], [t(1), 0.04, true], [t(2), 0.045, true], [t(3), 0.05, true]])
+  check('a rise past the threshold with the pool still at both readings: no premium_above', frozen.length === 0, JSON.stringify(frozen))
+  const later = premiumCrossings([[t(0), 0.001, false], [t(1), 0.04, true], [t(2), 0.045, true], [t(3), 0.05, false], [t(4), 0.052, true]])
+  check('...and once the pool itself moves while out, the rise is signalled then', later.length === 1 && later[0].type === 'premium_above' && later[0].at === t(4) && later[0].first_at === t(3), JSON.stringify(later))
+  const back = premiumCrossings([[t(0), 0.001, false], [t(1), 0.04, true], [t(2), 0.045, true], [t(3), 0.001, true], [t(4), 0.002, true]])
+  check('...a suppressed rise has no return to signal', back.length === 0, JSON.stringify(back))
+  const movedFirst = premiumCrossings([[t(0), 0.001, false], [t(1), 0.04, false], [t(2), 0.045, true]])
+  check('the pool moved at the first reading of the pair: signalled', movedFirst.length === 1 && movedFirst[0].type === 'premium_above')
+  const movedSecond = premiumCrossings([[t(0), 0.001, false], [t(1), 0.04, true], [t(2), 0.045, false]])
+  check('the pool moved at the confirming reading: signalled', movedSecond.length === 1 && movedSecond[0].type === 'premium_above')
+  const unknown = premiumCrossings([[t(0), 0.001], [t(1), 0.04], [t(2), 0.045]])
+  check('points without the flag (unknown) are signalled as before', unknown.length === 1 && unknown[0].type === 'premium_above')
+  const nul = premiumCrossings([[t(0), 0.001, null], [t(1), 0.04, null], [t(2), 0.045, true]])
+  check('...and a null flag counts as a pool that moved', nul.length === 1)
+  const ret = premiumCrossings([[t(0), 0.001, false], [t(1), 0.04, false], [t(2), 0.045, false], [t(3), 0.001, true], [t(4), 0.002, true]])
+  check('a return is signalled whether the pool moved or not', ret.length === 2 && ret[1].type === 'premium_back' && ret[1].at === t(4))
+  const sig = premiumSignals({ chain: 'robinhood', byToken: new Map([[A(1), { points: [[t(0), 0.001, false], [t(1), 0.04, true], [t(2), 0.045, true]] }]]), records: [{ address: A(1), symbol: 'OKc' }], from: FROM, origin: O })
+  check('the feed gives no signal for a rise only the reference made', sig.length === 0)
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

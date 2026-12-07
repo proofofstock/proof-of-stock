@@ -49,6 +49,7 @@ short. The dated record is [CHANGELOG.md](CHANGELOG.md); in one line per release
 | 2026-11-24 | 0.9.0 | Ten MCP tools; a Telegram bot, @ProofofStockBot; `/api`, every call with its price; tabs on every page; a badge to embed from each passport; paid passes over x402 v2 too; a Bankr skill in review |
 | 2026-11-28 | 0.10.1 | proofofstock.com is the site; proofofstock.xyz keeps answering machine paths; guard 0.4.0 asks .com by default |
 | 2026-11-28 | 0.10.0 | `simulate_buy`, a dry run of a buy before spending; the issuer's B20 transfer rules on Base; list locks: a listed record needs the issuer's factory on chain; a kill switch off our host; `/tokenlist.json` and `/denylist.json`; the agent test; pool depth on every passport; the Demo Agent at `/demo`; alerts when npm or the MCP registry lag behind |
+| 2026-12-07 | 0.11.0 | Robinhood Chain pool mid and token pause, guard 0.4.1 refuses another issuer's token, methodology written from the code, the new mark |
 
 </details>
 
@@ -159,7 +160,7 @@ A checker is worth something only if you do not have to take its word. Each of t
 - **An outside check, a handful of times a day.** It runs on GitHub's own runners, not on our host: it hashes each issuer's
   list straight from the issuer against our `list_proof`, and calls a passport's on-chain price evidence again at its
   block for the same bytes ([`scripts/canary.mjs`](scripts/canary.mjs)).
-- **History anchored in Bitcoin.** Once a day, a manifest of every data file of the day is timestamped through
+- **History anchored in Bitcoin.** Once a day, a manifest of the day's record files is timestamped through
   OpenTimestamps. See [Check that our data existed on a given day](docs/how-to/verify-an-anchor.md).
 
 ## Example
@@ -224,7 +225,7 @@ DexScreener and GeckoTerminal.
 | `apps/` | the site, the JSON API and the MCP server |
 | `packages/proofofstock-guard/` | the guard |
 | `packages/bankr-skill/` | the Bankr skill, as submitted to Bankr's catalog |
-| `scripts/stocks/` | the recorder (every 15 min), the impostor list (every 6 h), CLIs |
+| `scripts/stocks/` | the recorder (every 15 min), the impostor list (every hour), CLIs |
 | `schemas/v2/` | schemas of the recorded rows, checked on every write |
 | `tests/locks/` | the mutation locks |
 | `deployment/` | the nginx and systemd units the live site runs on |

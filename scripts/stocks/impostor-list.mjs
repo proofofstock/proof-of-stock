@@ -1,7 +1,7 @@
 // scripts/stocks/impostor-list.mjs: the tokens in our dataset that present themselves as an issuer-listed stock they are
 // not, written as one small JSON file the public passport site can show (apps/stocks-web.mjs reads it).
 //
-// A oneshot on a timer (deployment/systemd/stp-impostors.{service,timer}), every 6 hours: it walks every static
+// A oneshot on a timer (deployment/systemd/stp-impostors.{service,timer}), every hour: it walks every static
 // day file of a chain, which takes minutes on Robinhood, so it never runs on a request path.
 //
 // ⚠ ONLY THE STRONG CLAIMS ARE LISTED (evm/core/stocks/impostor.mjs): the exact issuer symbol (`NVDAc`) and the issuer's

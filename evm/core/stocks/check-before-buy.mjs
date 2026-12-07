@@ -32,10 +32,10 @@ export const RULES = Object.freeze([
   Object.freeze({ rule: 'trading_not_halted', fixed: true, what: 'the issuer does not report trading in the share as halted, in its list as the server holds it now or in the last reading' }),
   Object.freeze({ rule: 'max_premium', field: 'max_premium', what: 'the effective price of this size is within the limit of the issuer\'s reference, measured both ways' }),
   Object.freeze({ rule: 'max_reference_age', field: 'max_reference_age_s', what: 'the issuer\'s reference price was updated within the limit, in seconds' }),
-  Object.freeze({ rule: 'min_liquidity', field: 'min_liquidity_usd', what: 'the deepest pool recorded holds at least the limit, in US dollars, at a reading at most 30 minutes old' }),
+  Object.freeze({ rule: 'min_liquidity', field: 'min_liquidity_usd', what: 'the deepest pool recorded holds at least the limit, in US dollars, counted no deeper than twice its dollar side, at a reading at most 30 minutes old' }),
   Object.freeze({ rule: 'simulated_buy', field: 'require_dry_run', what: 'a fit quote, still within its validity, exists for this exact size, and the sell-back of its tokens was read and returns at least ' + FIT_RULE.min_sell_back_share * 100 + '% of the input; with a wallet, the dry run of that swap would succeed for it' }),
   Object.freeze({ rule: 'max_price_impact', field: 'max_price_impact', what: 'the effective price of this size is at most the limit above a pool mid read at the quote\'s block' }),
-  Object.freeze({ rule: 'transfers_allow_buyer', fixed: true, what: 'the issuer\'s on-chain transfer rules (B20, Base) do not refuse the buyer, as receiver or as sender, where the buyer is known' }),
+  Object.freeze({ rule: 'transfers_allow_buyer', fixed: true, what: 'Base: the issuer\'s on-chain transfer rules (B20) do not refuse the buyer, as receiver or as sender, where the buyer is known. Robinhood Chain: the token\'s own paused() reads false, and the dry run of this wallet\'s buy would succeed' }),
   Object.freeze({ rule: 'multiplier_not_pending', field: 'multiplier_not_pending', what: 'no change of the token\'s share multiplier is pending, in the issuer\'s list as the server holds it now or in the last reading' }),
   Object.freeze({ rule: 'pool_not_drained_24h', field: 'pool_not_drained_24h', what: 'every pool the quoted route goes through and the deepest pool had no drop, drain or disappearance in the last 24 hours' }),
 ])
@@ -87,8 +87,8 @@ export const CONTRADICTED = Object.freeze(['factory_conflict', 'issuer_prefix_mi
 export const UNKNOWN_REASONS = Object.freeze([
   'registry_unavailable', 'listing_not_backed_yet', 'not_reached', 'passport_unavailable', 'no_reference', 'reference_age_unknown',
   'reference_held', 'no_premium', 'no_reading', 'reading_stale', 'quote_unavailable', 'no_wallet', 'dry_run_unknown',
-  // max_price_impact: no pool mid was read with the quote (a route across pools, an unreadable slot0, a chain where
-  // no pool is read). The recorder's mid is never used instead: it is minutes old. no_mid and mid_stale were its reasons
+  // max_price_impact: no pool mid was read with the quote (a route across pools, an unreadable slot0, a pool no known
+  // factory names). The recorder's mid is never used instead: it is minutes old. no_mid and mid_stale were its reasons
   // while it was; they are no longer said, and stay so that the enum loses no value.
   'no_mid_at_quote', 'no_mid', 'mid_stale',
   'transfers_unread', 'buyer_unknown', 'pool_life_unavailable', 'pool_not_tracked', 'paused_unknown', 'not_lookalike_unproven',
@@ -103,6 +103,9 @@ export const UNKNOWN_REASONS = Object.freeze([
   'other_issuer',
   // pool_not_drained_24h: the tracked pool is drained or gone already, from before the window.
   'pool_down',
+  // pool_not_drained_24h: pool life has seen the tracked pool fall and is holding it before it writes the event: no
+  // event yet, and no all-clear either.
+  'pool_fall_pending',
   // simulated_buy: the sell-back of the quoted tokens was not read, so whether the pool can be left is not known.
   'sell_back_unread',
   // trading_not_halted, multiplier_not_pending: the issuer's record as the server holds it now was not handed in.
@@ -238,20 +241,27 @@ export function poolLifeOf (passport) {
   if (!liq.pool_events_24h.every((e) => e && typeof e === 'object' && typeof e.event === 'string' && typeof e.pool === 'string')) return { available: false }
   const events = liq.pool_events_24h
     .map((e) => ({ event: e.event, at: typeof e.at === 'string' ? e.at : null, pool: e.pool.toLowerCase(), before_usd: typeof e.before_usd === 'number' ? e.before_usd : null, after_usd: typeof e.after_usd === 'number' ? e.after_usd : null }))
-  return { available: true, tracked_pool: life && typeof life.pool === 'string' ? life.pool.toLowerCase() : null, tracked_state: life ? life.state ?? null : null, tracked_last_at: life && typeof life.last_at === 'string' ? life.last_at : null, events }
+  // A fall pool life has seen and not yet held long enough to write: undefined when the block does not say (an older
+  // copy) or says something that is neither null nor an object, which takes no silence either. Only an explicit null is
+  // "no fall held".
+  const pf = life && Object.hasOwn(life, 'pending_fall') ? life.pending_fall : undefined
+  const pending = pf === null ? null : pf && typeof pf === 'object' ? { kind: String(pf.kind), since: typeof pf.since === 'string' ? pf.since : null } : undefined
+  return { available: true, tracked_pool: life && typeof life.pool === 'string' ? life.pool.toLowerCase() : null, tracked_state: life ? life.state ?? null : null, tracked_last_at: life && typeof life.last_at === 'string' ? life.last_at : null, tracked_pending: pending, events }
 }
 
 // ── The rules ──────────────────────────────────────────────────────────────────────────────────────────────────────
 /**
  * What a rule's answer rests on (owner, 01.12): 'checked' for a fact read; 'not_reported' when the issuer publishes no
- * field to check (Coinbase's list has no halt field); 'not_applicable' when the chain has no such rules (no B20 on
- * Robinhood Chain). The last two hold by default and are named in the sentence; policy.strict makes them unknown.
+ * field to check (Coinbase's list has no halt field), which holds by default, is named in the sentence, and is unknown
+ * under policy.strict. There was a third, 'not_applicable', for transfers_allow_buyer on Robinhood Chain (no B20 rules):
+ * gone since the outside audit of 07.12, because a token there can still refuse a buyer (its own paused(), any rule of
+ * its own), and only this wallet's dry run meets them. Nothing holds there now without a read.
  */
-export const BASES = Object.freeze(['checked', 'not_reported', 'not_applicable'])
-// The bases strict refuses: only not_reported. not_applicable is a fact about the chain (Robinhood Chain has no B20 rules), not a missing read.
+export const BASES = Object.freeze(['checked', 'not_reported'])
+// The bases strict refuses: only not_reported.
 export const NO_SOURCE_BASES = Object.freeze(['not_reported'])
 // The bases named in an allow's sentence, as holding with nothing to read.
-const NAMED_BASES = Object.freeze(['not_reported', 'not_applicable'])
+const NAMED_BASES = NO_SOURCE_BASES
 const r = (rule, ok, { value = null, limit = null, evidence = null, reason = null, basis = 'checked' } = {}) => ({ rule, ok, value, limit, evidence, basis, ...(reason ? { reason } : {}) })
 const isAddr = (s) => typeof s === 'string' && /^0x[0-9a-fA-F]{40}$/.test(s)
 const low = (s) => (isAddr(s) ? s.toLowerCase() : null)
@@ -267,6 +277,9 @@ function listedRule (sim, input) {
   // Listed by another issuer on this chain: not the chain's own issuer's listing, and not checked here. Unknown.
   const co = coListingOf(input, sim)
   if (co) return r('issuer_listed', null, { value: 'other_issuer', evidence: { ...ev, listed_by: co.label }, reason: 'other_issuer' })
+  // A list the server last failed to read (list_proof.stale) is its last good copy, kept up to REGISTRY_FRESH_S: a token
+  // the issuer took off in the meantime is still on it. Neither listed nor not listed: unknown (outside audit, 06.12).
+  if (proof && proof.stale !== false) return r('issuer_listed', null, { value: v.listed ?? null, evidence: ev, reason: 'registry_unavailable' })
   if (v.listed === true && v.address && shaOf(proof)) return r('issuer_listed', true, { value: true, evidence: { ...ev, symbol: v.symbol ?? null } })
   if (v.listed === true) return r('issuer_listed', null, { value: true, evidence: ev, reason: 'registry_unavailable' })
   return r('issuer_listed', false, { value: false, evidence: ev, reason: 'not_listed' })
@@ -322,8 +335,8 @@ function haltRule (passport, current) {
   if (!ref) return r('trading_not_halted', null, { evidence: ev, reason: 'no_reference' })
   if (cur.halted === false) return r('trading_not_halted', true, { value: false, evidence: ev })
   // Coinbase's list carries a NAV and no halt field at all (evm/core/stocks/registries.mjs: halted null on every
-  // record): there is nothing the issuer reports, so the rule reads what it can, as transfers_allow_buyer does where a
-  // chain has no B20 rules. A Robinhood quote without its halt field is a missing read, and stays unknown.
+  // record): there is nothing the issuer reports, so the rule reads what it can. A Robinhood quote without its halt
+  // field is a missing read, and stays unknown.
   if (cur.halted == null && cur.reference_kind === 'nav_total_return' && ref.kind === 'nav_total_return') return r('trading_not_halted', true, { value: 'not_reported', basis: 'not_reported', evidence: { ...ev, note: 'the issuer publishes no halt field for this reference; a halt is not reported' } })
   return r('trading_not_halted', null, { evidence: ev, reason: 'no_reference' })
 }
@@ -476,8 +489,24 @@ function impactRule (sim, limit) {
   // One way: a price below the mid is no impact against the buyer.
   return p.price_impact <= limit ? r('max_price_impact', true, { value: p.price_impact, limit, evidence: ev }) : r('max_price_impact', false, { value: p.price_impact, limit, evidence: ev, reason: 'over_limit' })
 }
+/**
+ * Robinhood Chain: no B20 rules, so nothing says in advance who the token lets receive it. What is read: the token's own
+ * paused() for this answer (context.token_pause), and, with a wallet, the dry run of this wallet's own buy, which meets
+ * whatever rule the token enforces. Paused is a deny; a pause not read is unknown; not paused holds only with that dry
+ * run succeeding. Without one it is unknown (buyer_unknown): "not paused" is not "this buyer may receive it".
+ */
+function robinhoodTransfersRule (sim, { wallet }) {
+  const tp = sim.context ? sim.context.token_pause ?? null : null
+  const s = sim.simulation || null
+  const ev = { token_pause: tp ? { paused: tp.paused ?? null, block: tp.block ?? null, checked_at: tp.checked_at ?? null, source: tp.source ?? null, reason: tp.reason ?? null } : null, dry_run: s ? s.result ?? null : null, note: 'no B20 transfer policy on this chain: the token\'s own paused(), and the dry run of this wallet\'s buy' }
+  if (sim.verdict && sim.verdict.reason === 'transfers_paused') return r('transfers_allow_buyer', false, { value: 'paused', evidence: ev, reason: 'transfers_paused' })
+  if (!tp || (tp.paused !== true && tp.paused !== false)) return r('transfers_allow_buyer', null, { value: null, evidence: ev, reason: 'transfers_unread' })
+  if (tp.paused === true) return r('transfers_allow_buyer', false, { value: 'paused', evidence: ev, reason: 'transfers_paused' })
+  if (wallet && s && s.result === 'would_succeed') return r('transfers_allow_buyer', true, { value: 'not_paused_dry_run_succeeded', evidence: ev })
+  return r('transfers_allow_buyer', null, { value: 'not_paused', evidence: ev, reason: 'buyer_unknown' })
+}
 function transfersRule (sim, { chain, wallet }) {
-  if (chain !== 'base') return r('transfers_allow_buyer', true, { value: 'not_applicable', basis: 'not_applicable', evidence: { note: 'no B20 transfer policy on this chain; the dry run, with a wallet, meets any rule the token enforces' } })
+  if (chain !== 'base') return robinhoodTransfersRule(sim, { wallet })
   const t = sim.context ? sim.context.transfers : null
   const pol = sim.simulation ? sim.simulation.issuer_policy ?? null : null
   const ev = { transfers: t ? { state: t.state, reason: t.reason ?? null, checked_at: t.checked_at ?? null, age_s: t.age_s ?? null, block: t.block ?? null } : null, wallet_policy: pol ? { receive: pol.receive ?? null, send: pol.send ?? null, head_block: pol.head_block ?? null } : null }
@@ -548,6 +577,10 @@ function poolRule (sim, passport, now) {
   const lastAt = life.tracked_last_at ? Date.parse(life.tracked_last_at) : NaN
   const lifeAge = Number.isFinite(lastAt) && Number.isFinite(now) ? Math.round((now - lastAt) / 1000) : null
   if (lifeAge == null || lifeAge < 0 || lifeAge > READING_STALE_S) return r('pool_not_drained_24h', null, { limit: POOL_WINDOW_S, evidence: { ...ev, tracked_last_at: life.tracked_last_at, tracked_age_s: lifeAge }, reason: 'pool_life_stale' })
+  // A drop or a drain is written only once it has held for hours (pool-life.mjs HOLD_MS): until then there is no event,
+  // and silence would pass a pool that is falling right now. A fall being held is not an all-clear.
+  if (life.tracked_pending === undefined) return r('pool_not_drained_24h', null, { limit: POOL_WINDOW_S, evidence: ev, reason: 'pool_life_unavailable' })
+  if (life.tracked_pending) return r('pool_not_drained_24h', null, { limit: POOL_WINDOW_S, evidence: { ...ev, pending_fall: life.tracked_pending }, reason: 'pool_fall_pending' })
   return r('pool_not_drained_24h', true, { value: 0, limit: POOL_WINDOW_S, evidence: { ...ev, events: [] } })
 }
 
@@ -635,6 +668,18 @@ export function enforcedOf (rule, P) {
   return typeof v === 'boolean' ? v : v != null
 }
 
+/**
+ * What an allow rests on, for a program as well as for the sentence (methodology, "No evidence, no claim", and its one
+ * exception): 'checked' when every enforced rule held on a fact read; 'partly_unverified' when one or more held only
+ * because the issuer publishes nothing to check (not_reported, NAMED_BASES). Those rules are `unverified_rules`, by
+ * name. Not an allow: null and []. policy.strict turns the not_reported ones to unknown.
+ */
+export function allowBasisOf (decision, rules) {
+  const unverified = rules.filter((x) => x.enforced && x.ok === true && NAMED_BASES.includes(x.basis)).map((x) => x.rule)
+  if (decision !== 'allow') return { allow_basis: null, unverified_rules: [] }
+  return { allow_basis: unverified.length ? 'partly_unverified' : 'checked', unverified_rules: unverified }
+}
+
 /** deny when an enforced rule failed; unknown when none failed and one could not be checked; allow only when all held. */
 export function decisionOf (rules) {
   const on = rules.filter((x) => x.enforced)
@@ -692,6 +737,7 @@ export function assemble ({ input, sim, passport, current = null, now, links = {
     symbol: bound && v.listed === true ? v.symbol ?? null : null, issuer: co ? co.label : ISSUER_OF_CHAIN[input.chain],
     wallet_checked: Boolean(input.wallet), policy: { ...input.policy }, policy_source: { ...input.policySource },
     rules, failed: rules.filter((x) => x.enforced && x.ok === false).map((x) => x.rule), unchecked: rules.filter((x) => x.enforced && x.ok !== true && x.ok !== false).map((x) => x.rule),
+    ...allowBasisOf(decision, rules),
     list_proof: bound ? listProofOf(sim) : null, use_instead: bound ? v.use_instead ?? null : null,
     quote: bound && sim.outcome === 'quoted' && v.listed === true && sim.quote && sim.quote.result === 'ok' ? { source: sim.quote.source, quoted_at: sim.quote.quoted_at, block: sim.quote.block ?? null, valid_for_s: sim.quote.valid_for_s ?? null, tokens_out: sim.quote.tokens_out, effective_price_usd: sim.quote.effective_price_usd, min_received: sim.quote.min_received, slippage_bps: sim.quote.slippage_bps } : null,
     simulate_outcome: sim.outcome ?? null,
@@ -718,6 +764,7 @@ export function assembleNoVerdict ({ input, body, now, links = {} }) {
     summary: '', decision, generated_at: new Date(now).toISOString(), chain: input.chain, token: input.token, usd: input.usd, symbol: null, issuer: ISSUER_OF_CHAIN[input.chain],
     wallet_checked: Boolean(input.wallet), policy: { ...input.policy }, policy_source: { ...input.policySource },
     rules, failed: rules.filter((x) => x.enforced && x.ok === false).map((x) => x.rule), unchecked: rules.filter((x) => x.enforced && x.ok !== true && x.ok !== false).map((x) => x.rule),
+    ...allowBasisOf(decision, rules),
     list_proof: null, use_instead: null, quote: null, simulate_outcome: null,
     disclaimer: `allow means each enforced rule of this policy held at the time its evidence states. ${DISCLAIMER}`,
     links: { simulate: links.simulate ?? null, passport: links.passport ?? null, docs: links.docs ?? null },

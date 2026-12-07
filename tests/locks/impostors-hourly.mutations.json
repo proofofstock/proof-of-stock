@@ -1,0 +1,22 @@
+{
+  "_finding": "On Robinhood Chain anyone can open a pool, and a copy of a stock can be bought in the hours before the look-alike list sees it. The list ran every 6 hours; the owner moved it to every hour on 06.12. The timer going back to 6 hours, or losing Persistent, would quietly widen that window again.",
+  "target": "deployment/systemd/stp-impostors.timer",
+  "runner": [
+    "node",
+    "scripts/stocks/impostor-list.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the timer back to every 6 hours",
+      "find": "OnCalendar=*-*-* *:23:00",
+      "replace": "OnCalendar=*-*-* 00/6:23:00",
+      "expect": "FAIL the timer fires the service every hour, at minute 23"
+    },
+    {
+      "name": "a run missed while the host was down is not caught up",
+      "find": "Persistent=true",
+      "replace": "Persistent=false",
+      "expect": "FAIL the timer fires the service every hour, at minute 23"
+    }
+  ]
+}

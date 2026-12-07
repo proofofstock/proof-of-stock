@@ -24,7 +24,7 @@ const peg = (addr, at) => ({ token_address: addr, observed_at: at, multiplier: 1
 fs.writeFileSync(path.join(sp, 'stock-peg-2026-12-02.jsonl'), JSON.stringify(peg(A, '2026-12-02T13:45:00Z')) + '\n')
 const rec = (o) => ({ dex_id: 'uniswap', born_at: '2026-12-01T00:00:00.000Z', born_source: 'already_live', peak_usd: 300000, peak_at: '2026-12-01T06:00:00.000Z', last_usd: 40000, last_at: '2026-12-02T13:45:00.000Z', recent: [], missing_runs: 0, state: 'alive', last_drop_at: null, ...o })
 fs.writeFileSync(path.join(sp, 'pool-life.json'), JSON.stringify({ _schema_version: '1.0', chain_id: 8453, started_at: '2026-12-01T00:00:00.000Z', tokens: {
-  [A]: { [P1]: rec({}), [P2]: rec({ state: 'drained', last_usd: 900, peak_usd: 20000 }), [P3]: rec({ last_usd: 15000, peak_usd: 15000 }) },
+  [A]: { [P1]: rec({}), [P2]: rec({ state: 'drained', last_usd: 900, peak_usd: 20000, pending: { kind: 'revived', basis: 'chain', before: 900, readings: 1, since: '2026-12-02T13:30:00.000Z', deepest: false } }), [P3]: rec({ last_usd: 15000, peak_usd: 15000, pending: { kind: 'drop', basis: 'chain', before: 32000, readings: 1, since: '2026-12-02T13:30:00.000Z', deepest: false } }) },
 } }))
 const ev = (event, pool, at, o = {}) => JSON.stringify({ _schema_version: '1.0', chain_id: 8453, event, at, source: 'observed', rule_version: 'pool-life-v1', token_address: A, symbol: 'NVDAc', pool, dex_id: 'uniswap', before_usd: 280000, after_usd: 40000, peak_usd: 300000, peak_at: '2026-12-01T06:00:00.000Z', born_at: '2026-12-01T00:00:00.000Z', born_source: 'already_live', token_deepest: true, ...o })
 fs.writeFileSync(path.join(hist, 'pools-2026-10-01.jsonl'), ev('drop', P1, '2026-10-01T10:00:00.000Z') + '\n') // past POOL_KEEP_DAYS
@@ -51,6 +51,8 @@ console.log('the store')
   const l = s.lifeOf('base', A, { pool: P1 })
   check('lifeOf: the named pool with its last event', l.pool.pool === P1 && l.pool.peak_usd === 300000 && l.pool.last_event.event === 'drop')
   check('...and the token\'s drop, drained, gone events of the last 24 hours (not the birth, not older)', l.recent.length === 1 && l.recent[0].event === 'drop', JSON.stringify(l.recent))
+  check('a fall pool life is still holding is said (pending_fall), so no silence is taken from it; none is null', l.pool.pending_fall === null && JSON.stringify(s.lifeOf('base', A, { pool: P3 }).pool.pending_fall) === JSON.stringify({ kind: 'drop', since: '2026-12-02T13:30:00.000Z' }))
+  check('...a revival being held is not a fall', s.lifeOf('base', A, { pool: P2 }).pool.pending_fall === null)
   check('a pool it does not track falls back to the deepest alive one', s.lifeOf('base', A, { pool: '0x' + '99'.repeat(20) }).pool.pool === P1)
   check('a token with nothing tracked: no pool, no events', s.lifeOf('base', B).pool === null && s.lifeOf('base', B).recent.length === 0)
   {

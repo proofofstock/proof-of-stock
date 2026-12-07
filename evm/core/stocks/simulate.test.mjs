@@ -11,7 +11,7 @@ import {
   assemble, blockOf, parseInput, refusalOf, resolveTicker, minReceived, withinLimit, premiumOf, looksLikeKey, unitsOf, leadOf,
   BANNED_WORDS, withoutAllowed, DEFAULT_MAX_PREMIUM, DEFAULT_SLIPPAGE_BPS, KEY_WARNING, SIMULATE_UNITS, SIMULATE_WALLET_UNITS, QUOTE_TTL_S,
   OUTCOMES, REFUSALS, QUOTE_RESULTS, QUOTE_REASONS, PREMIUM_REFUSALS, WITHIN_REFUSALS, IMPACT_REFUSALS, SIM_RESULTS, SIM_REASONS, REVERT_KINDS, PROBES, OVERRIDES, CONTEXT_NOTES, QUOTE_SOURCES, GAS_BASES, withinExact,
-  UNFIT_REASONS, MAX_POOL_IMPACT, MAX_POOL_IMPACT_BPS, MIN_SELL_BACK_BPS, MAX_DIVERGENCE_BPS, FIT_RULE, IMPACT_BASES, PRICE_IMPACT_BASES, fitOf, selectPrimary, midRatio, impactOver, midNearReference, yardstickReference, MAX_YARDSTICK_BPS,
+  UNFIT_REASONS, MAX_POOL_IMPACT, MAX_POOL_IMPACT_BPS, MIN_SELL_BACK_BPS, MAX_DIVERGENCE_BPS, FIT_RULE, IMPACT_BASES, PRICE_IMPACT_BASES, fitOf, selectPrimary, selectOnly, tokenPauseContext, midRatio, impactOver, midNearReference, yardstickReference, MAX_YARDSTICK_BPS,
 } from './simulate.mjs'
 import { SLIPPAGE_BPS } from '../../../packages/proofofstock-guard/examples/agent-buy.mjs'
 import { MAX_REFERENCE_SPREAD } from './peg.mjs'
@@ -371,6 +371,39 @@ console.log('it never sends')
   const files = ['./simulate.mjs', '../../../apps/stocks-simulate.mjs', '../../../apps/simulate/sim-evm.mjs', '../../../apps/simulate/quote-kyberswap.mjs', '../../../apps/simulate/quote-aerodrome.mjs']
   const hits = files.filter((f) => /eth_sendRawTransaction|eth_sendTransaction|signTransaction|privateKey/.test(fs.readFileSync(new URL(f, import.meta.url), 'utf8')))
   check('no module of simulate_buy names a send, a signature or a key', hits.length === 0, hits.join(', '))
+}
+
+console.log('Robinhood Chain: the one line\'s mid and the token\'s own paused() (outside audit, 07.12)')
+{
+  const P1 = '0x' + 'c1'.repeat(20), P2 = '0x' + 'c2'.repeat(20)
+  // The mid of the route's one pool at 2^96: one base unit for one, so $25 is 25,000,000 units at the mid.
+  const MIDQ = { sqrtPriceX96: (1n << 96n).toString(), zeroForOne: true, pool: P1 }
+  const kq = { result: 'ok', source: 'kyberswap', amountIn: '25000000', amountOut: '24900000', singlePool: P1 }
+  const sb = { result: 'ok', amountOut: '24800000' }
+  const one = (o = {}) => selectOnly({ source: 'kyberswap', quote: kq, sellBack: sb, amountIn: '25000000', mid: MIDQ, ...o })
+  const a = one()
+  check('the mid of the route\'s one pool: the impact measured on single_pool_mid, and the line the primary', a.primary === 'kyberswap' && a.lines.kyberswap.impact_basis === 'single_pool_mid' && Math.abs(a.lines.kyberswap.pool_price_impact - (25 / 24.9 - 1)) < 1e-9, JSON.stringify(a.lines.kyberswap))
+  check('a mid of another pool than the route\'s one: not measured, never taken', one({ mid: { ...MIDQ, pool: P2 } }).lines.kyberswap.impact_basis === 'not_measured')
+  check('a route with no single pool: not measured, whatever mid is handed in', one({ quote: { ...kq, singlePool: null } }).lines.kyberswap.impact_basis === 'not_measured')
+  const V4 = '0x' + 'f4'.repeat(32)
+  check('a v4 route whose only pool is that id: measured', one({ quote: { ...kq, singlePool: null, routePools: [V4] }, mid: { ...MIDQ, pool: V4 } }).lines.kyberswap.impact_basis === 'single_pool_mid')
+  check('...a route through that id and another pool: not measured', one({ quote: { ...kq, singlePool: null, routePools: [V4, P2] }, mid: { ...MIDQ, pool: V4 } }).lines.kyberswap.impact_basis === 'not_measured')
+  check('a mid with no pool named: not measured', one({ mid: { sqrtPriceX96: MIDQ.sqrtPriceX96, zeroForOne: true } }).lines.kyberswap.impact_basis === 'not_measured')
+  check('no mid: judged on the sell-back alone, as before', one({ mid: null }).lines.kyberswap.impact_basis === 'not_measured' && one({ mid: null }).primary === 'kyberswap')
+  const thin = one({ quote: { ...kq, amountOut: '20000000' } })
+  check('a quote 25% over the one pool\'s mid: pool_thin, no primary, no_fit_quote', thin.primary === null && thin.reason === 'no_fit_quote' && thin.lines.kyberswap.unfit.includes('pool_thin'), JSON.stringify(thin))
+
+  const rhIn = parseInput({ chain: 'robinhood', token: A, usd: 25 }).input
+  const USDG = { symbol: 'USDG', address: '0x5fc5360d0400a0fd4f2af552add042d716f1d168', decimals: 6 }
+  const rhListed = { ...listed, chain: 'robinhood', issuer: 'robinhood', symbol: 'TSLA' }
+  const TP = { paused: true, block: 123, checked_at: '2026-12-01T15:00:00.000Z', source: 'paused()', reason: null }
+  const refused = assemble({ input: rhIn, verify: rhListed, passport: passport({ issuer: { minted: null } }), tokenPause: TP, refusal: 'transfers_paused', stable: USDG, now: NOW })
+  check('paused() true: refused (transfers_paused), the lead naming paused() and its block, never isPaused(TRANSFER)', refused.outcome === 'refused' && refused.verdict.reason === 'transfers_paused' && /paused\(\), read from Robinhood Chain at block 123/.test(refused.summary) && !/isPaused/.test(refused.summary), refused.summary)
+  check('...and the answer meets the schema, the reading in context.token_pause', valid(refused) && refused.context.token_pause?.paused === true && refused.context.token_pause?.block === 123, JSON.stringify(valid.errors))
+  const quoted = assemble({ input: rhIn, verify: rhListed, passport: passport({ issuer: { minted: null } }), quote: okQuote({ source: 'kyberswap' }), sellBack: okSell, tokenPause: { ...TP, paused: null, block: null, reason: 'unreadable' }, stable: USDG, decimals: 8, now: NOW })
+  check('a pause not read: the answer goes on, the reading said as null with its reason, and meets the schema', quoted.outcome === 'quoted' && quoted.context.token_pause.paused === null && quoted.context.token_pause.reason === 'unreadable' && valid(quoted), JSON.stringify(valid.errors))
+  check('Base: no token_pause', build().context.token_pause === null && valid(build()))
+  check('tokenPauseContext: anything but true or false is null, never "not paused"', ['false', 0, 1, 'true', undefined].every((v) => tokenPauseContext({ paused: v }).paused === null) && tokenPauseContext({ paused: false }).paused === false && tokenPauseContext(null) === null)
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

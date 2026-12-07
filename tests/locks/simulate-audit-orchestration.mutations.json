@@ -26,7 +26,7 @@
     },
     {
       "name": "Robinhood Chain: the one line is not judged",
-      "find": "      selection = selectOnly({ source: C.primary, quote, sellBack, amountIn })",
+      "find": "      selection = selectOnly({ source: C.primary, quote, sellBack, amountIn, mid: midOfQuote })",
       "replace": "      selection = { primary: C.primary, reason: null, lines: { [C.primary]: { fit: true, unfit: [] } } }",
       "expect": "FAIL Robinhood Chain, the sell-back returns $0.10 of $25: checked, no_fit_quote, never quoted"
     }

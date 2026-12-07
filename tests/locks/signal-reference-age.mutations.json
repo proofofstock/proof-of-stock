@@ -1,0 +1,34 @@
+{
+  "_finding": "A premium signal said the premium without the age of the reference it was measured against; a premium against a held reference is partly the market moving since (methodology review, 07.12).",
+  "target": "evm/core/stocks/signals.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/signals.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the crossing drops the reference age",
+      "find": "first_premium: pending.p, reference_age_s: Number.isFinite(refAge) ? refAge : null })",
+      "replace": "first_premium: pending.p, reference_age_s: null })",
+      "expect": "FAIL a premium signal carries the reference age at its confirming reading"
+    },
+    {
+      "name": "the signal drops the reference age",
+      "find": "market: session ? session(c.at).session : null, reference_age_s: c.reference_age_s ?? null },",
+      "replace": "market: session ? session(c.at).session : null },",
+      "expect": "FAIL a premium signal carries the reference age at its confirming reading"
+    },
+    {
+      "name": "any number is taken for an age",
+      "find": "reference_age_s: Number.isFinite(refAge) ? refAge : null })",
+      "replace": "reference_age_s: typeof refAge === 'number' ? refAge : null })",
+      "expect": "FAIL a reference age of 0 is kept, NaN and Infinity are null"
+    },
+    {
+      "name": "an age of 0 is dropped",
+      "find": "reference_age_s: Number.isFinite(refAge) ? refAge : null })",
+      "replace": "reference_age_s: refAge ? refAge : null })",
+      "expect": "FAIL a reference age of 0 is kept, NaN and Infinity are null"
+    }
+  ]
+}

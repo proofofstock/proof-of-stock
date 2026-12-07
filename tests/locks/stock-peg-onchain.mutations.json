@@ -38,8 +38,8 @@
     },
     {
       "name": "a pool values its own token side at its own price",
-      "find": "depth(human(bT, dT), human(bO, dO) * usdO, ctx.tokenUsd)",
-      "replace": "depth(human(bT, dT), human(bO, dO) * usdO, priceUsd)",
+      "find": "    const liquidityUsd = dollarSideUsd != null ? depth(human(bT, dT), dollarSideUsd, ctx.tokenUsd) : null",
+      "replace": "    const liquidityUsd = dollarSideUsd != null ? depth(human(bT, dT), dollarSideUsd, priceUsd) : null",
       "expect": "FAIL a pool does not set its own depth: dust at an absurd price is dust"
     },
     {

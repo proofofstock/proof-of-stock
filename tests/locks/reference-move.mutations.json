@@ -1,0 +1,22 @@
+{
+  "_finding": "A Robinhood reference is dated from when its mid last moved; a move in the last digits of a float is not a move, or a quote held all weekend looks minutes old (methodology review, 07.12).",
+  "target": "scripts/stocks/stock-peg.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/stock-peg.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the mids are compared exactly again",
+      "find": "if (!prev || midMoved(prev.mid, mid)) state[address]",
+      "replace": "if (!prev || prev.mid !== mid) state[address]",
+      "expect": "FAIL a mid that moved by less than the threshold keeps its date"
+    },
+    {
+      "name": "the anchor follows every wobble",
+      "find": "if (!prev || midMoved(prev.mid, mid)) state[address] = { mid, since: reference.quoted_at || atIso }",
+      "replace": "if (!prev || midMoved(prev.mid, mid)) state[address] = { mid, since: reference.quoted_at || atIso }\n  else state[address] = { mid, since: prev.since }",
+      "expect": "FAIL a slow drift counts once it adds up past the threshold"
+    }
+  ]
+}

@@ -213,12 +213,16 @@ console.log('the history archive')
   check('a day before the archive says when it begins', early.snapshot === null && /begins 2026-11-07/.test(early.reason))
   check('a bad date, or a date without a chain, is a 400', (await get('/stocks/api/history/registry?chain=base&date=11-08')).status === 400 && (await get('/stocks/api/history/registry?date=2026-11-08')).status === 400)
   check('the history API is open to other origins', (await get('/stocks/api/history/cases?chain=base')).headers.get('access-control-allow-origin') === '*')
-  const v = await (await get(`/stocks/api/verify?chain=base&address=${X}`)).json()
+  const vRes = await get(`/stocks/api/verify?chain=base&address=${X}`)
+  const v = await vRes.json()
   check('verify carries the open case, short', v.case?.status === 'open' && v.case.source === 'observed' && v.case.flagged_at === '2026-11-07T06:23:00Z' && v.case.events === 1, JSON.stringify(v.case))
   const vy = await (await get(`/stocks/api/verify?chain=base&address=${Y}`)).json()
   check('a backfilled case later listed says both, with no flag time', vy.case?.status === 'listed_by_issuer' && vy.case.source === 'backfilled' && vy.case.flagged_at === null && vy.case.closed_at === '2026-11-08T12:23:00Z')
-  const va = await (await get(`/stocks/api/verify?chain=base&address=${A}`)).json()
+  const vaRes = await get(`/stocks/api/verify?chain=base&address=${A}`)
+  const va = await vaRes.json()
   check('an address that never was a case has case null', va.case === null)
+  check('verify: a listed answer is cached for a minute at most, as a not-listed one (outside audit, 06.12)', va.listed === true && vaRes.headers.get('cache-control') === 'public, max-age=60', vaRes.headers.get('cache-control'))
+  check('verify: a not-listed answer is cached for a minute too, never longer and never refused a cache', v.listed === false && vRes.headers.get('cache-control') === 'public, max-age=60', JSON.stringify([v.listed, vRes.headers.get('cache-control')]))
   {
     // Every verdict names the list it was decided against, in a form anyone can check (evm/core/stocks/list-proof.mjs).
     const lp = va.list_proof
@@ -646,18 +650,36 @@ console.log('x402 v2 on the wire, and the pass as a route')
     const soldHere = offered.at(-1)
     check('...and a payment past the free minute hands it that route and no Bazaar extension: a route free to a stranger cannot be listed', paidHere.status === 200 && soldHere?.resource === 'https://proofofstock.com/api/find' && soldHere.extensions === null, JSON.stringify(soldHere))
     const api = await (await P('/openapi.json')).json()
-    // Every route a catalogue is given is one the Bazaar can list: a 402 to a stranger, in v2, with its Bazaar extension
-    // whose declared call validates against its own schema's input (type, method, no field the schema does not name).
-    for (const p of Object.keys(api.paths || {})) {
-      const r = await P(p, { 'x-real-ip': '198.51.100.7' })
+    // A catalogue probes every paid route it is given and lists it from its 402: a 402 to a stranger, in v2, with its
+    // Bazaar extension whose declared call validates against its own schema's input (type, method, no field the schema
+    // does not name, its query within the query's schema). The probe sends the parameters' examples, as a catalogue
+    // does, so a route's input checks, which run before the payment, let it reach the 402.
+    const paid = Object.entries(api.paths || {}).filter(([, o]) => o.get?.['x-payment-info'])
+    // The series answers its 402 only over days a summary holds; this fixture has none, so its 402 and its Bazaar
+    // extension are checked in apps/history-series.test.mjs, on a fixture that has them.
+    for (const [p, o] of paid.filter(([x]) => x !== '/api/history/series')) {
+      const q = new URLSearchParams((o.get.parameters || []).filter((x) => x.in === 'query' && x.example != null).map((x) => [x.name, String(x.example)])).toString()
+      const r = await P(p + (q ? '?' + q : ''), { 'x-real-ip': '198.51.100.7' })
       const bz = decode(r.headers.get('payment-required'))?.extensions?.bazaar
       const inSchema = bz?.schema?.properties?.input
       const input = bz?.info?.input || {}
-      check(`${p}: the 402 carries a Bazaar extension whose input matches its schema`, r.status === 402 && bz?.schema?.$schema === 'https://json-schema.org/draft/2020-12/schema' && bz.schema.required?.includes('input') && input.type === 'http' && inSchema?.properties?.method?.enum?.includes(input.method) && Object.keys(input).every((k) => k in (inSchema?.properties || {})) && (inSchema?.required || []).every((k) => k in input) && bz.info.output?.type === 'json' && bz.info.output.example != null, JSON.stringify(bz?.info))
+      const qs = inSchema?.properties?.queryParams
+      const queryOk = !input.queryParams || (Object.keys(input.queryParams).every((k) => k in (qs?.properties || {})) && (qs?.required || []).every((k) => k in input.queryParams))
+      check(`${p}: the 402 carries a Bazaar extension whose input matches its schema`, r.status === 402 && bz?.schema?.$schema === 'https://json-schema.org/draft/2020-12/schema' && bz.schema.required?.includes('input') && input.type === 'http' && inSchema?.properties?.method?.enum?.includes(input.method) && Object.keys(input).every((k) => k in (inSchema?.properties || {})) && (inSchema?.required || []).every((k) => k in input) && queryOk && bz.info.output?.type === 'json' && bz.info.output.example != null, r.status + ' ' + JSON.stringify(bz?.info))
     }
+    check('/openapi.json names both paid routes, the pass and the history series', paid.map(([p]) => p).sort().join() === '/api/history/series,/api/pass', paid.map(([p]) => p).join())
+    // A free route a catalogue probed would answer 200 and be marked failed: each says it is free (`security: []`, which
+    // x402scan skips without probing), names no price, and documents a 200.
+    const free = Object.entries(api.paths || {}).filter(([, o]) => !o.get?.['x-payment-info'])
+    check('...and the main free routes, each declared free so no catalogue probes it for a 402', ['/verify', '/api/passport', '/api/simulate', '/api/check_before_buy'].every((p) => free.some(([f]) => f === p)) && free.every(([, o]) => Array.isArray(o.get?.security) && o.get.security.length === 0 && o.get.responses?.['200'] && !o.get.responses?.['402']), free.map(([p]) => p).join())
+    const free402 = []
+    for (const [p, o] of free) {
+      const q = new URLSearchParams((o.get.parameters || []).filter((x) => x.in === 'query' && x.example != null).map((x) => [x.name, String(x.example)])).toString()
+      if ((await P(p + '?' + q, { 'x-real-ip': '198.51.100.8' })).status === 402) free402.push(p)
+    }
+    check('...and a free route asked by a stranger, with its examples, is never a 402', free402.length === 0, free402.join())
     const op = api.paths?.['/api/pass']?.get
     check('/openapi.json lists the paid route with its price over x402 and its 402, at the public origin', api.openapi?.startsWith('3.') && api.servers?.[0]?.url === 'https://proofofstock.com' && op?.['x-payment-info']?.protocols?.includes('x402') && op['x-payment-info'].price?.amount === '0.01' && op['x-payment-info'].price.currency === 'USD' && op.responses?.['402'] && op.responses?.['200'])
-    check('...and only that route: every route it names answers 402 to a stranger', Object.keys(api.paths || {}).length === 1)
     check('...and says what the route is about, for catalogues that tag by reading it: tokenized stock (RWA) verification', /^Tokenized stock \(RWA\) verification/.test(op?.summary || '') && /^Tokenized stock \(RWA\) verification/.test(api.info?.description || '') && (op?.tags || []).includes('RWA') && (api.tags || []).some((t) => t.name === 'RWA'))
     check('...with our public contact email, which x402scan reads to verify ownership', api.info?.contact?.email === 'hello@proofofstock.com' && api.info.contact.url === 'https://proofofstock.com')
     const landing = await (await P('/')).text()
@@ -1115,7 +1137,7 @@ console.log('verify and badge')
   check('a day we checked says it is in the block, and names the root we compared', /is in Bitcoin block 975620/.test(verified) && verified.includes('b'.repeat(64)) && /block explorers outside OpenTimestamps/.test(verified))
   check('a day we have not checked says the calendar claims it, and says whose word that is', /claimed by its OpenTimestamps proof/.test(claimedLead) && /HAVE NOT CONFIRMED/.test(claimedLead) && claimedLead.includes('c'.repeat(64)) && !/ is in Bitcoin block/.test(claimedLead))
   check('a proof of other bytes is a fault that asks to be told', /has NO valid proof/.test(lead4([{ state: 'other-digest' }])))
-  check('and the hash is called what it is: the manifest hash, not the hash of the data files', /The manifest naming every data file of 2026-11-12 by its SHA-256 hashes to/.test(verified))
+  check('and the hash is called what it is: the manifest hash, not the hash of the data files', /The manifest naming each record file of 2026-11-12, and the look-alike list as it stood, by SHA-256 hashes to/.test(verified))
   if (before === undefined) delete process.env.STP_ANCHOR_DIR; else process.env.STP_ANCHOR_DIR = before
 }
 {
@@ -1331,6 +1353,10 @@ console.log('docs and llms.txt')
   check('llms-full.txt has no relative link: each is absolute against its own page', !/\]\((?!https?:|mailto:)[^)\s]+\)/.test(full) && /\]\(https:\/\/[^)]+\/docs\/reference\/[a-z-]+\.md/.test(full))
   check('/llms.txt is served as text', lt.status === 200 && /text\/plain/.test(lt.headers.get('content-type')) && /^# Proof of Stock/.test(await lt.text()))
   check('/docs/ serves the index and a missing page is a 404', (await g7('/stocks/docs/')).status === (docs.has('README.md') ? 200 : 404) && (await g7('/stocks/docs/nope.md')).status === 404)
+  {
+    const bare = await g7('/stocks/docs?format=md', { redirect: 'manual' })
+    check('/docs without its slash moves to /docs/, query kept, so the index\'s relative links resolve', bare.status === 301 && bare.headers.get('location') === '/docs/?format=md', bare.status + ' ' + bare.headers.get('location'))
+  }
   check('no path escapes the docs', (await g7('/stocks/docs/..%2f..%2fpackage.json')).status === 404 && (await g7('/stocks/docs/../package.json')).status !== 200)
   const page = await (await g7('/stocks/')).text()
   check('the page shows the version from package.json', page.includes('v' + JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version) && !page.includes('__VERSION__'))
@@ -1356,6 +1382,7 @@ console.log('status page')
 {
   const { statusOf, judge, LIMITS } = await import('./stocks-status.mjs')
   check('a part is on time, late or not updating by its own schedule', judge(600, LIMITS.readings) === 'ok' && judge(2400, LIMITS.readings) === 'late' && judge(9000, LIMITS.readings) === 'down' && judge(null, LIMITS.readings) === 'down')
+  check('the impostor list, rebuilt every hour: on time at an hour and a half, late after one missed run, down after two', judge(5400, LIMITS.impostors) === 'ok' && judge(2 * 3600 + 15 * 60, LIMITS.impostors) === 'late' && judge(3 * 3600 + 15 * 60, LIMITS.impostors) === 'down')
   const s = statusOf({ base: { registry_records: 10, registry_age_s: 30, readings_tokens: 5, newest_reading_age_s: 400, impostors_listed: 3, impostors_age_s: 3600 } })
   check('all parts on time is the green state', s.overall === 'ok' && s.rows.length === 3)
   check('one stale part makes the page say so', statusOf({ base: { registry_records: 10, registry_age_s: 30, readings_tokens: 5, newest_reading_age_s: 5000, impostors_listed: 3, impostors_age_s: 3600 } }).overall === 'down')
@@ -1446,7 +1473,7 @@ console.log('search engines, AI crawlers and link previews')
     // The site's icon (owner, 19.11, replacing the bare disc of 11.11): the shield with the disc and its notched band
     // inside, apps/stocks-web/shield.svg. Every kind of page carries the same one inline, /favicon.svg is that file, and
     // the PNG (touch icon, /favicon.ico, the organisation's logo) is its 512 px raster.
-    const SHIELD = 'M40 4 72 13v30', EMBLEM = 'M-8 8h14V6h4v2h14v1H9V7H7v2H-8z'
+    const SHIELD = 'M40 4 72 13v30', EMBLEM = 'M1 8h5V6h4v2h5A7 7 0 0 1 14.928 9H9V7H7v2H1.072A7 7 0 0 1 1 8z'
     const icon = (await (await g('/stocks/favicon.svg')).text())
     const iconOf = (html) => (html.match(/<link rel="icon" type="image\/svg\+xml" href="data:image\/svg\+xml,([^"]+)">/) || [])[1]
     const pages = await Promise.all(['/stocks/', '/stocks/docs/', '/stocks/history', '/stocks/status'].map(async (u) => iconOf(await (await g(u, { accept: 'text/html' })).text())))
@@ -1481,6 +1508,78 @@ console.log('search engines, AI crawlers and link previews')
       // draws it, and nothing in the stylesheet gives a transform to any part of the shield but the whole and the glare.
       const moving = [...css.matchAll(/([^{}\n]*)\{[^}]*\btransform: (?!none)[^;}]+/g)].map((m) => m[1].trim()).filter((sel) => /shield|emblem|disc/.test(sel))
       check('...the shield turns as one piece: the disc has no transform of its own', !/shield-emblem/.test(hero) && /<g clip-path="url\(#hs-clip\)"><rect [^>]*\/><path [^>]*\/><g filter="url\(#hs-emboss\)" transform="translate\(40 43\) scale\(2\.55\) translate\(-8 -8\)"><circle /.test(hero) && JSON.stringify(moving) === JSON.stringify(['.shield-3d', '.shield-glare']), JSON.stringify(moving))
+    }
+    {
+      // The mark in motion (owner, 07.12): the intro on the hero's shield once in a visit, a beam on the small mark while
+      // a check is asked, a tick or a cross beside the answer. The page is served with the finished mark and no motion
+      // class, so the first render waits on nothing; the script only names the moment, and never with reduced motion.
+      const js = fs.readFileSync(new URL('./stocks-web/app.js', import.meta.url), 'utf8')
+      const css = fs.readFileSync(new URL('./stocks-web/style.css', import.meta.url), 'utf8')
+      check('the hero is served as the finished mark: the intro\'s parts are there, invisible, and no class moves them',
+        /<svg class="shield-3d" /.test(hero) && ['pos-scan', 'pos-check', 'pos-ok', 'pos-ping'].every((c) => new RegExp('<(?:rect|path|use) class="' + c + '"[^>]* opacity="0"/>').test(hero)) && !/pos-intro|pos-out/.test(hero), hero.slice(0, 60))
+      const src = (js.match(/\n  function shieldIntro\(el, win\) \{[\s\S]*?\n  \}\n/) || [''])[0]
+      const shieldIntro = src ? new Function(src + '\nreturn shieldIntro')() : null
+      const run = ({ reduce = false, seen = false, hidden = false, noStore = false } = {}) => {
+        const cls = new Set(['shield-3d']), timers = [], kept = new Map(seen ? [['pos-intro', '1']] : []), log = [], listeners = []
+        const svg = { classList: { add: (c) => { cls.add(c); log.push('+' + c) }, remove: (c) => { cls.delete(c); log.push('-' + c) } } }
+        const doc = { hidden, addEventListener: (n, fn) => listeners.push(fn), removeEventListener: () => {} }
+        const store = { getItem: (k) => (kept.has(k) ? kept.get(k) : null), setItem: (k, v) => kept.set(k, v) }
+        const win = { matchMedia: (q) => ({ matches: q.includes('reduce') ? reduce : false }), setTimeout: (fn, ms) => timers.push([ms, fn]), document: doc }
+        Object.defineProperty(win, 'sessionStorage', { get: () => { if (noStore) throw new Error('denied'); return store } })
+        const out = shieldIntro({ querySelector: () => svg }, win)
+        const fire = () => { timers.sort((x, y) => x[0] - y[0]).splice(0).forEach(([, fn]) => fn()) }
+        return { out, cls, log, timers, kept, doc, listeners, fire }
+      }
+      const first = shieldIntro && run()
+      const started = first && first.out === true && first.cls.has('pos-out') && first.kept.get('pos-intro') === '1' && first.timers.length === 2
+      if (first) first.fire()
+      check('the intro plays: the shield fades, is drawn under pos-intro, and the class is taken away when it is over',
+        started && first.log.join(' ') === '+pos-out -pos-out +pos-intro -pos-intro' && first.cls.size === 1, JSON.stringify(first && first.log))
+      const again = shieldIntro && run({ seen: true }), still = shieldIntro && run({ reduce: true }), shut = shieldIntro && run({ noStore: true })
+      check('...once in a visit: a page opened again in the same tab starts nothing', again && again.out === false && again.log.length === 0 && again.timers.length === 0)
+      check('...never with reduced motion: no class, no timer, nothing kept', still && still.out === false && still.log.length === 0 && still.timers.length === 0 && still.kept.size === 0)
+      check('...and with no session storage it stays still, rather than play on every page load', shut && shut.out === false && shut.log.length === 0 && shut.timers.length === 0)
+      const later = shieldIntro && run({ hidden: true })
+      const waited = later && later.out === true && later.log.length === 0 && later.listeners.length === 1
+      if (later) { later.doc.hidden = false; later.listeners.forEach((fn) => fn()) }
+      check('...a tab opened in the background plays it when it is first looked at', waited && later.cls.has('pos-out') && later.kept.get('pos-intro') === '1')
+      check('the stylesheet stops every part of the mark under reduced motion', /@media \(prefers-reduced-motion: reduce\) \{ \.pos-intro \*, \.pos-mark \* \{ animation: none !important; \} \.shield-3d\.pos-out \{ opacity: 1; transition: none; \} \}/.test(css))
+      // While we ask there is no answer, so the waiting mark has no answer's colour; and an answer never shakes: a
+      // shaking field is how a page says "your input is wrong", and "not on the list" is the check's answer.
+      const loopRules = [...css.matchAll(/^([^{}\n]*\.pos-loop[^{}\n]*)\{([^}]*)\}/gm)].map((m) => m[1].trim())
+      check('...the waiting mark only passes its beam: no green, no red before there is an answer', JSON.stringify(loopRules) === JSON.stringify(['.pos-loop .pos-scan']) && /\.pos-no \.pos-ok \{ stroke: var\(--bad\); \}/.test(css), JSON.stringify(loopRules))
+      check('...and "not on the list" is drawn as an answer, not as a failure: no shake anywhere', !/@keyframes [^{]*shake|animation: [^;}]*shake/.test(css) && !/classList\.add\('[^']*shake/.test(js))
+      // A failure of ours is a line of text; the mark belongs to a check that is running or answered.
+      check('the small mark stands where a check is asked and beside its answer, and nowhere on an error line',
+        (js.match(/posMark\(/g) || []).length === 2 && /const checking = \(text\) => h\('div', \{ class: 'line faint typing' \}, posMark\('loop'\), text\)/.test(js) && (js.match(/replaceChildren\(checking\(/g) || []).length === 2 && /verdict\('ok', 'Issuer-listed'\)/.test(js) && /verdict\(strong \? 'bad' : 'warn', "Not on the issuer's list"\)/.test(js) && !/line\([^\n]*'err'[^\n]*posMark|posMark[^\n]*'err'/.test(js))
+      // The small mark built for real (outside review): the page's own helpers, run against a stand-in document.
+      const part = (re) => (js.match(re) || [''])[0]
+      const helpers = part(/\n  const h = \(tag, attrs, \.\.\.kids\) => \{[\s\S]*?\n  \}\n/) + part(/\n  const SVGNS = [^\n]+\n  const s = [^\n]+\n/) + part(/\n  const POS_BAND = [\s\S]*?\n  const verdict = [^\n]+\n/)
+      const build = (withHero) => {
+        class Node { constructor (tag) { this.tag = tag; this.attrs = {}; this.kids = [] } setAttribute (k, v) { this.attrs[k] = v } append (...k) { this.kids.push(...k) } set className (v) { this.attrs.class = v } }
+        const document = { createElement: (t) => new Node(t), createElementNS: (ns, t) => new Node(t), getElementById: (id) => (withHero && id === 'hs-shape' ? {} : null) }
+        try { return new Function('document', 'Node', helpers + '\nreturn { checking, verdict, POS_BAND }')(document, Node) } catch (e) { return null }
+      }
+      const flat = (n) => (typeof n === 'string' ? [] : [n, ...n.kids.flatMap(flat)])
+      const byClass = (n, c) => flat(n).find((x) => x.attrs.class === c)
+      const on = build(true), off = build(false)
+      const wait = on && on.checking('checking x'), yes = on && on.verdict('ok', 'Issuer-listed'), no = on && on.verdict('bad', 'Not'), warn = on && on.verdict('warn', 'Not')
+      check('the waiting mark is built: the mark with its beam, then the words, and no tick or cross yet',
+        wait && wait.attrs.class === 'line faint typing' && wait.kids.length === 2 && wait.kids[0].attrs.class === 'pos-mark pos-loop' && wait.kids[1] === 'checking x' && Boolean(byClass(wait, 'pos-scan')) && !byClass(wait, 'pos-check'))
+      const glyph = (v) => (byClass(v, 'pos-check') || { attrs: {} }).attrs.d
+      check('...the answer\'s mark is built beside the unchanged chip: a tick for listed, a cross for not listed',
+        yes && yes.kids.length === 2 && yes.kids[0].attrs.class === 'pos-mark pos-yes' && yes.kids[1].attrs.class === 'state ok' && yes.kids[1].kids[0] === 'Issuer-listed' &&
+        no.kids[0].attrs.class === 'pos-mark pos-no' && no.kids[1].attrs.class === 'state bad' && warn.kids[0].attrs.class === 'pos-mark pos-warn' && warn.kids[1].attrs.class === 'state warn' &&
+        glyph(yes) === 'M4.7 8.2 7.1 10.6 11.4 5.7' && glyph(no) === 'M5.5 5.5 10.5 10.5M10.5 5.5 5.5 10.5' && glyph(warn) === glyph(no))
+      const refs = wait ? [...new Set([wait, yes, no].flatMap(flat).flatMap((x) => Object.values(x.attrs)).map((v) => (String(v).match(/#(hs-[a-z]+)/) || [])[1]).filter(Boolean))] : []
+      check('...it borrows only shapes and colours the hero defines, and draws the same band as the icon', refs.length >= 5 && refs.every((id) => hero.includes(' id="' + id + '"')) && on.POS_BAND === EMBLEM && byClass(wait, 'pos-band').attrs.d === EMBLEM && hero.includes('class="pos-band" d="' + EMBLEM + '"'), JSON.stringify(refs))
+      const bare = off && off.checking('checking x'), bareAnswer = off && off.verdict('ok', 'Issuer-listed')
+      check('...and a page with no hero gets the words and the chip alone: no mark, no empty outline, no stray text',
+        /function posMark \(kind\) \{\n    if \(!document\.getElementById\('hs-shape'\)\) return null\n/.test(js) && bare && bare.kids.length === 1 && bare.kids[0] === 'checking x' && bareAnswer.kids.length === 1 && bareAnswer.kids[0].attrs.class === 'state ok')
+      // The drawing itself is the stylesheet's: every part the script names has its rule.
+      const ruled = (sel) => new RegExp('(^|[,}\\n] ?)' + sel.replace(/[.]/g, '\\.') + '[^{}]*\\{ [^}]*animation: pos-', 'm').test(css)
+      check('every part of the intro and of the answer has its rule in the stylesheet',
+        ['pos-p', 'pos-b', 'pos-rim', 'pos-disc', 'pos-scan', 'pos-check', 'pos-ok', 'pos-ping', 'pos-band'].every((c) => ruled('.pos-intro .' + c)) && ['pos-check', 'pos-ok', 'pos-band'].every((c) => ['.pos-yes', '.pos-no', '.pos-warn'].every((k) => new RegExp(k.replace('.', '\\.') + ' \\.' + c + '[^{}]*\\{ animation: pos-').test(css))) && ['pos-fade', 'pos-rim', 'pos-scan', 'pos-scan-l', 'pos-check', 'pos-ok', 'pos-ping', 'pos-band'].every((k) => css.includes('@keyframes ' + k + ' {')))
     }
     const png = Buffer.from(await (await g('/stocks/logo.png')).arrayBuffer())
     check('...and its PNG is 512 px', png.readUInt32BE(16) === 512 && png.readUInt32BE(20) === 512)

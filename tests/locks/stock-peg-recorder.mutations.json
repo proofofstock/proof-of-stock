@@ -8,7 +8,7 @@
   "mutations": [
     {
       "name": "the reference is re-dated on every run",
-      "find": "  if (!prev || prev.mid !== mid) state[address] = { mid, since: reference.quoted_at || atIso }",
+      "find": "  if (!prev || midMoved(prev.mid, mid)) state[address] = { mid, since: reference.quoted_at || atIso }",
       "replace": "  state[address] = { mid, since: reference.quoted_at || atIso }",
       "expect": "FAIL an unchanged quote ages from when it was first seen"
     },
@@ -50,8 +50,8 @@
     },
     {
       "name": "the chain is not merged when DexScreener is down",
-      "find": "      if (chainRead && chainRead.reads.size) {",
-      "replace": "      if (pairs && chainRead && chainRead.reads.size) {",
+      "find": "      if (chainRead && (chainRead.reads.size || chainRead.down?.size)) pairs = mergeOnchain(",
+      "replace": "      if (pairs && chainRead && (chainRead.reads.size || chainRead.down?.size)) pairs = mergeOnchain(",
       "expect": "FAIL with DexScreener down the chain alone gives the reading"
     },
     {

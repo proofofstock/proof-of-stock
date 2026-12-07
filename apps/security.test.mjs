@@ -74,6 +74,14 @@ console.log('docs links')
   check('...a scheme-relative or upper-case web link opens apart too; relative, root and mail links stay in place', opensApart('//example.com/s') && opensApart('HTTPS://example.com/u') && !opensApart('../reference/tools.md') && !opensApart('/verify') && !/mailto:[^"]*" target/.test(oh) && oh.includes('href="mailto:hello@proofofstock.com"'))
 }
 
+console.log('HTML comments in the docs')
+{
+  const md = new Map([['README.md', '# Home\n'], ['how-to/c.md', '# C\n\n<!-- generated: x -->\n| a | b |\n|---|---|\n| 1 | 2 |\n<!-- end of generated: x -->\n\nText.\n\n<!-- c --><script>alert(1)</script>\n']])
+  const html = createDocsRenderer({ docs: md, version: '0', released: 'x', assets: { css: 'a', docsCss: 'b', docsJs: 'c' } }).render('how-to/c.md')
+  check('a line that is one HTML comment is dropped, the table under it rendered', !html.includes('generated: x') && /<table/.test(html), html.slice(html.indexOf('<h1'), html.indexOf('<h1') + 400))
+  check('...a comment with markup after it is shown as text, never run', !html.includes('<script>alert(1)') && html.includes('&lt;script&gt;'))
+}
+
 console.log('tool arguments')
 {
   const schema = { type: 'object', properties: { chain: { type: 'string' } }, additionalProperties: false }

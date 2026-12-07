@@ -15,7 +15,7 @@
 import { symbolLabel, nameLabel, UNTRUSTED_TEXT_NOTE } from './untrusted-text.mjs'
 import { usEquitySession } from './market-session.mjs'
 import { resemblance } from './impostor.mjs'
-import { mintedOf } from './registries.mjs'
+import { mintedOf, midMoved } from './registries.mjs'
 import { assetClassOf } from './issuers.mjs'
 import { noteOf as transfersNote } from './b20.mjs'
 
@@ -24,7 +24,8 @@ import { noteOf as transfersNote } from './b20.mjs'
 // How much money sits in the deepest pool the recorder found, and a plain flag when that is little. It answers "could I
 // get out near this price", which a holder can check on chain today, where the issuer's reserves cannot be checked by us.
 // ⚠ IT IS THE POOL'S SIZE, NOT A QUOTE. liquidity_usd is both sides of the pool as the aggregator or the chain reports
-//   it; what a given trade would cost is simulate_buy's question (docs/simulate-buy-tz.md), not this field's.
+//   it, counted no deeper than twice its dollar side (peg.mjs MAX_DEPTH_PER_DOLLAR_SIDE: a pool of the stock token alone
+//   is not deep, methodology review, 07.12); what a given trade would cost is simulate_buy's question (docs/simulate-buy-tz.md), not this field's.
 // ⚠ THIN IS A FACT, NOT ADVICE: below THIN_LIQUIDITY_USD a trade of a few thousand dollars moves the price by several
 //   percent in a constant-product pool (a trade of x moves it by about 2x / depth). The words stay factual (TZ §7 of the
 //   agent test applies here too: no "safe", no "avoid").
@@ -32,7 +33,7 @@ import { noteOf as transfersNote } from './b20.mjs'
 /** Below this, the deepest pool is called thin. A constant we choose, not a measurement. */
 export const THIN_LIQUIDITY_USD = 50_000
 /** What liquidity_usd is, said in every answer that carries it. */
-export const LIQUIDITY_BASIS = 'the deepest pool we found that pairs this token with a dollar or ETH token: both sides of the pool, in US dollars, as the aggregator or the chain reports it at the last reading'
+export const LIQUIDITY_BASIS = 'the deepest pool we found that pairs this token with a dollar or ETH token: both sides of the pool, in US dollars, as the aggregator or the chain reports it at the last reading, counted no deeper than twice its dollar side (its stablecoin or ETH)'
 
 /** The pool-depth block of a reading's pools, or null when nothing was read. */
 export function liquidityOf (pools) {
@@ -66,12 +67,74 @@ export const NOTE_CODES = Object.freeze([
   'not_in_registry', 'no_readings', 'no_reference', 'reference_held_market_closed', 'reference_held_market_open',
   'trading_halted', 'paused', 'no_dex_price', 'pools_capped', 'multiplier_change_pending', 'calendar_unknown',
   'reference_spread_wide', 'reading_stale', 'not_minted', 'sources_disagree', 'pools_disagree', 'pool_price_implausible',
-  'transfers_restricted', 'transfers_paused',
+  'transfers_restricted', 'transfers_paused', 'pool_inactive',
 ])
+/**
+ * `pool_inactive`: the deepest pool's price has stood still for at least POOL_INACTIVE_S of readings, and its trading
+ * over 24 hours is under POOL_INACTIVE_VOLUME_USD (or unknown). Its premium is real chain state, not a market: it moves
+ * only with the issuer's reference (peg audit, 05.12). A note, not a refusal: the premium stays.
+ */
+export const POOL_INACTIVE_S = 3600
+export const POOL_INACTIVE_VOLUME_USD = 1000
+/** Whether a reading's deepest pool price stood still since the reading before: the window's flag, else the two rows. */
+function stillAt (rows, i) {
+  const r = rows[i]
+  if (typeof r.dex_still === 'boolean') return r.dex_still
+  const prev = i > 0 ? rows[i - 1] : null
+  return Boolean(prev && r.dex_price_usd > 0 && prev.dex_price_usd === r.dex_price_usd && prev.dex_pool === r.dex_pool)
+}
+/** Since when the latest reading's deepest pool price has stood still, as ms, or null when it moved at the latest one. */
+export function dexStillSince (rows) {
+  let i = rows.length - 1
+  if (i < 1 || !stillAt(rows, i)) return null
+  while (i > 0 && stillAt(rows, i)) i--
+  return Date.parse(rows[i].observed_at)
+}
 // The refusals that mean no DEX price was found; the others (no_reference, reference_spread_wide, sources_disagree,
 // pools_disagree, implausible_vs_reference) have a DEX price and lack a usable reference, or a price the sources or the
 // token's other pools agree on, or a price that can be this token's at all, and get their own note.
 const NO_DEX_PRICE = new Set(['pairs_unavailable', 'no_pairs', 'no_eligible_pool'])
+
+/**
+ * The reference a passport shows, and simulate_buy and check_before_buy measure the premium against: the fresher of the
+ * recorder's last reading and the issuer's list as the caller read it now (the site re-reads it every few minutes; the
+ * recorder reads it once, at the start of a run every 15 minutes). The reading's reference alone was up to a run old,
+ * and older still when the run was long (methodology review, 07.12).
+ *
+ * - A reference with its own update time (Coinbase's NAV): the later of the two.
+ * - A Robinhood bid/ask mid, whose list time is only when Robinhood's server answered: the reading's, aged from when its
+ *   mid last moved (the recorder tracks that), while the list's mid has not moved past REFERENCE_MOVE_MIN from it. Once
+ *   it has, the list's quote, aged from the reading's quote time: the mid moved after that, so it is at most that old.
+ *   An upper bound, never a fresh-looking held price. Only a list quote from after the recorder asked for the reading's
+ *   is newer at all; an older one leaves the reading's. The newer list's `halted` stands either way.
+ * - No reading in the window: the list's, as before (a Robinhood mid's age is then unknown, not seconds).
+ * - The list without a price, or of another kind than the reading's: the reading's. Two kinds are never mixed.
+ *
+ * @returns {{ ref: object|null, age_s: number|null, read_from: 'reading'|'issuer_list'|null }}
+ */
+export function currentReference (latest, rec, now) {
+  const priced = (r) => Boolean(r && r.price_usd > 0)
+  const ageOf = (r) => (r && r.updated_at && Number.isFinite(Date.parse(r.updated_at)) ? Math.max(0, Math.round((now - Date.parse(r.updated_at)) / 1000)) : (r?.age_s ?? null))
+  const a = latest ? latest.reference || null : null, b = rec ? rec.reference || null : null
+  const list = (r, age) => ({ ref: r, age_s: age, read_from: r ? 'issuer_list' : null })
+  const reading = { ref: a, age_s: ageOf(a), read_from: a ? 'reading' : null }
+  if (!latest) return list(b, b && b.kind === 'token_bid_ask_mid' ? null : ageOf(b))
+  if (!priced(b) || (a && a.kind !== b.kind)) return reading
+  if (!priced(a)) return list(b, b.kind === 'token_bid_ask_mid' ? null : ageOf(b))
+  if (b.kind === 'token_bid_ask_mid') {
+    // Only a list quote from after the recorder asked for the reading's says anything newer (outside review, 07.12: a
+    // list read before that, with another mid, would have been dated as if newer than it is).
+    const q = Date.parse(a.quoted_at), tb = Date.parse(b.quoted_at ?? b.updated_at)
+    if (!(Number.isFinite(q) && Number.isFinite(tb) && tb >= q)) return reading
+    // A halt is a state now, and a halt holds the mid still: the newer list's word on it stands whatever the mid did.
+    const held = typeof b.halted === 'boolean' ? { ...reading, ref: { ...a, halted: b.halted } } : reading
+    if (!midMoved(a.price_usd, b.price_usd)) return held
+    const bound = new Date(q).toISOString()
+    return list({ ...b, updated_at: bound }, ageOf({ updated_at: bound }))
+  }
+  const ta = Date.parse(a.updated_at), tb = Date.parse(b.updated_at)
+  return Number.isFinite(tb) && (!Number.isFinite(ta) || tb > ta) ? list(b, ageOf(b)) : reading
+}
 
 const quantile = (sorted, q) => (sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] : null)
 function stats (xs) {
@@ -130,12 +193,10 @@ export function buildPassport ({ address, chainId, registry, readings = [], iden
   const from = now - windowH * 3600e3
   const last = own.length ? own[own.length - 1] : null
   const latest = last && Date.parse(last.observed_at) >= from ? last : null
-  const ref = latest ? latest.reference : rec.reference
-  // The reference's age NOW. A reading stores it as of the reading, which a stopped recorder would leave looking fresh.
-  // A Robinhood quote with no reading of ours: its updated_at is the time Robinhood's server answered, not when the mid last
-  // moved (the recorder tracks that), so its age is unknown rather than seconds.
-  const unknownAge = !latest && ref && ref.kind === 'token_bid_ask_mid'
-  const refAge = unknownAge ? null : ref && ref.updated_at && Number.isFinite(Date.parse(ref.updated_at)) ? Math.max(0, Math.round((now - Date.parse(ref.updated_at)) / 1000)) : (ref?.age_s ?? null)
+  // The fresher of the last reading's reference and the issuer's list now (currentReference), with its age NOW. A reading
+  // stores its age as of the reading, which a stopped recorder would leave looking fresh.
+  const current = currentReference(latest, rec, now)
+  const ref = current.ref, refAge = current.age_s
   if (!ref || !(ref.price_usd > 0)) notes.push('no_reference')
   else if (refAge != null && session.session === 'regular' && refAge > REFERENCE_LAG_OPEN_S) notes.push('reference_held_market_open')
   else if (refAge != null && session.session !== 'regular' && refAge > REFERENCE_HELD_S) notes.push('reference_held_market_closed')
@@ -161,6 +222,13 @@ export function buildPassport ({ address, chainId, registry, readings = [], iden
   if (tn) notes.push(tn)
   const pending = latest ? latest.multiplier_pending : rec.multiplier_pending
   if (pending != null && pending !== (latest ? latest.multiplier : rec.multiplier)) notes.push('multiplier_change_pending')
+  // Last of the notes: the deepest pool has not traded for an hour of readings and hardly in a day.
+  if (latest && latest.dex_price_usd > 0) {
+    const since = dexStillSince(own.filter((r) => Date.parse(r.observed_at) >= from))
+    const top = (latest.pools?.top || []).find((p) => p && p.pair_address === latest.dex_pool)
+    const vol = top && Number.isFinite(top.volume_h24_usd) ? top.volume_h24_usd : null
+    if (since != null && Date.parse(latest.observed_at) - since >= POOL_INACTIVE_S * 1000 && (vol == null || vol < POOL_INACTIVE_VOLUME_USD)) notes.push('pool_inactive')
+  }
 
   const inWindow = own.filter((r) => Date.parse(r.observed_at) >= from)
   const bySession = {}
@@ -191,7 +259,7 @@ export function buildPassport ({ address, chainId, registry, readings = [], iden
       rights: 'set by the issuer\'s prospectus, not by the token contract',
     },
     identity: { symbol: identity.symbol ?? rec.symbol, name: identity.name ?? rec.name ?? null },
-    reference: ref ? { kind: ref.kind, price_usd: ref.price_usd, updated_at: ref.updated_at, age_s: refAge, halted: ref.halted, bid: ref.bid ?? null, ask: ref.ask ?? null, spread: ref.spread ?? null } : null,
+    reference: ref ? { kind: ref.kind, price_usd: ref.price_usd, updated_at: ref.updated_at, age_s: refAge, halted: ref.halted, bid: ref.bid ?? null, ask: ref.ask ?? null, spread: ref.spread ?? null, read_from: current.read_from } : null,
     latest: latest ? {
       observed_at: latest.observed_at, dex_price_usd: latest.dex_price_usd, dex_pool: latest.dex_pool,
       premium: latest.premium, premium_refused: latest.premium_refused, dex_inside_quote: latest.dex_inside_quote ?? null,
@@ -203,7 +271,9 @@ export function buildPassport ({ address, chainId, registry, readings = [], iden
       cadence_s: RECORDER_CADENCE_S,
       // The premium as of the reference's own time: the first reading at or after the reference was last updated, so both
       // prices are of one moment. Null when that moment is outside the window or there is no reading since.
-      premium_at_reference_time: premiumAt(inWindow, ref && ref.updated_at),
+      // Dated from the reading's own reference: it describes the readings, and a newer list (currentReference) has no
+      // reading after it yet, which would make it null whenever the list is ahead (outside review, 07.12).
+      premium_at_reference_time: premiumAt(inWindow, latest.reference ? latest.reference.updated_at : null),
       pools: { seen: latest.pools.seen, eligible: latest.pools.eligible, capped: latest.pools.capped, top: latest.pools.top },
       liquidity: liquidityOf(latest.pools),
       transfers: transfers ?? null,

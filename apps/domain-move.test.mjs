@@ -36,7 +36,7 @@ console.log('the canonical host')
   } finally { await app.stop(); fs.rmSync(empty, { recursive: true, force: true }) }
   const srv = JSON.parse(read('server.json'))
   check('server.json points the registry at proofofstock.com and keeps its name', srv.name === 'xyz.proofofstock/proof-of-stock' && srv.websiteUrl === COM && srv.remotes.every((x) => x.url.startsWith(COM + '/')) && srv.icons.every((x) => x.src.startsWith(COM + '/')))
-  check('the guard asks proofofstock.com by default, from 0.4.0', DEFAULT_ENDPOINT === COM && GUARD_VERSION === '0.4.0' && JSON.parse(read('packages/proofofstock-guard/package.json')).version === GUARD_VERSION)
+  check('the guard asks proofofstock.com by default, from 0.4.0', DEFAULT_ENDPOINT === COM && /^0\.4\.\d+$/.test(GUARD_VERSION) && JSON.parse(read('packages/proofofstock-guard/package.json')).version === GUARD_VERSION)
 }
 
 console.log('proofofstock.xyz stays ours')

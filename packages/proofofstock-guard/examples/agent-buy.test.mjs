@@ -15,7 +15,7 @@ const check = (label, cond, detail) => {
 
 const FAKE = '0x' + '35'.repeat(20), REAL = '0xb2' + '0'.repeat(20) + 'b2'.repeat(9), OTHER = '0xb2' + '0'.repeat(20) + 'cd'.repeat(9), WALLET = '0x' + 'ee'.repeat(20), EXAMPLE = '0x' + '11'.repeat(20)
 const proof = { issuer: 'coinbase', addresses_sha256: 'a'.repeat(64), reproduce: 'curl ...', stale: false }
-const listed = (address, symbol) => ({ address, listed: true, symbol, registries_checked: ['coinbase:base'], registry_age_s: 60, list_proof: proof })
+const listed = (address, symbol) => ({ address, listed: true, issuer: 'coinbase', symbol, registries_checked: ['coinbase:base'], registry_age_s: 60, list_proof: proof })
 const res = (status, body) => ({ status, json: async () => body })
 
 // simulate_buy's answer for what was asked, every number made up: $645 a token against a $650 reference, so -0.77%.

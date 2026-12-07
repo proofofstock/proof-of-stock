@@ -9,7 +9,8 @@ import { CHAINS_SIM } from '../stocks-simulate.mjs'
 import { SLIPSTREAM, SELECTORS as AERO, UNCONFIRMED_FACTORIES } from './quote-aerodrome.mjs'
 import { STABLES, mapKey, allowanceKey } from './sim-evm.mjs'
 import { KYBER_ROUTER } from '../../packages/proofofstock-guard/examples/agent-buy.mjs'
-import { decodeAggregate3Calldata, encodeAggregate3Result, MULTICALL3 } from '../../scripts/stocks/onchain-pools.mjs'
+import { decodeAggregate3Calldata, encodeAggregate3Result, MULTICALL3, ONCHAIN, SEL } from '../../scripts/stocks/onchain-pools.mjs'
+import { PAUSED_SELECTOR } from './pool-mid.mjs'
 import { keccak256 } from '../../evm/core/stocks/evm-tx.mjs'
 
 export const T = '0xb2000000000000000000001e800a7f5189430cd0' // the listed token (made up)
@@ -29,6 +30,8 @@ export const HIGH = 1n << 255n, LOW = HIGH - 1n
 export const REVERT = Symbol('revert')
 export const MIN_LIMIT = 4295128739n + 1n, MAX_LIMIT = 1461446703485210103287273052203988822378723970342n - 1n
 const TRANSFER = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef'
+// Robinhood Chain's known pool factories, as the mid read checks a pool against them (apps/simulate/pool-mid.mjs).
+const RH_FACTORIES = new Set(ONCHAIN.robinhood.factories.map((f) => f.address))
 const ROUTER_SWAP = sel('swap((address,address,bytes,(address,address,address[],uint256[],address[],uint256[],address,uint256,uint256,uint256,bytes),bytes))')
 
 /**
@@ -157,8 +160,21 @@ export function world (chain = 'base', o = {}) {
       if (c.to === D.factory && f === AERO.getPool) { const p = wd.pools[Number(at(c.data, 2))]; if (p === 'fail') return { success: false, data: '0x' }; return { success: true, data: '0x' + w(p ? BigInt(p) : 0) } }
       // The factory with no confirmed Quoter: a pool there only when a test puts one there (`elsewhere`, by tick spacing).
       if (c.to === UNCONFIRMED_FACTORIES[0] && f === AERO.getPool) { const p = (wd.elsewhere || {})[Number(at(c.data, 2))]; if (p === 'fail') return { success: false, data: '0x' }; return { success: true, data: '0x' + w(p ? BigInt(p) : 0) } }
-      // A pool's slot0: its mid as sqrtPriceX96 (`slot0`, default 2^96: one base unit for one), or a failure when null.
-      if (f === AERO.slot0) return wd.slot0 === null ? { success: false, data: '0x' } : { success: true, data: '0x' + w(wd.slot0 ?? (1n << 96n)) + w(0).repeat(5) }
+      // The token's own paused() (`tokenPaused`: true, false, any other word as a number, raw return data as a 0x string,
+      // or undefined: it reverts).
+      if (c.to === TOKEN && f === PAUSED_SELECTOR) return wd.tokenPaused === undefined ? { success: false, data: '0x' } : typeof wd.tokenPaused === 'string' ? { success: true, data: wd.tokenPaused } : { success: true, data: '0x' + w(wd.tokenPaused === true ? 1 : wd.tokenPaused === false ? 0 : wd.tokenPaused) }
+      // Robinhood Chain's known factories: the pool `rhPool` names ({ factory, param, pool }) at that factory, fee or
+      // tick spacing; the zero address for any other ask, as a factory answers for a pair it has no pool of.
+      if (RH_FACTORIES.has(c.to) && (f === SEL.getPoolByFee || f === SEL.getPoolBySpacing)) {
+        const p = wd.rhPool
+        if (p === 'fail') return { success: false, data: '0x' }
+        return { success: true, data: '0x' + w(p && p.factory === c.to && BigInt.asUintN(256, BigInt(p.param)) === at(c.data, 2) ? BigInt(p.pool) : 0) }
+      }
+      // A pool's slot0: its mid as sqrtPriceX96 (`slot0`, default 2^96: one base unit for one, or `slot0At(block)` where
+      // it differs by block), or a failure when null. A v4 pool's through the chain's StateView: the same.
+      const s0 = wd.slot0At ? wd.slot0At(wd.callBlock) : wd.slot0
+      if (ONCHAIN[chain] && c.to === ONCHAIN[chain].stateView && f === SEL.getSlot0) return s0 === null ? { success: false, data: '0x' } : { success: true, data: '0x' + w(s0 ?? (1n << 96n)) + w(0).repeat(3) }
+      if (f === AERO.slot0) return s0 === null ? { success: false, data: '0x' } : { success: true, data: '0x' + w(s0 ?? (1n << 96n)) + w(0).repeat(5) }
       if (c.to === D.quoter && f === AERO.quoteExactInputSingle) {
         const tokenIn = addrAt(c.data, 0), tokenOut = addrAt(c.data, 1), ts = Number(at(c.data, 3))
         if (tokenIn === '0x4200000000000000000000000000000000000006') return { success: true, data: '0x' + w(3_000_000) + w(1n << 96n) + w(0) + w(100000) }
@@ -241,6 +257,8 @@ export function world (chain = 'base', o = {}) {
     }
     if (method === 'eth_call' || method === 'eth_estimateGas') {
       const tx = params[0], override = params[2]
+      // The block a call reads, for a pool whose slot0 differs by block (`slot0At`).
+      wd.callBlock = typeof params[1] === 'string' && /^0x[0-9a-f]+$/i.test(params[1]) ? Number(params[1]) : null
       if (override) wd.overrides.push(override)
       const isSwap = CHAINS_SIM[chain].routers.includes(String(tx.to).toLowerCase()) || [KYBER_ROUTER, OTHER_ROUTER].includes(String(tx.to).toLowerCase())
       if (isSwap && wd.gasCap) return { error: { code: -32000, message: 'gas required exceeds allowance (25000000)' } }
@@ -269,7 +287,10 @@ export function world (chain = 'base', o = {}) {
     const sell = tokenIn === TOKEN
     const out = wd.kyberOut ? wd.kyberOut(BigInt(amountIn), sell) : sell ? wd.sellOut : wd.amountOut + 50000n
     const rs = { tokenIn, tokenOut, amountIn, amountOut: String(out), gas: '200000', gasUsd: '0.02', amountInUsd: '999', amountOutUsd: '999',
-      route: [[{ pool: wd.kyberPool ?? POOL, tokenIn, tokenOut, exchange: 'Uniswap V3 <b>SAFE</b>', swapAmount: amountIn, amountOut: String(out) }]] }
+      route: [[{ pool: wd.kyberPool ?? POOL, tokenIn, tokenOut, exchange: 'Uniswap V3 <b>SAFE</b>', swapAmount: amountIn, amountOut: String(out),
+        // The block of the pool state the quote was read from, as KyberSwap's hop names it (`kyberBlock`: a number, or a
+        // function of the world; none by default).
+        ...(wd.kyberBlock != null ? { poolExtra: { blockNumber: typeof wd.kyberBlock === 'function' ? wd.kyberBlock(wd) : wd.kyberBlock } } : {}) }]] }
     return wd.kyber ? wd.kyber({ tokenIn, tokenOut, amountIn, sell, rs }) : { status: 200, body: { code: 0, data: { routeSummary: rs, routerAddress: KYBER_ROUTER } } }
   }
   function kyberBuilt (b) {

@@ -92,8 +92,8 @@
     },
     {
       "name": "a lock-out by implausible heads is not counted",
-      "find": "    const behind = heads.every((x) => x.problem === 'head_behind'), odd = heads.every((x) => x.problem === 'head_implausible')",
-      "replace": "    const behind = heads.every((x) => x.problem === 'head_behind'), odd = false",
+      "find": "    const behind = pairHeads.every((x) => x.problem === 'head_behind'), odd = pairHeads.every((x) => x.problem === 'head_implausible')",
+      "replace": "    const behind = pairHeads.every((x) => x.problem === 'head_behind'), odd = false",
       "expect": "FAIL every head implausible for two cycles"
     },
     {
