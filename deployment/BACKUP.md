@@ -228,12 +228,15 @@ On the new host:
    to what is already restored and overwrites nothing else:
 
    ```sh
-   ( set -a; . /etc/pos/backup.env; set +a
-     restic snapshots --tag pos --json | node -e 'const s=JSON.parse(require("fs").readFileSync(0,"utf8")).filter((x)=>(x.paths||[]).includes("/var/lib/stp-anchors")); console.log(s.length ? s[s.length-1].short_id : "none")'
-   )
+   systemd-run --quiet --wait --pipe --collect -p EnvironmentFile=/etc/pos/backup.env \
+     /usr/bin/restic snapshots --tag pos --json \
+     | node -e 'const s=JSON.parse(require("fs").readFileSync(0,"utf8")).filter((x)=>(x.paths||[]).includes("/var/lib/stp-anchors")); console.log(s.length ? s[s.length-1].short_id : "none")'
    # then, with that id:
-   ( set -a; . /etc/pos/backup.env; set +a; restic restore <id> --target / --include /var/lib/stp-anchors )
+   systemd-run --quiet --wait --pipe --collect -p EnvironmentFile=/etc/pos/backup.env \
+     /usr/bin/restic restore <id> --target / --include /var/lib/stp-anchors
    ```
+
+   The same form as step 3, for the same reason: systemd reads `backup.env`, the shell never does.
 
    `none` means no snapshot ever carried the anchors, and the proofs are gone for good: the manifests can be rebuilt
    from the restored data files (`node scripts/stocks/anchor.mjs --day=<day>`), but their timestamps will attest the

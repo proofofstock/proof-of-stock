@@ -162,18 +162,33 @@ curl -s https://proofofstock.com/mcp -H 'content-type: application/json' \
    query, or, for a query of 3 or more characters, a word of it starts with the query. `prefix`: the symbol or bare
    ticker starts with the query. A record that fits both is labelled `name`. A query inside a word matches nothing:
    `spy` does not find Krispy Kreme.
-3. **Otherwise, empty**, with `reason`.
+   `brand`: the query, spaces and case aside ("space x" is "spacex"), is a brand in our own fixed table of brands that
+   are not the company's legal name (SpaceX → SPCX, Google → GOOGL, Facebook → META, …), and the record's bare ticker
+   is the one the brand names. Our table, never a token's own name: a brand finds an issuer-listed record or nothing,
+   and it is never `exact`, so `simulate_buy` never quotes from a brand.
+3. **Otherwise, empty**, with `reason`, and `did_you_mean`: up to 3 issuer-listed tokens nearest by spelling (one typo
+   for a query of up to 4 characters, two for a longer one), by ticker, brand or company name. They are suggestions to
+   search again, not matches.
 
-Matches are sorted exact, name, prefix, then by symbol, and cut to 25.
+**Words of intent.** When the query as typed finds no exact ticker or ISIN, the words that say what the reader wants
+to do rather than which company ("buy", "sell", "price", "check", "token", "stock", "shares", "of", "the", "a", "how much",
+"is", "real", the Russian words for buy, price, share and token, and their near forms) are dropped, with a cashtag's `$` and closing
+punctuation, and the rest is searched the same way, only when the query as typed found nothing at all, so a phrase that
+names one company is never cleaned into another's ticker; `query_cleaned` then holds what was searched. A query of intent words alone ("buy", "of") is
+answered as typed. A ticker that is one of these words (`REAL`) is still found when it is asked alone.
+
+Matches are sorted exact, brand, name, prefix, then by symbol, and cut to 25.
 
 ### Output
 
 | Field | Type | Meaning |
 |---|---|---|
 | `summary` | string | the lead sentence |
-| `match` | string | `exact`, `fuzzy` (name or prefix matches only) or `none` |
-| `reason` | string or null | `null` for `exact`; why the matches are not exact, or why there are none |
-| `matches[]` | object[] | `chain`, `issuer`, `symbol`, `name`, `address`, `isin`, `match_quality` (`exact`, `name`, `prefix`), `has_reference_price` (the issuer publishes a price above 0), `minted` |
+| `match` | string | `exact`, `fuzzy` (brand, name or prefix matches only) or `none` |
+| `reason` | string or null | `null` for `exact` as typed; how an exact match was reached otherwise; why the matches are not exact, or why there are none |
+| `query_cleaned` | string | only when the words of intent were dropped: what was searched |
+| `matches[]` | object[] | `chain`, `issuer`, `symbol`, `name`, `address`, `isin`, `match_quality` (`exact`, `brand`, `name`, `prefix`), `has_reference_price` (the issuer publishes a price above 0), `minted` |
+| `did_you_mean` | object[] | only when nothing matches and an issuer-listed token is near by spelling: `chain`, `issuer`, `symbol`, `name`, `address` |
 | `more` | integer | matches beyond the 25 shown |
 | `generated_at` | string | ISO time of the answer |
 | `source` | string | `"coinbase issuer registry"` or `"robinhood issuer registry"` |

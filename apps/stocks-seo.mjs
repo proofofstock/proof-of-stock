@@ -100,6 +100,7 @@ export function sitemapUrls ({ site, docs, released = null, symbols = {} }) {
   return [
     { loc: `${site}/`, lastmod: released },
     ...pages.map((k) => ({ loc: docUrl(site, k), lastmod: released })),
+    { loc: `${site}/now` },
     { loc: `${site}/api` },
     { loc: `${site}/demo` },
     { loc: `${site}/status` },

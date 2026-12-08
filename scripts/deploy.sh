@@ -42,6 +42,11 @@ flock -n 9 || { echo "REFUSED: another deploy is running on this host; re-run wh
 SHORT=$(printf '%s' "$FULL" | cut -c1-7)
 REL="$BASE/releases/$SHORT"
 [ "$(running_sha)" = "$EXPECT" ] || { echo "REFUSED: running is $(running_sha), ship.sh checked against $EXPECT; re-run"; exit 3; }
+# A release directory is named by 7 characters of the commit: another commit with the same 7 would find it built and be
+# switched to without a gate, as "deployed OK" (security audit, 08.12). The full sha it was built from must be this one.
+if [ -f "$REL/.release-sha" ] && [ "$(cat "$REL/.release-sha")" != "$FULL" ]; then
+  echo "REFUSED: $REL was built from $(cat "$REL/.release-sha"), not $FULL (the same short sha $SHORT); move it away by hand and re-run"; exit 3
+fi
 
 if [ ! -f "$REL/.release-sha" ]; then
   echo "building $REL"

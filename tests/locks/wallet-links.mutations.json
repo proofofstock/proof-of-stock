@@ -1,0 +1,43 @@
+{
+  "_finding": "Owner, 07.12: open the issuer's token in an exchange's own swap screen, read-only. The one risk is a link that leads anywhere but the issuer's contract: a look-alike, another chain, a malformed address carrying extra parameters, or a form the exchange does not document.",
+  "target": "apps/stocks-wallet-links.mjs",
+  "runner": ["node", "apps/wallet-links.test.mjs"],
+  "mutations": [
+    {
+      "name": "a token off the issuer's list gets a link",
+      "find": "if (listed !== true || chain",
+      "replace": "if (chain",
+      "expect": "FAIL no link: not on the issuer's list"
+    },
+    {
+      "name": "Robinhood Chain gets a Base link",
+      "find": "|| chain !== 'base' ||",
+      "replace": "||",
+      "expect": "FAIL no link: Robinhood Chain"
+    },
+    {
+      "name": "a token not minted gets a link",
+      "find": " || minted === false) return []",
+      "replace": ") return []",
+      "expect": "FAIL no link: listed but not minted"
+    },
+    {
+      "name": "an address with anything after it passes",
+      "find": "const ADDRESS = /^0x[0-9a-f]{40}$/",
+      "replace": "const ADDRESS = /^0x[0-9a-f]{40}/",
+      "expect": "FAIL no link for a malformed address"
+    },
+    {
+      "name": "the Uniswap link swaps into USDC instead of the issuer's token",
+      "find": "'&outputCurrency=' + a,",
+      "replace": "'&outputCurrency=' + USDC_BASE,",
+      "expect": "FAIL an issuer-listed token on Base gets Uniswap and Aerodrome"
+    },
+    {
+      "name": "the owner's note reworded",
+      "find": "available only outside the US; you buy in your own wallet.'",
+      "replace": "available outside the US; buy in your own wallet.'",
+      "expect": "FAIL the Coinbase note is the owner's sentence"
+    }
+  ]
+}

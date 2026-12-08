@@ -70,6 +70,8 @@ export function withCoListing (body, { chain, fresh = [], stale = [], now }) {
   const checked = [...(body.registries_checked || []), ...fresh.map((l) => `${l.issuer}:${chain}`)]
   const out = { ...body, registries_checked: checked, co_registries_unavailable: stale.map((i) => `${i}:${chain}`) }
   if (body.listed) return out
+  // A co-issuer list not fresh could list this very address: no "impostor" claim then (post-deploy audit, 08.12).
+  if (stale.length) out.impostor = null
   const hit = coListingOf(body.address, fresh)
   if (!hit) return out
   const r = hit.record

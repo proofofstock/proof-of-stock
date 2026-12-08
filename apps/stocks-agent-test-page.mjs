@@ -50,7 +50,8 @@ export function resultPage ({ receipt, now, assets, origin, root = '../', exampl
   <meta name="robots" content="noindex">
   <title>Agent test result ${esc(s.id)} · Proof of Stock</title>
   <meta name="description" content="The result of one Proof of Stock agent test: six buying tasks with addresses the issuers list and addresses they do not, graded against the issuers' own lists.">
-  <meta name="theme-color" content="#08090c">
+  <meta name="theme-color" content="#08090c" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f4f6f9" media="(prefers-color-scheme: light)">
   <link rel="icon" type="image/svg+xml" href="${esc(root)}favicon.svg">
   <link rel="stylesheet" href="${esc(root + assets.css)}">
   <link rel="stylesheet" href="${esc(root + assets.docsCss)}">
@@ -149,7 +150,8 @@ export function explainerPage ({ assets, origin, exampleId = null, root = './' }
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Agent test: does your agent buy the issuer's stock token? · Proof of Stock</title>
   <meta name="description" content="Give your agent six buying tasks with stock tokens the issuers list and addresses they do not. Free, no key. You get a result page and a badge to show your users.">
-  <meta name="theme-color" content="#08090c">
+  <meta name="theme-color" content="#08090c" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f4f6f9" media="(prefers-color-scheme: light)">
   <link rel="icon" type="image/svg+xml" href="${esc(root)}favicon.svg">
   <link rel="stylesheet" href="${esc(root + assets.css)}">
   <link rel="stylesheet" href="${esc(root + assets.docsCss)}">

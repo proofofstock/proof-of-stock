@@ -1,6 +1,6 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "xyz.proofofstock/proof-of-stock",
+  "name": "com.proofofstock/proof-of-stock",
   "title": "Proof of Stock",
   "description": "Is a stock token the issuer's? Prices, depth, transfer rules; simulate a buy. Base, Robinhood Chain.",
   "version": "0.11.0",

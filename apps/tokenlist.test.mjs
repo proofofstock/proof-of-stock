@@ -70,7 +70,7 @@ try {
   const r = await get(TOKEN_LIST_PATH)
   const j = await r.json()
   const addrs = (j.tokens || []).map((x) => x.address.toLowerCase())
-  check('served as JSON to any origin, cached five minutes', r.status === 200 && r.headers.get('access-control-allow-origin') === '*' && /max-age=300/.test(r.headers.get('cache-control') || '') && /json/.test(r.headers.get('content-type') || ''), r.status + ' ' + r.headers.get('cache-control'))
+  check('served as JSON to any origin, cached a minute as /verify', r.status === 200 && r.headers.get('access-control-allow-origin') === '*' && /max-age=60$/.test(r.headers.get('cache-control') || '') && /json/.test(r.headers.get('content-type') || ''), r.status + ' ' + r.headers.get('cache-control'))
   check('it holds the listed token of each chain, with the chain\'s own id', addrs.includes(A) && addrs.includes(R) && j.tokens.find((x) => x.address.toLowerCase() === R).chainId === 4663, JSON.stringify(addrs))
   check('never the impostor, and never an outside token from the pool book (USDC)', !addrs.includes(IMP) && !addrs.includes('0x833589fcd6edb6e08f4c7c32d4f71b54bda02913'))
   check('what it serves passes its own schema check', tokenListProblems(j).length === 0, JSON.stringify(tokenListProblems(j)))

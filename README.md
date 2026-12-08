@@ -82,7 +82,7 @@ short. The dated record is [CHANGELOG.md](CHANGELOG.md); in one line per release
       <a href="https://proofofstock.com/demo">/demo</a> ·
       <a href="https://proofofstock.com/docs/">Docs</a><br><br>
       <b>MCP</b> <code>https://proofofstock.com/mcp</code><br>
-      <b>MCP registry</b> <a href="https://registry.modelcontextprotocol.io/v0/servers?search=xyz.proofofstock"><code>xyz.proofofstock/proof-of-stock</code></a><br><br>
+      <b>MCP registry</b> <a href="https://registry.modelcontextprotocol.io/v0.1/servers?search=proofofstock"><code>com.proofofstock/proof-of-stock</code></a> (earlier entries: <code>xyz.proofofstock</code>, our older domain, still ours)<br><br>
       <b>Contact</b> <a href="mailto:hello@proofofstock.com">hello@proofofstock.com</a>
     </td>
   </tr>
@@ -117,10 +117,11 @@ No key and no sign-up for any of these, within the free limit.
 | **Look-alike list** | [`/denylist.json`](https://proofofstock.com/denylist.json): every look-alike we flag right now, on both chains, in one file, for a wallet or security API to warn before a swap. Not a token list. [Reference](docs/reference/http-api.md#route-denylist). |
 | **Agent test** | [proofofstock.com/agent-test](https://proofofstock.com/agent-test): `curl -sS -X POST https://proofofstock.com/api/agent-test` gives your agent six buying tasks, graded against the issuers' own lists, with a result page and a badge. Nothing is bought. [Test your agent](docs/how-to/test-your-agent.md). |
 | **Guard** | `@proofofstock/guard`, a pre-trade check for Node agents, with a Coinbase AgentKit action. `npm install @proofofstock/guard`, no dependencies. It lives in [`packages/proofofstock-guard`](packages/proofofstock-guard/). |
-| **Bankr skill** | `proof-of-stock`, the same check for Bankr agents, in review for Bankr's skill catalog ([the submission](https://github.com/BankrBot/skills/pull/860)). It lives in [`packages/bankr-skill`](packages/bankr-skill/). |
 | **Past the free limit** | An agent can pay for itself: a short pass in USDC on Base over x402 (v1 or v2), no account. See [Pay per call](docs/how-to/pay-per-call.md). |
 
-Add the MCP server to Claude Code:
+In one click: [Add to Cursor](https://cursor.com/install-mcp?name=proofofstock&config=eyJ1cmwiOiJodHRwczovL3Byb29mb2ZzdG9jay5jb20vbWNwIn0%3D) · [Add to VS Code](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522proofofstock%2522%252C%2522type%2522%253A%2522http%2522%252C%2522url%2522%253A%2522https%253A%252F%252Fproofofstock.com%252Fmcp%2522%257D) ([Insiders](https://vscode.dev/redirect?url=vscode-insiders%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522proofofstock%2522%252C%2522type%2522%253A%2522http%2522%252C%2522url%2522%253A%2522https%253A%252F%252Fproofofstock.com%252Fmcp%2522%257D)) · [Add to LM Studio](https://lmstudio.ai/install-mcp?name=proofofstock&config=eyJ1cmwiOiJodHRwczovL3Byb29mb2ZzdG9jay5jb20vbWNwIn0%3D). Each opens the app, which asks before it adds the server.
+
+Or add it to Claude Code:
 
 ```bash
 claude mcp add --transport http proofofstock https://proofofstock.com/mcp
@@ -224,7 +225,7 @@ DexScreener and GeckoTerminal.
 | `evm/core/stocks/` | the logic, with no I/O: registries, impostors, premium, pool rules, NYSE calendar, passport, verify |
 | `apps/` | the site, the JSON API and the MCP server |
 | `packages/proofofstock-guard/` | the guard |
-| `packages/bankr-skill/` | the Bankr skill, as submitted to Bankr's catalog |
+| `packages/bankr-skill/` | a skill for Bankr agents; its catalog submission is closed and it is not listed there |
 | `scripts/stocks/` | the recorder (every 15 min), the impostor list (every hour), CLIs |
 | `schemas/v2/` | schemas of the recorded rows, checked on every write |
 | `tests/locks/` | the mutation locks |

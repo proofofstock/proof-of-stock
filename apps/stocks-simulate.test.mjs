@@ -19,7 +19,7 @@ import { V4_POOL_MANAGERS, WRAPPED_NATIVE, FERMI_SETTLEMENT, v4PoolId, poolEvide
 import { createB20Chain } from './simulate/fake-b20.mjs'
 import { createB20Reader } from './b20-reader.mjs'
 import { assemble as checkAssemble, parseInput as checkParse } from '../evm/core/stocks/check-before-buy.mjs'
-import { ONCHAIN } from '../scripts/stocks/onchain-pools.mjs'
+import { ONCHAIN, PIN_BEHIND } from '../scripts/stocks/onchain-pools.mjs'
 import { PAUSED_SELECTOR, MAX_QUOTE_LAG_BLOCKS } from './simulate/pool-mid.mjs'
 import { transfersOf, ORDINARY_WALLET, UNISWAP_V4_POOL_MANAGER } from '../evm/core/stocks/b20.mjs'
 
@@ -93,10 +93,12 @@ console.log('Base: Aerodrome\'s own quote first, KyberSwap the second line')
   check('a pool whose quote reverts is skipped, never zero: the reverted pools are counted, the answering one is taken', r.body.quote.route.pool === POOL && r.body.quote.route.tick_spacing === 10)
   check('the KyberSwap line is shown beside it, as a fact (which is larger), and its labels are cut', r.body.venues.kyberswap.result === 'ok' && r.body.venues.kyberswap.more_than_primary === true && r.body.venues.kyberswap.same_route === true && /^[a-z0-9\-/]+$/.test(r.body.venues.kyberswap.route.pools[0]))
   check('the Aerodrome link has the checked contract filled in', r.body.venues.aerodrome.link.includes('to=' + T))
-  const headHash = '0x' + BigInt(wd.head).toString(16).padStart(64, 'a').slice(-64)
-  check('the quote names the block it was read at: the head every read was pinned to, number and hash', r.body.quote.block && r.body.quote.block.number === wd.head && r.body.quote.block.hash === headHash, JSON.stringify(r.body.quote.block))
-  check('...the summary says it', r.body.summary.includes(`at block ${wd.head}`), r.body.summary)
-  check('...the sell-back, read from Aerodrome too, names its block; the KyberSwap line names none', r.body.sell_back.block && r.body.sell_back.block.number === wd.head && r.body.venues.kyberswap.block === null, JSON.stringify([r.body.sell_back.block, r.body.venues.kyberswap.block]))
+  // Pinned PIN_BEHIND under the head, never the head itself: on a public RPC the next node may not have the head yet.
+  const pinnedAt = wd.head - PIN_BEHIND
+  const headHash = '0x' + BigInt(pinnedAt).toString(16).padStart(64, 'a').slice(-64)
+  check('the quote names the block it was read at: PIN_BEHIND under the head, every read pinned to it, number and hash', r.body.quote.block && r.body.quote.block.number === pinnedAt && r.body.quote.block.hash === headHash, JSON.stringify(r.body.quote.block))
+  check('...the summary says it', r.body.summary.includes(`at block ${pinnedAt}`), r.body.summary)
+  check('...the sell-back, read from Aerodrome too, names its block; the KyberSwap line names none', r.body.sell_back.block && r.body.sell_back.block.number === pinnedAt && r.body.venues.kyberswap.block === null, JSON.stringify([r.body.sell_back.block, r.body.venues.kyberswap.block]))
   check('gas in dollars from the base fee and the ETH price in the same batch', r.body.quote.gas.units === 150000 && r.body.quote.gas.usd > 0)
   check('the sell-back is Aerodrome\'s too, for the tokens just quoted', r.body.sell_back.result === 'ok' && r.body.sell_back.source === 'aerodrome' && r.body.sell_back.tokens_in_base_units === '24900000')
   const mm = await run(world('base', { quoterFactory: OTHER }))
@@ -557,6 +559,15 @@ console.log('Base: the primary is the fit quote (v2.3, §3.4)')
   check('a block displaced before the mid is read: the whole quote read again once, at one new hash', disp.body.quote.source === 'aerodrome' && disp.body.quote.result === 'ok' && tagsD.length >= 4 && tagsD[2].blockHash === tagsD[3].blockHash && tagsD[0].blockHash !== tagsD[2].blockHash, JSON.stringify(tagsD))
   const disp2 = await run(world('base', { displaced: 2, kyberOut: kyberFair, kyberPool: ELSE }))
   check('...displaced again: Aerodrome\'s line rpc_unavailable, never a quote paired with another block\'s mid', aeroLine(disp2.body).result === 'unknown' && aeroLine(disp2.body).reason === 'rpc_unavailable')
+  // The public RPC's split heights (live 08.12: the landing said rpc_unavailable): the node that answers the read has not
+  // got the newest block the head named. A quote pinned under the head is read; one pinned at the head is refused twice.
+  const lagW = world('base', { lagging: 1, kyberOut: kyberFair, kyberPool: ELSE })
+  const lag = await run(lagW)
+  check('a node a block behind the one that named latest: Aerodrome\'s line is read, PIN_BEHIND under the head', aeroLine(lag.body).result === 'ok' && aeroLine(lag.body).block && aeroLine(lag.body).block.number === lagW.head - PIN_BEHIND && !lagW.laggedRefusals, JSON.stringify([aeroLine(lag.body).reason, aeroLine(lag.body).block, lagW.laggedRefusals]))
+  const late = await run(world('base', { notYetOnce: 2, kyberOut: kyberFair, kyberPool: ELSE }))
+  check('a node that has not reached the pinned block yet (null for it, twice) is asked again at that block, not from a fresh head: Aerodrome\'s line is read', aeroLine(late.body).result === 'ok', JSON.stringify(aeroLine(late.body)))
+  const lateHash = await run(world('base', { hashNotYetOnce: 2, kyberOut: kyberFair, kyberPool: ELSE }))
+  check('a node that answers the pinned hash "block not found" twice is asked again at that block: Aerodrome\'s line is read', aeroLine(lateHash.body).result === 'ok', JSON.stringify(aeroLine(lateHash.body)))
   // The pool's mid, both ways round: at sqrtPriceX96 = 2 * 2^96 one base unit of token0 is 4 of token1.
   const lo = '0x' + '01'.repeat(20), hi = '0x' + 'f0'.repeat(20), s2 = 2n << 96n
   check('the impact against the pool mid: token0 in, 4 out per unit at the mid, so 4 out is 0% and 2 out is 100%', impactVsMid({ tokenIn: lo, tokenOut: hi, amountIn: 1000n, amountOut: 4000n, sqrtPriceX96: s2 }) === 0 && impactVsMid({ tokenIn: lo, tokenOut: hi, amountIn: 1000n, amountOut: 2000n, sqrtPriceX96: s2 }) === 1)

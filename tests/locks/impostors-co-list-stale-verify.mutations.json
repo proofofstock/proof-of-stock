@@ -1,0 +1,16 @@
+{
+  "_finding": "Post-deploy audit, 08.12: /verify kept the collector's 'impostor' on an address while the co-issuer list that could name it was not fresh. withCoListing now drops the claim then.",
+  "target": "evm/core/stocks/issuers.mjs",
+  "runner": [
+    "node",
+    "apps/co-issuers.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a stale co-issuer list leaves the impostor claim in /verify",
+      "find": "  if (stale.length) out.impostor = null\n",
+      "replace": "",
+      "expect": "FAIL ...and no \"impostor\" claim: Ondo's list, not read lately, could name it (post-deploy audit, 08.12)"
+    }
+  ]
+}

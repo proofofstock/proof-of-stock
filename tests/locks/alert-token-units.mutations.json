@@ -1,0 +1,22 @@
+{
+  "_finding": "Security audit, 08.12: the alert units take the bot token as a credential. Without the empty SetCredential fallback a host that has not written the file yet would fail to start them, and the alerts would go silent.",
+  "target": "deployment/systemd/stp-health.service",
+  "runner": [
+    "node",
+    "deployment/layout.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "no fallback when the file is absent",
+      "find": "SetCredential=alert-telegram-token:\n",
+      "replace": "",
+      "expect": "FAIL stp-health.service: ...the bot token as a credential, from a root file, with an empty fallback until it exists"
+    },
+    {
+      "name": "the token back in the environment only",
+      "find": "LoadCredential=alert-telegram-token:/etc/pos/alert-telegram-token\n",
+      "replace": "",
+      "expect": "FAIL stp-health.service: ...the bot token as a credential"
+    }
+  ]
+}

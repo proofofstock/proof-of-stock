@@ -1,7 +1,7 @@
 # deployment/systemd/stp-health.service: every 15 minutes, check what the site and the recorder say about themselves and
 # tell the owner in Telegram when something is off, and once more when it clears (scripts/stocks/health-check.mjs).
-# Read-only except its own state. The bot token comes from /etc/pos/alert.env, or until that exists /etc/stp/alert.env
-# (root 0600, the owner's, never in git; read by systemd, not by pos). It also watches the age of the token streams the
+# Read-only except its own state. The bot token comes from the alert-telegram-token credential (stp-alert@.service says
+# how), the chat from /etc/pos/alert.env, or until that exists /etc/stp/alert.env (root 0600, the owner's, never in git; read by systemd, not by pos). It also watches the age of the token streams the
 # look-alike list is built from, and the backup of /var/lib/pos (deployment/BACKUP.md).
 [Unit]
 Description=Proof of Stock: health check and alerts
@@ -13,6 +13,11 @@ Type=oneshot
 WorkingDirectory=/opt/stp/current
 EnvironmentFile=-/etc/stp/alert.env
 EnvironmentFile=-/etc/pos/alert.env
+# The bot token as a credential, not an environment variable (security audit, 08.12): /etc/pos/alert-telegram-token,
+# root 0600, read by systemd and handed over at $CREDENTIALS_DIRECTORY. SetCredential= with no value is the fallback when
+# the file does not exist yet, so the unit still starts and takes the token from alert.env as before.
+LoadCredential=alert-telegram-token:/etc/pos/alert-telegram-token
+SetCredential=alert-telegram-token:
 Environment=STP_ALERT_STATE=/var/lib/stp-alerts/state.json
 Environment=STOCKS_ROOT_BASE=/var/lib/pos/base
 Environment=STOCKS_ROOT_ROBINHOOD=/var/lib/pos/robinhood

@@ -139,11 +139,11 @@
     const shape = (attrs) => s('use', { href: '#hs-shape', ...attrs })
     const emblem = s('g', { transform: 'translate(40 43) scale(2.55) translate(-8 -8)' })
     emblem.append(s('circle', { cx: 8, cy: 8, r: 7, fill: 'url(#hs-disc)' }), s('path', { class: 'pos-band', d: POS_BAND, fill: '#0B1020', 'fill-opacity': 0.92 }))
-    if (kind !== 'loop') emblem.append(s('path', { class: 'pos-check', pathLength: 1, d: POS_GLYPH[kind] || POS_GLYPH.no, fill: 'none', stroke: '#FFFFFF', 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'stroke-dasharray': 1, opacity: 0 }))
+    if (kind !== 'loop') emblem.append(s('path', { class: 'pos-check', pathLength: 1, d: POS_GLYPH[kind] || POS_GLYPH.no, fill: 'none', stroke: '#FFFFFF', 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'stroke-dasharray': 1, 'stroke-opacity': 0 }))
     const inside = s('g', { 'clip-path': 'url(#hs-clip)' })
-    inside.append(emblem, s('rect', { class: 'pos-scan', x: 0, y: -24, width: 80, height: 24, fill: 'url(#hs-scan)', opacity: 0 }))
+    inside.append(emblem, s('rect', { class: 'pos-scan', x: 0, y: -24, width: 80, height: 24, fill: 'url(#hs-scan)', 'fill-opacity': 0 }))
     const svg = s('svg', { viewBox: '0 0 80 92', width: 22, height: 25, class: 'pos-mark pos-' + kind, 'aria-hidden': 'true', focusable: 'false' })
-    svg.append(shape({ fill: 'url(#hs-plate)' }), inside, shape({ fill: 'none', stroke: 'url(#hs-rim)', 'stroke-width': 3, 'stroke-linejoin': 'round' }), shape({ class: 'pos-ok', fill: 'none', 'stroke-width': 3, 'stroke-linejoin': 'round', opacity: 0 }))
+    svg.append(shape({ fill: 'url(#hs-plate)' }), inside, shape({ fill: 'none', stroke: 'url(#hs-rim)', 'stroke-width': 3, 'stroke-linejoin': 'round' }), shape({ class: 'pos-ok', fill: 'none', 'stroke-width': 3, 'stroke-linejoin': 'round', 'stroke-opacity': 0 }))
     return svg
   }
   const checking = (text) => h('div', { class: 'line faint typing' }, posMark('loop'), text)
@@ -368,6 +368,12 @@
       if (!r.matches.length) {
         out.append(line(`No issuer stock token matches “${q}”${chain !== 'all' ? ' on ' + CHAIN_LABEL[chain] : ''}.`, 'muted'))
         const acts = h('div', { class: 'actions' })
+        // The nearest issuer-listed tokens by spelling, from the issuers' lists only: a button searches that ticker again.
+        const near = [...new Set((r.did_you_mean || []).map((m) => m && m.symbol).filter((s) => typeof s === 'string' && /^[A-Za-z0-9.\-]{1,16}$/.test(s)))].slice(0, 3)
+        if (near.length) {
+          out.append(line('Did you mean ' + near.join(' or ') + '?', ''))
+          for (const s of near) acts.append(h('button', { type: 'button', class: 'btn', onclick: () => run(s) }, s))
+        }
         if (chain !== 'all') acts.append(h('button', { type: 'button', class: 'btn', onclick: () => { setChain('all', true); run(q) } }, 'search both chains'))
         acts.append(h('button', { type: 'button', class: 'btn', onclick: () => run('fakes') }, 'see the week\'s look-alikes'))
         out.append(acts, line('If you have a contract address, paste it to check it.', 'faint'))
@@ -549,17 +555,27 @@
   // simulates). Only on the issuer's own token, on Base, minted: Aerodrome trades on Base only, and both sides of the link
   // are pinned to Base's chain id, so a wallet left on another network cannot carry it there. The link is built from the
   // passport's checked address alone. It says the price there is Aerodrome's, and where 3% over the issuer's price is.
+  // Owner, 07.12: Uniswap too, by the link Uniswap documents (inputCurrency, outputCurrency, chain), built the same way
+  // and from the same address; the server's twin is apps/stocks-wallet-links.mjs, and apps/wallet-links.test.mjs pins
+  // that both build the same two links and say the same two notes. Robinhood Chain gets no link until an exchange
+  // documents one for it: the card says so, and its address above has the copy button.
   const USDC_BASE = '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913'
+  const COINBASE_NOTE = 'Coinbase tokenized stocks are available only outside the US; you buy in your own wallet.'
+  const ROBINHOOD_NO_LINK = 'No swap link on Robinhood Chain: no exchange documents one for it yet, so none is built here. Copy the issuer\'s address into your own wallet instead.'
   function swapBox (p) {
     const i = p.issuer, ref = p.reference
+    if (p.chain === 'robinhood' && i && /^0x[0-9a-fA-F]{40}$/.test(String(p.address))) return h('div', { class: 'swapbox' }, h('div', { class: 'line faint swap-note' }, ROBINHOOD_NO_LINK))
     if (p.chain !== 'base' || !i || i.minted === false || !/^0x[0-9a-fA-F]{40}$/.test(String(p.address))) return null
-    const href = 'https://aerodrome.finance/swap?from=' + USDC_BASE + '&to=' + String(p.address).toLowerCase() + '&chain0=8453&chain1=8453'
+    const a = String(p.address).toLowerCase()
+    const href = 'https://aerodrome.finance/swap?from=' + USDC_BASE + '&to=' + a + '&chain0=8453&chain1=8453'
+    const uniswap = 'https://app.uniswap.org/swap?chain=base&inputCurrency=' + USDC_BASE + '&outputCurrency=' + a
     const price = ref && ref.price_usd > 0
-      ? 'Aerodrome shows its own price; the issuer\'s is ' + usd(ref.price_usd) + ', so over ' + usd(ref.price_usd * 1.03) + ' is more than 3% above it. '
-      : 'Aerodrome shows its own price; compare it with the issuer price above. '
+      ? 'Aerodrome and Uniswap show their own prices; the issuer\'s is ' + usd(ref.price_usd) + ', so over ' + usd(ref.price_usd * 1.03) + ' is more than 3% above it. '
+      : 'Aerodrome and Uniswap show their own prices; compare them with the issuer price above. '
     return h('div', { class: 'swapbox' },
       h('a', { class: 'btn swap', href, target: '_blank', rel: 'noopener noreferrer' }, 'Swap USDC → ' + i.symbol + ' on Aerodrome', h('span', { class: 'i i-ext', 'aria-hidden': 'true' })),
-      h('div', { class: 'line faint swap-note' }, 'Base only: keep your wallet on Base, and stop if any screen shows another network. ' + price + 'You sign in your own wallet; this site never does.'))
+      h('a', { class: 'btn link', href: uniswap, target: '_blank', rel: 'noopener noreferrer' }, 'Open in Uniswap', h('span', { class: 'i i-ext', 'aria-hidden': 'true' })),
+      h('div', { class: 'line faint swap-note' }, 'Base only: keep your wallet on Base, and stop if any screen shows another network. ' + price + 'You sign in your own wallet; this site never does. ' + COINBASE_NOTE))
   }
   // `strong`: the token copies a listed symbol or the issuer's naming, an impostor. Otherwise it only borrows a ticker,
   // and is called what it is: a token outside the registry. A token that resembles nothing (USDC, WETH) gets plain links.
@@ -1188,10 +1204,11 @@
     start()
     return { stop }
   }
-  // The intro (owner, 07.12): the shield fades, draws itself, runs its check and stands as the mark again. Once in a
-  // visit (the tab's session), on this page only, and never with reduced motion. style.css does the drawing under the
-  // class pos-intro; this only names the moment. The markup holds the finished mark, so a reader without scripts, or
-  // one who has seen the intro, has it at once and nothing waits on this.
+  // The intro (owner, 07.12): the shield runs its check, a beam, a tick, the band again. Once in a visit (the tab's
+  // session), on this page only, and never with reduced motion. style.css does the drawing under the class pos-intro;
+  // this only names the moment. The mark is in the markup and stays on screen throughout: the intro adds motion over
+  // it and never hides it, so whenever this script arrives the reader has had the whole mark since the first paint
+  // (owner, 08.12).
   function shieldIntro(el, win) {
     const svg = el && el.querySelector ? el.querySelector('.shield-3d') : null
     const mq = svg && win.matchMedia ? win.matchMedia('(prefers-reduced-motion: reduce)') : null
@@ -1200,9 +1217,8 @@
     try { store = win.sessionStorage; if (store.getItem('pos-intro')) return false } catch (e) { return false }
     const play = () => {
       try { store.setItem('pos-intro', '1') } catch (e) { return }
-      svg.classList.add('pos-out')
-      win.setTimeout(() => { svg.classList.remove('pos-out'); svg.classList.add('pos-intro') }, 220)
-      win.setTimeout(() => svg.classList.remove('pos-intro'), 3200)
+      svg.classList.add('pos-intro')
+      win.setTimeout(() => svg.classList.remove('pos-intro'), 2000)
     }
     const doc = win.document
     if (!doc.hidden) play()

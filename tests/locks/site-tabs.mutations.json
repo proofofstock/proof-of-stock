@@ -34,13 +34,13 @@
       "name": "the Demo Agent tab is gone",
       "find": "  Object.freeze({ id: 'demo', label: 'Demo Agent', href: 'demo' }),\n",
       "replace": "",
-      "expect": "FAIL eight tabs in the owner"
+      "expect": "FAIL nine tabs in the owner"
     },
     {
       "name": "the tab reads a bare Demo",
       "find": "label: 'Demo Agent'",
       "replace": "label: 'Demo'",
-      "expect": "FAIL eight tabs in the owner"
+      "expect": "FAIL nine tabs in the owner"
     }
   ]
 }

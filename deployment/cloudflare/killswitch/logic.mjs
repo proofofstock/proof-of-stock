@@ -7,6 +7,9 @@
 //   - the list our server says it decides against: /verify on a token drawn at random from the issuer's own list, its
 //     list_proof, and the addresses at list_proof.addresses_url, which must hash to list_proof.addresses_sha256.
 // It also asks our server about a known look-alike, which must never come back listed.
+// Since the security audit of 08.12 it also reads Ondo's own list on Robinhood Chain (A4), compared like an issuer's
+// list against the Ondo list_proof our server answers with; and our /denylist.json (A5): a look-alike we publish that
+// is on any issuer's current list, for GRACE_MS or longer, is a problem, the other way round from a false "listed".
 //
 // THE RULE, fixed before it ever ran (revised after outside review, 25.11):
 //   A problem is something that would let an agent buy what the issuer does not list:
@@ -14,7 +17,9 @@
 //       GRACE_MS, and has been on our list for GRACE_MS or longer (a listing we saw before the switch did is not one);
 //     - on Base, an address we call listed without the pinned issuer prefix;
 //     - our addresses not hashing to the list_proof that names them, or a list_proof pointing elsewhere;
-//     - the known look-alike answered as listed.
+//     - the known look-alike answered as listed;
+//     - an address on our denylist that is on the issuer's current list (Ondo's too, on its chain), and has been on
+//       it at every run for GRACE_MS or longer (our server drops a new listing within minutes; the grace covers that).
 //   Never a problem, by design:
 //     - the issuer listing an address we do not have yet (we are behind, and "not listed" refuses a buy);
 //     - our server down, slow, answering 5xx, or saying its own list is stale (list_proof.stale): that chain is
@@ -33,6 +38,8 @@
 // impossible. deployment/KILLSWITCH.md says so.
 // ⚠ IT WRITES LITTLE. Workers KV on the free plan takes 1,000 writes a day. The state is written only when what it
 // decides on changed, or every PERSIST_EVERY_MS; the trip is one write of its own key, never overwritten.
+
+import { readOndo } from '../../../evm/core/stocks/registries.mjs'
 
 export const GRACE_MS = 20 * 60e3
 export const WARMUP_MS = GRACE_MS
@@ -68,6 +75,15 @@ export const CONFIG = Object.freeze({
       knownFake: null,
       prefix: null, // Robinhood's addresses share no start
     }),
+    // Ondo's own list on Robinhood Chain (security audit, 08.12, A4): our server answers "listed by Ondo" from it, so
+    // the switch reads it too. No fixed probe: the probes are drawn from Ondo's list as read.
+    'robinhood:ondo': Object.freeze({
+      chain: 'robinhood',
+      issuer: 'ondo',
+      probe: null,
+      knownFake: null,
+      prefix: null,
+    }),
   }),
 })
 
@@ -75,6 +91,9 @@ const COINBASE = 'https://api.coinbase.com/v1/tokenized-stocks?page_size=500'
 export const ISSUERS = Object.freeze({
   coinbase: { url: COINBASE, page: (b) => (Array.isArray(b?.tokens) ? { addresses: b.tokens.map((t) => t.contract_address), next: b.next_page_token ? String(b.next_page_token) : null } : null), pageUrl: (t) => COINBASE + '&page_token=' + encodeURIComponent(t) },
   robinhood: { url: 'https://api.robinhood.com/rhj/assets', page: (b) => (Array.isArray(b?.assets) ? { addresses: b.assets.map((a) => (Array.isArray(a.deployments) ? a.deployments : []).find((d) => String(d.chainId) === '4663')?.contractAddress).filter((x) => x != null), next: null } : null) },
+  // A CSV behind a page that links it: read as our server reads it (evm/core/stocks/registries.mjs readOndo), with
+  // every one of its refusals (no link, two links, HTML, a malformed row) an "unknown", never a list.
+  ondo: { read: (fetchImpl) => readOndo(fetchImpl, { chainId: 4663 }) },
 })
 
 /** SHA-256 hex of addresses as list_proof hashes them: lowercase, sorted bytewise, each line ending in "\n". */
@@ -97,6 +116,13 @@ async function get (fetchImpl, url, timeoutMs, kind = 'json', redirect = 'follow
 /** The issuer's list now, every page: { state: 'ok', addresses } or { state: 'unknown', why }. Never throws. */
 export async function readIssuer (issuer, { fetchImpl, timeoutMs = 15000 }) {
   const recipe = ISSUERS[issuer]
+  if (recipe.read) {
+    try {
+      const recs = await recipe.read((url, init = {}) => fetchImpl(url, { ...init, headers: { ...(init.headers || {}), 'user-agent': USER_AGENT } }))
+      const out = recs.map((r) => String(r.address).toLowerCase()).filter((a) => ADDRESS.test(a))
+      return out.length ? { state: 'ok', addresses: out } : { state: 'unknown', why: `issuer ${issuer} list empty` }
+    } catch (e) { return { state: 'unknown', why: `issuer ${issuer} list unreadable` } }
+  }
   const out = []
   let url = recipe.url
   for (let i = 0; i < ISSUER_MAX_PAGES; i++) {
@@ -126,13 +152,15 @@ export async function readOurs (chain, cfg, { fetchImpl, site, origins = [site],
   const pool = (issuerAddresses || []).filter((a) => ADDRESS.test(a))
   const probes = []
   for (let i = 0; i < PROBE_TRIES && pool.length; i++) probes.push(pool[Math.floor(random() * pool.length)])
-  probes.push(cfg.probe)
+  if (cfg.probe) probes.push(cfg.probe)
   let v = null, why = 'no probe answered with a list'
   for (const probe of probes) {
     const g = await get(fetchImpl, `${site}/verify?chain=${chain}&address=${probe}`, timeoutMs, 'json', 'manual')
     if (!g.ok || !g.body || typeof g.body !== 'object') { why = `our /verify answered ${g.status}`; continue }
     const p = g.body.list_proof
     if (g.body.listed !== true || !p || !p.addresses_url || !/^[0-9a-f]{64}$/.test(String(p.addresses_sha256))) { why = 'our probe answer carries no list to compare'; continue }
+    // The list_proof of another issuer's list is not this one's (Ondo's beside Robinhood's on one chain).
+    if (g.body.issuer != null && g.body.issuer !== cfg.issuer) { why = `our probe answer is listed by ${String(g.body.issuer).slice(0, 20)}, not ${cfg.issuer}`; continue }
     if (p.stale === true) return { state: 'unknown', why: 'our server says its issuer list is stale' }
     v = g.body; break
   }
@@ -162,21 +190,39 @@ export async function readOurs (chain, cfg, { fetchImpl, site, origins = [site],
 export function unitsOf (config = CONFIG) {
   const hosts = config.origins || [config.site]
   const out = []
-  hosts.forEach((site, i) => { for (const [chain, cfg] of Object.entries(config.chains)) out.push({ key: i === 0 ? chain : `${chain}@${new URL(site).host}`, chain, cfg, site }) })
+  hosts.forEach((site, i) => { for (const [name, cfg] of Object.entries(config.chains)) out.push({ key: i === 0 ? name : `${name}@${new URL(site).host}`, name, chain: cfg.chain || name, cfg, site }) })
   return out
 }
 
 /** One run's readings, for every chain on every host: the issuers first, so each host is probed with the issuer's own tokens. */
 export async function observe ({ fetchImpl = globalThis.fetch, config = CONFIG, timeoutMs = 15000, random = Math.random } = {}) {
   const issuers = {}
-  for (const [chain, cfg] of Object.entries(config.chains)) issuers[chain] = await readIssuer(cfg.issuer, { fetchImpl, timeoutMs })
-  const out = {}
+  for (const [name, cfg] of Object.entries(config.chains)) issuers[name] = await readIssuer(cfg.issuer, { fetchImpl, timeoutMs })
+  const out = {}, lookalikes = {}
   for (const u of unitsOf(config)) {
-    const issuer = issuers[u.chain]
+    const issuer = issuers[u.name]
     const ours = await readOurs(u.chain, u.cfg, { fetchImpl, site: u.site, origins: config.origins || [config.site], timeoutMs, random, issuerAddresses: issuer.state === 'ok' ? issuer.addresses : null })
-    out[u.key] = { issuer, ours }
+    if (!(u.site in lookalikes)) lookalikes[u.site] = await readLookalikes({ fetchImpl, site: u.site, timeoutMs })
+    const l = lookalikes[u.site]
+    out[u.key] = { issuer, ours, lookalikes: l.state === 'ok' ? (l.byChain[u.chain] || []) : null }
   }
   return out
+}
+
+/**
+ * Our published look-alikes, per chain, from /denylist.json (A5): { state: 'ok', byChain } or { state: 'unknown' }. A
+ * 503 (a list our server could not check) is unknown, never a problem. Asked with redirect: 'manual', as our lists are.
+ */
+export async function readLookalikes ({ fetchImpl, site, timeoutMs = 15000 }) {
+  const g = await get(fetchImpl, `${site}/denylist.json`, timeoutMs, 'json', 'manual')
+  if (!g.ok || !g.body || !Array.isArray(g.body.entries)) return { state: 'unknown', why: `our denylist answered ${g.status ?? 'no list'}` }
+  const byChain = {}
+  for (const e of g.body.entries) {
+    const a = String(e && e.address || '').toLowerCase()
+    if (!ADDRESS.test(a) || typeof e.chain !== 'string') continue
+    ;(byChain[e.chain] ||= []).push(a)
+  }
+  return { state: 'ok', byChain }
 }
 
 const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {})
@@ -191,7 +237,7 @@ export function decide (prev, obs, now, config = CONFIG, { tripped = false } = {
   const p = obj(prev)
   const units = unitsOf(config)
   const chains = units.map((u) => u.key)
-  const seen = {}, oursSeen = {}, strikes = {}, unknownSince = {}, unknownAlerted = {}
+  const seen = {}, oursSeen = {}, strikes = {}, unknownSince = {}, unknownAlerted = {}, lookSeen = {}
   const problems = [], unknown = [], alerts = []
   for (const c of chains) {
     // The issuer's addresses, refreshed only every SEEN_REFRESH_MS so the state does not change every minute.
@@ -233,6 +279,18 @@ export function decide (prev, obs, now, config = CONFIG, { tripped = false } = {
         }
       }
     }
+    // A5: a look-alike we publish that the issuer lists. When each was first seen so, kept only while it stays so; a
+    // denylist we could not read keeps what was known and adds nothing.
+    const prevLook = obj(obj(p.lookalike_seen)[c])
+    lookSeen[c] = {}
+    if (iss.state === 'ok' && Array.isArray(o.lookalikes)) {
+      const current = new Set(iss.addresses)
+      for (const a of o.lookalikes) {
+        if (!current.has(a)) continue
+        lookSeen[c][a] = Number.isFinite(prevLook[a]) ? prevLook[a] : now
+        if (now - lookSeen[c][a] >= GRACE_MS) mine.push({ chain: c, kind: 'lookalike_on_issuer_list', address: a, detail: `we publish it as a look-alike; ${cfg.issuer}'s own list names it` })
+      }
+    } else for (const [a, t] of Object.entries(prevLook)) if (Number.isFinite(t)) lookSeen[c][a] = t
     const before = Number.isFinite(obj(p.strikes)[c]) ? obj(p.strikes)[c] : 0
     strikes[c] = mine.length ? before + 1 : compared ? 0 : before
     problems.push(...mine)
@@ -249,8 +307,8 @@ export function decide (prev, obs, now, config = CONFIG, { tripped = false } = {
   const trips = !tripped && warm && chains.some((c) => strikes[c] >= STRIKES_TO_TRIP)
   const reason = trips ? summarize(problems) : null
   if (trips) alerts.push(`Proof of Stock kill switch TRIPPED: ${reason}. Every verdict route answers 503 until it is cleared (deployment/KILLSWITCH.md).`)
-  const decided = { strikes, unknown_since: unknownSince, unknown_alerted: unknownAlerted, first_run_at: firstRun, seen, ours_seen: oursSeen, last_problems: problems.slice(0, MAX_PROBLEMS_KEPT), tripped: tripped || trips }
-  const changed = JSON.stringify(decided) !== JSON.stringify({ strikes: p.strikes, unknown_since: p.unknown_since, unknown_alerted: p.unknown_alerted, first_run_at: p.first_run_at, seen: p.seen, ours_seen: p.ours_seen, last_problems: p.last_problems, tripped: p.tripped })
+  const decided = { strikes, unknown_since: unknownSince, unknown_alerted: unknownAlerted, first_run_at: firstRun, seen, ours_seen: oursSeen, lookalike_seen: lookSeen, last_problems: problems.slice(0, MAX_PROBLEMS_KEPT), tripped: tripped || trips }
+  const changed = JSON.stringify(decided) !== JSON.stringify({ strikes: p.strikes, unknown_since: p.unknown_since, unknown_alerted: p.unknown_alerted, first_run_at: p.first_run_at, seen: p.seen, ours_seen: p.ours_seen, lookalike_seen: p.lookalike_seen, last_problems: p.last_problems, tripped: p.tripped })
   const due = !Number.isFinite(p.written_at) || now - p.written_at >= PERSIST_EVERY_MS
   const persist = changed || due
   const state = { ...decided, last_unknown: unknown, last_run_at: now, written_at: persist ? now : p.written_at }

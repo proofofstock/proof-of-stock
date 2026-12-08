@@ -1,0 +1,19 @@
+{
+  "_finding": "Owner, 07.12: the passport card adds Uniswap beside Aerodrome; the card's links must be the server module's, built from the passport's own address.",
+  "target": "apps/stocks-web/app.js",
+  "runner": ["node", "apps/wallet-links.test.mjs"],
+  "mutations": [
+    {
+      "name": "the card's Uniswap link swaps into USDC",
+      "find": "'&outputCurrency=' + a\n",
+      "replace": "'&outputCurrency=' + USDC_BASE\n",
+      "expect": "FAIL the card's Uniswap link is the module's"
+    },
+    {
+      "name": "the card's note drifts from the module's",
+      "find": "const COINBASE_NOTE = 'Coinbase tokenized stocks are available only outside the US; you buy in your own wallet.'",
+      "replace": "const COINBASE_NOTE = 'Coinbase tokenized stocks: buy in your own wallet.'",
+      "expect": "FAIL USDC, the Coinbase note and the Robinhood Chain note in app.js are the module's own"
+    }
+  ]
+}

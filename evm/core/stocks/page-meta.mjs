@@ -9,7 +9,10 @@
 
 export const SITE_TITLE = 'Proof of Stock'
 // No apostrophe: escaped as &#39; it is shown raw by readers that do not decode entities (x402scan, 22.11).
-export const SITE_DESCRIPTION = 'Proof before your agent buys a tokenized stock (RWA) on Base: that it is on the issuer list, how far its price is from the issuer price, and what a simulated buy would get.'
+// The one positioning line (owner, 08.12): the same words on the hero, in this description and at the top of llms.txt.
+// "Dry-run", never "run": nothing here trades, signs or sends (docs/legal.md).
+export const SITE_TAGLINE = 'Others tell you what a token is. We dry-run the trade before you sign it.'
+export const SITE_DESCRIPTION = SITE_TAGLINE + ' Tokenized stocks (RWA) on Base: the issuer list, the price against the issuer price, real quotes for your size and a dry run of the very swap.'
 const CHAIN_LABEL = Object.freeze({ base: 'Base', robinhood: 'Robinhood Chain' })
 const ISSUER_LABEL = Object.freeze({ coinbase: 'Coinbase', robinhood: 'Robinhood' })
 
@@ -70,8 +73,10 @@ export const jsonLdScript = (o) => '<script type="application/ld+json">' + JSON.
  * @param {string} [p.type]      og:type: 'website' or 'article'
  * @param {object} [p.jsonLd]
  * @param {string} [p.logo]      absolute URL of the 512×512 PNG icon: a favicon a search result can show, and the touch icon
+ * @param {string} [p.manifest]  absolute URL of the app manifest (apps/stocks-web/manifest.webmanifest): every page can be installed
+ * @param {string} [p.touchIcon] absolute URL of the opaque 180×180 home-screen icon; without it the touch icon is `logo`
  */
-export function headTags ({ title, description, url, image, robots, type = 'website', jsonLd, logo }) {
+export function headTags ({ title, description, url, image, robots, type = 'website', jsonLd, logo, manifest, touchIcon }) {
   const t = escapeHtml(title), d = escapeHtml(description), u = escapeHtml(url), alt = escapeHtml(OG_IMAGE.alt)
   return [
     `<link rel="canonical" href="${u}">`,
@@ -82,7 +87,9 @@ export function headTags ({ title, description, url, image, robots, type = 'webs
       `<meta property="og:image:width" content="${OG_IMAGE.width}">`, `<meta property="og:image:height" content="${OG_IMAGE.height}">`, `<meta property="og:image:alt" content="${alt}">`] : []),
     `<meta name="twitter:card" content="${image ? 'summary_large_image' : 'summary'}">`, `<meta name="twitter:title" content="${t}">`, `<meta name="twitter:description" content="${d}">`,
     ...(image ? [`<meta name="twitter:image" content="${escapeHtml(image)}">`, `<meta name="twitter:image:alt" content="${alt}">`] : []),
-    ...(logo ? [`<link rel="icon" type="image/png" sizes="512x512" href="${escapeHtml(logo)}">`, `<link rel="apple-touch-icon" href="${escapeHtml(logo)}">`] : []),
+    ...(logo ? [`<link rel="icon" type="image/png" sizes="512x512" href="${escapeHtml(logo)}">`] : []),
+    ...(touchIcon || logo ? [`<link rel="apple-touch-icon" href="${escapeHtml(touchIcon || logo)}">`] : []),
+    ...(manifest ? [`<link rel="manifest" href="${escapeHtml(manifest)}">`, `<meta name="apple-mobile-web-app-title" content="${escapeHtml(SITE_NAME)}">`] : []),
     jsonLd ? jsonLdScript(jsonLd) : null,
   ].filter(Boolean).join('\n  ')
 }

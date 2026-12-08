@@ -9,8 +9,9 @@
 //     minutes later, since the issuer may have changed its list between our read and this one);
 //   - the passport's on-chain price evidence, called again at its block on the public RPC, returns the same bytes;
 //   - the old host (proofofstock.xyz) answers its machine paths itself, with no redirect (MACHINE_PATHS).
-// Any failure exits non-zero and, with STP_ALERT_TELEGRAM_TOKEN and STP_ALERT_TELEGRAM_CHAT set (repository secrets),
-// sends one Telegram message (scripts/lib/alert.mjs).
+// Any failure exits non-zero: a red run, which the host's stp-health reads from GitHub and alerts on. The workflow gives
+// it no secrets (security audit, 08.12); run by hand with STP_ALERT_TELEGRAM_TOKEN and STP_ALERT_TELEGRAM_CHAT set, it
+// also sends one Telegram message (scripts/lib/alert.mjs).
 //
 // Usage: node scripts/canary.mjs [--site=https://proofofstock.com] [--no-retry]
 import { isEntryPoint } from './lib/invoked-directly.mjs'

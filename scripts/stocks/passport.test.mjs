@@ -1,12 +1,12 @@
-// scripts/stocks/passport.test.mjs: the passport CLI reads only the token's own readings in the window and, for a
-// token outside the registry, our newest static name; the census counts resemblances and prints no token.
+// scripts/stocks/passport.test.mjs: the passport CLI gives the site's own passport and nothing of its own (security
+// audit, 08.12); the census counts resemblances and prints no token.
 //
 // Run: node scripts/stocks/passport.test.mjs
 
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { passportFor } from './passport.mjs'
+import { passportFor, siteOrigin } from './passport.mjs'
 import { census } from './impostor-census.mjs'
 import { COINBASE_URL } from '../../evm/core/stocks/registries.mjs'
 
@@ -36,14 +36,17 @@ write('static/token-static-2026-11-08.jsonl', [{ token_address: X, symbol: 'NVDA
 
 console.log('passport')
 {
-  const p = await passportFor({ chain: 'base', address: A, root: tmp, now: NOW, fetchImpl })
-  check('a registry token gets its own readings only', p.in_registry && p.series.readings === 1 && p.latest.premium === 0.02, JSON.stringify(p.series))
-  check('readings older than the window are not read', p.series.premium_all.max === 0.02)
-  const f = await passportFor({ chain: 'base', address: X, root: tmp, tokenDataset: tmp, now: NOW, fetchImpl })
-  check('an impostor gets the newest static name and the strong resemblance', f.in_registry === false && f.identity.name === 'NVIDIA xStock' && f.resembles.kind === 'registry_symbol')
+  const asked = []
+  const site = (status, json) => async (url) => { asked.push(String(url)); return { status, json: async () => json } }
+  const p = await passportFor({ chain: 'base', address: A.toUpperCase().replace('0X', '0x'), hours: 24, origin: 'https://site.test', fetchImpl: site(200, { in_registry: true, address: A }) })
+  check("the passport is the site's own /api/passport answer, asked by the lowercase address", p.in_registry === true && asked[0] === `https://site.test/api/passport?chain=base&address=${A}&hours=24`, asked[0])
+  let msg = null
+  try { await passportFor({ chain: 'base', address: A, origin: 'https://site.test', fetchImpl: site(503, { error: 'no verdict: the issuer list names this address, but the chain does not back it' }) }) } catch (e) { msg = e.message }
+  check('a refusal of the site is an error in its words, never a passport of ours', /^no passport \(503\): no verdict/.test(msg || ''), msg)
   let threw = false
-  try { await passportFor({ chain: 'base', address: 'nvda', root: tmp, now: NOW, fetchImpl }) } catch (_) { threw = true }
-  check('a malformed address is refused', threw)
+  try { await passportFor({ chain: 'base', address: 'nvda', fetchImpl: site(200, {}) }) } catch (_) { threw = true }
+  check('a malformed address is refused before anything is asked', threw && asked.length === 2)
+  check('the site is STP_ORIGIN, else the public one, without a trailing slash', siteOrigin({ STP_ORIGIN: 'http://127.0.0.1:8080/stocks/' }) === 'http://127.0.0.1:8080/stocks' && siteOrigin({}) === 'https://proofofstock.com')
 }
 
 console.log('census')

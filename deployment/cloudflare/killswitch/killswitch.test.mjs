@@ -294,7 +294,7 @@ console.log('both hosts: proofofstock.xyz and proofofstock.com (docs/domain-move
   const ew = await runs(warmed(), await world({ listOrigin: 'https://proofofstock.com.evil.test' }), [T0, T0 + MIN])
   check('...and it trips like any other problem', ew[1].trip !== null)
   // Each host is probed for itself (outside review of #275): nginx passes Host on, so a server could lie on one host only.
-  check('the switch judges each chain on each host: .xyz under the plain chain name, .com under chain@host', unitsOf().map((u) => u.key).join() === ['base', 'robinhood', COM_BASE, COM_RH].join() && unitsOf().every((u) => u.site === (u.key.includes('@') ? COM : SITE)))
+  check('the switch judges each chain on each host: .xyz under the plain chain name, .com under chain@host', unitsOf().map((u) => u.key).join() === ['base', 'robinhood', 'robinhood:ondo', COM_BASE, COM_RH, 'robinhood:ondo@proofofstock.com'].join() && unitsOf().every((u) => u.site === (u.key.includes('@') ? COM : SITE)))
   const FOREIGN_C = B(0xbad)
   const onlyCom = await world({ com: { oursBase: [PROBE_B, B(1), B(2), FOREIGN_C] } })
   const oc = await runs(warmed(), onlyCom, [T0, T0 + MIN])

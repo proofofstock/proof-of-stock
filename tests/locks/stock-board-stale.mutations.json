@@ -14,8 +14,8 @@
     },
     {
       "name": "exact matches are mixed with fuzzy ones",
-      "find": "  const kept = exact.length ? exact : hits\n",
-      "replace": "  const kept = hits\n",
+      "find": "  const kept = exact.length ? exact : found.hits\n",
+      "replace": "  const kept = found.hits\n",
       "expect": "FAIL an exact ticker returns only the exact token"
     },
     {

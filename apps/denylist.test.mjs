@@ -66,7 +66,8 @@ console.log('the route')
   }
   fs.mkdirSync(path.join(roots.base, 'stock-peg'), { recursive: true })
   fs.writeFileSync(path.join(roots.base, 'stock-peg', 'impostors.json'), JSON.stringify({ generated_at: '2026-11-27T06:00:00Z', chain: 'base', counts: {}, items: [{ address: a(4), symbol: 'NVDAc', name: 'x', kind: 'registry_symbol', ticker: 'NVDA', registry_symbol: 'NVDAc', registry_address: LISTED, first_seen_at: '2026-11-26T00:00:00Z' }] }))
-  const mk = () => createStocksWeb({ listLocks: false, roots, fetchImpl, now: () => Date.parse('2026-11-27T12:00:00Z'), log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'at') })
+  // Ondo's list on Robinhood is not served here; apps/co-issuers.test.mjs covers what a co-issuer list does to the flags.
+  const mk = () => createStocksWeb({ listLocks: false, coIssuers: { enabled: false }, roots, fetchImpl, now: () => Date.parse('2026-11-27T12:00:00Z'), log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'at') })
   let app = mk(); let { port } = await app.start(0, '127.0.0.1')
   let r = await fetch(`http://127.0.0.1:${port}/stocks/denylist.json`)
   check('with one chain\'s flags unread, 503 rather than half a list', r.status === 503 && r.headers.get('retry-after') === '60')
@@ -76,9 +77,102 @@ console.log('the route')
   app = mk(); ({ port } = await app.start(0, '127.0.0.1'))
   r = await fetch(`http://127.0.0.1:${port}/stocks/denylist.json`)
   const d = await r.json()
-  check('both chains read: 200, any origin, cached five minutes', r.status === 200 && r.headers.get('access-control-allow-origin') === '*' && r.headers.get('cache-control') === 'public, max-age=300')
+  check('both chains read: 200, any origin, cached a minute as /verify', r.status === 200 && r.headers.get('access-control-allow-origin') === '*' && r.headers.get('cache-control') === 'public, max-age=60')
   check('it lists the open flag with the issuer\'s address from the trusted list', d.entries.length === 1 && d.entries[0].address === a(4) && d.entries[0].imitates.issuer_address === LISTED && d.sources.robinhood.count === 0)
   await app.stop()
+}
+
+console.log('an address the issuer has since listed (outside security report, 08.12)')
+{
+  // The collector flagged NEWc as a look-alike; the issuer then listed that very contract. Until the flag list is
+  // rebuilt, impostors.json still names it. Every list we publish must drop it at once: the issuer's own contract is
+  // never "not the issuer's own stock token", whatever an older file says.
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'denylist-listed-'))
+  const roots = { base: path.join(tmp, 'base'), robinhood: path.join(tmp, 'rh') }
+  const A = '0xb200000000000000000000' + 'cd'.repeat(9)
+  const R = '0x' + 'cc'.repeat(20)
+  let registryUp = true
+  const fetchImpl = async (url) => {
+    const u = String(url), ok = (body) => ({ ok: true, status: 200, json: async () => body })
+    if (!registryUp) return { ok: false, status: 502, json: async () => ({}) }
+    if (u.startsWith(COINBASE_URL)) return ok({ tokens: [
+      { contract_address: LISTED, symbol: 'NVDAc', name: 'NVIDIA', isin: 'US67066G1040', multiplier: '1', nav_price: '180', nav_price_updated_at: '2026-11-27T10:00:00Z', total_supply: '5' },
+      { contract_address: A, symbol: 'NEWc', name: 'Newly Listed', isin: 'US0000000001', multiplier: '1', nav_price: '10', nav_price_updated_at: '2026-11-27T10:00:00Z', total_supply: '5' },
+    ] })
+    if (u.startsWith(ROBINHOOD_ASSETS_URL)) return ok({ assets: [{ tokenSymbol: 'TSLA', tokenName: 'Tesla • Robinhood Token', isin: 'US88160R1014', currentMultiplier: '1', status: 'ASSET_STATUS_ACTIVE', deployments: [{ chainId: 4663, contractAddress: R }] }] })
+    if (u.startsWith(ROBINHOOD_PRICES_URL)) return ok({ quotes: [] })
+    return { ok: false, status: 404, json: async () => ({}) }
+  }
+  const recent = '2026-11-26T00:00:00Z'
+  for (const [c, items] of [['base', [
+    { address: A, symbol: 'NEWc', name: 'Newly Listed', kind: 'registry_name', ticker: 'NEW', registry_symbol: 'NVDAc', registry_address: LISTED, first_seen_at: recent },
+    { address: a(4), symbol: 'NVDAc', name: 'x', kind: 'registry_symbol', ticker: 'NVDA', registry_symbol: 'NVDAc', registry_address: LISTED, first_seen_at: recent },
+  ]], ['robinhood', []]]) {
+    fs.mkdirSync(path.join(roots[c], 'stock-peg'), { recursive: true })
+    fs.writeFileSync(path.join(roots[c], 'stock-peg', 'impostors.json'), JSON.stringify({ generated_at: '2026-11-27T06:00:00Z', chain: c, counts: {}, items }))
+  }
+  let t = Date.parse('2026-11-27T12:00:00Z')
+  const app = createStocksWeb({ listLocks: false, coIssuers: { enabled: false }, roots, fetchImpl, now: () => t, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'at') })
+  const { port } = await app.start(0, '127.0.0.1')
+  const base = `http://127.0.0.1:${port}/stocks`
+  const mcp = async (name, args) => (await (await fetch(`${base}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) })).json()).result
+
+  const p = await (await fetch(`${base}/api/passport?chain=base&address=${A}`)).json()
+  check('the passport says the issuer lists it', p.in_registry === true, JSON.stringify(p).slice(0, 200))
+  const d = await (await fetch(`${base}/denylist.json`)).json()
+  check('the denylist does not name the issuer\'s own contract', Array.isArray(d.entries) && !d.entries.some((e) => e.address === A), JSON.stringify(d.entries?.map((e) => e.address)))
+  check('the denylist still names the open look-alike, and counts only what it names', d.entries?.some((e) => e.address === a(4)) && d.sources?.base?.count === 1)
+  const api = await (await fetch(`${base}/api/impostors?chain=base`)).json()
+  check('/api/impostors does not name the issuer\'s own contract', Array.isArray(api.chains?.base?.items) && !api.chains.base.items.some((i) => i.address === A) && api.chains.base.items.some((i) => i.address === a(4)), JSON.stringify(api).slice(0, 300))
+  const m = await mcp('recent_impostors', { chain: 'base' })
+  check('MCP recent_impostors does not name the issuer\'s own contract', Array.isArray(m?.structuredContent?.items) && !m.structuredContent.items.some((i) => i.address === A) && m.structuredContent.listed_total === 1, JSON.stringify(m).slice(0, 300))
+  const nowHtml = await (await fetch(`${base}/now`)).text()
+  const freshPage = await (await fetch(`${base}/?chain=base&address=${a(4)}`)).text()
+  check("the open look-alike's page head still says it is not the issuer's", /is not the issuer's NVDAc/.test(freshPage), (freshPage.match(/<title>[^<]*<\/title>/) || [''])[0])
+  const ownPage = await (await fetch(`${base}/?chain=base&address=${A}`)).text()
+  check("the issuer's own contract's page head makes no impostor claim", !/is not the issuer's|copies the issuer's naming/.test(ownPage))
+  check('/now is built (its look-alike counts come from the same filtered list)', nowHtml.includes('<'))
+
+  // The issuer list goes stale: no list of ours can be checked against it, so none is published unchecked.
+  registryUp = false
+  t += 6 * 3600e3
+  const stale = await fetch(`${base}/denylist.json`)
+  check('with an issuer list not read lately, the denylist is 503, not an unchecked list', stale.status === 503 && stale.headers.get('retry-after') === '60', String(stale.status))
+  const staleApi = await (await fetch(`${base}/api/impostors?chain=base`)).json()
+  check('with an issuer list not read lately, /api/impostors gives no items for that chain', !staleApi.chains?.base?.items && Boolean(staleApi.chains?.base?.error), JSON.stringify(staleApi).slice(0, 300))
+  const staleMcp = await mcp('recent_impostors', { chain: 'base' })
+  const stalePage = await (await fetch(`${base}/?chain=base&address=${a(4)}`)).text()
+  check("with an issuer list not read lately, a flagged contract's page head makes no impostor claim", !/is not the issuer's|copies the issuer's naming/.test(stalePage), (stalePage.match(/<title>[^<]*<\/title>/) || [''])[0])
+  check('with an issuer list not read lately, MCP recent_impostors gives no list', !staleMcp?.structuredContent?.items, JSON.stringify(staleMcp).slice(0, 300))
+  await app.stop()
+}
+
+console.log('no path reads the flags around publishedImpostors (post-deploy audit, 08.12)')
+{
+  // impostors.json is read directly in exactly these places, none of which publishes a list: the reload's own fallback,
+  // a token's name for resemblance, the passport (only for an address it already found off every list), the status
+  // counts, /verify (whose verdict answers listed first), and publishedImpostors itself. Any other read of it, the
+  // /now counts or the agent test's look-alikes going back to the raw file, say, is a path around the check.
+  const web = fs.readFileSync(new URL('./stocks-web.mjs', import.meta.url), 'utf8')
+  const allowed = [
+    /^ {4}\} catch \(e\) \{ if \(!impostors\.get\(chain\)\?\.items\) impostors\.set\(/,
+    /^ {4}return impostors\.get\(chain\)\?\.asWritten\?\.get\(address\) \|\| \{\}$/,
+    /^ {4}const listed = inRegistry \? null : impostors\.get\(chain\)\?\.byAddress\?\.get\(addr\) \|\| null$/,
+    /^ {6}const r = registries\.get\(c\); const w = windows\[c\]\.get\(\); const imp = impostors\.get\(c\)$/,
+    /^ {4}const imp = impostors\.get\(chain\)$/,
+    /^ {4}const j = impostors\.get\(chain\)$/,
+  ]
+  const reads = web.split('\n').filter((l) => l.includes('impostors.get('))
+  const stray = reads.filter((l) => !allowed.some((re) => re.test(l)))
+  check('impostors.json is read directly only where no list is published', stray.length === 0 && reads.length === allowed.length, stray.map((l) => l.trim().slice(0, 100)).join(' | ') || String(reads.length))
+  check('the denylist, /api/impostors, recent_impostors, /now, the agent test and the page head all read publishedImpostors', [
+    /const pub = Object\.fromEntries\(Object\.keys\(CHAINS\)\.map\(\(c\) => \[c, publishedImpostors\(c\)\]\)\)/,
+    /const \{ j, items, error \} = publishedImpostors\(c\)/,
+    /const \{ j, items: published, error \} = publishedImpostors\(chain\)/,
+    /impostors: Object\.fromEntries\(Object\.keys\(CHAINS\)\.map\(\(c\) => \[c, publishedImpostors\(c\)\.items \|\| null\]\)\)/,
+    /lookalikes\[c\] = \(publishedImpostors\(c\)\.items \|\| \[\]\)/,
+    /impostor = record \? null : publishedImpostors\(c\)\.items\?\.find\(\(i\) => i\.address === a\) \|\| null/,
+  ].every((re) => re.test(web)))
 }
 
 console.log('the kill switch')

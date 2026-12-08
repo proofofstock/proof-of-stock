@@ -27,7 +27,7 @@ import { pathToFileURL } from 'node:url'
 
 export const SITE = 'https://proofofstock.com'
 export const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/
-const TICKER_RE = /^[A-Za-z0-9.\- ]{1,40}$/
+const TICKER_RE = /^[A-Za-z0-9\u0410-\u044F\u0401\u0451.\-$? ]{1,40}$/ // Latin, Cyrillic (a query in Russian), digits
 const SYMBOL_RE = /^[A-Za-z0-9.]{1,16}$/
 export const CHAT_PER_MIN = 6
 export const ALERT_EVERY_MS = 15 * 60e3
@@ -133,7 +133,11 @@ export async function replyFor (text, { api }) {
   const all = (r && Array.isArray(r.matches) ? r.matches : []).filter((x) => x && ADDRESS_RE.test(x.address || '') && CHAIN_ISSUER[x.chain])
   // Base first, as the landing; Robinhood's only when Base has none.
   const m = (all.some((x) => x.chain === 'base') ? all.filter((x) => x.chain === 'base') : all).slice(0, 6)
-  if (!m.length) return 'No issuer-listed token matches that. A token by that name elsewhere is not the issuer\'s.'
+  if (!m.length) {
+    // The nearest issuer-listed tickers by spelling, from the issuers' lists only; the query itself is still not echoed.
+    const near = [...new Set((r && Array.isArray(r.did_you_mean) ? r.did_you_mean : []).map((x) => x && sym(x.symbol)).filter(Boolean))].slice(0, 3)
+    return 'No issuer-listed token matches that.' + (near.length ? ` Did you mean ${near.map((s) => `<b>${esc(s)}</b>`).join(' or ')}? Send the ticker to see it.` : '') + ' A token by that name elsewhere is not the issuer\'s.'
+  }
   const blocks = m.map((x) => {
     const company = companyOf(x.name)
     return [`<b>${esc(sym(x.symbol) || '?')}</b>${company ? `  ·  ${esc(company)}` : ''}`, `${CHAIN_NAME[x.chain]}  ·  ${ISSUER[x.issuer] || CHAIN_ISSUER[x.chain]}`, code(x.address), linksFor(x.chain, x.address)].join('\n')

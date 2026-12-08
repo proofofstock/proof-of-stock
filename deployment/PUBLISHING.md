@@ -51,16 +51,17 @@ the package directory), but it produces a version without provenance, so it is f
 
 `server.json` at the repository root describes the remote server (`https://proofofstock.com/mcp`). Its `version` must match `package.json`, and a test checks this.
 
-The name is on our own domain, `xyz.proofofstock/proof-of-stock` (reverse DNS of proofofstock.xyz, the registry's form), so a reader sees the listing comes from the domain the server runs on (owner, 12.11). The name stays after the move to proofofstock.com (docs/domain-move-tz.md 1.3): proofofstock.xyz is ours for good and keeps serving the proof below, and only the URLs in `server.json` point at the canonical host. The registry proves it over HTTP:
+The name is on our own domain, `com.proofofstock/proof-of-stock` (reverse DNS of proofofstock.com, the registry's form), so a reader sees the listing comes from the domain the server runs on. Until 08.12 it was `xyz.proofofstock/proof-of-stock` (owner, 12.11); the owner moved it to `.com` on 08.12. The old name is kept and marked deprecated with a pointer to the new one (`scripts/mcp-registry-publish.sh --deprecate-xyz`, once); proofofstock.xyz is ours for good and keeps serving the proof. The registry proves the name over HTTP:
 
-- `deployment/mcp-registry-auth` holds one line, `v=MCPv1; k=ed25519; p=<public key>`. The site serves it at `https://proofofstock.xyz/.well-known/mcp-registry-auth` (an exact nginx location, like security.txt).
-- The private half lives only in the public repository's secret `MCP_REGISTRY_KEY`. The owner made the pair on their own machine and put the private half straight into the secret; it is in no file here and no host.
-- `.github/workflows/mcp-registry.yml` (run by hand, public repository only) downloads `mcp-publisher` pinned by the SHA-256 of its release archive (the repository allows only GitHub's own actions), logs in with `login http`, and publishes.
+- `deployment/mcp-registry-auth` holds one line, `v=MCPv1; k=ed25519; p=<public key>`. The site serves it at `https://proofofstock.com/.well-known/mcp-registry-auth` and the same on `proofofstock.xyz` (an exact nginx location, like security.txt).
+- The private half lives only on the owner's own machine, in `~/.config/proofofstock/mcp-registry-key` (mode 600). It is in no file here, no host, no environment file and no repository secret: the public repository holds no Actions secret at all, and a test holds every workflow to that (outside audit, 08.12).
+- `scripts/mcp-registry-publish.sh` (run by hand, by the owner, on Linux or WSL) checks that `server.json` and `package.json` agree, downloads `mcp-publisher` pinned by the SHA-256 of its release archive, reads the key file with `cat` for the one `login http --domain proofofstock.com` call, and publishes. With `--deprecate-xyz` it proves `proofofstock.xyz` instead and marks every version of `xyz.proofofstock/proof-of-stock` deprecated, with a message naming the new name (the registry has no field for a successor; a deprecated entry stays listed, with a warning). That is run once, after the first publish under `com`.
+- The old `MCP_REGISTRY_KEY` Actions secret, if it is still set: `gh secret delete MCP_REGISTRY_KEY -R proofofstock/proof-of-stock`.
 
-To make or replace the key (the owner, in Git Bash, OpenSSL 3), then commit the printed line to `deployment/mcp-registry-auth` and deploy:
+To make or replace the key (the owner, in Git Bash or WSL, OpenSSL 3), then commit the printed line to `deployment/mcp-registry-auth` and deploy:
 
 ```bash
-openssl genpkey -algorithm Ed25519 -out pos-mcp-key.pem && openssl pkey -in pos-mcp-key.pem -noout -text | grep -A3 'priv:' | tail -n +2 | tr -d ' :\n' | gh secret set MCP_REGISTRY_KEY -R proofofstock/proof-of-stock && echo "v=MCPv1; k=ed25519; p=$(openssl pkey -in pos-mcp-key.pem -pubout -outform DER | tail -c 32 | base64)"
+openssl genpkey -algorithm Ed25519 -out pos-mcp-key.pem && openssl pkey -in pos-mcp-key.pem -noout -text | grep -A3 'priv:' | tail -n +2 | tr -d ' :\n' > ~/.config/proofofstock/mcp-registry-key && chmod 600 ~/.config/proofofstock/mcp-registry-key && echo "v=MCPv1; k=ed25519; p=$(openssl pkey -in pos-mcp-key.pem -pubout -outform DER | tail -c 32 | base64)" && rm pos-mcp-key.pem
 ```
 
 Several catalogs (PulseMCP, GitHub's MCP list and others) read from the official registry.
@@ -150,7 +151,7 @@ week. A false alert costs more than a late export: it is the thing that teaches 
 
 ## Each release
 
-Bump `version` in `package.json` and `server.json` together, then run the MCP registry workflow again: `gh workflow run mcp-registry.yml -R proofofstock/proof-of-stock`. Bump the guard's own `version` only when its code changes.
+The protocol, every Monday, is [RELEASING.md](RELEASING.md): `node scripts/release.mjs <x.y.z> --summary "..."` moves `package.json`, `package-lock.json`, `server.json`, the changelog and README's table together, then the deploy, the export, the GitHub release, this registry publish (`scripts/mcp-registry-publish.sh`, by hand) and the guard. The guard takes a new version whenever a file npm ships changes (`packages/proofofstock-guard/shipped.json`, held in CI).
 
 ## Paid passes (x402): turning them on
 
@@ -174,6 +175,28 @@ install -D -m 644 x402.mjs      /opt/stp/host/evm/core/stocks/x402.mjs
 install -D -m 644 x402.test.mjs /opt/stp/host/evm/core/stocks/x402.test.mjs
 sh /opt/stp/current/scripts/deploy.sh --status        # says which host files the running release has
 ```
+
+**Which copy is pinned.** `deployment/host-files.sha256` names the sha256 the module must have for a release built
+from that commit. A copy in `/opt/stp/host` that differs refuses the deploy before anything is switched, and
+`--status` says `DIFFERS FROM ITS PIN` if a running release carries another copy (outside audit, 06.12: the copy in
+the operator's checkout was older than production). Before installing, compare `sha256sum x402.mjs` with the pin; a
+change to the module pins its new sha256 in the same reviewed change that needs it, and that copy is installed on
+the host before the release is shipped. A pinned module not installed at all is not refused (a host rebuilt from
+nothing still serves the free API), and both the deploy log and `--status` say `PINNED BUT NOT INSTALLED`.
+Every file in `/opt/stp/host` needs a pin, the module's tests included: a host file with no pin refuses the deploy,
+because it would land over whatever the release has at that path (outside review, 08.12). The pin guards against a
+mistake on the host, an old copy or a stray file; it is no defence against a host in someone else's hands, who can
+rewrite the release and the script as well.
+
+A rollback to a release that pins the older module is refused while the newer one is in `/opt/stp/host`: install
+the older copy first. It is in the previous release's tree (`releases/<sha>/evm/core/stocks/x402.mjs`), which
+`deploy.sh` keeps among the last few; check its `sha256sum` against that release's own `deployment/host-files.sha256`.
+A release from before 08.12 pins no `x402.test.mjs`: a rollback to one is refused while that file is in
+`/opt/stp/host`, so move it out of the host directory first (it is not needed to run).
+Before rolling the module itself back past 08.12, copy the ledger aside
+(`cp -p /var/lib/stp-x402/ledger.json /var/lib/stp-x402/ledger.json.before-rollback`): a module from before 08.12 reads
+the ledger but writes no reconcile record (`owed`), so its first write drops every payment waiting there. Reconcile
+those from the copy by hand.
 
 Put them there, not into a release: a release is replaced by the next deploy. On 15.11 the module was copied into the
 release tree by hand, and the first deploy after that built a tree without it. Nothing complained, because a host

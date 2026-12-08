@@ -11,8 +11,10 @@ attacking here is the claim itself.
 Nothing of yours. There are no accounts, no sessions, no cookies, no personal data, no custody, no approvals and no
 transaction we can send on your behalf. If this server were taken over completely, nobody's tokens would move.
 
-The project holds two private keys and two other credentials. All live on the host, in root-only files under
-`/etc/pos`, and each reaches exactly one systemd unit through `LoadCredential`; no unit can read `/etc/pos` itself.
+The project holds two private keys and three other credentials. All live on the host, in root-only files under
+`/etc/pos`, and each reaches only the systemd units that use it, through `LoadCredential`; no unit can read `/etc/pos`
+itself. The public repository holds no Actions secret at all, and the MCP registry's signing key (it proves the
+registry name, and moves nothing) lives only on the owner's own machine.
 
 - **The anchor key** (`stp-anchor-mirror`) signs one kind of transaction: to its own address, value zero, carrying
   the day's manifest hash as text.
@@ -32,6 +34,9 @@ The project holds two private keys and two other credentials. All live on the ho
   facilitator in our name; it moves no money of ours or of anyone's.
 - **The Telegram bot token** (`stp-tg-bot`). It lets whoever holds it speak as @ProofofStockBot. The bot holds no
   key, reads only our own API on the loopback, and sends fixed words with every value escaped.
+- **The alert bot token** (`stp-health`, `stp-alert@`). It lets whoever holds it message the owner as the alert bot,
+  which could hide a real alert among false ones; it moves nothing. Until the host has the credential file, it is read
+  from `/etc/pos/alert.env` as before (deployment/ALERTS.md).
 
 The settlement key and the facilitator key sit in `stp-web` for as long as it runs, which is the process that faces
 the internet: the "thirty seconds a day" below is the anchor key's exposure, not theirs. What keeps that acceptable is
@@ -72,6 +77,15 @@ a list: if it cannot be read, the answer says it cannot verify, and never "not l
 answered for 15 minutes counts as unreadable on every route (the passport, search, the list, the page, the board),
 not only on `/verify`; and an answer that is empty, or that lost more than half the list in one read, is treated as a
 failed read rather than as a mass delisting.
+
+The same rule holds the other way, for a look-alike. The flag list is built on its own clock and knows one issuer per
+chain, so it can name a contract the issuer listed since, or a token another issuer lists on that chain (Ondo on
+Robinhood Chain). Every look-alike answer (the denylist, `/api/impostors`, `recent_impostors`, the counts on /now,
+the agent test, a page's title and link preview) is therefore checked, when it is given, against the chain's fresh
+issuer list and every co-issuer list on it, and an address any of them names is dropped. When one of those lists is
+not fresh, nothing can be checked: no look-alike list is given for that chain (the denylist answers 503), `/verify`
+makes no impostor claim for an address it could name, and a page's title says nothing of one. "Unknown", never
+"not the issuer's".
 
 **The chains' RPC endpoints, which those same issuers run.** `mainnet.base.org` is Coinbase's and
 `rpc.mainnet.chain.robinhood.com` is Robinhood's: the two companies this service checks. So an answer from them is
@@ -216,6 +230,8 @@ since anyone can read them from `tools/list` on the open endpoint. What it finds
 
 ## Telling us
 
-hello@proofofstock.com, or a private advisory on the repository. A critical finding (a false "listed", a pass without
-its payment, somebody's text in a sentence of ours) earns 100 USD in USDC on Base; the terms are in `SECURITY.md`. If
+hello@proofofstock.com, or a private advisory on the repository. From 8 December 2026 money
+rewards are paused while the product changes fast; reports are still welcome, answered, and credited publicly with
+your consent, and reports received before the pause are paid under the table in force when they arrived. The terms
+are in `SECURITY.md`. If
 you find a claim this service makes that is not true, that is the finding we want most.

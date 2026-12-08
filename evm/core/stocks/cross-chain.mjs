@@ -18,25 +18,133 @@ const tickerish = (r) => (r.issuer === 'coinbase' && typeof r.symbol === 'string
 const low = (v) => (typeof v === 'string' ? v.toLowerCase() : '')
 const companyOf = (r) => low(r.name).replace(/\s+robinhood token$/, '')
 
+// Letters and digits only: "Space X", "space-x" and "SpaceX" are one key, "Home Depot" meets "The Home Depot, Inc.".
+const squash = (s) => low(s).replace(/[^a-z0-9]+/g, '')
+const squashedCompany = (r) => squash(companyOf(r).replace(/^the\s+/, ''))
+
+/**
+ * Words that say what the reader wants to do, not which company: "buy space x", "TSLA price", "is NVDA real",
+ * and the same words in Russian. They are dropped from a query only when the query as typed finds no exact ticker or ISIN (findAcross),
+ * so a ticker that is one of these words ("REAL") is still found when it is asked alone.
+ */
+export const INTENT_WORDS = Object.freeze(new Set([
+  'buy', 'buying', 'sell', 'selling', 'price', 'prices', 'quote', 'check', 'token', 'tokens', 'tokenized', 'stock', 'stocks',
+  'share', 'shares', 'of', 'the', 'a', 'an', 'is', 'are', 'real', 'how', 'much', 'for', 'on', 'what', 'whats', "what's",
+  // Russian: buy (two forms), sell, price (two forms), costs, how much, share (three forms), token (two), check (two).
+  '\u043A\u0443\u043F\u0438\u0442\u044C', '\u043A\u0443\u043F\u043B\u044E', '\u043F\u0440\u043E\u0434\u0430\u0442\u044C', '\u0446\u0435\u043D\u0430', '\u0446\u0435\u043D\u0443', '\u0441\u0442\u043E\u0438\u0442', '\u0441\u043A\u043E\u043B\u044C\u043A\u043E', '\u0430\u043A\u0446\u0438\u044F', '\u0430\u043A\u0446\u0438\u0438', '\u0430\u043A\u0446\u0438\u044E', '\u0442\u043E\u043A\u0435\u043D', '\u0442\u043E\u043A\u0435\u043D\u044B', '\u043F\u0440\u043E\u0432\u0435\u0440\u0438\u0442\u044C', '\u043F\u0440\u043E\u0432\u0435\u0440\u043A\u0430',
+]))
+
+/**
+ * The query without its intent words, a cashtag's "$" or closing punctuation; null when that changes nothing, and ''
+ * when nothing is left ("buy", "of"): such a query is answered as typed and is never a ticker to suggest.
+ */
+export function cleanQuery (q) {
+  const words = String(q || '').toLowerCase().replace(/[?!,;:]+/g, ' ').split(/\s+/).map((w) => w.replace(/^\$/, '').replace(/\.+$/, '')).filter(Boolean)
+  const out = words.filter((w) => !INTENT_WORDS.has(w)).join(' ')
+  return out === String(q || '').trim().toLowerCase() ? null : out
+}
+
+/**
+ * Brands that are not a word of the issuer's company name, and the bare tickers they name: our own fixed table, read
+ * off the names on both issuer lists, never a token's own name or symbol. A brand finds only records already on an
+ * issuer's list, by their ticker, and only as a name-like match (`match_quality: 'brand'`, never `exact`): it can lead to
+ * the issuer's token or to nothing, never to another contract, and simulate_buy never quotes from it.
+ * Keys are squashed (letters and digits only), so "Space X" and "spacex" are one brand.
+ */
+export const BRANDS = Object.freeze({
+  spacex: ['SPCX'], starlink: ['SPCX'],
+  google: ['GOOGL'], youtube: ['GOOGL'], goog: ['GOOGL'],
+  facebook: ['META'], instagram: ['META'], whatsapp: ['META'], fb: ['META'],
+  brkb: ['BRK.B'],
+  tsmc: ['TSM'],
+  coke: ['KO'],
+  square: ['XYZ'], cashapp: ['XYZ'],
+  microstrategy: ['MSTR'],
+  raytheon: ['RTX'],
+  geaerospace: ['GE'],
+  amex: ['AXP'],
+  bofa: ['BAC'],
+  venmo: ['PYPL'],
+  snapchat: ['SNAP'],
+  truthsocial: ['DJT'],
+  temu: ['PDD'], pinduoduo: ['PDD'],
+  shopee: ['SE'],
+  nubank: ['NU'],
+  moomoo: ['FUTU'],
+  budweiser: ['BUD'],
+  kfc: ['YUM'], tacobell: ['YUM'], pizzahut: ['YUM'],
+})
+
 /**
  * How a record matches a query, or null:
  *   exact  , the symbol, the bare ticker (NVDAc → NVDA) or the ISIN equals the query;
- *   name   , a word of the company name starts with the query (3+ characters), or the name equals it;
+ *   brand  , the query is a brand of BRANDS that names this record's bare ticker;
+ *   name   , a word of the company name starts with the query (3+ characters), the name equals it, or, spaces and
+ *            punctuation aside, the name starts with it (4+ characters: "home depot", "coca cola");
  *   prefix , the symbol or bare ticker starts with the query.
  * A query inside a word matches nothing: "SPY" is not Krispy Kreme and "HOOD" is not every "… Robinhood Token".
  */
 export function matchQuality (r, q) {
   if ([r.symbol, tickerish(r), r.isin].some((v) => low(v) === q)) return 'exact'
+  const brand = Object.hasOwn(BRANDS, squash(q)) ? BRANDS[squash(q)] : null
+  if (brand && brand.some((t) => low(t) === low(tickerish(r)))) return 'brand'
   const company = companyOf(r)
   if (company === q || (q.length >= 3 && company.split(/[^a-z0-9]+/).some((w) => w.startsWith(q)))) return 'name'
+  if (squash(q).length >= 4 && squashedCompany(r).startsWith(squash(q))) return 'name'
   if ([r.symbol, tickerish(r)].some((v) => low(v).startsWith(q))) return 'prefix'
   return null
 }
 
+// Edit distance with a swap of two neighbours counted once ("nvdia" is one step from "nvidia").
+function distance (a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)])
+  for (let j = 1; j <= b.length; j++) d[0][j] = j
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1)
+    }
+  }
+  return d[a.length][b.length]
+}
+
+/**
+ * When nothing matches: the issuer-listed tokens closest to the query, by ticker, a word of the company name, the
+ * squashed name or a brand of BRANDS, one typo for a short query and two for a longer one. Only records of the
+ * issuers' lists, never anything else: a suggestion is a ticker to search again, not a match.
+ */
+export function didYouMean (byChain, q, limit = 3) {
+  const s = squash(q)
+  if (s.length < 3) return []
+  const max = s.length <= 4 ? 1 : 2
+  const brandTickers = Object.entries(BRANDS).filter(([k]) => distance(s, k) <= max).map(([k, t]) => [distance(s, k), t])
+  const scored = []
+  for (const [chain, { records }] of Object.entries(byChain)) {
+    for (const r of records || []) {
+      // A ticker or a brand is nearer than a word of a name at the same distance: "spacx" is SPCX, not "Space" Station.
+      const ticker = Math.min(...[low(r.symbol), low(tickerish(r))].filter(Boolean).map((k) => distance(s, k)), ...brandTickers.filter(([, ts]) => ts.some((t) => low(t) === low(tickerish(r)))).map(([d]) => d))
+      const name = Math.min(...[squashedCompany(r), ...companyOf(r).split(/[^a-z0-9]+/).filter((w) => w.length >= 4)].filter(Boolean).map((k) => distance(s, k)))
+      const best = Math.min(ticker, name)
+      if (best <= max) scored.push({ d: best * 2 + (ticker <= name ? 0 : 1), chain, r })
+    }
+  }
+  if (!scored.length) return []
+  const top = Math.min(...scored.map((x) => x.d))
+  return scored.filter((x) => x.d === top)
+    .sort((a, b) => a.chain.localeCompare(b.chain) || String(a.r.symbol).localeCompare(String(b.r.symbol)))
+    .slice(0, limit)
+    .map(({ chain, r }) => ({ chain, issuer: r.issuer, symbol: r.symbol, name: r.name ?? null, address: r.address }))
+}
+
 /**
  * Registry records matching a query, across the given chains. When anything matches EXACTLY (ticker or ISIN), only the
- * exact matches are returned: a ticker query must never come back as another company's token. Otherwise name and prefix
- * matches, each labelled with its `match_quality`; nothing found is an empty list with the reason.
+ * exact matches are returned: a ticker query must never come back as another company's token. Otherwise brand, name and
+ * prefix matches, each labelled with its `match_quality`; nothing found is an empty list with the reason and, when an
+ * issuer-listed token is one typo away, `did_you_mean`.
+ *
+ * The query as typed is searched first. Only when it finds nothing at all are its intent words dropped
+ * ("buy space x" → "space x", cleanQuery) and the rest searched, and the answer says so in `query_cleaned`. Every match is a record of an issuer's
+ * list, whatever the words: nothing here can lead to a contract the issuers do not list.
  */
 export function findAcross (byChain, query, limit = 25) {
   const q = String(query || '').trim().toLowerCase()
@@ -48,26 +156,45 @@ export function findAcross (byChain, query, limit = 25) {
     }
     return out
   }
-  let hits = scan(q)
-  let exact = hits.filter((h) => h.quality === 'exact')
-  // Coinbase's naming carried to another chain: "TSLAc" asked on Robinhood, whose token is TSLA. When nothing equals
-  // the query and it ends in Coinbase's suffix, the bare ticker is tried, exact matches only, and the answer says so.
-  // Only the suffix of an issuer we read is stripped; another issuer's (xStocks' "TSLAx") would claim a token it is not.
-  let normalized = null
-  if (!exact.length && /^[a-z0-9.]{1,10}c$/.test(q)) {
-    const bare = scan(q.slice(0, -1)).filter((h) => h.quality === 'exact')
-    if (bare.length) { hits = bare; exact = bare; normalized = q.slice(0, -1) }
+  const search = (qq) => {
+    let hits = scan(qq)
+    let exact = hits.filter((h) => h.quality === 'exact')
+    // Coinbase's naming carried to another chain: "TSLAc" asked on Robinhood, whose token is TSLA. When nothing equals
+    // the query and it ends in Coinbase's suffix, the bare ticker is tried, exact matches only, and the answer says so.
+    // Only the suffix of an issuer we read is stripped; another issuer's (xStocks' "TSLAx") would claim a token it is not.
+    let normalized = null
+    if (!exact.length && /^[a-z0-9.]{1,10}c$/.test(qq)) {
+      const bare = scan(qq.slice(0, -1)).filter((h) => h.quality === 'exact')
+      if (bare.length) { hits = bare; exact = bare; normalized = qq.slice(0, -1) }
+    }
+    return { hits, exact, normalized }
   }
-  const kept = exact.length ? exact : hits
-  const rank = { exact: 0, name: 1, prefix: 2 }
+  let found = search(q)
+  const cleaned = found.exact.length ? null : cleanQuery(q)
+  let usedCleaned = null
+  if (cleaned) {
+    const again = search(cleaned)
+    // Only when the query as typed found nothing: a phrase that names one company ("real good" is Real Good Food) must
+    // not collapse into the bare ticker of another (GOOD) once a word of intent is dropped (outside review).
+    if (!found.hits.length && again.hits.length) { found = again; usedCleaned = cleaned }
+  }
+  const { exact, normalized } = found
+  const kept = exact.length ? exact : found.hits
+  const rank = { exact: 0, brand: 1, name: 2, prefix: 3 }
   kept.sort((a, b) => rank[a.quality] - rank[b.quality] || a.chain.localeCompare(b.chain) || String(a.r.symbol).localeCompare(String(b.r.symbol)))
+  const brand = !exact.length && kept.some((h) => h.quality === 'brand')
+  const suggest = kept.length || cleaned === '' ? [] : didYouMean(byChain, cleaned || q)
   return {
     match: exact.length ? 'exact' : kept.length ? 'fuzzy' : 'none',
+    ...(usedCleaned ? { query_cleaned: usedCleaned } : {}),
     ...(normalized ? { query_normalized: normalized.toUpperCase() } : {}),
-    reason: normalized ? `"${String(query).trim()}" is Coinbase's naming; no token here is called that, so the ticker ${normalized.toUpperCase()} was matched instead`
-      : exact.length ? null : kept.length ? 'no ticker or ISIN equals the query; these match by company name or ticker prefix' : 'no issuer-listed token matches by ticker, ISIN or company name',
+    reason: normalized ? `"${usedCleaned || String(query).trim()}" is Coinbase's naming; no token here is called that, so the ticker ${normalized.toUpperCase()} was matched instead`
+      : exact.length ? (usedCleaned ? 'matched the query without its words of intent (query_cleaned)' : null)
+        : kept.length ? (brand ? 'no ticker or ISIN equals the query; it is a brand of the company below (our own table of brands), or matches by company name or ticker prefix' : 'no ticker or ISIN equals the query; these match by company name or ticker prefix')
+          : 'no issuer-listed token matches by ticker, ISIN or company name',
     matches: kept.slice(0, limit).map(({ chain, r, quality }) => ({ chain, issuer: r.issuer, symbol: r.symbol, name: r.name ?? null, address: r.address, isin: r.isin, match_quality: quality, has_reference_price: r.reference?.price_usd > 0, minted: mintedOf(r) })),
     more: Math.max(0, kept.length - limit),
+    ...(suggest.length ? { did_you_mean: suggest } : {}),
   }
 }
 

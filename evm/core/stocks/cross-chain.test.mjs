@@ -4,7 +4,8 @@
 //
 // Run: node evm/core/stocks/cross-chain.test.mjs
 
-import { findAcross, sameStockElsewhere, overview, matrix, isinsOfTicker } from './cross-chain.mjs'
+import { findAcross, sameStockElsewhere, overview, matrix, isinsOfTicker, cleanQuery, didYouMean, BRANDS } from './cross-chain.mjs'
+import { resolveTicker } from './simulate.mjs'
 import { buildPassport, PUBLIC_WINDOW_H } from './passport.mjs'
 import { readingsOf } from './readings-window.mjs'
 
@@ -58,6 +59,70 @@ console.log('search across chains')
   check('another issuer\'s suffix is not stripped (TSLAx is not ours)', findAcross(rhOnly, 'TSLAx').match === 'none')
   check('stripping only promotes exact tickers, never fuzzy names', findAcross({ robinhood: { records: [rec('robinhood', 'TSLAQ', 'Something', 'XX1', a(6))] } }, 'TSLAc').match === 'none')
   check('the limit is honoured and the rest counted', (() => { const x = findAcross(byChain, 'n', 2); return x.matches.length === 2 && x.more > 0 })())
+}
+
+console.log('ordinary queries: words of intent, brands, did you mean')
+{
+  // Live 07.12: "buy space x" and "buy spacex" on the main page answered "No issuer stock token matches", though
+  // SPCXc (Space Exploration Technologies Corp.) is listed on Base and SPCX on Robinhood Chain.
+  const SX = 'US0000SPACEX'
+  const lists = {
+    base: { records: [
+      rec('coinbase', 'SPCXc', 'Space Exploration Technologies Corp.', SX, a(1)), rec('coinbase', 'GOOGLc', 'Alphabet Inc. Class A', 'US02079K3059', a(2)),
+      rec('coinbase', 'METAc', 'Meta Platforms, Inc.', 'US30303M1027', a(3)), rec('coinbase', 'TSLAc', 'Tesla, Inc.', 'US88160R1014', a(4)),
+      rec('coinbase', 'REALc', 'The RealReal, Inc.', 'US88339P1012', a(5)), rec('coinbase', 'HDc', 'The Home Depot, Inc.', 'US4370761029', a(6)),
+      rec('coinbase', 'GEMIc', 'Gemini Space Station, Inc.', 'US0000GEMINI', a(7)), rec('coinbase', 'BUDc', 'Anheuser-Busch InBev SA/NV', 'US03524A1088', a(8)),
+    ] },
+    robinhood: { records: [rec('robinhood', 'SPCX', 'Space Exploration Technologies Corp. • Robinhood Token', SX, a(9)), rec('robinhood', 'TSLA', 'Tesla, Inc. • Robinhood Token', 'US88160R1014', a(5))] },
+  }
+  const base = { base: lists.base }, rh = { robinhood: lists.robinhood }
+  const syms = (r) => r.matches.map((m) => m.symbol).join(',')
+
+  // 1. Words of intent.
+  check('cleanQuery drops the words of intent, a cashtag\'s $ and closing punctuation', cleanQuery('Buy space x') === 'space x' && cleanQuery('how much is $TSLA?') === 'tsla' && cleanQuery('\u043A\u0443\u043F\u0438\u0442\u044C \u0430\u043A\u0446\u0438\u0438 spacex') === 'spacex' && cleanQuery('tsla') === null)
+  check('...and leaves nothing of a query that is only such words', cleanQuery('buy') === '' && cleanQuery('price of the') === '')
+  const tp = findAcross(base, 'TSLA price')
+  check('"TSLA price" finds TSLAc exactly and says what was searched', tp.match === 'exact' && syms(tp) === 'TSLAc' && tp.query_cleaned === 'tsla' && /query_cleaned/.test(tp.reason), JSON.stringify(tp))
+  check('"is tesla real" and "how much is $TSLA" find Tesla', syms(findAcross(base, 'is tesla real')) === 'TSLAc' && findAcross(base, 'how much is $TSLA').match === 'exact')
+  check('Russian words of intent are dropped too ("\u043A\u0443\u043F\u0438\u0442\u044C TSLA", "\u0446\u0435\u043D\u0430 TSLA")', findAcross(base, '\u043A\u0443\u043F\u0438\u0442\u044C TSLA').match === 'exact' && syms(findAcross(base, '\u0446\u0435\u043D\u0430 TSLA')) === 'TSLAc')
+  const of = findAcross(base, 'of'), buy = findAcross(base, 'buy')
+  check('"of" never becomes a ticker, nor anything a typo away: a query of intent words alone is answered as typed', of.match === 'none' && of.matches.length === 0 && !of.did_you_mean && !('query_cleaned' in of), JSON.stringify(of))
+  check('..."buy" is not BUDc either', buy.match === 'none' && !buy.did_you_mean, JSON.stringify(buy))
+  check('a ticker that is a word of intent is still found alone (REAL), as typed', findAcross(base, 'REAL').match === 'exact' && syms(findAcross(base, 'REAL')) === 'REALc' && !('query_cleaned' in findAcross(base, 'REAL')))
+  const rg = { base: { records: [rec('coinbase', 'RGFc', 'The Real Good Food Company, Inc.', 'US75601G1094', a(1)), rec('coinbase', 'GOODc', 'Gladstone Commercial Corporation', 'US3765361080', a(2))] } }
+  const realGood = findAcross(rg, 'real good')
+  check('a phrase that names a company as typed is never cleaned into another company\'s ticker ("real good" is not GOOD)', realGood.match === 'fuzzy' && syms(realGood) === 'RGFc' && !('query_cleaned' in realGood), JSON.stringify(realGood))
+  check('a query that matches exactly as typed is never cleaned', !('query_cleaned' in findAcross(base, 'tsla')) && findAcross(base, 'tsla').reason === null)
+
+  // 2. Brands.
+  for (const q of ['buy space x', 'buy spacex', 'spacex', 'Space X', 'SPACE-X', '\u043A\u0443\u043F\u0438\u0442\u044C spacex']) {
+    const r = findAcross(base, q)
+    check(`"${q}" finds SPCXc on Base, as a brand, never exact`, r.match === 'fuzzy' && syms(r) === 'SPCXc' && r.matches[0].match_quality === 'brand', JSON.stringify(r))
+  }
+  check('Google is Alphabet (GOOGLc), Facebook and Instagram are Meta (METAc)', syms(findAcross(base, 'google')) === 'GOOGLc' && syms(findAcross(base, 'Facebook')) === 'METAc' && syms(findAcross(base, 'buy instagram stock')) === 'METAc')
+  check('a brand whose ticker the issuer does not list finds nothing: the table never makes a match by itself', findAcross({ base: { records: lists.base.records.filter((r) => r.symbol !== 'SPCXc') } }, 'spacex').matches.length === 0)
+  check('a record named like the brand but with another ticker is not a brand match', findAcross({ base: { records: [rec('coinbase', 'XXc', 'Rocket Holdings', 'XX0', a(1))] } }, 'spacex').matches.every((m) => m.match_quality !== 'brand'))
+  check('every brand names tickers only, written as the issuers write them, never a contract', Object.values(BRANDS).every((ts) => Array.isArray(ts) && ts.length && ts.every((t) => /^[A-Z][A-Z0-9.]{0,9}$/.test(t))))
+  check('a company name without its spaces or with them matches by name ("home depot", "homedepot")', syms(findAcross(base, 'home depot')) === 'HDc' && syms(findAcross(base, 'homedepot')) === 'HDc' && findAcross(base, 'home depot').matches[0].match_quality === 'name')
+
+  // 3. Did you mean.
+  const typo = findAcross(base, 'spacx')
+  check('"spacx": no match, and did you mean SPCXc, a ticker before a word of another name ("Space" Station)', typo.match === 'none' && typo.matches.length === 0 && typo.did_you_mean?.map((m) => m.symbol).join(',') === 'SPCXc' && typo.did_you_mean[0].address === a(1), JSON.stringify(typo))
+  check('"teslaa" suggests Tesla; "buy spacx" the same as "spacx"', findAcross(base, 'teslaa').did_you_mean?.[0]?.symbol === 'TSLAc' && findAcross(base, 'buy spacx').did_you_mean?.[0]?.symbol === 'SPCXc')
+  check('nothing near is no suggestion at all', !('did_you_mean' in findAcross(base, 'qqqqqqq')) && didYouMean(base, 'zz').length === 0)
+  check('a match is never also a suggestion', !('did_you_mean' in findAcross(base, 'spacex')))
+  check('suggestions come from the issuers\' lists only: each is a listed record\'s own symbol and address', didYouMean(lists, 'spacx').every((m) => [...lists.base.records, ...lists.robinhood.records].some((r) => r.address === m.address && r.symbol === m.symbol)))
+
+  // 4. Robinhood Chain, and both chains (what /api/find answers without a chain).
+  check('Robinhood Chain: "buy space x" finds SPCX, "spacx" suggests it', syms(findAcross(rh, 'buy space x')) === 'SPCX' && findAcross(rh, 'spacx').did_you_mean?.[0]?.symbol === 'SPCX')
+  const all = findAcross(lists, 'buy spacex')
+  check('both chains: "buy spacex" finds SPCXc on Base and SPCX on Robinhood Chain', all.matches.map((m) => m.chain + ':' + m.symbol).join(',') === 'base:SPCXc,robinhood:SPCX', JSON.stringify(all))
+  check('both chains: "spacx" suggests both', didYouMean(lists, 'spacx').map((m) => m.chain + ':' + m.symbol).join(',') === 'base:SPCXc,robinhood:SPCX')
+  check('both chains: "TSLA price" is exact on both', findAcross(lists, 'TSLA price').matches.map((m) => m.symbol).join(',') === 'TSLAc,TSLA')
+
+  // simulate_buy quotes only an exact match: a brand or a suggestion is never a ticker it quotes.
+  check('simulate_buy: a brand is ticker_not_exact, with the issuer\'s token as the candidate', resolveTicker(findAcross(base, 'spacex'), 'base').refusal === 'ticker_not_exact' && resolveTicker(findAcross(base, 'spacex'), 'base').candidates[0]?.symbol === 'SPCXc')
+  check('simulate_buy: a typo is ticker_not_exact with no candidate', resolveTicker(findAcross(base, 'spacx'), 'base').refusal === 'ticker_not_exact' && resolveTicker(findAcross(base, 'spacx'), 'base').candidates.length === 0)
 }
 
 console.log('the same share elsewhere')

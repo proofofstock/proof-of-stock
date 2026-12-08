@@ -1,8 +1,9 @@
 # The outside check (scripts/canary.mjs): proofofstock.com asked known questions from GitHub's runners every 30
 # minutes, its list hashes and price evidence checked independently. It runs only in the public repository, where
 # hosted runners are free; in the private one the job is skipped and costs nothing.
-# Secrets (repository settings of proofofstock/proof-of-stock, set by the owner): STP_ALERT_TELEGRAM_TOKEN and
-# STP_ALERT_TELEGRAM_CHAT. Without them a failure shows as a red run only.
+# No secrets: the public repository holds none (owner's rule; security audit, 08.12). A failure is a red run, and the
+# host's stp-health reads the runs from GitHub's public API and alerts on failures and on a schedule gone quiet
+# (scripts/stocks/health-check.mjs canaryChecks).
 name: Canary
 on:
   schedule:
@@ -29,6 +30,3 @@ jobs:
         with:
           node-version: 22
       - run: node scripts/canary.mjs
-        env:
-          STP_ALERT_TELEGRAM_TOKEN: ${{ secrets.STP_ALERT_TELEGRAM_TOKEN }}
-          STP_ALERT_TELEGRAM_CHAT: ${{ secrets.STP_ALERT_TELEGRAM_CHAT }}

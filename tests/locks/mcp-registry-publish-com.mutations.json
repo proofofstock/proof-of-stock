@@ -1,0 +1,28 @@
+{
+  "_finding": "Owner, 08.12: the registry name moves to com.proofofstock. The owner's publish script proves proofofstock.com when it publishes, and only its --deprecate-xyz mode proves proofofstock.xyz, to mark every version of the old name deprecated with a message naming the new one.",
+  "target": "scripts/mcp-registry-publish.sh",
+  "runner": [
+    "node",
+    "apps/domain-move.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "publishing still proves the old domain",
+      "find": "  ./mcp-publisher login http --domain proofofstock.com --private-key \"$key\"\n",
+      "replace": "  ./mcp-publisher login http --domain proofofstock.xyz --private-key \"$key\"\n",
+      "expect": "FAIL the registry publishes under .com, proved on .com"
+    },
+    {
+      "name": "the deprecation leaves the newer versions of the old name",
+      "find": "--status deprecated --all-versions --yes",
+      "replace": "--status deprecated --yes",
+      "expect": "FAIL ...and the --deprecate-xyz mode, by hand only, proves .xyz and deprecates every version of the old name with a pointer to the new"
+    },
+    {
+      "name": "the deprecation says nothing of where the server went",
+      "find": "--message \"Moved to $server_name, the same server at https://proofofstock.com/mcp.\" ",
+      "replace": "--message \"Deprecated.\" ",
+      "expect": "FAIL ...and the --deprecate-xyz mode, by hand only, proves .xyz and deprecates every version of the old name with a pointer to the new"
+    }
+  ]
+}

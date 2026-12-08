@@ -158,8 +158,19 @@ console.log('when Ondo\'s list cannot be read')
   await app.refreshAll(); await app.coRefresh()
   const v = await get(`/verify?chain=robinhood&address=${ONDO}`)
   check('not listed against Robinhood\'s list alone, never 503, and Ondo\'s list is named as unavailable', v.status === 200 && v.body.listed === false && v.body.registries_checked.join(',') === 'robinhood:robinhood' && v.body.co_registries_unavailable[0] === 'ondo:robinhood')
-  const d = (await get('/denylist.json')).body
-  check('...and with no fresh Ondo list the collector\'s flag is published again (nothing hides it)', (d.entries || []).some((e) => e.address === ONDO))
+  check('...and no "impostor" claim: Ondo\'s list, not read lately, could name it (post-deploy audit, 08.12)', v.body.impostor === null && (await get(`/verify?chain=robinhood&address=${COPY}`)).body.impostor === null)
+  // A flag list checked against a co-issuer list that is not fresh is not checked: none is published (it used to be,
+  // and Ondo's own tokens went out as look-alikes).
+  const d = await get('/denylist.json')
+  check('...and the denylist is 503, never the flags unchecked against Ondo\'s list', d.status === 503 && !JSON.stringify(d.body).includes(ONDO), String(d.status))
+  const api = (await get('/api/impostors?chain=robinhood')).body
+  check('...and /api/impostors gives no Robinhood list', !api.chains?.robinhood?.items && Boolean(api.chains?.robinhood?.error), JSON.stringify(api).slice(0, 200))
+  const mr = await (await fetch(`http://127.0.0.1:${port}/stocks/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'recent_impostors', arguments: { chain: 'robinhood' } } }) })).json()
+  check('...and MCP recent_impostors gives no Robinhood list', !mr.result?.structuredContent?.items, JSON.stringify(mr).slice(0, 200))
+  const page = (await get(`/?chain=robinhood&address=${ONDO}`)).body
+  check('...and Ondo\'s token\'s page head says nothing of an impostor', !/is not the issuer's|copies the issuer's naming/.test(page), (page.match(/<title>[^<]*<\/title>/) || [''])[0])
+  const nowPg = (await get('/now')).body
+  check('...and /now is built without the unchecked Robinhood flags', typeof nowPg === 'string' && nowPg.length > 0)
   csvStatus = 200
   clock += CO_LIST_EVERY_MS
   await app.refreshAll(); await app.coRefresh()

@@ -11,26 +11,26 @@
 //
 // Connect from a client on another machine:  ssh <host> "cd <release> && node scripts/stocks/passport-mcp.mjs"
 //
+// ⚠ IT DECIDES NOTHING ITSELF (security audit, 08.12). It used to read the issuer's list raw and build a passport from
+//   it, past the list locks (the pinned prefix, the factory), the refusal of an empty or shrunk list and the co-issuer
+//   lists: an address with no issuer prefix came back in_registry true. Every tool call is now sent to the site's own MCP
+//   server (apps/stocks-mcp-http.mjs, the same three tools and schemas), so the stdio answer is the HTTP answer.
+//   STP_ORIGIN names the site (default https://proofofstock.com; on the host, the local one).
+//
 // ⚠ EVERY ANSWER IS FACTS WITH THEIR TIME AND SOURCE, never advice. The passport carries not_trading_signal: true, and the
 // tool descriptions say so, so a model calling them is told the same thing a person reading them is.
 
 import fs from 'node:fs'
 import readline from 'node:readline'
-import path from 'node:path'
 import { isEntryPoint } from '../lib/invoked-directly.mjs'
-import { passportFor } from './passport.mjs'
 import { CHAINS } from './stock-peg.mjs'
-import { dataRoot, tokenDataset } from './data-roots.mjs'
 import { invalid } from '../lib/mcp-args.mjs'
-import { mintedOf } from '../../evm/core/stocks/registries.mjs'
+import { siteOrigin } from './passport.mjs'
 
 export const PROTOCOL_VERSION = '2025-06-18'
 // The versions it can speak, newest first: a client asking for one of them gets it (apps/stocks-mcp-http.mjs does the same).
 export const SUPPORTED_VERSIONS = Object.freeze(['2025-06-18', '2025-03-26', '2024-11-05'])
 const SERVER_INFO = Object.freeze({ name: 'proof-of-stock-stdio', version: JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version })
-// Our data roots and the token datasets (read only, for a stranger's symbol and name): scripts/stocks/data-roots.mjs.
-const DEFAULT_ROOT = Object.freeze(Object.fromEntries(Object.keys(CHAINS).map((c) => [c, dataRoot(c)])))
-const DEFAULT_TOKEN_DATASET = Object.freeze(Object.fromEntries(Object.keys(CHAINS).map((c) => [c, tokenDataset(c)])))
 const CHAIN_ENUM = Object.keys(CHAINS)
 // One canonical disclaimer (docs/legal.md, served at /docs/legal.md); the tools point at it instead of repeating it.
 const NOTICE = 'Facts with their time and source, not advice: https://proofofstock.com/docs/legal.md'
@@ -41,7 +41,7 @@ const READ_ONLY = Object.freeze({ readOnlyHint: true, destructiveHint: false, id
 export const TOOLS = Object.freeze([
   {
     name: 'find_stock_token',
-    description: 'Find issuer-listed tokenized stocks on a chain by ticker, company name or ISIN. Returns the official contract addresses. Use it when you have a name and need the address; to check an address you already hold, use stock_passport instead, and for the whole registry list_stock_tokens. An empty result says only that the issuer lists no such token, nothing about impostors. ' + CHAIN_HINT + ' ' + NOTICE,
+    description: 'Find issuer-listed tokenized stocks on a chain by ticker, company name or ISIN. Returns the official contract addresses. Use it when you have a name and need the address; to check an address you already hold, use stock_passport instead, and for the whole registry list_stock_tokens. A brand that is not the company\'s legal name (Google, SpaceX) finds the issuer\'s token as match_quality brand, never exact; words such as buy or price are dropped when the query as typed finds no exact ticker; with nothing found, did_you_mean names the nearest issuer-listed tokens to search again. An empty result says only that the issuer lists no such token, nothing about impostors. ' + CHAIN_HINT + ' ' + NOTICE,
     inputSchema: { type: 'object', properties: { chain: { type: 'string', enum: CHAIN_ENUM, description: 'which chain and issuer list to check: base (Coinbase\'s list) or robinhood (Robinhood Chain, Robinhood\'s list)' }, query: { type: 'string', minLength: 1, maxLength: 64, description: 'a ticker (NVDA or NVDAc), a company name (Tesla) or an ISIN (US67066G1040)' } }, required: ['chain', 'query'], additionalProperties: false },
     annotations: { title: 'Find a stock token', ...READ_ONLY },
   },
@@ -59,26 +59,22 @@ export const TOOLS = Object.freeze([
   },
 ])
 
-const summary = (r) => ({ symbol: r.symbol, name: r.name ?? null, address: r.address, isin: r.isin, multiplier: r.multiplier, has_reference_price: r.reference?.price_usd > 0, supplied: mintedOf(r) })
-
-/** One tool call → MCP content. Errors in the tool are results with isError, not protocol errors. */
-export async function callTool (name, args = {}, { roots = DEFAULT_ROOT, tokenDatasets = DEFAULT_TOKEN_DATASET, fetchImpl = fetch, now = () => Date.now() } = {}) {
-  const C = CHAINS[args.chain]
-  const text = (o) => ({ content: [{ type: 'text', text: JSON.stringify(o) }] })
+/**
+ * One tool call → MCP content, as the site's own MCP server answers it. Errors in the tool are results with isError,
+ * not protocol errors; a site that cannot be reached is one too, never an answer of our own.
+ */
+export async function callTool (name, args = {}, { origin = siteOrigin(), fetchImpl = fetch } = {}) {
   const fail = (m) => ({ content: [{ type: 'text', text: m }], isError: true })
   // The name and the arguments are checked by handle() against the schemas, as a protocol error; this is the last guard.
-  if (!TOOLS.some((t) => t.name === name) || !C) return fail('invalid arguments')
+  if (!TOOLS.some((t) => t.name === name) || !CHAINS[args.chain]) return fail('invalid arguments')
   try {
-    if (name === 'stock_passport') {
-      return text(await passportFor({ chain: args.chain, address: args.address, root: path.resolve(roots[args.chain]), tokenDataset: tokenDatasets[args.chain] ? path.resolve(tokenDatasets[args.chain]) : null, hours: args.hours || undefined, now: now(), fetchImpl }))
-    }
-    const reg = await C.read(fetchImpl, { chainId: C.chainId })
-    if (name === 'list_stock_tokens') return text({ chain: args.chain, issuer: C.issuer, count: reg.length, tokens: reg.map(summary), notice: NOTICE })
-    const q = String(args.query || '').trim().toLowerCase()
-    const hits = reg.filter((r) => [r.symbol, r.name, r.isin, r.symbol && r.issuer === 'coinbase' ? r.symbol.replace(/c$/, '') : null].some((v) => typeof v === 'string' && v.toLowerCase().includes(q)))
-    return text({ chain: args.chain, issuer: C.issuer, query: args.query, matches: hits.slice(0, 20).map(summary), more: Math.max(0, hits.length - 20), notice: NOTICE })
+    const r = await fetchImpl(`${origin}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) })
+    const j = await r.json().catch(() => null)
+    if (j && j.result && Array.isArray(j.result.content)) return j.result
+    if (j && j.error) return fail(String(j.error.message || 'the site refused the call').slice(0, 300))
+    return fail(`the site answered ${r.status} with no result`)
   } catch (e) {
-    return fail(String(e && e.message || e).slice(0, 300))
+    return fail(`the site could not be reached: ${String(e && e.message || e).slice(0, 200)}`)
   }
 }
 

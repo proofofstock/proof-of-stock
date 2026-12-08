@@ -29,6 +29,24 @@
       "find": "      officialLinks(p),\n      swapBox(p),\n",
       "replace": "      officialLinks(p),\n",
       "expect": "FAIL there is one swapBox"
+    },
+    {
+      "name": "the card drops the owner's note on where the tokens are available",
+      "find": "this site never does. ' + COINBASE_NOTE))",
+      "replace": "this site never does.'))",
+      "expect": "FAIL it says: Base only"
+    },
+    {
+      "name": "a Robinhood Chain card falls through to the Base links",
+      "find": "if (p.chain === 'robinhood' && i && ",
+      "replace": "if (false && i && ",
+      "expect": "FAIL Robinhood Chain: no link at all"
+    },
+    {
+      "name": "the Aerodrome button passes the referrer and the opener",
+      "find": "h('a', { class: 'btn swap', href, target: '_blank', rel: 'noopener noreferrer' }",
+      "replace": "h('a', { class: 'btn swap', href, target: '_blank' }",
+      "expect": "FAIL both buttons open apart"
     }
   ]
 }

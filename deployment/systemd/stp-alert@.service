@@ -1,7 +1,8 @@
 # deployment/systemd/stp-alert@.service: a unit failed; tell the owner in Telegram (scripts/stocks/notify-failure.mjs).
-# Every stp unit names it in OnFailure=stp-alert@%n.service. The bot token and chat live in /etc/pos/alert.env, or until
-# that exists /etc/stp/alert.env (root 0600, written by the owner, never in git; read by systemd, not by pos); without
-# either the alert is written to the journal only.
+# Every stp unit names it in OnFailure=stp-alert@%n.service. The chat lives in /etc/pos/alert.env, or until that exists
+# /etc/stp/alert.env; the bot token in /etc/pos/alert-telegram-token, handed over as a credential (or, until that file
+# exists, in alert.env too). All root 0600, written by the owner, never in git; read by systemd, not by pos. Without a
+# token and a chat the alert is written to the journal only.
 [Unit]
 Description=Proof of Stock: alert the owner that %i failed
 
@@ -10,6 +11,11 @@ Type=oneshot
 WorkingDirectory=/opt/stp/current
 EnvironmentFile=-/etc/stp/alert.env
 EnvironmentFile=-/etc/pos/alert.env
+# The bot token as a credential, not an environment variable (security audit, 08.12): /etc/pos/alert-telegram-token,
+# root 0600, read by systemd and handed over at $CREDENTIALS_DIRECTORY. SetCredential= with no value is the fallback when
+# the file does not exist yet, so the unit still starts and takes the token from alert.env as before.
+LoadCredential=alert-telegram-token:/etc/pos/alert-telegram-token
+SetCredential=alert-telegram-token:
 Environment=STP_ALERT_STATE=/var/lib/stp-alerts/state.json
 ExecStart=/usr/bin/node scripts/stocks/notify-failure.mjs %i
 DynamicUser=false

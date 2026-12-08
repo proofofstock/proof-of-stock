@@ -109,6 +109,14 @@ console.log('nginx\'s own errors are JSON, like the app\'s (outside audit, 07.12
   // with its query, which the quiet locations keep out.
   const loud = [...conf.matchAll(/\n {4}location @pos_\d+ \{[^\n]*\}/g)].filter((m) => !m[0].includes('access_log /var/log/pos/access.log pos_simulate;'))
   check('...each logged without its query string or Referer (pos_simulate), as the quiet locations are', loud.length === 0 && (conf.match(/\n {4}location @pos_\d+ \{/g) || []).length === 7 * CODES.length, loud.map((m) => m[0].trim()).join(' | '))
+  // A location with an add_header of its own inherits none of the server's: each error location names its headers, and
+  // HSTS again wherever its server sends it (security audit, 08.12: nginx's own errors went out cacheable, sniffable,
+  // framable and, on the HTTPS hosts, without HSTS).
+  const bare = blocks.flatMap((b) => {
+    const hsts = /\n {4}add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;/.test(b)
+    return [...b.matchAll(/\n {4}location @pos_(\d+) \{([^\n]*)\}/g)].filter(([, , l]) => !(l.includes('add_header Cache-Control "no-store" always;') && l.includes('add_header X-Content-Type-Options "nosniff" always;') && l.includes(`add_header Content-Security-Policy "default-src 'none'; frame-ancestors 'none'" always;`) && (!hsts || l.includes('add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;')))).map(([, c]) => ((b.match(/server_name ([^;]+);/) || [])[1]) + ' ' + c)
+  })
+  check('...each error answer is no-store, nosniff, framed by no one, and keeps its server\'s HSTS', bare.length === 0 && blocks.filter((b) => /\n {4}add_header Strict-Transport-Security/.test(b)).length >= 2, bare.join(' | '))
   check('...and no answer of the app is replaced: no proxy_intercept_errors, and no location sets an error_page of its own', !/^\s*proxy_intercept_errors/m.test(conf) && !/\n[ \t]*\t[ \t]*error_page |\n {5,}error_page /.test(conf))
 }
 

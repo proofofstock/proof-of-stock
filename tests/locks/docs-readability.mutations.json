@@ -1,0 +1,37 @@
+{
+  "_finding": "07.12: the owner asked for wider docs with a larger, more readable font. Measured in a browser at 1440px: 18px Onest prose, 78 characters a line; tables scroll in their own box on a phone.",
+  "target": "apps/stocks-web/docs.css",
+  "runner": ["node", "apps/themes-docs.test.mjs"],
+  "mutations": [
+    {
+      "name": "the prose line runs to about 90 characters again",
+      "find": ".prose { --measure: 38em;",
+      "replace": ".prose { --measure: 44em;",
+      "expect": "FAIL a line of prose stops between 72 and 80 characters"
+    },
+    {
+      "name": "prose back to a small font",
+      "find": "font: 18px/1.65 var(--sans); }",
+      "replace": "font: 15px/1.65 var(--sans); }",
+      "expect": "FAIL prose is 17 to 18px on a desktop"
+    },
+    {
+      "name": "a phone gets 15px prose",
+      "find": "  .prose { font-size: 16.5px; line-height: 1.65; }",
+      "replace": "  .prose { font-size: 15px; line-height: 1.65; }",
+      "expect": "FAIL on a phone prose is at least 16px"
+    },
+    {
+      "name": "light docs prose fades to grey",
+      "find": "--hair: #dce1e9; --soft: #2a3243; }",
+      "replace": "--hair: #dce1e9; --soft: #7a8396; }",
+      "expect": "FAIL docs prose colour (--soft) is at least 7:1"
+    },
+    {
+      "name": "a table pushes the phone page sideways",
+      "find": ".prose .table-wrap { overflow-x: auto;",
+      "replace": ".prose .table-wrap { overflow-x: visible;",
+      "expect": "FAIL a table scrolls inside its own box"
+    }
+  ]
+}

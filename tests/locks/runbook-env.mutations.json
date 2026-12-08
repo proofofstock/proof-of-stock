@@ -1,0 +1,22 @@
+{
+  "_finding": "Runbooks load host env files through systemd, never the shell (27.11 a shell load printed the restic password; outside audit 06.12 found two such commands left in BACKUP.md's host-loss steps).",
+  "target": "deployment/BACKUP.md",
+  "runner": [
+    "node",
+    "scripts/runbook-env.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the host-loss restore loads backup.env with the shell again",
+      "find": "   systemd-run --quiet --wait --pipe --collect -p EnvironmentFile=/etc/pos/backup.env \\\n     /usr/bin/restic restore <id> --target / --include /var/lib/stp-anchors\n",
+      "replace": "   ( set -a; . /etc/pos/backup.env; set +a; restic restore <id> --target / --include /var/lib/stp-anchors )\n",
+      "expect": "FAIL no markdown file loads an env file with the shell"
+    },
+    {
+      "name": "the prohibition is dropped",
+      "find": "   **Never load `backup.env` with the shell**",
+      "replace": "   **Load `backup.env` as you like**",
+      "expect": "FAIL ...and deployment/BACKUP.md is among them, with its prohibition still in it"
+    }
+  ]
+}

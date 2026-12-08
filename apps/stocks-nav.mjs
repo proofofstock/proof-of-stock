@@ -17,6 +17,8 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
  */
 export const TABS = Object.freeze([
   Object.freeze({ id: 'home', label: 'Home', href: '' }),
+  // Every issuer token against the chain, as facts with their time (owner, 07.12: the site as an app for people).
+  Object.freeze({ id: 'now', label: 'Now', href: 'now' }),
   // An agent buying through the guard, live (owner, 25.11): right after Home, the first thing a newcomer should see.
   // "Demo Agent", never a bare "Demo" (owner, 25.11): alone it reads as if the product itself were a demo.
   Object.freeze({ id: 'demo', label: 'Demo Agent', href: 'demo' }),

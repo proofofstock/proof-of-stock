@@ -47,7 +47,9 @@ function roots (name, { baseMirror = 'good', archive = true } = {}) {
   fs.writeFileSync(path.join(base, 'stock-peg', 'stock-names.json'), JSON.stringify({ generated_at: iso(NOW - 3600e3), chain: 'base', count: 2, names: { [IMP_NEW]: ['NEWc', 'New Inc.'], [IMP_OK]: ['OKc', 'Ok Inc.'] } }))
   fs.writeFileSync(path.join(base, 'stock-peg', 'impostors.json'), JSON.stringify({ generated_at: iso(NOW - 3600e3), chain: 'base', listed: 2, counts: {}, note: 'n', items: [
     { address: IMP_NEW, symbol: 'NEWc', name: 'New', kind: 'registry_symbol', ticker: 'NEW', registry_symbol: 'NEWc', registry_address: NEW, first_seen_at: iso(NOW - 3600e3) },
-    { address: IMP_OK, symbol: 'OKc', name: 'Ok', kind: 'registry_symbol', ticker: 'OK', registry_symbol: 'OKc', registry_address: OK, first_seen_at: iso(NOW - 3600e3) }] }))
+    { address: IMP_OK, symbol: 'OKc', name: 'Ok', kind: 'registry_symbol', ticker: 'OK', registry_symbol: 'OKc', registry_address: OK, first_seen_at: iso(NOW - 3600e3) },
+    // The collector flagged NEW before the issuer listed it; the issuer list now names it, held awaiting its factory.
+    { address: NEW, symbol: 'NEWc', name: 'New', kind: 'registry_name', ticker: 'OK', registry_symbol: 'OKc', registry_address: OK, first_seen_at: iso(NOW - 3600e3) }] }))
   return { base, robinhood: rh }
 }
 const rec = (address, symbol, isin = 'US0000000000') => ({ contract_address: address, symbol, name: symbol + ' Inc.', isin, multiplier: '1', nav_price: '10', nav_price_updated_at: iso(NOW - 3600e3), total_supply: '5' })
@@ -142,6 +144,11 @@ try {
   const imps = await s1.get('/api/impostors?chain=base')
   const items = imps.json.chains.base.items
   check('/api/impostors: a held original is not named, and says why', items.find((i) => i.address === IMP_NEW).registry_address === null && items.find((i) => i.address === IMP_NEW).listed_address_held === 'awaiting_factory_confirmation' && items.find((i) => i.address === IMP_OK).registry_address === OK)
+  // A held listing the collector once flagged gets no verdict anywhere: no "not the issuer's" in the page head or a
+  // link preview, and in no published look-alike list (post-deploy audit, 08.12).
+  const pageHeld = await s1.get(`/?chain=base&address=${NEW}`)
+  check('the page of a held listing the collector flagged says nothing of an impostor in its head', pageHeld.status === 200 && !/is not the issuer's|copies the issuer's naming/.test(pageHeld.text) && /<meta name="robots" content="noindex"/.test(pageHeld.text), (pageHeld.text.match(/<title>[^<]*<\/title>/) || [''])[0])
+  check('...and no published look-alike list names it', !items.some((i) => i.address === NEW) && !((await s1.get('/denylist.json')).json?.entries || []).some((e) => e.address === NEW))
   const stNew = (await s1.get('/api/status')).json
   const sbNew = stNew.chains?.base || stNew.base
   check('a record not in the archive is first listed at the server\'s first good read of it, not at an unknown time', sbNew.held.find((h) => h.address === NEW)?.since === iso(NOW))

@@ -156,6 +156,13 @@ console.log('the page')
   check('the fonts travel with their licence', ofl.status === 200 && (await ofl.text()).split('SIL OPEN FONT LICENSE Version 1.1').length === 3)
   }
   check('POST is refused', (await get('/stocks/api/find?chain=base&q=nvda', { method: 'POST' })).status === 405)
+  {
+    // A shared cache must not keep an error for the next caller (security audit, 08.12).
+    // From an address of its own, so the requests count against no one else's rate.
+    const own = { headers: { 'x-real-ip': '198.51.100.208' } }
+    const e405 = await get('/stocks/api/find?chain=base&q=nvda', { ...own, method: 'POST' }), e404 = await get('/stocks/api/status-nope', own)
+    check('an error the route sets no cache for is no-store (405, 404)', e405.headers.get('cache-control') === 'no-store' && e404.status === 404 && e404.headers.get('cache-control') === 'no-store', JSON.stringify([e405.headers.get('cache-control'), e404.status, e404.headers.get('cache-control')]))
+  }
   const bare = await get('/stocks?chain=robinhood', { redirect: 'manual' })
   check('/stocks redirects to /stocks/, keeping the query', bare.status === 301 && bare.headers.get('location') === '/stocks/?chain=robinhood')
   check('the root and the old unprefixed API are not served', (await get('/')).status === 404 && (await get('/api/status')).status === 404)
@@ -368,6 +375,11 @@ console.log('the api')
   check('an empty query is 400', (await get('/stocks/api/find?chain=base&q=')).status === 400)
   const both = await (await get('/stocks/api/find?q=nvda')).json()
   check('without a chain, find searches every loaded chain and says which', both.matches.length === 1 && both.matches[0].chain === 'base' && Array.isArray(both.missing))
+  const own = { headers: { 'x-real-ip': '198.51.100.240' } } // its own address: the shared quota is counted by the checks after
+  const buyNvda = await (await get('/stocks/api/find?q=' + encodeURIComponent('buy nvda'), own)).json()
+  check('find drops the words of intent: "buy nvda" is NVDAc, exact, and says what it searched', buyNvda.match === 'exact' && buyNvda.matches[0]?.symbol === 'NVDAc' && buyNvda.query_cleaned === 'nvda', JSON.stringify(buyNvda))
+  const nvdia = await (await get('/stocks/api/find?chain=base&q=nvdia', own)).json()
+  check('find with nothing found suggests the issuer\'s token a typo away', nvdia.match === 'none' && nvdia.did_you_mean?.[0]?.symbol === 'NVDAc', JSON.stringify(nvdia))
   const ov = await (await get('/stocks/api/overview')).json()
   check('the board answers per chain with the market session', ov.chains.base.priced === 1 && ov.chains.base.rows[0].symbol === 'NVDAc' && ov.chains.robinhood.priced === 0 && typeof ov.market_now.session === 'string')
   check('the passport names its chain and lists the same share elsewhere', p.chain === 'base' && Array.isArray(p.same_stock_elsewhere))
@@ -449,6 +461,9 @@ if (!x402mod) {
   const payTo = addressOfKey(walletKey)
   const payer = addressOfKey(payerKey)
   let t = NOW
+  const sentNonce = new Map() // tx hash -> the authorization nonce it carries
+  const TWA_SELECTOR_HEX = keccak256(Buffer.from('transferWithAuthorization(address,address,uint256,uint256,uint256,bytes32,uint8,bytes32,bytes32)', 'utf8')).subarray(0, 4).toString('hex')
+  const AUTHORIZATION_USED_TOPIC = '0x' + keccak256(Buffer.from('AuthorizationUsed(address,bytes32)', 'utf8')).toString('hex')
   const rpcImpl = async (method, params) => {
     if (method === 'eth_chainId') return '0x2105'
     if (method === 'eth_getTransactionCount') return '0x1'
@@ -458,8 +473,21 @@ if (!x402mod) {
     if (method === 'eth_call') return String(params[0].data).startsWith('0x70a08231') ? '0x' + (10n ** 9n).toString(16) : '0x0'
     if (method === 'eth_maxPriorityFeePerGas') return '0x64'
     if (method === 'eth_estimateGas') return '0x11050'
-    if (method === 'eth_sendRawTransaction') return '0x' + keccak256(Buffer.from(String(params[0]).slice(2), 'hex')).toString('hex')
-    if (method === 'eth_getTransactionReceipt') return { transactionHash: params[0], status: '0x1', blockNumber: '0x100', logs: [{ address: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913', topics: [TRANSFER_TOPIC, '0x' + '0'.repeat(24) + payer.slice(2), '0x' + '0'.repeat(24) + payTo.slice(2)], data: '0x2710' }] }
+    if (method === 'eth_sendRawTransaction') {
+      const hash = '0x' + keccak256(Buffer.from(String(params[0]).slice(2), 'hex')).toString('hex')
+      // The authorization's nonce, read from the calldata it carries (the 6th word of transferWithAuthorization).
+      const raw = String(params[0]).toLowerCase(), i = raw.indexOf(TWA_SELECTOR_HEX)
+      if (i >= 0) sentNonce.set(hash, '0x' + raw.slice(i + 8 + 5 * 64, i + 8 + 6 * 64))
+      return hash
+    }
+    // What USDC's transferWithAuthorization emits: AuthorizationUsed(payer, nonce), then the Transfer, at the next log
+    // index (the module grants only on that pair: outside audit, 08.12).
+    if (method === 'eth_getTransactionReceipt') {
+      const nonce = sentNonce.get(String(params[0]).toLowerCase())
+      return { transactionHash: params[0], status: '0x1', blockNumber: '0x100', logs: [
+        ...(nonce ? [{ address: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913', topics: [AUTHORIZATION_USED_TOPIC, '0x' + '0'.repeat(24) + payer.slice(2), nonce], data: '0x', logIndex: '0x0' }] : []),
+        { address: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913', topics: [TRANSFER_TOPIC, '0x' + '0'.repeat(24) + payer.slice(2), '0x' + '0'.repeat(24) + payTo.slice(2)], data: '0x2710', logIndex: '0x1' }] }
+    }
     throw new Error('unexpected ' + method)
   }
   const app402 = createStocksWeb({ listLocks: false, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl, now: () => t, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402: { payTo, key: walletKey, rpcImpl } })
@@ -908,8 +936,9 @@ console.log('the public MCP endpoint')
     const lead = (mcpSrc.match(/if \(name === 'recent_impostors'\)[\s\S]*?\n {6}\}/) || [''])[0]
     check('recent_impostors says its number is the window, not the whole list', /first flagged/.test(lead) && /window_days/.test(lead) && /listed_total/.test(lead) && !/imitate\$\{/.test(lead), lead.slice(0, 80))
     const web = fs.readFileSync(new URL('./stocks-web.mjs', import.meta.url), 'utf8')
-    // The whole published list: every flag but those another issuer's own list names (apps/stocks-co-issuers.mjs).
-    check('...and the whole list is counted into the answer', /const published = notCoListed\(chain, j\.items\)\n/.test(web) && /listed_total: published\.length/.test(web))
+    // The whole published list: every flag but those another issuer's own list names (apps/stocks-co-issuers.mjs), and
+    // those the chain's own issuer lists now (outside security report, 08.12): publishedImpostors() is both.
+    check('...and the whole list is counted into the answer', /const \{ j, items: published, error \} = publishedImpostors\(chain\)\n/.test(web) && /notCoListed\(chain, j\.items\)\.filter\(\(i\) => !own\.has\(i\.address\)\)/.test(web) && /listed_total: published\.length/.test(web))
     check('...and the tool description warns that it is a window', /FIRST FLAGGED IN THE LAST 7 DAYS/.test((await (await rpc({ jsonrpc: '2.0', id: 34, method: 'tools/list' })).json()).result.tools.find((t) => t.name === 'recent_impostors').description))
     // An argument whose own description names a number the schema then refuses teaches an agent to distrust us.
     const hours = (await (await rpc({ jsonrpc: '2.0', id: 35, method: 'tools/list' })).json()).result.tools.find((t) => t.name === 'stock_passport').inputSchema.properties.hours
@@ -1325,6 +1354,17 @@ console.log('the public address')
   const { port: p3 } = await app3.start(0, '127.0.0.1')
   const other = await (await fetch(`http://127.0.0.1:${p3}/stocks/?chain=base&address=${A}`)).text()
   check('another origin and path are used for the MCP URL and the canonical link', other.includes('https://example.test/x/mcp') && other.includes('content="https://example.test/x/?base=NVDAc"'))
+  // The one-click buttons, decoded here by hand and not by the module that builds them: each must install this page's
+  // own MCP URL under the name proofofstock, so a staging host never hands out production (or production a stranger).
+  const install = Object.fromEntries([...other.matchAll(/<a class="(?:btn install-btn|install-alt)" href="([^"]+)"[^>]*>([^<]+)<\/a>/g)].map((m) => [m[2], URL.canParse(m[1].replaceAll('&amp;', '&')) ? new URL(m[1].replaceAll('&amp;', '&')) : null]))
+  const b64Entry = (u) => u && JSON.parse(Buffer.from(u.searchParams.get('config'), 'base64').toString('utf8'))
+  const vsEntry = (u, scheme) => { const inner = u?.searchParams.get('url') || ''; return inner.startsWith(scheme + ':mcp/install?') ? JSON.parse(decodeURIComponent(inner.slice((scheme + ':mcp/install?').length))) : null }
+  const cur = install['Add to Cursor'], lms = install['Add to LM Studio'], vs = install['Add to VS Code'], vsi = install['VS Code Insiders']
+  check('the one-click row: Cursor, VS Code, LM Studio, then VS Code Insiders, and no placeholder is left', JSON.stringify(Object.keys(install)) === JSON.stringify(['Add to Cursor', 'Add to VS Code', 'Add to LM Studio', 'VS Code Insiders']) && !/__MCP_ADD_/.test(other), Object.keys(install).join())
+  check('...Add to Cursor opens cursor.com/install-mcp with this page\'s MCP URL, base64 of its mcp.json entry, as proofofstock', cur?.origin + cur?.pathname === 'https://cursor.com/install-mcp' && cur.searchParams.get('name') === 'proofofstock' && JSON.stringify(b64Entry(cur)) === '{"url":"https://example.test/x/mcp"}', cur?.href)
+  check('...Add to LM Studio the same entry at lmstudio.ai/install-mcp', lms?.origin + lms?.pathname === 'https://lmstudio.ai/install-mcp' && lms.searchParams.get('name') === 'proofofstock' && JSON.stringify(b64Entry(lms)) === '{"url":"https://example.test/x/mcp"}', lms?.href)
+  check('...Add to VS Code is the vscode.dev redirect to vscode:mcp/install with name, http and this page\'s URL', vs?.origin + vs?.pathname === 'https://vscode.dev/redirect' && JSON.stringify(vsEntry(vs, 'vscode')) === '{"name":"proofofstock","type":"http","url":"https://example.test/x/mcp"}', vs?.href)
+  check('...and Insiders the same with vscode-insiders:', vsi?.origin + vsi?.pathname === 'https://vscode.dev/redirect' && JSON.stringify(vsEntry(vsi, 'vscode-insiders')) === '{"name":"proofofstock","type":"http","url":"https://example.test/x/mcp"}', vsi?.href)
   await app3.stop()
 }
 
@@ -1334,6 +1374,7 @@ console.log('docs and llms.txt')
   const docs = loadDocs()
   check('only public docs are served: no TZ, no internal agent note', ![...docs.keys()].some((k) => /truth-layer-tz|stocks-passport-agent/.test(k)))
   const llms = llmsTxt(new Map([['README.md', '# Docs'], ['tutorials/a.md', '# Connect\n\nv0.3.0 · x\n\nConnect an agent in five minutes.'], ['legal.md', '# Legal\n\nNot investment advice.']]), 'https://x.test', '9.9.9')
+  check('llms.txt names the registry entry of server.json and links the search that finds it', llms.includes('- [Official MCP registry](https://registry.modelcontextprotocol.io/v0.1/servers?search=proofofstock): listed as com.proofofstock/proof-of-stock;') && llms.includes('xyz.proofofstock, our older domain, still ours'))
   check('llms.txt is a markdown index with sections, links and one line each', /^# Proof of Stock/.test(llms) && /## Tutorials\n\n- \[Connect\]\(https:\/\/x\.test\/docs\/tutorials\/a\.md\): Connect an agent in five minutes\./.test(llms) && /Version 9\.9\.9/.test(llms), llms)
   const app7 = createStocksWeb({ listLocks: false, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl, now: () => NOW, log: () => {} })
   const { port: p7 } = await app7.start(0, '127.0.0.1')
@@ -1516,7 +1557,7 @@ console.log('search engines, AI crawlers and link previews')
       const js = fs.readFileSync(new URL('./stocks-web/app.js', import.meta.url), 'utf8')
       const css = fs.readFileSync(new URL('./stocks-web/style.css', import.meta.url), 'utf8')
       check('the hero is served as the finished mark: the intro\'s parts are there, invisible, and no class moves them',
-        /<svg class="shield-3d" /.test(hero) && ['pos-scan', 'pos-check', 'pos-ok', 'pos-ping'].every((c) => new RegExp('<(?:rect|path|use) class="' + c + '"[^>]* opacity="0"/>').test(hero)) && !/pos-intro|pos-out/.test(hero), hero.slice(0, 60))
+        /<svg class="shield-3d" /.test(hero) && ['pos-scan', 'pos-check', 'pos-ok', 'pos-ping'].every((c) => new RegExp('<(?:rect|path|use) class="' + c + '"[^>]* (?:fill|stroke)-opacity="0"/>').test(hero)) && !/pos-intro|pos-out/.test(hero), hero.slice(0, 60))
       const src = (js.match(/\n  function shieldIntro\(el, win\) \{[\s\S]*?\n  \}\n/) || [''])[0]
       const shieldIntro = src ? new Function(src + '\nreturn shieldIntro')() : null
       const run = ({ reduce = false, seen = false, hidden = false, noStore = false } = {}) => {
@@ -1531,10 +1572,10 @@ console.log('search engines, AI crawlers and link previews')
         return { out, cls, log, timers, kept, doc, listeners, fire }
       }
       const first = shieldIntro && run()
-      const started = first && first.out === true && first.cls.has('pos-out') && first.kept.get('pos-intro') === '1' && first.timers.length === 2
+      const started = first && first.out === true && first.cls.has('pos-intro') && first.kept.get('pos-intro') === '1' && first.timers.length === 1
       if (first) first.fire()
-      check('the intro plays: the shield fades, is drawn under pos-intro, and the class is taken away when it is over',
-        started && first.log.join(' ') === '+pos-out -pos-out +pos-intro -pos-intro' && first.cls.size === 1, JSON.stringify(first && first.log))
+      check('the intro plays: one class over the standing mark, taken away when it is over',
+        started && first.log.join(' ') === '+pos-intro -pos-intro' && first.cls.size === 1, JSON.stringify(first && first.log))
       const again = shieldIntro && run({ seen: true }), still = shieldIntro && run({ reduce: true }), shut = shieldIntro && run({ noStore: true })
       check('...once in a visit: a page opened again in the same tab starts nothing', again && again.out === false && again.log.length === 0 && again.timers.length === 0)
       check('...never with reduced motion: no class, no timer, nothing kept', still && still.out === false && still.log.length === 0 && still.timers.length === 0 && still.kept.size === 0)
@@ -1542,8 +1583,40 @@ console.log('search engines, AI crawlers and link previews')
       const later = shieldIntro && run({ hidden: true })
       const waited = later && later.out === true && later.log.length === 0 && later.listeners.length === 1
       if (later) { later.doc.hidden = false; later.listeners.forEach((fn) => fn()) }
-      check('...a tab opened in the background plays it when it is first looked at', waited && later.cls.has('pos-out') && later.kept.get('pos-intro') === '1')
-      check('the stylesheet stops every part of the mark under reduced motion', /@media \(prefers-reduced-motion: reduce\) \{ \.pos-intro \*, \.pos-mark \* \{ animation: none !important; \} \.shield-3d\.pos-out \{ opacity: 1; transition: none; \} \}/.test(css))
+      check('...a tab opened in the background plays it when it is first looked at', waited && later.cls.has('pos-intro') && later.kept.get('pos-intro') === '1')
+      check('the stylesheet stops every part of the mark under reduced motion', /@media \(prefers-reduced-motion: reduce\) \{ \.pos-intro \*, \.pos-mark \* \{ animation: none !important; \} \}/.test(css))
+      // Every frame of the mark is the vector (owner, 08.12). The owner caught the hero mid-intro: the disc a blocky
+      // octagon, the tick in steps, the plate soft. A part of an SVG that animates opacity or transform gets a layer
+      // of its own, and under the hero's tilt and shadows the browser painted those layers small and stretched them
+      // for as long as the animation ran. So the mark is never hidden and drawn again, and nothing in it animates
+      // opacity or transform: the parts fade by fill-opacity and stroke-opacity, the beam moves by y, the ring widens.
+      // The stylesheet is read whole, comments out, and not line by line: a rule put after another on one line, a
+      // keyframe under another name, a vendor prefix or a comment before a brace must not slip past (outside review).
+      const sheet = css.replace(/\/\*[\s\S]*?\*\//g, '')
+      const KEYFRAMES = /@keyframes\s+([\w-]+)\s*\{((?:[^{}]*\{[^{}]*\})*)[^{}]*\}/g
+      const frames = new Map([...sheet.matchAll(KEYFRAMES)].map((m) => [m[1], m[2]]))
+      const rules = [...sheet.replace(KEYFRAMES, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1].trim(), body: m[2] }))
+      // fill-opacity and its kind are painted with the shape; what is left after them and names one of these makes a layer
+      const layered = (body) => /(?<![a-z])(opacity|transform[\w-]*|translate|scale|rotate|filter|transition[\w-]*|will-change)\s*:/.test(body.replace(/\b(fill|stroke|stop|flood)-opacity\b/g, ''))
+      const posFrames = [...frames].filter(([name]) => name.startsWith('pos-'))
+      check('no keyframe of the mark animates opacity or transform: such a part is painted small and stretched',
+        posFrames.length >= 7 && posFrames.every(([, body]) => !layered(body)), JSON.stringify(posFrames.filter(([, body]) => layered(body)).map(([name]) => name)))
+      const posRules = rules.filter((r) => r.sel.includes('.pos-'))
+      check('...and no rule of the mark sets opacity, a transform, a transition or will-change on a part',
+        posRules.length >= 8 && posRules.every((r) => !layered(r.body)), JSON.stringify(posRules.filter((r) => layered(r.body)).map((r) => r.sel)))
+      // Anything drawn inside the hero's shield or a small mark, whatever its class is called.
+      const inMark = (sel) => /\.pos-|\.shield-glare|\.(?:shield-3d|pos-mark|hero-shield)[^,]*[ >+~]/.test(sel)
+      const animated = rules.filter((r) => inMark(r.sel)).map((r) => ({ sel: r.sel, transition: /(?<![a-z])transition[\w-]*\s*:/.test(r.body), names: [...r.body.matchAll(/(?<![a-z])animation(?:-name)?\s*:([^;}]*)/g)].flatMap((m) => m[1].split(/[\s,]+/)).filter((w) => frames.has(w)), declared: /(?<![a-z])animation(?:-name)?\s*:/.test(r.body) }))
+      const strays = animated.filter((r) => r.transition || r.names.some((n) => !n.startsWith('pos-')) || (r.declared && !r.names.length && !/animation: none/.test(rules.find((x) => x.sel === r.sel).body)))
+      check('...and nothing inside the mark runs a keyframe that is not one of these, or a transition',
+        animated.some((r) => r.names.length) && strays.length === 0, JSON.stringify(strays.map((r) => r.sel)))
+      const introRules = rules.filter((r) => r.sel.includes('.pos-intro')).map((r) => r.sel)
+      check('...the intro moves only what lies over the mark: the plate, the rim and the disc are never hidden or drawn again',
+        JSON.stringify(introRules) === JSON.stringify(['.pos-intro .pos-scan', '.pos-intro .pos-band', '.pos-intro .pos-check', '.pos-intro .pos-ok', '.pos-intro .pos-ping', '.pos-intro *, .pos-mark *']) && !/pos-out|pos-fade/.test(css + js + hero) &&
+        /^ 0%, 100% \{ clip-path: inset\(0 0 0 0\); \}/.test(frames.get('pos-band-io') || ''), JSON.stringify(introRules))
+      const heroParts = [...hero.matchAll(/<[a-z]+ class="(pos-[a-z]+)"[^>]*>/g)].map((m) => m[0])
+      check('...in the markup no part of the intro carries opacity or a transform, and the ring lies under the plate',
+        heroParts.length === 5 && heroParts.every((t) => !/ (?:opacity|transform)="/.test(t)) && hero.indexOf('class="pos-ping"') > 0 && hero.indexOf('class="pos-ping"') < hero.indexOf('fill="url(#hs-plate)"/>'), JSON.stringify(heroParts.map((t) => t.slice(0, 40))))
       // While we ask there is no answer, so the waiting mark has no answer's colour; and an answer never shakes: a
       // shaking field is how a page says "your input is wrong", and "not on the list" is the check's answer.
       const loopRules = [...css.matchAll(/^([^{}\n]*\.pos-loop[^{}\n]*)\{([^}]*)\}/gm)].map((m) => m[1].trim())
@@ -1566,6 +1639,9 @@ console.log('search engines, AI crawlers and link previews')
       const wait = on && on.checking('checking x'), yes = on && on.verdict('ok', 'Issuer-listed'), no = on && on.verdict('bad', 'Not'), warn = on && on.verdict('warn', 'Not')
       check('the waiting mark is built: the mark with its beam, then the words, and no tick or cross yet',
         wait && wait.attrs.class === 'line faint typing' && wait.kids.length === 2 && wait.kids[0].attrs.class === 'pos-mark pos-loop' && wait.kids[1] === 'checking x' && Boolean(byClass(wait, 'pos-scan')) && !byClass(wait, 'pos-check'))
+      check('...the small mark\'s parts are hidden the same way: fill-opacity and stroke-opacity, never opacity or a transform of their own',
+        wait && yes && String(byClass(wait, 'pos-scan').attrs['fill-opacity']) === '0' && String(byClass(yes, 'pos-check').attrs['stroke-opacity']) === '0' && String(byClass(yes, 'pos-ok').attrs['stroke-opacity']) === '0' &&
+        [wait, yes, no, warn].flatMap(flat).every((x) => !('opacity' in x.attrs) && (!/^pos-(?!mark)/.test(x.attrs.class || '') || !('transform' in x.attrs))))
       const glyph = (v) => (byClass(v, 'pos-check') || { attrs: {} }).attrs.d
       check('...the answer\'s mark is built beside the unchanged chip: a tick for listed, a cross for not listed',
         yes && yes.kids.length === 2 && yes.kids[0].attrs.class === 'pos-mark pos-yes' && yes.kids[1].attrs.class === 'state ok' && yes.kids[1].kids[0] === 'Issuer-listed' &&
@@ -1579,7 +1655,7 @@ console.log('search engines, AI crawlers and link previews')
       // The drawing itself is the stylesheet's: every part the script names has its rule.
       const ruled = (sel) => new RegExp('(^|[,}\\n] ?)' + sel.replace(/[.]/g, '\\.') + '[^{}]*\\{ [^}]*animation: pos-', 'm').test(css)
       check('every part of the intro and of the answer has its rule in the stylesheet',
-        ['pos-p', 'pos-b', 'pos-rim', 'pos-disc', 'pos-scan', 'pos-check', 'pos-ok', 'pos-ping', 'pos-band'].every((c) => ruled('.pos-intro .' + c)) && ['pos-check', 'pos-ok', 'pos-band'].every((c) => ['.pos-yes', '.pos-no', '.pos-warn'].every((k) => new RegExp(k.replace('.', '\\.') + ' \\.' + c + '[^{}]*\\{ animation: pos-').test(css))) && ['pos-fade', 'pos-rim', 'pos-scan', 'pos-scan-l', 'pos-check', 'pos-ok', 'pos-ping', 'pos-band'].every((k) => css.includes('@keyframes ' + k + ' {')))
+        ['pos-scan', 'pos-check', 'pos-ok', 'pos-ping', 'pos-band'].every((c) => ruled('.pos-intro .' + c)) && ['pos-check', 'pos-ok', 'pos-band'].every((c) => ['.pos-yes', '.pos-no', '.pos-warn'].every((k) => new RegExp(k.replace('.', '\\.') + ' \\.' + c + '[^{}]*\\{ animation: pos-').test(css))) && ['pos-scan', 'pos-scan-l', 'pos-check', 'pos-ok', 'pos-ping', 'pos-band', 'pos-band-io'].every((k) => css.includes('@keyframes ' + k + ' {')))
     }
     const png = Buffer.from(await (await g('/stocks/logo.png')).arrayBuffer())
     check('...and its PNG is 512 px', png.readUInt32BE(16) === 512 && png.readUInt32BE(20) === 512)
@@ -1694,9 +1770,9 @@ console.log('deployment')
   {
     const sj = JSON.parse(fs.readFileSync(new URL('../server.json', import.meta.url), 'utf8'))
     // The registry refuses a description over 100 characters; the name proves the domain the remote is on.
-    check('server.json: named by our domain, one remote, a description within the registry\'s 100', sj.name === 'xyz.proofofstock/proof-of-stock' && sj.remotes?.length === 1 && sj.description.length <= 100 && !sj.packages, sj.description.length + ' ' + sj.name)
-    const wf = fs.readFileSync(new URL('../.github/workflows/mcp-registry.yml', import.meta.url), 'utf8')
-    check('the registry workflow: by hand, public repository only, actions by commit, the publisher verified, the key only in its step', /on:\n {2}workflow_dispatch:\npermissions:/.test(wf) && /if: github\.repository == 'proofofstock\/proof-of-stock'/.test(wf) && (wf.match(/uses: [^\n]+/g) || []).every((l) => /@[0-9a-f]{40}\b/.test(l)) && /sha256sum --check --strict/.test(wf) && /MCP_PUBLISHER_SHA256: [0-9a-f]{64}\n/.test(wf) && !/uses: (?!actions\/)/.test(wf) && (wf.match(/secrets\.MCP_REGISTRY_KEY/g) || []).length === 1 && /contents: read/.test(wf) && !/contents: write/.test(wf))
+    check('server.json: named by our domain, one remote, a description within the registry\'s 100', sj.name === 'com.proofofstock/proof-of-stock' && sj.remotes?.length === 1 && sj.description.length <= 100 && !sj.packages, sj.description.length + ' ' + sj.name)
+    const sh = fs.readFileSync(new URL('../scripts/mcp-registry-publish.sh', import.meta.url), 'utf8')
+    check('the registry publish runs by hand on the owner\'s machine: no workflow, the publisher verified, the key read from a file, never sourced', !fs.existsSync(new URL('../.github/workflows/mcp-registry.yml', import.meta.url)) && /^set -euo pipefail$/m.test(sh) && /sha256sum --check --strict/.test(sh) && /^MCP_PUBLISHER_SHA256=[0-9a-f]{64}$/m.test(sh) && /key="\$\(cat "\$KEY_FILE"\)"/.test(sh) && !/^\s*(source|\.)\s/m.test(sh) && !/secrets\./.test(sh) && /jq -r \.version "\$ROOT\/server\.json"/.test(sh) && /--domain proofofstock\.com /.test(sh))
   }
   // Each server block on 443, up to the next server block.
   const servers443 = vhost.split(/\nserver \{/).filter((b) => /listen 443 ssl;/.test(b))

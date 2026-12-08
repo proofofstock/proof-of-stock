@@ -1,0 +1,61 @@
+{
+  "_finding": "08.12: the landing's How it works picture is a sample and says so; it fetches nothing, its sample reasons are real ones at the check that gives them, and its cards promise only what the service does.",
+  "target": "apps/stocks-web/index.html",
+  "runner": ["node", "apps/landing-flow.test.mjs"],
+  "mutations": [
+    {
+      "name": "the sample label is gone",
+      "find": "<p class=\"flow-tag\">Sample flow · not live data</p>",
+      "replace": "<p class=\"flow-tag\">Live</p>",
+      "expect": "FAIL it is labelled a sample"
+    },
+    {
+      "name": "a figure appears in the picture",
+      "find": "<h4>Check before a trade</h4>",
+      "replace": "<h4>Check before a trade in 200 ms</h4>",
+      "expect": "FAIL no figure in it at all"
+    },
+    {
+      "name": "allow is called safe",
+      "find": "<h4>Is this the real token?</h4>",
+      "replace": "<h4>Is this token safe?</h4>",
+      "expect": "FAIL allow is never called safe"
+    },
+    {
+      "name": "the Buy card no longer says nothing here buys or signs",
+      "find": "sign in your own wallet; nothing here buys or signs for you.",
+      "replace": "sign in your own wallet.",
+      "expect": "FAIL the Buy card says who buys and signs"
+    },
+    {
+      "name": "the picture loads something from another site",
+      "find": "<figure class=\"flow-fig\" ",
+      "replace": "<img src=\"https://example.com/a.png\" alt=\"\"><figure class=\"flow-fig\" ",
+      "expect": "FAIL it fetches nothing"
+    },
+    {
+      "name": "a sample reason the service never gives",
+      "find": "1:deny:0:not_listed",
+      "replace": "1:deny:0:rug_pull",
+      "expect": "FAIL every sample reason is one that check really gives"
+    },
+    {
+      "name": "a real reason shown at a check that cannot give it",
+      "find": "2:deny:2:sell_back_low",
+      "replace": "2:deny:0:sell_back_low",
+      "expect": "FAIL every sample reason is one that check really gives"
+    },
+    {
+      "name": "a failed rule shown as an unknown",
+      "find": "0:unknown:1:reference_held",
+      "replace": "0:deny:1:reference_held",
+      "expect": "FAIL every sample reason is one that check really gives"
+    },
+    {
+      "name": "an allow with a reason",
+      "find": "data-flow=\"0:allow ",
+      "replace": "data-flow=\"0:allow:0:not_listed ",
+      "expect": "FAIL an allow carries no reason"
+    }
+  ]
+}

@@ -397,8 +397,8 @@ export function createMcpHttp (data) {
         return text({ ...r, query: q }, r.match === 'exact'
           ? `${total} issuer-listed token${total === 1 ? '' : 's'} on ${CHAIN_NAME[args.chain]} ${total === 1 ? 'has' : 'have'} exactly that ticker or ISIN: ${names}.`
           : n
-            ? `No issuer-listed token on ${CHAIN_NAME[args.chain]} has that exact ticker or ISIN. ${total} ${total === 1 ? 'matches' : 'match'} by company name or ticker prefix instead (see match_quality): ${names}. Check that this is the company meant.${r.more ? ` Showing ${n}.` : ''}`
-            : `No issuer-listed token on ${CHAIN_NAME[args.chain]} matches that query by ticker, ISIN or company name. The query is in the answer as \`query\`. That says nothing about tokens outside the registry: check a contract address with stock_passport.`)
+            ? `No issuer-listed token on ${CHAIN_NAME[args.chain]} has that exact ticker or ISIN. ${total} ${total === 1 ? 'matches' : 'match'} by brand, company name or ticker prefix instead (see match_quality): ${names}. Check that this is the company meant.${r.more ? ` Showing ${n}.` : ''}`
+            : `No issuer-listed token on ${CHAIN_NAME[args.chain]} matches that query by ticker, ISIN or company name.${r.did_you_mean?.length ? ` Nearest issuer-listed ${r.did_you_mean.length === 1 ? 'token' : 'tokens'} by spelling, to search again (see did_you_mean): ${r.did_you_mean.map((m) => m.symbol).join(', ')}.` : ''} The query is in the answer as \`query\`. That says nothing about tokens outside the registry: check a contract address with stock_passport.`)
       }
       if (name === 'verify_stock_tokens') {
         const chain = CHAIN_NAME[args.chain]

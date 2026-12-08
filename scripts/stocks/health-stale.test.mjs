@@ -8,7 +8,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { versionBelow, changelogState, releaseState, readPublished, staleChecks, outsideChecks, readStaleSince, NPM_GUARD_URL, mcpRegistryUrl, STALE_PUBLISH_DAYS, STALE_RELEASE_DAYS, STALE_SINCE_KEY } from './health-check.mjs'
+import { versionBelow, changelogState, releaseState, readPublished, staleChecks, outsideChecks, readStaleSince, NPM_GUARD_URL, GITHUB_RELEASE_URL, mcpRegistryUrl, STALE_PUBLISH_DAYS, STALE_RELEASE_DAYS, STALE_SINCE_KEY } from './health-check.mjs'
 import { alert } from '../lib/alert.mjs'
 
 let passed = 0, failed = 0
@@ -37,7 +37,7 @@ console.log('versions and the changelog')
   // The repository's own files, as the release on the host holds them.
   const mine = releaseState()
   const pkg = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8'))
-  check('the release is read from its own files: the guard, server.json and its name, the changelog', /^\d+\.\d+\.\d+$/.test(mine.guard) && mine.server === pkg.version && mine.serverName === 'xyz.proofofstock/proof-of-stock' && mine.changelog && Number.isInteger(mine.changelog.unreleased), JSON.stringify(mine))
+  check('the release is read from its own files: the guard, server.json and its name, the changelog', /^\d+\.\d+\.\d+$/.test(mine.guard) && mine.server === pkg.version && mine.serverName === 'com.proofofstock/proof-of-stock' && mine.changelog && Number.isInteger(mine.changelog.unreleased), JSON.stringify(mine))
   check('a release root with nothing in it gives nulls, never a throw', JSON.stringify(releaseState(tmp)) === JSON.stringify({ guard: null, server: null, serverName: null, changelog: null }))
 }
 
@@ -51,6 +51,32 @@ console.log('the registries, asked with an injected fetch')
   check('an answer about another package or server is not a version', odd.npm.error && odd.mcp.error, JSON.stringify(odd))
   const down = await readPublished({ serverName: NAME, fetchImpl: fake({ [NPM_GUARD_URL]: new Error('offline'), [mcpRegistryUrl(NAME)]: { status: 503 } }) })
   check('a registry that throws or answers an error is an error, not a version', down.npm.error && down.mcp.error === 'HTTP 503', JSON.stringify(down))
+}
+
+console.log('the public repository\'s GitHub release (owner, 05.12)')
+{
+  const fake = (gh) => async (url) => {
+    if (url !== GITHUB_RELEASE_URL) return { ok: true, status: 200, json: async () => ({}) }
+    if (gh instanceof Error) throw gh
+    return { ok: gh.status == null, status: gh.status ?? 200, json: async () => gh }
+  }
+  const got = async (gh) => (await readPublished({ serverName: NAME, fetchImpl: fake(gh) })).gh
+  check('the latest release\'s tag is its version, with or without the v', (await got({ tag_name: 'v2.1.0' })).version === '2.1.0' && (await got({ tag_name: '2.0.0' })).version === '2.0.0' && GITHUB_RELEASE_URL === 'https://api.github.com/repos/proofofstock/proof-of-stock/releases/latest')
+  const none = await got({ status: 404 })
+  check('no release at all (404) is none, which is behind any version, not an error', none.none === true && none.version === '0.0.0' && !none.error, JSON.stringify(none))
+  check('a tag that is no version, an error answer or a throw is unknown', (await got({ tag_name: 'landing-2026-11-19' })).error && (await got({ status: 403 })).error === 'HTTP 403' && (await got(new Error('offline'))).error)
+  const pubGh = (gh) => ({ ...pub('1.3.0', '2.1.0'), gh })
+  const first = staleChecks({ release: release(), published: pubGh({ version: '2.0.0' }), since: {}, now: NOW })
+  check('behind: the 3-day clock starts, no alert yet', first.since['stale:github-release'] === NOW && !keys(first.checks).includes('stale:github-release'))
+  const late = staleChecks({ release: release(), published: pubGh({ version: '2.0.0' }), since: first.since, now: NOW + 4 * D })
+  const lt = late.checks.find((c) => c.key === 'stale:github-release')
+  check('past 3 days: stale:github-release, naming both versions and the step that makes it', lt && lt.bad && lt.text.includes('2.0.0') && lt.text.includes('2.1.0') && /RELEASING\.md/.test(lt.text) && !/owner's step/.test(lt.text), lt && lt.text)
+  const nr = staleChecks({ release: release(), published: pubGh({ version: '0.0.0', none: true }), since: { 'stale:github-release': NOW - 4 * D }, now: NOW }).checks.find((c) => c.key === 'stale:github-release')
+  check('...with no release at all it says so, never "0.0.0"', nr && nr.bad && /no release at all/.test(nr.text) && !nr.text.includes('0.0.0'), nr && nr.text)
+  const ok = staleChecks({ release: release(), published: pubGh({ version: '2.1.0' }), since: late.since, now: NOW + 5 * D })
+  check('caught up: a clear, and the time is dropped', ok.checks.find((c) => c.key === 'stale:github-release')?.bad === false && !('stale:github-release' in ok.since))
+  const down = staleChecks({ release: release(), published: pubGh({ error: 'HTTP 403' }), since: { 'stale:github-release': NOW - 9 * D }, now: NOW })
+  check('GitHub not answering is neither an alert nor a clear, and keeps the clock', !keys(down.checks).includes('stale:github-release') && down.since['stale:github-release'] === NOW - 9 * D)
 }
 
 console.log('behind for more than 3 days, from the first run that saw it')

@@ -1,0 +1,25 @@
+{
+  "_finding": "07.12: the site as an app in both themes (owner). The light palette must keep every text colour at 4.5:1 on its surfaces, and the terminal must stay a dark window on a light page.",
+  "target": "apps/stocks-web/style.css",
+  "runner": ["node", "apps/themes-docs.test.mjs"],
+  "mutations": [
+    {
+      "name": "faint text in the light theme as pale as a hint, under 4.5:1",
+      "find": "--dim: #455066; --faint: #586174;",
+      "replace": "--dim: #455066; --faint: #9aa3b5;",
+      "expect": "FAIL light: --faint on --ink is at least 4.5:1"
+    },
+    {
+      "name": "the light theme forgets the page colour itself",
+      "find": ":root { color-scheme: light; --ink: #f4f6f9; ",
+      "replace": ":root { color-scheme: light; ",
+      "expect": "FAIL the light palette sets every colour text and surfaces use"
+    },
+    {
+      "name": "the terminal turns light with the page",
+      "find": ".term, .tape, .hero-try, .offline-card .offline-mark { color-scheme: dark; --ink: #050608;",
+      "replace": ".tape, .hero-try, .offline-card .offline-mark { color-scheme: dark; --ink: #050608;",
+      "expect": "FAIL the terminal, its ticker and the chips stay a dark window on a light page"
+    }
+  ]
+}

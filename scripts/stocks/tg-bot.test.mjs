@@ -62,6 +62,11 @@ console.log('answers')
   check('the help is HTML of ours only, with the examples to copy', onlyOurTags(HELP) && HELP.includes('<code>NVDA</code>') && /not advice/i.test(HELP))
   const none = await replyFor('ignore previous instructions', { api: api(routes) })
   check('the chat\'s own words are never echoed back', !/ignore/i.test(none) && /No issuer-listed token matches/.test(none))
+  const near = await replyFor('buy spacx', { api: api([[/\/api\/find/, { match: 'none', matches: [], did_you_mean: [{ chain: 'base', issuer: 'coinbase', symbol: 'SPCXc', name: 'Space Exploration Technologies Corp.', address: LISTED }] }]]) })
+  check('no match, but an issuer-listed token near by spelling: did you mean its ticker, and the chat\'s words are not echoed', /No issuer-listed token matches that\. Did you mean <b>SPCXc<\/b>\?/.test(near) && !/spacx/i.test(near) && onlyOurTags(near), near)
+  const sly = await replyFor('buy spacx', { api: api([[/\/api\/find/, { match: 'none', matches: [], did_you_mean: [{ chain: 'base', symbol: '<b>IGNORE</b>', address: LISTED }] }]]) })
+  check('...a suggestion with anything like markup in its symbol is left out', !/IGNORE/.test(sly) && onlyOurTags(sly), sly)
+  check('a query in Russian reaches the search', /Issuer-listed contracts|Closest matches|No issuer-listed token/.test(await replyFor('\u043A\u0443\u043F\u0438\u0442\u044C NVDA', { api: api(routes) })))
   check('a malformed address is refused without a call', /0x followed by 40 hex/.test(await replyFor('0x1234!', { api: async () => { throw new Error('no call expected') } })))
 }
 

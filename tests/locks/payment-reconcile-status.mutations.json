@@ -1,0 +1,52 @@
+{
+  "_finding": "The site carries the payment module's reconcile record to stp-health (outside audit, 06.12): the transaction, a reason code and a time, never the payer, and nothing malformed.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/payment-alerts.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the status leaves the record out",
+      "find": "to_reconcile: list, to_reconcile_total",
+      "replace": "to_reconcile: [], to_reconcile_total",
+      "expect": "FAIL a payment on the module reconcile record is in the status"
+    },
+    {
+      "name": "the status passes the module's entries as they are",
+      "find": ".slice(-50).map((e) => ({ transaction: TX_RE.test(String(e.transaction)) ? e.transaction : null, ...(TX_RE.test(String(e.transaction)) ? {} : { ref: e.ref }), why: /^[a-z_]{1,40}$/.test(String(e.why)) ? e.why : 'unknown', at: new Date(Date.parse(e.at)).toISOString() }))\n",
+      "replace": ".slice(-50)\n",
+      "expect": "FAIL a payment on the module reconcile record is in the status"
+    },
+    {
+      "name": "a record that is not a list reads as empty",
+      "find": "    if (!Array.isArray(raw)) return { list: [], total: 0, unreadable: true }\n",
+      "replace": "    if (!Array.isArray(raw)) return { list: [], total: 0, unreadable: false }\n",
+      "expect": "FAIL a record that is not a list is said as unreadable"
+    },
+    {
+      "name": "the time is passed on as the module wrote it",
+      "find": "at: new Date(Date.parse(e.at)).toISOString() }))\n    return { list, total: raw.length",
+      "replace": "at: e.at }))\n    return { list, total: raw.length",
+      "expect": "FAIL a time that is not ISO is shown as ISO"
+    },
+    {
+      "name": "only the shown entries are counted",
+      "find": "    return { list, total: raw.length, unreadable: setAside }\n",
+      "replace": "    return { list, total: list.length, unreadable: setAside }\n",
+      "expect": "FAIL ...but every entry is counted"
+    },
+    {
+      "name": "a ledger set aside is not said",
+      "find": "    return { list, total: raw.length, unreadable: setAside }\n",
+      "replace": "    return { list, total: raw.length, unreadable: false }\n",
+      "expect": "FAIL a module whose ledger was set aside"
+    },
+    {
+      "name": "an entry with no transaction is dropped",
+      "find": " || (e.transaction == null && REF_RE.test(String(e.ref)))",
+      "replace": "",
+      "expect": "FAIL an entry with no transaction is shown by its ref"
+    }
+  ]
+}

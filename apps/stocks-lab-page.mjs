@@ -144,7 +144,8 @@ export function labPage ({ board, golden, crash, version, assets }) {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>Lab · Proof of Stock</title>
-  <meta name="theme-color" content="#08090c">
+  <meta name="theme-color" content="#08090c" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f4f6f9" media="(prefers-color-scheme: light)">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="stylesheet" href="${esc(assets.css)}">
   <link rel="stylesheet" href="${esc(assets.docsCss)}">

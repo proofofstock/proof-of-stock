@@ -208,6 +208,14 @@ export function world (chain = 'base', o = {}) {
     const { method, params } = body
     if (wd.rpcDown && wd.rpcDown(method, params)) throw new Error('timeout')
     if (method === 'eth_blockNumber') { wd.readHead = wd.head; return { result: '0x' + (wd.head++).toString(16) } }
+    // A public RPC is several nodes at slightly different heights (mainnet.base.org, 08.12): the node that names `latest`
+    // can be ahead of the node that gets the next request. `lagging`: the top `lagging` blocks are not on the node that
+    // answers a read of a block by number (null) or a Multicall3 call by hash ("block not found: canonical hash").
+    // `notYetOnce`: that many reads of a block by number answer null first, the node not there yet. `hashNotYetOnce`: that
+    // many Multicall3 calls by hash are answered "block not found" first.
+    const lagged = (n) => wd.lagging > 0 && n > BigInt(wd.head) - BigInt(wd.lagging)
+    if (method === 'eth_getBlockByNumber' && params[0] !== 'latest' && params[0] !== 'safe' && (wd.notYetOnce > 0 || lagged(BigInt(params[0])))) { if (!lagged(BigInt(params[0]))) wd.notYetOnce--; return { result: null } }
+    if (method === 'eth_call' && params[1] && typeof params[1] === 'object' && String(params[0]?.to).toLowerCase() === MULTICALL3 && byHash.has(String(params[1].blockHash).toLowerCase()) && (lagged(byHash.get(String(params[1].blockHash).toLowerCase())) || (wd.hashNotYetOnce > 0 && wd.hashNotYetOnce--))) { wd.laggedRefusals = (wd.laggedRefusals || 0) + 1; return { error: { code: -32000, message: 'block not found: canonical hash ' + params[1].blockHash } } }
     if (method === 'eth_getBlockByNumber') { const n = params[0] === 'latest' || params[0] === 'safe' ? BigInt(wd.head) : BigInt(params[0]); return { result: { number: '0x' + n.toString(16), timestamp: '0x' + (wd.blockTime ? BigInt(wd.blockTime(n)) : 1764600000n + n * 2n).toString(16), hash: hashOf(n), ...(wd.baseFee != null ? { baseFeePerGas: wd.baseFee } : {}) } } }
     const tag = params[1]
     if (tag && typeof tag === 'object') { if (!tag.blockHash || !byHash.has(String(tag.blockHash).toLowerCase())) return { error: { code: -32000, message: 'header for hash not found' } }; wd.hashTags++ }

@@ -1,0 +1,28 @@
+{
+  "_finding": "Post-deploy audit, 08.12: two reasons the paid-pass module writes to its reconcile record had no words in stp-health, so their alerts said 'could not be read'; one of them (reverted_authorization_live) needs the opposite of the usual advice, since its USDC has not moved and a refund could pay twice.",
+  "target": "scripts/stocks/health-check.mjs",
+  "runner": [
+    "node",
+    "apps/payment-alerts.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "reverted_authorization_live has no words",
+      "find": "  reverted_authorization_live: 'our transaction reverted while",
+      "replace": "  reverted_authorization_liveX: 'our transaction reverted while",
+      "expect": "FAIL every reason the module writes has words: reverted_authorization_live"
+    },
+    {
+      "name": "unknown_after_broadcast has no words",
+      "find": "  unknown_after_broadcast: 'the settlement failed",
+      "replace": "  unknown_after_broadcastX: 'the settlement failed",
+      "expect": "FAIL every reason the module writes has words: unknown_after_broadcast"
+    },
+    {
+      "name": "a live authorization gets the usual refund advice",
+      "find": "    const act = Object.hasOwn(RECONCILE_ACT, e.why) ? RECONCILE_ACT[e.why] : RECONCILE_ACT_DEFAULT\n",
+      "replace": "    const act = RECONCILE_ACT_DEFAULT\n",
+      "expect": "FAIL a reverted payment whose authorization is still valid says do not refund yet, and to check after it expires"
+    }
+  ]
+}

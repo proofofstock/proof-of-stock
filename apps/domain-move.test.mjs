@@ -19,6 +19,13 @@ const check = (label, cond, detail) => {
 }
 const read = (rel) => fs.readFileSync(new URL('../' + rel, import.meta.url), 'utf8')
 const COM = 'https://proofofstock.com', XYZ = 'https://proofofstock.xyz'
+// x.y.z at least min, compared as numbers: 0.10.0 is above 0.4.0, which a pattern on the text gets wrong.
+const atLeast = (v, min) => {
+  const a = /^(\d+)\.(\d+)\.(\d+)$/.exec(String(v)), b = min.split('.').map(Number)
+  if (!a) return false
+  for (let i = 0; i < 3; i++) { const x = Number(a[i + 1]); if (x !== b[i]) return x > b[i] }
+  return true
+}
 
 console.log('the canonical host')
 {
@@ -35,15 +42,23 @@ console.log('the canonical host')
     check('a running app with no origin set sends a browser to proofofstock.com', r.status === 302 && r.headers.get('location') === COM + '/#mcp', r.status + ' ' + r.headers.get('location'))
   } finally { await app.stop(); fs.rmSync(empty, { recursive: true, force: true }) }
   const srv = JSON.parse(read('server.json'))
-  check('server.json points the registry at proofofstock.com and keeps its name', srv.name === 'xyz.proofofstock/proof-of-stock' && srv.websiteUrl === COM && srv.remotes.every((x) => x.url.startsWith(COM + '/')) && srv.icons.every((x) => x.src.startsWith(COM + '/')))
-  check('the guard asks proofofstock.com by default, from 0.4.0', DEFAULT_ENDPOINT === COM && /^0\.4\.\d+$/.test(GUARD_VERSION) && JSON.parse(read('packages/proofofstock-guard/package.json')).version === GUARD_VERSION)
+  check('server.json points the registry at proofofstock.com and is named by it (owner, 08.12)', srv.name === 'com.proofofstock/proof-of-stock' && srv.websiteUrl === COM && srv.remotes.every((x) => x.url.startsWith(COM + '/')) && srv.icons.every((x) => x.src.startsWith(COM + '/')))
+  check('the guard asks proofofstock.com by default, from 0.4.0', DEFAULT_ENDPOINT === COM && atLeast(GUARD_VERSION, '0.4.0') && JSON.parse(read('packages/proofofstock-guard/package.json')).version === GUARD_VERSION, GUARD_VERSION)
 }
+
+check('...and the version rule is a number rule: 0.10.0 and 1.0.0 pass, 0.3.9 does not', atLeast('0.10.0', '0.4.0') && atLeast('1.0.0', '0.4.0') && atLeast('0.4.0', '0.4.0') && !atLeast('0.3.9', '0.4.0') && !atLeast('0.4', '0.4.0'))
 
 console.log('proofofstock.xyz stays ours')
 {
   check('.xyz remains in LIST_ORIGINS, beside .com', LIST_ORIGINS.includes(XYZ) && LIST_ORIGINS.includes(COM))
   check('the canary\'s old host is .xyz, whatever the site it checks', OLD_HOST === XYZ)
-  check('the registry still proves its name on .xyz', /login http --domain proofofstock\.xyz /.test(read('.github/workflows/mcp-registry.yml')))
+  // Owner, 08.12: the name moves to com.proofofstock; publishing proves .com, and only the --deprecate-xyz mode proves
+  // .xyz, to mark the earlier name deprecated with a pointer to the new one.
+  const reg = read('scripts/mcp-registry-publish.sh')
+  const pubPart = (reg.match(/^if \[ "\$ACTION" = publish \]; then\n[\s\S]*?(?=^else$)/m) || [''])[0]
+  const depPart = (reg.match(/^else\n[\s\S]*?(?=^fi$)/m) || [''])[0]
+  check('the registry publishes under .com, proved on .com', /login http --domain proofofstock\.com /.test(pubPart) && /\.\/mcp-publisher publish$/m.test(pubPart) && !/proofofstock\.xyz/.test(pubPart))
+  check('...and the --deprecate-xyz mode, by hand only, proves .xyz and deprecates every version of the old name with a pointer to the new', /^if \[ "\$\{1:-\}" = "--deprecate-xyz" \]; then ACTION=deprecate-xyz; shift; fi$/m.test(reg) && /^OLD_NAME=xyz\.proofofstock\/proof-of-stock$/m.test(reg) && /login http --domain proofofstock\.xyz /.test(depPart) && /\.\/mcp-publisher status --status deprecated --all-versions --yes --message "Moved to \$server_name[^"]*" "\$OLD_NAME"$/m.test(depPart) && !/mcp-publisher publish/.test(depPart))
 }
 
 console.log('the served docs')

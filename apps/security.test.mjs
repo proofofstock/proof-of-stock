@@ -10,6 +10,7 @@ import { injectMeta } from '../evm/core/stocks/page-meta.mjs'
 import { historyPage, createHistoryStore } from './stocks-history.mjs'
 import { createDocsRenderer } from './stocks-docs.mjs'
 import { invalid } from './stocks-mcp-http.mjs'
+import { COINBASE_URL } from '../evm/core/stocks/registries.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -174,7 +175,11 @@ console.log('lists are a window; the archive is not a download')
   const item = (i, days) => ({ address: '0x' + i.toString(16).padStart(40, '0'), symbol: 'NVDAc', name: 'n', kind: 'registry_symbol', registry_symbol: 'NVDAc', registry_address: '0x' + 'a'.repeat(40), first_seen_at: new Date(NOW - days * 86400e3).toISOString(), deployer: i <= 3 ? '0x' + 'd'.repeat(40) : null })
   const items = [...Array.from({ length: 60 }, (_, i) => item(i + 1, 1)), ...Array.from({ length: 40 }, (_, i) => item(i + 100, 30))]
   fs.writeFileSync(path.join(peg, 'impostors.json'), JSON.stringify({ generated_at: new Date(NOW).toISOString(), counts: { registry_symbol: 100 }, listed: 100, items }))
-  const app = createStocksWeb({ listLocks: false, roots: { base: root, robinhood: path.join(tmp, 'imp-rh') }, fetchImpl: async () => ({ ok: false, status: 503, json: async () => ({}) }), now: () => NOW, log: () => {}, analytics: { enabled: false } })
+  // A look-alike list is published only checked against a fresh issuer list (outside security report, 08.12): Base's is read.
+  const fetchImpl = async (url) => String(url).startsWith(COINBASE_URL)
+    ? { ok: true, status: 200, json: async () => ({ tokens: [{ contract_address: '0x' + 'a'.repeat(40), symbol: 'NVDAc', name: 'NVIDIA', isin: 'US67066G1040', multiplier: '1', nav_price: '180', nav_price_updated_at: new Date(NOW).toISOString(), total_supply: '5' }] }) }
+    : { ok: false, status: 503, json: async () => ({}) }
+  const app = createStocksWeb({ listLocks: false, roots: { base: root, robinhood: path.join(tmp, 'imp-rh') }, fetchImpl, now: () => NOW, log: () => {}, analytics: { enabled: false } })
   const { port } = await app.start(0, '127.0.0.1')
   const j = await (await fetch(`http://127.0.0.1:${port}/stocks/api/impostors?chain=base&limit=1000`)).json()
   const b = j.chains.base

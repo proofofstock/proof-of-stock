@@ -13,6 +13,7 @@ In scope:
 - the Telegram bot [@ProofofStockBot](https://t.me/ProofofStockBot);
 - paid passes over x402 (USDC on Base);
 - the `@proofofstock/guard` package (`packages/proofofstock-guard`);
+- the Buy skill (`packages/buy-skill`);
 - the code in this repository.
 
 Most valuable to us: a passport, guard or MCP answer that calls an impostor genuine (or a genuine token an impostor),
@@ -23,17 +24,10 @@ with no working case, and the registries or chains themselves (report those to t
 
 ## Reward
 
-**100 USD, paid in USDC on Base, for a critical finding.** Critical means one of:
+From 8 December 2026 money rewards are paused while the product changes fast. Reports are still welcome: we answer
+every one, fix what reproduces, tell you when the fix is live, and credit you publicly if you want to be credited.
 
-- an answer of ours (site, JSON API, MCP, the bot, the guard) that calls a contract the issuer's own when it is not on
-  that issuer's list, or calls the issuer's own contract an impostor;
-- a paid pass granted without the payment it names, or a payment taken from someone beyond the one they signed;
-- text of a caller or of a token's creator reaching a sentence we tell agents to quote, or markup we serve.
-
-The terms: the first private report of an issue gets it; it has to reproduce against the live service or the code in
-this repository; and the test must not harm anyone else (no flooding, no other people's funds or data). We confirm,
-fix, and pay to an address you name, and we credit you if you want to be credited. Anything less than critical gets
-our thanks and a fix, not a reward.
+Reports received before 8 December 2026 are paid under the table in force when they arrived.
 
 ## Threat model
 
@@ -46,8 +40,10 @@ https://proofofstock.com/docs/explanation/threat-model.md. Read that first if yo
 No accounts, no cookies and no wallets of yours. A caller can change nothing we hold: the site and the MCP server read
 public registries, public chain data and issuer prices; the visit counter appends an anonymous row; and a payment
 header makes the server submit the payer's own signed USDC transfer, or hand it to Coinbase's facilitator, and
-nothing else. The project holds two keys and two other credentials (a facilitator API key for x402 v2 and the Telegram
-bot's token, see the threat model), all on the host in root-only files, each handed to exactly one unit. The keys:
+nothing else. The project holds two keys and three other credentials (a facilitator API key for x402 v2, the Telegram
+bot's token and the alert bot's token, see the threat model), all on the host in root-only files, each handed only to
+the units that use it, by `LoadCredential`. The public repository holds no Actions secret, and the MCP registry's
+signing key lives only on the owner's own machine. The keys:
 
 - the **anchor key** writes the daily anchor mirror: it signs a transaction to its own address with zero value and
   nothing else;

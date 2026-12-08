@@ -222,8 +222,9 @@ curl -s 'https://proofofstock.com/api/find?q=nvda'
 | `chain` | no | `base` or `robinhood`; omitted: every loaded chain |
 
 Matching is the same as [`find_stock_token`](./tools.md#tool-find_stock_token): exact ticker or ISIN first, and only
-exact matches when any exist; otherwise name-word and prefix matches with `match_quality`; otherwise `matches: []`
-with `reason`. At most 25 matches; `more` counts the rest. `missing` lists chains whose registry has not loaded yet.
+exact matches when any exist; otherwise brand, name-word and prefix matches with `match_quality`; otherwise `matches: []`
+with `reason` and, when an issuer-listed token is a typo away, `did_you_mean`. Words of intent ("buy", "price", and the same in Russian)
+are dropped when the query as typed finds nothing, and `query_cleaned` says so. At most 25 matches; `more` counts the rest. `missing` lists chains whose registry has not loaded yet.
 
 | Status | When |
 |---|---|

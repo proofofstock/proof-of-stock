@@ -99,5 +99,6 @@ answer comes with the way to check it.
 
 ## Found something wrong?
 
-hello@proofofstock.com, or [security.txt](https://proofofstock.com/.well-known/security.txt). A critical finding, a
-false "listed" above all, earns a reward: see `SECURITY.md`.
+hello@proofofstock.com, or [security.txt](https://proofofstock.com/.well-known/security.txt). A wrong verdict, a
+false "listed" above all, is the report we want most. From 8 December 2026 money rewards are paused while the product
+changes fast; reports are still welcome, answered, and credited publicly with your consent: see `SECURITY.md`.

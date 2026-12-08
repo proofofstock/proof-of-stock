@@ -1,0 +1,94 @@
+{
+  "_finding": "08.12: the landing's dry-run line and section say only what the code does. 'Run' never stands alone as a trade made for the reader; what is pinned to a block, what is read back and what a wallet address is needed for are said exactly.",
+  "target": "apps/stocks-web/index.html",
+  "runner": [
+    "node",
+    "apps/landing-dry-run.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the hero says we run the trade",
+      "find": "<b>Others tell you what a token is. We dry-run the trade before you sign it.</b>",
+      "replace": "<b>Others tell you what a token is. We run the trade before you sign it.</b>",
+      "expect": "FAIL the positioning line is there once"
+    },
+    {
+      "name": "the hero drops never signed or sent",
+      "find": "the very swap run against the live token contract, never signed or sent. Proof",
+      "replace": "the very swap run against the live token contract. Proof",
+      "expect": "FAIL under it, what stands behind the line"
+    },
+    {
+      "name": "every override is said to be read back",
+      "find": "and the dollar balance and allowance are read back before the swap.",
+      "replace": "and every override is read back before the swap.",
+      "expect": "FAIL \"the dollar balance and allowance are read back before the swap\""
+    },
+    {
+      "name": "KyberSwap is said to be pinned to a block too",
+      "find": "KyberSwap's router is asked beside it; it names no block, and the answer says so.",
+      "replace": "KyberSwap's router is asked beside it, at the same block.",
+      "expect": "FAIL \"KyberSwap's router is asked beside it; it names no block\""
+    },
+    {
+      "name": "the command is promised in every answer",
+      "find": "and, where one command can do it, gives the command",
+      "replace": "and gives the command",
+      "expect": "FAIL \"where one command can do it, gives the command\""
+    },
+    {
+      "name": "a figure appears in the section",
+      "find": "<h4>Proof in every answer</h4>",
+      "replace": "<h4>Proof in every answer, in 300 ms</h4>",
+      "expect": "FAIL no figure in it"
+    },
+    {
+      "name": "the dry run is called a guarantee",
+      "find": "<td class=\"dry-yes\">Shown, where the swap would fail</td>",
+      "replace": "<td class=\"dry-yes\">Shown: a guarantee your swap is safe</td>",
+      "expect": "FAIL the table promises a revert only with a wallet address"
+    },
+    {
+      "name": "another service is named",
+      "find": "<td>A curve and a fee it assumes</td>",
+      "replace": "<td>A curve and a fee it assumes, as SomeRival does</td>",
+      "expect": "FAIL it names the venues it asks and no other service"
+    },
+    {
+      "name": "the place of the live answer is gone from the page",
+      "find": "<!--cmp-live-->",
+      "replace": "",
+      "expect": "FAIL the side-by-side stands in the section once"
+    },
+    {
+      "name": "something is put between the headline and the line",
+      "find": "    <p class=\"hero-run\">",
+      "replace": "    <p class=\"kicker\">New</p>\n    <p class=\"hero-run\">",
+      "expect": "FAIL the positioning line is there once"
+    },
+    {
+      "name": "the file's own description keeps the old words",
+      "find": "<meta name=\"description\" content=\"Others tell you what a token is. We dry-run the trade before you sign it. ",
+      "replace": "<meta name=\"description\" content=\"Proof of Stock. ",
+      "expect": "FAIL the same words open the page description"
+    },
+    {
+      "name": "the identity check names a service",
+      "find": "<p class=\"cmp-sub\">what a token checker typically returns</p>",
+      "replace": "<p class=\"cmp-sub\">what SomeRival returns</p>",
+      "expect": "FAIL the left side is an identity check in general"
+    },
+    {
+      "name": "a figure is written into the idle list",
+      "find": "<dd>tokens out and the price, for this size</dd>",
+      "replace": "<dd>0.51 tokens out</dd>",
+      "expect": "FAIL the side-by-side stands in the section once"
+    },
+    {
+      "name": "the question asks about another size",
+      "find": "<b>$100 of NVDAc on Base</b>",
+      "replace": "<b>$500 of NVDAc on Base</b>",
+      "expect": "FAIL one question heads both answers"
+    }
+  ]
+}

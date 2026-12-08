@@ -22,6 +22,12 @@ Code: `deployment/cloudflare/killswitch/`. `logic.mjs` holds the rule, `worker.m
 - **No issuer prefix:** on Base, an address we call listed without the pinned prefix `0xb200000000000000000000`.
 - **Proof mismatch:** our list does not hash to the `list_proof` that names it, or the proof points outside our site.
 - **Look-alike listed:** the known look-alike `0x02ec…b384` answered as listed.
+- **Ondo's list** (security audit, 08.12): on Robinhood Chain the switch also reads Ondo's own list (the CSV its
+  addresses page links) and compares the Ondo `list_proof` our server answers with, by the same rules: an address we
+  call listed by Ondo that Ondo does not list trips it like any other.
+- **Our look-alike on an issuer's list** (security audit, 08.12): an address on our `/denylist.json` that the issuer
+  (or Ondo, on Robinhood Chain) lists, at every run for 20 minutes or longer. Our server drops a new listing within
+  minutes, so the grace covers that; a denylist our server refuses (503) is never a problem.
 
 **Never trips it:**
 - **We are behind the issuer.** The issuer lists a token we do not have yet.
@@ -72,7 +78,8 @@ random probe, and keeps strikes for each chain on each host (`base`, `robinhood`
 could answer one host honestly and lie on the other. Two runs in a row with a problem on any one of them trip the
 switch, and the trip suspends every verdict route on every host. A `list_proof` on either host is ours; anything
 else is a problem. Our server is asked with `redirect: 'manual'`: a list URL that redirects is a problem, never
-followed to whatever it points at. A run makes at most about thirty subrequests, under the free plan's fifty.
+followed to whatever it points at. A run makes at most about forty subrequests (Ondo's list and the denylist
+included), under the free plan's fifty.
 
 Each zone must be in the same Cloudflare account. No header, cookie or query gets past a tripped switch.
 

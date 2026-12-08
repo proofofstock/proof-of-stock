@@ -1,0 +1,13 @@
+{
+  "_finding": "Security audit, 08.12 (A3): the stdio MCP and the passport CLI built a passport from the issuer's list read raw, past the list locks, the refusal of an empty or shrunk list and the co-issuer lists: an address with no issuer prefix came back in_registry true. Both now give the site's own answer; a refusal of the site is never turned into an answer of ours.",
+  "target": "scripts/stocks/passport.mjs",
+  "runner": ["node", "scripts/stocks/passport.test.mjs"],
+  "mutations": [
+    {
+      "name": "a refusal of the site is taken for a passport",
+      "find": "  if (r.status !== 200 || !j) throw new Error(",
+      "replace": "  if (!j) throw new Error(",
+      "expect": "FAIL a refusal of the site is an error in its words, never a passport of ours"
+    }
+  ]
+}

@@ -130,10 +130,35 @@ export function evaluate ({ status, siteError = null, runs = {}, prevRuns = {}, 
 export const SETTLEMENT_GAS_MIN_WEI = 3n * 10n ** 14n
 /** A late settlement is announced in the run after it is logged, once (alert() sends a key at most hourly). */
 export const LATE_SETTLEMENT_WINDOW_S = 20 * 60
+/** A payment on the module's reconcile record is reminded once a day while it stays there. */
+export const RECONCILE_EVERY_MS = 24 * 3600e3
+/** At most this many payments on the record get an alert each; the rest are one alert with their count. */
+export const RECONCILE_EACH_MAX = 5
+/** The module's reasons, in words. Anything else is shown as unreadable, never as its raw text. */
+export const RECONCILE_WHY = Object.freeze({
+  no_receipt: 'it was broadcast and the chain gave no answer by the end of the watch',
+  receipt_not_the_payment: 'its receipt could not be read as the payment',
+  restart_during_watch: 'the site restarted while it was watching the transaction',
+  // Outside review, 08.12.
+  facilitator_no_answer: 'Coinbase\'s facilitator was asked to settle it and gave no answer, so no transaction is known',
+  facilitator_failed_on_chain: 'Coinbase\'s facilitator said the settlement failed on chain',
+  reverted_authorization_used: 'our transaction reverted, but the chain says the payer\'s authorization was used by another one',
+  revert_unconfirmed: 'our transaction reverted, and the chain could not say whether the payer\'s authorization was used',
+  // Post-deploy audit, 08.12: two codes the module writes that had no words, so the alert said "could not be read".
+  reverted_authorization_live: 'our transaction reverted while the payer\'s authorization was still valid: the USDC has not moved yet, but anyone holding that signature (it is public in our reverted calldata) may still use it until it expires',
+  unknown_after_broadcast: 'the settlement failed after it may have reached the chain, with no transaction hash known, so whether the USDC moved is not known',
+})
+/** What to do, where it is not the usual refund-if-it-moved. Anything else gets RECONCILE_ACT_DEFAULT. */
+export const RECONCILE_ACT = Object.freeze({
+  // The USDC has NOT moved: a refund now would pay the payer twice if the authorization is used later.
+  reverted_authorization_live: 'Do not refund yet: check whether the authorization was used after it expires (its validBefore). If it was used and no pass was given, refund the payer by hand; if it expired unused, nothing moved and nothing is owed. The payer\'s retry asks the chain again and clears the record if it paid.',
+})
+export const RECONCILE_ACT_DEFAULT = 'If it succeeded on chain and no pass was given, refund the payer by hand (a refund does not cancel the pass: a payer who retries later still gets one).'
 
 /**
  * Paid passes (apps/stocks-web.mjs paymentsStatus): selling paused after failed settlements, a broadcast still without
- * a receipt after the module's watch (refund by hand if the USDC moved), and gas on the settlement wallet. Nothing when
+ * a receipt after the module's watch (refund by hand if the USDC moved), a payment on the module's reconcile record
+ * (reminded daily while it is there), and gas on the settlement wallet. Nothing when
  * passes are off. A late settlement is never "resolved": it is a task for a person, sent once.
  */
 export function paymentChecks ({ payments, balanceWei = null, balanceError = null, now }) {
@@ -143,8 +168,38 @@ export function paymentChecks ({ payments, balanceWei = null, balanceError = nul
   out.push({ key: 'x402:paused', bad: paused, text: paused
     ? 'paid passes are paused until ' + payments.paused_until + ': several settlements in a row failed on chain after they were sent. Look at the stp-web journal ([x402] settlement failed) before it resumes.'
     : 'paid passes are on sale again.' })
+  // The reconcile record (outside audit, 06.12): a payment whose USDC may have reached the payee with no pass given. The
+  // module keeps it on disk until the pass is granted after all, or for 30 days; while it is there, a reminder a day.
+  const owed = new Set()
+  const listed = Array.isArray(payments.to_reconcile) ? payments.to_reconcile : []
+  let told = 0
+  for (const e of listed) {
+    const tx = /^0x[0-9a-f]{64}$/.test(e?.transaction || '') ? e.transaction : null
+    // No transaction (outside review, 08.12): the ref, a hash of the payer and the authorization's nonce, names it.
+    const ref = !tx && e?.transaction == null && /^[0-9a-f]{16}:0x[0-9a-f]{64}$/.test(e?.ref || '') ? e.ref : null
+    if ((!tx && !ref) || !Number.isFinite(Date.parse(e.at))) continue
+    if (tx) owed.add(tx)
+    if (told >= RECONCILE_EACH_MAX) continue // counted below in one alert, never a burst of them
+    told++
+    const why = Object.hasOwn(RECONCILE_WHY, e.why) ? RECONCILE_WHY[e.why] : 'its outcome could not be read'
+    const where = tx ? 'https://basescan.org/tx/' + tx + ' .'
+      : 'No transaction is known: look on the USDC contract for the AuthorizationUsed event with nonce ' + ref.slice(17) + ' (record ref ' + ref + ').'
+    const act = Object.hasOwn(RECONCILE_ACT, e.why) ? RECONCILE_ACT[e.why] : RECONCILE_ACT_DEFAULT
+    out.push({ key: 'x402:reconcile:' + (tx || ref), bad: true, everyMs: RECONCILE_EVERY_MS, text: 'a pass payment needs a person since ' + new Date(Date.parse(e.at)).toISOString() + ': ' + why + '. ' + where + ' ' + act + ' The record clears itself if the pass is granted; until then this is repeated daily.' })
+  }
+  // What the alerts above do not cover: entries past the ones told, past the 50 the status shows, or malformed; and a
+  // record the site could not read at all. Each is an alert, never silence (outside review, 06.12).
+  const total = Number.isInteger(payments.to_reconcile_total) ? Math.max(payments.to_reconcile_total, listed.length) : listed.length
+  const rest = total - told
+  out.push({ key: 'x402:reconcile-more', bad: rest > 0, everyMs: RECONCILE_EVERY_MS, text: rest > 0
+    ? rest + ' more pass payment(s) on the reconcile record than the alerts name: see /stocks/api/status/payments and the stp-web journal ([x402] ALERT reconcile).'
+    : 'every payment on the reconcile record has its own alert.' })
+  out.push({ key: 'x402:reconcile-unreadable', bad: payments.to_reconcile_unreadable === true, everyMs: RECONCILE_EVERY_MS, text: payments.to_reconcile_unreadable === true
+    ? 'the reconcile record of pass payments could not be read, or the payment ledger did not read and was set aside (a file <ledger>.unreadable-* beside STP_X402_STATE): payments that may need a refund are not shown. Look at the stp-web journal ([x402] ALERT), check the set-aside file, and move it away once it is checked.'
+    : 'the reconcile record of pass payments is readable again.' })
   for (const e of Array.isArray(payments.late_settlements) ? payments.late_settlements : []) {
     if (!/^0x[0-9a-f]{64}$/.test(e?.transaction || '') || !(now - Date.parse(e.at) < LATE_SETTLEMENT_WINDOW_S * 1000)) continue
+    if (owed.has(e.transaction)) continue // the reconcile line above says it, and better
     out.push({ key: 'x402:late:' + e.transaction, bad: true, text: 'a pass payment was sent and has no receipt after 10 minutes: https://basescan.org/tx/' + e.transaction + '. If the USDC moved and no pass was given, refund it by hand (the stp-web journal line [x402] settled is the record).' })
   }
   if (balanceError) out.push({ key: 'x402:gas', bad: true, text: 'the gas balance of the settlement wallet ' + payments.settlement_wallet + ' could not be read (' + String(balanceError).slice(0, 80) + ').' })
@@ -563,6 +618,8 @@ export const STALE_RELEASE_DAYS = 7
 export const NPM_GUARD_URL = 'https://registry.npmjs.org/@proofofstock%2fguard/latest'
 /** The official MCP registry's latest version of a server, by its name: `{ server: { name, version }, _meta }`. */
 export const mcpRegistryUrl = (name) => `https://registry.modelcontextprotocol.io/v0/servers/${encodeURIComponent(name)}/versions/latest`
+/** The public repository's latest GitHub release (drafts and pre-releases are not "latest"): `{ tag_name }`, 404 when none. */
+export const GITHUB_RELEASE_URL = 'https://api.github.com/repos/proofofstock/proof-of-stock/releases/latest'
 /** Where the first-seen times live: a key of their own in the alert state file (scripts/lib/alert.mjs). */
 export const STALE_SINCE_KEY = 'stale-since'
 const RELEASE_ROOT = path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..')
@@ -613,13 +670,23 @@ export async function readPublished ({ serverName, fetchImpl = fetch } = {}) {
   }
   const npm = await get(NPM_GUARD_URL, (j) => j && j.name === '@proofofstock/guard' ? j.version : null)
   const mcp = serverName ? await get(mcpRegistryUrl(serverName), (j) => j && j.server && j.server.name === serverName ? j.server.version : null) : { error: 'server.json names no server' }
-  return { npm, mcp }
+  // GitHub answers 404 for a repository with no release at all: that is "none", which is behind any version, not an
+  // error. Any other failure is unknown, as above.
+  let gh
+  try {
+    const r = await fetchImpl(GITHUB_RELEASE_URL, { headers: { accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(10_000) })
+    if (r.status === 404) gh = { version: '0.0.0', none: true }
+    else if (!r.ok) gh = { error: `HTTP ${r.status}` }
+    else { const m = /^v?(\d+\.\d+\.\d+)$/.exec(String((await r.json())?.tag_name ?? '')); gh = m ? { version: m[1] } : { error: 'no version tag in the answer' } }
+  } catch (e) { gh = { error: String((e && e.name) || e).slice(0, 60) } }
+  return { npm, mcp, gh }
 }
 
 /**
- * The three staleness checks. `since` is the first-seen time of each condition, as kept; the new one is returned.
+ * The four staleness checks. `since` is the first-seen time of each condition, as kept; the new one is returned.
  *   stale:npm-guard    npm's latest @proofofstock/guard below the release's packages/proofofstock-guard for > 3 days
  *   stale:mcp-registry the MCP registry's latest version below the release's server.json for > 3 days
+ *   stale:github-release the public repository's latest GitHub release below the release's server.json for > 3 days
  *   stale:release      [Unreleased] has entries and the newest dated release is > 7 days old
  * A registry that could not be read gives no check (no alert, no clear) and keeps its first-seen time; `notes` says so,
  * for the journal. A condition that clears drops its first-seen time.
@@ -628,7 +695,7 @@ export async function readPublished ({ serverName, fetchImpl = fetch } = {}) {
 export function staleChecks ({ release, published, since = {}, now, publishDays = STALE_PUBLISH_DAYS, releaseDays = STALE_RELEASE_DAYS }) {
   const checks = [], notes = [], next = {}
   const days = (ms) => Math.floor(ms / 864e5)
-  const behind = (key, what, mine, got, where) => {
+  const behind = (key, what, mine, got, where, how = "Publishing it is the owner's step (deployment/PUBLISHING.md).") => {
     if (!got || got.error) { notes.push(`${key}: ${where} could not be read (${got ? got.error : 'not asked'}); not compared this run`); if (Number.isFinite(since[key])) next[key] = since[key]; return }
     const below = versionBelow(got.version, mine)
     if (below == null) { notes.push(`${key}: cannot compare ${where}'s ${got.version} with the release's ${mine}`); if (Number.isFinite(since[key])) next[key] = since[key]; return }
@@ -638,12 +705,13 @@ export function staleChecks ({ release, published, since = {}, now, publishDays 
     // Within the grace the condition is neither an alert nor a clear: a lost first-seen time must never send RESOLVED
     // for something still behind.
     if (!(now - first > publishDays * 864e5)) { notes.push(`${key}: ${where} is behind the release, for less than ${publishDays} days`); return }
-    checks.push({ key, bad: true, text: `${what} on ${where} is ${got.version}, below the release's ${mine}, for ${days(now - first)} days. Publishing it is the owner's step (deployment/PUBLISHING.md).` })
+    checks.push({ key, bad: true, text: `${got.none ? `${where} has had no release at all` : `${what} on ${where} is ${got.version}, below the release's ${mine},`} for ${days(now - first)} days. ${how}` })
   }
   if (release.guard) behind('stale:npm-guard', '@proofofstock/guard', release.guard, published.npm, 'npm')
   else notes.push('stale:npm-guard: the release has no readable packages/proofofstock-guard/package.json')
   if (release.server) behind('stale:mcp-registry', 'The MCP server', release.server, published.mcp, 'the official MCP registry')
   else notes.push('stale:mcp-registry: the release has no readable server.json')
+  if (release.server) behind('stale:github-release', 'The latest release', release.server, published.gh, 'GitHub', 'Make it at the public export (deployment/RELEASING.md, step 4).')
   const cl = release.changelog
   if (cl && cl.unreleased != null) {
     // By UTC days: a release dated the 20th is 7 days old on the 27th, all day, and stale from the 28th.
@@ -667,7 +735,7 @@ export function writeStaleSince (file, since) {
   try { fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 }); const tmp = file + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(s), { mode: 0o600 }); fs.renameSync(tmp, file) } catch (_) { /* tried again next run */ }
 }
 
-/** One run of the three: read the release, ask the two registries, keep the first-seen times. Never throws. */
+/** One run of the four: read the release, ask the two registries and GitHub, keep the first-seen times. Never throws. */
 export async function outsideChecks ({ now, env = process.env, fetchImpl = fetch, root = RELEASE_ROOT, log = (m) => console.log(m) } = {}) {
   const file = env.STP_ALERT_STATE || '/var/lib/stp-alerts/state.json'
   const release = releaseState(root)

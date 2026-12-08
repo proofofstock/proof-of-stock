@@ -14,8 +14,8 @@
     },
     {
       "name": "every page gets the demo's wider CSP",
-      "find": "  'content-security-policy': \"default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri",
-      "replace": "  'content-security-policy': \"default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://api.geckoterminal.com https://aggregator-api.kyberswap.com; base-uri",
+      "find": "  'content-security-policy': \"default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri",
+      "replace": "  'content-security-policy': \"default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://api.geckoterminal.com https://aggregator-api.kyberswap.com; manifest-src 'self'; worker-src 'self'; base-uri",
       "expect": "FAIL /stocks/api keeps connect-src 'self'"
     },
     {

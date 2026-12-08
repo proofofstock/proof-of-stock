@@ -1,0 +1,31 @@
+{
+  "_finding": "08.12: the landing's How it works picture. Whatever the script draws must be hidden for a reader who asked for less motion, a phone must get the upright drawing, and no colour may be its own.",
+  "target": "apps/stocks-web/style.css",
+  "runner": ["node", "apps/landing-flow.test.mjs"],
+  "mutations": [
+    {
+      "name": "the script's dots stay on screen for a reader who asked for less motion",
+      "find": "{ .fl-live { display: none; } .fl-a, .fl-b { transition: none; } }",
+      "replace": "{ .fl-a, .fl-b { transition: none; } }",
+      "expect": "FAIL with prefers-reduced-motion whatever the script drew is hidden"
+    },
+    {
+      "name": "a phone gets the wide drawing, too small to read",
+      "find": ".flow-flw { display: none; } .flow-fln { display: block; }",
+      "replace": "",
+      "expect": "FAIL a phone gets the upright drawing"
+    },
+    {
+      "name": "a colour of its own that the light theme does not change",
+      "find": ".fl-a, .fl-ghost { fill: var(--accent-hi); }",
+      "replace": ".fl-a, .fl-ghost { fill: #4d8bff; }",
+      "expect": "FAIL light and dark"
+    },
+    {
+      "name": "the stylesheet starts moving a paint property",
+      "find": ".fl-a, .fl-b { transition: opacity .2s ease-out; }",
+      "replace": ".fl-a, .fl-b { transition: fill .2s ease-out; }",
+      "expect": "FAIL the stylesheet animates nothing in it"
+    }
+  ]
+}

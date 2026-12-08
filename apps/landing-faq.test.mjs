@@ -4,6 +4,7 @@
 // Run: node apps/landing-faq.test.mjs
 import fs from 'node:fs'
 import { SECURITY_HEADERS } from './stocks-web.mjs'
+import { installLinks } from './mcp-install-links.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -79,12 +80,11 @@ console.log('examples and captions say what they are')
   check('...and the two seal mosaics say which is the seal of the day and which is the record as shown', html.includes('<figcaption>Sealed that day</figcaption>') && html.includes('<figcaption>Seal of the record as shown</figcaption>'))
 }
 
-console.log('Bankr in the connect list')
+console.log('no Bankr line in the connect list')
 {
-  // The Bankr skill was nowhere on the site (owner, 21.11). It is in review at Bankr, so the page says so and links the
-  // submission, never "available in Bankr" before it is.
+  // The Bankr catalog submission is closed (owner, 08.12: they will not take it), so the site no longer names or links it.
   const agents = (html.match(/<section class="agents"[\s\S]*?<\/section>/) || [''])[0]
-  check('the agents section names the Bankr skill, says it is in review, and links the submission', /<li><b>Bankr:<\/b>/.test(agents) && /in review/.test(agents) && agents.includes('href="https://github.com/BankrBot/skills/pull/860"'))
+  check('the agents section names no Bankr skill and links no Bankr submission', !/Bankr/.test(agents) && !agents.includes('BankrBot/skills'))
 }
 
 console.log('the wall of findings')
@@ -163,6 +163,9 @@ console.log('the public exam on the landing')
   check('...the command is in help, prints the metrics, the set hash and how to rerun it', /\['exam', '[^']+'\]/.test(js) && /if \(cmd === 'exam'\) return examView\(input\)/.test(js) && /set SHA-256/.test(fns[1]) && /rerun it yourself: /.test(fns[1]) && /false "listed"/.test(fns[1]))
   const exq = shown.find(([q]) => q === 'Has anyone audited it? Why trust it?')
   check('...and the FAQ says how the answers are checked: the daily public exam and its branch, under the audit question, which says no audit has been published', exq && /public exam/.test(exq[1]) && /exam branch/.test(exq[1]) && /rerun/.test(exq[1]) && /^No independent audit has been published, and we do not claim one./.test(exq[1]))
+  const sec = fs.readFileSync(new URL('../SECURITY.md', import.meta.url), 'utf8')
+  const reward = sec.slice(sec.indexOf('## Reward'), sec.indexOf('## Threat model'))
+  check('...and says, as SECURITY.md does, that money rewards are paused from 8 December 2026, while reports are still answered and credited', exq && /From 8 December 2026 money rewards for reports are paused/.test(exq[1]) && !/\d+ USD/.test(exq[1]) && /From 8 December 2026 money rewards are paused/.test(reward) && /Reports received before 8 December 2026 are paid under the table in force when they arrived\./.test(reward) && !/\d+ USD/.test(reward))
 }
 
 console.log('the agent wire in the hero')
@@ -319,9 +322,9 @@ console.log('connecting from Claude and ChatGPT')
   // Three lines, one each, and each one short: the column stood taller than the card beside it, and a reader who has
   // already decided to connect does not read a paragraph about it (owner, 15.11). The exact steps are not lost - the
   // card below carries the whole ChatGPT path and the tutorial carries the plans and the @ step, both checked here.
-  check('Claude, ChatGPT, the clients that copy from the card, then Bankr, one short line each', items.length === 4 && items[0].startsWith('<b>Claude:</b>') && gpt.startsWith('<b>ChatGPT</b>') && /^<b>Claude Code, other clients, npm:<\/b>/.test(items[2]) && items[3].startsWith('<b>Bankr:</b>') && items.every((t) => t.replace(/<[^>]*>/g, '').length < 135), items.map((t) => t.replace(/<[^>]*>/g, '').length).join())
+  check('Claude, ChatGPT, then the clients that copy from the card, one short line each', items.length === 3 && items[0].startsWith('<b>Claude:</b>') && gpt.startsWith('<b>ChatGPT</b>') && /^<b>Claude Code, other clients, npm:<\/b>/.test(items[2]) && items.every((t) => t.replace(/<[^>]*>/g, '').length < 135), items.map((t) => t.replace(/<[^>]*>/g, '').length).join())
   // The site links to the server's Glama listing: the remote MCP servers list takes an entry only when the provider's own
-  // website links there (owner, 05.12.2026). Beside the tool reference, so the connect column keeps its four lines.
+  // website links there (owner, 05.12.2026). Beside the tool reference, so the connect column keeps its three lines.
   check('the MCP section links to its Glama listing', agents.includes('href="https://glama.ai/mcp/connectors/xyz.proofofstock/proof-of-stock"'))
   // The rest of the path is one link away, so the link has to point at a page that exists and is the one checked at
   // the end of this block for the plans and the @ step (outside review, 15.11: an href proves nothing on its own).
@@ -339,7 +342,7 @@ console.log('connecting from Claude and ChatGPT')
   const gptUrl = (gptSteps.match(/<span id="mcp-gpt-url">([^<]*)<\/span>/) || [])[1]
   // The order is the reader's: connect an agent first (URL, then the two clients that need their own steps), then the
 // file for every other client, and last the line for somebody who is writing code instead of connecting anything.
-check('the connect card: URL, Claude Code, ChatGPT, npm, then mcp.json', heads.length === 5 && heads[0] === 'MCP server URL' && heads[1] === 'Claude Code' && heads[2] === 'ChatGPT (web)' && heads[3] === 'npm, for your own code' && heads[4] === 'mcp.json')
+check('the connect card: URL, one click, Claude Code, ChatGPT, npm, then mcp.json', heads.length === 6 && heads[0] === 'MCP server URL' && heads[1] === 'One click' && heads[2] === 'Claude Code' && heads[3] === 'ChatGPT (web)' && heads[4] === 'npm, for your own code' && heads[5] === 'mcp.json')
 check('...and the npm line installs the published package, which the page says has no dependencies', /<pre id="npm-i">npm install @proofofstock\/guard<\/pre>/.test(card) && /no dependencies/i.test(agents))
   check('...the ChatGPT block is one line, like Claude Code: the same path as the line above and the tutorial', !gptSteps.includes('\n') && /^Plugins → \+ → Add custom MCP server → .+ → No authentication → Create as a plugin$/.test(gptSteps))
   check('...its URL is the one the other blocks use, and its copy button copies just that URL', gptUrl === urlBlock && /<button type="button" class="btn" data-copy="mcp-gpt-url">copy URL<\/button>/.test(card) && (gptSteps.match(/<span/g) || []).length === 1)
@@ -348,6 +351,23 @@ check('...and the npm line installs the published package, which the page says h
   const appJs = fs.readFileSync(new URL('./stocks-web/app.js', import.meta.url), 'utf8')
   check('...after a click every copy button gets its own label back (copy URL stays copy URL)', /const label = copy\.textContent\n/.test(appJs) && /setTimeout\(\(\) => \{ copy\.textContent = label \}, 1600\)/.test(appJs) && !/copy\.textContent = 'copy'/.test(appJs))
   check('the client name is proofofstock in the command and the JSON, here and in every how-to; stock-passport is left only in the tutorial\'s remove line', /<pre id="mcp-cc">claude mcp add --transport http proofofstock /.test(agents) && /"mcpServers": \{\n {4}"proofofstock": \{ "type": "http", "url": "[^"]+" \}\n {2}\}/.test(agents) && ![agents, ...howTo].some((t) => t.replace('claude mcp remove stock-passport', '').includes('stock-passport')) && tut.includes('claude mcp remove stock-passport') &&howTo.every((t) => !/claude mcp add/.test(t) || /claude mcp add --transport http proofofstock https:\/\/proofofstock\.com\/mcp/.test(t)))
+  // One click (08.12): the buttons are our own links and CSS, never a badge image or script from the vendor (the CSP is
+  // default-src 'none'), and their hrefs are placeholders the server fills from the same URL (apps/stocks-web.test.mjs
+  // decodes what it serves). The docs carry the production links, the same the module builds, so README and site agree.
+  const row = (card.match(/<p class="install"[^>]*>([\s\S]*?)<\/p>/) || [])[1] || ''
+  check('...the one-click row links Cursor, VS Code, LM Studio and VS Code Insiders by placeholder, with no image', JSON.stringify([...row.matchAll(/href="([^"]+)"/g)].map((m) => m[1])) === JSON.stringify(['__MCP_ADD_CURSOR__', '__MCP_ADD_VSCODE__', '__MCP_ADD_LMSTUDIO__', '__MCP_ADD_VSCODE_INSIDERS__']) && !/<img|<script|src=/.test(row) && /rel="noopener noreferrer"/.test(row), row.slice(0, 200))
+  const prod = installLinks('https://proofofstock.com/mcp')
+  const oneClick = `[Add to Cursor](${prod.cursor}) · [Add to VS Code](${prod.vscode}) ([Insiders](${prod.vscodeInsiders})) · [Add to LM Studio](${prod.lmstudio})`
+  check('...README, docs/README and the tutorial carry the same one-click links, for https://proofofstock.com/mcp as proofofstock', [howTo[0], howTo[1], tut].every((t) => t.includes(oneClick)) && /### Cursor, VS Code or LM Studio: one click\n/.test(tut))
+  check('...the production links decode to the server URL and the name, read without the module', Buffer.from(new URL(prod.cursor).searchParams.get('config'), 'base64').toString() === '{"url":"https://proofofstock.com/mcp"}' && new URL(prod.cursor).searchParams.get('name') === 'proofofstock' && decodeURIComponent(new URL(prod.vscode).searchParams.get('url')) === 'vscode:mcp/install?{"name":"proofofstock","type":"http","url":"https://proofofstock.com/mcp"}' && prod.cursorApp === prod.cursor.replace('https://cursor.com/install-mcp?', 'cursor://anysphere.cursor-deeplink/mcp/install?') && prod.lmstudioApp === prod.lmstudio.replace('https://lmstudio.ai/install-mcp?', 'lmstudio://add_mcp?'))
+  // The registry line (08.12): a reader searching the registry for "proof of stock" finds nothing (its search is a
+  // substring of the name), so the page, docs/README and README name the entry and link the search that finds it, with
+  // the name read from server.json: the page never names a registry entry we no longer publish.
+  const regName = JSON.parse(fs.readFileSync(new URL('../server.json', import.meta.url), 'utf8')).name
+  const regSearch = 'https://registry.modelcontextprotocol.io/v0.1/servers?search=proofofstock'
+  const regLine = (agents.match(/<p class="faint registry-line">([\s\S]*?)<\/p>/) || [])[1] || ''
+  check('the connect block names the registry entry from server.json, linked to the search that finds it, and says what .xyz is', regName === 'com.proofofstock/proof-of-stock' && regLine.includes(`<a class="inline-link" href="${regSearch}"><code>${regName}</code></a>`) && /<code>xyz\.proofofstock<\/code>, our older domain, still ours/.test(regLine), regLine.slice(0, 160))
+  check('...and so do docs/README and README', howTo[1].includes(`[\`${regName}\`](${regSearch})`) && /`xyz\.proofofstock`, our older domain, still ours/.test(howTo[1]) && howTo[0].includes(`<a href="${regSearch}"><code>${regName}</code></a>`))
   const tutGpt = (tut.match(/### ChatGPT \(web\)\n([\s\S]*?)\n### /) || [])[1] || ''
   check('...the tutorial gives the same ChatGPT plans and steps as the card, install and @ included, with the public URL', /\*\*Plugins\*\*/.test(tutGpt) && /\*\*Add custom MCP server\*\*/.test(tutGpt) && /`https:\/\/proofofstock\.com\/mcp`/.test(tutGpt) && /\*\*No authentication\*\*/.test(tutGpt) && /\*\*Create as a plugin\*\*/.test(tutGpt) && /Pro, Business or Enterprise\/Edu/.test(tutGpt) && /Install the plugin\. In a new chat, type `@` and pick it/.test(tutGpt))
 }

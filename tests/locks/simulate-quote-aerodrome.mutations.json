@@ -1,5 +1,5 @@
 {
-  "_finding": "Aerodrome's quote on Base is read from its own contracts (docs/simulate-buy-tz.md §3.1, outside review of #266): a Quoter is used only while its factory() is the pinned factory; a pool whose quote reverts, stops at the price limit (input left over) or answers anything but the Quoter's four words is skipped, and only confirmed absence is no_route; the base fee comes from the block header. v2.3: the pair's pools in a factory with no confirmed Quoter make the answer venue_unconfirmed, never no_route, and the chosen pool's own mid (slot0, same block) gives the impact the fitness rule reads.",
+  "_finding": "Aerodrome's quote on Base is read from its own contracts (docs/simulate-buy-tz.md §3.1, outside review of #266): a Quoter is used only while its factory() is the pinned factory; a pool whose quote reverts, stops at the price limit (input left over) or answers anything but the Quoter's four words is skipped, and only confirmed absence is no_route; the base fee comes from the block header. v2.3: the pair's pools in a factory with no confirmed Quoter make the answer venue_unconfirmed, never no_route, and the chosen pool's own mid (slot0, same block) gives the impact the fitness rule reads. 08.12: read PIN_BEHIND under the head, and a 'not here yet' answer asked again at that block: a public RPC is several nodes at different heights, and a read at the head's own hash was refused as block not found (the landing's live example said rpc_unavailable).",
   "target": "apps/simulate/quote-aerodrome.mjs",
   "runner": [
     "node",
@@ -89,6 +89,30 @@
       "find": "blockNumber = Number(BigInt(head.number))",
       "replace": "blockNumber = Number(BigInt(head.number)) + 1",
       "expect": "FAIL the quote names the block it was read at"
+    },
+    {
+      "name": "the quote is read at the head itself, not PIN_BEHIND under it",
+      "find": "    const want = BigInt(top.number) - BigInt(PIN_BEHIND)\n",
+      "replace": "    const want = BigInt(top.number)\n",
+      "expect": "FAIL a node a block behind the one that named latest"
+    },
+    {
+      "name": "a \"not here yet\" answer is not asked again",
+      "find": "attempt >= NOT_YET_TRIES",
+      "replace": "attempt >= 1",
+      "expect": "FAIL a node that has not reached the pinned block yet"
+    },
+    {
+      "name": "a null for a block by number is not read as \"not here yet\"",
+      "find": "  if (j && !j.error && j.result === null && method === 'eth_getBlockByNumber') throw new Error('rpc: block not found')\n",
+      "replace": "",
+      "expect": "FAIL a node that has not reached the pinned block yet"
+    },
+    {
+      "name": "the batch at the pinned hash is not asked again when the node has not got it",
+      "find": "    const raw = await notYet(() => rpc(fetchImpl, rpcUrl, 'eth_call', [{ to: MULTICALL3, data: encodeAggregate3(calls) }, tag]), notYetPauseMs)",
+      "replace": "    const raw = await rpc(fetchImpl, rpcUrl, 'eth_call', [{ to: MULTICALL3, data: encodeAggregate3(calls) }, tag])",
+      "expect": "FAIL a node that answers the pinned hash \"block not found\" twice"
     }
   ]
 }

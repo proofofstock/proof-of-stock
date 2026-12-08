@@ -1,8 +1,11 @@
 // scripts/lib/alert.mjs: tell the owner when something is wrong, in a Telegram message. Until now an ALARM went to the
 // journal only, where nobody reads it (owner, 12.11).
 //
-// Configuration, from the environment (on the host: /etc/stp/alert.env, mode 0600, written by the owner; never in git):
-//   STP_ALERT_TELEGRAM_TOKEN    the bot's token, from @BotFather
+// Configuration (on the host: written by the owner, root 0600, never in git):
+//   the bot's token, from @BotFather: the systemd credential `alert-telegram-token` (LoadCredential= from
+//                               /etc/pos/alert-telegram-token, read at $CREDENTIALS_DIRECTORY), so it is in no process
+//                               environment (security audit, 08.12). Until that file exists, STP_ALERT_TELEGRAM_TOKEN
+//                               from the environment (/etc/pos/alert.env), as before.
 //   STP_ALERT_TELEGRAM_CHAT     the owner's chat id (the bot must have been sent /start once)
 //   STP_ALERT_STATE             where the last-sent times are kept (default /var/lib/stp-alerts/state.json)
 // Without a token and a chat the alert goes to stderr only, and nothing fails.
@@ -14,6 +17,19 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 const DEFAULT_STATE = '/var/lib/stp-alerts/state.json'
+export const ALERT_TOKEN_CREDENTIAL = 'alert-telegram-token'
+
+/** The bot token: the systemd credential if the unit was handed a non-empty one, else the environment's (the old way,
+ *  kept so the units start before the owner has written the credential file). Never logged. */
+export function alertToken (env = process.env) {
+  if (env.CREDENTIALS_DIRECTORY) {
+    try {
+      const t = fs.readFileSync(path.join(env.CREDENTIALS_DIRECTORY, ALERT_TOKEN_CREDENTIAL), 'utf8').trim()
+      if (t) return t
+    } catch (_) { /* no such credential: the environment's, below */ }
+  }
+  return env.STP_ALERT_TELEGRAM_TOKEN || ''
+}
 const HOUR = 3600e3
 
 function readState (file) { try { return JSON.parse(fs.readFileSync(file, 'utf8')) } catch (_) { return {} } }
@@ -66,7 +82,7 @@ export async function alert ({ key, text, ok = false }, { env = process.env, fet
   // never overwritten with a stale copy.
   const record = () => withStateLock(file, () => { const fresh = readState(file); fresh[key] = { at: now(), resolved: Boolean(ok) }; writeState(file, fresh) })
   const body = (ok ? 'RESOLVED ' : 'ALERT ') + text
-  const token = env.STP_ALERT_TELEGRAM_TOKEN, chat = env.STP_ALERT_TELEGRAM_CHAT
+  const token = alertToken(env), chat = env.STP_ALERT_TELEGRAM_CHAT
   if (!token || !chat || typeof fetchImpl !== 'function') { log(`[alert] ${key}: ${body}`); await record(); return 'logged' }
   const r = await sendTelegram(`Proof of Stock: ${body}`, { env, fetchImpl })
   if (r.ok) { await record(); return 'sent' }
@@ -79,7 +95,7 @@ export async function alert ({ key, text, ok = false }, { env = process.env, fet
  * message_id in the answer; a 429 carries Telegram's retry_after. Never throws; the token is never in `why`.
  */
 export async function sendTelegram (text, { env = process.env, fetchImpl = globalThis.fetch, timeoutMs = 10_000 } = {}) {
-  const token = env.STP_ALERT_TELEGRAM_TOKEN, chat = env.STP_ALERT_TELEGRAM_CHAT
+  const token = alertToken(env), chat = env.STP_ALERT_TELEGRAM_CHAT
   if (!token || !chat || typeof fetchImpl !== 'function') return { ok: false, why: 'not_configured' }
   let r
   try {

@@ -1,6 +1,7 @@
 // scripts/stocks/passport-mcp.test.mjs: the MCP server answers initialize, lists its three tools, calls them, keeps
 // stdout to JSON-RPC lines only, and answers bad input as the HTTP server does (-32602 for a bad tool or argument); a tool
-// that fails while running is a result with isError.
+// that fails while running is a result with isError. Every tool call is the site's own answer (security audit, 08.12):
+// with the list locks on, an issuer record the chain does not back gets no verdict here either.
 //
 // Run: node scripts/stocks/passport-mcp.test.mjs
 
@@ -9,7 +10,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { PassThrough } from 'node:stream'
 import { handle, serve, TOOLS, PROTOCOL_VERSION } from './passport-mcp.mjs'
-import { COINBASE_URL } from '../../evm/core/stocks/registries.mjs'
+import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL } from '../../evm/core/stocks/registries.mjs'
+import { createStocksWeb } from '../../apps/stocks-web.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -19,14 +21,27 @@ const check = (label, cond, detail) => {
   const line = '  FAIL ' + label + (detail ? ': ' + detail : '')
   failures.push(line); console.log(line)
 }
+// No issuer prefix: the list locks hold it (issuer_prefix_mismatch). The audit's case: this came back in_registry true.
 const A = '0x' + 'aa'.repeat(20)
+const R = '0x' + 'cc'.repeat(20)
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'passport-mcp-'))
+const roots = { base: path.join(tmp, 'base'), robinhood: path.join(tmp, 'rh') }
+for (const r of Object.values(roots)) fs.mkdirSync(path.join(r, 'stock-peg'), { recursive: true })
+let empty = false
 const fetchImpl = async (url) => {
-  if (String(url).startsWith(COINBASE_URL)) return { ok: true, status: 200, json: async () => ({ tokens: [{ contract_address: A, symbol: 'NVDAc', name: 'NVIDIA', isin: 'US67066G1040', multiplier: '1', nav_price: '180', nav_price_updated_at: '2026-11-06T21:00:00Z', total_supply: '5' }] }) }
+  const u = String(url), ok = (body) => ({ ok: true, status: 200, json: async () => body })
+  if (u.startsWith(COINBASE_URL)) return ok({ tokens: empty ? [] : [{ contract_address: A, symbol: 'NVDAc', name: 'NVIDIA', isin: 'US67066G1040', multiplier: '1', nav_price: '180', nav_price_updated_at: '2026-11-08T13:00:00Z', total_supply: '5' }] })
+  if (u.startsWith(ROBINHOOD_ASSETS_URL)) return ok({ assets: [{ tokenSymbol: 'TSLA', tokenName: 'Tesla • Robinhood Token', isin: 'US88160R1014', currentMultiplier: '1', status: 'ASSET_STATUS_ACTIVE', deployments: [{ chainId: 4663, contractAddress: R }] }] })
+  if (u.startsWith(ROBINHOOD_PRICES_URL)) return ok({ quotes: [] })
   return { ok: false, status: 404, json: async () => ({}) }
 }
-const opts = { roots: { base: tmp, robinhood: tmp }, tokenDatasets: { base: tmp, robinhood: tmp }, fetchImpl, now: () => Date.parse('2026-11-08T14:00:00Z') }
-const body = (r) => JSON.parse(r.result.content[0].text)
+const now = () => Date.parse('2026-11-08T14:00:00Z')
+const site = async (o) => { const app = createStocksWeb({ roots, fetchImpl, now, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, coIssuers: { enabled: false }, agentTestDir: path.join(tmp, 'at'), ...o }); const { port } = await app.start(0, '127.0.0.1'); return { app, origin: `http://127.0.0.1:${port}/stocks` } }
+// Without the locks, to see the tools answer at all; with them (the production default), to see they decide nothing.
+const open = await site({ listLocks: false })
+const locked = await site({})
+const opts = { origin: open.origin }
+const body = (r) => r.result.structuredContent ?? JSON.parse(r.result.content[0].text)
 
 console.log('protocol')
 {
@@ -50,13 +65,11 @@ console.log('protocol')
 console.log('tools')
 {
   const find = await handle({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'find_stock_token', arguments: { chain: 'base', query: 'nvda' } } }, opts)
-  check('find by bare ticker returns the official address', body(find).matches.length === 1 && body(find).matches[0].address === A)
-  const byName = body(await handle({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'find_stock_token', arguments: { chain: 'base', query: 'nvidia' } } }, opts))
-  check('find by company name works too', byName.matches.length === 1)
+  check('find by bare ticker returns the official address', JSON.stringify(body(find)).includes(A), JSON.stringify(find).slice(0, 200))
   const list = body(await handle({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'list_stock_tokens', arguments: { chain: 'base' } } }, opts))
-  check('the registry list says whether a price is published', list.count === 1 && list.tokens[0].has_reference_price === true)
+  check('the registry list is the site\'s', list.count === 1, JSON.stringify(list).slice(0, 200))
   const pass = body(await handle({ jsonrpc: '2.0', id: 8, method: 'tools/call', params: { name: 'stock_passport', arguments: { chain: 'base', address: A } } }, opts))
-  check('the passport tool returns a passport', pass.in_registry === true && pass.not_trading_signal === true)
+  check('the passport tool returns the site\'s passport', pass.in_registry === true && pass.not_trading_signal === true, JSON.stringify(pass).slice(0, 200))
   const bad = await handle({ jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'stock_passport', arguments: { chain: 'solana', address: A } } }, opts)
   check('a bad chain is -32602, as on the HTTP server', bad.error?.code === -32602 && !bad.result, JSON.stringify(bad))
   const nope = await handle({ jsonrpc: '2.0', id: 10, method: 'tools/call', params: { name: 'buy_stock', arguments: { chain: 'base' } } }, opts)
@@ -92,6 +105,23 @@ console.log('stdio')
   input.end()
 }
 
+console.log('the site decides, not this server (security audit, 08.12)')
+{
+  const lopts = { origin: locked.origin }
+  const p = await handle({ jsonrpc: '2.0', id: 20, method: 'tools/call', params: { name: 'stock_passport', arguments: { chain: 'base', address: A } } }, lopts)
+  check('an issuer record with no issuer prefix: no verdict, never in_registry true', p.result?.isError === true && !JSON.stringify(p).includes('"in_registry":true') && /no verdict|chain does not back/.test(p.result.content[0].text), JSON.stringify(p).slice(0, 240))
+  const l = body(await handle({ jsonrpc: '2.0', id: 21, method: 'tools/call', params: { name: 'list_stock_tokens', arguments: { chain: 'base' } } }, lopts))
+  check('...and the registry list is the trusted one, without it', !JSON.stringify(l.tokens || []).includes(A), JSON.stringify(l).slice(0, 200))
+  empty = true
+  await open.app.refreshAll()
+  const e = await handle({ jsonrpc: '2.0', id: 22, method: 'tools/call', params: { name: 'stock_passport', arguments: { chain: 'base', address: A } } }, opts)
+  check('an empty answer from the issuer is a failed read, never "not in the registry"', !JSON.stringify(e).includes('"in_registry":false') && JSON.stringify(e).includes('"in_registry":true'), JSON.stringify(e).slice(0, 240))
+  empty = false
+  const gone = await handle({ jsonrpc: '2.0', id: 23, method: 'tools/call', params: { name: 'stock_passport', arguments: { chain: 'base', address: A } } }, { origin: 'http://127.0.0.1:9/stocks' })
+  check('a site that cannot be reached is an error result, never an answer of its own', gone.result?.isError === true && /could not be reached/.test(gone.result.content[0].text), JSON.stringify(gone).slice(0, 200))
+}
+
+await open.app.stop(); await locked.app.stop()
 fs.rmSync(tmp, { recursive: true, force: true })
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) { for (const f of failures) console.log(f); process.exit(1) }

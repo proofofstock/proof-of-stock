@@ -8,6 +8,7 @@
 // Run: node deployment/layout.test.mjs
 import fs from 'node:fs'
 import path from 'node:path'
+import os from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { POS_DATA_ROOT, TOKEN_DATASET, TOKEN_DATASET_FIELDS, dataRoot, tokenDataset } from '../scripts/stocks/data-roots.mjs'
 
@@ -122,8 +123,9 @@ console.log('the units that write our data')
   const credentialed = Object.entries(units).filter(([, t]) => values(t, 'LoadCredential').length).map(([n]) => n)
   // The Telegram bot (23.11) is the one other unit given a credential, and it was let in by name: its token speaks for a
   // chat bot, it signs nothing and moves nothing, so it goes by the same LoadCredential path rather than the environment.
-  // Any third unit still fails here.
-  check('exactly two units are given a credential: the anchor mirror (the key) and the Telegram bot (a chat token)', credentialed.sort().join() === 'stp-anchor-mirror.service,stp-tg-bot.service', credentialed.join())
+  // The two alert units (security audit, 08.12) are let in by name the same way: their token sends a message to the
+  // owner and nothing else, and as a credential it is in no process environment. Any other unit still fails here.
+  check('exactly four units are given a credential: the anchor mirror (the key), the Telegram bot and the two alert units (chat tokens)', credentialed.sort().join() === 'stp-alert@.service,stp-anchor-mirror.service,stp-health.service,stp-tg-bot.service', credentialed.join())
   const tg = units['stp-tg-bot.service']
   check('stp-tg-bot: the token comes from the owner file, by name, never from the environment or a command line', values(tg, 'LoadCredential').join() === 'tg-bot:/etc/pos/tg-bot.env' && !/TG_BOT_TOKEN=/.test(tg.replace(/^#.*$/gm, '')))
   check('...it reads none of our data roots and writes only its own state directory', values(tg, 'Environment').every((e) => !e.startsWith('STOCKS_ROOT_')) && !values(tg, 'ReadWritePaths').length && words(tg, 'StateDirectory').join() === 'stp-tg-bot' && words(tg, 'InaccessiblePaths').includes('-/var/lib/pos'))
@@ -146,7 +148,19 @@ console.log('the units that write our data')
   const health = units['stp-health.service']
   check('stp-health: our roots, the token datasets, and the backup status', /^Environment=POS_TOKEN_DATASET_BASE=\/var\/lib\/stp\/base$/m.test(health) && /^Environment=POS_TOKEN_DATASET_ROBINHOOD=\/var\/lib\/stp\/robinhood$/m.test(health) && /^Environment=POS_BACKUP_STATUS=\/var\/lib\/pos-backup\/status\.json$/m.test(health))
   for (const name of ['stp-health.service', 'stp-alert@.service']) {
-    check(`${name}: the bot token from /etc/pos/alert.env, the old /etc/stp file only until it exists`, values(units[name], 'EnvironmentFile').join() === '-/etc/stp/alert.env,-/etc/pos/alert.env')
+    check(`${name}: the chat from /etc/pos/alert.env, the old /etc/stp file only until it exists`, values(units[name], 'EnvironmentFile').join() === '-/etc/stp/alert.env,-/etc/pos/alert.env')
+    // Security audit, 08.12: the token as a credential, with an empty fallback so a host without the file still starts.
+    check(`${name}: ...the bot token as a credential, from a root file, with an empty fallback until it exists`, values(units[name], 'LoadCredential').join() === 'alert-telegram-token:/etc/pos/alert-telegram-token' && values(units[name], 'SetCredential').join() === 'alert-telegram-token:')
+  }
+  {
+    const { alertToken, ALERT_TOKEN_CREDENTIAL } = await import('../scripts/lib/alert.mjs')
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stp-cred-'))
+    const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'stp-cred-'))
+    fs.writeFileSync(path.join(dir, ALERT_TOKEN_CREDENTIAL), 'FROM-CRED\n')
+    fs.writeFileSync(path.join(empty, ALERT_TOKEN_CREDENTIAL), '')
+    check('the alert token is read from the credential first, by the name the units hand it under', ALERT_TOKEN_CREDENTIAL === 'alert-telegram-token' && alertToken({ CREDENTIALS_DIRECTORY: dir, STP_ALERT_TELEGRAM_TOKEN: 'FROM-ENV' }) === 'FROM-CRED')
+    check('...and from the environment only while the credential is empty (the SetCredential fallback) or absent', alertToken({ CREDENTIALS_DIRECTORY: empty, STP_ALERT_TELEGRAM_TOKEN: 'FROM-ENV' }) === 'FROM-ENV' && alertToken({ STP_ALERT_TELEGRAM_TOKEN: 'FROM-ENV' }) === 'FROM-ENV' && alertToken({}) === '')
+    fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(empty, { recursive: true, force: true })
   }
 }
 
@@ -166,7 +180,8 @@ console.log('the script defaults')
   check('no script or app names /root', rootHome.length === 0, rootHome.join())
   const web = fs.readFileSync(path.join(ROOT, 'apps', 'stocks-web.mjs'), 'utf8')
   check('the site defaults to /var/lib/pos', /STOCKS_ROOT_BASE \|\| '\/var\/lib\/pos\/base'/.test(web) && /STOCKS_ROOT_ROBINHOOD \|\| '\/var\/lib\/pos\/robinhood'/.test(web))
-  for (const s of ['impostor-list', 'passport', 'impostor-census', 'health-check', 'stock-peg', 'passport-mcp']) {
+  // passport.mjs and passport-mcp.mjs read no root: they ask the site (security audit, 08.12).
+  for (const s of ['impostor-list', 'impostor-census', 'health-check', 'stock-peg']) {
     check(`scripts/stocks/${s}.mjs takes its roots from data-roots.mjs`, /data-roots\.mjs/.test(fs.readFileSync(path.join(ROOT, 'scripts', 'stocks', s + '.mjs'), 'utf8')))
   }
 }

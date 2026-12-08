@@ -22,7 +22,7 @@
 
 import { keccak256 } from '../../evm/core/stocks/evm-tx.mjs'
 import { midRatio, impactOfRatio } from '../../evm/core/stocks/simulate.mjs'
-import { ONCHAIN, MULTICALL3, encodeAggregate3, decodeAggregate3Result, args as abi } from '../../scripts/stocks/onchain-pools.mjs'
+import { ONCHAIN, MULTICALL3, encodeAggregate3, decodeAggregate3Result, args as abi, PIN_BEHIND, NOT_YET_TRIES } from '../../scripts/stocks/onchain-pools.mjs'
 
 const sel = (sig) => keccak256(Buffer.from(sig, 'utf8')).subarray(0, 4).toString('hex')
 export const SELECTORS = Object.freeze({
@@ -55,6 +55,25 @@ export const BASE_USDC = '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913'
 export const BASE_WETH = '0x4200000000000000000000000000000000000006'
 const ETH_PROBE_WEI = 10n ** 15n // 0.001 WETH, quoted to USDC to price the gas
 const RPC_TIMEOUT_MS = 5_000
+/**
+ * ⚠ NEVER THE HEAD ITSELF. https://mainnet.base.org hands each request to one of a pool of nodes at slightly different
+ * heights: the node that names `latest` is often a block ahead of the node that gets the next request, which then answers
+ * "block not found: canonical hash" for a block that exists. Read at the head, the quote often failed that way
+ * from the host (08.12.2026, the landing's live example said rpc_unavailable), and the one retry, again at a fresh head,
+ * had the same odds. So the quote is read PIN_BEHIND blocks under the head (about 4 s on Base), as the recorder's reads
+ * are (scripts/stocks/onchain-pools.mjs pinBlock), and a "not here yet" answer at that block is asked again, NOT_YET_TRIES
+ * times in all. Any other failure is not retried here.
+ */
+export const NOT_YET = /block not found|header not found|unknown block/i
+const NOT_YET_PAUSE_MS = 1_000
+async function notYet (fn, pauseMs) {
+  for (let attempt = 1; ; attempt++) {
+    try { return await fn() } catch (e) {
+      if (!NOT_YET.test(String(e && e.message)) || attempt >= NOT_YET_TRIES) throw e
+      await new Promise((resolve) => setTimeout(resolve, pauseMs))
+    }
+  }
+}
 const UINT = (h, i) => BigInt('0x' + (h.slice(i * 64, i * 64 + 64) || '0'))
 const strip = (h) => String(h || '').replace(/^0x/, '')
 const low = (s) => String(s || '').toLowerCase()
@@ -89,6 +108,8 @@ async function rpc (fetchImpl, url, method, params) {
   const r = await fetchImpl(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(RPC_TIMEOUT_MS) })
   if (!r.ok) throw new Error(`rpc answered ${r.status}`)
   const j = await r.json()
+  // A block asked for by number that this node answers with null has not reached it yet: said as such, so it is retried.
+  if (j && !j.error && j.result === null && method === 'eth_getBlockByNumber') throw new Error('rpc: block not found')
   if (!j || j.error || j.result == null) throw new Error('rpc: ' + String(j?.error?.message || 'no result').slice(0, 120))
   return j.result
 }
@@ -115,7 +136,7 @@ const QTY = /^0x[0-9a-fA-F]{1,64}$/
  * the price limit. A pool that answered with something that is not the Quoter's four words, or with a zero, makes the
  * answer `unknown` (quote_empty) when nothing else answered: an unreadable reply is not an empty market.
  */
-export async function aerodromeQuote ({ fetchImpl, rpcUrl, tokenIn, tokenOut, amountIn, now = Date.now, withGasPrice = true, withMid = withGasPrice, deployment = SLIPSTREAM[0], unconfirmed = UNCONFIRMED_FACTORIES, retried = false }) {
+export async function aerodromeQuote ({ fetchImpl, rpcUrl, tokenIn, tokenOut, amountIn, now = Date.now, withGasPrice = true, withMid = withGasPrice, deployment = SLIPSTREAM[0], unconfirmed = UNCONFIRMED_FACTORIES, retried = false, notYetPauseMs = NOT_YET_PAUSE_MS }) {
   const out = (o) => ({ source: 'aerodrome', quotedAt: now(), unconfirmed_factories: [...UNCONFIRMED_FACTORIES], ...o })
   const spacings = spacingsOf(deployment.factory)
   if (!spacings.length) return out({ result: 'unknown', reason: 'venue_unconfirmed' })
@@ -134,23 +155,27 @@ export async function aerodromeQuote ({ fetchImpl, rpcUrl, tokenIn, tokenOut, am
   const elsewhereAt = calls.length
   const elsewhere = unconfirmed.flatMap((f) => spacingsOf(f).map((ts) => ({ to: low(f), data: '0x' + SELECTORS.getPool + abi.addr(tokenIn) + abi.addr(tokenOut) + abi.int(ts) })))
   calls.push(...elsewhere)
-  // One block for the whole quote: the head's hash, and every read pinned to it with requireCanonical (EIP-1898), the
+  // One block for the whole quote, PIN_BEHIND under the head (see NOT_YET above): its hash, and every read pinned to it with requireCanonical (EIP-1898), the
   // pool's mid included, so a block replaced between two reads can never pair one block's quote with another's mid. A
   // hash the node no longer holds as canonical is retried once from a fresh head; twice is rpc_unavailable.
   let res, tag, baseFee, blockNumber
   const readHead = async () => {
     // The base fee from the block header, never from BASEFEE inside a fee-less eth_call (a node may report zero there).
-    const head = await rpc(fetchImpl, rpcUrl, 'eth_getBlockByNumber', ['latest', false])
-    if (!head || !QTY.test(String(head.number)) || !/^0x[0-9a-fA-F]{64}$/.test(String(head.hash))) throw new Error('no head')
+    const top = await rpc(fetchImpl, rpcUrl, 'eth_getBlockByNumber', ['latest', false])
+    if (!top || !QTY.test(String(top.number))) throw new Error('no head')
+    const want = BigInt(top.number) - BigInt(PIN_BEHIND)
+    if (want <= 0n) throw new Error('no head')
+    const head = await notYet(() => rpc(fetchImpl, rpcUrl, 'eth_getBlockByNumber', ['0x' + want.toString(16), false]), notYetPauseMs)
+    if (!head || !QTY.test(String(head.number)) || BigInt(head.number) !== want || !/^0x[0-9a-fA-F]{64}$/.test(String(head.hash))) throw new Error('no head')
     tag = { blockHash: String(head.hash).toLowerCase(), requireCanonical: true }
     // The block the quote was read at, said in the answer beside its hash: number and hash name one block.
     blockNumber = Number(BigInt(head.number))
     baseFee = QTY.test(String(head.baseFeePerGas)) ? BigInt(head.baseFeePerGas) : null
-    const raw = await rpc(fetchImpl, rpcUrl, 'eth_call', [{ to: MULTICALL3, data: encodeAggregate3(calls) }, tag])
+    const raw = await notYet(() => rpc(fetchImpl, rpcUrl, 'eth_call', [{ to: MULTICALL3, data: encodeAggregate3(calls) }, tag]), notYetPauseMs)
     if (typeof raw !== 'string' || !/^0x([0-9a-fA-F]{2})*$/.test(raw)) throw new Error('unreadable')
     return decodeAggregate3Result(raw)
   }
-  const again = () => aerodromeQuote({ fetchImpl, rpcUrl, tokenIn, tokenOut, amountIn, now, withGasPrice, withMid, deployment, unconfirmed, retried: true })
+  const again = () => aerodromeQuote({ fetchImpl, rpcUrl, tokenIn, tokenOut, amountIn, now, withGasPrice, withMid, deployment, unconfirmed, retried: true, notYetPauseMs })
   try { res = await readHead() } catch (_) { return retried ? out({ result: 'unknown', reason: 'rpc_unavailable' }) : again() }
   if (res.length !== calls.length || res.some((r) => !r || !/^0x([0-9a-fA-F]{2})*$/.test(String(r.data)))) return out({ result: 'unknown', reason: 'rpc_unavailable' })
   const addrOf = (r) => (r && r.success && HEX_WORDS(r.data, 1) && /^0x0{24}/.test(r.data) ? '0x' + r.data.slice(26).toLowerCase() : null)
@@ -190,7 +215,7 @@ export async function aerodromeQuote ({ fetchImpl, rpcUrl, tokenIn, tokenOut, am
   let mid = null
   if (withMid) {
     const midAt = async () => {
-      const raw = await rpc(fetchImpl, rpcUrl, 'eth_call', [{ to: MULTICALL3, data: encodeAggregate3([{ to: best.pool, data: '0x' + SELECTORS.slot0 }]) }, tag])
+      const raw = await notYet(() => rpc(fetchImpl, rpcUrl, 'eth_call', [{ to: MULTICALL3, data: encodeAggregate3([{ to: best.pool, data: '0x' + SELECTORS.slot0 }]) }, tag]), notYetPauseMs)
       const r = decodeAggregate3Result(raw)[0]
       const sqrt = r && r.success && /^0x[0-9a-fA-F]{64,}$/.test(String(r.data)) ? UINT(String(r.data).slice(2), 0) : 0n
       return sqrt > MIN_SQRT_RATIO && sqrt < MAX_SQRT_RATIO ? { sqrtPriceX96: sqrt.toString(), zeroForOne: low(tokenIn) < low(tokenOut), block_hash: tag.blockHash } : null

@@ -1,0 +1,46 @@
+{
+  "_finding": "Security audit, 08.12: the env-file detector knew `set -a`, a dot and `source`, in markdown only. `export $(grep ... | xargs)`, `env $(xargs < file)`, `eval \"$(cat file)\"` and a `while read` loop that exports each line load the same file, and a shell script, a systemd unit or a workflow can do it as well as a runbook.",
+  "target": "scripts/runbook-env.test.mjs",
+  "runner": [
+    "node",
+    "scripts/runbook-env.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "export $(...) is no longer looked for",
+      "find": "  /\\bexport\\s+[\"']?\\$\\(/, // export $(grep -v '^#' x.env | xargs)\n",
+      "replace": "",
+      "expect": "FAIL caught in a runbook: export $(grep ... | xargs)"
+    },
+    {
+      "name": "env $(...) is no longer looked for",
+      "find": "  /\\benv\\s+(?:-\\S+\\s+)*[\"']?\\$\\(/, // env $(xargs < x.env) cmd\n",
+      "replace": "",
+      "expect": "FAIL caught in a runbook: env $(grep ... file)"
+    },
+    {
+      "name": "a loop over several lines is not seen",
+      "find": "  return merge(out, loops(code))\n",
+      "replace": "  return out\n",
+      "expect": "FAIL caught in a runbook: while read ... export, over lines"
+    },
+    {
+      "name": "scripts and units are not read",
+      "find": "  for (const f of scripts) {\n",
+      "replace": "  for (const f of []) {\n",
+      "expect": "FAIL ...and so does a unit that loads one through sh -c"
+    },
+    {
+      "name": "a comment in a script is read as code",
+      "find": "  const numbered = text.split('\\n').map((l, i) => [i + 1, /^\\s*[#;]/.test(l) ? '' : l])\n",
+      "replace": "  const numbered = text.split('\\n').map((l, i) => [i + 1, l])\n",
+      "expect": "FAIL passes in a script: a comment naming the pattern"
+    },
+    {
+      "name": "a file with no extension is never read as a script",
+      "find": "const isScript = (name, head) => SCRIPT_EXT.test(name) || (",
+      "replace": "const isScript = (name, head) => SCRIPT_EXT.test(name) || (false && ",
+      "expect": "FAIL ...and so does a shell script with no extension"
+    }
+  ]
+}

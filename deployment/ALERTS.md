@@ -28,6 +28,7 @@ off, and one more when it clears.
 | no backup | the last successful backup of `/var/lib/pos` is older than 24 h, or none is recorded ([BACKUP.md](BACKUP.md)) | `backupChecks`, `/var/lib/pos-backup/status.json` |
 | `stale:npm-guard` | the latest `@proofofstock/guard` on npm (`registry.npmjs.org/@proofofstock%2fguard/latest`) has been below the deployed release's `packages/proofofstock-guard/package.json` for more than 3 days. Publishing is the owner's step ([PUBLISHING.md](PUBLISHING.md) §1) | `stp-health`, every 15 min, `staleChecks` |
 | `stale:mcp-registry` | the official MCP registry's latest version of our server (`registry.modelcontextprotocol.io/v0/servers/<name>/versions/latest`, by the `name` in `server.json`) has been below the deployed release's `server.json` for more than 3 days ([PUBLISHING.md](PUBLISHING.md) §2) | `stp-health`, every 15 min, `staleChecks` |
+| `stale:github-release` | the latest GitHub release of `proofofstock/proof-of-stock` (`api.github.com/repos/proofofstock/proof-of-stock/releases/latest`, its tag with or without `v`) has been below the deployed release's `server.json` for more than 3 days, or there has been no release at all. Making it is step 4 of [RELEASING.md](RELEASING.md) | `stp-health`, every 15 min, `staleChecks` |
 | `audit:<chain>:<day>` | once a day from 01:00 UTC, the day before's peg readings of each chain (`<root>/stock-peg/stock-peg-<day>.jsonl`) read through the peg audit (`scripts/stocks/peg-audit.mjs`), counters and token symbols only, never a row. First the recorder's own promises (a premium that is not the DEX price over the reference, no premium and no refusal reason, a premium with a refusal reason, a premium against a quote the peg rule refuses): any of these is a recorder bug. Then what the site showed: a premium while the issuer marked trading halted, from a deepest pool more than 2% from the median of the token's other pools, of 3% or more from an aggregator price alone, or after the same pool's price moved more than 10% within 30 minutes (against any of its readings in those 30 minutes, so a ramp of small steps counts). A clean day says nothing; a missing, empty or unreadable day file is said. The read stops after 20 s per chain and 30 s for all chains together, and says it is partial, or that a chain was not audited: the rest of the health run keeps its time. The day is marked in `/var/lib/stp-alerts/audit.json` before it runs, so a failed audit is not retried every 15 minutes | `stp-health`, once a day, into the daily message |
 | `stale:release` | `[Unreleased]` in the deployed release's `CHANGELOG.md` has entries and its newest dated release is more than 7 days old (counted in UTC days): changes are deployed but no release is cut | `stp-health`, every 15 min, `staleChecks` |
 
@@ -54,12 +55,14 @@ Owner, 05.12.2026: too many alerts to read. So the checks are split in two (`scr
 The same alert is sent at most once an hour while it lasts. The throttle and a resolution are recorded only once the message is delivered, under a lock on the state file shared by `stp-health` and `stp-alert@`, so a failed alert is tried again and no writer loses another's entry. The thresholds are `THRESHOLDS` and the constants beside
 each check in `scripts/stocks/health-check.mjs`.
 
-The three `stale:` checks compare the release `stp-health` runs from (`/opt/stp/current`) with what the world sees
-(owner, 27.11: every merge was deployed, but nothing was published or released, and nothing said so). "More than 3
+The four `stale:` checks compare the release `stp-health` runs from (`/opt/stp/current`) with what the world sees
+(owner, 27.11: every merge was deployed, but nothing was published or released, and nothing said so; the GitHub release
+was added 05.12). What to do for each is in [RELEASING.md](RELEASING.md). "More than 3
 days" counts from the first run that saw the registry behind; that time is kept under `stale-since` in the alert state
 file (`/var/lib/stp-alerts/state.json`) and dropped once the registry catches up. Within the 3 days the check is neither
 an alert nor a clear, so a lost state file never sends RESOLVED for something still behind. A registry that does not
-answer, or answers about another package or server, is not compared: the run writes one `[stp-health]` line to the
+answer, or answers about another package or server, is not compared (GitHub's 404 for a repository with no release
+is the exception: that is "none", which is behind): the run writes one `[stp-health]` line to the
 journal saying so and keeps the first-seen time, and it is never an alert by itself. The registries are asked only in the
 run itself; `npm test` injects its fetch and asks nobody.
 
@@ -109,20 +112,25 @@ goes silent. POS's own bot needs no code change, only a new token in two places.
    umask 077
    read -rsp 'Bot token (not shown): ' T; echo
    read -rp  'Chat id: ' C
-   printf 'STP_ALERT_TELEGRAM_TOKEN=%s\nSTP_ALERT_TELEGRAM_CHAT=%s\n' "$T" "$C" > /etc/pos/alert.env
+   printf '%s\n' "$T" > /etc/pos/alert-telegram-token
+   printf 'STP_ALERT_TELEGRAM_CHAT=%s\n' "$C" > /etc/pos/alert.env
    unset T C
-   chown root:root /etc/pos/alert.env; chmod 0600 /etc/pos/alert.env
+   chown root:root /etc/pos/alert-telegram-token /etc/pos/alert.env
+   chmod 0600 /etc/pos/alert-telegram-token /etc/pos/alert.env
    systemctl start stp-alert@test.service
    ```
 
-   The last line sends "test: it failed" through the new bot. systemd reads the file as root and hands the values to
-   the unit; the user `pos` cannot read the file itself.
-4. The outside check (`.github/workflows/canary.yml`, in the public repository) has its own copy. From a terminal
-   logged in to GitHub, each command asks for the value without showing it:
+   The last line sends "test: it failed" through the new bot. systemd reads both files as root: the token reaches the
+   unit as a credential (`$CREDENTIALS_DIRECTORY/alert-telegram-token`), never as an environment variable, and the
+   chat as one; the user `pos` cannot read either file itself. A host whose `alert.env` still holds
+   `STP_ALERT_TELEGRAM_TOKEN` keeps working: the units read it while the credential file does not exist, and once it
+   does, delete that line from `alert.env` (security audit, 08.12).
+4. The outside check (`.github/workflows/canary.yml`) holds no copy: the public repository has no Actions secret, and
+   `stp-health` alerts on the canary's failed runs from the host. If the old secrets are still set, delete them:
 
    ```sh
-   gh secret set STP_ALERT_TELEGRAM_TOKEN --repo proofofstock/proof-of-stock
-   gh secret set STP_ALERT_TELEGRAM_CHAT --repo proofofstock/proof-of-stock
+   gh secret delete STP_ALERT_TELEGRAM_TOKEN --repo proofofstock/proof-of-stock
+   gh secret delete STP_ALERT_TELEGRAM_CHAT --repo proofofstock/proof-of-stock
    ```
 
 5. Once the test message arrived from the new bot, `/etc/stp/alert.env` may be deleted

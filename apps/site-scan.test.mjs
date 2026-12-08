@@ -107,7 +107,9 @@ console.log('nginx')
   // As a directive on a line of its own: a commented-out copy says nothing to nginx.
   const HSTS = /\n\s*add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;/
   // A location that sets any header of its own inherits none of the server's: each one must say HSTS again.
-  const locs = [...conf.matchAll(/\n    location [^{]+\{([\s\S]*?)\n    \}/g)].map((m) => [m[0].split('\n')[1].trim(), m[1]])
+  // Blocks that open a line of their own; the one-line error locations (@pos_*) are held to HSTS, per server, in
+  // deployment/nginx/nginx-conf.test.mjs (the plain-HTTP server sends none).
+  const locs = [...conf.matchAll(/\n    location [^{\n]+\{\n([\s\S]*?)\n    \}/g)].map((m) => [m[0].split('\n')[1].trim(), m[1]])
   const own = locs.filter(([, b]) => /add_header/.test(b))
   check('every location with an add_header of its own repeats HSTS', own.length >= 1 && own.every(([, b]) => HSTS.test(b)), own.filter(([, b]) => !HSTS.test(b)).map(([l]) => l).join(' | '))
   check('/stats is one of them', own.some(([l]) => l.startsWith('location = /stats')))
