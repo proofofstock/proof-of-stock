@@ -22,9 +22,18 @@
 //   verdicts  for an answer that decides about a token (verify, passport, check_before_buy, simulate): how many
 //             answers fell in each class of VERDICT_CLASSES. The class only, never the token or the answer.
 //
-// ⚠ A VISITOR IS A DAILY PSEUDONYM, NOT A PERSON ID. It is sha256(salt + address + user agent), where the salt is random,
-//   held in memory only and replaced at each UTC midnight (and at each restart). The same person is a new visitor the next
-//   day, and nobody, us included, can turn a pseudonym back into an address. That is the price of keeping no address.
+// ⚠ A VISITOR IS A DAILY PSEUDONYM, NOT A PERSON ID. It is sha256(salt + address + user agent), where the salt is random
+//   and replaced at each UTC midnight. The same person is a new visitor the next day, and nobody, us included, can turn a
+//   pseudonym back into an address. That is the price of keeping no address.
+// ⚠ THE DAY'S SALT IS ON DISK FOR THAT DAY ONLY (owner, 09.12: a restart split one caller of the day into two, so every
+//   deploy inflated the day's counts). It is in <dir>/visitors/visitors.salt (SALT_FILE), 0600 in a 0700 folder, as
+//   "YYYY-MM-DD <64 hex>", written whole (temp file, then rename), so a restart the same day reads it back and the
+//   same address and user agent is the same visitor before and after. A salt of another day is never used: the first
+//   use of a new day, or the midnight timer, writes a new one over it, so yesterday's pseudonyms cannot be recomputed
+//   once the day is over. The salt is never logged or served, and the counter's folder is outside the backup
+//   (deployment/systemd/pos-backup.service, pinned by apps/stocks-agent-count.test.mjs). While the day lasts, whoever
+//   reads this file and the day's rows can test whether a given address and user agent called that day: keep it as
+//   secret as the files. A folder that cannot be written keeps the salt in memory only, as before, and says so once.
 //
 // ⚠ ONE EXCEPTION, IN MEMORY ONLY (owner, 08.12: "the panel is only for me"). For an MCP caller, the address is held in
 //   this process's memory for the current UTC day, so the owner's /stats can show it beside the caller's name
@@ -66,6 +75,9 @@ export const VISITORS_MAX = 50000
 // MCP callers whose address is held in memory for the day (callersToday). Past it, a new caller of the day is held no
 // more, only counted: the memory stays bounded whatever a client rotating its address does.
 export const CALLERS_MAX = 2000
+// Where the day's salt is kept for that day (see the header): a folder of its own inside the counter's.
+export const SALT_DIR = 'visitors'
+export const SALT_FILE = 'visitors.salt'
 const CALLER_NAMES_MAX = 4
 
 /**
@@ -394,7 +406,31 @@ export function createAnalytics ({ dir = process.env.STP_ANALYTICS_DIR || null, 
   }
   /** A requester that leaves no row at all: us, or an address the host skips. Asked before anything is computed. */
   const ignored = (ip, ua) => IGNORE_UA.test(String(ua || '')) || ignoredAddress(ignoreList, ip)
-  let salt = null, saltDay = null
+  let salt = null, saltDay = null, saltWarned = false, saltFailed = null
+  /**
+   * The salt of day d: the one on disk when it is d's, else a new one, written whole before it is used. Never logged;
+   * a failure logs its code only and falls back to a salt in memory (a restart then splits the day, as before 09.12).
+   */
+  function daySalt (d) {
+    if (!dir) return crypto.randomBytes(32)
+    const folder = path.join(dir, SALT_DIR), file = path.join(folder, SALT_FILE)
+    try {
+      const m = /^(\d{4}-\d{2}-\d{2}) ([0-9a-f]{64})$/.exec(fs.readFileSync(file, 'utf8').trim())
+      if (m && m[1] === d) return Buffer.from(m[2], 'hex')
+    } catch { /* none yet, or unreadable: a new one below */ }
+    const fresh = crypto.randomBytes(32)
+    const tmp = path.join(folder, `${SALT_FILE}.${process.pid}.tmp`)
+    try {
+      fs.mkdirSync(folder, { recursive: true, mode: 0o700 })
+      fs.writeFileSync(tmp, d + ' ' + fresh.toString('hex') + '\n', { mode: 0o600 })
+      fs.renameSync(tmp, file)
+    } catch (e) {
+      try { fs.rmSync(tmp, { force: true }) } catch { /* nothing to clean */ }
+      // Said after the next row is written (write() below): a folder that takes no row at all says only that.
+      saltFailed = String(e && e.code || 'error').slice(0, 40)
+    }
+    return fresh
+  }
   const seen = new Map() // today's visitor -> [loads, beacons]; cleared with the salt
   // Today's MCP callers, in memory only: visitor -> { ip, net, names, requests, calls }; cleared with the salt. The one
   // place an address is held (see the header), and nothing here reaches write() or the log.
@@ -412,7 +448,7 @@ export function createAnalytics ({ dir = process.env.STP_ANALYTICS_DIR || null, 
   let callersDay = null
   function arm () {
     const next = Date.parse(day() + 'T00:00:00Z') + 86400e3
-    const tm = setTimeout(() => { expire(); arm() }, Math.min(86400e3, Math.max(1000, next - now() + 1000)))
+    const tm = setTimeout(() => { expire(); if (!off) visitor('', ''); arm() }, Math.min(86400e3, Math.max(1000, next - now() + 1000)))
     if (tm.unref) tm.unref()
   }
   function hold (visitorId, ip, net, client, isCall) {
@@ -458,7 +494,7 @@ export function createAnalytics ({ dir = process.env.STP_ANALYTICS_DIR || null, 
   const day = () => new Date(now()).toISOString().slice(0, 10)
   function visitor (ip, ua) {
     const d = day()
-    if (d !== saltDay) { salt = crypto.randomBytes(32); saltDay = d; seen.clear(); seenFull = false; names.clear(); embedded.clear(); appSeen.clear(); expire() }
+    if (d !== saltDay) { salt = daySalt(d); saltDay = d; seen.clear(); seenFull = false; names.clear(); embedded.clear(); appSeen.clear(); expire() }
     return crypto.createHash('sha256').update(salt).update(String(ip)).update('\n').update(String(ua || '')).digest('hex').slice(0, 16)
   }
   // Bytes written today, read from disk once per day so a restart continues the count.
@@ -478,6 +514,7 @@ export function createAnalytics ({ dir = process.env.STP_ANALYTICS_DIR || null, 
       if (size + line.length > DAY_CAP_BYTES) { if (!capped) { capped = true; log(`[analytics] ${d} reached ${DAY_CAP_BYTES} bytes; not counting more today`) } return }
       fs.appendFileSync(file, line)
       size += line.length
+      if (saltFailed && !saltWarned) { saltWarned = true; log(`[analytics] the day's salt cannot be kept on disk (${saltFailed}); a restart today starts new pseudonyms`) }
     } catch (e) { off = true; log(`[analytics] disabled: ${String(e && e.message || e).slice(0, 160)}`) }
   }
   function prune (today) {

@@ -213,7 +213,9 @@ starts on another day, change it there, or the card will call earlier days clean
 
 An ignored request leaves no row at all: it is in no tile, no day, no country and no button count, and the file keeps
 nothing about it. It is dropped before the pseudonym is computed, not when the dashboard reads the files, because the
-files hold no address to filter on later: the pseudonym's key lives in memory only and is thrown away every day. The
+files hold no address to filter on later: the pseudonym's key is kept for its day only (`visitors/visitors.salt` in the
+counter's folder, 0600, outside the backup, so a restart the same day keeps one visitor one) and is overwritten by the next
+day's. The
 other side of that: rows already written for an address keep being shown. To start clean, delete the day files
 (`/var/lib/stp-analytics/hits-*.jsonl`) or just the ones for the days in question.
 

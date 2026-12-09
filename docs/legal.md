@@ -125,9 +125,10 @@ counter writes it to no file or backup. Like every request, the call is also in 
 days, as the next section says.
 
 Some requests are not counted at all, and leave no row: our own, the server's own, and the addresses the host is set to
-skip. A visitor is a pseudonym: a hash of the address and the browser string with a random key that is held only in
-memory and replaced every day. Nobody, us included, can turn it back into an address, and the same person is a new visitor the
-next day. The counts are for us; nothing is sold or shared. A day's file is deleted after 180 days.
+skip. A visitor is a pseudonym: a hash of the address and the browser string with a random key that is replaced every day
+at midnight UTC. The day's key is kept on the server's disk for that day only, readable by the service alone and in no
+backup, so that a restart of the server does not make one visitor two; the next day's key overwrites it. Nobody, us
+included, can turn a pseudonym back into an address, and the same person is a new visitor the next day. The counts are for us; nothing is sold or shared. A day's file is deleted after 180 days.
 
 The server also times itself (`apps/stocks-server-timings.mjs`), for the same private page. For each day it keeps how
 many answers it gave and how long they took, by a fixed word for the kind of page or API route (the first part of the

@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import vm from 'node:vm'
 import os from 'node:os'
 import path from 'node:path'
-import { createAnalytics, parseHit, uaClass, ipBytes, parseIgnore, parseIgnoreEntry, ignoredAddress, selfEntries, DAY_CAP_BYTES, KEEP_DAYS, LOADS_PER_VISITOR_DAY, BEACONS_PER_VISITOR_DAY, CALLERS_MAX } from './stocks-analytics.mjs'
+import { createAnalytics, parseHit, uaClass, ipBytes, parseIgnore, parseIgnoreEntry, ignoredAddress, selfEntries, DAY_CAP_BYTES, KEEP_DAYS, SALT_DIR, SALT_FILE, LOADS_PER_VISITOR_DAY, BEACONS_PER_VISITOR_DAY, CALLERS_MAX } from './stocks-analytics.mjs'
 import { CANARY_UA } from '../scripts/canary.mjs'
 import { createStocksWeb } from './stocks-web.mjs'
 import { summarise, report, isCheckerName } from '../scripts/stocks/analytics-report.mjs'
@@ -51,7 +51,7 @@ console.log('what a row holds')
   an.mcp('203.0.113.5', { 'user-agent': 'claude-code/2' }, '{not json')
   const rows = rowsOf(dir)
   const text = fs.readFileSync(path.join(dir, 'hits-2026-11-10.jsonl'), 'utf8')
-  check('rows go to the UTC day file', fs.readdirSync(dir).join() === 'hits-2026-11-10.jsonl' && rows.length === 4)
+  check('rows go to the UTC day file', fs.readdirSync(dir).filter((f) => f !== SALT_DIR).join() === 'hits-2026-11-10.jsonl' && rows.length === 4)
   check('no address and no user agent is stored', !text.includes('198.51.100.7') && !text.includes('203.0.113.5') && !text.includes('Chrome/131'))
   check('the MCP row has the tool, never its arguments', rows[3].tool === 'verify_stock_tokens' && !text.includes('arguments') && rows[3].ua_class === 'tool')
   check('the country is Cloudflare\'s two letters, upper case', rows[0].country === 'TR')
@@ -62,7 +62,61 @@ console.log('what a row holds')
   check('the next day the same person is a new pseudonym', next && next.visitor !== rows[0].visitor)
   const b = createAnalytics({ dir, now: () => t - 86400e3, log: () => {} })
   b.load('198.51.100.7', h, '/')
-  check('a restart is a new salt too: the pseudonym cannot be recomputed', rowsOf(dir).filter((r) => r.at.startsWith('2026-11-10')).at(-1).visitor !== rows[0].visitor)
+  check('a salt of another day is never used: yesterday cannot be recomputed', rowsOf(dir).filter((r) => r.at.startsWith('2026-11-10')).at(-1).visitor !== rows[0].visitor)
+}
+
+console.log('a restart keeps the day\'s pseudonyms (owner, 09.12)')
+{
+  let t = Date.parse('2026-11-10T10:00:00Z')
+  const dir = path.join(tmp, 'restart')
+  const logs = []
+  const ua = { 'user-agent': 'claude-code/2' }
+  const call = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'simulate_buy', arguments: {} } })
+  const first = createAnalytics({ dir, now: () => t, log: (m) => logs.push(m), timers: false })
+  first.mcp('203.0.113.5', ua, call, ['simulate_buy'])
+  first.api('203.0.113.5', ua, 'verify')
+  // The server restarts: a new module on the same folder, later the same day, and the same caller comes back.
+  t += 3600e3
+  const second = createAnalytics({ dir, now: () => t, log: (m) => logs.push(m), timers: false })
+  second.mcp('203.0.113.5', ua, call, ['simulate_buy'])
+  second.api('203.0.113.5', ua, 'verify')
+  second.mcp('198.51.100.9', ua, call, ['simulate_buy'])
+  const rows = rowsOf(dir)
+  check('the same caller before and after a restart is one visitor', rows.length === 5 && new Set(rows.slice(0, 4).map((r) => r.visitor)).size === 1, JSON.stringify(rows.map((r) => r.visitor)))
+  check('...and a different caller is still another', new Set(rows.map((r) => r.visitor)).size === 2)
+  const file = path.join(dir, SALT_DIR, SALT_FILE)
+  const text = fs.readFileSync(file, 'utf8')
+  check('the salt is kept as the day and 64 hex digits', /^2026-11-10 [0-9a-f]{64}\n$/.test(text))
+  const saltHex = text.trim().split(' ')[1]
+  const everything = fs.readdirSync(dir).filter((f) => f.startsWith('hits-')).map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('') + logs.join('\n')
+  check('the salt is never in a row or the log', !everything.includes(saltHex) && !everything.includes(saltHex.slice(0, 16)))
+  if (process.platform !== 'win32') {
+    check('the salt file is 0600 in a 0700 folder', (fs.statSync(file).mode & 0o777) === 0o600 && (fs.statSync(path.join(dir, SALT_DIR)).mode & 0o777) === 0o700)
+  }
+  check('no temp file is left beside it', fs.readdirSync(path.join(dir, SALT_DIR)).join() === SALT_FILE)
+  // The next day: a new salt over the old one, and a restart on that day reads the new one.
+  t += 86400e3
+  second.mcp('203.0.113.5', ua, call, ['simulate_buy'])
+  const next = fs.readFileSync(file, 'utf8')
+  check('a new day writes a new salt over the old one', /^2026-11-11 [0-9a-f]{64}\n$/.test(next) && !next.includes(saltHex))
+  const third = createAnalytics({ dir, now: () => t, log: () => {}, timers: false })
+  third.mcp('203.0.113.5', ua, call, ['simulate_buy'])
+  const day2 = rowsOf(dir).filter((r) => r.at.startsWith('2026-11-11'))
+  check('...and a restart that day keeps that day\'s pseudonym', day2.length === 2 && day2[0].visitor === day2[1].visitor && day2[0].visitor !== rows[0].visitor)
+  // A salt file that is not one (torn, foreign) is replaced, never used.
+  fs.writeFileSync(file, '2026-11-11 nothex\n')
+  const fourth = createAnalytics({ dir, now: () => t, log: () => {}, timers: false })
+  fourth.mcp('203.0.113.5', ua, call, ['simulate_buy'])
+  check('a malformed salt file is replaced', /^2026-11-11 [0-9a-f]{64}\n$/.test(fs.readFileSync(file, 'utf8')))
+  // A folder that cannot hold the salt: the counter still counts, and says so once, without the salt.
+  const blocked = path.join(tmp, 'restart-blocked')
+  fs.mkdirSync(blocked, { recursive: true })
+  fs.writeFileSync(path.join(blocked, SALT_DIR), 'a file where the folder should be')
+  const said = []
+  const fifth = createAnalytics({ dir: blocked, now: () => t, log: (m) => said.push(m), timers: false })
+  fifth.mcp('203.0.113.5', ua, call, ['simulate_buy'])
+  fifth.mcp('203.0.113.6', ua, call, ['simulate_buy'])
+  check('a salt that cannot be kept: rows still written, one line said', rowsOf(blocked).length === 2 && said.filter((m) => /salt cannot be kept/.test(m)).length === 1 && !said.some((m) => /[0-9a-f]{64}/.test(m)), said.join(' | '))
 }
 
 console.log('what an MCP row may hold')
@@ -132,7 +186,7 @@ console.log('today\'s callers\' addresses, in memory only')
   const c = an.callersToday({ checker: isCheckerName })
   check('today\'s tool callers come back with name, address, network and calls, most calls first', JSON.stringify(c.callers) === JSON.stringify([{ name: 'BrickBlueBot', ip: '203.0.113.5', net: 'AS64500 DOC-NET', calls: 2 }, { name: '(no name)', ip: '198.51.100.9', net: null, calls: 1 }]) && c.day === '2026-11-10', JSON.stringify(c))
   check('...a caller that called no tool, a checker, an ignored address and a malformed one are not in it', !JSON.stringify(c).includes('198.51.100.10') && !JSON.stringify(c).includes('2001:db8') && !JSON.stringify(c).includes('192.0.2.99') && !JSON.stringify(c).includes('not an address'))
-  const files = fs.readdirSync(dir).map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n')
+  const files = fs.readdirSync(dir, { recursive: true }).filter((f) => fs.statSync(path.join(dir, f)).isFile()).map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n')
   check('...and no address reaches a file or a log line', files.length > 0 && !/203\.0\.113|198\.51\.100|2001:db8|192\.0\.2/.test(files + logs.join('\n')), files.slice(0, 200))
   t = Date.parse('2026-11-11T00:00:01Z')
   check('...gone at UTC midnight, before any new request, from memory itself and not only from the view', an.held.callers === 4 && an.callersToday().callers.length === 0 && an.held.callers === 0 && an.callersToday().day === '2026-11-11')

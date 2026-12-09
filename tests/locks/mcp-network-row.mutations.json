@@ -56,7 +56,7 @@
     },
     {
       "name": "no timer at midnight",
-      "find": "    const tm = setTimeout(() => { expire(); arm() }",
+      "find": "    const tm = setTimeout(() => { expire(); if (!off) visitor('', ''); arm() }",
       "replace": "    const tm = setTimeout(() => { arm() }",
       "expect": "FAIL ...and a timer drops them at midnight on a quiet night, with no request and no read of the page"
     }
