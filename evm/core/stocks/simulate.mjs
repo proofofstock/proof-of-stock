@@ -58,7 +58,7 @@ export const IMPACT_REFUSALS = Object.freeze(['no_mid_at_quote', 'no_quote', 'mi
 /** What `premium.price_impact` was measured on: the measured bases of a line's pool_price_impact (IMPACT_BASES). */
 export const PRICE_IMPACT_BASES = Object.freeze(['own_pool_mid', 'single_pool_mid', 'aerodrome_pool_mid'])
 export const SIM_RESULTS = Object.freeze(['would_succeed', 'would_revert', 'unknown'])
-export const SIM_REASONS = Object.freeze(['no_quote', 'build_failed', 'router_not_allowed', 'rpc_unavailable', 'block_unavailable', 'rpc_gas_cap', 'override_unverified', 'override_suspect', 'revert_empty', 'return_undecodable', 'below_min_out', 'estimate_disagrees', 'revert_unattributed', 'no_probe_pool', 'build_unverified', 'build_mismatch', 'aggregator_busy', 'timed_out', 'debit_unverified', 'transfer_mismatch', 'deadline_passed', 'wallet_not_allowed_by_issuer'])
+export const SIM_REASONS = Object.freeze(['no_quote', 'build_failed', 'router_not_allowed', 'rpc_unavailable', 'block_unavailable', 'rpc_gas_cap', 'override_unverified', 'override_suspect', 'revert_empty', 'return_undecodable', 'below_min_out', 'estimate_disagrees', 'build_has_fee', 'revert_unattributed', 'no_probe_pool', 'build_unverified', 'build_mismatch', 'aggregator_busy', 'timed_out', 'debit_unverified', 'transfer_mismatch', 'deadline_passed', 'wallet_not_allowed_by_issuer'])
 export const REVERT_KINDS = Object.freeze(['token_rule', 'stable_blocklist', 'min_out', 'issuer_policy'])
 export const PROBES = Object.freeze(['stable', 'token'])
 export const OVERRIDES = Object.freeze(['stable_balance', 'stable_allowance', 'native_balance'])

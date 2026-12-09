@@ -44,7 +44,7 @@ const AGENT_FILE = /^agents-(\d{4}-\d{2}-\d{2})\.txt$/
 const KEY = /^[0-9a-f]{5}$/
 
 const bucketOf = (n) => { let b = CALL_BUCKETS[0]; for (const f of CALL_BUCKETS) if (n >= f) b = f; return b }
-const bucketLabel = (f) => { const i = CALL_BUCKETS.indexOf(f); const next = CALL_BUCKETS[i + 1]; return next == null ? `${f}+` : next - 1 === f ? `${f}` : `${f}–${next - 1}` }
+const bucketLabel = (f) => { const i = CALL_BUCKETS.indexOf(f); const next = CALL_BUCKETS[i + 1]; return next == null ? `${f}+` : next - 1 === f ? `${f}` : `${f}-${next - 1}` }
 const median = (a) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2 }
 
 /** An agent's row: mcp from a program, or api (never a browser by construction). */
@@ -188,7 +188,7 @@ export function markdown (r) {
   for (const a of r.top_apps_7d) L.push(`| ${a.app} | ${a.clients} | ${a.scanner} | ${a.curious} | ${a.pre_trade} |`)
   for (const [k, e] of Object.entries(r.other_apps_7d)) if (e) L.push(`| *${k}* | ${e.scanner + e.curious + e.pre_trade} | ${e.scanner} | ${e.curious} | ${e.pre_trade} |`)
   L.push('', '## Requests per client-day (all days read)', '', `| group | ${Object.keys(r.requests_per_client.scanner).join(' | ')} | median requests | median data calls |`, `|---|${Object.keys(r.requests_per_client.scanner).map(() => '---').join('|')}|---|---|`)
-  for (const g of GROUPS) L.push(`| ${g} | ${Object.values(r.requests_per_client[g]).join(' | ')} | ${r.median_per_client[g].requests ?? '–'} | ${r.median_per_client[g].data_calls ?? '–'} |`)
+  for (const g of GROUPS) L.push(`| ${g} | ${Object.values(r.requests_per_client[g]).join(' | ')} | ${r.median_per_client[g].requests ?? '-'} | ${r.median_per_client[g].data_calls ?? '-'} |`)
   L.push('', '## Returning (the 30-day agent store)', '')
   const a = r.returning
   if (!a) L.push('not read')

@@ -8,6 +8,7 @@
 import { withBaseRpc } from './fake-base-rpc.mjs'
 import { searchFlow, searchCandidates, cleanLabel, termsFor, parseIntent, GECKO } from './agent-search.mjs'
 import { KYBER_ROUTER } from './agent-buy.mjs'
+import { encodeKyberSwap } from '../../../apps/simulate/fake-world.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -39,7 +40,7 @@ function world (over = {}) {
       premium: { reference_usd: 46, effective_premium: 46.2 / 46 - 1 }, premium_check: { limit: Number(a.max_premium), within: Math.abs(46.2 / 46 - 1) <= Number(a.max_premium) },
       context: { transfers: { state: 'open', reason: null } }, ...(a.wallet ? { simulation: { result: 'would_succeed', reason: null, wallet: a.wallet, revert: null } } : {}) }),
     routes: (q) => ({ data: { routeSummary: { tokenIn: q.get('tokenIn'), tokenOut: q.get('tokenOut'), amountIn: q.get('amountIn'), amountOut: String(Math.round(Number(q.get('amountIn')) / 1e6 / 46.2 * 1e8)), route: [] } } }),
-    build: (b) => ({ data: { routerAddress: KYBER_ROUTER, data: '0xe21fd0e9' + [b.routeSummary.tokenIn, b.routeSummary.tokenOut, b.recipient].map((a) => '0'.repeat(24) + String(a).toLowerCase().slice(2)).join('') + '00'.repeat(32) } }),
+    build: (b) => ({ data: { routerAddress: KYBER_ROUTER, data: encodeKyberSwap({ srcToken: b.routeSummary.tokenIn, dstToken: b.routeSummary.tokenOut, srcReceivers: ['0x' + '77'.repeat(20)], srcAmounts: [b.routeSummary.amountIn], dstReceiver: b.recipient, amount: b.routeSummary.amountIn, minReturnAmount: '1' }) } }),
     ...over,
   }
   const calls = []

@@ -58,6 +58,32 @@ export function calldataNames (data, addresses) {
   return addresses.every((a) => words.has(wordOf(a)))
 }
 
+/**
+ * The fee a KyberSwap route or build would pay someone (09.12). Its build builds whatever fee the route summary names
+ * (extraFee), added on the way without a new route, and the router then pays it out of the swap. This example asks for
+ * no fee, so a summary that names one, or a built call whose fee lists (SwapDescriptionV2's feeReceivers, feeAmounts)
+ * are not empty, is refused; a call those lists cannot be read from is refused too.
+ */
+export function routeNamesFee (rs) {
+  const x = rs && rs.extraFee
+  if (x == null) return false
+  if (typeof x !== 'object') return true
+  const a = x.feeAmount == null ? '' : String(x.feeAmount).trim()
+  return !(a === '' || /^0+(,0+)*$/.test(a))
+}
+/** The number of fee receivers and fee amounts in a built swap(...) call, or null when the call cannot be read. */
+export function builtFeeLists (data) {
+  const h = String(data || '').toLowerCase().replace(/^0x/, '')
+  if (!/^[0-9a-f]*$/.test(h) || h.length < 8 || (h.length - 8) % 64 || !h.startsWith('e21fd0e9')) return null
+  const body = h.slice(8), words = body.length / 64
+  const w = (i) => { if (!Number.isInteger(i) || i < 0 || i >= words) throw new Error('range'); return BigInt('0x' + body.slice(i * 64, i * 64 + 64)) }
+  const at = (x) => { if (x % 32n) throw new Error('unaligned'); return Number(x / 32n) }
+  try {
+    const t = at(w(0)), d = t + at(w(t + 3))
+    return { receivers: Number(w(d + at(w(d + 4)))), amounts: Number(w(d + at(w(d + 5)))) }
+  } catch (_) { return null }
+}
+
 export const USDC_BASE = '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913'
 /** How long a built swap stays valid on chain (KyberSwap's `deadline`): the swap is signed within a minute of its check (outside review, 08.12). */
 export const ROUTE_DEADLINE_S = 120
@@ -295,6 +321,7 @@ export async function buyFlow ({ request, handed = null, from = null, onBehalfOf
   if (String(rs.tokenOut).toLowerCase() !== address || String(rs.tokenIn).toLowerCase() !== USDC_BASE || String(rs.amountIn) !== amountIn) {
     return stop(1, 'refused', 'The route is not for the contract I checked. Nothing bought.')
   }
+  if (routeNamesFee(rs)) return stop(1, 'refused', 'The route names a fee paid to someone, which I never asked for. Not building it.')
   // The route is fresh, so it is held to a price again before anything is built: at least the minimum the simulated
   // quote promised at this slippage, and within maxPremium of the issuer's reference by its own amount out.
   const decimals = q.decimals, minOut = String(q.min_received_base_units || '')
@@ -308,6 +335,8 @@ export async function buyFlow ({ request, handed = null, from = null, onBehalfOf
   if (!tx || !ADDRESS.test(String(tx.routerAddress || '')) || !/^0x[0-9a-f]+$/i.test(String(tx.data || ''))) return stop(3, 'unavailable', 'The swap could not be built, so I do not buy.')
   if (String(tx.routerAddress).toLowerCase() !== KYBER_ROUTER) return stop(1, 'refused', "The built swap goes to a contract that is not the aggregator's router. Not signing that.")
   if (!calldataNames(tx.data, [address, onBehalfOf || from, USDC_BASE])) return stop(1, 'refused', 'The built swap does not name the contract I checked, the wallet it pays and USDC. Not signing that.')
+  const fees = builtFeeLists(tx.data)
+  if (!fees || fees.receivers || fees.amounts) return stop(1, 'refused', fees ? 'The built swap pays a fee to someone, which I never asked for. Not signing that.' : 'The fees of the built swap could not be read from its calldata. Not signing that.')
   say('agent', `Unsigned transaction for your wallet on Base (chain id ${BASE_CHAIN_ID}) to review and sign (first approve USDC to the router):`)
   say('', `to ${tx.routerAddress}, value 0, data ${tx.data.slice(0, 10)}... (${(tx.data.length - 2) / 2} bytes), max 0.5% slippage`)
   const approve = approveUsdc(tx.routerAddress, rs.amountIn)

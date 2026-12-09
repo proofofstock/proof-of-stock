@@ -10,6 +10,10 @@
 //   own oracle; every dollar figure of ours comes from the stable's amount and the issuer's reference. Its gas in USD is
 //   taken: that is the chain's gas, not the token.
 // ⚠ IT NEVER SIGNS AND NEVER SENDS. `build` asks for calldata for the dry run; nothing here holds a key.
+// ⚠ NO BUILD WITH A FEE IS RUN (09.12). KyberSwap's build builds whatever fee the route summary it is sent names
+//   (extraFee), added or raised on the way, without a new route (read 09.12 against the live API). We never ask for a
+//   fee, so a summary that names one is not built, and a build whose own fee lists are not empty is not run: both are
+//   `build_has_fee`, said as the dry run's reason, never dry-run as the route quoted.
 
 import { keccak256 } from '../../evm/core/stocks/evm-tx.mjs'
 import { UNISWAP_V4_POOL_MANAGER } from '../../evm/core/stocks/b20.mjs'
@@ -283,7 +287,7 @@ export function decodeKyberSwap (data) {
     if (h.startsWith(ROUTER_SELECTORS.swap)) { const t = at(w(0)); d = t + at(w(t + 3)); dataAt = t + at(w(t + 2)); executorBytes = w(dataAt); callTarget = addr(t); entry = 'swap' }
     else if (h.startsWith(ROUTER_SELECTORS.swapSimpleMode)) { d = at(w(1)); dataAt = at(w(2)); executorBytes = w(dataAt); callTarget = addr(0); entry = 'swapSimpleMode' }
     else return null
-    return { entry, srcToken: addr(d), dstToken: addr(d + 1), srcReceivers: arr(d + at(w(d + 2)), 'addr'), srcAmounts: arr(d + at(w(d + 3))), dstReceiver: addr(d + 6), amount: w(d + 7).toString(), minReturnAmount: w(d + 8).toString(), flags: w(d + 9).toString(), executorBytes: executorBytes.toString(), callTarget, executorData: executorBytes > BigInt(body.length) ? null : body.slice((dataAt + 1) * 64, (dataAt + 1) * 64 + Number(executorBytes) * 2) }
+    return { entry, srcToken: addr(d), dstToken: addr(d + 1), srcReceivers: arr(d + at(w(d + 2)), 'addr'), srcAmounts: arr(d + at(w(d + 3))), dstReceiver: addr(d + 6), amount: w(d + 7).toString(), minReturnAmount: w(d + 8).toString(), feeReceivers: arr(d + at(w(d + 4)), 'addr'), feeAmounts: arr(d + at(w(d + 5))), flags: w(d + 9).toString(), executorBytes: executorBytes.toString(), callTarget, executorData: executorBytes > BigInt(body.length) ? null : body.slice((dataAt + 1) * 64, (dataAt + 1) * 64 + Number(executorBytes) * 2) }
   } catch (_) { return null }
 }
 
@@ -297,6 +301,8 @@ export function decodeKyberSwap (data) {
 export async function kyberBuild ({ fetchImpl, chain, routeSummary, wallet, slippageBps, tokenIn, tokenOut, amountIn, deadline = null, routePools = null }) {
   const p = CHAIN_PATH[chain]
   if (!p || !routeSummary) return { ok: false, reason: 'build_failed' }
+  // A summary that names a fee is not sent to be built: the build would carry it (09.12).
+  if (hasExtraFee(routeSummary)) return { ok: false, reason: 'build_has_fee' }
   const r = await getJson(fetchImpl, `${KYBER_API}/${p}/api/v1/route/build`, { method: 'POST', headers: headers({ 'content-type': 'application/json' }), body: JSON.stringify({ routeSummary, sender: wallet, recipient: wallet, slippageTolerance: slippageBps, ...(Number.isFinite(deadline) ? { deadline } : {}) }) })
   if (r.busy || r.status === 429) return { ok: false, reason: 'aggregator_busy' }
   const tx = !r.down && r.status === 200 && r.body && r.body.data
@@ -310,6 +316,8 @@ export async function kyberBuild ({ fetchImpl, chain, routeSummary, wallet, slip
   // executor data, a source fee by separate transfers): the dry run measures it as a balance change.
   const partialFill = (BigInt(desc.flags) & PARTIAL_FILL) !== 0n
   if (desc.srcToken !== low(tokenIn) || desc.dstToken !== low(tokenOut) || !paysWallet || desc.amount !== String(amountIn) || partialFill || !(BigInt(desc.minReturnAmount) > 0n)) return { ok: false, reason: 'build_mismatch', to: low(tx.routerAddress) }
+  // A build that pays anyone a fee is not the swap asked for: we never ask for one (09.12).
+  if (desc.feeReceivers.length || desc.feeAmounts.length) return { ok: false, reason: 'build_has_fee', to: low(tx.routerAddress) }
   if (desc.entry === 'swap' && !(BigInt(desc.executorBytes) > 0n)) return { ok: false, reason: 'build_unverified', to: low(tx.routerAddress) }
   // The swap built must be the route quoted (v2.3). Its input goes only to a pool of that route or to the executor the
   // same call names (a live build sends it to the executor, 28.11), and every pool of the quoted route leaves its
@@ -323,6 +331,15 @@ export async function kyberBuild ({ fetchImpl, chain, routeSummary, wallet, slip
   const pathOk = pools.length > 0 && evidence.length > 0 && evidence.every((e) => Array.isArray(e) && e.length > 0 && e.every((x) => (typeof x === 'string' ? exe.includes(x) : x.test(exe))))
   if (!receiversOk || !pathOk) return { ok: false, reason: 'build_unverified', to: low(tx.routerAddress) }
   return { ok: true, to: low(tx.routerAddress), data: String(tx.data).toLowerCase(), payTo: desc.srcReceivers[0] || null, desc, deadline: Number.isFinite(deadline) ? deadline : null }
+}
+
+/** True when a route summary names a fee (extraFee with an amount other than none or zero): such a route is never built. */
+export function hasExtraFee (rs) {
+  const x = rs && rs.extraFee
+  if (x == null) return false
+  if (typeof x !== 'object') return true
+  const a = x.feeAmount == null ? '' : String(x.feeAmount).trim()
+  return !(a === '' || /^0+(,0+)*$/.test(a))
 }
 
 /** The router's return, (uint256 returnAmount, uint256 gasUsed): the amount out, or null when it is not two words. */

@@ -39,7 +39,7 @@ const ROUTER_SWAP = sel('swap((address,address,bytes,(address,address,address[],
  * decoder under test, with executor data (the real router refuses a swap without it), empty clientData, fee lists and
  * permit.
  */
-export function encodeKyberSwap ({ srcToken, dstToken, srcReceivers, srcAmounts, dstReceiver, amount, minReturnAmount, flags = 0, executor = null, selector = ROUTER_SWAP, pools = [POOL] }) {
+export function encodeKyberSwap ({ srcToken, dstToken, srcReceivers, srcAmounts, dstReceiver, amount, minReturnAmount, flags = 0, executor = null, selector = ROUTER_SWAP, pools = [POOL], feeReceivers = [], feeAmounts = [] }) {
   // The executor call the fake pool runs: (tokenOut, recipient, amountIn), then the pools of its path, as a real
   // executor's data names them.
   if (executor == null) executor = w(BigInt(dstToken)) + w(BigInt(dstReceiver)) + w(BigInt(amount)) + pools.map((p) => w(BigInt(p))).join('')
@@ -47,8 +47,10 @@ export function encodeKyberSwap ({ srcToken, dstToken, srcReceivers, srcAmounts,
   const arr = (xs, f) => w(xs.length) + xs.map(f).join('')
   const descHead = 11 * 32
   const rcv = arr(srcReceivers, addr), amts = arr(srcAmounts, (x) => w(BigInt(x))), empty = w(0)
-  const offR = descHead, offA = offR + rcv.length / 2, offFR = offA + amts.length / 2, offFA = offFR + 32, offP = offFA + 32
-  const desc = addr(srcToken) + addr(dstToken) + w(offR) + w(offA) + w(offFR) + w(offFA) + addr(dstReceiver) + w(BigInt(amount)) + w(BigInt(minReturnAmount)) + w(BigInt(flags)) + w(offP) + rcv + amts + empty + empty + empty
+  // The fee lists (empty unless a test puts a fee in the build, as a changed route summary would).
+  const fr = arr(feeReceivers, addr), fa = arr(feeAmounts, (x) => w(BigInt(x)))
+  const offR = descHead, offA = offR + rcv.length / 2, offFR = offA + amts.length / 2, offFA = offFR + fr.length / 2, offP = offFA + fa.length / 2
+  const desc = addr(srcToken) + addr(dstToken) + w(offR) + w(offA) + w(offFR) + w(offFA) + addr(dstReceiver) + w(BigInt(amount)) + w(BigInt(minReturnAmount)) + w(BigInt(flags)) + w(offP) + rcv + amts + fr + fa + empty
   const target = w(executor.length / 2) + (executor ? executor.padEnd(Math.ceil(executor.length / 64) * 64, '0') : '')
   const tupleHead = 5 * 32
   const offTarget = tupleHead, offDesc = offTarget + target.length / 2, offClient = offDesc + desc.length / 2

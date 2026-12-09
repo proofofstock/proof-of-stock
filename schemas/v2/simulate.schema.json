@@ -195,7 +195,7 @@
       "required": ["result", "wallet", "head_block", "rpc", "wallet_state", "simulated_with", "amount_out_simulated_base_units", "gas_units", "revert"],
       "properties": {
         "result": { "enum": ["would_succeed", "would_revert", "unknown"] },
-        "reason": { "enum": ["no_quote", "build_failed", "router_not_allowed", "rpc_unavailable", "block_unavailable", "rpc_gas_cap", "override_unverified", "override_suspect", "revert_empty", "return_undecodable", "below_min_out", "estimate_disagrees", "revert_unattributed", "no_probe_pool", "build_unverified", "build_mismatch", "aggregator_busy", "timed_out", "debit_unverified", "transfer_mismatch", "deadline_passed", "wallet_not_allowed_by_issuer"] },
+        "reason": { "enum": ["no_quote", "build_failed", "router_not_allowed", "rpc_unavailable", "block_unavailable", "rpc_gas_cap", "override_unverified", "override_suspect", "revert_empty", "return_undecodable", "below_min_out", "estimate_disagrees", "build_has_fee", "revert_unattributed", "no_probe_pool", "build_unverified", "build_mismatch", "aggregator_busy", "timed_out", "debit_unverified", "transfer_mismatch", "deadline_passed", "wallet_not_allowed_by_issuer"] },
         "wallet": { "type": "string", "pattern": "^0x[0-9a-f]{40}$" },
         "head_block": { "type": ["integer", "null"], "description": "the chain's head when it was read, not the quote's block" },
         "rpc": { "enum": ["public", "custom"] },

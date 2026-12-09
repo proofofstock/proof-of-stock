@@ -61,7 +61,7 @@ export const qtyOf = (h) => (typeof h === 'string' && /^0x(0|[1-9a-fA-F][0-9a-fA
 /** A boolean word: exactly 0 or 1, anything else is no answer. */
 export const bool01 = (h) => { const x = w32(h); return x === 0n || x === 1n ? x : null }
 // The build's own reasons, carried into the dry run's answer as they are.
-const BUILD_REASONS = new Set(['no_quote', 'build_failed', 'build_unverified', 'build_mismatch', 'aggregator_busy', 'timed_out'])
+const BUILD_REASONS = new Set(['no_quote', 'build_failed', 'build_unverified', 'build_mismatch', 'build_has_fee', 'aggregator_busy', 'timed_out'])
 const STATE_KEYS = new Set(['balance', 'stateDiff'])
 const low = (s) => String(s || '').toLowerCase()
 

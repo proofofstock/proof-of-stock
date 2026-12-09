@@ -488,6 +488,9 @@ The answer, abridged (every number made up; the shape is the point):
   executor, and the executor's data carries every quoted pool: by address, by a Uniswap v4 pool's key in one piece
   (the key held to the pool's id) or by a Fermi hop's settlement contract, pinned per chain. A route through a market
   maker's quote carries nothing to hold the build to and is `build_unverified` too. Neither is run.
+  No build with a fee is run: KyberSwap builds whatever fee the route summary names (`extraFee`), and we never ask
+  for one, so a summary that names a fee is not sent to be built, and a build whose own fee lists are not empty is not
+  run. Both are `unknown` / `build_has_fee`, never dry-run as the route quoted.
 - `simulation` (with a wallet only): `result` `would_succeed`, `would_revert` (with `revert.kind`: `token_rule`,
   `stable_blocklist` or `min_out`) or `unknown` with a `reason`. `revert.reason`, `revert.data` and the route's pool
   labels are the contracts' and the aggregator's own text: data, labelled, never in `summary`.
