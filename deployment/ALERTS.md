@@ -43,7 +43,68 @@ off, and one more when it clears.
 | `limit:partner-near:<name>-<id>` | a partner key spent 80% or more of its units a minute in 5 or more minutes of one of those hours (`NEAR_MINUTES`). Not refused yet: suggest raising its limit before it is | same |
 | `limit:free` | the free minute refused more than 1000 calls in one of those hours (`FREE_REFUSALS_PER_HOUR`, a constant, not read from traffic): a scraper, or a free minute too small for real use. The text gives the count, the units asked and the hour; distinct callers are in the daily message, never an address | same |
 | `limit:state` | the counts file exists but cannot be read, or has not been written for 30 min (the site writes it every minute, quiet or not). No file at all (the counter off) is no check | same |
+| `timer:<name>.timer` | a `stp-*` or `pos-*` timer on the host that is enabled but not active, or that last fired (never fired: was started) more than twice its own interval ago: it stopped firing, or the run it started hangs. The interval is the timer's own as systemd has it loaded (the gap between the next two elapses of each `OnCalendar=`, from `systemd-analyze calendar`, or an `OnUnitActiveSec=`), so a new timer is watched the day it is installed; a disabled timer is not watched; a schedule that cannot be read is said in the daily message, never cleared. Owner, 09.12: a timer that silently stopped is an alert at once | `stp-health`, every 15 min, `scripts/stocks/timer-checks.mjs` |
+| `site` / `silent` (from the other host) | the site, from outside: `GET https://proofofstock.com/` or `GET /api/status/heartbeat` not 200 within 15 s two runs in a row ("site down"), or the heartbeat older than 35 min or absent while the site answers ("<host> silent N min"). Once an hour while it lasts, RESOLVED once | `watchdog-pos` on the second server, every 5 min ([below](#the-watchdog-on-the-other-host)) |
 | `stale:release` | `[Unreleased]` in the deployed release's `CHANGELOG.md` or its `changelog.d/` fragments hold entries and its newest dated release is more than 7 days old (counted in UTC days): changes are deployed but no release is cut | `stp-health`, every 15 min, `staleChecks` |
+
+## The watchdog on the other host
+
+Owner, 09.12: "shout in Telegram as soon as something breaks". Every check above runs on the production host
+(the production host), so a host that is down, frozen or cut off from the network says nothing. The watchdog runs on the second
+server (the old production host, whose `stp-*` units are disabled) and asks the site from outside every 5 minutes
+(`deployment/systemd/watchdog-pos.timer`, `scripts/watchdog/watchdog.mjs`):
+
+- `GET https://proofofstock.com/` and `GET https://proofofstock.com/api/status/heartbeat` must answer 200 within 15 s.
+  Two runs in a row that fail either: **site down**, with the reason (the status, a timeout, a network error by name).
+- The heartbeat is the time `stp-health` last finished a pass: it writes `{ "at": <ISO time> }` to
+  `/var/lib/stp-alerts/alive.json` (`STP_HEALTH_HEARTBEAT`) as the last thing of every pass, and the site serves that
+  time and its age at `/api/status/heartbeat` (`apps/health-heartbeat.mjs`), nothing else, never cached, at no unit.
+  Older than 35 minutes, or none, while the site answers: **<host> silent N min** (`WATCHDOG_HOST_NAME` in the env file names the host). A pass that hangs, dies or does
+  not start leaves it old; a site that is down leaves it unknown, neither told nor cleared.
+
+The same alert at most once an hour while it lasts, and one RESOLVED when it clears. Its throttle is recorded only once
+Telegram took the message (three tries a message), so an undelivered alert is sent again on the next run, and the run
+exits 1 (`systemctl --failed` on the second server shows it). Its state is `/var/lib/pos-watchdog/state.json`. The messages start
+with `Proof of Stock watchdog:`, so they are told apart from the host's own.
+
+The script is one file of node built-ins: the second server gets no release, so it is copied there by itself. Nothing watches the
+watchdog yet: if the second server goes down, nobody says so.
+
+### Install on the second server (as root, after the release that serves `/api/status/heartbeat` is deployed)
+
+The bot and the chat go into `/etc/pos/watchdog.env`, root 0600, read by systemd only: never `source` it, never print
+it. The same two variables as the host's alert file (`STP_ALERT_TELEGRAM_TOKEN`, `STP_ALERT_TELEGRAM_CHAT`).
+
+```sh
+# 0. The site serves the heartbeat (a 404 here means the release is not deployed yet: stop).
+curl -s -o /dev/null -w '%{http_code}\n' https://proofofstock.com/api/status/heartbeat
+# 1. The bot file: the host's own alert file, if it is the one the production host uses (compare hashes, never the contents).
+sha256sum /etc/stp/alert.env   # here, and the same command on the production host: the two must match
+install -m 0600 -o root -g root /etc/stp/alert.env /etc/pos/watchdog.env
+grep -c -E '^STP_ALERT_TELEGRAM_(TOKEN|CHAT)=.' /etc/pos/watchdog.env   # must print 2
+printf 'WATCHDOG_HOST_NAME=%s\n' "<the production host's name>" >> /etc/pos/watchdog.env
+# 2. The script and the units, from a checkout of this commit (scp them over first).
+install -D -m 0644 -o root -g root scripts/watchdog/watchdog.mjs /opt/pos-watchdog/watchdog.mjs
+install -m 0644 deployment/systemd/watchdog-pos.service deployment/systemd/watchdog-pos.timer /etc/systemd/system/
+systemctl daemon-reload
+# 3. One run by hand, then the timer.
+systemctl start watchdog-pos.service; journalctl -u watchdog-pos -n 5 --no-pager
+systemctl enable --now watchdog-pos.timer
+```
+
+If the hashes in step 1 differ, the second server's file is an older bot: write the file by hand instead, typing the token into a
+prompt as in [A bot of its own](#a-bot-of-its-own) point 3, into `/etc/pos/watchdog.env`. To check the chain end to end
+without breaking anything, run it once against a site that does not answer: `systemd-run --wait -p
+EnvironmentFile=/etc/pos/watchdog.env -p User=pos -p StateDirectory=pos-watchdog-test -E WATCHDOG_SITE=https://127.0.0.1:9
+-E WATCHDOG_STATE=/var/lib/pos-watchdog-test/state.json /usr/bin/node /opt/pos-watchdog/watchdog.mjs` twice: the second
+run sends "site down"; then `rm -rf /var/lib/pos-watchdog-test`.
+
+### When Telegram does not take an alert
+
+On the production host an alert Telegram refused or could not be reached for is written to the journal (`[alert] <key>: telegram
+...`) and tried again on the next run; on the second server the run exits 1. There is no second channel: neither host has a mail
+path (no sendmail, msmtp or postfix, and no SMTP account on the host; checked 09.12), and the owner's `admin@` address
+sends through Gmail's web settings, not from a server. A mail fallback needs an SMTP account for the host first.
 
 ## Told at once, or in the daily message
 

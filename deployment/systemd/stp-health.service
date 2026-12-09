@@ -22,6 +22,8 @@ EnvironmentFile=-/etc/pos/probe.env
 # systemd 255 an empty SetCredential= does not save it (checked on the host, 09.12). An alert unit that cannot start is
 # silence. Without the drop-in the token comes from alert.env, as before.
 Environment=STP_ALERT_STATE=/var/lib/stp-alerts/state.json
+# The heartbeat it writes at the end of every pass, which stp-web serves for the watchdog on the other host.
+Environment=STP_HEALTH_HEARTBEAT=/var/lib/stp-alerts/alive.json
 Environment=STOCKS_ROOT_BASE=/var/lib/pos/base
 Environment=STOCKS_ROOT_ROBINHOOD=/var/lib/pos/robinhood
 Environment=POS_TOKEN_DATASET_BASE=/var/lib/stp/base

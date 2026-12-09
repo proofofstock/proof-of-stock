@@ -115,6 +115,7 @@ import { createPassSales, rpcCaller, OUR_PAYERS } from './pass-sales.mjs'
 import { passBazaar, seriesBazaar, openApiOf } from './x402-discovery.mjs'
 import { createAgentTest, readJsonBody } from './stocks-agent-test.mjs'
 import { createSimulator } from './stocks-simulate.mjs'
+import { heartbeatAnswer } from './health-heartbeat.mjs'
 import { createExample, withExample, cardPage, EXAMPLE, EXAMPLE_CLIENT } from './stocks-dry-run.mjs'
 import { createChecker, createCheckRoute, CHECK_PATH, unitsOf as checkUnits } from './stocks-check-before-buy.mjs'
 import { createFaultLog, watched } from './route-faults.mjs'
@@ -514,6 +515,10 @@ export function createStocksWeb ({
   // STP_SIGNALS_DIR on the host; without one the feed lives in memory and no partner key exists. `pools` replaces pool
   // life's store (the site's own by default); null leaves the pool signals out.
   signals: sigOpts = {},
+  // When stp-health last finished a pass (apps/health-heartbeat.mjs): the file it writes, read for the outside watchdog.
+  // STP_HEALTH_HEARTBEAT; unset, where stp-health writes it by default, so a deploy alone serves it without a unit copy.
+  // A host with no such file answers that there is none; a test passes its own file, or null.
+  healthHeartbeat = process.env.STP_HEALTH_HEARTBEAT || '/var/lib/stp-alerts/alive.json',
 } = {}) {
   const registries = new Map() // chain → { records, at, error }
   // Other issuers' lists on the same chains (Ondo on Robinhood Chain, Dinari on Base): read on their own clock, they only widen /verify and
@@ -2453,6 +2458,11 @@ export function createStocksWeb ({
     if (sub === '/api/status/signals') {
       const pk = signals.keys.fromRequest(req)
       return send(res, 200, signals.status({ full: Boolean(pk && pk.ok) }), undefined, { 'cache-control': 'no-store' })
+    }
+    // When stp-health last finished a pass, for the watchdog on the other host (scripts/watchdog/watchdog.mjs): a time and
+    // an age, nothing else. For monitoring, like the payment state: no unit.
+    if (sub === '/api/status/heartbeat') {
+      return send(res, 200, heartbeatAnswer(healthHeartbeat, now()), undefined, { 'cache-control': 'no-store' })
     }
     if (sub === '/api/status/payments') {
       return send(res, 200, paymentsStatus(), undefined, { 'cache-control': 'no-store' })

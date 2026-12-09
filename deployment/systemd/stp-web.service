@@ -59,6 +59,9 @@ Environment=STP_CO_ISSUERS_DIR=/var/lib/stp-co-issuers
 Environment=STP_PARTNER_KEYS_DIR=/var/lib/stp-partner-keys
 # The Telegram bot's usage summary, counts only, for /stats (written by stp-tg-bot; read-only here).
 Environment=STP_TG_USAGE_SUMMARY=/var/lib/stp-tg-bot-stats/usage-summary.json
+# When stp-health last finished a pass (apps/health-heartbeat.mjs), served at /api/status/heartbeat for the watchdog on
+# the other host (scripts/watchdog/watchdog.mjs): a time, read from stp-health's own state directory.
+Environment=STP_HEALTH_HEARTBEAT=/var/lib/stp-alerts/alive.json
 StateDirectory=stp-analytics stp-agent-test stp-b20 stp-signals stp-co-issuers
 StateDirectoryMode=0700
 # The owner's RPC nodes (09.12): STP_RPC_<CHAIN>, STP_LOGS_RPC_<CHAIN>, STP_LOGS_RANGE_<CHAIN>, keyed URLs written by the

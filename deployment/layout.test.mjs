@@ -34,7 +34,9 @@ const READERS = new Set(['stp-impostors.service', 'stp-health.service'])
 console.log('the cutover knows every unit')
 {
   const cutover = fs.readFileSync(path.join(ROOT, 'deployment', 'CUTOVER.md'), 'utf8')
-  const timers = fs.readdirSync(UNITS_DIR).filter((f) => f.endsWith('.timer')).map((f) => f.replace(/\.timer$/, ''))
+  // watchdog-* units run on the other host (deployment/ALERTS.md, "The watchdog on the other host"): a data move here
+  // does not touch them, and they must keep watching while it runs.
+  const timers = fs.readdirSync(UNITS_DIR).filter((f) => f.endsWith('.timer') && !f.startsWith('watchdog-')).map((f) => f.replace(/\.timer$/, ''))
   const stops = [...cutover.matchAll(/systemctl stop ([^\n]+)/g)].map((m) => m[1])
   const starts = [...cutover.matchAll(/systemctl (?:start|enable --now) ([^\n#]+)/g)].map((m) => m[1]).filter((l) => l.includes('.timer'))
   const waits = [...cutover.matchAll(/while systemctl[^\n]*do sleep[^\n]*/g)].map((m) => m[0])
@@ -92,6 +94,16 @@ console.log('every unit')
     const readsDataset = /--token-dataset=|POS_TOKEN_DATASET_/.test(text)
     check(`${name}: ${READERS.has(name) ? 'is given' : 'is not given'} the token dataset`, readsDataset === READERS.has(name))
   }
+}
+
+console.log('the watchdog on the other host')
+{
+  const wd = units['watchdog-pos.service']
+  const timer = fs.readFileSync(path.join(UNITS_DIR, 'watchdog-pos.timer'), 'utf8')
+  check('watchdog-pos: the bot comes from a root file systemd reads, required, and its own process cannot see /etc/pos', values(wd, 'EnvironmentFile').join() === '/etc/pos/watchdog.env' && words(wd, 'InaccessiblePaths').includes('-/etc/pos') && !/TELEGRAM_TOKEN=/.test(wd.replace(/^#.*$/gm, '')))
+  check('...it runs the copy of the script outside any release, and reads no data', values(wd, 'ExecStart').join() === '/usr/bin/node /opt/pos-watchdog/watchdog.mjs' && ['-/var/lib/pos', '-/var/lib/stp'].every((p) => words(wd, 'InaccessiblePaths').includes(p)) && !values(wd, 'Environment').some((e) => e.startsWith('STOCKS_ROOT_')))
+  check('...it writes only its own state directory', words(wd, 'StateDirectory').join() === 'pos-watchdog' && !values(wd, 'ReadWritePaths').length)
+  check('...every 5 minutes', values(timer, 'OnCalendar').join() === '*:0/5' && values(timer, 'Unit').join() === 'watchdog-pos.service')
 }
 
 console.log('the units that write our data')

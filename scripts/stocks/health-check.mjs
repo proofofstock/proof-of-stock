@@ -14,6 +14,9 @@
 //   - the B20 transfer-rule changes in the site's outbox (/api/status/b20/events, docs/b20-transfers-tz.md §5), read
 //     with a cursor kept beside the alert state and told in batches (sendB20Events below); and whether the B20 reader is
 //     blind (evaluate). The site holds no bot token; this job does.
+//   - every stp-*/pos-* timer's last firing against its own schedule (scripts/stocks/timer-checks.mjs).
+// At the end of every pass it writes the time into a small heartbeat file (writeHeartbeat below), which the site serves
+// at /api/status/heartbeat for the watchdog on the other host (scripts/watchdog/watchdog.mjs).
 // And, over the network, what lives outside the repository (outsideChecks below): the guard's latest version on npm, the
 // server's on the official MCP registry, and whether a release was cut, against this release's own files.
 // The thresholds are THRESHOLDS and the constants beside each check; the rules are pure, so the tests hold every one.
@@ -34,6 +37,7 @@ import { runProbe, probeChecks, probeLine, probeStateFile, readProbeState, write
 import { auditDue, auditAll } from './peg-audit.mjs'
 import { redactUrls } from './rpc-operators.mjs'
 import { limitChecks, limitDigestLines, readLimits } from './limit-alerts.mjs'
+import { readTimers, timerChecks } from './timer-checks.mjs'
 
 export const THRESHOLDS = Object.freeze({
   registry_age_s: 900, // the site answers 503 for the chain past this (evm/core/stocks/verify.mjs REGISTRY_FRESH_S)
@@ -888,6 +892,20 @@ const smallState = (file) => { try { const j = JSON.parse(fs.readFileSync(file, 
 const writeSmall = (file, v) => { try { fs.writeFileSync(file + '.tmp', JSON.stringify(v)); fs.renameSync(file + '.tmp', file); return true } catch (_) { return false } }
 export const WATCHED_UNITS = Object.freeze(['stp-web.service', 'stp-tg-bot.service'])
 
+// The heartbeat (owner, 09.12): the time this pass finished, in one small file beside the alert state, which the site
+// serves at /api/status/heartbeat (apps/health-heartbeat.mjs) and the watchdog on the other host reads every 5 minutes
+// (scripts/watchdog/watchdog.mjs). A time and nothing else: the file is public through the site.
+export const heartbeatFile = (env = process.env) => env.STP_HEALTH_HEARTBEAT || path.join(path.dirname(env.STP_ALERT_STATE || '/var/lib/stp-alerts/state.json'), 'alive.json')
+/** Write the heartbeat; true when it is on disk. Written beside and renamed over, so a reader never sees half a file. */
+export function writeHeartbeat (file, now) {
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file + '.tmp', JSON.stringify({ at: new Date(now).toISOString() }), { mode: 0o644 })
+    fs.renameSync(file + '.tmp', file)
+    return true
+  } catch (_) { return false }
+}
+
 // The outside canary (public repository, GitHub Actions) tells only of failures, so a canary GitHub stopped running looks
 // like a healthy site. GitHub drops many scheduled runs on a quiet repository (gaps of half a day are normal); a whole
 // day without one completed run means the schedule was disabled. GitHub's API not answering is not news.
@@ -956,6 +974,13 @@ if (isEntryPoint(import.meta.url)) {
   const restartsFile = path.join(stateDir, 'restarts.json')
   const prevCounts = smallState(restartsFile)
   checks.push(...restartChecks({ counts, prev: prevCounts }))
+  // A timer that silently stopped firing (owner, 09.12): told at once (scripts/stocks/timer-checks.mjs).
+  const notChecked = []
+  try {
+    const tc = timerChecks({ timers: readTimers(), now })
+    checks.push(...tc.checks)
+    if (tc.unknown.length) notChecked.push('the schedule of ' + tc.unknown.join(', ') + ' (its interval could not be read)')
+  } catch (e) { notChecked.push('the timers (systemctl show failed: ' + String(e && e.code || e && e.name || 'error') + ')') }
   let canaryAt = null, canaryError = null, canaryRuns = null
   try { const r = await fetch(CANARY_RUNS_URL, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'proofofstock-health' }, signal: AbortSignal.timeout(10_000) }); if (r.ok) { const j = await r.json(); canaryAt = j && j.workflow_runs && j.workflow_runs[0] ? j.workflow_runs[0].created_at : null; canaryRuns = canaryRunsOf(j) } else canaryError = 'HTTP ' + r.status } catch (e) { canaryError = String(e && e.name || e) }
   checks.push(...canaryChecks({ newestAt: canaryAt, error: canaryError, now, runs: canaryRuns }))
@@ -963,7 +988,7 @@ if (isEntryPoint(import.meta.url)) {
   // minute refusing at a steady rate. Read from the file the site flushes every minute: names, ids and counts only.
   const limits = readLimits()
   checks.push(...limitChecks({ ...limits, now, alertState: smallState(process.env.STP_ALERT_STATE || '/var/lib/stp-alerts/state.json') }))
-  const notChecked = canaryError ? ['the outside canary (GitHub: ' + canaryError + ')'] : []
+  if (canaryError) notChecked.push('the outside canary (GitHub: ' + canaryError + ')')
   // simulate_buy and check_before_buy, live (scripts/stocks/simulate-probe.mjs): the probe's calls, only while the site
   // answers (a site that is down is its own alert, and every call would fail with it), then the faults the site counted,
   // read after the probe so a fault the probe met is told in the same run. Counts and reason codes only reach the journal.
@@ -1023,4 +1048,7 @@ if (isEntryPoint(import.meta.url)) {
   writeSmall(restartsFile, { ...prevCounts, ...Object.fromEntries(Object.entries(counts).filter(([, n]) => Number.isInteger(n))) })
   const bad = checks.filter((c) => c.bad).map((c) => c.key)
   console.log('[stp-health] ' + JSON.stringify({ bad, sent: sent.filter(([, s]) => s === 'sent').map(([k]) => k) }))
+  // The pass is done: the watchdog on the other host sees it. A heartbeat that cannot be written goes old there, and
+  // that is told from outside; here it is one journal line.
+  if (!writeHeartbeat(heartbeatFile(), Date.now())) console.log('[stp-health] WARN the heartbeat ' + heartbeatFile() + ' could not be written')
 }
