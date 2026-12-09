@@ -1,0 +1,16 @@
+{
+  "_finding": "check_before_buy, a token on no list that was read while a co-issuer list on its chain was not read lately: unknown (registry_unavailable), never deny / not_listed. The token may be on the list that was not read (outside review of the Dinari change, 08.12).",
+  "target": "evm/core/stocks/check-before-buy.mjs",
+  "runner": [
+    "node",
+    "apps/co-issuers-dinari.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a stale co-issuer list is read as not listed",
+      "find": "if (Array.isArray(v.co_registries_unavailable) && v.co_registries_unavailable.length) return",
+      "replace": "if (false) return",
+      "expect": "FAIL ...check_before_buy: unknown, the list unavailable, never deny or \"not listed\""
+    }
+  ]
+}

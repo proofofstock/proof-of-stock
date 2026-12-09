@@ -118,6 +118,7 @@ some minutes after its creation. The reasons: [methodology](../explanation/metho
 | `series` | object | `null` |
 | `resembles` | `null` | object or `null` |
 | `impostor_listing` | `null` | object or `null` |
+| `co_registries_unavailable` | **absent** | present only while another issuer's list on this chain is unread: a list |
 | `same_stock_elsewhere` | list, possibly empty | `[]` |
 | `series_points` | list, possibly empty | `[]` |
 | `notes` | any codes except `not_in_registry` | `not_in_registry`, and `calendar_unknown` past 2027 |
@@ -146,6 +147,7 @@ some minutes after its creation. The reasons: [methodology](../explanation/metho
 | `notes` | string[] | | never null, may be empty | `["reading_stale"]` |
 | `resembles` | object or null | | listed, or the name resembles nothing, or no name is known | [`resembles`](#field-resembles) |
 | `impostor_listing` | object or null | | listed, or not on the impostor list | [`impostor_listing`](#field-impostor_listing) |
+| `co_registries_unavailable` | string[] | | absent when listed, and when every co-issuer list on the chain was read | Not in the registry only: another issuer's list on this chain (`issuer:chain`, e.g. `dinari:base`) that has not been read lately and may name this address. When it is not empty the passport says nothing of the address as a copy: `resembles` and `impostor_listing` are `null`. Can't tell, never "not the issuer's". Absent when every list was read. |
 | `same_stock_elsewhere` | object[] | | never null | [`same_stock_elsewhere`](#field-same_stock_elsewhere) |
 | `series_points` | array[] | | only with `series=1` over HTTP, or `include_series: true` in MCP; left out otherwise | [`series_points`](#field-series_points) |
 | `links` | object | | never null | [`links`](#field-links) |
@@ -183,11 +185,11 @@ Present only when `in_registry` is `true`.
 
 | Field | Type | Unit | Null means | Example |
 |---|---|---|---|---|
-| `name` | string | | never null. The issuer id. `ondo`: the address is on Ondo's own list for Robinhood Chain, read beside Robinhood's ([below](#field-issuer-ondo)) | `"coinbase"`, `"robinhood"`, `"ondo"` |
+| `name` | string | | never null. The issuer id. `ondo`: the address is on Ondo's own list for Robinhood Chain, read beside Robinhood's ([below](#field-issuer-ondo)). `dinari`: the address is in Dinari's DShareFactory on Base, read beside Coinbase's list ([below](#field-issuer-dinari)) | `"coinbase"`, `"robinhood"`, `"ondo"`, `"dinari"` |
 | `symbol` | string or null | | the issuer gave none | `"NVDAc"` |
 | `token_name` | string or null | | the issuer gave none | `"NVIDIA"` |
 | `isin` | string or null | | the issuer gave none | `"US67066G1040"` |
-| `minted` | boolean or null | | Robinhood and Ondo: always `null`, because neither list reports supply. Base: `false` when Coinbase reports no supply, else `true` | `true` |
+| `minted` | boolean or null | | Robinhood, Ondo and Dinari: always `null`, because none of their lists reports supply. Base: `false` when Coinbase reports no supply, else `true` | `true` |
 | `multiplier` | number or null | shares per token | the issuer gave none. Taken from the latest reading when one falls in the window, else from the registry | `1.011` |
 | `multiplier_pending` | number or null | shares per token | no change announced. Coinbase never sets it | `1.02` |
 | `multiplier_pending_at` | string (ISO 8601) or null | | no change announced, or the issuer gives no time. Robinhood announces it; until then the token trades on its old multiplier | `"2026-11-20T14:30:00.000Z"` |
@@ -204,6 +206,15 @@ and `issuer_factory: null` (no factory check is made for Ondo's tokens yet); its
 list. Its `list_proof` has `issuer: "ondo"`,
 `reproduce: null` (a CSV has no one-line recipe) and `ledger: null` (the archive does not record Ondo's list);
 `list_url` serves the list by its hash as for any other.
+
+<a id="field-issuer-dinari"></a>
+**Dinari on Base.** Dinari publishes no keyless list of its dShares, so its own record is read on chain: the set its
+`DShareFactory` holds (the factory Dinari's release file names), dShares and wrapped dShares (`AAPL.dw`), from the factory's storage at one finalized block,
+every 15 minutes, used for an hour after a good read. An address in it gets a passport with `issuer.name: "dinari"`,
+`reference: null` (Dinari's prices are behind an API key), no readings, `multiplier: null`, `issuer_factory: null`
+(that field is about Coinbase's factory) and `sources.registry` the factory on an explorer. Its `list_proof` has
+`issuer: "dinari"`, `reproduce: null` (no one-line recipe reads a contract's storage; the factory's
+`isTokenDShare(address)` answers for one token) and `ledger: null`.
 
 <a id="field-identity"></a>
 ## `identity`

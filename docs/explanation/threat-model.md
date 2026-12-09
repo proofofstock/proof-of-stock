@@ -78,7 +78,7 @@ failed read rather than as a mass delisting.
 
 The same rule holds the other way, for a look-alike. The flag list is built on its own clock and knows one issuer per
 chain, so it can name a contract the issuer listed since, or a token another issuer lists on that chain (Ondo on
-Robinhood Chain). Every look-alike answer (the denylist, `/api/impostors`, `list_recent_impostors`, the counts on /now,
+Robinhood Chain, Dinari on Base). Every look-alike answer (the denylist, `/api/impostors`, `list_recent_impostors`, the counts on /now,
 the Impostor Report and its pictures, the agent test, a page's title and link preview) is therefore checked, when it is given, against the chain's fresh
 issuer list and every co-issuer list on it, and an address any of them names is dropped. When one of those lists is
 not fresh, nothing can be checked: no look-alike list is given for that chain (the denylist answers 503), `/verify`

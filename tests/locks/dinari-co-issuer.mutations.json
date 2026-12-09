@@ -1,0 +1,28 @@
+{
+  "_finding": "Dinari's dShares on Base (competitor review, 08.12: an agent read Dinari's NVDA as \"not a known stock\"). Dinari is a co-issuer on Base: an address its DShareFactory holds is listed, by Dinari, and the look-alike flag the collector raises against Coinbase's ticker is dropped; a copy on neither list stays caught; while Dinari's list is not fresh no impostor claim is made on Base.",
+  "target": "evm/core/stocks/issuers.mjs",
+  "runner": [
+    "node",
+    "apps/co-issuers-dinari.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "Dinari is no longer a co-issuer on Base",
+      "find": "base: Object.freeze(['dinari'])",
+      "replace": "base: Object.freeze([])",
+      "expect": "FAIL Dinari's NVDA on Base is listed, by Dinari, a stock"
+    },
+    {
+      "name": "a stale co-issuer list no longer withholds the impostor claim",
+      "find": "  if (stale.length) out.impostor = null",
+      "replace": "  if (false) out.impostor = null",
+      "expect": "FAIL ...and no \"impostor\" claim, for it or for the copy: Dinari's list, not read lately, could name either"
+    },
+    {
+      "name": "a co-listed address keeps the collector's impostor flag",
+      "find": "    listed_on_other_chain: null,\n    impostor: null,",
+      "replace": "    listed_on_other_chain: null,",
+      "expect": "FAIL ...the collector's flag against Coinbase's NVDA is dropped: Dinari's own factory names it"
+    }
+  ]
+}

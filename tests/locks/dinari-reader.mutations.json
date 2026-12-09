@@ -1,0 +1,190 @@
+{
+  "_finding": "Dinari publishes no keyless list, so its dShares are read from its DShareFactory's storage on Base (evm/core/stocks/registries.mjs readDinari). The read is all or nothing, pinned to one finalized block, and checked against the factory's own isTokenDShare, so a moved storage layout reads as no list, never a wrong one.",
+  "target": "evm/core/stocks/registries.mjs",
+  "runner": [
+    "node",
+    "apps/co-issuers-dinari.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the factory's own isTokenDShare is no longer asked",
+      "find": "if (BigInt(ok(x, 'isTokenDShare')) !== 1n) throw",
+      "replace": "if (false) throw",
+      "expect": "FAIL the factory not calling what was read a dShare (an upgrade moved the storage) is thrown"
+    },
+    {
+      "name": "the dShare slots are read at the head, not the pinned block",
+      "find": "['eth_getStorageAt', [factory, hexWord(base + BigInt(i + k)), at]]",
+      "replace": "['eth_getStorageAt', [factory, hexWord(base + BigInt(i + k)), 'latest']]",
+      "expect": "FAIL every read after the first is pinned to the finalized block it asked for, never the head"
+    },
+    {
+      "name": "the wrapped set's size is no longer compared",
+      "find": "  if (n !== nw) throw",
+      "replace": "  if (false) throw",
+      "expect": "FAIL a wrapped set of another size is not the layout pinned here: thrown"
+    },
+    {
+      "name": "a duplicate address is accepted",
+      "find": "  if (new Set([...addresses, ...wrapped]).size !== addresses.length + wrapped.length) throw new Error('an address listed twice')",
+      "replace": "",
+      "expect": "FAIL an address listed twice is thrown"
+    },
+    {
+      "name": "a missing batch answer is accepted",
+      "find": "      if (!x) throw new Error('a batch answer is missing')",
+      "replace": "      if (!x) return { result: '0x' + '0'.repeat(64) }",
+      "expect": "FAIL a batch with an answer missing is thrown"
+    },
+    {
+      "name": "the host's node is named by its URL",
+      "find": "label: `the host's node #${i + 1}`",
+      "replace": "label: url",
+      "expect": "FAIL when every node fails the error names the host's node by number and a public one by host, never a URL"
+    },
+    {
+      "name": "a fetch error keeps the URL it quotes",
+      "find": "gi, '<url>')",
+      "replace": "gi, (m) => m)",
+      "expect": "FAIL scrubUrls takes out every URL and leaves the rest"
+    },
+    {
+      "name": "one node decides the list: no second operator is asked",
+      "find": "    const confirmers = nodes.filter((x) => x.op !== node.op)",
+      "replace": "    if (out) return out\n    const confirmers = nodes.filter((x) => x.op !== node.op)",
+      "expect": "FAIL a list no node of another operator confirms is thrown, never kept on one node's word"
+    },
+    {
+      "name": "a second URL on the same host counts as a second operator",
+      "find": "nodes.filter((x) => x.op !== node.op)",
+      "replace": "nodes.filter((x) => x !== node)",
+      "expect": "FAIL two URLs on one host are one operator: it does not confirm itself"
+    },
+    {
+      "name": "the second node's lengths are not compared",
+      "find": "if (n !== dShares.length || nw !== wrapped.length) throw differ",
+      "replace": "if (false) throw differ",
+      "expect": "FAIL a second node that holds more dShares at that block (every read one still a dShare): thrown"
+    },
+    {
+      "name": "the second node's isTokenDShare is not compared",
+      "find": "!== 1n) throw differ('the factory there does not call a read address a dShare')",
+      "replace": "!== 1n && false) throw differ('')",
+      "expect": "FAIL a second node of the same size whose factory does not call one read address a dShare: thrown"
+    },
+    {
+      "name": "a node on another chain is believed",
+      "find": "if (!/^0x[0-9a-f]+$/i.test(c) || Number(BigInt(c)) !== chainId) throw",
+      "replace": "if (false) throw",
+      "expect": "FAIL a node on another chain is thrown"
+    },
+    {
+      "name": "a symbol that is not a ticker is shown",
+      "find": "return typeof s === 'string' && /^[A-Za-z0-9][A-Za-z0-9.-]{0,15}$/.test(s) ? s : null",
+      "replace": "return typeof s === 'string' ? s : null",
+      "expect": "FAIL a symbol is a ticker or nothing"
+    },
+    {
+      "name": "a bidi control in a label is shown",
+      "find": "&& !/[\\u00ad\\u061c\\u180e\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2069\\ufeff]/.test(s)",
+      "replace": "",
+      "expect": "FAIL a label with a bidi control or a zero-width mark in it is no label"
+    },
+    {
+      "name": "the second node's finalized block is not compared",
+      "find": "if (skew > DINARI_BLOCK_SKEW) throw",
+      "replace": "if (false) throw",
+      "expect": "FAIL a reading node whose finalized block lags the second node's by more than the skew is not confirmed: the list is read at the newer block"
+    },
+    {
+      "name": "the skew is off by one",
+      "find": "if (skew > DINARI_BLOCK_SKEW) throw",
+      "replace": "if (skew >= DINARI_BLOCK_SKEW) throw",
+      "expect": "FAIL ...within the skew the first node's read is confirmed"
+    },
+    {
+      "name": "a second node behind the reader refuses",
+      "find": "if (skew > DINARI_BLOCK_SKEW) throw",
+      "replace": "if (Math.abs(skew) > DINARI_BLOCK_SKEW) throw",
+      "expect": "FAIL ...and a second node behind the reader confirms at the reader's block"
+    },
+    {
+      "name": "an unconfirmed read is kept",
+      "find": "    errors.push(`${node.label} read the list and no node of another operator confirmed it`)\n",
+      "replace": "    return out\n",
+      "expect": "FAIL ...and with no node to confirm or read instead: thrown, never the lagging list"
+    },
+    {
+      "name": "a wrapped dShare over any token is believed",
+      "find": "if (!u || !dSet.has(u) || wrapsOf.has(u)) throw",
+      "replace": "if (!u || wrapsOf.has(u)) throw",
+      "expect": "FAIL a wrapped dShare over a token that is not a dShare of the set is thrown"
+    },
+    {
+      "name": "two wrapped dShares over one dShare are believed",
+      "find": "if (!u || !dSet.has(u) || wrapsOf.has(u)) throw",
+      "replace": "if (!u || !dSet.has(u)) throw",
+      "expect": "FAIL two wrapped dShares over one dShare are thrown"
+    },
+    {
+      "name": "the wrapped set is left off the list",
+      "find": "const out = [...addresses, ...wrapped].map(",
+      "replace": "const out = addresses.map(",
+      "expect": "FAIL every dShare in the factory's storage is read, in order, with its symbol and name, then every wrapped one"
+    },
+    {
+      "name": "the second node's wrapped set is not compared",
+      "find": "if (theirWrapped.some((a, i) => a !== wrapped[i])) throw",
+      "replace": "if (false) throw",
+      "expect": "FAIL a second node with another wrapped set at that block: thrown as a disagreement"
+    },
+    {
+      "name": "a label the second node reads differently is kept",
+      "find": "if (!t || t.symbol !== r.symbol) r.symbol = null",
+      "replace": "if (!t) r.symbol = null",
+      "expect": "FAIL a label the second node reads differently is null"
+    },
+    {
+      "name": "a name the second node reads differently is kept",
+      "find": "if (!t || t.name !== r.name) r.name = null",
+      "replace": "if (!t) r.name = null",
+      "expect": "FAIL a label the second node reads differently is null"
+    },
+    {
+      "name": "the operator is the exact host again",
+      "find": "const opOf = (url) => { try { return operatorOf(new URL(url).hostname) }",
+      "replace": "const opOf = (url) => { try { return new URL(url).hostname }",
+      "expect": "FAIL two hosts of one domain are one operator"
+    },
+    {
+      "name": "an RPC answer past its cap is parsed",
+      "find": "const j = await cappedJson(r, RPC_MAX_BYTES, 'a batch')",
+      "replace": "const j = await r.json()",
+      "expect": "FAIL an RPC answer past its cap is refused unparsed"
+    },
+    {
+      "name": "a list past its cap is parsed",
+      "find": "  if (Buffer.byteLength(t, 'utf8') > max) throw",
+      "replace": "  if (false) throw",
+      "expect": "FAIL a Coinbase list past its cap is refused unparsed"
+    },
+    {
+      "name": "a declared body past the cap is read",
+      "find": "  if (Number.isFinite(declared) && declared > max) throw",
+      "replace": "  if (false) throw",
+      "expect": "FAIL a Coinbase list that declares a body past its cap is refused unread"
+    },
+    {
+      "name": "a streamed body is read whole before its size is counted",
+      "find": "if (n > max) { reader.cancel().catch(() => {}); throw tooBig() }",
+      "replace": "",
+      "expect": "FAIL a streamed Coinbase list with no length is cut off at its cap, not read whole"
+    },
+    {
+      "name": "a response with only json() is taken uncapped",
+      "find": "if (Buffer.byteLength(JSON.stringify(j) ?? '', 'utf8') > max) throw tooBig()",
+      "replace": "",
+      "expect": "FAIL ...a response with only json() is measured too, never taken uncapped"
+    }
+  ]
+}

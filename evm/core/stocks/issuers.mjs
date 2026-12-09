@@ -5,7 +5,7 @@
 // follows, the list locks guard, the archive hashes and /tokenlist.json publishes. Nothing about that changes here.
 // A chain may also have CO-ISSUERS: other issuers whose own list names tokens on the same chain (Ondo on Robinhood Chain,
 // 01.12.2026). A co-issuer's list is read on its own, slower clock, and only widens the yes: an address on a fresh
-// co-issuer list is listed, by that issuer.
+// co-issuer list is listed, by that issuer. Dinari on Base (08.12): its dShares, read from its own factory on chain.
 //
 // ⚠ A CO-ISSUER LIST WE COULD NOT READ IS LEFT OUT, NOT GUESSED. registries_checked names exactly the lists the answer was
 //   decided against. When a co-issuer list is not fresh, "not listed" is said against the lists that were, which name
@@ -20,6 +20,7 @@ export const ISSUERS = Object.freeze({
   coinbase: Object.freeze({ label: 'Coinbase', asset_class: 'stock' }),
   robinhood: Object.freeze({ label: 'Robinhood', asset_class: 'stock' }),
   ondo: Object.freeze({ label: 'Ondo', asset_class: 'stock' }),
+  dinari: Object.freeze({ label: 'Dinari', asset_class: 'stock' }),
 })
 
 /** What an issuer issues, or null for an issuer this site does not read (and for null). */
@@ -32,7 +33,7 @@ export const CO_LIST_FRESH_S = 3600
 export const CO_LIST_EVERY_MS = 15 * 60e3
 
 /** The co-issuers per chain, by name. The reader is the app's to wire (apps/stocks-web.mjs), so this stays pure. */
-export const CO_ISSUERS = Object.freeze(Object.assign(Object.create(null), { robinhood: Object.freeze(['ondo']) }))
+export const CO_ISSUERS = Object.freeze(Object.assign(Object.create(null), { robinhood: Object.freeze(['ondo']), base: Object.freeze(['dinari']) }))
 
 /**
  * The co-issuer lists of one chain that may decide an answer now.

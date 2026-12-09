@@ -79,10 +79,11 @@ console.log('the reader')
 
 console.log('asset_class')
 {
-  check('every issuer read today issues stocks', ['coinbase', 'robinhood', 'ondo'].every((i) => assetClassOf(i) === 'stock') && Object.keys(ISSUERS).length === 3)
+  check('every issuer read today issues stocks', ['coinbase', 'robinhood', 'ondo', 'dinari'].every((i) => assetClassOf(i) === 'stock') && Object.keys(ISSUERS).length === 4)
   check('an unknown issuer, or none, is null', assetClassOf('acme') === null && assetClassOf(null) === null && assetClassOf('__proto__') === null)
   check('labels exist for every issuer', Object.keys(ISSUERS).every((i) => ISSUER_LABEL[i] === ISSUERS[i].label))
-  check('Ondo is a co-issuer on Robinhood Chain only', CO_ISSUERS.robinhood.includes('ondo') && !CO_ISSUERS.base && CO_ISSUERS.constructor === undefined)
+  check('Ondo is a co-issuer on Robinhood Chain only', CO_ISSUERS.robinhood.join() === 'ondo' && !CO_ISSUERS.base.includes('ondo') && CO_ISSUERS.constructor === undefined)
+  check('Dinari is a co-issuer on Base only (08.12)', CO_ISSUERS.base.join() === 'dinari' && !CO_ISSUERS.robinhood.includes('dinari'))
 }
 
 console.log('a co-issuer list widens the answer')

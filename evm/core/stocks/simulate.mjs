@@ -74,7 +74,7 @@ const ADDRESS = /^0x[0-9a-fA-F]{40}$/
 const TICKER = /^[A-Za-z0-9.-]{1,16}$/
 const KEYLIKE = /^(0x)?[0-9a-fA-F]{64}$/
 const CHAINS = Object.freeze({ base: { name: 'Base', stable: 'USDC' }, robinhood: { name: 'Robinhood Chain', stable: 'USDG' } })
-const ISSUER = Object.freeze({ coinbase: 'Coinbase', robinhood: 'Robinhood', ondo: 'Ondo' })
+const ISSUER = Object.freeze({ coinbase: 'Coinbase', robinhood: 'Robinhood', ondo: 'Ondo', dinari: 'Dinari' })
 const ISSUER_OF_CHAIN = Object.freeze({ base: 'coinbase', robinhood: 'robinhood' })
 const FIELDS = new Set(['chain', 'token', 'usd', 'slippage_bps', 'max_premium', 'wallet'])
 

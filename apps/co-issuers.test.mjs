@@ -8,6 +8,7 @@ import path from 'node:path'
 import Ajv from 'ajv'
 import addFormats from 'ajv-formats'
 import { createStocksWeb } from './stocks-web.mjs'
+import { CO_READERS } from './stocks-co-issuers.mjs'
 import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL, ONDO_ADDRESSES_URL } from '../evm/core/stocks/registries.mjs'
 import { CO_LIST_EVERY_MS, CO_LIST_FRESH_S } from '../evm/core/stocks/issuers.mjs'
 
@@ -54,7 +55,8 @@ const caseRow = (address, symbol, name, kind) => ({ _schema_version: '1.0', chai
 fs.mkdirSync(path.join(roots.robinhood, 'stock-peg', 'history'), { recursive: true })
 fs.writeFileSync(path.join(roots.robinhood, 'stock-peg', 'history', 'cases-2026-12-01.jsonl'), [caseRow(ONDO, 'EXA', 'EXA', 'name_and_symbol'), caseRow(COPY, 'EXA', 'Example', 'registry_symbol')].map((r) => JSON.stringify(r)).join('\n') + '\n')
 
-const mk = (opts = {}) => createStocksWeb({ listLocks: false, roots, fetchImpl, now: () => clock, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'at'), ...opts })
+// Only Ondo's reader: Dinari's list on Base has its own suite (apps/co-issuers-dinari.test.mjs).
+const mk = (opts = {}) => createStocksWeb({ listLocks: false, coIssuers: { readers: { ondo: CO_READERS.ondo } }, roots, fetchImpl, now: () => clock, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'at'), ...opts })
 const ajv = new Ajv({ strict: false, allErrors: true })
 addFormats(ajv)
 const validate = ajv.compile(JSON.parse(fs.readFileSync(new URL('../docs/reference/passport.schema.json', import.meta.url), 'utf8')))
@@ -77,7 +79,7 @@ console.log('/verify')
   const c = (await get(`/verify?chain=robinhood&address=${COPY}`)).body
   check('a real copy is still a copy, not listed against both lists', c.listed === false && c.impostor && c.asset_class === null && c.registries_checked.length === 2)
   const b = (await get(`/verify?chain=base&address=${LISTED_BASE}`)).body
-  check('Base has no co-issuer: its answer names only Coinbase and carries no co field', b.listed && b.registries_checked.join(',') === 'coinbase:base' && !('co_registries_unavailable' in b) && b.asset_class === 'stock')
+  check('Base with no co-issuer reader running: its answer names only Coinbase and carries no co field', b.listed && b.registries_checked.join(',') === 'coinbase:base' && !('co_registries_unavailable' in b) && b.asset_class === 'stock')
   const batch = (await get(`/verify?chain=robinhood&addresses=${ONDO},${RH},${NOWHERE}`)).body
   const byAddr = Object.fromEntries((batch.results || []).map((x) => [x.address, x]))
   const mr = await (await fetch(`http://127.0.0.1:${port}/stocks/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'verify_stock_tokens', arguments: { chain: 'robinhood', addresses: [ONDO, RH] } } }) })).json()

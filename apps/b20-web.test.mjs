@@ -9,7 +9,11 @@ import os from 'node:os'
 import path from 'node:path'
 import Ajv from 'ajv'
 import addFormats from 'ajv-formats'
-import { createStocksWeb } from './stocks-web.mjs'
+import { createStocksWeb as createWeb } from './stocks-web.mjs'
+import { CO_READERS } from './stocks-co-issuers.mjs'
+// Dinari's list on Base is read from the chain; this suite is not about it (apps/co-issuers.test.mjs is), so only
+// Ondo's reader runs here, as before Dinari was added.
+const createStocksWeb = (o = {}) => createWeb({ ...o, coIssuers: { readers: { ondo: CO_READERS.ondo }, ...(o.coIssuers || {}) } })
 import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL } from '../evm/core/stocks/registries.mjs'
 import { MIRRORS } from '../scripts/stocks/issuer-mirror.mjs'
 import { ISSUER_ADDRESS_PREFIX } from '../evm/core/stocks/verify.mjs'

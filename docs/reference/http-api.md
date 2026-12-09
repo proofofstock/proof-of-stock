@@ -162,6 +162,26 @@ names Ondo's list when it decided the answer; while it is not fresh the answer i
 `co_registries_unavailable` names Ondo's, never a `503`. No factory check is made for Ondo's tokens yet. The
 `@proofofstock/guard` package does not yet accept an Ondo listing: it answers `unknown` and does not buy.
 
+**Dinari on Base.** On Base the server also reads Dinari's dShares. Dinari publishes no keyless list (its API wants a
+key), so its own record is read on chain: the set of dShares in its `DShareFactory`, and the wrapped dShares beside
+them (`AAPL.dw`, an ERC-4626 over one dShare, each checked by its own `asset()`),
+(`0xbce6410a175a1c9b1a25d38d7e1a900f8393bc4d`, the factory Dinari's own release file names), from the factory's
+storage at one finalized block, with the factory's `isTokenDShare` asked of a sample of what was read; then a node of
+another operator must give, at that same block, the same lengths, `isTokenDShare` of every dShare and the same wrapped
+set, with its own finalized block
+no more than twenty minutes past that one (a reader that lags is not confirmed, and the next node reads), or there
+is no list (the block is in `list_proof.reproduce_unavailable`). A symbol or name is shown only where both nodes read it
+the same, else it is null. A node's operator is its registrable domain. It is read
+every 15 minutes and used for an hour after a good read, exactly as Ondo's list: an address on it is `listed: true`
+with `issuer: "dinari"` and its own `list_proof` (issuer `dinari`, `source` the factory on an explorer); Coinbase's
+answer for its own tokens is unchanged; a look-alike flag raised on a dShare (Dinari's NVDA has Coinbase's symbol)
+is dropped; and while Dinari's list is not fresh `registries_checked` is `["coinbase:base"]`,
+`co_registries_unavailable` is `["dinari:base"]`, and no answer on Base claims an impostor (`check_before_buy` answers `unknown`, `registry_unavailable`, for a token on
+no list that was read; the passport names the list in `co_registries_unavailable` with `resembles` and `impostor_listing`
+null, and MCP `stock_passport` leads "CANNOT TELL"). That includes the first minutes after a restart, before the
+first read. A dShare created after the last good read is not on it until the next one. Dinari also issues on
+chains this server does not serve; only Base is read.
+
 ---
 
 <a id="route-badge"></a>
@@ -439,7 +459,7 @@ The answer, abridged (every number made up; the shape is the point):
   amount, not an outage: larger amounts get such routes more often, so asking again for the same amount may well get
   the same one, and a smaller amount is more likely to get one that is checked. A route whose branches do not join up (one that stops in a token no other path takes on, or
   spends another amount than asked) stays `quote_mismatch`.
-- An address only another issuer's list names on the chain (Ondo on Robinhood Chain) keeps that list's own
+- An address only another issuer's list names on the chain (Ondo on Robinhood Chain, Dinari on Base) keeps that list's own
   `verdict.list_proof`, and `summary` says it is on that issuer's list, never on the chain issuer's.
 - `venue_unconfirmed`: the token's pools on Base sit only in a Slipstream factory whose quoter is not confirmed, so
   Aerodrome's line is not read. `venue_unsupported`: Aerodrome has no pool for the pair, and KyberSwap delivers it from
@@ -630,7 +650,7 @@ an `allow` meanwhile. `failed` and `unchecked` name the enforced rules that
 decided a `deny` or an `unknown`. A token refused before any quote (a look-alike, not on the list) is `deny` with the
 quote's rules `not_reached`: a look-alike is never priced. When the issuer's list cannot be read, or the chain does not
 back a listing yet, the answer is still a 200 with `decision: "unknown"` (a listing the chain contradicts: `deny`); a
-quote source over its share is a 503 with `Retry-After`, as on `/api/simulate`. A contract another issuer lists on the same chain (Ondo on Robinhood Chain: `/verify` says `listed: true`, `issuer: "ondo"`) is `unknown`: `issuer_listed` and `not_lookalike` are `ok: null`, `reason: "other_issuer"`, with `evidence.listed_by`, and the answer's `issuer` is that issuer. The check reads the chain's own issuer's reference, multiplier and rules, so such a contract is neither denied as unlisted nor allowed; a rule that fails still makes it `deny`.
+quote source over its share is a 503 with `Retry-After`, as on `/api/simulate`. A contract another issuer lists on the same chain (Ondo on Robinhood Chain, Dinari on Base: `/verify` says `listed: true`, `issuer: "ondo"` or `"dinari"`) is `unknown`: `issuer_listed` and `not_lookalike` are `ok: null`, `reason: "other_issuer"`, with `evidence.listed_by`, and the answer's `issuer` is that issuer. The check reads the chain's own issuer's reference, multiplier and rules, so such a contract is neither denied as unlisted nor allowed; a rule that fails still makes it `deny`.
 
 **Cost.** The same as `/api/simulate`: 10 units of the free minute, 15 with a wallet. The policy costs nothing. A refused call (400) costs 1 unit, as on MCP.
 
@@ -1047,6 +1067,8 @@ curl -s 'https://proofofstock.com/api/status'
   }
 }
 ```
+
+Each chain also carries `co_lists`: the other issuers' lists read on it (Dinari on Base, Ondo on Robinhood Chain), each with `issuer`, `registry_age_s` (null until its first good read), `fresh` and `last_read_failed`. While one is not `fresh`, `/verify` and the passport say "cannot tell" for an address it could name (`co_registries_unavailable`), and the chain gets no look-alike list; stp-health alerts on it.
 
 The state of paid passes is its own route, `GET /api/status/payments`: `{ "enabled": false }` where paid passes are off. Otherwise: `settlement_wallet` is the address that sends the settlement transactions and pays their gas (the sender of every one on chain); `paused_until` is set while selling is paused after failed settlements; `late_settlements` lists, for 24 hours, the transactions that were sent and had no receipt after 10 minutes (`{ transaction, at }`). `purchase_unknown` lists, for 24 hours, the purchases the payment module failed on before it could say how they ended (`{ route, at, n }`, `route` being `limit` or `pass`, `at` the minute only and `n` a running number since the site started, so two in one minute are two entries): the client was answered `503` with `pending: true` and `Retry-After: 30`. It is promised no pass on a retry: the same authorization is never sent to the chain twice, and if the module failed after sending it, a retry is refused as already used while the USDC has moved. The answer says not to sign a new payment, that the same request again gives the pass if the payment is found, and to write to hello@proofofstock.com with the transaction if it is refused. Our own health check alerts on these (`deployment/PUBLISHING.md`). This route costs no unit of the rate limit, so a monitor past its free minute still reads the state. `settles_v2` is `"cdp"` when x402 v2 payments are settled by Coinbase's x402 facilitator and `"self"` when our settlement wallet settles them; v1 payments always settle through the wallet, so `sales` counts those only. `sales` is what the settlement wallet has done, read from Base every 10 minutes, or null before the first read: `settlement_transactions` is the wallet's own transaction count (one per pass sold, the number BaseScan shows), and `latest` its newest settlement: `transaction`, `at` (the block time), `settled` (false when it reverted and paid nothing out), and `ours`, true when it was our own test wallet. The buyer is not named: the transaction is public on BaseScan, but our status does not put a customer's wallet on show.
 

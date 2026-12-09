@@ -20,9 +20,9 @@ import { siteBar } from './stocks-nav.mjs'
 import { escapeHtml as esc, SITE_TITLE } from '../evm/core/stocks/page-meta.mjs'
 
 export const CHAIN_LABEL = Object.freeze({ base: 'Base', robinhood: 'Robinhood Chain' })
-export const ISSUER_LABEL = Object.freeze({ coinbase: 'Coinbase', robinhood: 'Robinhood', ondo: 'Ondo' })
+export const ISSUER_LABEL = Object.freeze({ coinbase: 'Coinbase', robinhood: 'Robinhood', ondo: 'Ondo', dinari: 'Dinari' })
 /** The suffix each issuer puts after the share's ticker; an issuer not named here uses the bare ticker. */
-const SUFFIX = Object.freeze({ coinbase: /c$/, ondo: /on$/i })
+const SUFFIX = Object.freeze({ coinbase: /c$/, ondo: /on$/i, dinari: /\.dw$/i })
 /** What a ticker in a URL may be: letters, digits, a dot or a hyphen (BRK.B), at most 12. */
 export const TICKER_RE = /^[A-Z0-9][A-Z0-9.-]{0,11}$/
 /** The most look-alikes listed on one page; the rest are a count and a link to the full list. */
@@ -42,7 +42,7 @@ const ago = (s) => (s == null ? 'unknown' : s < 90 ? `${Math.round(s)} s` : s < 
 const pct = (x) => (x > 0 ? '+' : x < 0 ? '-' : '') + Math.abs(x * 100).toFixed(2) + '%'
 const usd = (x) => (x == null || !Number.isFinite(x) ? 'n/a' : x >= 1000 ? '$' + x.toLocaleString('en-US', { maximumFractionDigits: 2 }) : '$' + x.toFixed(x >= 1 ? 2 : 4))
 const utc = (ms) => (Number.isFinite(ms) ? new Date(ms).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : 'n/a')
-const companyOf = (r) => (typeof r.name === 'string' ? r.name.replace(/\s+Robinhood Token$/i, '').replace(/\s+\(Ondo Tokenized\)$/i, '').trim() : '')
+const companyOf = (r) => (typeof r.name === 'string' ? r.name.replace(/\s+Robinhood Token$/i, '').replace(/\s+\(Ondo Tokenized\)$/i, '').replace(/^Wrapped\s+/i, '').replace(/\s+-\s+Dinari$/i, '').trim() : '')
 
 /** Every record of the lists a chain holds, with how we answer for it: listed (trusted), held, or a co-issuer's. */
 function recordsOf (chain, o) {

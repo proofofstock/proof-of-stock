@@ -32,6 +32,7 @@ import { isMajor, eventLine } from '../../evm/core/stocks/pool-life.mjs'
 import { runDigest, digestFile } from './alert-digest.mjs'
 import { runProbe, probeChecks, probeLine, probeStateFile, readProbeState, writeProbeState, faultChecks, faultCounts } from './simulate-probe.mjs'
 import { auditDue, auditAll } from './peg-audit.mjs'
+import { limitChecks, limitDigestLines, readLimits } from './limit-alerts.mjs'
 
 export const THRESHOLDS = Object.freeze({
   registry_age_s: 900, // the site answers 503 for the chain past this (evm/core/stocks/verify.mjs REGISTRY_FRESH_S)
@@ -90,7 +91,7 @@ export function evaluate ({ status, siteError = null, runs = {}, prevRuns = {}, 
         put(`list-awaiting:${c}`, aw != null && aw > 120, aw != null && aw > 120 ? `${n}: a record has been on the issuer list for ${aw} min without the factory check confirming it (normally under an hour). The mirror, or its second RPC, may be stuck; it stays without a verdict until then.` : `${n}: no record has waited long for the factory check.`)
         put(`list-conflict:${c}`, (s.held_conflicts || 0) > 0, s.held_conflicts > 0 ? `${n}: ${s.held_conflicts} record(s) on the issuer list are held because the chain contradicts them (first ${first ? first.address + ': ' + first.reason : 'unknown'}). Verdicts for them are withheld; look at the issuer's list.` : `${n}: no record on the issuer list is contradicted by the chain.`)
       }
-      // Another issuer's list on the chain (Ondo on Robinhood), read by the site: not fresh, /denylist.json is 503 for both
+      // Another issuer's list on the chain (Ondo on Robinhood, Dinari on Base), read by the site: not fresh, /denylist.json is 503 for both
       // chains, the chain gives no look-alike list, and no address off the primary list is called a look-alike
       // (post-deploy audit, 08.12). A site without the field: no check.
       for (const co of Array.isArray(s.co_lists) ? s.co_lists : []) {
@@ -867,10 +868,12 @@ export function heartbeatDue ({ lastDay, now, hour = HEARTBEAT_HOUR_UTC }) {
   const d = new Date(now)
   return d.getUTCHours() >= hour && lastDay !== d.toISOString().slice(0, 10)
 }
-export function heartbeatText (checks, notChecked = []) {
+export function heartbeatText (checks, notChecked = [], extra = []) {
   const red = checks.filter((c) => c.bad).map((c) => c.key)
   const blind = notChecked.length ? ` Not checked this time: ${notChecked.join(', ')}.` : ''
-  return (red.length ? `daily check: ${red.length} of ${checks.length} checks red: ${red.slice(0, 12).join(', ')}${red.length > 12 ? ', ...' : ''}.` : `daily check: all ${checks.length} checks green. This message comes once a day; a day without it means the checks did not run.`) + blind
+  // Lines under the heartbeat, such as the day's rate-limit counts (limitDigestLines): counts only.
+  const more = extra.length ? '\n' + extra.join('\n') : ''
+  return (red.length ? `daily check: ${red.length} of ${checks.length} checks red: ${red.slice(0, 12).join(', ')}${red.length > 12 ? ', ...' : ''}.` : `daily check: all ${checks.length} checks green. This message comes once a day; a day without it means the checks did not run.`) + blind + more
 }
 const smallState = (file) => { try { const j = JSON.parse(fs.readFileSync(file, 'utf8')); return j && typeof j === 'object' ? j : {} } catch (_) { return {} } }
 const writeSmall = (file, v) => { try { fs.writeFileSync(file + '.tmp', JSON.stringify(v)); fs.renameSync(file + '.tmp', file); return true } catch (_) { return false } }
@@ -947,6 +950,10 @@ if (isEntryPoint(import.meta.url)) {
   let canaryAt = null, canaryError = null, canaryRuns = null
   try { const r = await fetch(CANARY_RUNS_URL, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'proofofstock-health' }, signal: AbortSignal.timeout(10_000) }); if (r.ok) { const j = await r.json(); canaryAt = j && j.workflow_runs && j.workflow_runs[0] ? j.workflow_runs[0].created_at : null; canaryRuns = canaryRunsOf(j) } else canaryError = 'HTTP ' + r.status } catch (e) { canaryError = String(e && e.name || e) }
   checks.push(...canaryChecks({ newestAt: canaryAt, error: canaryError, now, runs: canaryRuns }))
+  // Who the rate limit refused (scripts/stocks/limit-alerts.mjs): a partner key refused or near its limit, the free
+  // minute refusing at a steady rate. Read from the file the site flushes every minute: names, ids and counts only.
+  const limits = readLimits()
+  checks.push(...limitChecks({ ...limits, now, alertState: smallState(process.env.STP_ALERT_STATE || '/var/lib/stp-alerts/state.json') }))
   const notChecked = canaryError ? ['the outside canary (GitHub: ' + canaryError + ')'] : []
   // simulate_buy and check_before_buy, live (scripts/stocks/simulate-probe.mjs): the probe's calls, only while the site
   // answers (a site that is down is its own alert, and every call would fail with it), then the faults the site counted,
@@ -997,7 +1004,7 @@ if (isEntryPoint(import.meta.url)) {
     tell: (ch) => alert({ key: ch.key, text: ch.text, ok: !ch.bad }, ch.everyMs ? { everyMs: ch.everyMs } : undefined),
     tellPools: (send) => sendPoolEvents({ roots, send }),
     due: () => heartbeatDue({ lastDay: smallState(hbFile).day, now }) && writeSmall(hbFile, { day: new Date(now).toISOString().slice(0, 10) }),
-    heartbeat: (instant) => heartbeatText(instant, notChecked),
+    heartbeat: (instant) => heartbeatText(instant, notChecked, limitDigestLines(limits.state, now)),
     send: (text) => sendTelegram(text, { env: process.env }),
     alertState: smallState(process.env.STP_ALERT_STATE || '/var/lib/stp-alerts/state.json'),
     log: (m) => console.log(m),

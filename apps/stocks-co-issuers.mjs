@@ -7,15 +7,27 @@
 // ⚠ THE SAME REFUSALS AS A PRIMARY LIST. An empty list, or one that lost more than half its addresses in one read, is a
 //   fault on the way, not a mass delisting: refused, the last good list kept until it is no longer fresh.
 // ⚠ NO READ HOLDS THE SITE. refresh() is called without await and never runs two reads of one list at once.
-import { readOndo } from '../evm/core/stocks/registries.mjs'
+import { readOndo, readDinari, DINARI_STORAGE_SLOT, DINARI_RELEASE_URL } from '../evm/core/stocks/registries.mjs'
 import { CO_ISSUERS, CO_LIST_EVERY_MS, CO_LIST_FRESH_S, freshCoLists, withCoListing, coListingOf, ISSUERS } from '../evm/core/stocks/issuers.mjs'
 import { stampList, listProof } from '../evm/core/stocks/list-proof.mjs'
 import { canonicalRegistry } from '../evm/core/stocks/history.mjs'
 
-export const CO_READERS = Object.freeze({ ondo: readOndo })
+// Dinari's nodes: the host's own first (STP_DINARI_RPC_BASE, comma-separated; never logged), then the public ones.
+const dinariRpcs = (env) => String(env.STP_DINARI_RPC_BASE || '').split(',').map((s) => s.trim()).filter(Boolean)
+export const CO_READERS = Object.freeze({ ondo: readOndo, dinari: (f, o) => readDinari(f, { ...o, rpcUrls: dinariRpcs(process.env) }) })
 
+const SHA_RULE = 'addresses_sha256 is the SHA-256 of its addresses for this chain, lowercase, sorted bytewise, one per line, each ending in "\\n".'
+const TAIL = 'This list is not recorded in the archive: ledger is null. stale: true means the latest read failed and this is the last good list.'
 // Said in every co-issuer list_proof: what was read, and what cannot be reproduced the way a primary list can.
-export const CO_PROOF_NOTE = 'Decided against this issuer\'s own list as read at read_at, from the file its addresses page links (source). The list is a CSV, so there is no one-line reproduce command; addresses_sha256 is the SHA-256 of its addresses for this chain, lowercase, sorted bytewise, one per line, each ending in "\\n". This list is not recorded in the archive: ledger is null. stale: true means the latest read failed and this is the last good list.'
+export const CO_PROOF_NOTES = Object.freeze({
+  ondo: `Decided against this issuer's own list as read at read_at, from the file its addresses page links (source). The list is a CSV, so there is no one-line reproduce command; ${SHA_RULE} ${TAIL}`,
+  // Dinari publishes no keyless list (its API wants a key): its own record of its dShares is its factory on chain.
+  dinari: `Decided against Dinari's own record of its dShares as read at read_at. Dinari publishes no keyless list, so the set is read on chain from its DShareFactory (source), the factory Dinari's own release file names (${DINARI_RELEASE_URL}, production), at one finalized block, from the factory's storage: the dShares array of DShareFactoryStorage, at slot 0x${DINARI_STORAGE_SLOT.toString(16)} + 5 (ERC-7201), and the wrapped dShares array at + 3. The factory's own isTokenDShare(address) is asked of a sample of what was read, then of every dShare by a node of another operator at the same block (named in reproduce_unavailable), and answers for any one dShare you check; a wrapped dShare (AAPL.dw) is one whose asset() is a dShare of the set, each its own, and the second node reads the same wrapped slots. A symbol or name is shown only where both nodes read it the same. There is no one-line reproduce command; ${SHA_RULE} ${TAIL}`,
+})
+// What a co-issuer list_proof says in place of a reproduce command.
+const CO_NO_RECIPE = Object.freeze({ ondo: 'the list is a CSV file; see note', dinari: 'the list is read from the issuer\'s factory on chain; see note' })
+/** Ondo's note, by the name it had when Ondo was the only co-issuer. */
+export const CO_PROOF_NOTE = CO_PROOF_NOTES.ondo
 
 /**
  * @param {object} o
@@ -49,7 +61,7 @@ export function createCoLists ({ chainIds, fetchImpl, now, log = () => {}, reade
       const records = await readers[issuer](fetchImpl, { chainId: chainIds[chain] })
       if (!records.length) throw new Error(`${issuer} on ${chain}: the issuer answered an empty list`)
       if (s.records && records.length * 2 < s.records.length) throw new Error(`${issuer} on ${chain}: the list shrank from ${s.records.length} to ${records.length} in one read`)
-      const stamp = { ...stampList({ issuer, chainId: chainIds[chain], records }), source: records.source || null, reproduce: null, reproduce_unavailable: 'the list is a CSV file; see note' }
+      const stamp = { ...stampList({ issuer, chainId: chainIds[chain], records }), source: records.source || null, reproduce: null, reproduce_unavailable: (CO_NO_RECIPE[issuer] || 'no recipe for this list; see note') + (Number.isInteger(records.block) ? `; read at block ${records.block}` : '') }
       const canon = canonicalRegistry(records)
       byHash.set(stamp.registry_hash.slice(7), { chain, canonical: canon })
       while (byHash.size > 8) byHash.delete(byHash.keys().next().value)
@@ -71,7 +83,7 @@ export function createCoLists ({ chainIds, fetchImpl, now, log = () => {}, reade
   function proofOf (chain, issuer) {
     const s = state.get(`${chain}:${issuer}`)
     if (!s || !s.stamp) return null
-    return { ...listProof(s.stamp, { readAt: s.at, stale: Boolean(s.error), ledgerUrl: null, listBase }), note: CO_PROOF_NOTE }
+    return { ...listProof(s.stamp, { readAt: s.at, stale: Boolean(s.error), ledgerUrl: null, listBase }), note: CO_PROOF_NOTES[issuer] || CO_PROOF_NOTE }
   }
 
   /** A verify body (status ok) widened by the chain's fresh co-issuer lists, with its own list_proof when co-listed. */

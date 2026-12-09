@@ -23,8 +23,8 @@
     },
     {
       "name": "Ondo's suffix is not stripped, so TSLAon is a share of its own",
-      "find": "const SUFFIX = Object.freeze({ coinbase: /c$/, ondo: /on$/i })",
-      "replace": "const SUFFIX = Object.freeze({ coinbase: /c$/ })",
+      "find": "ondo: /on$/i, dinari: ",
+      "replace": "dinari: ",
       "expect": "FAIL a ticker is the symbol without its issuer's own suffix, in capitals"
     },
     {

@@ -25,7 +25,7 @@
   const ADDRESS = /^0x[0-9a-fA-F]{40}$/
   const CHAINS = ['base', 'robinhood']
   const CHAIN_LABEL = { all: 'both', base: 'Base', robinhood: 'Robinhood Chain' }
-  const ISSUER_LABEL = { coinbase: 'Coinbase', robinhood: 'Robinhood' }
+  const ISSUER_LABEL = { coinbase: 'Coinbase', robinhood: 'Robinhood', ondo: 'Ondo', dinari: 'Dinari' }
   const REDUCED = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches
   // The filter. Base is the default: the product is built on Base and Coinbase's registry; 'all' adds Robinhood Chain.
   let chain = 'base'
@@ -670,6 +670,16 @@
 
   function render (p) {
     const where = mark(p.chain)
+    if (!p.in_registry && p.co_registries_unavailable && p.co_registries_unavailable.length) {
+      // Another issuer's list on this chain was not read lately and may name this contract: can't tell, not "not the issuer's".
+      const who = p.co_registries_unavailable.map((x) => ISSUER_LABEL[String(x).split(':')[0]] || String(x).split(':')[0]).join(' and ')
+      return h('div', { class: 'card is-warn' },
+        h('div', { class: 'cardhead' },
+          h('div', null, h('h2', null, (p.identity.symbol || 'Unknown token') + (p.identity.name ? ' · ' + p.identity.name : '')), h('div', { class: 'sub' }, where, copyAddress(p.address, false))),
+          verdict('warn', "Can't tell yet")),
+        h('div', { class: 'plain' }, "This contract is not on the primary issuer's list for this chain, but " + who + "'s list here has not been read lately and may name it. Ask again in a few minutes."),
+        embedFold(p))
+    }
     if (!p.in_registry) {
       // Another issuer's list on this chain was not read lately and may name this address: no verdict either way.
       const unread = Array.isArray(p.co_registries_unavailable) && p.co_registries_unavailable.length ? p.co_registries_unavailable.map((x) => String(x).split(':')[0]) : null

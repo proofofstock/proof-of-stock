@@ -5,7 +5,11 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import net from 'node:net'
-import { createStocksWeb } from './stocks-web.mjs'
+import { createStocksWeb as createWeb } from './stocks-web.mjs'
+import { CO_READERS } from './stocks-co-issuers.mjs'
+// Dinari's list on Base is read from the chain; this suite is not about it (apps/co-issuers.test.mjs is), so only
+// Ondo's reader runs here, as before Dinari was added.
+const createStocksWeb = (o = {}) => createWeb({ ...o, coIssuers: { readers: { ondo: CO_READERS.ondo }, ...(o.coIssuers || {}) } })
 import { injectMeta } from '../evm/core/stocks/page-meta.mjs'
 import { historyPage, createHistoryStore } from './stocks-history.mjs'
 import { createDocsRenderer } from './stocks-docs.mjs'

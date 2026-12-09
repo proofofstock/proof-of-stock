@@ -497,6 +497,12 @@ The passport shows `latest.price_evidence` from 12.11. A reading recorded before
 - **Ondo's list on Robinhood Chain: nothing.** Ondo publishes its list as a file, not an API we can point a command at,
   so its `list_proof` has `reproduce: null` and `reproduce_unavailable` says why, and no factory check is made for its
   tokens yet (`issuer_factory: null`).
+- **Dinari's dShares on Base: one token at a time.** Dinari publishes no keyless list, so its set is read from its
+  DShareFactory's storage; its `list_proof` has `reproduce: null`. For any one token, the factory's own
+  `isTokenDShare(address)` on an explorer answers what the list says. The set is read by one node and confirmed by a
+  node of another operator at the same block, wrapped dShares (`AAPL.dw`) included; a symbol the two read differently is
+  null. A dShare created after the last good read is not on it until the next,
+  and a factory Dinari stops adding to gives no sign of it here.
 
 <a id="evidence-exception"></a>
 **The one exception: rules that hold with nothing to read.** `check_before_buy` has two rules whose source publishes
@@ -615,7 +621,7 @@ Step by step, what you can repeat without us, what needs more than a public node
    once the issuer's list has changed, nobody can fetch the old one from the issuer.
 3. Open the factory's event named in `issuer_factory` (`tx`, `log_index`) on any explorer of the chain.
 4. Cannot be repeated: the rest of the issuer's record (symbol, name, multiplier, pause) as it was served, which
-   `registry_hash` names; a factory's `created: false` without scanning its logs yourself; anything about Ondo's list.
+   `registry_hash` names; a factory's `created: false` without scanning its logs yourself; anything about Ondo's list; Dinari's whole set (one token: `isTokenDShare`).
 
 **A price (`latest.price_evidence` in a passport).**
 

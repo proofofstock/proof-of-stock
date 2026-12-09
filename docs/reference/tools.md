@@ -452,13 +452,13 @@ Each result:
 | Field | Type | Null means |
 |---|---|---|
 | `listed` | boolean | never null. `true` only when the exact address is in the registry and the chain backs it |
-| `registries_checked` | string[] | never null. Every list the answer was decided against: `["coinbase:base"]` on Base; on Robinhood Chain `["robinhood:robinhood", "ondo:robinhood"]`, or `["robinhood:robinhood"]` alone while Ondo's list is not fresh |
-| `co_registries_unavailable` | string[] | Robinhood Chain only (absent on Base). The other issuers' lists on this chain that could not decide this answer because they were not read in the last hour, e.g. `["ondo:robinhood"]`: a `listed: false` says nothing about those issuers' tokens |
+| `registries_checked` | string[] | never null. Every list the answer was decided against: `["coinbase:base", "dinari:base"]` on Base, or `["coinbase:base"]` alone while Dinari's list is not fresh; on Robinhood Chain `["robinhood:robinhood", "ondo:robinhood"]`, or `["robinhood:robinhood"]` alone while Ondo's list is not fresh |
+| `co_registries_unavailable` | string[] | The other issuers' lists on this chain that could not decide this answer because they were not read in the last hour, e.g. `["ondo:robinhood"]` or `["dinari:base"]`: a `listed: false` says nothing about those issuers' tokens |
 | `chain`, `address`, `checked_at` | string | never null |
-| `issuer`, `symbol`, `name`, `isin` | string or null | not listed. `issuer` is `coinbase`, `robinhood` or `ondo` (an address on Ondo's own list on Robinhood Chain) |
+| `issuer`, `symbol`, `name`, `isin` | string or null | not listed. `issuer` is `coinbase`, `robinhood`, `ondo` (an address on Ondo's own list on Robinhood Chain) or `dinari` (an address in Dinari's DShareFactory on Base) |
 | `asset_class` | string or null | not listed. What the listing issuer issues: `"stock"` for every issuer read today; other values may come (`stablecoin`), so treat an unknown one as unknown |
-| `co_registry_age_s` | integer | present only when `issuer` is `ondo`: the age of Ondo's list in seconds (`registry_age_s` stays Robinhood's) |
-| `minted` | boolean or null | not listed, or Robinhood or Ondo (neither list reports supply) |
+| `co_registry_age_s` | integer | present only when `issuer` is `ondo` or `dinari`: the age of that issuer's list in seconds (`registry_age_s` stays the chain issuer's) |
+| `minted` | boolean or null | not listed, or Robinhood, Ondo or Dinari (none of their lists reports supply) |
 | `listed_on_other_chain` | object or null | `{ chain, symbol }` when the address is not listed here but is on the other chain's registry |
 | `impostor` | object or null | `{ kinds, imitates_symbol, listed_address }`, set only when not listed and the impostor list names it with kind `registry_symbol`, `issuer_name_suffix`, `registry_name` or `name_and_symbol` |
 | `issuer_like_address` | object or null | `{ prefix, note }` when the address is not listed but starts like every address on the issuer's list (Coinbase's all start `0xb2` and twenty zeros): it is still not the issuer's token, and never an impostor for that alone. The start is read from the list, so a list without a long shared start (Robinhood) never sets it |
@@ -1202,7 +1202,7 @@ effective price and minimum received), `simulate_outcome`, `wallet_checked` (the
 | `-32602` | a missing or malformed argument, a key-shaped value anywhere in the arguments or the policy (refused before anything else, never echoed), or any other argument |
 
 The issuer's list unreadable, or a listing the chain does not back yet, is not an error: it is `decision: "unknown"`
-with `issuer_listed` `ok: null` and its reason, and a listing the chain contradicts is `deny`. A contract another issuer lists on the same chain (Ondo on Robinhood Chain: `/verify` says `listed: true`, `issuer: "ondo"`) is `unknown`: `issuer_listed` and `not_lookalike` are `ok: null`, `reason: "other_issuer"`, with `evidence.listed_by`, and the answer's `issuer` is that issuer. The check reads the chain's own issuer's reference, multiplier and rules, so such a contract is neither denied as unlisted nor allowed; a rule that fails still makes it `deny`.
+with `issuer_listed` `ok: null` and its reason, and a listing the chain contradicts is `deny`. A contract another issuer lists on the same chain (Ondo on Robinhood Chain, Dinari on Base: `/verify` says `listed: true`, `issuer: "ondo"` or `"dinari"`) is `unknown`: `issuer_listed` and `not_lookalike` are `ok: null`, `reason: "other_issuer"`, with `evidence.listed_by`, and the answer's `issuer` is that issuer. The check reads the chain's own issuer's reference, multiplier and rules, so such a contract is neither denied as unlisted nor allowed; a rule that fails still makes it `deny`.
 
 ### Limits
 

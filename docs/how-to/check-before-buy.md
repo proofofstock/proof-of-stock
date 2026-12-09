@@ -90,7 +90,7 @@ for (const p of PLAN) {
 ```
 
 The second address is a look-alike: it is denied on `issuer_listed` and `not_lookalike`, with the listed contract in
-`use_instead`, and no quote is made for it. A contract on another issuer's list for the chain (Ondo on Robinhood Chain) comes back `unknown` with `reason: "other_issuer"`: the agent above does not buy it.
+`use_instead`, and no quote is made for it. A contract on another issuer's list for the chain (Ondo on Robinhood Chain, Dinari on Base) comes back `unknown` with `reason: "other_issuer"`: the agent above does not buy it. While such a list is not fresh (`co_registries_unavailable` on `/verify`), a token on no list that was read is `unknown` with `reason: "registry_unavailable"`, not `not_listed`: it may be on the list that was not read.
 
 ## Things to know
 

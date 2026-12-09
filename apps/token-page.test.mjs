@@ -258,7 +258,7 @@ console.log('served')
     const nh = await (await getC('/token/NVDA')).text()
     const ldc = JSON.parse((nh.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/) || [])[1] || '{}')
     const answers = (ldc['@graph'].find((x) => x['@type'] === 'FAQPage')?.mainEntity || []).map((q) => q.acceptedAnswer.text)
-    check('...and a served page\'s JSON-LD names Ondo\'s list as not checked, with no unqualified answer', answers.some((a) => a.includes('Ondo\'s list on Robinhood Chain was not checked')) && !answers.some((a) => a.includes('Any other contract') || a.startsWith('None flagged')), answers.join(' | '))
+    check('...and a served page\'s JSON-LD names Ondo\'s list as not checked, with no unqualified answer', answers.some((a) => /Ondo's list on Robinhood Chain (was|were) not checked/.test(a)) && !answers.some((a) => a.includes('Any other contract') || a.startsWith('None flagged')), answers.join(' | '))
     check('...and its meta description names it too', /<meta name="description" content="[^"]*Ondo&#39;s list on Robinhood Chain not checked right now\./.test(nh))
   } finally {
     await coDown.stop()

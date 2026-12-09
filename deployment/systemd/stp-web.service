@@ -111,7 +111,8 @@ RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
 # address), carrier-grade NAT, multicast or reserved address. Loopback stays open: nginx reaches the app on
 # 127.0.0.1:3005, and the system's stub resolver answers on 127.0.0.53.
 # Everything the site itself connects to is a public name, so none of it is in these ranges:
-#   the issuers' lists     api.robinhood.com, api.coinbase.com, docs.ondo.finance
+#   the issuers' lists     api.robinhood.com, api.coinbase.com, docs.ondo.finance, and Dinari's factory on Base read
+#                          through base-rpc.publicnode.com and mainnet.base.org, or the RPCs STP_DINARI_RPC_BASE names
 #   chain reads            mainnet.base.org, rpc.mainnet.chain.robinhood.com, base-rpc.publicnode.com (the B20
 #                          reader's third), or the RPCs STP_RPC_BASE / STP_RPC_ROBINHOOD and STP_RPC_<CHAIN>_FALLBACK
 #                          name in /etc/pos/web.env (simulate_buy has no built-in second node since 09.12)

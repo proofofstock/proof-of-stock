@@ -11,7 +11,11 @@ import path from 'node:path'
 import zlib from 'node:zlib'
 import crypto from 'node:crypto'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { createStocksWeb, SECURITY_HEADERS, PAGE_CACHE_MS, MCP_REGISTRY_AUTH_RE, GLAMA_CLAIM_RE, GLAMA_CLAIM_PATH, INDEX402_PATH, INDEX402_HASH_RE } from './stocks-web.mjs'
+import { createStocksWeb as createWeb, SECURITY_HEADERS, PAGE_CACHE_MS, MCP_REGISTRY_AUTH_RE, GLAMA_CLAIM_RE, GLAMA_CLAIM_PATH, INDEX402_PATH, INDEX402_HASH_RE } from './stocks-web.mjs'
+import { CO_READERS } from './stocks-co-issuers.mjs'
+// Dinari's list on Base is read from the chain; this suite is not about it (apps/co-issuers.test.mjs is), so only
+// Ondo's reader runs here, as before Dinari was added.
+const createStocksWeb = (o = {}) => createWeb({ ...o, coIssuers: { readers: { ondo: CO_READERS.ondo }, ...(o.coIssuers || {}) } })
 import { statsPage } from './stocks-stats.mjs'
 import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL } from '../evm/core/stocks/registries.mjs'
 import { loadWindow, readingsOf } from '../evm/core/stocks/readings-window.mjs'

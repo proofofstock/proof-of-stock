@@ -1,0 +1,22 @@
+{
+  "_finding": "/token/<a ticker only Dinari lists> while Dinari's list on Base is not read (the first minutes after every restart included): a 503 no-store to retry, never a 404 \"No issuer lists\" (audit of #423, 09.12; the general fix is #440).",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/co-issuers-dinari.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a co-issuer list not read is not counted as unchecked on the ticker page",
+      "find": "for (const issuer of stale) staleCo.push({ chain: c, issuer })",
+      "replace": "",
+      "expect": "FAIL ...a ticker only Dinari lists is a 503 no-store to retry, never a 404 \"No issuer lists\""
+    },
+    {
+      "name": "an unchecked list does not stop a 404",
+      "find": "if (!T && asTicker && unchecked.length) return send(res, 503",
+      "replace": "if (false) return send(res, 503",
+      "expect": "FAIL ...a ticker only Dinari lists is a 503 no-store to retry, never a 404 \"No issuer lists\""
+    }
+  ]
+}

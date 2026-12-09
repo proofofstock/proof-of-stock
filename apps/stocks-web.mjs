@@ -47,7 +47,7 @@ import { fileURLToPath } from 'node:url'
 import { isEntryPoint } from '../scripts/lib/invoked-directly.mjs'
 import { CHAINS } from '../scripts/stocks/stock-peg.mjs'
 import { validMirror, caughtUp as mirrorCaughtUp } from '../scripts/stocks/issuer-mirror.mjs'
-import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL, ONDO_ADDRESSES_URL } from '../evm/core/stocks/registries.mjs'
+import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL, ONDO_ADDRESSES_URL, DINARI_FACTORY, DINARI_EXPLORER } from '../evm/core/stocks/registries.mjs'
 import { MIN_POOL_LIQUIDITY_USD } from '../evm/core/stocks/peg.mjs'
 import { RECORDER_CADENCE_S } from '../evm/core/stocks/passport.mjs'
 
@@ -63,6 +63,8 @@ const SOURCES = Object.freeze({
 // The same, for a co-issuer's list (apps/stocks-co-issuers.mjs): the page that links its list, and why there is no price.
 const CO_SOURCES = Object.freeze({
   ondo: { registry: ONDO_ADDRESSES_URL, reference: 'none: Ondo publishes its token prices only behind an API key, and its list carries no shares multiplier for this chain; the price recorder does not follow Ondo tokens yet' },
+  // Dinari publishes no keyless list: its record of its dShares is its factory on Base (evm/core/stocks/registries.mjs).
+  dinari: { registry: DINARI_EXPLORER[8453] + DINARI_FACTORY[8453], reference: 'none: Dinari publishes its prices only behind an API key; the price recorder does not follow Dinari tokens yet' },
 })
 import { buildPassport, DEFAULT_WINDOW_H, PUBLIC_WINDOW_H } from '../evm/core/stocks/passport.mjs'
 import { usEquitySession } from '../evm/core/stocks/market-session.mjs'
@@ -115,6 +117,7 @@ import { createSimulator } from './stocks-simulate.mjs'
 import { createExample, withExample, cardPage, EXAMPLE, EXAMPLE_CLIENT } from './stocks-dry-run.mjs'
 import { createChecker, createCheckRoute, CHECK_PATH, unitsOf as checkUnits } from './stocks-check-before-buy.mjs'
 import { createFaultLog, watched } from './route-faults.mjs'
+import { createLimitLog, limitsFileOf } from './limit-refusals.mjs'
 import { parseInput as parseCheck, currentOf } from '../evm/core/stocks/check-before-buy.mjs'
 import { createB20Reader } from './b20-reader.mjs'
 import { transfersOf } from '../evm/core/stocks/b20.mjs'
@@ -451,6 +454,7 @@ export function createStocksWeb ({
   publicOrigin = process.env.STOCKS_PUBLIC_ORIGIN || DEFAULT_PUBLIC_ORIGIN,
   publicPath = process.env.STOCKS_PUBLIC_PATH ?? '',
   analytics: analyticsOpts = {}, // apps/stocks-analytics.mjs options; { enabled: false } turns the counter off
+  limits: limitsOpts = {}, // apps/limit-refusals.mjs: { file } where the refusal counts go (null: memory only), { salt } for a test
   // Calls by an MCP tool name from before 08.12.2026, per name and day (apps/stocks-old-tool-names.mjs): a test hands in
   // its own; unset, a counter in the visit counter's directory, or in memory where there is none.
   oldToolNames = null,
@@ -497,7 +501,7 @@ export function createStocksWeb ({
   signals: sigOpts = {},
 } = {}) {
   const registries = new Map() // chain → { records, at, error }
-  // Other issuers' lists on the same chains (Ondo on Robinhood Chain): read on their own clock, they only widen /verify and
+  // Other issuers' lists on the same chains (Ondo on Robinhood Chain, Dinari on Base): read on their own clock, they only widen /verify and
   // the passport (apps/stocks-co-issuers.mjs).
   const coLists = createCoLists({ chainIds: Object.fromEntries(Object.keys(CHAINS).map((c) => [c, CHAINS[c].chainId])), fetchImpl: coOpts.fetchImpl || fetchImpl, now, log, listBase: `${publicOrigin}${publicPath}/api/list`, ...coOpts })
   // Addresses that were listed and have left the registry, since this process started: chain → Map(address → { at, symbol }).
@@ -1220,7 +1224,7 @@ export function createStocksWeb ({
       sources: { registry: CO_SOURCES[hit.issuer]?.registry ?? SOURCES[chain].registry, reference: CO_SOURCES[hit.issuer]?.reference ?? 'none', dex: DEX_SOURCE, recorded_every_s: RECORDER_CADENCE_S,
         pools_counted: { min_liquidity_usd: MIN_POOL_LIQUIDITY_USD, paired_with_addresses: [...(C.referenceAssets || [])], rule: 'a pool prices the token only against the chain\'s dollar stablecoins or wrapped ETH, matched by address; the deepest one is used' } },
       issuer_factory: null, issuer_like_address: null, list_proof: coLists.proofOf(chain, hit.issuer), same_stock_elsewhere: [], series_points: [],
-      // registry_age_s: the age of the list that decided this passport, Ondo's (hit.at), not the primary list's.
+      // registry_age_s: the age of the list that decided this passport, the co-issuer's (hit.at), not the primary list's.
       impostor_listing: null, case: null, readings_loaded: false, registry_age_s: Math.max(0, Math.round((now() - hit.at) / 1000)) } }
   }
 
@@ -1308,7 +1312,7 @@ export function createStocksWeb ({
         readings_tokens: w.window ? w.window.byToken.size : null, readings_age_s: w.window ? Math.round((now() - w.window.loaded_at) / 1000) : null, readings_error: w.error ? internal(`readings ${c}`, w.error, 'the readings could not be read') : null,
         newest_reading_at: newest == null ? null : new Date(newest).toISOString(), newest_reading_age_s: newest == null ? null : Math.round((now() - newest) / 1000),
         impostors_listed: imp && imp.items ? imp.items.length : null, impostors_age_s: Number.isFinite(impAt) ? Math.round((now() - impAt) / 1000) : null,
-        // Another issuer's list on this chain (Ondo on Robinhood): while one is not fresh the denylist is 503 and no
+        // Another issuer's list on this chain (Ondo on Robinhood, Dinari on Base): while one is not fresh the denylist is 503 and no
         // address off the primary list is called a look-alike, so stp-health alerts on it (post-deploy audit, 08.12).
         co_lists: coLists.status().filter((s) => s.chain === c).map((s) => ({ issuer: s.issuer, registry_age_s: s.registry_age_s, fresh: s.fresh, last_read_failed: s.last_read_failed })),
         // Who bought the fake: how long since its collector last moved a cursor on, or had nothing left to read
@@ -1630,6 +1634,10 @@ export function createStocksWeb ({
     sequencer: (c) => (c === 'base' && b20 ? sequencerOf(b20.oracles(), { now: now(), mono: b20Mono() }) : null) })
   // The faults simulate_buy and check_before_buy served (apps/route-faults.mjs): counts only, read by stp-health.
   const faults = createFaultLog({ now })
+  // Who the rate limit refuses (apps/limit-refusals.mjs): counts per partner key, for the free minute and per pass, in a
+  // small file stp-health reads (scripts/stocks/limit-alerts.mjs). Never an address and never a key. A test hands in
+  // `limits: { file }`; on the host the file is in the visit counter's directory, off where that is off.
+  const limitLog = createLimitLog({ now, log, file: limitsOpts.file !== undefined ? limitsOpts.file : (analyticsOpts.enabled === false ? null : limitsFileOf(process.env, 'dir' in analyticsOpts ? analyticsOpts.dir : process.env.STP_ANALYTICS_DIR)), ...(limitsOpts.salt ? { salt: limitsOpts.salt } : {}) })
   const simulator = createSimulator({
     data: simData,
     fetchImpl: simOpts.fetchImpl || fetchImpl, env: simOpts.env || process.env, now, log, origin: publicOrigin + publicPath, aggregatorPerS: simOpts.aggregatorPerS ?? null,
@@ -1798,7 +1806,9 @@ export function createStocksWeb ({
     // not hold is refused with the reason, never quietly served on the free minute.
     const pk = signals.keys.fromRequest(req)
     if (pk) {
-      if (pk.ok && signals.keys.charge(pk.key, units)) return false
+      if (pk.ok && signals.keys.charge(pk.key, units)) { limitLog.partnerServed(pk.key, units); return false }
+      // A partner refused for its rate is counted (stp-health tells the owner within the hour); a wrong key is a 401, not a limit.
+      if (pk.ok) limitLog.partnerRefused(pk.key, units)
       const message = pk.ok ? `this key allows ${pk.key.units_per_minute} units a minute; slow down a little` : pk.error
       send(res, pk.ok ? 429 : pk.status, mcp ? { jsonrpc: '2.0', id: null, error: { code: -32000, message } } : { error: message }, undefined, { ...headers, ...cors, 'cache-control': 'no-store', ...(pk.ok ? { 'retry-after': '5' } : {}) })
       return true
@@ -1807,14 +1817,16 @@ export function createStocksWeb ({
     if (!limited(ip, units, charge)) return false
     const key = clientKey(ip)
     const noStore = { 'cache-control': 'no-store' }
-    if (!x402.enabled) { send(res, 429, mcp ? { jsonrpc: '2.0', id: null, error: { code: -32000, message: TOO_MANY.error } } : TOO_MANY, undefined, { ...headers, ...cors, ...noStore, 'retry-after': '60' }); return true }
+    if (!x402.enabled) { limitLog.freeRefused(key, units, RATE.perMinute); send(res, 429, mcp ? { jsonrpc: '2.0', id: null, error: { code: -32000, message: TOO_MANY.error } } : TOO_MANY, undefined, { ...headers, ...cors, ...noStore, 'retry-after': '60' }); return true }
     if (x402.passActive(key)) {
+      limitLog.passRefused(key, units, x402.passRate)
       const message = `your pass is active: it allows ${x402.passRate} units a minute; slow down a little`
       send(res, 429, mcp ? { jsonrpc: '2.0', id: null, error: { code: -32000, message } } : { error: message }, undefined, { ...headers, ...cors, ...noStore, 'retry-after': '5' })
       return true
     }
     const pay = paymentOf(req)
     if (!pay) {
+      limitLog.freeRefused(key, units, RATE.perMinute)
       const resource = resourceOf(req), error = 'the free minute is used up; ' + x402.description
       send(res, 402, x402.accepts({ resource, error }), undefined, { ...headers, ...cors, ...noStore, ...offerHeaders({ resource, error }) })
       return true
@@ -1836,7 +1848,7 @@ export function createStocksWeb ({
     }
     passFails.delete(key)
     for (const [h, v] of Object.entries({ ...PAY_EXPOSE, ...receiptHeaders(r, pay.version) })) res.setHeader(h, v)
-    if (limited(ip, units, charge)) { send(res, 429, mcp ? { jsonrpc: '2.0', id: null, error: { code: -32000, message: TOO_MANY.error } } : TOO_MANY, undefined, { ...headers, ...cors, ...noStore, 'retry-after': '10' }); return true }
+    if (limited(ip, units, charge)) { limitLog.passRefused(key, units, x402.passRate); send(res, 429, mcp ? { jsonrpc: '2.0', id: null, error: { code: -32000, message: TOO_MANY.error } } : TOO_MANY, undefined, { ...headers, ...cors, ...noStore, 'retry-after': '10' }); return true }
     return false
   }
 
@@ -2405,6 +2417,11 @@ export function createStocksWeb ({
     if (sub === '/api/status/faults') {
       return send(res, 200, faults.status(), undefined, { 'cache-control': 'no-store' })
     }
+    // Refusals by the rate limit in this UTC hour, as totals per class (apps/limit-refusals.mjs totals()): no partner's
+    // name or id, no pass, no caller. Which partner was refused is for the owner only, in the host file stp-health reads.
+    if (sub === '/api/status/limits') {
+      return send(res, 200, limitLog.totals(), undefined, { 'cache-control': 'no-store' })
+    }
     // Each trusted Base token's B20 baseline and the recent changes: a few hundred KB, so its own route. /api/status,
     // which every page view of the landing reads for its greeting, keeps the reader's counters only (outside scan, 30.11).
     // ⚠ It is the one heavy status route, so it costs a unit like any API read, and its body is built at most once every
@@ -2602,6 +2619,7 @@ export function createStocksWeb ({
       timer = setInterval(() => { refreshAll().catch(() => {}) }, REGISTRY_TTL_MS); timer.unref()
       sweepTimer = setInterval(() => { try { agentTest.sweep() } catch (e) { log(`[agent-test] sweep: ${e.message}`) } }, 3600e3); sweepTimer.unref()
       signals.start()
+      limitLog.start()
       await new Promise((resolve) => (fd != null ? server.listen({ fd }, resolve) : server.listen(port, host, resolve)))
       return server.address()
     },
@@ -2612,7 +2630,9 @@ export function createStocksWeb ({
     simData,
     // The signal feed, its webhooks and keys, for the tests (apps/stocks-signals.mjs).
     signals,
-    async stop () { clearInterval(timer); clearInterval(sweepTimer); signals.stop(); timings.stop(); await new Promise((resolve) => server.close(resolve)) },
+    // The refusal counts, for the tests (apps/limit-refusals.mjs).
+    limitLog,
+    async stop () { clearInterval(timer); clearInterval(sweepTimer); signals.stop(); timings.stop(); limitLog.stop(); await new Promise((resolve) => server.close(resolve)) },
     // The server's timings, for the tests of /stats' Server tab.
     timings,
   }

@@ -139,7 +139,7 @@ const CHAINS = Object.freeze({ base: 'Base', robinhood: 'Robinhood Chain' })
 const ISSUER_OF_CHAIN = Object.freeze({ base: 'Coinbase', robinhood: 'Robinhood' })
 // The registry key of each chain's own issuer, and the names of the other issuers whose lists the server reads.
 const PRIMARY_KEY = Object.freeze({ base: 'coinbase', robinhood: 'robinhood' })
-const CO_ISSUER_LABEL = Object.freeze({ ondo: 'Ondo' })
+const CO_ISSUER_LABEL = Object.freeze({ ondo: 'Ondo', dinari: 'Dinari' })
 const FIELDS = new Set(['chain', 'token', 'usd', 'slippage_bps', 'wallet', 'policy'])
 // A name the caller sent, echoed in an error: cut, and not at all when it is a run of hex (a key pasted as a name).
 const nameOf = (k) => (/[0-9a-fA-F]{16,}/.test(String(k)) ? '(a name that looks like a key or an address, not repeated)' : String(k).slice(0, 40))
@@ -288,6 +288,9 @@ function listedRule (sim, input) {
   if (proof && proof.stale !== false) return r('issuer_listed', null, { value: v.listed ?? null, evidence: ev, reason: 'registry_unavailable' })
   if (v.listed === true && v.address && shaOf(proof)) return r('issuer_listed', true, { value: true, evidence: { ...ev, symbol: v.symbol ?? null } })
   if (v.listed === true) return r('issuer_listed', null, { value: true, evidence: ev, reason: 'registry_unavailable' })
+  // Not on the lists that were read, but a co-issuer list on this chain was not read lately (verify's
+  // co_registries_unavailable): the token may be on it. Not "not listed": unknown, the list unavailable (08.12).
+  if (Array.isArray(v.co_registries_unavailable) && v.co_registries_unavailable.length) return r('issuer_listed', null, { value: false, evidence: { ...ev, co_registries_unavailable: v.co_registries_unavailable }, reason: 'registry_unavailable' })
   return r('issuer_listed', false, { value: false, evidence: ev, reason: 'not_listed' })
 }
 /**

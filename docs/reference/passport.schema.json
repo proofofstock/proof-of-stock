@@ -141,11 +141,11 @@
       "type": "object",
       "required": ["name", "symbol", "token_name", "isin", "minted", "multiplier", "multiplier_pending", "multiplier_pending_at", "paused", "rights"],
       "additionalProperties": false,
-      "if": { "properties": { "name": { "enum": ["robinhood", "ondo"] } } },
+      "if": { "properties": { "name": { "enum": ["robinhood", "ondo", "dinari"] } } },
       "then": { "properties": { "minted": { "type": "null" } } },
       "else": { "properties": { "minted": { "type": "boolean" } } },
       "properties": {
-        "name": { "enum": ["coinbase", "robinhood", "ondo"], "description": "ondo: on Ondo's own list for this chain, read beside the chain's primary issuer (apps/stocks-co-issuers.mjs); its list reports no supply, so minted is null" },
+        "name": { "enum": ["coinbase", "robinhood", "ondo", "dinari"], "description": "ondo: on Ondo's own list for this chain; dinari: in Dinari's DShareFactory on Base; each read beside the chain's primary issuer (apps/stocks-co-issuers.mjs). Neither list reports supply, so minted is null" },
         "symbol": { "$ref": "#/definitions/string_or_null" },
         "token_name": { "$ref": "#/definitions/string_or_null" },
         "isin": { "$ref": "#/definitions/string_or_null" },
@@ -321,7 +321,7 @@
       "required": ["issuer", "source", "addresses", "addresses_sha256", "registry_hash", "reproduce", "reproduce_unavailable", "read_at", "stale", "ledger", "list_url", "addresses_url", "note"],
       "additionalProperties": false,
       "properties": {
-        "issuer": { "enum": ["coinbase", "robinhood", "ondo"] },
+        "issuer": { "enum": ["coinbase", "robinhood", "ondo", "dinari"] },
         "source": { "type": ["string", "null"], "format": "uri" },
         "addresses": { "type": "integer", "minimum": 0 },
         "addresses_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
@@ -330,7 +330,7 @@
         "reproduce_unavailable": { "type": ["string", "null"], "description": "why there is no reproduce command, when there is none" },
         "stale": { "type": "boolean", "description": "true: the latest read of the list failed and this is the last good one" },
         "read_at": { "type": ["string", "null"], "format": "date-time" },
-        "ledger": { "type": ["string", "null"], "format": "uri", "description": "null for a co-issuer list (issuer ondo), which the archive does not record" },
+        "ledger": { "type": ["string", "null"], "format": "uri", "description": "null for a co-issuer list (issuer ondo or dinari), which the archive does not record" },
         "list_url": { "type": ["string", "null"], "format": "uri", "description": "the exact list by its hash: GET it and sha256sum, the digest is registry_hash" },
         "addresses_url": { "type": ["string", "null"], "format": "uri", "description": "its addresses, one per line: their sha256sum is addresses_sha256" },
         "note": { "type": "string" }
