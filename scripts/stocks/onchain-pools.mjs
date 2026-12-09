@@ -61,6 +61,9 @@ const V3_FEES = [100, 500, 3000, 10000]
 export const ONCHAIN = Object.freeze(Object.assign(Object.create(null), {
   base: {
     rpc: 'https://mainnet.base.org', env: 'STP_RPC_BASE', archive: true,
+    // No built-in second node: with a wallet, simulate_buy's dry run sends the buyer's address to the node, and which
+    // other operator may see it is the owner's choice. STP_RPC_BASE_FALLBACK names one, or there is none.
+    fallback: [],
     stateView: '0xa3c0c9b65bad0b08107aa264b0f3db444b867a71',
     ethFactory: '0x33128a8fc17869897dce68ed026d694621f6fdfd',
     symbols: { '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913': 'USDC', '0xd9aaec86b65d86f6a7b5b1b0c42ffa531710b6ca': 'USDbC', '0x50c5725949a6f0c72e6c4a641f24049a917db0cb': 'DAI', '0x4200000000000000000000000000000000000006': 'WETH' },
@@ -74,6 +77,8 @@ export const ONCHAIN = Object.freeze(Object.assign(Object.create(null), {
   },
   robinhood: {
     rpc: 'https://rpc.mainnet.chain.robinhood.com', env: 'STP_RPC_ROBINHOOD', archive: false,
+    // No second public node is known for Robinhood Chain: STP_RPC_ROBINHOOD_FALLBACK names one, or there is none.
+    fallback: [],
     stateView: '0xf3334192d15450cdd385c8b70e03f9a6bd9e673b',
     ethFactory: '0x1f7d7550b1b028f7571e69a784071f0205fd2efa',
     symbols: { '0x5fc5360d0400a0fd4f2af552add042d716f1d168': 'USDG', '0x0bd7d308f8e1639fab988df18a8011f41eacad73': 'WETH' },
@@ -143,8 +148,11 @@ export function decodeAggregate3Calldata (hex) {
 
 // ---- RPC
 
+// FIRST_TRY_SHARE of a call's time is its first node's (firstTryMs, apps/simulate/rpc-failover.mjs): a hung node is left
+// before this call's own timeout, with time for the next. A plain fetch ignores the field.
+export const FIRST_TRY_SHARE = 0.6
 async function rpc (fetchImpl, url, method, params, timeoutMs = RPC_TIMEOUT_MS) {
-  const r = await fetchImpl(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(timeoutMs) })
+  const r = await fetchImpl(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(timeoutMs), firstTryMs: Math.round(timeoutMs * FIRST_TRY_SHARE) })
   if (!r.ok) throw new Error(`rpc answered ${r.status}`)
   const j = await r.json()
   if (j && !j.error && j.result === null) throw new NullAnswer('rpc: no result')
@@ -382,6 +390,20 @@ export function learn (book, token, pairs, referenceAssets, from, atIso) {
 /** Writes the book back with what this run learned (decimals included). Never throws. */
 export function saveOnchain (state, dir) {
   try { state.book.decimals = Object.fromEntries(state.decimals); writeBook(dir, state.book); return null } catch (e) { return String(e && e.message || e).slice(0, 200) }
+}
+
+/**
+ * The chain's nodes for simulate_buy, first one first: the one rpcUrlOf names, then STP_RPC_<CHAIN>_FALLBACK (comma
+ * separated, https only; "off" for none at all). No duplicates. Nothing else: no built-in node and no public node behind
+ * a custom one, since a dry run with a wallet tells the node the buyer's address and only the host's list says who may see it.
+ * A node is asked only when the ones before it failed (apps/simulate/rpc-failover.mjs).
+ */
+export function rpcUrlsOf (chain, env = process.env) {
+  const cfg = ONCHAIN[chain]
+  if (!cfg) return []
+  // "off" (or anything that is not an https address) adds none: the chain stays on its one node.
+  const extra = String(env[cfg.env + '_FALLBACK'] || '').split(',').map((x) => x.trim()).filter((x) => /^https:\/\/[^\s,]+$/.test(x))
+  return [...new Set([rpcUrlOf(chain, env).url, ...extra, ...(cfg.fallback || [])].filter(Boolean))]
 }
 
 export function rpcUrlOf (chain, env = process.env) {

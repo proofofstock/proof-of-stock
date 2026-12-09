@@ -23,15 +23,18 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { isEntryPoint } from '../lib/invoked-directly.mjs'
 import { eachJsonl, dayFiles } from '../lib/jsonl.mjs'
-import { resemblance, resemblances, prefixSelfCheck, RESEMBLANCE_KINDS, ADDRESS_SIGNAL_KINDS } from '../../evm/core/stocks/impostor.mjs'
+import { resemblance, resemblances, prefixSelfCheck, RESEMBLANCE_KINDS, ADDRESS_SIGNAL_KINDS, STRONG_RESEMBLANCE_KINDS } from '../../evm/core/stocks/impostor.mjs'
 import { CHAINS } from './stock-peg.mjs'
 import { recordCases, pendingCaseAddresses } from '../../evm/core/stocks/history.mjs'
 import { readTextEvidence } from './text-evidence.mjs'
 import { validateV2 } from '../../schemas/v2/validate.mjs'
 import { dataRoot, tokenDataset as tokenDatasetOf } from './data-roots.mjs'
 import { runSweep, readSweep, sweptForList } from './symbol-sweep.mjs'
+import { runPoolSweep, readPoolState, RUN_BUDGET, BACKFILL_BUDGET, POOL_SWEEP_ON, runDeadlineMs, BACKFILL_DEADLINE_MS, RETRY_TRIES } from './pool-sweep.mjs'
+import { CO_ISSUERS } from '../../evm/core/stocks/issuers.mjs'
+import { CO_READERS } from '../../apps/stocks-co-issuers.mjs'
 
-export const STRONG_KINDS = Object.freeze(['registry_symbol', 'issuer_name_suffix', 'registry_name'])
+export const STRONG_KINDS = STRONG_RESEMBLANCE_KINDS
 // A safety cap on the file, not a display limit: the site's verify lookup is built from every item (the API pages them).
 export const MAX_ITEMS = 20_000
 export const MAX_NAMES = 100_000
@@ -42,7 +45,7 @@ export const MAX_INTERNAL_CANDIDATES = 5_000
 /** The token dataset has no day file: the list is not built, and nothing is written. */
 export class DatasetMissing extends Error {}
 
-export async function buildImpostorList ({ chain, tokenDataset, fetchImpl = fetch, now = () => Date.now(), sweepState = null }) {
+export async function buildImpostorList ({ chain, tokenDataset, fetchImpl = fetch, now = () => Date.now(), sweepState = null, poolState = null }) {
   const C = CHAINS[chain]
   if (!C) throw new Error(`unknown chain ${chain}`)
   if (!tokenDataset) throw new Error('tokenDataset is required: the directory of the token streams this list is built from')
@@ -89,11 +92,15 @@ export async function buildImpostorList ({ chain, tokenDataset, fetchImpl = fetc
   }
   // The symbol sweep (symbol-sweep.mjs): tokens the market lists under an issuer symbol that the dataset never saw, with
   // the text their contract returned on chain. They go through exactly the same rule below; nothing else changes.
-  const sweptOnly = new Set()
-  for (const [a, t] of sweptForList(sweepState, regSet)) {
-    if (tok.has(a)) continue
-    tok.set(a, { symbol: t.symbol, name: t.name, first: t.first, deployer: null })
-    sweptOnly.add(a)
+  // The pool sweep (pool-sweep.mjs, 08.12): every token that ever got a pool on the chain, read from the pool contracts'
+  // own events, kept when its chain text resembles a listed token. The same shape, the same rule.
+  const sweptOnly = new Set(), pooledOnly = new Set()
+  for (const [st, only] of [[sweepState, sweptOnly], [poolState, pooledOnly]]) {
+    for (const [a, t] of sweptForList(st, regSet)) {
+      if (tok.has(a)) continue
+      tok.set(a, { symbol: t.symbol, name: t.name, first: t.first, deployer: null })
+      only.add(a)
+    }
   }
   const counts = Object.fromEntries(RESEMBLANCE_KINDS.map((k) => [k, 0]))
   const items = []
@@ -125,7 +132,8 @@ export async function buildImpostorList ({ chain, tokenDataset, fetchImpl = fetc
     items.push({ address, symbol: t.symbol, name: t.name, kind: r.kind, ticker: r.ticker, registry_symbol: r.registry_symbol, registry_address: r.registry_address,
       first_seen_at: t.first != null ? new Date(t.first).toISOString() : null, deployer: t.deployer })
   }
-  items.sort((a, b) => STRONG_KINDS.indexOf(a.kind) - STRONG_KINDS.indexOf(b.kind) || String(b.first_seen_at).localeCompare(String(a.first_seen_at)))
+  // Newest first; a copy whose first time is unknown (null) last, never read as "null" above every date (audit, 09.12).
+  items.sort((a, b) => STRONG_KINDS.indexOf(a.kind) - STRONG_KINDS.indexOf(b.kind) || (a.first_seen_at == null) - (b.first_seen_at == null) || String(b.first_seen_at).localeCompare(String(a.first_seen_at)))
   return {
     generated_at: new Date(now()).toISOString(), chain, chain_id: C.chainId, issuer: C.issuer,
     note: 'Tokens outside the issuer registry whose symbol or name claims an issuer token. A claim with evidence, not a verdict.',
@@ -139,10 +147,30 @@ export async function buildImpostorList ({ chain, tokenDataset, fetchImpl = fetc
       prefix_check: prefixCheck, signal_counts: signalCounts, item_signals: itemSignals,
       candidates: candidates.length, truncated: candidates.length > MAX_INTERNAL_CANDIDATES,
       // Coverage of the token dataset: what only the sweep found. A strong look-alike here is one the collector missed.
-      sweep: { tokens_only_swept: sweptOnly.size, listed_only_swept: items.filter((it) => sweptOnly.has(it.address)).map((it) => it.address).sort() },
+      sweep: { tokens_only_swept: sweptOnly.size, listed_only_swept: items.filter((it) => sweptOnly.has(it.address)).map((it) => it.address).sort(),
+        tokens_only_pooled: pooledOnly.size, listed_only_pooled: items.filter((it) => pooledOnly.has(it.address)).map((it) => it.address).sort() },
       internal_candidates: candidates.slice(0, MAX_INTERNAL_CANDIDATES),
     },
   }
+}
+
+/**
+ * The co-issuer lists on this chain, read now (the same readers the site uses): address -> issuer. A list that cannot
+ * be read names nothing and is reported in `failed`: its tokens keep their cases until a run reads it, and the site
+ * withholds every look-alike claim on the chain meanwhile (apps/stocks-web.mjs claimGateOf). An empty answer counts as
+ * a failed read, as it does on the site.
+ */
+export async function readCoListed ({ chain, chainId, fetchImpl = fetch, readers = CO_READERS, issuers = CO_ISSUERS[chain] || [] }) {
+  const coListed = new Map(), failed = []
+  for (const issuer of issuers) {
+    try {
+      if (typeof readers[issuer] !== 'function') throw new Error('no reader')
+      const records = await readers[issuer](fetchImpl, { chainId })
+      if (!Array.isArray(records) || !records.length) throw new Error('empty list')
+      for (const r of records) { const a = String(r && r.address || '').toLowerCase(); if (/^0x[0-9a-f]{40}$/.test(a) && !coListed.has(a)) coListed.set(a, issuer) }
+    } catch (e) { failed.push(`${issuer}: ${String(e && e.message || e).slice(0, 160)}`) }
+  }
+  return { coListed, failed }
 }
 
 /** The names file the site reads: address → [symbol, name] for every token that resembles an issuer token. */
@@ -180,8 +208,26 @@ if (isEntryPoint(import.meta.url)) {
   // The symbol sweep first; a failed sweep withholds nothing: the list is built from the dataset and the earlier finds.
   const pegDir = path.join(root, 'stock-peg')
   try { console.log('[stock-impostors] sweep ' + JSON.stringify(await runSweep({ chain, chainCfg: CHAINS[chain], dir: pegDir }))) } catch (e) { console.error('[stock-impostors] WARN symbol sweep failed: ' + String(e && e.message || e).slice(0, 200)) }
+  // The pool sweep next, the same way: a failure withholds nothing. --pool-backfill gives it the backfill budget (by hand).
+  // One deadline per run (post-deploy audit, 09.12): the list below waits for the sweep, so the sweep stops in time and
+  // its cursor carries on next hour. The unit runs every chain in turn, so each chain where the sweep is on gets an equal
+  // part of POOL_SWEEP_UNIT_MS (runDeadlineMs); the backfill, run by hand, gets a longer one.
+  try {
+    const on = POOL_SWEEP_ON[chain] && POOL_SWEEP_ON[chain](process.env)
+    const registry = on ? await CHAINS[chain].read(fetch, { chainId: CHAINS[chain].chainId }) : []
+    const backfill = process.argv.includes('--pool-backfill')
+    const r = await runPoolSweep({ chain, dir: pegDir, registry, chainId: CHAINS[chain].chainId, budget: backfill ? BACKFILL_BUDGET : RUN_BUDGET, deadlineMs: backfill ? BACKFILL_DEADLINE_MS : runDeadlineMs(process.env) })
+    console.log('[stock-impostors] pool sweep ' + JSON.stringify(r))
+    // A sweep that could not start, or a pool contract that failed without moving its cursor, stops seeing new copies
+    // until someone looks: say it as an alarm, not only in the summary.
+    // A token no read answered in RETRY_TRIES runs is out of the queue for good: say that too.
+    // Copies the node would not give a block time for in RETRY_TRIES asks stay without a first-seen time: say that too.
+    if (r.untimed_stuck) console.error(`[stock-impostors] ALARM ${chain} pool sweep: ${r.untimed_stuck} kept token(s) with no block time after ${RETRY_TRIES} asks`)
+    if (r.given_up) console.error(`[stock-impostors] ALARM ${chain} pool sweep: ${r.given_up} token(s) unread after ${RETRY_TRIES} runs, given up (or the retry queue was full)`)
+    if (!r.skipped && (r.error || (r.stuck && r.stuck.length))) console.error(`[stock-impostors] ALARM ${chain} pool sweep: ${r.error || `no progress on ${r.stuck.join(', ')}: ${r.stuck.map((id) => r.sources[id]?.error).join('; ')}`}`)
+  } catch (e) { console.error('[stock-impostors] WARN pool sweep failed: ' + String(e && e.message || e).slice(0, 200)) }
   let built
-  try { built = await buildImpostorList({ chain, tokenDataset: dataset, now: () => at, sweepState: readSweep(pegDir) }) } catch (e) {
+  try { built = await buildImpostorList({ chain, tokenDataset: dataset, now: () => at, sweepState: readSweep(pegDir), poolState: readPoolState(pegDir) }) } catch (e) {
     // The public files, the internal file and the history all stay as the last good run left them (only the sweep, which
     // ran first, has kept its own finds). On Linux and Windows a write to stderr through a pipe is synchronous, so the
     // alarm line is in the journal before the process exits.
@@ -202,9 +248,14 @@ if (isEntryPoint(import.meta.url)) {
   try {
     if (historyNotMigrated(root, dataset)) throw new Error(`${dataset}/stock-peg/history has a case archive and ${root}/stock-peg/history has none: copy it first (deployment/CUTOVER.md); nothing written to the history`)
     // Spec G: what the chain itself returns for symbol() and name() of each newly flagged contract, at one block.
-    const pending = pendingCaseAddresses({ root, list, registry: registryAddresses, chainId: CHAINS[chain].chainId, at })
+    // Another issuer's own tokens on this chain (Ondo on Robinhood Chain) close their cases and open none.
+    const { coListed, failed: coFailed } = await readCoListed({ chain, chainId: CHAINS[chain].chainId })
+    // Not a warning: no case opens on any token this run (history.mjs caseEvents, coFailed), so the unit fails and the
+    // journal says it, until the list reads again (outside audit, 09.12).
+    if (coFailed.length) { console.error('[stock-impostors] ALARM co-issuer list not read: no case opens or changes kind this run, closes still go in: ' + coFailed.join('; ')); process.exitCode = 1 }
+    const pending = pendingCaseAddresses({ root, list, registry: registryAddresses, chainId: CHAINS[chain].chainId, at, coListed, coFailed: coFailed.length > 0 })
     const textEvidence = pending.length ? await readTextEvidence({ chain, chainId: CHAINS[chain].chainId, addresses: pending, collector: new Map(list.items.map((it) => [it.address, { symbol: it.symbol, name: it.name }])) }) : new Map()
-    const h = recordCases({ root, list, registry: registryAddresses, chainId: CHAINS[chain].chainId, at, validate: validateV2, log: console.error, textEvidence })
+    const h = recordCases({ root, list, registry: registryAddresses, chainId: CHAINS[chain].chainId, at, validate: validateV2, log: console.error, textEvidence, coListed, coFailed: coFailed.length > 0 })
     if (pending.length) console.log('[stock-impostors] text evidence ' + JSON.stringify({ chain, asked: pending.length, read: textEvidence.size }))
     console.log('[stock-impostors] history ' + JSON.stringify({ chain, ...h }))
     if (h.invalid) process.exitCode = 1

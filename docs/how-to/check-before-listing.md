@@ -48,7 +48,7 @@ Read it in this order:
    created it, read from finalized blocks; on Base a second RPC confirms it and the address carries Coinbase's pinned
    prefix `0xb200000000000000000000`. Then `symbol`, `name` and `isin` are the issuer's.
 3. **`impostor`.** Set only when the token is not listed **and** copies a listed symbol (`registry_symbol`), the
-   issuer's naming (`issuer_name_suffix`) or a listed company's whole name (`registry_name`). `listed_address` is the issuer-listed contract, when there is one.
+   issuer's naming (`issuer_name_suffix`), a listed company's whole name (`registry_name`), or the stock's ticker or company name in both its name and its symbol (`name_and_symbol`). `listed_address` is the issuer-listed contract, when there is one.
 4. **`listed_on_other_chain`.** The address is listed, but on the other chain. Check that you asked about the right
    chain.
 5. **`delisted_at`.** The address was listed and has left the registry since the site last restarted.
@@ -142,15 +142,19 @@ So a proofofstock.com that was broken into can still refuse a buy, but cannot ma
 |---|---|---|
 | `listed` | `true` | the address is issuer-listed, matches `claimedSymbol` if you gave one, and passes the checks above |
 | `wrong_stock` | `false` | the address is issuer-listed, but as a different stock from `claimedSymbol` |
+| `paused` | `false` | issuer-listed on Base, but the issuer has paused TRANSFER, MINT or BURN on chain (the guard reads `isPaused` itself, 0.5.0); `failOpen` does not change it |
 | `impostor` | `false` | not listed, and copies a listed symbol or the issuer's naming |
 | `not_listed` | `false` | not listed, no mimicry seen |
-| `unknown` | `failOpen`, with exceptions below | the check could not be made: a 503, a 429, a timeout or a network error, a listed answer without its issuer-list proof, or an issuer list the guard could not read |
+| `unknown` | `failOpen`, with exceptions below | the check could not be made: a 503, a 429, a timeout or a network error, a listed answer without its issuer-list proof, an issuer list the guard could not read, or, on Base, a pause that could not be read while the sequencer is up |
 | `unknown` | `false` | a listed answer that fails the Base prefix, or that names another issuer's list |
 | `invalid_input` | `false` | the chain or the address is not one the guard can check |
 
-Two `unknown` answers are refused whatever `failOpen` says, because they are answers, not outages:
+These `unknown` answers are refused whatever `failOpen` says, because they are answers, not outages:
 
 - a listed answer for an address that the issuer's own list, read just now, does not have (from 0.3.0);
+- on Base, from 0.5.0, a sequencer not known to be up: down, back up less than an hour ago, a status not read or not
+  complete, a latest block more than 120 s old or ahead of the clock, or a Base node that could not be read or is not
+  Base. That is no current price, not a check that could not be made;
 - from 0.3.1 (in this repository), a `503` whose `reason` is `factory_conflict` or `issuer_prefix_mismatch`: the chain
   contradicts the issuer's list.
 

@@ -4,7 +4,7 @@ POS's own data is backed up with [restic](https://restic.net) every 6 hours. The
 POS's own (not the other project's), through B2's S3 API. restic encrypts everything on the host before it leaves; B2
 sees only encrypted blobs.
 
-Four paths go into the copy, named by `POS_BACKUP_SOURCE` in the unit, absolute and separated by `:`:
+Five paths go into the copy, named by `POS_BACKUP_SOURCE` in the unit, absolute and separated by `:`:
 
 | Path | What, and why it is in the copy |
 |---|---|
@@ -12,6 +12,7 @@ Four paths go into the copy, named by `POS_BACKUP_SOURCE` in the unit, absolute 
 | `/var/lib/stp-anchors` | the daily manifests and their OpenTimestamps proofs ([anchor.mjs](../scripts/stocks/anchor.mjs)). A manifest can be rebuilt from the data; a proof cannot. One made later attests the day it was made, not the day it covers, so this directory is the only evidence of **when** the archive existed in this form |
 | `/var/lib/stp-agent-test` | the published agent tests (since 27.11): people link their result page and badge for 30 days, and nothing else holds them |
 | `/var/lib/stp-x402` | the ledger of paid passes (since 27.11): a pass someone paid for must survive the host. Client addresses in it are salted hashes. The settlement key is not here and stays in no backup ([PUBLISHING.md](./PUBLISHING.md)) |
+| `/var/lib/stp-impostor-buyers` | who bought the look-alikes (since 09.12): each chain's private state (the salt, the keyed hashes of buyers, the cursors) and its purchase ledger, which holds the buyers' addresses read from the public chain. The owner's call: kept with no set end date, and a lost host must not lose it. Never published; [legal.md](../docs/legal.md) says it is here |
 
 Everything else on the host is somewhere else already: the units and the nginx vhost are in git, the release is a
 commit, the exam reports are on the public repository's `exam` branch. `/etc/pos/backup.env` is deliberately **not**
@@ -213,8 +214,9 @@ On the new host:
    **Never load `backup.env` with the shell** (`. /etc/pos/backup.env`, `source`, `set -a`). systemd reads its lines
    literally, the shell does not: a password with `&`, `?`, `>` or a quote is a syntax error, and bash prints the
    offending line, password included, to the terminal and to anything capturing it (27.11: it happened in a restore
-   drill). Then `chown -R pos:pos /var/lib/stp-agent-test /var/lib/stp-x402` and `chmod 0700` them before `stp-web`
-   starts.
+   drill). Then `chown -R pos:pos /var/lib/stp-agent-test /var/lib/stp-x402 /var/lib/stp-impostor-buyers` and `chmod 0700` the
+   first two before `stp-web` starts; in `/var/lib/stp-impostor-buyers` the directory stays 0755 and each chain's
+   directory in it 0700, its files 0600 (`stp-impostors.service`).
 
 4. **Check that the paths came back, and do not trust `latest` blindly.** `latest` is one snapshot, and a snapshot
    taken while a path was missing does not hold that path, however many older ones do.

@@ -27,6 +27,29 @@ const ACTION_LABEL = { section: 'sections seen (a second on screen)', chip: 'but
 export const CHECKER_NAME = /probe|prober|check|health|liveness|uptime|monitor|beat|catalog|registry|census|crawl|scout|inspector|audit|verif|review|research|rank|playground|incremental|collector|recon|scan|index|^glama\b/i
 export const isCheckerName = (name) => typeof name === 'string' && CHECKER_NAME.test(name)
 
+/**
+ * One day's product numbers (owner, 08.12; /stats "Product, per week"): which apps called and how often, what the
+ * answers that decide about a token said, and which sites embedded an image of ours. Only what a week needs to count
+ * distinct apps and hosts across days: labels and counts, no pseudonym.
+ *   apps      [[app, calls]]: an MCP tool call or an api row is a call; an app is its `app` label, with the network
+ *             label beside it when the row has one, so one name on two networks is two apps. A checker by name
+ *             (isCheckerName) and a row with no app (a browser, a crawler) are left out, and so are their verdicts.
+ *   verdicts  { class: answers } over the same calls
+ *   embeds    [[host, loads]]: one per image and host and day as the row is written
+ */
+export function productOfRows (rows) {
+  const apps = new Map(), verdicts = {}, embeds = new Map()
+  for (const r of rows) {
+    if (!r || typeof r !== 'object') continue
+    if (r.kind === 'embed') { if (typeof r.host === 'string' && r.host) embeds.set(r.host, 1); continue } // a host counts once a day
+    const call = r.kind === 'api' || (r.kind === 'mcp' && (r.method === 'tools/call' || r.tool != null))
+    if (!call || typeof r.app !== 'string' || !r.app || isCheckerName(r.app)) continue
+    inc(apps, typeof r.net === 'string' && r.net ? `${r.app} · ${r.net}` : r.app)
+    if (r.verdicts && typeof r.verdicts === 'object') for (const [c, n] of Object.entries(r.verdicts)) { const k = Math.floor(Number(n)); if (k > 0) verdicts[c] = (verdicts[c] || 0) + k }
+  }
+  return { apps: top(apps, 1000), verdicts, embeds: top(embeds, 1000) }
+}
+
 /** One day's rows → its summary. Exported for the tests. */
 export function summarise (rows) {
   const people = new Set(), loads = new Map(), loadVisitors = new Map()
@@ -69,7 +92,18 @@ export function summarise (rows) {
   const agentRows = mcpRows.filter((r) => !checkers.has(r.visitor))
   const agentUsers = new Set([...mcpUsers].filter((v) => !checkers.has(v)))
   const agentNames = new Map()
-  for (const v of agentUsers) inc(agentNames, (mcpRows.find((r) => r.visitor === v && r.client) || {}).client || '(no name)')
+  // Where each of them called from (owner, 08.12: "who is this?"): the network's owner as the row carries it
+  // (apps/stocks-asn.mjs), never an address, counted in agents per name, "(no name)" included. An agent with no network
+  // on any row (no table on the host, a day before this existed, an address no range holds) is in no network's count.
+  const agentNets = new Map()
+  for (const v of agentUsers) {
+    const name = (mcpRows.find((r) => r.visitor === v && r.client) || {}).client || '(no name)'
+    inc(agentNames, name)
+    const net = (mcpRows.find((r) => r.visitor === v && typeof r.net === 'string' && r.net) || {}).net
+    if (!net) continue
+    if (!agentNets.has(name)) agentNets.set(name, new Map())
+    inc(agentNets.get(name), net)
+  }
   const timeByPage = new Map(), perPerson = new Map()
   for (const [k, s] of timeByVisitorPage) {
     const [v, page] = k.split(' ')
@@ -109,8 +143,18 @@ export function summarise (rows) {
     mcp_agent_use_requests: agentRows.filter((r) => agentUsers.has(r.visitor)).length,
     mcp_agent_tool_calls: agentRows.filter(isToolCall).length,
     mcp_agent_names: top(agentNames),
+    // [[name, [[network, agents], ...]], ...] for the names above, in their order: pairs, not an object keyed by a
+    // name a client chose ("constructor" is a valid client name).
+    mcp_agent_nets: top(agentNames).filter(([n]) => agentNets.has(n)).map(([n]) => [n, top(agentNets.get(n), 5)]),
+    product: productOfRows(rows),
   }
 }
+
+// A day's summary, kept while its file keeps its size and time. A past day's file never changes, so /status, the front
+// page's apps sentence and /stats summarise it once per process instead of on every rebuild (site speed, 08.12: seven
+// day files reparsed on the request thread). Each caller gets its own copy.
+const summaryCache = new Map() // file → { stamp, summary }
+const SUMMARY_CACHE_MAX = 64
 
 /** The last `days` UTC days to `today`, oldest first: { day, summary } with summary null for a day with no file. */
 export function dailySummaries ({ dir, days = 7, today = new Date().toISOString().slice(0, 10) }) {
@@ -118,9 +162,18 @@ export function dailySummaries ({ dir, days = 7, today = new Date().toISOString(
   for (let i = days - 1; i >= 0; i--) {
     const day = new Date(Date.parse(today + 'T00:00:00Z') - i * 86400e3).toISOString().slice(0, 10)
     const f = dir ? path.join(dir, `hits-${day}.jsonl`) : null
-    if (!f || !fs.existsSync(f)) { out.push({ day, summary: null }); continue }
-    const rows = fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)] } catch { return [] } })
-    out.push({ day, summary: summarise(rows) })
+    let st = null
+    try { st = f ? fs.statSync(f) : null } catch (_) { /* no file that day */ }
+    if (!st) { out.push({ day, summary: null }); continue }
+    const stamp = `${st.size}:${st.mtimeMs}`
+    let c = summaryCache.get(f)
+    if (!c || c.stamp !== stamp) {
+      const rows = fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)] } catch { return [] } })
+      c = { stamp, summary: summarise(rows) }
+      summaryCache.delete(f); summaryCache.set(f, c)
+      while (summaryCache.size > SUMMARY_CACHE_MAX) summaryCache.delete(summaryCache.keys().next().value)
+    }
+    out.push({ day, summary: structuredClone(c.summary) })
   }
   return out
 }
@@ -142,7 +195,7 @@ export function report ({ dir, days = 7, today = new Date().toISOString().slice(
       `- **countries (people):** ${list(s.countries)}`,
       ...['section', 'chip', 'search', 'command', 'faq', 'copy', 'out', 'tab'].map((a) => `- **${ACTION_LABEL[a]}** (people): ${list(s.actions[a] || [])}`),
       `- **MCP:** ${s.mcp_clients} agents, ${s.mcp_use_agents} of them called a tool; requests ${s.mcp_requests}, of which ${s.mcp_discovery_requests} discovery and ${s.mcp_use_requests} use; calls: ${list(s.mcp_calls)}; client names (a label, not the split): ${list(s.mcp_client_names)}`,
-      `- **MCP without checkers** (clients naming themselves probes, catalogues, health checkers; a view, not the split): ${s.mcp_agent_clients} agents, ${s.mcp_agent_use_agents} of them called a tool; requests ${s.mcp_agent_requests}, tool calls ${s.mcp_agent_tool_calls}; who called a tool: ${list(s.mcp_agent_names)}`, '')
+      `- **MCP without checkers** (clients naming themselves probes, catalogues, health checkers; a view, not the split): ${s.mcp_agent_clients} agents, ${s.mcp_agent_use_agents} of them called a tool; requests ${s.mcp_agent_requests}, tool calls ${s.mcp_agent_tool_calls}; who called a tool: ${list(s.mcp_agent_names, ([k, v]) => { const nets = (s.mcp_agent_nets || []).find(([n]) => n === k)?.[1] || []; return `${k} ${v}${nets.length ? ` (${nets.map(([a, b]) => `${a} ${b}`).join(', ')})` : ''}` })}`, '')
   }
   return out.join('\n')
 }

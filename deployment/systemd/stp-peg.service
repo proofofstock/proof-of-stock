@@ -40,6 +40,9 @@ StateDirectoryMode=0755
 ReadWritePaths=-/var/lib/stp-raw
 # The owner's secrets do not exist for it (systemd itself reads EnvironmentFile= before this applies).
 InaccessiblePaths=-/etc/pos -/etc/stp
+# The private ledger of look-alike buyers (stp-impostors.service) is not this unit's to read: it runs as pos like the
+# collector, so only this keeps it out (pre-merge audit of #444, 09.12).
+InaccessiblePaths=-/var/lib/stp-impostor-buyers
 ProtectHome=read-only
 PrivateTmp=true
 PrivateDevices=true

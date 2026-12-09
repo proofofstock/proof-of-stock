@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import vm from 'node:vm'
 import os from 'node:os'
 import path from 'node:path'
-import { createAnalytics, parseHit, uaClass, ipBytes, parseIgnore, parseIgnoreEntry, ignoredAddress, selfEntries, DAY_CAP_BYTES, KEEP_DAYS, LOADS_PER_VISITOR_DAY, BEACONS_PER_VISITOR_DAY } from './stocks-analytics.mjs'
+import { createAnalytics, parseHit, uaClass, ipBytes, parseIgnore, parseIgnoreEntry, ignoredAddress, selfEntries, DAY_CAP_BYTES, KEEP_DAYS, LOADS_PER_VISITOR_DAY, BEACONS_PER_VISITOR_DAY, CALLERS_MAX } from './stocks-analytics.mjs'
 import { CANARY_UA } from '../scripts/canary.mjs'
 import { createStocksWeb } from './stocks-web.mjs'
 import { summarise, report, isCheckerName } from '../scripts/stocks/analytics-report.mjs'
@@ -20,7 +20,8 @@ const CH = ['base', 'robinhood']
 const A = '0x' + 'ab'.repeat(20)
 const sp = (q) => new URLSearchParams(q)
 const CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36'
-const rowsOf = (dir) => fs.readdirSync(dir).flatMap((f) => fs.readFileSync(path.join(dir, f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)))
+// The counter's day files only: the server's own timings file (server-YYYY-MM-DD.json) sits in the same directory.
+const rowsOf = (dir) => fs.readdirSync(dir).filter((f) => /^hits-.*\.jsonl$/.test(f)).flatMap((f) => fs.readFileSync(path.join(dir, f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)))
 
 console.log('what a beacon may carry')
 {
@@ -71,7 +72,7 @@ console.log('what an MCP row may hold')
   const H = { 'user-agent': 'x/1' }
   an.mcp('1.1.1.1', H, JSON.stringify([{ jsonrpc: '2.0', id: 1, method: 'ping' }, { jsonrpc: '2.0', id: 2, method: 'ping' }]), [])
   an.mcp('1.1.1.1', H, JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'my phone is +90 555 0000' }), [])
-  an.mcp('1.1.1.1', H, JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'free text of my choosing' } }), ['stock_passport'])
+  an.mcp('1.1.1.1', H, JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'free text of my choosing' } }), ['get_stock_passport'])
   an.mcp('1.1.1.1', H, JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: 'call me +90 555 0000' } } }), [])
   an.mcp('1.1.1.1', H, JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: 'claude-code' } } }), [])
   const rows = fs.existsSync(dir) ? rowsOf(dir) : []
@@ -82,6 +83,78 @@ console.log('what an MCP row may hold')
   // search runs over every field but that one, and the pseudonym is held to its own shape instead.
   const chosen = rows.map(({ visitor, ...r }) => JSON.stringify(r)).join('\n')
   check('no text the caller chose is stored', !/555|phone|choosing/.test(chosen) && rows.every((r) => r.visitor == null || /^[0-9a-f]{16}$/.test(r.visitor)), chosen.slice(0, 200))
+}
+
+console.log('the network an MCP call came from, never its address')
+{
+  // Owner, 08.12: "who are the unnamed callers?". The row keeps the network's owner from the lookup, never the address.
+  const dir = path.join(tmp, 'net')
+  const asked = []
+  const nets = { '203.0.113.5': 'AS64500 EXAMPLE-CLOUD', '198.51.100.9': '198.51.100.9', '192.0.2.1': 'AS64505 two\u0007bell','192.0.2.2': 'AS64500 ' + 'x'.repeat(60) }
+  const an = createAnalytics({ dir, now: () => Date.parse('2026-11-10T10:00:00Z'), log: () => {}, network: (ip) => { asked.push(ip); if (ip === '192.0.2.66') throw new Error('boom'); return nets[ip] ?? null } })
+  const call = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'stock_passport' } })
+  for (const ip of ['203.0.113.5', '198.51.100.9', '192.0.2.1', '192.0.2.2', '192.0.2.66', '2001:db8::7']) { try { an.mcp(ip, { 'user-agent': 'x/1' }, call, ['stock_passport']) } catch { /* counted below: the row is missing */ } }
+  an.load('203.0.113.5', { 'user-agent': CHROME }, '/')
+  const rows = rowsOf(dir)
+  const text = fs.readFileSync(path.join(dir, 'hits-2026-11-10.jsonl'), 'utf8')
+  check('an MCP row carries the network as its owner\'s number and name', rows[0].kind === 'mcp' && rows[0].net === 'AS64500 EXAMPLE-CLOUD')
+  check('...and no address: not the caller\'s, not one a lookup handed back in place of a label', !/203\.0\.113|198\.51\.100|192\.0\.2|2001:db8/.test(text) && rows[1].net === null, text.slice(0, 300))
+  check('...a label that is not "AS<number> <plain name>" is not written, and a lookup that throws leaves the row without one', rows[2].net === null && rows[3].net === null && rows[4].net === null && rows[5].net === null && rows.filter((r) => r.kind === 'mcp').length === 6)
+  check('...only MCP rows: a page load keeps no network', rows[6].kind === 'load' && !('net' in rows[6]))
+  const before = asked.length
+  const ign = createAnalytics({ dir: path.join(tmp, 'net-ign'), now: () => 0, log: () => {}, ignore: '203.0.113.0/24', network: (ip) => { asked.push(ip); return 'AS1 X' } })
+  ign.mcp('203.0.113.5', { 'user-agent': 'x/1' }, call, ['stock_passport'])
+  check('...an ignored requester is never looked up', asked.length === before)
+  const none = createAnalytics({ dir: path.join(tmp, 'net-none'), now: () => 0, log: () => {} })
+  none.mcp('203.0.113.5', { 'user-agent': 'x/1' }, call, ['stock_passport'])
+  check('...with no lookup the row says no network', rowsOf(path.join(tmp, 'net-none'))[0].net === null)
+}
+
+console.log('today\'s callers\' addresses, in memory only')
+{
+  // Owner, 08.12: "the panel is only for me". The address of an MCP caller is held in memory for the UTC day, for the
+  // owner's /stats, and reaches no file and no log line.
+  let t = Date.parse('2026-11-10T10:00:00Z')
+  const dir = path.join(tmp, 'held')
+  const logs = []
+  const an = createAnalytics({ dir, now: () => t, log: (m) => logs.push(m), ignore: '192.0.2.99', network: (ip) => (ip.startsWith('203.0.113.') ? 'AS64500 DOC-NET' : null) })
+  const J = (method, params) => JSON.stringify({ jsonrpc: '2.0', id: 1, method, params })
+  const U = (ua) => ({ 'user-agent': ua })
+  an.mcp('203.0.113.5', U('a/1'), J('initialize', { clientInfo: { name: 'BrickBlueBot' } }), [])
+  an.mcp('203.0.113.5', U('a/1'), J('tools/call', { name: 'stock_passport' }), ['stock_passport'])
+  an.mcp('203.0.113.5', U('a/1'), J('tools/call', { name: 'stock_passport' }), ['stock_passport'])
+  an.mcp('198.51.100.9', U('b/1'), J('tools/call', { name: 'stock_passport' }), ['stock_passport'])
+  an.mcp('198.51.100.10', U('c/1'), J('tools/list'), [])
+  an.mcp('2001:db8::5', U('d/1'), J('initialize', { clientInfo: { name: 'mcpbeat' } }), [])
+  an.mcp('2001:db8::5', U('d/1'), J('tools/call', { name: 'stock_passport' }), ['stock_passport'])
+  an.mcp('192.0.2.99', U('e/1'), J('tools/call', { name: 'stock_passport' }), ['stock_passport'])
+  an.mcp('not an address', U('f/1'), J('tools/call', { name: 'stock_passport' }), ['stock_passport'])
+  const c = an.callersToday({ checker: isCheckerName })
+  check('today\'s tool callers come back with name, address, network and calls, most calls first', JSON.stringify(c.callers) === JSON.stringify([{ name: 'BrickBlueBot', ip: '203.0.113.5', net: 'AS64500 DOC-NET', calls: 2 }, { name: '(no name)', ip: '198.51.100.9', net: null, calls: 1 }]) && c.day === '2026-11-10', JSON.stringify(c))
+  check('...a caller that called no tool, a checker, an ignored address and a malformed one are not in it', !JSON.stringify(c).includes('198.51.100.10') && !JSON.stringify(c).includes('2001:db8') && !JSON.stringify(c).includes('192.0.2.99') && !JSON.stringify(c).includes('not an address'))
+  const files = fs.readdirSync(dir).map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n')
+  check('...and no address reaches a file or a log line', files.length > 0 && !/203\.0\.113|198\.51\.100|2001:db8|192\.0\.2/.test(files + logs.join('\n')), files.slice(0, 200))
+  t = Date.parse('2026-11-11T00:00:01Z')
+  check('...gone at UTC midnight, before any new request, from memory itself and not only from the view', an.held.callers === 4 && an.callersToday().callers.length === 0 && an.held.callers === 0 && an.callersToday().day === '2026-11-11')
+  an.mcp('203.0.113.7', U('a/1'), J('tools/call', { name: 'stock_passport' }), ['stock_passport'])
+  check('...the new day starts empty and holds its own', JSON.stringify(an.callersToday().callers.map((x) => x.ip)) === '["203.0.113.7"]' && an.callersToday().since === '2026-11-11T00:00:00.000Z')
+  // The midnight timer, on a clock set 50 ms before midnight: with no request and nobody reading the page, the map is
+  // empty a second later.
+  const offset = Date.parse('2026-11-12T00:00:00Z') - 50 - Date.now()
+  const night = createAnalytics({ dir: path.join(tmp, 'held-night'), now: () => Date.now() + offset, log: () => {} })
+  night.mcp('203.0.113.9', U('a/1'), J('tools/call', { name: 'stock_passport' }), ['stock_passport'])
+  const heldBefore = night.held.callers
+  await new Promise((r) => setTimeout(r, 1400))
+  check('...and a timer drops them at midnight on a quiet night, with no request and no read of the page', heldBefore === 1 && night.held.callers === 0, `${heldBefore} -> ${night.held}`)
+  const again = createAnalytics({ dir, now: () => t, log: () => {} })
+  check('...and gone on restart: a new process holds nothing, whatever the files hold', again.callersToday().callers.length === 0 && again.callersToday().since === new Date(t).toISOString())
+  const off = createAnalytics({ dir: null, now: () => t, log: () => {} })
+  off.mcp('203.0.113.8', U('a/1'), J('tools/call', { name: 'stock_passport' }), ['stock_passport'])
+  check('...a counter that is off holds nothing', off.callersToday().callers.length === 0)
+  const many = createAnalytics({ dir: path.join(tmp, 'held-many'), now: () => t, log: () => {} })
+  for (let i = 0; i < CALLERS_MAX + 30; i++) many.mcp(`10.${i >> 16 & 255}.${i >> 8 & 255}.${i & 255}`, U('m/1'), J('tools/call', { name: 'stock_passport' }), ['stock_passport'])
+  const m = many.callersToday()
+  check('...at most CALLERS_MAX callers a day are held; the rest are only counted', m.callers.length === CALLERS_MAX && m.dropped === 30, `${m.callers.length} held, ${m.dropped} dropped`)
 }
 
 console.log('the counter stays bounded')
@@ -225,7 +298,40 @@ console.log('in the site')
   const page = fs.readFileSync(new URL('./stocks-web/beacon.js', import.meta.url), 'utf8')
   check('the counter sets no cookie and keeps nothing in the browser', !/document\.cookie|localStorage|sessionStorage|indexedDB/.test(page) && /credentials: 'omit'/.test(page))
   const unit = fs.readFileSync(new URL('../deployment/systemd/stp-web.service', import.meta.url), 'utf8')
+  check('the unit writes no core file, which would hold the callers\' addresses', /^LimitCORE=0$/m.test(unit))
+  check('the unit names the network table, read only', /^Environment=STP_ASN_DB=\/var\/lib\/stp-asn\/ip2asn-combined\.tsv\.gz$/m.test(unit) && !/ReadWritePaths=[^\n]*stp-asn/.test(unit))
   check('the unit turns the counter on, in its own state directory', /Environment=STP_ANALYTICS_DIR=\/var\/lib\/stp-analytics/.test(unit) && /StateDirectory=stp-analytics/.test(unit))
+}
+
+console.log('the caller\'s address in the site: the owner\'s /stats only')
+{
+  const dir = path.join(tmp, 'site-ip')
+  const roots = { base: path.join(tmp, 'rb'), robinhood: path.join(tmp, 'rr') }
+  const logs = []
+  const IP = '203.0.113.44'
+  const mk = () => createStocksWeb({ listLocks: false, roots, fetchImpl: async () => ({ ok: false, status: 503, json: async () => ({}) }), now: () => Date.parse('2026-11-10T12:00:00Z'), log: (m) => logs.push(String(m)), analytics: { dir, interfaces: () => ({}), network: (ip) => (ip === IP ? 'AS64500 DOC-NET' : null) } })
+  const app = mk()
+  const { port } = await app.start(0, '127.0.0.1')
+  const post = (body) => fetch(`http://127.0.0.1:${port}/stocks/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'x-real-ip': IP, 'user-agent': 'claude-code/2' }, body: JSON.stringify(body) })
+  await post({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'claude-code', version: '2' } } })
+  const call = await post({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'list_stock_tokens', arguments: {} } })
+  const get = (p, h = {}) => fetch(`http://127.0.0.1:${port}${p}`, { headers: { 'x-real-ip': '198.51.100.1', ...h } })
+  const gated = await get('/stocks/stats', { 'x-pos-stats': 'gate' })
+  const stats = await gated.text()
+  check('the owner\'s /stats shows today\'s caller with its address and network, not cached', call.status === 200 && gated.status === 200 && stats.includes(`${IP} · AS64500 DOC-NET · 1 call`) && /claude-code/.test(stats) && /no-store/.test(gated.headers.get('cache-control')) && /private/.test(gated.headers.get('cache-control')), stats.split('Who called a tool')[1]?.slice(0, 600))
+  const ungated = await get('/stocks/stats')
+  const pub = []
+  for (const p of ['/stocks/', '/stocks/status', '/stocks/history', '/stocks/now', '/stocks/stats?x=1', '/stocks/api/overview?chain=base', '/stocks/docs/legal.md', '/stocks/apps']) { const r = await get(p); pub.push(await r.text()) }
+  check('...no route without the gate shows it: /stats is a 404, and no public page or API holds the address', ungated.status === 404 && !(await ungated.text()).includes(IP) && pub.every((x) => !x.includes(IP)))
+  await app.stop()
+  const walk = (d) => fs.existsSync(d) ? fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(path.join(d, e.name)) : [fs.readFileSync(path.join(d, e.name), 'latin1')]) : []
+  const disk = [...walk(dir), ...walk(roots.base), ...walk(roots.robinhood)].join('\n')
+  check('...nothing on disk and no log line holds it', disk.includes('AS64500 DOC-NET') && !disk.includes(IP) && !logs.join('\n').includes(IP))
+  const app2 = mk()
+  const p2 = (await app2.start(0, '127.0.0.1')).port
+  const after = await (await fetch(`http://127.0.0.1:${p2}/stocks/stats`, { headers: { 'x-pos-stats': 'gate' } })).text()
+  await app2.stop()
+  check('...and after a restart the owner\'s page no longer has it, while the day file still counts the call', !after.includes(IP) && /claude-code/.test(after), after.split('Who called a tool')[1]?.slice(0, 300))
 }
 
 console.log('the report')
@@ -300,6 +406,22 @@ console.log('MCP: discovery apart from use')
   const md2 = (() => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'stp-mcp-')); fs.writeFileSync(path.join(d, 'hits-2026-11-13.jsonl'), rows.map((r) => JSON.stringify(r)).join('\n') + '\n'); const out = report({ dir: d, days: 1, today: '2026-11-13' }); fs.rmSync(d, { recursive: true, force: true }); return out })()
   check('the report says the split, and that a client name is only a label', /3 agents, 1 of them called a tool/.test(md2) && /5 discovery and 3 use/.test(md2) && /a label, not the split/.test(md2))
   check('...and the view without checkers on its own line', /\*\*MCP without checkers\*\*.*1 agents, 1 of them called a tool; requests 3, tool calls 1; who called a tool: claude-code 1/.test(md2))
+  // Networks per caller (owner, 08.12): counted in agents, "(no name)" split too; a checker's network is hidden with it.
+  const N = [
+    M('n1', 'tools/call', { tool: 'find_stock_token', net: 'AS64500 EXAMPLE-CLOUD' }), M('n1', 'ping', { net: 'AS64500 EXAMPLE-CLOUD' }),
+    M('n2', 'tools/call', { tool: 'find_stock_token', net: 'AS64500 EXAMPLE-CLOUD' }),
+    M('n3', 'tools/call', { tool: 'find_stock_token', net: 'AS64501 EXAMPLE-HOSTING' }),
+    M('n4', 'tools/call', { tool: 'find_stock_token' }),
+    M('b1', 'initialize', { client: 'BrickBlueBot', net: 'AS64502 EXAMPLE-ISP' }), M('b1', 'tools/call', { tool: 'stock_passport', net: 'AS64502 EXAMPLE-ISP' }),
+    M('c1', 'initialize', { client: 'constructor' }), M('c1', 'tools/call', { tool: 'stock_passport', net: 'AS64506 ONE' }),
+    M('p1', 'initialize', { client: 'mcpbeat', net: 'AS64504 CHECKERNET' }), M('p1', 'tools/call', { tool: 'stock_passport', net: 'AS64504 CHECKERNET' }),
+    M('d1', 'initialize', { client: 'claude-code', net: 'AS2 TWO' }),
+  ]
+  const sn = summarise(N)
+  check('the networks under each caller count its agents, "(no name)" split by network too', JSON.stringify(sn.mcp_agent_names) === JSON.stringify([['(no name)', 4], ['BrickBlueBot', 1], ['constructor', 1]]) && JSON.stringify(sn.mcp_agent_nets) === JSON.stringify([['(no name)', [['AS64500 EXAMPLE-CLOUD', 2], ['AS64501 EXAMPLE-HOSTING', 1]]], ['BrickBlueBot', [['AS64502 EXAMPLE-ISP', 1]]], ['constructor', [['AS64506 ONE', 1]]]]), JSON.stringify(sn.mcp_agent_nets))
+  check('...a checker\'s network and an agent that called no tool are not in it; rows without a network (older days) give none', !JSON.stringify(sn.mcp_agent_nets).includes('CHECKERNET') && !JSON.stringify(sn.mcp_agent_nets).includes('TWO') && JSON.stringify(summarise(rows).mcp_agent_nets) === '[]')
+  const md3 = (() => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'stp-mcp-')); fs.writeFileSync(path.join(d, 'hits-2026-11-13.jsonl'), N.map((r) => JSON.stringify(r)).join('\n') + '\n'); const out = report({ dir: d, days: 1, today: '2026-11-13' }); fs.rmSync(d, { recursive: true, force: true }); return out })()
+  check('...and the report names them beside each caller', /who called a tool: \(no name\) 4 \(AS64500 EXAMPLE-CLOUD 2, AS64501 EXAMPLE-HOSTING 1\), BrickBlueBot 1 \(AS64502 EXAMPLE-ISP 1\)/.test(md3), md3.split('\n').find((l) => l.includes('who called')))
 }
 
 fs.rmSync(tmp, { recursive: true, force: true })
@@ -333,7 +455,7 @@ console.log('the beacon in a page')
   listeners['pos:act'][0]({ detail: { x: 'search', v: 'ticker:one' } })
   const s1 = sent.at(-1)
   check('an action from the terminal goes out as act, its kind and value, with the page', s1.k === 'act' && s1.x === 'search' && s1.v === 'ticker:one' && s1.p === '/' && !('a' in s1), JSON.stringify(s1))
-  listeners.click[0]({ target: new FakeEl('.hero [data-run]', { run: 'NVDA' }) })
+  listeners.click[0]({ target: new FakeEl('.term-try [data-run]', { run: 'NVDA' }) })
   check('a button under the headline goes out as chip', sent.at(-1).k === 'act' && sent.at(-1).x === 'chip' && sent.at(-1).v === 'NVDA')
   listeners.click[0]({ target: new FakeEl('[data-copy]', { copy: 'mcp-url' }) })
   check('a copy button goes out as copy', sent.at(-1).x === 'copy' && sent.at(-1).v === 'mcp-url')

@@ -101,6 +101,9 @@ The second address is a look-alike: it is denied on `issuer_listed` and `not_loo
 - **The wallet** goes in a POST body only, to the aggregator and the node for this one answer, and is never echoed.
 - **Cost.** 10 units of the free minute, 15 with a wallet, as `simulate_buy`. See [pay per call](pay-per-call.md) for
   more than the free minute.
+- **No allow on Base while its sequencer is not up**, whatever your policy turns off. Down, back up less than an hour
+  ago, or not read: the price rules that held and `simulated_buy` are `unknown`, `reason: "sequencer_not_up"`, so the
+  decision is `unknown` (a rule that failed still denies).
 - **Allow is your policy's word, not ours.** It says each rule you enforced held at the time its evidence states. It is
   not investment advice.
 

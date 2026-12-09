@@ -42,7 +42,8 @@ import { ROBINHOOD_DESCRIPTOR } from '../../evm/chains/robinhood/descriptor.mjs'
 import { pegReading, DEXSCREENER_PAIR_CAP } from '../../evm/core/stocks/peg.mjs'
 import { mergePairs } from './gecko-pools.mjs'
 import { GECKO_PACE_MS, GECKO_BUDGET, readTopups, writeTopups, schedule, startLane, needsAggregator } from './gecko-lane.mjs'
-import { prepareOnchain, readTokenOnchain, mergeOnchain, learn, evidenceOf, saveOnchain, ONCHAIN } from './onchain-pools.mjs'
+import { prepareOnchain, readTokenOnchain, mergeOnchain, learn, evidenceOf, saveOnchain, ONCHAIN, rpcUrlsOf } from './onchain-pools.mjs'
+import { nodeFailover } from '../../apps/simulate/rpc-failover.mjs'
 import { snapshotOf, openRawStore } from './raw-store.mjs'
 import { recordRegistry } from '../../evm/core/stocks/history.mjs'
 import { poolsOf, recordPools } from '../../evm/core/stocks/pool-life.mjs'
@@ -160,7 +161,7 @@ export async function runStockPeg ({ chain, root, fetchImpl = fetch, now = () =>
     registry: { records: null, complete: false, error: null },
     tokens_considered: 0, rows_written: 0, rows_invalid: 0, refused: {}, pair_read_errors: 0, supplemented: 0, supplement_errors: 0,
   }
-  let chainState = null, raw = { on: false }
+  let chainState = null, raw = { on: false }, countSwitches = () => {}
   // The shape of every third-party answer this run (evm/core/stocks/shape.mjs), per source; compared with the last run's.
   const shapes = {}
 
@@ -202,8 +203,18 @@ export async function runStockPeg ({ chain, root, fetchImpl = fetch, now = () =>
     const wanted = [...listed.filter((r) => !inLane.has(r.address)), ...listed.filter((r) => inLane.has(r.address))]
     run.tokens_considered = wanted.length
     // The chain's side of the run. It never throws: a chain it cannot reach leaves every reading to the aggregators.
-    chainState = await prepareOnchain({ chain, dir: outDir, tokens: wanted.map((r) => r.address), referenceAssets: C.referenceAssets, fetchImpl, now, env })
-    run.onchain = { rpc: chainState.rpc, error: chainState.error, discovered: chainState.discovered, tokens_read: 0, read_errors: 0, breaker: null, oracle_down: 0 }
+    // Its calls go through the chain's node list (rpcUrlsOf): a call the first node itself fails (a limit, an outage, a
+    // block it does not have yet) is asked of the next node the host names in STP_RPC_<CHAIN>_FALLBACK, as simulate_buy
+    // does (apps/simulate/rpc-failover.mjs). A READING is one node's (outside audit, 09.12): the pool book's setup, and
+    // each token's reading, go through chainFetch.bound(), so the block a reading pins (by number) and the calls that
+    // read it come from the node that answered its first call; a failure there fails the reading, never moves it, and
+    // the block hash in the evidence is the hash of the block the data was read at. One cool-down memory per run. With
+    // no list, or "off", the one node.
+    let nodeSwitches = 0
+    const chainFetch = nodeFailover(fetchImpl, rpcUrlsOf(chain, env), { cooling: new Map(), onSwitch: () => { nodeSwitches++ } })
+    chainState = await prepareOnchain({ chain, dir: outDir, tokens: wanted.map((r) => r.address), referenceAssets: C.referenceAssets, fetchImpl: chainFetch.bound(), now, env })
+    run.onchain = { rpc: chainState.rpc, error: chainState.error, discovered: chainState.discovered, tokens_read: 0, read_errors: 0, breaker: null, oracle_down: 0, node_switches: 0 }
+    countSwitches = () => { run.onchain.node_switches = nodeSwitches }
     let chainFails = 0, lastDexStart = -Infinity
     // Private copies of the aggregators' answers (scripts/stocks/raw-store.mjs): off unless STP_RAW_SNAPSHOTS=1.
     raw = openRawStore({ chain, env, now, log })
@@ -221,7 +232,7 @@ export async function runStockPeg ({ chain, root, fetchImpl = fetch, now = () =>
       // The chain is read from the pool book while DexScreener answers: a pool DexScreener lists for the first time is
       // read from the chain from the next run on (the factories' pools from the first). Sequential, the chain added
       // ~0.4 s a token, ~80 s to a Robinhood run already near its deadline (measured 12.11).
-      const chainP = chainState.ok && !run.onchain.breaker ? readTokenOnchain(chainState, fetchImpl, rec.address, { tokenUsd: rec.reference?.price_usd ?? null }).then((r) => ({ r }), (e) => ({ e })) : null
+      const chainP = chainState.ok && !run.onchain.breaker ? readTokenOnchain(chainState, chainFetch.bound(), rec.address, { tokenUsd: rec.reference?.price_usd ?? null }).then((r) => ({ r }), (e) => ({ e })) : null
       try { const d = await readPairs(fetchImpl, C.slug, rec.address); pairs = d.pairs; snaps.push(d.snap); (shapes['dexscreener:token-pairs'] ||= []).push(shapeOf(d.pairs)) } catch (e) { pairError = String(e && e.message || e).slice(0, 200); run.pair_read_errors++ }
       const dsCapped = pairs ? pairs.length >= DEXSCREENER_PAIR_CAP : false
       // A full DexScreener list may be hiding pools: ask GeckoTerminal for more, and keep the first list if it refuses.
@@ -321,6 +332,7 @@ export async function runStockPeg ({ chain, root, fetchImpl = fetch, now = () =>
     try { run.shape_changes = recordShapes(outDir, shapes, { complete: !run.aborted }) } catch (e) { log('[stock-peg] shapes not compared: ' + String(e && e.message || e).slice(0, 200)) }
   }
 
+  countSwitches()
   const finished = now()
   run.finished_at = new Date(finished).toISOString()
   run.duration_s = Math.max(0, Math.round((finished - started) / 100) / 10)

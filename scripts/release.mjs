@@ -3,8 +3,9 @@
 // (deployment/RELEASING.md; owner, 05.12).
 //
 //   node scripts/release.mjs 0.11.0 --summary "what shipped, in one line" [--guard 0.4.1] [--date 2026-12-07] [--dry-run]
-//       package.json, package-lock.json and server.json take the version together; CHANGELOG.md's [Unreleased] becomes
-//       "## [0.11.0] - <date>" under a new empty [Unreleased]; README.md's release table gets the summary as a row. With
+//       package.json, package-lock.json and server.json take the version together; CHANGELOG.md's [Unreleased] and every
+//       fragment in changelog.d/ become "## [0.11.0] - <date>" under a new empty [Unreleased], and the fragments are
+//       deleted; README.md's release table gets the summary as a row. With
 //       --guard, packages/proofofstock-guard takes its own version (package.json and VERSION in index.mjs) and its
 //       shipped.json is written again. Prints what to do after the merge.
 //   node scripts/release.mjs --guard-bump 0.4.2 [--dry-run]
@@ -15,7 +16,12 @@
 //       exit 1 when the files npm ships for the guard differ from what packages/proofofstock-guard/shipped.json
 //       recorded for its version (the same check as packages/proofofstock-guard/shipped.test.mjs).
 //
-// It refuses a version that is not above the current one, an empty [Unreleased], and a release that leaves the guard's
+// Why fragments (changelog.d/README.md; owner, 09.12): every PR that wrote into [Unreleased] conflicted with every other
+// one, and each conflict cost a merge of main and a full test run. A PR now adds its own file; only the release writes
+// CHANGELOG.md.
+//
+// It refuses a version that is not above the current one, nothing to release ([Unreleased] and changelog.d/ both
+// empty), a fragment it cannot read, and a release that leaves the guard's
 // shipped files changed under an old guard version. It changes files only; it never commits, pushes or publishes.
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -81,6 +87,47 @@ export function guardCheck (root = ROOT) {
   return { ok: changed.length === 0 && rec.version === now.version, changed, version: now.version, recorded: rec.version ?? null }
 }
 
+/** Where a PR writes its changelog entry, one file per PR, collected by the release. */
+export const FRAGMENTS = 'changelog.d'
+/** The sections an entry may sit under, in the order a release prints them (Keep a Changelog's own order). */
+export const SECTIONS = ['Added', 'Changed', 'Deprecated', 'Removed', 'Fixed', 'Security']
+
+/** The fragment files: every .md in changelog.d/ but its README.md, sorted by name, so a release is the same everywhere. */
+export function fragmentFiles (root = ROOT) {
+  let names
+  try { names = fs.readdirSync(path.join(root, FRAGMENTS)) } catch (e) { if (e.code === 'ENOENT') return []; throw e }
+  return names.filter((f) => f.endsWith('.md') && f !== 'README.md' && fs.statSync(path.join(root, FRAGMENTS, f)).isFile()).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+}
+
+/**
+ * The entries of a fragment (or of [Unreleased]'s body) by section: `{ Added: ['- one\n  more'], ... }`. An entry is a
+ * "- " line and the indented lines under it; blank lines are dropped. Throws, naming the file, on anything else: a
+ * heading that is not "### <section>", an entry before any heading, an unindented line that is no entry, or (unless
+ * `empty`) no entry at all. A release never guesses at a fragment it cannot read.
+ */
+export function parseEntries (text, name, { empty = false } = {}) {
+  const out = {}
+  let sec = null, entry = null, n = 0
+  for (const line of String(text ?? '').replace(/\r\n/g, '\n').split('\n')) {
+    if (/^\s*$/.test(line)) continue
+    const h = /^### (.+?)\s*$/.exec(line)
+    if (h) {
+      if (!SECTIONS.includes(h[1])) throw new Error(`${name}: "### ${h[1]}" is not a section (${SECTIONS.join(', ')})`)
+      sec = h[1]; out[sec] = out[sec] || []; entry = null; continue
+    }
+    if (/^#/.test(line)) throw new Error(`${name}: only "### <section>" headings belong in an entry`)
+    if (/^- /.test(line)) {
+      if (!sec) throw new Error(`${name}: an entry before any "### <section>" heading`)
+      entry = [line]; out[sec].push(entry); n++; continue
+    }
+    if (/^\s/.test(line) && entry) { entry.push(line.replace(/\s+$/, '')); continue }
+    throw new Error(`${name}: a line that is neither "### <section>", "- entry" nor indented under an entry: ${line.slice(0, 60)}`)
+  }
+  if (!n && !empty) throw new Error(`${name}: holds no entries`)
+  for (const k of Object.keys(out)) out[k] = out[k].map((e) => e.join('\n'))
+  return out
+}
+
 /** The section of a version in a changelog text, without its heading; null when there is none. */
 export function notesOf (changelog, version) {
   const lines = changelog.replace(/\r\n/g, '\n').split('\n')
@@ -91,16 +138,31 @@ export function notesOf (changelog, version) {
   return lines.slice(at + 1, end).join('\n').trim()
 }
 
-/** The changelog with [Unreleased] made into `version` of `date`; throws when [Unreleased] is missing or empty. */
-export function cutChangelog (text, version, date) {
+/**
+ * The changelog with [Unreleased] and the fragments made into `version` of `date`, under a new empty [Unreleased].
+ * `fragments` is `[{ name, text }]` in the order to print them. With none, [Unreleased] becomes the release as it is
+ * written. With fragments, each section of SECTIONS gathers [Unreleased]'s entries first, then each fragment's in turn.
+ * Throws when [Unreleased] is missing, when there is nothing to release, or on a fragment that cannot be read.
+ */
+export function cutChangelog (text, version, date, fragments = []) {
   const lines = text.replace(/\r\n/g, '\n').split('\n')
   const at = lines.findIndex((l) => /^## \[Unreleased\]\s*$/.test(l))
   if (at < 0) throw new Error('CHANGELOG.md has no ## [Unreleased] section')
   let end = lines.findIndex((l, i) => i > at && /^## \[/.test(l))
   if (end < 0) end = lines.length
-  if (!lines.slice(at + 1, end).some((l) => /^- /.test(l))) throw new Error('[Unreleased] holds no entries: there is nothing to release')
   if (lines.some((l) => l.startsWith(`## [${version}]`))) throw new Error(`CHANGELOG.md already has a section for ${version}`)
-  return [...lines.slice(0, at + 1), '', `## [${version}] - ${date}`, ...lines.slice(at + 1)].join('\n')
+  const own = lines.slice(at + 1, end)
+  if (!fragments.length) {
+    if (!own.some((l) => /^- /.test(l))) throw new Error('[Unreleased] and changelog.d/ hold no entries: there is nothing to release')
+    return [...lines.slice(0, at + 1), '', `## [${version}] - ${date}`, ...lines.slice(at + 1)].join('\n')
+  }
+  const parts = [parseEntries(own.join('\n'), '[Unreleased]', { empty: true }), ...fragments.map((f) => parseEntries(f.text, `${FRAGMENTS}/${f.name}`))]
+  const body = []
+  for (const sec of SECTIONS) {
+    const entries = parts.flatMap((p) => p[sec] || [])
+    if (entries.length) body.push(`### ${sec}`, ...entries, '')
+  }
+  return [...lines.slice(0, at + 1), '', `## [${version}] - ${date}`, '', ...body, ...lines.slice(end)].join('\n')
 }
 
 /** A JSON file's text with `set` applied, refusing a file that would not round-trip unchanged (hand formatting). */
@@ -126,7 +188,7 @@ export function setVersionText (text, version, name) {
 }
 
 /**
- * Plan a release: the new text of each file it changes, keyed by path. Throws with the reason a release is refused.
+ * Plan a release: the new text of each file it changes, keyed by path; null for a file it deletes (a collected fragment). Throws with the reason a release is refused.
  * @param {{ version: string, guard?: string|null, date: string, summary: string, root?: string }} o
  */
 export function plan ({ version, guard = null, date, summary, root = ROOT }) {
@@ -143,7 +205,10 @@ export function plan ({ version, guard = null, date, summary, root = ROOT }) {
     out['package-lock.json'] = jsonEdit(read('package-lock.json'), (j) => { j.version = version; if (j.packages && j.packages['']) j.packages[''].version = version }, 'package-lock.json')
   }
   out['server.json'] = setVersionText(read('server.json'), version, 'server.json')
-  out['CHANGELOG.md'] = cutChangelog(read('CHANGELOG.md'), version, date)
+  const frags = fragmentFiles(root)
+  out['CHANGELOG.md'] = cutChangelog(read('CHANGELOG.md'), version, date, frags.map((name) => ({ name, text: read(`${FRAGMENTS}/${name}`) })))
+  // Collected, so gone in the same commit: a fragment left behind would be released a second time next Monday.
+  for (const name of frags) out[`${FRAGMENTS}/${name}`] = null
   out['README.md'] = addReleaseRow(read('README.md'), { version, date, summary: line })
   const g = guardCheck(root)
   if (guard != null) Object.assign(out, guardPlan(guard, root))
@@ -171,7 +236,7 @@ export function after ({ version, guard, guardVersion = guard }) {
   return [
     `Release ${version}${guard ? ` with @proofofstock/guard ${guard}` : ''}: files changed, nothing committed.`,
     'Next (deployment/RELEASING.md):',
-    `  1. a PR "Release ${version}" with these files; the owner's go, merge, ship as usual;`,
+    `  1. a PR "Release ${version}" with these files and the deleted fragments (git add -A CHANGELOG.md ${FRAGMENTS}); the owner's go, merge, ship as usual;`,
     '  2. export the deployed commit to proofofstock/proof-of-stock;',
     `  3. node scripts/release.mjs --notes ${version} > notes.md && gh release create v${version} -R proofofstock/proof-of-stock --target main --title ${version} --notes-file notes.md`,
     '  4. the owner, on their own machine: scripts/mcp-registry-publish.sh',
@@ -193,7 +258,7 @@ export function run (argv, { root = ROOT, print = (s) => console.log(s), today =
     let files
     try { files = guardPlan(String(args[1] ?? ''), root) } catch (e) { print('refused: ' + e.message); return 2 }
     if (!args.includes('--dry-run')) for (const [p, t] of Object.entries(files)) fs.writeFileSync(path.join(root, p), t)
-    print(`${args.includes('--dry-run') ? '(dry run) would change' : 'changed'}: ${Object.keys(files).join(', ')}. Add a line to CHANGELOG.md; after the merge and export, step 6 of deployment/RELEASING.md publishes it.`)
+    print(`${args.includes('--dry-run') ? '(dry run) would change' : 'changed'}: ${Object.keys(files).join(', ')}. Add an entry in ${FRAGMENTS}/ (its README.md); after the merge and export, step 6 of deployment/RELEASING.md publishes it.`)
     return 0
   }
   if (args[0] === '--notes') {
@@ -206,8 +271,9 @@ export function run (argv, { root = ROOT, print = (s) => console.log(s), today =
   if (args.length !== 1) { print('usage: node scripts/release.mjs <x.y.z> --summary "one line" [--guard <x.y.z>] [--date YYYY-MM-DD] [--dry-run]'); return 2 }
   let files
   try { files = plan({ version: args[0], guard, date, summary, root }) } catch (e) { print('refused: ' + e.message); return 2 }
-  if (!dry) for (const [p, t] of Object.entries(files)) fs.writeFileSync(path.join(root, p), t)
-  print((dry ? '(dry run) would change: ' : 'changed: ') + Object.keys(files).join(', '))
+  if (!dry) for (const [p, t] of Object.entries(files)) { if (t === null) fs.rmSync(path.join(root, p)); else fs.writeFileSync(path.join(root, p), t) }
+  const gone = Object.keys(files).filter((p) => files[p] === null)
+  print((dry ? '(dry run) would change: ' : 'changed: ') + Object.keys(files).filter((p) => files[p] !== null).join(', ') + (gone.length ? `; ${dry ? 'would delete' : 'deleted'} ${gone.length} collected fragment(s) in ${FRAGMENTS}/` : ''))
   print(after({ version: args[0], guard, guardVersion: guard ?? guardCheck(root).version }))
   return 0
 }

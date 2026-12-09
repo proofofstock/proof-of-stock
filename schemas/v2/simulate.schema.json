@@ -24,7 +24,7 @@
         "issuer_factory": { "type": ["object", "null"] },
         "use_instead": { "type": ["string", "null"], "pattern": "^0x[0-9a-f]{40}$" },
         "list_proof": { "type": ["object", "null"] },
-        "reason": { "enum": ["impostor", "not_listed", "not_minted", "paused", "paused_unknown", "ticker_not_exact", "ticker_ambiguous", "transfers_paused"] },
+        "reason": { "enum": ["impostor", "not_listed", "not_minted", "paused", "paused_unknown", "ticker_not_exact", "ticker_ambiguous", "transfers_paused", "issuer_paused"] },
         "candidates": { "type": "array", "items": { "type": "object", "required": ["symbol", "address"], "properties": { "symbol": { "type": ["string", "null"] }, "address": { "type": "string" }, "match_quality": { "type": ["string", "null"] } } } },
         "paused": { "type": "array" }
       }
@@ -106,7 +106,7 @@
             "limit": { "type": "number", "minimum": 0, "maximum": 0.5 },
             "limit_source": { "enum": ["caller", "default"] },
             "within": { "type": ["boolean", "null"], "description": "|effective_premium| <= limit" },
-            "within_refused": { "enum": ["reference_age_unknown", "reference_held", "no_premium"] }
+            "within_refused": { "enum": ["reference_age_unknown", "reference_held", "no_premium", "sequencer_not_up"] }
           }
         }
       ]
@@ -239,7 +239,14 @@
           "type": ["object", "null"],
           "description": "Base only: the token's B20 transfer rules from the site's last reading (docs/b20-transfers-tz.md); null on Robinhood Chain. unknown never refuses",
           "required": ["state", "reason", "checked_at", "age_s", "block", "source"],
-          "properties": { "state": { "enum": ["open", "restricted", "paused", "unknown"] }, "reason": { "type": ["string", "null"] }, "checked_at": { "type": ["string", "null"] }, "age_s": { "type": ["integer", "null"] }, "block": { "type": ["integer", "null"] }, "source": { "type": ["string", "null"] }, "pause_chain": { "type": ["boolean", "null"] }, "pause_issuer_list": { "type": ["boolean", "null"] }, "pause_sources_agree": { "type": ["boolean", "null"], "description": "false when the chain and the issuer's list disagree on the pause; a swap meets the chain's" } }
+          "properties": { "state": { "enum": ["open", "restricted", "paused", "unknown"] }, "reason": { "type": ["string", "null"] }, "checked_at": { "type": ["string", "null"] }, "age_s": { "type": ["integer", "null"] }, "block": { "type": ["integer", "null"] }, "source": { "type": ["string", "null"] }, "pause_chain": { "type": ["boolean", "null"] }, "pause_issuer_list": { "type": ["boolean", "null"] }, "pause_sources_agree": { "type": ["boolean", "null"], "description": "false when the chain and the issuer's list disagree on the pause; a swap meets the chain's" }, "pause_features": { "type": ["object", "null"], "additionalProperties": false, "properties": { "TRANSFER": { "type": ["boolean", "null"] }, "MINT": { "type": ["boolean", "null"] }, "BURN": { "type": ["boolean", "null"] }, "SEIZE": { "type": ["boolean", "null"] } }, "description": "isPaused(feature) on chain for each B20 PausableFeature, from a current reading; null when not read, never false" }, "issuer_paused": { "type": ["boolean", "null"], "description": "true when MINT or BURN is paused on chain (refused: verdict.reason issuer_paused); null when one of them was not read" }, "pause_block": { "type": ["integer", "null"] } }
+        },
+        "sequencer": {
+          "type": ["object", "null"],
+          "description": "Base only: Chainlink's L2 sequencer uptime feed, from the site's last reading. Anything but up (down, grace: within grace_s of coming back up, unknown: not read) makes premium_check.within null (sequencer_not_up). null on Robinhood Chain",
+          "additionalProperties": false,
+          "required": ["state", "reason", "status_since", "grace_until", "grace_s", "block", "source"],
+          "properties": { "state": { "enum": ["up", "down", "grace", "unknown"] }, "reason": { "enum": [null, "not_read", "read_failed", "stale", "rpc_disagree", "single_source", "undecodable", "started_in_future"] }, "status_since": { "type": ["string", "null"] }, "grace_until": { "type": ["string", "null"] }, "grace_s": { "type": ["integer", "null"] }, "block": { "type": ["integer", "null"] }, "source": { "type": ["string", "null"] } }
         },
         "token_pause": {
           "type": ["object", "null"],
@@ -261,7 +268,7 @@
       ]
     },
     "quote_result": { "enum": ["ok", "no_route", "unknown"] },
-    "quote_reason": { "enum": ["aggregator_unavailable", "aggregator_busy", "quote_mismatch", "quote_empty", "quoter_mismatch", "venue_unconfirmed", "rpc_unavailable", "decimals_unavailable", "no_buy_quote", "timed_out", "venue_not_allowed_by_issuer", "wallet_not_allowed_by_issuer", "venue_unchecked", "venue_unsupported", "no_fit_quote"], "description": "venue_unconfirmed: the pair has pools only in a factory whose quoter is not confirmed; venue_unsupported: no Aerodrome pool, and the aggregator delivers from a Uniswap v4 pool; no_fit_quote: a quote was read but none is fit (see unfit_reason)" },
+    "quote_reason": { "enum": ["aggregator_unavailable", "aggregator_busy", "quote_mismatch", "quote_empty", "quoter_mismatch", "venue_unconfirmed", "rpc_unavailable", "decimals_unavailable", "no_buy_quote", "timed_out", "venue_not_allowed_by_issuer", "wallet_not_allowed_by_issuer", "venue_unchecked", "venue_unsupported", "no_fit_quote", "route_unverified"], "description": "venue_unconfirmed: the pair has pools only in a factory whose quoter is not confirmed; venue_unsupported: no Aerodrome pool, and the aggregator delivers from a Uniswap v4 pool; no_fit_quote: a quote was read but none is fit (see unfit_reason); route_unverified: the aggregator's route for this amount splits through other tokens and joins again, a shape that is not checked, so it is no quote (the route the aggregator gave for this amount, not an outage)" },
     "unfit_reason": { "enum": ["pool_thin", "sell_back_low", "diverges_from_aggregator", "diverges_from_aerodrome"], "description": "why a quote that was read is not the price (docs/simulate-buy-tz.md §3.4): pool_thin, more than fit_rule.max_pool_impact over its own pool mid; sell_back_low, its sell-back returns under fit_rule.min_sell_back_share of the input; diverges_from_*, more than fit_rule.max_divergence below the other fit line" },
     "fit": { "type": ["boolean", "null"], "description": "whether this line passed the guards of docs/simulate-buy-tz.md §3.4 (on Robinhood Chain the sell-back guard alone); null when it has no quote" },
     "fit_fields": {

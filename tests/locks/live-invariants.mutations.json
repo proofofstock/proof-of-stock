@@ -29,6 +29,36 @@
       "find": "f.push('deny_on_deep_listed_token:'",
       "replace": "v.push('deny_on_deep_listed_token:'",
       "expect": "FAIL a deny of a deep listed token is flagged"
+    },
+    {
+      "name": "a broken invariant never alerts",
+      "find": "out.push({ key: `invariants:${c}`, bad: broke.length > 0,",
+      "replace": "out.push({ key: `invariants:${c}`, bad: false,",
+      "expect": "FAIL a broken invariant is an alert"
+    },
+    {
+      "name": "a run that got no answers never alerts",
+      "find": "const blind = asked > 0 ? missed / asked > INVARIANTS_ERROR_SHARE : true",
+      "replace": "const blind = false",
+      "expect": "FAIL more than 20% of the tokens with no answer is an alert"
+    },
+    {
+      "name": "tokens not reached are not counted",
+      "find": "const asked = r.tokens + unreached, missed = (Number.isInteger(r.errors) ? r.errors : 0) + unreached",
+      "replace": "const asked = r.tokens, missed = (Number.isInteger(r.errors) ? r.errors : 0)",
+      "expect": "FAIL tokens not reached before the run's time ran out"
+    },
+    {
+      "name": "a symbol from the site is repeated as it is",
+      "find": "e.n++; if (e.examples.length < 5) e.examples.push(safeSymbol(r.symbol)) }",
+      "replace": "e.n++; if (e.examples.length < 5) e.examples.push(r.symbol) }",
+      "expect": "FAIL a symbol that is not a plain ticker is not repeated"
+    },
+    {
+      "name": "a blind run clears an earlier break",
+      "find": "if (broke.length || !blind) out.push({ key: `invariants:${c}`,",
+      "replace": "out.push({ key: `invariants:${c}`,",
+      "expect": "FAIL a run that checked too little clears no earlier break"
     }
   ]
 }

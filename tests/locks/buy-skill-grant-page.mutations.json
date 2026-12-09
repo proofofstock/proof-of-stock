@@ -1,0 +1,23 @@
+{
+  "_finding": "The grant page (06.12): the wallet is asked only for the limit the server named, to the agent, and nothing once the account changed.",
+  "target": "packages/buy-skill/buy-stock-token/scripts/grant.js",
+  "runner": [
+    "node",
+    "packages/buy-skill/buy-stock-token/scripts/page-browser.test.mjs"
+  ],
+  "timeoutMs": 180000,
+  "mutations": [
+    {
+      "name": "a changed account keeps Sign on",
+      "find": "  p.on('accountsChanged', (a) => { if (p === eth && from && lower(a && a[0]) !== lower(from)) { gen++; asked = null; $('sign').disabled = true; fail('The wallet account changed. Connect again.') } })\n",
+      "replace": "",
+      "expect": "FAIL another account after the limit was shown"
+    },
+    {
+      "name": "the picked wallet is ignored: window.ethereum is asked",
+      "find": "  chosen = w; eth = w.provider; from = null; asked = null; gen++\n",
+      "replace": "  chosen = w; eth = window.ethereum; from = null; asked = null; gen++\n",
+      "expect": "FAIL ...and the picked one signs the limit"
+    }
+  ]
+}

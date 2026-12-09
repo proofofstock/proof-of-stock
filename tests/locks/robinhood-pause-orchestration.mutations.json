@@ -32,8 +32,8 @@
     },
     {
       "name": "the pause reading is not in the answer",
-      "find": "transfers, tokenPause: tokenPaused, stable: C.stable, decimals: dec, links }",
-      "replace": "transfers, stable: C.stable, decimals: dec, links }",
+      "find": "transfers, tokenPause: tokenPaused, sequencer, stable: C.stable, decimals: dec, links }",
+      "replace": "transfers, sequencer, stable: C.stable, decimals: dec, links }",
       "expect": "FAIL ...and context.token_pause says paused() read false"
     }
   ]

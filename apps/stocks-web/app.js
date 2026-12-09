@@ -125,6 +125,17 @@
   }
   const line = (text, cls) => h('div', { class: 'line' + (cls ? ' ' + cls : '') }, text)
   const mark = (c) => h('span', { class: 'chainmark ' + c }, CHAIN_LABEL[c] || c)
+  // The share's own page (/token/NVDA): every issuer's version of it, readable without a script. The ticker is the
+  // issuer's symbol without its own suffix (Coinbase NVDAc, Ondo TSLAon), as apps/stocks-token-page.mjs tickerOf.
+  const TICKER = /^[A-Z0-9][A-Z0-9.-]{0,11}$/
+  function tickerOf (symbol, issuer) {
+    const sym = String(symbol || '')
+    const s = (issuer === 'coinbase' ? sym.replace(/c$/, '') : issuer === 'ondo' ? sym.replace(/on$/i, '') : sym).toUpperCase()
+    return TICKER.test(s) ? s : null
+  }
+  function tokenPageLink (t) {
+    return t ? h('div', { class: 'line faint' }, h('a', { href: 'token/' + encodeURIComponent(t) }, 'Every issuer version of ' + t + ', on one page'), ' · /token/' + t) : null
+  }
 
   // The mark, small, where a check happens (owner, 07.12): a beam passes over it while we ask, and the answer draws a
   // tick or a cross on its disc, in the answer's colour, before the band comes back. It is drawn from the hero's own
@@ -206,6 +217,7 @@
   function run (raw, typed = false) { // typed: written in the prompt; a button or a tab is counted as that control
     const input = String(raw || '').trim()
     if (!input) return
+    openTerminal() // the first command opens the short terminal, wherever it came from
     if (past[past.length - 1] !== input) past.push(input)
     hpos = past.length
     const cmd = input.toLowerCase()
@@ -389,6 +401,9 @@
           h('span', { class: 'nm' }, mark(m.chain), h('span', { class: 'nm-t' }, (m.name || '').replace(/\s+Robinhood Token$/i, ''), m.minted === false ? h('span', { class: 'faint' }, ' · not minted yet') : m.has_reference_price ? '' : h('span', { class: 'faint' }, ' · no issuer price'))),
           h('span', { class: 'addr' }, m.address))))))
       if (r.more) out.append(line(`${r.more} more. Narrow the search.`, 'faint'))
+      // An exact ticker that names one share on several lists: its page gathers them.
+      const shares = new Set(r.matches.map((m) => tickerOf(m.symbol, m.issuer)))
+      if (r.match === 'exact' && shares.size === 1) { const l = tokenPageLink([...shares][0]); if (l) out.append(l) }
     } catch (e) { act('search', (/^[A-Za-z]{2}[A-Za-z0-9]{9}\d$/.test(q) ? 'isin' : /\s|^.{7,}$/.test(q) ? 'name' : 'ticker') + ':error'); out.replaceChildren(line(e.message, 'err')) }
   }
 
@@ -400,6 +415,7 @@
     const from = c.source === 'backfilled' ? 'first seen by our collector ' : 'flagged '
     const text = c.status === 'listed_by_issuer' ? 'Before the issuer listed it, this contract was on our impostor list (' + from + seen + ', listed ' + String(c.closed_at).slice(0, 10) + ').'
       : c.status === 'closed' ? 'Was on our impostor list (' + from + seen + '), left it ' + String(c.closed_at).slice(0, 10) + '.'
+        : c.status === 'listed_now' || c.status === 'unchecked' ? String(c.withheld_note || '') + ' (' + from + seen + ')'
         : 'In our dated archive since ' + seen + (c.source === 'backfilled' ? ' (from collector history)' : '') + '.'
     return h('div', { class: 'line faint' }, text + ' ', h('a', { href: 'history' }, 'history'))
   }
@@ -655,8 +671,18 @@
   function render (p) {
     const where = mark(p.chain)
     if (!p.in_registry) {
+      // Another issuer's list on this chain was not read lately and may name this address: no verdict either way.
+      const unread = Array.isArray(p.co_registries_unavailable) && p.co_registries_unavailable.length ? p.co_registries_unavailable.map((x) => String(x).split(':')[0]) : null
+      if (unread) {
+        return h('div', { class: 'card is-warn' },
+          h('div', { class: 'cardhead' },
+            h('div', null, h('h2', null, 'Cannot tell'), h('div', { class: 'sub' }, where, copyAddress(p.address, false))),
+            verdict('warn', 'Not checked')),
+          h('div', { class: 'plain' }, "This contract is not on the main issuer's list for this chain, but the " + unread.join(' and ') + ' list here has not been read lately and may name it. No verdict either way; ask again later.'),
+          caseLine(p.case))
+      }
       const r = p.resembles
-      const strong = r && (r.kind === 'registry_symbol' || r.kind === 'issuer_name_suffix' || r.kind === 'registry_name')
+      const strong = r && (r.kind === 'registry_symbol' || r.kind === 'issuer_name_suffix' || r.kind === 'registry_name' || r.kind === 'name_and_symbol')
       const card = h('div', { class: 'card ' + (strong ? 'is-bad' : 'is-warn') },
         h('div', { class: 'cardhead' },
           h('div', null, h('h2', null, (p.identity.symbol || 'Unknown token') + (p.identity.name ? ' · ' + p.identity.name : '')), h('div', { class: 'sub' }, where, copyAddress(p.address, false))),
@@ -736,6 +762,7 @@
       swapBox(p),
       ...folds,
       embedFold(p),
+      tokenPageLink(tickerOf(i.symbol, i.name)),
       line('Listed says which contract is the issuer\'s, not that its price is fair or that it is safe to buy. Holder rights are set by the issuer\'s prospectus. This is not advice.', 'faint'))
   }
 
@@ -893,7 +920,7 @@
   let tapeKeys = ''
   const tapeKey = ({ c, r }) => c + ':' + r.address
   function tapeItem ({ c, r }) {
-    return h('button', { type: 'button', class: 'tape-item', 'data-key': tapeKey({ c, r }), onclick: () => { toTerminal(); passport(c, r.address, r.symbol) } },
+    return h('button', { type: 'button', class: 'tape-item', 'data-key': tapeKey({ c, r }), title: `${r.symbol} on ${c === 'base' ? 'Base' : 'Robinhood Chain'}: on-chain price vs the issuer's. Opens its passport.`, onclick: () => { toTerminal(); passport(c, r.address, r.symbol) } },
       h('b', null, r.symbol), h('span', { class: 'v ' + sign(r.premium) }, pct(r.premium)), h('span', { class: 'faint' }, ' ' + (c === 'base' ? 'base' : 'rh')))
   }
   async function tape () {
@@ -937,7 +964,52 @@
     const a2 = el.getAnimations ? el.getAnimations()[0] : null
     if (a2 && at) a2.currentTime = (at % 1) * dur * 1000
   }
-  function toTerminal () { $('#terminal').scrollIntoView({ block: 'start', behavior: REDUCED ? 'auto' : 'smooth' }) }
+  // Until it is used the terminal is short: its title bar, one line and the prompt (owner, 08.12). A focus, a press, a
+  // command or a chip opens it to its full height, once; it never closes again. Opening adds several hundred pixels
+  // under the prompt's old place, so with hold the page is scrolled by what the window grows, frame by frame, for as
+  // long as the window's top stays clear of the site bar: the prompt, or the chip under the window, stays under the
+  // pointer that opened it. The growth is drawn by the browser's own animation of the height; a reader who asked for
+  // less motion gets the open window at once.
+  const OPEN_MS = 260
+  let loading = false // true only while the page puts its own first focus on the prompt
+  function openTerminal (hold = false) {
+    const t = $('#terminal')
+    if (!t.classList.contains('idle')) return false
+    const from = t.getBoundingClientRect()
+    t.classList.remove('idle')
+    const grown = t.getBoundingClientRect().height - from.height
+    if (!(grown > 0)) return true
+    const clear = (parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0) + 8
+    const room = hold ? Math.max(0, Math.min(grown, from.top - clear)) : 0
+    const still = REDUCED || typeof t.animate !== 'function'
+    if (!still) t.animate([{ height: from.height + 'px', minHeight: '0px' }, { height: from.height + grown + 'px', minHeight: '0px' }], { duration: OPEN_MS, easing: 'ease' })
+    if (!room) return true
+    if (still) { window.scrollBy({ top: room, behavior: 'instant' }); return true }
+    const until = performance.now() + OPEN_MS + 80
+    let moved = 0
+    const follow = () => {
+      const late = performance.now() >= until
+      const want = late ? room : Math.min(room, t.getBoundingClientRect().height - from.height)
+      if (want > moved) { window.scrollBy({ top: want - moved, behavior: 'instant' }); moved = want }
+      if (!late) requestAnimationFrame(follow)
+    }
+    requestAnimationFrame(follow)
+    return true
+  }
+
+  // The terminal stands below "How it works" (owner, 08.12), so whatever runs a command from elsewhere on the page (the
+  // ticker, the board) first opens the terminal, brings it into view and puts the focus on it: a click must never look
+  // like nothing happened. Smooth, unless the reader asked for less motion; `jump` is for a page opened by a link to
+  // a passport, which starts at the terminal. `near` is for a control that stands at the terminal itself (the chips
+  // under it, its own keys): the window that just opened holds its place under the pointer, and an open one moves only
+  // as far as it takes to be seen whole. The focus goes to the window, not the prompt: on a phone a focused prompt
+  // opens the keyboard over the answer.
+  function toTerminal (jump = false, near = false) {
+    const t = $('#terminal')
+    const opened = openTerminal(near)
+    if (!(near && opened)) t.scrollIntoView({ block: near ? 'nearest' : 'start', behavior: REDUCED || jump ? 'auto' : 'smooth' })
+    t.focus({ preventScroll: true })
+  }
 
   // ---------- greeting ----------
   function typewrite (el, text, speed = 14) {
@@ -994,6 +1066,7 @@
   // included. A token's own symbol is its creator's text: it goes into a table cell as text (h() never parses HTML),
   // never into a sentence, a title or a label. No links out, no deployer: the board must not advertise a fake.
   const BOARD_STATUS = { opened: 'open', listed: 'later listed by the issuer: we were early or wrong', gone: 'closed', kind_changed: 'kind changed' }
+  const WITHHELD_STATUS = { listed_now: 'an issuer lists it now: we were early or wrong', lists_not_read: 'not checked now: an issuer list was not read' }
   const GONE_WHY = { imitated_left_list: 'closed: the stock it copied left the issuer\'s list', no_longer_matches: 'closed: no longer copies a listed stock', rule_narrowed: 'closed: our name rule was narrowed; the token did not change' }
   async function findingsBoard () {
     const rows = $('#board-rows'), counts = $('#board-counts'), empty = $('#board-empty')
@@ -1006,7 +1079,7 @@
     const per = Object.entries(r.chains || {}).filter(([c, v]) => v && !v.error && !(hideRh && c === 'robinhood'))
     if (!per.length) { counts.textContent = 'The case archive could not be read right now.'; return }
     const ev = per.flatMap(([c, v]) => (v.events || []).map((e) => ({ ...e, chain: c }))).sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, 24)
-    const open = per.map(([c, v]) => `${v.counts?.open ?? 0} on ${CHAIN_LABEL[c] || c}`).join(', ')
+    const open = per.map(([c, v]) => `${v.counts?.open === null ? 'not checked now' : v.counts?.open ?? 0} on ${CHAIN_LABEL[c] || c}`).join(', ')
     const week = per.reduce((n, [, v]) => n + (v.count || 0), 0)
     const missed = ev.filter((e) => e.event === 'listed').length
     counts.textContent = `Open cases: ${open}. This week: ${week} new event${week === 1 ? '' : 's'}${missed ? `, ${missed} later listed by the issuer` : ''}.`
@@ -1022,9 +1095,9 @@
         h('td', null, CHAIN_LABEL[e.chain] || e.chain),
         h('td', null, h('code', null, e.symbol || '?'), e.name ? h('span', { class: 'board-name' }, String(e.name).replace(/\s+/g, ' ').slice(0, 28)) : null),
         h('td', null, e.imitates_symbol || (e.kind === 'issuer_name_suffix' ? "the issuer's naming" : '?'),
-          h('span', { class: 'board-why' }, e.kind === 'registry_name' ? 'by name' : e.kind === 'ticker' ? 'by ticker' : e.kind === 'registry_symbol' ? 'by symbol' : e.kind === 'issuer_name_suffix' ? 'by naming' : '')),
+          h('span', { class: 'board-why' }, e.kind === 'registry_name' ? 'by name' : e.kind === 'ticker' ? 'by ticker' : e.kind === 'registry_symbol' ? 'by symbol' : e.kind === 'name_and_symbol' ? 'by name and symbol' : e.kind === 'issuer_name_suffix' ? 'by naming' : '')),
         h('td', null, age(Math.round((Date.now() - Date.parse(e.at)) / 1000)), since),
-        h('td', { class: e.event === 'listed' ? 'warn' : '' }, (e.event === 'gone' && GONE_WHY[e.gone_reason]) || BOARD_STATUS[e.event] || e.event))
+        h('td', { class: e.event === 'listed' || e.withheld === 'listed_now' ? 'warn' : '' }, WITHHELD_STATUS[e.withheld] || (e.event === 'gone' && GONE_WHY[e.gone_reason]) || BOARD_STATUS[e.event] || e.event))
       const open = () => { act('board', 'open'); toTerminal(); passport(e.chain, e.address, e.address) }
       tr.addEventListener('click', open)
       tr.addEventListener('keydown', (k) => { if (k.key === 'Enter') open() })
@@ -1088,6 +1161,7 @@
     if (CHAINS.includes(uc)) setChain(uc, false)
     else if (us) setChain(us[0], false)
     const fromLink = Boolean(ua || uq || us)
+    if (fromLink) toTerminal(true)
     boot(!fromLink).then(async () => {
       if (us && !ua) {
         // ?base=NVDAc: the exact symbol on that chain's registry, else an ordinary search for it.
@@ -1099,11 +1173,15 @@
       else if (ua) run(ua)
       else if (uq) run(uq)
     })
-    for (const b of document.querySelectorAll('[data-run]')) b.addEventListener('click', () => { toTerminal(); run(b.dataset.run) })
+    for (const b of document.querySelectorAll('[data-run]')) b.addEventListener('click', () => { toTerminal(false, Boolean(b.closest('.term-try, .term'))); run(b.dataset.run) })
     // The status bar's history key does what the up arrow does: the previous command, back in the prompt.
     for (const b of document.querySelectorAll('[data-hist]')) b.addEventListener('click', () => { if (past.length) { hpos = Math.max(0, hpos - 1); input.value = past[hpos] } input.focus() })
     // Window controls: red (and "clear screen") empties the feed, yellow is the normal size, green toggles the larger one.
     const term = $('#terminal'), grow = document.querySelector('[data-win="large"]')
+    // A focus inside the short terminal opens it, and so does a press (a browser that gives a clicked button no focus
+    // would otherwise resize or clear a window that is still short) and so does typing. The one focus that must not is
+    // the page's own, put on the prompt at load: nobody asked for the window yet, and it would move the page.
+    for (const ev of ['focusin', 'pointerdown', 'input']) term.addEventListener(ev, () => { if (!loading) openTerminal(true) })
     const sized = (large) => { term.classList.toggle('large', large); grow.setAttribute('aria-pressed', String(large)); if (large) toTerminal() }
     for (const b of document.querySelectorAll('[data-win]')) {
       b.addEventListener('click', () => {
@@ -1126,7 +1204,9 @@
     setInterval(() => { if (!document.hidden) findingsBoard() }, 5 * 60e3)
     examChip()
     setInterval(() => { if (!document.hidden) examChip() }, 30 * 60e3)
+    loading = true
     if (!('ontouchstart' in window)) input.focus({ preventScroll: true })
+    loading = false
   })
 })()
 
@@ -1143,9 +1223,14 @@
     const clamp = (v) => (v < -1 ? -1 : v > 1 ? 1 : v)
     const area = (el.closest && el.closest('.hero')) || el
     let x = 0, y = 0, aim = null, tilt = null, base = null, raf = 0, last = 0, onScreen = true, running = false
+    // Every write of --nx/--ny restyles and repaints the shield's filtered shadow. Following a pointer or a tilt needs
+    // every frame; the idle sway moves a fraction of a degree per frame, so it writes at most every SWAY_MS: a quarter
+    // of the work, and the eye sees the same slow turn (measured 08.12, site speed: the sway alone kept the page busy).
+    const SWAY_MS = 66
     const frame = (t) => {
       raf = 0
       if (!running) return
+      if (!aim && !tilt && last && t - last < SWAY_MS) { if (onScreen && !win.document.hidden) raf = win.requestAnimationFrame(frame); return }
       const dt = last ? Math.min(t - last, 64) : 16
       last = t
       // The sway: about nine seconds side to side, a slower nod, three degrees at most. A pointer or the device wins.

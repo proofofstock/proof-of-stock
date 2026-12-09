@@ -67,7 +67,7 @@ async function check () {
     // Rows are sorted by |premium| and capped at 12: if the last one is still wide, there may be more beyond it.
     const last = c.rows[c.rows.length - 1]
     if (last && Math.abs(last.premium) > THRESHOLD && c.priced > c.rows.length) {
-      console.warn(`${chain}: more than ${c.rows.length} tokens may be over the threshold; check them with stock_passport`)
+      console.warn(`${chain}: more than ${c.rows.length} tokens may be over the threshold; check them with get_stock_passport`)
     }
   }
 }
@@ -78,7 +78,7 @@ setInterval(() => check().catch((e) => console.warn(String(e))), POLL_MS)
 
 Replace `console.log` with whatever delivers your alerts.
 
-## Option B: watch a few tokens with `stock_passport`
+## Option B: watch a few tokens with `get_stock_passport`
 
 When you care about specific tokens, the passport gives the same facts with the reference age already measured now.
 
@@ -88,7 +88,7 @@ async function passport (chain, address) {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
-      params: { name: 'stock_passport', arguments: { chain, address } } }),
+      params: { name: 'get_stock_passport', arguments: { chain, address } } }),
   })
   const res = (await r.json()).result
   if (res.isError) throw new Error(res.content[0].text)

@@ -1,0 +1,23 @@
+{
+  "_finding": "The page-side check of a limit (06.12), shared by the grant page and the dashboard: the wallet is asked only for the limit the page shows, to the agent, for USDC on Base.",
+  "target": "packages/buy-skill/buy-stock-token/scripts/grant-sound.js",
+  "runner": [
+    "node",
+    "packages/buy-skill/buy-stock-token/scripts/page-browser.test.mjs"
+  ],
+  "timeoutMs": 180000,
+  "mutations": [
+    {
+      "name": "a permission to any spender is signed",
+      "find": " && lower(m.spender) === lower(info.spender) && ",
+      "replace": " && ",
+      "expect": "FAIL a permission to another spender"
+    },
+    {
+      "name": "an allowance of any size is sent",
+      "find": "      lower(t.data) === '0x095ea7b3' + word(info.spender) + cap.toString(16).padStart(64, '0')",
+      "replace": "      true",
+      "expect": "FAIL an allowance larger than shown"
+    }
+  ]
+}

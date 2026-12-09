@@ -26,7 +26,7 @@ export const KNOWN = Object.freeze({
   // The tool names the server offers, sorted. Kept as a list here because the canary runs with no npm install and the
   // server code pulls in packages; canary.test.mjs checks this list against the server code, so adding a tool fails the
   // PR instead of every canary run after the deploy.
-  tools: Object.freeze(['address_on_date', 'check_before_buy', 'compare_venues', 'data_freshness', 'find_stock_token', 'largest_gaps', 'list_stock_tokens', 'recent_impostors', 'recent_signals', 'simulate_buy', 'stock_passport', 'verify_anchor', 'verify_stock_tokens']),
+  tools: Object.freeze(['check_before_buy', 'compare_venues', 'find_stock_token', 'get_address_on_date', 'get_data_freshness', 'get_stock_passport', 'list_largest_gaps', 'list_recent_impostors', 'list_recent_signals', 'list_stock_tokens', 'simulate_buy', 'verify_anchor', 'verify_stock_tokens']),
 })
 const ISSUERS = Object.freeze({
   base: { url: 'https://api.coinbase.com/v1/tokenized-stocks?page_size=500', addresses: (b) => (Array.isArray(b?.tokens) && !b.next_page_token ? b.tokens.map((t) => t.contract_address) : null) },

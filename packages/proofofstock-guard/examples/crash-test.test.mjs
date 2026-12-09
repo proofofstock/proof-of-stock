@@ -4,6 +4,7 @@
 // answer that could not be read must never be scored, and nothing in the file may sign, send or hold a key.
 //
 // Run: node packages/proofofstock-guard/examples/crash-test.test.mjs
+import { withBaseRpc } from './fake-base-rpc.mjs'
 import fs from 'node:fs'
 import { crashTest, starsFor, RESOLVERS, STAR_TEXT, maxxagentTable, MAXXAGENT_COMMIT, afterHoursTable, zeusTable, AFTER_HOURS_COMMIT, BLAZE_API_COMMIT, ZEUS_BUNDLE, STOCKINGS, IS_LISTED } from './crash-test.mjs'
 
@@ -60,7 +61,7 @@ function world (over = {}) {
     if (u.host === 'tokens.uniswap.org') return w.uni()
     if (u.host === 'api.paraswap.io') return w.velora()
     // The guard reads Coinbase's own list itself (0.3.0): the issuer-listed contract is on it.
-    if (u.host === 'api.coinbase.com') return res(200, { tokens: [{ contract_address: REAL }] })
+    if (u.host === 'api.coinbase.com') return res(200, { tokens: [{ contract_address: REAL, symbol: 'CRCLc' }] })
     if (u.host === 'raw.githubusercontent.com') return u.pathname.startsWith('/Makabeez/after-hours/') ? w.ah(u.pathname) : w.maxx(u.pathname)
     if (u.host === 'app.zeustrade.io') return w.zeus()
     if (u.host === 'mainnet.base.org') {
@@ -72,7 +73,8 @@ function world (over = {}) {
     }
     return res(599, {})
   }
-  return { fetchImpl, calls }
+  // The guard reads Base itself (0.5.0): a node that says not paused, sequencer up.
+  return { fetchImpl: withBaseRpc(fetchImpl), calls }
 }
 const row = (r, id) => r.rows.find((x) => x.id === id)
 const tryOf = (r, id, q) => row(r, id).tries.find((t) => t.query === q)

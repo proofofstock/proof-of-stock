@@ -6,7 +6,11 @@
 // existing base, a well-formed unknown id is an empty set of its kind (so an unknown "blocklist" says true for everyone).
 // Every inner call is recorded with the batch it came in, so a test can see what was asked, in what order, how often.
 import { decodeAggregate3Calldata, encodeAggregate3Result, MULTICALL3 } from '../../scripts/stocks/onchain-pools.mjs'
-import { POLICY_REGISTRY, SCOPES, SEL } from '../../evm/core/stocks/b20.mjs'
+import { POLICY_REGISTRY, SCOPES, SEL, PAUSE_FEATURES } from '../../evm/core/stocks/b20.mjs'
+import { SEL_FEED, SEQUENCER_FEED, ORACLE_FEEDS } from '../../evm/core/stocks/chainlink.mjs'
+
+/** An ABI string return. */
+const abiString = (t) => { const hex = Buffer.from(t, 'utf8').toString('hex'); return '0x' + w(32) + w(t.length) + hex.padEnd(Math.ceil(hex.length / 64) * 64 || 0, '0') }
 
 const INV = 1n << 63n
 const strip = (h) => String(h || '').replace(/^0x/, '').toLowerCase()
@@ -15,12 +19,17 @@ const scopeOf = Object.fromEntries(Object.entries(SCOPES).map(([k, v]) => [strip
 
 /**
  * @param {object} o
- * @param {object} o.tokens  address -> { policies: { sender, receiver, executor } (decimal strings), paused }
+ * @param {object} o.tokens  address -> { policies: { sender, receiver, executor } (decimal strings), paused, features?: { MINT, BURN, SEIZE } }
+ * @param {object} [o.oracles] { feeds: proxy -> { answer, updatedAt, roundId?, answeredInRound?, description?, decimals? },
+ *   sequencer: { answer, startedAt } | null }. A feed not named fails its calls. The sequencer is up since 2020 unless set;
+ *   `sequencer: null` fails its call.
  * @param {object} o.kinds   id -> { type: allow|block|union|intersect, members?, children? }; 'unknown:<id>': what an
  *                           unknown id answers (true for an empty blocklist)
  */
-export function createB20Chain ({ tokens = {}, kinds = {} } = {}) {
-  const st = { tokens, kinds, calls: [], batch: 0, failIds: new Set(), failAuth: new Set(), garbage: false }
+export function createB20Chain ({ tokens = {}, kinds = {}, oracles = {} } = {}) {
+  const st = { tokens, kinds, calls: [], batch: 0, failIds: new Set(), failAuth: new Set(), garbage: false,
+    oracles: { feeds: oracles.feeds || {}, sequencer: oracles.sequencer === undefined ? { answer: 0, startedAt: 1_600_000_000 } : oracles.sequencer } }
+  const round = (o) => '0x' + w(o.roundId ?? 1) + w(o.answer) + w(o.startedAt ?? o.updatedAt ?? 0) + w(o.updatedAt ?? o.startedAt ?? 0) + w(o.answeredInRound ?? o.roundId ?? 1)
   const base = (id) => BigInt(id) & ~INV
   const known = (id) => st.kinds[String(base(id))] != null
   const answer = (id, a) => {
@@ -45,7 +54,29 @@ export function createB20Chain ({ tokens = {}, kinds = {} } = {}) {
       if (st.failPolicyId && st.failPolicyId.token === to && st.failPolicyId.scope === scope) return { success: false, data: '0x' }
       return { success: true, data: '0x' + w(tok.policies[scope] ?? 0) }
     }
-    if (tok && f === SEL.isPaused) { st.calls.push({ batch: st.batch, kind: 'isPaused', token: to, feature: Number(BigInt('0x' + d.slice(8, 72))) }); return { success: true, data: '0x' + w(tok.paused ? 1 : 0) } }
+    if (tok && f === SEL.isPaused) {
+      const feature = Number(BigInt('0x' + d.slice(8, 72)))
+      st.calls.push({ batch: st.batch, kind: 'isPaused', token: to, feature })
+      // The enum has four members: anything past SEIZE reverts, as on Base.
+      if (feature >= PAUSE_FEATURES.length) return { success: false, data: '0x' }
+      const v = feature === 0 ? tok.paused : tok.features?.[PAUSE_FEATURES[feature]]
+      if (v === 'fail') return { success: false, data: '0x' }
+      return { success: true, data: '0x' + w(v ? 1 : 0) }
+    }
+    if (to === SEQUENCER_FEED.proxy && f === SEL_FEED.latestRoundData) {
+      st.calls.push({ batch: st.batch, kind: 'sequencer' })
+      const q = st.oracles.sequencer
+      return q ? { success: true, data: round({ answer: q.answer, startedAt: q.startedAt, updatedAt: q.updatedAt ?? q.startedAt, roundId: q.roundId ?? 1 }) } : { success: false, data: '0x' }
+    }
+    const feedRow = ORACLE_FEEDS.find((x) => x.proxy === to)
+    if (feedRow) {
+      const o = st.oracles.feeds[to]
+      st.calls.push({ batch: st.batch, kind: 'feed', proxy: to, fn: f })
+      if (!o) return { success: false, data: '0x' }
+      if (f === SEL_FEED.description) return { success: true, data: abiString(o.description ?? feedRow.description) }
+      if (f === SEL_FEED.decimals) return { success: true, data: '0x' + w(o.decimals ?? feedRow.decimals) }
+      if (f === SEL_FEED.latestRoundData) return { success: true, data: round(o) }
+    }
     if (to === POLICY_REGISTRY && f === SEL.policyExists) {
       const id = BigInt('0x' + d.slice(8, 72)).toString()
       st.calls.push({ batch: st.batch, kind: 'policyExists', id })

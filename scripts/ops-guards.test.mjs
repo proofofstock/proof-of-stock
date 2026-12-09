@@ -59,7 +59,7 @@ console.log('deploy.sh and a short sha shared by two commits')
       fs.writeFileSync(path.join(base, 'releases', 'abc1234', '.release-sha'), built + '\n')
       fs.mkdirSync(path.join(base, 'incoming'), { recursive: true })
       const sep = process.platform === 'win32' ? ';' : ':'
-      return spawnSync('sh', [path.join(ROOT, 'scripts', 'deploy.sh').split(path.sep).join('/'), full, path.join(base, 'incoming').split(path.sep).join('/'), A], {
+      return spawnSync('sh', [path.join(ROOT, 'scripts', 'deploy.sh').split(path.sep).join('/'), full, path.join(base, 'incoming').split(path.sep).join('/'), A, 'e'.repeat(64)], { // the archive hash ship.sh passes: these runs never reach the archive
         encoding: 'utf8', env: { ...process.env, STP_BASE: base.split(path.sep).join('/'), PATH: bin + sep + process.env.PATH, HEALTH_WAIT_S: '1' },
       })
     }

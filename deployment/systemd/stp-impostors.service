@@ -14,7 +14,9 @@ WorkingDirectory=/opt/stp/current
 # Never on an empty archive: history/ is append-only, and a run on an uncopied one would start a second chain beside the
 # real one (deployment/CUTOVER.md step 3). A failure here alerts through OnFailure. "$c" is a literal "$c" for the shell.
 ExecStartPre=/bin/sh -c 'for c in base robinhood; do ls /var/lib/pos/$$c/stock-peg/history/*.jsonl >/dev/null 2>&1 || { echo "ALARM /var/lib/pos/$$c/stock-peg/history has no archive: copy it first (deployment/CUTOVER.md)"; exit 1; }; done'
-ExecStart=/bin/sh -c 'rc=0; /usr/bin/node --max-old-space-size=2048 scripts/stocks/impostor-list.mjs --chain=base --root=/var/lib/pos/base --token-dataset=/var/lib/stp/base || rc=1; /usr/bin/node --max-old-space-size=2048 scripts/stocks/impostor-list.mjs --chain=robinhood --root=/var/lib/pos/robinhood --token-dataset=/var/lib/stp/robinhood || rc=1; exit $$rc'
+# After each chain's list, who bought its look-alikes (scripts/stocks/impostor-buyers.mjs): reads the list just written,
+# a few minutes at most (its RUN_BUDGET), and fails the unit only when no node has answered it for hours.
+ExecStart=/bin/sh -c 'rc=0; /usr/bin/node --max-old-space-size=2048 scripts/stocks/impostor-list.mjs --chain=base --root=/var/lib/pos/base --token-dataset=/var/lib/stp/base || rc=1; /usr/bin/node scripts/stocks/impostor-buyers.mjs --chain=base --root=/var/lib/pos/base --state-dir=/var/lib/stp-impostor-buyers/base || rc=1; /usr/bin/node --max-old-space-size=2048 scripts/stocks/impostor-list.mjs --chain=robinhood --root=/var/lib/pos/robinhood --token-dataset=/var/lib/stp/robinhood || rc=1; /usr/bin/node scripts/stocks/impostor-buyers.mjs --chain=robinhood --root=/var/lib/pos/robinhood --state-dir=/var/lib/stp-impostor-buyers/robinhood || rc=1; exit $$rc'
 Nice=19
 IOSchedulingClass=idle
 MemoryAccounting=true
@@ -26,15 +28,24 @@ NoNewPrivileges=true
 # project (root 0700 under /root for Base, the collector's user 0750 for Robinhood), which POS must not re-own or re-permission, so pos
 # holds one capability, only here: to READ past file permissions. It cannot write past them: the token dataset, like the
 # rest of the file system, is read-only (ProtectSystem=strict), and it writes only each chain's stock-peg/ under
-# /var/lib/pos (the impostor and names files, the case archive).
+# /var/lib/pos (the impostor and names files, the case archive, who bought the look-alikes), and the buyers' private
+# state outside it.
 CapabilityBoundingSet=CAP_DAC_READ_SEARCH
 AmbientCapabilities=CAP_DAC_READ_SEARCH
 ProtectSystem=strict
 StateDirectory=pos/base/stock-peg pos/robinhood/stock-peg
 StateDirectoryMode=0755
+# Who bought the look-alikes keeps its salt, the hashed buyers and the private purchase ledger (the buyers' addresses,
+# owner 09.12) here, NOT under /var/lib/pos, which the site reads:
+# stp-web runs as pos too, so only InaccessiblePaths there keeps them from a process taken over (pre-merge audit, 08.12).
+# systemd sets this one to the unit's StateDirectoryMode, 0755: that mode is the unit's for every StateDirectory, and
+# the stock-peg/ directories need it (pos-backup reads them as its own user). The collector makes each chain's directory
+# under it 0700 itself, and the state file and the ledger in it 0600 (post-deploy audit, 08.12: docs/legal.md says the same).
+StateDirectory=stp-impostor-buyers
 # The owner's secrets do not exist for it (systemd itself reads EnvironmentFile= before this applies); with its capability it could
 # otherwise read any root-only file, so the password files go too.
-InaccessiblePaths=-/etc/pos -/etc/stp -/etc/shadow -/etc/gshadow
+# The capability reads past file modes, so the host's TLS and SSH keys are hidden too (outside audit, 08.12).
+InaccessiblePaths=-/etc/pos -/etc/stp -/etc/shadow -/etc/gshadow -/etc/letsencrypt -/etc/ssh
 ProtectHome=read-only
 PrivateTmp=true
 PrivateDevices=true

@@ -19,6 +19,7 @@
     "kind": { "type": "string", "minLength": 1 },
     "previous_kind": { "type": "string" },
     "gone_reason": { "enum": ["imitated_left_list", "no_longer_matches", "rule_narrowed"] },
+    "listed_by": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,31}$", "description": "on a listed event: the co-issuer whose own list names the address (evm/core/stocks/issuers.mjs CO_ISSUERS); absent when the chain's primary issuer listed it" },
     "ticker": { "type": ["string", "null"] },
     "registry_symbol": { "type": ["string", "null"] },
     "registry_address": { "type": ["string", "null"], "pattern": "^0x[0-9a-f]{40}$" },

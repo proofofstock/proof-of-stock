@@ -53,14 +53,24 @@ function rowOf (chain, r, { now, session, lookalikes }) {
   const link = `./?${encodeURIComponent(chain)}=${encodeURIComponent(r.symbol)}`
   return `<tr data-gap="${Math.abs(r.premium)}" data-depth="${Number.isFinite(r.liquidity_usd) ? r.liquidity_usd : 0}" data-ticker="${esc(r.symbol)}" data-time="${Number.isFinite(seen) ? seen : 0}">
   <td class="nw-tok"><a href="${esc(link)}"><b>${esc(r.symbol)}</b></a><span class="nw-addr" title="${esc(address)}">${esc(address.slice(0, 6) + '…' + address.slice(-4))}</span><span class="nw-tag ok">Issuer-listed</span></td>
-  <td class="n nw-gap">${esc(pct(r.premium))}</td>
-  <td class="n">${esc(usd(r.reference_price_usd))}<span class="nw-sub">${held ? 'held, ' : ''}${esc(ago(refAge))}</span></td>
-  <td class="n">${esc(usd(r.dex_price_usd))}</td>
-  <td class="n">${esc(depth(r.liquidity_usd))}</td>
-  <td class="nw-time" data-at="${Number.isFinite(seen) ? seen : ''}">${esc(ago(Number.isFinite(seen) ? (now - seen) / 1000 : null))}</td>
-  <td class="nw-open">${openCell(chain, address)}</td>
-  <td class="nw-look">${lookalikes == null ? '<span class="nw-tag">list not loaded</span>' : n ? `<a href="${esc(link)}" class="nw-tag warn">${n} look-alike${n === 1 ? '' : 's'}</a>` : '<span class="nw-tag">none flagged</span>'}</td>
+  <td class="n nw-gap" data-label="Chain vs issuer">${esc(pct(r.premium))}</td>
+  <td class="n nw-px" data-label="On-chain price"><span class="nw-on">${esc(usd(r.dex_price_usd))}</span><span class="nw-sub">read <span class="nw-time" data-at="${Number.isFinite(seen) ? seen : ''}">${esc(ago(Number.isFinite(seen) ? (now - seen) / 1000 : null))}</span></span><span class="nw-sub nw-ref">issuer ${esc(usd(r.reference_price_usd))} · ${held ? 'held, ' : ''}${esc(ago(refAge))}</span></td>
+  <td class="n" data-label="Pool depth">${esc(depth(r.liquidity_usd))}</td>
+  <td class="nw-open" data-label="Open in">${openCell(chain, address)}</td>
+  <td class="nw-look" data-label="Look-alikes">${lookCell(lookalikes, n, link)}</td>
 </tr>`
+}
+
+/**
+ * The "Look-alikes" cell: a count badge, with its words in the title and for a screen reader. A list that is not
+ * loaded is "n/a" and says so, never a zero.
+ */
+function lookCell (lookalikes, n, link) {
+  if (lookalikes == null) return '<span class="nw-tag nw-n" title="Look-alike list not loaded">n/a</span>'
+  const words = n ? `${n} look-alike${n === 1 ? '' : 's'} flagged` : 'No look-alikes flagged'
+  return n
+    ? `<a href="${esc(link)}" class="nw-tag nw-n warn" title="${words}; opens the passport" aria-label="${words}">${n}</a>`
+    : `<span class="nw-tag nw-n" title="${words}" aria-label="${words}">0</span>`
 }
 
 /**
@@ -71,7 +81,7 @@ function rowOf (chain, r, { now, session, lookalikes }) {
  */
 function openCell (chain, address) {
   const links = walletLinks({ chain, address, listed: true })
-  if (links.length) return links.map((l) => `<a class="nw-out" href="${esc(l.href)}" target="_blank" rel="noopener noreferrer">${esc(l.venue)}</a>`).join(' ')
+  if (links.length) return links.map((l) => `<a class="nw-out" href="${esc(l.href)}" target="_blank" rel="noopener noreferrer">${esc(l.venue)}</a>`).join('')
   if (chain !== 'robinhood') return ''
   return `<button type="button" class="nw-copy" data-copy="${esc(address)}" aria-label="Copy the issuer's address ${esc(address)}">Copy address</button>`
 }
@@ -103,8 +113,8 @@ export function nowPage ({ chains, market, impostors = {}, sources = {}, dexSour
     const rows = (o && Array.isArray(o.rows) ? o.rows : []).filter((r) => r && Number.isFinite(r.premium) && ADDRESS.test(String(r.address).toLowerCase()))
     const notShown = o ? (o.unpriced || 0) + (o.stale || 0) : 0
     const body = rows.length
-      ? `<div class="nw-wrap"><table class="nw-table" data-sortable>
-  <thead><tr><th scope="col"><button type="button" data-sort="ticker">Token</button></th><th scope="col" class="n" aria-sort="descending"><button type="button" data-sort="gap">Chain vs issuer</button></th><th scope="col" class="n">Issuer price</th><th scope="col" class="n">On-chain price</th><th scope="col" class="n"><button type="button" data-sort="depth">Pool depth</button></th><th scope="col"><button type="button" data-sort="time">Read</button></th><th scope="col">Open in</th><th scope="col">Look-alikes</th></tr></thead>
+      ? `<div class="nw-wrap"><table class="nw-table nw-now" data-sortable>
+  <thead><tr><th scope="col"><button type="button" data-sort="ticker">Token</button></th><th scope="col" class="n" aria-sort="descending"><button type="button" data-sort="gap">Chain vs issuer</button></th><th scope="col" class="n"><span class="nw-th-t">On-chain price</span><span class="nw-sub"><span class="nw-th-t">issuer price under it · </span><button type="button" data-sort="time" title="Sort by when the on-chain price was read">Read</button></span></th><th scope="col" class="n"><button type="button" data-sort="depth">Pool depth</button></th><th scope="col" class="nw-nosort">Open in</th><th scope="col" class="nw-nosort" title="Contracts we flagged for copying this token's symbol or name">Look-alikes</th></tr></thead>
   <tbody>
 ${rows.map((r) => rowOf(chain, r, { now, session, lookalikes })).join('\n')}
   </tbody>

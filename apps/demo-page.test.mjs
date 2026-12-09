@@ -90,14 +90,14 @@ console.log('the script: the examples themselves, text only, no wallet')
   // gives the highest price to accept there, in plain words and in the trader's view.
   // Owner, 30.11: the demo shows simulate_buy. The quote is Proof of Stock's answer, named by its source, never a price
   // the page or the example worked out from an aggregator on its own.
-  check('the quote is simulate_buy\'s, named by its source, and the swap is capped at the issuer\'s price + 3%', /Proof of Stock's simulated buy, quoted from \$\{sourceName\(e\.source\)\}/.test(js) && /\['Quote source', sourceName\(/.test(js) && /\['Asked', 'Proof of Stock · simulate_buy'\]/.test(js) && /at most \$\{usd\(e\.maxPrice\)\} per/.test(js) && /\['Price cap', /.test(js) && /maxPrice = ref \* \(1 \+ maxPremium\)/.test(buy) && /`\$\{endpoint\}\/api\/simulate`/.test(buy) && !/routeSummary|amountOut|aggregator-api/.test(js))
+  check('the quote is simulate_buy\'s, named by its source, and the swap is capped at the issuer\'s price + 3%', /Proof of Stock's simulated buy, quoted from \$\{sourceName\(e\.source\)\}/.test(js) && /\['Quote source', sourceName\(/.test(js) && /\['Asked', 'Proof of Stock · simulate_buy'\]/.test(js) && /at most \$\{usd\(e\.maxPrice\)\} per/.test(js) && /\['Price cap', /.test(js) && /capRef = nav != null \? Math\.min\(ref, nav\) : ref/.test(buy) && /maxPrice = capRef \* \(1 \+ maxPremium\)/.test(buy) && /`\$\{endpoint\}\/api\/simulate`/.test(buy) && !/routeSummary|amountOut|aggregator-api/.test(js))
   // simulate_buy dry-runs a swap only for a wallet, and the page has none: it asks for the example address the route's own
   // docs use, never one made up, and says in every view that it is an example (task, 30.11: "do not make one up").
   {
     const docsWallet = (read('../docs/reference/http-api.md').match(/-X POST https:\/\/proofofstock\.com\/api\/simulate[\s\S]{0,200}?"wallet": "(0x[0-9a-fA-F]{40})"/) || [])[1]
     check('the dry run is for the example address of /api/simulate\'s own docs, handed to the example as such', Boolean(docsWallet) && js.includes(`const EXAMPLE_WALLET = '${docsWallet}'`) && /dryRunWallet: EXAMPLE_WALLET,/.test(js) && /dryRunWallet, maxPremium/.test(search))
     check('...said to be an example, nobody\'s wallet, in plain words and in the trader\'s view', /an example address \(\$\{short\(e\.wallet\)\}, from Proof of Stock's docs; nobody's wallet\)/.test(js) && /`\$\{short\(e\.wallet\)\}: example from the docs`/.test(js) && /dry run is for an example address from Proof of Stock\\'s docs/.test(read('./stocks-demo-page.mjs')))
-    check('...and a reader\'s own address, typed in the Developer view, takes its place', /dryWallet: from \|\| EXAMPLE_WALLET/.test(js) && /const wallet = from \|\| dryRunWallet \|\| null/.test(buy))
+    check('...and a reader\'s own address, typed in the Developer view, takes its place', /dryWallet: from \|\| EXAMPLE_WALLET/.test(js) && /const wallet = onBehalfOf \|\| from \|\| dryRunWallet \|\| null/.test(buy))
   }
   check('a dry run or a quote that cannot tell is drawn with its reason, not as a success', /unknown: \$\{why\(e\.reason\)\}\. Not a pass\./.test(js) && /could not quote \$\{usd\(e\.usd\)\} of it right now: \$\{why\(e\.reason \|\| e\.result\)\}/.test(js) && /e\.result === 'would_succeed' \? 'ok' : e\.result === 'would_revert' \? 'bad' : 'warn'/.test(js) && /build_unverified: /.test(js))
   // Outside review, 30.11: a dry run that cannot confirm the swap ends the buy as unverified (exit 4), not as a pass.
@@ -142,7 +142,7 @@ try {
   }
   const other = await fetch(new URL('guard/000000000000/examples/agent-buy.mjs', origin + '/stocks/demo').href)
   check('another version of the guard is not served: an old page cannot run an old file', other.status === 404)
-  check('the examples import the guard by the path the server serves it at', /^import \{ createGuard, DEFAULT_ENDPOINT \} from '\.\.\/index\.mjs'$/m.test(buy) && /^import \{ createGuard, DEFAULT_ENDPOINT, MAX_BATCH \} from '\.\.\/index\.mjs'$/m.test(search))
+  check('the examples import the guard by the path the server serves it at', /^import \{ createGuard, DEFAULT_ENDPOINT, readIssuerList, ISSUER_OF, SYMBOL \} from '\.\.\/index\.mjs'$/m.test(buy) && /^import \{ createGuard, DEFAULT_ENDPOINT, MAX_BATCH \} from '\.\.\/index\.mjs'$/m.test(search))
 } finally {
   await app.stop()
   fs.rmSync(root, { recursive: true, force: true })

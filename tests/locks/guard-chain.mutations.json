@@ -1,0 +1,136 @@
+{
+  "_finding": "Since 0.5.0 the guard reads Base itself before it allows a listed token: the token's isPaused(feature) for TRANSFER, MINT, BURN and SEIZE, and Chainlink's L2 sequencer uptime feed, at the latest block. A pause of TRANSFER, MINT or BURN read true is `paused` whatever failOpen says; a pause not read, a sequencer down or within its grace hour, a stale head or a node that is not Base is `unknown`, never fine. Owner, 08.12. Pre-merge audit 09.12: a sequencer not known to be up (down, grace, unread, a stale head, an RPC that could not be read) is refused whatever failOpen says; the sequencer round must be complete; a chain id is repeated only as hex; every answer is capped.",
+  "target": "packages/proofofstock-guard/index.mjs",
+  "runner": [
+    "node",
+    "packages/proofofstock-guard/index.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "failOpen lets a paused token through",
+      "find": "if (pausedNow.length) return { ...d, allow: false, decision: 'paused'",
+      "replace": "if (pausedNow.length) return { ...d, allow: failOpen, decision: 'paused'",
+      "expect": "FAIL isPaused(MINT) true: \"paused\", refused, and failOpen does not let it through"
+    },
+    {
+      "name": "MINT is not a pause that refuses",
+      "find": "export const PAUSE_REFUSES = Object.freeze(['TRANSFER', 'MINT', 'BURN'])",
+      "replace": "export const PAUSE_REFUSES = Object.freeze(['TRANSFER', 'BURN'])",
+      "expect": "FAIL isPaused(MINT) true: \"paused\", refused, and failOpen does not let it through"
+    },
+    {
+      "name": "a pause not read is taken as not paused",
+      "find": "if (PAUSE_REFUSES.some((f) => c.paused[f] !== false)) return unknown(",
+      "replace": "if (PAUSE_REFUSES.some((f) => c.paused[f] === 'x')) return unknown(",
+      "expect": "FAIL isPaused(MINT) reverted: unknown, never \"not paused\"; failOpen decides"
+    },
+    {
+      "name": "any non-zero word reads as paused or not",
+      "find": "(BigInt(v) === 0n || BigInt(v) === 1n) ? BigInt(v) === 1n : null",
+      "replace": "true ? BigInt(v) === 1n : null",
+      "expect": "FAIL isPaused(MINT) answered neither 0 nor 1: unknown, never \"not paused\"; failOpen decides"
+    },
+    {
+      "name": "a sequencer that is down passes",
+      "find": "if (c.sequencer.state === 'down') return noPrice(",
+      "replace": "if (c.sequencer.state === 'x') return noPrice(",
+      "expect": "FAIL the sequencer down: unknown with that reason, and failOpen does not let it through (no price is not an outage)"
+    },
+    {
+      "name": "no grace hour",
+      "find": "time - Number(started) < SEQUENCER_GRACE_S ? 'grace' : 'up'",
+      "replace": "'up'",
+      "expect": "FAIL the sequencer back up less than an hour ago: unknown, prices may still be catching up"
+    },
+    {
+      "name": "an unknown sequencer state passes",
+      "find": "if (c.sequencer.state !== 'up') return noPrice(",
+      "replace": "if (c.sequencer.state === 'x') return noPrice(",
+      "expect": "FAIL the sequencer feed reverted: unknown, never \"up\""
+    },
+    {
+      "name": "a sequencer that started in the future is believed",
+      "find": "started > 0n && started <= BigInt(time + HEAD_STALE_S)",
+      "replace": "started > 0n",
+      "expect": "FAIL the sequencer feed said it started in the future: unknown, never \"up\""
+    },
+    {
+      "name": "a stale head passes",
+      "find": "if (c.head_age_s > HEAD_STALE_S) return noPrice(",
+      "replace": "if (false) return unknown(",
+      "expect": "FAIL a latest block ten minutes old: unknown, the chain or the RPC has stopped"
+    },
+    {
+      "name": "any chain id is Base",
+      "find": "if (rs[0].toLowerCase() !== '0x2105') return",
+      "replace": "if (false) return",
+      "expect": "FAIL an RPC that is not Base (chain id): unknown"
+    },
+    {
+      "name": "beforeBuyMany is not held to the chain",
+      "find": "out[okIdx[k]] = await withChain(",
+      "replace": "out[okIdx[k]] = await ((d) => d)(",
+      "expect": "FAIL beforeBuyMany holds every allowed decision to the chain too"
+    },
+    {
+      "name": "a revert on one call hides a pause read on another",
+      "find": "return x.error || x.result == null ? null : x.result",
+      "replace": "if (x.error) throw new Error('the RPC refused a call'); return x.result",
+      "expect": "FAIL a pause read true is told before a pause not read, and failOpen still refuses it"
+    },
+    {
+      "name": "a head ahead of the clock passes",
+      "find": "if (c.head_age_s < -HEAD_STALE_S) return noPrice(",
+      "replace": "if (false) return unknown(",
+      "expect": "FAIL a latest block ten minutes ahead of this clock: unknown, the RPC or the clock is wrong"
+    },
+    {
+      "name": "a stopped head still says the sequencer is up",
+      "find": "const headCurrent = Math.abs(headAge) <= HEAD_STALE_S",
+      "replace": "const headCurrent = true",
+      "expect": "FAIL ...and what it read there says the sequencer unknown, never up (a stopped head says nothing about now)"
+    },
+    {
+      "name": "an unconfirmed token is called listed",
+      "find": "${d.decision === 'listed' ? ' is listed, but the issuer has' : ' (not confirmed as listed) reports'}",
+      "replace": " is listed, but the issuer has",
+      "expect": "FAIL failOpen over a registry outage: a token paused on chain is still refused, and never called listed"
+    },
+    {
+      "name": "failOpen lets a sequencer that is not up through",
+      "find": "const noPrice = (why) => ({ ...d, allow: false,",
+      "replace": "const noPrice = (why) => ({ ...d, allow: failOpen,",
+      "expect": "FAIL the sequencer down: unknown with that reason, and failOpen does not let it through (no price is not an outage)"
+    },
+    {
+      "name": "a chain that could not be read is an outage failOpen decides",
+      "find": "if (c.error) return noPrice(",
+      "replace": "if (c.error) return unknown(",
+      "expect": "FAIL an RPC that does not answer: unknown, failOpen does not let it through (the sequencer is not known to be up), and no URL is in the reason"
+    },
+    {
+      "name": "an incomplete sequencer round is a status",
+      "find": "headCurrent && words && complete &&",
+      "replace": "headCurrent && words &&",
+      "expect": "FAIL the sequencer feed answered a round never updated (updatedAt 0): unknown, never \"up\", and failOpen does not let it through"
+    },
+    {
+      "name": "an RPC's chain id is repeated as it came",
+      "find": "(/^0x[0-9a-fA-F]{1,16}$/.test(rs[0]) ? rs[0].toLowerCase() : 'not a hex number')",
+      "replace": "rs[0].slice(0, 20)",
+      "expect": "FAIL a chain id that is not a hex number is not repeated"
+    },
+    {
+      "name": "a streamed answer is read whole",
+      "find": "if (n > max) {",
+      "replace": "if (false) {",
+      "expect": "FAIL a streamed answer past the cap, with no Content-Length, throws as it is counted"
+    },
+    {
+      "name": "a declared size is ignored",
+      "find": "if (Number.isFinite(len) && len > max) throw",
+      "replace": "if (false) throw",
+      "expect": "FAIL a declared Content-Length past the cap throws before anything is read"
+    }
+  ]
+}

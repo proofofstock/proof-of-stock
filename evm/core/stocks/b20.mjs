@@ -32,6 +32,19 @@ export const SCOPE_KEYS = Object.freeze(['sender', 'receiver', 'executor'])
 export const SEL = Object.freeze({ policyId: 'db3de624', isPaused: 'bc61e733', policyExists: '330f5637', isAuthorized: '55a1179e' })
 /** PausableFeature.TRANSFER (bit 0). */
 export const PAUSE_TRANSFER = 0
+/**
+ * Every PausableFeature, in its enum order (docs.base.org/specifications/b20/concepts/roles-and-pause, read 08.12.2026):
+ * TRANSFER 0, MINT 1, BURN 2, SEIZE 3. isPaused(uint8) answered 0 or 1 for 0 to 3 and reverted for 4 and above on
+ * NVDAc, AAPLc and TSLAc on 08.12.2026.
+ */
+export const PAUSE_FEATURES = Object.freeze(['TRANSFER', 'MINT', 'BURN', 'SEIZE'])
+/**
+ * The features whose pause refuses a buy. TRANSFER: the swap itself reverts (transfers_paused). MINT and BURN: the issuer
+ * has stopped issuing or redeeming, which Coinbase does during a corporate action, while its price and multiplier may be
+ * in flux (issuer_paused), as a MINT or REDEEM pause on the issuer's list already refuses. SEIZE is shown and refuses
+ * nothing: it stops only the issuer's own seizure.
+ */
+export const PAUSE_REFUSES = Object.freeze(['MINT', 'BURN'])
 /** The built-in ALWAYS_ALLOW id, and the unset default of every scope: it needs no read. */
 export const ALWAYS_ALLOW = '0'
 /** A reading older than this is `unknown` (stale): three refresh cycles of 5 minutes. */
@@ -56,6 +69,7 @@ export const VENUE_NAMES = Object.freeze(['kyberswap_router', 'aerodrome_router'
 export const SOURCE = 'the token\'s B20 policies and pause state, read from Base'
 const PAUSE_LIST_SOURCE = 'the issuer\'s list (paused_features)'
 const PAUSE_CHAIN_SOURCE = 'isPaused(TRANSFER) on the token, read from Base'
+const PAUSE_FEATURES_SOURCE = 'isPaused(feature) on the token for TRANSFER (0), MINT (1), BURN (2) and SEIZE (3), read from Base'
 
 const low = (s) => String(s || '').toLowerCase()
 const word = (n) => BigInt(n).toString(16).padStart(64, '0')
@@ -64,7 +78,7 @@ const addrWord = (a) => low(a).replace(/^0x/, '').padStart(64, '0')
 /** Calldata of the four reads. A policy id is a decimal string of a uint64. */
 export const calldata = Object.freeze({
   policyId: (scope) => '0x' + SEL.policyId + SCOPES[scope].slice(2),
-  isPaused: () => '0x' + SEL.isPaused + word(PAUSE_TRANSFER),
+  isPaused: (feature = PAUSE_TRANSFER) => '0x' + SEL.isPaused + word(feature),
   policyExists: (id) => '0x' + SEL.policyExists + word(id),
   isAuthorized: (id, account) => '0x' + SEL.isAuthorized + word(id) + addrWord(account),
 })
@@ -117,11 +131,26 @@ export function allowedIn (reading, scope, account) {
 }
 const all = (xs) => (xs.includes('missing') ? 'missing' : xs.includes(null) ? null : xs.every((x) => x === true))
 
-/** The issuer list's pause beside the chain's: both, labelled by source, and whether they agree. */
+/** The four features' pauses of a reading, each true, false or null; null for all when the reading holds none. */
+export const featuresOf = (reading) => Object.fromEntries(PAUSE_FEATURES.map((f) => {
+  const v = f === 'TRANSFER' ? reading?.paused : reading?.features?.[f]
+  return [f, v === true || v === false ? v : null]
+}))
+
+/**
+ * The issuer list's pause beside the chain's: both, labelled by source, and whether they agree. `features` is every
+ * PausableFeature as the chain says it, from a current reading only (null otherwise), with the block it was read at;
+ * `issuer_paused` is whether the chain pauses a feature that refuses a buy besides TRANSFER (PAUSE_REFUSES): true when
+ * one is paused, false only when every one of them reads false, null when one could not be read.
+ */
 export function pauseOf (reading, listPaused, fresh) {
   const chain = fresh && reading && (reading.paused === true || reading.paused === false) ? reading.paused : null
   const list = Array.isArray(listPaused) ? listPaused.length > 0 : null
-  return { chain, chain_source: PAUSE_CHAIN_SOURCE, issuer_list: list, issuer_list_features: Array.isArray(listPaused) ? listPaused.map(String) : null, issuer_list_source: PAUSE_LIST_SOURCE, agree: chain == null || list == null ? null : chain === list }
+  const features = fresh && reading ? featuresOf(reading) : Object.fromEntries(PAUSE_FEATURES.map((f) => [f, null]))
+  const refusing = PAUSE_REFUSES.map((f) => features[f])
+  const issuerPaused = refusing.includes(true) ? true : refusing.every((v) => v === false) ? false : null
+  return { chain, chain_source: PAUSE_CHAIN_SOURCE, issuer_list: list, issuer_list_features: Array.isArray(listPaused) ? listPaused.map(String) : null, issuer_list_source: PAUSE_LIST_SOURCE, agree: chain == null || list == null ? null : chain === list,
+    features, issuer_paused: issuerPaused, features_block: fresh && reading && Number.isInteger(reading.block) ? reading.block : null, features_source: PAUSE_FEATURES_SOURCE }
 }
 
 /**
@@ -171,6 +200,8 @@ export function transfersOf (reading, { now, listPaused = null, mono = null } = 
   // Paused comes before any other state; a pause that could not be read is no "not paused".
   if (reading.paused === true) return { ...out, state: 'paused', reason: null }
   if (reading.paused !== false) return { ...out, reason: 'undecodable' }
+  // Every other feature's pause must have been read too: one that was not is no "not paused" (owner, 08.12).
+  if (PAUSE_FEATURES.some((f) => out.pause.features[f] == null)) return { ...out, reason: 'undecodable' }
   if (SCOPE_KEYS.some((s) => reading.policies?.[s] == null)) return { ...out, reason: 'undecodable' }
   if (!ordinary) return { ...out, reason: 'read_failed' }
   const verdicts = [send, receive, ...venues.map((x) => x.v)]
@@ -183,6 +214,8 @@ export function transfersOf (reading, { now, listPaused = null, mono = null } = 
 
 /** The passport note a block carries, or null. */
 export const noteOf = (t) => (t && t.state === 'restricted' ? 'transfers_restricted' : t && t.state === 'paused' ? 'transfers_paused' : null)
+/** The passport note of an issuer pause on chain (MINT or BURN), or null: from a current reading only. */
+export const issuerPauseNoteOf = (t) => (t && t.current === true && t.pause && t.pause.issuer_paused === true ? 'issuer_paused' : null)
 
 /**
  * Whether a block says the venue at `address` (one we named) is refused, from a current reading only: in any scope we
@@ -214,7 +247,8 @@ export function mergeSnapshot (prev, snap) {
   if (!prev) return snap
   if (!snap) return prev
   const policies = Object.fromEntries(SCOPE_KEYS.map((s) => [s, snap.policies?.[s] ?? prev.policies?.[s] ?? null]))
-  return { ...prev, block: snap.block ?? prev.block, block_hash: snap.block_hash ?? prev.block_hash ?? null, policies, paused: snap.paused === true || snap.paused === false ? snap.paused : prev.paused ?? null, answers: { ...(prev.answers || {}), ...(snap.answers || {}) } }
+  return { ...prev, block: snap.block ?? prev.block, block_hash: snap.block_hash ?? prev.block_hash ?? null, policies, paused: snap.paused === true || snap.paused === false ? snap.paused : prev.paused ?? null,
+    ...(snap.features || prev.features ? { features: { ...(prev.features || {}), ...(snap.features || {}) } } : {}), answers: { ...(prev.answers || {}), ...(snap.answers || {}) } }
 }
 
 /**
@@ -254,7 +288,10 @@ export function snapshotOf (reading) {
     const v = allowedIn(reading, s, a.address)
     if (v === true || v === false) answers[(a.name === 'ordinary_wallet' ? 'ordinary_wallet' : a.name + ':' + a.address) + '|' + s] = v
   }
-  return { block: reading.block, block_hash: reading.block_hash ?? null, policies: { ...reading.policies }, paused: reading.paused === true || reading.paused === false ? reading.paused : null, answers }
+  // The other features' pauses, only definite ones (MINT, BURN, SEIZE; TRANSFER is `paused`).
+  const features = {}
+  for (const f of PAUSE_FEATURES.slice(1)) { const v = reading.features?.[f]; if (v === true || v === false) features[f] = v }
+  return { block: reading.block, block_hash: reading.block_hash ?? null, policies: { ...reading.policies }, paused: reading.paused === true || reading.paused === false ? reading.paused : null, ...(Object.keys(features).length ? { features } : {}), answers }
 }
 
 /** What changed between two snapshots: the same change kinds as changesOf, from snapshotOf's shape. */
@@ -266,6 +303,10 @@ export function snapshotChanges (prev, next) {
     if (a != null && b != null && a !== b) out.push({ kind: 'policy_id', scope: s, account: null, address: null, from: a, to: b })
   }
   if ((prev.paused === true || prev.paused === false) && (next.paused === true || next.paused === false) && prev.paused !== next.paused) out.push({ kind: 'paused', scope: null, account: null, address: null, from: prev.paused, to: next.paused })
+  for (const f of PAUSE_FEATURES.slice(1)) {
+    const a = prev.features?.[f], b = next.features?.[f]
+    if ((a === true || a === false) && (b === true || b === false) && a !== b) out.push({ kind: 'feature_paused', scope: f, account: null, address: null, from: a, to: b })
+  }
   for (const [k, b] of Object.entries(next.answers || {})) {
     const a = prev.answers?.[k]
     if (a === true || a === false) {
@@ -280,6 +321,10 @@ const said = (v) => (v === true ? 'allowed' : v === false ? 'refused' : v === 'm
 export function changeText ({ symbol, token, block }, changes) {
   const parts = changes.map((c) => c.kind === 'policy_id' ? `${SCOPE_NAMES[c.scope]} id ${c.from} -> ${c.to}`
     : c.kind === 'paused' ? `transfers ${c.to ? 'paused' : 'unpaused'} (isPaused(TRANSFER) ${c.from} -> ${c.to})`
+      : c.kind === 'feature_paused' ? `${String(c.scope).toLowerCase()} ${c.to ? 'paused' : 'unpaused'} (isPaused(${c.scope}) ${c.from} -> ${c.to})`
       : `${c.account}${c.account === 'ordinary_wallet' || !c.address ? '' : ' ' + c.address} under ${SCOPE_NAMES[c.scope]}: ${said(c.from)} -> ${said(c.to)}`)
-  return `B20 transfer rules changed on Base for ${symbol || 'a listed token'} (${token}), read at block ${block}: ${parts.join('; ')}. The issuer's own rule, not a verdict change.`
+  // A MINT or BURN paused is no verdict change either, but simulate_buy now refuses the token: said, not hidden behind
+  // "not a verdict change" (outside review, 08.12).
+  const refuses = changes.some((c) => c.kind === 'feature_paused' && c.to === true && PAUSE_REFUSES.includes(c.scope))
+  return `B20 transfer rules changed on Base for ${symbol || 'a listed token'} (${token}), read at block ${block}: ${parts.join('; ')}. The issuer's own rule, not a verdict change${refuses ? '; simulate_buy refuses the token while it lasts (issuer_paused)' : ''}.`
 }

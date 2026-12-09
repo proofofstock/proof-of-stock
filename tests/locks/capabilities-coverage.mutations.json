@@ -20,7 +20,7 @@
     },
     {
       "name": "the landing forgets a tool",
-      "find": "<code>address_on_date</code>, ",
+      "find": "<code>get_address_on_date</code>, ",
       "replace": "",
       "expect": "FAIL each tool is named on the landing page"
     },

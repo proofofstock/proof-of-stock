@@ -49,6 +49,10 @@ fs.writeFileSync(path.join(roots.robinhood, 'stock-peg', 'impostors.json'), JSON
   { address: ONDO, symbol: 'EXAon', name: 'Example Tokenized (Ondo)', kind: 'registry_name', ticker: 'EXA', registry_symbol: 'EXA', registry_address: RH, first_seen_at: '2026-11-30T00:00:00Z' },
   { address: COPY, symbol: 'EXA', name: 'Example', kind: 'registry_symbol', ticker: 'EXA', registry_symbol: 'EXA', registry_address: RH, first_seen_at: '2026-11-30T01:00:00Z' },
 ] }))
+// ...and its case archive opened a case on each (08.12: the board and /api/history/cases served Ondo's token as a copy).
+const caseRow = (address, symbol, name, kind) => ({ _schema_version: '1.0', chain_id: 4663, event: 'opened', at: '2026-12-01T06:00:00.000Z', source: 'observed', rule_version: 'impostor-strong-v4', address, symbol, name, kind, ticker: 'EXA', registry_symbol: 'EXA', registry_address: RH, first_seen_at: '2026-11-30T00:00:00.000Z', deployer: null, flagged_at: '2026-12-01T06:00:00.000Z' })
+fs.mkdirSync(path.join(roots.robinhood, 'stock-peg', 'history'), { recursive: true })
+fs.writeFileSync(path.join(roots.robinhood, 'stock-peg', 'history', 'cases-2026-12-01.jsonl'), [caseRow(ONDO, 'EXA', 'EXA', 'name_and_symbol'), caseRow(COPY, 'EXA', 'Example', 'registry_symbol')].map((r) => JSON.stringify(r)).join('\n') + '\n')
 
 const mk = (opts = {}) => createStocksWeb({ listLocks: false, roots, fetchImpl, now: () => clock, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'at'), ...opts })
 const ajv = new Ajv({ strict: false, allErrors: true })
@@ -58,7 +62,7 @@ const validate = ajv.compile(JSON.parse(fs.readFileSync(new URL('../docs/referen
 let app = mk()
 let { port } = await app.start(0, '127.0.0.1')
 await app.coRefresh()
-const get = async (p) => { const r = await fetch(`http://127.0.0.1:${port}/stocks${p}`); return { status: r.status, body: r.headers.get('content-type')?.includes('json') ? await r.json() : await r.text() } }
+const get = async (p) => { const r = await fetch(`http://127.0.0.1:${port}/stocks${p}`); return { status: r.status, headers: r.headers, body: r.headers.get('content-type')?.includes('json') ? await r.json() : await r.text() } }
 
 console.log('/verify')
 {
@@ -90,7 +94,9 @@ console.log('the guard against this site')
   // batch, in a browser's setting (no cross-check with the issuer), so a renamed issuer would turn every buy into
   // unknown here first (outside audit, 06.12).
   const { createGuard } = await import('../packages/proofofstock-guard/index.mjs')
-  const g = createGuard({ endpoint: `http://127.0.0.1:${port}/stocks`, crossCheck: false, retryDelayMs: 0 })
+  // The guard's own read of Base (0.5.0) goes to a fake node (not paused, sequencer up), never to the network.
+  const { withBaseRpc } = await import('../packages/proofofstock-guard/examples/fake-base-rpc.mjs')
+  const g = createGuard({ endpoint: `http://127.0.0.1:${port}/stocks`, crossCheck: false, retryDelayMs: 0, fetchImpl: withBaseRpc(fetch) })
   const base = await g.beforeBuy({ chain: 'base', tokenAddress: LISTED_BASE })
   const own = await g.beforeBuy({ chain: 'robinhood', tokenAddress: RH })
   const ondo = await g.beforeBuy({ chain: 'robinhood', tokenAddress: ONDO })
@@ -150,6 +156,32 @@ console.log('the look-alike lists and /api/list')
   check('list_url serves the Ondo list this verdict used', l.status === 200 && Array.isArray(l.body) && l.body.length === 1 && l.body[0].address === ONDO && v.list_proof.list_url.endsWith(`/api/list/${hex}`))
 }
 
+console.log('a co-issuer\'s token is never a look-alike, whatever kind the flag says (08.12)')
+{
+  // The strongest new claim, name_and_symbol, on a co-issuer's own token: a co-issuer that names its token with the
+  // bare ticker in both fields (as Dinari's dShares may on Base) must still go out as listed, never as a copy.
+  const file = path.join(roots.robinhood, 'stock-peg', 'impostors.json'), was = fs.readFileSync(file, 'utf8')
+  const j = JSON.parse(was)
+  j.items = j.items.map((i) => (i.address === ONDO ? { ...i, symbol: 'EXA', name: 'EXA', kind: 'name_and_symbol' } : i))
+  fs.writeFileSync(file, JSON.stringify(j))
+  const app2 = mk(), { port: p2 } = await app2.start(0, '127.0.0.1')
+  await app2.coRefresh()
+  const g2 = async (p) => (await (await fetch(`http://127.0.0.1:${p2}/stocks${p}`)).json())
+  const d = await g2('/denylist.json'), imp = await g2('/api/impostors?chain=robinhood'), v = await g2(`/verify?chain=robinhood&address=${ONDO}`)
+  check('the denylist leaves it out and keeps the real copy', !(d.entries || []).some((e) => e.address === ONDO) && (d.entries || []).some((e) => e.address === COPY), JSON.stringify(d.entries || d).slice(0, 200))
+  check('/api/impostors leaves it out', Array.isArray(imp.chains?.robinhood?.items) && !imp.chains.robinhood.items.some((i) => i.address === ONDO))
+  check('/verify: listed by Ondo, no impostor claim', v.listed === true && v.issuer === 'ondo' && v.impostor === null, JSON.stringify(v).slice(0, 200))
+  const cases = await g2('/api/history/cases?chain=robinhood')
+  // The case archive answers through the one publication gate (#415): a case the collector opened on Ondo's own token,
+  // flagged by the new kind, is withheld as listed now; the real copy's stays a claim.
+  const ev = (a) => (cases.events || []).filter((e) => e.address === a)
+  check('/api/history/cases: the case opened on Ondo\'s token is withheld as listed now, the real copy\'s is a claim', ev(ONDO).length > 0 && ev(ONDO).every((e) => e.withheld === 'listed_now') && ev(COPY).length > 0 && ev(COPY).every((e) => !e.withheld) && cases.counts?.open === 1, JSON.stringify(cases).slice(0, 300))
+  const pv = await g2(`/verify?chain=robinhood&address=${ONDO}`), pc = await g2(`/verify?chain=robinhood&address=${COPY}`)
+  check('...and verify gives Ondo\'s token\'s case as listed now, never open, while the copy keeps its own open', pv.case?.status === 'listed_now' && pc.case?.status === 'open', JSON.stringify([pv.case, pc.case]))
+  await app2.stop()
+  fs.writeFileSync(file, was)
+}
+
 console.log('when Ondo\'s list cannot be read')
 {
   // Past its freshness, with every read failing: the last good list is no longer used and the answer says so.
@@ -163,10 +195,17 @@ console.log('when Ondo\'s list cannot be read')
   // and Ondo's own tokens went out as look-alikes).
   const d = await get('/denylist.json')
   check('...and the denylist is 503, never the flags unchecked against Ondo\'s list', d.status === 503 && !JSON.stringify(d.body).includes(ONDO), String(d.status))
-  const api = (await get('/api/impostors?chain=robinhood')).body
+  const st = (await get('/api/status')).body
+  check('...and /api/status says the Ondo list on Robinhood is not fresh, for stp-health to alert on', st.robinhood?.co_lists?.[0]?.issuer === 'ondo' && st.robinhood.co_lists[0].fresh === false && st.robinhood.co_lists[0].last_read_failed === true && Array.isArray(st.base?.co_lists) && st.base.co_lists.length === 0, JSON.stringify([st.robinhood?.co_lists, st.base?.co_lists]))
+  const dr = await fetch(`http://127.0.0.1:${port}/stocks/denylist.json`)
+  check('...and that 503 may not be cached (post-deploy audit, 08.12)', dr.status === 503 && dr.headers.get('cache-control') === 'no-store', String(dr.headers.get('cache-control')))
+  const hc = (await get('/api/history/cases?chain=robinhood')).body
+  check('...and /api/history/cases claims no Robinhood case: every event withheld as not checked, open unknown (08.12)', Array.isArray(hc.events) && hc.events.length > 0 && hc.events.every((e) => e.withheld === 'lists_not_read') && hc.counts?.open === null, JSON.stringify(hc).slice(0, 300))
+  const apiR = await get('/api/impostors?chain=robinhood'), api = apiR.body
+  check('...and /api/impostors for that one chain is 503, kept by no cache, with a retry time (outside audit, 08.12)', apiR.status === 503 && apiR.headers?.get?.('cache-control') === 'no-store' && apiR.headers?.get?.('retry-after') === '30', String(apiR.status))
   check('...and /api/impostors gives no Robinhood list', !api.chains?.robinhood?.items && Boolean(api.chains?.robinhood?.error), JSON.stringify(api).slice(0, 200))
-  const mr = await (await fetch(`http://127.0.0.1:${port}/stocks/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'recent_impostors', arguments: { chain: 'robinhood' } } }) })).json()
-  check('...and MCP recent_impostors gives no Robinhood list', !mr.result?.structuredContent?.items, JSON.stringify(mr).slice(0, 200))
+  const mr = await (await fetch(`http://127.0.0.1:${port}/stocks/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'list_recent_impostors', arguments: { chain: 'robinhood' } } }) })).json()
+  check('...and MCP list_recent_impostors gives no Robinhood list', !mr.result?.structuredContent?.items, JSON.stringify(mr).slice(0, 200))
   const page = (await get(`/?chain=robinhood&address=${ONDO}`)).body
   check('...and Ondo\'s token\'s page head says nothing of an impostor', !/is not the issuer's|copies the issuer's naming/.test(page), (page.match(/<title>[^<]*<\/title>/) || [''])[0])
   const nowPg = (await get('/now')).body

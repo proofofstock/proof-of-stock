@@ -398,8 +398,8 @@
     },
     {
       "name": "an expired quote fails max_price_impact",
-      "find": "gate('max_price_impact', () => ofQuote(impactRule(sim, P.max_price_impact)))",
-      "replace": "gate('max_price_impact', () => impactRule(sim, P.max_price_impact))",
+      "find": "gate('max_price_impact', () => ofSequencer(ofQuote(impactRule(sim, P.max_price_impact))))",
+      "replace": "gate('max_price_impact', () => ofSequencer(impactRule(sim, P.max_price_impact)))",
       "expect": "FAIL ...and max_price_impact unknown (quote_expired) too"
     },
     {

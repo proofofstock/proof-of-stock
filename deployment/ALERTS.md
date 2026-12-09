@@ -7,12 +7,13 @@ off, and one more when it clears.
 
 | Check | When | Source |
 |---|---|---|
-| a unit failed | `stp-peg`, `stp-impostors`, `stp-web`, `stp-health`, `stp-anchor`, `stp-anchor-mirror` or `pos-backup` exits with an error | `OnFailure=stp-alert@%n.service` |
+| a unit failed | `stp-peg`, `stp-impostors`, `stp-web`, `stp-health`, `stp-invariants`, `stp-anchor`, `stp-anchor-mirror` or `pos-backup` exits with an error | `OnFailure=stp-alert@%n.service` |
 | a day was not anchored | every OpenTimestamps calendar refused, or a proof is still pending after 3 days | `stp-anchor`, daily |
 | a day was not mirrored | a chain refused the write, reverted it, skipped it because the gas price was out of line, or took a transaction that is still not in a block a day later (dropped by the sequencer). The run looks at the last 3 days and writes again what is missing, so an alert here means it could not | `stp-anchor-mirror`, daily |
 | the anchor key is running out | under 30 days of writes left at the current gas price (a day costs a fraction of a cent, so this means months of warning) | `stp-anchor-mirror`, daily |
 | the site does not answer | `GET http://127.0.0.1:3005/stocks/api/status` fails | `stp-health`, every 15 min |
 | an issuer list is not read | older than 15 min, or a read error (the site then answers "registry unavailable", never "not listed") | `/api/status` |
+| another issuer's list is not read (`co-list:<chain>:<issuer>`) | a co-issuer list (Ondo on Robinhood) is not fresh (older than an hour, or never read): `/denylist.json` is 503 for both chains, the chain gives no look-alike list, and no address off the primary list is called a look-alike until it is read | `/api/status` (`co_lists`) |
 | price readings are stale | the newest is older than 30 min | `/api/status` |
 | the look-alike list is old | older than 3 h (rebuilt every hour) | `/api/status` |
 | the recorder stopped | no run for 30 min, a list read error, or a run that stopped early | the last run row |
@@ -23,6 +24,14 @@ off, and one more when it clears.
 | a source changed its format | a new field, a field gone, a type changed, or a list that shrank by more than 10% (Coinbase, Robinhood, DexScreener) | `shape_changes` in the run row (`evm/core/stocks/shape.mjs`) |
 | the token streams stopped | the newest `static/token-static-*` day file of a chain's token dataset (another project's collector) is older than 8 h, or cannot be read: "the token streams that feed the look-alike list have not been updated for X h; the list may be stale" | `tokenStreamChecks`, `TOKEN_STREAM_MAX_AGE_S` |
 | a token's B20 transfer rules changed | a Base token's bound policy id, its pause, or a policy's answer for an account we check changed between two readings both RPCs agreed on (docs/b20-transfers-tz.md §5). `stp-web` writes each change, with the baseline it leads to and a sequence high-water mark that never goes down, to one file written atomically, `/var/lib/stp-b20/b20-state.json` (`StateDirectory=stp-b20`), so a restart or a crash loses and repeats nothing; a write that fails commits nothing and shows as `outbox_write_failed` and one dated `[b20]` journal line; `stp-health` reads the outbox from `/api/status/b20/events` with its cursor in `/var/lib/stp-alerts/b20-sent.json`, batches a burst into few messages, each line with the change's stable id, and counts a message only when Telegram answered ok with a message id (a short `retry_after` is waited for). A cursor file it cannot read, or cannot write after a send, stops B20 alerts and is itself an alert; the file the deployed release before this one wrote there (`{ tokens, told }`) is taken as an upgrade: its outbox did not exist, so the cursor starts at 0 and everything the new outbox holds is told; any other file without a valid cursor is an error and an alert. Changes the site dropped before they were told, gaps inside the outbox and an outbox reset (a new outbox epoch) are said. During a Telegram outage nothing moves; a batch Telegram refuses while it takes other messages is moved past after three runs, and only once a loss notice naming its ids has been delivered. At-least-once: a message Telegram took whose answer was lost comes again, with the same ids. `stp-web` holds no bot token | `stp-health`, every 15 min |
+| `probe:<call>` | simulate_buy on Base, on Robinhood Chain, or check_before_buy on Base failed the live probe two runs in a row: a status other than 200 (a 5xx, a refused partner key), a body that is not JSON, a timeout after 30 s, or an answer outside its documented shape (`quoted` without tokens out or without a sell-back read; an `unknown` or a refusal whose reason is not in the enum; a decision that is not its rules'). Cleared by the first run that passes. The message names the call and the last reason code, never the answer. Asked only while the site answers (`site:down` covers the rest) | `stp-health`, every 15 min, `scripts/stocks/simulate-probe.mjs` |
+| `probe-source:<chain>:<source>` | the aerodrome or kyberswap line of the probe's simulate_buy answer was `unknown` for an outage (the aggregator unavailable or busy, a timeout, the RPC, a quote that did not read) two runs in a row: the answer is still served, without that source's quote. An `unknown` for a fact about the venue (it does not serve the token, the issuer does not allow it) is not counted. On Robinhood Chain KyberSwap is the only line, so this is every quote there | `stp-health`, every 15 min |
+| `probe-quote:<chain>` | simulate_buy gave the deep probe token no quote two runs in a row while none of its lines was silent: the sources answer, yet find no route for the deepest token, which points at a lost pool map rather than the market. Cleared by the first quoted run | `stp-health`, every 15 min |
+| `probe:state` | stp-health could not write the probe's state file (beside the alert state): without it "two runs in a row" and the fault counter never fire. Cleared by the next run that writes it | `stp-health`, every 15 min |
+| `faults:simulate` | `/api/simulate`, `/api/check_before_buy`, their MCP tools or the `/mcp` endpoint itself served an uncaught exception or a 5xx since the last run (`GET /api/status/faults`, counts per route since the process started; a restart counts all of the new process's as new; with no state file yet, what the site counted is the baseline, not news). The counts live in the site's memory: faults served in the minutes before a restart are lost with it, and the probe's next run is what still sees a lasting break. The first one is enough: told at once, red for an hour after the last one, then cleared. The two 503s with `Retry-After` (a busy quote source, an unread registry) are counted apart and not alerted: their own checks cover them | `stp-health`, every 15 min, `apps/route-faults.mjs` |
+| `invariants:<chain>` | the daily live check of every minted listed token found an answer that breaks its own rules (`scripts/stocks/live-invariants.mjs`): the message names each invariant, its count and up to three token symbols; flags are not alerts. Cleared by the next run that finds none and checked enough (a run that got too few answers clears nothing) | `stp-invariants`, daily at 04:30 UTC |
+| `invariants:<chain>:errors` | more than a fifth of a chain's tokens got no answer in that run, or were not reached before its 100 minutes ran out, so it checked too little to say (usually the partner key missing, or the site failing or slow) | `stp-invariants`, daily |
+| `invariants:<chain>:nodes` | at least 3 of a chain's answered tokens, and a tenth of them, came back unknown because a node did not answer (`rpc_unavailable`, `estimate_disagrees`, `block_unavailable`; `nodes_failing_often` in `live-invariants.mjs`); cleared only by a run that checked enough | `stp-invariants`, daily |
 | the B20 reader is blind | its last cycle that read both RPCs and agreed is older than 20 min, or there has been none (`base.b20.last_ok_at` in `/api/status`); clears when a cycle succeeds | `stp-health`, every 15 min |
 | the B20 pair has lost one RPC (`b20:base:pair`, daily message) | one of the pair has given no usable head for 12 cycles in a row (an hour) and the third RPC stands in (`base.b20.third_streak`); the reader still reads, but one more failure leaves it blind. Clears when both of the pair answer again. The count lives in the site's memory: a restart of `stp-web` starts it again, so a pair that stays degraded is told an hour after the last restart | `stp-health`, every 15 min |
 | no backup | the last successful backup of `/var/lib/pos` is older than 24 h, or none is recorded ([BACKUP.md](BACKUP.md)) | `backupChecks`, `/var/lib/pos-backup/status.json` |
@@ -30,7 +39,7 @@ off, and one more when it clears.
 | `stale:mcp-registry` | the official MCP registry's latest version of our server (`registry.modelcontextprotocol.io/v0/servers/<name>/versions/latest`, by the `name` in `server.json`) has been below the deployed release's `server.json` for more than 3 days ([PUBLISHING.md](PUBLISHING.md) §2) | `stp-health`, every 15 min, `staleChecks` |
 | `stale:github-release` | the latest GitHub release of `proofofstock/proof-of-stock` (`api.github.com/repos/proofofstock/proof-of-stock/releases/latest`, its tag with or without `v`) has been below the deployed release's `server.json` for more than 3 days, or there has been no release at all. Making it is step 4 of [RELEASING.md](RELEASING.md) | `stp-health`, every 15 min, `staleChecks` |
 | `audit:<chain>:<day>` | once a day from 01:00 UTC, the day before's peg readings of each chain (`<root>/stock-peg/stock-peg-<day>.jsonl`) read through the peg audit (`scripts/stocks/peg-audit.mjs`), counters and token symbols only, never a row. First the recorder's own promises (a premium that is not the DEX price over the reference, no premium and no refusal reason, a premium with a refusal reason, a premium against a quote the peg rule refuses): any of these is a recorder bug. Then what the site showed: a premium while the issuer marked trading halted, from a deepest pool more than 2% from the median of the token's other pools, of 3% or more from an aggregator price alone, or after the same pool's price moved more than 10% within 30 minutes (against any of its readings in those 30 minutes, so a ramp of small steps counts). A clean day says nothing; a missing, empty or unreadable day file is said. The read stops after 20 s per chain and 30 s for all chains together, and says it is partial, or that a chain was not audited: the rest of the health run keeps its time. The day is marked in `/var/lib/stp-alerts/audit.json` before it runs, so a failed audit is not retried every 15 minutes | `stp-health`, once a day, into the daily message |
-| `stale:release` | `[Unreleased]` in the deployed release's `CHANGELOG.md` has entries and its newest dated release is more than 7 days old (counted in UTC days): changes are deployed but no release is cut | `stp-health`, every 15 min, `staleChecks` |
+| `stale:release` | `[Unreleased]` in the deployed release's `CHANGELOG.md` or its `changelog.d/` fragments hold entries and its newest dated release is more than 7 days old (counted in UTC days): changes are deployed but no release is cut | `stp-health`, every 15 min, `staleChecks` |
 
 ## Told at once, or in the daily message
 
@@ -117,14 +126,28 @@ goes silent. POS's own bot needs no code change, only a new token in two places.
    unset T C
    chown root:root /etc/pos/alert-telegram-token /etc/pos/alert.env
    chmod 0600 /etc/pos/alert-telegram-token /etc/pos/alert.env
+   # The token as a credential: a host-only drop-in, written only once the file is there and not empty.
+   test -s /etc/pos/alert-telegram-token || { echo 'no token file: no drop-in'; exit 1; }
+   for u in stp-health.service stp-alert@.service stp-invariants.service; do
+     install -d -m 0755 /etc/systemd/system/$u.d
+     printf '[Service]\nLoadCredential=alert-telegram-token:/etc/pos/alert-telegram-token\n' > /etc/systemd/system/$u.d/alert-token.conf
+   done
+   systemctl daemon-reload
    systemctl start stp-alert@test.service
    ```
 
    The last line sends "test: it failed" through the new bot. systemd reads both files as root: the token reaches the
    unit as a credential (`$CREDENTIALS_DIRECTORY/alert-telegram-token`), never as an environment variable, and the
-   chat as one; the user `pos` cannot read either file itself. A host whose `alert.env` still holds
-   `STP_ALERT_TELEGRAM_TOKEN` keeps working: the units read it while the credential file does not exist, and once it
-   does, delete that line from `alert.env` (security audit, 08.12).
+   chat as one; the user `pos` cannot read either file itself. The `LoadCredential=` line is in the drop-in
+   `alert-token.conf`, never in the units of this repository: a unit naming a credential file that is absent does
+   not start, and an empty `SetCredential=` does not save it on the host's systemd 255 (checked 09.12). So a host
+   without the file runs the units as they are and takes the token from `alert.env`. Once the test message arrived,
+   delete `STP_ALERT_TELEGRAM_TOKEN` from `alert.env` if it is still there (security audit, 08.12).
+
+   **The file and the drop-in go together.** Never remove `/etc/pos/alert-telegram-token` while the drop-in is there:
+   the units that alert would stop starting, and the alerts with them. To go back, remove the drop-ins first
+   (`rm /etc/systemd/system/stp-health.service.d/alert-token.conf /etc/systemd/system/stp-alert@.service.d/alert-token.conf /etc/systemd/system/stp-invariants.service.d/alert-token.conf`,
+   `systemctl daemon-reload`), and put `STP_ALERT_TELEGRAM_TOKEN` back in `alert.env`.
 4. The outside check (`.github/workflows/canary.yml`) holds no copy: the public repository has no Actions secret, and
    `stp-health` alerts on the canary's failed runs from the host. If the old secrets are still set, delete them:
 
@@ -142,3 +165,19 @@ goes silent. POS's own bot needs no code change, only a new token in two places.
 `STP_B20_DIR=/var/lib/stp-b20`. After the release that carries it, as root: `systemctl daemon-reload && systemctl
 restart stp-web`. systemd creates `/var/lib/stp-b20` owned by `pos`; nothing else is needed. Without it the site keeps
 the outbox in memory, and a restart forgets changes not yet told (`base.b20.durable` in `/api/status` says which).
+
+## The partner key of the live checks
+
+`stp-health` (the probe) and `stp-invariants` send a partner key of their own as `X-POS-Key`, so their questions are
+charged to its minute and never meet the free minute's refusal. The key lives in `/etc/pos/probe.env`, one line
+`STP_PROBE_KEY=<key>`, root 0600, read by systemd through `EnvironmentFile=` and by nothing else: never `source` it,
+never print it. To issue it, on the host, one command that puts the key straight into the file:
+
+```sh
+sudo sh -c 'umask 077; out=$(sudo -u pos node /opt/stp/current/scripts/stocks/partner-key.mjs issue --name "POS live checks" --units 600 --dir /var/lib/stp-partner-keys); k=$(printf "%s\n" "$out" | grep -E "^pos_pk_[0-9a-f]{8}_[A-Za-z0-9_-]{43}$"); [ -n "$k" ] || { printf "%s\n" "$out" | grep -v "^pos_pk_"; exit 1; }; printf "STP_PROBE_KEY=%s\n" "$k" > /etc/pos/probe.env && chown root:root /etc/pos/probe.env && chmod 600 /etc/pos/probe.env && printf "%s\n" "$out" | head -1 && echo "written: /etc/pos/probe.env"'
+```
+
+It prints only the line `issued <id> for POS live checks: ...` (the id is what `partner-key.mjs revoke <id>` takes) and
+never the key: the key goes from the command's output into the file, not onto the screen or into the shell's history.
+When the issue fails, its own message is printed and the file is not touched. Without the file the probe still runs on the free minute (a run costs 30 units of 60) and the daily message
+says so; the daily invariants run would be refused most of its answers and tell that instead.

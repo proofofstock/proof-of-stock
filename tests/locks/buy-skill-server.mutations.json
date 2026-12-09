@@ -1,0 +1,46 @@
+{
+  "_finding": "The buy skill's local server (05.12, owner: buy from the chat with the user's own browser wallet). It answers only the page it served: another Host (DNS rebinding) or another Origin is refused, and what the page reports is a known event with a real hash.",
+  "target": "packages/buy-skill/buy-stock-token/scripts/buy.mjs",
+  "runner": [
+    "node",
+    "packages/buy-skill/buy-stock-token/scripts/buy.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a stopped flow still hands out its parts",
+      "find": "          ...(ok ? { prepared_at: last.at, fresh_ms: FRESH_MS, from: last.from, approve: last.approve, amount: last.amount, tx: last.tx } : {}),",
+      "replace": "          ...(ok ? { prepared_at: last.at, fresh_ms: FRESH_MS, from: last.from, approve: last.approve, amount: last.amount, tx: last.tx } : { approve: null, tx: null }),",
+      "expect": "FAIL a dry run that reverts: refused, no transaction"
+    },
+    {
+      "name": "the recipient in the swap data is not read",
+      "find": "sw.recipient === recipient && ",
+      "replace": "",
+      "expect": "FAIL the tokens go to another wallet"
+    },
+    {
+      "name": "the minimum in the swap data is not held to the quote",
+      "find": " && sw.min > 0n && sw.min * 10000n >= quoteMin * BigInt(10000 - SLIPPAGE_BPS)",
+      "replace": "",
+      "expect": "FAIL a minimum far under"
+    },
+    {
+      "name": "the token bought in the swap data is not read",
+      "find": "sw.dst === String(summary.address || '').toLowerCase() &&",
+      "replace": "",
+      "expect": "FAIL another token bought"
+    },
+    {
+      "name": "the amount in the swap data is not read",
+      "find": "sw.amount === amountIn && ",
+      "replace": "",
+      "expect": "FAIL more USDC paid than asked"
+    },
+    {
+      "name": "C1: the server never says its swap is open",
+      "find": "swapOpen: () => (holdIdle() ? open : null) }",
+      "replace": "swapOpen: () => null }",
+      "expect": "FAIL ...and the server says its swap is open while it is"
+    }
+  ]
+}

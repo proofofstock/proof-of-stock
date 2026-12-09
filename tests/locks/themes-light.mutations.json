@@ -17,8 +17,8 @@
     },
     {
       "name": "the terminal turns light with the page",
-      "find": ".term, .tape, .hero-try, .offline-card .offline-mark { color-scheme: dark; --ink: #050608;",
-      "replace": ".tape, .hero-try, .offline-card .offline-mark { color-scheme: dark; --ink: #050608;",
+      "find": ".term, .tape, .term-try, .offline-card .offline-mark { color-scheme: dark; --ink: #050608;",
+      "replace": ".tape, .term-try, .offline-card .offline-mark { color-scheme: dark; --ink: #050608;",
       "expect": "FAIL the terminal, its ticker and the chips stay a dark window on a light page"
     }
   ]

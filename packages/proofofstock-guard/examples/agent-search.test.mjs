@@ -5,6 +5,7 @@
 // could not read.
 //
 // Run: node packages/proofofstock-guard/examples/agent-search.test.mjs
+import { withBaseRpc } from './fake-base-rpc.mjs'
 import { searchFlow, searchCandidates, cleanLabel, termsFor, parseIntent, GECKO } from './agent-search.mjs'
 import { KYBER_ROUTER } from './agent-buy.mjs'
 
@@ -38,7 +39,7 @@ function world (over = {}) {
       premium: { reference_usd: 46, effective_premium: 46.2 / 46 - 1 }, premium_check: { limit: Number(a.max_premium), within: Math.abs(46.2 / 46 - 1) <= Number(a.max_premium) },
       context: { transfers: { state: 'open', reason: null } }, ...(a.wallet ? { simulation: { result: 'would_succeed', reason: null, wallet: a.wallet, revert: null } } : {}) }),
     routes: (q) => ({ data: { routeSummary: { tokenIn: q.get('tokenIn'), tokenOut: q.get('tokenOut'), amountIn: q.get('amountIn'), amountOut: String(Math.round(Number(q.get('amountIn')) / 1e6 / 46.2 * 1e8)), route: [] } } }),
-    build: () => ({ data: { routerAddress: KYBER_ROUTER, data: '0xe21fd0e9' + '00'.repeat(64) } }),
+    build: (b) => ({ data: { routerAddress: KYBER_ROUTER, data: '0xe21fd0e9' + [b.routeSummary.tokenIn, b.routeSummary.tokenOut, b.recipient].map((a) => '0'.repeat(24) + String(a).toLowerCase().slice(2)).join('') + '00'.repeat(32) } }),
     ...over,
   }
   const calls = []
@@ -54,10 +55,11 @@ function world (over = {}) {
     if (u.pathname.endsWith('/routes')) return pick(w.routes, u.searchParams)
     if (u.pathname.endsWith('/route/build')) return pick(w.build, JSON.parse(init.body))
     // The guard reads Coinbase's own list itself (0.3.0): the issuer-listed contract is on it, nothing else.
-    if (u.host === 'api.coinbase.com') return res(200, { tokens: [{ contract_address: REAL }] })
+    if (u.host === 'api.coinbase.com') return res(200, { tokens: [{ contract_address: REAL, symbol: 'CRCLc', nav_price: '46' }] }) // the issuer's own price, read by the buy (outside audit, 08.12)
     return res(404, {})
   }
-  return { fetchImpl, calls }
+  // The guard reads Base itself (0.5.0): a node that says not paused, sequencer up.
+  return { fetchImpl: withBaseRpc(fetchImpl), calls }
 }
 // verify answers a single address too (the buy re-checks the pick): the fake above maps it through the same table.
 async function go (args, over) {
@@ -91,7 +93,7 @@ console.log('a stranger\'s text')
 console.log('the search, then the buy')
 {
   const r = await go({ query: 'Circle', ticker: 'CRCL' })
-  check('the steps in order: search, candidates, verdicts, the pick, then the buy of the pick', r.steps.map((e) => e.step).join() === 'search,candidates,verdicts,pick,request,handed,guard_handed,guard_real,passport,quote,link', r.steps.map((e) => e.step).join())
+  check('the steps in order: search, candidates, verdicts, the pick, then the buy of the pick', r.steps.map((e) => e.step).join() === 'search,candidates,verdicts,pick,request,handed,guard_handed,guard_real,passport,quote,issuer_price,link', r.steps.map((e) => e.step).join())
   const batch = r.calls.filter((c) => c.url.includes('/verify?chain=base&addresses='))
   check('every candidate is asked about in one batch', batch.length === 1 && new URL(batch[0].url).searchParams.get('addresses').split(',').length === 4)
   const v = stepOf(r, 'verdicts').verdicts

@@ -7,15 +7,27 @@
   ],
   "mutations": [
     {
-      "name": "the pool is not compared",
-      "find": "      const still = dex == null ? null : prev ? prev.dex === dex && prev.pool === pool : null\n",
-      "replace": "      const still = dex == null ? null : prev ? prev.dex === dex : null\n",
+      "name": "the pool is not compared (whole read)",
+      "find": "    e.points = e.points.map(([t, p, dex, pool, refAge]) => {\n      const still = dex == null ? null : prev ? prev.dex === dex && prev.pool === pool : null\n",
+      "replace": "    e.points = e.points.map(([t, p, dex, pool, refAge]) => {\n      const still = dex == null ? null : prev ? prev.dex === dex : null\n",
       "expect": "FAIL the same price from another pool: not still"
     },
     {
-      "name": "a reading without a price resets the comparison",
-      "find": "      if (dex != null) prev = { dex, pool }\n",
-      "replace": "      prev = dex != null ? { dex, pool } : null\n",
+      "name": "the pool is not compared (five-minute cache)",
+      "find": "      const points = e.raw.map(([t, p, dex, pool, refAge]) => {\n        const still = dex == null ? null : prev ? prev.dex === dex && prev.pool === pool : null\n",
+      "replace": "      const points = e.raw.map(([t, p, dex, pool, refAge]) => {\n        const still = dex == null ? null : prev ? prev.dex === dex : null\n",
+      "expect": "FAIL the same price from another pool: not still"
+    },
+    {
+      "name": "a reading without a price resets the comparison (whole read)",
+      "find": "    e.points = e.points.map(([t, p, dex, pool, refAge]) => {\n      const still = dex == null ? null : prev ? prev.dex === dex && prev.pool === pool : null\n      if (dex != null) prev = { dex, pool }\n",
+      "replace": "    e.points = e.points.map(([t, p, dex, pool, refAge]) => {\n      const still = dex == null ? null : prev ? prev.dex === dex && prev.pool === pool : null\n      prev = dex != null ? { dex, pool } : null\n",
+      "expect": "FAIL the same price from another pool: not still"
+    },
+    {
+      "name": "a reading without a price resets the comparison (five-minute cache)",
+      "find": "      const points = e.raw.map(([t, p, dex, pool, refAge]) => {\n        const still = dex == null ? null : prev ? prev.dex === dex && prev.pool === pool : null\n        if (dex != null) prev = { dex, pool }\n",
+      "replace": "      const points = e.raw.map(([t, p, dex, pool, refAge]) => {\n        const still = dex == null ? null : prev ? prev.dex === dex && prev.pool === pool : null\n        prev = dex != null ? { dex, pool } : null\n",
       "expect": "FAIL the same price from another pool: not still"
     },
     {

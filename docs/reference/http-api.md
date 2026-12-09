@@ -35,6 +35,7 @@ curl -s 'https://proofofstock.com/verify?chain=base&address=0xb20000000000000000
 - [`GET /api/list/<hex>`](#route-list)
 - [`GET /api/matrix`](#route-matrix)
 - [`GET /api/status`](#route-status)
+- [`GET /api/status/agents`](#route-status-agents)
 - [`GET /api/exam`](#route-exam)
 - [`GET /anchors/`](#route-anchors)
 - [`GET /tokenlist.json`](#route-tokenlist)
@@ -74,6 +75,11 @@ Other public paths: `/` (the page; `/?base=NVDAc` and `/?chain=base&address=0x�
 Agent: an agent's search and buy, run live in the browser, with nothing signed), `/agent-test` (the agent test, for
 people), `/docs/`,
 `/docs/changelog.md`, `/llms.txt`, `/llms-full.txt`, and the MCP server at [`/mcp`](./tools.md).
+
+For an agent finding the MCP server: `/.well-known/mcp.json` gives the endpoint, its transport, the tool names, our
+entry in the official MCP registry (by its own address) and links to `/server.json`, `/openapi.json` and `/api/status`.
+It is our own file: no MCP specification defines that path. `/server.json` is the file we publish to the registry,
+byte for byte.
 
 ---
 
@@ -183,7 +189,7 @@ cannot be moved onto a page about another token. It never shows a price, has no 
 | `not_listed` | grey, • | `Not in the Coinbase registry` | `public, max-age=60` |
 | `unavailable` | amber, ? | `Registry unavailable` | `no-store` |
 
-`impostor` is shown only for the strong kinds (`registry_symbol`, `issuer_name_suffix`, `registry_name`). `unavailable` covers a
+`impostor` is shown only for the strong kinds (`registry_symbol`, `issuer_name_suffix`, `registry_name`, `name_and_symbol`). `unavailable` covers a
 registry never read or older than 900 s, an unknown chain and a malformed address. The second line is
 `0xb200…108c · checked 2026-11-10 15:00Z · proofofstock.com`.
 
@@ -356,7 +362,7 @@ The answer, abridged (every number made up; the shape is the point):
 ```
 
 - `outcome`: `refused` (the verdict stopped it: `verdict.reason` is `impostor`, `not_listed`, `not_minted`, `paused`,
-  `paused_unknown`, `ticker_not_exact`, `ticker_ambiguous` or `transfers_paused`; no quote was made), `quoted` (the buy quote exists; the
+  `paused_unknown`, `ticker_not_exact`, `ticker_ambiguous`, `transfers_paused` or `issuer_paused`; no quote was made), `quoted` (the buy quote exists; the
   sell-back, the second line and the dry run may each still be `unknown`) or `checked` (the verdict passed and no quote
   could be made). There is no outcome meaning "go".
 - On Base the token's B20 transfer rules (the passport's `transfers`) are read from memory before any outside call.
@@ -370,10 +376,13 @@ The answer, abridged (every number made up; the shape is the point):
   `reason: "wallet_not_allowed_by_issuer"`, with no swap run; the sender policy refusing it makes the sell-back
   `unknown` with the same reason; `simulation.issuer_policy` says what both answered, read at the head pinned by its
   hash. A stale or failed reading never refuses; `context.transfers` says its state, reason and age, and is `null`
-  on Robinhood Chain.
+  on Robinhood Chain. A current reading where the issuer has paused MINT or BURN on chain (`isPaused`) is `issuer_paused`,
+  with no quote; `context.transfers.pause_features` says every feature.
 - `premium_check.within` is `|effective_premium| <= limit`: a discount past the limit is outside it too. It is `null`
   with `within_refused` when the reference is held (`reference_held`: a price from the last close is not what the limit
-  was set for), when its age is unknown (`reference_age_unknown`), or when there is no premium (`no_premium`).
+  was set for), when its age is unknown (`reference_age_unknown`), when there is no premium (`no_premium`), or, on Base, when the
+  sequencer is not up (`sequencer_not_up`: down, back up less than an hour ago, or not read; `context.sequencer` says
+  which). A price held while the sequencer is down is no evidence either way.
 - `effective_premium` is `null` with `premium_refused` for `no_reference`, `reference_spread_wide` (a quote whose spread
   is too wide or crossed) and `implausible_vs_reference` (a price more than 4x or less than 1/4 of the reference: not the
   same asset; the numbers are kept).
@@ -424,6 +433,12 @@ The answer, abridged (every number made up; the shape is the point):
   `aggregator_busy`, `quote_mismatch`, `venue_unchecked`, `timed_out`), the quote is KyberSwap's `unknown` with its
   reason, and Aerodrome's `no_route` is said as its line in `venues`: the token may trade where only the aggregator
   reaches, so "no route" is not claimed.
+- `route_unverified`: KyberSwap's route for this size splits the stable, part of it through another token, and joins
+  the paths again. Every path is then not a path from the stable to the token, and the amounts through the other
+  token are not checked, so the line is `unknown` and is not priced. It is the route the aggregator gave for this
+  amount, not an outage: larger amounts get such routes more often, so asking again for the same amount may well get
+  the same one, and a smaller amount is more likely to get one that is checked. A route whose branches do not join up (one that stops in a token no other path takes on, or
+  spends another amount than asked) stays `quote_mismatch`.
 - An address only another issuer's list names on the chain (Ondo on Robinhood Chain) keeps that list's own
   `verdict.list_proof`, and `summary` says it is on that issuer's list, never on the chain issuer's.
 - `venue_unconfirmed`: the token's pools on Base sit only in a Slipstream factory whose quoter is not confirmed, so
@@ -607,9 +622,11 @@ The numbers above are made up, and the rules are cut to three. Each rule is
 `{ rule, ok, value, limit, evidence, basis, reason?, enforced }`: `ok` is `true`, `false` or `null`; `basis` is
 `checked` or `not_reported` (above); `reason` says why a rule
 failed (`over_limit`, `under_limit`, `no_pool`, `no_route`, `no_fit_quote`, `would_revert`, `pending`, `pool_fell`, `sell_back_low`, …)
-or why it could not be checked (`reference_held`, `reading_stale`, `no_reading`, `no_mid_at_quote`, `quote_unavailable`, `quote_expired`, `sell_back_unread`, `issuer_record_unavailable`, `pool_life_stale`, `pool_fall_pending`, `answer_mismatch`,
+or why it could not be checked (`reference_held`, `reading_stale`, `no_reading`, `no_mid_at_quote`, `quote_unavailable`, `quote_expired`, `sell_back_unread`, `issuer_record_unavailable`, `sequencer_not_up`, `pool_life_stale`, `pool_fall_pending`, `answer_mismatch`,
 `no_wallet`, `buyer_unknown`, `transfers_unread`, `pool_life_unavailable`, `pool_down`, `not_reached`, `passport_unavailable`, `no_source`, `other_issuer`, …);
-`turned_off` marks a rule the policy turned off, never counted. `failed` and `unchecked` name the enforced rules that
+`turned_off` marks a rule the policy turned off, never counted. On Base, while the sequencer is not up, `simulated_buy`
+is `sequencer_not_up` as well as the price rules that held, so no policy, not even one with every price rule off, gets
+an `allow` meanwhile. `failed` and `unchecked` name the enforced rules that
 decided a `deny` or an `unknown`. A token refused before any quote (a look-alike, not on the list) is `deny` with the
 quote's rules `not_reached`: a look-alike is never priced. When the issuer's list cannot be read, or the chain does not
 back a listing yet, the answer is still a 200 with `decision: "unknown"` (a listing the chain contradicts: `deny`); a
@@ -692,14 +709,17 @@ curl -s 'https://proofofstock.com/api/impostors?chain=base&limit=5'
   "chains": {
     "base": {
       "generated_at": "2026-11-10T12:00:00Z",
-      "counts": { "registry_symbol": 1, "issuer_name_suffix": 0, "registry_name": 0, "ticker": 0 },
+      "counts": { "registry_symbol": 1, "issuer_name_suffix": 0, "registry_name": 0, "name_and_symbol": 0, "ticker": 0 },
       "listed": 1,
       "note": "Tokens outside the issuer registry whose symbol or name claims an issuer token. A claim with evidence, not a verdict.",
       "items": [{
         "address": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "symbol": "NVDAc", "name": "NVIDIA Corporation", "kind": "registry_symbol",
         "ticker": "NVDA", "registry_symbol": "NVDAc", "registry_address": "0xb20000000000000000000078ee7ce2fe4908108c",
-        "first_seen_at": "2026-11-09T08:00:00.000Z", "same_deployer_impostors": 3
-      }]
+        "first_seen_at": "2026-11-09T08:00:00.000Z", "same_deployer_impostors": 3,
+        "buyers": 6, "buys": 7, "usd_spent": 150.25, "first_buy_at": "2026-11-09",
+        "last_buy_at": "2026-11-10", "buys_complete": true
+      }],
+      "bought": { "lookalikes_bought": 1, "buyers": 6, "buyers_distinct": true, "buys": 7, "usd_spent": 150.25, "as_of": "2026-11-10T12:05:00.000Z" }
     }
   }
 }
@@ -712,13 +732,48 @@ curl -s 'https://proofofstock.com/api/impostors?chain=base&limit=5'
 
 | Field | Meaning |
 |---|---|
-| `counts` | tokens per resemblance kind, `ticker` included. Only `registry_symbol`, `issuer_name_suffix` and `registry_name` are listed in `items` |
+| `counts` | tokens per resemblance kind, `ticker` included. Only `registry_symbol`, `issuer_name_suffix`, `registry_name` and `name_and_symbol` are listed in `items` |
 | `listed` | items in the file (capped at 20,000) |
 | `items` | tokens first seen in the last 7 days, strongest kind first, then newest `first_seen_at`; at most 50 |
 | `window_days`, `in_window`, `older` | the list's window (7), how many fall in it, and where the rest is |
+| `buyers`, `buys`, `usd_spent` | per item, who bought the fake: distinct wallets that bought it from a DEX pool, how many buys, and the dollars they paid into the pool. `null` when no pool of it has been found or read yet; `0` when it has a pool and nobody bought |
+| `first_buy_at`, `last_buy_at` | per item, the UTC days (`"2026-11-09"`, never the hour) of the first and the last of those buys, given only when at least 5 wallets bought it, `null` otherwise: with few buyers, a purchase time can point at one wallet on the chain in one lookup |
+| `buys_complete` | per item, `true` once its whole history has been read; `false` while the first runs are still reading back to its contract's first block (the counts then cover only part of it) |
+| `bought` | per chain, the same summed over every look-alike this route lists on that chain (all of them, not only the last 7 days; never one the issuer has listed since), with `as_of`, the last run that reached a node; `null` before the first run. `buyers` is distinct wallets across them when `buyers_distinct` is `true`; when a look-alike with purchases was left out, it is the per-item counts summed (a wallet in two counted twice) and `buyers_distinct` is `false` |
+
+**How a buy is counted** (scripts/stocks/impostor-buyers.mjs, every hour, from the chain itself): a pool of the
+look-alike sends it out, and in the same transaction the pool is paid its other side. A pool is a contract whose
+`token0()` and `token1()` name the look-alike, whose `factory()` is one of the chain's known DEX factories, and which
+that factory itself names for the pair and fee (or tick spacing): a contract that only claims to be a pool is never one.
+The chain's Uniswap v4 PoolManager holds every v4 pool, so a transaction through it counts only when it holds exactly
+one v4 swap; one with more is counted apart as ambiguous, never as a buy. The buyer is the address that ends the transaction holding the
+look-alike, so a router or aggregator that passes it on is never counted; the deployer's own buys are left out. A sell,
+a plain transfer, a mint and a liquidity withdrawal are not buys. Every other wallet counts: trading bots, wash trades and
+MEV included, so the dollars are what was paid, not what was lost. A buy paid in native ETH through a router counts the
+ETH the transaction sent, so a router that refunds part of it overstates the dollars. A token the issuer, or another
+issuer on that chain (Ondo on Robinhood Chain), lists when the hour's run reads their lists is not read at all, and
+what was kept of it is deleted; with either list unreadable the run reads nothing. Dollars: a dollar stable at $1, WETH and native ETH at
+the ETH price when the run read it (not at the time of the buy); a buy paid in anything else counts with no dollars.
+**No address of a buyer, a pool or a deployer is published**, here or anywhere: only these counts.
 
 A chain with no list yet answers `{ "error": "not generated yet" }` in its slot, not an empty list.
 `Cache-Control: public, max-age=300`. 400 for an unknown `chain`.
+
+<a id="route-impostors-page"></a>
+**The same list for people: `/impostors`, the Impostor Report.** Every listed look-alike on both chains (not only the
+last 7 days), ranked: newest first, or `?sort=reach` (the most copied stocks first, then the look-alikes whose deployer
+made the most others), or `?sort=money` ("Most bought": the most dollars paid for a look-alike first, then the most wallets).
+Each row and each case says how many wallets bought the look-alike and for how much, and the report's header the
+totals of the chains whose purchases were read, from the fields above ("up to N wallets" when `buyers_distinct` is `false`). `?chain=base|robinhood` shows one chain, `?show=all` every row up to 500 (the first 12
+otherwise). `?token=0x…` opens one case beside the issuer's own token, with a title, a description and a picture of its
+own; an address not on the list gets the report, says so, and is not indexed. `/impostors/card.png` is the report's
+1200 by 630 link-preview picture and `/impostors/card.png?chain=…&token=0x…` a case's: drawn by the server from the
+same rows, never from a look-alike's own symbol or name, which the page shows only as marked data. The rows are this
+route's own items, as `publishedImpostors()` gives them, so the same checks hold: no deployer address, an original named
+only while it is listed, and no row for a chain whose issuer list is not fresh. With no chain's list read, the figures
+say unknown, the description and the ready post give no count, and `/impostors/card.png` answers 503 with
+`cache-control: no-store`; with one chain not read, the report picture names it, counts the others, never says "no look-alike", and is kept a minute, not ten; an address that is not a case is "not on the list" only where its chain's list was read, and
+"cannot be checked right now" otherwise.
 
 ---
 
@@ -767,7 +822,7 @@ The answer has `summary` (one plain sentence), `attestation` and `how_to_check`.
 
 - `verdict_on_date`: `listed` (on the issuer's list: that decides, even if a case was still open), `impostor` (not listed and an open look-alike case that day), `not_listed`, or `unknown` when no issuer list was recorded for that day;
 - `list`: the issuer list in force at the end of that day (UTC), by `registry_hash`, `in_force_since`, `addresses_sha256` and the URLs of that exact list frozen (`/api/list/<hex>`);
-- `case`: the look-alike case as it stood at the end of the day (`open` with what it imitated and what the contract said, `closed` with `gone_reason`, `listed_by_issuer`, or `none`);
+- `case`: the look-alike case as it stood at the end of the day (`open` with what it imitated and what the contract said, `closed` with `gone_reason`, `listed_by_issuer`, or `none`). For today, which is as of now, an open case is said only while an issuer's list read now does not name the address and every list on the chain is fresh; otherwise it is `withheld` with `withheld` (`listed_now`, `lists_not_read`) and a `note`, and the verdict is `not_listed`;
 - `anchors`: the anchor of the day the list was recorded and of the day asked, each a manifest SHA-256 in Bitcoin and its mirror transactions. A day is anchored the night after it, so `anchors.date` is null until then and appears later;
 - `partial: true` when the day asked is today: the answer is as of now and may change before midnight UTC;
 - `sha256`: the SHA-256 of the attestation's canonical JSON (keys sorted, without this field). For a past day whose anchor exists, the same question gives the same bytes. Nothing is signed; it is checkable through the hashes.
@@ -782,7 +837,19 @@ not a download.
 
 `GET /api/history` is the summary: per chain, the case counts, how many events the 7-day window holds, the newest registry snapshot (time, record count, hash) and the paths of the two lists below, and under `pools` how many pools are tracked, the week's pool event counts and the paths of [`/api/history/pools`](#route-history-pools). It carries no case rows. The `/history` page shows one chain at a time (`?chain=base|robinhood`), the newest 10 cases and 5 snapshots, and the rest of the window with `?show=all`; its `<head>` links this route and describes the lists as a JSON-LD `Dataset`.
 
-The dated archive (`/history` is the same for people). **A list shows the last 7 days of observed events, at most 50 rows; cases archived from the collector's earlier history are not listed.** Any one address keeps its whole case in `/verify` and `/api/passport` (`case`), and the counts cover the whole archive. The full archive is available on request: hello@proofofstock.com. Every row is appended and never rewritten. A case is one
+The dated archive (`/history` is the same for people). **A list shows the last 7 days of observed events, at most 50 rows; cases archived from the collector's earlier history are not listed.** Any one address keeps its whole case in `/verify` and `/api/passport` (`case`), and the counts cover the whole archive.
+
+**The last 30 days are free; older is sold with a pass.** `since` reaches back 30 days without a pass. Case events older than 30 days (a `since` before that, or any `until`) are served only under a live pass, the same x402 pass as everywhere else ([pay per call](../how-to/pay-per-call.md)). Without one, such a request answers `402` with the pass offer, never a shorter answer that would read as "nothing older"; where passes are off on a server, a `404` that says so. Paid answers carry `pass: true` and are `Cache-Control: private, no-store`. A free answer says where the rest is:
+
+| Field | Meaning |
+|---|---|
+| `free_window_days` | `30`: how far back an answer reaches without a pass |
+| `free_from` | the ISO time the free window starts at, now |
+| `older` | `"pass"`: events before `free_from` are served with a pass |
+| `older_note` | the same in a sentence |
+| `window_from` | where this answer's list starts: `since`, or 7 days back by default (`window_days`) |
+
+One address's whole case, with its dates, stays free at any age in `/verify`, `/api/verify` and the passport; so do the `/history` page, `/api/history`, every registry snapshot (`/api/history/registry`, with or without `date`: the issuers' own lists, which receipts check against) and the current list (`/api/impostors`). Every row is appended and never rewritten. A case is one
 address outside the registry that claimed an issuer token; each change of it is an event: `opened`, `kind_changed`,
 `listed` (the issuer later listed that address) or `gone` (the case closed). A `gone` event carries `gone_reason`:
 `imitated_left_list` when the listed stock it imitated left the issuer's list, `rule_narrowed` when our rule was narrowed and no longer holds the case (26 Nov 2026: a one-word company name now needs the symbol to back it; the token did not change), `no_longer_matches` otherwise. Closes
@@ -812,7 +879,8 @@ curl -s 'https://proofofstock.com/api/history/registry?chain=base&date=2026-11-1
 |---|---|---|
 | `chain` | both | `base` or `robinhood`; omitted: every chain, under `chains` |
 | `event` | cases | `opened`, `kind_changed`, `listed` or `gone` |
-| `since` | cases | an ISO time; events at or after it |
+| `since` | cases | an ISO time; events at or after it. Free back to 30 days; older than 30 days needs a pass |
+| `until` | cases | an ISO time, needs a pass: events before it, to walk the archive back 50 at a time |
 | `limit` | cases | 1..50, default 50: the newest events. There is no paging; `count` says how many the window holds, and `since` and `event` narrow it |
 | `date` | registry | `YYYY-MM-DD`, needs `chain`: the snapshot in force at the end of that UTC day, with its full list |
 
@@ -849,6 +917,14 @@ and from events written before this reading shipped: evidence is never added aft
 `/verify` and `/api/passport` carry the address's case as `case`: `status` (`open`, `listed_by_issuer`, `closed`),
 `source`, `first_seen_at`, `flagged_at`, `archived_at`, `closed_at` and the number of `events`; `null` when the
 address never was one.
+
+The archive closes a case only when the hourly collector writes its row, so what it says now goes through the same
+check as the look-alike lists. A case the archive holds open is served as `open` only while the chain's issuer list and
+every co-issuer list on it are fresh and none of them names the address. Otherwise its `status` is `listed_now` (an
+issuer's own list names it now; the close is recorded on the next pass) or `unchecked` (a list could not be checked),
+with `withheld_note`, and neither is a look-alike claim. The same holds for the lists: `counts.open` counts only the open
+cases that may be claimed now (`null` when nothing on the chain can be checked), `counts.open_withheld` the rest, and an
+event of such an address carries `withheld`: `listed_now` or `lists_not_read`.
 
 `Cache-Control: public, max-age=300`, `Access-Control-Allow-Origin: *`. 400 for a bad parameter.
 
@@ -972,7 +1048,9 @@ curl -s 'https://proofofstock.com/api/status'
 }
 ```
 
-The state of paid passes is its own route, `GET /api/status/payments`: `{ "enabled": false }` where paid passes are off. Otherwise: `settlement_wallet` is the address that sends the settlement transactions and pays their gas (the sender of every one on chain); `paused_until` is set while selling is paused after failed settlements; `late_settlements` lists, for 24 hours, the transactions that were sent and had no receipt after 10 minutes (`{ transaction, at }`). Our own health check alerts on these (`deployment/PUBLISHING.md`). This route costs no unit of the rate limit, so a monitor past its free minute still reads the state. `settles_v2` is `"cdp"` when x402 v2 payments are settled by Coinbase's x402 facilitator and `"self"` when our settlement wallet settles them; v1 payments always settle through the wallet, so `sales` counts those only. `sales` is what the settlement wallet has done, read from Base every 10 minutes, or null before the first read: `settlement_transactions` is the wallet's own transaction count (one per pass sold, the number BaseScan shows), and `latest` its newest settlement: `transaction`, `at` (the block time), `settled` (false when it reverted and paid nothing out), and `ours`, true when it was our own test wallet. The buyer is not named: the transaction is public on BaseScan, but our status does not put a customer's wallet on show.
+The state of paid passes is its own route, `GET /api/status/payments`: `{ "enabled": false }` where paid passes are off. Otherwise: `settlement_wallet` is the address that sends the settlement transactions and pays their gas (the sender of every one on chain); `paused_until` is set while selling is paused after failed settlements; `late_settlements` lists, for 24 hours, the transactions that were sent and had no receipt after 10 minutes (`{ transaction, at }`). `purchase_unknown` lists, for 24 hours, the purchases the payment module failed on before it could say how they ended (`{ route, at, n }`, `route` being `limit` or `pass`, `at` the minute only and `n` a running number since the site started, so two in one minute are two entries): the client was answered `503` with `pending: true` and `Retry-After: 30`. It is promised no pass on a retry: the same authorization is never sent to the chain twice, and if the module failed after sending it, a retry is refused as already used while the USDC has moved. The answer says not to sign a new payment, that the same request again gives the pass if the payment is found, and to write to hello@proofofstock.com with the transaction if it is refused. Our own health check alerts on these (`deployment/PUBLISHING.md`). This route costs no unit of the rate limit, so a monitor past its free minute still reads the state. `settles_v2` is `"cdp"` when x402 v2 payments are settled by Coinbase's x402 facilitator and `"self"` when our settlement wallet settles them; v1 payments always settle through the wallet, so `sales` counts those only. `sales` is what the settlement wallet has done, read from Base every 10 minutes, or null before the first read: `settlement_transactions` is the wallet's own transaction count (one per pass sold, the number BaseScan shows), and `latest` its newest settlement: `transaction`, `at` (the block time), `settled` (false when it reverted and paid nothing out), and `ours`, true when it was our own test wallet. The buyer is not named: the transaction is public on BaseScan, but our status does not put a customer's wallet on show.
+
+The faults `simulate_buy` and `check_before_buy` served since the server process started are their own route too, `GET /api/status/faults`: `{ since, alerting, routes, last }`. `routes` holds, for `simulate`, `check_before_buy`, `mcp:simulate_buy`, `mcp:check_before_buy` and `mcp` (the `/mcp` endpoint itself, around any tool), how many answers were an uncaught `exception`, a `server_error` (any 5xx), or `unavailable` (a 503 with `Retry-After`: the busy quote source and an unread registry, which say when to ask again); `alerting` is the first two summed, and `last` names the latest of them by route, kind, status and time. Counts only: no request, answer or error text. Our own health check tells a new one at once. Like the payment state, it costs no unit and is never cached.
 
 On Base, `/api/status` also carries `b20`: the B20 reader's counters (`reader`, `durable`, `cycles`, `failed_cycles`, `third_stood_in`, `third_streak`, `last_ok_at`, `last_error`, `last_event`) and `tokens_count`. `third_stood_in` counts the cycles in which a third RPC took the place of one of the pair that gave no usable head, and `third_streak` such cycles in a row (0 once both of the pair answer again); the third never outvotes two RPCs that answered and disagree. Each trusted token's B20 baseline and the recent changes are their own route, `GET /api/status/b20` (`{ reader, tokens, changes }`), so the landing page, which reads `/api/status` on every visit, does not carry them. Unlike the other status routes it costs 1 unit, and its body is rebuilt at most every 10 seconds or after a new B20 reading.
 
@@ -989,10 +1067,26 @@ The [signal feed](#route-signals)'s state is `GET /api/status/signals`, for moni
 | `newest_reading_at` | string or null | ISO time the recorder last wrote a reading for this chain | no reading in the window |
 | `newest_reading_age_s` | integer or null | seconds since that reading | as above |
 | `impostors_listed` | integer or null | tokens on the impostor list (`/api/impostors`) | null until the list is read |
+| `impostor_buyers_age_s` | integer or null | seconds since who-bought-the-fake last read a new window or had none left to read | null until it has |
 | `impostors_age_s` | integer or null | seconds since that list was generated | the list is written every hour |
 
 `readings_age_s` says when the server last read the files; `newest_reading_age_s` says when the recorder last wrote
 one. `Cache-Control: no-store`. This route counts against the rate limit.
+
+<a id="route-status-agents"></a>
+### `GET /api/status/agents`
+
+```bash
+curl -s 'https://proofofstock.com/api/status/agents'
+```
+
+How many AI agents used Proof of Stock in the last 30 days, the number the front page shows. Its own route, because
+`/api/status` carries chains and nothing else: `count` (distinct agents over the window, estimated from hashed buckets: exact for a few, within a fraction of a percent for thousands), `as_of` (when it was counted, read again at
+most every 10 minutes), `window_days` (30), `days_counted` and `since` (fewer than 30 while the count is younger than
+the window), `at_least` (true when a day held more agents than the store keeps a day) and `definition`, the one line
+that says what an agent is: a program that called the MCP server or the API (not a browser), once per address and user
+agent (an IPv6 address by its /48), catalogues and checkers included, our own monitors and tests left out. When the store is not ready, `count` is
+`null` and `reason` says why; never a number that was not counted. It costs 1 unit.
 
 <a id="route-exam"></a>
 ## `GET /api/exam`
@@ -1133,7 +1227,7 @@ its own shape and no `tokens` array.
 | `entries[]` | one per flagged address, newest first within a chain |
 | `entries[].address` | the look-alike's contract, lower case |
 | `entries[].imitates` | `symbol` and `ticker` of the issuer's token it copies, and `issuer_address`, that token's own contract (null while the list locks hold it). `null` when the flag copies no listed token in particular: an `issuer_name_suffix` name ("… Robinhood Token") that matches none of the issuer's tokens. Never an object of three nulls |
-| `entries[].kind` | `registry_symbol`, `issuer_name_suffix` or `registry_name` ([methodology](../explanation/methodology.md)) |
+| `entries[].kind` | `registry_symbol`, `issuer_name_suffix`, `registry_name` or `name_and_symbol` ([methodology](../explanation/methodology.md)) |
 | `entries[].first_seen_at` | when our collector first saw the token |
 | `entries[].evidence` | its page on the site, with the evidence |
 

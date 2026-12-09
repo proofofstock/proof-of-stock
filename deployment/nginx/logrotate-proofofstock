@@ -1,10 +1,11 @@
 # deployment/nginx/logrotate-proofofstock: install as /etc/logrotate.d/proofofstock.
 #
-# The site's own logs, kept for 3 days and then gone. A search in the terminal is a URL (/?q=...), so both files hold
-# what visitors typed: the access log on every request, the error log whenever one of them ends in a 429, a 499 or a
-# 502 (nginx writes the request line into it). This file is what makes the three days true rather than a wish, and
-# docs/legal.md says the same three days to readers, under "What the web server logs". The two move together: change
-# `rotate` here and that section is wrong until it is changed too.
+# The site's own logs, kept for 3 days and then gone. A search in the terminal is a URL (/?q=...). Since 08.12 the
+# access log writes the path without the query string (log_format pos_access), but the error log still holds what
+# visitors typed whenever a request ends in a 429, a 499 or a 502 (nginx writes the request line into it). This file
+# is what makes the three days true rather than a wish, and docs/legal.md says the same three days to readers, under
+# "What the web server logs". The two move together: change `rotate` here and that section is wrong until it is
+# changed too.
 #
 # ⚠ The paths are under /var/log/pos/, NOT /var/log/nginx/. The host's own rule there is a `/var/log/nginx/*.log` glob
 #   belonging to another project: a file covered by both rules is a duplicate entry logrotate refuses, and the site's

@@ -1,6 +1,6 @@
 // docs/reference/passport-schema.test.mjs: the reference schema (docs/reference/passport.schema.json) against real
 // answers: it starts the site on synthetic fixtures (tmp dirs, a fake fetch, no network) and validates what
-// GET /stocks/api/passport and the MCP tool stock_passport return, for an issuer-listed token on each chain, an
+// GET /stocks/api/passport and the MCP tool get_stock_passport return, for an issuer-listed token on each chain, an
 // impostor, an unknown token and a listed token that is not minted yet. If the code changes the passport's shape, this
 // fails, and the reference page has to change with it.
 //
@@ -114,7 +114,7 @@ const passport = async (chain, address, extra = '') => {
 }
 let rpcId = 0
 const mcpPassport = async (args) => {
-  const r = await fetch(`http://127.0.0.1:${port}/stocks/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-real-ip': '198.51.100.40' }, body: JSON.stringify({ jsonrpc: '2.0', id: ++rpcId, method: 'tools/call', params: { name: 'stock_passport', arguments: args } }) })
+  const r = await fetch(`http://127.0.0.1:${port}/stocks/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-real-ip': '198.51.100.40' }, body: JSON.stringify({ jsonrpc: '2.0', id: ++rpcId, method: 'tools/call', params: { name: 'get_stock_passport', arguments: args } }) })
   return (await r.json()).result
 }
 

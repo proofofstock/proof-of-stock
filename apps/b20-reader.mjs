@@ -39,7 +39,8 @@ import { MULTICALL3, encodeAggregate3, encodeAggregate3Result } from '../scripts
 import { MIRRORS, secondRpcOf } from '../scripts/stocks/issuer-mirror.mjs'
 import { KYBER_ROUTER } from '../packages/proofofstock-guard/examples/agent-buy.mjs'
 import { SLIPSTREAM } from './simulate/quote-aerodrome.mjs'
-import { POLICY_REGISTRY, SCOPE_KEYS, ALWAYS_ALLOW, STALE_S, calldata, idOf, boolOf, accountsOf, allowedIn, changeText, pauseOf, snapshotOf, snapshotChanges, mergeSnapshot } from '../evm/core/stocks/b20.mjs'
+import { POLICY_REGISTRY, SCOPE_KEYS, ALWAYS_ALLOW, STALE_S, PAUSE_FEATURES, calldata, idOf, boolOf, accountsOf, allowedIn, changeText, pauseOf, snapshotOf, snapshotChanges, mergeSnapshot } from '../evm/core/stocks/b20.mjs'
+import { ORACLE_FEEDS, oracleCalls, decodeOracles } from '../evm/core/stocks/chainlink.mjs'
 
 /** Calls per aggregate3: a few hundred cheap precompile reads in one eth_call. */
 export const CHUNK = 200
@@ -227,11 +228,13 @@ export async function multicallAt (fetchImpl, url, calls, hash, { deadline = Inf
  */
 export async function readTokens ({ fetchImpl, url, tokens, head, deadline = Infinity, clock = () => Date.now() }) {
   const at = { deadline, clock }
-  // 1. The bound ids and the pause, per token.
-  const r1 = await multicallAt(fetchImpl, url, tokens.flatMap((t) => [...SCOPE_KEYS.map((s) => ({ to: t.address, data: calldata.policyId(s) })), { to: t.address, data: calldata.isPaused() }]), head.hash, at)
+  // 1. The bound ids and the pause of every feature (TRANSFER, MINT, BURN, SEIZE), per token.
+  const width = SCOPE_KEYS.length + PAUSE_FEATURES.length
+  const r1 = await multicallAt(fetchImpl, url, tokens.flatMap((t) => [...SCOPE_KEYS.map((s) => ({ to: t.address, data: calldata.policyId(s) })), ...PAUSE_FEATURES.map((_, f) => ({ to: t.address, data: calldata.isPaused(f) }))]), head.hash, at)
   const per = tokens.map((t, k) => {
-    const i = k * (SCOPE_KEYS.length + 1)
-    return { t, policies: Object.fromEntries(SCOPE_KEYS.map((s, j) => [s, idOf(r1[i + j])])), paused: boolOf(r1[i + SCOPE_KEYS.length]) }
+    const i = k * width
+    const pauses = PAUSE_FEATURES.map((_, f) => boolOf(r1[i + SCOPE_KEYS.length + f]))
+    return { t, policies: Object.fromEntries(SCOPE_KEYS.map((s, j) => [s, idOf(r1[i + j])])), paused: pauses[0], features: Object.fromEntries(PAUSE_FEATURES.slice(1).map((f, j) => [f, pauses[j + 1]])) }
   })
   // 2. policyExists for each distinct id other than ALWAYS_ALLOW, once.
   const ids = [...new Set(per.flatMap((p) => Object.values(p.policies)).filter((id) => id != null && id !== ALWAYS_ALLOW))]
@@ -252,13 +255,23 @@ export async function readTokens ({ fetchImpl, url, tokens, head, deadline = Inf
     const mineExists = {}, mineAuth = {}
     for (const id of Object.values(p.policies)) if (id != null && exists.has(id)) mineExists[id] = exists.get(id)
     for (const a of p.t.accounts) for (const s of a.scopes) { const k = p.policies[s] + '|' + low(a.address); if (auth.has(k)) mineAuth[k] = auth.get(k) }
-    readings.set(p.t.address, { token: p.t.address, block: head.number, block_hash: head.hash, read_at: head.time, error: null, source_state: null, paused: p.paused, policies: p.policies, exists: mineExists, auth: mineAuth, accounts: p.t.accounts })
+    readings.set(p.t.address, { token: p.t.address, block: head.number, block_hash: head.hash, read_at: head.time, error: null, source_state: null, paused: p.paused, features: p.features, policies: p.policies, exists: mineExists, auth: mineAuth, accounts: p.t.accounts })
   }
   return readings
 }
 
 /** The part of a reading the two RPCs must agree on. */
-const agreeKey = (r) => JSON.stringify([SCOPE_KEYS.map((s) => r.policies[s]), r.paused, Object.entries(r.exists).sort(), Object.entries(r.auth).sort()])
+const agreeKey = (r) => JSON.stringify([SCOPE_KEYS.map((s) => r.policies[s]), r.paused, PAUSE_FEATURES.slice(1).map((f) => r.features?.[f] ?? null), Object.entries(r.exists).sort(), Object.entries(r.auth).sort()])
+
+/**
+ * The Chainlink feeds of Coinbase's tokens and Base's sequencer uptime feed (evm/core/stocks/chainlink.mjs), read at the
+ * same block as the tokens, on one RPC: { block, block_hash, read_at, error, source_state, oracles }. A throw is the
+ * caller's.
+ */
+export async function readOracles ({ fetchImpl, url, head, deadline = Infinity, clock = () => Date.now(), feeds = ORACLE_FEEDS }) {
+  const r = await multicallAt(fetchImpl, url, oracleCalls(feeds), head.hash, { deadline, clock })
+  return { block: head.number, block_hash: head.hash, read_at: head.time, error: null, source_state: null, oracles: decodeOracles(r, feeds) }
+}
 
 /** One event's id: its sequence, and a hash of what it says (token, kind, scope, account, block hash, from and to). */
 export const eventId = (seq, e) => `b20-${seq}-` + crypto.createHash('sha256').update(JSON.stringify([e.token, e.kind, e.scope ?? null, e.account ?? null, e.address ?? null, e.block_hash ?? null, e.from, e.to])).digest('hex').slice(0, 12)
@@ -325,6 +338,8 @@ export function createB20Reader ({ fetchImpl, env = process.env, now = () => Dat
   const outbox = createOutbox({ dir, log, write })
   let good = new Map(Object.entries(outbox.baseline())) // token -> the baseline snapshot, per scope
   const pauseAgree = new Map()
+  // The oracle reading (Chainlink feeds and the sequencer): one per cycle, agreed by the same two RPCs at the same block.
+  let oracles = null
   let inFlight = null, last = null, lowCycles = 0, implausibleCycles = 0
   // third_stood_in: cycles in which the third RPC took the place of a pair RPC without a usable head (rpcSetOf);
   // third_streak: such cycles in a row, back to 0 when both of the pair give a usable head again. A pair that has lost
@@ -353,6 +368,7 @@ export function createB20Reader ({ fetchImpl, env = process.env, now = () => Dat
 
   /** A failed cycle: what is still current stays; everything else is unknown with `state`. */
   function failCycle (tokens, code, state = null, detail = null) {
+    failOracles(state)
     counters.failed++
     counters.last_error = code
     log(`[b20] read failed: ${code}${detail ? ' (' + detail + ')' : ''}`)
@@ -361,8 +377,16 @@ export function createB20Reader ({ fetchImpl, env = process.env, now = () => Dat
       const r = readings.get(tk.address)
       const current = r && !r.error && !r.source_state && Number.isFinite(r.read_at) && t - r.read_at <= STALE_S * 1000 && (!Number.isFinite(r.expires_mono) || mono() <= r.expires_mono)
       if (current) continue
-      readings.set(tk.address, { token: tk.address, block: null, block_hash: null, read_at: t, error: state ? null : 'read_failed', source_state: state, paused: null, policies: null, exists: {}, auth: {}, accounts: tk.accounts })
+      readings.set(tk.address, { token: tk.address, block: null, block_hash: null, read_at: t, error: state ? null : 'read_failed', source_state: state, paused: null, features: null, policies: null, exists: {}, auth: {}, accounts: tk.accounts })
     }
+  }
+
+  /** A cycle that read no oracles: the last oracle reading stays while it is current, else it is unknown with `state`. */
+  function failOracles (state = null) {
+    const t = now()
+    const current = oracles && !oracles.error && !oracles.source_state && Number.isFinite(oracles.read_at) && t - oracles.read_at <= STALE_S * 1000 && (!Number.isFinite(oracles.expires_mono) || mono() <= oracles.expires_mono)
+    if (current) return
+    oracles = { block: null, block_hash: null, read_at: t, error: state ? null : 'read_failed', source_state: state, oracles: null }
   }
 
   async function cycle (records, poolsOf) {
@@ -419,11 +443,18 @@ export function createB20Reader ({ fetchImpl, env = process.env, now = () => Dat
       if (bad) return failCycle(tokens, bad, 'rpc_disagree')
       common = ca
     } catch (e) { return failCycle(tokens, codeOf(e), 'single_source', e?.detail || null) }
-    // 3. Every read on both, at that hash; compared token by token.
+    // 3. Every read on both, at that hash; compared token by token. The oracles beside them, at the same hash, compared
+    //    whole: a failure of theirs costs the tokens nothing, and is theirs alone (unknown, never a price).
     let ra, rb
+    const oracleReads = Promise.all(used.map((x) => readOracles({ fetchImpl, url: x.url, head: common, deadline, clock: now }))).then((xs) => xs, () => null)
     try {
       ;[ra, rb] = await Promise.all(used.map((x) => readTokens({ fetchImpl, url: x.url, tokens, head: common, deadline, clock: now })))
-    } catch (e) { return failCycle(tokens, codeOf(e), 'single_source', e?.detail || null) }
+    } catch (e) { await oracleReads; return failCycle(tokens, codeOf(e), 'single_source', e?.detail || null) }
+    const ox = await oracleReads
+    if (!ox) failOracles('single_source')
+    // Two answers at one block that differ: one of them is wrong, and the last agreed reading is not kept over it.
+    else if (JSON.stringify(ox[0].oracles) !== JSON.stringify(ox[1].oracles)) oracles = { block: common.number, block_hash: common.hash, read_at: common.time, error: null, source_state: 'rpc_disagree', oracles: null }
+    else oracles = { ...ox[0], sources: 2, expires_mono: mono() + Math.max(0, STALE_S * 1000 - (now() - common.time)) }
     if (now() > deadline) return failCycle(tokens, 'deadline')
     // A block that went stale while the cycle ran is no reading to compare or publish.
     if (now() - common.time > STALE_S * 1000) return failCycle(tokens, 'head_stale')
@@ -436,7 +467,7 @@ export function createB20Reader ({ fetchImpl, env = process.env, now = () => Dat
     for (const tk of tokens) {
       const x = ra.get(tk.address), y = rb.get(tk.address)
       if (!x || !y || agreeKey(x) !== agreeKey(y)) {
-        readings.set(tk.address, { ...x, source_state: 'rpc_disagree', paused: null, policies: null, exists: {}, auth: {} })
+        readings.set(tk.address, { ...x, source_state: 'rpc_disagree', paused: null, features: null, policies: null, exists: {}, auth: {} })
         continue
       }
       agreed++
@@ -477,6 +508,8 @@ export function createB20Reader ({ fetchImpl, env = process.env, now = () => Dat
   return {
     refresh,
     get: (address) => readings.get(low(address)) || null,
+    /** The last oracle reading (Chainlink feeds and the sequencer), agreed or unknown with its reason; null before any cycle. */
+    oracles: () => oracles,
     lastGood: (address) => good.get(low(address)) || null,
     /** Every token's baseline, per scope (snapshotOf): the probe wallet by its name only. */
     snapshots: () => Object.fromEntries(good),

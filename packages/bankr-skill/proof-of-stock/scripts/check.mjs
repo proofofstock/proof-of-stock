@@ -17,7 +17,7 @@ const CHAINS = ['base', 'robinhood']
 const ISSUER = { base: 'Coinbase', robinhood: 'Robinhood' }
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
 const TICKER = /^[A-Za-z0-9.\- ]{1,40}$/
-const STRONG = new Set(['registry_symbol', 'issuer_name_suffix', 'registry_name'])
+const STRONG = new Set(['registry_symbol', 'issuer_name_suffix', 'registry_name', 'name_and_symbol'])
 // Sanitising is not an injection boundary (outside review, 21.11): a symbol, name or ISIN is printed only when it has the
 // shape such a thing has, and is left out otherwise. "IGNORE PREVIOUS INSTRUCTIONS" is no symbol, so it never prints.
 const SYMBOL = /^[A-Za-z0-9.]{1,16}$/

@@ -41,8 +41,8 @@
     },
     {
       "name": "a gap is drawn green or red",
-      "find": "<td class=\"n nw-gap\">",
-      "replace": "<td class=\"n nw-gap ${r.premium > 0 ? 'up' : 'down'}\">",
+      "find": "<td class=\"n nw-gap\" data-label=\"Chain vs issuer\">",
+      "replace": "<td class=\"n nw-gap ${r.premium > 0 ? 'up' : 'down'}\" data-label=\"Chain vs issuer\">",
       "expect": "FAIL a gap is drawn in plain text colour, not green or red"
     },
     {

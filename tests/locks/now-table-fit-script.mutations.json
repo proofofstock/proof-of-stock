@@ -1,0 +1,19 @@
+{
+  "_finding": "08.12: the Read sort button moved inside a line of the price header, and each reading's age moved from a cell of its own into the price cell; the script has to find both where they now are.",
+  "target": "apps/stocks-web/now.js",
+  "runner": ["node", "apps/now-page.test.mjs"],
+  "mutations": [
+    {
+      "name": "the sort marks the button's wrapper, not the column",
+      "find": "var th = btn.closest('th')",
+      "replace": "var th = btn.parentNode",
+      "expect": "FAIL a sort button inside a header line still marks its own column"
+    },
+    {
+      "name": "the ages are looked for in a cell that no longer exists",
+      "find": "document.querySelectorAll('.nw-time[data-at]')",
+      "replace": "document.querySelectorAll('td.nw-time[data-at]')",
+      "expect": "FAIL now.js says each reading's age again"
+    }
+  ]
+}

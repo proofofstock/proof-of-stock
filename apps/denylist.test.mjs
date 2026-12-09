@@ -124,8 +124,8 @@ console.log('an address the issuer has since listed (outside security report, 08
   check('the denylist still names the open look-alike, and counts only what it names', d.entries?.some((e) => e.address === a(4)) && d.sources?.base?.count === 1)
   const api = await (await fetch(`${base}/api/impostors?chain=base`)).json()
   check('/api/impostors does not name the issuer\'s own contract', Array.isArray(api.chains?.base?.items) && !api.chains.base.items.some((i) => i.address === A) && api.chains.base.items.some((i) => i.address === a(4)), JSON.stringify(api).slice(0, 300))
-  const m = await mcp('recent_impostors', { chain: 'base' })
-  check('MCP recent_impostors does not name the issuer\'s own contract', Array.isArray(m?.structuredContent?.items) && !m.structuredContent.items.some((i) => i.address === A) && m.structuredContent.listed_total === 1, JSON.stringify(m).slice(0, 300))
+  const m = await mcp('list_recent_impostors', { chain: 'base' })
+  check('MCP list_recent_impostors does not name the issuer\'s own contract', Array.isArray(m?.structuredContent?.items) && !m.structuredContent.items.some((i) => i.address === A) && m.structuredContent.listed_total === 1, JSON.stringify(m).slice(0, 300))
   const nowHtml = await (await fetch(`${base}/now`)).text()
   const freshPage = await (await fetch(`${base}/?chain=base&address=${a(4)}`)).text()
   check("the open look-alike's page head still says it is not the issuer's", /is not the issuer's NVDAc/.test(freshPage), (freshPage.match(/<title>[^<]*<\/title>/) || [''])[0])
@@ -140,10 +140,10 @@ console.log('an address the issuer has since listed (outside security report, 08
   check('with an issuer list not read lately, the denylist is 503, not an unchecked list', stale.status === 503 && stale.headers.get('retry-after') === '60', String(stale.status))
   const staleApi = await (await fetch(`${base}/api/impostors?chain=base`)).json()
   check('with an issuer list not read lately, /api/impostors gives no items for that chain', !staleApi.chains?.base?.items && Boolean(staleApi.chains?.base?.error), JSON.stringify(staleApi).slice(0, 300))
-  const staleMcp = await mcp('recent_impostors', { chain: 'base' })
+  const staleMcp = await mcp('list_recent_impostors', { chain: 'base' })
   const stalePage = await (await fetch(`${base}/?chain=base&address=${a(4)}`)).text()
   check("with an issuer list not read lately, a flagged contract's page head makes no impostor claim", !/is not the issuer's|copies the issuer's naming/.test(stalePage), (stalePage.match(/<title>[^<]*<\/title>/) || [''])[0])
-  check('with an issuer list not read lately, MCP recent_impostors gives no list', !staleMcp?.structuredContent?.items, JSON.stringify(staleMcp).slice(0, 300))
+  check('with an issuer list not read lately, MCP list_recent_impostors gives no list', !staleMcp?.structuredContent?.items, JSON.stringify(staleMcp).slice(0, 300))
   await app.stop()
 }
 
@@ -157,7 +157,7 @@ console.log('no path reads the flags around publishedImpostors (post-deploy audi
   const allowed = [
     /^ {4}\} catch \(e\) \{ if \(!impostors\.get\(chain\)\?\.items\) impostors\.set\(/,
     /^ {4}return impostors\.get\(chain\)\?\.asWritten\?\.get\(address\) \|\| \{\}$/,
-    /^ {4}const listed = inRegistry \? null : impostors\.get\(chain\)\?\.byAddress\?\.get\(addr\) \|\| null$/,
+    /^ {4}const listed = inRegistry \|\| claim !== CLAIM\.ok \? null : impostors\.get\(chain\)\?\.byAddress\?\.get\(addr\) \|\| null$/,
     /^ {6}const r = registries\.get\(c\); const w = windows\[c\]\.get\(\); const imp = impostors\.get\(c\)$/,
     /^ {4}const imp = impostors\.get\(chain\)$/,
     /^ {4}const j = impostors\.get\(chain\)$/,
@@ -165,7 +165,7 @@ console.log('no path reads the flags around publishedImpostors (post-deploy audi
   const reads = web.split('\n').filter((l) => l.includes('impostors.get('))
   const stray = reads.filter((l) => !allowed.some((re) => re.test(l)))
   check('impostors.json is read directly only where no list is published', stray.length === 0 && reads.length === allowed.length, stray.map((l) => l.trim().slice(0, 100)).join(' | ') || String(reads.length))
-  check('the denylist, /api/impostors, recent_impostors, /now, the agent test and the page head all read publishedImpostors', [
+  check('the denylist, /api/impostors, list_recent_impostors, /now, the agent test and the page head all read publishedImpostors', [
     /const pub = Object\.fromEntries\(Object\.keys\(CHAINS\)\.map\(\(c\) => \[c, publishedImpostors\(c\)\]\)\)/,
     /const \{ j, items, error \} = publishedImpostors\(c\)/,
     /const \{ j, items: published, error \} = publishedImpostors\(chain\)/,

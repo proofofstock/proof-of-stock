@@ -51,12 +51,15 @@ const isqrt = (n) => { let x = n, y = (x + 1n) / 2n; while (y < x) { x = y; y = 
 const midAt = (usd) => ({ sqrtPriceX96: isqrt((10n ** 8n * 1000n * (1n << 192n)) / (BigInt(Math.round(usd * 1000)) * 10n ** 6n)).toString(), zeroForOne: true })
 const MID = midAt(100.3)
 // Robinhood Chain: the token's own paused(), read for the answer (apps/simulate/pool-mid.mjs tokenPause): not paused.
+// Base's sequencer up since long ago: the site's answer on Base always carries it. A world with sequencer: null is a
+// context without the field, which on Base is "not read" (pre-merge audit, 09.12), held by its own test.
+const SEQ_UP = { state: 'up', reason: null, status_since: '2026-06-01T00:00:00.000Z', grace_until: null, grace_s: 3600, block: 1, source: "Chainlink's L2 sequencer uptime feed on Base" }
 const NOT_PAUSED = { paused: false, block: 7, checked_at: '2026-12-01T15:00:00Z', source: 'paused()', reason: null }
 // With a wallet, the dry run of that wallet's own buy, succeeding.
 const DRY_OK = { result: 'would_succeed', wallet: W, head_block: 5 }
 
 /** The check's input and simulate_buy's answer for the same question, and the passport. */
-function world ({ args = {}, verify = listed, pp = {}, quote = {}, noQuote = false, simulation = null, transfers = OPEN, chain = 'base', passportOverride, mid = MID, sell = okSell, second = null, current, simNow = NOW, tokenPause = NOT_PAUSED, rhMid = null, refusal = null } = {}) {
+function world ({ args = {}, verify = listed, pp = {}, quote = {}, noQuote = false, simulation = null, transfers = OPEN, chain = 'base', passportOverride, mid = MID, sell = okSell, second = null, current, simNow = NOW, tokenPause = NOT_PAUSED, rhMid = null, refusal = null, sequencer = SEQ_UP } = {}) {
   const p = parseInput({ chain, token: verify.address || A, usd: 25, ...args })
   if (p.error) throw new Error(p.error)
   const input = p.input
@@ -70,7 +73,7 @@ function world ({ args = {}, verify = listed, pp = {}, quote = {}, noQuote = fal
     : chain !== 'base' && q && rhMid ? selectOnly({ source: q.source, quote: q, sellBack: sell, amountIn, mid: { pool: POOL, ...rhMid } }) : null
   // On Base simulate_buy always reads the other source too: a healthy KyberSwap line that found no route, by default.
   const other = chain === 'base' && q ? (second === null ? { result: 'no_route', source: q.source === 'kyberswap' ? 'aerodrome' : 'kyberswap', quotedAt: NOW } : second) : null
-  const sim = simAssemble({ input: simIn, verify, listProof: LP, passport: verify.listed ? passportFull : null, quote: q, sellBack: sell, second: other, stable: USDC, decimals: 8, transfers: chain === 'base' ? transfers : null, tokenPause: chain === 'base' ? null : tokenPause, refusal, simulation, selection, now: simNow })
+  const sim = simAssemble({ input: simIn, verify, listProof: LP, passport: verify.listed ? passportFull : null, quote: q, sellBack: sell, second: other, stable: USDC, decimals: 8, transfers: chain === 'base' ? transfers : null, tokenPause: chain === 'base' ? null : tokenPause, sequencer: chain === 'base' ? sequencer : null, refusal, simulation, selection, now: simNow })
   const pass = passportOverride === undefined ? passportFull : passportOverride
   // The issuer's record as the server holds it now: by default the same as the passport's reading.
   const cur = current !== undefined ? current : pass && pass.issuer ? currentOf({ address: pass.address, reference: pass.reference, multiplier: pass.issuer.multiplier, multiplier_pending: pass.issuer.multiplier_pending }) : null
@@ -721,6 +724,56 @@ console.log('the block the quote was read at (outside feedback, 05.12)')
   check('...and so does the simulated_buy evidence', rule(a, 'simulated_buy').evidence.quote.block?.number === 39120456)
   const n = decide(world())
   check('a quote that names no block: null in the answer and the evidence, and the decision is unchanged', n.decision === 'allow' && n.quote.block === null && rule(n, 'simulated_buy').evidence.quote.block === null)
+}
+
+console.log('Base\'s sequencer makes every price rule unknown, and the issuer\'s pause on chain denies (owner, 08.12)')
+{
+  const UP = { state: 'up', reason: null, status_since: '2026-06-01T00:00:00.000Z', grace_until: null, grace_s: 3600, block: 1, source: 'Chainlink\'s L2 sequencer uptime feed on Base' }
+  const PRICE_RULES = ['max_premium', 'max_reference_age', 'max_price_impact']
+  const plain = decide(world({ chain: 'robinhood' }))
+  const up = decide(world({ sequencer: UP }))
+  check('sequencer up: every rule holds, allow', up.decision === 'allow' && PRICE_RULES.every((n) => rule(up, n).ok === true), JSON.stringify(up.decision))
+  check('...and Robinhood Chain, which has no sequencer field, is not held to it', plain.rules.every((x) => x.reason !== 'sequencer_not_up'), JSON.stringify(plain.rules.map((x) => [x.rule, x.reason])))
+  const missing = decide(world({ sequencer: null }))
+  check('on Base a context with no sequencer field is not read, never up: the price rules unknown (sequencer_not_up), never allow (pre-merge audit, 09.12)', PRICE_RULES.every((n) => rule(missing, n).ok === null && rule(missing, n).reason === 'sequencer_not_up') && missing.decision === 'unknown' && rule(missing, 'max_reference_age').evidence.sequencer.reason === 'not_read', JSON.stringify(missing.rules.filter((x) => PRICE_RULES.includes(x.rule)).map((x) => [x.ok, x.reason])))
+  for (const [state, reason] of [['down', null], ['grace', null], ['unknown', 'stale'], ['unknown', 'not_read']]) {
+    const s = decide(world({ sequencer: { ...UP, state, reason } }))
+    check(`sequencer ${state}${reason ? ' (' + reason + ')' : ''}: max_premium, max_reference_age and max_price_impact unknown, sequencer_not_up, never allow`, PRICE_RULES.every((n) => rule(s, n).ok === null && rule(s, n).reason === 'sequencer_not_up') && s.decision === 'unknown', JSON.stringify(s.rules.filter((x) => PRICE_RULES.includes(x.rule)).map((x) => [x.ok, x.reason])))
+  }
+  const tight = { args: { policy: { max_premium: 0.001 } } }
+  const overUp = decide(world({ ...tight, sequencer: UP }))
+  const overDown = decide(world({ ...tight, sequencer: { ...UP, state: 'down' } }))
+  check('a premium over the caller\'s limit: deny with the sequencer up, unknown while it is down (a held price is no evidence either way)', overUp.decision === 'deny' && rule(overUp, 'max_premium').reason === 'over_limit' && overDown.decision === 'unknown' && rule(overDown, 'max_premium').reason === 'sequencer_not_up', JSON.stringify([overUp.decision, rule(overUp, 'max_premium'), overDown.decision, rule(overDown, 'max_premium')]))
+  const old = { args: { policy: { max_reference_age_s: 60 } }, pp: { reference: { age_s: 600 } } }
+  const ageUp = decide(world({ ...old, sequencer: UP }))
+  const ageGrace = decide(world({ ...old, sequencer: { ...UP, state: 'grace', grace_until: '2026-12-01T15:30:00.000Z' } }))
+  check('a reference older than the caller\'s limit: deny with the sequencer up, and still deny within the grace hour (a rule that failed is never softened to unknown, outside review 08.12)', rule(ageUp, 'max_reference_age').ok === false && rule(ageGrace, 'max_reference_age').ok === false && ageGrace.decision === 'deny', JSON.stringify([rule(ageGrace, 'max_reference_age'), ageGrace.decision]))
+  const fresh = decide(world({ sequencer: { ...UP, state: 'grace', grace_until: '2026-12-01T15:30:00.000Z' } }))
+  check('...while a reference age that held is unknown within the grace hour, and the evidence names when it ends', rule(fresh, 'max_reference_age').ok === null && rule(fresh, 'max_reference_age').reason === 'sequencer_not_up' && rule(fresh, 'max_reference_age').evidence.sequencer.grace_until === '2026-12-01T15:30:00.000Z')
+  const nonPrice = decide(world({ sequencer: { ...UP, state: 'down' } }))
+  check('...the rules that are not about a price are untouched: issuer_listed, min_liquidity, transfers_allow_buyer', ['issuer_listed', 'min_liquidity', 'transfers_allow_buyer'].every((n) => rule(nonPrice, n).ok === rule(up, n).ok))
+  check('...and simulated_buy, which held, is unknown too (sequencer_not_up): a quote from a chain whose sequencer is down is no evidence', rule(up, 'simulated_buy').ok === true && rule(nonPrice, 'simulated_buy').ok === null && rule(nonPrice, 'simulated_buy').reason === 'sequencer_not_up' && rule(nonPrice, 'simulated_buy').evidence.sequencer.state === 'down', JSON.stringify(rule(nonPrice, 'simulated_buy')))
+  // Post-deploy audit, 09.12: a policy with every price rule off got allow while the sequencer was down. Never on Base.
+  const OFF = { max_premium: null, max_reference_age_s: null, max_price_impact: null }
+  const offUp = decide(world({ args: { policy: OFF }, sequencer: UP }))
+  check('control: the three price rules off, the sequencer up: allow', offUp.decision === 'allow' && ['max_premium', 'max_reference_age', 'max_price_impact'].every((n) => rule(offUp, n).enforced === false), JSON.stringify([offUp.decision, offUp.unchecked, offUp.failed]))
+  for (const [state, extra] of [['down', {}], ['grace', { grace_until: '2026-12-01T15:30:00.000Z' }], ['unknown', { reason: 'stale' }]]) {
+    const off = decide(world({ args: { policy: OFF }, sequencer: { ...UP, state, ...extra } }))
+    check(`the three price rules off, the sequencer ${state}: never allow, unknown on simulated_buy (sequencer_not_up)`, off.decision === 'unknown' && rule(off, 'simulated_buy').reason === 'sequencer_not_up' && off.unchecked.includes('simulated_buy') && /sequencer/i.test(off.summary), JSON.stringify([off.decision, off.unchecked, off.summary]))
+  }
+  const offMissing = decide(world({ args: { policy: OFF }, sequencer: null }))
+  check('...and a Base answer with no sequencer at all: never allow', offMissing.decision === 'unknown' && rule(offMissing, 'simulated_buy').reason === 'sequencer_not_up', JSON.stringify([offMissing.decision, offMissing.unchecked]))
+  const offRh = decide(world({ chain: 'robinhood', args: { policy: OFF }, sequencer: null }))
+  check('...while on Robinhood Chain, which has no sequencer read, simulated_buy is not held to it', rule(offRh, 'simulated_buy').reason !== 'sequencer_not_up', JSON.stringify(rule(offRh, 'simulated_buy')))
+  const failedDown = decide(world({ args: { wallet: W, policy: OFF }, simulation: { result: 'would_revert', reason: 'below_min_out', revert: { kind: 'min_out' } }, sequencer: { ...UP, state: 'down' } }))
+  check('...and a simulated_buy that failed (a dry run that would revert) still denies with the sequencer down: never softened to unknown', failedDown.decision === 'deny' && rule(failedDown, 'simulated_buy').ok === false && rule(failedDown, 'simulated_buy').reason === 'would_revert', JSON.stringify([failedDown.decision, rule(failedDown, 'simulated_buy')]))
+  const ip = decide(world({ refusal: 'issuer_paused' }))
+  check('simulate_buy refused issuer_paused (MINT or BURN paused on chain): deny, on simulated_buy, with that reason', ip.decision === 'deny' && rule(ip, 'simulated_buy').ok === false && rule(ip, 'simulated_buy').reason === 'issuer_paused', JSON.stringify(rule(ip, 'simulated_buy')))
+  const ipStrict = decide(world({ refusal: 'issuer_paused', args: { policy: { strict: true } } }))
+  check('...under strict too: a pause is never softened to unknown', ipStrict.decision === 'deny')
+  const ipDown = decide(world({ refusal: 'issuer_paused', sequencer: { ...UP, state: 'down' } }))
+  check('...and with the sequencer down: still deny, a pause is no price', ipDown.decision === 'deny')
+  check('the new reasons are in the enums', UNKNOWN_REASONS.includes('sequencer_not_up') && FAIL_REASONS.includes('issuer_paused'))
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

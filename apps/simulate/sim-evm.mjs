@@ -153,7 +153,9 @@ export async function simulateSwap ({ fetchImpl, chain, url, rpcLabel = 'public'
     if (!hb.ok) return { ...head0, head_block: head, ...unknown(callErr(hb)) }
     headHash = hb.result && qtyOf(hb.result.number) === BigInt(head) && /^0x[0-9a-fA-F]{64}$/.test(String(hb.result.hash)) ? low(hb.result.hash) : null
     if (!headHash) return { ...head0, head_block: head, ...unknown('rpc_unavailable') }
-    tag = { blockHash: headHash }
+    // requireCanonical, as the quote's pin (quote-aerodrome.mjs): a node that holds the hash only on a side branch
+    // refuses, rather than answering from a block the chain dropped.
+    tag = { blockHash: headHash, requireCanonical: true }
     const rs = await Promise.all([
       call(stable, '0x' + SEL.balanceOf + abi.addr(wallet), wallet, tag),
       call(stable, '0x' + SEL.allowance + abi.addr(wallet) + abi.addr(router), wallet, tag),

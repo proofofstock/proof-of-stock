@@ -4,11 +4,32 @@
 //   view / hide   apps/stocks-web/beacon.js: a page was shown, or hidden after N visible seconds
 //   act   an action on the page, as a KIND from ACTIONS (which button, which kind of search and whether it found
 //         anything, which question opened, how far down the page): never the text typed, never a position on screen
-//   mcp   an MCP call: the JSON-RPC method and, for tools/call, the tool name
+//   mcp   an MCP call: the JSON-RPC method and, for tools/call, the tool name, and the network it came from as its
+//         owner's number and name ("AS64500 EXAMPLE-CLOUD", apps/stocks-asn.mjs), never the address
+//   api   a data route answered a program (not a browser): the route, how many addresses, the app (below)
+//   embed a page on another site loaded one of our images (the badge): which image and the host of that page, once
+//         per host and day, never the page's path
+//
+// The product numbers on /stats (owner, 08.12: count apps, warnings, embeds and payers, not visits) read two fields
+// that mcp and api rows carry since then:
+//   app       which program called: the name an MCP client sent in `initialize` (held in memory for that pseudonym for
+//             the day, so its later calls carry it too), else the first word of its user agent ("python-requests",
+//             "node"). A label of a kind of program, the same for everyone who runs it and the same every day, so a
+//             week can count distinct apps; never an address. null for a browser or a known crawler.
+//             ⚠ A label is the same every day, so a label only one caller uses would tie that caller's daily
+//             pseudonyms together, which the daily salt exists to prevent (audit, 08.12). A label is written only when
+//             it is a known client (KNOWN_APPS) or already came from two pseudonyms that day; until then it is "other".
+//   verdicts  for an answer that decides about a token (verify, passport, check_before_buy, simulate): how many
+//             answers fell in each class of VERDICT_CLASSES. The class only, never the token or the answer.
 //
 // ⚠ A VISITOR IS A DAILY PSEUDONYM, NOT A PERSON ID. It is sha256(salt + address + user agent), where the salt is random,
 //   held in memory only and replaced at each UTC midnight (and at each restart). The same person is a new visitor the next
 //   day, and nobody, us included, can turn a pseudonym back into an address. That is the price of keeping no address.
+//
+// ⚠ ONE EXCEPTION, IN MEMORY ONLY (owner, 08.12: "the panel is only for me"). For an MCP caller, the address is held in
+//   this process's memory for the current UTC day, so the owner's /stats can show it beside the caller's name
+//   (callersToday). It is never passed to write(), never logged, and is gone at UTC midnight and at every restart. The
+//   files keep only the network's owner (`net`), never the address.
 //
 // Off unless a directory is given (STP_ANALYTICS_DIR, set in deployment/systemd/stp-web.service), so a test run or the
 // deploy gate never writes into the real counter.
@@ -30,6 +51,8 @@ const SYMBOL = /^[A-Za-z0-9.]{1,12}$/
 const HOST = /^[a-z0-9.-]{1,80}$/
 const MCP_METHODS = new Set(['initialize', 'ping', 'tools/list', 'tools/call', 'notifications/initialized'])
 const CLIENT = /^[A-Za-z][A-Za-z0-9 ._-]{0,39}$/
+// A network label as apps/stocks-asn.mjs makes it; anything else the lookup returns is not written.
+const NET = /^AS\d{1,10}( [\x20-\x7e]{1,48})?$/
 export const DAY_CAP_BYTES = 20 * 1024 * 1024 // one day's file stops growing here; a normal day is far below
 export const KEEP_DAYS = 180 // day files older than this are deleted when a new day starts
 // One visitor's page rows per day. A person reading the site stays far below; one client re-requesting / in a loop stops
@@ -40,6 +63,10 @@ export const BEACONS_PER_VISITOR_DAY = 400
 // Visitors tracked for that cap in one day. Past it, a visitor not yet seen today gets no page rows: the memory stays
 // bounded and a client rotating its user agent cannot reopen the cap.
 export const VISITORS_MAX = 50000
+// MCP callers whose address is held in memory for the day (callersToday). Past it, a new caller of the day is held no
+// more, only counted: the memory stays bounded whatever a client rotating its address does.
+export const CALLERS_MAX = 2000
+const CALLER_NAMES_MAX = 4
 
 /**
  * The actions a beacon may report, and the values each may carry. A value outside its list drops the row: nothing the
@@ -70,10 +97,125 @@ export const DEFAULT_IGNORE = Object.freeze(['127.0.0.0/8', '::1/128'])
 // request. The health check talks to 127.0.0.1, so loopback covers it.
 // Our own programs: the outside canary and the daily public exam (scripts/exam.mjs asks about some 340 tokens a day).
 // Counted, they would be most of the API use the site reports, all of it ours.
-export const IGNORE_UA = /proofofstock-(canary|exam)/i
+// Since 08.12 (the 30-day agent count, apps/stocks-agent-count.mjs, which must never count us): every program of ours
+// that calls the site by name, the health check, the live invariants, the Telegram bot and the agent-test checker too.
+// The live probe of simulate_buy and check_before_buy (scripts/stocks/simulate-probe.mjs) is one of them.
+// Not the guard (proofofstock-guard/) or its examples: those run in other people's agents and count.
+export const IGNORE_UA = /proofofstock-(canary|exam|health|invariants|probe|tg-bot|agent-test-check|site|asn-db)\b/i
 // The clients we ship, named so the use they bring can be told apart: the npm guard and the Bankr skill.
 export const API_CLIENT = (ua) => /^proofofstock-guard\//i.test(ua) ? 'guard' : /^bankr-skill-proof-of-stock\//i.test(ua) ? 'bankr-skill' : null
-const API_ROUTES = new Set(['verify', 'find', 'passport', 'overview', 'impostors', 'matrix', 'history', 'list', 'badge', 'archive'])
+const API_ROUTES = new Set(['verify', 'find', 'passport', 'overview', 'impostors', 'matrix', 'history', 'list', 'badge', 'archive', 'check', 'simulate'])
+
+// ---- which app called, and what it was told (the product numbers, owner 08.12) ---------------------------------------
+// Crawlers and link previews: no app of anybody's. Narrower than BOT_UA on purpose: curl, python, node-fetch and axios
+// are how programs call an API, so they are apps here, while BOT_UA calls them bots for the page counts.
+export const CRAWLER_UA = /bot\b|bot\/|crawl|spider|slurp|preview|facebookexternalhit|whatsapp|telegram|discord|slack|embedly|zgrab|masscan|nuclei|lighthouse|pingdom|uptime|headless/i
+const APP_WORD = /^[a-z][a-z0-9._-]{0,39}$/
+/**
+ * The app behind a request, as a label: the MCP client's own name when it sent one, else the first word of its user
+ * agent (the product token before "/"), lowercased. null for a browser and a crawler: a person on the site and a crawler
+ * are not apps. A word that is not a plain one is "other", so nothing the caller wrote beyond a short word is kept.
+ */
+export function appLabel ({ name = null, ua = '' } = {}) {
+  const u = String(ua || '')
+  if (CRAWLER_UA.test(u)) return null
+  if (typeof name === 'string' && name.trim()) { const n = name.trim().toLowerCase(); return CLIENT.test(name.trim()) ? n : 'other' }
+  if (/mozilla\//i.test(u)) return null
+  const shipped = API_CLIENT(u)
+  if (shipped) return shipped
+  if (!u.trim()) return '(no user agent)'
+  const w = u.trim().split(/[\/\s;(]/)[0].toLowerCase()
+  return APP_WORD.test(w) ? w : 'other'
+}
+
+/**
+ * Clients many people run: their label ties nobody's days together, so it is written from the first call. Lowercased,
+ * as appLabel returns them.
+ */
+export const KNOWN_APPS = Object.freeze(new Set([
+  'claude-code', 'claude-ai', 'claude', 'cursor', 'cursor-vscode', 'visual studio code', 'vscode', 'windsurf', 'cline',
+  'continue', 'zed', 'lm-studio', 'lmstudio', 'chatgpt', 'openai-mcp', 'mcp-remote', 'mcp-inspector', 'goose', 'n8n',
+  'langchain', 'python-requests', 'python-httpx', 'httpx', 'aiohttp', 'python-urllib', 'node', 'node-fetch', 'undici',
+  'axios', 'curl', 'wget', 'go-http-client', 'okhttp', 'guard', 'bankr-skill', '(no user agent)', 'other',
+]))
+/** How many pseudonyms must send a label in one day before it is written as itself. */
+export const APP_SHARED_BY = 2
+
+/** The classes an answer about a token falls in. Every one but ok is a warning. */
+export const VERDICT_CLASSES = Object.freeze(['ok', 'deny', 'unknown', 'impostor', 'held', 'stale', 'premium'])
+// The tools whose answers decide about a token. Their verdicts are counted; every other tool's are not.
+// Old and new names alike: the tools got verb-first names on 08.12 (get_stock_passport) and the old names still answer.
+export const VERDICT_TOOLS = Object.freeze(['verify_stock_tokens', 'stock_passport', 'get_stock_passport', 'check_before_buy', 'simulate_buy'])
+// check_before_buy: a failed rule, as a class. A DENY whose failed rules are none of these stays "deny".
+const RULE_CLASS = { not_lookalike: 'impostor', trading_not_halted: 'held', transfers_allow_buyer: 'held', multiplier_not_pending: 'held', max_reference_age: 'stale', max_premium: 'premium' }
+// simulate_buy refused: its reason, as a class. Any other refusal is "deny".
+const REASON_CLASS = { impostor: 'impostor', issuer_like_address: 'impostor', halted: 'held', paused: 'held', paused_unknown: 'held', listing_contradicted: 'held' }
+// When several apply, the most specific warning wins.
+const CLASS_ORDER = ['impostor', 'held', 'stale', 'premium', 'deny']
+/**
+ * One answer's class. Read from the fields the answer itself carries:
+ *   check_before_buy  ALLOW is ok, UNKNOWN unknown, DENY by its failed rules (impostor, held, stale, premium) or deny
+ *   simulate_buy      refused: by its reason (impostor, held) or deny; a premium over the limit is premium
+ *   verify, passport  impostor; a held listing or a pause is held; not on the issuer's list is deny; a list past its
+ *                     freshness is stale; no verdict at all (an error) is unknown
+ */
+export function verdictClassOf (b) {
+  if (!b || typeof b !== 'object' || Array.isArray(b)) return 'unknown'
+  if (typeof b.decision === 'string') {
+    const d = b.decision.toLowerCase()
+    if (d === 'allow') return 'ok'
+    if (d !== 'deny') return 'unknown'
+    const failed = new Set((Array.isArray(b.rules) ? b.rules : []).filter((r) => r && r.ok === false).map((r) => RULE_CLASS[r.rule]).filter(Boolean))
+    return CLASS_ORDER.find((c) => failed.has(c)) || 'deny'
+  }
+  if (b.impostor || (b.in_registry === false && b.resembles)) return 'impostor'
+  if (b.outcome === 'refused') return REASON_CLASS[b.verdict?.reason] || 'deny'
+  if (b.held_since !== undefined || b.reference?.halted === true || b.issuer?.paused?.paused === true) return 'held'
+  if (b.error) return 'unknown'
+  if (b.listed === false || b.in_registry === false) return 'deny'
+  if (b.list_proof?.stale) return 'stale'
+  if (b.premium_check?.within === false) return 'premium'
+  return 'ok'
+}
+/** An answer's classes as { class: count }: a batch counts each of its results (at most 500), anything else is one. */
+export function verdictsOf (body) {
+  const out = {}
+  const add = (c) => { out[c] = (out[c] || 0) + 1 }
+  if (body && Array.isArray(body.results)) for (const r of body.results.slice(0, 500)) add(verdictClassOf(r))
+  else add(verdictClassOf(body))
+  return out
+}
+/** The classes of an MCP tool's reply: its structured answer, unknown for a tool error, null for a protocol error. */
+export function mcpVerdicts (json) {
+  const res = json && typeof json === 'object' ? json.result : null
+  if (!res || typeof res !== 'object') return null
+  if (res.isError) return { unknown: 1 }
+  return verdictsOf(res.structuredContent)
+}
+/** A verdicts object as written: known classes only, whole counts, at most 500 each. null when there is none. */
+const cleanVerdicts = (v) => {
+  if (!v || typeof v !== 'object') return null
+  const out = {}
+  for (const c of VERDICT_CLASSES) { const n = Math.floor(Number(v[c])); if (n > 0) out[c] = Math.min(500, n) }
+  return Object.keys(out).length ? out : null
+}
+
+// Our own site and the host itself: a page of ours showing our badge is no embed.
+export const OWN_HOST = /(^|\.)proofofstock\.(com|xyz)$|^localhost$|^127\.|^\[?::1\]?$/
+// ---- embeds -------------------------------------------------------------------------------------------------------
+export const EMBEDS = Object.freeze(['badge', 'agent-test-badge'])
+// Distinct (image, host) pairs written in one day; past it, a new host that day is not written.
+export const EMBED_HOSTS_PER_DAY = 5000
+/** The host of a Referer, lowercased, and nothing else of it: no path, no query, no port. null when there is none. */
+export function refererHost (ref) {
+  const s = String(ref || '')
+  if (!/^https?:\/\//i.test(s)) return null
+  let h = null
+  try { h = new URL(s).hostname.toLowerCase() } catch { return null }
+  // A page served from a bare address names no site, and its address is not ours to write (docs/legal.md).
+  if (ipBytes(h.replace(/^\[|\]$/g, ''))) return null
+  return HOST.test(h) ? h : null
+}
 // The day the counter started leaving our own visits out, shown on /stats so the days before it are read for what
 // they are: they still hold ours. A date, not a guess from the files, which cannot tell whose a row was.
 export const IGNORING_SINCE = '2026-11-13'
@@ -235,7 +377,7 @@ export function parseHit (sp, chains, isPage = () => true) {
   }
 }
 
-export function createAnalytics ({ dir = process.env.STP_ANALYTICS_DIR || null, now = () => Date.now(), log = (m) => console.log(m), enabled = true, ignore = process.env.STP_ANALYTICS_IGNORE || '', interfaces = os.networkInterfaces } = {}) {
+export function createAnalytics ({ dir = process.env.STP_ANALYTICS_DIR || null, now = () => Date.now(), log = (m) => console.log(m), enabled = true, ignore = process.env.STP_ANALYTICS_IGNORE || '', interfaces = os.networkInterfaces, network = () => null, timers = true, onAgent = () => {} } = {}) {
   let off = !enabled || !dir
   // Decided once, at startup: our own traffic, plus whatever the host was told to skip. An empty or missing setting
   // ignores nothing beyond ourselves, which is what the counter did before this existed.
@@ -254,7 +396,54 @@ export function createAnalytics ({ dir = process.env.STP_ANALYTICS_DIR || null, 
   const ignored = (ip, ua) => IGNORE_UA.test(String(ua || '')) || ignoredAddress(ignoreList, ip)
   let salt = null, saltDay = null
   const seen = new Map() // today's visitor -> [loads, beacons]; cleared with the salt
+  // Today's MCP callers, in memory only: visitor -> { ip, net, names, requests, calls }; cleared with the salt. The one
+  // place an address is held (see the header), and nothing here reaches write() or the log.
+  const callers = new Map()
+  let callersDropped = 0, callersSince = now()
+  const startedAt = now()
+  /**
+   * Drops yesterday's addresses. Called on every use of the map and by a timer at each UTC midnight (unref'd, so it
+   * never keeps the process alive), so a quiet night does not keep them past the day (outside review, 08.12).
+   */
+  function expire () {
+    const d = day()
+    if (callersDay !== d) { callers.clear(); callersDropped = 0; callersDay = d; callersSince = Date.parse(d + 'T00:00:00Z') }
+  }
+  let callersDay = null
+  function arm () {
+    const next = Date.parse(day() + 'T00:00:00Z') + 86400e3
+    const tm = setTimeout(() => { expire(); arm() }, Math.min(86400e3, Math.max(1000, next - now() + 1000)))
+    if (tm.unref) tm.unref()
+  }
+  function hold (visitorId, ip, net, client, isCall) {
+    if (!ipBytes(ip)) return
+    expire()
+    let c = callers.get(visitorId)
+    if (!c) {
+      if (callers.size >= CALLERS_MAX) { callersDropped++; return }
+      callers.set(visitorId, c = { ip: String(ip), net, names: [], requests: 0, calls: 0 })
+    }
+    if (!c.net && net) c.net = net
+    if (client && !c.names.includes(client) && c.names.length < CALLER_NAMES_MAX) c.names.push(client)
+    c.requests++
+    if (isCall) c.calls++
+  }
   let seenFull = false
+  // Today's MCP pseudonym -> the client name it sent in initialize, so its tool calls name their app too. Cleared with
+  // the salt, bounded like `seen`; a restart forgets it and the calls fall back to the user agent's word.
+  const names = new Map()
+  // Today's (image, host) pairs already written: an embed is one row per host and day, however many loads.
+  const embedded = new Set()
+  // Today's app label -> the pseudonyms that sent it (at most APP_SHARED_BY kept), for sharedApp below.
+  const appSeen = new Map()
+  /** The label as written: itself when known or sent by APP_SHARED_BY pseudonyms today, else "other". */
+  function sharedApp (label, v) {
+    if (label == null || KNOWN_APPS.has(label)) return label
+    let s = appSeen.get(label)
+    if (!s) { if (appSeen.size >= VISITORS_MAX) return 'other'; appSeen.set(label, s = new Set()) }
+    if (s.size < APP_SHARED_BY) s.add(v)
+    return s.size >= APP_SHARED_BY ? label : 'other'
+  }
   /** Whether this visitor may add one more row of this kind (0 load, 1 beacon) today. */
   function underCap (v, kind) {
     let n = seen.get(v)
@@ -269,7 +458,7 @@ export function createAnalytics ({ dir = process.env.STP_ANALYTICS_DIR || null, 
   const day = () => new Date(now()).toISOString().slice(0, 10)
   function visitor (ip, ua) {
     const d = day()
-    if (d !== saltDay) { salt = crypto.randomBytes(32); saltDay = d; seen.clear(); seenFull = false }
+    if (d !== saltDay) { salt = crypto.randomBytes(32); saltDay = d; seen.clear(); seenFull = false; names.clear(); embedded.clear(); appSeen.clear(); expire() }
     return crypto.createHash('sha256').update(salt).update(String(ip)).update('\n').update(String(ua || '')).digest('hex').slice(0, 16)
   }
   // Bytes written today, read from disk once per day so a restart continues the count.
@@ -298,6 +487,9 @@ export function createAnalytics ({ dir = process.env.STP_ANALYTICS_DIR || null, 
       if (m && m[1] < cutoff) fs.rmSync(path.join(dir, f), { force: true })
     }
   }
+  /** An agent for the 30-day count (apps/stocks-agent-count.mjs): asked only after the counter decided this is not us. */
+  const agent = (ip, headers) => { try { onAgent(ip, String(headers['user-agent'] || '')) } catch { /* the count never breaks a row */ } }
+  if (timers) arm() // after day() exists
   const base = (ip, headers) => {
     const ua = String(headers['user-agent'] || '').slice(0, 300)
     const cc = String(headers['cf-ipcountry'] || '').toUpperCase()
@@ -311,9 +503,10 @@ export function createAnalytics ({ dir = process.env.STP_ANALYTICS_DIR || null, 
     /**
      * An MCP request the server accepted: one row, after the answer. Only names the server itself defines are stored
      * (the method, the tool); anything else is "other". The client's own name is kept only as a short plain word.
-     * Never the arguments.
+     * Never the arguments. The network is the owner of the address's range, looked up in memory from a local table
+     * (`network`, apps/stocks-asn.mjs createAsn().lookup): the label is written, the address is not.
      */
-    mcp (ip, headers, raw, toolNames = []) {
+    mcp (ip, headers, raw, toolNames = [], reply = null) {
       if (off || ignored(ip, headers['user-agent'])) return
       let x = null
       try { x = JSON.parse(raw) } catch { return }
@@ -322,20 +515,69 @@ export function createAnalytics ({ dir = process.env.STP_ANALYTICS_DIR || null, 
       const tool = method === 'tools/call' ? (toolNames.includes(x.params?.name) ? x.params.name : 'other') : null
       const raw_client = method === 'initialize' && typeof x.params?.clientInfo?.name === 'string' ? x.params.clientInfo.name : null
       const client = raw_client && CLIENT.test(raw_client) ? raw_client : raw_client ? 'other' : null
-      write({ kind: 'mcp', ...base(ip, headers), method, tool, client })
+      const b = base(ip, headers)
+      if (client && (names.has(b.visitor) || names.size < VISITORS_MAX)) names.set(b.visitor, client)
+      const app = sharedApp(appLabel({ name: client || names.get(b.visitor) || null, ua: headers['user-agent'] }), b.visitor)
+      const verdicts = tool && VERDICT_TOOLS.includes(tool) ? cleanVerdicts(mcpVerdicts(reply)) : null
+      let net = null
+      try { const n = network(ip); net = typeof n === 'string' && NET.test(n) ? n : null } catch { net = null }
+      const row = { kind: 'mcp', ...b, method, tool, client, app, net, ...(verdicts ? { verdicts } : {}) }
+      hold(row.visitor, ip, net, client, method === 'tools/call')
+      write(row)
+      // A browser on the MCP endpoint is a page (our demo, the agent-test page), not an agent.
+      if (uaClass(String(headers['user-agent'] || '')) !== 'browser') agent(ip, headers)
     },
     /**
      * A data route answered a program (/verify, /api/find, ...). A browser is the site itself or a person on it, already
      * counted as people, so it leaves no row here. Only the route name and how many addresses were checked are kept,
      * never the addresses or the query.
      */
-    api (ip, headers, route, n = 1) {
+    api (ip, headers, route, n = 1, verdicts = null) {
       if (off || !API_ROUTES.has(route)) return
       const ua = String(headers['user-agent'] || '')
       if (ignored(ip, ua) || uaClass(ua) === 'browser') return
-      write({ kind: 'api', ...base(ip, headers), route, n: Math.max(1, Math.min(50, Number(n) || 1)), client: API_CLIENT(ua) })
+      const v = cleanVerdicts(verdicts)
+      const b = base(ip, headers)
+      write({ kind: 'api', ...b, route, n: Math.max(1, Math.min(50, Number(n) || 1)), client: API_CLIENT(ua), app: sharedApp(appLabel({ ua }), b.visitor), ...(v ? { verdicts: v } : {}) })
+      agent(ip, headers)
+    },
+    /**
+     * A page on another site loaded one of our images (EMBEDS). Only the host of the page that asked, from its Referer,
+     * once per image, host and day: a count of sites, not of views (the CDN in front answers repeat loads itself). No
+     * Referer, or our own site, writes nothing. No pseudonym, no country, no user agent.
+     */
+    embed (ip, headers, what) {
+      if (off || !EMBEDS.includes(what) || ignored(ip, headers['user-agent'])) return
+      const host = refererHost(headers.referer || headers.referrer)
+      if (!host || OWN_HOST.test(host)) return
+      visitor(ip, '') // turns the day over (and clears `embedded`) exactly as the other rows do
+      const k = what + ' ' + host
+      if (embedded.has(k) || embedded.size >= EMBED_HOSTS_PER_DAY) return
+      embedded.add(k)
+      write({ kind: 'embed', at: new Date(now()).toISOString(), what, host })
     },
     get disabled () { return off },
+    /**
+     * Today's MCP callers with their address, for the owner's /stats only (owner, 08.12): from memory, never from a
+     * file, so it holds the UTC day so far or since the last restart, whichever is shorter. Only callers that called a
+     * tool, as { name, ip, net, calls } with name the first one the caller sent ("(no name)" when none); `checker(name)`
+     * leaves out the agents the Agents tab hides. Nothing here is written anywhere.
+     */
+    callersToday ({ checker = () => false } = {}) {
+      expire()
+      const d = day()
+      const rows = []
+      {
+        for (const c of callers.values()) {
+          if (!c.calls || c.names.some((n) => checker(n))) continue
+          rows.push({ name: c.names[0] || '(no name)', ip: c.ip, net: c.net, calls: c.calls })
+        }
+      }
+      rows.sort((a, b) => b.calls - a.calls)
+      return { day: d, since: new Date(Math.max(callersSince, startedAt)).toISOString(), callers: rows, dropped: callersDropped }
+    },
+    /** How many of today's client names, embedded hosts and callers' addresses are held in memory: for the tests, never the values themselves. */
+    get held () { return { names: names.size, embeds: embedded.size, apps: appSeen.size, callers: callers.size } },
     /** Whether this requester leaves no row. Exported for the tests and for a check on the host. */
     ignored,
     /**

@@ -1,0 +1,34 @@
+{
+  "_finding": "Owner, 08.12: an agent once concluded we were not in the MCP registry. From the front page, GET only and following only links we publish, an agent must reach our registry entry by its own address, the MCP endpoint, OpenAPI and status, and no link on the way may break.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/agent-eye.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the registry is named by a search, not by our entry",
+      "find": "export const MCP_REGISTRY_ENTRY = `https://registry.modelcontextprotocol.io/v0.1/servers/${encodeURIComponent(MCP_REGISTRY_NAME)}/versions/latest`",
+      "replace": "export const MCP_REGISTRY_ENTRY = 'https://registry.modelcontextprotocol.io/v0.1/servers?search=proofofstock'",
+      "expect": "FAIL it reaches our entry in the official MCP registry by the entry's own address, not a search"
+    },
+    {
+      "name": "/.well-known/mcp.json is not served",
+      "find": "if (sub === '/.well-known/mcp.json') return",
+      "replace": "if (sub === '/.well-known/mcp-off.json') return",
+      "expect": "FAIL llms.txt leads to /.well-known/mcp.json and /server.json, and both answer"
+    },
+    {
+      "name": "llms.txt links the discovery file at a path that does not answer",
+      "find": "`- [MCP discovery](${origin}/.well-known/mcp.json)",
+      "replace": "`- [MCP discovery](${origin}/.well-known/mcp.jsn)",
+      "expect": "FAIL every same-site link llms.txt, mcp.json and server.json publish answers 200"
+    },
+    {
+      "name": "/server.json is re-serialised instead of served as published",
+      "find": "return SERVER_JSON_TEXT ? send(res, 200, SERVER_JSON_TEXT, 'application/json; charset=utf-8'",
+      "replace": "return SERVER_JSON_TEXT ? send(res, 200, JSON.parse(SERVER_JSON_TEXT), 'application/json; charset=utf-8'",
+      "expect": "FAIL /server.json is the file published to the registry, byte for byte"
+    }
+  ]
+}

@@ -89,7 +89,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ['1/2', '2/2']
+        shard: ['1/3', '2/3', '3/3']
     name: locks ${{ matrix.shard }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -100,6 +100,9 @@ jobs:
           node-version: 22
       - run: npm ci --no-audit --no-fund
       - run: npm run locks -- --shard ${{ matrix.shard }}
+        # The buy skill's page lock drives a real browser: a runner without one must fail it, not let it pass as a skip.
+        env:
+          POS_BROWSER_TEST: required
 YML
 
 # Dependabot: in the public copy only. Its pull requests there run on GitHub's hosted runners with no secrets; in the
@@ -190,7 +193,9 @@ for f in $STUBBED; do
 done
 
 # 3. A new internal-looking doc (design notes, agent notes, hand-overs) must be added to STUBBED, not exported as is.
-INTERNAL=$(printf '%s\n' "$FILES" | grep -iE '^docs/[^/]*-(tz|agent|notes|internal)\.md$|(^|/)(CLAUDE|AGENTS?|HANDOFF)[^/]*\.md$' || true)
+# Matched by the whole name, in any folder and as text or a page too: a hand-over or triage note is internal whatever its
+# suffix (outside audit, 08.12). `-agent` stays a docs-root suffix: public pages such as how-to/test-your-agent.md use it.
+INTERNAL=$(printf '%s\n' "$FILES" | grep -iE '^docs/[^/]*-agent\.md$|(^|/)[^/]*-(tz|notes|internal)\.(md|txt|html)$|(^|/)[^/]*(handover|handoff|hand-over|triage)[^/]*$|(^|/)(CLAUDE|AGENTS?|HANDOFF)[^/]*\.md$' || true)
 while IFS= read -r f; do
   [ -n "$f" ] || continue
   case " $STUBBED " in *" $f "*) ;; *) refuse "an internal-looking doc is exported without a stub (add it to STUBBED):"; show "$f" ;; esac

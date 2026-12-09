@@ -20,9 +20,12 @@ Group=pos
 WorkingDirectory=/opt/stp/current
 Environment=STP_BOT_API=http://127.0.0.1:3005/stocks
 Environment=STP_TG_STATE=/var/lib/stp-tg-bot/state.json
+# Usage counts (scripts/stocks/tg-bot-usage.mjs): the salt and the hashed chat sets stay in /var/lib/stp-tg-bot, which
+# stp-web cannot see; a summary of counts only (no hash, no id) goes to its own directory, which /stats reads.
+Environment=STP_TG_USAGE_SUMMARY=/var/lib/stp-tg-bot-stats/usage-summary.json
 EnvironmentFile=-/etc/pos/tg-bot-alerts.env
 LoadCredential=tg-bot:/etc/pos/tg-bot.env
-StateDirectory=stp-tg-bot
+StateDirectory=stp-tg-bot stp-tg-bot-stats
 StateDirectoryMode=0700
 ExecStart=/usr/bin/node scripts/stocks/tg-bot.mjs
 Restart=always
@@ -37,7 +40,7 @@ AmbientCapabilities=
 ProtectProc=invisible
 UMask=0077
 ProtectSystem=strict
-InaccessiblePaths=-/var/lib/stp-raw -/var/lib/stp-analytics -/var/lib/stp-x402 -/var/lib/pos
+InaccessiblePaths=-/var/lib/stp-raw -/var/lib/stp-analytics -/var/lib/stp-x402 -/var/lib/pos -/var/lib/stp-impostor-buyers
 InaccessiblePaths=-/etc/pos -/etc/stp
 ProtectHome=true
 PrivateTmp=true

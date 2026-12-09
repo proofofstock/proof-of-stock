@@ -1,0 +1,34 @@
+{
+  "_finding": "The dashboard takes the agent's own lock, the one spend.mjs takes, so a buy here and one from the command line never run at once (outside review, 08.12).",
+  "target": "packages/buy-skill/buy-stock-token/scripts/dashboard.mjs",
+  "runner": [
+    "node",
+    "packages/buy-skill/buy-stock-token/scripts/dashboard.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the agent lock is not taken",
+      "find": "    try { a = lockAgent(stateDir, agent) } catch (_) { return 'unwritable' }\n    if (!a) return null",
+      "replace": "    a = () => {}",
+      "expect": "FAIL a buy while the agent runs elsewhere"
+    },
+    {
+      "name": "the agent lock is kept when the grant is busy",
+      "find": "    if (!g) { a(); return null }",
+      "replace": "    if (!g) return null",
+      "expect": "FAIL ...and the agent's lock it took first is given back"
+    },
+    {
+      "name": "the buy is not handed the open record",
+      "find": " checkOnly, open: openStore(stateDir, agent), policy:",
+      "replace": " checkOnly, policy:",
+      "expect": "FAIL ...with the agent's record of open transactions"
+    },
+    {
+      "name": "a state folder that cannot be written reads as busy",
+      "find": "    try { a = lockAgent(stateDir, agent) } catch (_) { return 'unwritable' }",
+      "replace": "    try { a = lockAgent(stateDir, agent) } catch (_) { return null }",
+      "expect": "FAIL a state folder that cannot be written"
+    }
+  ]
+}

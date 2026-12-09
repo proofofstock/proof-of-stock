@@ -96,9 +96,12 @@ curl -s https://proofofstock.com/mcp \
   -d '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | jq -r '.result.tools[].name'
 ```
 
-You should see thirteen names: `find_stock_token`, `list_stock_tokens`, `stock_passport`, `verify_stock_tokens`,
-`recent_impostors`, `compare_venues`, `verify_anchor`, `largest_gaps`, `data_freshness`, `address_on_date`,
-`simulate_buy`, `check_before_buy` and `recent_signals`. Each is described in [the tools reference](../reference/tools.md).
+You should see thirteen names: `find_stock_token`, `list_stock_tokens`, `get_stock_passport`, `verify_stock_tokens`,
+`list_recent_impostors`, `compare_venues`, `verify_anchor`, `list_largest_gaps`, `get_data_freshness`, `get_address_on_date`,
+`simulate_buy`, `check_before_buy` and `list_recent_signals`. Each is described in [the tools reference](../reference/tools.md).
+Six of them had shorter names before 08.12.2026 (`stock_passport`, `recent_impostors` and others); a client that still
+calls those gets the same answer; an old name goes only after 30 days in a row with no call by it, and not before
+2027-02-06, see [old tool names](../reference/tools.md#old-names).
 
 ## Step 2: ask for a passport
 
@@ -106,12 +109,12 @@ In Claude, Claude Code or Cursor, ask:
 
 > Is `0xb200000000000000000000397293cb8cda9a10c5` on Base an issuer-listed stock token? Use the stock passport.
 
-The agent calls `stock_passport`. With curl, make the same call yourself:
+The agent calls `get_stock_passport`. With curl, make the same call yourself:
 
 ```bash
 curl -s https://proofofstock.com/mcp \
   -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
-  -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"stock_passport","arguments":{"chain":"base","address":"0xb200000000000000000000397293cb8cda9a10c5"}}}' \
+  -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_stock_passport","arguments":{"chain":"base","address":"0xb200000000000000000000397293cb8cda9a10c5"}}}' \
   > passport.json
 
 jq -r '.result.content[0].text' passport.json
@@ -195,7 +198,7 @@ reference, with the age of each number. Next:
 - [Why the numbers are computed the way they are](../explanation/methodology.md)
 
 The server allows 60 units in any 60 seconds per client address (an IPv6 client by its /56), shared with the HTTP API: most
-calls cost 1, `stock_passport` 3, `verify_stock_tokens` ⌈n/10⌉ for n addresses. Over that it answers 429 with
+calls cost 1, `get_stock_passport` 3, `verify_stock_tokens` ⌈n/10⌉ for n addresses. Over that it answers 429 with
 `Retry-After: 60`.
 
 [Not investment advice](../legal.md)

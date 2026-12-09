@@ -1,0 +1,43 @@
+{
+  "_finding": "Owner, 09.12: /agent-test reads best, large fonts and everything clear; every page should take its sizes. Before, each page had grown its own: body text from 12 to 16.5px, h1 from 21 to 40px, six page widths. A page stylesheet now names a step of one scale and one of two widths, so a size written into a page by hand is caught.",
+  "target": "apps/stocks-web/docs.css",
+  "runner": ["node", "apps/type-scale.test.mjs"],
+  "mutations": [
+    {
+      "name": "a page writes its own px size again",
+      "find": ".nw-table { width: 100%; border-collapse: collapse; font: var(--fs-table-dense)/1.45 var(--mono); }",
+      "replace": ".nw-table { width: 100%; border-collapse: collapse; font: 11.5px/1.45 var(--mono); }",
+      "expect": "FAIL every font size in every page stylesheet is a step of the scale"
+    },
+    {
+      "name": "a page writes its own rem size, dodging a px rule",
+      "find": ".tk-crumbs { color: var(--faint); font: var(--fs-sm)/1.5 var(--mono);",
+      "replace": ".tk-crumbs { color: var(--faint); font: .7rem/1.5 var(--mono);",
+      "expect": "FAIL every font size in every page stylesheet is a step of the scale"
+    },
+    {
+      "name": "a misspelt step falls back to the browser default",
+      "find": ".nw-main h1 { font: 600 var(--fs-h1)/1.25 var(--sans);",
+      "replace": ".nw-main h1 { font: 600 var(--fs-hl)/1.25 var(--sans);",
+      "expect": "FAIL every step a page names is in the scale"
+    },
+    {
+      "name": "docs prose drops to body size",
+      "find": "font: var(--fs-prose)/1.65 var(--sans); }",
+      "replace": "font: var(--fs-body)/1.65 var(--sans); }",
+      "expect": "FAIL docs prose is the --fs-prose step, above body"
+    },
+    {
+      "name": "the table page gets its own width back",
+      "find": ".nw-main { max-width: var(--w-wide);",
+      "replace": ".nw-main { max-width: 1080px;",
+      "expect": "FAIL every page column is --w-text or --w-wide"
+    },
+    {
+      "name": "/status goes wide",
+      "find": ".st-main { max-width: var(--w-text);",
+      "replace": ".st-main { max-width: var(--w-wide);",
+      "expect": "FAIL the text pages take the narrow one"
+    }
+  ]
+}

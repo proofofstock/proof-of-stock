@@ -1,0 +1,40 @@
+{
+  "_finding": "A node that rate-limits turns simulate_buy's answers into unknown, and nothing counted them (05.12). The live run now counts unknown answers by part and reason and alerts when node reasons are frequent, by a rule set before any run; market reasons never raise it, and fetch errors do not dilute it.",
+  "target": "scripts/stocks/live-invariants.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/live-invariants.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the venues' lines are not counted",
+      "find": "  for (const [venue, line] of Object.entries(sim.venues || {})) add('venue.' + venue, line)\n",
+      "replace": "",
+      "expect": "FAIL each unknown part is named with its reason"
+    },
+    {
+      "name": "any unknown raises the node alert",
+      "find": "    if ((r.unknown || []).some((k) => NODE_REASONS.includes(k.slice(k.indexOf(':') + 1)))) out.node_unknown_tokens++",
+      "replace": "    if ((r.unknown || []).length) out.node_unknown_tokens++",
+      "expect": "FAIL unknowns that are about the market (no_fit_quote) never raise the node alert"
+    },
+    {
+      "name": "errors dilute the share",
+      "find": "  const answered = out.tokens - out.errors\n",
+      "replace": "  const answered = out.tokens\n",
+      "expect": "FAIL the share is of the tokens answered"
+    },
+    {
+      "name": "the share is not required",
+      "find": " && out.node_unknown_tokens >= NODE_ALERT_SHARE * answered) out.alerts",
+      "replace": ") out.alerts",
+      "expect": "FAIL three of forty-three"
+    },
+    {
+      "name": "the minimum is not required",
+      "find": "out.node_unknown_tokens >= NODE_ALERT_MIN && ",
+      "replace": "",
+      "expect": "FAIL fewer than 3 tokens with a node reason"
+    }
+  ]
+}

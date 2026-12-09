@@ -1,0 +1,28 @@
+{
+  "_finding": "Owner, 09.12: the case store holds the 30-day free floor itself, so a route that forgets the pass check still cannot hand out events older than 30 days; only a caller holding a pass (full) lifts it and may walk back with until.",
+  "target": "apps/stocks-history.mjs",
+  "runner": [
+    "node",
+    "apps/history-older-pass.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the free floor is removed",
+      "find": "const t = full ? start : Math.max(freeFloor(now()), start)",
+      "replace": "const t = start",
+      "expect": "FAIL without full, an old since starts at the free floor and until is ignored"
+    },
+    {
+      "name": "until works without a pass",
+      "find": "const end = full && until ? Date.parse(until) : Infinity",
+      "replace": "const end = until ? Date.parse(until) : Infinity",
+      "expect": "FAIL without full, an old since starts at the free floor and until is ignored"
+    },
+    {
+      "name": "the free window is wider than 30 days",
+      "find": "export const CASES_FREE_DAYS = 30",
+      "replace": "export const CASES_FREE_DAYS = 90",
+      "expect": "FAIL 402 for older data without a pass, no rows, never cached"
+    }
+  ]
+}

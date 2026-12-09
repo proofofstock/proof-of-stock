@@ -36,7 +36,7 @@ check(`no Cyrillic and no em or en dash in ${files.length} tracked files`, hits.
 // Windows path whose backslashes were eaten as escapes, so the counter wrote its hits into a directory of that mangled
 // name in the repository root, and "git add -A" swept it into the public export (removed 13.11). A top-level entry is
 // deliberate and rare, so the list of them is written out here: anything else is a stray.
-const TOP_LEVEL = new Set(['.gitattributes', '.github', '.gitignore', 'apps', 'CHANGELOG.md', 'deployment', 'docs', 'evm', 'LICENSE', 'package.json', 'package-lock.json', 'packages', 'README.md', 'schemas', 'scripts', 'SECURITY.md', 'server.json', 'tests'])
+const TOP_LEVEL = new Set(['.gitattributes', '.github', '.gitignore', 'apps', 'CHANGELOG.md', 'changelog.d', 'deployment', 'docs', 'evm', 'LICENSE', 'package.json', 'package-lock.json', 'packages', 'README.md', 'schemas', 'scripts', 'SECURITY.md', 'server.json', 'tests'])
 const stray = [...new Set(files.map((f) => f.split('/')[0]))].filter((t) => !TOP_LEVEL.has(t))
 check('no stray entry in the repository root', stray.length === 0, stray.join(', '))
 // A claim or a token that proves something is ours belongs on the host, never here: this repository is exported to a

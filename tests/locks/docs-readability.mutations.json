@@ -11,14 +11,14 @@
     },
     {
       "name": "prose back to a small font",
-      "find": "font: 18px/1.65 var(--sans); }",
-      "replace": "font: 15px/1.65 var(--sans); }",
+      "find": "font: var(--fs-prose)/1.65 var(--sans); }",
+      "replace": "font: var(--fs-body)/1.65 var(--sans); }",
       "expect": "FAIL prose is 17 to 18px on a desktop"
     },
     {
       "name": "a phone gets 15px prose",
-      "find": "  .prose { font-size: 16.5px; line-height: 1.65; }",
-      "replace": "  .prose { font-size: 15px; line-height: 1.65; }",
+      "find": "  .prose { font-size: var(--fs-prose); line-height: 1.65; }",
+      "replace": "  .prose { font-size: var(--fs-body); line-height: 1.65; }",
       "expect": "FAIL on a phone prose is at least 16px"
     },
     {

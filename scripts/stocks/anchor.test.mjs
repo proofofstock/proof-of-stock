@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { dayFiles, previousManifest, otsFile, anchorDay, OTS_MAGIC, ANCHOR_FILE_RE, CALENDARS, parseProof, serializeProof, attestations, calendarUrl, upgradeProof, upgradeDir, anchorDays, anchorFor, checkBitcoin, blockMerkleRoots, dayFiles as _df, NotSettled } from './anchor.mjs'
+import { dayFiles, previousManifest, otsFile, anchorDay, OTS_MAGIC, ANCHOR_FILE_RE, CALENDARS, parseProof, serializeProof, attestations, calendarUrl, upgradeProof, upgradeDir, anchorDays, anchorFor, checkBitcoin, blockMerkleRoots, dayFiles as _df, NotSettled, ManifestMismatch } from './anchor.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -280,6 +280,63 @@ console.log('reading a day back (what verify_anchor hands over)')
   fs.writeFileSync(path.join(dir, `mirror-${day}.json`), JSON.stringify({ day, sha256: 'f'.repeat(64), mirrors: [{ chain: 'base', tx: '0x' + 'ab'.repeat(32), status: 'confirmed' }] }))
   check('a record of other bytes is dropped even when its entries name no hash at all', anchorFor(dir, day).mirrors.length === 0 && anchorFor(dir, day).mirror_mismatch === true)
   fs.rmSync(dir, { recursive: true, force: true })
+}
+
+console.log('a manifest found in the anchors directory is checked before it is stamped (outside audit, 08.12)')
+{
+  const uri = 'https://a.pool.opentimestamps.org'
+  const pending = () => new Response(Buffer.concat([Buffer.from([0x00]), Buffer.from('83dfe30d2ef90c8e', 'hex'), Buffer.from([uri.length + 1, uri.length]), Buffer.from(uri, 'utf8')]))
+  const run = async (out) => {
+    const asked = []; let err = null
+    try { await anchorDay({ roots, outDir: out, day: '2026-11-12', fetchImpl: async (url) => { asked.push(String(url)); return pending() }, now: () => Date.parse('2026-11-13T00:20:00Z'), log: () => {}, settleMs: 0 }) } catch (e) { err = e }
+    return { asked, err }
+  }
+  const honest = { _schema: 'proofofstock-anchor-manifest/1', day: '2026-11-12', files: dayFiles(roots, '2026-11-12', { settleMs: 0 }) }
+  const plant = (name, m) => { const d = path.join(tmp, 'planted-' + name); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'manifest-2026-11-12.json'), JSON.stringify(m)); return d }
+  const copy = (m) => JSON.parse(JSON.stringify(m))
+
+  const a = await run(plant('honest', honest))
+  check('control: a manifest already there that describes the day as it is gets stamped', !a.err && a.asked.length === CALENDARS.length, String(a.err && a.err.message))
+  const forged = copy(honest); forged.files[0].sha256 = 'f'.repeat(64)
+  const b = await run(plant('forged', forged))
+  check('a planted manifest with a hash the day file does not have is never sent to a calendar', b.err instanceof ManifestMismatch && b.asked.length === 0 && /does not hash/.test(b.err.message), String(b.err && b.err.message) + ' asked=' + b.asked.length)
+  const short = copy(honest); short.files = short.files.filter((f) => f.file !== 'history/cases-2026-11-12.jsonl')
+  const c = await run(plant('short', short))
+  check('...nor one that leaves out a day file on disk', c.err instanceof ManifestMismatch && c.asked.length === 0 && /not named/.test(c.err.message), String(c.err && c.err.message))
+  const d = await run(plant('otherday', { ...honest, day: '2026-11-11' }))
+  check('...nor one of another day', d.err instanceof ManifestMismatch && d.asked.length === 0, String(d.err && d.err.message))
+
+  // One calendar stamped the manifest; the manifest is then replaced before the other is asked: the other is not asked.
+  const sw = plant('swapped', honest)
+  const host = new URL(CALENDARS[0]).host.replace(/[^a-z0-9-]/g, '-')
+  fs.writeFileSync(path.join(sw, `manifest-2026-11-12.json.${host}.ots`), otsFile(sha(fs.readFileSync(path.join(sw, 'manifest-2026-11-12.json'))), Buffer.from('00', 'hex')))
+  fs.writeFileSync(path.join(sw, 'manifest-2026-11-12.json'), JSON.stringify({ ...honest, note: 'replaced' }))
+  const e = await run(sw)
+  check('a manifest replaced after a calendar stamped it is not sent to the next one', e.err instanceof ManifestMismatch && e.asked.length === 0 && /was made for/.test(e.err.message), String(e.err && e.err.message))
+
+  // Every calendar failed on the first run; a day file was appended to before the retry (pre-merge audit, 08.12).
+  const lagRoot = path.join(tmp, 'lag-root'), lagOut = path.join(tmp, 'lag-out')
+  const lagFile = path.join(lagRoot, 'stock-peg', 'stock-peg-2026-11-12.jsonl')
+  fs.mkdirSync(path.dirname(lagFile), { recursive: true })
+  fs.writeFileSync(lagFile, '{"a":1}\n')
+  const lagRoots = { base: lagRoot }
+  const lagRun = async (fetchImpl, at) => { const asked = []; let err = null; let r = null
+    try { r = await anchorDay({ roots: lagRoots, outDir: lagOut, day: '2026-11-12', fetchImpl: async (url) => { asked.push(String(url)); return fetchImpl() }, now: () => Date.parse(at), log: () => {}, settleMs: 0 }) } catch (e) { err = e }
+    return { asked, err, r } }
+  const first = await lagRun(async () => { throw new Error('calendar down') }, '2026-11-13T00:20:00Z')
+  check('control: a first run whose calendars all fail keeps no proof', !first.err && first.r.proofs.every((p) => p.state !== 'kept' && p.state !== 'new'), JSON.stringify(first.r && first.r.proofs))
+  const firstManifest = JSON.parse(fs.readFileSync(path.join(lagOut, 'manifest-2026-11-12.json'), 'utf8'))
+  fs.appendFileSync(lagFile, '{"a":2}\n')
+  const again = await lagRun(pending, '2026-11-13T01:20:00Z')
+  const rebuilt = JSON.parse(fs.readFileSync(path.join(lagOut, 'manifest-2026-11-12.json'), 'utf8'))
+  check('a never-stamped manifest the day file only grew past is built again and stamped, not refused forever', !again.err && again.asked.length === CALENDARS.length && rebuilt.files[0].bytes === fs.statSync(lagFile).size && rebuilt.files[0].bytes > firstManifest.files[0].bytes, String(again.err && again.err.message))
+  // The same lag, but a byte the manifest hashed was changed: not a lag, a mismatch.
+  const tamperOut = path.join(tmp, 'tamper-out')
+  fs.mkdirSync(tamperOut, { recursive: true })
+  fs.writeFileSync(path.join(tamperOut, 'manifest-2026-11-12.json'), JSON.stringify({ ...rebuilt, built_at: '2026-11-13T00:20:00Z', files: rebuilt.files.map((x) => ({ ...x, sha256: 'e'.repeat(64) })) }))
+  let tErr = null; const tAsked = []
+  try { await anchorDay({ roots: lagRoots, outDir: tamperOut, day: '2026-11-12', fetchImpl: async (url) => { tAsked.push(String(url)); return pending() }, now: () => Date.parse('2026-11-13T02:00:00Z'), log: () => {}, settleMs: 0 }) } catch (e) { tErr = e }
+  check('...but one whose hashed bytes are not the start of the file now is still refused, and sent nowhere', tErr instanceof ManifestMismatch && tAsked.length === 0, String(tErr && tErr.message))
 }
 
 fs.rmSync(tmp, { recursive: true, force: true })

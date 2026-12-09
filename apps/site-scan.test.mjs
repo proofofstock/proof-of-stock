@@ -81,6 +81,11 @@ try {
   let fontsOk = fonts.length === 4
   for (const [, f, v] of fonts) { const r = await get(`/stocks/${f}?v=${v}`); fontsOk = fontsOk && r.status === 200 && hash(r.body) === v && r.h.get('cache-control') === 'public, max-age=31536000, immutable' && r.h.get('cross-origin-resource-policy') === 'same-origin' }
   check('...and each font at that hash is that font, kept a year', fontsOk)
+  // The first screen's two faces are asked for with the stylesheet (site speed, 08.12): a preload at any other URL than
+  // the one the stylesheet names is a second download, and one without crossorigin is never used for the face.
+  const preloads = [...home.matchAll(/<link rel="preload" href="(fonts\/[a-z0-9-]+\.woff2)\?v=([0-9a-f]{12})" as="font" type="font\/woff2" crossorigin>/g)].map((m) => m[1] + '?v=' + m[2])
+  const named = new Set(fonts.map(([, f, v]) => f + '?v=' + v))
+  check('the home page preloads the latin faces, at the very URLs the stylesheet names', preloads.length === 2 && preloads.every((p) => named.has(p)) && preloads.some((p) => p.startsWith('fonts/onest-latin.')) && preloads.some((p) => p.startsWith('fonts/martian-mono-latin.')) && !/<link rel="preload" href="fonts\/[^"?]+"/.test(home), JSON.stringify(preloads))
   check('the file on disk is unchanged: the hash is written as it is served', !/\?v=/.test(read('./stocks-web/style.css').split('\n').filter((l) => l.includes('@font-face')).join('')))
 } finally { await app.stop(); fs.rmSync(root, { recursive: true, force: true }) }
 

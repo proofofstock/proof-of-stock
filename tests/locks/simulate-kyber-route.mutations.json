@@ -131,6 +131,42 @@
       "find": "  const ids = swaps.map((s) => low(s.pool))",
       "replace": "  const ids = rs.route[0].map((s) => low(s.pool))",
       "expect": "FAIL ...a route of two splits and two hops names all its pools"
+    },
+    {
+      "name": "a split-and-joined route is called a quote for something else",
+      "find": "  if (isMergedRoute(rs, tokenIn, tokenOut, amountIn)) return 'route_unverified'\n",
+      "replace": "",
+      "expect": "FAIL a route that splits through another token and joins again is route_unverified, never priced"
+    },
+    {
+      "name": "a branch into a token nobody takes on counts as joined",
+      "find": "  return [...starts].every((t) => stops.has(t)) && [...stops].every((t) => starts.has(t))",
+      "replace": "  return [...starts].every((t) => stops.has(t))",
+      "expect": "FAIL ...a branch that stops in a token no path takes on (where a copy would sit): quote_mismatch"
+    },
+    {
+      "name": "a branch from a token nobody delivers counts as joined",
+      "find": "  return [...starts].every((t) => stops.has(t)) && [...stops].every((t) => starts.has(t))",
+      "replace": "  return [...stops].every((t) => starts.has(t))",
+      "expect": "FAIL ...a branch that starts from a token no path delivers: quote_mismatch"
+    },
+    {
+      "name": "the amount spent from the stable is not held",
+      "find": "  if (!merged || !reaches || spent !== BigInt(amountIn)) return false",
+      "replace": "  if (!merged || !reaches) return false",
+      "expect": "FAIL ...paths from the stable that spend another amount: quote_mismatch"
+    },
+    {
+      "name": "a route that never reaches the token counts as joined",
+      "find": "  if (!merged || !reaches || spent !== BigInt(amountIn)) return false",
+      "replace": "  if (!merged || spent !== BigInt(amountIn)) return false",
+      "expect": "FAIL ...a branch that never reaches the token: quote_mismatch"
+    },
+    {
+      "name": "a path that loops back counts as joined",
+      "find": "    if (s === e) return false // a path that ends where it started joins nothing\n",
+      "replace": "",
+      "expect": "FAIL ...a branch that loops back to where it started: quote_mismatch"
     }
   ]
 }

@@ -1,0 +1,28 @@
+{
+  "_finding": "The chain's nodes for simulate_buy (05.12, narrowed 09.12): the configured node first, then STP_RPC_<CHAIN>_FALLBACK in order (https only), nothing else: no built-in node of another operator and no public node behind a custom one, since a dry run with a wallet tells the node the buyer's address; \"off\" keeps one node.",
+  "target": "scripts/stocks/onchain-pools.mjs",
+  "runner": [
+    "node",
+    "apps/simulate/rpc-failover.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a plain-http fallback is taken",
+      "find": ".filter((x) => /^https:\\/\\/[^\\s,]+$/.test(x))",
+      "replace": ".filter(Boolean)",
+      "expect": "FAIL STP_RPC_<CHAIN>_FALLBACK adds nodes in its order, https only"
+    },
+    {
+      "name": "a built-in second node of another operator comes back",
+      "find": "STP_RPC_BASE_FALLBACK names one, or there is none.\n    fallback: [],",
+      "replace": "STP_RPC_BASE_FALLBACK names one, or there is none.\n    fallback: ['https://base.gateway.tenderly.co'],",
+      "expect": "FAIL Base: the public node alone, no built-in second node"
+    },
+    {
+      "name": "the public node is put behind a custom one",
+      "find": "...(cfg.fallback || [])].filter(Boolean))]",
+      "replace": "...(cfg.fallback || []), cfg.rpc].filter(Boolean))]",
+      "expect": "FAIL a custom node alone: the public node is not put behind it"
+    }
+  ]
+}

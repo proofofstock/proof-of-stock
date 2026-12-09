@@ -125,11 +125,11 @@ console.log('the server: every route that carries the text')
   check('/api/passport: labels and the note', labelled(pass.identity) && pass.untrusted_text === UNTRUSTED_TEXT_NOTE && pass.resembles?.kind === 'registry_symbol', JSON.stringify(pass.identity))
 
   // ⚠ The sentences the server itself says: an agent reads them as ours. No creator's text may be inside them.
-  const rec = await mcp('recent_impostors', { chain: 'base' })
-  check('MCP recent_impostors: the lead names the address and the issuer\'s symbol only', !MARK.test(rec.content[0].text) && rec.content[0].text.includes(OTHER) && /imitates NVDAc/.test(rec.content[0].text) && !rec.content[0].text.includes(ZWSP), rec.content[0].text)
+  const rec = await mcp('list_recent_impostors', { chain: 'base' })
+  check('MCP list_recent_impostors: the lead names the address and the issuer\'s symbol only', !MARK.test(rec.content[0].text) && rec.content[0].text.includes(OTHER) && /imitates NVDAc/.test(rec.content[0].text) && !rec.content[0].text.includes(ZWSP), rec.content[0].text)
   check('...the data carries labels and the note', labelled(rec.structuredContent.items[0]) && rec.structuredContent.untrusted_text === UNTRUSTED_TEXT_NOTE && !MARK.test(rec.structuredContent.summary))
-  const mp = await mcp('stock_passport', { chain: 'base', address: OTHER })
-  check('MCP stock_passport: the lead has none of it', !MARK.test(mp.content[0].text) && !MARK.test(mp.structuredContent.summary) && /NOT an issuer token/.test(mp.content[0].text), mp.content[0].text)
+  const mp = await mcp('get_stock_passport', { chain: 'base', address: OTHER })
+  check('MCP get_stock_passport: the lead has none of it', !MARK.test(mp.content[0].text) && !MARK.test(mp.structuredContent.summary) && /NOT an issuer token/.test(mp.content[0].text), mp.content[0].text)
   check('...the data carries labels and the note', labelled(mp.structuredContent.identity) && mp.structuredContent.untrusted_text === UNTRUSTED_TEXT_NOTE)
   const mv = await mcp('verify_stock_tokens', { chain: 'base', addresses: [OTHER] })
   check('MCP verify_stock_tokens: nothing of it anywhere', !MARK.test(JSON.stringify(mv)), JSON.stringify(mv).slice(0, 300))
@@ -152,7 +152,8 @@ console.log('the server: every route that carries the text')
   const rhFetch = async (url) => String(url).startsWith(ROBINHOOD_ASSETS_URL)
     ? { ok: true, status: 200, json: async () => ({ assets: [{ tokenSymbol: 'NVDA', tokenName: 'NVIDIA  Robinhood Token', isin: 'US67066G1040', currentMultiplier: '1', status: 'ASSET_STATUS_ACTIVE', deployments: [{ chainId: 4663, contractAddress: RH_LISTED }] }] }) }
     : String(url).startsWith(ROBINHOOD_PRICES_URL) ? { ok: true, status: 200, json: async () => ({ quotes: [] }) } : { ok: false, status: 503, json: async () => ({}) }
-  const app2 = createStocksWeb({ listLocks: false, roots: { base: path.join(tmp, 'none'), robinhood: rhRoot }, fetchImpl: rhFetch, now: () => NOW, log: () => {}, analytics: { enabled: false } })
+  // No co-issuer list here: with Ondo's list unread, the passport rightly makes no look-alike claim at all (claim gate).
+  const app2 = createStocksWeb({ listLocks: false, roots: { base: path.join(tmp, 'none'), robinhood: rhRoot }, fetchImpl: rhFetch, now: () => NOW, log: () => {}, analytics: { enabled: false }, coIssuers: { enabled: false } })
   const { port: port2 } = await app2.start(0, '127.0.0.1')
   const p2 = await (await fetch(`http://127.0.0.1:${port2}/stocks/api/passport?chain=robinhood&address=${OTHER}`)).json()
   check('a long name known only from the impostor list: resembles is decided on the full name', p2.resembles?.kind === 'issuer_name_suffix' && p2.impostor_listing != null, JSON.stringify({ r: p2.resembles, e: p2.error }))

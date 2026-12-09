@@ -1,0 +1,46 @@
+{
+  "_finding": "The grant file the limit mode reads (06.12): USDC on Base, to this agent only, inside its window, with no field it does not know; and the agent's key signs for Base only, from a Base node, under a gas cap.",
+  "target": "packages/buy-skill/buy-stock-token/scripts/permission.mjs",
+  "runner": [
+    "node",
+    "packages/buy-skill/buy-stock-token/scripts/spend.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a grant for another agent is used",
+      "find": "    if (spender && g.spender.toLowerCase() !== spender.toLowerCase()) throw new Error('grant_for_another_agent')\n",
+      "replace": "",
+      "expect": "FAIL the grant is for another agent"
+    },
+    {
+      "name": "an ended grant is used",
+      "find": "    if (t >= p.end) throw new Error('grant_ended')\n",
+      "replace": "",
+      "expect": "FAIL the grant has ended"
+    },
+    {
+      "name": "a grant for another token is used",
+      "find": "    if (p.token.toLowerCase() !== USDC_BASE) throw new Error('grant_not_usdc')\n",
+      "replace": "",
+      "expect": "FAIL the grant is not for USDC"
+    },
+    {
+      "name": "another manager is trusted",
+      "find": " || g.manager !== SPEND_PERMISSION_MANAGER) throw",
+      "replace": ") throw",
+      "expect": "FAIL the grant names another manager"
+    },
+    {
+      "name": "a permission for another agent is used",
+      "find": "    if (spender && p.spender.toLowerCase() !== spender.toLowerCase()) throw new Error('grant_for_another_agent')\n",
+      "replace": "",
+      "expect": "FAIL the permission is for another agent"
+    },
+    {
+      "name": "an allowance of another token is used",
+      "find": "    if (String(g.token).toLowerCase() !== USDC_BASE) throw new Error('grant_not_usdc')\n",
+      "replace": "",
+      "expect": "FAIL the allowance is not of USDC"
+    }
+  ]
+}

@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://proofofstock.xyz/docs/reference/passport.schema.json",
   "title": "Proof of Stock passport answer (GET /api/passport)",
-  "description": "v0.6.0. The body of a 200 answer from GET /api/passport, built by evm/core/stocks/passport.mjs buildPassport and extended by apps/stocks-web.mjs passportOf. Two shapes, told apart by in_registry. Premium and spread are fractions (0.0025 = 0.25%). Prices are USD per token. The MCP tool stock_passport returns the same object in structuredContent, plus `summary`, and without `series_points` unless include_series is true. Held equal to the code by docs/reference/passport-schema.test.mjs.",
+  "description": "v0.6.0. The body of a 200 answer from GET /api/passport, built by evm/core/stocks/passport.mjs buildPassport and extended by apps/stocks-web.mjs passportOf. Two shapes, told apart by in_registry. Premium and spread are fractions (0.0025 = 0.25%). Prices are USD per token. The MCP tool get_stock_passport returns the same object in structuredContent, plus `summary`, and without `series_points` unless include_series is true. Held equal to the code by docs/reference/passport-schema.test.mjs.",
   "oneOf": [
     { "$ref": "#/definitions/in_registry" },
     { "$ref": "#/definitions/not_in_registry" }
@@ -19,7 +19,7 @@
     "note": {
       "enum": ["not_in_registry", "no_readings", "no_reference", "reference_held_market_closed", "reference_held_market_open",
         "trading_halted", "paused", "no_dex_price", "pools_capped", "multiplier_change_pending", "calendar_unknown",
-        "reference_spread_wide", "reading_stale", "not_minted", "sources_disagree", "pools_disagree", "pool_price_implausible", "transfers_restricted", "transfers_paused", "pool_inactive"]
+        "reference_spread_wide", "reading_stale", "not_minted", "sources_disagree", "pools_disagree", "pool_price_implausible", "transfers_restricted", "transfers_paused", "pool_inactive", "issuer_paused", "sequencer_not_up"]
     },
     "transfers": {
       "description": "Base only (null on Robinhood Chain): what the token's own B20 transfer rules allow, read from Base at one block (docs/b20-transfers-tz.md, evm/core/stocks/b20.mjs). The issuer's own rule, never a verdict: it does not change in_registry. unknown when a read failed, a bound policy id does not exist, an answer did not decode, or the reading is older than 15 minutes.",
@@ -47,11 +47,60 @@
           "items": { "type": "object", "required": ["name", "address", "allowed", "scopes"], "additionalProperties": false, "properties": { "name": { "enum": ["kyberswap_router", "aerodrome_router", "pool", "uniswap_v4"] }, "address": { "$ref": "#/definitions/address" }, "allowed": { "type": ["boolean", "null"], "description": "every scope checked for this venue" }, "scopes": { "type": "object", "description": "each scope checked for this venue, by its role: sender, receiver, executor", "additionalProperties": false, "properties": { "sender": { "type": ["boolean", "null"] }, "receiver": { "type": ["boolean", "null"] }, "executor": { "type": ["boolean", "null"] } } } } }
         },
         "pause": {
-          "type": "object", "required": ["chain", "chain_source", "issuer_list", "issuer_list_features", "issuer_list_source", "agree"], "additionalProperties": false,
+          "type": "object", "required": ["chain", "chain_source", "issuer_list", "issuer_list_features", "issuer_list_source", "agree", "features", "issuer_paused", "features_block", "features_source"], "additionalProperties": false,
           "description": "the pause as the chain says it and as the issuer's list says it, labelled by source; the chain is what a swap meets",
-          "properties": { "chain": { "type": ["boolean", "null"] }, "chain_source": { "type": "string" }, "issuer_list": { "type": ["boolean", "null"] }, "issuer_list_features": { "type": ["array", "null"], "items": { "type": "string" } }, "issuer_list_source": { "type": "string" }, "agree": { "type": ["boolean", "null"] } }
+          "properties": { "chain": { "type": ["boolean", "null"] }, "chain_source": { "type": "string" }, "issuer_list": { "type": ["boolean", "null"] }, "issuer_list_features": { "type": ["array", "null"], "items": { "type": "string" } }, "issuer_list_source": { "type": "string" }, "agree": { "type": ["boolean", "null"] },
+            "features": { "type": "object", "required": ["TRANSFER", "MINT", "BURN", "SEIZE"], "additionalProperties": false, "description": "isPaused(feature) on the token for each B20 PausableFeature (TRANSFER 0, MINT 1, BURN 2, SEIZE 3), from a current reading; null when not read, never false", "properties": { "TRANSFER": { "type": ["boolean", "null"] }, "MINT": { "type": ["boolean", "null"] }, "BURN": { "type": ["boolean", "null"] }, "SEIZE": { "type": ["boolean", "null"] } } },
+            "issuer_paused": { "type": ["boolean", "null"], "description": "true when MINT or BURN is paused on chain (note issuer_paused; simulate_buy refuses, issuer_paused); false only when both read false; null when one was not read" },
+            "features_block": { "type": ["integer", "null"], "description": "the block the features were read at; null when not current" },
+            "features_source": { "type": "string" } }
         },
         "current": { "type": "boolean", "description": "a reading the two RPCs agreed on, at a block current by its own time: its definite answers stand even when another sub-call failed" },
+        "source": { "type": "string" }
+      }
+    },
+    "oracles": {
+      "description": "Base only (null on Robinhood Chain, absent where the site runs no B20 reader): Chainlink's public feeds for this token and Base's L2 sequencer uptime feed, read with the B20 reading at one block on two RPCs that must agree (evm/core/stocks/chainlink.mjs). Each feed says its kind, whether its price is per token or unsettled, its price and age, and how it stands against the passport's reference where both are the same kind of price per token (the multiplier is never applied to a per-token price). No verdict reads a feed. A reading that is not current shows no price.",
+      "type": ["object", "null"],
+      "required": ["current", "reason", "block", "checked_at", "age_s", "sequencer", "feeds", "source"],
+      "additionalProperties": false,
+      "properties": {
+        "current": { "type": "boolean" },
+        "reason": { "enum": ["not_read", "read_failed", "stale", "rpc_disagree", "single_source", null] },
+        "block": { "type": ["integer", "null"] },
+        "checked_at": { "$ref": "#/definitions/iso_time_or_null" },
+        "age_s": { "type": ["integer", "null"], "minimum": 0 },
+        "sequencer": {
+          "type": "object", "required": ["state", "reason", "status_since", "grace_until", "grace_s", "block", "feed", "source"], "additionalProperties": false,
+          "description": "up only from a current reading whose status has been up for grace_s; down, grace (up for less than grace_s) or unknown otherwise. Anything but up makes simulate_buy's and check_before_buy's price comparisons unknown (sequencer_not_up)",
+          "properties": { "state": { "enum": ["up", "down", "grace", "unknown"] }, "reason": { "enum": ["not_read", "read_failed", "stale", "rpc_disagree", "single_source", "undecodable", "started_in_future", null] }, "status_since": { "$ref": "#/definitions/iso_time_or_null" }, "grace_until": { "$ref": "#/definitions/iso_time_or_null" }, "grace_s": { "type": "integer" }, "block": { "type": ["integer", "null"] }, "feed": { "$ref": "#/definitions/address" }, "source": { "type": "string" } }
+        },
+        "feeds": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["kind", "kind_words", "description", "proxy", "decimals", "prices", "unit_basis", "price_usd", "updated_at", "age_s", "round_id", "refused", "vs_reference", "used_by"],
+            "properties": {
+              "kind": { "enum": ["nav", "ref_price", "smoothed_24_7"] },
+              "kind_words": { "type": "string" },
+              "description": { "type": "string", "description": "the feed's description(), pinned and checked at every read" },
+              "proxy": { "$ref": "#/definitions/address" },
+              "decimals": { "type": "integer" },
+              "prices": { "enum": ["token", "unsettled"], "description": "token: per token, the multiplier already in it; unsettled: not known whether per share or per token, and compared with nothing" },
+              "unit_basis": { "type": "string" },
+              "price_usd": { "$ref": "#/definitions/number_or_null" },
+              "updated_at": { "$ref": "#/definitions/iso_time_or_null" },
+              "age_s": { "type": ["integer", "null"], "minimum": 0 },
+              "round_id": { "type": ["string", "null"], "pattern": "^[0-9]+$" },
+              "refused": { "enum": ["not_current", "call_failed", "description_mismatch", "decimals_mismatch", "undecodable", "no_answer", "round_incomplete", "feed_stale", null] },
+              "vs_reference": {
+                "type": "object", "additionalProperties": false, "required": ["reference_kind", "reference_usd", "diff", "multiplier_applied", "compared", "not_compared"],
+                "properties": { "reference_kind": { "type": ["string", "null"] }, "reference_usd": { "$ref": "#/definitions/number_or_null" }, "diff": { "$ref": "#/definitions/number_or_null", "description": "price_usd / reference_usd - 1, both per token" }, "multiplier_applied": { "const": false }, "compared": { "type": "boolean" }, "not_compared": { "enum": ["unit_unsettled", "no_reference_of_this_kind", "no_feed_price", null] } }
+              },
+              "used_by": { "type": "string" }
+            }
+          }
+        },
         "source": { "type": "string" }
       }
     },
@@ -82,7 +131,7 @@
       "required": ["kind", "ticker", "registry_symbol", "registry_address"],
       "additionalProperties": false,
       "properties": {
-        "kind": { "enum": ["registry_symbol", "issuer_name_suffix", "registry_name", "ticker"] },
+        "kind": { "enum": ["registry_symbol", "issuer_name_suffix", "registry_name", "name_and_symbol", "ticker"] },
         "ticker": { "$ref": "#/definitions/string_or_null" },
         "registry_symbol": { "$ref": "#/definitions/string_or_null" },
         "registry_address": { "$ref": "#/definitions/address_or_null" }
@@ -342,7 +391,8 @@
       "required": ["status", "first_seen_at", "flagged_at", "source", "archived_at", "closed_at", "events"],
       "additionalProperties": false,
       "properties": {
-        "status": { "enum": ["open", "listed_by_issuer", "closed"] },
+        "status": { "enum": ["open", "listed_by_issuer", "closed", "listed_now", "unchecked"], "description": "listed_now: the archive holds the case open, but an issuer's own list names the address now (the collector records the close on its next pass); unchecked: an issuer list on the chain was not read lately, so no look-alike claim is made. Neither is a look-alike claim." },
+        "withheld_note": { "type": "string", "description": "present with listed_now and unchecked: why the case is not served as open" },
         "first_seen_at": { "$ref": "#/definitions/iso_time_or_null" },
         "flagged_at": { "$ref": "#/definitions/iso_time_or_null" },
         "source": { "enum": ["observed", "backfilled", null] },
@@ -396,6 +446,7 @@
       "additionalProperties": false,
       "properties": {
         "transfers": { "$ref": "#/definitions/transfers" },
+        "oracles": { "$ref": "#/definitions/oracles" },
         "address": { "$ref": "#/definitions/address" },
         "chain_id": { "$ref": "#/definitions/chain_id" },
         "generated_at": { "$ref": "#/definitions/iso_time" },
@@ -461,6 +512,7 @@
         "same_stock_elsewhere": { "type": "array", "maxItems": 0 },
         "series_points": { "type": "array", "maxItems": 0 },
         "impostor_listing": { "$ref": "#/definitions/impostor_listing" },
+        "co_registries_unavailable": { "description": "the co-issuer lists on this chain that were not read lately (issuer:chain); present only then. They may name this address, so the passport makes no look-alike claim: resembles and impostor_listing are null.", "type": "array", "minItems": 1, "items": { "type": "string" } },
         "case": { "$ref": "#/definitions/case" },
         "readings_loaded": { "type": "boolean" },
         "registry_age_s": { "type": "integer", "minimum": 0 }

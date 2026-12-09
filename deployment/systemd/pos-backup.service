@@ -24,7 +24,7 @@ EnvironmentFile=/etc/pos/backup.env
 # status file, and stp-health alerts on it (backup:sources). Then the two small directories stp-web keeps that nothing
 # else holds (27.11): the published agent tests, whose links and badges people put in their READMEs for 30 days, and the
 # ledger of paid passes (stp-x402), which people paid for. Both are 0700 for user pos, hence the capability below.
-Environment=POS_BACKUP_SOURCE=/var/lib/pos:/var/lib/stp-anchors:/var/lib/stp-agent-test:/var/lib/stp-x402
+Environment=POS_BACKUP_SOURCE=/var/lib/pos:/var/lib/stp-anchors:/var/lib/stp-agent-test:/var/lib/stp-x402:/var/lib/stp-impostor-buyers
 Environment=POS_BACKUP_STATUS=/var/lib/pos-backup/status.json
 Environment=RESTIC_CACHE_DIR=/var/cache/pos-backup
 Environment=HOME=/var/lib/pos-backup
@@ -48,7 +48,8 @@ NoNewPrivileges=true
 # files do not exist for it (systemd reads EnvironmentFile= /etc/pos/backup.env before this applies).
 CapabilityBoundingSet=CAP_DAC_READ_SEARCH
 AmbientCapabilities=CAP_DAC_READ_SEARCH
-InaccessiblePaths=-/etc/pos -/etc/stp -/etc/shadow -/etc/gshadow
+# The capability reads past file modes, so the host's TLS and SSH keys are hidden too (outside audit, 08.12).
+InaccessiblePaths=-/etc/pos -/etc/stp -/etc/shadow -/etc/gshadow -/etc/letsencrypt -/etc/ssh
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true

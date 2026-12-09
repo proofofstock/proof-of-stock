@@ -15,8 +15,9 @@ import { SELECTORS as AERO, impactVsMid } from './simulate/quote-aerodrome.mjs'
 import { STABLES, mapKey, allowanceKey, simulateSwap } from './simulate/sim-evm.mjs'
 import { world, T, X, OTHER, W, POOL, POOL2, D, REVERT, HIGH, OTHER_ROUTER, w, strip } from './simulate/fake-world.mjs'
 import { KYBER_ROUTER } from '../packages/proofofstock-guard/examples/agent-buy.mjs'
-import { V4_POOL_MANAGERS, WRAPPED_NATIVE, FERMI_SETTLEMENT, v4PoolId, poolEvidence } from './simulate/quote-kyberswap.mjs'
+import { V4_POOL_MANAGERS, WRAPPED_NATIVE, FERMI_SETTLEMENT, v4PoolId, poolEvidence, routeProblem } from './simulate/quote-kyberswap.mjs'
 import { createB20Chain } from './simulate/fake-b20.mjs'
+import { sequencerOf } from '../evm/core/stocks/chainlink.mjs'
 import { createB20Reader } from './b20-reader.mjs'
 import { assemble as checkAssemble, parseInput as checkParse } from '../evm/core/stocks/check-before-buy.mjs'
 import { ONCHAIN, PIN_BEHIND } from '../scripts/stocks/onchain-pools.mjs'
@@ -50,9 +51,12 @@ function siteData ({ verdict = 'listed', chain = 'base', passport = {} } = {}) {
     passport: async (c, a, s) => { seen.used.push(s); return { status: 200, body: { issuer: { symbol: 'TSLAc', minted: chain === 'base' ? true : null, paused: [], ...(passport.issuer || {}) }, reference: { kind: 'nav', price_usd: 100, updated_at: '2026-12-01T14:59:20Z', age_s: 40, halted: false }, latest: null, notes: [], market_now: { session: 'regular' } } } },
   }
 }
+const ONE_NODE = { STP_RPC_BASE_FALLBACK: 'off', STP_RPC_ROBINHOOD_FALLBACK: 'off' }
 const inputOf = (o) => parseInput({ chain: 'base', token: T, usd: 25, ...o }).input
 async function run (wd, o = {}, { data = siteData({ chain: wd.chain }), client = 'c1', sim = null } = {}) {
-  const s = sim || createSimulator({ data, fetchImpl: wd.fetchImpl, env: {}, now, log: () => {} })
+  // One node per chain here: the fake world answers every URL alike, so a fault it is told to make must stay a fault.
+  // The next node is tested on its own below (rpc failover).
+  const s = sim || createSimulator({ data, fetchImpl: wd.fetchImpl, env: ONE_NODE, now, log: () => {} })
   const r = await s.run(inputOf({ chain: wd.chain, ...o }), { client })
   return { ...r, sim: s, data }
 }
@@ -269,6 +273,28 @@ console.log('KyberSwap is held to the swap asked for, in the route and in the bu
   check('a route whose last hop delivers another token is quote_mismatch, whatever the summary says', lookalike.body.quote.result === 'unknown' && lookalike.body.quote.reason === 'quote_mismatch')
   const short = await run(world('robinhood', { kyber: ({ rs, sell }) => ({ status: 200, body: { code: 0, data: { routeSummary: sell ? rs : { ...rs, route: [[{ ...rs.route[0][0], swapAmount: '1' }]] } } } }) }))
   check('...and one whose paths spend another amount than asked', short.body.quote.reason === 'quote_mismatch')
+  // 07.12: for larger amounts KyberSwap splits the stable, part through another token, and joins the paths again. Its
+  // route is then no list of stable-to-token paths. Still no quote, but named as what it is, never as a passing failure.
+  const MID = '0x' + '42'.repeat(20)
+  const mergedOf = (rs) => {
+    const h = rs.route[0][0], all = BigInt(rs.amountIn), half = all / 2n
+    return { ...rs, route: [[{ ...h, swapAmount: String(half), tokenOut: MID }], [{ ...h, swapAmount: String(all - half) }], [{ ...h, tokenIn: MID, swapAmount: '5' }]] }
+  }
+  const merged = await run(world('robinhood', { kyber: ({ rs, sell }) => ({ status: 200, body: { code: 0, data: { routeSummary: sell ? rs : mergedOf(rs) } } }) }))
+  check('a route that splits through another token and joins again is route_unverified, never priced', merged.body.quote.result === 'unknown' && merged.body.quote.reason === 'route_unverified' && merged.body.outcome !== 'quoted', JSON.stringify(merged.body.quote))
+  check('...and the lead says it is the route for this size, not a failure of the moment', /splits through other tokens and joins again/.test(merged.body.summary) && /no price for this size/.test(merged.body.summary) && !/right now/.test(merged.body.summary), merged.body.summary)
+  {
+    const rs = { amountIn: '1000', route: [[{ tokenIn: T, tokenOut: X, swapAmount: '1000' }]] }
+    const S = T, TOK = X, N = '0x' + '43'.repeat(20)
+    const path = (a, b, amt) => [{ tokenIn: a, tokenOut: b, swapAmount: amt }]
+    check('routeProblem: split and joined through one token, spending exactly the amount: route_unverified', routeProblem({ route: [path(S, MID, '400'), path(S, TOK, '600'), path(MID, TOK, '9')] }, S, TOK, '1000') === 'route_unverified')
+    check('...a branch that stops in a token no path takes on (where a copy would sit): quote_mismatch', routeProblem({ route: [path(S, MID, '400'), path(S, TOK, '600'), path(MID, TOK, '9'), path(S, N, '0')] }, S, TOK, '1000') === 'quote_mismatch')
+    check('...a branch that starts from a token no path delivers: quote_mismatch', routeProblem({ route: [path(S, TOK, '1000'), path(N, TOK, '9')] }, S, TOK, '1000') === 'quote_mismatch')
+    check('...paths from the stable that spend another amount: quote_mismatch', routeProblem({ route: [path(S, MID, '400'), path(S, TOK, '599'), path(MID, TOK, '9')] }, S, TOK, '1000') === 'quote_mismatch')
+    check('...a branch that never reaches the token: quote_mismatch', routeProblem({ route: [path(S, MID, '1000'), path(MID, N, '9'), path(N, MID, '1')] }, S, TOK, '1000') === 'quote_mismatch')
+    check('...a branch that loops back to where it started: quote_mismatch', routeProblem({ route: [path(S, MID, '1000'), path(MID, MID, '9'), path(N, TOK, '1'), path(N, N, '1')] }, S, TOK, '1000') === 'quote_mismatch')
+    check('...a plain route is still checked as before', routeProblem(rs, S, TOK, '1000') === null)
+  }
   for (const [what, patch] of [['another output token', { dstToken: X }], ['another recipient', { dstReceiver: OTHER }], ['another input amount', { amount: '1' }], ['another input token', { srcToken: OTHER }]]) {
     const r = await run(world('robinhood', { buildPatch: patch }), { chain: 'robinhood', wallet: W })
     check(`a build for ${what} is not run: build_mismatch, never would_succeed`, r.body.simulation.result === 'unknown' && r.body.simulation.reason === 'build_mismatch', JSON.stringify(r.body.simulation))
@@ -370,6 +396,8 @@ console.log('would_succeed rests on what the call moved (eth_simulateV1 logs)')
   await run(pinW, { wallet: W })
   const tags = pinW.requests.filter((q) => q.kind === 'rpc' && ['eth_call', 'eth_estimateGas', 'eth_simulateV1', 'eth_getBalance', 'eth_getStorageAt'].includes(q.method) && String(q.params?.[0]?.to).toLowerCase() !== '0xca11bde05977b3631167028862be2a173976ca11' && q.params?.[0]?.data !== '0x313ce567').map((q) => q.params[q.params.length - (q.method === 'eth_call' || q.method === 'eth_estimateGas' ? (q.params.length === 3 ? 2 : 1) : 1)])
   check('every read of the dry run is pinned by the block\'s hash (EIP-1898), never its height', tags.length > 5 && tags.every((t) => t && typeof t === 'object' && /^0x[0-9a-f]{64}$/.test(t.blockHash)), JSON.stringify(tags.slice(0, 3)))
+  // Outside audit, 09.12: as the quote's pin, so a node holding the hash only on a side branch refuses.
+  check('...and requireCanonical, as the quote\'s pin', tags.length > 5 && tags.every((t) => t && t.requireCanonical === true), JSON.stringify(tags.slice(0, 2)))
   // The reviewer's controlled case: a full fill on an older parent's state, a partial one on the read block's own.
   const parent = await run(world('base', { partialAtHead: true }), { wallet: W })
   check('a partial fill on the read block\'s own post-state is not would_succeed, whatever an older parent would have done', parent.body.simulation.result === 'unknown' && parent.body.simulation.reason === 'transfer_mismatch', JSON.stringify(parent.body.simulation))
@@ -922,6 +950,51 @@ console.log('the audit of 05.12: no "no route" from a line not read, the list a 
   check('Robinhood Chain, a sell-back near the input: quoted, the line judged fit, its share said', fb.outcome === 'quoted' && fb.quote.fit === true && fb.quote.sell_back_share > 0.5 && fb.quote.impact_basis === 'not_measured', JSON.stringify([fb.outcome, fb.quote.fit, fb.quote.sell_back_share]))
 }
 
+console.log('the next node when one cannot answer (outside QA and audit, 05.12)')
+{
+  // The second node is the host's own (STP_RPC_BASE_FALLBACK): there is no built-in one, since a dry run with a wallet
+  // tells the node the buyer's address. The fake world answers any URL alike; here the public node is down and the
+  // host's second node is the world.
+  const PUB = 'https://mainnet.base.org', GW = 'https://base-second.example'
+  const FB = { STP_RPC_BASE_FALLBACK: GW }
+  const split = (wd, { pub = 'down', gw = 'up' } = {}) => {
+    const asked = { pub: 0, gw: 0 }
+    const fetchImpl = async (url, init) => {
+      if (url === PUB) { asked.pub++; if (pub === 'down') return { ok: false, status: 429, json: async () => ({}) } }
+      if (url === GW) { asked.gw++; if (gw === 'down') throw new Error('ECONNREFUSED') }
+      return wd.fetchImpl(url === GW ? PUB : url, init)
+    }
+    return { fetchImpl, asked }
+  }
+  const wd = world('base')
+  const net = split(wd)
+  const sim = createSimulator({ data: siteData(), fetchImpl: net.fetchImpl, env: FB, now, log: () => {} })
+  const r = (await sim.run(inputOf({ wallet: W }), { client: 'fo1' })).body
+  check('the public node rate-limited: the quote, the sell-back and the dry run come from the next node', r.outcome === 'quoted' && r.quote.result === 'ok' && r.simulation && r.simulation.result === 'would_succeed' && net.asked.gw > 0, JSON.stringify([r.outcome, r.quote.reason, r.simulation && r.simulation.result, r.simulation && r.simulation.reason, net.asked]))
+  check('...the Aerodrome line (read on the chain, not from the aggregator) is read through the next node too', aeroLine(r) && aeroLine(r).result === 'ok', JSON.stringify(aeroLine(r) && [aeroLine(r).result, aeroLine(r).reason]))
+  check('...and the simulator counts the switches', sim.counters.rpc_failovers > 0, String(sim.counters.rpc_failovers))
+  const before = net.asked.pub
+  await sim.run(inputOf({ wallet: W, usd: 30 }), { client: 'fo2' })
+  check('...while the public node cools down, the next answer does not ask it first, so it is not asked at all', net.asked.pub === before, JSON.stringify(net.asked))
+  const both = split(world('base'), { pub: 'down', gw: 'down' })
+  const d = (await createSimulator({ data: siteData(), fetchImpl: both.fetchImpl, env: FB, now, log: () => {} }).run(inputOf({ wallet: W }), { client: 'fo3' })).body
+  check('every node down: unknown, never a quote and never would_succeed', d.outcome !== 'quoted' && d.quote.result === 'unknown' && (!d.simulation || d.simulation.result === 'unknown'), JSON.stringify([d.outcome, d.quote.result, d.quote.reason, d.simulation && d.simulation.result]))
+  const rev = world('base', { estimateFails: true, estimateRevert: true })
+  const rn = split(rev, { pub: 'up' })
+  const rv = (await createSimulator({ data: siteData(), fetchImpl: rn.fetchImpl, env: FB, now, log: () => {} }).run(inputOf({ wallet: W }), { client: 'fo4' })).body
+  check('a revert from a working node is its answer: the next node is never asked for a better one', rn.asked.gw === 0 && rv.simulation && rv.simulation.result !== 'would_succeed', JSON.stringify([rn.asked, rv.simulation && rv.simulation.result, rv.simulation && rv.simulation.reason]))
+  // No host list: the public node is the only one, and no other address is ever asked, with the wallet in it or not.
+  const hosts = new Set()
+  const lone = world('base')
+  const loneFetch = async (url, init) => {
+    if (/^https?:/.test(String(url)) && init && init.method === 'POST' && /jsonrpc/.test(String(init.body || ''))) hosts.add(new URL(url).host)
+    if (url === PUB) return { ok: false, status: 429, json: async () => ({}) }
+    return lone.fetchImpl(url, init)
+  }
+  const nl = (await createSimulator({ data: siteData(), fetchImpl: loneFetch, env: {}, now, log: () => {} }).run(inputOf({ wallet: W }), { client: 'fo5' })).body
+  check('no STP_RPC_BASE_FALLBACK: the public node down is unknown, and no other node is asked for the chain', nl.quote.result === 'unknown' && (!nl.simulation || nl.simulation.result !== 'would_succeed') && [...hosts].join() === 'mainnet.base.org', JSON.stringify([nl.outcome, nl.quote.result, [...hosts]]))
+}
+
 console.log('Robinhood Chain: the token\'s own paused() and the mid of the route\'s one pool (outside audit, 07.12)')
 {
   const rhData = () => siteData({ chain: 'robinhood' })
@@ -997,6 +1070,76 @@ console.log('Robinhood Chain: the token\'s own paused() and the mid of the route
   check('the quote more than pool_thin over the one pool\'s mid: not the price (no_fit_quote, pool_thin)', thin.outcome === 'checked' && thin.quote.reason === 'no_fit_quote' && thin.venues.kyberswap.unfit.includes('pool_thin') && thin.venues.kyberswap.impact_basis === 'single_pool_mid', JSON.stringify([thin.outcome, thin.quote.reason, thin.venues.kyberswap && thin.venues.kyberswap.unfit]))
   const thinW = (await run(rhw({ slot0: midAt(90) }), { wallet: W }, { data: rhData() })).body
   check('...with a wallet: the dry run of a quote that is not the price is not this answer (no_quote)', thinW.simulation.result === 'unknown' && thinW.simulation.reason === 'no_quote')
+}
+
+console.log('the issuer\'s pause of MINT or BURN on chain, and Base\'s sequencer (owner, 08.12)')
+{
+  const zero = { sender: '0', receiver: '0', executor: '0' }
+  /** A Base world read once by the site's reader: the token's feature pauses, and the sequencer feed's answer. */
+  async function feWorld ({ paused = false, features = {}, sequencer, later = 0 } = {}) {
+    const chain = createB20Chain({ tokens: { [T]: { policies: zero, paused, features } }, kinds: {}, oracles: sequencer === undefined ? {} : { sequencer } })
+    const wd = world('base', { b20: chain, blockTime: () => Math.floor(clock / 1000) })
+    const reader = createB20Reader({ fetchImpl: wd.fetchImpl, env: {}, now, log: () => {} })
+    await reader.refresh([{ address: T, symbol: 'TSLAc', paused: [] }], { poolsOf: () => [POOL, POOL2] })
+    wd.requests.length = 0; wd.swapCalls = 0
+    const data = siteData()
+    data.transfers = (c, a) => ({ block: transfersOf(reader.get(a), { now: clock + later, listPaused: [] }), reading: reader.get(a) })
+    data.sequencer = (c) => sequencerOf(reader.oracles(), { now: clock + later })
+    return { wd, chain, data, reader }
+  }
+  const cbb = (body, policy = {}) => checkAssemble({ input: checkParse({ chain: 'base', token: T, usd: 25, policy }).input, sim: body, passport: null, current: null, now: clock, links: {} })
+  const sbRule = (d) => d.rules.find((x) => x.rule === 'simulated_buy')
+
+  const base = await feWorld()
+  const br = await run(base.wd, {}, { data: base.data })
+  check('nothing paused, the sequencer up since long ago: quoted, compared with the limit, context.sequencer up', br.body.outcome === 'quoted' && typeof br.body.premium_check.within === 'boolean' && br.body.context.sequencer?.state === 'up' && br.body.context.transfers.issuer_paused === false)
+
+  for (const f of ['MINT', 'BURN']) {
+    const m = await feWorld({ features: { [f]: true } })
+    const mr = await run(m.wd, { wallet: W }, { data: m.data })
+    check(`${f} paused on chain: refused, issuer_paused, no quote, and its own sentence naming ${f} and the block`, mr.body.outcome === 'refused' && mr.body.verdict.reason === 'issuer_paused' && mr.body.quote === null && new RegExp(`paused ${f} on chain`).test(mr.body.summary) && /at block \d+/.test(mr.body.summary), mr.body.summary)
+    check('...from memory: no outside call at all', outside(m.wd) === 0, JSON.stringify(m.wd.requests.slice(0, 3)))
+    check('...context.transfers says which feature, and the block', mr.body.context.transfers.pause_features[f] === true && mr.body.context.transfers.issuer_paused === true && Number.isInteger(mr.body.context.transfers.pause_block))
+    for (const failOpenLike of [{}, { strict: true }, { max_premium: null }]) {
+      const d = cbb(mr.body, failOpenLike)
+      check(`...check_before_buy: deny on simulated_buy (issuer_paused), policy ${JSON.stringify(failOpenLike)}`, d.decision === 'deny' && sbRule(d).ok === false && sbRule(d).reason === 'issuer_paused', JSON.stringify([d.decision, sbRule(d)]))
+    }
+  }
+  const tm = await feWorld({ paused: true, features: { MINT: true } })
+  const tmr = await run(tm.wd, {}, { data: tm.data })
+  check('TRANSFER and MINT paused: transfers_paused first (the swap itself reverts)', tmr.body.verdict.reason === 'transfers_paused')
+  const sz = await feWorld({ features: { SEIZE: true } })
+  const szr = await run(sz.wd, {}, { data: sz.data })
+  check('SEIZE paused alone: not refused, quoted, and said in context', szr.body.outcome === 'quoted' && szr.body.context.transfers.pause_features.SEIZE === true && szr.body.context.transfers.issuer_paused === false)
+  const un = await feWorld({ features: { MINT: 'fail' } })
+  const unr = await run(un.wd, {}, { data: un.data })
+  check('isPaused(MINT) not readable: never refused on it, never "not paused": transfers unknown, undecodable', unr.body.outcome === 'quoted' && unr.body.context.transfers.state === 'unknown' && unr.body.context.transfers.reason === 'undecodable' && unr.body.context.transfers.issuer_paused === null)
+  const und = cbb(unr.body)
+  check('...check_before_buy on it: never allow (transfers_allow_buyer unknown)', und.decision !== 'allow' && und.rules.find((x) => x.rule === 'transfers_allow_buyer').ok === null)
+  const st = await feWorld({ features: { MINT: true }, later: 3600e3 })
+  const str = await run(st.wd, {}, { data: st.data })
+  check('a stale reading that once said MINT paused: not refused on it, transfers unknown, stale', str.body.outcome === 'quoted' && str.body.context.transfers.reason === 'stale' && str.body.context.transfers.issuer_paused === null)
+
+  const T0 = () => Math.floor(clock / 1000)
+  for (const [what, seq, state] of [['down', { answer: 1, startedAt: T0() - 60 }, 'down'], ['back up ten minutes ago', { answer: 0, startedAt: T0() - 600 }, 'grace'], ['not readable', null, 'unknown']]) {
+    const s = await feWorld({ sequencer: seq })
+    const sr = await run(s.wd, {}, { data: s.data })
+    check(`the sequencer ${what}: still quoted, but no comparison with the limit (sequencer_not_up), context.sequencer ${state}`, sr.body.outcome === 'quoted' && sr.body.premium_check.within === null && sr.body.premium_check.within_refused === 'sequencer_not_up' && sr.body.context.sequencer?.state === state, JSON.stringify([sr.body.premium_check, sr.body.context.sequencer]))
+    const d = cbb(sr.body)
+    check(`...check_before_buy: the price rules unknown (sequencer_not_up), the decision never allow`, d.decision !== 'allow' && ['max_premium', 'max_price_impact'].every((n) => d.rules.find((x) => x.rule === n).ok === null && d.rules.find((x) => x.rule === n).reason === 'sequencer_not_up'), JSON.stringify(d.rules.filter((x) => ['max_premium', 'max_price_impact'].includes(x.rule))))
+  }
+  const late = await feWorld({ later: 3600e3 })
+  const lr = await run(late.wd, {}, { data: late.data })
+  check('an oracle reading an hour old: the sequencer unknown (stale), never up', lr.body.context.sequencer?.state === 'unknown' && lr.body.context.sequencer?.reason === 'stale' && lr.body.premium_check.within_refused === 'sequencer_not_up')
+  const rh = await run(world('robinhood'), {}, { data: siteData({ chain: 'robinhood' }) })
+  check('Robinhood Chain: no sequencer in context', rh.body.context.sequencer === null)
+  // A Base server with nothing to read the sequencer from (no reader, or a reader that gave nothing) is not "up"
+  // (pre-merge audit, 09.12: a missing field skipped the comparison's guard and compared anyway).
+  for (const [what, seqFn] of [['no sequencer reader at all', undefined], ['a reader that gave nothing', () => null]]) {
+    const d0 = siteData(); if (seqFn) d0.sequencer = seqFn; else delete d0.sequencer
+    const nr = await run(base.wd, {}, { data: d0 })
+    check(`Base with ${what}: context.sequencer unknown (not_read), and no comparison with the limit (sequencer_not_up)`, nr.body.outcome === 'quoted' && nr.body.context.sequencer?.state === 'unknown' && nr.body.context.sequencer?.reason === 'not_read' && nr.body.premium_check.within === null && nr.body.premium_check.within_refused === 'sequencer_not_up', JSON.stringify([nr.body.context.sequencer, nr.body.premium_check]))
+  }
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

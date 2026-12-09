@@ -205,7 +205,7 @@ const draw = {
     return card({ who: 'Passport', tone: 'ok', boxed: true,
       plain: h('div', {}, head(), listed(), h('div', { class: 'plain' }, `Minted, nothing frozen. Issuer's price: ${usd(e.ref)}.`, closed ? ` US market closed (${e.session}): that is the last close.` : '')),
       trader: h('div', {}, head(), kv([['issuer', 'Coinbase'], ['issuer price', usd(e.ref)], ['price age', age(r.age_s), r.age_s > 3600 ? 'warn' : null], ['market', e.session || 'unknown', closed ? 'warn' : null], ['minted', p.issuer.minted ? 'yes' : 'no', 'ok'], ['paused', (p.issuer.paused || []).length ? p.issuer.paused.join(', ') : 'nothing', 'ok'], p.issuer.isin ? ['isin', p.issuer.isin] : null]), listed()),
-      dev: devBlock({ calls: e.wire, mcp: `stock_passport({ chain: "base", address: "${short(e.address)}" })` }) })
+      dev: devBlock({ calls: e.wire, mcp: `get_stock_passport({ chain: "base", address: "${short(e.address)}" })` }) })
   },
   // simulate_buy's answer (/api/simulate): the quote for this amount, from the source fit for the size, held to the
   // issuer's price. The page shows what Proof of Stock answered, and computes nothing of its own.

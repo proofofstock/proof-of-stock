@@ -62,10 +62,8 @@ the service says only where it has passed a strict pattern first: a ticker or IS
 search comes back as data, never inside the lead sentence that agents are told to quote. An error message may repeat
 up to 64 characters of what you sent, to you alone.
 
-**Somebody else's picture.** The footer shows our connector's score badge from Glama. The server fetches it, at most
-hourly, and serves it from our own origin, so a reader's browser never asks Glama; the file is accepted only as
-plain shapes and text with links to its own parts (no script, no handler, no link or `url()` out, no escape), and it is
-served under a policy that runs nothing even when it is opened on its own.
+**Somebody else's picture.** None is shown. The site links to our connector's page on Glama as a plain link; the
+server fetches nothing from Glama and serves none of its files, so nothing of Glama's runs or renders on our pages.
 
 **The token.** A symbol and a name are text their creator chose. They are shown as short labels, never interpreted,
 never put into our sentences, and every answer carries a line saying so (`untrusted_text`).
@@ -80,12 +78,20 @@ failed read rather than as a mass delisting.
 
 The same rule holds the other way, for a look-alike. The flag list is built on its own clock and knows one issuer per
 chain, so it can name a contract the issuer listed since, or a token another issuer lists on that chain (Ondo on
-Robinhood Chain). Every look-alike answer (the denylist, `/api/impostors`, `recent_impostors`, the counts on /now,
-the agent test, a page's title and link preview) is therefore checked, when it is given, against the chain's fresh
+Robinhood Chain). Every look-alike answer (the denylist, `/api/impostors`, `list_recent_impostors`, the counts on /now,
+the Impostor Report and its pictures, the agent test, a page's title and link preview) is therefore checked, when it is given, against the chain's fresh
 issuer list and every co-issuer list on it, and an address any of them names is dropped. When one of those lists is
 not fresh, nothing can be checked: no look-alike list is given for that chain (the denylist answers 503), `/verify`
 makes no impostor claim for an address it could name, and a page's title says nothing of one. "Unknown", never
 "not the issuer's".
+
+The dated case archive is held to the same check. It closes a case only when the hourly collector writes its row, so
+for up to an hour after an issuer lists a contract the archive still holds it open, and a co-issuer's token was never
+closed at all until the collector learned to read the co-issuer lists. So every reader of the archive that speaks of
+now (the `case` of `/verify` and the passport, the landing's board and its counts, /history, `/api/history`, the
+archive's answer for today, the signal feed) asks the same one gate the look-alike lists ask, and a case the gate
+refuses is served as `listed_now` or `unchecked`, never as open. The rows on disk are never changed. A past day's
+answer stays what the archive recorded that day.
 
 **The chains' RPC endpoints, which those same issuers run.** `mainnet.base.org` is Coinbase's and
 `rpc.mainnet.chain.robinhood.com` is Robinhood's: the two companies this service checks. So an answer from them is

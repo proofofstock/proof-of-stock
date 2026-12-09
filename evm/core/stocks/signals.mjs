@@ -141,7 +141,9 @@ export function registrySignals ({ chain, rows, from, origin, trusted = () => tr
  * The look-alike archive (H1): every observed case event. A backfilled one was never seen happen and is not a signal.
  * @param {(a:string)=>boolean} p.trusted  the original is named only while the list locks back it
  */
-export function caseSignals ({ chain, events, from, origin, trusted = () => true }) {
+// `claim`: may the address be called a look-alike now (the site's publication gate). An opened or changed case of an
+// address it refuses is not signalled; it is derived again on every refresh, so it is signalled once the gate allows it.
+export function caseSignals ({ chain, events, from, origin, trusted = () => true, claim = () => true }) {
   const out = []
   for (const e of events || []) {
     if (!e || e.source !== 'observed') continue
@@ -156,6 +158,7 @@ export function caseSignals ({ chain, events, from, origin, trusted = () => true
     // ⚠ `symbol` is null: the token is the look-alike, and a reader mapping token to symbol must never label it with the
     //   stock it imitates. What it imitates is data.imitates_symbol.
     const base = { chain, token: t, related, symbol: null, at: e.at, evidence, idParts: [t, e.event, e.at] }
+    if ((e.event === 'opened' || e.event === 'kind_changed') && !claim(t)) continue
     if (e.event === 'opened') out.push(make({ ...base, type: 'lookalike_opened', summary: `A token on ${chain}, ${t}, was flagged ${what}.`, data }))
     else if (e.event === 'kind_changed') out.push(make({ ...base, type: 'lookalike_changed', summary: `The look-alike ${t} on ${chain} now matches as ${e.kind}${e.previous_kind ? ` (was ${e.previous_kind})` : ''}.`, data: { ...data, previous_kind: e.previous_kind ?? null } }))
     else if (e.event === 'listed') out.push(make({ ...base, type: 'lookalike_closed', summary: `The case of ${t} on ${chain} closed: the issuer listed it.`, data: { ...data, reason: 'listed_by_issuer' } }))

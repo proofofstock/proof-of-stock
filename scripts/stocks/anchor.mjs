@@ -39,6 +39,66 @@ const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex')
 export const SETTLE_MS = 5 * 60e3
 /** Thrown when a file of the day was written moments ago: the day is not finished, so its hash would not be either. */
 export class NotSettled extends Error {}
+/** A manifest in the anchors directory that does not describe the day's files as they are: never stamped. */
+export class ManifestMismatch extends Error {}
+
+/**
+ * Why a manifest already in the anchors directory may not be stamped, or null when it may (outside audit, 08.12). The
+ * directory is served at /anchors/ and copied by another user, so a manifest found there is checked against the data
+ * before its hash goes to the calendars: it must be this day's, every day file it names must hash as it says, and no
+ * day file on disk may be missing from it. The look-alike list is a snapshot that moves on, so it is not compared.
+ */
+export function manifestMismatch (roots, day, manifest) {
+  if (!manifest || typeof manifest !== 'object' || manifest._schema !== 'proofofstock-anchor-manifest/1' || manifest.day !== day || !Array.isArray(manifest.files)) return 'it is not the manifest of this day'
+  const named = new Map()
+  for (const f of manifest.files) {
+    if (!f || typeof f !== 'object' || f.kind === 'snapshot') continue
+    if (!Object.hasOwn(roots, f.chain) || !DAY_FILES(day).includes(f.file)) return `it names a file that is not one of the day's (${String(f.chain)}/${String(f.file)})`
+    named.set(`${f.chain}/${f.file}`, f)
+  }
+  for (const chain of Object.keys(roots)) {
+    for (const rel of DAY_FILES(day)) {
+      let buf = null
+      try { buf = fs.readFileSync(path.join(roots[chain], 'stock-peg', rel)) } catch (_) { buf = null }
+      const f = named.get(`${chain}/${rel}`)
+      if (!buf && f) return `${chain}/${rel} is named but not on disk`
+      if (buf && !f) return `${chain}/${rel} is on disk but not named`
+      if (buf && (f.sha256 !== sha256(buf) || f.bytes !== buf.length)) return `${chain}/${rel} does not hash as the manifest says`
+    }
+  }
+  return null
+}
+
+/**
+ * Whether a manifest no calendar has stamped is an honest one built earlier, the day files having only grown since: it
+ * is of this day, every file it names is still on disk and starts with exactly the bytes the manifest hashed, and any
+ * file it does not name was not there when it was built (pre-merge audit, 08.12: a first run whose calendars all failed
+ * left a manifest that a later append made mismatch, so the day could never be stamped). A forged hash, a file left
+ * out that was there, or another day's manifest is not this, and stays a ManifestMismatch.
+ */
+export function manifestOnlyLags (roots, day, manifest) {
+  if (!manifest || typeof manifest !== 'object' || manifest._schema !== 'proofofstock-anchor-manifest/1' || manifest.day !== day || !Array.isArray(manifest.files)) return false
+  const builtAt = Date.parse(manifest.built_at)
+  if (!Number.isFinite(builtAt)) return false
+  for (const f of manifest.files) {
+    if (!f || typeof f !== 'object' || f.kind === 'snapshot') continue
+    if (!Object.hasOwn(roots, f.chain) || !DAY_FILES(day).includes(f.file) || !Number.isInteger(f.bytes) || f.bytes < 0) return false
+    let buf = null
+    try { buf = fs.readFileSync(path.join(roots[f.chain], 'stock-peg', f.file)) } catch (_) { return false }
+    if (buf.length < f.bytes || sha256(buf.subarray(0, f.bytes)) !== f.sha256) return false
+  }
+  const named = new Set(manifest.files.filter((f) => f && f.kind !== 'snapshot').map((f) => `${f.chain}/${f.file}`))
+  for (const chain of Object.keys(roots)) {
+    for (const rel of DAY_FILES(day)) {
+      if (named.has(`${chain}/${rel}`)) continue
+      // A file left out must have come into being after the manifest was built, not have been dropped from it.
+      let st = null
+      try { st = fs.statSync(path.join(roots[chain], 'stock-peg', rel)) } catch (_) { continue }
+      if (st.birthtimeMs > 0 ? st.birthtimeMs <= builtAt : true) return false
+    }
+  }
+  return true
+}
 
 /** The append-only files of a day, per chain, under <root>/stock-peg/: the readings, the run rows, and the history
  *  archive (look-alike cases, registry changes, pool life events). Every one of them is anchored. */
@@ -100,7 +160,9 @@ const calendarName = (url) => new URL(url).host.replace(/[^a-z0-9-]/g, '-')
 export async function anchorDay ({ roots, outDir, day, fetchImpl = fetch, now = () => Date.now(), calendars = CALENDARS, log = console.log, settleMs = SETTLE_MS }) {
   fs.mkdirSync(outDir, { recursive: true })
   const mf = path.join(outDir, `manifest-${day}.json`)
-  if (!fs.existsSync(mf)) {
+  // The manifest is read once, and the bytes checked are the bytes hashed and sent (pre-merge audit, 08.12).
+  let mfBuf = null
+  const build = () => {
     const files = dayFiles(roots, day, { settleMs, now })
     const manifest = { _schema: 'proofofstock-anchor-manifest/1', day, built_at: new Date(now()).toISOString(), previous: previousManifest(outDir, day), files, note: 'SHA-256 of each append-only data file of the day (readings, run rows, look-alike cases, registry changes, pool life events), as written by the recorder and the history archive, and of the look-alike list as it stood when this manifest was built (kind: snapshot). A day file absent here was not written that day; a snapshot absent here did not exist when the manifest was built. The SHA-256 of this file is anchored in Bitcoin through OpenTimestamps.' }
     const tmp = mf + '.tmp-' + process.pid
@@ -109,8 +171,33 @@ export async function anchorDay ({ roots, outDir, day, fetchImpl = fetch, now = 
     // not the user that writes it: the mode is set, never inherited from a unit's umask.
     fs.chmodSync(tmp, 0o644)
     fs.renameSync(tmp, mf)
+    mfBuf = fs.readFileSync(mf)
   }
-  const digest = sha256(fs.readFileSync(mf))
+  if (!fs.existsSync(mf)) build()
+  else if (calendars.some((cal) => !fs.existsSync(`${mf}.${calendarName(cal)}.ots`))) {
+    // Checked only when a calendar is still to be asked: a manifest every calendar already holds is sent nowhere. One
+    // a calendar already stamped must be the very manifest that proof was made for (a day file may have grown since,
+    // and the manifest says what it was when built); one no calendar has stamped yet must describe the files as they are.
+    mfBuf = fs.readFileSync(mf)
+    const now = sha256(mfBuf)
+    const kept = calendars.map((cal) => `${mf}.${calendarName(cal)}.ots`).filter((f) => fs.existsSync(f))
+    if (kept.length) {
+      for (const f of kept) {
+        const b = fs.readFileSync(f)
+        if (!b.subarray(0, OTS_MAGIC.length).equals(OTS_MAGIC) || b.subarray(33, 65).toString('hex') !== now) throw new ManifestMismatch(`manifest-${day}.json is not stamped: it is not the manifest ${path.basename(f)} was made for`)
+      }
+    } else {
+      let m = null
+      try { m = JSON.parse(mfBuf.toString('utf8')) } catch (_) { m = null }
+      const why = manifestMismatch(roots, day, m)
+      if (why && manifestOnlyLags(roots, day, m)) {
+        // Never stamped, and only behind the files: it is built again from the files as they are, and that one is sent.
+        log(`[anchor] manifest-${day}.json was never stamped and the day files grew since it was built: built again`)
+        build()
+      } else if (why) throw new ManifestMismatch(`manifest-${day}.json is not stamped: ${why}`)
+    }
+  }
+  const digest = sha256(mfBuf ?? fs.readFileSync(mf))
   const result = { day, manifest: path.basename(mf), sha256: digest, proofs: [] }
   for (const cal of calendars) {
     const out = `${mf}.${calendarName(cal)}.ots`

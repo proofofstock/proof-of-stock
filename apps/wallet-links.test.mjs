@@ -89,7 +89,7 @@ console.log('/now: the links on each row')
   const rh = rows(section('robinhood'))
   check('a Robinhood Chain row has no link out, only a button to copy the issuer\'s address', rh.length === 1 && hrefs(rh[0].html).length === 0 && rh[0].html.includes(`<button type="button" class="nw-copy" data-copy="${R1}"`))
   check('...and the section says why there is no link', section('robinhood').includes(ROBINHOOD_NO_LINK.replace(/'/g, '&#39;')) && !section('robinhood').includes(COINBASE_NOTE))
-  check('a column header names the links', /<th scope="col">Open in<\/th>/.test(page))
+  check('a column header names the links', /<th scope="col" class="nw-nosort">Open in<\/th>/.test(page))
   check('the copy button holds the address in lower case, as now.js checks it', /data-copy="0x[0-9a-f]{40}"/.test(page) && !/data-copy="[^"]*[A-F]/.test(page))
   // A row whose address is not a plain address (outside review, 07.12): it is dropped, so nothing of it reaches a link,
   // a button or an attribute, and an upper-case address is written in lower case.
@@ -101,7 +101,7 @@ console.log('/now: the links on each row')
   check('...nothing of it reaches the page as markup or an attribute', !/onmouseover|<img|XSSMARK|javascript:/i.test(hp), (hp.match(/onmouseover|<img|XSSMARK|javascript:/i) || [])[0])
   check('...and an upper-case address is copied in lower case', hp.includes('data-copy="' + mixed.toLowerCase() + '"'))
   const baseBad = nowPage({ chains: { base: { issuer: 'coinbase', rows: [row('UUUc', USDC_BASE, 0.01)] } }, market: {}, impostors: {}, now: Date.parse('2026-12-05T15:00:00Z'), assets: { css: 'a', docsCss: 'b' } })
-  check('a Base row that gets no link shows nothing in its place, not a copy button', !/nw-copy|nw-out/.test(baseBad) && /<td class="nw-open"><\/td>/.test(baseBad))
+  check('a Base row that gets no link shows nothing in its place, not a copy button', !/nw-copy|nw-out/.test(baseBad) && /<td class="nw-open" data-label="Open in"><\/td>/.test(baseBad))
 
   const js = read('./stocks-web/now.js')
   check('now.js copies only a well-formed address, and only on a press', /var ADDRESS = \/\^0x\[0-9a-f\]\{40\}\$\//.test(js) && /var a = String\(b\.getAttribute\('data-copy'\) \|\| ''\)\.toLowerCase\(\)\n/.test(js) && /if \(!ADDRESS\.test\(a\) \|\| !navigator\.clipboard\) return/.test(js) && /navigator\.clipboard\.writeText\(a\)/.test(js))
@@ -131,9 +131,11 @@ console.log('the docs\' "Stay safe" promises stay true')
   // A link opens the exchange's own screen; the person picks the amount and signs there. Nothing here buys, sells or
   // swaps, and no wallet is connected: the promises stand word for word.
   const docs = read('./stocks-docs.mjs')
-  check('"Trade for you", "Ask for keys or a wallet", "Sell a token", "Tell you what to buy" are all still promised', [
-    "['Trade for you.', 'Every tool is read-only. Nothing here buys, sells or swaps.']",
-    "['Ask for keys or a wallet.', 'No account, no wallet connection, no seed phrase. Ever.']",
+  // Since the Buy skill (owner, 08.12) the card says our servers never trade for you or hold your keys, and the skill
+  // buys only the stock you name, on your machine.
+  check('"Hold your keys or your funds", "Buy what you didn\'t ask for", "Sell a token", "Tell you what to buy" are all still promised', [
+    "['Hold your keys or your funds.', 'Our servers never trade for you or touch your money. The Buy skill runs on your machine.']",
+    "['Buy what you didn\\'t ask for.', 'Only the stock you name. In limit mode, only up to the limit you sign, and you can revoke it.']",
     "['Sell a token.', 'There is no Proof of Stock token. Any one is fake.']",
     "['Tell you what to buy.', 'Facts with their time and source. Not advice.']",
   ].every((x) => docs.includes(x)))

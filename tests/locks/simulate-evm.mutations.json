@@ -152,7 +152,7 @@
     },
     {
       "name": "the read block is pinned by height",
-      "find": "    tag = { blockHash: headHash }",
+      "find": "    tag = { blockHash: headHash, requireCanonical: true }",
       "replace": "    tag = qty(head)",
       "expect": "FAIL every read of the dry run is pinned by the block's hash"
     },
@@ -191,6 +191,12 @@
       "find": "(est.kind === 'revert' || est.kind === 'gas_cap' || est.kind === 'late')) return",
       "replace": "(est.kind === 'revert' || est.kind === 'late')) return",
       "expect": "FAIL a node error, then the gas cap on the retry"
+    },
+    {
+      "name": "the dry run's pin is not canonical-only",
+      "find": "    tag = { blockHash: headHash, requireCanonical: true }",
+      "replace": "    tag = { blockHash: headHash }",
+      "expect": "FAIL ...and requireCanonical, as the quote's pin"
     }
   ]
 }

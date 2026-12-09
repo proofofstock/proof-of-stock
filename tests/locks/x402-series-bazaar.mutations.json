@@ -8,14 +8,14 @@
   "mutations": [
     {
       "name": "the series' 402 drops its Bazaar extension",
-      "find": "extensions: SERIES_BAZAAR, spent:",
-      "replace": "extensions: null, spent:",
+      "find": "extensions: SERIES_BAZAAR, brief: true, spent:",
+      "replace": "extensions: null, brief: true, spent:",
       "expect": "FAIL the series' 402 carries its Bazaar extension"
     },
     {
       "name": "the series' 402 names the pass's description",
-      "find": "extensions: SERIES_BAZAAR, spent:",
-      "replace": "extensions: PASS_BAZAAR, spent:",
+      "find": "extensions: SERIES_BAZAAR, brief: true, spent:",
+      "replace": "extensions: PASS_BAZAAR, brief: true, spent:",
       "expect": "FAIL the series' 402 carries its Bazaar extension"
     }
   ]

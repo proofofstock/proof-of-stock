@@ -1,0 +1,28 @@
+{
+  "_finding": "Which stock an address is, from the issuer too (outside review, 08.12): the symbol and the address of a buy both come from proofofstock.com, so the guard holds the symbol to the one the issuer's own list gives that address.",
+  "target": "packages/proofofstock-guard/index.mjs",
+  "runner": [
+    "node",
+    "packages/proofofstock-guard/index.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the issuer symbol is not compared with the answer",
+      "find": "        if (ticker(c.issuer_symbol) !== ticker(b.symbol)) return ",
+      "replace": "        if (false) return ",
+      "expect": "FAIL an answer that names NVDA for the address the issuer lists as TSLA"
+    },
+    {
+      "name": "an issuer entry with no symbol is believed",
+      "find": "        if (!c.issuer_symbol) return ",
+      "replace": "        if (false) return ",
+      "expect": "FAIL an issuer entry with no symbol"
+    },
+    {
+      "name": "the Robinhood symbol is not read",
+      "find": "      if (recipe.symbols) pairs.push(...recipe.symbols(body))\n",
+      "replace": "",
+      "expect": "FAIL Robinhood: the symbol is its tokenSymbol"
+    }
+  ]
+}

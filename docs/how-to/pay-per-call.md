@@ -35,12 +35,25 @@ description of the route. Paid, it answers what the pass is:
 With a live pass it answers the same without asking for anything. The route is listed for x402 catalogues at
 `https://proofofstock.com/openapi.json`. It costs no unit of the free minute.
 
-## The one route sold only with a pass: the history series
+## The route sold only with a pass: the history series
 
 `GET /api/history/series` answers one token's recorded history over a range of days, and only under a pass: a pass
 buys 31 series credits beside its rate (a day with readings costs 1 by the day, 4 by the hour), and a new pass buys 31 more. The
 payment is the same as everywhere else on this page. What it serves and its price units:
 [the history dataset](../explanation/history-dataset.md) and [the reference](../reference/http-api.md#route-series).
+
+## The impostor case archive older than 30 days
+
+`GET /api/history/cases` is free for the last 30 days, and every free answer says so (`free_window_days`,
+`free_from`, `older: "pass"`). Case events older than 30 days (a `since` before the free window, or any `until`) are
+served only under a live pass: without one the request answers the same 402 offer as above, never a shorter answer.
+The registry snapshots (`/api/history/registry`) stay free at any date. A pass buys no separate credits here; it
+is the rate pass, and while it runs the older archive answers. One address's whole case stays free at any age, at
+`/verify`. Details: [the reference](../reference/http-api.md#route-history).
+
+```bash
+curl -s 'https://proofofstock.com/api/history/cases?chain=base&since=2026-11-10T00:00:00Z&until=2026-11-20T00:00:00Z'
+```
 
 ## With an x402 client library
 

@@ -26,13 +26,17 @@ Environment=STOCKS_WEB_PORT=3005
 Environment=STOCKS_ROOT_BASE=/var/lib/pos/base
 Environment=STOCKS_ROOT_ROBINHOOD=/var/lib/pos/robinhood
 Environment=STP_ANALYTICS_DIR=/var/lib/stp-analytics
+# The network table the counter names an MCP caller's network from (apps/stocks-asn.mjs): read only, put there by the
+# owner with scripts/stocks/asn-db.mjs (deployment/STATS.md "Networks"). No file: calls are counted without a network.
+Environment=STP_ASN_DB=/var/lib/stp-asn/ip2asn-combined.tsv.gz
 # A time-limited raise of the free minute goes in a drop-in, not here (apps/stocks-web.mjs freeRateOf):
 #   /etc/systemd/system/stp-web.service.d/free-raise.conf with STP_FREE_PER_MINUTE and STP_FREE_UNTIL.
 Environment=STP_ANCHOR_DIR=/var/lib/stp-anchors
 # The agent test's store (docs/agent-test-tz.md §5.2): its own state directory, the only other place it writes.
 Environment=STP_AGENT_TEST_DIR=/var/lib/stp-agent-test
 # The addresses the counter does not count, written on the host and never in git (deployment/STATS.md "Not counting
-# ourselves"): STP_ANALYTICS_IGNORE=<address or range>,... The server's own traffic needs no setting, so the file may
+# ourselves"): STP_ANALYTICS_IGNORE=<address or range>,... and the wallets of ours /stats leaves out of its paying
+# wallets, STP_STATS_OWN_WALLETS=<0x address>,... ("Product, per week"). The server's own traffic needs no setting, so the file may
 # be absent, which is what the leading "-" allows. systemd reads it before InaccessiblePaths=/etc/pos applies below.
 EnvironmentFile=-/etc/pos/analytics.env
 # Site values that belong to the host and never to this repository, which is exported publicly: today only
@@ -50,6 +54,8 @@ Environment=STP_SIGNALS_DIR=/var/lib/stp-signals
 # Made once by the owner: install -d -m 0700 -o pos -g pos /var/lib/stp-partner-keys; keys are issued into it with
 # sudo -u pos node scripts/stocks/partner-key.mjs issue --name <partner> (STP_PARTNER_KEYS_DIR set in that shell).
 Environment=STP_PARTNER_KEYS_DIR=/var/lib/stp-partner-keys
+# The Telegram bot's usage summary, counts only, for /stats (written by stp-tg-bot; read-only here).
+Environment=STP_TG_USAGE_SUMMARY=/var/lib/stp-tg-bot-stats/usage-summary.json
 StateDirectory=stp-analytics stp-agent-test stp-b20 stp-signals
 StateDirectoryMode=0700
 ExecStart=/usr/bin/node apps/stocks-web.mjs
@@ -58,6 +64,9 @@ RestartSec=5s
 Nice=5
 MemoryAccounting=true
 MemoryMax=384M
+# No core file: the process holds today's MCP callers' addresses in memory (apps/stocks-analytics.mjs callersToday),
+# and a crash dump would write them to disk.
+LimitCORE=0
 CPUQuota=50%
 NoNewPrivileges=true
 # No capability: everything it reads under /var/lib/pos is world-readable, and it binds an unprivileged port. The file
@@ -71,6 +80,12 @@ ProtectSystem=strict
 ReadWritePaths=/var/lib/stp-analytics /var/lib/stp-agent-test /var/lib/stp-b20 /var/lib/stp-signals
 # The recorder's private copies of third-party answers are not the site's to read: the path does not exist for it.
 InaccessiblePaths=-/var/lib/stp-raw
+# The bot's salt and hashed chat sets are the bot's alone: the site reads only the summary in /var/lib/stp-tg-bot-stats.
+InaccessiblePaths=-/var/lib/stp-tg-bot
+# Who bought the look-alikes: the salt, the hashed buyers and the private purchase ledger with the buyers' addresses are
+# the collector's alone (stp-impostors.service); the site reads only the counts it publishes into each chain's stock-peg/
+# (pre-merge audit, 08.12; the ledger, owner 09.12).
+InaccessiblePaths=-/var/lib/stp-impostor-buyers
 # The owner's secrets do not exist for it (systemd itself reads EnvironmentFile= before this applies).
 InaccessiblePaths=-/etc/pos -/etc/stp
 ProtectHome=read-only
@@ -97,8 +112,9 @@ RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
 # 127.0.0.1:3005, and the system's stub resolver answers on 127.0.0.53.
 # Everything the site itself connects to is a public name, so none of it is in these ranges:
 #   the issuers' lists     api.robinhood.com, api.coinbase.com, docs.ondo.finance
-#   chain reads            mainnet.base.org, rpc.mainnet.chain.robinhood.com, base.gateway.tenderly.co, or the RPCs
-#                          STP_RPC_BASE / STP_RPC_ROBINHOOD name in /etc/pos/web.env
+#   chain reads            mainnet.base.org, rpc.mainnet.chain.robinhood.com, base-rpc.publicnode.com (the B20
+#                          reader's third), or the RPCs STP_RPC_BASE / STP_RPC_ROBINHOOD and STP_RPC_<CHAIN>_FALLBACK
+#                          name in /etc/pos/web.env (simulate_buy has no built-in second node since 09.12)
 #   simulate_buy           aggregator-api.kyberswap.com
 #   the public exam        raw.githubusercontent.com
 #   the MCP badge          glama.ai

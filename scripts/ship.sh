@@ -7,7 +7,15 @@
 # 1. Reads what runs on the host (/opt/stp/current/.release-sha).
 # 2. Refuses a target that is not a descendant of it, unless --rollback: that would remove what lies between.
 # 3. Prints every commit the deploy ships.
-# 4. Uploads `git archive <sha>` and runs scripts/deploy.sh from it, which gates with the tests and switches.
+# 4. Makes `git archive <sha>` here, hashes it, uploads the archive itself and checks the hash on the host before it is
+#    unpacked; scripts/deploy.sh checks it again, builds the release from it, gates with the tests and switches
+#    (outside audit, 08.12: the tree on the host is proven to be the one built from <sha> here).
+# 5. deploy.sh itself is sent from here (`git show <sha>:scripts/deploy.sh`) into a fresh private directory on the host
+#    and run from there, never from the incoming directory, which anyone who can write there could change between the
+#    check and the run (pre-merge audit, 08.12). The incoming tree is still unpacked, for a deploy.sh of an older commit
+#    (a rollback), which builds from it.
+# 6. After a deploy that went through, the uploaded archive and its unpacked tree are removed here too: a deploy.sh of
+#    an older commit does not know the archive and would leave it behind.
 set -eu
 HOST=${STP_HOST:-$(git config --get stp.host || true)}
 [ -n "$HOST" ] || { echo "set STP_HOST or: git config stp.host <ssh alias>" >&2; exit 2; }
@@ -27,5 +35,14 @@ if [ "$RUNNING" != none ] && [ "$RUNNING" != "$FULL" ]; then
   echo "ships:"; git log --oneline "$RUNNING..$FULL" | sed 's/^/  /'
 fi
 IN=/opt/stp/incoming/$SHORT
-git archive "$FULL" | ssh "$HOST" "rm -rf $IN && mkdir -p $IN && tar -x -C $IN"
-ssh "$HOST" "sh $IN/scripts/deploy.sh $FULL $IN $RUNNING"
+TAR=$(mktemp); trap 'rm -f "$TAR"' EXIT
+git archive --format=tar "$FULL" > "$TAR"
+HASH=$( { sha256sum "$TAR" 2>/dev/null || shasum -a 256 "$TAR"; } | cut -d' ' -f1)
+printf '%s' "$HASH" | grep -qE '^[0-9a-f]{64}$' || { echo "REFUSED: could not hash the archive here"; exit 2; }
+echo "archive sha256: $HASH"
+# The deploy script of the commit must exist here: `git show` failing would hand the host an empty script, which runs,
+# does nothing and exits 0 (pre-merge audit, 08.12). Checked again on the host, for an empty file that arrives anyway.
+git cat-file -e "$FULL:scripts/deploy.sh" 2>/dev/null || { echo "REFUSED: $SHORT has no scripts/deploy.sh"; exit 2; }
+ssh "$HOST" "rm -rf $IN $IN.tar && mkdir -p /opt/stp/incoming && cat > $IN.tar" < "$TAR"
+git show "$FULL:scripts/deploy.sh" | ssh "$HOST" "set -e; D=\$(mktemp -d); trap 'rm -rf \"\$D\"' EXIT; cat > \$D/deploy.sh; [ -s \$D/deploy.sh ] || { echo 'REFUSED: no deploy.sh arrived from the shipping checkout'; exit 3; }; printf '%s  %s\n' $HASH $IN.tar | sha256sum -c --status - || { echo 'REFUSED: the archive on the host does not hash to the one sent'; exit 3; }; mkdir -p $IN && tar -x -C $IN -f $IN.tar && sh \$D/deploy.sh $FULL $IN $RUNNING $HASH </dev/null"
+ssh "$HOST" "rm -rf $IN $IN.tar"

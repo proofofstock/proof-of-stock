@@ -34,9 +34,11 @@ checking; they are not published, not resold, and not evidence.
 
 ## Not a trading service
 
-This is not a trading service, a broker, an exchange or a wallet. Nothing here enables trading: there are no
-accounts, no order routing, no custody and no trading tools. `simulate_buy` quotes a swap and runs it as a dry run,
-and signs, sends and returns no transaction. That holds for everyone, including US persons. Whether
+This is not a trading service, a broker, an exchange or a wallet. The site, its API and its MCP tools enable no
+trading: there are no accounts, no order routing, no custody and no trading tools. `simulate_buy` quotes a swap and
+runs it as a dry run, and signs, sends and returns no transaction. The Buy skill is separate software that runs on your
+own machine: it prepares a swap of the stock you name, which a wallet or key on your machine signs, and our servers
+never see that key or hold its funds. That holds for everyone, including US persons. Whether
 you may hold or trade a tokenized stock is a matter between you, the issuer and the law that applies to you.
 
 ## Data licensing
@@ -45,6 +47,7 @@ you may hold or trade a tokenized stock is a matter between you, the issuer and 
 - Automated use must respect the published rate limits (see
   [Known limitations](explanation/methodology.md#known-limitations)).
 - The code is under the MIT licence. The data the site serves is free to read and to quote with its time and source.
+- Bulk redistribution of the data, or building a competing list from it, needs our written permission.
 
 ## What we count
 
@@ -59,20 +62,93 @@ asks no other host for anything. For each visit we keep:
   on screen for a second, what was copied, which kind of outside link was followed. Never the text typed, never a
   position on the screen, never a recording;
 - the country Cloudflare reports, and whether the requester looks like a browser, a bot or a tool;
-- for the MCP server, the method and the tool name, never the arguments.
+- for the MCP server, the method and the tool name, never the arguments, and the network the request came from: the
+  number and name of the network's owner (its ASN, such as a cloud or internet provider, "AS64500 EXAMPLE-CLOUD"), looked
+  up from the address in a table on our own server while the request is answered. The network is written; the
+  address is not. A network holds many addresses, so it cannot be turned back into one, but a small network can be
+  one organisation's own;
+- for a program calling the MCP server or the API, which program it is, as a short label: the name an MCP client
+  sends about itself, or else the first word of its user agent (`python-requests`, `node`). The same label for
+  everyone who runs that program, never an address. A browser or a crawler gets none. Because a label stays the
+  same from one day to the next, a label that only one caller sends could link that caller's days, which the daily
+  pseudonym exists to prevent. So a label is kept only when it is a widely used client from a fixed list, or when
+  at least two different visitors sent it that day; any other is written as "other";
+- for an answer about a token (verify, passport, check before buy, simulate), its class only: fine, not listed,
+  unknown, impostor, held, stale or over the premium limit. Never the token, never the answer;
+- when a page on another site shows our badge, the host name of that page, once a day: not its path, not who
+  looked at it.
+
+One thing the counter holds is not a pseudonym: the address an MCP tool call came from is kept in the server's memory
+for at most a day, visible only to the site's operator, to tell abuse and bots apart (our legitimate interest in
+keeping the service up), and the counter never stores it: it is gone at midnight UTC and at every restart, and the
+counter writes it to no file or backup. Like every request, the call is also in the web server's own log, kept three
+days, as the next section says.
 
 Some requests are not counted at all, and leave no row: our own, the server's own, and the addresses the host is set to
 skip. A visitor is a pseudonym: a hash of the address and the browser string with a random key that is held only in
 memory and replaced every day. Nobody, us included, can turn it back into an address, and the same person is a new visitor the
 next day. The counts are for us; nothing is sold or shared. A day's file is deleted after 180 days.
 
+The server also times itself (`apps/stocks-server-timings.mjs`), for the same private page. For each day it keeps how
+many answers it gave and how long they took, by a fixed word for the kind of page or API route (the first part of the
+path only: never the rest of it, never the query, so never an address or a search); how long the outside services it
+asks took and how often they failed, by the service's domain only (a delivery to a partner's webhook is counted as
+"webhook", never by the partner's address); how long its own background jobs took; how often its
+caches answered; and its own memory, CPU and delays. Nothing about who asked: no address, no browser string, no
+pseudonym. A day's file is deleted after 30 days. Each page and API answer that succeeded also says how long it took the
+server, in a `Server-Timing` header with one number and no detail.
+
+The Telegram bot, [@ProofofStockBot](https://t.me/ProofofStockBot), counts its own use apart from the site
+(`scripts/stocks/tg-bot-usage.mjs`). For each day it keeps how many messages it answered, by kind from a fixed list
+(an address, a ticker or a name search, `/check`, `/start`, help, something it could not read, too many in a minute),
+and how many different chats sent them. To tell chats apart it keeps a keyed hash of each chat's number, with a random
+key made on its own server that never leaves it; never the number itself, never a name or a username, never the text
+sent. The hashes are deleted after 30 days, the daily counts after 400. The hashes and their key stay on the bot's
+server, readable by the bot alone; the counts alone, with no hash in them, are shown on our private stats page. None of
+it is published, sold or shared.
+
+The Impostor Report counts who bought each look-alike (`scripts/stocks/impostor-buyers.mjs`), from the public chain,
+not from anyone's visit. It publishes per look-alike how many different wallets bought it from a pool, how many buys,
+the dollars paid and, only once at least 5 wallets bought it, the UTC days (never the hour) of the first and last buy, and
+per chain the same summed: numbers only, never an address. With fewer buyers no day is given: a purchase time could
+point at one wallet on the public chain.
+
+We keep the buyers' addresses. For every purchase it reads, the collector writes down, on our own server and in our
+encrypted backup and nowhere else, the chain, the look-alike, the block and its time, the transaction, the address that bought it and the address
+that sent the transaction, what was paid and its dollar value, and whether the look-alike's deployer bought it: all of
+it read from the public chain, where anyone can read the same. We keep it for research and safety work: to study who
+these look-alikes reach and to warn about them. Beside it the collector keeps, to count distinct wallets, a keyed hash
+of each buyer's address (and of other senders it has checked are not pools) with a random key made there, the
+addresses of the look-alike's pools and the last block read. All of it is kept with no set end date.
+
+These files live outside the data the site reads (`/var/lib/stp-impostor-buyers`), in a directory of the collector's
+own: `/var/lib/stp-impostor-buyers` itself is 0755 (the mode its service unit gives every directory it creates) and
+holds only one directory per chain, 0700, with the state file and the purchase ledger in it, each 0600. The site and the
+Telegram bot, and every other service of ours that runs as that user, would not be kept out by the modes alone: each is
+run so that the path does not exist for it. The one other service that reads it is our backup, which copies it with the
+rest of our data, encrypted on our server before it leaves (restic, to a storage bucket that sees only encrypted
+blocks; [BACKUP.md](../deployment/BACKUP.md)).
+
+No buyer's address is published: none is written to any file we publish, any page, any picture, any API answer or any
+log line, and none is sold or shared. That rule stands whatever we keep.
+
+To show how many AI agents used the site in the last 30 days, a program that calls the MCP server or the API is also
+kept as one of about a million buckets, picked by a keyed hash of its address and user agent with a random key that
+stays on our server, one file a day, each deleted after 30 days. Without that key nobody can tell from these files
+whether a given address called, and the counts alone name no one. We hold the key, so we could check whether one given
+address and user agent falls in a filled bucket on a day, which, with as few callers as a day has, would most likely
+mean it called; the key is kept for as long as the count runs, so that one caller on two days is counted once, and such
+a check would work on every day the files still hold. We do not run such checks.
+
 ## What the web server logs
 
 The counter above is not the only thing that sees a request, and this is the part that is not a pseudonym. Like any
-web server, ours keeps a log, and a log line holds the address your browser came from and the whole link that was
-asked for. A search in the terminal is part of that link (`/?q=...`), so the words you typed there are in the log, as
-is the contract address a passport link names. When a request fails at the server itself, the same line is written to
-a second file beside it.
+web server, ours keeps a log. Since 8 December 2026 a line of it holds the address your browser came from, the time,
+and the path that was asked for, but not the part of the link after `?`, not the page you came from and not your
+browser's name. A search in the terminal travels in that part (`/?q=...`), so the words you typed there are not in
+the access log; a contract address that is part of the path itself still is. When a request fails at the server
+itself, nginx writes a line about it to a second file beside the first, and that line does hold the whole link, the
+search with it.
 
 Those two files are this site's own, kept apart from every other log on the machine, and deleted after three days
 (`deployment/nginx/proofofstock.xyz.conf`, `deployment/nginx/logrotate-proofofstock`). We read them when something
@@ -80,7 +156,7 @@ breaks, and for nothing else: they are not counted, not published, not sold and 
 reaches the numbers above.
 
 Three days is a decision for the site's first weeks, to see how it is used. The honest end of it is to stop keeping
-the requested link at all, not to make the window longer.
+the requested link at all, not to make the window longer; leaving out the part after `?` is the first step of that.
 
 A wallet address is never part of a link we take: the wallet a caller sends to `simulate_buy` (the MCP tool, or
 `POST /api/simulate`) travels in the request body, which neither log writes. It is passed to the aggregator and the
@@ -104,7 +180,8 @@ these services; each is named so that a reader can check what leaves our host:
 - **market data**: DexScreener and GeckoTerminal, for pools and for the symbol search that finds look-alikes;
 - **quotes**: when someone asks `simulate_buy`, KyberSwap's route API (and, with a wallet, its swap builder, which is
   sent that wallet address) and the chain's node, for that one answer, and only for a token on the issuer's list;
-- **the chains**: public Base and Robinhood Chain nodes, to read pools, contracts and the issuers' factories, and to
+- **the chains**: public Base and Robinhood Chain nodes, to read pools, contracts, the issuers' factories and the
+  transfers of the look-alikes on the Impostor Report (to count who bought them), and to
   send our daily anchor (one transaction to our own address on each chain) and, when someone buys a paid pass, the
   settlement of the payment they signed;
 - **witnesses of the anchor**: independent nodes (publicnode, dRPC, Tenderly) that confirm our anchor transactions,
@@ -115,8 +192,8 @@ these services; each is named so that a reader can check what leaves our host:
 - **Glama**: the score badge of our MCP connector, at most once an hour, so the footer can show it from this site
   instead of your browser asking Glama for it;
 - **Telegram**: alerts about our own service, to us; and [@ProofofStockBot](https://t.me/ProofofStockBot), which reads
-  the messages sent to it and answers them. It writes no chat and no message to disk: a chat is held in memory only to
-  limit how often it is answered.
+  the messages sent to it and answers them. It writes no message to disk, and a chat only as a keyed hash for the
+  counts above; a chat's number is held in memory only to answer it and to limit how often it is answered.
 
 Cloudflare serves the site. The fonts come from this site too, not from Google Fonts, so a page view tells no font host
 who is reading. Nothing else on the page reaches a third party.

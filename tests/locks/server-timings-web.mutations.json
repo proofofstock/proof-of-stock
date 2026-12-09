@@ -1,0 +1,40 @@
+{
+  "_finding": "Site speed, 08.12: requests are timed by route group without their query; Server-Timing goes only on pages and API answers that succeeded (audit of #420).",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/server-timings.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the query kept with the path",
+      "find": "const p = String(req.url || '').split('?')[0];",
+      "replace": "const p = String(req.url || '');",
+      "expect": "FAIL every request is counted under its group"
+    },
+    {
+      "name": "Server-Timing on every file",
+      "find": "const st = t0 != null && status >= 200 && status < 300 && /html|json/.test(type) ?",
+      "replace": "const st = t0 != null && status >= 200 && status < 300 ?",
+      "expect": "FAIL ...and none on a stylesheet"
+    },
+    {
+      "name": "no Server tab content",
+      "find": "server: (() => { try { return serverPanel(timings.days(7), { now: now(), uptimeS: Math.round(process.uptime()) }) } catch (_) { return null } })(), ",
+      "replace": "",
+      "expect": "FAIL /stats has a Server tab with the request table"
+    },
+    {
+      "name": "the refresh not timed",
+      "find": "    const t = (name, fn) => Promise.resolve(timings.timed(name, fn))\n",
+      "replace": "    const t = (name, fn) => Promise.resolve(fn())\n",
+      "expect": "FAIL the refresh's parts are timed by name"
+    },
+    {
+      "name": "Server-Timing on a refusal",
+      "find": "const st = t0 != null && status >= 200 && status < 300 && /html|json/.test(type) ?",
+      "replace": "const st = t0 != null && /html|json/.test(type) ?",
+      "expect": "FAIL ...and none on a refusal"
+    }
+  ]
+}

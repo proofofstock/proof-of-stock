@@ -81,7 +81,7 @@ console.log('the internal radar signals (W2-static)')
     { token_address: VAN, symbol: 'PEPE', name: 'Pepe', observed_at: '2026-11-01T10:00:00Z' },
     { token_address: FRESH, symbol: 'AAPLc', name: 'Apple', observed_at: '2026-11-01T10:00:00Z' },
     { token_address: TAIL, observed_at: '2026-11-01T10:00:00Z' },
-    { token_address: PLAIN, symbol: 'nvda', name: 'nvda', observed_at: '2026-11-01T10:00:00Z' },
+    { token_address: PLAIN, symbol: 'nvda', name: 'nvda dog', observed_at: '2026-11-01T10:00:00Z' },
     { token_address: CB, symbol: 'NVDAc', name: 'NVIDIA', observed_at: '2026-11-01T10:00:00Z' },
   ])
   const l = await buildImpostorList({ chain: 'base', tokenDataset: root, fetchImpl: fx, now: () => Date.parse('2026-11-08T12:00:00Z') })
@@ -92,7 +92,7 @@ console.log('the internal radar signals (W2-static)')
   check('the published list keeps today\'s keys; the radar sits only under `internal`', Object.keys(l).join() === LEGACY_KEYS, Object.keys(l).join())
   check('published items keep today\'s fields, with no signals on them', l.items.every((i) => Object.keys(i).join() === ITEM_KEYS))
   check('only the strong claim is published: a new signal adds nothing to items', l.items.length === 1 && l.items[0].address === COPY && l.items[0].kind === 'registry_symbol')
-  check('the published counts are today\'s kinds only', Object.keys(l.counts).join() === 'registry_symbol,issuer_name_suffix,registry_name,ticker' && l.counts.ticker === 1)
+  check('the published counts are today\'s kinds only', Object.keys(l.counts).join() === 'registry_symbol,issuer_name_suffix,registry_name,name_and_symbol,ticker' && l.counts.ticker === 1)
   check('the names file gains no token flagged by an address signal only', !l.names[VAN] && !l.names[FRESH] && !l.names[TAIL])
   const I = l.internal
   check('the self-check is on for a registry on the full prefix', I.prefix_check.active === true)
@@ -199,7 +199,7 @@ console.log('a token dataset that is not there (03.12.2026: a server move left i
   const kept = { 'impostors.json': '{"listed":3}', 'stock-names.json': '{"count":5}', [INTERNAL_FILE]: '{"candidates":1}', 'history/cases-2026-12-03.jsonl': '{"event":"opened"}\n' }
   for (const [f, text] of Object.entries(kept)) { fs.mkdirSync(path.dirname(path.join(peg, f)), { recursive: true }); fs.writeFileSync(path.join(peg, f), text) }
   const run = spawnSync(process.execPath, [path.join(HERE, 'impostor-list.mjs'), '--chain=robinhood', `--root=${root}`, `--token-dataset=${path.join(tmp, 'no-such-dataset')}`],
-    { encoding: 'utf8', env: { ...process.env, POS_SYMBOL_SWEEP: '0' }, timeout: 60_000 })
+    { encoding: 'utf8', env: { ...process.env, POS_SYMBOL_SWEEP: '0', POS_POOL_SWEEP: '0' }, timeout: 60_000 })
   check('the run fails the unit', run.status === 1, `status ${run.status}`)
   check('...says so in the journal', /ALARM robinhood: no token-static day file/.test(run.stderr) && /history are not written/.test(run.stderr), run.stderr.slice(0, 300))
   check('...and leaves the list, the names, the internal file and the history exactly as they were, with no file added',

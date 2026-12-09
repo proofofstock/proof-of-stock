@@ -1,0 +1,58 @@
+{
+  "_finding": "The grant server (06.12): it writes the grant only once Base accepts it, from a wallet the manager can spend from, for the wallet it asked, and never over another file.",
+  "target": "packages/buy-skill/buy-stock-token/scripts/grant.mjs",
+  "runner": [
+    "node",
+    "packages/buy-skill/buy-stock-token/scripts/grant.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "an ordinary wallet is taken for a smart wallet",
+      "find": "          if (code === '0x' || code === '0x0') return [422, { error: 'not_smart_wallet' }]\n",
+      "replace": "",
+      "expect": "FAIL the wallet is not a smart wallet"
+    },
+    {
+      "name": "the manager need not be an owner",
+      "find": "          if (owner !== true) return [422, { error: 'not_smart_wallet' }]\n",
+      "replace": "",
+      "expect": "FAIL a smart wallet without the manager as an owner"
+    },
+    {
+      "name": "a signature the manager refuses is written",
+      "find": "        if (accepted !== true) return [422, { error: 'signature_not_accepted' }]\n",
+      "replace": "",
+      "expect": "FAIL the manager does not accept the signature"
+    },
+    {
+      "name": "an allowance not on chain is written",
+      "find": "        if (have < BigInt(cap)) return [409, { error: 'not_on_chain_yet' }]\n",
+      "replace": "",
+      "expect": "FAIL before the approve is on Base"
+    },
+    {
+      "name": "a grant for a wallet not asked",
+      "find": "      if (!pending || pending.account !== account) return [409, { error: 'not_asked' }]\n",
+      "replace": "",
+      "expect": "FAIL a grant before the wallet was asked"
+    },
+    {
+      "name": "an old grant file is overwritten",
+      "find": "{ flag: 'wx', mode: 0o600 }",
+      "replace": "{ mode: 0o600 }",
+      "expect": "FAIL an existing grant file is never overwritten"
+    },
+    {
+      "name": "a larger allowance is written as the smaller grant",
+      "find": "        if (have > BigInt(cap)) return [422, { error: 'allowance_larger' }]\n",
+      "replace": "",
+      "expect": "FAIL a larger allowance already there"
+    },
+    {
+      "name": "an allowance past the ceiling is asked for",
+      "find": "  if (kind === 'allowance' && !limitAllowed({ kind, usd: total })) throw new Error('bad_limit')\n",
+      "replace": "",
+      "expect": "FAIL more than $250 in total: refused before anything listens"
+    }
+  ]
+}

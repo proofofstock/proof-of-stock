@@ -20,6 +20,9 @@ export const BOARD_LIMIT = 24
 export const CHAIN_LABEL = { all: 'both', base: 'Base', robinhood: 'Robinhood Chain' }
 export const BOARD_STATUS = { opened: 'open', listed: 'later listed by the issuer: we were early or wrong', gone: 'closed', kind_changed: 'kind changed' }
 export const GONE_WHY = { imitated_left_list: 'closed: the stock it copied left the issuer\'s list', no_longer_matches: 'closed: no longer copies a listed stock', rule_narrowed: 'closed: our name rule was narrowed; the token did not change' }
+// An event whose address the site's publication gate does not let us call a look-alike now (apps/stocks-history.mjs
+// WITHHELD): its row never says "open".
+export const WITHHELD_STATUS = { listed_now: 'an issuer lists it now: we were early or wrong', lists_not_read: 'not checked now: an issuer list was not read' }
 export const BOARD_UNREADABLE = 'The case archive could not be read right now.'
 export const BOARD_EMPTY = 'No new look-alikes flagged in the last 7 days.'
 
@@ -37,7 +40,7 @@ export const age = (s) => {
 /** The token cell before the script runs: the contract, never its creator's text. */
 export const shortAddress = (a) => (/^0x[0-9a-fA-F]{40}$/.test(String(a)) ? `${a.slice(0, 6)}…${a.slice(-4)}` : '?')
 
-const why = (kind) => (kind === 'registry_name' ? 'by name' : kind === 'ticker' ? 'by ticker' : kind === 'registry_symbol' ? 'by symbol' : kind === 'issuer_name_suffix' ? 'by naming' : '')
+const why = (kind) => (kind === 'registry_name' ? 'by name' : kind === 'ticker' ? 'by ticker' : kind === 'registry_symbol' ? 'by symbol' : kind === 'issuer_name_suffix' ? 'by naming' : kind === 'name_and_symbol' ? 'by name and symbol' : '')
 
 /**
  * The board from an /api/history/cases answer for every chain ({ chains: { base: {...}, robinhood: {...} } }).
@@ -48,20 +51,20 @@ export function boardOf (casesByChain, { now = Date.now(), hideRh = false } = {}
   const per = Object.entries(casesByChain || {}).filter(([c, v]) => v && !v.error && !(hideRh && c === 'robinhood'))
   if (!per.length) return null
   const ev = per.flatMap(([c, v]) => (v.events || []).map((e) => ({ ...e, chain: c }))).sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, BOARD_LIMIT)
-  const open = per.map(([c, v]) => `${v.counts?.open ?? 0} on ${CHAIN_LABEL[c] || c}`).join(', ')
+  const open = per.map(([c, v]) => `${v.counts?.open === null ? 'not checked now' : v.counts?.open ?? 0} on ${CHAIN_LABEL[c] || c}`).join(', ')
   const week = per.reduce((n, [, v]) => n + (v.count || 0), 0)
   const missed = ev.filter((e) => e.event === 'listed').length
   const counts = `Open cases: ${open}. This week: ${week} new event${week === 1 ? '' : 's'}${missed ? `, ${missed} later listed by the issuer` : ''}.`
   const rows = ev.map((e) => {
     const copies = e.imitates_symbol || (e.kind === 'issuer_name_suffix' ? "the issuer's naming" : '?')
-    const status = (e.event === 'gone' && GONE_WHY[e.gone_reason]) || BOARD_STATUS[e.event] || e.event
+    const status = WITHHELD_STATUS[e.withheld] || (e.event === 'gone' && GONE_WHY[e.gone_reason]) || BOARD_STATUS[e.event] || e.event
     const since = (e.event === 'opened' || !e.flagged_at) ? '' : `<span class="board-why">flagged ${esc(age(Math.round((now - Date.parse(e.flagged_at)) / 1000)))}</span>`
     return `<tr class="click${e.event === 'gone' ? ' closed' : ''}" tabindex="0">` +
       `<td>${esc(CHAIN_LABEL[e.chain] || e.chain)}</td>` +
       `<td><code>${shortAddress(e.address)}</code></td>` +
       `<td>${esc(copies)}<span class="board-why">${why(e.kind)}</span></td>` +
       `<td>${esc(age(Math.round((now - Date.parse(e.at)) / 1000)))}${since}</td>` +
-      `<td${e.event === 'listed' ? ' class="warn"' : ''}>${esc(status)}</td></tr>`
+      `<td${e.event === 'listed' || e.withheld === 'listed_now' ? ' class="warn"' : ''}>${esc(status)}</td></tr>`
   })
   return { counts, rows, empty: ev.length === 0 }
 }

@@ -1,0 +1,34 @@
+{
+  "_finding": "08.12: the short terminal's rules: no fixed height, the answers and the status bar not drawn, the one line gone once it is open.",
+  "target": "apps/stocks-web/style.css",
+  "runner": [
+    "node",
+    "apps/landing-terminal.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the short terminal keeps the full height",
+      "find": ".term.idle { height: auto; min-height: 0; }",
+      "replace": ".term.idle { min-height: 0; }",
+      "expect": "FAIL short: no fixed height"
+    },
+    {
+      "name": "the one line stays over the greeting",
+      "find": ".term:not(.idle) .term-intro { display: none; }\n",
+      "replace": "",
+      "expect": "FAIL open: the one line gives way to the greeting"
+    },
+    {
+      "name": "a phone rule outweighs the short one",
+      "find": "  .term { height: 78vh; height: 78dvh;",
+      "replace": "  .term.idle, .term { height: 78vh; height: 78dvh;",
+      "expect": "FAIL no other rule for the window outweighs the short one"
+    },
+    {
+      "name": "the chips drift from the terminal's column",
+      "find": "max-width: var(--w-text); margin: 14px auto 0; padding: 0 4px; }",
+      "replace": "padding: 0 4px; }",
+      "expect": "FAIL they line up with the terminal"
+    }
+  ]
+}

@@ -201,14 +201,27 @@ console.log('the history archive')
   const fc = await (await get('/stocks/api/history/cases?chain=base&limit=1&cursor=1')).json()
   check('filter by event and limit; count is the window, not the page', f.count === 2 && f.events.length === 1 && fo.count === 1 && fo.events[0].event === 'opened')
   check('there is no cursor: a cursor is ignored and nothing offers a next page', !('next' in f) && fc.events.length === 1 && fc.events[0].at === f.events[0].at && fc.events[0].event === f.events[0].event)
-  const big = await (await get('/stocks/api/history/cases?chain=base&limit=500&since=2000-01-01T00:00:00Z')).json()
-  check('a list is the last 7 days and at most 50 rows, whatever is asked, and says where the rest is', big.window_days === 7 && Date.parse(big.window_from) === NOW - 7 * 86400e3 && big.count === 2 && /on request/.test(big.older))
+  const big = await (await get('/stocks/api/history/cases?chain=base&limit=500')).json()
+  check('a list is the last 7 days and at most 50 rows, whatever is asked, and says where the rest is', big.window_days === 7 && Date.parse(big.window_from) === NOW - 7 * 86400e3 && big.count === 2 && big.older === 'pass' && big.free_window_days === 30)
+  // Older than the free window, with passes off here: a 404 that says so, never a silently shorter answer.
+  const old = await get('/stocks/api/history/cases?chain=base&since=2000-01-01T00:00:00Z', { headers: { 'x-real-ip': '198.51.100.209' } })
+  check('older than the free window, where passes are off: 404 that says so, no rows', old.status === 404 && /not enabled/.test((await old.json()).error))
   const s = await (await get('/stocks/api/history/cases?chain=base&since=2026-11-08T00:00:00Z')).json()
   check('since keeps later events only', s.count === 1)
   check('a bad event, since or chain is a 400', (await get('/stocks/api/history/cases?chain=base&event=x')).status === 400 && (await get('/stocks/api/history/cases?chain=base&since=nope')).status === 400 && (await get('/stocks/api/history/cases?chain=nope')).status === 400)
   const both = await (await get('/stocks/api/history/cases')).json()
   check('without a chain, every chain answers; an empty one says so', both.chains.base.count === 2 && both.chains.robinhood.count === 0)
   // 21.11 a reader that runs no script saw "Loading the case archive." over an empty table (apps/stocks-board.mjs).
+  {
+    // Here no Ondo list is ever read, so Robinhood's cases are withheld by the claim gate whatever the page hides. With
+    // the co-issuer lists off, Robinhood answers an empty archive, and only the page's hidden chain keeps it off the board.
+    const noCo = createStocksWeb({ listLocks: false, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl, now: () => NOW, log: () => {}, coIssuers: { enabled: false } })
+    const { port: np } = await noCo.start(0, '127.0.0.1')
+    const page = await (await fetch(`http://127.0.0.1:${np}/stocks/`)).text()
+    await noCo.stop()
+    const w = (page.match(/<section class="board"[\s\S]*?<\/section>/) || [''])[0]
+    check('the landing board leaves out the chain the page hides, even when that chain answers', w.includes('Open cases: 1 on Base. This week: 2 new events, 1 later listed by the issuer.'), w.slice(0, 300))
+  }
   const landing = await (await get('/stocks/')).text()
   const wall = (landing.match(/<section class="board"[\s\S]*?<\/section>/) || [''])[0]
   check('the landing arrives with the week\'s cases written in, not "Loading"', (wall.match(/<tr class="click"/g) || []).length === 2 && wall.includes(`<code>${Y.slice(0, 6)}…${Y.slice(-4)}</code>`) && wall.includes('<td>AAPLc<span class="board-why">') && wall.includes('Open cases: 1 on Base. This week: 2 new events, 1 later listed by the issuer.') && !/Loading the case archive/.test(wall), wall.slice(0, 300))
@@ -266,7 +279,7 @@ console.log('the history archive')
       const pass = await g(`/api/passport?chain=base&address=${A}`)
       const passBody = await pass.json()
       const find = await g('/api/find?chain=base&q=NVDA')
-      const mp = await call('stock_passport', { chain: 'base', address: A })
+      const mp = await call('get_stock_passport', { chain: 'base', address: A })
       const ml = await call('list_stock_tokens', { chain: 'base' })
       const mf = await call('find_stock_token', { chain: 'base', query: 'NVDA' })
       const page = await (await g(`/?chain=base&address=${A}`, { headers: { accept: 'text/html' } })).text()
@@ -656,6 +669,10 @@ console.log('x402 v2 on the wire, and the pass as a route')
     const body = await offer.json()
     const head = decode(offer.headers.get('payment-required'))
     check('/api/pass without a pass is the 402, in v2: the offer in the body and in PAYMENT-REQUIRED, the same object', offer.status === 402 && body.x402Version === 2 && JSON.stringify(head) === JSON.stringify(body) && body.resource?.url === 'https://proofofstock.com/api/pass' && body.accepts?.[0]?.network === 'eip155:8453', JSON.stringify(body).slice(0, 160))
+    // x402scan takes a paid route's input from the Bazaar schema's input.queryParams (or body); without one it refuses the
+    // route ("Missing input schema", 08.12). The pass takes nothing, and says so: an empty query that admits no field.
+    const noQuery = body.extensions?.bazaar?.schema?.properties?.input?.properties?.queryParams
+    check('...its Bazaar schema declares the input x402scan reads: a query that takes nothing', noQuery?.type === 'object' && Object.keys(noQuery.properties || { x: 1 }).length === 0 && noQuery.additionalProperties === false, JSON.stringify(noQuery))
     check('...with the Bazaar extension: a GET with no input, and a JSON pass as its output', body.extensions?.bazaar?.info?.input?.type === 'http' && body.extensions.bazaar.info.input.method === 'GET' && body.extensions.bazaar.info.output?.type === 'json' && body.extensions.bazaar.info.output.example?.pass?.units_per_minute === 600 && body.extensions.bazaar.schema?.required?.includes('input'))
     check('...the payment headers are exposed to a browser, and the offer is never cached', /payment-required/.test(offer.headers.get('access-control-expose-headers') || '') && /payment-response/.test(offer.headers.get('access-control-expose-headers') || '') && /no-store/.test(offer.headers.get('cache-control') || ''))
     const v2paid = await P('/api/pass', { 'x-real-ip': '198.51.100.2', 'payment-signature': 'good' })
@@ -707,8 +724,12 @@ console.log('x402 v2 on the wire, and the pass as a route')
     }
     check('...and a free route asked by a stranger, with its examples, is never a 402', free402.length === 0, free402.join())
     const op = api.paths?.['/api/pass']?.get
-    check('/openapi.json lists the paid route with its price over x402 and its 402, at the public origin', api.openapi?.startsWith('3.') && api.servers?.[0]?.url === 'https://proofofstock.com' && op?.['x-payment-info']?.protocols?.includes('x402') && op['x-payment-info'].price?.amount === '0.01' && op['x-payment-info'].price.currency === 'USD' && op.responses?.['402'] && op.responses?.['200'])
-    check('...and says what the route is about, for catalogues that tag by reading it: tokenized stock (RWA) verification', /^Tokenized stock \(RWA\) verification/.test(op?.summary || '') && /^Tokenized stock \(RWA\) verification/.test(api.info?.description || '') && (op?.tags || []).includes('RWA') && (api.tags || []).some((t) => t.name === 'RWA'))
+    check('/openapi.json lists the paid route with its price over x402 and its 402, at the public origin', api.openapi?.startsWith('3.') && api.servers?.[0]?.url === 'https://proofofstock.com' && op?.['x-payment-info']?.protocols?.length === 1 && JSON.stringify(op['x-payment-info'].protocols[0]) === '{"x402":{}}' && op['x-payment-info'].price?.amount === '0.01' && op['x-payment-info'].price.currency === 'USD' && op.responses?.['402'] && op.responses?.['200'])
+    check('...and says what the route is about, for catalogues that tag by reading it: tokenized stock (RWA) pre-trade checks', /^Tokenized stock \(RWA\) pre-trade checks for AI agents/.test(op?.summary || '') && (op?.tags || []).includes('RWA') && (api.tags || []).some((t) => t.name === 'RWA'))
+    // The positioning (08.12): infrastructure for AI agents, with the real terms of the configured pass and free minute.
+    const d = api.info?.description || ''
+    check('/openapi.json describes the infrastructure: issuer verification on both chains, simulate_buy, check_before_buy', api.info?.title === 'Proof of Stock' && /^Tokenized stock \(RWA\) pre-trade infrastructure for AI agents, on Base and Robinhood Chain\./.test(d) && /simulate_buy: a live quote for a USD size and an unsigned dry run of the swap/.test(d) && /check_before_buy/.test(d) && /Coinbase, Robinhood/.test(d), d)
+    check('...with the terms the server runs on: the free rate, the pass rate and minutes, the price', d.includes('Free at 60 units a minute; a pass lifts that to 600 units a minute for 10 minutes, for 0.01 USDC on Base over x402') && /^Before an agent buys/.test(api.info?.['x-guidance'] || '') && api.info['x-guidance'].includes('0.01 USDC on Base'), d)
     check('...with our public contact email, which x402scan reads to verify ownership', api.info?.contact?.email === 'hello@proofofstock.com' && api.info.contact.url === 'https://proofofstock.com')
     const landing = await (await P('/')).text()
     const metaDesc = [...landing.matchAll(/<meta (?:name|property)="(?:description|og:description|twitter:description)" content="([^"]*)"/g)].map((m) => m[1])
@@ -732,8 +753,8 @@ console.log('the landing says which apps called it')
   const { port: pa } = await appA.start(0, '127.0.0.1')
   let land = ''
   try { land = await (await fetch(`http://127.0.0.1:${pa}/stocks/`)).text() } finally { await appA.stop(); fs.rmSync(adir, { recursive: true, force: true }) }
-  check('an app that named itself and called a tool is named on the landing, with a link to how it is counted', /<p class="agent-apps faint" id="agent-apps">In the last 7 days, 1 agent app or integration called it by name, among them Cursor\. <a class="inline-link" href="status">How we count<\/a><\/p>/.test(land), (land.match(/<p class="agent-apps[^]*?<\/p>/) || [''])[0])
-  check('...and without a counter file the placeholder stays hidden', (await (await get('/stocks/')).text()).includes('<p class="agent-apps faint" id="agent-apps" hidden></p>'))
+  check('an app that named itself and called a tool is named on the landing, in the counter line that links how each count is counted', /<span class="agent-apps" id="agent-apps">In the last 7 days, 1 agent app or integration called it by name, among them Cursor\.<\/span> How we count: <a class="inline-link" href="docs\/reference\/http-api\.md#route-status-agents">agents<\/a> · <a class="inline-link" href="status">apps<\/a><\/p>/.test(land), (land.match(/<p class="agents-line[^]*?<\/p>/) || [''])[0])
+  check('...and without a counter file the placeholder stays hidden', (await (await get('/stocks/')).text()).includes('<span class="agent-apps" id="agent-apps" hidden></span>'))
 }
 
 // An address that starts like Coinbase's own (22.11, $BINT): /verify, the passport and MCP all say it is not the
@@ -759,6 +780,43 @@ console.log('an address that starts like the issuer\'s, end to end')
   } finally { await appB.stop() }
   const appJs = fs.readFileSync(new URL('./stocks-web/app.js', import.meta.url), 'utf8')
   check('the page shows the note on a token outside the list, as text', /p\.issuer_like_address && p\.issuer_like_address\.note \? line\(p\.issuer_like_address\.note\)/.test(appJs))
+}
+
+// "Product, per week" on /stats (owner, 08.12), end to end: a program's verify and an agent's tool call write their
+// app and the classes of their answers; a page elsewhere loading the badge writes its host; /stats shows the block.
+console.log('the product numbers, end to end')
+{
+  const pdir = fs.mkdtempSync(path.join(os.tmpdir(), 'stp-product-web-'))
+  const b2 = (t) => '0xb2' + '0'.repeat(20) + t
+  const tokens = [['78ee7ce2fe4908108c', 'NVDAc']].map(([t, symbol]) => ({ contract_address: b2(t), symbol, name: symbol, isin: 'US67066G1040', multiplier: '1', nav_price: '180', nav_price_updated_at: '2026-11-06T21:00:00Z', total_supply: '5' }))
+  const fetchP = async (u) => (String(u).startsWith(COINBASE_URL) ? { ok: true, status: 200, json: async () => ({ tokens }) } : fetchImpl(u))
+  const chainAsked = []
+  const appP = createStocksWeb({ listLocks: false, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl: fetchP, now: () => NOW, log: () => {}, analytics: { dir: pdir, interfaces: () => ({}) }, exam: { url: null }, x402: { payTo: '0x' + 'd6'.repeat(20) }, x402Module: () => ({ enabled: false, passActive: () => false, accepts: () => null, purchase: async () => ({ ok: false }) }), baseCall: async (m) => { chainAsked.push(m); return '0x0' } })
+  const { port: pp } = await appP.start(0, '127.0.0.1')
+  const at = (p, o = {}) => fetch(`http://127.0.0.1:${pp}${p}`, o)
+  const NOT_LISTED = b2('231734d0c898f56201')
+  let rows = [], stats = ''
+  try {
+    await (await at(`/stocks/verify?chain=base&address=${NOT_LISTED}`, { headers: { 'x-real-ip': '198.51.100.41', 'user-agent': 'python-requests/2.31' } })).text()
+    const mh = { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'x-real-ip': '198.51.100.42', 'user-agent': 'node' }
+    await (await at('/stocks/mcp', { method: 'POST', headers: mh, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', clientInfo: { name: 'Cursor', version: '1' }, capabilities: {} } }) })).text()
+    await (await at('/stocks/mcp', { method: 'POST', headers: mh, body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'verify_stock_tokens', arguments: { chain: 'base', addresses: [b2('78ee7ce2fe4908108c'), NOT_LISTED] } } }) })).text()
+    await (await at(`/stocks/badge.svg?chain=base&address=${NOT_LISTED}`, { headers: { 'x-real-ip': '198.51.100.43', 'user-agent': 'Mozilla/5.0 Firefox/130', referer: 'https://blog.example.org/posts/7?ref=x' } })).text()
+    await new Promise((r) => setTimeout(r, 30)) // the api row is written when the answer has finished
+    const f = fs.readdirSync(pdir).find((n) => /^hits-.*\.jsonl$/.test(n))
+    rows = f ? fs.readFileSync(path.join(pdir, f), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []
+    stats = await (await at('/stocks/stats', { headers: { 'x-pos-stats': 'gate' } })).text()
+    await new Promise((r) => setTimeout(r, 30))
+  } finally { await appP.stop(); fs.rmSync(pdir, { recursive: true, force: true }) }
+  const api = rows.find((r) => r.kind === 'api' && r.route === 'verify')
+  check('a program\'s /verify writes its app and the class of the answer it got', api && api.app === 'python-requests' && JSON.stringify(api.verdicts) === '{"deny":1}', JSON.stringify(api))
+  const call = rows.find((r) => r.kind === 'mcp' && r.tool === 'verify_stock_tokens')
+  check('an MCP tool call names the app its client sent in initialize, and counts each answer of the batch', call && call.app === 'cursor' && call.verdicts && call.verdicts.deny === 1 && Object.values(call.verdicts).reduce((a, n) => a + n, 0) === 2, JSON.stringify(call))
+  const emb = rows.filter((r) => r.kind === 'embed')
+  check('a page elsewhere loading the badge writes that page\'s host, and only the host', emb.length === 1 && emb[0].host === 'blog.example.org' && emb[0].what === 'badge', JSON.stringify(emb))
+  check('...and no row holds an address or the page\'s path', !rows.some((r) => /198\.51\.100|posts\/7/.test(JSON.stringify(r))))
+  check('a server that sells no passes reads no chain for the paying wallets, and says passes are off', chainAsked.length === 0 && stats.includes('passes are not sold on this server'), chainAsked.join())
+  check('/stats opens with "Product, per week"', /<section class="px" aria-label="Product, per week">/.test(stats) && stats.indexOf('Product, per week') < stats.indexOf('<div class="sx-kpis">'))
 }
 
 console.log('passes off, the world of the day before')
@@ -843,7 +901,7 @@ console.log('the public MCP endpoint')
   const simTool = list.result.tools.find((t) => t.name === 'simulate_buy')
   check('tools/list carries simulate_buy with openWorldHint true and idempotentHint false, its description ending "Facts, not advice."', simTool && simTool.annotations.openWorldHint === true && simTool.annotations.idempotentHint === false && simTool.description.endsWith('Facts, not advice.'))
   check('...and the newest of them hands over an anchor, which is a read as well', list.result.tools.some((t) => t.name === 'verify_anchor' && t.annotations.readOnlyHint === true))
-  check('the passport tool offers only the hours the site holds', list.result.tools.find((t) => t.name === 'stock_passport').inputSchema.properties.hours.maximum === 24)
+  check('the passport tool offers only the hours the site holds', list.result.tools.find((t) => t.name === 'get_stock_passport').inputSchema.properties.hours.maximum === 24)
   // mcptry, 12.11: agents pick a tool and fill its arguments from these descriptions, so none may be missing.
   const undescribed = list.result.tools.flatMap((t) => Object.entries(t.inputSchema.properties || {}).filter(([, v]) => !(typeof v.description === 'string' && v.description.length >= 15)).map(([k]) => `${t.name}.${k}`))
   check('every argument of every tool has a description an agent can act on', undescribed.length === 0, undescribed.join(', '))
@@ -885,45 +943,45 @@ console.log('the public MCP endpoint')
     check('evidence rule: no answer states listed, minted or a premium without the field that backs it', bad.length === 0 && ans.verify.listed === true && ans.passport.in_registry === true, bad.join('; '))
     check('the Robinhood list says nothing is known about minting, per token, in the count and in the lead', sc.minted === null && sc.tokens.every((t) => t.minted === null) && /the issuer reports no supply, so how many are minted is not known/.test(rl.result.content[0].text), JSON.stringify([sc.minted, sc.tokens.map((t) => t.minted)]))
   }
-  const pass = await (await rpc({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'stock_passport', arguments: { chain: 'base', address: A } } })).json()
+  const pass = await (await rpc({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'get_stock_passport', arguments: { chain: 'base', address: A } } })).json()
   check('the passport tool returns the same passport as the page', pass.result.structuredContent.in_registry === true && pass.result.structuredContent.links.explorer.startsWith('https://basescan.org/token/'))
   check('...opening with the verdict, the numbers and their true ages', /^ISSUER-LISTED: NVDAc on Base is in the Coinbase registry\. Issuer reference \$180 per token, 41 h old\. Deepest on-chain price \$181, \+0\.56% against the reference, read 15 min ago\./.test(pass.result.content[0].text), pass.result.content[0].text.slice(0, 220))
   check('...and closing with what listed is not: a verdict on the price', pass.result.content[0].text.endsWith(' Listed says which contract is the issuer\'s, not that its price is fair.'), pass.result.content[0].text.slice(-120))
-  const fake = await (await rpc({ jsonrpc: '2.0', id: 12, method: 'tools/call', params: { name: 'stock_passport', arguments: { chain: 'base', address: X } } })).json()
+  const fake = await (await rpc({ jsonrpc: '2.0', id: 12, method: 'tools/call', params: { name: 'get_stock_passport', arguments: { chain: 'base', address: X } } })).json()
   check('an impostor\'s passport opens with NOT and names the issuer\'s contract', /^NOT an issuer token: 0x(ee){20} is not in the issuer registry on Base; its symbol or name imitates NVDAc \(the issuer's contract 0x(aa){20}\)\./.test(fake.result.content[0].text), fake.result.content[0].text.slice(0, 200))
   check('...and an impostor lead does not say what listed is (it is not listed)', !/Listed says/.test(fake.result.content[0].text))
-  const bad = await (await rpc({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'stock_passport', arguments: { chain: 'base', address: 'nope' } } })).json()
+  const bad = await (await rpc({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'get_stock_passport', arguments: { chain: 'base', address: 'nope' } } })).json()
   check('an argument that breaks the schema is a protocol error -32602', bad.error && bad.error.code === -32602 && /address has the wrong form/.test(bad.error.message), JSON.stringify(bad).slice(0, 200))
   const callWith = (id, name, args) => rpc({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } }).then((r) => r.json())
   // The three tools that ask through MCP what the site already answers (23.11): each from the same function as its page.
   // From their own client address, so the rate limit the checks below count stays where it was.
   const callNew = (id, name, args) => rpc({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } }, { 'x-real-ip': '198.51.100.41' }).then((r) => r.json())
-  const gaps = await callNew(40, 'largest_gaps', {})
+  const gaps = await callNew(40, 'list_largest_gaps', {})
   const ovNow = await (await get('/stocks/api/overview', { headers: { 'x-real-ip': '198.51.100.41' } })).json()
   const gs = gaps.result.structuredContent
-  check('largest_gaps is the landing board: the same rows as /api/overview, each with its reading age and sources', gs.chains.base.priced === ovNow.chains.base.priced && gs.chains.base.rows.map((r) => r.address).join() === ovNow.chains.base.rows.map((r) => r.address).join() && gs.chains.base.rows[0].reading_age_s === 900 && /coinbase\.com/.test(gs.chains.base.sources.registry) && gs.stale_after_s === 1800, JSON.stringify(gs).slice(0, 300))
+  check('list_largest_gaps is the landing board: the same rows as /api/overview, each with its reading age and sources', gs.chains.base.priced === ovNow.chains.base.priced && gs.chains.base.rows.map((r) => r.address).join() === ovNow.chains.base.rows.map((r) => r.address).join() && gs.chains.base.rows[0].reading_age_s === 900 && /coinbase\.com/.test(gs.chains.base.sources.registry) && gs.stale_after_s === 1800, JSON.stringify(gs).slice(0, 300))
   check('...its lead names the token, its premium and when it was read, and that it is not a signal', /On Base \(Coinbase list\), 1 of 1 listed token/.test(gaps.result.content[0].text) && /NVDAc \+0\.56% \(read 15 min ago/.test(gaps.result.content[0].text) && /not a trade signal/.test(gaps.result.content[0].text), gaps.result.content[0].text)
-  const gapsRh = await callNew(41, 'largest_gaps', { chain: 'robinhood' })
+  const gapsRh = await callNew(41, 'list_largest_gaps', { chain: 'robinhood' })
   check('...one chain when asked, and a chain with no current premium says so', Object.keys(gapsRh.result.structuredContent.chains).join() === 'robinhood' && /no listed token has a current premium/.test(gapsRh.result.content[0].text))
-  const fresh = await callNew(42, 'data_freshness', {})
+  const fresh = await callNew(42, 'get_data_freshness', {})
   const fs_ = fresh.result.structuredContent
-  check('data_freshness gives /status as data: when each part was last read, its age and its state', fs_.chains.base.readings.last_at === '2026-11-08T13:45:00.000Z' && fs_.chains.base.readings.age_s === 900 && fs_.chains.base.readings.state === 'ok' && fs_.chains.robinhood.readings.state === 'down' && fs_.overall === 'down', JSON.stringify(fs_).slice(0, 300))
+  check('get_data_freshness gives /status as data: when each part was last read, its age and its state', fs_.chains.base.readings.last_at === '2026-11-08T13:45:00.000Z' && fs_.chains.base.readings.age_s === 900 && fs_.chains.base.readings.state === 'ok' && fs_.chains.robinhood.readings.state === 'down' && fs_.overall === 'down', JSON.stringify(fs_).slice(0, 300))
   check('...and its lead opens with the worst state, so a part that stopped cannot hide', /^Something is NOT UPDATING\./.test(fresh.result.content[0].text) && /Base: issuer list read/.test(fresh.result.content[0].text))
-  check('...an argument it does not take is refused', (await callNew(43, 'data_freshness', { chain: 'base' })).error?.code === -32602)
-  const past = await callNew(44, 'address_on_date', { chain: 'base', address: A, date: '2026-01-07' })
-  check('address_on_date with nothing archived for that day says UNKNOWN, never a guess', !past.result.isError && /^UNKNOWN: no issuer list was recorded for 2026-01-07/.test(past.result.content[0].text) && past.result.structuredContent.attestation.verdict_on_date === 'unknown', JSON.stringify(past).slice(0, 300))
+  check('...an argument it does not take is refused', (await callNew(43, 'get_data_freshness', { chain: 'base' })).error?.code === -32602)
+  const past = await callNew(44, 'get_address_on_date', { chain: 'base', address: A, date: '2026-01-07' })
+  check('get_address_on_date with nothing archived for that day says UNKNOWN, never a guess', !past.result.isError && /^UNKNOWN: no issuer list was recorded for 2026-01-07/.test(past.result.content[0].text) && past.result.structuredContent.attestation.verdict_on_date === 'unknown', JSON.stringify(past).slice(0, 300))
   const viaApi = await (await get(`/stocks/api/archive/at?chain=base&address=${A}&date=2026-01-07`, { headers: { 'x-real-ip': '198.51.100.41' } })).json()
   check('...the same answer as /api/archive/at, attestation hash and all', viaApi.attestation.sha256 === past.result.structuredContent.attestation.sha256)
-  check('...a day in the future is refused in the archive\'s words', (await callNew(45, 'address_on_date', { chain: 'base', address: A, date: '2026-11-20' })).result.isError === true)
-  check('...a day that is not a calendar day is refused', /real calendar day/.test((await callNew(46, 'address_on_date', { chain: 'base', address: A, date: '2026-02-30' })).result.content[0].text))
-  check('...and the date is required', (await callNew(47, 'address_on_date', { chain: 'base', address: A })).error?.code === -32602)
+  check('...a day in the future is refused in the archive\'s words', (await callNew(45, 'get_address_on_date', { chain: 'base', address: A, date: '2026-11-20' })).result.isError === true)
+  check('...a day that is not a calendar day is refused', /real calendar day/.test((await callNew(46, 'get_address_on_date', { chain: 'base', address: A, date: '2026-02-30' })).result.content[0].text))
+  check('...and the date is required', (await callNew(47, 'get_address_on_date', { chain: 'base', address: A })).error?.code === -32602)
   const lean = pass.result.structuredContent
   check('the MCP passport leaves the raw series out unless asked, and names its sources and pool rule', lean.series_points === undefined && lean.series && /coinbase\.com/.test(lean.sources.registry) && lean.sources.pools_counted.min_liquidity_usd === 10000 && lean.sources.recorded_every_s === 900, JSON.stringify(lean.sources || {}).slice(0, 160))
-  const full = await callWith(25, 'stock_passport', { chain: 'base', address: A, include_series: true })
+  const full = await callWith(25, 'get_stock_passport', { chain: 'base', address: A, include_series: true })
   check('...and includes it when asked', Array.isArray(full.result.structuredContent.series_points) && full.result.structuredContent.series_points.length === 2)
-  check('include_series must be a boolean', (await callWith(26, 'stock_passport', { chain: 'base', address: A, include_series: 'yes' })).error?.code === -32602)
-  check('hours out of range is refused, not silently clamped', (await callWith(20, 'stock_passport', { chain: 'base', address: A, hours: 99999 })).error?.code === -32602)
-  check('hours given as text is refused', (await callWith(21, 'stock_passport', { chain: 'base', address: A, hours: 'abc' })).error?.code === -32602)
+  check('include_series must be a boolean', (await callWith(26, 'get_stock_passport', { chain: 'base', address: A, include_series: 'yes' })).error?.code === -32602)
+  check('hours out of range is refused, not silently clamped', (await callWith(20, 'get_stock_passport', { chain: 'base', address: A, hours: 99999 })).error?.code === -32602)
+  check('hours given as text is refused', (await callWith(21, 'get_stock_passport', { chain: 'base', address: A, hours: 'abc' })).error?.code === -32602)
   check('an unknown argument is refused', /unknown argument bogus/.test((await callWith(22, 'list_stock_tokens', { chain: 'base', bogus: 1 })).error?.message || ''))
   check('a query given as a number is refused', (await callWith(23, 'find_stock_token', { chain: 'base', query: 12345 })).error?.code === -32602)
   check('an unknown tool is a protocol error', (await callWith(24, 'buy_token', {})).error?.code === -32602)
@@ -933,18 +991,18 @@ console.log('the public MCP endpoint')
     // heard the wrong number from us. Audit of 13.11.
     // This fixture has no impostor list, so the sentence is locked where it is written.
     const mcpSrc = fs.readFileSync(new URL('./stocks-mcp-http.mjs', import.meta.url), 'utf8')
-    const lead = (mcpSrc.match(/if \(name === 'recent_impostors'\)[\s\S]*?\n {6}\}/) || [''])[0]
-    check('recent_impostors says its number is the window, not the whole list', /first flagged/.test(lead) && /window_days/.test(lead) && /listed_total/.test(lead) && !/imitate\$\{/.test(lead), lead.slice(0, 80))
+    const lead = (mcpSrc.match(/if \(name === 'list_recent_impostors'\)[\s\S]*?\n {6}\}/) || [''])[0]
+    check('list_recent_impostors says its number is the window, not the whole list', /first flagged/.test(lead) && /window_days/.test(lead) && /listed_total/.test(lead) && !/imitate\$\{/.test(lead), lead.slice(0, 80))
     const web = fs.readFileSync(new URL('./stocks-web.mjs', import.meta.url), 'utf8')
     // The whole published list: every flag but those another issuer's own list names (apps/stocks-co-issuers.mjs), and
     // those the chain's own issuer lists now (outside security report, 08.12): publishedImpostors() is both.
-    check('...and the whole list is counted into the answer', /const \{ j, items: published, error \} = publishedImpostors\(chain\)\n/.test(web) && /notCoListed\(chain, j\.items\)\.filter\(\(i\) => !own\.has\(i\.address\)\)/.test(web) && /listed_total: published\.length/.test(web))
-    check('...and the tool description warns that it is a window', /FIRST FLAGGED IN THE LAST 7 DAYS/.test((await (await rpc({ jsonrpc: '2.0', id: 34, method: 'tools/list' })).json()).result.tools.find((t) => t.name === 'recent_impostors').description))
+    check('...and the whole list is counted into the answer', /const \{ j, items: published, error \} = publishedImpostors\(chain\)\n/.test(web) && /j\.items\.filter\(\(i\) => gate\(i\.address\) === CLAIM\.ok\)/.test(web) && /listed_total: published\.length/.test(web))
+    check('...and the tool description warns that it is a window', /FIRST FLAGGED IN THE LAST 7 DAYS/.test((await (await rpc({ jsonrpc: '2.0', id: 34, method: 'tools/list' })).json()).result.tools.find((t) => t.name === 'list_recent_impostors').description))
     // An argument whose own description names a number the schema then refuses teaches an agent to distrust us.
-    const hours = (await (await rpc({ jsonrpc: '2.0', id: 35, method: 'tools/list' })).json()).result.tools.find((t) => t.name === 'stock_passport').inputSchema.properties.hours
+    const hours = (await (await rpc({ jsonrpc: '2.0', id: 35, method: 'tools/list' })).json()).result.tools.find((t) => t.name === 'get_stock_passport').inputSchema.properties.hours
     const said = [...hours.description.matchAll(/\b(\d+)\b/g)].map((m) => Number(m[1]))
     check('every number in the hours description is one the schema accepts', said.length > 0 && said.every((n) => n >= hours.minimum && n <= hours.maximum), `${hours.description} / max ${hours.maximum}`)
-    check('...and the server really refuses what is above it', (await callWith(36, 'stock_passport', { chain: 'base', address: A, hours: hours.maximum + 1 })).error?.code === -32602)
+    check('...and the server really refuses what is above it', (await callWith(36, 'get_stock_passport', { chain: 'base', address: A, hours: hours.maximum + 1 })).error?.code === -32602)
   }
   {
     // Every echo of the caller's own text is cut, so an error of ours cannot grow to the size of what was sent.
@@ -1021,8 +1079,8 @@ console.log('verify and badge')
   check('MCP verify: one call checks many addresses and opens with the counts', batch.result.structuredContent.count === 2 && batch.result.structuredContent.listed === 1 && /^1 of 2 addresses is issuer-listed on Base \(NVDAc\)\./.test(batch.result.content[0].text), batch.result && batch.result.content[0].text)
   check('MCP verify: 51 addresses are refused by the schema', (await rpcV({ chain: 'base', addresses: Array(51).fill(A) })).error?.code === -32602)
   check('MCP verify: a malformed address in the list is refused', /addresses\[1\] has the wrong form/.test((await rpcV({ chain: 'base', addresses: [A, 'nope'] })).error?.message || ''))
-  const rec = await get('/stocks/mcp', { method: 'POST', headers: { 'content-type': 'application/json', 'x-real-ip': '198.51.100.9' }, body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'recent_impostors', arguments: { chain: 'base' } } }) }).then((r) => r.json())
-  check('MCP recent_impostors: a chain with no list yet is a tool error the model can read', rec.result && rec.result.isError === true && /impostor list/.test(rec.result.content[0].text))
+  const rec = await get('/stocks/mcp', { method: 'POST', headers: { 'content-type': 'application/json', 'x-real-ip': '198.51.100.9' }, body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'list_recent_impostors', arguments: { chain: 'base' } } }) }).then((r) => r.json())
+  check('MCP list_recent_impostors: a chain with no list yet is a tool error the model can read', rec.result && rec.result.isError === true && /impostor list/.test(rec.result.content[0].text))
 }
 {
   // A registry that stops refreshing: verify must stop answering "not listed" and say it cannot tell.
@@ -1196,9 +1254,14 @@ console.log('verify and badge')
   check('...an MCP client name from outside renders as text, and the page runs no script and no beacon', !html.includes('<img src=x') && html.includes('&lt;img src=x') && !/<script/i.test(html))
   check('...the bars are meters, so the CSP needs no inline style', /<meter class="sx-bar/.test(html) && !/style="/.test(html))
   check('...and the page says noindex itself, and loads no beacon and nothing from another host', /<meta name="robots" content="noindex, nofollow">/.test(html) && !/beacon\.js/.test(html) && !/(src|href)="(https?:)?\/\//.test(html))
-  // One screen: six tabs as radio inputs (CSS only), the first checked; a panel for each; tiles on top.
+  // An old MCP tool name (before 08.12.2026) is counted by name and day and shown here, for the removal rule.
+  check('...and lists the old MCP tool names, none called yet', /Old MCP tool names/.test(html) && html.includes('stock_passport</span><span class="v">0 today · 0 in all · no call'))
+  await fetch(`http://127.0.0.1:${pS}/stocks/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'stock_passport', arguments: { chain: 'base', address: '0x' + '1'.repeat(40) } } }) })
+  const after = await (await fetch(`http://127.0.0.1:${pS}/stocks/stats`, { headers: { 'x-pos-stats': 'gate' } })).text()
+  check('...a call by an old name shows there the same day, by name only', after.includes(`stock_passport</span><span class="v">1 today · 1 in all · last ${day}`))
+  // One screen: eight tabs as radio inputs (CSS only), the first checked; a panel for each; tiles on top.
   const radios = html.match(/<input class="sx-r sr" type="radio" name="sx-tab" id="sx-t-[a-z]+"( checked)?>/g) || []
-  check('...tabs are radio inputs and labels, no script: Overview checked, then Visits, MCP, Agents, Recorder, Exam, Days', radios.length === 7 && radios.filter((r) => r.includes(' checked')).length === 1 && radios[0].includes('sx-t-overview') && ['overview', 'visits', 'mcp', 'agents', 'recorder', 'exam', 'days'].every((id) => html.includes(`<label for="sx-t-${id}">`) && html.includes(`class="sx-panel sx-p-${id}"`)) && (html.match(/class="sx-kpi /g) || []).length === 6)
+  check('...tabs are radio inputs and labels, no script: Overview checked, then Visits, MCP, Agents, Recorder, Exam, Days, Server', radios.length === 8 && radios.filter((r) => r.includes(' checked')).length === 1 && radios[0].includes('sx-t-overview') && ['overview', 'visits', 'mcp', 'agents', 'recorder', 'exam', 'days', 'server'].every((id) => html.includes(`<label for="sx-t-${id}">`) && html.includes(`class="sx-panel sx-p-${id}"`)) && (html.match(/class="sx-kpi /g) || []).length === 6)
   check('...the histograms are inline SVG drawn on the server, with a bar for the day that has data and its value under it', /<svg class="sx-svg" viewBox="0 0 140 100" preserveAspectRatio="none" role="img"/.test(html) && /<rect class="b0" x="[\d.]+" y="[\d.]+" width="6.2" height="92.00"\/>/.test(html) && /<ol class="sx-x">(<li class=""><b>·<\/b><span>\d\d<\/span><\/li>){13}<li class=""><b>1<\/b>/.test(html))
   // Who leaves no row (owner, 13.11): the dashboard says it in counts and a date. An address must never reach a page
   // that ends up in a screenshot, not even the owner's own.
@@ -1222,7 +1285,7 @@ console.log('verify and badge')
   // Empty: no analytics file, no run, no exam. Every tab still renders, with words instead of numbers, and no NaN.
   const days14 = Array.from({ length: 14 }, (_, i) => ({ day: new Date(NOW - (13 - i) * 864e5).toISOString().slice(0, 10), summary: null }))
   const empty = statsPage({ days: days14, runs: { base: [], robinhood: [] }, exam: null, now: NOW, version: 't', assets: { css: 'style.css', docsCss: 'docs.css' } })
-  check('/stats with no data: every tab renders, charts say no data, the recorder and the exam say none, no NaN or undefined', (empty.match(/class="sx-panel sx-p-/g) || []).length === 7 && (empty.match(/<span class="sx-nodata">no data<\/span>/g) || []).length >= 3 && /no run today or yesterday/.test(empty) && /no exam report from the last 36 h/.test(empty) && (empty.match(/<td colspan="10">no data<\/td>/g) || []).length === 14 && !/NaN|undefined|Infinity/.test(empty) && !/<script|style="/i.test(empty))
+  check('/stats with no data: every tab renders, charts say no data, the recorder and the exam say none, no NaN or undefined', (empty.match(/class="sx-panel sx-p-/g) || []).length === 8 && (empty.match(/<span class="sx-nodata">no data<\/span>/g) || []).length >= 3 && /no run today or yesterday/.test(empty) && /no exam report from the last 36 h/.test(empty) && (empty.match(/<td colspan="10">no data<\/td>/g) || []).length === 14 && !/NaN|undefined|Infinity/.test(empty) && !/<script|style="/i.test(empty))
   // The day-over-day delta is only against the calendar day before; a gap says so instead of comparing older days.
   const sm = (people) => ({ people, engaged: 0, median_visible_s: null, browsers_without_beacon: 0, bots: 0, tools: 0, views: [], tokens: [], refs: [], countries: [], actions: {}, mcp_clients: 0, mcp_calls: [], mcp_client_names: [] })
   const gap = days14.map((d, i) => ({ ...d, summary: i === 13 ? sm(9) : i === 10 ? sm(4) : null }))
@@ -1235,6 +1298,20 @@ console.log('verify and badge')
   const nobody = who({ mcp_use_agents: 0, mcp_agent_use_agents: 0, mcp_agent_names: [] })
   const named = who({ mcp_use_agents: 3, mcp_agent_use_agents: 1, mcp_agent_names: [['BrickBlueBot', 1]] })
   const old = who({ mcp_use_agents: 3 })
+  // Under each caller, its networks as owners (owner, 08.12), escaped; a name with none known, or an old day, gets no line.
+  const nets = who({ mcp_use_agents: 4, mcp_agent_use_agents: 4, mcp_agent_names: [['(no name)', 3], ['BrickBlueBot', 1], ['constructor', 1]], mcp_agent_nets: [['(no name)', [['AS64500 EXAMPLE-CLOUD', 2], ['AS64501 <b>EXAMPLE</b>', 1]]], ['nobody', [['AS1 X', 1]]]] })
+  check('..."Who called a tool" shows each caller\'s networks under it, "(no name)" included, escaped; none for a name without', /\(no name\)<\/span>.*<b>3<\/b><span class="sx-net" title="[^"]*">AS64500 EXAMPLE-CLOUD 2 · AS64501 &lt;b&gt;EXAMPLE&lt;\/b&gt; 1<\/span>/.test(nets) && (nets.match(/class="sx-net"/g) || []).length === 1 && !nets.includes('<b>EXAMPLE') && !/AS1 X/.test(nets) && !/class="sx-net"/.test(named), nets)
+  // Today's addresses under each caller (owner, 08.12), from memory: escaped, at most five, and only on today's view.
+  const today = new Date(NOW).toISOString().slice(0, 10)
+  const C = (name, ip, net, calls) => ({ name, ip, net, calls })
+  const held = { day: today, since: `${today}T03:04:00.000Z`, dropped: 0, callers: [C('(no name)', '203.0.113.1', 'AS64500 EXAMPLE-CLOUD', 5), C('(no name)', '<i>x</i>', 'AS9 "Q" \'S\'', 1), ...Array.from({ length: 5 }, (_, i) => C('BrickBlueBot', `198.51.100.${i}`, null, 1)), C('BrickBlueBot', '198.51.100.9', null, 1)] }
+  const ipDays = (day) => days14.map((d, i) => ({ ...d, summary: i === 13 ? { ...sm(1), mcp_use_agents: 3, mcp_agent_use_agents: 3, mcp_agent_names: [['(no name)', 2], ['BrickBlueBot', 6]] } : null })).map((d, i) => (i === 13 ? { ...d, day } : d))
+  const ipPage = (ds, callers) => statsPage({ days: ds, runs: {}, exam: null, now: NOW, version: 't', assets: { css: 'style.css', docsCss: 'docs.css' }, callers }).split('Who called a tool')[1].split('</section>')[0]
+  const shown = ipPage(ipDays(today), held)
+  check('..."Who called a tool" lists today\'s addresses under each caller, escaped, at most five, and says they are held in memory', shown.includes('<span class="sx-ip" title="203.0.113.1 · AS64500 EXAMPLE-CLOUD · 5 calls">203.0.113.1 · AS64500 EXAMPLE-CLOUD · 5 calls</span>') && shown.includes('title="&lt;i&gt;x&lt;/i&gt; · AS9 &quot;Q&quot; &#39;S&#39; · 1 call">&lt;i&gt;x&lt;/i&gt; · AS9 &quot;Q&quot; &#39;S&#39; · 1 call</span>') && !shown.includes('<i>x') && !shown.includes('"Q"') && (shown.match(/class="sx-ip"[^>]*>198\.51\.100\./g) || []).length === 5 && shown.includes('+1 more addresses') && /held in memory since 03:04 UTC, never stored/.test(shown), shown)
+  check('...and says how many callers past the day\'s cap were not held', /and 7 callers past today&#39;s cap, whose addresses are not held/.test(ipPage(ipDays(today), { ...held, dropped: 7 })) && !/past today/.test(shown))
+  const yesterday = new Date(NOW - 864e5).toISOString().slice(0, 10)
+  check('...but not on a past day\'s view, nor from memory of another day', !/sx-ip|203\.0\.113/.test(ipPage(ipDays(yesterday), held)) && !/sx-ip|203\.0\.113/.test(ipPage(ipDays(today), { ...held, day: yesterday })) && !/sx-ip/.test(ipPage(ipDays(today), null)))
   check('...an empty "Who called a tool" says only checkers called (with how many), or that nobody did; an old day says none', /only checkers called a tool today: 3, hidden here/.test(onlyCheckers) && /no tool call today/.test(nobody) && !/only checkers/.test(nobody) && /BrickBlueBot/.test(named) && !/only checkers|no tool call/.test(named) && /none/.test(old) && !/only checkers|no tool call/.test(old), onlyCheckers + ' | ' + nobody + ' | ' + old)
   // Sample runs: a run near its budget is amber, a stopped one red, in the chart and the table; the reason is escaped.
   const run = (o) => ({ started_at: '2026-11-13T10:00:00Z', duration_s: 100, budget_s: 600, rows_written: 4, tokens_considered: 4, ...o })
@@ -1335,7 +1412,7 @@ console.log('errors in public answers')
   const at = (p, o) => fetch(`http://127.0.0.1:${a.port}${p}`, o).then((r) => r.text())
   const rpc = (name, args) => at('/stocks/mcp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) })
   const bodies = [await at('/stocks/api/status'), await at('/stocks/api/passport?chain=base&address=' + A), await at('/stocks/api/history/cases'), await at('/stocks/api/history/registry'), await at('/stocks/api/impostors'),
-    await rpc('recent_impostors', { chain: 'base' }), await rpc('list_stock_tokens', { chain: 'base' })]
+    await rpc('list_recent_impostors', { chain: 'base' }), await rpc('list_stock_tokens', { chain: 'base' })]
   const leaks = bodies.filter((b) => b.includes(SECRET) || b.includes(r3) || /EISDIR|ENOENT/.test(b))
   check('no internal path or system error code in any public answer', leaks.length === 0, leaks.map((b) => b.slice(0, 120)).join(' | '))
   check('the answers say what is unavailable in plain words', bodies[1].includes('the issuer registry could not be read') && bodies[2].includes('the history archive could not be read') && bodies[4].includes('unreadable'), bodies[1].slice(0, 120))
@@ -1349,7 +1426,7 @@ console.log('the public address')
   const { port: p4 } = await app4.start(0, '127.0.0.1')
   const page = await (await fetch(`http://127.0.0.1:${p4}/stocks/`)).text()
   await app4.stop()
-  check('the page shows the MCP URL of the public origin, four times (URL, command, ChatGPT steps, JSON), and no placeholder is left', (page.replace(/<script type="application\/ld\+json">[^<]*<\/script>/g, '').match(/https:\/\/proofofstock.com\/mcp/g) || []).length === 4 && !page.includes('__MCP_URL__'))
+  check('the page shows the MCP URL of the public origin, five times (URL, Claude steps, command, ChatGPT steps, JSON), and no placeholder is left', (page.replace(/<script type="application\/ld\+json">[^<]*<\/script>/g, '').match(/https:\/\/proofofstock.com\/mcp/g) || []).length === 5 && !page.includes('__MCP_URL__'))
   const app3 = createStocksWeb({ listLocks: false, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl, now: () => NOW, log: () => {}, publicOrigin: 'https://example.test', publicPath: '/x' })
   const { port: p3 } = await app3.start(0, '127.0.0.1')
   const other = await (await fetch(`http://127.0.0.1:${p3}/stocks/?chain=base&address=${A}`)).text()
@@ -1374,7 +1451,7 @@ console.log('docs and llms.txt')
   const docs = loadDocs()
   check('only public docs are served: no TZ, no internal agent note', ![...docs.keys()].some((k) => /truth-layer-tz|stocks-passport-agent/.test(k)))
   const llms = llmsTxt(new Map([['README.md', '# Docs'], ['tutorials/a.md', '# Connect\n\nv0.3.0 · x\n\nConnect an agent in five minutes.'], ['legal.md', '# Legal\n\nNot investment advice.']]), 'https://x.test', '9.9.9')
-  check('llms.txt names the registry entry of server.json and links the search that finds it', llms.includes('- [Official MCP registry](https://registry.modelcontextprotocol.io/v0.1/servers?search=proofofstock): listed as com.proofofstock/proof-of-stock;') && llms.includes('xyz.proofofstock, our older domain, still ours'))
+  check('llms.txt links the registry entry of server.json by its own address, then the search that also finds the earlier entries', llms.includes('- [Our entry in the official MCP registry](https://registry.modelcontextprotocol.io/v0.1/servers/com.proofofstock%2Fproof-of-stock/versions/latest): com.proofofstock/proof-of-stock, one GET returns it; [the search](https://registry.modelcontextprotocol.io/v0.1/servers?search=proofofstock)') && llms.includes('xyz.proofofstock, our older domain, still ours'))
   check('llms.txt is a markdown index with sections, links and one line each', /^# Proof of Stock/.test(llms) && /## Tutorials\n\n- \[Connect\]\(https:\/\/x\.test\/docs\/tutorials\/a\.md\): Connect an agent in five minutes\./.test(llms) && /Version 9\.9\.9/.test(llms), llms)
   const app7 = createStocksWeb({ listLocks: false, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl, now: () => NOW, log: () => {} })
   const { port: p7 } = await app7.start(0, '127.0.0.1')
@@ -1494,6 +1571,8 @@ console.log('search engines, AI crawlers and link previews')
   check('a docs page names its canonical link, an article preview and a TechArticle', tag(doc, /<link rel="canonical" href="([^"]*)">/) === 'https://proofofstock.com/docs/reference/http-api.md' && /property="og:type" content="article"/.test(doc) && /og:image" content="https:\/\/proofofstock\.com\/og\.png\?v=/.test(doc) && ld(doc)[0]['@graph'].some((n) => n['@type'] === 'TechArticle' && n.url === 'https://proofofstock.com/docs/reference/http-api.md' && /^HTTP API/.test(n.headline)))
   check('...its og:title is the page title, said once', (doc.match(/property="og:title"/g) || []).length === 1 && /property="og:title" content="HTTP API · Proof of Stock Docs"/.test(doc))
   const docsHome = await (await g('/stocks/docs/', html)).text()
+  const never = docsHome.slice(docsHome.indexOf('class="never"'), docsHome.indexOf('id="three-questions"'))
+  check('the docs home\'s "will never" card: no keys or funds held, the Buy skill local, only the named stock up to the signed limit, no token, no advice', /Hold your keys or your funds\./.test(never) && /Our servers never trade for you or touch your money\. The Buy skill runs on your machine\./.test(never) && /Buy what you didn(&#39;|&#x27;|')t ask for\./.test(never) && /Only the stock you name\. In limit mode, only up to the limit you sign, and you can revoke it\./.test(never) && /There is no Proof of Stock token/.test(never) && /Not advice/.test(never) && !/Nothing here buys|no wallet connection|never trade, sign/.test(never), never.slice(0, 400))
   check('the docs home is canonical at /docs/, not /docs/README.md', tag(docsHome, /<link rel="canonical" href="([^"]*)">/) === 'https://proofofstock.com/docs/' && tag(await (await g('/stocks/docs/README.md', html)).text(), /<link rel="canonical" href="([^"]*)">/) === 'https://proofofstock.com/docs/')
   const md = await g('/stocks/docs/reference/http-api.md')
   check('the markdown copy points a crawler at the HTML page', /text\/markdown/.test(md.headers.get('content-type')) && md.headers.get('link') === '<https://proofofstock.com/docs/reference/http-api.md>; rel="canonical"')
@@ -1543,6 +1622,20 @@ console.log('search engines, AI crawlers and link previews')
       const still = shieldMotion && run(true), live = shieldMotion && run(false)
       check('the shield does not move with reduced motion: the script starts nothing', still && still.out === null && still.calls.length === 0, JSON.stringify(still && still.calls))
       check('...and moves otherwise: it follows the pointer and asks for frames', live && live.out && live.calls.includes('listen:pointermove') && live.calls.some((c) => c.startsWith('frame:')), JSON.stringify(live && live.calls))
+      {
+        // Site speed (08.12): the idle sway writes the shield's properties at most every 66 ms, a pointer every frame.
+        const writes = [], frames = [], handlers = {}
+        const el = { closest: () => null, style: { setProperty: (k) => { if (k === '--nx') writes.push(k) }, removeProperty: () => {} }, getBoundingClientRect: () => ({ left: 0, top: 0, width: 80, height: 92 }), addEventListener: (n, fn) => { handlers[n] = fn }, removeEventListener: () => {} }
+        const win = { matchMedia: () => ({ matches: false, addEventListener: () => {} }), requestAnimationFrame: (fn) => { frames.push(fn); return frames.length }, cancelAnimationFrame: () => {}, addEventListener: () => {}, removeEventListener: () => {}, document: { hidden: false, addEventListener: () => {}, removeEventListener: () => {} } }
+        shieldMotion(el, win)
+        const tick = (t) => { const fn = frames.shift(); if (fn) fn(t) }
+        for (let i = 0; i <= 60; i++) tick(1000 + i * (1000 / 60)) // one second of idle frames at 60 Hz
+        const idle = writes.length
+        handlers.pointermove({ pointerType: 'mouse', clientX: 300, clientY: 10 })
+        writes.length = 0
+        for (let i = 61; i <= 90; i++) tick(1000 + i * (1000 / 60)) // half a second under a pointer
+        check('...the idle sway writes about fifteen times a second, not every frame; a pointer is followed every frame', idle >= 12 && idle <= 17 && writes.length === 30 && frames.length === 1, `${idle} idle, ${writes.length} with a pointer`)
+      }
       const css = fs.readFileSync(new URL('./stocks-web/style.css', import.meta.url), 'utf8')
       check('...and the stylesheet pins every moving layer flat under reduced motion', /@media \(prefers-reduced-motion: reduce\) \{[^\n]*\.shield-3d, \.shield-glare \{ transform: none;/.test(css))
       // One rigid piece (owner, 24.11: only the disc moved, like a lens). The emblem is drawn exactly where shield.svg
@@ -1747,7 +1840,7 @@ console.log('deployment')
     const blocks = (vhost.match(/^server \{/gm) || []).length
     const code = (t) => t.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n')
     check('every server block writes to the site\'s own access and error log, never the host\'s shared one',
-      (vhost.match(/^ {4}access_log \/var\/log\/pos\/access\.log;/gm) || []).length === blocks &&
+      (vhost.match(/^ {4}access_log \/var\/log\/pos\/access\.log pos_access;/gm) || []).length === blocks &&
       (vhost.match(/^ {4}error_log \/var\/log\/pos\/error\.log;/gm) || []).length === blocks &&
       !/\/var\/log\/nginx/.test(code(vhost)), String(blocks) + ' server blocks')
     // Under /var/log/nginx the host's rule is a *.log glob: one file in two rules is a duplicate logrotate refuses,

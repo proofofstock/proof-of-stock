@@ -8,9 +8,9 @@
   "mutations": [
     {
       "name": "the landing leaves the apps sentence out",
-      "find": "landingBoard()), landingApps()))",
-      "replace": "landingBoard()), null))",
-      "expect": "FAIL an app that named itself and called a tool is named on the landing, with a link to how it is counted"
+      "find": "landingBoard()), landingApps()),",
+      "replace": "landingBoard()), null),",
+      "expect": "FAIL an app that named itself and called a tool is named on the landing, in the counter line that links how each count is counted"
     }
   ]
 }

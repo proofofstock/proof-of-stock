@@ -1,0 +1,58 @@
+{
+  "_finding": "Post-deploy audit, 08.12: a case page of the Impostor Report was built on every request. Pages are kept a ttl, at most max of them, the least recently used dropped first; an unbounded cache is refused.",
+  "target": "apps/bounded-page-cache.mjs",
+  "runner": [
+    "node",
+    "apps/bounded-page-cache.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "no bound in pages",
+      "find": "while (pages.size > max || bytes > maxBytes)",
+      "replace": "while (bytes > maxBytes)",
+      "expect": "FAIL never more than max pages"
+    },
+    {
+      "name": "no bound in bytes",
+      "find": "while (pages.size > max || bytes > maxBytes)",
+      "replace": "while (pages.size > max)",
+      "expect": "FAIL never more than maxBytes, the least recently used out first"
+    },
+    {
+      "name": "a page larger than the budget is kept",
+      "find": "      if (size > maxBytes) return html\n",
+      "replace": "",
+      "expect": "FAIL a page larger than the whole budget is served, never kept, and drops nothing"
+    },
+    {
+      "name": "bytes counted as characters",
+      "find": "const size = Buffer.byteLength(String(html))",
+      "replace": "const size = String(html).length",
+      "expect": "FAIL bytes are UTF-8 bytes, not characters"
+    },
+    {
+      "name": "a rebuilt page adds its bytes again",
+      "find": "      drop(key)\n      const html = build()",
+      "replace": "      const html = build()",
+      "expect": "FAIL a page built again replaces its bytes, never adds to them"
+    },
+    {
+      "name": "a hit does not move the page to the end",
+      "find": "if (fresh) { pages.delete(key); pages.set(key, c); return c.html }",
+      "replace": "if (fresh) return c.html",
+      "expect": "FAIL the least recently used goes first, the one just read stays"
+    },
+    {
+      "name": "a page never goes stale",
+      "find": "const fresh = Boolean(c && now() - c.at < ttlMs)",
+      "replace": "const fresh = Boolean(c)",
+      "expect": "FAIL ...until it is older than the ttl"
+    },
+    {
+      "name": "a cache with no byte bound is accepted",
+      "find": "  if (!(Number.isInteger(maxBytes) && maxBytes > 0)) throw new Error('maxBytes must be a positive integer')\n",
+      "replace": "",
+      "expect": "FAIL a cache with no bound, in pages or bytes, is refused"
+    }
+  ]
+}

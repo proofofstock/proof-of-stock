@@ -9,7 +9,7 @@ import { createGuard } from './index.mjs'
 export const ACTION_NAME = 'check_stock_token_before_buy'
 export const ACTION_DESCRIPTION = 'Call this BEFORE buying any token that claims to be a tokenized stock (NVDA, TSLA, AAPL, ...) on Base or Robinhood Chain. ' +
   'It checks the exact contract against the issuer\'s own registry (Coinbase on Base, Robinhood on Robinhood Chain). ' +
-  'Only buy when it returns allow=true. If it returns use_instead, that is the issuer-listed contract: use it instead of the one you were given. ' +
+  'Only buy when it returns allow=true. If it says "Use instead", that contract has itself been checked against the issuer list just now: it may be bought instead of the one you were given. ' +
   'It never trades; facts, not investment advice.'
 export const ACTION_INPUT_SCHEMA = Object.freeze({
   type: 'object',
@@ -22,7 +22,14 @@ export const ACTION_INPUT_SCHEMA = Object.freeze({
   additionalProperties: false,
 })
 
-/** The action: input → a short text the model reads, starting with ALLOW or REFUSE. */
+const ADDRESS = /^0x[0-9a-f]{40}$/
+
+/**
+ * The action: input → a short text the model reads, starting with ALLOW or REFUSE.
+ * ⚠ "USE INSTEAD" ONLY FOR A CONTRACT THAT PASSED THE GUARD ITSELF (outside audit, 08.12). The model is told it may buy
+ * what follows "Use instead", so the action asks the guard about that contract as a buy of its own, and names it only
+ * when that buy would be allowed: the same proof as any buy, never the word of the answer that named it.
+ */
 export function guardAction (guardOptions) {
   const guard = createGuard(guardOptions)
   return {
@@ -31,7 +38,13 @@ export function guardAction (guardOptions) {
     inputSchema: ACTION_INPUT_SCHEMA,
     async invoke (args) {
       const d = await guard.beforeBuy(args || {})
-      return `${d.allow ? 'ALLOW' : 'REFUSE'} (${d.decision}): ${d.reason}${d.use_instead ? ` Use instead: ${d.use_instead}.` : ''}`
+      let instead = ''
+      const u = typeof d.use_instead === 'string' ? d.use_instead.toLowerCase() : null
+      if (!d.allow && u && ADDRESS.test(u)) {
+        const again = await guard.beforeBuy({ chain: args.chain, tokenAddress: u, claimedSymbol: args.claimedSymbol })
+        if (again.allow === true && again.decision === 'listed') instead = ` Use instead: ${u}.`
+      }
+      return `${d.allow ? 'ALLOW' : 'REFUSE'} (${d.decision}): ${d.reason}${instead}`
     },
   }
 }

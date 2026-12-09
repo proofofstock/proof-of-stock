@@ -1,0 +1,16 @@
+{
+  "_finding": "Outside audit, 08.12: the case archive (cases-*.jsonl) was a second way a look-alike claim left the site and went through nothing, so for up to an hour after an issuer listed a contract (and for good for a co-issuer's token) /verify, the passport, the board, /history, /api/history(/cases), /api/archive/at for today and get_address_on_date said \"open look-alike\" beside in_registry: true. Every reader now asks the one publication gate (apps/stocks-web.mjs claimGateOf).",
+  "target": "evm/core/stocks/signals.mjs",
+  "runner": [
+    "node",
+    "apps/claim-gate.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a look-alike signal is derived past the gate",
+      "find": "    if ((e.event === 'opened' || e.event === 'kind_changed') && !claim(t)) continue\n",
+      "replace": "",
+      "expect": "FAIL D the signal feed gives no look-alike signal for an address the gate refuses"
+    }
+  ]
+}

@@ -1,0 +1,46 @@
+{
+  "_finding": "08.12: the terminal stands below \"How it works\", so a hero chip must bring it into view and focus it before it runs, smoothly unless less motion was asked for.",
+  "target": "apps/stocks-web/app.js",
+  "runner": [
+    "node",
+    "apps/landing-order.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a chip runs without going to the terminal",
+      "find": "b.addEventListener('click', () => { toTerminal(false, Boolean(b.closest('.term-try, .term'))); run(b.dataset.run) })",
+      "replace": "b.addEventListener('click', () => { run(b.dataset.run) })",
+      "expect": "FAIL every control that names a command goes to the terminal first"
+    },
+    {
+      "name": "the scroll ignores a request for less motion",
+      "find": "behavior: REDUCED || jump ? 'auto' : 'smooth' })",
+      "replace": "behavior: jump ? 'auto' : 'smooth' })",
+      "expect": "FAIL ...at once for a reader who asked for less motion"
+    },
+    {
+      "name": "the scroll is never smooth",
+      "find": "behavior: REDUCED || jump ? 'auto' : 'smooth' })",
+      "replace": "behavior: 'auto' })",
+      "expect": "FAIL it scrolls the terminal to the top of the window, smoothly"
+    },
+    {
+      "name": "the terminal is not focused",
+      "find": "    t.focus({ preventScroll: true })\n",
+      "replace": "",
+      "expect": "FAIL then it focuses the terminal window"
+    },
+    {
+      "name": "the focus scrolls a second time",
+      "find": "    t.focus({ preventScroll: true })\n  }",
+      "replace": "    t.focus()\n  }",
+      "expect": "FAIL then it focuses the terminal window"
+    },
+    {
+      "name": "a passport link opens at the top, its answer off screen",
+      "find": "    if (fromLink) toTerminal(true)\n",
+      "replace": "",
+      "expect": "FAIL ...and at once when the page was opened by a link to a passport"
+    }
+  ]
+}

@@ -14,6 +14,7 @@ import path from 'node:path'
 import { createB20Reader, rpcPairOf, rpcSetOf, thirdRpcOf, thirdRefused, THIRD_RPC, walletPolicy, rolesAt, VENUE_ROUTERS, decodeAggregate3Strict, eventId, LOCKOUT_CYCLES, CYCLE_DEADLINE_MS } from './b20-reader.mjs'
 import { createB20Chain, b20Node } from './simulate/fake-b20.mjs'
 import { transfersOf, ORDINARY_WALLET } from '../evm/core/stocks/b20.mjs'
+import { ORACLE_FEEDS, sequencerOf } from '../evm/core/stocks/chainlink.mjs'
 import { encodeAggregate3Result } from '../scripts/stocks/onchain-pools.mjs'
 import { KYBER_ROUTER } from '../packages/proofofstock-guard/examples/agent-buy.mjs'
 
@@ -412,6 +413,63 @@ console.log('a third RPC stands in for one of the pair, and never outvotes')
   for (const u of [A, B]) im.node.heads.set(u, im.node.head + 9_000_000)
   for (let i = 0; i < LOCKOUT_CYCLES; i++) await im.cycle()
   check('both of the pair implausible, the third up: the same loud LOCKOUT, the third never stands in', im.logs.some((m) => /LOCKOUT: every head implausible/.test(m)) && im.reader.counters.third_stood_in === 0 && callsTo(im, C) === 0)
+}
+
+console.log('every feature\'s pause, and the oracles at the same block (owner, 08.12)')
+{
+  const NV = ORACLE_FEEDS.find((f) => f.kind === 'nav')
+  const feedsAt = (answer) => ({ [NV.proxy]: { answer, updatedAt: Math.floor(clock / 1000) - 300, roundId: 3 } })
+  const mk = ({ t1 = {}, oracles = { feeds: feedsAt(100_00000000n), sequencer: { answer: 0, startedAt: Math.floor(clock / 1000) - 86400 } } } = {}) =>
+    createB20Chain({ tokens: { ...tokensOf(), [T1]: { policies: zero, paused: false, ...t1 } }, kinds: kindsOf(), oracles })
+  const s = setup()
+  s.node.chain = mk()
+  await s.cycle()
+  const asked = s.node.chain.calls.filter((c) => c.kind === 'isPaused' && c.token === T1).map((c) => c.feature)
+  check('isPaused is asked for every feature, TRANSFER to SEIZE, on both RPCs', JSON.stringify([...new Set(asked)].sort()) === '[0,1,2,3]' && asked.length === 8, JSON.stringify(asked))
+  check('every feature false: open, issuer_paused false', block(s.reader, T1).state === 'open' && block(s.reader, T1).pause.issuer_paused === false && Object.values(block(s.reader, T1).pause.features).every((v) => v === false))
+  const o = s.reader.oracles()
+  check('the oracles read at the same block, agreed by both: the sequencer up, the nav feed priced', o && o.block === s.reader.get(T1).block && o.sources === 2 && o.oracles.sequencer.answer === 0 && o.oracles.feeds[NV.proxy].price_usd === 100 && sequencerOf(o, { now: clock, mono: monoT }).state === 'up')
+  check('...a feed the node does not answer: no price, call_failed, the cycle unharmed', o.oracles.feeds[ORACLE_FEEDS.at(-1).proxy].refused === 'call_failed' && s.reader.counters.last_error === null)
+  // MINT paused on both: issuer_paused, and the change goes to the outbox.
+  s.node.chain = mk({ t1: { features: { MINT: true } } })
+  await s.cycle()
+  check('MINT paused on both RPCs: issuer_paused true, the transfers still open', block(s.reader, T1).pause.issuer_paused === true && block(s.reader, T1).state === 'open')
+  check('...one event for the alert, feature_paused MINT false -> true', s.events().some((e) => e.token === T1 && e.kind === 'feature_paused' && e.scope === 'MINT' && e.from === false && e.to === true))
+  // One RPC says BURN paused, the other not: that token is rpc_disagree, never "not paused".
+  s.node.chains.set(B, mk({ t1: { features: { MINT: true, BURN: true } } }))
+  await s.cycle()
+  check('one RPC says BURN paused, the other not: that token rpc_disagree, issuer_paused null; the others agree', block(s.reader, T1).reason === 'rpc_disagree' && block(s.reader, T1).pause.issuer_paused === null && block(s.reader, T2).reason === 'ordinary_wallet_refused')
+  s.node.chains.delete(B)
+  // A feature whose read reverts on both: unknown, undecodable.
+  s.node.chain = mk({ t1: { features: { BURN: 'fail' } } })
+  await s.cycle()
+  check('isPaused(BURN) reverting on both: unknown, undecodable, issuer_paused null', block(s.reader, T1).state === 'unknown' && block(s.reader, T1).reason === 'undecodable' && block(s.reader, T1).pause.issuer_paused === null)
+  // The oracles: the two RPCs give two prices for one feed at one block: the oracle reading is rpc_disagree, at once.
+  s.node.chain = mk()
+  await s.cycle()
+  s.node.chains.set(B, mk({ oracles: { feeds: feedsAt(101_00000000n), sequencer: { answer: 0, startedAt: Math.floor(clock / 1000) - 86400 } } }))
+  await s.cycle()
+  check('two prices for one feed at one block: the oracle reading rpc_disagree at once, not the last agreed one; the sequencer unknown', s.reader.oracles().source_state === 'rpc_disagree' && sequencerOf(s.reader.oracles(), { now: clock, mono: monoT }).state === 'unknown')
+  check('...and the tokens, which agree, are unharmed', block(s.reader, T1).state === 'open')
+  s.node.chains.delete(B)
+  // The sequencer down, on both.
+  s.node.chain = mk({ oracles: { feeds: feedsAt(100_00000000n), sequencer: { answer: 1, startedAt: Math.floor(clock / 1000) - 60 } } })
+  await s.cycle()
+  check('the sequencer down on both: down', sequencerOf(s.reader.oracles(), { now: clock, mono: monoT }).state === 'down')
+  // Back up two minutes ago: grace.
+  s.node.chain = mk({ oracles: { feeds: feedsAt(100_00000000n), sequencer: { answer: 0, startedAt: Math.floor(clock / 1000) - 120 } } })
+  await s.cycle()
+  check('back up two minutes ago: grace', sequencerOf(s.reader.oracles(), { now: clock, mono: monoT }).state === 'grace')
+  // A failed cycle: the oracle reading stays while current, then is unknown.
+  s.node.chain = mk()
+  await s.cycle()
+  s.node.down.add('*')
+  await s.cycle(10)
+  check('a failed cycle keeps an oracle reading that is still current', sequencerOf(s.reader.oracles(), { now: clock, mono: monoT }).state === 'up')
+  clock += 1000e3; monoT += 1000e3
+  await s.cycle(10)
+  check('...and past the staleness it is unknown, never up', sequencerOf(s.reader.oracles(), { now: clock, mono: monoT }).state === 'unknown')
+  s.node.down.clear()
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

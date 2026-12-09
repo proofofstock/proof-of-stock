@@ -1,0 +1,46 @@
+{
+  "_finding": "The HTTP MCP server is where the old tool names are served (scripts/lib/mcp-tool-aliases.mjs). tools/call must resolve them, tools/list must never list them, the answer must carry the deprecation note, and the usage counts must keep seeing them so the aliases can be removed on evidence.",
+  "target": "apps/stocks-mcp-http.mjs",
+  "runner": [
+    "node",
+    "apps/mcp-tool-aliases.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "tools/call stops resolving old names",
+      "find": "        const tool = tools.find((t) => t.name === canonicalTool(p.name))",
+      "replace": "        const tool = tools.find((t) => t.name === p.name)",
+      "expect": "FAIL stock_passport gives get_stock_passport's answer"
+    },
+    {
+      "name": "tools/list shows the old names beside the new",
+      "find": "      case 'tools/list': return reply({ tools })",
+      "replace": "      case 'tools/list': return reply({ tools: [...tools, ...Object.keys(TOOL_ALIASES).map((name) => ({ ...tools.find((t) => t.name === TOOL_ALIASES[name]), name }))] })",
+      "expect": "FAIL tools/list never shows an old name"
+    },
+    {
+      "name": "an old name's answer goes out without the note",
+      "find": "        return reply(withDeprecation(await call(tool.name, args, ctx), p.name))",
+      "replace": "        return reply(await call(tool.name, args, ctx))",
+      "expect": "FAIL ...and its _meta names get_stock_passport and the date"
+    },
+    {
+      "name": "the usage counts stop seeing the old names",
+      "find": "toolNames: [...tools.map((t) => t.name), ...Object.keys(TOOL_ALIASES)] }",
+      "replace": "toolNames: tools.map((t) => t.name) }",
+      "expect": "FAIL the usage counts know the old names, so who still calls them shows"
+    },
+    {
+      "name": "calls by an old name stop being counted",
+      "find": "        if (tool.name !== p.name && data.oldName) data.oldName(p.name)\n",
+      "replace": "",
+      "expect": "FAIL every call by an old name is counted once, by that name, and no call by a new name is"
+    },
+    {
+      "name": "an old-name call is counted before its arguments are checked",
+      "find": "        const problem = invalid(tool.inputSchema, args)\n",
+      "replace": "        if (tool.name !== p.name && data.oldName) data.oldName(p.name)\n        const problem = invalid(tool.inputSchema, args)\n",
+      "expect": "FAIL ...but not a call by an old name whose arguments are invalid"
+    }
+  ]
+}

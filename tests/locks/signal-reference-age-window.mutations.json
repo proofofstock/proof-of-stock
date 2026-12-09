@@ -7,27 +7,51 @@
   ],
   "mutations": [
     {
-      "name": "the window drops the reference age",
-      "find": "      return [t, p, still, refAge]\n",
-      "replace": "      return [t, p, still, null]\n",
+      "name": "the window drops the reference age (whole read)",
+      "find": "    e.points = e.points.map(([t, p, dex, pool, refAge]) => {\n      const still = dex == null ? null : prev ? prev.dex === dex && prev.pool === pool : null\n      if (dex != null) prev = { dex, pool }\n      return [t, p, still, refAge]\n",
+      "replace": "    e.points = e.points.map(([t, p, dex, pool, refAge]) => {\n      const still = dex == null ? null : prev ? prev.dex === dex && prev.pool === pool : null\n      if (dex != null) prev = { dex, pool }\n      return [t, p, still, null]\n",
       "expect": "FAIL a point carries the reading's reference age, null when it is not a number"
     },
     {
-      "name": "any value is taken for an age",
-      "find": "typeof o.reference.age_s === 'number' && Number.isFinite(o.reference.age_s) ? o.reference.age_s : null",
-      "replace": "o.reference.age_s !== undefined ? o.reference.age_s : null",
+      "name": "the window drops the reference age (five-minute cache)",
+      "find": "      const points = e.raw.map(([t, p, dex, pool, refAge]) => {\n        const still = dex == null ? null : prev ? prev.dex === dex && prev.pool === pool : null\n        if (dex != null) prev = { dex, pool }\n        return [t, p, still, refAge]\n",
+      "replace": "      const points = e.raw.map(([t, p, dex, pool, refAge]) => {\n        const still = dex == null ? null : prev ? prev.dex === dex && prev.pool === pool : null\n        if (dex != null) prev = { dex, pool }\n        return [t, p, still, null]\n",
       "expect": "FAIL a point carries the reading's reference age, null when it is not a number"
     },
     {
-      "name": "any number is taken for an age",
-      "find": "typeof o.reference.age_s === 'number' && Number.isFinite(o.reference.age_s) ? o.reference.age_s : null",
-      "replace": "typeof o.reference.age_s === 'number' ? o.reference.age_s : null",
+      "name": "any value is taken for an age (whole read)",
+      "find": "\n      const refAge = o.reference && typeof o.reference.age_s === 'number' && Number.isFinite(o.reference.age_s) ? o.reference.age_s : null\n",
+      "replace": "\n      const refAge = o.reference && o.reference.age_s !== undefined ? o.reference.age_s : null\n",
       "expect": "FAIL a point carries the reading's reference age, null when it is not a number"
     },
     {
-      "name": "an age of 0 is dropped",
-      "find": "typeof o.reference.age_s === 'number' && Number.isFinite(o.reference.age_s) ? o.reference.age_s : null",
-      "replace": "o.reference.age_s ? o.reference.age_s : null",
+      "name": "any value is taken for an age (five-minute cache)",
+      "find": "\n  const refAge = o.reference && typeof o.reference.age_s === 'number' && Number.isFinite(o.reference.age_s) ? o.reference.age_s : null\n",
+      "replace": "\n  const refAge = o.reference && o.reference.age_s !== undefined ? o.reference.age_s : null\n",
+      "expect": "FAIL a point carries the reading's reference age, null when it is not a number"
+    },
+    {
+      "name": "any number is taken for an age (whole read)",
+      "find": "\n      const refAge = o.reference && typeof o.reference.age_s === 'number' && Number.isFinite(o.reference.age_s) ? o.reference.age_s : null\n",
+      "replace": "\n      const refAge = o.reference && typeof o.reference.age_s === 'number' ? o.reference.age_s : null\n",
+      "expect": "FAIL a point carries the reading's reference age, null when it is not a number"
+    },
+    {
+      "name": "any number is taken for an age (five-minute cache)",
+      "find": "\n  const refAge = o.reference && typeof o.reference.age_s === 'number' && Number.isFinite(o.reference.age_s) ? o.reference.age_s : null\n",
+      "replace": "\n  const refAge = o.reference && typeof o.reference.age_s === 'number' ? o.reference.age_s : null\n",
+      "expect": "FAIL a point carries the reading's reference age, null when it is not a number"
+    },
+    {
+      "name": "an age of 0 is dropped (whole read)",
+      "find": "\n      const refAge = o.reference && typeof o.reference.age_s === 'number' && Number.isFinite(o.reference.age_s) ? o.reference.age_s : null\n",
+      "replace": "\n      const refAge = o.reference && o.reference.age_s ? o.reference.age_s : null\n",
+      "expect": "FAIL a point carries the reading's reference age, null when it is not a number"
+    },
+    {
+      "name": "an age of 0 is dropped (five-minute cache)",
+      "find": "\n  const refAge = o.reference && typeof o.reference.age_s === 'number' && Number.isFinite(o.reference.age_s) ? o.reference.age_s : null\n",
+      "replace": "\n  const refAge = o.reference && o.reference.age_s ? o.reference.age_s : null\n",
       "expect": "FAIL a point carries the reading's reference age, null when it is not a number"
     }
   ]

@@ -49,7 +49,7 @@ console.log('the light theme')
       check(`${name}: --${fg} on the page is at least 4.5:1`, r >= 4.5, `${p[fg]} on ${p.ink}: ${r.toFixed(2)}`)
     }
   }
-  check('the terminal, its ticker and the chips stay a dark window on a light page', /\.term, \.tape, \.hero-try[^{]*\{ color-scheme: dark; --ink: #050608;/.test(css))
+  check('the terminal, its ticker and the chips stay a dark window on a light page', /.term, .tape, .term-try[^{]*\{ color-scheme: dark; --ink: #050608;/.test(css))
 }
 
 console.log('the docs in both themes')
@@ -74,9 +74,15 @@ console.log('the browser bar takes the page colour in each theme')
 console.log('docs: a wider, larger, readable column')
 {
   const read_ = docsCss.slice(docsCss.indexOf('/* Reading the docs'))
+  // Sizes are steps of the shared type scale (style.css :root, apps/type-scale.test.mjs): a step's value is read
+  // there, and its phone value from the :root rule under 760px.
+  const scaleRoot = (css.match(/:root \{[^}]*\}/) || [''])[0]
+  const scalePhone = (css.match(/@media \(max-width: 760px\) \{\s*:root \{[^}]*\}/) || [''])[0]
+  const stepPx = (block, name) => { const v = block.match(new RegExp(name + ': ([\\d.]+)(rem|px);')) || []; return v[2] === 'rem' ? +v[1] * 16 : Number(v[1]) }
   const prose = rule(read_, '.prose')
-  const size = Number((prose.match(/font: (\d+(?:\.\d+)?)px\/(\d(?:\.\d+)?) var\(--sans\)/) || [])[1])
-  const line = Number((prose.match(/font: \d+(?:\.\d+)?px\/(\d(?:\.\d+)?) var\(--sans\)/) || [])[1])
+  const proseStep = (prose.match(/font: var\((--fs-[\w-]+)\)\/\d/) || [])[1]
+  const size = proseStep ? stepPx(scaleRoot, proseStep) : NaN
+  const line = Number((prose.match(/font: var\(--fs-[\w-]+\)\/(\d(?:\.\d+)?) var\(--sans\)/) || [])[1])
   check('prose is 17 to 18px on a desktop, in the sans-serif', size >= 17 && size <= 18, prose)
   check('...with a line height between 1.5 and 1.7', line >= 1.5 && line <= 1.7, String(line))
   // Onest at 18px averages about 0.49em a character in this prose (measured in a browser on 07.12), so the measure in
@@ -87,7 +93,8 @@ console.log('docs: a wider, larger, readable column')
   check('paragraphs, lists, headings and callouts take the measure; tables and code are not held to it', /\.prose > p, \.prose > ul, \.prose > ol, \.prose > h1, \.prose > h2, \.prose > h3, \.prose > h4, \.prose > \.lede, \.prose \.callout, \.prose > blockquote \{ max-width: var\(--measure\); \}/.test(read_) && !/\.prose[^{]*(table|pre)[^{]*\{[^}]*--measure/.test(read_))
   check('the docs column is wider than before: three columns in up to 1600px, the menu and the contents kept', /\.dx-shell \{ max-width: 1600px; grid-template-columns: 270px minmax\(0, 1fr\) 250px; \}/.test(read_))
   const phone = read_.slice(read_.indexOf('@media (max-width: 760px) {'))
-  const phoneSize = Number((rule(phone, '.prose').match(/font-size: (\d+(?:\.\d+)?)px/) || [])[1])
+  const phoneStep = (rule(phone, '.prose').match(/font-size: var\((--fs-[\w-]+)\)/) || [])[1]
+  const phoneSize = proseStep && phoneStep === proseStep ? (stepPx(scalePhone, proseStep) || size) : NaN
   check('on a phone prose is at least 16px', phoneSize >= 16, String(phoneSize))
   check('code stays monospace', /\.prose code \{[^}]*font-family: var\(--mono\)|\.prose code \{[^}]*var\(--mono\)/.test(docsCss) || /\.prose (pre|code)[^{]*\{[^}]*mono/.test(docsCss))
   check('a table scrolls inside its own box, so a phone page never scrolls sideways', /\.prose \.table-wrap \{ overflow-x: auto;/.test(docsCss) && /\.prose pre \{[^}]*overflow(-x)?: auto/.test(docsCss))

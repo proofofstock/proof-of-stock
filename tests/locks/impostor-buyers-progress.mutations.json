@@ -1,0 +1,58 @@
+{
+  "_finding": "Overnight audit of #418, 09.12: the senders of a window were asked within the run's budget and never fitted to it, so one block with thousands of senders spent every run, committed nothing, and each run was booked as good (last_ok_at = now). Now the senders asked are fitted (SENDERS_MIN at least), a busy window is cut at a block or, in one block, read with the senders that moved the look-alike most and the rest counted as unchecked; a run is good only when it moved a cursor on or had nothing left; no progress for STALE_ALARM_MS fails the unit.",
+  "target": "scripts/stocks/impostor-buyers.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/impostor-buyers.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "every sender of a window asked, however many",
+      "find": "      const fit = Math.max(SENDERS_MIN, (() => {",
+      "replace": "      const fit = Infinity || Math.max(SENDERS_MIN, (() => {",
+      "expect": "FAIL ...the senders left unasked counted, and published as a count"
+    },
+    {
+      "name": "the senders asked in the order they came, not the most moved first",
+      "find": ".sort((a, b) => moved.get(b.token + ':' + b.from) - moved.get(a.token + ':' + a.from))",
+      "replace": "",
+      "expect": "FAIL ...the senders that moved the look-alike most asked first"
+    },
+    {
+      "name": "a busy window not cut at the block that does not fit",
+      "find": "          to = Math.min(to, cut - 1)\n",
+      "replace": "",
+      "expect": "FAIL ...each run within the budget plus the senders' floor"
+    },
+    {
+      "name": "a run that read no window booked as good",
+      "find": "if (e instanceof BudgetOut) { sum.stopped = 'calls'; if (sum.progressed) state.last_ok_at",
+      "replace": "if (e instanceof BudgetOut) { sum.stopped = 'calls'; if (true) state.last_ok_at",
+      "expect": "FAIL a run that read no window: not progressed"
+    },
+    {
+      "name": "a run with nothing left to read not booked as good",
+      "find": "      if (!open.length) { sum.progressed = true; break }",
+      "replace": "      if (!open.length) { break }",
+      "expect": "FAIL ...and a run with nothing left to read is a good run"
+    },
+    {
+      "name": "no alarm for a stall",
+      "find": "  if (Number.isFinite(t) && now - t <= STALE_ALARM_MS) return null\n",
+      "replace": "  return null\n",
+      "expect": "FAIL ...an alarm past it"
+    },
+    {
+      "name": "an alarm while the stall is young",
+      "find": "  if (Number.isFinite(t) && now - t <= STALE_ALARM_MS) return null\n",
+      "replace": "",
+      "expect": "FAIL ...no alarm while the state is younger than STALE_ALARM_MS"
+    },
+    {
+      "name": "the unchecked senders not published",
+      "find": ", ...(t.senders_unchecked ? { senders_unchecked: t.senders_unchecked } : {}) }",
+      "replace": " }",
+      "expect": "FAIL ...the senders left unasked counted, and published as a count"
+    }
+  ]
+}

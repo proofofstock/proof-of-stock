@@ -114,12 +114,18 @@ export const UNKNOWN_REASONS = Object.freeze([
   'quote_expired',
   // pool_not_drained_24h: pool life's last reading of the tracked pool is older than READING_STALE_S.
   'pool_life_stale',
+  // max_premium, max_reference_age, max_price_impact and simulated_buy on Base: Base's sequencer is down, within its
+  // grace hour after coming back up, or its state was not read (simulate_buy's context.sequencer). No price is compared
+  // meanwhile, and no buy is allowed, whatever the policy turns off.
+  'sequencer_not_up',
 ])
 /** Why a rule is `ok: false`, where the value alone does not say it. */
 export const FAIL_REASONS = Object.freeze([
   'not_listed', 'impostor', 'issuer_like_address', 'listing_contradicted', 'halted', 'over_limit', 'under_limit', 'no_pool', 'no_route',
   'no_fit_quote', 'venue_not_allowed_by_issuer', 'wallet_not_allowed_by_issuer', 'would_revert', 'not_minted', 'paused', 'transfers_paused',
   'pending', 'pool_fell',
+  // simulated_buy: the issuer has paused MINT or BURN on chain (isPaused(feature)); simulate_buy refused.
+  'issuer_paused',
   // simulated_buy: the sell-back of the quoted tokens has no route or returns under FIT_RULE.min_sell_back_share.
   'sell_back_low',
 ])
@@ -349,7 +355,7 @@ function premiumRule (sim, limit) {
   if (c.limit !== limit) return r('max_premium', null, { value, limit, evidence: ev, reason: 'no_premium' })
   if (c.within === true) return r('max_premium', true, { value, limit, evidence: ev })
   if (c.within === false) return r('max_premium', false, { value, limit, evidence: ev, reason: 'over_limit' })
-  const why = c.within_refused === 'reference_held' ? 'reference_held' : c.within_refused === 'reference_age_unknown' ? 'reference_age_unknown' : 'no_premium'
+  const why = c.within_refused === 'reference_held' ? 'reference_held' : c.within_refused === 'reference_age_unknown' ? 'reference_age_unknown' : c.within_refused === 'sequencer_not_up' ? 'sequencer_not_up' : 'no_premium'
   return r('max_premium', null, { value, limit, evidence: ev, reason: why })
 }
 /**
@@ -623,14 +629,26 @@ export function rulesOf ({ input, sim, passport, current = null, now = NaN }) {
   // included, is taken as the caller's own condition and denies past it (outside review, 03.12: fail closed).
   const ageLimitIsCallers = !(input.policySource && input.policySource.max_reference_age_s === 'default')
   const gate = (rule, f) => (enforcedOf(rule, P) ? f() : r(rule, null, { reason: 'turned_off' }))
+  // ⚠ NO PRICE WHILE BASE'S SEQUENCER IS NOT UP (owner, 08.12). simulate_buy's context.sequencer on Base: down, within its
+  //   grace hour after coming back up, or not read. A price-based rule (premium, the reference's age, the impact) that
+  //   held is then unknown, sequencer_not_up: a held price is no evidence that the buy is fine. One that failed still
+  //   fails (outside review, 08.12: turning a deny into an unknown let failOpen-style callers through). simulate_buy
+  //   itself compares no premium meanwhile, so max_premium is unknown. A context without the field changes nothing on
+  //   Robinhood Chain; on Base it is "not read", never up (pre-merge audit, 09.12: a missing field failed open).
+  //   And never an allow on Base while it is not up, whatever the policy turns off (post-deploy audit, 09.12: a policy
+  //   with all three price rules off got allow while the sequencer was down): simulated_buy, which no policy turns off,
+  //   is unknown too, sequencer_not_up. A quote read from a chain whose sequencer is not up is no evidence that this
+  //   buy goes through at that price. A simulated_buy that failed still fails.
+  const seq = sim.context && sim.context.sequencer ? sim.context.sequencer : input.chain === 'base' ? { state: 'unknown', reason: 'not_read' } : null
+  const ofSequencer = (x) => (seq && seq.state !== 'up' && x.ok === true ? { ...x, ok: null, reason: 'sequencer_not_up', evidence: { ...(x.evidence || {}), sequencer: { state: seq.state ?? null, reason: seq.reason ?? null, status_since: seq.status_since ?? null, grace_until: seq.grace_until ?? null } } } : x)
   const out = [listedRule(sim, input), lookalikeRule(sim, input), haltRule(pp, cur)]
   if (refused) {
     // The flow stopped at the verdict: the rules that need a quote were not reached. The refusal itself is a rule's fact.
-    const sb = why === 'not_minted' || why === 'paused' ? r('simulated_buy', false, { value: why, reason: why, evidence: { outcome: 'refused' } })
+    const sb = why === 'not_minted' || why === 'paused' || why === 'issuer_paused' ? r('simulated_buy', false, { value: why, reason: why, evidence: { outcome: 'refused' } })
       : why === 'paused_unknown' ? r('simulated_buy', null, { value: why, reason: 'paused_unknown', evidence: { outcome: 'refused' } }) : notReached('simulated_buy')
     out.push(
       gate('max_premium', () => notReached('max_premium', P.max_premium)),
-      gate('max_reference_age', () => referenceAgeRule(pp, P.max_reference_age_s, { callerSet: ageLimitIsCallers })),
+      gate('max_reference_age', () => ofSequencer(referenceAgeRule(pp, P.max_reference_age_s, { callerSet: ageLimitIsCallers }))),
       gate('min_liquidity', () => liquidityRule(pp, P.min_liquidity_usd)),
       sb,
       gate('max_price_impact', () => notReached('max_price_impact', P.max_price_impact)),
@@ -643,11 +661,11 @@ export function rulesOf ({ input, sim, passport, current = null, now = NaN }) {
     const expired = Boolean(sim.quote) && sim.quote.result === 'ok' && (qAge == null || qAge < 0 || qAge > QUOTE_TTL_S)
     const ofQuote = (x) => (expired && x.ok !== null ? { ...x, ok: null, reason: 'quote_expired' } : x)
     out.push(
-      gate('max_premium', () => ofQuote(premiumRule(sim, P.max_premium))),
-      gate('max_reference_age', () => referenceAgeRule(pp, P.max_reference_age_s, { callerSet: ageLimitIsCallers })),
+      gate('max_premium', () => ofSequencer(ofQuote(premiumRule(sim, P.max_premium)))),
+      gate('max_reference_age', () => ofSequencer(referenceAgeRule(pp, P.max_reference_age_s, { callerSet: ageLimitIsCallers }))),
       gate('min_liquidity', () => liquidityRule(pp, P.min_liquidity_usd)),
-      simulatedRule(sim, { wallet: input.wallet, requireDryRun: P.require_dry_run, chain: input.chain, now }),
-      gate('max_price_impact', () => ofQuote(impactRule(sim, P.max_price_impact))),
+      ofSequencer(simulatedRule(sim, { wallet: input.wallet, requireDryRun: P.require_dry_run, chain: input.chain, now })),
+      gate('max_price_impact', () => ofSequencer(ofQuote(impactRule(sim, P.max_price_impact)))),
       transfersRule(sim, input),
       gate('multiplier_not_pending', () => multiplierRule(pp, input.chain, cur)),
       gate('pool_not_drained_24h', () => poolRule(sim, pp, now)))

@@ -2,7 +2,8 @@
 
 `https://proofofstock.com/stats` is the owner's dashboard: visits by day, the MCP agents with discovery kept apart from
 use, the recorder's last runs per chain and the latest public exam. It shows aggregates only, from the same counter as
-`scripts/stocks/analytics-report.mjs`: no pseudonym, no address, no user agent.
+`scripts/stocks/analytics-report.mjs`: no pseudonym, no address, no user agent. The one exception is today's MCP
+callers' addresses, held in memory only (see "Networks" below).
 
 ## MCP: discovery is not demand
 
@@ -23,9 +24,145 @@ can only undercount checkers: one with a plain name, or with no name, still show
 
 **Came back** (owner, 01.12): which apps called a tool on two days or more, and on how many days in a row. The chart shows, per day, the client names that called a tool and how many of them also called the day before; the list shows each name with its longest run, its days and its last day (`returningNames` in `apps/stocks-stats.mjs`). It goes **by name only**: a visitor is a daily pseudonym, so one agent cannot be followed from one day to the next. A name is a kind of app, not a person ("claude-code" is many people). A day keeps its ten most active names, so a rare name may be missed. A day with no file breaks a run; it never joins one.
 
-It fits one desktop screen: six tiles on top, then tabs (Overview, Visits, MCP, Agents, Recorder, Exam, Days) made of radio
+### The public count: AI agents in the last 30 days
+
+The front page (under "Ask it from your agent") and `GET /api/status/agents` show how many AI agents used Proof of
+Stock in the last 30 days (owner, 08.12). An agent is every program the counter writes an `mcp` or `api` row for,
+checkers and catalogues included; ourselves never, by the rules of "Not counting ourselves" below, which since 08.12
+also name the health check, the live invariants, the Telegram bot and the agent-test checker. Distinct over the
+window from a keyed hash of address and user agent (`apps/stocks-agent-count.mjs`), of which only a 20-bit bucket
+is written. Without the salt the files name no caller; with it, one given address and user agent can be tested
+against a day (a filled bucket almost always means it called), and the salt is never rotated, since a new one inside
+the window would count a caller twice, so keep it as secret as the files are; the count is estimated from the buckets
+filled (linear counting), exact for a few and within a fraction of a percent for thousands. An IPv6 address counts by
+its /48, and one address at most 4 user agents a day (the rest fold into one bucket for it). In `/var/lib/stp-analytics/agents/`:
+`agents.salt` (made on first use, never copied anywhere: the folder is outside the backup, pinned by a test),
+`agents.since` (the day the store was made) and one `agents-YYYY-MM-DD.txt` a day, at most 5,000 buckets, deleted
+after 30 days. Deleting `agents.salt` starts the count again from zero: the old day files go with it. Until the first
+agent is counted, the page shows a dash with the reason. For its first 30 days the line says over how many days it
+counts and since when.
+
+The step this brought to the counter's own numbers: from 08.12 the visit counter also leaves out the health check,
+the live invariants, the Telegram bot, the agent-test checker and the site's own self-calls by name, where before it
+left out only the canary and the exam. API use before and after that day is not counted the same way.
+
+### Networks: where the callers call from
+
+The owner asked who the callers are, most of them sending no name (08.12). Under each name in **Who called a tool**,
+"(no name)" included, is the network its agents called from, as the network's owner: `AS64500 EXAMPLE-CLOUD 2 ·
+AS64501 EXAMPLE-HOSTING 1`, in agents. A cloud provider says "a server, somebody's agent"; an internet provider says "a
+person's own machine"; a company's own network names the company.
+
+**The address, in memory only** (owner, 08.12: "the panel is only for me"). When the day shown is today, each address
+a caller called from is listed under its name too: `203.0.113.5 · AS64500 EXAMPLE-CLOUD · 12 calls`, at most five per name.
+It comes from the server's memory, never from a file (`callersToday` in `apps/stocks-analytics.mjs`): held for the
+current UTC day, gone at midnight and at every restart of `stp-web`, so after a restart the list starts again (the card
+says since when). It is never written to the day files, the journal or a backup, the unit writes no core file
+(`LimitCORE=0`), and this page is the only place that shows it, behind the password and with `cache-control: no-store,
+private`. Yesterday's addresses are dropped at midnight by a timer, quiet night or not. At most 2000 callers a day are
+held (one per address and user agent); past that new ones are only counted, and the page says how many under
+"(no name)". nginx's own access log, kept three days, holds every request's address as it always has; this changes
+nothing there. `docs/legal.md` says this to the public in one sentence. The files keep only the
+network label (`net` on an `mcp` row), looked up from a table held in memory (`apps/stocks-asn.mjs`).
+
+A screenshot of this tab holds addresses: crop it before it goes anywhere.
+
+The table is [iptoasn.com](https://iptoasn.com)'s `ip2asn-combined.tsv.gz` (public domain), at `STP_ASN_DB`
+(`/var/lib/stp-asn/ip2asn-combined.tsv.gz`, set in `deployment/systemd/stp-web.service`). The site never downloads
+it; the owner puts it there, once and then every month or so (networks change hands slowly), and the site reads a new
+file within the hour by itself. The script replaces the file only with one it has read whole:
+
+```bash
+ssh -t <host> 'install -d -o pos -g pos -m 0755 /var/lib/stp-asn && cd /opt/stp/current && sudo -u pos node scripts/stocks/asn-db.mjs --out /var/lib/stp-asn/ip2asn-combined.tsv.gz'
+```
+
+The first time, the unit with `STP_ASN_DB` has to be installed as well (a release does not install unit files):
+`cp /opt/stp/current/deployment/systemd/stp-web.service /etc/systemd/system/ && systemctl daemon-reload && systemctl
+restart stp-web`. The journal then says `[asn] network table read: N ranges`. With no file the line says so, and the
+dashboard shows the names alone, as before. Days written before this have no networks, and an agent whose address no
+range holds is in no network's count, so the networks under a name can add up to less than its count. An agent is
+counted under the first network it called from that day.
+
+It fits one desktop screen: six tiles on top, then tabs (Overview, Visits, MCP, Agents, Recorder, Exam, Days, Server) made of radio
 inputs and CSS, and histograms drawn on the server as inline SVG. On a phone it is one column and scrolls. It does
 not refresh itself (a reload would reset the open tab); reload it to see new numbers.
+
+## Product, per week
+
+The owner, 08.12: judge the product by who uses it and what it tells them, not by visits. The block on top of the page
+(`apps/stocks-product.mjs`) shows four numbers, each for the last **7 full UTC days** (ending yesterday: a week with
+today in it would compare part of a day with whole ones) against the 7 before, with an arrow, and a small line of
+eight such weeks. Below them: the top ten apps by calls, the warnings by class, the embedding hosts and the paying
+wallets.
+
+1. **Calling apps**: distinct apps that called an MCP tool or a data route (`api` rows) in the week. Connecting and
+   listing the tools alone is discovery, not a call. An app is the `app` label the counter writes on `mcp` and `api`
+   rows: the name an MCP client sent in `initialize` (held in memory for that client's daily pseudonym, so its tool
+   calls carry it too; a restart forgets it and they fall back to the next rule), else the first word of the user
+   agent, lowercased (`python-requests`, `curl`, `guard`). A browser and a crawler (`CRAWLER_UA` in
+   `apps/stocks-analytics.mjs`; narrower than the page counts' bot list, since curl, python and node are how programs
+   call an API) get no label and are not counted. Our own checks are not counted, as everywhere (below), and neither
+   are checkers by name (`isCheckerName`). A label is the same every day, so one that a single caller sends would
+   link that caller's daily pseudonyms: a label is written only when it is in `KNOWN_APPS` or came from two
+   pseudonyms that day (`APP_SHARED_BY`), and is "other" until then (audit, 08.12). So a new app with one user counts
+   as "other", and the first calls of any unlisted app do too. Where a row also has a network label (`net`), one name on two networks is
+   two apps.
+2. **Warning share**: of the answers those apps got from verify, passport, check_before_buy and simulate_buy, the share
+   whose class is not `ok`. Each answer is one class (`verdictClassOf`): `deny` (DENY, or not on the issuer's list),
+   `unknown` (UNKNOWN, or no verdict), `impostor`, `held` (a held listing, a pause, a halt), `stale` (the list past its
+   freshness, or the reference past the policy's age), `premium` (over the limit). A batch counts each of its answers.
+   The row keeps `verdicts: { class: count }` and nothing of the answer itself.
+3. **Embedding sites**: distinct hosts of pages that loaded `/badge.svg` or an agent-test badge, from an `embed` row
+   written once per image, host and day with the host alone (from the Referer; no Referer, or our own site, writes
+   nothing). Cloudflare caches the badge for hours and answers repeat loads without asking us, so this counts sites,
+   never views. A page whose Referer policy sends nothing is not seen at all.
+4. **Paying wallets** (only where passes are sold; a server without them builds no node caller): distinct wallets
+   that sent at least the pass price in USDC to the x402 payee on Base in the week, and the payments (anyone can send
+   dust to an address; transfers under the price are counted apart, never as payments), read
+   from USDC's `Transfer` logs to the payee (`createPayers`) through the same node as the paid-passes block
+   (`STP_RPC_BASE`). Read in the background when the page is opened, at most every ten minutes, and kept in memory
+   only: a restart reads the eight weeks again. A wallet is shown shortened. Our own wallets are left out and counted:
+   the test wallet the paid-passes block already knows, plus `STP_STATS_OWN_WALLETS` (empty until the owner fills
+   it). Set it from your own terminal, on the host, in the same file as the ignore list:
+
+   ```bash
+   ssh -t <host> 'read -rp "Our wallets, comma separated: " W; printf "STP_STATS_OWN_WALLETS=%s
+" "$W" >> /etc/pos/analytics.env && systemctl restart stp-web && echo saved'
+   ```
+
+   With no payee set on the server the tile says so, and a node that fails says why, never a zero.
+
+The day files are read once per process each and kept by size and time, so the block reads eight weeks without
+reading them again. The numbers stay on the page: none goes into this repository, a commit or a pull request.
+
+## The Server tab: how fast the server answers (site speed, 08.12)
+
+`apps/stocks-server-timings.mjs` times the server itself, kept per UTC day in memory and written every five minutes
+(and at stop) to `$STP_ANALYTICS_DIR/server-YYYY-MM-DD.json`, beside the counter's day files; a restart the same day
+carries on from the file; files older than 30 days are deleted. The tab shows:
+
+- **Requests today** by route group: count, p50, p95, p99, slowest, how many took a second or more, how many were 5xx.
+  A group is a fixed word for the path's first part (`home`, `api/passport`, `page/token`, `mcp`, `static`, ...); an
+  API word that is not one of the API's own routes is `api/other`, and every refusal (any 4xx: 400, 402, 404, 405, 429)
+  is one group, `4xx`, so a scanner's guesses never make new names. No path past its first word, no query.
+- **Upstream today** by the host's registrable domain (`kyberswap.com`, `base.org`, `quiknode.pro`, ...; an IP is
+  `ip`): calls, time to the first byte, HTTP errors, timeouts, other errors. Read from Node's own fetch events
+  (`diagnostics_channel`), so a call made with another client than `fetch` is not counted. A signed delivery to a
+  partner's webhook is counted as `webhook`, never by the partner's domain (they go out through `node:https` today,
+  which is not counted at all).
+- **Process**: event-loop lag (how late a 100 ms timer fires: p50, p99, worst, and the worst in the last minute), CPU
+  as a share of one core, the CPU periods the unit's `CPUQuota` throttled (from the service's cgroup `cpu.stat`, where
+  readable), memory now and the day's largest (RSS, JS heap), time up.
+- **Background jobs today**: each part of the five-minute refresh (registry, readings, impostors, names, decimals,
+  history, pools, series, per chain): runs, p50, slowest. A synchronous part holds every request while it runs.
+- **Caches today**: hits and misses of the page cache (/status, /history, sitemap), the front page's board and its
+  apps sentence.
+- **By day**: all requests, p50/p95/p99, slowest, slow ones, lag p99, CPU, throttled share.
+
+Latencies are kept in fixed logarithmic buckets (a quarter of a doubling each), so days merge and the file stays a
+few kilobytes; a percentile is the upper bound of its bucket, up to about a fifth above the true value. The same
+duration goes out on every page and API answer that succeeded (2xx; never on a refusal or a failure) as `Server-Timing: app;dur=<ms>` (one name, no detail), so a browser's
+network panel or `curl -I` shows how much of a slow answer was the server.
 
 ## How it is closed
 

@@ -73,6 +73,10 @@ try {
   const ai3 = await get('/api/impostors?chain=base')
   const aj3 = await ai3.json()
   check('/api/impostors with a chain it could not check: that chain\'s error, not stored', Boolean(aj3.chains?.base?.error) && cc(ai3) === 'no-store', `${cc(ai3)} ${JSON.stringify(aj3).slice(0, 120)}`)
+  // Every chain asked at once, one of them not checked: a 200 with that chain's error, and still not stored.
+  const ai4 = await get('/api/impostors')
+  const aj4 = await ai4.json()
+  check('/api/impostors for every chain, one not checked: that chain\'s error, not stored', Boolean(aj4.chains?.base?.error) && cc(ai4) === 'no-store', `${cc(ai4)} ${JSON.stringify(aj4).slice(0, 120)}`)
   const b3 = await get(`/badge.svg?chain=base&address=${LISTED}`)
   check('a badge with no list to decide from is not stored', b3.status === 200 && cc(b3) === 'no-store', cc(b3))
 } finally {

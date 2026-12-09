@@ -107,19 +107,20 @@ function appsLine (u) {
 }
 
 /**
- * The landing's line under "Ask it from your agent" (owner, 22.11): the same count as /status, one sentence, with a
- * link to how it is counted. HTML, escaped here; null while no app named itself, and the page then shows nothing.
+ * The landing's sentence under "Ask it from your agent" (owner, 22.11): the same count as /status, one sentence. Since
+ * 09.12 it shares one line with the 30-day agent count, and that line links how each is counted (apps: /status).
+ * HTML, escaped here; null while no app named itself, and the page then shows nothing.
  */
 export function appsSentenceHtml (u) {
   if (!u || !u.apps) return null
   const known = u.apps_known && u.apps_known.length ? `, among them ${esc(namesPhrase(u.apps_known))}` : ''
-  return `In the last ${esc(u.days)} days, ${esc(u.apps)} agent ${u.apps === 1 ? 'app or integration' : 'apps and integrations'} called it by name${known}. <a class="inline-link" href="status">How we count</a>`
+  return `In the last ${esc(u.days)} days, ${esc(u.apps)} agent ${u.apps === 1 ? 'app or integration' : 'apps and integrations'} called it by name${known}.`
 }
 
 /** Write the sentence into the landing's placeholder; the page is unchanged without one. */
 export function withApps (html, sentenceHtml) {
   if (!sentenceHtml) return html
-  return String(html).replace('<p class="agent-apps faint" id="agent-apps" hidden></p>', `<p class="agent-apps faint" id="agent-apps">${sentenceHtml}</p>`)
+  return String(html).replace('<span class="agent-apps" id="agent-apps" hidden></span>', () => ` <span class="agent-apps" id="agent-apps">${sentenceHtml}</span>`)
 }
 
 function usageSection (u) {

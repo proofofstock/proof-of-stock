@@ -152,6 +152,19 @@ try {
     git('reset', '-q', '--hard', base)
   }
 
+  console.log('an internal note by its whole name, in any folder, as text or a page (outside audit, 08.12)')
+  {
+    const notes = ['notes/audit-triage.txt', 'docs/ops/release-handover.md', 'docs/how-to/pricing-notes.html', 'apps/handoff-0812.md']
+    for (const f of notes) write(f, 'internal\n')
+    write('docs/how-to/check-your-agent.md', '# a public how-to whose name ends in -agent\n')
+    commit('internal notes by name')
+    const r = dryRun()
+    check('refuses', r.status === 1, r.out.slice(-400))
+    check('names each of them', notes.every((f) => r.out.includes(f)), r.out.slice(-600))
+    check('...and not a public how-to whose name ends in -agent', !r.out.includes('docs/how-to/check-your-agent.md'))
+    git('reset', '-q', '--hard', base)
+  }
+
   console.log('a workflow on a self-hosted runner')
   {
     write('.github/workflows/extra.yml', 'jobs:\n  x:\n    runs-on: [self-hosted]\n')

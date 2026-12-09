@@ -38,11 +38,11 @@ console.log('the tabs themselves')
   check('the current tab is told to screen readers, not only drawn', /\.site-tab\[aria-current="page"\]/.test(css) && bar.includes('aria-current="page"'))
 }
 
-console.log('the landing: tabs on top, the ticker under the terminal')
+console.log('the landing: tabs on top, the ticker right above the terminal')
 {
   check('the landing has one placeholder for the bar, right after the background and before the hero', /<div class="bg"[^\n]*\n  <!--site-bar-->\n\n  <header class="hero">/.test(html) && html.split('<!--site-bar-->').length === 2)
-  const tape = html.indexOf('<div class="tape"'), term = html.indexOf('</main>'), checks = html.indexOf('<section class="checks"')
-  check('the ticker is still on the page (moved, not removed): after the terminal, before the three checks', tape > 0 && term > 0 && tape > term && tape < checks, `tape ${tape}, terminal ends ${term}, checks ${checks}`)
+  const tape = html.indexOf('<div class="tape"'), how = html.indexOf('<section class="flow"'), term = html.indexOf('id="terminal"'), checks = html.indexOf('<section class="checks"')
+  check('the ticker is still on the page (moved, not removed): under how it works, above the terminal, before the three checks', tape > 0 && term > 0 && tape > how && tape < term && term < checks, `how ${how}, tape ${tape}, terminal ${term}, checks ${checks}`)
   check('the ticker keeps what app.js fills: #tape inside a .tape-track', /<div class="tape-track"><div id="tape" class="tape-run"><\/div><\/div>/.test(html) && read('./stocks-web/app.js').includes("$('#tape')"))
   check('Robinhood Chain stays hidden on the landing', /<body class="no-rh">/.test(html))
   // Owner, 23.11: out of beta. Neither the landing's footer nor a docs page's header says beta any more.
@@ -87,7 +87,7 @@ try {
   }
   check('every page a tab opens answers 200', [...opened.values()].every((s) => s === 200), JSON.stringify(Object.fromEntries(opened)))
   const landing = await (await get('/stocks/')).text()
-  check('the served landing: the bar comes before the hero, the ticker after the terminal', landing.indexOf('class="site-bar') < landing.indexOf('<header class="hero">') && landing.indexOf('<div class="tape"') > landing.indexOf('id="terminal"'))
+  check('the served landing: the bar comes before the hero, the ticker right above the terminal', landing.indexOf('class="site-bar') < landing.indexOf('<header class="hero">') && landing.indexOf('<div class="tape"') > landing.indexOf('<header class="hero">') && landing.indexOf('<div class="tape"') < landing.indexOf('id="terminal"'))
   const docsPage = await (await get('/stocks/docs/how-to/alert-on-gap.md')).text()
   check('the docs keep their search box, now in the bar', /<header class="site-bar has-extra">[\s\S]*?<input id="dx-q"[\s\S]*?<\/header>/.test(docsPage))
 } finally {

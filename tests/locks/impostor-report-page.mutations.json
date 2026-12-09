@@ -1,0 +1,58 @@
+{
+  "_finding": "The Impostor Report (owner, 08.12): a public page and link-preview pictures of the published look-alike list. A look-alike's own symbol and name are its creator's text and must stay data, never a sentence of ours (title, share text, picture); no deployer address; an original named only while it is listed; the table fits a screen; a list that cannot be checked shows nothing.",
+  "target": "apps/stocks-impostors-page.mjs",
+  "runner": [
+    "node",
+    "apps/impostors-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the case title names the look-alike by its own symbol",
+      "find": "    const tag = cashtag(row.ticker || row.imitates)\n    return {\n      title:",
+      "replace": "    const tag = row.symbol\n    return {\n      title:",
+      "expect": "FAIL the preview words (title, description, picture alt) carry none of it"
+    },
+    {
+      "name": "the share text names the look-alike by its own symbol",
+      "find": "  if (row) return `A look-alike of ${cashtag(row.ticker || row.imitates)} on",
+      "replace": "  if (row) return `A look-alike of ${row.symbol} on",
+      "expect": "FAIL the share text names cashtags and none of it"
+    },
+    {
+      "name": "a look-alike's text is written into the page unescaped",
+      "find": "translate=\"no\" title=\"Written by the token's creator\">${esc(s)}</span>",
+      "replace": "translate=\"no\" title=\"Written by the token's creator\">${s}</span>",
+      "expect": "FAIL in the body it is escaped, never markup"
+    },
+    {
+      "name": "the deployer rides along in a row",
+      "find": "      first_seen_at: i.first_seen_at ?? null,\n      ...pickBought(bought(i.address)),\n    }",
+      "replace": "      first_seen_at: i.first_seen_at ?? null,\n      ...pickBought(bought(i.address)),\n      deployer: i.deployer,\n    }",
+      "expect": "FAIL no deployer address in any row"
+    },
+    {
+      "name": "an original is named whether or not it is listed now",
+      "find": "    const listed = i.registry_address ? originalOf(chain, i.registry_address).listed_address : null",
+      "replace": "    const listed = i.registry_address || null",
+      "expect": "FAIL an original that is not listed now is not named"
+    },
+    {
+      "name": "every row on one page: the table no longer fits a screen",
+      "find": "  const limit = all ? ROWS_MAX : ROWS_SHOWN",
+      "replace": "  const limit = ROWS_MAX",
+      "expect": "FAIL the table fits a screen: 12 rows, then \"Show all\""
+    },
+    {
+      "name": "reach is ignored",
+      "find": "  if (sort !== 'reach') return [...rows].sort(recent)",
+      "replace": "  return [...rows].sort(recent)",
+      "expect": "FAIL reach: the most copied stock first, then the newest"
+    },
+    {
+      "name": "a list that could not be checked reads as an empty one",
+      "find": "  const errors = shown.filter((c) => chains[c].error)",
+      "replace": "  const errors = []",
+      "expect": "FAIL a list that could not be checked shows no row and says why"
+    }
+  ]
+}

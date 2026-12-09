@@ -1,5 +1,5 @@
 {
-  "_finding": "Post-deploy audit, 08.12: with Ondo's list on Robinhood unread or stale, the flags were checked against nothing, so Ondo's own tokens went out as look-alikes on the denylist, /api/impostors, recent_impostors, /now, the agent test and the page head. publishedImpostors() now refuses while any co-issuer list on the chain is not fresh.",
+  "_finding": "Post-deploy audit, 08.12: with Ondo's list on Robinhood unread or stale, the flags were checked against nothing, so Ondo's own tokens went out as look-alikes on the denylist, /api/impostors, list_recent_impostors, /now, the agent test and the page head. publishedImpostors() now refuses while any co-issuer list on the chain is not fresh.",
   "target": "apps/stocks-web.mjs",
   "runner": [
     "node",
@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "a stale co-issuer list no longer stops the flags",
-      "find": "    if (coStale.length) return { error:",
-      "replace": "    if (false) return { error:",
+      "find": "      : coStale.length ? `the ${coStale.join(' and ')} list on ${chain}",
+      "replace": "      : false ? `the ${coStale.join(' and ')} list on ${chain}",
       "expect": "FAIL ...and the denylist is 503, never the flags unchecked against Ondo's list"
     },
     {

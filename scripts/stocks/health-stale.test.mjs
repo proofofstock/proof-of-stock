@@ -39,6 +39,14 @@ console.log('versions and the changelog')
   const pkg = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8'))
   check('the release is read from its own files: the guard, server.json and its name, the changelog', /^\d+\.\d+\.\d+$/.test(mine.guard) && mine.server === pkg.version && mine.serverName === 'com.proofofstock/proof-of-stock' && mine.changelog && Number.isInteger(mine.changelog.unreleased), JSON.stringify(mine))
   check('a release root with nothing in it gives nulls, never a throw', JSON.stringify(releaseState(tmp)) === JSON.stringify({ guard: null, server: null, serverName: null, changelog: null }))
+  // Since 09.12 a PR writes a fragment in changelog.d/ instead of editing [Unreleased]: those wait for a release too.
+  const fr = path.join(tmp, 'fragments')
+  fs.mkdirSync(path.join(fr, 'changelog.d'), { recursive: true })
+  fs.writeFileSync(path.join(fr, 'CHANGELOG.md'), '## [Unreleased]\n\n### Added\n- one\n\n## [1.0.0] - 2026-11-01\n')
+  fs.writeFileSync(path.join(fr, 'changelog.d', 'a.md'), '### Fixed\n- two\n  - a sub-point\n- three\n')
+  fs.writeFileSync(path.join(fr, 'changelog.d', 'b.md'), '### Added\n- four\n')
+  fs.writeFileSync(path.join(fr, 'changelog.d', 'README.md'), '- not an entry\n')
+  check('entries waiting in changelog.d/ count with [Unreleased]\'s, its README.md does not', releaseState(fr).changelog.unreleased === 4, JSON.stringify(releaseState(fr).changelog))
 }
 
 console.log('the registries, asked with an injected fetch')

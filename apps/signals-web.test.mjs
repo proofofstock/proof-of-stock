@@ -255,10 +255,10 @@ console.log('a key state, as the webhooks read it')
 console.log('the MCP tool')
 {
   const list = await (await fetch(`http://127.0.0.1:${port}/stocks/mcp`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) })).json()
-  check('recent_signals is listed, read-only', list.result.tools.some((t) => t.name === 'recent_signals' && t.annotations.readOnlyHint === true))
-  const r = (await (await fetch(`http://127.0.0.1:${port}/stocks/mcp`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'recent_signals', arguments: { chain: 'base', types: ['lookalike_opened'] } } }) })).json()).result
+  check('list_recent_signals is listed, read-only', list.result.tools.some((t) => t.name === 'list_recent_signals' && t.annotations.readOnlyHint === true))
+  const r = (await (await fetch(`http://127.0.0.1:${port}/stocks/mcp`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'list_recent_signals', arguments: { chain: 'base', types: ['lookalike_opened'] } } }) })).json()).result
   check('it answers the free view, with a lead that counts by type and says it is late', r.structuredContent.tier === 'free' && r.structuredContent.count === 1 && /1 lookalike_opened/.test(r.structuredContent.summary) && /Facts, not advice/.test(r.structuredContent.summary))
-  const bad = (await (await fetch(`http://127.0.0.1:${port}/stocks/mcp`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'recent_signals', arguments: { types: ['buy_now'] } } }) })).json()).result
+  const bad = (await (await fetch(`http://127.0.0.1:${port}/stocks/mcp`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'list_recent_signals', arguments: { types: ['buy_now'] } } }) })).json()).result
   check('a bad type is an error with the reason', bad.isError === true && /types must be among/.test(bad.content[0].text))
 }
 

@@ -1,0 +1,46 @@
+{
+  "_finding": "The sandbox (owner, 08.12): it talks only to a development fork of Base on this machine, writes the wallet's USDC as the token keeps it (blocklist bit kept) and reads it back, never takes a folder holding a key it did not make, approves only its own made-up wallet; spend.mjs refuses a sandbox grant against Base and --sandbox against anything but the loopback.",
+  "target": "packages/buy-skill/buy-stock-token/scripts/sandbox.mjs",
+  "runner": [
+    "node",
+    "packages/buy-skill/buy-stock-token/scripts/sandbox.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the read-back is skipped",
+      "find": "  if (bal !== funds || allowed !== cap) throw new Error('usdc_layout_changed')",
+      "replace": "",
+      "expect": "FAIL a USDC that does not read back what was written is an error, never a guess"
+    },
+    {
+      "name": "the blocklist bit is cleared",
+      "find": "hex32((was & HIGH_BIT) | funds)",
+      "replace": "hex32(funds)",
+      "expect": "FAIL the high (blocklist) bit of the balance word is kept as it was"
+    },
+    {
+      "name": "a real agent's key is taken into a sandbox",
+      "find": "  if (!fs.existsSync(marker) && (fs.existsSync(agentFile) || fs.existsSync(userFile))) throw new Error('not_a_sandbox_folder')",
+      "replace": "",
+      "expect": "FAIL a folder holding a key the sandbox did not make is refused"
+    },
+    {
+      "name": "any wallet's request is approved",
+      "find": "  if (a.request.account !== user) throw new Error('not_the_sandbox_wallet')",
+      "replace": "",
+      "expect": "FAIL ...but never a request for any other wallet"
+    },
+    {
+      "name": "setup does not ask whether it is a fork",
+      "find": "  const kind = await forkKind(call)\n",
+      "replace": "  const kind = 'anvil'\n",
+      "expect": "FAIL setup against a node that is not a fork writes nothing on it and stops"
+    },
+    {
+      "name": "setup writes over a real grant.json",
+      "find": "    if (!old || old.sandbox !== true) throw new Error('not_a_sandbox_folder')",
+      "replace": "",
+      "expect": "FAIL ...and a folder holding a grant.json that is not a sandbox"
+    }
+  ]
+}

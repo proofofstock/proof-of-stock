@@ -8,11 +8,15 @@ import fs from 'node:fs'
 import Ajv from 'ajv'
 import addFormats from 'ajv-formats'
 import {
-  assemble, blockOf, parseInput, refusalOf, resolveTicker, minReceived, withinLimit, premiumOf, looksLikeKey, unitsOf, leadOf,
+  assemble as assembleRaw, premiumCheckOf, blockOf, parseInput, refusalOf, resolveTicker, minReceived, withinLimit, premiumOf, looksLikeKey, unitsOf, leadOf,
   BANNED_WORDS, withoutAllowed, DEFAULT_MAX_PREMIUM, DEFAULT_SLIPPAGE_BPS, KEY_WARNING, SIMULATE_UNITS, SIMULATE_WALLET_UNITS, QUOTE_TTL_S,
   OUTCOMES, REFUSALS, QUOTE_RESULTS, QUOTE_REASONS, PREMIUM_REFUSALS, WITHIN_REFUSALS, IMPACT_REFUSALS, SIM_RESULTS, SIM_REASONS, REVERT_KINDS, PROBES, OVERRIDES, CONTEXT_NOTES, QUOTE_SOURCES, GAS_BASES, withinExact,
   UNFIT_REASONS, MAX_POOL_IMPACT, MAX_POOL_IMPACT_BPS, MIN_SELL_BACK_BPS, MAX_DIVERGENCE_BPS, FIT_RULE, IMPACT_BASES, PRICE_IMPACT_BASES, fitOf, selectPrimary, selectOnly, tokenPauseContext, midRatio, impactOver, midNearReference, yardstickReference, MAX_YARDSTICK_BPS,
 } from './simulate.mjs'
+// Base's sequencer, up since long ago: on Base every answer here carries it, as the site's does. Without it the premium
+// is compared with nothing (sequencer_not_up, pre-merge audit 09.12), which its own test below holds.
+const SEQ_UP = { state: 'up', reason: null, status_since: '2026-01-01T00:00:00.000Z', grace_until: null, grace_s: 3600, block: 1, source: 's' }
+const assemble = (o) => assembleRaw({ sequencer: o && o.input && o.input.chain === 'base' ? SEQ_UP : null, ...o })
 import { SLIPPAGE_BPS } from '../../../packages/proofofstock-guard/examples/agent-buy.mjs'
 import { MAX_REFERENCE_SPREAD } from './peg.mjs'
 import { READING_STALE_S } from './passport.mjs'
@@ -404,6 +408,16 @@ console.log('Robinhood Chain: the one line\'s mid and the token\'s own paused() 
   check('a pause not read: the answer goes on, the reading said as null with its reason, and meets the schema', quoted.outcome === 'quoted' && quoted.context.token_pause.paused === null && quoted.context.token_pause.reason === 'unreadable' && valid(quoted), JSON.stringify(valid.errors))
   check('Base: no token_pause', build().context.token_pause === null && valid(build()))
   check('tokenPauseContext: anything but true or false is null, never "not paused"', ['false', 0, 1, 'true', undefined].every((v) => tokenPauseContext({ paused: v }).paused === null) && tokenPauseContext({ paused: false }).paused === false && tokenPauseContext(null) === null)
+}
+
+console.log('on Base no sequencer is not "up" (pre-merge audit, 09.12)')
+{
+  const none = assembleRaw({ input: inp(), verify: listed, passport: passport(), quote: okQuote(), sellBack: okSell, stable: USDC, decimals: 8, now: NOW })
+  check('an answer on Base with no sequencer given: quoted, but no comparison with the limit (sequencer_not_up)', none.outcome === 'quoted' && none.premium_check.within === null && none.premium_check.within_refused === 'sequencer_not_up', JSON.stringify(none.premium_check))
+  const withUp = build()
+  check('control: the same answer with the sequencer up is compared', typeof withUp.premium_check.within === 'boolean', JSON.stringify(withUp.premium_check))
+  const p = { effective_premium: 0.001, reference_usd: 100, reference_age_s: 60 }
+  check('premiumCheckOf: on Base a null sequencer is sequencer_not_up; off Base a null sequencer changes nothing', premiumCheckOf(p, { limit: 0.01, limitSource: 'caller' }, [], null, null, 'base').within_refused === 'sequencer_not_up' && premiumCheckOf(p, { limit: 0.01, limitSource: 'caller' }, [], null, null, 'robinhood').within_refused !== 'sequencer_not_up')
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

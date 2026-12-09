@@ -1,0 +1,46 @@
+{
+  "_finding": "Outside audit, 08.12: the case archive (cases-*.jsonl) was a second way a look-alike claim left the site and went through nothing, so for up to an hour after an issuer listed a contract (and for good for a co-issuer's token) /verify, the passport, the board, /history, /api/history(/cases), /api/archive/at for today and get_address_on_date said \"open look-alike\" beside in_registry: true. Every reader now asks the one publication gate (apps/stocks-web.mjs claimGateOf).",
+  "target": "apps/stocks-history.mjs",
+  "runner": [
+    "node",
+    "apps/claim-gate.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "caseOf serves an open case past the gate",
+      "find": "    const v = status === 'open' ? g(address) : CLAIM.ok",
+      "replace": "    const v = CLAIM.ok",
+      "expect": "FAIL A /verify: no open case beside listed: true (listLocks true)"
+    },
+    {
+      "name": "the open count ignores the gate",
+      "find": "    for (const a of s.open.keys()) if (g(a) === CLAIM.ok) openOk++",
+      "replace": "    openOk = s.open.size",
+      "expect": "FAIL A /api/history/cases: open counts the real look-alike alone, the other withheld (listLocks true)"
+    },
+    {
+      "name": "the events are served without the gate",
+      "find": "events: page.map((e) => gated(publicEvent(e), e, g))",
+      "replace": "events: page.map(publicEvent)",
+      "expect": "FAIL A the board never shows the issuer's contract as open (listLocks true)"
+    },
+    {
+      "name": "/history warns under a withheld event",
+      "find": "  if (e.event === 'listed' || e.withheld === WITHHELD.listed) return",
+      "replace": "  if (e.event === 'listed') return",
+      "expect": "FAIL A /history: no look-alike warning under the issuer's contract (listLocks true)"
+    },
+    {
+      "name": "no gate wired means every case is open",
+      "find": "const CLOSED_GATE = () => { const g = () => CLAIM.unchecked;",
+      "replace": "const CLOSED_GATE = () => { const g = () => CLAIM.ok;",
+      "expect": "FAIL D an archive with no gate wired serves no open case"
+    },
+    {
+      "name": "a gate that throws allows the claim",
+      "find": "try { return g(a) } catch (_) { return CLAIM.unchecked }",
+      "replace": "try { return g(a) } catch (_) { return CLAIM.ok }",
+      "expect": "FAIL D a gate that throws serves no open case"
+    }
+  ]
+}

@@ -152,11 +152,11 @@ console.log('proofofstock.com is the site; proofofstock.xyz keeps its machine pa
     '/api/verify', '/api/status', '/api/status/b20/events', '/api/find', '/api/passport', '/api/list/' + 'ab'.repeat(32) + '/addresses',
     '/api/simulate', '/api/agent-test', `/api/agent-test/${ID}`, `/api/agent-test/${ID}/answers`, `/api/agent-test/${ID}/hide`,
     '/api/exam/badge.json', '/anchors', '/anchors/', '/anchors/manifest-2026-11-20.json', `/agent-test/${ID}`, `/agent-test/${ID}/badge.svg`,
-    '/.well-known/security.txt', '/.well-known/mcp-registry-auth', '/.well-known/402index-verify.txt', '/mcp/.well-known/glama.json',
+    '/.well-known/security.txt', '/.well-known/mcp-registry-auth', '/.well-known/mcp.json', '/.well-known/402index-verify.txt', '/mcp/.well-known/glama.json',
     '/style.css', '/docs.css', '/agent-test.css', '/favicon.svg', '/fonts/onest-latin.woff2']
   // Pages and the pages' own files: these move to proofofstock.com with a 301.
   const PAGES = ['/', '/demo', '/agent-test', '/agent-test/', '/docs', '/docs/', '/docs/reference/http-api.md', '/api', '/history', '/status',
-    '/stats', '/llms.txt', '/llms-full.txt', '/sitemap.xml', '/robots.txt', '/schemas/v2/simulate.schema.json', '/CHANGELOG.md',
+    '/stats', '/llms.txt', '/llms-full.txt', '/server.json', '/sitemap.xml', '/robots.txt', '/schemas/v2/simulate.schema.json', '/CHANGELOG.md',
     '/app.js', '/docs.js', '/api.js', '/demo.js', '/demo.css', '/beacon.js', '/og.png', '/logo.png', '/favicon.ico', '/guard/0123456789ab/index.mjs', '/lab']
   const proxied = (l) => Boolean(l) && /\n\s+proxy_pass http:\/\/127\.0\.0\.1:3005\/stocks/.test(l.text) && !/\breturn\b/.test(l.text)
   const MOVE = 'return 301 https://proofofstock.com$request_uri;'
@@ -186,6 +186,21 @@ console.log('proofofstock.com is the site; proofofstock.xyz keeps its machine pa
   check('plain http answers every name, the two .com names included, and moves all of it to proofofstock.com', ['proofofstock.com', 'www.proofofstock.com', 'proofofstock.xyz', 'www.proofofstock.xyz', 'stockofproof.xyz', 'www.stockofproof.xyz', 'tickerproof.xyz', 'www.tickerproof.xyz'].every((n) => plain.split(/\s+/).includes(n)))
   check('the older names and www.proofofstock.xyz move pages to proofofstock.com, and the older names still serve /mcp', ['www.proofofstock.xyz', 'stockofproof.xyz www.stockofproof.xyz', 'tickerproof.xyz www.tickerproof.xyz'].every((n) => { const b = blockOf(n); return b && choose(b, '/docs/').text.includes(MOVE) && choose(b, '/').text.includes(MOVE) }) && ['stockofproof.xyz www.stockofproof.xyz', 'tickerproof.xyz www.tickerproof.xyz'].every((n) => proxied(choose(blockOf(n), '/mcp'))))
   check('no certificate path holds a variable (a worker would load it per handshake and cannot read the key)', !/ssl_certificate(_key)?\s+[^;]*\$/.test(conf))
+}
+
+console.log('the access log keeps no query string, Referer or User-Agent (host audit, 08.12)')
+{
+  // A bare `access_log path;` uses nginx's `combined` format: the whole request line with its query string, the
+  // Referer and the User-Agent. Every line that writes the site's log names one of the quiet formats instead.
+  const QUIET = ['pos_access', 'pos_simulate', 'pos_badge']
+  const fmts = Object.fromEntries([...conf.matchAll(/log_format (\w+) '([^']*)';/g)].map((m) => [m[1], m[2]]))
+  const loud = Object.entries(fmts).filter(([, f]) => !f.includes('$uri') || /\$request\b|\$request_uri|\$args|\$arg_|\$query_string|\$is_args|\$http_referer|\$http_user_agent|\$request_body/.test(f))
+  check('every log_format writes $uri, never the request line, the query string, the Referer, the User-Agent or the body', loud.length === 0 && QUIET.every((q) => q in fmts), loud.map(([n]) => n).join(' '))
+  const lines = [...conf.matchAll(/access_log\s+([^;]+);/g)].map((m) => m[1].trim().split(/\s+/))
+  const bare = lines.filter(([path, fmt]) => path !== 'off' && !QUIET.includes(fmt))
+  check('every access_log names one of the quiet formats (none falls back to combined)', lines.length > 0 && bare.length === 0, bare.map((l) => l.join(' ')).join(' | '))
+  const blocks = conf.split(/\n(?=server \{)/).filter((b) => b.startsWith('server {'))
+  check('...and each of the 7 server blocks logs its ordinary requests with pos_access', blocks.length === 7 && blocks.every((b) => /\n {4}access_log \/var\/log\/pos\/access\.log pos_access;/.test(b)))
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

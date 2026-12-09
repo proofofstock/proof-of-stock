@@ -22,7 +22,7 @@
       "name": "the claimed stock is not compared",
       "find": "      if (claimedSymbol && ticker(claimedSymbol) !== ticker(b.symbol)) {",
       "replace": "      if (false) {",
-      "expect": "FAIL a listed token of ANOTHER stock than the one asked for is refused"
+      "expect": "FAIL ...and with the issuer check off, the stock asked for is still compared"
     },
     {
       "name": "a listed answer without list_proof is allowed",
@@ -92,7 +92,7 @@
     },
     {
       "name": "past the page cap, half a list is used",
-      "find": "        if (i + 1 >= ISSUER_MAX_PAGES) return { list: null, sha: null }\n",
+      "find": "        if (i + 1 >= ISSUER_MAX_PAGES) return { list: null, sha: null, symbols: null }\n",
       "replace": "        if (i + 1 >= ISSUER_MAX_PAGES) break\n",
       "expect": "FAIL ...but not past"
     },
@@ -104,8 +104,8 @@
     },
     {
       "name": "failOpen buys a record the chain contradicts",
-      "find": "    const allow = contradicted ? false : failOpen\n",
-      "replace": "    const allow = failOpen\n",
+      "find": "    const allow = contradicted || wrongShape ? false : failOpen\n",
+      "replace": "    const allow = wrongShape ? false : failOpen\n",
       "expect": "FAIL failOpen never buys a record the server holds as factory_conflict"
     },
     {
@@ -113,6 +113,18 @@
       "find": "export const CONTRADICTED = Object.freeze(new Set(['factory_conflict', 'issuer_prefix_mismatch']))",
       "replace": "export const CONTRADICTED = Object.freeze(new Set(['factory_conflict']))",
       "expect": "FAIL failOpen never buys a record the server holds as issuer_prefix_mismatch"
+    },
+    {
+      "name": "the issuer's own prices are not read from its list",
+      "find": "navs: b.tokens.map((t) => [t.contract_address, t.nav_price]), ",
+      "replace": "",
+      "expect": "FAIL readIssuerList: the issuer's own price per token"
+    },
+    {
+      "name": "a price of zero or not a number is the issuer's price",
+      "find": "if (Number.isFinite(n) && n > 0) navs.set(",
+      "replace": "if (!Number.isNaN(n) || true) navs.set(",
+      "expect": "FAIL readIssuerList: the issuer's own price per token"
     },
     {
       "name": "a batch result takes the batch's proof over its own",

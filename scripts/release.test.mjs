@@ -6,7 +6,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { below, textHash, guardFiles, guardCheck, notesOf, cutChangelog, addReleaseRow, setGuardVersion, setVersionText, plan, run, after, SHIPPED, GUARD_DIR, ROOT } from './release.mjs'
+import { below, textHash, guardFiles, guardCheck, notesOf, cutChangelog, addReleaseRow, setGuardVersion, setVersionText, plan, run, after, fragmentFiles, parseEntries, SHIPPED, GUARD_DIR, ROOT, FRAGMENTS, SECTIONS } from './release.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -32,6 +32,14 @@ console.log('this repository: the guard\'s shipped files are the ones recorded f
   const top = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version
   check('README.md\'s release table has a row for the version in package.json', new RegExp(`^\\| \\d{4}-\\d{2}-\\d{2} \\| ${top.replace(/\./g, '\\.')} \\|`, 'm').test(readme), top)
   const fileOf = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8')
+  // A fragment the release cannot read would stop Monday's release; it stops the PR that adds it instead.
+  const bad = []
+  for (const f of fragmentFiles()) { try { parseEntries(fileOf(FRAGMENTS + '/' + f), FRAGMENTS + '/' + f) } catch (e) { bad.push(e.message) } }
+  check('every fragment in changelog.d/ is one the release can collect: "### <section>" headings and "- " entries (changelog.d/README.md)', bad.length === 0, bad.join('; '))
+  // With a fragment present the release reads [Unreleased] entry by entry too, so it must hold nothing but entries.
+  const ul = fileOf('CHANGELOG.md').replace(/\r\n/g, '\n').split('\n'), ua = ul.findIndex((l) => /^## \[Unreleased\]\s*$/.test(l)), ue = ul.findIndex((l, i) => i > ua && /^## \[/.test(l))
+  check('[Unreleased] in CHANGELOG.md reads as entries, so it can be released together with fragments', (() => { try { parseEntries(ul.slice(ua + 1, ue < 0 ? ul.length : ue).join('\n'), '[Unreleased]', { empty: true }); return true } catch (e) { return false } })())
+  check('changelog.d/README.md is there, and is never collected', fs.existsSync(path.join(ROOT, FRAGMENTS, 'README.md')) && !fragmentFiles().includes('README.md'))
   check('this repository\'s versions can be bumped by the script: one top-level version line each, the lockfile in standard JSON', ['package.json', 'server.json', GUARD_DIR + '/package.json'].every((p) => JSON.parse(setVersionText(fileOf(p), '99.0.0', p)).version === '99.0.0') && (() => { const t = fileOf('package-lock.json').replace(/\r\n/g, '\n'); return j(JSON.parse(t)) === t })())
 }
 
@@ -118,12 +126,53 @@ console.log('the guard changed')
   check('a file added to `files` (and package.json itself) is a change', JSON.stringify(guardCheck(added).changed) === JSON.stringify(['extra.mjs', 'package.json']))
   const solo = repo('solo', { guardReadme: 'changed\n' })
   const so = []
-  check('--guard-bump moves the guard alone, and the lock is satisfied', run(['--guard-bump', '0.4.1'], { root: solo, print: (x) => so.push(x) }) === 0 && guardCheck(solo).ok && JSON.parse(readIn(solo, 'package.json')).version === '1.0.0' && /CHANGELOG/.test(so[0]))
+  check('--guard-bump moves the guard alone, and the lock is satisfied', run(['--guard-bump', '0.4.1'], { root: solo, print: (x) => so.push(x) }) === 0 && guardCheck(solo).ok && JSON.parse(readIn(solo, 'package.json')).version === '1.0.0' && /changelog\.d\//.test(so[0]))
   check('...and refuses a version not above, or none', run(['--guard-bump', '0.4.1'], { root: solo, print: () => {} }) === 2 && run(['--guard-bump'], { root: solo, print: () => {} }) === 2)
   const bare = repo('bare'); fs.rmSync(path.join(bare, SHIPPED))
   check('no record at all is not ok', guardCheck(bare).ok === false && guardCheck(bare).recorded === null)
   const ver = repo('ver'); fs.writeFileSync(path.join(ver, SHIPPED), j({ ...JSON.parse(readIn(ver, SHIPPED)), version: '0.3.9' }))
   check('a record for another version is not ok, even with the same files', guardCheck(ver).ok === false && guardCheck(ver).changed.length === 0)
+}
+
+console.log('fragments: one file per PR in changelog.d/, collected by the release')
+{
+  check('the sections, in Keep a Changelog\'s order', SECTIONS.join() === 'Added,Changed,Deprecated,Removed,Fixed,Security')
+  const e = parseEntries('### Fixed\n- one\n  more of one\n  - a sub-point\n\n- two\n### Added\n- three\n', 'f.md')
+  check('a fragment reads as entries by section, an entry keeping its indented lines', JSON.stringify(e) === JSON.stringify({ Fixed: ['- one\n  more of one\n  - a sub-point', '- two'], Added: ['- three'] }), JSON.stringify(e))
+  check('a fragment with CRLF line ends reads the same', JSON.stringify(parseEntries('### Added\r\n- x\r\n  y\r\n', 'f.md')) === JSON.stringify({ Added: ['- x\n  y'] }))
+  check('what a release cannot place is refused, naming the file: an unknown section, an entry before a heading, a ## heading, a stray line, no entry', throws(() => parseEntries('### Improved\n- x\n', 'a.md'), /^a\.md: "### Improved" is not a section/) && throws(() => parseEntries('- x\n', 'b.md'), /^b\.md: an entry before/) && throws(() => parseEntries('## [1.0.0]\n### Added\n- x\n', 'c.md'), /^c\.md: only "### <section>"/) && throws(() => parseEntries('### Added\n- x\nstray\n', 'd.md'), /^d\.md: a line that is neither/) && throws(() => parseEntries('### Added\n', 'e.md'), /^e\.md: holds no entries/))
+  const cl = '# Changelog\n\n## [Unreleased]\n\n### Fixed\n- own fix\n\n## [1.0.0] - 2026-11-01\n\n- old\n'
+  const cut = cutChangelog(cl, '1.1.0', '2026-12-14', [{ name: 'a.md', text: '### Added\n- a added\n### Fixed\n- a fixed\n' }, { name: 'b.md', text: '### Fixed\n- b fixed\n  more\n### Security\n- b sec\n' }])
+  const want = '# Changelog\n\n## [Unreleased]\n\n## [1.1.0] - 2026-12-14\n\n### Added\n- a added\n\n### Fixed\n- own fix\n- a fixed\n- b fixed\n  more\n\n### Security\n- b sec\n\n## [1.0.0] - 2026-11-01\n\n- old\n'
+  check('the release section holds [Unreleased]\'s entries and every fragment\'s, by section in that order, [Unreleased]\'s first and then the fragments in the order given', cut === want, JSON.stringify(cut))
+  check('...under a new empty [Unreleased], the older releases untouched', notesOf(cut, '1.0.0') === '- old' && /## \[Unreleased\]\n\n## \[1\.1\.0\]/.test(cut))
+  check('fragments alone make a release when [Unreleased] is empty', notesOf(cutChangelog('## [Unreleased]\n\n## [1.0.0] - 2026-11-01\n', '1.1.0', 'd', [{ name: 'a.md', text: '### Added\n- a\n' }]), '1.1.0') === '### Added\n- a')
+  check('an empty [Unreleased] and no fragment is still nothing to release', throws(() => cutChangelog('## [Unreleased]\n\n## [1.0.0] - 2026-11-01\n', '1.1.0', 'd', []), /nothing to release/))
+  check('a fragment the release cannot read stops the release, by name', throws(() => cutChangelog(cl, '1.1.0', 'd', [{ name: 'bad.md', text: 'no heading\n' }]), /changelog\.d\/bad\.md/))
+
+  const r = repo('fragments', { unreleased: '' })
+  fs.mkdirSync(path.join(r, FRAGMENTS))
+  const w = (f, t) => fs.writeFileSync(path.join(r, FRAGMENTS, f), t)
+  // Written in an order that is not the name order, and README.md beside them.
+  w('b-second.md', '### Fixed\n- second\n')
+  w('README.md', '# How to write one\n\n- not an entry\n')
+  w('a-first.md', '### Fixed\n- first\n### Added\n- first added\n')
+  w('notes.txt', '- not a fragment\n')
+  check('the fragments are the .md files but README.md, by name', fragmentFiles(r).join() === 'a-first.md,b-second.md')
+  check('no changelog.d/ at all is no fragment, not an error', fragmentFiles(path.join(tmp, 'nowhere')).length === 0)
+  const files = plan({ version: '1.1.0', date: '2026-12-14', summary: 's', root: r })
+  check('the plan writes the collected section and deletes each fragment it collected, README.md and other files kept', files[FRAGMENTS + '/a-first.md'] === null && files[FRAGMENTS + '/b-second.md'] === null && !(FRAGMENTS + '/README.md' in files) && !(FRAGMENTS + '/notes.txt' in files), JSON.stringify(Object.keys(files)))
+  check('...in name order, whatever order they were written in', notesOf(files['CHANGELOG.md'], '1.1.0') === '### Added\n- first added\n\n### Fixed\n- first\n- second', notesOf(files['CHANGELOG.md'], '1.1.0'))
+  const dry = []
+  check('a dry run deletes nothing and says what it would delete', run(['1.1.0', '--summary', 's', '--date', '2026-12-14', '--dry-run'], { root: r, print: (s) => dry.push(s) }) === 0 && fragmentFiles(r).length === 2 && /would delete 2 collected fragment/.test(dry[0]), dry[0])
+  const out = []
+  check('a run writes the release and deletes the fragments it collected', run(['1.1.0', '--summary', 's', '--date', '2026-12-14'], { root: r, print: (s) => out.push(s) }) === 0 && fragmentFiles(r).length === 0 && notesOf(readIn(r, 'CHANGELOG.md'), '1.1.0') === '### Added\n- first added\n\n### Fixed\n- first\n- second' && /deleted 2 collected fragment/.test(out[0]), out.join(' | '))
+  check('...keeping README.md and anything that is not a fragment', fs.existsSync(path.join(r, FRAGMENTS, 'README.md')) && fs.existsSync(path.join(r, FRAGMENTS, 'notes.txt')))
+  check('...so the next release has nothing to release again, and no entry twice', throws(() => plan({ version: '1.2.0', date: '2026-12-21', summary: 's', root: r }), /nothing to release/) && readIn(r, 'CHANGELOG.md').split('- first added').length === 2)
+  const broken = repo('broken')
+  fs.mkdirSync(path.join(broken, FRAGMENTS)); fs.writeFileSync(path.join(broken, FRAGMENTS, 'x.md'), '- no heading\n')
+  const bo = []
+  check('a broken fragment refuses the whole release and writes nothing', run(['1.1.0', '--summary', 's'], { root: broken, print: (s) => bo.push(s) }) === 2 && /changelog\.d\/x\.md/.test(bo[0]) && JSON.parse(readIn(broken, 'package.json')).version === '1.0.0' && fs.existsSync(path.join(broken, FRAGMENTS, 'x.md')))
 }
 
 fs.rmSync(tmp, { recursive: true, force: true })

@@ -16,17 +16,18 @@ curl -s https://proofofstock.com/mcp \
 - [Protocol](#protocol)
 - [Answer shape](#answer-shape)
 - [Errors](#errors)
+- [Old tool names](#old-names)
 - [`find_stock_token`](#tool-find_stock_token)
 - [`list_stock_tokens`](#tool-list_stock_tokens)
-- [`stock_passport`](#tool-stock_passport)
+- [`get_stock_passport`](#tool-get_stock_passport)
 - [`verify_stock_tokens`](#tool-verify_stock_tokens)
-- [`recent_impostors`](#tool-recent_impostors)
-- [`recent_signals`](#tool-recent_signals)
+- [`list_recent_impostors`](#tool-list_recent_impostors)
+- [`list_recent_signals`](#tool-list_recent_signals)
 - [`compare_venues`](#tool-compare_venues)
 - [`verify_anchor`](#tool-verify_anchor)
-- [`largest_gaps`](#tool-largest_gaps)
-- [`data_freshness`](#tool-data_freshness)
-- [`address_on_date`](#tool-address_on_date)
+- [`list_largest_gaps`](#tool-list_largest_gaps)
+- [`get_data_freshness`](#tool-get_data_freshness)
+- [`get_address_on_date`](#tool-get_address_on_date)
 - [`simulate_buy`](#tool-simulate_buy)
 - [`check_before_buy`](#tool-check_before_buy)
 
@@ -41,7 +42,7 @@ curl -s https://proofofstock.com/mcp \
 | Auth | none. The proxy strips `Authorization` and `Cookie` |
 | CORS | `Access-Control-Allow-Origin: *`, methods `POST, OPTIONS`. `OPTIONS` answers 204 |
 | Caching | `Cache-Control: no-store` on every answer |
-| Rate limit | 60 units in any 60 seconds per client IP (IPv6: per /56), shared with the HTTP API. The window slides by the second, and a refused request costs nothing. Every POST costs 1 unit; `stock_passport` costs 3; `verify_stock_tokens` with n addresses costs ⌈n/10⌉; `simulate_buy` costs 10, or 15 with a wallet |
+| Rate limit | 60 units in any 60 seconds per client IP (IPv6: per /56), shared with the HTTP API. The window slides by the second, and a refused request costs nothing. Every POST costs 1 unit; `get_stock_passport` costs 3; `verify_stock_tokens` with n addresses costs ⌈n/10⌉; `simulate_buy` costs 10, or 15 with a wallet |
 | Body | one JSON-RPC message as `Content-Type: application/json`, at most 16 KB |
 | Methods | `initialize`, `ping`, `tools/list`, `tools/call`. Notifications (no `id`) and client responses (`id` with `result` or `error`) get 202 with no body |
 
@@ -107,6 +108,30 @@ tool arguments, then the tool itself.
 Argument validation is strict: an unknown argument, a wrong type, a string that fails its pattern, an out-of-range
 number or a list of the wrong length is `-32602`, never silently corrected. The proxy in front of the app also limits
 each IP to 10 requests per second (burst 40) and 20 open connections, answering 429.
+
+<a id="old-names"></a>
+## Old tool names
+
+On 08.12.2026 six tools were renamed so that every name starts with what it does. `tools/list` shows only the new
+names. `tools/call` still takes the old ones: the call runs the new tool with the same arguments, the same schema and
+the same rate cost, and the answer is the same, with one addition, a `_meta["com.proofofstock/deprecation"]` object
+naming the old name, the new one and `not_before`, the earliest day a removal may be considered.
+
+**An old name is never removed on a date alone.** The server counts calls with valid arguments per old name and UTC day (the name and the
+day, nothing about the caller), and a name may be removed only when both hold: at least 60 days since the rename (so
+not before 2027-02-06), and 30 whole days in a row with no call by that name. A removal is then a release of its own
+that says so here and in the changelog.
+
+| Old name | New name |
+|---|---|
+| `stock_passport` | [`get_stock_passport`](#tool-get_stock_passport) |
+| `recent_impostors` | [`list_recent_impostors`](#tool-list_recent_impostors) |
+| `recent_signals` | [`list_recent_signals`](#tool-list_recent_signals) |
+| `largest_gaps` | [`list_largest_gaps`](#tool-list_largest_gaps) |
+| `data_freshness` | [`get_data_freshness`](#tool-get_data_freshness) |
+| `address_on_date` | [`get_address_on_date`](#tool-get_address_on_date) |
+
+The stdio server (`scripts/stocks/passport-mcp.mjs`) has only the first of them, and takes `stock_passport` the same way.
 
 ---
 
@@ -200,7 +225,7 @@ Lead sentences:
 |---|---|
 | `exact` | `1 issuer-listed token on Base has exactly that ticker or ISIN: NVDAc.` |
 | `fuzzy` | `No issuer-listed token on Base has that exact ticker or ISIN. 1 matches by company name or ticker prefix instead (see match_quality): AAPLc. Check that this is the company meant.` |
-| `none` | `No issuer-listed token on Base matches that query by ticker, ISIN or company name. The query is in the answer as `query`. That says nothing about tokens outside the registry: check a contract address with stock_passport.` |
+| `none` | `No issuer-listed token on Base matches that query by ticker, ISIN or company name. The query is in the answer as `query`. That says nothing about tokens outside the registry: check a contract address with get_stock_passport.` |
 
 **The lead never repeats the query.** It is the caller's own text, and the lead is the sentence this server tells an
 agent to quote, so a query written as an instruction would come back as our words. The query stays in the answer as
@@ -284,15 +309,15 @@ No paging: the whole registry in one answer (about 40 KB for Robinhood). Imposto
 
 ---
 
-<a id="tool-stock_passport"></a>
-## `stock_passport`
+<a id="tool-get_stock_passport"></a>
+## `get_stock_passport`
 
 The [passport](./passport.md) of one address: listed or not, what its name imitates, the issuer's reference and its
 age, the latest on-chain price and premium, the premium by US session, and every gap as a note code.
 
 ```bash
 curl -s https://proofofstock.com/mcp -H 'content-type: application/json' \
-  -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"stock_passport","arguments":{"chain":"robinhood","address":"0xcccccccccccccccccccccccccccccccccccccccc"}}}'
+  -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_stock_passport","arguments":{"chain":"robinhood","address":"0xcccccccccccccccccccccccccccccccccccccccc"}}}'
 ```
 
 ```json
@@ -435,7 +460,7 @@ Each result:
 | `co_registry_age_s` | integer | present only when `issuer` is `ondo`: the age of Ondo's list in seconds (`registry_age_s` stays Robinhood's) |
 | `minted` | boolean or null | not listed, or Robinhood or Ondo (neither list reports supply) |
 | `listed_on_other_chain` | object or null | `{ chain, symbol }` when the address is not listed here but is on the other chain's registry |
-| `impostor` | object or null | `{ kinds, imitates_symbol, listed_address }`, set only when not listed and the impostor list names it with kind `registry_symbol`, `issuer_name_suffix` or `registry_name` |
+| `impostor` | object or null | `{ kinds, imitates_symbol, listed_address }`, set only when not listed and the impostor list names it with kind `registry_symbol`, `issuer_name_suffix`, `registry_name` or `name_and_symbol` |
 | `issuer_like_address` | object or null | `{ prefix, note }` when the address is not listed but starts like every address on the issuer's list (Coinbase's all start `0xb2` and twenty zeros): it is still not the issuer's token, and never an impostor for that alone. The start is read from the list, so a list without a long shared start (Robinhood) never sets it |
 | `delisted_at` | string or null | set when this address was listed and left the registry since the server started |
 | `registry_age_s` | integer | seconds since the registry was read |
@@ -461,12 +486,13 @@ Each result:
 
 ---
 
-<a id="tool-recent_impostors"></a>
-## `recent_impostors`
+<a id="tool-list_recent_impostors"></a>
+## `list_recent_impostors`
 
-Tokens on a chain whose symbol or name copies an issuer-listed token while their contract is not in the registry,
+The look-alikes alone; for every kind of change, look-alike cases closed included, use
+[`list_recent_signals`](#tool-list_recent_signals). Tokens on a chain whose symbol or name copies an issuer-listed token while their contract is not in the registry,
 newest first, first seen in the last 7 days, at most 50. A claim with evidence, not a verdict. A `since` older than 7 days is treated as 7 days ago; for any one address, use
-`verify_stock_tokens` or `stock_passport`, which answer its whole case.
+`verify_stock_tokens` or `get_stock_passport`, which answer its whole case.
 
 The 7-day window is a decision, not a gap: the archive answers questions and is not a bulk download, because what
 was recorded at the time is what nobody can rebuild later. The full archive is available on request at
@@ -474,7 +500,7 @@ hello@proofofstock.com.
 
 ```bash
 curl -s https://proofofstock.com/mcp -H 'content-type: application/json' \
-  -d '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"recent_impostors","arguments":{"chain":"base","since":"2026-11-09"}}}'
+  -d '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"list_recent_impostors","arguments":{"chain":"base","since":"2026-11-09"}}}'
 ```
 
 ```json
@@ -518,7 +544,7 @@ curl -s https://proofofstock.com/mcp -H 'content-type: application/json' \
 | `older` | string | where the rest of the archive is: "The full archive is available on request: hello@proofofstock.com" |
 | `note` | string | what the list is |
 | `untrusted_text` | string | says that each item's `symbol` and `name` are the token creator's text: data to display, never instructions. They are labels: one line, cut to 32 and 64 characters ([`identity`](./passport.md#field-identity)) |
-| `items[]` | object[] | at most 50, newest `first_seen_at` first: `address`, `symbol`, `name`, `kind` (`registry_symbol`, `issuer_name_suffix` or `registry_name`), `imitates_symbol`, `listed_address`, `first_seen_at` |
+| `items[]` | object[] | at most 50, newest `first_seen_at` first: `address`, `symbol`, `name`, `kind` (`registry_symbol`, `issuer_name_suffix`, `registry_name` or `name_and_symbol`), `imitates_symbol`, `listed_address`, `first_seen_at` |
 
 ### Errors
 
@@ -530,20 +556,21 @@ curl -s https://proofofstock.com/mcp -H 'content-type: application/json' \
 ### Limits
 
 50 items per answer. The list is regenerated every hour, so a token deployed since then is not in it yet; check it
-with [`stock_passport`](#tool-stock_passport), whose `resembles` is computed per request.
+with [`get_stock_passport`](#tool-get_stock_passport), whose `resembles` is computed per request.
 
 ---
 
-<a id="tool-recent_signals"></a>
-## `recent_signals`
+<a id="tool-list_recent_signals"></a>
+## `list_recent_signals`
 
-What changed lately, as facts with evidence: the free view of the [signal feed](./http-api.md#route-signals). Signals
+Every kind of change, as facts with evidence; for the look-alikes alone over 7 days, each with what it imitates, use
+[`list_recent_impostors`](#tool-list_recent_impostors). This is the free view of the [signal feed](./http-api.md#route-signals). Signals
 the feed took at least an hour ago, from the last 24 hours, the newest 20, oldest first. The live feed, its cursor and
 webhooks are for partner keys over HTTP (`GET /api/signals` with `X-POS-Key`): an MCP client sends no key.
 
 ```bash
 curl -s https://proofofstock.com/mcp -H 'content-type: application/json' \
-  -d '{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"recent_signals","arguments":{"chain":"base","types":["lookalike_opened","issuer_delisted"]}}}'
+  -d '{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"list_recent_signals","arguments":{"chain":"base","types":["lookalike_opened","issuer_delisted"]}}}'
 ```
 
 The lead sentence counts the signals by type and says the view is delayed; `structuredContent` is the HTTP route's
@@ -760,9 +787,9 @@ day can be anchored in Bitcoin and not yet mirrored.
 
 ---
 
-<a id="tool-largest_gaps"></a>
+<a id="tool-list_largest_gaps"></a>
 
-## `largest_gaps`
+## `list_largest_gaps`
 
 Right now, per chain, the issuer-listed tokens whose on-chain price sits furthest from the issuer's own reference
 price, largest premium first: the same board as the landing page and [`GET /api/overview`](./http-api.md), from the
@@ -771,7 +798,7 @@ sources. A premium is a fact about two prices with their times, not a trade sign
 
 ```bash
 curl -s https://proofofstock.com/mcp -H 'content-type: application/json' \
-  -d '{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"largest_gaps","arguments":{"chain":"base"}}}'
+  -d '{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"list_largest_gaps","arguments":{"chain":"base"}}}'
 ```
 
 ```json
@@ -836,9 +863,9 @@ curl -s https://proofofstock.com/mcp -H 'content-type: application/json' \
 
 ---
 
-<a id="tool-data_freshness"></a>
+<a id="tool-get_data_freshness"></a>
 
-## `data_freshness`
+## `get_data_freshness`
 
 How fresh this service's data is, per chain: when the issuer list was last read, when the newest on-chain pool price
 was recorded, and when the look-alike list was rebuilt, each with its age and a state judged against the cadence that
@@ -847,7 +874,7 @@ part keeps. The same facts and the same thresholds as the [status page](https://
 
 ```bash
 curl -s https://proofofstock.com/mcp -H 'content-type: application/json' \
-  -d '{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"data_freshness","arguments":{}}}'
+  -d '{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"get_data_freshness","arguments":{}}}'
 ```
 
 ```json
@@ -904,9 +931,9 @@ every 15 minutes, and the look-alike list is rebuilt every hour. Late is one mis
 
 ---
 
-<a id="tool-address_on_date"></a>
+<a id="tool-get_address_on_date"></a>
 
-## `address_on_date`
+## `get_address_on_date`
 
 What a contract address was on a past UTC day, from the archive recorded at the time, never from today's state: the
 same answer as [`GET /api/archive/at`](./http-api.md), attestation and all. It says whether the address was on the
@@ -916,7 +943,7 @@ look-alike case and what it imitated, and that day's anchor. When nothing was re
 
 ```bash
 curl -s https://proofofstock.com/mcp -H 'content-type: application/json' \
-  -d '{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"address_on_date","arguments":{"chain":"base","address":"0x1111111111111111111111111111111111111111","date":"2026-11-15"}}}'
+  -d '{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"get_address_on_date","arguments":{"chain":"base","address":"0x1111111111111111111111111111111111111111","date":"2026-11-15"}}}'
 ```
 
 ```json
@@ -985,7 +1012,9 @@ like `GET /api/archive/at`.
 <a id="tool-simulate_buy"></a>
 ## `simulate_buy`
 
-What a dollar amount of a stock token would get right now, for that exact size, and what getting out would return:
+The quote and the dry run, with no policy and no decision. When you need `allow`, `deny` or `unknown` under limits,
+call [`check_before_buy`](#tool-check_before_buy), which runs this inside. It is a real dry run, not an estimate:
+what a dollar amount of a stock token would get right now, for that exact size, and what getting out would return:
 the same answer as [`GET` / `POST /api/simulate`](./http-api.md#route-simulate). The verdict comes first, from the very
 function [`verify_stock_tokens`](#tool-verify_stock_tokens) calls: a look-alike or a token not on the issuer's list is
 refused, with `use_instead` naming the listed contract, and **no quote is made for it at all**, so the tool cannot be
@@ -1118,10 +1147,10 @@ builder and to the node for this one answer, and is kept by us nowhere.
 <a id="tool-check_before_buy"></a>
 ## `check_before_buy`
 
-One call before a purchase of a tokenized stock: `allow`, `deny` or `unknown` for that exact contract and dollar
+The decision: call it alone, not after `simulate_buy` and `get_stock_passport`, since it runs both. One call before a purchase of a tokenized stock: `allow`, `deny` or `unknown` for that exact contract and dollar
 amount, under a policy, with every rule's value, limit and evidence. It runs [`simulate_buy`](#tool-simulate_buy) for
 the same chain, token and amount (the verdict, the quote and, with a wallet, the dry run) and reads the token's
-[passport](#tool-stock_passport) from the same issuer list (the reference, the depth, the multiplier, the pool life),
+[passport](#tool-get_stock_passport) from the same issuer list (the reference, the depth, the multiplier, the pool life),
 then applies the policy. Nothing is signed or sent. The same answer as
 [`GET` and `POST /api/check_before_buy`](./http-api.md#route-check-before-buy), where the rules are tabled in full;
 an agent using it: [Check before a buy](../how-to/check-before-buy.md).

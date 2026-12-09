@@ -4,7 +4,7 @@ A pre-trade check for agents that buy tokenized stocks on **Base** (Coinbase's t
 (Robinhood's). Before a swap, the guard asks one question: is this exact contract on the issuer's own registry? The
 answer comes from [proofofstock.com](https://proofofstock.com).
 
-- **Never trades.** The guard reads one public endpoint and returns a decision.
+- **Never trades.** The guard reads public endpoints (and, on Base, the chain) and returns a decision.
 - **Fails closed.** If the registry cannot be read, it does not allow the buy, unless you set `failOpen`.
 - **No evidence, no buy.** A listed answer must carry the issuer list it was decided against (`list_proof`), not stale
   and read within `maxRegistryAgeS` (900 s).
@@ -27,7 +27,28 @@ answer comes from [proofofstock.com](https://proofofstock.com).
   Chain): a listed answer whose `issuer` is anything else, or names none, is `unknown` and never bought, `failOpen`
   or not. In `beforeBuyMany` each result keeps its own `list_proof`; 0.4.0 put the batch's proof on every result, so an
   Ondo token in a batch read as Robinhood's in a browser, where the issuer's list is not read.
-- **Never throws on bad input.** `beforeBuy` answers `invalid_input` instead.
+- **The issuer's word over the site's, for the stock and for the look-alike (0.4.2).** The guard keeps the symbol the
+  issuer's own list gives each address. A listed answer whose symbol is not the issuer's is `unknown` and never bought,
+  `failOpen` or not, so a site that was broken into cannot sell one listed stock as another. This holds where the guard reads the issuer's list itself (`crossCheck`, on by default outside a browser). An issuer record with no ticker-shaped symbol is not bought either, and neither is a malformed answer (0.4.3). **What `failOpen: true` still allows:** an answer the guard could not check at all (proofofstock.com unreachable or answering 5xx, the issuer's list unreadable, or a `list_proof` missing, stale or too old) is bought on the site's word, its symbol included. That is what failing open means; leave it off when that word is not enough. A look-alike answer about
+  an address the issuer's own list has is `unknown`, not `impostor`. `use_instead` is only a well-formed address of the
+  issuer's form that is on the issuer's list as the guard read it, under the symbol of the stock imitated (and of the
+  stock asked for, when `claimedSymbol` is given); otherwise it is `null`. A reason repeats only a ticker-shaped symbol, a checked address and a reason code, never other text of the answer.
+- **On Base it reads the chain itself (0.5.0).** Before a listed token is allowed, the guard reads, from a Base node
+  (`rpcUrl`, default `https://mainnet.base.org`) at the latest block: the token's own `isPaused(feature)` for every
+  feature of B20's `PausableFeature` (TRANSFER 0, MINT 1, BURN 2, SEIZE 3), and Chainlink's Base L2 sequencer uptime
+  feed (`0xbcf85224fc0756b9fa45aa7892530b47e10b6433`).
+  - **A pause is `paused`, whatever `failOpen` says.** TRANSFER, MINT or BURN paused on chain is the issuer's own word
+    that the token cannot be bought or redeemed now. SEIZE alone does not refuse (it is the issuer's enforcement tool);
+    it is shown in `onchain.paused`.
+  - **A pause not read is not "not paused".** A call that reverts, answers anything but 0 or 1, or does not come back
+    is `unknown`, and `failOpen` decides it, like any other outage (when the sequencer is up).
+  - **No buy while the sequencer is not known to be up, whatever `failOpen` says.** Down, back up less than an hour
+    ago, a status not read or not complete, a latest block more than 120 s old (or more than 120 s ahead of your
+    clock), a node that is not Base (chain id `0x2105`), or a Base node that could not be read at all: `unknown` with
+    `allow: false` and the reason. That is no current price, not a check that could not be made.
+  - Every allowed decision on Base carries `onchain`: the block, its age, each pause, the sequencer's state. Set
+    `chainCheck: false` to skip the read (the decision is then the registry's alone). Robinhood Chain is not read.
+- **Never throws on bad input.** `beforeBuy` answers `invalid_input` instead, `null` included (0.4.2).
 - **"Not listed" is not "fake".** A token outside these two registries may be another issuer's genuine token. The guard
   refuses it because it cannot vouch for it, and says so in those words.
 
@@ -53,7 +74,8 @@ if (!d.allow) {
 | `impostor` | false | copies a listed symbol or the issuer's naming; `use_instead` is the listed contract when known |
 | `not_listed` | false | not on the registry, and no mimicry seen |
 | `wrong_stock` | false | issuer-listed, but a different stock from `claimedSymbol` |
-| `unknown` | `failOpen` | could not check: the service is down, the answer is malformed, it carries no `list_proof`, the list is stale or too old, or `crossCheck` could not confirm it |
+| `paused` | false | issuer-listed on Base, but the issuer has paused TRANSFER, MINT or BURN on chain; `failOpen` does not change it |
+| `unknown` | `failOpen` | could not check: the service is down, the answer carries no `list_proof`, the list is stale or too old, or `crossCheck` could not reach the issuer's list, or on Base a pause that could not be read. Never bought, `failOpen` or not (`allow: false`): a malformed answer, a contradiction from the chain or the issuer's own list, an issuer record with no ticker, and on Base a sequencer not known to be up (down, back less than an hour, unread, a stale block, a node that could not be read or is not Base) |
 | `invalid_input` | false | the chain or the address is not one the guard can check |
 
 ## Install
@@ -77,6 +99,37 @@ const ds = await guard.beforeBuyMany('base', [{ tokenAddress: '0x…', claimedSy
 // one decision per token, in order; asked 50 at a time (GET /verify?addresses=)
 ```
 
+## A spending policy (0.6.0)
+
+```js
+const guard = createGuard({
+  policy: { maxPerBuyUsd: 25, maxPerDayUsd: 100, allowTickers: ['NVDA', 'AAPL'], denyTickers: ['TSLA'], approveAboveUsd: 20 },
+  approve: async ({ symbol, usd }) => askTheUser(`Buy $${usd} of ${symbol}?`), // true only once a human said yes
+})
+const d = await guard.beforeBuy({ chain: 'base', tokenAddress: '0x…', claimedSymbol: 'NVDA', usd: 30 })
+// d.decision === 'policy', d.policy_rule === 'max_per_buy'
+guard.recordBuy({ usd: 15 }) // once a buy went through: counted for 24 hours (or pass spentLast24hUsd from your own record)
+```
+
+With a policy, every `beforeBuy` needs `usd`, and a buy outside the policy is refused with `decision: 'policy'` and a
+named `policy_rule`: `no_amount`, `max_per_buy`, `max_per_day` (a rolling 24 hours), `ticker_denied`,
+`ticker_not_allowed` (held to the stock you claimed before the registry is asked, and to the stock the registry names
+after), or `needs_approval`. A policy with a key the guard does not know (`maxPerDayUSD`) throws when the guard is made:
+a typo never switches a limit off.
+
+- **A buy above `approveAboveUsd`** is asked of your `approve` function, after the registry allowed it, and goes
+  through only if it returns `true`. Without `approve` it is refused. There is no per-call flag that approves: an agent
+  that could pass one could approve itself. Wire `approve` to a channel the agent does not control (a wallet
+  signature, a button the user presses).
+- **It is a local layer, never the cap.** The guard holds no funds and cannot stop a swap it is not asked about. The
+  most an agent can spend is what its wallet or an on-chain limit lets it (a spend permission, an allowance); the policy
+  only refuses buys inside that. Whoever can change your code or its configuration can change the policy.
+- **The day is kept in memory, in one process.** `recordBuy` counts into this guard only: a restart forgets it, and two
+  processes (or two guards) each have a day of their own. Keep the record yourself and pass `spentLast24hUsd` to
+  `beforeBuy` (and `beforeBuyMany`) whenever more than one process buys, or one may restart.
+- `beforeBuyMany` holds the day to the whole list, in order. `normalizePolicy`, `tighterPolicy` (the stricter of two:
+  a second policy only ever tightens), `policyCheck` and `needsApproval` are exported for your own code.
+
 ## Options
 
 | Option | Default | |
@@ -86,6 +139,10 @@ const ds = await guard.beforeBuyMany('base', [{ tokenAddress: '0x…', claimedSy
 | `failOpen` | `false` | allow the buy when it cannot check |
 | `maxRegistryAgeS` | `900` | a listed answer from a list read longer ago is `unknown` |
 | `crossCheck` | `true` (`false` in a browser) | also read the issuer's own list, once a minute at most, and require the address on it |
+| `policy` | none | a spending policy (above); every `beforeBuy` then needs `usd` |
+| `approve` | none | with a policy's `approveAboveUsd`: `async (buy) => true` only once a human said yes |
+| `chainCheck` | `true` | on Base, read the token's pause and the sequencer from the chain before allowing a buy |
+| `rpcUrl` | `https://mainnet.base.org` | the Base node the chain is read from (it answers CORS and batches) |
 
 ## Verify it yourself
 
@@ -140,19 +197,23 @@ dry run: nothing is traded.
 
 ```bash
 node examples/agent-buy.mjs                                    # "buy $20 of SNDK on Base", handed a look-alike
-node examples/agent-buy.mjs "buy $20 of NVDA on Base" --from 0xYourWallet
+node examples/agent-buy.mjs 'buy $20 of NVDA on Base' --from 0xYourWallet
 ```
 
 The user asks for $20 of SNDK and the agent is handed a look-alike. The guard refuses it and names the issuer's
 contract; the agent checks that one, reads its passport (minted, not paused, the issuer's reference price), and asks
 Proof of Stock's [`simulate_buy`](https://proofofstock.com/docs/reference/http-api.md#route-simulate) what $20 gets
 right now: a live quote for that exact size, from Aerodrome's own pools or KyberSwap, whichever is fit for it. It
-refuses the answer unless it is for the very contract it checked and sits within 3% of the reference. It then prints
+refuses the answer unless it is for the very contract it checked and sits within 3% of the reference. It then reads
+the issuer's own price (Coinbase's `nav_price`) from the issuer's list itself, not from Proof of Stock, and refuses a
+reference or a quote more than 3% from it: a compromised service cannot move the price a swap is built on. A swap is
+built only against that price; an issuer that publishes none stops a buy with `--from` (exit 1), and one that cannot be
+read stops it (exit 3). It then prints
 an Aerodrome link with that contract already filled in, so a person can make the same swap in the browser without
 searching by name. With `--from` the wallet goes to `simulate_buy` in a POST body for a dry run of the swap it
 constructs. Only a success for that very wallet, with no revert, counts: a revert stops the buy, and anything else ends
 it as `unverified` (exit 4), with its reason, and nothing built. After a success the agent asks KyberSwap for a fresh
-route, holds it to the quote's minimum and to the reference again, and builds the swap for that wallet, to KyberSwap's
+route, holds it to the quote's minimum, the reference and the issuer's own price again, and builds the swap for that wallet, to KyberSwap's
 router only. It never signs and never sends: the transaction is printed for the user's own
 wallet to review. Anything it cannot read stops the buy (exit 3). Tests with every answer faked:
 `node examples/agent-buy.test.mjs`.

@@ -1,7 +1,7 @@
 # The passport answer
 
 The passport is the answer to "what can be said, with its time and source, about this one token?". It is the body of
-[`GET /api/passport`](./http-api.md#route-passport) and of the MCP tool [`stock_passport`](./tools.md#tool-stock_passport).
+[`GET /api/passport`](./http-api.md#route-passport) and of the MCP tool [`get_stock_passport`](./tools.md#tool-get_stock_passport).
 Machine-readable form: [`passport.schema.json`](./passport.schema.json) (draft-07), checked against real answers by
 `node docs/reference/passport-schema.test.mjs`.
 
@@ -419,7 +419,7 @@ The state, in this order:
    gave different answers, or blocks that do not match), `single_source` (only one RPC answered), or `stale` (the
    reading is older than 900 s by its block's time). None of them is ever `open`, and nothing in them is acted on.
 2. `paused`: `isPaused(TRANSFER)` on the token is true. Before any other state.
-3. `unknown` with `undecodable` (the pause or a bound id did not decode) or `policy_missing` (a bound policy id does
+3. `unknown` with `undecodable` (the pause of any feature, or a bound id, did not decode) or `policy_missing` (a bound policy id does
    not exist in the registry: the registry answers an unknown id as an empty set, so an unknown blocklist would say
    "allowed" for everyone; `policyExists` is read first, and such an id is never `open`).
 4. `restricted` with `ordinary_wallet_refused`: a fixed address nobody controls (`ORDINARY_WALLET`, the last 20 bytes of
@@ -438,6 +438,59 @@ whatever the registry says it is. Id `0` is the built-in "always allow" and need
 `pause` says the pause twice, labelled by source: `chain` (`isPaused(TRANSFER)`, null when the reading is not current)
 and `issuer_list` (the issuer's `paused_features`, true when it lists any), with `issuer_list_features` as given and
 `agree`. When they disagree, both are said and the journal gets a line; the chain is what a swap meets.
+
+`pause.features` is every value of B20's `PausableFeature` as the chain says it, `isPaused(feature)` read for each in
+the same cycle and agreed by both RPCs: `TRANSFER` (0), `MINT` (1), `BURN` (2), `SEIZE` (3), in the enum order of
+docs.base.org (`isPaused` reverts above 3). Each is `true`, `false`, or `null` when the reading is not current or the
+call did not answer 0 or 1; `features_block` is the block they were read at. `pause.issuer_paused` is `true` when the
+issuer has paused `MINT` or `BURN` (it has stopped issuing or redeeming, as during a corporate action), `false` only
+when both read `false`, and `null` otherwise. The swap itself still goes through, so the state stays what the rules
+say, but `simulate_buy` refuses it (`issuer_paused`) and the note `issuer_paused` is added. `SEIZE` is the issuer's own
+enforcement tool: shown, and it refuses nothing. A feature that was not read leaves the state `unknown`
+(`undecodable`): a pause not read is never "not paused".
+
+<a id="field-oracles"></a>
+### `oracles`
+
+Base only, for an issuer-listed token when the site runs its B20 reader: Chainlink's feeds for the token's stock and
+Base's L2 sequencer uptime feed, read by the same reader in the same cycle, at the same agreed `safe` block, from both
+RPCs. Two answers that differ make the whole reading `unknown` (`rpc_disagree`) at once. The feeds are shown only: no
+verdict, check or note reads a feed's price.
+
+| Field | Type | Null means | |
+|---|---|---|---|
+| `current` | boolean | never null | the reading may be shown as current (agreed, and not older than 900 s by its block's time) |
+| `reason` | string or null | `current` is true | `not_read`, `read_failed`, `rpc_disagree`, `single_source`, `stale` |
+| `block`, `checked_at`, `age_s` | | not current | the block read at, its time, its age |
+| `sequencer` | object | never null | `state` (`up`, `grace`, `down`, `unknown`), `reason`, `status_since`, `grace_until`, `grace_s` (3600) |
+| `feeds` | array | | one entry per feed of the token's stock, empty when there is none |
+
+Each feed: `kind`, `kind_words`, `description` (the feed's own, e.g. `Coinbase NVDA`), `proxy`, `decimals`, `prices`
+(`token` or `unsettled`), `unit_basis`, `price_usd`, `updated_at`, `age_s`, `round_id`, `refused`, `vs_reference`,
+`used_by` (always empty). The kinds:
+
+- `nav`: Coinbase's own NAV price for the token, the price its `primaryTokenizedPrice` names. It prices **one token**,
+  the multiplier already in it (a token whose multiplier is 8 is priced at eight shares).
+- `ref_price`: Chainlink's reference price for the stock's token. Per token, by Chainlink's documentation.
+- `smoothed_24_7`: a price that runs around the clock, smoothed, off hours from other markets. Its unit against the
+  token's multiplier is not settled, so it is compared with nothing.
+
+A feed is priced only when its `description` and `decimals` are the ones we pinned and its round is complete
+(`updatedAt` set, `answeredInRound` at least `roundId`, a positive answer); otherwise `price_usd` is null and `refused`
+says why (`not_current`, `call_failed`, `description_mismatch`, `decimals_mismatch`, `undecodable`, `no_answer`,
+`round_incomplete`). A feed whose own round is older than its kind allows (four days for `nav` and `ref_price`, which
+stand still over a weekend; a day and an hour for `smoothed_24_7`) or is dated ahead of our clock is `feed_stale`: no
+`price_usd` and no comparison, its `updated_at` and `age_s` still shown. `vs_reference` compares a `nav` feed with a `nav_total_return` reference only, both per token,
+as they are: `multiplier_applied` is always `false`, because nothing here is a price per share. Every other pair is
+`compared: false` with `not_compared` saying why.
+
+`sequencer.state` is `up` only from a current reading whose status has been up for an hour (`grace_s`); `grace` within
+that hour after it came back, `down` while it is down, and `unknown` when it was not read, the reading is not current,
+or its status would start in the future. Anything but `up` adds the note `sequencer_not_up`, and on Base `simulate_buy`
+and `check_before_buy` compare no price meanwhile.
+
+The reader reads the `safe` head, so a sequencer that has just stopped may still read `up` until the reading goes
+stale (900 s). The guard reads the latest head itself and refuses a head more than 120 s old.
 
 <a id="field-pools"></a>
 ### `pools`
@@ -516,7 +569,7 @@ The server thins the 72 hours it holds evenly to at most 400 points, always keep
 keeps only the points inside the window set by `hours` (at most 24). With `hours=24` you get the last 24 hours of that thinned
 series. Not in the registry: `[]`.
 
-The MCP tool `stock_passport` leaves `series_points` out unless the call sets `include_series: true`. `series` is
+The MCP tool `get_stock_passport` leaves `series_points` out unless the call sets `include_series: true`. `series` is
 always there.
 
 <a id="field-notes"></a>
@@ -545,6 +598,8 @@ Every gap in the answer is a code here. Codes appear in the order below, each at
 | `multiplier_change_pending` | `multiplier_pending` is not null and differs from `multiplier` |
 | `transfers_restricted` | Base: `latest.transfers.state` is `restricted` |
 | `transfers_paused` | Base: `latest.transfers.state` is `paused` |
+| `issuer_paused` | Base: `transfers.pause.issuer_paused` is `true` (the issuer has paused MINT or BURN on chain), from a current reading |
+| `sequencer_not_up` | Base: `oracles.sequencer.state` is not `up` (down, within its grace hour, or not read) |
 | `pool_inactive` | the deepest pool (`latest.dex_pool`) has had the same price at every reading for at least an hour, and its 24 h volume is under $1,000 or unknown. Such a pool is not trading: its premium is real chain state, but it moves only with the issuer's reference, so it says little about a market. The premium is kept. No `premium_above` signal is given for a rise where the pool's price stood still at both readings |
 
 At most one of `no_reference`, `reference_held_market_open` and `reference_held_market_closed` appears.
@@ -568,6 +623,7 @@ Kinds, strongest first; the strongest that fires is returned:
 | `registry_symbol` | the symbol equals, case-sensitively, a listed symbol that is not just the bare ticker (Coinbase's `NVDAc`, not Robinhood's `NVDA`) |
 | `issuer_name_suffix` | the name ends in "… Robinhood Token" and the registry is Robinhood's |
 | `registry_name` | the whole name is a listed company's name, case, punctuation and corporate ending aside (`NVIDIA`, `McDonald's`); a one-word name only when the symbol backs it (`McDonald's` with `MCD`, not with `Mc`) |
+| `name_and_symbol` | both the name and the symbol are the listed stock's ticker or company name (`NVDA` named `NVDA`); the name three characters or more, and a name that is only the ticker counts only for a distinctive ticker (four characters or more, not an ordinary word: `Coin`/`COIN` does not count) |
 | `ticker` | the symbol equals a listed ticker ignoring case. Weak: many memecoins borrow a ticker |
 
 `null` when: the token is listed; the server knows no symbol or name for the address; or the name matches none of the
@@ -582,7 +638,7 @@ kinds.
 | `same_deployer_impostors` | integer or null | the deployer is not known yet | `3`: three other listed impostors come from the same deployer |
 
 Non-null only when the token is not listed and its address is on the chain's impostor list (`impostors.json`, written
-every hour). That list holds only the strong kinds, `registry_symbol`, `issuer_name_suffix` and `registry_name`. So a token can have
+every hour). That list holds only the strong kinds, `registry_symbol`, `issuer_name_suffix`, `registry_name` and `name_and_symbol`. So a token can have
 a `resembles` of kind `ticker` and `impostor_listing: null`, and a token first seen after the last list run has
 `impostor_listing: null` while `resembles` already names it.
 

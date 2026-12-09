@@ -69,6 +69,7 @@ export const jsonLdScript = (o) => '<script type="application/ld+json">' + JSON.
  * @param {string} p.description
  * @param {string} p.url         the canonical link of what is shown
  * @param {string} [p.image]     absolute URL of the 1200×630 preview image (OG_IMAGE); without one the card is a summary
+ * @param {string} [p.imageAlt]  what that image shows, when it is not the site's own (OG_IMAGE.alt)
  * @param {string} [p.robots]    e.g. 'noindex'
  * @param {string} [p.type]      og:type: 'website' or 'article'
  * @param {object} [p.jsonLd]
@@ -76,8 +77,8 @@ export const jsonLdScript = (o) => '<script type="application/ld+json">' + JSON.
  * @param {string} [p.manifest]  absolute URL of the app manifest (apps/stocks-web/manifest.webmanifest): every page can be installed
  * @param {string} [p.touchIcon] absolute URL of the opaque 180×180 home-screen icon; without it the touch icon is `logo`
  */
-export function headTags ({ title, description, url, image, robots, type = 'website', jsonLd, logo, manifest, touchIcon }) {
-  const t = escapeHtml(title), d = escapeHtml(description), u = escapeHtml(url), alt = escapeHtml(OG_IMAGE.alt)
+export function headTags ({ title, description, url, image, imageAlt, robots, type = 'website', jsonLd, logo, manifest, touchIcon }) {
+  const t = escapeHtml(title), d = escapeHtml(description), u = escapeHtml(url), alt = escapeHtml(imageAlt || OG_IMAGE.alt)
   return [
     `<link rel="canonical" href="${u}">`,
     robots ? `<meta name="robots" content="${escapeHtml(robots)}">` : null,

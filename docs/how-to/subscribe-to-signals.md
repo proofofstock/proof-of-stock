@@ -23,7 +23,7 @@ Filter by `types` and `tokens` (a token also matches the look-alikes that copy i
 curl -s 'https://proofofstock.com/api/signals?types=lookalike_opened,issuer_delisted&tokens=0xb20000000000000000000078ee7ce2fe4908108c'
 ```
 
-The same view is the MCP tool [`recent_signals`](../reference/tools.md#tool-recent_signals).
+The same view is the MCP tool [`list_recent_signals`](../reference/tools.md#tool-list_recent_signals).
 
 ## 2. Pull it live
 

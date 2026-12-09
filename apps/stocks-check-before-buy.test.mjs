@@ -35,6 +35,8 @@ const sellBack = { result: 'ok', source: 'aerodrome', amountIn: '24900000', amou
 const selection = selectPrimary({ aerodrome: quote, sells: { aerodrome: sellBack }, amountIn: '25000000' })
 
 // The issuer's record as the list holds it now: Coinbase's NAV carries no halt field.
+// Base's sequencer up since long ago, as the site's simulate_buy says it on Base (without it, nothing is compared).
+const SEQ_UP = { state: 'up', reason: null, status_since: '2026-06-01T00:00:00.000Z', grace_until: null, grace_s: 3600, block: 1, source: 'sequencer feed' }
 const CURRENT = currentOf({ address: A, reference: { kind: 'nav_total_return', halted: null }, multiplier: 1, multiplier_pending: null })
 
 // A fake site: simulateOf answers from simulate.mjs's own assemble; every call is logged in order.
@@ -45,7 +47,7 @@ function site ({ simStatus = 200, simBody = null, busy = false, current = CURREN
     if (busy) return { status: 503, busy: true, body: { error: 'the quote source is busy; try again in a few seconds', retry_after_s: 2 }, headers: { 'retry-after': '2' } }
     if (simStatus !== 200) return { status: simStatus, body: simBody }
     const input = simParse(args).input
-    return { status: 200, body: simAssemble({ input, verify: listed, listProof: LP, passport, quote, sellBack, selection, stable: USDC, decimals: 8, transfers: { state: 'open', reason: null }, simulation: args.wallet ? { result: 'would_succeed', wallet: args.wallet } : null, now: NOW }) }
+    return { status: 200, body: simAssemble({ input, verify: listed, listProof: LP, passport, quote, sellBack, selection, stable: USDC, decimals: 8, transfers: { state: 'open', reason: null }, sequencer: SEQ_UP, simulation: args.wallet ? { result: 'would_succeed', wallet: args.wallet } : null, now: NOW }) }
   }
   // The site's passport comes with the issuer's record from the same read of the list (currentOf).
   const pass = async (c, a) => { calls.push(['passport', c, a]); return { status: 200, body: passport, ...(current ? { current } : {}) } }

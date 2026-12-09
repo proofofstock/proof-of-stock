@@ -1,0 +1,34 @@
+{
+  "_finding": "Post-deploy audit, 09.12: with the three price rules turned off, check_before_buy answered allow while Base's sequencer was down or in its grace hour. simulated_buy, which no policy turns off, is now held to the sequencer too.",
+  "target": "evm/core/stocks/check-before-buy.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/check-before-buy.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "simulated_buy is not held to the sequencer",
+      "find": "      ofSequencer(simulatedRule(sim, { wallet: input.wallet, requireDryRun: P.require_dry_run, chain: input.chain, now })),",
+      "replace": "      simulatedRule(sim, { wallet: input.wallet, requireDryRun: P.require_dry_run, chain: input.chain, now }),",
+      "expect": "FAIL the three price rules off, the sequencer down: never allow, unknown on simulated_buy (sequencer_not_up)"
+    },
+    {
+      "name": "only a down sequencer counts",
+      "find": "const ofSequencer = (x) => (seq && seq.state !== 'up' && x.ok === true ?",
+      "replace": "const ofSequencer = (x) => (seq && seq.state === 'down' && x.ok === true ?",
+      "expect": "FAIL the three price rules off, the sequencer grace: never allow, unknown on simulated_buy (sequencer_not_up)"
+    },
+    {
+      "name": "a missing sequencer on Base is up",
+      "find": ": input.chain === 'base' ? { state: 'unknown', reason: 'not_read' } : null",
+      "replace": ": null",
+      "expect": "FAIL ...and a Base answer with no sequencer at all: never allow"
+    },
+    {
+      "name": "a failed simulated_buy is softened",
+      "find": "const ofSequencer = (x) => (seq && seq.state !== 'up' && x.ok === true ?",
+      "replace": "const ofSequencer = (x) => (seq && seq.state !== 'up' && x.ok !== null ?",
+      "expect": "FAIL ...and a simulated_buy that failed (a dry run that would revert) still denies with the sequencer down: never softened to unknown"
+    }
+  ]
+}

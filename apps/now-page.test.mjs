@@ -44,7 +44,7 @@ console.log('the rows: issuer tokens, with their own numbers')
 {
   const rows = rowsOf(page)
   check('one row per priced issuer token, in the order overview() ranked them (largest gap first)', rows.map((r) => r.ticker).join() === 'AAAc,BBBc,CCCc', rows.map((r) => r.ticker).join())
-  check('the gap is the reading\'s premium, signed, to two decimals', /<td class="n nw-gap">\+3\.10%<\/td>/.test(rows[0].html) && /<td class="n nw-gap">-1\.20%<\/td>/.test(rows[1].html))
+  check('the gap is the reading\'s premium, signed, to two decimals', /<td class="n nw-gap" data-label="Chain vs issuer">\+3\.10%<\/td>/.test(rows[0].html) && /<td class="n nw-gap" data-label="Chain vs issuer">-1\.20%<\/td>/.test(rows[1].html))
   check('both prices are the reading\'s own', rows[0].html.includes('$100.00') && rows[0].html.includes('$101.50'))
   check('a depth that is not a number sorts as 0 and never reaches the page as written', rowsOf(nowPage({ chains: { base: { ...chains.base, rows: [row('Q', A1, 0.01, { liquidity_usd: '"><script>' })] } }, market: {}, now: NOW, assets: { css: 'a', docsCss: 'b' } }))[0]?.depth === '0')
   check('pool depth is the reading\'s liquidity', rows[0].html.includes('$2.5M') && rows[1].html.includes('$40K'))
@@ -65,10 +65,10 @@ console.log('look-alikes: a count, never their own text')
 {
   const counts = lookalikeCounts(impostors.base)
   check('look-alikes are counted per issuer address', counts.get(A1) === 2 && !counts.has(A2))
-  check('the count is shown on the token it imitates, and "none flagged" elsewhere', /2 look-alikes<\/a>/.test(rowsOf(page)[0].html) && /none flagged/.test(rowsOf(page)[1].html))
+  check('the count is shown on the token it imitates, and "none flagged" elsewhere', /title="2 look-alikes flagged; opens the passport" aria-label="2 look-alikes flagged">2<\/a>/.test(rowsOf(page)[0].html) && /title="No look-alikes flagged" aria-label="No look-alikes flagged">0<\/span>/.test(rowsOf(page)[1].html))
   check('no look-alike\'s own symbol, name or address reaches the page', !page.includes('GIVEAWAY') && !page.includes('evil') && !page.includes('AAAC') && !page.toLowerCase().includes(FAKE))
   const unloaded = nowPage({ chains, market: {}, impostors: { base: null }, now: NOW, assets: { css: 'a', docsCss: 'b' } })
-  check('a look-alike list that is not loaded is said so, never shown as none flagged', /list not loaded/.test(unloaded) && !/none flagged|look-alikes?</.test(rowsOf(unloaded).map((r) => r.html).join('')))
+  check('a look-alike list that is not loaded is said so, never shown as none flagged', rowsOf(unloaded).every((r) => /title="Look-alike list not loaded">n\/a<\/span>/.test(r.html) && !/look-alikes? flagged|>\d+<\/(a|span)><\/td>\s*$/i.test(r.html)))
   check('an item with no issuer address counts nowhere', lookalikeCounts([{ registry_address: null }, { registry_address: 'x' }, null]).size === 0)
 }
 
@@ -87,11 +87,44 @@ console.log('facts, not advice')
   check('the page needs nothing the CSP forbids: no inline script, style or handler', !/<script(?![^>]*src=)|<style|\sstyle=|\son[a-z]+=/.test(page))
 }
 
+console.log('the table fits its box (owner, 08.12)')
+{
+  const css = read('./stocks-web/docs.css')
+  const rows = rowsOf(page)
+  const heads = [...(page.match(/<thead>[\s\S]*?<\/thead>/) || [''])[0].matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>/g)].map((m) => m[1].replace(/<[^>]+>/g, ''))
+  check('six columns: token, gap, one price column, depth, open in, look-alikes', heads.length === 6 && /^On-chain price/.test(heads[2]) && heads[4] === 'Open in' && heads[5] === 'Look-alikes' && !heads.includes('Issuer price') && rows.every((r) => (r.html.match(/<td\b/g) || []).length === 6), heads.join(' | '))
+  check('the price cell holds the on-chain price, then when it was read, then the issuer price with its age', /<td class="n nw-px" data-label="On-chain price"><span class="nw-on">\$101\.50<\/span><span class="nw-sub">read <span class="nw-time" data-at="\d+">15 min ago<\/span><\/span><span class="nw-sub nw-ref">issuer \$100\.00 · held, 22 h ago<\/span><\/td>/.test(rows[0].html))
+  check('the exchange links stand one under another, each a block', /<td class="nw-open" data-label="Open in"><a class="nw-out"[^>]*>Uniswap<\/a><a class="nw-out"[^>]*>Aerodrome<\/a><\/td>/.test(rows[0].html) && /\.nw-out \{ display: block; width: max-content;/.test(css))
+  check('look-alikes are a count badge, its words in the title, never "N look-alikes" as text', /class="nw-tag nw-n warn"[^>]*>2<\/a>/.test(rows[0].html) && !/>\d+ look-alikes?</.test(page))
+  check('every value cell names its column for the phone card', rows.every((r) => ['Chain vs issuer', 'On-chain price', 'Pool depth', 'Open in', 'Look-alikes'].every((l) => r.html.includes(`data-label="${l}"`))))
+  // The widest a row can be, in the table's own type: 12.5 px monospace is 7.6 px a character at most, a cell pads
+  // 8 px a side (12 at the table's edges). At a 1024 px window the box is 1024 less the page's 16 px a side and its
+  // own 1 px border. Every cell's longest unbreakable line, summed, has to fit, with the largest numbers we print.
+  const CH = 7.6, SUB = 11 / 12.5
+  const worst = rowsOf(nowPage({ chains: { base: { ...chains.base, rows: [row('BRK.BCDEFGHI', A1, -9.9999, { dex_price_usd: 9876543.21, reference_price_usd: 9876543.21, reference_age_s: 99 * 86400, liquidity_usd: 999.9e6 })] } }, market: { session: 'closed' }, impostors: { base: Array.from({ length: 999 }, () => ({ registry_address: A1 })) }, now: NOW, assets: { css: 'a', docsCss: 'b' } }))[0].html
+  const cells = [...worst.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/g)].map((m) => m[1])
+  const lineWidth = (html) => Math.max(...html.split(/(?=<span class="nw-(?:sub|addr)[ "])|(?=<a class="nw-out")/).map((part) => part.replace(/<[^>]+>/g, '').length * CH * (/^<span class="nw-(sub|addr)/.test(part) ? SUB : 1) + (/nw-tag/.test(part) ? 20 : 0)))
+  const headWidth = (t) => Math.max(...t.split(' · ').map((x) => x.length)) * CH + 16
+  const widths = cells.map((c, i) => Math.max(lineWidth(c), headWidth(['Token', 'Chain vs issuer ↓', 'issuer price under it · Read', 'Pool depth', 'Open in', 'Look-alikes'][i])) + 16)
+  const total = widths.reduce((a, b) => a + b, 0) + 8
+  check('the widest row we can print fits a 1024 px window, so it fits 1280 too', cells.length === 6 && total <= 1024 - 32 - 2, Math.round(total) + ' px: ' + widths.map(Math.round).join(' + '))
+  // The sizes are steps of the shared type scale (style.css :root): the table takes the dense step, its small lines 2xs.
+  const scale = (read('./stocks-web/style.css').match(/:root \{[^}]*\}/) || [''])[0]
+  const step = (name) => { const v = scale.match(new RegExp(name + ': ([\\d.]+)rem;')); return v ? +v[1] * 16 : NaN }
+  check('the type the estimate assumes is the table\'s own: 12.5 px, 8 px cell padding, 11 px small lines, the wide page', css.includes('.nw-table { width: 100%; border-collapse: collapse; font: var(--fs-table-dense)/1.45 var(--mono); }') && step('--fs-table-dense') === 12.5 && css.includes('.nw-table td { padding: 8px 8px;') && css.includes('.nw-addr, .nw-sub { display: block; color: var(--faint); font-size: var(--fs-2xs); }') && step('--fs-2xs') === 11 && css.includes('.nw-main { max-width: var(--w-wide); margin: 0 auto; padding: 36px 16px 20px; }'))
+  const phone = (css.match(/@media \(max-width: 760px\) \{\n  \.nw-main[\s\S]*?\n\}/) || [''])[0]
+  check('under 760 px a row is a card: cells are blocks, each under its column name, no sideways scroll', /\.nw-now tbody tr \{ display: grid;/.test(phone) && /\.nw-now td\[data-label\]::before \{ content: attr\(data-label\);/.test(phone) && /white-space: normal;/.test(phone) && /\.nw-now th\.nw-nosort, \.nw-th-t \{ display: none; \}/.test(phone))
+  check('the card layout is this table\'s alone: the look-alike table on /token keeps its rows', /<table class="nw-table nw-now" data-sortable>/.test(page) && !/\n  \.nw-table (tbody|thead)/.test(phone) && !read('./stocks-token-page.mjs').includes('nw-now'))
+  check('numbers line up: tabular figures in every cell', css.includes('.nw-table td { padding: 8px 8px; font-variant-numeric: tabular-nums;'))
+  const js = read('./stocks-web/now.js')
+  check('a sort button inside a header line still marks its own column', /var th = btn\.closest\('th'\)/.test(js))
+}
+
 console.log('sorting, in the browser only')
 {
   const js = read('./stocks-web/now.js')
   check('now.js reorders the rows it was sent, by their data- attributes', /getAttribute\('data-' \+ key\)/.test(js) && /body\.appendChild\(r\)/.test(js))
-  check('now.js says each reading\'s age again against the reader\'s clock, from the row\'s own time', /td\.nw-time\[data-at\]/.test(js) && /Date\.now\(\) - at/.test(js) && /data-at="\d+"/.test(page))
+  check('now.js says each reading\'s age again against the reader\'s clock, from the row\'s own time', /querySelectorAll\('\.nw-time\[data-at\]'\)/.test(js) && /Date\.now\(\) - at/.test(js) && /data-at="\d+"/.test(page))
   check('now.js asks nothing of the network and stores nothing', !/fetch\(|XMLHttpRequest|localStorage|sessionStorage|document\.cookie|innerHTML/.test(js))
   // A CSS escape that lost its backslash drew a missing glyph and "93" beside the sorted column (07.12).
   const css = read('./stocks-web/docs.css')

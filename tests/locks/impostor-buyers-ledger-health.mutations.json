@@ -1,0 +1,16 @@
+{
+  "_finding": "Pre-merge audit of #444, 09.12: every pos unit but the collector (and the backup, which copies it encrypted) is run so that /var/lib/stp-impostor-buyers, with the buyers' addresses, does not exist for it.",
+  "target": "deployment/systemd/stp-health.service",
+  "runner": [
+    "node",
+    "deployment/layout.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "stp-health can see the buyers' private directory",
+      "find": "\nInaccessiblePaths=-/var/lib/stp-impostor-buyers\n",
+      "replace": "\n",
+      "expect": "FAIL ...nor any other unit but the backup"
+    }
+  ]
+}

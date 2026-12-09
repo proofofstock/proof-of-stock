@@ -1,0 +1,16 @@
+{
+  "_finding": "check_before_buy and simulate_buy overlap in a directory's eyes (08.12): check_before_buy runs simulate_buy and reads the passport, and its description must say so in its first sentence, or an agent calls all three, or picks the quote when it needed a decision.",
+  "target": "apps/stocks-check-before-buy.mjs",
+  "runner": [
+    "node",
+    "apps/mcp-site-tools.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "check_before_buy stops saying it runs simulate_buy and the passport inside",
+      "find": "; it runs simulate_buy and reads get_stock_passport inside, so call it alone, and use simulate_buy only for the quote and dry run without a decision.",
+      "replace": ".",
+      "expect": "FAIL check_before_buy says in its first sentence that it is the decision and runs simulate_buy and the passport inside"
+    }
+  ]
+}

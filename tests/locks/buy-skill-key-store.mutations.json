@@ -1,0 +1,34 @@
+{
+  "_finding": "The agent's key file sealed by Windows DPAPI (owner, 06.12): a plain key file is replaced only by a sealed one that opens to the same address; a sealed file is never sealed twice. After the outside review (06.12): the plain key is overwritten in place and flushed, a new key that does not open to its address is not kept.",
+  "target": "packages/buy-skill/buy-stock-token/scripts/agent-wallet.mjs",
+  "runner": [
+    "node",
+    "packages/buy-skill/buy-stock-token/scripts/spend.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a seal replaces the key unchecked",
+      "find": "  if (!opens(next)) { fs.rmSync(next, { force: true }); throw new Error('seal_check_failed') }\n",
+      "replace": "",
+      "expect": "FAIL a seal that does not open to the same address"
+    },
+    {
+      "name": "a sealed file is sealed again",
+      "find": "  if (SEALED.test(text)) throw new Error('already_sealed')\n",
+      "replace": "",
+      "expect": "FAIL ...and is not sealed twice"
+    },
+    {
+      "name": "a new key is written as text",
+      "find": "  try { text = seal ? seal(toHex(key)) : toHex(key) } finally { key.fill(0) }\n",
+      "replace": "  try { text = toHex(key) } finally { key.fill(0) }\n",
+      "expect": "FAIL a new key written sealed"
+    },
+    {
+      "name": "a new key that does not open is kept",
+      "find": "  if (again !== address) { fs.rmSync(file, { force: true }); throw new Error('seal_check_failed') }",
+      "replace": "  if (false) {}",
+      "expect": "FAIL a new key whose sealed file does not open to it"
+    }
+  ]
+}

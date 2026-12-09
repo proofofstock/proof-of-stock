@@ -51,9 +51,9 @@ import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL, ONDO_ADDRESSE
 import { MIN_POOL_LIQUIDITY_USD } from '../evm/core/stocks/peg.mjs'
 import { RECORDER_CADENCE_S } from '../evm/core/stocks/passport.mjs'
 
-// Where an on-chain price comes from: the passport and the largest_gaps tool say it in the same words.
+// Where an on-chain price comes from: the passport and the list_largest_gaps tool say it in the same words.
 const DEX_SOURCE = 'the pools on the chain itself, read at one block, with DexScreener token-pairs (completed from GeckoTerminal when DexScreener lists 30); where both see a pool, the price and liquidity read from the chain are used'
-// The board ranks no reading older than this, two recorder runs: /api/overview and largest_gaps pass the same number.
+// The board ranks no reading older than this, two recorder runs: /api/overview and list_largest_gaps pass the same number.
 export const OVERVIEW_STALE_S = 1800
 // Where every number in a passport comes from, per chain.
 const SOURCES = Object.freeze({
@@ -68,7 +68,8 @@ import { buildPassport, DEFAULT_WINDOW_H, PUBLIC_WINDOW_H } from '../evm/core/st
 import { usEquitySession } from '../evm/core/stocks/market-session.mjs'
 import { createWindowCache, readingsOf, seriesPoints } from '../evm/core/stocks/readings-window.mjs'
 import { metaFor, injectMeta, withHead, headOf, SITE_TAGLINE } from '../evm/core/stocks/page-meta.mjs'
-import { robotsTxt, securityTxt, sitemapXml, sitemapUrls, docUrl, homeJsonLd, docJsonLd, pageJsonLd } from './stocks-seo.mjs'
+import { robotsTxt, securityTxt, sitemapXml, sitemapUrls, docUrl, homeJsonLd, docJsonLd, pageJsonLd, tokenJsonLd } from './stocks-seo.mjs'
+import { uncheckedWords, tokenPage, notFoundPage, versionsOf, lookalikesOf, tokenFaq, dataTime, resolveTicker, tickerOf, titleOf, descriptionOf, shareName, TICKER_RE } from './stocks-token-page.mjs'
 import { createMcpHttp, SUPPORTED_VERSIONS, MAX_VERIFY_BATCH, toolsFor, freshnessOf, GAPS_LIMIT } from './stocks-mcp-http.mjs'
 import { siteBar } from './stocks-nav.mjs'
 import { installPlaceholders } from './mcp-install-links.mjs'
@@ -85,33 +86,45 @@ import { stampList, listProof, listBytes } from '../evm/core/stocks/list-proof.m
 import { createCoLists } from './stocks-co-issuers.mjs'
 import { canonicalRegistry, firstListedTimes } from '../evm/core/stocks/history.mjs'
 import { isIsoTime } from '../scripts/lib/mcp-args.mjs'
+import { canonicalTool } from '../scripts/lib/mcp-tool-aliases.mjs'
+import { createOldNameCounter } from './stocks-old-tool-names.mjs'
 import { statusPage, usageOf, appsSentenceHtml, withApps } from './stocks-status.mjs'
 import { archiveAt } from './stocks-archive.mjs'
 import { createSeriesStore, createSeriesBudget, parseSeriesQuery, seriesAnswer, SERIES_UNITS } from './stocks-series.mjs'
-import { statsPage, lastRuns, STATS_GATE } from './stocks-stats.mjs'
+import { statsPage, lastRuns, readBotUsage, STATS_GATE } from './stocks-stats.mjs'
+import { createAgentCount, agentsCounterHtml, withAgents } from './stocks-agent-count.mjs'
+import { productDays, weeksOf, productBlock, createPayers, ownWalletsOf } from './stocks-product.mjs'
+import { createAsn } from './stocks-asn.mjs'
 import { ANCHOR_FILE_RE, anchorDays, anchorFor } from '../scripts/stocks/anchor.mjs'
 import { makeReceipt, LIST_CHAIN_HEADER } from '../evm/core/stocks/receipt.mjs'
-import { dailySummaries } from '../scripts/stocks/analytics-report.mjs'
-import { createHistoryStore, historyPage, historyIndex, BULK_WINDOW_DAYS, BULK_MAX, FULL_ARCHIVE } from './stocks-history.mjs'
+import { dailySummaries, isCheckerName } from '../scripts/stocks/analytics-report.mjs'
+import { createHistoryStore, historyPage, historyIndex, BULK_WINDOW_DAYS, BULK_MAX, FULL_ARCHIVE, CLAIM, CASES_FREE_DAYS, freeFloor } from './stocks-history.mjs'
 import { createPoolStore } from './stocks-pools.mjs'
 import { POOL_EVENTS } from '../evm/core/stocks/pool-life.mjs'
-import { createAnalytics, parseHit } from './stocks-analytics.mjs'
-import { findAcross, sameStockElsewhere, overview, matrix, isinsOfTicker, MATRIX_VENUES } from '../evm/core/stocks/cross-chain.mjs'
+import { createAnalytics, parseHit, verdictsOf } from './stocks-analytics.mjs'
+import { createServerTimings, routeGroup, serverPanel } from './stocks-server-timings.mjs'
+import { createPageCache } from './bounded-page-cache.mjs'
+import { findAcross, sameStockElsewhere, overview, matrix, isinsOfTicker, didYouMean, MATRIX_VENUES } from '../evm/core/stocks/cross-chain.mjs'
 import { symbolLabel, nameLabel, UNTRUSTED_TEXT_NOTE } from '../evm/core/stocks/untrusted-text.mjs'
 import { createExamCache, EXAM_CHIP_HTML } from './stocks-exam.mjs'
 import { boardOf, withBoard, BOARD_LIMIT } from './stocks-board.mjs'
-import { createPassSales, rpcCaller } from './pass-sales.mjs'
+import { createPassSales, rpcCaller, OUR_PAYERS } from './pass-sales.mjs'
 import { passBazaar, seriesBazaar, openApiOf } from './x402-discovery.mjs'
 import { createAgentTest, readJsonBody } from './stocks-agent-test.mjs'
 import { createSimulator } from './stocks-simulate.mjs'
 import { createExample, withExample, cardPage, EXAMPLE, EXAMPLE_CLIENT } from './stocks-dry-run.mjs'
 import { createChecker, createCheckRoute, CHECK_PATH, unitsOf as checkUnits } from './stocks-check-before-buy.mjs'
+import { createFaultLog, watched } from './route-faults.mjs'
 import { parseInput as parseCheck, currentOf } from '../evm/core/stocks/check-before-buy.mjs'
 import { createB20Reader } from './b20-reader.mjs'
 import { transfersOf } from '../evm/core/stocks/b20.mjs'
+import { sequencerOf } from '../evm/core/stocks/chainlink.mjs'
 import { parseInput as parseSimulate, unitsOf as simulateUnits, SIMULATE_UNITS, SIMULATE_WALLET_UNITS, WALLET_IN_URL } from '../evm/core/stocks/simulate.mjs'
 import { resultPage, resultBadge, explainerPage } from './stocks-agent-test-page.mjs'
 import { createSignals } from './stocks-signals.mjs'
+import { impostorsPage, reportRows, reportSummary, reportMeta, reportHref, CHAIN_LABEL } from './stocks-impostors-page.mjs'
+import { caseCard, reportCard } from './stocks-impostor-card.mjs'
+import { BUYERS_FILE, buyerStatsOf, boughtOf, boughtTotals } from './stocks-impostor-buyers.mjs'
 
 // The paid-pass module is a host file, never a tracked one (owner, 15.11): this repository is exported to a public
 // one, and the money path is not for export. A checkout without the file is the free service exactly; the import is
@@ -169,6 +182,8 @@ const STATIC = Object.freeze({
   '/demo.js': ['demo.js', 'text/javascript; charset=utf-8'],
   '/demo.css': ['demo.css', 'text/css; charset=utf-8'],
   '/agent-test.css': ['agent-test.css', 'text/css; charset=utf-8'],
+  '/impostors.css': ['impostors.css', 'text/css; charset=utf-8'],
+  '/impostors.js': ['impostors.js', 'text/javascript; charset=utf-8'],
   // /demo runs the guard package's own examples in the browser (apps/stocks-demo-page.mjs): the files, as published.
   '/guard/index.mjs': ['../../packages/proofofstock-guard/index.mjs', 'text/javascript; charset=utf-8'],
   '/guard/examples/agent-buy.mjs': ['../../packages/proofofstock-guard/examples/agent-buy.mjs', 'text/javascript; charset=utf-8'],
@@ -231,7 +246,16 @@ export const SECURITY_HEADERS = Object.freeze({
  *  (the badges, the logo the MCP registries show, the icons). A browser applies CORP to an <img> or a no-cors fetch. */
 export const sharedResource = (type, extra) => extra['access-control-allow-origin'] === '*' || /^image\//.test(type)
 const REGISTRY_TTL_MS = 5 * 60e3
+export const NOT_FOUND_CACHED = 512 // /token 404s: how many distinct unknown words keep their suggestions
 export const PAGE_CACHE_MS = 30e3 // /status and /history: one build per this long
+// Impostor Report case pages kept built at most (post-deploy audit, 08.12): a case is one of the listed look-alikes in
+// one chain filter, order and length, so its keys are bounded by the list but too many to keep every one.
+export const CASE_PAGES_MAX = 256
+// ...and their bytes, all together (pre-merge audit, 08.12): stp-web runs under MemoryMax=384M, with the pictures cached too.
+export const CASE_PAGES_BYTES = 16 * 1024 * 1024
+// The Impostor Report's preview pictures (impostorCard): the most cases kept per list build, and fresh drawings a minute.
+export const CARD_CACHE_MAX = 300
+export const CARD_DRAWS_PER_MIN = 30
 // The free minute: units in any RATE_WINDOW_S seconds, per client key. The owner may raise it for a while without a
 // deploy: STP_FREE_PER_MINUTE (61 to 600) until STP_FREE_UNTIL (an ISO time). Past that time, or with either missing or
 // malformed, it is FREE_PER_MINUTE again, read at each request, so a raise ends on its own.
@@ -248,6 +272,7 @@ const ADDRESS = /^0x[0-9a-fA-F]{40}$/
 const MCP_MAX_BODY = 16 * 1024
 const BUCKETS_MAX = 20000
 export const BASE_PATH = '/stocks'
+const STARTED = Symbol('started') // when the server began on a request, on its response
 const STATUS_DESCRIPTION = 'Is Proof of Stock up to date? The issuer registries, the price readings and the impostor list on Base and Robinhood Chain, each with its age.'
 
 // The documentation the site serves (docs/), as markdown, plus /llms.txt and /llms-full.txt (llmstxt.org). Only these
@@ -270,12 +295,58 @@ export function loadDocs (dir = DOCS_DIR) {
   walk('')
   return out
 }
-/** The server's name in the official MCP registry, read from server.json so no page names an old one; and the search
- * that finds it with its earlier entries (the registry's search is a substring of the name only, so the word is ours). */
-export const MCP_REGISTRY_NAME = (() => { try { return JSON.parse(fs.readFileSync(new URL('../server.json', import.meta.url), 'utf8')).name } catch (_) { return null } })() || 'com.proofofstock/proof-of-stock'
+/**
+ * llms.txt's "Example questions": a question as a person asks it, and the exact URL or MCP call that answers it, with
+ * what the answer holds. No value is baked in: each answer is read live when the call is made.
+ */
+export const EXAMPLE_QUESTIONS = Object.freeze([
+  [`Which NVDA stock tokens are real, and what are their contracts?`, `GET {origin}/token/NVDA: one page per share with every issuer-listed version (symbol, issuer, chain, full contract, verdict, issuer price with its age, on-chain gap) and the known look-alikes; any ticker works, e.g. /token/TSLA`],
+  [`Is NVDAc on Base issued by Coinbase?`, `MCP find_stock_token {"query":"NVDAc","chain":"base"} for the issuer's contract, then verify_stock_tokens {"chain":"base","addresses":["0x…"]}: listed or not against Coinbase's own list, with the list's hash`],
+  [`Is this contract address the issuer's token?`, `GET {origin}/verify?chain=base&address=0x… or MCP verify_stock_tokens: listed, held (no verdict) or not listed, and a look-alike flag when it copies a listed token`],
+  [`Which tokenized Tesla is the issuer's on Robinhood Chain?`, `GET {origin}/token/TSLA or MCP find_stock_token {"query":"TSLA","chain":"robinhood"}: the issuers' records only, never another contract`],
+  [`How far is a stock token from the issuer's price right now?`, `MCP get_stock_passport {"chain":"base","address":"0x…"} or GET {origin}/api/passport?chain=base&address=0x…: the issuer's reference with its age, the deepest pool's price and the premium, by US market session`],
+  [`Are there fake copies of a stock token?`, `MCP list_recent_impostors {"chain":"base"} or GET {origin}/denylist.json: contracts whose symbol or name copies a listed token, with what each copies; /token/<TICKER> lists them per share`],
+  [`What would a $500 buy of this token get me, without signing anything?`, `MCP simulate_buy {"chain":"base","token":"0x…","usd":500}: a live quote and a dry run of the swap; check_before_buy adds ALLOW, DENY or UNKNOWN under your own limits`],
+  [`Does the same share trade at a different premium on Base and on Robinhood Chain?`, `MCP compare_venues {"symbol":"NVDA"} or GET {origin}/api/matrix: each venue's premium over its own issuer's reference, side by side; not a price difference and not advice`],
+])
+
+/** server.json as the official MCP registry has it, byte for byte: served at /server.json, so an agent can compare. */
+export const SERVER_JSON_TEXT = (() => { try { return fs.readFileSync(new URL('../server.json', import.meta.url), 'utf8') } catch (_) { return null } })()
+/** The server's name in the official MCP registry, read from server.json so no page names an old one. */
+export const MCP_REGISTRY_NAME = (() => { try { return JSON.parse(SERVER_JSON_TEXT).name } catch (_) { return null } })() || 'com.proofofstock/proof-of-stock'
+/** The registry's own address of our entry: one GET returns it, where a search (a substring of names) returns a list. */
+export const MCP_REGISTRY_ENTRY = `https://registry.modelcontextprotocol.io/v0.1/servers/${encodeURIComponent(MCP_REGISTRY_NAME)}/versions/latest`
+/** The search that finds it with its earlier entries (the registry's search is a substring of the name only). */
 export const MCP_REGISTRY_SEARCH = 'https://registry.modelcontextprotocol.io/v0.1/servers?search=proofofstock'
+/** Our connector page on Glama, which reads the registry. Glama keys it by the registry name; it moves to the com name
+ * once Glama lists that one (deployment/PUBLISHING.md section 2). */
+export const GLAMA_PAGE = 'https://glama.ai/mcp/connectors/xyz.proofofstock/proof-of-stock'
+/** /.well-known/mcp.json: where the MCP server is and what it offers, for an agent that looks there first. No MCP spec
+ * defines this path or shape (checked 08.12: SEP-2127 server cards live at <endpoint>/server-card and are still an
+ * experimental extension), so it says what it is and points to the formats that are defined: server.json as published
+ * to the official registry, and the registry's own entry. Every value comes from the same sources the site serves. */
+export function mcpDiscovery ({ origin, version, tools, openapi }) {
+  const sj = (() => { try { return JSON.parse(SERVER_JSON_TEXT) } catch (_) { return {} } })()
+  return {
+    about: 'Where the Proof of Stock MCP server is and what it offers. Our own file: no MCP specification defines this path; server_json is the registry format.',
+    name: MCP_REGISTRY_NAME,
+    title: sj.title || 'Proof of Stock',
+    description: sj.description || null,
+    version,
+    endpoint: { url: `${origin}/mcp`, transport: 'streamable-http', method: 'POST one JSON-RPC message', auth: 'none' },
+    tools: tools.map((t) => t.name),
+    tools_reference: `${origin}/docs/reference/tools.md`,
+    registry: { name: MCP_REGISTRY_NAME, entry: MCP_REGISTRY_ENTRY, search: MCP_REGISTRY_SEARCH, earlier_name: 'xyz.proofofstock/proof-of-stock (our older domain, still ours)' },
+    server_json: `${origin}/server.json`,
+    glama: GLAMA_PAGE,
+    llms_txt: `${origin}/llms.txt`,
+    openapi: openapi ? `${origin}/openapi.json` : null,
+    status: `${origin}/api/status`,
+    source: sj.repository?.url || null,
+  }
+}
 /** The llms.txt index: title, one line, then every page with its first sentence. `passLine` is added when paid passes are on. */
-export function llmsTxt (docs, origin, version, passLine = null) {
+export function llmsTxt (docs, origin, version, passLine = null, { openapi = false } = {}) {
   const order = ['README.md', 'tutorials/', 'how-to/', 'reference/', 'explanation/', 'legal.md', 'changelog.md']
   const rank = (k) => order.findIndex((o) => k === o || k.startsWith(o))
   const pages = [...docs.keys()].filter((k) => k.endsWith('.md') && k !== 'README.md').sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
@@ -284,11 +355,17 @@ export function llmsTxt (docs, origin, version, passLine = null) {
   const sections = {}
   for (const k of pages) (sections[k.split('/').length > 1 ? k.split('/')[0] : 'more'] ||= []).push(`- [${titleOf(docs.get(k))}](${origin}/docs/${k}): ${lineOf(docs.get(k))}`)
   const head = ['# Proof of Stock', '', `> ${SITE_TAGLINE} Tokenized stocks, the real-world assets (RWA) that trade on-chain: is a token the issuer's tokenized stock, and how far does the chain trade from the issuer's price? Base (Coinbase registry) and Robinhood Chain (Robinhood registry). Public read-only MCP server: ${origin}/mcp. Version ${version}.`, '',
+    'For AI agents and the people who run them: a public MCP server and a read-only HTTP API, with no key and no account.', '',
     'Contact: hello@proofofstock.com. Read-only: nothing here trades or signs for you. Not investment advice.', '']
   // Where an agent starts: the endpoints and the one-file copy of every page, before the page index.
   const start = [
     `- [MCP server](${origin}/mcp): Streamable HTTP, POST one JSON-RPC message, no key or account` + (docs.has('reference/tools.md') ? `; tools: ${origin}/docs/reference/tools.md` : '') + `. Its tools: ${toolsFor(24).map((x) => x.name).join(', ')}`,
-    `- [Official MCP registry](${MCP_REGISTRY_SEARCH}): listed as ${MCP_REGISTRY_NAME}; earlier entries carry xyz.proofofstock, our older domain, still ours`,
+    `- [Our entry in the official MCP registry](${MCP_REGISTRY_ENTRY}): ${MCP_REGISTRY_NAME}, one GET returns it; [the search](${MCP_REGISTRY_SEARCH}) also returns the earlier entries, named xyz.proofofstock, our older domain, still ours`,
+    `- [MCP discovery](${origin}/.well-known/mcp.json): the endpoint, transport, tools and registry entry as JSON; [server.json](${origin}/server.json) as published to the registry`,
+    openapi ? `- [OpenAPI](${origin}/openapi.json): the paid HTTP routes, each with its x402 price` : null,
+    `- [Live status](${origin}/api/status): JSON per chain, how old the issuer list, the price readings and the look-alike flags are, and any read that failed`,
+    passLine,
+    `- [Proofs](${origin}/anchors/): the daily anchors in Bitcoin; every other way to check us is under "How to check us" below`,
     docs.has('reference/http-api.md') ? `- [HTTP API](${origin}/docs/reference/http-api.md): read-only JSON routes, e.g. ${origin}/verify?chain=base&address=0x…` : null,
     docs.has('reference/passport.schema.json') ? `- [Passport JSON Schema](${origin}/docs/reference/passport.schema.json): the shape of one passport answer` : null,
     docs.has('how-to/check-before-listing.md') ? `- [Pre-trade guard for agents](${origin}/docs/how-to/check-before-listing.md): npm install @proofofstock/guard, beforeBuy() refuses a token the issuer did not list (fails closed, no dependencies)` : null,
@@ -296,14 +373,17 @@ export function llmsTxt (docs, origin, version, passLine = null) {
     docs.has('reference/passport.md') ? `- [Issuer transfer rules (B20)](${origin}/docs/reference/passport.md#field-transfers): on Base, each listed token's transfer rules as the chain holds them, open, restricted or paused, on the passport and in simulate_buy` : null,
     `- [Token list](${origin}/tokenlist.json): the issuer-listed tokens that trade in a pool, as a Uniswap token list to import; never an impostor`,
     `- [Look-alike list](${origin}/denylist.json): every look-alike flagged right now, on both chains, in one file, to warn before a swap; not a token list`,
+    `- [Impostor Report](${origin}/impostors): the same look-alikes for people, ranked and dated, each beside the issuer's real contract, with how many wallets bought it and for how many dollars (the same fields in /api/impostors: buyers, buys, usd_spent, first_buy_at, last_buy_at; never an address), and a picture for a link preview; one case: ${origin}/impostors?chain=base&token=0x…`,
     `- [Agent test](${origin}/agent-test): POST ${origin}/api/agent-test (no body needed) for six buying tasks graded against the issuers' own lists, with a result page and a badge; nothing is bought` + (docs.has('how-to/test-your-agent.md') ? `; how: ${origin}/docs/how-to/test-your-agent.md` : ''),
     `- [Demo Agent](${origin}/demo): an agent searches the market for a stock by name and Proof of Stock tells the original from the rest, live in the browser; nothing is signed`,
     docs.has('how-to/subscribe-to-signals.md') ? `- [Signal feed](${origin}/docs/how-to/subscribe-to-signals.md): GET ${origin}/api/signals, what changed as facts with evidence (listings, look-alikes, premium crossings, B20 rule changes); free an hour late, live and with signed webhooks for a partner key` : null,
-    passLine,
     `- [Every page in one file](${origin}/llms-full.txt)`,
     `- [Status](${origin}/status), [the week's cases](${origin}/history) and [the daily anchors](${origin}/anchors/)`,
   ].filter(Boolean)
   head.push('## Start here', '', ...start, '')
+  // The questions people and answer engines ask, each with the one call that answers it (AEO, 08.12). Generic on
+  // purpose: what each call returns, never a live value, so the file is true between releases.
+  head.push('## Example questions', '', ...EXAMPLE_QUESTIONS.map(([q, a]) => `- ${q} → ${a.replaceAll('{origin}', origin)}`), '')
   // An agent that reads only this file used to learn what we answer and nothing about why it can be believed. These
   // five are built, live and were invisible here (information audit, 13.11). Each one is a thing it can check itself.
   head.push('## How to check us', '',
@@ -318,7 +398,7 @@ export function llmsTxt (docs, origin, version, passLine = null) {
     '- Once a day a public exam asks this service about every token whose right answer comes from the issuers; the reports are committed to the `exam` branch of the public repository, with the hash of the question set.',
     '- An independent check runs on GitHub\'s runners, not on this host, and rehashes each issuer\'s list straight from the issuer. It asks to run every 30 minutes; GitHub\'s scheduler drops most of those, so in practice it lands a handful of times a day. Every run is public: github.com/proofofstock/proof-of-stock/actions.',
     '',
-    'Two things worth knowing before you read an answer: `recent_impostors` and `/api/history/cases` are a 7-day window, not the whole list (the answer carries `window_days` and `listed_total`), and the rate limit is 60 units in any 60 seconds, where a passport costs 3, a batch verify one per ten addresses, and `simulate_buy` (or `/api/simulate`) ' + SIMULATE_UNITS + ', or ' + SIMULATE_WALLET_UNITS + ' with a wallet: it reaches an aggregator and a node for a live quote and a dry run of one swap, signs nothing, and sends the wallet to them for that one answer only.',
+    'Two things worth knowing before you read an answer: `list_recent_impostors` and `/api/history/cases` are a 7-day window, not the whole list (the answer carries `window_days` and `listed_total`), and the rate limit is 60 units in any 60 seconds, where a passport costs 3, a batch verify one per ten addresses, and `simulate_buy` (or `/api/simulate`) ' + SIMULATE_UNITS + ', or ' + SIMULATE_WALLET_UNITS + ' with a wallet: it reaches an aggregator and a node for a live quote and a dry run of one swap, signs nothing, and sends the wallet to them for that one answer only.',
     '')
   const names = { tutorials: 'Tutorials', 'how-to': 'How-to guides', reference: 'Reference', explanation: 'Explanation', more: 'More' }
   return head.concat(...['tutorials', 'how-to', 'reference', 'explanation', 'more'].filter((s) => sections[s]).map((s) => [`## ${names[s]}`, '', ...sections[s], ''])).join('\n')
@@ -334,13 +414,15 @@ export { SIMULATE_UNITS, SIMULATE_WALLET_UNITS }
 export function batchUnits (raw) {
   try {
     const m = JSON.parse(raw)
-    if (m && m.method === 'tools/call' && m.params && m.params.name === 'stock_passport') return PASSPORT_UNITS
+    // An old tool name costs what its new one does: an alias is never the cheap way in (scripts/lib/mcp-tool-aliases.mjs).
+    const name = m && m.method === 'tools/call' && m.params ? canonicalTool(m.params.name) : undefined
+    if (name === 'get_stock_passport') return PASSPORT_UNITS
     // simulate_buy reaches an aggregator and a node: 10 units, 15 with a wallet (docs/simulate-buy-tz.md §5.4).
     // Arguments that do not parse cost 1, like any refused call: the extra units are charged only for a call that runs.
-    if (m && m.method === 'tools/call' && m.params && m.params.name === 'simulate_buy') return parseSimulate(m.params.arguments ?? {}).error ? 1 : simulateUnits(m.params.arguments)
+    if (name === 'simulate_buy') return parseSimulate(m.params.arguments ?? {}).error ? 1 : simulateUnits(m.params.arguments)
     // check_before_buy is simulate_buy's work and the passport's read: the same units (apps/stocks-check-before-buy.mjs).
-    if (m && m.method === 'tools/call' && m.params && m.params.name === 'check_before_buy') return parseCheck(m.params.arguments ?? {}).error ? 1 : checkUnits(m.params.arguments)
-    const a = m && m.method === 'tools/call' && m.params && m.params.name === 'verify_stock_tokens' && m.params.arguments && m.params.arguments.addresses
+    if (name === 'check_before_buy') return parseCheck(m.params.arguments ?? {}).error ? 1 : checkUnits(m.params.arguments)
+    const a = name === 'verify_stock_tokens' && m.params.arguments && m.params.arguments.addresses
     return Array.isArray(a) ? Math.max(1, Math.ceil(a.length / 10)) : 1
   } catch (_) { return 1 }
 }
@@ -364,9 +446,14 @@ export function clientKey (ip) {
 export function createStocksWeb ({
   roots = { base: process.env.STOCKS_ROOT_BASE || '/var/lib/pos/base', robinhood: process.env.STOCKS_ROOT_ROBINHOOD || '/var/lib/pos/robinhood' },
   fetchImpl = fetch, now = () => Date.now(), windowH = DEFAULT_WINDOW_H, log = (m) => console.log(m),
+  // The case pages' byte budget (CASE_PAGES_BYTES); a test sets a small one to see it hold.
+  casePagesBytes = CASE_PAGES_BYTES,
   publicOrigin = process.env.STOCKS_PUBLIC_ORIGIN || DEFAULT_PUBLIC_ORIGIN,
   publicPath = process.env.STOCKS_PUBLIC_PATH ?? '',
   analytics: analyticsOpts = {}, // apps/stocks-analytics.mjs options; { enabled: false } turns the counter off
+  // Calls by an MCP tool name from before 08.12.2026, per name and day (apps/stocks-old-tool-names.mjs): a test hands in
+  // its own; unset, a counter in the visit counter's directory, or in memory where there is none.
+  oldToolNames = null,
   exam: examOpts = {}, // apps/stocks-exam.mjs options; { url: null } turns the exam summary off
   x402: x402Opts = {}, // evm/core/stocks/x402.mjs options; {} with no host env is off, and then nothing changes
   // The module itself, so a test can be a host that asked for passes and did not get it. Null is that host.
@@ -420,14 +507,32 @@ export function createStocksWeb ({
   const decimalsBook = new Map() // chain → Map(address → decimals), from the recorder's pool book: the token list's decimals
   const poolBook = new Map() // chain → Map(token → [pool address]), the recorder's book: the pools the B20 check names
   const impostors = new Map() // chain → the parsed impostors.json, or { error }
+  // chain → who bought the fakes (scripts/stocks/impostor-buyers.mjs): { items: Map(address → counts), totals, as_of }.
+  // Counts, dollars and times only: the file holds no buyer address, and nothing here adds one.
+  const buyerStats = new Map()
   const buckets = new Map() // client key → { sec, n, slots }: its last second seen, units in the window, units per second
-  const history = createHistoryStore({ roots, now, log })
+  // The case archive answers through the one publication gate (claimGateOf, below): an open case is never served as
+  // open for an address the issuer or a co-issuer lists now, nor while one of those lists cannot be checked.
+  const history = createHistoryStore({ roots, now, log, gate: (c) => claimGateOf(c) })
   // The life of each pool (evm/core/stocks/pool-life.mjs), as the recorder wrote it.
   const poolStore = createPoolStore({ roots, now, log })
   // The paid history series (apps/stocks-series.mjs): the daily summaries in memory, and each pass's series credits.
   const series = createSeriesStore({ roots, log })
   const seriesBudget = createSeriesBudget({ now })
-  const analytics = createAnalytics({ now, log, ...analyticsOpts })
+  // The 30-day agent count (apps/stocks-agent-count.mjs), in its own folder inside the visit counter's and fed by it, after
+  // the counter has left our own traffic out. Off when the counter is off.
+  const agentDir = analyticsOpts.enabled === false ? null : ('dir' in analyticsOpts ? analyticsOpts.dir : process.env.STP_ANALYTICS_DIR) || null
+  const agentCount = createAgentCount({ dir: agentDir ? path.join(agentDir, 'agents') : null, now, log })
+  // The network an MCP call came from, as its owner's number and name (apps/stocks-asn.mjs): looked up in memory from a
+  // local table, the address itself never written. Off with no table (STP_ASN_DB unset or no file), and in the tests
+  // unless they hand in a lookup of their own; nothing is read when the counter itself is off.
+  const network = analyticsOpts.network ?? (analyticsOpts.enabled !== false && (analyticsOpts.dir ?? process.env.STP_ANALYTICS_DIR) ? createAsn({ log, now }).lookup : () => null)
+  const analytics = createAnalytics({ now, log, onAgent: (ip, ua) => agentCount.add(ip, ua), ...analyticsOpts, network })
+  // Kept even when the visit counter is off: it decides when an old tool name may go, and holds a name and a day only.
+  const oldNames = oldToolNames || createOldNameCounter({ dir: analyticsOpts.dir ?? process.env.STP_ANALYTICS_DIR ?? null, now, log })
+  // The server's own timings for /stats (apps/stocks-server-timings.mjs): beside the counter's day files, and only where
+  // the counter keeps its own; a test or a run with the counter off keeps them in memory.
+  const timings = createServerTimings({ dir: analyticsOpts.enabled === false ? null : (analyticsOpts.dir ?? process.env.STP_ANALYTICS_DIR ?? null), now, log })
   const docs = loadDocs()
   // The changelog is a docs page (/docs/changelog.md): the repository's own CHANGELOG.md, its links into docs/ rebased.
   try { docs.set('changelog.md', fs.readFileSync(path.join(path.dirname(DOCS_DIR), 'CHANGELOG.md'), 'utf8').replace(/\]\(docs\//g, '](')) } catch (_) { /* a tree without it has no such page */ }
@@ -470,14 +575,35 @@ export function createStocksWeb ({
   const x402 = x402Module
     ? x402Module({ ...x402Opts, fetchImpl, now, log: x402Log })
     : { enabled: false, passActive: () => false, accepts: () => null, purchase: async () => ({ ok: false, error: 'paid passes are not enabled' }) }
+  // A purchase the module did not finish: it threw, maybe after the settlement was sent (outside audit, 08.12, B-1). The
+  // client is told the outcome is not known, never a bare 500; the owner is told through /api/status and stp-health, as
+  // a late settlement is. The route, the minute and a running number are kept, never the client or the payer.
+  // ⚠ NO PASS IS PROMISED ON A RETRY (pre-merge audit, 08.12). The same authorization is never broadcast twice: sent
+  // again, it is answered from the module's ledgers, which give the pass only if the payment is recorded there. If the
+  // module threw after the broadcast and before it recorded the outcome, the retry is refused as already used while the
+  // USDC has moved. So the client is told not to sign a new payment, and where to write with the transaction.
+  const purchaseUnknown = []
+  let purchaseUnknownSeq = 0
+  async function purchaseOrUnknown (header, key, opts, route) {
+    try { return await x402.purchase(header, key, opts) } catch (e) {
+      // Counted toward the client's cap of failed attempts, as a refusal is: a payment that throws is not a way to call the
+      // module without end (outside review of the fix). A paying client retrying once is far below the cap.
+      failNoted(key)
+      // The minute only, and a running number so two failures in one minute (or one millisecond) are two alerts.
+      purchaseUnknown.push({ route, at: new Date(Math.floor(now() / 60e3) * 60e3).toISOString(), n: ++purchaseUnknownSeq }); if (purchaseUnknown.length > 50) purchaseUnknown.shift()
+      log('[x402] ALERT purchase outcome unknown on ' + route + ': ' + String(e && e.message || e).replace(/\s+/g, ' ').slice(0, 160))
+      return { ok: false, pending: true, status: 503, retryAfterS: 30, error: 'the payment could not be finished and its outcome is not known: the USDC may have moved. Do not sign a new payment for this. Sending the same request again after 30 seconds gives the pass if the payment is found; if it is refused as already used, write to hello@proofofstock.com with the transaction or the authorization nonce, and it is reconciled by hand.' }
+    }
+  }
   // The paid routes, as catalogues read them (apps/x402-discovery.mjs): the Bazaar extension in their 402, and /openapi.json.
   const PASS_BAZAAR = x402.enabled ? passBazaar(x402) : null
   const SERIES_BAZAAR = x402.enabled ? seriesBazaar() : null
-  const openApi = x402.enabled ? openApiOf({ origin: publicOrigin + publicPath, priceUsd: x402.priceUsd, passMinutes: x402.passMinutes, passRate: x402.passRate, version: appVersion }) : null
+  const openApi = x402.enabled ? openApiOf({ origin: publicOrigin + publicPath, priceUsd: x402.priceUsd, passMinutes: x402.passMinutes, passRate: x402.passRate, freeRate: FREE_PER_MINUTE, version: appVersion }) : null
   const passLine = x402.enabled
     ? `- [Over the free minute](${publicOrigin + publicPath}/docs/how-to/pay-per-call.md): pay ${x402.priceUsd} USDC on base (x402 v1 or v2) for a ${x402.passMinutes}-minute pass at ${x402.passRate} units a minute; buy one up front at ${publicOrigin + publicPath}/api/pass`
     : null
-  const llms = llmsTxt(docs, publicOrigin + publicPath, appVersion, passLine)
+  const llms = llmsTxt(docs, publicOrigin + publicPath, appVersion, passLine, { openapi: Boolean(openApi) })
+  const mcpWellKnown = mcpDiscovery({ origin: publicOrigin + publicPath, version: appVersion, tools: toolsFor(24), openapi: Boolean(openApi) })
   // One file holds every page, so a relative link would resolve against /llms-full.txt and 404: each is made absolute
   // against its own page first. An in-page anchor (#x) points at that page's URL too.
   const absLinks = (k, t) => t.replace(/\]\((?!https?:|mailto:)([^)\s]+)\)/g, (m, href) => {
@@ -508,7 +634,7 @@ export function createStocksWeb ({
   // Owner, 25.11: a browser kept the day-old agent-buy.mjs, still linking to KyberSwap, after the switch to Aerodrome.
   const GUARD_KEYS = Object.keys(STATIC).filter((k) => k.startsWith('/guard/'))
   const guardVersion = crypto.createHash('sha256').update(Buffer.concat(GUARD_KEYS.map((k) => static_[k].body))).digest('hex').slice(0, 12)
-  static_['/'].body = Buffer.from(String(static_['/'].body).replace('href="style.css"', `href="style.css?v=${version('/style.css')}"`).replace('src="app.js"', `src="app.js?v=${version('/app.js')}"`).replace('src="beacon.js"', `src="beacon.js?v=${version('/beacon.js')}"`).replace('src="seal.js"', `src="seal.js?v=${version('/seal.js')}"`).replace('src="ripples.js"', `src="ripples.js?v=${version('/ripples.js')}"`).replace('src="flow.js"', `src="flow.js?v=${version('/flow.js')}"`).replace('src="pwa.js"', `src="pwa.js?v=${version('/pwa.js')}"`)
+  static_['/'].body = Buffer.from(String(static_['/'].body).replace('href="style.css"', `href="style.css?v=${version('/style.css')}"`).replace(/href="(fonts\/[a-z0-9-]+\.woff2)" as="font"/g, (m, p) => (STATIC['/' + p] ? `href="${p}?v=${version('/' + p)}" as="font"` : m)).replace('src="app.js"', `src="app.js?v=${version('/app.js')}"`).replace('src="beacon.js"', `src="beacon.js?v=${version('/beacon.js')}"`).replace('src="seal.js"', `src="seal.js?v=${version('/seal.js')}"`).replace('src="ripples.js"', `src="ripples.js?v=${version('/ripples.js')}"`).replace('src="flow.js"', `src="flow.js?v=${version('/flow.js')}"`).replace('src="pwa.js"', `src="pwa.js?v=${version('/pwa.js')}"`)
     // The one-click install buttons (apps/mcp-install-links.mjs) carry the same URL, encoded the way each client asks.
     .replace(/__MCP_ADD_[A-Z_]+?__/g, (k) => installPlaceholders(publicOrigin + publicPath + '/mcp')[k] ?? k)
     .replaceAll('__MCP_URL__', publicOrigin + publicPath + '/mcp').replaceAll('__VERSION__', appVersion).replaceAll('__RELEASED__', released)
@@ -540,7 +666,13 @@ export function createStocksWeb ({
   // /status and /history are built from in-memory state that changes at most once a refresh: one build serves every
   // request for PAGE_CACHE_MS, so a client hammering them costs a map lookup, not a render.
   const pageCache = new Map()
-  const cachedPage = (key, build) => { const c = pageCache.get(key); if (c && now() - c.at < PAGE_CACHE_MS) return c.html; const html = build(); pageCache.set(key, { at: now(), html }); return html }
+  const notFoundCache = new Map() // /token/<unknown word> → its suggestions, bounded by NOT_FOUND_CACHED
+  // A cache hit or miss for the Server tab; a timing never breaks the page it counts.
+  const cacheSeen = (name, hit) => { try { timings.cache(name, hit) } catch (_) { /* counted nowhere */ } }
+  // A case of the Impostor Report: built once per PAGE_CACHE_MS like the report, the least recently read dropped past
+  // CASE_PAGES_MAX pages or CASE_PAGES_BYTES.
+  const casePages = createPageCache({ max: CASE_PAGES_MAX, maxBytes: casePagesBytes, ttlMs: PAGE_CACHE_MS, now, seen: (hit) => cacheSeen('impostor cases', hit) })
+  const cachedPage = (key, build) => { const c = pageCache.get(key); cacheSeen('pages', Boolean(c && now() - c.at < PAGE_CACHE_MS)); if (c && now() - c.at < PAGE_CACHE_MS) return c.html; const html = build(); pageCache.set(key, { at: now(), html }); return html }
   // The last lists this server read, per chain, by registry_hash: GET /api/list/<hex> serves them before the recorder's
   // archive has them (it reads on its own 15-minute clock). Eight per chain; the archive holds the rest.
   const recentLists = new Map(Object.keys(CHAINS).map((c) => [c, new Map()]))
@@ -561,6 +693,15 @@ export function createStocksWeb ({
     }
     return null
   }
+  /** How many records the last list the archive recorded for a chain holds, or null when it has none. */
+  function storedListSize (chain) {
+    try {
+      if (history.raw(chain).error === 'not loaded yet') history.refresh(chain)
+      const reg = history.raw(chain).registry || []
+      const last = reg.length ? reg[reg.length - 1] : null
+      return last && Number.isInteger(last.records) && last.records > 0 ? last.records : null
+    } catch (_) { return null }
+  }
   async function refreshRegistry (chain) {
     const C = CHAINS[chain]
     try {
@@ -572,6 +713,12 @@ export function createStocksWeb ({
       // the answers then say they cannot verify (outside review, 24.11). A real shrink that size is confirmed by hand.
       if (!records.length) throw new Error(`${chain}: the issuer answered an empty list`)
       if (prev && records.length * 2 < prev.length) throw new Error(`${chain}: the issuer list shrank from ${prev.length} to ${records.length} in one read`)
+      // The first read after a start has no list of this process to compare with: it is compared with the last list the
+      // archive recorded (history/registry-*.jsonl), so a restart is no way around the rule above (outside audit, 08.12).
+      if (!prev) {
+        const base = storedListSize(chain)
+        if (base != null && records.length * 2 < base) throw new Error(`${chain}: the issuer list shrank from ${base} (the last list recorded) to ${records.length} in the first read since start`)
+      }
       if (prev) {
         const kept = new Set(records.map((r) => r.address)), gone = delisted.get(chain)
         for (const r of prev) if (!kept.has(r.address) && !gone.has(r.address)) gone.set(r.address, { at: now(), symbol: r.symbol })
@@ -603,6 +750,14 @@ export function createStocksWeb ({
       const asWritten = new Map((j.items || []).map((i) => [i.address, { symbol: i.symbol ?? null, name: i.name ?? null }]))
       impostors.set(chain, { ...j, items, byAddress: new Map(items.map((i) => [i.address, i])), asWritten })
     } catch (e) { if (!impostors.get(chain)?.items) impostors.set(chain, { error: e.code === 'ENOENT' ? 'not generated yet' : internal(`impostors ${chain}`, e, 'unreadable') }) }
+  }
+  // Who bought the fakes: written by the same timer's companion step, read whole, the last good copy kept. Only the
+  // published fields of each look-alike are kept, whatever else the file might hold.
+  function refreshBuyers (chain) {
+    try {
+      const j = JSON.parse(fs.readFileSync(path.join(roots[chain], 'stock-peg', BUYERS_FILE), 'utf8'))
+      buyerStats.set(chain, buyerStatsOf(j))
+    } catch (_) { /* none yet, or unreadable: the last good copy stays */ }
   }
   // The names file: written by the same timer, read whole, the last good copy kept.
   function refreshNames (chain) {
@@ -644,7 +799,9 @@ export function createStocksWeb ({
   async function refreshAll () {
     // Not awaited: a slow GitHub must not hold the start of the site or a registry refresh.
     exam.refresh().catch(() => {})
-    await Promise.all(Object.keys(CHAINS).flatMap((c) => [refreshRegistry(c), windows[c].refresh(), Promise.resolve(refreshImpostors(c)), Promise.resolve(refreshNames(c)), Promise.resolve(refreshDecimals(c)), Promise.resolve(history.refresh(c)), Promise.resolve(poolStore.refresh(c)), Promise.resolve(series.refresh(c))]))
+    // Each part timed by name for /stats (a synchronous part holds every request while it runs).
+    const t = (name, fn) => Promise.resolve(timings.timed(name, fn))
+    await Promise.all(Object.keys(CHAINS).flatMap((c) => [t(`registry ${c}`, () => refreshRegistry(c)), t(`readings ${c}`, () => windows[c].refresh()), t(`impostors ${c}`, () => refreshImpostors(c)), t(`buyers ${c}`, () => refreshBuyers(c)), t(`names ${c}`, () => refreshNames(c)), t(`decimals ${c}`, () => refreshDecimals(c)), t(`history ${c}`, () => history.refresh(c)), t(`pools ${c}`, () => poolStore.refresh(c)), t(`series ${c}`, () => series.refresh(c))]))
     // The B20 rules of the trusted Base records, after the list they read is in. Not awaited: a slow node must not hold
     // the start of the site or the next refresh; a cycle still running is not started twice (apps/b20-reader.mjs).
     refreshB20().catch((e) => internal('b20', e, null))
@@ -678,6 +835,8 @@ export function createStocksWeb ({
     readingsOf: (c) => windows[c].get().window?.byToken || null,
     trustedOf: (c) => freshRecords(c),
     trustedSet: (c) => { const r = freshRecords(c); return r ? new Set(r.map((x) => x.address)) : null },
+    // A look-alike signal is the same claim as a look-alike list: it goes through the one publication gate.
+    claimGate: (c) => claimGateOf(c),
     b20, pools: sigOpts.pools !== undefined ? sigOpts.pools : poolStore, session: usEquitySession,
     explorers: Object.fromEntries(Object.keys(CHAINS).map((c) => [c, CHAINS[c].explorer || null])),
     dir: sigOpts.dir !== undefined ? sigOpts.dir : (process.env.STP_SIGNALS_DIR || null), webhooks: sigOpts.webhooks || {},
@@ -700,6 +859,7 @@ export function createStocksWeb ({
   let liveExample = { html: () => null, held: () => null }
   let boardCache = { at: -Infinity, board: null }
   function landingBoard () {
+    cacheSeen('front board', now() - boardCache.at < PAGE_CACHE_MS)
     if (now() - boardCache.at < PAGE_CACHE_MS) return boardCache.board
     let board = null
     try { board = boardOf(Object.fromEntries(Object.keys(CHAINS).map((c) => [c, history.cases(c, { limit: BOARD_LIMIT })])), { now: now(), hideRh }) } catch (e) { log(`[board] ${e.message}`) }
@@ -712,11 +872,17 @@ export function createStocksWeb ({
   const APPS_CACHE_MS = 5 * 60e3
   let appsCache = { at: -Infinity, html: null }
   function landingApps () {
+    cacheSeen('front apps', now() - appsCache.at < APPS_CACHE_MS)
     if (now() - appsCache.at < APPS_CACHE_MS) return appsCache.html
     let html = null
     try { html = appsSentenceHtml(usageOf(dailySummaries({ dir: analyticsOpts.dir ?? process.env.STP_ANALYTICS_DIR ?? null, days: 7, today: new Date(now()).toISOString().slice(0, 10) }))) } catch (e) { log(`[apps] ${e.message}`) }
     appsCache = { at: now(), html }
     return html
+  }
+
+  // The 30-day agent line on the landing (owner, 08.12): its own function, so the page around it can change freely.
+  function landingAgents () {
+    try { return agentsCounterHtml(agentCount.status()) } catch (e) { log(`[agents] ${e.message}`); return null }
   }
 
   // The page, with a link preview for the token the link names, built only from what is held in memory.
@@ -745,7 +911,7 @@ export function createStocksWeb ({
     // A listed token and a listed impostor are pages worth a search result; any other address is the empty passport
     // of a contract nobody indexed, one per address that exists: not indexed.
     const jsonLd = named ? pageJsonLd({ site, url: canonical, title: meta.title, description: meta.description, logo: seo.logo }) : homeJsonLd({ site, version: appVersion, ...seo })
-    return Buffer.from(withExample(withApps(withBoard(injectMeta(static_['/'].body, meta, canonical, { ...seo, jsonLd, robots: named && !record && !impostor ? 'noindex' : undefined }), landingBoard()), landingApps()), liveExample.html()))
+    return Buffer.from(withAgents(withExample(withApps(withBoard(injectMeta(static_['/'].body, meta, canonical, { ...seo, jsonLd, robots: named && !record && !impostor ? 'noindex' : undefined }), landingBoard()), landingApps()), liveExample.html()), landingAgents()))
   }
 
   // A docs page with its canonical link, preview and JSON-LD. The docs are fixed at start, so each page is built once.
@@ -864,9 +1030,15 @@ export function createStocksWeb ({
 
   function send (res, status, body, type = 'application/json; charset=utf-8', extra = {}) {
     const buf = Buffer.isBuffer(body) ? body : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body))
+    // A route whose answer decides about a token (countUse below) keeps that answer's verdict classes for its row.
+    if (res.countVerdicts && status < 400 && body && typeof body === 'object' && !Buffer.isBuffer(body)) res.verdicts = verdictsOf(body)
     // A JSON answer is for programs: no search engine lists it, whatever links to it. An error is no-store unless its
     // route says otherwise: a shared cache must not keep a 429 or a 503 for the next caller (security audit, 08.12).
-    res.writeHead(status, { ...SECURITY_HEADERS, ...(sharedResource(type, extra) ? { 'cross-origin-resource-policy': 'cross-origin' } : {}), 'content-type': type, 'content-length': buf.length, ...(/json/.test(type) ? { 'x-robots-tag': 'noindex' } : {}), ...(status >= 400 ? { 'cache-control': 'no-store' } : {}), ...extra })
+    // How long the server took, by name only (no secret, no detail): on pages and API answers that succeeded, for anyone
+    // timing a call. Never on a refusal (402, 429, 4xx) or a failure: how long a refusal took says nothing worth knowing.
+    const t0 = res[STARTED]
+    const st = t0 != null && status >= 200 && status < 300 && /html|json/.test(type) ? { 'server-timing': `app;dur=${(performance.now() - t0).toFixed(1)}` } : {}
+    res.writeHead(status, { ...SECURITY_HEADERS, ...st, ...(sharedResource(type, extra) ? { 'cross-origin-resource-policy': 'cross-origin' } : {}), 'content-type': type, 'content-length': buf.length, ...(/json/.test(type) ? { 'x-robots-tag': 'noindex' } : {}), ...(status >= 400 ? { 'cache-control': 'no-store' } : {}), ...extra })
     res.end(res.req.method === 'HEAD' ? undefined : buf)
   }
 
@@ -916,6 +1088,52 @@ export function createStocksWeb ({
   }
   function freshRecords (c) { const l = listedRecords(c); return l ? l.trusted : null }
 
+  // What a ticker page (/token/<TICKER>) reads, per chain whose issuer list is fresh: the listed records, the held ones,
+  // the co-issuers' fresh lists and the readings window. All of it in memory; nothing is fetched for a page.
+  function tokenChains () {
+    const chains = {}, missing = [], staleCo = [], readAt = []
+    for (const c of Object.keys(CHAINS)) {
+      const lr = listedRecords(c)
+      if (!lr) { missing.push(c); continue }
+      const { fresh: co, stale } = coLists.freshOf(c)
+      // A co-issuer list not read lately (Ondo on Robinhood Chain) is a list not checked, like a chain's own.
+      for (const issuer of stale) staleCo.push({ chain: c, issuer })
+      chains[c] = { trusted: lr.trusted, held: lr.held, raw: lr.raw, co, window: windows[c].get().window }
+      readAt.push(registries.get(c).at, ...co.map((l) => l.at))
+    }
+    return { chains, missing, staleCo, readAt }
+  }
+  // Every share with an issuer-listed token (listed, or on a co-issuer's fresh list): one /token page each in the sitemap.
+  function listedTickers () {
+    const out = new Set()
+    for (const c of Object.keys(CHAINS)) {
+      for (const r of freshRecords(c) || []) { const t = tickerOf(r); if (t && TICKER_RE.test(t)) out.add(t) }
+      for (const l of coLists.freshOf(c).fresh) for (const r of l.records || []) { const t = tickerOf({ ...r, issuer: r.issuer || l.issuer }); if (t && TICKER_RE.test(t)) out.add(t) }
+    }
+    return [...out]
+  }
+  /** The page of one share, built from memory; cached like /now, so a crawler walking every ticker costs a lookup. */
+  function tokenPageOf (T) {
+    const read = tokenChains()
+    // The lists not checked are part of the key: a page built while one was missing never stands for the full one.
+    const key = `/token/${T}|${read.missing.join(',')}|${read.staleCo.map((x) => `${x.issuer}:${x.chain}`).join(',')}`
+    return cachedPage(key, () => {
+      const { chains, missing, staleCo, readAt } = read
+      const t = now()
+      const versions = versionsOf({ ticker: T, chains, now: t, staleS: OVERVIEW_STALE_S })
+      const lookalikes = lookalikesOf({ ticker: T, versions, impostors: Object.fromEntries(Object.keys(chains).map((c) => [c, publishedImpostors(c).items || null])) })
+      const faq = tokenFaq({ ticker: T, versions, lookalikes, missing, staleCo })
+      const dataAt = dataTime({ versions, listsReadAt: readAt })
+      const listed = versions.filter((v) => v.status !== 'held')
+      const url = `${site}/token/${encodeURIComponent(T)}`
+      const name = shareName(versions)
+      const title = titleOf(T, name, listed, missing), description = descriptionOf(T, name, listed, missing, staleCo)
+      const assets = { css: `../style.css?v=${version('/style.css')}`, docsCss: `../docs.css?v=${version('/docs.css')}`, beacon: `../beacon.js?v=${version('/beacon.js')}` }
+      const html = tokenPage({ ticker: T, versions, lookalikes, faq, dataAt, missing, staleCo, now: t, assets })
+      return withHead(html, { url, description, ...seo, jsonLd: tokenJsonLd({ site, url, ticker: T, title, description, logo: seo.logo, faq, dateModified: dataAt == null ? null : new Date(dataAt).toISOString() }) })
+    })
+  }
+
   // Every chain whose registry has loaded and is fresh, with its readings window. Any other chain is left out and named.
   function loaded () {
     const byChain = {}, missing = []
@@ -952,7 +1170,9 @@ export function createStocksWeb ({
     // and a copy of a brand-new listing still resembles it (outside review, 25.11). The held original is not named.
     const p = buildPassport({ address: addr, chainId: CHAINS[chain].chainId, registry: lr.raw, readings: inRegistry && w.window ? readingsOf(w.window.byToken.get(addr), addr) : [], identity, now: now(), windowH: Math.min(hours, windowH),
       // The issuer's B20 rules (Base only): a fact beside the verdict, which they never change.
-      transfers: chain === 'base' && inRegistry ? transfersBlock(addr) : null })
+      transfers: chain === 'base' && inRegistry ? transfersBlock(addr) : null,
+      // Chainlink's feeds for the token and Base's sequencer (Base only), from the same reader's last cycle.
+      oracles: chain === 'base' && inRegistry && b20 ? { reading: b20.oracles(), mono: b20Mono() } : null })
     // The life of the deepest pool, and the token's pool events of the last 24 hours (evm/core/stocks/pool-life.mjs):
     // a depth fact beside the verdict, which it never changes. simulate_buy reads it from here too.
     if (inRegistry && p.latest && p.latest.liquidity) {
@@ -961,8 +1181,15 @@ export function createStocksWeb ({
       p.latest.liquidity = { ...p.latest.liquidity, deepest_pool_life: life.pool, pool_events_24h: life.recent, pool_life_error: life.error ?? null }
     }
     if (p.resembles && p.resembles.registry_address && lr.held.has(p.resembles.registry_address)) p.resembles = { ...p.resembles, registry_address: null }
+    // The one publication gate (claimGateOf): no resemblance and no impostor listing for an address another issuer's
+    // list may name. A co-issuer list on this chain that is not fresh makes it "cannot tell", never a look-alike
+    // (outside audit, 08.12); the stale lists are named, as /verify names them.
+    const claim = inRegistry ? CLAIM.ok : claimGateOf(chain)(addr)
+    let coUnread = []
+    try { coUnread = inRegistry ? [] : coLists.freshOf(chain).stale.map((i) => `${i}:${chain}`) } catch (_) { coUnread = [`co-issuers:${chain}`] }
+    if (claim !== CLAIM.ok) p.resembles = null
     const elsewhere = inRegistry ? sameStockElsewhere(loaded().byChain, chain, addr, now(), hours * 3600) : []
-    const listed = inRegistry ? null : impostors.get(chain)?.byAddress?.get(addr) || null
+    const listed = inRegistry || claim !== CLAIM.ok ? null : impostors.get(chain)?.byAddress?.get(addr) || null
     const points = inRegistry && w.window ? seriesPoints(w.window.byToken.get(addr)).filter(([t]) => t >= now() - hours * 3600e3) : []
     // Where a reader can look for themselves: the token on GeckoTerminal (CoinGecko's DEX charts; its deepest pool when we
     // know it) and the contract
@@ -974,7 +1201,7 @@ export function createStocksWeb ({
     }
     const sources = { ...SOURCES[chain], dex: DEX_SOURCE, recorded_every_s: RECORDER_CADENCE_S,
       pools_counted: { min_liquidity_usd: MIN_POOL_LIQUIDITY_USD, paired_with_addresses: [...(C.referenceAssets || [])], rule: 'a pool prices the token only against the chain\'s dollar stablecoins or wrapped ETH, matched by address; the deepest one is used' } }
-    return { status: 200, body: { ...p, chain, links, sources, issuer_factory: factoryFact(chain, addr), issuer_like_address: inRegistry ? null : issuerLike(chain, addr, lr.trusted), list_proof: proofOf(chain, reg), same_stock_elsewhere: elsewhere, series_points: points, impostor_listing: listed ? { first_seen_at: listed.first_seen_at, same_deployer_impostors: listed.same_deployer_impostors ?? null } : null, case: caseSummary(chain, addr), readings_loaded: Boolean(w.window), registry_age_s: Math.round((now() - reg.at) / 1000) } }
+    return { status: 200, body: { ...p, chain, links, sources, issuer_factory: factoryFact(chain, addr), issuer_like_address: inRegistry ? null : issuerLike(chain, addr, lr.trusted), list_proof: proofOf(chain, reg), same_stock_elsewhere: elsewhere, series_points: points, impostor_listing: listed ? { first_seen_at: listed.first_seen_at, same_deployer_impostors: listed.same_deployer_impostors ?? null } : null, ...(coUnread.length ? { co_registries_unavailable: coUnread } : {}), case: caseSummary(chain, addr), readings_loaded: Boolean(w.window), registry_age_s: Math.round((now() - reg.at) / 1000) } }
   }
 
   /**
@@ -996,6 +1223,17 @@ export function createStocksWeb ({
       // registry_age_s: the age of the list that decided this passport, Ondo's (hit.at), not the primary list's.
       impostor_listing: null, case: null, readings_loaded: false, registry_age_s: Math.max(0, Math.round((now() - hit.at) / 1000)) } }
   }
+
+  // /stats "Product, per week": the paying wallets, from USDC's Transfer logs into the payee on Base (apps/stocks-product.mjs).
+  // Read only when the page is opened, kept in memory only. Our own wallets are configuration (STP_STATS_OWN_WALLETS in
+  // /etc/pos/analytics.env, deployment/STATS.md), with the test wallet pass-sales already knows as ours. Only where
+  // passes are sold: a server without them builds no node caller and reads no chain (audit, 08.12). A transfer under
+  // the pass price is no payment: anyone can send dust to an address.
+  const productCache = new Map()
+  const payers = x402.enabled
+    ? createPayers({ payTo: x402Opts.payTo || process.env.STP_X402_PAY_TO, ownWallets: [...OUR_PAYERS, ...ownWalletsOf(process.env.STP_STATS_OWN_WALLETS)], minUsdc: Number(x402.priceUsd) || 0, now, log,
+      call: baseCall || rpcCaller({ url: process.env.STP_RPC_BASE || 'https://mainnet.base.org', fetchImpl }), ...(baseCall ? { pauseMs: 0 } : {}) })
+    : null
 
   /** What the server holds, per chain, with ages: the numbers behind /api/status and /status. */
   /** Paid passes, for stp-health: whether selling is paused, settlements to reconcile by hand, the wallet that pays gas. */
@@ -1029,7 +1267,8 @@ export function createStocksWeb ({
     if (!x402.enabled) return { enabled: false }
     const t = now(), paused = typeof x402.pausedUntil === 'function' ? x402.pausedUntil() : 0
     return { enabled: true, settlement_wallet: x402.wallet || null, paused_until: paused > t ? new Date(paused).toISOString() : null,
-      late_settlements: lateSettlements.filter((e) => t - Date.parse(e.at) < 24 * 3600e3), sales: withoutPayer(passSales.snapshot()),
+      late_settlements: lateSettlements.filter((e) => t - Date.parse(e.at) < 24 * 3600e3),
+      purchase_unknown: purchaseUnknown.filter((e) => t - Date.parse(e.at) < 24 * 3600e3), sales: withoutPayer(passSales.snapshot()),
       // Payments whose USDC may have reached the payee with no pass given, kept on disk by the module until the pass is
       // granted after all (outside audit, 06.12). The transaction, a reason code and a time: never the payer. A module
       // older than the record has no toReconcile, and says nothing.
@@ -1069,6 +1308,14 @@ export function createStocksWeb ({
         readings_tokens: w.window ? w.window.byToken.size : null, readings_age_s: w.window ? Math.round((now() - w.window.loaded_at) / 1000) : null, readings_error: w.error ? internal(`readings ${c}`, w.error, 'the readings could not be read') : null,
         newest_reading_at: newest == null ? null : new Date(newest).toISOString(), newest_reading_age_s: newest == null ? null : Math.round((now() - newest) / 1000),
         impostors_listed: imp && imp.items ? imp.items.length : null, impostors_age_s: Number.isFinite(impAt) ? Math.round((now() - impAt) / 1000) : null,
+        // Another issuer's list on this chain (Ondo on Robinhood): while one is not fresh the denylist is 503 and no
+        // address off the primary list is called a look-alike, so stp-health alerts on it (post-deploy audit, 08.12).
+        co_lists: coLists.status().filter((s) => s.chain === c).map((s) => ({ issuer: s.issuer, registry_age_s: s.registry_age_s, fresh: s.fresh, last_read_failed: s.last_read_failed })),
+        // Who bought the fake: how long since its collector last moved a cursor on, or had nothing left to read
+        // (scripts/stocks/impostor-buyers.mjs last_ok_at), for health-check's no-progress alarm (overnight audit, 09.12).
+        // The size of its private ledger of purchases, a number only: health-check alerts past a size (owner, 09.12: kept, never cut).
+        impostor_buyers_ledger_bytes: buyerStats.get(c)?.ledger_bytes ?? null,
+        impostor_buyers_age_s: (() => { const t = Date.parse(buyerStats.get(c)?.as_of || ''); return Number.isFinite(t) ? Math.round((now() - t) / 1000) : null })(),
         ...listLockStatus(c),
         // The B20 baselines this process holds and the changes it saw lately, each with its block and time
         // (docs/b20-transfers-tz.md §5), for scripts/stocks/health-check.mjs, which keeps its own copy and alerts on each
@@ -1174,14 +1421,9 @@ export function createStocksWeb ({
     return r
   }
 
-  /** The impostor list, newest first, optionally since a time: what an agent polls for new look-alikes. */
   // A look-alike list never publishes a token another issuer's own list names on that chain (an Ondo "TSLAon" beside
   // Robinhood's TSLA reads as a copy to the collector, which knows one issuer per chain).
-  function notCoListed (chain, items) {
-    const co = coLists.addressesOf(chain)
-    return co.size ? items.filter((i) => !co.has(i.address)) : items
-  }
-  // THE ONE WAY a look-alike list leaves this process (denylist, /api/impostors, recent_impostors, /now, the agent
+  // THE ONE WAY a look-alike list leaves this process (denylist, /api/impostors, list_recent_impostors, /now, the agent
   // test): impostors.json is rebuilt by its own timer, so it can still name a contract the issuer has listed since. An
   // address on the chain's fresh issuer list (trusted or held: the passport gives either no impostor verdict) is
   // dropped here, at serve time, and so is one another issuer lists. With the issuer list not fresh there is nothing to
@@ -1190,15 +1432,101 @@ export function createStocksWeb ({
   function publishedImpostors (chain) {
     const j = impostors.get(chain)
     if (!j || !j.items) return { error: `the ${chain} impostor list is ${j?.error || 'not loaded'}` }
-    const listed = rawFreshRecords(chain)
-    if (!listed) return { error: `the ${chain} issuer list has not been read in the last ${REGISTRY_FRESH_S / 60} minutes, so no look-alike list is given` }
-    // Another issuer's list on this chain (Ondo on Robinhood) that is not fresh could name any flag: none is given either.
-    const coStale = coLists.freshOf(chain).stale
-    if (coStale.length) return { error: `the ${coStale.join(' and ')} list on ${chain} has not been read lately, so no look-alike list is given` }
-    const own = new Set(listed.map((r) => r.address))
-    return { j, items: notCoListed(chain, j.items).filter((i) => !own.has(i.address)) }
+    const gate = claimGateOf(chain)
+    if (gate.unchecked) return { error: gate.unchecked }
+    return { j, items: j.items.filter((i) => gate(i.address) === CLAIM.ok) }
   }
 
+  /**
+   * THE ONE PUBLICATION GATE for a look-alike claim about an address (outside audit, 08.12): may we say, now, that this
+   * address is not the issuer's token? Every reader that can put such a claim in front of someone asks it: the
+   * look-alike lists (publishedImpostors), the case archive's open cases, counts, board and /history rows
+   * (apps/stocks-history.mjs), /api/archive/at and get_address_on_date for today, the passport's resemblance and the signal
+   * feed. Returns a function address -> CLAIM.ok | CLAIM.listed | CLAIM.unchecked, with `.unchecked` set to the reason
+   * when nothing on the chain can be checked:
+   *   ok        the chain's issuer list and every co-issuer list on it are fresh, and none of them names the address;
+   *   listed    one of them names it (the primary list trusted or held, or a co-issuer's): the issuer's own list wins
+   *             over our archive, which records the close on the collector's next pass;
+   *   unchecked a list it must be checked against is not fresh: no claim either way.
+   * The sets are built once per call; a caller holding the function answers many addresses against one read.
+   */
+  function claimGateOf (chain) {
+    try { return claimGateRead(chain) } catch (e) {
+      // A read that throws says "cannot tell", never a 500 and never a claim (outside review of the fix, 08.12).
+      const g = () => CLAIM.unchecked; g.unchecked = `the ${chain} issuer lists could not be read just now, so no look-alike list is given`; return g
+    }
+  }
+  function claimGateRead (chain) {
+    const listed = CHAINS[chain] ? rawFreshRecords(chain) : null
+    const coStale = CHAINS[chain] ? coLists.freshOf(chain).stale : []
+    const unchecked = !listed ? `the ${chain} issuer list has not been read in the last ${REGISTRY_FRESH_S / 60} minutes, so no look-alike list is given`
+      : coStale.length ? `the ${coStale.join(' and ')} list on ${chain} has not been read lately, so no look-alike list is given` : null
+    if (unchecked) { const g = () => CLAIM.unchecked; g.unchecked = unchecked; return g }
+    const own = new Set(listed.map((r) => r.address))
+    const co = coLists.addressesOf(chain)
+    const g = (address) => {
+      const a = String(address || '').toLowerCase()
+      return own.has(a) || co.has(a) ? CLAIM.listed : CLAIM.ok
+    }
+    g.unchecked = null
+    return g
+  }
+
+  // The Impostor Report's rows, per chain, from the published list only (publishedImpostors above), built at most every
+  // PAGE_CACHE_MS. `version` names this build for the preview pictures' links, so a repost after the list changed
+  // fetches a new picture; `cards` keeps the pictures drawn from it, at most CARD_CACHE_MAX, and goes with it.
+  let reportModel = null
+  function impostorReport () {
+    if (reportModel && now() - reportModel.at < PAGE_CACHE_MS) return reportModel
+    const chains = {}
+    const times = []
+    for (const c of Object.keys(CHAINS)) {
+      const { j, items, error } = publishedImpostors(c)
+      if (error) { chains[c] = { error }; continue }
+      const stats = buyerStats.get(c)
+      chains[c] = { rows: reportRows({ chain: c, items, records: freshRecords(c) || [], originalOf, bought: (a) => boughtOf(stats, a) }), bought: boughtTotals(stats, items.map((i) => i.address)) }
+      const g = Date.parse(j.generated_at)
+      if (Number.isFinite(g)) times.push(g)
+    }
+    // "As of" is the oldest list shown: no row is newer than the list it came from.
+    const generatedAt = times.length ? Math.min(...times) : null
+    // The version is of everything a picture draws: the rows whole, and the report's "this week" figure, which moves with
+    // the clock alone. Any change is a new version, so the pictures drawn are dropped and their links change.
+    const week = reportSummary(Object.values(chains).flatMap((c) => c.rows || []), { now: now() }).week
+    const version = crypto.createHash('sha256').update(JSON.stringify([week, Object.entries(chains).map(([c, v]) => [c, v.error ? 'x' : v.rows])])).digest('hex').slice(0, 10)
+    reportModel = { at: now(), chains, generatedAt, version, cards: reportModel?.version === version ? reportModel.cards : new Map() }
+    return reportModel
+  }
+  /** The case a link names: a listed look-alike on the chain given, or on any chain when none is. */
+  function reportRowOf (m, chain, address) {
+    for (const c of chain ? [chain] : Object.keys(CHAINS)) {
+      const r = (m.chains[c]?.rows || []).find((x) => x.address === address)
+      if (r) return r
+    }
+    return null
+  }
+  /**
+   * A preview picture: the case's, or the report's. Drawn once per list build and kept; past CARD_CACHE_MAX cases, or
+   * past CARD_DRAWS_PER_MIN fresh drawings in a minute, a case link gets the report's picture instead of a new drawing,
+   * so a crawler walking every case cannot keep the process drawing.
+   */
+  const cardDraws = []
+  /** The chains of a report by name: those whose list was read, and those whose list was not (the picture names them). */
+  const readNames = (m) => { const k = Object.keys(m.chains), name = (c) => CHAIN_LABEL[c] || c; return { read: k.filter((c) => !m.chains[c].error).map(name), unread: k.filter((c) => m.chains[c].error).map(name) } }
+  function impostorCard (m, row) {
+    const key = row ? `${row.chain}:${row.address}` : 'report'
+    if (m.cards.has(key)) return m.cards.get(key)
+    const t = now()
+    while (cardDraws.length && t - cardDraws[0] > 60e3) cardDraws.shift()
+    if (row && (m.cards.size >= CARD_CACHE_MAX || cardDraws.length >= CARD_DRAWS_PER_MIN)) return impostorCard(m, null)
+    cardDraws.push(t)
+    const host = new URL(site).host + (publicPath || '')
+    const png = row ? caseCard({ row, host, now: m.generatedAt || t }) : reportCard({ summary: reportSummary(Object.values(m.chains).flatMap((c) => c.rows || []), { now: t }), host, now: m.generatedAt || t, ...readNames(m) })
+    if (png) m.cards.set(key, png)
+    return png
+  }
+
+  /** The impostor list, newest first, optionally since a time: what an agent polls for new look-alikes. */
   function recentImpostors (chain, since) {
     const { j, items: published, error } = publishedImpostors(chain)
     if (error) throw unavailable(error)
@@ -1237,7 +1565,7 @@ export function createStocksWeb ({
   // The list a verdict was decided against, stamped so anyone can check it again (evm/core/stocks/list-proof.mjs).
   const proofOf = (c, r = registries.get(c)) => listProof(r?.stamp, { readAt: r?.at, stale: Boolean(r?.error), ledgerUrl: `${publicOrigin}${publicPath}/api/history/registry?chain=${c}`, listBase: `${publicOrigin}${publicPath}/api/list` })
   const sourceOf = (c) => { const r = registries.get(c); return { generated_at: new Date(now()).toISOString(), source: `${CHAINS[c].issuer} issuer registry`, registry_age_s: r?.at ? Math.round((now() - r.at) / 1000) : null } }
-  /** One address on one day, from the archive (apps/stocks-archive.mjs): /api/archive/at and address_on_date. */
+  /** One address on one day, from the archive (apps/stocks-archive.mjs): /api/archive/at and get_address_on_date. */
   /** A day's anchor as the answers name it (archive-at, the series), or null. */
   const anchorOf = (d) => {
     const dir = process.env.STP_ANCHOR_DIR || null
@@ -1245,7 +1573,7 @@ export function createStocksWeb ({
     return a ? { day: a.day, sha256: a.sha256, manifest_url: `${publicOrigin}${publicPath}/anchors/${a.manifest}`, mirrors: a.mirrors } : null
   }
   function archiveOn (chain, address, date) {
-    const r = archiveAt({ history, anchorOf, origin: publicOrigin + publicPath, chains: Object.keys(CHAINS), chain, address, date, now: now() })
+    const r = archiveAt({ history, anchorOf, claimNow: CHAINS[chain] ? claimGateOf(chain) : null, origin: publicOrigin + publicPath, chains: Object.keys(CHAINS), chain, address, date, now: now() })
     // The archive says what the issuer's list held that day. For an address the chain does not back now, that is no
     // verdict, and the sentence agents are told to quote says so (outside review, 25.11).
     const held = r && r.status === 200 && CHAINS[chain] ? listedRecords(chain)?.held.get(String(address || '').toLowerCase()) : null
@@ -1256,7 +1584,7 @@ export function createStocksWeb ({
     return r
   }
   /**
-   * The landing's board of largest gaps (/api/overview) for largest_gaps: the same overview() call, with each row's
+   * The landing's board of largest gaps (/api/overview) for list_largest_gaps: the same overview() call, with each row's
    * reading age and each chain's sources added, so the answer names its time and where every number comes from.
    */
   function gapsOf (chain) {
@@ -1286,7 +1614,7 @@ export function createStocksWeb ({
   /** find_stock_token's answer on one chain, from memory: the matches, the held records, the source. */
   function findOn (c, q) { const { byChain } = loaded(); if (!byChain[c]) throw unavailable(`the ${c} registry is not loaded yet`); return { ...findAcross({ [c]: byChain[c] }, q), ...heldMatches([c], q), ...sourceOf(c) } }
   // simulate_buy (docs/simulate-buy-tz.md): the verdict from the very functions verify_stock_tokens, find_stock_token and
-  // stock_passport call, against one snapshot; the quotes and the dry run in apps/stocks-simulate.mjs, the only module
+  // get_stock_passport call, against one snapshot; the quotes and the dry run in apps/stocks-simulate.mjs, the only module
   // of the site that calls out on a request.
   // The passport comes with the issuer's own record from the same snapshot (`current`): the pause is read from there,
   // since the passport's latest reading may be up to a day old.
@@ -1297,7 +1625,11 @@ export function createStocksWeb ({
       return rec ? { ...p, current: { paused: rec.paused } } : p
     },
     // The B20 rules from memory (docs/b20-transfers-tz.md §4): the passport's block and the reading under it, Base only.
-    transfers: (c, a) => (c === 'base' && b20 ? { block: transfersBlock(a), reading: b20.get(a) } : null) })
+    transfers: (c, a) => (c === 'base' && b20 ? { block: transfersBlock(a), reading: b20.get(a) } : null),
+    // Base's sequencer (evm/core/stocks/chainlink.mjs sequencerOf), from the reader's last oracle reading: Base only.
+    sequencer: (c) => (c === 'base' && b20 ? sequencerOf(b20.oracles(), { now: now(), mono: b20Mono() }) : null) })
+  // The faults simulate_buy and check_before_buy served (apps/route-faults.mjs): counts only, read by stp-health.
+  const faults = createFaultLog({ now })
   const simulator = createSimulator({
     data: simData,
     fetchImpl: simOpts.fetchImpl || fetchImpl, env: simOpts.env || process.env, now, log, origin: publicOrigin + publicPath, aggregatorPerS: simOpts.aggregatorPerS ?? null,
@@ -1337,6 +1669,7 @@ export function createStocksWeb ({
   let demoHtml = null
   const mcp = createMcpHttp({
     chains: Object.keys(CHAINS),
+    oldName: (name) => oldNames.count(name),
     log,
     maxHours: Math.min(PUBLIC_HOURS, windowH),
     find: findOn,
@@ -1375,6 +1708,8 @@ export function createStocksWeb ({
     simulate: (args, ctx = {}) => simulateOf(args, { ip: ctx.ip || null, charge: ctx.charge || null, startedAt: ctx.startedAt ?? null }),
     signals: (args) => signals.recent(args),
     check: (args, ctx = {}) => checker.run(args, { ip: ctx.ip || null, charge: ctx.charge || null, startedAt: ctx.startedAt ?? null }),
+    // simulate_buy or check_before_buy threw inside the MCP server: counted like the HTTP routes' (apps/route-faults.mjs).
+    fault: (name) => faults.note('mcp:' + name, 'exception'),
   })
   // No `authorization` among the allowed headers: the server takes no credentials and nginx clears the header before
   // the app, so allowing it only told a browser page it could send one (pentest, 22.11).
@@ -1491,7 +1826,7 @@ export function createStocksWeb ({
     }
     // The route it was paid on goes to the facilitator with the payment (30.11, the x402 Bazaar). The free routes carry no
     // Bazaar extension: they answer 200 to a stranger, and the Bazaar lists only a route that answers a stranger with 402.
-    const r = await x402.purchase(pay.header, key, { resource: resourceOf(req), extensions: null })
+    const r = await purchaseOrUnknown(pay.header, key, { resource: resourceOf(req), extensions: null }, 'limit')
     if (!r.ok) {
       if (!r.pending) failNoted(key)
       const body = mcp ? { jsonrpc: '2.0', id: null, error: { code: -32000, message: r.error } } : { error: r.error, ...(r.pending ? { pending: true } : {}) }
@@ -1512,13 +1847,17 @@ export function createStocksWeb ({
    */
   // `spent`, when given, says a live pass has already used what this route sells per pass (the series credits): such a
   // client is offered a new pass as one without a pass would be, and paying for it buys the route again.
-  async function passGate (req, res, { cors = {}, why, extensions = null, v2Body = false, spent = null }) {
+  // `brief` leaves the module's pass terms out of the offer's error: the route's own reason says enough, and the offer
+  // rides in the PAYMENT-REQUIRED header, where every byte counts. 08.12: the series' 402 sent about 4.1 KB of response
+  // headers, past the 4 KB nginx reads from the app by default (proxy_buffer_size), and nginx answered 502 instead, so
+  // x402scan could not list the route. apps/history-series.test.mjs holds the headers under 3.75 KB.
+  async function passGate (req, res, { cors = {}, why, extensions = null, v2Body = false, spent = null, brief = false }) {
     const key = clientKey(clientIp(req))
     if (x402.passActive(key) && !(spent && spent())) return false
     const noStore = { 'cache-control': 'no-store' }
     const pay = paymentOf(req)
     if (!pay) {
-      const resource = resourceOf(req), error = why + '; ' + x402.description
+      const resource = resourceOf(req), error = brief ? why : why + '; ' + x402.description
       // A route made to be bought (/api/pass) answers the v2 form in the body too: a v2 reader, or a catalogue that reads
       // the body, sees one version only. The other paid routes keep the v1 body their clients already read.
       const v2 = v2Body ? offerV2({ resource, error, extensions }) : null
@@ -1533,7 +1872,7 @@ export function createStocksWeb ({
       return true
     }
     // The route and its Bazaar extension go to the facilitator with the payment, the same ones its 402 named (30.11).
-    const r = await x402.purchase(pay.header, key, { resource: resourceOf(req), extensions })
+    const r = await purchaseOrUnknown(pay.header, key, { resource: resourceOf(req), extensions }, 'pass')
     if (!r.ok) {
       if (!r.pending) failNoted(key)
       send(res, r.status || 402, { error: r.error, ...(r.pending ? { pending: true } : {}) }, undefined, { ...cors, ...noStore, ...PAY_EXPOSE, ...receiptHeaders(r, pay.version), ...(r.retryAfterS ? { 'retry-after': String(r.retryAfterS) } : {}) })
@@ -1544,6 +1883,16 @@ export function createStocksWeb ({
     return false
   }
   const passFails = new Map() // client key -> { since, n }: failed purchases on passGate in the current window
+
+  /**
+   * Case events older than CASES_FREE_DAYS days (/api/history/cases): a live pass goes
+   * through; without one, the pass offer (402); where passes are off, a 404 that says so, never the older rows free and
+   * never a silent shorter answer. Returns true when it has answered.
+   */
+  async function olderGate (req, res, cors, what) {
+    if (!x402.enabled) { send(res, 404, { error: `${what} are sold with paid passes, which are not enabled on this server; the last ${CASES_FREE_DAYS} days are free`, free_window_days: CASES_FREE_DAYS }, undefined, { ...cors, 'cache-control': 'no-store' }); return true }
+    return passGate(req, res, { cors, why: `${what} are sold with a pass; the last ${CASES_FREE_DAYS} days are free without one`, brief: true })
+  }
 
   /** GET /api/history/series: checked whole before any payment, then a pass with credits left, then the answer. */
   async function routeSeries (req, res, url) {
@@ -1560,7 +1909,7 @@ export function createStocksWeb ({
     const until = () => x402.passUntil(key)
     const why = `the history series is paid: this request takes ${q.cost} of the ${seriesBudget.perPass} series credits a pass buys`
     // Its 402 carries the Bazaar description of the call, as /api/pass's does: /openapi.json lists it as paid.
-    if (await passGate(req, res, { cors, why, extensions: SERIES_BAZAAR, spent: () => !seriesBudget.has(key, until(), q.cost) })) return
+    if (await passGate(req, res, { cors, why, extensions: SERIES_BAZAAR, brief: true, spent: () => !seriesBudget.has(key, until(), q.cost) })) return
     if (await limitGate(req, res, { units: SERIES_UNITS, cors })) return
     // Built before the credits are spent: an answer that fails to build costs none of them.
     let body
@@ -1601,7 +1950,7 @@ export function createStocksWeb ({
     const charge = {}
     if (extra > 0 && await limitGate(req, res, { units: extra, mcp: true, headers: MCP_HEADERS, charge })) return
     const { status, json } = await mcp.handle(raw, { ip: clientIp(req), charge, startedAt })
-    if (status < 400) analytics.mcp(clientIp(req), req.headers, raw, mcp.toolNames)
+    if (status < 400) analytics.mcp(clientIp(req), req.headers, raw, mcp.toolNames, json)
     return json == null ? send(res, status, '', 'text/plain', MCP_HEADERS) : send(res, status, json, undefined, MCP_HEADERS)
   }
 
@@ -1612,6 +1961,14 @@ export function createStocksWeb ({
    */
   const SIMULATE_MAX_BODY = 1024
   const SIM_HEADERS = Object.freeze({ 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type', 'access-control-allow-methods': 'GET, POST, OPTIONS', 'cache-control': 'no-store' })
+  // The routes whose answer decides about a token: their row carries the answer's verdict classes (apps/stocks-analytics.mjs).
+  const VERDICT_ROUTES = new Set(['verify', 'passport', 'check', 'simulate'])
+  /** One api row for a program's request, after the answer; a verdict route's row with what the answer said. */
+  function countUse (req, res, route, n = 1) {
+    if (VERDICT_ROUTES.has(route)) res.countVerdicts = true
+    res.once('finish', () => { if (res.statusCode < 400) analytics.api(clientIp(req), req.headers, route, n, res.verdicts || null) })
+  }
+
   async function routeSimulate (req, res, url) {
     const startedAt = now() // the answer's deadline runs from the request's arrival, before the rate gate
     if (req.method === 'OPTIONS') return send(res, 204, '', 'text/plain', SIM_HEADERS)
@@ -1653,9 +2010,10 @@ export function createStocksWeb ({
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, { error: 'method not allowed' }, undefined, { allow: 'GET, HEAD' })
       return INDEX402_HASH_RE.test(String(index402Hash || '').trim()) ? send(res, 200, String(index402Hash).trim().toLowerCase(), 'text/plain; charset=utf-8', { 'cache-control': 'public, max-age=60' }) : send(res, 404, { error: 'not found' })
     }
-    if (url.pathname === BASE_PATH + '/mcp') return routeMcp(req, res)
-    if (url.pathname === BASE_PATH + '/api/simulate') return routeSimulate(req, res, url)
-    if (url.pathname === BASE_PATH + CHECK_PATH) return routeCheck(req, res, url)
+    if (url.pathname === BASE_PATH + '/mcp') return watched(faults, 'mcp', res, () => routeMcp(req, res))
+    // Counted as they finish (apps/route-faults.mjs): an exception or a 5xx here is told by stp-health.
+    if (url.pathname === BASE_PATH + '/api/simulate') { if (req.method === 'GET' || req.method === 'POST') countUse(req, res, 'simulate'); return watched(faults, 'simulate', res, () => routeSimulate(req, res, url)) }
+    if (url.pathname === BASE_PATH + CHECK_PATH) { if (req.method === 'GET' || req.method === 'POST') countUse(req, res, 'check'); return watched(faults, 'check_before_buy', res, () => routeCheck(req, res, url)) }
     // The signal feed and its webhooks (apps/stocks-signals.mjs): before the GET-only rule, since webhooks take POST and DELETE.
     if (url.pathname === BASE_PATH + '/api/signals' || url.pathname.startsWith(BASE_PATH + '/api/signals/')) {
       return signals.route(req, res, url, url.pathname.slice(BASE_PATH.length), { send, limitGate, passActive: (r) => x402.enabled && x402.passActive(clientKey(clientIp(r))) })
@@ -1678,7 +2036,7 @@ export function createStocksWeb ({
     const useRoute = sub === '/verify' || sub === '/api/verify' ? 'verify' : sub === '/badge.svg' ? 'badge' : sub === '/api/history' || sub.startsWith('/api/history/') ? 'history' : sub.startsWith('/api/list/') ? 'list' : ({ '/api/find': 'find', '/api/passport': 'passport', '/api/overview': 'overview', '/api/impostors': 'impostors', '/api/matrix': 'matrix', '/api/archive/at': 'archive' })[sub] || null
     if (useRoute && req.method === 'GET') {
       const n = useRoute === 'verify' && url.searchParams.get('addresses') ? url.searchParams.get('addresses').split(',').map((s) => s.trim()).filter(Boolean).length : 1
-      res.once('finish', () => { if (res.statusCode < 400) analytics.api(clientIp(req), req.headers, useRoute, n) })
+      countUse(req, res, useRoute, n)
     }
     if (sub === '/') { if (req.method === 'GET') analytics.load(clientIp(req), req.headers, '/'); return send(res, 200, pageFor(url), STATIC['/'][1], { 'cache-control': 'no-cache' }) }
     // The guard's files at their version: kept for good, since another version is another address. Any other version is gone.
@@ -1726,9 +2084,13 @@ export function createStocksWeb ({
     if (sub === '/robots.txt') return send(res, 200, robots, 'text/plain; charset=utf-8', { 'cache-control': 'public, max-age=3600' })
     if (sub === '/.well-known/mcp-registry-auth') return registryAuth ? send(res, 200, registryAuth, 'text/plain; charset=utf-8', { 'cache-control': 'public, max-age=300' }) : send(res, 404, { error: 'not found' })
     if (sub === '/.well-known/security.txt') return send(res, 200, securityTxt(site, sourceUrl, now()), 'text/plain; charset=utf-8', { 'cache-control': 'public, max-age=3600' })
+    // Where the MCP server is, for an agent that looks there first (owner, 08.12: an agent once concluded we were not in
+    // the registry). Our own shape, which says so; server.json is the registry's format, served as published.
+    if (sub === '/.well-known/mcp.json') return send(res, 200, mcpWellKnown, undefined, { 'cache-control': 'public, max-age=3600', 'access-control-allow-origin': '*' })
+    if (sub === '/server.json') return SERVER_JSON_TEXT ? send(res, 200, SERVER_JSON_TEXT, 'application/json; charset=utf-8', { 'cache-control': 'public, max-age=3600', 'access-control-allow-origin': '*' }) : send(res, 404, { error: 'not found' })
     // The listed tokens come from the registries in memory, so the sitemap follows a listing within PAGE_CACHE_MS.
     if (sub === '/sitemap.xml') {
-      const build = () => sitemapXml(sitemapUrls({ site, docs: docs.keys(), released: releasedIso, symbols: Object.fromEntries(Object.keys(CHAINS).map((c) => [c, (freshRecords(c) || []).map((r) => r.symbol).filter(Boolean)])) }))
+      const build = () => sitemapXml(sitemapUrls({ site, docs: docs.keys(), released: releasedIso, symbols: Object.fromEntries(Object.keys(CHAINS).map((c) => [c, (freshRecords(c) || []).map((r) => r.symbol).filter(Boolean)])), tickers: listedTickers() }))
       return send(res, 200, cachedPage('/sitemap.xml', build), 'application/xml; charset=utf-8', { 'cache-control': 'public, max-age=3600' })
     }
     if (sub === '/llms.txt') return send(res, 200, llms, 'text/plain; charset=utf-8', { 'cache-control': 'public, max-age=3600', 'access-control-allow-origin': '*' })
@@ -1758,6 +2120,7 @@ export function createStocksWeb ({
       // in a shared cache, and one decided from a list whose last read failed was cached too.
       const lp = r.status === 'ok' ? r.body.list_proof ?? proofOf(c, registries.get(c)) : null
       const cache = st === 'unavailable' || lp?.stale ? 'no-store' : 'public, max-age=60'
+      analytics.embed(clientIp(req), req.headers, 'badge')
       return send(res, 200, badgeSvg(r, { address: String(a || '').toLowerCase() }), 'image/svg+xml; charset=utf-8', { 'cache-control': cache, 'access-control-allow-origin': '*' })
     }
     // A list by its hash (list_proof.list_url): the exact bytes registry_hash names, or its addresses. Immutable, so
@@ -1834,7 +2197,13 @@ export function createStocksWeb ({
     // clears it), so a request that did not pass the password gets the same 404 as any unknown path.
     if (sub === '/stats') {
       if (req.headers[STATS_GATE.toLowerCase()] !== 'gate') return send(res, 404, { error: 'not found' })
-      const html = statsPage({ days: dailySummaries({ dir: analyticsOpts.dir ?? process.env.STP_ANALYTICS_DIR ?? null, days: 14, today: new Date(now()).toISOString().slice(0, 10) }), runs: Object.fromEntries(Object.keys(CHAINS).map((c) => [c, lastRuns(roots[c], 8, now())])), exam: (() => { const r = exam.get(); return r.status === 200 ? r.body : null })(), ignoring: analytics.ignoring, now: now(), version: appVersion, assets: { css: `style.css?v=${version('/style.css')}`, docsCss: `docs.css?v=${version('/docs.css')}` } })
+      const today = new Date(now()).toISOString().slice(0, 10)
+      let product = ''
+      try {
+        const pay = payers ? payers.snapshot() : { configured: false }
+        product = productBlock({ weeks: weeksOf(productDays({ dir: analyticsOpts.dir ?? process.env.STP_ANALYTICS_DIR ?? null, today, cache: productCache }), { today, payments: pay.configured && pay.read_at != null ? pay.payments : null }), payers: pay })
+      } catch (e) { log(`[stats] product: ${String(e && e.message || e).slice(0, 160)}`) }
+      const html = statsPage({ product, days: dailySummaries({ dir: analyticsOpts.dir ?? process.env.STP_ANALYTICS_DIR ?? null, days: 14, today: new Date(now()).toISOString().slice(0, 10) }), runs: Object.fromEntries(Object.keys(CHAINS).map((c) => [c, lastRuns(roots[c], 8, now())])), exam: (() => { const r = exam.get(); return r.status === 200 ? r.body : null })(), ignoring: analytics.ignoring, callers: analytics.callersToday({ checker: isCheckerName }), bot: readBotUsage(process.env.STP_TG_USAGE_SUMMARY || null), oldNames: oldNames.report(), server: (() => { try { return serverPanel(timings.days(7), { now: now(), uptimeS: Math.round(process.uptime()) }) } catch (_) { return null } })(), now: now(), version: appVersion, assets: { css: `style.css?v=${version('/style.css')}`, docsCss: `docs.css?v=${version('/docs.css')}` } })
       return send(res, 200, html, 'text/html; charset=utf-8', { 'cache-control': 'no-store, private', 'x-robots-tag': 'noindex, nofollow' })
     }
     // The daily anchors (scripts/stocks/anchor.mjs): the manifests and their OpenTimestamps proofs, as written. Public,
@@ -1857,6 +2226,41 @@ export function createStocksWeb ({
     }
     // /now (owner, 07.12): every issuer token with a current reading, from overview() with no row limit, and the count of
     // look-alikes flagged for each. Built at most every PAGE_CACHE_MS and kept by a browser no longer than /api/overview.
+    // One page per share (/token/NVDA): every issuer's version of it, server-rendered for a reader that runs no script.
+    if (sub === '/token' || sub.startsWith('/token/')) {
+      if (req.method === 'GET') analytics.load(clientIp(req), req.headers, '/token')
+      let word = ''
+      try { word = decodeURIComponent(sub.slice('/token/'.length)) } catch (_) { word = '' }
+      const assets404 = { css: `../style.css?v=${version('/style.css')}`, docsCss: `../docs.css?v=${version('/docs.css')}` }
+      const { chains, missing, staleCo } = tokenChains()
+      const asTicker = /^[A-Za-z0-9.-]{1,16}$/.test(word)
+      const T = asTicker ? resolveTicker(chains, word) : null
+      // Not found on the chains read, while a chain's list is not: the share may be listed there alone. "No issuer lists
+      // it" would be a false verdict, so a 503 to retry, never a 404 (send() adds no-store to every status from 400).
+      // With no list read at all every chain is missing, so this is also the answer then.
+      // A co-issuer list not read lately counts the same: a share only it lists would be called unlisted.
+      const unchecked = uncheckedWords(missing, staleCo)
+      if (!T && asTicker && unchecked.length) return send(res, 503, `${unchecked.join(' and ')}: not read lately, so this ticker cannot be looked up there yet; try again in a minute.`, 'text/plain; charset=utf-8', { 'retry-after': '60' })
+      if (!T) {
+        // The suggestions walk every issuer record, and nginx does not pace HTML: one walk per word per PAGE_CACHE_MS,
+        // in a map of at most NOT_FOUND_CACHED words (the oldest goes first), so a stream of made-up words costs a lookup.
+        let suggest = []
+        if (word && word.length <= 16) {
+          const hit = notFoundCache.get(word)
+          if (hit && now() - hit.at < PAGE_CACHE_MS) suggest = hit.suggest
+          else {
+            suggest = [...new Set(didYouMean(Object.fromEntries(Object.entries(chains).map(([c, o]) => [c, { records: o.trusted }])), word).map((m) => tickerOf(m)).filter((t) => t && TICKER_RE.test(t)))].slice(0, 3)
+            notFoundCache.delete(word)
+            if (notFoundCache.size >= NOT_FOUND_CACHED) notFoundCache.delete(notFoundCache.keys().next().value)
+            notFoundCache.set(word, { at: now(), suggest })
+          }
+        }
+        return send(res, 404, notFoundPage({ word, suggest, assets: assets404 }), 'text/html; charset=utf-8')
+      }
+      // One address per share: any case, or an issuer's symbol of it (NVDAc), moves to the ticker in capitals.
+      if (word !== T) { res.writeHead(301, { location: `${publicPath}/token/${encodeURIComponent(T)}${url.search}`, 'cache-control': 'public, max-age=3600' }); return res.end() }
+      return send(res, 200, tokenPageOf(T), 'text/html; charset=utf-8', { 'cache-control': 'public, max-age=60' })
+    }
     if (sub === '/now') {
       analytics.load(clientIp(req), req.headers, '/now')
       const page = cachedPage('/now', () => {
@@ -1868,6 +2272,53 @@ export function createStocksWeb ({
           sources: SOURCES, dexSource: DEX_SOURCE,
           assets: { css: `style.css?v=${version('/style.css')}`, docsCss: `docs.css?v=${version('/docs.css')}`, nowJs: `now.js?v=${version('/now.js')}`, beacon: `beacon.js?v=${version('/beacon.js')}` } }))
       })
+      return send(res, 200, page, 'text/html; charset=utf-8', { 'cache-control': 'public, max-age=60' })
+    }
+    // The Impostor Report (owner, 08.12): the published look-alike list as a page to share and cite, and its link-preview
+    // pictures. ?chain= filters, ?sort=reach orders, ?show=all lifts the row limit, ?token=0x… opens one case, with
+    // a head and a picture of its own. Only what /api/impostors publishes (apps/stocks-impostors-page.mjs).
+    if (sub === '/impostors' || sub === '/impostors/card.png') {
+      analytics.load(clientIp(req), req.headers, sub)
+      const m = impostorReport()
+      const qc = url.searchParams.get('chain')
+      const chainF = CHAINS[qc] ? qc : null
+      const sort = ['reach', 'money'].includes(url.searchParams.get('sort')) ? url.searchParams.get('sort') : 'recent'
+      const all = url.searchParams.get('show') === 'all'
+      const tok = String(url.searchParams.get('token') || '').toLowerCase()
+      const row = /^0x[0-9a-f]{40}$/.test(tok) ? reportRowOf(m, chainF, tok) : null
+      // The chains a token not found could still be on and whose list was not read. Only with none is it "not on the
+      // list"; otherwise the page says it cannot be checked, and the cache key says which (overnight audit, 09.12).
+      const unread = (chainF ? [chainF] : Object.keys(CHAINS)).filter((c) => m.chains[c]?.error)
+      const tokState = tok && !row ? (unread.length ? 'unread' : 'unknown') : ''
+      if (sub === '/impostors/card.png') {
+        // With no chain's list read, the report's picture would draw an outage as "no look-alike": none is drawn, and
+        // nothing is kept, so the picture is back as soon as a list is (overnight audit, 09.12).
+        if (!row && Object.values(m.chains).every((c) => c.error)) return send(res, 503, { error: 'the look-alike list cannot be checked right now' }, undefined, { 'cache-control': 'no-store', 'retry-after': '300' })
+        const png = impostorCard(m, row)
+        if (!png) return send(res, 404, { error: 'not found' })
+        // The report's picture with a chain not read counts the others only and cannot say which is missing: kept a
+        // minute, like the page, so it is redrawn soon after the chain is back (audit of #439, 09.12). A case's picture
+        // is of its own row only.
+        const partial = !row && Object.values(m.chains).some((c) => c.error)
+        return send(res, 200, png, 'image/png', { 'cache-control': partial ? 'public, max-age=60' : 'public, max-age=600' })
+      }
+      const build = () => {
+        const html = impostorsPage({ chains: m.chains, chain: chainF, sort, all, row, unknownToken: tokState === 'unknown', tokenUnread: tokState === 'unread', origin: site, now: now(), generatedAt: m.generatedAt,
+          assets: { css: `style.css?v=${version('/style.css')}`, docsCss: `docs.css?v=${version('/docs.css')}`, irCss: `impostors.css?v=${version('/impostors.css')}`, irJs: `impostors.js?v=${version('/impostors.js')}`, beacon: `beacon.js?v=${version('/beacon.js')}` } })
+        // The page's own link: the report (per chain), or the case. A case's picture changes with the list, so its link does.
+        const canonical = site + '/' + reportHref({ chain: row ? row.chain : chainF, token: row ? row.address : null })
+        const own = headOf(html)
+        const { imageAlt } = reportMeta({ summary: reportSummary([], { now: now() }), row, chains: Object.keys(CHAINS) })
+        const image = `${site}/impostors/card.png?${row ? `chain=${row.chain}&token=${row.address}&` : ''}v=${m.version}`
+        return withHead(html, { url: canonical, ...seo, image, imageAlt, robots: tok && !row ? 'noindex' : undefined, jsonLd: pageJsonLd({ site, url: canonical, title: own.title, description: own.description, logo: seo.logo }) })
+      }
+      // The report pages are few (chain × order × all) and cached as /status is; a case page is built from the cached rows.
+      // A token not on the list gets the same page whatever it is (a notice, noindex, the report's canonical), so it is
+      // cached once under its own key: walking made-up addresses never builds a page per request.
+      // A real case is cached too (post-deploy audit, 08.12), by every input of its page and the report's version, so a
+      // list that changed is never served from an old build.
+      // A case with ?show=all carries the whole table (hundreds of KB): built each time, never kept (pre-merge audit, 08.12).
+      const page = row ? (all ? build() : casePages.get(`${m.version}|${chainF || ''}|${sort}|${row.chain}|${row.address}`, build)) : cachedPage(`/impostors?${chainF || ''}&${sort}&${all ? 'all' : ''}${tokState ? `&${tokState}` : ''}&x=${Object.keys(m.chains).filter((c) => m.chains[c].error).join(',')}`, build)
       return send(res, 200, page, 'text/html; charset=utf-8', { 'cache-control': 'public, max-age=60' })
     }
     // The side-by-side of the landing, alone on a 1200×675 page, for a picture (scripts/og/render-card.sh). It shows the
@@ -1908,6 +2359,7 @@ export function createStocksWeb ({
       const hidden = { 'x-robots-tag': 'noindex', 'cache-control': 'no-store' }
       if (r.status !== 200) return send(res, r.status, r.status === 410 ? 'gone' : 'not found', 'text/plain; charset=utf-8', hidden)
       const example = agentTestExamples.includes(r.receipt.test_id)
+      if (atm[2]) analytics.embed(clientIp(req), req.headers, 'agent-test-badge')
       if (atm[2]) return send(res, 200, resultBadge(r.receipt, now(), { example }), 'image/svg+xml; charset=utf-8', { 'x-robots-tag': 'noindex', 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'" })
       return send(res, 200, resultPage({ receipt: r.receipt, now: now(), origin: publicOrigin + publicPath, example, assets: { css: `style.css?v=${version('/style.css')}`, docsCss: `docs.css?v=${version('/docs.css')}`, agentTestCss: `agent-test.css?v=${version('/agent-test.css')}` } }), 'text/html; charset=utf-8', { 'x-robots-tag': 'noindex', 'cache-control': 'no-store' })
     }
@@ -1948,6 +2400,11 @@ export function createStocksWeb ({
     if (sub === '/api/status/payments') {
       return send(res, 200, paymentsStatus(), undefined, { 'cache-control': 'no-store' })
     }
+    // The faults simulate_buy and check_before_buy served since this process started (apps/route-faults.mjs), for
+    // stp-health, which tells them. For monitoring, like the payment state: counts only, no request, no unit.
+    if (sub === '/api/status/faults') {
+      return send(res, 200, faults.status(), undefined, { 'cache-control': 'no-store' })
+    }
     // Each trusted Base token's B20 baseline and the recent changes: a few hundred KB, so its own route. /api/status,
     // which every page view of the landing reads for its greeting, keeps the reader's counters only (outside scan, 30.11).
     // ⚠ It is the one heavy status route, so it costs a unit like any API read, and its body is built at most once every
@@ -1979,13 +2436,18 @@ export function createStocksWeb ({
 
     const chain = url.searchParams.get('chain')
     if (sub === '/api/hit') {
-      const hit = parseHit(url.searchParams, Object.keys(CHAINS), (p) => p === '/' || p === '/now' || p === '/history' || p === '/status' || p === '/api' || p === '/demo' || (p.startsWith('/docs/') && docs.has(p.slice(6))))
+      const hit = parseHit(url.searchParams, Object.keys(CHAINS), (p) => p === '/' || p === '/now' || p === '/impostors' || p === '/history' || p === '/status' || p === '/api' || p === '/demo' || (p.startsWith('/docs/') && docs.has(p.slice(6))))
       if (hit) analytics.hit(clientIp(req), req.headers, hit)
       return send(res, 204, '', 'text/plain', { 'cache-control': 'no-store' })
     }
     // /api/status is per chain and nothing else: its readers (the site's Status dot and status line, the outside
     // canary) take every key as a chain, and a 'payments' key beside the chains turned the dot red and the canary
     // false (20.11). The payment state has its own route, read by stp-health.
+    // How many AI agents used it in the last 30 days, with its time and what an agent is (owner, 08.12). Its own route:
+    // /api/status carries chains and nothing else (above). null with a reason when the store is not ready.
+    if (sub === '/api/status/agents') {
+      return send(res, 200, agentCount.status(), undefined, { 'access-control-allow-origin': '*', 'cache-control': 'no-store' })
+    }
     if (sub === '/api/status') {
       return send(res, 200, statusNumbers(), undefined, { 'cache-control': 'no-store' })
     }
@@ -2016,20 +2478,30 @@ export function createStocksWeb ({
       const cors = { 'access-control-allow-origin': '*' }
       const chains = chain ? [chain] : Object.keys(CHAINS)
       if (chain && !CHAINS[chain]) return send(res, 400, { error: `chain must be one of ${Object.keys(CHAINS).join(', ')}` }, undefined, cors)
+      const floor = freeFloor(now())
       if (sub === '/api/history/registry') {
         const date = url.searchParams.get('date')
         if (date && !chain) return send(res, 400, { error: 'date needs a chain' }, undefined, cors)
+        // Free at any date (audit of #442, 09.12): an old issuer list is the issuer's own data, receipts check against it,
+        // and /api/list/<hash> serves any snapshot the index names. The pass sells the case archive, not the lists.
         const out = chains.map((c) => history.registry(c, { date }))
         if (out[0].status === 400) return send(res, 400, { error: out[0].error }, undefined, cors)
         return send(res, 200, chain ? out[0] : { chains: Object.fromEntries(chains.map((c, i) => [c, out[i]])) }, undefined, { ...cors, 'cache-control': 'public, max-age=300' })
       }
       const since = url.searchParams.get('since')
       if (since && !isIsoTime(since)) return send(res, 400, { error: 'since must be an ISO time' }, undefined, cors)
+      const until = url.searchParams.get('until')
+      if (until && !isIsoTime(until)) return send(res, 400, { error: 'until must be an ISO time' }, undefined, cors)
       const event = url.searchParams.get('event')
       if (event && !['opened', 'kind_changed', 'listed', 'gone'].includes(event)) return send(res, 400, { error: 'event must be one of opened, kind_changed, listed, gone' }, undefined, cors)
-      const opts = { since, event, limit: Math.min(BULK_MAX, Math.max(1, Number(url.searchParams.get('limit')) || BULK_MAX)) }
+      // Older than the free window: a since before it, or any until (walking the archive back). Without a pass, the
+      // 402 offer, never a shorter answer that reads as "nothing older" (owner, 09.12).
+      const older = Boolean((since && Date.parse(since) < floor) || until)
+      if (older && await olderGate(req, res, cors, `case events older than ${CASES_FREE_DAYS} days`)) return
+      const opts = { since, until, event, full: older, limit: Math.min(BULK_MAX, Math.max(1, Number(url.searchParams.get('limit')) || BULK_MAX)) }
       const out = chains.map((c) => history.cases(c, opts))
-      return send(res, 200, chain ? out[0] : { chains: Object.fromEntries(chains.map((c, i) => [c, out[i]])) }, undefined, { ...cors, 'cache-control': 'public, max-age=300' })
+      // Paid: never shared by a cache, at the edge or anywhere else.
+      return send(res, 200, chain ? out[0] : { chains: Object.fromEntries(chains.map((c, i) => [c, out[i]])) }, undefined, older ? { ...cors, 'cache-control': 'private, no-store' } : { ...cors, 'cache-control': 'public, max-age=300' })
     }
     // The life of each pool (apps/stocks-pools.mjs): one token's pools and events, or every token's events of the week.
     if (sub === '/api/history/pools') {
@@ -2071,9 +2543,14 @@ export function createStocksWeb ({
         if (chain && c !== chain) continue
         const { j, items, error } = publishedImpostors(c)
         const recent = items ? items.filter((i) => i.first_seen_at && Date.parse(i.first_seen_at) >= from) : null
-        out[c] = items ? { generated_at: j.generated_at, counts: j.counts, listed: j.listed, note: j.note, untrusted_text: UNTRUSTED_TEXT_NOTE, window_days: BULK_WINDOW_DAYS, in_window: recent.length, items: recent.slice(0, limit).map((i) => { const o = originalOf(c, i.registry_address); return { ...i, registry_address: o.listed_address, ...(o.listed_address_held ? { listed_address_held: o.listed_address_held } : {}) } }), older: FULL_ARCHIVE } : { error }
+        // Who bought each fake (scripts/stocks/impostor-buyers.mjs): counts, dollars and times, null where no run read one.
+        const stats = buyerStats.get(c)
+        out[c] = items ? { generated_at: j.generated_at, counts: j.counts, listed: j.listed, note: j.note, untrusted_text: UNTRUSTED_TEXT_NOTE, bought: boughtTotals(stats, items.map((i) => i.address)), window_days: BULK_WINDOW_DAYS, in_window: recent.length, items: recent.slice(0, limit).map((i) => { const o = originalOf(c, i.registry_address); return { ...i, registry_address: o.listed_address, ...(o.listed_address_held ? { listed_address_held: o.listed_address_held } : {}), ...boughtOf(stats, i.address) } }), older: FULL_ARCHIVE } : { error }
       }
       // A chain whose list could not be checked is not cached (audit, 08.12, zA2); a checked list a minute, as /verify.
+      // Asked for one chain whose list could not be checked, the answer is 503, not a 200 a cache or a client takes for a
+      // list (outside audit, 08.12, F-07); the body still says why.
+      if (chain && out[chain] && out[chain].error) return send(res, 503, { chains: out }, undefined, { 'cache-control': 'no-store', 'retry-after': '30' })
       return send(res, 200, { chains: out }, undefined, { 'cache-control': Object.values(out).some((o) => o.error) ? 'no-store' : 'public, max-age=60' })
     }
     if (sub === '/api/find' || sub === '/api/overview') {
@@ -2097,6 +2574,10 @@ export function createStocksWeb ({
   }
 
   const server = http.createServer((req, res) => {
+    // Every answer is timed by route group (the path's first word, never the rest or the query) for /stats.
+    const t0 = performance.now()
+    res[STARTED] = t0
+    res.once('finish', () => { try { const p = String(req.url || '').split('?')[0]; timings.request(routeGroup(p.startsWith(BASE_PATH + '/') ? p.slice(BASE_PATH.length) : p, res.statusCode), performance.now() - t0, res.statusCode) } catch (_) { /* a timing never breaks an answer */ } })
     route(req, res).catch((e) => { log('[stocks-web] ' + (e && e.stack || e)); if (!res.headersSent) send(res, 500, { error: 'internal error' }) })
   })
   server.requestTimeout = 20_000
@@ -2109,10 +2590,14 @@ export function createStocksWeb ({
     examRefresh: (force) => exam.refresh(force),
     // The co-issuer lists (apps/stocks-co-issuers.mjs), for the tests that wait for a read refreshAll does not await.
     coRefresh: () => coLists.refresh(),
+    // How many Impostor Report case pages are held built, for the test that they are cached and bounded.
+    casePagesHeld: () => casePages.size,
+    casePagesBytes: () => casePages.bytes,
     // `fd` is a listening socket handed over by systemd (systemdListenFd); without one the server binds port and host.
     /** Turn the landing's live example on or off. Only the running service calls it: a server built by a test asks no one. */
     example (on) { exampleOn = on === true },
     async start (port, host, { fd = null } = {}) {
+      timings.start()
       await refreshAll()
       timer = setInterval(() => { refreshAll().catch(() => {}) }, REGISTRY_TTL_MS); timer.unref()
       sweepTimer = setInterval(() => { try { agentTest.sweep() } catch (e) { log(`[agent-test] sweep: ${e.message}`) } }, 3600e3); sweepTimer.unref()
@@ -2127,7 +2612,9 @@ export function createStocksWeb ({
     simData,
     // The signal feed, its webhooks and keys, for the tests (apps/stocks-signals.mjs).
     signals,
-    async stop () { clearInterval(timer); clearInterval(sweepTimer); signals.stop(); await new Promise((resolve) => server.close(resolve)) },
+    async stop () { clearInterval(timer); clearInterval(sweepTimer); signals.stop(); timings.stop(); await new Promise((resolve) => server.close(resolve)) },
+    // The server's timings, for the tests of /stats' Server tab.
+    timings,
   }
 }
 

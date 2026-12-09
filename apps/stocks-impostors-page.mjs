@@ -1,0 +1,369 @@
+// apps/stocks-impostors-page.mjs: /impostors, the Impostor Report (owner, 08.12): the contracts that pose as an issuer's
+// stock token, as one page to open, share and cite. A masthead with its date, four figures, a ranked table that fits a
+// screen, the methodology in numbered notes, and one case at a time side by side with the issuer's own token
+// (?token=0x…), each with its own link preview (apps/stocks-impostor-card.mjs). Made for the press and for reposts.
+//
+// Pure: handed what the server already publishes, it returns HTML and the words a link preview and a share carry.
+//
+// ⚠ ONLY THE PUBLISHED LIST. The rows come from publishedImpostors() in apps/stocks-web.mjs, the one way the list leaves
+//   the process (an address the issuer lists since, or another issuer lists, is already dropped; a list not checked
+//   against a fresh issuer list is an error, said as one here). No new collector, no new figure: every count is a count
+//   of those rows.
+// ⚠ NO DEPLOYER ADDRESS. Only same_deployer_impostors, the count /api/impostors publishes.
+// ⚠ NO BUYER ADDRESS. Who bought a fake is counts, dollars and times (apps/stocks-impostor-buyers.mjs), as /api/impostors
+//   publishes them; the page draws a sentence from those numbers and nothing else.
+// ⚠ A LOOK-ALIKE'S OWN TEXT ONLY AS DATA, IN THE TABLE AND THE CASE. Its symbol and name are its creator's words
+//   (evm/core/stocks/untrusted-text.mjs): shown as their labels, escaped, marked as the creator's, and never in a sentence
+//   of ours: not in the title, the description, the share text, the picture or the JSON-LD (apps/impostors-page.test.mjs).
+// ⚠ NOTHING ADVERTISES A FAKE. A look-alike links to its case here and to its passport, which warns; never to an
+//   explorer, a pool or an exchange.
+
+import { siteBar } from './stocks-nav.mjs'
+import { cashtag, copiesWords, stamp } from './stocks-impostor-card.mjs'
+import { NOT_READ, boughtLine, usdWords, TIMES_MIN_BUYERS } from './stocks-impostor-buyers.mjs'
+
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+export const CHAIN_LABEL = Object.freeze({ base: 'Base', robinhood: 'Robinhood Chain' })
+export const ISSUER_LABEL = Object.freeze({ base: 'Coinbase', robinhood: 'Robinhood' })
+const ADDRESS = /^0x[0-9a-f]{40}$/
+/** Rows shown before "Show all": the table fits one screen. */
+export const ROWS_SHOWN = 12
+/** Rows a page ever holds: past this, the JSON. */
+export const ROWS_MAX = 500
+/** What "new" means in the figures, as /api/impostors's window. */
+export const WEEK_DAYS = 7
+export const SORTS = Object.freeze(['recent', 'reach', 'money'])
+
+const short = (a) => (ADDRESS.test(String(a)) ? `${a.slice(0, 6)}…${a.slice(-4)}` : '?')
+const day = (iso) => { const t = Date.parse(iso); return Number.isFinite(t) ? new Date(t).toISOString().slice(0, 10) : 'unknown' }
+const utc = (t) => new Date(t).toISOString().slice(0, 16).replace('T', ' ') + ' UTC'
+
+/**
+ * The rows of one chain, from the published list.
+ * @param {object} p
+ * @param {string} p.chain
+ * @param {object[]} p.items      publishedImpostors(chain).items: labels already, no deployer
+ * @param {object[]} [p.records]  the chain's fresh issuer records, for the real token's symbol and name
+ * @param {function} p.originalOf (chain, address) → { listed_address }: the original, only while it is listed now
+ * @param {function} [p.bought]   address → who bought it (apps/stocks-impostor-buyers.mjs boughtOf): counts only
+ */
+export function reportRows ({ chain, items, records = [], originalOf, bought = () => NOT_READ }) {
+  const byAddress = new Map((records || []).map((r) => [String(r.address).toLowerCase(), r]))
+  return (items || []).filter((i) => i && ADDRESS.test(String(i.address))).map((i) => {
+    const listed = i.registry_address ? originalOf(chain, i.registry_address).listed_address : null
+    const rec = listed ? byAddress.get(listed) : null
+    return {
+      chain, chain_label: CHAIN_LABEL[chain] || chain, issuer_label: ISSUER_LABEL[chain] || chain,
+      address: i.address, symbol: i.symbol ?? null, name: i.name ?? null, kind: i.kind,
+      imitates: i.registry_symbol ?? null, ticker: i.ticker ?? null,
+      real: rec ? { address: rec.address, symbol: rec.symbol ?? null, name: rec.name ?? null } : null,
+      same_deployer: Number.isInteger(i.same_deployer_impostors) ? i.same_deployer_impostors : null,
+      first_seen_at: i.first_seen_at ?? null,
+      ...pickBought(bought(i.address)),
+    }
+  })
+}
+
+/** Only the published fields of who bought a fake, whatever the source object holds. */
+function pickBought (b) {
+  const x = b || NOT_READ
+  return { buyers: x.buyers ?? null, buys: x.buys ?? null, usd_spent: x.usd_spent ?? null, first_buy_at: x.first_buy_at ?? null, last_buy_at: x.last_buy_at ?? null, buys_complete: x.buys_complete ?? null }
+}
+
+/** A chain's (or several chains') totals of who bought the fakes, summed; null when no chain has any. */
+export function boughtSum (list) {
+  const xs = (list || []).filter(Boolean)
+  if (!xs.length) return null
+  const add = (k) => xs.reduce((s, x) => s + (Number.isFinite(x[k]) ? x[k] : 0), 0)
+  return { buyers: add('buyers'), buyers_distinct: xs.every((x) => x.buyers_distinct !== false), buys: add('buys'), usd_spent: Math.round(add('usd_spent') * 100) / 100, lookalikes_bought: add('lookalikes_bought') }
+}
+
+/** The stock a row imitates, as one key: its ticker, else the issuer symbol; null for "the issuer's naming" alone. */
+const target = (r) => r.ticker || r.imitates || null
+
+/** The figures: rows on the list, new in the window, stocks imitated, the most copied. */
+export function reportSummary (rows, { now }) {
+  const from = now - WEEK_DAYS * 86400e3
+  const counts = new Map()
+  for (const r of rows) { const t = target(r); if (t) counts.set(t, (counts.get(t) || 0) + 1) }
+  const top = [...counts].map(([ticker, count]) => ({ ticker, count })).sort((a, b) => b.count - a.count || a.ticker.localeCompare(b.ticker))
+  return {
+    listed: rows.length,
+    week: rows.filter((r) => Date.parse(r.first_seen_at) >= from).length,
+    stocks: counts.size,
+    top: top.slice(0, 5),
+    counts,
+  }
+}
+
+/**
+ * The rows in an order. recent: first seen, newest first. reach: the most copied stocks first (how many listed
+ * look-alikes imitate the same stock), then the look-alikes whose deployer made the most others, then the newest.
+ * money: the most dollars spent buying the look-alike first, then the most wallets, then the newest; unread ones last.
+ */
+export function sortRows (rows, sort, counts) {
+  const seen = (r) => { const t = Date.parse(r.first_seen_at); return Number.isFinite(t) ? t : 0 }
+  const recent = (a, b) => seen(b) - seen(a) || a.address.localeCompare(b.address)
+  if (sort === 'money') return [...rows].sort((a, b) => (b.usd_spent ?? -1) - (a.usd_spent ?? -1) || (b.buyers ?? -1) - (a.buyers ?? -1) || recent(a, b))
+  if (sort !== 'reach') return [...rows].sort(recent)
+  const size = (r) => counts.get(target(r)) || 0
+  return [...rows].sort((a, b) => size(b) - size(a) || String(target(a)).localeCompare(String(target(b))) || (b.same_deployer ?? -1) - (a.same_deployer ?? -1) || recent(a, b))
+}
+
+/** A page link: chain filter, order, all rows, one case. */
+export function reportHref ({ chain = null, sort = 'recent', all = false, token = null } = {}) {
+  const q = []
+  if (chain) q.push(`chain=${encodeURIComponent(chain)}`)
+  if (sort && sort !== 'recent') q.push(`sort=${encodeURIComponent(sort)}`)
+  if (all) q.push('show=all')
+  if (token) q.push(`token=${encodeURIComponent(token)}`)
+  return 'impostors' + (q.length ? '?' + q.join('&') : '')
+}
+
+/**
+ * The words a link preview carries. Never a look-alike's own text: its address and the issuer's symbol only.
+ * `read` is the chains whose list was read: the count is said only for them, and with none read no count is said at
+ * all, so an outage is never published as "0 contracts" (overnight audit, 09.12).
+ */
+export function reportMeta ({ summary, row = null, chains, read = chains }) {
+  const where = chains.map((c) => CHAIN_LABEL[c] || c).join(' and ')
+  const readWhere = read.map((c) => CHAIN_LABEL[c] || c).join(' and ')
+  if (row) {
+    const tag = cashtag(row.ticker || row.imitates)
+    return {
+      title: `Look-alike of ${tag} on ${row.chain_label}: not the issuer's token · Impostor Report`,
+      description: `Contract ${short(row.address)} on ${row.chain_label} copies ${copiesWords(row.kind, row.imitates)}. It is not on ${row.issuer_label}'s list${row.real ? `; the issuer's token is ${short(row.real.address)}` : ''}. First seen ${day(row.first_seen_at)}.`,
+      imageAlt: `Impostor Report: a look-alike of ${tag} on ${row.chain_label} beside the issuer's token`,
+    }
+  }
+  const most = summary.top.slice(0, 3).map((t) => cashtag(t.ticker)).join(', ')
+  return {
+    title: `Impostor Report: look-alike stock tokens on ${where} · Proof of Stock`,
+    description: read.length
+      ? `${summary.listed.toLocaleString('en-US')} contracts pose as an issuer's stock token on ${readWhere}${most ? `; most copied: ${most}` : ''}. Ranked and dated, each beside the issuer's real contract.`
+      : `Contracts that pose as an issuer's stock token on ${where}, ranked and dated, each beside the issuer's real contract. The list cannot be checked right now.`,
+    imageAlt: `Impostor Report: look-alike stock tokens on ${where}, ranked and dated`,
+  }
+}
+
+/** The text a post on X starts with: cashtags of the stocks copied, never a look-alike's own text. */
+export function shareText ({ summary, row = null, chains, read = chains }) {
+  if (row) return `A look-alike of ${cashtag(row.ticker || row.imitates)} on ${row.chain_label}: not the issuer's token. The fake and the real contract, side by side:`
+  if (!read.length) return `Impostor Report: contracts that pose as issuer stock tokens on ${chains.map((c) => CHAIN_LABEL[c] || c).join(' and ')}, each beside the real contract. Check the contract, not the name.`
+  const where = read.map((c) => CHAIN_LABEL[c] || c).join(' and ')
+  const most = summary.top.slice(0, 3).map((t) => cashtag(t.ticker)).join(' ')
+  return `Impostor Report: ${summary.listed.toLocaleString('en-US')} contracts pose as issuer stock tokens on ${where}.${most ? ` Most copied: ${most}.` : ''} Check the contract, not the name.`
+}
+
+function shareBar ({ url, text, label }) {
+  const x = `https://x.com/intent/post?text=${encodeURIComponent(text)}&url=${encodeURIComponent(url)}`
+  const tg = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`
+  return `<div class="ir-share" role="group" aria-label="${esc(label)}">
+      <a class="ir-btn ir-x" href="${esc(x)}" target="_blank" rel="noopener noreferrer"><span class="i i-x" aria-hidden="true"></span>Post on X</a>
+      <a class="ir-btn" href="${esc(tg)}" target="_blank" rel="noopener noreferrer"><span class="i i-tg" aria-hidden="true"></span>Telegram</a>
+      <button type="button" class="ir-btn" data-copy-link="${esc(url)}"><span class="i i-copy" aria-hidden="true"></span><span>Copy link</span></button>
+      <button type="button" class="ir-btn ir-native" data-share-url="${esc(url)}" data-share-text="${esc(text)}" hidden>Share…</button>
+    </div>`
+}
+
+/** A look-alike's own text, shown as data: escaped, marked, never translated or read as ours. */
+const theirs = (s) => (s ? `<span class="ir-theirs" translate="no" title="Written by the token's creator">${esc(s)}</span>` : '<span class="ir-none">none</span>')
+
+/** A ticker /token/<T> can serve (apps/stocks-token-page.mjs TICKER_RE). */
+const TICKER = /^[A-Z0-9][A-Z0-9.-]{0,11}$/
+
+/** Who bought it, in words: "3 wallets · $1,234", "no buy seen", or "not read" when no pool of it was read. */
+function boughtCell (r, long = false) {
+  if (r.buyers == null) return '<span class="ir-none">' + (long ? 'no pool of it read yet' : 'n/a') + '</span>'
+  if (!(r.buyers > 0)) return long ? 'no purchase seen in its pools' : '0'
+  const line = long ? boughtLine(r) : `${r.buyers.toLocaleString('en-US')} wallet${r.buyers === 1 ? '' : 's'} · ${usdWords(r.usd_spent ?? 0)}`
+  // The days are published only from a few wallets on (apps/stocks-impostor-buyers.mjs TIMES_MIN_BUYERS).
+  // A second layer over the server's own (buyerStatsOf): whatever a row carries, the page says days, and only from
+  // TIMES_MIN_BUYERS wallets on (pre-merge audit, 08.12).
+  const parts = [...(r.first_buy_at && r.buyers >= TIMES_MIN_BUYERS ? [`first ${day(r.first_buy_at)}, last ${day(r.last_buy_at)}`] : []), ...(r.buys_complete === false ? ['still reading its history'] : [])]
+  const when = long && parts.length ? ` <span class="ir-sub">${esc(parts.join('; '))}</span>` : ''
+  return `<b class="bad">${esc(line)}</b>${when}`
+}
+
+function caseFile ({ row, url, text }) {
+  const tag = cashtag(row.ticker || row.imitates)
+  const real = row.real
+  const dep = row.same_deployer == null ? 'not known' : row.same_deployer === 0 ? 'no other look-alike on the list' : `${row.same_deployer} other look-alike${row.same_deployer === 1 ? '' : 's'} on the list`
+  return `<section class="ir-case" id="case" aria-labelledby="case-title">
+    <div class="ir-case-head">
+      <div><p class="ir-kicker bad">Case file · look-alike on ${esc(row.chain_label)}</p>
+      <h2 id="case-title" class="ir-case-tag">${esc(tag)}</h2></div>
+      <p class="ir-stampbox" aria-label="Verdict">Not the issuer's token</p>
+    </div>
+    <div class="ir-vs">
+      <article class="ir-side fake" aria-label="The look-alike">
+        <h3><span class="i i-cross" aria-hidden="true"></span>Look-alike</h3>
+        <dl>
+          <div><dt>Symbol</dt><dd>${theirs(row.symbol)}</dd></div>
+          <div><dt>Name</dt><dd>${theirs(row.name)}</dd></div>
+          <div><dt>Contract</dt><dd><code class="ir-addr">${esc(row.address)}</code><button type="button" class="ir-copy" data-copy="${esc(row.address)}" aria-label="Copy the look-alike's address">Copy</button></dd></div>
+          <div><dt>Copies</dt><dd>${esc(copiesWords(row.kind, row.imitates))}</dd></div>
+          <div><dt>Same deployer</dt><dd>${esc(dep)}</dd></div>
+          <div><dt>Bought by</dt><dd>${boughtCell(row, true)}</dd></div>
+          <div><dt>First seen</dt><dd><time datetime="${esc(row.first_seen_at || '')}">${esc(day(row.first_seen_at))}</time></dd></div>
+        </dl>
+        <a class="ir-open" href="./?chain=${esc(row.chain)}&amp;address=${esc(row.address)}">Its passport: what it is not <span class="i i-arrow" aria-hidden="true"></span></a>
+      </article>
+      <article class="ir-side real" aria-label="The issuer's token">
+        <h3><span class="i i-check" aria-hidden="true"></span>Issuer's token</h3>
+        ${real ? `<dl>
+          <div><dt>Symbol</dt><dd>${esc(real.symbol || '?')}</dd></div>
+          <div><dt>Name</dt><dd>${esc(real.name || '?')}</dd></div>
+          <div><dt>Contract</dt><dd><code class="ir-addr">${esc(real.address)}</code><button type="button" class="ir-copy" data-copy="${esc(real.address)}" aria-label="Copy the issuer's address">Copy</button></dd></div>
+          <div><dt>Listed by</dt><dd>${esc(row.issuer_label)}, on its own list now</dd></div>
+          <div><dt>Chain</dt><dd>${esc(row.chain_label)}</dd></div>
+        </dl>
+        <a class="ir-open" href="./?${esc(row.chain)}=${esc(encodeURIComponent(real.symbol || ''))}">Its passport: price and proof <span class="i i-arrow" aria-hidden="true"></span></a>${TICKER.test(String(row.ticker || '')) ? `
+        <a class="ir-open" href="./token/${esc(encodeURIComponent(row.ticker))}">Every issuer version of ${esc(row.ticker)}, on one page <span class="i i-arrow" aria-hidden="true"></span></a>` : ''}`
+        : `<p class="ir-empty">${row.imitates ? `${esc(row.imitates)} is not on ${esc(row.issuer_label)}'s list right now, so no issuer contract is named here.` : `It copies ${esc(row.issuer_label)}'s naming without naming one listed token.`}</p>`}
+      </article>
+    </div>
+    <p class="ir-foot-note">The look-alike's symbol and name are what its creator wrote into the contract, shown as data. ${shareBar({ url, text, label: 'Share this case' })}</p>
+  </section>`
+}
+
+function tableRow (r, n) {
+  const tag = cashtag(r.ticker || r.imitates)
+  const href = reportHref({ chain: r.chain, token: r.address })
+  return `<tr id="t-${esc(r.address)}" data-chain="${esc(r.chain)}">
+      <td class="ir-n">${n}</td>
+      <td class="ir-imit"><a href="${esc(href)}#case"><b>${esc(r.imitates ? tag : 'naming')}</b>${r.imitates ? `<span class="ir-sub">${esc(r.imitates)}</span>` : `<span class="ir-sub">${esc(r.issuer_label)}'s naming</span>`}</a></td>
+      <td class="ir-fake">${theirs(r.symbol)}<code title="${esc(r.address)}">${esc(short(r.address))}</code></td>
+      <td class="ir-chain"><span class="ir-dot ${esc(r.chain)}" aria-hidden="true"></span>${esc(r.chain_label)}</td>
+      <td class="ir-kind">${esc(copiesWords(r.kind, r.imitates).replace(/^the /, ''))}</td>
+      <td class="ir-dep n">${r.same_deployer == null ? '<span class="ir-none">n/a</span>' : r.same_deployer ? `<b>${esc(r.same_deployer)}</b>` : '0'}</td>
+      <td class="ir-bought n">${boughtCell(r)}</td>
+      <td class="ir-seen"><time datetime="${esc(r.first_seen_at || '')}">${esc(day(r.first_seen_at))}</time></td>
+      <td class="ir-go"><a href="${esc(href)}#case" aria-label="Case file: look-alike of ${esc(tag)} on ${esc(r.chain_label)}">Case <span class="i i-chev" aria-hidden="true"></span></a></td>
+    </tr>`
+}
+
+/**
+ * @param {object} p
+ * @param {object} p.chains     per chain: { rows } or { error } (the order of keys is the order of the tabs)
+ * @param {string} [p.chain]    the chain filter, or null for every chain
+ * @param {string} [p.sort]     'recent' | 'reach'
+ * @param {boolean} [p.all]     every row (up to ROWS_MAX), not the first ROWS_SHOWN
+ * @param {object} [p.row]      the case to open, when the link names a listed look-alike
+ * @param {boolean} [p.unknownToken] the link named an address that is not on the list
+ * @param {boolean} [p.tokenUnread] the link named an address that is not a case, and a chain it could be on was not read
+ * @param {string} p.origin     the site, for the share links
+ * @param {number} p.now
+ * @param {number} [p.generatedAt] the newest list's time
+ * @param {object} p.assets     { css, docsCss, irCss, irJs, beacon }
+ */
+export function impostorsPage ({ chains, chain = null, sort = 'recent', all = false, row = null, unknownToken = false, tokenUnread = false, origin, now, generatedAt = null, assets }) {
+  const names = Object.keys(chains)
+  const shown = chain && chains[chain] ? [chain] : names
+  const errors = shown.filter((c) => chains[c].error)
+  // The chains whose list was read. With none, every figure is unknown, never 0: an outage is not "no look-alike"
+  // (overnight audit, 09.12).
+  const listed = shown.filter((c) => !chains[c].error)
+  const blind = !listed.length
+  const rows = shown.flatMap((c) => chains[c].rows || [])
+  const summary = reportSummary(rows, { now })
+  const ordered = sortRows(rows, SORTS.includes(sort) ? sort : 'recent', summary.counts)
+  const limit = all ? ROWS_MAX : ROWS_SHOWN
+  const url = `${origin}/${reportHref({ chain })}`
+  const caseUrl = row ? `${origin}/${reportHref({ chain: row.chain, token: row.address })}` : null
+  const tabs = [[null, 'All chains'], ...names.map((c) => [c, CHAIN_LABEL[c] || c])]
+  const top = summary.top[0]
+  const figures = blind
+    ? [['unknown', 'Look-alikes on the list', ''], ['unknown', `Flagged in the last ${WEEK_DAYS} days`, ''], ['unknown', 'Stocks imitated', ''], ['unknown', 'Most copied', '']]
+    : [
+    [summary.listed.toLocaleString('en-US'), 'Look-alikes on the list', ''],
+    [summary.week.toLocaleString('en-US'), `Flagged in the last ${WEEK_DAYS} days`, summary.week ? 'bad' : ''],
+    [summary.stocks.toLocaleString('en-US'), 'Stocks imitated', ''],
+    [top ? cashtag(top.ticker) : 'none', top ? `Most copied: ${top.count} look-alike${top.count === 1 ? '' : 's'}` : 'Most copied', ''],
+  ]
+  const asOf = generatedAt || now
+  // Only the chains whose purchases were read are named: a chain with no file yet adds nothing to the sum (audit, 08.12).
+  const read = shown.filter((c) => chains[c].bought)
+  const lost = boughtSum(read.map((c) => chains[c].bought))
+  const where = read.map((c) => CHAIN_LABEL[c] || c).join(' and ')
+  const lostLine = lost && lost.buyers > 0
+    ? `<p class="ir-lost"><b>${lost.buyers_distinct ? '' : 'up to '}${esc(lost.buyers.toLocaleString('en-US'))} wallet${lost.buyers === 1 ? '' : 's'} paid ${esc(usdWords(lost.usd_spent))}</b> for look-alikes on ${esc(where)}: ${esc(lost.buys.toLocaleString('en-US'))} purchase${lost.buys === 1 ? '' : 's'} of ${esc(lost.lookalikes_bought.toLocaleString('en-US'))} fake${lost.lookalikes_bought === 1 ? '' : 's'}, read from the chain. Bots, wash trades and MEV count too; only the deployer's own are left out. <a href="${esc(reportHref({ chain, sort: 'money' }))}#table">Most bought first</a></p>`
+    : ''
+  const table = ordered.length
+    ? `<div class="ir-wrap"><table class="ir-table">
+    <caption class="sr">Look-alike stock tokens${chain ? ` on ${esc(CHAIN_LABEL[chain] || chain)}` : ''}, ${sort === 'reach' ? 'by reach' : sort === 'money' ? 'most bought first' : 'newest first'}</caption>
+    <thead><tr><th scope="col" class="ir-n">#</th><th scope="col">Imitates</th><th scope="col">Look-alike</th><th scope="col">Chain</th><th scope="col">Copies</th><th scope="col" class="n" title="Other listed look-alikes from the same deployer">Same deployer</th><th scope="col" class="n" title="Distinct wallets that bought it from a DEX pool, and the dollars they paid">Bought by</th><th scope="col">First seen</th><th scope="col"><span class="sr">Case</span></th></tr></thead>
+    <tbody>
+    ${ordered.slice(0, limit).map((r, i) => tableRow(r, i + 1)).join('\n    ')}
+    </tbody>
+  </table></div>`
+    : `<p class="ir-empty">${errors.length === shown.length ? 'The list cannot be shown right now: it is checked against a fresh issuer list first, and none is fresh.' : 'No look-alike is on the list right now.'}</p>`
+  const more = ordered.length > limit
+    ? `<a href="${esc(reportHref({ chain, sort, all: true }))}#table">Show all ${esc(Math.min(ordered.length, ROWS_MAX).toLocaleString('en-US'))}</a>${ordered.length > ROWS_MAX ? ` (the first ${ROWS_MAX}; the rest in the JSON)` : ''}`
+    : all && ordered.length > ROWS_SHOWN ? `<a href="${esc(reportHref({ chain, sort }))}#table">Show the first ${ROWS_SHOWN}</a>` : ''
+  const meta = reportMeta({ summary, row, chains: names, read: listed })
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>${esc(meta.title)}</title>
+  <meta name="description" content="${esc(meta.description)}">
+  <meta name="theme-color" content="#08090c" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)">
+  <link rel="alternate" type="application/json" href="api/impostors" title="The look-alike list (JSON)">
+  <link rel="stylesheet" href="${esc(assets.css)}">
+  <link rel="stylesheet" href="${esc(assets.docsCss)}">
+  <link rel="stylesheet" href="${esc(assets.irCss)}">
+  ${assets.irJs ? `<script src="${esc(assets.irJs)}" defer></script>` : ''}
+  ${assets.beacon ? `<script src="${esc(assets.beacon)}" defer></script>` : ''}
+</head>
+<body class="dx ir-page">
+  ${siteBar({ current: 'impostors' })}
+  <main class="ir">
+    <header class="ir-mast">
+      <p class="ir-kicker"><span>Proof of Stock Research</span><span aria-hidden="true">/</span><span class="bad">Impostor Report</span></p>
+      <div class="ir-mast-row">
+        <div>
+          <h1>Impostor Report</h1>
+          <p class="ir-dek">Contracts that pose as an issuer's stock token on ${esc(names.map((c) => CHAIN_LABEL[c] || c).join(' and '))}. None is on the issuer's own list; each copies a listed token's symbol, its name or the issuer's naming. Ranked, dated, and set beside the real contract.</p>
+        </div>
+        <p class="ir-date"><span>As of</span><time datetime="${esc(new Date(asOf).toISOString())}">${esc(stamp(asOf))}</time><span>${esc(utc(asOf).slice(11))}</span></p>
+      </div>
+      ${lostLine}
+      ${shareBar({ url, text: shareText({ summary, chains: names, read: listed }), label: 'Share the report' })}
+    </header>
+    ${row ? caseFile({ row, url: caseUrl, text: shareText({ summary, row, chains: names }) }) : ''}
+    ${unknownToken ? '<p class="ir-notice">That address is not on the look-alike list right now. Not being on it proves nothing: check the contract itself on the home page.</p>' : ''}
+    ${tokenUnread ? '<p class="ir-notice">That address cannot be checked against the look-alike list right now: the list of the chain it could be on is not shown. Check the contract itself on the home page.</p>' : ''}
+    <section class="ir-figs" aria-label="Figures">
+      ${figures.map(([v, l, c]) => `<div class="ir-fig"><b class="${c}">${esc(v)}</b><span>${esc(l)}</span></div>`).join('\n      ')}
+    </section>
+    <div class="ir-controls" id="table">
+      <nav class="ir-tabs" aria-label="Chain">${tabs.map(([c, l]) => `<a href="${esc(reportHref({ chain: c, sort, all }))}#table"${(c || null) === (chain && chains[chain] ? chain : null) ? ' aria-current="page"' : ''}>${esc(l)}</a>`).join('')}</nav>
+      <nav class="ir-sort" aria-label="Order"><span>Sort</span>${[['recent', 'Newest'], ['reach', 'Reach'], ['money', 'Most bought']].map(([s, l]) => `<a href="${esc(reportHref({ chain, sort: s, all }))}#table"${s === (SORTS.includes(sort) ? sort : 'recent') ? ' aria-current="true"' : ''}>${l}</a>`).join('')}</nav>
+    </div>
+    ${errors.length && errors.length < shown.length ? `<p class="ir-notice">${esc(errors.map((c) => CHAIN_LABEL[c] || c).join(' and '))}: not shown right now. The list is checked against a fresh issuer list first.</p>` : ''}
+    ${table}
+    <p class="ir-more">${ordered.length ? `${esc(Math.min(limit, ordered.length).toLocaleString('en-US'))} of ${esc(ordered.length.toLocaleString('en-US'))} shown${sort === 'reach' ? ', most copied stocks first' : sort === 'money' ? ', most money spent on a fake first' : ', newest first'}. ` : ''}${more}</p>
+    <section class="ir-method" aria-labelledby="method-title">
+      <h2 id="method-title">Methodology</h2>
+      <ol>
+        <li>Every token contract our collector saw on the chain is compared with the issuer's own list: Coinbase's on Base, Robinhood's on Robinhood Chain. The list is rebuilt every hour.</li>
+        <li>A contract is listed when it is not on that list and its symbol is a listed, distinctive issuer symbol (<code>NVDAc</code>), its name ends the way the issuer names its tokens (<code>… Robinhood Token</code>), or its whole name is a listed company's name. A token that only borrows a bare ticker is counted, not listed.</li>
+        <li>A claim with evidence, not a verdict on intent. An address the issuer lists later, or another issuer lists, leaves the report when it is served; with the issuer's list not fresh, nothing is shown.</li>
+        <li><b>Same deployer</b>: how many other listed look-alikes came from the same deploying address. The address itself is not published. <b>First seen</b>: when our collector first saw the contract.</li>
+        <li><b>Reach</b> ranks the most copied stocks first, then the look-alikes whose deployer made the most others.</li>
+        <li><b>Bought by</b>: distinct wallets that bought the look-alike from a DEX pool, read from the chain every hour: a pool sent it out and was paid in the same transaction. The wallet that ends up holding it counts, never a router it passed through; the deployer's own purchases do not count. Dollars: stablecoins at $1, ETH at its price when the hour's run read it. Every such wallet counts: trading bots, wash trades and MEV included; only the deployer's own are left out, so this is what was paid, not what was lost. No wallet address is published. <b>Most bought</b> ranks by those dollars.</li>
+      </ol>
+      <p>The full rules: <a href="docs/explanation/methodology.md#how-impostors-are-detected">how impostors are detected</a>. Every case, dated and append-only: <a href="history">History</a>.</p>
+    </section>
+    <section class="ir-data" aria-label="Data and citation">
+      <p><b>Data</b> <a href="api/impostors">/api/impostors</a> (JSON, the last ${WEEK_DAYS} days) · <a href="denylist.json">/denylist.json</a> (every listed look-alike) · free to reuse with a link.</p>
+      <p><b>Cite as</b> Proof of Stock, <i>Impostor Report</i>, ${esc(stamp(asOf).toLowerCase().replace(/^(\d+) (\w)/, (m, d, c) => `${Number(d)} ${c.toUpperCase()}`))}, ${esc(url.replace(/^https?:\/\//, ''))}</p>
+    </section>
+    <p class="st-note">Built ${esc(utc(now))} · rebuilt every few minutes · facts with their time and source, not advice. Proof of Stock never trades and never asks for a wallet.</p>
+  </main>
+</body>
+</html>`
+}

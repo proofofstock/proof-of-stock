@@ -1,0 +1,61 @@
+{
+  "_finding": "A ticker page (/token/<TICKER>) is what an answer engine quotes as 'which tokens are real': every issuer's version of the share and no other contract, a verdict only where the chain backs the listing, a gap only from a current reading, a look-alike only by its contract (never its creator's text or its deployer), and a FAQ that is the page's own words.",
+  "target": "apps/stocks-token-page.mjs",
+  "runner": ["node", "apps/token-page.test.mjs"],
+  "mutations": [
+    {
+      "name": "an hour-old reading is shown as the current gap",
+      "find": "const current = Boolean(l && Number.isFinite(seen) && now - seen <= staleS * 1000)",
+      "replace": "const current = Boolean(l && Number.isFinite(seen))",
+      "expect": "FAIL a reading older than the staleness is not current: no chain price, no gap"
+    },
+    {
+      "name": "a held listing is shown as the issuer's token",
+      "find": "const status = x.held ? 'held' : paused.length ? 'paused' : 'listed'",
+      "replace": "const status = paused.length ? 'paused' : 'listed'",
+      "expect": "FAIL every issuer list's version: Coinbase, Robinhood, Ondo and the held one, listed first"
+    },
+    {
+      "name": "the same ISIN from another issuer under another symbol is left out",
+      "find": "if (tickerOf(x.r) !== T && !(x.r.isin && isins.has(x.r.isin))) continue",
+      "replace": "if (tickerOf(x.r) !== T) continue",
+      "expect": "FAIL the ISIN widens a share: a record with another symbol but the same ISIN joins"
+    },
+    {
+      "name": "Ondo's suffix is not stripped, so TSLAon is a share of its own",
+      "find": "const SUFFIX = Object.freeze({ coinbase: /c$/, ondo: /on$/i })",
+      "replace": "const SUFFIX = Object.freeze({ coinbase: /c$/ })",
+      "expect": "FAIL a ticker is the symbol without its issuer's own suffix, in capitals"
+    },
+    {
+      "name": "a look-alike's own name leaves with it",
+      "find": "items.push({ chain, address: a, kind: i.kind || null,",
+      "replace": "items.push({ chain, address: a, name: i.name, kind: i.kind || null,",
+      "expect": "FAIL only our fields leave: address, chain, kind, the issuer symbol it copies, first seen"
+    },
+    {
+      "name": "a look-alike of another share is listed on this one",
+      "find": "if (!(mine.has(chain + ':' + ra) || String(i.ticker || '').toUpperCase() === T)) continue",
+      "replace": "",
+      "expect": "FAIL a look-alike of one of the share's versions is listed; another share's is not"
+    },
+    {
+      "name": "every look-alike is listed, however many",
+      "find": "const shown = items.slice(0, LOOKALIKES_SHOWN)",
+      "replace": "const shown = items",
+      "expect": "FAIL at most 25 look-alikes listed, the rest a count and a link"
+    },
+    {
+      "name": "a held listing is said to be the issuer's in the opening answer",
+      "find": "if (v.status === 'held') return `${v.symbol} on ${where} is on ${who}'s list at ${v.address}, but the chain does not back that listing yet, so we give no verdict on it.`",
+      "replace": "",
+      "expect": "FAIL the held listing is said held, never as the issuer's token"
+    },
+    {
+      "name": "the FAQ is cut to two questions",
+      "find": "return out.slice(0, 5)",
+      "replace": "return out.slice(0, 2)",
+      "expect": "FAIL 3 to 5 questions"
+    }
+  ]
+}

@@ -8,15 +8,15 @@
   "mutations": [
     {
       "name": "the landing is served without the board",
-      "find": "}), landingBoard()), landingApps()))",
-      "replace": "}), null), landingApps()))",
+      "find": "}), landingBoard()), landingApps()),",
+      "replace": "}), null), landingApps()),",
       "expect": "FAIL the landing arrives with the week's cases written in, not \"Loading\""
     },
     {
       "name": "the board ignores the page's hidden Robinhood Chain",
       "find": "{ now: now(), hideRh })",
       "replace": "{ now: now(), hideRh: false })",
-      "expect": "FAIL the landing arrives with the week's cases written in, not \"Loading\""
+      "expect": "FAIL the landing board leaves out the chain the page hides, even when that chain answers"
     }
   ]
 }

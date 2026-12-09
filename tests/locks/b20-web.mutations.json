@@ -14,8 +14,8 @@
     },
     {
       "name": "the passport gets no transfers block",
-      "find": "      transfers: chain === 'base' && inRegistry ? transfersBlock(addr) : null })",
-      "replace": "      transfers: null })",
+      "find": "      transfers: chain === 'base' && inRegistry ? transfersBlock(addr) : null,",
+      "replace": "      transfers: null,",
       "expect": "FAIL the passport: in_registry, the issuer named, latest.transfers restricted with its note"
     },
     {

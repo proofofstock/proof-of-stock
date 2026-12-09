@@ -13,7 +13,6 @@ In scope:
 - the Telegram bot [@ProofofStockBot](https://t.me/ProofofStockBot);
 - paid passes over x402 (USDC on Base);
 - the `@proofofstock/guard` package (`packages/proofofstock-guard`);
-- the Buy skill (`packages/buy-skill`);
 - the code in this repository.
 
 Most valuable to us: a passport, guard or MCP answer that calls an impostor genuine (or a genuine token an impostor),
@@ -52,8 +51,10 @@ signing key lives only on the owner's own machine. The keys:
   cannot redirect or enlarge a payment, and the USDC goes to a payee wallet it does not control.
 
 Each holds gas and nothing else, so the worst either can lose is its own gas. See
-[`docs/explanation/threat-model.md`](docs/explanation/threat-model.md#what-there-is-to-take). The visit counter stores no address and sets no cookie
-(`docs/legal.md`).
+[`docs/explanation/threat-model.md`](docs/explanation/threat-model.md#what-there-is-to-take). The visit counter stores no address and sets no cookie; for an MCP
+call it keeps the network's owner (an ASN and its name), looked up locally, never the address. The counter holds the address of an
+MCP tool call in memory only, for at most a day, and shows it only on the owner's password-gated `/stats`; like every
+request, it is also in the web server's own log for three days (`docs/legal.md`).
 
 ## Supported versions
 

@@ -1,0 +1,52 @@
+{
+  "_finding": "On 08.12.2026 six MCP tools got verb-first names for directory scoring. Clients, the guard's examples and published skills still call the old names, so an old name must keep answering exactly as its new tool, say so in _meta with the removal rule (never a date alone: 60 days and 30 quiet days), and never reach tools/list. The danger is an alias that silently stops resolving, resolves through Object.prototype, points at the wrong tool, or loses its deprecation note.",
+  "target": "scripts/lib/mcp-tool-aliases.mjs",
+  "runner": [
+    "node",
+    "apps/mcp-tool-aliases.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "an old name stops resolving",
+      "find": "  return typeof name === 'string' && Object.hasOwn(TOOL_ALIASES, name) ? TOOL_ALIASES[name] : name",
+      "replace": "  return name",
+      "expect": "FAIL stock_passport gives get_stock_passport's answer"
+    },
+    {
+      "name": "an alias is looked up through the prototype chain",
+      "find": "  return typeof name === 'string' && Object.hasOwn(TOOL_ALIASES, name) ? TOOL_ALIASES[name] : name",
+      "replace": "  return typeof name === 'string' && name in TOOL_ALIASES ? TOOL_ALIASES[name] : name",
+      "expect": "FAIL constructor is an unknown tool, not a lookup on Object.prototype"
+    },
+    {
+      "name": "an alias points at the wrong tool",
+      "find": "  largest_gaps: 'list_largest_gaps',",
+      "replace": "  largest_gaps: 'get_data_freshness',",
+      "expect": "FAIL largest_gaps gives list_largest_gaps's answer"
+    },
+    {
+      "name": "an old name's answer loses its deprecation note",
+      "find": "  if (typeof asked !== 'string' || !Object.hasOwn(TOOL_ALIASES, asked) || !result || typeof result !== 'object') return result",
+      "replace": "  return result",
+      "expect": "FAIL ...and its _meta names get_stock_passport and the date"
+    },
+    {
+      "name": "the note drops the earliest removal day",
+      "find": "        not_before: EARLIEST_REMOVAL,\n",
+      "replace": "",
+      "expect": "FAIL ...and its _meta names get_stock_passport and the date"
+    },
+    {
+      "name": "the deprecation replaces a _meta already there",
+      "find": "      ...(result._meta || {}),\n",
+      "replace": "",
+      "expect": "FAIL ...and keeps any _meta already there"
+    },
+    {
+      "name": "the note promises a removal date instead of the quiet-days rule",
+      "find": "and then only after ${OLD_NAME_QUIET_DAYS} days in a row with no call by this name.",
+      "replace": "and is removed then.",
+      "expect": "FAIL ...and its _meta names get_stock_passport and the date"
+    }
+  ]
+}

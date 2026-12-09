@@ -9,6 +9,15 @@
 // as if the pass were the API). Each free operation carries `security: []`, which x402scan reads as free and skips
 // without probing (its integration spec, "Free (Unprotected) Endpoints"); without it a free route would be probed for a
 // 402, answer 200 and be marked failed. Every route and field is in /docs/reference/http-api.md and /llms.txt.
+//
+// What x402scan reads (its discovery library, @agentcash/discovery, and apps/scan/src/lib in Merit-Systems/x402scan,
+// read 08.12): a route is listed only when a stranger's request is answered 402, so a route free under a rate limit is
+// never a resource there, however it is declared. The input schema is
+// extensions.bazaar.schema.properties.input.properties.body or .queryParams of the 402, else the OpenAPI operation's
+// parameters or requestBody; a paid route with neither is refused ("Missing input schema"), which is why the pass, a GET
+// that takes nothing, declares an empty query. x-payment-info.protocols is a list of objects ({ x402: {} }); a list of
+// strings fails its schema. The server's description on x402scan is not taken from here: it is the page's own
+// <meta name="description">, scraped from the origin at registration (evm/core/stocks/page-meta.mjs).
 
 /** The one public contact, the address on every page and in security.txt. */
 export const CONTACT_EMAIL = 'hello@proofofstock.com'
@@ -17,6 +26,9 @@ export const CONTACT_EMAIL = 'hello@proofofstock.com'
 export function passExample ({ passMinutes, passRate }) {
   return { pass: { active: true, until: '2026-11-22T12:10:00.000Z', minutes: passMinutes, units_per_minute: passRate } }
 }
+
+/** A query that takes nothing: what x402scan needs to see as the input of a GET with no parameters. */
+const NO_QUERY = Object.freeze({ type: 'object', properties: {}, additionalProperties: false })
 
 const PASS_OUTPUT_SCHEMA = Object.freeze({
   type: 'object',
@@ -49,7 +61,7 @@ export function passBazaar ({ passMinutes, passRate }) {
         properties: {
           input: {
             type: 'object',
-            properties: { type: { type: 'string', const: 'http' }, method: { type: 'string', enum: ['GET'] } },
+            properties: { type: { type: 'string', const: 'http' }, method: { type: 'string', enum: ['GET'] }, queryParams: NO_QUERY },
             required: ['type', 'method'],
             additionalProperties: false,
           },
@@ -82,7 +94,8 @@ export function seriesBazaar () {
     bazaar: {
       info: {
         input: { type: 'http', method: 'GET', queryParams: { chain: 'base', token: EXAMPLE_TOKEN, from: '2026-11-10', to: '2026-11-16', interval: 'day' } },
-        output: { type: 'json', example: { chain: 'base', token: EXAMPLE_TOKEN, symbol: 'NVDAc', interval: 'day', from: '2026-11-10', to: '2026-11-16', points: [], days: [], credits: { cost: 7, left: 24, per_pass: 31 } } },
+        // Kept short: the whole offer rides in the PAYMENT-REQUIRED header, which nginx reads in 4 KB (stocks-web.mjs passGate).
+        output: { type: 'json', example: { symbol: 'NVDAc', interval: 'day', points: [], credits: { cost: 7, left: 24, per_pass: 31 } } },
       },
       schema: {
         $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -121,18 +134,34 @@ const freeGet = ({ operationId, summary, description, parameters, docs }) => ({
   },
 })
 
+/**
+ * What Proof of Stock is, for a catalogue: infrastructure for AI agents buying tokenized stocks. Every number comes from
+ * the server's own configuration: the price, the pass and the free rate.
+ */
+export function infraDescription ({ origin, priceUsd, passMinutes, passRate, freeRate }) {
+  return `Tokenized stock (RWA) pre-trade infrastructure for AI agents, on Base and Robinhood Chain. Issuer verification: is this contract the issuer's own token (Coinbase, Robinhood) or a look-alike, and how far is its price from the issuer's. simulate_buy: a live quote for a USD size and an unsigned dry run of the swap; nothing is signed or sent. check_before_buy: allow, deny or unknown under your policy, with each rule's evidence. Free at ${freeRate} units a minute; a pass lifts that to ${passRate} units a minute for ${passMinutes} minutes, for ${priceUsd} USDC on Base over x402, and buys credits for the paid history series and the impostor case archive older than 30 days. The API: ${origin}/docs/reference/http-api.md.`
+}
+
+/** The x-guidance line: which route first, and when to pay. */
+function guidanceOf ({ priceUsd, passMinutes, passRate, freeRate }) {
+  return `Before an agent buys a tokenized stock: GET /api/check_before_buy (or /verify for the issuer check alone), then GET /api/simulate for a quote at your size. These are free at ${freeRate} units a minute and answer 402 with an x402 offer once the minute is spent. GET /api/pass buys a ${passMinutes}-minute pass at ${passRate} units a minute for ${priceUsd} USDC on Base; GET /api/history/series, one token's recorded premium and depth, is sold with a pass, as are impostor case events older than 30 days (GET /api/history/cases with an older since, or any until).`
+}
+
 /** /openapi.json: the paid routes with their price and 402, and the main free routes, for catalogues that read OpenAPI first. */
-export function openApiOf ({ origin, priceUsd, passMinutes, passRate, version }) {
-  // One price for both paid routes: what a pass costs, the one thing either of them sells.
-  const paymentInfo = { protocols: ['x402'], price: { mode: 'fixed', currency: 'USD', amount: String(priceUsd) } }
+export function openApiOf ({ origin, priceUsd, passMinutes, passRate, freeRate, version }) {
+  // One price for both paid routes: what a pass costs, the one thing either of them sells. Protocols as objects, the
+  // shape x402scan's schema reads (a list of strings fails it and the price is lost with it).
+  const paymentInfo = { protocols: [{ x402: {} }], price: { mode: 'fixed', currency: 'USD', amount: String(priceUsd) } }
   return {
     openapi: '3.1.0',
     info: {
-      title: 'Proof of Stock pass',
+      title: 'Proof of Stock',
       version: String(version || '0'),
       // x402scan reads the contact email to verify ownership and to let users reach the provider (22.11).
       contact: { name: 'Proof of Stock', email: CONTACT_EMAIL, url: origin },
-      description: `Tokenized stock (RWA) verification. Proof of Stock checks tokenized stocks on Base and Robinhood Chain against the issuer's own list (Coinbase, Robinhood), flags look-alikes, and shows how far the on-chain price is from the issuer's; free within 60 units a minute. A pass lifts that to ${passRate} units a minute for ${passMinutes} minutes, for ${priceUsd} USDC on Base over x402. The free API is at ${origin}/docs/reference/http-api.md.`,
+      description: infraDescription({ origin, priceUsd, passMinutes, passRate, freeRate }),
+      // How an agent should use the routes, in a line each (x402scan's spec lists info.x-guidance at the top level).
+      'x-guidance': guidanceOf({ priceUsd, passMinutes, passRate, freeRate }),
     },
     servers: [{ url: origin }],
     tags: [{ name: 'RWA', description: 'Tokenized real-world assets: stock tokens' }, { name: 'Verification', description: "Is this token the issuer's own, or a look-alike?" }],
@@ -186,10 +215,25 @@ export function openApiOf ({ origin, priceUsd, passMinutes, passRate, version })
         ],
         docs: `${origin}/docs/reference/http-api.md#route-check-before-buy`,
       }),
+      // Free to a stranger for the last 30 days, so declared free (no catalogue probes it for a 402); events older than
+      // that answer the pass offer, the same pass as below (owner, 09.12).
+      '/api/history/cases': freeGet({
+        operationId: 'historyCases',
+        summary: 'Impostor case events: tokens flagged as look-alikes of tokenized stocks, newest first, the last 30 days free',
+        description: 'Free: 1 unit of the rate limit, the last 7 days by default and back to 30 days with since, at most 50 events. The answer carries free_window_days, free_from and older: "pass". Events older than 30 days (an older since, or until to walk the archive back) answer 402 with the x402 offer of a pass, and are served under a live pass.',
+        parameters: [
+          { name: 'chain', in: 'query', schema: { type: 'string', enum: ['base', 'robinhood'] } },
+          { name: 'event', in: 'query', schema: { type: 'string', enum: ['opened', 'kind_changed', 'listed', 'gone'] } },
+          { name: 'since', in: 'query', schema: { type: 'string', format: 'date-time' } },
+          { name: 'until', in: 'query', schema: { type: 'string', format: 'date-time' }, description: 'needs a pass' },
+          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 50 } },
+        ],
+        docs: `${origin}/docs/reference/http-api.md#route-history`,
+      }),
       '/api/pass': {
         get: {
           operationId: 'buyPass',
-          summary: `Tokenized stock (RWA) verification: a ${passMinutes}-minute pass at ${passRate} units a minute`,
+          summary: `Tokenized stock (RWA) pre-trade checks for AI agents: a ${passMinutes}-minute pass at ${passRate} units a minute`,
           tags: ['RWA', 'Verification'],
           description: 'Without a live pass this answers 402 with the x402 offer (v2 in the PAYMENT-REQUIRED header and the body; pay with PAYMENT-SIGNATURE, or X-PAYMENT for v1). Paid, the pass is bound to the calling client and the answer says until when it runs.',
           'x-payment-info': paymentInfo,

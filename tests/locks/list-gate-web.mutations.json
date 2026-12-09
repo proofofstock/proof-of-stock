@@ -26,8 +26,8 @@
     },
     {
       "name": "/api/impostors names a held original",
-      "find": "items: recent.slice(0, limit).map((i) => { const o = originalOf(c, i.registry_address); return { ...i, registry_address: o.listed_address, ...(o.listed_address_held ? { listed_address_held: o.listed_address_held } : {}) } })",
-      "replace": "items: recent.slice(0, limit)",
+      "find": "items: recent.slice(0, limit).map((i) => { const o = originalOf(c, i.registry_address); return { ...i, registry_address: o.listed_address, ...(o.listed_address_held ? { listed_address_held: o.listed_address_held } : {}), ...boughtOf(stats, i.address) } })",
+      "replace": "items: recent.slice(0, limit).map((i) => ({ ...i, ...boughtOf(stats, i.address) }))",
       "expect": "FAIL /api/impostors: a held original is not named"
     },
     {

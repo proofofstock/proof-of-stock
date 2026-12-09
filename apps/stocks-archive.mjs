@@ -15,12 +15,13 @@
 // canonical JSON (evm/core/stocks/receipt.mjs). No signature and no key: it is checkable through the hashes.
 import { addressesSha256 } from '../evm/core/stocks/list-proof.mjs'
 import { canonical } from '../evm/core/stocks/receipt.mjs'
-import { publicEvent } from './stocks-history.mjs'
+import { publicEvent, CLAIM, WITHHELD, WITHHELD_NOTE } from './stocks-history.mjs'
 import crypto from 'node:crypto'
 
 export const ARCHIVE_AT_FORMAT = 'proofofstock-archive-at/1'
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 const ADDRESS = /^0x[0-9a-f]{40}$/
+const PAST_LISTED_NOTE = 'An issuer\'s own list names this address now. The archive recorded an open look-alike case for this day and keeps that record as it was, but no look-alike claim is made from it.'
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex')
 /** YYYY-MM-DD that names a real calendar day (2024-02-29 yes, 2026-02-30 no: Date.parse would roll it over). */
 export const realDay = (d) => DAY.test(d || '') && !Number.isNaN(Date.parse(d + 'T00:00:00Z')) && new Date(d + 'T00:00:00Z').toISOString().slice(0, 10) === d
@@ -54,8 +55,10 @@ export function caseOn (events, endMs) {
  * @param {object} p.history   apps/stocks-history.mjs store
  * @param {(day: string) => object|null} p.anchorOf  the day's anchor (apps/stocks-web.mjs api.anchor)
  * @param {string} p.origin    public origin + path, for the URLs in the answer
+ * @param {(address: string) => string} [p.claimNow]  the site's publication gate for this chain (CLAIM): today's answer
+ *   is as of now, so an open case is said as one only while the gate allows it. Absent: nothing is claimed for today.
  */
-export function archiveAt ({ history, anchorOf = () => null, origin, chains, chain, address, date, now = Date.now() }) {
+export function archiveAt ({ history, anchorOf = () => null, claimNow = null, origin, chains, chain, address, date, now = Date.now() }) {
   if (!chains.includes(chain)) return { status: 400, error: `chain must be one of ${chains.join(', ')}` }
   address = String(address || '').toLowerCase()
   if (!ADDRESS.test(address)) return { status: 400, error: 'address must be 0x followed by 40 hex characters' }
@@ -77,6 +80,20 @@ export function archiveAt ({ history, anchorOf = () => null, origin, chains, cha
   // the archive cannot say it was no case, only that it does not know.
   const bf = (evs || []).find((e) => e.event === 'opened' && e.source === 'backfilled')
   if (c.status === 'none' && bf && bf.first_seen_at && Date.parse(bf.first_seen_at) <= end) c = { status: 'unknown', reason: 'the token was seen before this archive began; its case was recorded from the collector\'s history later', first_seen_at: bf.first_seen_at, archived_at: bf.at }
+  // TODAY IS AS OF NOW (outside audit, 08.12): the archive closes a case only on the collector's next pass, so an
+  // issuer's list read now may already name the address. Today's open case goes through the one publication gate.
+  // A PAST DAY'S open case is what the archive recorded, unless an issuer's own list names the address now (a
+  // co-issuer's token flagged by the one-issuer rule, or a contract listed later): then no look-alike claim is made for
+  // that day either, and the answer says why (pre-merge audit of the claim gate, 08.12). A list not read now does not
+  // withhold a past day: the record stands on what was known then.
+  if (c.status === 'open') {
+    let v = CLAIM.unchecked
+    try { if (claimNow) v = claimNow(address) } catch (_) { v = CLAIM.unchecked }
+    if (partial ? v !== CLAIM.ok : v === CLAIM.listed) {
+      const w = WITHHELD[v] || WITHHELD.unchecked
+      c = { status: 'withheld', withheld: w, note: partial ? WITHHELD_NOTE[w] : PAST_LISTED_NOTE, flagged_at: c.flagged_at ?? null, first_seen_at: c.first_seen_at ?? null }
+    }
+  }
   const verdict = !list ? 'unknown' : rec ? 'listed' : c.status === 'open' ? 'impostor' : 'not_listed'
   // Only what stays the same for a past day: a mirror's status moves (pending to confirmed), so it is not hashed; the
   // anchor itself may be absent until that day's anchor run, which the docs say.
@@ -120,5 +137,6 @@ function summaryOf ({ verdict, chain, address, date, rec, c, listDay }) {
   if (verdict === 'unknown') return `UNKNOWN: no issuer list was recorded for ${date}; the archive cannot say what ${address} was that day.`
   if (verdict === 'listed') return `LISTED: on ${date}, ${address} was on the issuer's list in force since ${listDay} (as ${rec.symbol || '?'}).`
   if (verdict === 'impostor') return `NOT LISTED, an open look-alike case: on ${date}, ${address} was not on the issuer's list and imitated ${c.imitates_symbol || "the issuer's naming"}.`
-  return `NOT LISTED: on ${date}, ${at.split(' on ')[0]} was not on the issuer's list in force since ${listDay}.`
+  const withheld = c && c.status === 'withheld' ? ` No look-alike claim is made: ${c.note}` : ''
+  return `NOT LISTED: on ${date}, ${at.split(' on ')[0]} was not on the issuer's list in force since ${listDay}.${withheld}`
 }

@@ -8,14 +8,14 @@
   "mutations": [
     {
       "name": "the pass purchase reaches the settle without its Bazaar extension",
-      "find": "const r = await x402.purchase(pay.header, key, { resource: resourceOf(req), extensions })",
-      "replace": "const r = await x402.purchase(pay.header, key, { resource: resourceOf(req), extensions: null })",
+      "find": "const r = await purchaseOrUnknown(pay.header, key, { resource: resourceOf(req), extensions }, 'pass')",
+      "replace": "const r = await purchaseOrUnknown(pay.header, key, { resource: resourceOf(req), extensions: null }, 'pass')",
       "expect": "FAIL a v2 payment on /api/pass hands the purchase this route and the same Bazaar extension its 402 named, for the settle"
     },
     {
       "name": "the pass purchase does not name its route",
-      "find": "const r = await x402.purchase(pay.header, key, { resource: resourceOf(req), extensions })",
-      "replace": "const r = await x402.purchase(pay.header, key)",
+      "find": "const r = await purchaseOrUnknown(pay.header, key, { resource: resourceOf(req), extensions }, 'pass')",
+      "replace": "const r = await purchaseOrUnknown(pay.header, key, {}, 'pass')",
       "expect": "FAIL a v2 payment on /api/pass hands the purchase this route and the same Bazaar extension its 402 named, for the settle"
     },
     {
@@ -26,8 +26,8 @@
     },
     {
       "name": "a free route's purchase claims the pass's Bazaar extension",
-      "find": "const r = await x402.purchase(pay.header, key, { resource: resourceOf(req), extensions: null })",
-      "replace": "const r = await x402.purchase(pay.header, key, { resource: resourceOf(req), extensions: PASS_BAZAAR })",
+      "find": "const r = await purchaseOrUnknown(pay.header, key, { resource: resourceOf(req), extensions: null }, 'limit')",
+      "replace": "const r = await purchaseOrUnknown(pay.header, key, { resource: resourceOf(req), extensions: PASS_BAZAAR }, 'limit')",
       "expect": "FAIL ...and a payment past the free minute hands it that route and no Bazaar extension: a route free to a stranger cannot be listed"
     }
   ]

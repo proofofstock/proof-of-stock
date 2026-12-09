@@ -87,25 +87,29 @@ export const docUrl = (site, rel) => rel === 'README.md' ? `${site}/docs/` : `${
 
 /**
  * Every page worth a search result: the home, the docs (markdown pages; the JSON schema is a file, not a page),
- * /api, /status, /history, and one passport per issuer-listed token by its short link (?base=NVDAc). The listed symbols
+ * /api, /status, /history, one passport per issuer-listed token by its short link (?base=NVDAc), and one page per share
+ * that has an issuer-listed token (/token/NVDA). The listed symbols
  * come from the registries already in memory; an unlisted address is not a page of its own.
  * @param {object} p
  * @param {string} p.site
  * @param {Iterable<string>} p.docs      docs keys (README.md, how-to/x.md, …)
  * @param {string|null} [p.released]     YYYY-MM-DD of this version: the docs and the home change only with a release
  * @param {Record<string, string[]>} [p.symbols]  chain → listed symbols
+ * @param {Iterable<string>} [p.tickers]  the shares the issuers list, one ticker page each (/token/NVDA)
  */
-export function sitemapUrls ({ site, docs, released = null, symbols = {} }) {
+export function sitemapUrls ({ site, docs, released = null, symbols = {}, tickers = [] }) {
   const pages = [...docs].filter((k) => k.endsWith('.md')).sort((a, b) => (a === 'README.md' ? -1 : b === 'README.md' ? 1 : a.localeCompare(b)))
   return [
     { loc: `${site}/`, lastmod: released },
     ...pages.map((k) => ({ loc: docUrl(site, k), lastmod: released })),
     { loc: `${site}/now` },
+    { loc: `${site}/impostors` },
     { loc: `${site}/api` },
     { loc: `${site}/demo` },
     { loc: `${site}/status` },
     { loc: `${site}/history` },
     ...Object.entries(symbols).flatMap(([chain, list]) => [...new Set(list)].sort().map((s) => ({ loc: `${site}/?${chain}=${encodeURIComponent(s)}` }))),
+    ...[...new Set(tickers)].filter(Boolean).sort().map((t) => ({ loc: `${site}/token/${encodeURIComponent(t)}` })),
   ]
 }
 
@@ -169,6 +173,45 @@ export function docJsonLd ({ site, url, title, description, logo, image, version
         '@type': 'TechArticle', '@id': `${url}#article`, headline: String(title).slice(0, 110), description, url, image, inLanguage: 'en',
         version, isPartOf: { '@id': `${site}/#website` }, publisher: { '@id': `${site}/#organization` }, author: { '@id': `${site}/#organization` },
       },
+    ],
+  }
+}
+
+/**
+ * A ticker page (/token/<TICKER>, apps/stocks-token-page.mjs): the web page with the time of its data, its breadcrumb,
+ * and its questions as a FAQPage. The questions are the ones the page shows, in the same words (tokenFaq).
+ * @param {object} p
+ * @param {string} p.site
+ * @param {string} p.url
+ * @param {string} p.ticker
+ * @param {string} p.title
+ * @param {string} p.description
+ * @param {string} p.logo
+ * @param {{ q: string, a: string }[]} p.faq
+ * @param {string|null} p.dateModified  ISO time of the newest data behind the page
+ */
+export function tokenJsonLd ({ site, url, ticker, title, description, logo, faq = [], dateModified = null }) {
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      ...siteNodes(site, { logo }),
+      {
+        '@type': 'WebPage', '@id': `${url}#page`, name: title, description, url, inLanguage: 'en',
+        ...(dateModified ? { dateModified } : {}),
+        isPartOf: { '@id': `${site}/#website` }, publisher: { '@id': `${site}/#organization` }, breadcrumb: { '@id': `${url}#breadcrumb` },
+        ...(faq.length ? { mainEntity: { '@id': `${url}#faq` } } : {}),
+      },
+      {
+        '@type': 'BreadcrumbList', '@id': `${url}#breadcrumb`,
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: SITE_NAME, item: `${site}/` },
+          { '@type': 'ListItem', position: 2, name: ticker, item: url },
+        ],
+      },
+      ...(faq.length ? [{
+        '@type': 'FAQPage', '@id': `${url}#faq`,
+        mainEntity: faq.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })),
+      }] : []),
     ],
   }
 }

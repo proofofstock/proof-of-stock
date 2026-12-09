@@ -1,0 +1,16 @@
+{
+  "_finding": "Pre-merge audit 09.12: a Base server with no sequencer to read passed nothing, and nothing was read as \"up\". It now says unknown / not_read.",
+  "target": "apps/stocks-simulate.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-simulate.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a Base server with no reader says nothing of the sequencer",
+      "find": "seqRead && typeof seqRead === 'object' ? seqRead : SEQUENCER_NOT_READ",
+      "replace": "seqRead",
+      "expect": "FAIL Base with no sequencer reader at all: context.sequencer unknown (not_read), and no comparison with the limit (sequencer_not_up)"
+    }
+  ]
+}

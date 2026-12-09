@@ -11,11 +11,14 @@
 //   program or an agent. The file names a look-alike by its address and by the issuer's own symbol it copies; the
 //   evidence link shows the rest, labelled, on our page.
 // ⚠ A FLAG IS A CLAIM WITH EVIDENCE, NOT A VERDICT ON ITS CREATOR. The same rule as /api/impostors: published kinds only
-//   (registry_symbol, issuer_name_suffix, registry_name), never a borrowed ticker alone.
+//   (STRONG_RESEMBLANCE_KINDS), never a borrowed ticker alone.
+
+import { STRONG_RESEMBLANCE_KINDS } from '../evm/core/stocks/impostor.mjs'
 
 export const DENYLIST_PATH = '/denylist.json'
 export const DENYLIST_FORMAT = 'pos-denylist/1'
-export const PUBLISHED_KINDS = Object.freeze(['registry_symbol', 'issuer_name_suffix', 'registry_name'])
+/** The published kinds: impostor.mjs's one list, imported (post-deploy audit, 09.12), never a copy here. */
+export const PUBLISHED_KINDS = STRONG_RESEMBLANCE_KINDS
 export const DENYLIST_WARNING = 'Every address in this file is NOT the issuer\'s own stock token: it claims to be one by its symbol or name and is not on the issuer\'s list. Do not import these as tokens. A flag is a claim with evidence, not a verdict on whoever created the token.'
 const HEX40 = /^0x[0-9a-f]{40}$/
 
@@ -71,6 +74,7 @@ export function buildDenylist ({ chains, origin, at }) {
       registry_symbol: 'uses the issuer token\'s exact symbol',
       issuer_name_suffix: 'names itself the way the issuer names its tokens',
       registry_name: 'uses a listed company\'s whole name, backed by its symbol when the name is one word',
+      name_and_symbol: 'both its name and its symbol are a listed stock\'s ticker or company name',
     },
     method: `${origin}/docs/explanation/methodology.md`,
     history: 'Only open flags are here. Closed cases, the dated archive and a feed of changes are available on request: hello@proofofstock.com',

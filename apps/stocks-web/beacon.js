@@ -45,7 +45,7 @@
   document.addEventListener('click', (e) => {
     const el = e.target instanceof Element ? e.target : null
     if (!el) return
-    const run = el.closest('.hero [data-run]'); if (run) return act('chip', run.dataset.run)
+    const run = el.closest('.term-try [data-run]'); if (run) return act('chip', run.dataset.run)
     const tab = el.closest('.tab[data-chain]'); if (tab) return act('tab', tab.dataset.chain)
     const copy = el.closest('[data-copy]'); if (copy) return act('copy', copy.dataset.copy)
     if (el.closest('.addr-copy')) return act('copy', 'address')

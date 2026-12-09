@@ -1,5 +1,5 @@
 {
-  "_finding": "The agent buy example is the one place where the guard's answer turns into a swap. It must hold Proof of Stock's simulate_buy answer to the contract, chain and amount asked and to the issuer's reference (the service's check and its own), send a wallet only in a POST body, take a dry run as a pass only when it succeeded for that very wallet with no revert, hold the fresh route it builds to the quote's minimum and the reference, take the service's words only as codes, build a swap only for the user's own wallet and only to the aggregator's router, and build nothing unless a wallet was given. Outside review, 30.11, added the price, dry-run, chain, amount and code locks.",
+  "_finding": "The agent buy example is the one place where the guard's answer turns into a swap. It must hold Proof of Stock's simulate_buy answer to the contract, chain and amount asked and to the issuer's reference (the service's check and its own), send a wallet only in a POST body, take a dry run as a pass only when it succeeded for that very wallet with no revert, hold the fresh route it builds to the quote's minimum and the reference, take the service's words only as codes, build a swap only for the user's own wallet and only to the aggregator's router, and build nothing unless a wallet was given. Outside review, 30.11, added the price, dry-run, chain, amount and code locks. Outside audit, 08.12 (C-2): the built calldata must name the contract checked, the wallet and USDC.",
   "target": "packages/proofofstock-guard/examples/agent-buy.mjs",
   "runner": [
     "node",
@@ -56,7 +56,7 @@
     },
     {
       "name": "the swap pays out to someone other than the user",
-      "find": "sender: from, recipient: from",
+      "find": "sender: from, recipient: onBehalfOf || from",
       "replace": "sender: from, recipient: '0x0000000000000000000000000000000000000001'",
       "expect": "FAIL with a wallet, the swap is built for that wallet as sender and recipient"
     },
@@ -128,8 +128,8 @@
     },
     {
       "name": "the example dry-run wallet is built for",
-      "find": "const wallet = from || dryRunWallet || null",
-      "replace": "from = from || dryRunWallet; const wallet = from || null",
+      "find": "const wallet = onBehalfOf || from || dryRunWallet || null",
+      "replace": "from = from || dryRunWallet; const wallet = onBehalfOf || from || null",
       "expect": "FAIL a dry-run wallet is dry-run for (POST) and named an example, and nothing is built for it"
     },
     {
@@ -218,9 +218,51 @@
     },
     {
       "name": "the fresh route is not held to the reference",
-      "find": " || Math.abs(routePremium) > maxPremium) {",
-      "replace": ") {",
+      "find": " || Math.abs(routePremium) > maxPremium || !(",
+      "replace": " || !(",
       "expect": "FAIL ...a route at the quote's minimum but past the limit"
+    },
+    {
+      "name": "the built swap carries no deadline of ours",
+      "find": ", deadline: Math.floor(Date.now() / 1000) + ROUTE_DEADLINE_S }",
+      "replace": " }",
+      "expect": "FAIL ...valid on chain for two minutes"
+    },
+    {
+      "name": "C2: the service's reference is not held to the issuer's own price",
+      "find": "    if (Math.abs(refOff) > maxPremium) return stop(1, 'refused', ",
+      "replace": "    if (false) return stop(1, 'refused', ",
+      "expect": "FAIL a compromised service that says 10x the price"
+    },
+    {
+      "name": "C2: the quote is not held to the issuer's own price",
+      "find": "    if (Math.abs(navPremium) > maxPremium) return stop(1, 'refused', ",
+      "replace": "    if (false) return stop(1, 'refused', ",
+      "expect": "FAIL a quote within the limit of the service's reference but past it from the issuer's own price"
+    },
+    {
+      "name": "C2: a swap is built with no price from the issuer",
+      "find": "  } else {\n    return issued.status === 'unavailable'",
+      "replace": "  } else if (false) {\n    return issued.status === 'unavailable'",
+      "expect": "FAIL an issuer that publishes no price for the token"
+    },
+    {
+      "name": "C2: the route is not held to the issuer's own price",
+      "find": " || !(Math.abs(routeNav) <= maxPremium)) {",
+      "replace": ") {",
+      "expect": "FAIL a route within the limit of the service's reference but past it"
+    },
+    {
+      "name": "C2: the issuer's price is taken from the service's answer",
+      "find": "  const nav = issued.nav\n",
+      "replace": "  const nav = issued.nav != null ? sref : null\n",
+      "expect": "FAIL a compromised service that says 10x the price"
+    },
+    {
+      "name": "a built swap is signed whatever addresses it names",
+      "find": "if (!calldataNames(tx.data, [address, onBehalfOf || from, USDC_BASE])) return",
+      "replace": "if (false) return",
+      "expect": "FAIL a built swap naming another recipient is refused, nothing built"
     }
   ]
 }

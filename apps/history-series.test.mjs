@@ -12,6 +12,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import net from 'node:net'
 import { summarizeRows, buildDay, daysToBuild, aggregate, dailyName, DAILY_DIR, SETTLE_MS, main as dailyMain } from '../scripts/stocks/peg-daily.mjs'
 import { parseSeriesQuery, createSeriesBudget, createSeriesStore, SERIES_MAX_DAYS, SERIES_COST_PER_DAY, SERIES_CREDITS_PER_PASS, SERIES_SINCE, SERIES_UNITS } from './stocks-series.mjs'
 import { createStocksWeb } from './stocks-web.mjs'
@@ -224,8 +225,31 @@ console.log('the series in the x402 catalogues (outside audit, 07.12)')
     const sold = offered.at(-1)
     check('...and a payment on it hands the purchase this route and the same extension, for the settle', paid.status === 200 && sold?.resource === 'https://proofofstock.com/api/history/series' && JSON.stringify(sold?.extensions) === JSON.stringify(seriesBazaar()), String(JSON.stringify(sold)).slice(0, 200))
   })
+  // 08.12: the series' 402 answered 502 on the site while /api/pass's did not. The app sent about 4.1 KB of response
+  // headers, mostly the offer in PAYMENT-REQUIRED with its Bazaar extension, past the 4 KB nginx reads from the app by
+  // default (proxy_buffer_size), so nginx refused the answer and x402scan could not list the route. A stand-in the size
+  // of the real offer (the payment module is a host file, absent here): a 500-character resource description (the
+  // module's DESCRIPTION_MAX), its tags and icon, a whole exact-scheme requirement, the pass terms. The status line and
+  // every header, as nginx reads them, must stay under 3.9 KB.
+  const real = () => ({
+    ...v2(), description: 'pay 0.01 USDC on base (x402) for a 10-minute pass at 600 units a minute',
+    acceptsV2: ({ resource, error, extensions }) => ({ x402Version: 2, error, resource: { url: resource, description: 'd'.repeat(500), mimeType: 'application/json', serviceName: 'Proof of Stock', tags: ['rwa', 'tokenized-stocks', 'verification', 'token-safety', 'stocks'], iconUrl: 'https://proofofstock.com/logo.png' }, accepts: [{ scheme: 'exact', network: 'eip155:8453', amount: '10000', asset: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913', payTo: '0x' + '02'.repeat(20), maxTimeoutSeconds: 300, extra: { name: 'USD Coin', version: '2' } }], ...(extensions ? { extensions } : {}) }),
+  })
+  passUntil = 0
+  const headOf = (target) => new Promise((resolve, reject) => {
+    const u = new URL(target)
+    const c = net.connect(Number(u.port), u.hostname, () => c.write(`GET ${u.pathname}${u.search} HTTP/1.1\r\nHost: proofofstock.com\r\nConnection: close\r\n\r\n`))
+    let b = ''
+    c.on('data', (d) => { b += d }).on('end', () => resolve(b.slice(0, b.indexOf('\r\n\r\n') + 4))).on('error', reject)
+  })
+  await serve(real, async (o) => {
+    const head = await headOf(url(o, `chain=base&token=${TOKEN}&from=2026-11-10&to=2026-11-16`))
+    const offer = decode((/\r\npayment-required: ([^\r]*)/i.exec(head) || [])[1])
+    check('the series 402, status line and headers, stays under 3.9 KB, below the 4 KB nginx reads from the app by default', /^HTTP\/1\.1 402 /.test(head) && Buffer.byteLength(head) < 3994, String(Buffer.byteLength(head)))
+    check('...its offer still carries the Bazaar extension, and its error the reason without the pass terms', JSON.stringify(offer?.extensions) === JSON.stringify(seriesBazaar()) && /history series is paid/.test(offer.error) && !offer.error.includes('pay 0.01 USDC'), offer?.error)
+  })
   // The example a catalogue shows is a call that works: the parameters /openapi.json gives pass the series' own check.
-  const api = openApiOf({ origin: 'https://proofofstock.com', priceUsd: 0.01, passMinutes: 10, passRate: 600, version: '0' })
+  const api = openApiOf({ origin: 'https://proofofstock.com', priceUsd: 0.01, passMinutes: 10, passRate: 600, freeRate: 60, version: '0' })
   const ex = new URLSearchParams((api.paths['/api/history/series'].get.parameters || []).filter((p) => p.example != null).map((p) => [p.name, String(p.example)]))
   const bzq = new URLSearchParams(Object.entries(seriesBazaar().bazaar.info.input.queryParams))
   check('/openapi.json\'s and the Bazaar\'s example calls are valid series questions', !parseSeriesQuery(ex, { chains: ['base', 'robinhood'], now: NOW }).status && !parseSeriesQuery(bzq, { chains: ['base', 'robinhood'], now: NOW }).status)

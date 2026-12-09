@@ -41,13 +41,15 @@ export const KEY_IN_URL = 'a key travels in the X-POS-Key header, never in a URL
  * @param {(c:string)=>Map|null} o.readingsOf   the readings window's byToken of a chain
  * @param {(c:string)=>Array|null} o.trustedOf  the trusted records of a chain (freshRecords)
  * @param {(c:string)=>Set|null} o.trustedSet   the same as a set of addresses
+ * @param {(c:string)=>(a:string)=>string} [o.claimGate]  the site's publication gate (apps/stocks-web.mjs claimGateOf):
+ *   a look-alike signal (opened, changed) only for an address it answers 'ok' for. Absent: none is derived.
  * @param {object|null} o.b20           the B20 reader, or null
  * @param {object|null} o.pools         pool life's store (stage 1), or null: its events come through poolEventsOf()
  * @param {object} o.explorers          chain -> explorer base URL
  * @param {(ms:number)=>object} o.session  usEquitySession
  * @param {string|null} o.dir           STP_SIGNALS_DIR: the store, the subscriptions and the keys; null keeps all in memory
  */
-export function createSignals ({ chains, origin, history, readingsOf, trustedOf, trustedSet, b20 = null, pools = null, explorers = {}, session = null, dir = null, keysDir = dir, now = () => Date.now(), log = () => {}, webhooks: whOpts = {} }) {
+export function createSignals ({ chains, origin, history, readingsOf, trustedOf, trustedSet, claimGate = null, b20 = null, pools = null, explorers = {}, session = null, dir = null, keysDir = dir, now = () => Date.now(), log = () => {}, webhooks: whOpts = {} }) {
   const store = createSignalStore({ dir, now, log })
   // The keys live where this process can read and not write (STP_PARTNER_KEYS_DIR on the host): a process taken over
   // cannot mint itself one. Without that setting they sit beside the store.
@@ -69,7 +71,7 @@ export function createSignals ({ chains, origin, history, readingsOf, trustedOf,
       // The list locks unknown (no fresh list) is no trust: nothing is called listed, no original is named.
       const trusted = (a) => Boolean(set && set.has(a))
       take(`${c}:registry`, () => registrySignals({ chain: c, rows: h.registry, from, origin, trusted }))
-      take(`${c}:cases`, () => caseSignals({ chain: c, events: h.events, from, origin, trusted }))
+      take(`${c}:cases`, () => { const g = claimGate ? claimGate(c) : () => 'unchecked'; return caseSignals({ chain: c, events: h.events, from, origin, trusted, claim: (a) => g(a) === 'ok' }) })
       take(`${c}:premium`, () => premiumSignals({ chain: c, byToken: readingsOf(c), records: trustedOf(c) || [], from, origin, session }))
       take(`${c}:pools`, () => poolSignals({ chain: c, events: poolEventsOf(pools, c), from, origin, explorer: explorers[c] || null }))
     }

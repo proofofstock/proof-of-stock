@@ -10,6 +10,10 @@
 //   issuer_name_suffix   the name ends the way the issuer names its tokens ("… Robinhood Token")
 //   registry_name        the whole name is a listed company's name ("NVIDIA", "Marvell Technology"), corporate ending aside;
 //                        a ONE-word name counts only when the symbol backs it (symbolBacksName, 26.11)
+//   name_and_symbol      BOTH the name and the symbol are the listed stock's own: each, letters and digits only, is that
+//                        stock's ticker or its company name ("NVDA"/NVDA, "NVIDIA"/NVIDIA, "Nvidia Corp"/NVDA). The token
+//                        has no identity of its own besides the share's (owner, 08.12: copies another public checker
+//                        catalogued that we did not). A borrowed ticker in ONE field stays `ticker`.
 //   ticker               the symbol equals a registry ticker ignoring case (`NVDA`, `nvda`). WEAK: plenty of memecoins
 //                        borrow a ticker without pretending to be the share, so this is a resemblance, not a claim.
 //
@@ -18,7 +22,13 @@
 
 import { normalizeUntrusted } from './untrusted-text.mjs'
 
-export const RESEMBLANCE_KINDS = Object.freeze(['registry_symbol', 'issuer_name_suffix', 'registry_name', 'ticker'])
+export const RESEMBLANCE_KINDS = Object.freeze(['registry_symbol', 'issuer_name_suffix', 'registry_name', 'name_and_symbol', 'ticker'])
+/**
+ * The kinds that make a token an impostor in everything we publish (the list, the denylist, /verify, the case archive).
+ * The ONE list: verify, the denylist, the impostor list and the report import it, so a new kind cannot reach one surface
+ * and miss another. The Bankr skill ships alone and keeps a copy; impostor.test.mjs holds that copy equal to this list.
+ */
+export const STRONG_RESEMBLANCE_KINDS = Object.freeze(['registry_symbol', 'issuer_name_suffix', 'registry_name', 'name_and_symbol'])
 
 // Robinhood's own convention for its stock tokens' names (see evm/core/screener/equity-filter.mjs, where it was found).
 const ROBINHOOD_NAME = /\S\s+robinhood\s+token\s*$/i
@@ -48,7 +58,36 @@ export function tickerOf (rec) {
 }
 
 const alnum = (s) => normalizeUntrusted(s).toLowerCase().replace(/[^a-z0-9]/g, '')
+// Cyrillic and Greek capitals and lower-case letters drawn like a Latin one. A name that copies a ticker with one of them
+// ("NVDA" written with a Cyrillic A, U+0410) is a deliberate copy, so it is compared as the Latin it shows.
+const LATIN_LOOKALIKE = Object.freeze(Object.fromEntries([...'\u0410A\u0412B\u0415E\u041AK\u041CM\u041DH\u041EO\u0420P\u0421C\u0422T\u0425X\u0430a\u0435e\u043Eo\u0440p\u0441c\u0443y\u0445x\u0456i\u0458j\u0455s\u0501d\u043Ak\u0391A\u0392B\u0395E\u0396Z\u0397H\u0399I\u039AK\u039CM\u039DN\u039FO\u03A1P\u03A4T\u03A5Y\u03A7X\u03BFo\u03BDv\u03BAk\u03B9i\u03B1a\u03C4t\u03C1p\u03C5u'].reduce((acc, ch, i, all) => (i % 2 ? acc : [...acc, [ch, all[i + 1]]]), [])))
+/** The text as the Latin it shows, letters and digits only; null when a letter outside ASCII is left that looks like none. */
+export const shownAscii = (s) => {
+  const raw = [...normalizeUntrusted(s)].map((ch) => LATIN_LOOKALIKE[ch] || ch).join('')
+  return /\p{L}/u.test(raw.replace(/[\u0000-\u007f]/g, '')) ? null : alnum(raw) || null
+}
 /** Two words or more, a hyphen counting as a break ("Coca-Cola", "Rolls-Royce"): distinctive enough without backing. */
+/**
+ * Is a ticker distinctive enough that a token NAMED just the ticker claims the share (name_and_symbol)? 4+ letters and
+ * digits, and not an ordinary word, a name, or a crypto ticker a token would call itself anyway. COMMON_WORD_TICKERS holds
+ * such words: the listed tickers that are one (checked against both registries, 09.12) and the ones a listing could
+ * become (SPOT, GRAB, ALLY: post-deploy audit, 09.12). `node scripts/stocks/ticker-words.mjs` prints every listed 4+
+ * ticker not on it, for a person to read; a new listing that is a word belongs here (deployment/RELEASING.md).
+ */
+export const COMMON_WORD_TICKERS = Object.freeze(new Set([
+  // listed tickers that are words or names (pre-merge audit 08.12, registry check 09.12)
+  'ball', 'beam', 'bill', 'bird', 'boot', 'bros', 'bull', 'cake', 'coin', 'coll', 'comp', 'cost', 'dash', 'dave', 'deck',
+  'ever', 'figs', 'fizz', 'four', 'game', 'glue', 'halo', 'hims', 'hood', 'iron', 'iren', 'jack', 'kura', 'lite', 'love',
+  'lulu', 'mane', 'mara', 'meta', 'next', 'olli', 'onto', 'open', 'path', 'peng', 'phat', 'pins', 'play', 'plug', 'poet',
+  'pump', 'purr', 'quit', 'real', 'riot', 'root', 'sail', 'sana', 'sats', 'serv', 'shop', 'snap', 'snow', 'sofi', 'team',
+  'trip', 'tron', 'uber', 'usde', 'vale', 'vera', 'wing', 'wolf', 'woof', 'wulf', 'yelp', 'yeti', 'zeta',
+  // words a listing could become: a memecoin named one is not claiming a share
+  'ally', 'bark', 'bear', 'base', 'cash', 'cats', 'chad', 'dogs', 'fast', 'fire', 'free', 'frog', 'fund', 'good', 'gold',
+  'grab', 'hope', 'king', 'life', 'moon', 'nova', 'pets', 'pool', 'rent', 'safe', 'spot', 'star', 'wish',
+  // crypto tickers and memes: a token named one copies a coin, not a share
+  'aave', 'avax', 'bonk', 'doge', 'link', 'pepe', 'shib', 'usdc', 'usdt', 'wbtc', 'weth']))
+export const distinctiveTicker = (t) => { const k = alnum(t || ''); return k.length >= 4 && !COMMON_WORD_TICKERS.has(k) }
+
 export const isMultiWord = (own) => /[\s-]/.test(own)
 /** Shorter than this, a ticker or name inside a longer symbol is too likely by chance to count as backing. */
 export const BACKING_MIN = Object.freeze({ ticker: 3, name: 4 })
@@ -130,6 +169,26 @@ function nameHits (identity, recs) {
     const same = recs.filter((x) => registryCompany(x) === own)
     const r = isMultiWord(own) ? same[0] : same.find((x) => symbolBacksName(sym, own, x))
     if (r) hits.push(hit('registry_name', r))
+  }
+  // Both fields are the stock's own (name_and_symbol, 08.12). Each field, letters and digits only and the corporate ending
+  // dropped from the name, must equal the SAME record's ticker or company name. ⚠ One field alone is a borrowed ticker
+  // (a memecoin that happens to share it), so it stays `ticker` below.
+  // ⚠ A name that is only the ticker (pre-merge audit, 08.12): "Coin"/COIN, "Hood"/HOOD, "Meta"/META, "Bull"/BULL are
+  // words a memecoin uses for itself, not a claim to be the share. Such a name counts only when the ticker is
+  // DISTINCTIVE (distinctiveTicker: 4+ characters and not an ordinary word); else the name must be the company name.
+  // A letter drawn like a Latin one counts as that letter ("NVDA" with a Cyrillic A, U+0410, is NVDA); any other letter outside
+  // ASCII keeps the field apart. ⚠ The name must be at least COMPANY_NAME_MIN characters, as for registry_name: "F"/F or
+  // "Nu"/NU are words and single letters, the very borrowed tickers the strong grade must not take in.
+  const keyOf = (s) => { const k = shownAscii(s); return k && k.length >= COMPANY_NAME_MIN ? k : null }
+  const nameKey = keyOf(companyName(identity.name)), nameRaw = keyOf(identity.name), symKey = shownAscii(sym)
+  if (symKey && (nameKey || nameRaw)) {
+    const both = recs.find((x) => {
+      const tk = alnum(tickerOf(x)), co = alnum(registryCompany(x))
+      if (symKey !== tk && symKey !== co) return false
+      const names = [nameKey, nameRaw].filter(Boolean)
+      return (co && names.includes(co)) || (distinctiveTicker(tk) && names.includes(tk))
+    })
+    if (both) hits.push(hit('name_and_symbol', both))
   }
   if (sym) {
     const t = recs.find((r) => tickerOf(r).toLowerCase() === sym.toLowerCase())

@@ -1,0 +1,118 @@
+{
+  "_finding": "Owner, 08.12: the 30-day agent count is distinct agents over the window, from the live server, and says nothing rather than a number it did not count. Pre-merge re-audit, 08.12: a zone id, a dotted tail, a mapped or NAT64 spelling of one address is one key; and the public text says the key-holder can test an address.",
+  "target": "apps/stocks-agent-count.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-agent-count.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "days are summed, not deduplicated",
+      "find": "for (const l of fs.readFileSync(path.join(dir, n), 'utf8').split('\\n')) if (KEY.test(l)) { all.add(l); k++ }",
+      "replace": "for (const l of fs.readFileSync(path.join(dir, n), 'utf8').split('\\n')) if (KEY.test(l)) { all.add(n + l); k++ }",
+      "expect": "FAIL ...the same agent on another day is still one; a new one adds one"
+    },
+    {
+      "name": "a day older than the window is still counted",
+      "find": "              if (!m || m[1] < from || m[1] > d) continue",
+      "replace": "              if (!m || m[1] > d) continue",
+      "expect": "FAIL ...a file older than the window that was left behind is not counted"
+    },
+    {
+      "name": "an empty store says zero instead of nothing",
+      "find": ": { count: null, reason: 'no day has been counted yet', definition }",
+      "replace": ": { count: 0, as_of: new Date(now()).toISOString(), window_days: WINDOW_DAYS, days_counted: 0, since: d, at_least: false, definition }",
+      "expect": "FAIL no counter, no day yet, or a store it cannot open: null with the reason, never a number"
+    },
+    {
+      "name": "the address is written instead of its keyed hash",
+      "find": "      try { fs.appendFileSync(fileOf(today), k + '\\n', { mode: 0o600 }); keys.add(k) }",
+      "replace": "      try { fs.appendFileSync(fileOf(today), k + '\\n' + ip + '\\n', { mode: 0o600 }); keys.add(k) }",
+      "expect": "FAIL what is kept is a 5-hex bucket per line"
+    },
+    {
+      "name": "a young count reads as a month",
+      "find": "const span = s.days_counted < s.window_days ?",
+      "replace": "const span = false ?",
+      "expect": "FAIL ...a count younger than the window says since when; a capped day says \"at least\"; text is escaped"
+    },
+    {
+      "name": "a rotating user agent is a new agent every time",
+      "find": "        if (seen >= UAS_PER_IP) k = mac(a, ",
+      "replace": "        if (false) k = mac(a, ",
+      "expect": "FAIL one address brings at most UAS_PER_IP user agents a day"
+    },
+    {
+      "name": "IPv6 by its /64, not its /48",
+      "find": "  return groups.slice(0, 3)",
+      "replace": "  return groups.slice(0, 4)",
+      "expect": "FAIL ...an IPv6 address counts by its /48"
+    },
+    {
+      "name": "a store that failed once stays failed",
+      "find": "    if (saltError && now() - saltTried < SALT_RETRY_MS) return",
+      "replace": "    if (saltError) return",
+      "expect": "FAIL a store that could not be opened is tried again after a while"
+    },
+    {
+      "name": "an empty salt file breaks the store for good",
+      "find": "      try { if (fs.statSync(f).size === 0) fs.rmSync(f) } catch (e) { if (e.code !== 'ENOENT') throw e }",
+      "replace": "",
+      "expect": "FAIL an empty salt file is made again"
+    },
+    {
+      "name": "a write failure is tried on every request",
+      "find": "        broken = true\n",
+      "replace": "",
+      "expect": "FAIL a day file that cannot be written is said once"
+    },
+    {
+      "name": "the window starts at the first agent, not the store",
+      "find": "              ? { count: estimate(all.size), as_of: new Date(now()).toISOString(), window_days: WINDOW_DAYS, days_counted: daysCounted, since, ",
+      "replace": "              ? { count: estimate(all.size), as_of: new Date(now()).toISOString(), window_days: WINDOW_DAYS, days_counted: days.length, since: days[0], ",
+      "expect": "FAIL the window counted starts the day the store was made"
+    },
+    {
+      "name": "the whole hash is written, not its bucket",
+      "find": "return h.digest('hex').slice(0, BUCKET_BITS / 4) }",
+      "replace": "return h.digest('hex').slice(0, 16) }",
+      "expect": "FAIL what is kept is a 5-hex bucket per line"
+    },
+    {
+      "name": "filled buckets are reported as the count",
+      "find": "? { count: estimate(all.size), as_of:",
+      "replace": "? { count: all.size, as_of:",
+      "expect": "FAIL a day keeps at most KEYS_PER_DAY buckets"
+    },
+    {
+      "name": "a zone id makes a new key",
+      "find": ".toLowerCase().replace(/%.*$/, '')",
+      "replace": ".toLowerCase()",
+      "expect": "FAIL ...a zone id and a dotted IPv4 tail do not escape the /48"
+    },
+    {
+      "name": "a dotted tail is kept as it is",
+      "find": "  if (dotted) {",
+      "replace": "  if (false) {",
+      "expect": "FAIL ...a zone id and a dotted IPv4 tail do not escape the /48"
+    },
+    {
+      "name": "NAT64 is taken by its /48",
+      "find": " || prefix === '100:65435:0:0:0:0'",
+      "replace": "",
+      "expect": "FAIL ...a mapped or NAT64 address is the IPv4 address it carries, in either spelling"
+    },
+    {
+      "name": "a hex mapped address is taken by its /48",
+      "find": "(prefix === '0:0:0:0:0:65535' || ",
+      "replace": "(",
+      "expect": "FAIL ...a mapped or NAT64 address is the IPv4 address it carries, in either spelling"
+    },
+    {
+      "name": "the carried IPv4 address is cut short",
+      "find": "groups[7] >> 8, groups[7] & 255].join",
+      "replace": "groups[7] >> 8, 0].join",
+      "expect": "FAIL ...and two NAT64 callers stay two"
+    }
+  ]
+}

@@ -5,6 +5,7 @@
 import fs from 'node:fs'
 import { SECURITY_HEADERS } from './stocks-web.mjs'
 import { installLinks } from './mcp-install-links.mjs'
+import { toolsFor } from './stocks-mcp-http.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -317,19 +318,33 @@ console.log('the prompt waits with a cursor')
 console.log('connecting from Claude and ChatGPT')
 {
   const agents = (html.match(/<section class="agents"[\s\S]*?<\/section>/) || [''])[0]
-  const items = [...agents.matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => m[1])
-  const gpt = items[1] || ''
-  // Three lines, one each, and each one short: the column stood taller than the card beside it, and a reader who has
-  // already decided to connect does not read a paragraph about it (owner, 15.11). The exact steps are not lost - the
-  // card below carries the whole ChatGPT path and the tutorial carries the plans and the @ step, both checked here.
-  check('Claude, ChatGPT, then the clients that copy from the card, one short line each', items.length === 3 && items[0].startsWith('<b>Claude:</b>') && gpt.startsWith('<b>ChatGPT</b>') && /^<b>Claude Code, other clients, npm:<\/b>/.test(items[2]) && items.every((t) => t.replace(/<[^>]*>/g, '').length < 135), items.map((t) => t.replace(/<[^>]*>/g, '').length).join())
+  const left = (agents.match(/^<section[^>]*>\s*<div>([\s\S]*?)<\/div>\s*<div class="code">/) || [])[1] || ''
+  const text = (t) => t.replace(/<[^>]*>/g, '').replace(/&mdash;/g, '-')
+  // Owner, 09.12: the column read as a wall of text beside the card, about twice its height. It keeps a heading, one
+  // lead line, one counter line, at most three short points, and the tools folded away; the per-client steps live in
+  // the card, a row each. Short is measured here, not promised: each point under 110 characters as read.
+  const points = [...left.matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => m[1])
+  check('the column: a heading, one lead line, the counter line, then at most three short points', /^\s*<h3>Ask it from your agent<\/h3>\s*<p>A public MCP server: no key, no account, read-only\.<\/p>\s*<p class="agents-line faint">/.test(left) && points.length >= 1 && points.length <= 3 && points.every((t) => text(t).length < 110) && !/<ul class="connect"/.test(agents), points.map((t) => text(t).length).join())
+  check('...the points: no wallet, a proof with every verdict, up to 50 addresses a call, each with its link', /^<b>It never touches your wallet:<\/b>.*href="#faq"/.test(points[0] || '') && /^<b>Every verdict carries its proof,?<\/b>.*href="docs\/how-to\/keep-a-receipt\.md"/.test(points[1] || '') && /^<b>Up to 50 addresses per call<\/b>.*href="docs\/reference\/tools\.md"/.test(points[2] || ''))
+  // Two counters, one line: each says what it counts, an unreplaced page shows a dash, not a number, and "How we count"
+  // links each to the page that counts it (audit, 09.12: /status counts apps over 7 days, the API doc the 30-day agents).
+  const line = (left.match(/<p class="agents-line faint">([\s\S]*?)<\/p>/) || [])[1] || ''
+  check('...the counters share one line, and one "How we count" links the agents to the API doc and the apps to /status', /^<span class="agents-30d" id="agents-30d">&mdash; [^<]*<\/span><span class="agent-apps" id="agent-apps" hidden><\/span> How we count: <a class="inline-link" href="docs\/reference\/http-api\.md#route-status-agents">agents<\/a> · <a class="inline-link" href="status">apps<\/a>$/.test(line) && (left.match(/How we count/g) || []).length === 1, line.slice(0, 200))
+  const tools = (left.match(/<details class="agent-tools"(?: open)?>\s*<summary>(\d+) tools<\/summary>([\s\S]*?)<\/details>/) || [])
+  const named = [...(tools[2] || '').matchAll(/<code>([a-z_]+)<\/code>/g)].map((m) => m[1])
+  check('...the tool names are folded under a summary that counts them', tools.length > 0 && Number(tools[1]) === named.length && named.length >= 10, String(tools[1]) + ' vs ' + named.length)
+  // The names are the server's own, in its order: a rename on the server (verb_noun, #412) cannot leave the page behind.
+  check('...and they are the names the server lists, in its order', JSON.stringify(named) === JSON.stringify(toolsFor(24).map((t) => t.name)), named.join(','))
   // The site links to the server's Glama listing: the remote MCP servers list takes an entry only when the provider's own
-  // website links there (owner, 05.12.2026). Beside the tool reference, so the connect column keeps its three lines.
+  // website links there (owner, 05.12.2026). It sits with the tools, folded.
   check('the MCP section links to its Glama listing', agents.includes('href="https://glama.ai/mcp/connectors/xyz.proofofstock/proof-of-stock"'))
   // The rest of the path is one link away, so the link has to point at a page that exists and is the one checked at
   // the end of this block for the plans and the @ step (outside review, 15.11: an href proves nothing on its own).
-  const tutHref = (gpt.match(/href="(docs\/tutorials\/[^"]+)"/) || [])[1]
-  check('...ChatGPT keeps the two things a reader cannot guess: which plans have it, and where the button is', /\(web, paid plans\)/.test(gpt) && /Plugins → \+ → Add custom MCP server/.test(gpt) && tutHref === 'docs/tutorials/connect-an-agent.md' && fs.existsSync(new URL('../' + tutHref, import.meta.url)), String(tutHref))
+  const gptHead = (agents.match(/<div class="code-head"><a class="head-link" href="([^"]+)"><span>ChatGPT[^<]*<\/span><\/a>/) || [])
+  const tutHref = gptHead[1]
+  check('...ChatGPT keeps the two things a reader cannot guess: which plans have it, and where the button is', /<span>ChatGPT \(web, paid plans\)/.test(agents) && /<pre id="mcp-gpt">Plugins → \+ → Add custom MCP server/.test(agents) && tutHref === 'docs/tutorials/connect-an-agent.md' && fs.existsSync(new URL('../' + tutHref, import.meta.url)), String(tutHref))
+  const claudeSteps = (agents.match(/<pre id="mcp-claude">([\s\S]*?)<\/pre>/) || [])[1] || ''
+  check('...Claude (desktop and web) has its own row in the card: the path, then the URL, which its button copies alone', /^Settings → Connectors → Add custom connector → <span id="mcp-claude-url">__MCP_URL__<\/span>$/.test(claudeSteps) && /<button type="button" class="btn" data-copy="mcp-claude-url">copy URL<\/button>/.test(agents))
   const urlBlock = (agents.match(/<pre id="mcp-url">([^<]*)<\/pre>/) || [])[1]
   const ccUrl = (agents.match(/<pre id="mcp-cc">claude mcp add --transport http proofofstock (\S+)<\/pre>/) || [])[1]
   const jsonUrl = (agents.match(/"url": "([^"]+)"/) || [])[1]
@@ -342,9 +357,9 @@ console.log('connecting from Claude and ChatGPT')
   const gptUrl = (gptSteps.match(/<span id="mcp-gpt-url">([^<]*)<\/span>/) || [])[1]
   // The order is the reader's: connect an agent first (URL, then the two clients that need their own steps), then the
 // file for every other client, and last the line for somebody who is writing code instead of connecting anything.
-check('the connect card: URL, one click, Claude Code, ChatGPT, npm, then mcp.json', heads.length === 6 && heads[0] === 'MCP server URL' && heads[1] === 'One click' && heads[2] === 'Claude Code' && heads[3] === 'ChatGPT (web)' && heads[4] === 'npm, for your own code' && heads[5] === 'mcp.json')
+check('the connect card: URL, one click, Claude, Claude Code, ChatGPT, npm, then mcp.json', JSON.stringify(heads) === JSON.stringify(['MCP server URL', 'One click', 'Claude (desktop, web)', 'Claude Code', 'ChatGPT (web, paid plans) · step by step', 'npm, for your own code · no dependencies', 'mcp.json']), heads.join(' | '))
 check('...and the npm line installs the published package, which the page says has no dependencies', /<pre id="npm-i">npm install @proofofstock\/guard<\/pre>/.test(card) && /no dependencies/i.test(agents))
-  check('...the ChatGPT block is one line, like Claude Code: the same path as the line above and the tutorial', !gptSteps.includes('\n') && /^Plugins → \+ → Add custom MCP server → .+ → No authentication → Create as a plugin$/.test(gptSteps))
+  check('...the ChatGPT block is one line, like Claude Code: the same path as the tutorial', !gptSteps.includes('\n') && /^Plugins → \+ → Add custom MCP server → .+ → No authentication → Create as a plugin$/.test(gptSteps))
   check('...its URL is the one the other blocks use, and its copy button copies just that URL', gptUrl === urlBlock && /<button type="button" class="btn" data-copy="mcp-gpt-url">copy URL<\/button>/.test(card) && (gptSteps.match(/<span/g) || []).length === 1)
   const howTo = ['../README.md', '../docs/README.md', '../docs/stocks-passport-agent.md', '../docs/tutorials/connect-an-agent.md'].map((f) => fs.readFileSync(new URL(f, import.meta.url), 'utf8'))
   const tut = howTo[3]

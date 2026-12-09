@@ -3,7 +3,7 @@
 // Three read-only tools, no trading, no wallet, no keys:
 //   find_stock_token   a ticker or name → the issuer-listed tokens on a chain that match it
 //   list_stock_tokens  a chain's issuer registry: symbol, name, address, ISIN, whether the issuer publishes a price
-//   stock_passport     a token address → its passport (evm/core/stocks/passport.mjs)
+//   get_stock_passport a token address → its passport (evm/core/stocks/passport.mjs)
 //
 // Transport: newline-delimited JSON-RPC 2.0 on stdin/stdout, as MCP's stdio transport specifies. Logs go to stderr only:
 // anything else on stdout would corrupt the stream. No SDK dependency, the three methods a tools-only server needs
@@ -26,6 +26,7 @@ import { isEntryPoint } from '../lib/invoked-directly.mjs'
 import { CHAINS } from './stock-peg.mjs'
 import { invalid } from '../lib/mcp-args.mjs'
 import { siteOrigin } from './passport.mjs'
+import { canonicalTool, withDeprecation } from '../lib/mcp-tool-aliases.mjs'
 
 export const PROTOCOL_VERSION = '2025-06-18'
 // The versions it can speak, newest first: a client asking for one of them gets it (apps/stocks-mcp-http.mjs does the same).
@@ -41,18 +42,18 @@ const READ_ONLY = Object.freeze({ readOnlyHint: true, destructiveHint: false, id
 export const TOOLS = Object.freeze([
   {
     name: 'find_stock_token',
-    description: 'Find issuer-listed tokenized stocks on a chain by ticker, company name or ISIN. Returns the official contract addresses. Use it when you have a name and need the address; to check an address you already hold, use stock_passport instead, and for the whole registry list_stock_tokens. A brand that is not the company\'s legal name (Google, SpaceX) finds the issuer\'s token as match_quality brand, never exact; words such as buy or price are dropped when the query as typed finds no exact ticker; with nothing found, did_you_mean names the nearest issuer-listed tokens to search again. An empty result says only that the issuer lists no such token, nothing about impostors. ' + CHAIN_HINT + ' ' + NOTICE,
+    description: 'Find issuer-listed tokenized stocks on a chain by ticker, company name or ISIN. Returns the official contract addresses. Use it when you have a name and need the address; to check an address you already hold, use get_stock_passport instead, and for the whole registry list_stock_tokens. A brand that is not the company\'s legal name (Google, SpaceX) finds the issuer\'s token as match_quality brand, never exact; words such as buy or price are dropped when the query as typed finds no exact ticker; with nothing found, did_you_mean names the nearest issuer-listed tokens to search again. An empty result says only that the issuer lists no such token, nothing about impostors. ' + CHAIN_HINT + ' ' + NOTICE,
     inputSchema: { type: 'object', properties: { chain: { type: 'string', enum: CHAIN_ENUM, description: 'which chain and issuer list to check: base (Coinbase\'s list) or robinhood (Robinhood Chain, Robinhood\'s list)' }, query: { type: 'string', minLength: 1, maxLength: 64, description: 'a ticker (NVDA or NVDAc), a company name (Tesla) or an ISIN (US67066G1040)' } }, required: ['chain', 'query'], additionalProperties: false },
     annotations: { title: 'Find a stock token', ...READ_ONLY },
   },
   {
     name: 'list_stock_tokens',
-    description: 'List every token in a chain\'s issuer registry: symbol, name, contract address, ISIN, multiplier, whether it is minted on the chain and whether the issuer publishes a reference price. The answer opens with the exact count (also the `count` field); quote that number, do not estimate it from the list. On Base many listed tokens are not minted yet and do not trade (`minted`). Use it to enumerate or count the registry; to look up one token by name use find_stock_token, and to check one address use stock_passport. ' + CHAIN_HINT + ' ' + NOTICE,
+    description: 'List every token in a chain\'s issuer registry: symbol, name, contract address, ISIN, multiplier, whether it is minted on the chain and whether the issuer publishes a reference price. The answer opens with the exact count (also the `count` field); quote that number, do not estimate it from the list. On Base many listed tokens are not minted yet and do not trade (`minted`). Use it to enumerate or count the registry; to look up one token by name use find_stock_token, and to check one address use get_stock_passport. ' + CHAIN_HINT + ' ' + NOTICE,
     inputSchema: { type: 'object', properties: { chain: { type: 'string', enum: CHAIN_ENUM, description: 'which chain and issuer list to check: base (Coinbase\'s list) or robinhood (Robinhood Chain, Robinhood\'s list)' } }, required: ['chain'], additionalProperties: false },
     annotations: { title: 'List an issuer registry', ...READ_ONLY },
   },
   {
-    name: 'stock_passport',
+    name: 'get_stock_passport',
     description: 'Check one token contract address in depth. Use it when you hold one address and want the whole picture; to get the official address from a ticker or company name use find_stock_token first. It answers whether the address is in the issuer registry (and, if not, which listed stock its name imitates), the issuer reference price and its age, the latest on-chain price and its premium over that reference, the pool depth (latest.liquidity: the deepest eligible pool in USD, thin below 50,000), the premium history split by US market session, and every gap named. ' + UNITS + ' ' + CHAIN_HINT + ' ' + NOTICE,
     inputSchema: { type: 'object', properties: { chain: { type: 'string', enum: CHAIN_ENUM, description: 'which chain and issuer list to check: base (Coinbase\'s list) or robinhood (Robinhood Chain, Robinhood\'s list)' }, address: { type: 'string', pattern: '^0x[0-9a-fA-F]{40}$', description: 'the token contract address to check, 0x and 40 hex digits; any token, listed or not' }, hours: { type: 'number', minimum: 1, maximum: 720, description: 'how many hours of premium history to summarise (default 72; the HTTP server caps it at what it holds)' }, include_series: { type: 'boolean', description: 'also return series_points, the raw premium time series (large); the session medians in `series` are always there' } }, required: ['chain', 'address'], additionalProperties: false },
     annotations: { title: 'Stock token passport', ...READ_ONLY },
@@ -97,12 +98,13 @@ export async function handle (msg, opts) {
     case 'ping': return reply({})
     case 'tools/list': return reply({ tools: TOOLS })
     case 'tools/call': {
-      const tool = TOOLS.find((t) => t.name === msg.params?.name)
+      // stock_passport, the name before 08.12.2026, still runs get_stock_passport, unlisted (scripts/lib/mcp-tool-aliases.mjs).
+      const tool = TOOLS.find((t) => t.name === canonicalTool(msg.params?.name))
       if (!tool) return error(-32602, `unknown tool: ${String(msg.params?.name).slice(0, 40)}`)
       const args = msg.params?.arguments ?? {}
       const bad = invalid(tool.inputSchema, args)
       if (bad) return error(-32602, bad)
-      return reply(await callTool(tool.name, args, opts))
+      return reply(withDeprecation(await callTool(tool.name, args, opts), msg.params?.name))
     }
     default: return error(-32601, `method not found: ${String(msg.method).slice(0, 40)}`)
   }

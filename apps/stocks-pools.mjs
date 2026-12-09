@@ -44,17 +44,23 @@ export function createPoolStore ({ roots, now = () => Date.now(), log = () => {}
   function refresh (chain) {
     const base = path.join(roots[chain], 'stock-peg')
     try {
-      let tokens = {}, startedAt = null
-      try { const s = JSON.parse(fs.readFileSync(path.join(base, STATE_FILE), 'utf8')); tokens = s && s.tokens && typeof s.tokens === 'object' ? s.tokens : {}; startedAt = s?.started_at ?? null } catch (e) { if (!(e && e.code === 'ENOENT')) throw e }
+      // Unchanged files and the same cut-off day: the last good read stands (site speed, 08.12: reparsed every five minutes).
       const dir = path.join(base, HISTORY_DIR)
       let names = []
       try { names = fs.readdirSync(dir) } catch (e) { if (!(e && e.code === 'ENOENT')) throw e }
       const from = new Date(now() - POOL_KEEP_DAYS * 86400e3).toISOString().slice(0, 10)
-      const events = names.map((f) => f.match(DAY_FILE)).filter((m) => m && m[1] >= from).map((m) => m[0]).sort()
+      const kept = names.map((f) => f.match(DAY_FILE)).filter((m) => m && m[1] >= from).map((m) => m[0]).sort()
+      const statOf = (f) => { try { const st = fs.statSync(f); return `${st.size}:${st.mtimeMs}` } catch (e) { if (e && e.code === 'ENOENT') return 'none'; throw e } }
+      const stamp = [from, statOf(path.join(base, STATE_FILE)), ...kept.map((f) => `${f}:${statOf(path.join(dir, f))}`)].join('|')
+      const prev = state.get(chain)
+      if (prev && !prev.error && prev.stamp === stamp) return
+      let tokens = {}, startedAt = null
+      try { const s = JSON.parse(fs.readFileSync(path.join(base, STATE_FILE), 'utf8')); tokens = s && s.tokens && typeof s.tokens === 'object' ? s.tokens : {}; startedAt = s?.started_at ?? null } catch (e) { if (!(e && e.code === 'ENOENT')) throw e }
+      const events = kept
         .flatMap((f) => rowsOf(path.join(dir, f))).filter((e) => e && POOL_EVENTS.includes(e.event) && typeof e.token_address === 'string')
       const byToken = new Map()
       for (const e of events) { if (!byToken.has(e.token_address)) byToken.set(e.token_address, []); byToken.get(e.token_address).push(e) }
-      state.set(chain, { tokens, events, byToken, startedAt, error: null })
+      state.set(chain, { tokens, events, byToken, startedAt, error: null, stamp })
     } catch (e) {
       const prev = state.get(chain)
       state.set(chain, { ...(prev || { tokens: {}, events: [], byToken: new Map(), startedAt: null }), error: 'the pool archive could not be read' })

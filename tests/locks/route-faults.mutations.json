@@ -1,0 +1,37 @@
+{
+  "_finding": "A crash on chain=constructor was served by simulate_buy for hours on 05.12 and only the analytics, read by hand, showed it: the site now counts every exception and 5xx its two routes serve, for stp-health to tell.",
+  "target": "apps/route-faults.mjs",
+  "runner": ["node", "apps/route-faults.test.mjs"],
+  "mutations": [
+    {
+      "name": "a throw is not counted",
+      "find": "try { return await fn() } catch (e) { thrown = true; faults.note(route, 'exception'); throw e }",
+      "replace": "return fn()",
+      "expect": "FAIL a throw is counted once"
+    },
+    {
+      "name": "a served 5xx is not counted",
+      "find": "if (!thrown) { const k = faultKindOf(res.statusCode, res.getHeader('retry-after')); if (k) faults.note(route, k, res.statusCode) }",
+      "replace": "",
+      "expect": "FAIL a 200 is not counted, a 500 is"
+    },
+    {
+      "name": "every 503 is a server error",
+      "find": "return status === 503 && retryAfter != null && String(retryAfter) !== '' ? 'unavailable' : 'server_error'",
+      "replace": "return 'server_error'",
+      "expect": "FAIL a 503 that says when to ask again"
+    },
+    {
+      "name": "the designed 503s count as alerting",
+      "find": "export const ALERT_KINDS = Object.freeze(['exception', 'server_error'])",
+      "replace": "export const ALERT_KINDS = Object.freeze(['exception', 'server_error', 'unavailable'])",
+      "expect": "FAIL the alerting total leaves out the designed 503s"
+    },
+    {
+      "name": "the /mcp endpoint is not counted",
+      "find": "export const FAULT_ROUTES = Object.freeze(['simulate', 'check_before_buy', 'mcp:simulate_buy', 'mcp:check_before_buy', 'mcp'])",
+      "replace": "export const FAULT_ROUTES = Object.freeze(['simulate', 'check_before_buy', 'mcp:simulate_buy', 'mcp:check_before_buy'])",
+      "expect": "FAIL a tool error is the tool's count, not also the /mcp endpoint's"
+    }
+  ]
+}

@@ -98,7 +98,7 @@ console.log('the units that write our data')
 {
   for (const name of ['stp-peg.service', 'stp-impostors.service', 'stp-mirror.service']) {
     const text = units[name]
-    check(`${name}: writes only each chain's stock-peg/ under /var/lib/pos, created for pos`, words(text, 'StateDirectory').sort().join() === 'pos/base/stock-peg,pos/robinhood/stock-peg' && values(text, 'StateDirectoryMode').join() === '0755')
+    check(`${name}: writes only each chain's stock-peg/ under /var/lib/pos, created for pos`, words(text, 'StateDirectory').filter((d) => !(d === 'stp-impostor-buyers' && name === 'stp-impostors.service')).sort().join() === 'pos/base/stock-peg,pos/robinhood/stock-peg' && values(text, 'StateDirectoryMode').join() === '0755')
     check(`${name}: both chains on /var/lib/pos`, /--chain=base --root=\/var\/lib\/pos\/base/.test(text) && /--chain=robinhood --root=\/var\/lib\/pos\/robinhood/.test(text))
   }
   for (const name of ['stp-peg.service', 'stp-impostors.service']) {
@@ -108,9 +108,18 @@ console.log('the units that write our data')
   for (const [name, text] of Object.entries(units)) {
     const hidden = words(text, 'InaccessiblePaths')
     check(`${name}: the owner's secrets (/etc/pos, /etc/stp) do not exist for it`, hidden.includes('-/etc/pos') && hidden.includes('-/etc/stp'), hidden.join(' '))
-    if (READERS.has(name) || name === 'pos-backup.service') check(`${name}: with its capability, the password files are hidden too`, hidden.includes('-/etc/shadow') && hidden.includes('-/etc/gshadow'))
+    if (READERS.has(name) || name === 'pos-backup.service') check(`${name}: with its capability, the password files and the host's TLS and SSH keys are hidden too`, hidden.includes('-/etc/shadow') && hidden.includes('-/etc/gshadow') && hidden.includes('-/etc/letsencrypt') && hidden.includes('-/etc/ssh'))
   }
   const imp = units['stp-impostors.service']
+  // Who bought the look-alikes (pre-merge audit, 08.12): the salt and the hashed buyers live outside the data root the
+  // site reads, in a directory only the collector's unit is given and that the site and the bot cannot see at all.
+  check('stp-impostors: the buyers\' private state has its own directory, outside /var/lib/pos', words(imp, 'StateDirectory').includes('stp-impostor-buyers') && imp.includes('impostor-buyers.mjs --chain=base --root=/var/lib/pos/base --state-dir=/var/lib/stp-impostor-buyers/base ') && imp.includes('impostor-buyers.mjs --chain=robinhood --root=/var/lib/pos/robinhood --state-dir=/var/lib/stp-impostor-buyers/robinhood '))
+  check('...no other unit is given it', Object.entries(units).filter(([n, t]) => n !== 'stp-impostors.service' && /stp-impostor-buyers/.test([...words(t, 'StateDirectory'), ...words(t, 'ReadWritePaths'), ...words(t, 'ReadOnlyPaths')].join(' '))).length === 0)
+  check('...and the site and the bot cannot see it', ['stp-web.service', 'stp-tg-bot.service'].every((n) => words(units[n], 'InaccessiblePaths').includes('-/var/lib/stp-impostor-buyers')))
+  // Since 09.12 it also holds the buyers' addresses (the purchase ledger): every other unit, whatever its user, is run so
+  // that the path does not exist for it, but the backup, which copies it encrypted (pre-merge audit of #444, 09.12).
+  const seeing = Object.entries(units).filter(([n, t]) => n !== 'stp-impostors.service' && n !== 'pos-backup.service' && !words(t, 'InaccessiblePaths').includes('-/var/lib/stp-impostor-buyers')).map(([n]) => n)
+  check('...nor any other unit but the backup', Object.keys(units).length > 10 && seeing.length === 0, seeing.join(','))
   check('stp-impostors: reads each chain\'s token dataset explicitly', /--root=\/var\/lib\/pos\/base --token-dataset=\/var\/lib\/stp\/base /.test(imp) && /--root=\/var\/lib\/pos\/robinhood --token-dataset=\/var\/lib\/stp\/robinhood /.test(imp))
   check('stp-peg: reads no token dataset', !/token-dataset|\/var\/lib\/stp\//.test(units['stp-peg.service'].replace(/^#.*$/gm, '')))
   check('stp-anchor: reads our data roots, writes only its own directory', values(units['stp-anchor.service'], 'Environment').filter((e) => e.startsWith('STOCKS_ROOT_')).join() === 'STOCKS_ROOT_BASE=/var/lib/pos/base,STOCKS_ROOT_ROBINHOOD=/var/lib/pos/robinhood' && words(units['stp-anchor.service'], 'ReadWritePaths').join() === '/var/lib/stp-anchors' && words(units['stp-anchor.service'], 'StateDirectory').join() === 'stp-anchors')
@@ -123,12 +132,15 @@ console.log('the units that write our data')
   const credentialed = Object.entries(units).filter(([, t]) => values(t, 'LoadCredential').length).map(([n]) => n)
   // The Telegram bot (23.11) is the one other unit given a credential, and it was let in by name: its token speaks for a
   // chat bot, it signs nothing and moves nothing, so it goes by the same LoadCredential path rather than the environment.
-  // The two alert units (security audit, 08.12) are let in by name the same way: their token sends a message to the
-  // owner and nothing else, and as a credential it is in no process environment. Any other unit still fails here.
-  check('exactly four units are given a credential: the anchor mirror (the key), the Telegram bot and the two alert units (chat tokens)', credentialed.sort().join() === 'stp-alert@.service,stp-anchor-mirror.service,stp-health.service,stp-tg-bot.service', credentialed.join())
+  // The two alert units take their token as a credential too (security audit, 08.12), but through a host-only drop-in
+  // (deployment/ALERTS.md), not from these files: see below. Any other unit still fails here.
+  check('exactly two units are given a credential: the anchor mirror (the key) and the Telegram bot (a chat token)', credentialed.sort().join() === 'stp-anchor-mirror.service,stp-tg-bot.service', credentialed.join())
   const tg = units['stp-tg-bot.service']
   check('stp-tg-bot: the token comes from the owner file, by name, never from the environment or a command line', values(tg, 'LoadCredential').join() === 'tg-bot:/etc/pos/tg-bot.env' && !/TG_BOT_TOKEN=/.test(tg.replace(/^#.*$/gm, '')))
-  check('...it reads none of our data roots and writes only its own state directory', values(tg, 'Environment').every((e) => !e.startsWith('STOCKS_ROOT_')) && !values(tg, 'ReadWritePaths').length && words(tg, 'StateDirectory').join() === 'stp-tg-bot' && words(tg, 'InaccessiblePaths').includes('-/var/lib/pos'))
+  // Two directories of its own (08.12): its state (the alert keys, the usage salt and hashed chats) and a counts-only
+  // usage summary for /stats. The site sees the second and not the first.
+  check('...it reads none of our data roots and writes only its own state directories', values(tg, 'Environment').every((e) => !e.startsWith('STOCKS_ROOT_')) && !values(tg, 'ReadWritePaths').length && words(tg, 'StateDirectory').join() === 'stp-tg-bot,stp-tg-bot-stats' && words(tg, 'InaccessiblePaths').includes('-/var/lib/pos'))
+  check('...and the site cannot see the bot state directory', words(units['stp-web.service'], 'InaccessiblePaths').includes('-/var/lib/stp-tg-bot'))
   check('...and it may only reach the network and name resolution: nothing group-readable, no other process visible', words(tg, 'RestrictAddressFamilies').sort().join() === 'AF_INET,AF_INET6,AF_UNIX' && /^UMask=0077$/m.test(tg) && /^ProtectProc=invisible$/m.test(tg) && /^SystemCallFilter=@system-service$/m.test(tg))
   check('stp-anchor-mirror: the key comes from the owner file, by name, never from the environment', values(mirror, 'LoadCredential').join() === 'anchor-key:/etc/pos/anchor.key' && !/anchor.key=|STP_ANCHOR_KEY=/.test(mirror))
   check('...it writes only the anchors directory and runs after the anchor itself', words(mirror, 'ReadWritePaths').join() === '/var/lib/stp-anchors' && /^After=stp-anchor\.service$/m.test(mirror))
@@ -147,10 +159,26 @@ console.log('the units that write our data')
   check('...and the server takes a socket only through the protocol, never a fixed descriptor', /systemdListenFd\(\)/.test(fs.readFileSync(path.join(ROOT, 'apps', 'stocks-web.mjs'), 'utf8')))
   const health = units['stp-health.service']
   check('stp-health: our roots, the token datasets, and the backup status', /^Environment=POS_TOKEN_DATASET_BASE=\/var\/lib\/stp\/base$/m.test(health) && /^Environment=POS_TOKEN_DATASET_ROBINHOOD=\/var\/lib\/stp\/robinhood$/m.test(health) && /^Environment=POS_BACKUP_STATUS=\/var\/lib\/pos-backup\/status\.json$/m.test(health))
-  for (const name of ['stp-health.service', 'stp-alert@.service']) {
-    check(`${name}: the chat from /etc/pos/alert.env, the old /etc/stp file only until it exists`, values(units[name], 'EnvironmentFile').join() === '-/etc/stp/alert.env,-/etc/pos/alert.env')
-    // Security audit, 08.12: the token as a credential, with an empty fallback so a host without the file still starts.
-    check(`${name}: ...the bot token as a credential, from a root file, with an empty fallback until it exists`, values(units[name], 'LoadCredential').join() === 'alert-telegram-token:/etc/pos/alert-telegram-token' && values(units[name], 'SetCredential').join() === 'alert-telegram-token:')
+  // The partner key of the live checks of simulate_buy (scripts/stocks/simulate-probe.mjs, live-invariants.mjs) is read
+  // from its own owner file, beside the bot token, by the two units that ask the site and by no other.
+  const PROBE = '-/etc/pos/probe.env'
+  for (const name of ['stp-health.service', 'stp-alert@.service', 'stp-invariants.service']) {
+    check(`${name}: the chat from /etc/pos/alert.env, the old /etc/stp file only until it exists`, values(units[name], 'EnvironmentFile').filter((f) => f !== PROBE).join() === '-/etc/stp/alert.env,-/etc/pos/alert.env')
+    // 09.12: a unit naming an absent credential file does not start, and on the host's systemd 255 an empty SetCredential=
+    // does not save it. An alert unit that cannot start is silence, so the repository's alert units name no credential
+    // of any kind: the token comes as one only through the host-only drop-in, written after the file (deployment/ALERTS.md).
+    const credLines = units[name].split('\n').filter((l) => /^\s*(LoadCredential|LoadCredentialEncrypted|ImportCredential|SetCredential|SetCredentialEncrypted)\s*=/.test(l))
+    check(`${name}: ...names no credential file, so it starts on a host without one`, credLines.length === 0, credLines.join(' | '))
+  }
+  {
+    // The host step that adds the credential: it refuses to write the drop-in without a non-empty token file, the
+    // drop-in names exactly that file under the name alert.mjs reads, and it covers the three units that alert.
+    const doc = fs.readFileSync(path.join(ROOT, 'deployment', 'ALERTS.md'), 'utf8')
+    const step = (doc.match(/```sh\n(\s*install -d -m 0755 \/etc\/pos[\s\S]*?)```/) || [])[1] || ''
+    const write = step.indexOf("> /etc/pos/alert-telegram-token"), guard = step.indexOf('test -s /etc/pos/alert-telegram-token ||'), dropin = step.indexOf('alert-token.conf')
+    check('ALERTS.md: the drop-in is written only after the token file, and only when that file is not empty', write > 0 && guard > write && dropin > guard && /test -s \/etc\/pos\/alert-telegram-token \|\| \{ echo [^}]*exit 1; \}/.test(step))
+    check('...it names that file under the credential name the alert code reads, for the three units that alert, then reloads systemd', /printf '\[Service\]\\nLoadCredential=alert-telegram-token:\/etc\/pos\/alert-telegram-token\\n' > \/etc\/systemd\/system\/\$u\.d\/alert-token\.conf/.test(step) && /for u in stp-health\.service stp-alert@\.service stp-invariants\.service; do/.test(step) && step.indexOf('systemctl daemon-reload') > dropin)
+    check('...and says to remove the drop-ins before the file, never the file alone', /Never remove `\/etc\/pos\/alert-telegram-token` while the drop-in is there/.test(doc) && /remove the drop-ins first/.test(doc))
   }
   {
     const { alertToken, ALERT_TOKEN_CREDENTIAL } = await import('../scripts/lib/alert.mjs')
@@ -159,9 +187,16 @@ console.log('the units that write our data')
     fs.writeFileSync(path.join(dir, ALERT_TOKEN_CREDENTIAL), 'FROM-CRED\n')
     fs.writeFileSync(path.join(empty, ALERT_TOKEN_CREDENTIAL), '')
     check('the alert token is read from the credential first, by the name the units hand it under', ALERT_TOKEN_CREDENTIAL === 'alert-telegram-token' && alertToken({ CREDENTIALS_DIRECTORY: dir, STP_ALERT_TELEGRAM_TOKEN: 'FROM-ENV' }) === 'FROM-CRED')
-    check('...and from the environment only while the credential is empty (the SetCredential fallback) or absent', alertToken({ CREDENTIALS_DIRECTORY: empty, STP_ALERT_TELEGRAM_TOKEN: 'FROM-ENV' }) === 'FROM-ENV' && alertToken({ STP_ALERT_TELEGRAM_TOKEN: 'FROM-ENV' }) === 'FROM-ENV' && alertToken({}) === '')
+    check('...and from the environment only while the credential is empty or absent (no drop-in)', alertToken({ CREDENTIALS_DIRECTORY: empty, STP_ALERT_TELEGRAM_TOKEN: 'FROM-ENV' }) === 'FROM-ENV' && alertToken({ STP_ALERT_TELEGRAM_TOKEN: 'FROM-ENV' }) === 'FROM-ENV' && alertToken({}) === '')
     fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(empty, { recursive: true, force: true })
   }
+  const probed = Object.entries(units).filter(([, t]) => values(t, 'EnvironmentFile').includes(PROBE)).map(([n]) => n).sort()
+  check('the probe key reaches only the two units that ask the site, by EnvironmentFile, never in a command line', probed.join() === 'stp-health.service,stp-invariants.service' && Object.values(units).every((t) => !/STP_PROBE_KEY=/.test(t.replace(/^#.*$/gm, ''))), probed.join())
+  check('stp-invariants: runs the live check against the site itself, and tells what it finds', /^ExecStart=\/usr\/bin\/node scripts\/stocks\/live-invariants\.mjs --site http:\/\/127\.0\.0\.1:3005\/stocks --alert$/m.test(units['stp-invariants.service'] || '') && /^OnFailure=stp-alert@%n\.service$/m.test(units['stp-invariants.service'] || ''))
+  const invTimer = fs.readFileSync(path.join(UNITS_DIR, 'stp-invariants.timer'), 'utf8')
+  check('stp-invariants.timer: daily, before the morning message, starts its own service, never made up at boot', values(invTimer, 'OnCalendar').join() === '*-*-* 04:30:00' && values(invTimer, 'Unit').join() === 'stp-invariants.service' && values(invTimer, 'WantedBy').join() === 'timers.target' && !/^Persistent=true/m.test(invTimer))
+  // The run's own budget (live-invariants.mjs --budget-min, default 100) ends inside the unit's timeout, so it alerts.
+  check('...and the run ends inside the unit\'s timeout', values(units['stp-invariants.service'], 'TimeoutStartSec').join() === '2h' && /opt\('budget-min', '100'\)/.test(fs.readFileSync(path.join(ROOT, 'scripts', 'stocks', 'live-invariants.mjs'), 'utf8')))
 }
 
 console.log('the script defaults')

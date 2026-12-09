@@ -1,0 +1,13 @@
+{
+  "_finding": "Who bought the fake on a case's preview picture (owner, 08.12): the line is drawn when someone bought, and only then.",
+  "target": "apps/stocks-impostor-card.mjs",
+  "runner": ["node", "apps/impostor-buyers-web.test.mjs"],
+  "mutations": [
+    {
+      "name": "the line is never drawn",
+      "find": "  if (bought) c.text('caps', bought.toUpperCase()",
+      "replace": "  if (false) c.text('caps', bought.toUpperCase()",
+      "expect": "FAIL the case picture draws the line when someone bought it, and only then"
+    }
+  ]
+}

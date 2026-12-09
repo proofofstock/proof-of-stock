@@ -5,10 +5,10 @@ issuer's own, what the issuer says it is worth, and how far the chain trades fro
 
 ```
 Is 0x… on Base the issuer's tokenized stock?      → /verify, verify_stock_tokens
-What does the issuer say it is worth, and since?  → stock_passport: reference, reference.age_s
-How far does the chain trade from that?            → stock_passport: latest.premium
+What does the issuer say it is worth, and since?  → get_stock_passport: reference, reference.age_s
+How far does the chain trade from that?            → get_stock_passport: latest.premium
 What would $25 get, and would the swap pass?      → /api/simulate, simulate_buy
-May the issuer's own rules stop a transfer?       → stock_passport: latest.transfers (B20, Base)
+May the issuer's own rules stop a transfer?       → get_stock_passport: latest.transfers (B20, Base)
 ```
 
 ## Quick start
@@ -43,7 +43,7 @@ Recipes for one task each.
 - [Check a purchase against your own policy](how-to/check-before-buy.md): `check_before_buy`, one allow, deny or
   unknown for a contract and an amount, with the evidence for each rule, and an agent that obeys it.
 - [Alert when the on-chain price drifts from the issuer's reference](how-to/alert-on-gap.md): poll `/api/overview` or
-  `stock_passport`, with a small Node script.
+  `get_stock_passport`, with a small Node script.
 - [Subscribe to signals](how-to/subscribe-to-signals.md): what changed (listings, look-alikes, premium crossings,
   transfer rules) as facts with evidence: the free feed, the live feed with a partner key, signed webhooks.
 - [Compare one stock across Base and Robinhood Chain](how-to/compare-venues.md): `/api/matrix` and `compare_venues`.

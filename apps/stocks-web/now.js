@@ -10,7 +10,7 @@
   function ago (s) {
     return s < 90 ? Math.round(s) + ' s ago' : s < 5400 ? Math.round(s / 60) + ' min ago' : s < 172800 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' days ago'
   }
-  document.querySelectorAll('td.nw-time[data-at]').forEach(function (td) {
+  document.querySelectorAll('.nw-time[data-at]').forEach(function (td) {
     var at = Number(td.getAttribute('data-at'))
     if (at > 0 && Date.now() >= at) td.textContent = ago((Date.now() - at) / 1000)
   })
@@ -29,7 +29,7 @@
     var body = table.tBodies[0]
     if (!body) return
     table.querySelectorAll('button[data-sort]').forEach(function (btn) {
-      var th = btn.parentNode
+      var th = btn.closest('th')
       btn.addEventListener('click', function () {
         var key = btn.getAttribute('data-sort')
         var down = th.getAttribute('aria-sort') !== 'descending'

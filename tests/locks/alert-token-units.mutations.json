@@ -1,5 +1,5 @@
 {
-  "_finding": "Security audit, 08.12: the alert units take the bot token as a credential. Without the empty SetCredential fallback a host that has not written the file yet would fail to start them, and the alerts would go silent.",
+  "_finding": "Security audit, 08.12, then the host check of 09.12: the alert units took the bot token by LoadCredential with an empty SetCredential fallback, but on systemd 255 a unit naming an absent credential file does not start, fallback or not. Installed on a host without the file, the alerts and the health check would have gone silent. The repository units now name no credential; the token comes as one only through a host-only drop-in written after the file.",
   "target": "deployment/systemd/stp-health.service",
   "runner": [
     "node",
@@ -7,16 +7,22 @@
   ],
   "mutations": [
     {
-      "name": "no fallback when the file is absent",
-      "find": "SetCredential=alert-telegram-token:\n",
-      "replace": "",
-      "expect": "FAIL stp-health.service: ...the bot token as a credential, from a root file, with an empty fallback until it exists"
+      "name": "the credential file named in the unit again",
+      "find": "Environment=STP_ALERT_STATE=/var/lib/stp-alerts/state.json\n",
+      "replace": "LoadCredential=alert-telegram-token:/etc/pos/alert-telegram-token\nEnvironment=STP_ALERT_STATE=/var/lib/stp-alerts/state.json\n",
+      "expect": "FAIL stp-health.service: ...names no credential file, so it starts on a host without one"
     },
     {
-      "name": "the token back in the environment only",
-      "find": "LoadCredential=alert-telegram-token:/etc/pos/alert-telegram-token\n",
-      "replace": "",
-      "expect": "FAIL stp-health.service: ...the bot token as a credential"
+      "name": "the old file with the empty fallback",
+      "find": "Environment=STP_ALERT_STATE=/var/lib/stp-alerts/state.json\n",
+      "replace": "LoadCredential=alert-telegram-token:/etc/pos/alert-telegram-token\nSetCredential=alert-telegram-token:\nEnvironment=STP_ALERT_STATE=/var/lib/stp-alerts/state.json\n",
+      "expect": "FAIL stp-health.service: ...names no credential file, so it starts on a host without one"
+    },
+    {
+      "name": "an import from the credential store instead",
+      "find": "Environment=STP_ALERT_STATE=/var/lib/stp-alerts/state.json\n",
+      "replace": "ImportCredential=alert-telegram-token\nEnvironment=STP_ALERT_STATE=/var/lib/stp-alerts/state.json\n",
+      "expect": "FAIL stp-health.service: ...names no credential file, so it starts on a host without one"
     }
   ]
 }

@@ -1,0 +1,46 @@
+{
+  "_finding": "08.12: the terminal is served short; the running strip stands above it with no label; the try chips stand right under it, not in the hero.",
+  "target": "apps/stocks-web/index.html",
+  "runner": [
+    "node",
+    "apps/landing-terminal.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the terminal is served at its full height",
+      "find": "<main class=\"term idle\" id=\"terminal\"",
+      "replace": "<main class=\"term\" id=\"terminal\"",
+      "expect": "FAIL the terminal is served short"
+    },
+    {
+      "name": "the one line is dropped",
+      "find": "    <p class=\"term-intro\">Is this token the stock it claims to be, and what does it trade at right now?</p>\n",
+      "replace": "",
+      "expect": "FAIL it holds the title bar with the chain tabs, one line"
+    },
+    {
+      "name": "the blue label comes back",
+      "find": "    <div class=\"tape-track\"><div id=\"tape\" class=\"tape-run\"></div></div>",
+      "replace": "    <span class=\"tape-label\">on-chain vs issuer</span>\n    <div class=\"tape-track\"><div id=\"tape\" class=\"tape-run\"></div></div>",
+      "expect": "FAIL the label is gone"
+    },
+    {
+      "name": "the strip loses its name",
+      "find": " role=\"group\" aria-label=\"On-chain price vs the issuer's, live\" title=\"On-chain price vs the issuer's\">",
+      "replace": ">",
+      "expect": "FAIL the strip says what its numbers are"
+    },
+    {
+      "name": "a chip is put back into the hero",
+      "find": "    <a class=\"wire\" href=\"#mcp\"",
+      "replace": "    <button type=\"button\" class=\"chip\" data-run=\"NVDA\">NVDA</button>\n    <a class=\"wire\" href=\"#mcp\"",
+      "expect": "FAIL the hero has none"
+    },
+    {
+      "name": "a chip is lost on the way down",
+      "find": "    <button type=\"button\" class=\"chip wide-only\" data-run=\"now\">biggest gaps now</button>\n",
+      "replace": "",
+      "expect": "FAIL they stand right under the terminal"
+    }
+  ]
+}

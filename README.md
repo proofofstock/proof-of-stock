@@ -38,7 +38,7 @@ short. The dated record is [CHANGELOG.md](CHANGELOG.md); in one line per release
 | Date | Release | What shipped |
 |---|---|---|
 | 2026-11-08 | 0.1.0 | The passport, the price recorder (every 15 minutes), the impostor list and the public site |
-| 2026-11-10 | 0.2.0 | `/verify`, the embeddable badge, MCP `verify_stock_tokens` and `recent_impostors`, the agent guard with an AgentKit action |
+| 2026-11-10 | 0.2.0 | `/verify`, the embeddable badge, MCP `verify_stock_tokens` and `list_recent_impostors`, the agent guard with an AgentKit action |
 | 2026-11-10 | 0.3.0 | Documentation at `/docs/`, `/llms.txt`, the Base ↔ Robinhood premium matrix |
 | 2026-11-11 | 0.4.0 | The case archive; the guard trusts only a well-formed answer |
 | 2026-11-11 | 0.5.0 | The source is public (this repository) |
@@ -111,7 +111,7 @@ No key and no sign-up for any of these, within the free limit.
 | **Site** | [proofofstock.com](https://proofofstock.com): paste an address or type a ticker. |
 | **Demo Agent** | [proofofstock.com/demo](https://proofofstock.com/demo): an agent searches the market for a stock by name, and Proof of Stock tells the original from the rest, live in the browser. Nothing is signed. |
 | **Telegram bot** | [@ProofofStockBot](https://t.me/ProofofStockBot): send it a contract address for the verdict, or a ticker for the issuer's own contract. |
-| **MCP server** | `https://proofofstock.com/mcp` (Streamable HTTP, stateless). Thirteen tools: `find_stock_token`, `list_stock_tokens`, `stock_passport`, `verify_stock_tokens`, `recent_impostors`, `compare_venues`, `verify_anchor`, `largest_gaps`, `data_freshness`, `address_on_date`, `simulate_buy`, `check_before_buy`, `recent_signals`. |
+| **MCP server** | `https://proofofstock.com/mcp` (Streamable HTTP, stateless). Thirteen tools: `find_stock_token`, `list_stock_tokens`, `get_stock_passport`, `verify_stock_tokens`, `list_recent_impostors`, `compare_venues`, `verify_anchor`, `list_largest_gaps`, `get_data_freshness`, `get_address_on_date`, `simulate_buy`, `check_before_buy`, `list_recent_signals`; the names before 08.12.2026 still answer ([old tool names](docs/reference/tools.md#old-names)). |
 | **JSON API** | `GET /verify`, `GET /badge.svg`, `GET /api/passport` and more. Every route and tool with what it costs: [proofofstock.com/api](https://proofofstock.com/api). Reference: [HTTP API](docs/reference/http-api.md). |
 | **Token list** | [`/tokenlist.json`](https://proofofstock.com/tokenlist.json): the issuer-listed tokens that trade in a pool, as a Uniswap token list for a wallet or DEX front end to import. Never an impostor. [Reference](docs/reference/http-api.md#route-tokenlist). |
 | **Look-alike list** | [`/denylist.json`](https://proofofstock.com/denylist.json): every look-alike we flag right now, on both chains, in one file, for a wallet or security API to warn before a swap. Not a token list. [Reference](docs/reference/http-api.md#route-denylist). |
@@ -190,7 +190,8 @@ switch is tripped. More in
 
 ## What it does not do
 
-- **It only reads.** It never trades, has no accounts and no cookies, and holds no wallet of yours. It has two keys, both on our own server, each holding only gas. The anchor key writes our daily anchor hash to Base and Robinhood Chain, from its own address, value zero; nothing you send can make it sign. The settlement key exists only for [paid passes](docs/how-to/pay-per-call.md): it submits the USDC payment a buyer signed, exactly as signed, and can neither change the payee nor the amount; the payment goes to a separate wallet it does not control.
+- **The site and its tools only read.** They never trade, have no accounts and no cookies, and hold no wallet of yours. The site has two keys, both on our own server, each holding only gas. The anchor key writes our daily anchor hash to Base and Robinhood Chain, from its own address, value zero; nothing you send can make it sign. The settlement key exists only for [paid passes](docs/how-to/pay-per-call.md): it submits the USDC payment a buyer signed, exactly as signed, and can neither change the payee nor the amount; the payment goes to a separate wallet it does not control.
+- **The one thing here that buys is the [Buy skill](packages/buy-skill/buy-stock-token/SKILL.md),** and it runs on your own machine: only the stock you name, and in limit mode only up to the limit you sign. A wallet or key on your machine signs; our servers never see it.
 - **It is not advice.** An answer is a fact about data at a stated time. See [Legal](docs/legal.md).
 - **"Not listed" is not "fake".** A genuine token of another issuer answers the same. Only Coinbase on Base and
   Robinhood on Robinhood Chain are checked.

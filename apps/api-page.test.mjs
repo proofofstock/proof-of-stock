@@ -52,7 +52,7 @@ const onPage = render(PASS), offPage = render(null)
 console.log('the prices are the server\'s')
 {
   check(`the free tier is the limiter's ${PER_MINUTE} units a minute`, PER_MINUTE > 0 && onPage.includes(`<b>${PER_MINUTE} units</b>`))
-  check(`the passport costs ${PASSPORT_UNITS} units, over HTTP and over MCP`, costOf(card(onPage, 'r-passport')) === `${PASSPORT_UNITS} units` && costOf(card(onPage, 't-stock_passport')) === `${PASSPORT_UNITS} units`)
+  check(`the passport costs ${PASSPORT_UNITS} units, over HTTP and over MCP`, costOf(card(onPage, 'r-passport')) === `${PASSPORT_UNITS} units` && costOf(card(onPage, 't-get_stock_passport')) === `${PASSPORT_UNITS} units`)
   check('a batch costs ⌈n/10⌉, over HTTP and over MCP', costOf(card(onPage, 'r-verify-batch')) === '⌈n/10⌉ units' && costOf(card(onPage, 't-verify_stock_tokens')) === '⌈n/10⌉ units' && /Costs ⌈n\/10⌉ units of the rate limit/.test(httpDoc))
   check('the routes outside the limit say so: the badge, /anchors/, /api/status/payments', ['r-badge', 'r-anchors', 'r-payments'].every((id) => costOf(card(onPage, id)) === 'outside the limit') && costOf(card(onPage, 'r-find')) === '1 unit')
   check(`the free batch is the server's ${MAX_VERIFY_BATCH}, the paid one ${PAID_VERIFY_BATCH}`, card(onPage, 'r-verify-batch').includes(`up to ${MAX_VERIFY_BATCH} addresses`) && card(onPage, 'r-verify-big').includes(`${MAX_VERIFY_BATCH + 1} to ${PAID_VERIFY_BATCH} addresses`))

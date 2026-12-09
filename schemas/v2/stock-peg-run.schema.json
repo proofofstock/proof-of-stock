@@ -53,6 +53,7 @@
         "tokens_read": { "type": "integer", "minimum": 0 },
         "breaker": { "type": ["string", "null"], "description": "set when the run stopped reading the chain after several failed tokens in a row; the later rows stand on the aggregators" },
         "read_errors": { "type": "integer", "minimum": 0, "description": "tokens whose chain read failed; those rows stand on the aggregators" },
+        "node_switches": { "type": "integer", "minimum": 0, "description": "calls the chain's first node failed (a limit, an outage, a block it did not have yet) that were asked of the next node of the chain's list; each call is answered whole by one node. Absent from runs before the recorder had a node list" },
         "oracle_down": { "type": "integer", "minimum": 0, "description": "pools read whose price oracle reverted (Metric pools), so they could not trade at that block; the aggregator's price for each was set aside for that reading. Absent from runs before this was counted" }
       },
       "additionalProperties": false

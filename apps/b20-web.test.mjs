@@ -109,7 +109,7 @@ console.log('a token with no price reading')
 {
   const f = await get(`/api/passport?chain=base&address=${FRESH}`)
   check('listed today, no reading, paused on chain: the passport says it at the top level, with its note', f.status === 200 && f.json.latest === null && f.json.transfers?.state === 'paused' && f.json.notes.includes('transfers_paused'))
-  check('...and the MCP lead says it', /Transfers: paused on chain/.test((await mcp('stock_passport', { chain: 'base', address: FRESH })).structuredContent.summary))
+  check('...and the MCP lead says it', /Transfers: paused on chain/.test((await mcp('get_stock_passport', { chain: 'base', address: FRESH })).structuredContent.summary))
   const ok = await get(`/api/passport?chain=base&address=${OK}`)
   check('with a reading, the top-level block and latest.transfers are the same object', JSON.stringify(ok.json.transfers) === JSON.stringify(ok.json.latest.transfers))
 }
@@ -143,9 +143,9 @@ console.log('the status path for health-check')
 
 console.log('the lead and the token page')
 {
-  const r = await mcp('stock_passport', { chain: 'base', address: PAU })
+  const r = await mcp('get_stock_passport', { chain: 'base', address: PAU })
   check('the MCP lead names the pause, the chain first, then the issuer\'s list', /Transfers: paused on chain/.test(r.structuredContent.summary) && /The chain says transfers are paused and the issuer's list says not paused/.test(r.structuredContent.summary) && r.structuredContent.notes.includes('transfers_paused'))
-  const rr = await mcp('stock_passport', { chain: 'base', address: OK })
+  const rr = await mcp('get_stock_passport', { chain: 'base', address: OK })
   check('...restricted said as the chain\'s fact, with its reason', /Transfers: restricted by the issuer's B20 rules \(ordinary_wallet_refused\)/.test(rr.structuredContent.summary))
   check('no reading: the lead says unknown, never open', /unknown \(not_read\)/.test(transfersWords({ state: 'unknown', reason: 'not_read', age_s: null })) && transfersWords(null) === null)
   const rh1 = await get(`/api/passport?chain=robinhood&address=${R}`)

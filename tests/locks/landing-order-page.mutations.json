@@ -1,0 +1,28 @@
+{
+  "_finding": "08.12: the front page reads hero, how it works, terminal, what a dry run means; the terminal stays on the front page.",
+  "target": "apps/stocks-web/index.html",
+  "runner": [
+    "node",
+    "apps/landing-order.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the terminal can no longer take the focus",
+      "find": "<main class=\"term idle\" id=\"terminal\" tabindex=\"-1\"",
+      "replace": "<main class=\"term idle\" id=\"terminal\"",
+      "expect": "FAIL nothing stands between the hero and how it works"
+    },
+    {
+      "name": "something is put between the hero and how it works",
+      "find": "  </header>\n\n  <section class=\"flow\" id=\"how\"",
+      "replace": "  </header>\n\n  <div class=\"x\"></div>\n\n  <section class=\"flow\" id=\"how\"",
+      "expect": "FAIL nothing stands between the hero and how it works"
+    },
+    {
+      "name": "the dry-run section moves above the terminal",
+      "find": "  <main class=\"term idle\" id=\"terminal\"",
+      "replace": "  <section class=\"dry\" id=\"dry-run\"></section>\n  <main class=\"term idle\" id=\"terminal\"",
+      "expect": "FAIL hero with the positioning line, how it works, the ticker, the terminal"
+    }
+  ]
+}

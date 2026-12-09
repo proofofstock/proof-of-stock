@@ -28,7 +28,7 @@ console.log('H0: a case the narrowed name rule no longer holds (v3, 26.11)')
   run(root, [snap, nvda], T0)
   // Make the archive look as v2 wrote it.
   const dir = path.join(root, 'stock-peg', HISTORY_DIR)
-  for (const f of fs.readdirSync(dir)) fs.writeFileSync(path.join(dir, f), fs.readFileSync(path.join(dir, f), 'utf8').split('impostor-strong-v3').join('impostor-strong-v2'))
+  for (const f of fs.readdirSync(dir)) fs.writeFileSync(path.join(dir, f), fs.readFileSync(path.join(dir, f), 'utf8').split(CASE_RULE_VERSION).join('impostor-strong-v2'))
   const logs = []
   const h = recordCases({ root, list: list([nvda]), registry: new Set([R]), chainId: 8453, at: T1, validate: validateV2, log: (m) => logs.push(m) })
   const gone = rowsOf(root, 'cases-').find((r) => r.event === 'gone' && r.address === A)
@@ -71,7 +71,7 @@ console.log('H1: the case archive')
   check('the reason is the imitated stock leaving the issuer\'s list, or the token no longer copying one', goneReason({ registry_address: '0xr' }, new Set()) === 'imitated_left_list' && goneReason({ registry_address: '0xr' }, new Set(['0xr'])) === 'no_longer_matches' && goneReason({ registry_address: null }, new Set()) === 'no_longer_matches')
   const RN = new Set(['0xr'])
   check('a name-rule case opened under an older rule, stock still listed, closes as rule_narrowed (v3, 26.11)', goneReason({ kind: 'registry_name', rule_version: 'impostor-strong-v2', name: 'Snap', symbol: 'THANOS', ticker: 'SNAP', registry_address: '0xr' }, RN) === 'rule_narrowed')
-  check('...the same case under the current rule closes as no longer matching', goneReason({ kind: 'registry_name', rule_version: CASE_RULE_VERSION, name: 'Snap', symbol: 'THANOS', ticker: 'SNAP', registry_address: '0xr' }, RN) === 'no_longer_matches' && CASE_RULE_VERSION === 'impostor-strong-v3')
+  check('...the same case under the current rule closes as no longer matching', goneReason({ kind: 'registry_name', rule_version: CASE_RULE_VERSION, name: 'Snap', symbol: 'THANOS', ticker: 'SNAP', registry_address: '0xr' }, RN) === 'no_longer_matches' && CASE_RULE_VERSION === 'impostor-strong-v4')
   check('...another kind under an older rule is not blamed on the narrowing', goneReason({ kind: 'registry_symbol', rule_version: 'impostor-strong-v2', registry_address: '0xr' }, RN) === 'no_longer_matches')
   check('...and a stock that left the list still says so first', goneReason({ kind: 'registry_name', rule_version: 'impostor-strong-v2', registry_address: '0xr' }, new Set()) === 'imitated_left_list')
 }

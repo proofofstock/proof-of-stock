@@ -95,7 +95,7 @@ curl -fsS https://proofofstock.com/mcp/.well-known/glama.json; echo
 ```
 
 The unit reads `/etc/pos/web.env` through `EnvironmentFile=-`, so an absent file is the normal state. The vhost needs
-the matching location (`deployment/nginx/proofofstock.xyz.conf`), which is the third and last dot-path it serves;
+the matching location (`deployment/nginx/proofofstock.xyz.conf`), one of the dot-paths it serves;
 without it nginx answers 404 before the app is reached. `ship.sh` installs neither units nor nginx config, so both
 have to be copied by hand after a release that changes them.
 
@@ -345,3 +345,19 @@ host, it never passes through a chat with an agent, a commit or a command line.
    A new username means changing that link and `apps/landing-faq.test.mjs`.
 
 Rotating the token: @BotFather → `/revoke`, repeat step 2, `systemctl restart stp-tg-bot`.
+
+A deploy restarts the bot once the site is healthy (`scripts/long-running.sh`, called by `scripts/deploy.sh`); a bot
+that does not start makes the deploy exit 5 with a `!!!` line but never rolls the site back. `scripts/ship.sh --status`
+shows the release the bot's process runs from, and `STALE` when it is not the current one.
+
+How much it is used (owner, 08.12): per UTC day, messages answered by kind and distinct chats, plus distinct chats over
+30 days, a chat kept only as a salted hash (`docs/legal.md`, "What we count"). The owner reads them on `/stats`
+(Overview, the "Telegram bot @ProofofStockBot" block). The salt and the hashed chat sets stay in the bot's own state
+directory (`/var/lib/stp-tg-bot`, 0700), which stp-web cannot see (`InaccessiblePaths`); the bot writes a summary with
+counts only to `/var/lib/stp-tg-bot-stats/usage-summary.json` (`STP_TG_USAGE_SUMMARY`, set in both units), and that is
+all /stats reads. Until the first message the block says "counting since <date>". The same numbers on the host:
+```bash
+sudo -u pos node /opt/stp/current/scripts/stocks/tg-bot-usage.mjs            # last 14 days as a table
+sudo -u pos node /opt/stp/current/scripts/stocks/tg-bot-usage.mjs --days=30 --json
+```
+The numbers it prints are results: they go to the owner, never into git.

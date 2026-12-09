@@ -17,10 +17,41 @@ import { replayCases, HISTORY_DIR } from '../evm/core/stocks/history.mjs'
 // ⚠ LISTS ARE A WINDOW, AN ADDRESS IS ALWAYS ANSWERED. The archive is what nobody else has, so a list shows only the
 //   last BULK_WINDOW_DAYS days of observed events, at most BULK_MAX at a time; backfilled cases are never listed. Any
 //   one address still gets its whole case (caseOf, carried by /verify and the passport), and the counts stay public.
-//   The full archive is available on request.
+//   `since` reaches back CASES_FREE_DAYS days free; the older archive is sold with a pass (below).
 export const BULK_WINDOW_DAYS = 7
 export const BULK_MAX = 50
 export const FULL_ARCHIVE = 'The full archive is available on request: hello@proofofstock.com'
+
+// ⚠ THE LAST CASES_FREE_DAYS DAYS ARE FREE, OLDER IS SOLD WITH A PASS (owner, 09.12). The dated archive cannot be
+//   rebuilt after the fact, so it is what the product sells: /api/history/cases answers `since` back to CASES_FREE_DAYS
+//   days without a pass, and anything older (an older `since`, any `until`) only with a live x402 pass, the same pass
+//   that buys the series. The registry snapshots stay free at any date: an old issuer list is the issuer's own data and
+//   receipts check against it (audit of #442). The safety functions stay free whatever their dates: the current list, one address's whole case (/verify, the passport), the case pages. A request for
+//   older events without a pass gets the 402 offer, never a shorter answer that would read as "nothing older".
+//   The store holds the free floor itself too (cases: `full` false), so a route that forgets the pass check still
+//   cannot hand out older rows.
+export const CASES_FREE_DAYS = 30
+/** What a free answer says about the rest: these fields are documented in docs/reference/http-api.md#route-history. */
+export const OLDER_PASS = 'pass'
+export const OLDER_PASS_NOTE = `Events older than ${CASES_FREE_DAYS} days are served with a pass: GET /api/pass (x402), then ask again with since or until. One address's whole case stays free at /verify.`
+export const freeFloor = (t) => t - CASES_FREE_DAYS * 86400e3
+
+// ⚠ THE ARCHIVE IS A RECORD, NOT A LICENCE TO CLAIM (outside audit, 08.12). A case closes only when the hourly collector
+//   writes its `listed` or `gone` row, so between an issuer listing a contract and that pass the archive still holds
+//   the case open. What it says NOW about an address goes through the site's one publication gate (gate(chain), from
+//   apps/stocks-web.mjs claimGateOf), the same one the look-alike lists go through: an open case is served as open only
+//   while the issuer list and every co-issuer list on the chain are fresh and none of them names the address. The rows
+//   on disk are never changed; what is withheld is said, with why.
+/** What the publication gate answers for an address. */
+export const CLAIM = Object.freeze({ ok: 'ok', listed: 'listed', unchecked: 'unchecked' })
+/** Why a case event is not shown as a look-alike claim now, by the gate's answer (`withheld` on a public event). */
+export const WITHHELD = Object.freeze({ listed: 'listed_now', unchecked: 'lists_not_read' })
+export const WITHHELD_NOTE = Object.freeze({
+  listed_now: 'An issuer\'s own list names this address now. The archive records the close on the collector\'s next pass; until then it is not an open case.',
+  lists_not_read: 'An issuer list on this chain could not be checked just now, so no look-alike claim is made for this address.',
+})
+// No gate wired: nothing can be checked, so nothing is claimed.
+const CLOSED_GATE = () => { const g = () => CLAIM.unchecked; g.unchecked = 'no issuer list is wired to this archive'; return g }
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 // A missing directory is an archive not started; any other error is thrown, so refresh() keeps the last good copy and
@@ -34,19 +65,32 @@ export const publicEvent = (e) => ({ event: e.event, at: e.at, source: e.source,
   first_seen_at: e.first_seen_at ?? null, flagged_at: e.flagged_at ?? null, ...(e.previous_kind ? { previous_kind: e.previous_kind } : {}),
   // What the chain itself returned for symbol() and name() when the case opened (hex, schema-checked), where recorded.
   ...('text_evidence' in e ? { text_evidence: e.text_evidence } : {}),
-  ...(e.event === 'gone' ? { gone_reason: e.gone_reason ?? null } : {}) })
+  ...(e.event === 'gone' ? { gone_reason: e.gone_reason ?? null } : {}),
+  // A co-issuer's own list named it (evm/core/stocks/history.mjs caseEvents): which one.
+  ...(e.event === 'listed' && typeof e.listed_by === 'string' ? { listed_by: e.listed_by } : {}) })
 
-export function createHistoryStore ({ roots, now = () => Date.now(), log = () => {} }) {
+export function createHistoryStore ({ roots, now = () => Date.now(), log = () => {}, gate = CLOSED_GATE }) {
+  // A gate that throws or answers nothing is a gate that says no.
+  const gateOf = (chain) => {
+    try { const g = gate(chain); if (typeof g === 'function') return (a) => { try { return g(a) } catch (_) { return CLAIM.unchecked } } } catch (_) { /* below */ }
+    return CLOSED_GATE()
+  }
   const state = new Map() // chain → { events, byAddress: Map(address → events), open: Map, startedAt, registry: [index] , error }
 
   function refresh (chain) {
     const dir = path.join(roots[chain], 'stock-peg', HISTORY_DIR)
     try {
-      const events = files(dir, 'cases-').flatMap((f) => rowsOf(path.join(dir, f)))
+      // The archive is append-only and changes a few times a day: when no file changed in size or time since the last
+      // good read, that read stands (site speed, 08.12: it was reparsed whole every five minutes).
+      const caseFiles = files(dir, 'cases-'), registryFiles = files(dir, 'registry-')
+      const stamp = [...caseFiles, ...registryFiles].map((f) => { const st = fs.statSync(path.join(dir, f)); return `${f}:${st.size}:${st.mtimeMs}` }).join('|')
+      const prev = state.get(chain)
+      if (prev && !prev.error && prev.stamp === stamp) return
+      const events = caseFiles.flatMap((f) => rowsOf(path.join(dir, f)))
       const byAddress = new Map()
       for (const e of events) { if (!byAddress.has(e.address)) byAddress.set(e.address, []); byAddress.get(e.address).push(e) }
       const registry = []
-      for (const f of files(dir, 'registry-')) {
+      for (const f of registryFiles) {
         // A row missing its lists or hash is skipped, not trusted: one bad row must not stop every later refresh.
         rowsOf(path.join(dir, f)).filter((r) => r && typeof r.hash === 'string' && typeof r.fetched_at === 'string' && Array.isArray(r.added) && Array.isArray(r.removed) && Array.isArray(r.changed)).forEach((r) => registry.push({ row: r, fetched_at: r.fetched_at, hash: r.hash, prev_hash: r.prev_hash, records: r.records,
           added: r.added.length, removed: r.removed.length, changed: r.changed.length, added_addresses: r.added.slice(0, 500), removed_addresses: r.removed.slice(0, 500), changed_addresses: r.changed.slice(0, 500) }))
@@ -59,7 +103,7 @@ export function createHistoryStore ({ roots, now = () => Date.now(), log = () =>
         const last = registry.filter((r) => Date.parse(r.fetched_at) <= t && (r.added_addresses.includes(e.registry_address) || r.removed_addresses.includes(e.registry_address))).pop()
         e.gone_reason = e.registry_address && last && last.removed_addresses.includes(e.registry_address) ? 'imitated_left_list' : 'no_longer_matches'
       }
-      state.set(chain, { events, byAddress, open: replayCases(events), startedAt: events.length ? events[0].at : null, registry, error: null })
+      state.set(chain, { events, byAddress, open: replayCases(events), startedAt: events.length ? events[0].at : null, registry, error: null, stamp })
     } catch (e) {
       const prev = state.get(chain)
       state.set(chain, { ...(prev || { events: [], byAddress: new Map(), open: new Map(), startedAt: null, registry: [] }), error: 'the history archive could not be read' }) // public; the original only in the journal
@@ -73,16 +117,26 @@ export function createHistoryStore ({ roots, now = () => Date.now(), log = () =>
    * There is no cursor. Paging through the window would hand out the whole week, which the 50-row cap is there to
    * prevent (an audit on 11.11 read 120 events in 3 requests); count still says how many the window holds.
    */
-  function cases (chain, { since = null, event = null, limit = BULK_MAX } = {}) {
+  // `since` reaches back CASES_FREE_DAYS days; `full` (a caller holding a pass) lifts that floor and allows `until`, the
+  // exclusive end, so the archive can be walked back BULK_MAX events at a time. Without `full`, until is ignored.
+  function cases (chain, { since = null, until = null, event = null, limit = BULK_MAX, full = false } = {}) {
     const s = of(chain)
     const from = now() - BULK_WINDOW_DAYS * 86400e3
-    const t = Math.max(from, since ? Date.parse(since) : from)
+    const start = since ? Date.parse(since) : from
+    const t = full ? start : Math.max(freeFloor(now()), start)
+    const end = full && until ? Date.parse(until) : Infinity
     limit = Math.min(BULK_MAX, Math.max(1, limit))
-    const list = s.events.filter((e) => e.source !== 'backfilled' && (!event || e.event === event) && Date.parse(e.at) >= t).slice().reverse()
-    const counts = { open: s.open.size, opened: 0, listed: 0, gone: 0, kind_changed: 0, backfilled: 0 }
+    const list = s.events.filter((e) => e.source !== 'backfilled' && (!event || e.event === event) && Date.parse(e.at) >= t && Date.parse(e.at) < end).slice().reverse()
+    // open: the open cases the gate lets us claim now; open_withheld: the rest. Nothing can be checked: open is null.
+    const g = gateOf(chain)
+    let openOk = 0
+    for (const a of s.open.keys()) if (g(a) === CLAIM.ok) openOk++
+    const counts = { open: openOk, open_withheld: s.open.size - openOk, opened: 0, listed: 0, gone: 0, kind_changed: 0, backfilled: 0 }
+    if (openOk === 0 && s.open.size && [...s.open.keys()].every((a) => g(a) === CLAIM.unchecked)) counts.open = null
     for (const e of s.events) { counts[e.event] = (counts[e.event] || 0) + 1; if (e.source === 'backfilled') counts.backfilled++ }
     const page = list.slice(0, limit)
-    return { chain, archive_started_at: s.startedAt, counts, window_days: BULK_WINDOW_DAYS, window_from: new Date(from).toISOString(), count: list.length, untrusted_text: UNTRUSTED_TEXT_NOTE, events: page.map(publicEvent), older: FULL_ARCHIVE, error: s.error }
+    const reach = full ? { pass: true, ...(end !== Infinity ? { until: new Date(end).toISOString() } : {}) } : { free_window_days: CASES_FREE_DAYS, free_from: new Date(freeFloor(now())).toISOString(), older: OLDER_PASS, older_note: OLDER_PASS_NOTE }
+    return { chain, archive_started_at: s.startedAt, counts, window_days: BULK_WINDOW_DAYS, window_from: new Date(t).toISOString(), count: list.length, untrusted_text: UNTRUSTED_TEXT_NOTE, events: page.map((e) => gated(publicEvent(e), e, g)), ...reach, error: s.error }
   }
 
   /** One address's case: its events and a plain summary, or null when it was never a case. */
@@ -91,10 +145,20 @@ export function createHistoryStore ({ roots, now = () => Date.now(), log = () =>
     if (!ev || !ev.length) return null
     const opened = ev.find((e) => e.event === 'opened')
     const last = ev[ev.length - 1]
-    return { status: last.event === 'listed' ? 'listed_by_issuer' : last.event === 'gone' ? 'closed' : 'open',
+    let status = last.event === 'listed' ? 'listed_by_issuer' : last.event === 'gone' ? 'closed' : 'open'
+    const g = gateOf(chain)
+    // An open case is open only while the gate lets us claim it: listed_now while an issuer's list names the address,
+    // unchecked while a list it must be checked against is not fresh. The events are the archive's, as recorded.
+    const v = status === 'open' ? g(address) : CLAIM.ok
+    const withheld = v === CLAIM.ok ? null : WITHHELD[v] || WITHHELD.unchecked
+    if (withheld) status = withheld === WITHHELD.listed ? 'listed_now' : 'unchecked'
+    return { status, ...(withheld ? { withheld_note: WITHHELD_NOTE[withheld] } : {}),
       first_seen_at: opened?.first_seen_at ?? null, flagged_at: opened?.flagged_at ?? null, source: opened?.source ?? null,
-      archived_at: opened?.at ?? null, closed_at: ['listed', 'gone'].includes(last.event) ? last.at : null, events: ev.map(publicEvent) }
+      archived_at: opened?.at ?? null, closed_at: ['listed', 'gone'].includes(last.event) ? last.at : null, events: ev.map((e) => gated(publicEvent(e), e, g)) }
   }
+
+  /** Whether the open case of an address may be claimed now: CLAIM.ok, listed or unchecked (archive-at for today). */
+  const claimOf = (chain, address) => gateOf(chain)(address)
 
   /** The registry snapshots of a chain (index only), or the one in force on a day, with its full list. */
   function registry (chain, { date = null } = {}) {
@@ -109,10 +173,19 @@ export function createHistoryStore ({ roots, now = () => Date.now(), log = () =>
     return { chain, date, in_force_since: pick.fetched_at, snapshot: pick.row }
   }
 
-  return { refresh, cases, caseOf, registry, raw: of }
+  return { refresh, cases, caseOf, claimOf, registry, raw: of }
 }
 
-const KIND = { registry_symbol: (e) => `uses the symbol ${e.imitates_symbol}`, issuer_name_suffix: () => 'copies the issuer\'s naming', registry_name: (e) => `uses the company name behind ${e.imitates_symbol}` }
+// A public event of an address the gate does not let us claim now carries `withheld` (listed_now, lists_not_read): every
+// reader (the board, /history, the page) shows it without the look-alike warning. A `listed` event is the issuer's own
+// answer already and needs none.
+function gated (pub, e, g) {
+  if (e.event === 'listed') return pub
+  const v = g(e.address)
+  return v === CLAIM.ok ? pub : { ...pub, withheld: WITHHELD[v] || WITHHELD.unchecked }
+}
+
+const KIND = { registry_symbol: (e) => `uses the symbol ${e.imitates_symbol}`, issuer_name_suffix: () => 'copies the issuer\'s naming', registry_name: (e) => `uses the company name behind ${e.imitates_symbol}`, name_and_symbol: (e) => `names itself ${e.imitates_symbol} in both its name and symbol` }
 const short = (a) => (a ? `${a.slice(0, 6)}…${a.slice(-4)}` : '')
 const CHAIN = { base: ['Base', 'Coinbase'], robinhood: ['Robinhood Chain', 'Robinhood'] }
 
@@ -123,8 +196,10 @@ function addressOut (e, explorer) {
   if (!explorer || !/^0x[0-9a-f]{40}$/i.test(String(e.address))) return code
   const host = (() => { try { return new URL(explorer).host } catch (_) { return 'the explorer' } })()
   const href = `${esc(explorer)}/token/${esc(String(e.address).toLowerCase())}`
-  // The issuer has listed it since: it is the stock token now, and opens without a warning.
-  if (e.event === 'listed') return `<a class="hs-plain" href="${href}" target="_blank" rel="noopener noreferrer nofollow" title="Open on ${esc(host)}">${code}</a>`
+  // An issuer list we cannot check now: no claim, so neither a warning nor a link.
+  if (e.withheld === WITHHELD.unchecked) return code
+  // The issuer has listed it since (or an issuer's list names it now): it is the stock token now, and opens without a warning.
+  if (e.event === 'listed' || e.withheld === WITHHELD.listed) return `<a class="hs-plain" href="${href}" target="_blank" rel="noopener noreferrer nofollow" title="Open on ${esc(host)}">${code}</a>`
   const what = e.imitates_symbol ? `the issuer's ${esc(e.imitates_symbol)}` : 'a listed stock token'
   return `<details class="hs-out"><summary title="Open on ${esc(host)}, after a warning">${code}</summary><div class="hs-warn" role="note"><b>&#9888; This is a look-alike, not the stock.</b> It is not ${what}. Reading it on the explorer is safe; do not buy it, approve it or send anything to it. <a href="${href}" target="_blank" rel="noopener noreferrer nofollow">I understand, open the contract on ${esc(host)}</a></div></details>`
 }
@@ -177,10 +252,11 @@ export function historyPage ({ store, chains, now, version, assets, explorers = 
   const evRows = shownCases.map((e) => {
     const word = { opened: 'flagged', kind_changed: 'changed', listed: 'listed by issuer', gone: 'closed' }[e.event] || e.event
     const why = e.event !== 'gone' ? '' : e.gone_reason === 'imitated_left_list' ? ` &middot; closed because ${esc(e.imitates_symbol || 'the stock it imitated')} left the ${esc(issuer)} list` : e.gone_reason === 'rule_narrowed' ? ' &middot; closed: our name rule was narrowed; the token did not change' : ' &middot; closed: it no longer copies a listed stock'
+    const nowNote = e.withheld === WITHHELD.listed ? ' &middot; an issuer\'s list names it now: not a look-alike claim' : e.withheld === WITHHELD.unchecked ? ' &middot; not checked now: an issuer list on this chain was not read lately' : ''
     const how = e.source === 'backfilled' ? `<span class="hs-src" title="Archived from our collector's earlier history when the archive began; first seen ${esc(String(e.first_seen_at || '').slice(0, 10))}">from collector history</span>` : ''
     const href = `./?chain=${esc(c)}&amp;address=${esc(e.address)}`
     const at = e.source === 'backfilled' ? e.first_seen_at || e.at : e.at
-    return `<li class="hs-row" data-event="${esc(e.event)}" data-address="${esc(e.address)}" data-kind="${esc(e.kind)}">${when(at, 10)}<span class="hs-ev ${esc(e.event)}">${esc(word)}</span><span class="hs-what"><a href="${href}">${esc(e.symbol || '?')}</a> ${esc((KIND[e.kind] || (() => e.kind))(e))} &middot; ${addressOut(e, explorers[c])}${why} ${how}</span></li>`
+    return `<li class="hs-row" data-event="${esc(e.event)}" data-address="${esc(e.address)}" data-kind="${esc(e.kind)}">${when(at, 10)}<span class="hs-ev ${esc(e.event)}">${esc(word)}</span><span class="hs-what"><a href="${href}">${esc(e.symbol || '?')}</a> ${esc((KIND[e.kind] || (() => e.kind))(e))} &middot; ${addressOut(e, explorers[c])}${why}${nowNote} ${how}</span></li>`
   }).join('')
   const more = !showAll && inWindow > shownCases.length
     ? `<p class="hs-more"><a href="${self({ all: true })}">Show all ${esc(Math.min(inWindow, BULK_MAX))} of the last ${BULK_WINDOW_DAYS} days</a>${inWindow > BULK_MAX ? ` (the newest ${BULK_MAX} of ${esc(inWindow)})` : ''} · JSON: <a href="api/history/cases?chain=${esc(c)}">/api/history/cases?chain=${esc(c)}</a></p>`
@@ -196,7 +272,7 @@ export function historyPage ({ store, chains, now, version, assets, explorers = 
     poolPart = `<h3>Pool life, newest first</h3><ul class="hs-list">${rows || `<li class="hs-empty">No pool lost half its depth, drained or vanished in the last ${BULK_WINDOW_DAYS} days${pl.tracking_started_at ? ` (tracked since ${esc(String(pl.tracking_started_at).slice(0, 10))})` : ''}.</li>`}</ul><p class="hs-more">${esc(pl.tracked)} pools tracked · a depth fact, not a verdict · JSON: <a href="api/history/pools?chain=${esc(c)}">/api/history/pools?chain=${esc(c)}</a></p>`
   }
   const section = `<section class="hs-chain" data-chain="${esc(c)}"><h2>${esc(chainName)} <span class="hs-issuer">· ${esc(issuer)} registry</span></h2>
-  <div class="hs-stats"><div><b>${esc(cs.counts.open)}</b><span>open cases</span></div><div><b>${esc(inWindow)}</b><span>case events, last ${BULK_WINDOW_DAYS} days</span></div><div><b>${esc(cs.counts.listed)}</b><span>later listed by ${esc(issuer)}</span></div><div><b>${esc(reg.count)}</b><span>registry snapshot${reg.count === 1 ? '' : 's'}${cs.archive_started_at ? ` since ${esc(cs.archive_started_at.slice(0, 10))}` : ''}</span></div></div>
+  <div class="hs-stats"><div><b>${esc(cs.counts.open ?? 'not checked')}</b><span>open cases</span></div><div><b>${esc(inWindow)}</b><span>case events, last ${BULK_WINDOW_DAYS} days</span></div><div><b>${esc(cs.counts.listed)}</b><span>later listed by ${esc(issuer)}</span></div><div><b>${esc(reg.count)}</b><span>registry snapshot${reg.count === 1 ? '' : 's'}${cs.archive_started_at ? ` since ${esc(cs.archive_started_at.slice(0, 10))}` : ''}</span></div></div>
   <h3>Look-alike cases, newest first${showAll ? '' : inWindow > CASES_SHOWN ? `: ${CASES_SHOWN} of ${esc(inWindow)}` : ''}</h3><ul class="hs-list">${evRows || `<li class="hs-empty">No new case in the last ${BULK_WINDOW_DAYS} days. The open cases counted above were first seen earlier. The impostor list is archived every hour.</li>`}</ul>${more}
   <h3>Registry snapshots${reg.count > REGISTRY_SHOWN ? `, the newest ${REGISTRY_SHOWN} of ${esc(reg.count)}` : ''}</h3><ul class="hs-list">${regRows || '<li class="hs-empty">No snapshot recorded yet.</li>'}</ul>${reg.count > REGISTRY_SHOWN ? `<p class="hs-more">Every snapshot: <a href="api/history/registry?chain=${esc(c)}">/api/history/registry?chain=${esc(c)}</a>; add <code>&amp;date=YYYY-MM-DD</code> for the full list in force that day.</p>` : ''}
   ${poolPart}

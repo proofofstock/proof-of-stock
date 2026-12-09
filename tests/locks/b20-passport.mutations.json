@@ -26,8 +26,8 @@
     },
     {
       "name": "the top-level block is left out",
-      "find": "    transfers: transfers ?? null,\n    series,",
-      "replace": "    series,",
+      "find": "    transfers: transfers ?? null,\n    // Base only (null on Robinhood Chain): which Chainlink",
+      "replace": "    // Base only (null on Robinhood Chain): which Chainlink",
       "expect": "FAIL listed today, no reading, paused on chain"
     }
   ]

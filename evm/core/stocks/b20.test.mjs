@@ -8,7 +8,7 @@
 import fs from 'node:fs'
 import { keccak256 } from './evm-tx.mjs'
 import {
-  transfersOf, changesOf, changeText, accountsOf, snapshotOf, snapshotChanges, allowedIn, idOf, boolOf, noteOf, venueRefused, calldata,
+  transfersOf, changesOf, changeText, accountsOf, snapshotOf, snapshotChanges, mergeSnapshot, allowedIn, idOf, boolOf, noteOf, issuerPauseNoteOf, venueRefused, calldata, PAUSE_FEATURES, PAUSE_REFUSES,
   SCOPES, SCOPE_NAMES, SEL, ORDINARY_WALLET, ORDINARY_PHRASE, STATES, REASONS, VENUE_NAMES, STALE_S, MAX_POOLS, ALWAYS_ALLOW, UNISWAP_V4_POOL_MANAGER,
 } from './b20.mjs'
 
@@ -49,14 +49,14 @@ function registry (kinds) {
   return { exists: (id) => known(id), answer }
 }
 /** A reading as apps/b20-reader.mjs makes it, from a model registry: policyExists first, isAuthorized only if it exists. */
-function reading ({ policies = { sender: '0', receiver: '0', executor: '0' }, kinds = {}, paused = false, readAt = NOW - 60e3, error = null, accounts = ACC, drop = [] } = {}) {
+function reading ({ policies = { sender: '0', receiver: '0', executor: '0' }, kinds = {}, paused = false, features = { MINT: false, BURN: false, SEIZE: false }, readAt = NOW - 60e3, error = null, accounts = ACC, drop = [] } = {}) {
   const reg = registry(kinds)
   const ids = [...new Set(Object.values(policies).filter((id) => id != null && id !== ALWAYS_ALLOW))]
   const exists = Object.fromEntries(ids.map((id) => [id, reg.exists(id)]))
   const auth = {}
   for (const a of accounts) for (const s of a.scopes) { const id = policies[s]; if (id && id !== '0' && exists[id]) auth[id + '|' + a.address] = reg.answer(id, a.address) }
   for (const k of drop) auth[k] = null
-  return { token: T, block: 100, block_hash: '0x' + 'bb'.repeat(32), read_at: readAt, error, paused, policies, exists, auth, accounts }
+  return { token: T, block: 100, block_hash: '0x' + 'bb'.repeat(32), read_at: readAt, error, paused, features, policies, exists, auth, accounts }
 }
 const at = (r, o = {}) => transfersOf(r, { now: NOW, listPaused: [], ...o })
 
@@ -173,6 +173,37 @@ console.log('a venue by its role, and the probe wallet by its name')
   check('snapshotChanges sees the same change, and nothing when equal', sc.length === 1 && sc[0].account === 'ordinary_wallet' && sc[0].address === null && snapshotChanges(snap, snap).length === 0)
 }
 
+console.log('every PausableFeature, and the issuer\'s pause of MINT or BURN (owner, 08.12)')
+{
+  check('the enum order of docs.base.org: TRANSFER 0, MINT 1, BURN 2, SEIZE 3; MINT and BURN refuse a buy', JSON.stringify(PAUSE_FEATURES) === '["TRANSFER","MINT","BURN","SEIZE"]' && JSON.stringify(PAUSE_REFUSES) === '["MINT","BURN"]')
+  check('isPaused(feature) calldata: the selector and the feature as one word; TRANSFER by default', calldata.isPaused() === '0xbc61e733' + '0'.repeat(64) && calldata.isPaused(3) === '0xbc61e733' + '0'.repeat(63) + '3')
+  const open = at(reading())
+  check('nothing paused: open, every feature false, issuer_paused false, the block named', open.state === 'open' && Object.values(open.pause.features).every((v) => v === false) && open.pause.issuer_paused === false && open.pause.features_block === 100 && /MINT \(1\)/.test(open.pause.features_source))
+  for (const f of ['MINT', 'BURN']) {
+    const b = at(reading({ features: { MINT: false, BURN: false, SEIZE: false, [f]: true } }))
+    check(`${f} paused on chain: issuer_paused true, the transfers still open (a swap would go through), the note issuer_paused`, b.state === 'open' && b.pause.features[f] === true && b.pause.issuer_paused === true && issuerPauseNoteOf(b) === 'issuer_paused' && noteOf(b) === null)
+  }
+  const seize = at(reading({ features: { MINT: false, BURN: false, SEIZE: true } }))
+  check('SEIZE paused: shown, and refuses nothing (issuer_paused false, no note)', seize.pause.features.SEIZE === true && seize.pause.issuer_paused === false && issuerPauseNoteOf(seize) === null && seize.state === 'open')
+  const unread = at(reading({ features: { MINT: null, BURN: false, SEIZE: false } }))
+  check('MINT not read: unknown, undecodable; issuer_paused null, never false', unread.state === 'unknown' && unread.reason === 'undecodable' && unread.pause.issuer_paused === null && unread.pause.features.MINT === null)
+  const noFeatures = at({ ...reading(), features: undefined })
+  check('a reading with no feature pauses at all (made before 08.12): unknown, undecodable, never open', noFeatures.state === 'unknown' && noFeatures.reason === 'undecodable' && noFeatures.pause.issuer_paused === null)
+  const unreadSeize = at(reading({ features: { MINT: false, BURN: false, SEIZE: null } }))
+  check('...SEIZE not read: unknown too (no feature unread is "not paused"), while MINT and BURN still say false', unreadSeize.state === 'unknown' && unreadSeize.pause.issuer_paused === false)
+  const both = at(reading({ paused: true, features: { MINT: true, BURN: false, SEIZE: false } }))
+  check('TRANSFER and MINT paused: the state paused (the swap reverts), issuer_paused true beside it', both.state === 'paused' && both.pause.issuer_paused === true)
+  const stale = at(reading({ features: { MINT: true, BURN: false, SEIZE: false }, readAt: NOW - 3600e3 }))
+  check('a stale reading: every feature null, issuer_paused null, no note (nothing acted on)', Object.values(stale.pause.features).every((v) => v === null) && stale.pause.issuer_paused === null && stale.pause.features_block === null && issuerPauseNoteOf(stale) === null)
+  const disagree = at({ ...reading({ features: { MINT: true, BURN: false, SEIZE: false } }), source_state: 'rpc_disagree' })
+  check('...nor one the two RPCs disagreed on', disagree.pause.issuer_paused === null && issuerPauseNoteOf(disagree) === null)
+  const s0 = snapshotOf(reading()), s1 = snapshotOf(reading({ features: { MINT: true, BURN: false, SEIZE: false } }))
+  const ch = snapshotChanges(s0, s1)
+  check('a MINT pause is a change for the alert: feature_paused, scope MINT, false -> true', ch.length === 1 && ch[0].kind === 'feature_paused' && ch[0].scope === 'MINT' && ch[0].from === false && ch[0].to === true && /mint paused \(isPaused\(MINT\) false -> true\)/.test(changeText({ symbol: 'X', token: T, block: 1 }, ch)))
+  check('...and its text says simulate_buy refuses the token meanwhile; a SEIZE pause says nothing of the kind', /simulate_buy refuses the token while it lasts \(issuer_paused\)/.test(changeText({ symbol: 'X', token: T, block: 1 }, ch)) && !/simulate_buy/.test(changeText({ symbol: 'X', token: T, block: 1 }, snapshotChanges(s0, snapshotOf(reading({ features: { MINT: false, BURN: false, SEIZE: true } }))))))
+  check('...a feature not read in the next snapshot is no change, and the baseline keeps it', snapshotChanges(s1, snapshotOf(reading({ features: { MINT: null, BURN: false, SEIZE: false } }))).length === 0 && mergeSnapshot(s1, snapshotOf(reading({ features: { MINT: null, BURN: false, SEIZE: false } }))).features.MINT === true)
+}
+
 console.log('the enums are the passport schema\'s')
 {
   const schema = JSON.parse(fs.readFileSync(new URL('../../../docs/reference/passport.schema.json', import.meta.url), 'utf8'))
@@ -182,6 +213,7 @@ console.log('the enums are the passport schema\'s')
   check('venue name', JSON.stringify(t.venues.items.properties.name.enum) === JSON.stringify([...VENUE_NAMES]))
   const block = at(reading())
   check('a block has exactly the schema\'s fields', JSON.stringify(Object.keys(block).sort()) === JSON.stringify([...schema.definitions.transfers.required].sort()))
+  check('...and its pause too, every feature named', JSON.stringify(Object.keys(block.pause).sort()) === JSON.stringify([...t.pause.required].sort()) && JSON.stringify(Object.keys(block.pause.features)) === JSON.stringify(t.pause.properties.features.required))
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

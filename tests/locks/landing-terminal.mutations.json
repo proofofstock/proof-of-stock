@@ -1,0 +1,106 @@
+{
+  "_finding": "08.12: the terminal is short until it is used; a focus, a command or a chip opens it once, and the page follows the growth so the prompt or the chip stays under the pointer.",
+  "target": "apps/stocks-web/app.js",
+  "runner": [
+    "node",
+    "apps/landing-terminal.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the window never opens",
+      "find": "    t.classList.remove('idle')\n",
+      "replace": "",
+      "expect": "FAIL a short window opens, once"
+    },
+    {
+      "name": "the growth is not drawn",
+      "find": "    if (!still) t.animate(",
+      "replace": "    if (false) t.animate(",
+      "expect": "FAIL a short window opens, once"
+    },
+    {
+      "name": "the growth is drawn for a reader who asked for less motion",
+      "find": "    const still = REDUCED || typeof t.animate !== 'function'",
+      "replace": "    const still = typeof t.animate !== 'function'",
+      "expect": "FAIL less motion asked for"
+    },
+    {
+      "name": "the page follows past the site bar",
+      "find": "Math.max(0, Math.min(grown, from.top - clear))",
+      "replace": "Math.max(0, grown)",
+      "expect": "FAIL ...but only until the window's top is clear of the site bar"
+    },
+    {
+      "name": "the page jumps the whole way on the first frame",
+      "find": "const want = late ? room : Math.min(room, t.getBoundingClientRect().height - from.height)",
+      "replace": "const want = room",
+      "expect": "FAIL with a hold the page follows the growth"
+    },
+    {
+      "name": "the page never follows",
+      "find": "    const room = hold ? ",
+      "replace": "    const room = !hold ? ",
+      "expect": "FAIL with no hold the page is left where it is"
+    },
+    {
+      "name": "the frames never stop",
+      "find": "      if (!late) requestAnimationFrame(follow)",
+      "replace": "      requestAnimationFrame(follow)",
+      "expect": "FAIL ...and then it stops asking for frames"
+    },
+    {
+      "name": "a focus no longer opens it",
+      "find": "for (const ev of ['focusin', 'pointerdown', 'input']) term.addEventListener(",
+      "replace": "for (const ev of ['pointerdown', 'input']) term.addEventListener(",
+      "expect": "FAIL a focus inside it, a press on it, or typing in it"
+    },
+    {
+      "name": "the page's own focus at load opens the window and moves the page",
+      "find": "    loading = true\n    if (!('ontouchstart' in window))",
+      "replace": "    if (!('ontouchstart' in window))",
+      "expect": "FAIL ...but not the focus the page itself puts on the prompt at load"
+    },
+    {
+      "name": "the load guard is never lifted, so nothing opens the window",
+      "find": "input.focus({ preventScroll: true })\n    loading = false",
+      "replace": "input.focus({ preventScroll: true })",
+      "expect": "FAIL ...but not the focus the page itself puts on the prompt at load"
+    },
+    {
+      "name": "a command no longer opens it",
+      "find": "    openTerminal() // the first command opens the short terminal, wherever it came from\n",
+      "replace": "",
+      "expect": "FAIL the first command, wherever it came from"
+    },
+    {
+      "name": "a chip under the terminal scrolls the page from under the pointer",
+      "find": "    if (!(near && opened)) t.scrollIntoView(",
+      "replace": "    t.scrollIntoView(",
+      "expect": "FAIL a chip under a short terminal opens it with a hold"
+    },
+    {
+      "name": "a chip under the terminal opens it without a hold",
+      "find": "    const opened = openTerminal(near)",
+      "replace": "    const opened = openTerminal(false)",
+      "expect": "FAIL a chip under a short terminal opens it with a hold"
+    },
+    {
+      "name": "the chips are treated as a control elsewhere on the page",
+      "find": "toTerminal(false, Boolean(b.closest('.term-try, .term')))",
+      "replace": "toTerminal(false, false)",
+      "expect": "FAIL the chips and the terminal's own keys are the near ones"
+    },
+    {
+      "name": "the strip's items lose their words",
+      "find": " title: `${r.symbol} on ${c === 'base' ? 'Base' : 'Robinhood Chain'}: on-chain price vs the issuer's. Opens its passport.`,",
+      "replace": "",
+      "expect": "FAIL every item says its token and its chain in full"
+    },
+    {
+      "name": "the window is made short again when it is cleared",
+      "find": "if (w === 'clear') { log().replaceChildren(); input.focus() }",
+      "replace": "if (w === 'clear') { log().replaceChildren(); term.classList.add('idle'); input.focus() }",
+      "expect": "FAIL nothing ever makes the window short again"
+    }
+  ]
+}

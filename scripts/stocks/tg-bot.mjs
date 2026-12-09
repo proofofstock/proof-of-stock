@@ -19,11 +19,16 @@
 // ⚠ THE TOKEN IS A SECRET. It is read from a file ($CREDENTIALS_DIRECTORY/tg-bot, systemd LoadCredential, or
 //   STP_TG_BOT_FILE), KEY=VALUE with TG_BOT_TOKEN; never an argument, never logged, never in git.
 //
+// It counts its own use (tg-bot-usage.mjs): per UTC day, messages answered by kind and distinct chats, a chat kept only as
+// a salted hash of its id, never the id, a name or the text. The hashes stay in the bot's state directory; a summary of
+// counts only goes to STP_TG_USAGE_SUMMARY for the owner's /stats.
+//
 // Run on the host as the stp-tg-bot unit (deployment/systemd/stp-tg-bot.service). `node tg-bot.mjs --once` answers the
 // pending updates and runs one alert pass, then exits.
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { createUsage, kindOf } from './tg-bot-usage.mjs'
 
 export const SITE = 'https://proofofstock.com'
 export const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/
@@ -179,7 +184,7 @@ export function pacer (perMin = CHAT_PER_MIN, now = () => Date.now()) {
 }
 
 /** The bot: a Telegram long-polling loop and the alert pass, with injectable fetch and clock for the tests. */
-export function createBot ({ token, apiBase = 'http://127.0.0.1:3005/stocks', alertChat = null, fetchImpl = fetch, now = () => Date.now(), log = (m) => console.log(m), stateFile = null }) {
+export function createBot ({ token, apiBase = 'http://127.0.0.1:3005/stocks', alertChat = null, fetchImpl = fetch, now = () => Date.now(), log = (m) => console.log(m), stateFile = null, usageDir = null, usageSummary = null }) {
   const tg = async (method, body) => {
     const r = await fetchImpl(`https://api.telegram.org/bot${token}/${method}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(method === 'getUpdates' ? 40_000 : 15_000) })
     const j = await r.json().catch(() => null)
@@ -197,6 +202,7 @@ export function createBot ({ token, apiBase = 'http://127.0.0.1:3005/stocks', al
   let offset = 0
   const seen = new Set()
   let primed = false
+  const usage = usageDir ? createUsage({ dir: usageDir, summaryFile: usageSummary, now, log }) : null
   if (stateFile) { try { for (const k of JSON.parse(fs.readFileSync(stateFile, 'utf8')).seen || []) seen.add(k); primed = seen.size > 0 } catch (_) { /* first run */ } }
   const save = () => { if (stateFile) { try { fs.writeFileSync(stateFile, JSON.stringify({ seen: [...seen].slice(-2000) })) } catch (e) { log(`[tg-bot] state not saved: ${e.message}`) } } }
 
@@ -206,9 +212,13 @@ export function createBot ({ token, apiBase = 'http://127.0.0.1:3005/stocks', al
       offset = Math.max(offset, u.update_id + 1)
       const m = u.message
       if (!m || !m.chat || typeof m.text !== 'string') continue
-      const text = allow(m.chat.id) ? await replyFor(m.text, { api }) : 'Too many checks from this chat; try again in a minute.'
+      const allowed = allow(m.chat.id)
+      // Counted as a kind and a hashed chat only; the text and the id go no further (tg-bot-usage.mjs).
+      if (usage) usage.record(m.chat.id, allowed ? kindOf(m.text, { addressRe: ADDRESS_RE }) : 'paced')
+      const text = allowed ? await replyFor(m.text, { api }) : 'Too many checks from this chat; try again in a minute.'
       try { await tg('sendMessage', { chat_id: m.chat.id, text, parse_mode: 'HTML', disable_web_page_preview: true }) } catch (e) { log(`[tg-bot] send failed: ${e.message}`) }
     }
+    if (usage) usage.save()
     return (updates || []).length
   }
 
@@ -229,7 +239,7 @@ export function createBot ({ token, apiBase = 'http://127.0.0.1:3005/stocks', al
 async function main () {
   const token = loadToken()
   if (!token) { console.log('[tg-bot] no token file; nothing to do'); return }
-  const bot = createBot({ token, apiBase: process.env.STP_BOT_API || 'http://127.0.0.1:3005/stocks', alertChat: process.env.STP_TG_ALERT_CHAT || null, stateFile: process.env.STP_TG_STATE || null })
+  const bot = createBot({ token, apiBase: process.env.STP_BOT_API || 'http://127.0.0.1:3005/stocks', alertChat: process.env.STP_TG_ALERT_CHAT || null, stateFile: process.env.STP_TG_STATE || null, usageDir: process.env.STP_TG_STATE ? path.dirname(process.env.STP_TG_STATE) : null, usageSummary: process.env.STP_TG_USAGE_SUMMARY || null })
   if (process.argv.includes('--once')) { await bot.answerOnce(0); await bot.alertOnce(); return }
   let nextAlert = 0
   for (;;) {

@@ -11,7 +11,7 @@
 //
 // ⚠ THE VERDICT COMES FIRST AND COSTS NOTHING OUTSIDE. Steps 1 to 4 (arguments, ticker, verdict, passport) read the
 //   site's memory only, through the same data.find / data.verify / data.passport as find_stock_token, verify_stock_tokens
-//   and stock_passport, against ONE registry snapshot. A refusal is answered before any aggregator or RPC call: a
+//   and get_stock_passport, against ONE registry snapshot. A refusal is answered before any aggregator or RPC call: a
 //   look-alike is never priced, routed or simulated, so this cannot be used to find liquidity for one.
 // ⚠ IT NEVER SIGNS AND NEVER SENDS. Quotes, eth_call and eth_estimateGas only; no key anywhere in the path.
 // ⚠ THE WALLET IS USED FOR THIS ONE ANSWER. It goes to the aggregator's build and to the node, and nowhere else: it is
@@ -32,7 +32,8 @@
 import { assemble, refusalOf, resolveTicker, minReceived, selectPrimary, selectOnly, yardstickReference, QUOTE_TTL_S } from '../evm/core/stocks/simulate.mjs'
 // The seconds of validity a cached quote must still have to be reused: the time the rest of an answer may take.
 export const CACHE_SPARE_S = 5
-import { rpcUrlOf } from '../scripts/stocks/onchain-pools.mjs'
+import { rpcUrlOf, rpcUrlsOf } from '../scripts/stocks/onchain-pools.mjs'
+import { nodeFailover } from './simulate/rpc-failover.mjs'
 import { KYBER_ROUTER, swapLink } from '../packages/proofofstock-guard/examples/agent-buy.mjs'
 import { aerodromeQuote, encodeExactInputSingle, decodeAmountOut, SLIPSTREAM } from './simulate/quote-aerodrome.mjs'
 import { kyberQuote, kyberBuild, decodeKyberReturn, BUSY_MARK } from './simulate/quote-kyberswap.mjs'
@@ -40,6 +41,9 @@ import { simulateSwap, rpcCall, STABLES, MIN_OUT_SLIPSTREAM, MIN_OUT_KYBER } fro
 import { walletPolicy, rolesAt, rpcPairOf as b20Pair } from './b20-reader.mjs'
 import { venueChecked, UNISWAP_V4_POOL_MANAGER, STALE_S } from '../evm/core/stocks/b20.mjs'
 import { tokenPause, midAtQuote } from './simulate/pool-mid.mjs'
+import { sequencerOf } from '../evm/core/stocks/chainlink.mjs'
+// Base's sequencer where there is nothing to read it from: unknown, not_read (never up).
+const SEQUENCER_NOT_READ = Object.freeze(sequencerOf(null, { now: 0 }))
 
 /** The global cap on outgoing aggregator calls per second, unless the host sets STP_AGGREGATOR_PER_S. */
 export const AGGREGATOR_PER_S_DEFAULT = 12
@@ -95,7 +99,9 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
   const decimals = new Map() // chain|address -> decimals, for the process's life
   let sec = -1, used = 0
   let byClient = new Map()
-  const counters = { aggregator_calls: 0, rpc_calls: 0 }
+  const counters = { aggregator_calls: 0, rpc_calls: 0, rpc_failovers: 0 }
+  // The nodes that failed lately, for this simulator: one is asked last until its cool-down ends (rpc-failover.mjs).
+  const cooling = new Map()
 
   /** One permit for one aggregator call now, for `client`: the whole cap first, then the client's share of it. */
   function permit (client) {
@@ -221,8 +227,16 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
     const pauseFrom = chainPause === null ? current
       : chainPause === true ? { ...(current || {}), paused: [] }
         : { ...(current || {}), paused: Array.isArray(listPaused) ? listPaused.filter((f) => String(f).toUpperCase() !== 'TRANSFER') : listPaused }
-    if (refusalOf(v.body, passport, pauseFrom)) return { status: 200, body: assemble({ input, verify: v.body, listProof, passport, current: pauseFrom, transfers, stable: C.stable, links, now: t0 }) }
-    if (chainPause === true) return { status: 200, body: assemble({ input, verify: v.body, listProof, passport, current: pauseFrom, transfers, refusal: 'transfers_paused', stable: C.stable, links, now: t0 }) }
+    // Base's sequencer, from the same reader's last cycle (evm/core/stocks/chainlink.mjs): anything but `up` makes every
+    // price comparison of the answer unknown (sequencer_not_up), and never refuses. On Base a server with no sequencer to
+    // read (no reader, or a reader that gave nothing) says so, `unknown` / not_read, never nothing (pre-merge audit, 09.12).
+    const seqRead = chain === 'base' && typeof data.sequencer === 'function' ? data.sequencer(chain) : null
+    const sequencer = chain !== 'base' ? null : seqRead && typeof seqRead === 'object' ? seqRead : SEQUENCER_NOT_READ
+    if (refusalOf(v.body, passport, pauseFrom)) return { status: 200, body: assemble({ input, verify: v.body, listProof, passport, current: pauseFrom, transfers, sequencer, stable: C.stable, links, now: t0 }) }
+    if (chainPause === true) return { status: 200, body: assemble({ input, verify: v.body, listProof, passport, current: pauseFrom, transfers, sequencer, refusal: 'transfers_paused', stable: C.stable, links, now: t0 }) }
+    // The issuer's pause of MINT or BURN on chain (isPaused(feature)), from a current reading: a refusal of its own
+    // (issuer_paused), as a MINT or REDEEM pause on the issuer's list is. One not read leaves transfers `unknown`.
+    if (transfers && transfers.current === true && transfers.pause && transfers.pause.issuer_paused === true) return { status: 200, body: assemble({ input, verify: v.body, listProof, passport, current: pauseFrom, transfers, sequencer, refusal: 'issuer_paused', stable: C.stable, links, now: t0 }) }
     const { url, label } = rpcUrlOf(chain, env)
     // On Robinhood Chain (no B20 reader) the token contract's own paused(), read for this answer at a pinned head: true
     // refuses the swap (transfers_paused), as the chain's pause does on Base. No answer goes on, said in
@@ -230,7 +244,7 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
     const tokenPaused = C.readsTokenPause && v.body.listed
       ? await inTime(tokenPause({ fetchImpl: f, url, token: address, now }), { paused: null, block: null, checked_at: new Date(now()).toISOString(), source: 'paused()', reason: 'timed_out' })
       : null
-    if (tokenPaused && tokenPaused.paused === true) return { status: 200, body: assemble({ input, verify: v.body, listProof, passport, current: pauseFrom, transfers, tokenPause: tokenPaused, refusal: 'transfers_paused', stable: C.stable, links, now: t0 }) }
+    if (tokenPaused && tokenPaused.paused === true) return { status: 200, body: assemble({ input, verify: v.body, listProof, passport, current: pauseFrom, transfers, tokenPause: tokenPaused, sequencer, refusal: 'transfers_paused', stable: C.stable, links, now: t0 }) }
     // A venue in the role it plays here, from the current reading: true, false, or null when the reading cannot say.
     const venueIs = (addr, roles) => (transfers && addr ? venueChecked(transfers, addr, roles) : null)
     const notAllowed = (source) => ({ result: 'unknown', reason: 'venue_not_allowed_by_issuer', source, quotedAt: null })
@@ -253,19 +267,21 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
     }
 
     // 5 to 7. The quotes.
+    // The chain's reads go to its next node when one cannot answer (outside QA and audit, 05.12). `fn` answers for `url`.
+    const fn = nodeFailover(f, rpcUrlsOf(chain, env), { now, cooling, onSwitch: () => { counters.rpc_failovers++ } })
     const stable = C.stable.address
     const amountIn = BigInt(Math.round(input.usd * 100)) * 10n ** BigInt(C.stable.decimals) / 100n
     if (chain === 'base') links.aerodrome = swapLink(address)
-    const dec = await inTime(tokenDecimals(f, chain, url, address), null)
-    const parts = { input, verify: v.body, listProof, passport, current: pauseFrom, transfers, tokenPause: tokenPaused, stable: C.stable, decimals: dec, links }
-    const simArgs = { fetchImpl: f, chain, url, rpcLabel: label, wallet: input.wallet, token: address, amountIn, routers: C.routers, decodeOut: C.decodeOut, minOutReason: C.minOutReason, now, deadlineAt }
+    const dec = await inTime(tokenDecimals(fn, chain, url, address), null)
+    const parts = { input, verify: v.body, listProof, passport, current: pauseFrom, transfers, tokenPause: tokenPaused, sequencer, stable: C.stable, decimals: dec, links }
+    const simArgs = { fetchImpl: fn, chain, url, rpcLabel: label, wallet: input.wallet, token: address, amountIn, routers: C.routers, decodeOut: C.decodeOut, minOutReason: C.minOutReason, now, deadlineAt }
     const noRun = (reason) => simulateSwap({ ...simArgs, minOut: 0n, build: { ok: false, reason }, probePool: null })
     if (dec == null) {
       // No number from guessed decimals: the quote is unknown, and so is everything built on it.
       const u = { result: 'unknown', reason: 'decimals_unavailable', source: C.primary, quotedAt: null }
       return { status: 200, body: assemble({ ...parts, quote: u, second: C.second ? { ...u, source: C.second } : null, simulation: input.wallet ? strip(await noRun('no_quote')) : null, now: now() }) }
     }
-    const aeroQ = (tokenIn, tokenOut, amt, withGasPrice) => viaCache('quote', qKey(chain, 'aerodrome', tokenIn, tokenOut, amt), () => aerodromeQuote({ fetchImpl: f, rpcUrl: url, tokenIn, tokenOut, amountIn: amt, now, withGasPrice }))
+    const aeroQ = (tokenIn, tokenOut, amt, withGasPrice) => viaCache('quote', qKey(chain, 'aerodrome', tokenIn, tokenOut, amt), () => aerodromeQuote({ fetchImpl: fn, rpcUrl: url, tokenIn, tokenOut, amountIn: amt, now, withGasPrice }))
     const kyberQ = (tokenIn, tokenOut, amt) => viaCache('quote', qKey(chain, 'kyberswap', tokenIn, tokenOut, amt), () => kyberQuote({ fetchImpl: f, chain, tokenIn, tokenOut, amountIn: amt, now }))
     let quote, second = null, selection = null
     // With a wallet on Base: the issuer's receiver and sender policies for that wallet, read at the pinned head beside
@@ -375,7 +391,7 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
     const [sellBack1, sim0, midOfQuote] = await Promise.all([
       C.primary === 'aerodrome' ? Promise.resolve(sellBack) : inTime(sellOf('kyberswap', quote), lateQuote(C.primary)),
       !input.wallet ? Promise.resolve(null) : walletRefused ? Promise.resolve(walletRefused) : inTime(dryRun(quote), lateSim),
-      C.primary === 'aerodrome' ? Promise.resolve(null) : inTime(midAtQuote({ fetchImpl: f, url, chain, quote, tokenIn: stable, tokenOut: address }), null),
+      C.primary === 'aerodrome' ? Promise.resolve(null) : inTime(midAtQuote({ fetchImpl: fn, url, chain, quote, tokenIn: stable, tokenOut: address }), null),
     ])
     sellBack = sellBack1
     // On Robinhood Chain the one line is judged by the same guards as on Base (fitOf: its sell-back's share of the input,

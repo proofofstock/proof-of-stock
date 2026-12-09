@@ -1,5 +1,5 @@
 {
-  "_finding": "largest_gaps, data_freshness and address_on_date ask through MCP what the site already answers (23.11). The danger is a lead that says less than the page: a stopped list called fresh, a late part hidden behind an overall 'up to date', stale tokens silently dropped from the board's count, a missing chain read as an empty one, today's partial answer passed off as final, or an archive refusal turned into an answer.",
+  "_finding": "list_largest_gaps, get_data_freshness and get_address_on_date ask through MCP what the site already answers (23.11). The danger is a lead that says less than the page: a stopped list called fresh, a late part hidden behind an overall 'up to date', stale tokens silently dropped from the board's count, a missing chain read as an empty one, today's partial answer passed off as final, or an archive refusal turned into an answer.",
   "target": "apps/stocks-mcp-http.mjs",
   "runner": [
     "node",

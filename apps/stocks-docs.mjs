@@ -182,8 +182,8 @@ export function createDocsRenderer ({ docs, version, released, assets, sourceUrl
     const cards = nav.filter((s) => s.label !== 'Overview').map((s) => `<section class="cat"><div class="side-label">${esc(s.label)}</div>${s.items.map((k) =>
       `<a class="cat-item" href="${k}"><span class="ic ic-${ICON[k] || 'doc'}" aria-hidden="true"></span><span class="cat-text"><span class="cat-title">${esc(label(k))}</span><span class="cat-lead">${esc(leadOf(docs.get(k)))}</span></span></a>`).join('')}</section>`).join('')
     const never = [
-      ['Trade for you.', 'Every tool is read-only. Nothing here buys, sells or swaps.'],
-      ['Ask for keys or a wallet.', 'No account, no wallet connection, no seed phrase. Ever.'],
+      ['Hold your keys or your funds.', 'Our servers never trade for you or touch your money. The Buy skill runs on your machine.'],
+      ['Buy what you didn\'t ask for.', 'Only the stock you name. In limit mode, only up to the limit you sign, and you can revoke it.'],
       ['Sell a token.', 'There is no Proof of Stock token. Any one is fake.'],
       ['Tell you what to buy.', 'Facts with their time and source. Not advice.'],
     ].map(([t, d]) => `<div class="never-item"><span class="ic ic-no" aria-hidden="true"></span><div><b>${esc(t)}</b><span>${esc(d)}</span></div></div>`).join('')
@@ -193,8 +193,8 @@ export function createDocsRenderer ({ docs, version, released, assets, sourceUrl
 <h2 id="three-questions">Three questions, three answers</h2>
 <div class="qa">
   <a class="qa-item" href="how-to/check-before-listing.md"><span class="qa-q">Is this the real stock token?</span><code>/verify</code><code>verify_stock_tokens</code></a>
-  <a class="qa-item" href="reference/passport.md#reference"><span class="qa-q">What does the issuer say it is worth?</span><code>stock_passport → reference</code></a>
-  <a class="qa-item" href="reference/passport.md#latest"><span class="qa-q">How far does the chain trade from it?</span><code>stock_passport → latest.premium</code></a>
+  <a class="qa-item" href="reference/passport.md#reference"><span class="qa-q">What does the issuer say it is worth?</span><code>get_stock_passport → reference</code></a>
+  <a class="qa-item" href="reference/passport.md#latest"><span class="qa-q">How far does the chain trade from it?</span><code>get_stock_passport → latest.premium</code></a>
 </div>
 <div class="cats">${cards}</div>`
   }

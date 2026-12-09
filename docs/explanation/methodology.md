@@ -12,7 +12,7 @@ reference price; every layer below reads that issuer first and the chain second.
 layers works the way it does. The field-by-field description is in
 [the passport reference](../reference/passport.md); the routes are in [the HTTP API reference](../reference/http-api.md).
 
-**Methodology version 2026-12-07.** What changed, and when: [Version and changes](#changelog). What we take as given
+**Methodology version 2026-12-08.** What changed, and when: [Version and changes](#changelog). What we take as given
 without checking it: [Assumptions](#assumptions). The terms and their formulas: [Glossary](#glossary). How to repeat
 an answer without us, and what cannot be repeated: [How to reproduce an answer](#reproduce). This page carries no
 figures from our own measurements of coverage or accuracy; those are live at [`/api/overview`](../reference/http-api.md#route-overview)
@@ -266,15 +266,31 @@ tokens that are not listed, and they only say what the name resembles.
 |---|---|---|
 | `registry_symbol` | The symbol is, character for character, a listed symbol on the same chain, **and** that symbol is distinctive, that is, not just the bare ticker. Coinbase's `NVDAc` qualifies. Robinhood's `GME` does not, because Robinhood names its tokens with the bare ticker. | yes |
 | `issuer_name_suffix` | On Robinhood Chain only: the name ends the way Robinhood names its tokens, `… Robinhood Token`. The target is filled in when a listed Robinhood token has the same ticker or a name that starts the same way; otherwise there is no target. | yes |
-| `registry_name` | The whole name is a listed company's name, compared without case, punctuation and the corporate ending (`NVIDIA`, `McDonald's`, `Marvell Technology` for `Marvell Technology, Inc.`). A name that only contains the company (`McDonald's fan club`) does not count, nor one shorter than three letters. Added 2026-11-12: an eye check of tokens that resembled a listed stock by meaning found that real copies were mostly exactly this, and the two rules above let them through. **Since 2026-11-26, a one-word name counts only when the symbol backs it**: the symbol, Latin letters and digits only, is the ticker or the company name, or contains the ticker (three characters or more) or the name (four or more). A symbol with letters outside the Latin alphabet (`NVDA` spelled with a Cyrillic A, U+0410) counts as backing, so a confusable copy is never let through. A hyphen counts as a break between words (`Coca-Cola` is two). The containment test is a trade-off: a misspelt symbol (`APPL`) does not back `Apple`, and a word that happens to contain one (`PINEAPPLE`) does. `Snap` with the symbol `SNAP` counts; `Snap` with `THANOS`, or `Tron` with `TRX`, does not. One-word company names are also ordinary words and memes, and an outside review found such tokens flagged that were not posing as the share. Names of two words or more need no backing. | yes |
+| `registry_name` | The whole name is a listed company's name, compared without case, punctuation and the corporate ending (`NVIDIA`, `McDonald's`, `Marvell Technology` for `Marvell Technology, Inc.`). A name that only contains the company (`McDonald's fan club`) does not count, nor one shorter than three letters. Added 2026-11-12: an eye check of tokens that resembled a listed stock by meaning found that real copies were mostly exactly this, and the two rules above let them through. **Since 2026-11-26, a one-word name counts only when the symbol backs it**: the symbol, Latin letters and digits only, is the ticker or the company name, or contains the ticker (three characters or more) or the name (four or more). A symbol with letters outside the Latin alphabet (`NVDA` spelled with a Cyrillic A, U+0410) counts as backing, so a confusable copy is never let through. A hyphen counts as a break between words (`Coca-Cola` is two). The containment test is a trade-off: a misspelt symbol (`APPL`) does not back `Apple`, and a word that happens to contain one (`PINEAPPLE`) does. `Snap` with the symbol `SNAP` counts; `Snap` with `THANOS`, or `Tron` with `TRX`, does not. One-word company names are also ordinary words and memes, and an outside review found such tokens flagged that were not posing as the share. Names of two words or more need no backing. **Known limit:** the word list that keeps `Coin`/`COIN` a borrowed ticker under `name_and_symbol` does not apply here, so a one-word company name that is also a word, backed by its own ticker (`Snap`/`SNAP`, `Vale`/`VALE`), is still published as `registry_name` (pre-merge audit, 2026-12-09; open). | yes |
+| `name_and_symbol` | **Both** the name and the symbol are the listed stock's own: each, letters and digits only and the corporate ending dropped from the name, is the same listed stock's ticker or company name (`NVDA` named `NVDA`, `NVIDIA` named `nvda`). The name must be three characters or more, as for `registry_name`, so `F` named `F` stays a borrowed ticker. A name that is only the ticker counts only when the ticker is distinctive: four characters or more and not an ordinary word, a name or a crypto ticker (`COMMON_WORD_TICKERS` in `evm/core/stocks/impostor.mjs`, checked against both registries' tickers on 2026-12-09; `node scripts/stocks/ticker-words.mjs` prints the listed tickers it does not hold, for a person to read). So `COIN` named `Coin`, `HOOD` named `Hood`, `META` named `Meta` and `GME` named `GME` stay borrowed tickers: those are words and memes a token calls itself. With such a ticker the name must be the company name. A Cyrillic or Greek letter drawn like a Latin one counts as that letter (`NVDA` written with a Cyrillic A, U+0410, is `NVDA`); a name in another script is not taken for the ticker. Added 2026-12-08: another public checker catalogued such copies that this page left as `ticker`. One field alone is still a borrowed ticker. | yes |
 | `ticker` | The symbol equals a listed ticker, ignoring case (`NVDA`, `nvda`). | **no**: counted, not listed |
 
 Why `ticker` is not an accusation: many memecoins borrow a ticker without pretending to be the share. On Robinhood
 Chain the same letters as Robinhood's bare tickers are common. The impostor list counts them in `counts.ticker` and
 leaves them out of `items`.
 
-The impostor list is built by `scripts/stocks/impostor-list.mjs` from the token names in our own dataset. The site
-reads the result and makes no outbound call for a name.
+The impostor list is built by `scripts/stocks/impostor-list.mjs` from three sources of tokens, every one through the
+same rule above. The site reads the result and makes no outbound call for a name.
+
+- The token names in our own dataset.
+- The symbol sweep (`scripts/stocks/symbol-sweep.mjs`): a search of DexScreener and GeckoTerminal for every listed
+  symbol, with the text then read on the chain.
+- The pool sweep (`scripts/stocks/pool-sweep.mjs`, since 2026-12-08): every pool-creation event of the chain's pool
+  contracts (Uniswap v4's PoolManager `Initialize`, and each v3, concentrated-liquidity or v2 factory's `PoolCreated` or
+  `PairCreated`), read from the chain with `eth_getLogs`. A token anyone can buy has a pool, so this sees a copy no
+  provider ranks: a launchpad token with one small pool sat beyond every search page. The text is read on the chain,
+  and a token is kept only when it resembles a listed one. It runs on Robinhood Chain; on Base the public node refuses
+  `eth_getLogs`, so it runs there only with a node that serves logs. A run stops at a deadline so the hourly list is
+  still built, and the next run carries on from its cursor. A token one read did not answer waits in a retry queue that
+  every run reads first, and is named in an alarm if it is never answered. A token's first-seen time is the time of the
+  block whose pool first named it, so a backfill does not show an old copy as new; when the node does not give that
+  time, the token is kept without one until a later run reads it. The ceiling on kept tokens stops the cursor and
+  raises an alarm; nothing over it is dropped quietly. (Post-deploy audit, 2026-12-09.)
 
 **Address signals stay internal.** The code also computes three address-level signals: `address_lookalike` (the
 characters a wallet shows match a listed address while the middle differs), `vanity_prefix_partial` (on Base, a
@@ -640,6 +656,7 @@ ships; earlier changes are listed as the page itself dated them.
 | 2026-12-06 | Metric pools on Robinhood Chain are read from the chain, so the cross-check against an aggregator applies to them too |
 | 2026-12-02 | A pool's rise must hold for 2 hours before `born` or `revived` (`pool-life-v4`) |
 | 2026-12-01 | A pool's fall must hold for 2 hours (6 for a pool that blinks) before `drop` or `drained` |
+| 2026-12-08 | `name_and_symbol`: a token whose name and symbol are both the listed stock's ticker or company name is an impostor; the pool sweep reads every pool-creation event on Robinhood Chain |
 | 2026-11-26 | A one-word `registry_name` counts only when the symbol backs it |
 | 2026-11-12 | The chain wins over aggregators for a pool both see; `price_evidence`; `registry_name` added |
 | 2026-11-09 | Pools count only against a stablecoin or WETH matched by address; that day's memecoin-priced rows quarantined |

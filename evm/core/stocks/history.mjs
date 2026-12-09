@@ -23,7 +23,9 @@ export const HISTORY_DIR = 'history'
 // v3 (26.11.2026): a one-word company name (registry_name) counts only when the token's symbol backs it
 // (impostor.mjs symbolBacksName). Cases it no longer holds close with gone_reason 'rule_narrowed', never as if the token
 // had changed.
-export const CASE_RULE_VERSION = 'impostor-strong-v3' // evm/core/stocks/impostor.mjs resemblance(), strong kinds only
+// v4 (08.12.2026): a token whose name AND symbol are both a listed stock's ticker or company name (name_and_symbol) is
+// a case. Only widens: every v3 case still holds under v4, so nothing closes because of it.
+export const CASE_RULE_VERSION = 'impostor-strong-v4' // evm/core/stocks/impostor.mjs resemblance(), strong kinds only
 /** The rule versions under which a one-word registry_name held without a backing symbol. */
 export const RULE_NARROWED_FROM = Object.freeze(['impostor-strong-v1', 'impostor-strong-v2'])
 export const BACKFILL_SOURCE = 'first_seen_at from our collector history (static day files), archived when the case archive began'
@@ -81,6 +83,17 @@ const caseFields = (it) => ({ address: it.address, symbol: it.symbol ?? null, na
  * @param {number} p.at          this run's time (ms)
  * @param {number} p.chainId
  * @param {boolean} p.firstArchive  the archive of this chain is empty: what the list holds now is backfilled
+ * @param {Map<string,string>|null} [p.coListed]  address -> co-issuer, from the co-issuer lists on this chain this run
+ *   read (evm/core/stocks/issuers.mjs CO_ISSUERS: Ondo on Robinhood Chain). The look-alike rule knows one issuer per
+ *   chain, so another issuer's own token can read as a copy of the primary one: it opens no case, and an open case of
+ *   it closes as `listed`, with `listed_by` (outside audit, 08.12). A list this run could not read names nothing here;
+ *   the site withholds every claim on the chain while it is not fresh.
+ * @param {Set<string>|null} [p.coHeld]  coClosedOf() of the archive, on a run whose co-issuer read failed: they open no case
+ * @param {boolean} [p.coFailed]  a co-issuer list of the chain was not read this run: NO case opens and no kind changes,
+ *   for any token. The co-issuer's own tokens cannot be told from copies without its list, and coHeld covers only those
+ *   its list closed before: a co-issuer token the archive has never seen would open a case, and that past day would
+ *   answer `impostor` for good from an archive that cannot be mended (outside audit, 09.12). Closes still go through:
+ *   they stand on the primary list or on the token leaving the flags, and a missed open is made up on the next good run.
  */
 /** imitated_left_list: the listed contract it imitated is not on the issuer's list any more; no_longer_matches: otherwise. */
 export const goneReason = (prev, registry) => {
@@ -96,12 +109,29 @@ export const goneReason = (prev, registry) => {
   return 'no_longer_matches'
 }
 
-export function caseEvents (open, list, { registry, at, chainId, firstArchive }) {
+/**
+ * Addresses whose last archive event is a close by a co-issuer's own list (`listed` with `listed_by`). On a run that
+ * could not read a co-issuer list, these open no new case: the list that closed them is the one not read, so the token
+ * would read as a copy of the primary issuer's stock again and a false open day would enter the permanent archive
+ * (pre-merge audit of the claim gate, 08.12).
+ */
+export function coClosedOf (rows) {
+  const last = new Map()
+  for (const r of rows) if (r && r.address) last.set(r.address, r)
+  const out = new Set()
+  for (const [a, r] of last) if (r.event === 'listed' && typeof r.listed_by === 'string') out.add(a)
+  return out
+}
+
+export function caseEvents (open, list, { registry, at, chainId, firstArchive, coListed = null, coHeld = null, coFailed = false }) {
   const atIso = new Date(at).toISOString()
   const base = (event, source) => ({ _schema_version: '1.0', chain_id: chainId, event, at: atIso, source, rule_version: CASE_RULE_VERSION })
   const out = []
-  const now = new Map(list.items.map((it) => [it.address, it]))
+  const co = coListed instanceof Map ? coListed : new Map()
+  const held = coHeld instanceof Set ? coHeld : new Set()
+  const now = new Map(list.items.filter((it) => !co.has(it.address) && !held.has(it.address)).map((it) => [it.address, it]))
   for (const [a, it] of now) {
+    if (coFailed === true) break
     const prev = open.get(a)
     if (!prev) {
       out.push(firstArchive
@@ -120,6 +150,7 @@ export function caseEvents (open, list, { registry, at, chainId, firstArchive })
     // cases closed in one run), or the token no longer copies a listed stock. Without it the archive read as if a
     // look-alike had mended its ways.
     if (registry.has(a)) out.push({ ...base('listed', 'observed'), ...caseFields(prev), flagged_at: prev.flagged_at ?? null })
+    else if (co.has(a)) out.push({ ...base('listed', 'observed'), ...caseFields(prev), flagged_at: prev.flagged_at ?? null, listed_by: co.get(a) })
     else if (complete) out.push({ ...base('gone', 'observed'), ...caseFields(prev), flagged_at: prev.flagged_at ?? null, gone_reason: goneReason(prev, registry) })
   }
   return out
@@ -129,10 +160,10 @@ export function caseEvents (open, list, { registry, at, chainId, firstArchive })
  * The addresses that would get a new observed event (opened, kind_changed) in this run: the ones whose text the chain is
  * asked for (scripts/stocks/text-evidence.mjs). None on the archive's first run, which is a backfill.
  */
-export function pendingCaseAddresses ({ root, list, registry = new Set(), chainId = null, at = Date.now() }) {
+export function pendingCaseAddresses ({ root, list, registry = new Set(), chainId = null, at = Date.now(), coListed = null, coFailed = false }) {
   const rows = readRows(histDir(root), 'cases-')
   if (!rows.length) return []
-  return caseEvents(replayCases(rows), list, { registry, at, chainId, firstArchive: false }).filter((e) => e.source === 'observed' && (e.event === 'opened' || e.event === 'kind_changed')).map((e) => e.address)
+  return caseEvents(replayCases(rows), list, { registry, at, chainId, firstArchive: false, coListed, coHeld: coFailed ? coClosedOf(rows) : null, coFailed }).filter((e) => e.source === 'observed' && (e.event === 'opened' || e.event === 'kind_changed')).map((e) => e.address)
 }
 
 /**
@@ -140,10 +171,10 @@ export function pendingCaseAddresses ({ root, list, registry = new Set(), chainI
  * optional): what the chain returned for symbol() and name(); a new observed opened or kind_changed event carries its
  * entry, or null when the chain was not read. Older events are never given evidence after the fact.
  */
-export function recordCases ({ root, list, registry, chainId, at, validate = null, log = () => {}, textEvidence = undefined }) {
+export function recordCases ({ root, list, registry, chainId, at, validate = null, log = () => {}, textEvidence = undefined, coListed = null, coFailed = false }) {
   const dir = histDir(root)
   const rows = readRows(dir, 'cases-')
-  const events = caseEvents(replayCases(rows), list, { registry, at, chainId, firstArchive: rows.length === 0 })
+  const events = caseEvents(replayCases(rows), list, { registry, at, chainId, firstArchive: rows.length === 0, coListed, coHeld: coFailed ? coClosedOf(rows) : null, coFailed })
   if (textEvidence !== undefined) for (const e of events) if (e.source === 'observed' && (e.event === 'opened' || e.event === 'kind_changed')) e.text_evidence = textEvidence.get(e.address) ?? null
   const ok = []
   let invalid = 0
@@ -154,7 +185,7 @@ export function recordCases ({ root, list, registry, chainId, at, validate = nul
   append(dir, 'cases-', at, ok)
   const by = {}
   for (const e of ok) by[e.event + (e.source === 'backfilled' ? ':backfilled' : '')] = (by[e.event + (e.source === 'backfilled' ? ':backfilled' : '')] || 0) + 1
-  return { written: ok.length, invalid, events: by, open_before: replayCases(rows).size }
+  return { written: ok.length, invalid, events: by, open_before: replayCases(rows).size, ...(coFailed ? { opens_withheld: true } : {}) }
 }
 
 // ---------------------------------------------------------------------------------------------------------------- H2

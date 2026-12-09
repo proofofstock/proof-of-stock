@@ -51,12 +51,46 @@ const isUnits = (v) => typeof v === 'string' && UNITS.test(v)
 const numOrNull = (v) => ((typeof v === 'string' && /^\d+(\.\d+)?$/.test(v)) || (typeof v === 'number' && Number.isFinite(v) && v >= 0) ? Number(v) : null)
 
 /**
+ * A route that splits and joins again (07.12): the stable is split across venues, part of it through another token
+ * (WETH, say), and the paths from that token join the rest. KyberSwap answers so for larger amounts, and the route is
+ * then not a list of paths from tokenIn to tokenOut: some paths end in the other token and others start from it.
+ * Recognised only when the whole route holds together: every hop names both its tokens and chains in its path, the
+ * paths that start at tokenIn spend exactly amountIn, at least one path reaches tokenOut, no path ends where it
+ * started, every path that stops short
+ * of tokenOut stops in a token another path starts from, and every path that starts elsewhere starts from a token
+ * another path stops in. We do not check the amounts through the other token, so such a route is still no quote; but
+ * it is the aggregator's route for this size, not a quote for something else, and the answer says which.
+ */
+export function isMergedRoute (rs, tokenIn, tokenOut, amountIn) {
+  const tin = low(tokenIn), tout = low(tokenOut)
+  let spent = 0n, merged = false, reaches = false
+  const starts = new Set(), stops = new Set()
+  for (const p of rs.route) {
+    if (p.some((h) => !ADDRESS.test(String(h.tokenIn || '')) || !ADDRESS.test(String(h.tokenOut || '')))) return false
+    for (let i = 1; i < p.length; i++) if (low(p[i].tokenIn) !== low(p[i - 1].tokenOut)) return false
+    if (!isUnits(p[0].swapAmount)) return false
+    const s = low(p[0].tokenIn), e = low(p[p.length - 1].tokenOut)
+    if (s === e) return false // a path that ends where it started joins nothing
+    if (s === tin) spent += BigInt(p[0].swapAmount)
+    else if (s === tout) return false
+    else { merged = true; starts.add(s) }
+    if (e === tout) reaches = true
+    else if (e === tin) return false
+    else { merged = true; stops.add(e) }
+  }
+  if (!merged || !reaches || spent !== BigInt(amountIn)) return false
+  return [...starts].every((t) => stops.has(t)) && [...stops].every((t) => starts.has(t))
+}
+
+/**
  * The route itself, held to what was asked: every path starts with tokenIn and ends with tokenOut, its hops chain
- * (each hop's tokenOut is the next one's tokenIn), and the paths' input amounts add up to amountIn. Null when it holds.
+ * (each hop's tokenOut is the next one's tokenIn), and the paths' input amounts add up to amountIn. Null when it holds;
+ * `route_unverified` for a route that splits and joins again (isMergedRoute), `quote_mismatch` for anything else.
  */
 export function routeProblem (rs, tokenIn, tokenOut, amountIn) {
   const paths = Array.isArray(rs.route) ? rs.route : null
   if (!paths || !paths.length || paths.some((p) => !Array.isArray(p) || !p.length || p.some((s) => !s || typeof s !== 'object'))) return 'quote_mismatch'
+  if (isMergedRoute(rs, tokenIn, tokenOut, amountIn)) return 'route_unverified'
   let sum = 0n
   for (const p of paths) {
     // Every hop names both its tokens: two hops with no intermediate address are no chain.

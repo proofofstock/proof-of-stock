@@ -10,6 +10,11 @@ import {
   ADDRESS_SIGNAL_KINDS, NEVER_IMPOSTOR_KINDS, RESEMBLANCE_KINDS, FULL_PREFIX_ZEROS, VANITY_MIN_ZEROS, LOOKALIKE_RULES,
 } from './impostor.mjs'
 import { IMPOSTOR_KINDS } from './verify.mjs'
+import fs from 'node:fs'
+import { STRONG_RESEMBLANCE_KINDS, shownAscii, distinctiveTicker, COMMON_WORD_TICKERS } from './impostor.mjs'
+import { PUBLISHED_KINDS as DENYLIST_KINDS } from '../../../apps/stocks-denylist.mjs'
+import { STRONG_KINDS as LIST_KINDS } from '../../../scripts/stocks/impostor-list.mjs'
+import { PUBLISHED_KINDS as REPORT_KINDS } from '../../../scripts/stocks/impostors-report.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -153,6 +158,74 @@ console.log('address_lookalike')
   check('Base: the same last 6 hex without the shared head is caught, and names the listed token', kinds(t).join() === 'address_lookalike' && t.hits[0].registry_address === CB1 && t.hits[0].registry_symbol === 'NVDAc')
   check('Base: a different last character is not a lookalike', addressLookalike(addr('de'.repeat(17) + '33cc45'), BASE) === null)
   check('Base: matching only the last 5 is not a lookalike', addressLookalike(addr('de'.repeat(17) + '43cc44'), BASE) === null)
+}
+
+console.log('name_and_symbol: both the name and the symbol are the listed stock\'s own (08.12)')
+{
+  const RHR = [{ issuer: 'robinhood', address: addr('d0'.repeat(20)), symbol: 'NVDA', name: 'NVIDIA • Robinhood Token' }, { issuer: 'robinhood', address: addr('d1'.repeat(20)), symbol: 'F', name: 'Ford Motor • Robinhood Token' }]
+  const CBR = [{ issuer: 'coinbase', address: addr('b2' + '0'.repeat(30) + 'ab'.repeat(4)), symbol: 'NVDAc', name: 'NVIDIA Corporation' }]
+  const X = addr('ee'.repeat(20))
+  const kind = (symbol, name, reg = RHR) => resemblance({ address: X, symbol, name }, reg)?.kind ?? null
+  check('"NVDA"/NVDA, both fields the ticker: name_and_symbol', kind('NVDA', 'NVDA') === 'name_and_symbol')
+  check('...case and spacing aside ("nvda "/nvda)', kind('nvda', ' nvda ') === 'name_and_symbol')
+  check('...the company name as the symbol too ("nvda"/NVIDIA); "NVIDIA"/NVIDIA is registry_name first', kind('NVIDIA', 'nvda') === 'name_and_symbol' && kind('NVIDIA', 'NVIDIA') === 'registry_name')
+  check('...on Coinbase\'s list, by the ticker behind NVDAc', kind('NVDA', 'NVDA', CBR) === 'name_and_symbol')
+  check('...a Cyrillic A drawn as the Latin one is the same copy', kind('NVDA', 'NVD\u0410') === 'name_and_symbol' && shownAscii('NVD\u0410') === 'nvda')
+  check('a name of its own with the ticker as symbol stays a borrowed ticker', kind('NVDA', 'NVDA Dog') === 'ticker' && kind('NVDA', 'Pepe') === 'ticker')
+  check('the ticker as name with a symbol of its own is nothing', kind('PEPE', 'NVDA') === null)
+  check('a name in another script is not taken for the ticker', kind('NVDA', '英伟达') === 'ticker')
+  check('...nor one that adds a letter outside ASCII to the ticker ("NVDA" + a CJK letter)', kind('NVDA', 'NVDA英') === 'ticker')
+  check('...while lower-case Greek and Cyrillic look-alikes read as Latin (alpha, ka)', kind('NVDA', 'nvd\u03B1') === 'name_and_symbol' && shownAscii('N\u043ADA') === 'nkda')
+  check('a one-letter ticker in both fields stays a word ("F"/F)', kind('F', 'F') === 'ticker')
+  check('both fields must name the SAME stock', kind('F', 'NVDA') === 'ticker')
+  check('the issuer\'s own token is never a look-alike', resemblance({ address: RHR[0].address, symbol: 'NVDA', name: 'NVDA' }, RHR) === null)
+  check('it ranks below registry_name and above the bare ticker, and is not a never-impostor kind', RESEMBLANCE_KINDS.indexOf('registry_name') < RESEMBLANCE_KINDS.indexOf('name_and_symbol') && RESEMBLANCE_KINDS.indexOf('name_and_symbol') < RESEMBLANCE_KINDS.indexOf('ticker') && !NEVER_IMPOSTOR_KINDS.includes('name_and_symbol'))
+}
+
+console.log('name_and_symbol: a name that is only a word-like ticker is a memecoin, not a claim (pre-merge audit, 08.12)')
+{
+  const R = [['COIN', 'Coinbase Global'], ['BULL', 'Webull Corp'], ['HOOD', 'Robinhood Markets'], ['META', 'Meta Platforms'], ['GME', 'GameStop Corp.'], ['F', 'Ford Motor'], ['NVDA', 'NVIDIA']]
+    .map(([t, n], i) => ({ issuer: 'robinhood', address: addr((10 + i).toString(16).padStart(2, '0').repeat(20)), symbol: t, name: `${n} • Robinhood Token` }))
+  const X = addr('ef'.repeat(20))
+  const kind = (symbol, name) => resemblance({ address: X, symbol, name }, R)?.kind ?? null
+  for (const [sym, name] of [['COIN', 'Coin'], ['BULL', 'Bull'], ['HOOD', 'Hood'], ['META', 'Meta'], ['GME', 'GME'], ['F', 'F'], ['coin', 'COIN'], ['Meta', 'META']]) {
+    check(`"${name}"/${sym} stays a borrowed ticker, never published`, kind(sym, name) === 'ticker', kind(sym, name))
+  }
+  check('a distinctive ticker in both fields is still a look-alike ("NVDA"/NVDA)', kind('NVDA', 'NVDA') === 'name_and_symbol')
+  check('the company name with the word-like ticker still claims the share ("Meta Platforms"/META, "GameStop"/GME)', kind('META', 'Meta Platforms') === 'registry_name' && kind('GME', 'GameStop') === 'registry_name')
+  check('distinctiveTicker: 4+ characters and not a word', distinctiveTicker('NVDA') && distinctiveTicker('TSLA') && !distinctiveTicker('COIN') && !distinctiveTicker('Hood') && !distinctiveTicker('GME') && !distinctiveTicker('F') && !distinctiveTicker(''))
+  // Post-deploy audit, 09.12: the list checked against both registries' 4+ tickers, and the words a listing could become.
+  check('listed tickers that are words, names or a stablecoin are not distinctive (USDE, SATS, YETI, LULU, ONTO, SERV)', ['USDE', 'SATS', 'YETI', 'LULU', 'ONTO', 'SERV', 'SOFI', 'MARA'].every((t) => !distinctiveTicker(t)))
+  check('words a listing could become are not distinctive (SPOT, BARK, GRAB, ALLY), nor a coin ticker (LINK, USDC)', ['SPOT', 'BARK', 'GRAB', 'ALLY', 'LINK', 'USDC'].every((t) => !distinctiveTicker(t)))
+  {
+    const S = [['SPOT', 'Spotify Technology'], ['NVDA', 'NVIDIA']].map(([t, n], i) => ({ issuer: 'robinhood', address: addr((40 + i).toString(16).padStart(2, '0').repeat(20)), symbol: t, name: `${n} • Robinhood Token` }))
+    const k = (symbol, name) => resemblance({ address: X, symbol, name }, S)?.kind ?? null
+    check('"Spot"/SPOT stays a borrowed ticker once SPOT is listed; "Spotify"/SPOT still claims the share', k('SPOT', 'Spot') === 'ticker' && k('SPOT', 'Spotify Technology') === 'registry_name', `${k('SPOT', 'Spot')} ${k('SPOT', 'Spotify Technology')}`)
+  }
+  check('every word-like ticker on the list is lower-case letters and digits, 4+ long', [...COMMON_WORD_TICKERS].every((w) => /^[a-z0-9]{4,}$/.test(w)))
+}
+
+console.log('every surface publishes the same strong kinds')
+{
+  const same = (a) => [...a].join() === STRONG_RESEMBLANCE_KINDS.join()
+  check('/verify, the denylist, the impostor list and the report all use STRONG_RESEMBLANCE_KINDS', same(IMPOSTOR_KINDS) && same(DENYLIST_KINDS) && same(LIST_KINDS) && same(REPORT_KINDS), [IMPOSTOR_KINDS, DENYLIST_KINDS, LIST_KINDS, REPORT_KINDS].map((k) => k.join('|')).join(' / '))
+  check('the strong kinds are every resemblance kind but the bare ticker', same(RESEMBLANCE_KINDS.filter((k) => !NEVER_IMPOSTOR_KINDS.includes(k))))
+  const skill = fs.readFileSync(new URL('../../../packages/bankr-skill/proof-of-stock/scripts/check.mjs', import.meta.url), 'utf8')
+  const page = fs.readFileSync(new URL('../../../apps/stocks-web/app.js', import.meta.url), 'utf8')
+  check('the Bankr skill and the page script know every strong kind', STRONG_RESEMBLANCE_KINDS.every((k) => skill.includes(`'${k}'`) && page.includes(`'${k}'`)))
+  // The four surfaces import the one list, never a copy that a new kind could miss (post-deploy audit, 09.12).
+  check('/verify, the denylist, the impostor list and the report hold the one list itself, not a copy', [IMPOSTOR_KINDS, DENYLIST_KINDS, LIST_KINDS, REPORT_KINDS].every((k) => k === STRONG_RESEMBLANCE_KINDS))
+  // The Bankr skill ships alone, so its copy is held equal here: exactly the strong kinds, no more, no fewer.
+  const skillLine = (skill.match(/^const STRONG = new Set\(\[(.*)\]\)\s*$/m) || [])[1] || ''
+  const skillKinds = [...skillLine.matchAll(/'([a-z_]+)'/g)].map((m) => m[1])
+  check('the Bankr skill copy is exactly the strong kinds', skillKinds.length > 0 && [...skillKinds].sort().join() === [...STRONG_RESEMBLANCE_KINDS].sort().join(), skillLine)
+  // The page's own verdict line (render(): `const strong = ...`) must name each strong kind and nothing else: the string
+  // somewhere else in the file (the board's labels) does not make the page call a look-alike one (pre-merge audit, 08.12).
+  const strongLine = (page.match(/^\s*const strong = r && \((.*)\)\s*$/m) || [])[1] || ''
+  const named = [...strongLine.matchAll(/r\.kind === '([a-z_]+)'/g)].map((m) => m[1])
+  check('render() in the page script: its strong set is exactly the strong kinds', named.length > 0 && [...named].sort().join() === [...STRONG_RESEMBLANCE_KINDS].sort().join(), strongLine)
+  const schema = JSON.parse(fs.readFileSync(new URL('../../../docs/reference/passport.schema.json', import.meta.url), 'utf8'))
+  check('the passport schema names every resemblance kind', JSON.stringify(schema).includes(JSON.stringify(RESEMBLANCE_KINDS)))
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

@@ -1,0 +1,16 @@
+{
+  "_finding": "Outside audit, 08.12 (F-07): /api/impostors asked for one chain whose list could not be checked answered 200 with an error inside, which a cache or a client could take for a list. It now answers 503, no-store, with a retry time.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/co-issuers.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a chain that could not be checked is answered 200",
+      "find": "if (chain && out[chain] && out[chain].error) return send(res, 503",
+      "replace": "if (false) return send(res, 503",
+      "expect": "FAIL ...and /api/impostors for that one chain is 503, kept by no cache, with a retry time"
+    }
+  ]
+}

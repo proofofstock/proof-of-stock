@@ -68,9 +68,19 @@ check('no exam without the truth: an issuer list that cannot be read stops it', 
 
 const wf = fs.readFileSync(new URL('../.github/workflows/exam.yml', import.meta.url), 'utf8')
 check('the workflow runs daily in the public repository only, on GitHub\'s runners, actions by commit', /if: github\.repository == 'proofofstock\/proof-of-stock'/.test(wf) && /runs-on: ubuntu-latest/.test(wf) && !/self-hosted/.test(wf) && /cron:/.test(wf) && (wf.match(/uses: [^\n]+/g) || []).every((l) => /@[0-9a-f]{40}\b/.test(l)))
-check('...and writes to the exam branch only, never to main', /git push origin HEAD:exam/.test(wf) && !/push origin (HEAD:)?main/.test(wf) && /contents: write/.test(wf))
+check('...and writes to the exam branch only, never to main', /git (-c [^\n]+ )?push origin HEAD:exam\n/.test(wf) && !/push origin (HEAD:)?main/.test(wf) && /contents: write/.test(wf))
 // Scorecard marks down a workflow whose top-level token can write: the write belongs to the job that pushes.
 check('...with a read-only token at the top and write only on the exam job', /^permissions:\n  contents: read$/m.test(wf) && /^    permissions:\n      contents: write$/m.test(wf) && !/^permissions:\n  contents: write/m.test(wf))
+
+// The checkouts keep no token in .git/config: the exam step reads answers from the network, and only the publish step
+// is handed the job's token, for its push (outside audit, 08.12).
+const pg = fs.readFileSync(new URL('../.github/workflows/publish-guard.yml', import.meta.url), 'utf8')
+const checkouts = (w) => (w.match(/uses: actions\/checkout@/g) || []).length
+check('...the checkouts keep no credential, and only the publish step holds the token', [wf, pg].every((w) => checkouts(w) > 0 && checkouts(w) === (w.match(/persist-credentials: false/g) || []).length) && (wf.match(/github\.token/g) || []).length === 1 && wf.indexOf('github.token') > wf.indexOf('- name: Publish the report to the exam branch'))
+
+// The token is handed to the push alone (git -c), never written into the checkout's .git/config, where a later step
+// of the same job could read it (pre-merge audit, 08.12).
+check('...and the token goes to the push alone, never into the checkout\'s git config', !/git config [^\n]*extraheader/.test(wf) && /git -c http\.https:\/\/github\.com\/\.extraheader=[^\n]* push origin HEAD:exam\n/.test(wf))
 
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) { for (const x of failures) console.log(x); process.exit(1) }

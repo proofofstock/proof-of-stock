@@ -21,6 +21,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # no token in .git/config while other steps run (outside audit, 08.12)
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
@@ -29,6 +31,9 @@ jobs:
         run: node scripts/exam.mjs --out="$RUNNER_TEMP/exam"
         continue-on-error: true
       - name: Publish the report to the exam branch
+        # The job's own token, handed to this step alone: the exam step above ran with none in reach.
+        env:
+          PUSH_TOKEN: ${{ github.token }}
         run: |
           git config user.name 'Proof of Stock'
           git config user.email 'hello@proofofstock.com'
@@ -39,7 +44,8 @@ jobs:
           mv reports/README.md README.md
           git add README.md reports
           git commit -m "Exam $(date -u +%Y-%m-%d)" || echo "nothing new"
-          git push origin HEAD:exam
+          # The token is given to this one push, never written to .git/config (pre-merge audit, 08.12).
+          git -c http.https://github.com/.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)" push origin HEAD:exam
       - name: Fail the run when the exam found a wrong verdict
         if: steps.exam.outcome == 'failure'
         run: exit 1

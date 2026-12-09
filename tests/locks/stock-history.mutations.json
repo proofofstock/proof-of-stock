@@ -14,8 +14,8 @@
     },
     {
       "name": "a listed case is dropped silently",
-      "find": "    if (registry.has(a)) out.push({ ...base('listed', 'observed'), ...caseFields(prev), flagged_at: prev.flagged_at ?? null })\n    else if (complete)",
-      "replace": "    if (registry.has(a)) continue\n    else if (complete)",
+      "find": "    if (registry.has(a)) out.push({ ...base('listed', 'observed'), ...caseFields(prev), flagged_at: prev.flagged_at ?? null })\n    else if (co.has(a))",
+      "replace": "    if (registry.has(a)) continue\n    else if (co.has(a))",
       "expect": "FAIL a case the issuer then listed closes as listed, never silently"
     },
     {

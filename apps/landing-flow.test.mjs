@@ -28,7 +28,7 @@ const STATIONS = [
 ]
 
 console.log('the section on the page')
-check('there is one, right before what a dry run means', block && html.split('<section class="flow"').length === 2 && html.slice(html.indexOf(block) + block.length).startsWith('\n  <section class="dry"'))
+check('there is one, right under the hero and right before the terminal and its ticker', block && html.split('<section class="flow"').length === 2 && html.slice(0, html.indexOf(block)).endsWith('\n  </header>\n\n') && /^\n(?: {2}<!--[\s\S]*?-->\n)? {2}<div class="tape" [^\n]*\n[^\n]*\n {2}<\/div>\n\n(?: {2}<!--[\s\S]*?-->\n)? {2}<main class="term idle" id="terminal"/.test(html.slice(html.indexOf(block) + block.length)))
 check('it needs nothing the CSP forbids: no script, no inline style, no handler', !/<script|<style|\sstyle=|\son[a-z]+=/.test(block))
 check('it fetches nothing: no address of another site, no image, no font', !/https?:|\/\/|<image|<img|url\(|@import|xlink|<use/i.test(block))
 check('its one link stays on this site, and the page it names exists', [...block.matchAll(/href="([^"]*)"/g)].length === 1 && [...block.matchAll(/href="([^"]*)"/g)].every((m) => /^docs\/[a-z0-9/-]+\.md$/.test(m[1]) && fs.existsSync(new URL('../' + m[1], import.meta.url))))

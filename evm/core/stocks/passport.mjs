@@ -17,7 +17,8 @@ import { usEquitySession } from './market-session.mjs'
 import { resemblance } from './impostor.mjs'
 import { mintedOf, midMoved } from './registries.mjs'
 import { assetClassOf } from './issuers.mjs'
-import { noteOf as transfersNote } from './b20.mjs'
+import { noteOf as transfersNote, issuerPauseNoteOf } from './b20.mjs'
+import { oraclesBlock } from './chainlink.mjs'
 
 // A reference older than this is "held": the issuer is not updating it right now.
 // ── Pool depth (owner, 26.11) ─────────────────────────────────────────────────────────────────────────────────────────
@@ -67,7 +68,7 @@ export const NOTE_CODES = Object.freeze([
   'not_in_registry', 'no_readings', 'no_reference', 'reference_held_market_closed', 'reference_held_market_open',
   'trading_halted', 'paused', 'no_dex_price', 'pools_capped', 'multiplier_change_pending', 'calendar_unknown',
   'reference_spread_wide', 'reading_stale', 'not_minted', 'sources_disagree', 'pools_disagree', 'pool_price_implausible',
-  'transfers_restricted', 'transfers_paused', 'pool_inactive',
+  'transfers_restricted', 'transfers_paused', 'pool_inactive', 'issuer_paused', 'sequencer_not_up',
 ])
 /**
  * `pool_inactive`: the deepest pool's price has stood still for at least POOL_INACTIVE_S of readings, and its trading
@@ -164,8 +165,10 @@ const SESSION_GROUP = Object.freeze({ regular: 'regular', pre: 'extended', post:
  * @param {number} [p.windowH]
  * @param {object|null} [p.transfers]  the token's B20 transfer rules (evm/core/stocks/b20.mjs transfersOf), Base only;
  *   null elsewhere. It adds a note and `latest.transfers`, and never touches in_registry, issuer or resembles.
+ * @param {object|null} [p.oracles]  Base only: { reading, mono }, the B20 reader's oracle reading (apps/b20-reader.mjs),
+ *   made into `oracles` (evm/core/stocks/chainlink.mjs oraclesBlock) against this passport's reference. null elsewhere.
  */
-export function buildPassport ({ address, chainId, registry, readings = [], identity = {}, now, windowH = DEFAULT_WINDOW_H, transfers = null }) {
+export function buildPassport ({ address, chainId, registry, readings = [], identity = {}, now, windowH = DEFAULT_WINDOW_H, transfers = null, oracles = null }) {
   const addr = String(address || '').toLowerCase()
   const rec = (registry || []).find((r) => r.address === addr) || null
   const notes = []
@@ -220,8 +223,15 @@ export function buildPassport ({ address, chainId, registry, readings = [], iden
   // The issuer's own B20 rule on chain (docs/b20-transfers-tz.md §3): a fact beside the list, never a verdict.
   const tn = transfersNote(transfers)
   if (tn) notes.push(tn)
+  // The issuer's pause of MINT or BURN on chain (isPaused(feature)): Coinbase pauses during a corporate action.
+  const ipn = issuerPauseNoteOf(transfers)
+  if (ipn) notes.push(ipn)
   const pending = latest ? latest.multiplier_pending : rec.multiplier_pending
   if (pending != null && pending !== (latest ? latest.multiplier : rec.multiplier)) notes.push('multiplier_change_pending')
+  const referenceBlock = ref ? { kind: ref.kind, price_usd: ref.price_usd, updated_at: ref.updated_at, age_s: refAge, halted: ref.halted, bid: ref.bid ?? null, ask: ref.ask ?? null, spread: ref.spread ?? null, read_from: current.read_from } : null
+  // Chainlink's feeds for this token and Base's sequencer (Base only), against this passport's reference.
+  const oraclesOut = oracles ? oraclesBlock(oracles.reading ?? null, { token: addr, reference: referenceBlock, now, mono: oracles.mono ?? null }) : null
+  if (oraclesOut && oraclesOut.sequencer.state !== 'up') notes.push('sequencer_not_up')
   // Last of the notes: the deepest pool has not traded for an hour of readings and hardly in a day.
   if (latest && latest.dex_price_usd > 0) {
     const since = dexStillSince(own.filter((r) => Date.parse(r.observed_at) >= from))
@@ -259,7 +269,7 @@ export function buildPassport ({ address, chainId, registry, readings = [], iden
       rights: 'set by the issuer\'s prospectus, not by the token contract',
     },
     identity: { symbol: identity.symbol ?? rec.symbol, name: identity.name ?? rec.name ?? null },
-    reference: ref ? { kind: ref.kind, price_usd: ref.price_usd, updated_at: ref.updated_at, age_s: refAge, halted: ref.halted, bid: ref.bid ?? null, ask: ref.ask ?? null, spread: ref.spread ?? null, read_from: current.read_from } : null,
+    reference: referenceBlock,
     latest: latest ? {
       observed_at: latest.observed_at, dex_price_usd: latest.dex_price_usd, dex_pool: latest.dex_pool,
       premium: latest.premium, premium_refused: latest.premium_refused, dex_inside_quote: latest.dex_inside_quote ?? null,
@@ -284,6 +294,9 @@ export function buildPassport ({ address, chainId, registry, readings = [], iden
     // The B20 rules on their own, whether or not there is a price reading (a token listed today has none yet); the same
     // object as latest.transfers when there is one.
     transfers: transfers ?? null,
+    // Base only (null on Robinhood Chain): which Chainlink feed gives which price for this token, of what kind, per token
+    // or per share, and how old; and whether Base's sequencer is up. Shown beside the reference; no verdict reads a feed.
+    oracles: oraclesOut,
     series,
     notes,
   }

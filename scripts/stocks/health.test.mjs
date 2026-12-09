@@ -58,9 +58,23 @@ console.log('the health rules')
   const old = evaluate({ status: { base: { ...fresh, registry_age_s: THRESHOLDS.registry_age_s + 1 }, robinhood: fresh }, runs: {}, now: NOW })
   check('an issuer list older than 15 minutes is an alert that says the site answers "unavailable", never "not listed"', bad(old).join() === 'registry:base' && /never "not listed"/.test(old.find((c) => c.key === 'registry:base').text))
   check('a list read error is an alert too', bad(evaluate({ status: { base: { ...fresh, registry_error: 'the issuer registry could not be read' }, robinhood: fresh }, runs: {}, now: NOW })).join() === 'registry:base')
+  // Another issuer's list on the chain (post-deploy audit, 08.12): while it is not fresh the denylist is 503 for both chains.
+  const co = (l) => evaluate({ status: { base: fresh, robinhood: { ...fresh, co_lists: l } }, runs: {}, now: NOW })
+  const coStale = co([{ issuer: 'ondo', registry_age_s: 4000, fresh: false, last_read_failed: true }])
+  check('an Ondo list not read lately is an alert that says the denylist is 503', bad(coStale).join() === 'co-list:robinhood:ondo' && /denylist\.json is 503/.test(coStale.find((c) => c.key === 'co-list:robinhood:ondo').text) && /its last read failed/.test(coStale.find((c) => c.key === 'co-list:robinhood:ondo').text))
+  check('...never read since the site started: an alert too', bad(co([{ issuer: 'ondo', registry_age_s: null, fresh: false, last_read_failed: false }])).join() === 'co-list:robinhood:ondo')
+  check('...fresh: the check is there and clears', (() => { const c = co([{ issuer: 'ondo', registry_age_s: 60, fresh: true, last_read_failed: false }]); return bad(c).length === 0 && c.some((x) => x.key === 'co-list:robinhood:ondo') })())
   // The look-alike list is rebuilt every hour (06.12): two missed runs are an alert, a list from the run before is not.
   const imp = (s) => bad(evaluate({ status: { base: fresh, robinhood: { ...fresh, impostors_age_s: s } }, runs: {}, now: NOW })).join()
   check('a look-alike list from the run before the last (about 2 h) is quiet; one over 3 h old is an alert', imp(2 * 3600 + 15 * 60) === '' && imp(3 * 3600 + 60) === 'impostors:robinhood', imp(3 * 3600 + 60))
+  // Who bought the fake (overnight audit, 09.12): runs that reach the nodes but move no cursor on are an alert past six
+  // hours; a site of a release before the field says nothing.
+  const buy = (s) => evaluate({ status: { base: fresh, robinhood: { ...fresh, impostor_buyers_age_s: s } }, runs: {}, now: NOW })
+  check('who bought the fake moved on within six hours: quiet; past them, or never: an alert', bad(buy(5 * 3600)).join() === '' && bad(buy(THRESHOLDS.impostor_buyers_age_s + 60)).join() === 'impostor-buyers:robinhood' && bad(buy(null)).join() === 'impostor-buyers:robinhood', bad(buy(7 * 3600)).join())
+  check('...the alert says the counts are frozen and where to look', /Robinhood[^:]*: who bought the look-alikes has not moved on for 7 h \(it reads every hour\)\. The counts on \/impostors are frozen; see the stp-impostors journal\./.test(buy(7 * 3600).find((c) => c.key === 'impostor-buyers:robinhood')?.text || ''))
+  const led = (b) => evaluate({ status: { base: fresh, robinhood: { ...fresh, impostor_buyers_age_s: 60, impostor_buyers_ledger_bytes: b } }, runs: {}, now: NOW })
+  check('the private purchase ledger past 1 GiB: an alert to look at the disk and the backup; under it, or unknown, quiet', bad(led(THRESHOLDS.impostor_buyers_ledger_bytes + 1)).join() === 'impostor-buyers-ledger:robinhood' && bad(led(5e8)).join() === '' && bad(led(null)).join() === '' && /kept whole: check the host's disk and that the backup still takes it/.test(led(2 * 1024 ** 3).find((c) => c.key === 'impostor-buyers-ledger:robinhood').text))
+  check('...a site without the field: no such check at all', !evaluate({ status: { base: fresh, robinhood: fresh }, runs: {}, now: NOW }).some((c) => c.key.startsWith('impostor-buyers:')))
   check('stale readings and an old look-alike list are alerts', bad(evaluate({ status: { base: { ...fresh, newest_reading_age_s: 4000 }, robinhood: { ...fresh, impostors_age_s: 9 * 3600 } }, runs: {}, now: NOW })).join() === 'impostors:robinhood,readings:base')
   const rk = (r) => bad(evaluate({ status: { base: fresh, robinhood: fresh }, runs: { base: { ...run, ...r } }, now: NOW }))
   check('DexScreener failing for over 20% of a run (a 429 week) is an alert', rk({ pair_read_errors: 21 }).join() === 'dexscreener:base' && rk({ pair_read_errors: 20 }).length === 0)

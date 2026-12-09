@@ -464,9 +464,53 @@ console.log('the chain as a second source')
   let blocks = 0
   const flakyFetch = (inner) => async (url, init) => { if (String(url) === cfg.rpc && init && /eth_getBlockByNumber/.test(init.body) && ++blocks > 2) return respond(503, {}); return inner(url, init) }
   const root4 = path.join(tmp, 'chain-flaky')
-  const run4 = await runStockPeg({ chain: 'base', root: root4, now: () => NOW, paceMs: 0, log: () => {}, env: { STP_RAW_DIR: rawDefault }, fetchImpl: flakyFetch(flaky.fetch(base(() => respond(200, listed())))) })
+  // One node only: this is the reading when the chain itself fails (the node list is tested below).
+  const run4 = await runStockPeg({ chain: 'base', root: root4, now: () => NOW, paceMs: 0, log: () => {}, env: { STP_RAW_DIR: rawDefault, STP_RPC_BASE_FALLBACK: 'off' }, fetchImpl: flakyFetch(flaky.fetch(base(() => respond(200, listed())))) })
   const f = lines(path.join(root4, 'stock-peg', 'stock-peg-2026-11-08.jsonl'))[0] || { pools: {} }
   check('a chain read that fails mid-run is named on the row, and the DexScreener reading stands', f.pools.source === 'dexscreener' && /503/.test(f.pools.onchain_error) && f.premium != null && run4.onchain.read_errors === 1 && validateV2('stock-peg', f).valid, JSON.stringify({ s: f.pools.source, e: f.pools.onchain_error }))
+
+  // The configured node is down: the run's chain calls go to the next node the host names (STP_RPC_BASE_FALLBACK; there
+  // is no built-in one, 09.12), and the reading keeps the chain.
+  const PRIMARY = 'https://primary-node.test/'
+  const asked = new Set()
+  const primaryDown = (inner) => async (url, init) => { asked.add(String(url)); if (String(url) === PRIMARY) return respond(503, {}); return inner(url, init) }
+  const viaList = (name, env) => runStockPeg({ chain: 'base', root: path.join(tmp, name), now: () => NOW, paceMs: 0, log: () => {}, env: { STP_RAW_DIR: rawDefault, STP_RPC_BASE: PRIMARY, ...env }, fetchImpl: primaryDown(makeChain().fetch(base(() => respond(200, listed())))) })
+  const runF = await viaList('node-list', { STP_RPC_BASE_FALLBACK: cfg.rpc })
+  const rf = lines(path.join(tmp, 'node-list', 'stock-peg', 'stock-peg-2026-11-08.jsonl'))[0] || { pools: {} }
+  const runRowF = lines(path.join(tmp, 'node-list', 'stock-peg', 'stock-peg-runs-2026-11-08.jsonl'))[0]
+  check('the configured node down: the chain is read through the next nodes, and the reading keeps its evidence', rf.pools.source === 'dexscreener+onchain' && rf.dex_pool === DEEP && rf.price_evidence?.evidence === 'onchain' && runF.onchain.error === null && runF.onchain.rpc === 'custom', JSON.stringify({ s: rf.pools.source, e: runF.onchain.error }))
+  check('...the switches are counted on the run row, which is valid', runRowF.onchain.node_switches >= 1 && validateV2('stock-peg-run', runRowF).valid && asked.has(PRIMARY) && asked.has(cfg.rpc), JSON.stringify(runRowF.onchain))
+  const runOff = await viaList('node-list-off', { STP_RPC_BASE_FALLBACK: 'off' })
+  check('...and with the list off, the one node down leaves the reading to the aggregators, as before', runOff.onchain.error != null && runOff.onchain.node_switches === 0, JSON.stringify(runOff.onchain))
+  asked.clear()
+  const runNone = await viaList('node-list-none', {})
+  check('...and with no list named, no other node is asked: the public one is not put behind the configured one', runNone.onchain.error != null && runNone.onchain.node_switches === 0 && !asked.has(cfg.rpc), JSON.stringify([runNone.onchain, [...asked]]))
+  const healthy = await runWith('node-list-healthy', makeChain(), () => respond(200, listed()))
+  check('a healthy first node: no switch', healthy.runs[0].onchain.node_switches === 0)
+
+  // One reading, one node (outside audit, 09.12): a block pinned on one node and read on another would put that node's
+  // data under the first one's block hash. Here the configured node names blocks but fails eth_call from some point on.
+  const methodOf = (init) => { try { return JSON.parse(init.body).method } catch (_) { return null } }
+  const splitNode = (inner, { failCallsAfterLatest }) => {
+    const seen = { latest: 0, fallbackCallsAfter: 0 }
+    const fetchImpl = async (url, init) => {
+      const m = init && init.body ? methodOf(init) : null
+      if (String(url) === PRIMARY && m === 'eth_getBlockByNumber' && /"latest"/.test(init.body)) seen.latest++
+      if (String(url) === PRIMARY && m === 'eth_call' && seen.latest >= failCallsAfterLatest) return respond(503, {})
+      if (String(url) === cfg.rpc && m === 'eth_call' && seen.latest >= failCallsAfterLatest) seen.fallbackCallsAfter++
+      // Both nodes serve the same chain: the fake answers at the public node's URL.
+      return inner(String(url) === PRIMARY ? cfg.rpc : url, init)
+    }
+    return { fetchImpl, seen }
+  }
+  const viaSplit = (name, after) => {
+    const s = splitNode(makeChain().fetch(base(() => respond(200, listed()))), { failCallsAfterLatest: after })
+    return runStockPeg({ chain: 'base', root: path.join(tmp, name), now: () => NOW, paceMs: 0, log: () => {}, env: { STP_RAW_DIR: rawDefault, STP_RPC_BASE: PRIMARY, STP_RPC_BASE_FALLBACK: cfg.rpc }, fetchImpl: s.fetchImpl }).then((run) => ({ run, seen: s.seen }))
+  }
+  const prep = await viaSplit('one-node-prep', 1)
+  check('the pool book is prepared on one node: its block from the configured node, its calls never from the next', prep.seen.fallbackCallsAfter === 0 && prep.run.onchain.error != null, JSON.stringify([prep.seen, prep.run.onchain.error]))
+  const tok = await viaSplit('one-node-token', 2)
+  check('a token reading is one node: pinned on the configured node, its multicall never read from the next, the row left to the aggregators', tok.seen.fallbackCallsAfter === 0 && tok.run.onchain.error === null && tok.run.onchain.read_errors >= 1, JSON.stringify([tok.seen, tok.run.onchain]))
 
   // A pool only DexScreener lists (no factory the chain asks returns it) is learned this run and read from the next.
   const lagChain = makeChain()

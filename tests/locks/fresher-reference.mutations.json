@@ -44,8 +44,8 @@
     },
     {
       "name": "the passport does not say where its reference is from",
-      "find": ", read_from: current.read_from } : null,",
-      "replace": " } : null,",
+      "find": ", read_from: current.read_from } : null",
+      "replace": " } : null",
       "expect": "FAIL a NAV the list updated after the reading's is the one shown, aged from its own time"
     },
     {

@@ -1,0 +1,40 @@
+{
+  "_finding": "The dashboard says in words what an earlier run of the agent left (outside review, 08.12): an earlier transaction and its outcome, a buy an earlier run made, and a landed swap that stops a run is not drawn as an error.",
+  "target": "packages/buy-skill/buy-stock-token/scripts/dashboard.js",
+  "runner": [
+    "node",
+    "packages/buy-skill/buy-stock-token/scripts/basket-bughunt.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "an earlier transaction is the bare word",
+      "find": "    case 'earlier': return [",
+      "replace": "    case 'earlier_': return [",
+      "expect": "FAIL an earlier swap that landed is said in words"
+    },
+    {
+      "name": "a buy made earlier is not said",
+      "find": "    case 'bought_earlier': return [",
+      "replace": "    case 'bought_earlier_': return [",
+      "expect": "FAIL a buy an earlier run made is said as already bought"
+    },
+    {
+      "name": "a landed swap that stops a run is drawn red",
+      "find": "e.outcome === 'earlier_landed' ? '' : 'error']",
+      "replace": "'error']",
+      "expect": "FAIL a stop for an earlier swap that landed is not drawn as an error"
+    },
+    {
+      "name": "a stop loses its link",
+      "find": "    case 'stopped': return [String(e.why || e.outcome), e.hash || null,",
+      "replace": "    case 'stopped': return [String(e.why || e.outcome), null,",
+      "expect": "FAIL a stop for an earlier swap that landed is not drawn as an error"
+    },
+    {
+      "name": "a replaced one is not said to be unable to land",
+      "find": "replaced: 'was replaced: it can never land'",
+      "replace": "replaced: 'was replaced'",
+      "expect": "FAIL ...and one that was replaced says it can never land"
+    }
+  ]
+}

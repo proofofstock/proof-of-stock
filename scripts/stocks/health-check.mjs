@@ -9,6 +9,8 @@
 //     from, which another project produces (tokenStreamChecks below; scripts/stocks/data-roots.mjs);
 //   - the status file the backup of /var/lib/pos writes, when POS_BACKUP_STATUS names it (backupChecks below);
 //   - once a day, the day before's peg readings of each chain, through the peg audit (peg-audit.mjs), counters only;
+//   - the faults simulate_buy and check_before_buy served (/api/status/faults, apps/route-faults.mjs), and their answers
+//     to a live probe of three calls (scripts/stocks/simulate-probe.mjs), asked with the partner key STP_PROBE_KEY;
 //   - the B20 transfer-rule changes in the site's outbox (/api/status/b20/events, docs/b20-transfers-tz.md §5), read
 //     with a cursor kept beside the alert state and told in batches (sendB20Events below); and whether the B20 reader is
 //     blind (evaluate). The site holds no bot token; this job does.
@@ -28,12 +30,15 @@ import { readStatus } from '../ops/pos-backup.mjs'
 import { changeText } from '../../evm/core/stocks/b20.mjs'
 import { isMajor, eventLine } from '../../evm/core/stocks/pool-life.mjs'
 import { runDigest, digestFile } from './alert-digest.mjs'
+import { runProbe, probeChecks, probeLine, probeStateFile, readProbeState, writeProbeState, faultChecks, faultCounts } from './simulate-probe.mjs'
 import { auditDue, auditAll } from './peg-audit.mjs'
 
 export const THRESHOLDS = Object.freeze({
   registry_age_s: 900, // the site answers 503 for the chain past this (evm/core/stocks/verify.mjs REGISTRY_FRESH_S)
   reading_age_s: 1800, // the readings are marked stale past this
   impostors_age_s: 3 * 3600, // the list is rebuilt every hour and a run takes under one: two runs missed
+  impostor_buyers_ledger_bytes: 1024 ** 3, // the private purchase ledger past 1 GiB: look at the disk and the backup (scripts/stocks/impostor-buyers.mjs LEDGER_ALERT_BYTES)
+  impostor_buyers_age_s: 6 * 3600, // who bought the fake: no cursor moved on for six hourly runs (impostor-buyers.mjs STALE_ALARM_MS)
   run_age_s: 1800, // the recorder runs every 15 minutes
   pair_error_share: 0.2, // DexScreener answered with an error (429 included) for more than this share of a run's tokens
   onchain_error_share: 0.2, // the chain could not be read for more than this share
@@ -85,7 +90,24 @@ export function evaluate ({ status, siteError = null, runs = {}, prevRuns = {}, 
         put(`list-awaiting:${c}`, aw != null && aw > 120, aw != null && aw > 120 ? `${n}: a record has been on the issuer list for ${aw} min without the factory check confirming it (normally under an hour). The mirror, or its second RPC, may be stuck; it stays without a verdict until then.` : `${n}: no record has waited long for the factory check.`)
         put(`list-conflict:${c}`, (s.held_conflicts || 0) > 0, s.held_conflicts > 0 ? `${n}: ${s.held_conflicts} record(s) on the issuer list are held because the chain contradicts them (first ${first ? first.address + ': ' + first.reason : 'unknown'}). Verdicts for them are withheld; look at the issuer's list.` : `${n}: no record on the issuer list is contradicted by the chain.`)
       }
+      // Another issuer's list on the chain (Ondo on Robinhood), read by the site: not fresh, /denylist.json is 503 for both
+      // chains, the chain gives no look-alike list, and no address off the primary list is called a look-alike
+      // (post-deploy audit, 08.12). A site without the field: no check.
+      for (const co of Array.isArray(s.co_lists) ? s.co_lists : []) {
+        const who = String(co.issuer || 'another issuer'), stale = co.fresh === false
+        put(`co-list:${c}:${who}`, stale, stale ? `${n}: the ${who} issuer list has not been read ${co.registry_age_s == null ? 'since the site started' : 'for ' + Math.round(co.registry_age_s / 60) + ' min'}${co.last_read_failed ? ' (its last read failed)' : ''}. Until it is, /denylist.json is 503, ${n} gives no look-alike list, and no address off the primary list is called a look-alike.` : `${n}: the ${who} issuer list is read again.`)
+      }
       const impOld = s.impostors_age_s == null || s.impostors_age_s > THRESHOLDS.impostors_age_s
+      // Who bought the fake (scripts/stocks/impostor-buyers.mjs): runs that reach the nodes but read no window are not
+      // progress, and the counts on /impostors freeze while "as of" would say now (overnight audit, 09.12). A site of a
+      // release before the field says nothing.
+      if (s.impostor_buyers_age_s !== undefined) {
+        const bOld = s.impostor_buyers_age_s == null || s.impostor_buyers_age_s > THRESHOLDS.impostor_buyers_age_s
+        // Its ledger is kept whole, never cut (owner, 09.12): past a size someone looks at the disk and the backup.
+        const big = Number.isFinite(s.impostor_buyers_ledger_bytes) && s.impostor_buyers_ledger_bytes > THRESHOLDS.impostor_buyers_ledger_bytes
+        if (s.impostor_buyers_ledger_bytes !== undefined) put(`impostor-buyers-ledger:${c}`, big, big ? `${n}: the private ledger of look-alike purchases is ${(s.impostor_buyers_ledger_bytes / 1024 ** 3).toFixed(1)} GiB. It is kept whole: check the host's disk and that the backup still takes it.` : `${n}: the private ledger of look-alike purchases is under its size again.`)
+        put(`impostor-buyers:${c}`, bOld, bOld ? `${n}: who bought the look-alikes has not moved on ${s.impostor_buyers_age_s == null ? 'since it started' : 'for ' + Math.round(s.impostor_buyers_age_s / 3600) + ' h'} (it reads every hour). The counts on /impostors are frozen; see the stp-impostors journal.` : `${n}: who bought the look-alikes is read again.`)
+      }
       put(`impostors:${c}`, impOld, impOld ? `${n}: the look-alike list is ${s.impostors_age_s == null ? 'missing' : Math.round(s.impostors_age_s / 3600) + ' h old'} (it is rebuilt every hour).` : `${n}: the look-alike list is fresh again.`)
     }
     if (run === undefined) continue
@@ -201,6 +223,14 @@ export function paymentChecks ({ payments, balanceWei = null, balanceError = nul
     if (!/^0x[0-9a-f]{64}$/.test(e?.transaction || '') || !(now - Date.parse(e.at) < LATE_SETTLEMENT_WINDOW_S * 1000)) continue
     if (owed.has(e.transaction)) continue // the reconcile line above says it, and better
     out.push({ key: 'x402:late:' + e.transaction, bad: true, text: 'a pass payment was sent and has no receipt after 10 minutes: https://basescan.org/tx/' + e.transaction + '. If the USDC moved and no pass was given, refund it by hand (the stp-web journal line [x402] settled is the record).' })
+  }
+  // A purchase the payment module threw on (outside audit, 08.12, B-1): the site could not tell the client the outcome,
+  // so a person looks. Announced once, in the run after it happened, as a late settlement is.
+  for (const e of Array.isArray(payments.purchase_unknown) ? payments.purchase_unknown : []) {
+    const at = Date.parse(e?.at)
+    if (!Number.isFinite(at) || !(now - at < LATE_SETTLEMENT_WINDOW_S * 1000) || !['limit', 'pass'].includes(e?.route)) continue
+    // The running number keeps two failures in the same minute two alerts (pre-merge audit, 08.12).
+    out.push({ key: 'x402:unknown:' + new Date(at).toISOString() + (Number.isInteger(e?.n) && e.n > 0 ? ':' + e.n : ''), bad: true, text: 'a pass purchase failed inside the payment module at ' + new Date(at).toISOString() + ' (' + e.route + ' route) and its outcome is not known: the client was told not to sign a new payment, that the same request again gives the pass if the payment is found, and to write to hello@proofofstock.com with the transaction if it is refused. Look at the stp-web journal ([x402] ALERT purchase outcome unknown) and at the settlement wallet on Basescan; if USDC moved and no pass was given, refund it by hand.' })
   }
   if (balanceError) out.push({ key: 'x402:gas', bad: true, text: 'the gas balance of the settlement wallet ' + payments.settlement_wallet + ' could not be read (' + String(balanceError).slice(0, 80) + ').' })
   else if (balanceWei != null) {
@@ -646,13 +676,27 @@ export function changelogState (text) {
   return { unreleased: at >= 0 ? entries : null, newest: dates.length ? dates[dates.length - 1] : null }
 }
 
+/**
+ * The entries waiting in changelog.d/, the fragments a PR writes instead of editing [Unreleased] (changelog.d/README.md):
+ * lines that start with "- " in every .md there but its README.md. 0 without the directory; never throws.
+ */
+export function fragmentEntries (root = RELEASE_ROOT) {
+  let n = 0, names = []
+  try { names = fs.readdirSync(path.join(root, 'changelog.d')).filter((f) => f.endsWith('.md') && f !== 'README.md') } catch (_) { return 0 }
+  for (const f of names) { try { n += fs.readFileSync(path.join(root, 'changelog.d', f), 'utf8').split('\n').filter((l) => /^- /.test(l)).length } catch (_) { /* a directory or an unreadable file holds nothing to count */ } }
+  return n
+}
+
 /** The release's own versions and changelog, read from its files. A file that cannot be read gives null, never a throw. */
 export function releaseState (root = RELEASE_ROOT) {
   const json = (p) => { try { return JSON.parse(fs.readFileSync(path.join(root, p), 'utf8')) } catch (_) { return null } }
   let changelog = null
   try { changelog = fs.readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8') } catch (_) { /* said below */ }
   const server = json('server.json')
-  return { guard: json('packages/proofofstock-guard/package.json')?.version ?? null, server: server?.version ?? null, serverName: server?.name ?? null, changelog: changelog == null ? null : changelogState(changelog) }
+  let cl = changelog == null ? null : changelogState(changelog)
+  // What waits for a release is [Unreleased] and the fragments together: since 09.12 most of it is fragments.
+  if (cl && cl.unreleased != null) cl = { ...cl, unreleased: cl.unreleased + fragmentEntries(root) }
+  return { guard: json('packages/proofofstock-guard/package.json')?.version ?? null, server: server?.version ?? null, serverName: server?.name ?? null, changelog: cl }
 }
 
 /**
@@ -687,7 +731,7 @@ export async function readPublished ({ serverName, fetchImpl = fetch } = {}) {
  *   stale:npm-guard    npm's latest @proofofstock/guard below the release's packages/proofofstock-guard for > 3 days
  *   stale:mcp-registry the MCP registry's latest version below the release's server.json for > 3 days
  *   stale:github-release the public repository's latest GitHub release below the release's server.json for > 3 days
- *   stale:release      [Unreleased] has entries and the newest dated release is > 7 days old
+ *   stale:release      [Unreleased] or changelog.d/ has entries and the newest dated release is > 7 days old
  * A registry that could not be read gives no check (no alert, no clear) and keeps its first-seen time; `notes` says so,
  * for the journal. A condition that clears drops its first-seen time.
  * @returns {{ checks: { key: string, bad: boolean, text: string }[], since: object, notes: string[] }}
@@ -718,8 +762,8 @@ export function staleChecks ({ release, published, since = {}, now, publishDays 
     const ageDays = cl.newest ? days(now - Date.parse(cl.newest + 'T00:00:00Z')) : Infinity
     const old = cl.unreleased > 0 && ageDays > releaseDays
     checks.push({ key: 'stale:release', bad: old, text: old
-      ? `CHANGELOG.md holds ${cl.unreleased} unreleased entries and the newest release${cl.newest ? ` is from ${cl.newest}, ${ageDays} days ago` : ' has no date'}. Cut a release (CHANGELOG.md, package.json, server.json).`
-      : 'a release is cut again: nothing waits in [Unreleased] past a week.' })
+      ? `${cl.unreleased} unreleased entries wait in CHANGELOG.md's [Unreleased] and changelog.d/, and the newest release${cl.newest ? ` is from ${cl.newest}, ${ageDays} days ago` : ' has no date'}. Cut a release (CHANGELOG.md, package.json, server.json).`
+      : 'a release is cut again: nothing waits in [Unreleased] or changelog.d/ past a week.' })
   } else notes.push('stale:release: the release has no readable CHANGELOG.md with an [Unreleased] section')
   return { checks, since: next, notes }
 }
@@ -904,6 +948,33 @@ if (isEntryPoint(import.meta.url)) {
   try { const r = await fetch(CANARY_RUNS_URL, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'proofofstock-health' }, signal: AbortSignal.timeout(10_000) }); if (r.ok) { const j = await r.json(); canaryAt = j && j.workflow_runs && j.workflow_runs[0] ? j.workflow_runs[0].created_at : null; canaryRuns = canaryRunsOf(j) } else canaryError = 'HTTP ' + r.status } catch (e) { canaryError = String(e && e.name || e) }
   checks.push(...canaryChecks({ newestAt: canaryAt, error: canaryError, now, runs: canaryRuns }))
   const notChecked = canaryError ? ['the outside canary (GitHub: ' + canaryError + ')'] : []
+  // simulate_buy and check_before_buy, live (scripts/stocks/simulate-probe.mjs): the probe's calls, only while the site
+  // answers (a site that is down is its own alert, and every call would fail with it), then the faults the site counted,
+  // read after the probe so a fault the probe met is told in the same run. Counts and reason codes only reach the journal.
+  const probeFile = probeStateFile()
+  const pst = readProbeState(probeFile)
+  let probeState = pst
+  // A bug of the probe's own never costs the checks after it: it is said in the heartbeat, by its error's name only.
+  try {
+    if (status) {
+      const results = await runProbe({ site, key: process.env.STP_PROBE_KEY || null })
+      console.log(probeLine(results))
+      const pc = probeChecks({ results, state: pst })
+      checks.push(...pc.checks)
+      probeState = { ...pc.state, faults: pst.faults }
+      if (!process.env.STP_PROBE_KEY) notChecked.push('the live probe with its own partner key (no STP_PROBE_KEY: it asked on the free minute)')
+      if (results.some((r) => r.skipped)) notChecked.push('check_before_buy live (simulate_buy resolved no address for it)')
+    }
+  } catch (e) { notChecked.push('the live probe (it threw ' + String(e && e.name || 'an error') + ')') }
+  let faultsAnswer = null
+  try { const r = await fetch(site + '/api/status/faults', { signal: AbortSignal.timeout(10_000) }); if (r.ok) faultsAnswer = await r.json() } catch (_) { /* the site check says it is down */ }
+  const fc = faultChecks({ faults: faultsAnswer, prev: pst.faults, now: Date.now() })
+  checks.push(...fc.checks)
+  if (status && !faultsAnswer) notChecked.push('the faults simulate_buy served (/api/status/faults did not answer)')
+  else if (faultsAnswer && !faultCounts(faultsAnswer)) notChecked.push('the faults simulate_buy served (/api/status/faults answered in a shape this check does not read)')
+  // The counts in a row live in this file: one that cannot be written would make "two in a row" never come, silently.
+  const stateKept = writeProbeState(probeFile, { ...probeState, faults: fc.state })
+  checks.push({ key: 'probe:state', bad: !stateKept, text: stateKept ? 'The live probe keeps its state again.' : `The live probe cannot write its state (${probeFile}): its "two runs in a row" alerts and the fault counter cannot fire until it can. Look at the disk and the unit's ReadWritePaths.` })
   // Once a day, the day before's readings through the peg audit (peg-audit.mjs), into the daily message. Its day is marked
   // before it runs: an audit that cannot be marked does not run every 15 minutes, and one that fails is not retried.
   const auditFile = path.join(stateDir, 'audit.json')

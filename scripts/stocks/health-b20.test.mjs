@@ -11,7 +11,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { sendB20Events, readB20State, b20SentFile, evaluate, B20_BATCH_EVENTS, B20_BLIND_S, B20_SKIP_AFTER_RUNS, B20_PAIR_DEGRADED_CYCLES } from './health-check.mjs'
 import { digestKind } from './alert-digest.mjs'
-import { sendTelegram, alert } from '../lib/alert.mjs'
+import { sendTelegram, alert, withStateLock, LOCK_SKIPPED } from '../lib/alert.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -197,6 +197,30 @@ console.log('the shared alert state: no lost update between two writers')
   await p
   const both = JSON.parse(fs.readFileSync(state, 'utf8'))
   check('a writer waits for the lock, then reads again: both entries are kept', both['health:a'] && both['notifier:b'])
+  // A lock held past the wait: the record is skipped and said, never written without the lock (pre-merge audit, 08.12).
+  const state3 = path.join(tmp, 'shared3', 'state.json')
+  fs.mkdirSync(path.dirname(state3), { recursive: true })
+  fs.writeFileSync(state3, JSON.stringify({ 'holder:x': { at: 1, resolved: false } }))
+  fs.writeFileSync(state3 + '.lock', '')
+  const said = []
+  let ran = false
+  const got = await withStateLock(state3, () => { ran = true; fs.writeFileSync(state3, '{}') }, { waitMs: 50, log: (m) => said.push(m) })
+  check('a writer that cannot get the lock writes nothing, and says it skipped', got === LOCK_SKIPPED && !ran && JSON.parse(fs.readFileSync(state3, 'utf8'))['holder:x'] && said.some((m) => /skipped, not written without it/.test(m)), said.join(' | '))
+  fs.unlinkSync(state3 + '.lock')
+  check('...and with the lock free it writes, and leaves no lock behind', (await withStateLock(state3, () => 'done', { waitMs: 50, log: () => {} })) === 'done' && !fs.existsSync(state3 + '.lock'))
+  // A stale lock is moved aside and the writer goes on; nothing is left beside it (pre-merge audit, 08.12).
+  const state4 = path.join(tmp, 'shared4', 'state.json')
+  fs.mkdirSync(path.dirname(state4), { recursive: true })
+  fs.writeFileSync(state4 + '.lock', 'dead.writer')
+  const old = (Date.now() - 120e3) / 1000
+  fs.utimesSync(state4 + '.lock', old, old)
+  const broke = await withStateLock(state4, () => 'went on', { waitMs: 2000, log: () => {} })
+  check('a stale lock is broken by moving it aside, and the writer goes on, leaving nothing behind', broke === 'went on' && fs.readdirSync(path.dirname(state4)).every((n) => !/\.lock/.test(n)), fs.readdirSync(path.dirname(state4)).join())
+  // A writer releases only its own lock: one taken over meanwhile stays.
+  const state5 = path.join(tmp, 'shared5', 'state.json')
+  await withStateLock(state5, () => { fs.writeFileSync(state5 + '.lock', 'another.writer') }, { waitMs: 2000, log: () => {} })
+  check('a writer removes only the lock it made, never one another writer holds', fs.existsSync(state5 + '.lock') && fs.readFileSync(state5 + '.lock', 'utf8') === 'another.writer')
+  fs.unlinkSync(state5 + '.lock')
   // Eight processes recording at once.
   const { spawn } = await import('node:child_process')
   const lib = new URL('../lib/alert.mjs', import.meta.url).href

@@ -1,0 +1,19 @@
+{
+  "_finding": "check_before_buy over MCP returned its call unawaited inside the try, so a throw passed the catch and the client got a plain HTTP 500 instead of the tool's error, uncounted (found 05.12).",
+  "target": "apps/stocks-mcp-http.mjs",
+  "runner": ["node", "apps/route-faults.test.mjs"],
+  "mutations": [
+    {
+      "name": "the check tool's call is not awaited",
+      "find": "if (name === 'check_before_buy') return await checkToolCall(data.check, args, ctx, { text, fail })",
+      "replace": "if (name === 'check_before_buy') return checkToolCall(data.check, args, ctx, { text, fail })",
+      "expect": "FAIL ...and an error on both MCP tools"
+    },
+    {
+      "name": "the MCP server does not report a tool's fault",
+      "find": "if (data.fault && (name === 'simulate_buy' || name === 'check_before_buy')) data.fault(name)",
+      "replace": "",
+      "expect": "FAIL /api/status/faults counts each, by route, as an exception"
+    }
+  ]
+}

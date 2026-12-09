@@ -1,7 +1,10 @@
 // apps/stocks-stats.mjs: the owner's private dashboard at /stats. Behind a password: nginx asks for it, and the app
 // serves the page only to a request that came through that nginx location (the X-Pos-Stats gate, see
 // deployment/nginx/proofofstock.xyz.conf). It shows aggregates only, from the same counter as
-// scripts/stocks/analytics-report.mjs (no pseudonym, address or user agent), the recorder's last runs and the exam.
+// scripts/stocks/analytics-report.mjs (no pseudonym, address or user agent), the recorder's last runs and the exam,
+// and the Telegram bot's own counts (readBotUsage: the bot's aggregates-only summary, never its hashed chat sets).
+// One exception, the owner's (08.12): today's MCP callers' addresses under their names, from the server's memory only
+// (apps/stocks-analytics.mjs callersToday), never from or into a file.
 // Every value from data is escaped: MCP client names and page paths come from outside.
 //
 // One screen on a desktop: KPI tiles, then tabs. The tabs are radio inputs and CSS (no script); the histograms are
@@ -41,12 +44,38 @@ const ACTION = { section: 'sections seen', chip: 'headline buttons', search: 'se
 // A native meter, not a styled span: no style attribute would apply under the CSP.
 const meter = (v, max, cls = '') => `<meter class="sx-bar ${cls}" min="0" max="${Math.max(1, num(max))}" value="${Math.max(0, num(v))}"></meter>`
 
-/** Top-N rows `[[key, count]]` as label, bar and count; the rest is counted, not shown. */
-function topList (rows, { limit = 8, cls = '' } = {}) {
+/**
+ * Top-N rows `[[key, count]]` as label, bar and count; the rest is counted, not shown. `under(key)`, when given, gives
+ * lines `[class, text]` set under that row (a caller's networks and today's addresses), escaped here like the rest.
+ */
+function topList (rows, { limit = 8, cls = '', under = null } = {}) {
   const a = rows || []
   if (!a.length) return '<p class="sx-none">none</p>'
   const max = Math.max(1, ...a.map(([, v]) => num(v)))
-  return `<ul class="sx-top">${a.slice(0, limit).map(([k, v]) => `<li><span class="k" title="${esc(k)}">${esc(k)}</span>${meter(v, max, cls)}<b>${show(v)}</b></li>`).join('')}</ul>${a.length > limit ? `<p class="sx-more">+${a.length - limit} more</p>` : ''}`
+  const lines = (k) => (under ? under(k) : []).filter(([, u]) => u).map(([c, u]) => `<span class="${c === 'sx-ip' ? 'sx-ip' : 'sx-net'}" title="${esc(u)}">${esc(u)}</span>`).join('')
+  return `<ul class="sx-top">${a.slice(0, limit).map(([k, v]) => `<li><span class="k" title="${esc(k)}">${esc(k)}</span>${meter(v, max, cls)}<b>${show(v)}</b>${lines(k)}</li>`).join('')}</ul>${a.length > limit ? `<p class="sx-more">+${a.length - limit} more</p>` : ''}`
+}
+
+/**
+ * What goes under each caller of "Who called a tool" (owner, 08.12), for topList's `under`:
+ *   the networks its agents called from, from the day's files: "AS64500 EXAMPLE-CLOUD 2 · AS64501 EXAMPLE-HOSTING 1", in agents;
+ *   when the day shown is today, each address it called from, from the server's memory only (apps/stocks-analytics.mjs
+ *   callersToday): "203.0.113.5 · AS64500 EXAMPLE-CLOUD · 12 calls", at most IPS_SHOWN of them.
+ * A name with nothing known gets no line.
+ */
+const IPS_SHOWN = 5
+const underCaller = (s, callers, dropped = 0) => {
+  const m = new Map((s?.mcp_agent_nets || []).filter((e) => Array.isArray(e) && Array.isArray(e[1])).map(([n, nets]) => [n, nets]))
+  const ips = new Map()
+  for (const c of callers || []) { if (!ips.has(c.name)) ips.set(c.name, []); ips.get(c.name).push(c) }
+  return (name) => {
+    const out = [['sx-net', (m.get(name) || []).map(([net, n]) => `${net} ${num(n)}`).join(' · ')]]
+    const mine = ips.get(name) || []
+    for (const c of mine.slice(0, IPS_SHOWN)) out.push(['sx-ip', `${c.ip}${c.net ? ` · ${c.net}` : ''} · ${num(c.calls)} call${num(c.calls) === 1 ? '' : 's'}`])
+    if (mine.length > IPS_SHOWN) out.push(['sx-ip', `+${mine.length - IPS_SHOWN} more addresses`])
+    if (dropped && name === '(no name)') out.push(['sx-ip', `and ${num(dropped)} callers past today's cap, whose addresses are not held`])
+    return out
+  }
 }
 
 /**
@@ -80,7 +109,54 @@ const key = (cls, text) => `<i class="sx-k ${cls}"></i>${esc(text)}`
 const card = (title, body, { sub = '', cls = '' } = {}) => `<section class="sx-card ${cls}"><div class="sx-h"><h2>${esc(title)}</h2>${sub ? `<span class="sx-leg">${esc(sub)}</span>` : ''}</div>${body}</section>`
 const tile = (label, value, foot, cls = '') => `<div class="sx-kpi ${cls}"><span class="sx-kl">${esc(label)}</span><b class="sx-kn">${value}</b><span class="sx-kf">${foot}</span></div>`
 
-const TABS = [['overview', 'Overview'], ['visits', 'Visits'], ['mcp', 'MCP'], ['agents', 'Agents'], ['recorder', 'Recorder'], ['exam', 'Exam'], ['days', 'Days']]
+const BOT_KINDS = [['address', 'address'], ['ticker', 'ticker or search'], ['check', '/check'], ['start', '/start'], ['help', 'help']]
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/
+const count = (v) => (Number.isInteger(v) && v >= 0 ? v : 0)
+
+/**
+ * The Telegram bot's usage summary (scripts/stocks/tg-bot-usage.mjs writes it to STP_TG_USAGE_SUMMARY), read as
+ * numbers and day keys only: whatever else the file held is dropped here. Null when there is no readable file.
+ */
+export function readBotUsage (file) {
+  if (!file) return null
+  let raw
+  try { raw = JSON.parse(fs.readFileSync(file, 'utf8')) } catch (_) { return null }
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.days)) return null
+  const days = raw.days.filter((d) => d && DAY_RE.test(d.day)).map((d) => ({ day: d.day, checks: count(d.checks), distinct_chats: count(d.distinct_chats), ...Object.fromEntries([...BOT_KINDS.map(([k]) => k), 'other', 'paced'].map((k) => [k, count(d[k])])) }))
+  return { since: DAY_RE.test(raw.since) ? raw.since : null, today: DAY_RE.test(raw.today) ? raw.today : null, distinct_chats_30d: count(raw.distinct_chats_30d), updated_at: typeof raw.updated_at === 'string' && /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/.test(raw.updated_at) ? raw.updated_at : null, days }
+}
+
+/** The bot block: checks today, 7 and 30 days; distinct chats a day and over 30 days; the split by kind. */
+function botBlock (bot, today) {
+  const title = 'Telegram bot @ProofofStockBot'
+  if (!bot) return `<div class="sx-row c1 fit">${card(title, '<p class="sx-none">not counting: no summary from the bot on this host</p>')}</div>`
+  const byDay = new Map(bot.days.map((d) => [d.day, d]))
+  const since = bot.since
+  const dayMinus = (n) => new Date(Date.parse(today + 'T00:00:00Z') - n * 864e5).toISOString().slice(0, 10)
+  const counted = (d) => since && d >= since
+  const sum = (n, k) => { let t = 0; for (let i = 0; i < n; i++) t += (byDay.get(dayMinus(i)) || {})[k] || 0; return t }
+  const any = bot.days.some((d) => d.checks > 0 || d.paced > 0)
+  const sub = since ? `counting since ${since}${bot.updated_at ? ` · updated ${bot.updated_at.slice(0, 16).replace('T', ' ')} UTC` : ''}` : 'counting'
+  // No data yet is said in words: zeros would read as a bot nobody uses.
+  if (!any) return `<div class="sx-row c1 fit">${card(title, `<p class="sx-none">counting since ${esc(since || 'its next start')}: no message yet</p>`, { sub: 'a chat is a salted hash on the bot\'s server; never an id, a name or the text' })}</div>`
+  // A span that reaches back before counting began says so beside its number: it covers fewer days than its label.
+  const part = (n) => (since && dayMinus(n - 1) < since ? ` <small>since ${esc(since)}</small>` : '')
+  const t = byDay.get(today) || null
+  const row = (k, v) => `<li><span class="k">${esc(k)}</span><span class="v">${v}</span></li>`
+  const totals = `<ul class="sx-kv">${[
+    row('checks today', String(t ? t.checks : 0)), row('checks, 7 days', sum(7, 'checks') + part(7)), row('checks, 30 days', sum(30, 'checks') + part(30)),
+    row('distinct chats today', String(t ? t.distinct_chats : 0)), row('distinct chats, 30 days', bot.distinct_chats_30d + part(30)),
+    row('refused, too many a minute', `${sum(30, 'paced')} in 30 days`),
+  ].join('')}</ul>`
+  const kinds = `<ul class="sx-kv">${BOT_KINDS.map(([k, label]) => row(label, `${t ? t[k] : 0} today · ${sum(30, k)} in 30 days`)).join('')}${row('unreadable', `${t ? t.other : 0} today · ${sum(30, 'other')} in 30 days`)}</ul>`
+  const chart = histogram({
+    title: 'Bot checks by day', legend: `${key('b0', 'checks')}${key('b1', 'distinct chats')}`, aria: 'Telegram bot checks by day, and the distinct chats that sent them',
+    slots: Array.from({ length: 14 }, (_, i) => dayMinus(13 - i)).map((d) => { const v = byDay.get(d); const on = counted(d); return { label: d.slice(8, 10), value: on ? (v ? v.checks : 0) : null, front: on && v ? v.distinct_chats : 0, title: on ? `${d}: ${v ? v.checks : 0} checks from ${v ? v.distinct_chats : 0} chats` : `${d}: before counting began` } }),
+  })
+  return `<div class="sx-row c3">${chart}${card(title, totals, { sub })}${card('By kind', kinds, { sub: since ? `today · last 30 days, counting since ${since}` : 'today · last 30 days' })}</div>`
+}
+
+const TABS = [['overview', 'Overview'], ['visits', 'Visits'], ['mcp', 'MCP'], ['agents', 'Agents'], ['recorder', 'Recorder'], ['exam', 'Exam'], ['days', 'Days'], ['server', 'Server']]
 
 /** The page. `days`: dailySummaries() oldest first; `runs`: { chain: lastRuns() }; `exam`: the /api/exam body or null. */
 /**
@@ -136,7 +212,22 @@ export function returningNames (days) {
   return { perDay, names }
 }
 
-export function statsPage ({ days, runs, exam, now, version, assets, ignoring = null }) {
+/**
+ * Calls by the MCP tool names from before 08.12.2026 (apps/stocks-old-tool-names.mjs): per old name, calls today and in
+ * all, the last day with a call, the whole quiet days in a row, and whether the removal rule is met (at least
+ * `min_days` since the rename AND `quiet_days_needed` quiet days in a row). A name and a day only; null shows unknown.
+ */
+export function oldNamesCard (r) {
+  if (!r) return card('Old MCP tool names', '<p class="sx-none">unknown</p>')
+  const row = (x) => `<li><span class="k" title="${esc(x.name)} → ${esc(x.use)}">${esc(x.name)}</span><span class="v">${num(x.today)} today · ${num(x.total)} in all · ${x.last_call ? `last ${esc(x.last_call)}` : 'no call'} · ${num(x.quiet_days)} quiet days · ${x.rule_met ? 'may be removed' : 'keep'}</span></li>`
+  return card('Old MCP tool names', `<ul class="sx-kv">${r.names.map(row).join('')}</ul><p class="sx-more">Still answered as the new tools. One may be removed only when both hold: at least ${num(r.min_days)} days since the rename (${esc(r.renamed_on)}, now ${num(r.days_since_rename)}) and ${num(r.quiet_days_needed)} whole days in a row with no call by that name. Quiet days are counted from ${esc(r.since)}, when this counter started. Removal is a release of its own.</p>`, { sub: 'name and day only, every caller counted' })
+}
+
+/**
+ * `callers`: apps/stocks-analytics.mjs callersToday(), today's MCP callers with their address, from memory only; shown
+ * under the names when the day shown is today, and nowhere else.
+ */
+export function statsPage ({ days, runs, exam, now, version, assets, ignoring = null, callers = null, bot = null, server = null, product = '', oldNames = null }) {
   const today = new Date(now).toISOString().slice(0, 10)
   const real = days.filter((d) => d.summary)
   const t = real.length ? real[real.length - 1] : null
@@ -185,7 +276,8 @@ export function statsPage ({ days, runs, exam, now, version, assets, ignoring = 
 
   // Overview.
   const overview = `<div class="sx-row c2">${people}${mcpReq}</div>
-    <div class="sx-row c4">${card('Pages', topList(ts?.views, { limit: 7 }), { sub: when })}${card('Countries', topList(ts?.countries, { limit: 7 }), { sub: when })}${card('MCP calls', topList(ts?.mcp_calls, { limit: 7, cls: 'mcp' }), { sub: when })}${notCounted(ignoring)}</div>`
+    <div class="sx-row c4">${card('Pages', topList(ts?.views, { limit: 7 }), { sub: when })}${card('Countries', topList(ts?.countries, { limit: 7 }), { sub: when })}${card('MCP calls', topList(ts?.mcp_calls, { limit: 7, cls: 'mcp' }), { sub: when })}${notCounted(ignoring)}</div>
+    ${botBlock(bot, today)}`
 
   // Visits.
   const actions = ts && Object.keys(ts.actions || {}).length
@@ -200,6 +292,7 @@ export function statsPage ({ days, runs, exam, now, version, assets, ignoring = 
     ? `<ul class="sx-kv"><li><span class="k">connected</span><span class="v">${show(ts.mcp_clients)} agents</span></li><li><span class="k">called a tool</span><span class="v">${show(ts.mcp_use_agents)}</span></li><li><span class="k">discovery</span><span class="v">${num(ts.mcp_discovery_requests)} requests</span></li><li><span class="k">use</span><span class="v">${num(ts.mcp_use_requests)} requests</span></li></ul><p class="sx-more">An agent counts as use once it calls a tool that day, whatever it calls itself; a probe that calls one counts too.</p>`
     : '<p class="sx-none">none</p>'
   const mcp = `<div class="sx-row c2">${mcpReq}${mcpClients}</div>
+    <div class="sx-row c1 fit">${oldNamesCard(oldNames)}</div>
     <div class="sx-row c3">${card('Discovery and use', split, { sub: `${when} · by what an agent did, not by its name` })}${card('Calls', topList(ts?.mcp_calls, { limit: 7, cls: 'mcp' }), { sub: ts ? `${when} · ${toolCalls(ts)} tool calls of ${requests(ts)}` : when })}${card('Who connected', topList(ts?.mcp_client_names, { limit: 7, cls: 'mcp' }), { sub: `${when} · the name a client sends, a label only` })}</div>`
 
   // Agents: the MCP tab without the clients that name themselves checkers (owner, 21.11: "without the catalogues").
@@ -220,7 +313,7 @@ export function statsPage ({ days, runs, exam, now, version, assets, ignoring = 
   const checkerUsers = ts ? Math.max(0, num(ts.mcp_use_agents) - num(ts.mcp_agent_use_agents)) : 0
   const whoCalled = ts && ts.mcp_agent_use_agents != null && !(ts.mcp_agent_names || []).length
     ? `<p class="sx-none">${checkerUsers ? `only checkers called a tool ${esc(when)}: ${checkerUsers}, hidden here` : `no tool call ${esc(when)}`}</p>`
-    : topList(ts?.mcp_agent_names, { limit: 7, cls: 'mcp' })
+    : topList(ts?.mcp_agent_names, { limit: 7, cls: 'mcp', under: underCaller(ts, when === 'today' && callers && callers.day === today ? callers.callers : null, when === 'today' && callers && callers.day === today ? num(callers.dropped) : 0) })
   const agentTotals = real.reduce((a, { summary: s }) => ({ calls: a.calls + num(s.mcp_agent_tool_calls), days: a.days + (num(s.mcp_agent_use_agents) > 0 ? 1 : 0) }), { calls: 0, days: 0 })
   // Apps that came back, by name (returningNames above): the chart is the names that called a tool each day and how
   // many of them also called the day before; the list is every name with a call on two days or more.
@@ -234,7 +327,7 @@ export function statsPage ({ days, runs, exam, now, version, assets, ignoring = 
     : '<p class="sx-none">no name called a tool on two days yet</p>'
   const agents = `<div class="sx-row c2">${agentReq}${agentClients}</div>
     <div class="sx-row c2">${backChart}${card('Came back', backList, { sub: 'by the name a client sends · a name is an app, not a person' })}</div>
-    <div class="sx-row c3">${card('Without checkers', agentSplit, { sub: `${when} · by the name a client sends` })}${card('Who called a tool', whoCalled, { sub: `${when} · checkers hidden` })}${card('Over the days shown', `<ul class="sx-kv"><li><span class="k">tool calls</span><span class="v">${agentTotals.calls}</span></li><li><span class="k">days with a call</span><span class="v">${agentTotals.days} of ${real.length}</span></li></ul>`, { sub: 'checkers hidden' })}</div>`
+    <div class="sx-row c3">${card('Without checkers', agentSplit, { sub: `${when} · by the name a client sends` })}${card('Who called a tool', whoCalled, { sub: `${when} · checkers hidden · under each, its networks${when === 'today' && callers && callers.day === today ? ` and addresses, held in memory since ${String(callers.since).slice(11, 16)} UTC, never stored` : ''}` })}${card('Over the days shown', `<ul class="sx-kv"><li><span class="k">tool calls</span><span class="v">${agentTotals.calls}</span></li><li><span class="k">days with a call</span><span class="v">${agentTotals.days} of ${real.length}</span></li></ul>`, { sub: 'checkers hidden' })}</div>`
 
   // Recorder: per chain, a chart of the last runs' time against their budget, and the table.
   const recorder = `<div class="sx-row c2 rec">${chains.map(([c, rs]) => {
@@ -281,7 +374,9 @@ export function statsPage ({ days, runs, exam, now, version, assets, ignoring = 
     : `<tr class="sx-empty"><td>${esc(day)}</td><td colspan="10">no data</td></tr>`).join('')
   const dayTable = `<div class="sx-row c1 fit">${card('By day', `<table class="sx-table"><thead><tr><th>day</th><th class="n">people</th><th class="n">30 s+</th><th class="n">median s</th><th class="n">no beacon</th><th class="n">bots</th><th class="n">tools</th><th class="n">MCP agents</th><th class="n">called a tool</th><th class="n">tool calls</th><th class="n">MCP requests</th></tr></thead><tbody>${dayRows}</tbody></table>`, { sub: 'newest first, UTC' })}</div>`
 
-  const panels = { overview, visits, mcp, agents, recorder, exam: examPanel, days: dayTable }
+  // Server: how fast the server answers, its upstreams, jobs, caches and process (apps/stocks-server-timings.mjs), built
+  // there as HTML from aggregates only.
+  const panels = { overview, visits, mcp, agents, recorder, exam: examPanel, days: dayTable, server: server || '<div class="sx-row c1 fit"><section class="sx-card"><p class="sx-none">no server timings on this page</p></section></div>' }
   const range = days.length ? `${days[0].day} to ${days[days.length - 1].day} UTC` : ''
   return `<!doctype html>
 <html lang="en">
@@ -302,6 +397,7 @@ export function statsPage ({ days, runs, exam, now, version, assets, ignoring = 
   </header>
   <main class="sx-main">
     <div class="sx-top-line"><h1>Stats</h1><p class="sx-sub">Private · aggregates only, no address, no user agent · a person counts once a day · ${esc(range)}</p><span class="sx-built">built ${esc(new Date(now).toISOString().slice(0, 16).replace('T', ' '))} UTC · v${esc(version)}</span></div>
+    ${product}
     <div class="sx-kpis">${tiles}</div>
     ${TABS.map(([id], i) => `<input class="sx-r sr" type="radio" name="sx-tab" id="sx-t-${id}"${i === 0 ? ' checked' : ''}>`).join('')}
     <nav class="sx-tabs" aria-label="Sections">${TABS.map(([id, label]) => `<label for="sx-t-${id}">${esc(label)}</label>`).join('')}</nav>

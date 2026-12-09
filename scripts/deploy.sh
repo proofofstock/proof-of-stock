@@ -1,19 +1,28 @@
 #!/bin/sh
 # scripts/deploy.sh: install an uploaded release of the Stock Token Passport on its host, gate it, switch, check.
 #
-#   sh <incoming>/scripts/deploy.sh <sha> <incoming dir> <expected running sha|none>   (called by scripts/ship.sh)
+#   sh <incoming>/scripts/deploy.sh <sha> <incoming dir> <expected running sha|none> <archive sha256>   (by scripts/ship.sh)
 #   sh /opt/stp/current/scripts/deploy.sh --status
 #
 # The host holds no git checkout and no GitHub credential: scripts/ship.sh, run where the repository is, checks that the
 # target descends from what runs, makes `git archive <sha>`, uploads it to /opt/stp/incoming/<sha7>, and calls this.
-# Every unit (stp-web, stp-peg, stp-impostors) works in /opt/stp/current; the timers pick a new release up at their
-# next start, the site is restarted here.
+# Every unit (stp-web, stp-peg, stp-impostors, stp-tg-bot) works in /opt/stp/current; the timers pick a new release up
+# at their next start, the site is restarted here, and once it is healthy so is every other long-running unit
+# (scripts/long-running.sh: Type=simple, no timer, e.g. stp-tg-bot, which otherwise kept a pruned release for 5 days).
 #
 # ⚠ The running release is re-read right before switching and must still be the one ship.sh checked against: a deploy
 #   that landed in between is never replaced.
 # ⚠ One deploy at a time: a second one started meanwhile is refused (flock on $BASE/.deploy.lock), not interleaved.
 # ⚠ /healthz is 200 only once an issuer registry is loaded. A restart that fails or a release that never gets healthy is
 #   rolled back, and the rolled-back release is health-checked too: the script says which state the host is left in.
+#   A failed `systemctl restart`, or one after which the unit runs the same process as before, is a failed deploy even
+#   when /healthz answers: the old process still answering is not the new release (outside audit, 08.12).
+# ⚠ THE TREE IS THE ONE THE SENDER BUILT (outside audit, 08.12). ship.sh hashes `git archive <sha>` where the repository
+#   is and passes the hash; the archive (<incoming dir>.tar) is checked against it here and the release is unpacked from
+#   that archive, never copied from a directory anyone could have written into meanwhile. The hash is kept in the
+#   release as .release-archive-sha256.
+# ⚠ The gate runs the test suite without POS_BROWSER_TEST=required: the host has no Chromium, so the browser suite says SKIP
+#   here. It runs as required in the public repository's CI (scripts/export-public.sh), which every release passes first.
 set -eu
 
 BASE=${STP_BASE:-/opt/stp}
@@ -29,14 +38,19 @@ running_sha () { [ -f "$BASE/current/.release-sha" ] && cat "$BASE/current/.rele
 if [ "${1:-}" = "--status" ]; then
   echo "running release : $(readlink -f "$BASE/current" 2>/dev/null || echo none)"
   echo "running commit  : $(running_sha)"
-  for u in stp-web.service stp-peg.timer stp-impostors.timer; do printf '%-22s %s\n' "$u" "$(systemctl is-active "$u" 2>/dev/null || true)"; done
+  for u in stp-peg.timer stp-impostors.timer; do printf '%-22s %s\n' "$u" "$(systemctl is-active "$u" 2>/dev/null || true)"; done
+  # The site and each long-running unit, with the release its process runs from: one on an older (or deleted) one is STALE.
+  sh "$BASE/current/scripts/long-running.sh" status "$BASE/current" "$BASE" || echo "long-running    : COULD NOT BE READ"
   # Host files are invisible in git and in the archive, so the one place they can be seen is here.
   sh "$BASE/current/scripts/host-files.sh" check "$BASE" "$BASE/current" || echo "host files      : COULD NOT BE READ (see the error above)"
   printf 'health          : '; curl -fsS -m 5 "$HEALTH" >/dev/null 2>&1 && echo 200 || echo FAIL
   exit 0
 fi
 
-FULL=${1:?sha}; SRC=${2:?incoming dir}; EXPECT=${3:?expected running sha or none}
+FULL=${1:?sha}; SRC=${2:?incoming dir}; EXPECT=${3:?expected running sha or none}; ARCHIVE_SHA=${4:?sha256 of the archive, from ship.sh}
+case "$ARCHIVE_SHA" in *[!0-9a-f]*|'') echo "REFUSED: the archive hash is not 64 hex digits"; exit 3 ;; esac
+[ "${#ARCHIVE_SHA}" -eq 64 ] || { echo "REFUSED: the archive hash is not 64 hex digits"; exit 3; }
+TAR="$SRC.tar"
 exec 9>"$BASE/.deploy.lock"
 flock -n 9 || { echo "REFUSED: another deploy is running on this host; re-run when it ends"; exit 3; }
 SHORT=$(printf '%s' "$FULL" | cut -c1-7)
@@ -50,7 +64,19 @@ fi
 
 if [ ! -f "$REL/.release-sha" ]; then
   echo "building $REL"
-  rm -rf "$REL.tmp"; mkdir -p "$BASE/releases"; cp -a "$SRC" "$REL.tmp"
+  # Checked before a byte of it is unpacked; then unpacked here, so the release is exactly the archive that was sent.
+  # The archive is first copied into a directory only this user can write (mktemp -d is 0700), and that one copy is both
+  # checked and unpacked: the file in the incoming directory could be swapped between a check and a read of it
+  # (pre-merge audit, 08.12).
+  [ -f "$TAR" ] || { echo "REFUSED: no archive at $TAR"; exit 3; }
+  # Removed however the script ends: a set -e abort (a full disk in cp or tar) left it behind (pre-merge audit, 08.12).
+  PRIV=""; trap '[ -z "$PRIV" ] || rm -rf "$PRIV"' EXIT
+  PRIV=$(mktemp -d "$BASE/.archive.XXXXXX")
+  cp "$TAR" "$PRIV/archive.tar"
+  printf '%s  %s\n' "$ARCHIVE_SHA" "$PRIV/archive.tar" | sha256sum -c --status - || { rm -rf "$PRIV"; echo "REFUSED: $TAR does not hash to $ARCHIVE_SHA, the archive ship.sh sent; nothing built"; exit 3; }
+  rm -rf "$REL.tmp"; mkdir -p "$BASE/releases" "$REL.tmp"; tar -x -C "$REL.tmp" -f "$PRIV/archive.tar"
+  rm -rf "$PRIV"; PRIV=""
+  printf '%s\n' "$ARCHIVE_SHA" > "$REL.tmp/.release-archive-sha256"
   # The files that live on this host and in neither repository (the paid-pass module). A release is built from
   # `git archive`, so without this step every deploy builds a tree without them: installed by hand on 15.11, the
   # module was gone from the running release by the next deploy, silently, because a host without it is a working
@@ -71,14 +97,20 @@ fi
 sh "$REL/scripts/host-files.sh" copy "$BASE" "$REL"
 PREV=$(readlink -f "$BASE/current" 2>/dev/null || true)
 ln -sfn "$REL" "$BASE/current.new" && mv -T "$BASE/current.new" "$BASE/current"
+main_pid () { systemctl show -p MainPID --value "$WEB_UNIT" 2>/dev/null || echo 0; }
 if systemctl cat "$WEB_UNIT" >/dev/null 2>&1; then
-  # A failed restart must not end the script under set -e with the new release switched in: it falls to the rollback.
-  systemctl restart "$WEB_UNIT" || echo "restart of $WEB_UNIT failed"
+  # A failed restart must not end the script under set -e with the new release switched in: it falls to the rollback,
+  # and so does a restart after which the unit still runs the process it ran before.
+  PID_BEFORE=$(main_pid)
+  RESTARTED=1
+  systemctl restart "$WEB_UNIT" || { echo "RESTART FAILED: $WEB_UNIT did not restart"; RESTARTED=0; }
+  PID_AFTER=$(main_pid)
+  if [ "$RESTARTED" = 1 ] && { [ -z "$PID_AFTER" ] || [ "$PID_AFTER" = 0 ] || [ "$PID_AFTER" = "$PID_BEFORE" ]; }; then echo "RESTART FAILED: $WEB_UNIT runs no new process (MainPID $PID_BEFORE -> $PID_AFTER)"; RESTARTED=0; fi
   # The site reads both issuer registries before it listens, which takes seconds and depends on the issuers: wait for
   # it up to HEALTH_WAIT_S, polling, rather than judging it once after a fixed pause (10.11: a 3 s pause failed a healthy
   # release that listened after 6 s, and the release was rolled back).
-  if ! wait_healthy; then
-    echo "HEALTH FAILED after switch: restoring $PREV"
+  if [ "$RESTARTED" != 1 ] || ! wait_healthy; then
+    echo "$([ "$RESTARTED" = 1 ] && echo 'HEALTH FAILED' || echo 'RESTART FAILED') after switch: restoring $PREV"
     if [ -n "$PREV" ] && ln -sfn "$PREV" "$BASE/current.new" && mv -T "$BASE/current.new" "$BASE/current"; then
       systemctl restart "$WEB_UNIT" || echo "restart of the restored release failed"
       if wait_healthy; then echo "ROLLED BACK: $(running_sha) is healthy"; else echo "ROLLED BACK BUT UNHEALTHY: $(running_sha) does not answer /healthz; look at journalctl -u $WEB_UNIT"; exit 4; fi
@@ -88,8 +120,13 @@ if systemctl cat "$WEB_UNIT" >/dev/null 2>&1; then
     exit 1
   fi
 fi
-rm -rf "$SRC"
+# Only here, with the site healthy on the new release: the other long-running units (the bot) move to it too. One that
+# does not start is loud and makes the deploy exit 5, but it never rolls the site back.
+LR=0
+sh "$BASE/current/scripts/long-running.sh" restart "$BASE/current" || LR=$?
+rm -rf "$SRC" "$TAR"
 echo "deployed OK: $SHORT  ($(readlink -f "$BASE/current"))"
 ls -1dt "$BASE"/releases/*/ 2>/dev/null | tail -n +$((KEEP + 1)) | while read -r d; do
   [ "$(readlink -f "$d")" = "$(readlink -f "$BASE/current")" ] || { rm -rf "$d"; echo "pruned $(basename "$d")"; }
 done
+if [ "$LR" != 0 ]; then echo "DEPLOYED, BUT A LONG-RUNNING UNIT DID NOT RESTART (see the !!! line above); the site is on $SHORT"; exit 5; fi

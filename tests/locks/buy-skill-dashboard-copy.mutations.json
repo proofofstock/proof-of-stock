@@ -1,0 +1,16 @@
+{
+  "_finding": "A request file copied under another id is no request on the dashboard either: not listed for the wallet, not signable (outside review, 08.12).",
+  "target": "packages/buy-skill/buy-stock-token/scripts/policy.mjs",
+  "runner": [
+    "node",
+    "packages/buy-skill/buy-stock-token/scripts/dashboard.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a copied request is listed and signable",
+      "find": "    if (!request || request.format !== APPROVAL_FORMAT || request.id !== id) return null",
+      "replace": "    if (!request) return null",
+      "expect": "FAIL a request file copied under a new id is not shown to the wallet"
+    }
+  ]
+}

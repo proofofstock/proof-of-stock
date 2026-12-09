@@ -14,8 +14,8 @@
     },
     {
       "name": "our own daily exam counts as use",
-      "find": "export const IGNORE_UA = /proofofstock-(canary|exam)/i",
-      "replace": "export const IGNORE_UA = /proofofstock-canary/i",
+      "find": "export const IGNORE_UA = /proofofstock-(canary|exam|health|",
+      "replace": "export const IGNORE_UA = /proofofstock-(canary|health|",
       "expect": "FAIL ...never a browser, our own exam or canary, or a route that is not a data route"
     }
   ]

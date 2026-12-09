@@ -24,6 +24,9 @@ ProtectSystem=strict
 StateDirectory=pos/lab
 StateDirectoryMode=0755
 InaccessiblePaths=-/etc/pos -/etc/stp
+# The private ledger of look-alike buyers (stp-impostors.service) is not this unit's to read: it runs as pos like the
+# collector, so only this keeps it out (pre-merge audit of #444, 09.12).
+InaccessiblePaths=-/var/lib/stp-impostor-buyers
 ProtectHome=true
 PrivateTmp=true
 PrivateDevices=true

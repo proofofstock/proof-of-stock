@@ -25,7 +25,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { isEntryPoint } from '../lib/invoked-directly.mjs'
 import { eachJsonl, dayFiles } from '../lib/jsonl.mjs'
-import { resemblance } from '../../evm/core/stocks/impostor.mjs'
+import { resemblance, STRONG_RESEMBLANCE_KINDS } from '../../evm/core/stocks/impostor.mjs'
 import { replayCases } from '../../evm/core/stocks/history.mjs'
 import { nameLabel, symbolLabel } from '../../evm/core/stocks/untrusted-text.mjs'
 import { decodeText } from './text-evidence.mjs'
@@ -41,7 +41,7 @@ export const CENSUS_MAX = 150
 export const SAMPLE_N = 100
 export const PER_DEPLOYER_CAP = 3
 export const CONTROLS_N = 25
-export const PUBLISHED_KINDS = Object.freeze(['registry_symbol', 'issuer_name_suffix', 'registry_name'])
+export const PUBLISHED_KINDS = STRONG_RESEMBLANCE_KINDS
 export const LABELS = Object.freeze(['confirmed_mimicry', 'not_mimicry', 'unsure'])
 export const SUBCODES = Object.freeze(['', 'other_issuer'])
 export const MIN_SUBGROUP = 30

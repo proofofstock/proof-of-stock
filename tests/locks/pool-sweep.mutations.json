@@ -1,0 +1,262 @@
+{
+  "_finding": "08.12: an NVDA copy launched on a Uniswap v4 hook had no pair on DexScreener and sat beyond every GeckoTerminal search page we read, and our collector never recorded it. The pool sweep reads the pool contracts' own creation events, so every token with a pool is seen; its text comes from the chain, and a window is passed only once every token in it is read.",
+  "target": "scripts/stocks/pool-sweep.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/pool-sweep.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the cursor passes a window whose text the chain did not give",
+      "find": "      if (!complete) { save(s); break }",
+      "replace": "      if (!complete) save(s)",
+      "expect": "FAIL the run says it is not done, the token is not kept, the cursor did not pass it"
+    },
+    {
+      "name": "the v4 PoolManager is not swept (launchpad tokens go unseen)",
+      "find": "  if (V4_POOL_MANAGERS[chain]) out.push(",
+      "replace": "  if (false) out.push(",
+      "expect": "FAIL Robinhood: the v4 PoolManager and every factory the pool reader knows"
+    },
+    {
+      "name": "v4 logs are read at the v3 positions (the pool id taken for a token)",
+      "find": "[TOPIC.v4Initialize]: [2, 3]",
+      "replace": "[TOPIC.v4Initialize]: [1, 2]",
+      "expect": "FAIL v4: the currencies after the pool id"
+    },
+    {
+      "name": "a too-large window is not halved",
+      "find": "if (e && TOO_MANY.test(e.message) && end > from) {",
+      "replace": "if (false) {",
+      "expect": "FAIL the halved window covers less and says how far"
+    },
+    {
+      "name": "the issuer's own tokens are read and kept like any other",
+      "find": "(a) => ADDR.test(a) && !regSet.has(a) && !state.tokens[a]",
+      "replace": "(a) => ADDR.test(a) && !state.tokens[a]",
+      "expect": "FAIL the issuer's own token is never even read"
+    },
+    {
+      "name": "a window is read whole whatever the read budget (a run overruns it, or wedges)",
+      "find": "Math.max(1, budget.reads - out.reads))",
+      "replace": "Infinity)",
+      "expect": "FAIL two reads: the window stops before the block whose token does not fit"
+    },
+    {
+      "name": "a throwing text reader ends the whole run",
+      "find": "    try { ev = await read(list) } catch (e) { ev = new Map(); error = String(e && e.message || e).slice(0, 120) }",
+      "replace": "    ev = await read(list)",
+      "expect": "FAIL a text reader that throws does not end the run"
+    },
+    {
+      "name": "a torn state file starts again from the first block",
+      "find": "  } catch (_) { /* fall through */ }\n  return null",
+      "replace": "  } catch (_) { /* fall through */ }\n  return { cursors: {}, tokens: {}, retry: {} }",
+      "expect": "FAIL a torn state file: nothing asked, the file left as it is, the run says so"
+    },
+    {
+      "name": "an empty issuer list is swept against",
+      "find": "  if (!Array.isArray(registry) || !registry.length) return",
+      "replace": "  if (!Array.isArray(registry)) return",
+      "expect": "FAIL an empty issuer list: nothing swept, no cursor written"
+    },
+    {
+      "name": "a token whose text breaks the read wedges its window (no halving)",
+      "find": "    if (list.length === 1) { unreadable.push(list[0]); return }",
+      "replace": "    unreadable.push(...list); return",
+      "expect": "FAIL both copies beside it are kept, the cursor moves on, and the run counts the one it could not read"
+    },
+    {
+      "name": "a window answering too many logs is kept whole",
+      "find": "      if (logs.length > MAX_WINDOW_LOGS && end > from) {",
+      "replace": "      if (false) {",
+      "expect": "FAIL more logs than MAX_WINDOW_LOGS: the window is halved, the answer kept small"
+    },
+    {
+      "name": "a streamed answer past the byte cap is read whole",
+      "find": "    if (n > cap) { try {",
+      "replace": "    if (false) { try {",
+      "expect": "FAIL an answer over MAX_RESPONSE_BYTES (stream) halves the window"
+    },
+    {
+      "name": "a content-length past the byte cap is not looked at",
+      "find": "  if (Number.isFinite(said) && said > cap) throw",
+      "replace": "  if (false) throw",
+      "expect": "FAIL an answer over MAX_RESPONSE_BYTES (header) halves the window"
+    },
+    {
+      "name": "the window is the node's whole allowance again",
+      "find": "export const MAX_SPAN = Object.freeze({ robinhood: 1_000_000,",
+      "replace": "export const MAX_SPAN = Object.freeze({ robinhood: 10_000_000,",
+      "expect": "FAIL a window is at most a tenth"
+    },
+    {
+      "name": "a token one read did not answer is passed, never queued (post-deploy audit, 09.12)",
+      "find": "    for (const a of r.unreadable) toRetry(a, blockOf(a), sourceOf(a), answeredHere)\n",
+      "replace": "",
+      "expect": "FAIL the cursor passes the window, and the token it could not read waits in the retry queue"
+    },
+    {
+      "name": "the retry queue is never read",
+      "find": "const queued = Object.keys(state.retry).slice(0, RETRY_PER_RUN)",
+      "replace": "const queued = []",
+      "expect": "FAIL the next run reads it from the queue, keeps it, and empties the queue"
+    },
+    {
+      "name": "a token never answered stays queued forever, no alarm",
+      "find": "if (q && q.tries >= RETRY_TRIES)",
+      "replace": "if (false)",
+      "expect": "FAIL a token never answered is named given up after RETRY_TRIES runs"
+    },
+    {
+      "name": "first_seen_at is the run time (a backfill shows old copies as new)",
+      "find": "first_seen_at: seenAt(a) || null,",
+      "replace": "first_seen_at: nowIso,",
+      "expect": "FAIL a backfilled copy carries its pool"
+    },
+    {
+      "name": "the run has no deadline",
+      "find": "const late = () => deadlineMs != null && now() - startedAt >= deadlineMs",
+      "replace": "const late = () => false",
+      "expect": "FAIL the run stops at its deadline, says so, and is not done"
+    },
+    {
+      "name": "the ceiling drops tokens quietly and the cursor passes them",
+      "find": "      if (s.capped) { complete = false;",
+      "replace": "      if (false) { complete = false;",
+      "expect": "FAIL the copy over the ceiling is not kept, the cursor stays before it, the source is stuck"
+    },
+    {
+      "name": "the hourly deadline outlasts the unit",
+      "find": "export const POOL_SWEEP_UNIT_MS = 8 * 60_000",
+      "replace": "export const POOL_SWEEP_UNIT_MS = 30 * 60_000",
+      "expect": "FAIL every step of every chain fits in the TimeoutStartSec of the unit"
+    },
+    {
+      "name": "an outage uses up queued tokens' tries",
+      "find": "if (out.answered) for (const a of [...wholeFailed, ...undecided])",
+      "replace": "for (const a of [...wholeFailed, ...undecided])",
+      "expect": "FAIL a node that answers nothing does not use up the tries of queued tokens"
+    },
+    {
+      "name": "a queued copy over the ceiling waits forever without using a try",
+      "find": "if (fromQueue) for (const a of k.over) toRetry(a, blockOf(a), sourceOf(a), true)",
+      "replace": "",
+      "expect": "FAIL ...and uses a try each run, so it is given up with an ALARM in the end"
+    },
+    {
+      "name": "the queue never counts a token alone that the live node does not answer",
+      "find": "  if (out.answered) for (const a of [...wholeFailed, ...undecided]) if (state.retry[a]) state.retry[a].tries++",
+      "replace": "",
+      "expect": "FAIL a token never answered is named given up after RETRY_TRIES runs"
+    },
+    {
+      "name": "a block time is asked for every token read (pre-merge audit of #426)",
+      "find": "for (const a of resemblingOf(r.evidence, registry, chain).keys()) if (!state.tokens[a]) times.set(a, await timeOf(blockOf(a)))",
+      "replace": "for (const a of r.evidence.keys()) if (!state.tokens[a]) times.set(a, await timeOf(blockOf(a)))",
+      "expect": "FAIL a block time is asked only for a token that resembles a listed one"
+    },
+    {
+      "name": "block-time reads ignore the budget",
+      "find": "if (timeFails >= BLOCK_TIME_FAILS || spent()) return { iso: null, refused: false }",
+      "replace": "if (timeFails >= BLOCK_TIME_FAILS) return { iso: null, refused: false }",
+      "expect": "FAIL a block time is not asked past the call budget"
+    },
+    {
+      "name": "a refusing node is asked for every block",
+      "find": "if (timeFails >= BLOCK_TIME_FAILS || spent()) return { iso: null, refused: false }",
+      "replace": "if (spent()) return { iso: null, refused: false }",
+      "expect": "FAIL a node that refuses block times is asked BLOCK_TIME_FAILS times in a run"
+    },
+    {
+      "name": "an untimed copy is never timed later",
+      "find": "if (iso) { t.first_seen_at = iso; delete t.time_tries; out.timed = (out.timed || 0) + 1 }",
+      "replace": "if (false) {}",
+      "expect": "FAIL ...and a later run fills its block time once the node answers"
+    },
+    {
+      "name": "the queue does not turn",
+      "find": "    for (const a of queued) if (state.retry[a]) { const q = state.retry[a]; delete state.retry[a]; state.retry[a] = q }",
+      "replace": "",
+      "expect": "FAIL what a run read and left queued goes to the back"
+    },
+    {
+      "name": "the queue grows without a ceiling",
+      "find": "      if (keys.length >= RETRY_MAX) {",
+      "replace": "      if (false) {",
+      "expect": "FAIL a queue at RETRY_MAX takes a new token by giving up its oldest"
+    },
+    {
+      "name": "the deadline is not checked inside a read",
+      "find": "    if (stop()) { skipped.push(...list); return }",
+      "replace": "",
+      "expect": "FAIL a deadline reached inside a read stops the read"
+    },
+    {
+      "name": "a copy from the queue is credited to the queue, not its pool",
+      "find": "(a) => state.retry[a]?.source ?? 'retry'",
+      "replace": "() => 'retry'",
+      "expect": "FAIL a copy kept from the queue keeps the pool contract that named it"
+    },
+    {
+      "name": "the unit share is not split among the chains",
+      "find": "Math.floor(POOL_SWEEP_UNIT_MS / Math.max(1, UNIT_CHAINS.filter((c) => POOL_SWEEP_ON[c] && POOL_SWEEP_ON[c](env)).length))",
+      "replace": "POOL_SWEEP_UNIT_MS",
+      "expect": "FAIL every step of every chain fits in the TimeoutStartSec of the unit"
+    },
+    {
+      "name": "a queued copy over the ceiling leaves the queue quietly",
+      "find": "if (!(fromQueue && over.has(a)) && state.retry[a]) delete state.retry[a]",
+      "replace": "if (state.retry[a]) delete state.retry[a]",
+      "expect": "FAIL a queued copy over the ceiling stays in the queue and the queue is named stuck"
+    },
+    {
+      "name": "the time backfill always asks the same head (audit of #426, 09.12)",
+      "find": "  untimed.sort(([, x], [, y]) => (x.time_tries || 0) - (y.time_tries || 0))\n",
+      "replace": "",
+      "expect": "FAIL a refused head goes behind: the next run times the tail"
+    },
+    {
+      "name": "refused time asks are not counted",
+      "find": " else if (refused) t.time_tries = (t.time_tries || 0) + 1",
+      "replace": "",
+      "expect": "FAIL a refused head goes behind"
+    },
+    {
+      "name": "untimed copies are never counted for the ALARM",
+      "find": "out.untimed_stuck = untimed.filter(([, t]) => t.first_seen_at == null && (t.time_tries || 0) >= RETRY_TRIES).length",
+      "replace": "out.untimed_stuck = 0",
+      "expect": "FAIL copies the node never times are counted after RETRY_TRIES asks"
+    },
+    {
+      "name": "a full queue gives up its first key, not its oldest entry",
+      "find": "        for (const k of keys) if (String(state.retry[k].since) < String(state.retry[oldest].since)) oldest = k\n",
+      "replace": "",
+      "expect": "FAIL the queue at RETRY_MAX gives up the entry queued first, not its first key"
+    },
+    {
+      "name": "a cut queue read with no answer spends a try anyway (audit of #431, 09.12)",
+      "find": "    for (const a of r.unreadable) toRetry(a, blockOf(a), sourceOf(a), answeredHere)\n",
+      "replace": "    for (const a of r.unreadable) toRetry(a, blockOf(a), sourceOf(a), true)\n",
+      "expect": "FAIL the node answered no read in the run: the cut read spends no try"
+    },
+    {
+      "name": "a cut queue read with no answer is never decided",
+      "find": "    if (!answeredHere && fromQueue) undecided.push(...r.unreadable)\n",
+      "replace": "",
+      "expect": "FAIL the node answered another read in the run: the token it did not answer spends a try"
+    },
+    {
+      "name": "an outage for block times spends time tries",
+      "find": " else if (refused) t.time_tries = (t.time_tries || 0) + 1",
+      "replace": " else t.time_tries = (t.time_tries || 0) + 1",
+      "expect": "FAIL a node that is down for block times: the copy spends no time try"
+    },
+    {
+      "name": "a refused block is taken for an outage",
+      "find": "if (Number.isFinite(t) && t > 0) iso = new Date(t * 1000).toISOString(); else refused = true\n    } catch (e) { refused = Boolean(e instanceof RpcError && e.status === 200 && !isBusy(e)) }",
+      "replace": "if (Number.isFinite(t) && t > 0) iso = new Date(t * 1000).toISOString()\n    } catch (e) { refused = false }",
+      "expect": "FAIL a node that refuses that block: the copy spends one"
+    }
+  ]
+}
