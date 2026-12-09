@@ -1422,3 +1422,38 @@
   }
   landingAnchors(window)
 })()
+
+// ---------- the trust strip's count-up ----------
+// The numbers under the hero are in the markup as the server wrote them (apps/stocks-trust-strip.mjs): this only counts
+// each up to its own number once, the first time it is on screen. Nothing at all under prefers-reduced-motion or
+// without IntersectionObserver, and nothing without script: the number simply stands. Only the digits change; the
+// width is held at the final number's, so nothing around it moves.
+;(function () {
+  function trustCountUp(win, opts) {
+    const o = Object.assign({ ms: 900 }, opts)
+    const doc = win.document
+    const els = Array.prototype.slice.call(doc.querySelectorAll('.trust .ts-n[data-n]'))
+    if (!els.length || !win.IntersectionObserver || !win.requestAnimationFrame) return false
+    if (win.matchMedia && win.matchMedia('(prefers-reduced-motion: reduce)').matches) return false
+    const fmt = (n) => n.toLocaleString('en-US')
+    const run = (el) => {
+      const to = Number(el.getAttribute('data-n'))
+      if (!Number.isSafeInteger(to) || to < 10) return
+      const final = el.textContent
+      el.style.minWidth = final.length + 'ch'
+      const t0 = win.performance.now()
+      const step = (t) => {
+        const p = Math.min(1, (t - t0) / o.ms)
+        el.textContent = p < 1 ? fmt(Math.round(to * (1 - Math.pow(1 - p, 3)))) : final
+        if (p < 1) win.requestAnimationFrame(step)
+      }
+      win.requestAnimationFrame(step)
+    }
+    const io = new win.IntersectionObserver((es) => {
+      for (const e of es) if (e.isIntersecting) { io.unobserve(e.target); run(e.target) }
+    }, { threshold: 0.5 })
+    els.forEach((el) => io.observe(el))
+    return true
+  }
+  trustCountUp(window)
+})()

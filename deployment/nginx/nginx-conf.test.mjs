@@ -152,7 +152,7 @@ console.log('proofofstock.com is the site; proofofstock.xyz keeps its machine pa
     '/api/verify', '/api/status', '/api/status/b20/events', '/api/find', '/api/passport', '/api/list/' + 'ab'.repeat(32) + '/addresses',
     '/api/simulate', '/api/agent-test', `/api/agent-test/${ID}`, `/api/agent-test/${ID}/answers`, `/api/agent-test/${ID}/hide`,
     '/api/exam/badge.json', '/anchors', '/anchors/', '/anchors/manifest-2026-11-20.json', `/agent-test/${ID}`, `/agent-test/${ID}/badge.svg`,
-    '/.well-known/security.txt', '/.well-known/mcp-registry-auth', '/.well-known/mcp.json', '/.well-known/402index-verify.txt', '/mcp/.well-known/glama.json',
+    '/.well-known/security.txt', '/.well-known/tdmrep.json', '/.well-known/mcp-registry-auth', '/.well-known/mcp.json', '/.well-known/402index-verify.txt', '/mcp/.well-known/glama.json',
     '/style.css', '/docs.css', '/agent-test.css', '/favicon.svg', '/fonts/onest-latin.woff2']
   // Pages and the pages' own files: these move to proofofstock.com with a 301.
   const PAGES = ['/', '/demo', '/agent-test', '/agent-test/', '/docs', '/docs/', '/docs/reference/http-api.md', '/api', '/history', '/status',

@@ -29,7 +29,7 @@
 //   agents.since holds the day the store was made, so a young window says how young it is.
 //
 // Not ready (counter off, the store cannot be opened, no day counted yet): the count is null with a reason, and the
-// page shows a dash with that reason. Never a number we did not count.
+// card on the front page shows a dash and "not counted". Never a number we did not count.
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -50,7 +50,6 @@ export const COUNT_CACHE_MS = 10 * 60e3
 // A not-ready answer is asked again sooner, and a store that could not be opened is tried again after this.
 export const NOT_READY_CACHE_MS = 60e3
 export const SALT_RETRY_MS = 10 * 60e3
-const DASH = '\u2014'
 export const AGENT_DEFINITION = 'An agent is a program that called our MCP server or our API (not a browser), counted once per address and user agent; catalogues and checkers included, our own monitors and tests left out.'
 const KEY = /^[0-9a-f]{5}$/
 const FILE = /^agents-(\d{4}-\d{2}-\d{2})\.txt$/
@@ -81,8 +80,6 @@ export function addressKey (ip) {
   }
   return groups.slice(0, 3).map((g) => g.toString(16)).join(':') + '::/48'
 }
-
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 
 export function createAgentCount ({ dir = null, now = () => Date.now(), log = (m) => console.log(m) } = {}) {
   let salt = null, saltError = null, saltTried = 0, born = null
@@ -181,7 +178,7 @@ export function createAgentCount ({ dir = null, now = () => Date.now(), log = (m
     },
 
     /**
-     * { count, as_of, window_days, days_counted, since, at_least, definition } from the day files of the window, or
+     * { count, as_of, window_days, days_counted, since, last_day (the newest day with an agent), at_least, definition } from the day files of the window, or
      * { count: null, reason, definition } when there is nothing honest to show. Read again at most every COUNT_CACHE_MS.
      */
     status () {
@@ -212,7 +209,7 @@ export function createAgentCount ({ dir = null, now = () => Date.now(), log = (m
               if (k >= KEYS_PER_DAY) atLeast = true
             }
             body = days.length
-              ? { count: estimate(all.size), as_of: new Date(now()).toISOString(), window_days: WINDOW_DAYS, days_counted: daysCounted, since, at_least: atLeast, definition }
+              ? { count: estimate(all.size), as_of: new Date(now()).toISOString(), window_days: WINDOW_DAYS, days_counted: daysCounted, since, last_day: days[days.length - 1], at_least: atLeast, definition }
               : { count: null, reason: 'no day has been counted yet', definition }
           } catch (e) {
             body = { count: null, reason: 'the 30-day store could not be read', definition }
@@ -226,28 +223,5 @@ export function createAgentCount ({ dir = null, now = () => Date.now(), log = (m
   }
 }
 
-const fmt = (n) => Number(n).toLocaleString('en-US')
-const when = (iso) => { const t = new Date(iso); return `${t.toISOString().slice(11, 16)} UTC, ${t.getUTCDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][t.getUTCMonth()]}` }
-
-/**
- * The front page's counter: the number, when it was counted, and the definition. A store that is not ready gives a dash
- * and its reason. A window that has not yet run 30 days says over how many days and since when, so a young count does
- * not read as a month's. Since 09.12 it is a span in one line with the apps sentence (owner: the column was a wall of
- * text beside the card): the definition is the span's title, and a short visible phrase says what an agent is, since a
- * touch screen shows no title. The line links how each count is counted.
- */
-const SHORT = 'An agent is a program, not a browser.'
-export function agentsCounterHtml (s) {
-  const open = `<span class="agents-30d" id="agents-30d" title="${esc(s?.definition || AGENT_DEFINITION)}">`
-  if (!s || s.count == null || !Number.isInteger(s.count)) {
-    return `${open}<b class="agents-30d-n">${DASH}</b> AI agents used Proof of Stock in the last ${WINDOW_DAYS} days: not shown, ${esc(s?.reason || 'the count is not available')}. ${SHORT}</span>`
-  }
-  const span = s.days_counted < s.window_days ? `in the ${esc(s.days_counted)} day${s.days_counted === 1 ? '' : 's'} counted so far (since ${esc(s.since)})` : `in the last ${esc(s.window_days)} days`
-  return `${open}<b class="agents-30d-n">${s.at_least ? 'at least ' : ''}${esc(fmt(s.count))}</b> AI agent${s.count === 1 ? '' : 's'} used Proof of Stock ${span}, as of ${esc(when(s.as_of))}. ${SHORT}</span>`
-}
-
-/** The placeholder in index.html, replaced whole. The placeholder itself already shows a dash, so an unreplaced page is honest. */
-export const AGENTS_PLACEHOLDER = /<span class="agents-30d" id="agents-30d">[^<]*<\/span>/
-export function withAgents (html, lineHtml) {
-  return lineHtml ? String(html).replace(AGENTS_PLACEHOLDER, () => lineHtml) : html
-}
+// The front page shows this count in the hero's card (apps/stocks-trust-strip.mjs, owner 09.12): one number for one
+// thing, so the line that showed it under "Ask it from your agent" was folded into the card.

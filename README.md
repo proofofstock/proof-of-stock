@@ -236,6 +236,9 @@ DexScreener and GeckoTerminal.
 ## Licence, security, contact
 
 - Code under the [MIT licence](LICENSE).
+- **Data use.** The licence covers the code, not the data the service serves. Use the answers in your agent or app to
+  decide on a token; they are not for training or evaluating models, bulk collection into a dataset or redistribution
+  ([Use of our data](docs/legal.md#use-of-our-data)).
 - **The name is not the code.** "Proof of Stock", the domains proofofstock.com and proofofstock.xyz and the badge are trademarks of the
   project's owner and are not covered by that licence. Fork the code, run it, sell what you build with it. What you
   may not do is publish it under this name or badge, or let a reader think an answer came from here when it did

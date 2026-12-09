@@ -1,0 +1,100 @@
+{
+  "_finding": "Owner, 09.12: the landing's counts are one compact card in the hero, under the agent wire: checks answered over 30 days, the AI agents of GET /api/status/agents (the general count, not only the apps that name themselves, which are its small print), the tokens on the issuers' lists, the look-alikes published now. The label says the real window when the counts do not cover 30 days, a source that cannot be read or is stale gives a dash and 'not counted', never a number, a partial sum of the lists is never shown as a total, and words from outside are escaped.",
+  "target": "apps/stocks-trust-strip.mjs",
+  "runner": [
+    "node",
+    "apps/trust-strip.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "checks answered leave out the API checks",
+      "find": "n: usage.tool_calls + usage.api_checks, span }",
+      "replace": "n: usage.tool_calls, span }",
+      "expect": "FAIL checks answered are MCP tool calls plus API checks"
+    },
+    {
+      "name": "a young window is called 30 days",
+      "find": "return s.with_data >= s.days ? `in the last ${s.days} days`",
+      "replace": "return true ? `in the last ${s.days} days`",
+      "expect": "FAIL the label says the real number of days with counts, never \"30 days\""
+    },
+    {
+      "name": "a stale daily summary still gives a number",
+      "find": "const usageOk = usage && Number.isFinite(ageDays) && ageDays <= STALE_DAYS",
+      "replace": "const usageOk = Boolean(usage)",
+      "expect": "FAIL the newest summary more than 2 days old: no number"
+    },
+    {
+      "name": "a list not fresh is summed as zero",
+      "find": "const listsOk = ls.length > 0 && ls.every((l) => count(l.records) && !l.error)",
+      "replace": "const listsOk = ls.length > 0 && ls.some((l) => count(l.records) && !l.error)",
+      "expect": "FAIL one chain's list not fresh: the whole tokens tile is a dash, never a partial sum"
+    },
+    {
+      "name": "a failed list read is ignored",
+      "find": "ls.every((l) => count(l.records) && !l.error)",
+      "replace": "ls.every((l) => count(l.records))",
+      "expect": "FAIL ...as is a list whose last read failed"
+    },
+    {
+      "name": "a refused look-alike list is shown anyway",
+      "find": "const impOk = ims.length > 0 && ims.every((i) => count(i.items) && !i.error)",
+      "replace": "const impOk = ims.length > 0",
+      "expect": "FAIL one chain's published list refused: look-alikes not published right now"
+    },
+    {
+      "name": "a dash cell keeps the green dot",
+      "find": "<b class=\"ts-n\">${DASH}</b><span class=\"ts-label\" aria-hidden=\"true\">${esc(name)} · not counted</span>",
+      "replace": "<b class=\"ts-n\">${DASH}</b><span class=\"ts-label\" aria-hidden=\"true\"><span class=\"ts-dot\"></span>${esc(name)} · not counted</span>",
+      "expect": "FAIL a dash tile: no dot, no data-n, \"not counted\" on screen and the reason in its title"
+    },
+    {
+      "name": "the short label always says 30 d",
+      "find": "const spanShort = (s) => `${s ? Math.min(s.with_data, s.days) : WINDOW_DAYS} d`",
+      "replace": "const spanShort = (s) => `${WINDOW_DAYS} d`",
+      "expect": "FAIL the label says the real number of days with counts, never \"30 days\""
+    },
+    {
+      "name": "a client name reaches the title unescaped",
+      "find": "title=\"${esc(said)}\"",
+      "replace": "title=\"${said}\"",
+      "expect": "FAIL every word from outside is escaped, in the title and the hidden line"
+    },
+    {
+      "name": "the agents cell shows the apps that named themselves",
+      "find": "n: a.count,",
+      "replace": "n: usage?.apps ?? a.count,",
+      "expect": "FAIL AI agents are the general count /api/status/agents gives, not the apps that named themselves (owner, 09.12)"
+    },
+    {
+      "name": "a stale agent count still gives a number",
+      "find": " && dayAge(a.last_day) <= STALE_DAYS",
+      "replace": "",
+      "expect": "FAIL ...its newest day with an agent more than 2 days old: no number"
+    },
+    {
+      "name": "a young agent store is called 30 days",
+      "find": "days: Math.min(a.days_counted, win),",
+      "replace": "days: win,",
+      "expect": "FAIL a young agent store says its days: \"AI agents, 12 d\", and since when in the title"
+    },
+    {
+      "name": "a count that is not ready loses its reason",
+      "find": "a.count == null && typeof a.reason === 'string' && a.reason ? a.reason : 'not counted right now'",
+      "replace": "'not counted right now'",
+      "expect": "FAIL ...a count that is not ready says its own reason"
+    },
+    {
+      "name": "a capped day reads as an exact count",
+      "find": "atLeast: a.at_least === true,",
+      "replace": "atLeast: false,",
+      "expect": "FAIL a capped day makes the count a floor: \"42+\" on screen, \"at least\" in the title, data-n the bare number"
+    },
+    {
+      "name": "the tokens title names the chains, not the lists",
+      "find": "${names.join(' and ')} on ${chainName(c)}",
+      "replace": "the lists on ${chainName(c)}",
+      "expect": "FAIL ...the tokens' title names every list summed, by chain"
+    }
+  ]
+}

@@ -7,10 +7,10 @@
   ],
   "mutations": [
     {
-      "name": "the landing leaves the apps sentence out",
-      "find": "landingBoard()), landingApps()),",
+      "name": "the landing leaves the trust strip out",
+      "find": "landingBoard()), landingStrip()),",
       "replace": "landingBoard()), null),",
-      "expect": "FAIL an app that named itself and called a tool is named on the landing, in the counter line that links how each count is counted"
+      "expect": "FAIL the agents cell is the same number GET /api/status/agents gives, over the days it has counted"
     }
   ]
 }

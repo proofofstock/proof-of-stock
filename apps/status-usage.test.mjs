@@ -7,7 +7,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { usageOf, statusPage, appsSentenceHtml, withApps, namesPhrase } from './stocks-status.mjs'
+import { usageOf, statusPage, namesPhrase } from './stocks-status.mjs'
 import { createAnalytics, IGNORE_UA, API_CLIENT } from './stocks-analytics.mjs'
 import { summarise } from '../scripts/stocks/analytics-report.mjs'
 
@@ -71,12 +71,8 @@ console.log('apps that named themselves')
   const p = statusPage({ chains, now: 0, version: '0', assets: { css: 'a', docsCss: 'b' }, usage: w })
   check('/status shows both counts and the known names, and says a name is what a client says about itself', p.includes('<b>4</b><span>agent apps and integrations that named themselves') && p.includes('<b>1</b><span>of them came back on two days or more') && p.includes('Among them: Claude Code, Bankr skill and Cursor.') && p.includes('a client may call itself anything'))
   check('...and never prints a name it does not recognise', !p.includes('spam-site'))
-  const sentence = appsSentenceHtml(w)
-  check('the landing sentence: the window, the count and the known names; the line, not the sentence, links how it is counted', sentence === 'In the last 3 days, 4 agent apps and integrations called it by name, among them Claude Code, Bankr skill and Cursor.', sentence)
-  const page = '<p class="agents-line faint"><span class="agents-30d" id="agents-30d">x</span><span class="agent-apps" id="agent-apps" hidden></span> How we count: <a class="inline-link" href="docs/reference/http-api.md#route-status-agents">agents</a> · <a class="inline-link" href="status">apps</a></p>'
-  check('...written into the placeholder, which is no longer hidden, before the line\'s links', withApps(page, sentence).includes(`</span> <span class="agent-apps" id="agent-apps">${sentence}</span> How we count: `) && withApps(page, sentence).split('How we count').length === 2)
   const none = usageOf([{ day: 'x', summary: day([['(no name)', 2]]) }])
-  check('no app named itself: no sentence, the placeholder stays hidden, and /status shows no apps row', none.apps === 0 && appsSentenceHtml(none) === null && withApps(page, appsSentenceHtml(none)) === page && !statusPage({ chains, now: 0, version: '0', assets: { css: 'a', docsCss: 'b' }, usage: none }).includes('named themselves'))
+  check('no app named itself: /status shows no apps row', none.apps === 0 && !statusPage({ chains, now: 0, version: '0', assets: { css: 'a', docsCss: 'b' }, usage: none }).includes('named themselves'))
   check('a long list ends with how many more', namesPhrase(['A', 'B', 'C', 'D', 'E', 'F']) === 'A, B, C, D and 2 more' && namesPhrase(['A']) === 'A' && namesPhrase(['A', 'B']) === 'A and B')
 }
 

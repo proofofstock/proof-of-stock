@@ -48,6 +48,46 @@ you may hold or trade a tokenized stock is a matter between you, the issuer and 
   [Known limitations](explanation/methodology.md#known-limitations)).
 - The code is under the MIT licence. The data the site serves is free to read and to quote with its time and source.
 - Bulk redistribution of the data, or building a competing list from it, needs our written permission.
+- Training models on the data, or collecting it into a dataset, is not allowed: see [Use of our data](#use-of-our-data).
+
+## Use of our data
+
+The code and the data are two different things. The code in the public repository is under the MIT licence, and
+that licence is not changed here: copy it, run it, train on it, build on it, as it says. This section is about the
+**data the service serves** from proofofstock.com and its other names, which no code licence covers.
+
+**What counts as our data:** every answer of the HTTP API and the MCP server (verdicts, passports, quotes, dry runs,
+policy decisions, signals), the pages of the site, the token list, the look-alike list (`/denylist.json`), the
+history and its cases, the look-alike buyer figures, the agent test's results, and the daily anchors and their record
+files.
+
+**Allowed:**
+
+- An agent, app or bot that calls the API or the MCP server and uses the answer for a decision: whether to buy, sell,
+  hold, warn or refuse a token. Keeping the answers you acted on, as your own record of why, is part of that.
+- Loading the token list or the look-alike list into a wallet, app or agent, fetched from us, so that it can warn its
+  users or refuse a token. That is what they are published for.
+- Showing an answer to a person, with its time and its source.
+- Search engines and answer engines reading and indexing the pages, and quoting or citing them with a link.
+- Quoting the data in an article, a post or a report, with its time and source.
+
+**Not allowed:**
+
+- Using our answers, pages, lists, look-alike list, history, buyer figures or archives to train, fine-tune or evaluate
+  a machine-learning model, or as retrieval data stored for one.
+- Systematic or bulk collection into a dataset: scraping the pages, or calling the API or the MCP server at scale to
+  archive what they answer, beyond what your own decisions need.
+- Reselling, republishing in bulk or redistributing the data, raw or repackaged.
+
+If you want any of that, write to [hello@proofofstock.com](mailto:hello@proofofstock.com) first; a written
+permission from us is the only exception.
+
+The same reservation is said to machines: `/.well-known/tdmrep.json` and a `tdm-reservation: 1` header on every
+answer that carries data (W3C TDM Reservation Protocol) mark text and data mining as reserved, with `tdm-policy` pointing here. Reading
+the pages to answer a person's question is not blocked, and `robots.txt` does not block answer engines.
+
+On a breach we may refuse access, slow it down or revoke a partner key or a pass, without notice. That is the remedy
+this page itself can promise; any other rights the law gives us are kept.
 
 ## What we count
 

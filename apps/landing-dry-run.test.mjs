@@ -184,7 +184,7 @@ const tick = () => new Promise((resolve) => setImmediate(resolve))
 check('the server asks through the same simulator as every caller, under a client key of its own, and only when told to',
   /let exampleOn = exampleOpts\.enabled === true\n\s+liveExample = createExample\(\{ enabled: \(\) => exampleOn, now, log, run: exampleOpts\.run \|\| \(\(\) => \{\n\s+const p = parseSimulate\(\{ \.\.\.EXAMPLE \}, \{ fromText: false \}\)\n\s+if \(p\.error\) throw new Error\(p\.error\)\n\s+return simulator\.run\(p\.input, \{ client: EXAMPLE_CLIENT \}\)/.test(server) && EXAMPLE_CLIENT === 'landing-example')
 check('the running service turns it on, and one setting on the host turns it off', /\n  const app = createStocksWeb\(\)\n  app\.example\(process\.env\.STP_LANDING_EXAMPLE !== '0'\)\n/.test(server) && /example \(on\) \{ exampleOn = on === true \},/.test(server))
-check('the page is built with whatever card is held, at no cost to the view', /withExample\(withApps\(withBoard\(injectMeta\([^\n]*landingApps\(\)\), liveExample\.html\(\)\)/.test(server))
+check('the page is built with whatever card is held, at no cost to the view', /withExample\(withTrustStrip\(withBoard\(injectMeta\([^\n]*landingStrip\(\)\), liveExample\.html\(\)\)/.test(server))
 check('the quote source\'s per-client share holds for it as for anyone', /client/.test(runner) && /AGGREGATOR_PER_S_DEFAULT/.test(runner))
 
 console.log(`\n${passed} passed, ${failed} failed`)

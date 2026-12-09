@@ -332,12 +332,10 @@ console.log('connecting from Claude and ChatGPT')
   // lead line, one counter line, at most three short points, and the tools folded away; the per-client steps live in
   // the card, a row each. Short is measured here, not promised: each point under 110 characters as read.
   const points = [...left.matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => m[1])
-  check('the column: a heading, one lead line, the counter line, then at most three short points', /^\s*<h3>Ask it from your agent<\/h3>\s*<p>A public MCP server: no key, no account, read-only\.<\/p>\s*<p class="agents-line faint">/.test(left) && points.length >= 1 && points.length <= 3 && points.every((t) => text(t).length < 110) && !/<ul class="connect"/.test(agents), points.map((t) => text(t).length).join())
+  check('the column: a heading, one lead line, then at most three short points', /^\s*<h3>Ask it from your agent<\/h3>\s*<p>A public MCP server: no key, no account, read-only\.<\/p>\s*<ul class="agent-points">/.test(left) && points.length >= 1 && points.length <= 3 && points.every((t) => text(t).length < 110) && !/<ul class="connect"/.test(agents), points.map((t) => text(t).length).join())
   check('...the points: no wallet, a proof with every verdict, up to 50 addresses a call, each with its link', /^<b>It never touches your wallet:<\/b>.*href="#faq"/.test(points[0] || '') && /^<b>Every verdict carries its proof,?<\/b>.*href="docs\/how-to\/keep-a-receipt\.md"/.test(points[1] || '') && /^<b>Up to 50 addresses per call<\/b>.*href="docs\/reference\/tools\.md"/.test(points[2] || ''))
-  // Two counters, one line: each says what it counts, an unreplaced page shows a dash, not a number, and "How we count"
-  // links each to the page that counts it (audit, 09.12: /status counts apps over 7 days, the API doc the 30-day agents).
-  const line = (left.match(/<p class="agents-line faint">([\s\S]*?)<\/p>/) || [])[1] || ''
-  check('...the counters share one line, and one "How we count" links the agents to the API doc and the apps to /status', /^<span class="agents-30d" id="agents-30d">&mdash; [^<]*<\/span><span class="agent-apps" id="agent-apps" hidden><\/span> How we count: <a class="inline-link" href="docs\/reference\/http-api\.md#route-status-agents">agents<\/a> · <a class="inline-link" href="status">apps<\/a>$/.test(line) && (left.match(/How we count/g) || []).length === 1, line.slice(0, 200))
+  // The 30-day agent count left this column for the counts card in the hero (owner, 09.12): one place for one number.
+  check('...no counter line of its own: the agent count is the card\'s, in the hero', !/agents-line|agents-30d|How we count/.test(left) && html.includes('class="ts-cell ts-agents'))
   const tools = (left.match(/<details class="agent-tools"(?: open)?>\s*<summary>(\d+) tools<\/summary>([\s\S]*?)<\/details>/) || [])
   const named = [...(tools[2] || '').matchAll(/<code>([a-z_]+)<\/code>/g)].map((m) => m[1])
   check('...the tool names are folded under a summary that counts them', tools.length > 0 && Number(tools[1]) === named.length && named.length >= 10, String(tools[1]) + ' vs ' + named.length)

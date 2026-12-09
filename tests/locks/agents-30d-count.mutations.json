@@ -32,9 +32,9 @@
     },
     {
       "name": "a young count reads as a month",
-      "find": "const span = s.days_counted < s.window_days ?",
-      "replace": "const span = false ?",
-      "expect": "FAIL ...a count younger than the window says since when; a capped day says \"at least\"; text is escaped"
+      "find": "const daysCounted = Math.round(",
+      "replace": "const daysCounted = WINDOW_DAYS + 0 * Math.round(",
+      "expect": "FAIL ...the front page's card shows the same number, the days counted and the definition"
     },
     {
       "name": "a rotating user agent is a new agent every time",
@@ -113,6 +113,12 @@
       "find": "groups[7] >> 8, groups[7] & 255].join",
       "replace": "groups[7] >> 8, 0].join",
       "expect": "FAIL ...and two NAT64 callers stay two"
+    },
+    {
+      "name": "the newest day is said to be today",
+      "find": "last_day: days[days.length - 1],",
+      "replace": "last_day: d,",
+      "expect": "FAIL the status says its newest day with an agent, not today, so the card can tell a stale count"
     }
   ]
 }

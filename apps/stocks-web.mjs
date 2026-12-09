@@ -90,11 +90,12 @@ import { canonicalRegistry, firstListedTimes } from '../evm/core/stocks/history.
 import { isIsoTime } from '../scripts/lib/mcp-args.mjs'
 import { canonicalTool } from '../scripts/lib/mcp-tool-aliases.mjs'
 import { createOldNameCounter } from './stocks-old-tool-names.mjs'
-import { statusPage, usageOf, appsSentenceHtml, withApps } from './stocks-status.mjs'
+import { statusPage, usageOf } from './stocks-status.mjs'
+import { trustStripOf, trustStripHtml, withTrustStrip, WINDOW_DAYS as STRIP_DAYS } from './stocks-trust-strip.mjs'
 import { archiveAt } from './stocks-archive.mjs'
 import { createSeriesStore, createSeriesBudget, parseSeriesQuery, seriesAnswer, SERIES_UNITS } from './stocks-series.mjs'
 import { statsPage, lastRuns, readBotUsage, STATS_GATE } from './stocks-stats.mjs'
-import { createAgentCount, agentsCounterHtml, withAgents } from './stocks-agent-count.mjs'
+import { createAgentCount } from './stocks-agent-count.mjs'
 import { productDays, weeksOf, productBlock, createPayers, ownWalletsOf } from './stocks-product.mjs'
 import { createAsn } from './stocks-asn.mjs'
 import { ANCHOR_FILE_RE, anchorDays, anchorFor } from '../scripts/stocks/anchor.mjs'
@@ -230,6 +231,18 @@ export const GLAMA_CLAIM_PATH = '/mcp/.well-known/glama.json'
 /** 402index.io's domain claim: the SHA-256 hex of the token it issued, at this path (https://402index.io/verify). */
 export const INDEX402_PATH = '/.well-known/402index-verify.txt'
 export const INDEX402_HASH_RE = /^[0-9a-fA-F]{64}$/
+
+// The data the service serves may not be mined for training or collected into a dataset (owner, 09.12;
+// docs/legal.md "Use of our data"). Said to machines in the W3C TDM Reservation Protocol: a tdmrep.json for every path
+// and the same two headers on every answer. The code's MIT licence is untouched: this is about the served data only.
+// No X-Robots-Tag "noai": answer engines read and cite our pages on purpose (#408), and a value some of them read as
+// "do not use" would undo that.
+export const TDMREP_PATH = '/.well-known/tdmrep.json'
+export const DATA_USE_ANCHOR = '/docs/legal.md#use-of-our-data'
+/** The two TDMRep headers for every answer, the policy given as the canonical terms section. */
+export const tdmHeaders = (origin = DEFAULT_PUBLIC_ORIGIN) => ({ 'tdm-reservation': '1', 'tdm-policy': origin + DATA_USE_ANCHOR })
+/** /.well-known/tdmrep.json: one rule, every path reserved, the same policy as the headers. */
+export const tdmrepJson = (origin = DEFAULT_PUBLIC_ORIGIN) => JSON.stringify([{ location: '/*', 'tdm-reservation': 1, 'tdm-policy': origin + DATA_USE_ANCHOR }], null, 2) + '\n'
 
 export const SECURITY_HEADERS = Object.freeze({
   'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -403,6 +416,8 @@ export function llmsTxt (docs, origin, version, passLine = null, { openapi = fal
     '',
     'Two things worth knowing before you read an answer: `list_recent_impostors` and `/api/history/cases` are a 7-day window, not the whole list (the answer carries `window_days` and `listed_total`), and the rate limit is 60 units in any 60 seconds, where a passport costs 3, a batch verify one per ten addresses, and `simulate_buy` (or `/api/simulate`) ' + SIMULATE_UNITS + ', or ' + SIMULATE_WALLET_UNITS + ' with a wallet: it reaches an aggregator and a node for a live quote and a dry run of one swap, signs nothing, and sends the wallet to them for that one answer only.',
     '')
+  // What the answers are for (owner, 09.12): a decision, yes; a training set or a dataset, no. The terms say the rest.
+  head.push('## Use of our data', '', `Use the answers in your agent or app to decide on a token, and quote them with their time and source. They are not for training, fine-tuning or evaluating models, and not for bulk collection into a dataset or for redistribution: ${origin}/docs/legal.md#use-of-our-data`, '')
   const names = { tutorials: 'Tutorials', 'how-to': 'How-to guides', reference: 'Reference', explanation: 'Explanation', more: 'More' }
   return head.concat(...['tutorials', 'how-to', 'reference', 'explanation', 'more'].filter((s) => sections[s]).map((s) => [`## ${names[s]}`, '', ...sections[s], ''])).join('\n')
 }
@@ -655,6 +670,9 @@ export function createStocksWeb ({
   // What crawlers and link previews read: the preview image and logo by content hash (a new image is a new URL, so
   // X and Telegram fetch it again), robots.txt and the head tags every page gets.
   const site = publicOrigin + publicPath
+  // Every answer says the data is reserved from text and data mining (TDMRep), with the terms section as its policy.
+  const tdm = Object.entries(tdmHeaders(site))
+  const tdmrep = tdmrepJson(site)
   const seo = { image: `${site}/og.png?v=${version('/og.png')}`, logo: `${site}/logo.png?v=${version('/logo.png')}`, manifest: `${site}/manifest.webmanifest`, touchIcon: `${site}/icons/apple-touch-icon.png?v=${version('/icons/apple-touch-icon.png')}` }
   const robots = robotsTxt(site, publicPath)
   // The official MCP registry proves the domain by this file, and both proofofstock.com (the name com.proofofstock, from
@@ -874,22 +892,45 @@ export function createStocksWeb ({
     return board
   }
 
-  // Who calls it, as one sentence under 'Ask it from your agent' (owner, 22.11): the apps that named themselves in the
-  // last 7 days, from the same counter as /status. Read from the day files at most every APPS_CACHE_MS.
-  const APPS_CACHE_MS = 5 * 60e3
-  let appsCache = { at: -Infinity, html: null }
-  function landingApps () {
-    cacheSeen('front apps', now() - appsCache.at < APPS_CACHE_MS)
-    if (now() - appsCache.at < APPS_CACHE_MS) return appsCache.html
+  // The trust strip under the hero (owner, 09.12; apps/stocks-trust-strip.mjs): checks answered and the apps that called
+  // over 30 days, from the same counter as /status, read from the day files at most every USAGE_CACHE_MS; the tokens on
+  // the issuers' lists and the look-alikes published now, from memory, at most every STRIP_CACHE_MS. Only the chains
+  // the page shows are summed.
+  const USAGE_CACHE_MS = 5 * 60e3
+  const STRIP_CACHE_MS = 60e3
+  let usageCache = { at: -Infinity, v: null }
+  let stripCache = { at: -Infinity, html: null }
+  function landingUsage () {
+    if (now() - usageCache.at < USAGE_CACHE_MS) return usageCache.v
+    let v = { days: [], usage: null }
+    try {
+      const days = dailySummaries({ dir: analyticsOpts.dir ?? process.env.STP_ANALYTICS_DIR ?? null, days: STRIP_DAYS, today: new Date(now()).toISOString().slice(0, 10) })
+      v = { days, usage: usageOf(days) }
+    } catch (e) { log(`[strip] ${e.message}`) }
+    usageCache = { at: now(), v }
+    return v
+  }
+  function landingStrip () {
+    cacheSeen('front strip', now() - stripCache.at < STRIP_CACHE_MS)
+    if (now() - stripCache.at < STRIP_CACHE_MS) return stripCache.html
     let html = null
-    try { html = appsSentenceHtml(usageOf(dailySummaries({ dir: analyticsOpts.dir ?? process.env.STP_ANALYTICS_DIR ?? null, days: 7, today: new Date(now()).toISOString().slice(0, 10) }))) } catch (e) { log(`[apps] ${e.message}`) }
-    appsCache = { at: now(), html }
+    try {
+      // Every issuer list we hold and every chain's published look-alikes, whether or not the page shows the chain
+      // (coordinator, 09.12: the card summed Base's own list alone, under-stating what we check). A co-issuer list counts
+      // only while fresh, as /api/status says it.
+      const chains = Object.keys(CHAINS)
+      const own = chains.map((c) => { const raw = rawFreshRecords(c); return { chain: c, issuer: CHAINS[c].issuer, records: raw ? raw.length : null, error: registries.get(c)?.error ?? null } })
+      const co = coLists.status().map((s) => ({ chain: s.chain, issuer: s.issuer, records: s.fresh && Number.isInteger(s.count) ? s.count : null, error: s.last_read_failed ? 'last read failed' : null }))
+      const impostors = chains.map((c) => { const p = publishedImpostors(c); return p.items ? { chain: c, items: p.items.length } : { chain: c, error: p.error || 'not published' } })
+      html = trustStripHtml(trustStripOf({ ...landingUsage(), agents: landingAgents(), lists: [...own, ...co], impostors, today: new Date(now()).toISOString().slice(0, 10) }))
+    } catch (e) { log(`[strip] ${e.message}`) }
+    stripCache = { at: now(), html }
     return html
   }
 
-  // The 30-day agent line on the landing (owner, 08.12): its own function, so the page around it can change freely.
+  // The 30-day agent count (owner, 08.12), the same body GET /api/status/agents answers: the card's second cell.
   function landingAgents () {
-    try { return agentsCounterHtml(agentCount.status()) } catch (e) { log(`[agents] ${e.message}`); return null }
+    try { return agentCount.status() } catch (e) { log(`[agents] ${e.message}`); return null }
   }
 
   // The page, with a link preview for the token the link names, built only from what is held in memory.
@@ -918,7 +959,7 @@ export function createStocksWeb ({
     // A listed token and a listed impostor are pages worth a search result; any other address is the empty passport
     // of a contract nobody indexed, one per address that exists: not indexed.
     const jsonLd = named ? pageJsonLd({ site, url: canonical, title: meta.title, description: meta.description, logo: seo.logo }) : homeJsonLd({ site, version: appVersion, ...seo })
-    return Buffer.from(withAgents(withExample(withApps(withBoard(injectMeta(static_['/'].body, meta, canonical, { ...seo, jsonLd, robots: named && !record && !impostor ? 'noindex' : undefined }), landingBoard()), landingApps()), liveExample.html()), landingAgents()))
+    return Buffer.from(withExample(withTrustStrip(withBoard(injectMeta(static_['/'].body, meta, canonical, { ...seo, jsonLd, robots: named && !record && !impostor ? 'noindex' : undefined }), landingBoard()), landingStrip()), liveExample.html()))
   }
 
   // A docs page with its canonical link, preview and JSON-LD. The docs are fixed at start, so each page is built once.
@@ -2098,6 +2139,7 @@ export function createStocksWeb ({
     }
     if (sub === '/robots.txt') return send(res, 200, robots, 'text/plain; charset=utf-8', { 'cache-control': 'public, max-age=3600' })
     if (sub === '/.well-known/mcp-registry-auth') return registryAuth ? send(res, 200, registryAuth, 'text/plain; charset=utf-8', { 'cache-control': 'public, max-age=300' }) : send(res, 404, { error: 'not found' })
+    if (sub === TDMREP_PATH) return send(res, 200, tdmrep, 'application/json; charset=utf-8', { 'cache-control': 'public, max-age=3600', 'access-control-allow-origin': '*' })
     if (sub === '/.well-known/security.txt') return send(res, 200, securityTxt(site, sourceUrl, now()), 'text/plain; charset=utf-8', { 'cache-control': 'public, max-age=3600' })
     // Where the MCP server is, for an agent that looks there first (owner, 08.12: an agent once concluded we were not in
     // the registry). Our own shape, which says so; server.json is the registry's format, served as published.
@@ -2597,6 +2639,11 @@ export function createStocksWeb ({
     // Every answer is timed by route group (the path's first word, never the rest or the query) for /stats.
     const t0 = performance.now()
     res[STARTED] = t0
+    // Set before any route writes, so writeHead merges them into every answer: pages, the API, /mcp, the x402 module's.
+    // A refusal (4xx, 5xx) carries no data and drops them: the 402's headers must stay under the 4 KB nginx reads.
+    for (const [h, v] of tdm) res.setHeader(h, v)
+    const writeHead = res.writeHead
+    res.writeHead = function (status, ...rest) { if (status >= 400) for (const [h] of tdm) this.removeHeader(h); return writeHead.call(this, status, ...rest) }
     res.once('finish', () => { try { const p = String(req.url || '').split('?')[0]; timings.request(routeGroup(p.startsWith(BASE_PATH + '/') ? p.slice(BASE_PATH.length) : p, res.statusCode), performance.now() - t0, res.statusCode) } catch (_) { /* a timing never breaks an answer */ } })
     route(req, res).catch((e) => { log('[stocks-web] ' + (e && e.stack || e)); if (!res.headersSent) send(res, 500, { error: 'internal error' }) })
   })

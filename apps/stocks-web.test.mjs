@@ -13,6 +13,7 @@ import crypto from 'node:crypto'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createStocksWeb as createWeb, SECURITY_HEADERS, PAGE_CACHE_MS, MCP_REGISTRY_AUTH_RE, GLAMA_CLAIM_RE, GLAMA_CLAIM_PATH, INDEX402_PATH, INDEX402_HASH_RE } from './stocks-web.mjs'
 import { CO_READERS } from './stocks-co-issuers.mjs'
+import { createAgentCount } from './stocks-agent-count.mjs'
 // Dinari's list on Base is read from the chain; this suite is not about it (apps/co-issuers.test.mjs is), so only
 // Ondo's reader runs here, as before Dinari was added.
 const createStocksWeb = (o = {}) => createWeb({ ...o, coIssuers: { readers: { ondo: CO_READERS.ondo }, ...(o.coIssuers || {}) } })
@@ -745,20 +746,30 @@ console.log('x402 v2 on the wire, and the pass as a route')
   check('a server without paid passes has no /api/pass and no /openapi.json', (await get('/stocks/api/pass')).status === 404 && (await get('/stocks/openapi.json')).status === 404)
 }
 
-// Who calls it, on the landing (owner, 22.11): an agent app that named itself and called a tool today shows under "Ask
-// it from your agent"; with no such app the placeholder stays hidden.
+// Who calls it, on the landing (owner, 22.11; since 09.12 the counts card in the hero, apps/stocks-trust-strip.mjs): the
+// AI agents cell is the general count of GET /api/status/agents, and an app that named itself and called a tool is its
+// small print.
 console.log('the landing says which apps called it')
 {
   const adir = fs.mkdtempSync(path.join(os.tmpdir(), 'stp-apps-'))
   const today = new Date().toISOString().slice(0, 10)
   const row = (o) => JSON.stringify({ kind: 'mcp', at: new Date().toISOString(), visitor: 'v-apps-1', ua_class: 'tool', country: null, tool: null, client: null, ...o })
   fs.writeFileSync(path.join(adir, `hits-${today}.jsonl`), [row({ method: 'initialize', client: 'cursor' }), row({ method: 'tools/call', tool: 'find_stock_token' })].join('\n') + '\n')
-  const appA = createStocksWeb({ listLocks: false, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl, log: () => {}, analytics: { enabled: false, dir: adir }, exam: { url: null } })
-  const { port: pa } = await appA.start(0, '127.0.0.1')
-  let land = ''
-  try { land = await (await fetch(`http://127.0.0.1:${pa}/stocks/`)).text() } finally { await appA.stop(); fs.rmSync(adir, { recursive: true, force: true }) }
-  check('an app that named itself and called a tool is named on the landing, in the counter line that links how each count is counted', /<span class="agent-apps" id="agent-apps">In the last 7 days, 1 agent app or integration called it by name, among them Cursor\.<\/span> How we count: <a class="inline-link" href="docs\/reference\/http-api\.md#route-status-agents">agents<\/a> · <a class="inline-link" href="status">apps<\/a><\/p>/.test(land), (land.match(/<p class="agents-line[^]*?<\/p>/) || [''])[0])
-  check('...and without a counter file the placeholder stays hidden', (await (await get('/stocks/')).text()).includes('<span class="agent-apps" id="agent-apps" hidden></span>'))
+  const cellOf = (html, k) => (html.match(new RegExp(`<div class="ts-cell ts-${k}[^"]*"[^]*?</span></div>`)) || [''])[0]
+  const landOf = async (analytics) => {
+    const appA = createStocksWeb({ listLocks: false, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl, log: () => {}, analytics, exam: { url: null } })
+    const { port: pa } = await appA.start(0, '127.0.0.1')
+    try { return [await (await fetch(`http://127.0.0.1:${pa}/stocks/`)).text(), await (await fetch(`http://127.0.0.1:${pa}/stocks/api/status/agents`)).json()] } finally { await appA.stop() }
+  }
+  const [off] = await landOf({ enabled: false, dir: adir })
+  check('with the agent counter off, the agents cell is a dash with its reason; the checks still count', /^<div class="ts-cell ts-agents ts-off" title="AI agents: not counted \(the counter is off on this server\)\."><b class="ts-n">&mdash;<\/b>/.test(cellOf(off, 'agents')) && /data-n="1">1<\/b>[^]*checks, 1 d/.test(cellOf(off, 'checks')), cellOf(off, 'agents'))
+  // Two programs called today: the counter's own store, as the server's counter would have written it.
+  const store = createAgentCount({ dir: path.join(adir, 'agents'), log: () => {} })
+  store.add('203.0.113.7', 'cursor/1'); store.add('203.0.113.8', 'some-scanner/2')
+  const [land, api] = await landOf({ dir: adir, interfaces: () => ({}) })
+  fs.rmSync(adir, { recursive: true, force: true })
+  check('the agents cell is the same number GET /api/status/agents gives, over the days it has counted', api.count === 2 && /^<div class="ts-cell ts-agents" title="AI agents used Proof of Stock in the 1 day counted so far \([^"]*"><b class="ts-n" data-n="2">2<\/b><span class="ts-label" aria-hidden="true"><span class="ts-dot"><\/span>AI agents, 1 d<\/span>/.test(cellOf(land, 'agents')), JSON.stringify(api) + ' ' + cellOf(land, 'agents'))
+  check('...with the definition, and the app that named itself and called a tool as its small print', cellOf(land, 'agents').includes('catalogues and checkers included') && /Of them, 1 app named itself, among them Cursor\."/.test(cellOf(land, 'agents')), cellOf(land, 'agents'))
 }
 
 // An address that starts like Coinbase's own (22.11, $BINT): /verify, the passport and MCP all say it is not the

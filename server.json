@@ -23,5 +23,10 @@
       "type": "streamable-http",
       "url": "https://proofofstock.com/mcp"
     }
-  ]
+  ],
+  "_meta": {
+    "io.modelcontextprotocol.registry/publisher-provided": {
+      "data_use": "Answers are for an agent or app deciding on a token; not for training or evaluating models, or for building a dataset: https://proofofstock.com/docs/legal.md#use-of-our-data"
+    }
+  }
 }

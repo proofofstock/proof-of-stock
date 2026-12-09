@@ -5,6 +5,9 @@ own visit counter, [What we count](../legal.md#what-we-count); it answers 204 an
 
 Every call with its price, the MCP tools and the paid pass on one page: [proofofstock.com/api](https://proofofstock.com/api).
 
+**Use of our data:** use the answers in your agent or app to decide on a token; not for training or evaluating models,
+bulk collection into a dataset or redistribution. [The terms](../legal.md#use-of-our-data).
+
 ```bash
 curl -s 'https://proofofstock.com/verify?chain=base&address=0xb20000000000000000000078ee7ce2fe4908108c'
 ```
@@ -1102,10 +1105,11 @@ one. `Cache-Control: no-store`. This route counts against the rate limit.
 curl -s 'https://proofofstock.com/api/status/agents'
 ```
 
-How many AI agents used Proof of Stock in the last 30 days, the number the front page shows. Its own route, because
+How many AI agents used Proof of Stock in the last 30 days, the number in the counts card on the front page. Its own route, because
 `/api/status` carries chains and nothing else: `count` (distinct agents over the window, estimated from hashed buckets: exact for a few, within a fraction of a percent for thousands), `as_of` (when it was counted, read again at
 most every 10 minutes), `window_days` (30), `days_counted` and `since` (fewer than 30 while the count is younger than
-the window), `at_least` (true when a day held more agents than the store keeps a day) and `definition`, the one line
+the window), `last_day` (the newest day with an agent: the front page shows a dash when it is more than two days old),
+`at_least` (true when a day held more agents than the store keeps a day) and `definition`, the one line
 that says what an agent is: a program that called the MCP server or the API (not a browser), once per address and user
 agent (an IPv6 address by its /48), catalogues and checkers included, our own monitors and tests left out. When the store is not ready, `count` is
 `null` and `reason` says why; never a number that was not counted. It costs 1 unit.

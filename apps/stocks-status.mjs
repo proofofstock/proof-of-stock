@@ -106,23 +106,6 @@ function appsLine (u) {
   return `<div class="st-use-row">${tile(u.apps, u.apps === 1 ? 'agent app or integration that named itself' : 'agent apps and integrations that named themselves')}${tile(u.apps_returning, 'of them came back on two days or more')}</div><p class="st-detail">An app is the name a client sends about itself: an MCP client that called a tool, or a program using our npm guard or the Bankr skill. A name is a kind of app, not a person, and a client may call itself anything, so only names we recognise are shown.${seen}</p>`
 }
 
-/**
- * The landing's sentence under "Ask it from your agent" (owner, 22.11): the same count as /status, one sentence. Since
- * 09.12 it shares one line with the 30-day agent count, and that line links how each is counted (apps: /status).
- * HTML, escaped here; null while no app named itself, and the page then shows nothing.
- */
-export function appsSentenceHtml (u) {
-  if (!u || !u.apps) return null
-  const known = u.apps_known && u.apps_known.length ? `, among them ${esc(namesPhrase(u.apps_known))}` : ''
-  return `In the last ${esc(u.days)} days, ${esc(u.apps)} agent ${u.apps === 1 ? 'app or integration' : 'apps and integrations'} called it by name${known}.`
-}
-
-/** Write the sentence into the landing's placeholder; the page is unchanged without one. */
-export function withApps (html, sentenceHtml) {
-  if (!sentenceHtml) return html
-  return String(html).replace('<span class="agent-apps" id="agent-apps" hidden></span>', () => ` <span class="agent-apps" id="agent-apps">${sentenceHtml}</span>`)
-}
-
 function usageSection (u) {
   if (!u) return ''
   const tile = (v, k) => `<div class="st-use-tile"><b>${esc(v)}</b><span>${esc(k)}</span></div>`
