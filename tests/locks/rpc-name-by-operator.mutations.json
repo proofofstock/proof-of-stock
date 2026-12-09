@@ -1,0 +1,16 @@
+{
+  "_finding": "A B20 read failure names the RPC by its operator, never a subdomain a provider may key by (audit, 09.12).",
+  "target": "apps/b20-reader.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/rpc-operators.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the failure names the full host",
+      "find": "const hostOf = (url) => operatorOf(url)",
+      "replace": "const hostOf = (url) => { try { return new URL(url).host } catch (_) { return null } }",
+      "expect": "FAIL a B20 read failure names the operator only"
+    }
+  ]
+}

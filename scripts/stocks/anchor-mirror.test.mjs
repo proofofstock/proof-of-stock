@@ -58,7 +58,7 @@ const BLOCK = { baseFeePerGas: '0x3b9aca00' }
 // The endpoint we send to, and the witnesses, are different hosts and answer separately: that is the whole point of a
 // witness. `witness` says how they behave: 'agree' (they have our transaction, in a block, carrying this day and
 // hash), 'silent' (they cannot say) or 'other-bytes' (they have it and it carries something else, which is an alarm).
-const WITNESS_HOST = /publicnode|drpc|tenderly/
+const WITNESS_HOST = /publicnode|drpc/
 const node = (over = {}, witness = 'agree') => {
   const calls = []
   const asked = []
@@ -225,9 +225,14 @@ console.log('a witness: somebody who is not the endpoint we sent to')
   // ⚠ THE ENDPOINT WE SEND TO IS RUN BY THE ISSUER WE JUDGE. A receipt from it is that party's word, so "confirmed"
   // has to be earned from somebody else, and about the same bytes: this hash, in a block, from and to one address,
   // value zero, carrying this day and this manifest hash.
-  check('the witnesses of a chain are other operators, and never the endpoint we sent to', witnessUrls('base', {}).length === 3 && !witnessUrls('base', {}).includes(MIRRORS.base.rpc) && witnessUrls('base', { STP_RPC_BASE: WITNESSES.base.urls[0] }).length === 2)
+  check('the witnesses of a chain are other operators, and never the endpoint we sent to', witnessUrls('base', {}).length === 2 && !witnessUrls('base', {}).includes(MIRRORS.base.rpc) && witnessUrls('base', { STP_RPC_BASE: WITNESSES.base.urls[0] }).length === 1)
   // By origin, not by string: a trailing slash would otherwise smuggle the endpoint we sent to into the witnesses.
-  check('...and a trailing slash or a capital does not smuggle it back in', witnessUrls('base', { STP_RPC_BASE: WITNESSES.base.urls[0] + '/' }).length === 2)
+  check('...and a trailing slash or a capital does not smuggle it back in', witnessUrls('base', { STP_RPC_BASE: WITNESSES.base.urls[0] + '/' }).length === 1 && witnessUrls('base', { STP_RPC_BASE: WITNESSES.base.urls[0].toUpperCase().replace('HTTPS', 'https') }).length === 1)
+  // 09.12: the keyed node of an operator answers for its public endpoint too. Sent through a keyed dRPC node, the keyless
+  // dRPC endpoint is no witness; two endpoints of one operator in a host list are one witness.
+  check('a keyed node of a witness operator: that operator is no witness of what we sent through it', !witnessUrls('base', { STP_RPC_BASE: 'https://lb.drpc.live/base/KEY' }).some((u) => /drpc/.test(u)) && witnessUrls('base', { STP_RPC_BASE: 'https://lb.drpc.live/base/KEY' }).length === 1)
+  check('...and two endpoints of one operator count as one witness', witnessUrls('base', { STP_WITNESS_BASE: 'https://base.drpc.org,https://lb.drpc.live/x,https://base-rpc.publicnode.com' }).length === 2)
+  check('no Tenderly gateway among the built-in witnesses (owner, 09.12)', !JSON.stringify(WITNESSES).includes('tenderly'))
   check('a witness list from the environment must be https', threw(() => witnessUrls('base', { STP_WITNESS_BASE: 'http://10.0.0.5:8545' })) && witnessUrls('base', { STP_WITNESS_BASE: 'https://one.test,https://two.test' }).length === 2)
 
   const say = (tx, receipt) => async (_u, opts) => {
@@ -251,7 +256,7 @@ console.log('a witness: somebody who is not the endpoint we sent to')
   const r = await mirrorChain({ chain: 'base', day: DAY, sha256: HASH, key: KEY, fetchImpl: agreeing.fetchImpl, env: {}, previous: { chain: 'base', sha256: HASH, tx: '0x' + 'ab'.repeat(32), status: 'pending' } })
   const n9 = node({ eth_getTransactionReceipt: { status: '0x1', blockNumber: '0x40' } })
   const witnessed = await mirrorChain({ chain: 'base', day: DAY, sha256: HASH, key: KEY, fetchImpl: n9.fetchImpl, env: {}, previous: { chain: 'base', sha256: HASH, tx: '0x' + 'ab'.repeat(32), status: 'pending' } })
-  check('a mirror in a block is confirmed once independent sources say so, and names who', witnessed.status === 'confirmed' && witnessed.witnessed_by.length === 3 && n9.asked.length > 0 && n9.sent().length === 0)
+  check('a mirror in a block is confirmed once independent sources say so, and names who', witnessed.status === 'confirmed' && witnessed.witnessed_by.length === WITNESSES.base.urls.length && witnessed.witnessed_by.length >= 2 && n9.asked.length > 0 && n9.sent().length === 0)
   // ONE witness is a claim, not evidence: a stranger's node can simply answer with the transaction we hope to see.
   const onlyOne = await witnessMirror({ chain: 'base', tx: '0x' + 'ab'.repeat(32), day: DAY, sha256: HASH, from: FROM, urls: ['https://w1.publicnode.com'], fetchImpl: node({ eth_getTransactionReceipt: { status: '0x1', blockNumber: '0x40' } }).fetchImpl })
   check('one witness alone is not a confirmation, and the record says it agreed but was alone', onlyOne.status === 'in-block-unwitnessed' && onlyOne.witnessed_by.length === 1 && /alone/.test((onlyOne.unwitnessed || []).join()))
@@ -261,10 +266,10 @@ console.log('a witness: somebody who is not the endpoint we sent to')
   check('a witness answering half a transaction is silent, never a contradiction', malformed.status === 'in-block-unwitnessed' && /not a transaction/.test((malformed.unwitnessed || []).join()))
   const n10 = node({ eth_getTransactionReceipt: { status: '0x1', blockNumber: '0x40' } }, 'silent')
   const unwitnessed = await mirrorChain({ chain: 'base', day: DAY, sha256: HASH, key: KEY, fetchImpl: n10.fetchImpl, env: {}, previous: { chain: 'base', sha256: HASH, tx: '0x' + 'ab'.repeat(32), status: 'pending' } })
-  check('with every witness silent it is in a block but NOT called confirmed', unwitnessed.status === 'in-block-unwitnessed' && unwitnessed.unwitnessed.length === 3 && n10.sent().length === 0)
+  check('with every witness silent it is in a block but NOT called confirmed', unwitnessed.status === 'in-block-unwitnessed' && unwitnessed.unwitnessed.length === WITNESSES.base.urls.length && n10.sent().length === 0)
   const n11 = node({ eth_getTransactionReceipt: { status: '0x1', blockNumber: '0x40' } }, 'other-bytes')
   const against = await mirrorChain({ chain: 'base', day: DAY, sha256: HASH, key: KEY, fetchImpl: n11.fetchImpl, env: {}, previous: { chain: 'base', sha256: HASH, tx: '0x' + 'ab'.repeat(32), status: 'pending' } })
-  check('a source that says the transaction carries something else makes it contradicted, not confirmed', against.status === 'contradicted' && against.contradicted.length === 3)
+  check('a source that says the transaction carries something else makes it contradicted, not confirmed', against.status === 'contradicted' && against.contradicted.length === WITNESSES.base.urls.length)
   const n12 = node({}, 'silent')
   const kept = await mirrorChain({ chain: 'base', day: DAY, sha256: HASH, key: KEY, fetchImpl: n12.fetchImpl, env: {}, previous: { chain: 'base', sha256: HASH, tx: '0x' + 'ab'.repeat(32), status: 'in-block-unwitnessed', block: 64 } })
   check('a day in a block is asked again, never sent again, until somebody witnesses it', n12.sent().length === 0 && kept.status === 'in-block-unwitnessed' && kept.block === 64)
@@ -272,7 +277,7 @@ console.log('a witness: somebody who is not the endpoint we sent to')
   // A record from before there were witnesses says confirmed with nobody behind it. It must not keep the word.
   const n13 = node({ eth_getTransactionReceipt: { status: '0x1', blockNumber: '0x40' } })
   const old13 = await mirrorChain({ chain: 'base', day: DAY, sha256: HASH, key: KEY, fetchImpl: n13.fetchImpl, env: {}, previous: { chain: 'base', sha256: HASH, tx: '0x' + 'ab'.repeat(32), status: 'confirmed', block: 64 } })
-  check('a day called confirmed with no witness named is asked again, and nothing is sent', n13.asked.length > 0 && n13.sent().length === 0 && old13.witnessed_by.length === 3)
+  check('a day called confirmed with no witness named is asked again, and nothing is sent', n13.asked.length > 0 && n13.sent().length === 0 && old13.witnessed_by.length === WITNESSES.base.urls.length)
   // And if it never gets witnessed, it is a gap that alerts, however old the day is: the catch-up window would
   // otherwise leave such a record saying "confirmed" for good (review, 14.11).
   check('...and a confirmed record with nobody behind it raises an alert at any age', /no independent source named/.test(runVerdict([{ day: DAY, mirrors: [{ chain: 'base', status: 'confirmed', block: 64 }] }], Date.parse('2026-11-13T00:00:00Z')).bad.join()))

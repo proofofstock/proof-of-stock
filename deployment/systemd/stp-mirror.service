@@ -12,6 +12,10 @@ Type=oneshot
 User=pos
 Group=pos
 WorkingDirectory=/opt/stp/current
+# The owner's RPC nodes (09.12): STP_RPC_<CHAIN>, STP_LOGS_RPC_<CHAIN>, STP_LOGS_RANGE_<CHAIN>, keyed URLs written by the
+# owner into a root-only file. systemd reads it before the sandbox hides /etc/pos; without it, the keyless nodes.
+# A URL is never logged or shown: only its operator's name (scripts/stocks/rpc-operators.mjs).
+EnvironmentFile=-/etc/pos/rpc.env
 # "$$rc" is systemd's escape for the shell's "$rc": a bare $rc would be replaced by systemd with an empty value, and the
 # unit would never fail.
 ExecStart=/bin/sh -c 'rc=0; /usr/bin/node scripts/stocks/issuer-mirror.mjs --chain=base --root=/var/lib/pos/base --budget-s=240 || rc=1; /usr/bin/node scripts/stocks/issuer-mirror.mjs --chain=robinhood --root=/var/lib/pos/robinhood --budget-s=120 || rc=1; exit $$rc'

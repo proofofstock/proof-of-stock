@@ -104,6 +104,11 @@ export const BASE_BLOCK_S = 2 // Base makes a block every two seconds, exactly; 
 export const LOG_SPAN = 10_000 // blocks per eth_getLogs; halved when a node refuses the range
 export const LOG_SPAN_MIN = 250
 export const TRANSFERS_MAX = 100_000
+/** A node's 429 (rate limit): the call is asked again after RATE_LIMIT_WAIT_MS, then twice that, at most this many times. */
+export const RATE_LIMIT_TRIES = 3
+export const RATE_LIMIT_WAIT_MS = 2_000
+/** After a 429, the scan's pause between calls doubles, up to this, for the rest of that scan. */
+export const PAUSE_MAX_MS = 2_000
 
 /**
  * USDC transfers into the x402 payee on Base, the last `lookbackDays`, read from Transfer logs in the background and
@@ -111,7 +116,7 @@ export const TRANSFERS_MAX = 100_000
  * own USDC by their signed authorization, whoever submits it). Read when the page asks and at most every refreshMs;
  * a node that fails keeps what was read and says so.
  */
-export function createPayers ({ call, payTo, ownWallets = [], minUsdc = 0, now = () => Date.now(), refreshMs = PAYERS_REFRESH_MS, lookbackDays = WEEKS * 7 + 1, span = LOG_SPAN, blockS = BASE_BLOCK_S, pauseMs = 200, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = () => {} }) {
+export function createPayers ({ call, payTo, ownWallets = [], minUsdc = 0, now = () => Date.now(), refreshMs = PAYERS_REFRESH_MS, lookbackDays = WEEKS * 7 + 1, span = LOG_SPAN, blockS = BASE_BLOCK_S, pauseMs = 200, waitMs = RATE_LIMIT_WAIT_MS, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = () => {} }) {
   const to = String(payTo || '').toLowerCase()
   if (!ADDR_RE.test(to) || typeof call !== 'function') return { snapshot: () => ({ configured: false }), refresh: async () => null }
   const ours = new Set(ownWallets.map((w) => String(w).toLowerCase()))
@@ -120,22 +125,39 @@ export function createPayers ({ call, payTo, ownWallets = [], minUsdc = 0, now =
   const toTopic = '0x' + to.slice(2).padStart(64, '0')
   const n = (h) => { const x = Number.parseInt(String(h), 16); return Number.isFinite(x) ? x : null }
   const hex = (x) => '0x' + x.toString(16)
-  const tooWide = (e) => /range|limit|too many|exceed|10000|block/i.test(String(e && e.message || e))
+  // A rate limit: the node's HTTP 429 (rpcCaller puts the status on the error), or a JSON-RPC error that says so in words
+  // (some nodes answer 200 with an error). Never a number found in the text: "429" can be part of a block range.
+  const rateLimited = (e) => (e && e.status === 429) || (e && e.status == null && /too many requests|rate.?limit/i.test(String(e.message || e)))
+  const tooWide = (e) => !rateLimited(e) && /range|limit|too many|exceed|10000|block/i.test(String(e && e.message || e))
+  // ⚠ A NODE THAT SAYS 429 IS WAITED FOR, NOT HAMMERED (09.12). The background scan shares its node with the site's other
+  // reads: a 429 is asked again after a wait that doubles, RATE_LIMIT_TRIES times, and the scan's own pause between
+  // calls doubles (up to PAUSE_MAX_MS) for the rest of it, so one scan does not keep the node over its limit.
+  let pause = pauseMs
+  const ask = async (method, params) => {
+    for (let attempt = 0; ; attempt++) {
+      try { return await call(method, params) } catch (e) {
+        if (!rateLimited(e) || attempt >= RATE_LIMIT_TRIES) throw e
+        pause = Math.min(PAUSE_MAX_MS, Math.max(pause * 2, 100))
+        await sleep(waitMs * 2 ** attempt)
+      }
+    }
+  }
 
   async function refresh () {
-    const head = n(await call('eth_blockNumber', []))
+    pause = pauseMs
+    const head = n(await ask('eth_blockNumber', []))
     if (head == null) throw new Error('no block number in the answer')
-    const hb = await call('eth_getBlockByNumber', [hex(head), false])
+    const hb = await ask('eth_getBlockByNumber', [hex(head), false])
     const headTs = n(hb && hb.timestamp)
     if (headTs == null) throw new Error('no timestamp in the head block')
     const oldest = Math.max(0, head - Math.ceil(lookbackDays * 86400 / blockS))
     let from = scannedTo == null ? oldest : Math.max(oldest, scannedTo + 1)
     while (from <= head) {
       const upto = Math.min(head, from + step - 1)
-      if (pauseMs) await sleep(pauseMs)
+      if (pause) await sleep(pause)
       let logs
       try {
-        logs = await call('eth_getLogs', [{ address: USDC_BASE, topics: [TRANSFER_TOPIC, null, toTopic], fromBlock: hex(from), toBlock: hex(upto) }])
+        logs = await ask('eth_getLogs', [{ address: USDC_BASE, topics: [TRANSFER_TOPIC, null, toTopic], fromBlock: hex(from), toBlock: hex(upto) }])
       } catch (e) {
         if (step > LOG_SPAN_MIN && tooWide(e)) { step = Math.max(LOG_SPAN_MIN, Math.floor(step / 2)); continue }
         throw e

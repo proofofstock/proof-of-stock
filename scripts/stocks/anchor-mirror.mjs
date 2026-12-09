@@ -22,6 +22,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { isEntryPoint } from '../lib/invoked-directly.mjs'
 import { signTransaction, addressOfKey, checksumAddress } from '../../evm/core/stocks/evm-tx.mjs'
+import { sameOperator, oneByOperator, operatorOf, redactUrls } from './rpc-operators.mjs'
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/
 export const MIRROR_FILE_RE = /^mirror-(\d{4}-\d{2}-\d{2})\.json$/
@@ -54,7 +55,8 @@ export const MIRRORS = Object.freeze(Object.assign(Object.create(null), {
 // successful, from and to the one address, value zero, carrying this day and this manifest hash as text. These are
 // public endpoints of other operators on the same chains, replaceable through the env name.
 export const WITNESSES = Object.freeze(Object.assign(Object.create(null), {
-  base: { env: 'STP_WITNESS_BASE', urls: ['https://base-rpc.publicnode.com', 'https://base.drpc.org', 'https://base.gateway.tenderly.co'] },
+  // No Tenderly gateway (owner, 09.12). Base has two keyless operators besides the issuer's own node, both needed.
+  base: { env: 'STP_WITNESS_BASE', urls: ['https://base-rpc.publicnode.com', 'https://base.drpc.org'] },
   robinhood: { env: 'STP_WITNESS_ROBINHOOD', urls: ['https://robinhood-rpc.publicnode.com', 'https://robinhood.drpc.org'] },
 }))
 const WITNESS_TIMEOUT_MS = 12_000
@@ -67,14 +69,16 @@ export function witnessUrls (chain, env = process.env) {
   const given = env[cfg.env]
   const urls = given ? String(given).split(',').map((x) => x.trim()).filter(Boolean) : cfg.urls
   for (const u of urls) if (!/^https:\/\//.test(u)) throw new Error(`${cfg.env} must be https urls`)
-  // By origin, not by string: a trailing slash, a :443 or a capital letter in STP_RPC_BASE would otherwise let the
-  // very node we sent the transaction to into the list of witnesses, where it would confirm its own word.
-  const sameHost = (a, b) => { try { return new URL(a).origin.toLowerCase() === new URL(b).origin.toLowerCase() } catch (_) { return a === b } }
+  // By operator, not by string: a trailing slash, a :443 or a capital letter in STP_RPC_BASE would otherwise let the
+  // very node we sent the transaction to into the list of witnesses, where it would confirm its own word; and a keyed
+  // node's operator answers for its public endpoint too (lb.drpc.live and base.drpc.org are one dRPC, 09.12). Two
+  // witnesses of one operator are one witness.
   const primary = rpcUrlOf(chain, env)
-  return urls.filter((u) => !sameHost(u, primary))
+  return oneByOperator(urls.filter((u) => !sameOperator(u, primary)))
 }
 
-const hostOf = (u) => { try { return new URL(u).host } catch (_) { return String(u).slice(0, 40) } }
+// A witness is named by its operator only: a provider may key a URL by its subdomain, path or query (audit, 09.12).
+const hostOf = (u) => operatorOf(u) || 'node'
 
 /**
  * What one witness can say: `agreed` (it has this transaction in a block and it carries what we say it carries),
@@ -110,7 +114,7 @@ export async function witnessMirror ({ chain, tx, day, sha256, from, fetchImpl =
   const list = urls || witnessUrls(chain, env)
   const asked = []
   for (const url of list) {
-    try { asked.push(await askWitness({ url, tx, day, sha256, from, fetchImpl })) } catch (e) { asked.push({ source: hostOf(url), kind: 'silent', why: String(e && e.message || e).slice(0, 60) }) }
+    try { asked.push(await askWitness({ url, tx, day, sha256, from, fetchImpl })) } catch (e) { asked.push({ source: hostOf(url), kind: 'silent', why: redactUrls(String(e && e.message || e)).slice(0, 60) }) }
   }
   const agreed = asked.filter((a) => a.kind === 'agreed')
   const against = asked.filter((a) => a.kind === 'contradicted')

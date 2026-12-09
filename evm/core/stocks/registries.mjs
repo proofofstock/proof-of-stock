@@ -441,16 +441,21 @@ export async function readDinari (fetchImpl = fetch, { chainId, onBody = null, r
   throw new Error(`dinari: no RPC gave a confirmed list (${errors.join('; ')})`)
 }
 
+/** Domains of one operator, by the name it is counted under: dRPC's keyed nodes (drpc.live) and its public ones
+ *  (drpc.org) are one operator, and one never confirms the other. scripts/stocks/rpc-operators.mjs counts by this. */
+export const OPERATOR_ALIASES = Object.freeze({ 'drpc.live': 'drpc.org' })
+
 /** Who runs a host, as its registrable domain: base-rpc.publicnode.com and base.publicnode.com are one (publicnode.com);
  *  a two-letter country domain under co, com, net, org, ac, gov or edu keeps three labels (node.example.co.uk →
- *  example.co.uk); an IP address is itself. Lower case. Pure. */
+ *  example.co.uk); an IP address is itself; an alias above is resolved. Lower case. Pure. */
 export function operatorOf (host) {
   const h = String(host || '').toLowerCase().replace(/\.$/, '')
   if (/^[0-9.]+$/.test(h) || h.includes(':')) return h
   const p = h.split('.')
-  if (p.length <= 2) return h
+  if (p.length <= 2) return OPERATOR_ALIASES[h] || h
   const [sld, tld] = p.slice(-2)
-  return tld.length === 2 && /^(co|com|net|org|ac|gov|edu)$/.test(sld) ? p.slice(-3).join('.') : p.slice(-2).join('.')
+  const reg = tld.length === 2 && /^(co|com|net|org|ac|gov|edu)$/.test(sld) ? p.slice(-3).join('.') : p.slice(-2).join('.')
+  return OPERATOR_ALIASES[reg] || reg
 }
 
 /** Text with every URL in it replaced: a fetch error may quote the URL it failed on. Pure. */

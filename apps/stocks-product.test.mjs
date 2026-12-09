@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createAnalytics, appLabel, verdictClassOf, verdictsOf, mcpVerdicts, refererHost, EMBED_HOSTS_PER_DAY } from './stocks-analytics.mjs'
 import { productOfRows } from '../scripts/stocks/analytics-report.mjs'
-import { productDays, weeksOf, productBlock, createPayers, ownWalletsOf, shortWallet, LOG_SPAN_MIN } from './stocks-product.mjs'
+import { productDays, weeksOf, productBlock, createPayers, ownWalletsOf, shortWallet, LOG_SPAN_MIN, RATE_LIMIT_TRIES, RATE_LIMIT_WAIT_MS, PAUSE_MAX_MS } from './stocks-product.mjs'
 import { statsPage } from './stocks-stats.mjs'
 import { USDC_BASE, TRANSFER_TOPIC } from './pass-sales.mjs'
 
@@ -219,6 +219,39 @@ console.log('paying wallets, from the chain')
   failing.snapshot()
   await new Promise((r) => setTimeout(r, 20))
   check('a node that fails is said, and no payment is made up', failing.snapshot().error === 'node down' && failing.snapshot().payments.length === 0 && failing.snapshot().read_at === null)
+
+  // A node that says 429 (09.12): waited for, the wait doubling, never read as a range too wide; the scan slows down.
+  const slept = [], calls = []
+  let busy = 2
+  const limited = async (method, params) => {
+    calls.push(method)
+    if (method === 'eth_getLogs' && busy > 0) { busy--; throw Object.assign(new Error('eth_getLogs: the node answered 429'), { status: 429 }) }
+    return call(method, params)
+  }
+  const rl = createPayers({ call: limited, payTo: PAYTO, minUsdc: 0.01, ownWallets: [OURS], now: () => HEAD_TS * 1000, pauseMs: 100, lookbackDays: 7, span: 20000, sleep: async (ms) => { slept.push(ms) } })
+  let rlErr = null
+  try { await rl.refresh() } catch (e) { rlErr = e }
+  const logCalls = asked.filter(([f, t]) => t - f + 1 === 20000)
+  check('a 429 is asked again after a wait that doubles, and the scan reads through', !rlErr && rl.snapshot().payments.length === 2 && slept.includes(RATE_LIMIT_WAIT_MS) && slept.includes(RATE_LIMIT_WAIT_MS * 2), JSON.stringify(slept))
+  check('...never taken for a range too wide: the span is kept', logCalls.length > 0 && !asked.some(([f, t]) => t - f + 1 < 20000 && t !== HEAD), JSON.stringify(asked.slice(-3).map(([f, t]) => t - f + 1)))
+  check('...and the pause between the calls of the scan doubles after it, never past PAUSE_MAX_MS', slept.filter((x) => x !== RATE_LIMIT_WAIT_MS && x !== RATE_LIMIT_WAIT_MS * 2).some((x) => x > 100) && Math.max(...slept.filter((x) => x < RATE_LIMIT_WAIT_MS)) <= PAUSE_MAX_MS, JSON.stringify(slept))
+  // A node that keeps saying 429: given up after RATE_LIMIT_TRIES retries, said, and nothing made up.
+  let tries = 0
+  const stuck = createPayers({ call: async (m) => { if (m === 'eth_getLogs') { tries++; throw Object.assign(new Error('eth_getLogs: the node answered 429'), { status: 429 }) } return call(m, []) }, payTo: PAYTO, now: () => HEAD_TS * 1000, pauseMs: 0, lookbackDays: 7, span: 20000, sleep: async () => {} })
+  let stuckErr = null
+  try { await stuck.refresh() } catch (e) { stuckErr = e }
+  // A 429 is known by its status, never by a number in the text: an error that only mentions 429 is not a rate limit.
+  // A range refusal that happens to contain 429 is a range refusal: the next ask is narrower, never the same range again.
+  const oddSpans = [], oddSlept = []
+  const oddP = createPayers({ call: async (m, p) => { if (m === 'eth_getLogs') { const q = p[0]; oddSpans.push(parseInt(q.toBlock, 16) - parseInt(q.fromBlock, 16) + 1); if (oddSpans.length === 1) throw new Error('eth_getLogs: block range too large, 429 blocks max at this tier') } return call(m, p) }, payTo: PAYTO, now: () => HEAD_TS * 1000, pauseMs: 0, lookbackDays: 7, span: 20000, sleep: async (ms) => { oddSlept.push(ms) } })
+  try { await oddP.refresh() } catch (_) {}
+  check('a 429 is known by the status on the error, never by the number in a message: a range refusal narrows the range', oddSpans.length >= 2 && oddSpans[1] < oddSpans[0] && oddSlept.length === 0, JSON.stringify(oddSpans.slice(0, 3)))
+  let jsonRl = 0
+  const jr = createPayers({ call: async (m, p) => { if (m === 'eth_getLogs' && jsonRl++ === 0) throw new Error('eth_getLogs: Too Many Requests'); return call(m, p) }, payTo: PAYTO, now: () => HEAD_TS * 1000, pauseMs: 0, lookbackDays: 7, span: 20000, sleep: async () => {} })
+  let jrErr = null
+  try { await jr.refresh() } catch (e) { jrErr = e }
+  check('...and a JSON-RPC error that says too many requests (no status) is waited for too', !jrErr && jsonRl >= 2, String(jrErr))
+  check('a node that keeps saying 429: asked RATE_LIMIT_TRIES more times, then the read fails as it is', tries === RATE_LIMIT_TRIES + 1 && /429/.test(String(stuckErr && stuckErr.message)) && stuck.snapshot().payments.length === 0, `${tries} ${stuckErr}`)
 }
 
 console.log('the day files, read once')

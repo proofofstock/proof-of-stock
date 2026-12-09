@@ -32,6 +32,7 @@ import { isMajor, eventLine } from '../../evm/core/stocks/pool-life.mjs'
 import { runDigest, digestFile } from './alert-digest.mjs'
 import { runProbe, probeChecks, probeLine, probeStateFile, readProbeState, writeProbeState, faultChecks, faultCounts } from './simulate-probe.mjs'
 import { auditDue, auditAll } from './peg-audit.mjs'
+import { redactUrls } from './rpc-operators.mjs'
 import { limitChecks, limitDigestLines, readLimits } from './limit-alerts.mjs'
 
 export const THRESHOLDS = Object.freeze({
@@ -233,7 +234,8 @@ export function paymentChecks ({ payments, balanceWei = null, balanceError = nul
     // The running number keeps two failures in the same minute two alerts (pre-merge audit, 08.12).
     out.push({ key: 'x402:unknown:' + new Date(at).toISOString() + (Number.isInteger(e?.n) && e.n > 0 ? ':' + e.n : ''), bad: true, text: 'a pass purchase failed inside the payment module at ' + new Date(at).toISOString() + ' (' + e.route + ' route) and its outcome is not known: the client was told not to sign a new payment, that the same request again gives the pass if the payment is found, and to write to hello@proofofstock.com with the transaction if it is refused. Look at the stp-web journal ([x402] ALERT purchase outcome unknown) and at the settlement wallet on Basescan; if USDC moved and no pass was given, refund it by hand.' })
   }
-  if (balanceError) out.push({ key: 'x402:gas', bad: true, text: 'the gas balance of the settlement wallet ' + payments.settlement_wallet + ' could not be read (' + String(balanceError).slice(0, 80) + ').' })
+  // The node may be the owner's keyed URL (/etc/pos/rpc.env): its failure is told without any URL (audit, 09.12).
+  if (balanceError) out.push({ key: 'x402:gas', bad: true, text: 'the gas balance of the settlement wallet ' + payments.settlement_wallet + ' could not be read (' + redactUrls(balanceError).slice(0, 80) + ').' })
   else if (balanceWei != null) {
     const low = BigInt(balanceWei) < SETTLEMENT_GAS_MIN_WEI
     out.push({ key: 'x402:gas', bad: low, text: low
@@ -928,7 +930,7 @@ if (isEntryPoint(import.meta.url)) {
   checks.push(...paymentsReadChecks({ siteUp: Boolean(status), answered: Boolean(payments && typeof payments.enabled === 'boolean'), payments }))
   if (payments && payments.enabled) {
     let balanceWei = null, balanceError = null
-    if (/^0x[0-9a-fA-F]{40}$/.test(payments.settlement_wallet || '')) { try { balanceWei = await baseBalance(payments.settlement_wallet) } catch (e) { balanceError = String(e && e.message || e) } }
+    if (/^0x[0-9a-fA-F]{40}$/.test(payments.settlement_wallet || '')) { try { balanceWei = await baseBalance(payments.settlement_wallet) } catch (e) { balanceError = redactUrls(String(e && e.message || e)) } }
     checks.push(...paymentChecks({ payments, balanceWei, balanceError, now }))
   }
   // The host and what nobody else watches (outside review, 30.11).

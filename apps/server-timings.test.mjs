@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import http from 'node:http'
 import dc from 'node:diagnostics_channel'
-import { createServerTimings, routeGroup, upstreamLabel, bucketOf, bucketMs, percentile, serverPanel, readCgroupCpu, KEEP_DAYS, SLOW_MS } from './stocks-server-timings.mjs'
+import { createServerTimings, routeGroup, upstreamLabel, bucketOf, bucketMs, percentile, serverPanel, readCgroupCpu, statusClass, KEEP_DAYS, SLOW_MS } from './stocks-server-timings.mjs'
 import { createStocksWeb } from './stocks-web.mjs'
 
 let passed = 0, failed = 0
@@ -143,6 +143,8 @@ console.log('upstream calls, from Node\'s own fetch events')
   const srv = http.createServer((req, res) => {
     if (req.url === '/ok') { res.end('ok'); return }
     if (req.url === '/bad') { res.statusCode = 502; res.end('bad'); return }
+    if (req.url === '/busy') { res.statusCode = 429; res.end('slow down'); return }
+    if (req.url === '/gone') { res.statusCode = 404; res.end('no'); return }
     /* /hang: never answers */
   })
   await new Promise((r) => srv.listen(0, '127.0.0.1', r))
@@ -156,10 +158,34 @@ console.log('upstream calls, from Node\'s own fetch events')
   t.stop()
   const u = t.current().upstream.ip
   check('each call counted by host, with its HTTP error and its timeout', u && u.n === 3 && u.http_error === 1 && u.timeout === 1 && u.error === 0, JSON.stringify(u))
+  check('...its HTTP error counted by class: a 502 as 5xx, not as 429 or other 4xx', u.http_5xx === 1 && u.http_429 === 0 && u.http_4xx === 0, JSON.stringify(u))
+  t.start()
+  await (await fetch(base + '/busy')).text(); await (await fetch(base + '/busy')).text(); await (await fetch(base + '/gone')).text()
+  await new Promise((r) => setTimeout(r, 50))
+  t.stop()
+  const v = t.current().upstream.ip
+  check('a 429 is counted apart from the other 4xx and from 5xx, and in the HTTP error total too', v.http_429 === 2 && v.http_4xx === 1 && v.http_5xx === 1 && v.http_error === 4, JSON.stringify(v))
+  check('...and only the class is kept: no body, no path', !JSON.stringify(v).includes('slow down') && !JSON.stringify(t.current()).includes('busy'))
   const after = t.current().upstream.ip.n
   await (await fetch(base + '/ok')).text()
   check('...and nothing once stopped', t.current().upstream.ip.n === after)
   srv.closeAllConnections(); srv.close()
+}
+
+console.log('HTTP errors by class, on /stats')
+{
+  check('statusClass: 429 apart, other 4xx, 5xx; nothing else is a class', statusClass(429) === 'http_429' && statusClass(400) === 'http_4xx' && statusClass(404) === 'http_4xx' && statusClass(500) === 'http_5xx' && statusClass(503) === 'http_5xx' && statusClass(200) === null && statusClass(null) === null && statusClass('x') === null)
+  const t = createServerTimings({ cgroup: () => null })
+  t.upstream('tenderly.co', 40, 'http_error', 429); t.upstream('tenderly.co', 40, 'http_error', 429); t.upstream('tenderly.co', 40, 'http_error', 503); t.upstream('tenderly.co', 40, 'ok')
+  t.upstream('base.org', 40, 'http_error', 403)
+  const html = serverPanel([{ day: t.current().day, data: t.current() }])
+  check('the Upstream table has a column per class: HTTP errors, 429, other 4xx, 5xx', /<th class="n">HTTP errors<\/th><th class="n">429<\/th><th class="n">other 4xx<\/th><th class="n">5xx<\/th>/.test(html))
+  const row = (host) => (new RegExp(`<tr><td>${host.replace('.', '\.')}</td>(.*?)</tr>`).exec(html) || [])[1] || ''
+  const cells = (host) => [...row(host).matchAll(/<td class="n">([^<]*)<\/td>/g)].map((m) => m[1])
+  const tc = cells('tenderly.co'), bc = cells('base.org')
+  check('...a host that throttles shows its 429s apart from its 5xx', tc[0] === '4' && tc[4] === '3' && tc[5] === '2' && tc[6] === '0' && tc[7] === '1', tc.join('|'))
+  check('...one that refuses shows it under other 4xx', bc[4] === '1' && bc[5] === '0' && bc[6] === '1' && bc[7] === '0', bc.join('|'))
+  check('...and a day file from before the classes shows its total with empty classes, never a made-up split', (() => { const old = { day: '2026-12-08', requests: {}, upstream: { 'tenderly.co': { n: 5, hist: {}, max: 0, http_error: 2, timeout: 0, error: 0 } }, jobs: {}, caches: {}, lag: { hist: {}, max: 0 }, process: {} }; const h = serverPanel([{ day: old.day, data: old }]); const c = [...((/<tr><td>tenderly\.co<\/td>(.*?)<\/tr>/.exec(h) || [])[1] || '').matchAll(/<td class="n">([^<]*)<\/td>/g)].map((m) => m[1]); return c[4] === '2' && c[5] === '0' && c[6] === '0' && c[7] === '0' })())
 }
 
 console.log('served')

@@ -27,6 +27,10 @@ Environment=STOCKS_ROOT_ROBINHOOD=/var/lib/pos/robinhood
 Environment=POS_TOKEN_DATASET_BASE=/var/lib/stp/base
 Environment=POS_TOKEN_DATASET_ROBINHOOD=/var/lib/stp/robinhood
 Environment=POS_BACKUP_STATUS=/var/lib/pos-backup/status.json
+# The owner's RPC nodes (09.12): STP_RPC_<CHAIN>, STP_LOGS_RPC_<CHAIN>, STP_LOGS_RANGE_<CHAIN>, keyed URLs written by the
+# owner into a root-only file. systemd reads it before the sandbox hides /etc/pos; without it, the keyless nodes.
+# A URL is never logged or shown: only its operator's name (scripts/stocks/rpc-operators.mjs).
+EnvironmentFile=-/etc/pos/rpc.env
 ExecStart=/usr/bin/node scripts/stocks/health-check.mjs
 # The dedicated user pos, never root. It holds one capability, to READ past file permissions, for one thing: the age of
 # the newest token-static file in the other project's directories (root 0700, the collector's user 0750), which POS must not

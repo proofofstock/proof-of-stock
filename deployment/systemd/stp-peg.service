@@ -14,6 +14,10 @@ WorkingDirectory=/opt/stp/current
 # Never on an empty archive: history/ is append-only, and a run on an uncopied one would start a second chain beside the
 # real one (deployment/CUTOVER.md step 3). A failure here alerts through OnFailure. "$c" is a literal "$c" for the shell.
 ExecStartPre=/bin/sh -c 'for c in base robinhood; do ls /var/lib/pos/$$c/stock-peg/history/*.jsonl >/dev/null 2>&1 || { echo "ALARM /var/lib/pos/$$c/stock-peg/history has no archive: copy it first (deployment/CUTOVER.md)"; exit 1; }; done'
+# The owner's RPC nodes (09.12): STP_RPC_<CHAIN>, STP_LOGS_RPC_<CHAIN>, STP_LOGS_RANGE_<CHAIN>, keyed URLs written by the
+# owner into a root-only file. systemd reads it before the sandbox hides /etc/pos; without it, the keyless nodes.
+# A URL is never logged or shown: only its operator's name (scripts/stocks/rpc-operators.mjs).
+EnvironmentFile=-/etc/pos/rpc.env
 # Each chain gets a deadline (unix seconds) short of TimeoutStartSec, so a slow run stops itself and still writes its run
 # row instead of being killed (scripts/stocks/stock-peg.mjs header). Robinhood runs second and is the long one, so Base
 # must finish by 4 min and Robinhood by 9; the last minute is for a request in flight at the deadline. "$$" is systemd's

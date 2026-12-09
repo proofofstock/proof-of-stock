@@ -37,6 +37,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { MULTICALL3, encodeAggregate3, encodeAggregate3Result } from '../scripts/stocks/onchain-pools.mjs'
 import { MIRRORS, secondRpcOf } from '../scripts/stocks/issuer-mirror.mjs'
+import { operatorOf, oneByOperator } from '../scripts/stocks/rpc-operators.mjs'
 import { KYBER_ROUTER } from '../packages/proofofstock-guard/examples/agent-buy.mjs'
 import { SLIPSTREAM } from './simulate/quote-aerodrome.mjs'
 import { POLICY_REGISTRY, SCOPE_KEYS, ALWAYS_ALLOW, STALE_S, PAUSE_FEATURES, calldata, idOf, boolOf, accountsOf, allowedIn, changeText, pauseOf, snapshotOf, snapshotChanges, mergeSnapshot } from '../evm/core/stocks/b20.mjs'
@@ -51,6 +52,19 @@ export const PARALLEL = 4
 export const CHUNK_RETRIES = 1
 /** The pause before asking again after a 429 from a public RPC. */
 export const RATE_LIMIT_PAUSE_MS = 1500
+/**
+ * The cycle's pace: past the first CYCLE_PACE_BURST chunks, chunks start at least CYCLE_PACE_MS apart on one RPC,
+ * whatever PARALLEL allows. The keyless gateway of the pair answers 429 to a burst (issuer-mirror.mjs, MIRRORS.base),
+ * and a 429 there costs a user's venue check too. A small cycle goes at once; a long one at four chunks a second.
+ */
+export const CYCLE_PACE_MS = 250
+export const CYCLE_PACE_BURST = 8
+/**
+ * ⚠ A NODE THAT SAID 429 RESTS. For this long after a 429, a user-facing read (rolesAt) does not ask it: the third RPC
+ * stands in for it, as in the cycle, and the cycle's heads skip it the same way. Only where a third RPC is there to
+ * stand in; without one, the pair is asked as before.
+ */
+export const RATE_LIMIT_COOL_MS = 60_000
 /** A whole cycle's deadline, well inside the 5-minute refresh. */
 export const CYCLE_DEADLINE_MS = 120_000
 /**
@@ -79,7 +93,44 @@ const low = (s) => String(s || '').toLowerCase()
 // host of the RPC that failed, which is our own configuration. Never a provider's text.
 const DETAIL = /^[A-Za-z0-9_.:-]{1,64}$/
 const fail = (code, detail = null) => Object.assign(new Error(code), { code, detail: detail != null && DETAIL.test(String(detail)) ? String(detail) : null })
-const hostOf = (url) => { try { return new URL(url).host } catch (_) { return null } }
+// What a failure names: the RPC's operator (rpc-operators.mjs), never its host, which a provider may key by subdomain,
+// and never its URL (audit, 09.12). Our own configuration, in fixed words.
+const hostOf = (url) => operatorOf(url)
+/** Whether a failure is an RPC's 429: its detail is `host:429`. */
+export const isRateLimited = (e) => /:429$/.test(String(e?.detail || ''))
+/**
+ * The RPCs that said 429 lately, by host: note() one, cooling() asks whether it still rests (RATE_LIMIT_COOL_MS).
+ * One per process (rateLimits), so the cycle's 429 spares the next user, and a user's spares the cycle.
+ */
+export function createRateLimits ({ coolMs = RATE_LIMIT_COOL_MS, clock = () => performance.now() } = {}) {
+  const until = new Map()
+  const key = (u) => { const s = String(u || ''); return /^https?:\/\//i.test(s) ? hostOf(s) : s.toLowerCase() }
+  return {
+    note (urlOrHost) { const k = key(urlOrHost); if (k) until.set(k, clock() + coolMs) },
+    /** Note the host of a failure when it was a 429; true if it was. */
+    noteError (e) { if (!isRateLimited(e)) return false; this.note(String(e.detail).slice(0, -4)); return true },
+    cooling (urlOrHost) { const t = until.get(key(urlOrHost)); if (t == null) return false; if (clock() >= t) { until.delete(key(urlOrHost)); return false } return true },
+    reset () { until.clear() },
+  }
+}
+export const rateLimits = createRateLimits()
+/**
+ * Chunks on one RPC: `burst` at once, then one every `gapMs` (a token bucket, kept as the time the next slot opens).
+ * pace(url) resolves when the next one may start.
+ */
+// The pause is a plain timer, kept referenced on purpose: a cycle awaits it, and an unreferenced one lets a one-shot
+// caller (scripts/stocks/b20-live-check.mjs, a test) exit in the middle of a cycle. It lasts CYCLE_PACE_MS at most.
+export function createPacer (gapMs = CYCLE_PACE_MS, { burst = CYCLE_PACE_BURST, clock = () => performance.now(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  const next = new Map()
+  const slack = Math.max(0, Math.floor(burst) - 1) * gapMs
+  return async (url) => {
+    if (!(gapMs > 0)) return
+    const k = hostOf(url) || String(url), t = clock()
+    const at = Math.max(t - slack, next.get(k) ?? -Infinity)
+    next.set(k, at + gapMs)
+    if (at > t) await sleep(at - t)
+  }
+}
 const codeOf = (e) => (e && ERROR_CODES.includes(e.code) ? e.code : e && e.name === 'TimeoutError' ? 'rpc_timeout' : 'rpc_error')
 const monoNow = () => performance.now()
 /**
@@ -94,11 +145,14 @@ export function plausibleStep (a, b) {
   return dn <= t / MIN_BLOCK_S + HEAD_SLACK_BLOCKS && dn >= t / MAX_BLOCK_S - HEAD_SLACK_BLOCKS
 }
 
-/** The factory mirror's RPC pair on Base: its log source (STP_LOGS_RPC_BASE or the built-in one), then its second RPC. */
+/**
+ * The factory mirror's RPC pair on Base: its log source (STP_LOGS_RPC_BASE, the owner's keyed node, or the built-in
+ * keyless dRPC endpoint), then its second RPC (publicnode). Two operators, never two names of one (rpc-operators.mjs):
+ * a pair of one operator is one RPC, and reads nothing alone.
+ */
 export function rpcPairOf (env = process.env) {
   const cfg = MIRRORS.base
-  const urls = [env[cfg.env] || cfg.rpc, secondRpcOf('base', env)].filter(Boolean)
-  return [...new Set(urls)]
+  return oneByOperator([env[cfg.env] || cfg.rpc, secondRpcOf('base', env)].filter(Boolean))
 }
 
 /**
@@ -107,10 +161,12 @@ export function rpcPairOf (env = process.env) {
  * lagged. The third RPC, run by a third operator, is asked its head too, and takes the place of a pair RPC that gave no
  * usable head. It is never a tie-breaker: two RPCs that answered and disagree stay `rpc_disagree`, whatever the third
  * would say. STP_B20_THIRD_RPC_BASE replaces it (https only); `off` keeps the pair alone.
- * Checked from the host on 06.12: `safe` answered, eth_call by EIP-1898 hash with requireCanonical, an unknown hash
- * refused, and an aggregate3 of CHUNK calls answered.
+ * Since 09.12 (owner: no Tenderly gateway; publicnode is now the pair's second) the third is Base's own public node,
+ * run by Coinbase: neither dRPC nor publicnode. It read as the pair's second from 04.12 to 09.12, and was checked again
+ * on 09.12: `safe` answered, eth_call by EIP-1898 hash with requireCanonical answered the block's number, an unknown
+ * hash refused. It rate-limits under load, which a stand-in can bear.
  */
-export const THIRD_RPC = 'https://base-rpc.publicnode.com'
+export const THIRD_RPC = 'https://mainnet.base.org'
 export const THIRD_ENV = 'STP_B20_THIRD_RPC_BASE'
 export function thirdRpcOf (env = process.env) {
   const v = env[THIRD_ENV]
@@ -121,15 +177,14 @@ export function thirdRpcOf (env = process.env) {
 /** Whether STP_B20_THIRD_RPC_BASE is set to something thirdRpcOf refuses (not `off`, not an https URL). */
 export const thirdRefused = (env = process.env) => env[THIRD_ENV] != null && env[THIRD_ENV] !== '' && env[THIRD_ENV] !== 'off' && thirdRpcOf(env) == null
 /**
- * The cycle's RPCs: the pair first, in its order, then the third. A third on the host name of one of the pair is the
- * same operator, written another way (a trailing slash, capitals, a path, a port): it is left out, so one node never
+ * The cycle's RPCs: the pair first, in its order, then the third. A third of the operator of one of the pair (the same
+ * host written another way, or another endpoint of that operator: rpc-operators.mjs) is left out, so one operator never
  * stands as two.
  */
 export function rpcSetOf (env = process.env) {
   const pair = rpcPairOf(env), third = thirdRpcOf(env)
-  const nameOf = (u) => { try { return new URL(u).hostname.toLowerCase() } catch (_) { return null } }
-  const names = new Set(pair.map(nameOf).filter(Boolean))
-  return third && !names.has(nameOf(third)) ? [...pair, third] : pair
+  const ops = new Set(pair.map(operatorOf).filter(Boolean))
+  return third && !ops.has(operatorOf(third)) ? [...pair, third] : pair
 }
 
 async function rpc (fetchImpl, url, method, params) {
@@ -202,7 +257,7 @@ async function pooled (tasks, limit = PARALLEL) {
  * CHUNK_RETRIES times on the same RPC; results in order, each { success, data }. Past `deadline` (a time from
  * `clock`), no chunk starts.
  */
-export async function multicallAt (fetchImpl, url, calls, hash, { deadline = Infinity, clock = () => Date.now() } = {}) {
+export async function multicallAt (fetchImpl, url, calls, hash, { deadline = Infinity, clock = () => Date.now(), pace = null, limits = null } = {}) {
   const tasks = []
   for (let i = 0; i < calls.length; i += CHUNK) {
     const part = calls.slice(i, i + CHUNK)
@@ -210,8 +265,11 @@ export async function multicallAt (fetchImpl, url, calls, hash, { deadline = Inf
       let last = null
       for (let attempt = 0; attempt <= CHUNK_RETRIES; attempt++) {
         if (clock() > deadline) throw fail('deadline')
+        if (pace) await pace(url)
+        if (clock() > deadline) throw fail('deadline')
         try { return decodeAggregate3Strict(await rpc(fetchImpl, url, 'eth_call', [{ to: MULTICALL3, data: encodeAggregate3(part) }, pinOf(hash)]), part.length) } catch (e) {
           last = e
+          if (limits) limits.noteError(e)
           // A public RPC that says 429 (too many requests) is asked again after a pause, not at once.
           if (/:429$/.test(String(e?.detail || '')) && attempt < CHUNK_RETRIES) await new Promise((res) => setTimeout(res, RATE_LIMIT_PAUSE_MS))
         }
@@ -226,8 +284,8 @@ export async function multicallAt (fetchImpl, url, calls, hash, { deadline = Inf
  * One reading of every token at one block `head` (already pinned and agreed). `tokens` is [{ address, accounts }].
  * Returns Map(address -> reading), stamped with the block's own time; a throw is the caller's.
  */
-export async function readTokens ({ fetchImpl, url, tokens, head, deadline = Infinity, clock = () => Date.now() }) {
-  const at = { deadline, clock }
+export async function readTokens ({ fetchImpl, url, tokens, head, deadline = Infinity, clock = () => Date.now(), pace = null, limits = null }) {
+  const at = { deadline, clock, pace, limits }
   // 1. The bound ids and the pause of every feature (TRANSFER, MINT, BURN, SEIZE), per token.
   const width = SCOPE_KEYS.length + PAUSE_FEATURES.length
   const r1 = await multicallAt(fetchImpl, url, tokens.flatMap((t) => [...SCOPE_KEYS.map((s) => ({ to: t.address, data: calldata.policyId(s) })), ...PAUSE_FEATURES.map((_, f) => ({ to: t.address, data: calldata.isPaused(f) }))]), head.hash, at)
@@ -268,8 +326,8 @@ const agreeKey = (r) => JSON.stringify([SCOPE_KEYS.map((s) => r.policies[s]), r.
  * same block as the tokens, on one RPC: { block, block_hash, read_at, error, source_state, oracles }. A throw is the
  * caller's.
  */
-export async function readOracles ({ fetchImpl, url, head, deadline = Infinity, clock = () => Date.now(), feeds = ORACLE_FEEDS }) {
-  const r = await multicallAt(fetchImpl, url, oracleCalls(feeds), head.hash, { deadline, clock })
+export async function readOracles ({ fetchImpl, url, head, deadline = Infinity, clock = () => Date.now(), feeds = ORACLE_FEEDS, pace = null, limits = null }) {
+  const r = await multicallAt(fetchImpl, url, oracleCalls(feeds), head.hash, { deadline, clock, pace, limits })
   return { block: head.number, block_hash: head.hash, read_at: head.time, error: null, source_state: null, oracles: decodeOracles(r, feeds) }
 }
 
@@ -333,7 +391,7 @@ export function createOutbox ({ dir = null, log = () => {}, write = null } = {})
  * @param {object} [o.env]       STP_LOGS_RPC_BASE / STP_VERIFY_RPC_BASE (the mirror's pair)
  * @param {string} [o.dir]       the outbox and baseline directory (STP_B20_DIR on the host)
  */
-export function createB20Reader ({ fetchImpl, env = process.env, now = () => Date.now(), mono = monoNow, log = () => {}, dir = null, write = null } = {}) {
+export function createB20Reader ({ fetchImpl, env = process.env, now = () => Date.now(), mono = monoNow, log = () => {}, dir = null, write = null, paceMs = CYCLE_PACE_MS, paceBurst = CYCLE_PACE_BURST, limits = rateLimits } = {}) {
   const readings = new Map() // token -> the reading published (agreed, or unknown with its reason)
   const outbox = createOutbox({ dir, log, write })
   let good = new Map(Object.entries(outbox.baseline())) // token -> the baseline snapshot, per scope
@@ -407,8 +465,20 @@ export function createB20Reader ({ fetchImpl, env = process.env, now = () => Dat
     const pair = rpcPairOf(env)
     if (pair.length < 2) return failCycle(tokens, 'single_source', 'single_source')
     const urls = rpcSetOf(env)
+    // A pair RPC that said 429 lately (limits) is not asked this cycle when the third is there to stand in for it: it
+    // counts as one without a usable head, rpc_http host:429. Without a third, or with the third resting too, it is asked.
+    const third = urls.length > pair.length ? urls[urls.length - 1] : null
+    // Only one of the pair rests at a time: with both resting, both are asked, since the third alone decides nothing.
+    const resting = third && !limits.cooling(third) ? pair.filter((u) => limits.cooling(u)) : []
+    const rests = (url) => resting.length === 1 && resting[0] === url
+    // The cycle's chunks are paced per RPC (CYCLE_PACE_MS): a background read never bursts into a node's rate limit.
+    const pace = createPacer(paceMs, { burst: paceBurst })
+    const readOpts = { deadline, clock: now, pace, limits }
     // 1. Each RPC's safe head: the pair's, and the third's (thirdRpcOf).
-    const heads = await Promise.all(urls.map(async (url) => { try { const h = await pinTag(fetchImpl, url, 'safe'); const problem = headProblem(h); return { url, h, problem, detail: problem ? hostOf(url) : null } } catch (e) { return { url, h: null, problem: codeOf(e), detail: e?.detail || hostOf(url) } } }))
+    const heads = await Promise.all(urls.map(async (url) => {
+      if (rests(url)) return { url, h: null, problem: 'rpc_http', detail: `${hostOf(url)}:429` }
+      try { const h = await pinTag(fetchImpl, url, 'safe'); const problem = headProblem(h); return { url, h, problem, detail: problem ? hostOf(url) : null } } catch (e) { limits.noteError(e); return { url, h: null, problem: codeOf(e), detail: e?.detail || hostOf(url) } }
+    }))
     // A lock-out: both heads of the pair below the watermark, or both implausible against it, for LOCKOUT_CYCLES cycles.
     // Judged on the pair alone, as before the third RPC: whatever the third says neither holds nor triggers a lock-out.
     const pairHeads = heads.slice(0, pair.length)
@@ -442,13 +512,13 @@ export function createB20Reader ({ fetchImpl, env = process.env, now = () => Dat
       const bad = headProblem(ca)
       if (bad) return failCycle(tokens, bad, 'rpc_disagree')
       common = ca
-    } catch (e) { return failCycle(tokens, codeOf(e), 'single_source', e?.detail || null) }
+    } catch (e) { limits.noteError(e); return failCycle(tokens, codeOf(e), 'single_source', e?.detail || null) }
     // 3. Every read on both, at that hash; compared token by token. The oracles beside them, at the same hash, compared
     //    whole: a failure of theirs costs the tokens nothing, and is theirs alone (unknown, never a price).
     let ra, rb
-    const oracleReads = Promise.all(used.map((x) => readOracles({ fetchImpl, url: x.url, head: common, deadline, clock: now }))).then((xs) => xs, () => null)
+    const oracleReads = Promise.all(used.map((x) => readOracles({ fetchImpl, url: x.url, head: common, ...readOpts }))).then((xs) => xs, () => null)
     try {
-      ;[ra, rb] = await Promise.all(used.map((x) => readTokens({ fetchImpl, url: x.url, tokens, head: common, deadline, clock: now })))
+      ;[ra, rb] = await Promise.all(used.map((x) => readTokens({ fetchImpl, url: x.url, tokens, head: common, ...readOpts })))
     } catch (e) { await oracleReads; return failCycle(tokens, codeOf(e), 'single_source', e?.detail || null) }
     const ox = await oracleReads
     if (!ox) failOracles('single_source')
@@ -527,9 +597,9 @@ export function createB20Reader ({ fetchImpl, env = process.env, now = () => Dat
  * then existence and isAuthorized for those ids, at the same hash. `accounts` is [{ address, scopes }]. Returns
  * { address: { scope: true | false | null } }, or throws.
  */
-async function rolesAtHash (fetchImpl, url, token, accounts, hash) {
+async function rolesAtHash (fetchImpl, url, token, accounts, hash, limits = null) {
   const scopes = [...new Set(accounts.flatMap((a) => a.scopes))]
-  const r1 = await multicallAt(fetchImpl, url, scopes.map((s) => ({ to: token, data: calldata.policyId(s) })), hash)
+  const r1 = await multicallAt(fetchImpl, url, scopes.map((s) => ({ to: token, data: calldata.policyId(s) })), hash, { limits })
   const policies = Object.fromEntries(scopes.map((s, k) => [s, idOf(r1[k])]))
   const ids = [...new Set(Object.values(policies).filter((id) => id != null && id !== ALWAYS_ALLOW))]
   const asks = []
@@ -537,7 +607,7 @@ async function rolesAtHash (fetchImpl, url, token, accounts, hash) {
   for (const a of accounts) for (const s of a.scopes) { const id = policies[s]; if (id != null && id !== ALWAYS_ALLOW) asks.push({ k: 'a', id, addr: low(a.address), call: { to: POLICY_REGISTRY, data: calldata.isAuthorized(id, a.address) } }) }
   const seen = new Set()
   const uniq = asks.filter((x) => { const key = x.k + x.id + (x.addr || ''); if (seen.has(key)) return false; seen.add(key); return true })
-  const r2 = uniq.length ? await multicallAt(fetchImpl, url, uniq.map((x) => x.call), hash) : []
+  const r2 = uniq.length ? await multicallAt(fetchImpl, url, uniq.map((x) => x.call), hash, { limits }) : []
   const reading = { policies: Object.fromEntries(SCOPE_KEYS.map((s) => [s, policies[s] ?? null])), exists: {}, auth: {} }
   uniq.forEach((x, i) => { if (x.k === 'e') reading.exists[x.id] = boolOf(r2[i]); else reading.auth[x.id + '|' + x.addr] = boolOf(r2[i]) })
   const roles = {}
@@ -554,22 +624,62 @@ async function rolesAtHash (fetchImpl, url, token, accounts, hash) {
  * time current and not ahead of the clock (checked again after the reads), then rolesAtHash on both, compared. One RPC
  * never decides. Returns { head_block, head_time, roles }, or null when they disagree, one did not answer, or the head
  * is not current.
+ * ⚠ THE THIRD STANDS IN HERE TOO, NEVER OUTVOTES (09.12). With `third` (thirdRpcOf), a pair RPC that gave no answer (a
+ * 429, a timeout, a refused call) is replaced by the third and the whole read is made again, at one head, on the one
+ * that answered and the third; a pair RPC resting after a 429 (limits) is replaced before it is asked. Two that
+ * answered and disagree stay null, whatever the third would say, and the third never reads beside both of the pair.
  */
-export async function rolesAt ({ fetchImpl, urls, token, accounts, now = Date.now }) {
+export async function rolesAt ({ fetchImpl, urls, token, accounts, now = Date.now, third = null, limits = rateLimits }) {
   if (!Array.isArray(urls) || urls.length < 2) return null
+  const pair = urls.slice(0, 2)
+  // A third of the operator of one of the pair is no third: it stands in for nobody.
+  const stand = third && !pair.some((u) => operatorOf(u) === operatorOf(third)) ? third : null
+  const resting = pair.filter((u) => limits.cooling(u))
+  let use = pair
+  if (stand && resting.length === 1 && !limits.cooling(stand)) use = pair.map((u) => (u === resting[0] ? stand : u))
+  const r = await rolesOn(fetchImpl, use, token, accounts, now, limits)
+  if (r.ok) return r.value
+  // One RPC gave no answer and the other did: the third takes its place once, if it is not already in.
+  if (r.silent && stand && !use.includes(stand) && !limits.cooling(stand)) {
+    const r2 = await rolesOn(fetchImpl, [use.find((u) => u !== r.silent), stand], token, accounts, now, limits)
+    return r2.ok ? r2.value : null
+  }
+  return null
+}
+
+/**
+ * rolesAt on exactly two RPCs: { ok: true, value }, or { ok: false, silent } where `silent` is the one RPC that gave no
+ * answer while the other did (null when both failed, when they disagree, or when the head is not current).
+ */
+async function rolesOn (fetchImpl, urls, token, accounts, now, limits) {
   const fresh = (h) => now() - h.time <= STALE_S * 1000 && h.time <= now() + FUTURE_SKEW_MS
+  const no = (silent = null) => ({ ok: false, silent })
+  // Both asked; a step where exactly one fails names it, a step where both fail names neither.
+  const both = async (fn) => {
+    const rs = await Promise.allSettled(urls.map(fn))
+    const bad = rs.map((x, k) => (x.status === 'rejected' ? k : -1)).filter((k) => k >= 0)
+    for (const k of bad) limits.noteError(rs[k].reason)
+    if (!bad.length) return { values: rs.map((x) => x.value) }
+    return { fail: no(bad.length === 1 ? urls[bad[0]] : null) }
+  }
   try {
-    const heads = await Promise.all(urls.slice(0, 2).map((u) => pinHead(fetchImpl, u)))
-    if (!plausibleStep(heads[0], heads[1])) return null
+    const h = await both((u) => pinHead(fetchImpl, u))
+    if (h.fail) return h.fail
+    const heads = h.values
+    if (!plausibleStep(heads[0], heads[1])) return no()
     const n = Math.min(heads[0].number, heads[1].number)
-    const [ca, cb] = await Promise.all(urls.slice(0, 2).map((u, k) => (heads[k].number === n ? heads[k] : pinTag(fetchImpl, u, n))))
-    if (ca.hash !== cb.hash || ca.time !== cb.time || ca.number !== n || cb.number !== n || !fresh(ca)) return null
-    const [ra, rb] = await Promise.all(urls.slice(0, 2).map((u) => rolesAtHash(fetchImpl, u, token, accounts, ca.hash)))
-    if (JSON.stringify(ra) !== JSON.stringify(rb)) return null
+    const c = await both((u, k) => (heads[k].number === n ? heads[k] : pinTag(fetchImpl, u, n)))
+    if (c.fail) return c.fail
+    const [ca, cb] = c.values
+    if (ca.hash !== cb.hash || ca.time !== cb.time || ca.number !== n || cb.number !== n || !fresh(ca)) return no()
+    const rr = await both((u) => rolesAtHash(fetchImpl, u, token, accounts, ca.hash, limits))
+    if (rr.fail) return rr.fail
+    const [ra, rb] = rr.values
+    if (JSON.stringify(ra) !== JSON.stringify(rb)) return no()
     // Checked again after the reads: a head that went stale while they ran says nothing.
-    if (!fresh(ca)) return null
-    return { head_block: ca.number, head_time: ca.time, roles: ra }
-  } catch (_) { return null }
+    if (!fresh(ca)) return no()
+    return { ok: true, value: { head_block: ca.number, head_time: ca.time, roles: ra } }
+  } catch (_) { return no() }
 }
 
 /**
@@ -577,8 +687,8 @@ export async function rolesAt ({ fetchImpl, urls, token, accounts, now = Date.no
  * rolesAt on both RPCs. Returns { head_block, head_time, receive, send } or null. The caller checks head_time again
  * when it uses the answer.
  */
-export async function walletPolicy ({ fetchImpl, urls, token, wallet, now = Date.now }) {
-  const r = await rolesAt({ fetchImpl, urls, token, accounts: [{ address: wallet, scopes: ['receiver', 'sender'] }], now })
+export async function walletPolicy ({ fetchImpl, urls, token, wallet, now = Date.now, third = null, limits = rateLimits }) {
+  const r = await rolesAt({ fetchImpl, urls, token, accounts: [{ address: wallet, scopes: ['receiver', 'sender'] }], now, third, limits })
   if (!r) return null
   const w = r.roles[low(wallet)] || {}
   return { head_block: r.head_block, head_time: r.head_time, receive: w.receiver ?? null, send: w.sender ?? null }

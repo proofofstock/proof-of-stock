@@ -16,7 +16,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {
-  runBuyers, publicFile, readState, noProgressAlarm, LEDGER_FILE, appendLedger, ledgerKey, LEDGER_ALERT_BYTES, senderCalls, SENDERS_MIN, STALE_ALARM_MS, writePublic, buyIn, transferOf, rpcUrls, firstCodeBlock, keyed, stateDirProblem, redact, readListed, writeState, CO_LIST_READERS,
+  runBuyers, publicFile, readState, noProgressAlarm, LEDGER_FILE, appendLedger, ledgerKey, LEDGER_ALERT_BYTES, senderCalls, SENDERS_MIN, STALE_ALARM_MS, writePublic, buyIn, transferOf, rpcUrls, firstCodeBlock, keyed, stateDirProblem, redact, readListed, writeState, CO_LIST_READERS, rpcClient, RATE_LIMIT_WAITS_MS, BASE_LOGS_DRPC,
   TRANSFER, CONFIRMATIONS, STATE_FILE, PUBLIC_FILE, RUN_BUDGET, V4_SWAP, POOL_SEL, STATE_ROOT, ABSENT_PRUNE_MS,
 } from './impostor-buyers.mjs'
 import { MULTICALL3, SEL, decodeAggregate3Calldata, encodeAggregate3Result } from './onchain-pools.mjs'
@@ -153,7 +153,7 @@ const WHOLE = { buyers: 3, buys: 5, usd: 100 + 50 + 30 + 60 + 5 }
 console.log('the parts')
 {
   const urls = rpcUrls('base', {})
-  check('Base logs are asked of a node that serves them first; the public node is for calls', /tenderly/.test(urls.logs[0]) && !urls.logs.includes('https://mainnet.base.org') && urls.calls[0] === 'https://mainnet.base.org' && urls.calls.length >= 2)
+  check('Base logs are asked of a node that serves them first; the public node is for calls', urls.logs[0] === BASE_LOGS_DRPC && !urls.logs.includes('https://mainnet.base.org') && urls.calls[0] === 'https://mainnet.base.org' && urls.calls.length >= 2)
   check('a host\'s own nodes go first', rpcUrls('base', { STP_LOGS_RPC_BASE: 'https://logs.example', STP_RPC_BASE: 'https://calls.example' }).logs[0] === 'https://logs.example' && rpcUrls('base', { STP_RPC_BASE: 'https://calls.example' }).calls[0] === 'https://calls.example')
   check('a Transfer log of a listed token, read', transferOf({ address: FAKE, topics: [TRANSFER, topic(POOL), topic(B1)], data: '0x' + w(5), blockNumber: '0x10', transactionHash: txh(1) }, new Set([FAKE]))?.to === B1)
   check('...a removed log, another token or another event, not', transferOf({ address: FAKE, removed: true, topics: [TRANSFER, topic(POOL), topic(B1)], data: '0x' + w(5), blockNumber: '0x10', transactionHash: txh(1) }, new Set([FAKE])) === null
@@ -368,7 +368,7 @@ console.log('a node that fails: the next one, or the last good numbers')
   const node = fakeNode({ head: 1450 + CONFIRMATIONS })
   story(node)
   const dir = tmpdir()
-  node.down.add('https://base.gateway.tenderly.co')
+  node.down.add(BASE_LOGS_DRPC)
   const r1 = await run(node, dir)
   check('the logs node down: the next node answers, nothing lost', !r1.s.error && publicFile({ chain: 'base', state: r1.state, list }).items[FAKE].buys === 2, JSON.stringify(r1.s))
   writePublic(dir, publicFile({ chain: 'base', state: r1.state, list }))
@@ -389,6 +389,69 @@ console.log('a node that fails: the next one, or the last good numbers')
   check('a failure inside a window commits none of it', Boolean(r3.s.error) && publicFile({ chain: 'base', state: r3.state, list }).items[FAKE].buys < WHOLE.buys)
   const r4 = await run(node, dir)
   check('...and the next run counts it once', !r4.s.error && JSON.stringify(publicFile({ chain: 'base', state: r4.state, list }).items) === JSON.stringify(wholeFile.items), JSON.stringify(publicFile({ chain: 'base', state: r4.state, list }).items[FAKE]))
+  fs.rmSync(dir, { recursive: true, force: true })
+}
+
+console.log('a node that says 429 is waited for; one that says 403 is not a log node (09.12)')
+{
+  const urls = rpcUrls('base', {})
+  const at = (u) => urls.logs.indexOf(u)
+  check('Base logs: the keyless dRPC endpoint first, publicnode last, no Tenderly gateway (owner, 09.12)', /drpc\.org$/.test(BASE_LOGS_DRPC) && at(BASE_LOGS_DRPC) === 0 && at('https://base-rpc.publicnode.com') === urls.logs.length - 1 && !JSON.stringify(urls).includes('tenderly'))
+  const KEYED = 'https://lb.drpc.live/base/KEY'
+  const k = rpcUrls('base', { STP_LOGS_RPC_BASE: KEYED, STP_RPC_BASE: KEYED })
+  check('...the keyed node of the host first for logs and calls, the keyless ones behind it', k.logs[0] === KEYED && k.logs.indexOf(BASE_LOGS_DRPC) > 0 && k.calls[0] === KEYED && k.logs.filter((u) => u === KEYED).length === 1)
+  const ok = (result) => ({ ok: true, status: 200, json: async () => ({ jsonrpc: '2.0', id: 1, result }) })
+  const no = (status) => ({ ok: false, status, json: async () => ({}) })
+  const N1 = 'https://n1.example', N2 = 'https://n2.example', N3 = 'https://n3.example'
+  const mk = (plan) => {
+    const asked = [], slept = []
+    const budget = { calls: 100, spent: 0 }
+    const ask = rpcClient({ fetchImpl: async (u) => { asked.push(u); return plan(u, asked.length) }, urls: [N1, N2, N3], budget, sleep: async (ms) => { slept.push(ms) }, paceMs: 0 })
+    return { ask, asked, slept, budget }
+  }
+  // A 429, then an answer, on the same node: waited for, never handed to the next node.
+  let c = mk((u, n) => (u === N1 && n === 1 ? no(429) : ok('0x1')))
+  check('a 429 is asked again on the same node after a wait, and the next node is not asked', (await c.ask('eth_getLogs', [])) === '0x1' && JSON.stringify(c.asked) === JSON.stringify([N1, N1]) && JSON.stringify(c.slept) === JSON.stringify([RATE_LIMIT_WAITS_MS[0]]) && c.budget.spent === 2)
+  // A node that keeps saying 429: every wait, then the next node.
+  c = mk((u) => (u === N1 ? no(429) : ok('0x2')))
+  check('...a node that keeps saying 429: every wait, then the next node answers', (await c.ask('eth_getLogs', [])) === '0x2' && c.asked.filter((u) => u === N1).length === RATE_LIMIT_WAITS_MS.length + 1 && JSON.stringify(c.slept) === JSON.stringify([...RATE_LIMIT_WAITS_MS]) && c.asked[c.asked.length - 1] === N2)
+  // A 503 is not waited for: straight to the next node, as before.
+  c = mk((u) => (u === N1 ? no(503) : ok('0x3')))
+  check('a 503 is not waited for: the next node at once', (await c.ask('eth_call', [])) === '0x3' && c.slept.length === 0 && JSON.stringify(c.asked) === JSON.stringify([N1, N2]))
+  // A 403: that node is not a log node; it is not asked again this run.
+  c = mk((u) => (u === N2 ? no(403) : u === N1 ? no(503) : ok('0x4')))
+  await c.ask('eth_getLogs', []); await c.ask('eth_getLogs', [])
+  check('a node that says 403 is skipped for the rest of the run', c.asked.filter((u) => u === N2).length === 1 && c.asked.filter((u) => u === N3).length === 2)
+  // Every node fails, one with 403: the reason is the real failure, never the 403.
+  c = mk((u) => (u === N3 ? no(403) : u === N1 ? no(429) : no(502)))
+  let err = null
+  try { await c.ask('eth_getLogs', []) } catch (e) { err = e }
+  check('...when every node fails, the reason given is a real failure, not the 403 of a node that does not serve logs', err && /no node answered \(answered 502\)/.test(err.message) && !/403/.test(err.message), err && err.message)
+  // Only 403s: no node of the list serves the call, said as such.
+  c = mk(() => no(403))
+  err = null
+  try { await c.ask('eth_getLogs', []) } catch (e) { err = e }
+  check('...and when every node says 403, the error says no node serves it', err && /eth_getLogs: no node serves it \(answered 403\)/.test(err.message) && !/https?:/.test(err.message), err && err.message)
+  // The waits are paid from the run's budget: a 429 never runs a run past its calls.
+  c = mk(() => no(429))
+  c.budget.calls = 2
+  err = null
+  try { await c.ask('eth_getLogs', []) } catch (e) { err = e }
+  check('every retry after a 429 is a call of the budget: the run stops at its budget', err && err.constructor.name === 'BudgetOut' && c.budget.spent === 2, err && err.message)
+  // A whole run with the keyed node saying 429 and publicnode 403: the keyless dRPC endpoint reads it, the count whole.
+  const node = fakeNode({ head: 1450 + CONFIRMATIONS })
+  story(node)
+  const dir = tmpdir()
+  const seen = new Map()
+  const limited = async (url, init) => {
+    const u = String(url); seen.set(u, (seen.get(u) || 0) + 1)
+    const m = JSON.parse(init.body).method
+    if (m === 'eth_getLogs' && u === KEYED) return no(429)
+    if (m === 'eth_getLogs' && u === 'https://base-rpc.publicnode.com') return no(403)
+    return node.fetch(url, init)
+  }
+  const r = await run({ fetch: limited }, dir, { env: { STP_LOGS_RPC_BASE: KEYED } })
+  check('a run with the keyed node saying 429 and publicnode 403: the logs come from the keyless dRPC endpoint, nothing lost, no error', !r.s.error && seen.get(KEYED) === RATE_LIMIT_WAITS_MS.length + 1 && seen.get(BASE_LOGS_DRPC) > 0 && publicFile({ chain: 'base', state: r.state, list }).items[FAKE].buys === 2, JSON.stringify(r.s))
   fs.rmSync(dir, { recursive: true, force: true })
 }
 

@@ -55,6 +55,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { isEntryPoint } from '../lib/invoked-directly.mjs'
+import { logsRangeOf, sameOperator, redactUrls } from './rpc-operators.mjs'
 
 const word = (hex, i) => hex.slice(2 + i * 64, 2 + (i + 1) * 64)
 const str = (hex, offsetBytes) => {
@@ -72,12 +73,16 @@ export const MIRRORS = Object.freeze({
     factory: '0x4ba3e29e254f25e94e61c4c9d67b37027331534d',
     topic0: '0x5c43a3074411409ce140dea2139563c088f43588c8ab6a2b8e2119a670576ce1',
     from_block: 48459816, // the first block with the factory's code (eth_getCode, 12.11)
-    rpc: 'https://base.gateway.tenderly.co', env: 'STP_LOGS_RPC_BASE', range: 1000, paceMs: 300, // keyless: rate limited after ~200 calls at 100 ms (12.11)
+    // The logs node: the host's own (STP_LOGS_RPC_BASE, the owner's keyed node in /etc/pos/rpc.env), else dRPC's keyless
+    // endpoint. The keyless Tenderly gateway is gone (owner, 09.12: it answered 429 under load). `range` is the safe
+    // default of a keyless node; STP_LOGS_RANGE_BASE widens it for a paid one (rpc-operators.mjs logsRangeOf).
+    rpc: 'https://base.drpc.org', env: 'STP_LOGS_RPC_BASE', range: 1000, paceMs: 300,
     // An address waiting for its creation is found by its first block with code (historical eth_getCode answers on
     // Base, checked 25.11), then the factory's log in that one block, filtered by the token as topic1.
     lookup: 'code_bisect', tokenTopic: true,
-    // A second source for each creation, run by another operator than the logs gateway (docs/list-locks-tz.md v3, 3).
-    second: 'https://mainnet.base.org', secondEnv: 'STP_VERIFY_RPC_BASE',
+    // A second source for each creation, run by another operator than the logs node (docs/list-locks-tz.md v3, 3):
+    // publicnode, which answers receipts and calls at a block hash (checked 09.12). Never the logs node's own operator.
+    second: 'https://base-rpc.publicnode.com', secondEnv: 'STP_VERIFY_RPC_BASE',
     decode: (d, topics) => ({ address: addr(topics[1]), name: str(d, parseInt(word(d, 0), 16)), symbol: str(d, parseInt(word(d, 1), 16)), decimals: parseInt(word(d, 4), 16) }),
   },
   robinhood: {
@@ -173,6 +178,7 @@ export async function updateMirror ({ chain, dir, fetchImpl = globalThis.fetch, 
   const cfg = MIRRORS[chain]
   if (!cfg) return { ok: false, error: 'no mirror for this chain', calls: 0, added: 0, rejected: 0, scanned_to: null, target: null, tokens: 0, caught_up: false, rebuilt: false }
   const url = env[cfg.env] || cfg.rpc
+  const range = logsRangeOf(chain, cfg.range, env)
   const file = path.join(dir, 'mirror.json')
   let m = readMirror(dir, chain, clock())
   let rebuilt = false
@@ -206,7 +212,7 @@ export async function updateMirror ({ chain, dir, fetchImpl = globalThis.fetch, 
     const next = () => (m.scanned_to === null ? cfg.from_block : m.scanned_to + 1)
     while (next() <= target && clock() - start < budgetMs) {
       if (calls && pace > 0) await sleep(pace)
-      const from = next(), to = Math.min(target, from + cfg.range - 1)
+      const from = next(), to = Math.min(target, from + range - 1)
       const logs = await rpc('eth_getLogs', [{ address: cfg.factory, topics: [cfg.topic0], fromBlock: '0x' + from.toString(16), toBlock: '0x' + to.toString(16) }])
       calls++
       if (!Array.isArray(logs)) throw new Error('rpc eth_getLogs: not a list')
@@ -222,13 +228,13 @@ export async function updateMirror ({ chain, dir, fetchImpl = globalThis.fetch, 
       m.last_error = null
     }
   } catch (e) {
-    const msg = String(e && e.message || e).slice(0, 200)
+    const msg = redactUrls(String(e && e.message || e)).slice(0, 200)
     // A rate limit during a backfill is a pause, not a failure: the progress is kept and the next run goes on from it.
     if (/rate limit|too many|429/i.test(msg)) throttled = true; else error = msg
     m.last_error = msg
   }
   m.updated_at = new Date(clock()).toISOString()
-  try { const tmp = file + '.tmp-' + process.pid; fs.writeFileSync(tmp, JSON.stringify(m)); fs.renameSync(tmp, file) } catch (e) { error = error || String(e && e.message || e).slice(0, 200) }
+  try { const tmp = file + '.tmp-' + process.pid; fs.writeFileSync(tmp, JSON.stringify(m)); fs.renameSync(tmp, file) } catch (e) { error = error || redactUrls(String(e && e.message || e)).slice(0, 200) }
   return { ok: !error, error, throttled, calls, added, rejected, scanned_to: m.scanned_to, target, tokens: m.tokens.length, caught_up: caughtUp(m), rebuilt }
 }
 
@@ -250,6 +256,7 @@ export async function lookupAwaiting ({ chain, dir, listAddresses, fetchImpl = g
   const m = cfg ? readMirror(dir, chain, clock()) : null
   if (!m || !caughtUp(m)) return { ok: false, error: 'no mirror caught up to look in', waiting: 0, looked: [], found: 0 }
   const rpc = rpcCaller(env[cfg.env] || cfg.rpc, fetchImpl)
+  const range = logsRangeOf(chain, cfg.range, env)
   const now = clock(), start = now, target = m.last_ok.target_block
   // A revoked token on the list waits like any other: a valid creation log found for it restores it (addCreation).
   const known = new Set(m.tokens.map((t) => t.address))
@@ -268,8 +275,8 @@ export async function lookupAwaiting ({ chain, dir, listAddresses, fetchImpl = g
   const over = () => clock() - start >= budgetMs
   try {
     if (due.length && cfg.lookup === 'rescan') {
-      for (let from = cfg.from_block; from <= target && clock() - start < budgetMs; from += cfg.range) {
-        const to = Math.min(target, from + cfg.range - 1)
+      for (let from = cfg.from_block; from <= target && clock() - start < budgetMs; from += range) {
+        const to = Math.min(target, from + range - 1)
         const logs = await call('eth_getLogs', [{ address: cfg.factory, topics: [cfg.topic0], fromBlock: '0x' + from.toString(16), toBlock: '0x' + to.toString(16) }])
         if (!Array.isArray(logs)) throw new Error('rpc eth_getLogs: not a list')
         for (const l of logs) { const t = tokenOf(chain, l, { from, to }); if (t && due.includes(t.address)) add(t) }
@@ -294,11 +301,11 @@ export async function lookupAwaiting ({ chain, dir, listAddresses, fetchImpl = g
         looked.push({ address: a, result })
       }
     }
-  } catch (e) { error = String(e && e.message || e).slice(0, 200) }
+  } catch (e) { error = redactUrls(String(e && e.message || e)).slice(0, 200) }
   const at = new Date(clock()).toISOString()
   for (const l of looked) if (waiting[l.address]) Object.assign(waiting[l.address], { looked_at: at, result: l.result })
   const file = path.join(dir, 'mirror.json')
-  try { const tmp = file + '.tmp-' + process.pid; fs.writeFileSync(tmp, JSON.stringify(m)); fs.renameSync(tmp, file) } catch (e) { error = error || String(e && e.message || e).slice(0, 200) }
+  try { const tmp = file + '.tmp-' + process.pid; fs.writeFileSync(tmp, JSON.stringify(m)); fs.renameSync(tmp, file) } catch (e) { error = error || redactUrls(String(e && e.message || e)).slice(0, 200) }
   return { ok: !error, error, waiting: Object.keys(waiting).length, looked, found }
 }
 
@@ -311,6 +318,7 @@ export async function reconcileMirror ({ chain, dir, fetchImpl = globalThis.fetc
   const m = cfg ? readMirror(dir, chain, clock()) : null
   if (!m || !caughtUp(m)) return { ok: false, error: 'no mirror caught up to reconcile', calls: 0, added: 0, at: null }
   const rpc = rpcCaller(env[cfg.env] || cfg.rpc, fetchImpl)
+  const range = logsRangeOf(chain, cfg.range, env)
   const start = clock(), target = m.last_ok.target_block
   const r = m.reconcile && typeof m.reconcile === 'object' ? m.reconcile : { at: null, finished_at: null }
   if (r.at == null) {
@@ -321,7 +329,7 @@ export async function reconcileMirror ({ chain, dir, fetchImpl = globalThis.fetc
   let calls = 0, added = 0, error = null
   try {
     while (r.at <= target && calls < maxCalls && clock() - start < budgetMs) {
-      const from = r.at, to = Math.min(target, from + cfg.range - 1)
+      const from = r.at, to = Math.min(target, from + range - 1)
       const logs = await rpc('eth_getLogs', [{ address: cfg.factory, topics: [cfg.topic0], fromBlock: '0x' + from.toString(16), toBlock: '0x' + to.toString(16) }])
       calls++
       if (!Array.isArray(logs)) throw new Error('rpc eth_getLogs: not a list')
@@ -329,15 +337,22 @@ export async function reconcileMirror ({ chain, dir, fetchImpl = globalThis.fetc
       r.at = to + 1
     }
     if (r.at > target) { r.at = null; r.finished_at = new Date(clock()).toISOString() }
-  } catch (e) { error = String(e && e.message || e).slice(0, 200) }
+  } catch (e) { error = redactUrls(String(e && e.message || e)).slice(0, 200) }
   m.reconcile = r
   const file = path.join(dir, 'mirror.json')
-  try { const tmp = file + '.tmp-' + process.pid; fs.writeFileSync(tmp, JSON.stringify(m)); fs.renameSync(tmp, file) } catch (e) { error = error || String(e && e.message || e).slice(0, 200) }
+  try { const tmp = file + '.tmp-' + process.pid; fs.writeFileSync(tmp, JSON.stringify(m)); fs.renameSync(tmp, file) } catch (e) { error = error || redactUrls(String(e && e.message || e)).slice(0, 200) }
   return { ok: !error, error, calls, added, at: r.at }
 }
 
-/** The second RPC for a chain: the host's own (env), else the built-in public one, else none. */
-export const secondRpcOf = (chain, env = process.env) => { const cfg = MIRRORS[chain]; return (cfg && (env[cfg.secondEnv] || cfg.second)) || null }
+/**
+ * The second RPC for a chain: the host's own (env), else the built-in public one, else none. A second run by the logs
+ * node's own operator (a keyed node and its public endpoint) is no second source: none.
+ */
+export const secondRpcOf = (chain, env = process.env) => {
+  const cfg = MIRRORS[chain]
+  const second = (cfg && (env[cfg.secondEnv] || cfg.second)) || null
+  return second && !sameOperator(second, env[cfg.env] || cfg.rpc) ? second : null
+}
 
 /**
  * Ask the second RPC about every creation it has not confirmed yet, by its receipt; at most maxPerRun a run, within
@@ -366,14 +381,14 @@ export async function confirmSecond ({ chain, dir, fetchImpl = globalThis.fetch,
         const proof = await provenAbsent(chain, t, rpc)
         if (!proof) continue
         if (!proof.absent) { t.second_at = new Date(clock()).toISOString(); confirmed++ } else t.revoke = 'the second RPC does not hold it: ' + proof.why
-      } catch (e) { error = String(e && e.message || e).slice(0, 200); break }
+      } catch (e) { error = redactUrls(String(e && e.message || e)).slice(0, 200); break }
     }
     const at = new Date(clock()).toISOString()
     for (const t of m.tokens.filter((x) => x.revoke)) { const { revoke, ...rest } = t; revoked.push({ address: t.address, why: revoke }); (m.revoked ||= []).push({ ...rest, revoked_at: at, why: revoke }) }
     m.tokens = m.tokens.filter((t) => !t.revoke)
   }
   const file = path.join(dir, 'mirror.json')
-  try { const tmp = file + '.tmp-' + process.pid; fs.writeFileSync(tmp, JSON.stringify(m)); fs.renameSync(tmp, file) } catch (e) { error = error || String(e && e.message || e).slice(0, 200) }
+  try { const tmp = file + '.tmp-' + process.pid; fs.writeFileSync(tmp, JSON.stringify(m)); fs.renameSync(tmp, file) } catch (e) { error = error || redactUrls(String(e && e.message || e)).slice(0, 200) }
   return { ok: !error, error, sources: m.sources, confirmed, revoked, pending: url ? m.tokens.filter((t) => !t.second_at).length : 0 }
 }
 
@@ -446,13 +461,13 @@ export async function revalidateMirror ({ chain, dir, fetchImpl = globalThis.fet
       checked++
       if (!proof.absent) { t.checked_at = new Date(clock()).toISOString(); continue }
       t.revoke = proof.why
-    } catch (e) { error = String(e && e.message || e).slice(0, 200); break }
+    } catch (e) { error = redactUrls(String(e && e.message || e)).slice(0, 200); break }
   }
   const at = new Date(clock()).toISOString()
   for (const t of m.tokens.filter((x) => x.revoke)) { const { revoke, ...rest } = t; revoked.push({ address: t.address, why: revoke }); (m.revoked ||= []).push({ ...rest, revoked_at: at, why: revoke }) }
   m.tokens = m.tokens.filter((t) => !t.revoke)
   const file = path.join(dir, 'mirror.json')
-  try { const tmp = file + '.tmp-' + process.pid; fs.writeFileSync(tmp, JSON.stringify(m)); fs.renameSync(tmp, file) } catch (e) { error = error || String(e && e.message || e).slice(0, 200) }
+  try { const tmp = file + '.tmp-' + process.pid; fs.writeFileSync(tmp, JSON.stringify(m)); fs.renameSync(tmp, file) } catch (e) { error = error || redactUrls(String(e && e.message || e)).slice(0, 200) }
   return { ok: !error, error, checked, revoked, due: due.length }
 }
 
@@ -499,7 +514,7 @@ if (isEntryPoint(import.meta.url)) {
       const rc = await reconcileMirror({ chain, dir, budgetMs: Number(arg('reconcile-s') || 30) * 1000 })
       res.reconcile = { calls: rc.calls, added: rc.added, at: rc.at, error: rc.error }
       comparison = recordComparison(dir, chain, listed, new Date().toISOString())
-    } catch (e) { res.error = res.error || 'issuer list: ' + String(e && e.message || e).slice(0, 120) }
+    } catch (e) { res.error = res.error || 'issuer list: ' + redactUrls(String(e && e.message || e)).slice(0, 120) }
   }
   console.log('[issuer-mirror] ' + JSON.stringify({ chain, ...res, comparison: comparison && { listed: comparison.listed, created: comparison.created, on_list_not_created: comparison.on_list_not_created.length, created_not_on_list: comparison.created_not_on_list.length } }))
   if (!res.ok) process.exitCode = 1

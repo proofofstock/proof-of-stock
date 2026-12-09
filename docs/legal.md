@@ -184,7 +184,7 @@ these services; each is named so that a reader can check what leaves our host:
   transfers of the look-alikes on the Impostor Report (to count who bought them), and to
   send our daily anchor (one transaction to our own address on each chain) and, when someone buys a paid pass, the
   settlement of the payment they signed;
-- **witnesses of the anchor**: independent nodes (publicnode, dRPC, Tenderly) that confirm our anchor transactions,
+- **witnesses of the anchor**: independent nodes (publicnode and dRPC on Base and Robinhood Chain) that confirm our anchor transactions,
   so the seal does not rest on the node we sent through;
 - **Bitcoin**: the OpenTimestamps calendars, to stamp the day's hash, and mempool.space and blockstream.info, to check
   the block a proof points to;

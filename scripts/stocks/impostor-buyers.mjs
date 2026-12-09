@@ -72,6 +72,7 @@ import { isEntryPoint } from '../lib/invoked-directly.mjs'
 import { dataRoot } from './data-roots.mjs'
 import { ONCHAIN, SEL, call, args, encodeAggregate3, decodeAggregate3Result, priceFromSqrt, MULTICALL3 } from './onchain-pools.mjs'
 import { MIRRORS } from './issuer-mirror.mjs'
+import { logsRangeOf } from './rpc-operators.mjs'
 import { V4_POOL_MANAGERS } from '../../apps/simulate/quote-kyberswap.mjs'
 import { buyDays } from '../../apps/stocks-impostor-buyers.mjs'
 import { CHAINS } from './stock-peg.mjs'
@@ -115,6 +116,10 @@ export const MULTICALL_CHUNK = 200
 export const RUN_BUDGET = Object.freeze({ calls: 300, ms: 3 * 60e3, bisects: 8 })
 export const BACKFILL_BUDGET = Object.freeze({ calls: 200_000, ms: 8 * 3600e3, bisects: Infinity })
 export const PACE_MS = 250
+/** A node's 429: the same node is asked again after each of these waits, then the next node (09.12). */
+export const RATE_LIMIT_WAITS_MS = Object.freeze([2_000, 5_000])
+/** dRPC's keyless endpoint: the issuer mirror's default logs node on Base (MIRRORS.base.rpc), after the host's own. */
+export const BASE_LOGS_DRPC = 'https://base.drpc.org'
 /** A look-alike's senders remembered as "not a pool", at most (past this they are asked again, which only costs calls). */
 export const NON_POOLS_MAX = 20_000
 /** Where the private state lives: outside the data root the site reads (see the header). */
@@ -149,7 +154,8 @@ const TOO_MANY = /exceeds limit|too many|query returned more than|response size|
 
 /**
  * Per chain: the widest log window a node gives with an address filter, and where a new look-alike starts.
- * Base: Tenderly's keyless gateway serves logs 1,000 blocks a call (issuer-mirror.mjs); the public node refuses logs,
+ * Base: a keyless node serves logs 1,000 blocks a call (issuer-mirror.mjs); STP_LOGS_RANGE_BASE widens it for the
+ * host's paid node (buysLogsRange). The public node refuses logs,
  * and keeps old state, so a contract's first block is found by eth_getCode. Robinhood: 10,000,000 blocks a call with an
  * address, and no old state, so a new look-alike is read from block 0.
  */
@@ -158,14 +164,21 @@ export const BUYS_CHAINS = Object.freeze({
   robinhood: { logsRange: 10_000_000, start: 'genesis' },
 })
 
-/** The nodes of a chain, in the order they are tried: for logs, and for every other call. A URL is never written down. */
+/** The log window of a chain: STP_LOGS_RANGE_<CHAIN> when the host sets one, else BUYS_CHAINS' (rpc-operators.mjs). */
+export const buysLogsRange = (chain, env = process.env) => logsRangeOf(chain, BUYS_CHAINS[chain]?.logsRange, env)
+
+/**
+ * The nodes of a chain, in the order they are tried: for logs, and for every other call. A URL is never written down.
+ * Base logs: the host's own nodes (the owner's keyed node, /etc/pos/rpc.env), then dRPC's keyless endpoint, then
+ * publicnode, which answers a heavy eth_getLogs with 403 and is the last resort. No Tenderly gateway (owner, 09.12).
+ */
 export function rpcUrls (chain, env = process.env) {
   const m = MIRRORS[chain], o = ONCHAIN[chain]
   if (!m || !o) return { logs: [], calls: [] }
   const uniq = (xs) => [...new Set(xs.filter(Boolean))]
   if (chain === 'base') {
     return {
-      logs: uniq([env.STP_LOGS_RPC_BASE, m.rpc, env.STP_RPC_BASE, 'https://base-rpc.publicnode.com']),
+      logs: uniq([env.STP_LOGS_RPC_BASE, env.STP_RPC_BASE, m.rpc, BASE_LOGS_DRPC, 'https://base-rpc.publicnode.com']),
       calls: uniq([env.STP_RPC_BASE || o.rpc, 'https://base-rpc.publicnode.com', m.rpc]),
     }
   }
@@ -177,7 +190,7 @@ export function rpcUrls (chain, env = process.env) {
 
 // ---- RPC
 
-class RpcError extends Error { constructor (m, { tooMany = false } = {}) { super(m); this.tooMany = tooMany } }
+class RpcError extends Error { constructor (m, { tooMany = false, status = null } = {}) { super(m); this.tooMany = tooMany; this.status = status } }
 /** A message with every URL in it replaced: a host's own node URL may carry a key, and Node's fetch errors quote it. */
 export const redact = (m) => String(m).replace(/[a-z][a-z0-9+.-]*:\/\/[^\s'"()<>]+/gi, '<node>')
 /** The run's budget is spent: stop between windows, nothing is wrong. */
@@ -186,31 +199,44 @@ export class BudgetOut extends Error {}
 /**
  * A client that asks each node in turn until one answers. `budget` ({ calls, spent }) is shared by every call of a run;
  * `force` lets a call past it (the rest of a window already fitted to the budget).
+ * ⚠ A 429 IS WAITED FOR; A 403 IS NOT A FAILURE (09.12). A node that says 429 is asked again after each of
+ *   RATE_LIMIT_WAITS_MS before the next node is. A node that says 403 does not serve this kind of call (publicnode and a
+ *   heavy eth_getLogs): it is not asked again by this client for the rest of the run, and its 403 is never the reason a
+ *   call failed while another node gave a real one.
  */
-export function rpcClient ({ fetchImpl, urls, budget, sleep, paceMs = PACE_MS }) {
+export function rpcClient ({ fetchImpl, urls, budget, sleep, paceMs = PACE_MS, waits = RATE_LIMIT_WAITS_MS }) {
+  const refused = new Set() // nodes that answered 403: not a node for these calls, this run
   async function one (url, method, params) {
     const r = await fetchImpl(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(TIMEOUT_MS) })
-    if (!r || !r.ok) throw new RpcError(`answered ${r ? r.status : 'nothing'}`, { tooMany: r && r.status === 413 })
+    if (!r || !r.ok) throw new RpcError(`answered ${r ? r.status : 'nothing'}`, { tooMany: r && r.status === 413, status: r ? r.status : null })
     const j = await r.json()
     if (j && j.error) { const m = String(j.error.message || 'rpc error').slice(0, 200); throw new RpcError(m, { tooMany: TOO_MANY.test(m) }) }
     return j ? j.result : undefined
   }
   return async function ask (method, params, { force = false } = {}) {
     if (!urls.length) throw new RpcError('no node for this chain')
-    let tooMany = false, last = null
+    let tooMany = false, last = null, forbidden = 0
     for (const url of urls) {
-      if (!force && budget.spent >= budget.calls) throw new BudgetOut('call budget spent')
-      budget.spent++
-      try {
-        const res = await one(url, method, params)
-        if (paceMs > 0) await sleep(paceMs)
-        return res
-      } catch (e) {
-        last = e
-        if (e && e.tooMany) tooMany = true
+      if (refused.has(url)) { forbidden++; continue }
+      for (let attempt = 0; ; attempt++) {
+        if (!force && budget.spent >= budget.calls) throw new BudgetOut('call budget spent')
+        budget.spent++
+        try {
+          const res = await one(url, method, params)
+          if (paceMs > 0) await sleep(paceMs)
+          return res
+        } catch (e) {
+          if (e && e.status === 403) { refused.add(url); forbidden++; break }
+          last = e
+          if (e && e.tooMany) tooMany = true
+          if (e && e.status === 429 && attempt < waits.length) { await sleep(waits[attempt]); continue }
+          break
+        }
       }
     }
-    // The message names the method, never a node: a host's own URL may carry a key.
+    // The message names the method, never a node: a host's own URL may carry a key. A 403 is named only when every node
+    // said it: then no node of the list serves this call.
+    if (!last) throw new RpcError(`${method}: no node serves it (${forbidden ? 'answered 403' : 'none asked'})`, { tooMany })
     throw new RpcError(`${method}: no node answered (${redact(String(last && last.message || last)).slice(0, 120)})`, { tooMany })
   }
 }
@@ -490,7 +516,7 @@ export async function runBuyers ({ chain, dir, list, listed = new Set(), state, 
       sum.bisected++
     }
     save()
-    let span = C.logsRange
+    let span = buysLogsRange(chain, env)
     for (;;) {
       if (now() > deadline) { sum.stopped = 'time'; break }
       const open = items.filter((i) => { const t = state.tokens[i.address]; return t.start != null && t.cursor < target })

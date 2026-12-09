@@ -58,6 +58,10 @@ Environment=STP_PARTNER_KEYS_DIR=/var/lib/stp-partner-keys
 Environment=STP_TG_USAGE_SUMMARY=/var/lib/stp-tg-bot-stats/usage-summary.json
 StateDirectory=stp-analytics stp-agent-test stp-b20 stp-signals
 StateDirectoryMode=0700
+# The owner's RPC nodes (09.12): STP_RPC_<CHAIN>, STP_LOGS_RPC_<CHAIN>, STP_LOGS_RANGE_<CHAIN>, keyed URLs written by the
+# owner into a root-only file. systemd reads it before the sandbox hides /etc/pos; without it, the keyless nodes.
+# A URL is never logged or shown: only its operator's name (scripts/stocks/rpc-operators.mjs).
+EnvironmentFile=-/etc/pos/rpc.env
 ExecStart=/usr/bin/node apps/stocks-web.mjs
 Restart=on-failure
 RestartSec=5s

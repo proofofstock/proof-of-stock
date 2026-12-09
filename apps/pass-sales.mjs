@@ -37,7 +37,8 @@ export function rpcCaller ({ url, fetchImpl = fetch, timeoutMs = 20_000 }) {
   return async (method, params = []) => {
     const r = await fetchImpl(url, { method: 'POST', headers: { 'content-type': 'application/json' }, redirect: 'error',
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(timeoutMs) })
-    if (!r.ok) throw new Error(`${method}: the node answered ${r.status}`)
+    // The status rides on the error, so a caller tells a rate limit by its number, not by its text (audit, 09.12).
+    if (!r.ok) throw Object.assign(new Error(`${method}: the node answered ${r.status}`), { status: r.status })
     const text = await r.text()
     if (text.length > MAX_BYTES) throw new Error(`${method}: the node answered ${text.length} bytes`)
     const j = JSON.parse(text)

@@ -162,8 +162,9 @@ console.log('the units that write our data')
   // The partner key of the live checks of simulate_buy (scripts/stocks/simulate-probe.mjs, live-invariants.mjs) is read
   // from its own owner file, beside the bot token, by the two units that ask the site and by no other.
   const PROBE = '-/etc/pos/probe.env'
+  const RPC_ENV = '-/etc/pos/rpc.env'
   for (const name of ['stp-health.service', 'stp-alert@.service', 'stp-invariants.service']) {
-    check(`${name}: the chat from /etc/pos/alert.env, the old /etc/stp file only until it exists`, values(units[name], 'EnvironmentFile').filter((f) => f !== PROBE).join() === '-/etc/stp/alert.env,-/etc/pos/alert.env')
+    check(`${name}: the chat from /etc/pos/alert.env, the old /etc/stp file only until it exists`, values(units[name], 'EnvironmentFile').filter((f) => f !== PROBE && f !== RPC_ENV).join() === '-/etc/stp/alert.env,-/etc/pos/alert.env')
     // 09.12: a unit naming an absent credential file does not start, and on the host's systemd 255 an empty SetCredential=
     // does not save it. An alert unit that cannot start is silence, so the repository's alert units name no credential
     // of any kind: the token comes as one only through the host-only drop-in, written after the file (deployment/ALERTS.md).
@@ -190,6 +191,12 @@ console.log('the units that write our data')
     check('...and from the environment only while the credential is empty or absent (no drop-in)', alertToken({ CREDENTIALS_DIRECTORY: empty, STP_ALERT_TELEGRAM_TOKEN: 'FROM-ENV' }) === 'FROM-ENV' && alertToken({ STP_ALERT_TELEGRAM_TOKEN: 'FROM-ENV' }) === 'FROM-ENV' && alertToken({}) === '')
     fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(empty, { recursive: true, force: true })
   }
+  // The owner's keyed RPC nodes (09.12): /etc/pos/rpc.env, optional, read by systemd for exactly the units that ask a
+  // chain node. Not stp-anchor-mirror: a keyed node there would take its operator out of the anchor's witnesses.
+  const rpcd = Object.entries(units).filter(([, t]) => values(t, 'EnvironmentFile').includes(RPC_ENV)).map(([n]) => n).sort()
+  check('the RPC file reaches exactly the units that ask a chain node, optional (a leading -), never on a command line', rpcd.join() === 'stp-health.service,stp-impostors.service,stp-mirror.service,stp-peg.service,stp-web.service' && Object.values(units).every((t) => !/^EnvironmentFile=\/etc\/pos\/rpc\.env$/m.test(t) && !/(STP_RPC_|STP_LOGS_RPC_)[A-Z]+=https?:/.test(t.replace(/^#.*$/gm, ''))), rpcd.join())
+  check('...each unit given it still hides /etc/pos from its process: only systemd reads the file', rpcd.every((n) => values(units[n], 'InaccessiblePaths').join(' ').split(/\s+/).includes('-/etc/pos')))
+  check('...and the stp-anchor-mirror keeps it out', !values(units['stp-anchor-mirror.service'], 'EnvironmentFile').includes(RPC_ENV))
   const probed = Object.entries(units).filter(([, t]) => values(t, 'EnvironmentFile').includes(PROBE)).map(([n]) => n).sort()
   check('the probe key reaches only the two units that ask the site, by EnvironmentFile, never in a command line', probed.join() === 'stp-health.service,stp-invariants.service' && Object.values(units).every((t) => !/STP_PROBE_KEY=/.test(t.replace(/^#.*$/gm, ''))), probed.join())
   check('stp-invariants: runs the live check against the site itself, and tells what it finds', /^ExecStart=\/usr\/bin\/node scripts\/stocks\/live-invariants\.mjs --site http:\/\/127\.0\.0\.1:3005\/stocks --alert$/m.test(units['stp-invariants.service'] || '') && /^OnFailure=stp-alert@%n\.service$/m.test(units['stp-invariants.service'] || ''))

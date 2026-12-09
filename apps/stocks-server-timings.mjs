@@ -4,8 +4,8 @@
 //   - requests by route group (a fixed word for the path's first segment, never the rest of the path or the query, so
 //     no address and no search is ever kept): count, latency histogram, slowest, slow ones (over SLOW_MS), 5xx;
 //   - upstream calls (the chain nodes, the aggregators, the issuers' lists) by the host's registrable domain only (no
-//     subdomain, which can name a private endpoint, and no path, which can carry a key): count, latency, HTTP errors,
-//     timeouts, other errors. Read from Node's own fetch events (diagnostics_channel), so no caller changes;
+//     subdomain, which can name a private endpoint, and no path, which can carry a key): count, latency, HTTP errors
+//     (and of them, 429 apart from the other 4xx and from 5xx), timeouts, other errors. Read from Node's own fetch events (diagnostics_channel), so no caller changes;
 //   - the background refresh's jobs by name: runs, latency;
 //   - the server's own caches by name: hits and misses;
 //   - the process: event-loop lag (a 100 ms timer's lateness), CPU time, the largest RSS and heap, and, where the
@@ -75,6 +75,15 @@ export function upstreamLabel (origin) {
   if (host === 'localhost') return 'ip'
   const parts = host.split('.').filter(Boolean)
   return parts.length <= 2 ? parts.join('.') : parts.slice(-2).join('.')
+}
+
+/** The class an HTTP error status is counted in: http_429, http_4xx (any other 4xx), http_5xx; null for anything else. */
+export function statusClass (status) {
+  const n = Number(status)
+  if (n === 429) return 'http_429'
+  if (n >= 400 && n < 500) return 'http_4xx'
+  if (n >= 500 && n < 600) return 'http_5xx'
+  return null
 }
 
 const isTable = (v) => v != null && typeof v === 'object' && !Array.isArray(v)
@@ -151,10 +160,13 @@ export function createServerTimings ({ dir = null, now = () => Date.now(), log =
     if (ms >= SLOW_MS) r.slow++
     if (status >= 500) r.s5xx++
   }
-  function upstream (label, ms, outcome = 'ok') {
-    const u = slot(today().upstream, label, () => ({ n: 0, hist: {}, max: 0, http_error: 0, timeout: 0, error: 0 }))
+  // An HTTP error is also counted by its class: 429 (the node's rate limit) apart from the other 4xx and from 5xx, so a
+  // node that throttles us is told from one that refuses or breaks (09.12). The status number is the only thing kept.
+  function upstream (label, ms, outcome = 'ok', status = null) {
+    const u = slot(today().upstream, label, () => ({ n: 0, hist: {}, max: 0, http_error: 0, http_429: 0, http_4xx: 0, http_5xx: 0, timeout: 0, error: 0 }))
     u.n++; add(u.hist, ms); if (ms > u.max) u.max = Math.round(ms * 10) / 10
     if (outcome !== 'ok') u[outcome] = (u[outcome] || 0) + 1
+    if (outcome === 'http_error') { const c = statusClass(status); if (c) u[c] = (u[c] || 0) + 1 }
   }
   function job (name, ms) {
     const j = slot(today().jobs, name, () => ({ n: 0, hist: {}, max: 0 }))
@@ -198,7 +210,7 @@ export function createServerTimings ({ dir = null, now = () => Date.now(), log =
   // A delivery to a partner's webhook (apps/signals-webhooks.mjs, signed) is counted as "webhook", never by its host:
   // a partner's address is theirs. Those go out through node:https today, which this channel does not see at all.
   const onCreate = ({ request: r }) => { pending.set(r, mono()); if (WEBHOOK_HEADER.test(String(r.headers || ''))) webhooks.add(r) }
-  const onHeaders = ({ request: r, response }) => { const t0 = pending.get(r); if (t0 == null) return; pending.delete(r); upstream(webhooks.has(r) ? 'webhook' : upstreamLabel(r.origin), mono() - t0, response && response.statusCode >= 400 ? 'http_error' : 'ok') }
+  const onHeaders = ({ request: r, response }) => { const t0 = pending.get(r); if (t0 == null) return; pending.delete(r); upstream(webhooks.has(r) ? 'webhook' : upstreamLabel(r.origin), mono() - t0, response && response.statusCode >= 400 ? 'http_error' : 'ok', response && response.statusCode) }
   const onError = ({ request: r, error }) => { const t0 = pending.get(r); if (t0 == null) return; pending.delete(r); upstream(webhooks.has(r) ? 'webhook' : upstreamLabel(r.origin), mono() - t0, error && (error.name === 'AbortError' || error.name === 'TimeoutError' || /timeout/i.test(String(error.code || ''))) ? 'timeout' : 'error') }
 
   return {
@@ -256,8 +268,10 @@ export function serverPanel (days, { now = Date.now(), uptimeS = null } = {}) {
   const byN = (o) => Object.entries(o || {}).sort((a, b) => b[1].n - a[1].n)
   const routes = table(['route group', 'requests', 'p50', 'p95', 'p99', 'max', `≥${SLOW_MS / 1000} s`, '5xx'],
     byN(t.requests).map(([k, r]) => [k, r.n, ms(q(r.hist, 0.5, r.max)), ms(q(r.hist, 0.95, r.max)), ms(q(r.hist, 0.99, r.max)), ms(r.max), r.slow, r.s5xx]))
-  const ups = table(['upstream', 'calls', 'p50', 'p95', 'max', 'HTTP errors', 'timeouts', 'errors'],
-    byN(t.upstream).map(([k, u]) => [k, u.n, ms(q(u.hist, 0.5, u.max)), ms(q(u.hist, 0.95, u.max)), ms(u.max), u.http_error || 0, u.timeout || 0, u.error || 0]))
+  // HTTP errors by class: 429 (rate limited), any other 4xx, 5xx. A day file written before the classes were kept has
+  // only the total, so the classes can sum to less than it.
+  const ups = table(['upstream', 'calls', 'p50', 'p95', 'max', 'HTTP errors', '429', 'other 4xx', '5xx', 'timeouts', 'errors'],
+    byN(t.upstream).map(([k, u]) => [k, u.n, ms(q(u.hist, 0.5, u.max)), ms(q(u.hist, 0.95, u.max)), ms(u.max), u.http_error || 0, u.http_429 || 0, u.http_4xx || 0, u.http_5xx || 0, u.timeout || 0, u.error || 0]))
   const jobs = table(['background job', 'runs', 'p50', 'max'], byN(t.jobs).map(([k, j]) => [k, j.n, ms(q(j.hist, 0.5, j.max)), ms(j.max)]))
   const caches = table(['cache', 'hits', 'misses', 'hit rate'], Object.entries(t.caches || {}).sort((a, b) => (b[1].hit + b[1].miss) - (a[1].hit + a[1].miss)).map(([k, c]) => [k, c.hit, c.miss, pct(c.hit, c.hit + c.miss)]))
   const p = t.process || {}

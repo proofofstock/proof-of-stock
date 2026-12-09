@@ -25,6 +25,9 @@ Environment=STP_ANCHOR_DIR=/var/lib/stp-anchors
 # the right answer: a mirror that silently stops is worse than an alert.
 LoadCredential=anchor-key:/etc/pos/anchor.key
 # A keyed RPC provider may replace either public URL; the file never holds a key of ours.
+# Deliberately NOT /etc/pos/rpc.env (09.12): the owner's keyed nodes there are dRPC's, and a keyed dRPC node as the node
+# we send through makes dRPC that transaction's own word, so dRPC is no witness of it (scripts/stocks/rpc-operators.mjs).
+# Robinhood would be left with one witness, publicnode, short of the two needed: no anchor could ever be confirmed.
 EnvironmentFile=-/etc/pos/anchor.env
 ExecStart=/usr/bin/node scripts/stocks/anchor-mirror.mjs
 Nice=10

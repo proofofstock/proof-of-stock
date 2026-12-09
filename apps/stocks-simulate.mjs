@@ -38,7 +38,7 @@ import { KYBER_ROUTER, swapLink } from '../packages/proofofstock-guard/examples/
 import { aerodromeQuote, encodeExactInputSingle, decodeAmountOut, SLIPSTREAM } from './simulate/quote-aerodrome.mjs'
 import { kyberQuote, kyberBuild, decodeKyberReturn, BUSY_MARK } from './simulate/quote-kyberswap.mjs'
 import { simulateSwap, rpcCall, STABLES, MIN_OUT_SLIPSTREAM, MIN_OUT_KYBER } from './simulate/sim-evm.mjs'
-import { walletPolicy, rolesAt, rpcPairOf as b20Pair } from './b20-reader.mjs'
+import { walletPolicy, rolesAt, rpcPairOf as b20Pair, thirdRpcOf as b20Third } from './b20-reader.mjs'
 import { venueChecked, UNISWAP_V4_POOL_MANAGER, STALE_S } from '../evm/core/stocks/b20.mjs'
 import { tokenPause, midAtQuote } from './simulate/pool-mid.mjs'
 import { sequencerOf } from '../evm/core/stocks/chainlink.mjs'
@@ -250,6 +250,8 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
     const notAllowed = (source) => ({ result: 'unknown', reason: 'venue_not_allowed_by_issuer', source, quotedAt: null })
     const unchecked = (source) => ({ result: 'unknown', reason: 'venue_unchecked', source, quotedAt: null })
     const b20Urls = b20Pair(env)
+    // The third RPC stands in for a pair RPC that gives no answer or rests after a 429 (rolesAt); it never outvotes.
+    const b20Stand = b20Third(env)
     // With the B20 reader on (Base), every actor that moves the stock token is checked. When the current reading covers
     // every actor of the line, it decides; when it misses one, ALL of them are read again at one head on both RPCs
     // (rolesAt), so a cached answer and a fresh one are never mixed. A line whose actors could not be read, or on which
@@ -260,7 +262,7 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
       if (!actors) return unchecked(source)
       const cached = actors.map((a) => venueIs(a.address, a.scopes))
       if (cached.every((v) => v === true || v === false)) return cached.includes(false) ? notAllowed(source) : line
-      const r = await inTime(rolesAt({ fetchImpl: f, urls: b20Urls, token: address, accounts: actors, now }), null)
+      const r = await inTime(rolesAt({ fetchImpl: f, urls: b20Urls, third: b20Stand, token: address, accounts: actors, now }), null)
       if (!r) return unchecked(source)
       const vs = actors.flatMap((a) => a.scopes.map((sc) => r.roles[String(a.address).toLowerCase()]?.[sc] ?? null))
       return vs.includes(false) ? notAllowed(source) : vs.includes(null) ? unchecked(source) : line
@@ -288,7 +290,7 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
     // the quotes, on their own (the current bindings first), whatever the public reading says. Never cached and never
     // kept: the wallet is used for this one answer.
     const policyOfWallet = input.wallet && tr
-      ? inTime(walletPolicy({ fetchImpl: f, urls: b20Urls, token: address, wallet: input.wallet, now }), null)
+      ? inTime(walletPolicy({ fetchImpl: f, urls: b20Urls, third: b20Stand, token: address, wallet: input.wallet, now }), null)
       : Promise.resolve(null)
     let walletRule = null, issuerPolicy = null
     const readWalletRule = async () => {

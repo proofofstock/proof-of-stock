@@ -18,7 +18,7 @@ import { KYBER_ROUTER } from '../packages/proofofstock-guard/examples/agent-buy.
 import { V4_POOL_MANAGERS, WRAPPED_NATIVE, FERMI_SETTLEMENT, v4PoolId, poolEvidence, routeProblem } from './simulate/quote-kyberswap.mjs'
 import { createB20Chain } from './simulate/fake-b20.mjs'
 import { sequencerOf } from '../evm/core/stocks/chainlink.mjs'
-import { createB20Reader } from './b20-reader.mjs'
+import { createB20Reader, rpcPairOf as b20PairOf, rateLimits as b20Limits } from './b20-reader.mjs'
 import { assemble as checkAssemble, parseInput as checkParse } from '../evm/core/stocks/check-before-buy.mjs'
 import { ONCHAIN, PIN_BEHIND } from '../scripts/stocks/onchain-pools.mjs'
 import { PAUSED_SELECTOR, MAX_QUOTE_LAG_BLOCKS } from './simulate/pool-mid.mjs'
@@ -863,6 +863,24 @@ console.log('the issuer\'s B20 rules (docs/b20-transfers-tz.md §4)')
   nu.wd.rpcDown = canonicalDown
   const nur = await run(nu.wd, {}, { data: nu.data })
   check('...and one that could not be read there: venue_unchecked, never a price',aeroLine(nur.body).result === 'unknown' && aeroLine(nur.body).reason === 'venue_unchecked', aeroLine(nur.body).reason)
+  // 09.12: the first RPC of the B20 pair (the keyless gateway) answers 429. The third RPC stands in for it, so the venue
+  // is still checked on two nodes; without a third, the line is venue_unchecked as before. Never a price unchecked.
+  const rlw = await b20World({ policies: { ...zero, sender: '4' }, kinds: { 4: { type: 'block', members: [] } }, o: { pools: { 1: POOL2, 10: POOL3, 50: POOL2 } } })
+  const gw = new URL(b20PairOf({})[0]).host
+  const rlInner = rlw.wd.fetchImpl
+  let gwAsked = 0
+  rlw.wd.fetchImpl = async (url, init) => { if (new URL(String(url)).host === gw) { gwAsked++; return { ok: false, status: 429, json: async () => ({}) } } return rlInner(url, init) }
+  b20Limits.reset()
+  const noThird = await run(rlw.wd, {}, { data: rlw.data, sim: createSimulator({ data: rlw.data, fetchImpl: rlw.wd.fetchImpl, env: { ...ONE_NODE, STP_B20_THIRD_RPC_BASE: 'off' }, now, log: () => {} }) })
+  check('the gateway of the B20 pair says 429 and no third is set: the line is venue_unchecked, never a price', aeroLine(noThird.body).result === 'unknown' && aeroLine(noThird.body).reason === 'venue_unchecked' && gwAsked > 0, aeroLine(noThird.body).reason)
+  b20Limits.reset()
+  const asked0 = gwAsked
+  const stood = await run(rlw.wd, {}, { data: rlw.data })
+  check('...with the third (built in): it stands in for the gateway, and the venue is checked and quoted', aeroLine(stood.body).result === 'ok' && gwAsked > asked0, JSON.stringify(aeroLine(stood.body)))
+  const asked1 = gwAsked
+  const again = await run(rlw.wd, {}, { data: rlw.data })
+  check('...and while the gateway rests, the next answer does not ask it at all', aeroLine(again.body).result === 'ok' && gwAsked === asked1, `${asked1} ${gwAsked}`)
+  b20Limits.reset()
   // KyberSwap the primary on Base (a drained Aerodrome pool): its sell-back is held to the B20 rules too, as the
   // receiver of the token is the pool its reverse route takes it into.
   const KP = '0x' + '8e'.repeat(20)

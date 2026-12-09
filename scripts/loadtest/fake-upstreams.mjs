@@ -67,7 +67,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const counts = {}
 const count = (k) => { counts[k] = (counts[k] || 0) + 1 }
 
-const RPC_HOSTS = { 'mainnet.base.org': 'base', 'base-rpc.publicnode.com': 'base', 'base.gateway.tenderly.co': 'base', 'rpc.mainnet.chain.robinhood.com': 'robinhood' }
+const RPC_HOSTS = { 'mainnet.base.org': 'base', 'base-rpc.publicnode.com': 'base', 'base.drpc.org': 'base', 'rpc.mainnet.chain.robinhood.com': 'robinhood' }
 
 async function answer (host, pathAndQuery, method, body) {
   const url = 'https://' + host + pathAndQuery

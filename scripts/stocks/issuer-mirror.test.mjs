@@ -272,7 +272,10 @@ console.log('a second RPC, where there is one')
   const baseM = { schema: 2, chain: 'base', issuer: 'coinbase', factory: MIRRORS.base.factory, topic0: MIRRORS.base.topic0, from_block: MIRRORS.base.from_block, scanned_to: 48460000, last_ok: { at: '2026-11-25T11:59:00Z', started_at: '2026-11-25T11:58:00Z', target_block: 48460000, target_block_time: '2026-11-25T11:40:00Z' }, last_error: null }
   const dir = path.join(tmp, 'second'); fs.mkdirSync(dir)
   const write = (tokens) => fs.writeFileSync(path.join(dir, 'mirror.json'), JSON.stringify({ ...baseM, tokens }))
-  check('Base has a built-in second RPC run by another operator than the logs gateway; Robinhood has none unless the host sets one', secondRpcOf('base', {}) === 'https://mainnet.base.org' && new URL(secondRpcOf('base', {})).host !== new URL(MIRRORS.base.rpc).host && secondRpcOf('robinhood', {}) === null && secondRpcOf('robinhood', { STP_VERIFY_RPC_ROBINHOOD: 'https://x.example' }) === 'https://x.example')
+  check('Base has a built-in second RPC run by another operator than the logs node; Robinhood has none unless the host sets one', secondRpcOf('base', {}) === 'https://base-rpc.publicnode.com' && new URL(secondRpcOf('base', {})).host !== new URL(MIRRORS.base.rpc).host && secondRpcOf('robinhood', {}) === null && secondRpcOf('robinhood', { STP_VERIFY_RPC_ROBINHOOD: 'https://x.example' }) === 'https://x.example')
+  // Owner, 09.12: no keyless Tenderly gateway anywhere; a keyed node and its operator's public endpoint are one vote.
+  check('no built-in node is the Tenderly gateway: Base logs from the keyless dRPC endpoint unless the host sets its own', !/tenderly/.test(JSON.stringify(MIRRORS)) && new URL(MIRRORS.base.rpc).hostname === 'base.drpc.org')
+  check('a second RPC of the operator of the logs node is no second source: none', secondRpcOf('base', { STP_LOGS_RPC_BASE: 'https://lb.drpc.live/base/KEY', STP_VERIFY_RPC_BASE: 'https://base.drpc.org' }) === null && secondRpcOf('base', { STP_VERIFY_RPC_BASE: 'https://lb.drpc.org/x' }) === null && secondRpcOf('base', { STP_LOGS_RPC_BASE: 'https://lb.drpc.live/base/KEY' }) === 'https://base-rpc.publicnode.com')
   // The second RPC's chain: receipts by transaction, blocks by number, logs by block hash. tM's recorded block is
   // replaced there; tN's is intact.
   const second = ({ receipts = {}, blocks = {}, blockLogs = {} }) => async (url, init) => {
@@ -284,7 +287,7 @@ console.log('a second RPC, where there is one')
   write([tN, tM])
   let r = await confirmSecond({ chain: 'base', dir, clock: () => now, fetchImpl: second({ receipts: { [tN.tx]: rc(tN), [tM.tx]: rc(tM, { blockHash: H('ee') }) }, blocks: { [tM.block]: { hash: H('ee') } } }) })
   let m = readMirror(dir, 'base', now)
-  check('each creation is asked of the second RPC, and only of it', hosts.length >= 2 && hosts.every((h) => h === 'mainnet.base.org'))
+  check('each creation is asked of the second RPC, and only of it', hosts.length >= 2 && hosts.every((h) => h === new URL(secondRpcOf('base', {})).host))
   check('...one it holds is confirmed (second_at); one whose block it proves replaced is revoked, saying the second RPC does not hold it', r.ok && r.sources === 2 && r.confirmed === 1 && m.tokens.length === 1 && m.tokens[0].second_at === '2026-11-25T12:00:00.000Z' && /second RPC does not hold it: the recorded block is no longer/.test(m.revoked[0].why))
   hosts.length = 0
   r = await confirmSecond({ chain: 'base', dir, clock: () => now + 60e3, fetchImpl: second({}) })

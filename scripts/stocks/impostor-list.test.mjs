@@ -12,6 +12,7 @@ import { spawnSync } from 'node:child_process'
 import { buildImpostorList, writeAtomically, historyNotMigrated, DatasetMissing, INTERNAL_FILE, MAX_INTERNAL_CANDIDATES } from './impostor-list.mjs'
 import { geckoToPairs, mergePairs } from './gecko-pools.mjs'
 import { COINBASE_URL } from '../../evm/core/stocks/registries.mjs'
+import { RUN_BUDGET } from './impostor-buyers.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -142,6 +143,15 @@ console.log('the units')
   const timeoutMin = Number((/^TimeoutStartSec=(\d+)min$/m.exec(unit) || [])[1])
   check('the timer fires the service every hour, at minute 23', /^Unit=stp-impostors\.service$/m.test(timer) && /^OnCalendar=\*-\*-\* \*:23:00$/m.test(timer) && /^Persistent=true$/m.test(timer), timer)
   check('a run is ended before the next hour starts another', /^Type=oneshot$/m.test(unit) && timeoutMin > 0 && timeoutMin < 60, String(timeoutMin))
+  // 09.12: a slow Robinhood list ate the buyers' time and systemd killed the last step. Each step has its own budget.
+  const exec = (/^ExecStart=(.*)$/m.exec(unit) || [])[1] || ''
+  const steps = exec.replace(/^\/bin\/sh -c 'rc=0; /, '').replace(/ exit \$\$rc'$/, '').split(/;\s*/).filter(Boolean)
+  const budgetOf = (st) => { const m = /^\/usr\/bin\/timeout --kill-after=(\d+)s (\d+)m \/usr\/bin\/node /.exec(st); return m ? { kill: Number(m[1]), min: Number(m[2]) } : null }
+  const budgets = steps.map(budgetOf)
+  check('four steps (a list of each chain, then its buyers), every one under its own timeout, failing the unit and never the next step', steps.length === 4 && budgets.every(Boolean) && steps.every((st) => / \|\| rc=1$/.test(st)) && /impostor-list\.mjs --chain=base/.test(steps[0]) && /impostor-buyers\.mjs --chain=base/.test(steps[1]) && /impostor-list\.mjs --chain=robinhood/.test(steps[2]) && /impostor-buyers\.mjs --chain=robinhood/.test(steps[3]), JSON.stringify(steps))
+  const total = budgets.filter(Boolean).reduce((a, b) => a + b.min + Math.ceil(b.kill / 60), 0)
+  check('...the budgets, with their kill grace, sum to less than TimeoutStartSec: systemd never kills a step, a budget does', budgets.every(Boolean) && total < timeoutMin, `${total} ${timeoutMin}`)
+  check('...and a buyers step has time past its own run budget', budgets[1] && budgets[3] && budgets[1].min * 60e3 > RUN_BUDGET.ms && budgets[3].min * 60e3 > RUN_BUDGET.ms)
 }
 
 console.log('our data root and the token dataset (deployment/CUTOVER.md)')

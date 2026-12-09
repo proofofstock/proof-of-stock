@@ -11,7 +11,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { createB20Reader, rpcPairOf, rpcSetOf, thirdRpcOf, thirdRefused, THIRD_RPC, walletPolicy, rolesAt, VENUE_ROUTERS, decodeAggregate3Strict, eventId, LOCKOUT_CYCLES, CYCLE_DEADLINE_MS } from './b20-reader.mjs'
+import { createB20Reader, rpcPairOf, rpcSetOf, thirdRpcOf, thirdRefused, THIRD_RPC, walletPolicy, rolesAt, VENUE_ROUTERS, decodeAggregate3Strict, eventId, LOCKOUT_CYCLES, CYCLE_DEADLINE_MS, createRateLimits, createPacer, isRateLimited, CYCLE_PACE_MS, CYCLE_PACE_BURST, RATE_LIMIT_COOL_MS } from './b20-reader.mjs'
 import { createB20Chain, b20Node } from './simulate/fake-b20.mjs'
 import { transfersOf, ORDINARY_WALLET } from '../evm/core/stocks/b20.mjs'
 import { ORACLE_FEEDS, sequencerOf } from '../evm/core/stocks/chainlink.mjs'
@@ -49,11 +49,12 @@ const tokensOf = () => ({
   [T5]: { policies: { ...zero, receiver: '77' }, paused: false },
 })
 const kindsOf = () => ({ 9: { type: 'allow', members: venues }, 4: { type: 'block', members: [KYBER_ROUTER] }, 'unknown:77': true })
-function setup ({ dir = null, records = null, env: envOf = env } = {}) {
+// Each reader its own 429 memory (a 429 in one test never rests a node in the next) and, unless a test asks, no pace.
+function setup ({ dir = null, records = null, env: envOf = env, limits = createRateLimits(), paceMs = 0, paceBurst = 1 } = {}) {
   const chain = createB20Chain({ tokens: tokensOf(), kinds: kindsOf() })
   const node = b20Node(chain, { now })
   const logs = []
-  const reader = createB20Reader({ fetchImpl: node.fetchImpl, env: envOf, now, mono, log: (m) => logs.push(m), dir })
+  const reader = createB20Reader({ fetchImpl: node.fetchImpl, env: envOf, now, mono, log: (m) => logs.push(m), dir, limits, paceMs, paceBurst })
   const recs = records || [T1, T2, T3, T4, T5].map((address, i) => ({ address, symbol: 'S' + (i + 1) + 'c', paused: [] }))
   const cycle = async (step = 150) => { node.head += step; clock += step * 2000; monoT += step * 2000; await reader.refresh(recs, { poolsOf: () => [POOL] }) }
   return { chain, node, reader, logs, records: recs, cycle, events: () => reader.events(0, 10_000).events }
@@ -470,6 +471,125 @@ console.log('every feature\'s pause, and the oracles at the same block (owner, 0
   await s.cycle(10)
   check('...and past the staleness it is unknown, never up', sequencerOf(s.reader.oracles(), { now: clock, mono: monoT }).state === 'unknown')
   s.node.down.clear()
+}
+
+console.log('a node that says 429: it rests, the third stands in, and the cycle is paced (09.12)')
+{
+  // The 429 memory: by host, for RATE_LIMIT_COOL_MS, and only for a 429.
+  let t = 0
+  const lim = createRateLimits({ clock: () => t })
+  const e429 = Object.assign(new Error('rpc_http'), { code: 'rpc_http', detail: new URL(B).host + ':429' })
+  const e503 = Object.assign(new Error('rpc_http'), { code: 'rpc_http', detail: new URL(B).host + ':503' })
+  check('isRateLimited: a 429 is one, a 503 or a timeout is not', isRateLimited(e429) && !isRateLimited(e503) && !isRateLimited(new Error('x')) && !isRateLimited(null))
+  check('noteError notes a 429 only', !lim.noteError(e503) && !lim.cooling(B) && lim.noteError(e429) && lim.cooling(B) && lim.cooling(B + '/any/path') && !lim.cooling(A))
+  t = RATE_LIMIT_COOL_MS - 1
+  check('...the node rests for RATE_LIMIT_COOL_MS', lim.cooling(B))
+  t = RATE_LIMIT_COOL_MS
+  check('...and is asked again after it', !lim.cooling(B))
+
+  // The pace: one RPC's chunks start CYCLE_PACE_MS apart; another RPC is not held by it.
+  let pt = 0
+  const waits = []
+  const pace = createPacer(CYCLE_PACE_MS, { burst: 3, clock: () => pt, sleep: async (ms) => { waits.push(ms) } })
+  for (let i = 0; i < 5; i++) await pace(A)
+  await pace(B)
+  check('the pace: a burst at once, then CYCLE_PACE_MS apart on the same RPC; another RPC is not held by it', JSON.stringify(waits) === JSON.stringify([CYCLE_PACE_MS, 2 * CYCLE_PACE_MS]) && CYCLE_PACE_MS >= 100 && CYCLE_PACE_BURST <= 10, JSON.stringify(waits))
+  pt = 10 * CYCLE_PACE_MS
+  await pace(A); await pace(A)
+  check('...and the burst comes back once the node has had its rest', waits.length === 2)
+
+  // The cycle paced for real: its batch reads on one RPC never start closer than the pace.
+  const pc = setup({ paceMs: 60, paceBurst: 1 })
+  const starts = []
+  // The fake node's per-method hook sees each request as it arrives: its time is the start of a batch read.
+  pc.node.downMethods.set(A, (b) => { if (b.method === 'eth_call') starts.push(performance.now()); return false })
+  await pc.cycle()
+  // A timer can fire late, never early: the k-th batch read starts no sooner than k paces after the first.
+  const offs = starts.map((x) => x - starts[0])
+  check('a paced cycle: the k-th batch read on one RPC starts no sooner than k paces after the first', starts.length >= 3 && offs.every((o, k) => o >= k * 60 - 5), JSON.stringify(offs.map(Math.round)))
+  check('...and the cycle still reads', block(pc.reader, T1).state === 'open')
+
+  // The cycle: a 429 on one of the pair's head rests it; the next cycle does not ask it, and the third stands in.
+  const shared = createRateLimits()
+  const rc = setup({ env: env3, limits: shared })
+  await rc.cycle()
+  rc.node.downMethods.set(B, () => 429)
+  await rc.cycle()
+  check('a 429 on a pair RPC is remembered by its host', shared.cooling(B) && !shared.cooling(A) && !shared.cooling(C))
+  rc.node.downMethods.clear()
+  const askedB = rc.node.requests.filter((q) => q.url === B).length
+  const stoodBefore = rc.reader.counters.third_stood_in
+  await rc.cycle()
+  check('...the next cycle, inside the rest, never asks it: the third stands in and the cycle reads from two sources', rc.node.requests.filter((q) => q.url === B).length === askedB && rc.reader.counters.third_stood_in === stoodBefore + 1 && block(rc.reader, T1).state === 'open', JSON.stringify(rc.reader.counters))
+  // Both of the pair resting: both are asked, since the third alone decides nothing.
+  const both = createRateLimits(); both.note(A); both.note(B)
+  const bc = setup({ env: env3, limits: both })
+  await bc.cycle()
+  check('both of the pair resting: both asked, the third never decides alone', bc.node.requests.some((q) => q.url === A) && bc.node.requests.some((q) => q.url === B) && bc.reader.counters.third_stood_in === 0 && block(bc.reader, T1).state === 'open')
+  // Without a third, a resting one of the pair is asked as before.
+  const solo = createRateLimits(); solo.note(B)
+  const sc = setup({ env, limits: solo })
+  await sc.cycle()
+  check('without a third, a resting pair RPC is asked as before', sc.node.requests.some((q) => q.url === B && q.method === 'eth_call') && block(sc.reader, T1).state === 'open')
+
+  // The user-facing read (rolesAt, walletPolicy): the third stands in for a pair RPC that said 429.
+  const u = setup({ env: env3 })
+  await u.cycle()
+  const W = '0x' + '22'.repeat(20)
+  const acts = [{ address: KYBER_ROUTER, scopes: ['executor'] }, { address: POOL, scopes: ['sender', 'executor'] }]
+  const ul = createRateLimits()
+  check('rolesAt without a third: one RPC answering 429 gives nothing (as before)', await (async () => { u.node.downMethods.set(B, () => 429); const r = await rolesAt({ fetchImpl: u.node.fetchImpl, urls: [A, B], token: T3, accounts: acts, now, limits: createRateLimits() }); return r === null })())
+  const cAsked = () => u.node.requests.filter((q) => q.url === C).length
+  const r1 = await rolesAt({ fetchImpl: u.node.fetchImpl, urls: [A, B], third: C, token: T3, accounts: acts, now, limits: ul })
+  check('rolesAt with a third: a pair RPC answering 429 on its head is replaced, and the venue is read (router refused, pool allowed)', r1 && r1.roles[KYBER_ROUTER].executor === false && r1.roles[POOL].sender === true && cAsked() > 0, JSON.stringify(r1))
+  check('...and that RPC rests', ul.cooling(B))
+  u.node.downMethods.set(B, (b) => (b.method === 'eth_call' ? 429 : false))
+  const r1b = await rolesAt({ fetchImpl: u.node.fetchImpl, urls: [A, B], third: C, token: T3, accounts: acts, now, limits: createRateLimits() })
+  check('...a 429 on its batch read (after the paused retry) is replaced the same way', r1b && r1b.roles[KYBER_ROUTER].executor === false)
+  u.node.downMethods.clear()
+  const beforeB = u.node.requests.filter((q) => q.url === B).length
+  const r2 = await walletPolicy({ fetchImpl: u.node.fetchImpl, urls: [A, B], third: C, token: T2, wallet: W, now, limits: ul })
+  check('while it rests, the next user read never asks it: the one that answered and the third read, at one head', r2 && r2.receive !== undefined && u.node.requests.filter((q) => q.url === B).length === beforeB, JSON.stringify(r2))
+  // Never an outvote: the pair answered and disagrees, the third is not asked to settle it.
+  const dis = createB20Chain({ tokens: { ...tokensOf(), [T3]: { policies: { ...zero, executor: '0' }, paused: false } }, kinds: kindsOf() })
+  u.node.chains.set(B, dis)
+  const cBefore = cAsked()
+  check('the pair answered and disagrees: nothing is said, and the third is never asked to break the tie', (await rolesAt({ fetchImpl: u.node.fetchImpl, urls: [A, B], third: C, token: T3, accounts: acts, now, limits: createRateLimits() })) === null && cAsked() === cBefore)
+  u.node.chains.delete(B)
+  // Both of the pair silent: the third alone decides nothing.
+  u.node.downMethods.set(A, () => 429); u.node.downMethods.set(B, () => 429)
+  check('both of the pair silent: nothing is said, the third alone never decides', (await rolesAt({ fetchImpl: u.node.fetchImpl, urls: [A, B], third: C, token: T3, accounts: acts, now, limits: createRateLimits() })) === null)
+  u.node.downMethods.clear()
+  // The third that disagrees with the pair RPC that answered: nothing is said (a stand-in is one of two that must agree).
+  u.node.chains.set(C, dis); u.node.downMethods.set(B, () => 429)
+  check('a stand-in that disagrees with the one that answered: nothing is said', (await rolesAt({ fetchImpl: u.node.fetchImpl, urls: [A, B], third: C, token: T3, accounts: acts, now, limits: createRateLimits() })) === null)
+  u.node.chains.delete(C); u.node.downMethods.clear()
+  // A third on the host of one of the pair is the same operator: it stands in for nobody.
+  u.node.downMethods.set(B, () => 429)
+  check('a third on the host of one of the pair stands in for nobody', (await rolesAt({ fetchImpl: u.node.fetchImpl, urls: [A, B], third: A + '/other', token: T3, accounts: acts, now, limits: createRateLimits() })) === null)
+  u.node.downMethods.clear()
+}
+
+console.log('one operator, one vote: no Tenderly gateway, the keyed node and its public endpoint are one (owner, 09.12)')
+{
+  const KEYED = 'https://lb.drpc.live/base/KEY'
+  const d = rpcPairOf({}), ds = rpcSetOf({})
+  const host = (u) => new URL(u).hostname
+  check('the default pair: the keyless dRPC endpoint and publicnode; the third: Base own public node; no Tenderly', JSON.stringify(d.map(host)) === JSON.stringify(['base.drpc.org', 'base-rpc.publicnode.com']) && host(ds[2]) === 'mainnet.base.org' && ds.length === 3 && !JSON.stringify(ds).includes('tenderly'), JSON.stringify(ds))
+  const k = rpcPairOf({ STP_LOGS_RPC_BASE: KEYED })
+  check('the keyed node of the owner takes the first place, publicnode stays second', k[0] === KEYED && host(k[1]) === 'base-rpc.publicnode.com' && rpcSetOf({ STP_LOGS_RPC_BASE: KEYED }).length === 3)
+  check('a second of the operator of the keyed node is no second: the pair is one RPC, and reads nothing alone', rpcPairOf({ STP_LOGS_RPC_BASE: KEYED, STP_VERIFY_RPC_BASE: 'https://base.drpc.org' }).length === 1)
+  check('a third of the operator of one of the pair is left out of the set', rpcSetOf({ STP_LOGS_RPC_BASE: KEYED, STP_B20_THIRD_RPC_BASE: 'https://base.drpc.org' }).length === 2)
+  // The cycle with a pair of one operator under two URLs: single_source, never a reading.
+  const one = setup({ env: { STP_LOGS_RPC_BASE: A, STP_VERIFY_RPC_BASE: A + '/again', STP_B20_THIRD_RPC_BASE: 'off' } })
+  await one.cycle()
+  check('a cycle whose pair is one operator under two URLs reads nothing: single_source', one.reader.get(T1)?.source_state === 'single_source' && !one.node.requests.some((q) => q.method === 'eth_call'), JSON.stringify(one.reader.get(T1)))
+  // rolesAt with a stand-in of the operator of the RPC that answered: it stands in for nobody.
+  const u = setup({ env: env3 })
+  await u.cycle()
+  u.node.downMethods.set(B, () => 429)
+  check('rolesAt: a third of the operator of the pair RPC that answered stands in for nobody', (await rolesAt({ fetchImpl: u.node.fetchImpl, urls: [A, B], third: 'http://api.rpc-a.test', token: T3, accounts: [{ address: KYBER_ROUTER, scopes: ['executor'] }], now, limits: createRateLimits() })) === null)
+  u.node.downMethods.clear()
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

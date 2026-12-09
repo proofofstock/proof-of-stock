@@ -15,7 +15,7 @@
     {
       "name": "a built-in second node of another operator comes back",
       "find": "STP_RPC_BASE_FALLBACK names one, or there is none.\n    fallback: [],",
-      "replace": "STP_RPC_BASE_FALLBACK names one, or there is none.\n    fallback: ['https://base.gateway.tenderly.co'],",
+      "replace": "STP_RPC_BASE_FALLBACK names one, or there is none.\n    fallback: ['https://base-rpc.publicnode.com'],",
       "expect": "FAIL Base: the public node alone, no built-in second node"
     },
     {
