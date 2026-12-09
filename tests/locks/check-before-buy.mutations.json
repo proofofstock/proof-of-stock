@@ -250,7 +250,7 @@
       "name": "a sell-back under the floor holds",
       "find": "  if (exit.ok === false) return r('simulated_buy', false,",
       "replace": "  if (exit.ok === 'never') return r('simulated_buy', false,",
-      "expect": "FAIL Robinhood Chain, a sell-back under half the input"
+      "expect": "FAIL Robinhood Chain, a sell-back under 90% of the input"
     },
     {
       "name": "a sell-back with no route is not read, not low",
@@ -262,7 +262,7 @@
       "name": "exactly half is under the floor",
       "find": "return { ok: share >= min, evidence: { ...ev, share } }",
       "replace": "return { ok: share > min, evidence: { ...ev, share } }",
-      "expect": "FAIL ...exactly half the input holds"
+      "expect": "FAIL ...exactly 90% of the input holds"
     },
     {
       "name": "the dry run stands in for the sell-back",
@@ -271,10 +271,10 @@
       "expect": "FAIL ...and a dry run that would succeed does not stand in for the sell-back"
     },
     {
-      "name": "a sell-back from another venue is taken",
-      "find": "  if (sb.source != null && qs != null && sb.source !== qs) return { ok: null, evidence: ev }\n",
+      "name": "a sell-back of another line's tokens is taken",
+      "find": "  if (of != null && qs != null && of !== qs) return { ok: null, evidence: ev }\n",
       "replace": "",
-      "expect": "FAIL a sell-back from another venue than the one quoted"
+      "expect": "FAIL a sell-back of tokens bought on another venue than the one quoted"
     },
     {
       "name": "an unread sell-back hides a revert",
@@ -479,6 +479,18 @@
       "find": "typeof pf.since === 'string' ? pf.since : null } : undefined",
       "replace": "typeof pf.since === 'string' ? pf.since : null } : null",
       "expect": "FAIL ...nor one that says it in a shape we do not know (a string, true, a number): only null is no fall held"
+    },
+    {
+      "name": "tokens_of is ignored: the best exit on the other venue is refused",
+      "find": "  const of = Object.hasOwn(sb, 'tokens_of') ? sb.tokens_of : sb.source\n",
+      "replace": "  const of = sb.source\n",
+      "expect": "FAIL ...the same tokens' best exit on the other venue is read"
+    },
+    {
+      "name": "the exit's venue is not named in the evidence",
+      "find": "  if (sb.source != null) ev.venue = sb.source\n",
+      "replace": "",
+      "expect": "FAIL ...the same tokens' best exit on the other venue is read"
     }
   ]
 }

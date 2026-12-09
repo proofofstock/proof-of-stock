@@ -15,10 +15,12 @@
 // Robinhood the first deployment on this chain of each asset. A list that outgrows one Coinbase page gets no recipe
 // rather than a wrong one. The recipes were run against both live APIs on 12.11.2026 and matched this code.
 import crypto from 'node:crypto'
-import { COINBASE_URL, ROBINHOOD_ASSETS_URL } from './registries.mjs'
+import { COINBASE_URL, COINBASE_PAGE, ROBINHOOD_ASSETS_URL } from './registries.mjs'
 import { canonicalRegistry, registryHash } from './history.mjs'
 
-const COINBASE_PAGE = 500
+// The one-page recipe states its cap and checks it: jq fails on a page that comes back full or names a next page (in jq an
+// empty string is true, so the cursor is compared with ""), and the digest is then the empty list's, which matches nothing.
+const COINBASE_JQ = `if (.tokens|length) >= ${COINBASE_PAGE} or ((.next_page_token // "") != "") then error("more than one page of ${COINBASE_PAGE}: follow next_page_token") else .tokens[].contract_address end`
 // curl -f: an error page must fail, not hash as an empty list (e3b0c442...). tr -d '\r': jq on Windows ends lines in CRLF.
 const TAIL = " | tr -d '\\r' | tr 'A-F' 'a-f' | LC_ALL=C sort | sha256sum"
 
@@ -34,8 +36,8 @@ export function addressesSha256 (records) {
 export function recipeFor (issuer, chainId, count, pages = null) {
   if (issuer === 'coinbase') {
     const url = `${COINBASE_URL}?page_size=${COINBASE_PAGE}`
-    return (pages == null ? count < COINBASE_PAGE : pages === 1)
-      ? { source: url, reproduce: `curl -fsS '${url}' | jq -r '.tokens[].contract_address'${TAIL}`, reproduce_unavailable: null }
+    return count < COINBASE_PAGE && (pages == null || pages === 1)
+      ? { source: url, reproduce: `curl -fsS '${url}' | jq -r '${COINBASE_JQ}'${TAIL}`, reproduce_unavailable: null }
       : { source: url, reproduce: null, reproduce_unavailable: 'the list spans more than one page; follow next_page_token' }
   }
   if (issuer === 'robinhood' && Number.isInteger(chainId)) {

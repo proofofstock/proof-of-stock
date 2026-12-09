@@ -759,9 +759,15 @@ the set of addresses, so that is what is hashed.
 To check a verdict, run `reproduce` (it needs `curl`, `jq` and `sha256sum`; on macOS use `shasum -a 256`):
 
 ```sh
-curl -fsS 'https://api.coinbase.com/v1/tokenized-stocks?page_size=500' | jq -r '.tokens[].contract_address' \
+curl -fsS 'https://api.coinbase.com/v1/tokenized-stocks?page_size=500' \
+  | jq -r 'if (.tokens|length) >= 500 or ((.next_page_token // "") != "") then error("more than one page of 500: follow next_page_token") else .tokens[].contract_address end' \
   | tr -d '\r' | tr 'A-F' 'a-f' | LC_ALL=C sort | sha256sum
 ```
+
+The command reads one page of 500 and says so: jq stops with an error on a page that comes back full or names a
+`next_page_token`, and the digest is then the empty list's, which matches nothing. A list that needs more than one
+page gets no `reproduce` at all (`reproduce_unavailable` says why); read it page by page, passing each
+`next_page_token` back as `&page_token=`.
 
 The digest equals `addresses_sha256` while the issuer's list is unchanged; then look for the address in the same list.
 After the list has changed, `list_url` still serves the exact list the verdict used: `curl -fsS <list_url> | sha256sum`

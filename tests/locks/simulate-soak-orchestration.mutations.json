@@ -15,8 +15,8 @@
     },
     {
       "name": "KyberSwap becomes the primary without its sell-back",
-      "find": "      if (selection.primary === 'kyberswap') {",
-      "replace": "      if (false) {",
+      "find": "      if (selection.primary === 'kyberswap' || (selection.primary === 'aerodrome'",
+      "replace": "      if (false && (selection.primary === 'aerodrome'",
       "expect": "FAIL a quoted answer's sell-back is read from its own primary"
     },
     {

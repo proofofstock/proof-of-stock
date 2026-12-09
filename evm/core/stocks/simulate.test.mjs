@@ -12,6 +12,7 @@ import {
   BANNED_WORDS, withoutAllowed, DEFAULT_MAX_PREMIUM, DEFAULT_SLIPPAGE_BPS, KEY_WARNING, SIMULATE_UNITS, SIMULATE_WALLET_UNITS, QUOTE_TTL_S,
   OUTCOMES, REFUSALS, QUOTE_RESULTS, QUOTE_REASONS, PREMIUM_REFUSALS, WITHIN_REFUSALS, IMPACT_REFUSALS, SIM_RESULTS, SIM_REASONS, REVERT_KINDS, PROBES, OVERRIDES, CONTEXT_NOTES, QUOTE_SOURCES, GAS_BASES, withinExact,
   UNFIT_REASONS, MAX_POOL_IMPACT, MAX_POOL_IMPACT_BPS, MIN_SELL_BACK_BPS, MAX_DIVERGENCE_BPS, FIT_RULE, IMPACT_BASES, PRICE_IMPACT_BASES, fitOf, selectPrimary, selectOnly, tokenPauseContext, midRatio, impactOver, midNearReference, yardstickReference, MAX_YARDSTICK_BPS,
+  bestExit, otherExitMatters, sellBackWords, EXITS_APART,
 } from './simulate.mjs'
 // Base's sequencer, up since long ago: on Base every answer here carries it, as the site's does. Without it the premium
 // is compared with nothing (sequencer_not_up, pre-merge audit 09.12), which its own test below holds.
@@ -231,7 +232,7 @@ console.log('the primary on Base is the fit quote (v2.3, §3.4)')
   const aero = (o = {}) => okQuote({ amountOut: '24900000', mid: MID, pool: POOLA, ...o })
   const kyb = (o = {}) => ({ result: 'ok', source: 'kyberswap', amountIn: IN, amountOut: '24950000', quotedAt: NOW - 1000, route: { kind: 'aggregator', pools: ['aerodrome-cl'], hops: 1 }, ...o })
   const sell = (out) => ({ result: 'ok', amountOut: out })
-  check('the thresholds: 5% over the pool mid, a sell-back of at least 50%, at most 2% between two fit lines', MAX_POOL_IMPACT === 0.05 && MAX_POOL_IMPACT_BPS === 500n && MIN_SELL_BACK_BPS === 5000n && MAX_DIVERGENCE_BPS === 200n && FIT_RULE.max_pool_impact === 0.05 && FIT_RULE.min_sell_back_share === 0.5 && FIT_RULE.max_divergence === 0.02)
+  check('the thresholds: 5% over the pool mid, a sell-back of at least 90% (a round trip of at most 10%), at most 2% between two fit lines', MAX_POOL_IMPACT === 0.05 && MAX_POOL_IMPACT_BPS === 500n && MIN_SELL_BACK_BPS === 9000n && MAX_DIVERGENCE_BPS === 200n && FIT_RULE.max_pool_impact === 0.05 && FIT_RULE.min_sell_back_share === 0.9 && FIT_RULE.max_divergence === 0.02)
   // A drained one-sided pool: real on chain, but its price is many times its own mid, and the sell-back returns cents.
   const drained = aero({ amountOut: '10000' })
   const d = selectPrimary({ aerodrome: drained, kyberswap: kyb(), sells: { aerodrome: sell('30000'), kyberswap: sell('24900000') }, amountIn: IN })
@@ -239,7 +240,12 @@ console.log('the primary on Base is the fit quote (v2.3, §3.4)')
   check('...the impact alone is enough, and so is the sell-back alone', selectPrimary({ aerodrome: drained, kyberswap: kyb(), sells: {}, amountIn: IN }).lines.aerodrome.unfit.join() === 'pool_thin' && selectPrimary({ aerodrome: aero({ mid: null }), kyberswap: null, sells: { aerodrome: sell('100000') }, amountIn: IN }).lines.aerodrome.unfit.join() === 'sell_back_low')
   // Exactly 5%: the mid gives 21,000,000 for 21,000,000 in, the quote 20,000,000 (in floating point 0.050000000000000044).
   const r5 = midRatio({ amountIn: '21000000', amountOut: '20000000', mid: MID }), r5up = midRatio({ amountIn: '21000000', amountOut: '19999999', mid: MID })
-  check('the edges: exactly 5% impact (exact arithmetic) and exactly half back are fit; past them is not', impactOver(r5) === false && fitOf({ quote: aero({ amountOut: '20000000' }), sellBack: sell('10500000'), amountIn: '21000000', ratio: r5 }).fit === true && fitOf({ quote: aero(), sellBack: sell('12499999'), amountIn: IN }).fit === false && impactOver(r5up) === true && fitOf({ quote: aero({ amountOut: '19999999' }), amountIn: '21000000', ratio: r5up }).unfit.join() === 'pool_thin')
+  check('the edges: exactly 5% impact (exact arithmetic) and exactly 90% back are fit; past them is not', impactOver(r5) === false && fitOf({ quote: aero({ amountOut: '20000000' }), sellBack: sell('18900000'), amountIn: '21000000', ratio: r5 }).fit === true && fitOf({ quote: aero(), sellBack: sell('22499999'), amountIn: IN }).fit === false && impactOver(r5up) === true && fitOf({ quote: aero({ amountOut: '19999999' }), amountIn: '21000000', ratio: r5up }).unfit.join() === 'pool_thin')
+  // A fair buy out of a pool whose USDC side is thin (the shape of the landing's live example, 09.12; synthetic numbers):
+  // the buy sits near the mid, the sell-back pays far less. Under the old 50% line this was fit; now it is not.
+  const fairBuy = midRatio({ amountIn: IN, amountOut: '24750000', mid: MID })
+  const thinExit = fitOf({ quote: aero({ amountOut: '24750000' }), sellBack: sell('15000000'), amountIn: IN, ratio: fairBuy })
+  check('a fair buy whose sell-back returns 60%: unfit (sell_back_low) though the impact passes, the share said', thinExit.fit === false && thinExit.unfit.join() === 'sell_back_low' && thinExit.sell_back_share === 0.6 && thinExit.pool_price_impact < 0.02)
   check('...and both token orders: token1 in at the same mid is the same ratio the other way', JSON.stringify(midRatio({ amountIn: '4', amountOut: '1', mid: { sqrtPriceX96: (2n << 96n).toString(), zeroForOne: false } }).map(String)) === JSON.stringify(['25108406941546723055343157692830665664409421777856138051584', '25108406941546723055343157692830665664409421777856138051584']))
   check('a guard with nothing read is not judged: no mid and no sell-back leave a quote fit', fitOf({ quote: aero(), amountIn: IN, ratio: null }).fit === true && fitOf({ quote: aero(), amountIn: IN }).impact_basis === 'not_measured' && fitOf({ quote: aero(), sellBack: { result: 'unknown', reason: 'timed_out' }, amountIn: IN }).fit === true)
   const agree = selectPrimary({ aerodrome: aero(), kyberswap: kyb(), sells: { aerodrome: sell('24950000') }, amountIn: IN })
@@ -418,6 +424,58 @@ console.log('on Base no sequencer is not "up" (pre-merge audit, 09.12)')
   check('control: the same answer with the sequencer up is compared', typeof withUp.premium_check.within === 'boolean', JSON.stringify(withUp.premium_check))
   const p = { effective_premium: 0.001, reference_usd: 100, reference_age_s: 60 }
   check('premiumCheckOf: on Base a null sequencer is sequencer_not_up; off Base a null sequencer changes nothing', premiumCheckOf(p, { limit: 0.01, limitSource: 'caller' }, [], null, null, 'base').within_refused === 'sequencer_not_up' && premiumCheckOf(p, { limit: 0.01, limitSource: 'caller' }, [], null, null, 'robinhood').within_refused !== 'sequencer_not_up')
+}
+
+console.log('the best exit (09.12)')
+{
+  const thin = { result: 'ok', source: 'aerodrome', amountOut: '30000' }, fine = { result: 'ok', source: 'kyberswap', amountOut: '24800000' }
+  const IN = 25_000_000n
+  const b = bestExit(thin, fine, IN)
+  check('bestExit: the exit that returns more is taken, and both are kept', b.source === 'kyberswap' && b.amountOut === '24800000' && Array.isArray(b.exits) && b.exits.length === 2 && b.exits[0] === thin)
+  check('bestExit: a tie goes to the own venue', bestExit({ ...thin, amountOut: '5' }, { ...fine, amountOut: '5' }, IN).source === 'aerodrome')
+  check('bestExit: with none ok, the own venue\'s answer stands (its no_route stays a fact)', bestExit({ result: 'no_route', source: 'aerodrome' }, { result: 'unknown', reason: 'timed_out', source: 'kyberswap' }, IN).result === 'no_route')
+  // The honeypot (outside review of #460, 10.12): a thin exit read is never replaced by a sibling not read.
+  const unreadK = { result: 'unknown', reason: 'timed_out', source: 'kyberswap' }, unreadA = { result: 'unknown', reason: 'rpc_unavailable', source: 'aerodrome' }
+  const hp = bestExit(thin, unreadK)
+  check('bestExit: a thin exit read beside one not read stays the sell-back, the unread one kept beside it', hp.source === 'aerodrome' && hp.result === 'ok' && hp.amountOut === '30000' && hp.exits.length === 2 && hp.exits[1] === unreadK)
+  check('bestExit: ...and an issuer-refused sibling is no exit either: the thin one stands', bestExit({ result: 'unknown', reason: 'venue_not_allowed_by_issuer', source: 'kyberswap' }, thin).source === 'aerodrome')
+  check('bestExit: an exit above the line beside an unread one is taken', bestExit(fine, { result: 'unknown', reason: 'aggregator_busy', source: 'aerodrome' }).source === 'kyberswap')
+  // Aerodrome thin, KyberSwap not read: the line is unfit (sell_back_low), never fit and never the primary.
+  const AQ = { result: 'ok', source: 'aerodrome', amountIn: IN, amountOut: '24900000' }, KQ = { result: 'ok', source: 'kyberswap', amountIn: IN, amountOut: '24000000' }, sellOf = (out) => ({ result: 'ok', amountOut: out })
+  const hpSel = selectPrimary({ aerodrome: AQ, kyberswap: KQ, sells: { aerodrome: bestExit(sellOf('30000'), unreadK), kyberswap: sellOf('23900000') }, amountIn: IN })
+  check('honeypot: Aerodrome\'s exit thin, KyberSwap\'s not read: Aerodrome\'s line unfit (sell_back_low), never the primary', hpSel.lines.aerodrome.fit === false && hpSel.lines.aerodrome.unfit.includes('sell_back_low') && hpSel.primary !== 'aerodrome', JSON.stringify(hpSel.lines.aerodrome))
+  // An exit not measured (core-truth audit, 10.12): fit on the quote alone, said, and never over a line whose exit was.
+  const um1 = fitOf({ quote: AQ, sellBack: null, amountIn: IN }), um2 = fitOf({ quote: AQ, sellBack: { result: 'unknown', reason: 'route_unverified' }, amountIn: IN })
+  check('fitOf: no sell-back, or one not read, is exit_measured false; one read (ok or no_route) is true; no quote is null', um1.fit === true && um1.exit_measured === false && um2.exit_measured === false && fitOf({ quote: AQ, sellBack: sellOf('24900000'), amountIn: IN }).exit_measured === true && fitOf({ quote: AQ, sellBack: { result: 'no_route' }, amountIn: IN }).exit_measured === true && fitOf({ quote: null, amountIn: IN }).exit_measured === null)
+  const umSel = selectPrimary({ aerodrome: AQ, kyberswap: { ...KQ, amountOut: '24950000' }, sells: { aerodrome: { result: 'unknown', reason: 'timed_out' }, kyberswap: sellOf('24900000') }, amountIn: IN })
+  check('selectPrimary: a fit line whose exit was measured goes before one fit on its quote alone', umSel.primary === 'kyberswap' && umSel.lines.aerodrome.fit === true && umSel.lines.aerodrome.exit_measured === false)
+  check('selectPrimary: with no exit measured on either, the order holds (Aerodrome first)', selectPrimary({ aerodrome: AQ, kyberswap: { ...KQ, amountOut: '24950000' }, sells: {}, amountIn: IN }).primary === 'aerodrome')
+  // KyberSwap thin, Aerodrome not read: the same for KyberSwap's line.
+  const hpK = selectPrimary({ aerodrome: AQ, kyberswap: KQ, sells: { aerodrome: sellOf('30000'), kyberswap: bestExit({ ...sellOf('30000'), source: 'kyberswap' }, unreadA) }, amountIn: IN })
+  check('honeypot: KyberSwap\'s exit thin, Aerodrome\'s not read: KyberSwap\'s line unfit (sell_back_low), no fit quote', hpK.lines.kyberswap.fit === false && hpK.lines.kyberswap.unfit.includes('sell_back_low') && hpK.primary === null && hpK.reason === 'no_fit_quote', JSON.stringify(hpK))
+  check('bestExit: nothing read is null', bestExit(null, null, IN) === null)
+  const q = { result: 'ok', amountOut: '249000000000000000' }
+  check('otherExitMatters: an own exit under the line, the buy within its impact line: worth the other venue', otherExitMatters({ quote: q, own: thin, amountIn: IN }) === true)
+  check('otherExitMatters: an own exit at the line or above is not', otherExitMatters({ quote: q, own: { result: 'ok', amountOut: String(IN * MIN_SELL_BACK_BPS / 10_000n) }, amountIn: IN }) === false)
+  check('otherExitMatters: an own no_route is', otherExitMatters({ quote: q, own: { result: 'no_route' }, amountIn: IN }) === true)
+  check('otherExitMatters: an own exit not read, or refused by the issuer, is not asked elsewhere', otherExitMatters({ quote: q, own: { result: 'unknown', reason: 'timed_out' }, amountIn: IN }) === false && otherExitMatters({ quote: q, own: null, amountIn: IN }) === false)
+  const ONE = { sqrtPriceX96: (1n << 96n).toString(), zeroForOne: true }
+  check('otherExitMatters: a buy already over the pool\'s impact line is not (no exit can mend it); within it, it is', otherExitMatters({ quote: { result: 'ok', amountOut: '20000000' }, own: thin, amountIn: IN, mid: ONE }) === false && otherExitMatters({ quote: { result: 'ok', amountOut: '24900000' }, own: thin, amountIn: IN, mid: ONE }) === true)
+  check('otherExitMatters: an own exit whose amount is not base units, or an input of nothing, is not', otherExitMatters({ quote: q, own: { result: 'ok', amountOut: 30000 }, amountIn: IN }) === false && otherExitMatters({ quote: q, own: thin, amountIn: 0n }) === false)
+  check('otherExitMatters: an own exit the issuer\'s B20 rules refuse (venue_not_allowed_by_issuer) asks the other venue; a refused wallet does not', otherExitMatters({ quote: q, own: { result: 'unknown', reason: 'venue_not_allowed_by_issuer' }, amountIn: IN }) === true && otherExitMatters({ quote: q, own: { result: 'unknown', reason: 'wallet_not_allowed_by_issuer' }, amountIn: IN }) === false)
+  check('otherExitMatters: a buy no quote was read for is not', otherExitMatters({ quote: { result: 'no_route' }, own: thin, amountIn: IN }) === false)
+  const usdOf = (x) => x
+  const sb = { result: 'ok', source: 'kyberswap', tokens_of: 'aerodrome', usd_back: 24.8, exits: [{ source: 'aerodrome', result: 'ok', usd_back: 0.03 }, { source: 'kyberswap', result: 'ok', usd_back: 24.8 }] }
+  const w = sellBackWords(sb, 25)
+  check('sellBackWords: names each leg\'s venue', /quoted now via KyberSwap, returns/.test(w) && /bought via Aerodrome, sell-back via KyberSwap: the better exit/.test(w), w)
+  check('sellBackWords: two exits far apart: the other one is said beside it', /Aerodrome would return/.test(w), w)
+  const near = sellBackWords({ ...sb, exits: [{ source: 'aerodrome', result: 'ok', usd_back: 24.8 - 25 * EXITS_APART / 2 }, sb.exits[1]] }, 25)
+  check('sellBackWords: two exits within EXITS_APART of the input are said as one', !/would return/.test(near), near)
+  const own = sellBackWords({ result: 'ok', source: 'aerodrome', tokens_of: 'aerodrome', usd_back: 24.8 }, 25)
+  const said = sellBackWords({ result: 'ok', source: 'aerodrome', tokens_of: 'aerodrome', usd_back: 0.03, exits: [{ source: 'aerodrome', result: 'ok', usd_back: 0.03 }, { source: 'kyberswap', result: 'unknown', reason: 'timed_out' }] }, 25)
+  check('sellBackWords: the other venue asked and not read is said, with its reason', /KyberSwap's exit for the same tokens was not read \(timed_out\)\./.test(said), said)
+  check('sellBackWords: the own venue\'s exit names its venue and no second leg', /quoted now via Aerodrome, returns/.test(own) && !/bought via/.test(own), own)
+  void usdOf
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

@@ -228,7 +228,7 @@ export function apiPage ({ origin, version, assets, tools, limits, pass = null }
       <article class="ap-route ap-paid ap-wide" id="r-any">
         <div class="ap-route-head"><span class="ap-m any">ANY</span><code class="ap-path">every route above, and /mcp</code><span class="ap-cost paid">over the free minute</span></div>
         <p class="ap-ask">A client past ${esc(String(perMinute))} units in 60 seconds gets the same offer as a 402 instead of a plain 429. Pay it, retry the request with X-PAYMENT (v1) or PAYMENT-SIGNATURE (v2), and the call is served with the pass started.</p>
-        <p class="ap-params"><span>for catalogues</span> <a href="openapi.json"><code>/openapi.json</code></a> describes <code>/api/pass</code>, its price and its 402</p>
+        <p class="ap-params"><span>for catalogs</span> <a href="openapi.json"><code>/openapi.json</code></a> describes <code>/api/pass</code>, its price and its 402</p>
         <a class="ap-doc" href="docs/reference/http-api.md#paid-passes">Reference<span class="i i-arrow" aria-hidden="true"></span></a>
       </article>
       </div>

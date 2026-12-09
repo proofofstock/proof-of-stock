@@ -1103,7 +1103,10 @@
       const since = e.event === 'opened' || !e.flagged_at ? null : h('span', { class: 'board-why' }, 'flagged ' + age(Math.round((Date.now() - Date.parse(e.flagged_at)) / 1000)))
       const tr = h('tr', { class: e.event === 'gone' ? 'click closed' : 'click', tabindex: '0' },
         h('td', null, CHAIN_LABEL[e.chain] || e.chain),
-        h('td', null, h('code', null, e.symbol || '?'), e.name ? h('span', { class: 'board-name' }, String(e.name).replace(/\s+/g, ' ').slice(0, 28)) : null),
+        // Two contracts with the same symbol and name read as one row twice (09.12, two $GILD rows): each row also
+        // names its contract, shortened as the server's board does (apps/stocks-board.mjs shortAddress).
+        h('td', null, h('code', null, e.symbol || '?'), e.name ? h('span', { class: 'board-name' }, String(e.name).replace(/\s+/g, ' ').slice(0, 28)) : null,
+          /^0x[0-9a-fA-F]{40}$/.test(String(e.address)) ? h('span', { class: 'board-addr' }, e.address.slice(0, 6) + '…' + e.address.slice(-4)) : null),
         h('td', null, e.imitates_symbol || (e.kind === 'issuer_name_suffix' ? "the issuer's naming" : '?'),
           h('span', { class: 'board-why' }, e.kind === 'registry_name' ? 'by name' : e.kind === 'ticker' ? 'by ticker' : e.kind === 'registry_symbol' ? 'by symbol' : e.kind === 'name_and_symbol' ? 'by name and symbol' : e.kind === 'issuer_name_suffix' ? 'by naming' : '')),
         h('td', null, age(Math.round((Date.now() - Date.parse(e.at)) / 1000)), since),

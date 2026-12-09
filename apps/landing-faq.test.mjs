@@ -83,7 +83,9 @@ console.log('examples and captions say what they are')
 {
   // Outside review, 21.11: a price with no stock ("$188.42") and two squares captioned "Seal" and "Record now" read as
   // unexplained. The example names its token; each mosaic says which seal it is.
-  check('the price example names its token', /<span class="faint">NVDAc, for example<\/span> \$188\.42/.test(html))
+  // 09.12: a fixed "$188.42" beside the live answer's real price read as a contradiction. The static line names its token
+  // and holds no figure; the server writes the current price and its age in (apps/stocks-price-example.mjs).
+  check('the price example names its token and, as shipped, holds no figure', /<!--nav-ex--><div class="mini" aria-hidden="true"><span class="faint">NVDAc, for example:<\/span> the issuer's price/.test(html) && !/\d/.test((html.match(/<!--nav-ex-->[\s\S]*?<!--\/nav-ex-->/) || ['0'])[0].replace(/<[^>]+>/g, '')))
   check('...and the two seal mosaics say which is the seal of the day and which is the record as shown', html.includes('<figcaption>Sealed that day</figcaption>') && html.includes('<figcaption>Seal of the record as shown</figcaption>'))
 }
 
@@ -256,14 +258,14 @@ console.log('what kind of service this is, said once')
   // words, so the two can never drift into two different positions.
   const stance = (html.match(/<p class="stance">([\s\S]*?)<\/p>/) || [])[1] || ''
   const plain = stance.replace(/<[^>]*>/g, '')
-  check('the page says it is centralised, and why that is the reason for the proofs', /centralised service/.test(plain) && /check it without us/.test(plain))
+  check('the page says it is centralised, and why that is the reason for the proofs', /centralized service/.test(plain) && /check it without us/.test(plain))
   check('...and says what the chain is for, which is not being trusted', /not here so that we can be trusted/.test(plain) && /cannot rewrite yesterday/.test(plain))
   check('...where a reader meets it: after what we check, before what we flag', html.indexOf('class="checks"') < html.indexOf('class="stance"') && html.indexOf('class="stance"') < html.indexOf('class="board"'))
   const web = fs.readFileSync(new URL('./stocks-web.mjs', import.meta.url), 'utf8')
   const forAgents = (web.match(/head\.push\('## How to check us'[\s\S]*?\n\s*'',/) || [''])[0]
-  check('the same sentence heads the section an agent reads, word for word', forAgents.includes('centralised service') && forAgents.includes('cannot rewrite yesterday'), forAgents.slice(0, 60))
+  check('the same sentence heads the section an agent reads, word for word', forAgents.includes('centralized service') && forAgents.includes('cannot rewrite yesterday'), forAgents.slice(0, 60))
   const readme = fs.readFileSync(new URL('../README.md', import.meta.url), 'utf8')
-  check('...and the repository says it too, where it says what this is', /centralised service/.test(readme) && /cannot rewrite yesterday/.test(readme))
+  check('...and the repository says it too, where it says what this is', /centralized service/.test(readme) && /cannot rewrite yesterday/.test(readme))
 }
 
 console.log('one question, one frame')
@@ -354,30 +356,30 @@ console.log('connecting from Claude and ChatGPT')
   // the end of this block for the plans and the @ step (outside review, 15.11: an href proves nothing on its own).
   const gptHead = (agents.match(/<div class="code-head"><a class="head-link" href="([^"]+)"><span>ChatGPT[^<]*<\/span><\/a>/) || [])
   const tutHref = gptHead[1]
-  check('...ChatGPT keeps the two things a reader cannot guess: which plans have it, and where the button is', /<span>ChatGPT \(web, paid plans\)/.test(agents) && /<pre id="mcp-gpt">Plugins → \+ → Add custom MCP server/.test(agents) && tutHref === 'docs/tutorials/connect-an-agent.md' && fs.existsSync(new URL('../' + tutHref, import.meta.url)), String(tutHref))
-  const claudeSteps = (agents.match(/<pre id="mcp-claude">([\s\S]*?)<\/pre>/) || [])[1] || ''
-  check('...Claude (desktop and web) has its own row in the card: the path, then the URL, which its button copies alone', /^Settings → Connectors → Add custom connector → <span id="mcp-claude-url">__MCP_URL__<\/span>$/.test(claudeSteps) && /<button type="button" class="btn" data-copy="mcp-claude-url">copy URL<\/button>/.test(agents))
-  const urlBlock = (agents.match(/<pre id="mcp-url">([^<]*)<\/pre>/) || [])[1]
-  const ccUrl = (agents.match(/<pre id="mcp-cc">claude mcp add --transport http proofofstock (\S+)<\/pre>/) || [])[1]
+  check('...ChatGPT keeps the two things a reader cannot guess: which plans have it, and where the button is', /<span>ChatGPT \(web, paid plans\)/.test(agents) && /<pre id="mcp-gpt" class="wrap">Plugins → \+ → Add custom MCP server/.test(agents) && tutHref === 'docs/tutorials/connect-an-agent.md' && fs.existsSync(new URL('../' + tutHref, import.meta.url)), String(tutHref))
+  const claudeSteps = (agents.match(/<pre id="mcp-claude" class="wrap">([\s\S]*?)<\/pre>/) || [])[1] || ''
+  check('...Claude (desktop and web) has its own row in the card: the path, then the URL, which its button copies alone', /^Settings → Connectors → Add custom connector → <span class="url-line" id="mcp-claude-url">__MCP_URL__<\/span>$/.test(claudeSteps) && /<button type="button" class="btn" data-copy="mcp-claude-url">copy URL<\/button>/.test(agents))
+  const urlBlock = (agents.match(/<pre id="mcp-url" class="wrap">([^<]*)<\/pre>/) || [])[1]
+  const ccUrl = (agents.match(/<pre id="mcp-cc" class="wrap">claude mcp add --transport http proofofstock <span class="url-line">([^<\s]+)<\/span><\/pre>/) || [])[1]
   const jsonUrl = (agents.match(/"url": "([^"]+)"/) || [])[1]
   check('...the URL it says to paste is the one block that the command and the JSON also name', urlBlock === '__MCP_URL__' && ccUrl === urlBlock && jsonUrl === urlBlock && /data-copy="mcp-url"/.test(agents))
   const card = (agents.match(/<div class="code">([\s\S]*?)<\/div>\s*<\/section>/) || [])[1] || ''
   // A head's label may be wrapped in a link now (the npm row, whose shield links to what the package does), so the
   // label is read from the first span of the row either way.
   const heads = [...card.matchAll(/<div class="code-head">(?:<a [^>]*>)?(?:<img [^>]*>)?<span>([^<]*)<\/span>/g)].map((m) => m[1])
-  const gptSteps = (card.match(/<pre id="mcp-gpt">([\s\S]*?)<\/pre>/) || [])[1] || ''
-  const gptUrl = (gptSteps.match(/<span id="mcp-gpt-url">([^<]*)<\/span>/) || [])[1]
+  const gptSteps = (card.match(/<pre id="mcp-gpt" class="wrap">([\s\S]*?)<\/pre>/) || [])[1] || ''
+  const gptUrl = (gptSteps.match(/<span class="url-line" id="mcp-gpt-url">([^<]*)<\/span>/) || [])[1]
   // The order is the reader's: connect an agent first (URL, then the two clients that need their own steps), then the
 // file for every other client, and last the line for somebody who is writing code instead of connecting anything.
 check('the connect card: URL, one click, Claude, Claude Code, ChatGPT, npm, then mcp.json', JSON.stringify(heads) === JSON.stringify(['MCP server URL', 'One click', 'Claude (desktop, web)', 'Claude Code', 'ChatGPT (web, paid plans) · step by step', 'npm, for your own code · no dependencies', 'mcp.json']), heads.join(' | '))
-check('...and the npm line installs the published package, which the page says has no dependencies', /<pre id="npm-i">npm install @proofofstock\/guard<\/pre>/.test(card) && /no dependencies/i.test(agents))
+check('...and the npm line installs the published package, which the page says has no dependencies', /<pre id="npm-i" class="wrap">npm install @proofofstock\/guard<\/pre>/.test(card) && /no dependencies/i.test(agents))
   check('...the ChatGPT block is one line, like Claude Code: the same path as the tutorial', !gptSteps.includes('\n') && /^Plugins → \+ → Add custom MCP server → .+ → No authentication → Create as a plugin$/.test(gptSteps))
   check('...its URL is the one the other blocks use, and its copy button copies just that URL', gptUrl === urlBlock && /<button type="button" class="btn" data-copy="mcp-gpt-url">copy URL<\/button>/.test(card) && (gptSteps.match(/<span/g) || []).length === 1)
   const howTo = ['../README.md', '../docs/README.md', '../docs/stocks-passport-agent.md', '../docs/tutorials/connect-an-agent.md'].map((f) => fs.readFileSync(new URL(f, import.meta.url), 'utf8'))
   const tut = howTo[3]
   const appJs = fs.readFileSync(new URL('./stocks-web/app.js', import.meta.url), 'utf8')
   check('...after a click every copy button gets its own label back (copy URL stays copy URL)', /const label = copy\.textContent\n/.test(appJs) && /setTimeout\(\(\) => \{ copy\.textContent = label \}, 1600\)/.test(appJs) && !/copy\.textContent = 'copy'/.test(appJs))
-  check('the client name is proofofstock in the command and the JSON, here and in every how-to; stock-passport is left only in the tutorial\'s remove line', /<pre id="mcp-cc">claude mcp add --transport http proofofstock /.test(agents) && /"mcpServers": \{\n {4}"proofofstock": \{ "type": "http", "url": "[^"]+" \}\n {2}\}/.test(agents) && ![agents, ...howTo].some((t) => t.replace('claude mcp remove stock-passport', '').includes('stock-passport')) && tut.includes('claude mcp remove stock-passport') &&howTo.every((t) => !/claude mcp add/.test(t) || /claude mcp add --transport http proofofstock https:\/\/proofofstock\.com\/mcp/.test(t)))
+  check('the client name is proofofstock in the command and the JSON, here and in every how-to; stock-passport is left only in the tutorial\'s remove line', /<pre id="mcp-cc" class="wrap">claude mcp add --transport http proofofstock /.test(agents) && /"mcpServers": \{\n {4}"proofofstock": \{\n {6}"type": "http",\n {6}"url": "[^"]+"\n {4}\}\n {2}\}/.test(agents) && ![agents, ...howTo].some((t) => t.replace('claude mcp remove stock-passport', '').includes('stock-passport')) && tut.includes('claude mcp remove stock-passport') &&howTo.every((t) => !/claude mcp add/.test(t) || /claude mcp add --transport http proofofstock https:\/\/proofofstock\.com\/mcp/.test(t)))
   // One click (08.12): the buttons are our own links and CSS, never a badge image or script from the vendor (the CSP is
   // default-src 'none'), and their hrefs are placeholders the server fills from the same URL (apps/stocks-web.test.mjs
   // decodes what it serves). The docs carry the production links, the same the module builds, so README and site agree.

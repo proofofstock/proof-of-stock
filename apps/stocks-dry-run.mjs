@@ -14,6 +14,8 @@
 // ⚠ EVERY CHARACTER IS ESCAPED, AND ONLY OUR OWN FIELDS ARE SHOWN. The summary is the service's own sentence; codes are
 //   shown only if they are plain codes; the route's text, which a pool's creator wrote, is never shown.
 
+import { EXITS_APART } from '../evm/core/stocks/simulate.mjs'
+
 /** What the example asks: the issuer's NVDA token on Base, for one hundred dollars, without a wallet. */
 export const EXAMPLE = Object.freeze({ chain: 'base', token: 'NVDAc', usd: 100 })
 export const EXAMPLE_CLIENT = 'landing-example'
@@ -31,6 +33,7 @@ const money = (x) => '$' + x.toLocaleString('en-US', { minimumFractionDigits: 2,
 const amount = (x) => (x >= 1 ? x.toLocaleString('en-US', { maximumFractionDigits: 4 }) : x.toPrecision(4))
 const pct = (x) => (x * 100).toFixed(2) + '%'
 const SOURCES = Object.freeze({ aerodrome: 'Aerodrome\'s quoter, on chain', kyberswap: 'KyberSwap\'s router' })
+const VENUES = Object.freeze({ aerodrome: 'Aerodrome', kyberswap: 'KyberSwap' })
 const when = (iso) => { const t = Date.parse(iso); return Number.isFinite(t) ? new Date(t).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : null }
 const HASH = /^0x[0-9a-f]{64}$/
 
@@ -58,12 +61,25 @@ export function exampleHtml (body) {
     const from = Object.hasOwn(SOURCES, q.source) ? SOURCES[q.source] : null
     rows.push(row('Buy quote', ok ? `${esc(amount(q.tokens_out))} tokens at ${esc(money(q.effective_price_usd))} each${from ? ', from ' + esc(from) : ''}` : esc(notOk(q)), ok ? '' : 't-warn'))
     rows.push(row('Read at', blockWords(q.block)))
-    if (q.fit === true) rows.push(row('Fit for this size', 'yes'))
-    else if (q.fit === false) rows.push(row('Fit for this size', 'no' + ((q.unfit || []).map(code).filter(Boolean).length ? ': ' + esc(q.unfit.map(code).filter(Boolean).join(', ')) : ''), 't-warn'))
+    // Fit names the lines it was held to, from the answer's own fit_rule: "yes" alone read as a verdict on the whole trade
+    // (09.12: a fair buy beside a costly round trip, under the old 50% sell-back line).
+    const fr = q.fit_rule || {}
+    const trip = num(fr.min_sell_back_share) != null && fr.min_sell_back_share > 0 && fr.min_sell_back_share <= 1 ? Math.round((1 - fr.min_sell_back_share) * 100) : null
+    const moves = num(fr.max_pool_impact) != null && fr.max_pool_impact > 0 ? Math.round(fr.max_pool_impact * 100) : null
+    const held = [trip != null ? `the round trip costs at most ${trip}%` : null, moves != null ? `the buy is at most ${moves}% over the pool's own price` : null].filter(Boolean)
+    if (q.fit === true && q.exit_measured === false) rows.push(row('Fit for this size', 'on the quote alone' + (moves != null ? esc(`: the buy is at most ${moves}% over the pool's own price`) : '') + '; no sell-back was measured, so the round trip is not known', 't-warn'))
+    else if (q.fit === true) rows.push(row('Fit for this size', 'yes' + (held.length ? ': ' + esc(held.join(', and ')) : '')))
+    else if (q.fit === false) rows.push(row('Fit for this size', 'no' + ((q.unfit || []).map(code).filter(Boolean).length ? ': ' + esc(q.unfit.map(code).filter(Boolean).join(', ')) : '') + (trip != null && (q.unfit || []).includes('sell_back_low') ? esc(` (the round trip costs more than ${trip}%)`) : ''), 't-warn'))
   }
   if (sb) {
     const ok = sb.result === 'ok' && num(sb.usd_back) != null && num(sb.round_trip_cost) != null
-    rows.push(row('Sell-back', ok ? `${esc(money(sb.usd_back))} back; the round trip costs ${esc(pct(sb.round_trip_cost))}; ${blockWords(sb.block)}` : esc(notOk(sb)), ok ? '' : 't-warn'))
+    // The best exit for the bought tokens with its venue named, and the other venue's own exit beside it when the two are
+    // more than EXITS_APART of the input apart (09.12: one pool's thin side is shown, and is not taken as the round trip).
+    const via = Object.hasOwn(VENUES, sb.source) ? ' via ' + VENUES[sb.source] : ''
+    const other = ok && Array.isArray(sb.exits) ? sb.exits.find((x) => x && x.source !== sb.source && Object.hasOwn(VENUES, x.source) && x.result === 'ok' && num(x.usd_back) != null) : null
+    const apart = other && Math.abs(sb.usd_back - other.usd_back) / EXAMPLE.usd > EXITS_APART ? `; ${VENUES[other.source]} would return ${money(other.usd_back)}` : ''
+    const unread = ok && !other && Array.isArray(sb.exits) ? sb.exits.find((x) => x && x.source !== sb.source && Object.hasOwn(VENUES, x.source) && x.result === 'unknown') : null
+    rows.push(row('Sell-back', ok ? `${esc(money(sb.usd_back))} back${esc(via)}; the round trip costs ${esc(pct(sb.round_trip_cost))}${esc(apart)}${unread ? esc(`; ${VENUES[unread.source]}'s exit not read`) : ''}; ${blockWords(sb.block)}` : esc(notOk(sb)), ok ? '' : 't-warn'))
   }
   // The example gives no wallet, so the one thing the section is named for is not in it: said, not left out.
   rows.push(row('Dry run', 'not in this example: it gives no wallet address. With one, the very swap is run on the chain&#39;s node, unsigned.', 'dry-na'))

@@ -173,7 +173,7 @@ export function createDocsRenderer ({ docs, version, released, assets, sourceUrl
       <div class="dx-crumbs">${section ? esc(section.label) : 'Docs'}<span class="dx-ver">v${esc(version)} · ${esc(released)}</span></div>
       <article class="prose">${body}</article>
       ${pager}
-      <footer class="dx-foot"><span>© 2026 Proof of Stock. Code under the MIT licence.</span><span><a href="${href('legal.md')}">Not investment advice</a> · <a href="?format=md">View as markdown</a></span>${socials}</footer>
+      <footer class="dx-foot"><span>© 2026 Proof of Stock. Code under the MIT license.</span><span><a href="${href('legal.md')}">Not investment advice</a> · <a href="?format=md">View as markdown</a></span>${socials}</footer>
     </main>
     ${tocHtml}
   </div>

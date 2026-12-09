@@ -46,15 +46,15 @@ you may hold or trade a tokenized stock is a matter between you, the issuer and 
 - Public data on the site, the API and the MCP server is free to read.
 - Automated use must respect the published rate limits (see
   [Known limitations](explanation/methodology.md#known-limitations)).
-- The code is under the MIT licence. The data the site serves is free to read and to quote with its time and source.
+- The code is under the MIT license. The data the site serves is free to read and to quote with its time and source.
 - Bulk redistribution of the data, or building a competing list from it, needs our written permission.
 - Training models on the data, or collecting it into a dataset, is not allowed: see [Use of our data](#use-of-our-data).
 
 ## Use of our data
 
-The code and the data are two different things. The code in the public repository is under the MIT licence, and
-that licence is not changed here: copy it, run it, train on it, build on it, as it says. This section is about the
-**data the service serves** from proofofstock.com and its other names, which no code licence covers.
+The code and the data are two different things. The code in the public repository is under the MIT license, and
+that license is not changed here: copy it, run it, train on it, build on it, as it says. This section is about the
+**data the service serves** from proofofstock.com and its other names, which no code license covers.
 
 **What counts as our data:** every answer of the HTTP API and the MCP server (verdicts, passports, quotes, dry runs,
 policy decisions, signals), the pages of the site, the token list, the look-alike list (`/denylist.json`), the
@@ -106,7 +106,7 @@ asks no other host for anything. For each visit we keep:
   number and name of the network's owner (its ASN, such as a cloud or internet provider, "AS64500 EXAMPLE-CLOUD"), looked
   up from the address in a table on our own server while the request is answered. The network is written; the
   address is not. A network holds many addresses, so it cannot be turned back into one, but a small network can be
-  one organisation's own;
+  one organization's own;
 - for a program calling the MCP server or the API, which program it is, as a short label: the name an MCP client
   sends about itself, or else the first word of its user agent (`python-requests`, `node`). The same label for
   everyone who runs that program, never an address. A browser or a crawler gets none. Because a label stays the

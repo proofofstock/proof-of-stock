@@ -117,6 +117,7 @@ import { createAgentTest, readJsonBody } from './stocks-agent-test.mjs'
 import { createSimulator } from './stocks-simulate.mjs'
 import { heartbeatAnswer } from './health-heartbeat.mjs'
 import { createExample, withExample, cardPage, EXAMPLE, EXAMPLE_CLIENT } from './stocks-dry-run.mjs'
+import { priceExampleHtml, withPriceExample, PRICE_EXAMPLE } from './stocks-price-example.mjs'
 import { createChecker, createCheckRoute, CHECK_PATH, unitsOf as checkUnits } from './stocks-check-before-buy.mjs'
 import { createFaultLog, watched } from './route-faults.mjs'
 import { createLimitLog, limitsFileOf } from './limit-refusals.mjs'
@@ -404,7 +405,7 @@ export function llmsTxt (docs, origin, version, passLine = null, { openapi = fal
   // An agent that reads only this file used to learn what we answer and nothing about why it can be believed. These
   // five are built, live and were invisible here (information audit, 13.11). Each one is a thing it can check itself.
   head.push('## How to check us', '',
-    'We are a centralised service, and that is why every claim here comes with a way to check it without us. The chain is not here so that we can be trusted: it is here so that we cannot rewrite yesterday.', '',
+    'We are a centralized service, and that is why every claim here comes with a way to check it without us. The chain is not here so that we can be trusted: it is here so that we cannot rewrite yesterday.', '',
     `- Every verdict names the issuer list it was decided against, by the SHA-256 of its sorted addresses, with the command that computes the same hash from the issuer's own API and a URL of that exact list frozen: ${origin}/api/list/<hex>.`,
     `- Add \`&receipt=1\` to ${origin}/verify and keep the answer: scripts/receipt-check.mjs in the repository rechecks it months later, after the issuer's list has changed.`,
     '- Every answer carries `issuer_factory`: whether the issuer\'s own token factory created that contract, read from the chain, with the block and transaction. A record on the issuer\'s list counts as listed only when that factory created it, read from finalized blocks (on Base also confirmed by a second RPC, and the address must carry Coinbase\'s pinned prefix 0xb200000000000000000000). A record the chain does not back is held: a 503 with a `reason` (issuer_prefix_mismatch, factory_check_unavailable, factory_conflict or awaiting_factory_confirmation), never "listed" and never "not listed". So a new listing turns listed some minutes after its creation.',
@@ -938,6 +939,14 @@ export function createStocksWeb ({
     try { return agentCount.status() } catch (e) { log(`[agents] ${e.message}`); return null }
   }
 
+  // Card 02's price (apps/stocks-price-example.mjs): NVDAc's current issuer price and its age, from the list in memory.
+  function landingPrice () {
+    try {
+      const rec = freshRecords(PRICE_EXAMPLE.chain)?.find((r) => r.symbol === PRICE_EXAMPLE.symbol) || null
+      return priceExampleHtml(rec, now())
+    } catch (e) { log(`[price example] ${e.message}`); return null }
+  }
+
   // The page, with a link preview for the token the link names, built only from what is held in memory.
   function pageFor (url) {
     let c = url.searchParams.get('chain'), a = String(url.searchParams.get('address') || '').toLowerCase()
@@ -964,7 +973,7 @@ export function createStocksWeb ({
     // A listed token and a listed impostor are pages worth a search result; any other address is the empty passport
     // of a contract nobody indexed, one per address that exists: not indexed.
     const jsonLd = named ? pageJsonLd({ site, url: canonical, title: meta.title, description: meta.description, logo: seo.logo }) : homeJsonLd({ site, version: appVersion, ...seo })
-    return Buffer.from(withExample(withTrustStrip(withBoard(injectMeta(static_['/'].body, meta, canonical, { ...seo, jsonLd, robots: named && !record && !impostor ? 'noindex' : undefined }), landingBoard()), landingStrip()), liveExample.html()))
+    return Buffer.from(withPriceExample(withExample(withTrustStrip(withBoard(injectMeta(static_['/'].body, meta, canonical, { ...seo, jsonLd, robots: named && !record && !impostor ? 'noindex' : undefined }), landingBoard()), landingStrip()), liveExample.html()), landingPrice()))
   }
 
   // A docs page with its canonical link, preview and JSON-LD. The docs are fixed at start, so each page is built once.

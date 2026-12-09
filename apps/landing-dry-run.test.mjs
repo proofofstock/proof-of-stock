@@ -93,7 +93,7 @@ const body = (o = {}) => ({
   sell_back: { result: 'ok', source: 'aerodrome', usd_back: 99.1, round_trip_cost: 0.009, block: { number: 123457, hash: H } }, ...o })
 {
   const c = exampleHtml(body())
-  check('a quoted answer shows its sentence, both quotes, its time, the block\'s number and hash, the list\'s hash and the command', c && c.includes('A synthetic sentence about a quote.') && c.includes('0.5123 tokens at $195.20 each, from Aerodrome&#39;s quoter, on chain') && c.includes('block 123456 <code class="dry-hash">' + H) && c.includes('$99.10 back; the round trip costs 0.90%; block 123457') && c.includes('answered 2030-01-02 03:04 UTC') && c.includes('sha256 <code class="dry-hash">' + SHA) && c.includes('<pre class="dry-cmd">curl -fsS &#39;https://issuer.example/list&#39;'))
+  check('a quoted answer shows its sentence, both quotes, its time, the block\'s number and hash, the list\'s hash and the command', c && c.includes('A synthetic sentence about a quote.') && c.includes('0.5123 tokens at $195.20 each, from Aerodrome&#39;s quoter, on chain') && c.includes('block 123456 <code class="dry-hash">' + H) && c.includes('$99.10 back via Aerodrome; the round trip costs 0.90%; block 123457') && c.includes('answered 2030-01-02 03:04 UTC') && c.includes('sha256 <code class="dry-hash">' + SHA) && c.includes('<pre class="dry-cmd">curl -fsS &#39;https://issuer.example/list&#39;'))
   check('it says it is our own server\'s ask, how often, and that with no wallet there is no dry run', c.includes(`by our own server, about every ${EXAMPLE_TTL_MS / 60e3} minutes · no wallet given, so quotes and no dry run`) && c.includes('<b>$100 into NVDAc on Base</b>'))
   check('the card needs nothing the CSP forbids and loads nothing', !/<script|<style|\sstyle=|\son[a-z]+=|<img|<a |src=/i.test(c))
   check('the route\'s text, which a pool\'s creator wrote, is never shown', !c.includes('onerror') && !c.includes('img'))
@@ -103,6 +103,11 @@ const body = (o = {}) => ({
   check('a quote whose source names no block says so, twice, and invents none', k.split('this source names no block').length === 3 && !/block \d/.test(k))
   const t = exampleHtml(body({ outcome: 'checked', quote: { result: 'unknown', reason: 'no_fit_quote', source: null, block: null, fit: false, unfit: ['pool_thin', 'sell_back_low'] }, sell_back: { result: 'unknown', reason: 'no_buy_quote' } }))
   check('a thin pool is shown as thin: no price, the reason, and "no" for the size', t.includes('<dd class="t-warn">unknown: no_fit_quote</dd>') && t.includes('<dd class="t-warn">no: pool_thin, sell_back_low</dd>') && t.includes('<dd class="t-warn">unknown: no_buy_quote</dd>') && !/tokens at/.test(t))
+  const RULE = { max_pool_impact: 0.05, min_sell_back_share: 0.9, max_divergence: 0.02 }
+  const fy = exampleHtml(body({ quote: { ...body().quote, fit_rule: RULE } }))
+  check('"fit" names the lines it was held to, from the answer\'s own fit_rule: never a bare yes beside a round trip', fy.includes('<dt>Fit for this size</dt><dd>yes: the round trip costs at most 10%, and the buy is at most 5% over the pool&#39;s own price</dd>'))
+  const fl = exampleHtml(body({ outcome: 'checked', quote: { result: 'unknown', reason: 'no_fit_quote', source: null, block: null, fit: false, unfit: ['sell_back_low'], fit_rule: RULE }, sell_back: { result: 'unknown', reason: 'no_buy_quote' } }))
+  check('...and a line unfit for its sell-back says the round trip it failed', fl.includes('<dd class="t-warn">no: sell_back_low (the round trip costs more than 10%)</dd>'))
   const n = exampleHtml(body({ outcome: 'checked', quote: { result: 'no_route', source: 'aerodrome', block: null }, sell_back: { result: 'unknown', reason: 'no_buy_quote' } }))
   check('no route is shown as no route', n.includes('<dd class="t-warn">no_route</dd>'))
   const r = exampleHtml(body({ outcome: 'refused', verdict: { listed: true, reason: 'halted', list_proof: proofOf({ reproduce: null, reproduce_unavailable: 'the list spans more than one page; follow next_page_token' }) }, quote: null, sell_back: null }))
@@ -116,7 +121,7 @@ check('the side-by-side stands in the section once, and where the answer goes st
 check('one question heads both answers', /One question, two kinds of answer\s*\$100 of NVDAc on Base/.test(text(cmp)) && EXAMPLE.usd === 100 && EXAMPLE.token === 'NVDAc' && EXAMPLE.chain === 'base')
 {
   const left = text((cmp.match(/<div class="cmp-col cmp-id">[\s\S]*?\n {8}<\/div>/) || [''])[0]).trim()
-  check('the left side is an identity check in general: listed, issuer, a price sometimes; it names no one and gives no figure', left === 'An identity check what a token checker typically returns Listed yes ✓ Issuer named Price a reference price, sometimes It says what the token is. What your trade would do, it cannot say.')
+  check('the left side is an identity check in general: listed, issuer, a price sometimes, and the rows of the simulation it leaves out; it names no one and gives no figure', left === 'An identity check what a token checker typically returns Listed yes ✓ Issuer named Price a reference price, sometimes Your size not asked Sell-back not given Dry run not given Proof not given It says what the token is. What your trade would do, it cannot say.', left)
   check('the right side is headed as ours, and the idle list names the quote, its block, the sell-back, the dry run with a wallet, and the list hash', /A trade simulation\s+our answer to the same question/.test(text(cmp)) && ['Buy quote', 'Read at', 'Sell-back', 'Dry run', 'Issuer list'].every((k) => slot.includes('<dt>' + k + '</dt>')) && /with a wallet address, the very swap run on the chain's node, unsigned/.test(text(slot)))
 }
 {
@@ -187,6 +192,21 @@ const tick = () => new Promise((resolve) => setImmediate(resolve))
 check('the server asks through the same simulator as every caller, under a client key of its own, and only when told to',
   /let exampleOn = exampleOpts\.enabled === true\n\s+liveExample = createExample\(\{ enabled: \(\) => exampleOn, now, log, run: exampleOpts\.run \|\| \(\(\) => \{\n\s+const p = parseSimulate\(\{ \.\.\.EXAMPLE \}, \{ fromText: false \}\)\n\s+if \(p\.error\) throw new Error\(p\.error\)\n\s+return simulator\.run\(p\.input, \{ client: EXAMPLE_CLIENT \}\)/.test(server) && EXAMPLE_CLIENT === 'landing-example')
 check('the running service turns it on, and one setting on the host turns it off', /\n  const app = createStocksWeb\(\)\n  app\.example\(process\.env\.STP_LANDING_EXAMPLE !== '0'\)\n/.test(server) && /example \(on\) \{ exampleOn = on === true \},/.test(server))
+{
+  // The best exit (09.12): the venue of each leg is named, and the other exit is shown beside it when far apart.
+  const sb = { result: 'ok', source: 'kyberswap', tokens_of: 'aerodrome', usd_back: 98.9, round_trip_cost: 0.011, block: null, exits: [{ source: 'aerodrome', result: 'ok', usd_back: 0.4 }, { source: 'kyberswap', result: 'ok', usd_back: 98.9 }] }
+  const c = exampleHtml(body({ sell_back: sb }))
+  check('the card\'s sell-back names its venue, and the other exit beside it when the two are far apart', c.includes('$98.90 back via KyberSwap; the round trip costs 1.10%; Aerodrome would return $0.40;'), c)
+  const near = exampleHtml(body({ sell_back: { ...sb, exits: [{ source: 'aerodrome', result: 'ok', usd_back: 98.5 }, sb.exits[1]] } }))
+  check('...and says one exit when the two are near', near.includes('$98.90 back via KyberSwap; the round trip costs 1.10%; this source') && !near.includes('would return'))
+  const unreadC = exampleHtml(body({ sell_back: { ...sb, source: 'aerodrome', tokens_of: 'aerodrome', usd_back: 0.4, round_trip_cost: 0.996, exits: [{ source: 'aerodrome', result: 'ok', usd_back: 0.4 }, { source: 'kyberswap', result: 'unknown', reason: 'timed_out' }] } }))
+  check('...and says when the other venue\'s exit was not read, so a thin exit is not read as the only one', unreadC.includes('$0.40 back via Aerodrome; the round trip costs 99.60%; KyberSwap&#39;s exit not read;'), unreadC)
+  const umC = exampleHtml(body({ quote: { ...body().quote, fit: true, exit_measured: false, fit_rule: { max_pool_impact: 0.05, min_sell_back_share: 0.9, max_divergence: 0.02 } } }))
+  check('a fit on the quote alone is never a plain "yes": it says no sell-back was measured', umC.includes('on the quote alone: the buy is at most 5% over the pool&#39;s own price; no sell-back was measured, so the round trip is not known') && !/Fit for this size<\/dt><dd>yes/.test(umC), umC)
+  const odd = exampleHtml(body({ sell_back: { ...sb, source: 'elsewhere<b>', exits: [{ source: 'x<i>', result: 'ok', usd_back: 1 }] } }))
+  check('...a venue it does not know is not named, and nothing of it is shown', !odd.includes('elsewhere') && !odd.includes('x&lt;i') && !odd.includes(' via ') && !odd.includes('would return'))
+}
+
 check('the page is built with whatever card is held, at no cost to the view', /withExample\(withTrustStrip\(withBoard\(injectMeta\([^\n]*landingStrip\(\)\), liveExample\.html\(\)\)/.test(server))
 check('the quote source\'s per-client share holds for it as for anyone', /client/.test(runner) && /AGGREGATOR_PER_S_DEFAULT/.test(runner))
 

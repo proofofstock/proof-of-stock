@@ -29,7 +29,7 @@ export const KNOWN = Object.freeze({
   tools: Object.freeze(['check_before_buy', 'compare_venues', 'find_stock_token', 'get_address_on_date', 'get_data_freshness', 'get_stock_passport', 'list_largest_gaps', 'list_recent_impostors', 'list_recent_signals', 'list_stock_tokens', 'simulate_buy', 'verify_anchor', 'verify_stock_tokens']),
 })
 const ISSUERS = Object.freeze({
-  base: { url: 'https://api.coinbase.com/v1/tokenized-stocks?page_size=500', addresses: (b) => (Array.isArray(b?.tokens) && !b.next_page_token ? b.tokens.map((t) => t.contract_address) : null) },
+  base: { url: 'https://api.coinbase.com/v1/tokenized-stocks?page_size=500', addresses: (b) => (Array.isArray(b?.tokens) && !b.next_page_token && b.tokens.length < 500 ? b.tokens.map((t) => t.contract_address) : null) },
   robinhood: { url: 'https://api.robinhood.com/rhj/assets', addresses: (b) => (Array.isArray(b?.assets) ? b.assets.map((a) => (Array.isArray(a.deployments) ? a.deployments : []).find((d) => String(d.chainId) === '4663')?.contractAddress).filter((x) => x != null) : null) },
 })
 

@@ -32,7 +32,7 @@ description of the route. Paid, it answers what the pass is:
 { "pass": { "active": true, "until": "2026-11-22T12:10:00.000Z", "minutes": 10, "units_per_minute": 600 } }
 ```
 
-With a live pass it answers the same without asking for anything. The route is listed for x402 catalogues at
+With a live pass it answers the same without asking for anything. The route is listed for x402 catalogs at
 `https://proofofstock.com/openapi.json`. It costs no unit of the free minute.
 
 ## The route sold only with a pass: the history series

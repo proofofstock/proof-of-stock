@@ -20,7 +20,7 @@
     },
     {
       "name": "what we check says nothing of the transfer rules",
-      "find": " On Base we also read the issuer's transfer rules (B20) from the chain: open, restricted or paused.",
+      "find": " For Coinbase's tokens on Base we also read the transfer rules (B20) from the chain: open, restricted or paused.",
       "replace": "",
       "expect": "FAIL the B20 transfer rules: in what the landing checks, with what the chain can say (open, restricted or paused)"
     },

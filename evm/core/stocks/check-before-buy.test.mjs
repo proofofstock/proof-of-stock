@@ -8,7 +8,7 @@ import {
   parseInput, parsePolicy, policyFromQuery, simulateArgsOf, unitsOf, rulesOf, decisionOf, assemble, assembleNoVerdict, poolLifeOf, enforcedOf, routePoolsOf, exitOf, currentOf, answerBound,
   DEFAULT_POLICY, RULE_NAMES, FIXED_RULES, BASES, NO_SOURCE_BASES, UNKNOWN_REASONS, FAIL_REASONS, DECISIONS, KEY_WARNING, WALLET_IN_URL,
 } from './check-before-buy.mjs'
-import { assemble as simAssemble, parseInput as simParse, selectPrimary, selectOnly, DEFAULT_MAX_PREMIUM, BANNED_WORDS } from './simulate.mjs'
+import { bestExit, assemble as simAssemble, parseInput as simParse, selectPrimary, selectOnly, DEFAULT_MAX_PREMIUM, BANNED_WORDS } from './simulate.mjs'
 import { THIN_LIQUIDITY_USD, REFERENCE_HELD_S, buildPassport } from './passport.mjs'
 
 let passed = 0, failed = 0
@@ -550,13 +550,15 @@ console.log('the pools of a route across venues, and a sell-back not read (outsi
   const rhOk = rh(okSell)
   check('Robinhood Chain, a sell-back read and near the input: held, its share measured in dollars', rhOk.decision === 'allow' && rule(rhOk, 'simulated_buy').ok === true && Math.abs(rule(rhOk, 'simulated_buy').evidence.sell_back.share - 24.95 / 25) < 1e-9)
   const rhLow = rh({ ...okSell, amountOut: '10000000' })
-  check('Robinhood Chain, a sell-back under half the input: deny (sell_back_low), where simulate_buy judges no line', rhLow.decision === 'deny' && rule(rhLow, 'simulated_buy').reason === 'sell_back_low')
+  check('Robinhood Chain, a sell-back under 90% of the input: deny (sell_back_low), where simulate_buy judges no line', rhLow.decision === 'deny' && rule(rhLow, 'simulated_buy').reason === 'sell_back_low')
   const rhNone = rh({ result: 'no_route', source: 'kyberswap', quotedAt: NOW })
   check('Robinhood Chain, a sell-back with no route: deny (sell_back_low)', rhNone.decision === 'deny' && rule(rhNone, 'simulated_buy').reason === 'sell_back_low' && rule(rhNone, 'simulated_buy').evidence.sell_back.share === 0)
   const rhUnread = rh({ result: 'unknown', reason: 'aggregator_busy' })
   check('Robinhood Chain, a sell-back not read: unknown (sell_back_unread), never allow', rhUnread.decision === 'unknown' && rule(rhUnread, 'simulated_buy').reason === 'sell_back_unread')
-  const rhHalf = rh({ ...okSell, amountOut: '12500000' })
-  check('...exactly half the input holds: the floor is at least half', rule(rhHalf, 'simulated_buy').ok === true)
+  const rhEdge = rh({ ...okSell, amountOut: '22500000' })
+  check('...exactly 90% of the input holds: the floor is a round trip of at most 10%', rule(rhEdge, 'simulated_buy').ok === true)
+  const rhSixty = rh({ ...okSell, amountOut: '15000000' })
+  check('...60% back (a 40% round trip) no longer holds: deny (sell_back_low), the share and the floor in the evidence', rhSixty.decision === 'deny' && rule(rhSixty, 'simulated_buy').reason === 'sell_back_low' && rule(rhSixty, 'simulated_buy').evidence.sell_back.share === 0.6 && rule(rhSixty, 'simulated_buy').evidence.sell_back.min_share === 0.9)
   check('exitOf: a negative share or one that cannot be computed is not read', exitOf({ sell_back: { result: 'ok', usd_back: 1 }, quote: {}, amount_in: { usd: 0 } }).ok === null && exitOf({ sell_back: { result: 'ok', usd_back: -1 }, quote: {}, amount_in: { usd: 25 } }).ok === null && exitOf({ sell_back: { result: 'weird' } }).ok === null)
   const kFirst = decide(world({ ...on, quote: kyber([E, POOL]), pp: life([{ event: 'drained', at: 'x', pool: E }]) }))
   check('the pool that fell is the first of the route, not the last: still seen', rule(kFirst, 'pool_not_drained_24h').reason === 'pool_fell')
@@ -566,8 +568,21 @@ console.log('the pools of a route across venues, and a sell-back not read (outsi
   const revUnread = decide(world({ sell: { result: 'unknown', reason: 'timed_out' }, args: { wallet: W }, simulation: { result: 'would_revert', wallet: W, head_block: 1, revert: { kind: 'token_rule' } } }))
   check('a dry run that would revert is a deny even when the sell-back was not read', revUnread.decision === 'deny' && rule(revUnread, 'simulated_buy').reason === 'would_revert')
   const other = world()
-  const otherVenue = decide({ ...other, sim: { ...other.sim, sell_back: { ...other.sim.sell_back, source: 'kyberswap' } } })
-  check('a sell-back from another venue than the one quoted says nothing about this quote: unknown', rule(otherVenue, 'simulated_buy').reason === 'sell_back_unread')
+  const otherVenue = decide({ ...other, sim: { ...other.sim, sell_back: { ...other.sim.sell_back, source: 'kyberswap', tokens_of: 'kyberswap' } } })
+  check('a sell-back of tokens bought on another venue than the one quoted says nothing about this quote: unknown', rule(otherVenue, 'simulated_buy').reason === 'sell_back_unread')
+  const oldShape = { ...other.sim.sell_back, source: 'kyberswap' }
+  delete oldShape.tokens_of
+  const otherOld = decide({ ...other, sim: { ...other.sim, sell_back: oldShape } })
+  check('...an answer without tokens_of is read as before: its venue is the one whose tokens it sells', rule(otherOld, 'simulated_buy').reason === 'sell_back_unread')
+  // The honeypot (outside review of #460, 10.12): a thin exit read, the other venue's not read: denied, never allowed.
+  const hpD = decide(world({ sell: bestExit({ ...okSell, amountOut: '30000' }, { result: 'unknown', reason: 'timed_out', source: 'kyberswap', quotedAt: null }) }))
+  check('honeypot: a thin exit beside an unread one is a deny, never an allow: the line is unfit and simulated_buy fails', hpD.decision === 'deny' && rule(hpD, 'simulated_buy').ok === false, JSON.stringify(rule(hpD, 'simulated_buy')))
+  // An exit not measured (core-truth audit, 10.12): a quote fit on its quote alone is held, never allowed.
+  const umWorld = world({ sell: { result: 'unknown', reason: 'route_unverified', source: 'aerodrome', quotedAt: null } }), umD = decide(umWorld)
+  check('a quote whose exit was not measured (exit_measured false): simulated_buy unknown (sell_back_unread), never allow', umWorld.sim.quote.exit_measured === false && umD.decision !== 'allow' && rule(umD, 'simulated_buy').ok === null && rule(umD, 'simulated_buy').reason === 'sell_back_unread', JSON.stringify([umD.decision, umWorld.sim.quote.exit_measured]))
+  // The best exit (09.12): this quote's tokens sold through the other venue are this quote's sell-back, its venue named.
+  const bestElsewhere = decide({ ...other, sim: { ...other.sim, sell_back: { ...other.sim.sell_back, source: 'kyberswap', tokens_of: other.sim.quote.source } } })
+  check('...the same tokens\' best exit on the other venue is read, and the evidence names that venue', rule(bestElsewhere, 'simulated_buy').reason !== 'sell_back_unread' && rule(bestElsewhere, 'simulated_buy').evidence.sell_back.venue === 'kyberswap', JSON.stringify(rule(bestElsewhere, 'simulated_buy')))
   check('the new reasons are in the enums', UNKNOWN_REASONS.includes('sell_back_unread') && FAIL_REASONS.includes('sell_back_low'))
 }
 

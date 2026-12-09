@@ -302,7 +302,12 @@ function violations (s, res) {
       }
     } else if (q.source !== 'kyberswap') bad('quotedFit', 'Robinhood Chain quoted from ' + q.source)
     if (!near(q.effective_price_usd, b.amount_in.usd / q.tokens_out)) bad('quotedFit', `effective price ${q.effective_price_usd} is not $${b.amount_in.usd} over ${q.tokens_out}`)
-    if (sb.source !== q.source) bad('sellSource', `sell-back from ${sb.source}, quote from ${q.source}`)
+    // The best exit (09.12): the sell-back sells the primary's tokens, through whichever venue returns the most of those
+    // asked; never another line's tokens, never a lesser exit taken over a greater one.
+    const of = Object.hasOwn(sb, 'tokens_of') ? sb.tokens_of : sb.source
+    if (sb.source == null || of !== q.source) bad('sellSource', `sell-back of ${of}'s tokens via ${sb.source}, quote from ${q.source}`)
+    const oks = (sb.exits || []).filter((x) => x.result === 'ok' && typeof x.usd_back === 'number')
+    if (sb.result === 'ok' && oks.some((x) => x.usd_back > sb.usd_back)) bad('sellSource', `sell-back ${sb.usd_back} via ${sb.source}, a greater exit read: ${oks.map((x) => x.source + ' ' + x.usd_back).join(', ')}`)
   } else {
     const leaked = [q.tokens_out, q.tokens_out_base_units, q.effective_price_usd, q.min_received, pr.effective_premium, pr.price_impact, b.premium_check.within, sb.usd_back, sb.round_trip_cost].some((x) => x != null)
     if (q.result === 'ok' || leaked || (sim && sim.result === 'would_succeed')) bad('unfitNumbers', `checked, yet quote ${q.result} ${q.tokens_out}, premium ${pr.effective_premium}, impact ${pr.price_impact}, back ${sb.usd_back}, sim ${sim && sim.result}`)

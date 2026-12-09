@@ -38,8 +38,8 @@
     },
     {
       "name": "KyberSwap is preferred over a fit Aerodrome",
-      "find": "  const primary = FIT_SOURCES.find((src) => lines[src].fit === true) || null",
-      "replace": "  const primary = ['kyberswap', 'aerodrome'].find((src) => lines[src].fit === true) || null",
+      "find": "  const primary = FIT_SOURCES.find((src) => lines[src].fit === true && lines[src].exit_measured === true) || FIT_SOURCES.find((src) => lines[src].fit === true) || null",
+      "replace": "  const primary = ['kyberswap', 'aerodrome'].find((src) => lines[src].fit === true && lines[src].exit_measured === true) || ['kyberswap', 'aerodrome'].find((src) => lines[src].fit === true) || null",
       "expect": "FAIL two fit lines that agree within 2% keep Aerodrome as the primary"
     },
     {

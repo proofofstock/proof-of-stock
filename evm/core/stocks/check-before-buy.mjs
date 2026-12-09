@@ -405,9 +405,13 @@ export function exitOf (sim) {
   const min = FIT_RULE.min_sell_back_share
   const ev = { result: sb ? sb.result ?? null : null, reason: sb ? sb.reason ?? null : null, share: null, min_share: min }
   if (!sb || (sb.result !== 'ok' && sb.result !== 'no_route')) return { ok: null, evidence: ev }
-  // The sell-back is the quote's own venue's (stocks-simulate: sells[primary]); one from another venue says nothing here.
+  // The sell-back is the best exit for the quote's own tokens (stocks-simulate: sells[primary], bestExit, 09.12): its
+  // venue may be the other one, and `tokens_of` names whose tokens it sells. One for another line's tokens says nothing
+  // here; an answer without `tokens_of` (older) is held to its own venue, as before.
   const qs = sim.quote ? sim.quote.source ?? null : null
-  if (sb.source != null && qs != null && sb.source !== qs) return { ok: null, evidence: ev }
+  const of = Object.hasOwn(sb, 'tokens_of') ? sb.tokens_of : sb.source
+  if (of != null && qs != null && of !== qs) return { ok: null, evidence: ev }
+  if (sb.source != null) ev.venue = sb.source
   if (sb.result === 'no_route') return { ok: false, evidence: { ...ev, share: 0 } }
   const q = sim.quote || {}
   const usdIn = sim.amount_in ? sim.amount_in.usd : null

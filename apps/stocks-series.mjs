@@ -200,7 +200,7 @@ export function createSeriesStore ({ roots, log = () => {} }) {
   function precheck ({ chain, token, from, to, interval }) {
     const s = of(chain)
     if (!s.days.size) return { status: 503, error: 'no daily summary is loaded on this server yet' }
-    if (!s.seen.has(token)) return { status: 404, error: 'no reading of this token was ever summarised on this chain: it is not on the issuer\'s list, or has never been read' }
+    if (!s.seen.has(token)) return { status: 404, error: 'no reading of this token was ever summarized on this chain: it is not on the issuer\'s list, or has never been read' }
     let billable = 0
     for (let d = from; d <= to; d = addDays(d, 1)) if (s.days.get(d)?.tokens.has(token)) billable++
     if (!billable) return { status: 404, error: 'no summary of this range holds readings of this token yet' }

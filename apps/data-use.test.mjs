@@ -24,7 +24,7 @@ console.log('the terms')
   const legal = read('../docs/legal.md')
   const sec = (legal.split('\n## Use of our data\n')[1] || '').split('\n## ')[0]
   check('docs/legal.md has a "Use of our data" section, the anchor the headers point to', sec.length > 0 && DATA_USE_ANCHOR === '/docs/legal.md#use-of-our-data')
-  check('...that keeps the code under MIT and restricts the served data only', /MIT licence/.test(sec) && /not changed here/.test(sec) && /\*\*data the service serves\*\*/.test(sec))
+  check('...that keeps the code under MIT and restricts the served data only', /MIT license/.test(sec) && /not changed here/.test(sec) && /\*\*data the service serves\*\*/.test(sec))
   check('...names what counts as data: answers, pages, lists, history, buyer figures, anchors', ['HTTP API', 'MCP server', 'pages of the site', 'token list', '/denylist.json', 'history', 'buyer figures', 'anchors'].every((w) => sec.includes(w)))
   check('...allows agents deciding on an answer and answer engines citing the pages', /\*\*Allowed:\*\*/.test(sec) && /uses the answer for a decision/.test(sec) && /answer engines reading and indexing the pages/.test(sec))
   check('...forbids training, fine-tuning or evaluating a model, bulk collection and redistribution', /\*\*Not allowed:\*\*/.test(sec) && /train, fine-tune or evaluate/.test(sec) && /bulk collection into a dataset/.test(sec) && /Reselling, republishing in bulk or redistributing/.test(sec))

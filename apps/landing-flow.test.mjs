@@ -22,7 +22,7 @@ const plan = ((block.match(/data-flow="([^"]*)"/) || [])[1] || '').split(' ').ma
 // The checks as drawn, in order, and the rules of check-before-buy.mjs each one stands for.
 const STATIONS = [
   ['Issuer registry', ['issuer_listed']],
-  ['Price vs the issuer\'s', ['max_premium', 'max_reference_age']],
+  ['Price vs the issuer\'s price', ['max_premium', 'max_reference_age']],
   ['Liquidity and sell-back', ['min_liquidity', 'simulated_buy']],
   ['Look-alikes and pauses', ['not_lookalike', 'trading_not_halted', 'transfers_allow_buyer']],
 ]

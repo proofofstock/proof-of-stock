@@ -101,6 +101,42 @@
       "find": "<meta name=\"robots\" content=\"noindex\">\n<meta name=\"viewport\"",
       "replace": "<meta name=\"viewport\"",
       "expect": "FAIL it is not indexed"
+    },
+    {
+      "name": "the sell-back's venue is not named",
+      "find": "    const via = Object.hasOwn(VENUES, sb.source) ? ' via ' + VENUES[sb.source] : ''\n",
+      "replace": "    const via = ''\n",
+      "expect": "FAIL a quoted answer shows its sentence"
+    },
+    {
+      "name": "the other exit is never shown beside it",
+      "find": "/ EXAMPLE.usd > EXITS_APART ?",
+      "replace": "/ EXAMPLE.usd > 1e9 ?",
+      "expect": "FAIL the card's sell-back names its venue, and the other exit beside it"
+    },
+    {
+      "name": "the other exit is shown even when near",
+      "find": "/ EXAMPLE.usd > EXITS_APART ?",
+      "replace": "/ EXAMPLE.usd >= 0 ?",
+      "expect": "FAIL ...and says one exit when the two are near"
+    },
+    {
+      "name": "a venue it does not know is named",
+      "find": "x.source !== sb.source && Object.hasOwn(VENUES, x.source) && x.result === 'ok'",
+      "replace": "x.source !== sb.source && x.result === 'ok'",
+      "expect": "FAIL ...a venue it does not know is not named"
+    },
+    {
+      "name": "the unread other exit is not said on the card",
+      "find": "${unread ? esc(`; ${VENUES[unread.source]}'s exit not read`) : ''}",
+      "replace": "",
+      "expect": "FAIL ...and says when the other venue's exit was not read"
+    },
+    {
+      "name": "a fit on the quote alone is shown as yes",
+      "find": "    if (q.fit === true && q.exit_measured === false) rows.push(",
+      "replace": "    if (false) rows.push(",
+      "expect": "FAIL a fit on the quote alone is never a plain \"yes\""
     }
   ]
 }

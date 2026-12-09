@@ -309,11 +309,13 @@ export function contextOf (passport, now, { mintedUnknown = false, transfers = n
 export const MAX_POOL_IMPACT_BPS = 500n
 export const MAX_POOL_IMPACT = Number(MAX_POOL_IMPACT_BPS) / 10_000
 /**
- * The least share of the input the sell-back of the bought tokens must return, in basis points: 50%. A real pool loses
- * its fee twice and its impact twice on a round trip, a few percent; a pool that gives back under half of what went in
- * cannot be exited near the price it quoted, so that price is not one a holder of the tokens could see again.
+ * The least share of the input the sell-back of the bought tokens must return, in basis points: 90%, so a round trip
+ * costs at most 10%. A real pool loses its fee twice and its impact twice on a round trip, a few percent. A pool whose
+ * USDC side is thin can quote a fair buy and still pay back a fraction on the way out: the buy then sits near the
+ * reference while the tokens cannot be sold near it, and such a quote is not fit for the size (09.12, the landing's
+ * live example: a buy close to the pool mid beside a sell-back far under the input; the line was 50% until then).
  */
-export const MIN_SELL_BACK_BPS = 5000n
+export const MIN_SELL_BACK_BPS = 9000n
 /**
  * The most two fit quotes of the same moment may differ, in basis points of the larger: 2%, four times the default
  * 0.5% slippage. Past it they are not the same market, and the smaller one is a price a route across venues beats by
@@ -357,7 +359,7 @@ export const impactOver = (r) => r[0] * 10_000n > r[1] * (10_000n + MAX_POOL_IMP
  * a sell-back with no route returns nothing, which is under any share. `basis` says what the impact was measured on.
  */
 export function fitOf ({ quote, sellBack = null, amountIn, ratio = null, basis = ratio ? 'own_pool_mid' : 'not_measured' }) {
-  const none = { fit: null, unfit: [], pool_price_impact: null, impact_basis: null, sell_back_share: null }
+  const none = { fit: null, unfit: [], pool_price_impact: null, impact_basis: null, sell_back_share: null, exit_measured: null }
   if (!quote || quote.result !== 'ok' || !isUnits(quote.amountOut) || !(BigInt(quote.amountOut) > 0n)) return none
   const unfit = []
   const pool_price_impact = ratio ? impactOfRatio(ratio) : null
@@ -369,7 +371,11 @@ export function fitOf ({ quote, sellBack = null, amountIn, ratio = null, basis =
     sell_back_share = Number((back * 10_000n) / a) / 10_000
     if (back * 10_000n < a * MIN_SELL_BACK_BPS) unfit.push('sell_back_low')
   } else if (sellBack && sellBack.result === 'no_route') { sell_back_share = 0; unfit.push('sell_back_low') }
-  return { fit: unfit.length === 0, unfit, pool_price_impact, impact_basis: ratio ? basis : 'not_measured', sell_back_share }
+  // ⚠ AN EXIT NOT MEASURED IS SAID (core-truth audit, 10.12): a sell-back not read (or not asked) cannot fail the line,
+  //   and cannot pass it either. `exit_measured: false` says the fit rests on the buy alone; such a line is the
+  //   primary only when no fit line's exit was measured (selectPrimary), and check_before_buy holds on it.
+  const exit_measured = sell_back_share != null
+  return { fit: unfit.length === 0, unfit, pool_price_impact, impact_basis: ratio ? basis : 'not_measured', sell_back_share, exit_measured }
 }
 
 /**
@@ -442,7 +448,8 @@ export function selectPrimary ({ aerodrome = null, kyberswap = null, sells = {},
     const s = small === 'aerodrome' ? a : k
     if (s * 10_000n < big * (10_000n - MAX_DIVERGENCE_BPS)) lines[small] = { ...lines[small], fit: false, unfit: [...lines[small].unfit, DIVERGES[small]] }
   }
-  const primary = FIT_SOURCES.find((src) => lines[src].fit === true) || null
+  // A fit line whose exit was measured goes before one whose exit was not: never the buy alone over a round trip read.
+  const primary = FIT_SOURCES.find((src) => lines[src].fit === true && lines[src].exit_measured === true) || FIT_SOURCES.find((src) => lines[src].fit === true) || null
   const anyRead = FIT_SOURCES.some((src) => lines[src].fit !== null)
   return { primary, reason: !primary && anyRead ? 'no_fit_quote' : null, lines }
 }
@@ -462,6 +469,54 @@ export function selectOnly ({ source, quote, sellBack = null, amountIn, mid = nu
   const line = fitOf({ quote, sellBack, amountIn, ratio, basis: 'single_pool_mid' })
   return { primary: line.fit === true ? source : null, reason: line.fit === false ? 'no_fit_quote' : null, lines: { [source]: line } }
 }
+
+/**
+ * The best exit for one line's tokens (owner via the core-truth audit, 09.12): the same tokens are quoted for sale on
+ * every venue we already ask on the chain, and the one that returns the most is the sell-back a holder could take. A
+ * thin side of one pool is not the token's exit when another venue takes the tokens back near the price. `own` is the
+ * sell-back on the line's own venue, `other` on the other one; with none read as ok, the own venue's answer stands
+ * (its no_route stays a fact about that venue, as before). Ties go to the own venue. Every exit read is kept on the
+ * answer (`exits`), so a reader sees both when they disagree.
+ * @returns {object|null}  the chosen sell-back, with `exits: [...]` of every venue asked
+ */
+export function bestExit (own, other = null) {
+  const okOf = (x) => x && x.result === 'ok' && isUnits(x.amountOut) && BigInt(x.amountOut) > 0n
+  const read = [own, other].filter(Boolean)
+  if (!read.length) return null
+  const ok = read.filter(okOf)
+  // ⚠ AN EXIT READ IS NEVER REPLACED BY ONE NOT READ (outside review of #460, 10.12): a thin exit beside a sibling that
+  //   timed out or was busy stays the sell-back, so the line stays unfit (sell_back_low) and the lead says the other
+  //   venue was not read. Taking the unread one would make a honeypot's thin exit fit whenever the aggregator is slow.
+  const best = ok.length ? ok.reduce((a, b) => (BigInt(b.amountOut) > BigInt(a.amountOut) ? b : a)) : (own || other)
+  return { ...best, exits: read }
+}
+/**
+ * Whether a line's exit through the other venue could change its fit, so is worth an aggregator call (09.12): its own
+ * exit was read and falls below the sell-back line (or found no route), and the buy itself is not already over the
+ * pool's impact line, which no exit can mend. A wallet the issuer refuses, or an exit not read at all, is not asked
+ * elsewhere: neither is a thin side of one pool.
+ * @param {object} o
+ * @param {object} o.quote     the line's buy quote
+ * @param {object|null} o.own  its sell-back on its own venue
+ * @param {bigint|string} o.amountIn
+ * @param {object|null} [o.mid]  the pool's mid, for the impact line
+ */
+export function otherExitMatters ({ quote, own, amountIn, mid = null }) {
+  if (!quote || quote.result !== 'ok' || !own) return false
+  if (own.result === 'ok') {
+    if (!isUnits(own.amountOut) || !(BigInt(amountIn) > 0n)) return false
+    if (BigInt(own.amountOut) * 10_000n >= BigInt(amountIn) * MIN_SELL_BACK_BPS) return false
+  // The issuer's B20 rules refusing this venue's exit (its router or pool) make it no exit: the other venue's decides.
+  // A wallet the sender policy refuses is refused on every venue, so it is not asked elsewhere.
+  } else if (own.result !== 'no_route' && !(own.result === 'unknown' && own.reason === 'venue_not_allowed_by_issuer')) return false
+  const ratio = mid ? midRatio({ amountIn, amountOut: quote.amountOut, mid }) : null
+  return !(ratio && impactOver(ratio))
+}
+/**
+ * How far apart two exits may return and still be said as one, as a share of the input: 2%, as two fit buy quotes.
+ * Past it the lead names both venues' sell-backs.
+ */
+export const EXITS_APART = Number(MAX_DIVERGENCE_BPS) / 10_000
 
 const BLOCK_HASH = /^0x[0-9a-f]{64}$/
 /**
@@ -491,13 +546,38 @@ function quoteBlock (q, { decimals, usd, slippageBps, now }) {
     gas: { units: Number.isFinite(q.gasUnits) ? q.gasUnits : null, usd: Number.isFinite(q.gasUsd) ? q.gasUsd : null, basis: GAS_BASES.includes(q.gasBasis) ? q.gasBasis : null }, route: q.route ?? null }
 }
 
-function sellBackBlock (s, { stableDecimals, usd, now, buyOk }) {
-  if (!buyOk) return { result: 'unknown', reason: 'no_buy_quote', source: null, quoted_at: null, block: null, tokens_in_base_units: null, usd_back: null, round_trip_cost: null }
+function exitBlock (s, { stableDecimals, usd }) {
   const head = { result: s?.result || 'unknown', source: s?.source ?? null, quoted_at: s?.quotedAt != null ? new Date(s.quotedAt).toISOString() : null, block: blockOf(s), tokens_in_base_units: s?.amountIn ?? null }
   if (head.result !== 'ok') return { ...head, ...(head.result === 'unknown' ? { reason: s?.reason || 'aggregator_unavailable' } : {}), usd_back: null, round_trip_cost: null }
   if (!isUnits(s.amountOut) || !(BigInt(s.amountOut) > 0n)) return { ...head, result: 'unknown', reason: 'quote_empty', usd_back: null, round_trip_cost: null }
   const back = human(s.amountOut, stableDecimals)
   return { ...head, usd_back: back, round_trip_cost: 1 - back / usd }
+}
+// The sell-back said in the answer: the best exit for the quote's tokens (bestExit), its venue in `source`, the venue
+// of the tokens it sells in `tokens_of` (the quote's), and every venue asked in `exits`, each with its own numbers.
+function sellBackBlock (s, { stableDecimals, usd, now, buyOk, tokensOf = null }) {
+  if (!buyOk) return { result: 'unknown', reason: 'no_buy_quote', source: null, quoted_at: null, block: null, tokens_in_base_units: null, usd_back: null, round_trip_cost: null }
+  const main = exitBlock(s, { stableDecimals, usd })
+  const exits = Array.isArray(s?.exits) && s.exits.length ? s.exits.filter((x) => x && QUOTE_SOURCES.includes(x.source)).map((x) => exitBlock(x, { stableDecimals, usd })) : null
+  return { ...main, tokens_of: tokensOf, ...(exits ? { exits } : {}) }
+}
+
+const VENUE_WORDS = Object.freeze({ aerodrome: 'Aerodrome', kyberswap: 'KyberSwap' })
+/**
+ * The sell-back in the lead: its venue named, and the buy's when they differ; the other venue's own exit too when the two
+ * returns are more than EXITS_APART of the input apart, so a thin side of one pool is seen beside the exit taken.
+ */
+export function sellBackWords (sb, usdIn) {
+  const via = VENUE_WORDS[sb.source] ? ` via ${VENUE_WORDS[sb.source]}` : ''
+  const leg = sb.tokens_of && sb.source && sb.tokens_of !== sb.source && VENUE_WORDS[sb.tokens_of] ? ` (bought via ${VENUE_WORDS[sb.tokens_of]}, sell-back via ${VENUE_WORDS[sb.source]}: the better exit)` : ''
+  let s = `The sell-back of those tokens, quoted now${via}, returns ${usdWords(sb.usd_back)}${leg}.`
+  const other = (sb.exits || []).find((x) => x.source !== sb.source && x.result === 'ok' && Number.isFinite(x.usd_back))
+  if (other && Number.isFinite(usdIn) && usdIn > 0 && Math.abs(sb.usd_back - other.usd_back) / usdIn > EXITS_APART) s += ` ${VENUE_WORDS[other.source]} would return ${usdWords(other.usd_back)} for the same tokens.`
+  // The other venue asked and not read: said, so a thin exit is not read as the only one there is.
+  const unread = (sb.exits || []).find((x) => x.source !== sb.source && VENUE_WORDS[x.source] && x.result === 'unknown')
+  if (unread && unread.reason === 'venue_not_allowed_by_issuer') s += ` The issuer's B20 rules on chain refuse ${VENUE_WORDS[unread.source]}'s exit for the same tokens.`
+  else if (unread) s += ` ${VENUE_WORDS[unread.source]}'s exit for the same tokens was not read${typeof unread.reason === 'string' && /^[a-z_]{1,40}$/.test(unread.reason) ? ` (${unread.reason})` : ''}.`
+  return s
 }
 
 // The wallet is never written into the sentence, not even shortened: it is the caller's, and the answer's JSON already
@@ -596,7 +676,8 @@ export function leadOf (a) {
     }
     parts.push(s)
     const sb = a.sell_back
-    parts.push(sb.result === 'ok' ? `The sell-back of those tokens, quoted now, returns ${usdWords(sb.usd_back)}.` : sb.reason === 'wallet_not_allowed_by_issuer' ? 'The issuer\'s B20 sender policy on chain refuses this wallet, so no sell-back is quoted for it.' : sb.reason === 'venue_not_allowed_by_issuer' ? 'The issuer\'s B20 rules on chain refuse the router the sell-back would use, so no sell-back is quoted.' : sb.result === 'no_route' ? 'No route was found for the sell-back of those tokens.' : `No sell-back quote could be read (${sb.reason}).`)
+    if (a.quote && a.quote.fit === true && a.quote.exit_measured === false) parts.push('Its fit rests on the quote alone: no sell-back of those tokens was measured, so the round trip is not known.')
+    parts.push(sb.result === 'ok' ? sellBackWords(sb, a.amount_in.usd) : sb.reason === 'wallet_not_allowed_by_issuer' ? 'The issuer\'s B20 sender policy on chain refuses this wallet, so no sell-back is quoted for it.' : sb.reason === 'venue_not_allowed_by_issuer' ? 'The issuer\'s B20 rules on chain refuse the router the sell-back would use, so no sell-back is quoted.' : sb.result === 'no_route' ? 'No route was found for the sell-back of those tokens.' : `No sell-back quote could be read (${sb.reason}).`)
   }
   // The other lines. A line that is not the price is never said with a price of its own: its tokens, and why not.
   const notUsed = (l) => (l.fit === false ? `; it is not used as the price (${l.unfit.join(', ')})` : '')
@@ -684,7 +765,7 @@ export function assemble ({ input, verify = null, listProof = null, passport = n
   const ok = q.result === 'ok'
   const premium = premiumOf(ok ? q.effective_price_usd : null, passport, now, ok && selection && selection.lines ? selection.lines[q.source] ?? null : null)
   const premiumCheck = premiumCheckOf(premium, { limit: input.maxPremium, limitSource: input.limitSource }, context.notes, ok ? { usd: input.usd, amountOut: q.tokens_out_base_units, decimals } : null, sequencer, input.chain)
-  const sb = sellBackBlock(sellBack, { stableDecimals: stable.decimals, usd: input.usd, now, buyOk: ok })
+  const sb = sellBackBlock(sellBack, { stableDecimals: stable.decimals, usd: input.usd, now, buyOk: ok, tokensOf: ok ? q.source : null })
   const venues = {}
   if (links.aerodrome) venues.aerodrome = { link: links.aerodrome }
   // The fitness of each line (Base, v2.3 §3.4): said beside its numbers, with the rule's thresholds on the quote.
@@ -697,7 +778,7 @@ export function assemble ({ input, verify = null, listProof = null, passport = n
       effective_price_usd: k.effective_price_usd, more_than_primary: ok && k.result === 'ok' ? (BigInt(k.tokens_out_base_units) > BigInt(q.tokens_out_base_units) ? true : BigInt(k.tokens_out_base_units) < BigInt(q.tokens_out_base_units) ? false : null) : null,
       same_route: Boolean(s.samePool), gas: k.gas, route: k.route, untrusted_text: UNTRUSTED_TEXT_NOTE, ...fitFields(s.source) }
   }
-  const fitOfQuote = selection ? { ...(q.source && selection.lines[q.source] ? selection.lines[q.source] : { fit: null, unfit: [], pool_price_impact: null, impact_basis: null, sell_back_share: null }), fit_rule: { ...FIT_RULE } } : {}
+  const fitOfQuote = selection ? { ...(q.source && selection.lines[q.source] ? selection.lines[q.source] : { fit: null, unfit: [], pool_price_impact: null, impact_basis: null, sell_back_share: null, exit_measured: null }), fit_rule: { ...FIT_RULE } } : {}
   // `quoted` only from a fit primary: an unfit line never reaches here as the quote (selectPrimary), and this holds it.
   const quotedOk = ok && (!selection || fitOfQuote.fit === true)
   const a = { ...base, outcome: quotedOk ? 'quoted' : 'checked', verdict, amount_in: amountIn, quote: { ...q, ...(q.route ? { untrusted_text: UNTRUSTED_TEXT_NOTE } : {}), ...fitOfQuote }, premium, premium_check: premiumCheck, sell_back: sb, venues,

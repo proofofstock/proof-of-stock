@@ -143,8 +143,9 @@ The first 20 minutes are the warm-up: the switch reads but cannot trip.
 1. **Read why:** `npx wrangler kv key get --binding=POS_KS trip --remote` gives the reason and the time.
    `... state --remote` gives `last_problems`.
 2. **Check by hand** whether the address it names is on the issuer's list.
-   - Base: `curl -fsS 'https://api.coinbase.com/v1/tokenized-stocks?page_size=500' | jq -r '.tokens[].contract_address'`,
-     following `next_page_token` if there is one.
+   - Base: `curl -fsS 'https://api.coinbase.com/v1/tokenized-stocks?page_size=500' | jq -r '.tokens[].contract_address, (.next_page_token // empty | "NEXT PAGE: " + .)'`,
+     and if a `NEXT PAGE:` line shows, ask again with `&page_token=<it>` (URL-encoded) until none does. A page of
+     exactly 500 with no next page may be cut: read it again at `page_size=100`, page by page.
    - Then, on the host: what our server read, and when it last deployed.
    - Treat it as an incident until it is explained.
 3. **Clear it**, only after the cause is fixed:

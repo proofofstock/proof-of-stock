@@ -205,7 +205,7 @@ cannot be moved onto a page about another token. It never shows a price, has no 
 | `chain` | yes | `base` or `robinhood` |
 | `address` | yes | `0x` + 40 hex |
 
-| State | Colour, mark | Headline | `Cache-Control` |
+| State | Color, mark | Headline | `Cache-Control` |
 |---|---|---|---|
 | `listed` | green, ✓ | `Issuer-listed · NVDAc · Coinbase` | `public, max-age=300` |
 | `impostor` | red, ✗ | `Imitates NVDAc`, or `Copies the issuer's naming` | `public, max-age=60` |
@@ -375,7 +375,7 @@ The answer, abridged (every number made up; the shape is the point):
              "tokens_out": 0.249, "effective_price_usd": 100.4, "min_received": 0.247755, "slippage_bps": 50,
              "gas": { "units": 150000, "usd": 0.01 }, "route": { "kind": "single_pool", "pools": ["aerodrome-cl-10"], "hops": 1 },
              "fit": true, "unfit": [], "pool_price_impact": 0.002, "impact_basis": "own_pool_mid", "sell_back_share": 0.998,
-             "fit_rule": { "max_pool_impact": 0.05, "min_sell_back_share": 0.5, "max_divergence": 0.02 } },
+             "fit_rule": { "max_pool_impact": 0.05, "min_sell_back_share": 0.9, "max_divergence": 0.02 } },
   "premium": { "reference_usd": 100, "reference_age_s": 40, "effective_premium": 0.004, "mid_premium": 0.003, "price_impact": 0.002, "price_impact_basis": "own_pool_mid" },
   "premium_check": { "limit": 0.03, "limit_source": "default", "within": true },
   "sell_back": { "result": "ok", "block": { "number": 39120456, "hash": "0x…" }, "usd_back": 24.95, "round_trip_cost": 0.002 },
@@ -425,10 +425,14 @@ The answer, abridged (every number made up; the shape is the point):
     yardstick) and its mid sits within 2% of the issuer's current reference (none while the reference is held or its
     spread is wide). Otherwise it is `"not_measured"`, `pool_price_impact: null`, and is judged by the two guards below only. More than `fit_rule.max_pool_impact` over the mid is `pool_thin` (compared exactly: exactly
     the limit passes).
-  - `sell_back_share`: that line's sell-back of the tokens just quoted, over the input. Under
-    `fit_rule.min_sell_back_share` is `sell_back_low`; a sell-back with no route counts as `0`. `null` when not read:
-    KyberSwap's sell-back is asked only when its line would be the price, so the shared aggregator is not asked more
-    than the answer needs.
+  - `sell_back_share`: that line's best exit for the tokens just quoted, over the input: the same tokens are quoted
+    for sale on both venues, and the one that returns the most counts (09.12). Under `fit_rule.min_sell_back_share` is
+    `sell_back_low`; a sell-back with no route counts as `0`. `null` when not read: KyberSwap's line is asked only
+    when it would be the price, and Aerodrome's line asks the aggregator only when its own exit is under the line, so
+    the shared aggregator is not asked more than the answer needs.
+  - `exit_measured`: `false` when no sell-back of that line's tokens was measured (not read, or not asked): its fit
+    rests on the quote alone, the lead says so, it is the price only when no fit line's exit was measured, and
+    `check_before_buy`'s `simulated_buy` is unknown (`sell_back_unread`) on it. `null` when the line has no quote.
   - Between two lines that pass both guards, the smaller is unfit when it gives more than `fit_rule.max_divergence`
     fewer tokens than the larger: `diverges_from_aggregator` (Aerodrome's line) or `diverges_from_aerodrome`
     (KyberSwap's).
@@ -1114,7 +1118,7 @@ most every 10 minutes), `window_days` (30), `days_counted` and `since` (fewer th
 the window), `last_day` (the newest day with an agent: the front page shows a dash when it is more than two days old),
 `at_least` (true when a day held more agents than the store keeps a day) and `definition`, the one line
 that says what an agent is: a program that called the MCP server or the API (not a browser), once per address and user
-agent (an IPv6 address by its /48), catalogues and checkers included, our own monitors and tests left out. When the store is not ready, `count` is
+agent (an IPv6 address by its /48), catalogs and checkers included, our own monitors and tests left out. When the store is not ready, `count` is
 `null` and `reason` says why; never a number that was not counted. It costs 1 unit.
 
 <a id="route-exam"></a>
@@ -1517,7 +1521,7 @@ describing the route. Paid, or with a pass already live: `200`, `{ "pass": { "ac
 "units_per_minute" } }`. It costs no unit. Failed payments here are capped per client, as on the big batch of
 [`/verify`](#route-verify). `404` where paid passes are off.
 
-`GET /openapi.json` describes this route for x402 catalogues: OpenAPI 3.1, its price in `x-payment-info`, its 402.
+`GET /openapi.json` describes this route for x402 catalogs: OpenAPI 3.1, its price in `x-payment-info`, its 402.
 Only the paid route is in it; the free API is this page.
 
 | | |
@@ -1551,7 +1555,7 @@ curl -i 'https://proofofstock.com/api/history/series?chain=base&token=0xb2000000
 
 **Price: about 0.01 USDC for a full request.** One pass (0.01 USDC) pays for a month of one token by the day, or a
 week by the hour. In detail: a pass buys **31 series credits**, beside its rate. A day of the range that has readings of the token costs
-**1 credit by the day, 4 by the hour**; a day without them (not yet summarised, or the token not read that day) is in
+**1 credit by the day, 4 by the hour**; a day without them (not yet summarized, or the token not read that day) is in
 the answer with `billed: false` and costs nothing. One request covers at most **31 days by the day or 7 by the hour**, and takes 10 units of the pass's rate.
 Credits are counted per pass: they end with it, and buying another pass, even while one is live, buys 31 more. The
 answer says what it cost and what is left: `credits: { cost, left, per_pass }`.

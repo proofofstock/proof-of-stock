@@ -76,7 +76,7 @@
       "name": "a young agent store is called 30 days",
       "find": "days: Math.min(a.days_counted, win),",
       "replace": "days: win,",
-      "expect": "FAIL a young agent store says its days: \"AI agents, 12 d\", and since when in the title"
+      "expect": "FAIL a young agent store says its days: \"AI bots, 12 d\", and since when in the title"
     },
     {
       "name": "a count that is not ready loses its reason",
@@ -95,6 +95,18 @@
       "find": "${names.join(' and ')} on ${chainName(c)}",
       "replace": "the lists on ${chainName(c)}",
       "expect": "FAIL ...the tokens' title names every list summed, by chain"
+    },
+    {
+      "name": "the tile is called AI agents again",
+      "find": "agents: `AI bots, ${t.days} d`, tokens",
+      "replace": "agents: `AI agents, ${t.days} d`, tokens",
+      "expect": "FAIL the labels: \"checks, 30 d\", \"AI bots, 30 d\""
+    },
+    {
+      "name": "the title says only agents, not every program",
+      "find": ": AI agents, catalogs and scanners, counted once per address and user agent; our own monitors left out.${named}`",
+      "replace": ": AI agents.${named}`",
+      "expect": "FAIL ...the agents' title (owner, 09.12)"
     }
   ]
 }

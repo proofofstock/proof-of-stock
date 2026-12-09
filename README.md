@@ -24,7 +24,7 @@ Does the very swap go through: with a wallet address, a dry run, never signed or
 guard's spending policy, in your agent's own code. Tokenized stocks are a kind of real-world asset (RWA); we check stocks only,
 not bonds, funds or commodities.
 
-We are a centralised service, and that is why every claim here comes with a way to check it without us. The chain is
+We are a centralized service, and that is why every claim here comes with a way to check it without us. The chain is
 not here so that we can be trusted: it is here so that we cannot rewrite yesterday.
 
 **Check us first:** every day a public exam asks the live service every token on both issuers' lists plus the week's
@@ -235,14 +235,14 @@ DexScreener and GeckoTerminal.
 | `deployment/` | the nginx and systemd units the live site runs on |
 | `docs/` | the documentation served at [proofofstock.com/docs](https://proofofstock.com/docs/) |
 
-## Licence, security, contact
+## License, security, contact
 
-- Code under the [MIT licence](LICENSE).
-- **Data use.** The licence covers the code, not the data the service serves. Use the answers in your agent or app to
+- Code under the [MIT license](LICENSE).
+- **Data use.** The license covers the code, not the data the service serves. Use the answers in your agent or app to
   decide on a token; they are not for training or evaluating models, bulk collection into a dataset or redistribution
   ([Use of our data](docs/legal.md#use-of-our-data)).
 - **The name is not the code.** "Proof of Stock", the domains proofofstock.com and proofofstock.xyz and the badge are trademarks of the
-  project's owner and are not covered by that licence. Fork the code, run it, sell what you build with it. What you
+  project's owner and are not covered by that license. Fork the code, run it, sell what you build with it. What you
   may not do is publish it under this name or badge, or let a reader think an answer came from here when it did
   not: the whole point of this service is that a verdict can be traced to who made it.
 - Found a vulnerability? See [SECURITY.md](SECURITY.md). Please do not open a public issue for it.

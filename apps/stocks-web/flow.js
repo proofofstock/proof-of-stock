@@ -51,7 +51,7 @@
       var c = part(svg, 's' + j).querySelector('.fl-st'), x = +c.getAttribute('cx'), y = +c.getAttribute('cy')
       stations.push({ x: x, y: y, t: T_IN + Math.hypot(x - p0.x, y - p0.y) / lr * T_RAIL })
     }
-    return (svg.flRoutes[key] = { frames: frames, stations: stations, port: r.getPointAtLength(lr) })
+    return (svg.flRoutes[key] = { frames: frames, stations: stations })
   }
   /** The first stretch of a wire not taken: where the answer could have gone, fading as it leaves the block. */
   function ghost (svg, o) {
@@ -96,8 +96,8 @@
       m = fx.appendChild(el('circle', 'fl-ghost', { r: 3.2, opacity: 0 }))
       m.animate(ghost(svg, i), { duration: 460, delay: leave, easing: 'ease-out' })
     }
-    m = fx.appendChild(el('g', 'fl-f fl-' + kind, { transform: 'translate(' + rt.port.x + ' ' + rt.port.y + ')' })).appendChild(el('circle', 'fl-f-ring', { r: 5, opacity: 0 }))
-    m.animate([{ transform: 'scale(1)', opacity: 0.9 }, { transform: 'scale(3)', opacity: 0 }], { duration: 560, delay: leave, easing: 'ease-out' })
+    // No ring at the block's edge as the answer leaves (09.12, owner: a ring on the border beside the dot already past it
+    // read as the answer drawn twice). The answer's own pulse at its node says it arrived.
     // sent, and arrived: the asker blinks, the answer pulses once and names its reason
     part(svg, 'q' + e.src).querySelector('.fl-ping').animate([{ opacity: 0 }, { opacity: 1, offset: 0.25 }, { opacity: 0 }], { duration: 620 })
     var node = part(svg, 'v' + out), box = node.querySelector('rect')

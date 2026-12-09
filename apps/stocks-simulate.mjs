@@ -29,7 +29,7 @@
 //   (STP_AGGREGATOR_PER_S), and no client key may take more than its share of a second (AGGREGATOR_SHARE), so a few
 //   addresses varying the amount past the cache cannot keep every other caller at "busy".
 
-import { assemble, refusalOf, resolveTicker, minReceived, selectPrimary, selectOnly, yardstickReference, QUOTE_TTL_S } from '../evm/core/stocks/simulate.mjs'
+import { assemble, refusalOf, resolveTicker, minReceived, selectPrimary, selectOnly, yardstickReference, bestExit, otherExitMatters, QUOTE_TTL_S } from '../evm/core/stocks/simulate.mjs'
 // The seconds of validity a cached quote must still have to be reused: the time the rest of an answer may take.
 export const CACHE_SPARE_S = 5
 import { rpcUrlOf, rpcUrlsOf } from '../scripts/stocks/onchain-pools.mjs'
@@ -334,15 +334,27 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
       // Aerodrome has no pool for the pair while KyberSwap delivers it from a Uniswap v4 pool: the token trades where
       // Aerodrome's quoter does not reach. Not "no route" (v2.3).
       if (aero.result === 'no_route' && kyber.result === 'ok' && kyber.deliveringV4) aero = { ...aero, result: 'unknown', reason: 'venue_unsupported' }
-      // 7. The sell-backs, for the guards (§3.4): Aerodrome's always (an RPC read, no outside API), KyberSwap's only when
-      //    its line would be the primary without it, so the shared aggregator is asked no more than the answer needs.
+      // 7. The sell-backs, for the guards (§3.4): a line's tokens are quoted for sale on both venues we ask, and the best
+      //    exit is the one its fit is judged by (bestExit; core-truth audit, 09.12: one pool's thin side made a cheap exit
+      //    through the aggregator read as a costly round trip). Aerodrome's line always, on its own venue (an RPC read),
+      //    and through the aggregator only when that exit decides its fit (otherExitMatters): the aggregator's share per
+      //    client is a few calls a second, and KyberSwap's build needs one of them. KyberSwap's line only when it would be
+      //    the primary without its sell-back, on both venues (Aerodrome's side is an RPC read).
       await readWalletRule()
-      const sells = { aerodrome: await inTime(sellOf('aerodrome', aero), lateQuote('aerodrome')) }
+      const exitsOf = async (own, line, askOther) => {
+        const other = own === 'aerodrome' ? 'kyberswap' : 'aerodrome'
+        const [a, b] = await Promise.all([inTime(sellOf(own, line), lateQuote(own)), askOther !== true ? null : inTime(sellOf(other, line), lateQuote(other))])
+        const b2 = askOther === 'if_it_matters' && otherExitMatters({ quote: line, own: a, amountIn, mid: line && line.mid }) ? await inTime(sellOf(other, line), lateQuote(other)) : b
+        return bestExit(a, b2)
+      }
+      const sells = { aerodrome: await exitsOf('aerodrome', aero, 'if_it_matters') }
       // The issuer's current reference, which an Aerodrome mid must sit near to be a yardstick for KyberSwap's route.
       const yardRef = yardstickReference(passport, dec, C.stable.decimals)
       selection = selectPrimary({ aerodrome: aero, kyberswap: kyber, sells, amountIn, reference: yardRef })
-      if (selection.primary === 'kyberswap') {
-        sells.kyberswap = await inTime(sellOf('kyberswap', kyber), lateQuote('kyberswap'))
+      // KyberSwap's line is asked for its exits when it would be the primary, and when Aerodrome's line is the primary
+      // on its buy alone (its exit not measured): a fit line whose round trip was read goes first (core-truth audit, 10.12).
+      if (selection.primary === 'kyberswap' || (selection.primary === 'aerodrome' && selection.lines.aerodrome.exit_measured === false && selection.lines.kyberswap.fit === true)) {
+        sells.kyberswap = await exitsOf('kyberswap', kyber, true)
         selection = selectPrimary({ aerodrome: aero, kyberswap: kyber, sells, amountIn, reference: yardRef })
       }
       if (selection.primary === 'aerodrome') { quote = aero; second = [kyber] } else if (selection.primary === 'kyberswap') { quote = kyber; second = [aero] }

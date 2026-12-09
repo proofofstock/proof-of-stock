@@ -125,7 +125,9 @@
             "block": { "$ref": "#/definitions/quote_block" },
             "tokens_in_base_units": { "type": ["string", "null"], "pattern": "^[0-9]+$" },
             "usd_back": { "type": ["number", "null"] },
-            "round_trip_cost": { "type": ["number", "null"], "description": "1 - usd_back / usd" }
+            "round_trip_cost": { "type": ["number", "null"], "description": "1 - usd_back / usd" },
+            "tokens_of": { "enum": ["aerodrome", "kyberswap", null], "description": "the venue whose buy quote's tokens are sold back; source is the venue of the exit taken, the best of those asked (since 09.12). Absent in older answers: then source names both" },
+            "exits": { "type": "array", "description": "every venue asked for the same tokens' sell-back, each with its own result and return; the one taken is the one that returns the most", "items": { "type": "object", "required": ["result", "source"], "properties": { "result": { "$ref": "#/definitions/quote_result" }, "reason": { "$ref": "#/definitions/quote_reason" }, "source": { "enum": ["aerodrome", "kyberswap", null] }, "usd_back": { "type": ["number", "null"] }, "round_trip_cost": { "type": ["number", "null"] } } } }
           }
         }
       ]
@@ -278,7 +280,8 @@
         "unfit": { "type": "array", "items": { "$ref": "#/definitions/unfit_reason" }, "uniqueItems": true },
         "pool_price_impact": { "type": ["number", "null"], "description": "the effective price over the quoted pool's own mid (slot0 at the quote's block), minus one; fee included" },
         "impact_basis": { "enum": ["own_pool_mid", "single_pool_mid", "aerodrome_pool_mid", "not_measured", null], "description": "what pool_price_impact was measured on: own_pool_mid (Aerodrome's quoted pool), single_pool_mid (KyberSwap's own output, its whole route being that one pool), aerodrome_pool_mid (KyberSwap's own output on a route across pools, against the mid of the Aerodrome pool quoted in the same answer, while that pool passed its own guards and its mid sat within 2% of the issuer's current reference), not_measured (no mid to measure against: judged by its sell-back and the divergence only)" },
-        "sell_back_share": { "type": ["number", "null"], "minimum": 0, "description": "this line's sell-back of the tokens over the input; null when not read" }
+        "sell_back_share": { "type": ["number", "null"], "minimum": 0, "description": "this line's sell-back of the tokens over the input; null when not read" },
+        "exit_measured": { "type": ["boolean", "null"], "description": "false when no sell-back of this line's tokens was measured (not read or not asked): its fit rests on the buy alone, it is the primary only when no fit line's exit was measured, and check_before_buy's simulated_buy is unknown (sell_back_unread) on it; null when the line has no quote" }
       }
     },
     "route": {

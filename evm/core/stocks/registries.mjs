@@ -82,13 +82,25 @@ async function getJson (fetchImpl, url) {
  */
 export const mintedOf = (r) => (!r ? null : r.issuer === 'robinhood' || r.supply_known === false ? null : r.supplied !== false)
 
-/** Coinbase tokenized stocks (on Base). Throws unless every page was read. */
-export async function readCoinbase (fetchImpl = fetch, { chainId, onBody = null } = {}) {
+/** The page size the list is read at, and the one its one-line recipe asks for (list-proof.mjs). */
+export const COINBASE_PAGE = 500
+/** The smaller page a full page with no cursor is read again at, following its cursors. */
+export const COINBASE_CROSS_PAGE = 100
+/**
+ * Coinbase tokenized stocks (on Base). Throws unless every page was read.
+ *
+ * ⚠ A FULL PAGE WITH NO CURSOR IS NOT AN END. The API answers next_page_token while more pages follow and leaves it out
+ *   on the last page (checked 09.12.2026 with a small page size and with the whole list on one page). A page that comes
+ *   back full with no cursor may be a list cut at the server's own cap: it is read again at COINBASE_CROSS_PAGE, cursor
+ *   by cursor, and kept only when both reads hold the same addresses. Otherwise this throws (`list_may_be_cut`), the
+ *   last good copy stays, and the list's staleness is what alerts.
+ */
+export async function readCoinbase (fetchImpl = fetch, { chainId, onBody = null, pageSize = COINBASE_PAGE, cross = false } = {}) {
   if (!Number.isInteger(chainId)) throw new Error('coinbase: chainId is required')
   const out = []
   let token = null
   for (let page = 0; page < MAX_PAGES; page++) {
-    const url = COINBASE_URL + '?page_size=500' + (token ? '&page_token=' + encodeURIComponent(token) : '')
+    const url = COINBASE_URL + '?page_size=' + pageSize + (token ? '&page_token=' + encodeURIComponent(token) : '')
     const body = await getJson(fetchImpl, url)
     if (onBody) onBody('coinbase:tokenized-stocks', body)
     if (!body || !Array.isArray(body.tokens)) throw new Error('coinbase: body has no tokens array')
@@ -105,6 +117,14 @@ export async function readCoinbase (fetchImpl = fetch, { chainId, onBody = null 
       })
     }
     token = str(body.next_page_token)
+    // The cross-read is only compared with: its own last page may be full.
+    if (!token && !cross && body.tokens.length >= pageSize) {
+      const again = await readCoinbase(fetchImpl, { chainId, pageSize: COINBASE_CROSS_PAGE, cross: true })
+      const set = (rs) => rs.map((r) => r.address).sort().join()
+      if (set(again) !== set(out)) throw new Error(`coinbase: list_may_be_cut: a full page of ${pageSize} with no next_page_token holds ${out.length}, the read at ${COINBASE_CROSS_PAGE} a page ${again.length}`)
+      // The same list both ways: it is exactly a full page. Its pages are the cross-read's, so no one-page recipe is offered.
+      return Object.defineProperty(out, 'pages', { value: again.pages, enumerable: false })
+    }
     // How many pages it took, for the list's proof (evm/core/stocks/list-proof.mjs): its one-page recipe holds only then.
     if (!token) return Object.defineProperty(out, 'pages', { value: page + 1, enumerable: false })
   }

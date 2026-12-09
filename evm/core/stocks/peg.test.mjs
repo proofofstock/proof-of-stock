@@ -166,6 +166,24 @@ const fakeFetch = (routes) => async (url) => {
   check('coinbase: a failed second page throws instead of returning half a list', threw)
 }
 {
+  // A full page with no cursor (09.12): read again at the smaller page, cursor by cursor, and kept only when both agree.
+  const addr = (i) => '0x' + i.toString(16).padStart(40, '0')
+  const all = Array.from({ length: 500 }, (_, i) => ({ contract_address: addr(i + 1) }))
+  // A page of at most 500; a cursor while more follow, except at a page of 500 on a server that drops it there (cut).
+  const served = (list, cut = false) => (u) => {
+    const q = new URL(u), size = Math.min(Number(q.searchParams.get('page_size')), 500), from = Number(q.searchParams.get('page_token') || 0)
+    const more = from + size < list.length && !(cut && size === 500)
+    return { body: { tokens: list.slice(from, from + size), ...(more ? { next_page_token: String(from + size) } : {}) } }
+  }
+  const exact = await readCoinbase(fakeFetch({ [COINBASE_URL]: served(all) }), { chainId: 8453 })
+  check('coinbase: a list of exactly one full page, the same both ways, is kept, and offers no one-page recipe', exact.length === 500 && exact.pages === 5)
+  // A server that caps a page at 500 and names no cursor past it, while its smaller pages do: the list was cut.
+  const longer = [...all, ...Array.from({ length: 30 }, (_, i) => ({ contract_address: addr(1000 + i) }))]
+  let cut = null
+  try { await readCoinbase(fakeFetch({ [COINBASE_URL]: served(longer, true) }), { chainId: 8453 }) } catch (e) { cut = e.message }
+  check('coinbase: a full page with no cursor that the smaller read outgrows throws list_may_be_cut, never half a list', /list_may_be_cut/.test(String(cut)), cut)
+}
+{
   const assets = { assets: [
     { tokenSymbol: 'NVDA', isin: 'US67066G1040', currentMultiplier: '1.001148322800714293', pendingMultiplier: '', status: 'ASSET_STATUS_ACTIVE', deployments: [{ chainId: 4663, contractAddress: '0x' + 'CC'.repeat(20) }] },
     { tokenSymbol: 'ELSE', status: 'ASSET_STATUS_ACTIVE', deployments: [{ chainId: 1, contractAddress: '0x' + 'dd'.repeat(20) }] },

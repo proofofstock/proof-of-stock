@@ -1,0 +1,46 @@
+{
+  "_finding": "Outside review of #460, 10.12: nothing pinned sell_back.tokens_of and sell_back.exits on an assembled answer. The end-to-end answer must carry the buy's venue in tokens_of and every exit asked in exits, and the honeypot (Aerodrome's exit thin, KyberSwap's not read) must leave Aerodrome's line unfit.",
+  "target": "evm/core/stocks/simulate.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-simulate.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "tokens_of is dropped from the answer",
+      "find": "  return { ...main, tokens_of: tokensOf, ...(exits ? { exits } : {}) }",
+      "replace": "  return { ...main, ...(exits ? { exits } : {}) }",
+      "expect": "FAIL the Aerodrome exit thin, the KyberSwap exit fine"
+    },
+    {
+      "name": "exits are dropped from the answer",
+      "find": "  return { ...main, tokens_of: tokensOf, ...(exits ? { exits } : {}) }",
+      "replace": "  return { ...main, tokens_of: tokensOf }",
+      "expect": "FAIL ...both exits are kept"
+    },
+    {
+      "name": "assemble names no buy venue for the sell-back",
+      "find": "buyOk: ok, tokensOf: ok ? q.source : null })",
+      "replace": "buyOk: ok, tokensOf: null })",
+      "expect": "FAIL ...the assembled answer carries tokens_of and every exit asked"
+    },
+    {
+      "name": "the honeypot: a sibling not read is taken over a thin exit read",
+      "find": "  const best = ok.length ? ok.reduce((a, b) => (BigInt(b.amountOut) > BigInt(a.amountOut) ? b : a)) : (own || other)\n",
+      "replace": "  const best = read.find((x) => x.result === 'unknown') || (ok.length ? ok.reduce((a, b) => (BigInt(b.amountOut) > BigInt(a.amountOut) ? b : a)) : (own || other))\n",
+      "expect": "FAIL honeypot: Aerodrome's exit thin, KyberSwap's not read"
+    },
+    {
+      "name": "the lead says nothing of a fit on the quote alone",
+      "find": "    if (a.quote && a.quote.fit === true && a.quote.exit_measured === false) parts.push(",
+      "replace": "    if (false) parts.push(",
+      "expect": "FAIL Robinhood Chain, the sell-back not read"
+    },
+    {
+      "name": "the refused Aerodrome exit is said as not read",
+      "find": "  if (unread && unread.reason === 'venue_not_allowed_by_issuer') s +=",
+      "replace": "  if (false) s +=",
+      "expect": "FAIL ...but Aerodrome's sell-back, which that router pulls"
+    }
+  ]
+}

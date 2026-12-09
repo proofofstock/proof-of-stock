@@ -31,9 +31,10 @@ console.log('addresses_sha256')
 console.log('the recipe')
 {
   const cb = recipeFor('coinbase', 8453, 338)
-  check('Coinbase: one page of 500, every contract_address, then the shared tail', cb.source === 'https://api.coinbase.com/v1/tokenized-stocks?page_size=500' && cb.reproduce === "curl -fsS 'https://api.coinbase.com/v1/tokenized-stocks?page_size=500' | jq -r '.tokens[].contract_address' | tr -d '\\r' | tr 'A-F' 'a-f' | LC_ALL=C sort | sha256sum" && cb.reproduce_unavailable === null, cb.reproduce)
+  check('Coinbase: one page of 500, every contract_address, failing on a full page or a next page, then the shared tail', cb.source === 'https://api.coinbase.com/v1/tokenized-stocks?page_size=500' && cb.reproduce === "curl -fsS 'https://api.coinbase.com/v1/tokenized-stocks?page_size=500' | jq -r 'if (.tokens|length) >= 500 or ((.next_page_token // \"\") != \"\") then error(\"more than one page of 500: follow next_page_token\") else .tokens[].contract_address end' | tr -d '\\r' | tr 'A-F' 'a-f' | LC_ALL=C sort | sha256sum" && cb.reproduce_unavailable === null, cb.reproduce)
   check('...and no recipe once the list outgrows one page, rather than a wrong one, with the reason', recipeFor('coinbase', 8453, 500).reproduce === null && /next_page_token/.test(recipeFor('coinbase', 8453, 500).reproduce_unavailable))
   // Review of #60: the recipe reads one page, so it follows the pages the reader needed, not the record count.
+  check('...and none for a list of exactly 500 read on one page: a full page may have been cut', recipeFor('coinbase', 8453, 500, 1).reproduce === null)
   check('...and none when the reader needed two pages, even for under 500 records (a server capping pages lower)', recipeFor('coinbase', 8453, 338, 2).reproduce === null && recipeFor('coinbase', 8453, 338, 1).reproduce !== null)
   const paged = Object.defineProperty([{ address: a(1) }], 'pages', { value: 3, enumerable: false })
   check('...the stamp reads the pages the reader left on its list', stampList({ issuer: 'coinbase', chainId: 8453, records: paged }).reproduce === null)

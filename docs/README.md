@@ -98,7 +98,7 @@ Why it works the way it does.
   Stock tells the original from the rest, live in the browser; nothing is signed.
 - [Threat model](explanation/threat-model.md): who this service does not trust and what it does about each of them,
   what it refuses to claim, what it does not defend against, and what a successful attack would look like.
-- [Legal](legal.md): not advice, no affiliation, data as is, licence.
+- [Legal](legal.md): not advice, no affiliation, data as is, license.
 - [Changelog](changelog.md): every release, what changed and what broke.
 
 [Not investment advice](legal.md)

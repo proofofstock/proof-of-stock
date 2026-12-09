@@ -115,6 +115,8 @@ console.log('Base: Aerodrome\'s own quote first, KyberSwap the second line')
 
 console.log('the quotes are held to what was asked')
 {
+  const rhUm = await run(world('robinhood', { kyber: ({ rs, sell }) => (sell ? { status: 502, body: {} } : { status: 200, body: { code: 0, data: { routeSummary: rs } } }) }))
+  check('Robinhood Chain, the sell-back not read: the quote says exit_measured false, and the lead says its fit rests on the quote alone', rhUm.body.quote.result === 'ok' && rhUm.body.quote.fit === true && rhUm.body.quote.exit_measured === false && /Its fit rests on the quote alone: no sell-back of those tokens was measured, so the round trip is not known\./.test(rhUm.body.summary), JSON.stringify([rhUm.body.quote.fit, rhUm.body.quote.exit_measured, rhUm.body.summary]))
   const swapTo = (patch) => world('robinhood', { kyber: ({ rs, sell }) => ({ status: 200, body: { code: 0, data: { routeSummary: { ...rs, ...patch(sell) } } } }) })
   const a = await run(swapTo((sell) => (sell ? {} : { tokenOut: OTHER })))
   check('a quote for another token is quote_mismatch', a.body.quote.result === 'unknown' && a.body.quote.reason === 'quote_mismatch' && a.body.verdict.listed === true)
@@ -319,7 +321,10 @@ console.log('Aerodrome: the whole input, read strictly')
   const allPart = await run(world('base', { partial: { 10: true } }))
   check('...and when every pool stopped short, there is no route for this size', aeroLine(allPart.body).result === 'no_route')
   const sellPart = await run(world('base', { partial: { sell: true } }))
-  check('...the sell-back is held to the same rule: none back, so Aerodrome\'s line is unfit (sell_back_low)', aeroLine(sellPart.body).result === 'ok' && aeroLine(sellPart.body).sell_back_share === 0 && aeroLine(sellPart.body).unfit.includes('sell_back_low') && sellPart.body.quote.source === 'kyberswap')
+  const exitOf = (b, src) => ((b.sell_back && b.sell_back.exits) || []).find((x) => x.source === src)
+  check('...the sell-back is held to the same rule: none back on Aerodrome (no_route), so its line\'s exit is taken through KyberSwap', sellPart.body.quote.source === 'aerodrome' && (exitOf(sellPart.body, 'aerodrome') || {}).result === 'no_route' && sellPart.body.sell_back.source === 'kyberswap' && sellPart.body.sell_back.tokens_of === 'aerodrome', JSON.stringify(sellPart.body.sell_back))
+  const sellPartK = await run(world('base', { partial: { sell: true }, kyberOut: (amt, sell) => (sell ? 1000n : 24950000n) }))
+  check('...and with KyberSwap\'s exit thin too, Aerodrome\'s line is unfit (sell_back_low)', aeroLine(sellPartK.body).result === 'ok' && aeroLine(sellPartK.body).unfit.includes('sell_back_low'), JSON.stringify(aeroLine(sellPartK.body)))
   const shortQ = await run(world('base', { quotes: { 1: REVERT, 10: 'short', 50: REVERT } }))
   check('a successful answer that is not the Quoter\'s four words is unreadable, not "no route": quote_empty', aeroLine(shortQ.body).result === 'unknown' && aeroLine(shortQ.body).reason === 'quote_empty')
   const fee0 = await run(world('base', { baseFee: null }))
@@ -482,9 +487,29 @@ console.log('Base: the primary is the fit quote (v2.3, §3.4)')
   check('...the v4 pool is named in the route by its id', JSON.stringify(v4.body.quote.route.pool_ids) === JSON.stringify([V4]), JSON.stringify(v4.body.quote.route))
   // KyberSwap through the very pool Aerodrome quoted, with an output of its own 8.7% under that pool's mid, while
   // Aerodrome's line fails its sell-back: KyberSwap is measured on its own output, never on Aerodrome's 0.4%.
+  // The best exit (owner, 09.12): Aerodrome's buy is fair but its pool takes the tokens back for cents, while KyberSwap
+  // takes the same tokens back near the price. The line is fit on that exit, and both legs' venues are named.
+  const exitW = world('base', { sellOut: 30000n, kyberPool: ELSE, kyberOut: (amt, sell) => (sell ? 24800000n : 23000000n) })
+  const ex = await run(exitW)
+  const exits = (ex.body.sell_back && ex.body.sell_back.exits) || []
+  check('the Aerodrome exit thin, the KyberSwap exit fine: Aerodrome\'s line is fit, its sell-back taken via KyberSwap', ex.body.outcome === 'quoted' && ex.body.quote.source === 'aerodrome' && ex.body.quote.fit === true && ex.body.sell_back.source === 'kyberswap' && ex.body.sell_back.tokens_of === 'aerodrome' && ex.body.sell_back.usd_back === 24.8, JSON.stringify(ex.body.sell_back))
+  check('...both exits are kept, each with its own venue and return', exits.length === 2 && exits.some((x) => x.source === 'aerodrome' && x.usd_back === 0.03) && exits.some((x) => x.source === 'kyberswap' && x.usd_back === 24.8), JSON.stringify(exits))
+  check('...the lead names each leg\'s venue, and the other exit beside it, as they are far apart', /quoted now via KyberSwap, returns \$24\.80 \(bought via Aerodrome, sell-back via KyberSwap: the better exit\)\./.test(ex.body.summary) && /Aerodrome would return \$0\.03000 for the same tokens\./.test(ex.body.summary), ex.body.summary)
+  check('...and the aggregator is asked twice: the buy, and the exit that decided the fit', aggCalls(exitW, '/routes') === 2)
+  check('...the assembled answer carries tokens_of and every exit asked', ex.body.sell_back.tokens_of === 'aerodrome' && Array.isArray(ex.body.sell_back.exits) && ex.body.sell_back.exits.map((x) => x.source).sort().join() === 'aerodrome,kyberswap', JSON.stringify(ex.body.sell_back))
+  // The honeypot (outside review of #460, 10.12): Aerodrome's exit thin and KyberSwap's exit not read (an outage).
+  // The thin exit read stands: Aerodrome's line is unfit, never quoted from it, and the lead says the other was not read.
+  const hpW = world('base', { sellOut: 30000n, kyberPool: ELSE, kyber: ({ rs, sell }) => (sell ? { status: 502, body: {} } : { status: 200, body: { code: 0, data: { routeSummary: { ...rs, amountOut: '23000000' } } } }) })
+  const hp = await run(hpW)
+  check('honeypot: Aerodrome\'s exit thin, KyberSwap\'s not read: Aerodrome\'s line unfit (sell_back_low), never the primary', hp.body.venues.aerodrome && hp.body.venues.aerodrome.fit === false && hp.body.venues.aerodrome.unfit.includes('sell_back_low') && hp.body.quote.source !== 'aerodrome', JSON.stringify([hp.body.quote, hp.body.venues.aerodrome]))
+  // An exit not measured (core-truth audit, 10.12): Aerodrome's sell-back cannot be read, KyberSwap's line is fit with
+  // its exit measured. The line whose round trip was read is the primary; the other is fit on its quote alone, and said.
+  const umW = world('base', { sellTick: 10, sellOut: 'short', kyberOut: (amt, sell) => (sell ? 24900000n : 24950000n) })
+  const um = await run(umW)
+  check('Aerodrome\'s exit not measured, KyberSwap\'s line fit with its exit measured: KyberSwap is the primary', um.body.outcome === 'quoted' && um.body.quote.source === 'kyberswap' && um.body.quote.exit_measured === true && um.body.venues.aerodrome.fit === true && um.body.venues.aerodrome.exit_measured === false, JSON.stringify([um.body.quote.source, um.body.venues.aerodrome]))
   const sameW = world('base', { sellOut: 30000n, kyberOut: (amt, sell) => (sell ? 24900000n : 23000000n) })
   const same = await run(sameW)
-  check('KyberSwap through Aerodrome\'s pool is measured on its own output against that mid: pool_thin, no_fit_quote', same.body.quote.reason === 'no_fit_quote' && same.body.venues.kyberswap.impact_basis === 'single_pool_mid' && same.body.venues.kyberswap.unfit.includes('pool_thin') && Math.abs(same.body.venues.kyberswap.pool_price_impact - (25 / 23 - 1)) < 1e-9, JSON.stringify(same.body.venues.kyberswap))
+  check('KyberSwap through Aerodrome\'s pool is measured on its own output against that mid: pool_thin', same.body.venues.kyberswap.impact_basis === 'single_pool_mid' && same.body.venues.kyberswap.unfit.includes('pool_thin') && Math.abs(same.body.venues.kyberswap.pool_price_impact - (25 / 23 - 1)) < 1e-9, JSON.stringify(same.body.venues.kyberswap))
   check('...and a route through another pool is not measured, said so', dr.body.quote.impact_basis === 'not_measured' && dr.body.quote.pool_price_impact === null)
   // A route whose own hops contradict the amount its summary names: no price, never the summary's number.
   const lie = ({ rs, sell }) => ({ status: 200, body: { code: 0, data: { routeSummary: sell ? rs : { ...rs, amountOut: '24950000', route: [[{ ...rs.route[0][0], amountOut: '10000' }]] } } } })
@@ -791,7 +816,9 @@ console.log('the issuer\'s B20 rules (docs/b20-transfers-tz.md §4)')
   const a = await b20World({ policies: { ...zero, executor: '4' }, kinds: { 4: { type: 'block', members: [D.router] } } })
   const ar = await run(a.wd, { wallet: W }, { data: a.data })
   check('the Aerodrome router refused as executor: the single-pool buy is still quoted (the pool pays the wallet)', ar.body.outcome === 'quoted' && ar.body.quote.result === 'ok' && ar.body.simulation.result === 'would_succeed')
-  check('...but the sell-back, which that router pulls, is venue_not_allowed_by_issuer', ar.body.sell_back.result === 'unknown' && ar.body.sell_back.reason === 'venue_not_allowed_by_issuer' && /refuse the router the sell-back would use/.test(ar.body.summary))
+  // The best exit (09.12/10.12): Aerodrome's exit, which that router pulls, is refused, so that venue is no exit; the
+  // same tokens' exit through KyberSwap is asked and measured, and the lead says Aerodrome's is refused.
+  check('...but Aerodrome\'s sell-back, which that router pulls, is venue_not_allowed_by_issuer: the exit is measured through KyberSwap, the refusal said', ((ar.body.sell_back.exits || []).find((x) => x.source === 'aerodrome') || {}).reason === 'venue_not_allowed_by_issuer' && ar.body.sell_back.source === 'kyberswap' && ar.body.sell_back.tokens_of === 'aerodrome' && ar.body.quote.exit_measured === true && /The issuer's B20 rules on chain refuse Aerodrome's exit for the same tokens\./.test(ar.body.summary), ar.body.summary)
   const pl = await b20World({ policies: { ...zero, sender: '4' }, kinds: { 4: { type: 'block', members: [POOL] } } })
   const plr = await run(pl.wd, {}, { data: pl.data })
   check('the pool the quote chose, refused as a sender: that line is venue_not_allowed_by_issuer, no sell-back on it', plr.body.quote.reason === 'venue_not_allowed_by_issuer' && plr.body.sell_back.reason === 'no_buy_quote')
@@ -812,7 +839,7 @@ console.log('the issuer\'s B20 rules (docs/b20-transfers-tz.md §4)')
   // The buy takes POOL; the reverse quote can only go through POOL2. The pool checked is the one the sell-back uses.
   const sbB = await b20World({ policies: { ...zero, receiver: '5' }, kinds: { 5: { type: 'block', members: [POOL2] } }, o: { sellTick: 50 } })
   const sbBr = await run(sbB.wd, {}, { data: sbB.data })
-  check('the sell-back through another pool, that pool refused as a receiver: venue_not_allowed_by_issuer', sbBr.body.quote.result === 'ok' && sbBr.body.sell_back.result === 'unknown' && sbBr.body.sell_back.reason === 'venue_not_allowed_by_issuer', JSON.stringify(sbBr.body.sell_back))
+  check('the sell-back through another pool, that pool refused as a receiver: Aerodrome\'s exit venue_not_allowed_by_issuer, the exit taken through KyberSwap', sbBr.body.quote.result === 'ok' && ((sbBr.body.sell_back.exits || []).find((x) => x.source === 'aerodrome') || {}).reason === 'venue_not_allowed_by_issuer' && sbBr.body.sell_back.source === 'kyberswap', JSON.stringify(sbBr.body.sell_back))
   const sbA = await b20World({ policies: { ...zero, receiver: '5' }, kinds: { 5: { type: 'block', members: [POOL] } }, o: { sellTick: 50 } })
   const sbAr = await run(sbA.wd, {}, { data: sbA.data })
   check('...and the buy pool refused as a receiver does not stop a sell-back through another pool', sbAr.body.sell_back.result === 'ok', JSON.stringify(sbAr.body.sell_back))
@@ -886,7 +913,14 @@ console.log('the issuer\'s B20 rules (docs/b20-transfers-tz.md §4)')
   const KP = '0x' + '8e'.repeat(20)
   const ks = await b20World({ policies: { ...zero, receiver: '6' }, kinds: { 6: { type: 'block', members: [KP] } }, o: { quotes: { 1: REVERT, 10: 10000n, 50: REVERT }, sellOut: 30000n, kyberPool: KP, kyberOut: (amt, sell) => (sell ? 24900000n : 24950000n) } })
   const ksr = await run(ks.wd, {}, { data: ks.data })
-  check('KyberSwap primary on Base: a sell-back pool the receiver policy refuses gives no sell-back (venue_not_allowed_by_issuer)', ksr.body.quote.source === 'kyberswap' && ksr.body.sell_back.result === 'unknown' && ksr.body.sell_back.reason === 'venue_not_allowed_by_issuer', JSON.stringify([ksr.body.quote.source, ksr.body.sell_back]))
+  // The best exit (09.12): the refused venue is no exit for those tokens; the only other one, Aerodrome's drained pool,
+  // returns cents, so KyberSwap's line fails its sell-back and nothing is quoted. Never "unknown" read as a pass.
+  const exitK = (b) => ((b.venues && b.venues.kyberswap) || {})
+  check('KyberSwap on Base: a sell-back pool the receiver policy refuses is no exit, and Aerodrome\'s cents are its best: unfit (sell_back_low)', ksr.body.quote.source !== 'kyberswap' && exitK(ksr.body).unfit && exitK(ksr.body).unfit.includes('sell_back_low'), JSON.stringify([ksr.body.quote, exitK(ksr.body)]))
+  const ks2 = await b20World({ policies: { ...zero, receiver: '6' }, kinds: { 6: { type: 'block', members: [KP] } }, o: { quotes: { 1: REVERT, 10: 10000n, 50: REVERT }, sellOut: 24800000n, kyberPool: KP, kyberOut: (amt, sell) => (sell ? 24900000n : 24950000n) } })
+  const ks2r = await run(ks2.wd, {}, { data: ks2.data })
+  const refusedExit = ((ks2r.body.sell_back && ks2r.body.sell_back.exits) || []).find((x) => x.source === 'kyberswap')
+  check('...with Aerodrome taking the tokens back near the price: KyberSwap the primary, its exit via Aerodrome, the refused one kept with its reason', ks2r.body.quote.source === 'kyberswap' && ks2r.body.sell_back.source === 'aerodrome' && ks2r.body.sell_back.tokens_of === 'kyberswap' && refusedExit && refusedExit.reason === 'venue_not_allowed_by_issuer', JSON.stringify(ks2r.body.sell_back))
   // A KyberSwap hop through a v4 pool (a 32-byte id): the PoolManager sends the token, and it is refused.
   const V4ID = '0x' + '4d'.repeat(32)
   const v4 = ({ tokenIn, tokenOut, amountIn, sell, rs }) => (sell ? { status: 200, body: { code: 0, data: { routeSummary: rs } } } : { status: 200, body: { code: 0, data: { routeSummary: { ...rs, route: [[{ pool: V4ID, tokenIn, tokenOut, exchange: 'uniswap-v4', swapAmount: amountIn, amountOut: rs.amountOut }]] } } } })

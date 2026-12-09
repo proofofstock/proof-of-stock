@@ -1035,7 +1035,7 @@ curl -s https://proofofstock.com/mcp -H 'content-type: application/json' \
 The lead, for the three outcomes (every number made up, a $100 share for easy reading):
 
 ```
-TSLAc on Base is on Coinbase's list. US market: open. $25.00 of USDC would get 0.2490 TSLAc at an effective $100.40 each, quoted 2 seconds ago (Aerodrome, one pool): 0.40% above Coinbase's reference of $100.00 (updated 40 s ago), within the 3.00% default limit. The sell-back of those tokens, quoted now, returns $24.95. KyberSwap, across venues, quotes 0.2495 TSLAc for the same amount, through the same pool. As the wallet stands it lacks the USDC, the approval and the gas; with those supplied, the simulated swap did not revert at block 30000000. Facts with their time and source, not advice.
+TSLAc on Base is on Coinbase's list. US market: open. $25.00 of USDC would get 0.2490 TSLAc at an effective $100.40 each, quoted 2 seconds ago (Aerodrome, one pool): 0.40% above Coinbase's reference of $100.00 (updated 40 s ago), within the 3.00% default limit. The sell-back of those tokens, quoted now via Aerodrome, returns $24.95. KyberSwap, across venues, quotes 0.2495 TSLAc for the same amount, through the same pool. As the wallet stands it lacks the USDC, the approval and the gas; with those supplied, the simulated swap did not revert at block 30000000. Facts with their time and source, not advice.
 0x5a5a…5a5a is not on Coinbase's list on Base and copies TSLAc; the listed contract is 0xb200…0cd0. No quote was made.
 TSLAc on Base is on Coinbase's list. US market: open. No quote could be read from Aerodrome's quoter right now (rpc_unavailable), so there is no price for $25.00. Facts with their time and source, not advice.
 ```
@@ -1049,7 +1049,7 @@ result that rests on an override says what the wallet lacks before it says the s
 its effective price at most 5% over a pool's mid (Aerodrome's single pool, read from `slot0` at the quote's own
 canonical block hash; KyberSwap measured on its own output only when its whole route is that one pool, otherwise
 `impact_basis: "not_measured"`),
-its sell-back returning at least half of the input, and, against the other fit line, at most 2% less. Aerodrome is
+its sell-back returning at least 90% of the input (a round trip of at most 10%), and, against the other fit line, at most 2% less. Aerodrome is
 the price while it is fit (the buy button opens it); otherwise a fit KyberSwap line is, with
 `quote.source: "kyberswap"`, and the lead says plainly that Aerodrome's best single pool would give far less, without
 a price of its own. A drained pool can give a real but tiny amount: it is shown in `venues.aerodrome` with
@@ -1084,7 +1084,7 @@ and the fields are described under [`/api/simulate`](./http-api.md#route-simulat
 | `quote` | `result` (`ok`, `no_route` or `unknown` with a `reason`), `source` (`aerodrome` or `kyberswap`), `quoted_at`, `age_s`, `valid_for_s`, `cached`, `block`, `tokens_out`, `effective_price_usd`, `min_received`, `slippage_bps`, `gas`, `route`; on Base also `fit`, `unfit`, `pool_price_impact`, `sell_back_share` and `fit_rule` (the three thresholds). `block` is `{ number, hash }`, the block the quote was read at: on Aerodrome the one block all its reads were pinned to; `null` from KyberSwap, whose API names no block |
 | `premium` | `reference_usd`, `effective_premium` (or `null` with `premium_refused`), `mid_premium` (the passport's, at the pool's mid), `price_impact` (against a pool mid read with the quote, its basis in `price_impact_basis`; never the recorder's mid; or `null` with `price_impact_refused`: `no_mid_at_quote`, `no_quote`) |
 | `premium_check` | `within` is `abs(effective_premium) <= limit`, both ways; `null` with `within_refused` for a held reference, a reference of unknown age, or no premium |
-| `sell_back` | the reverse quote for the tokens just quoted: `usd_back`, `round_trip_cost` |
+| `sell_back` | the best exit for the tokens just quoted: `usd_back`, `round_trip_cost`, `source` (the exit's venue), `tokens_of` (the buy's venue) and `exits` (every venue asked, each with its own return); the lead names both legs' venues, and both exits when they are more than 2% of the input apart |
 | `venues` | on Base: `aerodrome.link` (its swap page with the checked contract filled in) and the line that is not the price (`kyberswap` beside Aerodrome, or `aerodrome` beside KyberSwap; both when none is fit), with `more_than_primary`, `same_route`, `fit` and `unfit` as facts |
 | `simulation` | with a wallet only: `would_succeed`, `would_revert` (with `revert.kind`) or `unknown` (with `reason`), `head_block`, `wallet_state`, `simulated_with` |
 | `context` | `market`, `reference` (held, halted, its age), `notes`, `liquidity` (the passport's pool depth and `thin`), `transfers` (Base: the token's B20 transfer rules, `state`, `reason`, `checked_at`, `age_s`; `null` on Robinhood Chain), `token_pause` (Robinhood Chain: the token's own `paused()` read for the answer, `paused` `true`, `false` or `null` when not read, `block`, `checked_at`, `reason`; `null` on Base) |

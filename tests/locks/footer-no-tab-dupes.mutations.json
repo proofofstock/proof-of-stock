@@ -21,7 +21,7 @@
     {
       "name": "the landing loses the shared line",
       "find": "      <!--site-foot-line-->\n",
-      "replace": "      <span>© 2026 Proof of Stock. Code under the MIT licence.</span>\n",
+      "replace": "      <span>© 2026 Proof of Stock. Code under the MIT license.</span>\n",
       "expect": "FAIL every page has the same footer"
     },
     {

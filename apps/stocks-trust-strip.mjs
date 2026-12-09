@@ -115,17 +115,18 @@ const spanShort = (s) => `${s ? Math.min(s.with_data, s.days) : WINDOW_DAYS} d`
  */
 function cellHtml (t) {
   if (t.n == null) {
-    const name = { checks: 'checks', agents: 'AI agents', tokens: 'issuer tokens', lookalikes: 'look-alikes now' }[t.key]
+    const name = { checks: 'checks', agents: 'AI bots', tokens: 'issuer tokens', lookalikes: 'look-alikes now' }[t.key]
     const why = `${name}: not counted (${t.reason}).`
     return `<div class="ts-cell ts-${t.key} ts-off" title="${esc(why)}"><b class="ts-n">${DASH}</b><span class="ts-label" aria-hidden="true">${esc(name)} · not counted</span><span class="ts-sr">${esc(why)}</span></div>`
   }
-  const short = { checks: `checks, ${spanShort(t.span)}`, agents: `AI agents, ${t.days} d`, tokens: 'issuer tokens', lookalikes: 'look-alikes now' }[t.key]
+  const short = { checks: `checks, ${spanShort(t.span)}`, agents: `AI bots, ${t.days} d`, tokens: 'issuer tokens', lookalikes: 'look-alikes now' }[t.key]
   // The apps that named themselves are small print under the general count (owner, 09.12), over the summaries' window.
   const named = t.named == null ? '' : ` Of them, ${fmt(t.named)} app${t.named === 1 ? '' : 's'} named ${t.named === 1 ? 'itself' : 'themselves'}${t.known && t.known.length ? `, among them ${namesPhrase(t.known)}` : ''}.`
   const window = t.whole ? `in the last ${t.days} days` : `in the ${t.days} day${t.days === 1 ? '' : 's'} counted so far${t.since ? ` (since ${t.since})` : ''}`
   const said = {
     checks: `MCP tool calls and API checks answered ${spanText(t.span)}, from our own request logs: not on chain.`,
-    agents: `${t.atLeast ? 'At least this many' : 'AI'} agents used Proof of Stock ${window}. ${t.definition}${named}`,
+    // "AI bots" (owner, 09.12): the count is every program that called us, not only agents, and the title says so.
+    agents: `${t.atLeast ? 'At least this many programs' : 'Programs'} called our API or MCP ${window}: AI agents, catalogs and scanners, counted once per address and user agent; our own monitors left out.${named}`,
     tokens: `Tokens on the issuers' own lists: ${listsPhrase(t.lists || [])}, each read within its freshness limit. A stock on two lists is two tokens.`,
     lookalikes: `Look-alikes on our published lists for ${andList((t.chains || []).map(chainName))}, as published now, not all-time.`,
   }[t.key]

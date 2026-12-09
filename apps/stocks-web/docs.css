@@ -112,6 +112,11 @@ body.dx a { text-decoration: none; }
 .prose .callout { display: flex; gap: 14px; margin: 0 0 22px; padding: 16px 18px; border: 1px solid var(--hair); border-radius: 14px; background: var(--panel); }
 .prose .callout > .ic { color: var(--accent-hi); margin-top: 5px; }
 .prose .callout p:last-child { margin-bottom: 0; }
+/* A long word in prose (a 0x address, a URL, a tool name in code) breaks where it must rather than push the page wider
+   than a phone (09.12, apps/layout-overflow-browser.test.mjs). Code blocks keep their own scroller. */
+.prose .callout > div { min-width: 0; }
+.prose :not(pre) > code { overflow-wrap: anywhere; }
+.prose p, .prose li, .prose td, .cat-lead { overflow-wrap: break-word; }
 
 /* Functions: an MCP tool or an HTTP route reads as a signature card. */
 .prose h2.fn, .prose h3.fn { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
@@ -145,7 +150,7 @@ body.dx a { text-decoration: none; }
 .prose a.cat-item { display: flex; gap: 12px; padding: 10px 8px; border: 0; border-radius: 10px; transition: background .15s; }
 .prose a.cat-item:hover { background: var(--panel-2); }
 .cat-item > .ic { color: var(--accent-hi); margin-top: 3px; }
-.cat-text { display: flex; flex-direction: column; min-width: 0; }
+.cat-text { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 .cat-title { color: var(--text); font: 600 var(--fs-body)/1.4 var(--sans); }
 .cat-lead { color: var(--faint); font: var(--fs-sm)/1.5 var(--sans); }
 
@@ -179,7 +184,7 @@ body.dx a { text-decoration: none; }
   .dx-main { padding: 22px 16px 24px; }
   .prose h1 { font-size: var(--fs-h1); }
   .prose .lede { font-size: var(--fs-lead); }
-  .never-grid, .qa, .cats { grid-template-columns: 1fr; }
+  .never-grid, .qa, .cats { grid-template-columns: minmax(0, 1fr); }
   .pager { grid-template-columns: 1fr; }
   .pg.next { grid-column: 1; }
 }

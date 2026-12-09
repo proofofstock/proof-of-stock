@@ -1,0 +1,106 @@
+{
+  "_finding": "Owner via the core-truth audit, 09.12: a costly round trip on the landing was one pool's thin side, while the aggregator took the same tokens back near the price. A line's sell-back is the best exit for its tokens across the venues asked (bestExit): the most returned is taken, ties to the own venue, an exit not read beside a thin one keeps the line unjudged, a venue the issuer refuses is no exit. Aerodrome's line asks the aggregator for its exit only when that exit decides its fit (otherExitMatters), so the per-client share keeps a call for the build. The lead names each leg's venue and both exits when they are more than EXITS_APART of the input apart. Outside review of #460, 10.12: an exit read is never replaced by one not read, so a honeypot's thin exit stays unfit when the aggregator is slow, and the lead says the other venue was not read. Core-truth audit, 10.12: a line whose exit was not measured is fit on its quote alone (exit_measured false), never the primary over a fit line whose exit was, and said so; an exit the issuer refuses on one venue is asked on the other.",
+  "target": "evm/core/stocks/simulate.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/simulate.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the worst exit is taken",
+      "find": "(BigInt(b.amountOut) > BigInt(a.amountOut) ? b : a)",
+      "replace": "(BigInt(b.amountOut) < BigInt(a.amountOut) ? b : a)",
+      "expect": "FAIL bestExit: the exit that returns more is taken"
+    },
+    {
+      "name": "a tie goes to the other venue",
+      "find": "(BigInt(b.amountOut) > BigInt(a.amountOut) ? b : a)",
+      "replace": "(BigInt(b.amountOut) >= BigInt(a.amountOut) ? b : a)",
+      "expect": "FAIL bestExit: a tie goes to the own venue"
+    },
+    {
+      "name": "the exits are dropped",
+      "find": "  return { ...best, exits: read }",
+      "replace": "  return { ...best }",
+      "expect": "FAIL bestExit: the exit that returns more is taken, and both are kept"
+    },
+    {
+      "name": "the aggregator is asked for an exit that already holds",
+      "find": "    if (BigInt(own.amountOut) * 10_000n >= BigInt(amountIn) * MIN_SELL_BACK_BPS) return false\n",
+      "replace": "",
+      "expect": "FAIL otherExitMatters: an own exit at the line or above is not"
+    },
+    {
+      "name": "an unread own exit asks elsewhere",
+      "find": "  } else if (own.result !== 'no_route' && !(own.result === 'unknown' && own.reason === 'venue_not_allowed_by_issuer')) return false\n",
+      "replace": "  }\n",
+      "expect": "FAIL otherExitMatters: an own exit not read, or refused by the issuer, is not asked elsewhere"
+    },
+    {
+      "name": "a pool_thin line asks the aggregator for an exit",
+      "find": "  return !(ratio && impactOver(ratio))\n}",
+      "replace": "  return true\n}",
+      "expect": "FAIL otherExitMatters: a buy already over the pool"
+    },
+    {
+      "name": "the buy leg's venue is not named",
+      "find": "? ` (bought via ${VENUE_WORDS[sb.tokens_of]}, sell-back via ${VENUE_WORDS[sb.source]}: the better exit)` : ''",
+      "replace": "? '' : ''",
+      "expect": "FAIL sellBackWords: names each leg"
+    },
+    {
+      "name": "the far exit is not said",
+      "find": "Math.abs(sb.usd_back - other.usd_back) / usdIn > EXITS_APART) s +=",
+      "replace": "Math.abs(sb.usd_back - other.usd_back) / usdIn > 1) s +=",
+      "expect": "FAIL sellBackWords: two exits far apart"
+    },
+    {
+      "name": "a near exit is said as a second one",
+      "find": "Math.abs(sb.usd_back - other.usd_back) / usdIn > EXITS_APART) s +=",
+      "replace": "Math.abs(sb.usd_back - other.usd_back) / usdIn >= 0) s +=",
+      "expect": "FAIL sellBackWords: two exits within EXITS_APART"
+    },
+    {
+      "name": "the honeypot: an unread sibling replaces a thin exit read",
+      "find": "  const best = ok.length ? ok.reduce((a, b) => (BigInt(b.amountOut) > BigInt(a.amountOut) ? b : a)) : (own || other)\n",
+      "replace": "  const best = ok.length && ok.length === read.length ? ok.reduce((a, b) => (BigInt(b.amountOut) > BigInt(a.amountOut) ? b : a)) : read.find((x) => x.result === 'unknown') || ok[0] || own || other\n",
+      "expect": "FAIL bestExit: a thin exit read beside one not read stays the sell-back"
+    },
+    {
+      "name": "otherExitMatters reads an amount that is not base units",
+      "find": "    if (!isUnits(own.amountOut) || !(BigInt(amountIn) > 0n)) return false\n",
+      "replace": "    if (!(BigInt(amountIn) > 0n)) return false\n",
+      "expect": "FAIL otherExitMatters: an own exit whose amount is not base units"
+    },
+    {
+      "name": "the unread other venue is not said",
+      "find": "  else if (unread) s += ",
+      "replace": "  else if (false) s += ",
+      "expect": "FAIL sellBackWords: the other venue asked and not read is said"
+    },
+    {
+      "name": "every line says its exit was measured",
+      "find": "  const exit_measured = sell_back_share != null\n",
+      "replace": "  const exit_measured = true\n",
+      "expect": "FAIL fitOf: no sell-back, or one not read, is exit_measured false"
+    },
+    {
+      "name": "a fit on the quote alone goes first",
+      "find": "  const primary = FIT_SOURCES.find((src) => lines[src].fit === true && lines[src].exit_measured === true) || FIT_SOURCES.find((src) => lines[src].fit === true) || null\n",
+      "replace": "  const primary = FIT_SOURCES.find((src) => lines[src].fit === true) || null\n",
+      "expect": "FAIL selectPrimary: a fit line whose exit was measured goes before"
+    },
+    {
+      "name": "an exit the issuer refuses is not asked elsewhere",
+      "find": " && !(own.result === 'unknown' && own.reason === 'venue_not_allowed_by_issuer')) return false\n",
+      "replace": ") return false\n",
+      "expect": "FAIL otherExitMatters: an own exit the issuer"
+    },
+    {
+      "name": "a refused wallet is asked elsewhere",
+      "find": "own.reason === 'venue_not_allowed_by_issuer')) return false\n",
+      "replace": "/_not_allowed_by_issuer$/.test(own.reason))) return false\n",
+      "expect": "FAIL otherExitMatters: an own exit the issuer"
+    }
+  ]
+}

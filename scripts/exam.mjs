@@ -21,7 +21,7 @@ import { addressesSha256 } from '../evm/core/stocks/list-proof.mjs'
 
 export const EXAM_VERSION = 1
 const ISSUERS = Object.freeze({
-  base: { issuer: 'coinbase', url: 'https://api.coinbase.com/v1/tokenized-stocks?page_size=500', read: (b) => (Array.isArray(b?.tokens) && !b.next_page_token ? b.tokens.map((t) => ({ address: String(t.contract_address).toLowerCase(), minted: Number(t.total_supply) > 0 })) : null) },
+  base: { issuer: 'coinbase', url: 'https://api.coinbase.com/v1/tokenized-stocks?page_size=500', read: (b) => (Array.isArray(b?.tokens) && !b.next_page_token && b.tokens.length < 500 ? b.tokens.map((t) => ({ address: String(t.contract_address).toLowerCase(), minted: Number(t.total_supply) > 0 })) : null) },
   robinhood: { issuer: 'robinhood', url: 'https://api.robinhood.com/rhj/assets', read: (b) => (Array.isArray(b?.assets) ? b.assets.map((a) => (Array.isArray(a.deployments) ? a.deployments : []).find((d) => String(d.chainId) === '4663')?.contractAddress).filter((x) => x != null).map((x) => ({ address: String(x).toLowerCase(), minted: null })) : null) },
 })
 const PAIRED_FROM = { base: '0xb20000000000000000000078ee7ce2fe4908108c', robinhood: '0x322f0929c4625ed5bad873c95208d54e1c003b2d' }

@@ -173,7 +173,7 @@ said last month.
 
 - **Denial of service beyond the per-client rate limit.** A determined flood takes the site down. Nothing is lost by
   that: the archive is on disk, anchored, and backed up.
-- **A deep Bitcoin reorganisation**, which would move what a block height means. The proofs name the block, so a reorg
+- **A deep Bitcoin reorganization**, which would move what a block height means. The proofs name the block, so a reorg
   is visible rather than hidden.
 - **A compromised dependency.** There are five, pinned, and two of them (`@noble/curves`, `@noble/hashes`) are the
   only ones in the signing path. We do not vendor them, and a malicious release of one would be a real problem.
