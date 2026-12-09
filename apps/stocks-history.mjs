@@ -8,7 +8,7 @@
 // ⚠ A BACKFILLED FACT IS SHOWN AS ONE. A case archived from the collector's older history says "first seen by our
 //   collector", never "flagged by us", and carries no flag time.
 
-import { siteBar } from './stocks-nav.mjs'
+import { siteBar, siteFoot } from './stocks-nav.mjs'
 import { symbolLabel, nameLabel, UNTRUSTED_TEXT_NOTE } from '../evm/core/stocks/untrusted-text.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -314,6 +314,7 @@ export function historyPage ({ store, chains, now, version, assets, explorers = 
     ${machine}
     <p class="st-note">Updated ${esc(new Date(now).toISOString().slice(0, 16).replace('T', ' '))} UTC · v${esc(version)} · "Not in the registry" is a fact about one list, not a verdict on a token.</p>
   </main>
+  ${siteFoot()}
 </body>
 </html>`
 }

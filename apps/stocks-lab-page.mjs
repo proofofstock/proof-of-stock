@@ -12,7 +12,7 @@
 // ⚠ OFF UNTIL THE OWNER TURNS IT ON. The server answers /lab only when POS_LAB=on is in the host's own environment
 // (/etc/pos/web.env), set after the Access rule exists, so a deploy alone never opens it to the world.
 
-import { siteBar } from './stocks-nav.mjs'
+import { siteBar, siteFoot } from './stocks-nav.mjs'
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 const ADDRESS = /^0x[0-9a-f]{40}$/
@@ -173,6 +173,7 @@ export function labPage ({ board, golden, crash, version, assets }) {
 
     <p class="st-note">v${esc(version)} · a listed token is a claim with evidence, not a verdict · symbols are the deployers' own text, shown without links · addresses are warnings, never links.</p>
   </main>
+  ${siteFoot()}
 </body>
 </html>`
 }

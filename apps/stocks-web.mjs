@@ -73,7 +73,7 @@ import { metaFor, injectMeta, withHead, headOf, SITE_TAGLINE } from '../evm/core
 import { robotsTxt, securityTxt, sitemapXml, sitemapUrls, docUrl, homeJsonLd, docJsonLd, pageJsonLd, tokenJsonLd } from './stocks-seo.mjs'
 import { uncheckedWords, tokenPage, notFoundPage, versionsOf, lookalikesOf, tokenFaq, dataTime, resolveTicker, tickerOf, titleOf, descriptionOf, shareName, TICKER_RE } from './stocks-token-page.mjs'
 import { createMcpHttp, SUPPORTED_VERSIONS, MAX_VERIFY_BATCH, toolsFor, freshnessOf, GAPS_LIMIT } from './stocks-mcp-http.mjs'
-import { siteBar } from './stocks-nav.mjs'
+import { siteBar, siteFootCols, siteFootLine } from './stocks-nav.mjs'
 import { installPlaceholders } from './mcp-install-links.mjs'
 import { buildTokenList, tokenListProblems, TOKEN_LIST_PATH } from './stocks-tokenlist.mjs'
 import { buildDenylist, denylistProblems, DENYLIST_PATH } from './stocks-denylist.mjs'
@@ -503,7 +503,7 @@ export function createStocksWeb ({
   const registries = new Map() // chain → { records, at, error }
   // Other issuers' lists on the same chains (Ondo on Robinhood Chain, Dinari on Base): read on their own clock, they only widen /verify and
   // the passport (apps/stocks-co-issuers.mjs).
-  const coLists = createCoLists({ chainIds: Object.fromEntries(Object.keys(CHAINS).map((c) => [c, CHAINS[c].chainId])), fetchImpl: coOpts.fetchImpl || fetchImpl, now, log, listBase: `${publicOrigin}${publicPath}/api/list`, ...coOpts })
+  const coLists = createCoLists({ chainIds: Object.fromEntries(Object.keys(CHAINS).map((c) => [c, CHAINS[c].chainId])), fetchImpl: coOpts.fetchImpl || fetchImpl, now, log, listBase: `${publicOrigin}${publicPath}/api/list`, dir: process.env.STP_CO_ISSUERS_DIR || null, ...coOpts })
   // Addresses that were listed and have left the registry, since this process started: chain → Map(address → { at, symbol }).
   const delisted = new Map(Object.keys(CHAINS).map((c) => [c, new Map()]))
   const windows = Object.fromEntries(Object.keys(CHAINS).map((c) => [c, createWindowCache({ root: roots[c], windowH, now })]))
@@ -642,6 +642,9 @@ export function createStocksWeb ({
     // The one-click install buttons (apps/mcp-install-links.mjs) carry the same URL, encoded the way each client asks.
     .replace(/__MCP_ADD_[A-Z_]+?__/g, (k) => installPlaceholders(publicOrigin + publicPath + '/mcp')[k] ?? k)
     .replaceAll('__MCP_URL__', publicOrigin + publicPath + '/mcp').replaceAll('__VERSION__', appVersion).replaceAll('__RELEASED__', released)
+    // The footer's four columns and its line (apps/stocks-nav.mjs), the same every other page has; written first, so the
+    // exam chip's placeholder they carry after Status is filled by the line below.
+    .replace('<!--site-foot-cols-->', () => siteFootCols({ root: './', landing: true })).replace('<!--site-foot-line-->', () => siteFootLine())
     .replace('<!--source-->', sourceUrl ? sourceIcon(sourceUrl) : '').replace('<!--exam-->', sourceUrl ? EXAM_CHIP_HTML : '')
     // The site's tabs (apps/stocks-nav.mjs), the same bar every other page has.
     .replace('<!--site-bar-->', () => siteBar({ current: 'home' }))
@@ -1314,7 +1317,7 @@ export function createStocksWeb ({
         impostors_listed: imp && imp.items ? imp.items.length : null, impostors_age_s: Number.isFinite(impAt) ? Math.round((now() - impAt) / 1000) : null,
         // Another issuer's list on this chain (Ondo on Robinhood, Dinari on Base): while one is not fresh the denylist is 503 and no
         // address off the primary list is called a look-alike, so stp-health alerts on it (post-deploy audit, 08.12).
-        co_lists: coLists.status().filter((s) => s.chain === c).map((s) => ({ issuer: s.issuer, registry_age_s: s.registry_age_s, fresh: s.fresh, last_read_failed: s.last_read_failed })),
+        co_lists: coLists.status().filter((s) => s.chain === c).map((s) => ({ issuer: s.issuer, registry_age_s: s.registry_age_s, fresh: s.fresh, last_read_failed: s.last_read_failed, from_disk: s.from_disk, uptime_s: s.uptime_s })),
         // Who bought the fake: how long since its collector last moved a cursor on, or had nothing left to read
         // (scripts/stocks/impostor-buyers.mjs last_ok_at), for health-check's no-progress alarm (overnight audit, 09.12).
         // The size of its private ledger of purchases, a number only: health-check alerts past a size (owner, 09.12: kept, never cut).

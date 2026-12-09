@@ -213,6 +213,19 @@ console.log('the reader: Dinari\'s factory on Base, at one finalized block')
     check('a list no node of another operator confirms is thrown, never kept on one node\'s word', msg !== null && /no node of another operator confirmed/.test(msg), String(msg))
   }
   {
+    // The host's own node (a keyed dRPC node) never confirms: the host's node lags, publicnode reads at the newer block, and
+    // the confirmation comes from mainnet.base.org, never from drpc.org though it answers.
+    const ahead = '0x' + (0x100 + 601).toString(16)
+    const r = byHost({ 'lb.drpc.org': { tokens: dinariTokens() }, 'base-rpc.publicnode.com': { tokens: dinariTokens(), finalized: ahead }, 'mainnet.base.org': { tokens: dinariTokens(), finalized: ahead } })
+    const recs = await readDinari(r.fetchImpl, { chainId: 8453, paceMs: 0, rpcUrls: ['https://lb.drpc.org/base/k3y'] })
+    const atAhead = (n) => r.nodes[n].calls.some((c) => c.method !== 'eth_getBlockByNumber' && c.params && c.params[c.params.length - 1] === ahead)
+    check("with the host's node set, a list read at publicnode is confirmed by mainnet.base.org, never by the host's drpc.org node", Array.isArray(recs) && recs.block === 0x100 + 601 && atAhead('mainnet.base.org') && !atAhead('lb.drpc.org'), String(recs && (recs.message || recs.block)))
+    const r2 = byHost({ 'lb.drpc.org': { tokens: dinariTokens() }, 'base-rpc.publicnode.com': { tokens: dinariTokens(), finalized: ahead }, 'mainnet.base.org': { tokens: dinariTokens(), finalized: ahead, down: true } })
+    let msg = null
+    try { await readDinari(r2.fetchImpl, { chainId: 8453, paceMs: 0, rpcUrls: ['https://lb.drpc.org/base/k3y'] }) } catch (e) { msg = e.message }
+    check("...and with base.org down, the host's node that answers does not confirm publicnode's read: thrown", msg !== null && /no node of another operator confirmed/.test(msg) && !/k3y|drpc/.test(msg), String(msg))
+  }
+  {
     // The host's node reads; a public one confirms. A host URL on publicnode's own host is publicnode, not a second operator.
     const r = byHost({ 'base-rpc.publicnode.com': { tokens: dinariTokens() }, 'mainnet.base.org': { tokens: dinariTokens(), down: true } })
     let msg = null

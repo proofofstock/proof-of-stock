@@ -1494,7 +1494,7 @@ console.log('docs and llms.txt')
     check('...the serverInfo example an agent reads names the running version', Boolean(one) && one[1].includes(`"version": "${pkgV}"`) && !one[1].includes('__VERSION__'))
   }
   // The version alone: the date beside it was the release's, and a reader took it for "last updated" (owner, 13.11).
-  check('...with the version alone, no date to misread, and the rights line', /v\d+\.\d+\.\d+<\/a>/.test(page) && !/v\d+\.\d+\.\d+ · /.test(page) && !page.includes('__RELEASED__') && /© 2026 Proof of Stock\. Code under the MIT licence\./.test(page))
+  check('...with the version alone, no date to misread, and the rights line', /v\d+\.\d+\.\d+<\/a>/.test(page) && !/v\d+\.\d+\.\d+ · /.test(page) && !page.includes('__RELEASED__') && page.includes('<span class="sf-copy">© Proof of Stock · Built on Base</span>'))
   const init = await (await fetch(`http://127.0.0.1:${p7}/stocks/mcp`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }) })).json()
   check('the MCP server reports the same version and points at the docs', init.result.serverInfo.version === JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version && /docs\/legal\.md/.test(init.result.instructions))
   await app7.stop()
@@ -1793,9 +1793,9 @@ console.log('source link')
     // adds the Telegram bot between Telegram and GitHub (owner, 23.11); the docs show the profiles only.
     const icons = (html, cls) => [...html.matchAll(new RegExp(`<a class="${cls}" href="([^"]+)"`, 'g'))].map((m) => m[1])
     const order = JSON.stringify(['https://x.com/proofofstock', 'https://t.me/proofofstockchannel', GH])
-    const siteOrder = JSON.stringify(['https://x.com/proofofstock', 'https://t.me/proofofstockchannel', 'https://t.me/ProofofStockBot', GH])
-    const foot = (shown.home.match(/<footer class="foot">[\s\S]*?<\/footer>/) || [''])[0]
-    check('the site: X, Telegram, the bot and GitHub are the last thing in the footer, not in the link row', JSON.stringify(icons(foot, 'foot-ic')) === siteOrder && /<\/span>\s*<\/span>\s*<\/div>\s*<\/footer>/.test(foot) && !/<a(?![^>]*exam-chip)[^>]*foot-link[^>]*github/.test(foot) && foot.lastIndexOf('foot-ic') > foot.indexOf('foot-bottom'))
+    const siteOrder = JSON.stringify(['https://x.com/proofofstock', 'https://t.me/proofofstockchannel', 'https://t.me/ProofofStockBot', 'mailto:hello@proofofstock.com', GH])
+    const foot = (shown.home.match(/<footer class="site-foot foot">[\s\S]*?<\/footer>/) || [''])[0]
+    check('the site: X, Telegram, the bot, Email and GitHub are the last thing in the footer, not in the link row', JSON.stringify(icons(foot, 'foot-ic')) === siteOrder && /<\/span>\s*<\/span>\s*<\/div>\s*<\/footer>/.test(foot) && !/<a(?![^>]*exam-chip)[^>]*foot-link[^>]*github/.test(foot) && foot.lastIndexOf('foot-ic') > foot.indexOf('sf-bottom'))
     const dfoot = (shown.doc.match(/<footer class="dx-foot">[\s\S]*?<\/footer>/) || [''])[0]
     check('the docs: the same three icons at the bottom, each named for a screen reader', JSON.stringify(icons(dfoot, 'dx-ic')) === order && (dfoot.match(/aria-label="Proof of Stock[^"]*"><span class="i i-(x|tg|gh)" aria-hidden="true">/g) || []).length === 3)
     check('...and while private, the docs show X and Telegram only', JSON.stringify(icons((hidden.doc.match(/<footer class="dx-foot">[\s\S]*?<\/footer>/) || [''])[0], 'dx-ic')) === JSON.stringify(['https://x.com/proofofstock', 'https://t.me/proofofstockchannel']))

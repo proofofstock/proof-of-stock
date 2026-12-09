@@ -1,8 +1,14 @@
-// apps/stocks-nav.mjs: the bar at the top of every page the site renders, with the site's tabs (owner, 22.11: "tabs at
-// the top, like a product": Home, Methodology, Proofs, API, Status, History, and the docs; Demo Agent after Home since 25.11).
-// One function writes it for the landing (apps/stocks-web/index.html, through its <!--site-bar--> placeholder), /status, /history, /api and every
-// docs page, so the tabs are the same everywhere and only the current one changes. Plain links, no script: a reader that
-// runs none (a crawler, an agent, a judge's AI helper) gets the same navigation.
+// apps/stocks-nav.mjs: the bar at the top of every page the site renders, and the footer at the bottom of every page.
+//
+// The bar (owner, 09.12: nine tabs were too many): the logo, which is the way home, then four tabs (Now, Impostors,
+// Demo Agent, Docs) and one primary button on the right, "Connect your agent", which opens the one-click MCP install on
+// the landing (#mcp: Claude, Cursor, VS Code, LM Studio). Methodology, Proofs and the API reference are reached from
+// Docs; Status and History from the footer, whose four columns (Product, Developers, Trust, Company) and bottom line
+// are the same on every page. Every old address still answers: only the links moved.
+//
+// One function writes the bar for the landing (apps/stocks-web/index.html, through its <!--site-bar--> placeholder)
+// and every other page, so the tabs are the same everywhere and only the current one changes. Plain links, no script:
+// a reader that runs none (a crawler, an agent, a judge's AI helper) gets the same navigation.
 //
 // Every href is relative to the site's root, handed in as `root` ('./' at the top level, '../../' two folders down in
 // the docs), because the public site lives at the domain's root and the app under /stocks (stocks-web.mjs BASE_PATH):
@@ -10,44 +16,30 @@
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 
-/**
- * The tabs, in order. Proofs opens "Check us" (24.11): what we could and could not fake, and the three checks of an
- * answer a person can run without us (the issuer's list, the past in Bitcoin, a price at its block). It links the
- * how-to on a day's anchor and the receipts, which sit under the same tab.
- */
+/** The tabs, in order (owner, 09.12). No Home tab: the logo is the way home. */
 export const TABS = Object.freeze([
-  Object.freeze({ id: 'home', label: 'Home', href: '' }),
   // Every issuer token against the chain, as facts with their time (owner, 07.12: the site as an app for people).
   Object.freeze({ id: 'now', label: 'Now', href: 'now' }),
-  // An agent buying through the guard, live (owner, 25.11): right after Home, the first thing a newcomer should see.
-  // "Demo Agent", never a bare "Demo" (owner, 25.11): alone it reads as if the product itself were a demo.
+  // The look-alikes of the issuers' tokens, ranked and dated: the case archive and its history are under it.
+  Object.freeze({ id: 'impostors', label: 'Impostors', href: 'impostors' }),
+  // An agent buying through the guard, live (owner, 25.11). "Demo Agent", never a bare "Demo": alone it reads as if
+  // the product itself were a demo.
   Object.freeze({ id: 'demo', label: 'Demo Agent', href: 'demo' }),
-  Object.freeze({ id: 'methodology', label: 'Methodology', href: 'docs/explanation/methodology.md' }),
-  Object.freeze({ id: 'proofs', label: 'Proofs', href: 'docs/how-to/check-us.md' }),
-  Object.freeze({ id: 'api', label: 'API', href: 'api' }),
-  Object.freeze({ id: 'status', label: 'Status', href: 'status' }),
-  Object.freeze({ id: 'history', label: 'History', href: 'history' }),
+  // Docs carries what were tabs until 09.12: How we check (the methodology), Proofs and the API reference.
   Object.freeze({ id: 'docs', label: 'Docs', href: 'docs/' }),
 ])
 
-/** The docs pages that belong to a tab other than Docs: a reader on one sees that tab marked. */
-const DOC_TAB = Object.freeze({
-  'explanation/methodology.md': 'methodology',
-  'how-to/check-us.md': 'proofs',
-  'how-to/verify-an-anchor.md': 'proofs',
-  'how-to/keep-a-receipt.md': 'proofs',
-  'reference/http-api.md': 'api',
-  'reference/tools.md': 'api',
-  'how-to/pay-per-call.md': 'api',
-})
+/** The one primary button: the one-click MCP install on the landing (#402, #446). */
+export const CTA = Object.freeze({ label: 'Connect your agent', href: '#mcp' })
 
-/** Which tab a docs page (its path under docs/, e.g. how-to/x.md) is under. */
-export const tabOfDoc = (rel) => DOC_TAB[rel] || 'docs'
+/** Which tab a docs page (its path under docs/) is under: all of them are under Docs since 09.12. */
+export const tabOfDoc = () => 'docs'
 
 /**
- * The site's tabs, the current one marked with aria-current="page".
+ * The site's tabs, the current one marked with aria-current="page". A page that is not a tab (/status, /history, a
+ * token page) passes its own id, or null, and no tab is marked.
  * @param {object} p
- * @param {string} p.current  a TABS id
+ * @param {string|null} p.current  a TABS id
  * @param {string} [p.root]   the site's root relative to the page: './' or '../' …
  */
 export function siteTabs ({ current, root = './' }) {
@@ -58,14 +50,88 @@ export function siteTabs ({ current, root = './' }) {
 /**
  * The whole bar: the brand (home), the tabs, an optional slot (the docs search box) and the call to connect an agent.
  * @param {object} p
- * @param {string} p.current
+ * @param {string|null} p.current
  * @param {string} [p.root]
  * @param {string} [p.extra]  trusted HTML of our own, placed between the tabs and the call
  */
 export function siteBar ({ current, root = './', extra = '' }) {
   return `<header class="site-bar${extra ? ' has-extra' : ''}">
-    <a class="site-brand" href="${esc(root)}" aria-label="Proof of Stock, home"><span class="site-logo" aria-hidden="true"></span><span>Proof of Stock</span></a>
+    <a class="site-brand" href="${esc(root)}" aria-label="Proof of Stock, home"><span class="site-logo" aria-hidden="true"></span><span class="site-name">Proof of Stock</span></a>
     ${siteTabs({ current, root })}${extra ? `\n    <div class="site-extra">${extra}</div>` : ''}
-    <a class="site-cta" href="${esc(root)}docs/tutorials/connect-an-agent.md"><span aria-hidden="true">+</span> Connect an agent</a>
+    <a class="site-cta" href="${esc(root + CTA.href)}"><span aria-hidden="true">+</span> ${esc(CTA.label)}</a>
   </header>`
+}
+
+/**
+ * The footer on every page (owner, 09.12): four columns of links and one bottom line. Product, Developers, Trust,
+ * Company. Status and History, which left the bar, are under Trust. A link is relative to the site's root unless it
+ * is a full address (mailto:, X, Telegram), which opens apart. Every page a column names exists (apps/site-tabs.test.mjs
+ * opens each one); there is no About page and none is linked.
+ */
+export const FOOT_COLUMNS = Object.freeze([
+  Object.freeze({ label: 'Product', links: Object.freeze([
+    Object.freeze({ id: 'now', label: 'Now', href: 'now' }),
+    Object.freeze({ id: 'impostors', label: 'Impostors', href: 'impostors' }),
+    Object.freeze({ id: 'demo', label: 'Demo Agent', href: 'demo' }),
+    // The check on the home page: the terminal where a person pastes an address or a ticker.
+    Object.freeze({ id: 'check', label: 'Check a token', href: '#terminal' }),
+  ]) }),
+  Object.freeze({ label: 'Developers', links: Object.freeze([
+    Object.freeze({ id: 'docs', label: 'Docs', href: 'docs/' }),
+    Object.freeze({ id: 'api', label: 'API reference', href: 'api' }),
+    // What an agent's builder looks for first: the tools by name, and the index written for a model to read.
+    Object.freeze({ id: 'mcp-tools', label: 'MCP tools', href: 'docs/reference/tools.md' }),
+    Object.freeze({ id: 'llms', label: 'llms.txt', href: 'llms.txt' }),
+    Object.freeze({ id: 'connect', label: 'Connect your agent', href: '#mcp' }),
+    Object.freeze({ id: 'agent-test', label: 'Agent test', href: 'agent-test' }),
+  ]) }),
+  Object.freeze({ label: 'Trust', links: Object.freeze([
+    Object.freeze({ id: 'methodology', label: 'How we check', href: 'docs/explanation/methodology.md' }),
+    Object.freeze({ id: 'proofs', label: 'Proofs', href: 'docs/how-to/check-us.md' }),
+    Object.freeze({ id: 'status', label: 'Status', href: 'status' }),
+    Object.freeze({ id: 'history', label: 'History', href: 'history' }),
+    // Where somebody looking for how to report a hole looks first (24.11): the security contact.
+    Object.freeze({ id: 'security', label: 'Security', href: '.well-known/security.txt' }),
+  ]) }),
+  Object.freeze({ label: 'Company', links: Object.freeze([
+    Object.freeze({ id: 'legal', label: 'Legal', href: 'docs/legal.md' }),
+    // The one public address, the same as security.txt, the FAQ and the docs give.
+    Object.freeze({ id: 'contact', label: 'Contact', href: 'mailto:hello@proofofstock.com' }),
+    Object.freeze({ id: 'x', label: 'X', href: 'https://x.com/proofofstock' }),
+    Object.freeze({ id: 'telegram', label: 'Telegram', href: 'https://t.me/proofofstockchannel' }),
+  ]) }),
+])
+
+/** The bottom line of the footer, the same on every page. */
+export const FOOT_LINE = '© Proof of Stock · Built on Base'
+
+const OUTSIDE = /^https:\/\//
+const footHref = (root, href) => (/^(https:|mailto:)/.test(href) ? href : root + href)
+
+/**
+ * The four columns. On the landing (`landing: true`) Status carries the live dot that app.js colours and the exam
+ * chip's placeholder right after it (apps/stocks-exam.mjs); every other page gets the plain link.
+ * @param {object} [p]
+ * @param {string} [p.root]
+ * @param {boolean} [p.landing]
+ */
+export function siteFootCols ({ root = './', landing = false } = {}) {
+  return `<div class="sf-cols">${FOOT_COLUMNS.map((c) => `<nav class="sf-col" aria-label="${esc(c.label)}"><p class="sf-head">${esc(c.label)}</p>${c.links.map((l) => {
+    const out = OUTSIDE.test(l.href) ? ' target="_blank" rel="me noopener noreferrer"' : ''
+    if (landing && l.id === 'status') return `<a class="sf-link" href="${esc(footHref(root, l.href))}" id="foot-status"><span class="foot-dot" aria-hidden="true"></span>${esc(l.label)}</a><!--exam-->`
+    return `<a class="sf-link" href="${esc(footHref(root, l.href))}"${out}>${esc(l.label)}</a>`
+  }).join('')}</nav>`).join('')}</div>`
+}
+
+/** The bottom line: the same words on every page; the landing adds its own row of icons after it. */
+export const siteFootLine = () => `<span class="sf-copy">${esc(FOOT_LINE)}</span>`
+
+/**
+ * The whole footer, for every page but the landing, which writes the same columns and line into its own footer
+ * (apps/stocks-web/index.html, <!--site-foot-cols-->) around its lead and its icons.
+ * @param {object} [p]
+ * @param {string} [p.root]
+ */
+export function siteFoot ({ root = './' } = {}) {
+  return `<footer class="site-foot">${siteFootCols({ root })}<div class="sf-bottom">${siteFootLine()}</div></footer>`
 }

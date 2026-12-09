@@ -16,7 +16,7 @@
 //   own suffix (Coinbase NVDAc → NVDA, Ondo TSLAon → TSLA); any other record with the same ISIN is the same security
 //   from another issuer and joins it. Nothing outside an issuer's list is ever a version.
 
-import { siteBar } from './stocks-nav.mjs'
+import { siteBar, siteFoot } from './stocks-nav.mjs'
 import { escapeHtml as esc, SITE_TITLE } from '../evm/core/stocks/page-meta.mjs'
 
 export const CHAIN_LABEL = Object.freeze({ base: 'Base', robinhood: 'Robinhood Chain' })
@@ -348,6 +348,7 @@ ${faq.map((f) => `      <h3>${esc(f.q)}</h3>\n      <p>${esc(f.a)}</p>`).join('\
     <p class="nw-never">Facts with their time and source, not advice. Proof of Stock never trades, never asks for a wallet, and never says what to do with a token.</p>
     <p class="st-note">Data as of ${esc(utc(dataAt))} · page built ${esc(utc(now))} · for code: <a href="../api/find?q=${esc(encodeURIComponent(T))}">/api/find?q=${esc(T)}</a>, MCP <code>find_stock_token</code></p>
   </main>
+  ${siteFoot({ root: '../' })}
 </body>
 </html>`
 }
@@ -391,6 +392,7 @@ export function notFoundPage ({ word, suggest = [], assets }) {
     ${suggest.length ? `<p>Did you mean ${suggest.map((t) => `<a href="${esc(encodeURIComponent(t))}">${esc(t)}</a>`).join(' or ')}?</p>` : ''}
     <p><a href="../?q=${esc(encodeURIComponent(w))}">Search for “${esc(w)}”</a> by company name, ticker or ISIN, or paste a contract address on the <a href="../">home page</a> to check it.</p>
   </main>
+  ${siteFoot({ root: '../' })}
 </body>
 </html>`
 }

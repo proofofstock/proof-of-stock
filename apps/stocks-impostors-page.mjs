@@ -18,7 +18,7 @@
 // ⚠ NOTHING ADVERTISES A FAKE. A look-alike links to its case here and to its passport, which warns; never to an
 //   explorer, a pool or an exchange.
 
-import { siteBar } from './stocks-nav.mjs'
+import { siteBar, siteFoot } from './stocks-nav.mjs'
 import { cashtag, copiesWords, stamp } from './stocks-impostor-card.mjs'
 import { NOT_READ, boughtLine, usdWords, TIMES_MIN_BUYERS } from './stocks-impostor-buyers.mjs'
 
@@ -360,10 +360,12 @@ export function impostorsPage ({ chains, chain = null, sort = 'recent', all = fa
     </section>
     <section class="ir-data" aria-label="Data and citation">
       <p><b>Data</b> <a href="api/impostors">/api/impostors</a> (JSON, the last ${WEEK_DAYS} days) · <a href="denylist.json">/denylist.json</a> (every listed look-alike) · free to reuse with a link.</p>
+      <p><b>Case archive</b> <a href="history">History</a>: every case, opened and closed, dated and append-only.</p>
       <p><b>Cite as</b> Proof of Stock, <i>Impostor Report</i>, ${esc(stamp(asOf).toLowerCase().replace(/^(\d+) (\w)/, (m, d, c) => `${Number(d)} ${c.toUpperCase()}`))}, ${esc(url.replace(/^https?:\/\//, ''))}</p>
     </section>
     <p class="st-note">Built ${esc(utc(now))} · rebuilt every few minutes · facts with their time and source, not advice. Proof of Stock never trades and never asks for a wallet.</p>
   </main>
+  ${siteFoot()}
 </body>
 </html>`
 }

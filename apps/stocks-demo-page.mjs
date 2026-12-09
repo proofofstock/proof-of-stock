@@ -20,7 +20,7 @@
 //
 // Server-rendered so a reader that runs no script still reads what the agent does and why, step by step.
 
-import { siteBar } from './stocks-nav.mjs'
+import { siteBar, siteFoot } from './stocks-nav.mjs'
 import { KYBER } from '../packages/proofofstock-guard/examples/agent-buy.mjs'
 import { GECKO } from '../packages/proofofstock-guard/examples/agent-search.mjs'
 
@@ -142,6 +142,7 @@ export function demoPage ({ version, assets }) {
 
     <p class="st-note">v${esc(version)} · prices are quotes at the moment you run it, not advice · token names come from the market search and are shown as written, without links · the market search comes from GeckoTerminal straight from your browser, the quote and the dry run from Proof of Stock's <a href="docs/reference/http-api.md#route-simulate">simulate_buy</a>, and a swap built for your wallet in the Developer view from KyberSwap's aggregator; the swap button opens Aerodrome, which shows its own price · <a href="docs/how-to/check-before-listing.md">the guard</a>, <a href="api">the API</a>.</p>
   </main>
+  ${siteFoot()}
 </body>
 </html>`
 }

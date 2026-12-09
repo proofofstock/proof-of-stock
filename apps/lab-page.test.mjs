@@ -9,7 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createStocksWeb } from './stocks-web.mjs'
 import { labPage, usd, goldenLine, BOARD_ROWS } from './stocks-lab-page.mjs'
-import { TABS } from './stocks-nav.mjs'
+import { TABS, FOOT_COLUMNS } from './stocks-nav.mjs'
 import { sitemapUrls } from './stocks-seo.mjs'
 
 let passed = 0, failed = 0
@@ -40,7 +40,9 @@ console.log('the page')
   const hrefs = [...html.matchAll(/href="([^"]*)"/g)].map((m) => m[1])
   check('search engines are told to stay out', /<meta name="robots" content="noindex, nofollow">/.test(html))
   check('no address is ever a link: not a DEX, not an explorer, not a chart', hrefs.every((h) => !/0x[0-9a-f]{6,}/i.test(h)) && !/dexscreener|geckoterminal|basescan|uniswap|aerodrome|kyberswap|app\.|swap\?/i.test(hrefs.join(' ')))
-  check('the only links are the site\'s own: its bar, its stylesheets', hrefs.every((h) => !/^https?:/.test(h) || h === 'https://x' ))
+  // The footer every page shares (09.12) links out only to the project's own X and Telegram; nothing else leaves the site.
+  const own = new Set(FOOT_COLUMNS.flatMap((c) => c.links).map((l) => l.href).filter((h) => /^https:/.test(h)))
+  check('the only links are the site\'s own: its bar, its stylesheets, its footer\'s profiles', hrefs.every((h) => !/^https?:/.test(h) || h === 'https://x' || own.has(h)))
   check('every fake stands beside its original', (html.match(/<span class="lb-fake"/g) || []).length === (html.match(/<span class="lb-orig"/g) || []).length && (html.match(/<span class="lb-fake"/g) || []).length === 2)
   check('the deployer\'s text is escaped', !html.includes('<img src=x') && html.includes('&lt;img src=x onerror=alert(1)&gt;'))
   check('the golden impostor: the latest week, "copied X, gathered $Y"', /<h2 id="lb-gold-title">copied CRCLc, gathered \$12K<\/h2>/.test(html) && /2026-W48/.test(html) && goldenLine(golden.weeks['2026-W48']) === 'copied CRCLc, gathered $12K')

@@ -404,7 +404,7 @@ export async function readDinari (fetchImpl = fetch, { chainId, onBody = null, r
   //   one operator, and one never confirms the other.
   const opOf = (url) => { try { return operatorOf(new URL(url).hostname) } catch (_) { return url } }
   const nodes = [
-    ...(rpcUrls || []).filter(Boolean).map((url, i) => ({ url, paceMs: 250, label: `the host's node #${i + 1}`, op: opOf(url) })),
+    ...(rpcUrls || []).filter(Boolean).map((url, i) => ({ url, paceMs: 250, label: `the host's node #${i + 1}`, op: opOf(url), host: true })),
     ...(DINARI_RPCS[chainId] || []).map(({ url, paceMs }) => ({ url, paceMs, label: new URL(url).hostname, op: opOf(url) })),
   ]
   if (!nodes.length) throw new Error(`dinari: no RPC for chain ${chainId}`)
@@ -419,7 +419,10 @@ export async function readDinari (fetchImpl = fetch, { chainId, onBody = null, r
     //   lengths, isTokenDShare of every dShare and the same wrapped set, or there is no list (stale, "cannot tell"). A
     //   node that disagrees ends the read at once; one that does not answer passes the question to the next. It reads
     //   the labels too, and a label the two read differently is null.
-    const confirmers = nodes.filter((x) => x.op !== node.op)
+    // ⚠ A PUBLIC NODE CONFIRMS. The host's own node (STP_DINARI_RPC_BASE, a keyed dRPC node) may read, never confirm: the
+    //   confirmation is always a public node (DINARI_RPCS: publicnode, base.org) of another operator than the reader, so a
+    //   list read at publicnode while the host's node is down or behind is confirmed by base.org, never by drpc.org.
+    const confirmers = nodes.filter((x) => !x.host && x.op !== node.op)
     for (const c of confirmers) {
       try {
         const theirs = await confirmDinariAt(fetchImpl, c.url, { chainId, factory, at: out.blockHex, dShares: out.dShares, wrapped: out.wrapped, paceMs: paceMs ?? c.paceMs })

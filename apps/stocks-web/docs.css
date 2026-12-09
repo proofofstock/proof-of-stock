@@ -339,9 +339,11 @@ body.dx .ap-sec-lede a, body.dx .ap-params a { text-decoration: underline; text-
 @media (max-width: 760px) { .ap-main { padding: 28px 16px 20px; } .ap-lede { font-size: var(--fs-body); } .ap-tier b { font-size: var(--fs-xl); } .ap-sec { margin-top: 44px; } .ap-sec-head h2 { font-size: var(--fs-h2); } .ap-cost { margin-left: 0; } }
 @media (prefers-reduced-motion: reduce) { .ap-route, .ap-jump a, .ap-copy, .ap-doc .i { transition: none; } .ap-doc:hover .i { transform: none; } }
 
-/* The docs between a tablet and a phone: the site bar is two rows there (the search beside the brand, the tabs under
-   them), so the sticky sidebar starts below it. */
-@media (max-width: 1000px) and (min-width: 761px) { .dx-side { top: 98px; height: calc(100vh - 98px); } }
+/* The docs between a phone and a wide window: the site bar grows (style.css, 09.12), so the sticky sidebar starts
+   below it. From 901 to 1100px the search box has a row of its own under the brand, tabs and call (109px); from 761
+   to 900px the tabs have one too (144px). Measured in a browser. */
+@media (max-width: 1100px) and (min-width: 901px) { .dx-side { top: 109px; height: calc(100vh - 109px); } }
+@media (max-width: 900px) and (min-width: 761px) { .dx-side { top: 144px; height: calc(100vh - 144px); } }
 
 /* /stats: the owner's private dashboard (apps/stocks-stats.mjs). One screen on a desktop: a title line, six tiles,
    tabs (radio inputs, no script) and one panel that takes the rest of the height. On a phone it is one column and

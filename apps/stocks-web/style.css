@@ -437,17 +437,17 @@ a.btn { text-decoration: none; display: inline-block; }
 @keyframes bg-ring { 0% { opacity: .55; transform: translate3d(var(--rx), var(--ry), 0) scale(.15); } 100% { opacity: 0; transform: translate3d(var(--rx), var(--ry), 0) scale(1.35); } }
 @media (prefers-reduced-motion: reduce) { .bg-ring { display: none; } }
 
-/* The site bar (apps/stocks-nav.mjs): the brand, the tabs and the call to connect, on every page. Sticky on a desktop;
-   on a phone it scrolls away with the page and the tabs wrap. Full width: the landing's body has a 16px
-   gutter (12px on a phone) that the bar steps out of; the other pages (body.dx) have none. */
+/* The site bar (apps/stocks-nav.mjs): the brand, four tabs and the call to connect an agent, on every page (owner, 09.12).
+   Sticky on a desktop; on a phone it scrolls away with the page. Full width: the landing's body has a 16px gutter
+   (12px on a phone) that the bar steps out of; the other pages (body.dx) have none. The call is never hidden. */
 .site-bar { position: sticky; top: 0; z-index: 30; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; grid-template-areas: "brand tabs extra cta";
   align-items: center; gap: 18px; height: 60px; margin: 0 -16px; padding: 0 24px; font-family: var(--sans);
   background: color-mix(in srgb, #06080c 86%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); }
 .dx .site-bar { margin: 0; }
 .site-brand { grid-area: brand; display: inline-flex; align-items: center; gap: 10px; color: var(--text); font: 600 var(--fs-body)/1 var(--sans); white-space: nowrap; text-decoration: none; }
 .site-logo { width: 24px; height: 28px; flex: none; background: url('shield.svg') center / contain no-repeat; }
-.site-tabs { grid-area: tabs; display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-.site-tabs::-webkit-scrollbar { display: none; }
+.site-name { white-space: nowrap; }
+.site-tabs { grid-area: tabs; display: flex; align-items: center; gap: 2px; min-width: 0; flex-wrap: nowrap; }
 .site-tab { position: relative; flex: none; padding: 9px 12px; border-radius: 8px; color: var(--dim); font: 500 var(--fs-md)/1 var(--sans); text-decoration: none; white-space: nowrap; transition: color .15s, background .15s; }
 .site-tab:hover { color: var(--text); background: var(--glass-2); }
 .site-tab:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: -2px; }
@@ -458,29 +458,46 @@ a.btn { text-decoration: none; display: inline-block; }
 .site-cta { grid-area: cta; display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 16px; border-radius: 10px; background: var(--accent); color: var(--on-accent); font: 600 var(--fs-md)/1 var(--sans);
   white-space: nowrap; text-decoration: none; box-shadow: 0 6px 22px rgba(0, 82, 255, .3); transition: filter .15s, transform .15s; }
 .site-cta:hover { filter: brightness(1.12); transform: translateY(-1px); }
-/* Nine tabs since Now (07.12): beside the docs search box they fit on one row only from these widths. */
-@media (max-width: 1400px) { .site-bar.has-extra .site-cta { display: none; } }
-@media (max-width: 1080px) { .site-cta { display: none; } }
-@media (max-width: 960px) {
-  .site-bar { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "brand extra" "tabs tabs"; height: auto; row-gap: 0; padding-top: 10px; }
-  .site-bar .site-tabs { padding: 6px 0 4px; }
-  .site-bar .site-tab[aria-current="page"]::after { bottom: -5px; }
+.site-cta:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; }
+/* Four tabs and the call fit one row on every page down to 900px. Beside the docs search box they fit from 1100px;
+   below that the search box takes a row of its own under them. Measured in a browser, 09.12. */
+@media (max-width: 1100px) {
+  .site-bar.has-extra { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "brand tabs cta" "extra extra extra"; height: auto; row-gap: 10px; padding-top: 11px; padding-bottom: 11px; }
+  .site-bar.has-extra .site-extra .dx-search { width: 100%; }
 }
-@media (max-width: 1240px) {
-  .site-bar.has-extra { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "brand extra" "tabs tabs"; height: auto; row-gap: 0; padding-top: 10px; }
-  .site-bar.has-extra .site-tabs { padding: 6px 0 4px; }
-  .site-bar.has-extra .site-tab[aria-current="page"]::after { bottom: -5px; }
+/* A narrow window and a phone: the brand and the call on the first row, the four tabs on a row of their own, never
+   wrapped and never scrolled sideways. */
+@media (max-width: 900px) {
+  .site-bar, .site-bar.has-extra { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "brand cta" "tabs tabs" "extra extra"; height: auto; row-gap: 8px; padding-top: 11px; padding-bottom: 8px; }
+  .site-bar .site-tabs { justify-content: space-between; }
+  .site-bar .site-tab[aria-current="page"]::after { bottom: -9px; }
+  .site-bar .site-extra:empty { display: none; }
 }
 @media (max-width: 760px) {
-  .site-bar, .site-bar.has-extra { position: static; grid-template-columns: minmax(0, 1fr); grid-template-areas: "brand" "extra" "tabs"; height: auto; gap: 10px; margin: 0 -12px; padding: 12px 12px 0; }
+  .site-bar, .site-bar.has-extra { position: static; gap: 8px 10px; margin: 0 -12px; padding: 10px 12px 10px; }
   .dx .site-bar, .dx .site-bar.has-extra { margin: 0; }
-  .site-bar .site-extra:empty { display: none; }
-  /* Seven tabs do not fit a phone's width: they wrap into two rows of chips, so the current one is always in view. */
-  .site-tabs { flex-wrap: wrap; gap: 6px; overflow: visible; padding: 0 0 12px; }
-  .site-tab { padding: 8px 11px; border: 1px solid var(--line); border-radius: 999px; font-size: var(--fs-sm); }
-  .site-tab[aria-current="page"] { border-color: color-mix(in srgb, var(--accent-hi) 55%, transparent); }
+  .site-tab { padding: 8px 10px; }
   .site-tab[aria-current="page"]::after { display: none; }
+  .site-cta { height: 36px; padding: 0 12px; }
 }
+/* The narrowest phones: the logo alone says home (its link keeps the name for a screen reader). */
+@media (max-width: 360px) { .site-name { display: none; } .site-tab { padding: 8px 7px; font-size: var(--fs-sm); } }
+/* The footer on every page (apps/stocks-nav.mjs siteFoot, owner 09.12): four columns of links (Product, Developers,
+   Trust, Company) and one bottom line, quiet and a step below the body text. Four columns on a desktop, two on a
+   tablet, one on a phone. The landing's footer (class foot as well) keeps its own width, lead and icons around them. */
+.site-foot { max-width: var(--w-wide); margin: 56px auto 0; padding: 28px 24px 24px; border-top: 1px solid var(--line); color: var(--faint); font: var(--fs-sm)/1.6 var(--sans); }
+.sf-lead { display: flex; justify-content: space-between; align-items: center; gap: 12px 18px; flex-wrap: wrap; margin-bottom: 26px; }
+.sf-cols { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px; }
+.sf-col { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
+.sf-head { margin: 0 0 2px; color: var(--dim); font: 600 var(--fs-xs)/1.4 var(--sans); letter-spacing: .08em; text-transform: uppercase; }
+.sf-link { display: inline-flex; align-items: center; gap: 7px; color: var(--faint); text-decoration: none; overflow-wrap: anywhere; transition: color .15s; }
+.sf-link:hover, .sf-link:focus-visible { color: var(--text); outline: none; text-decoration: underline; }
+.sf-col .foot-link.exam { margin-top: 2px; }
+.sf-bottom { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 26px; padding-top: 14px; border-top: 1px dashed var(--line); color: var(--faint); font: var(--fs-xs)/1.5 var(--sans); }
+.sf-copy { color: var(--faint); white-space: nowrap; }
+@media (max-width: 900px) { .sf-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .site-foot { padding: 22px 16px 20px; } .sf-cols { grid-template-columns: minmax(0, 1fr); gap: 20px; } .sf-lead, .sf-bottom { flex-direction: column; align-items: flex-start; } }
+@media (prefers-reduced-motion: reduce) { .sf-link { transition: none; } }
 @media (prefers-reduced-motion: reduce) { .site-tab, .site-cta { transition: none; } .site-cta:hover { transform: none; } }
 
 /* the live tape: under the terminal (owner, 22.11: the top of the page is the tabs now). A band the width of the
@@ -844,7 +861,6 @@ body.card-page { width: 1200px; height: 675px; min-height: 0; padding: 0; overfl
 .board-note a { color: var(--dim); border-bottom: 1px dotted currentColor; text-decoration: none; }
 .foot { max-width: var(--w-text); margin: 56px auto 0; padding: 20px 0 14px; border-top: 1px solid var(--line); color: var(--faint); font: var(--fs-sm)/1.6 var(--sans); }
 .foot a { color: inherit; text-decoration: none; }
-.foot-top { display: flex; justify-content: space-between; align-items: center; gap: 12px 18px; flex-wrap: wrap; }
 .foot-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .foot-mark { width: 28px; height: 32px; flex: none; display: block; background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2080%2092%22%20width%3D%2280%22%20height%3D%2292%22%20role%3D%22img%22%20aria-label%3D%22Proof%20of%20Stock%20guard%22%3E%3Ctitle%3EProof%20of%20Stock%20guard%3C%2Ftitle%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g-plate%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%220.35%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%231B2742%22%2F%3E%3Cstop%20offset%3D%220.45%22%20stop-color%3D%22%230D1526%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23070C18%22%2F%3E%3C%2FlinearGradient%3E%3ClinearGradient%20id%3D%22g-rim%22%20x1%3D%220.1%22%20y1%3D%220%22%20x2%3D%220.9%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%23A9C8FF%22%2F%3E%3Cstop%20offset%3D%220.35%22%20stop-color%3D%22%234B87FF%22%2F%3E%3Cstop%20offset%3D%220.75%22%20stop-color%3D%22%231E4FD8%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%2315347F%22%2F%3E%3C%2FlinearGradient%3E%3ClinearGradient%20id%3D%22g-disc%22%20x1%3D%220.2%22%20y1%3D%220%22%20x2%3D%220.8%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%239CC0FF%22%2F%3E%3Cstop%20offset%3D%220.4%22%20stop-color%3D%22%234B87FF%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%232A5FD8%22%2F%3E%3C%2FlinearGradient%3E%3ClinearGradient%20id%3D%22g-gloss%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%220%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%23FFFFFF%22%20stop-opacity%3D%220.26%22%2F%3E%3Cstop%20offset%3D%220.55%22%20stop-color%3D%22%23FFFFFF%22%20stop-opacity%3D%220.06%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23FFFFFF%22%20stop-opacity%3D%220%22%2F%3E%3C%2FlinearGradient%3E%3CradialGradient%20id%3D%22g-glow%22%20cx%3D%220.5%22%20cy%3D%220.42%22%20r%3D%220.6%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%234B87FF%22%20stop-opacity%3D%220.35%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%234B87FF%22%20stop-opacity%3D%220%22%2F%3E%3C%2FradialGradient%3E%3Cpath%20id%3D%22g-shape%22%20d%3D%22M40%204%2072%2013v30c0%2018.5-12.8%2032.4-32%2041.6C20.8%2075.4%208%2061.5%208%2043V13z%22%2F%3E%3CclipPath%20id%3D%22g-clip%22%3E%3Cuse%20href%3D%22%23g-shape%22%2F%3E%3C%2FclipPath%3E%3Cfilter%20id%3D%22f-drop%22%20x%3D%22-30%25%22%20y%3D%22-25%25%22%20width%3D%22160%25%22%20height%3D%22160%25%22%3E%3CfeDropShadow%20dx%3D%220%22%20dy%3D%223%22%20stdDeviation%3D%223.2%22%20flood-color%3D%22%2304070F%22%20flood-opacity%3D%220.75%22%2F%3E%3C%2Ffilter%3E%3Cfilter%20id%3D%22f-emboss%22%20x%3D%22-40%25%22%20y%3D%22-20%25%22%20width%3D%22180%25%22%20height%3D%22140%25%22%3E%3CfeOffset%20in%3D%22SourceAlpha%22%20dx%3D%220%22%20dy%3D%221.4%22%20result%3D%22o%22%2F%3E%3CfeGaussianBlur%20in%3D%22o%22%20stdDeviation%3D%221.1%22%20result%3D%22b%22%2F%3E%3CfeFlood%20flood-color%3D%22%2304070F%22%20flood-opacity%3D%220.55%22%2F%3E%3CfeComposite%20in2%3D%22b%22%20operator%3D%22in%22%20result%3D%22sh%22%2F%3E%3CfeMerge%3E%3CfeMergeNode%20in%3D%22sh%22%2F%3E%3CfeMergeNode%20in%3D%22SourceGraphic%22%2F%3E%3C%2FfeMerge%3E%3C%2Ffilter%3E%3C%2Fdefs%3E%3Cg%20filter%3D%22url%28%23f-drop%29%22%3E%3Cuse%20href%3D%22%23g-shape%22%20fill%3D%22url%28%23g-plate%29%22%2F%3E%3Cg%20clip-path%3D%22url%28%23g-clip%29%22%3E%3Crect%20x%3D%220%22%20y%3D%220%22%20width%3D%2280%22%20height%3D%2292%22%20fill%3D%22url%28%23g-glow%29%22%2F%3E%3Cpath%20d%3D%22M8%2013%2040%204l32%209v16c-10%206.5-22%2010-32%2010S18%2035.5%208%2029z%22%20fill%3D%22url%28%23g-gloss%29%22%2F%3E%3Cg%20filter%3D%22url%28%23f-emboss%29%22%20transform%3D%22translate%2840%2043%29%20scale%282.55%29%20translate%28-8%20-8%29%22%3E%3Ccircle%20cx%3D%228%22%20cy%3D%228%22%20r%3D%227%22%20fill%3D%22url%28%23g-disc%29%22%2F%3E%3Cpath%20d%3D%22M1%208h5V6h4v2h5A7%207%200%200%201%2014.928%209H9V7H7v2H1.072A7%207%200%200%201%201%208z%22%20fill%3D%22%230B1020%22%20fill-opacity%3D%220.92%22%2F%3E%3C%2Fg%3E%3C%2Fg%3E%3Cuse%20href%3D%22%23g-shape%22%20fill%3D%22none%22%20stroke%3D%22url%28%23g-rim%29%22%20stroke-width%3D%223%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cuse%20href%3D%22%23g-shape%22%20fill%3D%22none%22%20stroke%3D%22%23FFFFFF%22%20stroke-opacity%3D%220.18%22%20stroke-width%3D%221%22%20stroke-linejoin%3D%22round%22%20transform%3D%22translate%280%201.1%29%20scale%280.985%29%20translate%280.6%200%29%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E") center / contain no-repeat; }
 .foot-name { color: var(--text); font: 600 var(--fs-body)/1.2 var(--sans); }
@@ -855,7 +871,6 @@ body.card-page { width: 1200px; height: 675px; min-height: 0; padding: 0; overfl
 .foot-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent); }
 .foot-note { margin: 14px 0 0; font-size: var(--fs-sm); line-height: 1.55; color: var(--faint); }
 .foot-note a { color: var(--dim); border-bottom: 1px dotted currentColor; } .foot-note a:hover { color: var(--accent-hi); }
-.foot-bottom { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line); color: var(--faint); font: var(--fs-xs)/1.4 var(--mono); }
 .foot-meta { display: inline-flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 /* X and Telegram: square keys in the footer's own glass and line, the icon in the site's stroke; the accent on hover. */
 .i-x { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.6 2.6h3.1l7.7 10.8h-3.1z'/%3E%3Cpath d='M13.2 2.6L8.9 7.5M7.1 9.6l-4.3 3.8'/%3E%3C/svg%3E"); } .i-tg { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14.1 2.3L1.9 7.2l4.5 1.7 1.7 4.6 2.4-3 3.1 2.3z'/%3E%3Cpath d='M6.4 8.9l7.7-6.6'/%3E%3C/svg%3E"); }
@@ -927,7 +942,7 @@ body.card-page { width: 1200px; height: 675px; min-height: 0; padding: 0; overfl
 }
 .inline-link { color: var(--accent-hi); text-decoration: none; border-bottom: 1px solid color-mix(in srgb, var(--accent-hi) 40%, transparent); }
 .inline-link:hover { border-bottom-color: var(--accent-hi); }
-@media (max-width: 700px) { .foot { padding: 22px 2px 14px; } .foot-top { flex-direction: column; align-items: flex-start; } .foot-bottom { flex-direction: column; align-items: flex-start; gap: 8px; } .foot-social { padding-left: 0; border-left: 0; } }
+@media (max-width: 700px) { .foot { padding: 22px 2px 14px; } .foot-social { padding-left: 0; border-left: 0; } }
 
 .foot-dot.late { background: var(--warn); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 22%, transparent); }
 .foot-dot.down { background: var(--bad); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 22%, transparent); }
@@ -946,6 +961,9 @@ body.card-page { width: 1200px; height: 675px; min-height: 0; padding: 0; overfl
 @media (max-width: 560px) { .embed-code { grid-template-columns: 1fr; } }
 /* The Telegram bot (23.11): a robot head, so it reads as a bot and not as the channel beside it. */
 .i-bot { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2.6' y='5.2' width='10.8' height='8' rx='2.2'/%3E%3Cpath d='M8 5.2V3'/%3E%3Ccircle cx='8' cy='2.3' r='0.7'/%3E%3Cpath d='M6 8.6v0.9M10 8.6v0.9M6.3 11.3h3.4M1.2 8.4v2M14.8 8.4v2'/%3E%3C/svg%3E"); }
+
+/* Email (owner, 09.12): an envelope in the same stroke, mailing hello@, the one public address. */
+.i-mail { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='1.8' y='3.4' width='12.4' height='9.2' rx='1.8'/%3E%3Cpath d='M2.4 4.4L8 8.6l5.6-4.2'/%3E%3C/svg%3E"); }
 
 /* the swap on an issuer-listed Base token (app.js swapBox): the one filled button in a passport */
 .swapbox { margin-top: 10px; }

@@ -26,7 +26,7 @@ console.log('the questions')
 check('no "official site" question (more issuers to come)', !shown.some(([q]) => /official/i.test(q)))
 check('six to eight questions, each with an answer', shown.length >= 6 && shown.length <= 8 && shown.every(([q, a]) => q.endsWith('?') && a.length > 40), String(shown.length))
 check('the section has a heading and is reachable as #faq', /id="faq"/.test(section) && /aria-labelledby="faq-title"/.test(section) && /<h3 id="faq-title">/.test(section))
-check('it sits after the agents section and before the footer', html.indexOf('class="agents"') < html.indexOf('class="faq"') && html.indexOf('class="faq"') < html.indexOf('<footer class="foot">'))
+check('it sits after the agents section and before the footer', html.indexOf('class="agents"') < html.indexOf('class="faq"') && html.indexOf('class="faq"') < html.indexOf('<footer class="site-foot foot">'))
 
 console.log('what search engines read')
 check('the FAQPage JSON-LD parses', ld && ld['@type'] === 'FAQPage' && Array.isArray(ld.mainEntity))
@@ -49,16 +49,22 @@ check('no other contact than hello@', (all.match(/[\w.+-]+@[\w.-]+/g) || []).len
 
 console.log('the footer: the project\'s own profiles')
 {
-  const foot = (html.match(/<footer class="foot">[\s\S]*?<\/footer>/) || [''])[0]
+  const foot = (html.match(/<footer class="site-foot foot">[\s\S]*?<\/footer>/) || [''])[0]
+  const { FOOT_COLUMNS } = await import('./stocks-nav.mjs')
+  const mails = FOOT_COLUMNS.flatMap((c) => c.links).filter((l) => /^mailto:/.test(l.href))
   const links = [...foot.matchAll(/<a class="foot-ic" href="([^"]+)"([^>]*)>/g)].map((m) => [m[1], m[2]])
-  check('X, Telegram, then the bot, in that order; the email is not in the footer (owner, 11.11: spam)', JSON.stringify(links.map(([h]) => h)) === JSON.stringify(['https://x.com/proofofstock', 'https://t.me/proofofstockchannel', 'https://t.me/ProofofStockBot']) && !/mailto:/.test(foot))
+  // 11.11 the owner kept the email out of the footer (spam); 09.12 the owner asked for one Contact link in its Company
+  // column, to hello@, the one public address; the same day an Email icon beside the profiles, to the same address.
+  check('X, Telegram, the bot, then Email, in that order; the only mail goes to hello@: the Email icon and the Contact link in the columns', JSON.stringify(links.map(([h]) => h)) === JSON.stringify(['https://x.com/proofofstock', 'https://t.me/proofofstockchannel', 'https://t.me/ProofofStockBot', 'mailto:hello@proofofstock.com']) && [...foot.matchAll(/mailto:[^"]*/g)].every((m) => m[0] === 'mailto:hello@proofofstock.com') && /<a class="foot-ic" href="mailto:hello@proofofstock.com" aria-label="Email"/.test(foot) && mails.length === 1 && mails[0].label === 'Contact' && mails[0].href === 'mailto:hello@proofofstock.com')
   // Where somebody looking for how to report a hole looks first: the footer, beside Legal (24.11).
-  check('the footer links the security contact, security.txt, beside Legal', /<a class="foot-legal" href="docs\/legal\.md">Legal<\/a>\s*<a class="foot-legal" href="\.well-known\/security\.txt"[^>]*>Security<\/a>/.test(foot))
-  check('each has a label a screen reader says, and its icon is hidden from it', links.every(([, at]) => /aria-label="[^"]+"/.test(at)) && (foot.match(/class="i i-(x|tg|bot)" aria-hidden="true"/g) || []).length === 3)
+  // Since 09.12 both are in the columns every page shows: Security under Trust, Legal under Company.
+  const col = (label) => (FOOT_COLUMNS.find((c) => c.label === label) || { links: [] }).links
+  check('the footer links the security contact, security.txt, and Legal, in its columns', col('Trust').some((l) => l.label === 'Security' && l.href === '.well-known/security.txt') && col('Company').some((l) => l.label === 'Legal' && l.href === 'docs/legal.md'))
+  check('each has a label a screen reader says, and its icon is hidden from it', links.every(([, at]) => /aria-label="[^"]+"/.test(at)) && (foot.match(/class="i i-(x|tg|bot|mail)" aria-hidden="true"/g) || []).length === 4)
   check('the outside ones open apart and pass no opener or referrer', links.filter(([h]) => h.startsWith('https:')).every(([, at]) => /target="_blank"/.test(at) && /rel="me noopener noreferrer"/.test(at)))
   const css = fs.readFileSync(new URL('./stocks-web/style.css', import.meta.url), 'utf8')
   const iconSrc = (k) => decodeURIComponent((css.match(new RegExp('\\.i-' + k + ' \\{ --i: url\\("data:image/svg\\+xml,([^"]+)"\\)')) || [])[1] || '')
-  check('the icons are drawn here in the site\'s style: inline masks on the 16-unit grid, no image file, no third party', ['x', 'tg', 'bot'].every((k) => /viewBox='0 0 16 16'/.test(iconSrc(k)) && /stroke-linecap='round'/.test(iconSrc(k))))
+  check('the icons are drawn here in the site\'s style: inline masks on the 16-unit grid, no image file, no third party', ['x', 'tg', 'bot', 'mail'].every((k) => /viewBox='0 0 16 16'/.test(iconSrc(k)) && /stroke-linecap='round'/.test(iconSrc(k))))
   const { PROFILES } = await import('./stocks-seo.mjs')
   check('the organisation names the same profiles as sameAs', JSON.stringify(PROFILES) === JSON.stringify(['https://x.com/proofofstock', 'https://t.me/proofofstockchannel']))
   // The bot is a tool, not a profile of the organisation: it is in the footer, never in sameAs or the docs' profiles.
@@ -155,7 +161,9 @@ console.log('the public exam on the landing')
   const { EXAM_CHIP_HTML, EXAM_REPORTS_URL } = await import('./stocks-exam.mjs')
   const bar = (html.match(/<footer class="statusbar">[\s\S]*?<\/footer>/) || [''])[0]
   check('the exam is not in the terminal status bar: that line carries the state of the data, nothing else', !/exam/i.test(bar))
-  check('...it sits with the proof links instead, right after Status', /id="foot-status"[\s\S]{0,80}<!--exam-->/.test(html))
+  // Since 09.12 Status is in the footer's Trust column, which the server writes into the landing (apps/stocks-nav.mjs).
+  const { siteFootCols } = await import('./stocks-nav.mjs')
+  check('...it sits with the proof links instead, right after Status', /id="foot-status"[\s\S]{0,80}<!--exam-->/.test(siteFootCols({ landing: true })) && html.includes('<!--site-foot-cols-->'))
   check('...the chip links to the reports on GitHub, opens apart, and is hidden until filled', EXAM_REPORTS_URL === 'https://github.com/proofofstock/proof-of-stock/tree/exam' && EXAM_CHIP_HTML.startsWith(`<a id="exam-chip" class="foot-link exam" href="${EXAM_REPORTS_URL}" target="_blank" rel="noopener noreferrer" hidden>`))
   const fns = ['examChip', 'examView'].map((n) => (js.match(new RegExp(`async function ${n} \\([^)]*\\) \\{[\\s\\S]*?\\n {2}\\}\\n`)) || [''])[0])
   check('...both read only our own api/exam, never GitHub from the browser (connect-src self)',fns.every((f) => /api\('api\/exam'\)/.test(f)) && !/githubusercontent|fetch\(['"`]https?:/.test(js) && /connect-src 'self'/.test(SECURITY_HEADERS['content-security-policy']))

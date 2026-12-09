@@ -15,7 +15,7 @@
 // ⚠ A LINK OPENS ONLY THE ISSUER'S CONTRACT. "Open in" links come from apps/stocks-wallet-links.mjs, built from the
 //   row's issuer-list address alone; Robinhood Chain has none, only the address to copy and the reason.
 
-import { siteBar } from './stocks-nav.mjs'
+import { siteBar, siteFoot } from './stocks-nav.mjs'
 import { walletLinks, COINBASE_NOTE, ROBINHOOD_NO_LINK } from './stocks-wallet-links.mjs'
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -152,6 +152,7 @@ ${rows.map((r) => rowOf(chain, r, { now, session, lookalikes })).join('\n')}
     <p class="nw-never">Facts with their time and source, not advice. Proof of Stock never trades, never asks for a wallet, and never says what to do with a token.</p>
     <p class="st-note">Built ${esc(utc(new Date(now).toISOString()))} · refreshes every 5 minutes · for code: <a href="api/overview">/api/overview</a> and <a href="api/impostors">/api/impostors</a></p>
   </main>
+  ${siteFoot()}
 </body>
 </html>`
 }

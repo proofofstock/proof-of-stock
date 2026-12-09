@@ -15,6 +15,7 @@ import path from 'node:path'
 import { impostorsPage, reportRows, reportSummary, sortRows, reportHref, reportMeta, shareText, ROWS_SHOWN } from './stocks-impostors-page.mjs'
 import { caseCard, reportCard, cardAssets, STYLES, LAYOUT, W, H, cashtag, copiesWords } from './stocks-impostor-card.mjs'
 import { encodePng, decodePng, Canvas } from './stocks-png.mjs'
+import { TABS } from './stocks-nav.mjs'
 import { createStocksWeb, SECURITY_HEADERS, CARD_DRAWS_PER_MIN } from './stocks-web.mjs'
 import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL } from '../evm/core/stocks/registries.mjs'
 
@@ -350,7 +351,8 @@ console.log('a crawler walking every case cannot keep the server drawing')
 console.log('the site links to it')
 {
   const index = read('./stocks-web/index.html')
-  check('the landing\'s footer and the look-alike board link the report', /<a class="foot-link" href="impostors">Impostor Report<\/a>/.test(index) && /<a href="impostors">The Impostor Report<\/a>/.test(index))
+  // Since 09.12 the report is a tab in the bar on every page (apps/site-tabs.test.mjs), so the footer no longer repeats it.
+  check('the bar and the look-alike board link the report', TABS.some((t) => t.id === 'impostors' && t.href === 'impostors') && /<a href="impostors">The Impostor Report<\/a>/.test(index))
   check('the script asks nothing of the network and connects no wallet', !/fetch\(|XMLHttpRequest|window\.ethereum/.test(read('./stocks-web/impostors.js')))
 }
 

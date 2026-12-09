@@ -49,6 +49,9 @@ Environment=STP_B20_DIR=/var/lib/stp-b20
 # The signal feed and its webhook subscriptions (apps/stocks-signals.mjs): the feed's numbering and window, and each
 # subscription's cursor and secret.
 Environment=STP_SIGNALS_DIR=/var/lib/stp-signals
+# The last good co-issuer list of each chain and issuer (apps/stocks-co-issuers.mjs): loaded at start while still fresh,
+# so a restart does not leave Dinari's list unread (and /denylist.json 503) for its first two-minute read.
+Environment=STP_CO_ISSUERS_DIR=/var/lib/stp-co-issuers
 # The partner keys (their SHA-256 only) in a directory of their own that this unit reads and cannot write: it is not in
 # ReadWritePaths, and ProtectSystem=strict makes the rest read-only, so a process taken over cannot mint itself a key.
 # Made once by the owner: install -d -m 0700 -o pos -g pos /var/lib/stp-partner-keys; keys are issued into it with
@@ -56,7 +59,7 @@ Environment=STP_SIGNALS_DIR=/var/lib/stp-signals
 Environment=STP_PARTNER_KEYS_DIR=/var/lib/stp-partner-keys
 # The Telegram bot's usage summary, counts only, for /stats (written by stp-tg-bot; read-only here).
 Environment=STP_TG_USAGE_SUMMARY=/var/lib/stp-tg-bot-stats/usage-summary.json
-StateDirectory=stp-analytics stp-agent-test stp-b20 stp-signals
+StateDirectory=stp-analytics stp-agent-test stp-b20 stp-signals stp-co-issuers
 StateDirectoryMode=0700
 # The owner's RPC nodes (09.12): STP_RPC_<CHAIN>, STP_LOGS_RPC_<CHAIN>, STP_LOGS_RANGE_<CHAIN>, keyed URLs written by the
 # owner into a root-only file. systemd reads it before the sandbox hides /etc/pos; without it, the keyless nodes.

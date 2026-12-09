@@ -8,7 +8,7 @@
 // the tools from the MCP server's own list, all handed in. The page describes; it never restates a figure by hand. The
 // routes are the ones docs/reference/http-api.md documents, and apps/api-page.test.mjs holds the two lists together.
 
-import { siteBar } from './stocks-nav.mjs'
+import { siteBar, siteFoot } from './stocks-nav.mjs'
 import { SIMULATE_UNITS, SIMULATE_WALLET_UNITS } from '../evm/core/stocks/simulate.mjs'
 import { SERIES_MAX_DAYS, SERIES_COST_PER_DAY, SERIES_CREDITS_PER_PASS, SERIES_UNITS, SERIES_SINCE } from './stocks-series.mjs'
 
@@ -258,7 +258,7 @@ export function apiPage ({ origin, version, assets, tools, limits, pass = null }
   ${assets.beacon ? `<script src="${esc(assets.beacon)}" defer></script>` : ''}
 </head>
 <body class="dx ap">
-  ${siteBar({ current: 'api' })}
+  ${siteBar({ current: 'docs' })}
   <main class="ap-main">
     <section class="ap-hero">
       <p class="ap-kicker">API · v${esc(version)}</p>
@@ -299,6 +299,7 @@ ${paid}
 
     <p class="st-note">v${esc(version)} · the full reference: <a href="docs/reference/http-api.md">HTTP API</a>, <a href="docs/reference/tools.md">MCP tools</a>, <a href="docs/reference/passport.md">fields and units</a>${pass ? ', <a href="openapi.json">openapi.json</a>' : ''} · facts with their time and source, not investment advice.</p>
   </main>
+  ${siteFoot()}
 </body>
 </html>`
 }

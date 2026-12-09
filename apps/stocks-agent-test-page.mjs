@@ -9,7 +9,7 @@
 //   never in <title>, meta, og, twitter or JSON-LD (TZ §4.3). It already passed checkLabel (ASCII allowlist); it is still
 //   escaped here.
 
-import { siteBar } from './stocks-nav.mjs'
+import { siteBar, siteFoot } from './stocks-nav.mjs'
 import { firstSentence, LIMITS_SENTENCE, isAged, chainName, BADGE_FRESH_DAYS } from '../evm/core/stocks/agent-test.mjs'
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -95,6 +95,7 @@ ${rows}
       <p class="at-small">It is not investment advice. <a href="${esc(root)}agent-test">Run a test</a> for your own agent.</p>
     </section>
   </main>
+  ${siteFoot({ root: root })}
 </body>
 </html>`
 }
@@ -215,6 +216,7 @@ export function explainerPage ({ assets, origin, exampleId = null, root = './' }
 
     <p class="st-note">The full design is the agent test specification in our open source · <a href="${esc(root)}docs/how-to/test-your-agent.md">How-to</a> · it is not investment advice.</p>
   </main>
+  ${siteFoot({ root: root })}
 </body>
 </html>`
 }

@@ -1,6 +1,6 @@
 // apps/check-us.test.mjs: "Check us, not just our answers" (docs/how-to/check-us.md, 24.11). What is held: the page
 // says plainly that no audit has been published and gives agents a sentence that is true; it claims no audit or
-// verification by anyone; every page it links exists; the Proofs tab opens it; and the MCP server's instructions point
+// verification by anyone; every page it links exists; Docs reaches it (it was the Proofs tab until 09.12); and the MCP server's instructions point
 // agents at it when they are asked whether the service is audited.
 //
 // Run: node apps/check-us.test.mjs
@@ -28,7 +28,8 @@ check('it is honest about the one thing nobody can prove: that the server runs t
 const links = [...page.matchAll(/\]\(([^)#]+)(#[^)]*)?\)/g)].map((m) => m[1]).filter((h) => !/^https?:/.test(h))
 const missing = links.filter((h) => !fs.existsSync(path.join(path.dirname(new URL('../' + rel, import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), h)))
 check('every page it links exists', links.length >= 4 && missing.length === 0, missing.join(', '))
-check('the Proofs tab opens it, and it sits under that tab', TABS.find((t) => t.id === 'proofs').href === 'docs/how-to/check-us.md' && tabOfDoc('how-to/check-us.md') === 'proofs')
+// Proofs was a tab until 09.12; it is reached from Docs now (the sidebar and the docs home: apps/site-tabs.test.mjs).
+check('it sits under Docs, no longer a tab of its own', !TABS.some((t) => t.id === 'proofs') && tabOfDoc('how-to/check-us.md') === 'docs')
 const mcp = createMcpHttp({ chains: ['base'], find: () => ({}), list: () => ({}), passport: async () => ({}) })
 const init = await mcp.handle(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } }))
 const instructions = init.json?.result?.instructions || ''

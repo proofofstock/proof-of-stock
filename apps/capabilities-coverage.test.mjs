@@ -13,6 +13,7 @@ import fs from 'node:fs'
 import { toolsFor } from './stocks-mcp-http.mjs'
 import { llmsTxt, loadDocs } from './stocks-web.mjs'
 import { TOKEN_LIST_PATH } from './stocks-tokenlist.mjs'
+import { FOOT_COLUMNS } from './stocks-nav.mjs'
 import { DENYLIST_PATH } from './stocks-denylist.mjs'
 import { BLOCKED } from '../deployment/cloudflare/killswitch/logic.mjs'
 
@@ -27,7 +28,9 @@ const html = read('./stocks-web/index.html')
 const description = JSON.parse(read('../server.json')).description
 const llms = llmsTxt(loadDocs(), 'https://proofofstock.com', '0.0.0')
 // The landing's links are relative to the site's root ("tokenlist.json"); llms.txt names full URLs.
-const linked = (route) => html.includes(`href="${route.slice(1)}"`) || html.includes(`href="${route}"`)
+// The footer's columns are written into the landing by the server (apps/stocks-nav.mjs FOOT_COLUMNS), so they count.
+const footHrefs = FOOT_COLUMNS.flatMap((c) => c.links.map((l) => l.href))
+const linked = (route) => html.includes(`href="${route.slice(1)}"`) || html.includes(`href="${route}"`) || footHrefs.includes(route.slice(1))
 const outside = (s) => description.includes(s) || llms.includes(s)
 
 console.log('every MCP tool, by its name')

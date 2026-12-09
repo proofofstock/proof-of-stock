@@ -2,7 +2,7 @@
 // colours. It reads the same numbers as /api/status (which stays for code) and judges them against the cadence each
 // part is meant to keep. Pure: handed the numbers and the time, it returns HTML.
 
-import { siteBar } from './stocks-nav.mjs'
+import { siteBar, siteFoot } from './stocks-nav.mjs'
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 const ago = (s) => (s == null ? 'never' : s < 90 ? `${s} s ago` : s < 5400 ? `${Math.round(s / 60)} min ago` : s < 172800 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} days ago`)
@@ -204,6 +204,7 @@ export function statusPage ({ chains, now, version, assets, usage = null, paymen
     ${paymentsSection(payments, now)}
     <p class="st-note">Checked ${esc(new Date(now).toISOString().slice(0, 16).replace('T', ' '))} UTC · refreshes every minute · v${esc(version)} · for code: <a href="api/status">/api/status</a></p>
   </main>
+  ${siteFoot()}
 </body>
 </html>`
 }

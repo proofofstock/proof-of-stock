@@ -8,7 +8,7 @@
 
 import { Marked } from 'marked'
 import { PROFILES } from './stocks-seo.mjs'
-import { siteBar, tabOfDoc } from './stocks-nav.mjs'
+import { siteBar, tabOfDoc, siteFoot } from './stocks-nav.mjs'
 import { isOurs, LIST_ORIGINS } from '../evm/core/stocks/receipt.mjs'
 // Any page of ours: what a docs link is resolved against before its origin is compared.
 const DOCS_BASE = LIST_ORIGINS[0] + '/docs/'
@@ -40,8 +40,12 @@ const ICON = {
 const SHORT = {
   'tutorials/connect-an-agent.md': 'Connect an agent', 'how-to/check-before-listing.md': 'Check before listing', 'how-to/check-before-buy.md': 'Check before a buy', 'how-to/alert-on-gap.md': 'Alert on a gap',
   'how-to/compare-venues.md': 'Compare venues', 'reference/passport.md': 'The passport', 'reference/tools.md': 'MCP tools', 'reference/http-api.md': 'HTTP API',
-  'explanation/methodology.md': 'Methodology', 'legal.md': 'Legal', 'changelog.md': 'Changelog',
+  'explanation/methodology.md': 'How we check', 'how-to/check-us.md': 'Proofs', 'legal.md': 'Legal', 'changelog.md': 'Changelog',
 }
+// What were tabs in the site bar until 09.12 (Methodology, Proofs, API) are reached from the docs: in the sidebar under
+// these names, and as the three cards on the docs home. The API reference is the /api page, outside docs/, so the
+// Reference section carries a link to it after the docs pages of its own.
+const API_PAGE = Object.freeze({ label: 'API reference', href: 'api' })
 const ORDER = ['README.md', 'tutorials/connect-an-agent.md', 'how-to/check-before-listing.md', 'how-to/check-before-buy.md', 'how-to/alert-on-gap.md', 'how-to/compare-venues.md',
   'reference/passport.md', 'reference/tools.md', 'reference/http-api.md', 'explanation/methodology.md', 'legal.md']
 
@@ -127,7 +131,6 @@ export function createDocsRenderer ({ docs, version, released, assets, sourceUrl
         },
       },
     })
-    const body = rel === 'README.md' ? home() : marked.parse(md)
     // X, Telegram and, once the repository is public, GitHub: the same icons and order as the site's footer.
     const ICON = { 'x.com': ['x', 'Proof of Stock on X'], 't.me': ['tg', 'Proof of Stock on Telegram'] }
     const socials = '<span class="dx-social" aria-label="News and source">' + PROFILES.map((u) => { const [k, label] = ICON[new URL(u).hostname]; return `<a class="dx-ic" href="${esc(u)}" target="_blank" rel="me noopener noreferrer" aria-label="${label}"><span class="i i-${k}" aria-hidden="true"></span></a>` }).join('') +
@@ -135,10 +138,12 @@ export function createDocsRenderer ({ docs, version, released, assets, sourceUrl
     const up = rel.split('/').length - 1
     const toRoot = up ? '../'.repeat(up) : './'
     const site = toRoot + '../'
+    const body = rel === 'README.md' ? home(site) : marked.parse(md)
     const href = (k) => (k === rel ? '#top' : toRoot + (k === 'README.md' ? '' : k))
     const section = nav.find((s) => s.items.includes(rel))
     const side = nav.map((s) => `<div class="side-sec"><div class="side-label">${esc(s.label)}</div>${s.items.map((k) =>
-      `<a class="side-link${k === rel ? ' on' : ''}" href="${href(k)}"><span class="ic ic-${ICON[k] || 'doc'}" aria-hidden="true"></span>${esc(short(k))}</a>`).join('')}</div>`).join('')
+      `<a class="side-link${k === rel ? ' on' : ''}" href="${href(k)}"><span class="ic ic-${ICON[k] || 'doc'}" aria-hidden="true"></span>${esc(short(k))}</a>`).join('')}${s.label === 'Reference'
+      ? `<a class="side-link" href="${esc(site + API_PAGE.href)}"><span class="ic ic-globe" aria-hidden="true"></span>${esc(API_PAGE.label)}</a>` : ''}</div>`).join('')
     const idx = ordered.indexOf(rel)
     const prev = idx > 0 ? ordered[idx - 1] : null, next = idx >= 0 && idx < ordered.length - 1 ? ordered[idx + 1] : null
     const pager = `<nav class="pager">${prev ? `<a class="pg prev" href="${href(prev)}"><span class="pg-dir">Previous</span><span class="pg-t">${esc(short(prev))}</span></a>` : '<span></span>'}${next ? `<a class="pg next" href="${href(next)}"><span class="pg-dir">Next</span><span class="pg-t">${esc(short(next))}</span></a>` : ''}</nav>`
@@ -172,13 +177,14 @@ export function createDocsRenderer ({ docs, version, released, assets, sourceUrl
     </main>
     ${tocHtml}
   </div>
+  ${siteFoot({ root: site })}
   <script type="application/json" id="dx-index">${searchIndex}</script>
 </body>
 </html>`
   }
 
   // The docs home: a lede, the "never" card, the questions it answers, and the catalogs as cards.
-  function home () {
+  function home (site) {
     const cards = nav.filter((s) => s.label !== 'Overview').map((s) => `<section class="cat"><div class="side-label">${esc(s.label)}</div>${s.items.map((k) =>
       `<a class="cat-item" href="${k}"><span class="ic ic-${ICON[k] || 'doc'}" aria-hidden="true"></span><span class="cat-text"><span class="cat-title">${esc(label(k))}</span><span class="cat-lead">${esc(leadOf(docs.get(k)))}</span></span></a>`).join('')}</section>`).join('')
     const never = [
@@ -195,6 +201,12 @@ export function createDocsRenderer ({ docs, version, released, assets, sourceUrl
   <a class="qa-item" href="how-to/check-before-listing.md"><span class="qa-q">Is this the real stock token?</span><code>/verify</code><code>verify_stock_tokens</code></a>
   <a class="qa-item" href="reference/passport.md#reference"><span class="qa-q">What does the issuer say it is worth?</span><code>get_stock_passport → reference</code></a>
   <a class="qa-item" href="reference/passport.md#latest"><span class="qa-q">How far does the chain trade from it?</span><code>get_stock_passport → latest.premium</code></a>
+</div>
+<h2 id="how-we-check">How we check, and how to check us</h2>
+<div class="qa">
+  <a class="qa-item" href="explanation/methodology.md"><span class="qa-q">How we check</span><span class="cat-lead">The methodology: which lists, which pools, when an answer is stale.</span></a>
+  <a class="qa-item" href="how-to/check-us.md"><span class="qa-q">Proofs</span><span class="cat-lead">Check an answer without us: the issuer's list, the past in Bitcoin, a price at its block.</span></a>
+  <a class="qa-item" href="${esc(site + API_PAGE.href)}"><span class="qa-q">API reference</span><span class="cat-lead">Every route and its price, with examples to run.</span></a>
 </div>
 <div class="cats">${cards}</div>`
   }

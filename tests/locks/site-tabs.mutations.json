@@ -1,5 +1,5 @@
 {
-  "_finding": "Owner, 22.11: the site should read like a product, with tabs at the top of every page (Home, Methodology, Proofs, API, Status, History, Docs) and the current one marked. One function writes the bar for every page kind, so a slip in it is a slip on every page: the current tab unmarked, a tab pointing at the wrong page, a docs page under the wrong tab, or links that only work from the root.",
+  "_finding": "Owner, 22.11: tabs at the top of every page, the current one marked; since 09.12 four of them. One function writes the bar for every page kind, so a slip in it is a slip on every page: the current tab unmarked, a tab pointing at the wrong page, the logo no longer home, or links that only work from the root.",
   "target": "apps/stocks-nav.mjs",
   "runner": [
     "node",
@@ -10,19 +10,7 @@
       "name": "no tab is marked as the current page",
       "find": "${t.id === current ? ' aria-current=\"page\"' : ''}",
       "replace": "",
-      "expect": "FAIL with home current, exactly that one tab is marked"
-    },
-    {
-      "name": "Proofs opens the JSON listing instead of the page a person can follow",
-      "find": "href: 'docs/how-to/check-us.md' })",
-      "replace": "href: 'anchors/' })",
-      "expect": "FAIL Methodology opens the methodology, Proofs the page on checking us without us"
-    },
-    {
-      "name": "the methodology page is not under its tab",
-      "find": "  'explanation/methodology.md': 'methodology',\n",
-      "replace": "",
-      "expect": "FAIL /stocks/docs/explanation/methodology.md: methodology is the current tab, and only it"
+      "expect": "FAIL with now current, exactly that one tab is marked"
     },
     {
       "name": "tab links ignore where the page sits, so they break two folders down in the docs",
@@ -31,16 +19,22 @@
       "expect": "FAIL every href is relative to the root it is handed"
     },
     {
-      "name": "the Demo Agent tab is gone",
-      "find": "  Object.freeze({ id: 'demo', label: 'Demo Agent', href: 'demo' }),\n",
-      "replace": "",
-      "expect": "FAIL nine tabs in the owner"
+      "name": "the logo no longer links home",
+      "find": "<a class=\"site-brand\" href=\"${esc(root)}\"",
+      "replace": "<a class=\"site-brand\" href=\"${esc(root)}now\"",
+      "expect": "FAIL every page has the same header set"
     },
     {
       "name": "the tab reads a bare Demo",
-      "find": "label: 'Demo Agent'",
-      "replace": "label: 'Demo'",
-      "expect": "FAIL nine tabs in the owner"
+      "find": "  Object.freeze({ id: 'demo', label: 'Demo Agent', href: 'demo' }),\n  // Docs carries",
+      "replace": "  Object.freeze({ id: 'demo', label: 'Demo', href: 'demo' }),\n  // Docs carries",
+      "expect": "FAIL four tabs in the owner's order"
+    },
+    {
+      "name": "a docs page is put back under a tab of its own",
+      "find": "export const tabOfDoc = () => 'docs'",
+      "replace": "export const tabOfDoc = (rel) => (rel === 'how-to/check-us.md' ? 'proofs' : 'docs')",
+      "expect": "FAIL every docs page is under Docs"
     }
   ]
 }

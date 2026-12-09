@@ -1,5 +1,5 @@
 {
-  "_finding": "Owner, 27.11: the B20 transfer rules shipped and the landing did not say so, and most MCP tools, the token list, the look-alike list and the agent test were not on it either; nothing in the tests looked. Every public capability must now be on the landing and in server.json's description or llms.txt.",
+  "_finding": "Owner, 27.11: the B20 transfer rules shipped and the landing did not say so, and most MCP tools, the token list, the look-alike list and the agent test were not on it either; nothing in the tests looked. Every public capability must now be on the landing and in server.json's description or llms.txt. Since 09.12 the agent test is linked from the footer's columns (apps/stocks-nav.mjs), which the server writes into the landing; dropping it there is caught by tests/locks/site-footer.mutations.json.",
   "target": "apps/stocks-web/index.html",
   "runner": [
     "node",
@@ -11,12 +11,6 @@
       "find": "        <a class=\"foot-link\" href=\"tokenlist.json\">Token list</a>\n",
       "replace": "",
       "expect": "FAIL /tokenlist.json: linked from the landing and named in llms.txt"
-    },
-    {
-      "name": "the landing drops the agent test",
-      "find": "        <a class=\"foot-link\" href=\"agent-test\">Agent test</a>\n",
-      "replace": "",
-      "expect": "FAIL the agent test: linked from the landing and named in llms.txt"
     },
     {
       "name": "the landing forgets a tool",

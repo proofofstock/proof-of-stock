@@ -1,14 +1,18 @@
-// apps/site-tabs.test.mjs: the tabs at the top of every page (owner, 22.11). Each page kind the site renders (the
-// landing, /status, /history, /api, the docs) arrives with the same tabs in the same order, the right one marked as
-// current, and every tab's link, resolved from that page, opens a page that exists. The landing's ticker moved from the
-// top of the page to under the terminal, and Robinhood Chain stays hidden there.
+// apps/site-tabs.test.mjs: the bar at the top of every page (owner, 22.11; four tabs and one button since 09.12). Every
+// page the site renders arrives with the same header set: the logo home, Now, Impostors, Demo Agent and Docs in that
+// order, and one primary button, "Connect your agent", that opens the one-click MCP install on the landing (#mcp).
+// The current tab is marked, and only it. Methodology, Proofs and the API reference are reached from Docs; Status and
+// History from the footer of every page; none of their old addresses is gone. The landing's ticker sits under the terminal,
+// and Robinhood Chain stays hidden there.
 //
 // Run: node apps/site-tabs.test.mjs
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createStocksWeb } from './stocks-web.mjs'
-import { TABS, siteTabs, siteBar, tabOfDoc } from './stocks-nav.mjs'
+import { TABS, CTA, FOOT_COLUMNS, FOOT_LINE, siteTabs, siteBar, siteFoot, siteFootCols, tabOfDoc } from './stocks-nav.mjs'
+import { tokenPage, notFoundPage } from './stocks-token-page.mjs'
+import { labPage } from './stocks-lab-page.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -18,78 +22,149 @@ const check = (label, cond, detail) => {
 }
 const read = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8')
 const css = read('./stocks-web/style.css'), docsCss = read('./stocks-web/docs.css'), html = read('./stocks-web/index.html')
+const barOf = (page) => (String(page).match(/<header class="site-bar[^"]*">[\s\S]*?<\/header>/) || [''])[0]
 const navOf = (page) => (String(page).match(/<nav class="site-tabs" aria-label="Site">[\s\S]*?<\/nav>/) || [''])[0]
 const tabsOf = (nav) => [...nav.matchAll(/<a class="site-tab" href="([^"]*)"( aria-current="page")?>([^<]*)<\/a>/g)].map((m) => ({ href: m[1], current: Boolean(m[2]), label: m[3] }))
+const ctaOf = (bar) => { const m = String(bar).match(/<a class="site-cta" href="([^"]*)">[\s\S]*?<\/a>/); return m ? { href: m[1], text: m[0].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim() } : null }
+const brandOf = (bar) => (String(bar).match(/<a class="site-brand" href="([^"]*)"/) || [])[1]
 
-console.log('the tabs themselves')
+const OWNER_TABS = 'Now,Impostors,Demo Agent,Docs'
+
+console.log('the bar itself')
 {
-  check('nine tabs in the owner\'s order: Home, Now, Demo Agent, Methodology, Proofs, API, Status, History, Docs', TABS.map((t) => t.label).join(',') === 'Home,Now,Demo Agent,Methodology,Proofs,API,Status,History,Docs')
-  check('Methodology opens the methodology, Proofs the page on checking us without us', TABS.find((t) => t.id === 'methodology').href === 'docs/explanation/methodology.md' && TABS.find((t) => t.id === 'proofs').href === 'docs/how-to/check-us.md')
+  check('four tabs in the owner\'s order: Now, Impostors, Demo Agent, Docs', TABS.map((t) => t.label).join(',') === OWNER_TABS)
+  check('no Home tab: the logo is the way home', !TABS.some((t) => /home/i.test(t.id) || /^home$/i.test(t.label) || t.href === ''))
+  check('Impostors opens the Impostor Report', TABS.find((t) => t.id === 'impostors')?.href === 'impostors')
+  check('the button reads "Connect your agent" and opens the one-click install on the landing', CTA.label === 'Connect your agent' && CTA.href === '#mcp')
   for (const t of TABS) {
     const tabs = tabsOf(siteTabs({ current: t.id, root: '../' }))
     check(`with ${t.id} current, exactly that one tab is marked`, tabs.length === TABS.length && tabs.filter((x) => x.current).length === 1 && tabs.find((x) => x.current).label === t.label)
   }
-  check('every href is relative to the root it is handed', tabsOf(siteTabs({ current: 'home', root: '../../' })).every((x, i) => x.href === '../../' + TABS[i].href))
-  check('an unknown page marks no tab rather than a wrong one', tabsOf(siteTabs({ current: 'nope' })).every((x) => !x.current))
-  check('docs pages sit under their tab: methodology, proofs, API; the rest under Docs', tabOfDoc('explanation/methodology.md') === 'methodology' && tabOfDoc('how-to/check-us.md') === 'proofs' && tabOfDoc('how-to/verify-an-anchor.md') === 'proofs' && tabOfDoc('how-to/keep-a-receipt.md') === 'proofs' && tabOfDoc('reference/http-api.md') === 'api' && tabOfDoc('reference/tools.md') === 'api' && tabOfDoc('how-to/alert-on-gap.md') === 'docs' && tabOfDoc('README.md') === 'docs')
-  const bar = siteBar({ current: 'api', extra: '<b>x</b>' })
-  check('the bar needs nothing the CSP forbids: no inline style, script or handler', !/<script|<style|\sstyle=|\son[a-z]+=/.test(siteBar({ current: 'home' })))
-  check('every class the bar uses is styled in style.css, which every page loads', [...new Set([...bar.matchAll(/class="([^"]+)"/g)].flatMap((m) => m[1].split(/\s+/)))].every((c) => new RegExp('\\.' + c + '[\\s{.:,\\[]').test(css)))
+  check('every href is relative to the root it is handed', tabsOf(siteTabs({ current: 'now', root: '../../' })).every((x, i) => x.href === '../../' + TABS[i].href))
+  check('a page that is not a tab (status, history, a token) marks none', ['status', 'history', null, 'nope'].every((c) => tabsOf(siteTabs({ current: c })).every((x) => !x.current)))
+  check('every docs page is under Docs, the methodology, proofs and API reference included', ['explanation/methodology.md', 'how-to/check-us.md', 'reference/http-api.md', 'README.md'].every((r) => tabOfDoc(r) === 'docs'))
+  const bar = siteBar({ current: 'docs', root: '../../', extra: '<b>x</b>' })
+  check('the bar: the logo links home, then the tabs, the slot, and the button last', brandOf(bar) === '../../' && bar.indexOf('site-brand') < bar.indexOf('site-tabs') && bar.indexOf('site-tabs') < bar.indexOf('site-extra') && bar.indexOf('site-extra') < bar.indexOf('site-cta'))
+  check('the button is in the bar, relative to the root', ctaOf(bar)?.href === '../../#mcp' && ctaOf(bar)?.text === '+ Connect your agent', JSON.stringify(ctaOf(bar)))
+  check('the bar needs nothing the CSP forbids: no inline style, script or handler', !/<script|<style|\sstyle=|\son[a-z]+=/.test(siteBar({ current: 'now' }) + siteFoot()))
+  check('every class the bar and the footer use is styled in style.css, which every page loads', [...new Set([...(bar + siteFoot()).matchAll(/class="([^"]+)"/g)].flatMap((m) => m[1].split(/\s+/)))].every((c) => new RegExp('\\.' + c + '[\\s{.:,\\[]').test(css)))
   check('the current tab is told to screen readers, not only drawn', /\.site-tab\[aria-current="page"\]/.test(css) && bar.includes('aria-current="page"'))
+  // Owner, 09.12: a footer of four columns and one line, the same on every page.
+  const COLS = 'Product: Now, Impostors, Demo Agent, Check a token | Developers: Docs, API reference, MCP tools, llms.txt, Connect your agent, Agent test | Trust: How we check, Proofs, Status, History, Security | Company: Legal, Contact, X, Telegram'
+  check('the footer: four columns in the owner\'s order, each with its links', FOOT_COLUMNS.map((c) => `${c.label}: ${c.links.map((l) => l.label).join(', ')}`).join(' | ') === COLS)
+  check('the footer\'s bottom line', FOOT_LINE === '© Proof of Stock · Built on Base' && siteFoot().includes('<span class="sf-copy">© Proof of Stock · Built on Base</span>'))
+  const company = Object.fromEntries(FOOT_COLUMNS[3].links.map((l) => [l.label, l.href]))
+  check('Company: Legal, a Contact that mails hello@, the project\'s X and Telegram', company.Legal === 'docs/legal.md' && company.Contact === 'mailto:hello@proofofstock.com' && company.X === 'https://x.com/proofofstock' && company.Telegram === 'https://t.me/proofofstockchannel')
+  check('a link out of the site opens apart and passes no opener; a link in it does not', [...siteFoot({ root: '../' }).matchAll(/<a class="sf-link" href="([^"]*)"([^>]*)>/g)].every((m) => /^https:/.test(m[1]) === /target="_blank" rel="me noopener noreferrer"/.test(m[2])))
+  check('no About page is linked', !FOOT_COLUMNS.some((c) => c.links.some((l) => /about/i.test(l.label + l.href))))
+  check('on the landing, Status carries the live dot and the exam chip\'s place right after it; elsewhere a plain link', /<a class="sf-link" href="\.\/status" id="foot-status"><span class="foot-dot" aria-hidden="true"><\/span>Status<\/a><!--exam-->/.test(siteFootCols({ landing: true })) && !/foot-status|<!--exam-->/.test(siteFoot()))
 }
 
-console.log('the landing: tabs on top, the ticker right above the terminal')
+console.log('the bar fits: the button never hidden, the tabs never wrapped or scrolled sideways')
+{
+  // Measured in a browser on 09.12, every width from 320 to 1600px on the landing, /now, /token, /impostors, /status,
+  // /api and the docs: no element of the bar outside the window, the tabs on one row, nothing overlapping, the button
+  // shown. One row from 901px (from 1101px beside the docs search box); below that the tabs take a row of their own.
+  check('the button is never hidden by a rule', !/\.site-cta \{[^}]*display: none/.test(css) && !/\.site-cta[^{]*\{[^}]*visibility: hidden/.test(css))
+  check('the tabs never wrap and never scroll sideways', /\.site-tabs \{[^}]*flex-wrap: nowrap;/.test(css) && !/\.site-tabs \{[^}]*overflow-x: auto/.test(css) && !/\.site-tabs \{ flex-wrap: wrap/.test(css))
+  check('below 900px the brand and the button share a row and the tabs take their own', /@media \(max-width: 900px\) \{\n  \.site-bar, \.site-bar\.has-extra \{ grid-template-columns: minmax\(0, 1fr\) auto; grid-template-areas: "brand cta" "tabs tabs" "extra extra";/.test(css))
+  check('beside the docs search box below 1100px the search takes a row under the tabs and the button', /@media \(max-width: 1100px\) \{\n  \.site-bar\.has-extra \{ grid-template-columns: auto minmax\(0, 1fr\) auto; grid-template-areas: "brand tabs cta" "extra extra extra";/.test(css))
+  check('on the narrowest phones the logo stands alone and the tabs tighten, so all four fit at 320px', /@media \(max-width: 360px\) \{ \.site-name \{ display: none; \} \.site-tab \{ padding: 8px 7px; font-size: var\(--fs-sm\); \} \}/.test(css))
+  check('on a phone the bar scrolls away with the page', /@media \(max-width: 760px\) \{\n  \.site-bar, \.site-bar\.has-extra \{ position: static;/.test(css))
+  check('docs: the sticky sidebar starts below the taller bar between a phone and a wide window', /@media \(max-width: 1100px\) and \(min-width: 901px\) \{ \.dx-side \{ top: 109px;/.test(docsCss) && /@media \(max-width: 900px\) and \(min-width: 761px\) \{ \.dx-side \{ top: 144px;/.test(docsCss))
+}
+
+console.log('the landing: the bar on top, the ticker right above the terminal, the install the button opens')
 {
   check('the landing has one placeholder for the bar, right after the background and before the hero', /<div class="bg"[^\n]*\n  <!--site-bar-->\n\n  <header class="hero">/.test(html) && html.split('<!--site-bar-->').length === 2)
   const tape = html.indexOf('<div class="tape"'), how = html.indexOf('<section class="flow"'), term = html.indexOf('id="terminal"'), checks = html.indexOf('<section class="checks"')
   check('the ticker is still on the page (moved, not removed): under how it works, above the terminal, before the three checks', tape > 0 && term > 0 && tape > how && tape < term && term < checks, `how ${how}, tape ${tape}, terminal ${term}, checks ${checks}`)
   check('the ticker keeps what app.js fills: #tape inside a .tape-track', /<div class="tape-track"><div id="tape" class="tape-run"><\/div><\/div>/.test(html) && read('./stocks-web/app.js').includes("$('#tape')"))
   check('Robinhood Chain stays hidden on the landing', /<body class="no-rh">/.test(html))
+  check('the one-click install the button opens is on the landing, once', html.split(' id="mcp"').length === 2)
   // Owner, 23.11: out of beta. Neither the landing's footer nor a docs page's header says beta any more.
   check('no page says beta: not the landing footer, not the docs header', !/beta-tag|>beta</i.test(html) && !/beta-tag|>beta</i.test(read('./stocks-docs.mjs')))
-  // The footer does not repeat the tabs (owner, 23.11): Docs, Methodology, API and History are in the bar above.
-  const foot = (html.match(/<nav class="foot-nav"[\s\S]*?<\/nav>/) || [''])[0]
-  check('the footer repeats none of the tabs: no Docs, Methodology, API or History link there', foot.length > 0 && !/href="(docs\/|docs\/explanation\/methodology\.md|api|history)"/.test(foot) && /href="status"/.test(foot) && /href="llms\.txt"/.test(foot), foot.slice(0, 200))
-  // Measured in a browser on 07.12 with nine tabs (Now added): no tab scrolls out of sight at 761, 960, 961 and 1081px,
-  // nor on the docs at 1240, 1241 and 1401px. One row from 961px without the call to connect an agent, with it from
-  // 1081px; beside the docs search box from 1241px, with the call from 1401px. Below that the tabs take a row of their own.
-  check('nine tabs never scroll out of sight: below 960px the tabs take their own row, beside the docs search from 1240px', /@media \(max-width: 960px\) \{\n  \.site-bar \{ grid-template-columns: auto minmax\(0, 1fr\); grid-template-areas: "brand extra" "tabs tabs";/.test(css) && /@media \(max-width: 1240px\) \{\n  \.site-bar\.has-extra \{ grid-template-columns: auto minmax\(0, 1fr\); grid-template-areas: "brand extra" "tabs tabs";/.test(css) && /@media \(max-width: 1400px\) \{ \.site-bar\.has-extra \.site-cta \{ display: none; \} \}/.test(css) && /@media \(max-width: 1080px\) \{ \.site-cta \{ display: none; \} \}/.test(css))
-  check('on a phone the bar scrolls away and the tabs wrap, so the current one is always in view', /@media \(max-width: 760px\) \{\n  \.site-bar, \.site-bar\.has-extra \{ position: static;/.test(css) && /\.site-tabs \{ flex-wrap: wrap;/.test(css))
-  check('docs: the sticky sidebar starts below the two-row bar between a tablet and a phone', /@media \(max-width: 1000px\) and \(min-width: 761px\) \{ \.dx-side \{ top: 98px;/.test(docsCss))
+  // The landing keeps its own lead (the brand, the links for agents) and its icons around the shared columns and line,
+  // which the server writes in (stocks-web.mjs), so they are the same as on every other page.
+  const foot = (html.match(/<footer class="site-foot foot">[\s\S]*?<\/footer>/) || [''])[0]
+  check('the landing footer: its lead, then the shared columns, the note, and the shared line before its icons', /<div class="sf-lead">[\s\S]*<nav class="foot-nav" aria-label="For agents">[\s\S]*href="tokenlist\.json"[\s\S]*<\/div>\s*<!--site-foot-cols-->\s*<p class="foot-note">[\s\S]*<div class="sf-bottom">\s*<!--site-foot-line-->\s*<span class="foot-meta">/.test(foot), foot.slice(0, 200))
+  // Owner, 09.12: an Email button beside X, Telegram, the bot and GitHub, the same size and stroke, to hello@.
+  const mailSvg = decodeURIComponent((css.match(/\.i-mail \{ --i: url\("data:image\/svg\+xml,([^"]+)"\)/) || [])[1] || '')
+  check('the icon row ends with Email before GitHub: a mailto hello@, named Email, an envelope drawn in the icons\' stroke', /<span class="i i-bot" aria-hidden="true"><\/span><\/a>\s*<a class="foot-ic" href="mailto:hello@proofofstock\.com" aria-label="Email"[^>]*><span class="i i-mail" aria-hidden="true"><\/span><\/a>\s*<!--source-->/.test(foot) && /viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1\.5' stroke-linecap='round' stroke-linejoin='round'/.test(mailSvg))
+  check('the landing lead repeats nothing the columns carry', !/href="(now|impostors|demo|agent-test|status|history|docs\/legal\.md|api|docs\/|docs\/reference\/tools\.md|llms\.txt|\.well-known\/security\.txt)"/.test((foot.match(/<div class="sf-lead">[\s\S]*?<\/nav>/) || [''])[0]))
 }
 
-console.log('served: every page kind has the tabs, and every tab opens a page')
+console.log('served: every page has the same header set, and nothing that left the bar is out of reach')
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'site-tabs-'))
 const app = createStocksWeb({ listLocks: false, roots: { base: path.join(root, 'b'), robinhood: path.join(root, 'r') }, fetchImpl: async () => ({ ok: false, status: 503, json: async () => ({}) }),
   log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null })
 const { port } = await app.start(0, '127.0.0.1')
 const base = `http://127.0.0.1:${port}`
 const get = (p) => fetch(base + p, { headers: { accept: 'text/html' } })
+const abs = (href, from) => { const u = new URL(href, base + from); return u.pathname + u.hash }
 try {
+  // [path, the tab marked (null: none)]
   const pages = [
-    ['/stocks/', 'home'], ['/stocks/now', 'now'], ['/stocks/status', 'status'], ['/stocks/history', 'history'], ['/stocks/api', 'api'], ['/stocks/demo', 'demo'],
-    ['/stocks/docs/', 'docs'], ['/stocks/docs/explanation/methodology.md', 'methodology'], ['/stocks/docs/how-to/verify-an-anchor.md', 'proofs'],
-    ['/stocks/docs/reference/http-api.md', 'api'], ['/stocks/docs/how-to/alert-on-gap.md', 'docs'],
+    ['/stocks/', null], ['/stocks/now', 'now'], ['/stocks/impostors', 'impostors'], ['/stocks/demo', 'demo'],
+    ['/stocks/status', null], ['/stocks/history', null], ['/stocks/api', 'docs'], ['/stocks/agent-test', null],
+    ['/stocks/docs/', 'docs'], ['/stocks/docs/explanation/methodology.md', 'docs'], ['/stocks/docs/how-to/check-us.md', 'docs'],
+    ['/stocks/docs/reference/http-api.md', 'docs'], ['/stocks/docs/how-to/alert-on-gap.md', 'docs'],
   ]
-  const opened = new Map()
+  const sets = new Map(), feet = new Map(), opened = new Map()
+  // A token page needs issuer lists and /lab a private folder, which this server has neither of: their own renderers
+  // write them, read as if served at their address.
+  const rendered = new Map([
+    ['/stocks/token/NVDA', tokenPage({ ticker: 'NVDA', versions: [], lookalikes: { items: [], unavailable: [] }, faq: [], dataAt: Date.now(), now: Date.now(), assets: { css: 'a', docsCss: 'b' } })],
+    ['/stocks/token/ZZQ', notFoundPage({ word: 'ZZQ', suggest: [], assets: { css: 'a', docsCss: 'b' } })],
+    ['/stocks/lab', labPage({ board: null, golden: null, crash: null, version: '9.9.9', assets: { css: 'a', docsCss: 'b', labCss: 'c' } })],
+  ])
+  for (const p of rendered.keys()) pages.push([p, null])
   for (const [p, current] of pages) {
-    const r = await get(p)
+    const r = rendered.has(p) ? { status: 200, text: async () => rendered.get(p) } : await get(p)
     const page = await r.text()
-    const tabs = tabsOf(navOf(page))
-    check(`${p}: 200, with the nine tabs in order`, r.status === 200 && tabs.map((t) => t.label).join(',') === TABS.map((t) => t.label).join(','), `${r.status} ${tabs.map((t) => t.label)}`)
-    check(`${p}: ${current} is the current tab, and only it`, tabs.filter((t) => t.current).map((t) => t.label).join() === TABS.find((t) => t.id === current).label)
-    check(`${p}: one bar, and no placeholder left over`, page.split('class="site-bar').length === 2 && !page.includes('<!--site-bar-->'))
-    // Every tab, resolved the way a browser resolves it from this page, is a page of the site.
-    const want = TABS.map((t) => '/stocks/' + t.href)
-    const got = tabs.map((t) => new URL(t.href, base + p).pathname)
-    check(`${p}: each tab resolves to its page under the site's root`, got.join() === want.join(), got.join(' '))
-    for (const u of got) if (!opened.has(u)) opened.set(u, (await get(u)).status)
+    const bar = barOf(page)
+    const tabs = tabsOf(navOf(bar))
+    const cta = ctaOf(bar)
+    check(`${p}: answers with one bar and no placeholder left over`, r.status === 200 && page.split('class="site-bar').length === 2 && !page.includes('<!--site-bar-->'), String(r.status))
+    // The header set, as a browser resolves it from this page: the logo's target, each tab's label and target, the button.
+    const set = JSON.stringify({ home: abs(brandOf(bar) || '#none', p), tabs: tabs.map((t) => `${t.label}=${abs(t.href, p)}`), cta: cta && `${cta.text}=${abs(cta.href, p)}` })
+    sets.set(p, set)
+    check(`${p}: the four tabs in order and the button`, tabs.map((t) => t.label).join(',') === OWNER_TABS && cta?.text === '+ Connect your agent', set)
+    check(`${p}: ${current || 'no tab'} marked, and only it`, tabs.filter((t) => t.current).map((t) => t.label).join() === (current ? TABS.find((t) => t.id === current).label : ''))
+    // The footer set: each column's name and its links' words and targets as a browser resolves them, and the line.
+    const footers = page.match(/<footer class="site-foot[ "]/g) || []
+    const cols = (page.match(/<div class="sf-cols">[\s\S]*?<\/div>/) || [''])[0]
+    const fset = JSON.stringify({ cols: [...cols.matchAll(/<nav class="sf-col" aria-label="([^"]+)"><p class="sf-head">[^<]*<\/p>([\s\S]*?)<\/nav>/g)].map((m) => `${m[1]}: ` + [...m[2].matchAll(/<a class="sf-link" href="([^"]*)"[^>]*>(?:<span[^>]*><\/span>)?([^<]+)<\/a>/g)].map((a) => `${a[2]}=${/^(https|mailto):/.test(a[1]) ? a[1] : abs(a[1], p)}`).join(', ')), line: (page.match(/<span class="sf-copy">([^<]*)<\/span>/) || [])[1] })
+    feet.set(p, fset)
+    check(`${p}: one footer, after the page's own content`, footers.length === 1 && page.lastIndexOf('<footer class="site-foot') > page.lastIndexOf('</main>'), String(footers.length))
+    for (const m of cols.matchAll(/href="([^"]*)"/g)) { if (/^(https|mailto):/.test(m[1])) continue; const u = abs(m[1], p).split('#')[0]; if (!opened.has(u)) opened.set(u, (await get(u)).status) }
+    for (const u of [brandOf(bar), ...tabs.map((t) => t.href)].map((h) => abs(h, p))) if (!opened.has(u)) opened.set(u, (await get(u)).status)
   }
-  check('every page a tab opens answers 200', [...opened.values()].every((s) => s === 200), JSON.stringify(Object.fromEntries(opened)))
+  const want = JSON.stringify({ home: '/stocks/', tabs: TABS.map((t) => `${t.label}=/stocks/${t.href}`), cta: '+ Connect your agent=/stocks/#mcp' })
+  const odd = [...sets].filter(([, s]) => s !== want).map(([p]) => p)
+  check('every page has the same header set: the logo home, the four tabs to the same pages, the button to the landing\'s #mcp', odd.length === 0, odd.join(' ') + ' ' + (odd[0] ? sets.get(odd[0]) : ''))
+  const fwant = JSON.stringify({ cols: FOOT_COLUMNS.map((c) => `${c.label}: ` + c.links.map((l) => `${l.label}=${/^(https|mailto):/.test(l.href) ? l.href : '/stocks/' + l.href.replace(/^#/, '#')}`).join(', ').replaceAll('=/stocks/#', '=/stocks/#')), line: FOOT_LINE })
+  const fodd = [...feet].filter(([, s]) => s !== fwant).map(([p]) => p)
+  check('every page has the same footer: the four columns with the same links to the same pages, and the same line', fodd.length === 0, fodd.join(' ') + ' ' + (fodd[0] ? feet.get(fodd[0]) : '') + ' WANT ' + fwant)
+  check('every page the logo, a tab or a footer link opens answers 200', [...opened.values()].every((s) => s === 200), JSON.stringify(Object.fromEntries(opened)))
   const landing = await (await get('/stocks/')).text()
-  check('the served landing: the bar comes before the hero, the ticker right above the terminal', landing.indexOf('class="site-bar') < landing.indexOf('<header class="hero">') && landing.indexOf('<div class="tape"') > landing.indexOf('<header class="hero">') && landing.indexOf('<div class="tape"') < landing.indexOf('id="terminal"'))
+  check('the served landing: the bar before the hero, the ticker right above the terminal, and the #mcp install the button opens', landing.indexOf('class="site-bar') < landing.indexOf('<header class="hero">') && landing.indexOf('<div class="tape"') > landing.indexOf('<header class="hero">') && landing.indexOf('<div class="tape"') < landing.indexOf('id="terminal"') && / id="mcp"/.test(landing))
+  check('the anchors the footer points at on the landing are there: the check (#terminal) and the install (#mcp)', FOOT_COLUMNS.flatMap((c) => c.links).filter((l) => l.href.startsWith('#')).every((l) => landing.includes(` id="${l.href.slice(1)}"`)))
+  check('the served landing has no footer placeholder left', !/<!--site-foot-(cols|line)-->/.test(landing))
   const docsPage = await (await get('/stocks/docs/how-to/alert-on-gap.md')).text()
-  check('the docs keep their search box, now in the bar', /<header class="site-bar has-extra">[\s\S]*?<input id="dx-q"[\s\S]*?<\/header>/.test(docsPage))
+  check('the docs keep their search box, in the bar', /<header class="site-bar has-extra">[\s\S]*?<input id="dx-q"[\s\S]*?<\/header>/.test(docsPage))
+  // What left the bar on 09.12 is still there: every old address answers, and Docs reaches each of them.
+  const old = ['/stocks/docs/explanation/methodology.md', '/stocks/docs/how-to/check-us.md', '/stocks/api', '/stocks/status', '/stocks/history']
+  const st = await Promise.all(old.map(async (u) => [u, (await get(u)).status]))
+  check('every page that was a tab still answers at its old address', st.every(([, s]) => s === 200), JSON.stringify(st))
+  const side = (docsPage.match(/<aside class="dx-side"[\s\S]*?<\/aside>/) || [''])[0]
+  const sideLinks = new Map([...side.matchAll(/<a class="side-link[^"]*" href="([^"]*)">[\s\S]*?<\/span>([^<]+)<\/a>/g)].map((m) => [m[2], abs(m[1], '/stocks/docs/how-to/alert-on-gap.md')]))
+  check('the docs sidebar has How we check, Proofs and API reference, to their pages', sideLinks.get('How we check') === '/stocks/docs/explanation/methodology.md' && sideLinks.get('Proofs') === '/stocks/docs/how-to/check-us.md' && sideLinks.get('API reference') === '/stocks/api', JSON.stringify(Object.fromEntries(sideLinks)))
+  const home = await (await get('/stocks/docs/')).text()
+  const cards = new Map([...home.matchAll(/<a class="qa-item" href="([^"]*)"><span class="qa-q">([^<]+)<\/span>/g)].map((m) => [m[2], abs(m[1], '/stocks/docs/')]))
+  check('the docs home leads to How we check, Proofs and API reference', cards.get('How we check') === '/stocks/docs/explanation/methodology.md' && cards.get('Proofs') === '/stocks/docs/how-to/check-us.md' && cards.get('API reference') === '/stocks/api', JSON.stringify(Object.fromEntries(cards)))
+  const report = await (await get('/stocks/impostors')).text()
+  check('the Impostor Report links History beside its case archive', /<p><b>Case archive<\/b> <a href="history">History<\/a>/.test(report))
 } finally {
   await app.stop()
   fs.rmSync(root, { recursive: true, force: true })

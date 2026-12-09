@@ -46,6 +46,10 @@ export const THRESHOLDS = Object.freeze({
   onchain_error_share: 0.2, // the chain could not be read for more than this share
   disagree_share: 0.1, // the chain and an aggregator priced more than this share of the deepest pools more than 2% apart
 })
+// How long after the site starts a co-issuer list it has never read is not told (the co-list check in evaluate): longer
+// than one read cycle, the read itself (about two minutes for Dinari) and one retry after a failed first read
+// (apps/stocks-co-issuers.mjs reads again after CO_LIST_EVERY_MS, 15 minutes), so only a list still unread after that is.
+export const CO_LIST_START_GRACE_S = 20 * 60
 const CHAIN_NAME = { base: 'Base', robinhood: 'Robinhood Chain' }
 
 /**
@@ -95,7 +99,10 @@ export function evaluate ({ status, siteError = null, runs = {}, prevRuns = {}, 
       // Another issuer's list on the chain (Ondo on Robinhood, Dinari on Base), read by the site: not fresh, /denylist.json is 503 for both
       // chains, the chain gives no look-alike list, and no address off the primary list is called a look-alike
       // (post-deploy audit, 08.12). A site without the field: no check.
+      // A list never read since a start that is younger than CO_LIST_START_GRACE_S is its first read under way (Dinari's
+      // takes about two minutes): no entry at all, neither an alert nor a "read again" that would clear one still due.
       for (const co of Array.isArray(s.co_lists) ? s.co_lists : []) {
+        if (co.registry_age_s == null && co.fresh === false && Number.isFinite(co.uptime_s) && co.uptime_s >= 0 && co.uptime_s < CO_LIST_START_GRACE_S) continue
         const who = String(co.issuer || 'another issuer'), stale = co.fresh === false
         put(`co-list:${c}:${who}`, stale, stale ? `${n}: the ${who} issuer list has not been read ${co.registry_age_s == null ? 'since the site started' : 'for ' + Math.round(co.registry_age_s / 60) + ' min'}${co.last_read_failed ? ' (its last read failed)' : ''}. Until it is, /denylist.json is 503, ${n} gives no look-alike list, and no address off the primary list is called a look-alike.` : `${n}: the ${who} issuer list is read again.`)
       }
