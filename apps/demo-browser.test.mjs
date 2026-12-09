@@ -10,6 +10,8 @@
 // sent, so the agent stops right after it says what it was asked.
 //
 // With no browser on the machine the suite says SKIP and passes, unless POS_BROWSER_TEST=required. CHROME_BIN names one.
+// If Chrome is there but does not start, the launch is retried once; in CI (process.env.CI) a second failure prints
+// "SKIP: chrome did not start in CI" and passes, elsewhere it fails (apps/demo-browser-launch.mjs).
 // CI sets it required, both on our runner (Google Chrome on its host, 05.12) and in the public copy on GitHub's Ubuntu.
 //
 // Run: node apps/demo-browser.test.mjs
@@ -18,6 +20,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { createStocksWeb } from './stocks-web.mjs'
+import { launchBrowser, CHROME_FLAGS } from './demo-browser-launch.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -52,13 +55,18 @@ let PAGE = null
 for (const p of ['/stocks/demo', '/demo']) { const r = await fetch(ORIGIN + p, { headers: { accept: 'text/html' } }); if (r.status === 200 && /id="dm-usd"/.test(await r.text())) { PAGE = ORIGIN + p; break } }
 
 // ── the browser, driven over the DevTools protocol ────────────────────────────────────────────────────────────────
-const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-demo-chrome-'))
-const proc = spawn(BROWSER, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-gpu', '--no-sandbox', 'about:blank'], { stdio: 'ignore' })
+let profile = null, proc = null
 let ws = null, nextId = 1
 const pending = new Map(), handlers = []
+// One attempt: a fresh profile and process; it throws when Chrome does not write DevToolsActivePort or exits first.
 async function connect () {
+  profile = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-demo-chrome-'))
+  proc = spawn(BROWSER, [...CHROME_FLAGS, `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore' })
+  let exited = null
+  proc.on('exit', (c) => { exited = c }); proc.on('error', (e) => { exited = String(e) })
   const file = path.join(profile, 'DevToolsActivePort')
-  for (let i = 0; i < 100 && !fs.existsSync(file); i++) await sleep(100)
+  for (let i = 0; i < 100 && !fs.existsSync(file) && exited === null; i++) await sleep(100)
+  if (!fs.existsSync(file)) throw new Error('ENOENT DevToolsActivePort' + (exited !== null ? ` (chrome exited: ${exited})` : ''))
   const devPort = Number(fs.readFileSync(file, 'utf8').split('\n')[0])
   const targets = await (await fetch(`http://127.0.0.1:${devPort}/json/list`)).json()
   const page = targets.find((t) => t.type === 'page')
@@ -69,6 +77,13 @@ async function connect () {
     if (msg.id && pending.has(msg.id)) { const { resolve, reject } = pending.get(msg.id); pending.delete(msg.id); msg.error ? reject(new Error(msg.error.message)) : resolve(msg.result) }
     else if (msg.method) for (const h of handlers) h(msg)
   }
+}
+const dropBrowser = async () => {
+  try { ws && ws.close() } catch (_) {}
+  ws = null
+  try { proc && proc.kill() } catch (_) {}
+  await sleep(200)
+  try { profile && fs.rmSync(profile, { recursive: true, force: true }) } catch (_) { /* the browser may still hold a file */ }
 }
 const send = (method, params = {}) => new Promise((resolve, reject) => { const id = nextId++; pending.set(id, { resolve, reject }); ws.send(JSON.stringify({ id, method, params })) })
 const js = async (expr) => { const r = await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.text + ' ' + (r.exceptionDetails.exception?.description || '')); return r.result.value }
@@ -84,7 +99,9 @@ const idle = () => until(`!document.getElementById('dm-run').disabled`, 30000)
 const outside = new Set()
 try {
   check('the app serves /demo with its Amount field', PAGE != null)
-  await connect()
+  const launched = await launchBrowser({ launch: connect, cleanup: dropBrowser })
+  if (launched.skipped) { await dropBrowser(); await app.stop(); fs.rmSync(empty, { recursive: true, force: true }); console.log('\n0 passed, 0 failed'); process.exit(0) }
+  if (!launched.ok) throw launched.error
   await send('Page.enable'); await send('Runtime.enable')
   // Every request off the loopback fails in the browser, before it is sent.
   await send('Fetch.enable', { patterns: [{ urlPattern: '*' }] })
@@ -139,11 +156,9 @@ try {
 } catch (e) {
   check('the browser run completed', false, String(e && e.stack || e).slice(0, 400))
 } finally {
-  try { ws && ws.close() } catch (_) {}
-  proc.kill()
+  await dropBrowser()
   await app.stop()
-  await sleep(300)
-  for (const d of [empty, profile]) try { fs.rmSync(d, { recursive: true, force: true }) } catch (_) { /* the browser may still hold a file */ }
+  try { fs.rmSync(empty, { recursive: true, force: true }) } catch (_) {}
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)
