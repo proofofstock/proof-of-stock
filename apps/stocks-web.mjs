@@ -69,7 +69,7 @@ const CO_SOURCES = Object.freeze({
 import { buildPassport, DEFAULT_WINDOW_H, PUBLIC_WINDOW_H } from '../evm/core/stocks/passport.mjs'
 import { usEquitySession } from '../evm/core/stocks/market-session.mjs'
 import { createWindowCache, readingsOf, seriesPoints } from '../evm/core/stocks/readings-window.mjs'
-import { metaFor, injectMeta, withHead, headOf, SITE_TAGLINE } from '../evm/core/stocks/page-meta.mjs'
+import { metaFor, injectMeta, withHead, headOf, SITE_TAGLINE, SITE_HEADLINE } from '../evm/core/stocks/page-meta.mjs'
 import { robotsTxt, securityTxt, sitemapXml, sitemapUrls, docUrl, homeJsonLd, docJsonLd, pageJsonLd, tokenJsonLd } from './stocks-seo.mjs'
 import { uncheckedWords, tokenPage, notFoundPage, versionsOf, lookalikesOf, tokenFaq, dataTime, resolveTicker, tickerOf, titleOf, descriptionOf, shareName, TICKER_RE } from './stocks-token-page.mjs'
 import { createMcpHttp, SUPPORTED_VERSIONS, MAX_VERIFY_BATCH, toolsFor, freshnessOf, GAPS_LIMIT } from './stocks-mcp-http.mjs'
@@ -370,7 +370,7 @@ export function llmsTxt (docs, origin, version, passLine = null, { openapi = fal
   const lineOf = (t) => (t.split('\n').find((l) => /^[A-Z][^|#`>\-*]/.test(l.trim()) && !/^v\d/.test(l.trim())) || '').trim().replace(/\s+/g, ' ').slice(0, 180)
   const sections = {}
   for (const k of pages) (sections[k.split('/').length > 1 ? k.split('/')[0] : 'more'] ||= []).push(`- [${titleOf(docs.get(k))}](${origin}/docs/${k}): ${lineOf(docs.get(k))}`)
-  const head = ['# Proof of Stock', '', `> ${SITE_TAGLINE} Tokenized stocks, the real-world assets (RWA) that trade on-chain: is a token the issuer's tokenized stock, and how far does the chain trade from the issuer's price? Base (Coinbase registry) and Robinhood Chain (Robinhood registry). Public read-only MCP server: ${origin}/mcp. Version ${version}.`, '',
+  const head = ['# Proof of Stock', '', `> ${SITE_HEADLINE} ${SITE_TAGLINE} Tokenized stocks, the real-world assets (RWA) that trade on-chain: before an agent buys, is the token the issuer's, what does its size get on the pool, and does the very swap go through, unsigned? Our guard package then holds the agent to the limits you set. Base (Coinbase registry) and Robinhood Chain (Robinhood registry). Public read-only MCP server: ${origin}/mcp. Version ${version}.`, '',
     'For AI agents and the people who run them: a public MCP server and a read-only HTTP API, with no key and no account.', '',
     'Contact: hello@proofofstock.com. Read-only: nothing here trades or signs for you. Not investment advice.', '']
   // Where an agent starts: the endpoints and the one-file copy of every page, before the page index.

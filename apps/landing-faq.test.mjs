@@ -183,7 +183,13 @@ console.log('the agent wire in the hero')
   const hero = (html.match(/<header class="hero">[\s\S]*?<\/header>/) || [''])[0]
   const wire = (hero.match(/<a class="wire"[\s\S]*?<\/a>/) || [''])[0]
   check('it leads to the agents section on the page and nowhere else', /^<a class="wire" href="#mcp" aria-label="[^"]+">/.test(wire) && html.includes('id="mcp"') && !/href="https?:/.test(wire))
-  check('...shows a real tool, a real listed address and real field names', /verify_stock_tokens\("0xb200&hellip;108c"\)/.test(wire) && /"listed":<\/i> <span class="wire-ok">true/.test(wire) && /"impostor":<\/i> null/.test(wire) && /"list_proof":/.test(wire))
+  check('...shows a real tool, a real listed address and real field names', /verify_stock_tokens\("0xb2&hellip;108c"\)/.test(wire) && /"listed":<\/i> <span class="wire-ok">true/.test(wire) && /"impostor":<\/i> null/.test(wire) && /"list_proof":/.test(wire))
+  {
+    // Owner, 09.12 (prod at 1600px): the call ran past the card's right border. The card (.hero-side) is 340px wide at every width
+    // it shows at, so a line of at most 34 characters fits; a longer one is cut with an ellipsis, never drawn outside.
+    const lines = [...wire.matchAll(/<span class="wire-l">([\s\S]*?)<\/span>\n/g)].map((m) => m[1].replace(/<[^>]+>/g, '').replace(/&[a-z]+;/g, '…'))
+    check('...every line of the card fits it: at most 34 characters, and the card cuts a longer one rather than overflow', lines.length === 5 && lines.every((l) => l.length <= 34) && /\.wire-body \{[^}]*min-width: 0;/.test(css) && /\.wire-l \{[^}]*overflow: hidden; text-overflow: ellipsis;/.test(css) && /\.hero-side \{[^}]*width: 340px;/.test(css), lines.map((l) => l.length + ' ' + l).join(' | '))
+  }
   check('...only on a wide screen, still under reduced motion, with the lede kept clear of it', /\.wire \{ display: none; \}/.test(css) && /@media \(min-width: 1100px\) \{\n {2}\.hero \.lede \{ max-width: calc\(100% - 372px\); \}/.test(css) && /prefers-reduced-motion: reduce\) \{ \.wire-l \{ animation: none; opacity: 1; \} \.wire-packet \{ animation: none; \}/.test(css))
 }
 

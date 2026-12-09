@@ -1,5 +1,5 @@
 {
-  "_finding": "08.12: the landing's dry-run line and section say only what the code does. 'Run' never stands alone as a trade made for the reader; what is pinned to a block, what is read back and what a wallet address is needed for are said exactly.",
+  "_finding": "08.12: the landing's dry-run line and section say only what the code does. 'Run' never stands alone as a trade made for the reader; what is pinned to a block, what is read back and what a wallet address is needed for are said exactly. 09.12: the hero is the pre-trade layer: the h1 is that sentence, the old question is the agent's in the hero card, 'Connect your agent' is the main button, and each verb under it is held to what the code does. Later 09.12 (owner): under the sub one short line, not paragraphs, and an eyebrow that names no chain the page hides.",
   "target": "apps/stocks-web/index.html",
   "runner": [
     "node",
@@ -7,16 +7,52 @@
   ],
   "mutations": [
     {
+      "name": "the headline goes back to the question",
+      "find": "<h1 class=\"headline\">The pre-trade layer for AI agents <em>buying tokenized stocks.</em></h1>",
+      "replace": "<h1 class=\"headline\">Is this stock token<br><em>the real one?</em></h1>",
+      "expect": "FAIL the headline says what it is"
+    },
+    {
+      "name": "the agent card loses the old question",
+      "find": "<span class=\"wire-title\" aria-hidden=\"true\">Is this stock token the real one?</span>",
+      "replace": "",
+      "expect": "FAIL the old question is the one the agent asks"
+    },
+    {
+      "name": "the main button goes",
+      "find": "<a class=\"hero-cta\" href=\"#mcp\">Connect your agent<span class=\"i i-arrow\" aria-hidden=\"true\"></span></a>",
+      "replace": "",
+      "expect": "FAIL the old question is the one the agent asks"
+    },
+    {
+      "name": "the eyebrow claims Robinhood Chain where the page hides it",
+      "find": "· Base<span class=\"rh-only\"> · Robinhood Chain</span></p>",
+      "replace": "· Base · Robinhood Chain</p>",
+      "expect": "FAIL the eyebrow is one short line"
+    },
+    {
+      "name": "the eyebrow says Base twice",
+      "find": "<p class=\"kicker\">RWA: tokenized stocks",
+      "replace": "<p class=\"kicker\">Built on Base · RWA: tokenized stocks",
+      "expect": "FAIL the eyebrow is one short line"
+    },
+    {
       "name": "the hero says we run the trade",
-      "find": "<b>Others tell you what a token is. We dry-run the trade before you sign it.</b>",
-      "replace": "<b>Others tell you what a token is. We run the trade before you sign it.</b>",
+      "find": "<b>We prove the token, quote your size, dry-run the swap and hold your limits, before anything is signed.</b>",
+      "replace": "<b>We prove the token, quote your size, run the swap and hold your limits, before anything is signed.</b>",
       "expect": "FAIL the positioning line is there once"
     },
     {
-      "name": "the hero drops never signed or sent",
-      "find": "the very swap run against the live token contract, never signed or sent. Proof",
-      "replace": "the very swap run against the live token contract. Proof",
-      "expect": "FAIL under it, what stands behind the line"
+      "name": "the line under the sub says the buy is made",
+      "find": "a buy simulated unsigned.</p>",
+      "replace": "a buy made for you.</p>",
+      "expect": "FAIL under it, one short line"
+    },
+    {
+      "name": "the long paragraph comes back under the sub",
+      "find": "before anything is signed.</b></p>",
+      "replace": "before anything is signed.</b> The issuer's own list, named by its hash and the time we read it.</p>",
+      "expect": "FAIL under it, one short line"
     },
     {
       "name": "every override is said to be read back",
@@ -68,8 +104,8 @@
     },
     {
       "name": "the file's own description keeps the old words",
-      "find": "<meta name=\"description\" content=\"Others tell you what a token is. We dry-run the trade before you sign it. ",
-      "replace": "<meta name=\"description\" content=\"Proof of Stock. ",
+      "find": "<meta name=\"description\" content=\"The pre-trade layer for AI agents buying tokenized stocks. We prove the token, quote your size, dry-run the swap and hold your limits, before anything is signed. ",
+      "replace": "<meta name=\"description\" content=\"Others tell you what a token is. We dry-run the trade before you sign it. ",
       "expect": "FAIL the same words open the page description"
     },
     {

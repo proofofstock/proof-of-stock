@@ -58,7 +58,7 @@ curl -s https://proofofstock.com/mcp -H 'content-type: application/json' \
     "protocolVersion": "2025-06-18",
     "capabilities": { "tools": { "listChanged": false } },
     "serverInfo": { "name": "proof-of-stock", "title": "Proof of Stock", "version": "__VERSION__", "websiteUrl": "https://proofofstock.com" },
-    "instructions": "Checks tokenized stocks, the real-world assets (RWA) that trade on-chain, on Base (Coinbase registry) and Robinhood Chain (Robinhood registry): …"
+    "instructions": "The pre-trade layer for AI agents buying tokenized stocks, the real-world assets (RWA) that trade on-chain: it proves the token, quotes your size and dry-runs the swap, before anything is signed. On Base (Coinbase registry) and Robinhood Chain (Robinhood registry): …"
   }
 }
 ```

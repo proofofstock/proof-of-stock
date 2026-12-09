@@ -1,7 +1,9 @@
 # Proof of Stock™ documentation
 
-Proof of Stock checks tokenized stocks, the real-world assets (RWA) that trade on-chain: whether a token is the
-issuer's own, what the issuer says it is worth, and how far the chain trades from that. Base and Robinhood Chain.
+Proof of Stock is the pre-trade layer for AI agents buying tokenized stocks, the real-world assets (RWA) that trade
+on-chain. We prove the token, quote your size, dry-run the swap and hold your limits, before anything is signed:
+whether a token is the issuer's own, what the issuer says it is worth and how far the chain trades from that, what your
+size gets on the pool, and whether the very swap goes through. Base and Robinhood Chain.
 
 ```
 Is 0x… on Base the issuer's tokenized stock?      → /verify, verify_stock_tokens

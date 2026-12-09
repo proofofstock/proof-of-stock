@@ -194,7 +194,7 @@ export function createDocsRenderer ({ docs, version, released, assets, sourceUrl
       ['Tell you what to buy.', 'Facts with their time and source. Not advice.'],
     ].map(([t, d]) => `<div class="never-item"><span class="ic ic-no" aria-hidden="true"></span><div><b>${esc(t)}</b><span>${esc(d)}</span></div></div>`).join('')
     return `<h1>Welcome to Proof of Stock</h1>
-<p class="lede">For tokenized stocks, a kind of real-world asset (RWA). Check whether a token is the issuer's tokenized stock, what the issuer prices it at and how fresh that is, and how far the chain trades from it. Base and Robinhood Chain, for people, agents and code.</p>
+<p class="lede">The pre-trade layer for AI agents buying tokenized stocks, a kind of real-world asset (RWA). Before anything is signed: is a token the issuer's tokenized stock, what the issuer prices it at and how fresh that is, how far the chain trades from it, what your size gets and whether the very swap goes through. Base and Robinhood Chain, for people, agents and code.</p>
 <div class="never"><div class="never-head"><span class="ic ic-shield" aria-hidden="true"></span><b>Stay safe: Proof of Stock will never</b></div><div class="never-grid">${never}</div><div class="never-foot"><span class="ic ic-check" aria-hidden="true"></span>A token is the issuer's only if its exact contract is in the issuer's registry. A name proves nothing.</div></div>
 <h2 id="three-questions">Three questions, three answers</h2>
 <div class="qa">

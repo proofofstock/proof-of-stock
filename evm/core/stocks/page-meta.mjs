@@ -9,10 +9,17 @@
 
 export const SITE_TITLE = 'Proof of Stock'
 // No apostrophe: escaped as &#39; it is shown raw by readers that do not decode entities (x402scan, 22.11).
-// The one positioning line (owner, 08.12): the same words on the hero, in this description and at the top of llms.txt.
-// "Dry-run", never "run": nothing here trades, signs or sends (docs/legal.md).
-export const SITE_TAGLINE = 'Others tell you what a token is. We dry-run the trade before you sign it.'
-export const SITE_DESCRIPTION = SITE_TAGLINE + ' Tokenized stocks (RWA) on Base: the issuer list, the price against the issuer price, real quotes for your size and a dry run of the very swap.'
+// What Proof of Stock is (owner, 09.12): the pre-trade layer for agents, no longer a check of whether a token is real.
+// The headline is the landing's h1 and the lead of its title; the tagline sits right under it. Both open this
+// description and the top of llms.txt. "Dry-run", never "run": nothing here trades, signs or sends (docs/legal.md).
+// Each verb is one thing the code does: prove = the issuer's list, by its hash, as read at a time; quote = Aerodrome
+// or KyberSwap at your size; dry-run = the swap, unsigned, with a wallet address; hold your limits = the guard
+// package's spending policy and the buy skill.
+export const SITE_HEADLINE = 'The pre-trade layer for AI agents buying tokenized stocks.'
+export const SITE_TAGLINE = 'We prove the token, quote your size, dry-run the swap and hold your limits, before anything is signed.'
+export const SITE_DESCRIPTION = SITE_HEADLINE + ' ' + SITE_TAGLINE + ' Tokenized stocks (RWA) on Base, read-only: the issuer list by its hash, real quotes for your size and a dry run of the very swap.'
+/** The landing's own <title>: the name, then what it is. Other pages keep "· Proof of Stock" after their own title. */
+export const HOME_TITLE = SITE_TITLE + ': ' + SITE_HEADLINE.replace(/^The /, 'the ').replace(/\.$/, '')
 const CHAIN_LABEL = Object.freeze({ base: 'Base', robinhood: 'Robinhood Chain' })
 const ISSUER_LABEL = Object.freeze({ coinbase: 'Coinbase', robinhood: 'Robinhood' })
 
@@ -48,14 +55,14 @@ export function metaFor ({ chain, record, latest, impostor } = {}) {
       description: `This contract is not in the issuer's registry, but its ${impostor.kind === 'registry_symbol' ? 'symbol is the same as' : 'name copies'} a listed stock token. See the issuer's own contract.`,
     }
   }
-  return { title: SITE_TITLE, description: SITE_DESCRIPTION }
+  return { title: HOME_TITLE, description: SITE_DESCRIPTION }
 }
 
 
 /** The organisation, the site and the product: one name (the owner's decision, 11.11). */
 export const SITE_NAME = SITE_TITLE
 /** The link-preview image (apps/stocks-web/og.png, from scripts/og/og.html). */
-export const OG_IMAGE = Object.freeze({ width: 1200, height: 630, alt: 'Proof of Stock: is this stock token the issuer\'s? Check before you trade it. Built on Base.' })
+export const OG_IMAGE = Object.freeze({ width: 1200, height: 630, alt: 'Proof of Stock: the pre-trade layer for AI agents buying tokenized stocks. The issuer\'s token, quoted at your size, the swap dry-run unsigned.' })
 
 /** JSON-LD as an inline data block. A browser does not execute it (CSP script-src stays 'self'); <, > and & are
  *  escaped, so no value can close the script element. */

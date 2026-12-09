@@ -1,8 +1,8 @@
 # Proof of Stock™
 
-**Proof of Stock: proof before your agent buys a tokenized stock.**<br>
-The issuer's own contract, its transfer rules, and a trial buy that shows what would really arrive. A public MCP server
-and an npm guard, free, no key.
+**Proof of Stock: the pre-trade layer for AI agents buying tokenized stocks.**<br>
+We prove the token, quote your size, dry-run the swap and hold your limits, before anything is signed. A public MCP
+server and an npm guard with a spending policy, free, no key.
 
 [![CI](https://github.com/proofofstock/proof-of-stock/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/proofofstock/proof-of-stock/actions/workflows/ci.yml)
 [![npm: @proofofstock/guard](https://img.shields.io/npm/v/@proofofstock/guard)](https://www.npmjs.com/package/@proofofstock/guard)
@@ -18,8 +18,10 @@ Anyone can deploy a token called "NVIDIA" in a minute, and look-alikes of the is
 on the same chains. An agent that buys by name buys whichever it finds first. The live list of the ones we flagged is at
 [proofofstock.com/history](https://proofofstock.com/history).
 
-**Is this stock token the real one?** Paste an address or a ticker; we check it against the issuer's own list on Base
-(Coinbase) and Robinhood Chain (Robinhood). Tokenized stocks are a kind of real-world asset (RWA); we check stocks only,
+**Before your agent buys, four things.** Is this stock token the real one: the issuer's own list on Base (Coinbase)
+and Robinhood Chain (Robinhood), named by its hash. What your size gets: a quote from the pool, on Base at a block.
+Does the very swap go through: with a wallet address, a dry run, never signed or sent. Is it inside your limits: the
+guard's spending policy, in your agent's own code. Tokenized stocks are a kind of real-world asset (RWA); we check stocks only,
 not bonds, funds or commodities.
 
 We are a centralised service, and that is why every claim here comes with a way to check it without us. The chain is
@@ -116,7 +118,7 @@ No key and no sign-up for any of these, within the free limit.
 | **Token list** | [`/tokenlist.json`](https://proofofstock.com/tokenlist.json): the issuer-listed tokens that trade in a pool, as a Uniswap token list for a wallet or DEX front end to import. Never an impostor. [Reference](docs/reference/http-api.md#route-tokenlist). |
 | **Look-alike list** | [`/denylist.json`](https://proofofstock.com/denylist.json): every look-alike we flag right now, on both chains, in one file, for a wallet or security API to warn before a swap. Not a token list. [Reference](docs/reference/http-api.md#route-denylist). |
 | **Agent test** | [proofofstock.com/agent-test](https://proofofstock.com/agent-test): `curl -sS -X POST https://proofofstock.com/api/agent-test` gives your agent six buying tasks, graded against the issuers' own lists, with a result page and a badge. Nothing is bought. [Test your agent](docs/how-to/test-your-agent.md). |
-| **Guard** | `@proofofstock/guard`, a pre-trade check for Node agents, with a Coinbase AgentKit action. `npm install @proofofstock/guard`, no dependencies. It lives in [`packages/proofofstock-guard`](packages/proofofstock-guard/). |
+| **Guard** | `@proofofstock/guard`, the pre-trade layer in a Node agent's own code (issuer proof and a spending policy), with a Coinbase AgentKit action. `npm install @proofofstock/guard`, no dependencies. It lives in [`packages/proofofstock-guard`](packages/proofofstock-guard/). |
 | **Past the free limit** | An agent can pay for itself: a short pass in USDC on Base over x402 (v1 or v2), no account. See [Pay per call](docs/how-to/pay-per-call.md). |
 
 In one click: [Add to Cursor](https://cursor.com/install-mcp?name=proofofstock&config=eyJ1cmwiOiJodHRwczovL3Byb29mb2ZzdG9jay5jb20vbWNwIn0%3D) · [Add to VS Code](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522proofofstock%2522%252C%2522type%2522%253A%2522http%2522%252C%2522url%2522%253A%2522https%253A%252F%252Fproofofstock.com%252Fmcp%2522%257D) ([Insiders](https://vscode.dev/redirect?url=vscode-insiders%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522proofofstock%2522%252C%2522type%2522%253A%2522http%2522%252C%2522url%2522%253A%2522https%253A%252F%252Fproofofstock.com%252Fmcp%2522%257D)) · [Add to LM Studio](https://lmstudio.ai/install-mcp?name=proofofstock&config=eyJ1cmwiOiJodHRwczovL3Byb29mb2ZzdG9jay5jb20vbWNwIn0%3D). Each opens the app, which asks before it adds the server.
@@ -131,7 +133,7 @@ Claude, ChatGPT, Cursor and raw JSON-RPC are covered in the [tutorial](docs/tuto
 
 ## Check us, not just our answers
 
-A checker is worth something only if you do not have to take its word. Each of these works without trusting us, and
+An answer is worth something only if you do not have to take its word. Each of these works without trusting us, and
 [Check us](docs/how-to/check-us.md) puts them on one page, with the commands:
 
 - **The list behind a verdict.** Every answer names the issuer list it was decided against by the SHA-256 of its

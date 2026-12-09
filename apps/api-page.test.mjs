@@ -46,7 +46,7 @@ const onPage = render(PASS), offPage = render(null)
   check('every tool card links to its anchor in the tools reference', tools.every((t) => toolsDoc.includes(`<a id="tool-${t.name}"></a>`)))
   const ajv = new Ajv({ strict: false })
   for (const t of tools) check(`the ${t.name} example sends arguments its own schema accepts`, ajv.validate(t.inputSchema, TOOL_INFO[t.name].args), JSON.stringify(ajv.errors))
-  check('the example address is a listed token\'s, as the docs use it', /^0x[0-9a-f]{40}$/.test(EXAMPLE_ADDRESS) && read('./stocks-web/index.html').includes('0xb200&hellip;108c') && EXAMPLE_ADDRESS.startsWith('0xb200') && EXAMPLE_ADDRESS.endsWith('108c'))
+  check('the example address is a listed token\'s, as the docs use it', /^0x[0-9a-f]{40}$/.test(EXAMPLE_ADDRESS) && read('./stocks-web/index.html').includes('0xb2&hellip;108c') && EXAMPLE_ADDRESS.startsWith('0xb200') && EXAMPLE_ADDRESS.endsWith('108c'))
 }
 
 console.log('the prices are the server\'s')

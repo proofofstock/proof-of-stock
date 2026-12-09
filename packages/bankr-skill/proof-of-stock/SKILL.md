@@ -1,8 +1,9 @@
 ---
 name: proof-of-stock
 description: >
-  Check whether a tokenized stock contract on Base or Robinhood Chain is the
-  issuer's own (Coinbase's list on Base, Robinhood's on Robinhood Chain), or
+  Proof of the token, the first step of Proof of Stock's pre-trade layer for
+  AI agents buying tokenized stocks: prove a stock token contract on Base or
+  Robinhood Chain is the issuer's own (Coinbase's list on Base, Robinhood's on Robinhood Chain), or
   find the issuer's own contract for a ticker. Use it before buying, swapping
   into, quoting or listing any stock token (NVDAc, TSLAc, AAPL and so on), and
   whenever a user asks "is this the real NVIDIA token?". Anyone can deploy a
@@ -18,7 +19,7 @@ metadata:
 
 # Proof of Stock
 
-Proof of Stock checks a tokenized-stock contract against the issuer's own list: Coinbase's registry on Base, Robinhood's on Robinhood Chain. It also names look-alikes, which are tokens that copy a listed symbol or the issuer's naming.
+Proof of Stock is the pre-trade layer for AI agents buying tokenized stocks: it proves the token, quotes your size, dry-runs the swap and holds your limits, before anything is signed. This skill is the first of those steps, read-only: it proves a tokenized-stock contract against the issuer's own list (Coinbase's registry on Base, Robinhood's on Robinhood Chain), named by the list's hash, and names look-alikes, which are tokens that copy a listed symbol or the issuer's naming. The quote and the dry run are the `simulate_buy` and `check_before_buy` tools of the MCP server at https://proofofstock.com/mcp.
 
 Use this skill:
 

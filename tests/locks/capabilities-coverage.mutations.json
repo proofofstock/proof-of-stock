@@ -26,8 +26,8 @@
     },
     {
       "name": "the simulated buy only on a wide screen",
-      "find": "</span>, and simulate a buy before you spend.</p>",
-      "replace": ", and simulate a buy before you spend</span>.</p>",
+      "find": "a pinned block, a buy simulated unsigned.</p>",
+      "replace": "a pinned block<span class=\"wide-only\">, a buy simulated unsigned</span>.</p>",
       "expect": "FAIL the lede names the check against the issuer's list and the simulated buy"
     }
   ]

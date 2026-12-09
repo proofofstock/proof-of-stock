@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Proof of Stock",
   "short_name": "Proof of Stock",
-  "description": "Is this stock token the issuer's real one? The issuer's own list, its price against the chain's, and the pool's depth. Read-only: no wallet, no advice.",
+  "description": "The pre-trade layer for AI agents buying tokenized stocks: the issuer's own list, a quote at your size and a dry run of the swap. Read-only: nothing signed, no wallet, no advice.",
   "lang": "en",
   "dir": "ltr",
   "start_url": "./",

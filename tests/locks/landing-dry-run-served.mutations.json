@@ -26,7 +26,7 @@
     },
     {
       "name": "llms.txt opens with the old words",
-      "find": "`> ${SITE_TAGLINE} Tokenized stocks",
+      "find": "`> ${SITE_HEADLINE} ${SITE_TAGLINE} Tokenized stocks",
       "replace": "`> Tokenized stocks",
       "expect": "FAIL the same words open the page description"
     },

@@ -72,8 +72,8 @@ console.log('the capabilities the owner named, 27.11')
 console.log('the first screen says the check and the simulated buy, not only "real or fake"')
 {
   const lede = (html.match(/<p class="lede">([\s\S]*?)<\/p>/) || [])[1] || ''
-  check('the lede names the check against the issuer\'s list and the simulated buy', /issuer's own list/.test(lede) && /simulate a buy/.test(lede.replace(/<span class="wide-only">[^<]*<\/span>/g, '')), lede)
-  check('server.json says the verdict, the passport and the simulated buy within the registry\'s 100 characters', description.length <= 100 && /issuer's/.test(description) && /simulate a buy/.test(description) && /Base/.test(description) && /Robinhood Chain/.test(description), description.length + ' ' + description)
+  check('the lede names the check against the issuer\'s list and the simulated buy', /issuer's own list/.test(lede) && /a buy simulated unsigned/.test(lede.replace(/<span class="wide-only">[^<]*<\/span>/g, '')), lede)
+  check('server.json says the pre-trade layer, the issuer proof, the quote and the dry run within the registry\'s 100 characters (owner, 09.12)', description.length <= 100 && /^Pre-trade layer for agents/.test(description) && /issuer proof/.test(description) && /quote/.test(description) && /dry-run/.test(description) && /Base/.test(description) && /Robinhood Chain/.test(description), description.length + ' ' + description)
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

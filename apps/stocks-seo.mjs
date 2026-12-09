@@ -146,7 +146,10 @@ export function homeJsonLd ({ site, version, image, logo }) {
         applicationCategory: 'FinanceApplication', operatingSystem: 'Any (web browser)', browserRequirements: 'Requires JavaScript',
         softwareVersion: version, isAccessibleForFree: true, offers: free, publisher: org, inLanguage: 'en',
         featureList: [
-          'Issuer registry check: is this contract the issuer\'s tokenized stock (Coinbase on Base)',
+          'Issuer registry proof: is this contract the issuer\'s tokenized stock (Coinbase on Base), by the list\'s hash',
+          'Quotes at your size on Base: Aerodrome\'s quoter at a named block, and KyberSwap beside it',
+          'A dry run of the very swap with a wallet address, unsigned and never sent',
+          'Spending limits held in the agent\'s own code by the guard npm package',
           'Issuer reference price with its age, against the NYSE calendar',
           'On-chain premium of the deepest pool, by US market session',
           'Impostor list: tokens that copy a listed symbol or the issuer\'s naming',
@@ -155,7 +158,7 @@ export function homeJsonLd ({ site, version, image, logo }) {
       },
       {
         '@type': 'SoftwareApplication', '@id': `${site}/#mcp`, name: `${SITE_NAME} MCP server`, url: `${site}/mcp`,
-        description: 'Public read-only Model Context Protocol server (Streamable HTTP, no key): find a stock token, verify contracts against the issuer registry, read a passport. It never trades and never signs anything for a caller.',
+        description: 'The pre-trade layer for AI agents buying tokenized stocks, as a public read-only Model Context Protocol server (Streamable HTTP, no key): prove a token against the issuer registry, quote a buy at its size, dry-run the swap unsigned. It never trades and never signs anything for a caller.',
         applicationCategory: 'DeveloperApplication', operatingSystem: 'Any', softwareVersion: version, isAccessibleForFree: true, offers: free,
         softwareHelp: { '@type': 'CreativeWork', url: `${site}/docs/reference/tools.md` }, publisher: org,
       },

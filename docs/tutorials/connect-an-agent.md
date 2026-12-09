@@ -189,8 +189,8 @@ The whole list is in [the passport reference](../reference/passport.md).
 
 ## What you have now
 
-An agent that can check whether a token is issuer-listed and how far its on-chain price sits from the issuer's
-reference, with the age of each number. Next:
+An agent with a pre-trade layer: it can prove a token is issuer-listed, see how far its on-chain price sits from the
+issuer's reference, with the age of each number, and quote and dry-run a buy (`simulate_buy`) before anything is signed. Next:
 
 - [Check a contract before listing or buying it](../how-to/check-before-listing.md)
 - [Alert when the gap is wide](../how-to/alert-on-gap.md)
