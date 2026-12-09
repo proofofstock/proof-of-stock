@@ -1,0 +1,52 @@
+{
+  "_finding": "Every stp-web restart left Dinari's list unread for its first read, /denylist.json 503 (deploy of 09.12): the last good co-issuer list is kept on disk and loaded at start while fresh, with its own read_at, and a kept list that does not check out is never loaded.",
+  "target": "apps/stocks-co-issuers.mjs",
+  "runner": [
+    "node",
+    "apps/co-issuers-persist.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a good read is not kept",
+      "find": "      save(s)\n",
+      "replace": "",
+      "expect": "FAIL a good read writes the list to the dir"
+    },
+    {
+      "name": "the write is not atomic: the temporary file is copied and left",
+      "find": "      fs.renameSync(tmp, f)",
+      "replace": "      fs.copyFileSync(tmp, f)",
+      "expect": "FAIL ...and leaves no temporary file behind"
+    },
+    {
+      "name": "a kept list older than a fresh list may be is loaded",
+      "find": "    if (now() - at > freshS * 1000) return refuse('older than a fresh list may be')\n",
+      "replace": "",
+      "expect": "FAIL a restart after CO_LIST_FRESH_S does not load it at all"
+    },
+    {
+      "name": "a loaded list is dated at the start, not at its read",
+      "find": "records: kept.records, at: kept.at,",
+      "replace": "records: kept.records, at: now(),",
+      "expect": "FAIL ...its proof says the read_at of the read before the restart, not the start, and is not stale"
+    },
+    {
+      "name": "the records are not checked against the kept registry_hash",
+      "find": "    if (stamp.registry_hash !== b.registry_hash) return refuse('its records do not give its registry_hash')\n",
+      "replace": "",
+      "expect": "FAIL a record added by hand (the hash no longer matches)"
+    },
+    {
+      "name": "a read_at ahead of the clock is loaded",
+      "find": "    if (at > now() + 60e3) return refuse('read_at is ahead of the clock')\n",
+      "replace": "",
+      "expect": "FAIL a read_at ahead of the clock (it would stay fresh too long)"
+    },
+    {
+      "name": "a kept list of another chain id is loaded",
+      "find": " || b.chain_id !== chainIds[chain]) return refuse('another chain or issuer')",
+      "replace": ") return refuse('another chain or issuer')",
+      "expect": "FAIL another chain id"
+    }
+  ]
+}

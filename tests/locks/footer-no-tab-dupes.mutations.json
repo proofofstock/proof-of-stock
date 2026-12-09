@@ -1,0 +1,52 @@
+{
+  "_finding": "Owner, 23.11: the footer repeated what the bar carries. Since 09.12 the landing's footer is the shared one (four columns and the line, written in by the server) around the landing's own lead and icons; the lead must not repeat what the columns carry, and the placeholders must stay where the server fills them. Owner, 09.12: the icon row also carries an Email button to hello@, beside the bot and before GitHub.",
+  "target": "apps/stocks-web/index.html",
+  "runner": [
+    "node",
+    "apps/site-tabs.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the lead repeats the Impostors link",
+      "find": "        <a class=\"foot-link\" href=\"tokenlist.json\">Token list</a>\n",
+      "replace": "        <a class=\"foot-link\" href=\"impostors\">Impostor Report</a>\n        <a class=\"foot-link\" href=\"tokenlist.json\">Token list</a>\n",
+      "expect": "FAIL the landing lead repeats nothing the columns carry"
+    },
+    {
+      "name": "the landing loses the shared columns",
+      "find": "    <!--site-foot-cols-->\n",
+      "replace": "",
+      "expect": "FAIL every page has the same footer"
+    },
+    {
+      "name": "the landing loses the shared line",
+      "find": "      <!--site-foot-line-->\n",
+      "replace": "      <span>© 2026 Proof of Stock. Code under the MIT licence.</span>\n",
+      "expect": "FAIL every page has the same footer"
+    },
+    {
+      "name": "the lead repeats llms.txt, which the columns carry",
+      "find": "        <a class=\"foot-link\" href=\"tokenlist.json\">Token list</a>\n",
+      "replace": "        <a class=\"foot-link\" href=\"llms.txt\">llms.txt</a>\n        <a class=\"foot-link\" href=\"tokenlist.json\">Token list</a>\n",
+      "expect": "FAIL the landing lead repeats nothing the columns carry"
+    },
+    {
+      "name": "the Email icon is dropped",
+      "find": "          <a class=\"foot-ic\" href=\"mailto:hello@proofofstock.com\" aria-label=\"Email\" title=\"Email: hello@proofofstock.com\"><span class=\"i i-mail\" aria-hidden=\"true\"></span></a>\n",
+      "replace": "",
+      "expect": "FAIL the icon row ends with Email before GitHub"
+    },
+    {
+      "name": "the Email icon mails admin@",
+      "find": "href=\"mailto:hello@proofofstock.com\" aria-label=\"Email\"",
+      "replace": "href=\"mailto:admin@proofofstock.com\" aria-label=\"Email\"",
+      "expect": "FAIL the icon row ends with Email before GitHub"
+    },
+    {
+      "name": "the Email icon loses its name",
+      "find": "aria-label=\"Email\" title=",
+      "replace": "title=",
+      "expect": "FAIL the icon row ends with Email before GitHub"
+    }
+  ]
+}

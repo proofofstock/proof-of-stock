@@ -1,0 +1,25 @@
+{
+  "_finding": "Owner, 08.12: under each caller of 'Who called a tool', the networks its agents called from, '(no name)' split too, in agents, with the checkers hidden as the rest of the view hides them.",
+  "target": "scripts/stocks/analytics-report.mjs",
+  "runner": ["node", "apps/stocks-analytics.test.mjs"],
+  "mutations": [
+    {
+      "name": "the checkers' networks are counted",
+      "find": "  for (const v of agentUsers) {\n    const name =",
+      "replace": "  for (const v of mcpUsers) {\n    const name =",
+      "expect": "FAIL the networks under each caller count its agents, \"(no name)\" split by network too"
+    },
+    {
+      "name": "the networks are counted in requests, not agents",
+      "find": "    inc(agentNets.get(name), net)\n",
+      "replace": "    inc(agentNets.get(name), net, mcpRows.filter((r) => r.visitor === v).length)\n",
+      "expect": "FAIL the networks under each caller count its agents, \"(no name)\" split by network too"
+    },
+    {
+      "name": "the report leaves the networks out",
+      "find": "${nets.length ? ` (${nets.map(([a, b]) => `${a} ${b}`).join(', ')})` : ''}",
+      "replace": "",
+      "expect": "FAIL ...and the report names them beside each caller"
+    }
+  ]
+}

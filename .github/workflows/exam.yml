@@ -1,0 +1,51 @@
+# The public exam (scripts/exam.mjs): once a day proofofstock.com is asked about every token whose right answer comes
+# from the issuers, and the report is committed to the `exam` branch of the public repository, so the history is the
+# evidence. Public repository only; in the private one the job is skipped. Writes to `exam` and nothing else.
+name: Exam
+on:
+  schedule:
+    - cron: '37 6 * * *'
+  workflow_dispatch:
+# Read-only at the top; the one job that pushes the report gets write, and nothing else does.
+permissions:
+  contents: read
+concurrency:
+  group: exam
+  cancel-in-progress: false
+jobs:
+  exam:
+    if: github.repository == 'proofofstock/proof-of-stock'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # no token in .git/config while other steps run (outside audit, 08.12)
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Run the exam
+        id: exam
+        run: node scripts/exam.mjs --out="$RUNNER_TEMP/exam"
+        continue-on-error: true
+      - name: Publish the report to the exam branch
+        # The job's own token, handed to this step alone: the exam step above ran with none in reach.
+        env:
+          PUSH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name 'Proof of Stock'
+          git config user.email 'hello@proofofstock.com'
+          git fetch origin exam || true
+          if git show-ref --quiet refs/remotes/origin/exam; then git switch -c exam origin/exam; else git switch --orphan exam; git rm -rf --quiet . || true; fi
+          mkdir -p reports
+          cp "$RUNNER_TEMP"/exam/*.json "$RUNNER_TEMP"/exam/*.md "$RUNNER_TEMP"/exam/*.set.txt reports/
+          mv reports/README.md README.md
+          git add README.md reports
+          git commit -m "Exam $(date -u +%Y-%m-%d)" || echo "nothing new"
+          # The token is given to this one push, never written to .git/config (pre-merge audit, 08.12).
+          git -c http.https://github.com/.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)" push origin HEAD:exam
+      - name: Fail the run when the exam found a wrong verdict
+        if: steps.exam.outcome == 'failure'
+        run: exit 1

@@ -1,0 +1,259 @@
+// apps/stocks-product.mjs: "Product, per week" at the top of /stats (owner, 08.12: "stop judging by visits").
+//
+// Four numbers, each for the last 7 full UTC days against the 7 before, with eight weeks drawn small beside it:
+//   1. calling apps      distinct apps that called the API or an MCP tool (the `app` label of api and mcp rows,
+//                        apps/stocks-analytics.mjs): browsers, crawlers, our own checks and checkers by name are not apps
+//   2. warning share     of the answers those apps got from verify, passport, check_before_buy and simulate_buy, the
+//                        share whose class is not ok (VERDICT_CLASSES), with the counts and the classes
+//   3. embedding sites   distinct hosts of pages that loaded our badge. The CDN answers repeat loads for hours without
+//                        asking us, so this counts sites, never views
+//   4. paying wallets    distinct wallets that paid our x402 payee in USDC on Base, and the payments, read from the
+//                        chain's own Transfer logs (no count of ours to take on trust, nothing stored), less our own
+//                        and less any transfer under the pass price: anyone can send dust to an address
+//
+// Weeks end yesterday: a week with today in it would compare a part of a day with whole ones. The day files are read
+// once each and kept by size and time, so the page reads eight weeks without reading them again.
+import fs from 'node:fs'
+import path from 'node:path'
+import { productOfRows } from '../scripts/stocks/analytics-report.mjs'
+import { USDC_BASE, TRANSFER_TOPIC } from './pass-sales.mjs'
+
+export const WEEKS = 8
+const DAY_MS = 864e5
+const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0)
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+const isoDay = (t) => new Date(t).toISOString().slice(0, 10)
+
+/**
+ * The days' product numbers, oldest first: { day, product } with product null for a day with no file. `cache` keeps
+ * a day by its file's size and time, so a past day is parsed once per process.
+ */
+export function productDays ({ dir, days = WEEKS * 7, today, cache = new Map() }) {
+  const out = []
+  for (let i = days - 1; i >= 0; i--) {
+    const day = isoDay(Date.parse(today + 'T00:00:00Z') - i * DAY_MS)
+    const f = dir ? path.join(dir, `hits-${day}.jsonl`) : null
+    let st = null
+    try { st = f ? fs.statSync(f) : null } catch { st = null }
+    if (!st) { out.push({ day, product: null }); continue }
+    const k = `${st.size}:${st.mtimeMs}`
+    const hit = cache.get(day)
+    if (hit && hit.k === k) { out.push({ day, product: hit.product }); continue }
+    const rows = fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)] } catch { return [] } })
+    const product = productOfRows(rows)
+    cache.set(day, { k, product })
+    out.push({ day, product })
+  }
+  return out
+}
+
+/**
+ * Eight weeks of 7 full UTC days, oldest first, the newest ending the day before `today`. Each: its first and last
+ * day, how many of its days had a file, the apps with their calls, the answers by class, the embedding hosts, and the
+ * payments that fell in it.
+ * @param {{ day: string, product: object|null }[]} days  productDays(), oldest first, at least ending yesterday
+ * @param {{ at: number, from: string, value: number }[]|null} payments  createPayers().snapshot().payments, or null
+ */
+export function weeksOf (days, { today, payments = null, weeks = WEEKS } = {}) {
+  const byDay = new Map(days.map((d) => [d.day, d.product]))
+  const end0 = Date.parse(today + 'T00:00:00Z') // the newest week ends just before today
+  const out = []
+  for (let w = weeks - 1; w >= 0; w--) {
+    const end = end0 - w * 7 * DAY_MS, start = end - 7 * DAY_MS
+    const apps = new Map(), verdicts = {}, hosts = new Map()
+    let withData = 0
+    for (let t = start; t < end; t += DAY_MS) {
+      const p = byDay.get(isoDay(t))
+      if (!p) continue
+      withData++
+      for (const [k, n] of p.apps || []) apps.set(k, (apps.get(k) || 0) + num(n))
+      for (const [c, n] of Object.entries(p.verdicts || {})) verdicts[c] = (verdicts[c] || 0) + num(n)
+      for (const [h, n] of p.embeds || []) hosts.set(h, (hosts.get(h) || 0) + num(n))
+    }
+    const answers = Object.values(verdicts).reduce((a, n) => a + n, 0)
+    const warnings = answers - num(verdicts.ok)
+    const pays = payments ? payments.filter((p) => p.at >= start && p.at < end) : null
+    const payers = pays ? new Map() : null
+    if (pays) for (const p of pays) { const r = payers.get(p.from) || { wallet: p.from, payments: 0, usdc: 0 }; r.payments++; r.usdc += num(p.value); payers.set(p.from, r) }
+    out.push({
+      first: isoDay(start), last: isoDay(end - DAY_MS), days_with_data: withData,
+      apps: apps.size, calls: [...apps.values()].reduce((a, n) => a + n, 0),
+      top_apps: [...apps.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)),
+      answers, warnings, warning_share: answers ? warnings / answers : null,
+      by_class: Object.entries(verdicts).filter(([c]) => c !== 'ok').sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)),
+      hosts: hosts.size, top_hosts: [...hosts.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)),
+      payers: payers ? payers.size : null, payments: pays ? pays.length : null,
+      usdc: pays ? Math.round(pays.reduce((a, p) => a + num(p.value), 0) * 100) / 100 : null,
+      top_payers: payers ? [...payers.values()].sort((a, b) => b.payments - a.payments || b.usdc - a.usdc || (a.wallet < b.wallet ? -1 : 1)) : null,
+    })
+  }
+  return out
+}
+
+// ---- paying wallets, from the chain ----------------------------------------------------------------------------------
+const ADDR_RE = /^0x[0-9a-f]{40}$/
+/** Wallets of ours, from configuration: 0x addresses separated by commas, spaces or newlines, `#` comments. */
+export function ownWalletsOf (text) {
+  return String(text || '').split(/[\r\n]+/).map((l) => l.replace(/#.*$/, '')).join(' ').split(/[\s,;]+/).map((w) => w.trim().toLowerCase()).filter((w) => ADDR_RE.test(w))
+}
+/** A wallet as the page shows it: the first six and last four characters. */
+export const shortWallet = (w) => (ADDR_RE.test(String(w)) ? `${w.slice(0, 6)}…${w.slice(-4)}` : '?')
+
+export const PAYERS_REFRESH_MS = 10 * 60e3
+export const BASE_BLOCK_S = 2 // Base makes a block every two seconds, exactly; a log's time is counted back from the head
+export const LOG_SPAN = 10_000 // blocks per eth_getLogs; halved when a node refuses the range
+export const LOG_SPAN_MIN = 250
+export const TRANSFERS_MAX = 100_000
+/** A node's 429 (rate limit): the call is asked again after RATE_LIMIT_WAIT_MS, then twice that, at most this many times. */
+export const RATE_LIMIT_TRIES = 3
+export const RATE_LIMIT_WAIT_MS = 2_000
+/** After a 429, the scan's pause between calls doubles, up to this, for the rest of that scan. */
+export const PAUSE_MAX_MS = 2_000
+
+/**
+ * USDC transfers into the x402 payee on Base, the last `lookbackDays`, read from Transfer logs in the background and
+ * kept in memory only. A payment is a transfer; its payer is the transfer's sender (an x402 payment moves the payer's
+ * own USDC by their signed authorization, whoever submits it). Read when the page asks and at most every refreshMs;
+ * a node that fails keeps what was read and says so.
+ */
+export function createPayers ({ call, payTo, ownWallets = [], minUsdc = 0, now = () => Date.now(), refreshMs = PAYERS_REFRESH_MS, lookbackDays = WEEKS * 7 + 1, span = LOG_SPAN, blockS = BASE_BLOCK_S, pauseMs = 200, waitMs = RATE_LIMIT_WAIT_MS, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = () => {} }) {
+  const to = String(payTo || '').toLowerCase()
+  if (!ADDR_RE.test(to) || typeof call !== 'function') return { snapshot: () => ({ configured: false }), refresh: async () => null }
+  const ours = new Set(ownWallets.map((w) => String(w).toLowerCase()))
+  const transfers = new Map() // `${tx}:${logIndex}` -> { at, from, value }
+  let scannedTo = null, readAt = null, error = null, inFlight = null, lastTry = -Infinity, step = span
+  const toTopic = '0x' + to.slice(2).padStart(64, '0')
+  const n = (h) => { const x = Number.parseInt(String(h), 16); return Number.isFinite(x) ? x : null }
+  const hex = (x) => '0x' + x.toString(16)
+  // A rate limit: the node's HTTP 429 (rpcCaller puts the status on the error), or a JSON-RPC error that says so in words
+  // (some nodes answer 200 with an error). Never a number found in the text: "429" can be part of a block range.
+  const rateLimited = (e) => (e && e.status === 429) || (e && e.status == null && /too many requests|rate.?limit/i.test(String(e.message || e)))
+  const tooWide = (e) => !rateLimited(e) && /range|limit|too many|exceed|10000|block/i.test(String(e && e.message || e))
+  // ⚠ A NODE THAT SAYS 429 IS WAITED FOR, NOT HAMMERED (09.12). The background scan shares its node with the site's other
+  // reads: a 429 is asked again after a wait that doubles, RATE_LIMIT_TRIES times, and the scan's own pause between
+  // calls doubles (up to PAUSE_MAX_MS) for the rest of it, so one scan does not keep the node over its limit.
+  let pause = pauseMs
+  const ask = async (method, params) => {
+    for (let attempt = 0; ; attempt++) {
+      try { return await call(method, params) } catch (e) {
+        if (!rateLimited(e) || attempt >= RATE_LIMIT_TRIES) throw e
+        pause = Math.min(PAUSE_MAX_MS, Math.max(pause * 2, 100))
+        await sleep(waitMs * 2 ** attempt)
+      }
+    }
+  }
+
+  async function refresh () {
+    pause = pauseMs
+    const head = n(await ask('eth_blockNumber', []))
+    if (head == null) throw new Error('no block number in the answer')
+    const hb = await ask('eth_getBlockByNumber', [hex(head), false])
+    const headTs = n(hb && hb.timestamp)
+    if (headTs == null) throw new Error('no timestamp in the head block')
+    const oldest = Math.max(0, head - Math.ceil(lookbackDays * 86400 / blockS))
+    let from = scannedTo == null ? oldest : Math.max(oldest, scannedTo + 1)
+    while (from <= head) {
+      const upto = Math.min(head, from + step - 1)
+      if (pause) await sleep(pause)
+      let logs
+      try {
+        logs = await ask('eth_getLogs', [{ address: USDC_BASE, topics: [TRANSFER_TOPIC, null, toTopic], fromBlock: hex(from), toBlock: hex(upto) }])
+      } catch (e) {
+        if (step > LOG_SPAN_MIN && tooWide(e)) { step = Math.max(LOG_SPAN_MIN, Math.floor(step / 2)); continue }
+        throw e
+      }
+      for (const l of Array.isArray(logs) ? logs : []) {
+        const t = l && Array.isArray(l.topics) ? l.topics : []
+        if (String(t[0]).toLowerCase() !== TRANSFER_TOPIC || String(t[2]).toLowerCase() !== toTopic) continue
+        const sender = typeof t[1] === 'string' && t[1].length === 66 ? '0x' + t[1].slice(26).toLowerCase() : null
+        const bn = n(l.blockNumber)
+        if (!sender || bn == null || transfers.size >= TRANSFERS_MAX) continue
+        let raw = 0n
+        try { raw = BigInt(l.data) } catch { continue }
+        transfers.set(`${l.transactionHash}:${l.logIndex}`, { at: (headTs - (head - bn) * blockS) * 1000, from: sender, value: Number(raw) / 1e6 })
+      }
+      scannedTo = upto
+      from = upto + 1
+    }
+    const cutoff = (headTs - lookbackDays * 86400) * 1000
+    for (const [k, v] of transfers) if (v.at < cutoff) transfers.delete(k)
+    readAt = now(); error = null
+  }
+  function kick () {
+    if (inFlight || now() - lastTry < refreshMs) return
+    lastTry = now()
+    inFlight = refresh().catch((e) => { error = String(e && e.message || e).slice(0, 160); log(`[payers] ${error}`) }).finally(() => { inFlight = null })
+  }
+  return {
+    /** What was read so far, less our own wallets; starts a background read when it is old. */
+    snapshot () {
+      kick()
+      const all = [...transfers.values()]
+      const theirs = all.filter((p) => !ours.has(p.from))
+      const payments = theirs.filter((p) => p.value >= minUsdc).sort((a, b) => a.at - b.at)
+      return { configured: true, payments, ours_left_out: all.length - theirs.length, below_price: theirs.length - payments.length, min_usdc: minUsdc, own_wallets: ours.size, read_at: readAt, error, reading: Boolean(inFlight) && readAt == null }
+    },
+    /** One read now, for the tests and for a check on the host. */
+    refresh: () => { lastTry = now(); return refresh() },
+  }
+}
+
+// ---- the block -------------------------------------------------------------------------------------------------------
+/** A trend against the week before: an arrow and the difference, or a dash when either week has no data. */
+function trend (cur, prev, { share = false } = {}) {
+  if (cur == null || prev == null) return '<span class="px-tr">no week before</span>'
+  const d = cur - prev
+  const say = share ? `${d > 0 ? '+' : d < 0 ? '−' : '±'}${Math.abs(Math.round(d * 1000) / 10)} pt` : `${d > 0 ? '+' : d < 0 ? '−' : '±'}${Math.abs(d)}`
+  return `<span class="px-tr ${d > 0 ? 'up' : d < 0 ? 'down' : 'flat'}">${d > 0 ? '▲' : d < 0 ? '▼' : '='} ${say} vs the week before</span>`
+}
+/** Eight weeks as a small line, drawn here with geometry and classes only (the CSP allows no inline style). */
+function spark (values, label) {
+  const pts = values.map((v, i) => [i, v])
+  const known = pts.filter(([, v]) => v != null)
+  const max = Math.max(1e-9, ...known.map(([, v]) => v))
+  const x = (i) => (values.length < 2 ? 50 : (i / (values.length - 1)) * 100).toFixed(1)
+  const y = (v) => (28 - (v / max) * 24).toFixed(1)
+  const line = known.length > 1 ? `<polyline class="px-ln" points="${known.map(([i, v]) => `${x(i)},${y(v)}`).join(' ')}" vector-effect="non-scaling-stroke"/>` : ''
+  const dots = known.map(([i, v]) => `<circle class="px-pt${i === values.length - 1 ? ' last' : ''}" cx="${x(i)}" cy="${y(v)}" r="1.6"/>`).join('')
+  return `<svg class="px-spark" viewBox="-2 0 104 30" preserveAspectRatio="none" role="img" aria-label="${esc(label)}">${line}${dots}</svg>`
+}
+const pct = (s) => (s == null ? '·' : `${Math.round(s * 1000) / 10}%`)
+const list = (rows, empty) => (rows.length ? `<ul class="sx-kv">${rows.join('')}</ul>` : `<p class="sx-none">${esc(empty)}</p>`)
+const row = (k, v, title = '') => `<li><span class="k" title="${esc(title || k)}">${esc(k)}</span><span class="v">${v}</span></li>`
+const CLASS_WORD = { deny: 'deny / not listed', unknown: 'unknown / no verdict', impostor: 'impostor', held: 'held / paused', stale: 'stale list', premium: 'premium over limit' }
+
+/**
+ * The block. `weeks`: weeksOf(), oldest first. `payers`: createPayers().snapshot(), or null where no payee is set.
+ */
+export function productBlock ({ weeks, payers = null }) {
+  const cur = weeks[weeks.length - 1], prev = weeks.length > 1 ? weeks[weeks.length - 2] : null
+  const has = (w) => w && w.days_with_data > 0
+  const prevOf = (k) => (has(prev) ? prev[k] : null)
+  const span = `${cur.first} to ${cur.last}`
+  const payOn = payers && payers.configured
+  const payKnown = payOn && payers.read_at != null
+  const tile = (label, value, foot, sparkVals, sparkLabel, cls = '') =>
+    `<div class="px-kpi sx-kpi ${cls}"><span class="sx-kl">${esc(label)}</span><b class="sx-kn">${value}</b>${spark(sparkVals, sparkLabel)}<span class="sx-kf">${foot}</span></div>`
+  const tiles = [
+    tile('Calling apps', has(cur) ? String(cur.apps) : '·', `${has(cur) ? `${cur.calls} calls · ` : ''}${trend(has(cur) ? cur.apps : null, prevOf('apps'))}`,
+      weeks.map((w) => (has(w) ? w.apps : null)), 'Calling apps by week, eight weeks'),
+    tile('Warning share', has(cur) && cur.answers ? pct(cur.warning_share) : '·', `${has(cur) ? `${cur.warnings} of ${cur.answers} answers · ` : ''}${trend(has(cur) && cur.answers ? cur.warning_share : null, has(prev) && prev.answers ? prev.warning_share : null, { share: true })}`,
+      weeks.map((w) => (has(w) && w.answers ? w.warning_share : null)), 'Warning share by week, eight weeks', 'warn'),
+    tile('Embedding sites', has(cur) ? String(cur.hosts) : '·', `hosts, not views · ${trend(has(cur) ? cur.hosts : null, prevOf('hosts'))}`,
+      weeks.map((w) => (has(w) ? w.hosts : null)), 'Sites that embedded the badge by week, eight weeks'),
+    tile('Paying wallets', payKnown ? String(cur.payers) : '·', !payOn ? 'passes are not sold on this server' : !payKnown ? (payers.error ? `chain not read: ${esc(payers.error)}` : 'reading the chain…') : `${cur.payments} payment${cur.payments === 1 ? '' : 's'} · ${cur.usdc} USDC · ${trend(cur.payers, prev ? prev.payers : null)}`,
+      weeks.map((w) => (payKnown ? w.payers : null)), 'Paying wallets by week, eight weeks', 'px-pay'),
+  ].join('')
+  const apps = list((cur.top_apps || []).slice(0, 10).map(([k, n]) => row(k, `${n} call${n === 1 ? '' : 's'}`)), 'no app called this week')
+  const classes = list((cur.by_class || []).map(([c, n]) => row(CLASS_WORD[c] || c, `${n} · ${pct(cur.answers ? n / cur.answers : null)}`)), cur.answers ? 'no warning this week' : 'no answer this week')
+  const hosts = list((cur.top_hosts || []).slice(0, 10).map(([h, n]) => row(h, `${n} day${n === 1 ? '' : 's'}`)), 'no site this week')
+  const wallets = !payKnown ? `<p class="sx-none">${!payOn ? 'not configured' : payers.error ? 'not read' : 'reading'}</p>`
+    : list((cur.top_payers || []).slice(0, 10).map((p) => row(shortWallet(p.wallet), `${p.payments} · ${Math.round(p.usdc * 100) / 100} USDC`, shortWallet(p.wallet))), 'no payment this week')
+  const oursNote = payKnown ? `${num(payers.own_wallets)} wallet${num(payers.own_wallets) === 1 ? '' : 's'} of ours left out${num(payers.ours_left_out) ? ` (${num(payers.ours_left_out)} transfers)` : ''}${num(payers.below_price) ? ` · ${num(payers.below_price)} under the pass price` : ''}` : ''
+  const card = (title, body, sub) => `<section class="sx-card"><div class="sx-h"><h2>${esc(title)}</h2>${sub ? `<span class="sx-leg">${esc(sub)}</span>` : ''}</div>${body}</section>`
+  return `<section class="px" aria-label="Product, per week">
+    <div class="px-head"><h2>Product, per week</h2><span class="sx-leg">${esc(span)} UTC, 7 full days · arrows against the 7 before · lines: ${weeks.length} weeks${has(cur) && cur.days_with_data < 7 ? ` · ${cur.days_with_data} of 7 days have a file` : ''}</span></div>
+    <div class="sx-kpis px-kpis">${tiles}</div>
+    <div class="sx-row c4">${card('Top apps by calls', apps, 'MCP client name, else the user agent’s first word')}${card('Warnings by class', classes, 'verify, passport, check_before_buy, simulate')}${card('Embedding sites', hosts, 'the badge; the CDN caches it 4 h, so hosts, not views')}${card('Paying wallets', wallets, oursNote || 'USDC to the x402 payee on Base')}</div>
+  </section>`
+}

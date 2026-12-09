@@ -1,0 +1,35 @@
+{
+  "_finding": "Outside audits, 08.12 (F-01, F-03): a broken-into proofofstock.com could pass one issuer-listed stock off as another, call an issuer-listed contract a look-alike, or point use_instead at another stock. The guard now reads the issuer's own symbol for the address and holds the answer to it.",
+  "target": "packages/proofofstock-guard/index.mjs",
+  "runner": [
+    "node",
+    "packages/proofofstock-guard/substitution.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the answer's symbol is not held to the issuer's",
+      "find": "        if (ticker(c.issuer_symbol) !== ticker(b.symbol)) return",
+      "replace": "        if (false) return",
+      "_why": "With a stock claimed, the claimed-symbol check after this one refuses the same answer as wrong_stock, so only an answer that claims no stock shows this line is gone.",
+      "expect": "FAIL A-G1: with no stock claimed, an answer naming a listed address otherwise than the issuer does is unknown, not a buy"
+    },
+    {
+      "name": "an issuer-listed contract is called a look-alike",
+      "find": "if (own.address_in_issuer_list === true) return",
+      "replace": "if (false) return",
+      "expect": "FAIL A-G5: an address Coinbase's own list names is not called an impostor, whatever the answer says"
+    },
+    {
+      "name": "a pointer whose stock the guard cannot tell is handed on",
+      "find": "if (!imitates || !c.issuer_symbol || ticker(imitates) !== ticker(c.issuer_symbol)) return { address: null, why: skip }",
+      "replace": "",
+      "expect": "FAIL A-G2: with no stock named as imitated, no pointer is handed out"
+    },
+    {
+      "name": "the pointer is not held to the stock asked for",
+      "find": "if (claimed && ticker(claimed) !== ticker(c.issuer_symbol)) return { address: null, why: skip }",
+      "replace": "",
+      "expect": "FAIL A-G2: a pointer to another stock than the one asked for is not handed out, whatever the answer says is imitated"
+    }
+  ]
+}

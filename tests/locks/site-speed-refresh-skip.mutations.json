@@ -1,0 +1,22 @@
+{
+  "_finding": "Site speed, 08.12: the case history, the pool events and the visit counter's day files were reparsed on every refresh or rebuild though unchanged. Each keeps its last good read while its files keep their size and time.",
+  "target": "apps/stocks-history.mjs",
+  "runner": [
+    "node",
+    "apps/refresh-skip.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the history reread every time",
+      "find": "if (prev && !prev.error && prev.stamp === stamp) return\n      const events = caseFiles",
+      "replace": "const events = caseFiles",
+      "expect": "FAIL nothing changed: the next refresh reads nothing and keeps what it had"
+    },
+    {
+      "name": "the history never reread",
+      "find": "if (prev && !prev.error && prev.stamp === stamp) return\n      const events = caseFiles",
+      "replace": "if (prev && !prev.error) return\n      const events = caseFiles",
+      "expect": "FAIL a file grew: the archive is read again, and the new case is in"
+    }
+  ]
+}

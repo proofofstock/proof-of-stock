@@ -1,0 +1,37 @@
+{
+  "_finding": "A ticker not found while a chain's issuer list, or a co-issuer's list on it, is not read is a 503 to retry, never a 404 \"no issuer lists it\"; the served page's JSON-LD carries what was not checked, and a page cached while every list was read is not served once one is not (found 09.12, audits of #408 and #440).",
+  "target": "apps/stocks-web.mjs",
+  "runner": ["node", "apps/token-page.test.mjs"],
+  "mutations": [
+    {
+      "name": "a 404 while a list is not read",
+      "find": "if (!T && asTicker && unchecked.length) return send(res, 503",
+      "replace": "if (false) return send(res, 503",
+      "expect": "FAIL a ticker not found while a chain's list is not read is a 503 to retry, not a 404"
+    },
+    {
+      "name": "a co-issuer list not read is not counted",
+      "find": "for (const issuer of stale) staleCo.push({ chain: c, issuer })",
+      "replace": "for (const issuer of []) staleCo.push({ chain: c, issuer })",
+      "expect": "FAIL a ticker not found while a co-issuer list is not read is a 503 to retry, not a 404"
+    },
+    {
+      "name": "the served FAQ is not told what was not checked",
+      "find": "tokenFaq({ ticker: T, versions, lookalikes, missing, staleCo })",
+      "replace": "tokenFaq({ ticker: T, versions, lookalikes })",
+      "expect": "FAIL a share found on the chain read is served, and its JSON-LD names the chain not checked"
+    },
+    {
+      "name": "the JSON-LD description is not told what was not checked",
+      "find": "description = descriptionOf(T, name, listed, missing, staleCo)",
+      "replace": "description = descriptionOf(T, name, listed)",
+      "expect": "FAIL ...and its title, description and JSON-LD description say which chains were read"
+    },
+    {
+      "name": "the page cache ignores what was not checked",
+      "find": "const key = `/token/${T}|${read.missing.join(',')}|${read.staleCo.map((x) => `${x.issuer}:${x.chain}`).join(',')}`",
+      "replace": "const key = `/token/${T}`",
+      "expect": "FAIL a page built with every list read is not served once a list is stale"
+    }
+  ]
+}

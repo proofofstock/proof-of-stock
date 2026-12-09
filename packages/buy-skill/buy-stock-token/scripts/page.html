@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Buy a stock token: sign in your wallet</title>
+<link rel="stylesheet" href="page.css">
+<script type="module" src="page.js"></script>
+</head>
+<body>
+<main>
+  <h1 id="title">Buy a stock token</h1>
+  <p class="lead">Checked by Proof of Stock before anything is signed. You sign in your own wallet; nothing here holds a key.</p>
+
+  <section id="step-wallet">
+    <h2>1. Your wallet</h2>
+    <p id="wallet-state">Not connected.</p>
+    <div id="wallets" class="buttons" hidden></div>
+    <button id="connect" type="button" disabled>Connect wallet</button>
+  </section>
+
+  <section id="step-check" hidden>
+    <h2>2. The check</h2>
+    <p id="check-state" role="status">Checking…</p>
+    <dl id="summary" hidden>
+      <dt>You pay</dt><dd id="s-pay"></dd>
+      <dt>You get about</dt><dd id="s-get"></dd>
+      <dt>At least</dt><dd id="s-min"></dd>
+      <dt>Token contract</dt><dd id="s-address" class="mono"></dd>
+      <dt>Price</dt><dd id="s-price"></dd>
+      <dt>Dry run from your wallet</dt><dd id="s-dry"></dd>
+    </dl>
+    <details id="log-box"><summary>What the agent checked</summary><pre id="log"></pre></details>
+  </section>
+
+  <section id="step-sign" hidden>
+    <h2>3. Sign in your wallet</h2>
+    <p class="note" id="network-note">This trade is on Base. If your wallet shows another network, stop.</p>
+    <p class="note">Your wallet will ask to send to <span class="mono" id="router"></span> (the aggregator's router). Approve gives it exactly the amount above, never unlimited.</p>
+    <div class="buttons">
+      <button id="approve" type="button" disabled>Approve USDC</button>
+      <button id="buy" type="button" disabled>Buy</button>
+    </div>
+    <p id="sign-state" role="status"></p>
+  </section>
+
+  <p id="error" class="error" role="alert" hidden></p>
+</main>
+</body>
+</html>

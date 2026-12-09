@@ -1,0 +1,34 @@
+{
+  "_finding": "Outside audit, 09.12: on a run whose co-issuer (Ondo) list read failed, a co-issuer token the archive had never seen opened a case, because the hold covered only tokens that list had closed before; that past day answered impostor for good from an archive that cannot be mended. Now no case opens and no kind changes while a co-issuer list is not read, the unit fails and the journal says ALARM.",
+  "target": "evm/core/stocks/history.mjs",
+  "runner": [
+    "node",
+    "apps/claim-gate.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "cases open while a co-issuer list is not read",
+      "find": "    if (coFailed === true) break\n",
+      "replace": "",
+      "expect": "FAIL D a co-issuer list not read: a token the archive never saw opens no case, and no kind changes"
+    },
+    {
+      "name": "recordCases does not pass the failed read on",
+      "find": "firstArchive: rows.length === 0, coListed, coHeld: coFailed ? coClosedOf(rows) : null, coFailed })",
+      "replace": "firstArchive: rows.length === 0, coListed, coHeld: coFailed ? coClosedOf(rows) : null })",
+      "expect": "FAIL D recordCases with the co-issuer read failed opens no case at all, and says so"
+    },
+    {
+      "name": "the chain is asked for text of cases that will not open",
+      "find": "firstArchive: false, coListed, coHeld: coFailed ? coClosedOf(rows) : null, coFailed }).filter(",
+      "replace": "firstArchive: false, coListed, coHeld: coFailed ? coClosedOf(rows) : null }).filter(",
+      "expect": "FAIL D pendingCaseAddresses asks the chain for nothing on such a run"
+    },
+    {
+      "name": "closes are held back too",
+      "find": "    else if (complete) out.push(",
+      "replace": "    else if (complete && !coFailed) out.push(",
+      "expect": "FAIL ...while a case whose token left the flags still closes"
+    }
+  ]
+}

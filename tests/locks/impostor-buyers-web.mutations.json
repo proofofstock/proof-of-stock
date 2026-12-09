@@ -1,0 +1,52 @@
+{
+  "_finding": "Who bought the fake, as the site publishes it (owner, 08.12): only counts, dollars and times leave the buyers file, field by field; a sentence only when someone bought; the last good file kept.",
+  "target": "apps/stocks-impostor-buyers.mjs",
+  "runner": [
+    "node",
+    "apps/impostor-buyers-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "an entry is passed through whole",
+      "find": "    items.set(a, { buyers: count(v.buyers),",
+      "replace": "    items.set(a, { ...v, buyers: count(v.buyers),",
+      "expect": "FAIL no address planted in the buyers file reaches /api/impostors, the report, a case, the denylist or llms.txt"
+    },
+    {
+      "name": "the totals are passed through whole",
+      "find": "return { items, totals: { lookalikes_bought:",
+      "replace": "return { items, totals: { ...t, lookalikes_bought:",
+      "expect": "FAIL the totals"
+    },
+    {
+      "name": "the sentence when nobody bought",
+      "find": "  if (!b || !(b.buyers > 0)) return null\n",
+      "replace": "  if (!b || b.buyers == null) return null\n",
+      "expect": "FAIL the sentence"
+    },
+    {
+      "name": "the file's distinct total stands though a look-alike with purchases is not shown",
+      "find": "  const distinct = !leftOut && stats.totals.buyers !== null\n",
+      "replace": "  const distinct = stats.totals.buyers !== null\n",
+      "expect": "FAIL one with purchases not shown"
+    },
+    {
+      "name": "a look-alike not published is summed too",
+      "find": "    if (!shown.has(a)) { if (v.buyers > 0 || v.buys > 0) leftOut = true; continue }\n",
+      "replace": "    if (!shown.has(a)) { if (v.buyers > 0 || v.buys > 0) leftOut = true }\n",
+      "expect": "FAIL one with purchases not shown"
+    },
+    {
+      "name": "purchase times published whatever the number of wallets",
+      "find": "  if (!(Number.isInteger(buyers) && buyers >= TIMES_MIN_BUYERS)) return { first_buy_at: null, last_buy_at: null }\n",
+      "replace": "",
+      "expect": "FAIL a look-alike's counts, dollars and times"
+    },
+    {
+      "name": "purchase times published to the second",
+      "find": "return t ? t.slice(0, 10) : null",
+      "replace": "return t || null",
+      "expect": "FAIL from a few wallets on, the days of the first and last purchase, never the hour"
+    }
+  ]
+}

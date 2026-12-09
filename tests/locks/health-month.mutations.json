@@ -1,0 +1,64 @@
+{
+  "_finding": "For a month unattended (outside review, 30.11): the health check alerts on low free space on the shared disk, a stopped daily anchoring, a backup check that failed beside a fresh success, a unit restarted after a crash, a payments status that went quiet, and a canary GitHub stopped running; and once a day it says it ran.",
+  "target": "scripts/stocks/health-check.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/health-month.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "only the share of free space counts",
+      "find": "const low = d.free < DISK_MIN_FREE_BYTES || d.free / d.total < DISK_MIN_FREE_SHARE",
+      "replace": "const low = d.free / d.total < DISK_MIN_FREE_SHARE",
+      "expect": "FAIL under 10 GiB free"
+    },
+    {
+      "name": "an unreadable disk passes",
+      "find": "if (d.error || !(d.total > 0)) return { key, bad: true,",
+      "replace": "if (d.error || !(d.total > 0)) return { key, bad: false,",
+      "expect": "FAIL a disk whose size could not be read"
+    },
+    {
+      "name": "anchors may lag any number of days",
+      "find": "const late = days == null || days > maxDays",
+      "replace": "const late = days == null",
+      "expect": "FAIL 2 days back is still in time"
+    },
+    {
+      "name": "a failed backup check waits for the success to age",
+      "find": "const bad = Boolean(err) && Number.isFinite(okAt) && Number.isFinite(tried) && okAt >= tried",
+      "replace": "const bad = false",
+      "expect": "FAIL the check failed after a fresh success"
+    },
+    {
+      "name": "a crash loop is not seen",
+      "find": "const grew = n > before",
+      "replace": "const grew = false",
+      "expect": "FAIL a count that grew since the last run"
+    },
+    {
+      "name": "a silent payments status passes",
+      "find": "bad: siteUp && !answered, text:",
+      "replace": "bad: false, text:",
+      "expect": "FAIL the site up and its payments status silent"
+    },
+    {
+      "name": "the daily message goes out every run",
+      "find": "return d.getUTCHours() >= hour && lastDay !== d.toISOString().slice(0, 10)",
+      "replace": "return d.getUTCHours() >= hour",
+      "expect": "FAIL not twice the same day"
+    },
+    {
+      "name": "a stopped canary is not seen",
+      "find": "const old = !Number.isFinite(t) || (now - t) / 1000 > maxAgeS",
+      "replace": "const old = !Number.isFinite(t)",
+      "expect": "FAIL a whole day without one completed run"
+    },
+    {
+      "name": "all green hides a check that did not run",
+      "find": "const blind = notChecked.length ?",
+      "replace": "const blind = false ?",
+      "expect": "FAIL a check that could not run is named"
+    }
+  ]
+}

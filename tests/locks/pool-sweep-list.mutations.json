@@ -1,0 +1,40 @@
+{
+  "_finding": "08.12: the impostor list must read what the pool sweep found (pool-tokens.json) through the same rule as every other source; without it the sweep finds copies nobody publishes.",
+  "target": "scripts/stocks/impostor-list.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/pool-sweep.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the list ignores what the pool sweep found",
+      "find": "  for (const [st, only] of [[sweepState, sweptOnly], [poolState, pooledOnly]]) {",
+      "replace": "  for (const [st, only] of [[sweepState, sweptOnly]]) {",
+      "expect": "FAIL \"NVDA\"/NVDA is listed as name_and_symbol"
+    },
+    {
+      "name": "the entry point runs the sweep with no deadline (post-deploy audit, 09.12)",
+      "find": ", deadlineMs: backfill ? BACKFILL_DEADLINE_MS : runDeadlineMs(process.env) })",
+      "replace": " })",
+      "expect": "FAIL the impostor list entry point passes the deadline to the sweep"
+    },
+    {
+      "name": "the entry point gives one chain the whole unit share",
+      "find": "deadlineMs: backfill ? BACKFILL_DEADLINE_MS : runDeadlineMs(process.env) })",
+      "replace": "deadlineMs: backfill ? BACKFILL_DEADLINE_MS : RUN_DEADLINE_MS })",
+      "expect": "FAIL the impostor list entry point passes the deadline to the sweep"
+    },
+    {
+      "name": "a copy with no first-seen time sorts as \"null\", above every date (audit, 09.12)",
+      "find": " || (a.first_seen_at == null) - (b.first_seen_at == null)",
+      "replace": "",
+      "expect": "FAIL a copy with no first-seen time is listed after the dated ones of its kind"
+    },
+    {
+      "name": "no ALARM for copies the node never times",
+      "find": "    if (r.untimed_stuck) console.error(",
+      "replace": "    if (false) console.error(",
+      "expect": "FAIL the entry point raises an ALARM for them"
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "_finding": "Pre-merge audit of guard 0.4.2, 08.12: with failOpen a malformed listed answer was bought as an outage, and an issuer record without a ticker-shaped symbol skipped the symbol check, so such an address could pass as another stock.",
+  "target": "packages/proofofstock-guard/index.mjs",
+  "runner": [
+    "node",
+    "packages/proofofstock-guard/index.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a malformed answer is an outage again",
+      "find": "    const allow = contradicted || wrongShape ? false : failOpen",
+      "replace": "    const allow = contradicted ? false : failOpen",
+      "expect": "FAIL a malformed listed answer is not bought with failOpen"
+    },
+    {
+      "name": "a single answer is not marked malformed",
+      "find": "    return bad ? { status: 'error', malformed: true, body:",
+      "replace": "    return bad ? { status: 'error', body:",
+      "expect": "FAIL a malformed listed answer is not bought with failOpen"
+    },
+    {
+      "name": "a batch answer is not marked malformed",
+      "find": "        if (m) return { status: 'error', malformed: true, body:",
+      "replace": "        if (m) return { status: 'error', body:",
+      "expect": "FAIL ...in a batch too"
+    },
+    {
+      "name": "an issuer record with no ticker skips the symbol check",
+      "find": "        if (!c.issuer_symbol) return { allow: false,",
+      "replace": "        if (false) return { allow: false,",
+      "expect": "FAIL crossCheck: an issuer record with no ticker-shaped symbol is not bought, even with failOpen"
+    }
+  ]
+}

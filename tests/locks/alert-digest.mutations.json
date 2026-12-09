@@ -1,0 +1,112 @@
+{
+  "_finding": "Alert digest (owner, 05.12.2026: too many alerts to read). Informational checks wait for the daily message by exact key, urgent ones are still told at once, a flap under an hour is counted and not described, pool lines are on disk before their cursor moves, the daily message fits Telegram with the heartbeat, holds back what does not fit, and only a delivered one empties what it showed (outside review, 05.12).",
+  "target": "scripts/stocks/alert-digest.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/alert-digest.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "an urgent check waits for the day",
+      "find": "new RegExp(`^slow:${CHAIN}$`),",
+      "replace": "new RegExp(`^slow:${CHAIN}$`), new RegExp(`^rpc:${CHAIN}$`),",
+      "expect": "FAIL ...and the site, the lists, the readings, the recorder, the chain and the B20 reader are told at once"
+    },
+    {
+      "name": "a bare prefix is enough",
+      "find": "/^stale:(npm-guard|mcp-registry|release)$/,",
+      "replace": "/^stale:/,",
+      "expect": "FAIL only the exact keys"
+    },
+    {
+      "name": "a digest check is told at once too",
+      "find": "    if (!kind) { instant.push(ch); continue }",
+      "replace": "    instant.push(ch); if (!kind) continue",
+      "expect": "FAIL an urgent check is passed on to be told at once, a digest one is not"
+    },
+    {
+      "name": "a flap is described",
+      "find": "    if (now - o.since >= DIGEST_MIN_MS) d.closed.push(",
+      "replace": "    if (true) d.closed.push(",
+      "expect": "FAIL a condition that clears within the hour is a flap"
+    },
+    {
+      "name": "a long condition restarts its clock every run",
+      "find": "d.open[ch.key] = { since: o ? o.since : now, seen: now, text: ch.text }",
+      "replace": "d.open[ch.key] = { since: now, seen: now, text: ch.text }",
+      "expect": "FAIL ...while it lasts, it keeps when it started"
+    },
+    {
+      "name": "a retired key stays open for ever",
+      "find": "    if (now - o.seen <= DIGEST_FORGET_MS) continue",
+      "replace": "    continue",
+      "expect": "FAIL a check not evaluated for two days"
+    },
+    {
+      "name": "a key red at deploy starts from the deploy",
+      "find": "    d.open[k] = { since: v.at, seen: now, text: 'told at once before the daily digest began' }",
+      "replace": "    d.open[k] = { since: now, seen: now, text: 'told at once before the daily digest began' }",
+      "expect": "FAIL an unresolved digest-kind key is opened from when it was last told"
+    },
+    {
+      "name": "a format change is kept every run",
+      "find": "if (ch.bad && !d.events.some((e) => e.key === ch.key)) d.events.push(",
+      "replace": "if (ch.bad) d.events.push(",
+      "expect": "FAIL a format change is kept once"
+    },
+    {
+      "name": "the pool lines are not capped",
+      "find": "    if (d.pools.length < DIGEST_POOL_LINES) d.pools.push(l); else d.poolsMore++",
+      "replace": "    d.pools.push(l)",
+      "expect": "FAIL past the cap the lines are counted"
+    },
+    {
+      "name": "what does not fit is dropped",
+      "find": "else { full = true; held++; s.keep(x) }",
+      "replace": "else { full = true; held++ }",
+      "expect": "FAIL ...and holds back the rest for the next message"
+    },
+    {
+      "name": "the message has no budget",
+      "find": "  const fits = (s) => len + s.length + 1 <= max - RESERVE",
+      "replace": "  const fits = (s) => true",
+      "expect": "FAIL a long digest stays under its budget"
+    },
+    {
+      "name": "a long line is not clipped",
+      "find": "const clip = (s, n = DIGEST_LINE_CHARS) => s.length > n ? s.slice(0, n - 3) + '...' : s",
+      "replace": "const clip = (s, n = DIGEST_LINE_CHARS) => s",
+      "expect": "FAIL one very long line is clipped"
+    },
+    {
+      "name": "pool lines are kept in memory only",
+      "find": "const next = addPools(digest, text); if (!writeDigest(file, next)) return { ok: false }; digest = next; return { ok: true }",
+      "replace": "digest = addPools(digest, text); return { ok: true }",
+      "expect": "FAIL pool lines are on disk before the pool cursor is told it may move"
+    },
+    {
+      "name": "a refused daily message empties the digest",
+      "find": "    if (r && r.ok) digest = m.rest",
+      "replace": "    digest = m.rest",
+      "expect": "FAIL a refused daily message keeps the whole digest for tomorrow"
+    },
+    {
+      "name": "the heartbeat is not counted in the budget",
+      "find": "const m = digestMessage(digest, now, TELEGRAM_MAX_CHARS - hb.length - 2)",
+      "replace": "const m = digestMessage(digest, now, TELEGRAM_MAX_CHARS)",
+      "expect": "FAIL the whole message, heartbeat included, fits Telegram"
+    },
+    {
+      "name": "an unreadable digest is quiet",
+      "find": "  const bad = !wrote || Boolean(read.error)",
+      "replace": "  const bad = !wrote",
+      "expect": "FAIL a digest that cannot be read is an alert at once too"
+    },
+    {
+      "name": "the alert state reseeds every run",
+      "find": "  let digest = read.missing ? seedFromAlertState(read.digest, alertState, now) : read.digest",
+      "replace": "  let digest = seedFromAlertState(read.digest, alertState, now)",
+      "expect": "FAIL the alert state seeds only a digest that does not exist yet"
+    }
+  ]
+}

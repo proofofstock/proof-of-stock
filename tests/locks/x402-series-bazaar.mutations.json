@@ -1,0 +1,22 @@
+{
+  "_finding": "/openapi.json lists the history series as paid (outside audit, 07.12). A catalogue lists a paid route from its 402 and the Bazaar extension in it, and the Bazaar lists it from the settle: the series' 402 must carry its own description of the call, and the purchase must hand it on.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/history-series.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the series' 402 drops its Bazaar extension",
+      "find": "extensions: SERIES_BAZAAR, brief: true, spent:",
+      "replace": "extensions: null, brief: true, spent:",
+      "expect": "FAIL the series' 402 carries its Bazaar extension"
+    },
+    {
+      "name": "the series' 402 names the pass's description",
+      "find": "extensions: SERIES_BAZAAR, brief: true, spent:",
+      "replace": "extensions: PASS_BAZAAR, brief: true, spent:",
+      "expect": "FAIL the series' 402 carries its Bazaar extension"
+    }
+  ]
+}

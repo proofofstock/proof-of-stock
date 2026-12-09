@@ -1,0 +1,70 @@
+{
+  "_finding": "Owner, 09.12: almost every PR conflicted on CHANGELOG.md's [Unreleased], and each conflict cost a merge of main and a full test run. A PR now writes changelog.d/<slug>.md and the Monday release collects every fragment into the version's section and deletes them in the same commit. A fragment dropped is a change no release ever names; a fragment kept is released twice.",
+  "target": "scripts/release.mjs",
+  "runner": [
+    "node",
+    "scripts/release.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the fragments are not collected into the release",
+      "find": ", ...fragments.map((f) => parseEntries(f.text, `${FRAGMENTS}/${f.name}`))]",
+      "replace": "]",
+      "expect": "FAIL the release section holds [Unreleased]'s entries and every fragment's"
+    },
+    {
+      "name": "the plan keeps the fragments it collected",
+      "find": "  for (const name of frags) out[`${FRAGMENTS}/${name}`] = null",
+      "replace": "",
+      "expect": "FAIL the plan writes the collected section and deletes each fragment it collected"
+    },
+    {
+      "name": "a run writes the release but does not delete the fragments",
+      "find": "if (t === null) fs.rmSync(path.join(root, p)); else ",
+      "replace": "if (t === null) {} else ",
+      "expect": "FAIL a run writes the release and deletes the fragments it collected"
+    },
+    {
+      "name": "a dry run deletes",
+      "find": "  if (!dry) for (const [p, t] of Object.entries(files)) { if (t === null)",
+      "replace": "  for (const [p, t] of Object.entries(files)) { if (t === null)",
+      "expect": "FAIL a dry run deletes nothing and says what it would delete"
+    },
+    {
+      "name": "the fragments are not in name order",
+      "find": ".sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))",
+      "replace": ".sort((a, b) => (a < b ? 1 : a > b ? -1 : 0))",
+      "expect": "FAIL the fragments are the .md files but README.md, by name"
+    },
+    {
+      "name": "the README of changelog.d is collected as a fragment",
+      "find": "f.endsWith('.md') && f !== 'README.md' && fs.statSync",
+      "replace": "f.endsWith('.md') && fs.statSync",
+      "expect": "FAIL the fragments are the .md files but README.md, by name"
+    },
+    {
+      "name": "the sections are not printed in Keep a Changelog's order",
+      "find": "export const SECTIONS = ['Added', 'Changed', 'Deprecated', 'Removed', 'Fixed', 'Security']",
+      "replace": "export const SECTIONS = ['Fixed', 'Added', 'Changed', 'Deprecated', 'Removed', 'Security']",
+      "expect": "FAIL the release section holds [Unreleased]'s entries and every fragment's"
+    },
+    {
+      "name": "a fragment without entries is collected in silence",
+      "find": "  if (!n && !empty) throw",
+      "replace": "  if (false) throw",
+      "expect": "FAIL what a release cannot place is refused, naming the file"
+    },
+    {
+      "name": "an unknown section is taken",
+      "find": "      if (!SECTIONS.includes(h[1])) throw",
+      "replace": "      if (false) throw",
+      "expect": "FAIL what a release cannot place is refused, naming the file"
+    },
+    {
+      "name": "nothing to release is released",
+      "find": "    if (!own.some((l) => /^- /.test(l))) throw",
+      "replace": "    if (false) throw",
+      "expect": "FAIL an empty [Unreleased] and no fragment is still nothing to release"
+    }
+  ]
+}

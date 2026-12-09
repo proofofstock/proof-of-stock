@@ -1,0 +1,22 @@
+{
+  "_finding": "One operator, one count (09.12): the Dinari reader and the RPC sets count operators by one rule, so dRPC's keyed node (drpc.live) never confirms dRPC's public one (drpc.org).",
+  "target": "evm/core/stocks/registries.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/rpc-operators.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "drpc.live is no longer dRPC",
+      "find": "export const OPERATOR_ALIASES = Object.freeze({ 'drpc.live': 'drpc.org' })",
+      "replace": "export const OPERATOR_ALIASES = Object.freeze({})",
+      "expect": "FAIL the Dinari reader counts operators as this module does: dRPC keyed and keyless are one, a country domain keeps three labels"
+    },
+    {
+      "name": "the alias is not resolved for a subdomain",
+      "find": "  return OPERATOR_ALIASES[reg] || reg\n}",
+      "replace": "  return reg\n}",
+      "expect": "FAIL the Dinari reader counts operators as this module does: dRPC keyed and keyless are one, a country domain keeps three labels"
+    }
+  ]
+}

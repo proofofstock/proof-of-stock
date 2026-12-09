@@ -1,0 +1,34 @@
+{
+  "_finding": "Host check, 09.12: the alert token credential comes through a host-only drop-in. A drop-in written without its file stops both alert units from starting, so the host step writes it only after a non-empty token file, for both units, and says to remove the drop-ins before the file.",
+  "target": "deployment/ALERTS.md",
+  "runner": [
+    "node",
+    "deployment/layout.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the drop-in without the file check",
+      "find": "   test -s /etc/pos/alert-telegram-token || { echo 'no token file: no drop-in'; exit 1; }\n",
+      "replace": "",
+      "expect": "FAIL ALERTS.md: the drop-in is written only after the token file, and only when that file is not empty"
+    },
+    {
+      "name": "the drop-in for one unit only",
+      "find": "   for u in stp-health.service stp-alert@.service stp-invariants.service; do\n",
+      "replace": "   for u in stp-health.service; do\n",
+      "expect": "FAIL ...it names that file under the credential name the alert code reads, for the three units that alert, then reloads systemd"
+    },
+    {
+      "name": "no warning about removing the file",
+      "find": "Never remove `/etc/pos/alert-telegram-token` while the drop-in is there",
+      "replace": "Remove `/etc/pos/alert-telegram-token` when you like",
+      "expect": "FAIL ...and says to remove the drop-ins before the file, never the file alone"
+    },
+    {
+      "name": "the drop-in leaves stp-invariants out",
+      "find": "   for u in stp-health.service stp-alert@.service stp-invariants.service; do\n",
+      "replace": "   for u in stp-health.service stp-alert@.service; do\n",
+      "expect": "FAIL ...it names that file under the credential name the alert code reads, for the three units that alert, then reloads systemd"
+    }
+  ]
+}

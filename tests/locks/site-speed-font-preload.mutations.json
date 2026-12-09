@@ -1,0 +1,16 @@
+{
+  "_finding": "Site speed, 08.12: on a phone the faces arrived after the first paint and the swap moved the hero by a line (a layout shift).",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/site-scan.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the preloads left without their hash (a second download)",
+      "find": ".replace(/href=\"(fonts\\/[a-z0-9-]+\\.woff2)\" as=\"font\"/g, (m, p) => (STATIC['/' + p] ? `href=\"${p}?v=${version('/' + p)}\" as=\"font\"` : m))",
+      "replace": "",
+      "expect": "FAIL the home page preloads the latin faces"
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "_finding": "The rate-limit alerts and the daily lines are only worth anything if stp-health runs them (owner, 09.12).",
+  "target": "scripts/stocks/health-check.mjs",
+  "runner": ["node", "scripts/stocks/limit-alerts.test.mjs"],
+  "mutations": [
+    {
+      "name": "stp-health never pushes the limit checks",
+      "find": "  checks.push(...limitChecks({ ...limits, now, alertState: smallState(process.env.STP_ALERT_STATE || '/var/lib/stp-alerts/state.json') }))\n",
+      "replace": "",
+      "expect": "FAIL health-check pushes the limit checks into its alerts"
+    },
+    {
+      "name": "the daily heartbeat drops the extra lines",
+      "find": "+ blind + more\n",
+      "replace": "+ blind\n",
+      "expect": "FAIL the lines go under the daily heartbeat"
+    }
+  ]
+}

@@ -1,0 +1,46 @@
+{
+  "_finding": "Owner, 09.12: on a phone (375px) the bar must not wrap or scroll sideways, and the button stays visible. Measured in a browser from 320 to 1600px on the landing, /now, /token, /impostors, /status, /api and the docs. Before, the tabs wrapped into two rows of chips on a phone and the button was hidden below 1080px.",
+  "target": "apps/stocks-web/style.css",
+  "runner": [
+    "node",
+    "apps/site-tabs.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the button is hidden on a phone again",
+      "find": "  .site-cta { height: 36px; padding: 0 12px; }",
+      "replace": "  .site-cta { display: none; }",
+      "expect": "FAIL the button is never hidden by a rule"
+    },
+    {
+      "name": "the tabs wrap into rows of chips again",
+      "find": "min-width: 0; flex-wrap: nowrap; }",
+      "replace": "min-width: 0; flex-wrap: wrap; }",
+      "expect": "FAIL the tabs never wrap and never scroll sideways"
+    },
+    {
+      "name": "the tabs scroll sideways instead of fitting",
+      "find": "min-width: 0; flex-wrap: nowrap; }",
+      "replace": "min-width: 0; flex-wrap: nowrap; overflow-x: auto; }",
+      "expect": "FAIL the tabs never wrap and never scroll sideways"
+    },
+    {
+      "name": "the one-row bar is kept down to 760px, where four tabs and the button no longer fit",
+      "find": "@media (max-width: 900px) {\n  .site-bar, .site-bar.has-extra {",
+      "replace": "@media (max-width: 760px) {\n  .site-bar, .site-bar.has-extra {",
+      "expect": "FAIL below 900px the brand and the button share a row"
+    },
+    {
+      "name": "beside the docs search box the one row is kept down to 1000px",
+      "find": "@media (max-width: 1100px) {\n  .site-bar.has-extra {",
+      "replace": "@media (max-width: 1000px) {\n  .site-bar.has-extra {",
+      "expect": "FAIL beside the docs search box below 1100px"
+    },
+    {
+      "name": "the narrowest phones keep the name and the wide tabs, so Docs falls off at 320px",
+      "find": "@media (max-width: 360px) { .site-name { display: none; } .site-tab { padding: 8px 7px; font-size: var(--fs-sm); } }",
+      "replace": "",
+      "expect": "FAIL on the narrowest phones the logo stands alone"
+    }
+  ]
+}

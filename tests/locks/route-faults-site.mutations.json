@@ -1,0 +1,31 @@
+{
+  "_finding": "The fault counts are only as good as their wiring: each route and each MCP tool of simulate_buy and check_before_buy has to be watched, or its faults stay silent.",
+  "target": "apps/stocks-web.mjs",
+  "runner": ["node", "apps/route-faults.test.mjs"],
+  "mutations": [
+    {
+      "name": "/api/simulate is not watched",
+      "find": "return watched(faults, 'simulate', res, () => routeSimulate(req, res, url))",
+      "replace": "return routeSimulate(req, res, url)",
+      "expect": "FAIL /api/status/faults counts each, by route, as an exception"
+    },
+    {
+      "name": "/api/check_before_buy is not watched",
+      "find": "return watched(faults, 'check_before_buy', res, () => routeCheck(req, res, url))",
+      "replace": "return routeCheck(req, res, url)",
+      "expect": "FAIL /api/status/faults counts each, by route, as an exception"
+    },
+    {
+      "name": "the MCP faults are not counted",
+      "find": "fault: (name) => faults.note('mcp:' + name, 'exception'),",
+      "replace": "",
+      "expect": "FAIL /api/status/faults counts each, by route, as an exception"
+    },
+    {
+      "name": "the /mcp endpoint is not watched",
+      "find": "if (url.pathname === BASE_PATH + '/mcp') return watched(faults, 'mcp', res, () => routeMcp(req, res))",
+      "replace": "if (url.pathname === BASE_PATH + '/mcp') return routeMcp(req, res)",
+      "expect": "FAIL the /mcp endpoint itself is watched"
+    }
+  ]
+}

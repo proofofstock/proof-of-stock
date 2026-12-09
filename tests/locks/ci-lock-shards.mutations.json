@@ -1,0 +1,34 @@
+{
+  "_finding": "Owner, 09.12: the public CI badge was red because both lock shards hit the 20 minute timeout (08.12). The lock jobs get 30 minutes and four shards, in the private workflow and in the public one the export writes.",
+  "target": ".github/workflows/ci.yml",
+  "runner": [
+    "node",
+    "scripts/run-locks.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the lock job's timeout goes back to 20",
+      "find": "timeout-minutes: 30",
+      "replace": "timeout-minutes: 20",
+      "expect": "FAIL this repository's CI gives a lock shard at least 30 minutes"
+    },
+    {
+      "name": "the lock matrix goes back to two shards",
+      "find": "['1/4', '2/4', '3/4', '4/4']",
+      "replace": "['1/2', '2/2']",
+      "expect": "FAIL this repository's CI runs at least four lock shards"
+    },
+    {
+      "name": "a newer push no longer cancels the older run",
+      "find": "cancel-in-progress: true",
+      "replace": "cancel-in-progress: false",
+      "expect": "FAIL this repository's CI keeps cancel-in-progress"
+    },
+    {
+      "name": "one red shard cancels the others",
+      "find": "fail-fast: false",
+      "replace": "fail-fast: true",
+      "expect": "FAIL this repository's CI lets every lock shard finish (fail-fast: false)"
+    }
+  ]
+}

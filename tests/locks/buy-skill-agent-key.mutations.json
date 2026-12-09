@@ -1,0 +1,64 @@
+{
+  "_finding": "The agent's own key in the limit mode (06.12): it signs EIP-1559 transactions for Base only, only after a Base node says it is Base, and never pays more gas than its cap. The caller is told of a transaction before it is sent (08.12), and a replacement goes at the nonce and fees asked for.",
+  "target": "packages/buy-skill/buy-stock-token/scripts/chain.mjs",
+  "runner": [
+    "node",
+    "packages/buy-skill/buy-stock-token/scripts/spend.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "it signs for any chain",
+      "find": "  if (tx.chainId !== BASE_CHAIN_ID) throw new Error('base_only')\n",
+      "replace": "",
+      "expect": "FAIL it signs for Base only"
+    },
+    {
+      "name": "any node is believed",
+      "find": "  if (chain !== BigInt(BASE_CHAIN_ID)) throw new Error('not_base')\n",
+      "replace": "",
+      "expect": "FAIL a node on another chain"
+    },
+    {
+      "name": "no gas cap",
+      "find": "  if (gas * maxFeePerGas > MAX_FEE_WEI_PER_TX) throw new Error('fee_too_high')\n",
+      "replace": "",
+      "expect": "FAIL gas dearer than its cap"
+    },
+    {
+      "name": "a failed send is called not sent",
+      "find": "  try { sent = await call('eth_sendRawTransaction', [raw]) } catch (_) { throw unknown() }",
+      "replace": "  sent = await call('eth_sendRawTransaction', [raw])",
+      "expect": "FAIL a node that fails while taking a signed transaction"
+    },
+    {
+      "name": "a sealed key file is not opened",
+      "find": "  if (SEALED.test(text)) text = unseal(text) // sealed by Windows for this user (key-store.mjs)\n",
+      "replace": "",
+      "expect": "FAIL sealing a key file: the same address"
+    },
+    {
+      "name": "nothing is kept before it is sent",
+      "find": "  if (onSent) { try { onSent({ hash, nonce, maxFeePerGas, tip }) } catch (_) { throw new Error('not_recorded') } }\n",
+      "replace": "",
+      "expect": "FAIL the record is told"
+    },
+    {
+      "name": "a record that cannot be written still sends",
+      "find": "catch (_) { throw new Error('not_recorded') } }",
+      "replace": "catch (_) {} }",
+      "expect": "FAIL ...and a record that cannot be written: not_recorded"
+    },
+    {
+      "name": "the nonce given is not used",
+      "find": "const nonce = atNonce != null ? BigInt(atNonce) : quantity(",
+      "replace": "const nonce = quantity(",
+      "expect": "FAIL a replacement: at the nonce given"
+    },
+    {
+      "name": "the fee floor is not used",
+      "find": "  if (maxFeePerGas < minFee) maxFeePerGas = minFee\n",
+      "replace": "",
+      "expect": "FAIL a replacement: at the nonce given"
+    }
+  ]
+}

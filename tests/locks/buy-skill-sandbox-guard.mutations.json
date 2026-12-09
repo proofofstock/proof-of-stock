@@ -1,0 +1,34 @@
+{
+  "_finding": "--sandbox runs only what sandbox.mjs made, and a real run under a policy keeps its day in the user's own folder (outside review, 08.12).",
+  "target": "packages/buy-skill/buy-stock-token/scripts/spend.mjs",
+  "runner": [
+    "node",
+    "packages/buy-skill/buy-stock-token/scripts/sandbox.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "--sandbox takes any grant and key",
+      "find": "  if (sandbox && !(grant && grant.sandbox === true && marked(grantFile) && marked(keyFile))) {",
+      "replace": "  if (sandbox && !(grant && grant.sandbox === true)) {",
+      "expect": "FAIL --sandbox with a folder sandbox.mjs did not mark"
+    },
+    {
+      "name": "--sandbox takes a real grant",
+      "find": "  if (sandbox && !(grant && grant.sandbox === true && marked(grantFile) && marked(keyFile))) {",
+      "replace": "  if (sandbox && !(grant && marked(grantFile) && marked(keyFile))) {",
+      "expect": "FAIL ...and a real grant, even in a marked folder"
+    },
+    {
+      "name": "--sandbox takes a key from anywhere",
+      "find": "  if (sandbox && !(grant && grant.sandbox === true && marked(grantFile) && marked(keyFile))) {",
+      "replace": "  if (sandbox && !(grant && grant.sandbox === true && marked(grantFile))) {",
+      "expect": "FAIL ...and a key from a folder that is not a sandbox"
+    },
+    {
+      "name": "--state-dir moves the day under a policy",
+      "find": "  if (policy && !sandbox && stateArg != null && path.resolve(stateArg) !== path.resolve(DEFAULT_STATE_DIR)) {",
+      "replace": "  if (false) {",
+      "expect": "FAIL a policy in force and --state-dir elsewhere"
+    }
+  ]
+}

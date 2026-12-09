@@ -1,0 +1,154 @@
+{
+  "_finding": "Who bought the fake (owner, 08.12): a buy is a pool sending the look-alike out and being paid in the same transaction; the buyer is the wallet that ends up holding it, never a router; the deployer's own buys are left out; incremental by a cursor per look-alike; a failed node keeps the last good numbers and a window is committed whole or not at all; no buyer, pool or deployer address is published, and buyers are kept only as keyed hashes.",
+  "target": "scripts/stocks/impostor-buyers.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/impostor-buyers.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the first wallet a pool pays is the buyer (a router counts)",
+      "find": "  if (!buyer) return null\n  const inflow",
+      "replace": "  buyer = mine.find((m) => poolOf(m.from)).to\n  const inflow",
+      "expect": "FAIL a router hop: the wallet the router hands it to is the buyer"
+    },
+    {
+      "name": "the last wallet holding any of it wins (a tax wallet counts)",
+      "find": "    if (v > best || (v === best && buyer && a < buyer)) { buyer = a; best = v }",
+      "replace": "    if (v > 0n) { buyer = a; best = v }",
+      "expect": "FAIL 3 distinct wallets bought it, 5 buys"
+    },
+    {
+      "name": "a pool that was not paid still makes a buy (a withdrawal counts)",
+      "find": "  if (!paid.length && native === 0n) return null\n",
+      "replace": "",
+      "expect": "FAIL a withdrawal (the pool pays out both sides) is not a buy"
+    },
+    {
+      "name": "the deployer is left out only as the buyer, not as the sender",
+      "find": "if (dep && (b.buyer === dep || b.sender === dep))",
+      "replace": "if (dep && b.buyer === dep)",
+      "expect": "FAIL the deployer's own buys are left out (as buyer, and as the sender of a buy for another wallet)"
+    },
+    {
+      "name": "native ETH paid into a v4 pool is not priced",
+      "find": "        if (b.native > 0n) { if (prices.ethUsd == null)",
+      "replace": "        if (false) { if (prices.ethUsd == null)",
+      "expect": "FAIL dollars: USDC at $1, WETH and native ETH at the run's ETH price"
+    },
+    {
+      "name": "a log at or before a look-alike's cursor counts again",
+      "find": " && m.block > state.tokens[m.token].cursor)",
+      "replace": ")",
+      "expect": "FAIL a look-alike added later shares a window with one half read, and nothing counts twice"
+    },
+    {
+      "name": "a run reads its cursor's block again",
+      "find": "      const from = Math.min(...open.map((i) => state.tokens[i.address].cursor)) + 1",
+      "replace": "      const from = Math.min(...open.map((i) => state.tokens[i.address].cursor))",
+      "expect": "FAIL run 2 starts after run 1's cursor"
+    },
+    {
+      "name": "a new look-alike is read from block 0 on Base",
+      "find": "      t.start = b; t.cursor = b - 1",
+      "replace": "      t.start = b; t.cursor = -1",
+      "expect": "FAIL logs are never read before the contract's first block"
+    },
+    {
+      "name": "a call that fails inside a window is swallowed (the window commits without it)",
+      "find": "const t = await ask('eth_getTransactionByHash', [tx], { force: true }); value",
+      "replace": "const t = await ask('eth_getTransactionByHash', [tx], { force: true }).catch(() => null); value",
+      "expect": "FAIL a failure inside a window commits none of it"
+    },
+    {
+      "name": "only the first node is ever asked",
+      "find": "    for (const url of urls) {\n      if (refused.has(url))",
+      "replace": "    for (const url of urls.slice(0, 1)) {\n      if (refused.has(url))",
+      "expect": "FAIL the logs node down: the next node answers, nothing lost"
+    },
+    {
+      "name": "a window a node calls too large is not halved",
+      "find": "if (e instanceof RpcError && e.tooMany && to > from)",
+      "replace": "if (false)",
+      "expect": "FAIL the same counts as one whole run"
+    },
+    {
+      "name": "the error names the node",
+      "find": "throw new RpcError(`${method}: no node answered",
+      "replace": "throw new RpcError(`${method} at ${urls[0]}: no node answered",
+      "expect": "FAIL ...and the error names no node (a host's URL may carry a key)"
+    },
+    {
+      "name": "the published file lists the pools' addresses",
+      "find": "    const pools = Object.keys(t.pools || {}).length\n",
+      "replace": "    const pools = Object.keys(t.pools || {})\n",
+      "expect": "FAIL no buyer, router, pool, LP or deployer address in the published file or the journal line"
+    },
+    {
+      "name": "a buyer is kept by its address",
+      "find": "        const h = keyed(state.salt, b.buyer)\n",
+      "replace": "        const h = b.buyer\n",
+      "expect": "FAIL the private state keeps buyers as keyed hashes, never addresses"
+    },
+    {
+      "name": "a failed run moves the time of the last good run",
+      "find": "      state.last_error = { at: new Date(now()).toISOString(), message: sum.error }\n",
+      "replace": "      state.last_error = { at: new Date(now()).toISOString(), message: sum.error }\n      state.last_ok_at = new Date(now() + 1).toISOString()\n",
+      "expect": "FAIL ...the counts, the cursor and the time of the last good run stay"
+    },
+    {
+      "name": "a contract is a pool on its own word (the factory is not asked)",
+      "find": "asks.forEach((x, i) => { x.ok = asAddr(back[i]) === x.m.from })",
+      "replace": "asks.forEach((x) => { x.ok = true })",
+      "expect": "FAIL a contract the factory does not return is never a pool"
+    },
+    {
+      "name": "a v4 transaction with several swaps counts as a buy",
+      "find": "    if (swaps !== 1) return { ambiguous: true }\n",
+      "replace": "    if (swaps < 1) return { ambiguous: true }\n",
+      "expect": "FAIL ...but only with exactly one PoolManager swap"
+    },
+    {
+      "name": "a node URL in an error is repeated",
+      "find": "export const redact = (m) => String(m).replace(",
+      "replace": "export const redact = (m) => String(m) || String(m).replace(",
+      "expect": "FAIL a node URL in an error is never repeated"
+    },
+    {
+      "name": "the private state may sit in the data root",
+      "find": "  if (inside(s, root) || inside(s, p)) return",
+      "replace": "  if (inside(s, p)) return",
+      "expect": "FAIL the private state may not sit in the data root"
+    },
+    {
+      "name": "a token an issuer lists is still read",
+      "find": ".filter((i) => ADDR.test(i.address) && !listed.has(i.address))\n",
+      "replace": ".filter((i) => ADDR.test(i.address))\n",
+      "expect": "FAIL a listed token is not read"
+    },
+    {
+      "name": "a listed token's state is kept",
+      "find": "if (listed.has(a)) { delete state.tokens[a]; listedDropped++ }",
+      "replace": "if (listed.has(a)) { listedDropped++ }",
+      "expect": "FAIL ...its counts, cursor and hashed buyers leave the private state"
+    },
+    {
+      "name": "a co-issuer list is not read",
+      "find": "  const lists = [['issuer', primary], ...coIssuers.map((i) => [i, readers[i]])]\n",
+      "replace": "  const lists = [['issuer', primary]]\n",
+      "expect": "FAIL the issuer's list and each co-issuer list of the chain are read"
+    },
+    {
+      "name": "an empty list lets the run go on",
+      "find": "    if (!addrs.length) throw new Error(",
+      "replace": "    if (false) throw new Error(",
+      "expect": "FAIL a co-issuer list that fails, or comes back empty, refuses the run"
+    },
+    {
+      "name": "the published file carries the private state's exact times",
+      "find": "...buyDays(buyers, t.first_buy_at, t.last_buy_at), pools, complete,",
+      "replace": "first_buy_at: t.first_buy_at, last_buy_at: t.last_buy_at, pools, complete,",
+      "expect": "FAIL ...published under a few wallets: no time at all"
+    }
+  ]
+}

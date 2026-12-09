@@ -1,0 +1,49 @@
+{
+  "_finding": "08.12 (owner): the /now table did not fit its box on a desktop, the last column was cut off on the right. One price column, stacked exchange links, a look-alike count, and a card per row on a phone keep it inside from 1024 px up.",
+  "target": "apps/stocks-now-page.mjs",
+  "runner": ["node", "apps/now-page.test.mjs"],
+  "mutations": [
+    {
+      "name": "the issuer price gets a column of its own again",
+      "find": "<th scope=\"col\" class=\"n\"><span class=\"nw-th-t\">On-chain price</span>",
+      "replace": "<th scope=\"col\" class=\"n\">Issuer price</th><th scope=\"col\" class=\"n\"><span class=\"nw-th-t\">On-chain price</span>",
+      "expect": "FAIL six columns"
+    },
+    {
+      "name": "the look-alike count is written out in words again",
+      "find": "aria-label=\"${words}\">${n}</a>`",
+      "replace": "aria-label=\"${words}\">${n} look-alikes</a>`",
+      "expect": "FAIL look-alikes are a count badge"
+    },
+    {
+      "name": "a list that is not loaded shows a zero",
+      "find": "title=\"Look-alike list not loaded\">n/a</span>",
+      "replace": "title=\"No look-alikes flagged\">0</span>",
+      "expect": "FAIL a look-alike list that is not loaded is said so"
+    },
+    {
+      "name": "the price cell drops the issuer price",
+      "find": "<span class=\"nw-sub nw-ref\">issuer ${esc(usd(r.reference_price_usd))} · ${held ? 'held, ' : ''}${esc(ago(refAge))}</span>",
+      "replace": "",
+      "expect": "FAIL the price cell holds the on-chain price"
+    },
+    {
+      "name": "the exchange links go back on one line",
+      "find": "</a>`).join('')",
+      "replace": "</a>`).join(' ')",
+      "expect": "FAIL the exchange links stand one under another"
+    },
+    {
+      "name": "a cell loses its column name",
+      "find": "<td class=\"n\" data-label=\"Pool depth\">",
+      "replace": "<td class=\"n\">",
+      "expect": "FAIL every value cell names its column"
+    },
+    {
+      "name": "the address is printed whole in the row",
+      "find": "${esc(address.slice(0, 6) + '…' + address.slice(-4))}",
+      "replace": "${esc(address)}",
+      "expect": "FAIL the widest row we can print fits a 1024 px window"
+    }
+  ]
+}

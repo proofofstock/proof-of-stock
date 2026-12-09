@@ -1,0 +1,14 @@
+[Unit]
+Description=Proof of Stock: live check of simulate_buy answers, daily
+
+[Timer]
+# Usually done before the owner's morning message at 06:00 UTC (scripts/stocks/health-check.mjs HEARTBEAT_HOUR_UTC);
+# its own alerts do not wait for that message, so a long run that ends after it loses nothing.
+OnCalendar=*-*-* 04:30:00
+RandomizedDelaySec=10min
+# Not Persistent: a run missed while the host was down is not made up at boot, when the site is still warming up and
+# would answer as if broken. The next 04:30 runs as usual.
+Unit=stp-invariants.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,22 @@
+{
+  "_finding": "Post-deploy audit, 08.12: a co-issuer list not read lately makes /denylist.json 503 for both chains and the chain give no look-alike list, and nothing told the owner.",
+  "target": "scripts/stocks/health-check.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/health.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a stale co-list raises nothing",
+      "find": "        const who = String(co.issuer || 'another issuer'), stale = co.fresh === false\n",
+      "replace": "        const who = String(co.issuer || 'another issuer'), stale = false\n",
+      "expect": "FAIL an Ondo list not read lately is an alert that says the denylist is 503"
+    },
+    {
+      "name": "the co-lists are not looked at",
+      "find": "      for (const co of Array.isArray(s.co_lists) ? s.co_lists : []) {\n",
+      "replace": "      for (const co of []) {\n",
+      "expect": "FAIL ...fresh: the check is there and clears"
+    }
+  ]
+}

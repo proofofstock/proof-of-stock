@@ -1,0 +1,40 @@
+{
+  "_finding": "Owner, 22.11: tabs at the top of every page, the current one marked; since 09.12 four of them. One function writes the bar for every page kind, so a slip in it is a slip on every page: the current tab unmarked, a tab pointing at the wrong page, the logo no longer home, or links that only work from the root.",
+  "target": "apps/stocks-nav.mjs",
+  "runner": [
+    "node",
+    "apps/site-tabs.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "no tab is marked as the current page",
+      "find": "${t.id === current ? ' aria-current=\"page\"' : ''}",
+      "replace": "",
+      "expect": "FAIL with now current, exactly that one tab is marked"
+    },
+    {
+      "name": "tab links ignore where the page sits, so they break two folders down in the docs",
+      "find": "href=\"${esc(root + t.href)}\"",
+      "replace": "href=\"${esc(t.href)}\"",
+      "expect": "FAIL every href is relative to the root it is handed"
+    },
+    {
+      "name": "the logo no longer links home",
+      "find": "<a class=\"site-brand\" href=\"${esc(root)}\"",
+      "replace": "<a class=\"site-brand\" href=\"${esc(root)}now\"",
+      "expect": "FAIL every page has the same header set"
+    },
+    {
+      "name": "the tab reads a bare Demo",
+      "find": "  Object.freeze({ id: 'demo', label: 'Demo Agent', href: 'demo' }),\n  // Docs carries",
+      "replace": "  Object.freeze({ id: 'demo', label: 'Demo', href: 'demo' }),\n  // Docs carries",
+      "expect": "FAIL four tabs in the owner's order"
+    },
+    {
+      "name": "a docs page is put back under a tab of its own",
+      "find": "export const tabOfDoc = () => 'docs'",
+      "replace": "export const tabOfDoc = (rel) => (rel === 'how-to/check-us.md' ? 'proofs' : 'docs')",
+      "expect": "FAIL every docs page is under Docs"
+    }
+  ]
+}

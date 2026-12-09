@@ -1,0 +1,16 @@
+{
+  "_finding": "Owner and pre-merge audit of #444, 09.12: the buyers' ledger is kept with no set end date, and a lost host must not lose it: the backup copies /var/lib/stp-impostor-buyers.",
+  "target": "scripts/ops/pos-backup.mjs",
+  "runner": [
+    "node",
+    "scripts/ops/pos-backup.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the backup leaves the buyers' ledger out",
+      "find": "/var/lib/stp-x402:/var/lib/stp-impostor-buyers',",
+      "replace": "/var/lib/stp-x402',",
+      "expect": "FAIL by default the data root first"
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "_finding": "The x402 Bazaar (Coinbase CDP) lists a route only from a settled payment whose payload carries the route's resource and its Bazaar extension (30.11). The gates hand both to the payment module, which puts them into the settle: /api/pass with its own extension, a route free to a stranger with none. If the extension drops out of the 402 or out of the purchase, the route is paid for and never listed, and nothing else complains.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the pass purchase reaches the settle without its Bazaar extension",
+      "find": "const r = await purchaseOrUnknown(pay.header, key, { resource: resourceOf(req), extensions }, 'pass')",
+      "replace": "const r = await purchaseOrUnknown(pay.header, key, { resource: resourceOf(req), extensions: null }, 'pass')",
+      "expect": "FAIL a v2 payment on /api/pass hands the purchase this route and the same Bazaar extension its 402 named, for the settle"
+    },
+    {
+      "name": "the pass purchase does not name its route",
+      "find": "const r = await purchaseOrUnknown(pay.header, key, { resource: resourceOf(req), extensions }, 'pass')",
+      "replace": "const r = await purchaseOrUnknown(pay.header, key, {}, 'pass')",
+      "expect": "FAIL a v2 payment on /api/pass hands the purchase this route and the same Bazaar extension its 402 named, for the settle"
+    },
+    {
+      "name": "the 402 of /api/pass drops its Bazaar extension",
+      "find": "extensions: PASS_BAZAAR, v2Body: true",
+      "replace": "extensions: null, v2Body: true",
+      "expect": "FAIL /api/pass: the 402 carries a Bazaar extension whose input matches its schema"
+    },
+    {
+      "name": "a free route's purchase claims the pass's Bazaar extension",
+      "find": "const r = await purchaseOrUnknown(pay.header, key, { resource: resourceOf(req), extensions: null }, 'limit')",
+      "replace": "const r = await purchaseOrUnknown(pay.header, key, { resource: resourceOf(req), extensions: PASS_BAZAAR }, 'limit')",
+      "expect": "FAIL ...and a payment past the free minute hands it that route and no Bazaar extension: a route free to a stranger cannot be listed"
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "_finding": "A partner key is checked whole and held to its minute: a revoked key, or a real id with a wrong secret, is refused; a key over its rate is refused (apps/partner-keys.mjs).",
+  "target": "apps/partner-keys.mjs",
+  "runner": [
+    "node",
+    "apps/signals-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a revoked key is taken",
+      "find": "    if (rec.revoked_at) return { ok: false",
+      "replace": "    if (false) return { ok: false",
+      "expect": "FAIL a revoked key: 401 with the reason"
+    },
+    {
+      "name": "the secret is not compared",
+      "find": "if (!rec || a.length !== b.length || !crypto.timingSafeEqual(a, b))",
+      "replace": "if (!rec)",
+      "expect": "FAIL a key with a real id and a wrong secret is a 401 too"
+    },
+    {
+      "name": "a key has no minute",
+      "find": "    if (b.n + units > key.units_per_minute) return false\n",
+      "replace": "",
+      "expect": "FAIL a key is held to its own minute (30 units here), with the reason"
+    },
+    {
+      "name": "a revoked key reads as active to the webhooks",
+      "find": "    if (rec.revoked_at) return 'revoked'\n",
+      "replace": "",
+      "expect": "FAIL a revoked key's webhooks stop"
+    }
+  ]
+}

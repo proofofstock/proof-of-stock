@@ -1,0 +1,34 @@
+{
+  "_finding": "A listed /verify answer was cached publicly for 5 minutes, so a shared cache could keep saying \"listed\" for 5 minutes after the issuer took a token off its list, on top of the list's own read interval (outside audit, 06.12). Listed and not listed are cached for a minute; a stale list is not cached.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a listed answer is cached for 5 minutes",
+      "find": "'cache-control': lp?.stale ? 'no-store' : 'public, max-age=60' })",
+      "replace": "'cache-control': lp?.stale ? 'no-store' : r.body.listed ? 'public, max-age=300' : 'public, max-age=60' })",
+      "expect": "FAIL verify: a listed answer is cached for a minute at most"
+    },
+    {
+      "name": "a not-listed answer is cached for 5 minutes",
+      "find": "'cache-control': lp?.stale ? 'no-store' : 'public, max-age=60' })",
+      "replace": "'cache-control': lp?.stale ? 'no-store' : r.body.listed === false ? 'public, max-age=300' : 'public, max-age=60' })",
+      "expect": "FAIL verify: a not-listed answer is cached for a minute too"
+    },
+    {
+      "name": "a not-listed answer is never cached",
+      "find": "'cache-control': lp?.stale ? 'no-store' : 'public, max-age=60' })",
+      "replace": "'cache-control': lp?.stale ? 'no-store' : r.body.listed === false ? 'no-store' : 'public, max-age=60' })",
+      "expect": "FAIL verify: a not-listed answer is cached for a minute too"
+    },
+    {
+      "name": "an answer on a stale list is cached",
+      "find": "'cache-control': lp?.stale ? 'no-store' : 'public, max-age=60' })",
+      "replace": "'cache-control': 'public, max-age=60' })",
+      "expect": "FAIL after a failed read the proof keeps the last good digest and says stale, uncached"
+    }
+  ]
+}

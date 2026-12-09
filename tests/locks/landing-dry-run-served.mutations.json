@@ -1,0 +1,40 @@
+{
+  "_finding": "08.12: the server asks for the landing's live example through the same simulator as every caller, under its own client key, and only where the running service turned it on.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/landing-dry-run.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "on by default: every test and script that builds a server calls out",
+      "find": "let exampleOn = exampleOpts.enabled === true",
+      "replace": "let exampleOn = exampleOpts.enabled !== false",
+      "expect": "FAIL the server asks through the same simulator as every caller"
+    },
+    {
+      "name": "the ask shares an anonymous caller's key",
+      "find": "return simulator.run(p.input, { client: EXAMPLE_CLIENT })",
+      "replace": "return simulator.run(p.input, { client: 'anonymous' })",
+      "expect": "FAIL the server asks through the same simulator as every caller"
+    },
+    {
+      "name": "the host can no longer turn it off",
+      "find": "app.example(process.env.STP_LANDING_EXAMPLE !== '0')",
+      "replace": "app.example(true)",
+      "expect": "FAIL the running service turns it on, and one setting on the host turns it off"
+    },
+    {
+      "name": "llms.txt opens with the old words",
+      "find": "`> ${SITE_HEADLINE} ${SITE_TAGLINE} Tokenized stocks",
+      "replace": "`> Tokenized stocks",
+      "expect": "FAIL the same words open the page description"
+    },
+    {
+      "name": "the picture page starts an ask",
+      "find": "liveHtml: liveExample.held() })",
+      "replace": "liveHtml: liveExample.html() })",
+      "expect": "FAIL the server gives it the answer held for the landing"
+    }
+  ]
+}

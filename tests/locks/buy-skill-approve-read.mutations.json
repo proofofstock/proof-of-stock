@@ -1,0 +1,136 @@
+{
+  "_finding": "The buy skill's server reads what it hands to the wallet (outside review, 06.12): the approve's spender must be the router and its amount exactly the buy, read from its calldata; the swap and the approve must move no ETH and name Base. One swap at a time: the page asks the server before the wallet (swap_start, whose id the page sends back, so a decline or an outcome closes only the ask it names), the swap stays open until its own outcome is known on chain (a swap not seen in time, or a wallet error after the ask, keeps it open), a check that ran meanwhile is dropped, and a quiet page does not close the server while a swap is open. The agent is told the outcome the page is told. A report about a swap whose outcome is known opens nothing.",
+  "target": "packages/buy-skill/buy-stock-token/scripts/buy.mjs",
+  "runner": [
+    "node",
+    "packages/buy-skill/buy-stock-token/scripts/buy.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the approve's spender is not read",
+      "find": "ap != null && ap.spender === KYBER_ROUTER && ap.amount === amountIn",
+      "replace": "ap != null && ap.amount === amountIn",
+      "expect": "FAIL an approve to another spender"
+    },
+    {
+      "name": "the approve's amount is not read",
+      "find": "ap != null && ap.spender === KYBER_ROUTER && ap.amount === amountIn",
+      "replace": "ap != null && ap.spender === KYBER_ROUTER",
+      "expect": "FAIL an unlimited approve"
+    },
+    {
+      "name": "an approve with more calldata is read anyway",
+      "find": "  if (!/^0x095ea7b3[0-9a-f]{128}$/.test(hex)) return null\n",
+      "replace": "  if (!/^0x095ea7b3[0-9a-f]{128}/.test(hex)) return null\n",
+      "expect": "FAIL another function, a word too many or too few"
+    },
+    {
+      "name": "a transaction that sends ETH passes",
+      "find": "const onBaseNoValue = (t) => t != null && (String(t.value) === '0' || String(t.value).toLowerCase() === '0x0') && Number(t.chainId) === BASE_CHAIN_ID\n",
+      "replace": "const onBaseNoValue = (t) => t != null && Number(t.chainId) === BASE_CHAIN_ID\n",
+      "expect": "FAIL a swap that sends ETH"
+    },
+    {
+      "name": "a transaction on another chain passes",
+      "find": "const onBaseNoValue = (t) => t != null && (String(t.value) === '0' || String(t.value).toLowerCase() === '0x0') && Number(t.chainId) === BASE_CHAIN_ID\n",
+      "replace": "const onBaseNoValue = (t) => t != null && (String(t.value) === '0' || String(t.value).toLowerCase() === '0x0')\n",
+      "expect": "FAIL a swap on another chain"
+    },
+    {
+      "name": "only the swap is checked for value and chain",
+      "find": "onBaseNoValue(built.tx) && onBaseNoValue(built.approve)",
+      "replace": "onBaseNoValue(built.tx)",
+      "expect": "FAIL an approve that sends ETH"
+    },
+    {
+      "name": "a new check is made while a sent swap is open",
+      "find": "      if (busy) return [409, { error: 'busy' }]\n      if (open) return [409, { error: 'swap_pending', hash: open }]\n",
+      "replace": "      if (busy) return [409, { error: 'busy' }]\n",
+      "expect": "FAIL declined in the wallet before anything was sent"
+    },
+    {
+      "name": "a swap not seen yet closes the open swap",
+      "find": "    if (kind === 'swap_sent' || kind === 'swap_unknown') { if (hash) { if (!done.has(hash) && open !== hash) opened(hash) } else if (!open || open === 'asking') opened('no_hash') }\n",
+      "replace": "    if (kind === 'swap_sent') { if (hash) opened(hash) } else if (kind === 'swap_unknown') open = null\n",
+      "expect": "FAIL a swap not seen yet stays open"
+    },
+    {
+      "name": "any revert closes the open swap",
+      "find": "      if (open === hash || (open === 'asking' && id != null && id === askId)) { open = null; last = null }\n",
+      "replace": "      { open = null; last = null }\n",
+      "expect": "FAIL ...another transaction reverting does not close it"
+    },
+    {
+      "name": "a decline closes a swap already sent",
+      "find": "    else if (kind === 'rejected') { if (open === 'asking' && id != null && id === askId) open = null }\n",
+      "replace": "    else if (kind === 'rejected') open = null\n",
+      "expect": "FAIL ...nor a decline, once the swap was sent"
+    },
+    {
+      "name": "a wallet error after the ask leaves nothing open",
+      "find": "    if (kind === 'swap_sent' || kind === 'swap_unknown') { if (hash) { if (!done.has(hash) && open !== hash) opened(hash) } else if (!open || open === 'asking') opened('no_hash') }\n",
+      "replace": "    if (kind === 'swap_sent' || kind === 'swap_unknown') { if (hash) { if (!done.has(hash) && open !== hash) opened(hash) } }\n",
+      "expect": "FAIL a wallet error after the ask"
+    },
+    {
+      "name": "a quiet page closes the server with a swap open",
+      "find": "  const holdIdle = () => Boolean(open) && now() - openAt < receiptWaitMs + watchMs + idleMs\n",
+      "replace": "  const holdIdle = () => false\n",
+      "expect": "FAIL a quiet page does not close the server while a swap is open"
+    },
+    {
+      "name": "a second swap may start while one is open",
+      "find": "    if (rest === 'swap_start') {\n      if (open) return [409, { error: 'swap_pending', hash: open }]\n",
+      "replace": "    if (rest === 'swap_start') {\n",
+      "expect": "FAIL ...a second start (another tab, a reload) is refused"
+    },
+    {
+      "name": "a check that ran while a swap started is handed out",
+      "find": "        if (open) { last = null; return [409, { error: 'swap_pending', hash: open }] }\n",
+      "replace": "",
+      "expect": "FAIL a check that finishes after a swap was sent is dropped"
+    },
+    {
+      "name": "the agent is told the flow's outcome, not the page's",
+      "find": "        out({ event: 'prepared', outcome, code: r.code,",
+      "replace": "        out({ event: 'prepared', outcome: r.outcome, code: r.code,",
+      "expect": "FAIL the agent is told what the page is told"
+    },
+    {
+      "name": "a decline with no id closes an ask",
+      "find": "    else if (kind === 'rejected') { if (open === 'asking' && id != null && id === askId) open = null }\n",
+      "replace": "    else if (kind === 'rejected') { if (open === 'asking') open = null }\n",
+      "expect": "FAIL an approve declined in another tab"
+    },
+    {
+      "name": "a late report reopens a concluded swap",
+      "find": "if (hash) { if (!done.has(hash) && open !== hash) opened(hash) }",
+      "replace": "if (hash) { if (open !== hash) opened(hash) }",
+      "expect": "FAIL a late report about a concluded swap"
+    },
+    {
+      "name": "an ask whose send report was lost cannot close",
+      "find": "      if (open === hash || (open === 'asking' && id != null && id === askId)) { open = null; last = null }\n",
+      "replace": "      if (open === hash) { open = null; last = null }\n",
+      "expect": "FAIL its outcome closes the ask whose send report was lost"
+    },
+    {
+      "name": "a start is fresh forever",
+      "find": " || now() - last.at > FRESH_MS) return [409, { error: 'not_prepared' }]",
+      "replace": ") return [409, { error: 'not_prepared' }]",
+      "expect": "FAIL a stale check cannot start"
+    },
+    {
+      "name": "a decline with its id closes a swap already sent",
+      "find": "    else if (kind === 'rejected') { if (open === 'asking' && id != null && id === askId) open = null }\n",
+      "replace": "    else if (kind === 'rejected') { if (id != null && id === askId) open = null }\n",
+      "expect": "FAIL a wallet error after the ask"
+    },
+    {
+      "name": "a concluded swap leaves its check to start again",
+      "find": "      if (open === hash || (open === 'asking' && id != null && id === askId)) { open = null; last = null }\n",
+      "replace": "      if (open === hash || (open === 'asking' && id != null && id === askId)) open = null\n",
+      "expect": "FAIL a concluded swap uses up its check"
+    }
+  ]
+}

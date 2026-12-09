@@ -1,0 +1,121 @@
+{
+  "_finding": "the watchdog on the other host (owner, 09.12): a site down two runs in a row, a heartbeat older than 35 minutes or none, at most once an hour while it lasts, RESOLVED once and only for what was told, the throttle recorded only once Telegram took the message, a failed delivery tried again and making the run exit 1, the token in no log line.",
+  "target": "scripts/watchdog/watchdog.mjs",
+  "runner": ["node", "scripts/watchdog/watchdog.test.mjs"],
+  "mutations": [
+    {
+      "name": "one failed run is site down",
+      "find": "  now_.site = up ? false : downRuns >= downInARow ? true : null",
+      "replace": "  now_.site = up ? false : true",
+      "expect": "FAIL one failed run is not \"site down\""
+    },
+    {
+      "name": "the down count is not reset by an answer",
+      "find": "  const downRuns = up ? 0 : (Number.isInteger(prev.downRuns) ? prev.downRuns : 0) + 1",
+      "replace": "  const downRuns = (Number.isInteger(prev.downRuns) ? prev.downRuns : 0) + (up ? 0 : 1)",
+      "expect": "FAIL one, up, one: still not two in a row"
+    },
+    {
+      "name": "a stale heartbeat is fresh",
+      "find": "  else if (Number.isFinite(obs.ageS)) now_.silent = obs.ageS > silentAfterS",
+      "replace": "  else if (Number.isFinite(obs.ageS)) now_.silent = false",
+      "expect": "FAIL older than 35 minutes"
+    },
+    {
+      "name": "no heartbeat at all is fresh",
+      "find": "  else if (obs.ageS === null) now_.silent = true",
+      "replace": "  else if (obs.ageS === null) now_.silent = false",
+      "expect": "FAIL the site answers with no heartbeat at all"
+    },
+    {
+      "name": "the heartbeat is judged while the site is down",
+      "find": "  if (!up) now_.silent = null\n  else if",
+      "replace": "  if (false) now_.silent = null\n  else if",
+      "expect": "FAIL ...even when the heartbeat route alone answered fresh"
+    },
+    {
+      "name": "no throttle",
+      "find": "      const due = !c || !Number.isFinite(c.sentAt) || now - c.sentAt >= repeatMs",
+      "replace": "      const due = true",
+      "expect": "FAIL 5 minutes later: quiet"
+    },
+    {
+      "name": "never repeated",
+      "find": "      const due = !c || !Number.isFinite(c.sentAt) || now - c.sentAt >= repeatMs",
+      "replace": "      const due = !c || !Number.isFinite(c.sentAt)",
+      "expect": "FAIL an hour after the last one: told again"
+    },
+    {
+      "name": "no RESOLVED",
+      "find": "      if (Number.isFinite(c.sentAt)) out.push({ key, kind: 'resolved', text: resolvedText(key, { host, since: c.since, now, obs }) })\n      else delete conds[key]",
+      "replace": "      delete conds[key]",
+      "expect": "FAIL fresh again: RESOLVED once"
+    },
+    {
+      "name": "RESOLVED for what was never told",
+      "find": "      if (Number.isFinite(c.sentAt)) out.push({ key, kind: 'resolved'",
+      "replace": "      if (true) out.push({ key, kind: 'resolved'",
+      "expect": "FAIL a condition never told clears without a RESOLVED"
+    },
+    {
+      "name": "recorded before delivery",
+      "find": "      conds[key] = { ...(c || {}), since }",
+      "replace": "      conds[key] = { ...(c || {}), since, sentAt: now }",
+      "expect": "FAIL an alert that was not delivered is sent again on the next run"
+    },
+    {
+      "name": "a RESOLVED drops the condition before delivery",
+      "find": "      if (Number.isFinite(c.sentAt)) out.push({ key, kind: 'resolved', text: resolvedText(key, { host, since: c.since, now, obs }) })\n",
+      "replace": "      if (Number.isFinite(c.sentAt)) { out.push({ key, kind: 'resolved', text: resolvedText(key, { host, since: c.since, now, obs }) }); delete conds[key] }\n",
+      "expect": "FAIL a RESOLVED that was not delivered is sent again"
+    },
+    {
+      "name": "a failed delivery is recorded",
+      "find": "    if (ok) { state = delivered(state, m, t); sent.push(m.key + ':' + m.kind) } else failed.push(m.key + ':' + m.kind)",
+      "replace": "    state = delivered(state, m, t); if (ok) sent.push(m.key + ':' + m.kind); else failed.push(m.key + ':' + m.kind)",
+      "expect": "FAIL run 3: the alert goes out now"
+    },
+    {
+      "name": "a failed delivery exits 0",
+      "find": "  return { ok: failed.length === 0 && kept, obs, sent, failed }",
+      "replace": "  return { ok: kept, obs, sent, failed }",
+      "expect": "FAIL run 2, Telegram down"
+    },
+    {
+      "name": "no retry on a network error",
+      "find": "    if (i < tries) await sleep(2000 * i)",
+      "replace": "    break",
+      "expect": "FAIL a network error is tried again"
+    },
+    {
+      "name": "ok: false taken as delivered",
+      "find": "      if (r.status === 200 && j && j.ok === true) return true",
+      "replace": "      if (r.status === 200) return true",
+      "expect": "FAIL a 200 that says ok: false is not delivered"
+    },
+    {
+      "name": "the token in the log",
+      "find": "    log(`[watchdog] telegram try ${i} of ${tries}: ${why}`)",
+      "replace": "    log(`[watchdog] telegram try ${i} of ${tries}: ${why} ${token}`)",
+      "expect": "FAIL the token is in no log line"
+    },
+    {
+      "name": "any JSON 200 is the heartbeat",
+      "find": "  const hbShape = beat.status === 200 && beat.body && typeof beat.body === 'object' && 'age_s' in beat.body",
+      "replace": "  const hbShape = beat.status === 200 && beat.body && typeof beat.body === 'object'",
+      "expect": "FAIL JSON that is not the heartbeat: down"
+    },
+    {
+      "name": "the page is not asked",
+      "find": "  const siteOk = page.status === 200",
+      "replace": "  const siteOk = true",
+      "expect": "FAIL the page 502"
+    },
+    {
+      "name": "no timeout",
+      "find": "redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) })",
+      "replace": "redirect: 'manual' })",
+      "expect": "FAIL asks exactly the page and the heartbeat, with a timeout"
+    }
+  ]
+}

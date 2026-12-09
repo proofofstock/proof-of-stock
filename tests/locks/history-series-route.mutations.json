@@ -1,0 +1,35 @@
+{
+  "_finding": "Stage 4, 01.12: the paid series route. Every refusal comes before a payment is taken, a live pass whose series credits are spent is offered a new pass instead of being served, and the answer is never cached where an unpaid client could read it.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/history-series.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a spent pass is still served",
+      "find": "if (x402.passActive(key) && !(spent && spent())) return false",
+      "replace": "if (x402.passActive(key)) return false",
+      "expect": "FAIL a live pass whose credits are spent is offered a new pass, not served"
+    },
+    {
+      "name": "the data check runs after the payment",
+      "find": "    if (pre.status) return send(res, pre.status, { error: pre.error }, undefined, { ...cors, ...(pre.status === 503 ? { 'retry-after': '300' } : {}) })\n",
+      "replace": "",
+      "expect": "FAIL a bad range, an unknown token, a chain with no summary: refused before any payment"
+    },
+    {
+      "name": "the paid answer may be cached",
+      "find": "const noStore = { ...cors, 'cache-control': 'private, no-store' }",
+      "replace": "const noStore = { ...cors, 'cache-control': 'public, max-age=300' }",
+      "expect": "FAIL paid: 200, never cached by anyone"
+    }
+  ,
+    {
+      "name": "a module that cannot name a pass's end sells the series",
+      "find": "if (!x402.enabled || typeof x402.passUntil !== 'function') return send(",
+      "replace": "if (!x402.enabled) return send(",
+      "expect": "FAIL a payment module without passUntil does not sell the series"
+    }
+  ]
+}

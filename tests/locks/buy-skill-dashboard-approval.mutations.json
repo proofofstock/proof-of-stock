@@ -1,0 +1,64 @@
+{
+  "_finding": "The dashboard's rules and approvals (owner, 08.12): rules are checked before policy.json is written; a policy.json that cannot be read stops every buy; a signature is kept only if the request's own wallet made it over that request's text; a buy is handed the rules, the record and the approvals.",
+  "target": "packages/buy-skill/buy-stock-token/scripts/dashboard.mjs",
+  "runner": [
+    "node",
+    "packages/buy-skill/buy-stock-token/scripts/dashboard.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "any signature is kept",
+      "find": "      if (ok !== 'ok') return [422, { error: ok }]",
+      "replace": "",
+      "expect": "FAIL a signature by any other key (the agent's here) is refused and not kept"
+    },
+    {
+      "name": "the signature is checked against the wallet that sent it",
+      "find": "      if (a.request.account !== String(body.account || '').toLowerCase()) return [409, { error: 'other_wallet' }]",
+      "replace": "",
+      "expect": "FAIL ...and one sent for another wallet than the request's"
+    },
+    {
+      "name": "an unreadable policy is no policy",
+      "find": "      if (pol.error) return [422, { error: 'bad_policy' }]",
+      "replace": "",
+      "expect": "FAIL a policy.json that cannot be read stops every buy, never \"no rules\""
+    },
+    {
+      "name": "the buy is not handed the rules",
+      "find": "policy: pol.policy, sent: sentStore(stateDir, agent), approvals, approval,",
+      "replace": "",
+      "expect": "FAIL a buy is handed the rules, the agent's record of its swaps, and its approvals"
+    },
+    {
+      "name": "the page sees every wallet's approvals",
+      "find": "approvals.pending().filter((a) => a.account === wallet)",
+      "replace": "approvals.pending()",
+      "expect": "FAIL the page sees what waits for the connected wallet, and only for it"
+    },
+    {
+      "name": "an approval id is not checked",
+      "find": "      if (approval != null && !APPROVAL_ID_RE.test(approval)) return [400, { error: 'bad_approval' }]",
+      "replace": "",
+      "expect": "FAIL a made-up approval id is refused before any buy"
+    },
+    {
+      "name": "the page writes its rules beside the grants",
+      "find": "        savePolicy(policyDir, body.policy)",
+      "replace": "        savePolicy(dir, body.policy)",
+      "expect": "FAIL rules saved to policy.json in the user's own folder (policyDir), not beside the grants"
+    },
+    {
+      "name": "a policy.json beside the grants is not read",
+      "find": "loadPolicy([policyDir, dir])",
+      "replace": "loadPolicy([policyDir])",
+      "expect": "FAIL a policy.json beside the grants is read with the page's, the stricter of each holding"
+    },
+    {
+      "name": "the dashboard counts the day in another folder than its rules",
+      "find": "      if (pol.policy && path.resolve(stateDir) !== path.resolve(policyDir)) return [409, { error: 'policy_state_dir' }]",
+      "replace": "",
+      "expect": "FAIL a policy in force and the state kept elsewhere: no buy (policy_state_dir)"
+    }
+  ]
+}

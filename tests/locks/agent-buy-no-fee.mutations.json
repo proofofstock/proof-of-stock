@@ -1,0 +1,46 @@
+{
+  "_finding": "The agent buy example never hands over a swap that pays a fee (09.12): KyberSwap builds whatever fee the route summary names, so a route naming one is never sent to be built, and a built swap whose fee lists are not empty, or cannot be read, is refused.",
+  "target": "packages/proofofstock-guard/examples/agent-buy.mjs",
+  "runner": [
+    "node",
+    "packages/proofofstock-guard/examples/agent-buy.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a route naming a fee is built",
+      "find": "if (routeNamesFee(rs)) return stop(",
+      "replace": "if (false) return stop(",
+      "expect": "FAIL a route that names a fee is refused before any build"
+    },
+    {
+      "name": "a fee amount is read as no fee",
+      "find": "return !(a === '' || /^0+(,0+)*$/.test(a))",
+      "replace": "return false",
+      "expect": "FAIL a route that names a fee is refused before any build"
+    },
+    {
+      "name": "a built swap with fee lists is handed over",
+      "find": "if (!fees || fees.receivers || fees.amounts) return",
+      "replace": "if (!fees) return",
+      "expect": "FAIL a built swap with a fee receiver and amount is refused, nothing handed over"
+    },
+    {
+      "name": "only the fee receivers are held",
+      "find": "if (!fees || fees.receivers || fees.amounts) return",
+      "replace": "if (!fees || fees.receivers) return",
+      "expect": "FAIL a built swap with a fee amount alone is refused, nothing handed over"
+    },
+    {
+      "name": "only the fee amounts are held",
+      "find": "if (!fees || fees.receivers || fees.amounts) return",
+      "replace": "if (!fees || fees.amounts) return",
+      "expect": "FAIL a built swap with a fee receiver alone is refused, nothing handed over"
+    },
+    {
+      "name": "unreadable fee lists are handed over",
+      "find": "if (!fees || fees.receivers || fees.amounts) return",
+      "replace": "if (fees && (fees.receivers || fees.amounts)) return",
+      "expect": "FAIL a built swap whose fee lists cannot be read is refused"
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "_finding": "Outside audit, 08.12: ship.sh streamed git archive into tar on the host, and deploy.sh copied the incoming directory, so nothing proved the release was the tree built from the sha. The archive is now hashed where the repository is and checked on the host before it is unpacked.",
+  "target": "scripts/ship.sh",
+  "runner": [
+    "node",
+    "scripts/deploy.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the host unpacks the archive without checking its hash",
+      "find": "| sha256sum -c --status - || { echo 'REFUSED: the archive on the host does not hash to the one sent'; exit 3; }",
+      "replace": "| cat >/dev/null",
+      "expect": "FAIL on the host the hash is checked before a byte is unpacked"
+    },
+    {
+      "name": "deploy.sh runs from the incoming directory again",
+      "find": "sh \\$D/deploy.sh $FULL $IN $RUNNING $HASH </dev/null\"",
+      "replace": "sh $IN/scripts/deploy.sh $FULL $IN $RUNNING $HASH </dev/null\"",
+      "expect": "FAIL deploy.sh is sent from this repository into a private directory and run from there, never from incoming"
+    },
+    {
+      "name": "the uploaded archive is left behind after a deploy",
+      "find": "\nssh \"$HOST\" \"rm -rf $IN $IN.tar\"\n",
+      "replace": "\n",
+      "expect": "FAIL ...its stdin is not the rest of anything, and the archive and tree are removed after a deploy that went through"
+    },
+    {
+      "name": "a commit without deploy.sh ships an empty script",
+      "find": "git cat-file -e \"$FULL:scripts/deploy.sh\" 2>/dev/null || { echo \"REFUSED: $SHORT has no scripts/deploy.sh\"; exit 2; }\n",
+      "replace": "",
+      "expect": "FAIL a commit without deploy.sh is refused before the upload"
+    },
+    {
+      "name": "an empty deploy.sh runs on the host",
+      "find": "[ -s \\$D/deploy.sh ] || { echo 'REFUSED: no deploy.sh arrived from the shipping checkout'; exit 3; }; ",
+      "replace": "",
+      "expect": "FAIL a commit without deploy.sh is refused before the upload"
+    }
+  ]
+}

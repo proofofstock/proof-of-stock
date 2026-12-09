@@ -1,0 +1,22 @@
+{
+  "_finding": "Every step of the hourly stp-impostors run has its own budget, summing to less than TimeoutStartSec (09.12): a slow list never lets systemd kill the step after it.",
+  "target": "deployment/systemd/stp-impostors.service",
+  "runner": [
+    "node",
+    "scripts/stocks/impostor-list.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the unit timeout is below the steps' budgets",
+      "find": "TimeoutStartSec=55min",
+      "replace": "TimeoutStartSec=40min",
+      "expect": "FAIL ...the budgets, with their kill grace, sum to less than TimeoutStartSec"
+    },
+    {
+      "name": "the Robinhood list runs without its own budget",
+      "find": "|| rc=1; /usr/bin/timeout --kill-after=30s 23m /usr/bin/node --max-old-space-size=2048 scripts/stocks/impostor-list.mjs --chain=robinhood",
+      "replace": "|| rc=1; /usr/bin/node --max-old-space-size=2048 scripts/stocks/impostor-list.mjs --chain=robinhood",
+      "expect": "FAIL four steps (a list of each chain, then its buyers)"
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "_finding": "stp-health writes its heartbeat as the last thing of every pass, where stp-web reads it (owner, 09.12): a pass that hangs or dies before the end leaves it old, which is what the watchdog on the other host sees.",
+  "target": "scripts/stocks/health-check.mjs",
+  "runner": ["node", "apps/health-heartbeat.test.mjs"],
+  "mutations": [
+    {
+      "name": "no heartbeat written",
+      "find": "  if (!writeHeartbeat(heartbeatFile(), Date.now())) console.log(",
+      "replace": "  if (!true) console.log(",
+      "expect": "FAIL the last thing a pass does"
+    },
+    {
+      "name": "a half-written file can be read",
+      "find": "    fs.writeFileSync(file + '.tmp', JSON.stringify({ at: new Date(now).toISOString() }), { mode: 0o644 })\n    fs.renameSync(file + '.tmp', file)",
+      "replace": "    fs.writeFileSync(file + '.tmp', JSON.stringify({ at: new Date(now).toISOString() }), { mode: 0o644 })",
+      "expect": "FAIL stp-health writes it, its directory too"
+    }
+  ]
+}

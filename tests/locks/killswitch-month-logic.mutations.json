@@ -1,0 +1,16 @@
+{
+  "_finding": "A chain's issuer addresses are stamped together, so addresses that joined at different times do not each cost a KV write (outside review, 30.11): the free plan's 1,000 writes a day must not run out, or the switch could neither count nor trip.",
+  "target": "deployment/cloudflare/killswitch/logic.mjs",
+  "runner": [
+    "node",
+    "deployment/cloudflare/killswitch/killswitch.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "each address keeps its own refresh phase",
+      "find": "if (iss && iss.state === 'ok' && Array.isArray(iss.addresses) && iss.addresses.some((a) => !(a in seen[c]) || now - seen[c][a] >= SEEN_REFRESH_MS)) for (const a of iss.addresses) seen[c][a] = now",
+      "replace": "if (iss && iss.state === 'ok') for (const a of iss.addresses) if (!(a in seen[c]) || now - seen[c][a] >= SEEN_REFRESH_MS) seen[c][a] = now",
+      "expect": "FAIL twelve addresses seen at twelve different times"
+    }
+  ]
+}

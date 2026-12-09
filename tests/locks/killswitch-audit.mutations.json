@@ -1,0 +1,37 @@
+{
+  "_finding": "Security audit, 08.12 (A4, A5): the kill switch read only Coinbase's and Robinhood's lists, so 'listed by Ondo' for a foreign address never tripped it, and it read no look-alike output, so our denylist naming the issuer's own contract never tripped it.",
+  "target": "deployment/cloudflare/killswitch/logic.mjs",
+  "runner": ["node", "deployment/cloudflare/killswitch/killswitch-audit.test.mjs"],
+  "mutations": [
+    {
+      "name": "the Ondo list is not read",
+      "find": "    'robinhood:ondo': Object.freeze({",
+      "replace": "    'robinhood:ondo_off': Object.freeze({",
+      "expect": "FAIL our server calling a foreign address listed by Ondo trips the switch"
+    },
+    {
+      "name": "another issuer's list_proof is taken for this one's",
+      "find": "    if (g.body.issuer != null && g.body.issuer !== cfg.issuer) {",
+      "replace": "    if (false) {",
+      "expect": "FAIL an Ondo probe answered with another issuer's list is skipped, never compared with Ondo's list"
+    },
+    {
+      "name": "a look-alike on an issuer's list is no problem",
+      "find": "        if (now - lookSeen[c][a] >= GRACE_MS) mine.push(",
+      "replace": "        if (false) mine.push(",
+      "expect": "FAIL ...past the grace, run after run, it trips the switch"
+    },
+    {
+      "name": "a new listing on our denylist trips at once",
+      "find": "        if (now - lookSeen[c][a] >= GRACE_MS) mine.push(",
+      "replace": "        if (true) mine.push(",
+      "expect": "FAIL the issuer's own contract on our denylist: no problem within the grace (we drop a new listing within minutes)"
+    },
+    {
+      "name": "the denylist is not read",
+      "find": "  const g = await get(fetchImpl, `${site}/denylist.json`, timeoutMs, 'json', 'manual')",
+      "replace": "  const g = { ok: false, status: 'off' }",
+      "expect": "FAIL ...past the grace, run after run, it trips the switch"
+    }
+  ]
+}

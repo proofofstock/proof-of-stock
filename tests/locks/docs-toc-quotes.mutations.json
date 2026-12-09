@@ -1,0 +1,19 @@
+{
+  "_finding": "07.12: a heading with quotes showed as &quot; in the docs' On this page list: the heading's HTML was escaped a second time.",
+  "target": "apps/stocks-docs.mjs",
+  "runner": ["node", "apps/themes-docs.test.mjs"],
+  "mutations": [
+    {
+      "name": "the contents list escapes the heading's entities a second time",
+      "find": ".replace(/&(quot|#39|lt|gt|amp);/g,",
+      "replace": ".replace(/&(nothing);/g,",
+      "expect": "FAIL a heading with quotes shows them once escaped"
+    },
+    {
+      "name": "a tag in a heading reaches the contents list",
+      "find": "text: html.replace(/<[^>]+>/g, '')",
+      "replace": "text: html.replace(/<nothing>/g, '')",
+      "expect": "FAIL ...and the code tag of a heading is dropped from the list"
+    }
+  ]
+}

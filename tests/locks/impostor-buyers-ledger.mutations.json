@@ -1,0 +1,58 @@
+{
+  "_finding": "Owner, 09.12: the buyers' addresses are kept, privately. One ledger line per purchase, beside the collector's state only, written before the window is committed; no program but the collector names it, and the site cannot see its directory.",
+  "target": "scripts/stocks/impostor-buyers.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/impostor-buyers.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "no ledger written",
+      "find": "  if (!rows.length) return size\n",
+      "replace": "  return size\n",
+      "expect": "FAIL a line per purchase read"
+    },
+    {
+      "name": "the ledger without the buyer",
+      "find": "tx, buyer: b.buyer, sender: b.sender,",
+      "replace": "tx, buyer: null, sender: b.sender,",
+      "expect": "FAIL ...each with the chain, the look-alike, the block, its time, the transaction, the buyer and what was paid"
+    },
+    {
+      "name": "the window committed without its ledger lines",
+      "find": "      const ledgerSize = appendLedger(dir, found.filter((x) => !x.ambiguous).map(",
+      "replace": "      const ledgerSize = ((..._) => state.ledger_bytes)(found.filter((x) => !x.ambiguous).map(",
+      "expect": "FAIL a line per purchase read"
+    },
+    {
+      "name": "every row of a window written twice",
+      "find": "      const ledgerSize = appendLedger(dir, found.filter((x) => !x.ambiguous).map(",
+      "replace": "      const ledgerSize = appendLedger(dir, [...found, ...found].filter((x) => !x.ambiguous).map(",
+      "expect": "FAIL a line per purchase read"
+    },
+    {
+      "name": "a retry writes the rows of its window again",
+      "find": "  const out = rows.filter((r) => !have.has(ledgerKey(r)))",
+      "replace": "  const out = rows",
+      "expect": "FAIL a window read again after a crash: no line written twice"
+    },
+    {
+      "name": "the committed size not kept with the window",
+      "find": "      state.ledger_bytes = ledgerSize\n",
+      "replace": "",
+      "expect": "FAIL the ledger's size in the journal line and the published file, a number only"
+    },
+    {
+      "name": "the ledger cut to a size",
+      "find": "  if (!rows.length) return size\n",
+      "replace": "  if (!rows.length) return size\n  if (size > LEDGER_ALERT_BYTES) fs.truncateSync(f, 0)\n",
+      "expect": "FAIL LEDGER_ALERT_BYTES is a size, never a cap"
+    },
+    {
+      "name": "unasked senders counted before the window is committed",
+      "find": "          for (const m of inBlock.slice(fit)) unchecked.set(m.token, (unchecked.get(m.token) || 0) + 1)",
+      "replace": "          for (const m of inBlock.slice(fit)) { const t = state.tokens[m.token]; t.senders_unchecked = (t.senders_unchecked || 0) + 1 }",
+      "expect": "FAIL a window that failed after its senders were sorted counts none of them"
+    }
+  ]
+}

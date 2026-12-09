@@ -1,0 +1,82 @@
+{
+  "_finding": "@proofofstock/guard 0.5.0's spending policy (owner, 08.12): a policy with a key it does not know is refused; a buy outside it is refused before the registry is asked, by name; the stock the registry names is held to the allow and deny lists too; above the threshold only the integrator's approve function, answering true, lets a buy through; two policies merge only to the stricter.",
+  "target": "packages/proofofstock-guard/index.mjs",
+  "runner": [
+    "node",
+    "packages/proofofstock-guard/index.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "an unknown key is ignored",
+      "find": "  for (const k of Object.keys(p)) if (!POLICY_KEYS.has(k)) throw new Error('policy_unknown_key')",
+      "replace": "",
+      "expect": "FAIL a policy with a key it does not know is refused, never ignored"
+    },
+    {
+      "name": "the per-buy limit is not held",
+      "find": "  if (usd > policy.maxPerBuyUsd) return { ok: false, rule: 'max_per_buy'",
+      "replace": "  if (false) return { ok: false, rule: 'max_per_buy'",
+      "expect": "FAIL beforeBuy refuses a buy over the policy with decision \"policy\" and the rule named"
+    },
+    {
+      "name": "the day forgets recordBuy",
+      "find": "    const mine = recorded.filter((r) => r.at > since).reduce((t, r) => t + r.usd, 0)",
+      "replace": "    const mine = 0",
+      "expect": "FAIL recordBuy counts toward the rolling day"
+    },
+    {
+      "name": "a spent amount that is not a number is nothing spent",
+      "find": "  if (!(typeof spentUsd === 'number' && Number.isFinite(spentUsd) && spentUsd >= 0)) return { ok: false, rule: 'max_per_day'",
+      "replace": "  if (false) return { ok: false, rule: 'max_per_day'",
+      "expect": "FAIL ...a spent amount that is not a number is never \"nothing spent\""
+    },
+    {
+      "name": "the verified symbol is not held to the allow list",
+      "find": "    if (!c.ok && (c.rule === 'ticker_denied' || c.rule === 'ticker_not_allowed')) return refusedBy(c.rule, c.why, d.verify)",
+      "replace": "",
+      "expect": "FAIL ...a listed stock not on the allow list is refused once the registry names it"
+    },
+    {
+      "name": "an approve answer that is truthy is a yes",
+      "find": "yes = (await approve({ chain, tokenAddress: String(tokenAddress).toLowerCase(), symbol: sym, usd, spentLast24hUsd: spent })) === true",
+      "replace": "yes = Boolean(await approve({ chain, tokenAddress: String(tokenAddress).toLowerCase(), symbol: sym, usd, spentLast24hUsd: spent }))",
+      "expect": "FAIL ...an approve function that throws or answers anything but true is a no"
+    },
+    {
+      "name": "no approve function means approved",
+      "find": "      if (!yes) return refusedBy('needs_approval'",
+      "replace": "      if (!yes && approve) return refusedBy('needs_approval'",
+      "expect": "FAIL above approveAboveUsd with no approve function: refused, needs_approval"
+    },
+    {
+      "name": "merging takes the looser limit",
+      "find": "  const out = { maxPerBuyUsd: Math.min(a.maxPerBuyUsd, b.maxPerBuyUsd), maxPerDayUsd: Math.min(a.maxPerDayUsd, b.maxPerDayUsd) }",
+      "replace": "  const out = { maxPerBuyUsd: Math.max(a.maxPerBuyUsd, b.maxPerBuyUsd), maxPerDayUsd: Math.min(a.maxPerDayUsd, b.maxPerDayUsd) }",
+      "expect": "FAIL two policies merge to the stricter"
+    },
+    {
+      "name": "a batch's day is held per token",
+      "find": "        running += t.usd\n",
+      "replace": "\n",
+      "expect": "FAIL beforeBuyMany holds the day to the whole list, in order"
+    },
+    {
+      "name": "the registry is asked before the policy",
+      "find": "    if (policy) { const p = policyGate({ symbol: claimedSymbol || null, usd, spent }); if (p) return p }\n",
+      "replace": "",
+      "expect": "FAIL ...without asking the registry for it"
+    },
+    {
+      "name": "the stock lists before the dollars (overnight audit, 09.12)",
+      "find": "  if (usd > policy.maxPerBuyUsd) return { ok: false, rule: 'max_per_buy'",
+      "replace": "  if (t == null && policy.allowTickers) return { ok: false, rule: 'ticker_not_allowed', why: 'no stock named' }\n  if (usd > policy.maxPerBuyUsd) return { ok: false, rule: 'max_per_buy'",
+      "expect": "FAIL an allow list and no claimed stock: a buy over the per-buy limit is still refused (max_per_buy)"
+    },
+    {
+      "name": "failOpen skips the policy when the registry is down (rebase, 09.12)",
+      "find": "    if (v.status !== 'ok') return afterDecide(await withChain(couldNot(tokenAddress, chain, v), { chain, tokenAddress }), { chain, tokenAddress, usd, spent })",
+      "replace": "    if (v.status !== 'ok') return withChain(couldNot(tokenAddress, chain, v), { chain, tokenAddress })",
+      "expect": "FAIL failOpen with a registry down: a buy above the approval threshold still needs the human"
+    }
+  ]
+}

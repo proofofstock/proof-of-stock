@@ -1,0 +1,19 @@
+{
+  "_finding": "Site speed, 08.12: the hero shield's idle sway wrote its properties every frame, and each write restyled and repainted its filtered shadow.",
+  "target": "apps/stocks-web/app.js",
+  "runner": ["node", "apps/stocks-web.test.mjs"],
+  "mutations": [
+    {
+      "name": "the idle sway writes every frame again",
+      "find": "      if (!aim && !tilt && last && t - last < SWAY_MS) { if (onScreen && !win.document.hidden) raf = win.requestAnimationFrame(frame); return }\n",
+      "replace": "",
+      "expect": "FAIL ...the idle sway writes about fifteen times a second"
+    },
+    {
+      "name": "the pointer throttled too",
+      "find": "if (!aim && !tilt && last && t - last < SWAY_MS)",
+      "replace": "if (last && t - last < SWAY_MS)",
+      "expect": "FAIL ...the idle sway writes about fifteen times a second"
+    }
+  ]
+}

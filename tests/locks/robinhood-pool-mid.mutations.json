@@ -1,0 +1,106 @@
+{
+  "_finding": "Outside audit, 07.12: on Robinhood Chain no pool mid was read beside KyberSwap's quote, so check_before_buy's impact rule was always unknown there. apps/simulate/pool-mid.mjs now reads the mid of the route's one pool at the block KyberSwap's hop names, and paused() of the token. The pool and the block come from the aggregator: a v3-style pool is read only when a known factory names it for the pair at that block; a v4 pool only when its key holds to its id on the chain's PoolManager, its currencies are this pair's, and it has no hooks; the block never past our head, and one older than MAX_QUOTE_LAG_BLOCKS only when the pool's slot0 at our head is the same. paused() is true or false only for one word, 0 or 1. Each mutation lets one untrusted or unread value through.",
+  "target": "apps/simulate/pool-mid.mjs",
+  "runner": [
+    "node",
+    "apps/simulate/pool-mid.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "any pool is read, named by a factory or not",
+      "find": "return i < 0 ? null : { kind: 'v3', by: low(asks[i].f.address) }",
+      "replace": "return { kind: 'v3', by: 'any' }",
+      "expect": "FAIL no known factory names the pool for this pair: null"
+    },
+    {
+      "name": "a block past our head is read",
+      "find": "  if (block > top) return null\n",
+      "replace": "",
+      "expect": "FAIL a block past our head"
+    },
+    {
+      "name": "an old block of a pool that moved is read",
+      "find": "const old = block < top - MAX_QUOTE_LAG_BLOCKS",
+      "replace": "const old = false",
+      "expect": "FAIL one block older than that, the pool moved since"
+    },
+    {
+      "name": "an old block is not held to the head's price",
+      "find": "n0.success && word(n0.data) === sqrt && ",
+      "replace": "n0.success && ",
+      "expect": "FAIL one block older than that, the pool moved since"
+    },
+    {
+      "name": "the mid is read at our head, not the quote's block",
+      "find": "multicall(fetchImpl, url, plan.calls, block)",
+      "replace": "multicall(fetchImpl, url, plan.calls, top)",
+      "expect": "FAIL read at the quote's own block, never the head"
+    },
+    {
+      "name": "a slot0 that is no price is taken",
+      "find": "  if (sqrt == null || !(sqrt > SQRT_MIN && sqrt < SQRT_MAX)) return null\n",
+      "replace": "  if (sqrt == null) return null\n",
+      "expect": "FAIL slot0 outside the price range (zero): null"
+    },
+    {
+      "name": "the input is always token0",
+      "find": "zeroForOne: a < b, block_number",
+      "replace": "zeroForOne: true, block_number",
+      "expect": "FAIL the other way round: zeroForOne flips"
+    },
+    {
+      "name": "a v4 pool with hooks is read",
+      "find": "  if (low(px.hookAddress) !== ZERO_ADDRESS) return null\n",
+      "replace": "",
+      "expect": "FAIL a v4 pool with hooks: null"
+    },
+    {
+      "name": "a v4 key is not held to its id",
+      "find": "  if (!px || !poolEvidence(hop, chain)) return null\n",
+      "replace": "  if (!px) return null\n",
+      "expect": "FAIL a key that does not hash to the id: null"
+    },
+    {
+      "name": "a v4 pool of another pair is read",
+      "find": "  if (low(hop.tokenIn) !== a || low(hop.tokenOut) !== b || low(px.tokenIn) !== a || low(px.tokenOut) !== b) return null\n",
+      "replace": "",
+      "expect": "FAIL a v4 pool of another pair, its key holding: null"
+    },
+    {
+      "name": "a hop of another v4 pool gives the key",
+      "find": "!hop || low(hop.pool) !== p) return null",
+      "replace": "!hop) return null",
+      "expect": "FAIL a hop naming another pool than the one asked: null"
+    },
+    {
+      "name": "a path of two hops counts as one pool",
+      "find": "Array.isArray(p) && p.length === 1 && p[0]",
+      "replace": "Array.isArray(p) && p.length >= 1 && p[0]",
+      "expect": "FAIL onePoolOf: a path of two hops is no single pool"
+    },
+    {
+      "name": "hops naming two blocks give the first",
+      "find": "  return blocks.length === 1 && Number.isSafeInteger(blocks[0])",
+      "replace": "  return blocks.length >= 1 && Number.isSafeInteger(blocks[0])",
+      "expect": "FAIL hops naming two blocks: null"
+    },
+    {
+      "name": "any word but zero reads as paused",
+      "find": "v === 1n ? out(true, head.number, null) : out(null, head.number, 'unreadable')",
+      "replace": "out(true, head.number, null)",
+      "expect": "FAIL a word that is not 0 or 1: null, unreadable"
+    },
+    {
+      "name": "a longer answer is read by its first word",
+      "find": "  if (h.length !== 64) return out(null, head.number, 'unreadable')\n  const v = BigInt('0x' + h)\n",
+      "replace": "  if (h.length < 64) return out(null, head.number, 'unreadable')\n  const v = BigInt('0x' + h.slice(0, 64))\n",
+      "expect": "FAIL two words where one is due"
+    },
+    {
+      "name": "a v4 route's later hops may send another key",
+      "find": "  if (V4_ID.test(pools[0]) && !paths.every((p) => keyOf(p[0]) === keyOf(hop))) return null\n",
+      "replace": "",
+      "expect": "FAIL ...the second path sending another key (hooks) for the same id"
+    }
+  ]
+}

@@ -1,0 +1,629 @@
+// apps/stocks-analytics.mjs: our own visit counter (docs/legal.md "What we count"). No cookies, no third party, no
+// stored address. Three kinds of row, appended per UTC day to <dir>/hits-YYYY-MM-DD.jsonl:
+//   load  the server sent a page (/, a docs page, /history, /status), with the requester's class: browser, bot or tool
+//   view / hide   apps/stocks-web/beacon.js: a page was shown, or hidden after N visible seconds
+//   act   an action on the page, as a KIND from ACTIONS (which button, which kind of search and whether it found
+//         anything, which question opened, how far down the page): never the text typed, never a position on screen
+//   mcp   an MCP call: the JSON-RPC method and, for tools/call, the tool name, and the network it came from as its
+//         owner's number and name ("AS64500 EXAMPLE-CLOUD", apps/stocks-asn.mjs), never the address
+//   api   a data route answered a program (not a browser): the route, how many addresses, the app (below)
+//   embed a page on another site loaded one of our images (the badge): which image and the host of that page, once
+//         per host and day, never the page's path
+//
+// The product numbers on /stats (owner, 08.12: count apps, warnings, embeds and payers, not visits) read two fields
+// that mcp and api rows carry since then:
+//   app       which program called: the name an MCP client sent in `initialize` (held in memory for that pseudonym for
+//             the day, so its later calls carry it too), else the first word of its user agent ("python-requests",
+//             "node"). A label of a kind of program, the same for everyone who runs it and the same every day, so a
+//             week can count distinct apps; never an address. null for a browser or a known crawler.
+//             ⚠ A label is the same every day, so a label only one caller uses would tie that caller's daily
+//             pseudonyms together, which the daily salt exists to prevent (audit, 08.12). A label is written only when
+//             it is a known client (KNOWN_APPS) or already came from two pseudonyms that day; until then it is "other".
+//   verdicts  for an answer that decides about a token (verify, passport, check_before_buy, simulate): how many
+//             answers fell in each class of VERDICT_CLASSES. The class only, never the token or the answer.
+//
+// ⚠ A VISITOR IS A DAILY PSEUDONYM, NOT A PERSON ID. It is sha256(salt + address + user agent), where the salt is random
+//   and replaced at each UTC midnight. The same person is a new visitor the next day, and nobody, us included, can turn a
+//   pseudonym back into an address. That is the price of keeping no address.
+// ⚠ THE DAY'S SALT IS ON DISK FOR THAT DAY ONLY (owner, 09.12: a restart split one caller of the day into two, so every
+//   deploy inflated the day's counts). It is in <dir>/visitors/visitors.salt (SALT_FILE), 0600 in a 0700 folder, as
+//   "YYYY-MM-DD <64 hex>", written whole (temp file, then rename), so a restart the same day reads it back and the
+//   same address and user agent is the same visitor before and after. A salt of another day is never used: the first
+//   use of a new day, or the midnight timer, writes a new one over it, so yesterday's pseudonyms cannot be recomputed
+//   once the day is over. The salt is never logged or served, and the counter's folder is outside the backup
+//   (deployment/systemd/pos-backup.service, pinned by apps/stocks-agent-count.test.mjs). While the day lasts, whoever
+//   reads this file and the day's rows can test whether a given address and user agent called that day: keep it as
+//   secret as the files. A folder that cannot be written keeps the salt in memory only, as before, and says so once.
+//
+// ⚠ ONE EXCEPTION, IN MEMORY ONLY (owner, 08.12: "the panel is only for me"). For an MCP caller, the address is held in
+//   this process's memory for the current UTC day, so the owner's /stats can show it beside the caller's name
+//   (callersToday). It is never passed to write(), never logged, and is gone at UTC midnight and at every restart. The
+//   files keep only the network's owner (`net`), never the address.
+//
+// Off unless a directory is given (STP_ANALYTICS_DIR, set in deployment/systemd/stp-web.service), so a test run or the
+// deploy gate never writes into the real counter.
+// Writing is best-effort: a directory that cannot be written disables the counter and logs once; the site is unaffected.
+//
+// Some requesters leave no row at all (deployment/STATS.md "Not counting ourselves"): our own checks, the server itself,
+// and the addresses the host is configured to skip. That decision is taken before anything is computed or written, so
+// an ignored visit is in no number the dashboard shows.
+
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import crypto from 'node:crypto'
+
+export const BOT_UA = /bot|crawl|spider|slurp|preview|curl|wget|python|go-http|headless|httpx|axios|node-fetch|undici|scan|monitor|uptime|facebookexternalhit|whatsapp|telegram|discord|slack|embedly|okhttp|java\/|libwww|zgrab|masscan|nuclei|lighthouse|pingdom/i
+const PAGE = /^\/(|history|status|docs\/(?:[A-Za-z0-9_.-]+\/){0,3}[A-Za-z0-9_.-]{1,80})$/
+const ADDRESS = /^0x[0-9a-f]{40}$/
+const SYMBOL = /^[A-Za-z0-9.]{1,12}$/
+const HOST = /^[a-z0-9.-]{1,80}$/
+const MCP_METHODS = new Set(['initialize', 'ping', 'tools/list', 'tools/call', 'notifications/initialized'])
+const CLIENT = /^[A-Za-z][A-Za-z0-9 ._-]{0,39}$/
+// A network label as apps/stocks-asn.mjs makes it; anything else the lookup returns is not written.
+const NET = /^AS\d{1,10}( [\x20-\x7e]{1,48})?$/
+export const DAY_CAP_BYTES = 20 * 1024 * 1024 // one day's file stops growing here; a normal day is far below
+export const KEEP_DAYS = 180 // day files older than this are deleted when a new day starts
+// One visitor's page rows per day. A person reading the site stays far below; one client re-requesting / in a loop stops
+// here instead of filling the day's file by morning. Loads and beacons (view, hide) count separately; MCP rows are not
+// capped here (the app's rate limit bounds them).
+export const LOADS_PER_VISITOR_DAY = 200
+export const BEACONS_PER_VISITOR_DAY = 400
+// Visitors tracked for that cap in one day. Past it, a visitor not yet seen today gets no page rows: the memory stays
+// bounded and a client rotating its user agent cannot reopen the cap.
+export const VISITORS_MAX = 50000
+// MCP callers whose address is held in memory for the day (callersToday). Past it, a new caller of the day is held no
+// more, only counted: the memory stays bounded whatever a client rotating its address does.
+export const CALLERS_MAX = 2000
+// Where the day's salt is kept for that day (see the header): a folder of its own inside the counter's.
+export const SALT_DIR = 'visitors'
+export const SALT_FILE = 'visitors.salt'
+const CALLER_NAMES_MAX = 4
+
+/**
+ * The actions a beacon may report, and the values each may carry. A value outside its list drops the row: nothing the
+ * visitor typed can reach the file. Search is a kind and an outcome ("ticker:one"), not the query.
+ */
+export const ACTIONS = Object.freeze({
+  chip: /^(NVDA|TSLA|AAPL|MSTR|CRCL|now|impostors|help)$/, // the buttons under the headline (data-run)
+  command: /^(help|how|clear|now|matrix|impostors|exam|chain|pick|egg)$/, // typed into the terminal; egg: one of the hidden ones, never which
+  search: /^(ticker|name|isin):(none|one|many|error)$|^address:(listed|impostor|unlisted|error)$/,
+  tab: /^(base|robinhood|all)$/,
+  copy: /^(mcp-url|mcp-cc|mcp-gpt-url|mcp-json|address)$/,
+  faq: /^q[1-9]$/, // which question was opened, by its place
+  section: /^(checks|findings|why|agents|faq|foot)$/, // scrolled into view, once per page view
+  out: /^(gecko|explorer|github|registry|other)$/, // a link to another site
+  board: /^open$/, // a row of the wall of findings opened its passport
+})
+
+export const uaClass = (ua) => !ua ? 'tool' : BOT_UA.test(ua) ? 'bot' : /mozilla\//i.test(ua) ? 'browser' : 'tool'
+
+// ---- what we never count -------------------------------------------------------------------------------------------
+// The server's own traffic, with nothing to configure: loopback (nginx talks to the app over it, so a request that
+// reaches the app from loopback without X-Real-IP came from the host itself) and every address the host's own
+// interfaces hold. Anything else is configuration, never code: STP_ANALYTICS_IGNORE, read on the host from
+// /etc/pos/analytics.env (deployment/STATS.md). The owner's own address is personal data and this repository is
+// exported publicly, so it must not be in it.
+export const DEFAULT_IGNORE = Object.freeze(['127.0.0.0/8', '::1/128'])
+// Our own checks, which do not come from a fixed address: the CI canary (scripts/canary.mjs) names itself in every
+// request. The health check talks to 127.0.0.1, so loopback covers it.
+// Our own programs: the outside canary and the daily public exam (scripts/exam.mjs asks about some 340 tokens a day).
+// Counted, they would be most of the API use the site reports, all of it ours.
+// Since 08.12 (the 30-day agent count, apps/stocks-agent-count.mjs, which must never count us): every program of ours
+// that calls the site by name, the health check, the live invariants, the Telegram bot and the agent-test checker too.
+// The live probe of simulate_buy and check_before_buy (scripts/stocks/simulate-probe.mjs) is one of them.
+// Not the guard (proofofstock-guard/) or its examples: those run in other people's agents and count.
+export const IGNORE_UA = /proofofstock-(canary|exam|health|invariants|probe|tg-bot|agent-test-check|site|asn-db)\b/i
+// The clients we ship, named so the use they bring can be told apart: the npm guard and the Bankr skill.
+export const API_CLIENT = (ua) => /^proofofstock-guard\//i.test(ua) ? 'guard' : /^bankr-skill-proof-of-stock\//i.test(ua) ? 'bankr-skill' : null
+const API_ROUTES = new Set(['verify', 'find', 'passport', 'overview', 'impostors', 'matrix', 'history', 'list', 'badge', 'archive', 'check', 'simulate'])
+
+// ---- which app called, and what it was told (the product numbers, owner 08.12) ---------------------------------------
+// Crawlers and link previews: no app of anybody's. Narrower than BOT_UA on purpose: curl, python, node-fetch and axios
+// are how programs call an API, so they are apps here, while BOT_UA calls them bots for the page counts.
+export const CRAWLER_UA = /bot\b|bot\/|crawl|spider|slurp|preview|facebookexternalhit|whatsapp|telegram|discord|slack|embedly|zgrab|masscan|nuclei|lighthouse|pingdom|uptime|headless/i
+const APP_WORD = /^[a-z][a-z0-9._-]{0,39}$/
+/**
+ * The app behind a request, as a label: the MCP client's own name when it sent one, else the first word of its user
+ * agent (the product token before "/"), lowercased. null for a browser and a crawler: a person on the site and a crawler
+ * are not apps. A word that is not a plain one is "other", so nothing the caller wrote beyond a short word is kept.
+ */
+export function appLabel ({ name = null, ua = '' } = {}) {
+  const u = String(ua || '')
+  if (CRAWLER_UA.test(u)) return null
+  if (typeof name === 'string' && name.trim()) { const n = name.trim().toLowerCase(); return CLIENT.test(name.trim()) ? n : 'other' }
+  if (/mozilla\//i.test(u)) return null
+  const shipped = API_CLIENT(u)
+  if (shipped) return shipped
+  if (!u.trim()) return '(no user agent)'
+  const w = u.trim().split(/[\/\s;(]/)[0].toLowerCase()
+  return APP_WORD.test(w) ? w : 'other'
+}
+
+/**
+ * Clients many people run: their label ties nobody's days together, so it is written from the first call. Lowercased,
+ * as appLabel returns them.
+ */
+export const KNOWN_APPS = Object.freeze(new Set([
+  'claude-code', 'claude-ai', 'claude', 'cursor', 'cursor-vscode', 'visual studio code', 'vscode', 'windsurf', 'cline',
+  'continue', 'zed', 'lm-studio', 'lmstudio', 'chatgpt', 'openai-mcp', 'mcp-remote', 'mcp-inspector', 'goose', 'n8n',
+  'langchain', 'python-requests', 'python-httpx', 'httpx', 'aiohttp', 'python-urllib', 'node', 'node-fetch', 'undici',
+  'axios', 'curl', 'wget', 'go-http-client', 'okhttp', 'guard', 'bankr-skill', '(no user agent)', 'other',
+]))
+/** How many pseudonyms must send a label in one day before it is written as itself. */
+export const APP_SHARED_BY = 2
+
+/** The classes an answer about a token falls in. Every one but ok is a warning. */
+export const VERDICT_CLASSES = Object.freeze(['ok', 'deny', 'unknown', 'impostor', 'held', 'stale', 'premium'])
+// The tools whose answers decide about a token. Their verdicts are counted; every other tool's are not.
+// Old and new names alike: the tools got verb-first names on 08.12 (get_stock_passport) and the old names still answer.
+export const VERDICT_TOOLS = Object.freeze(['verify_stock_tokens', 'stock_passport', 'get_stock_passport', 'check_before_buy', 'simulate_buy'])
+// check_before_buy: a failed rule, as a class. A DENY whose failed rules are none of these stays "deny".
+const RULE_CLASS = { not_lookalike: 'impostor', trading_not_halted: 'held', transfers_allow_buyer: 'held', multiplier_not_pending: 'held', max_reference_age: 'stale', max_premium: 'premium' }
+// simulate_buy refused: its reason, as a class. Any other refusal is "deny".
+const REASON_CLASS = { impostor: 'impostor', issuer_like_address: 'impostor', halted: 'held', paused: 'held', paused_unknown: 'held', listing_contradicted: 'held' }
+// When several apply, the most specific warning wins.
+const CLASS_ORDER = ['impostor', 'held', 'stale', 'premium', 'deny']
+/**
+ * One answer's class. Read from the fields the answer itself carries:
+ *   check_before_buy  ALLOW is ok, UNKNOWN unknown, DENY by its failed rules (impostor, held, stale, premium) or deny
+ *   simulate_buy      refused: by its reason (impostor, held) or deny; a premium over the limit is premium
+ *   verify, passport  impostor; a held listing or a pause is held; not on the issuer's list is deny; a list past its
+ *                     freshness is stale; no verdict at all (an error) is unknown
+ */
+export function verdictClassOf (b) {
+  if (!b || typeof b !== 'object' || Array.isArray(b)) return 'unknown'
+  if (typeof b.decision === 'string') {
+    const d = b.decision.toLowerCase()
+    if (d === 'allow') return 'ok'
+    if (d !== 'deny') return 'unknown'
+    const failed = new Set((Array.isArray(b.rules) ? b.rules : []).filter((r) => r && r.ok === false).map((r) => RULE_CLASS[r.rule]).filter(Boolean))
+    return CLASS_ORDER.find((c) => failed.has(c)) || 'deny'
+  }
+  if (b.impostor || (b.in_registry === false && b.resembles)) return 'impostor'
+  if (b.outcome === 'refused') return REASON_CLASS[b.verdict?.reason] || 'deny'
+  if (b.held_since !== undefined || b.reference?.halted === true || b.issuer?.paused?.paused === true) return 'held'
+  if (b.error) return 'unknown'
+  if (b.listed === false || b.in_registry === false) return 'deny'
+  if (b.list_proof?.stale) return 'stale'
+  if (b.premium_check?.within === false) return 'premium'
+  return 'ok'
+}
+/** An answer's classes as { class: count }: a batch counts each of its results (at most 500), anything else is one. */
+export function verdictsOf (body) {
+  const out = {}
+  const add = (c) => { out[c] = (out[c] || 0) + 1 }
+  if (body && Array.isArray(body.results)) for (const r of body.results.slice(0, 500)) add(verdictClassOf(r))
+  else add(verdictClassOf(body))
+  return out
+}
+/** The classes of an MCP tool's reply: its structured answer, unknown for a tool error, null for a protocol error. */
+export function mcpVerdicts (json) {
+  const res = json && typeof json === 'object' ? json.result : null
+  if (!res || typeof res !== 'object') return null
+  if (res.isError) return { unknown: 1 }
+  return verdictsOf(res.structuredContent)
+}
+/** A verdicts object as written: known classes only, whole counts, at most 500 each. null when there is none. */
+const cleanVerdicts = (v) => {
+  if (!v || typeof v !== 'object') return null
+  const out = {}
+  for (const c of VERDICT_CLASSES) { const n = Math.floor(Number(v[c])); if (n > 0) out[c] = Math.min(500, n) }
+  return Object.keys(out).length ? out : null
+}
+
+// Our own site and the host itself: a page of ours showing our badge is no embed.
+export const OWN_HOST = /(^|\.)proofofstock\.(com|xyz)$|^localhost$|^127\.|^\[?::1\]?$/
+// ---- embeds -------------------------------------------------------------------------------------------------------
+export const EMBEDS = Object.freeze(['badge', 'agent-test-badge'])
+// Distinct (image, host) pairs written in one day; past it, a new host that day is not written.
+export const EMBED_HOSTS_PER_DAY = 5000
+/** The host of a Referer, lowercased, and nothing else of it: no path, no query, no port. null when there is none. */
+export function refererHost (ref) {
+  const s = String(ref || '')
+  if (!/^https?:\/\//i.test(s)) return null
+  let h = null
+  try { h = new URL(s).hostname.toLowerCase() } catch { return null }
+  // A page served from a bare address names no site, and its address is not ours to write (docs/legal.md).
+  if (ipBytes(h.replace(/^\[|\]$/g, ''))) return null
+  return HOST.test(h) ? h : null
+}
+// The day the counter started leaving our own visits out, shown on /stats so the days before it are read for what
+// they are: they still hold ours. A date, not a guess from the files, which cannot tell whose a row was.
+export const IGNORING_SINCE = '2026-11-13'
+
+/** Four dotted decimal numbers as bytes; null when the text is not that. */
+function ipv4Bytes (s) {
+  const parts = s.split('.')
+  if (parts.length !== 4) return null
+  const out = new Uint8Array(4)
+  for (let i = 0; i < 4; i++) {
+    if (!/^\d{1,3}$/.test(parts[i])) return null
+    const n = Number(parts[i])
+    if (n > 255) return null
+    out[i] = n
+  }
+  return out
+}
+
+/**
+ * An address as bytes: 4 for IPv4, 16 for IPv6. Brackets and a zone (`%eth0`) are dropped; an IPv4-mapped address
+ * (`::ffff:1.2.3.4`) comes back as its four IPv4 bytes, so one IPv4 entry covers both forms of the same address.
+ * null when the text is not an address, which is how a malformed entry is refused instead of crashing.
+ */
+export function ipBytes (text) {
+  let s = String(text ?? '').trim()
+  if (s.startsWith('[')) { const end = s.indexOf(']'); if (end < 0) return null; s = s.slice(1, end) }
+  const zone = s.indexOf('%')
+  if (zone >= 0) s = s.slice(0, zone)
+  if (!s) return null
+  if (!s.includes(':')) return ipv4Bytes(s)
+  const halves = s.split('::')
+  if (halves.length > 2) return null
+  const groups = halves.map((h) => (h ? h.split(':') : []))
+  // An IPv6 address may end in four dotted decimals, which stand for its last two groups.
+  const last = groups[groups.length - 1]
+  let tail4 = null
+  if (last.length && last[last.length - 1].includes('.')) {
+    tail4 = ipv4Bytes(last.pop())
+    if (!tail4) return null
+  }
+  if (groups.flat().some((g) => !/^[0-9a-fA-F]{1,4}$/.test(g))) return null
+  const bytesOf = (gs) => gs.flatMap((g) => { const n = parseInt(g, 16); return [n >> 8, n & 0xff] })
+  const head = bytesOf(groups[0])
+  const rest = [...bytesOf(halves.length === 2 ? groups[1] : []), ...(tail4 || [])]
+  const out = new Uint8Array(16)
+  if (halves.length === 1) {
+    // No "::": every group must be written out.
+    if (head.length + rest.length !== 16) return null
+    out.set([...head, ...rest])
+  } else {
+    // "::" stands for at least one group of zeroes, so the written groups cannot fill all sixteen bytes.
+    if (head.length + rest.length > 14) return null
+    out.set(head, 0)
+    out.set(rest, 16 - rest.length)
+  }
+  // ::ffff:a.b.c.d is that IPv4 address.
+  if (out.slice(0, 10).every((b) => b === 0) && out[10] === 0xff && out[11] === 0xff) return out.slice(12)
+  return out
+}
+
+/** One entry of the list: a plain address, or a CIDR range as `address/bits`. null when it is neither. */
+export function parseIgnoreEntry (text) {
+  const s = String(text ?? '').trim()
+  if (!s) return null
+  const slash = s.indexOf('/')
+  const addr = slash < 0 ? s : s.slice(0, slash)
+  const bytes = ipBytes(addr)
+  if (!bytes) return null
+  if (slash < 0) return { bytes, bits: bytes.length * 8 }
+  const width = s.slice(slash + 1)
+  if (!/^\d{1,3}$/.test(width)) return null
+  let bits = Number(width)
+  if (addr.includes(':') && bytes.length === 4) {
+    // An IPv4-mapped range is written over 128 bits: ::ffff:1.2.3.0/120 is the IPv4 /24.
+    if (bits < 96 || bits > 128) return null
+    bits -= 96
+  } else if (bits > bytes.length * 8) return null
+  return { bytes, bits }
+}
+
+/** Do these two addresses of the same length agree on their first `bits` bits? */
+function samePrefix (a, b, bits) {
+  const whole = bits >> 3
+  for (let i = 0; i < whole; i++) if (a[i] !== b[i]) return false
+  const spare = bits & 7
+  if (!spare) return true
+  const mask = (0xff << (8 - spare)) & 0xff
+  return (a[whole] & mask) === (b[whole] & mask)
+}
+
+/**
+ * Reads the configured list: addresses and CIDR ranges, one per line or several on a line separated by commas,
+ * semicolons or spaces, with `#` comments and blank lines. Returns the entries it understood and how many words it
+ * did not (never the words themselves: a mistyped entry is still somebody's address, and a log is not the place).
+ */
+export function parseIgnore (text) {
+  const entries = []
+  let bad = 0
+  for (const line of String(text ?? '').split(/[\r\n]+/)) {
+    const cut = line.replace(/#.*$/, '').trim()
+    if (!cut) continue
+    for (const word of cut.split(/[\s,;]+/).filter(Boolean)) {
+      const entry = parseIgnoreEntry(word)
+      if (entry) entries.push(entry); else bad++
+    }
+  }
+  return { entries, bad }
+}
+
+/**
+ * The addresses this host itself holds, as entries, and why there are none when there are none.
+ *
+ * Reading them needs a netlink socket (getifaddrs), which a sandboxed unit does not have unless its
+ * RestrictAddressFamilies= names AF_NETLINK: stp-web.service does, for this. Observed 13.11 on the live host, where it
+ * did not yet: the call threw, this returned nothing, and the server's own visits were counted while the code looked
+ * right. So the reason is returned and said out loud rather than swallowed.
+ */
+export function selfEntries (interfaces = os.networkInterfaces) {
+  const out = []
+  let list = null
+  try { list = interfaces() } catch (e) { return { entries: out, unreadable: String(e && (e.code || e.message) || e).slice(0, 80) } }
+  for (const addresses of Object.values(list || {})) {
+    for (const a of addresses || []) {
+      const entry = parseIgnoreEntry(a && a.address)
+      if (entry) out.push(entry)
+    }
+  }
+  return { entries: out, unreadable: null }
+}
+
+/** Is this address covered by one of the entries? An address we cannot parse is not ignored. */
+export function ignoredAddress (entries, ip) {
+  const bytes = ipBytes(ip)
+  if (!bytes) return false
+  return entries.some((e) => e.bytes.length === bytes.length && samePrefix(e.bytes, bytes, e.bits))
+}
+
+/** Parses and checks a beacon query; null when it is not one we take. */
+export function parseHit (sp, chains, isPage = () => true) {
+  const event = sp.get('k')
+  if (event !== 'view' && event !== 'hide' && event !== 'act') return null
+  const page = String(sp.get('p') || '')
+  if (!PAGE.test(page) || !isPage(page)) return null
+  if (event === 'act') {
+    const x = String(sp.get('x') || ''), v = String(sp.get('v') || '')
+    if (!Object.hasOwn(ACTIONS, x) || !ACTIONS[x].test(v)) return null
+    return { event, page, action: x, value: v }
+  }
+  const t = Math.floor(Number(sp.get('t')))
+  const chain = chains.includes(sp.get('c')) ? sp.get('c') : null
+  const a = String(sp.get('a') || '').toLowerCase()
+  const s = String(sp.get('s') || '')
+  const r = String(sp.get('r') || '').toLowerCase()
+  return {
+    event, page,
+    visible_s: event === 'hide' && Number.isFinite(t) ? Math.min(3600, Math.max(0, t)) : null,
+    chain, token: chain && ADDRESS.test(a) ? a : null, symbol: chain && SYMBOL.test(s) ? s : null,
+    ref_host: HOST.test(r) ? r : null,
+  }
+}
+
+export function createAnalytics ({ dir = process.env.STP_ANALYTICS_DIR || null, now = () => Date.now(), log = (m) => console.log(m), enabled = true, ignore = process.env.STP_ANALYTICS_IGNORE || '', interfaces = os.networkInterfaces, network = () => null, timers = true, onAgent = () => {} } = {}) {
+  let off = !enabled || !dir
+  // Decided once, at startup: our own traffic, plus whatever the host was told to skip. An empty or missing setting
+  // ignores nothing beyond ourselves, which is what the counter did before this existed.
+  const configured = parseIgnore(ignore)
+  const self = selfEntries(interfaces)
+  const ignoreList = [...DEFAULT_IGNORE.map(parseIgnoreEntry), ...self.entries, ...configured.entries]
+  // Never silent: a host whose own addresses cannot be read still counts its own visits, and only this line says so.
+  if (self.unreadable) log(`[analytics] cannot read this host's own addresses (${self.unreadable}); only loopback and the configured list are ignored. The unit needs AF_NETLINK in RestrictAddressFamilies=`)
+  if (configured.entries.length || configured.bad) {
+    const n = configured.entries.length, bad = configured.bad
+    // The count only: a mistyped entry is still somebody's address, and the journal is not the place for it.
+    log(`[analytics] not counting ${n} configured ${n === 1 ? 'address or range' : 'addresses or ranges'}` +
+      (bad ? `; ${bad} ${bad === 1 ? 'entry was not an address and was' : 'entries were not addresses and were'} skipped` : ''))
+  }
+  /** A requester that leaves no row at all: us, or an address the host skips. Asked before anything is computed. */
+  const ignored = (ip, ua) => IGNORE_UA.test(String(ua || '')) || ignoredAddress(ignoreList, ip)
+  let salt = null, saltDay = null, saltWarned = false, saltFailed = null
+  /**
+   * The salt of day d: the one on disk when it is d's, else a new one, written whole before it is used. Never logged;
+   * a failure logs its code only and falls back to a salt in memory (a restart then splits the day, as before 09.12).
+   */
+  function daySalt (d) {
+    if (!dir) return crypto.randomBytes(32)
+    const folder = path.join(dir, SALT_DIR), file = path.join(folder, SALT_FILE)
+    try {
+      const m = /^(\d{4}-\d{2}-\d{2}) ([0-9a-f]{64})$/.exec(fs.readFileSync(file, 'utf8').trim())
+      if (m && m[1] === d) return Buffer.from(m[2], 'hex')
+    } catch { /* none yet, or unreadable: a new one below */ }
+    const fresh = crypto.randomBytes(32)
+    const tmp = path.join(folder, `${SALT_FILE}.${process.pid}.tmp`)
+    try {
+      fs.mkdirSync(folder, { recursive: true, mode: 0o700 })
+      fs.writeFileSync(tmp, d + ' ' + fresh.toString('hex') + '\n', { mode: 0o600 })
+      fs.renameSync(tmp, file)
+    } catch (e) {
+      try { fs.rmSync(tmp, { force: true }) } catch { /* nothing to clean */ }
+      // Said after the next row is written (write() below): a folder that takes no row at all says only that.
+      saltFailed = String(e && e.code || 'error').slice(0, 40)
+    }
+    return fresh
+  }
+  const seen = new Map() // today's visitor -> [loads, beacons]; cleared with the salt
+  // Today's MCP callers, in memory only: visitor -> { ip, net, names, requests, calls }; cleared with the salt. The one
+  // place an address is held (see the header), and nothing here reaches write() or the log.
+  const callers = new Map()
+  let callersDropped = 0, callersSince = now()
+  const startedAt = now()
+  /**
+   * Drops yesterday's addresses. Called on every use of the map and by a timer at each UTC midnight (unref'd, so it
+   * never keeps the process alive), so a quiet night does not keep them past the day (outside review, 08.12).
+   */
+  function expire () {
+    const d = day()
+    if (callersDay !== d) { callers.clear(); callersDropped = 0; callersDay = d; callersSince = Date.parse(d + 'T00:00:00Z') }
+  }
+  let callersDay = null
+  function arm () {
+    const next = Date.parse(day() + 'T00:00:00Z') + 86400e3
+    const tm = setTimeout(() => { expire(); if (!off) visitor('', ''); arm() }, Math.min(86400e3, Math.max(1000, next - now() + 1000)))
+    if (tm.unref) tm.unref()
+  }
+  function hold (visitorId, ip, net, client, isCall) {
+    if (!ipBytes(ip)) return
+    expire()
+    let c = callers.get(visitorId)
+    if (!c) {
+      if (callers.size >= CALLERS_MAX) { callersDropped++; return }
+      callers.set(visitorId, c = { ip: String(ip), net, names: [], requests: 0, calls: 0 })
+    }
+    if (!c.net && net) c.net = net
+    if (client && !c.names.includes(client) && c.names.length < CALLER_NAMES_MAX) c.names.push(client)
+    c.requests++
+    if (isCall) c.calls++
+  }
+  let seenFull = false
+  // Today's MCP pseudonym -> the client name it sent in initialize, so its tool calls name their app too. Cleared with
+  // the salt, bounded like `seen`; a restart forgets it and the calls fall back to the user agent's word.
+  const names = new Map()
+  // Today's (image, host) pairs already written: an embed is one row per host and day, however many loads.
+  const embedded = new Set()
+  // Today's app label -> the pseudonyms that sent it (at most APP_SHARED_BY kept), for sharedApp below.
+  const appSeen = new Map()
+  /** The label as written: itself when known or sent by APP_SHARED_BY pseudonyms today, else "other". */
+  function sharedApp (label, v) {
+    if (label == null || KNOWN_APPS.has(label)) return label
+    let s = appSeen.get(label)
+    if (!s) { if (appSeen.size >= VISITORS_MAX) return 'other'; appSeen.set(label, s = new Set()) }
+    if (s.size < APP_SHARED_BY) s.add(v)
+    return s.size >= APP_SHARED_BY ? label : 'other'
+  }
+  /** Whether this visitor may add one more row of this kind (0 load, 1 beacon) today. */
+  function underCap (v, kind) {
+    let n = seen.get(v)
+    if (!n) {
+      if (seen.size >= VISITORS_MAX) { if (!seenFull) { seenFull = true; log(`[analytics] ${saltDay}: ${VISITORS_MAX} visitors today; new ones get no page rows`) } return false }
+      seen.set(v, n = [0, 0])
+    }
+    if (n[kind] >= (kind === 0 ? LOADS_PER_VISITOR_DAY : BEACONS_PER_VISITOR_DAY)) return false
+    n[kind]++
+    return true
+  }
+  const day = () => new Date(now()).toISOString().slice(0, 10)
+  function visitor (ip, ua) {
+    const d = day()
+    if (d !== saltDay) { salt = daySalt(d); saltDay = d; seen.clear(); seenFull = false; names.clear(); embedded.clear(); appSeen.clear(); expire() }
+    return crypto.createHash('sha256').update(salt).update(String(ip)).update('\n').update(String(ua || '')).digest('hex').slice(0, 16)
+  }
+  // Bytes written today, read from disk once per day so a restart continues the count.
+  let sizeDay = null, size = 0, capped = false
+  function write (row) {
+    if (off) return
+    try {
+      const d = day()
+      const file = path.join(dir, `hits-${d}.jsonl`)
+      if (d !== sizeDay) {
+        fs.mkdirSync(dir, { recursive: true })
+        sizeDay = d; capped = false
+        try { size = fs.statSync(file).size } catch { size = 0 }
+        prune(d)
+      }
+      const line = JSON.stringify(row) + '\n'
+      if (size + line.length > DAY_CAP_BYTES) { if (!capped) { capped = true; log(`[analytics] ${d} reached ${DAY_CAP_BYTES} bytes; not counting more today`) } return }
+      fs.appendFileSync(file, line)
+      size += line.length
+      if (saltFailed && !saltWarned) { saltWarned = true; log(`[analytics] the day's salt cannot be kept on disk (${saltFailed}); a restart today starts new pseudonyms`) }
+    } catch (e) { off = true; log(`[analytics] disabled: ${String(e && e.message || e).slice(0, 160)}`) }
+  }
+  function prune (today) {
+    const cutoff = new Date(Date.parse(today + 'T00:00:00Z') - KEEP_DAYS * 86400e3).toISOString().slice(0, 10)
+    for (const f of fs.readdirSync(dir)) {
+      const m = /^hits-(\d{4}-\d{2}-\d{2})\.jsonl$/.exec(f)
+      if (m && m[1] < cutoff) fs.rmSync(path.join(dir, f), { force: true })
+    }
+  }
+  /** An agent for the 30-day count (apps/stocks-agent-count.mjs): asked only after the counter decided this is not us. */
+  const agent = (ip, headers) => { try { onAgent(ip, String(headers['user-agent'] || '')) } catch { /* the count never breaks a row */ } }
+  if (timers) arm() // after day() exists
+  const base = (ip, headers) => {
+    const ua = String(headers['user-agent'] || '').slice(0, 300)
+    const cc = String(headers['cf-ipcountry'] || '').toUpperCase()
+    return { at: new Date(now()).toISOString(), visitor: visitor(ip, ua), ua_class: uaClass(ua), country: /^[A-Z]{2}$/.test(cc) && cc !== 'XX' ? cc : null }
+  }
+  return {
+    /** The server sent a page. */
+    load (ip, headers, page) { if (off || ignored(ip, headers['user-agent'])) return; const b = base(ip, headers); if (underCap(b.visitor, 0)) write({ kind: 'load', ...b, page }) },
+    /** A beacon from the page; hit is parseHit()'s result. */
+    hit (ip, headers, hit) { if (off || ignored(ip, headers['user-agent'])) return; const b = base(ip, headers); if (underCap(b.visitor, 1)) write({ kind: hit.event, ...b, ...hit }) },
+    /**
+     * An MCP request the server accepted: one row, after the answer. Only names the server itself defines are stored
+     * (the method, the tool); anything else is "other". The client's own name is kept only as a short plain word.
+     * Never the arguments. The network is the owner of the address's range, looked up in memory from a local table
+     * (`network`, apps/stocks-asn.mjs createAsn().lookup): the label is written, the address is not.
+     */
+    mcp (ip, headers, raw, toolNames = [], reply = null) {
+      if (off || ignored(ip, headers['user-agent'])) return
+      let x = null
+      try { x = JSON.parse(raw) } catch { return }
+      if (!x || Array.isArray(x) || typeof x.method !== 'string') return
+      const method = MCP_METHODS.has(x.method) ? x.method : 'other'
+      const tool = method === 'tools/call' ? (toolNames.includes(x.params?.name) ? x.params.name : 'other') : null
+      const raw_client = method === 'initialize' && typeof x.params?.clientInfo?.name === 'string' ? x.params.clientInfo.name : null
+      const client = raw_client && CLIENT.test(raw_client) ? raw_client : raw_client ? 'other' : null
+      const b = base(ip, headers)
+      if (client && (names.has(b.visitor) || names.size < VISITORS_MAX)) names.set(b.visitor, client)
+      const app = sharedApp(appLabel({ name: client || names.get(b.visitor) || null, ua: headers['user-agent'] }), b.visitor)
+      const verdicts = tool && VERDICT_TOOLS.includes(tool) ? cleanVerdicts(mcpVerdicts(reply)) : null
+      let net = null
+      try { const n = network(ip); net = typeof n === 'string' && NET.test(n) ? n : null } catch { net = null }
+      const row = { kind: 'mcp', ...b, method, tool, client, app, net, ...(verdicts ? { verdicts } : {}) }
+      hold(row.visitor, ip, net, client, method === 'tools/call')
+      write(row)
+      // A browser on the MCP endpoint is a page (our demo, the agent-test page), not an agent.
+      if (uaClass(String(headers['user-agent'] || '')) !== 'browser') agent(ip, headers)
+    },
+    /**
+     * A data route answered a program (/verify, /api/find, ...). A browser is the site itself or a person on it, already
+     * counted as people, so it leaves no row here. Only the route name and how many addresses were checked are kept,
+     * never the addresses or the query.
+     */
+    api (ip, headers, route, n = 1, verdicts = null) {
+      if (off || !API_ROUTES.has(route)) return
+      const ua = String(headers['user-agent'] || '')
+      if (ignored(ip, ua) || uaClass(ua) === 'browser') return
+      const v = cleanVerdicts(verdicts)
+      const b = base(ip, headers)
+      write({ kind: 'api', ...b, route, n: Math.max(1, Math.min(50, Number(n) || 1)), client: API_CLIENT(ua), app: sharedApp(appLabel({ ua }), b.visitor), ...(v ? { verdicts: v } : {}) })
+      agent(ip, headers)
+    },
+    /**
+     * A page on another site loaded one of our images (EMBEDS). Only the host of the page that asked, from its Referer,
+     * once per image, host and day: a count of sites, not of views (the CDN in front answers repeat loads itself). No
+     * Referer, or our own site, writes nothing. No pseudonym, no country, no user agent.
+     */
+    embed (ip, headers, what) {
+      if (off || !EMBEDS.includes(what) || ignored(ip, headers['user-agent'])) return
+      const host = refererHost(headers.referer || headers.referrer)
+      if (!host || OWN_HOST.test(host)) return
+      visitor(ip, '') // turns the day over (and clears `embedded`) exactly as the other rows do
+      const k = what + ' ' + host
+      if (embedded.has(k) || embedded.size >= EMBED_HOSTS_PER_DAY) return
+      embedded.add(k)
+      write({ kind: 'embed', at: new Date(now()).toISOString(), what, host })
+    },
+    get disabled () { return off },
+    /**
+     * Today's MCP callers with their address, for the owner's /stats only (owner, 08.12): from memory, never from a
+     * file, so it holds the UTC day so far or since the last restart, whichever is shorter. Only callers that called a
+     * tool, as { name, ip, net, calls } with name the first one the caller sent ("(no name)" when none); `checker(name)`
+     * leaves out the agents the Agents tab hides. Nothing here is written anywhere.
+     */
+    callersToday ({ checker = () => false } = {}) {
+      expire()
+      const d = day()
+      const rows = []
+      {
+        for (const c of callers.values()) {
+          if (!c.calls || c.names.some((n) => checker(n))) continue
+          rows.push({ name: c.names[0] || '(no name)', ip: c.ip, net: c.net, calls: c.calls })
+        }
+      }
+      rows.sort((a, b) => b.calls - a.calls)
+      return { day: d, since: new Date(Math.max(callersSince, startedAt)).toISOString(), callers: rows, dropped: callersDropped }
+    },
+    /** How many of today's client names, embedded hosts and callers' addresses are held in memory: for the tests, never the values themselves. */
+    get held () { return { names: names.size, embeds: embedded.size, apps: appSeen.size, callers: callers.size } },
+    /** Whether this requester leaves no row. Exported for the tests and for a check on the host. */
+    ignored,
+    /**
+     * What the counter leaves out, for the dashboard: counts and a date, never an address. /stats is behind a
+     * password, but an address written there would end up in a screenshot sooner or later, and the point of this
+     * counter is that it holds none.
+     */
+    get ignoring () {
+      return { configured: configured.entries.length, malformed: configured.bad, self: self.entries.length, unreadable: self.unreadable, since: IGNORING_SINCE }
+    },
+  }
+}

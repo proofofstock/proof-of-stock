@@ -1,0 +1,58 @@
+{
+  "_finding": "check_before_buy as the site serves it (apps/stocks-check-before-buy.mjs): the wallet never travels in a URL, a busy quote source is passed on as a 503 with Retry-After rather than read as an unknown token, a token with no verdict is answered as a decision without reading a passport, and the arguments are checked before any unit is charged.",
+  "target": "apps/stocks-check-before-buy.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-check-before-buy.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a wallet in a URL is accepted",
+      "find": "      if (url.searchParams.has('wallet')) return refuse(400, WALLET_IN_URL)\n",
+      "replace": "",
+      "expect": "FAIL a wallet in a URL"
+    },
+    {
+      "name": "busy is read as unknown",
+      "find": "    if (sim.busy) return sim\n",
+      "replace": "    if (sim.busy) return { status: 200, body: assembleNoVerdict({ input, body: sim.body, now: now() }) }\n",
+      "expect": "FAIL a busy quote source is a 503"
+    },
+    {
+      "name": "the arguments are checked after the charge",
+      "find": "    if (p.error) return refuse(400, p.error)\n    const charge = {}\n",
+      "replace": "    const charge = {}\n",
+      "expect": "FAIL a fixed rule in the query: 400, one unit as on MCP"
+    },
+    {
+      "name": "a key inside the policy is not looked for",
+      "find": "export const keyIn = (args) => looksLikeKey(args) || Boolean(args && typeof args.policy === 'object' && args.policy && looksLikeKey(args.policy))",
+      "replace": "export const keyIn = (args) => looksLikeKey(args)",
+      "expect": "FAIL ...and a key inside the policy, the same"
+    },
+    {
+      "name": "every 503 becomes a decision",
+      "find": "if (sim.status === 503 && ((typeof sb.reason === 'string' && sb.reason) || sb.error === 'registry unavailable'))",
+      "replace": "if (sim.status === 503)",
+      "expect": "FAIL any other 503"
+    },
+    {
+      "name": "a refused call is free",
+      "find": "const refuse = async (status, error) => { if (await limitGate(req, res, { units: 1, cors: CHECK_HEADERS })) return; return",
+      "replace": "const refuse = async (status, error) => {",
+      "expect": "FAIL a wallet in a URL: 400 with the reason, one unit"
+    },
+    {
+      "name": "a body refusal is free",
+      "find": "      if (b.status) return refuse(b.status, b.error)",
+      "replace": "      if (b.status) return send(res, b.status, { error: b.error }, undefined, CHECK_HEADERS)",
+      "expect": "FAIL a body over 1 KB: 413, one unit"
+    },
+    {
+      "name": "the checker drops the record of the list now",
+      "find": "current = pass && pp.current ? pp.current : null",
+      "replace": "current = null",
+      "expect": "FAIL the record of the list now says halted (not the passport reading): deny on trading_not_halted"
+    }
+  ]
+}

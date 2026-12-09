@@ -1,0 +1,52 @@
+{
+  "_finding": "Owner, 25.11: /demo runs an agent's buy live in the browser, and the guard it runs must be the package's own. The server alone decides both: only this page's CSP may reach the outside hosts the examples use (30.11: GeckoTerminal and KyberSwap; the quote is this site's simulate_buy), and the files it serves as the guard must be the published ones.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/demo-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the demo keeps the site's CSP, so the browser cannot reach the quote",
+      "find": "'content-security-policy': demoCsp(SECURITY_HEADERS['content-security-policy'])",
+      "replace": "'content-security-policy': SECURITY_HEADERS['content-security-policy']",
+      "expect": "FAIL served /demo lets the browser reach KyberSwap"
+    },
+    {
+      "name": "every page gets the demo's wider CSP",
+      "find": "  'content-security-policy': \"default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri",
+      "replace": "  'content-security-policy': \"default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://api.geckoterminal.com https://aggregator-api.kyberswap.com; manifest-src 'self'; worker-src 'self'; base-uri",
+      "expect": "FAIL /stocks/api keeps connect-src 'self'"
+    },
+    {
+      "name": "the guard the page runs is not the package's",
+      "find": "'/guard/index.mjs': ['../../packages/proofofstock-guard/index.mjs',",
+      "replace": "'/guard/index.mjs': ['api.js',",
+      "expect": "FAIL the versioned index.mjs is the package's"
+    },
+    {
+      "name": "the search the page runs is not the package's",
+      "find": "'/guard/examples/agent-search.mjs': ['../../packages/proofofstock-guard/examples/agent-search.mjs',",
+      "replace": "'/guard/examples/agent-search.mjs': ['api.js',",
+      "expect": "FAIL the versioned agent-search.mjs is the package's"
+    },
+    {
+      "name": "the guard's files are kept for a day at an address that never changes",
+      "find": ": sub.startsWith('/guard/') ? 'no-cache' : 'public, max-age=86400' })",
+      "replace": ": 'public, max-age=86400' })",
+      "expect": "FAIL the unversioned agent-buy.mjs is the same file, asked again every time"
+    },
+    {
+      "name": "any version of the guard is served",
+      "find": "if (gv[1] !== guardVersion || !STATIC[k]) return send(res, 404",
+      "replace": "if (!STATIC[k]) return send(res, 404",
+      "expect": "FAIL another version of the guard is not served"
+    },
+    {
+      "name": "the page names no versioned folder",
+      "find": ", guard: `guard/${guardVersion}/`, beacon:",
+      "replace": ", beacon:",
+      "expect": "FAIL the page names a versioned folder for the guard's files"
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "_finding": "Overnight audit of #418, 09.12: who bought the fake could stall with every run reported healthy. health-check now alarms when its collector has moved no cursor on for six hours, or never, from /api/status impostor_buyers_age_s; a site of a release before the field says nothing.",
+  "target": "scripts/stocks/health-check.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/health.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "no alarm for a stall",
+      "find": "const bOld = s.impostor_buyers_age_s == null || s.impostor_buyers_age_s > THRESHOLDS.impostor_buyers_age_s",
+      "replace": "const bOld = s.impostor_buyers_age_s == null",
+      "expect": "FAIL who bought the fake moved on within six hours: quiet; past them, or never: an alert"
+    },
+    {
+      "name": "no alarm for a collector that never moved on",
+      "find": "const bOld = s.impostor_buyers_age_s == null || s.impostor_buyers_age_s > THRESHOLDS.impostor_buyers_age_s",
+      "replace": "const bOld = s.impostor_buyers_age_s > THRESHOLDS.impostor_buyers_age_s",
+      "expect": "FAIL who bought the fake moved on within six hours: quiet; past them, or never: an alert"
+    },
+    {
+      "name": "a site without the field alarmed",
+      "find": "      if (s.impostor_buyers_age_s !== undefined) {",
+      "replace": "      if (true) {",
+      "expect": "FAIL ...a site without the field: no such check at all"
+    },
+    {
+      "name": "no alert for a ledger past its size",
+      "find": "const big = Number.isFinite(s.impostor_buyers_ledger_bytes) && s.impostor_buyers_ledger_bytes > THRESHOLDS.impostor_buyers_ledger_bytes",
+      "replace": "const big = false",
+      "expect": "FAIL the private purchase ledger past 1 GiB"
+    },
+    {
+      "name": "an alert for a ledger of unknown size",
+      "find": "const big = Number.isFinite(s.impostor_buyers_ledger_bytes) && s.impostor_buyers_ledger_bytes > THRESHOLDS.impostor_buyers_ledger_bytes",
+      "replace": "const big = s.impostor_buyers_ledger_bytes == null || s.impostor_buyers_ledger_bytes > THRESHOLDS.impostor_buyers_ledger_bytes",
+      "expect": "FAIL the private purchase ledger past 1 GiB"
+    }
+  ]
+}

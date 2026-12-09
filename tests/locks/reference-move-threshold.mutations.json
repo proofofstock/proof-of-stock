@@ -1,0 +1,28 @@
+{
+  "_finding": "How far a Robinhood mid must move to count as moved: one basis point, both ways, measured from the mid it last moved to (methodology review, 07.12).",
+  "target": "evm/core/stocks/registries.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/stock-peg.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a much wider threshold",
+      "find": "export const REFERENCE_MOVE_MIN = 1e-4",
+      "replace": "export const REFERENCE_MOVE_MIN = 1e-2",
+      "expect": "FAIL a quote that moved is fresh again"
+    },
+    {
+      "name": "a move down does not count",
+      "find": "return Math.abs(to / from - 1) > REFERENCE_MOVE_MIN",
+      "replace": "return to / from - 1 > REFERENCE_MOVE_MIN",
+      "expect": "FAIL a move over the threshold, down, is a new date"
+    },
+    {
+      "name": "no threshold at all",
+      "find": "return Math.abs(to / from - 1) > REFERENCE_MOVE_MIN",
+      "replace": "return to !== from",
+      "expect": "FAIL a quote that moved by less than the threshold still ages from when it was first seen"
+    }
+  ]
+}

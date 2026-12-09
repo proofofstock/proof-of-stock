@@ -1,0 +1,22 @@
+{
+  "_finding": "Overnight audit, 09.12: in double quotes the shell turns $20 into 0 or nothing; such a request gets a hint about single quotes, never a bare usage line.",
+  "target": "packages/buy-skill/buy-stock-token/scripts/buy.mjs",
+  "runner": [
+    "node",
+    "packages/buy-skill/buy-stock-token/scripts/buy.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "no hint for a request the shell emptied",
+      "find": "  return 'The amount is 0 or missing.",
+      "replace": "  return null && 'The amount is 0 or missing.",
+      "expect": "FAIL an amount of 0, or none, gets the hint about single quotes"
+    },
+    {
+      "name": "buy.mjs prints only the usage line",
+      "find": "  if (amountHint(request)) { console.error(amountHint(request)); process.exit(2) }\n",
+      "replace": "",
+      "expect": "FAIL buy.mjs on the command line: exit 2, and the hint"
+    }
+  ]
+}

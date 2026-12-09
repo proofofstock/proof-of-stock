@@ -1,0 +1,40 @@
+{
+  "_finding": "Outside audit, 07.12: on Robinhood Chain simulate_buy reads the token's own paused() before the quote (true refuses, transfers_paused, with no outside call to the aggregator) and hands the mid of the route's one pool to selectOnly. Base reads its pause from the B20 reader and never calls paused(). Each mutation drops one of those reads or its use.",
+  "target": "apps/stocks-simulate.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-simulate.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "paused() true does not refuse",
+      "find": "    if (tokenPaused && tokenPaused.paused === true) return",
+      "replace": "    if (false) return",
+      "expect": "FAIL paused() true: refused (transfers_paused)"
+    },
+    {
+      "name": "Robinhood Chain reads no paused()",
+      "find": "minOutReason: MIN_OUT_KYBER, readsTokenPause: true })",
+      "replace": "minOutReason: MIN_OUT_KYBER })",
+      "expect": "FAIL Robinhood Chain: paused() is read, once, for the answer"
+    },
+    {
+      "name": "Base reads paused() too",
+      "find": "const tokenPaused = C.readsTokenPause && v.body.listed",
+      "replace": "const tokenPaused = v.body.listed",
+      "expect": "FAIL Base: paused() is not read"
+    },
+    {
+      "name": "the mid is not handed to selectOnly",
+      "find": "amountIn, mid: midOfQuote })",
+      "replace": "amountIn, mid: null })",
+      "expect": "FAIL not paused, the one pool's mid read at the quote's block"
+    },
+    {
+      "name": "the pause reading is not in the answer",
+      "find": "transfers, tokenPause: tokenPaused, sequencer, stable: C.stable, decimals: dec, links }",
+      "replace": "transfers, sequencer, stable: C.stable, decimals: dec, links }",
+      "expect": "FAIL ...and context.token_pause says paused() read false"
+    }
+  ]
+}

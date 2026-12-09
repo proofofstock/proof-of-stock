@@ -1,0 +1,22 @@
+{
+  "_finding": "simulate_buy refuses a token whose issuer has paused MINT or BURN on chain (issuer_paused), from a current reading only, and check_before_buy denies it. Owner, 08.12.",
+  "target": "apps/stocks-simulate.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-simulate.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the issuer's pause on chain is not a refusal",
+      "find": "if (transfers && transfers.current === true && transfers.pause && transfers.pause.issuer_paused === true) return",
+      "replace": "if (false) return",
+      "expect": "FAIL MINT paused on chain: refused, issuer_paused, no quote, and its own sentence naming MINT and the block"
+    },
+    {
+      "name": "the sequencer is not handed to the answer",
+      "find": "const seqRead = chain === 'base' && typeof data.sequencer === 'function' ? data.sequencer(chain) : null",
+      "replace": "const seqRead = null",
+      "expect": "FAIL the sequencer down: still quoted, but no comparison with the limit (sequencer_not_up), context.sequencer down"
+    }
+  ]
+}

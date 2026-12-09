@@ -1,0 +1,40 @@
+{
+  "_finding": "Outside security report, 08.12: impostors.json is rebuilt by its own timer, so for hours it can still name a contract the issuer has listed since. The denylist, /api/impostors and list_recent_impostors served it as 'not the issuer's own stock token' while the passport said in_registry: true. Every published look-alike list now goes through publishedImpostors(), which drops addresses on the chain's fresh issuer list and refuses when that list is not fresh.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/denylist.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the serve-time filter against the issuer's own list is removed",
+      "find": "      return own.has(a) || co.has(a) ? CLAIM.listed : CLAIM.ok",
+      "replace": "      return co.has(a) ? CLAIM.listed : CLAIM.ok",
+      "expect": "FAIL the denylist does not name the issuer's own contract"
+    },
+    {
+      "name": "a stale issuer list falls back to the last copy instead of refusing",
+      "find": "    const listed = CHAINS[chain] ? rawFreshRecords(chain) : null\n",
+      "replace": "    const listed = CHAINS[chain] ? rawFreshRecords(chain) || registries.get(chain)?.records : null\n",
+      "expect": "FAIL with an issuer list not read lately, the denylist is 503, not an unchecked list"
+    },
+    {
+      "name": "/api/impostors reads impostors.json directly again",
+      "find": "        const { j, items, error } = publishedImpostors(c)\n        const recent",
+      "replace": "        const j = impostors.get(c), items = j?.items, error = j?.error || 'not loaded'\n        const recent",
+      "expect": "FAIL /api/impostors does not name the issuer's own contract"
+    },
+    {
+      "name": "list_recent_impostors reads impostors.json directly again",
+      "find": "const { j, items: published, error } = publishedImpostors(chain)",
+      "replace": "const j = impostors.get(chain), published = j?.items, error = published ? null : 'the list is not loaded'",
+      "expect": "FAIL MCP list_recent_impostors does not name the issuer's own contract"
+    },
+    {
+      "name": "the denylist reads impostors.json directly again",
+      "find": "items: pub[c].items, listedAddressOf",
+      "replace": "items: impostors.get(c).items, listedAddressOf",
+      "expect": "FAIL the denylist does not name the issuer's own contract"
+    }
+  ]
+}

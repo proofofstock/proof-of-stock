@@ -1,0 +1,40 @@
+{
+  "_finding": "Stage 4, 01.12: the daily summaries the paid series is served from. A summary names the bytes it was built from (the anchor's hash), a day is complete only once settled, known-bad readings stay out, and a run is bounded.",
+  "target": "scripts/stocks/peg-daily.mjs",
+  "runner": [
+    "node",
+    "apps/history-series.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "today is called complete",
+      "find": "const complete = now >= Date.parse(d + 'T00:00:00Z') + 864e5 + SETTLE_MS",
+      "replace": "const complete = true",
+      "expect": "FAIL today is partial"
+    },
+    {
+      "name": "quarantined readings are counted in",
+      "find": "if (quarantined(row, t)) { quarantinedRows++; return }",
+      "replace": "if (false) { quarantinedRows++; return }",
+      "expect": "FAIL a reading under quarantine is left out of every aggregate and counted"
+    },
+    {
+      "name": "the run is not bounded",
+      "find": "if (out.length - (out[0] === today ? 1 : 0) >= maxDays) break",
+      "replace": "",
+      "expect": "FAIL a run builds today, then at most max-days older days"
+    },
+    {
+      "name": "the hash is not of the day file",
+      "find": "s.on('data', (c) => { hash.update(c); bytes += c.length })",
+      "replace": "s.on('data', (c) => { bytes += c.length })",
+      "expect": "FAIL the summary names the SHA-256 and size of the day file"
+    },
+    {
+      "name": "a reference age the recorder did not track is summarised as fresh",
+      "find": "  const age = row.reference && !ageUnknown(row) ? num(row.reference.age_s) : null",
+      "replace": "  const age = row.reference ? num(row.reference.age_s) : null",
+      "expect": "FAIL a reference age the recorder did not yet track is left out of the age, the reading still counts"
+    }
+  ]
+}

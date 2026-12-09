@@ -1,0 +1,34 @@
+{
+  "_finding": "The chain's node list and simulate_buy's use of it (05.12): the quote, the sell-back, the decimals and the dry run go through the failover fetch; Base has a keyless second node of another operator; \"off\" keeps one node; a fallback is https only.",
+  "target": "apps/stocks-simulate.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-simulate.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the Aerodrome quote and sell-back skip the failover",
+      "find": "() => aerodromeQuote({ fetchImpl: fn, rpcUrl: url,",
+      "replace": "() => aerodromeQuote({ fetchImpl: f, rpcUrl: url,",
+      "expect": "FAIL ...the Aerodrome line (read on the chain, not from the aggregator) is read through the next node too"
+    },
+    {
+      "name": "the dry run skips the failover",
+      "find": "    const simArgs = { fetchImpl: fn, chain, url, rpcLabel: label,",
+      "replace": "    const simArgs = { fetchImpl: f, chain, url, rpcLabel: label,",
+      "expect": "FAIL the public node rate-limited"
+    },
+    {
+      "name": "the decimals skip the failover",
+      "find": "    const dec = await inTime(tokenDecimals(fn, chain, url, address), null)",
+      "replace": "    const dec = await inTime(tokenDecimals(f, chain, url, address), null)",
+      "expect": "FAIL the public node rate-limited"
+    },
+    {
+      "name": "the simulator shares no cool-down between answers",
+      "find": "nodeFailover(f, rpcUrlsOf(chain, env), { now, cooling, onSwitch:",
+      "replace": "nodeFailover(f, rpcUrlsOf(chain, env), { now, cooling: new Map(), onSwitch:",
+      "expect": "FAIL ...while the public node cools down"
+    }
+  ]
+}

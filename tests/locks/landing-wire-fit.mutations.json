@@ -1,0 +1,22 @@
+{
+  "_finding": "09.12 (owner, a screenshot of prod at 1600px): the hero agent card's call line ran past the card's right border. Every line of the card is at most 34 characters, and the card cuts a longer one with an ellipsis rather than drawing it outside.",
+  "target": "apps/stocks-web/index.html",
+  "runner": [
+    "node",
+    "apps/landing-faq.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the full address comes back into the call line",
+      "find": "verify_stock_tokens(\"0xb2&hellip;108c\")",
+      "replace": "verify_stock_tokens(\"0xb200000000&hellip;108c\")",
+      "expect": "FAIL ...shows a real tool"
+    },
+    {
+      "name": "a longer field line is added to the card",
+      "find": "<span class=\"wire-l\"><i>\"impostor\":</i> null,</span>",
+      "replace": "<span class=\"wire-l\"><i>\"impostor\":</i> null, <i>\"issuer_factory\":</i> true,</span>",
+      "expect": "FAIL ...every line of the card fits it"
+    }
+  ]
+}

@@ -1,0 +1,70 @@
+{
+  "_finding": "Live 07.12: \"buy space x\" and \"buy spacex\" found nothing on the main page, though SpaceX is listed as SPCXc on Base and SPCX on Robinhood Chain. findAcross now drops words of intent, knows brands that are not the legal name from our own table, and suggests the nearest issuer-listed token. Each mutation makes a brand exact (quotable), lets a brand match without the issuer listing its ticker, stops dropping intent words, lets a query of intent words alone become a suggestion, or suggests beside a match.",
+  "target": "evm/core/stocks/cross-chain.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/cross-chain.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a brand match is exact, so simulate_buy would quote it",
+      "find": "  if (brand && brand.some((t) => low(t) === low(tickerish(r)))) return 'brand'",
+      "replace": "  if (brand && brand.some((t) => low(t) === low(tickerish(r)))) return 'exact'",
+      "expect": "FAIL \"buy space x\" finds SPCXc on Base, as a brand, never exact"
+    },
+    {
+      "name": "a brand matches whatever the record's ticker",
+      "find": "  if (brand && brand.some((t) => low(t) === low(tickerish(r)))) return 'brand'",
+      "replace": "  if (brand) return 'brand'",
+      "expect": "FAIL a brand whose ticker the issuer does not list finds nothing: the table never makes a match by itself"
+    },
+    {
+      "name": "brands are compared as typed, spaces and all",
+      "find": "  const brand = Object.hasOwn(BRANDS, squash(q)) ? BRANDS[squash(q)] : null",
+      "replace": "  const brand = Object.hasOwn(BRANDS, q) ? BRANDS[q] : null",
+      "expect": "FAIL \"buy space x\" finds SPCXc on Base, as a brand, never exact"
+    },
+    {
+      "name": "the words of intent are never dropped",
+      "find": "  return out === String(q || '').trim().toLowerCase() ? null : out",
+      "replace": "  return null",
+      "expect": "FAIL \"TSLA price\" finds TSLAc exactly and says what was searched"
+    },
+    {
+      "name": "the Russian words of intent are not known (the first, buy)",
+      "find": "  '\\u043A\\u0443\\u043F\\u0438\\u0442\\u044C', '\\u043A\\u0443\\u043F\\u043B\\u044E', ",
+      "replace": "  '\\u043A\\u0443\\u043F\\u043B\\u044E', ",
+      "expect": "FAIL Russian words of intent are dropped too"
+    },
+    {
+      "name": "a query of intent words alone gets a suggestion",
+      "find": "  const suggest = kept.length || cleaned === '' ? [] : didYouMean(byChain, cleaned || q)",
+      "replace": "  const suggest = kept.length ? [] : didYouMean(byChain, cleaned || q)",
+      "expect": "FAIL ...\"buy\" is not BUDc either"
+    },
+    {
+      "name": "a match also carries suggestions",
+      "find": "  const suggest = kept.length || cleaned === '' ? [] : didYouMean(byChain, cleaned || q)",
+      "replace": "  const suggest = cleaned === '' ? [] : didYouMean(byChain, cleaned || q)",
+      "expect": "FAIL a match is never also a suggestion"
+    },
+    {
+      "name": "a word of another name is as near as a ticker",
+      "find": "      if (best <= max) scored.push({ d: best * 2 + (ticker <= name ? 0 : 1), chain, r })",
+      "replace": "      if (best <= max) scored.push({ d: best * 2, chain, r })",
+      "expect": "FAIL \"spacx\": no match, and did you mean SPCXc"
+    },
+    {
+      "name": "a name written without its spaces is not matched",
+      "find": "  if (squash(q).length >= 4 && squashedCompany(r).startsWith(squash(q))) return 'name'\n",
+      "replace": "",
+      "expect": "FAIL a company name without its spaces or with them matches by name"
+    },
+    {
+      "name": "a cleaned query's exact match overrides what the query as typed found",
+      "find": "    if (!found.hits.length && again.hits.length) { found = again; usedCleaned = cleaned }",
+      "replace": "    if (again.exact.length || (!found.hits.length && again.hits.length)) { found = again; usedCleaned = cleaned }",
+      "expect": "FAIL a phrase that names a company as typed is never cleaned into another company's ticker"
+    }
+  ]
+}

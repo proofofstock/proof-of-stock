@@ -1,0 +1,40 @@
+{
+  "_finding": "A rate-limited node never costs a user's venue check, and never gets an outvote (09.12): a pair RPC that gave no answer is replaced by the third for that read, a node that said 429 rests and is not asked while the third can stand in, the cycle's batch reads are paced, and a third of the operator of one of the pair is no third.",
+  "target": "apps/b20-reader.mjs",
+  "runner": [
+    "node",
+    "apps/b20-reader.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the third no longer stands in for a silent pair RPC",
+      "find": "  if (r.silent && stand && !use.includes(stand) && !limits.cooling(stand)) {",
+      "replace": "  if (false) {",
+      "expect": "FAIL rolesAt with a third: a pair RPC answering 429 on its head is replaced"
+    },
+    {
+      "name": "the third settles a disagreement",
+      "find": "    if (JSON.stringify(ra) !== JSON.stringify(rb)) return no()",
+      "replace": "    if (JSON.stringify(ra) !== JSON.stringify(rb)) return no(urls[1])",
+      "expect": "FAIL the pair answered and disagrees: nothing is said, and the third is never asked to break the tie"
+    },
+    {
+      "name": "a node that said 429 is asked again at once by the cycle",
+      "find": "    const rests = (url) => resting.length === 1 && resting[0] === url",
+      "replace": "    const rests = (url) => false",
+      "expect": "FAIL ...the next cycle, inside the rest, never asks it"
+    },
+    {
+      "name": "the cycle is not paced",
+      "find": "        if (pace) await pace(url)",
+      "replace": "        if (false) await pace(url)",
+      "expect": "FAIL a paced cycle"
+    },
+    {
+      "name": "a third is told apart by URL, not by operator",
+      "find": "  return third && !ops.has(operatorOf(third)) ? [...pair, third] : pair",
+      "replace": "  return third && !pair.includes(third) ? [...pair, third] : pair",
+      "expect": "FAIL a third of the operator of one of the pair is left out of the set"
+    }
+  ]
+}

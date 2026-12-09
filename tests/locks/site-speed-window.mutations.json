@@ -1,0 +1,40 @@
+{
+  "_finding": "Site speed, 08.12: every five-minute refresh reread the readings window's day files whole, several days of full rows per chain, on the server's one thread; requests waited behind it. A refresh now reads only the lines appended since the last.",
+  "target": "evm/core/stocks/readings-window.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/readings-window.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "every refresh reads the window whole again",
+      "find": "    if (!intact) st = fresh()\n",
+      "replace": "    st = fresh()\n",
+      "expect": "FAIL ...and no file is read at all"
+    },
+    {
+      "name": "a torn last line counted as read",
+      "find": "    return pos - carry.length\n",
+      "replace": "    return pos\n",
+      "expect": "FAIL the torn line completed: read from where it began, once"
+    },
+    {
+      "name": "a file rewritten shorter taken as unchanged",
+      "find": "return s && !k.gz && s.size >= k.size && (s.size > k.size || s.mtimeMs === k.mtimeMs)",
+      "replace": "return s && !k.gz",
+      "expect": "FAIL a file rewritten shorter: the window is read whole again"
+    },
+    {
+      "name": "rows ahead of the clock dropped",
+      "find": "    if (t > at) { st.ahead.push(o); return }\n",
+      "replace": "    if (t > at) return\n",
+      "expect": "FAIL a reading stamped ahead of the clock joins the window once the clock reaches it"
+    },
+    {
+      "name": "old points never dropped",
+      "find": "      if (e.raw.length && e.raw[0][0] < from) e.raw = e.raw.filter((p) => p[0] >= from)\n",
+      "replace": "",
+      "expect": "FAIL a new day's file and an older reading aged out of the window"
+    }
+  ]
+}

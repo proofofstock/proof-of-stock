@@ -1,0 +1,64 @@
+{
+  "_finding": "A pool run by a liquidity manager blinks: it is read empty several times in a row and is full again minutes later (01.12, Robinhood Chain, a false drained alert). A drop or a drain must hold on every reading for HOLD_MS, longer for a pool seen coming back; a revival is told to the owner when the drain was.",
+  "target": "evm/core/stocks/pool-life.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/pool-life.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "no hold: two readings are enough again",
+      "find": "export const HOLD_MS = 2 * 3600e3",
+      "replace": "export const HOLD_MS = 0",
+      "expect": "FAIL several empty readings in a row then full again"
+    },
+    {
+      "name": "a pool that came back holds no longer",
+      "find": "const bouncing = (r, at) => Boolean(r.bounced_at) && at - Date.parse(r.bounced_at) < BOUNCE_MEMORY_MS\n",
+      "replace": "const bouncing = (r, at) => false\n",
+      "expect": "FAIL a pool that came back lately: the ordinary hold is not enough"
+    },
+    {
+      "name": "a bounce is never forgotten",
+      "find": "const bouncing = (r, at) => Boolean(r.bounced_at) && at - Date.parse(r.bounced_at) < BOUNCE_MEMORY_MS\n",
+      "replace": "const bouncing = (r, at) => Boolean(r.bounced_at)\n",
+      "expect": "FAIL a bounce older than BOUNCE_MEMORY_MS is forgotten"
+    },
+    {
+      "name": "a pending fall the pool came back from is not remembered",
+      "find": "    if (pend && pend.kind !== 'revived' && !r.pending && events.length === eventsBefore) r.bounced_at = atIso\n",
+      "replace": "",
+      "expect": "FAIL and the pool is remembered as one that comes back"
+    },
+    {
+      "name": "a revival is not remembered",
+      "find": "r.state = 'alive'; r.bounced_at = atIso; r.down_usd = null;",
+      "replace": "r.state = 'alive'; r.down_usd = null;",
+      "expect": "FAIL a revival marks the pool as one that comes back"
+    },
+    {
+      "name": "the hold restarts at every reading of a drain",
+      "find": "cont = pend && pend.kind === 'drained', since = cont ? pend.since : atIso",
+      "replace": "cont = pend && pend.kind === 'drained', since = atIso",
+      "expect": "FAIL born, drained once, revived"
+    },
+    {
+      "name": "the owner never hears of the revival",
+      "find": "  : e.event === 'revived' ? num(e.peak_usd) >= MAJOR_PEAK_USD\n",
+      "replace": "",
+      "expect": "FAIL a revival of one that once held 50000 is"
+    },
+    {
+      "name": "a drain inherits a drop's hold",
+      "find": "since = cont ? pend.since : atIso, k = cont ? n : 1",
+      "replace": "since = pend ? pend.since : atIso, k = n",
+      "expect": "FAIL a drop pending that falls under the floor is held again as a drain"
+    },
+    {
+      "name": "a written drop the pool came back from is forgotten",
+      "find": "{ r.bounced_at = atIso; r.drop_line = null }",
+      "replace": "{ r.drop_line = null }",
+      "expect": "FAIL a written drop the pool came back from makes it one that comes back"
+    }
+  ]
+}

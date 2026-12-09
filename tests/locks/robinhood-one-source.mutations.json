@@ -1,0 +1,28 @@
+{
+  "_finding": "A Robinhood quote missing one of tokenBid and tokenAsk mixed a token price with a scaled share price on the two sides of the reference; both sides now come from one source (methodology review, 07.12).",
+  "target": "evm/core/stocks/registries.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/peg.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the bid is taken from the token side alone",
+      "find": "const bid = tokenPair ? tBid :",
+      "replace": "const bid = tBid != null ? tBid :",
+      "expect": "FAIL robinhood: with one token side missing both sides come from the share quote, scaled"
+    },
+    {
+      "name": "the ask is taken from the token side alone",
+      "find": "const ask = tokenPair ? tAsk :",
+      "replace": "const ask = tAsk != null ? tAsk :",
+      "expect": "FAIL robinhood: ...and so with the other side missing"
+    },
+    {
+      "name": "the token pair is never used",
+      "find": "const tokenPair = tBid != null && tAsk != null",
+      "replace": "const tokenPair = false",
+      "expect": "FAIL robinhood: the reference is the TOKEN bid/ask mid, not the share bid/ask"
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "_finding": "On Base both lines are read and the fit one is the primary (docs/simulate-buy-tz.md §3.4, v2.3): a drained Aerodrome pool hands the answer to KyberSwap, whose sell-back is asked only then and is held to the B20 rules, and whose build is the swap the wallet's dry run runs; a token that trades only on Uniswap v4 is venue_unsupported, never no_route.",
+  "target": "apps/stocks-simulate.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-simulate.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "Aerodrome is the primary whatever its fitness",
+      "find": "      if (selection.primary === 'aerodrome') { quote = aero; second = [kyber] }",
+      "replace": "      if (true) { quote = aero; second = [kyber] }",
+      "expect": "FAIL a drained pool: Aerodrome's line unfit"
+    },
+    {
+      "name": "KyberSwap's sell-back is not asked for its fitness",
+      "find": "        sells.kyberswap = await inTime(sellOf('kyberswap', kyber), lateQuote('kyberswap'))\n",
+      "replace": "",
+      "expect": "FAIL neither fit: checked, quote unknown no_fit_quote"
+    },
+    {
+      "name": "the dry run on Base encodes Aerodrome's swap whatever the primary",
+      "find": "        if (q.source === 'aerodrome') {\n          // Our own encoding",
+      "replace": "        if (C.primary === 'aerodrome') {\n          // Our own encoding",
+      "expect": "FAIL ...the wallet's dry run is KyberSwap's build"
+    },
+    {
+      "name": "a v4-only token is called no_route",
+      "find": "      if (aero.result === 'no_route' && kyber.result === 'ok' && kyber.deliveringV4) aero = { ...aero, result: 'unknown', reason: 'venue_unsupported' }\n",
+      "replace": "",
+      "expect": "FAIL only on Uniswap v4"
+    },
+    {
+      "name": "KyberSwap's sell-back is not held to the B20 rules",
+      "find": "kyberQ(address, stable, BigInt(q.amountOut)).then((sb) => (sb ? venueGate(sb, sb.result === 'ok' ? kyberSellActors(sb) : [], 'kyberswap') : sb))",
+      "replace": "kyberQ(address, stable, BigInt(q.amountOut))",
+      "expect": "FAIL KyberSwap primary on Base: a sell-back pool the receiver policy refuses"
+    },
+    {
+      "name": "the build is not held to the quoted route",
+      "find": ", routePools: q.routePools })",
+      "replace": " })",
+      "expect": "FAIL ...the wallet's dry run is KyberSwap's build"
+    },
+    {
+      "name": "the issuer's reference never reaches the yardstick",
+      "find": "      const yardRef = yardstickReference(passport, dec, C.stable.decimals)\n",
+      "replace": "      const yardRef = null\n",
+      "expect": "FAIL ...KyberSwap's route elsewhere is measured"
+    }
+  ]
+}

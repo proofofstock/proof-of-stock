@@ -1,0 +1,106 @@
+# Releasing: nothing we publish goes stale
+
+Every merge is deployed, so the site is always current. What lives **outside** this repository is not: a version
+number, a GitHub release, the official MCP registry, the guard on npm, a skill in someone else's repository. Each of
+those moves only when somebody moves it, and twice now (27.11, and again by 05.12) they fell behind silently and the
+owner noticed before we did. This file is the protocol that stops that: what is published where, when it moves, who
+moves it, and what tells us it is late.
+
+The tools: `scripts/release.mjs` (one command for the files of a release), the `stale:` checks of `stp-health`
+([ALERTS.md](ALERTS.md)), and `packages/proofofstock-guard/shipped.json` (the guard's shipped files, locked to its
+version in CI). How each outside place is set up the first time is in [PUBLISHING.md](PUBLISHING.md).
+
+## The register: everything published outside
+
+| What | Where it lives | What moves it | When | What tells us it is late |
+|---|---|---|---|---|
+| The site, `/docs/`, the landing | proofofstock.com | `scripts/ship.sh` | every merge, on the owner's go | the canary, `stp-health` |
+| The public repository | `proofofstock/proof-of-stock` | `scripts/export-public.sh` and a push ([PUBLISHING.md](PUBLISHING.md), "Opening the source") | in the same sitting as each deploy | the canary goes red when it pins something the export has not caught up with |
+| The version: `package.json`, `server.json`, `CHANGELOG.md`, README's release table | this repository, then the site footer and MCP `serverInfo` | `node scripts/release.mjs` | every Monday | `stale:release`: entries in `[Unreleased]` or `changelog.d/` and no dated release for more than 7 days |
+| The GitHub release | Releases of `proofofstock/proof-of-stock` | `gh release create` (step 4) | at the export of each release | `stale:github-release`: the latest release below `server.json` for more than 3 days |
+| The official MCP registry, and the catalogs that read it (PulseMCP, Glama, GitHub's MCP list) | `registry.modelcontextprotocol.io`, `com.proofofstock/proof-of-stock` (until 08.12 `xyz.proofofstock/proof-of-stock`, now deprecated) | `scripts/mcp-registry-publish.sh`, by the owner on their machine (step 5) | each release | `stale:mcp-registry`: below `server.json` for more than 3 days |
+| `@proofofstock/guard` | npm | `publish-guard.yml` stages it, the owner releases it on npmjs.com (step 6) | each release whose guard version is not on npm yet | CI refuses a change to a file npm ships under an old guard version (`shipped.json`); then `stale:npm-guard`: npm below the guard's `package.json` for more than 3 days |
+| The Bankr skill | `BankrBot/skills`, made from `packages/bankr-skill/` | a PR to their repository | when `packages/bankr-skill/` changes | nothing automatic: checked at the first release of each month (step 7) |
+| Smithery, Glama's listing, 402index.io, the x402 Bazaar | their own sites | nothing to bump: they read the live site or the registry | - | checked at the first release of each month (step 7) |
+
+A new place we publish to gets a row here in the same PR that first publishes there. A row with "nothing automatic" is
+a candidate for a `stale:` check of its own.
+
+## The changelog: a fragment per PR, collected on Monday
+
+A PR never edits `CHANGELOG.md`. It adds its entry as its own file, `changelog.d/<slug>.md`, in the same form an entry
+in `[Unreleased]` had: a `### Added` / `### Changed` / `### Deprecated` / `### Removed` / `### Fixed` / `### Security`
+heading and `- ` entries under it ([changelog.d/README.md](../changelog.d/README.md)). Since 09.12: when every PR wrote
+into `[Unreleased]`, almost every PR conflicted with the one merged before it, and each conflict cost a merge of `main`
+and another full test run. Two PRs never write the same fragment.
+
+The release (step 1) collects `[Unreleased]` and every fragment into the version's section, by section in the order
+above, `[Unreleased]`'s entries first and then each fragment's by file name, and deletes the fragments it collected.
+`scripts/release.test.mjs` fails a PR whose fragment the release could not read, so a bad one is found in its own PR,
+not on Monday.
+
+## The rhythm
+
+- **Every merge:** deploy on the owner's go, export the public repository in the same sitting. Unchanged.
+- **Every Monday:** a release. If `[Unreleased]` and `changelog.d/` are both empty there is nothing to release and the
+  week is skipped. The
+  version follows the rules at the top of `CHANGELOG.md`: a new field, tool, route or page is a minor; fixes alone are
+  a patch; a shape removed or renamed is a major.
+- **A `stale:` alert** is a release that is late: do it that day, not the next Monday.
+
+**The owner's go on a release PR covers steps 2 to 6**, the deploy, the export, the GitHub release, the registry and
+staging the guard. The one step no agent takes is releasing the staged guard on npmjs.com: that click is the owner's,
+by design ([PUBLISHING.md](PUBLISHING.md) §1).
+
+## The steps of a release
+
+1. **The PR.** On a branch from `main`:
+   ```sh
+   node scripts/release.mjs 0.11.0 --summary "what shipped, in one line"
+   ```
+   It moves `package.json`, `package-lock.json` and `server.json` to the version together, turns `[Unreleased]` and
+   every fragment in `changelog.d/` into `## [0.11.0] - <today>` under a new empty `[Unreleased]`, deletes the
+   fragments it collected, adds the summary as a row of README's release table, and
+   prints the steps below with the version filled in. It refuses a version that is not above the current one, nothing to
+   release (`[Unreleased]` and `changelog.d/` both empty), a fragment it cannot read, and a release that would leave the guard's shipped files changed under its old version (then add
+   `--guard <x.y.z>`, which moves the guard's `package.json`, `VERSION` in `index.mjs` and `shipped.json` with it).
+   `--dry-run` shows what it would change. It changes files only: commit them, the deleted fragments with them
+   (`git add -A CHANGELOG.md changelog.d`), as "Release 0.11.0" and open the PR.
+2. **Merge and deploy.** On the owner's go, once CI is green: merge, `git fetch`, then
+   `STP_HOST=<host> sh scripts/ship.sh <sha>`. The site footer shows the new version.
+3. **Export** the deployed commit to `proofofstock/proof-of-stock`, as after every deploy. The export folder holds its
+   own `.git`: copy it with `tar cf - --exclude=./.git .`, never over the clone's history.
+4. **The GitHub release**, on the commit just exported:
+   ```sh
+   node scripts/release.mjs --notes 0.11.0 > notes.md
+   gh release create v0.11.0 -R proofofstock/proof-of-stock --target main --title 0.11.0 --notes-file notes.md
+   ```
+   The notes are the changelog section, which is public already. Read them once before creating the release: no number
+   that came out of a run belongs in a changelog entry, a release or anywhere else in git (the data rules keep them local).
+5. **The MCP registry:** the owner runs `scripts/mcp-registry-publish.sh` on their own machine (the key never leaves it), then check that
+   `registry.modelcontextprotocol.io/v0.1/servers/com.proofofstock%2Fproof-of-stock/versions/latest` names the version.
+6. **The guard**, if npm's version (`npm view @proofofstock/guard version`) is below the guard's `package.json`:
+   `gh workflow run publish-guard.yml -R proofofstock/proof-of-stock`. It stages the version; tell the owner, with the
+   package page, that it waits for their release click.
+7. **Listed tickers that are words.** `node scripts/stocks/ticker-words.mjs` prints every listed ticker of four
+   characters or more that `COMMON_WORD_TICKERS` (`evm/core/stocks/impostor.mjs`) does not hold. Read it: a new listing
+   that is an ordinary word, a name or a coin's ticker (SPOT, GRAB, LINK) goes into the list in the release PR, or a
+   memecoin named that word would be published as a copy of the share.
+8. **Outside copies.** If `packages/bankr-skill/` changed since the copy in `BankrBot/skills`, open the follow-up PR
+   there. At the first release of each month, also look at the listings in the register that nothing checks.
+9. **Done** when four places name the release: the site footer, the latest GitHub release, the MCP registry, and npm
+   for the guard's version (or the owner has been told it is staged). Until then the release is not finished.
+
+## When an alert fires
+
+| Alert or failure | What it means | What to do |
+|---|---|---|
+| `stale:release` | changes have waited in `[Unreleased]` or `changelog.d/` for more than a week | cut the release today: step 1 onward |
+| `stale:github-release` | the release is deployed but has no GitHub release (or none at all) | step 4 |
+| `stale:mcp-registry` | the registry still lists an older version | step 5; if the script fails at login, the key is in [PUBLISHING.md](PUBLISHING.md) §2 |
+| `stale:npm-guard` | the guard's version is not on npm | step 6; if it is already staged, it waits on the owner's click: remind them with the link |
+| CI fails in `scripts/release.test.mjs` on `shipped.json` | a PR changed a file npm ships for the guard (`package.json`, or one listed in its `files`) under the old guard version | in the same PR: `node scripts/release.mjs --guard-bump <x.y.z>` and an entry in `changelog.d/`. The guard then goes to npm at the next release, and `stale:npm-guard` holds us to it |
+
+Why a README edit in the guard needs a new version: npm ships the README, and a published version never changes. A
+change that waits behind the old number is a change no registry check can see, which is exactly how the guard on npm
+fell behind before.

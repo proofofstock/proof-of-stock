@@ -1,0 +1,28 @@
+{
+  "_finding": "08.12: the picture page (/compare-card) was styled on .card, the class of the terminal's passport card, which took the picture's fixed size on the live site.",
+  "target": "apps/stocks-web/style.css",
+  "runner": [
+    "node",
+    "apps/landing-dry-run.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the picture is sized on .card again",
+      "find": ".shot { box-sizing: border-box; width: 1200px; height: 675px;",
+      "replace": ".card { box-sizing: border-box; width: 1200px; height: 675px;",
+      "expect": "FAIL the picture page borrows no class of the terminal"
+    },
+    {
+      "name": "a picture rule reaches into every .card",
+      "find": ".shot .dry-row { padding: 5px 0;",
+      "replace": ".card .dry-row { padding: 5px 0;",
+      "expect": "FAIL the picture page borrows no class of the terminal"
+    },
+    {
+      "name": "the passport card is given a fixed width",
+      "find": ".card { border: 1px solid var(--line); border-radius: 10px;",
+      "replace": ".card { width: 1200px; border: 1px solid var(--line); border-radius: 10px;",
+      "expect": "FAIL the passport card keeps its one rule"
+    }
+  ]
+}

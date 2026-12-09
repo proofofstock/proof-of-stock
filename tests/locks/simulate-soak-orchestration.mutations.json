@@ -1,0 +1,29 @@
+{
+  "_finding": "simulate_buy's orchestration under thousands of seeded runs (apps/stocks-simulate.soak.test.mjs): a refusal is answered before any outside call, KyberSwap as the primary on Base always has its own sell-back read, and a Robinhood Chain buy quote refused for the cap is a 503 busy.",
+  "target": "apps/stocks-simulate.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-simulate.soak.test.mjs",
+    "--cases=1500"
+  ],
+  "mutations": [
+    {
+      "name": "a refusal is answered only after the quotes",
+      "find": "    if (refusalOf(v.body, passport, pauseFrom)) return { status: 200, body: assemble(",
+      "replace": "    if (false) return { status: 200, body: assemble(",
+      "expect": "FAIL a refused answer has no quote"
+    },
+    {
+      "name": "KyberSwap becomes the primary without its sell-back",
+      "find": "      if (selection.primary === 'kyberswap') {",
+      "replace": "      if (false) {",
+      "expect": "FAIL a quoted answer's sell-back is read from its own primary"
+    },
+    {
+      "name": "a busy Robinhood Chain buy quote is answered as a 200",
+      "find": "      if (quote.result === 'unknown' && quote.reason === 'aggregator_busy') return { status: 503, busy: true,",
+      "replace": "      if (false) return { status: 503, busy: true,",
+      "expect": "FAIL Robinhood Chain: a buy quote refused for the cap is a 503 busy"
+    }
+  ]
+}

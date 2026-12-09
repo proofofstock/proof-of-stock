@@ -1,0 +1,64 @@
+{
+  "_finding": "Owner, 25.11: /demo, the Demo Agent, searches the market for a stock and tells one live run three ways, reaching only the outside hosts the examples use (30.11: two, since the quote and the dry run are this site's simulate_buy). The page module names those hosts, the stock buttons, the switch and the steps a reader without script still reads.",
+  "target": "apps/stocks-demo-page.mjs",
+  "runner": [
+    "node",
+    "apps/demo-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the CSP lets the page reach any host",
+      "find": "`connect-src 'self' ${DEMO_HOSTS.join(' ')}`",
+      "replace": "`connect-src *`",
+      "expect": "FAIL connect-src gains exactly those two"
+    },
+    {
+      "name": "the page opens on the developer view, not plain words",
+      "find": "aria-pressed=\"${i === 0}\" title=",
+      "replace": "aria-pressed=\"${i === 2}\" title=",
+      "expect": "FAIL one switch, three views in order"
+    },
+    {
+      "name": "a step is missing for a reader that runs no script",
+      "find": "  ['The original', ",
+      "replace": "  // ['The original', ",
+      "expect": "FAIL a reader that runs no script still reads every step"
+    },
+    {
+      "name": "the page is headed a bare Demo",
+      "find": "<h1>Demo Agent <em>",
+      "replace": "<h1>Demo <em>",
+      "expect": "FAIL it is called the Demo Agent, never a bare Demo"
+    },
+    {
+      "name": "the page opens on Tesla, which has no fake to show",
+      "find": "  Object.freeze({ query: 'Circle', ticker: 'CRCL' }),\n  Object.freeze({ query: 'Tesla', ticker: 'TSLA' }),",
+      "replace": "  Object.freeze({ query: 'Tesla', ticker: 'TSLA' }),\n  Object.freeze({ query: 'Circle', ticker: 'CRCL' }),",
+      "expect": "FAIL no command to type: one button per stock, Circle first"
+    },
+    {
+      "name": "the market search is left out of the CSP",
+      "find": "export const DEMO_HOSTS = Object.freeze([new URL(GECKO).origin, ",
+      "replace": "export const DEMO_HOSTS = Object.freeze([",
+      "expect": "FAIL the hosts are the examples' own"
+    },
+    {
+      "name": "the wallet field is back beside the amount, in every view",
+      "find": "<details class=\"dm-more dm-dev-only\" id=\"dm-wallet\">",
+      "replace": "<details class=\"dm-more\" id=\"dm-wallet\">",
+      "expect": "FAIL the wallet field sits in a developer-only block"
+    },
+    {
+      "name": "Base's RPC is let back into the CSP, though the page no longer reads the chain itself",
+      "find": "export const DEMO_HOSTS = Object.freeze([new URL(GECKO).origin, new URL(KYBER).origin])",
+      "replace": "export const DEMO_HOSTS = Object.freeze([new URL(GECKO).origin, new URL(KYBER).origin, 'https://mainnet.base.org'])",
+      "expect": "FAIL the hosts are the examples' own"
+    },
+    {
+      "name": "the no-script steps stop saying the dry run is for an example address",
+      "find": "so the dry run is for an example address from Proof of Stock\\'s docs",
+      "replace": "so the dry run is for a wallet",
+      "expect": "FAIL ...said to be an example, nobody's wallet"
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+[Unit]
+Description=Stock Token Passport: impostor list every hour
+
+[Timer]
+OnBootSec=5min
+# Every hour (owner, 06.12): on Robinhood Chain anyone can open a pool, and a copy can be bought in the six hours the list
+# used to wait. A run of both chains ends inside the hour: each step has its own budget in the service, and the budgets sum
+# to less than its TimeoutStartSec (09.12). Two runs never overlap: the service is a oneshot, so a
+# start while one is still running joins it instead of starting a second, and its TimeoutStartSec ends a stuck run
+# before the next one. GeckoTerminal stays on its old pace inside the run (scripts/stocks/symbol-sweep.mjs).
+OnCalendar=*-*-* *:23:00
+RandomizedDelaySec=2min
+Persistent=true
+Unit=stp-impostors.service
+
+[Install]
+WantedBy=timers.target

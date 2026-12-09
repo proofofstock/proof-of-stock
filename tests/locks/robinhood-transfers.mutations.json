@@ -1,0 +1,52 @@
+{
+  "_finding": "Outside audit, 07.12: check_before_buy on Robinhood Chain held transfers_allow_buyer as not_applicable (no B20 rules), so a paused token, or one refusing this buyer, could still be allowed with no read behind the rule. Now the token's own paused() is read for the answer (context.token_pause): true is a deny, not read is unknown (transfers_unread), and not paused holds only beside this wallet's dry run succeeding; without one it is unknown (buyer_unknown). Each mutation puts back one way the rule held without a read.",
+  "target": "evm/core/stocks/check-before-buy.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/check-before-buy.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "Robinhood back to not_applicable",
+      "find": "  if (chain !== 'base') return robinhoodTransfersRule(sim, { wallet })\n",
+      "replace": "  if (chain !== 'base') return r('transfers_allow_buyer', true, { value: 'not_applicable', evidence: null })\n",
+      "expect": "FAIL Robinhood Chain, not paused, no wallet: unknown (buyer_unknown)"
+    },
+    {
+      "name": "not paused holds without a dry run",
+      "find": "  if (wallet && s && s.result === 'would_succeed') return r('transfers_allow_buyer', true, { value: 'not_paused_dry_run_succeeded', evidence: ev })\n",
+      "replace": "  return r('transfers_allow_buyer', true, { value: 'not_paused_dry_run_succeeded', evidence: ev })\n",
+      "expect": "FAIL Robinhood Chain, not paused, no wallet: unknown (buyer_unknown)"
+    },
+    {
+      "name": "any dry run holds, a revert too",
+      "find": "s && s.result === 'would_succeed') return r('transfers_allow_buyer', true, { value: 'not_paused_dry_run_succeeded'",
+      "replace": "s && s.result) return r('transfers_allow_buyer', true, { value: 'not_paused_dry_run_succeeded'",
+      "expect": "FAIL ...a dry run that would revert: not held (buyer_unknown)"
+    },
+    {
+      "name": "a dry run without a wallet asked for holds",
+      "find": "  if (wallet && s && s.result === 'would_succeed')",
+      "replace": "  if (s && s.result === 'would_succeed')",
+      "expect": "FAIL Robinhood Chain, a dry run in an answer for no wallet of this check"
+    },
+    {
+      "name": "a pause not read reads as not paused",
+      "find": "  if (!tp || (tp.paused !== true && tp.paused !== false)) return r('transfers_allow_buyer', null,",
+      "replace": "  if (!tp) return r('transfers_allow_buyer', null,",
+      "expect": "FAIL Robinhood Chain, paused() not read: unknown (transfers_unread)"
+    },
+    {
+      "name": "a paused value that is not a boolean reads as not paused",
+      "find": "(tp.paused !== true && tp.paused !== false)",
+      "replace": "(tp.paused == null)",
+      "expect": "FAIL Robinhood Chain, a paused value that is not a boolean"
+    },
+    {
+      "name": "paused() true is not a deny",
+      "find": "  if (tp.paused === true) return r('transfers_allow_buyer', false, { value: 'paused', evidence: ev, reason: 'transfers_paused' })\n",
+      "replace": "",
+      "expect": "FAIL ...and a paused() reading true in an answer that was not refused"
+    }
+  ]
+}

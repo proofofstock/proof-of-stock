@@ -1,0 +1,28 @@
+{
+  "_finding": "Post-deploy audit, 08.12: /api/status did not say a co-issuer list was not fresh, so stp-health had nothing to alert on; and the denylist's 503 must stay uncached.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/co-issuers.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "status without co_lists",
+      "find": "        co_lists: coLists.status().filter((s) => s.chain === c).map(",
+      "replace": "        co_lists: [].filter((s) => s.chain === c).map(",
+      "expect": "FAIL ...and /api/status says the Ondo list on Robinhood is not fresh, for stp-health to alert on"
+    },
+    {
+      "name": "a stale co-list reported fresh",
+      "find": "registry_age_s: s.registry_age_s, fresh: s.fresh, last_read_failed",
+      "replace": "registry_age_s: s.registry_age_s, fresh: true, last_read_failed",
+      "expect": "FAIL ...and /api/status says the Ondo list on Robinhood is not fresh, for stp-health to alert on"
+    },
+    {
+      "name": "the denylist 503 cached",
+      "find": "list of flags could not be checked against the issuer list right now` }, undefined, { ...cors, 'retry-after': '60' })",
+      "replace": "list of flags could not be checked against the issuer list right now` }, undefined, { ...cors, 'retry-after': '60', 'cache-control': 'public, max-age=60' })",
+      "expect": "FAIL ...and that 503 may not be cached (post-deploy audit, 08.12)"
+    }
+  ]
+}

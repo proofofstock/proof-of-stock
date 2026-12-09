@@ -1,0 +1,22 @@
+{
+  "_finding": "The domain move (docs/domain-move-tz.md step D): a docs link to either of our hosts opens in place, and only by its exact origin. Matched by prefix, a link to proofofstock.com opened apart as if it were someone else's site, and a look-alike such as proofofstock.xyz.example.com opened in place as if it were ours. Outside review of #275: the link is resolved first, since //example.com and HTTPS://example.com skipped a lower-case scheme test and opened in place.",
+  "target": "apps/stocks-docs.mjs",
+  "runner": [
+    "node",
+    "apps/security.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "our own links are matched by the old prefix again",
+      "find": "          const external = Boolean(resolved && /^https?:$/.test(resolved.protocol) && !isOurs(resolved.href))",
+      "replace": "          const external = /^https?:\\/\\//.test(href) && !href.startsWith('https://proofofstock.xyz')",
+      "expect": "FAIL a link to either of our hosts opens in place"
+    },
+    {
+      "name": "the link is compared as written, not resolved",
+      "find": "          const external = Boolean(resolved && /^https?:$/.test(resolved.protocol) && !isOurs(resolved.href))",
+      "replace": "          const external = /^https?:\\/\\//.test(href) && !isOurs(href)",
+      "expect": "FAIL ...a scheme-relative or upper-case web link opens apart too"
+    }
+  ]
+}

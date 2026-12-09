@@ -1,0 +1,28 @@
+{
+  "_finding": "Post-deploy audit of #439, 09.12: with one chain not read, the report picture drew the chain read alone, named neither, and with no row there said \"No look-alike on the list right now.\". It now names the chain not read and whose figures it shows, and never says no look-alike while a chain is not read.",
+  "target": "apps/stocks-impostor-card.mjs",
+  "runner": [
+    "node",
+    "apps/impostors-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the chain not read not named",
+      "find": "  if (unread.length) c.text('caps',",
+      "replace": "  if (false) c.text('caps',",
+      "expect": "FAIL a chain not read: the picture names it and says whose figures they are"
+    },
+    {
+      "name": "\"no look-alike\" while a chain is not read",
+      "find": "unread.length ? `Not known right now: ${unread.join(' and ')} is not read.` : 'No look-alike on the list right now.'",
+      "replace": "'No look-alike on the list right now.'",
+      "expect": "FAIL ...and never says no look-alike is on the list"
+    },
+    {
+      "name": "\"not known\" with every chain read",
+      "find": "unread.length ? `Not known right now: ${unread.join(' and ')} is not read.` : 'No look-alike on the list right now.'",
+      "replace": "`Not known right now: ${unread.join(' and ')} is not read.`",
+      "expect": "FAIL every chain read and none listed: no look-alike, and no chain named as not read"
+    }
+  ]
+}

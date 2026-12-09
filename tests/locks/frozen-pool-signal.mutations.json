@@ -1,0 +1,40 @@
+{
+  "_finding": "A single pool nobody trades keeps its price, and its premium then moves only with the issuer's reference (peg audit, 05.12). premium_above is not given when the pool's price stood still at both readings of the crossing; the state stays, so a rise the pool itself makes is signalled later.",
+  "target": "evm/core/stocks/signals.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/signals.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a rise only the reference made is signalled",
+      "find": "      if (cls === 'out' && pending.still === true && still === true) { pending = null; continue }\n",
+      "replace": "",
+      "expect": "FAIL a rise past the threshold with the pool still at both readings: no premium_above"
+    },
+    {
+      "name": "one still reading is enough to suppress",
+      "find": "      if (cls === 'out' && pending.still === true && still === true) { pending = null; continue }\n",
+      "replace": "      if (cls === 'out' && (pending.still === true || still === true)) { pending = null; continue }\n",
+      "expect": "FAIL the pool moved at the first reading of the pair: signalled"
+    },
+    {
+      "name": "a suppressed rise moves the state",
+      "find": "      if (cls === 'out' && pending.still === true && still === true) { pending = null; continue }\n",
+      "replace": "      if (cls === 'out' && pending.still === true && still === true) { state = cls; pending = null; continue }\n",
+      "expect": "FAIL ...and once the pool itself moves while out, the rise is signalled then"
+    },
+    {
+      "name": "a return is suppressed too",
+      "find": "      if (cls === 'out' && pending.still === true && still === true) { pending = null; continue }\n",
+      "replace": "      if (pending.still === true && still === true) { pending = null; continue }\n",
+      "expect": "FAIL a return is signalled whether the pool moved or not"
+    },
+    {
+      "name": "an unknown flag counts as still",
+      "find": "      if (cls === 'out' && pending.still === true && still === true) { pending = null; continue }\n",
+      "replace": "      if (cls === 'out' && pending.still !== false && still !== false) { pending = null; continue }\n",
+      "expect": "FAIL above: the confirming reading, with the first one named"
+    }
+  ]
+}

@@ -1,0 +1,484 @@
+{
+  "_finding": "check_before_buy decides ALLOW, DENY or UNKNOWN for a planned purchase (evm/core/stocks/check-before-buy.mjs). No evidence, no allow: an enforced rule that could not be checked makes the decision unknown, a failed one deny; listed needs the list proof; the fixed rules cannot be named in a policy; a rule turned off is not computed; pool life that is not served, a stale depth, a restricted token for an unknown buyer and a missing dry run are unknown, never held; a passport from another read of the issuer list is not mixed in; a look-alike's text never enters the sentence. A rule that holds only because its source publishes nothing (Base halts: not_reported; Robinhood Chain B20: not_applicable) says so in basis and in the sentence, and policy.strict makes it unknown (no_source) without touching any other rule. A contract another issuer lists on the chain (Ondo on Robinhood Chain), which /verify reports as listed by that issuer, is unknown (other_issuer) by the verdict's issuer, never the chain's own listing and never allow. strict refuses only not_reported; not_applicable is a fact and holds. multiplier_not_pending is not_reported on Base and unknown with no multiplier. A tracked pool already drained or gone is unknown, not silence. An issuer reference older than the DEFAULT age limit is unknown (reference_held), never deny (owner, 03.12.2026: Coinbase refreshes its NAV at irregular times); past a limit the caller set, it is a deny. Only a limit marked default softens it: an input with no policy source denies (fail closed). Every pool a quoted route goes through is checked by pool_not_drained_24h: an aggregator route by its pool_ids, a route whose pools are not all named is unknown, never the deepest pool alone (outside audit, 05.12). simulated_buy holds only with the sell-back of the quoted tokens read and at least half the input, on Robinhood Chain too where simulate_buy judges no line; a sell-back not read is unknown (sell_back_unread), none back or under half is deny (sell_back_low), and a dry run that would succeed does not stand in for it. Audit of 05.12: on Base a no_route of one line denies only with the other line read (no route, or its venue refused), never while it was down, busy or unchecked; trading_not_halted and multiplier_not_pending read the issuer's record as the server holds it now (currentOf) beside the reading, deny when either says halted or pending, and are unknown (issuer_record_unavailable) without that record; min_liquidity is unknown (no_reading) when the pools could not be read and stale on a negative age; pool_not_drained_24h is unknown when pool life's refresh failed (pool_life_error) or its last reading of the pool is past READING_STALE_S (pool_life_stale); a quote past QUOTE_TTL_S at the answer is unknown (quote_expired); the B20 sender policy refusing the wallet is a deny; an answer for another chain, amount, slippage or wallet is used for nothing (answer_mismatch). Review 05.12: no fit quote on Base denies only with every line read (an unread line may be the fit one); a quote past its validity neither holds nor fails max_premium and max_price_impact; a quote or a pool-life reading dated ahead of the answer is stale.",
+  "target": "evm/core/stocks/check-before-buy.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/check-before-buy.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "an unchecked rule no longer stops an allow",
+      "find": "  if (on.some((x) => x.ok !== true)) return 'unknown'\n",
+      "replace": "",
+      "expect": "FAIL deny on any enforced false, unknown on any enforced null"
+    },
+    {
+      "name": "listed without its list proof is believed",
+      "find": "  if (v.listed === true && v.address && shaOf(proof)) return",
+      "replace": "  if (v.listed === true && v.address) return",
+      "expect": "FAIL listed without a list proof is not allow"
+    },
+    {
+      "name": "a policy may name a fixed rule",
+      "find": "    if (FIXED_RULES.includes(k)) return { error: `${k} is always checked; a policy cannot turn it off` }\n",
+      "replace": "",
+      "expect": "FAIL the fixed rule issuer_listed cannot be named in a policy"
+    },
+    {
+      "name": "pool life that is not served passes the pool rule",
+      "find": "  if (!life.available) return r('pool_not_drained_24h', null, { limit: POOL_WINDOW_S, reason: 'pool_life_unavailable' })",
+      "replace": "  if (!life.available) return r('pool_not_drained_24h', true, { limit: POOL_WINDOW_S })",
+      "expect": "FAIL the pool rule on, pool life not served"
+    },
+    {
+      "name": "a depth read long ago still decides",
+      "find": "  if (!Number.isFinite(latest.age_s) || latest.age_s < 0 || latest.age_s > READING_STALE_S) return r('min_liquidity', null, { limit, evidence: ev, reason: 'reading_stale' })\n",
+      "replace": "",
+      "expect": "FAIL a depth read an hour ago"
+    },
+    {
+      "name": "a passport from another read of the issuer list is mixed in",
+      "find": "shaOf(passport.list_proof) === shaOf(listProofOf(sim)) && ",
+      "replace": "",
+      "expect": "FAIL a passport from another read of the issuer list is not mixed in"
+    },
+    {
+      "name": "require_dry_run is met by a quote alone",
+      "find": "  if (requireDryRun) return r('simulated_buy', null, { value: 'quoted', limit, evidence: ev, reason: 'no_wallet' })\n",
+      "replace": "",
+      "expect": "FAIL require_dry_run without a wallet"
+    },
+    {
+      "name": "restricted transfers pass for an unknown buyer",
+      "find": "  if (wallet && pol && pol.receive === true) return r('transfers_allow_buyer', true,",
+      "replace": "  if (true) return r('transfers_allow_buyer', true,",
+      "expect": "FAIL restricted, buyer unknown"
+    },
+    {
+      "name": "a rule turned off is still computed against a null limit",
+      "find": "  const gate = (rule, f) => (enforcedOf(rule, P) ? f() : r(rule, null, { reason: 'turned_off' }))",
+      "replace": "  const gate = (rule, f) => f()",
+      "expect": "FAIL the depth rule off: not computed"
+    },
+    {
+      "name": "a look-alike's symbol reaches the sentence",
+      "find": "symbol: bound && v.listed === true ? v.symbol ?? null : null, issuer:",
+      "replace": "symbol: v.symbol ?? (v.impostor && v.impostor.imitates_symbol) ?? null, issuer:",
+      "expect": "FAIL ...the sentence names none of its own text"
+    },
+    {
+      "name": "no fit quote is read as an outage, not a deny",
+      "find": "const QUOTE_FAILS = Object.freeze(['no_fit_quote', 'venue_not_allowed_by_issuer', 'wallet_not_allowed_by_issuer'])",
+      "replace": "const QUOTE_FAILS = Object.freeze([])",
+      "expect": "FAIL no fit quote for the size"
+    },
+    {
+      "name": "a missing halt field on any reference passes",
+      "find": "  if (cur.halted == null && cur.reference_kind === 'nav_total_return' && ref.kind === 'nav_total_return') return",
+      "replace": "  if (cur.halted == null) return",
+      "expect": "FAIL a Robinhood quote without its halt field"
+    },
+    {
+      "name": "silence on one tracked pool covers the quoted one too",
+      "find": "!pools.every((x) => x === life.tracked_pool)",
+      "replace": "!pools.includes(life.tracked_pool)",
+      "expect": "FAIL the quoted pool is not the one pool life tracks"
+    },
+    {
+      "name": "a malformed pool event is dropped quietly",
+      "find": "  if (!liq.pool_events_24h.every((e) => e && typeof e === 'object' && typeof e.event === 'string' && typeof e.pool === 'string')) return { available: false }\n  const events = liq.pool_events_24h\n",
+      "replace": "  const events = liq.pool_events_24h.filter((e) => e && typeof e === 'object' && typeof e.event === 'string' && typeof e.pool === 'string')\n",
+      "expect": "FAIL a pool event that cannot be read"
+    },
+    {
+      "name": "a premium compared with another limit is believed",
+      "find": "  if (c.limit !== limit) return r('max_premium', null, { value, limit, evidence: ev, reason: 'no_premium' })\n",
+      "replace": "",
+      "expect": "FAIL a premium compared with another limit"
+    },
+    {
+      "name": "a verdict about another address is used",
+      "find": "  if (v.address != null && v.address !== input.token) return false\n",
+      "replace": "",
+      "expect": "FAIL a simulate_buy verdict about another address"
+    },
+    {
+      "name": "strict is ignored",
+      "find": "    if (P.strict && y.enforced && y.ok === true && NO_SOURCE_BASES.includes(y.basis)) return { ...y, ok: null, reason: 'no_source' }\n",
+      "replace": "",
+      "expect": "FAIL Base, strict: both are unknown (no_source)"
+    },
+    {
+      "name": "a missing halt field reads as checked",
+      "find": "return r('trading_not_halted', true, { value: 'not_reported', basis: 'not_reported', evidence:",
+      "replace": "return r('trading_not_halted', true, { value: 'not_reported', evidence:",
+      "expect": "FAIL Base, default: the halt and the pending multiplier hold as not_reported"
+    },
+    {
+      "name": "not_applicable comes back as a basis",
+      "find": "export const BASES = Object.freeze(['checked', 'not_reported'])",
+      "replace": "export const BASES = Object.freeze(['checked', 'not_reported', 'not_applicable'])",
+      "expect": "FAIL not_applicable is no basis any more"
+    },
+    {
+      "name": "the allow no longer names a rule with no source",
+      "find": "  if (a.decision === 'allow') return `ALLOW for ${what}: all ${on.length} enforced rules held${vacuous.length ? `, ${vacuous.join(' and ')} because there is nothing to read` : ''}. ${tail}`",
+      "replace": "  if (a.decision === 'allow') return `ALLOW for ${what}: all ${on.length} enforced rules held. ${tail}`",
+      "expect": "FAIL Base, default: the halt and the pending multiplier hold as not_reported"
+    },
+    {
+      "name": "co-listing ignored",
+      "find": "  const co = coListingOf(input, sim)\n  if (co) return r('issuer_listed'",
+      "replace": "  const co = null\n  if (co) return r('issuer_listed'",
+      "expect": "FAIL an Ondo listing is unknown"
+    },
+    {
+      "name": "primary issuer counted as other",
+      "find": "  if (name === PRIMARY_KEY[input.chain]) return null\n",
+      "replace": "",
+      "expect": "FAIL the chain's own issuer in the verdict is not other_issuer"
+    },
+    {
+      "name": "a not-listed verdict counted as other issuer",
+      "find": "  if (v.listed !== true) return null\n  const name = v.issuer",
+      "replace": "  const name = v.issuer",
+      "expect": "FAIL a not-listed verdict is never other_issuer"
+    },
+    {
+      "name": "co-listing sentence generic",
+      "find": "  if (co) return `UNKNOWN",
+      "replace": "  if (false) return `UNKNOWN",
+      "expect": "FAIL ...the sentence says whose list it is on"
+    },
+    {
+      "name": "co-listing in the look-alike rule ignored",
+      "find": "  const co = coListingOf(input, sim)\n  if (co) return r('not_lookalike'",
+      "replace": "  const co = null\n  if (co) return r('not_lookalike'",
+      "expect": "FAIL an Ondo listing is unknown"
+    },
+    {
+      "name": "the answer names the chain issuer for a co-listing",
+      "find": "issuer: co ? co.label : ISSUER_OF_CHAIN[input.chain],",
+      "replace": "issuer: ISSUER_OF_CHAIN[input.chain],",
+      "expect": "FAIL ...the evidence names Ondo, and the answer names Ondo as the issuer"
+    },
+    {
+      "name": "no multiplier reads as held",
+      "find": "  if (cur.multiplier == null || iss.multiplier == null) return r('multiplier_not_pending', null, { evidence: ev, reason: 'no_source' })\n",
+      "replace": "",
+      "expect": "FAIL no multiplier at all: unknown (no_source)"
+    },
+    {
+      "name": "Coinbase multiplier reads as checked",
+      "find": "  if (chain === 'base') return r('multiplier_not_pending', true, { value: 'not_reported', basis: 'not_reported',",
+      "replace": "  if (chain === 'nowhere') return r('multiplier_not_pending', true, { value: 'not_reported', basis: 'not_reported',",
+      "expect": "FAIL Base: Coinbase publishes no pending multiplier"
+    },
+    {
+      "name": "a pool already down reads as silence",
+      "find": "  if (POOL_DOWN_STATES.includes(life.tracked_state)) return r('pool_not_drained_24h', null,",
+      "replace": "  if (false) return r('pool_not_drained_24h', null,",
+      "expect": "FAIL the tracked pool already drained or gone"
+    },
+    {
+      "name": "a malformed issuer reads as the chain own listing",
+      "find": "  if (name === PRIMARY_KEY[input.chain]) return null\n",
+      "replace": "  if (typeof name !== 'string' || name === PRIMARY_KEY[input.chain]) return null\n",
+      "expect": "FAIL a listed verdict whose issuer is null"
+    },
+    {
+      "name": "no multiplier hides a pending one",
+      "find": "  if (nowPending || pendingOf(iss.multiplier, iss.multiplier_pending)) return",
+      "replace": "  if ((nowPending || pendingOf(iss.multiplier, iss.multiplier_pending)) && iss.multiplier != null) return",
+      "expect": "FAIL a pending multiplier with no current one still denies"
+    },
+    {
+      "name": "an unknown pool state is silence",
+      "find": "  if (life.tracked_state !== 'alive') return r('pool_not_drained_24h', null,",
+      "replace": "  if (false) return r('pool_not_drained_24h', null,",
+      "expect": "FAIL ...a pool life state missing or unknown to us is not silence"
+    },
+    {
+      "name": "co-listing checked after the look-alike",
+      "find": "  const co = coListingOf(input, sim)\n  if (co) return r('not_lookalike', null, { value: 'other_issuer', evidence: { ...ev, listed_by: co.label }, reason: 'other_issuer' })\n  if (v.impostor) return r('not_lookalike', false, { value: false, evidence: ev, reason: 'impostor' })",
+      "replace": "  if (v.impostor) return r('not_lookalike', false, { value: false, evidence: ev, reason: 'impostor' })\n  const co = coListingOf(input, sim)\n  if (co) return r('not_lookalike', null, { value: 'other_issuer', evidence: { ...ev, listed_by: co.label }, reason: 'other_issuer' })",
+      "expect": "FAIL ...a one-issuer look-alike reading of an Ondo listing is not a deny"
+    },
+    {
+      "name": "an old reference under the default limit denies again",
+      "find": "  return callerSet ? r('max_reference_age', false,",
+      "replace": "  return true ? r('max_reference_age', false,",
+      "expect": "FAIL a held reference under the default limit"
+    },
+    {
+      "name": "a limit the caller set no longer denies an old reference",
+      "find": "  return callerSet ? r('max_reference_age', false,",
+      "replace": "  return false ? r('max_reference_age', false,",
+      "expect": "FAIL a held reference past a limit the caller set"
+    },
+    {
+      "name": "a missing policy source softens an old reference",
+      "find": "const ageLimitIsCallers = !(input.policySource && input.policySource.max_reference_age_s === 'default')",
+      "replace": "const ageLimitIsCallers = !!(input.policySource && input.policySource.max_reference_age_s === 'caller')",
+      "expect": "FAIL an input with no policy source fails closed"
+    },
+    {
+      "name": "only route.pool is checked, an aggregator route's pools are not",
+      "find": "const quoted = routePoolsOf(sim.quote)",
+      "replace": "const quoted = sim.quote && sim.quote.route && sim.quote.route.pool ? [low(sim.quote.route.pool)] : []",
+      "expect": "FAIL KyberSwap through a second pool that drained"
+    },
+    {
+      "name": "a route whose pools are not all named passes on the deepest pool",
+      "find": "  if (quoted == null) return r('pool_not_drained_24h', null, { limit: POOL_WINDOW_S, evidence: ev, reason: 'pool_not_tracked' })\n",
+      "replace": "",
+      "expect": "FAIL a route with a hop that names no pool"
+    },
+    {
+      "name": "a v4 pool id in the route is dropped",
+      "find": "route.pool_ids.every((x) => typeof x === 'string' && POOL_ID.test(x))",
+      "replace": "route.pool_ids.every((x) => typeof x === 'string' && ADDRESS.test(x))",
+      "expect": "FAIL a Uniswap v4 pool id in the route is checked by its id"
+    },
+    {
+      "name": "a sell-back not read holds",
+      "find": "  if (exit.ok !== true) return r('simulated_buy', null, { value: 'quoted', limit, evidence: ev, reason: 'sell_back_unread' })\n",
+      "replace": "",
+      "expect": "FAIL Base, a sell-back not read (timed_out)"
+    },
+    {
+      "name": "a sell-back under the floor holds",
+      "find": "  if (exit.ok === false) return r('simulated_buy', false,",
+      "replace": "  if (exit.ok === 'never') return r('simulated_buy', false,",
+      "expect": "FAIL Robinhood Chain, a sell-back under half the input"
+    },
+    {
+      "name": "a sell-back with no route is not read, not low",
+      "find": "  if (sb.result === 'no_route') return { ok: false, evidence: { ...ev, share: 0 } }",
+      "replace": "  if (sb.result === 'no_route') return { ok: null, evidence: { ...ev, share: 0 } }",
+      "expect": "FAIL Robinhood Chain, a sell-back with no route"
+    },
+    {
+      "name": "exactly half is under the floor",
+      "find": "return { ok: share >= min, evidence: { ...ev, share } }",
+      "replace": "return { ok: share > min, evidence: { ...ev, share } }",
+      "expect": "FAIL ...exactly half the input holds"
+    },
+    {
+      "name": "the dry run stands in for the sell-back",
+      "find": "  // A quote is fit only with its sell-back read (owner, 05.12)",
+      "replace": "  if (s && s.result === 'would_succeed') return r('simulated_buy', true, { value: 'would_succeed', limit, evidence: ev })\n  // A quote is fit only with its sell-back read (owner, 05.12)",
+      "expect": "FAIL ...and a dry run that would succeed does not stand in for the sell-back"
+    },
+    {
+      "name": "a sell-back from another venue is taken",
+      "find": "  if (sb.source != null && qs != null && sb.source !== qs) return { ok: null, evidence: ev }\n",
+      "replace": "",
+      "expect": "FAIL a sell-back from another venue than the one quoted"
+    },
+    {
+      "name": "an unread sell-back hides a revert",
+      "find": "  if (s && s.result === 'would_revert') return r('simulated_buy', false,",
+      "replace": "  if (s && s.result === 'never') return r('simulated_buy', false,",
+      "expect": "FAIL a dry run that would revert is a deny even when the sell-back was not read"
+    },
+    {
+      "name": "a single-pool route is taken at its word",
+      "find": "ADDRESS.test(String(route.pool || '')) && !(route.hops > 1) && route.pool_ids == null ?",
+      "replace": "ADDRESS.test(String(route.pool || '')) ?",
+      "expect": "FAIL a single-pool route that says it has more hops"
+    },
+    {
+      "name": "Aerodrome's no_route denies while KyberSwap was not read",
+      "find": "    if (noRouteIsFact(sim, chain)) return r('simulated_buy', false",
+      "replace": "    if (true) return r('simulated_buy', false",
+      "expect": "FAIL Base, Aerodrome no_route and KyberSwap not read (aggregator_unavailable): simulated_buy unknown (quote_unavailable), never deny"
+    },
+    {
+      "name": "the halt in the list now is not read",
+      "find": "  if ((ref && ref.halted === true) || (cur && cur.halted === true)) return r('trading_not_halted', false",
+      "replace": "  if (ref && ref.halted === true) return r('trading_not_halted', false",
+      "expect": "FAIL the list now says halted, the reading 20 minutes ago did not: deny (halted)"
+    },
+    {
+      "name": "no record of the list now: the reading alone holds the halt",
+      "find": "  if (!cur) return r('trading_not_halted', null, { evidence: ev, reason: 'issuer_record_unavailable' })",
+      "replace": "  if (!cur) return r('trading_not_halted', ref && ref.halted === false ? true : null, { evidence: ev, reason: 'issuer_record_unavailable' })",
+      "expect": "FAIL no record of the list now: both rules unknown (issuer_record_unavailable), never allow on the reading alone"
+    },
+    {
+      "name": "a record of another address is taken as this token's",
+      "find": "  const cur = pp && current && typeof current === 'object' && current.address === input.token ? current : null",
+      "replace": "  const cur = pp && current && typeof current === 'object' ? current : null",
+      "expect": "FAIL a record of another address is not this token's: unknown"
+    },
+    {
+      "name": "a pending multiplier in the list now is not read",
+      "find": "  const nowPending = cur ? pendingOf(cur.multiplier, cur.multiplier_pending) : false",
+      "replace": "  const nowPending = false",
+      "expect": "FAIL the list now names a pending multiplier the reading did not: deny (pending), its value the list's"
+    },
+    {
+      "name": "a failed pool read is taken as no pool",
+      "find": "  if (depth == null && !(typeof seen === 'number' && Number.isFinite(seen) && seen >= 0)) return r('min_liquidity', null, { limit, evidence: ev, reason: 'no_reading' })\n",
+      "replace": "",
+      "expect": "FAIL the pool read failed (pools.seen null): min_liquidity unknown (no_reading), never deny"
+    },
+    {
+      "name": "a reading dated in the future is fresh",
+      "find": "latest.age_s < 0 || latest.age_s > READING_STALE_S",
+      "replace": "latest.age_s > READING_STALE_S",
+      "expect": "FAIL a reading dated in the future (age_s negative): reading_stale, not fresh"
+    },
+    {
+      "name": "a failed pool-life refresh is not seen",
+      "find": "  if (!Object.hasOwn(liq, 'pool_life_error') || liq.pool_life_error !== null) return { available: false }\n",
+      "replace": "",
+      "expect": "FAIL the site's last refresh of pool life failed: unknown (pool_life_unavailable), never held"
+    },
+    {
+      "name": "pool life of any age is silence that counts",
+      "find": "  if (lifeAge == null || lifeAge < 0 || lifeAge > READING_STALE_S) return",
+      "replace": "  if (false) return",
+      "expect": "FAIL the tracked pool last read 3 days ago: unknown (pool_life_stale), its age in the evidence"
+    },
+    {
+      "name": "a quote past its validity holds",
+      "find": "  if (age == null || age < 0 || age > QUOTE_TTL_S) return r('simulated_buy', null",
+      "replace": "  if (false) return r('simulated_buy', null",
+      "expect": "FAIL a quote 40 s old: simulated_buy unknown (quote_expired), never allow"
+    },
+    {
+      "name": "the B20 sender policy refusing the wallet is not a deny",
+      "find": "  if (pol && pol.send === false) return",
+      "replace": "  if (false) return",
+      "expect": "FAIL the sender policy refuses the wallet: deny on transfers_allow_buyer (wallet_not_allowed_by_issuer)"
+    },
+    {
+      "name": "an answer for another amount is used",
+      "find": "  if (!sim.amount_in || sim.amount_in.usd !== input.usd) return false\n",
+      "replace": "",
+      "expect": "FAIL an answer for another amount: every enforced rule unknown (answer_mismatch), no quote, no symbol"
+    },
+    {
+      "name": "an answer for another chain is used",
+      "find": "  if (!sim || typeof sim !== 'object' || sim.chain !== input.chain) return false",
+      "replace": "  if (!sim || typeof sim !== 'object') return false",
+      "expect": "FAIL an answer for another chain: every enforced rule unknown (answer_mismatch), no quote, no symbol"
+    },
+    {
+      "name": "an answer for another slippage is used",
+      "find": "  if (sim.quote && sim.quote.slippage_bps != null && sim.quote.slippage_bps !== input.slippageBps) return false\n",
+      "replace": "",
+      "expect": "FAIL an answer for another slippage: every enforced rule unknown (answer_mismatch), no quote, no symbol"
+    },
+    {
+      "name": "a dry run for another wallet is used",
+      "find": "  if (input.wallet && sim.simulation && sim.simulation.wallet != null && sim.simulation.wallet !== input.wallet) return false\n",
+      "replace": "",
+      "expect": "FAIL a dry run for another wallet: unknown (answer_mismatch)"
+    },
+    {
+      "name": "no fit quote denies while another line was not read",
+      "find": "    if (q.reason === 'no_fit_quote' && !noFitIsFact(sim, chain)) return r('simulated_buy', null,",
+      "replace": "    if (false) return r('simulated_buy', null,",
+      "expect": "FAIL Aerodrome unfit, KyberSwap not read (aggregator_unavailable): unknown (quote_unavailable), never deny"
+    },
+    {
+      "name": "one unfit line is taken for every line read",
+      "find": "  return ['aerodrome', 'kyberswap'].every((src) => v[src] && ((v[src].result === 'ok' && v[src].fit === false)",
+      "replace": "  return ['aerodrome', 'kyberswap'].some((src) => v[src] && ((v[src].result === 'ok' && v[src].fit === false)",
+      "expect": "FAIL KyberSwap unfit, Aerodrome not read (rpc_unavailable): unknown, never deny"
+    },
+    {
+      "name": "an expired quote fails max_premium",
+      "find": "    const ofQuote = (x) => (expired && x.ok !== null ?",
+      "replace": "    const ofQuote = (x) => (false && x.ok !== null ?",
+      "expect": "FAIL a quote 40 s old over the premium limit: max_premium unknown (quote_expired), not deny"
+    },
+    {
+      "name": "an expired quote fails max_price_impact",
+      "find": "gate('max_price_impact', () => ofSequencer(ofQuote(impactRule(sim, P.max_price_impact))))",
+      "replace": "gate('max_price_impact', () => ofSequencer(impactRule(sim, P.max_price_impact)))",
+      "expect": "FAIL ...and max_price_impact unknown (quote_expired) too"
+    },
+    {
+      "name": "a quote dated ahead of the answer holds",
+      "find": "  if (age == null || age < 0 || age > QUOTE_TTL_S) return r('simulated_buy'",
+      "replace": "  if (age == null || age > QUOTE_TTL_S) return r('simulated_buy'",
+      "expect": "FAIL a quote dated a minute ahead of the answer: unknown (quote_expired), never held"
+    },
+    {
+      "name": "pool life read ahead of the answer holds",
+      "find": "  if (lifeAge == null || lifeAge < 0 || lifeAge > READING_STALE_S)",
+      "replace": "  if (lifeAge == null || lifeAge > READING_STALE_S)",
+      "expect": "FAIL a pool last read an hour ahead of the answer: unknown (pool_life_stale), never held"
+    },
+    {
+      "name": "premium and impact hold on a quote dated ahead",
+      "find": "(qAge == null || qAge < 0 || qAge > QUOTE_TTL_S)",
+      "replace": "(qAge == null || qAge > QUOTE_TTL_S)",
+      "expect": "FAIL ...and max_premium and max_price_impact do not hold on a quote dated ahead (quote_expired)"
+    },
+    {
+      "name": "premium and impact hold on a quote with no time",
+      "find": "(qAge == null || qAge < 0 || qAge > QUOTE_TTL_S)",
+      "replace": "(qAge < 0 || qAge > QUOTE_TTL_S)",
+      "expect": "FAIL a quote with no time: max_premium and max_price_impact do not hold on it either (quote_expired)"
+    },
+    {
+      "name": "the answer quote drops its block",
+      "find": "quoted_at: sim.quote.quoted_at, block: sim.quote.block ?? null,",
+      "replace": "quoted_at: sim.quote.quoted_at,",
+      "expect": "FAIL the answer quote names its block"
+    },
+    {
+      "name": "the simulated_buy evidence drops the block",
+      "find": "quoted_at: q.quoted_at ?? null, block: q.block ?? null,",
+      "replace": "quoted_at: q.quoted_at ?? null,",
+      "expect": "FAIL ...and so does the simulated_buy evidence"
+    },
+    {
+      "name": "a stale issuer list still lists",
+      "find": "  if (proof && proof.stale !== false) return r('issuer_listed', null, { value: v.listed ?? null, evidence: ev, reason: 'registry_unavailable' })\n",
+      "replace": "",
+      "expect": "FAIL listed on a list the server could not read again (stale)"
+    },
+    {
+      "name": "a proof silent on staleness is taken as fresh",
+      "find": "  if (proof && proof.stale !== false) return",
+      "replace": "  if (proof && proof.stale === true) return",
+      "expect": "FAIL a proof that does not say whether its list is stale counts as stale"
+    },
+    {
+      "name": "an allow that rests on nothing to read is told as checked",
+      "find": "  return { allow_basis: unverified.length ? 'partly_unverified' : 'checked', unverified_rules: unverified }",
+      "replace": "  return { allow_basis: 'checked', unverified_rules: [] }",
+      "expect": "FAIL Base, default: the allow is partly_unverified, and names the two rules that held with nothing to read"
+    },
+    {
+      "name": "a deny or an unknown carries an allow basis",
+      "find": "  if (decision !== 'allow') return { allow_basis: null, unverified_rules: [] }",
+      "replace": "",
+      "expect": "FAIL not an allow: no basis and no list, whatever held on nothing"
+    },
+    {
+      "name": "a fall pool life is still holding passes as silence",
+      "find": "  if (life.tracked_pending) return r('pool_not_drained_24h', null,",
+      "replace": "  if (false) return r('pool_not_drained_24h', null,",
+      "expect": "FAIL a drop pool life is still holding: unknown (pool_fall_pending), never held, the fall in the evidence"
+    },
+    {
+      "name": "a block that does not say whether a fall is held passes as silence",
+      "find": "  if (life.tracked_pending === undefined) return r('pool_not_drained_24h', null,",
+      "replace": "  if (false) return r('pool_not_drained_24h', null,",
+      "expect": "FAIL a pool-life block that does not say whether a fall is being held: unknown, not held"
+    },
+    {
+      "name": "a pending fall in a shape we do not know reads as no fall held",
+      "find": "typeof pf.since === 'string' ? pf.since : null } : undefined",
+      "replace": "typeof pf.since === 'string' ? pf.since : null } : null",
+      "expect": "FAIL ...nor one that says it in a shape we do not know (a string, true, a number): only null is no fall held"
+    }
+  ]
+}

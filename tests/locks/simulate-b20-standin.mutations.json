@@ -1,0 +1,16 @@
+{
+  "_finding": "simulate_buy's venue check hands the B20 third to rolesAt (09.12): a 429 from the first RPC of the pair does not make the line venue_unchecked while the third can stand in.",
+  "target": "apps/stocks-simulate.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-simulate.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the venue check reads the pair alone",
+      "find": "rolesAt({ fetchImpl: f, urls: b20Urls, third: b20Stand, ",
+      "replace": "rolesAt({ fetchImpl: f, urls: b20Urls, ",
+      "expect": "FAIL ...with the third (built in): it stands in for the gateway"
+    }
+  ]
+}

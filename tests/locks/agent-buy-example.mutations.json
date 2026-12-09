@@ -1,0 +1,268 @@
+{
+  "_finding": "The agent buy example is the one place where the guard's answer turns into a swap. It must hold Proof of Stock's simulate_buy answer to the contract, chain and amount asked and to the issuer's reference (the service's check and its own), send a wallet only in a POST body, take a dry run as a pass only when it succeeded for that very wallet with no revert, hold the fresh route it builds to the quote's minimum and the reference, take the service's words only as codes, build a swap only for the user's own wallet and only to the aggregator's router, and build nothing unless a wallet was given. Outside review, 30.11, added the price, dry-run, chain, amount and code locks. Outside audit, 08.12 (C-2): the built calldata must name the contract checked, the wallet and USDC.",
+  "target": "packages/proofofstock-guard/examples/agent-buy.mjs",
+  "runner": [
+    "node",
+    "packages/proofofstock-guard/examples/agent-buy.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a route for another contract is built",
+      "find": "String(rs.tokenOut).toLowerCase() !== address ||",
+      "replace": "false &&",
+      "expect": "FAIL a route for any other contract than the one checked is refused"
+    },
+    {
+      "name": "the price is not held to the issuer's reference",
+      "find": "  if (!within) return stop(1, 'refused',",
+      "replace": "  if (false) return stop(1, 'refused',",
+      "expect": "FAIL a quote outside the limit is refused"
+    },
+    {
+      "name": "a swap to any router is accepted",
+      "find": "if (String(tx.routerAddress).toLowerCase() !== KYBER_ROUTER)",
+      "replace": "if (false)",
+      "expect": "FAIL a built swap to any other contract than the router is refused"
+    },
+    {
+      "name": "a swap is built without a wallet being given",
+      "find": "if (!from) { say(",
+      "replace": "if (false) { say(",
+      "expect": "FAIL ...and without a wallet it is a GET with no wallet in it, no dry run, and nothing is built"
+    },
+    {
+      "name": "a paused token is quoted",
+      "find": "p.issuer.paused.length)",
+      "replace": "false)",
+      "expect": "FAIL a paused token is refused before any quote"
+    },
+    {
+      "name": "the look-alike is bought after the guard pointed elsewhere",
+      "find": "address = d.use_instead.toLowerCase() }",
+      "replace": "address = handed.toLowerCase() }",
+      "expect": "FAIL ...the quote is asked for the issuer's contract, never the look-alike"
+    },
+    {
+      "name": "the link opens the contract the agent was handed, not the one checked",
+      "find": "  const link = swapLink(address)",
+      "replace": "  const link = swapLink(handed || address)",
+      "expect": "FAIL after the quote, the link opens USDC -> the issuer's contract"
+    },
+    {
+      "name": "a link is printed before the quote is held to the reference",
+      "find": "  if (!(tokens > 0) || !(price > 0)) return stop(1, 'refused', 'The quote gives nothing for the money. Nothing bought.')",
+      "replace": "  print('link   ' + swapLink(address))\n  if (!(tokens > 0) || !(price > 0)) return stop(1, 'refused', 'The quote gives nothing for the money. Nothing bought.')",
+      "expect": "FAIL a refused quote gives no link"
+    },
+    {
+      "name": "the swap pays out to someone other than the user",
+      "find": "sender: from, recipient: onBehalfOf || from",
+      "replace": "sender: from, recipient: '0x0000000000000000000000000000000000000001'",
+      "expect": "FAIL with a wallet, the swap is built for that wallet as sender and recipient"
+    },
+    {
+      "name": "a page whose drawing throws stops the buy",
+      "find": "try { if (onStep) onStep({ step: name, ...o }) } catch (_) {}",
+      "replace": "if (onStep) onStep({ step: name, ...o })",
+      "expect": "FAIL a page whose drawing throws changes nothing in the flow"
+    },
+    {
+      "name": "the approve is unlimited",
+      "find": "word(BigInt(amount).toString(16))",
+      "replace": "'f'.repeat(64)",
+      "expect": "FAIL approve is for USDC, to the router, for exactly the amount"
+    },
+    {
+      "name": "the built swap names no network",
+      "find": "data: tx.data, chainId: BASE_CHAIN_ID }",
+      "replace": "data: tx.data }",
+      "expect": "FAIL ...for Base only: the swap and its approve carry chain id 8453"
+    },
+    {
+      "name": "the person is not told the trade is on Base",
+      "find": "  say('', BASE_ONLY)\n",
+      "replace": "",
+      "expect": "FAIL ...and the person is told the trade is on Base"
+    },
+    {
+      "name": "the Aerodrome link is not pinned to Base",
+      "find": "&chain0=${BASE_CHAIN_ID}&chain1=${BASE_CHAIN_ID}`",
+      "replace": "`",
+      "expect": "FAIL the link opens Aerodrome, which trades on Base only"
+    },
+    {
+      "name": "the person is not told the most to pay on Aerodrome",
+      "find": "  say('', `Aerodrome shows its own price: accept at most $${maxPrice.toFixed(2)}",
+      "replace": "  say('', `Aerodrome shows its own price: accept $${maxPrice.toFixed(2)}",
+      "expect": "FAIL ...with the highest price to accept there"
+    },
+    {
+      "name": "a simulation for another contract is accepted",
+      "find": "if (String(s.verdict.address || '').toLowerCase() !== address) return stop(",
+      "replace": "if (false) return stop(",
+      "expect": "FAIL a simulation for any other contract than the one checked is refused"
+    },
+    {
+      "name": "a refused simulation is bought anyway",
+      "find": "if (s.outcome === 'refused') return stop(",
+      "replace": "if (false) return stop(",
+      "expect": "FAIL a simulation Proof of Stock refused buys nothing"
+    },
+    {
+      "name": "a missing premium lets the buy through",
+      "find": "  if (within == null) return stop(3, 'unavailable',",
+      "replace": "  if (false) return stop(3, 'unavailable',",
+      "expect": "FAIL ...no premium at all: the buy stops"
+    },
+    {
+      "name": "the wallet goes in the URL, not a POST body",
+      "find": "const viaPost = Boolean(wallet)",
+      "replace": "const viaPost = false; args.wallet = wallet",
+      "expect": "FAIL with a wallet, it goes in a POST body, never in a URL"
+    },
+    {
+      "name": "a dry run that would revert is ignored",
+      "find": "if (result === 'would_revert') return stop(",
+      "replace": "if (false) return stop(",
+      "expect": "FAIL a dry run that would revert stops the buy"
+    },
+    {
+      "name": "the example dry-run wallet is built for",
+      "find": "const wallet = onBehalfOf || from || dryRunWallet || null",
+      "replace": "from = from || dryRunWallet; const wallet = onBehalfOf || from || null",
+      "expect": "FAIL a dry-run wallet is dry-run for (POST) and named an example, and nothing is built for it"
+    },
+    {
+      "name": "only the service's word holds the limit",
+      "find": "check.within !== false && ownWithin",
+      "replace": "check.within !== false",
+      "expect": "FAIL the service says within, but the premium is past the agent's limit"
+    },
+    {
+      "name": "only the agent's arithmetic holds the limit",
+      "find": "check.within !== false && ownWithin",
+      "replace": "ownWithin",
+      "expect": "FAIL the service says outside the limit: refused, even when the agent's arithmetic passes"
+    },
+    {
+      "name": "the price the tokens bear out is not checked",
+      "find": " && Math.abs(ownPremium) <= maxPremium",
+      "replace": "",
+      "expect": "FAIL ...and a premium the tokens do not bear out"
+    },
+    {
+      "name": "an answer that is not `quoted` goes on",
+      "find": "if (s.outcome !== 'quoted' || q.result !== 'ok') {",
+      "replace": "if (q.result !== 'ok') {",
+      "expect": "FAIL ...and an answer `checked` stops it even with a quote that says ok"
+    },
+    {
+      "name": "a quote that is not ok goes on",
+      "find": "if (s.outcome !== 'quoted' || q.result !== 'ok') {",
+      "replace": "if (s.outcome !== 'quoted') {",
+      "expect": "FAIL an answer `quoted` whose quote is not ok stops the buy"
+    },
+    {
+      "name": "no quote is said without its reason (no_fit_quote)",
+      "find": "const result = code(q.result), reason = code(q.reason)",
+      "replace": "const result = code(q.result), reason = null",
+      "expect": "FAIL no quote fit for the size (no_fit_quote)"
+    },
+    {
+      "name": "a refusal loses the service's reason",
+      "find": "code(s.verdict.reason) || 'no reason given'",
+      "replace": "'no reason given'",
+      "expect": "FAIL a refusal with no address in it still gives the service's reason"
+    },
+    {
+      "name": "a simulation for another chain is taken",
+      "find": "if (s.chain !== ask.chain) return stop(",
+      "replace": "if (false) return stop(",
+      "expect": "FAIL a simulation for another chain is refused"
+    },
+    {
+      "name": "a simulation for another amount is taken",
+      "find": "if (!s.amount_in || Number(s.amount_in.usd) !== ask.usd) return stop(",
+      "replace": "if (false) return stop(",
+      "expect": "FAIL a simulation for another amount is refused"
+    },
+    {
+      "name": "a success that carries a revert is a pass",
+      "find": "said === 'would_succeed' && dry.revert == null && !otherWallet",
+      "replace": "said === 'would_succeed' && !otherWallet",
+      "expect": "FAIL a dry run a success that carries a revert is not a pass"
+    },
+    {
+      "name": "a dry run for another wallet is a pass",
+      "find": "said === 'would_succeed' && dry.revert == null && !otherWallet",
+      "replace": "said === 'would_succeed' && dry.revert == null",
+      "expect": "FAIL a dry run for another wallet is not a pass"
+    },
+    {
+      "name": "an unverified dry run goes on as a pass",
+      "find": "if (wallet && !verified) return",
+      "replace": "if (false) return",
+      "expect": "FAIL a dry run that cannot tell is said with its reason"
+    },
+    {
+      "name": "the service's words are taken whatever they hold",
+      "find": "export const code = (x) => (typeof x === 'string' && /^[a-z0-9_]{1,40}$/.test(x) ? x : null)",
+      "replace": "export const code = (x) => (typeof x === 'string' ? x : null)",
+      "expect": "FAIL a source that is not a code is dropped"
+    },
+    {
+      "name": "the fresh route is not held to the quote's minimum",
+      "find": "if (BigInt(rs.amountOut) < BigInt(minOut) || ",
+      "replace": "if (",
+      "expect": "FAIL ...a route under the quote's minimum"
+    },
+    {
+      "name": "the fresh route is not held to the reference",
+      "find": " || Math.abs(routePremium) > maxPremium || !(",
+      "replace": " || !(",
+      "expect": "FAIL ...a route at the quote's minimum but past the limit"
+    },
+    {
+      "name": "the built swap carries no deadline of ours",
+      "find": ", deadline: Math.floor(Date.now() / 1000) + ROUTE_DEADLINE_S }",
+      "replace": " }",
+      "expect": "FAIL ...valid on chain for two minutes"
+    },
+    {
+      "name": "C2: the service's reference is not held to the issuer's own price",
+      "find": "    if (Math.abs(refOff) > maxPremium) return stop(1, 'refused', ",
+      "replace": "    if (false) return stop(1, 'refused', ",
+      "expect": "FAIL a compromised service that says 10x the price"
+    },
+    {
+      "name": "C2: the quote is not held to the issuer's own price",
+      "find": "    if (Math.abs(navPremium) > maxPremium) return stop(1, 'refused', ",
+      "replace": "    if (false) return stop(1, 'refused', ",
+      "expect": "FAIL a quote within the limit of the service's reference but past it from the issuer's own price"
+    },
+    {
+      "name": "C2: a swap is built with no price from the issuer",
+      "find": "  } else {\n    return issued.status === 'unavailable'",
+      "replace": "  } else if (false) {\n    return issued.status === 'unavailable'",
+      "expect": "FAIL an issuer that publishes no price for the token"
+    },
+    {
+      "name": "C2: the route is not held to the issuer's own price",
+      "find": " || !(Math.abs(routeNav) <= maxPremium)) {",
+      "replace": ") {",
+      "expect": "FAIL a route within the limit of the service's reference but past it"
+    },
+    {
+      "name": "C2: the issuer's price is taken from the service's answer",
+      "find": "  const nav = issued.nav\n",
+      "replace": "  const nav = issued.nav != null ? sref : null\n",
+      "expect": "FAIL a compromised service that says 10x the price"
+    },
+    {
+      "name": "a built swap is signed whatever addresses it names",
+      "find": "if (!calldataNames(tx.data, [address, onBehalfOf || from, USDC_BASE])) return",
+      "replace": "if (false) return",
+      "expect": "FAIL a built swap naming another recipient is refused, nothing built"
+    }
+  ]
+}

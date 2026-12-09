@@ -1,0 +1,16 @@
+{
+  "_finding": "For larger amounts KyberSwap answers with a route that splits through other tokens and joins again (07.12): the lead said \"No quote could be read from the aggregator right now (quote_mismatch)\", so an agent retried a size that would keep getting the same route. The lead now says it is the route for this size.",
+  "target": "evm/core/stocks/simulate.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-simulate.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the route for this size is said as a failure of the moment",
+      "find": "  } else if (a.outcome === 'checked' && q.reason === 'route_unverified') {",
+      "replace": "  } else if (a.outcome === 'checked' && q.reason === 'never') {",
+      "expect": "FAIL ...and the lead says it is the route for this size, not a failure of the moment"
+    }
+  ]
+}

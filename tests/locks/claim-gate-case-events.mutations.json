@@ -1,0 +1,22 @@
+{
+  "_finding": "Outside audit, 08.12: the case archive (cases-*.jsonl) was a second way a look-alike claim left the site and went through nothing, so for up to an hour after an issuer listed a contract (and for good for a co-issuer's token) /verify, the passport, the board, /history, /api/history(/cases), /api/archive/at for today and get_address_on_date said \"open look-alike\" beside in_registry: true. Every reader now asks the one publication gate (apps/stocks-web.mjs claimGateOf).",
+  "target": "evm/core/stocks/history.mjs",
+  "runner": [
+    "node",
+    "apps/claim-gate.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a co-issuer's open case never closes",
+      "find": "    else if (co.has(a)) out.push({ ...base('listed', 'observed')",
+      "replace": "    else if (false) out.push({ ...base('listed', 'observed')",
+      "expect": "FAIL D a co-issuer's token still flagged by the one-issuer rule closes as listed, by the co-issuer"
+    },
+    {
+      "name": "a co-issuer's token opens a case",
+      "find": "list.items.filter((it) => !co.has(it.address) && !held.has(it.address))",
+      "replace": "list.items.filter((it) => !held.has(it.address))",
+      "expect": "FAIL D a co-issuer's token opens no case"
+    }
+  ]
+}

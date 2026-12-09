@@ -1,0 +1,16 @@
+{
+  "_finding": "The run row's schema names oracle_down: a run row the schema refuses is a run nobody can read back (peg audit, 05.12).",
+  "target": "schemas/v2/stock-peg-run.schema.json",
+  "runner": [
+    "node",
+    "scripts/stocks/stock-peg.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the schema does not name it",
+      "find": ",\n        \"oracle_down\": { \"type\": \"integer\", \"minimum\": 0,",
+      "replace": ",\n        \"oracle_down_x\": { \"type\": \"integer\", \"minimum\": 0,",
+      "expect": "FAIL ...and the rows and run rows are valid"
+    }
+  ]
+}

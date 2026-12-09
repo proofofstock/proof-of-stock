@@ -1,0 +1,147 @@
+/* apps/stocks-web/impostors.css: the Impostor Report (/impostors, apps/stocks-impostors-page.mjs), on top of style.css
+   and docs.css. A rating agency's notice in the site's own look: a masthead with a red rule and a date stamp, four
+   figures, a ranked table that fits one screen, numbered notes. Red is the look-alike, green the issuer's token, and
+   nothing else is coloured. On a phone every table row is a card. */
+
+.ir { --ir-red: var(--bad); --ir-green: var(--ok); max-width: var(--w-wide); margin: 0 auto; padding: 28px 20px 24px; }
+.ir .bad { color: var(--ir-red); }
+.ir-kicker { display: flex; flex-wrap: wrap; gap: 10px; margin: 0; color: var(--dim); font: 600 var(--fs-xs)/1.4 var(--mono); letter-spacing: .1em; text-transform: uppercase; }
+.ir-kicker span[aria-hidden] { color: var(--faint); }
+
+/* Masthead: the red rule, the title, the dek, the date stamp. */
+.ir-mast { position: relative; padding: 18px 0 16px; border-top: 3px solid var(--ir-red); }
+.ir-mast-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px; align-items: end; margin-top: 10px; }
+.ir-mast h1 { margin: 0; font: 700 var(--fs-hero)/1.02 var(--sans); letter-spacing: -.025em; }
+.ir-dek { margin: 12px 0 0; max-width: 64ch; color: var(--dim); font: var(--fs-body)/1.55 var(--sans); }
+.ir-date { display: grid; justify-items: end; gap: 2px; margin: 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--glass); font: 500 var(--fs-2xs)/1.3 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--faint); white-space: nowrap; }
+.ir-date time { color: var(--text); font: 600 var(--fs-lg)/1.2 var(--mono); letter-spacing: .02em; }
+/* Who bought the fakes: the chain's totals, one line under the dek, in the look-alike's red. */
+.ir-lost { margin: 14px 0 0; max-width: 72ch; padding: 10px 14px; border-left: 3px solid var(--ir-red); background: color-mix(in srgb, var(--ir-red) 7%, transparent); border-radius: 0 10px 10px 0; color: var(--dim); font: var(--fs-body)/1.5 var(--sans); }
+.ir-lost b { color: var(--ir-red); font-weight: 700; }
+.ir-lost a { margin-left: 6px; color: var(--text); text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+
+/* Share: plain links and two buttons the script wakes (copy, the device's own share sheet). */
+.ir-share { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.ir-btn { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--glass);
+  color: var(--text); font: 600 var(--fs-sm)/1 var(--sans); cursor: pointer; text-decoration: none; }
+.ir-btn:hover { border-color: color-mix(in srgb, var(--text) 35%, var(--line)); }
+.ir-btn:focus-visible, .ir-copy:focus-visible, .ir-tabs a:focus-visible, .ir-sort a:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; }
+.ir-btn.ir-x { background: var(--text); color: var(--ink); border-color: var(--text); }
+.ir-btn.done { border-color: var(--ir-green); color: var(--ir-green); }
+.ir-btn[hidden] { display: none; }
+
+/* The figures. */
+.ir-figs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 6px 0 22px; border: 1px solid var(--line); border-radius: 14px; background: var(--glass); overflow: hidden; }
+.ir-fig { padding: 14px 18px; border-left: 1px solid var(--line); min-width: 0; }
+.ir-fig:first-child { border-left: 0; }
+.ir-fig b { display: block; font: 700 var(--fs-xl)/1.15 var(--sans); letter-spacing: -.01em; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ir-fig span { display: block; color: var(--faint); font: 500 var(--fs-2xs)/1.35 var(--mono); letter-spacing: .05em; text-transform: uppercase; }
+
+/* Chain tabs and the order. */
+.ir-controls { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin: 0 0 10px; scroll-margin-top: 72px; }
+.ir-tabs, .ir-sort { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ir-tabs a, .ir-sort a { padding: 6px 13px; border: 1px solid var(--line); border-radius: 999px; color: var(--dim); font: 600 var(--fs-sm)/1.2 var(--sans); text-decoration: none; }
+.ir-tabs a:hover, .ir-sort a:hover { color: var(--text); }
+.ir-tabs a[aria-current], .ir-sort a[aria-current] { color: var(--text); border-color: var(--accent-hi); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.ir-sort > span { color: var(--faint); font: 500 var(--fs-2xs)/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; margin-right: 2px; }
+
+/* The league table. */
+.ir-wrap { border: 1px solid var(--line); border-radius: 14px; background: var(--glass); overflow: hidden; }
+.ir-table { width: 100%; border-collapse: collapse; font: var(--fs-table)/1.4 var(--sans); }
+.ir-table th { padding: 9px 12px; border-bottom: 1px solid var(--line); color: var(--faint); font: 500 var(--fs-2xs)/1.2 var(--mono); letter-spacing: .07em; text-transform: uppercase; text-align: left; white-space: nowrap; }
+.ir-table td { padding: 8px 12px; border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent); vertical-align: middle; }
+.ir-table tbody tr:first-child td { border-top: 0; }
+.ir-table tbody tr:hover { background: color-mix(in srgb, var(--text) 3%, transparent); }
+.ir-table tbody tr:target { background: color-mix(in srgb, var(--ir-red) 10%, transparent); }
+.ir-table .n { text-align: right; font-variant-numeric: tabular-nums; }
+.ir-n { width: 2.2em; color: var(--faint); font: 500 var(--fs-sm)/1 var(--mono); font-variant-numeric: tabular-nums; }
+.ir-imit a { display: inline-flex; align-items: baseline; gap: 8px; color: var(--text); text-decoration: none; }
+.ir-imit b { font: 700 var(--fs-body)/1.2 var(--sans); }
+.ir-sub { color: var(--faint); font: 500 var(--fs-xs)/1.2 var(--mono); }
+.ir-fake { max-width: 320px; white-space: nowrap; }
+.ir-fake code { margin-left: 8px; color: var(--ir-red); font: 500 var(--fs-code)/1.3 var(--mono); }
+.ir-theirs { display: inline-block; max-width: 11em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; color: var(--text); font-weight: 500; }
+.ir-theirs::before, .ir-theirs::after { content: '"'; color: var(--faint); }
+.ir-none { color: var(--faint); }
+.ir-chain { white-space: nowrap; color: var(--dim); }
+.ir-dot { display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--base); vertical-align: 1px; }
+.ir-dot.robinhood { background: var(--rh); }
+.ir-kind { color: var(--dim); }
+.ir-dep b { color: var(--warn); }
+.ir-seen { color: var(--dim); font: 500 var(--fs-sm)/1.2 var(--mono); white-space: nowrap; }
+.ir-bought { white-space: nowrap; font: 500 var(--fs-sm)/1.2 var(--mono); }
+.ir-bought b { font-weight: 600; }
+.ir-go { text-align: right; white-space: nowrap; }
+.ir-go a { color: var(--accent-hi); font: 600 var(--fs-sm)/1 var(--sans); text-decoration: none; }
+.ir-more { margin: 10px 2px 0; color: var(--faint); font: var(--fs-sm)/1.5 var(--sans); }
+.ir-more a { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+.ir-empty, .ir-notice { margin: 0 0 12px; padding: 14px 16px; border: 1px dashed var(--line); border-radius: 12px; color: var(--dim); font: var(--fs-body)/1.5 var(--sans); }
+.ir-notice { border-style: solid; border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
+
+/* One case: the look-alike against the issuer's token. */
+.ir-case { margin: 4px 0 22px; padding: 18px; border: 1px solid color-mix(in srgb, var(--ir-red) 45%, var(--line)); border-radius: 16px; background: var(--glass); scroll-margin-top: 72px; }
+.ir-case-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+.ir-case-tag { margin: 2px 0 0; font: 700 var(--fs-display)/1 var(--sans); letter-spacing: -.02em; }
+.ir-stampbox { margin: 0; padding: 9px 16px; border: 2px solid var(--ir-red); border-radius: 8px; color: var(--ir-red); background: color-mix(in srgb, var(--ir-red) 8%, transparent);
+  font: 700 var(--fs-xs)/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; transform: rotate(-2.5deg); }
+.ir-vs { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 16px; }
+.ir-side { min-width: 0; padding: 14px 16px 12px; border: 1px solid var(--line); border-top: 3px solid var(--ir-red); border-radius: 12px; background: color-mix(in srgb, var(--ink) 35%, var(--glass)); }
+.ir-side.real { border-top-color: var(--ir-green); }
+.ir-side h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; color: var(--ir-red); font: 700 var(--fs-xs)/1.3 var(--mono); letter-spacing: .1em; text-transform: uppercase; }
+.ir-side.real h3 { color: var(--ir-green); }
+.ir-side dl { margin: 0; }
+.ir-side dl > div { display: grid; grid-template-columns: 8.5em minmax(0, 1fr); gap: 10px; align-items: baseline; padding: 7px 0; border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
+.ir-side dt { color: var(--faint); font: 500 var(--fs-2xs)/1.4 var(--mono); letter-spacing: .07em; text-transform: uppercase; }
+.ir-side dd { margin: 0; min-width: 0; font: var(--fs-body)/1.45 var(--sans); overflow-wrap: anywhere; }
+.ir-addr { font: 500 var(--fs-sm)/1.5 var(--mono); }
+.ir-side.fake .ir-addr { color: var(--ir-red); }
+.ir-side.real .ir-addr { color: var(--ir-green); }
+.ir-copy { margin-left: 8px; padding: 2px 9px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--dim); font: 600 var(--fs-2xs)/1.5 var(--sans); cursor: pointer; }
+.ir-copy.done { color: var(--ir-green); border-color: var(--ir-green); }
+.ir-open { display: inline-flex; align-items: center; margin-top: 10px; color: var(--accent-hi); font: 600 var(--fs-sm)/1.2 var(--sans); text-decoration: none; }
+.ir-foot-note { margin: 14px 0 0; color: var(--faint); font: var(--fs-sm)/1.5 var(--sans); }
+.ir-foot-note .ir-share { margin-top: 10px; }
+
+/* Methodology and data: numbered notes, as a rating agency prints them. */
+.ir-method { margin: 28px 0 0; padding-top: 16px; border-top: 1px solid var(--line); }
+.ir-method h2 { margin: 0 0 8px; color: var(--dim); font: 600 var(--fs-xs)/1.3 var(--mono); letter-spacing: .1em; text-transform: uppercase; }
+.ir-method ol { margin: 0; padding-left: 1.4em; color: var(--dim); font: var(--fs-sm)/1.6 var(--sans); columns: 2 380px; column-gap: 36px; }
+.ir-method li { margin: 0 0 6px; break-inside: avoid; }
+.ir-method li::marker { color: var(--faint); font-family: var(--mono); font-size: var(--fs-2xs); }
+.ir-method p, .ir-data p { margin: 8px 0 0; color: var(--faint); font: var(--fs-sm)/1.6 var(--sans); }
+.ir-method a, .ir-data a { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+.ir-method code { font: 500 var(--fs-code) var(--mono); }
+.ir-data { margin-top: 14px; }
+.ir-data b { display: inline-block; min-width: 4.6em; color: var(--dim); font: 600 var(--fs-2xs)/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+
+@media (max-width: 860px) {
+  .ir { padding: 18px 14px 20px; }
+  .ir-mast-row { grid-template-columns: 1fr; gap: 12px; }
+  .ir-date { justify-items: start; grid-auto-flow: column; align-items: baseline; gap: 10px; justify-self: start; }
+  .ir-date time { font-size: var(--fs-body); }
+  .ir-figs { grid-template-columns: 1fr 1fr; }
+  .ir-fig:nth-child(3) { border-left: 0; }
+  .ir-fig:nth-child(n+3) { border-top: 1px solid var(--line); }
+  .ir-fig b { font-size: var(--fs-lg); }
+  .ir-vs { grid-template-columns: 1fr; }
+  /* The table as cards: imitated stock and the case link on the first line, the look-alike below, then the facts. */
+  .ir-wrap { border: 0; background: transparent; overflow: visible; }
+  .ir-table thead { display: none; }
+  .ir-table, .ir-table tbody { display: block; }
+  .ir-table tr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "n imit go" "n fake fake" "n chain seen" "n bought bought"; column-gap: 10px; row-gap: 3px;
+    margin: 0 0 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--glass); }
+  .ir-table td { padding: 0; border: 0; }
+  .ir-n { grid-area: n; padding-top: 3px !important; }
+  .ir-imit { grid-area: imit; }
+  .ir-go { grid-area: go; }
+  .ir-fake { grid-area: fake; max-width: none; }
+  .ir-fake code { display: inline; margin: 0 0 0 8px; }
+  .ir-chain { grid-area: chain; font-size: var(--fs-sm); }
+  .ir-seen { grid-area: seen; text-align: right; font-size: var(--fs-xs); }
+  .ir-bought { grid-area: bought; text-align: left !important; font-size: var(--fs-xs); }
+  .ir-bought:not(:has(b)) { display: none; }
+  .ir-kind, .ir-dep { display: none; }
+  .ir-case { padding: 14px; }
+  .ir-side dl > div { grid-template-columns: 7em minmax(0, 1fr); }
+  .ir-stampbox { font-size: var(--fs-xs); }
+}

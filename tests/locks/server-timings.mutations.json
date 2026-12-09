@@ -1,0 +1,70 @@
+{
+  "_finding": "Site speed, 08.12: the owner had no view of how fast the server answers, which upstream is slow, or how often the CPU quota holds the process; /stats now keeps it per day, by kinds of route and upstream domains only.",
+  "target": "apps/stocks-server-timings.mjs",
+  "runner": [
+    "node",
+    "apps/server-timings.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the whole upstream host kept, subdomain and all",
+      "find": "  return parts.length <= 2 ? parts.join('.') : parts.slice(-2).join('.')",
+      "replace": "  return host",
+      "expect": "FAIL the registrable domain only"
+    },
+    {
+      "name": "no cap on names a day",
+      "find": "if (Object.keys(table).length >= MAX_KEYS) key = 'other'; ",
+      "replace": "",
+      "expect": "FAIL past 80 names a day"
+    },
+    {
+      "name": "a timeout counted as an error",
+      "find": "error.name === 'AbortError' || error.name === 'TimeoutError' || ",
+      "replace": "",
+      "expect": "FAIL each call counted by host, with its HTTP error and its timeout"
+    },
+    {
+      "name": "old day files never deleted",
+      "find": "if (m && m[1] < cutoff) fs.rmSync(path.join(dir, f), { force: true })",
+      "replace": "if (m && m[1] < cutoff) void 0",
+      "expect": "FAIL ...and files older than"
+    },
+    {
+      "name": "names not escaped on the panel",
+      "find": "<td${i ? ' class=\"n\"' : ''}>${esc(c)}</td>",
+      "replace": "<td${i ? ' class=\"n\"' : ''}>${c}</td>",
+      "expect": "FAIL ...every name escaped"
+    },
+    {
+      "name": "the fetch listener left on after stop",
+      "find": "      if (subscribed) { dc.unsubscribe('undici:request:create', onCreate);",
+      "replace": "      if (false) { dc.unsubscribe('undici:request:create', onCreate);",
+      "expect": "FAIL ...and nothing once stopped"
+    },
+    {
+      "name": "a made-up API word kept as a group",
+      "find": "return API_ROUTES.has(seg[2]) ? 'api/' + seg[2] : 'api/other'",
+      "replace": "return /^[a-z0-9_-]{1,32}$/.test(seg[2]) ? 'api/' + seg[2] : 'api/other'",
+      "expect": "FAIL an address or any other word where a route should be is \"api/other\""
+    },
+    {
+      "name": "only a 404 grouped as a refusal",
+      "find": "if (status >= 400 && status < 500) return",
+      "replace": "if (status === 404) return",
+      "expect": "FAIL any refusal is \"4xx\""
+    },
+    {
+      "name": "a webhook counted by the partner's domain",
+      "find": "upstream(webhooks.has(r) ? 'webhook' : upstreamLabel(r.origin), mono() - t0, response",
+      "replace": "upstream(upstreamLabel(r.origin), mono() - t0, response",
+      "expect": "FAIL a signed webhook delivery is \"webhook\""
+    },
+    {
+      "name": "a day file read back as it is",
+      "find": "if (j && j.day === day) return wellFormed(day, j) }",
+      "replace": "if (j && j.day === day) return { ...emptyDay(day), ...j } }",
+      "expect": "FAIL a malformed day file starts the day again"
+    }
+  ]
+}

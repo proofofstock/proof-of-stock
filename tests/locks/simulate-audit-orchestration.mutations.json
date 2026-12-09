@@ -1,0 +1,34 @@
+{
+  "_finding": "Audit of 05.12, simulate_buy's orchestration (apps/stocks-simulate.mjs): on Base, Aerodrome with no pool for the pair while KyberSwap's line was not read (down, busy, our own per-client share, a mismatched answer, a venue not checked) answers KyberSwap's unknown with its reason, never Aerodrome's no_route; an address only another issuer's list names (Ondo on Robinhood Chain) keeps that list's own proof; on Robinhood Chain the one line is judged by fitOf on its sell-back, an unfit line is checked/no_fit_quote, and its dry run is not answered.",
+  "target": "apps/stocks-simulate.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-simulate.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "Aerodrome's no_route is the answer while KyberSwap was not read",
+      "find": "      else if (aero.result === 'no_route' && kyber.result === 'unknown') { quote = kyber; second = [aero] }\n",
+      "replace": "",
+      "expect": "FAIL Base, no Aerodrome pool and KyberSwap aggregator_unavailable: the quote is KyberSwap's unknown (aggregator_unavailable), never Aerodrome's no_route"
+    },
+    {
+      "name": "an address only another issuer lists gets the chain issuer's list proof",
+      "find": "    const listProof = coListed ? v.body.list_proof : data.listProof(chain, snapshot)",
+      "replace": "    const listProof = data.listProof(chain, snapshot)",
+      "expect": "FAIL an address only Ondo lists on Robinhood Chain: the verdict keeps that list proof"
+    },
+    {
+      "name": "Robinhood Chain: the dry run of an unfit line is answered",
+      "find": "      if (selection.reason === 'no_fit_quote' && input.wallet && !walletRefused) simDone = await noRun('no_quote')\n",
+      "replace": "",
+      "expect": "FAIL ...with a wallet: the dry run of a line that is not the price is not this answer (no_quote)"
+    },
+    {
+      "name": "Robinhood Chain: the one line is not judged",
+      "find": "      selection = selectOnly({ source: C.primary, quote, sellBack, amountIn, mid: midOfQuote })",
+      "replace": "      selection = { primary: C.primary, reason: null, lines: { [C.primary]: { fit: true, unfit: [] } } }",
+      "expect": "FAIL Robinhood Chain, the sell-back returns $0.10 of $25: checked, no_fit_quote, never quoted"
+    }
+  ]
+}

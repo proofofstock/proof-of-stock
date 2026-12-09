@@ -1,0 +1,17 @@
+{
+  "_finding": "One failed Aerodrome read (an RPC error, a timeout) is read again once from a fresh head before its line is rpc_unavailable (apps/stocks-simulate.soak.test.mjs, the 04.12 transient).",
+  "target": "apps/simulate/quote-aerodrome.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-simulate.soak.test.mjs",
+    "--cases=1500"
+  ],
+  "mutations": [
+    {
+      "name": "a failed head read is not retried",
+      "find": "  try { res = await readHead() } catch (_) { return retried ? out({ result: 'unknown', reason: 'rpc_unavailable' }) : again() }",
+      "replace": "  try { res = await readHead() } catch (_) { return out({ result: 'unknown', reason: 'rpc_unavailable' }) }",
+      "expect": "FAIL one failed read is retried, never the answer"
+    }
+  ]
+}

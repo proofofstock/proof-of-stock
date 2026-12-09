@@ -1,0 +1,64 @@
+{
+  "_finding": "The dashboard's server (06.12): a buy only for a grant file of its folder by its plain name and a request of the usual form, one at a time with the grant locked; limits listed only as usable when they are this agent's; an allowance revoked only in the wallet. After the outside review (06.12): one revoke at a time, never beside a buy; an answer to a limit only for its own ask; the wallet's allowance to the agent in its state.",
+  "target": "packages/buy-skill/buy-stock-token/scripts/dashboard.mjs",
+  "runner": [
+    "node",
+    "packages/buy-skill/buy-stock-token/scripts/dashboard.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "any path is a grant file",
+      "find": "const FILE = /^[\\w.-]{1,80}\\.json$/",
+      "replace": "const FILE = /^.{1,200}$/",
+      "expect": "FAIL a file outside the folder: refused, no buy"
+    },
+    {
+      "name": "any request starts a buy",
+      "find": "      if ((!ask || ask.chain !== 'base') && !many) return [400, { error: 'bad_request' }]\n",
+      "replace": "",
+      "expect": "FAIL a request of another form"
+    },
+    {
+      "name": "the grant is not locked during a buy",
+      "find": "      const unlock = lockBoth(file)\n      if (unlock === 'unwritable') return [503, { error: 'state_unwritable' }]\n      if (!unlock) return [409, { error: 'busy' }]\n",
+      "replace": "      const unlock = () => {}\n",
+      "expect": "FAIL ...the grant is locked against a spend.mjs run meanwhile"
+    },
+    {
+      "name": "another agent's grant is listed as usable",
+      "find": "g = readGrant(raw, { spender: agent, now: now() })",
+      "replace": "g = readGrant(raw, { now: now() })",
+      "expect": "FAIL a grant to another agent is listed as such"
+    },
+    {
+      "name": "the agent sends something to revoke an allowance",
+      "find": "      if (raw.kind === 'allowance') return [200, { by: 'wallet' }] // the page builds the approve of 0 itself\n",
+      "replace": "",
+      "expect": "FAIL an allowance is revoked in the wallet"
+    },
+    {
+      "name": "two revokes at once",
+      "find": "      if ((job && !job.done) || revoking) return [409, { error: 'busy' }]\n      const unlock = lockBoth(path.join(dir, name))\n      if (unlock === 'unwritable') return [503, { error: 'state_unwritable' }]\n      if (!unlock) return [409, { error: 'busy' }]\n",
+      "replace": "      const unlock = () => {}\n",
+      "expect": "FAIL one revoke at a time"
+    },
+    {
+      "name": "an answer counts for whatever was asked last",
+      "find": "      const a = asks.get(Number(body.ask))\n",
+      "replace": "      const a = [...asks.values()].pop()\n",
+      "expect": "FAIL ...the second, granted in the same second"
+    },
+    {
+      "name": "the wallet's allowance is not read",
+      "find": "wallet ? await balances(wallet, true) : null",
+      "replace": "wallet ? await balances(wallet) : null",
+      "expect": "FAIL the wallet's state says what it lets the agent take"
+    },
+    {
+      "name": "C1: a second page is started while the first one's swap is open",
+      "find": "      if (held) return [409, { error: 'swap_pending'",
+      "replace": "      if (false) return [409, { error: 'swap_pending'",
+      "expect": "FAIL a second \"I sign it myself\" while the first page's swap is open"
+    }
+  ]
+}

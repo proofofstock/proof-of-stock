@@ -1,0 +1,13 @@
+{
+  "_finding": "An Impostor Report case links the ticker page of the share it copies, so a reader who found the fake reaches every real version.",
+  "target": "apps/stocks-impostors-page.mjs",
+  "runner": ["node", "apps/token-page.test.mjs"],
+  "mutations": [
+    {
+      "name": "the case file has no ticker-page link",
+      "find": "href=\"./token/${esc(encodeURIComponent(row.ticker))}\"",
+      "replace": "href=\"./?q=${esc(encodeURIComponent(row.ticker))}\"",
+      "expect": "FAIL an Impostor Report case links the ticker page of the share"
+    }
+  ]
+}

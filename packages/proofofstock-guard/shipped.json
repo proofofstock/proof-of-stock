@@ -1,0 +1,11 @@
+{
+  "version": "0.6.0",
+  "files": {
+    "package.json": "57d2dc6c32e3e958a15e0c1edb37f1d6286a42b0ddae0940fa759553587a62f7",
+    "index.mjs": "bc04cfbbf94a6552463850c400af4f6092bdccf73cdadcc888e3a28807579829",
+    "index.d.ts": "06b6110b8550221ac9075d4e7ce7dae2465c107364737c9af84df6605411f3d3",
+    "agentkit.mjs": "6a5cedd341b34b59552b2f372b9823e57493c1c9952d5f006606a85770cdc02d",
+    "README.md": "88fbf8456feea4a3db9054c1d96282a74fb2f191a7241256f8fc31f88512645f",
+    "LICENSE": "112d711d4b499124c7e3d074fa0828e1b7f592dab19ffce8f8c8f70384251f8b"
+  }
+}

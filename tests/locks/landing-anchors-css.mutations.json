@@ -1,0 +1,19 @@
+{
+  "_finding": "30.11: a link to /#mcp or /#faq stopped short of the section. body's overflow-x: hidden gave it a scroll box of its own, and html's smooth scrolling turned the arrival into an animation aimed where the section was before the page finished drawing.",
+  "target": "apps/stocks-web/style.css",
+  "runner": ["node", "apps/landing-anchors.test.mjs"],
+  "mutations": [
+    {
+      "name": "body gets its own scroll box again",
+      "find": "padding: 0 16px 24px; overflow-x: clip;",
+      "replace": "padding: 0 16px 24px; overflow-x: hidden;",
+      "expect": "FAIL body has no scroll box of its own"
+    },
+    {
+      "name": "html is smooth from the very start again",
+      "find": "html.smooth-jumps { scroll-behavior: smooth; }",
+      "replace": "html { scroll-behavior: smooth; }",
+      "expect": "FAIL html is never smooth from the start"
+    }
+  ]
+}

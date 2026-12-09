@@ -1,0 +1,40 @@
+{
+  "_finding": "Security audit, 08.12 (A2, zA2): the badge said Issuer-listed for up to five minutes in a shared cache after the issuer took a token off, and the badge, the token list and /api/impostors decided from a failed read were cached too. Each now follows /verify: a minute, and no-store while the list is the last good copy of a failed read.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/verdict-cache.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a listed badge is cached five minutes again",
+      "find": "      const cache = st === 'unavailable' || lp?.stale ? 'no-store' : 'public, max-age=60'",
+      "replace": "      const cache = st === 'unavailable' || lp?.stale ? 'no-store' : st === 'listed' ? 'public, max-age=300' : 'public, max-age=60'",
+      "expect": "FAIL a \"listed\" badge is cached no longer than /verify's answer"
+    },
+    {
+      "name": "a badge from a failed read is cached",
+      "find": "      const cache = st === 'unavailable' || lp?.stale ? 'no-store' : 'public, max-age=60'",
+      "replace": "      const cache = st === 'unavailable' ? 'no-store' : 'public, max-age=60'",
+      "expect": "FAIL a badge decided from the last good copy of a failed read is not stored"
+    },
+    {
+      "name": "the token list is cached five minutes, whatever its read",
+      "find": "'cache-control': Object.keys(CHAINS).some((c) => registries.get(c)?.error) ? 'no-store' : 'public, max-age=60' })",
+      "replace": "'cache-control': 'public, max-age=300' })",
+      "expect": "FAIL the token list is cached no longer than /verify's answer"
+    },
+    {
+      "name": "a token list from a failed read is cached",
+      "find": "'cache-control': Object.keys(CHAINS).some((c) => registries.get(c)?.error) ? 'no-store' : 'public, max-age=60' })",
+      "replace": "'cache-control': 'public, max-age=60' })",
+      "expect": "FAIL the token list built from the last good copy of a failed read is not stored"
+    },
+    {
+      "name": "/api/impostors with a chain it could not check is cached",
+      "find": "'cache-control': Object.values(out).some((o) => o.error) ? 'no-store' : 'public, max-age=60' })",
+      "replace": "'cache-control': 'public, max-age=300' })",
+      "expect": "FAIL /api/impostors for every chain, one not checked: that chain's error, not stored"
+    }
+  ]
+}

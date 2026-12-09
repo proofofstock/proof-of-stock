@@ -1,0 +1,19 @@
+{
+  "_finding": "07.12: the sort arrow on /now was written as a CSS escape that lost its backslash, and the page drew a missing glyph and \"93\" beside the sorted column.",
+  "target": "apps/stocks-web/docs.css",
+  "runner": ["node", "apps/now-page.test.mjs"],
+  "mutations": [
+    {
+      "name": "the down arrow loses its backslash",
+      "find": "button::after { content: ' \\2193';",
+      "replace": "button::after { content: ' 2193';",
+      "expect": "FAIL the sorted column shows an arrow down"
+    },
+    {
+      "name": "the up arrow becomes a control character",
+      "find": "button::after { content: ' \\2191'; }",
+      "replace": "button::after { content: ' \u001191'; }",
+      "expect": "FAIL the sorted column shows an arrow down"
+    }
+  ]
+}

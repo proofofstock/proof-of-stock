@@ -1,0 +1,22 @@
+{
+  "_finding": "The B20 reader reads every feature's pause and the oracles (Chainlink feeds and the sequencer) at the block both RPCs agree on. Two answers that differ are rpc_disagree at once, never the last agreed reading; a token whose pauses differ is rpc_disagree. Owner, 08.12.",
+  "target": "apps/b20-reader.mjs",
+  "runner": [
+    "node",
+    "apps/b20-reader.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a disagreed oracle reading is taken from the first RPC",
+      "find": "else if (JSON.stringify(ox[0].oracles) !== JSON.stringify(ox[1].oracles)) oracles =",
+      "replace": "else if (false) oracles =",
+      "expect": "FAIL two prices for one feed at one block: the oracle reading rpc_disagree at once, not the last agreed one; the sequencer unknown"
+    },
+    {
+      "name": "the features are not compared",
+      "find": "PAUSE_FEATURES.slice(1).map((f) => r.features?.[f] ?? null), ",
+      "replace": "",
+      "expect": "FAIL one RPC says BURN paused, the other not: that token rpc_disagree, issuer_paused null; the others agree"
+    }
+  ]
+}

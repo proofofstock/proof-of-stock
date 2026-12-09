@@ -1,0 +1,76 @@
+{
+  "_finding": "The passport's reference, which simulate_buy and check_before_buy measure the premium against, was the last reading's, up to a run old, while the issuer's list the site reads now could be newer (methodology review, 07.12). It is the fresher of the two, of one kind, with an age that never looks fresher than it is.",
+  "target": "evm/core/stocks/passport.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/passport.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the reading's reference always, as before",
+      "find": "  if (!priced(b) || (a && a.kind !== b.kind)) return reading\n",
+      "replace": "  return reading\n",
+      "expect": "FAIL a NAV the list updated after the reading's is the one shown, aged from its own time"
+    },
+    {
+      "name": "the older NAV wins",
+      "find": "Number.isFinite(tb) && (!Number.isFinite(ta) || tb > ta)",
+      "replace": "Number.isFinite(tb) && (!Number.isFinite(ta) || tb < ta)",
+      "expect": "FAIL a NAV the list updated after the reading's is the one shown, aged from its own time"
+    },
+    {
+      "name": "two kinds are mixed",
+      "find": "if (!priced(b) || (a && a.kind !== b.kind)) return reading",
+      "replace": "if (!priced(b)) return reading",
+      "expect": "FAIL ...nor a later NAV taken over a Robinhood reading"
+    },
+    {
+      "name": "a moved Robinhood mid is aged from the server's answer",
+      "find": "return list({ ...b, updated_at: bound }, ageOf({ updated_at: bound }))",
+      "replace": "return list(b, ageOf(b))",
+      "expect": "FAIL a Robinhood mid that moved since the reading: the list's, at most as old as the reading's quote"
+    },
+    {
+      "name": "the Robinhood mids are compared exactly",
+      "find": "if (!midMoved(a.price_usd, b.price_usd)) return held",
+      "replace": "if (a.price_usd === b.price_usd) return held",
+      "expect": "FAIL a Robinhood mid that has not moved past the threshold: the reading's, aged from when it last moved"
+    },
+    {
+      "name": "a Robinhood list quote without a reading's mid is aged from the server's answer",
+      "find": "if (!priced(a)) return list(b, b.kind === 'token_bid_ask_mid' ? null : ageOf(b))",
+      "replace": "if (!priced(a)) return list(b, ageOf(b))",
+      "expect": "FAIL a Robinhood reading without a mid: the list's, its age unknown"
+    },
+    {
+      "name": "the passport does not say where its reference is from",
+      "find": ", read_from: current.read_from } : null",
+      "replace": " } : null",
+      "expect": "FAIL a NAV the list updated after the reading's is the one shown, aged from its own time"
+    },
+    {
+      "name": "a list older than the reading is taken for newer",
+      "find": "Number.isFinite(tb) && tb >= q)) return reading",
+      "replace": "Number.isFinite(tb) && true)) return reading",
+      "expect": "FAIL a list quote older than the reading's ask is not taken for newer, whatever its mid"
+    },
+    {
+      "name": "the newer list's halt is not read",
+      "find": "const held = typeof b.halted === 'boolean' ? { ...reading, ref: { ...a, halted: b.halted } } : reading",
+      "replace": "const held = reading",
+      "expect": "FAIL a halt in the newer list is said, while the mid has not moved"
+    },
+    {
+      "name": "a Robinhood list quote without any reading is aged from the server's answer",
+      "find": "if (!latest) return list(b, b && b.kind === 'token_bid_ask_mid' ? null : ageOf(b))",
+      "replace": "if (!latest) return list(b, ageOf(b))",
+      "expect": "FAIL no Robinhood reading: the list's, its age unknown, as before"
+    },
+    {
+      "name": "the premium at reference time is dated from the reference shown",
+      "find": "premiumAt(inWindow, latest.reference ? latest.reference.updated_at : null)",
+      "replace": "premiumAt(inWindow, ref && ref.updated_at)",
+      "expect": "FAIL ...and the premium at reference time is still dated from the reading's own reference"
+    }
+  ]
+}

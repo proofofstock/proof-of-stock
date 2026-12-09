@@ -1,0 +1,64 @@
+{
+  "_finding": "Overnight audit, 09.12: during an outage /impostors/card.png drew \"No look-alike on the list right now\" and was kept 600 s; a case link to a real fake on a chain not read said \"not on the list\"; a page built while no list was read could be served from cache once one was. Now: no report picture (503, no-store) while no chain is read, \"not on the list\" only where the chain was read, and the chains not read are part of the page's cache key.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/impostors-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the report picture drawn during an outage",
+      "find": "        if (!row && Object.values(m.chains).every((c) => c.error)) return send(",
+      "replace": "        if (false) return send(",
+      "expect": "FAIL ...and no report picture: 503, kept by no cache"
+    },
+    {
+      "name": "the outage's refusal kept by caches",
+      "find": "undefined, { 'cache-control': 'no-store', 'retry-after': '300' })",
+      "replace": "undefined, { 'cache-control': 'public, max-age=600', 'retry-after': '300' })",
+      "expect": "FAIL ...and no report picture: 503, kept by no cache"
+    },
+    {
+      "name": "\"not on the list\" for a token whose chain was not read",
+      "find": "unknownToken: tokState === 'unknown', tokenUnread: tokState === 'unread',",
+      "replace": "unknownToken: Boolean(tok) && !row, tokenUnread: false,",
+      "expect": "FAIL a token not found while a chain it could be on is not read: \"cannot be checked\", never \"not on the list\""
+    },
+    {
+      "name": "the chain filter ignored when deciding a token cannot be checked",
+      "find": "const unread = (chainF ? [chainF] : Object.keys(CHAINS)).filter(",
+      "replace": "const unread = Object.keys(CHAINS).filter(",
+      "expect": "FAIL ...and on the chain that was read: not on the list"
+    },
+    {
+      "name": "the chains not read left out of the page's cache key",
+      "find": "${tokState ? `&${tokState}` : ''}&x=${Object.keys(m.chains).filter((c) => m.chains[c].error).join(',')}`, build)",
+      "replace": "${tokState ? `&${tokState}` : ''}`, build)",
+      "expect": "FAIL the list back: the page built in the outage is not served again"
+    },
+    {
+      "name": "the report picture kept ten minutes while a chain is not read",
+      "find": "const partial = !row && Object.values(m.chains).some((c) => c.error)",
+      "replace": "const partial = false",
+      "expect": "FAIL ...kept a minute only while a chain is not read"
+    },
+    {
+      "name": "every picture kept a minute",
+      "find": "const partial = !row && Object.values(m.chains).some((c) => c.error)",
+      "replace": "const partial = true",
+      "expect": "FAIL ...kept ten minutes with every chain read"
+    },
+    {
+      "name": "a case picture kept a minute while another chain is not read",
+      "find": "const partial = !row && Object.values(m.chains).some((c) => c.error)",
+      "replace": "const partial = Object.values(m.chains).some((c) => c.error)",
+      "expect": "FAIL ...while a case's picture, of its own row, is kept ten minutes"
+    },
+    {
+      "name": "the report picture not told which chain was not read",
+      "find": ", now: m.generatedAt || t, ...readNames(m) })",
+      "replace": ", now: m.generatedAt || t })",
+      "expect": "FAIL the report picture served with a chain not read names it"
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "_finding": "On Base, simulate_buy compares no price with the caller's limit while the sequencer is down, within its grace hour, or not read (within_refused sequencer_not_up). Owner, 08.12.",
+  "target": "evm/core/stocks/simulate.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-simulate.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a sequencer that is not up still compares",
+      "find": "if ((sequencer || chain === 'base') && !(sequencer && sequencer.state === 'up')) return { ...o, within_refused: 'sequencer_not_up' }",
+      "replace": "",
+      "expect": "FAIL the sequencer down: still quoted, but no comparison with the limit (sequencer_not_up), context.sequencer down"
+    },
+    {
+      "name": "only down counts",
+      "find": "if ((sequencer || chain === 'base') && !(sequencer && sequencer.state === 'up')) return { ...o, within_refused: 'sequencer_not_up' }",
+      "replace": "if (sequencer && sequencer.state === 'down') return { ...o, within_refused: 'sequencer_not_up' }",
+      "expect": "FAIL the sequencer back up ten minutes ago: still quoted, but no comparison with the limit (sequencer_not_up), context.sequencer grace"
+    }
+  ]
+}

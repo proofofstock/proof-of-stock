@@ -1,0 +1,16 @@
+{
+  "_finding": "Fixes after the outside review of the policy, the approval and the sandbox (08.12): a smart wallet's approval is asked of the RPC the caller pins (Base's own in the CLI), never the run's. The day's record is now written before the open record; a swap that cannot be written to the day's record was already forgotten from the open record when its send failed, so that order is held by the test, not by a mutation here.",
+  "target": "packages/buy-skill/buy-stock-token/scripts/spend.mjs",
+  "runner": [
+    "node",
+    "packages/buy-skill/buy-stock-token/scripts/spend.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the approval is checked through the run's own RPC",
+      "find": "g, signer, call: verifyCall, now, out, policy })\n    if (gate) return gate",
+      "replace": "g, signer, call, now, out, policy })\n    if (gate) return gate",
+      "expect": "FAIL a signature that is not the wallet own key is asked of verifyCall, not of the run RPC"
+    }
+  ]
+}

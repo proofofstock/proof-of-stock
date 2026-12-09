@@ -1,0 +1,61 @@
+# deployment/systemd/stp-invariants.service: once a day, ask the site itself about every listed token and hold its served
+# answers to their own rules (scripts/stocks/live-invariants.mjs; owner, 02.12.2026: a simulate_buy bug reached prod because
+# the tests fed a shape the site never serves). A broken rule, or too many tokens with no answer, is told to the owner in
+# Telegram (scripts/lib/alert.mjs) and cleared by the next run that finds none. Counts, rule names and token symbols only:
+# no answer body is printed or kept.
+# The partner key STP_PROBE_KEY comes from /etc/pos/probe.env, the bot token from the alert-telegram-token credential
+# (a host-only drop-in, deployment/ALERTS.md), the chat from /etc/pos/alert.env, or until that exists /etc/stp/alert.env (root 0600,
+# the owner's, never in git; read by systemd, never sourced, never printed). Paced: one
+# request every 1.5 s, so the run takes most of an hour and the aggregators see a trickle.
+[Unit]
+Description=Proof of Stock: daily live check of simulate_buy and check_before_buy answers
+After=network-online.target stp-web.service
+OnFailure=stp-alert@%n.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/stp/current
+EnvironmentFile=-/etc/stp/alert.env
+EnvironmentFile=-/etc/pos/alert.env
+EnvironmentFile=-/etc/pos/probe.env
+# The bot token as a credential comes through a HOST-ONLY drop-in (deployment/ALERTS.md), never from this file, as for
+# stp-health and stp-alert@: a unit naming a credential file that is absent does not start (systemd 255, 09.12). Without
+# the drop-in the token comes from alert.env.
+Environment=STP_ALERT_STATE=/var/lib/stp-alerts/state.json
+ExecStart=/usr/bin/node scripts/stocks/live-invariants.mjs --site http://127.0.0.1:3005/stocks --alert
+# The dedicated user pos, never root. It reads none of our data, only what the site answers, and writes only the alert state.
+User=pos
+Group=pos
+Nice=10
+NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+# The owner's secrets do not exist for it (systemd itself reads EnvironmentFile= before this applies).
+InaccessiblePaths=-/etc/pos -/etc/stp -/var/lib/pos
+# The private ledger of look-alike buyers (stp-impostors.service) is not this unit's to read: it runs as pos like the
+# collector, so only this keeps it out (pre-merge audit of #444, 09.12).
+InaccessiblePaths=-/var/lib/stp-impostor-buyers
+ProtectHome=read-only
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @mount @reboot @swap @raw-io @module @debug @cpu-emulation @obsolete
+ReadWritePaths=/var/lib/stp-alerts
+StateDirectory=stp-alerts
+TimeoutStartSec=2h
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=stp-invariants

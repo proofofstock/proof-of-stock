@@ -1,0 +1,52 @@
+# deployment/systemd/stp-peg-daily.service: the daily summaries the paid history series is served from
+# (scripts/stocks/peg-daily.mjs): today rebuilt every hour, and up to fourteen older days without a complete summary per
+# run, so one run never reads the whole archive. Reads the day files the recorder wrote, writes
+# only stock-peg/daily/ beside them. Derived: deleting daily/ loses nothing, the next runs rebuild it.
+[Unit]
+OnFailure=stp-alert@%n.service
+Description=Stock Token Passport: daily peg summaries, Base and Robinhood
+
+[Service]
+Type=oneshot
+# The dedicated user pos (deployment/CUTOVER.md), never root. It reads nothing of the token dataset, and asks no network.
+User=pos
+Group=pos
+WorkingDirectory=/opt/stp/current
+ExecStart=/bin/sh -c 'rc=0; /usr/bin/node scripts/stocks/peg-daily.mjs --chain=base --root=/var/lib/pos/base || rc=1; /usr/bin/node scripts/stocks/peg-daily.mjs --chain=robinhood --root=/var/lib/pos/robinhood || rc=1; exit $$rc'
+Nice=19
+IOSchedulingClass=idle
+MemoryAccounting=true
+MemoryMax=512M
+CPUQuota=25%
+TimeoutStartSec=20min
+NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+StateDirectory=pos/base/stock-peg pos/robinhood/stock-peg
+StateDirectoryMode=0755
+InaccessiblePaths=-/etc/pos -/etc/stp
+# The private ledger of look-alike buyers (stp-impostors.service) is not this unit's to read: it runs as pos like the
+# collector, so only this keeps it out (pre-merge audit of #444, 09.12).
+InaccessiblePaths=-/var/lib/stp-impostor-buyers
+ProtectHome=read-only
+PrivateTmp=true
+PrivateDevices=true
+PrivateNetwork=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @mount @reboot @swap @raw-io @module @debug @cpu-emulation @obsolete
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=stp-peg-daily

@@ -1,0 +1,16 @@
+{
+  "_finding": "post-deploy audit, 09.12, and the pre-merge audit of #426: every consumer imports STRONG_RESEMBLANCE_KINDS; a copy can miss a new kind.",
+  "target": "scripts/stocks/impostors-report.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/impostor.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "scripts/stocks/impostors-report.mjs keeps its own copy of the strong kinds",
+      "find": "export const PUBLISHED_KINDS = STRONG_RESEMBLANCE_KINDS",
+      "replace": "export const PUBLISHED_KINDS = Object.freeze(['registry_symbol', 'issuer_name_suffix', 'registry_name', 'name_and_symbol'])",
+      "expect": "FAIL /verify, the denylist, the impostor list and the report hold the one list itself, not a copy"
+    }
+  ]
+}

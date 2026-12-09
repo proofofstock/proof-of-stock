@@ -1,0 +1,9 @@
+# deployment/host-files.sha256: the sha256 each host file must have for a release built from this commit
+# (scripts/host-files.sh). Host files live in /opt/stp/host and in no repository; this pins WHICH copy runs.
+# A host file whose sha256 differs refuses the deploy before anything is switched. To change one: install the new
+# copy into /opt/stp/host, and pin its sha256 here in the same reviewed change that needs it. Never pin a copy by
+# reading it back from the host after a deploy refused: that is the mismatch this exists to stop. Every file in
+# /opt/stp/host needs a line here: a host file with no pin refuses the deploy (outside review, 08.12).
+# Format: <sha256><two spaces><path inside the release>, as sha256sum prints it.
+0616c30cff3fff042d45ec311f3035c8c5d83bb2a177c5ae64afff1d62f1aae7  evm/core/stocks/x402.mjs
+08ac5798ac0a6da9fb9e828da74ab8c493dd67b03e9870a49f66c072b56bee89  evm/core/stocks/x402.test.mjs

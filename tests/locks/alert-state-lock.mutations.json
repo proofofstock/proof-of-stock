@@ -1,0 +1,46 @@
+{
+  "_finding": "stp-health and the systemd failure notifier share one alert state file (scripts/lib/alert.mjs): a write is a read-modify-write under an exclusive lock file, reading the state again under the lock and changing only its own key, so no writer loses another's newer entry (outside review of the B20 hardening). Pre-merge audit, 08.12: past the wait (or on a lock file being deleted, EPERM on Windows) a writer wrote anyway and lost another's entry; now it skips its record and says so.",
+  "target": "scripts/lib/alert.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/health-b20.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the state is not read again under the lock",
+      "find": "  const record = () => withStateLock(file, () => { const fresh = readState(file); fresh[key]",
+      "replace": "  const record = () => withStateLock(file, () => { const fresh = state; fresh[key]",
+      "expect": "FAIL a writer waits for the lock, then reads again"
+    },
+    {
+      "name": "the lock is not waited for",
+      "find": "      if (!BUSY.has(code)) { log(",
+      "replace": "      if (true) { log(",
+      "expect": "FAIL a writer waits for the lock, then reads again"
+    },
+    {
+      "name": "the throttle is recorded before delivery",
+      "find": "  if (r.ok) { await record(); return 'sent' }",
+      "replace": "  await record()\n  if (r.ok) return 'sent'",
+      "expect": "FAIL an outage alert Telegram did not take"
+    },
+    {
+      "name": "a writer past the wait writes without the lock again",
+      "find": "the record is skipped, not written without it`); return LOCK_SKIPPED }",
+      "replace": "the record is skipped, not written without it`); break }",
+      "expect": "FAIL a writer that cannot get the lock writes nothing, and says it skipped"
+    },
+    {
+      "name": "a writer removes a lock it does not hold",
+      "find": "try { if (fs.readFileSync(lock, 'utf8') === token) fs.unlinkSync(lock) } catch (_) {}",
+      "replace": "try { fs.unlinkSync(lock) } catch (_) {}",
+      "expect": "FAIL a writer removes only the lock it made, never one another writer holds"
+    },
+    {
+      "name": "a stale lock is never broken",
+      "find": " && breakStale(lock)) continue }",
+      "replace": " && false) continue }",
+      "expect": "FAIL a stale lock is broken by moving it aside, and the writer goes on, leaving nothing behind"
+    }
+  ]
+}

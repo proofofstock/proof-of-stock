@@ -1,0 +1,36 @@
+# deployment/cloudflare/killswitch/wrangler.toml.example: copy to wrangler.toml (not committed) and fill the KV id.
+# Setup and clearing: deployment/KILLSWITCH.md.
+name = "pos-killswitch"
+main = "worker.mjs"
+compatibility_date = "2026-11-01"
+
+# Each host that answers verdicts is routed WHOLE, and the worker decides by the path as the origin will see it
+# (logic.mjs normalizePath and BLOCKED). Routing only the verdict paths left a way round a tripped switch: Cloudflare
+# keeps an encoded slash, so /api%2Fverify matched no /api/* route at the edge, while nginx decoded it and proxied
+# /api/verify (outside review of #275). Pages pass through the worker untouched: no store read, the request as it came.
+# Both hosts carry the same routes, because .xyz keeps answering its verdict paths directly forever (rule 2 of
+# docs/domain-move-tz.md) and .com answers the same ones.
+routes = [
+  { pattern = "proofofstock.xyz/*", zone_name = "proofofstock.xyz" },
+  { pattern = "proofofstock.com/*", zone_name = "proofofstock.com" },
+  # The older names serve /mcp and nothing else (deployment/nginx/proofofstock.xyz.conf): every other path there is a
+  # 301 to a host routed above. /mcp holds no slash to encode; an encoded letter (/%6Dcp) is decoded by the zone's URL
+  # normalization, which KILLSWITCH.md asks for. Each zone must be in the same Cloudflare account.
+  { pattern = "stockofproof.xyz/mcp*", zone_name = "stockofproof.xyz" },
+  { pattern = "www.stockofproof.xyz/mcp*", zone_name = "stockofproof.xyz" },
+  { pattern = "tickerproof.xyz/mcp*", zone_name = "tickerproof.xyz" },
+  { pattern = "www.tickerproof.xyz/mcp*", zone_name = "tickerproof.xyz" },
+]
+
+# Reached only through the routes above, never at a workers.dev address.
+workers_dev = false
+
+# Every minute: read both issuers and our server on both hosts, decide, store.
+[triggers]
+crons = ["* * * * *"]
+
+[[kv_namespaces]]
+binding = "POS_KS"
+id = "<the id wrangler prints for: npx wrangler kv namespace create POS_KS>"
+
+# Optional alert: npx wrangler secret put TG_TOKEN, then npx wrangler secret put TG_CHAT

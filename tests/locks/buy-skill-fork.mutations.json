@@ -1,0 +1,25 @@
+{
+  "_finding": "What tells a local development fork of Base from Base (owner, 08.12): loopback http only, chain 8453, and a development method no public node answers. spend.mjs --sandbox and sandbox.mjs both stand on it.",
+  "target": "packages/buy-skill/buy-stock-token/scripts/fork.mjs",
+  "runner": ["node", "packages/buy-skill/buy-stock-token/scripts/sandbox.test.mjs"],
+  "mutations": [
+    {
+      "name": "any host is a loopback",
+      "find": "const LOOPBACK = /^http:\\/\\/(127\\.0\\.0\\.1|localhost|\\[::1\\]):\\d{1,5}\\/?$/",
+      "replace": "const LOOPBACK = /^https?:\\/\\/(127\\.0\\.0\\.1|localhost|\\[::1\\])/",
+      "expect": "FAIL ...never https, another host, or a host that starts like one"
+    },
+    {
+      "name": "a public node is a fork",
+      "find": "  throw new Error('not_a_fork')",
+      "replace": "  return 'anvil'",
+      "expect": "FAIL a node with no development method (a public Base node) is refused"
+    },
+    {
+      "name": "any chain is Base",
+      "find": "  if (chain !== BigInt(BASE_CHAIN_ID)) throw new Error('not_base')",
+      "replace": "",
+      "expect": "FAIL ...and a fork of another chain"
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+# deployment/systemd/watchdog-pos.service: THE SECOND SERVER ONLY, never the production host. Every 5 minutes
+# (watchdog-pos.timer) ask the site from outside whether it answers and whether stp-health on the production host still
+# finishes its passes, and tell the owner in Telegram when not (scripts/watchdog/watchdog.mjs, deployment/ALERTS.md "The
+# watchdog on the other host"). The script is a copy at /opt/pos-watchdog/watchdog.mjs: that host gets no release.
+# The bot and the chat come from /etc/pos/watchdog.env (STP_ALERT_TELEGRAM_TOKEN, STP_ALERT_TELEGRAM_CHAT; root 0600,
+# written by the operator, never in git, read by systemd and never sourced), and WATCHDOG_HOST_NAME, the production
+# host's name in the messages. Without that file the unit does not start,
+# which systemctl --failed shows: a watchdog that cannot speak should not look like one that has nothing to say.
+[Unit]
+Description=Proof of Stock: the watchdog on the other host
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/pos/watchdog.env
+Environment=WATCHDOG_SITE=https://proofofstock.com
+Environment=WATCHDOG_STATE=/var/lib/pos-watchdog/state.json
+ExecStart=/usr/bin/node /opt/pos-watchdog/watchdog.mjs
+User=pos
+Group=pos
+NoNewPrivileges=true
+CapabilityBoundingSet=
+ProtectSystem=strict
+# The owner's secrets do not exist for it (systemd itself reads EnvironmentFile= before this applies).
+InaccessiblePaths=-/etc/pos -/etc/stp
+InaccessiblePaths=-/var/lib/stp-impostor-buyers
+# It reads no data at all: only the site, over the network.
+InaccessiblePaths=-/var/lib/pos -/var/lib/stp
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @mount @reboot @swap @raw-io @module @debug @cpu-emulation @obsolete
+UMask=0077
+StateDirectory=pos-watchdog
+StateDirectoryMode=0700
+# Two GETs of 15 s and up to three tries at Telegram per message.
+TimeoutStartSec=2min

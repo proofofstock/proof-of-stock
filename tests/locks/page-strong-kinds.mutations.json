@@ -1,0 +1,22 @@
+{
+  "_finding": "Pre-merge audit 08.12: the page script's own verdict line, render()'s `strong` set, decides whether a look-alike is called one. A test that only looked for the kind's name anywhere in app.js stayed green with the kind gone from that line, because the board's labels name it too. The test now reads that exact line.",
+  "target": "apps/stocks-web/app.js",
+  "runner": [
+    "node",
+    "evm/core/stocks/impostor.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "render() forgets name_and_symbol (the board still names it)",
+      "find": "r.kind === 'registry_name' || r.kind === 'name_and_symbol')",
+      "replace": "r.kind === 'registry_name')",
+      "expect": "FAIL render() in the page script: its strong set is exactly the strong kinds"
+    },
+    {
+      "name": "render() calls the bare ticker strong",
+      "find": "r.kind === 'registry_name' || r.kind === 'name_and_symbol')",
+      "replace": "r.kind === 'registry_name' || r.kind === 'name_and_symbol' || r.kind === 'ticker')",
+      "expect": "FAIL render() in the page script: its strong set is exactly the strong kinds"
+    }
+  ]
+}

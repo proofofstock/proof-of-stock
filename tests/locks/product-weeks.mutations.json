@@ -1,0 +1,82 @@
+{
+  "_finding": "Owner, 08.12: the weekly block on /stats. Weeks are 7 full UTC days ending yesterday; the warning share is answers not ok over all; paying wallets come from USDC Transfer logs into the payee on Base, less our own wallets, shown shortened; a node that refuses a range gets a narrower one; every label from outside is escaped.",
+  "target": "apps/stocks-product.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-product.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "today is counted into the newest week",
+      "find": "const end0 = Date.parse(today + 'T00:00:00Z')",
+      "replace": "const end0 = Date.parse(today + 'T00:00:00Z') + DAY_MS",
+      "expect": "FAIL today is in no week: a part of a day is not compared with whole ones"
+    },
+    {
+      "name": "answers that were fine count as warnings",
+      "find": "const warnings = answers - num(verdicts.ok)",
+      "replace": "const warnings = answers",
+      "expect": "FAIL warning share: answers that are not ok, over all, with the classes"
+    },
+    {
+      "name": "a wallet is shown whole",
+      "find": "(ADDR_RE.test(String(w)) ? `${w.slice(0, 6)}…${w.slice(-4)}` : '?')",
+      "replace": "(ADDR_RE.test(String(w)) ? w : '?')",
+      "expect": "FAIL wallets shortened, never whole"
+    },
+    {
+      "name": "our own wallets count as payers",
+      "find": "const theirs = all.filter((p) => !ours.has(p.from))",
+      "replace": "const theirs = all.filter(() => true)",
+      "expect": "FAIL our own wallets are left out and counted"
+    },
+    {
+      "name": "a refused range stops the read",
+      "find": "        if (step > LOG_SPAN_MIN && tooWide(e)) { step = Math.max(LOG_SPAN_MIN, Math.floor(step / 2)); continue }\n",
+      "replace": "",
+      "expect": "FAIL a node that refuses the range gets a narrower one, and nothing is skipped"
+    },
+    {
+      "name": "a transfer to someone else counts as a payment",
+      "find": " || String(t[2]).toLowerCase() !== toTopic) continue",
+      "replace": ") continue",
+      "expect": "FAIL a transfer to another address in the answer is not a payment to us"
+    },
+    {
+      "name": "a log's time counts one second a block",
+      "find": "(headTs - (head - bn) * blockS) * 1000",
+      "replace": "(headTs - (head - bn)) * 1000",
+      "expect": "FAIL a payment is the sender, its USDC, and its time counted back from the head at two seconds a block"
+    },
+    {
+      "name": "every read starts over from eight weeks back",
+      "find": "Math.max(oldest, scannedTo + 1)",
+      "replace": "oldest",
+      "expect": "FAIL the next read starts after the last block read"
+    },
+    {
+      "name": "a label from outside is written unescaped",
+      "find": ">${esc(k)}</span><span class=\"v\">${v}</span></li>`",
+      "replace": ">${k}</span><span class=\"v\">${v}</span></li>`",
+      "expect": "FAIL every label from outside is escaped"
+    },
+    {
+      "name": "more than ten apps are listed",
+      "find": "(cur.top_apps || []).slice(0, 10)",
+      "replace": "(cur.top_apps || []).slice(0, 20)",
+      "expect": "FAIL top apps: at most ten"
+    },
+    {
+      "name": "a week with no data reads as zero growth",
+      "find": "  if (cur == null || prev == null) return '<span class=\"px-tr\">no week before</span>'\n",
+      "replace": "",
+      "expect": "FAIL a week before with no file gets no arrow, rather than growth from nothing"
+    },
+    {
+      "name": "dust counts as a payment",
+      "find": "const payments = theirs.filter((p) => p.value >= minUsdc)",
+      "replace": "const payments = theirs.filter(() => true)",
+      "expect": "FAIL a transfer under the pass price is no payment, and is counted apart"
+    }
+  ]
+}

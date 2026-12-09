@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Proof of Stock: the pre-trade layer for AI agents buying tokenized stocks</title>
+  <meta name="description" content="The pre-trade layer for AI agents buying tokenized stocks. We prove the token, quote your size, dry-run the swap and hold your limits, before anything is signed. Tokenized stocks (RWA) on Base, read-only: the issuer list by its hash, real quotes for your size and a dry run of the very swap.">
+  <meta name="theme-color" content="#050608" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f4f6f9" media="(prefers-color-scheme: light)">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2080%2092%22%20width%3D%2280%22%20height%3D%2292%22%20role%3D%22img%22%20aria-label%3D%22Proof%20of%20Stock%20guard%22%3E%3Ctitle%3EProof%20of%20Stock%20guard%3C%2Ftitle%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g-plate%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%220.35%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%231B2742%22%2F%3E%3Cstop%20offset%3D%220.45%22%20stop-color%3D%22%230D1526%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23070C18%22%2F%3E%3C%2FlinearGradient%3E%3ClinearGradient%20id%3D%22g-rim%22%20x1%3D%220.1%22%20y1%3D%220%22%20x2%3D%220.9%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%23A9C8FF%22%2F%3E%3Cstop%20offset%3D%220.35%22%20stop-color%3D%22%234B87FF%22%2F%3E%3Cstop%20offset%3D%220.75%22%20stop-color%3D%22%231E4FD8%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%2315347F%22%2F%3E%3C%2FlinearGradient%3E%3ClinearGradient%20id%3D%22g-disc%22%20x1%3D%220.2%22%20y1%3D%220%22%20x2%3D%220.8%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%239CC0FF%22%2F%3E%3Cstop%20offset%3D%220.4%22%20stop-color%3D%22%234B87FF%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%232A5FD8%22%2F%3E%3C%2FlinearGradient%3E%3ClinearGradient%20id%3D%22g-gloss%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%220%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%23FFFFFF%22%20stop-opacity%3D%220.26%22%2F%3E%3Cstop%20offset%3D%220.55%22%20stop-color%3D%22%23FFFFFF%22%20stop-opacity%3D%220.06%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23FFFFFF%22%20stop-opacity%3D%220%22%2F%3E%3C%2FlinearGradient%3E%3CradialGradient%20id%3D%22g-glow%22%20cx%3D%220.5%22%20cy%3D%220.42%22%20r%3D%220.6%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%234B87FF%22%20stop-opacity%3D%220.35%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%234B87FF%22%20stop-opacity%3D%220%22%2F%3E%3C%2FradialGradient%3E%3Cpath%20id%3D%22g-shape%22%20d%3D%22M40%204%2072%2013v30c0%2018.5-12.8%2032.4-32%2041.6C20.8%2075.4%208%2061.5%208%2043V13z%22%2F%3E%3CclipPath%20id%3D%22g-clip%22%3E%3Cuse%20href%3D%22%23g-shape%22%2F%3E%3C%2FclipPath%3E%3Cfilter%20id%3D%22f-drop%22%20x%3D%22-30%25%22%20y%3D%22-25%25%22%20width%3D%22160%25%22%20height%3D%22160%25%22%3E%3CfeDropShadow%20dx%3D%220%22%20dy%3D%223%22%20stdDeviation%3D%223.2%22%20flood-color%3D%22%2304070F%22%20flood-opacity%3D%220.75%22%2F%3E%3C%2Ffilter%3E%3Cfilter%20id%3D%22f-emboss%22%20x%3D%22-40%25%22%20y%3D%22-20%25%22%20width%3D%22180%25%22%20height%3D%22140%25%22%3E%3CfeOffset%20in%3D%22SourceAlpha%22%20dx%3D%220%22%20dy%3D%221.4%22%20result%3D%22o%22%2F%3E%3CfeGaussianBlur%20in%3D%22o%22%20stdDeviation%3D%221.1%22%20result%3D%22b%22%2F%3E%3CfeFlood%20flood-color%3D%22%2304070F%22%20flood-opacity%3D%220.55%22%2F%3E%3CfeComposite%20in2%3D%22b%22%20operator%3D%22in%22%20result%3D%22sh%22%2F%3E%3CfeMerge%3E%3CfeMergeNode%20in%3D%22sh%22%2F%3E%3CfeMergeNode%20in%3D%22SourceGraphic%22%2F%3E%3C%2FfeMerge%3E%3C%2Ffilter%3E%3C%2Fdefs%3E%3Cg%20filter%3D%22url%28%23f-drop%29%22%3E%3Cuse%20href%3D%22%23g-shape%22%20fill%3D%22url%28%23g-plate%29%22%2F%3E%3Cg%20clip-path%3D%22url%28%23g-clip%29%22%3E%3Crect%20x%3D%220%22%20y%3D%220%22%20width%3D%2280%22%20height%3D%2292%22%20fill%3D%22url%28%23g-glow%29%22%2F%3E%3Cpath%20d%3D%22M8%2013%2040%204l32%209v16c-10%206.5-22%2010-32%2010S18%2035.5%208%2029z%22%20fill%3D%22url%28%23g-gloss%29%22%2F%3E%3Cg%20filter%3D%22url%28%23f-emboss%29%22%20transform%3D%22translate%2840%2043%29%20scale%282.55%29%20translate%28-8%20-8%29%22%3E%3Ccircle%20cx%3D%228%22%20cy%3D%228%22%20r%3D%227%22%20fill%3D%22url%28%23g-disc%29%22%2F%3E%3Cpath%20d%3D%22M1%208h5V6h4v2h5A7%207%200%200%201%2014.928%209H9V7H7v2H1.072A7%207%200%200%201%201%208z%22%20fill%3D%22%230B1020%22%20fill-opacity%3D%220.92%22%2F%3E%3C%2Fg%3E%3C%2Fg%3E%3Cuse%20href%3D%22%23g-shape%22%20fill%3D%22none%22%20stroke%3D%22url%28%23g-rim%29%22%20stroke-width%3D%223%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cuse%20href%3D%22%23g-shape%22%20fill%3D%22none%22%20stroke%3D%22%23FFFFFF%22%20stroke-opacity%3D%220.18%22%20stroke-width%3D%221%22%20stroke-linejoin%3D%22round%22%20transform%3D%22translate%280%201.1%29%20scale%280.985%29%20translate%280.6%200%29%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E">
+  <!--og-->
+  <link rel="stylesheet" href="style.css">
+  <!-- The two faces the first screen is set in, asked for with the stylesheet rather than after it: arriving late they
+       swapped in after the first paint and moved the hero by a line on a phone (measured 08.12, site speed). -->
+  <link rel="preload" href="fonts/onest-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/martian-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <script src="app.js" defer></script>
+  <script src="beacon.js" defer></script>
+  <script src="seal.js" defer></script>
+  <script src="ripples.js" defer></script>
+  <script src="flow.js" defer></script>
+  <script src="pwa.js" defer></script>
+</head>
+<!-- no-rh: Robinhood Chain is hidden on this page for the hackathon (owner, 19.11). Remove the class to show it
+     again everywhere on the page; deployment/restore/robinhood-landing/README.md has the rest. -->
+<body class="no-rh">
+  <div class="bg" aria-hidden="true"><div class="bg-grid"></div><div class="bg-glow a"></div><div class="bg-glow b"></div><div class="bg-scan"></div></div>
+  <!--site-bar-->
+
+  <header class="hero">
+    <!-- The hero's shield is shield.svg drawn inline, the same shapes in the same order, so a glare can cross its face.
+         The shield turns as one rigid piece, the disc and its band with it (owner, 24.11; app.js shieldMotion).
+         The pos- parts (the beam, the tick, the green edge, the ring) are the intro: invisible as drawn, they move over
+         the standing mark while app.js holds the class pos-intro on the shield, once in a visit (owner, 07.12; app.js
+         shieldIntro). They are hidden by fill-opacity and stroke-opacity, never by opacity, and the ring lies under the
+         plate and widens its stroke: an animated opacity or transform is drawn from a stretched bitmap (owner, 08.12). -->
+    <p class="kicker">RWA: tokenized stocks · Base<span class="rh-only"> · Robinhood Chain</span></p>
+    <div class="hero-brand"><span class="hero-shield" aria-hidden="true"><svg class="shield-3d" viewBox="0 0 80 92" width="80" height="92" focusable="false"><defs><linearGradient id="hs-plate" x1="0" y1="0" x2="0.35" y2="1"><stop offset="0" stop-color="#1B2742"/><stop offset="0.45" stop-color="#0D1526"/><stop offset="1" stop-color="#070C18"/></linearGradient><linearGradient id="hs-rim" x1="0.1" y1="0" x2="0.9" y2="1"><stop offset="0" stop-color="#A9C8FF"/><stop offset="0.35" stop-color="#4B87FF"/><stop offset="0.75" stop-color="#1E4FD8"/><stop offset="1" stop-color="#15347F"/></linearGradient><linearGradient id="hs-disc" x1="0.2" y1="0" x2="0.8" y2="1"><stop offset="0" stop-color="#9CC0FF"/><stop offset="0.4" stop-color="#4B87FF"/><stop offset="1" stop-color="#2A5FD8"/></linearGradient><linearGradient id="hs-gloss" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.26"/><stop offset="0.55" stop-color="#FFFFFF" stop-opacity="0.06"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient><radialGradient id="hs-glow" cx="0.5" cy="0.42" r="0.6"><stop offset="0" stop-color="#4B87FF" stop-opacity="0.35"/><stop offset="1" stop-color="#4B87FF" stop-opacity="0"/></radialGradient><radialGradient id="hs-glare" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.3"/><stop offset="0.45" stop-color="#CFE0FF" stop-opacity="0.1"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></radialGradient><linearGradient id="hs-scan" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4B87FF" stop-opacity="0"/><stop offset="0.78" stop-color="#9CC0FF" stop-opacity="0.38"/><stop offset="0.93" stop-color="#EEF4FF" stop-opacity="0.95"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient><path id="hs-shape" pathLength="1" d="M40 4 72 13v30c0 18.5-12.8 32.4-32 41.6C20.8 75.4 8 61.5 8 43V13z"/><clipPath id="hs-clip"><use href="#hs-shape"/></clipPath><filter id="hs-drop" x="-30%" y="-25%" width="160%" height="160%"><feDropShadow dx="0" dy="3" stdDeviation="3.2" flood-color="#04070F" flood-opacity="0.75"/></filter><filter id="hs-emboss" x="-40%" y="-20%" width="180%" height="140%"><feOffset in="SourceAlpha" dx="0" dy="1.4" result="o"/><feGaussianBlur in="o" stdDeviation="1.1" result="b"/><feFlood flood-color="#04070F" flood-opacity="0.55"/><feComposite in2="b" operator="in" result="sh"/><feMerge><feMergeNode in="sh"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs><use class="pos-ping" href="#hs-shape" fill="none" stroke-width="3" stroke-linejoin="round" stroke-opacity="0"/><g filter="url(#hs-drop)"><use href="#hs-shape" fill="url(#hs-plate)"/><g clip-path="url(#hs-clip)"><rect x="0" y="0" width="80" height="92" fill="url(#hs-glow)"/><path d="M8 13 40 4l32 9v16c-10 6.5-22 10-32 10S18 35.5 8 29z" fill="url(#hs-gloss)"/><g filter="url(#hs-emboss)" transform="translate(40 43) scale(2.55) translate(-8 -8)"><circle cx="8" cy="8" r="7" fill="url(#hs-disc)"/><path class="pos-band" d="M1 8h5V6h4v2h5A7 7 0 0 1 14.928 9H9V7H7v2H1.072A7 7 0 0 1 1 8z" fill="#0B1020" fill-opacity="0.92"/><path class="pos-check" pathLength="1" d="M4.7 8.2 7.1 10.6 11.4 5.7" fill="none" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="1" stroke-opacity="0"/></g><rect class="pos-scan" x="0" y="-24" width="80" height="24" fill="url(#hs-scan)" fill-opacity="0"/><ellipse class="shield-glare" cx="30" cy="30" rx="30" ry="26" fill="url(#hs-glare)"/></g><use href="#hs-shape" fill="none" stroke="url(#hs-rim)" stroke-width="3" stroke-linejoin="round"/><use href="#hs-shape" fill="none" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="1" stroke-linejoin="round" transform="translate(0 1.1) scale(0.985) translate(0.6 0)"/><use class="pos-ok" href="#hs-shape" fill="none" stroke-width="3" stroke-linejoin="round" stroke-opacity="0"/></g></svg></span><h1 class="headline">The pre-trade layer for AI agents <em>buying tokenized stocks.</em></h1></div>
+    <p class="hero-run"><b>We prove the token, quote your size, dry-run the swap and hold your limits, before anything is signed.</b></p>
+    <p class="lede">Proof in every answer: the issuer's own list by its hash, the pool's quote at a pinned block, a buy simulated unsigned.</p>
+    <p class="hero-go"><a class="hero-cta" href="#mcp">Connect your agent<span class="i i-arrow" aria-hidden="true"></span></a></p>
+    <div class="hero-side">
+      <a class="wire" href="#mcp" aria-label="Is this stock token the real one? Ask it from your agent: a public MCP server, read-only, no key. Go to the setup.">
+        <span class="wire-head" aria-hidden="true"><span class="wire-node">agent</span><span class="wire-cable"><span class="wire-packet"></span></span><span class="wire-node">proof of stock</span></span>
+        <span class="wire-title" aria-hidden="true">Is this stock token the real one?</span>
+        <span class="wire-body" aria-hidden="true">
+          <span class="wire-l"><b>&rsaquo;</b> verify_stock_tokens("0xb2&hellip;108c")</span>
+          <span class="wire-l"><i>"symbol":</i> "NVDAc",</span>
+          <span class="wire-l"><i>"listed":</i> <span class="wire-ok">true</span>,</span>
+          <span class="wire-l"><i>"impostor":</i> null,</span>
+          <span class="wire-l"><i>"list_proof":</i> { &hellip; }</span>
+        </span>
+        <span class="wire-foot" aria-hidden="true"><span>read-only &middot; no key</span><span class="wire-go">connect your agent<span class="i i-arrow"></span></span></span>
+      </a>
+      <!-- The counts (owner, 09.12): four numbers the server writes in when it builds the page (apps/stocks-trust-strip.mjs).
+           As written here each is a dash: a copy the server did not build shows no number. -->
+      <div class="trust" id="trust" role="group" aria-label="Proof of Stock in numbers"><div class="ts-grid"><div class="ts-cell ts-checks ts-off" title="checks: not counted on this copy of the page."><b class="ts-n">&mdash;</b><span class="ts-label" aria-hidden="true">checks · not counted</span><span class="ts-sr">checks: not counted on this copy of the page.</span></div><div class="ts-cell ts-agents ts-off" title="AI agents: not counted on this copy of the page."><b class="ts-n">&mdash;</b><span class="ts-label" aria-hidden="true">AI agents · not counted</span><span class="ts-sr">AI agents: not counted on this copy of the page.</span></div><div class="ts-cell ts-tokens ts-off" title="issuer tokens: not counted on this copy of the page."><b class="ts-n">&mdash;</b><span class="ts-label" aria-hidden="true">issuer tokens · not counted</span><span class="ts-sr">issuer tokens: not counted on this copy of the page.</span></div><div class="ts-cell ts-lookalikes ts-off" title="look-alikes now: not counted on this copy of the page."><b class="ts-n">&mdash;</b><span class="ts-label" aria-hidden="true">look-alikes now · not counted</span><span class="ts-sr">look-alikes now: not counted on this copy of the page.</span></div></div><a class="ts-how" href="status">How we count</a></div><!--/trust-->
+    </div>
+  </header>
+
+  <section class="flow" id="how" aria-labelledby="flow-title">
+    <!-- How it works: sample requests moving through the service (owner, 08.12). The drawings are static markup and are
+         the whole picture on their own; flow.js only adds the moving dots, and not at all for prefers-reduced-motion.
+         data-flow is the sample stream: who asks, the answer, the check that decided it (from zero) and its reason code,
+         each a real one of evm/core/stocks/check-before-buy.mjs (apps/landing-flow.test.mjs). Never live data. -->
+    <div class="flow-head"><h3 id="flow-title">How it works</h3><p class="flow-tag">Sample flow · not live data</p></div>
+    <figure class="flow-fig" data-flow="0:allow 1:deny:0:not_listed 2:allow 0:unknown:1:reference_held 1:allow 2:deny:2:sell_back_low 0:allow 1:unknown:0:registry_unavailable 2:deny:3:transfers_paused">
+      <svg class="flow-art flow-flw" id="flw" viewBox="0 0 1040 300" role="img" aria-labelledby="flw-t flw-d" focusable="false"><title id="flw-t">How it works: who asks, what Proof of Stock checks, what it answers</title><desc id="flw-d">A sample, not live data. An AI agent, a trading bot or a wallet app asks Proof of Stock about a token before it buys. The request passes four checks in turn: the issuer registry, the price against the issuer&#39;s, liquidity and the sell-back, look-alikes and pauses. The answer is allow when the token is the issuer&#39;s and every enforced rule held, deny when it is a look-alike or a rule failed, and unknown when a source is stale or cannot say.</desc><path id="flw-i0" class="fl-wire" d="M188 50C232 50 226 150 268 150"/><path id="flw-i1" class="fl-wire" d="M188 150C232 150 226 150 268 150"/><path id="flw-i2" class="fl-wire" d="M188 250C232 250 226 150 268 150"/><path id="flw-o0" class="fl-wire fl-ok" d="M752 150C794 150 788 50 832 50"/><path id="flw-o1" class="fl-wire fl-bad" d="M752 150C794 150 788 150 832 150"/><path id="flw-o2" class="fl-wire fl-warn" d="M752 150C794 150 788 250 832 250"/><g class="fl-node" id="flw-q0"><rect x="8" y="20" width="180" height="60" rx="10"/><rect class="fl-ping" x="8" y="20" width="180" height="60" rx="10" opacity="0"/><text class="fl-name" x="24" y="46">AI agent</text><text class="fl-sub" x="24" y="65">Claude, ChatGPT via MCP</text></g><g class="fl-node" id="flw-q1"><rect x="8" y="120" width="180" height="60" rx="10"/><rect class="fl-ping" x="8" y="120" width="180" height="60" rx="10" opacity="0"/><text class="fl-name" x="24" y="146">Trading bot</text><text class="fl-sub" x="24" y="165">before a swap</text></g><g class="fl-node" id="flw-q2"><rect x="8" y="220" width="180" height="60" rx="10"/><rect class="fl-ping" x="8" y="220" width="180" height="60" rx="10" opacity="0"/><text class="fl-name" x="24" y="246">Wallet app</text><text class="fl-sub" x="24" y="265">before you sign</text></g><rect class="fl-box" x="268" y="28" width="484" height="244" rx="14"/><text class="fl-brand" x="510" y="58" text-anchor="middle">Proof of Stock</text><path id="flw-r" class="fl-rail" d="M268 150H752"/><g id="flw-s0"><path class="fl-stem" d="M352 143v-20"/><circle class="fl-st" cx="352" cy="150" r="6.5"/><text class="fl-check" x="352" y="112" text-anchor="middle">Issuer registry</text></g><g id="flw-s1"><path class="fl-stem" d="M456 157v20"/><circle class="fl-st" cx="456" cy="150" r="6.5"/><text class="fl-check" x="456" y="194" text-anchor="middle">Price vs the issuer&#39;s</text></g><g id="flw-s2"><path class="fl-stem" d="M560 143v-20"/><circle class="fl-st" cx="560" cy="150" r="6.5"/><text class="fl-check" x="560" y="112" text-anchor="middle">Liquidity and sell-back</text></g><g id="flw-s3"><path class="fl-stem" d="M664 157v20"/><circle class="fl-st" cx="664" cy="150" r="6.5"/><text class="fl-check" x="664" y="194" text-anchor="middle">Look-alikes and pauses</text></g><g class="fl-node fl-out fl-ok" id="flw-v0"><rect x="832" y="20" width="200" height="60" rx="10"/><rect class="fl-glow" x="832" y="20" width="200" height="60" rx="10" opacity="0"/><text class="fl-verdict" x="848" y="46">allow</text><text class="fl-sub" x="848" y="65">issuer&#39;s token, rules held</text><text class="fl-why" x="848" y="65" opacity="0"> </text></g><g class="fl-node fl-out fl-bad" id="flw-v1"><rect x="832" y="120" width="200" height="60" rx="10"/><rect class="fl-glow" x="832" y="120" width="200" height="60" rx="10" opacity="0"/><text class="fl-verdict" x="848" y="146">deny</text><text class="fl-sub" x="848" y="165">look-alike or a failed rule</text><text class="fl-why" x="848" y="165" opacity="0"> </text></g><g class="fl-node fl-out fl-warn" id="flw-v2"><rect x="832" y="220" width="200" height="60" rx="10"/><rect class="fl-glow" x="832" y="220" width="200" height="60" rx="10" opacity="0"/><text class="fl-verdict" x="848" y="246">unknown</text><text class="fl-sub" x="848" y="265">a source is stale or can&#39;t say</text><text class="fl-why" x="848" y="265" opacity="0"> </text></g><g class="fl-live" id="flw-live"/></svg>
+      <svg class="flow-art flow-fln" id="fln" viewBox="0 0 360 560" role="img" aria-labelledby="fln-t fln-d" focusable="false"><title id="fln-t">How it works: who asks, what Proof of Stock checks, what it answers</title><desc id="fln-d">A sample, not live data. An AI agent, a trading bot or a wallet app asks Proof of Stock about a token before it buys. The request passes four checks in turn: the issuer registry, the price against the issuer&#39;s, liquidity and the sell-back, look-alikes and pauses. The answer is allow when the token is the issuer&#39;s and every enforced rule held, deny when it is a look-alike or a rule failed, and unknown when a source is stale or cannot say.</desc><path id="fln-i0" class="fl-wire" d="M60 64C60 96 70 86 70 118"/><path id="fln-i1" class="fl-wire" d="M180 64C180 96 70 86 70 118"/><path id="fln-i2" class="fl-wire" d="M300 64C300 96 70 86 70 118"/><path id="fln-o0" class="fl-wire fl-ok" d="M70 382C70 420 60 456 60 496"/><path id="fln-o1" class="fl-wire fl-bad" d="M70 382C70 420 180 456 180 496"/><path id="fln-o2" class="fl-wire fl-warn" d="M70 382C70 420 300 456 300 496"/><g class="fl-node" id="fln-q0"><rect x="4" y="8" width="112" height="56" rx="10"/><rect class="fl-ping" x="4" y="8" width="112" height="56" rx="10" opacity="0"/><text class="fl-name" x="60" y="32" text-anchor="middle">AI agent</text><text class="fl-sub" x="60" y="50" text-anchor="middle">via MCP</text></g><g class="fl-node" id="fln-q1"><rect x="124" y="8" width="112" height="56" rx="10"/><rect class="fl-ping" x="124" y="8" width="112" height="56" rx="10" opacity="0"/><text class="fl-name" x="180" y="32" text-anchor="middle">Trading bot</text><text class="fl-sub" x="180" y="50" text-anchor="middle">before a swap</text></g><g class="fl-node" id="fln-q2"><rect x="244" y="8" width="112" height="56" rx="10"/><rect class="fl-ping" x="244" y="8" width="112" height="56" rx="10" opacity="0"/><text class="fl-name" x="300" y="32" text-anchor="middle">Wallet app</text><text class="fl-sub" x="300" y="50" text-anchor="middle">before you sign</text></g><rect class="fl-box" x="30" y="118" width="300" height="264" rx="14"/><text class="fl-brand" x="192" y="150" text-anchor="middle">Proof of Stock</text><path id="fln-r" class="fl-rail" d="M70 118V382"/><g id="fln-s0"><path class="fl-stem" d="M77 190h12"/><circle class="fl-st" cx="70" cy="190" r="6.5"/><text class="fl-check" x="98" y="194.5">Issuer registry</text></g><g id="fln-s1"><path class="fl-stem" d="M77 238h12"/><circle class="fl-st" cx="70" cy="238" r="6.5"/><text class="fl-check" x="98" y="242.5">Price vs the issuer&#39;s</text></g><g id="fln-s2"><path class="fl-stem" d="M77 286h12"/><circle class="fl-st" cx="70" cy="286" r="6.5"/><text class="fl-check" x="98" y="290.5">Liquidity and sell-back</text></g><g id="fln-s3"><path class="fl-stem" d="M77 334h12"/><circle class="fl-st" cx="70" cy="334" r="6.5"/><text class="fl-check" x="98" y="338.5">Look-alikes and pauses</text></g><g class="fl-node fl-out fl-ok" id="fln-v0"><rect x="4" y="496" width="112" height="56" rx="10"/><rect class="fl-glow" x="4" y="496" width="112" height="56" rx="10" opacity="0"/><text class="fl-verdict" x="60" y="520" text-anchor="middle">allow</text><text class="fl-sub" x="60" y="538" text-anchor="middle">issuer&#39;s token</text><text class="fl-why" x="60" y="538" text-anchor="middle" opacity="0"> </text></g><g class="fl-node fl-out fl-bad" id="fln-v1"><rect x="124" y="496" width="112" height="56" rx="10"/><rect class="fl-glow" x="124" y="496" width="112" height="56" rx="10" opacity="0"/><text class="fl-verdict" x="180" y="520" text-anchor="middle">deny</text><text class="fl-sub" x="180" y="538" text-anchor="middle">fake or failed</text><text class="fl-why" x="180" y="538" text-anchor="middle" opacity="0"> </text></g><g class="fl-node fl-out fl-warn" id="fln-v2"><rect x="244" y="496" width="112" height="56" rx="10"/><rect class="fl-glow" x="244" y="496" width="112" height="56" rx="10" opacity="0"/><text class="fl-verdict" x="300" y="520" text-anchor="middle">unknown</text><text class="fl-sub" x="300" y="538" text-anchor="middle">can&#39;t say yet</text><text class="fl-why" x="300" y="538" text-anchor="middle" opacity="0"> </text></g><g class="fl-live" id="fln-live"/></svg>
+    </figure>
+    <div class="flow-cards">
+      <article class="flow-card"><span class="num">Passport</span><h4>Is this the real token?</h4><p>The exact contract against the issuer's own list, and the chain's price against the issuer's, each with its time and source.<span class="wide-only"> A name proves nothing.</span></p></article>
+      <article class="flow-card"><span class="num">Guard</span><h4>Check before a trade</h4><p>Allow, deny or unknown under your own policy, with every rule's evidence. A rule that could not be checked is never an allow. <a class="inline-link" href="docs/how-to/check-before-buy.md">Check before a buy</a></p></article>
+      <article class="flow-card"><span class="num">Buy</span><h4>You buy, in your own wallet</h4><p>For an issuer's token on Base, a link opens the exchange's own swap screen with the contract filled in. You pick the amount and sign in your own wallet; nothing here buys or signs for you.</p></article>
+    </div>
+  </section>
+
+  <!-- The running strip stands above the terminal and carries no label of its own (owner, 08.12): the name of what it
+       shows is on the strip, and every item says its chain in full on hover. -->
+  <div class="tape" role="group" aria-label="On-chain price vs the issuer's, live" title="On-chain price vs the issuer's">
+    <div class="tape-track"><div id="tape" class="tape-run"></div></div>
+  </div>
+
+  <!-- Until it is used the terminal is short: the title bar, one line and the prompt. A focus, a command or a chip
+       opens it to its full height, and it stays open (owner, 08.12; app.js openTerminal). -->
+  <main class="term idle" id="terminal" tabindex="-1" aria-label="Proof of Stock terminal">
+    <header class="titlebar">
+      <span class="dots" role="group" aria-label="Window">
+        <button type="button" class="dot dot-r" data-win="clear" title="Clear the screen" aria-label="Clear the screen"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 3.5l5 5M8.5 3.5l-5 5"/></svg></button>
+        <button type="button" class="dot dot-y" data-win="normal" title="Normal size" aria-label="Normal size"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 6h6"/></svg></button>
+        <button type="button" class="dot dot-g" data-win="large" title="Larger window" aria-label="Larger window" aria-pressed="false"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 6h6M6 3v6"/></svg></button>
+      </span>
+      <h2>proof-of-stock <span class="title-kind">Terminal</span></h2>
+      <div class="tabs" role="group" aria-label="Chain">
+        <button type="button" class="tab" data-chain="base" aria-pressed="true">base</button>
+        <button type="button" class="tab" data-chain="robinhood" aria-pressed="false">robinhood</button>
+        <button type="button" class="tab" data-chain="all" aria-pressed="false">both</button>
+      </div>
+    </header>
+
+    <p class="term-intro">Is this token the stock it claims to be, and what does it trade at right now?</p>
+
+    <section id="log" class="log" aria-live="polite" aria-label="Answers"></section>
+
+    <form id="prompt" class="prompt" autocomplete="off">
+      <label for="cmd" class="sr">Ticker, company name, contract address or command</label>
+      <span class="ps1" aria-hidden="true"><span class="chain-ps1">base</span><span class="i i-chev"></span></span>
+      <span class="cmd-wrap"><input id="cmd" name="cmd" type="text" maxlength="80" spellcheck="false" autocapitalize="off" placeholder="NVDA, Tesla, 0x address or help"><span class="cmd-cursor" aria-hidden="true"></span></span>
+      <button type="submit" class="go">check</button>
+    </form>
+
+    <footer class="statusbar">
+      <span id="status" class="status">connecting</span>
+      <span class="hint"><button type="button" class="key" data-hist title="The last command again (or press the up arrow)"><kbd>↑↓</kbd> history</button><button type="button" class="key" data-run="help"><kbd>help</kbd> commands</button><button type="button" class="key" data-win="clear"><kbd>clear</kbd> screen</button></span>
+    </footer>
+  </main>
+
+  <div class="term-try">
+    <span class="faint">try</span>
+    <button type="button" class="chip" data-run="NVDA">NVDA</button>
+    <button type="button" class="chip" data-run="TSLA">TSLA</button>
+    <button type="button" class="chip" data-run="AAPL">AAPL</button>
+    <button type="button" class="chip wide-only" data-run="MSTR">MSTR</button>
+    <button type="button" class="chip wide-only" data-run="CRCL">CRCL</button>
+    <button type="button" class="chip wide-only" data-run="now">biggest gaps now</button>
+    <button type="button" class="chip wide-only" data-run="impostors">look-alikes</button>
+    <button type="button" class="chip" data-run="help">help</button>
+  </div>
+
+  <section class="dry" id="dry-run" aria-labelledby="dry-title">
+    <!-- What a real dry run means (owner, 08.12). Every sentence here is held to the code by apps/landing-dry-run.test.mjs:
+         what is pinned to a block and what is not, what is overridden and what is read back, and that nothing is signed.
+         The card at the end is one real answer, written in by the server (apps/stocks-dry-run.mjs); without one it stays hidden. -->
+    <div class="dry-head">
+      <h3 id="dry-title">What a real dry run means</h3>
+      <p>A price worked out from a formula is a guess about a pool. We ask the pool, and with your wallet address we run the swap itself, without signing it.</p>
+    </div>
+    <ol class="dry-points">
+      <li><b>Quotes for your exact size, both ways.</b> The buy and the sell-back are each quoted for the dollar amount you name. On Base, Aerodrome's own quoter contract is called on chain, pinned to one block, and the answer carries that block's number and hash. KyberSwap's router is asked beside it; it names no block, and the answer says so.</li>
+      <li><b>The very transaction, not a model of it.</b> Give a wallet address and the exact swap that wallet would sign is built and run on the chain's node at the latest block. A revert comes back as a revert, before you sign anything. Where no quote fits your size, or the issuer's rules refuse the wallet, no swap is run and the answer says why.</li>
+      <li><b>The token's own rules fire.</b> The stock token's contract runs exactly as deployed: its pause, its blocklist and its transfer rules are what the dry run is for. Only the dollars and gas the wallet lacks are put in for the run, and the dollar balance and allowance are read back before the swap.</li>
+      <li><b>Never signed, never sent.</b> There is no key in that path: no transaction is signed, sent or handed back. With a wallet, that public address goes to the quote source and the chain's node, for that one answer.</li>
+    </ol>
+    <table class="dry-table">
+      <caption class="sr">What an estimate from a formula and a run on chain can each see</caption>
+      <thead><tr><td></td><th scope="col">An estimate from a formula</th><th scope="col">A run on chain</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Pool ticks, fees and the route</th><td>A curve and a fee it assumes</td><td class="dry-yes">The pool's own code works out the amount for your size</td></tr>
+        <tr><th scope="row">The token's transfer rules</th><td>Not in the formula</td><td class="dry-yes">With a wallet address they execute: a pause or a refused wallet stops the dry run</td></tr>
+        <tr><th scope="row">A revert before you sign</th><td>Cannot show one</td><td class="dry-yes">Shown, where the swap would fail</td></tr>
+        <tr><th scope="row">What neither can know</th><td>The next block</td><td>The next block: a quote holds for seconds, and the answer says how many are left</td></tr>
+      </tbody>
+    </table>
+    <div class="dry-proof">
+      <h4>Proof in every answer</h4>
+      <p>Every answer names the issuer list it was decided against by the hash of its sorted addresses and, where one command can do it, gives the command that computes the same hash from the issuer's own API. A quote read on chain carries its block's number and hash, so the read can be repeated at that block. <a class="inline-link" href="docs/how-to/keep-a-receipt.md">Keep a receipt</a></p>
+    </div>
+    <!--cmp--><div class="cmp" id="compare">
+      <p class="cmp-q"><span class="cmp-q-say">One question, two kinds of answer</span><b>$100 of NVDAc on Base</b></p>
+      <div class="cmp-cols">
+        <div class="cmp-col cmp-id">
+          <h4>An identity check</h4>
+          <p class="cmp-sub">what a token checker typically returns</p>
+          <dl class="dry-rows"><div class="dry-row"><dt>Listed</dt><dd>yes ✓</dd></div><div class="dry-row"><dt>Issuer</dt><dd>named</dd></div><div class="dry-row"><dt>Price</dt><dd>a reference price, sometimes</dd></div></dl>
+          <p class="cmp-end">It says what the token is. What your trade would do, it cannot say.</p>
+        </div>
+        <div class="cmp-col cmp-run">
+          <h4>A trade simulation</h4>
+          <p class="cmp-sub">our answer to the same question</p>
+          <!--cmp-live--><div class="dry-live dry-live-idle" id="dry-live"><dl class="dry-rows"><div class="dry-row"><dt>Buy quote</dt><dd>tokens out and the price, for this size</dd></div><div class="dry-row"><dt>Read at</dt><dd>the block's number and hash, where the pool is read on chain</dd></div><div class="dry-row"><dt>Sell-back</dt><dd>dollars back if sold right away, and what the round trip costs</dd></div><div class="dry-row"><dt>Dry run</dt><dd>with a wallet address, the very swap run on the chain's node, unsigned</dd></div><div class="dry-row"><dt>Issuer list</dt><dd>its hash, and the command that computes it again</dd></div></dl><p class="dry-cmd-say">No live answer is on the page right now; these are the fields it carries.</p></div><!--/cmp-live-->
+        </div>
+      </div>
+    </div><!--/cmp-->
+  </section>
+
+  <section class="checks" aria-label="What it checks">
+    <article class="check">
+      <span class="num">01</span>
+      <h3>Is it the issuer's token?</h3>
+      <p>Coinbase lists its stock tokens on Base<span class="rh-only"> and Robinhood lists its own on Robinhood Chain</span>. Only an exact contract address from <span class="rh-only">those lists</span><span class="base-only">that list</span> counts.<span class="wide-only"> Beside each list we read the issuer's own token factory on the chain, so a check of an address has a second source.</span> On Base we also read the issuer's transfer rules (B20) from the chain: open, restricted or paused. A token that copies the name or symbol is marked <b class="t-bad">not the issuer's</b>, and you get a warning before any link to it opens.</p>
+      <div class="mini mini-id" aria-hidden="true"><span class="ok">0xb2..0cd0<span class="i i-check" aria-hidden="true"></span>registry</span><span class="bad">0x35..f703<span class="i i-cross" aria-hidden="true"></span>not listed</span></div>
+    </article>
+    <article class="check">
+      <span class="num">02</span>
+      <h3>What does the issuer say it's worth?</h3>
+      <p>The issuer's price for one token (Coinbase NAV<span class="rh-only"> or Robinhood token bid/ask</span>), always with its age. These prices stop moving while the US market is closed.<span class="wide-only"> A price from 40 hours ago is normal on a Sunday and odd on a Tuesday afternoon.</span></p>
+      <div class="mini" aria-hidden="true"><span class="faint">NVDAc, for example</span> $188.42 <span class="faint">· 41 h ago · market closed</span></div>
+    </article>
+    <article class="check">
+      <span class="num">03</span>
+      <h3>How far has the chain drifted?</h3>
+      <p>Every 15 minutes we compare the deepest on-chain pool with that price<span class="wide-only"> and keep the history, split into market open, extended hours and closed</span>. Under 0.5% stays grey. Green: on-chain above the issuer's price. Red: below it. Bold: more than 2%.</p>
+      <div class="mini" aria-hidden="true"><span>+0.13%</span> <span class="up">+1.40%</span> <span class="down wide">-4.12%</span></div>
+    </article>
+  </section>
+
+  <p class="stance">We are a centralised service, and that is why every claim here comes with a way to check it without us. The chain is not here so that we can be trusted:<span class="wide-only"> it is here</span> so that we cannot rewrite yesterday.</p>
+
+  <section class="seal" id="seal" aria-labelledby="seal-title" hidden>
+    <div class="seal-card" id="seal-card">
+      <div class="seal-top">
+        <div class="seal-head">
+          <h3 id="seal-title">We can't rewrite the past. Try it.</h3>
+          <span class="seal-lock" id="seal-lock"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2"/><path class="shackle" d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><span id="seal-lock-text"></span></span>
+        </div>
+        <div class="seal-rec" id="seal-rec">
+          <div class="seal-when" id="seal-when"></div>
+          <div class="seal-what"><span class="seal-q">Token</span> <span class="seal-token" id="seal-token"></span></div>
+          <div class="seal-what"><span class="seal-q" id="seal-question"></span> <button class="seal-edit" id="seal-answer" type="button"><span id="seal-answer-text"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg></button></div>
+        </div>
+        <div class="seal-cta"><p id="seal-hint"></p><button class="seal-btn" id="seal-undo" type="button" hidden>Put it back</button><button class="seal-btn ghost" id="seal-replay" type="button">Replay how it was sealed</button></div>
+      </div>
+      <div class="seal-strip" id="seal-strip">
+        <div class="seal-cmp">
+          <figure><div class="seal-mosaic" id="seal-kept"></div><figcaption>Sealed that day</figcaption></figure>
+          <div class="seal-eq" id="seal-eq">=</div>
+          <figure><div class="seal-mosaic" id="seal-now"></div><figcaption>Seal of the record as shown</figcaption></figure>
+        </div>
+        <div class="seal-say" id="seal-say"></div>
+      </div>
+      <div class="seal-wire">
+        <p class="seal-wire-head">What we write on the chain</p>
+        <code id="seal-wire-line"></code>
+        <p class="seal-wire-say">That is the whole message, sent once a day to Base<span class="rh-only"> and to Robinhood Chain</span>. Not the record itself: the long code is the day's whole record squeezed into 64 characters, and the squares above are the same code in colour. <a id="seal-wire-tx" rel="noopener">See it on Base</a><span id="seal-wire-rh-sep" class="rh-only" hidden> · </span><a id="seal-wire-rh" class="rh-only" rel="noopener" hidden>on Robinhood Chain</a></p>
+      </div>
+    </div>
+    <p class="seal-note">A real line from our case archive and the real seal of its day. The rewrite happens only in your browser: our record is not touched. The token's name is text its own creator wrote. <a href="docs/how-to/verify-an-anchor.md">Check a seal yourself</a>.</p>
+  </section>
+
+  <section class="board" id="findings" aria-labelledby="board-title">
+    <div class="board-head">
+      <h3 id="board-title">Look-alikes we flagged this week</h3>
+      <p class="board-counts" id="board-counts">Loading the case archive.</p>
+    </div>
+    <div class="board-wrap">
+      <table class="board-table">
+        <thead><tr><th scope="col">chain</th><th scope="col">token</th><th scope="col">copies</th><th scope="col">when</th><th scope="col">status</th></tr></thead>
+        <tbody id="board-rows"></tbody>
+      </table>
+    </div>
+    <p class="board-empty" id="board-empty" hidden></p>
+    <p class="board-note">A claim with evidence, not a verdict. Not in the registry is a fact about one list.<span class="wide-only"> Most of these copy the listed company's name rather than its ticker, so each row shows what the token calls itself and what it matched on; that name is text its own creator wrote.</span> A row opens its passport in the terminal above. <a href="impostors">The Impostor Report</a> · <a href="history">the case archive</a>.</p>
+  </section>
+
+  <section class="why" aria-label="Why it matters">
+    <div class="why-text">
+      <h3>Where the gaps open</h3>
+      <p>From Friday close to Monday open the issuer's price stays the same for 65 hours, but the tokens keep trading.<span class="wide-only"> Holidays make that longer.</span> This is when the on-chain price can move away from the share.</p>
+      <p class="faint">Each passport shows the last 24 hours, with closed-market hours shaded.</p>
+    </div>
+    <svg class="why-art" viewBox="0 0 520 170" role="img" aria-label="Illustration: the premium drifting while the market is closed">
+      <rect x="150" y="10" width="210" height="130" class="art-closed"/>
+      <text x="255" y="30" text-anchor="middle" class="art-label">market closed · reference held</text>
+      <line x1="10" y1="90" x2="510" y2="90" class="art-zero"/>
+      <path d="M10 92 C40 88 70 95 100 90 S140 86 150 90 C170 96 190 78 215 72 S260 56 290 64 S340 50 360 58 C380 70 400 86 430 89 S490 91 510 90" class="art-line"/>
+      <text x="14" y="160" class="art-label">Fri session</text><text x="150" y="160" class="art-label">Fri 16:00 ET</text><text x="360" y="160" class="art-label">Mon 09:30 ET</text>
+    </svg>
+  </section>
+
+  <section class="agents" id="mcp" aria-label="For agents">
+    <div>
+      <h3>Ask it from your agent</h3>
+      <p>A public MCP server: no key, no account, read-only.</p>
+      <ul class="agent-points">
+        <li><b>It never touches your wallet:</b> no tool signs or sends a transaction. <a class="inline-link" href="#faq">Is it safe?</a></li>
+        <li><b>Every verdict carries its proof,</b> and a receipt rechecks it later. <a class="inline-link" href="docs/how-to/keep-a-receipt.md">Keep a receipt</a></li>
+        <li><b>Up to 50 addresses per call</b> before a buy. <a class="inline-link" href="docs/reference/tools.md">Tool reference</a></li>
+      </ul>
+      <details class="agent-tools" open>
+        <summary>13 tools</summary>
+        <p class="faint"><code>find_stock_token</code>, <code>list_stock_tokens</code>, <code>get_stock_passport</code>, <code>verify_stock_tokens</code>, <code>list_recent_impostors</code>, <code>compare_venues</code>, <code>verify_anchor</code>, <code>list_largest_gaps</code>, <code>get_data_freshness</code>, <code>get_address_on_date</code>, <code>simulate_buy</code>, <code>check_before_buy</code>, <code>list_recent_signals</code>. Each answers with its time and source; none trades. <a class="inline-link" href="https://glama.ai/mcp/connectors/xyz.proofofstock/proof-of-stock">Its listing on Glama</a></p>
+        <p class="faint registry-line">Listed in the official MCP registry as <a class="inline-link" href="https://registry.modelcontextprotocol.io/v0.1/servers?search=proofofstock"><code>com.proofofstock/proof-of-stock</code></a>. Earlier entries carry <code>xyz.proofofstock</code>, our older domain, still ours.</p>
+      </details>
+    </div>
+    <div class="code">
+      <div class="code-head"><span>MCP server URL</span><button type="button" class="btn" data-copy="mcp-url">copy</button></div>
+      <pre id="mcp-url">__MCP_URL__</pre>
+      <div class="code-head"><span>One click</span></div>
+      <p class="install" aria-label="Add the server in one click"><a class="btn install-btn" href="__MCP_ADD_CURSOR__" target="_blank" rel="noopener noreferrer">Add to Cursor</a><a class="btn install-btn" href="__MCP_ADD_VSCODE__" rel="noopener noreferrer">Add to VS Code</a><a class="btn install-btn" href="__MCP_ADD_LMSTUDIO__" target="_blank" rel="noopener noreferrer">Add to LM Studio</a><a class="install-alt" href="__MCP_ADD_VSCODE_INSIDERS__" rel="noopener noreferrer">VS Code Insiders</a></p>
+      <div class="code-head"><span>Claude (desktop, web)</span><button type="button" class="btn" data-copy="mcp-claude-url">copy URL</button></div>
+      <pre id="mcp-claude">Settings → Connectors → Add custom connector → <span id="mcp-claude-url">__MCP_URL__</span></pre>
+      <div class="code-head"><span>Claude Code</span><button type="button" class="btn" data-copy="mcp-cc">copy</button></div>
+      <pre id="mcp-cc">claude mcp add --transport http proofofstock __MCP_URL__</pre>
+      <div class="code-head"><a class="head-link" href="docs/tutorials/connect-an-agent.md"><span>ChatGPT (web, paid plans) · step by step</span></a><button type="button" class="btn" data-copy="mcp-gpt-url">copy URL</button></div>
+      <pre id="mcp-gpt">Plugins → + → Add custom MCP server → <span id="mcp-gpt-url">__MCP_URL__</span> → No authentication → Create as a plugin</pre>
+      <div class="code-head"><a class="guard-head" href="docs/how-to/check-before-listing.md"><img class="guard-shield" src="shield.svg" width="22" height="25" alt="" aria-hidden="true"><span>npm, for your own code · no dependencies</span></a><button type="button" class="btn" data-copy="npm-i">copy</button></div>
+      <pre id="npm-i">npm install @proofofstock/guard</pre>
+      <div class="code-head"><span>mcp.json</span><button type="button" class="btn" data-copy="mcp-json">copy</button></div>
+      <pre id="mcp-json">{
+  "mcpServers": {
+    "proofofstock": { "type": "http", "url": "__MCP_URL__" }
+  }
+}</pre>
+    </div>
+  </section>
+
+  <section class="pay" id="pay" aria-labelledby="pay-title">
+    <h3 id="pay-title">AI agents can now <em>pay for themselves</em></h3>
+    <p>Over the free limit, the API answers 402 with a price. The agent signs 0.01 USDC on Base and gets 10 minutes at ten times the rate, over x402. No account, no key, no card. <a class="inline-link" href="docs/how-to/pay-per-call.md">How to pay</a></p>
+    <ol class="pay-steps" aria-label="How a paid call works">
+      <li><span class="pay-n">1 · ask</span><span class="pay-big"><span class="pay-warn">402</span> Payment Required</span><span class="pay-note">price, payee, USDC on Base</span></li>
+      <li><span class="pay-n">2 · pay</span><span class="pay-big">X-PAYMENT <span class="pay-hi">0.01 USDC</span></span><span class="pay-note">we pay the gas and settle on chain</span></li>
+      <li><span class="pay-n">3 · get</span><span class="pay-big"><span class="pay-ok">200</span> 150 checked</span><span class="pay-note">a pass: 10 minutes at ten times the free limit</span></li>
+    </ol>
+    <div class="pay-foot">
+      <a class="pay-pill pay-pill-ok" href="https://basescan.org/tx/0xf6d0e92a6f3ce3e1dbc6e2649ff6538b02b290174ae07a7436d4fe985813fc64" target="_blank" rel="noopener noreferrer">First payment settled ↗</a>
+      <span class="pay-pill pay-pill-free">Free stays free: up to 600 addresses a minute, 50 per call</span>
+    </div>
+  </section>
+
+  <section class="faq" id="faq" aria-labelledby="faq-title">
+    <h3 id="faq-title">Questions</h3>
+    <details class="qa">
+      <summary>If a token is issuer-listed, is it safe to buy?</summary>
+      <p>Listed means only that this exact contract address is on the issuer's published list for that chain, as we last read it. It says nothing about the price: pools can trade several percent away, mostly while the market is closed, so check the gap and the price's age first. It is not investment advice.</p>
+    </details>
+    <details class="qa">
+      <summary>A token is not on the list. Is it fake?</summary>
+      <p>Not necessarily. It may be a token from an issuer we do not cover yet, or an unrelated coin that shares a ticker. We call it an impostor only when it copies a listed token's distinctive symbol or an issuer's naming style.</p>
+    </details>
+    <details class="qa">
+      <summary>Where does the data come from?</summary>
+      <p>From each issuer's own public list of its tokens and its price, and from public DEX pool data. Every answer names its source and time, so you can check it there. Proof of Stock is independent: no issuer has reviewed or endorsed this site.</p>
+    </details>
+    <details class="qa">
+      <summary>How old can an answer be, and what if a source is down?</summary>
+      <p>Issuer lists are reread every 5 minutes and pool prices recorded every 15; past 30 minutes it is marked stale. The issuer's own price can be hours old while the market is closed, and that age is shown too. If a list cannot be read for more than 15 minutes, every answer says it cannot verify: never &quot;not listed&quot;, and never &quot;listed&quot; from an old copy.</p>
+    </details>
+    <details class="qa">
+      <summary>Has anyone audited it? Why trust it?</summary>
+      <p>No independent audit has been published, and we do not claim one. What there is instead: every answer can be checked without trusting us (the issuer's list by its hash, the past in Bitcoin, a price on chain at its block), and every day a public exam asks the site about every token whose right answer comes from the issuers themselves and publishes each wrong answer in the exam branch of our public repository, with the hash of the question set so anyone can rerun it. The checks, step by step, are in Proofs, under Docs. From 8 December 2026 money rewards for reports are paused while the product changes fast; reports are still welcome, answered, and credited publicly with the reporter's consent (terms in SECURITY.md).</p>
+    </details>
+    <details class="qa">
+      <summary>Is it safe to connect my agent?</summary>
+      <p>It never touches your wallet: no sign-in, and no tool that signs or sends a transaction for you. Our own server holds two keys of its own, both holding only gas. One writes our daily anchor hash to the two chains, from its own address, value zero. The other only submits a paid pass's USDC payment exactly as the buyer signed it: it cannot change who is paid or how much. A token's own name is its creator's text: it comes back as a short label, never inside a sentence the service says. Two tools reach outside: simulate_buy, and check_before_buy, which runs it, ask an aggregator and the chain's node for a live quote and a dry run of one swap and, if you give them a public wallet address, send that address to them for that one answer. Neither signs, sends or returns a transaction.</p>
+    </details>
+    <details class="qa">
+      <summary>Is it free, and can I call it from code?</summary>
+      <p>Yes, with no key and no account. Agents use the MCP server, programs the HTTP API, people the Telegram bot, and each client gets 60 calls in any 60 seconds across the API and MCP: a passport counts as 3 calls, so about 20 passports a minute, and a batch of up to 10 addresses as one. A simulate_buy or a check_before_buy, which ask for a live quote, counts as 10 (15 with a wallet). An agent that needs more can buy itself a 10-minute pass for 0.01 USDC on Base, still with no account.</p>
+    </details>
+    <details class="qa">
+      <summary>Can I check an answer myself, months later?</summary>
+      <p>Yes, and without trusting us. Every answer names the issuer list it was decided against by the hash of its sorted addresses, with a command that computes the same hash from the issuer's own API, and that list stays served by its hash after the issuer has changed it. Ask for receipt=1 and keep what comes back: a small script in our repository rechecks it later. And once a day we timestamp a manifest of the day's data files into Bitcoin.</p>
+    </details>
+    <p class="faq-more">More in the <a class="inline-link" href="docs/">documentation</a>, or write to hello@proofofstock.com.</p>
+    <script type="application/ld+json" id="faq-ld">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"If a token is issuer-listed, is it safe to buy?","acceptedAnswer":{"@type":"Answer","text":"Listed means only that this exact contract address is on the issuer's published list for that chain, as we last read it. It says nothing about the price: pools can trade several percent away, mostly while the market is closed, so check the gap and the price's age first. It is not investment advice."}},{"@type":"Question","name":"A token is not on the list. Is it fake?","acceptedAnswer":{"@type":"Answer","text":"Not necessarily. It may be a token from an issuer we do not cover yet, or an unrelated coin that shares a ticker. We call it an impostor only when it copies a listed token's distinctive symbol or an issuer's naming style."}},{"@type":"Question","name":"Where does the data come from?","acceptedAnswer":{"@type":"Answer","text":"From each issuer's own public list of its tokens and its price, and from public DEX pool data. Every answer names its source and time, so you can check it there. Proof of Stock is independent: no issuer has reviewed or endorsed this site."}},{"@type":"Question","name":"How old can an answer be, and what if a source is down?","acceptedAnswer":{"@type":"Answer","text":"Issuer lists are reread every 5 minutes and pool prices recorded every 15; past 30 minutes it is marked stale. The issuer's own price can be hours old while the market is closed, and that age is shown too. If a list cannot be read for more than 15 minutes, every answer says it cannot verify: never \"not listed\", and never \"listed\" from an old copy."}},{"@type":"Question","name":"Has anyone audited it? Why trust it?","acceptedAnswer":{"@type":"Answer","text":"No independent audit has been published, and we do not claim one. What there is instead: every answer can be checked without trusting us (the issuer's list by its hash, the past in Bitcoin, a price on chain at its block), and every day a public exam asks the site about every token whose right answer comes from the issuers themselves and publishes each wrong answer in the exam branch of our public repository, with the hash of the question set so anyone can rerun it. The checks, step by step, are in Proofs, under Docs. From 8 December 2026 money rewards for reports are paused while the product changes fast; reports are still welcome, answered, and credited publicly with the reporter's consent (terms in SECURITY.md)."}},{"@type":"Question","name":"Is it safe to connect my agent?","acceptedAnswer":{"@type":"Answer","text":"It never touches your wallet: no sign-in, and no tool that signs or sends a transaction for you. Our own server holds two keys of its own, both holding only gas. One writes our daily anchor hash to the two chains, from its own address, value zero. The other only submits a paid pass's USDC payment exactly as the buyer signed it: it cannot change who is paid or how much. A token's own name is its creator's text: it comes back as a short label, never inside a sentence the service says. Two tools reach outside: simulate_buy, and check_before_buy, which runs it, ask an aggregator and the chain's node for a live quote and a dry run of one swap and, if you give them a public wallet address, send that address to them for that one answer. Neither signs, sends or returns a transaction."}},{"@type":"Question","name":"Is it free, and can I call it from code?","acceptedAnswer":{"@type":"Answer","text":"Yes, with no key and no account. Agents use the MCP server, programs the HTTP API, people the Telegram bot, and each client gets 60 calls in any 60 seconds across the API and MCP: a passport counts as 3 calls, so about 20 passports a minute, and a batch of up to 10 addresses as one. A simulate_buy or a check_before_buy, which ask for a live quote, counts as 10 (15 with a wallet). An agent that needs more can buy itself a 10-minute pass for 0.01 USDC on Base, still with no account."}},{"@type":"Question","name":"Can I check an answer myself, months later?","acceptedAnswer":{"@type":"Answer","text":"Yes, and without trusting us. Every answer names the issuer list it was decided against by the hash of its sorted addresses, with a command that computes the same hash from the issuer's own API, and that list stays served by its hash after the issuer has changed it. Ask for receipt=1 and keep what comes back: a small script in our repository rechecks it later. And once a day we timestamp a manifest of the day's data files into Bitcoin."}}]}</script>
+  </section>
+
+  <footer class="site-foot foot">
+    <div class="sf-lead">
+      <div class="foot-brand">
+        <span class="foot-mark" aria-hidden="true"></span>
+        <div>
+          <div class="foot-name">Proof of Stock<span class="tm" aria-hidden="true">™</span></div>
+          <div class="foot-tag">Proof before your agent buys a tokenized stock (RWA): the issuer's list, the price and a simulated buy, each with its time and source. Built on Base.</div>
+        </div>
+      </div>
+      <nav class="foot-nav" aria-label="For agents">
+        <a class="foot-link" href="tokenlist.json">Token list</a>
+        <a class="foot-link" href="denylist.json">Look-alike list</a>
+        <a class="foot-link" href="docs/how-to/embed-a-badge.md" title="/badge.svg: the verdict on an address as an image to embed">Badge</a>
+      </nav>
+    </div>
+    <!--site-foot-cols-->
+    <p class="foot-note">Data with its time and source. Not investment advice or a trading signal; holder rights are set by the issuer's prospectus. Registries: Coinbase (Base)<span class="rh-only">, Robinhood (Robinhood Chain)</span>. Pools: public DEX data, named in each answer and in the <a href="docs/explanation/methodology.md">methodology</a>.</p>
+    <div class="sf-bottom">
+      <!--site-foot-line-->
+      <span class="foot-meta">
+        <a class="foot-legal" href="docs/changelog.md" title="Changelog">v__VERSION__</a>
+        <span class="foot-social" aria-label="News">
+          <a class="foot-ic" href="https://x.com/proofofstock" target="_blank" rel="me noopener noreferrer" aria-label="Proof of Stock on X" title="X: @proofofstock"><span class="i i-x" aria-hidden="true"></span></a>
+          <a class="foot-ic" href="https://t.me/proofofstockchannel" target="_blank" rel="me noopener noreferrer" aria-label="Proof of Stock on Telegram" title="Telegram: proofofstockchannel"><span class="i i-tg" aria-hidden="true"></span></a>
+          <a class="foot-ic" href="https://t.me/ProofofStockBot" target="_blank" rel="me noopener noreferrer" aria-label="Check a token with the Proof of Stock bot on Telegram" title="Telegram bot: @ProofofStockBot"><span class="i i-bot" aria-hidden="true"></span></a>
+          <a class="foot-ic" href="mailto:hello@proofofstock.com" aria-label="Email" title="Email: hello@proofofstock.com"><span class="i i-mail" aria-hidden="true"></span></a>
+          <!--source-->
+        </span>
+      </span>
+    </div>
+  </footer>
+</body>
+</html>

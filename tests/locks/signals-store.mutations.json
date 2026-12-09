@@ -1,0 +1,58 @@
+{
+  "_finding": "The feed's cursor never skips or repeats: a second derivation adds nothing, a fact let go at the cap stays seen, a batch is held only once its file is written, a delayed reader sees only what the store took by then, and a cursor of another epoch is reset and said (apps/signals-store.mjs).",
+  "target": "apps/signals-store.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/signals.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the same fact is taken twice",
+      "find": " || byId.has(x.id) || evicted.has(x.id)) continue",
+      "replace": " || evicted.has(x.id)) continue",
+      "expect": "FAIL a second derivation of the same facts adds nothing"
+    },
+    {
+      "name": "the delay is ignored",
+      "find": "const end = visibleMs === Infinity ? n : firstAbove(n, (i) => seenMs[i], visibleMs)",
+      "replace": "const end = n",
+      "expect": "FAIL a delayed reader sees only what the store took by then; newest mode gives the newest"
+    },
+    {
+      "name": "a cursor of another epoch is read as this one's",
+      "find": "const reset = Boolean(cursor) && (!c || c.epoch !== epoch)",
+      "replace": "const reset = Boolean(cursor) && !c",
+      "expect": "FAIL a cursor of another epoch is reset, said, and answered from the start of the window"
+    },
+    {
+      "name": "an evicted fact is numbered again",
+      "find": " || byId.has(x.id) || evicted.has(x.id)) continue",
+      "replace": " || byId.has(x.id)) continue",
+      "expect": "FAIL ...and the same five derived again add nothing: the evicted are remembered"
+    },
+    {
+      "name": "a batch is held though its write failed",
+      "find": "    if (!write({ hw: n, ...st })) return []\n",
+      "replace": "    write({ hw: n, ...st })\n",
+      "expect": "FAIL a failed write numbers nothing and holds nothing"
+    },
+    {
+      "name": "a cursor is not read past signals too old for the page",
+      "find": "      const upto = Math.min(from, end)\n      if (upto > 0 && list[upto - 1].seq > lastScanned) lastScanned = list[upto - 1].seq\n",
+      "replace": "",
+      "expect": "FAIL ...even when nothing at all is new enough: read past, never stuck"
+    },
+    {
+      "name": "the page starts at the cursor's position by fact time, skipping a fact learned late",
+      "find": "const startSeen = firstAtOrAbove(n, (i) => seenMs[i], minAt - FUTURE_SLACK_MS)",
+      "replace": "const startSeen = firstAtOrAbove(n, (i) => seenMs[i], minAt + 86400e3)",
+      "expect": "FAIL since: only facts at or after it, and the fact learned late is among them"
+    },
+    {
+      "name": "an unparseable intake time poisons the index",
+      "find": "const t = Date.parse(x.seen_at); if (Number.isFinite(t)) m = Math.max(m, t); return m",
+      "replace": "m = Math.max(m, Date.parse(x.seen_at)); return m",
+      "expect": "FAIL every other signal is still served"
+    }
+  ]
+}

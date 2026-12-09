@@ -1,0 +1,40 @@
+{
+  "_finding": "The domain move (docs/domain-move-tz.md rule 2, step G): on proofofstock.xyz every page moves to proofofstock.com with a 301 and every machine path answers in place, forever. /api (the page) and /api/ (the API) differ by one slash, the agent test's result page had no location of its own, and a machine location written twice can drift from the .com block's. A config that 301s one machine path breaks receipts, POSTs and embedded badges silently, so the test models nginx's choice path by path.",
+  "target": "deployment/nginx/proofofstock.xyz.conf",
+  "runner": [
+    "node",
+    "deployment/nginx/nginx-conf.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the API falls into the page 301",
+      "find": "location /api/ {",
+      "replace": "location /apix/ {",
+      "expect": "FAIL every machine path on proofofstock.xyz lands in a location that proxies to the app"
+    },
+    {
+      "name": "the agent test result page has no location of its own",
+      "find": "location ~ \"^/agent-test/at_[0-9a-f]{32}$\" {",
+      "replace": "location ~ \"^/agent-test/at_[0-9a-f]{31}$\" {",
+      "expect": "FAIL every machine path on proofofstock.xyz lands in a location that proxies to the app"
+    },
+    {
+      "name": "the pages of .xyz are served in place instead of moving",
+      "find": "and the pages' files.\n    location / { return 301 https://proofofstock.com$request_uri; }",
+      "replace": "and the pages' files.\n    location / { limit_except GET HEAD { deny all; } proxy_pass http://127.0.0.1:3005/stocks/; }",
+      "expect": "FAIL every page path on proofofstock.xyz lands in the 301"
+    },
+    {
+      "name": "a machine location on .xyz drifts from the .com catch-all",
+      "find": "proxy_pass http://127.0.0.1:3005/stocks/verify;\n        proxy_http_version 1.1;",
+      "replace": "proxy_pass http://127.0.0.1:3005/stocks/verify;\n        proxy_http_version 1.0;",
+      "expect": "FAIL every proxied location on .xyz is the .com block's own"
+    },
+    {
+      "name": "plain http forgets the .com names",
+      "find": "    server_name proofofstock.com www.proofofstock.com proofofstock.xyz",
+      "replace": "    server_name proofofstock.xyz",
+      "expect": "FAIL plain http answers every name"
+    }
+  ]
+}

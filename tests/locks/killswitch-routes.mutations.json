@@ -1,0 +1,28 @@
+{
+  "_finding": "The domain move and the outside review of #275: each host that answers verdicts is routed whole through the kill switch, and the worker decides by the normalized path. Routing only the verdict paths let an encoded slash (/api%2Fverify) pass a tripped switch at the edge, since nginx decodes it; a host left out gives verdicts while the switch is tripped.",
+  "target": "deployment/cloudflare/killswitch/wrangler.toml.example",
+  "runner": [
+    "node",
+    "deployment/cloudflare/killswitch/killswitch.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "proofofstock.com is left unrouted",
+      "find": "  { pattern = \"proofofstock.com/*\", zone_name = \"proofofstock.com\" },\n",
+      "replace": "",
+      "expect": "FAIL the example routes proofofstock.xyz and proofofstock.com whole"
+    },
+    {
+      "name": ".xyz goes back to the verdict paths only",
+      "find": "  { pattern = \"proofofstock.xyz/*\", zone_name = \"proofofstock.xyz\" },",
+      "replace": "  { pattern = \"proofofstock.xyz/verify*\", zone_name = \"proofofstock.xyz\" },\n  { pattern = \"proofofstock.xyz/api/*\", zone_name = \"proofofstock.xyz\" },",
+      "expect": "FAIL the example routes proofofstock.xyz and proofofstock.com whole"
+    },
+    {
+      "name": "a route is put in another zone",
+      "find": "  { pattern = \"proofofstock.com/*\", zone_name = \"proofofstock.com\" },",
+      "replace": "  { pattern = \"proofofstock.com/*\", zone_name = \"proofofstock.xyz\" },",
+      "expect": "FAIL ...the older names /mcp only, and every route names the zone its host is in"
+    }
+  ]
+}

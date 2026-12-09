@@ -1,0 +1,34 @@
+{
+  "_finding": "simulate_buy shows the market quote only where the issuer gives no price, and says it is Robinhood's and used by no check (owner, 02.12.2026).",
+  "target": "evm/core/stocks/simulate.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/check-before-buy.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the line hides whose quote it is",
+      "find": "not ${who}'s price, and no check here uses it.",
+      "replace": "for reference.",
+      "expect": "FAIL simulate_buy shows it for orientation"
+    },
+    {
+      "name": "a halted share reads as live",
+      "find": "${mq.halted === true ? ', and Robinhood reports the share halted: the quote is frozen' : ''}",
+      "replace": "",
+      "expect": "FAIL ...and a halted share is said to be halted"
+    },
+    {
+      "name": "the context carries a quote beside a reference",
+      "find": "market_quote: !(ref && ref.price_usd > 0) && passport?.latest?.market_quote ?",
+      "replace": "market_quote: passport?.latest?.market_quote ?",
+      "expect": "FAIL with an issuer price there is no market quote"
+    },
+    {
+      "name": "a priceless reference object hides the quote",
+      "find": "market_quote: !(ref && ref.price_usd > 0) && passport?.latest?.market_quote ?",
+      "replace": "market_quote: !ref && passport?.latest?.market_quote ?",
+      "expect": "FAIL a reference object without a price (the served shape) still shows the market quote"
+    }
+  ]
+}

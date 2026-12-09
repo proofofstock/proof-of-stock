@@ -1,0 +1,34 @@
+{
+  "_finding": "Outside audit, 08.12: anchorDay stamped any manifest it found in the anchors directory, which is served at /anchors/ and copied by another user. A manifest found there is now checked before its hash goes to a calendar: one no calendar has stamped must describe the day's files as they are on disk, and one a calendar already stamped must be the very manifest that proof was made for.",
+  "target": "scripts/stocks/anchor.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/anchor.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a found manifest is stamped unchecked",
+      "find": "if (why) throw new ManifestMismatch(",
+      "replace": "if (false) throw new ManifestMismatch(",
+      "expect": "FAIL a planted manifest with a hash the day file does not have is never sent to a calendar"
+    },
+    {
+      "name": "a replaced manifest is stamped by the next calendar",
+      "find": " || b.subarray(33, 65).toString('hex') !== now) throw",
+      "replace": ") throw",
+      "expect": "FAIL a manifest replaced after a calendar stamped it is not sent to the next one"
+    },
+    {
+      "name": "a lagging manifest is refused forever",
+      "find": "      if (why && manifestOnlyLags(roots, day, m)) {",
+      "replace": "      if (false) {",
+      "expect": "FAIL a never-stamped manifest the day file only grew past is built again and stamped"
+    },
+    {
+      "name": "any manifest of the day is taken as lagging",
+      "find": "    if (buf.length < f.bytes || sha256(buf.subarray(0, f.bytes)) !== f.sha256) return false",
+      "replace": "    if (buf.length < f.bytes) return false",
+      "expect": "FAIL ...but one whose hashed bytes are not the start of the file now is still refused"
+    }
+  ]
+}

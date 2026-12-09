@@ -1,0 +1,64 @@
+{
+  "_finding": "A third RPC for the B20 reads (06.12, after the reader went blind on 04.12 while one gateway's safe head lagged): it takes the place of one of the pair that gave no usable head, and it never outvotes two that answered. Never more than two RPCs read; one never decides; the lock-out stays the pair's.",
+  "target": "apps/b20-reader.mjs",
+  "runner": [
+    "node",
+    "apps/b20-reader.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the third RPC is never asked",
+      "find": "    const urls = rpcSetOf(env)\n",
+      "replace": "    const urls = pair\n",
+      "expect": "FAIL one of the pair with a stale head: the cycle reads the other and the third"
+    },
+    {
+      "name": "the third is read beside a pair that both answered (a tie-breaker)",
+      "find": "    const used = okHeads.slice(0, 2)\n",
+      "replace": "    const used = okHeads.length > 2 ? okHeads.slice(1, 3) : okHeads.slice(0, 2)\n",
+      "expect": "FAIL both of the pair usable: read from the pair, the third asked its head only"
+    },
+    {
+      "name": "standing in is not counted",
+      "find": "{ counters.third_stood_in++; counters.third_streak++ }",
+      "replace": "{ counters.third_streak++ }",
+      "expect": "FAIL one of the pair with a stale head: the cycle reads the other and the third"
+    },
+    {
+      "name": "the third holds the lock-out (judged on every head)",
+      "find": "    const pairHeads = heads.slice(0, pair.length)\n",
+      "replace": "    const pairHeads = heads\n",
+      "expect": "FAIL both of the pair below the watermark, the third up: the same loud LOCKOUT"
+    },
+    {
+      "name": "a plain-http third is taken",
+      "find": "  try { const u = new URL(v); return u.protocol === 'https:' ? u.href : null } catch (_) { return null }",
+      "replace": "  try { const u = new URL(v); return u.protocol ? u.href : null } catch (_) { return null }",
+      "expect": "FAIL the third: built in unless set, https only"
+    },
+    {
+      "name": "a pair that is one RPC is filled by the third",
+      "find": "    if (pair.length < 2) return failCycle(tokens, 'single_source', 'single_source')\n",
+      "replace": "",
+      "expect": "FAIL a pair configured as one RPC: single_source with the third up"
+    },
+    {
+      "name": "a third on the host of one of the pair stands as a second node",
+      "find": "  return third && !ops.has(operatorOf(third)) ? [...pair, third] : pair\n",
+      "replace": "  return third && !pair.includes(third) ? [...pair, third] : pair\n",
+      "expect": "FAIL a third on the host of one of the pair"
+    },
+    {
+      "name": "the streak never goes back to 0",
+      "find": "{ counters.third_stood_in++; counters.third_streak++ } else counters.third_streak = 0\n",
+      "replace": "{ counters.third_stood_in++; counters.third_streak++ }\n",
+      "expect": "FAIL ...and both of the pair back: the streak is 0"
+    },
+    {
+      "name": "a refused third is not said",
+      "find": "  if (thirdRefused(env)) log(",
+      "replace": "  if (false) log(",
+      "expect": "FAIL a refused third is said once"
+    }
+  ]
+}

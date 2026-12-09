@@ -1,0 +1,82 @@
+{
+  "_finding": "08.12: another public checker catalogued NVDA copies on Robinhood Chain that we left unflagged. One named itself NVDA in both its name and its symbol, which our rule graded a borrowed ticker (never published). name_and_symbol makes a token whose name AND symbol are both a listed stock's ticker or company name an impostor; one field alone stays a borrowed ticker, a name under three characters stays a word, and a Cyrillic or Greek letter drawn as a Latin one counts as that letter. Pre-merge audit 08.12: a name that is only the ticker counts only for a distinctive ticker (4+ characters, not an ordinary word), so COIN/\"Coin\", HOOD/\"Hood\", META/\"Meta\", BULL/\"Bull\", GME/\"GME\" and F/\"F\" stay unpublished.",
+  "target": "evm/core/stocks/impostor.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/impostor.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the new kind is never recorded",
+      "find": "    if (both) hits.push(hit('name_and_symbol', both))",
+      "replace": "    if (both && false) hits.push(hit('name_and_symbol', both))",
+      "expect": "FAIL \"NVDA\"/NVDA, both fields the ticker: name_and_symbol"
+    },
+    {
+      "name": "the symbol alone is enough (the borrowed ticker becomes a claim)",
+      "find": "      return (co && names.includes(co)) || (distinctiveTicker(tk) && names.includes(tk))",
+      "replace": "      return true",
+      "expect": "FAIL a name of its own with the ticker as symbol stays a borrowed ticker"
+    },
+    {
+      "name": "the name's minimum length is dropped",
+      "find": "return k && k.length >= COMPANY_NAME_MIN ? k : null }",
+      "replace": "return k || null }",
+      "expect": "FAIL a name shorter than three letters is a word, not a company"
+    },
+    {
+      "name": "a letter drawn like a Latin one is no longer read as it",
+      "find": "  const raw = [...normalizeUntrusted(s)].map((ch) => LATIN_LOOKALIKE[ch] || ch).join('')",
+      "replace": "  const raw = normalizeUntrusted(s)",
+      "expect": "FAIL ...a Cyrillic A drawn as the Latin one is the same copy"
+    },
+    {
+      "name": "the new kind is left out of what is published",
+      "find": "export const STRONG_RESEMBLANCE_KINDS = Object.freeze(['registry_symbol', 'issuer_name_suffix', 'registry_name', 'name_and_symbol'])",
+      "replace": "export const STRONG_RESEMBLANCE_KINDS = Object.freeze(['registry_symbol', 'issuer_name_suffix', 'registry_name'])",
+      "expect": "FAIL render() in the page script: its strong set is exactly the strong kinds"
+    },
+    {
+      "name": "a letter outside ASCII left in the text is dropped instead of keeping it apart",
+      "find": "  return /\\p{L}/u.test(raw.replace(/[\\u0000-\\u007f]/g, '')) ? null : alnum(raw) || null",
+      "replace": "  return alnum(raw) || null",
+      "expect": "FAIL ...nor one that adds a letter outside ASCII to the ticker (\"NVDA\" + a CJK letter)"
+    },
+    {
+      "name": "a name that is only a word-like ticker counts (COIN/\"Coin\" published)",
+      "find": "(distinctiveTicker(tk) && names.includes(tk))",
+      "replace": "(names.includes(tk))",
+      "expect": "FAIL \"Coin\"/COIN stays a borrowed ticker, never published"
+    },
+    {
+      "name": "a short ticker is distinctive (GME/\"GME\" published)",
+      "find": "return k.length >= 4 && !COMMON_WORD_TICKERS.has(k)",
+      "replace": "return k.length >= 1 && !COMMON_WORD_TICKERS.has(k)",
+      "expect": "FAIL \"GME\"/GME stays a borrowed ticker, never published"
+    },
+    {
+      "name": "an ordinary word is distinctive (HOOD/\"Hood\" published)",
+      "find": "return k.length >= 4 && !COMMON_WORD_TICKERS.has(k)",
+      "replace": "return k.length >= 4",
+      "expect": "FAIL \"Hood\"/HOOD stays a borrowed ticker, never published"
+    },
+    {
+      "name": "the word list loses COIN",
+      "find": "'cake', 'coin', 'coll',",
+      "replace": "'cake', 'coll',",
+      "expect": "FAIL \"Coin\"/COIN stays a borrowed ticker, never published"
+    },
+    {
+      "name": "the word list loses USDE (a stablecoin ticker that is listed)",
+      "find": "'uber', 'usde', 'vale',",
+      "replace": "'uber', 'vale',",
+      "expect": "FAIL listed tickers that are words, names or a stablecoin are not distinctive"
+    },
+    {
+      "name": "the word list loses SPOT (a word a listing could become)",
+      "find": "'spot', 'star',",
+      "replace": "'star',",
+      "expect": "FAIL words a listing could become are not distinctive"
+    }
+  ]
+}

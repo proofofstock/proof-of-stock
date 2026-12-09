@@ -1,0 +1,124 @@
+{
+  "_finding": "A look-alike the token dataset never saw cannot be flagged (19.11: a second SNDKc on Base with a deep pool, missed). The symbol sweep finds such tokens through the aggregators' search. Three ways it goes wrong quietly: it lists a token on a provider's text the chain never confirmed, it treats the real issuer token as a find, or it spends the keyless GeckoTerminal budget the peg recorder shares. Since the list runs every hour (06.12), the last one also means asking GeckoTerminal more often than every 6 hours.",
+  "target": "scripts/stocks/symbol-sweep.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/symbol-sweep.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a provider-only find is offered to the list",
+      "find": "    if (!ADDR.test(a) || registrySet.has(a) || !t || t.text_from !== 'chain') continue",
+      "replace": "    if (!ADDR.test(a) || registrySet.has(a) || !t) continue",
+      "expect": "FAIL a find the chain never answered is not listed on a provider's word"
+    },
+    {
+      "name": "a registry token on the DexScreener side becomes a find",
+      "find": "      if (!ADDR.test(a) || registrySet.has(a) || out.has(a)) continue\n      out.set(a, { symbol: t.symbol == null",
+      "replace": "      if (!ADDR.test(a) || out.has(a)) continue\n      out.set(a, { symbol: t.symbol == null",
+      "expect": "FAIL DexScreener: every token on the chain, either side of the pair, outside the registry, lower-cased"
+    },
+    {
+      "name": "pairs of other chains are taken",
+      "find": "    if (!p || p.chainId !== slug) continue",
+      "replace": "    if (!p) continue",
+      "expect": "FAIL DexScreener: every token on the chain, either side of the pair, outside the registry, lower-cased"
+    },
+    {
+      "name": "a 429 does not end GeckoTerminal for the run",
+      "find": "if (e && e.status === 429) { stopped = true; return null } return 0",
+      "replace": "return 0",
+      "expect": "FAIL a 429 from GeckoTerminal ends it for the run, and the cursor stays on the symbol not answered"
+    },
+    {
+      "name": "GeckoTerminal is asked for every symbol",
+      "find": "  for (let n = 0; n < queries.length && budget > 0 && !stopped; n++) {",
+      "replace": "  for (let n = 0; n < queries.length && !stopped; n++) {",
+      "expect": "FAIL GeckoTerminal only within its budget, from the cursor, wrapping around"
+    },
+    {
+      "name": "no breaker on DexScreener",
+      "find": "    if (streak >= DS_BREAKER) break",
+      "replace": "",
+      "expect": "FAIL after 5 DexScreener failures in a row it stops asking"
+    },
+    {
+      "name": "a later provider answer overwrites the chain's text",
+      "find": "    if (prev && prev.text_from === 'chain') { tokens[a] = { ...prev, last_seen_at: nowIso, sources }; continue }",
+      "replace": "",
+      "expect": "FAIL a chain answer is never replaced by a provider's text later; first seen stays, sources grow"
+    },
+    {
+      "name": "the chain is asked again about what it already answered",
+      "find": "  const ask = [...s.found.keys()].filter((a) => !(state.tokens[a] && state.tokens[a].text_from === 'chain'))",
+      "replace": "  const ask = [...s.found.keys()]",
+      "expect": "FAIL the next run does not ask the chain again about what it answered"
+    },
+    {
+      "name": "the off switch is ignored",
+      "find": "  if (env.POS_SYMBOL_SWEEP === '0') return { chain, skipped: 'POS_SYMBOL_SWEEP=0' }",
+      "replace": "",
+      "expect": "FAIL POS_SYMBOL_SWEEP=0 turns it off without a request"
+    },
+    {
+      "name": "requests are not paced",
+      "find": "    if (i && dsPaceMs > 0) await sleep(dsPaceMs)",
+      "replace": "",
+      "expect": "FAIL requests are paced: DexScreener between symbols, GeckoTerminal before each"
+    },
+    {
+      "name": "the DexScreener budget is ignored",
+      "find": "  for (let i = 0; i < Math.min(dsBudget, queries.length); i++) {",
+      "replace": "  for (let i = 0; i < queries.length; i++) {",
+      "expect": "FAIL a registry longer than the DexScreener budget is walked in rotation, from the cursor"
+    },
+    {
+      "name": "a capped DexScreener answer is not seen as crowded",
+      "find": "      if (body && Array.isArray(body.pairs) && body.pairs.length >= DS_SEARCH_CAP) crowded.push(q)",
+      "replace": "",
+      "expect": "FAIL a symbol whose DexScreener answer hit the cap is crowded"
+    },
+    {
+      "name": "only the first page of a crowded symbol is read",
+      "find": "      if (n == null || n < GECKO_SEARCH_PAGE) break",
+      "replace": "      break",
+      "expect": "FAIL ...so the copy on the third page is found"
+    },
+    {
+      "name": "no page limit on a crowded symbol",
+      "find": "    for (let page = 1; page <= GECKO_MAX_SWEEP_PAGES && budget > 0; page++) {",
+      "replace": "    for (let page = 1; budget > 0; page++) {",
+      "expect": "FAIL ...never past 5 pages of one symbol"
+    },
+    {
+      "name": "GeckoTerminal is searched every hourly run",
+      "find": "  return nowMs - last >= GECKO_SWEEP_EVERY_MS - GECKO_DUE_SLACK_MS",
+      "replace": "  return true",
+      "expect": "FAIL an hour later DexScreener is asked and GeckoTerminal is not"
+    },
+    {
+      "name": "the run that asked GeckoTerminal is never recorded",
+      "find": "gecko_swept_at: s.asked.geckoterminal ? at : state.gecko_swept_at ?? null",
+      "replace": "gecko_swept_at: state.gecko_swept_at ?? null",
+      "expect": "FAIL an hour later DexScreener is asked and GeckoTerminal is not"
+    },
+    {
+      "name": "no slack for the random delay",
+      "find": "  return nowMs - last >= GECKO_SWEEP_EVERY_MS - GECKO_DUE_SLACK_MS",
+      "replace": "  return nowMs - last >= GECKO_SWEEP_EVERY_MS",
+      "expect": "FAIL six hours on, a run the random delay brought a little early asks GeckoTerminal again"
+    },
+    {
+      "name": "a future time stops GeckoTerminal",
+      "find": "  if (!Number.isFinite(last) || last > nowMs) return true",
+      "replace": "  if (!Number.isFinite(last)) return true",
+      "expect": "FAIL a time in the future or one that does not parse is due, so a bad clock never stops it for good"
+    },
+    {
+      "name": "only an answered GeckoTerminal search counts as its turn",
+      "find": "gecko_swept_at: s.asked.geckoterminal ? at",
+      "replace": "gecko_swept_at: s.asked.geckoterminal > s.failed.geckoterminal ? at",
+      "expect": "FAIL GeckoTerminal refusing the first page still counts as its 6-hourly turn"
+    }
+  ]
+}

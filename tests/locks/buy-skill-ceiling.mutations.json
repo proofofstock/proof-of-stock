@@ -1,0 +1,46 @@
+{
+  "_finding": "The limit's ceiling (outside audit, 06.12): Base holds only the amount, the end and the spender, so whoever holds the agent's key can take a whole grant. One grant was allowed $1000 a day for 90 days; now at most $50 a day, 30 days and $250 in all, an allowance at most $250, and the permission is never built past it.",
+  "target": "packages/buy-skill/buy-stock-token/scripts/permission.mjs",
+  "runner": [
+    "node",
+    "packages/buy-skill/buy-stock-token/scripts/grant.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the old daily ceiling",
+      "find": "export const MAX_GRANT_USD = 50\n",
+      "replace": "export const MAX_GRANT_USD = 1000\n",
+      "expect": "FAIL the ceiling is small"
+    },
+    {
+      "name": "the old length",
+      "find": "export const MAX_GRANT_DAYS = 30\n",
+      "replace": "export const MAX_GRANT_DAYS = 90\n",
+      "expect": "FAIL the ceiling is small"
+    },
+    {
+      "name": "a day's limit times its days is not capped",
+      "find": "  return micro <= MAX_GRANT_USD * 1e6 && micro * days <= MAX_GRANT_TOTAL_USD * 1e6\n",
+      "replace": "  return micro <= MAX_GRANT_USD * 1e6\n",
+      "expect": "FAIL the ceiling holds"
+    },
+    {
+      "name": "an allowance is not capped",
+      "find": "  if (kind === 'allowance') return days == null && micro <= MAX_GRANT_TOTAL_USD * 1e6\n",
+      "replace": "  if (kind === 'allowance') return days == null\n",
+      "expect": "FAIL the ceiling holds"
+    },
+    {
+      "name": "the permission is built without the ceiling",
+      "find": "  if (!limitAllowed({ kind: 'spend_permission', usd: usdPerDay, days })) throw new Error('bad_limit')\n",
+      "replace": "",
+      "expect": "FAIL the permission itself is never built past the ceiling"
+    },
+    {
+      "name": "the last day of the ceiling is refused",
+      "find": "days < 1 || days > MAX_GRANT_DAYS) return false",
+      "replace": "days < 1 || days >= MAX_GRANT_DAYS) return false",
+      "expect": "FAIL ...and its edges are given"
+    }
+  ]
+}

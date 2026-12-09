@@ -1,0 +1,22 @@
+{
+  "_finding": "08.12: the history series' 402 answered 502 on the site. The app sent about 4.1 KB of response headers, mostly the offer in PAYMENT-REQUIRED, past the 4 KB nginx reads from the app by default, and x402scan could not list the route. The offer's error keeps the route's reason without the pass terms, and the test holds the whole header block under 3.9 KB.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/history-series.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the series' offer carries the pass terms again",
+      "find": "error = brief ? why : why + '; ' + x402.description",
+      "replace": "error = why + '; ' + x402.description",
+      "expect": "FAIL the series 402, status line and headers, stays under 3.9 KB, below the 4 KB nginx reads from the app by default"
+    },
+    {
+      "name": "the series route no longer asks for a brief offer",
+      "find": "extensions: SERIES_BAZAAR, brief: true,",
+      "replace": "extensions: SERIES_BAZAAR,",
+      "expect": "FAIL ...its offer still carries the Bazaar extension, and its error the reason without the pass terms"
+    }
+  ]
+}

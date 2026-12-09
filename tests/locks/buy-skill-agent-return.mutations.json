@@ -1,0 +1,52 @@
+{
+  "_finding": "The agent's USDC goes back only to the wallet the grant names (outside review, 08.12: a stranded run left only \"do not retry\"). A return is kept before it is sent, and the command line gives both locks back before it exits.",
+  "target": "packages/buy-skill/buy-stock-token/scripts/agent-wallet.mjs",
+  "runner": [
+    "node",
+    "packages/buy-skill/buy-stock-token/scripts/spend.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the USDC goes to the agent itself",
+      "find": "  const r = await send({ call, signer, to: USDC_BASE, data: usdcTransferData(g.account, amount), ...kept(open, 'return') })",
+      "replace": "  const r = await send({ call, signer, to: USDC_BASE, data: usdcTransferData(signer.address, amount), ...kept(open, 'return') })",
+      "expect": "FAIL every USDC the agent holds goes to the wallet the grant names"
+    },
+    {
+      "name": "the grant is not read",
+      "find": "  const g = readGrant(grant, { spender: signer.address, now: grant && grant.permission ? grant.permission.start * 1000 : Date.now() })\n  const amount",
+      "replace": "  const g = { account: grant.account || (grant.permission && grant.permission.account) }\n  const amount",
+      "expect": "FAIL a grant made for another agent"
+    },
+    {
+      "name": "nothing held still sends",
+      "find": "  if (amount === 0n) return { amount, to: g.account, hash: null }\n",
+      "replace": "",
+      "expect": "FAIL nothing held: nothing sent"
+    },
+    {
+      "name": "a return is not kept before it is sent",
+      "find": "data: usdcTransferData(g.account, amount), ...kept(open, 'return') })",
+      "replace": "data: usdcTransferData(g.account, amount) })",
+      "expect": "FAIL ...and the return kept for the next run"
+    },
+    {
+      "name": "the command line exits before the locks are given back",
+      "find": "      } catch (e) { failed = e } finally { unlock(); unlockAgent() }",
+      "replace": "      } catch (e) { if (e.hash) process.exit(6); failed = e } finally { unlock(); unlockAgent() }",
+      "expect": "FAIL ...both locks given up on the way out"
+    },
+    {
+      "name": "C6: a return goes to any wallet a grant names",
+      "find": "  if (src && src !== account) {",
+      "replace": "  if (false) {",
+      "expect": "FAIL a return under the grant of another wallet"
+    },
+    {
+      "name": "C6: the source is kept after the return",
+      "find": "  if (open && typeof open.clearFrom === 'function') { try { open.clearFrom() } catch (_) {} }\n  return { amount",
+      "replace": "  return { amount",
+      "expect": "FAIL ...under the grant of the wallet it came from"
+    }
+  ]
+}

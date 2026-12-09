@@ -1,0 +1,55 @@
+{
+  "_finding": "A partner refused by the rate limit was seen by nobody until it complained (owner, 09.12). These hold the alert rules: each fires, each threshold holds, and no key reaches a text.",
+  "target": "scripts/stocks/limit-alerts.mjs",
+  "runner": ["node", "scripts/stocks/limit-alerts.test.mjs"],
+  "mutations": [
+    {
+      "name": "a refused partner never fires",
+      "find": "const refusedIn = recent.find((h) => h.partners?.[id]?.refused > 0)",
+      "replace": "const refusedIn = null",
+      "expect": "FAIL one 429 in the hour is an alert"
+    },
+    {
+      "name": "the hour before is not looked at",
+      "find": "return (state?.hours || []).filter((h) => h.hour === hNow || h.hour === hPrev)",
+      "replace": "return (state?.hours || []).filter((h) => h.hour === hNow)",
+      "expect": "FAIL a refusal in the hour before is still told"
+    },
+    {
+      "name": "the near-limit minutes threshold is ignored",
+      "find": "const nearIn = recent.find((h) => (h.partners?.[id]?.near_minutes || 0) >= nearMinutes)",
+      "replace": "const nearIn = recent.find((h) => (h.partners?.[id]?.near_minutes || 0) >= 1)",
+      "expect": "FAIL 4 minutes is not"
+    },
+    {
+      "name": "the free-minute threshold is ignored",
+      "find": "const freeIn = recent.find((h) => (h.free?.refused || 0) > freeMax)",
+      "replace": "const freeIn = recent.find((h) => (h.free?.refused || 0) > 0)",
+      "expect": "FAIL 1000 is not"
+    },
+    {
+      "name": "the free-minute alert never fires",
+      "find": "put('limit:free', freeIn, freeIn",
+      "replace": "put('limit:free', false, freeIn",
+      "expect": "FAIL over 1000 refusals in an hour is an alert"
+    },
+    {
+      "name": "an open alert of a key that left the file is never cleared",
+      "find": "if (!/^limit:partner(-near)?:/.test(key) || !v || v.resolved || out.some((c) => c.key === key)) continue",
+      "replace": "continue",
+      "expect": "FAIL an open partner alert with no counts left is cleared"
+    },
+    {
+      "name": "a stale file is not told",
+      "find": "put('limit:state', age > STALE_S, age > STALE_S",
+      "replace": "put('limit:state', false, age > STALE_S",
+      "expect": "FAIL a file not written for hours is an alert of its own"
+    },
+    {
+      "name": "the daily lines leave out refusals",
+      "find": "a.refused += p.refused || 0",
+      "replace": "a.refused += 0",
+      "expect": "FAIL per partner key: calls, peak units a minute and refusals"
+    }
+  ]
+}

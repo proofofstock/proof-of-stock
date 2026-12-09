@@ -1,0 +1,32 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "com.proofofstock/proof-of-stock",
+  "title": "Proof of Stock",
+  "description": "Pre-trade layer for agents buying stock tokens: issuer proof, quote, dry-run. Base, Robinhood Chain",
+  "version": "0.11.0",
+  "websiteUrl": "https://proofofstock.com",
+  "icons": [
+    {
+      "src": "https://proofofstock.com/logo.png",
+      "mimeType": "image/png",
+      "sizes": [
+        "512x512"
+      ]
+    }
+  ],
+  "repository": {
+    "url": "https://github.com/proofofstock/proof-of-stock",
+    "source": "github"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://proofofstock.com/mcp"
+    }
+  ],
+  "_meta": {
+    "io.modelcontextprotocol.registry/publisher-provided": {
+      "data_use": "Answers are for an agent or app deciding on a token; not for training or evaluating models, or for building a dataset: https://proofofstock.com/docs/legal.md#use-of-our-data"
+    }
+  }
+}

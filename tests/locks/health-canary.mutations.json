@@ -1,0 +1,34 @@
+{
+  "_finding": "The public canary failed for hours on 01.12 and nobody was told (owner, 02.12): the host now tells its failures, read through GitHub's public API with no token and no secret in the public repository.",
+  "target": "scripts/stocks/health-check.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/health-canary.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "one failure alerts",
+      "find": "export const CANARY_FAILED_IN_A_ROW = 2",
+      "replace": "export const CANARY_FAILED_IN_A_ROW = 1",
+      "expect": "FAIL one failure is not an alert yet"
+    },
+    {
+      "name": "failures never alert",
+      "find": "failed = last.every((r) => r && r.conclusion !== 'success')",
+      "replace": "failed = false",
+      "expect": "FAIL two failures in a row are an alert"
+    },
+    {
+      "name": "only failure counts, not a cancelled run",
+      "find": "failed = last.every((r) => r && r.conclusion !== 'success')",
+      "replace": "failed = last.every((r) => r && r.conclusion === 'failure')",
+      "expect": "FAIL a cancelled or timed-out run counts as not passing"
+    },
+    {
+      "name": "any link is passed on",
+      "find": "typeof w.html_url === 'string' && w.html_url.startsWith('https://github.com/proofofstock/proof-of-stock/') ? w.html_url : null",
+      "replace": "typeof w.html_url === 'string' ? w.html_url : null",
+      "expect": "FAIL runs are read newest first"
+    }
+  ]
+}

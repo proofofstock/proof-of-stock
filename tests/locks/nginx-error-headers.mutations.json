@@ -1,0 +1,28 @@
+{
+  "_finding": "Security audit, 08.12: nginx's own error answers (@pos_*) went out with no Cache-Control, no nosniff and no CSP, and, because a location with an add_header of its own inherits none of the server's, they must name HSTS again; and the app's own errors were cacheable unless a route said otherwise.",
+  "target": "deployment/nginx/proofofstock.xyz.conf",
+  "runner": [
+    "node",
+    "deployment/nginx/nginx-conf.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "an error location without nosniff",
+      "find": "    location @pos_504 { access_log /var/log/pos/access.log pos_simulate; default_type application/json; add_header Cache-Control \"no-store\" always; add_header X-Content-Type-Options \"nosniff\" always; add_header Content-Security-Policy \"default-src 'none'; frame-ancestors 'none'\" always; add_header Strict-Transport-Security \"max-age=31536000; includeSubDomains\" always; return 504 '{\"error\":\"the service is not answering, try again shortly\"}'; }\n    listen 443 ssl;\n    server_name proofofstock.xyz;\n",
+      "replace": "    location @pos_504 { access_log /var/log/pos/access.log pos_simulate; default_type application/json; add_header Cache-Control \"no-store\" always; add_header Content-Security-Policy \"default-src 'none'; frame-ancestors 'none'\" always; add_header Strict-Transport-Security \"max-age=31536000; includeSubDomains\" always; return 504 '{\"error\":\"the service is not answering, try again shortly\"}'; }\n    listen 443 ssl;\n    server_name proofofstock.xyz;\n",
+      "expect": "FAIL ...each error answer is no-store, nosniff, framed by no one, and keeps its server's HSTS"
+    },
+    {
+      "name": "an error location without HSTS on an HTTPS host",
+      "find": "    location @pos_504 { access_log /var/log/pos/access.log pos_simulate; default_type application/json; add_header Cache-Control \"no-store\" always; add_header X-Content-Type-Options \"nosniff\" always; add_header Content-Security-Policy \"default-src 'none'; frame-ancestors 'none'\" always; add_header Strict-Transport-Security \"max-age=31536000; includeSubDomains\" always; return 504 '{\"error\":\"the service is not answering, try again shortly\"}'; }\n    listen 443 ssl;\n    server_name proofofstock.xyz;\n",
+      "replace": "    location @pos_504 { access_log /var/log/pos/access.log pos_simulate; default_type application/json; add_header Cache-Control \"no-store\" always; add_header X-Content-Type-Options \"nosniff\" always; add_header Content-Security-Policy \"default-src 'none'; frame-ancestors 'none'\" always; return 504 '{\"error\":\"the service is not answering, try again shortly\"}'; }\n    listen 443 ssl;\n    server_name proofofstock.xyz;\n",
+      "expect": "FAIL ...each error answer is no-store, nosniff, framed by no one, and keeps its server's HSTS"
+    },
+    {
+      "name": "an error location that may be cached",
+      "find": "    location @pos_504 { access_log /var/log/pos/access.log pos_simulate; default_type application/json; add_header Cache-Control \"no-store\" always; add_header X-Content-Type-Options \"nosniff\" always; add_header Content-Security-Policy \"default-src 'none'; frame-ancestors 'none'\" always; add_header Strict-Transport-Security \"max-age=31536000; includeSubDomains\" always; return 504 '{\"error\":\"the service is not answering, try again shortly\"}'; }\n    listen 443 ssl;\n    server_name proofofstock.xyz;\n",
+      "replace": "    location @pos_504 { access_log /var/log/pos/access.log pos_simulate; default_type application/json; add_header X-Content-Type-Options \"nosniff\" always; add_header Content-Security-Policy \"default-src 'none'; frame-ancestors 'none'\" always; add_header Strict-Transport-Security \"max-age=31536000; includeSubDomains\" always; return 504 '{\"error\":\"the service is not answering, try again shortly\"}'; }\n    listen 443 ssl;\n    server_name proofofstock.xyz;\n",
+      "expect": "FAIL ...each error answer is no-store, nosniff, framed by no one, and keeps its server's HSTS"
+    }
+  ]
+}

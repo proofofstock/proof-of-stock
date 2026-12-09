@@ -1,0 +1,136 @@
+{
+  "_finding": "Owner, 25.11: the agent on /demo draws answers from outside services (ours, GeckoTerminal, KyberSwap for a wallet's swap) and must never put one on the page as HTML, nor tell a step the example does not take. Owner, 30.11: its quote and dry run are Proof of Stock's simulate_buy, named by source, and the dry run is for the docs' example address, said so.",
+  "target": "apps/stocks-web/demo.js",
+  "runner": [
+    "node",
+    "apps/demo-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "network text is drawn as HTML",
+      "find": "el.append(k instanceof Node ? k : String(k))",
+      "replace": "k instanceof Node ? el.append(k) : el.insertAdjacentHTML('beforeend', String(k))",
+      "expect": "FAIL what the network says is drawn as text, never as HTML"
+    },
+    {
+      "name": "the quote step is not drawn",
+      "find": "  quote: (e) => {",
+      "replace": "  quote_: (e) => {",
+      "expect": "FAIL it draws the examples' quote step"
+    },
+    {
+      "name": "a token off the issuer's list is shown as a fake",
+      "find": "not_listed: { tone: 'grey', badge: () => 'Not on the issuer\\'s list' },",
+      "replace": "not_listed: { tone: 'bad', badge: () => 'Fake' },",
+      "expect": "FAIL every verdict is credited to Proof of Stock, and a token off the list is not called fake"
+    },
+    {
+      "name": "the verdicts are not credited to Proof of Stock",
+      "find": "h('span', { class: 'dm-pos' }, 'Checked by Proof of Stock')",
+      "replace": "h('span', { class: 'dm-pos' }, 'Checked')",
+      "expect": "FAIL every verdict is credited to Proof of Stock"
+    },
+    {
+      "name": "the wallet is read in every view",
+      "find": "from = document.body.dataset.view === 'dev' ? $('dm-from').value.trim() || null : null",
+      "replace": "from = $('dm-from').value.trim() || null",
+      "expect": "FAIL the wallet block shows in the Developer view only, and is read there only"
+    },
+    {
+      "name": "the demo draws its own fields instead of the terminal's",
+      "find": "h('div', { class: 'field' }, h('span', { class: 'k' }, String(k).toLowerCase()), h('span', { class: 'dots-fill' }), ",
+      "replace": "h('div', { class: 'dm-row' }, h('span', { class: 'k' }, k), ",
+      "expect": "FAIL the blocks are the main terminal's own"
+    },
+    {
+      "name": "the page imports the guard from the unversioned folder again",
+      "find": "  import(new URL('examples/agent-search.mjs', GUARD).href).then(",
+      "replace": "  import('./guard/examples/agent-search.mjs').then(",
+      "expect": "FAIL it runs searchFlow from the guard's example as served"
+    },
+    {
+      "name": "the amount in the words is dropped",
+      "find": "  if (intent.usd != null) $('dm-usd').value = String(intent.usd)\n",
+      "replace": "",
+      "expect": "FAIL the reader's words go to the example as typed"
+    },
+    {
+      "name": "strangers' names are printed in the list",
+      "find": "h('span', { class: 'dm-c-name' }, 'name set by its creator, not shown')",
+      "replace": "h('span', { class: 'dm-c-name' }, c.name || '')",
+      "expect": "FAIL strangers' names are never shown"
+    },
+    {
+      "name": "strangers' names are printed in the Developer view",
+      "find": "const stranger = v.listed === false",
+      "replace": "const stranger = false",
+      "expect": "FAIL strangers' names are never shown"
+    },
+    {
+      "name": "the demo claims a trade it did not make",
+      "find": "plain: h('p', {}, `Swap simulated: ",
+      "replace": "plain: h('p', {}, `Swapped successfully: ",
+      "expect": "FAIL the last step is a simulated swap"
+    },
+    {
+      "name": "the simulation note is gone",
+      "find": "h('p', { class: 'dm-sim' }, h('b', {}, 'Simulation. '), 'No wallet, no key, no money moved. To buy yourself, use the swap button in its passport.'),",
+      "replace": "",
+      "expect": "FAIL the last step is a simulated swap"
+    },
+    {
+      "name": "the quote is no longer named as simulate_buy's, by its source",
+      "find": "Proof of Stock's simulated buy, quoted from ${sourceName(e.source)}:",
+      "replace": "The exchange gives:",
+      "expect": "FAIL the quote is simulate_buy's, named by its source"
+    },
+    {
+      "name": "a run no longer waits for the guard's files (an early click is lost or breaks)",
+      "find": "  try { await ready } catch (_) {",
+      "replace": "  try { } catch (_) {",
+      "expect": "FAIL a stock clicked before the guard's files arrive waits for them"
+    },
+    {
+      "name": "a failed load ends in silence",
+      "find": "log.replaceChildren(draw.stop({ code: 3",
+      "replace": "console.log(({ code: 3",
+      "expect": "FAIL ...and if they never arrive, the agent says it stopped"
+    },
+    {
+      "name": "the dry run is asked for an address the docs do not use",
+      "find": "const EXAMPLE_WALLET = '0x1111111111111111111111111111111111111111'",
+      "replace": "const EXAMPLE_WALLET = '0x2222222222222222222222222222222222222222'",
+      "expect": "FAIL the dry run is for the example address of /api/simulate's own docs"
+    },
+    {
+      "name": "the example address is passed off as a wallet",
+      "find": "an example address (${short(e.wallet)}, from Proof of Stock's docs; nobody's wallet)",
+      "replace": "a wallet (${short(e.wallet)})",
+      "expect": "FAIL ...said to be an example, nobody's wallet"
+    },
+    {
+      "name": "the reader's own wallet is not dry-run for",
+      "find": "dryWallet: from || EXAMPLE_WALLET",
+      "replace": "dryWallet: EXAMPLE_WALLET",
+      "expect": "FAIL ...and a reader's own address, typed in the Developer view, takes its place"
+    },
+    {
+      "name": "a dry run that cannot tell is drawn as a success",
+      "find": "e.result === 'would_succeed' ? 'ok' : e.result === 'would_revert' ? 'bad' : 'warn'",
+      "replace": "e.result === 'would_revert' ? 'bad' : 'ok'",
+      "expect": "FAIL a dry run or a quote that cannot tell is drawn with its reason"
+    },
+    {
+      "name": "the dry run step is not drawn",
+      "find": "  dry_run: (e) => {",
+      "replace": "  dry_run_: (e) => {",
+      "expect": "FAIL it draws the examples' dry_run step"
+    },
+    {
+      "name": "an unverified buy is drawn as an ordinary stop",
+      "find": "e.code === 4 ? 'Unverified' : 'Stopped'",
+      "replace": "'Stopped'",
+      "expect": "FAIL an unverified buy (exit 4) is drawn as unverified"
+    }
+  ]
+}
