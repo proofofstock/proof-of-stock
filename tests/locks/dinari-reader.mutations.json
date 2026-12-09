@@ -50,14 +50,14 @@
     },
     {
       "name": "one node decides the list: no second operator is asked",
-      "find": "    const confirmers = nodes.filter((x) => x.op !== node.op)",
-      "replace": "    if (out) return out\n    const confirmers = nodes.filter((x) => x.op !== node.op)",
+      "find": "    const confirmers = nodes.filter((x) => !x.host && x.op !== node.op)",
+      "replace": "    if (out) return out\n    const confirmers = nodes.filter((x) => !x.host && x.op !== node.op)",
       "expect": "FAIL a list no node of another operator confirms is thrown, never kept on one node's word"
     },
     {
       "name": "a second URL on the same host counts as a second operator",
-      "find": "nodes.filter((x) => x.op !== node.op)",
-      "replace": "nodes.filter((x) => x !== node)",
+      "find": "nodes.filter((x) => !x.host && x.op !== node.op)",
+      "replace": "nodes.filter((x) => !x.host && x !== node)",
       "expect": "FAIL two URLs on one host are one operator: it does not confirm itself"
     },
     {

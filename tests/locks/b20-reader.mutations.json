@@ -134,13 +134,13 @@
     },
     {
       "name": "rolesAt does not check the head again after the reads",
-      "find": "    // Checked again after the reads: a head that went stale while they ran says nothing.\n    if (!fresh(ca)) return null",
+      "find": "    // Checked again after the reads: a head that went stale while they ran says nothing.\n    if (!fresh(ca)) return no()",
       "replace": "",
       "expect": "FAIL a head that goes stale while the reads run"
     },
     {
       "name": "rolesAt trusts one RPC",
-      "find": "    if (JSON.stringify(ra) !== JSON.stringify(rb)) return null",
+      "find": "    if (JSON.stringify(ra) !== JSON.stringify(rb)) return no()",
       "replace": "",
       "expect": "FAIL rolesAt on two RPCs that disagree"
     },

@@ -44,7 +44,7 @@
     },
     {
       "name": "a third on the host of one of the pair stands as a second node",
-      "find": "  return third && !names.has(nameOf(third)) ? [...pair, third] : pair\n",
+      "find": "  return third && !ops.has(operatorOf(third)) ? [...pair, third] : pair\n",
       "replace": "  return third && !pair.includes(third) ? [...pair, third] : pair\n",
       "expect": "FAIL a third on the host of one of the pair"
     },

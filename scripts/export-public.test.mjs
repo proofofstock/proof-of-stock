@@ -32,13 +32,10 @@ if (!fs.existsSync(path.join(ROOT, '.git'))) {
   console.log('\n0 passed, 0 failed')
   process.exit(0)
 }
-// The public copy has no deny list (the export removes it): nothing to check against there, so this suite says so and
-// passes. The private repository, where the export runs, has it.
-if (!fs.existsSync(path.join(ROOT, 'scripts/public-deny.txt'))) {
-  console.log('  skip no scripts/public-deny.txt (the public copy): the export is checked in the private repository')
-  console.log('\n0 passed, 0 failed')
-  process.exit(0)
-}
+// The public copy has no deny list (the export removes it). The suite still runs there: its clone gets a deny list of
+// the synthetic marker alone, which is all the checks below plant and look for. A skip here once left the public CI's
+// lock on this file green with the code broken (09.12).
+const HAS_DENY = fs.existsSync(path.join(ROOT, 'scripts/public-deny.txt'))
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'export-check-'))
 const repo = path.join(tmp, 'repo')
 const ENV = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' }
@@ -64,7 +61,7 @@ try {
   const c = spawnSync('git', ['-c', 'core.autocrlf=false', 'clone', '-q', ROOT, repo], { env: ENV, encoding: 'utf8' })
   if (c.status !== 0) throw new Error('clone: ' + c.stderr)
   fs.copyFileSync(path.join(ROOT, 'scripts/export-public.sh'), path.join(repo, 'scripts/export-public.sh'))
-  const realDeny = fs.readFileSync(path.join(repo, DENY), 'utf8')
+  const realDeny = HAS_DENY ? fs.readFileSync(path.join(repo, DENY), 'utf8') : '# the public copy: the synthetic pattern only\n'
   write(DENY, realDeny.replace(/\n?$/, '\n') + MARKER + '\n')
   const base = commit('test: base with a synthetic deny pattern')
 
@@ -96,7 +93,8 @@ try {
     const dep = path.join(r.dest, '.github/dependabot.yml')
     check('Dependabot watches actions and npm in the public copy, and is absent from the private repository',
       fs.existsSync(dep) && /package-ecosystem: github-actions/.test(fs.readFileSync(dep, 'utf8')) && /package-ecosystem: npm/.test(fs.readFileSync(dep, 'utf8')) &&
-      !fs.existsSync(path.join(repo, '.github/dependabot.yml')))
+      // In the public copy the clone is of the public tree, which carries it: only the private repository must not.
+      (!HAS_DENY || !fs.existsSync(path.join(repo, '.github/dependabot.yml'))))
     // CodeQL's init and analyze must move together: one pull request per ecosystem, never one per action.
     check('...grouping every update of an ecosystem into one pull request', (fs.readFileSync(dep, 'utf8').match(/patterns: \['\*'\]/g) || []).length === 2)
     check('the public CI runs on hosted runners', /runs-on: ubuntu-latest/.test(ci) && !/self-hosted/i.test(ci))
@@ -107,7 +105,7 @@ try {
     // The private .gitignore is a map of what is worth taking (owner, 24.11): the public one is plain patterns only.
     const ign = fs.readFileSync(path.join(r.dest, '.gitignore'), 'utf8')
     const privIgn = fs.readFileSync(path.join(repo, '.gitignore'), 'utf8')
-    check('the public .gitignore is plain patterns: no comment, no host path, no money path, no claim', !/^#/m.test(ign) && !/\/etc\/|x402|glama|claim/i.test(ign) && /^node_modules\/$/m.test(ign) && /^\.env$/m.test(ign) && /^\*\.key$/m.test(ign) && /^data\/$/m.test(ign) && ign !== privIgn)
+    check('the public .gitignore is plain patterns: no comment, no host path, no money path, no claim', !/^#/m.test(ign) && !/\/etc\/|x402|glama|claim/i.test(ign) && /^node_modules\/$/m.test(ign) && /^\.env$/m.test(ign) && /^\*\.key$/m.test(ign) && /^data\/$/m.test(ign) && (!HAS_DENY || ign !== privIgn))
     for (const f of ['docs/stocks-truth-layer-tz.md', 'docs/stocks-passport-agent.md', 'docs/list-locks-tz.md', 'docs/agent-test-tz.md', 'docs/domain-move-tz.md']) {
       const p = path.join(r.dest, f)
       check(f + ' is the stub', !fs.existsSync(p) || /^# Internal\n\nThis page is internal design notes/.test(fs.readFileSync(p, 'utf8')))

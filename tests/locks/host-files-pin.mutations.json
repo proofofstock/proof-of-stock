@@ -1,6 +1,7 @@
 {
   "_finding": "The pin of the paid-pass module (outside audit, 06.12): the copy in the operator's checkout was older than production and nothing in a release said which copy it expects. deployment/host-files.sha256 pins it; a host copy that differs refuses the deploy before anything is copied.",
   "target": "scripts/host-files.sh",
+  "timeoutMs": 600000,
   "runner": [
     "node",
     "scripts/host-files.test.mjs"

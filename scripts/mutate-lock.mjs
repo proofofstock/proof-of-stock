@@ -311,8 +311,10 @@ process.on('uncaughtException', (e) => { restoreAll('uncaught: ' + e.message); t
 // verdict of exactly the kind this harness exists to refuse. Declare `timeoutMs` in the manifest.
 const RUN_TIMEOUT_MS = Number(process.env.MUTATE_LOCK_TIMEOUT_MS || 120_000)
 
-function runCmd (cmdArr, cwd, timeoutMs = RUN_TIMEOUT_MS) {
-  const r = spawnSync(cmdArr[0], cmdArr.slice(1), { cwd, encoding: 'utf8', shell: false, timeout: timeoutMs })
+// `env` adds to this process's environment for one run. A mutated run gets MUTATE_LOCK_EXPECT, the line it must print:
+// a slow suite may stop once it has printed it (red with that line is the whole verdict), and never otherwise.
+function runCmd (cmdArr, cwd, timeoutMs = RUN_TIMEOUT_MS, env = null) {
+  const r = spawnSync(cmdArr[0], cmdArr.slice(1), { cwd, encoding: 'utf8', shell: false, timeout: timeoutMs, ...(env ? { env: { ...process.env, ...env } } : {}) })
   if (r.error) {
     const timedOut = r.error.code === 'ETIMEDOUT' || r.signal === 'SIGTERM'
     return { status: timedOut ? 'timeout' : null, out: String(r.error.message) }
@@ -475,7 +477,7 @@ export function mutateOne (manifest, m, opts = {}) {
     inFlight.set(abs, original)
     fs.writeFileSync(abs, mutated, 'utf8')
     const timeoutMs = manifest.timeoutMs || RUN_TIMEOUT_MS
-    const r = run(manifest.runner, ROOT, timeoutMs)
+    const r = run(manifest.runner, ROOT, timeoutMs, { MUTATE_LOCK_EXPECT: m.expect })
     if (r.status === 'timeout') {
       // Reported as its own kind. A hang is not a catch: the lock never returned a verdict, and calling it
       // one would credit the guard for a mutation that merely broke termination.

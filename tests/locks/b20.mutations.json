@@ -38,8 +38,9 @@
     },
     {
       "name": "a pause that did not decode is read as not paused",
-      "find": "  if (reading.paused !== false) return { ...out, reason: 'undecodable' }",
-      "replace": "",
+      "_why": "TRANSFER's pause is checked twice: by itself, and again among every feature's. Removing one check alone breaks nothing, so the mutation removes both.",
+      "find": "  if (reading.paused !== false) return { ...out, reason: 'undecodable' }\n  // Every other feature's pause must have been read too: one that was not is no \"not paused\" (owner, 08.12).\n  if (PAUSE_FEATURES.some((f) => out.pause.features[f] == null))",
+      "replace": "  // Every other feature's pause must have been read too: one that was not is no \"not paused\" (owner, 08.12).\n  if (PAUSE_FEATURES.some((f) => f !== 'TRANSFER' && out.pause.features[f] == null))",
       "expect": "FAIL a pause that did not decode"
     },
     {

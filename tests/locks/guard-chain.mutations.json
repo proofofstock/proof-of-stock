@@ -68,8 +68,8 @@
     },
     {
       "name": "beforeBuyMany is not held to the chain",
-      "find": "out[okIdx[k]] = await withChain(",
-      "replace": "out[okIdx[k]] = await ((d) => d)(",
+      "find": "const d = await withChain(v.status !== 'ok' ? couldNot(t.tokenAddress",
+      "replace": "const d = await ((d) => d)(v.status !== 'ok' ? couldNot(t.tokenAddress",
       "expect": "FAIL beforeBuyMany holds every allowed decision to the chain too"
     },
     {

@@ -110,8 +110,8 @@
     },
     {
       "name": "only the uncovered actors are read again",
-      "find": "      const r = await inTime(rolesAt({ fetchImpl: f, urls: b20Urls, token: address, accounts: actors, now }), null)",
-      "replace": "      const r = await inTime(rolesAt({ fetchImpl: f, urls: b20Urls, token: address, accounts: actors.filter((a, i) => cached[i] !== true), now }), null)",
+      "find": "      const r = await inTime(rolesAt({ fetchImpl: f, urls: b20Urls, third: b20Stand, token: address, accounts: actors, now }), null)",
+      "replace": "      const r = await inTime(rolesAt({ fetchImpl: f, urls: b20Urls, third: b20Stand, token: address, accounts: actors.filter((a, i) => cached[i] !== true), now }), null)",
       "expect": "FAIL one actor of the line uncovered"
     },
     {

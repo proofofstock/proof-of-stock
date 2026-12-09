@@ -62,8 +62,8 @@
     },
     {
       "name": "an RPC failure revokes",
-      "find": "      t.revoke = proof.why\n    } catch (e) { error = String(e && e.message || e).slice(0, 200); break }",
-      "replace": "      t.revoke = proof.why\n    } catch (e) { error = String(e && e.message || e).slice(0, 200); t.revoke = 'rpc'; break }",
+      "find": "      t.revoke = proof.why\n    } catch (e) { error = redactUrls(String(e && e.message || e)).slice(0, 200); break }",
+      "replace": "      t.revoke = proof.why\n    } catch (e) { error = redactUrls(String(e && e.message || e)).slice(0, 200); t.revoke = 'rpc'; break }",
       "expect": "FAIL an RPC that fails ends the run and revokes nothing"
     },
     {
@@ -110,20 +110,20 @@
     },
     {
       "name": "the second RPC is the logs gateway itself",
-      "find": "export const secondRpcOf = (chain, env = process.env) => { const cfg = MIRRORS[chain]; return (cfg && (env[cfg.secondEnv] || cfg.second)) || null }",
-      "replace": "export const secondRpcOf = (chain, env = process.env) => { const cfg = MIRRORS[chain]; return (cfg && (env[cfg.secondEnv] || cfg.rpc)) || null }",
+      "find": "  const second = (cfg && (env[cfg.secondEnv] || cfg.second)) || null",
+      "replace": "  const second = (cfg && (env[cfg.secondEnv] || cfg.rpc)) || null",
       "expect": "FAIL Base has a built-in second RPC run by another operator"
     },
     {
       "name": "the file is written in place",
-      "find": "  try { const tmp = file + '.tmp-' + process.pid; fs.writeFileSync(tmp, JSON.stringify(m)); fs.renameSync(tmp, file) } catch (e) { error = error || String(e && e.message || e).slice(0, 200) }\n  return { ok: !error, error, throttled,",
-      "replace": "  try { fs.writeFileSync(file, JSON.stringify(m)) } catch (e) { error = error || String(e && e.message || e).slice(0, 200) }\n  return { ok: !error, error, throttled,",
+      "find": "  try { const tmp = file + '.tmp-' + process.pid; fs.writeFileSync(tmp, JSON.stringify(m)); fs.renameSync(tmp, file) } catch (e) { error = error || redactUrls(String(e && e.message || e)).slice(0, 200) }\n  return { ok: !error, error, throttled,",
+      "replace": "  try { fs.writeFileSync(file, JSON.stringify(m)) } catch (e) { error = error || redactUrls(String(e && e.message || e)).slice(0, 200) }\n  return { ok: !error, error, throttled,",
       "expect": "FAIL the mirror file is written beside and renamed into place"
     },
     {
       "name": "the host's RPC is ignored",
-      "find": "  const url = env[cfg.env] || cfg.rpc\n  const file",
-      "replace": "  const url = cfg.rpc\n  const file",
+      "find": "  const url = env[cfg.env] || cfg.rpc\n  const range",
+      "replace": "  const url = cfg.rpc\n  const range",
       "expect": "FAIL STP_LOGS_RPC_<CHAIN> replaces the source"
     },
     {

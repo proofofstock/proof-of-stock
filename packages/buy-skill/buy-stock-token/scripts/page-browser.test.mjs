@@ -23,9 +23,15 @@ import { KYBER_ROUTER, USDC_BASE } from '../../../proofofstock-guard/examples/ag
 
 let passed = 0, failed = 0
 const failures = []
+// Under a mutation lock (scripts/mutate-lock.mjs), the line the lock must print ends the run once it is printed: a page
+// broken on purpose otherwise runs every scene to its time limit, about a minute a mutation, and a lock of nineteen ran
+// past a hosted runner's 30 minutes (09.12). Red with that line is the lock's whole verdict; nothing else stops early.
+const STOP_AT = process.env.MUTATE_LOCK_EXPECT || null
+let stopNow = null
 const check = (label, cond, detail) => {
   if (cond) { passed++; console.log('  ok   ' + label); return }
   failed++; const l = '  FAIL ' + label + (detail ? ': ' + detail : ''); failures.push(l); console.log(l)
+  if (STOP_AT && l.includes(STOP_AT) && stopNow) stopNow()
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -164,6 +170,12 @@ const ready = () => until(`!document.getElementById('step-sign').hidden || /Stop
 // A browser that stops answering fails the suite, never hangs it (280 s: the scenes of a swap not seen in time wait on
 // purpose, the wallet picker's scenes come on top, and a page broken by a lock's mutation runs every scene to its
 // time limit).
+stopNow = () => {
+  console.log(`\n${passed} passed, ${failed} failed (stopped at the line the mutation lock expects)`)
+  try { proc.kill() } catch (_) {}
+  try { fs.rmSync(profile, { recursive: true, force: true }) } catch (_) { /* the browser may still hold a file */ }
+  process.exit(1)
+}
 const watchdog = setTimeout(() => { console.log('  FAIL the browser stopped answering within 280 s'); try { proc.kill() } catch (_) {} process.exit(1) }, 280000)
 const outside = new Set()
 try {

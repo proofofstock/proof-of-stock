@@ -86,8 +86,8 @@
     },
     {
       "name": "a witness is allowed to be the endpoint we sent to",
-      "find": "  return urls.filter((u) => !sameHost(u, primary))",
-      "replace": "  return urls",
+      "find": "  return oneByOperator(urls.filter((u) => !sameOperator(u, primary)))",
+      "replace": "  return oneByOperator(urls)",
       "expect": "FAIL the witnesses of a chain are other operators, and never the endpoint we sent to"
     },
     {

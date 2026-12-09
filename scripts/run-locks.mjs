@@ -21,7 +21,11 @@ for (const l of locks) {
   const r = spawnSync(process.execPath, ['scripts/mutate-lock.mjs', 'tests/locks/' + l], { encoding: 'utf8' })
   const last = (r.stdout.trim().split('\n').pop() || '').trim()
   console.log((r.status === 0 ? 'ok   ' : 'FAIL ') + l + '  ' + last)
-  if (r.status !== 0) bad++
+  // Which mutation, and why: a hosted runner's log is all there is to go on, and the count alone named none (09.12).
+  if (r.status !== 0) {
+    bad++
+    for (const x of r.stdout.split('\n').filter((x) => /^\s*[\d.]+s FAIL \[/.test(x))) console.log('       ' + x.trim())
+  }
 }
 console.log(`\n${locks.length - bad}/${locks.length} locks held` + (of > 1 ? ` (shard ${shard}/${of} of ${all.length})` : ''))
 process.exit(bad ? 1 : 0)

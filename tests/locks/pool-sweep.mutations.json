@@ -202,7 +202,8 @@
       "name": "the unit share is not split among the chains",
       "find": "Math.floor(POOL_SWEEP_UNIT_MS / Math.max(1, UNIT_CHAINS.filter((c) => POOL_SWEEP_ON[c] && POOL_SWEEP_ON[c](env)).length))",
       "replace": "POOL_SWEEP_UNIT_MS",
-      "expect": "FAIL every step of every chain fits in the TimeoutStartSec of the unit"
+      "_why": "Since the unit gives every step its own budget (09.12) the sum fits even with the whole share per chain, so the equal-part check is the one that sees it.",
+      "expect": "FAIL each chain where the sweep is on gets an equal part of the share"
     },
     {
       "name": "a queued copy over the ceiling leaves the queue quietly",

@@ -448,7 +448,10 @@ console.log('the agent\'s key')
   check('...and gives it up at the end', !fs.existsSync(lockFile))
   const a1 = lockAgent(path.join(dir, 'state'), '0x' + agent.address.slice(2).toUpperCase())
   check('one run at a time per agent address, whatever the grant', typeof a1 === 'function' && lockAgent(path.join(dir, 'state'), agent.address) === null)
-  check('...its lock named by the address in lower case, however it was written', fs.readdirSync(path.join(dir, 'state')).includes(agent.address.toLowerCase() + '.lock'), fs.readdirSync(path.join(dir, 'state')).join())
+  // Every name in lower case, not only one: on a case-sensitive disk (Linux) a lock left under the address as written
+  // sits beside the lower-case one the second run made, and "includes" alone held with the lower-casing gone (09.12).
+  const lockNames = fs.readdirSync(path.join(dir, 'state'))
+  check('...its lock named by the address in lower case, however it was written', lockNames.includes(agent.address.toLowerCase() + '.lock') && lockNames.every((n) => n === n.toLowerCase()), lockNames.join())
   a1()
   // A left-over lock is broken by one run only.
   const stale = path.join(dir, 'stale.lock')

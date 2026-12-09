@@ -8,13 +8,13 @@
   "mutations": [
     {
       "name": "the timeout outlives the hour",
-      "find": "TimeoutStartSec=40min",
+      "find": "TimeoutStartSec=55min",
       "replace": "TimeoutStartSec=90min",
       "expect": "FAIL a run is ended before the next hour starts another"
     },
     {
       "name": "no timeout at all",
-      "find": "TimeoutStartSec=40min\n",
+      "find": "TimeoutStartSec=55min\n",
       "replace": "",
       "expect": "FAIL a run is ended before the next hour starts another"
     },

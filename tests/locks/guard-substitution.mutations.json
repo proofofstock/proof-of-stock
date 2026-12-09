@@ -10,7 +10,8 @@
       "name": "the answer's symbol is not held to the issuer's",
       "find": "        if (ticker(c.issuer_symbol) !== ticker(b.symbol)) return",
       "replace": "        if (false) return",
-      "expect": "FAIL A-G1: Coinbase's own list names this address TSLAc, so an answer calling it CRCLc does not make a buy"
+      "_why": "With a stock claimed, the claimed-symbol check after this one refuses the same answer as wrong_stock, so only an answer that claims no stock shows this line is gone.",
+      "expect": "FAIL A-G1: with no stock claimed, an answer naming a listed address otherwise than the issuer does is unknown, not a buy"
     },
     {
       "name": "an issuer-listed contract is called a look-alike",

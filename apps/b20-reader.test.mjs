@@ -14,7 +14,7 @@ import path from 'node:path'
 import { createB20Reader, rpcPairOf, rpcSetOf, thirdRpcOf, thirdRefused, THIRD_RPC, walletPolicy, rolesAt, VENUE_ROUTERS, decodeAggregate3Strict, eventId, LOCKOUT_CYCLES, CYCLE_DEADLINE_MS, createRateLimits, createPacer, isRateLimited, CYCLE_PACE_MS, CYCLE_PACE_BURST, RATE_LIMIT_COOL_MS } from './b20-reader.mjs'
 import { createB20Chain, b20Node } from './simulate/fake-b20.mjs'
 import { transfersOf, ORDINARY_WALLET } from '../evm/core/stocks/b20.mjs'
-import { ORACLE_FEEDS, sequencerOf } from '../evm/core/stocks/chainlink.mjs'
+import { ORACLE_FEEDS, SEQUENCER_FEED, sequencerOf } from '../evm/core/stocks/chainlink.mjs'
 import { encodeAggregate3Result } from '../scripts/stocks/onchain-pools.mjs'
 import { KYBER_ROUTER } from '../packages/proofofstock-guard/examples/agent-buy.mjs'
 
@@ -59,6 +59,8 @@ function setup ({ dir = null, records = null, env: envOf = env, limits = createR
   const cycle = async (step = 150) => { node.head += step; clock += step * 2000; monoT += step * 2000; await reader.refresh(recs, { poolsOf: () => [POOL] }) }
   return { chain, node, reader, logs, records: recs, cycle, events: () => reader.events(0, 10_000).events }
 }
+// The oracles' multicall names the sequencer feed in its calldata; no token read does.
+const isOracleCall = (b) => JSON.stringify(b.params || []).toLowerCase().includes(SEQUENCER_FEED.proxy.slice(2))
 const block = (r, t, listPaused = []) => transfersOf(r.get(t), { now: clock, listPaused, mono: monoT })
 
 console.log('the RPC pair, and the strict decoder')
@@ -164,17 +166,26 @@ console.log('a failed cycle keeps what is current, and is journaled by code only
   await q.cycle()
   const qline = q.logs.find((m) => m.startsWith('[b20] read failed'))
   check('a 429 on a batch read: asked again after a pause, then journaled with our RPC host and the status', asked >= 2 && Boolean(qline) && qline.includes(new URL(B).host + ':429') && !/0x[0-9a-f]{40}/i.test(qline), qline)
-  // A chunk that fails once is asked again on the same RPC.
+  // A chunk that fails once is asked again on the same RPC. The oracles' batch runs beside the tokens' and its failure
+  // costs the tokens nothing, so the call that fails must be a token read: a failed oracle batch would leave the cycle
+  // good with no retry at all, and the check would hold with the retry gone.
   const r = setup()
-  let failures = 0
-  r.node.downMethods.set(A, (b) => b.method === 'eth_call' && failures++ === 0)
+  let tokenCalls = 0
+  r.node.downMethods.set(A, (b) => b.method === 'eth_call' && !isOracleCall(b) && tokenCalls++ === 0)
   await r.cycle()
-  check('a chunk that fails once is tried again on the same RPC, and the cycle succeeds', failures > 1 && block(r.reader, T1).state === 'open' && r.reader.counters.last_error === null)
+  check('a chunk that fails once is tried again on the same RPC, and the cycle succeeds', tokenCalls > 1 && block(r.reader, T1).state === 'open' && r.reader.counters.last_error === null)
   // A cycle past its deadline is a failed cycle, never a list of stale readings.
   const d = setup()
   let bCalls = 0
-  // The last of B's three batches runs past the deadline: no chunk is left to start, the cycle itself must say so.
-  d.node.downMethods.set(B, (b) => { if (b.method === 'eth_call' && ++bCalls === 3) clock += CYCLE_DEADLINE_MS + 1000; return false })
+  // The last of B's token batches runs past the deadline: no chunk is left to start, the cycle itself must say so. Its
+  // number is counted on a good cycle first, and the oracles' batch is not one of them: counted, it would move the
+  // jump onto an earlier batch, and a later chunk's own deadline check would answer for the cycle's.
+  const c = setup()
+  let lastTokenCall = 0
+  c.node.downMethods.set(B, (b) => { if (b.method === 'eth_call' && !isOracleCall(b)) lastTokenCall++; return false })
+  await c.cycle()
+  check('a good cycle reads the tokens on B in more than one batch', lastTokenCall > 1 && c.reader.counters.last_error === null, lastTokenCall)
+  d.node.downMethods.set(B, (b) => { if (b.method === 'eth_call' && !isOracleCall(b) && ++bCalls === lastTokenCall) clock += CYCLE_DEADLINE_MS + 1000; return false })
   await d.cycle()
   check('a cycle past its deadline: failed (deadline), no reading published from it', d.reader.counters.last_error === 'deadline' && block(d.reader, T1).state === 'unknown', d.reader.counters.last_error)
 }
