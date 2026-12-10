@@ -3,7 +3,7 @@
 //
 // Run: node evm/core/stocks/issuers.test.mjs
 import { readOndo, ondoCsvUrlOf, ondoRecordsOf, parseCsv, mintedOf, ONDO_ADDRESSES_URL } from './registries.mjs'
-import { assetClassOf, freshCoLists, coListingOf, withCoListing, CO_ISSUERS, CO_LIST_FRESH_S, ISSUERS } from './issuers.mjs'
+import { assetClassOf, freshCoLists, coListingOf, withCoListing, coListIsFresh, coListCheck, CO_ISSUERS, CO_LIST_FRESH_S, ISSUERS } from './issuers.mjs'
 import { verifyToken, ISSUER_LABEL } from './verify.mjs'
 import { buildPassport } from './passport.mjs'
 
@@ -97,6 +97,15 @@ console.log('a co-issuer list widens the answer')
   check('a list read a minute ago is fresh', fresh.length === 1 && stale.length === 0)
   check('a list older than CO_LIST_FRESH_S is not, and is named', freshCoLists([{ ...lists[0], at: NOW - (CO_LIST_FRESH_S + 1) * 1000 }], NOW).stale[0] === 'ondo')
   check('a list never read is not', freshCoLists([{ issuer: 'ondo', records: null, at: null }], NOW).stale[0] === 'ondo')
+  // Dinari's rule (10.12): a full read within 24 h, a good length check within the hour, no changed length since.
+  const H = 3600e3, dl = (o) => ({ issuer: 'dinari', records: [{ address: a(0x61) }], at: NOW - 20 * H, checked_at: NOW - 10 * 60e3, ...o })
+  check('Dinari: read 20 h ago, length-checked 10 min ago: fresh', coListIsFresh(dl(), NOW))
+  check('...its last good check over an hour old: not fresh', !coListIsFresh(dl({ checked_at: NOW - H - 1000 }), NOW))
+  check('...its full read over 24 h old: not fresh, whatever the checks say', !coListIsFresh(dl({ at: NOW - 24 * H - 1000, checked_at: NOW - 60e3 }), NOW))
+  check('...a changed length seen since the read: not fresh', !coListIsFresh(dl({ changed: true }), NOW))
+  check('...no confirmed list: never fresh, however recent a check', !coListIsFresh(dl({ records: null, at: null, checked_at: NOW }), NOW) && !coListIsFresh(dl({ records: null }), NOW))
+  check('...a full read counts as a check', coListIsFresh(dl({ at: NOW - 30 * 60e3, checked_at: undefined }), NOW))
+  check('Ondo has no check: read within the hour is fresh, as before', coListCheck('ondo') === null && coListIsFresh({ issuer: 'ondo', records: [], at: NOW - 59 * 60e3 }, NOW) && !coListIsFresh({ issuer: 'ondo', records: [], at: NOW - 61 * 60e3 }, NOW))
   check('an exact address matches, a symbol never does', coListingOf(a(0x11).toUpperCase().replace('0X', '0x'), fresh)?.issuer === 'ondo' && coListingOf(a(0x99), fresh) === null)
 
   const v = (address, impostor = null) => verifyToken({ chain: 'robinhood', issuer: 'robinhood', address, records: primary, registryAt: NOW - 60e3, now: NOW, impostor }).body

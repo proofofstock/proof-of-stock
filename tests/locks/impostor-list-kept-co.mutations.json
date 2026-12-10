@@ -1,0 +1,22 @@
+{
+  "_finding": "Owner, 10.12: the hourly look-alike run read every co-issuer list live, a second reader of Dinari's factory, and alarmed when the public nodes rate-limited it. It now takes the copy the site keeps, fresh only, by each issuer's own window; /status judges each list by its own cadence.",
+  "target": "scripts/stocks/impostor-list.mjs",
+  "runner": [
+    "node",
+    "apps/claim-gate.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a stale kept copy is taken",
+      "find": "    const kept = readKeptCoList(keptDir, chain, issuer, { chainId, now: now() })",
+      "replace": "    const kept = readKeptCoList(keptDir, chain, issuer, { chainId, now: now(), freshS: 1e12 })",
+      "expect": "FAIL D a kept copy past its issuer's fresh window is a failed read, naming nothing"
+    },
+    {
+      "name": "a missing kept copy is not reported as failed",
+      "find": "    if (!kept.records) { failed.push(`${issuer}: no fresh copy kept by the site (${kept.why})`); continue }",
+      "replace": "    if (!kept.records) continue",
+      "expect": "FAIL D no kept copy is a failed read"
+    }
+  ]
+}

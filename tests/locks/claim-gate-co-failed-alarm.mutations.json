@@ -8,15 +8,15 @@
   "mutations": [
     {
       "name": "a failed co-issuer read is only a warning again",
-      "find": "ALARM co-issuer list not read: no case opens",
-      "replace": "WARN co-issuer list not read: no case opens",
-      "expect": "FAIL D the collector raises an ALARM and fails the unit when a co-issuer list is not read"
+      "find": "ALARM co-issuer list not fresh: no case opens",
+      "replace": "WARN co-issuer list not fresh: no case opens",
+      "expect": "FAIL D the collector raises an ALARM and fails the unit when a co-issuer list is not fresh"
     },
     {
       "name": "a failed co-issuer read does not fail the unit",
       "find": "+ coFailed.join('; ')); process.exitCode = 1 }",
       "replace": "+ coFailed.join('; ')) }",
-      "expect": "FAIL D the collector raises an ALARM and fails the unit when a co-issuer list is not read"
+      "expect": "FAIL D the collector raises an ALARM and fails the unit when a co-issuer list is not fresh"
     }
   ]
 }

@@ -174,15 +174,25 @@ another operator must give, at that same block, the same lengths, `isTokenDShare
 set, with its own finalized block
 no more than twenty minutes past that one (a reader that lags is not confirmed, and the next node reads), or there
 is no list (the block is in `list_proof.reproduce_unavailable`). A symbol or name is shown only where both nodes read it
-the same, else it is null. A node's operator is its registrable domain. It is read
-every 15 minutes and used for an hour after a good read, exactly as Ondo's list: an address on it is `listed: true`
+the same, else it is null. A node's operator is its registrable domain. The nodes are free public ones, tried in
+turn (publicnode, Pocket Network, 1RPC, Blast, then base.org); the server's own keyed node is tried only after all of
+them, and never confirms. Every 15 minutes a change check reads only
+the lengths of the factory's two arrays (dShares and wrapped dShares) at one finalized block, through one node; a node
+whose finalized block is behind the last read or check, or more than 45 minutes old (a stuck node), is passed over for
+the next. Lengths equal to the list's renew it; a length that differs makes the list not fresh and starts a full read at once. A full read
+(read and confirmed by two operators, as above) runs only then, when there is no list, or once the last full read is 23
+hours old (an hour before it stops being fresh); a failed read or check is tried again after 15 minutes. The list counts as fresh while its last full read is
+at most 24 hours old, its last good change check at most an hour old, and no change has been seen since the full read:
+a change check renews a confirmed list, it never makes one. Otherwise it is
+treated exactly as Ondo's list: an address on it is `listed: true`
 with `issuer: "dinari"` and its own `list_proof` (issuer `dinari`, `source` the factory on an explorer); Coinbase's
 answer for its own tokens is unchanged; a look-alike flag raised on a dShare (Dinari's NVDA has Coinbase's symbol)
 is dropped; and while Dinari's list is not fresh `registries_checked` is `["coinbase:base"]`,
 `co_registries_unavailable` is `["dinari:base"]`, and no answer on Base claims an impostor (`check_before_buy` answers `unknown`, `registry_unavailable`, for a token on
 no list that was read; the passport names the list in `co_registries_unavailable` with `resembles` and `impostor_listing`
 null, and MCP `stock_passport` leads "CANNOT TELL"). That includes the first minutes after a restart, before the
-first read. A dShare created after the last good read is not on it until the next one. Dinari also issues on
+first read. A dShare created after the last good read is noticed within about 15 minutes of its block being finalized, by the change check, and the
+list is then read in full; until that read succeeds, Dinari's list is not used (cannot tell). Dinari also issues on
 chains this server does not serve; only Base is read.
 
 ---
@@ -1130,7 +1140,7 @@ curl -s 'https://proofofstock.com/api/status'
 }
 ```
 
-Each chain also carries `co_lists`: the other issuers' lists read on it (Dinari on Base, Ondo on Robinhood Chain), each with `issuer`, `registry_age_s` (null until its first good read), `fresh` and `last_read_failed`, and, for [/status](https://proofofstock.com/status): `count` (its tokens, null before its first good read), `read_at` (when the list in use was read), `confirmed_by` (the operator whose node confirmed it, by name: Dinari's list is confirmed by a public node of another operator than the one that read it; null for Ondo, whose CSV is its own file), `last_error` (while the latest read failed, a kind of failure in public words: never the raw message, which may quote a node's URL) and `last_error_at`. While one is not `fresh`, `/verify` and the passport say "cannot tell" for an address it could name (`co_registries_unavailable`), and the chain gets no look-alike list; stp-health alerts on it.
+Each chain also carries `co_lists`: the other issuers' lists read on it (Dinari on Base, Ondo on Robinhood Chain), each with `issuer`, `registry_age_s` (null until its first good read), `fresh` and `last_read_failed`, and, for [/status](https://proofofstock.com/status): `count` (its tokens, null before its first good read), `read_at` (when the list in use was read), `confirmed_by` (the operator whose node confirmed it, by name: Dinari's list is confirmed by a public node of another operator than the one that read it; null for Ondo, whose CSV is its own file), `last_error` (while the latest read failed, a kind of failure in public words: never the raw message, which may quote a node's URL) and `last_error_at`. For Dinari's list, `last_read_failed` and `last_error` cover the change check too, and four more fields say what renews it: `length_checked_at` and `length_checked_block` (when, and at which finalized block, the factory's lengths were last found equal to the list's; a full read counts as one), `length_checked_age_s`, and `length_changed` (true while a changed length waits for its full read). They are null for Ondo's list, read in full every time. While one is not `fresh`, `/verify` and the passport say "cannot tell" for an address it could name (`co_registries_unavailable`), and the chain gets no look-alike list; stp-health alerts on it.
 
 Each chain also carries `lookalike_feed`: its look-alike list as it is published now (`/api/impostors`, and its share of `/denylist.json`, which is given only while every chain's is published): `{ published, items, generated_at, age_s, reason }`, with `reason` saying why it is not published (an issuer list it is checked against is not fresh) and no count then. `factory_check` gains `operators`: the operators behind its sources, by name, as the factory mirror last recorded them (null before it recorded any). An operator is a registrable domain (`drpc.org`, `publicnode.com`): never a URL, a key or an IP address.
 

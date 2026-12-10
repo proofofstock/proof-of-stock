@@ -23,7 +23,7 @@ import { MULTICALL3, SEL, decodeAggregate3Calldata, encodeAggregate3Result } fro
 import { sqrtX96For } from './test-fake-chain.mjs'
 import { V4_POOL_MANAGERS } from '../../apps/simulate/quote-kyberswap.mjs'
 import { CHAINS } from './stock-peg.mjs'
-import { CO_ISSUERS } from '../../evm/core/stocks/issuers.mjs'
+import { CO_ISSUERS, coListFreshS } from '../../evm/core/stocks/issuers.mjs'
 import { createCoLists, CO_READERS } from '../../apps/stocks-co-issuers.mjs'
 
 let passed = 0, failed = 0
@@ -254,7 +254,11 @@ console.log("the co-issuer lists the site keeps (10.12: Dinari's on Base had no 
   check("every co-issuer of every chain is taken from the list the site keeps, none read live", results.length >= 2 && results.every((r) => r[1]), JSON.stringify(results))
   check('...each one the site reads and keeps (CO_READERS), or one read live here (CO_LIST_READERS)', Object.keys(CO_ISSUERS).every((c) => CO_ISSUERS[c].every((i) => typeof CO_READERS[i] === 'function' || typeof CO_LIST_READERS[i] === 'function')))
   const why = async (o) => { try { await readListed('base', { primary: primaryOf('base'), fetchImpl: noWeb, ...o }); return '' } catch (e) { return e.message } }
-  const stale = await why({ keptDir: dir, now: at(2 * 3600e3) })
+  // Dinari's own rule (10.12): a full read within 24 hours and a length check within the hour; the site renews the kept
+  // copy's check every 15 min. Here no check ran after the read, so two hours on it is not taken.
+  const unchecked = await why({ keptDir: dir, now: at(2 * 3600e3) })
+  check("a kept Dinari list whose last length check is over an hour old is not taken, though its full read is", /no fresh kept dinari list \(its last change check is older than a fresh list may be\)/.test(unchecked), unchecked)
+  const stale = await why({ keptDir: dir, now: at((coListFreshS('dinari') + 60) * 1000) })
   check("a kept list no longer fresh is not taken: with no live reader (Dinari's), the run refuses, as the site gives no list then", /no fresh kept dinari list \(older than a fresh list may be\)/.test(stale), stale)
   const none = await why({ keptDir: null })
   check('...and so it does with no kept directory at all', /no fresh kept dinari list/.test(none), none)

@@ -14,8 +14,10 @@ import Ajv from 'ajv'
 import addFormats from 'ajv-formats'
 import { keccak_256 } from '@noble/hashes/sha3.js'
 import { createStocksWeb } from './stocks-web.mjs'
-import { COINBASE_URL, ROBINHOOD_ASSETS_URL, readDinari, readCoinbase, operatorOf, cappedJson, DINARI_FACTORY, DINARI_STORAGE_SLOT, DINARI_RPCS, DINARI_MAX, addressWord, abiString, tickerShape, scrubUrls } from '../evm/core/stocks/registries.mjs'
-import { CO_LIST_EVERY_MS, CO_LIST_FRESH_S } from '../evm/core/stocks/issuers.mjs'
+import { COINBASE_URL, ROBINHOOD_ASSETS_URL, readDinari, readDinariLengths, readCoinbase, operatorOf, cappedJson, DINARI_FACTORY, DINARI_STORAGE_SLOT, DINARI_RPCS, DINARI_MAX, addressWord, abiString, tickerShape, scrubUrls } from '../evm/core/stocks/registries.mjs'
+import { coListEveryMs, coListFreshS, coListCheck } from '../evm/core/stocks/issuers.mjs'
+// Dinari's own cadence (10.12): a full read every 24 hours (fresh for as long), a length check every 15 min.
+const CO_LIST_EVERY_MS = coListEveryMs('dinari'), CO_LIST_FRESH_S = coListFreshS('dinari'), CHECK_MS = coListCheck('dinari').every_ms
 import { CO_READERS } from './stocks-co-issuers.mjs'
 import { ISSUER_LABEL as PAGE_ISSUER_LABEL } from './stocks-token-page.mjs'
 import { ISSUER_LABEL as VERIFY_ISSUER_LABEL } from '../evm/core/stocks/verify.mjs'
@@ -46,7 +48,8 @@ function fakeNode (world) {
     calls.push({ method, params })
     if (world.down) return { id, error: { code: -32000, message: 'down' } }
     if (method === 'eth_chainId') return { id, result: world.chainId || '0x2105' }
-    if (method === 'eth_getBlockByNumber') return { id, result: params[0] === 'finalized' ? { number: world.finalized || '0x100' } : null }
+    // A finalized block's time: twenty minutes before the world's clock (Base's finalized block trails the head), or as set.
+    if (method === 'eth_getBlockByNumber') return { id, result: params[0] === 'finalized' ? { number: world.finalized || '0x100', ...(world.noTime ? {} : { timestamp: world.finalizedTime || '0x' + Math.floor(((world.clock ? world.clock() : Date.now()) - 20 * 60e3) / 1000).toString(16) }) } : null }
     if (method === 'eth_getStorageAt') {
       const [to, slot] = params
       if (to !== FACTORY) return { id, result: '0x' + W(0n) }
@@ -137,12 +140,17 @@ console.log('the reader: Dinari\'s factory on Base, at one finalized block')
   const r2 = await readDinari(fakeNode({ tokens: noSym }).fetchImpl, { chainId: 8453, paceMs: 0 })
   check('a token whose symbol does not read keeps its place on the list, with a null symbol', r2.length === 6 && r2[1].symbol === null && r2[1].name === 'Tesla, Inc. - Dinari')
 
-  // The host's node first; when it fails, the public ones in turn.
+  // The free nodes first, in turn; the host's keyed node last, a reserve (owner, 10.12).
+  check('the free nodes, in order: publicnode, Pocket, 1RPC, Blast, base.org; each its own operator; no Tenderly', DINARI_RPCS[8453].map((n) => new URL(n.url).host).join() === 'base-rpc.publicnode.com,base.api.pocket.network,1rpc.io,base-mainnet.public.blastapi.io,mainnet.base.org' && new Set(DINARI_RPCS[8453].map((n) => operatorOf(new URL(n.url).hostname))).size === 5 && !DINARI_RPCS[8453].some((n) => /tenderly/.test(n.url)) && DINARI_RPCS[8453].every((n) => n.paceMs >= 250))
   const seen = []
   const good = fakeNode({ tokens: dinariTokens() })
-  const routed = async (url, init) => { seen.push(new URL(url).host); return url.startsWith('https://host-node.test') ? { ok: false, status: 502, json: async () => ({}) } : good.fetchImpl(url, init) }
+  const routed = async (url, init) => { seen.push(new URL(url).host); return good.fetchImpl(url, init) }
   const r3 = await readDinari(routed, { chainId: 8453, paceMs: 0, rpcUrls: ['https://host-node.test/key-in-path'] })
-  check('the host\'s own node is asked first, then a public one when it fails', r3.length === 6 && seen[0] === 'host-node.test' && seen.includes('base-rpc.publicnode.com'))
+  check("a free node reads and a free node of another operator confirms: the host's node is never asked while they answer", r3.length === 6 && seen[0] === 'base-rpc.publicnode.com' && seen.includes('base.api.pocket.network') && !seen.includes('host-node.test') && r3.confirmed_by === 'pocket.network', seen.join())
+  const seen2 = []
+  const freeDown = async (url, init) => { seen2.push(new URL(url).host); return url.startsWith('https://host-node.test') || url.startsWith('https://base-rpc.publicnode.com') ? good.fetchImpl(url, init) : { ok: false, status: 502, json: async () => ({}) } }
+  const r4 = await readDinari(freeDown, { chainId: 8453, paceMs: 0, rpcUrls: ['https://host-node.test/key-in-path'] })
+  check("...the host's node is asked last, after every free one", Array.isArray(r4) && seen2.indexOf('host-node.test') > seen2.lastIndexOf('mainnet.base.org') && seen2[0] === 'base-rpc.publicnode.com', seen2.join())
   {
     let msg = null
     try { await readDinari(async () => ({ ok: false, status: 502 }), { chainId: 8453, paceMs: 0, rpcUrls: ['https://host-node.test/secret-key'] }) } catch (e) { msg = e.message }
@@ -287,10 +295,16 @@ console.log('the reader: Dinari\'s factory on Base, at one finalized block')
     check('...a response with only json() is measured too, never taken uncapped', m5 !== null && /body larger than expected/.test(m5), String(m5))
   }
   {
+    // Every free node but publicnode down: publicnode's own read finds no confirmer, the host's node reads last, and
+    // publicnode confirms it.
     const r = byHost({ 'host-node.test': { tokens: dinariTokens() }, 'base-rpc.publicnode.com': { tokens: dinariTokens() } })
     const recs = await readDinari(r.fetchImpl, { chainId: 8453, paceMs: 0, rpcUrls: ['https://host-node.test/k'] })
     const pn = r.nodes['base-rpc.publicnode.com'].calls
-    check('the host\'s own node reads and publicnode confirms: isTokenDShare, the wrapped slots and every label, never asset()', recs.length === 6 && pn.some((c) => c.method === 'eth_call' && c.params[0].to === FACTORY) && pn.some((c) => c.method === 'eth_getStorageAt' && BigInt(c.params[1]) === WRAPPED_SLOT) && pn.some((c) => c.method === 'eth_call' && c.params[0].to === a(0x92)) && !pn.some((c) => c.method === 'eth_call' && c.params[0].data === '0x' + sel('asset()')))
+    // publicnode's calls: its own read (a sample of three isTokenDShare, asset() of the three wrapped), then its
+    // confirmation of the host's read (isTokenDShare of all three, the wrapped slots and every label, never asset()).
+    const isD = pn.filter((c) => c.method === 'eth_call' && c.params[0].to === FACTORY).length
+    const assetCalls = pn.filter((c) => c.method === 'eth_call' && c.params[0].data === '0x' + sel('asset()')).length
+    check('publicnode reads, no free node of another operator answers, the host\'s node reads last and publicnode confirms: isTokenDShare, the wrapped slots and every label, never asset()', recs.length === 6 && recs.confirmed_by === 'publicnode.com' && r.nodes['host-node.test'].calls.length > 0 && isD === 6 && assetCalls === 3 && pn.some((c) => c.method === 'eth_getStorageAt' && BigInt(c.params[1]) === WRAPPED_SLOT) && pn.some((c) => c.method === 'eth_call' && c.params[0].to === a(0x92)), JSON.stringify({ isD, assetCalls, by: recs.confirmed_by }))
   }
   {
     // The second node reads another wrapped set at the same block: no list.
@@ -329,6 +343,33 @@ console.log('the reader: Dinari\'s factory on Base, at one finalized block')
 }
 
 // ── the site ────────────────────────────────────────────────────────────────────────────────────────────────────────
+console.log("the change check (10.12): the factory's two lengths at one finalized block, nothing else")
+{
+  const hosts = (worlds) => {
+    const nodes = Object.fromEntries(Object.entries(worlds).map(([h, w]) => [h, fakeNode(w)]))
+    return { nodes, fetchImpl: async (url, init) => { const n = nodes[new URL(url).hostname]; return n ? n.fetchImpl(url, init) : { ok: false, status: 502, json: async () => ({}) } } }
+  }
+  const r = hosts({ 'lb.drpc.org': { tokens: dinariTokens() }, 'base-rpc.publicnode.com': { tokens: dinariTokens(), finalized: '0x200' } })
+  const got = await readDinariLengths(r.fetchImpl, { chainId: 8453, rpcUrls: ['https://lb.drpc.org/base/KEY'] })
+  const asked = r.nodes['base-rpc.publicnode.com'].calls
+  check("a free node is asked first, the host's not at all: its chain, its finalized block, and the two lengths at that block", got.dShares === 3 && got.wrapped === 3 && got.block === 0x200 && asked.length === 4 && asked.filter((c) => c.method === 'eth_getStorageAt').every((c) => c.params[2] === '0x200') && r.nodes['lb.drpc.org'].calls.length === 0, JSON.stringify(got))
+  check('...the two slots are the dShares array (+5) and the wrapped array (+3), nothing else is read', asked.filter((c) => c.method === 'eth_getStorageAt').map((c) => BigInt(c.params[1])).join() === [S + 5n, S + 3n].join() && !asked.some((c) => c.method === 'eth_call'))
+  const down = hosts({ 'lb.drpc.org': { tokens: dinariTokens().slice(0, 2) }, 'base-rpc.publicnode.com': { tokens: dinariTokens(), down: true } })
+  const pub = await readDinariLengths(down.fetchImpl, { chainId: 8453, rpcUrls: ['https://lb.drpc.org/base/KEY'] })
+  check("every free node down: the host's node answers, last", pub.dShares === 2 && pub.wrapped === 2)
+  const none = await readDinariLengths(hosts({}).fetchImpl, { chainId: 8453, rpcUrls: ['https://lb.drpc.org/base/SECRETKEY'] }).catch((e) => e)
+  check("no node answers: it throws, naming nodes by label, never the host's URL or key", none instanceof Error && /no RPC gave the factory's lengths/.test(none.message) && !/SECRETKEY|drpc\.org\/base/.test(none.message), String(none && none.message))
+  const wrong = await readDinariLengths(hosts({ 'base-rpc.publicnode.com': { tokens: dinariTokens(), chainId: '0x1' }, 'mainnet.base.org': { tokens: dinariTokens(), chainId: '0x1' } }).fetchImpl, { chainId: 8453 }).catch((e) => e)
+  check('a node on another chain is not taken', wrong instanceof Error)
+  // A stuck or lagging node is passed over, and the next one asked (outside audit, 10.12).
+  const old = '0x' + Math.floor((Date.now() - 3 * 3600e3) / 1000).toString(16)
+  const lagging = hosts({ 'base-rpc.publicnode.com': { tokens: dinariTokens(), finalized: '0x1f0' }, 'base.api.pocket.network': { tokens: dinariTokens(), finalized: '0x300', finalizedTime: old }, '1rpc.io': { tokens: dinariTokens(), finalized: '0x310', noTime: true }, 'base-mainnet.public.blastapi.io': { tokens: dinariTokens(), finalized: '0x320' } })
+  const past = await readDinariLengths(lagging.fetchImpl, { chainId: 8453, minBlock: 0x200, maxLagS: 45 * 60 })
+  check('a node whose finalized block is below the floor, one whose block is hours old, and one that gives no block time are passed over: the next node answers', past.block === 0x320 && Number.isFinite(past.time) && lagging.nodes['base-rpc.publicnode.com'].calls.length === 2 && lagging.nodes['base.api.pocket.network'].calls.length === 2 && lagging.nodes['1rpc.io'].calls.length === 2, JSON.stringify(past))
+  const allStuck = await readDinariLengths(hosts({ 'base-rpc.publicnode.com': { tokens: dinariTokens(), finalized: '0x1f0' }, 'mainnet.base.org': { tokens: dinariTokens(), finalizedTime: old, finalized: '0x400' } }).fetchImpl, { chainId: 8453, minBlock: 0x200, maxLagS: 45 * 60 }).catch((e) => e)
+  check("...every node stuck or behind: no lengths at all, never a stuck node's", allStuck instanceof Error && /behind the last read or check/.test(allStuck.message) && /too old/.test(allStuck.message), String(allStuck && allStuck.message))
+}
+
 // Coinbase lists its NVDA on Base; Dinari's factory holds its own NVDA, TSLA and SPY. The look-alike collector knows one
 // issuer per chain, so it flags Dinari's NVDA (same symbol as Coinbase's) and a real copy that borrows the ticker.
 const LISTED_BASE = '0xb200000000000000000000' + 'ab'.repeat(9)
@@ -336,6 +377,7 @@ const COPY = a(0x71), NOWHERE = a(0x72)
 const world = { tokens: dinariTokens() }
 const node = fakeNode(world)
 let clock = Date.parse('2026-12-08T12:00:00Z')
+world.clock = () => clock
 const fetchImpl = async (url, init) => {
   const u = String(url), ok = (body) => ({ ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) })
   if (u.startsWith(COINBASE_URL)) return ok({ tokens: [{ contract_address: LISTED_BASE, symbol: 'NVDA', name: 'NVIDIA', isin: 'US67066G1040', multiplier: '1', nav_price: '180', nav_price_updated_at: '2026-12-08T11:00:00Z', total_supply: '5' }] })
@@ -357,9 +399,9 @@ const ajv = new Ajv({ strict: false, allErrors: true })
 addFormats(ajv)
 const validate = ajv.compile(JSON.parse(fs.readFileSync(new URL('../docs/reference/passport.schema.json', import.meta.url), 'utf8')))
 // Ondo's reader is left out: Robinhood Chain is not what this suite is about (apps/co-issuers.test.mjs is). Dinari's
-// reader is the real one, paced 0 against the fake node.
+// reader is the real one, paced 0 against the fake node, and so is its length check (10.12).
 const app = createStocksWeb({ listLocks: false, roots, fetchImpl, now: () => clock, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'at'),
-  coIssuers: { readers: { dinari: (f, o) => readDinari(f, { ...o, paceMs: 0 }) } } })
+  coIssuers: { readers: { dinari: (f, o) => readDinari(f, { ...o, paceMs: 0 }) }, checkers: { dinari: (f, o) => readDinariLengths(f, o) } } })
 const { port } = await app.start(0, '127.0.0.1')
 await app.coRefresh()
 const get = async (p) => { const r = await fetch(`http://127.0.0.1:${port}/stocks${p}`); return { status: r.status, body: r.headers.get('content-type')?.includes('json') ? await r.json() : await r.text() } }
@@ -452,11 +494,20 @@ console.log('threat 3: a Dinari list that cannot be read says it cannot tell')
 
 console.log('a shrinking list is refused')
 {
+  const calls0 = node.calls.length
+  clock += CHECK_MS
+  await app.refreshAll(); await app.coRefresh()
+  const asked = node.calls.slice(calls0).map((c) => c.method)
+  check('15 minutes on, unchanged: one length check, no full read', asked.length > 0 && asked.length <= 4 && !asked.includes('eth_call') && (await get(`/verify?chain=base&address=${SPY_D}`)).body.issuer === 'dinari', JSON.stringify(asked))
   world.tokens = dinariTokens().slice(0, 1)
-  clock += CO_LIST_EVERY_MS
+  clock += CHECK_MS
   await app.refreshAll(); await app.coRefresh()
   const kept = (await get(`/verify?chain=base&address=${SPY_D}`)).body
-  check('three, then one: refused, the three stay listed and the proof says the last read failed', kept.issuer === 'dinari' && kept.list_proof.stale === true && kept.list_proof.addresses === 6)
+  // 10.12: the length check sees the change and reads in full at once; the read is refused (more than half gone), and
+  // with a changed length the old list is not used either: cannot tell, until a full read succeeds.
+  check('three, then one: the check sees it, the full read is refused, and the old list is not used either (cannot tell)', kept.listed === false && (kept.co_registries_unavailable || []).join() === 'dinari:base' && kept.impostor === null, JSON.stringify(kept).slice(0, 300))
+  const dl = ((await get('/api/status')).body.base?.co_lists || []).find((x) => x.issuer === 'dinari')
+  check('...and /api/status says the length changed and the read failed', dl && dl.fresh === false && dl.length_changed === true && dl.last_read_failed === true, JSON.stringify(dl))
 }
 // A share's page (/token/<TICKER>) names every issuer the verdict knows by its own name, Dinari's tokens included.
 for (const k of Object.keys(VERIFY_ISSUER_LABEL)) check('the token page names issuer ' + k + ' as ' + VERIFY_ISSUER_LABEL[k], PAGE_ISSUER_LABEL[k] === VERIFY_ISSUER_LABEL[k], PAGE_ISSUER_LABEL[k])

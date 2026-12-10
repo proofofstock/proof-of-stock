@@ -210,7 +210,9 @@ list. Its `list_proof` has `issuer: "ondo"`,
 <a id="field-issuer-dinari"></a>
 **Dinari on Base.** Dinari publishes no keyless list of its dShares, so its own record is read on chain: the set its
 `DShareFactory` holds (the factory Dinari's release file names), dShares and wrapped dShares (`AAPL.dw`), from the factory's storage at one finalized block,
-every 15 minutes, used for an hour after a good read. An address in it gets a passport with `issuer.name: "dinari"`,
+and confirmed by a node of another operator. A change check every 15 minutes reads the factory's two lengths; equal
+lengths keep the list in use, a changed one takes it out of use and has it read in full at once, and a full read is also
+made every 23 hours. It is used while its full read is at most 24 hours old and its last good check at most an hour. An address in it gets a passport with `issuer.name: "dinari"`,
 `reference: null` (Dinari's prices are behind an API key), no readings, `multiplier: null`, `issuer_factory: null`
 (that field is about Coinbase's factory) and `sources.registry` the factory on an explorer. Its `list_proof` has
 `issuer: "dinari"`, `reproduce: null` (no one-line recipe reads a contract's storage; the factory's

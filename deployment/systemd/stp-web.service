@@ -50,7 +50,14 @@ Environment=STP_B20_DIR=/var/lib/stp-b20
 # subscription's cursor and secret.
 Environment=STP_SIGNALS_DIR=/var/lib/stp-signals
 # The last good co-issuer list of each chain and issuer (apps/stocks-co-issuers.mjs): loaded at start while still fresh,
-# so a restart does not leave Dinari's list unread (and /denylist.json 503) for its first two-minute read.
+# so a restart does not leave Dinari's list unread (and /denylist.json 503) for its first two-minute read, and is read
+# again only when its own cadence comes round (a restart is not a read): Ondo's in full every 15 min; Dinari's checked
+# every 15 min by the two lengths of its factory's arrays, and read in full only when they change or every 23 h.
+# stp-impostors takes these files too (read only), so the site is the one reader of Dinari's factory.
+# Dinari's factory is read through the free public nodes first (evm/core/stocks/registries.mjs DINARI_RPCS), each
+# read confirmed by a free node of another operator; STP_DINARI_RPC_BASE, the host's paid Base node, set by root in
+# /etc/pos/rpc.env (never in this file, never printed), is the last reserve, and never confirms. The change check takes
+# a few calls, the full read many.
 Environment=STP_CO_ISSUERS_DIR=/var/lib/stp-co-issuers
 # The partner keys (their SHA-256 only) in a directory of their own that this unit reads and cannot write: it is not in
 # ReadWritePaths, and ProtectSystem=strict makes the rest read-only, so a process taken over cannot mint itself a key.
@@ -74,7 +81,8 @@ StateDirectoryMode=0700
 #     past that, "busy" before any node call. A dry run is never cached (per wallet and per block); its quotes are. It
 #     stays on the host's node, not a keyless one, because a dry run tells the node the buyer's wallet.
 #   - per request, paid: a pass's settlement (x402) and the payers of /stats (behind its gate), on STP_RPC_BASE.
-#   - on timers: the B20 cycle, the co-issuer lists, pass sales for stp-health. Not driven by a caller.
+#   - on timers: the B20 cycle, Dinari's list only when every free node fails (a reserve), pass sales for stp-health.
+#     Not driven by a caller.
 #   Verify, passports, token pages, the JSON API and MCP's other tools answer from memory and ask no node.
 # The site asks no log range of its own and reads no Robinhood mirror: those two are the collectors', unset here.
 UnsetEnvironment=STP_LOGS_RANGE_BASE STP_LOGS_RANGE_ROBINHOOD STP_LOGS_RPC_ROBINHOOD
@@ -133,7 +141,9 @@ RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
 # 127.0.0.1:3005, and the system's stub resolver answers on 127.0.0.53.
 # Everything the site itself connects to is a public name, so none of it is in these ranges:
 #   the issuers' lists     api.robinhood.com, api.coinbase.com, docs.ondo.finance, and Dinari's factory on Base read
-#                          through base-rpc.publicnode.com and mainnet.base.org, or the RPCs STP_DINARI_RPC_BASE names
+#                          through base-rpc.publicnode.com, base.api.pocket.network, 1rpc.io, base-mainnet.public.
+#                          blastapi.io and mainnet.base.org, one reading and another operator confirming, and last the
+#                          RPCs STP_DINARI_RPC_BASE names (the paid node, a reserve that never confirms)
 #   chain reads            mainnet.base.org, rpc.mainnet.chain.robinhood.com, base-rpc.publicnode.com (the B20
 #                          reader's third), or the RPCs STP_RPC_BASE / STP_RPC_ROBINHOOD and STP_RPC_<CHAIN>_FALLBACK
 #                          name in /etc/pos/web.env (simulate_buy has no built-in second node since 09.12)

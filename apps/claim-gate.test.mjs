@@ -23,6 +23,8 @@ import { caseEvents, replayCases, coClosedOf, recordCases, pendingCaseAddresses 
 import { archiveAt } from './stocks-archive.mjs'
 import { caseSignals } from '../evm/core/stocks/signals.mjs'
 import { readCoListed } from '../scripts/stocks/impostor-list.mjs'
+import { createCoLists } from './stocks-co-issuers.mjs'
+import { coListFreshS } from '../evm/core/stocks/issuers.mjs'
 import { validateV2 } from '../schemas/v2/validate.mjs'
 
 let passed = 0, failed = 0
@@ -205,12 +207,23 @@ console.log('\nD. the collector closes a co-issuer\'s case, and the signal feed 
   check('D a co-issuer\'s token opens no case', none.length === 1 && none[0].address === J && none[0].event === 'opened', JSON.stringify(none.map((e) => [e.address, e.event])))
   const unread = caseEvents(open, list, { registry: new Set([R]), at: T0, chainId: 4663, firstArchive: false, coListed: null })
   check('D a co-issuer list not read this run closes nothing and opens nothing on its own', unread.length === 0, JSON.stringify(unread))
-  const read = await readCoListed({ chain: 'robinhood', chainId: 4663, readers: { ondo: async () => coList() } })
-  check('D readCoListed maps the co-issuer\'s addresses to it', read.coListed.get(X) === 'ondo' && read.failed.length === 0, JSON.stringify([...read.coListed]))
-  const bad = await readCoListed({ chain: 'robinhood', chainId: 4663, readers: { ondo: async () => [] } })
-  check('D an empty co-issuer list is a failed read, naming nothing', bad.coListed.size === 0 && bad.failed.length === 1, JSON.stringify(bad))
-  const missing = await readCoListed({ chain: 'robinhood', chainId: 4663, readers: {} })
-  check('D a co-issuer with no reader is a failed read', missing.failed.length === 1)
+  // The collector takes the copy the site keeps (10.12), never a live read: here one written by the site's own code.
+  const keptDir = fs.mkdtempSync(path.join(os.tmpdir(), 'claim-gate-kept-'))
+  const keptFile = path.join(keptDir, 'co-list-robinhood-ondo.json')
+  await createCoLists({ chainIds: { robinhood: 4663 }, fetchImpl: null, now: () => T0, readers: { ondo: async () => coList() }, dir: keptDir }).refresh()
+  const read = await readCoListed({ chain: 'robinhood', chainId: 4663, keptDir, now: () => T0 + 10 * 60e3 })
+  check('D readCoListed maps the co-issuer\'s addresses to it, from the site\'s kept copy', read.coListed.get(X) === 'ondo' && read.failed.length === 0, JSON.stringify([...read.coListed]))
+  const old = await readCoListed({ chain: 'robinhood', chainId: 4663, keptDir, now: () => T0 + (coListFreshS('ondo') + 60) * 1000 })
+  check('D a kept copy past its issuer\'s fresh window is a failed read, naming nothing', old.coListed.size === 0 && old.failed.length === 1 && /no fresh copy/.test(old.failed[0]), JSON.stringify(old))
+  const missing = await readCoListed({ chain: 'robinhood', chainId: 4663, keptDir: path.join(keptDir, 'none'), now: () => T0 })
+  check('D no kept copy is a failed read', missing.failed.length === 1 && missing.coListed.size === 0)
+  check('D no directory named is a failed read', (await readCoListed({ chain: 'robinhood', chainId: 4663, keptDir: null, now: () => T0 })).failed.length === 1)
+  fs.writeFileSync(keptFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(keptFile, 'utf8')), records: [] }))
+  const empty = await readCoListed({ chain: 'robinhood', chainId: 4663, keptDir, now: () => T0 })
+  check('D a kept copy with no records is a failed read, naming nothing', empty.coListed.size === 0 && empty.failed.length === 1, JSON.stringify(empty))
+  const colSrc = String(readCoListed)
+  check('D readCoListed reads nothing live: it takes no reader and calls none', !/readers|fetchImpl|CO_READERS/.test(colSrc) && /readKeptCoList\(/.test(colSrc))
+  fs.rmSync(keptDir, { recursive: true, force: true })
 
   // A co-issuer list not read this run: a token its list closed opens no case again (pre-merge audit, 08.12).
   const closedRows = [
@@ -252,7 +265,7 @@ console.log('\nD. the collector closes a co-issuer\'s case, and the signal feed 
   const recE = recordCases({ root: emptyRoot, list: freshList, registry: new Set([R]), chainId: 4663, at: T0, coListed: null, coFailed: true })
   check('D a first archive is not backfilled on a run whose co-issuer read failed', recE.written === 0 && recE.opens_withheld === true && (!fs.existsSync(path.join(emptyRoot, 'stock-peg', 'history')) || !fs.readdirSync(path.join(emptyRoot, 'stock-peg', 'history')).some((n) => n.startsWith('cases-'))), JSON.stringify(recE))
   const src = fs.readFileSync(new URL('../scripts/stocks/impostor-list.mjs', import.meta.url), 'utf8')
-  check('D the collector raises an ALARM and fails the unit when a co-issuer list is not read', /if \(coFailed\.length\) \{ console\.error\('\[stock-impostors\] ALARM co-issuer list not read[^\n]*process\.exitCode = 1 \}/.test(src))
+  check('D the collector raises an ALARM and fails the unit when a co-issuer list is not fresh', /if \(coFailed\.length\) \{ console\.error\('\[stock-impostors\] ALARM co-issuer list not fresh[^\n]*process\.exitCode = 1 \}/.test(src))
 
   // A past day's open case is withheld when an issuer's own list names the address now (pre-merge audit, 08.12).
   const day = '2026-11-07'

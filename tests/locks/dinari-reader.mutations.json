@@ -38,8 +38,8 @@
     },
     {
       "name": "the host's node is named by its URL",
-      "find": "label: `the host's node #${i + 1}`",
-      "replace": "label: url",
+      "find": "label: `the host's node #${i + 1}`, op: opOf(url)",
+      "replace": "label: url, op: opOf(url)",
       "expect": "FAIL when every node fails the error names the host's node by number and a public one by host, never a URL"
     },
     {

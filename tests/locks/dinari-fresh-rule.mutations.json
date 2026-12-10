@@ -1,0 +1,34 @@
+{
+  "_finding": "Owner, 10.12: Dinari's list is fresh while its full read is at most 24 h old, its last good change check at most an hour old and no change was seen since; a change check renews a confirmed list and never makes one. Ondo's rule is unchanged.",
+  "target": "evm/core/stocks/issuers.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/issuers.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a changed length stays fresh",
+      "find": "  if (l.changed) return false\n",
+      "replace": "",
+      "expect": "FAIL ...a changed length seen since the read: not fresh"
+    },
+    {
+      "name": "the check window is not enforced",
+      "find": "  return now - checked <= chk.fresh_s * 1000\n",
+      "replace": "  return true\n",
+      "expect": "FAIL ...its last good check over an hour old: not fresh"
+    },
+    {
+      "name": "a check makes a list with no confirmed read",
+      "find": "  if (!l || !Array.isArray(l.records) || !Number.isFinite(l.at)) return false\n  if (now - l.at > (freshS ?? coListFreshS(l.issuer)) * 1000) return false\n",
+      "replace": "  if (!l) return false\n  if (Number.isFinite(l.at) && now - l.at > (freshS ?? coListFreshS(l.issuer)) * 1000) return false\n",
+      "expect": "FAIL ...no confirmed list: never fresh, however recent a check"
+    },
+    {
+      "name": "the 24-hour full read window is not enforced",
+      "find": "  if (now - l.at > (freshS ?? coListFreshS(l.issuer)) * 1000) return false\n",
+      "replace": "",
+      "expect": "FAIL ...its full read over 24 h old: not fresh, whatever the checks say"
+    }
+  ]
+}

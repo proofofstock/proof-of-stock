@@ -1,0 +1,94 @@
+{
+  "_finding": "Owner, 10.12: the public nodes rate-limited Dinari's full reads every 15 min and the hourly look-alike run alarmed. Dinari's list is now renewed by a change check every 15 min (the factory's two array lengths at one finalized block) and read in full only on a change, with no list, or every 24 h; failed reads and checks retry after 15 min, never in a loop; a restart keeps both clocks.",
+  "target": "apps/stocks-co-issuers.mjs",
+  "runner": [
+    "node",
+    "apps/co-issuers-persist.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "equal lengths are read in full anyway",
+      "find": "    if (got.dShares === s.lengths.dShares && got.wrapped === s.lengths.wrapped) {",
+      "replace": "    if (false) {",
+      "expect": "FAIL equal lengths renew it without a full read"
+    },
+    {
+      "name": "a changed length does not start a full read",
+      "find": "    save(s)\n    return full(s, k)\n  }",
+      "replace": "    save(s)\n  }",
+      "expect": "FAIL a length change triggers a full read at once, in the same refresh"
+    },
+    {
+      "name": "no full read at 23 hours",
+      "find": " || !s.lengths || t - s.at >= everyOf(issuer)",
+      "replace": " || !s.lengths",
+      "expect": "FAIL a full read once the last one is 23 hours old, whatever the checks say"
+    },
+    {
+      "name": "a failed full read is retried in a loop",
+      "find": "      if (s.triedAt != null && t - s.triedAt < Math.min(s.error ? retryMs : chk.every_ms, everyOf(issuer))) return Promise.resolve()\n",
+      "replace": "",
+      "expect": "FAIL ...the full read is not retried in a loop"
+    },
+    {
+      "name": "a failed check is retried in a loop",
+      "find": "    if (s.checkTriedAt != null && t - s.checkTriedAt < (s.checkError ? Math.min(retryMs, chk.every_ms) : chk.every_ms)) return Promise.resolve()",
+      "replace": "    if (s.checkTriedAt != null && !s.checkError && t - s.checkTriedAt < chk.every_ms) return Promise.resolve()",
+      "expect": "FAIL failed checks are tried again every 15 min, never in a loop"
+    },
+    {
+      "name": "a restart checks the kept list at once",
+      "find": "triedAt: kept.at, pending: null, loaded: true,\n      lengths: lengthsOf(kept.records), checkedAt: kept.checkedAt, checkedBlock: kept.checkedBlock, checkTriedAt: kept.checkedAt,",
+      "replace": "triedAt: kept.at, pending: null, loaded: true,\n      lengths: lengthsOf(kept.records), checkedAt: kept.checkedAt, checkedBlock: kept.checkedBlock, checkTriedAt: null,",
+      "expect": "FAIL ...and not checked again before its check interval, counted from the last check kept on disk"
+    },
+    {
+      "name": "a kept copy with a changed length is taken",
+      "find": "  if (b.length_changed === true) return { why: 'a changed length was seen since its read' }\n",
+      "replace": "",
+      "expect": "FAIL ...the kept copy says so: a collector does not take it"
+    },
+    {
+      "name": "a renewal is not kept on disk",
+      "find": "      Object.assign(s, { checkedAt: now(), checkedBlock: got.block })\n      save(s)",
+      "replace": "      Object.assign(s, { checkedAt: now(), checkedBlock: got.block })",
+      "expect": "FAIL ...and kept on disk, so a collector taking the kept copy sees the renewal"
+    },
+    {
+      "name": "a check below the last check's block is stamped",
+      "find": "      if (got.block < minBlock) throw new Error(`the node's finalized block is behind the last read or check`)\n",
+      "replace": "",
+      "expect": "FAIL a check whose block is below the last check's is refused: nothing stamped, said as a failed check"
+    },
+    {
+      "name": "a check from an hours-old block is stamped",
+      "find": "      if (Number.isFinite(chk.max_lag_s) && now() - got.time > chk.max_lag_s * 1000) throw new Error(`the node's finalized block is too old: a stuck or lagging node`)\n",
+      "replace": "",
+      "expect": "FAIL a check whose finalized block is older than the bound is refused: nothing stamped"
+    },
+    {
+      "name": "the floor is only the full read's block, not the last check's",
+      "find": "const minBlock = Math.max(...[s.records.block, s.checkedBlock].filter(Number.isInteger), -1)",
+      "replace": "const minBlock = Math.max(...[s.records.block].filter(Number.isInteger), -1)",
+      "expect": "FAIL a check whose block is below the last check's is refused: nothing stamped, said as a failed check"
+    },
+    {
+      "name": "the checker is not told the floor or the bound",
+      "find": "{ chainId: chainIds[s.chain], minBlock: minBlock >= 0 ? minBlock : null, maxLagS: chk.max_lag_s ?? null, now }",
+      "replace": "{ chainId: chainIds[s.chain] }",
+      "expect": "FAIL a check is told the floor (the read, then the last check) and the lag bound"
+    },
+    {
+      "name": "a changed length does not take the list out of use",
+      "find": "    s.changed = true\n    log(",
+      "replace": "    log(",
+      "expect": "FAIL a change whose full read fails: the list is not fresh (cannot tell), never the old list as the new"
+    },
+    {
+      "name": "a changed length is not kept on disk",
+      "find": "read in full`)\n    save(s)\n    return full(s, k)",
+      "replace": "read in full`)\n    return full(s, k)",
+      "expect": "FAIL ...the kept copy says so: a collector does not take it"
+    }
+  ]
+}

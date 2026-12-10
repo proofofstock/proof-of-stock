@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "the raw error in the public status",
-      "find": "last_error: s?.error ? publicReadError(s.error) : null,",
-      "replace": "last_error: s?.error ? s.error : null,",
+      "find": "last_error: s?.error ? publicReadError(s.error) : s?.checkError",
+      "replace": "last_error: s?.error ? s.error : s?.checkError",
       "expect": "FAIL a failed read is said with its time, in public words: never its URL, key or path"
     },
     {
@@ -17,6 +17,12 @@
       "find": "confirmed_by: operatorName(s?.records?.confirmed_by),",
       "replace": "confirmed_by: null,",
       "expect": "FAIL a confirmed read names its confirmer and its read time"
+    },
+    {
+      "name": "the raw change-check error in the public status",
+      "find": ": s?.checkError ? publicReadError(s.checkError) : null,",
+      "replace": ": s?.checkError ? s.checkError : null,",
+      "expect": "FAIL a failed change check is said in public words too: never its path or system code"
     }
   ]
 }

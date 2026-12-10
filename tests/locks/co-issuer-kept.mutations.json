@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "a good read is not kept",
-      "find": "      save(s)\n",
-      "replace": "",
+      "find": "changed: false, checkError: null, checkErrorAt: null })\n      save(s)\n",
+      "replace": "changed: false, checkError: null, checkErrorAt: null })\n",
       "expect": "FAIL a good read writes the list to the dir"
     },
     {
@@ -19,8 +19,8 @@
       "expect": "FAIL ...and leaves no temporary file behind"
     },
     {
-      "name": "a kept list older than a fresh list may be is loaded",
-      "find": "  if (now - at > freshS * 1000) return { why: 'older than a fresh list may be' }\n",
+      "name": "a kept list past its issuer's fresh rule is loaded",
+      "find": "  if (!coListIsFresh({ issuer, records: [], at, checked_at: checkedAt ?? undefined }, now, freshS)) return { why: 'its last change check is older than a fresh list may be' }\n",
       "replace": "",
       "expect": "FAIL a restart after CO_LIST_FRESH_S does not load it at all"
     },

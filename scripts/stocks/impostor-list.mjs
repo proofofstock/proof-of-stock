@@ -18,6 +18,7 @@
 //   --token-dataset is only READ: its static/token-static-* and deployers/token-deployer-* day files, and only the fields
 //   in scripts/stocks/data-roots.mjs TOKEN_DATASET_FIELDS. --root receives <root>/stock-peg/. Defaults and env:
 //   scripts/stocks/data-roots.mjs (our root /var/lib/pos/<chain>, the token dataset /var/lib/stp/<chain>).
+//   STP_CO_ISSUERS_DIR: where the site keeps its co-issuer lists (read only here; see readCoListed).
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -32,7 +33,7 @@ import { dataRoot, tokenDataset as tokenDatasetOf } from './data-roots.mjs'
 import { runSweep, readSweep, sweptForList } from './symbol-sweep.mjs'
 import { runPoolSweep, readPoolState, RUN_BUDGET, BACKFILL_BUDGET, POOL_SWEEP_ON, runDeadlineMs, BACKFILL_DEADLINE_MS, RETRY_TRIES } from './pool-sweep.mjs'
 import { CO_ISSUERS } from '../../evm/core/stocks/issuers.mjs'
-import { CO_READERS } from '../../apps/stocks-co-issuers.mjs'
+import { readKeptCoList } from '../../apps/stocks-co-issuers.mjs'
 
 export const STRONG_KINDS = STRONG_RESEMBLANCE_KINDS
 // A safety cap on the file, not a display limit: the site's verify lookup is built from every item (the API pages them).
@@ -222,20 +223,22 @@ export async function buildImpostorList ({ chain, tokenDataset, fetchImpl = fetc
 }
 
 /**
- * The co-issuer lists on this chain, read now (the same readers the site uses): address -> issuer. A list that cannot
- * be read names nothing and is reported in `failed`: its tokens keep their cases until a run reads it, and the site
- * withholds every look-alike claim on the chain meanwhile (apps/stocks-web.mjs claimGateOf). An empty answer counts as
- * a failed read, as it does on the site.
+ * The co-issuer lists on this chain: address -> issuer. Each is the copy the site keeps (stp-web, STP_CO_ISSUERS_DIR,
+ * apps/stocks-co-issuers.mjs readKeptCoList), taken only while fresh by its issuer's own window, the same checks the
+ * site applies at start (for Dinari: its full read within 24 hours, its change check within the hour, no change seen
+ * since). Nothing is read live here (owner, 10.12): Dinari's list is its factory on chain, read through the host's paid
+ * node, and this hourly run must not be a second reader of it; the site's copy is the list the site itself serves, so
+ * the cases and the site's answers agree.
+ * A list with no fresh kept copy names nothing and is reported in `failed`: its tokens keep their cases until a run takes
+ * it, and the site withholds every look-alike claim on the chain meanwhile (apps/stocks-web.mjs claimGateOf). A kept
+ * copy with no records is never taken (readKeptCoList), as an empty answer is a failed read on the site.
  */
-export async function readCoListed ({ chain, chainId, fetchImpl = fetch, readers = CO_READERS, issuers = CO_ISSUERS[chain] || [] }) {
+export async function readCoListed ({ chain, chainId, keptDir = process.env.STP_CO_ISSUERS_DIR || null, now = Date.now, issuers = CO_ISSUERS[chain] || [] }) {
   const coListed = new Map(), failed = []
   for (const issuer of issuers) {
-    try {
-      if (typeof readers[issuer] !== 'function') throw new Error('no reader')
-      const records = await readers[issuer](fetchImpl, { chainId })
-      if (!Array.isArray(records) || !records.length) throw new Error('empty list')
-      for (const r of records) { const a = String(r && r.address || '').toLowerCase(); if (/^0x[0-9a-f]{40}$/.test(a) && !coListed.has(a)) coListed.set(a, issuer) }
-    } catch (e) { failed.push(`${issuer}: ${String(e && e.message || e).slice(0, 160)}`) }
+    const kept = readKeptCoList(keptDir, chain, issuer, { chainId, now: now() })
+    if (!kept.records) { failed.push(`${issuer}: no fresh copy kept by the site (${kept.why})`); continue }
+    for (const r of kept.records) { const a = String(r && r.address || '').toLowerCase(); if (/^0x[0-9a-f]{40}$/.test(a) && !coListed.has(a)) coListed.set(a, issuer) }
   }
   return { coListed, failed }
 }
@@ -330,8 +333,12 @@ if (isEntryPoint(import.meta.url)) {
     // Another issuer's own tokens on this chain (Ondo on Robinhood Chain) close their cases and open none.
     const { coListed, failed: coFailed } = await readCoListed({ chain, chainId: CHAINS[chain].chainId })
     // Not a warning: no case opens on any token this run (history.mjs caseEvents, coFailed), so the unit fails and the
-    // journal says it, until the list reads again (outside audit, 09.12).
-    if (coFailed.length) { console.error('[stock-impostors] ALARM co-issuer list not read: no case opens or changes kind this run, closes still go in: ' + coFailed.join('; ')); process.exitCode = 1 }
+    // journal says it, until the site's copy is fresh again (outside audit, 09.12). Kept as an alarm when the copy is the
+    // source (10.12): it is not one node's rate limit any more but a list the site itself does not hold fresh (Dinari:
+    // no good change check for an hour, a changed length not yet read, or no full read in 24 hours), the same fault
+    // stp-health names as co-list:<chain>:<issuer>, seen here from the case archive's side, which gains no new case
+    // until it clears.
+    if (coFailed.length) { console.error('[stock-impostors] ALARM co-issuer list not fresh: no case opens or changes kind this run, closes still go in: ' + coFailed.join('; ')); process.exitCode = 1 }
     // The history holds open only the deferred tokens' cases, so it is given their addresses (not published).
     const caseList = { ...list, deferred_addresses: deferredAddresses }
     const pending = pendingCaseAddresses({ root, list: caseList, registry: registryAddresses, chainId: CHAINS[chain].chainId, at, coListed, coFailed: coFailed.length > 0 })

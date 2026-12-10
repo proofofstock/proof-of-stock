@@ -53,7 +53,9 @@ export const THRESHOLDS = Object.freeze({
 })
 // How long after the site starts a co-issuer list it has never read is not told (the co-list check in evaluate): longer
 // than one read cycle, the read itself (about two minutes for Dinari) and one retry after a failed first read
-// (apps/stocks-co-issuers.mjs reads again after CO_LIST_EVERY_MS, 15 minutes), so only a list still unread after that is.
+// (apps/stocks-co-issuers.mjs tries a failed read again after CO_LIST_RETRY_MS, 15 minutes, Dinari's full read and
+// change check included), so only a list still unread after that is. The alert itself follows the site's `fresh`, which
+// is each issuer's own rule (evm/core/stocks/issuers.mjs coListIsFresh): no threshold of its own here.
 export const CO_LIST_START_GRACE_S = 20 * 60
 const CHAIN_NAME = { base: 'Base', robinhood: 'Robinhood Chain' }
 

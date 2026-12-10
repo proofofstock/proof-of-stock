@@ -5,7 +5,7 @@
 // name only, never a URL or an address. Synthetic fixtures only.
 //
 // Run: node apps/status-blocks.test.mjs
-import { statusPage, statusOf, judge, LIMITS, SCHEDULE_S, HEALTH_SILENT_S } from './stocks-status.mjs'
+import { statusPage, statusOf, judge, LIMITS, SCHEDULE_S, HEALTH_SILENT_S, coListLimits } from './stocks-status.mjs'
 import { SILENT_AFTER_S } from '../scripts/watchdog/watchdog.mjs'
 import { trustStripOf } from './stocks-trust-strip.mjs'
 import { createCoLists, publicReadError } from './stocks-co-issuers.mjs'
@@ -56,6 +56,16 @@ console.log('co-issuer lists')
   check('...and the last read failure is in its title, with the time', /title="Last read failed at 2026-12-09 11:50 UTC: dinari: no RPC gave a confirmed list/.test(s))
   const failedFresh = rowOf(page({ base: { co_lists: [{ ...base().co_lists[0], last_read_failed: true, last_error: 'x' }] } }), 'Dinari list (co-issuer)')
   check('a fresh list whose last read failed is late, not up to date', failedFresh.startsWith('late') && failedFresh.includes('last read failed'))
+  // Each list on its own issuer's clock (10.12): Dinari renewed by a length check every 15 min, read in full on a change
+  // or every 23 h; Ondo read every 15 min, fresh for an hour.
+  check("Dinari's title says its check and its full read, Ondo's its own cadence", d.includes('Its length is checked every 15 min; it is read in full when the length changes, or every 23 h. Used only while checked within the last 1 h and read within the last 24 h.') && o.includes('re-read every 15 min; used only while read within the last 1 h'))
+  const dAt = (o) => rowOf(page({ base: { co_lists: [{ ...base().co_lists[0], ...o }] } }), 'Dinari list (co-issuer)')
+  check('Dinari read 20 hours ago, length-checked 10 min ago: up to date, judged by its check', coListLimits('dinari')[0] === 1350 && coListLimits('dinari')[1] === 3600 && dAt({ registry_age_s: 20 * 3600, length_checked_age_s: 600 }).startsWith('ok'))
+  check('...its check 40 min old: running late', dAt({ registry_age_s: 3 * 3600, length_checked_age_s: 2400 }).startsWith('late'))
+  const lcRow = dAt({ length_checked_at: '2026-12-09T11:58:00.000Z', length_checked_block: 4242, length_checked_age_s: 120 })
+  check('...the row says when and at which block its length was last checked, apart from the read', lcRow.includes('length-checked at 2026-12-09 11:58 UTC, block 4242'))
+  check('...a changed length not read yet says so, and is not updating', dAt({ fresh: false, length_changed: true }).startsWith('down') && dAt({ fresh: false, length_changed: true }).includes('its length changed, waiting for a full read'))
+  check('...while Ondo keeps its own: up to date to 22.5 min, late to the hour', coListLimits('ondo')[0] === LIMITS.co_list[0] && coListLimits('ondo')[1] === LIMITS.co_list[1])
 }
 
 console.log('one sum: the issuer tokens of the front card')
@@ -154,6 +164,19 @@ console.log('the co-issuer status says who confirmed and why the last read faile
   await c.refresh()
   s = c.status()[0]
   check('a failed read is said with its time, in public words: never its URL, key or path', s.last_read_failed && s.last_error === 'the read failed' && s.last_error_at === new Date(clock.t).toISOString())
+  {
+    // A failed change check is said in the same public words (outside audit, 10.12): its raw text may carry a path or
+    // a system code, and a URL a redaction missed.
+    const ck = { t: NOW }, ok = { next: true }
+    const d = createCoLists({ chainIds: { base: 8453 }, fetchImpl: null, now: () => ck.t,
+      readers: { dinari: async () => { const v = [{ address: '0x' + '82'.repeat(20), symbol: 'B', name: 'B' }]; v.block = 10; v.lengths = { dShares: 1, wrapped: 1 }; return v } },
+      checkers: { dinari: async (f, o) => { if (ok.next) return { dShares: 1, wrapped: 1, block: 20, time: o.now() }; throw new Error('EACCES: open /var/lib/pos/secret-dir/check.json') } } })
+    await d.refresh()
+    ok.next = false; ck.t += 16 * 60e3
+    await d.refresh()
+    const e = d.status()[0]
+    check('a failed change check is said in public words too: never its path or system code', e.last_read_failed === true && e.last_error === 'the read failed' && !/secret-dir|EACCES/.test(JSON.stringify(e)), JSON.stringify(e))
+  }
   check('...a kind it knows is named', publicReadError('dinari: no RPC gave a confirmed list (x: HTTP 429)') === 'no node of another operator confirmed the list' && publicReadError('ondo: HTTP 503 from https://x/y') === 'the source answered HTTP 503' && publicReadError('ENOENT: open /secret/registry.json') === 'the read failed')
 }
 

@@ -4,7 +4,7 @@
 
 import { siteBar, siteFoot } from './stocks-nav.mjs'
 import { trustStripOf } from './stocks-trust-strip.mjs'
-import { ISSUERS, CO_LIST_EVERY_MS, CO_LIST_FRESH_S } from '../evm/core/stocks/issuers.mjs'
+import { ISSUERS, CO_LIST_EVERY_MS, CO_LIST_FRESH_S, coListEveryMs, coListFreshS, coListCheck } from '../evm/core/stocks/issuers.mjs'
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 const ago = (s) => (s == null ? 'never' : s < 90 ? `${s} s ago` : s < 5400 ? `${Math.round(s / 60)} min ago` : s < 172800 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} days ago`)
@@ -22,6 +22,17 @@ export const HEALTH_SILENT_S = 35 * 60
 export const SCHEDULE_S = Object.freeze({ registry: 300, readings: 900, impostors: 3600, co_list: CO_LIST_EVERY_MS / 1000, b20: 300, health: 900 })
 const onTime = (k) => Math.round(SCHEDULE_S[k] * 1.5)
 export const LIMITS = Object.freeze({ registry: [onTime('registry'), 1800], readings: [onTime('readings'), 3600], impostors: [onTime('impostors'), 3 * 3600], co_list: [onTime('co_list'), CO_LIST_FRESH_S], b20: [onTime('b20'), 1800], health: [onTime('health'), HEALTH_SILENT_S] })
+// A co-issuer list keeps its own issuer's cadence (evm/core/stocks/issuers.mjs CO_LIST_CADENCE, 10.12). Dinari's is
+// renewed by a change check every 15 min and read in full only on a change or every 23 h, so its row is judged by the
+// age of its last good check, against the check's own schedule (on time to one and a half of it, late to its hour); a
+// full read past 24 h, or a changed length not read yet, is not fresh and shows as not updating. Ondo's is co_list.
+export const coListLimits = (issuer) => { const c = coListCheck(issuer); return c ? [Math.round(c.every_ms / 1000 * 1.5), c.fresh_s] : LIMITS.co_list }
+const everyWords = (s) => (s % 3600 === 0 ? `${s / 3600} h` : `${Math.round(s / 60)} min`)
+const coListTitle = (name, issuer) => {
+  const c = coListCheck(issuer)
+  if (!c) return `${name}'s own list, re-read every ${everyWords(coListEveryMs(issuer) / 1000)}; used only while read within the last ${everyWords(coListFreshS(issuer))}.`
+  return `${name}'s own list. Its length is checked every ${everyWords(c.every_ms / 1000)}; it is read in full when the length changes, or every ${everyWords(coListEveryMs(issuer) / 1000)}. Used only while checked within the last ${everyWords(c.fresh_s)} and read within the last ${everyWords(coListFreshS(issuer))}.`
+}
 export const judge = (age, [ok, late]) => (age == null ? 'down' : age <= ok ? 'ok' : age <= late ? 'late' : 'down')
 const WORD = { ok: 'Up to date', late: 'Running late', down: 'Not updating' }
 const issuerLabel = (i) => ISSUERS[i]?.label || String(i)
@@ -38,11 +49,15 @@ function moreRows (c, s) {
   for (const l of Array.isArray(s.co_lists) ? s.co_lists : []) {
     const name = issuerLabel(l.issuer)
     const n = Number.isInteger(l.count) && l.fresh ? l.count : null
-    const state = n == null ? 'down' : l.last_read_failed ? 'late' : judge(l.registry_age_s, LIMITS.co_list)
+    const lim = coListLimits(l.issuer)
+    const age = coListCheck(l.issuer) && Number.isFinite(l.length_checked_age_s) ? l.length_checked_age_s : l.registry_age_s
+    const state = n == null ? 'down' : l.last_read_failed ? 'late' : judge(age, lim)
     const by = l.confirmed_by ? `confirmed by ${l.confirmed_by}` : l.issuer === 'ondo' ? "the issuer's own file" : null
-    const detail = n == null ? `\u2014 ${l.count == null ? 'not read yet' : 'last read too old to use'}` : `${n} tokens listed${by ? `, ${by}` : ''}${l.from_disk ? ', kept from before a restart' : ''}`
+    // Dinari (10.12): when the change check last found the lengths unchanged, and at which block, apart from the full read.
+    const lc = l.length_checked_at && Number.isFinite(Date.parse(l.length_checked_at)) ? `; length-checked at ${String(l.length_checked_at).slice(0, 16).replace('T', ' ')} UTC${Number.isInteger(l.length_checked_block) ? `, block ${l.length_checked_block}` : ''}` : ''
+    const detail = n == null ? `\u2014 ${l.count == null ? 'not read yet' : l.length_changed ? 'its length changed, waiting for a full read' : 'last read too old to use'}` : `${n} tokens listed${by ? `, ${by}` : ''}${l.from_disk ? ', kept from before a restart' : ''}${lc}`
     const fail = l.last_error ? `Last read failed${l.last_error_at ? ` at ${String(l.last_error_at).slice(0, 16).replace('T', ' ')} UTC` : ''}: ${l.last_error}` : null
-    rows.push({ chain: c, part: `${name} list (co-issuer)`, detail: fail && n != null ? `${detail}; last read failed` : detail, title: fail || `${name}'s own list, re-read every ${SCHEDULE_S.co_list / 60} min; used only while read within the last ${CO_LIST_FRESH_S / 60} min.`, age: l.registry_age_s, state })
+    rows.push({ chain: c, part: `${name} list (co-issuer)`, detail: fail && n != null ? `${detail}; last read failed` : detail, title: fail || coListTitle(name, l.issuer), age, state })
   }
   if (s.b20) {
     const b = s.b20

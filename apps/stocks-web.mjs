@@ -1432,7 +1432,8 @@ export function createStocksWeb ({
         // Another issuer's list on this chain (Ondo on Robinhood, Dinari on Base): while one is not fresh the denylist is 503 and no
         // address off the primary list is called a look-alike, so stp-health alerts on it (post-deploy audit, 08.12).
         co_lists: coLists.status().filter((s) => s.chain === c).map((s) => ({ issuer: s.issuer, registry_age_s: s.registry_age_s, fresh: s.fresh, last_read_failed: s.last_read_failed, from_disk: s.from_disk, uptime_s: s.uptime_s,
-          count: s.count, read_at: s.read_at, confirmed_by: s.confirmed_by, last_error: s.last_error, last_error_at: s.last_error_at })),
+          count: s.count, read_at: s.read_at, confirmed_by: s.confirmed_by, last_error: s.last_error, last_error_at: s.last_error_at,
+          length_checked_at: s.length_checked_at, length_checked_block: s.length_checked_block, length_checked_age_s: s.length_checked_age_s, length_changed: s.length_changed })),
         // This chain's look-alike list as it leaves the process now (publishedImpostors): /api/impostors and its share of
         // /denylist.json, which is given only while every chain's is published. A refusal says why, never a count.
         lookalike_feed: lookalikeFeedOf(c),

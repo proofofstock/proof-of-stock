@@ -1,0 +1,22 @@
+{
+  "_finding": "Outside audit, 10.12: Dinari's change check renews a list only from a node whose finalized block is not behind the last read or check and is at most 45 minutes old (Base's finalized block trails the clock by a quarter of an hour or more); and the daily full read is due an hour before the list stops being fresh, so the list never lapses for its own read.",
+  "target": "evm/core/stocks/issuers.mjs",
+  "runner": [
+    "node",
+    "apps/co-issuers-persist.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the daily full read only once the list has gone stale",
+      "find": "every_ms: 23 * 3600e3, fresh_s: 24 * 3600",
+      "replace": "every_ms: 24 * 3600e3, fresh_s: 24 * 3600",
+      "expect": "FAIL ...so the daily read lands while the list is still fresh: no tick of the day without a fresh list"
+    },
+    {
+      "name": "no lag bound on a check",
+      "find": "check_max_lag_s: 45 * 60 }",
+      "replace": "check_max_lag_s: null }",
+      "expect": "FAIL a check whose finalized block is older than the bound is refused: nothing stamped"
+    }
+  ]
+}

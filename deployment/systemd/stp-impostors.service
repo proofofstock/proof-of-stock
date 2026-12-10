@@ -18,8 +18,8 @@ ExecStartPre=/bin/sh -c 'for c in base robinhood; do ls /var/lib/pos/$$c/stock-p
 # owner into a root-only file. systemd reads it before the sandbox hides /etc/pos; without it, the keyless nodes.
 # A URL is never logged or shown: only its operator's name (scripts/stocks/rpc-operators.mjs).
 EnvironmentFile=-/etc/pos/rpc.env
-# The co-issuer lists the site keeps (stp-web, apps/stocks-co-issuers.mjs; Dinari's on Base), taken by the buyers while fresh
-# instead of reading Dinari's factory again (10.12). Read only: the directory is stp-web's (pos 0700, its files 0600).
+# The co-issuer lists the site keeps (stp-web, apps/stocks-co-issuers.mjs; Dinari's on Base), taken by the buyers and by
+# the look-alike list's case archive while fresh, instead of reading Dinari's factory again (10.12). Read only: the directory is stp-web's (pos 0700, its files 0600).
 Environment=STP_CO_ISSUERS_DIR=/var/lib/stp-co-issuers
 ReadOnlyPaths=-/var/lib/stp-co-issuers
 # After each chain's list, who bought its look-alikes (scripts/stocks/impostor-buyers.mjs): reads the list just written,

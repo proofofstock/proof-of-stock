@@ -1,0 +1,28 @@
+{
+  "_finding": "Owner, 10.12: /status said 're-read every 15 min' for every co-issuer list. Dinari's list is renewed by a length check every 15 min and read in full on a change or every 24 h; its row is judged by its last check and says when and at which block its length was last checked.",
+  "target": "apps/stocks-status.mjs",
+  "runner": [
+    "node",
+    "apps/status-blocks.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "Dinari judged by the age of its full read",
+      "find": "    const age = coListCheck(l.issuer) && Number.isFinite(l.length_checked_age_s) ? l.length_checked_age_s : l.registry_age_s",
+      "replace": "    const age = l.registry_age_s",
+      "expect": "FAIL Dinari read 20 hours ago, length-checked 10 min ago: up to date, judged by its check"
+    },
+    {
+      "name": "the title says one cadence for every list",
+      "find": "title: fail || coListTitle(name, l.issuer), age, state })",
+      "replace": "title: fail || `${name}'s own list, re-read every ${SCHEDULE_S.co_list / 60} min.`, age, state })",
+      "expect": "FAIL Dinari's title says its check and its full read, Ondo's its own cadence"
+    },
+    {
+      "name": "the length check is not shown",
+      "find": "${l.from_disk ? ', kept from before a restart' : ''}${lc}`",
+      "replace": "${l.from_disk ? ', kept from before a restart' : ''}`",
+      "expect": "FAIL ...the row says when and at which block its length was last checked, apart from the read"
+    }
+  ]
+}

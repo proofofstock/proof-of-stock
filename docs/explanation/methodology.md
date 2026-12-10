@@ -501,8 +501,13 @@ The passport shows `latest.price_evidence` from 12.11. A reading recorded before
   DShareFactory's storage; its `list_proof` has `reproduce: null`. For any one token, the factory's own
   `isTokenDShare(address)` on an explorer answers what the list says. The set is read by one node and confirmed by a
   node of another operator at the same block, wrapped dShares (`AAPL.dw`) included; a symbol the two read differently is
-  null. A dShare created after the last good read is not on it until the next,
-  and a factory Dinari stops adding to gives no sign of it here.
+  null. What keeps the set fresh: every 15 minutes the lengths of the factory's two arrays are read at one finalized
+  block, by a node whose finalized block is neither behind the last read nor more than 45 minutes old, and while they
+  equal the set's, the set stays in use. A changed length takes the set out of use and has it read
+  and confirmed again at once; the full read is also repeated every 23 hours whatever the lengths say (an hour before the
+  set stops being used), and a set whose
+  lengths could not be checked for an hour is not used. So a dShare created after the last full read is noticed within
+  about 15 minutes of its block being finalized, through the length check, then read. A factory Dinari stops adding to gives no sign of it here.
 
 <a id="evidence-exception"></a>
 **The one exception: rules that hold with nothing to read.** `check_before_buy` has two rules whose source publishes

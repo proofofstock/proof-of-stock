@@ -13,7 +13,7 @@ off, and one more when it clears.
 | the anchor key is running out | under 30 days of writes left at the current gas price (a day costs a fraction of a cent, so this means months of warning) | `stp-anchor-mirror`, daily |
 | the site does not answer | `GET http://127.0.0.1:3005/stocks/api/status` fails | `stp-health`, every 15 min |
 | an issuer list is not read | older than 15 min, or a read error (the site then answers "registry unavailable", never "not listed") | `/api/status` |
-| another issuer's list is not read (`co-list:<chain>:<issuer>`) | a co-issuer list (Ondo on Robinhood) is not fresh (older than an hour, or never read): `/denylist.json` is 503 for both chains, the chain gives no look-alike list, and no address off the primary list is called a look-alike until it is read | `/api/status` (`co_lists`) |
+| another issuer's list is not read (`co-list:<chain>:<issuer>`) | a co-issuer list (Ondo on Robinhood, Dinari on Base) is not fresh (Ondo's older than an hour; Dinari's last full read older than 24 hours, its last change check older than an hour, or a changed length not read yet; or never read): `/denylist.json` is 503 for both chains, the chain gives no look-alike list, and no address off the primary list is called a look-alike until it is read | `/api/status` (`co_lists`) |
 | price readings are stale | the newest is older than 30 min | `/api/status` |
 | the look-alike list is old | older than 3 h (rebuilt every hour) | `/api/status` |
 | the recorder stopped | no run for 30 min, a list read error, or a run that stopped early | the last run row |

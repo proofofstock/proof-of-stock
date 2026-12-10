@@ -367,16 +367,26 @@ export async function readOndo (fetchImpl = fetch, { chainId, onBody = null } = 
 //   address twice, a failed or missing answer in a batch, or a sample the factory itself does not call a dShare throws
 //   (that last one says the storage layout is no longer the one pinned here: an upgrade, read as no list, never a short
 //   one). A token's symbol or name is a label, not the list: one that does not read is null, and the list stands.
-// ⚠ WHICH NODE. The reads go out as JSON-RPC batches, which most keyless Base nodes refuse (08.12: drpc, tenderly,
-//   llamarpc, 1rpc, meowrpc did). First publicnode, run by neither Dinari nor an issuer this site judges; then
-//   mainnet.base.org, which is Coinbase's (another issuer on this chain) and allows 25 calls a second, so it is paced to
-//   one batch a second. Either way the factory's own isTokenDShare is asked of the result (above). The caller may name
-//   its own nodes (rpcUrls: the host's STP_DINARI_RPC_BASE), tried first in turn.
+// ⚠ WHICH NODE (owner, 10.12: free nodes first). The reads go out as JSON-RPC batches, which some keyless Base nodes
+//   refuse (08.12: drpc, tenderly, llamarpc, 1rpc, meowrpc did; a node that refuses is skipped, the next one reads).
+//   The free nodes, each its own operator, in turn: publicnode, run by neither Dinari nor an issuer this site judges;
+//   Pocket Network's gateway, 1RPC and Blast's public endpoint (10.12: eth_call answered on all three), each paced to
+//   about one batch a second; last mainnet.base.org, which is Coinbase's (another issuer on this chain) and allows 25
+//   calls a second, so it is paced to one batch a second. Tenderly's keyless gateway is left out (owner, 09.12). Either way the
+//   factory's own isTokenDShare is asked of the result (above). The caller may name its own nodes (rpcUrls: the host's
+//   STP_DINARI_RPC_BASE, a keyed node that is billed per call): tried after every free one, a reserve, and never a
+//   confirmer.
 // ⚠ NO REFERENCE, NO SUPPLY: every record carries reference: null and supply_known: false, like Ondo's.
 export const DINARI_FACTORY = Object.freeze({ 8453: '0xbce6410a175a1c9b1a25d38d7e1a900f8393bc4d' })
 export const DINARI_RELEASE_URL = 'https://github.com/dinaricrypto/sbt-contracts/blob/main/releases/v0.4.0/dshare_factory.json'
 export const DINARI_EXPLORER = Object.freeze({ 8453: 'https://basescan.org/address/' })
-export const DINARI_RPCS = Object.freeze({ 8453: Object.freeze([Object.freeze({ url: 'https://base-rpc.publicnode.com', paceMs: 250 }), Object.freeze({ url: 'https://mainnet.base.org', paceMs: 1100 })]) })
+export const DINARI_RPCS = Object.freeze({ 8453: Object.freeze([
+  Object.freeze({ url: 'https://base-rpc.publicnode.com', paceMs: 250 }),
+  Object.freeze({ url: 'https://base.api.pocket.network', paceMs: 1000 }),
+  Object.freeze({ url: 'https://1rpc.io/base', paceMs: 1100 }),
+  Object.freeze({ url: 'https://base-mainnet.public.blastapi.io', paceMs: 1000 }),
+  Object.freeze({ url: 'https://mainnet.base.org', paceMs: 1100 }),
+]) })
 export const DINARI_STORAGE_SLOT = 0x624c7938caaf85453d1e344eb5510e0efc5d0cf6f1e8d4a400187ed89d63af00n
 export const DINARI_MAX = 5000
 const DINARI_BATCH = 20
@@ -423,9 +433,10 @@ export async function readDinari (fetchImpl = fetch, { chainId, onBody = null, r
   // node #i"; a public one is its host. Its operator is its registrable domain (operatorOf): two hosts of one domain are
   //   one operator, and one never confirms the other.
   const opOf = (url) => { try { return operatorOf(new URL(url).hostname) } catch (_) { return url } }
+  // The free nodes first, the host's keyed node last (owner, 10.12): it reads only when no free node gave a confirmed list.
   const nodes = [
-    ...(rpcUrls || []).filter(Boolean).map((url, i) => ({ url, paceMs: 250, label: `the host's node #${i + 1}`, op: opOf(url), host: true })),
     ...(DINARI_RPCS[chainId] || []).map(({ url, paceMs }) => ({ url, paceMs, label: new URL(url).hostname, op: opOf(url) })),
+    ...(rpcUrls || []).filter(Boolean).map((url, i) => ({ url, paceMs: 250, label: `the host's node #${i + 1}`, op: opOf(url), host: true })),
   ]
   if (!nodes.length) throw new Error(`dinari: no RPC for chain ${chainId}`)
   const errors = []
@@ -440,8 +451,8 @@ export async function readDinari (fetchImpl = fetch, { chainId, onBody = null, r
     //   node that disagrees ends the read at once; one that does not answer passes the question to the next. It reads
     //   the labels too, and a label the two read differently is null.
     // ⚠ A PUBLIC NODE CONFIRMS. The host's own node (STP_DINARI_RPC_BASE, a keyed dRPC node) may read, never confirm: the
-    //   confirmation is always a public node (DINARI_RPCS: publicnode, base.org) of another operator than the reader, so a
-    //   list read at publicnode while the host's node is down or behind is confirmed by base.org, never by drpc.org.
+    //   confirmation is always a free node (DINARI_RPCS) of another operator than the reader, so a list read at
+    //   publicnode is confirmed by Pocket, 1RPC, Blast or base.org, never by drpc.org.
     const confirmers = nodes.filter((x) => !x.host && x.op !== node.op)
     for (const c of confirmers) {
       try {
@@ -464,6 +475,45 @@ export async function readDinari (fetchImpl = fetch, { chainId, onBody = null, r
     errors.push(`${node.label} read the list and no node of another operator confirmed it`)
   }
   throw new Error(`dinari: no RPC gave a confirmed list (${errors.join('; ')})`)
+}
+
+/**
+ * The cheap change check (owner, 10.12): the lengths of the factory's two arrays, dShares (slot + 5) and wrapped dShares
+ * (slot + 3), at one finalized block, by the first node that answers: the free ones in turn, the host's own last.
+ * No confirmation: it never makes a list, it only says whether the confirmed list read before still has the same
+ * lengths (apps/stocks-co-issuers.mjs decides what that renews). Throws when no node answers both.
+ * A node that is stuck or behind is passed over, and the next one asked (outside audit, 10.12): its finalized block
+ * below minBlock (the last read or check), or that block's time (from the same answer) more than maxLagS before the
+ * clock. One node is never taken at its word about a time it cannot show.
+ * @returns {Promise<{ dShares: number, wrapped: number, block: number, time: number }>} time: the block's, in ms
+ */
+export async function readDinariLengths (fetchImpl = fetch, { chainId, rpcUrls = null, minBlock = null, maxLagS = null, now = Date.now } = {}) {
+  if (!Number.isInteger(chainId)) throw new Error('dinari: chainId is required')
+  const factory = DINARI_FACTORY[chainId]
+  if (!factory) throw new Error(`dinari: no factory for chain ${chainId}`)
+  const nodes = [
+    ...(DINARI_RPCS[chainId] || []).map(({ url }) => ({ url, label: new URL(url).hostname })),
+    ...(rpcUrls || []).filter(Boolean).map((url, i) => ({ url, label: `the host's node #${i + 1}` })),
+  ]
+  const errors = []
+  for (const node of nodes) {
+    try {
+      const batch = batcher(fetchImpl, node.url, 0)
+      const [cid, fin] = await batch([['eth_chainId', []], ['eth_getBlockByNumber', ['finalized', false]]])
+      chainIdOk(cid, chainId)
+      const at = fin.result && fin.result.number, ts = fin.result && fin.result.timestamp
+      if (fin.error || !/^0x[0-9a-f]+$/i.test(String(at || ''))) throw new Error('no finalized block')
+      if (!/^0x[0-9a-f]+$/i.test(String(ts || ''))) throw new Error('no time on its finalized block')
+      const block = Number(BigInt(at)), time = Number(BigInt(ts)) * 1000
+      if (Number.isInteger(minBlock) && block < minBlock) throw new Error('its finalized block is behind the last read or check')
+      if (Number.isFinite(maxLagS) && now() - time > maxLagS * 1000) throw new Error('its finalized block is too old: a stuck or lagging node')
+      const [lenD, lenW] = await batch([['eth_getStorageAt', [factory, hexWord(DINARI_STORAGE_SLOT + 5n), at]], ['eth_getStorageAt', [factory, hexWord(DINARI_STORAGE_SLOT + 3n), at]]])
+      const n = BigInt(okResult(lenD, 'dShares length')), nw = BigInt(okResult(lenW, 'wrapped length'))
+      if (n > BigInt(DINARI_MAX) || nw > BigInt(DINARI_MAX)) throw new Error('a length past any list read here')
+      return { dShares: Number(n), wrapped: Number(nw), block, time }
+    } catch (e) { errors.push(`${node.label}: ${scrubUrls(String(e && e.message || e)).slice(0, 160)}`) }
+  }
+  throw new Error(`dinari: no RPC gave the factory's lengths (${errors.join('; ')})`)
 }
 
 /** Domains of one operator, by the name it is counted under: dRPC's keyed nodes (drpc.live) and its public ones

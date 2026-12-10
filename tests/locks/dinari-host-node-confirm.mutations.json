@@ -10,7 +10,7 @@
       "name": "the host's node confirms a public node's read",
       "find": "nodes.filter((x) => !x.host && x.op !== node.op)",
       "replace": "nodes.filter((x) => x.op !== node.op)",
-      "expect": "FAIL with the host's node set, a list read at publicnode is confirmed by mainnet.base.org, never by the host's drpc.org node"
+      "expect": "FAIL ...and with base.org down, the host's node that answers does not confirm publicnode's read"
     }
   ]
 }

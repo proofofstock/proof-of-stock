@@ -453,7 +453,7 @@ Each result:
 |---|---|---|
 | `listed` | boolean | never null. `true` only when the exact address is in the registry and the chain backs it |
 | `registries_checked` | string[] | never null. Every list the answer was decided against: `["coinbase:base", "dinari:base"]` on Base, or `["coinbase:base"]` alone while Dinari's list is not fresh; on Robinhood Chain `["robinhood:robinhood", "ondo:robinhood"]`, or `["robinhood:robinhood"]` alone while Ondo's list is not fresh |
-| `co_registries_unavailable` | string[] | The other issuers' lists on this chain that could not decide this answer because they were not read in the last hour, e.g. `["ondo:robinhood"]` or `["dinari:base"]`: a `listed: false` says nothing about those issuers' tokens |
+| `co_registries_unavailable` | string[] | The other issuers' lists on this chain that could not decide this answer because they were not read lately (Ondo's: in the last hour; Dinari's: not read in full in the last 24 hours, not checked for changes in the last hour, or changed since), e.g. `["ondo:robinhood"]` or `["dinari:base"]`: a `listed: false` says nothing about those issuers' tokens |
 | `chain`, `address`, `checked_at` | string | never null |
 | `issuer`, `symbol`, `name`, `isin` | string or null | not listed. `issuer` is `coinbase`, `robinhood`, `ondo` (an address on Ondo's own list on Robinhood Chain) or `dinari` (an address in Dinari's DShareFactory on Base) |
 | `asset_class` | string or null | not listed. What the listing issuer issues: `"stock"` for every issuer read today; other values may come (`stablecoin`), so treat an unknown one as unknown |

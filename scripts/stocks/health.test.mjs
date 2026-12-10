@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { alert, REMIND_MS } from '../lib/alert.mjs'
 import { evaluate, lastRun, THRESHOLDS, CO_LIST_START_GRACE_S } from './health-check.mjs'
-import { CO_LIST_EVERY_MS } from '../../evm/core/stocks/issuers.mjs'
+import { CO_LIST_RETRY_MS } from '../../evm/core/stocks/issuers.mjs'
 import { digestKind } from './alert-digest.mjs'
 import { shapeOf, mergeShapes, shapeChanges, OPTIONAL_PATHS } from '../../evm/core/stocks/shape.mjs'
 import { recordShapes } from './stock-peg.mjs'
@@ -69,7 +69,7 @@ console.log('the health rules')
     const g = (l) => co([{ issuer: 'ondo', fresh: false, last_read_failed: false, ...l }])
     check('a list never read, the site up for less than the grace: no entry at all, neither alert nor clear', g({ registry_age_s: null, uptime_s: 120 }).every((c) => !c.key.startsWith('co-list:')))
     check('...the site up past the grace, still never read: the alert', bad(g({ registry_age_s: null, uptime_s: CO_LIST_START_GRACE_S })).join() === 'co-list:robinhood:ondo')
-    check('...the grace is longer than one read cycle (a read, then a retry 15 min later)', CO_LIST_START_GRACE_S * 1000 > CO_LIST_EVERY_MS)
+    check('...the grace is longer than one read cycle (a read, then a retry 15 min later)', CO_LIST_START_GRACE_S * 1000 > CO_LIST_RETRY_MS)
     check('...a list read once and gone stale is told inside the grace too: only a list never read waits', bad(g({ registry_age_s: 4000, uptime_s: 60 })).join() === 'co-list:robinhood:ondo')
     check('...a site with no uptime_s (an older release): the alert as before', bad(g({ registry_age_s: null })).join() === 'co-list:robinhood:ondo')
     check('...an uptime_s that is not a number does not open the grace', bad(g({ registry_age_s: null, uptime_s: '60' })).join() === 'co-list:robinhood:ondo' && bad(g({ registry_age_s: null, uptime_s: -5 })).join() === 'co-list:robinhood:ondo')

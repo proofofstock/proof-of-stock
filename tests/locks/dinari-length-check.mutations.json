@@ -1,0 +1,58 @@
+{
+  "_finding": "Owner, 10.12: Dinari's change check reads only the factory's two array lengths at one finalized block, and every Dinari read goes to the free public nodes first (publicnode, Pocket, 1RPC, Blast, base.org), the host's keyed node last as a reserve that never confirms; no node is named by its URL.",
+  "target": "evm/core/stocks/registries.mjs",
+  "runner": [
+    "node",
+    "apps/co-issuers-dinari.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the lengths read at the head, not the finalized block",
+      "find": "      const [lenD, lenW] = await batch([['eth_getStorageAt', [factory, hexWord(DINARI_STORAGE_SLOT + 5n), at]], ['eth_getStorageAt', [factory, hexWord(DINARI_STORAGE_SLOT + 3n), at]]])",
+      "replace": "      const [lenD, lenW] = await batch([['eth_getStorageAt', [factory, hexWord(DINARI_STORAGE_SLOT + 5n), 'latest']], ['eth_getStorageAt', [factory, hexWord(DINARI_STORAGE_SLOT + 3n), 'latest']]])",
+      "expect": "FAIL a free node is asked first, the host's not at all: its chain, its finalized block, and the two lengths at that block"
+    },
+    {
+      "name": "a node on another chain is taken",
+      "find": "      const [cid, fin] = await batch([['eth_chainId', []], ['eth_getBlockByNumber', ['finalized', false]]])\n      chainIdOk(cid, chainId)\n      const at = fin.result",
+      "replace": "      const [cid, fin] = await batch([['eth_chainId', []], ['eth_getBlockByNumber', ['finalized', false]]])\n      const at = fin.result",
+      "expect": "FAIL a node on another chain is not taken"
+    },
+    {
+      "name": "the host's node first again for the full read",
+      "find": "  const nodes = [\n    ...(DINARI_RPCS[chainId] || []).map(({ url, paceMs }) => ({ url, paceMs, label: new URL(url).hostname, op: opOf(url) })),\n    ...(rpcUrls || []).filter(Boolean).map((url, i) => ({ url, paceMs: 250, label: `the host's node #${i + 1}`, op: opOf(url), host: true })),\n  ]",
+      "replace": "  const nodes = [\n    ...(rpcUrls || []).filter(Boolean).map((url, i) => ({ url, paceMs: 250, label: `the host's node #${i + 1}`, op: opOf(url), host: true })),\n    ...(DINARI_RPCS[chainId] || []).map(({ url, paceMs }) => ({ url, paceMs, label: new URL(url).hostname, op: opOf(url) })),\n  ]",
+      "expect": "FAIL a free node reads and a free node of another operator confirms: the host's node is never asked while they answer"
+    },
+    {
+      "name": "the host's node first again for the change check",
+      "find": "  const nodes = [\n    ...(DINARI_RPCS[chainId] || []).map(({ url }) => ({ url, label: new URL(url).hostname })),\n    ...(rpcUrls || []).filter(Boolean).map((url, i) => ({ url, label: `the host's node #${i + 1}` })),\n  ]",
+      "replace": "  const nodes = [\n    ...(rpcUrls || []).filter(Boolean).map((url, i) => ({ url, label: `the host's node #${i + 1}` })),\n    ...(DINARI_RPCS[chainId] || []).map(({ url }) => ({ url, label: new URL(url).hostname })),\n  ]",
+      "expect": "FAIL a free node is asked first, the host's not at all"
+    },
+    {
+      "name": "the host's node may confirm",
+      "find": "    const confirmers = nodes.filter((x) => !x.host && x.op !== node.op)",
+      "replace": "    const confirmers = nodes.filter((x) => x.op !== node.op)",
+      "expect": "FAIL ...and with base.org down, the host's node that answers does not confirm publicnode's read"
+    },
+    {
+      "name": "the change check names the host's node by its URL",
+      "find": "...(rpcUrls || []).filter(Boolean).map((url, i) => ({ url, label: `the host's node #${i + 1}` })),",
+      "replace": "...(rpcUrls || []).filter(Boolean).map((url, i) => ({ url, label: url })),",
+      "expect": "FAIL no node answers: it throws, naming nodes by label, never the host's URL or key"
+    },
+    {
+      "name": "a node behind the floor is taken",
+      "find": "      if (Number.isInteger(minBlock) && block < minBlock) throw new Error('its finalized block is behind the last read or check')\n",
+      "replace": "",
+      "expect": "FAIL a node whose finalized block is below the floor, one whose block is hours old, and one that gives no block time are passed over: the next node answers"
+    },
+    {
+      "name": "a node with an hours-old finalized block is taken",
+      "find": "      if (Number.isFinite(maxLagS) && now() - time > maxLagS * 1000) throw new Error('its finalized block is too old: a stuck or lagging node')\n",
+      "replace": "",
+      "expect": "FAIL a node whose finalized block is below the floor, one whose block is hours old, and one that gives no block time are passed over: the next node answers"
+    }
+  ]
+}

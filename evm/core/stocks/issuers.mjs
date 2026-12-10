@@ -26,11 +26,51 @@ export const ISSUERS = Object.freeze({
 /** What an issuer issues, or null for an issuer this site does not read (and for null). */
 export const assetClassOf = (issuer) => (issuer && Object.prototype.hasOwnProperty.call(ISSUERS, issuer) ? ISSUERS[issuer].asset_class : null)
 
-/** How long a co-issuer list counts as fresh, and how often it is read. Its file changes by hand, a few times a month. */
+/** How long a co-issuer list counts as fresh, and how often it is read, unless CO_LIST_CADENCE says otherwise for its
+ *  issuer. Ondo's file changes by hand, a few times a month. */
 // One hour (outside review, 01.12): no factory check backs a co-issuer listing yet, so a wrong row in its list is
 // believed for at most this long after the last good read.
 export const CO_LIST_FRESH_S = 3600
 export const CO_LIST_EVERY_MS = 15 * 60e3
+// Per issuer, where it differs from the above (owner, 10.12). Dinari's list is its factory on chain: a full read is
+// every dShare and wrapped dShare, read by one node and confirmed by a node of another operator, through the host's
+// paid node (STP_DINARI_RPC_BASE) only as a reserve. So it is not read in full every 15 minutes. Instead:
+// - every 15 min a CHANGE CHECK reads only the lengths of the factory's two arrays at one finalized block. Lengths equal
+//   to the list's renew it (length_checked_at); a length that differs makes the list not fresh and asks a full read.
+//   A check renews only from a node whose finalized block is not behind the last read or check, and whose block time is
+//   within check_max_lag_s of the clock (Base's finalized block trails the clock by a quarter of an hour or more, so
+//   the bound is wider than that, and narrower than the hour a check stays good): a stuck or lagging node says
+//   nothing about now, and the next node is asked.
+// - a FULL READ runs when a length changed, when there is no list, or when the last full read is 23 hours old: an hour
+//   before it stops being fresh, so the daily read (and a retry or two) lands while the list is still in use.
+// - FRESH while the last full read is at most 24 hours old AND the last good change check at most an hour old AND no
+//   change was seen since the full read. A check never makes a list by itself: only a confirmed full read does.
+export const CO_LIST_CADENCE = Object.freeze(Object.assign(Object.create(null), {
+  dinari: Object.freeze({ every_ms: 23 * 3600e3, fresh_s: 24 * 3600, check_every_ms: 15 * 60e3, check_fresh_s: 3600, check_max_lag_s: 45 * 60 }),
+}))
+/** After a failed read a list is tried again this soon (or at its own cadence, if that is sooner): never in a loop. */
+export const CO_LIST_RETRY_MS = 15 * 60e3
+/** How often an issuer's co-issuer list is read in full. */
+export const coListEveryMs = (issuer) => CO_LIST_CADENCE[issuer]?.every_ms ?? CO_LIST_EVERY_MS
+/** How long an issuer's co-issuer list counts as fresh after a good full read. */
+export const coListFreshS = (issuer) => CO_LIST_CADENCE[issuer]?.fresh_s ?? CO_LIST_FRESH_S
+/** The issuer's change check, { every_ms, fresh_s }, or null for an issuer read in full every time (Ondo). */
+export const coListCheck = (issuer) => (CO_LIST_CADENCE[issuer]?.check_every_ms ? { every_ms: CO_LIST_CADENCE[issuer].check_every_ms, fresh_s: CO_LIST_CADENCE[issuer].check_fresh_s, max_lag_s: CO_LIST_CADENCE[issuer].check_max_lag_s } : null)
+
+/**
+ * Whether one co-issuer list may decide an answer now. A list: { issuer, records, at, checked_at?, changed? }; at is its
+ * last good full read. An issuer with a change check (coListCheck) also needs a good check within its window
+ * (checked_at; a full read counts as one) and no changed length seen since. freshS replaces the full-read window (tests).
+ */
+export function coListIsFresh (l, now, freshS = null) {
+  if (!l || !Array.isArray(l.records) || !Number.isFinite(l.at)) return false
+  if (now - l.at > (freshS ?? coListFreshS(l.issuer)) * 1000) return false
+  const chk = coListCheck(l.issuer)
+  if (!chk) return true
+  if (l.changed) return false
+  const checked = Math.max(l.at, Number.isFinite(l.checked_at) ? l.checked_at : -Infinity)
+  return now - checked <= chk.fresh_s * 1000
+}
 
 /** The co-issuers per chain, by name. The reader is the app's to wire (apps/stocks-web.mjs), so this stays pure. */
 export const CO_ISSUERS = Object.freeze(Object.assign(Object.create(null), { robinhood: Object.freeze(['ondo']), base: Object.freeze(['dinari']) }))
@@ -40,10 +80,11 @@ export const CO_ISSUERS = Object.freeze(Object.assign(Object.create(null), { rob
  * @param {Array<{issuer:string, records:object[]|null, at:number|null}>} lists
  * @returns {{ fresh: Array<{issuer, records, at}>, stale: string[] }}  stale: issuers whose list is old or never read
  */
-export function freshCoLists (lists, now, freshS = CO_LIST_FRESH_S) {
+export function freshCoLists (lists, now, freshS = null) {
   const fresh = [], stale = []
   for (const l of lists || []) {
-    if (l && Array.isArray(l.records) && Number.isFinite(l.at) && now - l.at <= freshS * 1000) fresh.push(l)
+    // freshS: one full-read window for every list (tests), or null for each issuer's own (coListIsFresh).
+    if (coListIsFresh(l, now, freshS)) fresh.push(l)
     else if (l && l.issuer) stale.push(l.issuer)
   }
   return { fresh, stale }
