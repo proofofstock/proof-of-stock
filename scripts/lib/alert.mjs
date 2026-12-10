@@ -11,11 +11,14 @@
 // Without a token and a chat the alert goes to stderr only, and nothing fails.
 //
 // ⚠ NEVER THROWS, NEVER BLOCKS LONG. An alert that cannot be sent is written to stderr; the job that raised it goes on.
-// ⚠ NO SPAM. The same `key` is sent at most once per `everyMs` (default an hour); a cleared condition is sent once as
-//   resolved, so a flapping check does not page twice an hour. The token is never logged.
+// ⚠ NO SPAM (owner, 10.12: the same look-alike alert came every hour for nine hours). A condition is sent once when it
+//   starts (ALERT), reminded once per `everyMs` while it lasts (STILL, default every 6 hours), and sent once as RESOLVED
+//   when it clears. The key names the problem, never its age: "8 h old" and "9 h old" are the same alert. Each message
+//   starts with its level's emoji (scripts/lib/severity.mjs). The token is never logged.
 import fs from 'node:fs'
 import crypto from 'node:crypto'
 import path from 'node:path'
+import { emojiOf, levelOf } from './severity.mjs'
 
 const DEFAULT_STATE = '/var/lib/stp-alerts/state.json'
 export const ALERT_TOKEN_CREDENTIAL = 'alert-telegram-token'
@@ -31,7 +34,9 @@ export function alertToken (env = process.env) {
   }
   return env.STP_ALERT_TELEGRAM_TOKEN || ''
 }
-const HOUR = 3600e3
+/** How often an ongoing problem is said again while it lasts. */
+export const REMIND_MS = 6 * 3600e3
+const utc = (ms) => new Date(ms).toISOString().slice(0, 16).replace('T', ' ') + ' UTC'
 
 function readState (file) { try { return JSON.parse(fs.readFileSync(file, 'utf8')) } catch (_) { return {} } }
 function writeState (file, s) {
@@ -100,27 +105,37 @@ function breakStale (lock) {
 
 /**
  * @param {object} a
- * @param {string} a.key       what the alert is about, stable across runs (e.g. "registry:base:unreadable")
+ * @param {string} a.key       what the alert is about, stable across runs (e.g. "registry:base"); never holds an age
  * @param {string} a.text      one or two plain sentences for the owner
  * @param {boolean} [a.ok]     true: the condition has cleared (sent once if an alert for `key` was sent before)
  * @returns {Promise<'sent'|'suppressed'|'logged'|'failed'|'none'>}
+ *
+ * The state keeps, per key: `at` (the last message), `since` (when this problem started) and `resolved`. An entry not
+ * reminded for more than two reminder periods (the unit that raised it went quiet, or nothing called) starts afresh.
  */
-export async function alert ({ key, text, ok = false }, { env = process.env, fetchImpl = globalThis.fetch, now = Date.now, everyMs = HOUR, log = (m) => process.stderr.write(m + '\n') } = {}) {
+export async function alert ({ key, text, ok = false }, { env = process.env, fetchImpl = globalThis.fetch, now = Date.now, everyMs = REMIND_MS, log = (m) => process.stderr.write(m + '\n') } = {}) {
   const file = env.STP_ALERT_STATE || DEFAULT_STATE
   const state = readState(file)
   const last = state[key]
+  const t = now()
+  let kind = ok ? 'RESOLVED' : 'ALERT', since = t
   if (ok) {
     if (!last || last.resolved) return 'none'
-  } else if (last && !last.resolved && now() - last.at < everyMs) return 'suppressed'
+  } else if (last && !last.resolved && Number.isFinite(last.at)) {
+    if (t - last.at < everyMs) return 'suppressed'
+    if (t - last.at <= 2 * everyMs) { kind = 'STILL'; since = Number.isFinite(last.since) ? last.since : last.at }
+  }
+  if (!levelOf(key)) log(`[alert] WARN ${key} has no level in scripts/lib/severity.mjs: sent as medium`)
   // The throttle and the resolution are recorded only once the message is out (or, with no bot, once it is in the
   // journal): an alert that failed to reach Telegram is tried again next run, never taken as said.
   // Read again under the lock and change this key only: another writer's newer entry for another key (or this one) is
   // never overwritten with a stale copy.
-  const record = () => withStateLock(file, () => { const fresh = readState(file); fresh[key] = { at: now(), resolved: Boolean(ok) }; writeState(file, fresh) }, { log })
-  const body = (ok ? 'RESOLVED ' : 'ALERT ') + text
+  const record = () => withStateLock(file, () => { const fresh = readState(file); fresh[key] = ok ? { at: t, resolved: true } : { at: t, since, resolved: false }; writeState(file, fresh) }, { log })
+  const body = (kind === 'STILL' ? `STILL (since ${utc(since)}) ` : kind + ' ') + text
+  const line = `${emojiOf(key, { ok })} Proof of Stock: ${body}`
   const token = alertToken(env), chat = env.STP_ALERT_TELEGRAM_CHAT
-  if (!token || !chat || typeof fetchImpl !== 'function') { log(`[alert] ${key}: ${body}`); await record(); return 'logged' }
-  const r = await sendTelegram(`Proof of Stock: ${body}`, { env, fetchImpl })
+  if (!token || !chat || typeof fetchImpl !== 'function') { log(`[alert] ${key}: ${line}`); await record(); return 'logged' }
+  const r = await sendTelegram(line, { env, fetchImpl })
   if (r.ok) { await record(); return 'sent' }
   log(`[alert] ${key}: telegram ${r.why}${r.retryAfterS ? ' (retry after ' + r.retryAfterS + ' s)' : ''}; ${body}`)
   return 'failed'

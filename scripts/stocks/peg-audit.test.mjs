@@ -136,7 +136,7 @@ console.log('in the daily message')
   const text = 'Base, readings of 2026-12-05 (10 read, 9 with a premium):\n' + Array.from({ length: 8 }, (_, i) => `- finding ${i}: ` + 'x'.repeat(120)).join('\n')
   let d = foldDigest(emptyDigest(), [{ key: 'audit:base:2026-12-05', bad: true, text }, { key: 'shape:base:coinbase:x', bad: true, text: 'Base: the format changed' }], T0).digest
   const m = digestMessage(d, T0)
-  check('under its own title, whole, and not among the format changes', m.text.startsWith('Peg audit of the day before (what the site showed):\n' + text + '\n') && /Format changes:\n- [^\n]*Base: the format changed$/.test(m.text) && text.length > DIGEST_LINE_CHARS, m.text)
+  check('under its own title, whole, and not among the format changes', m.text.startsWith('Peg audit of the day before (what the site showed):\n' + text + '\n') && /Format changes:\n🟢 [^\n]*Base: the format changed$/.test(m.text) && text.length > DIGEST_LINE_CHARS, m.text)
   check('told once', m.rest.events.length === 0)
   d = foldDigest(d, [{ key: 'audit:base:2026-12-05', bad: true, text: 'again' }], T0).digest
   check('the same chain and day is not told twice', d.events.filter((e) => e.key === 'audit:base:2026-12-05').length === 1)

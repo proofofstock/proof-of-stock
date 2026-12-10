@@ -1,0 +1,107 @@
+// scripts/lib/severity.mjs: how bad each alert is, in one table (owner, 10.12: "colour them: green low, yellow medium,
+// red critical"). Every message the host sends to Telegram starts with the emoji of its level, so the owner sees at a
+// glance whether to stop what they are doing.
+//
+//   🔴 critical  a user-facing answer is wrong or missing: the site or MCP down, simulate_buy / check_before_buy failing,
+//                the issuer list unreadable or stale past its limit (no verdict), payments failing or needing a person.
+//   🟡 medium    the data behind a page is aging or degraded, but the answers still hold: the look-alike list hours old,
+//                who-bought frozen, a collector or timer stuck, the canary red, the daily live check blind, a backup.
+//   🟢 low       informational: format changes, pool depth facts, came-and-went items, publishing reminders, RESOLVED.
+//
+// Patterns are the alert keys with `*` for the part that varies (a chain, a unit, a transaction): `*` matches one or
+// more characters. The first pattern that matches wins. A key no pattern names is sent as medium and said in the
+// journal; scripts/lib/severity.test.mjs fails the suite before that can reach the host.
+
+export const LEVELS = Object.freeze({ critical: '🔴', medium: '🟡', low: '🟢' })
+const RANK = { low: 0, medium: 1, critical: 2 }
+
+/** [pattern, level]: every alert key the host sends. Keep it in one place. */
+export const ALERT_LEVELS = Object.freeze([
+  // The site and its answers.
+  ['site:down', 'critical'],
+  ['registry:*', 'critical'], // past its limit the site answers "registry unavailable": no verdict
+  ['co-list:*:*', 'critical'], // /denylist.json is 503 and no look-alike list
+  ['factory-check:*', 'critical'], // every record of the chain is held: no verdict
+  ['list-conflict:*', 'critical'], // verdicts withheld for records the chain contradicts
+  ['mirror-list:*', 'critical'], // verdicts withheld for tokens the factory never made
+  ['probe:state', 'medium'], // the probe cannot keep its counts: its own alerts are blind
+  ['probe:*', 'critical'], // simulate_buy / check_before_buy failed the live probe
+  ['faults:simulate', 'critical'], // callers got an error instead of an answer
+  ['invariants:*:errors', 'medium'], // the daily live check is blind
+  ['invariants:*:nodes', 'medium'],
+  ['invariants:*', 'critical'], // served answers break their own rules
+  // Payments.
+  ['x402:paused', 'critical'],
+  ['x402:reconcile-more', 'critical'],
+  ['x402:reconcile-unreadable', 'critical'],
+  ['x402:reconcile:*', 'critical'],
+  ['x402:late:*', 'critical'],
+  ['x402:unknown:*', 'critical'],
+  ['x402:gas', 'critical'], // below a day's gas the settlement stops
+  ['payments:unreadable', 'critical'],
+  ['payments:wallet', 'medium'],
+  // Data aging or degraded; the answers still hold (they say stale or unknown).
+  ['readings:*', 'medium'],
+  ['run:*', 'medium'],
+  ['list-awaiting:*', 'medium'],
+  ['mirror-stale:*', 'medium'],
+  ['mirror-revoked:*', 'medium'],
+  ['impostors:*', 'medium'],
+  ['impostor-buyers:*', 'medium'],
+  ['impostor-buyers-ledger:*', 'medium'],
+  ['dexscreener:*', 'medium'],
+  ['rpc:*', 'medium'],
+  ['disagree:*', 'medium'],
+  ['pool-life:*', 'medium'],
+  ['pools:*', 'medium'], // pools:state, pools:restore, pools:<chain>:read
+  ['b20:base:blind', 'medium'], // passports say unknown until a read succeeds
+  ['b20:base:pair', 'medium'],
+  ['b20:state', 'medium'],
+  ['b20:undelivered:*', 'medium'],
+  ['token-streams:*', 'medium'],
+  ['probe-source:*', 'medium'],
+  ['probe-quote:*', 'medium'],
+  ['limit:state', 'medium'],
+  ['limit:partner:*', 'medium'],
+  ['canary', 'medium'], // the outside check itself (scripts/canary.mjs)
+  ['canary:runs', 'medium'],
+  ['canary:failed', 'medium'],
+  ['timer:*', 'medium'],
+  ['unit:*', 'medium'], // a unit failed (scripts/stocks/notify-failure.mjs)
+  ['restarts:*', 'medium'],
+  ['disk:*', 'medium'],
+  ['backup:*', 'medium'],
+  ['anchor:daily', 'medium'],
+  ['digest:state', 'medium'],
+  ['watchdog:site', 'critical'], // scripts/watchdog/watchdog.mjs, from the other host
+  ['watchdog:silent', 'medium'],
+  // Informational.
+  ['lone-pool:*', 'low'],
+  ['slow:*', 'low'],
+  ['shape:*', 'low'],
+  ['audit:*', 'low'],
+  ['stale:*', 'low'], // publishing is the owner's own step
+  ['limit:partner-near:*', 'low'],
+  ['limit:free', 'low'],
+])
+
+const toRegExp = (p) => new RegExp('^' + p.split('*').map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.+') + '$')
+const COMPILED = ALERT_LEVELS.map(([p, level]) => [toRegExp(p), level, p])
+
+/** The level of an alert key ('critical' | 'medium' | 'low'), or null when no pattern names it. */
+export function levelOf (key) {
+  const k = typeof key === 'string' ? key : ''
+  for (const [re, level] of COMPILED) if (re.test(k)) return level
+  return null
+}
+/** The emoji a message for `key` starts with. A resolved condition is always green; an unknown key is yellow. */
+export function emojiOf (key, { ok = false } = {}) {
+  if (ok) return LEVELS.low
+  return LEVELS[levelOf(key) || 'medium']
+}
+/** The emoji of the worst of several keys (green when there are none). */
+export function worstEmoji (keys) {
+  let worst = 'low'
+  for (const k of keys || []) { const l = levelOf(k) || 'medium'; if (RANK[l] > RANK[worst]) worst = l }
+  return LEVELS[worst]
+}

@@ -255,7 +255,7 @@ export const probeLine = (results) => '[stp-health] probe ' + JSON.stringify(res
 // The site counts every exception and 5xx that /api/simulate, /api/check_before_buy and the two MCP tools served, since
 // its process started, and answers the counts at /api/status/faults. The probe above asks three questions a run; this
 // sees every caller's. The first fault in a window is enough: it is told at once, the check stays red for FAULT_WINDOW_MS
-// after the last one (alert() tells a key at most hourly), and it clears after a window without one.
+// after the last one (alert() reminds of an open key every 6 h at most), and it clears after a window without one.
 export const FAULT_WINDOW_MS = 3600e3
 export const FAULT_ALERT_KINDS = Object.freeze(['exception', 'server_error'])
 const FAULT_ROUTE_NAME = { simulate: '/api/simulate', check_before_buy: '/api/check_before_buy', 'mcp:simulate_buy': 'MCP simulate_buy', 'mcp:check_before_buy': 'MCP check_before_buy', mcp: '/mcp' }

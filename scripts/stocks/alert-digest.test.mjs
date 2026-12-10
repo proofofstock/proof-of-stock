@@ -87,17 +87,17 @@ console.log('the daily message')
   d = foldDigest(d, [{ key: 'shape:robinhood:assets:x', bad: true, text: 'Robinhood Chain: the format of assets changed' }], T0).digest
   d = addPools(d, 'title\nBase WDCc: drained')
   const m = digestMessage(d, T0 + 3 * 3600e3)
-  check('what came and went is said, with its start and end', /Came and went:\n- 12-05 04:00 to 12-05 06:00 UTC: DexScreener failing/.test(m.text), m.text)
-  check('format changes and pool lines are in it', /Format changes:\n- 12-05 04:00 UTC: Robinhood Chain: the format of assets changed/.test(m.text) && /Pools changed \(depth facts, not verdicts\):\nBase WDCc: drained/.test(m.text), m.text)
+  check('what came and went is said, with its start and end', /Came and went:\n🟢 12-05 04:00 to 12-05 06:00 UTC: DexScreener failing/.test(m.text), m.text)
+  check('format changes and pool lines are in it', /Format changes:\n🟢 12-05 04:00 UTC: Robinhood Chain: the format of assets changed/.test(m.text) && /Pools changed \(depth facts, not verdicts\):\n🟢 Base WDCc: drained/.test(m.text), m.text)
   check('a flap is only counted', /Short flaps \(under an hour, not described\): slow:base 1x\./.test(m.text), m.text)
-  check('what is still open is said last, with since when', /Still open:\n- since 12-05 04:00 UTC \(3 h\): AAPL apart$/.test(m.text), m.text)
+  check('what is still open is said last, with since when', /Still open:\n🟢 since 12-05 04:00 UTC \(3 h\): AAPL apart$/.test(m.text), m.text)
   check('once delivered, what it showed is dropped and what is still open stays', Object.keys(m.rest.open).join() === 'lone-pool:robinhood' && m.rest.closed.length === 0 && Object.keys(m.rest.flaps).length === 0 && m.rest.events.length === 0 && m.rest.pools.length === 0 && m.rest.poolsMore === 0 && !/held back/.test(m.text))
   let big = emptyDigest()
   for (let i = 0; i < 60; i++) big = addPools(big, 'title\nBase TOKEN' + i + ': ' + 'y'.repeat(100))
   for (let i = 0; i < 40; i++) big.closed.push({ key: 'slow:base', since: T0, until: T0 + 3600e3, text: 'closed ' + i + ' ' + 'z'.repeat(80) })
   const cut = digestMessage(big, T0, 2000)
   check('a long digest stays under its budget', cut.text.length <= 2000, String(cut.text.length))
-  check('...shows the first items, in order', /^Came and went:\n- 12-05 04:00 to 12-05 05:00 UTC: closed 0 /.test(cut.text), cut.text.slice(0, 80))
+  check('...shows the first items, in order', /^Came and went:\n🟢 12-05 04:00 to 12-05 05:00 UTC: closed 0 /.test(cut.text), cut.text.slice(0, 80))
   const shown = (cut.text.match(/closed \d+ /g) || []).length
   check('...and holds back the rest for the next message instead of dropping it, saying how many', cut.rest.closed.length === 40 - shown && cut.rest.closed[0].text.startsWith('closed ' + shown + ' ') && cut.rest.pools.length === DIGEST_POOL_LINES && cut.rest.poolsMore === 30 && /more item\(s\) held back/.test(cut.text), `${shown} ${cut.rest.closed.length} ${cut.rest.pools.length} ${cut.rest.poolsMore}`)
   const one = { ...emptyDigest(), events: [{ key: 'shape:base:x', at: T0, text: 'q'.repeat(5000) }] }
@@ -134,7 +134,7 @@ console.log('one run of stp-health')
   const msgs = []
   await runDigest({ file, checks: [], now: T0 + 2 * 3600e3, tell, due: () => true, heartbeat: () => 'daily check: all 3 checks green.', send: async (t) => { msgs.push(t); return { ok: false } } })
   check('a refused daily message keeps the whole digest for tomorrow', msgs.length === 1 && readDigest(file).digest.pools.length === 1 && readDigest(file).digest.open['lone-pool:robinhood'])
-  check('the daily message is the heartbeat with the digest under it', /^Proof of Stock: daily check: all 3 checks green\.\n\nPools changed/.test(msgs[0]) && /Still open:/.test(msgs[0]), msgs[0])
+  check('the daily message is the heartbeat with the digest under it', /^🟢 Proof of Stock: daily check: all 3 checks green\.\n\nPools changed/.test(msgs[0]) && /Still open:/.test(msgs[0]), msgs[0])
   await runDigest({ file, checks: [], now: T0 + 3 * 3600e3, tell, due: () => true, heartbeat: () => 'x', send: async (t) => { msgs.push(t); return { ok: true } } })
   check('a delivered one empties what it showed and keeps what is open', readDigest(file).digest.pools.length === 0 && readDigest(file).digest.open['lone-pool:robinhood'])
   const huge = 'h'.repeat(1500)
@@ -142,8 +142,11 @@ console.log('one run of stp-health')
   writeDigest(file, many)
   let long = ''
   await runDigest({ file, checks: [], now: T0, tell, due: () => true, heartbeat: () => huge, send: async (t) => { long = t; return { ok: true } } })
-  check('the whole message, heartbeat included, fits Telegram', long.length <= TELEGRAM_MAX_CHARS && long.startsWith('Proof of Stock: ' + huge), String(long.length))
+  check('the whole message, heartbeat included, fits Telegram', long.length <= TELEGRAM_MAX_CHARS && long.startsWith('🟢 Proof of Stock: ' + huge), String(long.length))
   check('...and what did not fit waits for the next one', readDigest(file).digest.pools.length > 0)
+  let graded = ''
+  await runDigest({ file, checks: [{ key: 'impostors:robinhood', bad: true, text: 'old' }, { key: 'site:down', bad: true, text: 'down' }], now: T0, tell, due: () => true, heartbeat: () => 'red', send: async (t) => { graded = t; return { ok: true } } })
+  check('the daily message takes the emoji of the worst red check told at once (owner, 10.12)', graded.startsWith('🔴 Proof of Stock: red'), graded.slice(0, 40))
   const pfile = path.join(tmp, 'ro', 'd.json')
   let cursorBack = null
   const told2 = []

@@ -163,13 +163,13 @@ console.log('a run, end to end')
   check('run 2, Telegram down: not delivered, and the run says so (exit 1)', !r.ok && r.failed.join() === 'site:alert' && sent.length === 0)
   t += 5 * MIN; tgUp = true
   r = await go()
-  check('run 3: the alert goes out now, prefixed so it is known for the watchdog', r.ok && sent.length === 1 && /^Proof of Stock watchdog: ALERT site down/.test(sent[0]), sent.join(' | '))
+  check('run 3: the alert goes out now, prefixed so it is known for the watchdog', r.ok && sent.length === 1 && /^🔴 Proof of Stock watchdog: ALERT site down/.test(sent[0]), sent.join(' | '))
   t += 5 * MIN
   r = await go()
   check('run 4, still down: quiet within the hour', r.ok && sent.length === 1)
   t += 5 * MIN; site = 200
   r = await go()
-  check('run 5, back: one RESOLVED', r.ok && sent.length === 2 && /^Proof of Stock watchdog: RESOLVED site answers again after 15 min/.test(sent[1]), sent.join(' | '))
+  check('run 5, back: one RESOLVED', r.ok && sent.length === 2 && /^🟢 Proof of Stock watchdog: RESOLVED site answers again after 15 min/.test(sent[1]), sent.join(' | '))
   check('...and the state on disk is clean', JSON.stringify(JSON.parse(fs.readFileSync(file, 'utf8'))) === JSON.stringify({ downRuns: 0, conds: {} }))
   fs.rmSync(tmp, { recursive: true, force: true })
 }

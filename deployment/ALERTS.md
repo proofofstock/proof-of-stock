@@ -65,7 +65,7 @@ server (the old production host, whose `stp-*` units are disabled) and asks the 
 The same alert at most once an hour while it lasts, and one RESOLVED when it clears. Its throttle is recorded only once
 Telegram took the message (three tries a message), so an undelivered alert is sent again on the next run, and the run
 exits 1 (`systemctl --failed` on the second server shows it). Its state is `/var/lib/pos-watchdog/state.json`. The messages start
-with `Proof of Stock watchdog:`, so they are told apart from the host's own.
+with a level emoji (🔴 site down, 🟡 silent, 🟢 resolved) and `Proof of Stock watchdog:`, so they are told apart from the host's own.
 
 The script is one file of node built-ins: the second server gets no release, so it is copied there by itself. Nothing watches the
 watchdog yet: if the second server goes down, nobody says so.
@@ -126,7 +126,7 @@ Owner, 05.12.2026: too many alerts to read. So the checks are split in two (`scr
   cannot be read or written is itself an alert at once (`digest:state`). Keys still red from before the digest began
   are taken over from the alert state with the time they were last told.
 
-The same alert is sent at most once an hour while it lasts. The throttle and a resolution are recorded only once the message is delivered, under a lock on the state file shared by `stp-health` and `stp-alert@`, so a failed alert is tried again and no writer loses another's entry. The thresholds are `THRESHOLDS` and the constants beside
+An ongoing problem is sent once when it starts (`ALERT`), reminded every 6 hours while it lasts (`STILL (since ...)`), and sent once as `RESOLVED` when it clears (owner, 10.12: the same look-alike alert came every hour for nine hours). Its key names the problem, never its age, so "8 h old" and "9 h old" are one alert. Each message starts with the emoji of its level: 🔴 critical (a user-facing answer is wrong or missing), 🟡 medium (data aging or degraded, the answers still hold), 🟢 low (informational, and every `RESOLVED`). The levels are one table, `ALERT_LEVELS` in `scripts/lib/severity.mjs`, and `scripts/lib/severity.test.mjs` fails when a key has none. The daily message takes the emoji of the worst red check. The throttle and a resolution are recorded only once the message is delivered, under a lock on the state file shared by `stp-health` and `stp-alert@`, so a failed alert is tried again and no writer loses another's entry. The thresholds are `THRESHOLDS` and the constants beside
 each check in `scripts/stocks/health-check.mjs`.
 
 The four `stale:` checks compare the release `stp-health` runs from (`/opt/stp/current`) with what the world sees

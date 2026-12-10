@@ -5,7 +5,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { alert } from '../lib/alert.mjs'
+import { alert, REMIND_MS } from '../lib/alert.mjs'
 import { evaluate, lastRun, THRESHOLDS, CO_LIST_START_GRACE_S } from './health-check.mjs'
 import { CO_LIST_EVERY_MS } from '../../evm/core/stocks/issuers.mjs'
 import { digestKind } from './alert-digest.mjs'
@@ -27,11 +27,11 @@ console.log('alerts')
   const fetchImpl = async (url, init) => { sentTo.push({ url, body: JSON.parse(init.body) }); return { ok: true, status: 200, json: async () => ({ ok: true, result: { message_id: sentTo.length } }) } }
   let t = 1_000_000
   const o = { env, fetchImpl, now: () => t, log: (m) => logs.push(m) }
-  check('an alert goes to the owner\'s chat through the bot', (await alert({ key: 'a', text: 'x broke' }, o)) === 'sent' && sentTo[0].body.chat_id === '42' && /^Proof of Stock: ALERT x broke$/.test(sentTo[0].body.text) && sentTo[0].url.includes('/botTOKEN-123/sendMessage'))
+  check('an alert goes to the owner\'s chat through the bot', (await alert({ key: 'a', text: 'x broke' }, o)) === 'sent' && sentTo[0].body.chat_id === '42' && /^🟡 Proof of Stock: ALERT x broke$/.test(sentTo[0].body.text) && sentTo[0].url.includes('/botTOKEN-123/sendMessage'))
   t += 60e3
-  check('...the same key within the hour is not sent again', (await alert({ key: 'a', text: 'x broke' }, o)) === 'suppressed' && sentTo.length === 1)
-  t += 3600e3
-  check('...but after an hour it reminds', (await alert({ key: 'a', text: 'x broke' }, o)) === 'sent' && sentTo.length === 2)
+  check('...the same key within 6 hours is not sent again', (await alert({ key: 'a', text: 'x broke' }, o)) === 'suppressed' && sentTo.length === 1)
+  t += REMIND_MS - 60e3
+  check('...but after 6 hours it reminds, as STILL', (await alert({ key: 'a', text: 'x broke' }, o)) === 'sent' && sentTo.length === 2 && /^🟡 Proof of Stock: STILL \(since [^)]+ UTC\) x broke$/.test(sentTo[1].body.text))
   check('a cleared condition is said once', (await alert({ key: 'a', text: 'x works', ok: true }, o)) === 'sent' && /RESOLVED x works/.test(sentTo[2].body.text) && (await alert({ key: 'a', text: 'x works', ok: true }, o)) === 'none')
   check('...and a check that was never bad says nothing', (await alert({ key: 'b', text: 'fine', ok: true }, o)) === 'none' && sentTo.length === 3)
   const down = await alert({ key: 'c', text: 'y broke' }, { ...o, fetchImpl: async () => { throw new Error('ECONNRESET TOKEN-123') } })

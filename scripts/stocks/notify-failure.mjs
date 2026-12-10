@@ -12,5 +12,6 @@ const what = {
   'stp-health.service': 'the health check itself failed',
   'stp-invariants.service': 'the daily live check of simulate_buy answers did not finish (the token list could not be read, or an alert could not be delivered)',
 }[unit] || 'it failed'
-// One message per failed unit an hour at most; the next health check says when things are fine again.
-await alert({ key: `unit:${unit}`, text: `${unit}: ${what}. See journalctl -u ${unit} on the host.` }, { everyMs: 3600e3 })
+// The first failure is told at once; failing again within the reminder period (6 h, scripts/lib/alert.mjs) is not told
+// again (owner, 10.12: stp-impostors failing every hour sent the same message every hour).
+await alert({ key: `unit:${unit}`, text: `${unit}: ${what}. See journalctl -u ${unit} on the host.` })

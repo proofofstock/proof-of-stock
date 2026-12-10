@@ -37,6 +37,10 @@ export const WATCHDOG_TIMEOUT_MS = 15_000
 /** Telegram is tried this many times a message before the run gives up on it (and exits 1). */
 export const SEND_TRIES = 3
 
+/** The level emoji of each message (owner, 10.12). A copy of the watchdog:* rows of scripts/lib/severity.mjs, since this
+ *  file imports nothing; scripts/lib/severity.test.mjs holds the two equal. */
+export const WATCHDOG_EMOJI = Object.freeze({ site: '🔴', silent: '🟡', resolved: '🟢' })
+export const watchdogEmoji = (m) => m.kind === 'resolved' ? WATCHDOG_EMOJI.resolved : (WATCHDOG_EMOJI[m.key] || '🟡')
 const minutes = (ms) => Math.max(1, Math.round(ms / 60e3))
 const utc = (ms) => new Date(ms).toISOString().slice(0, 16).replace('T', ' ') + ' UTC'
 
@@ -152,7 +156,7 @@ export async function run ({ env = process.env, fetchImpl = fetch, now = () => D
   let { state, messages } = decide(readState(file), obs, t, { host })
   const sent = [], failed = []
   for (const m of messages) {
-    const ok = await sendTelegram(`Proof of Stock watchdog: ${m.kind === 'resolved' ? 'RESOLVED' : 'ALERT'} ${m.text}`, { env, fetchImpl, log, ...(sleep ? { sleep } : {}) })
+    const ok = await sendTelegram(`${watchdogEmoji(m)} Proof of Stock watchdog: ${m.kind === 'resolved' ? 'RESOLVED' : 'ALERT'} ${m.text}`, { env, fetchImpl, log, ...(sleep ? { sleep } : {}) })
     if (ok) { state = delivered(state, m, t); sent.push(m.key + ':' + m.kind) } else failed.push(m.key + ':' + m.kind)
   }
   const kept = writeState(file, state)

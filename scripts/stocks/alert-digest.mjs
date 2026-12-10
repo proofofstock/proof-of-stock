@@ -15,6 +15,7 @@
 // did not fit waits for the next one, and what is still open stays open.
 import fs from 'node:fs'
 import path from 'node:path'
+import { LEVELS, emojiOf, worstEmoji } from '../lib/severity.mjs'
 
 const CHAIN = '(base|robinhood)'
 /** Checks whose state (bad, then cleared) is told in the daily message. Exact keys, never a bare prefix. */
@@ -136,9 +137,9 @@ export function digestMessage (digest, now, max = Infinity) {
   const rest = { ...emptyDigest(), open: d.open }
   const sections = [
     { title: 'Peg audit of the day before (what the site showed):', items: d.events.filter(isAudit), line: (e) => e.text, max: DIGEST_AUDIT_CHARS, keep: (x) => rest.events.push(x) },
-    { title: 'Came and went:', items: d.closed, line: (c) => `- ${hhmm(c.since)} to ${hhmm(c.until)} UTC: ${c.text}`, keep: (x) => rest.closed.push(x) },
-    { title: 'Format changes:', items: d.events.filter((e) => !isAudit(e)), line: (e) => `- ${hhmm(e.at)} UTC: ${e.text}`, keep: (x) => rest.events.push(x) },
-    { title: 'Pools changed (depth facts, not verdicts):', items: d.pools, line: (l) => l, keep: (x) => rest.pools.push(x) },
+    { title: 'Came and went:', items: d.closed, line: (c) => `${LEVELS.low} ${hhmm(c.since)} to ${hhmm(c.until)} UTC: ${c.text}`, keep: (x) => rest.closed.push(x) },
+    { title: 'Format changes:', items: d.events.filter((e) => !isAudit(e)), line: (e) => `${LEVELS.low} ${hhmm(e.at)} UTC: ${e.text}`, keep: (x) => rest.events.push(x) },
+    { title: 'Pools changed (depth facts, not verdicts):', items: d.pools, line: (l) => `${LEVELS.low} ${l}`, keep: (x) => rest.pools.push(x) },
   ]
   const flaps = Object.entries(d.flaps)
   const open = Object.entries(d.open).sort((a, b) => a[1].since - b[1].since)
@@ -164,8 +165,8 @@ export function digestMessage (digest, now, max = Infinity) {
     if (!full && fits(l)) add(l); else { rest.flaps = d.flaps; held++ }
   }
   let openShown = 0
-  for (const [, o] of open) {
-    const piece = (openShown ? '' : (out.length ? '\n' : '') + 'Still open:\n') + clip(`- since ${hhmm(o.since)} UTC (${span(now - o.since)}): ${o.text}`)
+  for (const [k, o] of open) {
+    const piece = (openShown ? '' : (out.length ? '\n' : '') + 'Still open:\n') + clip(`${emojiOf(k)} since ${hhmm(o.since)} UTC (${span(now - o.since)}): ${o.text}`)
     if (!full && fits(piece)) { add(piece); openShown++ } else full = true
   }
   if (held || openShown < open.length) add(`(${held + open.length - openShown} more item(s) held back for the next daily message.)`)
@@ -206,7 +207,8 @@ export async function runDigest ({ file, checks, now, tell, tellPools = null, du
     for (const ch of (pools && pools.checks) || []) sent.push([ch.key, await tell(ch)])
   }
   if (await due()) {
-    const hb = 'Proof of Stock: ' + heartbeat(folded.instant)
+    // Its emoji is the worst level among the checks told at once that are red now; green when none is (owner, 10.12).
+    const hb = worstEmoji(folded.instant.filter((c) => c.bad).map((c) => c.key)) + ' Proof of Stock: ' + heartbeat(folded.instant)
     log('[stp-health] daily digest, in full:\n' + (digestMessage(digest, now).text || '(empty)'))
     const m = digestMessage(digest, now, TELEGRAM_MAX_CHARS - hb.length - 2)
     let r = null

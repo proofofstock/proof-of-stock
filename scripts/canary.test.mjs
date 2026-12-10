@@ -87,5 +87,7 @@ const wf = fs.readFileSync(new URL('../.github/workflows/canary.yml', import.met
 check('the workflow runs only in the public repository, on GitHub\'s runners, every 30 minutes', /if: github\.repository == 'proofofstock\/proof-of-stock'/.test(wf) && /runs-on: ubuntu-latest/.test(wf) && !/self-hosted/.test(wf) && /cron: '11,41 \* \* \* \*'/.test(wf))
 check('...names every action by its commit, reads only, and holds no secret and no bot token (stp-health alerts on its runs)', (wf.match(/uses: [^\n]+/g) || []).every((l) => /@[0-9a-f]{40}\b/.test(l)) && /permissions:\n {2}contents: read/.test(wf) && !/secrets\./.test(wf) && !/[0-9]{8,}:[A-Za-z0-9_-]{30,}/.test(wf))
 
+check('...installs the runtime dependencies from the lock, without install scripts, before it runs the canary (registries.mjs imports @noble/hashes)', /- run: npm ci --ignore-scripts --omit=dev[^\n]*\n\s*- run: node scripts\/canary\.mjs/.test(wf))
+
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) { for (const x of failures) console.log(x); process.exit(1) }

@@ -28,6 +28,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { isEntryPoint } from '../lib/invoked-directly.mjs'
 import { alert, sendTelegram } from '../lib/alert.mjs'
+import { LEVELS } from '../lib/severity.mjs'
 import { dataRoot, tokenDataset } from './data-roots.mjs'
 import { readStatus } from '../ops/pos-backup.mjs'
 import { changeText } from '../../evm/core/stocks/b20.mjs'
@@ -434,7 +435,7 @@ export async function sendB20Events ({ fetchEvents, file, send = (text) => sendT
       skipTo = page.last
     }
     if (!lines.length) break
-    const text = `Proof of Stock: B20 transfer rules changed on Base (the issuer's own rules, not a verdict change):\n` + lines.join('\n')
+    const text = `${LEVELS.low} Proof of Stock: B20 transfer rules changed on Base (the issuer's own rules, not a verdict change):\n` + lines.join('\n')
     let r = await within(send(text))
     if (r !== TIMEOUT && !r.ok && Number.isFinite(r.retryAfterS) && r.retryAfterS <= B20_RETRY_WAIT_MAX_S && left() > r.retryAfterS * 1000) { await sleep(r.retryAfterS * 1000); r = await within(send(text)) }
     if (r === TIMEOUT || !r.ok) {
@@ -445,7 +446,7 @@ export async function sendB20Events ({ fetchEvents, file, send = (text) => sendT
       fail = fail && fail.first === head ? { first: head, runs: fail.runs + 1 } : { first: head, runs: 1 }
       if (fail.runs < B20_SKIP_AFTER_RUNS) { save(); break }
       const notice = `B20: ${batch.length} change(s) could not be delivered after ${fail.runs} runs and were moved past so the ones after them are told: ${batch.map((e) => e.id).join(', ').slice(0, 900)}. The site's journal ([b20] lines) holds them.`
-      const n = await within(send('Proof of Stock: ' + notice))
+      const n = await within(send(LEVELS.medium + ' Proof of Stock: ' + notice))
       if (n === TIMEOUT || !n.ok) { save(); break }
       checks.push({ key: `b20:undelivered:${head}`, bad: true, text: notice })
       fail = null
