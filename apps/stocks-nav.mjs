@@ -98,7 +98,7 @@ export const FOOT_COLUMNS = Object.freeze([
     // The one public address, the same as security.txt, the FAQ and the docs give.
     Object.freeze({ id: 'contact', label: 'Contact', href: 'mailto:hello@proofofstock.com' }),
     Object.freeze({ id: 'x', label: 'X', href: 'https://x.com/proofofstock' }),
-    Object.freeze({ id: 'telegram', label: 'Telegram', href: 'https://t.me/proofofstockchannel' }),
+    Object.freeze({ id: 'telegram', label: 'Telegram', href: 'https://t.me/ProofofStockBot' }),
   ]) }),
 ])
 

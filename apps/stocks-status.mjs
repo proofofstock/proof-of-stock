@@ -182,16 +182,16 @@ function appsLine (u) {
 }
 
 /**
- * The one agent count (owner, 09.12), the front card's and GET /api/status/agents's: AI bots in N days, N the days
+ * The one agent count (owner, 09.12), the front card's and GET /api/status/agents's: AI, bots in N days, N the days
  * counted up to 30. Read through the card's own function (trustStripOf), so the two can never differ. A dash and why
  * while it cannot be counted.
  */
 function agentsLead (agents, now) {
   if (agents === undefined) return ''
   const t = trustStripOf({ agents, today: new Date(now).toISOString().slice(0, 10) })[1]
-  if (t.n == null) return `<div class="st-lead"><b>\u2014</b><span>AI bots: not counted (${esc(t.reason)})</span></div>`
+  if (t.n == null) return `<div class="st-lead"><b>\u2014</b><span>AI, bots: not counted (${esc(t.reason)})</span></div>`
   const title = `Programs that called our API or MCP in the last ${t.days} days: AI agents, catalogs and scanners, counted once per address and user agent; our own monitors left out.`
-  return `<div class="st-lead" title="${esc(title)}"><b>${esc(Number(t.n).toLocaleString('en-US'))}${t.atLeast ? '+' : ''}</b><span>AI bots, ${esc(t.days)} d: programs that called our API or MCP, the same count as the front page and <a href="api/status/agents">/api/status/agents</a></span></div>`
+  return `<div class="st-lead" title="${esc(title)}"><b>${esc(Number(t.n).toLocaleString('en-US'))}${t.atLeast ? '+' : ''}</b><span>AI, bots, ${esc(t.days)} d: programs that called our API or MCP, the same count as the front page and <a href="api/status/agents">/api/status/agents</a></span></div>`
 }
 
 function usageSection (u, agents, now) {

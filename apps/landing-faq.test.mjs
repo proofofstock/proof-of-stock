@@ -183,8 +183,8 @@ console.log('the agent wire in the hero')
 {
   const css = fs.readFileSync(new URL('./stocks-web/style.css', import.meta.url), 'utf8')
   const hero = (html.match(/<header class="hero">[\s\S]*?<\/header>/) || [''])[0]
-  const wire = (hero.match(/<a class="wire"[\s\S]*?<\/a>/) || [''])[0]
-  check('it leads to the agents section on the page and nowhere else', /^<a class="wire" href="#mcp" aria-label="[^"]+">/.test(wire) && html.includes('id="mcp"') && !/href="https?:/.test(wire))
+  const wire = (hero.match(/<div class="wire"[\s\S]*?class="wire-foot"[\s\S]*?<\/span><\/span>/) || [''])[0]
+  check('it is a picture, not a third button: the header and the hero connect, the card only shows (owner, 10.12)', /^<div class="wire" role="img" aria-label="[^"]+">/.test(wire) && !/href=|wire-go|connect your agent/i.test(wire))
   check('...shows a real tool, a real listed address and real field names', /verify_stock_tokens\("0xb2&hellip;108c"\)/.test(wire) && /"listed":<\/i> <span class="wire-ok">true/.test(wire) && /"impostor":<\/i> null/.test(wire) && /"list_proof":/.test(wire))
   {
     // Owner, 09.12 (prod at 1600px): the call ran past the card's right border. The card (.hero-side) is 340px wide at every width

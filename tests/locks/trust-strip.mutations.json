@@ -98,9 +98,9 @@
     },
     {
       "name": "the tile is called AI agents again",
-      "find": "agents: `AI bots, ${t.days} d`, tokens",
+      "find": "agents: `AI, bots, ${t.days} d`, tokens",
       "replace": "agents: `AI agents, ${t.days} d`, tokens",
-      "expect": "FAIL the labels: \"checks, 30 d\", \"AI bots, 30 d\""
+      "expect": "FAIL the labels: \"checks, 30 d\", \"AI, bots, 30 d\""
     },
     {
       "name": "the title says only agents, not every program",

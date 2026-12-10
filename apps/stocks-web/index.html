@@ -40,7 +40,7 @@
     <p class="lede">Proof in every answer: the issuer's own list by its hash, the pool's quote at a pinned block, a buy simulated unsigned.</p>
     <p class="hero-go"><a class="hero-cta" href="#mcp">Connect your agent<span class="i i-arrow" aria-hidden="true"></span></a></p>
     <div class="hero-side">
-      <a class="wire" href="#mcp" aria-label="Is this stock token the real one? Ask it from your agent: a public MCP server, read-only, no key. Go to the setup.">
+      <div class="wire" role="img" aria-label="Is this stock token the real one? An agent asks verify_stock_tokens and gets the listing with its proof, read-only, no key.">
         <span class="wire-head" aria-hidden="true"><span class="wire-node">agent</span><span class="wire-cable"><span class="wire-packet"></span></span><span class="wire-node">proof of stock</span></span>
         <span class="wire-title" aria-hidden="true">Is this stock token the real one?</span>
         <span class="wire-body" aria-hidden="true">
@@ -50,11 +50,11 @@
           <span class="wire-l"><i>"impostor":</i> null,</span>
           <span class="wire-l"><i>"list_proof":</i> { &hellip; }</span>
         </span>
-        <span class="wire-foot" aria-hidden="true"><span>read-only &middot; no key</span><span class="wire-go">connect your agent<span class="i i-arrow"></span></span></span>
-      </a>
+        <span class="wire-foot" aria-hidden="true"><span>read-only &middot; no key</span></span>
+      </div>
       <!-- The counts (owner, 09.12): four numbers the server writes in when it builds the page (apps/stocks-trust-strip.mjs).
            As written here each is a dash: a copy the server did not build shows no number. -->
-      <div class="trust" id="trust" role="group" aria-label="Proof of Stock in numbers"><div class="ts-grid"><div class="ts-cell ts-checks ts-off" title="checks: not counted on this copy of the page."><b class="ts-n">&mdash;</b><span class="ts-label" aria-hidden="true">checks · not counted</span><span class="ts-sr">checks: not counted on this copy of the page.</span></div><div class="ts-cell ts-agents ts-off" title="AI bots: not counted on this copy of the page."><b class="ts-n">&mdash;</b><span class="ts-label" aria-hidden="true">AI bots · not counted</span><span class="ts-sr">AI bots: not counted on this copy of the page.</span></div><div class="ts-cell ts-tokens ts-off" title="issuer tokens: not counted on this copy of the page."><b class="ts-n">&mdash;</b><span class="ts-label" aria-hidden="true">issuer tokens · not counted</span><span class="ts-sr">issuer tokens: not counted on this copy of the page.</span></div><div class="ts-cell ts-lookalikes ts-off" title="look-alikes now: not counted on this copy of the page."><b class="ts-n">&mdash;</b><span class="ts-label" aria-hidden="true">look-alikes now · not counted</span><span class="ts-sr">look-alikes now: not counted on this copy of the page.</span></div></div><a class="ts-how" href="status">How we count</a></div><!--/trust-->
+      <div class="trust" id="trust" role="group" aria-label="Proof of Stock in numbers"><div class="ts-grid"><div class="ts-cell ts-checks ts-off" title="checks: not counted on this copy of the page."><b class="ts-n">&mdash;</b><span class="ts-label" aria-hidden="true">checks · not counted</span><span class="ts-sr">checks: not counted on this copy of the page.</span></div><div class="ts-cell ts-agents ts-off" title="AI, bots: not counted on this copy of the page."><b class="ts-n">&mdash;</b><span class="ts-label" aria-hidden="true">AI, bots · not counted</span><span class="ts-sr">AI, bots: not counted on this copy of the page.</span></div><div class="ts-cell ts-tokens ts-off" title="issuer tokens: not counted on this copy of the page."><b class="ts-n">&mdash;</b><span class="ts-label" aria-hidden="true">issuer tokens · not counted</span><span class="ts-sr">issuer tokens: not counted on this copy of the page.</span></div><div class="ts-cell ts-lookalikes ts-off" title="look-alikes now: not counted on this copy of the page."><b class="ts-n">&mdash;</b><span class="ts-label" aria-hidden="true">look-alikes now · not counted</span><span class="ts-sr">look-alikes now: not counted on this copy of the page.</span></div></div><a class="ts-how" href="status">How we count</a></div><!--/trust-->
     </div>
   </header>
 
@@ -133,27 +133,32 @@
          The card at the end is one real answer, written in by the server (apps/stocks-dry-run.mjs); without one it stays hidden. -->
     <div class="dry-head">
       <h3 id="dry-title">What a real dry run means</h3>
-      <p>A price worked out from a formula is a guess about a pool. We ask the pool, and with your wallet address we run the swap itself, without signing it.</p>
+      <p>A formula guesses about a pool. We ask the pool, and with your wallet address we run the swap itself, without signing it.</p>
     </div>
     <ol class="dry-points">
-      <li><b>Quotes for your exact size, both ways.</b> The buy and the sell-back are each quoted for the dollar amount you name. On Base, Aerodrome's own quoter contract is called on chain, pinned to one block, and the answer carries that block's number and hash. KyberSwap's router is asked beside it; it names no block, and the answer says so.</li>
-      <li><b>The very transaction, not a model of it.</b> Give a wallet address and the exact swap that wallet would sign is built and run on the chain's node at the latest block. A revert comes back as a revert, before you sign anything. Where no quote fits your size, or the issuer's rules refuse the wallet, no swap is run and the answer says why.</li>
-      <li><b>The token's own rules fire.</b> The stock token's contract runs exactly as deployed: its pause, its blocklist and its transfer rules are what the dry run is for. Only the dollars and gas the wallet lacks are put in for the run, and the dollar balance and allowance are read back before the swap.</li>
-      <li><b>Never signed, never sent.</b> There is no key in that path: no transaction is signed, sent or handed back. With a wallet, that public address goes to the quote source and the chain's node, for that one answer.</li>
+      <li><b><span class="dry-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h15l-3-3M20 16H5l3 3"/></svg></span>Your size, both ways</b><span class="dry-chip">buy and sell-back · block and hash</span><details class="dry-more"><summary>How</summary><p>Quotes for your exact size, both ways. The buy and the sell-back are each quoted for the dollar amount you name. On Base, Aerodrome's own quoter contract is called on chain, pinned to one block, and the answer carries that block's number and hash. KyberSwap's router is asked beside it; it names no block, and the answer says so.</p></details></li>
+      <li><b><span class="dry-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M10 9.2l5 2.8-5 2.8z"/></svg></span>The very swap, run</b><span class="dry-chip">a revert shows before you sign</span><details class="dry-more"><summary>How</summary><p>The very transaction, not a model of it. Give a wallet address and the exact swap that wallet would sign is built and run on the chain's node at the latest block. A revert comes back as a revert, before you sign anything. Where no quote fits your size, or the issuer's rules refuse the wallet, no swap is run and the answer says why.</p></details></li>
+      <li><b><span class="dry-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.2-3 7.3-7 9-4-1.7-7-4.8-7-9V6z"/><path d="M9 12.2l2.1 2.1L15 10.4"/></svg></span>The token's own rules fire</b><span class="dry-chip">pause · blocklist · transfer rules</span><details class="dry-more"><summary>How</summary><p>The token's own rules fire. The stock token's contract runs exactly as deployed: its pause, its blocklist and its transfer rules are what the dry run is for. Only the dollars and gas the wallet lacks are put in for the run, and the dollar balance and allowance are read back before the swap.</p></details></li>
+      <li><b><span class="dry-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3"/></svg></span>Never signed, never sent</b><span class="dry-chip">no key in the path</span><details class="dry-more"><summary>How</summary><p>Never signed, never sent. There is no key in that path: no transaction is signed, sent or handed back. With a wallet, that public address goes to the quote source and the chain's node, for that one answer.</p></details></li>
     </ol>
     <table class="dry-table">
       <caption class="sr">What an estimate from a formula and a run on chain can each see</caption>
-      <thead><tr><td></td><th scope="col">An estimate from a formula</th><th scope="col">A run on chain</th></tr></thead>
+      <thead><tr><td></td><th scope="col">A formula</th><th scope="col">A run on chain</th></tr></thead>
       <tbody>
-        <tr><th scope="row">Pool ticks, fees and the route</th><td>A curve and a fee it assumes</td><td class="dry-yes">The pool's own code works out the amount for your size</td></tr>
-        <tr><th scope="row">The token's transfer rules</th><td>Not in the formula</td><td class="dry-yes">With a wallet address they execute: a pause or a refused wallet stops the dry run</td></tr>
-        <tr><th scope="row">A revert before you sign</th><td>Cannot show one</td><td class="dry-yes">Shown, where the swap would fail</td></tr>
-        <tr><th scope="row">What neither can know</th><td>The next block</td><td>The next block: a quote holds for seconds, and the answer says how many are left</td></tr>
+        <tr><th scope="row">Pool ticks, fees and the route</th><td><span class="dry-mk dry-mk-no" aria-hidden="true">✕</span>A curve and a fee it assumes</td><td class="dry-yes"><span class="dry-mk dry-mk-yes" aria-hidden="true">✓</span>The pool's own code, for your size</td></tr>
+        <tr><th scope="row">The token's transfer rules</th><td><span class="dry-mk dry-mk-no" aria-hidden="true">✕</span>Not in the formula</td><td class="dry-yes"><span class="dry-mk dry-mk-yes" aria-hidden="true">✓</span>With a wallet address they execute: a pause or a refused wallet stops the dry run</td></tr>
+        <tr><th scope="row">A revert before you sign</th><td><span class="dry-mk dry-mk-no" aria-hidden="true">✕</span>Cannot show one</td><td class="dry-yes"><span class="dry-mk dry-mk-yes" aria-hidden="true">✓</span>Shown, where the swap would fail</td></tr>
+        <tr class="dry-neither"><th scope="row">What neither can know</th><td>The next block</td><td>The next block: a quote holds for seconds, and the answer says how many are left</td></tr>
       </tbody>
     </table>
     <div class="dry-proof">
       <h4>Proof in every answer</h4>
-      <p>Every answer names the issuer list it was decided against by the hash of its sorted addresses and, where one command can do it, gives the command that computes the same hash from the issuer's own API. A quote read on chain carries its block's number and hash, so the read can be repeated at that block. <a class="inline-link" href="docs/how-to/keep-a-receipt.md">Keep a receipt</a></p>
+      <ul class="dry-proof-list">
+        <li><span class="dry-chip">issuer list</span>its hash, and the command that computes it again</li>
+        <li><span class="dry-chip">quote read on chain</span>its block's number and hash, to repeat the read</li>
+      </ul>
+      <details class="dry-more"><summary>How</summary><p>Every answer names the issuer list it was decided against by the hash of its sorted addresses and, where one command can do it, gives the command that computes the same hash from the issuer's own API. A quote read on chain carries its block's number and hash, so the read can be repeated at that block.</p></details>
+      <a class="inline-link" href="docs/how-to/keep-a-receipt.md">Keep a receipt</a>
     </div>
     <!--cmp--><div class="cmp" id="compare">
       <p class="cmp-q"><span class="cmp-q-say">One question, two kinds of answer</span><b>$100 of NVDAc on Base</b></p>
