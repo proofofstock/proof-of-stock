@@ -85,6 +85,8 @@ for (const p of PLAN) {
     if (a.use_instead) console.log(`        the issuer-listed contract is ${a.use_instead}`)
     continue
   }
+  // Right before signing: still in time, and still the code that was checked (how-to/re-check-before-signing.md).
+  // if (Date.now() > Date.parse(a.valid_until) || !(await stillTheSame(RPC, p.token, a))) continue // ask again
   // await mySwap(p.chain, p.token, p.usd, a.quote.min_received) // your own swap, signed by your own wallet
 }
 ```
@@ -96,6 +98,12 @@ The second address is a look-alike: it is denied on `issuer_listed` and `not_loo
 
 - **A quote lives seconds.** `quote.quoted_at` and `quote.valid_for_s` say how long; ask again right before the swap,
   rather than acting on an `allow` from minutes ago.
+- **An allow expires, and names the code it was about.** Never sign after `valid_until` (the verdict's limit, cut to
+  the quote's life). Before you sign, compare `code_fingerprint` with your own node's `eth_getCode` and the proxy
+  slot it names, in one batch: a proxy upgraded since the check shows as a difference. With `code_fingerprint: null`
+  (`code_fingerprint_status` `unavailable` or `off`) the answer is not bound to the token's code: read `eth_getCode`
+  yourself or check again right before signing, as `code_fingerprint_note` says. The recipe:
+  [Re-check before you sign](re-check-before-signing.md).
 - **Deterministic, not frozen.** The same inputs and the same data give the same answer. A new quote, a new pool
   reading or a new issuer price are new data, and may change it.
 - **The wallet** goes in a POST body only, to the aggregator and the node for this one answer, and is never echoed.

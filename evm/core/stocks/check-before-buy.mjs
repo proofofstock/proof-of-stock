@@ -18,6 +18,7 @@
 
 import { DEFAULT_MAX_PREMIUM, MAX_PREMIUM_MAX, USD_MIN, USD_MAX, SLIPPAGE_MIN, SLIPPAGE_MAX, DEFAULT_SLIPPAGE_BPS, looksLikeKey, KEY_WARNING, WALLET_IN_URL, unitsOf as simulateUnits, DISCLAIMER, PRICE_IMPACT_BASES, FIT_RULE, QUOTE_TTL_S } from './simulate.mjs'
 import { THIN_LIQUIDITY_USD, REFERENCE_HELD_S, READING_STALE_S } from './passport.mjs'
+import { ANSWER_TTL_S, NO_FINGERPRINT_NOTE, UNKNOWN_PROXY_NOTE } from './code-fingerprint.mjs'
 
 /** The three decisions. */
 export const DECISIONS = Object.freeze(['allow', 'deny', 'unknown'])
@@ -788,6 +789,31 @@ export function leadOf (a) {
 }
 
 /**
+ * How long a decision holds and the code it was about (evm/core/stocks/code-fingerprint.mjs): the verdict's valid_until,
+ * cut to the quote's own end (quoted_at + QUOTE_TTL_S) when a quote is in the answer; ANSWER_TTL_S from now when the
+ * verdict carries none. checked_block and code_fingerprint are the verdict's, only for the token the answer is bound to.
+ * ⚠ NO FINGERPRINT IS SAID IN WORDS (outside review, 10.12): code_fingerprint_status names why there is none, and
+ * code_fingerprint_note tells the agent the answer is not bound to the code. A proxy this site cannot follow is said
+ * too. The decision itself never changes for it.
+ */
+export function decisionBinding ({ verdict, quote, bound, now }) {
+  const ends = [now + ANSWER_TTL_S * 1000]
+  const v = bound && verdict ? Date.parse(verdict.valid_until) : NaN
+  if (Number.isFinite(v)) ends.push(v)
+  const q = quote && quote.quoted_at ? Date.parse(quote.quoted_at) : NaN
+  if (Number.isFinite(q)) ends.push(q + QUOTE_TTL_S * 1000)
+  const fp = bound && verdict ? verdict.code_fingerprint ?? null : null
+  const status = !fp ? (bound && verdict && verdict.code_fingerprint_status === 'off' ? 'off' : 'unavailable') : 'read'
+  return {
+    valid_until: new Date(Math.max(now, Math.min(...ends))).toISOString(),
+    checked_block: bound && verdict ? verdict.checked_block ?? null : null,
+    code_fingerprint: bound && verdict ? verdict.code_fingerprint ?? null : null,
+    code_fingerprint_status: status,
+    code_fingerprint_note: status !== 'read' ? NO_FINGERPRINT_NOTE : fp?.proxy === 'unknown' ? UNKNOWN_PROXY_NOTE : null,
+  }
+}
+
+/**
  * The answer for a token simulate_buy answered (its 200).
  * @param {object} o
  * @param {object} o.input
@@ -815,6 +841,8 @@ export function assemble ({ input, sim, passport, current = null, now, links = {
     disclaimer: `allow means each enforced rule of this policy held at the time its evidence states. ${DISCLAIMER}`,
     links: { simulate: links.simulate ?? null, passport: links.passport ?? null, docs: links.docs ?? null },
   }
+  // Re-check after valid_until; before signing, compare code_fingerprint with eth_getCode (docs/how-to/check-before-buy.md).
+  Object.assign(a, decisionBinding({ verdict: v, quote: a.quote, bound, now }))
   a.summary = leadOf(a)
   return a
 }
@@ -837,6 +865,8 @@ export function assembleNoVerdict ({ input, body, now, links = {} }) {
     rules, failed: rules.filter((x) => x.enforced && x.ok === false).map((x) => x.rule), unchecked: rules.filter((x) => x.enforced && x.ok !== true && x.ok !== false).map((x) => x.rule),
     ...allowBasisOf(decision, rules),
     list_proof: null, use_instead: null, quote: null, simulate_outcome: null,
+    // No verdict: nothing was checked to bind to, and the answer is worth asking again at once.
+    valid_until: new Date(now).toISOString(), checked_block: null, code_fingerprint: null, code_fingerprint_status: 'unavailable', code_fingerprint_note: NO_FINGERPRINT_NOTE,
     disclaimer: `allow means each enforced rule of this policy held at the time its evidence states. ${DISCLAIMER}`,
     links: { simulate: links.simulate ?? null, passport: links.passport ?? null, docs: links.docs ?? null },
   }

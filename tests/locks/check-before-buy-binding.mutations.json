@@ -1,0 +1,52 @@
+{
+  "_finding": "check_before_buy's ALLOW holds no longer than its verdict and its quote, and names the token's code only when the answer is bound to that token.",
+  "target": "evm/core/stocks/check-before-buy.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/code-fingerprint.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the quote's life is not counted",
+      "find": "  if (Number.isFinite(q)) ends.push(q + QUOTE_TTL_S * 1000)\n",
+      "replace": "",
+      "expect": "FAIL a decision with a quote holds until the quote ends"
+    },
+    {
+      "name": "the verdict's limit is not counted",
+      "find": "  if (Number.isFinite(v)) ends.push(v)\n",
+      "replace": "",
+      "expect": "FAIL ...and until the verdict ends"
+    },
+    {
+      "name": "an unbound answer names a fingerprint",
+      "find": "    code_fingerprint: bound && verdict ? verdict.code_fingerprint ?? null : null,",
+      "replace": "    code_fingerprint: verdict ? verdict.code_fingerprint ?? null : null,",
+      "expect": "FAIL an answer not bound"
+    },
+    {
+      "name": "no fingerprint reads as read",
+      "find": "const status = !fp ? (bound && verdict && verdict.code_fingerprint_status === 'off' ? 'off' : 'unavailable') : 'read'",
+      "replace": "const status = 'read'",
+      "expect": "FAIL no fingerprint: status unavailable, and the note says"
+    },
+    {
+      "name": "the reader off reads as unavailable",
+      "find": "bound && verdict && verdict.code_fingerprint_status === 'off' ? 'off' : 'unavailable'",
+      "replace": "'unavailable'",
+      "expect": "FAIL ...the reader off: status off"
+    },
+    {
+      "name": "no fingerprint, no note",
+      "find": "code_fingerprint_note: status !== 'read' ? NO_FINGERPRINT_NOTE :",
+      "replace": "code_fingerprint_note: status !== 'read' ? null :",
+      "expect": "FAIL no fingerprint: status unavailable, and the note says"
+    },
+    {
+      "name": "a proxy that cannot be followed is not named",
+      "find": "fp?.proxy === 'unknown' ? UNKNOWN_PROXY_NOTE : null",
+      "replace": "null",
+      "expect": "FAIL a proxy that cannot be followed"
+    }
+  ]
+}

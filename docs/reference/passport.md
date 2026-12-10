@@ -156,6 +156,10 @@ some minutes after its creation. The reasons: [methodology](../explanation/metho
 | `issuer_factory` | object or null | | while the chain mirror has not caught up, or is not built | [`issuer_factory`](#field-issuer_factory) |
 | `readings_loaded` | boolean | | never null. `false` until the server has loaded its readings window once; until then a listed token shows `latest: null` and `no_readings` | `true` |
 | `registry_age_s` | integer | seconds | never null | `120` |
+| `valid_until` | string | ISO time | never null. Do not act on this passport after it: ask again | [`code_fingerprint`](#field-code_fingerprint) |
+| `checked_block` | integer or null | block | no fingerprint | `24567890` |
+| `code_fingerprint` | object or null | | not on any list, or no fresh reading | [`code_fingerprint`](#field-code_fingerprint) |
+| `code_fingerprint_status` | string | `read`, `unavailable` or `off` | never null | `"read"` |
 | `case` | object or null | | the address never had a case in the dated archive | `{ status, first_seen_at, flagged_at, source, archived_at, closed_at, events }`; `events` is a count, the events themselves are at [`/api/history/cases`](./http-api.md#route-history) |
 
 `registry_age_s` is seconds from the last successful registry read to `generated_at`. The server refreshes every 300 s
@@ -730,6 +734,34 @@ listed. `/verify` and MCP verify carry the same object, also when the list canno
 | `checked_to_block` | integer | the last block read; a token created after it is not seen yet |
 | `as_of` | ISO time or null | when the mirror last read the chain |
 | `block`, `tx`, `log_index` | only when `created` | the factory's event: anyone can find it on the explorer |
+
+<a id="field-code_fingerprint"></a>
+## `valid_until`, `checked_block`, `code_fingerprint` and `code_fingerprint_status`
+
+How long the answer holds, and the code it was about (also on `/verify`, `verify_stock_tokens`, `simulate_buy`'s
+`verdict` and `check_before_buy`). `valid_until` is the earliest of five minutes after `generated_at`, the end of the
+issuer list's freshness (900 s after it was read) and the end of the code reading's (900 s). `code_fingerprint` is
+read for every token on a list this site reads, every refresh, at one block (`checked_block`), from one node:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `scheme` | string | `"pos-code/1"`: what is hashed, by name |
+| `address` | address | the token |
+| `code_keccak` | bytes32 | keccak256 of the token's runtime code, as `eth_getCode` returns it |
+| `proxy` | string or null | `null` when the token's code has no `DELEGATECALL`; else the slot that names its target: `"eip1967"`, `"eip1967_beacon"`, `"eip1822"` or `"oz_legacy"`; `"unknown"` when it can delegate through no slot followed here |
+| `slot` | bytes32 or null | the storage slot the target was read from |
+| `beacon` | address or null | for `"eip1967_beacon"`, the beacon; the target is its `implementation()` |
+| `implementation`, `implementation_code_keccak` | address, bytes32, or null | the code the proxy runs, and keccak256 of it |
+| `digest` | bytes32 | keccak256 of four 32-byte words: `code_keccak`, the implementation, its code hash and the beacon (zeros where there is none) |
+| `block`, `read_at` | integer, ISO time | the block the slot was read at, and when |
+
+`code_fingerprint_status` is `read` with a fresh fingerprint, `unavailable` with none (a token on no list, or the node
+did not answer), and `off` when the server reads no code. With no fingerprint the answer is not bound to the code: read
+`eth_getCode` yourself or ask again right before signing. With `proxy: "unknown"` the fingerprint covers the proxy's
+own code only.
+
+Before you sign, read the same things from your own node, in one batch, and compare:
+[Re-check before you sign](../how-to/re-check-before-signing.md).
 
 <a id="field-list_proof"></a>
 ## `list_proof`

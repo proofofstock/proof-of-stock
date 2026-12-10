@@ -1,0 +1,16 @@
+{
+  "_finding": "The decision carries valid_until, checked_block and code_fingerprint at the top level, over HTTP and MCP.",
+  "target": "evm/core/stocks/check-before-buy.mjs",
+  "runner": [
+    "node",
+    "apps/code-fingerprint-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the decision carries no binding",
+      "find": "  Object.assign(a, decisionBinding({ verdict: v, quote: a.quote, bound, now }))\n",
+      "replace": "",
+      "expect": "FAIL check_before_buy carries valid_until"
+    }
+  ]
+}

@@ -438,11 +438,35 @@
         }
       ]
     },
+    "code_fingerprint": {
+      "description": "What was checked (evm/core/stocks/code-fingerprint.mjs): keccak256 of the runtime code at the token address and, for a proxy, the slot that names its target (EIP-1967, EIP-1967 beacon, EIP-1822 or legacy OpenZeppelin), the beacon if any, the implementation and keccak256 of that code, read at one block. A proxy of unknown: the code delegates through no slot followed here, and the fingerprint covers the proxy only. Compare it with your own eth_getCode and eth_getStorageAt before you sign. null when this site did not read it (a token outside the lists, or no fresh reading): code_fingerprint_status then says why.",
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["scheme", "address", "code_keccak", "proxy", "slot", "beacon", "implementation", "implementation_code_keccak", "digest", "block", "read_at"],
+          "properties": {
+            "scheme": { "const": "pos-code/1" },
+            "address": { "$ref": "#/definitions/address" },
+            "code_keccak": { "type": "string", "pattern": "^0x[0-9a-f]{64}$" },
+            "proxy": { "enum": ["eip1967", "eip1967_beacon", "eip1822", "oz_legacy", "unknown", null] },
+            "slot": { "type": ["string", "null"], "pattern": "^0x[0-9a-f]{64}$" },
+            "beacon": { "$ref": "#/definitions/address_or_null" },
+            "implementation": { "$ref": "#/definitions/address_or_null" },
+            "implementation_code_keccak": { "type": ["string", "null"], "pattern": "^0x[0-9a-f]{64}$" },
+            "digest": { "type": "string", "pattern": "^0x[0-9a-f]{64}$" },
+            "block": { "type": "integer", "minimum": 0 },
+            "read_at": { "$ref": "#/definitions/iso_time" }
+          }
+        }
+      ]
+    },
     "in_registry": {
       "type": "object",
       "required": ["address", "chain_id", "generated_at", "not_trading_signal", "market_now", "in_registry", "resembles", "issuer", "asset_class", "identity",
         "reference", "latest", "transfers", "series", "notes", "chain", "links", "sources", "same_stock_elsewhere", "impostor_listing",
-        "readings_loaded", "registry_age_s"],
+        "readings_loaded", "registry_age_s", "valid_until", "checked_block", "code_fingerprint", "code_fingerprint_status"],
       "additionalProperties": false,
       "properties": {
         "transfers": { "$ref": "#/definitions/transfers" },
@@ -472,6 +496,10 @@
         "impostor_listing": { "type": "null" },
         "case": { "$ref": "#/definitions/case" },
         "readings_loaded": { "type": "boolean" },
+        "valid_until": { "$ref": "#/definitions/iso_time", "description": "ask again after this time: the earliest of 5 minutes from generated_at, the moment the issuer list used stops being fresh, and the moment code_fingerprint stops being fresh" },
+        "checked_block": { "type": ["integer", "null"], "minimum": 0, "description": "the block code_fingerprint was read at; null with no fingerprint" },
+        "code_fingerprint": { "$ref": "#/definitions/code_fingerprint" },
+        "code_fingerprint_status": { "enum": ["read", "unavailable", "off"], "description": "read: code_fingerprint was read and is fresh; unavailable: no fresh reading for this token (outside the lists, or the node did not answer), so the answer is not bound to the code: read eth_getCode yourself or check again right before signing; off: this server reads no code" },
         "registry_age_s": { "type": "integer", "minimum": 0 }
       }
     },
@@ -479,7 +507,7 @@
       "type": "object",
       "required": ["address", "chain_id", "generated_at", "not_trading_signal", "market_now", "in_registry", "issuer", "asset_class", "resembles", "untrusted_text", "identity",
         "latest", "series", "notes", "chain", "links", "sources", "same_stock_elsewhere", "impostor_listing",
-        "readings_loaded", "registry_age_s"],
+        "readings_loaded", "registry_age_s", "valid_until", "checked_block", "code_fingerprint", "code_fingerprint_status"],
       "additionalProperties": false,
       "properties": {
         "address": { "$ref": "#/definitions/address" },
@@ -515,6 +543,10 @@
         "co_registries_unavailable": { "description": "the co-issuer lists on this chain that were not read lately (issuer:chain); present only then. They may name this address, so the passport makes no look-alike claim: resembles and impostor_listing are null.", "type": "array", "minItems": 1, "items": { "type": "string" } },
         "case": { "$ref": "#/definitions/case" },
         "readings_loaded": { "type": "boolean" },
+        "valid_until": { "$ref": "#/definitions/iso_time", "description": "ask again after this time: the earliest of 5 minutes from generated_at, the moment the issuer list used stops being fresh, and the moment code_fingerprint stops being fresh" },
+        "checked_block": { "type": ["integer", "null"], "minimum": 0, "description": "the block code_fingerprint was read at; null with no fingerprint" },
+        "code_fingerprint": { "$ref": "#/definitions/code_fingerprint" },
+        "code_fingerprint_status": { "enum": ["read", "unavailable", "off"], "description": "read: code_fingerprint was read and is fresh; unavailable: no fresh reading for this token (outside the lists, or the node did not answer), so the answer is not bound to the code: read eth_getCode yourself or check again right before signing; off: this server reads no code" },
         "registry_age_s": { "type": "integer", "minimum": 0 }
       }
     }

@@ -1,0 +1,16 @@
+{
+  "_finding": "The code reader's background cycle takes a node answer as an anonymous caller, so it never spends the reserve kept for paid callers (#483).",
+  "target": "apps/stocks-simulate.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-simulate.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the code reader spends the paid reserve",
+      "find": "nodePermit: () => nodePermit(false) }",
+      "replace": "nodePermit: () => nodePermit(true) }",
+      "expect": "FAIL the code reader's permit stops at cap − reserve"
+    }
+  ]
+}

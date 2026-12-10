@@ -1,0 +1,22 @@
+{
+  "_finding": "verify_stock_tokens says how long the batch holds and to compare code_fingerprint before signing.",
+  "target": "apps/stocks-mcp-http.mjs",
+  "runner": [
+    "node",
+    "apps/code-fingerprint-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the sentence does not say it",
+      "find": "        if (until) parts.push(",
+      "replace": "        if (false) parts.push(",
+      "expect": "FAIL verify_stock_tokens: the same fields"
+    },
+    {
+      "name": "the batch has no valid_until",
+      "find": "list_proof: data.listProof ? data.listProof(args.chain, reg) : null, valid_until: until }",
+      "replace": "list_proof: data.listProof ? data.listProof(args.chain, reg) : null }",
+      "expect": "FAIL verify_stock_tokens: the same fields"
+    }
+  ]
+}

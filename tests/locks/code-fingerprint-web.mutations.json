@@ -1,0 +1,82 @@
+{
+  "_finding": "/verify, its batch, the passport and the MCP tools carry valid_until, checked_block and code_fingerprint from the code reader's last cycle, which the refresh starts and which spends simulate_buy's node answers.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/code-fingerprint-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "verify carries no binding",
+      "find": "      Object.assign(r.body, Number.isFinite(coAt) ? bindingFor(chain, r.body.address, coAt, coFreshS) : bindingFor(chain, r.body.address, reg?.at ?? null))\n",
+      "replace": "",
+      "expect": "FAIL a listed answer: valid_until"
+    },
+    {
+      "name": "verify's valid_until ignores the list's age",
+      "find": "bindingFor(chain, r.body.address, reg?.at ?? null))",
+      "replace": "bindingFor(chain, r.body.address, null))",
+      "expect": "FAIL an answer near the list's fresh limit expires with the list"
+    },
+    {
+      "name": "the passport carries no binding",
+      "find": "registry_age_s: Math.round((now() - reg.at) / 1000), ...bindingFor(chain, addr, reg.at) } }",
+      "replace": "registry_age_s: Math.round((now() - reg.at) / 1000) } }",
+      "expect": "FAIL the passport: valid_until"
+    },
+    {
+      "name": "the batch has no valid_until",
+      "find": ", list_proof: proof, valid_until: earliestValidUntil(results.map((r) => r.valid_until)) }",
+      "replace": ", list_proof: proof }",
+      "expect": "FAIL a batch: each result its own"
+    },
+    {
+      "name": "the refresh does not start the code cycle",
+      "find": "    refreshCode().catch((e) => internal('code', e, null))\n",
+      "replace": "",
+      "expect": "FAIL the refresh cycle reads the code without being asked"
+    },
+    {
+      "name": "the code cycle takes no node answer",
+      "find": "permit: () => simulator.nodePermit()",
+      "replace": "permit: () => true",
+      "expect": "FAIL a second cycle in the same minute finds the node answers spent"
+    },
+    {
+      "name": "the reader is not asked",
+      "find": "fp: codeOn ? codeReader.get(chain, addr) : null",
+      "replace": "fp: null",
+      "expect": "FAIL a listed answer: valid_until"
+    },
+    {
+      "name": "a co-issuer's answer is held to the issuer's freshness",
+      "find": "bindingFor(chain, r.body.address, coAt, coFreshS)",
+      "replace": "bindingFor(chain, r.body.address, coAt)",
+      "expect": "FAIL a co-issuer listed answer holds by its own list freshness"
+    },
+    {
+      "name": "a co-issuer's passport is held to the issuer's freshness",
+      "find": "...bindingFor(chain, addr, hit.at, coFreshS) } }",
+      "replace": "...bindingFor(chain, addr, hit.at) } }",
+      "expect": "FAIL ...and its passport the same"
+    },
+    {
+      "name": "the running service leaves it off",
+      "find": "  app.code(process.env.STP_CODE_FINGERPRINT !== 'off')\n",
+      "replace": "",
+      "expect": "FAIL the entry point turns the code reader on"
+    },
+    {
+      "name": "turning it off does nothing",
+      "find": "    code (on) { codeOn = on === true },",
+      "replace": "    code (on) { codeOn = codeOn || on === true },",
+      "expect": "FAIL turned off: no fingerprint is served"
+    },
+    {
+      "name": "the server always says the reader is on",
+      "find": "fp: codeOn ? codeReader.get(chain, addr) : null, on: codeOn })",
+      "replace": "fp: codeOn ? codeReader.get(chain, addr) : null, on: true })",
+      "expect": "FAIL turned off: no fingerprint is served, and the status says off"
+    }
+  ]
+}

@@ -1,0 +1,88 @@
+{
+  "_finding": "The code reader asks one head and one batch a cycle, at the pinned head: the four proxy slots of every token that can delegate and every known beacon's implementation(); it reads code once per chain and address, takes a node permit, and keeps its last reading through a failed, partial or backward cycle.",
+  "target": "apps/code-reader.mjs",
+  "runner": [
+    "node",
+    "apps/code-reader.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "code is read every cycle",
+      "find": "    const needCode = list.filter((a) => !known(a))",
+      "replace": "    const needCode = list",
+      "expect": "FAIL ...and no code but the address that had none"
+    },
+    {
+      "name": "slots of a plain contract are read",
+      "find": "    const slotted = list.filter((a) => !known(a) || known(a).delegates)",
+      "replace": "    const slotted = list",
+      "expect": "FAIL ...the four proxy slots of each token that can delegate"
+    },
+    {
+      "name": "every contract is taken for one that delegates",
+      "find": "{ hash: h, delegates: hasDelegatecall(code) }",
+      "replace": "{ hash: h, delegates: true }",
+      "expect": "FAIL a plain contract"
+    },
+    {
+      "name": "no permit is asked",
+      "find": "    if (!permit()) { counters.skipped_no_permit++; return }\n",
+      "replace": "",
+      "expect": "FAIL no permit: the node is not asked"
+    },
+    {
+      "name": "slots are read at latest, not the pinned head",
+      "find": "PROXY_KINDS.map((k) => ['eth_getStorageAt', [a, PROXY_SLOTS[k], at]])",
+      "replace": "PROXY_KINDS.map((k) => ['eth_getStorageAt', [a, PROXY_SLOTS[k], 'latest']])",
+      "expect": "FAIL every read is at the pinned head"
+    },
+    {
+      "name": "a known beacon is not in the batch",
+      "find": "      ...lastBeacons.map((b) => ['eth_call', [{ to: b, data: BEACON_IMPLEMENTATION_CALL }, at]]),\n",
+      "replace": "",
+      "expect": "FAIL ...the known beacon"
+    },
+    {
+      "name": "an error inside an HTTP 200 is taken as an answer",
+      "find": "    if (res.slice(0, nSlots + needCode.length).some((x) => x == null)) throw new Error('rpc_error')\n",
+      "replace": "",
+      "expect": "FAIL one call answering an error inside an HTTP 200"
+    },
+    {
+      "name": "a head behind the last reading is taken",
+      "find": "    if (last && block < last.block) throw new Error('head_behind')\n",
+      "replace": "",
+      "expect": "FAIL a head behind the last reading"
+    },
+    {
+      "name": "a head of zero is taken",
+      "find": " || BigInt(j.result) === 0n",
+      "replace": "",
+      "expect": "FAIL a head of zero"
+    },
+    {
+      "name": "one cache for every chain",
+      "find": "  const key = (chain, a) => `${chain}|${a}`",
+      "replace": "  const key = (chain, a) => a",
+      "expect": "FAIL the same address on another chain is read there"
+    },
+    {
+      "name": "a beacon that does not answer is not counted",
+      "find": "if (b && resolved === undefined) counters.beacon_unanswered++",
+      "replace": "if (false) counters.beacon_unanswered++",
+      "expect": "FAIL a beacon that does not answer"
+    },
+    {
+      "name": "a failed cycle drops the reading",
+      "find": ".catch((e) => { counters.failed++;",
+      "replace": ".catch((e) => { readings.delete(chain); counters.failed++;",
+      "expect": "FAIL a node that fails: the reading stays"
+    },
+    {
+      "name": "an address with no code is kept",
+      "find": "    if (!h || h === EMPTY_CODE_KECCAK) return",
+      "replace": "    if (!h) return",
+      "expect": "FAIL an address with no code has no fingerprint"
+    }
+  ]
+}

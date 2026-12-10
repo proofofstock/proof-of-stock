@@ -1,0 +1,34 @@
+{
+  "_finding": "A receipt carries valid_until, checked_block and code_fingerprint inside its own hash.",
+  "target": "evm/core/stocks/receipt.mjs",
+  "runner": [
+    "node",
+    "apps/code-fingerprint-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the receipt leaves the fingerprint out",
+      "find": "    code_fingerprint: body.code_fingerprint ?? null,\n",
+      "replace": "",
+      "expect": "FAIL the receipt carries"
+    },
+    {
+      "name": "the receipt leaves the block out",
+      "find": "    checked_block: body.checked_block ?? null,\n",
+      "replace": "",
+      "expect": "FAIL the receipt carries"
+    },
+    {
+      "name": "the receipt leaves valid_until out",
+      "find": "    valid_until: body.valid_until ?? null,\n",
+      "replace": "",
+      "expect": "FAIL the receipt carries"
+    },
+    {
+      "name": "the receipt leaves the status out",
+      "find": "    code_fingerprint_status: body.code_fingerprint_status ?? null,\n",
+      "replace": "",
+      "expect": "FAIL the receipt carries"
+    }
+  ]
+}

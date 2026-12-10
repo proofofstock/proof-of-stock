@@ -117,8 +117,8 @@ curl -s 'https://proofofstock.com/verify?chain=base&address=0xeeeeeeeeeeeeeeeeee
 | `addresses` | one of the two | 1 to 50 addresses free, comma-separated, each `0x` + 40 hex. Costs ⌈n/10⌉ units of the rate limit, as MCP `verify_stock_tokens` does. 51 to 150 with a [paid pass](#paid-passes): without one the answer is the pass's 402, saying why; the verdicts are the same either way. More than 150 is a 400 (the batch is a GET, and 150 addresses are what fits the proxy's request line) |
 | `receipt` | no | `1`: with `address`, add a `receipt` to keep, never cached. See [Keep a receipt of a check](../how-to/keep-a-receipt.md) |
 
-With `addresses` the answer is `{ chain, count, listed, impostors, results[], list_proof }`: one result per address, in
-the order given, all decided against one read of the list, and one `list_proof` for the batch. `address` and
+With `addresses` the answer is `{ chain, count, listed, impostors, results[], list_proof, valid_until }`: one result per address, in
+the order given, all decided against one read of the list, one `list_proof` for the batch, and the earliest `valid_until` of the results. `address` and
 `addresses` together, an empty list, more than 50 or a malformed address are a 400 that says which.
 
 The fields are documented under [`verify_stock_tokens`](./tools.md#tool-verify_stock_tokens). `listed: false` means
@@ -131,6 +131,13 @@ address proves nothing.
 Every answer also carries `list_proof` (left out of the example above): the issuer list the verdict was decided against,
 its SHA-256 and a command that computes the same digest from the issuer, so you can check the verdict without trusting
 us. See [`list_proof`](./passport.md#field-list_proof).
+
+Every result carries `valid_until` (do not act on it after that time: ask again), and a listed one `code_fingerprint`
+and `checked_block`: keccak256 of the token's runtime code and, for a proxy (EIP-1967, its beacon, EIP-1822 or the
+legacy OpenZeppelin slot), the slot, its implementation and that code's keccak256, as read at that block.
+`code_fingerprint_status` says `read`, `unavailable` or `off`: with no fingerprint the answer is not bound to the code,
+so read `eth_getCode` yourself or check again right before signing. Compare it with your own node before signing:
+[Re-check before you sign](../how-to/re-check-before-signing.md). A receipt carries them inside its hash.
 
 `issuer_factory` is the second source beside the list: whether the issuer's own token factory on the chain created
 this contract, read from our chain mirror. `created: true` carries the `block`, `tx` and `log_index` of the factory's

@@ -447,6 +447,7 @@ curl -s https://proofofstock.com/mcp -H 'content-type: application/json' \
 | `count`, `listed`, `impostors` | integer | addresses checked, listed, flagged as impostors |
 | `results[]` | object[] | one per address, in input order, the same object as [`GET /verify`](./http-api.md#route-verify) without `list_proof` |
 | `list_proof` | object or null | the issuer list every result was decided against, once for the whole batch: [how to check it](./passport.md#field-list_proof) |
+| `valid_until` | string or null | the earliest `valid_until` of the results: the batch holds no longer than its shortest answer |
 
 Each result:
 
@@ -470,6 +471,10 @@ Each result:
 | `issuer_factory` | object or null | our chain mirror has not caught up. The second source beside the list: `created: true` with the `block`, `tx` and `log_index` of the issuer factory's event, or `created: false` with the `checked_to_block` it was checked to. A listed result needs the factory's creation; the fact alone never makes an address listed. [Fields](./passport.md#field-issuer_factory) |
 | `list_proof` | object or null | `GET /verify` only (MCP carries it once per answer): the issuer list the verdict was decided against, with a command to check it yourself. [Fields](./passport.md#field-list_proof) |
 | `impostor_list_truncated` | boolean | present and `true` only when the address is not listed, not flagged, and the impostor list was cut at its cap |
+| `valid_until` | string | never null. Do not act on this result after it: ask again. The earliest of five minutes ahead, the end of the list's freshness and the end of the code reading's. [Re-check before you sign](../how-to/re-check-before-signing.md) |
+| `checked_block` | integer or null | no fingerprint. The block `code_fingerprint` was read at |
+| `code_fingerprint` | object or null | not on any list, or no fresh reading. `{ scheme, address, code_keccak, proxy, slot, beacon, implementation, implementation_code_keccak, digest, block, read_at }`: keccak256 of the token's runtime code and, for a proxy (EIP-1967, its beacon, EIP-1822 or the legacy OpenZeppelin slot), the slot, its implementation and that code's keccak256; `proxy: "unknown"` covers the proxy's own code only. Compare it with your own `eth_getCode` before signing: [the one call](../how-to/re-check-before-signing.md#the-one-call-before-you-sign) |
+| `code_fingerprint_status` | string | never null. `read`, `unavailable` (no fingerprint: the answer is not bound to the code, so read `eth_getCode` yourself or check again right before signing) or `off` |
 
 `listed: false` means "not in this issuer's registry", not "fake".
 

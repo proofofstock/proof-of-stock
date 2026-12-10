@@ -36,6 +36,11 @@ export function makeReceipt ({ body, proof, appVersion, at }) {
     impostor: body.impostor ?? null,
     list: { issuer: proof.issuer, addresses: proof.addresses, addresses_sha256: proof.addresses_sha256, addresses_url: proof.addresses_url, list_url: proof.list_url ?? null, read_at: proof.read_at ?? null, stale: Boolean(proof.stale) },
     issuer_factory: body.issuer_factory ?? null,
+    // How long the check held and the code it was about (evm/core/stocks/code-fingerprint.mjs): inside the receipt's hash.
+    valid_until: body.valid_until ?? null,
+    checked_block: body.checked_block ?? null,
+    code_fingerprint: body.code_fingerprint ?? null,
+    code_fingerprint_status: body.code_fingerprint_status ?? null,
   }
   r.sha256 = receiptHash(r)
   return r

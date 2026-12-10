@@ -1271,6 +1271,11 @@ console.log('the paid reserve: anonymous callers stop at cap − reserve, a veri
   check('...and past the whole cap a paid call is busy too, without the line about paying', p3.status === 503 && p3.body.error === NODE_BUSY && !('skip_queue' in p3.body), JSON.stringify(p3.body))
   clock += 60_000
   check('...a minute later anonymous callers are answered again', (await run(wd, {}, { sim, client: 'anon-later' })).status === 200)
+  // The code reader's cycle (apps/code-reader.mjs) takes its node answer as an anonymous caller: never the reserve.
+  clock += 60_000
+  const bg = createSimulator({ data: siteData(), fetchImpl: wd.fetchImpl, env: ONE_NODE, now, log: () => {}, nodeAnswersPerMin: 10, paidPass: PASS })
+  const takes = Array.from({ length: 10 }, () => bg.nodePermit())
+  check('the code reader\'s permit stops at cap − reserve, leaving the paid reserve whole', takes.slice(0, 8).every((x) => x === true) && takes[8] === false && takes[9] === false, JSON.stringify(takes))
   // A server that sells no pass keeps no reserve, and says nothing of paying.
   clock += 60_000
   const free = createSimulator({ data: siteData(), fetchImpl: wd.fetchImpl, env: ONE_NODE, now, log: () => {}, nodeAnswersPerMin: 10 })

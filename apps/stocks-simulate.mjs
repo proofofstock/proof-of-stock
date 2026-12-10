@@ -665,5 +665,7 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
     logged.set(k, now())
     log(`[simulate] ${chain}: ${what} answered ${reason}`)
   }
-  return { run, counters, cap: { perS, perClient, nodeAnswersPerMin: perMin, nodePaidReserve: reserve, nodeAnonPerMin: anonMin } }
+  // nodePermit: the code reader's cycle takes one of the same node answers (apps/code-reader.mjs), as an anonymous
+  // caller: a background read never spends the paid reserve.
+  return { run, counters, cap: { perS, perClient, nodeAnswersPerMin: perMin, nodePaidReserve: reserve, nodeAnonPerMin: anonMin }, nodePermit: () => nodePermit(false) }
 }

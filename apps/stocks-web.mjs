@@ -100,6 +100,10 @@ import { productDays, weeksOf, productBlock, createPayers, ownWalletsOf } from '
 import { createAsn } from './stocks-asn.mjs'
 import { ANCHOR_FILE_RE, anchorDays, anchorFor } from '../scripts/stocks/anchor.mjs'
 import { makeReceipt, LIST_CHAIN_HEADER } from '../evm/core/stocks/receipt.mjs'
+// valid_until, checked_block and code_fingerprint on every verdict (evm/core/stocks/code-fingerprint.mjs, apps/code-reader.mjs).
+import { bindingOf, earliestValidUntil } from '../evm/core/stocks/code-fingerprint.mjs'
+import { createCodeReader } from './code-reader.mjs'
+import { CO_LIST_FRESH_S } from '../evm/core/stocks/issuers.mjs'
 import { dailySummaries, isCheckerName } from '../scripts/stocks/analytics-report.mjs'
 import { createHistoryStore, historyPage, historyIndex, BULK_WINDOW_DAYS, BULK_MAX, FULL_ARCHIVE, CLAIM, CASES_FREE_DAYS, freeFloor } from './stocks-history.mjs'
 import { createPoolStore } from './stocks-pools.mjs'
@@ -512,6 +516,9 @@ export function createStocksWeb ({
   // cycle through the factory mirror's RPC pair; unset, the site's own fetchImpl and the host's environment. A test hands
   // in its fake node here, or enabled: false. The alert is scripts/stocks/health-check.mjs's, from /api/status.
   b20: b20Opts = {},
+  // The code reader behind code_fingerprint (apps/code-reader.mjs): { enabled, fetchImpl, env }. Off unless enabled or
+  // turned on by app.code(true), as the running service does (the entry point below); a test hands in its fake node.
+  code: codeOpts = {},
   coIssuers: coOpts = {}, // apps/stocks-co-issuers.mjs options; { enabled: false } answers with the primary lists only
   // The signal feed, its webhooks and the partner keys (apps/stocks-signals.mjs): { dir, pools, webhooks }. `dir` is
   // STP_SIGNALS_DIR on the host; without one the feed lives in memory and no partner key exists. `pools` replaces pool
@@ -837,6 +844,8 @@ export function createStocksWeb ({
     // The B20 rules of the trusted Base records, after the list they read is in. Not awaited: a slow node must not hold
     // the start of the site or the next refresh; a cycle still running is not started twice (apps/b20-reader.mjs).
     refreshB20().catch((e) => internal('b20', e, null))
+    // The code fingerprints of the same lists (apps/code-reader.mjs). Not awaited, for the same reason; never throws.
+    refreshCode().catch((e) => internal('code', e, null))
     // Not awaited either: a slow file share must not hold the site; a list read recently is not read again.
     coLists.refresh().catch((e) => internal('co-issuers', e, null))
     // The signal feed, from what was just read (apps/stocks-signals.mjs): from memory, never throws.
@@ -1272,7 +1281,7 @@ export function createStocksWeb ({
     }
     const sources = { ...SOURCES[chain], dex: DEX_SOURCE, recorded_every_s: RECORDER_CADENCE_S,
       pools_counted: { min_liquidity_usd: MIN_POOL_LIQUIDITY_USD, paired_with_addresses: [...(C.referenceAssets || [])], rule: 'a pool prices the token only against the chain\'s dollar stablecoins or wrapped ETH, matched by address; the deepest one is used' } }
-    return { status: 200, body: { ...p, chain, links, sources, issuer_factory: factoryFact(chain, addr), issuer_like_address: inRegistry ? null : issuerLike(chain, addr, lr.trusted), list_proof: proofOf(chain, reg), same_stock_elsewhere: elsewhere, series_points: points, impostor_listing: listed ? { first_seen_at: listed.first_seen_at, same_deployer_impostors: listed.same_deployer_impostors ?? null } : null, ...(coUnread.length ? { co_registries_unavailable: coUnread } : {}), case: caseSummary(chain, addr), readings_loaded: Boolean(w.window), registry_age_s: Math.round((now() - reg.at) / 1000) } }
+    return { status: 200, body: { ...p, chain, links, sources, issuer_factory: factoryFact(chain, addr), issuer_like_address: inRegistry ? null : issuerLike(chain, addr, lr.trusted), list_proof: proofOf(chain, reg), same_stock_elsewhere: elsewhere, series_points: points, impostor_listing: listed ? { first_seen_at: listed.first_seen_at, same_deployer_impostors: listed.same_deployer_impostors ?? null } : null, ...(coUnread.length ? { co_registries_unavailable: coUnread } : {}), case: caseSummary(chain, addr), readings_loaded: Boolean(w.window), registry_age_s: Math.round((now() - reg.at) / 1000), ...bindingFor(chain, addr, reg.at) } }
   }
 
   /**
@@ -1292,7 +1301,7 @@ export function createStocksWeb ({
         pools_counted: { min_liquidity_usd: MIN_POOL_LIQUIDITY_USD, paired_with_addresses: [...(C.referenceAssets || [])], rule: 'a pool prices the token only against the chain\'s dollar stablecoins or wrapped ETH, matched by address; the deepest one is used' } },
       issuer_factory: null, issuer_like_address: null, list_proof: coLists.proofOf(chain, hit.issuer), same_stock_elsewhere: [], series_points: [],
       // registry_age_s: the age of the list that decided this passport, the co-issuer's (hit.at), not the primary list's.
-      impostor_listing: null, case: null, readings_loaded: false, registry_age_s: Math.max(0, Math.round((now() - hit.at) / 1000)) } }
+      impostor_listing: null, case: null, readings_loaded: false, registry_age_s: Math.max(0, Math.round((now() - hit.at) / 1000)), ...bindingFor(chain, addr, hit.at, coFreshS) } }
   }
 
   // /stats "Product, per week": the paying wallets, from USDC's Transfer logs into the payee on Base (apps/stocks-product.mjs).
@@ -1548,6 +1557,10 @@ export function createStocksWeb ({
       if (r.body.listed && r.body.issuer === CHAINS[chain].issuer && r.body.symbol) r.body.page_by_ticker = `${publicOrigin}${publicPath}/?${chain}=${encodeURIComponent(r.body.symbol)}`
       if (!r.body.listed && !r.body.impostor && imp?.truncated) r.body.impostor_list_truncated = true
       r.body.case = caseSummary(chain, r.body.address)
+      // How long this answer holds and the code it was about. The list that decided: a co-issuer's when it listed the
+      // address (its list_proof's read_at), else this chain's issuer's.
+      const coAt = r.body.listed && r.body.issuer !== CHAINS[chain].issuer ? Date.parse(r.body.list_proof?.read_at) : NaN
+      Object.assign(r.body, Number.isFinite(coAt) ? bindingFor(chain, r.body.address, coAt, coFreshS) : bindingFor(chain, r.body.address, reg?.at ?? null))
     }
     return r
   }
@@ -1771,6 +1784,26 @@ export function createStocksWeb ({
     // The paid reserve of node answers (owner, 10.12) exists only where a pass is sold; the busy answer links to it.
     paidPass: x402.enabled ? { link: `${publicOrigin + publicPath}/api/pass`, priceUsd: x402.priceUsd ?? null } : null,
   })
+  // The code each listed token runs, for code_fingerprint: one cycle a refresh per chain, each taking one of simulate_buy's
+  // node answers (NODE_ANSWERS_PER_MIN) and asking the host's node simulate_buy asks. A request reads it from memory.
+  let codeOn = codeOpts.enabled === true
+  const codeReader = createCodeReader({ fetchImpl: codeOpts.fetchImpl || simOpts.fetchImpl || fetchImpl, env: codeOpts.env || simOpts.env || process.env, now, log, permit: () => simulator.nodePermit() })
+  /** Every address a fresh list names on a chain (the issuer's trusted records and the co-issuers'): what is read. */
+  function refreshCode () {
+    if (!codeOn) return Promise.resolve()
+    return Promise.all(Object.keys(CHAINS).map((c) => {
+      let co = []
+      try { co = [...coLists.addressesOf(c)] } catch (_) {}
+      return codeReader.refresh(c, [...(freshRecords(c) || []).map((r) => r.address), ...co])
+    }))
+  }
+  /**
+   * valid_until, checked_block and code_fingerprint for an answer about `addr` on `chain`, decided against a list read
+   * at `registryAt` (ms) that is fresh for `freshS`: the issuer's REGISTRY_FRESH_S, a co-issuer's list its own
+   * (coFreshS). From memory; the fingerprint only while it is fresh (evm/core/stocks/code-fingerprint.mjs).
+   */
+  const bindingFor = (chain, addr, registryAt, freshS = REGISTRY_FRESH_S) => bindingOf({ now: now(), registryAt, registryFreshS: freshS, fp: codeOn ? codeReader.get(chain, addr) : null, on: codeOn })
+  const coFreshS = coOpts.freshS ?? CO_LIST_FRESH_S
   /**
    * One simulate_buy answer for HTTP and MCP alike: the arguments checked, then the run. A busy answer gives back all
    * but PASSPORT_UNITS of what the call was charged (the verdict's work was done; the quote was not).
@@ -2318,7 +2351,8 @@ export function createStocksWeb ({
           results.push(r.body)
         }
         const proof = proofOf(c, reg)
-        const body = { chain: c, count: results.length, listed: results.filter((r) => r.listed).length, impostors: results.filter((r) => r.impostor).length, results, list_proof: proof }
+        // valid_until: the batch holds as long as its shortest answer (each result carries its own, and its fingerprint).
+        const body = { chain: c, count: results.length, listed: results.filter((r) => r.listed).length, impostors: results.filter((r) => r.impostor).length, results, list_proof: proof, valid_until: earliestValidUntil(results.map((r) => r.valid_until)) }
         // A paid batch is never shared by a cache: a "cache everything" rule at the edge would hand it to unpaid clients.
         return send(res, 200, body, undefined, { ...cors, 'cache-control': big ? 'private, no-store' : proof?.stale || results.some((x) => x.list_proof?.stale) ? 'no-store' : 'public, max-age=60' })
       }
@@ -2753,6 +2787,11 @@ export function createStocksWeb ({
     server, refreshAll, x402,
     // The B20 reader's cycle, for the tests that run one on purpose; the timer runs it in refreshAll.
     b20Refresh: () => refreshB20(),
+    // The code reader's cycle (apps/code-reader.mjs), for the tests; the timer runs it in refreshAll.
+    codeRefresh: () => refreshCode(),
+    codeStatus: () => (codeOn ? codeReader.status() : null),
+    /** Turn the code reader (code_fingerprint) on or off. Only the running service calls it; a test passes code.enabled. */
+    code (on) { codeOn = on === true },
     examRefresh: (force) => exam.refresh(force),
     // The co-issuer lists (apps/stocks-co-issuers.mjs), for the tests that wait for a read refreshAll does not await.
     coRefresh: () => coLists.refresh(),
@@ -2805,6 +2844,8 @@ if (isEntryPoint(import.meta.url)) {
   // The landing's live example is asked only by the running service; STP_LANDING_EXAMPLE=0 turns it off.
   const app = createStocksWeb()
   app.example(process.env.STP_LANDING_EXAMPLE !== '0')
+  // The code reader (code_fingerprint) runs in the service; STP_CODE_FINGERPRINT=off turns it off.
+  app.code(process.env.STP_CODE_FINGERPRINT !== 'off')
   const fd = systemdListenFd()
   // Not passed on to anything this process might start: the descriptor was meant for this one.
   delete process.env.LISTEN_FDS; delete process.env.LISTEN_PID; delete process.env.LISTEN_FDNAMES

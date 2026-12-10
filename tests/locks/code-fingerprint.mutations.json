@@ -1,0 +1,190 @@
+{
+  "_finding": "Every verdict expires and names the code it was about: valid_until is the earliest of five minutes, the list's limit and the code reading's; the fingerprint follows four proxy slots and a beacon, names a proxy it cannot follow, says when it is off or unavailable, and an upgrade through any of them no longer matches.",
+  "target": "evm/core/stocks/code-fingerprint.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/code-fingerprint.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "five minutes becomes fifty",
+      "find": "export const ANSWER_TTL_S = 300",
+      "replace": "export const ANSWER_TTL_S = 3000",
+      "expect": "FAIL a fresh list and a fresh reading"
+    },
+    {
+      "name": "the list's limit is not counted",
+      "find": "  if (Number.isFinite(registryAt) && Number.isFinite(registryFreshS)) ends.push(registryAt + registryFreshS * 1000)\n",
+      "replace": "",
+      "expect": "FAIL a list near its fresh limit"
+    },
+    {
+      "name": "the code reading's limit is not counted",
+      "find": "  if (Number.isFinite(codeReadAt)) ends.push(codeReadAt + CODE_FRESH_S * 1000)\n",
+      "replace": "",
+      "expect": "FAIL a code reading near its fresh limit"
+    },
+    {
+      "name": "valid_until may be in the past",
+      "find": "  return Math.max(now, Math.min(...ends))",
+      "replace": "  return Math.min(...ends)",
+      "expect": "FAIL never before now"
+    },
+    {
+      "name": "a stale fingerprint is served",
+      "find": "  const served = on && fingerprintFresh(fp, now) ? fp : null",
+      "replace": "  const served = on ? fp : null",
+      "expect": "FAIL an expired code reading is not served"
+    },
+    {
+      "name": "a server that reads no code still serves one",
+      "find": "const served = on && fingerprintFresh",
+      "replace": "const served = fingerprintFresh",
+      "expect": "FAIL a server that reads no code"
+    },
+    {
+      "name": "off is reported as unavailable",
+      "find": "code_fingerprint_status: !on ? 'off' : served",
+      "replace": "code_fingerprint_status: served",
+      "expect": "FAIL a server that reads no code"
+    },
+    {
+      "name": "no fingerprint is reported as read",
+      "find": "served ? 'read' : 'unavailable'",
+      "replace": "'read'",
+      "expect": "FAIL no fingerprint: null fields, status unavailable"
+    },
+    {
+      "name": "a slot word that is not an address is read as one",
+      "find": "  if (!/^0x0{24}/.test(w)) return undefined\n",
+      "replace": "",
+      "expect": "FAIL a word that is not an address is undefined"
+    },
+    {
+      "name": "the digest leaves the implementation out",
+      "find": "pad(implementation) + implHash",
+      "replace": "'0'.repeat(64) + implHash",
+      "expect": "FAIL ...and its digest is keccak256 of the four words"
+    },
+    {
+      "name": "the digest leaves the implementation's code out",
+      "find": "  const implHash = implementationCodeKeccak ? String(implementationCodeKeccak).slice(2) : '0'.repeat(64)",
+      "replace": "  const implHash = '0'.repeat(64)",
+      "expect": "FAIL ...the same implementation address with other code is another digest too"
+    },
+    {
+      "name": "the digest leaves the beacon out",
+      "find": "implHash + pad(beacon)",
+      "replace": "implHash + pad(null)",
+      "expect": "FAIL ...and the same target through a beacon is another digest"
+    },
+    {
+      "name": "an upgrade still matches",
+      "find": "  } else if (named !== fp.implementation) return { ok: false, reason: 'implementation_changed' }",
+      "replace": "  }",
+      "expect": "FAIL after the upgrade the old fingerprint does not match"
+    },
+    {
+      "name": "new implementation code still matches",
+      "find": "  if (codeKeccak(implementationCode) !== fp.implementation_code_keccak) return { ok: false, reason: 'implementation_code_changed' }\n",
+      "replace": "",
+      "expect": "FAIL new code at the same implementation"
+    },
+    {
+      "name": "new token code still matches",
+      "find": "  if (codeKeccak(code) !== fp.code_keccak) return { ok: false, reason: 'token_code_changed' }\n",
+      "replace": "",
+      "expect": "FAIL other code at the token"
+    },
+    {
+      "name": "another beacon still matches",
+      "find": "    if (named !== fp.beacon) return { ok: false, reason: 'beacon_changed' }\n",
+      "replace": "",
+      "expect": "FAIL another beacon in the slot: beacon_changed"
+    },
+    {
+      "name": "an upgrade through the beacon still matches",
+      "find": "    if (implementationOf(beaconImplementation) !== fp.implementation) return { ok: false, reason: 'implementation_changed' }\n",
+      "replace": "",
+      "expect": "FAIL the beacon upgraded"
+    },
+    {
+      "name": "a proxy without its implementation's code gets a fingerprint",
+      "find": "  if (implementation != null && (!ADDRESS.test(implementation) || !HEX32.test(String(implementationCodeKeccak)))) return null\n",
+      "replace": "",
+      "expect": "FAIL a proxy whose implementation code was not read has no fingerprint"
+    },
+    {
+      "name": "a batch holds as long as its longest answer",
+      "find": "  return t.length ? new Date(Math.min(...t)).toISOString() : null",
+      "replace": "  return t.length ? new Date(Math.max(...t)).toISOString() : null",
+      "expect": "FAIL a batch holds as long as its shortest answer"
+    },
+    {
+      "name": "the slot is not EIP-1967's",
+      "find": "'0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc'",
+      "replace": "'0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbd'",
+      "expect": "FAIL the implementation slot is"
+    },
+    {
+      "name": "the beacon slot is wrong",
+      "find": "'0xa3f0ad74e5423aebfd80d3ef4346578335a9a72aeaee59ff6cb3582b35133d50'",
+      "replace": "'0xa3f0ad74e5423aebfd80d3ef4346578335a9a72aeaee59ff6cb3582b35133d51'",
+      "expect": "FAIL the beacon slot is"
+    },
+    {
+      "name": "the EIP-1822 slot is wrong",
+      "find": "'0xc5f16f0fcc639fa48a6947836d9850f504798523bf8c9a3a87d5876cf622bcf7'",
+      "replace": "'0xc5f16f0fcc639fa48a6947836d9850f504798523bf8c9a3a87d5876cf622bcf8'",
+      "expect": "FAIL the EIP-1822 slot is"
+    },
+    {
+      "name": "the legacy OpenZeppelin slot is wrong",
+      "find": "'0x7050c9e0f4ca769c69bd3a8ef740bc37934f8e2c036e5a723fd8ee048ed3f8c3'",
+      "replace": "'0x7050c9e0f4ca769c69bd3a8ef740bc37934f8e2c036e5a723fd8ee048ed3f8c4'",
+      "expect": "FAIL the legacy OpenZeppelin slot is"
+    },
+    {
+      "name": "the beacon is asked another function",
+      "find": "BEACON_IMPLEMENTATION_CALL = '0x5c60da1b'",
+      "replace": "BEACON_IMPLEMENTATION_CALL = '0x5c60da1c'",
+      "expect": "FAIL implementation() is 0x5c60da1b"
+    },
+    {
+      "name": "DELEGATECALL is not recognised",
+      "find": "    if (op === 0xf4) return true",
+      "replace": "    if (op === 0xf5) return true",
+      "expect": "FAIL DELEGATECALL found as an instruction"
+    },
+    {
+      "name": "PUSH data is read as instructions",
+      "find": "    if (op >= 0x60 && op <= 0x7f) i += op - 0x5f\n",
+      "replace": "",
+      "expect": "FAIL ...never inside the data of a PUSH"
+    },
+    {
+      "name": "code that cannot delegate has its slots believed",
+      "find": "  if (delegates === false) return { proxy: null",
+      "replace": "  if (delegates === 'never') return { proxy: null",
+      "expect": "FAIL code that cannot delegate is no proxy"
+    },
+    {
+      "name": "a proxy that cannot be followed passes as plain",
+      "find": "  return { proxy: 'unknown', slot: null, beacon: null, implementation: null }",
+      "replace": "  return { proxy: null, slot: null, beacon: null, implementation: null }",
+      "expect": "FAIL code that delegates through no slot followed here: proxy unknown"
+    },
+    {
+      "name": "a beacon with no answer is read as no proxy",
+      "find": "    if (!impl) return undefined\n",
+      "replace": "",
+      "expect": "FAIL a beacon that did not answer an address: no reading"
+    },
+    {
+      "name": "the last slot set decides",
+      "find": "  for (const kind of PROXY_KINDS) {",
+      "replace": "  for (const kind of [...PROXY_KINDS].reverse()) {",
+      "expect": "FAIL the first slot set decides"
+    }
+  ]
+}

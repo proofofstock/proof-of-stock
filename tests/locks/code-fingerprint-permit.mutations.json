@@ -1,0 +1,16 @@
+{
+  "_finding": "The simulator hands its node permit to the code reader: the code cycle spends the same node answers.",
+  "target": "apps/stocks-simulate.mjs",
+  "runner": [
+    "node",
+    "apps/code-fingerprint-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the permit is not handed out",
+      "find": ", nodePermit: () => nodePermit(false) }",
+      "replace": " }",
+      "expect": "FAIL the refresh cycle reads the code without being asked"
+    }
+  ]
+}

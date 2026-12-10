@@ -67,7 +67,11 @@ The check is advisory and read-only.
    | `NOT ON THE ISSUER'S LIST` | It is not the issuer's token on that chain. It does not mean "scam": another issuer's genuine token would answer the same. |
    | `UNAVAILABLE` | The check could not be made. Never treat this as listed; say the check failed and offer to retry. |
 
-5. If the user then wants to trade, ask for the trade as a separate, explicit instruction.
+5. If the user then wants to trade, ask for the trade as a separate, explicit instruction. A check holds for minutes, not
+   hours: run it again right before the trade, and before signing compare the answer's `code_fingerprint` with the
+   chain (https://proofofstock.com/docs/how-to/re-check-before-signing.md). With no fingerprint
+   (`code_fingerprint_status` not `read`) the check is not bound to the code: read `eth_getCode` yourself or check again
+   right before signing.
 
 Exit codes: 0 listed or found, 1 not listed, delisted or look-alike, 2 bad input, 3 unavailable. For a contract, 0 means the issuer lists this exact contract now and every chain checked answered; a listing on one chain while the other could not be read is 3, so name the chain with `--chain` when you know it. For a ticker, 0 means only that the search found issuer-listed contracts: check the exact address before any trade.
 
