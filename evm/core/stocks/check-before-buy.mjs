@@ -87,6 +87,15 @@ export const CONTRADICTED = Object.freeze(['factory_conflict', 'issuer_prefix_mi
 export const UNKNOWN_REASONS = Object.freeze([
   'registry_unavailable', 'listing_not_backed_yet', 'not_reached', 'passport_unavailable', 'no_reference', 'reference_age_unknown',
   'reference_held', 'no_premium', 'no_reading', 'reading_stale', 'quote_unavailable', 'no_wallet', 'dry_run_unknown',
+  // simulated_buy: with a wallet, the buy would go through but the sale of what it left could not be read (the
+  // aggregator busy, a node without eth_simulateV1, a minimum-out on an exit quoted elsewhere): unknown, never ALLOW.
+  'sell_leg_unknown',
+  // simulated_buy: the buy would go through and no sale of what it left was run at all (no sell leg in the dry run,
+  // or one marked not run): the honeypot check never ran, so the rule is unknown, never ALLOW.
+  'sell_leg_not_run',
+  // simulated_buy: a wallet was given and the answer carries no dry run at all (switched off, dropped, an error
+  // swallowed): nothing about this wallet's buy or sale was run, so the rule is unknown, never ALLOW.
+  'dry_run_missing',
   // max_price_impact: no pool mid was read with the quote (a route across pools, an unreadable slot0, a pool no known
   // factory names). The recorder's mid is never used instead: it is minutes old. no_mid and mid_stale were its reasons
   // while it was; they are no longer said, and stay so that the enum loses no value.
@@ -128,6 +137,12 @@ export const FAIL_REASONS = Object.freeze([
   'issuer_paused',
   // simulated_buy: the sell-back of the quoted tokens has no route or returns under FIT_RULE.min_sell_back_share.
   'sell_back_low',
+  // simulated_buy: with a wallet, the buy would go through but selling the tokens it left, in the same simulated block,
+  // reverted (or the token refused the approval the sell needs): a token that can be bought and not sold (09.12).
+  'sell_reverted',
+  // simulated_buy: the sale ran on an exit quoted at the very block it ran on and came back under the router's minimum:
+  // not the price moving, the pool getting less than the wallet sent (a sell tax or a skim), outside review 10.12.
+  'sell_tax_suspected',
 ])
 // The quote results simulate_buy gives that are facts about the market (no route, nothing fit, a venue the issuer
 // refuses), as against an outage of ours or theirs.
@@ -451,7 +466,9 @@ function simulatedRule (sim, { wallet, requireDryRun, chain, now }) {
   const q = sim.quote || null
   const s = sim.simulation || null
   const qev = q ? { quote: { result: q.result, reason: q.reason ?? null, source: q.source ?? null, quoted_at: q.quoted_at ?? null, block: q.block ?? null, tokens_out: q.tokens_out ?? null, min_received: q.min_received ?? null, fit: q.fit ?? null, unfit: q.unfit ?? null } } : { quote: null }
-  const sev = s ? { dry_run: { result: s.result, reason: s.reason ?? null, head_block: s.head_block ?? null, revert_kind: s.revert ? s.revert.kind ?? null : null, simulated_with: s.simulated_with ?? null } } : { dry_run: null }
+  const sl = s && s.sell_leg && typeof s.sell_leg === 'object' ? s.sell_leg : null
+  // The sell leg beside the buy's dry run, when there was one (simulate_buy since 09.12): its result and why, said as it is.
+  const sev = s ? { dry_run: { result: s.result, reason: s.reason ?? null, head_block: s.head_block ?? null, revert_kind: s.revert ? s.revert.kind ?? null : null, simulated_with: s.simulated_with ?? null, ...(sl ? { sell_leg: { result: sl.result ?? null, reason: sl.reason ?? null, venue: sl.venue ?? null, sell_reverted: sl.sell_reverted ?? null, round_trip_cost: Number.isFinite(sl.round_trip_cost) ? sl.round_trip_cost : null, ...(sl.shortfall ? { shortfall: sl.shortfall } : {}) } } : {}) } } : { dry_run: null }
   const exit = exitOf(sim)
   const ev = { ...qev, ...sev, sell_back: exit.evidence, outcome: sim.outcome ?? null }
   const fitWords = `a fit quote whose sell-back returns at least ${FIT_RULE.min_sell_back_share * 100}% of the input`
@@ -468,6 +485,12 @@ function simulatedRule (sim, { wallet, requireDryRun, chain, now }) {
   }
   // A dry run that would revert is a fact about this buy, whatever the sell-back or the quote's age: it is told first.
   if (s && s.result === 'would_revert') return r('simulated_buy', false, { value: 'would_revert', limit, evidence: ev, reason: s.reason === 'wallet_not_allowed_by_issuer' ? 'wallet_not_allowed_by_issuer' : 'would_revert' })
+  // So is a buy that would go through while the sale of what it left reverts, the trap this rule is for: told before the
+  // sell-back's reading too, so a slow or unread exit never turns that fact into a hold (#460's honeypot, with a wallet).
+  if (s && s.result === 'would_succeed' && sl && sl.result === 'would_revert') {
+    const why = sl.reason === 'sell_tax_suspected' ? 'sell_tax_suspected' : 'sell_reverted'
+    return r('simulated_buy', false, { value: why, limit, evidence: ev, reason: why })
+  }
   // A quote past its validity when this answer is made (a cached one, then a slow dry run) is no longer this size's
   // price: nothing else of it holds, and nothing else of it fails.
   const age = quoteAgeOf(q, now)
@@ -478,11 +501,22 @@ function simulatedRule (sim, { wallet, requireDryRun, chain, now }) {
   if (exit.ok === false) return r('simulated_buy', false, { value: 'sell_back_low', limit, evidence: ev, reason: 'sell_back_low' })
   if (exit.ok !== true) return r('simulated_buy', null, { value: 'quoted', limit, evidence: ev, reason: 'sell_back_unread' })
   if (s) {
+    // A sell leg that could not be simulated is no fact about the token either way: the evidence carries it as unknown,
+    // never as a pass, and it never makes an exit measured (exit_measured, #460).
+    // A sale that was not run, or could not be read, is not a pass: the rule is unknown, so the decision is never ALLOW,
+    // strict or not (outside review of #467, 10.12: the check vanished exactly when a source was unreadable, or when
+    // the dry run came with no sell leg at all). Only a sale that went through lets the buy's own success pass.
+    if (s.result === 'would_succeed' && (!sl || sl.result !== 'would_succeed')) {
+      const notRun = !sl || sl.result == null || sl.result === 'not_run'
+      return r('simulated_buy', null, { value: sl ? sl.result ?? null : null, limit, evidence: ev, reason: notRun ? 'sell_leg_not_run' : 'sell_leg_unknown' })
+    }
     if (s.result === 'would_succeed') return r('simulated_buy', true, { value: 'would_succeed', limit, evidence: ev })
     if (s.result === 'would_revert') return r('simulated_buy', false, { value: 'would_revert', limit, evidence: ev, reason: s.reason === 'wallet_not_allowed_by_issuer' ? 'wallet_not_allowed_by_issuer' : 'would_revert' })
     return r('simulated_buy', null, { value: s.result ?? null, limit, evidence: ev, reason: 'dry_run_unknown' })
   }
-  if (wallet) return r('simulated_buy', null, { value: 'quoted', limit, evidence: ev, reason: 'dry_run_unknown' })
+  // A wallet given and no dry run in the answer: the buy and the sale were never run for it, so the rule is unknown,
+  // never a pass (outside review of #467, third pass). Only without a wallet may a fit quote stand alone.
+  if (wallet) return r('simulated_buy', null, { value: 'quoted', limit, evidence: ev, reason: 'dry_run_missing' })
   if (requireDryRun) return r('simulated_buy', null, { value: 'quoted', limit, evidence: ev, reason: 'no_wallet' })
   return r('simulated_buy', true, { value: 'quoted', limit, evidence: ev })
 }

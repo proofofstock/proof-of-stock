@@ -1,0 +1,52 @@
+{
+  "_finding": "Owner, 09.12, with the outside review of #467 (10.12): check_before_buy's simulated_buy fails when simulate_buy's dry run would buy but the sale of what the buy left reverts, by any revert at all (sell_reverted; an approval the token refuses too), or comes back under the router's minimum on an exit quoted at the very block it ran on (sell_tax_suspected). Both are facts told before the sell-back's reading, so an unread exit never turns them into a hold. A sale that could not be run or read is held (sell_leg_unknown), never a pass, and no sell leg stands for an exit that was not measured (sell_back_unread).",
+  "target": "evm/core/stocks/check-before-buy.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-simulate-sell.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a reverted sell does not fail the rule",
+      "find": "  if (s && s.result === 'would_succeed' && sl && sl.result === 'would_revert') {",
+      "replace": "  if (false) {",
+      "expect": "FAIL check_before_buy: simulated_buy fails with sell_reverted"
+    },
+    {
+      "name": "only a revert with sell_reverted set fails the rule",
+      "find": "  if (s && s.result === 'would_succeed' && sl && sl.result === 'would_revert') {",
+      "replace": "  if (s && s.result === 'would_succeed' && sl && sl.result === 'would_revert' && sl.sell_reverted === true) {",
+      "expect": "FAIL ...check_before_buy fails it (sell_tax_suspected) and denies"
+    },
+    {
+      "name": "a min-out at the pinned block is said as a plain revert",
+      "find": "    const why = sl.reason === 'sell_tax_suspected' ? 'sell_tax_suspected' : 'sell_reverted'",
+      "replace": "    const why = 'sell_reverted'",
+      "expect": "FAIL ...check_before_buy fails it (sell_tax_suspected) and denies"
+    },
+    {
+      "name": "the revert waits for the exit to be read",
+      "find": "  if (s && s.result === 'would_succeed' && sl && sl.result === 'would_revert') {",
+      "replace": "  if (s && exit.ok === true && s.result === 'would_succeed' && sl && sl.result === 'would_revert') {",
+      "expect": "FAIL ...but a sale that reverts is a fact before the exit is read"
+    },
+    {
+      "name": "a sell leg that went through stands for the unread exit",
+      "find": "  if (exit.ok !== true) return r('simulated_buy', null, { value: 'quoted', limit, evidence: ev, reason: 'sell_back_unread' })",
+      "replace": "  if (exit.ok !== true && !(sl && sl.result === 'would_succeed')) return r('simulated_buy', null, { value: 'quoted', limit, evidence: ev, reason: 'sell_back_unread' })",
+      "expect": "FAIL ...even a sell leg that went through does not stand for the unread exit"
+    },
+    {
+      "name": "an unknown sell leg passes",
+      "find": "    if (s.result === 'would_succeed' && (!sl || sl.result !== 'would_succeed')) {",
+      "replace": "    if (false) {",
+      "expect": "FAIL ...check_before_buy does not fail it, makes the rule unknown (sell_leg_unknown, never a pass)"
+    },
+    {
+      "name": "an unknown sell leg fails the rule",
+      "find": "      return r('simulated_buy', null, { value: sl ? sl.result ?? null : null, limit, evidence: ev, reason: notRun ? 'sell_leg_not_run' : 'sell_leg_unknown' })",
+      "replace": "      return r('simulated_buy', false, { value: sl ? sl.result ?? null : null, limit, evidence: ev, reason: 'sell_reverted' })",
+      "expect": "FAIL ...check_before_buy does not fail it, makes the rule unknown (sell_leg_unknown, never a pass)"
+    }
+  ]
+}

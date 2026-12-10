@@ -1,0 +1,9 @@
+{
+  "_finding": "Outside review of #467 (10.12): the sale's exit counts as pinned only when it was quoted at the very block the sale runs on top of; KyberSwap names no block, so its exit never is.",
+  "target": "apps/stocks-simulate.mjs",
+  "runner": ["node", "apps/stocks-simulate-sell.test.mjs"],
+  "mutations": [
+    { "name": "no exit is pinned", "find": "pinned: exit.quoteBlock != null && exit.quoteBlock === leg.headNumber", "replace": "pinned: false", "expect": "FAIL Base, the router's own minimum-out at the pinned block" },
+    { "name": "every exit is pinned", "find": "pinned: exit.quoteBlock != null && exit.quoteBlock === leg.headNumber", "replace": "pinned: true", "expect": "FAIL Robinhood Chain, the router's minimum-out on an exit with no block" }
+  ]
+}

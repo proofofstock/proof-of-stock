@@ -47,7 +47,7 @@ function site ({ simStatus = 200, simBody = null, busy = false, current = CURREN
     if (busy) return { status: 503, busy: true, body: { error: 'the quote source is busy; try again in a few seconds', retry_after_s: 2 }, headers: { 'retry-after': '2' } }
     if (simStatus !== 200) return { status: simStatus, body: simBody }
     const input = simParse(args).input
-    return { status: 200, body: simAssemble({ input, verify: listed, listProof: LP, passport, quote, sellBack, selection, stable: USDC, decimals: 8, transfers: { state: 'open', reason: null }, sequencer: SEQ_UP, simulation: args.wallet ? { result: 'would_succeed', wallet: args.wallet } : null, now: NOW }) }
+    return { status: 200, body: simAssemble({ input, verify: listed, listProof: LP, passport, quote, sellBack, selection, stable: USDC, decimals: 8, transfers: { state: 'open', reason: null }, sequencer: SEQ_UP, simulation: args.wallet ? { result: 'would_succeed', wallet: args.wallet, sell_leg: { result: 'would_succeed', reason: null, venue: 'aerodrome', sell_reverted: false } } : null, now: NOW }) }
   }
   // The site's passport comes with the issuer's record from the same read of the list (currentOf).
   const pass = async (c, a) => { calls.push(['passport', c, a]); return { status: 200, body: passport, ...(current ? { current } : {}) } }

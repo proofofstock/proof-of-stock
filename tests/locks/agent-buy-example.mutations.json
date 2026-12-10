@@ -263,6 +263,12 @@
       "find": "if (!calldataNames(tx.data, [address, onBehalfOf || from, USDC_BASE])) return",
       "replace": "if (false) return",
       "expect": "FAIL a built swap naming another recipient is refused, nothing built"
+    },
+    {
+      "name": "a dry run with no sell leg passes as verified",
+      "find": "    if (verified && !sold) verified = false",
+      "replace": "",
+      "expect": "FAIL ...a dry run that would succeed with no sell leg at all"
     }
   ]
 }

@@ -133,6 +133,17 @@ console.log('the quotes are held to what was asked')
   check('aggregator 5xx: quote unknown, the verdict still in the answer, outcome checked', f.status === 200 && f.body.quote.reason === 'aggregator_unavailable' && f.body.verdict.listed === true && f.body.outcome === 'checked')
   const g = await run(world('robinhood', { kyber: () => ({ status: 400, body: { code: 4008, message: 'route not found' } }) }))
   check('no route is a fact, not an error: quote no_route', g.body.quote.result === 'no_route')
+  const g11 = await run(world('robinhood', { kyber: () => ({ status: 400, body: { code: 4011, message: 'token not found' } }) }))
+  check('the aggregator not knowing the token (4011) is a fact too: no_route, token_unknown_to_aggregator, never aggregator_unavailable', g11.body.quote.result === 'no_route' && g11.body.quote.reason === 'token_unknown_to_aggregator', JSON.stringify(g11.body.quote))
+  const g11s = await run(world('robinhood', { kyber: () => ({ status: 503, body: { code: 4011, message: 'token not found' } }) }))
+  check('...but only as a 4xx: a 5xx carrying 4011 is an outage', g11s.body.quote.result === 'unknown' && g11s.body.quote.reason === 'aggregator_unavailable', JSON.stringify(g11s.body.quote))
+  // Only the body's code 4011 says the token is unknown to the aggregator (outside review of #467, 10.12): a key refused
+  // (401), a WAF (403), a wrong path (404) or a 400 with any other code is the source unreadable, never a fact.
+  for (const [status, body] of [[400, { code: 4000, message: 'bad request' }], [400, { message: 'token not found' }], [401, { code: 4011, message: 'unauthorized' }], [403, { message: 'forbidden' }], [404, { message: 'not found' }], [404, { code: 4011 }]]) {
+    const x = await run(world('robinhood', { kyber: () => ({ status, body }) }))
+    const known = status === 400 && body.code === 4011
+    check(`a ${status} with ${body.code === undefined ? 'no code' : 'code ' + body.code}: unknown, aggregator_unavailable, never token_unknown_to_aggregator`, !known && x.body.quote.result === 'unknown' && x.body.quote.reason === 'aggregator_unavailable', JSON.stringify(x.body.quote))
+  }
   const h = await run(world('base', { decimalsDown: true }))
   check('decimals unreadable: the quote is unknown, never computed with a default', h.body.quote.result === 'unknown' && h.body.quote.reason === 'decimals_unavailable' && h.body.quote.tokens_out === null)
   const rh = await run(world('robinhood'))
@@ -157,7 +168,8 @@ console.log('the dry run: only what is missing, the token as it is')
   const wd = world('base')
   const r = await run(wd, { wallet: W })
   const sim = r.body.simulation
-  check('an empty wallet: would_succeed with the stable, the approval and the gas supplied, at the head block', sim.result === 'would_succeed' && sim.simulated_with.join() === 'stable_balance,stable_allowance,native_balance' && sim.head_block === 30000000 && sim.gas_units > 0)
+  // Since 09.12 the dry run runs at the block the Aerodrome quote was read at (one block for every leg), not a fresh head.
+  check('an empty wallet: would_succeed with the stable, the approval and the gas supplied, at the quote block itself', sim.result === 'would_succeed' && sim.simulated_with.join() === 'stable_balance,stable_allowance,native_balance' && sim.block_basis === 'quote_block' && sim.head_block === r.body.quote.block.number && sim.gas_units > 0, JSON.stringify({ basis: sim.block_basis, head: sim.head_block, quote: r.body.quote.block }))
   check('the swap went to the pinned router, encoded by us', wd.requests.some((q) => q.method === 'eth_call' && q.params[0].to === D.router && strip(q.params[0].data).startsWith(AERO.exactInputSingle)))
   const rich = world('base')
   rich.set(mapKey(W, 9), 10n ** 12n); rich.set(allowanceKey(W, D.router, 10), 10n ** 12n); rich.native.set(W, 10n ** 18n)
@@ -206,10 +218,11 @@ console.log('every failure of the dry run is unknown, with its reason')
   const cases = [
     ['empty revert data', { emptyRevert: true }, 'revert_empty'],
     ['the RPC\'s own gas cap', { gasCap: true }, 'rpc_gas_cap'],
-    ['"header not found" twice', { headerGone: 8 }, 'block_unavailable'],
+    // The quote's block first (five reads gone), then a fresh head twice (five each): block_unavailable.
+    ['"header not found" at the quote block and twice at a fresh head', { headerGone: 15 }, 'block_unavailable'],
     ['an undecodable return', { undecodable: true }, 'return_undecodable'],
     ['eth_call passing while eth_estimateGas reverts, twice', { estimateFails: true, estimateRevert: true }, 'estimate_disagrees'],
-    ['an RPC timeout', { rpcDown: (m) => m === 'eth_blockNumber' }, 'rpc_unavailable'],
+    ['an RPC timeout', { rpcDown: (m) => m === 'eth_getBalance' }, 'rpc_unavailable'],
   ]
   for (const [what, o, reason] of cases) {
     const r = await run(world('base', o), { wallet: W })
@@ -258,7 +271,9 @@ console.log('every failure of the dry run is unknown, with its reason')
   await run(gcw, { wallet: W })
   check('the RPC\'s own gas cap is not asked again', estAsked(gcw) <= 1)
   const once = await run(world('base', { headerGone: 1 }), { wallet: W })
-  check('"header not found" once: retried at a fresh head, then answered', once.body.simulation.result === 'would_succeed' && once.body.simulation.head_block === 30000001)
+  check('"header not found" once at the quote block: the dry run reads a fresh head, says so, and is answered', once.body.simulation.result === 'would_succeed' && once.body.simulation.block_basis === 'head' && once.body.simulation.head_block > once.body.quote.block.number, JSON.stringify(once.body.simulation.head_block))
+  const twice = await run(world('base', { headerGone: 6 }), { wallet: W })
+  check('...gone at the quote block and once at the fresh head: retried at a fresher head, then answered', twice.body.simulation.result === 'would_succeed' && twice.body.simulation.block_basis === 'head', JSON.stringify(twice.body.simulation.reason))
   // A build that is right in every field but names another router.
   const toOther = (b, enc) => { const rs = b.routeSummary; const data = enc({ srcToken: rs.tokenIn, dstToken: rs.tokenOut, srcReceivers: [POOL], srcAmounts: [rs.amountIn], dstReceiver: b.recipient, amount: rs.amountIn, minReturnAmount: 1 }); return { body: { code: 0, data: { routerAddress: OTHER_ROUTER, data } }, register: { amountIn: BigInt(rs.amountIn), minOut: 1n, recipient: b.recipient.toLowerCase() } } }
   const otherWd = world('robinhood', { kyberBuild: toOther })
@@ -661,7 +676,8 @@ console.log('the cache and the cap')
 {
   clock = NOW0
   const wd = world('robinhood')
-  const sim = createSimulator({ data: siteData({ chain: 'robinhood' }), fetchImpl: wd.fetchImpl, env: {}, now, log: () => {} })
+  // The size search (apps/stocks-simulate-sell.test.mjs) is off here: this counts the quote's own calls.
+  const sim = createSimulator({ data: siteData({ chain: 'robinhood' }), fetchImpl: wd.fetchImpl, env: { STP_SIZE_SEARCH: 'off' }, now, log: () => {} })
   const a = await run(wd, { chain: 'robinhood' }, { sim })
   clock += 5000
   const b = await run(wd, { chain: 'robinhood' }, { sim })
@@ -715,7 +731,8 @@ console.log('the cache and the cap')
       clock += 700
     },
   })
-  const slowSim = createSimulator({ data: siteData({ chain: 'robinhood' }), fetchImpl: slow.fetchImpl, env: {}, now, log: () => {}, aggregatorPerS: 4 })
+  // Sizes off: every call here is attributed to its client by its amount, and the size probes ask other amounts.
+  const slowSim = createSimulator({ data: siteData({ chain: 'robinhood' }), fetchImpl: slow.fetchImpl, env: { STP_SIZE_SEARCH: 'off' }, now, log: () => {}, aggregatorPerS: 4 })
   const clients = ['a', 'b', 'c', 'd', 'e', 'f']
   clients.forEach((c, i) => owner.set(BigInt((30 + i) * 1e6), c))
   const answers = await Promise.all(clients.map((c, i) => run(slow, { chain: 'robinhood', usd: 30 + i, wallet: W }, { sim: slowSim, client: c })))

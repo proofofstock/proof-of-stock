@@ -101,7 +101,7 @@ export async function rpcCall (fetchImpl, url, method, params) {
   if (/header not found|missing trie node|unknown block|block not found|historical state/i.test(m)) return { ok: false, kind: 'block', message: m }
   if (/gas required exceeds|exceeds block gas limit|gas cap|out of gas|intrinsic gas/i.test(m)) return { ok: false, kind: 'gas_cap', message: m }
   if (j?.error?.code === 3 || /revert/i.test(m)) return { ok: false, kind: 'revert', data, message: m }
-  return { ok: false, kind: 'rpc', message: m }
+  return { ok: false, kind: 'rpc', message: m, ...(Number.isInteger(j?.error?.code) ? { code: j.error.code } : {}) }
 }
 
 const unknown = (reason, extra = {}) => ({ result: 'unknown', reason, revert: null, amount_out_simulated_base_units: null, gas_units: null, ...extra })
@@ -120,8 +120,12 @@ const callErr = (e) => (e.kind === 'late' ? 'timed_out' : e.kind === 'block' ? '
  * @param {string|null} o.probePool the pool that holds the token, for the token probe
  * @param {(hex: string) => bigint|null} o.decodeOut  the router's return, decoded to the amount out
  * @param {number} [o.deadlineAt]   the answer's own deadline: past it, the rest is `timed_out`
+ * @param {{number: number, hash: string}|null} [o.pin]  the block the quote was read at (Base: Aerodrome's pinned block):
+ *   every call runs there, so the dry run and the quote see one state (owner, 09.12). A node that no longer holds it
+ *   as canonical, or a pin that is not a block, falls back to a fresh head, and the answer says which (`block_basis`).
+ * @param {boolean} [o.withLeg]  keep what the sell leg needs (`_leg`) on a would_succeed: the caller strips it
  */
-export async function simulateSwap ({ fetchImpl, chain, url, rpcLabel = 'public', wallet, token, amountIn, minOut, build, routers, probePool, decodeOut, minOutReason = null, now = Date.now, deadlineAt = Infinity }) {
+export async function simulateSwap ({ fetchImpl, chain, url, rpcLabel = 'public', wallet, token, amountIn, minOut, build, routers, probePool, decodeOut, minOutReason = null, now = Date.now, deadlineAt = Infinity, pin = null, withLeg = false }) {
   const S = STABLES[chain]
   const started = now()
   const head0 = { wallet: low(wallet), head_block: null, rpc: rpcLabel, wallet_state: { stable_balance_enough: null, allowance_enough: null, gas_balance_enough: null }, simulated_with: [] }
@@ -142,17 +146,24 @@ export async function simulateSwap ({ fetchImpl, chain, url, rpcLabel = 'public'
   //    answer must be exactly what the method returns: a word of 32 bytes, a quantity. Anything else is no reading.
   //    The block is pinned by its HASH (EIP-1898), not its height: a reorg at that height cannot slip another block in
   //    under the same number. Both public RPCs take a block hash for every method used here (checked 27.11).
-  let head = null, headHash = null, tag = null, reads = null
+  let head = null, headHash = null, tag = null, reads = null, header = null
+  // The quote's own block first, when there is one; any doubt about it, and the dry run reads a fresh head as before.
+  let pinned = pin && Number.isSafeInteger(pin.number) && pin.number > 0 && /^0x[0-9a-f]{64}$/.test(low(pin.hash)) ? { number: pin.number, hash: low(pin.hash) } : null
   for (let attempt = 0; attempt < 2 && !reads; attempt++) {
-    const b = await rc('eth_blockNumber', [])
-    if (!b.ok) return { ...head0, ...unknown(callErr(b)) }
-    if (qtyOf(b.result) == null) return { ...head0, ...unknown('rpc_unavailable') }
-    head = Number(qtyOf(b.result))
+    if (pinned) head = pinned.number
+    else {
+      const b = await rc('eth_blockNumber', [])
+      if (!b.ok) return { ...head0, ...unknown(callErr(b)) }
+      if (qtyOf(b.result) == null) return { ...head0, ...unknown('rpc_unavailable') }
+      head = Number(qtyOf(b.result))
+    }
     const hb = await rc('eth_getBlockByNumber', [qty(head), false])
+    if (pinned && !(hb.ok && hb.result && low(hb.result.hash) === pinned.hash)) { pinned = null; attempt--; continue }
     if (!hb.ok && hb.kind === 'block' && attempt === 0) continue
     if (!hb.ok) return { ...head0, head_block: head, ...unknown(callErr(hb)) }
     headHash = hb.result && qtyOf(hb.result.number) === BigInt(head) && /^0x[0-9a-fA-F]{64}$/.test(String(hb.result.hash)) ? low(hb.result.hash) : null
     if (!headHash) return { ...head0, head_block: head, ...unknown('rpc_unavailable') }
+    header = hb.result
     // requireCanonical, as the quote's pin (quote-aerodrome.mjs): a node that holds the hash only on a side branch
     // refuses, rather than answering from a block the chain dropped.
     tag = { blockHash: headHash, requireCanonical: true }
@@ -164,6 +175,8 @@ export async function simulateSwap ({ fetchImpl, chain, url, rpcLabel = 'public'
       S.isBlacklisted ? call(stable, '0x' + SEL.isBlacklisted + abi.addr(wallet), wallet, tag) : Promise.resolve({ ok: true, result: '0x' + '0'.repeat(64) }),
     ])
     const bad = rs.find((r) => !r.ok)
+    // The quote's block gone from this node (a non-archive node, a reorg): the dry run reads a fresh head instead.
+    if (bad && bad.kind === 'block' && pinned) { pinned = null; attempt--; continue }
     if (bad && bad.kind === 'block' && attempt === 0) continue
     if (bad) return { ...head0, head_block: head, ...unknown(callErr(bad)) }
     reads = rs
@@ -185,7 +198,14 @@ export async function simulateSwap ({ fetchImpl, chain, url, rpcLabel = 'public'
   // Whatever the caller sent (a wallet that is the token's own address, say), the token's account is never overridden.
   if (Object.hasOwn(override, low(token))) { delete override[low(token)]; for (const k of ['native_balance', 'stable_balance', 'stable_allowance']) if (low(token) === (k === 'native_balance' ? low(wallet) : stable) && simulatedWith.includes(k)) simulatedWith.splice(simulatedWith.indexOf(k), 1) }
   const ov = Object.keys(override).length ? override : null
-  const head1 = { ...head0, head_block: head, wallet_state: state, simulated_with: simulatedWith }
+  // The block the simulated swap lands in is the read block's child, at the time it would be mined now and the read
+  // block's own base fee (never a lower one: on Robinhood Chain, an Arbitrum chain, the L1 part of a call's intrinsic gas
+  // is priced in it, and a low base fee there fails every call, read 09.12).
+  const headTime = header && qtyOf(header.timestamp) != null ? Number(qtyOf(header.timestamp)) : null
+  const nextTime = headTime == null ? null : Math.max(headTime + 1, Math.floor(now() / 1000))
+  const baseFee = header && qtyOf(header.baseFeePerGas) != null ? header.baseFeePerGas : null
+  const blockOverrides = nextTime == null ? null : { time: qty(nextTime), ...(baseFee ? { baseFeePerGas: baseFee } : {}) }
+  const head1 = { ...head0, head_block: head, block_basis: pinned ? 'quote_block' : 'head', ...(headTime != null ? { head_time: headTime } : {}), ...(blockOverrides ? { block_overrides: { time: nextTime, base_fee_per_gas: baseFee ? String(qtyOf(baseFee)) : null } } : {}), wallet_state: state, simulated_with: simulatedWith }
 
   // 3. The override read back, under the same override at the same block: the balance and the allowance we set, and
   //    the stable's own blocklist answer unchanged by our write.
@@ -233,7 +253,7 @@ export async function simulateSwap ({ fetchImpl, chain, url, rpcLabel = 'public'
     // be at least the minimum too. Logs are not read: nothing a token emits can vouch for it.
     const bal = (t) => ({ from: low(wallet), to: t, data: '0x' + SEL.balanceOf + abi.addr(wallet) })
     const stateOverrides = Object.fromEntries(Object.entries(ov || {}).map(([a, v]) => [a, Object.fromEntries(Object.entries(v).filter(([k]) => STATE_KEYS.has(k)))]))
-    const ev = await rc('eth_simulateV1', [{ blockStateCalls: [{ stateOverrides, calls: [bal(stable), bal(low(token)), tx, bal(stable), bal(low(token))] }], validation: false }, tag])
+    const ev = await rc('eth_simulateV1', [{ blockStateCalls: [{ ...(blockOverrides ? { blockOverrides } : {}), stateOverrides, calls: [bal(stable), bal(low(token)), tx, bal(stable), bal(low(token))] }], validation: false }, tag])
     const unverified = (reason, extra = {}) => ({ ...head1, ...unknown(reason, { amount_out_simulated_base_units: out.toString(), ...extra }) })
     if (!ev.ok && ev.kind === 'late') return unverified('timed_out')
     const blk = ev.ok && Array.isArray(ev.result) && ev.result.length === 1 ? ev.result[0] : null
@@ -253,7 +273,10 @@ export async function simulateSwap ({ fetchImpl, chain, url, rpcLabel = 'public'
     // The block's own gas for the swap, said only when it reads as a whole number a JSON number holds exactly.
     const g = qtyOf(cs[2].gasUsed), blockGas = g != null && g > 0n && g <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(g) : null
     if (debit !== amountIn || credit < minOut) return unverified('transfer_mismatch', { simulated_block: simulatedBlock, transfers: { stable_debit_base_units: String(debit), token_credit_base_units: String(credit) } })
-    return { ...head1, result: 'would_succeed', amount_out_simulated_base_units: simOut.toString(), gas_units: est.ok ? Number(qtyOf(est.result)) : blockGas, ...(est.ok || blockGas == null ? {} : { gas_basis: 'simulated_block' }), revert: null, simulated_block: simulatedBlock, transfers: { stable_debit_base_units: debit.toString(), token_credit_base_units: credit.toString() } }
+    // What the sell leg needs to run the same buy in the same block (apps/simulate/sell-leg.mjs): kept apart, and the
+    // caller strips it before the answer.
+    const leg = withLeg ? { _leg: { rc, wallet: low(wallet), token: low(token), stable, tag, headHash, headNumber: head, stateOverrides, blockOverrides, buyTx: tx, credit } } : {}
+    return { ...head1, result: 'would_succeed', amount_out_simulated_base_units: simOut.toString(), gas_units: est.ok ? Number(qtyOf(est.result)) : blockGas, ...(est.ok || blockGas == null ? {} : { gas_basis: 'simulated_block' }), revert: null, simulated_block: simulatedBlock, transfers: { stable_debit_base_units: debit.toString(), token_credit_base_units: credit.toString() }, ...leg }
   }
   if (sw.kind !== 'revert') return { ...head1, ...unknown(callErr(sw)) }
   if (!strip(sw.data)) return { ...head1, ...unknown('revert_empty') }

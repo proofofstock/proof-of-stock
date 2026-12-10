@@ -36,7 +36,7 @@ function simulated (a, { price = 645, ref = 650 } = {}) {
     premium: { reference_usd: ref, effective_premium: premium },
     premium_check: { limit, limit_source: a.max_premium == null ? 'default' : 'caller', within: Math.abs(premium) <= limit, within_refused: null },
     context: { market: { session: 'regular' }, transfers: { state: 'open', reason: null } },
-    ...(a.wallet ? { simulation: { result: 'would_succeed', reason: null, wallet: a.wallet, simulated_with: ['stable_balance', 'allowance', 'gas'], revert: null } } : {}),
+    ...(a.wallet ? { simulation: { result: 'would_succeed', reason: null, wallet: a.wallet, simulated_with: ['stable_balance', 'allowance', 'gas'], revert: null, sell_leg: { result: 'would_succeed', reason: null, sell_reverted: false } } } : {}),
   }
 }
 
@@ -182,6 +182,16 @@ console.log('the wallet, and the dry run')
   check('...the user\'s own wallet wins over the example', JSON.parse(sims(both.calls)[0].init.body).wallet === WALLET && stepOf(both, 'dry_run').example === false)
   const revert = await go({ request: 'buy $20 of SNDK', from: WALLET }, { simulate: (a) => ({ ...simulated(a), simulation: { result: 'would_revert', reason: null, wallet: a.wallet, revert: { kind: 'token_rule' } } }) })
   check('a dry run that would revert stops the buy: no link, nothing built', revert.code === 1 && /would revert \(token_rule\)/.test(revert.text) && !revert.link && !revert.tx && hit(revert.calls, '/route/build').length === 0, revert.text)
+  const stuck = await go({ request: 'buy $20 of SNDK', from: WALLET }, { simulate: (a) => ({ ...simulated(a), simulation: { result: 'would_succeed', reason: null, wallet: a.wallet, revert: null, sell_leg: { result: 'would_revert', reason: 'sell_reverted', sell_reverted: true } } }) })
+  check('a dry run whose sell leg reverts stops the buy: refused, no link, nothing built', stuck.code === 1 && /sell_reverted/.test(stuck.text) && !stuck.link && !stuck.tx && hit(stuck.calls, '/route/build').length === 0, stuck.text)
+  const sold = await go({ request: 'buy $20 of SNDK', from: WALLET }, { simulate: (a) => ({ ...simulated(a), simulation: { result: 'would_succeed', reason: null, wallet: a.wallet, revert: null, sell_leg: { result: 'unknown', reason: 'simulate_unsupported', sell_reverted: false } } }) })
+  check('...a sell leg that could not be run is said, not a refusal and not a pass: unverified (exit 4), nothing built', sold.code === 4 && sold.outcome === 'unverified' && !sold.tx && hit(sold.calls, '/route/build').length === 0 && /sell leg: unknown \(simulate_unsupported\)/.test(sold.text), sold.text)
+  const bare = await go({ request: 'buy $20 of SNDK', from: WALLET }, { simulate: (a) => ({ ...simulated(a), simulation: { result: 'would_succeed', reason: null, wallet: a.wallet, revert: null } }) })
+  check('...a dry run that would succeed with no sell leg at all is not a pass: sell leg: not run, unverified (exit 4), nothing built', bare.code === 4 && bare.outcome === 'unverified' && !bare.tx && hit(bare.calls, '/route/build').length === 0 && /sell leg: not run./.test(bare.text), bare.text)
+  const odd = await go({ request: 'buy $20 of SNDK', from: WALLET }, { simulate: (a) => ({ ...simulated(a), simulation: { result: 'would_succeed', reason: null, wallet: a.wallet, revert: null, sell_leg: 'would_succeed' } }) })
+  check('...nor one whose sell leg is not an object: not run, unverified (exit 4)', odd.code === 4 && odd.outcome === 'unverified' && !odd.tx && /sell leg: not run./.test(odd.text), odd.text)
+  const taxed = await go({ request: 'buy $20 of SNDK', from: WALLET }, { simulate: (a) => ({ ...simulated(a), simulation: { result: 'would_succeed', reason: null, wallet: a.wallet, revert: null, sell_leg: { result: 'would_revert', reason: 'sell_tax_suspected', sell_reverted: false } } }) })
+  check('...a sale under the router minimum at its own block (sell_tax_suspected) stops the buy too', taxed.code === 1 && /sell_tax_suspected/.test(taxed.text) && !taxed.tx, taxed.text)
   const unk = await go({ request: 'buy $20 of SNDK', dryRunWallet: EXAMPLE }, { simulate: (a) => ({ ...simulated(a), simulation: { result: 'unknown', reason: 'build_unverified', wallet: a.wallet, revert: null } }) })
   check('a dry run that cannot tell is said with its reason: the link is given, the buy ends unverified (exit 4)', unk.code === 4 && unk.outcome === 'unverified' && unk.link && stepOf(unk, 'dry_run').result === 'unknown' && stepOf(unk, 'dry_run').reason === 'build_unverified' && stepOf(unk, 'link').dryRun === 'unknown' && stepOf(unk, 'stop').code === 4, unk.text)
   const unkFrom = await go({ request: 'buy $20 of SNDK', from: WALLET }, { simulate: (a) => ({ ...simulated(a), simulation: { result: 'unknown', reason: 'build_unverified', wallet: a.wallet, revert: null } }) })

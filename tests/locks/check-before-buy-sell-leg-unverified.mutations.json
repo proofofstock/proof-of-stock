@@ -1,0 +1,70 @@
+{
+  "_finding": "Outside review of #467, second pass (10.12): a sell leg that was not verified never lets check_before_buy ALLOW. With a wallet, a buy dry run that would succeed with no sell_leg at all, or one not run (sell_leg_not_run), or one that could not be read (sell_leg_unknown), makes simulated_buy unknown, strict or not; an explicit failed sale stays a deny. Third pass: a wallet given and no simulation in the answer at all is unknown, dry_run_missing; a failed sale is a deny before the quote age and the exit are read, sell_tax_suspected kept apart.",
+  "target": "evm/core/stocks/check-before-buy.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/check-before-buy.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a dry run with no sell leg passes",
+      "find": "    if (s.result === 'would_succeed' && (!sl || sl.result !== 'would_succeed')) {",
+      "replace": "    if (s.result === 'would_succeed' && sl && sl.result !== 'would_succeed') {",
+      "expect": "FAIL ...the same with no sell_leg in the dry run"
+    },
+    {
+      "name": "an unknown sell leg passes",
+      "find": "    if (s.result === 'would_succeed' && (!sl || sl.result !== 'would_succeed')) {",
+      "replace": "    if (false) {",
+      "expect": "FAIL Base, a wallet, every other rule passing, the sell leg unknown"
+    },
+    {
+      "name": "only strict makes an unknown sell leg unknown",
+      "find": "    if (s.result === 'would_succeed' && (!sl || sl.result !== 'would_succeed')) {",
+      "replace": "    if (s.result === 'would_succeed' && (!sl || sl.result !== 'would_succeed') && requireDryRun) {",
+      "expect": "FAIL Base, a wallet, every other rule passing, the sell leg unknown"
+    },
+    {
+      "name": "a leg not run is said as one not read",
+      "find": "      const notRun = !sl || sl.result == null || sl.result === 'not_run'",
+      "replace": "      const notRun = !sl",
+      "expect": "FAIL ...a sell leg marked not_run, or with no result"
+    },
+    {
+      "name": "a missing sell leg is said as one not read",
+      "find": "      const notRun = !sl || sl.result == null || sl.result === 'not_run'",
+      "replace": "      const notRun = false",
+      "expect": "FAIL ...the same with no sell_leg in the dry run"
+    },
+    {
+      "name": "an unverified sell leg is a deny",
+      "find": "      return r('simulated_buy', null, { value: sl ? sl.result ?? null : null, limit, evidence: ev, reason: notRun ? 'sell_leg_not_run' : 'sell_leg_unknown' })",
+      "replace": "      return r('simulated_buy', false, { value: sl ? sl.result ?? null : null, limit, evidence: ev, reason: notRun ? 'sell_leg_not_run' : 'sell_leg_unknown' })",
+      "expect": "FAIL Base, a wallet, every other rule passing, the sell leg unknown"
+    },
+    {
+      "name": "a wallet with no dry run passes on the fit quote",
+      "find": "  if (wallet) return r('simulated_buy', null, { value: 'quoted', limit, evidence: ev, reason: 'dry_run_missing' })",
+      "replace": "",
+      "expect": "FAIL Base, a wallet, every other rule passing, no simulation in the answer"
+    },
+    {
+      "name": "a wallet with no dry run is said as an unknown dry run",
+      "find": "  if (wallet) return r('simulated_buy', null, { value: 'quoted', limit, evidence: ev, reason: 'dry_run_missing' })",
+      "replace": "  if (wallet) return r('simulated_buy', null, { value: 'quoted', limit, evidence: ev, reason: 'dry_run_unknown' })",
+      "expect": "FAIL Base, a wallet, every other rule passing, no simulation in the answer"
+    },
+    {
+      "name": "a failed sale waits for the exit and the quote age",
+      "find": "  if (s && s.result === 'would_succeed' && sl && sl.result === 'would_revert') {",
+      "replace": "  if (false) {",
+      "expect": "FAIL ...a reverted sale with the exit unread"
+    },
+    {
+      "name": "sell_tax_suspected is said as a plain revert",
+      "find": "    const why = sl.reason === 'sell_tax_suspected' ? 'sell_tax_suspected' : 'sell_reverted'",
+      "replace": "    const why = 'sell_reverted'",
+      "expect": "FAIL ...a sale under the router minimum at its own block"
+    }
+  ]
+}

@@ -49,6 +49,13 @@ async function getJson (fetchImpl, url, init = {}) {
 // happens to say "no route" (a 5xx, a proxy's "no route to host") is an outage, never a fact about the market.
 export const NO_ROUTE_CODES = Object.freeze([4008])
 const NO_ROUTE = (r) => r.status >= 400 && r.status < 500 && r.status !== 429 && r.body && typeof r.body === 'object' && NO_ROUTE_CODES.includes(r.body.code)
+// KyberSwap's "token not found" (4011, a 4xx): the aggregator does not know the token at all, so it has no route for it.
+// That is a fact about the venue (most of Dinari's dShares on Base, core-truth audit 10.12), never an outage, and is
+// said apart from a plain no route.
+export const TOKEN_UNKNOWN_CODES = Object.freeze([4011])
+// Only a 400 with that code: a key refused (401), a WAF (403), a wrong path (404) is the source unreadable whatever its
+// body says (outside review of #467, 10.12).
+const TOKEN_UNKNOWN = (r) => r.status === 400 && r.body && typeof r.body === 'object' && TOKEN_UNKNOWN_CODES.includes(r.body.code)
 /** A base-unit amount as the API must send it: a decimal string. A JSON number may already have been rounded. */
 const isUnits = (v) => typeof v === 'string' && UNITS.test(v)
 /** A number field the API may leave out: null when absent or not a number, never a zero made from null. */
@@ -151,6 +158,7 @@ export async function kyberQuote ({ fetchImpl, chain, tokenIn, tokenOut, amountI
   if (r.busy || r.status === 429) return { result: 'unknown', reason: 'aggregator_busy', source: 'kyberswap', quotedAt: null }
   if (r.down) return { result: 'unknown', reason: 'aggregator_unavailable', source: 'kyberswap', quotedAt: at }
   if (NO_ROUTE(r)) return { result: 'no_route', source: 'kyberswap', quotedAt: at }
+  if (TOKEN_UNKNOWN(r)) return { result: 'no_route', reason: 'token_unknown_to_aggregator', source: 'kyberswap', quotedAt: at }
   const rs = r.status === 200 && r.body && r.body.data && r.body.data.routeSummary
   if (!rs || typeof rs !== 'object') return { result: 'unknown', reason: 'aggregator_unavailable', source: 'kyberswap', quotedAt: at }
   // Held to the checked contract exactly, both ways round: a quote for another token or another amount is no quote.

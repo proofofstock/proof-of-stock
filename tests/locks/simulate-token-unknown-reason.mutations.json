@@ -1,0 +1,13 @@
+{
+  "_finding": "core-truth audit 10.12, finding 3: the quote block keeps the adapter's token_unknown_to_aggregator beside no_route, so a reader can tell an unknown token from a plain no route.",
+  "target": "evm/core/stocks/simulate.mjs",
+  "runner": ["node", "apps/stocks-simulate.test.mjs"],
+  "mutations": [
+    {
+      "name": "the quote block drops the no_route reason",
+      "find": "{ reason: q?.reason || 'aggregator_unavailable' } : head.result === 'no_route' && q?.reason === 'token_unknown_to_aggregator' ? { reason: q.reason } : {}",
+      "replace": "{ reason: q?.reason || 'aggregator_unavailable' } : {}",
+      "expect": "FAIL the aggregator not knowing the token (4011) is a fact too"
+    }
+  ]
+}

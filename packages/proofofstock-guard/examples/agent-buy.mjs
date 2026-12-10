@@ -296,6 +296,17 @@ export async function buyFlow ({ request, handed = null, from = null, onBehalfOf
     say('dry', `${result}${reason ? ` (${reason})` : ''}${from ? '' : `, for ${wallet}, an example address`}.`)
     step('dry_run', { address, symbol, wallet, example: !from, result, reason, simulation: dry, transfers })
     if (result === 'would_revert') return stop(1, 'refused', `The dry run says this swap would revert${dry.revert && code(dry.revert.kind) ? ` (${code(dry.revert.kind)})` : reason ? ` (${reason})` : ''}. Not buying.`)
+    // The sell leg (simulate_buy since 09.12): the tokens this swap leaves, sold right after it in the same simulated
+    // block. A sale that reverts (sell_reverted, or sell_tax_suspected: under the router's minimum at its own block) is
+    // a token that can be bought and not sold back whole: that stops the buy. One that could not be run is not a pass:
+    // the buy ends unverified (exit 4), as an unknown dry run does. So does an answer with no sell leg at all (a build
+    // from before 09.12, a field dropped): the sale was never run, and that is not a pass.
+    const sold = dry && dry.sell_leg && typeof dry.sell_leg === 'object' ? dry.sell_leg : null
+    if (dry && !sold) say('dry', 'sell leg: not run.')
+    if (verified && !sold) verified = false
+    if (sold) say('dry', `sell leg: ${code(sold.result) || 'unknown'}${sold.result !== 'would_succeed' && code(sold.reason) ? ` (${code(sold.reason)})` : ''}.`)
+    if (verified && sold && sold.result === 'would_revert') return stop(1, 'refused', `The dry run says the tokens this swap leaves could not be sold back (${code(sold.reason) || 'sell_reverted'}). Not buying.`)
+    if (verified && sold && sold.result !== 'would_succeed') verified = false
   }
 
   // 6. The swap for a person in a browser: Aerodrome, the checked contract already in place, no search by name. Aerodrome

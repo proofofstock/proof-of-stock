@@ -13,6 +13,7 @@
 //   orchestration never asks for one); anything after the verdict that could not be read is `unknown` with a reason
 //   from a fixed enum, never a made-up number.
 
+import { legsOf, sellLegWords, sizesWords } from './simulate-legs.mjs'
 import { usEquitySession } from './market-session.mjs'
 import { MAX_REFERENCE_SPREAD, MAX_PLAUSIBLE_RATIO } from './peg.mjs'
 import { UNTRUSTED_TEXT_NOTE } from './untrusted-text.mjs'
@@ -40,7 +41,7 @@ export const OUTCOMES = Object.freeze(['quoted', 'checked', 'refused'])
 export const REFUSALS = Object.freeze(['impostor', 'not_listed', 'not_minted', 'paused', 'paused_unknown', 'ticker_not_exact', 'ticker_ambiguous', 'transfers_paused', 'issuer_paused'])
 export const QUOTE_RESULTS = Object.freeze(['ok', 'no_route', 'unknown'])
 export const QUOTE_SOURCES = Object.freeze(['aerodrome', 'kyberswap'])
-export const QUOTE_REASONS = Object.freeze(['aggregator_unavailable', 'aggregator_busy', 'quote_mismatch', 'quote_empty', 'quoter_mismatch', 'venue_unconfirmed', 'rpc_unavailable', 'decimals_unavailable', 'no_buy_quote', 'timed_out', 'venue_not_allowed_by_issuer', 'wallet_not_allowed_by_issuer', 'venue_unchecked', 'venue_unsupported', 'no_fit_quote', 'route_unverified'])
+export const QUOTE_REASONS = Object.freeze(['aggregator_unavailable', 'aggregator_busy', 'quote_mismatch', 'quote_empty', 'quoter_mismatch', 'venue_unconfirmed', 'rpc_unavailable', 'decimals_unavailable', 'no_buy_quote', 'timed_out', 'venue_not_allowed_by_issuer', 'wallet_not_allowed_by_issuer', 'venue_unchecked', 'venue_unsupported', 'no_fit_quote', 'route_unverified', 'token_unknown_to_aggregator'])
 /** Why a quote that was read is not used as the price (§3.4): see fitOf. */
 export const UNFIT_REASONS = Object.freeze(['pool_thin', 'sell_back_low', 'diverges_from_aggregator', 'diverges_from_aerodrome'])
 /** What `quote.gas` covers: the Quoter's estimate of the pool's own swap (not the router, not the L1 data fee), or the
@@ -535,7 +536,7 @@ function quoteBlock (q, { decimals, usd, slippageBps, now }) {
   const age = t != null ? Math.max(0, Math.round((now - t) / 1000)) : null
   const times = { quoted_at: t != null ? new Date(t).toISOString() : null, age_s: age, valid_for_s: age != null ? Math.max(0, QUOTE_TTL_S - age) : null, cached: Boolean(q?.cached), block: blockOf(q) }
   const empty = { tokens_out: null, tokens_out_base_units: null, decimals: Number.isInteger(decimals) ? decimals : null, effective_price_usd: null, min_received: null, min_received_base_units: null, slippage_bps: slippageBps, gas: { units: null, usd: null, basis: null }, route: q?.route ?? null }
-  if (head.result !== 'ok') return { ...head, ...(head.result === 'unknown' ? { reason: q?.reason || 'aggregator_unavailable' } : {}), ...times, ...empty }
+  if (head.result !== 'ok') return { ...head, ...(head.result === 'unknown' ? { reason: q?.reason || 'aggregator_unavailable' } : head.result === 'no_route' && q?.reason === 'token_unknown_to_aggregator' ? { reason: q.reason } : {}), ...times, ...empty }
   // The adapter checked the amounts; this is the last line: no number from guessed decimals, no zero, no NaN price.
   if (!Number.isInteger(decimals)) return { ...head, result: 'unknown', reason: 'decimals_unavailable', ...times, ...empty }
   if (!isUnits(q.amountOut) || !(BigInt(q.amountOut) > 0n)) return { ...head, result: 'unknown', reason: 'quote_empty', ...times, ...empty }
@@ -548,7 +549,7 @@ function quoteBlock (q, { decimals, usd, slippageBps, now }) {
 
 function exitBlock (s, { stableDecimals, usd }) {
   const head = { result: s?.result || 'unknown', source: s?.source ?? null, quoted_at: s?.quotedAt != null ? new Date(s.quotedAt).toISOString() : null, block: blockOf(s), tokens_in_base_units: s?.amountIn ?? null }
-  if (head.result !== 'ok') return { ...head, ...(head.result === 'unknown' ? { reason: s?.reason || 'aggregator_unavailable' } : {}), usd_back: null, round_trip_cost: null }
+  if (head.result !== 'ok') return { ...head, ...(head.result === 'unknown' ? { reason: s?.reason || 'aggregator_unavailable' } : head.result === 'no_route' && s?.reason === 'token_unknown_to_aggregator' ? { reason: s.reason } : {}), usd_back: null, round_trip_cost: null }
   if (!isUnits(s.amountOut) || !(BigInt(s.amountOut) > 0n)) return { ...head, result: 'unknown', reason: 'quote_empty', usd_back: null, round_trip_cost: null }
   const back = human(s.amountOut, stableDecimals)
   return { ...head, usd_back: back, round_trip_cost: 1 - back / usd }
@@ -709,7 +710,11 @@ export function leadOf (a) {
     else if (sim.result === 'would_succeed') parts.push(lacks.length ? `As ${w} stands it lacks ${list(lacks)}; with ${lacks.length === 1 ? 'that' : 'those'} supplied, the simulated swap did not revert${at}.` : `The simulated swap from ${w} did not revert${at}.`)
     else if (sim.result === 'would_revert') parts.push(`${lacks.length ? `As ${w} stands it lacks ${list(lacks)}; with ${lacks.length === 1 ? 'that' : 'those'} supplied, the` : `The`} simulated swap from ${w} reverted${at}: ${REVERT_WORDS[sim.revert?.kind] || 'for a reason we could not attribute'}.`)
     else parts.push(`The simulated swap from ${w} could not be judged (${sim.reason}).`)
+    const sellWords = sellLegWords(sim.sell_leg, sim.result)
+    if (sellWords) parts.push(sellWords)
   }
+  const sizeWords = sizesWords(a.sizes)
+  if (sizeWords) parts.push(sizeWords)
   parts.push(tail)
   return parts.join(' ')
 }
@@ -738,7 +743,7 @@ export function leadOf (a) {
  * @param {object} [o.sequencer]    Base's sequencer (evm/core/stocks/chainlink.mjs sequencerOf), Base only
  * @param {number} o.now
  */
-export function assemble ({ input, verify = null, listProof = null, passport = null, current = null, refusal = null, candidates = null, query = null, quote = null, sellBack = null, second = null, simulation = null, stable, decimals = null, links = {}, transfers = null, tokenPause = null, sequencer = null, selection = null, now }) {
+export function assemble ({ input, verify = null, listProof = null, passport = null, current = null, refusal = null, candidates = null, query = null, quote = null, sellBack = null, second = null, simulation = null, sizes = null, stable, decimals = null, links = {}, transfers = null, tokenPause = null, sequencer = null, selection = null, now }) {
   const base = { summary: '', outcome: 'refused', generated_at: new Date(now).toISOString(), chain: input.chain, not_trading_signal: true, disclaimer: DISCLAIMER, query: query ?? input.token }
   const amountIn = { usd: input.usd, asset: stable.symbol, address: stable.address, base_units: BigInt(Math.round(input.usd * 100)) * 10n ** BigInt(stable.decimals) / 100n + '', stable_assumed_usd: 1 }
   const verdict = verify
@@ -782,7 +787,10 @@ export function assemble ({ input, verify = null, listProof = null, passport = n
   // `quoted` only from a fit primary: an unfit line never reaches here as the quote (selectPrimary), and this holds it.
   const quotedOk = ok && (!selection || fitOfQuote.fit === true)
   const a = { ...base, outcome: quotedOk ? 'quoted' : 'checked', verdict, amount_in: amountIn, quote: { ...q, ...(q.route ? { untrusted_text: UNTRUSTED_TEXT_NOTE } : {}), ...fitOfQuote }, premium, premium_check: premiumCheck, sell_back: sb, venues,
-    ...(simulation ? { simulation } : {}), context, links: { passport: links.passport ?? null, docs: links.docs ?? null } }
+    ...(simulation ? { simulation } : {}),
+    // Every leg on its own (simulate-legs.mjs), and the sizes beside the one asked (apps/simulate/sizes.mjs): additive.
+    legs: legsOf({ q: { ...q, ...fitOfQuote }, sb, rawQuote: ok ? quote : null, rawSell: sellBack, simulation, amountIn: amountIn && amountIn.base_units }),
+    ...(sizes ? { sizes } : {}), context, links: { passport: links.passport ?? null, docs: links.docs ?? null } }
   a.summary = leadOf(a)
   return a
 }

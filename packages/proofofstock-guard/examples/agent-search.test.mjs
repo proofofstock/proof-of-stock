@@ -38,7 +38,7 @@ function world (over = {}) {
     simulate: (a) => ({ outcome: 'quoted', chain: a.chain, verdict: { listed: true, address: String(a.token).toLowerCase() }, amount_in: { usd: Number(a.usd) },
       quote: { result: 'ok', source: 'aerodrome', fit: true, tokens_out: Number(a.usd) / 46.2, decimals: 8, min_received_base_units: String(Math.floor(Number(a.usd) / 46.2 * 1e8 * 0.995)), effective_price_usd: 46.2, slippage_bps: Number(a.slippage_bps) },
       premium: { reference_usd: 46, effective_premium: 46.2 / 46 - 1 }, premium_check: { limit: Number(a.max_premium), within: Math.abs(46.2 / 46 - 1) <= Number(a.max_premium) },
-      context: { transfers: { state: 'open', reason: null } }, ...(a.wallet ? { simulation: { result: 'would_succeed', reason: null, wallet: a.wallet, revert: null } } : {}) }),
+      context: { transfers: { state: 'open', reason: null } }, ...(a.wallet ? { simulation: { result: 'would_succeed', reason: null, wallet: a.wallet, revert: null, sell_leg: { result: 'would_succeed', reason: null, sell_reverted: false } } } : {}) }),
     routes: (q) => ({ data: { routeSummary: { tokenIn: q.get('tokenIn'), tokenOut: q.get('tokenOut'), amountIn: q.get('amountIn'), amountOut: String(Math.round(Number(q.get('amountIn')) / 1e6 / 46.2 * 1e8)), route: [] } } }),
     build: (b) => ({ data: { routerAddress: KYBER_ROUTER, data: encodeKyberSwap({ srcToken: b.routeSummary.tokenIn, dstToken: b.routeSummary.tokenOut, srcReceivers: ['0x' + '77'.repeat(20)], srcAmounts: [b.routeSummary.amountIn], dstReceiver: b.recipient, amount: b.routeSummary.amountIn, minReturnAmount: '1' }) } }),
     ...over,

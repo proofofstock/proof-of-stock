@@ -199,7 +199,7 @@
         "result": { "enum": ["would_succeed", "would_revert", "unknown"] },
         "reason": { "enum": ["no_quote", "build_failed", "router_not_allowed", "rpc_unavailable", "block_unavailable", "rpc_gas_cap", "override_unverified", "override_suspect", "revert_empty", "return_undecodable", "below_min_out", "estimate_disagrees", "build_has_fee", "revert_unattributed", "no_probe_pool", "build_unverified", "build_mismatch", "aggregator_busy", "timed_out", "debit_unverified", "transfer_mismatch", "deadline_passed", "wallet_not_allowed_by_issuer"] },
         "wallet": { "type": "string", "pattern": "^0x[0-9a-f]{40}$" },
-        "head_block": { "type": ["integer", "null"], "description": "the chain's head when it was read, not the quote's block" },
+        "head_block": { "type": ["integer", "null"], "description": "the block the dry run read: the quote's own block when block_basis is quote_block (Base, since 09.12), else the chain's head when it was read" },
         "rpc": { "enum": ["public", "custom"] },
         "wallet_state": { "type": "object", "required": ["stable_balance_enough", "allowance_enough", "gas_balance_enough"], "properties": { "stable_balance_enough": { "type": ["boolean", "null"] }, "allowance_enough": { "type": ["boolean", "null"] }, "gas_balance_enough": { "type": ["boolean", "null"] } } },
         "simulated_with": { "type": "array", "items": { "enum": ["stable_balance", "stable_allowance", "native_balance"] }, "uniqueItems": true },
@@ -207,6 +207,11 @@
         "gas_units": { "type": ["integer", "null"] },
         "gas_basis": { "enum": ["simulated_block"], "description": "present only when eth_estimateGas did not answer twice for a reason that is not a revert: the gas is the eth_simulateV1 block's own gasUsed for the swap" },
         "issuer_policy": { "type": "object", "description": "Base only: what the token's B20 receiver and sender policies answer for this wallet, read at the chain's head pinned by its hash (docs/b20-transfers-tz.md §4); null each when it could not be read", "required": ["receive", "send", "head_block"], "additionalProperties": false, "properties": { "receive": { "type": ["boolean", "null"] }, "send": { "type": ["boolean", "null"] }, "head_block": { "type": ["integer", "null"] } } },
+        "block_basis": { "enum": ["quote_block", "head"], "description": "since 09.12: quote_block when the dry run ran at the block the Aerodrome quote was read at (Base), so quote, buy and sell see one state; head when there was no such block or the node no longer held it" },
+        "head_time": { "type": "integer", "description": "the read block's timestamp, seconds" },
+        "block_overrides": { "type": "object", "required": ["time", "base_fee_per_gas"], "description": "the simulated block's time (when it would be mined now) and base fee (the read block's own) set by eth_simulateV1 blockOverrides", "properties": { "time": { "type": "integer" }, "base_fee_per_gas": { "type": ["string", "null"], "pattern": "^[0-9]+$" } } },
+        "quote_age_s": { "type": ["number", "null"], "description": "the quote's age when its swap was run, seconds" },
+        "sell_leg": { "$ref": "#/definitions/sell_leg" },
         "simulated_block": { "type": ["object", "null"], "description": "the context of the eth_simulateV1 block the verdict comes from: its number and time, and whether it is the read block's child, built on the read block's own post-state (the state eth_call and eth_estimateGas used)", "properties": { "number": { "type": ["integer", "null"] }, "timestamp": { "type": ["integer", "null"] }, "child_of_read_block": { "type": "boolean" } } },
         "transfers": { "type": "object", "description": "the net change of the wallet's balances across the swap, read inside one eth_simulateV1 block: the stable down by exactly the amount asked, the token up by at least the minimum", "required": ["stable_debit_base_units", "token_credit_base_units"], "properties": { "stable_debit_base_units": { "type": "string", "pattern": "^-?[0-9]+$", "description": "signed: negative when the wallet ended with more of the stable" }, "token_credit_base_units": { "type": "string", "pattern": "^-?[0-9]+$", "description": "signed: negative when the wallet ended with less of the token" } } },
         "revert": {
@@ -228,6 +233,8 @@
         }
       }
     },
+    "legs": { "type": "array", "description": "since 09.12: every leg on its own, buy and sell, quote and dry run, in that order; a leg not read is listed with success null and its error, never left out", "items": { "$ref": "#/definitions/leg" } },
+    "sizes": { "$ref": "#/definitions/sizes" },
     "context": {
       "type": "object",
       "required": ["market", "reference", "notes", "liquidity"],
@@ -262,6 +269,65 @@
     "links": { "type": "object", "required": ["passport", "docs"], "properties": { "passport": { "type": ["string", "null"] }, "docs": { "type": ["string", "null"] } } }
   },
   "definitions": {
+    "leg": {
+      "type": "object",
+      "required": ["leg", "stage", "venue", "pools", "block", "amount_in_base_units", "amount_out_base_units", "price_impact", "tax_bps", "gas_units", "success", "error"],
+      "properties": {
+        "leg": { "enum": ["buy", "sell"] },
+        "stage": { "enum": ["quote", "dry_run"] },
+        "venue": { "enum": ["aerodrome", "kyberswap", null] },
+        "pools": { "type": ["array", "null"], "description": "paths of hops, each { pool, exchange }: KyberSwap's route[][], Aerodrome's one pool. Labels are data", "items": { "type": "array", "items": { "type": "object", "required": ["pool", "exchange"], "properties": { "pool": { "type": "string" }, "exchange": { "type": "string" } } } } },
+        "block": { "type": ["object", "null"] },
+        "quoted_at": { "type": ["string", "null"] },
+        "amount_in_base_units": { "type": ["string", "null"], "pattern": "^[0-9]+$" },
+        "amount_out_base_units": { "type": ["string", "null"], "pattern": "^[0-9]+$" },
+        "price_impact": { "type": ["number", "null"] },
+        "tax_bps": { "type": ["integer", "null"] },
+        "gas_units": { "type": ["integer", "null"] },
+        "success": { "type": ["boolean", "null"] },
+        "error": { "type": ["string", "null"] }
+      }
+    },
+    "sell_leg": {
+      "type": "object",
+      "description": "since 09.12, with a wallet: the tokens the buy left in the wallet (a balance change) sold right after it, in one eth_simulateV1 block built on the same block and under the same override, unsigned. unknown is never a pass",
+      "required": ["result", "reason", "sell_reverted", "venue", "tokens_received_base_units", "tokens_sold_base_units", "stable_back_base_units", "gas_units", "revert", "taxes"],
+      "properties": {
+        "result": { "enum": ["would_succeed", "would_revert", "unknown"] },
+        "reason": { "type": ["string", "null"], "description": "would_revert: sell_reverted | approve_reverted | sell_tax_suspected (the router's minimum-out on an exit quoted at the block the sale ran on, with shortfall); unknown: simulate_unsupported, rpc_unavailable, block_unavailable, block_mismatch, buy_moved, buy_not_simulated, below_min_out, transfer_mismatch, sell_amount_mismatch, router_not_allowed, no_route, a build's or a quote's own reason, timed_out" },
+        "sell_reverted": { "type": ["boolean", "null"] },
+        "shortfall": { "type": ["object", "null"], "description": "with sell_tax_suspected: what the sale was held to and what the second block measured", "properties": { "quoted_out_base_units": { "type": ["string", "null"], "pattern": "^[0-9]+$" }, "min_out_base_units": { "type": ["string", "null"], "pattern": "^[0-9]+$" }, "sell_tax_bps": { "type": ["integer", "null"] }, "transfer_tax_bps": { "type": ["integer", "null"] } } },
+        "venue": { "enum": ["aerodrome", "kyberswap", null] },
+        "router": { "type": ["string", "null"] },
+        "pools": { "type": ["array", "null"] },
+        "block": { "type": ["object", "null"] },
+        "tokens_received_base_units": { "type": ["string", "null"], "pattern": "^[0-9]+$" },
+        "tokens_sold_base_units": { "type": ["string", "null"], "pattern": "^[0-9]+$" },
+        "stable_back_base_units": { "type": ["string", "null"], "pattern": "^[0-9]+$" },
+        "quoted_out_base_units": { "type": ["string", "null"] },
+        "usd_back": { "type": ["number", "null"] },
+        "round_trip_cost": { "type": ["number", "null"] },
+        "gas_units": { "type": ["integer", "null"] },
+        "approve": { "type": ["object", "null"] },
+        "revert": { "type": ["object", "null"], "description": "the contract's own revert, decoded as data: stage approve | sell, reason, selector, data, untrusted_text" },
+        "taxes": { "type": ["object", "null"], "description": "buy, sell and transfer tax, each { result: ok | unknown, bps, reason? }, measured by plain transfers of the bought tokens (basis plain_transfers); a transfer the token refused is unknown, transfer_reverted, never zero" }
+      }
+    },
+    "sizes": {
+      "type": "object",
+      "description": "since 09.12: the size asked beside a small reference size on the same venues, and the largest size that fits the quote rule, by a few bounded quote probes (no dry run)",
+      "required": ["venue", "requested_usd", "reference", "size_cost", "max_fit_usd", "max_fit"],
+      "properties": {
+        "venue": { "enum": ["aerodrome", "kyberswap"] },
+        "exit_venue": { "enum": ["aerodrome", "kyberswap"] },
+        "requested_usd": { "type": "number" },
+        "requested_round_trip_cost": { "type": ["number", "null"] },
+        "reference": { "type": ["object", "null"] },
+        "size_cost": { "type": ["number", "null"], "description": "the round trip at the size asked less the one at the reference size: the part that grows with size" },
+        "max_fit_usd": { "type": ["number", "null"] },
+        "max_fit": { "type": "object", "required": ["bound", "probes", "complete", "aggregator_calls"], "properties": { "bound": { "enum": ["between", "at_least", "below_smallest", "unknown"] }, "next_unfit_usd": { "type": ["number", "null"] }, "probes": { "type": "array" }, "complete": { "type": "boolean" }, "aggregator_calls": { "type": "integer" }, "rule": { "type": "object" } } }
+      }
+    },
     "quote_block": {
       "description": "the block the quote was read at: on Aerodrome the head every read of the quote was pinned to (number and hash name one block); null where the source names no block (KyberSwap's API does not)",
       "oneOf": [
@@ -270,7 +336,7 @@
       ]
     },
     "quote_result": { "enum": ["ok", "no_route", "unknown"] },
-    "quote_reason": { "enum": ["aggregator_unavailable", "aggregator_busy", "quote_mismatch", "quote_empty", "quoter_mismatch", "venue_unconfirmed", "rpc_unavailable", "decimals_unavailable", "no_buy_quote", "timed_out", "venue_not_allowed_by_issuer", "wallet_not_allowed_by_issuer", "venue_unchecked", "venue_unsupported", "no_fit_quote", "route_unverified"], "description": "venue_unconfirmed: the pair has pools only in a factory whose quoter is not confirmed; venue_unsupported: no Aerodrome pool, and the aggregator delivers from a Uniswap v4 pool; no_fit_quote: a quote was read but none is fit (see unfit_reason); route_unverified: the aggregator's route for this amount splits through other tokens and joins again, a shape that is not checked, so it is no quote (the route the aggregator gave for this amount, not an outage)" },
+    "quote_reason": { "enum": ["aggregator_unavailable", "aggregator_busy", "quote_mismatch", "quote_empty", "quoter_mismatch", "venue_unconfirmed", "rpc_unavailable", "decimals_unavailable", "no_buy_quote", "timed_out", "venue_not_allowed_by_issuer", "wallet_not_allowed_by_issuer", "venue_unchecked", "venue_unsupported", "no_fit_quote", "route_unverified", "token_unknown_to_aggregator"], "description": "token_unknown_to_aggregator: with result no_route, the aggregator answered that it does not know the token (KyberSwap code 4011), a fact about that venue, not an outage; venue_unconfirmed: the pair has pools only in a factory whose quoter is not confirmed; venue_unsupported: no Aerodrome pool, and the aggregator delivers from a Uniswap v4 pool; no_fit_quote: a quote was read but none is fit (see unfit_reason); route_unverified: the aggregator's route for this amount splits through other tokens and joins again, a shape that is not checked, so it is no quote (the route the aggregator gave for this amount, not an outage)" },
     "unfit_reason": { "enum": ["pool_thin", "sell_back_low", "diverges_from_aggregator", "diverges_from_aerodrome"], "description": "why a quote that was read is not the price (docs/simulate-buy-tz.md §3.4): pool_thin, more than fit_rule.max_pool_impact over its own pool mid; sell_back_low, its sell-back returns under fit_rule.min_sell_back_share of the input; diverges_from_*, more than fit_rule.max_divergence below the other fit line" },
     "fit": { "type": ["boolean", "null"], "description": "whether this line passed the guards of docs/simulate-buy-tz.md §3.4 (on Robinhood Chain the sell-back guard alone); null when it has no quote" },
     "fit_fields": {

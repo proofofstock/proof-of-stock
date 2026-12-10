@@ -19,7 +19,7 @@ function simulated (a, { dry = 'would_succeed' } = {}) {
     premium: { reference_usd: ref, effective_premium: premium },
     premium_check: { limit: 0.03, limit_source: 'caller', within: true, within_refused: null },
     context: { market: { session: 'regular' }, transfers: { state: 'open', reason: null } },
-    ...(a.wallet ? { simulation: { result: dry, reason: dry === 'unknown' ? 'rpc_unavailable' : null, wallet: a.wallet, revert: dry === 'would_revert' ? { kind: 'insufficient_balance' } : null } } : {}),
+    ...(a.wallet ? { simulation: { result: dry, reason: dry === 'unknown' ? 'rpc_unavailable' : null, wallet: a.wallet, revert: dry === 'would_revert' ? { kind: 'insufficient_balance' } : null, ...(dry === 'would_succeed' ? { sell_leg: { result: 'would_succeed', reason: null, sell_reverted: false } } : {}) } } : {}),
   }
 }
 

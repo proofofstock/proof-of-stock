@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "the Aerodrome quote and sell-back skip the failover",
-      "find": "() => aerodromeQuote({ fetchImpl: fn, rpcUrl: url,",
-      "replace": "() => aerodromeQuote({ fetchImpl: f, rpcUrl: url,",
+      "find": "() => aerodromeQuote({ fetchImpl: fn, rpcUrl: url, tokenIn, tokenOut,",
+      "replace": "() => aerodromeQuote({ fetchImpl: f, rpcUrl: url, tokenIn, tokenOut,",
       "expect": "FAIL ...the Aerodrome line (read on the chain, not from the aggregator) is read through the next node too"
     },
     {

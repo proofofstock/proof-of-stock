@@ -1,0 +1,37 @@
+{
+  "_finding": "core-truth audit 10.12, finding 3, tightened by the outside review of #467 (10.12): KyberSwap's 400 with body code 4011 (token not found) says the aggregator does not know the token, a fact about the venue; it is no_route with reason token_unknown_to_aggregator. Any other answer (a 400 with another code or none, 401, 403, 404, 429, a 5xx, even carrying 4011) is the source unreadable: unknown, aggregator_unavailable.",
+  "target": "apps/simulate/quote-kyberswap.mjs",
+  "runner": ["node", "apps/stocks-simulate.test.mjs"],
+  "mutations": [
+    {
+      "name": "4011 is read as an outage again",
+      "find": "  if (TOKEN_UNKNOWN(r)) return { result: 'no_route', reason: 'token_unknown_to_aggregator', source: 'kyberswap', quotedAt: at }\n",
+      "replace": "",
+      "expect": "FAIL the aggregator not knowing the token (4011) is a fact too"
+    },
+    {
+      "name": "the 4011 code check is deleted: any 400 is a token unknown",
+      "find": "const TOKEN_UNKNOWN = (r) => r.status === 400 && r.body && typeof r.body === 'object' && TOKEN_UNKNOWN_CODES.includes(r.body.code)",
+      "replace": "const TOKEN_UNKNOWN = (r) => r.status === 400 && r.body && typeof r.body === 'object'",
+      "expect": "FAIL a 400 with code 4000"
+    },
+    {
+      "name": "any 4xx carrying 4011 is taken as a fact",
+      "find": "const TOKEN_UNKNOWN = (r) => r.status === 400 &&",
+      "replace": "const TOKEN_UNKNOWN = (r) => r.status >= 400 && r.status < 500 && r.status !== 429 &&",
+      "expect": "FAIL a 401 with code 4011"
+    },
+    {
+      "name": "a 5xx carrying 4011 is taken as a fact",
+      "find": "const TOKEN_UNKNOWN = (r) => r.status === 400 &&",
+      "replace": "const TOKEN_UNKNOWN = (r) => r.status >= 400 &&",
+      "expect": "FAIL ...but only as a 4xx: a 5xx carrying 4011 is an outage"
+    },
+    {
+      "name": "the reason is left out of the quote",
+      "find": "reason: 'token_unknown_to_aggregator', source: 'kyberswap'",
+      "replace": "source: 'kyberswap'",
+      "expect": "FAIL the aggregator not knowing the token (4011) is a fact too"
+    }
+  ]
+}

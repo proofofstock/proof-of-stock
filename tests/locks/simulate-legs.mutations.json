@@ -1,0 +1,10 @@
+{
+  "_finding": "Owner, 09.12: every leg of simulate_buy is said on its own, buy and sell, quote and dry run, with venue, pools, block, amounts, impact, tax, gas, success and error; a leg not read is listed with success null and why, never left out; the lead says a sell leg that could not be simulated as unknown, not a pass, and names a token that can be acquired and not sold back.",
+  "target": "evm/core/stocks/simulate-legs.mjs",
+  "runner": ["node", "apps/stocks-simulate-sell.test.mjs"],
+  "mutations": [
+    { "name": "no dry-run legs without a wallet", "find": "    legs.push(missing('buy', 'dry_run', 'no_wallet'), missing('sell', 'dry_run', 'no_wallet'))\n", "replace": "", "expect": "FAIL no wallet: four legs still" },
+    { "name": "the sell leg's revert is said as a success", "find": "const successOf = (r) => (r === 'ok' || r === 'would_succeed' ? true : r === 'no_route' || r === 'would_revert' ? false : null)", "replace": "const successOf = (r) => (r === 'ok' || r === 'would_succeed' || r === 'would_revert' ? true : r === 'no_route' ? false : null)", "expect": "FAIL ...the sell dry-run leg is success false" },
+    { "name": "an unsimulated sell is said as nothing", "find": "  return `Whether the tokens could be sold back could not be simulated (${sl.reason}), so that is unknown, not a pass.`", "replace": "  return null", "expect": "FAIL ...the lead says it is unknown, not a pass" }
+  ]
+}

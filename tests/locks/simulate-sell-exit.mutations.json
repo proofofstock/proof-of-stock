@@ -1,0 +1,11 @@
+{
+  "_finding": "Owner, 09.12: the sell leg sells the amount the buy left in the wallet (the dry run's measured credit), through the venue of the sell-back the answer stands on (KyberSwap's route when it returns more than Aerodrome's thin pool), and on Base the dry run runs at the block the Aerodrome quote was read at, so KyberSwap's built calldata is executed by us at the quote's own block. A dry run with a wallet always says its sell leg, as unknown with why when it was not run.",
+  "target": "apps/stocks-simulate.mjs",
+  "runner": ["node", "apps/stocks-simulate-sell.test.mjs"],
+  "mutations": [
+    { "name": "the quote's amount is sold, not the measured credit", "find": "        const sell_leg = !leg ? sellNotRun('buy_not_simulated') : await sellLegOf(leg, q)", "replace": "        const sell_leg = !leg ? sellNotRun('buy_not_simulated') : await sellLegOf({ ...leg, credit: BigInt(q.amountOut) }, q)", "expect": "FAIL robinhood: a clean token sells back" },
+    { "name": "the exit is always the buy's own venue", "find": "      const venue = sellBack && sellBack.result === 'ok' && SOURCES[sellBack.source] ? sellBack.source : q.source\n      const deadline", "replace": "      const venue = 'aerodrome'\n      const deadline", "expect": "FAIL ...the sell leg goes through KyberSwap" },
+    { "name": "the dry run reads a fresh head instead of the quote's block", "find": "pin: quotePin, withLeg: true", "replace": "pin: null, withLeg: true", "expect": "FAIL Base: the dry run runs at the Aerodrome quote" },
+    { "name": "a sell leg not run is left out", "find": "    if (!rest.sell_leg) rest.sell_leg = sellNotRun(", "replace": "    if (false) rest.sell_leg = sellNotRun(", "expect": "FAIL no quote at all, with a wallet: the dry run still says its sell leg" }
+  ]
+}

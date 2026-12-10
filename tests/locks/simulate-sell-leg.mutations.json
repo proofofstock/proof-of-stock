@@ -1,0 +1,14 @@
+{
+  "_finding": "Owner, 09.12: simulate_buy's dry run had no sell leg, so a token that can be bought and not sold looked like a pass. With a wallet the buy is run again in one eth_simulateV1 block at the same pinned block and under the same override, the wallet approves the exit's router and sells the amount the buy actually left (a balance change, never the quote); a second block measures the buy, sell and transfer tax by plain transfers. A sell the chain refuses is would_revert, sell_reverted, with the contract's revert as data; a refused approval is the same; the router's own minimum-out is the price, not the token; a node that cannot run eth_simulateV1 is unknown, simulate_unsupported, never a pass; a transfer the token refuses leaves that tax unknown, never zero.",
+  "target": "apps/simulate/sell-leg.mjs",
+  "runner": ["node", "apps/stocks-simulate-sell.test.mjs"],
+  "mutations": [
+    { "name": "a reverted sell is not looked at", "find": "  if (cs[6].status !== '0x1') {", "replace": "  if (false) {", "expect": "FAIL the buy would succeed, the sell would revert" },
+    { "name": "a refused approval is not looked at", "find": "  if (!approved) return {", "replace": "  if (false) return {", "expect": "FAIL the token refuses the approval the sell needs" },
+    { "name": "the router's minimum-out is taken for the token refusing", "find": "    if (r.reason != null && sell.minOutReason != null && r.reason === sell.minOutReason) {", "replace": "    if (false) {", "expect": "FAIL Base, the router's own minimum-out at the pinned block" },
+    { "name": "a node without eth_simulateV1 is not recognised", "find": "export const simulateUnsupported = (r) => !r.ok && (", "replace": "export const simulateUnsupported = (r) => false && (", "expect": "FAIL eth_simulateV1 missing for the sell block" },
+    { "name": "the sell tax is measured on twice the amount sent", "find": "  const sell = pool ? one(i, half) : none('no_pool')", "replace": "  const sell = pool ? one(i, half * 2n) : none('no_pool')", "expect": "FAIL the buy tax, the sell tax and the transfer tax are each measured" },
+    { "name": "a refused transfer is read as no tax", "find": "    if (!cs[i + 1] || cs[i + 1].status !== '0x1') return {", "replace": "    if (false) return {", "expect": "FAIL an allowlisted token that refuses a plain transfer" },
+    { "name": "the sell block carries no block overrides", "find": "[{ ...(blockOverrides ? { blockOverrides } : {}), stateOverrides, calls }]", "replace": "[{ stateOverrides, calls }]", "expect": "FAIL base: the block overrides set" }
+  ]
+}

@@ -20,7 +20,7 @@ export const W = '0x' + '11'.repeat(20) // the wallet: empty unless a test funds
 export const POOL = '0x' + '9c'.repeat(20), POOL2 = '0x' + '9d'.repeat(20)
 export const D = SLIPSTREAM[0]
 export const sel = (sig) => keccak256(Buffer.from(sig)).subarray(0, 4).toString('hex')
-export const S = { balanceOf: sel('balanceOf(address)'), allowance: sel('allowance(address,address)'), transferFrom: sel('transferFrom(address,address,uint256)'), transfer: sel('transfer(address,uint256)'), isBlacklisted: sel('isBlacklisted(address)'), decimals: '313ce567' }
+export const S = { approve: sel('approve(address,uint256)'), balanceOf: sel('balanceOf(address)'), allowance: sel('allowance(address,address)'), transferFrom: sel('transferFrom(address,address,uint256)'), transfer: sel('transfer(address,uint256)'), isBlacklisted: sel('isBlacklisted(address)'), decimals: '313ce567' }
 export const strip = (h) => String(h || '').replace(/^0x/, '').toLowerCase()
 export const w = (n) => BigInt.asUintN(256, BigInt(n)).toString(16).padStart(64, '0')
 export const at = (h, i) => BigInt('0x' + (strip(h).slice(8 + i * 64, 8 + i * 64 + 64) || '0'))
@@ -185,7 +185,8 @@ export function world (chain = 'base', o = {}) {
         // A reverted quote carries revert data long enough to be misread as the Quoter's four words.
         if (q === REVERT || q == null) return { success: false, data: errorString('Unexpected error: no pool can route this size here, at this tick spacing') }
         if (q === 'short') return { success: true, data: '0x' + w(24900000n) }
-        const out = tokenIn === TOKEN ? wd.sellOut : q
+        // `aeroOut(amountIn, sell)`: an amount out that depends on the size (the size search's tests); else the fixed ones.
+        const out = wd.aeroOut ? wd.aeroOut(at(c.data, 2), tokenIn === TOKEN) : tokenIn === TOKEN ? wd.sellOut : q
         // A pool that ran out of liquidity ends at the price limit, its output for less than the whole input.
         const zeroForOne = tokenIn < tokenOut
         const after = wd.partial[ts] || (tokenIn === TOKEN && wd.partial.sell) ? (zeroForOne ? MIN_LIMIT : MAX_LIMIT) : 1n << 96n
@@ -218,7 +219,7 @@ export function world (chain = 'base', o = {}) {
     const lagged = (n) => wd.lagging > 0 && n > BigInt(wd.head) - BigInt(wd.lagging)
     if (method === 'eth_getBlockByNumber' && params[0] !== 'latest' && params[0] !== 'safe' && (wd.notYetOnce > 0 || lagged(BigInt(params[0])))) { if (!lagged(BigInt(params[0]))) wd.notYetOnce--; return { result: null } }
     if (method === 'eth_call' && params[1] && typeof params[1] === 'object' && String(params[0]?.to).toLowerCase() === MULTICALL3 && byHash.has(String(params[1].blockHash).toLowerCase()) && (lagged(byHash.get(String(params[1].blockHash).toLowerCase())) || (wd.hashNotYetOnce > 0 && wd.hashNotYetOnce--))) { wd.laggedRefusals = (wd.laggedRefusals || 0) + 1; return { error: { code: -32000, message: 'block not found: canonical hash ' + params[1].blockHash } } }
-    if (method === 'eth_getBlockByNumber') { const n = params[0] === 'latest' || params[0] === 'safe' ? BigInt(wd.head) : BigInt(params[0]); return { result: { number: '0x' + n.toString(16), timestamp: '0x' + (wd.blockTime ? BigInt(wd.blockTime(n)) : 1764600000n + n * 2n).toString(16), hash: hashOf(n), ...(wd.baseFee != null ? { baseFeePerGas: wd.baseFee } : {}) } } }
+    if (method === 'eth_getBlockByNumber') { const n = params[0] === 'latest' || params[0] === 'safe' ? BigInt(wd.head) : BigInt(params[0]); if (params[0] !== 'latest' && params[0] !== 'safe') wd.readHead = Number(n); if (wd.blockGone && wd.blockGone(Number(n))) return { result: null }; return { result: { number: '0x' + n.toString(16), timestamp: '0x' + (wd.blockTime ? BigInt(wd.blockTime(n)) : 1764600000n + n * 2n).toString(16), hash: hashOf(n), ...(wd.baseFee != null ? { baseFeePerGas: wd.baseFee } : {}) } } }
     const tag = params[1]
     if (tag && typeof tag === 'object') { if (!tag.blockHash || !byHash.has(String(tag.blockHash).toLowerCase())) return { error: { code: -32000, message: 'header for hash not found' } }; wd.hashTags++ }
     const pinned = tag !== 'latest'
@@ -235,12 +236,54 @@ export function world (chain = 'base', o = {}) {
       const ov = bsc.stateOverrides || {}
       if (Object.keys(ov).length) wd.overrides.push(ov)
       const { s: st0, nat } = applied(ov)
-      let stableDelta = 0n, tokenDelta = 0n
+      wd.simCalls = (wd.simCalls || 0) + 1
+      wd.lastBlockOverrides = bsc.blockOverrides || null
+      if (wd.sellLegSimFails && bsc.calls.some((c) => strip(c.data).slice(0, 8) === S.approve)) return wd.sellLegSimFails
+      let stableDelta = 0n
+      // The stock token's balances and approvals in this block: the wallet's (`tokenHeld`), and a deep pool on every
+      // pool address a route may name.
+      const tok = new Map([[W, wd.tokenHeld ?? 0n], [POOL, 10n ** 30n], [POOL2, 10n ** 30n], ...(wd.kyberPool ? [[String(wd.kyberPool).toLowerCase(), 10n ** 30n]] : [])])
+      const allowT = new Map()
+      const taxOf = (from, to, amt) => amt * BigInt(from === POOL || from === POOL2 ? wd.buyTaxBps ?? 0 : to === POOL || to === POOL2 ? wd.sellTaxBps ?? 0 : wd.transferTaxBps ?? 0) / 10000n
       const calls = bsc.calls.map((c) => {
-        const to = String(c.to).toLowerCase(), f = strip(c.data).slice(0, 8)
-        if (f === S.balanceOf && addrAt(c.data, 0) === String(c.from).toLowerCase()) {
-          if (to === st.address) return { status: '0x1', returnData: '0x' + w((balOf(st0, c.from) & LOW) + stableDelta), logs: [] }
-          if (to === TOKEN) return { status: '0x1', returnData: '0x' + w((wd.tokenHeld ?? 0n) + tokenDelta), logs: [] }
+        const to = String(c.to).toLowerCase(), f = strip(c.data).slice(0, 8), from = String(c.from).toLowerCase()
+        const okw = (n) => ({ status: '0x1', returnData: '0x' + w(n), logs: [] })
+        if (f === S.balanceOf) {
+          const who = addrAt(c.data, 0)
+          if (to === st.address && who === from) return okw((balOf(st0, c.from) & LOW) + stableDelta)
+          if (to === TOKEN) return okw(tok.get(who) ?? 0n)
+        }
+        if (to === TOKEN && f === S.approve) {
+          if (wd.approveReverts) return { status: '0x0', returnData: errorString(wd.approveReverts), logs: [] }
+          allowT.set(from + addrAt(c.data, 0), at(c.data, 1)); return okw(1)
+        }
+        if (to === TOKEN && f === S.transfer) {
+          const rcpt = addrAt(c.data, 0), amt = at(c.data, 1)
+          if (wd.tokenRefusesAll || wd.refuses.has(rcpt)) return { status: '0x0', returnData: errorString('SAFE: go ahead, the recipient is not allowed'), logs: [] }
+          if ((tok.get(from) ?? 0n) < amt) return { status: '0x0', returnData: errorString('ERC20: transfer amount exceeds balance'), logs: [] }
+          tok.set(from, tok.get(from) - amt); tok.set(rcpt, (tok.get(rcpt) ?? 0n) + amt - taxOf(from, rcpt, amt)); return okw(1)
+        }
+        // A sell: a router swap whose input is the stock token (Slipstream's exactInputSingle from the token, or a
+        // KyberSwap build that sells it). The router pulls the token (the approval and the balance must hold), the pool
+        // receives it less the sell tax, and the wallet gets `sellSim` (default `sellOut`) of the stable.
+        const routerTo = CHAINS_SIM[chain].routers.includes(to) || to === KYBER_ROUTER
+        const kb = routerTo && f !== AERO.exactInputSingle ? builds.get(String(c.data).toLowerCase()) : null
+        const sellIn = routerTo && f === AERO.exactInputSingle && addrAt(c.data, 0) === TOKEN ? at(c.data, 5) : kb && kb.dstToken === st.address ? kb.amountIn : null
+        if (sellIn != null) {
+          const minOut = f === AERO.exactInputSingle ? at(c.data, 6) : kb.minOut
+          if ((allowT.get(from + to) ?? 0n) < sellIn) return { status: '0x0', returnData: errorString(f === AERO.exactInputSingle ? 'STF' : 'TRANSFER_FROM_FAILED'), logs: [] }
+          if ((tok.get(from) ?? 0n) < sellIn) return { status: '0x0', returnData: errorString(f === AERO.exactInputSingle ? 'STF' : 'TRANSFER_FROM_FAILED'), logs: [] }
+          if (wd.sellReverts) return { status: '0x0', returnData: errorString(wd.sellReverts), logs: [], gasUsed: '0x7530' }
+          // A sale that fails with raw revert data (empty, invalid(), a Panic, a custom error) or with no data at all and
+          // the node's own error (out of gas): `sellRevertData` / `sellRevertError`.
+          if (wd.sellRevertData != null) return { status: '0x0', returnData: wd.sellRevertData, logs: [], gasUsed: '0x7530' }
+          if (wd.sellRevertError) return { status: '0x0', returnData: '0x', logs: [], gasUsed: '0x7530', error: wd.sellRevertError }
+          const out = wd.sellSim ?? wd.sellOut
+          if (out < minOut) return { status: '0x0', returnData: errorString(f === AERO.exactInputSingle ? 'Too little received' : 'Return amount is not enough'), logs: [] }
+          tok.set(from, tok.get(from) - sellIn); tok.set(POOL, (tok.get(POOL) ?? 0n) + sellIn - taxOf(from, POOL, sellIn))
+          stableDelta += out
+          wd.sells = (wd.sells || 0) + 1
+          return { status: '0x1', returnData: '0x' + w(out) + (f === AERO.exactInputSingle ? '' : w(150000)), logs: [], gasUsed: '0x1d4c0' }
         }
         const r = wd.simSwapFails && CHAINS_SIM[chain].routers.concat([KYBER_ROUTER]).includes(to) ? { revert: '0x' } : exec(c, st0, nat)
         if (r.revert !== undefined) return { status: '0x0', returnData: r.revert, logs: [] }
@@ -252,8 +295,8 @@ export function world (chain = 'base', o = {}) {
           // at the read block (the reviewer's controlled case).
           const atHead = (typeof params[1] === 'object' ? byHash.get(String(params[1].blockHash).toLowerCase()) : BigInt(params[1])) === BigInt(wd.readHead ?? -1)
           stableDelta -= wd.partialAtHead && atHead ? r.moved.debit - 100000n : r.moved.debit; stableDelta += wd.refund ?? 0n
-          if (r.moved.creditTo === String(c.from).toLowerCase()) tokenDelta += r.moved.credit
-          tokenDelta -= wd.feeTaken ?? 0n
+          if (r.moved.creditTo === from) tok.set(from, (tok.get(from) ?? 0n) + r.moved.credit - (wd.buyTaxBps ? r.moved.credit * BigInt(wd.buyTaxBps) / 10000n : 0n))
+          tok.set(from, (tok.get(from) ?? 0n) - (wd.feeTaken ?? 0n))
         }
         return { status: '0x1', returnData: r.result, logs: [], ...(wd.simGasUsed === null ? {} : { gasUsed: wd.simGasUsed ?? '0x1d4c0' }) }
       })
@@ -262,7 +305,7 @@ export function world (chain = 'base', o = {}) {
       const number = '0x' + (base + (wd.otherParent ? 5n : 1n)).toString(16)
       // A reorg: the node builds the child on another block of the same height, so its parent hash is not ours.
       const parentHash = wd.reorg ? '0x' + 'ee'.repeat(32) : hashOf(base)
-      const timestamp = '0x' + (wd.simTimestamp ?? (1764000000n + (BigInt(number) - 30000000n) * 2n)).toString(16)
+      const timestamp = '0x' + (wd.simTimestamp ?? (bsc.blockOverrides && wd.honorTime ? BigInt(bsc.blockOverrides.time) : (1764000000n + (BigInt(number) - 30000000n) * 2n))).toString(16)
       return { result: [{ number, timestamp, parentHash, calls }] }
     }
     if (method === 'eth_call' || method === 'eth_estimateGas') {

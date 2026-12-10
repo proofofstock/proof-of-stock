@@ -466,6 +466,9 @@ The answer, abridged (every number made up; the shape is the point):
   amount, not an outage: larger amounts get such routes more often, so asking again for the same amount may well get
   the same one, and a smaller amount is more likely to get one that is checked. A route whose branches do not join up (one that stops in a token no other path takes on, or
   spends another amount than asked) stays `quote_mismatch`.
+- `no_route` with `reason: "token_unknown_to_aggregator"`: KyberSwap answered that it does not know the token at all
+  (its code 4011, as a 4xx). That is a fact about the aggregator, like a plain `no_route`, not an outage; the reason only
+  tells it apart from "no route for this pair". The same code in a 5xx stays `aggregator_unavailable`.
 - An address only another issuer's list names on the chain (Ondo on Robinhood Chain, Dinari on Base) keeps that list's own
   `verdict.list_proof`, and `summary` says it is on that issuer's list, never on the chain issuer's.
 - `venue_unconfirmed`: the token's pools on Base sit only in a Slipstream factory whose quoter is not confirmed, so
@@ -498,6 +501,49 @@ The answer, abridged (every number made up; the shape is the point):
 - `simulation` (with a wallet only): `result` `would_succeed`, `would_revert` (with `revert.kind`: `token_rule`,
   `stable_blocklist` or `min_out`) or `unknown` with a `reason`. `revert.reason`, `revert.data` and the route's pool
   labels are the contracts' and the aggregator's own text: data, labelled, never in `summary`.
+- **One block for every leg** (since 09.12). On Base the dry run runs at the block the Aerodrome quote was read at
+  (`simulation.block_basis: "quote_block"`, `head_block` is then that block), so the quote, the buy and the sell see one
+  state, and KyberSwap's built calldata is executed by us there too. A node that no longer holds that block gives a
+  fresh head instead (`block_basis: "head"`, as on Robinhood Chain, where no Aerodrome block exists).
+  `simulation.quote_age_s` is the quote's age when its swap ran. Every `eth_simulateV1` block sets the next block's
+  time (when it would be mined now) and the read block's own base fee (`simulation.block_overrides`); never a lower
+  base fee, which an Arbitrum chain such as Robinhood Chain prices the L1 part of a call's intrinsic gas in.
+- **The sell leg** (`simulation.sell_leg`, with a wallet, since 09.12): can the wallet get out? The buy is run again in
+  one `eth_simulateV1` block from the same block and under the same override, then the wallet approves the exit's
+  router and sells the amount the buy actually left in it (a balance change, `tokens_received_base_units`, never the
+  quote), unsigned. The exit is the venue of the sell-back the answer stands on: Aerodrome's pool (our own
+  `exactInputSingle`, to its paired router) or KyberSwap's build for exactly that amount, held to its route as the buy's
+  build is. `result` is `would_succeed` (with `stable_back_base_units`, `usd_back` and `round_trip_cost` from balances),
+  `would_revert` with `sell_reverted: true` (`reason` `sell_reverted`, or `approve_reverted` when the token refuses the
+  approval; `revert` is the contract's own text, data). Any failure of the sale is `sell_reverted`, whether it carries
+  a reason string, a custom error, a `Panic`, no data at all (`invalid()`) or runs out of gas: only the router's own
+  minimum-out error is told apart. On an exit quoted at the very block the sale runs on (Aerodrome's, when the quote's
+  block holds) the price cannot have moved under it, so a minimum-out there is `would_revert` with `reason`
+  `sell_tax_suspected`, `sell_reverted: false` and `shortfall` (`quoted_out_base_units`, `min_out_base_units`, and the
+  sell and transfer tax measured in the second block): the pool got less than the wallet sent. Otherwise the leg is
+  `unknown` with a `reason`: `simulate_unsupported` (a node
+  that does not answer `eth_simulateV1`), `rpc_unavailable`, `block_mismatch`, `buy_moved` (the buy left other tokens
+  than in the dry run), `below_min_out` (the router's own minimum-out on an exit quoted elsewhere, KyberSwap's or a later block's: the price
+  may have moved),
+  `buy_not_simulated` (the buy itself did not run to `would_succeed`), a build's or a quote's own reason. **`unknown`
+  is never a pass.** `taxes` gives the buy, sell and transfer tax apart, each `{ result, bps }`, measured by plain
+  transfers of the bought tokens in a second block (the pool to a fresh address, the wallet to the pool, the wallet to
+  another fresh address); a transfer the token refuses (an allowlisted stock token, say) leaves that tax `unknown`,
+  `transfer_reverted`, never zero. Checked 09.12: the nodes simulate_buy uses on Base and Robinhood Chain all answer
+  `eth_simulateV1` with block overrides.
+- **`legs`** (since 09.12): four entries, always, in order: the buy quote, the sell-back quote, the buy dry run and the
+  sell dry run. Each says `venue`, `pools` (paths of hops `{ pool, exchange }`: KyberSwap's `route[][]`, Aerodrome's one
+  pool), `block`, `amount_in_base_units`, `amount_out_base_units`, `price_impact`, `tax_bps`, `gas_units`, `success`
+  (`true`, `false`, or `null` when not read) and `error`. A leg that was not read (no wallet: `no_wallet`) is listed
+  with `success: null` and why; a missing leg is never the verdict.
+- **`sizes`** (since 09.12, for a quoted line): the same venues at a small reference size (a tenth of the size asked,
+  between $1 and $10), so `size_cost` (the round trip at your size less the one at the reference) is the part that
+  grows with size, and `max_fit_usd`, the largest size that still fits the quote rule (`fit_rule`), by a few quote
+  probes up or down by 4×, then one step between. `max_fit.bound` says how sure: `between` it and `next_unfit_usd`,
+  `at_least`, `below_smallest` (nothing down to $1 fits) or `unknown`. Probes are quotes, not dry runs. Bounded: at
+  most 4 probes on Aerodrome (RPC reads only) and at most 4 aggregator calls when a leg goes through KyberSwap, every one
+  through the same per-second permits as the rest of the answer and only after the answer's own dry run; a probe
+  refused as busy ends the search (`complete: false`). It costs no extra units of the rate limit.
 - `context.liquidity` is the passport's pool depth; a thin pool is named in `summary` before the quote.
 
 | Status | Body | Headers |
@@ -569,7 +615,7 @@ In the order the answer lists them. A **fixed** rule is always enforced; a polic
 | `max_premium` | `max_premium` (0.03) | the effective price of this size is within the limit of the issuer's reference, both ways, in exact arithmetic (`/api/simulate`'s `premium_check.within`); a quote past its validity (see `simulated_buy`) is `unknown`, `quote_expired`, either way | it is outside |
 | `max_reference_age` | `max_reference_age_s` (3600) | the reference was updated at most that many seconds ago | it is older than a limit the caller set (`policy_source` `caller`). Older than the default limit, the rule is `unknown`, `reason: "reference_held"` |
 | `min_liquidity` | `min_liquidity_usd` (50000) | the deepest pool recorded holds at least that much, at a reading at most 1,800 s old (a reading dated in the future is `reading_stale`). A reading whose pool read failed (`latest.pools.seen` null) is `unknown`, `no_reading` | it holds less, or the source answered and found no pool |
-| `simulated_buy` | `require_dry_run` (false) | a fit quote exists for this size, at most `QUOTE_TTL_S` (15 s) old when the answer is made, and the sell-back of its tokens was read and returns at least `fit_rule.min_sell_back_share` of the input (from `quote.sell_back_share`, or `sell_back.usd_back` over the input); with a wallet, the dry run would succeed. A sell-back not read is `unknown`, `sell_back_unread`; a quote past its validity is `unknown`, `quote_expired` | no route on every line read (on Base: Aerodrome and KyberSwap both read, or one refused by the issuer; a line not read leaves it `unknown`, `quote_unavailable`), no fit quote on every line read (on Base a line not read leaves it `unknown`, `quote_unavailable`), a sell-back with no route or under that share (`sell_back_low`), a venue or wallet the issuer refuses, a dry run that would revert, a token not minted or paused |
+| `simulated_buy` | `require_dry_run` (false) | a fit quote exists for this size, at most `QUOTE_TTL_S` (15 s) old when the answer is made, and the sell-back of its tokens was read and returns at least `fit_rule.min_sell_back_share` of the input (from `quote.sell_back_share`, or `sell_back.usd_back` over the input); with a wallet, the dry run would succeed. A sell-back not read is `unknown`, `sell_back_unread`; a quote past its validity is `unknown`, `quote_expired` | no route on every line read (on Base: Aerodrome and KyberSwap both read, or one refused by the issuer; a line not read leaves it `unknown`, `quote_unavailable`), no fit quote on every line read (on Base a line not read leaves it `unknown`, `quote_unavailable`), a sell-back with no route or under that share (`sell_back_low`), a venue or wallet the issuer refuses, a dry run that would revert, a sell of the tokens the dry run's buy left that reverts (`sell_reverted`, since 09.12: bought, not sold back, by any revert at all, and `sell_tax_suspected`, a sale under the router's minimum on an exit quoted at its own block, both told before the sell-back is read, so an unread exit never turns them into a hold; with a wallet, a buy that would go through with no sale run after it (`sell_leg_not_run`) or a sale that could not be read (`sell_leg_unknown`) makes the rule `unknown`, strict or not, so the decision is never ALLOW, and so does a wallet given with no dry run in the answer at all (`dry_run_missing`), and no sell leg stands for an exit that was not measured), a token not minted or paused |
 | `max_price_impact` | `max_price_impact` (0.02) | the effective price is at most that far above a pool mid read with the quote (`simulate_buy`'s `price_impact`); `unknown`, `no_mid_at_quote`, where none was read (a KyberSwap route across pools on Base without a yardstick, a Robinhood Chain route that is not one pool or whose pool or block could not be confirmed); a quote past its validity is `unknown`, `quote_expired`, either way | it is further |
 | `transfers_allow_buyer` | fixed | Base: the token's B20 rules are open, or restricted and the buyer's own read allows the wallet. Robinhood Chain (no B20 rules): the token's own `paused()` read false for the answer (`context.token_pause`) and the dry run of this wallet's buy would succeed (`value: "not_paused_dry_run_succeeded"`). Not paused without a wallet's dry run is `unknown`, `buyer_unknown`; a pause not read is `unknown`, `transfers_unread` | transfers are paused on chain (Base: B20; Robinhood Chain: `paused()` true), or the receiver policy refuses the wallet, or the sender policy refuses it (`value: "wallet_send_refused"`: the tokens could never leave it) |
 | `multiplier_not_pending` | `multiplier_not_pending` (true) | no change of the share multiplier is pending, in the issuer's list as the server holds it now or in the last reading. Base: `not_reported` (Coinbase's list carries no pending multiplier). A list with no multiplier at all: `unknown`, `no_source`; no record of the list now: `unknown`, `issuer_record_unavailable` | one is, in either |
@@ -651,7 +697,7 @@ held reference sets it higher, or to `null` together with `max_premium` (a held 
 The numbers above are made up, and the rules are cut to three. Each rule is
 `{ rule, ok, value, limit, evidence, basis, reason?, enforced }`: `ok` is `true`, `false` or `null`; `basis` is
 `checked` or `not_reported` (above); `reason` says why a rule
-failed (`over_limit`, `under_limit`, `no_pool`, `no_route`, `no_fit_quote`, `would_revert`, `pending`, `pool_fell`, `sell_back_low`, …)
+failed (`over_limit`, `under_limit`, `no_pool`, `no_route`, `no_fit_quote`, `would_revert`, `pending`, `pool_fell`, `sell_back_low`, `sell_reverted`, …)
 or why it could not be checked (`reference_held`, `reading_stale`, `no_reading`, `no_mid_at_quote`, `quote_unavailable`, `quote_expired`, `sell_back_unread`, `issuer_record_unavailable`, `sequencer_not_up`, `pool_life_stale`, `pool_fall_pending`, `answer_mismatch`,
 `no_wallet`, `buyer_unknown`, `transfers_unread`, `pool_life_unavailable`, `pool_down`, `not_reached`, `passport_unavailable`, `no_source`, `other_issuer`, …);
 `turned_off` marks a rule the policy turned off, never counted. On Base, while the sequencer is not up, `simulated_buy`

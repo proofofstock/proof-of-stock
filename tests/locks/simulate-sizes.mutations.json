@@ -1,0 +1,11 @@
+{
+  "_finding": "Owner, 09.12: simulate_buy says a small reference size beside the one asked (what does not grow with size) and the largest size that fits the quote rule, by a few probes: at most MAX_RPC_PROBES on Aerodrome (RPC reads only), at most MAX_AGGREGATOR_CALLS through KyberSwap, a busy probe ending the search with complete false, a size not read never a number.",
+  "target": "apps/simulate/sizes.mjs",
+  "runner": ["node", "apps/stocks-simulate-sell.test.mjs"],
+  "mutations": [
+    { "name": "the aggregator budget is not held", "find": "    if (aggregator && aggCalls + perProbe > MAX_AGGREGATOR_CALLS) { complete = false; return null }", "replace": "", "expect": "FAIL KyberSwap: the reference and one probe at most" },
+    { "name": "the RPC probe budget is not held", "find": "    if (!aggregator && rpcProbes >= MAX_RPC_PROBES) { complete = false; return null }", "replace": "", "expect": "FAIL every size fits: the search stops at the RPC probe budget" },
+    { "name": "the sell-back rule is not applied to a probe", "find": "  if (back / usd < Number(MIN_SELL_BACK_BPS) / 10_000) unfit.push('sell_back_low')", "replace": "", "expect": "FAIL probeFit:" },
+    { "name": "a busy probe is read as a fit", "find": "  const stop = (p) => !p || p.fit == null", "replace": "  const stop = (p) => !p", "expect": "FAIL a probe refused as busy ends the search" }
+  ]
+}

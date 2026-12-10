@@ -36,8 +36,11 @@ import { rpcUrlOf, rpcUrlsOf } from '../scripts/stocks/onchain-pools.mjs'
 import { nodeFailover } from './simulate/rpc-failover.mjs'
 import { KYBER_ROUTER, swapLink } from '../packages/proofofstock-guard/examples/agent-buy.mjs'
 import { aerodromeQuote, encodeExactInputSingle, decodeAmountOut, SLIPSTREAM } from './simulate/quote-aerodrome.mjs'
-import { kyberQuote, kyberBuild, decodeKyberReturn, BUSY_MARK } from './simulate/quote-kyberswap.mjs'
+import { kyberQuote, kyberBuild, decodeKyberReturn, BUSY_MARK, labelOf } from './simulate/quote-kyberswap.mjs'
+import { simulateSellLeg, notRun as sellNotRun } from './simulate/sell-leg.mjs'
+import { sizesOf } from './simulate/sizes.mjs'
 import { simulateSwap, rpcCall, STABLES, MIN_OUT_SLIPSTREAM, MIN_OUT_KYBER } from './simulate/sim-evm.mjs'
+// The wallet's sell leg (apps/simulate/sell-leg.mjs): never cached, per wallet and per block.
 import { walletPolicy, rolesAt, rpcPairOf as b20Pair, thirdRpcOf as b20Third } from './b20-reader.mjs'
 import { venueChecked, UNISWAP_V4_POOL_MANAGER, STALE_S } from '../evm/core/stocks/b20.mjs'
 import { tokenPause, midAtQuote } from './simulate/pool-mid.mjs'
@@ -84,7 +87,7 @@ export const CHAINS_SIM = Object.freeze({
  * @param {object} [o.env]       STP_RPC_BASE / STP_RPC_ROBINHOOD (scripts/stocks/onchain-pools.mjs), STP_AGGREGATOR_PER_S
  * @param {string} [o.origin]    the public site, for the links
  */
-export function createSimulator ({ data, fetchImpl, env = process.env, now = Date.now, log = () => {}, origin = 'https://proofofstock.com', aggregatorPerS = null, budgetMs = ANSWER_BUDGET_MS } = {}) {
+export function createSimulator ({ data, fetchImpl, env = process.env, now = Date.now, log = () => {}, origin = 'https://proofofstock.com', aggregatorPerS = null, budgetMs = ANSWER_BUDGET_MS, sizeSearch = env.STP_SIZE_SEARCH !== 'off' } = {}) {
   // Unset is the default; anything set must be a whole number, and at least MIN_FAIR_CAP. Zero, a word or a fraction is
   // a configuration error, refused at start, never quietly read as the default.
   const rawCap = aggregatorPerS ?? env.STP_AGGREGATOR_PER_S
@@ -312,6 +315,9 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
       ...(Array.isArray(q.receivingPools) ? q.receivingPools : []).map((p) => ({ address: p, scopes: ['receiver'] })),
       ...(q.receivingV4 ? [{ address: UNISWAP_V4_POOL_MANAGER, scopes: ['receiver'] }] : [])])
     let sellBack = null
+    // The block the Aerodrome quote was read at: the dry run of either line runs there (Base), so the buy, the sell and
+    // the quote see one state, and KyberSwap's built calldata is run by us at that block (owner, 09.12).
+    let quotePin = null
     if (C.primary === 'aerodrome') {
       // KyberSwap's router moves the stock token on a routed swap: refused, its line is not asked. The Aerodrome router
       // does not move the stock token on a single-pool buy (the pool pays the wallet), so it is not checked here.
@@ -328,6 +334,7 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
         ...(Array.isArray(q.deliveringPools) ? q.deliveringPools : [q.deliveringPool]).filter(Boolean).map((p) => ({ address: p, scopes: SENDS })),
         ...(q.deliveringV4 ? [{ address: UNISWAP_V4_POOL_MANAGER, scopes: SENDS }] : [])])
       ;[aero, kyber] = await Promise.all([venueGate(aero, [{ address: aero.pool, scopes: SENDS }], 'aerodrome'), venueGate(kyber, kyber.result === 'ok' ? kyberActors(kyber) : [], 'kyberswap')])
+      if (aero.result === 'ok' && Number.isSafeInteger(aero.block_number) && aero.block_hash) quotePin = { number: aero.block_number, hash: aero.block_hash }
       if (aero.result === 'unknown') logOnce(aero.reason, 'aerodrome', chain)
       if (kyber.result === 'unknown' && kyber.reason === 'quote_mismatch') logOnce('quote_mismatch', 'kyberswap', chain)
       if (aero.result === 'ok' && kyber.result === 'ok') kyber = { ...kyber, samePool: kyber.singlePool != null && kyber.singlePool === aero.pool }
@@ -390,10 +397,61 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
           build = q.routerPaired ? { ok: true, to: q.deployment.router, payTo: q.pool, deadline, data: encodeExactInputSingle({ tokenIn: stable, tokenOut: address, tickSpacing: q.tickSpacing, recipient: input.wallet, deadline, amountIn, amountOutMinimum: minOut }) } : { ok: true, to: '0x' + '0'.repeat(40), data: '0x' }
         } else build = await kyberBuild({ fetchImpl: f, chain, routeSummary: q.routeSummary, wallet: input.wallet, slippageBps: input.slippageBps, tokenIn: stable, tokenOut: address, amountIn, deadline: Math.floor(now() / 1000) + SWAP_DEADLINE_S, routePools: q.routePools })
         if (build.reason === 'build_mismatch' || build.reason === 'build_unverified') logOnce(build.reason, 'kyberswap build', chain)
-        const s = await simulateSwap({ ...simArgs, routers: src.routers, decodeOut: src.decodeOut, minOutReason: src.minOutReason, minOut, build, probePool: q.source === 'aerodrome' ? q.pool : q.deliveringPool })
-        if (s.reason === 'override_unverified') logOnce('override_unverified', 'the stable slot table', chain)
-        return s
+        const s0 = await simulateSwap({ ...simArgs, routers: src.routers, decodeOut: src.decodeOut, minOutReason: src.minOutReason, minOut, build, probePool: q.source === 'aerodrome' ? q.pool : q.deliveringPool, pin: quotePin, withLeg: true })
+        if (s0.reason === 'override_unverified') logOnce('override_unverified', 'the stable slot table', chain)
+        const { _leg: leg, ...s } = s0
+        const age = Number.isFinite(q.quotedAt) ? Math.max(0, Math.round((now() - q.quotedAt) / 100) / 10) : null
+        // The sell leg: only after a buy that would succeed, from the same block, of the amount that buy left.
+        const sell_leg = !leg ? sellNotRun('buy_not_simulated') : await sellLegOf(leg, q)
+        return { ...s, quote_age_s: age, sell_leg }
       })
+    }
+    // The exit the sell leg runs: the venue of the best sell-back of the quote's tokens (that venue's own when it was not
+    // read), for the amount the buy actually left in the wallet. Aerodrome's is our own encoding to the router paired with
+    // the pool its quote names; KyberSwap's is its build for exactly that amount (the sell-back's route when it was for
+    // that amount or less, else a fresh route), held to the route as the buy's build is.
+    async function exitOf (credit, q) {
+      const venue = sellBack && sellBack.result === 'ok' && SOURCES[sellBack.source] ? sellBack.source : q.source
+      const deadline = Math.floor(now() / 1000) + SWAP_DEADLINE_S
+      if (venue === 'aerodrome') {
+        const sq = await aeroQ(address, stable, credit, false)
+        if (!sq || sq.result !== 'ok') return { venue, build: { ok: false, reason: sq && sq.result === 'no_route' ? 'no_route' : (sq && sq.reason) || 'quote_unavailable' } }
+        if (!sq.routerPaired) return { venue, build: { ok: false, reason: 'build_failed' } }
+        const data = encodeExactInputSingle({ tokenIn: address, tokenOut: stable, tickSpacing: sq.tickSpacing, recipient: input.wallet, deadline, amountIn: credit, amountOutMinimum: minReceived(sq.amountOut, input.slippageBps) })
+        // The exit's quote block: when it is the block the sale runs on top of, the price cannot have moved under it.
+        return { venue, build: { ok: true, to: sq.deployment.router, data }, routers: SOURCES.aerodrome.routers, pools: [[{ pool: sq.pool, exchange: `aerodrome-cl-${sq.tickSpacing}` }]], amountIn: credit, quotedOut: sq.amountOut, minOut: minReceived(sq.amountOut, input.slippageBps), quoteBlock: Number.isSafeInteger(sq.block_number) ? sq.block_number : null, decodeOut: decodeAmountOut, minOutReason: MIN_OUT_SLIPSTREAM, taxPool: sq.pool }
+      }
+      const sb = sellBack && sellBack.source === 'kyberswap' && sellBack.result === 'ok' && sellBack.routeSummary ? sellBack : null
+      const kq = sb && BigInt(sb.amountIn) <= credit ? sb : await busyOnce(() => kyberQ(address, stable, credit))
+      if (!kq || kq.result !== 'ok') return { venue, build: { ok: false, reason: kq && kq.result === 'no_route' ? 'no_route' : (kq && kq.reason) || 'quote_unavailable' } }
+      const build = await busyOnce(() => kyberBuild({ fetchImpl: f, chain, routeSummary: kq.routeSummary, wallet: input.wallet, slippageBps: input.slippageBps, tokenIn: address, tokenOut: stable, amountIn: kq.amountIn, deadline, routePools: kq.routePools }), (b) => b.reason === 'aggregator_busy')
+      if (build.reason === 'build_mismatch' || build.reason === 'build_unverified') logOnce(build.reason, 'kyberswap sell build', chain)
+      const pools = kq.routeSummary.route.map((p) => p.map((h) => ({ pool: String(h.pool || '').toLowerCase(), exchange: labelOf(h.exchange) })))
+      return { venue, build, routers: SOURCES.kyberswap.routers, pools, amountIn: BigInt(kq.amountIn), quotedOut: kq.amountOut, decodeOut: decodeKyberReturn, minOutReason: MIN_OUT_KYBER, taxPool: Array.isArray(kq.receivingPools) && kq.receivingPools.length === 1 ? kq.receivingPools[0] : null }
+    }
+    async function sellLegOf (leg, q) {
+      const exit = await exitOf(leg.credit, q)
+      // Pinned: the exit was quoted at the very block the sale runs on (the buy's read block). KyberSwap names no block,
+      // so its exit never is.
+      const s = await simulateSellLeg(leg, { ...exit, pinned: exit.quoteBlock != null && exit.quoteBlock === leg.headNumber })
+      // The stable back in dollars and the round trip it makes of the input: from balances, never from the quote.
+      const back = s.stable_back_base_units != null ? Number(s.stable_back_base_units) / 10 ** C.stable.decimals : null
+      return { ...s, quoted_out_base_units: exit.quotedOut ?? null, usd_back: back, round_trip_cost: back == null ? null : 1 - back / input.usd }
+    }
+    // The aggregator's share for one client is a few calls a second: a call of the sell leg refused for it is tried once
+    // more in the next second, while the answer's deadline allows.
+    async function busyOnce (fn, isBusy = (x) => x && x.result === 'unknown' && x.reason === 'aggregator_busy') {
+      const r = await fn()
+      if (!isBusy(r)) return r
+      const t0 = now(), sec0 = Math.floor(t0 / 1000)
+      if (t0 + 1050 - (t0 % 1000) + 2000 >= deadlineAt) return r
+      // Waited in short steps until the clock turns the second; a clock that does not move gives no new second.
+      for (let i = 0; i < 25; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        if (now() === t0) return r
+        if (Math.floor(now() / 1000) !== sec0) return fn()
+      }
+      return r
     }
     const lateSim = { wallet: input.wallet, head_block: null, rpc: label, wallet_state: { stable_balance_enough: null, allowance_enough: null, gas_balance_enough: null }, simulated_with: [], result: 'unknown', reason: 'timed_out', revert: null, amount_out_simulated_base_units: null, gas_units: null }
     // The receiver policy refuses the wallet: a fact the chain gave, said without running the swap (§4).
@@ -402,8 +460,15 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
       : null
     // On Base the sell-back was read with the guards; on Robinhood Chain it runs beside the dry run, as before, and so
     // does the read of the mid of the one pool a single-pool route goes through, at the quote's own block (pool-mid.mjs).
+    const sellBackP = C.primary === 'aerodrome' ? Promise.resolve(sellBack) : inTime(sellOf('kyberswap', quote), lateQuote(C.primary))
+    // The sizes beside the one asked (apps/simulate/sizes.mjs), on the line's own venues and bounded. Read only from the
+    // RPC (Aerodrome both ways), they run beside the dry run; with any aggregator leg they wait for it, so the share of
+    // aggregator calls per client a second goes to the answer's own build first.
+    let dryDone = () => {}
+    const dryGate = new Promise((resolve) => { dryDone = resolve })
+    const sizesP = inTime(sizesFor(), null)
     const [sellBack1, sim0, midOfQuote] = await Promise.all([
-      C.primary === 'aerodrome' ? Promise.resolve(sellBack) : inTime(sellOf('kyberswap', quote), lateQuote(C.primary)),
+      sellBackP,
       !input.wallet ? Promise.resolve(null) : walletRefused ? Promise.resolve(walletRefused) : inTime(dryRun(quote), lateSim),
       C.primary === 'aerodrome' ? Promise.resolve(null) : inTime(midAtQuote({ fetchImpl: fn, url, chain, quote, tokenIn: stable, tokenOut: address }), null),
     ])
@@ -413,20 +478,52 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
     // under half the input, or that pays more than the pool_thin limit over that mid, is not the price, and its dry run
     // is not this answer's.
     let simDone = sim0
+    dryDone()
     if (C.primary !== 'aerodrome') {
       selection = selectOnly({ source: C.primary, quote, sellBack, amountIn, mid: midOfQuote })
       if (selection.reason === 'no_fit_quote' && input.wallet && !walletRefused) simDone = await noRun('no_quote')
     }
     const sim = simDone && !walletRefused ? attributeIssuer(simDone, issuerPolicy) : simDone
+    // Judged only once the line's own selection is made: a quote that is not the price has no sizes of its own.
+    const sizes0 = await sizesP
+    const sizes = sizes0 && quote && quote.result === 'ok' && (!selection || selection.primary === quote.source) ? sizes0 : null
     if (sellBack && sellBack.result === 'unknown' && sellBack.reason === 'quote_mismatch') logOnce('quote_mismatch', 'sell-back', chain)
     for (const tm of timers) clearTimeout(tm)
-    return { status: 200, body: assemble({ ...parts, quote, sellBack, second, selection, simulation: sim ? strip(sim) : null, now: now() }) }
+    return { status: 200, body: assemble({ ...parts, quote, sellBack, second, selection, simulation: sim ? strip(sim) : null, sizes, now: now() }) }
+
+    // The sizes: the line's buy venue and its exit's, the size asked as the answer already read it. On Robinhood Chain the
+    // sell-back is read beside this, so it is awaited here; a line with no ok quote has no sizes.
+    async function sizesFor () {
+      if (!sizeSearch || !quote || quote.result !== 'ok') return null
+      const sb = await sellBackP
+      const venue = quote.source
+      const exitVenue = sb && sb.result === 'ok' && SOURCES[sb.source] ? sb.source : venue
+      if (venue === 'kyberswap' || exitVenue === 'kyberswap') await dryGate
+      const sd = 10 ** C.stable.decimals
+      const asked = { usd: input.usd, result: sb ? sb.result : 'unknown', back: sb && sb.result === 'ok' ? Number(sb.amountOut) / sd : null, impact: Number.isFinite(quote.poolImpact) ? quote.poolImpact : selection && selection.lines && selection.lines[venue] && Number.isFinite(selection.lines[venue].pool_price_impact) ? selection.lines[venue].pool_price_impact : null }
+      const unitsOf = (usd) => BigInt(Math.round(usd * 100)) * 10n ** BigInt(C.stable.decimals) / 100n
+      const probe = async (usd) => {
+        const amt = unitsOf(usd)
+        let calls = 0
+        const buy = venue === 'aerodrome'
+          ? await viaCache('quote', qKey(chain, 'aerodrome-mid', stable, address, amt), () => aerodromeQuote({ fetchImpl: fn, rpcUrl: url, tokenIn: stable, tokenOut: address, amountIn: amt, now, withGasPrice: false, withMid: true }))
+          : (calls++, await busyOnce(() => kyberQ(stable, address, amt)))
+        if (!buy || buy.result !== 'ok') return { result: buy ? buy.result : 'unknown', reason: buy && buy.reason, aggregatorCalls: calls }
+        const out = BigInt(buy.amountOut)
+        const sell = exitVenue === 'aerodrome' ? await aeroQ(address, stable, out, false) : (calls++, await busyOnce(() => kyberQ(address, stable, out)))
+        if (!sell || sell.result !== 'ok') return { result: sell ? (sell.result === 'no_route' ? 'no_route' : sell.result) : 'unknown', reason: sell && sell.reason, aggregatorCalls: calls }
+        return { result: 'ok', back: Number(sell.amountOut) / sd, impact: Number.isFinite(buy.poolImpact) ? buy.poolImpact : null, aggregatorCalls: calls }
+      }
+      return sizesOf({ venue, exitVenue, asked, probe })
+    }
   }
   // The answer's simulation without the cache flag, and with the caller's wallet taken out of any revert text or data a
   // contract wrote: a revert can carry the address it refused (in its text, its raw words, or its text's encoding), and
   // the answer should not repeat it more than once. The data of such a revert is dropped whole.
   const strip = (s) => {
-    const { cached: _c, ...rest } = s || {}
+    const { cached: _c, _leg: _l, ...rest } = s || {}
+    // A dry run always says its sell leg: one that was not run is `unknown` with why, never missing.
+    if (!rest.sell_leg) rest.sell_leg = sellNotRun(rest.result === 'unknown' && rest.reason === 'timed_out' ? 'timed_out' : 'buy_not_simulated')
     const w = String(rest.wallet || '').toLowerCase().replace(/^0x/, '')
     if (rest.revert && /^[0-9a-f]{40}$/.test(w)) {
       const has = (x) => typeof x === 'string' && x.toLowerCase().includes(w)

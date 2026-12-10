@@ -1,0 +1,16 @@
+{
+  "_finding": "Outside review of #467, second pass (10.12): simulate_buy's lead says a buy dry run that would succeed with no sale run after it is unknown, not a pass, instead of saying nothing.",
+  "target": "evm/core/stocks/simulate-legs.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-simulate-sell.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the lead is silent on a buy with no sale run",
+      "find": "  if (!sl) return buyResult === 'would_succeed' ?",
+      "replace": "  if (!sl) return false ?",
+      "expect": "FAIL the lead says a buy with no sale run after it is unknown, not a pass"
+    }
+  ]
+}

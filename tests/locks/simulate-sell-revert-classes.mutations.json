@@ -1,0 +1,12 @@
+{
+  "_finding": "Outside review of #467 (10.12): \"cannot be sold\" never rests on a decodable string. A sale that fails with empty revert data, invalid(), out of gas, a Panic or a custom error is sell_reverted; only the router's own minimum-out error is told apart, and at the pinned block (the exit quoted at the block the sale runs on) it fails as sell_tax_suspected with its shortfall; elsewhere it is unknown, below_min_out.",
+  "target": "apps/simulate/sell-leg.mjs",
+  "runner": ["node", "apps/stocks-simulate-sell.test.mjs"],
+  "mutations": [
+    { "name": "only a revert with a reason string is a revert", "find": "    if (r.reason != null && sell.minOutReason != null && r.reason === sell.minOutReason) {", "replace": "    if (r.reason == null) return { ...notRun('sell_unreadable', common), approve: common.approve, taxes, revert: r }\n    if (r.reason != null && sell.minOutReason != null && r.reason === sell.minOutReason) {", "expect": "FAIL a sale that fails with empty revert data" },
+    { "name": "a Panic is read as the price", "find": "    if (r.reason != null && sell.minOutReason != null && r.reason === sell.minOutReason) {", "replace": "    if (r.selector === '0x4e487b71') return { ...notRun('below_min_out', common), approve: common.approve, taxes, revert: r }\n    if (r.reason != null && sell.minOutReason != null && r.reason === sell.minOutReason) {", "expect": "FAIL a sale that fails with a Panic(uint256)" },
+    { "name": "a min-out at the pinned block is unknown", "find": "      if (sell.pinned === true) {", "replace": "      if (false) {", "expect": "FAIL Base, the router's own minimum-out at the pinned block" },
+    { "name": "a min-out anywhere is a fail", "find": "      if (sell.pinned === true) {", "replace": "      if (true) {", "expect": "FAIL Robinhood Chain, the router's minimum-out on an exit with no block" },
+    { "name": "the shortfall is not named", "find": "        return { ...common, result: 'would_revert', reason: 'sell_tax_suspected', sell_reverted: false, stable_back_base_units: null, gas_units: gasOf(cs[6]), shortfall, revert: r }", "replace": "        return { ...common, result: 'would_revert', reason: 'sell_tax_suspected', sell_reverted: false, stable_back_base_units: null, gas_units: gasOf(cs[6]), revert: r }", "expect": "FAIL Base, the router's own minimum-out at the pinned block" }
+  ]
+}

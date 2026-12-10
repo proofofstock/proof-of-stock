@@ -56,7 +56,7 @@ const MID = midAt(100.3)
 const SEQ_UP = { state: 'up', reason: null, status_since: '2026-06-01T00:00:00.000Z', grace_until: null, grace_s: 3600, block: 1, source: "Chainlink's L2 sequencer uptime feed on Base" }
 const NOT_PAUSED = { paused: false, block: 7, checked_at: '2026-12-01T15:00:00Z', source: 'paused()', reason: null }
 // With a wallet, the dry run of that wallet's own buy, succeeding.
-const DRY_OK = { result: 'would_succeed', wallet: W, head_block: 5 }
+const DRY_OK = { result: 'would_succeed', wallet: W, head_block: 5, sell_leg: { result: 'would_succeed', reason: null, venue: 'aerodrome', sell_reverted: false } }
 
 /** The check's input and simulate_buy's answer for the same question, and the passport. */
 function world ({ args = {}, verify = listed, pp = {}, quote = {}, noQuote = false, simulation = null, transfers = OPEN, chain = 'base', passportOverride, mid = MID, sell = okSell, second = null, current, simNow = NOW, tokenPause = NOT_PAUSED, rhMid = null, refusal = null, sequencer = SEQ_UP } = {}) {
@@ -346,8 +346,36 @@ console.log('the quote and the dry run')
   check('no fit quote for the size (a drained pool\'s price): deny', unfit.decision === 'deny' && rule(unfit, 'simulated_buy').reason === 'no_fit_quote' && unfit.quote === null)
   const venue = decide(world({ quote: { result: 'unknown', reason: 'venue_not_allowed_by_issuer' } }))
   check('a venue the issuer refuses: deny', venue.decision === 'deny' && rule(venue, 'simulated_buy').reason === 'venue_not_allowed_by_issuer')
-  const ok = decide(world({ args: { wallet: W }, simulation: { result: 'would_succeed', wallet: W, head_block: 5 } }))
+  const ok = decide(world({ args: { wallet: W }, simulation: DRY_OK }))
   check('with a wallet, a dry run that would succeed: allow', ok.decision === 'allow' && rule(ok, 'simulated_buy').value === 'would_succeed')
+  // A sell leg not verified never lets the decision be ALLOW, strict or not (outside review of #467, second pass): a leg
+  // that could not be read is unknown, sell_leg_unknown; no leg at all, or one not run, is unknown, sell_leg_not_run.
+  const onlySell = (a) => a.failed.length === 0 && a.rules.filter((x) => x.ok !== true && x.reason !== 'turned_off').map((x) => x.rule).join() === 'simulated_buy'
+  const legOf = (sl) => { const s = { ...DRY_OK }; if (sl === undefined) delete s.sell_leg; else s.sell_leg = sl; return s }
+  const slUnknown = decide(world({ args: { wallet: W }, simulation: legOf({ result: 'unknown', reason: 'timed_out', venue: 'aerodrome', sell_reverted: null }) }))
+  check('Base, a wallet, every other rule passing, the sell leg unknown: simulated_buy unknown (sell_leg_unknown), not ALLOW', rule(slUnknown, 'simulated_buy').ok === null && rule(slUnknown, 'simulated_buy').reason === 'sell_leg_unknown' && slUnknown.decision === 'unknown' && onlySell(slUnknown), JSON.stringify([slUnknown.decision, slUnknown.rules.filter((x) => x.ok !== true)]))
+  const slLax = decide(world({ args: { wallet: W, policy: { strict: false } }, simulation: legOf({ result: 'unknown', reason: 'simulate_unsupported' }) }))
+  check('...strict false said out loud: still unknown, not ALLOW', rule(slLax, 'simulated_buy').ok === null && slLax.decision === 'unknown', JSON.stringify([slLax.decision, rule(slLax, 'simulated_buy')]))
+  const slNone = decide(world({ args: { wallet: W }, simulation: legOf(undefined) }))
+  check('...the same with no sell_leg in the dry run: simulated_buy unknown (sell_leg_not_run), not ALLOW', rule(slNone, 'simulated_buy').ok === null && rule(slNone, 'simulated_buy').reason === 'sell_leg_not_run' && slNone.decision === 'unknown' && onlySell(slNone), JSON.stringify([slNone.decision, slNone.rules.filter((x) => x.ok !== true)]))
+  const slNotRun = decide(world({ args: { wallet: W }, simulation: legOf({ result: 'not_run' }) }))
+  const slNoResult = decide(world({ args: { wallet: W }, simulation: legOf({ reason: 'whatever' }) }))
+  check('...a sell leg marked not_run, or with no result: unknown (sell_leg_not_run), not ALLOW', [slNotRun, slNoResult].every((a) => rule(a, 'simulated_buy').ok === null && rule(a, 'simulated_buy').reason === 'sell_leg_not_run' && a.decision === 'unknown'), JSON.stringify([slNotRun.decision, slNoResult.decision]))
+  const slRev = decide(world({ args: { wallet: W }, simulation: legOf({ result: 'would_revert', reason: 'sell_reverted', venue: 'aerodrome', sell_reverted: true }) }))
+  check('...an explicit failed sale stays a deny', rule(slRev, 'simulated_buy').ok === false && slRev.decision === 'deny', JSON.stringify([slRev.decision, rule(slRev, 'simulated_buy')]))
+  // A wallet given and no dry run in the answer at all: unknown, dry_run_missing, never ALLOW (outside review of #467, third pass).
+  const noDry = decide(world({ args: { wallet: W }, simulation: undefined }))
+  check('Base, a wallet, every other rule passing, no simulation in the answer: simulated_buy unknown (dry_run_missing), not ALLOW', rule(noDry, 'simulated_buy').ok === null && rule(noDry, 'simulated_buy').reason === 'dry_run_missing' && noDry.decision === 'unknown' && onlySell(noDry), JSON.stringify([noDry.decision, rule(noDry, 'simulated_buy')]))
+  const noDryNoWallet = decide(world({ simulation: undefined }))
+  check('...without a wallet, unchanged: the fit quote stands, allow', rule(noDryNoWallet, 'simulated_buy').ok === true && noDryNoWallet.decision === 'allow', JSON.stringify([noDryNoWallet.decision, rule(noDryNoWallet, 'simulated_buy')]))
+  // A failed sale is told before the quote's age and the exit's reading: neither turns it into an unknown.
+  const revLeg = legOf({ result: 'would_revert', reason: 'sell_reverted', venue: 'aerodrome', sell_reverted: true })
+  const revUnread = decide(world({ args: { wallet: W }, simulation: revLeg, sell: { result: 'unknown', reason: 'timed_out' } }))
+  check('...a reverted sale with the exit unread: still a deny, sell_reverted', rule(revUnread, 'simulated_buy').ok === false && rule(revUnread, 'simulated_buy').reason === 'sell_reverted' && revUnread.decision === 'deny', JSON.stringify([revUnread.decision, rule(revUnread, 'simulated_buy').reason]))
+  const revStale = decide(world({ args: { wallet: W }, simulation: revLeg, quote: { quotedAt: NOW - 60000 } }))
+  check('...a reverted sale on a quote past its validity: still a deny, sell_reverted', rule(revStale, 'simulated_buy').ok === false && rule(revStale, 'simulated_buy').reason === 'sell_reverted' && revStale.decision === 'deny', JSON.stringify([revStale.decision, rule(revStale, 'simulated_buy').reason]))
+  const taxLeg = decide(world({ args: { wallet: W }, simulation: legOf({ result: 'would_revert', reason: 'sell_tax_suspected', venue: 'aerodrome', sell_reverted: false }) }))
+  check('...a sale under the router minimum at its own block: deny, sell_tax_suspected', rule(taxLeg, 'simulated_buy').ok === false && rule(taxLeg, 'simulated_buy').reason === 'sell_tax_suspected' && taxLeg.decision === 'deny', JSON.stringify([taxLeg.decision, rule(taxLeg, 'simulated_buy').reason]))
   const rev = decide(world({ args: { wallet: W }, simulation: { result: 'would_revert', reason: 'below_min_out', revert: { kind: 'min_out' } } }))
   check('a dry run that would revert: deny', rev.decision === 'deny' && rule(rev, 'simulated_buy').reason === 'would_revert')
   const unk = decide(world({ args: { wallet: W }, simulation: { result: 'unknown', reason: 'rpc_unavailable' } }))
@@ -363,7 +391,7 @@ console.log('the issuer\'s transfer rules, the multiplier, the pool')
   check('transfers paused on chain: deny (simulate_buy refuses it, and the rule says why)', paused.decision === 'deny' && rule(paused, 'transfers_allow_buyer').ok === false && rule(paused, 'transfers_allow_buyer').reason === 'transfers_paused')
   const restricted = decide(world({ transfers: { ...OPEN, state: 'restricted', reason: 'policy_set' } }))
   check('restricted, buyer unknown: unknown (buyer_unknown)', restricted.decision === 'unknown' && rule(restricted, 'transfers_allow_buyer').reason === 'buyer_unknown')
-  const allowed = decide(world({ args: { wallet: W }, transfers: { ...OPEN, state: 'restricted' }, simulation: { result: 'would_succeed', issuer_policy: { receive: true, send: true, head_block: 9 } } }))
+  const allowed = decide(world({ args: { wallet: W }, transfers: { ...OPEN, state: 'restricted' }, simulation: { result: 'would_succeed', issuer_policy: { receive: true, send: true, head_block: 9 }, sell_leg: DRY_OK.sell_leg } }))
   check('restricted, the buyer\'s own read allows the wallet: held', rule(allowed, 'transfers_allow_buyer').ok === true && allowed.decision === 'allow')
   const refused = decide(world({ args: { wallet: W }, simulation: { result: 'would_revert', reason: 'wallet_not_allowed_by_issuer', issuer_policy: { receive: false, send: true, head_block: 9 } } }))
   check('the receiver policy refuses the wallet: deny, on both rules', refused.decision === 'deny' && rule(refused, 'transfers_allow_buyer').reason === 'wallet_not_allowed_by_issuer' && rule(refused, 'simulated_buy').reason === 'wallet_not_allowed_by_issuer')
@@ -705,7 +733,7 @@ console.log('the audit of 05.12: an outage is never a deny, the list now decides
   check('a pool last read an hour ahead of the answer: unknown (pool_life_stale), never held', rule(lifeAhead, 'pool_not_drained_24h').ok === null && rule(lifeAhead, 'pool_not_drained_24h').reason === 'pool_life_stale')
 
   // LOW 2. The issuer's B20 sender policy refuses the wallet: the tokens could never leave it.
-  const pol = (o) => ({ result: 'would_succeed', wallet: W, head_block: 9, simulated_with: [], issuer_policy: { receive: true, send: true, head_block: 9, ...o } })
+  const pol = (o) => ({ result: 'would_succeed', wallet: W, head_block: 9, simulated_with: [], sell_leg: DRY_OK.sell_leg, issuer_policy: { receive: true, send: true, head_block: 9, ...o } })
   const sendNo = decide(world({ args: { wallet: W }, simulation: pol({ send: false }), sell: { result: 'unknown', reason: 'wallet_not_allowed_by_issuer', source: 'aerodrome', quotedAt: null } }))
   check('the sender policy refuses the wallet: deny on transfers_allow_buyer (wallet_not_allowed_by_issuer)', sendNo.decision === 'deny' && rule(sendNo, 'transfers_allow_buyer').ok === false && rule(sendNo, 'transfers_allow_buyer').reason === 'wallet_not_allowed_by_issuer' && rule(sendNo, 'transfers_allow_buyer').value === 'wallet_send_refused')
   const sendYes = decide(world({ args: { wallet: W }, simulation: pol({}) }))
