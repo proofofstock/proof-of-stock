@@ -20,7 +20,7 @@
     },
     {
       "name": "a kept list older than a fresh list may be is loaded",
-      "find": "    if (now() - at > freshS * 1000) return refuse('older than a fresh list may be')\n",
+      "find": "  if (now - at > freshS * 1000) return { why: 'older than a fresh list may be' }\n",
       "replace": "",
       "expect": "FAIL a restart after CO_LIST_FRESH_S does not load it at all"
     },
@@ -32,20 +32,20 @@
     },
     {
       "name": "the records are not checked against the kept registry_hash",
-      "find": "    if (stamp.registry_hash !== b.registry_hash) return refuse('its records do not give its registry_hash')\n",
+      "find": "  if (stamp.registry_hash !== b.registry_hash) return { why: 'its records do not give its registry_hash' }\n",
       "replace": "",
       "expect": "FAIL a record added by hand (the hash no longer matches)"
     },
     {
       "name": "a read_at ahead of the clock is loaded",
-      "find": "    if (at > now() + 60e3) return refuse('read_at is ahead of the clock')\n",
+      "find": "  if (at > now + 60e3) return { why: 'read_at is ahead of the clock' }\n",
       "replace": "",
       "expect": "FAIL a read_at ahead of the clock (it would stay fresh too long)"
     },
     {
       "name": "a kept list of another chain id is loaded",
-      "find": " || b.chain_id !== chainIds[chain]) return refuse('another chain or issuer')",
-      "replace": ") return refuse('another chain or issuer')",
+      "find": " || b.chain_id !== chainId) return { why: 'another chain or issuer' }",
+      "replace": ") return { why: 'another chain or issuer' }",
       "expect": "FAIL another chain id"
     }
   ]

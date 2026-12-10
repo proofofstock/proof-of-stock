@@ -61,9 +61,14 @@
 //
 // A token the issuer or a co-issuer of the chain lists, read at the start of each run (readListed), is no look-alike:
 // it is not read and its state is deleted, the filter the site applies at serve time (pre-merge audit, 08.12).
+// ⚠ A CO-ISSUER LIST IS THE ONE THE SITE KEEPS (10.12). Dinari's list (Base, #423) is its factory on chain, two minutes and
+//   two operators to read; the buyers had no reader for it and refused every Base run. So a co-issuer list is the one
+//   stp-web keeps in STP_CO_ISSUERS_DIR (apps/stocks-co-issuers.mjs readKeptCoList), taken only while fresh, as the site
+//   serves it; a list read here live (CO_LIST_READERS) is the fallback where one exists; neither refuses the run.
 //
 // Usage: node scripts/stocks/impostor-buyers.mjs --chain=base|robinhood [--root=<our data root>] [--state-dir=<dir>] [--backfill]
 //   Env: STP_LOGS_RPC_<CHAIN> (a node for logs), STP_RPC_<CHAIN> (a node for calls); the public ones otherwise.
+//        STP_CO_ISSUERS_DIR: where the site keeps its co-issuer lists (read only here).
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -78,8 +83,9 @@ import { buyDays } from '../../apps/stocks-impostor-buyers.mjs'
 import { CHAINS } from './stock-peg.mjs'
 import { CO_ISSUERS } from '../../evm/core/stocks/issuers.mjs'
 import { readOndo } from '../../evm/core/stocks/registries.mjs'
+import { readKeptCoList } from '../../apps/stocks-co-issuers.mjs'
 
-/** The co-issuer list readers, as apps/stocks-co-issuers.mjs has them. */
+/** The co-issuer lists read live here when the site's kept one is not fresh: only the cheap ones (Ondo's CSV). */
 export const CO_LIST_READERS = Object.freeze({ ondo: readOndo })
 
 /**
@@ -87,14 +93,21 @@ export const CO_LIST_READERS = Object.freeze({ ondo: readOndo })
  * co-issuer list of the chain, read now, the same lists apps/stocks-web.mjs publishedImpostors drops at serve time
  * (pre-merge audit, 08.12). A token listed since the look-alike list was built is not read, and its state goes. A list
  * that fails or comes back empty throws: with no list to check against nothing is read, as the site gives no list then.
+ * A co-issuer list is the site's kept one while fresh (keptDir, see the header), else read live where a reader exists.
  * @returns {Promise<Set<string>>}
  */
-export async function readListed (chain, { fetchImpl = fetch, primary = CHAINS[chain] && CHAINS[chain].read, chainId = CHAINS[chain] && CHAINS[chain].chainId, coIssuers = CO_ISSUERS[chain] || [], readers = CO_LIST_READERS } = {}) {
+export async function readListed (chain, { fetchImpl = fetch, primary = CHAINS[chain] && CHAINS[chain].read, chainId = CHAINS[chain] && CHAINS[chain].chainId, coIssuers = CO_ISSUERS[chain] || [], readers = CO_LIST_READERS, keptDir = process.env.STP_CO_ISSUERS_DIR || null, now = Date.now } = {}) {
   if (typeof primary !== 'function') throw new Error(`no issuer list reader for ${chain}`)
-  const lists = [['issuer', primary], ...coIssuers.map((i) => [i, readers[i]])]
+  const coList = (i) => {
+    const kept = readKeptCoList(keptDir, chain, i, { chainId, now: now() })
+    if (kept.records) return async () => kept.records
+    if (typeof readers[i] === 'function') return readers[i]
+    return `no fresh kept ${i} list (${kept.why}) and no reader for it on ${chain}`
+  }
+  const lists = [['issuer', primary], ...coIssuers.map((i) => [i, coList(i)])]
   const out = new Set()
   for (const [who, read] of lists) {
-    if (typeof read !== 'function') throw new Error(`no reader for the ${who} list on ${chain}`)
+    if (typeof read !== 'function') throw new Error(typeof read === 'string' ? read : `no reader for the ${who} list on ${chain}`)
     const records = await read(fetchImpl, { chainId })
     const addrs = (Array.isArray(records) ? records : []).map((r) => low(r && r.address)).filter((a) => ADDR.test(a))
     if (!addrs.length) throw new Error(`the ${who} list on ${chain} came back empty`)

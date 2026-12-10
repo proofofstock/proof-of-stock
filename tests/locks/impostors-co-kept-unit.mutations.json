@@ -1,0 +1,34 @@
+{
+  "_finding": "Production alert, 10.12: the buyers take the co-issuer lists stp-web keeps. The unit must name the same directory and be given it read only, or every Base run refuses again; it must never be able to write the site's lists.",
+  "target": "deployment/systemd/stp-impostors.service",
+  "runner": [
+    "node",
+    "deployment/layout.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the unit names no kept directory",
+      "find": "Environment=STP_CO_ISSUERS_DIR=/var/lib/stp-co-issuers\n",
+      "replace": "",
+      "expect": "FAIL stp-impostors: the buyers read the co-issuer lists from the directory stp-web keeps them in"
+    },
+    {
+      "name": "the unit names another directory",
+      "find": "Environment=STP_CO_ISSUERS_DIR=/var/lib/stp-co-issuers\n",
+      "replace": "Environment=STP_CO_ISSUERS_DIR=/var/lib/stp-co-lists\n",
+      "expect": "FAIL stp-impostors: the buyers read the co-issuer lists from the directory stp-web keeps them in"
+    },
+    {
+      "name": "the directory is writable",
+      "find": "ReadOnlyPaths=-/var/lib/stp-co-issuers\n",
+      "replace": "ReadOnlyPaths=-/var/lib/stp-co-issuers\nReadWritePaths=/var/lib/stp-co-issuers\n",
+      "expect": "FAIL ...read only, never written"
+    },
+    {
+      "name": "the directory is not given read only",
+      "find": "ReadOnlyPaths=-/var/lib/stp-co-issuers\n",
+      "replace": "",
+      "expect": "FAIL ...read only, never written"
+    }
+  ]
+}

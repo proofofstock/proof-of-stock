@@ -133,6 +133,12 @@ console.log('the units that write our data')
   const seeing = Object.entries(units).filter(([n, t]) => n !== 'stp-impostors.service' && n !== 'pos-backup.service' && !words(t, 'InaccessiblePaths').includes('-/var/lib/stp-impostor-buyers')).map(([n]) => n)
   check('...nor any other unit but the backup', Object.keys(units).length > 10 && seeing.length === 0, seeing.join(','))
   check('stp-impostors: reads each chain\'s token dataset explicitly', /--root=\/var\/lib\/pos\/base --token-dataset=\/var\/lib\/stp\/base /.test(imp) && /--root=\/var\/lib\/pos\/robinhood --token-dataset=\/var\/lib\/stp\/robinhood /.test(imp))
+  // The buyers take the co-issuer lists stp-web keeps (10.12): the same directory, given to them read only.
+  const keptDir = values(units['stp-web.service'], 'Environment').find((e) => e.startsWith('STP_CO_ISSUERS_DIR='))
+  check("stp-impostors: the buyers read the co-issuer lists from the directory stp-web keeps them in", Boolean(keptDir) && values(imp, 'Environment').includes(keptDir), keptDir)
+  const keptPath = keptDir ? keptDir.split('=')[1] : null
+  const stateOf = (d) => '/var/lib/' + d
+  check('...read only, never written', Boolean(keptPath) && words(imp, 'ReadOnlyPaths').includes('-' + keptPath) && ![...words(imp, 'ReadWritePaths'), ...words(imp, 'StateDirectory').map(stateOf), ...words(imp, 'InaccessiblePaths')].some((p) => p.replace(/^-/, '') === keptPath))
   check('stp-peg: reads no token dataset', !/token-dataset|\/var\/lib\/stp\//.test(units['stp-peg.service'].replace(/^#.*$/gm, '')))
   check('stp-anchor: reads our data roots, writes only its own directory', values(units['stp-anchor.service'], 'Environment').filter((e) => e.startsWith('STOCKS_ROOT_')).join() === 'STOCKS_ROOT_BASE=/var/lib/pos/base,STOCKS_ROOT_ROBINHOOD=/var/lib/pos/robinhood' && words(units['stp-anchor.service'], 'ReadWritePaths').join() === '/var/lib/stp-anchors' && words(units['stp-anchor.service'], 'StateDirectory').join() === 'stp-anchors')
   // The one key in the repository's units (spec H4). It reaches exactly one unit, by LoadCredential, which systemd reads

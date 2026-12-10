@@ -24,6 +24,7 @@ import { sqrtX96For } from './test-fake-chain.mjs'
 import { V4_POOL_MANAGERS } from '../../apps/simulate/quote-kyberswap.mjs'
 import { CHAINS } from './stock-peg.mjs'
 import { CO_ISSUERS } from '../../evm/core/stocks/issuers.mjs'
+import { createCoLists, CO_READERS } from '../../apps/stocks-co-issuers.mjs'
 
 let passed = 0, failed = 0
 const check = (label, cond, detail) => {
@@ -223,12 +224,51 @@ console.log('a token an issuer lists is not a look-alike: not read, and its stat
   fs.rmSync(dir, { recursive: true, force: true })
   const rec = (a) => [{ address: a }]
   const reader = (records) => async () => records
-  const got = await readListed('robinhood', { primary: reader(rec(FAKE.toUpperCase().replace('0X', '0x'))), chainId: 1, coIssuers: ['ondo'], readers: { ondo: reader(rec(FAKE2)) } })
+  const got = await readListed('robinhood', { primary: reader(rec(FAKE.toUpperCase().replace('0X', '0x'))), chainId: 1, coIssuers: ['ondo'], readers: { ondo: reader(rec(FAKE2)) } }).catch(() => new Set())
   check("the issuer's list and each co-issuer list of the chain are read", got.has(FAKE) && got.has(FAKE2) && got.size === 2)
   const refused = async (o) => { try { await readListed('robinhood', { chainId: 1, coIssuers: ['ondo'], ...o }); return false } catch (_) { return true } }
   check('a co-issuer list that fails, or comes back empty, refuses the run', await refused({ primary: reader(rec(FAKE)), readers: { ondo: async () => { throw new Error('down') } } }) && await refused({ primary: reader(rec(FAKE)), readers: { ondo: reader([]) } }))
   check("...and so does the issuer's own", await refused({ primary: reader([]), readers: { ondo: reader(rec(FAKE2)) } }) && await refused({ primary: null, readers: {} }))
   check("every chain has its issuer list reader; Robinhood Chain reads Ondo's too", ['base', 'robinhood'].every((c) => typeof CHAINS[c].read === 'function') && CO_ISSUERS.robinhood.every((i) => typeof CO_LIST_READERS[i] === 'function'))
+}
+
+console.log("the co-issuer lists the site keeps (10.12: Dinari's on Base had no reader here and every Base run refused)")
+{
+  const dir = tmpdir()
+  const T0 = Date.parse('2026-12-10T00:00:00Z')
+  const chainIds = Object.fromEntries(Object.keys(CO_ISSUERS).map((c) => [c, CHAINS[c].chainId]))
+  // One address per chain and issuer, as the site would read it; nothing here reads a node or a file on the web.
+  const addrOf = (c, i) => '0x' + Buffer.from(`${c}:${i}`).toString('hex').padEnd(40, '0').slice(0, 40)
+  const siteReaders = Object.fromEntries(Object.keys(CO_READERS).map((i) => [i, async (_f, { chainId }) => [{ address: addrOf(Object.keys(chainIds).find((c) => chainIds[c] === chainId), i) }]]))
+  await createCoLists({ chainIds, fetchImpl: () => { throw new Error('no web in this test') }, now: () => T0, readers: siteReaders, dir }).refresh()
+  const noWeb = () => { throw new Error('a co-issuer list was read live') }
+  const primaryOf = (c) => async () => [{ address: addrOf(c, 'issuer') }]
+  const at = (ms) => () => T0 + ms
+  const results = []
+  for (const c of Object.keys(CO_ISSUERS)) {
+    try {
+      const got = await readListed(c, { primary: primaryOf(c), keptDir: dir, now: at(60e3), fetchImpl: noWeb })
+      results.push([c, CO_ISSUERS[c].every((i) => got.has(addrOf(c, i)))])
+    } catch (e) { results.push([c, false, e.message]) }
+  }
+  check("every co-issuer of every chain is taken from the list the site keeps, none read live", results.length >= 2 && results.every((r) => r[1]), JSON.stringify(results))
+  check('...each one the site reads and keeps (CO_READERS), or one read live here (CO_LIST_READERS)', Object.keys(CO_ISSUERS).every((c) => CO_ISSUERS[c].every((i) => typeof CO_READERS[i] === 'function' || typeof CO_LIST_READERS[i] === 'function')))
+  const why = async (o) => { try { await readListed('base', { primary: primaryOf('base'), fetchImpl: noWeb, ...o }); return '' } catch (e) { return e.message } }
+  const stale = await why({ keptDir: dir, now: at(2 * 3600e3) })
+  check("a kept list no longer fresh is not taken: with no live reader (Dinari's), the run refuses, as the site gives no list then", /no fresh kept dinari list \(older than a fresh list may be\)/.test(stale), stale)
+  const none = await why({ keptDir: null })
+  check('...and so it does with no kept directory at all', /no fresh kept dinari list/.test(none), none)
+  const ondoLive = async () => [{ address: addrOf('robinhood', 'live') }]
+  const fallback = await readListed('robinhood', { primary: primaryOf('robinhood'), keptDir: dir, now: at(2 * 3600e3), readers: { ondo: ondoLive } }).catch(() => new Set())
+  check("a list read live here (Ondo's) is read when the kept one is stale", fallback.has(addrOf('robinhood', 'live')) && !fallback.has(addrOf('robinhood', 'ondo')))
+  const kept = await readListed('robinhood', { primary: primaryOf('robinhood'), keptDir: dir, now: at(60e3), readers: { ondo: ondoLive } })
+  check('...and the fresh kept list is taken before it', kept.has(addrOf('robinhood', 'ondo')) && !kept.has(addrOf('robinhood', 'live')))
+  const was = process.env.STP_CO_ISSUERS_DIR
+  process.env.STP_CO_ISSUERS_DIR = dir
+  const byEnv = await readListed('base', { primary: primaryOf('base'), now: at(60e3), fetchImpl: noWeb }).catch((e) => e)
+  if (was === undefined) delete process.env.STP_CO_ISSUERS_DIR; else process.env.STP_CO_ISSUERS_DIR = was
+  check('...the kept directory is STP_CO_ISSUERS_DIR, the one the site writes (deployment/systemd)', byEnv instanceof Set && byEnv.has(addrOf('base', 'dinari')), String(byEnv && byEnv.message || ''))
+  fs.rmSync(dir, { recursive: true, force: true })
 }
 
 console.log('without block times in the logs, the block is asked')

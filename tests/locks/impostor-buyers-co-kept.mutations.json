@@ -1,0 +1,40 @@
+{
+  "_finding": "Production alert, 10.12: #423 put Dinari on Base's co-issuer list, the buyers had a reader only for Ondo, and every Base run of who bought the look-alikes refused with no reader for the dinari list, silently, for hours. The buyers now take the co-issuer lists the site keeps (STP_CO_ISSUERS_DIR) while fresh, read live only where a cheap reader exists, and every co-issuer of every chain must have one of the two.",
+  "target": "scripts/stocks/impostor-buyers.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/impostor-buyers.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the site's kept list is not taken",
+      "find": "    if (kept.records) return async () => kept.records\n",
+      "replace": "",
+      "expect": "FAIL every co-issuer of every chain is taken from the list the site keeps, none read live"
+    },
+    {
+      "name": "a kept list is taken however old",
+      "find": "readKeptCoList(keptDir, chain, i, { chainId, now: now() })",
+      "replace": "readKeptCoList(keptDir, chain, i, { chainId, now: now(), freshS: Infinity })",
+      "expect": "FAIL a kept list no longer fresh is not taken"
+    },
+    {
+      "name": "no live fallback where a reader exists",
+      "find": "    if (typeof readers[i] === 'function') return readers[i]\n",
+      "replace": "",
+      "expect": "FAIL a list read live here (Ondo's) is read when the kept one is stale"
+    },
+    {
+      "name": "the live reader is asked before the kept list",
+      "find": "    if (kept.records) return async () => kept.records\n    if (typeof readers[i] === 'function') return readers[i]\n",
+      "replace": "    if (typeof readers[i] === 'function') return readers[i]\n    if (kept.records) return async () => kept.records\n",
+      "expect": "FAIL every co-issuer of every chain is taken from the list the site keeps, none read live"
+    },
+    {
+      "name": "the kept directory is not the site's",
+      "find": "keptDir = process.env.STP_CO_ISSUERS_DIR || null,",
+      "replace": "keptDir = process.env.STP_CO_ISSUERS_DIR_OF_BUYERS || null,",
+      "expect": "FAIL ...the kept directory is STP_CO_ISSUERS_DIR, the one the site writes"
+    }
+  ]
+}

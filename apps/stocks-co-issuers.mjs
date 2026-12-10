@@ -37,6 +37,41 @@ const CO_NO_RECIPE = Object.freeze({ ondo: 'the list is a CSV file; see note', d
 /** Ondo's note, by the name it had when Ondo was the only co-issuer. */
 export const CO_PROOF_NOTE = CO_PROOF_NOTES.ondo
 
+// The stamp a list gets, from its records alone: the same for a list read now and one loaded from disk.
+const coStampOf = (chainId, issuer, records) => ({ ...stampList({ issuer, chainId, records }), source: records.source || null, reproduce: null, reproduce_unavailable: (CO_NO_RECIPE[issuer] || 'no recipe for this list; see note') + (Number.isInteger(records.block) ? `; read at block ${records.block}` : '') })
+/** The file the last good list of a chain and issuer is kept in, under STP_CO_ISSUERS_DIR. */
+export const keptCoListFile = (dir, chain, issuer) => path.join(dir, `co-list-${chain}-${issuer}.json`)
+
+/**
+ * The kept list of a chain and issuer (written by the site, createCoLists below), if it checks out and is still fresh:
+ * { records, at, stamp }, or { why } when it is not there or not taken. Shared by the site at start and by
+ * scripts/stocks/impostor-buyers.mjs, which takes the site's lists rather than reading Dinari's factory again (10.12).
+ * @param {string} dir
+ * @param {string} chain
+ * @param {string} issuer
+ * @param {{ chainId: number, now?: number, freshS?: number }} o
+ */
+export function readKeptCoList (dir, chain, issuer, { chainId, now = Date.now(), freshS = CO_LIST_FRESH_S }) {
+  if (!dir) return { why: 'no directory kept' }
+  let raw
+  try { raw = fs.readFileSync(keptCoListFile(dir, chain, issuer), 'utf8') } catch (e) { return { why: e && e.code === 'ENOENT' ? 'none kept' : `unreadable (${e && (e.code || e.message)})`, missing: Boolean(e && e.code === 'ENOENT') } }
+  let b
+  try { b = JSON.parse(raw) } catch (_) { return { why: 'not JSON' } }
+  if (!b || b.chain !== chain || b.issuer !== issuer || b.chain_id !== chainId) return { why: 'another chain or issuer' }
+  const at = Date.parse(b.read_at)
+  if (!Number.isFinite(at)) return { why: 'no read_at' }
+  if (at > now + 60e3) return { why: 'read_at is ahead of the clock' }
+  if (now - at > freshS * 1000) return { why: 'older than a fresh list may be' }
+  if (!Array.isArray(b.records) || !b.records.length) return { why: 'no records' }
+  if (!b.records.every((r) => r && typeof r.address === 'string' && /^0x[0-9a-f]{40}$/.test(r.address))) return { why: 'a record without a lowercase address' }
+  const records = b.records.map((r) => ({ ...r }))
+  if (typeof b.source === 'string') records.source = b.source
+  if (Number.isInteger(b.block)) records.block = b.block
+  const stamp = coStampOf(chainId, issuer, records)
+  if (stamp.registry_hash !== b.registry_hash) return { why: 'its records do not give its registry_hash' }
+  return { records, at, stamp }
+}
+
 /**
  * @param {object} o
  * @param {Record<string, number>} o.chainIds   chain name → chain id, for the chains this site serves
@@ -58,11 +93,10 @@ export function createCoLists ({ chainIds, fetchImpl, now, log = () => {}, reade
     byHash.set(stamp.registry_hash.slice(7), { chain, canonical: canonicalRegistry(records) })
     while (byHash.size > 8) byHash.delete(byHash.keys().next().value)
   }
-  // The stamp a list gets, from its records alone: the same for a list read now and one loaded from disk.
-  const stampOf = (chain, issuer, records) => ({ ...stampList({ issuer, chainId: chainIds[chain], records }), source: records.source || null, reproduce: null, reproduce_unavailable: (CO_NO_RECIPE[issuer] || 'no recipe for this list; see note') + (Number.isInteger(records.block) ? `; read at block ${records.block}` : '') })
+  const stampOf = (chain, issuer, records) => coStampOf(chainIds[chain], issuer, records)
 
   // ── Kept across restarts ─────────────────────────────────────────────────────────────────────────────────────────
-  const fileOf = (chain, issuer) => path.join(dir, `co-list-${chain}-${issuer}.json`)
+  const fileOf = (chain, issuer) => keptCoListFile(dir, chain, issuer)
   function save (s) {
     if (!dir) return
     const f = fileOf(s.chain, s.issuer), tmp = `${f}.${process.pid}.tmp`
@@ -80,24 +114,10 @@ export function createCoLists ({ chainIds, fetchImpl, now, log = () => {}, reade
   /** The kept list of a chain and issuer, if it checks out and is still fresh: { records, at, stamp } or null, with why. */
   function load (chain, issuer) {
     if (!dir) return null
-    let raw
-    try { raw = fs.readFileSync(fileOf(chain, issuer), 'utf8') } catch (e) { if (e && e.code !== 'ENOENT') log(`[co-issuer] ${chain}:${issuer}: the kept list could not be read (${e.code || e.message})`); return null }
-    const refuse = (why) => { log(`[co-issuer] ${chain}:${issuer}: the kept list is not loaded: ${why}`); return null }
-    let b
-    try { b = JSON.parse(raw) } catch (_) { return refuse('not JSON') }
-    if (!b || b.chain !== chain || b.issuer !== issuer || b.chain_id !== chainIds[chain]) return refuse('another chain or issuer')
-    const at = Date.parse(b.read_at)
-    if (!Number.isFinite(at)) return refuse('no read_at')
-    if (at > now() + 60e3) return refuse('read_at is ahead of the clock')
-    if (now() - at > freshS * 1000) return refuse('older than a fresh list may be')
-    if (!Array.isArray(b.records) || !b.records.length) return refuse('no records')
-    if (!b.records.every((r) => r && typeof r.address === 'string' && /^0x[0-9a-f]{40}$/.test(r.address))) return refuse('a record without a lowercase address')
-    const records = b.records.map((r) => ({ ...r }))
-    if (typeof b.source === 'string') records.source = b.source
-    if (Number.isInteger(b.block)) records.block = b.block
-    const stamp = stampOf(chain, issuer, records)
-    if (stamp.registry_hash !== b.registry_hash) return refuse('its records do not give its registry_hash')
-    return { records, at, stamp }
+    const k = readKeptCoList(dir, chain, issuer, { chainId: chainIds[chain], now: now(), freshS })
+    if (k.records) return k
+    if (!k.missing) log(`[co-issuer] ${chain}:${issuer}: the kept list is not loaded: ${k.why}`)
+    return null
   }
   for (const [chain, issuer] of pairs()) {
     const kept = load(chain, issuer)

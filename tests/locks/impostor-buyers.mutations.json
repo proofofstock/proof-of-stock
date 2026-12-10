@@ -134,7 +134,7 @@
     },
     {
       "name": "a co-issuer list is not read",
-      "find": "  const lists = [['issuer', primary], ...coIssuers.map((i) => [i, readers[i]])]\n",
+      "find": "  const lists = [['issuer', primary], ...coIssuers.map((i) => [i, coList(i)])]\n",
       "replace": "  const lists = [['issuer', primary]]\n",
       "expect": "FAIL the issuer's list and each co-issuer list of the chain are read"
     },
