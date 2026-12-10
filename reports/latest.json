@@ -1,42 +1,42 @@
 {
  "version": 1,
- "day": "2026-12-08",
+ "day": "2026-12-10",
  "site": "https://proofofstock.com",
- "started_at": "2026-12-08T18:59:10.917Z",
- "finished_at": "2026-12-08T19:01:42.061Z",
+ "started_at": "2026-12-10T17:45:37.435Z",
+ "finished_at": "2026-12-10T17:48:08.837Z",
  "set": {
   "counts": {
-   "A": 683,
-   "B": 32,
+   "A": 710,
+   "B": 47,
    "C": 26,
    "D": 20
   },
-  "sha256": "e91170132fa7449a5bbdd1feaba9a19e37b8534bf9c74d4239b52edbd2a336dc",
+  "sha256": "94ce42bde1059035775c23a757c2b0237c33c2e2de36271ba1cca48a14ce291f",
   "issuer_list_sha256": {
-   "base": "8c09df45c63671846582e6c0595159620e74716401073f4cfc1a160484096abd",
-   "robinhood": "3726b934cfecef05bc247c7a905e313565c30e55a6d62e5ed102bbe0df32e7f7"
+   "base": "fb018e885b85ba2a1632aca503e995ed63f568c4067143a92fcdbb6c10add0ab",
+   "robinhood": "87471c88b5bd27c7f214cff3583e6e464341d4b37de2fcd8ad1d5aa70c5938b0"
   }
  },
  "metrics": {
   "false_listed": 0,
   "false_not_listed": 0,
   "real_called_fake": 0,
-  "lookalikes": 32,
-  "lookalikes_caught": 32,
+  "lookalikes": 47,
+  "lookalikes_caught": 47,
   "minted_wrong": 0,
   "refused": 0,
   "not_listed_while_refusing": 0,
-  "asked": 761,
+  "asked": 803,
   "lookalikes_caught_pct": 100,
   "list_proof": {
    "base": {
-    "ours": "8c09df45c63671846582e6c0595159620e74716401073f4cfc1a160484096abd",
-    "issuer": "8c09df45c63671846582e6c0595159620e74716401073f4cfc1a160484096abd",
+    "ours": "fb018e885b85ba2a1632aca503e995ed63f568c4067143a92fcdbb6c10add0ab",
+    "issuer": "fb018e885b85ba2a1632aca503e995ed63f568c4067143a92fcdbb6c10add0ab",
     "match": true
    },
    "robinhood": {
-    "ours": "3726b934cfecef05bc247c7a905e313565c30e55a6d62e5ed102bbe0df32e7f7",
-    "issuer": "3726b934cfecef05bc247c7a905e313565c30e55a6d62e5ed102bbe0df32e7f7",
+    "ours": "87471c88b5bd27c7f214cff3583e6e464341d4b37de2fcd8ad1d5aa70c5938b0",
+    "issuer": "87471c88b5bd27c7f214cff3583e6e464341d4b37de2fcd8ad1d5aa70c5938b0",
     "match": true
    }
   },
@@ -47,8 +47,8 @@
    "none": 0
   },
   "verify_ms": {
-   "p50": 489,
-   "p95": 907,
+   "p50": 501,
+   "p95": 735,
    "batches": 17
   }
  },
