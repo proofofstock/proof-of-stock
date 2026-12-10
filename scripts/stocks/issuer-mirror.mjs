@@ -55,7 +55,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { isEntryPoint } from '../lib/invoked-directly.mjs'
-import { logsRangeOf, sameOperator, redactUrls, operatorOf, operatorName } from './rpc-operators.mjs'
+import { logsRangeOf, logsSpanFor, logsFitting, sameOperator, redactUrls, operatorOf, operatorName } from './rpc-operators.mjs'
 
 const word = (hex, i) => hex.slice(2 + i * 64, 2 + (i + 1) * 64)
 const str = (hex, offsetBytes) => {
@@ -172,9 +172,15 @@ const freshMirror = (chain) => {
 /**
  * The log span the mirror asks for: STP_LOGS_RANGE_<CHAIN> only when the host's own node (STP_LOGS_RPC_<CHAIN>) is the one
  * asked; the built-in keyless node keeps its own range, as a wide window would only be refused there (outside review,
- * 09.12).
+ * 09.12). Either way no wider than the node's operator serves (OPERATOR_LOGS_SPAN, 10.12): the keyed dRPC node takes
+ * Robinhood logs 100,000 blocks a call, the chain's own public node keeps its 10,000,000.
  */
-export const mirrorRangeOf = (chain, env = process.env) => { const cfg = MIRRORS[chain]; return cfg && env[cfg.env] ? logsRangeOf(chain, cfg.range, env) : cfg?.range }
+export const mirrorRangeOf = (chain, env = process.env) => {
+  const cfg = MIRRORS[chain]
+  if (!cfg) return undefined
+  const own = Boolean(env[cfg.env])
+  return logsSpanFor(chain, env[cfg.env] || cfg.rpc, own ? logsRangeOf(chain, cfg.range, env) : cfg.range)
+}
 
 /**
  * Scan forward from where the mirror stopped, until the chain's finalized block or the time budget, and write it back.
@@ -219,9 +225,9 @@ export async function updateMirror ({ chain, dir, fetchImpl = globalThis.fetch, 
     const next = () => (m.scanned_to === null ? cfg.from_block : m.scanned_to + 1)
     while (next() <= target && clock() - start < budgetMs) {
       if (calls && pace > 0) await sleep(pace)
-      const from = next(), to = Math.min(target, from + range - 1)
-      const logs = await rpc('eth_getLogs', [{ address: cfg.factory, topics: [cfg.topic0], fromBlock: '0x' + from.toString(16), toBlock: '0x' + to.toString(16) }])
-      calls++
+      const from = next()
+      // Halved while the node refuses the window's width (10.12: dRPC, code 22); the scan moves only as far as it read.
+      const { logs, to } = await logsFitting(async (a, b) => { calls++; return rpc('eth_getLogs', [{ address: cfg.factory, topics: [cfg.topic0], fromBlock: '0x' + a.toString(16), toBlock: '0x' + b.toString(16) }]) }, from, Math.min(target, from + range - 1))
       if (!Array.isArray(logs)) throw new Error('rpc eth_getLogs: not a list')
       for (const l of logs) {
         const t = tokenOf(chain, l, { from, to })
@@ -282,12 +288,12 @@ export async function lookupAwaiting ({ chain, dir, listAddresses, fetchImpl = g
   const over = () => clock() - start >= budgetMs
   try {
     if (due.length && cfg.lookup === 'rescan') {
-      for (let from = cfg.from_block; from <= target && clock() - start < budgetMs; from += range) {
-        const to = Math.min(target, from + range - 1)
-        const logs = await call('eth_getLogs', [{ address: cfg.factory, topics: [cfg.topic0], fromBlock: '0x' + from.toString(16), toBlock: '0x' + to.toString(16) }])
+      for (let from = cfg.from_block; from <= target && clock() - start < budgetMs;) {
+        const { logs, to } = await logsFitting((a, b) => call('eth_getLogs', [{ address: cfg.factory, topics: [cfg.topic0], fromBlock: '0x' + a.toString(16), toBlock: '0x' + b.toString(16) }]), from, Math.min(target, from + range - 1))
         if (!Array.isArray(logs)) throw new Error('rpc eth_getLogs: not a list')
         for (const l of logs) { const t = tokenOf(chain, l, { from, to }); if (t && due.includes(t.address)) add(t) }
         if (to === target) for (const a of due) looked.push({ address: a, result: known.has(a) ? 'found' : 'not_in_factory_logs' })
+        from = to + 1
       }
     } else if (cfg.lookup === 'code_bisect') {
       for (const a of due) {
@@ -336,9 +342,8 @@ export async function reconcileMirror ({ chain, dir, fetchImpl = globalThis.fetc
   let calls = 0, added = 0, error = null
   try {
     while (r.at <= target && calls < maxCalls && clock() - start < budgetMs) {
-      const from = r.at, to = Math.min(target, from + range - 1)
-      const logs = await rpc('eth_getLogs', [{ address: cfg.factory, topics: [cfg.topic0], fromBlock: '0x' + from.toString(16), toBlock: '0x' + to.toString(16) }])
-      calls++
+      const from = r.at
+      const { logs, to } = await logsFitting(async (a, b) => { calls++; return rpc('eth_getLogs', [{ address: cfg.factory, topics: [cfg.topic0], fromBlock: '0x' + a.toString(16), toBlock: '0x' + b.toString(16) }]) }, from, Math.min(target, from + range - 1))
       if (!Array.isArray(logs)) throw new Error('rpc eth_getLogs: not a list')
       for (const l of logs) { const t = tokenOf(chain, l, { from, to }); if (t && !known.has(t.address)) { addCreation(m, t, clock()); known.add(t.address); added++ } }
       r.at = to + 1

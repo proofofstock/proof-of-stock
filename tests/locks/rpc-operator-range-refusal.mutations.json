@@ -1,0 +1,22 @@
+{
+  "_finding": "Production, 10.12: dRPC refuses a wide Robinhood log range with HTTP 500 and code 22. logsFitting halves a window while the node says so, and only then: any other error, and a refusal of one block, are thrown as they came.",
+  "target": "scripts/stocks/rpc-operators.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/issuer-mirror.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "dRPC's refusal is not recognised",
+      "find": "export const RANGE_REFUSED = /range over \\d+ blocks is not supported/i",
+      "replace": "export const RANGE_REFUSED = /never matches anything here/",
+      "expect": "FAIL a forward scan the node refuses as too wide"
+    },
+    {
+      "name": "every error halves the window",
+      "find": "if (!isRangeRefusal(e) || to <= from) throw e",
+      "replace": "if (to <= from) throw e",
+      "expect": "FAIL ...an error answer of another kind fails the run at once"
+    }
+  ]
+}

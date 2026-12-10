@@ -7,7 +7,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { MIRRORS, SCHEMA, FUTURE_SKEW_MS, tokenOf, updateMirror, compareMirror, recordComparison, readMirror, validMirror, caughtUp, receiptHolds, revalidateMirror, REVALIDATE_EVERY_MS, lookupAwaiting, reconcileMirror, CONFIRM_MS, LOOKUP_EVERY_MS, RECONCILE_EVERY_MS, confirmSecond, secondRpcOf } from './issuer-mirror.mjs'
+import { MIRRORS, SCHEMA, FUTURE_SKEW_MS, tokenOf, updateMirror, compareMirror, recordComparison, readMirror, validMirror, caughtUp, receiptHolds, revalidateMirror, REVALIDATE_EVERY_MS, lookupAwaiting, reconcileMirror, mirrorRangeOf, CONFIRM_MS, LOOKUP_EVERY_MS, RECONCILE_EVERY_MS, confirmSecond, secondRpcOf } from './issuer-mirror.mjs'
 import { mirrorChecks } from './health-check.mjs'
 
 let passed = 0, failed = 0
@@ -395,6 +395,47 @@ console.log('the health check reads success, not attempts')
   check('a first backfill that is moving without an error: reported, does not page', (() => { const r = run({ last_ok: null, updated_at: ago(5), last_error: null, scanned_to: 50_000_000 }); return !r.bad && /backfilling/.test(r.text) })())
   check('...a backfill that has stopped moving, or errs, pages', run({ last_ok: null, updated_at: ago(300), last_error: null }).bad && run({ last_ok: null, updated_at: ago(5), last_error: 'rpc x' }).bad)
   check('no mirror at all, or one it does not trust: pages, and says it is rebuilt', (() => { const r = run(null); return r.bad && /rebuilt/.test(r.text) })())
+}
+
+console.log("log windows by the node's operator; a node that refuses a window as too wide halves it (10.12: the keyed dRPC node, code 22)")
+{
+  // KEYED is a made-up URL of that operator (never a real key).
+  const KEYED = 'https://lb.drpc.live/robinhood/not-a-real-key', OWN = 'https://own.example/rpc'
+  check('the keyed dRPC node is asked for Robinhood logs 100,000 blocks a call; the public node and another operator keep 10,000,000', mirrorRangeOf('robinhood', { STP_LOGS_RPC_ROBINHOOD: KEYED }) === 100_000 && mirrorRangeOf('robinhood', {}) === MIRRORS.robinhood.range && mirrorRangeOf('robinhood', { STP_LOGS_RPC_ROBINHOOD: OWN }) === MIRRORS.robinhood.range && MIRRORS.robinhood.range === 10_000_000)
+  check('...and STP_LOGS_RANGE_ROBINHOOD never widens the keyed node past what dRPC serves', mirrorRangeOf('robinhood', { STP_LOGS_RPC_ROBINHOOD: KEYED, STP_LOGS_RANGE_ROBINHOOD: '5000000' }) === 100_000)
+  // A node of another operator that refuses as dRPC does: HTTP 500, code 22, for any window over 100,000 blocks.
+  const A = '0x' + '1'.repeat(40), B = '0x' + '2'.repeat(40), C = '0x' + '4'.repeat(40)
+  const FIN = 300_000
+  const calls = []
+  const fetchImpl = async (url, init) => {
+    const b = JSON.parse(init.body)
+    if (b.method === 'eth_getBlockByNumber') return ok(fin(FIN))
+    const p = b.params[0], a = parseInt(p.fromBlock, 16), z = parseInt(p.toBlock, 16)
+    calls.push([a, z])
+    if (z - a + 1 > 100_000) return new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, error: { code: 22, message: 'eth_getLogs range over 100000 blocks is not supported on robinhood, request a narrower fromBlock/toBlock range' } }), { status: 500 })
+    return ok([[19_698, A, 'Tesla • Robinhood Token', 'TSLA'], [250_000, B, 'NOK', 'NOK']].filter(([blk]) => blk >= a && blk <= z).map(([blk, tok, n, sy]) => rhLog(tok, n, sy, blk)))
+  }
+  // The windows a node served cover [0, FIN] once each, in order, none wider than it takes.
+  const covers = (served) => served.length > 0 && served[0][0] === 0 && served.at(-1)[1] === FIN && served.every(([a, z], i) => z - a + 1 <= 100_000 && (i === 0 || a === served[i - 1][1] + 1))
+  const served = () => calls.filter(([a, z]) => z - a + 1 <= 100_000)
+  const env = { STP_LOGS_RPC_ROBINHOOD: OWN }
+  const dir = path.join(tmp, 'range-refused'); fs.mkdirSync(dir)
+  const t0 = Date.parse('2026-12-10T12:00:00Z')
+  const r = await updateMirror({ chain: 'robinhood', dir, fetchImpl, env, paceMs: 0, clock: () => t0 })
+  check('a forward scan the node refuses as too wide: halved until it fits, every block read once, both tokens found', r.ok && r.caught_up && r.tokens === 2 && covers(served()), JSON.stringify({ r, calls: calls.slice(0, 6) }))
+  calls.length = 0
+  const rc = await reconcileMirror({ chain: 'robinhood', dir, fetchImpl, env, maxCalls: 1000, clock: () => t0 })
+  const mr = readMirror(dir, 'robinhood', t0)
+  check('...the reconcile the same: it finishes, every block read once', rc.ok && mr.reconcile && mr.reconcile.at === null && Boolean(mr.reconcile.finished_at) && covers(served()), JSON.stringify({ rc, calls: calls.slice(0, 6) }))
+  await lookupAwaiting({ chain: 'robinhood', dir, listAddresses: [A, B, C], fetchImpl, env, paceMs: 0, clock: () => t0 })
+  calls.length = 0
+  const lk = await lookupAwaiting({ chain: 'robinhood', dir, listAddresses: [A, B, C], fetchImpl, env, paceMs: 0, clock: () => t0 + CONFIRM_MS })
+  check('...and the rescan of a token on the list: it reaches the finalized block and says what it found', lk.ok && lk.looked.length === 1 && lk.looked[0].address === C && lk.looked[0].result === 'not_in_factory_logs' && covers(served()), JSON.stringify({ lk, calls: calls.slice(0, 6) }))
+  // Any other error answer is not halved: the run fails as before, its progress kept.
+  const dir2 = path.join(tmp, 'range-other-500'); fs.mkdirSync(dir2)
+  let n500 = 0
+  const other = await updateMirror({ chain: 'robinhood', dir: dir2, env, paceMs: 0, clock: () => t0, fetchImpl: async (url, init) => { const b = JSON.parse(init.body); if (b.method === 'eth_getBlockByNumber') return ok(fin(FIN)); n500++; return new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, error: { code: -32000, message: 'internal error' } }), { status: 500 }) } })
+  check('...an error answer of another kind fails the run at once, never halved', !other.ok && /internal error/.test(other.error) && n500 === 1, JSON.stringify({ other, n500 }))
 }
 
 const unit = fs.readFileSync(new URL('../../deployment/systemd/stp-mirror.service', import.meta.url), 'utf8')

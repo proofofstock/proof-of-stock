@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "the mirror's scan ignores the host's range",
-      "find": "      const from = next(), to = Math.min(target, from + range - 1)",
-      "replace": "      const from = next(), to = Math.min(target, from + cfg.range - 1)",
+      "find": "the scan moves only as far as it read.\n      const { logs, to } = await logsFitting(async (a, b) => { calls++; return rpc('eth_getLogs', [{ address: cfg.factory, topics: [cfg.topic0], fromBlock: '0x' + a.toString(16), toBlock: '0x' + b.toString(16) }]) }, from, Math.min(target, from + range - 1))",
+      "replace": "the scan moves only as far as it read.\n      const { logs, to } = await logsFitting(async (a, b) => { calls++; return rpc('eth_getLogs', [{ address: cfg.factory, topics: [cfg.topic0], fromBlock: '0x' + a.toString(16), toBlock: '0x' + b.toString(16) }]) }, from, Math.min(target, from + cfg.range - 1))",
       "expect": "FAIL the issuer mirror keeps every log query to STP_LOGS_RANGE_<CHAIN>"
     }
   ]

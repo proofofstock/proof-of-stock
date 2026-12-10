@@ -38,8 +38,8 @@
     },
     {
       "name": "the host's range for every node",
-      "find": "  return (url) => (own.has(url) ? w : narrow)",
-      "replace": "  return (url) => w",
+      "find": "return (url) => logsSpanFor(chain, url, own.has(url) ? w : narrow)",
+      "replace": "return (url) => logsSpanFor(chain, url, w)",
       "expect": "FAIL the host's range is the keyed node's"
     },
     {
@@ -47,6 +47,18 @@
       "find": "      wide: uniq([env.STP_LOGS_RPC_BASE, env.STP_RPC_BASE]),",
       "replace": "      wide: uniq([env.STP_LOGS_RPC_BASE, env.STP_RPC_BASE, m.rpc, BASE_LOGS_DRPC, 'https://base-rpc.publicnode.com']),",
       "expect": "FAIL the host's range is the keyed node's"
+    },
+    {
+      "name": "the host's own node never gets the host's range",
+      "find": "let span = urls.wide.length ? buysLogsRange(chain, env) : C.logsRange",
+      "replace": "let span = C.logsRange",
+      "expect": "FAIL a healthy own node is sent a window past the keyless default"
+    },
+    {
+      "name": "a wide window the own node fails is halved down through it",
+      "find": "to = Number.isInteger(e.fitSpan) && e.fitSpan > 0 && e.fitSpan < to - from + 1 ? from + e.fitSpan - 1 : from + Math.floor((to - from) / 2)",
+      "replace": "to = from + Math.floor((to - from) / 2)",
+      "expect": "FAIL ...an own node that fails a wide window is asked it once"
     }
   ]
 }

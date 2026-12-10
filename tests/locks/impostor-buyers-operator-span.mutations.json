@@ -1,0 +1,34 @@
+{
+  "_finding": "Production, 10.12: the keyed dRPC node refuses Robinhood eth_getLogs over 100,000 blocks (HTTP 500, code 22). The buyers ask each node no wider than its operator serves (logsSpanFor), so the public node keeps 10,000,000 and a look-alike read from genesis stays a few calls; a 500 whose body says the range is too wide narrows the window.",
+  "target": "scripts/stocks/impostor-buyers.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/impostor-buyers.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a node's operator span is ignored",
+      "find": "return (url) => logsSpanFor(chain, url, own.has(url) ? w : narrow)",
+      "replace": "return (url) => (own.has(url) ? w : narrow)",
+      "expect": "FAIL the keyed dRPC node is asked 100,000 blocks a call"
+    },
+    {
+      "name": "an HTTP error answer is not read",
+      "find": "if (j && j.error && j.error.message) said = redact(String(j.error.message)).slice(0, 200)",
+      "replace": "if (false) said = redact(String(j.error.message)).slice(0, 200)",
+      "expect": "FAIL a 500 that says \"range over N blocks is not supported\" is read as too large"
+    },
+    {
+      "name": "dRPC's words are not read as too large",
+      "find": "const tooManyIn = (m) => TOO_MANY.test(m) || RANGE_REFUSED.test(m)",
+      "replace": "const tooManyIn = (m) => TOO_MANY.test(m)",
+      "expect": "FAIL ...dRPC's words alone"
+    },
+    {
+      "name": "any 500 is too large",
+      "find": "|| Boolean(said && tooManyIn(said)), status",
+      "replace": "|| Boolean(r && r.status === 500), status",
+      "expect": "FAIL ...a bare 500, or one with other words, is not"
+    }
+  ]
+}

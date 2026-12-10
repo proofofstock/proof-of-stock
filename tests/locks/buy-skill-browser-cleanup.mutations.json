@@ -1,0 +1,29 @@
+{
+  "_finding": "The signing-page browser test left its Chrome profile in the shared temp folder on its early exits (10.12): the stop at a lock's expected line and the watchdog removed it while the browser still wrote, or not at all. Every exit now closes the browser and then removes what the run made.",
+  "target": "packages/buy-skill/buy-stock-token/scripts/page-browser.test.mjs",
+  "runner": [
+    "node",
+    "packages/buy-skill/buy-stock-token/scripts/page-browser-cleanup.test.mjs"
+  ],
+  "timeoutMs": 240000,
+  "mutations": [
+    {
+      "name": "the run removes nothing it made",
+      "find": "const removeTemps = () => { for (const d of temps) { try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 2, retryDelay: 50 }) } catch (_) {} } }",
+      "replace": "const removeTemps = () => {}",
+      "expect": "FAIL ...and nothing is left in the temp folder"
+    },
+    {
+      "name": "the grant page's folder is not in the cleanup",
+      "find": "  temps.add(grantDir)\n",
+      "replace": "",
+      "expect": "FAIL ...and nothing is left in the temp folder"
+    },
+    {
+      "name": "the watchdog's time is not the one asked for",
+      "find": "const WATCHDOG_MS = Number(process.env.POS_BROWSER_TEST_WATCHDOG_MS) || 280000",
+      "replace": "const WATCHDOG_MS = 280000",
+      "expect": "FAIL the run ends red at the watchdog"
+    }
+  ]
+}

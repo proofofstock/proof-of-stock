@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "the host's range for the keyless node",
-      "find": "return cfg && env[cfg.env] ? logsRangeOf(chain, cfg.range, env) : cfg?.range }",
-      "replace": "return cfg ? logsRangeOf(chain, cfg.range, env) : undefined }",
+      "find": "return logsSpanFor(chain, env[cfg.env] || cfg.rpc, own ? logsRangeOf(chain, cfg.range, env) : cfg.range)",
+      "replace": "return logsSpanFor(chain, env[cfg.env] || cfg.rpc, logsRangeOf(chain, cfg.range, env))",
       "expect": "FAIL ...only on the host's own node"
     }
   ]

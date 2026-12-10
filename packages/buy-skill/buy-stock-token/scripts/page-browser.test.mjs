@@ -8,6 +8,9 @@
 //
 // With no browser on the machine the suite says SKIP and passes, unless POS_BROWSER_TEST=required. CHROME_BIN names one.
 //
+// For page-browser-cleanup.test.mjs only, which runs this file to its early exits: POS_BROWSER_TEST_FAIL makes the check
+// whose label contains it fail, and POS_BROWSER_TEST_WATCHDOG_MS shortens the watchdog. Both only make a run fail.
+//
 // Run: node packages/buy-skill/buy-stock-token/scripts/page-browser.test.mjs
 import fs from 'node:fs'
 import os from 'node:os'
@@ -27,9 +30,12 @@ const failures = []
 // broken on purpose otherwise runs every scene to its time limit, about a minute a mutation, and a lock of nineteen ran
 // past a hosted runner's 30 minutes (09.12). Red with that line is the lock's whole verdict; nothing else stops early.
 const STOP_AT = process.env.MUTATE_LOCK_EXPECT || null
+const FORCE_FAIL = process.env.POS_BROWSER_TEST_FAIL || null
+const WATCHDOG_MS = Number(process.env.POS_BROWSER_TEST_WATCHDOG_MS) || 280000
 let stopNow = null, stopping = false
 const check = (label, cond, detail) => {
   if (stopping) return // the run is being closed: what the scenes still say is the noise of a browser going away
+  if (FORCE_FAIL && label.includes(FORCE_FAIL)) cond = false
   if (cond) { passed++; console.log('  ok   ' + label); return }
   failed++; const l = '  FAIL ' + label + (detail ? ': ' + detail : ''); failures.push(l); console.log(l)
   if (STOP_AT && l.includes(STOP_AT) && stopNow) stopNow()
@@ -138,25 +144,34 @@ let ws = null, nextId = 1
 // ── every way out closes the browser first and then removes what the run made under the temp folder ─────────────────
 // A profile removed while the browser still writes to it is not removed: the rm fails, and every run that ended so left
 // one behind. Mutation locks start this file many times, and on the CI host (10.12) the leftovers filled the /tmp that
-// other runners share. So: kill, wait for the browser's exit (5 s, then SIGKILL), and only then remove, with retries.
+// other runners share. So: ask the browser to close (Browser.close, which ends its child processes too; a kill() ends
+// only the main one, and on Windows the others hold the profile a while longer), wait for its exit (5 s, then kill,
+// 5 s, then SIGKILL), and only then remove, again and again for up to 10 s while a file is still held.
 const temps = new Set([profile])
 const browserExited = new Promise((resolve) => { proc.once('exit', resolve); proc.once('error', resolve) })
 const running = () => proc.exitCode === null && proc.signalCode === null
 const within = (p, ms) => new Promise((resolve) => { const t = setTimeout(() => resolve(false), ms); p.then(() => { clearTimeout(t); resolve(true) }) })
-const removeTemps = () => { for (const d of temps) { try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) } catch (_) {} } }
+const removeTemps = () => { for (const d of temps) { try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 2, retryDelay: 50 }) } catch (_) {} } }
 let closing = null
 const closeBrowser = () => closing ||= (async () => {
-  try { ws && ws.close() } catch (_) {}
   if (running()) {
-    try { proc.kill() } catch (_) {}
-    if (!(await within(browserExited, 5000))) { try { proc.kill('SIGKILL') } catch (_) {} await within(browserExited, 2000) }
+    try { ws && ws.readyState === 1 && ws.send(JSON.stringify({ id: nextId++, method: 'Browser.close' })) } catch (_) {}
+    if (!(await within(browserExited, 5000))) {
+      try { proc.kill() } catch (_) {}
+      if (!(await within(browserExited, 5000))) { try { proc.kill('SIGKILL') } catch (_) {} await within(browserExited, 2000) }
+    }
   }
-  removeTemps()
+  try { ws && ws.close() } catch (_) {}
+  for (let t = Date.now(); ; await sleep(200)) {
+    removeTemps()
+    if ([...temps].every((d) => !fs.existsSync(d)) || Date.now() - t > 10000) break
+  }
 })()
 // The last resort, for a way out that skipped the above: synchronous, so best-effort only.
 process.on('exit', () => { if (running()) { try { proc.kill('SIGKILL') } catch (_) {} } removeTemps() })
-// A lock's own time limit ends the run with SIGTERM; Ctrl-C with SIGINT. Neither runs 'exit' handlers by itself.
-for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => { stopping = true; closeBrowser().finally(() => process.exit(1)) })
+// A lock's own time limit ends the run with SIGTERM; Ctrl-C with SIGINT. Neither runs 'exit' handlers by itself. The run
+// says it was stopped and exits 124, as timeout(1) does, so a stopped run is never read as a red one.
+for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => { if (!stopping) console.log(`\n  stopped by ${sig}, no verdict`); stopping = true; closeBrowser().finally(() => process.exit(124)) })
 const pending = new Map(), handlers = []
 async function connect () {
   const file = path.join(profile, 'DevToolsActivePort')
@@ -200,7 +215,7 @@ stopNow = () => {
   stopping = true
   closeBrowser().finally(() => process.exit(1))
 }
-const watchdog = setTimeout(() => { console.log('  FAIL the browser stopped answering within 280 s'); stopping = true; closeBrowser().finally(() => process.exit(1)) }, 280000)
+const watchdog = setTimeout(() => { console.log(`  FAIL the browser stopped answering within ${WATCHDOG_MS / 1000} s`); stopping = true; closeBrowser().finally(() => process.exit(1)) }, WATCHDOG_MS)
 const outside = new Set()
 try {
   await connect()

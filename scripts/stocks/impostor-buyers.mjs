@@ -77,7 +77,7 @@ import { isEntryPoint } from '../lib/invoked-directly.mjs'
 import { dataRoot } from './data-roots.mjs'
 import { ONCHAIN, SEL, call, args, encodeAggregate3, decodeAggregate3Result, priceFromSqrt, MULTICALL3 } from './onchain-pools.mjs'
 import { MIRRORS } from './issuer-mirror.mjs'
-import { logsRangeOf } from './rpc-operators.mjs'
+import { logsRangeOf, logsSpanFor, RANGE_REFUSED } from './rpc-operators.mjs'
 import { V4_POOL_MANAGERS } from '../../apps/simulate/quote-kyberswap.mjs'
 import { buyDays } from '../../apps/stocks-impostor-buyers.mjs'
 import { CHAINS } from './stock-peg.mjs'
@@ -169,6 +169,8 @@ const ADDR = /^0x[0-9a-f]{40}$/
 const ZERO = '0x' + '0'.repeat(40)
 const V3_FEES = [100, 500, 3000, 10000]
 const TOO_MANY = /exceeds limit|too many|query returned more than|response size|range too large|block range|only \d+ are allowed|limit exceeded|request limit/i
+// dRPC's refusal of a wide log range on Robinhood Chain (10.12), even when it comes with HTTP 500 (rpcClient reads the body).
+const tooManyIn = (m) => TOO_MANY.test(m) || RANGE_REFUSED.test(m)
 
 /**
  * Per chain: the widest log window a node gives with an address filter, and where a new look-alike starts.
@@ -187,11 +189,13 @@ export const buysLogsRange = (chain, env = process.env) => logsRangeOf(chain, BU
 /**
  * The widest log window one node of the chain is asked for: the host's own nodes (`wide`, rpcUrls) take the range the
  * host set; every other node, the chain's default. A wide window is never sent to a keyless node, which would refuse it
- * and spend the run's calls on halvings (outside review, 09.12).
+ * and spend the run's calls on halvings (outside review, 09.12). Either way no wider than the node's operator serves
+ * (OPERATOR_LOGS_SPAN, 10.12): the keyed dRPC node takes Robinhood logs 100,000 blocks a call, while the chain's own
+ * public node keeps 10,000,000, so a look-alike read from genesis still costs a few calls there, not a thousand.
  */
 export function logsSpanOf (chain, wide, env = process.env) {
   const narrow = BUYS_CHAINS[chain]?.logsRange, w = buysLogsRange(chain, env), own = new Set(wide || [])
-  return (url) => (own.has(url) ? w : narrow)
+  return (url) => logsSpanFor(chain, url, own.has(url) ? w : narrow)
 }
 
 /**
@@ -250,9 +254,15 @@ export function rpcClient ({ fetchImpl, urls, budget, sleep, paceMs = PACE_MS, w
   }
   async function one (url, method, params) {
     const r = await fetchImpl(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(TIMEOUT_MS) })
-    if (!r || !r.ok) throw new RpcError(`answered ${r ? r.status : 'nothing'}`, { tooMany: r && r.status === 413, status: r ? r.status : null })
+    if (!r || !r.ok) {
+      // ⚠ A REFUSAL CAN COME WITH AN HTTP ERROR (10.12): dRPC answers a log range wider than it serves with HTTP 500 and a
+      //   JSON-RPC error (code 22). Its words are read, so the window is narrowed; any other error answer stays as it was.
+      let said = null
+      if (r && typeof r.text === 'function') { try { const j = JSON.parse((await r.text()).slice(0, 16 * 1024)); if (j && j.error && j.error.message) said = redact(String(j.error.message)).slice(0, 200) } catch (_) {} }
+      throw new RpcError(`answered ${r ? r.status : 'nothing'}` + (said ? ': ' + said : ''), { tooMany: Boolean(r && r.status === 413) || Boolean(said && tooManyIn(said)), status: r ? r.status : null })
+    }
     const j = await r.json()
-    if (j && j.error) { const m = String(j.error.message || 'rpc error').slice(0, 200); throw new RpcError(m, { tooMany: TOO_MANY.test(m) }) }
+    if (j && j.error) { const m = redact(String(j.error.message || 'rpc error')).slice(0, 200); throw new RpcError(m, { tooMany: tooManyIn(m) }) }
     return j ? j.result : undefined
   }
   return async function ask (method, params, { force = false } = {}) {

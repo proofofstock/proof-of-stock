@@ -82,3 +82,24 @@ export function logsSpanFor (chain, url, widest, { own = false, env = process.en
   if (own) span = Math.min(span, logsRangeOf(chain, span, env))
   return span
 }
+
+/**
+ * A node's refusal of a log range as too wide, in its own words: dRPC's "range over N blocks is not supported" (code 22,
+ * with HTTP 500 on Robinhood Chain, 10.12). A caller that reads it halves the window instead of failing the run.
+ */
+export const RANGE_REFUSED = /range over \d+ blocks is not supported/i
+export const isRangeRefusal = (e) => Boolean(e) && RANGE_REFUSED.test(String(e.message ?? e))
+
+/**
+ * One eth_getLogs window [from, to] through `ask(from, to)`, halved while the node refuses its width (isRangeRefusal).
+ * Returns { logs, to }: `to` is the end of the window that was read, so the caller moves its cursor only that far. Any
+ * other error is thrown as it came, and so is a refusal of a single block.
+ */
+export async function logsFitting (ask, from, to) {
+  for (;;) {
+    try { return { logs: await ask(from, to), to } } catch (e) {
+      if (!isRangeRefusal(e) || to <= from) throw e
+      to = from + Math.floor((to - from) / 2)
+    }
+  }
+}

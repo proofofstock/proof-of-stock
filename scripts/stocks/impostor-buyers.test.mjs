@@ -585,6 +585,89 @@ console.log('Robinhood: read from block 0, no bisect')
   fs.rmSync(dir, { recursive: true, force: true })
 }
 
+console.log("Robinhood log windows by the node's operator (10.12: the keyed dRPC node refuses over 100,000 blocks, HTTP 500, code 22)")
+{
+  // KEYED_RH is a made-up URL of that operator (never a real key).
+  const KEYED_RH = 'https://lb.drpc.live/robinhood/not-a-real-key'
+  const env = { STP_LOGS_RPC_ROBINHOOD: KEYED_RH }
+  const u = rpcUrls('robinhood', env), PUBLIC = rpcUrls('robinhood', {}).logs[0]
+  const spanOf = logsSpanOf('robinhood', u.wide, env)
+  check("the keyed dRPC node is asked 100,000 blocks a call; the chain's public node keeps its 10,000,000", u.logs.includes(KEYED_RH) && u.logs.includes(PUBLIC) && spanOf(KEYED_RH) === 100_000 && spanOf(PUBLIC) === BUYS_CHAINS.robinhood.logsRange && BUYS_CHAINS.robinhood.logsRange === 10_000_000)
+  check('...and STP_LOGS_RANGE_ROBINHOOD never widens the keyed node past what dRPC serves', logsSpanOf('robinhood', u.wide, { ...env, STP_LOGS_RANGE_ROBINHOOD: '5000000' })(KEYED_RH) === 100_000)
+  // Whole runs from genesis against a stand-in that refuses as dRPC does: the public node takes the wide window, and with
+  // it down the keyed node is asked 100,000 blocks at a time, never wider.
+  const HEAD = 300_000
+  const refusal = JSON.stringify({ jsonrpc: '2.0', id: 1, error: { code: 22, message: 'eth_getLogs range over 100000 blocks is not supported on robinhood, request a narrower fromBlock/toBlock range' } })
+  const runRh = async (publicDown) => {
+    const node = fakeNode({ head: HEAD + CONFIRMATIONS })
+    story(node)
+    const dir = tmpdir()
+    const sent = []
+    const fetchImpl = async (url, init) => {
+      const x = String(url), b = JSON.parse(init.body)
+      if (b.method === 'eth_getLogs') {
+        const w = parseInt(b.params[0].toBlock, 16) - parseInt(b.params[0].fromBlock, 16) + 1
+        sent.push([x, w])
+        if (x === KEYED_RH && w > 100_000) return { ok: false, status: 500, text: async () => refusal, json: async () => JSON.parse(refusal) }
+        if (x === PUBLIC && publicDown) return { ok: false, status: 502, text: async () => 'bad gateway', json: async () => ({}) }
+      }
+      return node.fetch(url, init)
+    }
+    const s = await runBuyers({ chain: 'robinhood', dir, list: [{ address: FAKE, deployer: DEP }], state: readState(dir, 'robinhood'), fetchImpl, env, sleep: noSleep, paceMs: 0 })
+    const st = readState(dir, 'robinhood')
+    fs.rmSync(dir, { recursive: true, force: true })
+    return { s, sent, st }
+  }
+  const a = await runRh(false)
+  check('a run from genesis: the public node reads the whole range in one window, the keyed node is never sent a wide one', !a.s.error && a.sent.some(([x, w]) => x === PUBLIC && w > 100_000) && a.sent.filter(([x]) => x === KEYED_RH).every(([, w]) => w <= 100_000) && a.sent.length <= 3, JSON.stringify({ s: a.s, sent: a.sent.slice(0, 6) }))
+  const b = await runRh(true)
+  const keyed = b.sent.filter(([x]) => x === KEYED_RH)
+  check('...with the public node down, the keyed node reads it 100,000 blocks a call, never refused, the token read to the head', !b.s.error && keyed.length >= 3 && keyed.every(([, w]) => w <= 100_000) && b.st.tokens[FAKE] && b.st.tokens[FAKE].cursor >= HEAD - 1, JSON.stringify({ s: b.s, keyed: keyed.slice(0, 6) }))
+  // The client: a 500 whose body says the range is too wide is "too many", in its own words, every URL redacted; any
+  // other 500 is not.
+  const N = 'https://n.example', M = 'https://m.example'
+  const ask500 = (body) => rpcClient({ fetchImpl: async () => ({ ok: false, status: 500, text: async () => body, json: async () => JSON.parse(body) }), urls: [N], budget: { calls: 10, spent: 0 }, sleep: noSleep, paceMs: 0 })
+  let e1 = null; try { await ask500(refusal)('eth_getLogs', [{}]) } catch (e) { e1 = e }
+  check('a 500 that says "range over N blocks is not supported" is read as too large, so the window is narrowed', Boolean(e1) && e1.tooMany === true && /range over 100000 blocks/.test(e1.message), e1 && e1.message)
+  // dRPC's own words alone, without the "toBlock range" tail an older pattern already reads, are enough.
+  let et = null; try { await ask500(JSON.stringify({ error: { code: 22, message: 'eth_getLogs range over 100000 blocks is not supported on robinhood' } }))('eth_getLogs', [{}]) } catch (e) { et = e }
+  check("...dRPC's words alone ('range over N blocks is not supported') are read as too large", Boolean(et) && et.tooMany === true, et && et.message)
+  let e2 = null; try { await ask500('<html>bad gateway</html>')('eth_getLogs', [{}]) } catch (e) { e2 = e }
+  let e3 = null; try { await ask500(JSON.stringify({ error: { code: -32000, message: 'upstream ' + KEYED_RH + ' failed' } }))('eth_getLogs', [{}]) } catch (e) { e3 = e }
+  check('...a bare 500, or one with other words, is not', Boolean(e2) && e2.tooMany === false && Boolean(e3) && e3.tooMany === false, JSON.stringify([e2 && e2.message, e3 && e3.message]))
+  check("...and a node's words never repeat a URL (a keyed one carries its key)", Boolean(e3) && !/not-a-real-key|https?:/.test(e3.message), e3 && e3.message)
+  let e4 = null; try { await rpcClient({ fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ jsonrpc: '2.0', id: 1, error: { code: -32000, message: 'upstream ' + KEYED_RH + ' failed' } }) }), urls: [N, M], budget: { calls: 10, spent: 0 }, sleep: noSleep, paceMs: 0 })('eth_call', []) } catch (e) { e4 = e }
+  check('...nor in an HTTP 200 error answer', Boolean(e4) && !/not-a-real-key/.test(e4.message), e4 && e4.message)
+}
+
+console.log("the host's own node gets the host's range; a wide window it fails is narrowed at once to what the others take, never halved through it")
+{
+  // Outside review of #457: the starting span and the narrowing by fitSpan had no case that a revert would turn red.
+  const OWN = 'https://own.example/base-logs'
+  const env = { STP_LOGS_RPC_BASE: OWN, STP_LOGS_RANGE_BASE: '50000' }
+  const runOwn = async (ownDown) => {
+    const node = fakeNode({ head: 20_000 + CONFIRMATIONS })
+    story(node)
+    const dir = tmpdir()
+    const sent = []
+    const fetchImpl = async (url, init) => {
+      const x = String(url), b = JSON.parse(init.body)
+      if (b.method === 'eth_getLogs') {
+        sent.push([x, parseInt(b.params[0].toBlock, 16) - parseInt(b.params[0].fromBlock, 16) + 1])
+        if (x === OWN && ownDown) return { ok: false, status: 502, text: async () => 'bad gateway', json: async () => ({}) }
+      }
+      return node.fetch(url, init)
+    }
+    const r = await run({ fetch: fetchImpl }, dir, { env })
+    fs.rmSync(dir, { recursive: true, force: true })
+    return { r, sent, wide: sent.filter(([x, w]) => x === OWN && w > BUYS_CHAINS.base.logsRange) }
+  }
+  const up = await runOwn(false)
+  check("a healthy own node is sent a window past the keyless default (the host's range), and the run is whole", !up.r.s.error && up.wide.length > 0 && up.r.s.buys > 0, JSON.stringify({ s: up.r.s, sent: up.sent.slice(0, 4) }))
+  const down = await runOwn(true)
+  check('...an own node that fails a wide window is asked it once: the window drops to the keyless span, never halved down through it', !down.r.s.error && down.wide.length === 1 && down.sent.filter(([x]) => x !== OWN).every(([, w]) => w <= BUYS_CHAINS.base.logsRange) && down.r.s.buys === up.r.s.buys, JSON.stringify({ s: down.r.s, wide: down.wide }))
+}
+
 console.log('the private ledger: every purchase with its buyer, beside the state only')
 {
   const ledger = (dir) => { try { return fs.readFileSync(path.join(dir, LEDGER_FILE), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) } catch (_) { return [] } }
