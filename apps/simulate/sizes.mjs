@@ -45,7 +45,7 @@ export function probeFit ({ result, back, usd, impact }) {
  * The sizes block. `probe(usd)` quotes one size on the line's venue: { result, back (dollars), impact, aggregatorCalls }.
  * `asked` is the size asked, already quoted: { usd, result, back, impact }.
  * @param {object} o
- * @param {string} o.venue          the buy's venue, aerodrome | kyberswap
+ * @param {string} o.venue          the buy's venue, aerodrome | kyberswap | uniswap
  * @param {string} [o.exitVenue]    the sell-back's venue (the best exit of the size asked); the buy's by default
  * @param {object} o.asked
  * @param {(usd: number) => Promise<object>} o.probe

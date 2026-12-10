@@ -40,10 +40,10 @@ export const WALLET_IN_URL = 'send the wallet in a POST body; a URL is written t
 export const OUTCOMES = Object.freeze(['quoted', 'checked', 'refused'])
 export const REFUSALS = Object.freeze(['impostor', 'not_listed', 'not_minted', 'paused', 'paused_unknown', 'ticker_not_exact', 'ticker_ambiguous', 'transfers_paused', 'issuer_paused'])
 export const QUOTE_RESULTS = Object.freeze(['ok', 'no_route', 'unknown'])
-export const QUOTE_SOURCES = Object.freeze(['aerodrome', 'kyberswap'])
+export const QUOTE_SOURCES = Object.freeze(['aerodrome', 'kyberswap', 'uniswap'])
 export const QUOTE_REASONS = Object.freeze(['aggregator_unavailable', 'aggregator_busy', 'quote_mismatch', 'quote_empty', 'quoter_mismatch', 'venue_unconfirmed', 'rpc_unavailable', 'decimals_unavailable', 'no_buy_quote', 'timed_out', 'venue_not_allowed_by_issuer', 'wallet_not_allowed_by_issuer', 'venue_unchecked', 'venue_unsupported', 'no_fit_quote', 'route_unverified', 'token_unknown_to_aggregator'])
 /** Why a quote that was read is not used as the price (§3.4): see fitOf. */
-export const UNFIT_REASONS = Object.freeze(['pool_thin', 'sell_back_low', 'diverges_from_aggregator', 'diverges_from_aerodrome'])
+export const UNFIT_REASONS = Object.freeze(['pool_thin', 'sell_back_low', 'diverges_from_aggregator', 'diverges_from_aerodrome', 'diverges_from_uniswap'])
 /** What `quote.gas` covers: the Quoter's estimate of the pool's own swap (not the router, not the L1 data fee), or the
  * aggregator's own estimate of its route. */
 export const GAS_BASES = Object.freeze(['pool_swap_only', 'aggregator_estimate'])
@@ -59,7 +59,7 @@ export const IMPACT_REFUSALS = Object.freeze(['no_mid_at_quote', 'no_quote', 'mi
 /** What `premium.price_impact` was measured on: the measured bases of a line's pool_price_impact (IMPACT_BASES). */
 export const PRICE_IMPACT_BASES = Object.freeze(['own_pool_mid', 'single_pool_mid', 'aerodrome_pool_mid'])
 export const SIM_RESULTS = Object.freeze(['would_succeed', 'would_revert', 'unknown'])
-export const SIM_REASONS = Object.freeze(['no_quote', 'build_failed', 'router_not_allowed', 'rpc_unavailable', 'block_unavailable', 'rpc_gas_cap', 'override_unverified', 'override_suspect', 'revert_empty', 'return_undecodable', 'below_min_out', 'estimate_disagrees', 'build_has_fee', 'revert_unattributed', 'no_probe_pool', 'build_unverified', 'build_mismatch', 'aggregator_busy', 'timed_out', 'debit_unverified', 'transfer_mismatch', 'deadline_passed', 'wallet_not_allowed_by_issuer'])
+export const SIM_REASONS = Object.freeze(['no_quote', 'build_failed', 'router_not_allowed', 'rpc_unavailable', 'block_unavailable', 'rpc_gas_cap', 'override_unverified', 'override_suspect', 'revert_empty', 'return_undecodable', 'below_min_out', 'estimate_disagrees', 'build_has_fee', 'revert_unattributed', 'no_probe_pool', 'build_unverified', 'build_mismatch', 'aggregator_busy', 'timed_out', 'debit_unverified', 'transfer_mismatch', 'deadline_passed', 'wallet_not_allowed_by_issuer', 'build_unsupported'])
 export const REVERT_KINDS = Object.freeze(['token_rule', 'stable_blocklist', 'min_out', 'issuer_policy'])
 export const PROBES = Object.freeze(['stable', 'token'])
 export const OVERRIDES = Object.freeze(['stable_balance', 'stable_allowance', 'native_balance'])
@@ -332,8 +332,32 @@ export const FIT_RULE = Object.freeze({ max_pool_impact: MAX_POOL_IMPACT, min_se
  * (aerodrome_pool_mid); or nothing, when the line is judged by its sell-back and the divergence only.
  */
 export const IMPACT_BASES = Object.freeze(['own_pool_mid', 'single_pool_mid', 'aerodrome_pool_mid', 'not_measured'])
-const FIT_SOURCES = Object.freeze(['aerodrome', 'kyberswap'])
-const DIVERGES = Object.freeze({ aerodrome: 'diverges_from_aggregator', kyberswap: 'diverges_from_aerodrome' })
+/** The order a fit line is taken in when more than one is fit: Aerodrome (the buy button opens it), the aggregator, Uniswap. */
+const FIT_SOURCES = Object.freeze(['aerodrome', 'kyberswap', 'uniswap'])
+/** What a line below the largest fit line by more than the divergence is called: by the line it diverges from. */
+const DIVERGES_FROM = Object.freeze({ kyberswap: 'diverges_from_aggregator', aerodrome: 'diverges_from_aerodrome', uniswap: 'diverges_from_uniswap' })
+
+/**
+ * The divergence and the choice, over the lines read (`lines`: each source's fitOf; `quotes`: its quote): every fit line
+ * more than MAX_DIVERGENCE_BPS below the largest fit one is unfit, named by that one. Then a fit line whose exit was
+ * measured goes before one whose exit was not (never the buy alone over a round trip read), in `order`.
+ */
+function rankLines (lines, quotes, order) {
+  const fit = order.filter((src) => lines[src] && lines[src].fit === true)
+  if (fit.length > 1) {
+    const big = fit.reduce((a, b) => (BigInt(quotes[b].amountOut) > BigInt(quotes[a].amountOut) ? b : a))
+    const top = BigInt(quotes[big].amountOut)
+    for (const src of fit) {
+      if (src === big) continue
+      if (BigInt(quotes[src].amountOut) * 10_000n < top * (10_000n - MAX_DIVERGENCE_BPS)) lines[src] = { ...lines[src], fit: false, unfit: [...lines[src].unfit, DIVERGES_FROM[big]] }
+    }
+  }
+  const primary = order.find((src) => lines[src] && lines[src].fit === true && lines[src].exit_measured === true) || order.find((src) => lines[src] && lines[src].fit === true) || null
+  const anyRead = order.some((src) => lines[src] && lines[src].fit !== null)
+  return { primary, reason: !primary && anyRead ? 'no_fit_quote' : null, lines }
+}
+/** A Uniswap line's own guards: the impact against its own pool's mid (read at the quote's block), and its sell-back. */
+const uniswapLine = (q, sellBack, amountIn) => fitOf({ quote: q, sellBack, amountIn, ratio: q && q.result === 'ok' ? midRatio({ amountIn, amountOut: q.amountOut, mid: q.mid }) : null, basis: 'own_pool_mid' })
 const Q192 = 1n << 192n
 const SQRT_MIN = 4295128739n, SQRT_MAX = 1461446703485210103287273052203988822378723970342n
 
@@ -429,7 +453,7 @@ export function midNearReference ({ amountIn, mid, reference }) {
  * says KyberSwap gives more for the same input, so its price sits under Aerodrome's.
  * @returns {{ primary: 'aerodrome'|'kyberswap'|null, reason: null|'no_fit_quote', lines: object }}
  */
-export function selectPrimary ({ aerodrome = null, kyberswap = null, sells = {}, amountIn, reference = null }) {
+export function selectPrimary ({ aerodrome = null, kyberswap = null, uniswap = null, sells = {}, amountIn, reference = null }) {
   const aeroOk = aerodrome && aerodrome.result === 'ok'
   const aeroRatio = aeroOk ? midRatio({ amountIn, amountOut: aerodrome.amountOut, mid: aerodrome.mid }) : null
   const kyberOk = kyberswap && kyberswap.result === 'ok'
@@ -443,16 +467,9 @@ export function selectPrimary ({ aerodrome = null, kyberswap = null, sells = {},
     aerodrome: aeroLine,
     kyberswap: fitOf({ quote: kyberswap, sellBack: sells.kyberswap, amountIn, ratio: kyberRatio, basis: onePool ? 'single_pool_mid' : 'aerodrome_pool_mid' }),
   }
-  if (lines.aerodrome.fit && lines.kyberswap.fit) {
-    const a = BigInt(aerodrome.amountOut), k = BigInt(kyberswap.amountOut)
-    const [small, big] = a < k ? ['aerodrome', k] : ['kyberswap', a]
-    const s = small === 'aerodrome' ? a : k
-    if (s * 10_000n < big * (10_000n - MAX_DIVERGENCE_BPS)) lines[small] = { ...lines[small], fit: false, unfit: [...lines[small].unfit, DIVERGES[small]] }
-  }
-  // A fit line whose exit was measured goes before one whose exit was not: never the buy alone over a round trip read.
-  const primary = FIT_SOURCES.find((src) => lines[src].fit === true && lines[src].exit_measured === true) || FIT_SOURCES.find((src) => lines[src].fit === true) || null
-  const anyRead = FIT_SOURCES.some((src) => lines[src].fit !== null)
-  return { primary, reason: !primary && anyRead ? 'no_fit_quote' : null, lines }
+  // Uniswap's line (since 10.12), when it was asked: judged on its own pool's mid, like Aerodrome's.
+  if (uniswap) lines.uniswap = uniswapLine(uniswap, sells.uniswap, amountIn)
+  return rankLines(lines, { aerodrome, kyberswap, uniswap }, FIT_SOURCES)
 }
 
 /**
@@ -463,12 +480,16 @@ export function selectPrimary ({ aerodrome = null, kyberswap = null, sells = {},
  * guards it. Without one the line is judged on its sell-back alone.
  * Unfit is `no_fit_quote`: the answer is never `quoted` from a line whose tokens sell back for under the share.
  */
-export function selectOnly ({ source, quote, sellBack = null, amountIn, mid = null }) {
+export function selectOnly ({ source, quote, sellBack = null, amountIn, mid = null, uniswap = null }) {
   const only = quote && quote.result === 'ok' ? (typeof quote.singlePool === 'string' ? quote.singlePool : Array.isArray(quote.routePools) && quote.routePools.length === 1 ? quote.routePools[0] : null) : null
   const onePool = Boolean(mid) && typeof only === 'string' && only === String(mid.pool || '').toLowerCase()
   const ratio = onePool ? midRatio({ amountIn, amountOut: quote.amountOut, mid }) : null
   const line = fitOf({ quote, sellBack, amountIn, ratio, basis: 'single_pool_mid' })
-  return { primary: line.fit === true ? source : null, reason: line.fit === false ? 'no_fit_quote' : null, lines: { [source]: line } }
+  if (!uniswap) return { primary: line.fit === true ? source : null, reason: line.fit === false ? 'no_fit_quote' : null, lines: { [source]: line } }
+  // Robinhood Chain with Uniswap's line beside the aggregator's (since 10.12, `uniswap`: { quote, sellBack }): each on
+  // its own guards, then the divergence and the order of rankLines, as on Base.
+  const lines = { [source]: line, uniswap: uniswapLine(uniswap.quote, uniswap.sellBack, amountIn) }
+  return rankLines(lines, { [source]: quote, uniswap: uniswap.quote }, [source, 'uniswap'])
 }
 
 /**
@@ -480,15 +501,16 @@ export function selectOnly ({ source, quote, sellBack = null, amountIn, mid = nu
  * answer (`exits`), so a reader sees both when they disagree.
  * @returns {object|null}  the chosen sell-back, with `exits: [...]` of every venue asked
  */
-export function bestExit (own, other = null) {
+export function bestExit (own, ...others) {
   const okOf = (x) => x && x.result === 'ok' && isUnits(x.amountOut) && BigInt(x.amountOut) > 0n
-  const read = [own, other].filter(Boolean)
+  // Only exits: anything else handed in (an amount, a null for a venue not asked) is no exit.
+  const read = [own, ...others].filter((x) => x && typeof x === 'object')
   if (!read.length) return null
   const ok = read.filter(okOf)
   // ⚠ AN EXIT READ IS NEVER REPLACED BY ONE NOT READ (outside review of #460, 10.12): a thin exit beside a sibling that
   //   timed out or was busy stays the sell-back, so the line stays unfit (sell_back_low) and the lead says the other
   //   venue was not read. Taking the unread one would make a honeypot's thin exit fit whenever the aggregator is slow.
-  const best = ok.length ? ok.reduce((a, b) => (BigInt(b.amountOut) > BigInt(a.amountOut) ? b : a)) : (own || other)
+  const best = ok.length ? ok.reduce((a, b) => (BigInt(b.amountOut) > BigInt(a.amountOut) ? b : a)) : (own || read[0])
   return { ...best, exits: read }
 }
 /**
@@ -563,7 +585,7 @@ function sellBackBlock (s, { stableDecimals, usd, now, buyOk, tokensOf = null })
   return { ...main, tokens_of: tokensOf, ...(exits ? { exits } : {}) }
 }
 
-const VENUE_WORDS = Object.freeze({ aerodrome: 'Aerodrome', kyberswap: 'KyberSwap' })
+const VENUE_WORDS = Object.freeze({ aerodrome: 'Aerodrome', kyberswap: 'KyberSwap', uniswap: 'Uniswap' })
 /**
  * The sell-back in the lead: its venue named, and the buy's when they differ; the other venue's own exit too when the two
  * returns are more than EXITS_APART of the input apart, so a thin side of one pool is seen beside the exit taken.
@@ -646,9 +668,9 @@ export function leadOf (a) {
   const pe = Array.isArray(ctx.liquidity?.pool_events_24h) ? ctx.liquidity.pool_events_24h.slice().reverse() : []
   if (pe.length) parts.push(`In the last 24 hours ${pe.slice(0, 2).map((e) => `${e.token_deepest ? 'its deepest pool' : 'a pool'} ${e.event === 'gone' ? 'vanished' : e.event === 'drained' ? 'drained' : 'lost half its depth'} (${e.before_usd == null ? '?' : usd0(e.before_usd)}${e.after_usd == null ? '' : ' to ' + usd0(e.after_usd)}, at ${String(e.at).slice(11, 16)} UTC ${String(e.at).slice(0, 10)})`).join(', and ')}${pe.length > 2 ? `, and ${pe.length - 2} more` : ''}: depth can leave as fast again.`)
   const q = a.quote
-  const venue = q.source === 'aerodrome' ? 'Aerodrome, one pool' : 'KyberSwap'
+  const venue = q.source === 'aerodrome' ? 'Aerodrome, one pool' : q.source === 'uniswap' ? 'Uniswap, one pool' : 'KyberSwap'
   if (a.outcome === 'checked' && q.reason === 'venue_not_allowed_by_issuer') {
-    parts.push(`The issuer's B20 rules on chain refuse the ${q.source === 'aerodrome' ? 'Aerodrome router or pool' : 'router'} this quote would use, so there is no ${q.source === 'aerodrome' ? 'Aerodrome' : 'KyberSwap'} price for ${usdWords(a.amount_in.usd)}.`)
+    parts.push(`The issuer's B20 rules on chain refuse the ${q.source === 'aerodrome' ? 'Aerodrome router or pool' : q.source === 'uniswap' ? 'Uniswap router or pool' : 'router'} this quote would use, so there is no ${VENUE_WORDS[q.source] || 'KyberSwap'} price for ${usdWords(a.amount_in.usd)}.`)
   } else if (a.outcome === 'checked' && q.reason === 'no_fit_quote') {
     parts.push(`No quote read for ${usdWords(a.amount_in.usd)} of ${C.stable} is fit to answer with (the lines that follow say why), so there is no price for this size.`)
   } else if (a.outcome === 'checked' && q.reason === 'route_unverified') {
@@ -657,8 +679,8 @@ export function leadOf (a) {
     parts.push(`The aggregator's route for ${usdWords(a.amount_in.usd)} of ${C.stable} splits through other tokens and joins again, a route we do not check, so there is no price for this size. A smaller amount is more likely to get a route we check.`)
   } else if (a.outcome === 'checked') {
     parts.push(q.result === 'no_route'
-      ? `No route was found for ${usdWords(a.amount_in.usd)} of ${C.stable} on ${q.source === 'aerodrome' ? 'Aerodrome\'s pools' : 'the aggregator'}, so there is no price for this size.`
-      : `No quote could be read from ${q.source === 'aerodrome' ? 'Aerodrome\'s quoter' : 'the aggregator'} right now (${q.reason}), so there is no price for ${usdWords(a.amount_in.usd)}.`)
+      ? `No route was found for ${usdWords(a.amount_in.usd)} of ${C.stable} on ${q.source === 'aerodrome' ? 'Aerodrome\'s pools' : q.source === 'uniswap' ? 'Uniswap\'s pools' : 'the aggregator'}, so there is no price for this size.`
+      : `No quote could be read from ${q.source === 'aerodrome' ? 'Aerodrome\'s quoter' : q.source === 'uniswap' ? 'Uniswap\'s quoter' : 'the aggregator'} right now (${q.reason}), so there is no price for ${usdWords(a.amount_in.usd)}.`)
   } else {
     const p = a.premium, pc = a.premium_check
     let s = `${usdWords(a.amount_in.usd)} of ${C.stable} would get ${tokWords(q.tokens_out)} ${v.symbol} at an effective ${usdWords(q.effective_price_usd)} each, quoted ${secsAgo(q.age_s)}${q.block ? ` at block ${q.block.number}` : ''} (${venue})`
@@ -700,6 +722,10 @@ export function leadOf (a) {
   const k = a.venues?.kyberswap
   if (k && k.reason === 'venue_not_allowed_by_issuer') parts.push('The issuer\'s B20 rules on chain refuse KyberSwap\'s router, so its line was not asked.')
   else if (k) parts.push(k.result === 'ok' ? `KyberSwap, across venues, quotes ${tokWords(k.tokens_out)} ${v.symbol} for the same amount${k.same_route ? ', through the same pool' : ''}${notUsed(k)}.` : `KyberSwap's line could not be read (${k.result === 'no_route' ? 'no route' : k.reason}).`)
+  // Uniswap's line (since 10.12): its best single pool, v3 or hookless v4.
+  const un = a.venues?.uniswap
+  if (un && un.reason === 'venue_not_allowed_by_issuer') parts.push('The issuer\'s B20 rules on chain refuse the Uniswap router or pool, so its line is not used.')
+  else if (un) parts.push(un.result === 'ok' ? `Uniswap's best single pool would give ${tokWords(un.tokens_out)} ${v.symbol} for the same amount${notUsed(un)}.` : un.result === 'no_route' ? 'Uniswap\'s pools have no route for this size.' : `Uniswap's line could not be read (${un.reason}).`)
   const sim = a.simulation
   if (sim) {
     const w = short(sim.wallet)

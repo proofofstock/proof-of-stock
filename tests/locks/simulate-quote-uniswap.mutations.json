@@ -1,0 +1,53 @@
+{
+  "_finding": "Uniswap's quote is a third source for simulate_buy (owner, 10.12): read from QuoterV2 and the V4Quoter by eth_call at one block pinned by hash with requireCanonical, the block said by number and hash; a Quoter used only while it names the pinned factory and PoolManager in the same batch; a reverted or partial-fill pool skipped, never read as a quote.",
+  "target": "apps/simulate/quote-uniswap.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-simulate-uniswap.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the pin loses requireCanonical",
+      "find": "tag = { blockHash: String(head.hash).toLowerCase(), requireCanonical: true }",
+      "replace": "tag = { blockHash: String(head.hash).toLowerCase() }",
+      "expect": "FAIL every read of the quote is pinned to one block hash with requireCanonical"
+    },
+    {
+      "name": "the batch is read at the head, not the pinned block",
+      "find": "rpc(fetchImpl, rpcUrl, 'eth_call', [{ to: MULTICALL3, data: encodeAggregate3(calls) }, tag])",
+      "replace": "rpc(fetchImpl, rpcUrl, 'eth_call', [{ to: MULTICALL3, data: encodeAggregate3(calls) }, 'latest'])",
+      "expect": "FAIL every read of the quote is pinned to one block hash with requireCanonical",
+      "occurrences": 2
+    },
+    {
+      "name": "a reused block loses requireCanonical",
+      "find": "      tag = { blockHash: low(given.hash), requireCanonical: true }",
+      "replace": "      tag = { blockHash: low(given.hash) }",
+      "expect": "FAIL a block the answer already pinned is read again"
+    },
+    {
+      "name": "the block number is not carried",
+      "find": "block_number: Number.isSafeInteger(blockNumber) ? blockNumber : null,",
+      "replace": "block_number: null,",
+      "expect": "FAIL the answer names the block by number and hash"
+    },
+    {
+      "name": "the pairing check is removed",
+      "find": "  if (addrOf(res[0]) !== deployment.v3Factory || addrOf(res[2]) !== deployment.poolManager) return out({ result: 'unknown', reason: 'quoter_mismatch' })\n",
+      "replace": "",
+      "expect": "FAIL a QuoterV2 that names another factory"
+    },
+    {
+      "name": "a reverted v3 quote is read",
+      "find": "    if (!q.success) { reverted++; return }\n    if (!HEX_WORDS(q.data, 4))",
+      "replace": "    if (!HEX_WORDS(q.data, 4))",
+      "expect": "FAIL every pool reverts: no_route, never a zero"
+    },
+    {
+      "name": "a partial fill is taken as a quote",
+      "find": "    if (hitLimit(tIn, tOut, sqrtAfter)) { partial++; return }\n",
+      "replace": "",
+      "expect": "FAIL a v3 quote that ends at the price limit is skipped"
+    }
+  ]
+}

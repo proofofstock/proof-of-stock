@@ -26,20 +26,20 @@
     },
     {
       "name": "the divergence guard is removed",
-      "find": "    if (s * 10_000n < big * (10_000n - MAX_DIVERGENCE_BPS)) lines[small]",
-      "replace": "    if (false) lines[small]",
+      "find": "      if (BigInt(quotes[src].amountOut) * 10_000n < top * (10_000n - MAX_DIVERGENCE_BPS)) lines[src]",
+      "replace": "      if (false) lines[src]",
       "expect": "FAIL two fit lines more than 2% apart"
     },
     {
       "name": "divergence is measured against an unfit line too",
-      "find": "  if (lines.aerodrome.fit && lines.kyberswap.fit) {",
-      "replace": "  if (lines.aerodrome.fit !== null && lines.kyberswap.fit !== null) {",
+      "find": "  const fit = order.filter((src) => lines[src] && lines[src].fit === true)\n",
+      "replace": "  const fit = order.filter((src) => lines[src] && lines[src].fit !== null)\n",
       "expect": "FAIL divergence is measured between fit lines only"
     },
     {
       "name": "KyberSwap is preferred over a fit Aerodrome",
-      "find": "  const primary = FIT_SOURCES.find((src) => lines[src].fit === true && lines[src].exit_measured === true) || FIT_SOURCES.find((src) => lines[src].fit === true) || null",
-      "replace": "  const primary = ['kyberswap', 'aerodrome'].find((src) => lines[src].fit === true && lines[src].exit_measured === true) || ['kyberswap', 'aerodrome'].find((src) => lines[src].fit === true) || null",
+      "find": "const FIT_SOURCES = Object.freeze(['aerodrome', 'kyberswap', 'uniswap'])",
+      "replace": "const FIT_SOURCES = Object.freeze(['kyberswap', 'aerodrome', 'uniswap'])",
       "expect": "FAIL two fit lines that agree within 2% keep Aerodrome as the primary"
     },
     {

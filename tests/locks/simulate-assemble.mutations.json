@@ -62,7 +62,7 @@
     },
     {
       "name": "a pool label is put into the lead",
-      "find": "const venue = q.source === 'aerodrome' ? 'Aerodrome, one pool' : 'KyberSwap'",
+      "find": "const venue = q.source === 'aerodrome' ? 'Aerodrome, one pool' : q.source === 'uniswap' ? 'Uniswap, one pool' : 'KyberSwap'",
       "replace": "const venue = q.route && q.route.pools ? q.route.pools.join(', ') : 'KyberSwap'",
       "expect": "FAIL text we do not control stays out of our sentence"
     },

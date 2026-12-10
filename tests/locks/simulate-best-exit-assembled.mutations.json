@@ -16,7 +16,7 @@
       "name": "exits are dropped from the answer",
       "find": "  return { ...main, tokens_of: tokensOf, ...(exits ? { exits } : {}) }",
       "replace": "  return { ...main, tokens_of: tokensOf }",
-      "expect": "FAIL ...both exits are kept"
+      "expect": "FAIL ...every exit asked is kept"
     },
     {
       "name": "assemble names no buy venue for the sell-back",
@@ -26,8 +26,8 @@
     },
     {
       "name": "the honeypot: a sibling not read is taken over a thin exit read",
-      "find": "  const best = ok.length ? ok.reduce((a, b) => (BigInt(b.amountOut) > BigInt(a.amountOut) ? b : a)) : (own || other)\n",
-      "replace": "  const best = read.find((x) => x.result === 'unknown') || (ok.length ? ok.reduce((a, b) => (BigInt(b.amountOut) > BigInt(a.amountOut) ? b : a)) : (own || other))\n",
+      "find": "  const best = ok.length ? ok.reduce((a, b) => (BigInt(b.amountOut) > BigInt(a.amountOut) ? b : a)) : (own || read[0])\n",
+      "replace": "  const best = read.find((x) => x.result === 'unknown') || (ok.length ? ok.reduce((a, b) => (BigInt(b.amountOut) > BigInt(a.amountOut) ? b : a)) : (own || read[0]))\n",
       "expect": "FAIL honeypot: Aerodrome's exit thin, KyberSwap's not read"
     },
     {

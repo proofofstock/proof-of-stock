@@ -15,13 +15,13 @@
     },
     {
       "name": "KyberSwap becomes the primary without its sell-back",
-      "find": "      if (selection.primary === 'kyberswap' || (selection.primary === 'aerodrome'",
-      "replace": "      if (false && (selection.primary === 'aerodrome'",
+      "find": "      if (selection.primary === 'kyberswap' || (selection.primary && selection.lines",
+      "replace": "      if (false && (selection.primary && selection.lines",
       "expect": "FAIL a quoted answer's sell-back is read from its own primary"
     },
     {
       "name": "a busy Robinhood Chain buy quote is answered as a 200",
-      "find": "      if (quote.result === 'unknown' && quote.reason === 'aggregator_busy') return { status: 503, busy: true,",
+      "find": "      if (kyber.result === 'unknown' && kyber.reason === 'aggregator_busy' && !(uni && uni.result === 'ok')) return { status: 503, busy: true,",
       "replace": "      if (false) return { status: 503, busy: true,",
       "expect": "FAIL Robinhood Chain: a buy quote refused for the cap is a 503 busy"
     }

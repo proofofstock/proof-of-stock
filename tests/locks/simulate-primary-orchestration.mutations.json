@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "Aerodrome is the primary whatever its fitness",
-      "find": "      if (selection.primary === 'aerodrome') { quote = aero; second = [kyber] }",
-      "replace": "      if (true) { quote = aero; second = [kyber] }",
+      "find": "      if (selection.primary) { quote = byLine[selection.primary]; second = linesOf(byLine, selection.primary) }\n      else if (selection.reason === 'no_fit_quote') {",
+      "replace": "      if (true) { quote = aero; second = linesOf(byLine, 'aerodrome') }\n      else if (selection.reason === 'no_fit_quote') {",
       "expect": "FAIL a drained pool: Aerodrome's line unfit"
     },
     {
@@ -50,14 +50,14 @@
     },
     {
       "name": "Aerodrome's line never asks the other venue for its exit",
-      "find": "        const b2 = askOther === 'if_it_matters' && otherExitMatters(",
-      "replace": "        const b2 = false && otherExitMatters(",
+      "find": "      const bs = askOther === 'if_it_matters' && otherExitMatters(",
+      "replace": "      const bs = false && otherExitMatters(",
       "expect": "FAIL the Aerodrome exit thin, the KyberSwap exit fine"
     },
     {
       "name": "Aerodrome's line always asks the aggregator for its exit (one call too many for the build)",
-      "find": "inTime(sellOf(own, line), lateQuote(own)), askOther !== true ? null :",
-      "replace": "inTime(sellOf(own, line), lateQuote(own)), false ? null :",
+      "find": "      if (askOther === true) {\n        const [a, ...bs]",
+      "replace": "      if (true) {\n        const [a, ...bs]",
       "expect": "FAIL ...and KyberSwap's sell-back is not asked when its line cannot be the primary (one aggregator call)"
     },
     {
@@ -68,13 +68,14 @@
     },
     {
       "name": "the best exit is not taken: the own venue's exit stands",
-      "find": "        return bestExit(a, b2)\n",
-      "replace": "        return a\n",
-      "expect": "FAIL the Aerodrome exit thin, the KyberSwap exit fine"
+      "find": "      return bestExit(a, ...bs)\n",
+      "replace": "      return a\n",
+      "expect": "FAIL the Aerodrome exit thin, the KyberSwap exit fine",
+      "occurrences": 2
     },
     {
       "name": "KyberSwap's line is not asked when Aerodrome is the primary on its quote alone",
-      "find": " || (selection.primary === 'aerodrome' && selection.lines.aerodrome.exit_measured === false && selection.lines.kyberswap.fit === true)) {\n",
+      "find": " || (selection.primary && selection.lines[selection.primary].exit_measured === false && selection.lines.kyberswap.fit === true)) {\n",
       "replace": ") {\n",
       "expect": "FAIL Aerodrome's exit not measured, KyberSwap's line fit with its exit measured"
     }

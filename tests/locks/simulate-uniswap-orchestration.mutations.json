@@ -1,0 +1,29 @@
+{
+  "_finding": "simulate_buy reads Uniswap beside the other sources (10.12): when the aggregator is busy on Robinhood Chain and Uniswap answered, the answer is Uniswap's, not a 503; a Uniswap primary is dry-run at its own quote's block; a v4 pool's swap is not built, so its dry run is never a pass.",
+  "target": "apps/stocks-simulate.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-simulate-uniswap.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a busy aggregator is the 503 even with Uniswap read",
+      "find": " && !(uni && uni.result === 'ok')) return { status: 503",
+      "replace": ") return { status: 503",
+      "expect": "FAIL the aggregator busy for this client, Uniswap read"
+    },
+    {
+      "name": "a Uniswap primary is not run at its quote's block",
+      "find": "if (selection.primary === 'uniswap') quotePin = pinOf(uni)",
+      "replace": "quotePin = quotePin",
+      "occurrences": 2,
+      "expect": "FAIL ...at the quote's own block"
+    },
+    {
+      "name": "a v4 pool is built as a v3 swap",
+      "find": "build = q.version !== 'v3' ? { ok: false, reason: 'build_unsupported' }\n            : q.routerPaired",
+      "replace": "build = q.routerPaired",
+      "expect": "FAIL a hookless v4 pool is the price"
+    }
+  ]
+}

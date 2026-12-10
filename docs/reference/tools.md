@@ -1019,7 +1019,8 @@ the same answer as [`GET` / `POST /api/simulate`](./http-api.md#route-simulate).
 function [`verify_stock_tokens`](#tool-verify_stock_tokens) calls: a look-alike or a token not on the issuer's list is
 refused, with `use_instead` naming the listed contract, and **no quote is made for it at all**, so the tool cannot be
 used to find liquidity for a look-alike. For a listed token: a live quote (on Base, Aerodrome's own pools read from its
-contracts, and KyberSwap across venues, the fit one of the two as the price; on Robinhood Chain, KyberSwap), the effective price and
+contracts, and KyberSwap across venues, the fit one of the two as the price; on Robinhood Chain, KyberSwap; on both,
+Uniswap's own Quoters as a third, independent line, the price when the lines before it are down or unfit), the effective price and
 premium over the issuer's reference against a limit, the minimum received, gas, the sell-back, and the market session
 and the reference's age. With a public wallet address, also a dry run of that swap for that wallet by `eth_call` at one
 block. Nothing is signed or sent, and no transaction is returned.
@@ -1081,11 +1082,11 @@ and the fields are described under [`/api/simulate`](./http-api.md#route-simulat
 | `outcome` | `refused` (the verdict stopped it; `verdict.reason` says why), `quoted` (the buy quote exists) or `checked` (the verdict passed and no quote could be made). No outcome means "go" |
 | `verdict` | the body `verify_stock_tokens` gives for the address, with `use_instead` and `list_proof` from the same registry read as the reference |
 | `amount_in` | `usd`, `asset` (USDC or USDG), `address`, `base_units`, `stable_assumed_usd: 1` |
-| `quote` | `result` (`ok`, `no_route` or `unknown` with a `reason`), `source` (`aerodrome` or `kyberswap`), `quoted_at`, `age_s`, `valid_for_s`, `cached`, `block`, `tokens_out`, `effective_price_usd`, `min_received`, `slippage_bps`, `gas`, `route`; on Base also `fit`, `unfit`, `pool_price_impact`, `sell_back_share` and `fit_rule` (the three thresholds). `block` is `{ number, hash }`, the block the quote was read at: on Aerodrome the one block all its reads were pinned to; `null` from KyberSwap, whose API names no block |
+| `quote` | `result` (`ok`, `no_route` or `unknown` with a `reason`), `source` (`aerodrome`, `kyberswap` or `uniswap`), `quoted_at`, `age_s`, `valid_for_s`, `cached`, `block`, `tokens_out`, `effective_price_usd`, `min_received`, `slippage_bps`, `gas`, `route`; on Base also `fit`, `unfit`, `pool_price_impact`, `sell_back_share` and `fit_rule` (the three thresholds). `block` is `{ number, hash }`, the block the quote was read at: on Aerodrome and Uniswap the one block all its reads were pinned to; `null` from KyberSwap, whose API names no block |
 | `premium` | `reference_usd`, `effective_premium` (or `null` with `premium_refused`), `mid_premium` (the passport's, at the pool's mid), `price_impact` (against a pool mid read with the quote, its basis in `price_impact_basis`; never the recorder's mid; or `null` with `price_impact_refused`: `no_mid_at_quote`, `no_quote`) |
 | `premium_check` | `within` is `abs(effective_premium) <= limit`, both ways; `null` with `within_refused` for a held reference, a reference of unknown age, or no premium |
 | `sell_back` | the best exit for the tokens just quoted: `usd_back`, `round_trip_cost`, `source` (the exit's venue), `tokens_of` (the buy's venue) and `exits` (every venue asked, each with its own return); the lead names both legs' venues, and both exits when they are more than 2% of the input apart |
-| `venues` | on Base: `aerodrome.link` (its swap page with the checked contract filled in) and the line that is not the price (`kyberswap` beside Aerodrome, or `aerodrome` beside KyberSwap; both when none is fit), with `more_than_primary`, `same_route`, `fit` and `unfit` as facts |
+| `venues` | on Base: `aerodrome.link` (its swap page with the checked contract filled in) and the line that is not the price (`kyberswap` beside Aerodrome, or `aerodrome` beside KyberSwap; both when none is fit); on both chains `uniswap`, Uniswap's best single pool (v3 or hookless v4), when it is not the price; with `more_than_primary`, `same_route`, `fit` and `unfit` as facts |
 | `simulation` | with a wallet only: `would_succeed`, `would_revert` (with `revert.kind`) or `unknown` (with `reason`), `head_block`, `wallet_state`, `simulated_with` |
 | `simulation.sell_leg` | with a wallet, since 09.12: the tokens the buy left in the wallet (a balance change, not the quote) sold right after it in the same simulated block, through the exit the sell-back stands on, unsigned: `would_succeed` (`usd_back`, `round_trip_cost`), `would_revert` with `sell_reverted: true` (bought, not sold back) or `unknown` with `reason` (`simulate_unsupported`, `buy_not_simulated`, ...): unknown is never a pass. `taxes` gives the buy, sell and transfer tax apart, in basis points, from plain transfers |
 | `simulation.block_basis` | `quote_block` on Base: the dry run runs at the Aerodrome quote's own block, so every leg sees one state; `head` otherwise. `quote_age_s`, `block_overrides` (the next block's time and the read block's base fee) |
@@ -1100,7 +1101,7 @@ and the fields are described under [`/api/simulate`](./http-api.md#route-simulat
 |---|---|
 | `isError` | the registry cannot be read: the same sentence as `verify_stock_tokens`; no quote without a verdict |
 | `isError` | a record held by the list locks: the address and its `reason`, as `verify_stock_tokens` names it |
-| `isError` | `the quote source is busy; try again in a few seconds`: the server's shared cap on outgoing aggregator calls (Robinhood Chain; on Base only the second line is lost). Only 3 units of the call are kept |
+| `isError` | `the quote source is busy; try again in a few seconds`: the server's shared cap on outgoing aggregator calls (Robinhood Chain, when Uniswap's line has no quote either; otherwise only the aggregator's line is lost). Only 3 units of the call are kept |
 | `-32602` | a missing or malformed argument, a key-shaped value (refused before anything else, never echoed), or any other argument |
 
 A held record is reached by any name the search takes as exact (its symbol, bare ticker or ISIN) and gets its error

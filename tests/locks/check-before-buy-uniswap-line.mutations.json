@@ -1,0 +1,16 @@
+{
+  "_finding": "check_before_buy holds a no_route or a no_fit_quote as a fact only when every line the answer asked was read (10.12): Uniswap's line, on Base and on Robinhood Chain, counts; a line not read never turns into a deny.",
+  "target": "evm/core/stocks/check-before-buy.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-simulate-uniswap.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "Uniswap's line is not counted as asked",
+      "find": "  return [...new Set([...always, ...LINE_SOURCES.filter((src) => v[src] && v[src].result !== undefined)])]",
+      "replace": "  return always",
+      "expect": "FAIL KyberSwap no_route beside Uniswap unread"
+    }
+  ]
+}

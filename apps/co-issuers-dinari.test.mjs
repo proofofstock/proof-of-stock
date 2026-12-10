@@ -467,22 +467,28 @@ await app.stop()
 // has failed since): the address branch, the JSON API and MCP say they cannot tell, exactly as for a list gone stale,
 // and the ticker page is a 503 no-store with a Retry-After. Nothing calls a real dShare "not listed" or an impostor.
 console.log('a co-issuer list never read: every way in says it cannot tell')
-{
-  const app2 = createStocksWeb({ listLocks: false, roots, fetchImpl, now: () => clock, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'at2'),
-    coIssuers: { dir: null, readers: { dinari: () => new Promise(() => {}) } } }) // a first read that has not come back
+// Both ways a list goes unread are run (outside review of #457): a first read that has not come back, and a reader that
+// has failed since the start. Neither may make a real dShare "not listed" or an impostor anywhere.
+for (const [why, reader] of [['a first read that has not come back', () => new Promise(() => {})], ['a reader that has failed since the start', async () => { throw new Error('dinari down') }]]) {
+  const app2 = createStocksWeb({ listLocks: false, roots, fetchImpl, now: () => clock, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'at2-' + why.length),
+    coIssuers: { dir: null, readers: { dinari: reader } } })
   const { port: p2 } = await app2.start(0, '127.0.0.1')
+  await new Promise((r) => setTimeout(r, 20)) // a failing first read has settled
   const get2 = async (p) => { const r = await fetch(`http://127.0.0.1:${p2}/stocks${p}`); return { status: r.status, headers: r.headers, body: r.headers.get('content-type')?.includes('json') ? await r.json() : await r.text() } }
   const mcp2 = async (name, args) => (await (await fetch(`http://127.0.0.1:${p2}/stocks/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) })).json())
   const v = await get2(`/verify?chain=base&address=${NVDA_D}`)
-  check('never read: /verify by address is not listed against Coinbase alone, Dinari named unavailable, no impostor', v.status === 200 && v.body.listed === false && v.body.impostor === null && (v.body.co_registries_unavailable || []).join() === 'dinari:base', JSON.stringify(v.body).slice(0, 300))
+  check(`never read (${why}): /verify by address is not listed against Coinbase alone, Dinari named unavailable, no impostor`, v.status === 200 && v.body.listed === false && v.body.impostor === null && (v.body.co_registries_unavailable || []).join() === 'dinari:base', JSON.stringify(v.body).slice(0, 300))
+  const vb = await get2(`/verify?chain=base&addresses=${NVDA_D},${SPY_D}`)
+  check(`...the /verify batch: neither called an impostor, each names Dinari unavailable (${why})`, vb.status === 200 && vb.body.impostors === 0 && vb.body.results.every((r) => r.impostor === null && (r.co_registries_unavailable || []).join() === 'dinari:base'), JSON.stringify(vb.body).slice(0, 300))
   const pp = await get2(`/api/passport?chain=base&address=${NVDA_D}`)
-  check('...the JSON passport: no look-alike listing, Dinari named unavailable', pp.status === 200 && pp.body.impostor_listing === null && (pp.body.co_registries_unavailable || []).join() === 'dinari:base', JSON.stringify([pp.status, pp.body.impostor_listing, pp.body.co_registries_unavailable]))
+  check(`...the JSON passport: no look-alike listing, Dinari named unavailable (${why})`, pp.status === 200 && pp.body.impostor_listing === null && (pp.body.co_registries_unavailable || []).join() === 'dinari:base', JSON.stringify([pp.status, pp.body.impostor_listing, pp.body.co_registries_unavailable]))
   const lead = (await mcp2('stock_passport', { chain: 'base', address: NVDA_D }))?.result?.content?.[0]?.text || ''
-  check('...MCP stock_passport leads "CANNOT TELL"', /^CANNOT TELL: /.test(lead) && !/NOT an issuer token/i.test(lead.split('\n')[0]), lead.slice(0, 200))
+  check(`...MCP stock_passport leads "CANNOT TELL" (${why})`, /^CANNOT TELL: /.test(lead) && !/NOT an issuer token/i.test(lead.split('\n')[0]), lead.slice(0, 200))
+  // The tool agents vet addresses with: it leads "CANNOT TELL" for the dShare and never counts it "not in the registry".
   const vlead = (await mcp2('verify_stock_tokens', { chain: 'base', addresses: [NVDA_D] }))?.result?.content?.[0]?.text || ''
-  check('...MCP verify_stock_tokens does not call it an impostor', vlead.length > 0 && !/impostor|copies/i.test(vlead), vlead.slice(0, 200))
+  check(`...MCP verify_stock_tokens leads "CANNOT TELL" for it, names the Dinari list, and never calls it an impostor or not in the registry (${why})`, /^CANNOT TELL for 1 of 1: /.test(vlead) && vlead.includes(NVDA_D) && /Dinari list/.test(vlead) && !/impostor|imitate|copies|is not in the Coinbase registry \(not necessarily/i.test(vlead), vlead.slice(0, 300))
   const t = await get2('/token/TSLA')
-  check('...and the ticker page is a 503 with no-store and a Retry-After, never a 404', t.status === 503 && /no-store/.test(t.headers.get('cache-control') || '') && t.headers.get('retry-after') === '60' && !/No issuer lists/i.test(String(t.body)), JSON.stringify([t.status, t.headers.get('cache-control'), t.headers.get('retry-after')]))
+  check(`...and the ticker page is a 503 with no-store and a Retry-After, never a 404 (${why})`, t.status === 503 && /no-store/.test(t.headers.get('cache-control') || '') && t.headers.get('retry-after') === '60' && !/No issuer lists/i.test(String(t.body)), JSON.stringify([t.status, t.headers.get('cache-control'), t.headers.get('retry-after')]))
   await app2.stop()
 }
 

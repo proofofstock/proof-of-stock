@@ -508,10 +508,10 @@ console.log('Base: the primary is the fit quote (v2.3, §3.4)')
   const ex = await run(exitW)
   const exits = (ex.body.sell_back && ex.body.sell_back.exits) || []
   check('the Aerodrome exit thin, the KyberSwap exit fine: Aerodrome\'s line is fit, its sell-back taken via KyberSwap', ex.body.outcome === 'quoted' && ex.body.quote.source === 'aerodrome' && ex.body.quote.fit === true && ex.body.sell_back.source === 'kyberswap' && ex.body.sell_back.tokens_of === 'aerodrome' && ex.body.sell_back.usd_back === 24.8, JSON.stringify(ex.body.sell_back))
-  check('...both exits are kept, each with its own venue and return', exits.length === 2 && exits.some((x) => x.source === 'aerodrome' && x.usd_back === 0.03) && exits.some((x) => x.source === 'kyberswap' && x.usd_back === 24.8), JSON.stringify(exits))
+  check('...every exit asked is kept, each with its own venue and return (Uniswap\'s none: no pool here)', exits.length === 3 && exits.some((x) => x.source === 'uniswap' && x.result === 'no_route') && exits.some((x) => x.source === 'aerodrome' && x.usd_back === 0.03) && exits.some((x) => x.source === 'kyberswap' && x.usd_back === 24.8), JSON.stringify(exits))
   check('...the lead names each leg\'s venue, and the other exit beside it, as they are far apart', /quoted now via KyberSwap, returns \$24\.80 \(bought via Aerodrome, sell-back via KyberSwap: the better exit\)\./.test(ex.body.summary) && /Aerodrome would return \$0\.03000 for the same tokens\./.test(ex.body.summary), ex.body.summary)
   check('...and the aggregator is asked twice: the buy, and the exit that decided the fit', aggCalls(exitW, '/routes') === 2)
-  check('...the assembled answer carries tokens_of and every exit asked', ex.body.sell_back.tokens_of === 'aerodrome' && Array.isArray(ex.body.sell_back.exits) && ex.body.sell_back.exits.map((x) => x.source).sort().join() === 'aerodrome,kyberswap', JSON.stringify(ex.body.sell_back))
+  check('...the assembled answer carries tokens_of and every exit asked', ex.body.sell_back.tokens_of === 'aerodrome' && Array.isArray(ex.body.sell_back.exits) && ex.body.sell_back.exits.map((x) => x.source).sort().join() === 'aerodrome,kyberswap,uniswap', JSON.stringify(ex.body.sell_back))
   // The honeypot (outside review of #460, 10.12): Aerodrome's exit thin and KyberSwap's exit not read (an outage).
   // The thin exit read stands: Aerodrome's line is unfit, never quoted from it, and the lead says the other was not read.
   const hpW = world('base', { sellOut: 30000n, kyberPool: ELSE, kyber: ({ rs, sell }) => (sell ? { status: 502, body: {} } : { status: 200, body: { code: 0, data: { routeSummary: { ...rs, amountOut: '23000000' } } } }) })
@@ -632,9 +632,11 @@ console.log('Base: the primary is the fit quote (v2.3, §3.4)')
   const lagW = world('base', { lagging: 1, kyberOut: kyberFair, kyberPool: ELSE })
   const lag = await run(lagW)
   check('a node a block behind the one that named latest: Aerodrome\'s line is read, PIN_BEHIND under the head', aeroLine(lag.body).result === 'ok' && aeroLine(lag.body).block && aeroLine(lag.body).block.number === lagW.head - PIN_BEHIND && !lagW.laggedRefusals, JSON.stringify([aeroLine(lag.body).reason, aeroLine(lag.body).block, lagW.laggedRefusals]))
-  const late = await run(world('base', { notYetOnce: 2, kyberOut: kyberFair, kyberPool: ELSE }))
+  // Uniswap off here: the fake node's 'not yet' counters are shared, and Uniswap's parallel read would use them up first.
+  const aeroOnly = (wd) => run(wd, {}, { sim: createSimulator({ data: siteData({ chain: 'base' }), fetchImpl: wd.fetchImpl, env: { ...ONE_NODE, STP_UNISWAP_QUOTE: 'off' }, now, log: () => {} }) })
+  const late = await aeroOnly(world('base', { notYetOnce: 2, kyberOut: kyberFair, kyberPool: ELSE }))
   check('a node that has not reached the pinned block yet (null for it, twice) is asked again at that block, not from a fresh head: Aerodrome\'s line is read', aeroLine(late.body).result === 'ok', JSON.stringify(aeroLine(late.body)))
-  const lateHash = await run(world('base', { hashNotYetOnce: 2, kyberOut: kyberFair, kyberPool: ELSE }))
+  const lateHash = await aeroOnly(world('base', { hashNotYetOnce: 2, kyberOut: kyberFair, kyberPool: ELSE }))
   check('a node that answers the pinned hash "block not found" twice is asked again at that block: Aerodrome\'s line is read', aeroLine(lateHash.body).result === 'ok', JSON.stringify(aeroLine(lateHash.body)))
   // The pool's mid, both ways round: at sqrtPriceX96 = 2 * 2^96 one base unit of token0 is 4 of token1.
   const lo = '0x' + '01'.repeat(20), hi = '0x' + 'f0'.repeat(20), s2 = 2n << 96n
@@ -1014,6 +1016,11 @@ console.log('the audit of 05.12: no "no route" from a line not read, the list a 
   check('Robinhood Chain, the sell-back returns $0.10 of $25: checked, no_fit_quote, never quoted', ub.outcome === 'checked' && ub.quote.result === 'unknown' && ub.quote.reason === 'no_fit_quote' && ub.venues.kyberswap.fit === false && ub.venues.kyberswap.unfit.includes('sell_back_low'), JSON.stringify([ub.outcome, ub.quote.reason, ub.venues && ub.venues.kyberswap && ub.venues.kyberswap.unfit]))
   check('...and the lead says no quote is fit, and why', /is fit to answer with/.test(ub.summary) && /not used as the price \(sell_back_low\)/.test(ub.summary), ub.summary)
   const uw = (await run(world('robinhood', { kyberOut: low }), { wallet: W }, { data: siteData({ chain: 'robinhood' }) })).body
+  // With Uniswap's line off, KyberSwap's unfit quote stays the answer's quote (assemble calls it no_fit_quote): the dry
+  // run must still not be its own (the fit primary only).
+  const offW = world('robinhood', { kyberOut: low })
+  const uo = (await run(offW, { wallet: W }, { sim: createSimulator({ data: siteData({ chain: 'robinhood' }), fetchImpl: offW.fetchImpl, env: { ...ONE_NODE, STP_UNISWAP_QUOTE: 'off' }, now, log: () => {} }) })).body
+  check('Uniswap off on Robinhood Chain: the dry run of an unfit line is not this answer (no_quote)', uo.quote.reason === 'no_fit_quote' && uo.simulation.result === 'unknown' && uo.simulation.reason === 'no_quote', JSON.stringify(uo.simulation && [uo.quote.reason, uo.simulation.result, uo.simulation.reason]))
   check('...with a wallet: the dry run of a line that is not the price is not this answer (no_quote)', uw.simulation.result === 'unknown' && uw.simulation.reason === 'no_quote', JSON.stringify(uw.simulation && [uw.simulation.result, uw.simulation.reason]))
   const fb = (await run(world('robinhood'), {}, { data: siteData({ chain: 'robinhood' }) })).body
   check('Robinhood Chain, a sell-back near the input: quoted, the line judged fit, its share said', fb.outcome === 'quoted' && fb.quote.fit === true && fb.quote.sell_back_share > 0.5 && fb.quote.impact_basis === 'not_measured', JSON.stringify([fb.outcome, fb.quote.fit, fb.quote.sell_back_share]))
@@ -1230,6 +1237,16 @@ console.log('the host\'s keyed node: a cap for the whole server on answers that 
   const bad = []
   for (const v of ['0', '2.5', 'many', '-1', String(NODE_ANSWERS_MAX + 1)]) { try { createSimulator({ data: siteData(), fetchImpl: wd.fetchImpl, env: { STP_NODE_ANSWERS_PER_MIN: v } }) } catch (e) { bad.push(v) } }
   check('STP_NODE_ANSWERS_PER_MIN of 0, a fraction, a word or past the most is refused at start', bad.length === 5, JSON.stringify(bad))
+  // One check per bound (outside review of #457): each guard on its own goes red when it is gone.
+  const refused = (v) => { try { createSimulator({ data: siteData(), fetchImpl: wd.fetchImpl, env: { STP_NODE_ANSWERS_PER_MIN: v } }); return false } catch (_) { return true } }
+  check('...a fraction and a word are refused (not whole numbers)', refused('2.5') && refused('many'))
+  check('...0 is refused (fewer than 1)', refused('0'))
+  check('...one past NODE_ANSWERS_MAX is refused, and NODE_ANSWERS_MAX itself and 1 are taken', refused(String(NODE_ANSWERS_MAX + 1)) && !refused(String(NODE_ANSWERS_MAX)) && !refused('1'))
+  // ...and the site itself refuses one when it is built, so a mistyped budget stops the start, never runs as the default.
+  const { createStocksWeb } = await import('./stocks-web.mjs')
+  let siteRefused = null
+  try { createStocksWeb({ listLocks: false, roots: {}, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir: (await import('node:path')).join((await import('node:os')).tmpdir(), 'node-cap-site'), simulate: { env: { STP_NODE_ANSWERS_PER_MIN: '0' } } }) } catch (e) { siteRefused = e }
+  check('...the site refuses STP_NODE_ANSWERS_PER_MIN of 0 when it is built', Boolean(siteRefused) && /STP_NODE_ANSWERS_PER_MIN/.test(siteRefused.message), siteRefused && siteRefused.message)
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

@@ -32,8 +32,8 @@ const num = (x) => (typeof x === 'number' && Number.isFinite(x) ? x : null)
 const money = (x) => '$' + x.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const amount = (x) => (x >= 1 ? x.toLocaleString('en-US', { maximumFractionDigits: 4 }) : x.toPrecision(4))
 const pct = (x) => (x * 100).toFixed(2) + '%'
-const SOURCES = Object.freeze({ aerodrome: 'Aerodrome\'s quoter, on chain', kyberswap: 'KyberSwap\'s router' })
-const VENUES = Object.freeze({ aerodrome: 'Aerodrome', kyberswap: 'KyberSwap' })
+const SOURCES = Object.freeze({ aerodrome: 'Aerodrome\'s quoter, on chain', kyberswap: 'KyberSwap\'s router', uniswap: 'Uniswap\'s quoter, on chain' })
+const VENUES = Object.freeze({ aerodrome: 'Aerodrome', kyberswap: 'KyberSwap', uniswap: 'Uniswap' })
 const when = (iso) => { const t = Date.parse(iso); return Number.isFinite(t) ? new Date(t).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : null }
 const HASH = /^0x[0-9a-f]{64}$/
 

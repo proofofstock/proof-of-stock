@@ -19,10 +19,22 @@
       "expect": "FAIL ...and a minute later the node is asked again"
     },
     {
-      "name": "a malformed value read as the default",
+      "name": "a fraction or a word read as a number",
       "find": "  if (!Number.isInteger(perMin) || perMin < 1 || perMin > NODE_ANSWERS_MAX) throw new Error(",
-      "replace": "  if (false) throw new Error(",
-      "expect": "FAIL STP_NODE_ANSWERS_PER_MIN of 0, a fraction, a word or past the most is refused at start"
+      "replace": "  if (perMin < 1 || perMin > NODE_ANSWERS_MAX) throw new Error(",
+      "expect": "FAIL ...a fraction and a word are refused"
+    },
+    {
+      "name": "0 is taken",
+      "find": "  if (!Number.isInteger(perMin) || perMin < 1 || perMin > NODE_ANSWERS_MAX) throw new Error(",
+      "replace": "  if (!Number.isInteger(perMin) || perMin > NODE_ANSWERS_MAX) throw new Error(",
+      "expect": "FAIL ...0 is refused"
+    },
+    {
+      "name": "no most",
+      "find": "  if (!Number.isInteger(perMin) || perMin < 1 || perMin > NODE_ANSWERS_MAX) throw new Error(",
+      "replace": "  if (!Number.isInteger(perMin) || perMin < 1) throw new Error(",
+      "expect": "FAIL ...one past NODE_ANSWERS_MAX is refused"
     }
   ]
 }

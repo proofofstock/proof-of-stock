@@ -10,7 +10,7 @@
       "name": "only a list read once counts as unavailable",
       "find": "    else if (l && l.issuer) stale.push(l.issuer)",
       "replace": "    else if (l && l.issuer && Array.isArray(l.records)) stale.push(l.issuer)",
-      "expect": "FAIL never read: /verify by address is not listed against Coinbase alone, Dinari named unavailable, no impostor"
+      "expect": "FAIL never read (a first read that has not come back): /verify by address"
     }
   ]
 }

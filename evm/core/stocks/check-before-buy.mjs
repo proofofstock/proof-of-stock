@@ -147,6 +147,8 @@ export const FAIL_REASONS = Object.freeze([
 // The quote results simulate_buy gives that are facts about the market (no route, nothing fit, a venue the issuer
 // refuses), as against an outage of ours or theirs.
 const QUOTE_FAILS = Object.freeze(['no_fit_quote', 'venue_not_allowed_by_issuer', 'wallet_not_allowed_by_issuer'])
+/** Every quote source an answer can carry a line of (simulate.mjs QUOTE_SOURCES). */
+const LINE_SOURCES = Object.freeze(['aerodrome', 'kyberswap', 'uniswap'])
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
 const POOL_ID = /^0x([0-9a-fA-F]{40}|[0-9a-fA-F]{64})$/
@@ -442,10 +444,18 @@ export function exitOf (sim) {
  * trade where only that line reaches.
  */
 function noRouteIsFact (sim, chain) {
-  if (chain !== 'base') return true
   const q = sim.quote || {}
   const v = sim.venues || {}
-  return ['aerodrome', 'kyberswap'].filter((src) => src !== q.source).every((src) => v[src] && (v[src].result === 'no_route' || QUOTE_FAILS.includes(v[src].reason)))
+  return linesAsked(sim, chain).filter((src) => src !== q.source).every((src) => v[src] && (v[src].result === 'no_route' || QUOTE_FAILS.includes(v[src].reason)))
+}
+/**
+ * The lines an answer asked, beside its primary: on Base Aerodrome's and KyberSwap's always, and on either chain every
+ * other source the answer carries a line of (Uniswap's since 10.12). On Robinhood Chain with KyberSwap alone, none.
+ */
+function linesAsked (sim, chain) {
+  const v = sim.venues || {}
+  const always = chain === 'base' ? ['aerodrome', 'kyberswap'] : []
+  return [...new Set([...always, ...LINE_SOURCES.filter((src) => v[src] && v[src].result !== undefined)])]
 }
 /**
  * No fit quote is a fact about the market only where every line was read: each one quoted and found unfit, found no
@@ -453,9 +463,11 @@ function noRouteIsFact (sim, chain) {
  * another amount, a venue not checked) may be the fit one: the answer is unknown, never a deny.
  */
 function noFitIsFact (sim, chain) {
-  if (chain !== 'base') return true
   const v = sim.venues || {}
-  return ['aerodrome', 'kyberswap'].every((src) => v[src] && ((v[src].result === 'ok' && v[src].fit === false) || v[src].result === 'no_route' || QUOTE_FAILS.includes(v[src].reason)))
+  const asked = linesAsked(sim, chain)
+  // Robinhood Chain with one line: its unfit quote is the fact, as before.
+  if (!asked.length) return true
+  return asked.every((src) => v[src] && ((v[src].result === 'ok' && v[src].fit === false) || v[src].result === 'no_route' || QUOTE_FAILS.includes(v[src].reason)))
 }
 /** The quote's age when this answer is made, in seconds; null when its time cannot be read. */
 const quoteAgeOf = (q, now) => {

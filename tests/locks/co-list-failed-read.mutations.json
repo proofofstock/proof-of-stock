@@ -1,0 +1,16 @@
+{
+  "_finding": "Outside review of #457 (10.12): a co-issuer list never read was modelled only as a first read that never came back. A reader that has failed since the start must leave the list unread too, never an empty list that answers: a real dShare would then be \"not listed\" or an impostor on every surface.",
+  "target": "apps/stocks-co-issuers.mjs",
+  "runner": [
+    "node",
+    "apps/co-issuers-dinari.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a failed first read is kept as an empty list read now",
+      "find": "      s.errorAt = now()\n",
+      "replace": "      s.errorAt = now()\n      if (!s.records) { s.records = []; s.at = now() }\n",
+      "expect": "FAIL never read (a reader that has failed since the start)"
+    }
+  ]
+}

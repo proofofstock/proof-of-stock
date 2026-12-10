@@ -386,8 +386,8 @@
     },
     {
       "name": "one unfit line is taken for every line read",
-      "find": "  return ['aerodrome', 'kyberswap'].every((src) => v[src] && ((v[src].result === 'ok' && v[src].fit === false)",
-      "replace": "  return ['aerodrome', 'kyberswap'].some((src) => v[src] && ((v[src].result === 'ok' && v[src].fit === false)",
+      "find": "  return asked.every((src) => v[src] && ((v[src].result === 'ok' && v[src].fit === false)",
+      "replace": "  return asked.some((src) => v[src] && ((v[src].result === 'ok' && v[src].fit === false)",
       "expect": "FAIL KyberSwap unfit, Aerodrome not read (rpc_unavailable): unknown, never deny"
     },
     {

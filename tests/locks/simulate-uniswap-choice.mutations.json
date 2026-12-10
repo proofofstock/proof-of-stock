@@ -1,0 +1,34 @@
+{
+  "_finding": "With Uniswap's line beside Aerodrome's and KyberSwap's (10.12), the choice holds the current rules across every line read: a fit line more than the divergence below the largest fit one is unfit, named by it; a fit line whose exit was measured goes first; the best exit is taken over every venue asked.",
+  "target": "evm/core/stocks/simulate.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-simulate-uniswap.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the divergence across lines is dropped",
+      "find": "      if (BigInt(quotes[src].amountOut) * 10_000n < top * (10_000n - MAX_DIVERGENCE_BPS)) lines[src]",
+      "replace": "      if (false) lines[src]",
+      "expect": "FAIL the smaller fit line is unfit by the divergence"
+    },
+    {
+      "name": "a buy alone goes before a round trip read",
+      "find": "  const primary = order.find((src) => lines[src] && lines[src].fit === true && lines[src].exit_measured === true) || order.find",
+      "replace": "  const primary = order.find",
+      "expect": "FAIL a fit line whose exit was measured goes before one whose exit was not"
+    },
+    {
+      "name": "Uniswap's line is not judged on Base",
+      "find": "  if (uniswap) lines.uniswap = uniswapLine(uniswap, sells.uniswap, amountIn)\n",
+      "replace": "",
+      "expect": "FAIL Aerodrome no route and KyberSwap down: quoted from Uniswap"
+    },
+    {
+      "name": "the best exit looks at two venues only",
+      "find": "  const read = [own, ...others].filter((x) => x && typeof x === 'object')",
+      "replace": "  const read = [own, others[0]].filter((x) => x && typeof x === 'object')",
+      "expect": "FAIL bestExit over three venues"
+    }
+  ]
+}

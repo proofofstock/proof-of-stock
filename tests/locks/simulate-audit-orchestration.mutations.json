@@ -8,7 +8,7 @@
   "mutations": [
     {
       "name": "Aerodrome's no_route is the answer while KyberSwap was not read",
-      "find": "      else if (aero.result === 'no_route' && kyber.result === 'unknown') { quote = kyber; second = [aero] }\n",
+      "find": "      else if (aero.result === 'no_route' && kyber.result === 'unknown') { quote = kyber; second = linesOf(byLine, 'kyberswap') }\n",
       "replace": "",
       "expect": "FAIL Base, no Aerodrome pool and KyberSwap aggregator_unavailable: the quote is KyberSwap's unknown (aggregator_unavailable), never Aerodrome's no_route"
     },
@@ -20,14 +20,14 @@
     },
     {
       "name": "Robinhood Chain: the dry run of an unfit line is answered",
-      "find": "      if (selection.reason === 'no_fit_quote' && input.wallet && !walletRefused) simDone = await noRun('no_quote')\n",
-      "replace": "",
-      "expect": "FAIL ...with a wallet: the dry run of a line that is not the price is not this answer (no_quote)"
+      "find": "    const fitPrimary = selection && quote && quote.result === 'ok' && selection.primary === quote.source\n",
+      "replace": "    const fitPrimary = quote && quote.result === 'ok'\n",
+      "expect": "FAIL Uniswap off on Robinhood Chain: the dry run of an unfit line is not this answer (no_quote)"
     },
     {
       "name": "Robinhood Chain: the one line is not judged",
-      "find": "      selection = selectOnly({ source: C.primary, quote, sellBack, amountIn, mid: midOfQuote })",
-      "replace": "      selection = { primary: C.primary, reason: null, lines: { [C.primary]: { fit: true, unfit: [] } } }",
+      "find": "      selection = selectOnly({ source: 'kyberswap', quote: kyber, sellBack: kyberSells, amountIn, mid: midOfQuote, uniswap: uni ? { quote: uni, sellBack: uniSells } : null })",
+      "replace": "      selection = { primary: 'kyberswap', reason: null, lines: { kyberswap: { fit: true, unfit: [] } } }",
       "expect": "FAIL Robinhood Chain, the sell-back returns $0.10 of $25: checked, no_fit_quote, never quoted"
     }
   ]

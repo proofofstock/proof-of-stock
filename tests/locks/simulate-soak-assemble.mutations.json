@@ -21,8 +21,8 @@
     },
     {
       "name": "two fit lines far apart are both kept fit",
-      "find": "    if (s * 10_000n < big * (10_000n - MAX_DIVERGENCE_BPS)) lines[small] =",
-      "replace": "    if (false) lines[small] =",
+      "find": "      if (BigInt(quotes[src].amountOut) * 10_000n < top * (10_000n - MAX_DIVERGENCE_BPS)) lines[src] =",
+      "replace": "      if (false) lines[src] =",
       "expect": "FAIL no fit line sits beside a quoted answer"
     },
     {

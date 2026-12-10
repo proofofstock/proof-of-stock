@@ -12,12 +12,15 @@ import { KYBER_ROUTER } from '../../packages/proofofstock-guard/examples/agent-b
 import { decodeAggregate3Calldata, encodeAggregate3Result, MULTICALL3, ONCHAIN, SEL } from '../../scripts/stocks/onchain-pools.mjs'
 import { PAUSED_SELECTOR } from './pool-mid.mjs'
 import { keccak256 } from '../../evm/core/stocks/evm-tx.mjs'
+import { UNISWAP, SELECTORS as UNI, V4_KEYS, v4KeyOf, v4PoolId } from './quote-uniswap.mjs'
 
 export const T = '0xb2000000000000000000001e800a7f5189430cd0' // the listed token (made up)
 export const X = '0x' + '5a'.repeat(20) // a look-alike
 export const OTHER = '0x' + '6b'.repeat(20)
 export const W = '0x' + '11'.repeat(20) // the wallet: empty unless a test funds it
 export const POOL = '0x' + '9c'.repeat(20), POOL2 = '0x' + '9d'.repeat(20)
+/** Uniswap's v3 pool for the pair in the fake world, at every fee tier a test gives it a quote for. */
+export const UNI_POOL = '0x' + 'ab'.repeat(20)
 export const D = SLIPSTREAM[0]
 export const sel = (sig) => keccak256(Buffer.from(sig)).subarray(0, 4).toString('hex')
 export const S = { approve: sel('approve(address,uint256)'), balanceOf: sel('balanceOf(address)'), allowance: sel('allowance(address,address)'), transferFrom: sel('transferFrom(address,address,uint256)'), transfer: sel('transfer(address,uint256)'), isBlacklisted: sel('isBlacklisted(address)'), decimals: '313ce567' }
@@ -88,7 +91,15 @@ export function world (chain = 'base', o = {}) {
     hashTags: 0, amountOut: 24900000n, sellOut: 24950000n, decimals: 8, refuses: new Set(), headerGone: 0,
     quotes: { 1: REVERT, 10: 24900000n, 50: REVERT }, pools: { 1: POOL2, 10: POOL, 50: POOL2 }, partial: {}, quoterFactory: D.factory, routerFactory: D.factory,
     baseFee: '0x989680', kyber: null, kyberBuild: null, buildPatch: null, kyberOut: null, onAggregator: null, ...o,
+    // Uniswap (quote-uniswap.mjs): deployed, and by default no pool for the pair (its line is no_route). `v3` / `v4`: the
+    // amount out of the buy at a fee tier (REVERT, or 'fail' for a failed getPool / getSlot0); `sellOut`: the sale's;
+    // `out(amountIn, sell, fee)`: an amount that depends on the size; `partial`: a v3 quote that ends at the price limit;
+    // `mid`: the pools' sqrtPriceX96 (2^96 by default); the pairing answers, to break them.
+    uni: { v3: {}, v4: {}, sellOut: null, out: null, partial: false, mid: null, quoterFactory: null, routerFactory: null, poolManager: null, ...(o.uni || {}) },
   }
+  const U = UNISWAP[chain]
+  const uniIds = new Map(V4_KEYS.map((k) => [v4PoolId(v4KeyOf(st.address, TOKEN, k)).slice(2), k.fee]))
+  const uniOut = (amountIn, sell, fee, table) => (wd.uni.out ? wd.uni.out(amountIn, sell, fee) : sell ? (wd.uni.sellOut ?? wd.sellOut) : table[fee])
   const balOf = (s, a) => (s.get(mapKey(a, layout.bal)) ?? 0n)
   const revert = (data, message = 'execution reverted') => ({ error: { code: 3, message, data } })
   // One EVM call: { result } or { revert: data }.
@@ -117,8 +128,23 @@ export function world (chain = 'base', o = {}) {
         return { result: '0x' + w(1) }
       }
     }
-    if (CHAINS_SIM[chain].routers.includes(to) || to === KYBER_ROUTER || to === OTHER_ROUTER) {
+    if (CHAINS_SIM[chain].routers.includes(to) || to === KYBER_ROUTER || to === OTHER_ROUTER || (U && to === U.swapRouter02)) {
       wd.swapCalls++
+      // SwapRouter02's exactInputSingle (Uniswap v3): read as Slipstream's is, its words one place earlier (no deadline).
+      const uni = U && to === U.swapRouter02 && f === UNI.exactInputSingle
+      if (uni) {
+        const amountIn = at(tx.data, 4), minOut = at(tx.data, 5), rcpt = addrAt(tx.data, 3)
+        const pull = exec({ from: to, to: st.address, data: '0x' + S.transferFrom + w(BigInt(from)) + w(BigInt(UNI_POOL)) + w(amountIn) }, s, nat)
+        if (pull.revert) return { revert: errorString('STF') }
+        if (wd.refuses.has(rcpt) || wd.tokenRefusesAll) return { revert: errorString('swap failed') }
+        if (wd.amountOut < minOut) return { revert: errorString('Too little received') }
+        const topic = (a) => '0x' + w(BigInt(a))
+        const logs = [
+          { address: st.address, topics: [TRANSFER, topic(from), topic(UNI_POOL)], data: '0x' + w(amountIn) },
+          { address: TOKEN, topics: [TRANSFER, topic(UNI_POOL), topic(rcpt)], data: '0x' + w(wd.amountOut) },
+        ]
+        return { result: '0x' + w(wd.amountOut), logs, moved: { debit: amountIn, credit: wd.amountOut, creditTo: rcpt } }
+      }
       const aero = f === AERO.exactInputSingle
       // KyberSwap's router runs the executor call its calldata carries, against the executor it names: the fake pool
       // here. No executor call, another target, or one that does not decode, and the router reverts, as the real one does.
@@ -157,6 +183,8 @@ export function world (chain = 'base', o = {}) {
     const calls = decodeAggregate3Calldata(data)
     const out = calls.map((c) => {
       const f = strip(c.data).slice(0, 8)
+      const uniAns = U ? uniswapAnswer(c, f) : null
+      if (uniAns) return uniAns
       if (c.to === D.quoter && f === AERO.factory) return { success: true, data: '0x' + w(BigInt(wd.quoterFactory)) }
       if (c.to === D.router && f === AERO.factory) return { success: true, data: '0x' + w(BigInt(wd.routerFactory)) }
       if (c.to === D.factory && f === AERO.getPool) { const p = wd.pools[Number(at(c.data, 2))]; if (p === 'fail') return { success: false, data: '0x' }; return { success: true, data: '0x' + w(p ? BigInt(p) : 0) } }
@@ -198,6 +226,48 @@ export function world (chain = 'base', o = {}) {
       return { success: false, data: '0x' }
     })
     return encodeAggregate3Result(out)
+  }
+  // Uniswap's contracts in a Multicall3 batch: the pairing, the v3 factory and QuoterV2, the StateView and V4Quoter for
+  // the pair's hookless v4 pools. Null for anything else (a pool-mid read's own StateView id falls through).
+  function uniswapAnswer (c, f) {
+    const word = (x) => ({ success: true, data: '0x' + w(BigInt(x)) })
+    if (c.to === U.quoterV2 && f === UNI.factory) return word(wd.uni.quoterFactory ?? U.v3Factory)
+    if (c.to === U.swapRouter02 && f === UNI.factory) return word(wd.uni.routerFactory ?? U.v3Factory)
+    if (c.to === U.v4Quoter && f === UNI.poolManager) return word(wd.uni.poolManager ?? U.poolManager)
+    if (c.to === U.v3Factory && f === UNI.getPool) {
+      const fee = Number(at(c.data, 2)), q = wd.uni.v3[fee]
+      if (q === 'fail') return { success: false, data: '0x' }
+      // On Robinhood Chain a pool the test names for the mid read (`rhPool`) is the factory's own answer.
+      if (q == null && chain === 'robinhood') return null
+      return word(q == null ? 0 : UNI_POOL)
+    }
+    if (c.to === U.quoterV2 && f === UNI.quoteV3) {
+      const tokenIn = addrAt(c.data, 0), tokenOut = addrAt(c.data, 1), fee = Number(at(c.data, 3))
+      if (tokenIn === U.weth) return { success: true, data: '0x' + w(3_000_000) + w(1n << 96n) + w(0) + w(100000) }
+      const sell = tokenIn === TOKEN
+      const q = wd.uni.v3[fee]
+      if (q == null || q === REVERT || q === 'fail') return { success: false, data: errorString('SPL') }
+      const amt = uniOut(at(c.data, 2), sell, fee, wd.uni.v3)
+      const after = wd.uni.partial ? (tokenIn < tokenOut ? MIN_LIMIT : MAX_LIMIT) : 1n << 96n
+      return { success: true, data: '0x' + w(amt) + w(after) + w(1) + w(120000) }
+    }
+    if (c.to === U.stateView && f === UNI.getSlot0) {
+      const id = strip(c.data).slice(8, 72), fee = uniIds.get(id)
+      if (fee == null) return null
+      const q = wd.uni.v4[fee]
+      // No Uniswap pool given at this fee: the chain's own StateView answer (a pool-mid read's pool may be this one).
+      if (q == null) return null
+      if (q === 'fail') return { success: false, data: '0x' }
+      return { success: true, data: '0x' + w(wd.uni.mid ?? (1n << 96n)) + w(0).repeat(3) }
+    }
+    if (c.to === U.v4Quoter && f === UNI.quoteV4) {
+      const c0 = addrAt(c.data, 1), c1 = addrAt(c.data, 2), fee = Number(at(c.data, 3)), zeroForOne = at(c.data, 6) === 1n
+      const tokenIn = zeroForOne ? c0 : c1
+      const q = wd.uni.v4[fee]
+      if (q == null || q === REVERT || q === 'fail') return { success: false, data: '0x' + sel('NotEnoughLiquidity(bytes32)') + w(0) }
+      return { success: true, data: '0x' + w(uniOut(at(c.data, 7), tokenIn === TOKEN, fee, wd.uni.v4)) + w(130000) }
+    }
+    return null
   }
   function applied (override) {
     const s = new Map(storage), nat = new Map(native)
@@ -266,11 +336,12 @@ export function world (chain = 'base', o = {}) {
         // A sell: a router swap whose input is the stock token (Slipstream's exactInputSingle from the token, or a
         // KyberSwap build that sells it). The router pulls the token (the approval and the balance must hold), the pool
         // receives it less the sell tax, and the wallet gets `sellSim` (default `sellOut`) of the stable.
+        const uniTo = Boolean(U) && to === U.swapRouter02 && f === UNI.exactInputSingle
         const routerTo = CHAINS_SIM[chain].routers.includes(to) || to === KYBER_ROUTER
         const kb = routerTo && f !== AERO.exactInputSingle ? builds.get(String(c.data).toLowerCase()) : null
-        const sellIn = routerTo && f === AERO.exactInputSingle && addrAt(c.data, 0) === TOKEN ? at(c.data, 5) : kb && kb.dstToken === st.address ? kb.amountIn : null
+        const sellIn = uniTo && addrAt(c.data, 0) === TOKEN ? at(c.data, 4) : routerTo && f === AERO.exactInputSingle && addrAt(c.data, 0) === TOKEN ? at(c.data, 5) : kb && kb.dstToken === st.address ? kb.amountIn : null
         if (sellIn != null) {
-          const minOut = f === AERO.exactInputSingle ? at(c.data, 6) : kb.minOut
+          const minOut = uniTo ? at(c.data, 5) : f === AERO.exactInputSingle ? at(c.data, 6) : kb.minOut
           if ((allowT.get(from + to) ?? 0n) < sellIn) return { status: '0x0', returnData: errorString(f === AERO.exactInputSingle ? 'STF' : 'TRANSFER_FROM_FAILED'), logs: [] }
           if ((tok.get(from) ?? 0n) < sellIn) return { status: '0x0', returnData: errorString(f === AERO.exactInputSingle ? 'STF' : 'TRANSFER_FROM_FAILED'), logs: [] }
           if (wd.sellReverts) return { status: '0x0', returnData: errorString(wd.sellReverts), logs: [], gasUsed: '0x7530' }
@@ -279,13 +350,13 @@ export function world (chain = 'base', o = {}) {
           if (wd.sellRevertData != null) return { status: '0x0', returnData: wd.sellRevertData, logs: [], gasUsed: '0x7530' }
           if (wd.sellRevertError) return { status: '0x0', returnData: '0x', logs: [], gasUsed: '0x7530', error: wd.sellRevertError }
           const out = wd.sellSim ?? wd.sellOut
-          if (out < minOut) return { status: '0x0', returnData: errorString(f === AERO.exactInputSingle ? 'Too little received' : 'Return amount is not enough'), logs: [] }
+          if (out < minOut) return { status: '0x0', returnData: errorString(f === AERO.exactInputSingle || uniTo ? 'Too little received' : 'Return amount is not enough'), logs: [] }
           tok.set(from, tok.get(from) - sellIn); tok.set(POOL, (tok.get(POOL) ?? 0n) + sellIn - taxOf(from, POOL, sellIn))
           stableDelta += out
           wd.sells = (wd.sells || 0) + 1
-          return { status: '0x1', returnData: '0x' + w(out) + (f === AERO.exactInputSingle ? '' : w(150000)), logs: [], gasUsed: '0x1d4c0' }
+          return { status: '0x1', returnData: '0x' + w(out) + (f === AERO.exactInputSingle || uniTo ? '' : w(150000)), logs: [], gasUsed: '0x1d4c0' }
         }
-        const r = wd.simSwapFails && CHAINS_SIM[chain].routers.concat([KYBER_ROUTER]).includes(to) ? { revert: '0x' } : exec(c, st0, nat)
+        const r = wd.simSwapFails && CHAINS_SIM[chain].routers.concat([KYBER_ROUTER, ...(U ? [U.swapRouter02] : [])]).includes(to) ? { revert: '0x' } : exec(c, st0, nat)
         if (r.revert !== undefined) return { status: '0x0', returnData: r.revert, logs: [] }
         // A test's odd node: a failed status with a return that decodes, or a success whose return is below the minimum.
         if (r.moved && wd.simStatusFails) return { status: '0x0', returnData: r.result, logs: [] }
@@ -313,7 +384,7 @@ export function world (chain = 'base', o = {}) {
       // The block a call reads, for a pool whose slot0 differs by block (`slot0At`).
       wd.callBlock = typeof params[1] === 'string' && /^0x[0-9a-f]+$/i.test(params[1]) ? Number(params[1]) : null
       if (override) wd.overrides.push(override)
-      const isSwap = CHAINS_SIM[chain].routers.includes(String(tx.to).toLowerCase()) || [KYBER_ROUTER, OTHER_ROUTER].includes(String(tx.to).toLowerCase())
+      const isSwap = CHAINS_SIM[chain].routers.includes(String(tx.to).toLowerCase()) || [KYBER_ROUTER, OTHER_ROUTER, ...(U ? [U.swapRouter02] : [])].includes(String(tx.to).toLowerCase())
       if (isSwap && wd.gasCap) return { error: { code: -32000, message: 'gas required exceeds allowance (25000000)' } }
       // estimateFails: true always, a number that many times; estimateRevert makes the failure a revert, not a node error.
       // estimateSeq: one kind per swap estimate, in order ('rpc', 'revert', 'cap'), then answers; onEstimate runs on each.

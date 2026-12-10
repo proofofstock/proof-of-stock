@@ -1,0 +1,22 @@
+{
+  "_finding": "Outside review of #457 (10.12): verify_stock_tokens, the tool agents vet addresses with, answered \"0 of 1 addresses are issuer-listed ... not in the Coinbase registry\" for a real Dinari dShare while the Dinari list had never been read, and its check only asked for no \"impostor\". It now leads CANNOT TELL for such an address, names the unread list, and never counts it as not in the registry.",
+  "target": "apps/stocks-mcp-http.mjs",
+  "runner": [
+    "node",
+    "apps/co-issuers-dinari.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "an address whose co-issuer list is unread is not told apart",
+      "find": "        const untold = results.filter((r) => unreadOf(r).length)\n",
+      "replace": "        const untold = []\n",
+      "expect": "FAIL ...MCP verify_stock_tokens leads \"CANNOT TELL\" for it"
+    },
+    {
+      "name": "it is also counted as not in the registry",
+      "find": "        const rest = results.length - listed.length - imp.length - untold.length\n",
+      "replace": "        const rest = results.length - listed.length - imp.length\n",
+      "expect": "FAIL ...MCP verify_stock_tokens leads \"CANNOT TELL\" for it"
+    }
+  ]
+}

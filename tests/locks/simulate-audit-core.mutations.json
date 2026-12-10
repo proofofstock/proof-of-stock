@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "selectOnly calls an unfit line fit",
-      "find": "  return { primary: line.fit === true ? source : null, reason: line.fit === false ? 'no_fit_quote' : null, lines: { [source]: line } }",
-      "replace": "  return { primary: source, reason: null, lines: { [source]: { ...line, fit: line.fit === false ? true : line.fit } } }",
+      "find": "  const line = fitOf({ quote, sellBack, amountIn, ratio, basis: 'single_pool_mid' })\n",
+      "replace": "  const line = ((l) => ({ ...l, fit: l.fit === false ? true : l.fit, unfit: [] }))(fitOf({ quote, sellBack, amountIn, ratio, basis: 'single_pool_mid' }))\n",
       "expect": "FAIL Robinhood Chain, the sell-back returns $0.10 of $25: checked, no_fit_quote, never quoted"
     },
     {

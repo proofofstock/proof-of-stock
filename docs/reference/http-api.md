@@ -339,12 +339,17 @@ node (for the dry run) for this one answer, and is kept by us nowhere: not cache
 (`route.kind: "single_pool"`). KyberSwap's route API, across venues, is read beside it, and the line that is not the
 price is said in `venues` as a fact: which one gives more tokens, and whether it went through the same pool. Which of
 the two is the price is decided by fitness for the size (below, [Which quote is the price](#simulate-fit)). On
-Robinhood Chain KyberSwap is the only source. The premium is always computed from the primary quote. A dollar figure of ours never comes from an
+Robinhood Chain KyberSwap's route API is the primary. On both chains Uniswap's own Quoters are read too, by `eth_call`
+through our node (QuoterV2 for its v3 pools, the V4Quoter for its hookless v4 pools, at one block pinned by its hash):
+a third source, independent of the other two, said in `venues.uniswap` with its block, and the price when it is the fit
+line and the ones before it are not (KyberSwap down on Robinhood Chain, say). A source that fails is its own line,
+`unknown` with its reason; the others still answer. The premium is always computed from the primary quote. A dollar figure of ours never comes from an
 aggregator's own price for the stock token: only from the stable's amount and the issuer's reference.
 
 **What the dry run does** (with a wallet). It runs the exact swap your wallet would sign (on Base, Aerodrome's
 SwapRouter `exactInputSingle` for the pool the quote chose; on Robinhood Chain, KyberSwap's built route, which must go
-to its pinned router or the run is refused) by `eth_call` and `eth_estimateGas` at one block, from your wallet (an estimate that fails while the call returns is
+to its pinned router or the run is refused; for a Uniswap v3 line, SwapRouter02 `exactInputSingle`, at the block its
+quote was read at; a Uniswap v4 line's swap is not built, and its dry run is `unknown` with `build_unsupported`) by `eth_call` and `eth_estimateGas` at one block, from your wallet (an estimate that fails while the call returns is
 asked once more at the same block; a revert there is `estimate_disagrees`, and a node error twice leaves the verdict to
 the `eth_simulateV1` block below, whose gas is then said with `gas_basis: "simulated_block"`). Only
 what the wallet lacks is put in place by a state override: the stable balance, the approval to the router, gas money.
@@ -433,17 +438,18 @@ The answer, abridged (every number made up; the shape is the point):
   - `exit_measured`: `false` when no sell-back of that line's tokens was measured (not read, or not asked): its fit
     rests on the quote alone, the lead says so, it is the price only when no fit line's exit was measured, and
     `check_before_buy`'s `simulated_buy` is unknown (`sell_back_unread`) on it. `null` when the line has no quote.
-  - Between two lines that pass both guards, the smaller is unfit when it gives more than `fit_rule.max_divergence`
-    fewer tokens than the larger: `diverges_from_aggregator` (Aerodrome's line) or `diverges_from_aerodrome`
-    (KyberSwap's).
+  - Between lines that pass both guards, each one that gives more than `fit_rule.max_divergence` fewer tokens than
+    the largest is unfit, named by the largest: `diverges_from_aggregator`, `diverges_from_aerodrome` or
+    `diverges_from_uniswap`.
 
   `fit` is `true` when a line passed, `false` with the reasons in `unfit`, and `null` (with `unfit: []`) when the line
   has no quote to judge. Aerodrome is the price while it is fit (the buy link opens it); otherwise a fit KyberSwap line
-  is, with `quote.source: "kyberswap"`, and `summary` says how many tokens Aerodrome's best single pool would give
+  is, with `quote.source: "kyberswap"`, and otherwise a fit Uniswap line (`quote.source: "uniswap"`, judged on its own
+  pool's mid like Aerodrome's; on Robinhood Chain, KyberSwap first, then Uniswap), and `summary` says how many tokens Aerodrome's best single pool would give
   and why it is not the price, without a price of its own. With a wallet, the dry run runs the primary's own swap (KyberSwap's build when it is the primary). The line that is not the
   price goes to `venues` with the same fit fields: `kyberswap` beside Aerodrome, `aerodrome` (its link and its full
-  line) beside KyberSwap, both when none is fit. `quote.fit_rule` states the three thresholds as numbers. On Robinhood
-  Chain KyberSwap is the only source. When its whole route is one pool, that pool's mid (`slot0`) is read at the block
+  line) beside KyberSwap, `uniswap` beside either, all of them when none is fit. `quote.fit_rule` states the three
+  thresholds as numbers. On Robinhood Chain KyberSwap's line comes first and Uniswap's is beside it. When its whole route is one pool, that pool's mid (`slot0`) is read at the block
   KyberSwap's hop names for its pool state, never past our own head; a block more than 1,200 blocks under it only when
   the pool's `slot0` (price and tick) at our head is the same, so that the pool has not moved since. A
   v3-style pool is read only when one of the chain's known pool factories names it for the pair at that block; a
@@ -553,7 +559,7 @@ The answer, abridged (every number made up; the shape is the point):
 | 413 / 415 | a POST body over 1 KB, or one not declared `application/json` | |
 | 429 | over the rate limit | `Retry-After: 60` |
 | 503 | no verdict: the registry is not loaded or stale, or a record [held by the list locks](#route-verify), with the same body and `reason` as `/verify`; no quote is made | `Retry-After: 60` |
-| 503 | `{ "error": "the quote source is busy; try again in a few seconds", "retry_after_s" }`: the server's shared cap on outgoing aggregator calls (on Robinhood Chain, where the aggregator is the only source; on Base only the second line is lost). Not the caller's fault, so never a 402: a pass cannot buy more of someone else's API. Only 3 units of the call are kept. The cap counts calls as they go out, after the cache; no client may send more than a quarter of a second's cap, so on Robinhood Chain a call whose sell-back or build finds the client's share used gets that part `aggregator_busy` | `Retry-After` |
+| 503 | `{ "error": "the quote source is busy; try again in a few seconds", "retry_after_s" }`: the server's shared cap on outgoing aggregator calls (on Robinhood Chain, when Uniswap's line has no quote either; otherwise, and on Base, only the aggregator's line is lost). Not the caller's fault, so never a 402: a pass cannot buy more of someone else's API. Only 3 units of the call are kept. The cap counts calls as they go out, after the cache; no client may send more than a quarter of a second's cap, so on Robinhood Chain a call whose sell-back or build finds the client's share used gets that part `aggregator_busy` | `Retry-After` |
 
 Each call costs 10 units of the rate limit, 15 with a wallet: it reaches outside, and a free minute holds six of them.
 A refused call is answered before any outside call, so a stream of look-alikes costs the aggregator nothing. While the

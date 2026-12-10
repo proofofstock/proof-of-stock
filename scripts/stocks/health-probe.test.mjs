@@ -48,7 +48,7 @@ const base = await served('base'), rh = await served('robinhood')
 const baseKyberDown = await served('base', { aggregatorDown: true }), rhDown = await served('robinhood', { aggregatorDown: true })
 check('Base, quoted with a sell-back: passes', base.json.outcome === 'quoted' && judgeSimulate(base).ok === true, JSON.stringify(judgeSimulate(base)))
 check('Robinhood Chain, quoted with a sell-back: passes', rh.json.outcome === 'quoted' && judgeSimulate(rh).ok === true, JSON.stringify(judgeSimulate(rh)))
-check('...and both Base lines answered', JSON.stringify(sourceLines(base.json)) === JSON.stringify({ aerodrome: 'answered', kyberswap: 'answered' }), JSON.stringify(sourceLines(base.json)))
+check('...and every Base line answered (Uniswap\'s too, since 10.12)', JSON.stringify(sourceLines(base.json)) === JSON.stringify({ aerodrome: 'answered', kyberswap: 'answered', uniswap: 'answered' }), JSON.stringify(sourceLines(base.json)))
 check('Base with KyberSwap down: still a valid answer, and the kyberswap line is silent', judgeSimulate(baseKyberDown).ok === true && sourceLines(baseKyberDown.json).kyberswap === 'silent' && sourceLines(baseKyberDown.json).aerodrome === 'answered', JSON.stringify([judgeSimulate(baseKyberDown), sourceLines(baseKyberDown.json)]))
 check('Robinhood Chain with its only aggregator down: checked, unknown with a reason from the enum, a valid answer; the line silent', rhDown.json.outcome === 'checked' && rhDown.json.quote.result === 'unknown' && judgeSimulate(rhDown).ok === true && sourceLines(rhDown.json).kyberswap === 'silent', JSON.stringify([rhDown.json.outcome, judgeSimulate(rhDown)]))
 

@@ -62,8 +62,8 @@
     },
     {
       "name": "the honeypot: an unread sibling replaces a thin exit read",
-      "find": "  const best = ok.length ? ok.reduce((a, b) => (BigInt(b.amountOut) > BigInt(a.amountOut) ? b : a)) : (own || other)\n",
-      "replace": "  const best = ok.length && ok.length === read.length ? ok.reduce((a, b) => (BigInt(b.amountOut) > BigInt(a.amountOut) ? b : a)) : read.find((x) => x.result === 'unknown') || ok[0] || own || other\n",
+      "find": "  const best = ok.length ? ok.reduce((a, b) => (BigInt(b.amountOut) > BigInt(a.amountOut) ? b : a)) : (own || read[0])\n",
+      "replace": "  const best = ok.length && ok.length === read.length ? ok.reduce((a, b) => (BigInt(b.amountOut) > BigInt(a.amountOut) ? b : a)) : read.find((x) => x.result === 'unknown') || ok[0] || own || read[0]\n",
       "expect": "FAIL bestExit: a thin exit read beside one not read stays the sell-back"
     },
     {
@@ -86,8 +86,8 @@
     },
     {
       "name": "a fit on the quote alone goes first",
-      "find": "  const primary = FIT_SOURCES.find((src) => lines[src].fit === true && lines[src].exit_measured === true) || FIT_SOURCES.find((src) => lines[src].fit === true) || null\n",
-      "replace": "  const primary = FIT_SOURCES.find((src) => lines[src].fit === true) || null\n",
+      "find": "  const primary = order.find((src) => lines[src] && lines[src].fit === true && lines[src].exit_measured === true) || order.find((src) => lines[src] && lines[src].fit === true) || null\n",
+      "replace": "  const primary = order.find((src) => lines[src] && lines[src].fit === true) || null\n",
       "expect": "FAIL selectPrimary: a fit line whose exit was measured goes before"
     },
     {

@@ -1,0 +1,16 @@
+{
+  "_finding": "Outside review of #457 (10.12): the node-cap lock exercised the parsing alone; nothing pinned that the site hands the host env to it when it is built, so a mistyped STP_NODE_ANSWERS_PER_MIN stops the start instead of running as the default.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-simulate.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the site's simulator never reads the host env",
+      "find": "fetchImpl: simOpts.fetchImpl || fetchImpl, env: simOpts.env || process.env, now, log,",
+      "replace": "fetchImpl: simOpts.fetchImpl || fetchImpl, env: {}, now, log,",
+      "expect": "FAIL ...the site refuses STP_NODE_ANSWERS_PER_MIN of 0 when it is built"
+    }
+  ]
+}

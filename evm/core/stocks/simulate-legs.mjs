@@ -16,6 +16,12 @@ const label = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9\-/]/g, '').
 export function poolsOf (raw) {
   if (!raw || raw.result !== 'ok') return null
   if (raw.source === 'aerodrome' && /^0x[0-9a-f]{40}$/.test(low(raw.pool))) return [[{ pool: low(raw.pool), exchange: `aerodrome-cl-${raw.tickSpacing ?? 'unknown'}` }]]
+  // Uniswap's one pool: a v3 pool by its address, a v4 pool by its pool id (its tokens sit in the PoolManager).
+  if (raw.source === 'uniswap') {
+    if (raw.version === 'v3' && /^0x[0-9a-f]{40}$/.test(low(raw.pool))) return [[{ pool: low(raw.pool), exchange: `uniswap-v3-${raw.fee}` }]]
+    if (raw.version === 'v4' && /^0x[0-9a-f]{64}$/.test(low(raw.poolId))) return [[{ pool: low(raw.poolId), exchange: `uniswap-v4-${raw.fee}-${raw.tickSpacing}` }]]
+    return null
+  }
   const route = raw.routeSummary && Array.isArray(raw.routeSummary.route) ? raw.routeSummary.route : null
   if (!route) return null
   return route.map((p) => (Array.isArray(p) ? p.map((h) => ({ pool: low(h && h.pool), exchange: label(h && h.exchange) })) : []))

@@ -422,12 +422,24 @@ export function createMcpHttp (data) {
           if (r.status === 'unavailable') return fail(r.body.reason ? `No verdict for ${r.body.address} on ${chain}: the issuer's list names it, but the chain does not back it (${r.body.reason}). No answer is given for the batch rather than a wrong one.` : `The ${chain} registry is unavailable right now (registry_age_s: ${r.body.registry_age_s}). No answer is given rather than a wrong one; try again in a minute.`)
           results.push(r.body)
         }
-        const listed = results.filter((r) => r.listed), imp = results.filter((r) => r.impostor), rest = results.length - listed.length - imp.length
+        const listed = results.filter((r) => r.listed), imp = results.filter((r) => r.impostor)
+        // ⚠ ANOTHER ISSUER'S LIST UNREAD (outside review of #457, 10.12): an address off the primary registry while a
+        //   co-issuer list of the chain has not been read lately may be on that list (a real dShare, Dinari unread). It is
+        //   said first, as CANNOT TELL, and never counted among the addresses "not in the registry".
+        const unreadOf = (r) => (!r.listed && !r.impostor && Array.isArray(r.co_registries_unavailable) ? r.co_registries_unavailable : [])
+        const untold = results.filter((r) => unreadOf(r).length)
+        const rest = results.length - listed.length - imp.length - untold.length
         // Each listed symbol with its own issuer where that is not the chain's (outside audit 05.12, F7d): an address on
         // Ondo's list on Robinhood Chain is on Ondo's list, never said as Robinhood's.
         const own = { base: 'coinbase', robinhood: 'robinhood' }[args.chain]
         const named = (r) => (r.issuer && r.issuer !== own && ISSUER_NAME[r.issuer] ? `${r.symbol}, on ${ISSUER_NAME[r.issuer]}'s list` : r.symbol)
-        const parts = [`${listed.length} of ${results.length} address${results.length === 1 ? '' : 'es'} ${listed.length === 1 ? 'is' : 'are'} issuer-listed on ${chain}${listed.length ? ' (' + listed.map(named).join('; ') + ')' : ''}.`]
+        const parts = []
+        if (untold.length) {
+          const lists = [...new Set(untold.flatMap(unreadOf).map((x) => ISSUER_NAME[String(x).split(':')[0]] || String(x).split(':')[0]))]
+          const it = untold.length === 1 ? 'it' : 'them'
+          parts.push(`CANNOT TELL for ${untold.length} of ${results.length}: ${untold.map((r) => r.address).join(', ')} ${untold.length === 1 ? 'is' : 'are'} not in the ${r0issuer(results)} registry, but the ${lists.join(' and ')} list on ${chain} has not been read lately and may name ${it}. No verdict either way for ${it}; ask again later.`)
+        }
+        parts.push(`${listed.length} of ${results.length} address${results.length === 1 ? '' : 'es'} ${listed.length === 1 ? 'is' : 'are'} issuer-listed on ${chain}${listed.length ? ' (' + listed.map(named).join('; ') + ')' : ''}.`)
         if (imp.length) parts.push(`${imp.length} imitate${imp.length === 1 ? 's' : ''} a listed token: ` + imp.map((r) => `${r.address} ${r.impostor.imitates_symbol ? 'imitates ' + r.impostor.imitates_symbol + ', listed ' + r.impostor.listed_address : 'copies the issuer\'s naming'}`).join('; ') + '.')
         if (rest) parts.push(`${rest} ${rest === 1 ? 'is' : 'are'} not in the ${r0issuer(results)} registry (not necessarily fake: another issuer's token would be too).`)
         // An address that starts like the issuer's own is said to be not the issuer's, by address (22.11, $BINT).

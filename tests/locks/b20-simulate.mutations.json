@@ -86,8 +86,8 @@
     },
     {
       "name": "a refused wallet still runs the swap",
-      "find": "      !input.wallet ? Promise.resolve(null) : walletRefused ? Promise.resolve(walletRefused) : inTime(dryRun(quote), lateSim),",
-      "replace": "      !input.wallet ? Promise.resolve(null) : inTime(dryRun(quote), lateSim),",
+      "find": "walletRefused ? Promise.resolve(walletRefused) : !fitPrimary ? noRun('no_quote')",
+      "replace": "!fitPrimary ? noRun('no_quote')",
       "expect": "FAIL a wallet the receiver policy refuses: would_revert"
     },
     {

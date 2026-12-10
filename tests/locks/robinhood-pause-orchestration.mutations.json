@@ -26,8 +26,8 @@
     },
     {
       "name": "the mid is not handed to selectOnly",
-      "find": "amountIn, mid: midOfQuote })",
-      "replace": "amountIn, mid: null })",
+      "find": "amountIn, mid: midOfQuote, uniswap:",
+      "replace": "amountIn, mid: null, uniswap:",
       "expect": "FAIL not paused, the one pool's mid read at the quote's block"
     },
     {
