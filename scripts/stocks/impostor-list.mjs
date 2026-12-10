@@ -23,7 +23,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { isEntryPoint } from '../lib/invoked-directly.mjs'
 import { eachJsonl, dayFiles } from '../lib/jsonl.mjs'
-import { resemblance, resemblances, prefixSelfCheck, RESEMBLANCE_KINDS, ADDRESS_SIGNAL_KINDS, STRONG_RESEMBLANCE_KINDS } from '../../evm/core/stocks/impostor.mjs'
+import { resemblances, prefixSelfCheck, RESEMBLANCE_KINDS, ADDRESS_SIGNAL_KINDS, STRONG_RESEMBLANCE_KINDS } from '../../evm/core/stocks/impostor.mjs'
 import { CHAINS } from './stock-peg.mjs'
 import { recordCases, pendingCaseAddresses } from '../../evm/core/stocks/history.mjs'
 import { readTextEvidence } from './text-evidence.mjs'
@@ -45,7 +45,49 @@ export const MAX_INTERNAL_CANDIDATES = 5_000
 /** The token dataset has no day file: the list is not built, and nothing is written. */
 export class DatasetMissing extends Error {}
 
-export async function buildImpostorList ({ chain, tokenDataset, fetchImpl = fetch, now = () => Date.now(), sweepState = null, poolState = null }) {
+// The step's deadline (10.12): the Robinhood step ran past its 23-minute timeout and the list was not written for hours.
+// The unit gives each chain's list step a timeout (STEP_MS; impostor-list.test.mjs holds it equal to the timeouts in
+// deployment/systemd/stp-impostors.service). The tokens are checked until LIST_RESERVE_MS before it; what is left is deferred: those
+// tokens keep the previous run's entry, the next run checks them first (DEFERRED_FILE), and no case closes this run.
+// So the list is written before the timeout even when the checking is slow. A run that checked NOTHING is a failed run
+// (publishOutcome): nothing is written, so the old list goes stale and reads as unknown, never as a fresh list of
+// carried entries. Deferring two runs in a row is an ALARM: the step no longer fits its budget.
+export const STEP_MS = Object.freeze({ base: 15 * 60_000, robinhood: 23 * 60_000 })
+export const LIST_RESERVE_MS = 4 * 60_000
+export const DEFERRED_FILE = 'impostor-deferred.json'
+/** When the checking must stop, for a step that started at `startedAt`: Infinity for a chain with no step budget. */
+export const listDeadline = (chain, startedAt) => (STEP_MS[chain] ? startedAt + STEP_MS[chain] - LIST_RESERVE_MS : Infinity)
+// The clock is read once per this many tokens, not per token.
+const CLOCK_EVERY = 256
+
+/**
+ * What the entry point does with a built list: `write` false when the run checked no token of a non-empty dataset
+ * (the deadline came before the loop); `level` 'alarm' for that, and for a second run in a row that deferred tokens.
+ */
+export function publishOutcome ({ checked, deferred, tokens_scanned: scanned }, deferredBefore = 0) {
+  if (scanned > 0 && !checked) return { write: false, level: 'alarm' }
+  if (deferred > 0) return { write: true, level: deferredBefore > 0 ? 'alarm' : 'warn' }
+  return { write: true, level: 'ok' }
+}
+
+/** The addresses the last run deferred, from <pegDir>/DEFERRED_FILE; empty when there is none or it cannot be read. */
+export function readDeferred (pegDir, chain) {
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(pegDir, DEFERRED_FILE), 'utf8'))
+    if (!j || j.chain !== chain || !Array.isArray(j.addresses)) return []
+    return j.addresses.map((a) => String(a).toLowerCase()).filter((a) => /^0x[0-9a-f]{40}$/.test(a))
+  } catch (_) { return [] }
+}
+
+/** The last list this chain published, for the deferred tokens' entries; empty when there is none or it cannot be read. */
+export function readPrevious (pegDir) {
+  const read = (f) => { try { return JSON.parse(fs.readFileSync(path.join(pegDir, f), 'utf8')) } catch (_) { return null } }
+  const list = read('impostors.json'), names = read('stock-names.json')
+  return { items: Array.isArray(list?.items) ? list.items : [], names: names && typeof names.names === 'object' && names.names ? names.names : {} }
+}
+
+export async function buildImpostorList ({ chain, tokenDataset, fetchImpl = fetch, now = () => Date.now(), sweepState = null, poolState = null,
+  deadlineAt = Infinity, clock = Date.now, previous = null, carryFirst = [] }) {
   const C = CHAINS[chain]
   if (!C) throw new Error(`unknown chain ${chain}`)
   if (!tokenDataset) throw new Error('tokenDataset is required: the directory of the token streams this list is built from')
@@ -113,11 +155,20 @@ export async function buildImpostorList ({ chain, tokenDataset, fetchImpl = fetc
   const signalCounts = Object.fromEntries(ADDRESS_SIGNAL_KINDS.map((k) => [k, 0]))
   const itemSignals = {} // address of a published item → the internal signals it also carries
   const candidates = [] // tokens flagged by an internal signal only
-  for (const [address, t] of tok) {
+  // Last run's deferred tokens first, then the rest in dataset order; each checked once.
+  const carried = new Set([...carryFirst].filter((a) => tok.has(a)))
+  const order = [...carried]
+  for (const a of tok.keys()) if (!carried.has(a)) order.push(a)
+  let checked = 0
+  for (; checked < order.length; checked++) {
+    if (checked % CLOCK_EVERY === 0 && clock() >= deadlineAt) break
+    const address = order[checked], t = tok.get(address)
     const all = resemblances({ address, symbol: t.symbol, name: t.name }, registry, { chain, prefixCheck })
     const signals = all.hits.filter((h) => ADDRESS_SIGNAL_KINDS.includes(h.kind))
     for (const s of signals) signalCounts[s.kind]++
-    const published = (t.symbol || t.name) ? resemblance({ address, symbol: t.symbol, name: t.name }, registry) : null
+    // resemblance() is the first name hit of the same rules (impostor.mjs nameHits); taken from `all`, not computed twice.
+    const top = all.hits[0]
+    const published = (t.symbol || t.name) && top && RESEMBLANCE_KINDS.includes(top.kind) ? top : null
     if (signals.length) {
       const brief = signals.map((s) => ({ kind: s.kind, registry_symbol: s.registry_symbol, registry_address: s.registry_address, ...(s.zeros != null ? { zeros: s.zeros } : {}) }))
       if (published && STRONG_KINDS.includes(published.kind)) itemSignals[address] = brief
@@ -132,15 +183,31 @@ export async function buildImpostorList ({ chain, tokenDataset, fetchImpl = fetc
     items.push({ address, symbol: t.symbol, name: t.name, kind: r.kind, ticker: r.ticker, registry_symbol: r.registry_symbol, registry_address: r.registry_address,
       first_seen_at: t.first != null ? new Date(t.first).toISOString() : null, deployer: t.deployer })
   }
+  // The deferred tokens keep what the last published list said of them, so a listed copy stays listed and named.
+  const deferred = order.slice(checked)
+  if (deferred.length) {
+    const prevItems = new Map((previous?.items || []).map((it) => [it?.address, it]))
+    const prevNames = previous?.names || {}
+    for (const a of deferred) {
+      const it = prevItems.get(a)
+      // Not carried: a copy the issuer has listed since, or one of a stock that left the registry (a stale previous list).
+      if (it && STRONG_KINDS.includes(it.kind) && !regSet.has(a) && regSet.has(String(it.registry_address || '').toLowerCase())) items.push(it)
+      if (Array.isArray(prevNames[a]) && named < MAX_NAMES && !(a in names)) { names[a] = prevNames[a]; named++ }
+    }
+  }
   // Newest first; a copy whose first time is unknown (null) last, never read as "null" above every date (audit, 09.12).
   items.sort((a, b) => STRONG_KINDS.indexOf(a.kind) - STRONG_KINDS.indexOf(b.kind) || (a.first_seen_at == null) - (b.first_seen_at == null) || String(b.first_seen_at).localeCompare(String(a.first_seen_at)))
   return {
     generated_at: new Date(now()).toISOString(), chain, chain_id: C.chainId, issuer: C.issuer,
     note: 'Tokens outside the issuer registry whose symbol or name claims an issuer token. A claim with evidence, not a verdict.',
     registry_records: registry.length, tokens_scanned: tok.size, torn_files: tornFiles, counts,
+    // Tokens not checked this run (the step deadline): they keep the last list's entry, `counts` leaves them out, and no
+    // case closes (history.mjs reads a list with deferred tokens as incomplete).
+    deferred: deferred.length, checked,
     listed: Math.min(items.length, MAX_ITEMS), more: Math.max(0, items.length - MAX_ITEMS), truncated: items.length > MAX_ITEMS, items: items.slice(0, MAX_ITEMS),
     names,
     registry_addresses: regSet,
+    deferred_addresses: deferred,
     internal: {
       generated_at: new Date(now()).toISOString(), chain, chain_id: C.chainId,
       note: 'INTERNAL. Address-level radar signals, not published until their precision is measured (docs/stocks-truth-layer-tz.md §W2c).',
@@ -227,19 +294,31 @@ if (isEntryPoint(import.meta.url)) {
     if (!r.skipped && (r.error || (r.stuck && r.stuck.length))) console.error(`[stock-impostors] ALARM ${chain} pool sweep: ${r.error || `no progress on ${r.stuck.join(', ')}: ${r.stuck.map((id) => r.sources[id]?.error).join('; ')}`}`)
   } catch (e) { console.error('[stock-impostors] WARN pool sweep failed: ' + String(e && e.message || e).slice(0, 200)) }
   let built
-  try { built = await buildImpostorList({ chain, tokenDataset: dataset, now: () => at, sweepState: readSweep(pegDir), poolState: readPoolState(pegDir) }) } catch (e) {
+  const deferredBefore = readDeferred(pegDir, chain)
+  try {
+    built = await buildImpostorList({ chain, tokenDataset: dataset, now: () => at, sweepState: readSweep(pegDir), poolState: readPoolState(pegDir),
+      deadlineAt: listDeadline(chain, at), previous: readPrevious(pegDir), carryFirst: deferredBefore })
+  } catch (e) {
     // The public files, the internal file and the history all stay as the last good run left them (only the sweep, which
     // ran first, has kept its own finds). On Linux and Windows a write to stderr through a pipe is synchronous, so the
     // alarm line is in the journal before the process exits.
     if (e instanceof DatasetMissing) { console.error(`[stock-impostors] ALARM ${chain}: ${e.message}; the list, names, internal file and history are not written`); process.exit(1) }
     throw e
   }
-  const { names, internal, registry_addresses: registryAddresses, ...list } = built
+  const { names, internal, registry_addresses: registryAddresses, deferred_addresses: deferredAddresses, ...list } = built
+  const outcome = publishOutcome(list, deferredBefore.length)
+  if (!outcome.write) {
+    console.error(`[stock-impostors] ALARM ${chain}: the step deadline came before any token was checked ` + JSON.stringify({ checked: 0, deferred: list.deferred }) + '; the list, names, internal file and history are not written')
+    process.exit(1)
+  }
   if (internal.sweep.listed_only_swept.length) console.log('[stock-impostors] coverage ' + JSON.stringify({ chain, listed_only_by_sweep: internal.sweep.listed_only_swept.length, tokens_only_swept: internal.sweep.tokens_only_swept }))
   writeAtomically(path.join(root, 'stock-peg', 'impostors.json'), list)
   writeAtomically(path.join(root, 'stock-peg', 'stock-names.json'), namesFile({ ...list, names }))
   writeAtomically(path.join(root, 'stock-peg', INTERNAL_FILE), internal)
-  console.log('[stock-impostors] ' + JSON.stringify({ chain, scanned: list.tokens_scanned, counts: list.counts, listed: list.listed, torn_files: list.torn_files,
+  // Written every run, empty when nothing waits, so a carried-over token is never checked first twice.
+  writeAtomically(path.join(root, 'stock-peg', DEFERRED_FILE), { generated_at: list.generated_at, chain, addresses: deferredAddresses })
+  if (list.deferred) console.error(`[stock-impostors] ${outcome.level === 'alarm' ? 'ALARM' : 'WARN'} ${chain}: the step deadline came first` + (outcome.level === 'alarm' ? ' a second run in a row' : '') + '; ' + JSON.stringify({ checked: list.checked, deferred: list.deferred }) + ' token(s) keep the last entry and are checked first next run; their cases stay open')
+  console.log('[stock-impostors] ' + JSON.stringify({ chain, scanned: list.tokens_scanned, deferred: list.deferred, counts: list.counts, listed: list.listed, torn_files: list.torn_files,
     prefix_check: internal.prefix_check.active ? 'on' : `off:${internal.prefix_check.reason}` }))
   // The self-check firing on Base means Coinbase changed its deploy pattern: say it loudly in the journal.
   if (chain === 'base' && !internal.prefix_check.active) console.error('[stock-impostors] ALARM prefix signals off: ' + internal.prefix_check.reason)
@@ -253,9 +332,11 @@ if (isEntryPoint(import.meta.url)) {
     // Not a warning: no case opens on any token this run (history.mjs caseEvents, coFailed), so the unit fails and the
     // journal says it, until the list reads again (outside audit, 09.12).
     if (coFailed.length) { console.error('[stock-impostors] ALARM co-issuer list not read: no case opens or changes kind this run, closes still go in: ' + coFailed.join('; ')); process.exitCode = 1 }
-    const pending = pendingCaseAddresses({ root, list, registry: registryAddresses, chainId: CHAINS[chain].chainId, at, coListed, coFailed: coFailed.length > 0 })
+    // The history holds open only the deferred tokens' cases, so it is given their addresses (not published).
+    const caseList = { ...list, deferred_addresses: deferredAddresses }
+    const pending = pendingCaseAddresses({ root, list: caseList, registry: registryAddresses, chainId: CHAINS[chain].chainId, at, coListed, coFailed: coFailed.length > 0 })
     const textEvidence = pending.length ? await readTextEvidence({ chain, chainId: CHAINS[chain].chainId, addresses: pending, collector: new Map(list.items.map((it) => [it.address, { symbol: it.symbol, name: it.name }])) }) : new Map()
-    const h = recordCases({ root, list, registry: registryAddresses, chainId: CHAINS[chain].chainId, at, validate: validateV2, log: console.error, textEvidence, coListed, coFailed: coFailed.length > 0 })
+    const h = recordCases({ root, list: caseList, registry: registryAddresses, chainId: CHAINS[chain].chainId, at, validate: validateV2, log: console.error, textEvidence, coListed, coFailed: coFailed.length > 0 })
     if (pending.length) console.log('[stock-impostors] text evidence ' + JSON.stringify({ chain, asked: pending.length, read: textEvidence.size }))
     console.log('[stock-impostors] history ' + JSON.stringify({ chain, ...h }))
     if (h.invalid) process.exitCode = 1

@@ -6,7 +6,7 @@
 // Run: node evm/core/stocks/impostor.test.mjs
 
 import {
-  symbolBacksName, symbolBacksTicker, isMultiWord, resemblance, resemblances, prefixSelfCheck, addressLookalike, vanityZeros, chainOfRegistry,
+  registryCompany, symbolBacksName, symbolBacksTicker, isMultiWord, resemblance, resemblances, prefixSelfCheck, addressLookalike, vanityZeros, chainOfRegistry,
   ADDRESS_SIGNAL_KINDS, NEVER_IMPOSTOR_KINDS, RESEMBLANCE_KINDS, FULL_PREFIX_ZEROS, VANITY_MIN_ZEROS, LOOKALIKE_RULES,
 } from './impostor.mjs'
 import { IMPOSTOR_KINDS } from './verify.mjs'
@@ -226,6 +226,27 @@ console.log('every surface publishes the same strong kinds')
   check('render() in the page script: its strong set is exactly the strong kinds', named.length > 0 && [...named].sort().join() === [...STRONG_RESEMBLANCE_KINDS].sort().join(), strongLine)
   const schema = JSON.parse(fs.readFileSync(new URL('../../../docs/reference/passport.schema.json', import.meta.url), 'utf8'))
   check('the passport schema names every resemblance kind', JSON.stringify(schema).includes(JSON.stringify(RESEMBLANCE_KINDS)))
+}
+
+console.log('the forms kept per registry record (speed, 10.12) never differ from fresh ones')
+{
+  const rec = { address: '0x' + 'ab'.repeat(20), symbol: 'TSLA', name: 'Tesla • Robinhood Token', issuer: 'robinhood' }
+  const reg = [rec]
+  const tok = { address: '0x' + 'cd'.repeat(20), symbol: 'TSLAx', name: 'Tesla' }
+  check('a record is read as before', registryCompany(rec) === 'tesla' && resemblance(tok, reg)?.kind === 'registry_name')
+  rec.name = 'Rivian Automotive, Inc. • Robinhood Token'
+  check('a record whose name changed is read again, not from the kept form', registryCompany(rec) === 'rivian automotive' && resemblance(tok, reg) === null)
+  rec.symbol = 'tslax'
+  check('...and one whose symbol changed too', resemblance({ address: tok.address, symbol: 'TSLAX', name: 'x' }, reg)?.kind === 'ticker')
+  check('a record that is not an object is read as empty, as before', registryCompany(null) === '' && registryCompany(undefined) === '')
+  // The same answers, token by token, from the kept forms and from fresh copies of every record (nothing kept).
+  const recs = [{ address: '0x' + '11'.repeat(20), symbol: 'NVDAc', name: 'NVIDIA Corporation', issuer: 'coinbase' },
+    { address: '0x' + '22'.repeat(20), symbol: 'MCD', name: "McDonald's • Robinhood Token", issuer: 'robinhood' }]
+  const toks = [['NVDAc', 'x'], ['NVDA', 'NVIDIA'], ['mcd', "McDonald's"], ['MCD', 'Anything Robinhood Token'], ['nvda', 'moon'], ['', ''], ['PEPE', 'Pepe']]
+    .map(([symbol, name], i) => ({ address: '0x' + (i + 50).toString(16).padStart(40, '0'), symbol, name }))
+  const warm = toks.map((t) => JSON.stringify(resemblances(t, recs, { chain: 'robinhood' })))
+  const fresh = toks.map((t) => JSON.stringify(resemblances(t, recs.map((r) => ({ ...r })), { chain: 'robinhood' })))
+  check('every answer from the kept forms equals the answer from fresh records', warm.join() === fresh.join())
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

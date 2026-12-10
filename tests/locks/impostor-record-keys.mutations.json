@@ -1,0 +1,16 @@
+{
+  "_finding": "The forms derived from a registry record are kept between tokens for speed (10.12). A kept form must never outlive a change to the record, or a renamed or re-symboled listing would be matched by its old name.",
+  "target": "evm/core/stocks/impostor.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/impostor.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a kept form outlives a changed record",
+      "find": "  if (c && c.symbol === rec.symbol && c.name === rec.name && c.issuer === rec.issuer) return c",
+      "replace": "  if (c) return c",
+      "expect": "FAIL a record whose name changed is read again"
+    }
+  ]
+}

@@ -164,7 +164,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sweep-'))
   check('the copies the dataset never saw are listed, by the same rule', listed.join() === [COPY, COPY2].sort().join() && l.items.every((i) => i.kind === 'registry_symbol' && i.registry_address === REAL), JSON.stringify(l.items))
   check('...first seen when the sweep first found them', l.items.find((i) => i.address === COPY).first_seen_at === '2026-11-20T06:23:00.000Z')
   check('coverage: the internal file says what only the sweep found', l.internal.sweep.tokens_only_swept === 4 && l.internal.sweep.listed_only_swept.join() === [COPY, COPY2].sort().join())
-  check('the published keys are unchanged', Object.keys(l).join() === 'generated_at,chain,chain_id,issuer,note,registry_records,tokens_scanned,torn_files,counts,listed,more,truncated,items,names,registry_addresses,internal')
+  check('the published keys are unchanged (deferred: the step deadline, 10.12)', Object.keys(l).join() === 'generated_at,chain,chain_id,issuer,note,registry_records,tokens_scanned,torn_files,counts,deferred,checked,listed,more,truncated,items,names,registry_addresses,deferred_addresses,internal')
   const providerOnly = { tokens: { [COPY]: { symbol: 'SNDKc', name: 'Sandisk', text_from: 'provider', first_seen_at: '2026-11-20T00:00:00Z' } } }
   const l2 = await buildImpostorList({ chain: 'base', tokenDataset: ds, fetchImpl: cb, now: () => Date.now(), sweepState: providerOnly })
   check('a find the chain never answered is not listed on a provider\'s word', l2.items.length === 0 && l2.internal.sweep.tokens_only_swept === 0)

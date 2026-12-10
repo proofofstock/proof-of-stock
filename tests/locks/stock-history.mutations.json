@@ -26,9 +26,21 @@
     },
     {
       "name": "a partial list closes cases",
-      "find": "  const complete = !list.torn_files && !list.truncated\n",
+      "find": "  const complete = !list.torn_files && !list.truncated && deferredHeld !== null\n",
       "replace": "  const complete = true\n",
       "expect": "FAIL a torn day file closes nothing: a token missing from a partial list has not left it"
+    },
+    {
+      "name": "a list with deferred tokens closes cases",
+      "find": "  const deferredHeld = list.deferred ? (Array.isArray(list.deferred_addresses) ? new Set(list.deferred_addresses) : null) : new Set()\n",
+      "replace": "  const deferredHeld = new Set()\n",
+      "expect": "FAIL a list that deferred tokens to its next run (the step deadline) closes nothing"
+    },
+    {
+      "name": "a deferred list holds only its named cases open, not every case",
+      "find": "    else if (complete && !deferredHeld.has(a)) out.push",
+      "replace": "    else if (complete && !list.deferred) out.push",
+      "expect": "FAIL ...when it names them, only their cases stay open"
     },
     {
       "name": "prices enter the registry snapshot",

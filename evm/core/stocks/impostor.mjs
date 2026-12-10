@@ -47,8 +47,28 @@ export function companyName (name) {
 
 /** The company a registry record names: Robinhood writes "Tesla \u2022 Robinhood Token", Coinbase "Tesla, Inc.". */
 export function registryCompany (rec) {
+  return recordKeys(rec).company
+}
+
+// ⚠ SPEED, NOT A RULE (10.12): every token is compared with every registry record, and the forms derived from a record
+// (its company name, its ticker in letters and digits) cost a Unicode normalization each. Recomputed per token, they made
+// the Robinhood list (hundreds of thousands of tokens) take most of its step budget, and on 10.12 it ran past it. They
+// are computed once per record and kept beside it; a record whose symbol, name or issuer changed is computed again, so a
+// kept form never differs from a fresh one (impostor.test.mjs holds that).
+const RECORD_KEYS = new WeakMap()
+function recordKeys (rec) {
+  if (!rec || typeof rec !== 'object') return deriveKeys(rec)
+  const c = RECORD_KEYS.get(rec)
+  if (c && c.symbol === rec.symbol && c.name === rec.name && c.issuer === rec.issuer) return c
+  const k = deriveKeys(rec)
+  RECORD_KEYS.set(rec, k)
+  return k
+}
+function deriveKeys (rec) {
   const raw = typeof rec?.name === 'string' ? rec.name.replace(/\s*\u2022?\s*robinhood\s+token\s*$/i, '') : ''
-  return companyName(raw)
+  const company = companyName(raw), ticker = tickerOf(rec)
+  return { symbol: rec?.symbol, name: rec?.name, issuer: rec?.issuer, company, ticker, tickerLower: ticker.toLowerCase(),
+    tickerAlnum: alnum(ticker), companyAlnum: alnum(company), nameLower: rec?.name ? normalizeUntrusted(rec.name).toLowerCase() : null }
 }
 
 /** The ticker a registry symbol stands for: Coinbase appends a lower-case `c` (NVDAc → NVDA); Robinhood does not. */
@@ -152,7 +172,8 @@ function nameHits (identity, recs) {
   const asWritten = typeof identity.name === 'string' ? identity.name : ''
   if ((ROBINHOOD_NAME.test(name) || ROBINHOOD_NAME.test(asWritten)) && recs.some((r) => r.issuer === 'robinhood')) {
     const stem = name.replace(/\s+robinhood\s+token\s*$/i, '').trim().toLowerCase()
-    const r = recs.find((x) => x.issuer === 'robinhood' && (tickerOf(x).toLowerCase() === sym.toLowerCase() || (x.name && normalizeUntrusted(x.name).toLowerCase().startsWith(stem))))
+    const symLower = sym.toLowerCase()
+    const r = recs.find((x) => { if (x.issuer !== 'robinhood') return false; const k = recordKeys(x); return k.tickerLower === symLower || (k.nameLower != null && k.nameLower.startsWith(stem)) })
     hits.push({ kind: 'issuer_name_suffix', ticker: r ? tickerOf(r) : null, registry_symbol: r ? r.symbol : null, registry_address: r ? r.address : null })
   }
   // The whole name IS a listed company's name ("NVIDIA", "McDonald's", "Marvell Technology"): the token takes the share's
@@ -183,7 +204,7 @@ function nameHits (identity, recs) {
   const nameKey = keyOf(companyName(identity.name)), nameRaw = keyOf(identity.name), symKey = shownAscii(sym)
   if (symKey && (nameKey || nameRaw)) {
     const both = recs.find((x) => {
-      const tk = alnum(tickerOf(x)), co = alnum(registryCompany(x))
+      const { tickerAlnum: tk, companyAlnum: co } = recordKeys(x)
       if (symKey !== tk && symKey !== co) return false
       const names = [nameKey, nameRaw].filter(Boolean)
       return (co && names.includes(co)) || (distinctiveTicker(tk) && names.includes(tk))
@@ -191,7 +212,8 @@ function nameHits (identity, recs) {
     if (both) hits.push(hit('name_and_symbol', both))
   }
   if (sym) {
-    const t = recs.find((r) => tickerOf(r).toLowerCase() === sym.toLowerCase())
+    const symLower = sym.toLowerCase()
+    const t = recs.find((r) => recordKeys(r).tickerLower === symLower)
     if (t) hits.push(hit('ticker', t))
   }
   return hits

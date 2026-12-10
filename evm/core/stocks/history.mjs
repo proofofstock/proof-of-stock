@@ -141,7 +141,10 @@ export function caseEvents (open, list, { registry, at, chainId, firstArchive, c
       out.push({ ...base('kind_changed', 'observed'), ...caseFields(it), flagged_at: prev.flagged_at ?? null, previous_kind: prev.kind })
     }
   }
-  const complete = !list.torn_files && !list.truncated
+  // Tokens the list deferred to its next run (the step deadline) were not checked: their absence proves nothing, so only
+  // their cases are held open. A list that says it deferred some without naming them holds every case.
+  const deferredHeld = list.deferred ? (Array.isArray(list.deferred_addresses) ? new Set(list.deferred_addresses) : null) : new Set()
+  const complete = !list.torn_files && !list.truncated && deferredHeld !== null
   for (const [a, prev] of open) {
     if (now.has(a)) continue
     // Listed by the issuer: we were wrong or early, and that is kept and counted. Checked first, and whatever the
@@ -151,7 +154,7 @@ export function caseEvents (open, list, { registry, at, chainId, firstArchive, c
     // look-alike had mended its ways.
     if (registry.has(a)) out.push({ ...base('listed', 'observed'), ...caseFields(prev), flagged_at: prev.flagged_at ?? null })
     else if (co.has(a)) out.push({ ...base('listed', 'observed'), ...caseFields(prev), flagged_at: prev.flagged_at ?? null, listed_by: co.get(a) })
-    else if (complete) out.push({ ...base('gone', 'observed'), ...caseFields(prev), flagged_at: prev.flagged_at ?? null, gone_reason: goneReason(prev, registry) })
+    else if (complete && !deferredHeld.has(a)) out.push({ ...base('gone', 'observed'), ...caseFields(prev), flagged_at: prev.flagged_at ?? null, gone_reason: goneReason(prev, registry) })
   }
   return out
 }

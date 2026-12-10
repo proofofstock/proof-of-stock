@@ -89,6 +89,9 @@ console.log('H1: the case archive')
   const open = replayCases([{ event: 'opened', address: A, kind: 'registry_symbol', registry_address: R, flagged_at: null }])
   check('a torn day file closes nothing: a token missing from a partial list has not left it', caseEvents(open, list([], { torn_files: 1 }), { registry: new Set(), at: T0, chainId: 8453, firstArchive: false }).length === 0)
   check('a truncated list closes nothing', caseEvents(open, list([], { truncated: true }), { registry: new Set(), at: T0, chainId: 8453, firstArchive: false }).length === 0)
+  check('a list that deferred tokens to its next run (the step deadline) closes nothing', caseEvents(open, list([], { deferred: 5 }), { registry: new Set(), at: T0, chainId: 8453, firstArchive: false }).length === 0)
+  check('...when it names them, only their cases stay open; a checked token that is gone closes', caseEvents(open, list([], { deferred: 1, deferred_addresses: [A] }), { registry: new Set(), at: T0, chainId: 8453, firstArchive: false }).length === 0 &&
+    caseEvents(open, list([], { deferred: 1, deferred_addresses: ['0x' + '77'.repeat(20)] }), { registry: new Set(), at: T0, chainId: 8453, firstArchive: false })[0]?.event === 'gone')
   check('a listing closes a case even when the list was partial', caseEvents(open, list([], { torn_files: 1 }), { registry: new Set([A]), at: T0, chainId: 8453, firstArchive: false })[0]?.event === 'listed')
   check('the schema refuses a backfilled row that claims a flag time', !validateV2('stock-case', { _schema_version: '1.0', chain_id: 1, event: 'opened', at: new Date(T0).toISOString(), source: 'backfilled', backfill_source: 'x', rule_version: 'v', address: A, kind: 'k', registry_symbol: null, registry_address: null, first_seen_at: null, flagged_at: new Date(T0).toISOString() }).valid)
 }

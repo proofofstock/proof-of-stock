@@ -1,0 +1,70 @@
+{
+  "_finding": "On 10.12 the Robinhood list step ran past its 23-minute timeout run after run, so the list on the site went stale for hours. The list must always be written before the step deadline: the checking stops in time, the tokens left keep the last published entry, and the next run checks them first. A run that checked no token is a failed run: nothing is written and the journal says ALARM, so a frozen list is never published under a fresh time.",
+  "target": "scripts/stocks/impostor-list.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/impostor-list.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the checking ignores the deadline",
+      "find": "    if (checked % CLOCK_EVERY === 0 && clock() >= deadlineAt) break\n",
+      "replace": "",
+      "expect": "FAIL the run stops at the deadline and returns a list to write"
+    },
+    {
+      "name": "the deferred tokens are not checked first next run",
+      "find": "  const carried = new Set([...carryFirst].filter((a) => tok.has(a)))",
+      "replace": "  const carried = new Set()",
+      "expect": "FAIL the next run checks the carried tokens first"
+    },
+    {
+      "name": "a deferred copy drops off the list",
+      "find": "      if (it && STRONG_KINDS.includes(it.kind) && !regSet.has(a) && regSet.has(String(it.registry_address || '').toLowerCase())) items.push(it)\n",
+      "replace": "",
+      "expect": "FAIL a deferred copy the last list held stays listed"
+    },
+    {
+      "name": "the deadline leaves no reserve for the writes",
+      "find": "startedAt + STEP_MS[chain] - LIST_RESERVE_MS",
+      "replace": "startedAt + STEP_MS[chain]",
+      "expect": "FAIL the checking stops LIST_RESERVE_MS before"
+    },
+    {
+      "name": "the step budgets drift from the unit",
+      "find": "robinhood: 23 * 60_000 }",
+      "replace": "robinhood: 30 * 60_000 }",
+      "expect": "FAIL the robinhood list step"
+    },
+    {
+      "name": "a run that checked nothing is published",
+      "find": "  if (scanned > 0 && !checked) return { write: false, level: 'alarm' }\n",
+      "replace": "",
+      "expect": "FAIL ...and a run that checked nothing is a failed run"
+    },
+    {
+      "name": "the entry point writes a nothing-checked run anyway",
+      "find": "  if (!outcome.write) {",
+      "replace": "  if (false) {",
+      "expect": "FAIL the entry point refuses a nothing-checked run before it writes anything"
+    },
+    {
+      "name": "deferring twice in a row is only a warning",
+      "find": "level: deferredBefore > 0 ? 'alarm' : 'warn'",
+      "replace": "level: 'warn'",
+      "expect": "FAIL ...and ALARM the second run in a row"
+    },
+    {
+      "name": "a carried copy keeps a stock that left the registry",
+      "find": " && regSet.has(String(it.registry_address || '').toLowerCase())) items.push(it)",
+      "replace": ") items.push(it)",
+      "expect": "FAIL a carried copy of a stock no longer in the registry is not carried"
+    },
+    {
+      "name": "the entry point builds without the deadline",
+      "find": "deadlineAt: listDeadline(chain, at), previous",
+      "replace": "deadlineAt: Infinity, previous",
+      "expect": "FAIL ...and builds with the deadline"
+    }
+  ]
+}

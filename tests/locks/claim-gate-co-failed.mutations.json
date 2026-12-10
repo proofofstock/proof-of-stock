@@ -26,8 +26,8 @@
     },
     {
       "name": "closes are held back too",
-      "find": "    else if (complete) out.push(",
-      "replace": "    else if (complete && !coFailed) out.push(",
+      "find": "    else if (complete && !deferredHeld.has(a)) out.push(",
+      "replace": "    else if (complete && !deferredHeld.has(a) && !coFailed) out.push(",
       "expect": "FAIL ...while a case whose token left the flags still closes"
     }
   ]

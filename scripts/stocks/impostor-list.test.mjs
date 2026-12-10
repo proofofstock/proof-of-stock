@@ -9,7 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
-import { buildImpostorList, writeAtomically, historyNotMigrated, DatasetMissing, INTERNAL_FILE, MAX_INTERNAL_CANDIDATES } from './impostor-list.mjs'
+import { buildImpostorList, publishOutcome, writeAtomically, historyNotMigrated, DatasetMissing, INTERNAL_FILE, MAX_INTERNAL_CANDIDATES, STEP_MS, LIST_RESERVE_MS, listDeadline, readDeferred, readPrevious, DEFERRED_FILE } from './impostor-list.mjs'
 import { geckoToPairs, mergePairs } from './gecko-pools.mjs'
 import { COINBASE_URL } from '../../evm/core/stocks/registries.mjs'
 import { RUN_BUDGET } from './impostor-buyers.mjs'
@@ -53,6 +53,73 @@ console.log('the impostor list')
   check('written whole, with no temporary file left', JSON.parse(fs.readFileSync(f, 'utf8')).items.length === 1 && !fs.readdirSync(path.dirname(f)).some((n) => n.includes('.tmp-')))
 }
 
+console.log('the step deadline: the list is written in time, and what is left waits for the next run')
+{
+  // 600 tokens: two strong copies at the very end, so a run that stops early must carry them.
+  const ds = path.join(tmp, 'deadline-dataset')
+  const rows = []
+  for (let i = 0; i < 600; i++) rows.push({ token_address: '0x' + i.toString(16).padStart(40, '0'), symbol: 'MEME' + i, name: 'Meme ' + i, observed_at: '2026-12-01T00:00:00Z' })
+  const late1 = '0x' + 'f1'.repeat(20), late2 = '0x' + 'f2'.repeat(20)
+  rows.push({ token_address: late1, symbol: 'NVDAc', name: 'NVIDIA', observed_at: '2026-12-01T00:00:00Z' })
+  rows.push({ token_address: late2, symbol: 'nvda', name: 'nvda moon', observed_at: '2026-12-01T00:00:00Z' })
+  fs.mkdirSync(path.join(ds, 'static'), { recursive: true })
+  fs.writeFileSync(path.join(ds, 'static', 'token-static-2026-12-01.jsonl'), rows.map((r) => JSON.stringify(r)).join('\n') + '\n')
+  const at = Date.parse('2026-12-10T09:23:00Z')
+  // A clock that moves a minute every read: the deadline arrives after a few reads, whatever the machine's speed.
+  const ticking = () => { let t = at; return () => (t += 60_000) }
+  const deadlineAt = at + 3 * 60_000
+  const previous = { items: [{ address: late1, symbol: 'NVDAc', name: 'NVIDIA', kind: 'registry_symbol', ticker: 'NVDA', registry_symbol: 'NVDAc', registry_address: A, first_seen_at: '2026-12-01T00:00:00.000Z', deployer: null }],
+    names: { [late1]: ['NVDAc', 'NVIDIA'], [late2]: ['nvda', 'nvda moon'] } }
+  const l = await buildImpostorList({ chain: 'base', tokenDataset: ds, fetchImpl, now: () => at, deadlineAt, clock: ticking(), previous })
+  check('the run stops at the deadline and returns a list to write', l.deferred > 0 && l.deferred < 602 && Array.isArray(l.items), `deferred ${l.deferred}`)
+  check('it says how many tokens it deferred, and which', l.deferred === l.deferred_addresses.length && l.deferred_addresses.includes(late1) && l.deferred_addresses.includes(late2))
+  check('a deferred copy the last list held stays listed, with the last entry', l.items.some((it) => it.address === late1 && it.kind === 'registry_symbol' && it.registry_address === A))
+  check('...and a deferred token the last list named stays named', l.names[late1]?.[0] === 'NVDAc' && l.names[late2]?.[0] === 'nvda')
+  check('it says how many it checked; together they are every token', l.checked > 0 && l.checked + l.deferred === l.tokens_scanned)
+  // A carried entry whose stock left the registry since is dropped, not republished with a dangling official contract.
+  const gone = { items: [{ ...previous.items[0], registry_address: '0x' + '99'.repeat(20) }], names: previous.names }
+  const stale = await buildImpostorList({ chain: 'base', tokenDataset: ds, fetchImpl, now: () => at, deadlineAt, clock: ticking(), previous: gone })
+  check('a carried copy of a stock no longer in the registry is not carried', stale.deferred > 0 && !stale.items.some((it) => it.address === late1))
+
+  // The next run checks the deferred tokens FIRST, so they are not left behind again by the same deadline.
+  const next = await buildImpostorList({ chain: 'base', tokenDataset: ds, fetchImpl, now: () => at, deadlineAt, clock: ticking(), previous: null, carryFirst: l.deferred_addresses })
+  check('the next run checks the carried tokens first: both copies are judged afresh', !next.deferred_addresses.includes(late1) && !next.deferred_addresses.includes(late2) &&
+    next.items.some((it) => it.address === late1 && it.kind === 'registry_symbol') && next.counts.ticker >= 1, JSON.stringify(next.items.map((i) => i.address)))
+  check('...and defers the rest in their place', next.deferred > 0)
+  const all = await buildImpostorList({ chain: 'base', tokenDataset: ds, fetchImpl, now: () => at })
+  check('with no deadline every token is checked and nothing is deferred', all.deferred === 0 && all.deferred_addresses.length === 0 && all.items.some((it) => it.address === late1))
+  const none = await buildImpostorList({ chain: 'base', tokenDataset: ds, fetchImpl, now: () => at, deadlineAt: at, clock: () => at + 1, previous })
+  check('a deadline already past: nothing is checked', none.deferred === 602 && none.checked === 0)
+  check('...and a run that checked nothing is a failed run: nothing written, ALARM', publishOutcome(none, 0).write === false && publishOutcome(none, 0).level === 'alarm')
+  check('a run that deferred some is written, WARN the first time', publishOutcome(l, 0).write === true && publishOutcome(l, 0).level === 'warn')
+  check('...and ALARM the second run in a row', publishOutcome(l, 5).write === true && publishOutcome(l, 5).level === 'alarm')
+  check('a run that checked every token is written quietly', publishOutcome(all, 7).write === true && publishOutcome(all, 7).level === 'ok')
+  // The entry point acts on it before any write (the order is read from its source: the run needs a live registry).
+  const src = fs.readFileSync(path.join(HERE, 'impostor-list.mjs'), 'utf8')
+  const gate = src.indexOf('if (!outcome.write) {'), firstWrite = src.indexOf("writeAtomically(path.join(root, 'stock-peg', 'impostors.json')")
+  check('the entry point refuses a nothing-checked run before it writes anything', gate > 0 && firstWrite > gate && src.slice(gate, gate + 400).includes('process.exit(1)'))
+  check('...and builds with the deadline, the last list and the carried tokens', /deadlineAt: listDeadline\(chain, at\), previous: readPrevious\(pegDir\), carryFirst: deferredBefore/.test(src))
+
+  // The carry-over file: what the entry point writes and reads back.
+  const peg = path.join(tmp, 'deadline-peg')
+  writeAtomically(path.join(peg, DEFERRED_FILE), { generated_at: 'x', chain: 'base', addresses: [late1, 'not-an-address', late2.toUpperCase().replace('0X', '0x')] })
+  check('the deferred file is read back, malformed addresses dropped', readDeferred(peg, 'base').join() === [late1, late2].join())
+  check('...another chain\'s file, or none, defers nothing', readDeferred(peg, 'robinhood').length === 0 && readDeferred(path.join(tmp, 'no-peg'), 'base').length === 0)
+  writeAtomically(path.join(peg, 'impostors.json'), { items: previous.items })
+  writeAtomically(path.join(peg, 'stock-names.json'), { names: previous.names })
+  const p = readPrevious(peg)
+  check('the last published list and names are read back for the deferred tokens', p.items.length === 1 && p.names[late2][1] === 'nvda moon')
+  check('...and a root with neither gives empty ones, not an error', readPrevious(path.join(tmp, 'no-peg')).items.length === 0)
+
+  // The deadline is the unit's timeout less the reserve, per chain; the unit holds the same timeouts (layout.test.mjs).
+  check('the checking stops LIST_RESERVE_MS before the step\'s timeout', listDeadline('robinhood', at) === at + STEP_MS.robinhood - LIST_RESERVE_MS && listDeadline('base', at) === at + STEP_MS.base - LIST_RESERVE_MS)
+  const unit = fs.readFileSync(path.join(ROOT, 'deployment', 'systemd', 'stp-impostors.service'), 'utf8')
+  for (const c of ['base', 'robinhood']) {
+    const m = new RegExp(`timeout --kill-after=30s (\\d+)m /usr/bin/node [^;]*impostor-list\\.mjs --chain=${c} `).exec(unit)
+    check(`the ${c} list step's timeout in the unit is STEP_MS.${c}`, m && Number(m[1]) * 60_000 === STEP_MS[c], m && m[1])
+  }
+}
+
 console.log('a deployer the backfill found later')
 {
   const root = path.join(tmp, 'sidecar')
@@ -88,7 +155,8 @@ console.log('the internal radar signals (W2-static)')
   const l = await buildImpostorList({ chain: 'base', tokenDataset: root, fetchImpl: fx, now: () => Date.parse('2026-11-08T12:00:00Z') })
   // names, registry_addresses (for the case archive, TZ §H1) and internal are split off by the entry point before
   // impostors.json is written, so the published file keeps exactly the legacy keys.
-  const LEGACY_KEYS = 'generated_at,chain,chain_id,issuer,note,registry_records,tokens_scanned,torn_files,counts,listed,more,truncated,items,names,registry_addresses,internal'
+  // `deferred` (10.12): how many tokens the step deadline left for the next run, 0 on a run that checked them all.
+  const LEGACY_KEYS = 'generated_at,chain,chain_id,issuer,note,registry_records,tokens_scanned,torn_files,counts,deferred,checked,listed,more,truncated,items,names,registry_addresses,deferred_addresses,internal'
   const ITEM_KEYS = 'address,symbol,name,kind,ticker,registry_symbol,registry_address,first_seen_at,deployer'
   check('the published list keeps today\'s keys; the radar sits only under `internal`', Object.keys(l).join() === LEGACY_KEYS, Object.keys(l).join())
   check('published items keep today\'s fields, with no signals on them', l.items.every((i) => Object.keys(i).join() === ITEM_KEYS))
