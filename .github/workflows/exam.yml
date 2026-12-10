@@ -26,6 +26,10 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
+      # The exam reads the issuer lists through evm/core/stocks/registries.mjs, which imports @noble/hashes: without the
+      # dependencies it stopped at ERR_MODULE_NOT_FOUND and no report landed from 09.12 (the canary had the same, 10.12).
+      # Runtime ones only, from the lock, no install scripts.
+      - run: npm ci --ignore-scripts --omit=dev --no-audit --no-fund
       - name: Run the exam
         id: exam
         run: node scripts/exam.mjs --out="$RUNNER_TEMP/exam"
@@ -35,6 +39,8 @@ jobs:
         env:
           PUSH_TOKEN: ${{ github.token }}
         run: |
+          # An exam that wrote nothing (it threw before the report) must not read as a publish failure: say so and stop.
+          if [ ! -f "$RUNNER_TEMP/exam/latest.json" ]; then echo '::error::the exam wrote no report (see the "Run the exam" step)'; exit 1; fi
           git config user.name 'Proof of Stock'
           git config user.email 'hello@proofofstock.com'
           git fetch origin exam || true

@@ -82,5 +82,10 @@ check('...the checkouts keep no credential, and only the publish step holds the 
 // of the same job could read it (pre-merge audit, 08.12).
 check('...and the token goes to the push alone, never into the checkout\'s git config', !/git config [^\n]*extraheader/.test(wf) && /git -c http\.https:\/\/github\.com\/\.extraheader=[^\n]* push origin HEAD:exam\n/.test(wf))
 
+// 09.12: the daily run died at ERR_MODULE_NOT_FOUND (@noble/hashes, imported by registries.mjs) because nothing installed
+// the dependencies; no report landed and the site answered 503 for a day and a half.
+check('...installs the runtime dependencies from the lock, without install scripts, before it runs the exam (registries.mjs imports @noble/hashes)', /- run: npm ci --ignore-scripts --omit=dev[^\n]*\n\s*- name: Run the exam/.test(wf))
+check('...and the publish step says so when the exam wrote no report, before touching the branch', wf.indexOf('latest.json" ]') > 0 && wf.indexOf('latest.json" ]') < wf.indexOf('git config user.name'))
+
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) { for (const x of failures) console.log(x); process.exit(1) }
