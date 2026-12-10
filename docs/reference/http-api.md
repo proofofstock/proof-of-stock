@@ -19,7 +19,8 @@ curl -s 'https://proofofstock.com/verify?chain=base&address=0xb20000000000000000
   "issuer": "coinbase", "symbol": "NVDAc", "name": "NVIDIA Corporation", "isin": "US67066G1040", "minted": true,
   "listed_on_other_chain": null, "impostor": null, "delisted_at": null,
   "registry_age_s": 120, "checked_at": "2026-11-10T15:00:00.000Z",
-  "passport": "https://proofofstock.com/?base=NVDAc", "case": null
+  "passport": "https://proofofstock.com/?chain=base&address=0xb20000000000000000000078ee7ce2fe4908108c",
+  "page_by_ticker": "https://proofofstock.com/?base=NVDAc", "case": null
 }
 ```
 
@@ -74,7 +75,7 @@ the owner clears it by hand every verdict route answers `503` from the switch: `
 `/badge.svg`, `/tokenlist.json`, `/denylist.json` and `/agent-test/*`. Treat that `503` like any other: no answer, never
 "not listed". How it works and what trips it: [`deployment/KILLSWITCH.md`](https://github.com/proofofstock/proof-of-stock/blob/main/deployment/KILLSWITCH.md).
 
-Other public paths: `/` (the page; `/?base=NVDAc` and `/?chain=base&address=0x…` open one token), `/demo` (the Demo
+Other public paths: `/` (the page; `/?base=NVDAc` opens an issuer's token by its ticker for a person; `/?chain=base&address=0x…` opens exactly one contract), `/demo` (the Demo
 Agent: an agent's search and buy, run live in the browser, with nothing signed), `/agent-test` (the agent test, for
 people), `/docs/`,
 `/docs/changelog.md`, `/llms.txt`, `/llms-full.txt`, and the MCP server at [`/mcp`](./tools.md).

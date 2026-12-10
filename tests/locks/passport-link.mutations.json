@@ -1,0 +1,16 @@
+{
+  "_finding": "An integrator reported (10.12) that a listed token's passport link was the ticker form, which resolves by name and can open a different token than the one checked. Every answer about an address links to its passport by that address, listed or not; the ticker page is the separate field page_by_ticker.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/passlink.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a listed token's passport link is the ticker form again",
+      "find": "r.body.passport = `${publicOrigin}${publicPath}/?chain=${chain}&address=${r.body.address}`",
+      "replace": "r.body.passport = r.body.listed && r.body.issuer === CHAINS[chain].issuer ? `${publicOrigin}${publicPath}/?${chain}=${encodeURIComponent(r.body.symbol)}` : `${publicOrigin}${publicPath}/?chain=${chain}&address=${r.body.address}`",
+      "expect": "FAIL a listed token: passport is by address"
+    }
+  ]
+}

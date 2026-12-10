@@ -1062,7 +1062,7 @@ console.log('verify and badge')
 {
   const v = await get('/stocks/verify?chain=base&address=' + A.toUpperCase().replace('0X', '0x'))
   const vb = await v.json()
-  check('verify: a registry address is listed, whatever its case, with a short passport link', v.status === 200 && vb.listed === true && vb.symbol === 'NVDAc' && vb.passport === 'https://proofofstock.com/?base=NVDAc' && v.headers.get('access-control-allow-origin') === '*')
+  check('verify: a registry address is listed, whatever its case, with an address-bound passport link', v.status === 200 && vb.listed === true && vb.symbol === 'NVDAc' && vb.passport === `https://proofofstock.com/?chain=base&address=${A}` && vb.page_by_ticker === 'https://proofofstock.com/?base=NVDAc' && v.headers.get('access-control-allow-origin') === '*')
   const out = await (await get('/stocks/verify?chain=base&address=' + X)).json()
   check('verify: an address outside the registry is not listed and names the registry checked', out.listed === false && out.registries_checked[0] === 'coinbase:base' && /address=0x(ee){20}/.test(out.passport))
   check('verify: the /api/ path answers the same', (await (await get('/stocks/api/verify?chain=base&address=' + A)).json()).listed === true)

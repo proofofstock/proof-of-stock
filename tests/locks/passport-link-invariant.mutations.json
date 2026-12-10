@@ -1,0 +1,22 @@
+{
+  "_finding": "Cross-route invariant (10.12): every answer about one address links to our token pages and APIs by exactly that chain and address; a link that drops the address (or names a ticker or another address) opens another token than the one checked. check_before_buy's passport link is broken here on purpose; the invariant must go red on that route, over HTTP and over MCP.",
+  "target": "apps/stocks-check-before-buy.mjs",
+  "runner": [
+    "node",
+    "apps/passlink-invariant.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "check_before_buy's passport link loses the address",
+      "find": "passport: `${origin}/api/passport?chain=${i.chain}&address=${i.token}`,",
+      "replace": "passport: `${origin}/api/passport?chain=${i.chain}`,",
+      "expect": "FAIL invariant: check_before_buy, listed on base"
+    },
+    {
+      "name": "check_before_buy's simulate link names another address",
+      "find": "simulate: `${origin}/api/simulate?chain=${i.chain}&token=${i.token}&usd=${i.usd}`,",
+      "replace": "simulate: `${origin}/api/simulate?chain=${i.chain}&token=0x0000000000000000000000000000000000000001&usd=${i.usd}`,",
+      "expect": "FAIL invariant: MCP check_before_buy, unlisted on robinhood"
+    }
+  ]
+}

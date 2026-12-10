@@ -12,6 +12,12 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
 
 ## [Unreleased]
 
+### Changed
+- **`passport` in `/verify` (single and batch) and in MCP `verify_stock_tokens` is always bound to the address checked**
+  (`/?chain=<chain>&address=<address>`), listed or not. It was the ticker form for an issuer-listed token, which resolves
+  by name and could open another token than the one asked about (integrator report, 10.12). The readable page by ticker
+  stays for people and search, and is offered as the new field `page_by_ticker` on an issuer-listed token. A new field:
+  a minor change.
 ### Fixed
 - **A node that hangs is left for the next one** (outside audit, 09.12). The callers give a chain call 5 s, and a node
   that held it that long used up the caller's time, which the failover read as the caller giving up: the hung node was

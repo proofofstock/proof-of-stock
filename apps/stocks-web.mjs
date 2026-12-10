@@ -1542,7 +1542,10 @@ export function createStocksWeb ({
     if (r.status === 'ok') {
       // Another issuer's own list on this chain may name the address (apps/stocks-co-issuers.mjs): listed, by that issuer.
       r.body = coLists.widenVerify(chain, r.body)
-      r.body.passport = r.body.listed && r.body.issuer === CHAINS[chain].issuer ? `${publicOrigin}${publicPath}/?${chain}=${encodeURIComponent(r.body.symbol)}` : `${publicOrigin}${publicPath}/?chain=${chain}&address=${r.body.address}`
+      // The link is bound to the address that was checked, listed or not: a ticker link resolves by name and can open another token.
+      r.body.passport = `${publicOrigin}${publicPath}/?chain=${chain}&address=${r.body.address}`
+      // The readable page by ticker stays for people, as a separate field, only where the name is this issuer's own.
+      if (r.body.listed && r.body.issuer === CHAINS[chain].issuer && r.body.symbol) r.body.page_by_ticker = `${publicOrigin}${publicPath}/?${chain}=${encodeURIComponent(r.body.symbol)}`
       if (!r.body.listed && !r.body.impostor && imp?.truncated) r.body.impostor_list_truncated = true
       r.body.case = caseSummary(chain, r.body.address)
     }
