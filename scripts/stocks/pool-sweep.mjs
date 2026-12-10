@@ -45,6 +45,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { readTextEvidence, decodeText, MAX_PER_RUN } from './text-evidence.mjs'
 import { ONCHAIN, rpcUrlOf } from './onchain-pools.mjs'
+import { logsSpanFor, redactUrls } from './rpc-operators.mjs'
 import { resemblances, RESEMBLANCE_KINDS } from '../../evm/core/stocks/impostor.mjs'
 import { V4_POOL_MANAGERS } from '../../apps/simulate/quote-kyberswap.mjs'
 
@@ -112,7 +113,7 @@ export const TIME_FILL_PER_RUN = 50
 const TIMEOUT_MS = 30_000
 const ADDR = /^0x[0-9a-f]{40}$/
 const ZERO = '0x' + '0'.repeat(40)
-const TOO_MANY = /exceeds limit|too many|query returned more than|response size|range too large|block range|only \d+ are allowed|limit exceeded/i
+const TOO_MANY = /exceeds limit|too many|query returned more than|response size|range too large|block range|only \d+ are allowed|limit exceeded|range over \d+ blocks is not supported/i
 
 /**
  * The saved state; a fresh one when there is no file yet. ⚠ null when the file is there but cannot be read: starting
@@ -145,14 +146,26 @@ export function tokensOfLog (log) {
   return at.map((i) => log.topics[i]).filter((t) => /^0x0{24}[0-9a-fA-F]{40}$/.test(String(t))).map((t) => ('0x' + t.slice(26)).toLowerCase()).filter((a) => a !== ZERO)
 }
 
+/** The most of an error answer's body read for its JSON-RPC error. */
+const ERROR_BODY_BYTES = 16 * 1024
 class RpcError extends Error { constructor (m, code, status) { super(m); this.code = code; this.status = status } }
+
+/** A node's own words, as text, with every URL in them redacted (a keyed URL carries its key), at most 200 characters. */
+const nodeWords = (m) => redactUrls(String(m)).slice(0, 200)
 
 async function rpc (fetchImpl, url, method, params) {
   const r = await fetchImpl(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(TIMEOUT_MS) })
   if (r.status === 429) throw new RpcError('429', 429, 429)
-  if (!r.ok) throw new RpcError(`answered ${r.status}`, null, r.status)
+  // ⚠ A REFUSAL CAN COME WITH AN HTTP ERROR (10.12). dRPC answers a log range wider than it serves with HTTP 500 and a
+  //   JSON-RPC error (code 22, "range over 100000 blocks is not supported"): its words are kept, so the window is halved
+  //   (TOO_MANY) instead of the source ending. A body that is no JSON-RPC error stays "answered <status>".
+  if (!r.ok) {
+    let said = null
+    try { const j = JSON.parse(await cappedText(r, ERROR_BODY_BYTES)); if (j && j.error && j.error.message) said = j.error } catch (_) {}
+    throw new RpcError(`answered ${r.status}` + (said ? ': ' + nodeWords(said.message) : ''), said ? said.code : null, r.status)
+  }
   const j = JSON.parse(await cappedText(r, MAX_RESPONSE_BYTES))
-  if (j && j.error) throw new RpcError(String(j.error.message || 'rpc error').slice(0, 200), j.error.code, 200)
+  if (j && j.error) throw new RpcError(nodeWords(j.error.message || 'rpc error'), j.error.code, 200)
   return j.result
 }
 
@@ -322,7 +335,10 @@ export async function runPoolSweep ({ chain, dir, registry, fetchImpl = fetch, e
   const state = readPoolState(dir)
   if (!state) return { chain, done: false, error: `${POOL_FILE} is there but cannot be read: nothing swept, the file left as it is`, stuck: [] }
   const startedAt = now()
-  const { url } = rpcUrlOf(chain, env)
+  const { url, label } = rpcUrlOf(chain, env)
+  // Each window at most what this node's operator serves (rpc-operators.mjs logsSpanFor; the host's own node also by
+  // STP_LOGS_RANGE_<CHAIN>): the keyed drpc.org node refuses Robinhood logs over 100,000 blocks (10.12).
+  const span = logsSpanFor(chain, url, MAX_SPAN[chain] || 10_000, { own: label === 'custom', env })
   const regSet = new Set(registry.map((r) => String(r.address).toLowerCase()))
   const nowIso = new Date(startedAt).toISOString()
   const out = { chain, calls: 0, reads: 0, kept: 0, capped: 0, retried: 0, given_up: 0, sources: {}, done: true, stuck: [] }
@@ -432,7 +448,7 @@ export async function runPoolSweep ({ chain, dir, registry, fetchImpl = fetch, e
     const s = out.sources[source.id] = { from: state.cursors[source.address] ?? 0, windows: 0, tokens: 0, kept: 0, error: null }
     let from = s.from
     while (from <= head && !spent()) {
-      const want = Math.min(head, from + (MAX_SPAN[chain] || 10_000) - 1)
+      const want = Math.min(head, from + span - 1)
       let w
       try { w = await logsWindow({ fetchImpl, url, source, from, to: want, sleep, paceMs }) } catch (e) { s.error = String(e && e.message || e).slice(0, 160); break }
       out.calls += w.calls

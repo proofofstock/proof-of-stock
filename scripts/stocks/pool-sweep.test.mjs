@@ -8,6 +8,7 @@ import { TOPIC, tokensOfLog, logsWindow, runPoolSweep, readSplitting, readPoolSt
 import { buildImpostorList } from './impostor-list.mjs'
 import { DS_SWEEP_BUDGET, DS_PACE_MS, GECKO_SWEEP_BUDGET, GECKO_PACE_MS } from './symbol-sweep.mjs'
 import { RUN_BUDGET as BUYERS_BUDGET } from './impostor-buyers.mjs'
+import { logsSpanFor, OPERATOR_LOGS_SPAN } from './rpc-operators.mjs'
 
 let pass = 0, fail = 0
 const check = (label, ok, detail) => { if (ok) pass++; else { fail++; console.log(`  FAIL ${label}${detail ? ': ' + detail : ''}`) } }
@@ -472,6 +473,82 @@ console.log('a block time the node is down for spends no time try; a block it re
   check('a node that refuses that block: the copy spends one', readPoolState(d).tokens[T1].time_tries === 1, JSON.stringify(readPoolState(d).tokens[T1]))
 }
 
+
+// The keyed drpc.org node (10.12): Robinhood logs over DRPC_SPAN blocks are refused with HTTP 500 and code 22. A stand-in,
+// answering as the real one does; KEYED is a made-up URL of that operator (never a real key).
+const DRPC_SPAN = 100_000
+const KEYED = 'https://lb.drpc.live/robinhood/not-a-real-key'
+const drpcLike = (node) => {
+  const windows = []
+  const fetchImpl = async (url, init) => {
+    const { method, params } = JSON.parse(init.body)
+    if (method === 'eth_getLogs') {
+      const q = params[0], from = parseInt(q.fromBlock, 16), to = parseInt(q.toBlock, 16)
+      windows.push(to - from + 1)
+      if (to - from + 1 > DRPC_SPAN) {
+        const body = JSON.stringify({ jsonrpc: '2.0', id: 1, error: { code: 22, message: 'eth_getLogs range over 100000 blocks is not supported on robinhood, request a narrower fromBlock/toBlock range' } })
+        return { ok: false, status: 500, text: async () => body }
+      }
+    }
+    return node.fetchImpl(url, init)
+  }
+  return { fetchImpl, windows }
+}
+
+console.log("a node's own log span: no window wider than its operator serves (10.12: the keyed node refused every Robinhood window)")
+{
+  check('drpc.org serves Robinhood logs over 100,000 blocks at most, a tenth of the sweep\'s window', OPERATOR_LOGS_SPAN['drpc.org'].robinhood === DRPC_SPAN && MAX_SPAN.robinhood > DRPC_SPAN)
+  check('...so a window to its node is cut to that, under either of its names', logsSpanFor('robinhood', KEYED, MAX_SPAN.robinhood) === DRPC_SPAN && logsSpanFor('robinhood', 'https://robinhood.drpc.org', MAX_SPAN.robinhood) === DRPC_SPAN)
+  check("...the chain's own public node keeps the sweep's window, and so does that operator on a chain it serves wider", logsSpanFor('robinhood', 'https://rpc.mainnet.chain.robinhood.com', MAX_SPAN.robinhood) === MAX_SPAN.robinhood && logsSpanFor('base', 'https://lb.drpc.live/base/k', MAX_SPAN.base) === MAX_SPAN.base)
+  check("the host's own node is also held to STP_LOGS_RANGE_<CHAIN>, never widened by it", logsSpanFor('robinhood', 'https://other.example/rpc', MAX_SPAN.robinhood, { own: true, env: { STP_LOGS_RANGE_ROBINHOOD: '50000' } }) === 50_000 && logsSpanFor('robinhood', KEYED, MAX_SPAN.robinhood, { own: true, env: { STP_LOGS_RANGE_ROBINHOOD: '5000000' } }) === DRPC_SPAN)
+  check("...and never widens a narrower window the caller asks for", logsSpanFor('robinhood', 'https://other.example/rpc', 10_000, { own: true, env: { STP_LOGS_RANGE_ROBINHOOD: '50000' } }) === 10_000)
+  check("...and a public node is not", logsSpanFor('robinhood', 'https://other.example/rpc', MAX_SPAN.robinhood, { env: { STP_LOGS_RANGE_ROBINHOOD: '50000' } }) === MAX_SPAN.robinhood)
+
+  const head = 3 * DRPC_SPAN + CONFIRMATIONS
+  const own = fakeNode({ head, logs: [] }), ownWindows = []
+  const ownFetch = async (url, init) => {
+    const { method, params } = JSON.parse(init.body)
+    if (method === 'eth_getLogs') ownWindows.push(parseInt(params[0].toBlock, 16) - parseInt(params[0].fromBlock, 16) + 1)
+    return own.fetchImpl(url, init)
+  }
+  await runPoolSweep({ chain: 'robinhood', dir: path.join(tmp, 'own-range', 'stock-peg'), registry: REG, fetchImpl: ownFetch, env: { STP_RPC_ROBINHOOD: 'https://other.example/rpc', STP_LOGS_RANGE_ROBINHOOD: '50000' }, sleep: noSleep, readEvidence: fakeText(TEXTS).readEvidence, budget: { calls: 1000, reads: 100 } })
+  check("a whole run on the host's own node of another operator: its windows are STP_LOGS_RANGE_ROBINHOOD wide", ownWindows.length > 0 && ownWindows.every((w) => w <= 50_000) && ownWindows.includes(50_000), JSON.stringify(ownWindows.slice(0, 3)))
+
+  const d = path.join(tmp, 'keyed', 'stock-peg')
+  const node = drpcLike(fakeNode({ head, logs: [v4(100, COPY1, WETH), v4(2 * DRPC_SPAN + 100, COPY2, WETH)] }))
+  const r = await runPoolSweep({ chain: 'robinhood', dir: d, registry: REG, fetchImpl: node.fetchImpl, env: { STP_RPC_ROBINHOOD: KEYED }, sleep: noSleep, readEvidence: fakeText(TEXTS).readEvidence, budget: { calls: 1000, reads: 100 } })
+  const st = readPoolState(d)
+  check('a whole run on the keyed node: no window wider than it serves, no source stuck, both copies found', node.windows.length > 0 && node.windows.every((w) => w <= DRPC_SPAN) && Object.values(r.sources).every((x) => !x.error) && Boolean(st.tokens[COPY1]) && Boolean(st.tokens[COPY2]), JSON.stringify({ w: node.windows.slice(0, 4), e: Object.values(r.sources).map((x) => x.error) }))
+}
+
+console.log('a refusal that comes with HTTP 500 still halves the window (10.12: dRPC, code 22), a bare 500 still fails')
+{
+  const node = drpcLike(fakeNode({ head: 2_000_000, logs: [v4(10, COPY1, WETH), v4(60_000, COPY2, WETH)] }))
+  let w = null; try { w = await logsWindow({ fetchImpl: node.fetchImpl, url: KEYED, source: { address: PM, topics: [[TOPIC.v4Initialize]] }, from: 0, to: 999_999, sleep: noSleep }) } catch (e) { w = { error: e.message } }
+  check('the window is halved until the node serves it, and its logs are read', !w.error && w.to < DRPC_SPAN && w.logs.length === 2 && node.windows[0] === 1_000_000, JSON.stringify({ e: w.error, to: w.to, n: node.windows.length }))
+  // dRPC's own words alone, without the "toBlock range" tail another pattern already reads, are enough.
+  const terse = async (url, init) => {
+    const q = JSON.parse(init.body).params[0]
+    if (parseInt(q.toBlock, 16) - parseInt(q.fromBlock, 16) + 1 > DRPC_SPAN) return { ok: false, status: 500, text: async () => JSON.stringify({ error: { code: 22, message: 'eth_getLogs range over 100000 blocks is not supported on robinhood' } }) }
+    return { ok: true, status: 200, text: async () => JSON.stringify({ jsonrpc: '2.0', id: 1, result: [] }), json: async () => ({ jsonrpc: '2.0', id: 1, result: [] }) }
+  }
+  let t = null; try { t = await logsWindow({ fetchImpl: terse, url: KEYED, source: { address: PM, topics: [[TOPIC.v4Initialize]] }, from: 0, to: 999_999, sleep: noSleep }) } catch (e) { t = { error: e.message } }
+  check("...dRPC's words alone ('range over N blocks is not supported') are read as too large", !t.error && t.to < DRPC_SPAN, JSON.stringify(t))
+  let bareCalls = 0
+  const bare = async () => { bareCalls++; return { ok: false, status: 500, text: async () => '<html>bad gateway</html>' } }
+  let threw = null; try { await logsWindow({ fetchImpl: bare, url: KEYED, source: { address: PM, topics: [[TOPIC.v4Initialize]] }, from: 0, to: 999_999, sleep: noSleep }) } catch (e) { threw = e }
+  check('...a 500 with no such words still ends the source at once, named as before', Boolean(threw) && /^answered 500$/.test(threw.message) && bareCalls === 1, JSON.stringify({ m: threw && threw.message, calls: bareCalls }))
+  const leaky = async () => ({ ok: false, status: 500, text: async () => JSON.stringify({ error: { code: -32000, message: 'upstream https://lb.drpc.live/robinhood/not-a-real-key failed' } }) })
+  let leak = null; try { await logsWindow({ fetchImpl: leaky, url: KEYED, source: { address: PM, topics: [[TOPIC.v4Initialize]] }, from: 0, to: 10, sleep: noSleep }) } catch (e) { leak = e }
+  check("...and a node's words never repeat a URL (a keyed one carries its key)", Boolean(leak) && !/not-a-real-key|https?:/.test(leak.message) && /answered 500: upstream <node> failed/.test(leak.message), leak && leak.message)
+  // The same words in an HTTP 200 answer (some nodes answer every error that way) are redacted too, and words that are
+  // no text (an object, a number) are read as text, never thrown as something else.
+  const ok200 = (error) => async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ jsonrpc: '2.0', id: 1, error }) })
+  let leak200 = null; try { await logsWindow({ fetchImpl: ok200({ code: -32000, message: 'upstream https://lb.drpc.live/robinhood/not-a-real-key failed' }), url: KEYED, source: { address: PM, topics: [[TOPIC.v4Initialize]] }, from: 0, to: 10, sleep: noSleep }) } catch (e) { leak200 = e }
+  check("...in an HTTP 200 error answer as well", Boolean(leak200) && !/not-a-real-key|https?:/.test(leak200.message) && /^upstream <node> failed$/.test(leak200.message), leak200 && leak200.message)
+  let odd = null; try { await logsWindow({ fetchImpl: ok200({ code: -32000, message: { at: 'https://lb.drpc.live/robinhood/not-a-real-key' } }), url: KEYED, source: { address: PM, topics: [[TOPIC.v4Initialize]] }, from: 0, to: 10, sleep: noSleep }) } catch (e) { odd = e }
+  check("...and words that are no text are read as text, redacted", Boolean(odd) && typeof odd.message === 'string' && !/not-a-real-key/.test(odd.message), odd && String(odd.message))
+}
 fs.rmSync(tmp, { recursive: true, force: true })
 console.log(`\n${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

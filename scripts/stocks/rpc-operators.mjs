@@ -61,3 +61,21 @@ export function logsRangeOf (chain, fallback, env = process.env) {
   const n = Number(v)
   return Number.isInteger(n) && n >= LOGS_RANGE_MIN && n <= LOGS_RANGE_MAX ? n : fallback
 }
+
+/**
+ * The widest eth_getLogs an operator serves on a chain, as its own refusal says. 10.12: drpc.org refuses Robinhood logs
+ * over 100,000 blocks ("range over 100000 blocks is not supported", HTTP 500, code 22), so the pool sweep's million-block
+ * windows failed on the host's keyed node every run. A caller asks no wider of that operator.
+ */
+export const OPERATOR_LOGS_SPAN = Object.freeze({ 'drpc.org': Object.freeze({ robinhood: 100_000 }) })
+/**
+ * The block span of one eth_getLogs to `url` on `chain`: at most `widest` (the caller's own cap), at most what its
+ * operator serves (OPERATOR_LOGS_SPAN), and, for the host's own node (`own`), at most STP_LOGS_RANGE_<CHAIN>.
+ */
+export function logsSpanFor (chain, url, widest, { own = false, env = process.env } = {}) {
+  let span = widest
+  const cap = OPERATOR_LOGS_SPAN[operatorOf(url)]?.[chain]
+  if (Number.isInteger(cap)) span = Math.min(span, cap)
+  if (own) span = Math.min(span, logsRangeOf(chain, span, env))
+  return span
+}

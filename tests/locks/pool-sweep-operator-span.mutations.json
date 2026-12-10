@@ -1,0 +1,52 @@
+{
+  "_finding": "Production alert, 10.12: from 09.12, when the host's keyed node became STP_RPC_ROBINHOOD, every source of the Robinhood pool sweep answered 500. The node's operator (drpc.org) refuses Robinhood eth_getLogs over 100,000 blocks with HTTP 500 and JSON-RPC code 22, and the sweep asked windows ten times that, and ended the source on a 500. The sweep now asks no wider than the node's operator serves (and the host's own node no wider than STP_LOGS_RANGE_<CHAIN>), and a refusal that comes with an HTTP error is read for its words, so it halves the window.",
+  "target": "scripts/stocks/pool-sweep.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/pool-sweep.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the window ignores the node's span",
+      "find": "      const want = Math.min(head, from + span - 1)",
+      "replace": "      const want = Math.min(head, from + (MAX_SPAN[chain] || 10_000) - 1)",
+      "expect": "FAIL a whole run on the keyed node: no window wider than it serves"
+    },
+    {
+      "name": "the host's own node is not held to its range",
+      "find": "{ own: label === 'custom', env }",
+      "replace": "{ own: false, env }",
+      "expect": "FAIL a whole run on the host's own node of another operator"
+    },
+    {
+      "name": "dRPC's refusal is not read as too large",
+      "find": "|limit exceeded|range over \\d+ blocks is not supported/i",
+      "replace": "|limit exceeded/i",
+      "expect": "FAIL ...dRPC's words alone"
+    },
+    {
+      "name": "an error answer's body is not read",
+      "find": "if (j && j.error && j.error.message) said = j.error",
+      "replace": "if (false) said = j.error",
+      "expect": "FAIL the window is halved until the node serves it"
+    },
+    {
+      "name": "a node's words in an HTTP error answer repeat its URL",
+      "find": "': ' + nodeWords(said.message)",
+      "replace": "': ' + String(said.message)",
+      "expect": "FAIL ...and a node's words never repeat a URL"
+    },
+    {
+      "name": "any 500 halves the window",
+      "find": "  if (e && TOO_MANY.test(e.message) && end > from)",
+      "replace": "  if (e && (TOO_MANY.test(e.message) || e.status === 500) && end > from)",
+      "expect": "FAIL ...a 500 with no such words still ends the source at once"
+    },
+    {
+      "name": "a node's words in an HTTP 200 error answer repeat its URL",
+      "find": "throw new RpcError(nodeWords(j.error.message || 'rpc error'), j.error.code, 200)",
+      "replace": "throw new RpcError(String(j.error.message || 'rpc error').slice(0, 200), j.error.code, 200)",
+      "expect": "FAIL ...in an HTTP 200 error answer as well"
+    }
+  ]
+}

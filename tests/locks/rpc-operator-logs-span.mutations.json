@@ -1,0 +1,40 @@
+{
+  "_finding": "Production alert, 10.12: drpc.org refuses Robinhood eth_getLogs over 100,000 blocks (HTTP 500, code 22), and the pool sweep's windows to the host's keyed node failed every run. logsSpanFor caps a window by what its operator serves, and by STP_LOGS_RANGE_<CHAIN> for the host's own node, never wider.",
+  "target": "scripts/stocks/rpc-operators.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/pool-sweep.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "drpc.org's Robinhood span is forgotten",
+      "find": "'drpc.org': Object.freeze({ robinhood: 100_000 })",
+      "replace": "'drpc.org': Object.freeze({})",
+      "expect": "FAIL drpc.org serves Robinhood logs over 100,000 blocks at most"
+    },
+    {
+      "name": "the operator's span is not applied",
+      "find": "  if (Number.isInteger(cap)) span = Math.min(span, cap)\n",
+      "replace": "",
+      "expect": "FAIL ...so a window to its node is cut to that"
+    },
+    {
+      "name": "STP_LOGS_RANGE widens the host's node past its operator",
+      "find": "  if (own) span = Math.min(span, logsRangeOf(chain, span, env))",
+      "replace": "  if (own) span = logsRangeOf(chain, span, env)",
+      "expect": "FAIL the host's own node is also held to STP_LOGS_RANGE_<CHAIN>, never widened by it"
+    },
+    {
+      "name": "STP_LOGS_RANGE applies to every node",
+      "find": "  if (own) span = Math.min(span, logsRangeOf(chain, span, env))",
+      "replace": "  span = Math.min(span, logsRangeOf(chain, span, env))",
+      "expect": "FAIL ...and a public node is not"
+    },
+    {
+      "name": "a narrower window the caller asks for is widened to STP_LOGS_RANGE",
+      "find": "  if (own) span = Math.min(span, logsRangeOf(chain, span, env))",
+      "replace": "  if (own) span = Math.min(cap ?? Infinity, logsRangeOf(chain, span, env))",
+      "expect": "FAIL ...and never widens a narrower window the caller asks for"
+    }
+  ]
+}
