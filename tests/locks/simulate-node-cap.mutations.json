@@ -1,0 +1,28 @@
+{
+  "_finding": "Outside review, 09.12: the host's keyed node is billed per call and a dry run is never cached, so the whole server answers at most STP_NODE_ANSWERS_PER_MIN simulate_buy answers that reach a node in any 60 s; past it, busy (503, Retry-After) before any node call. A malformed value is refused at start.",
+  "target": "apps/stocks-simulate.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-simulate.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "no server-wide cap",
+      "find": "    if (!nodePermit()) { counters.node_busy++; return { status: 503, busy: true, body: { error: NODE_BUSY, retry_after_s: NODE_BUSY_RETRY_S }, headers: { 'retry-after': String(NODE_BUSY_RETRY_S) } } }\n",
+      "replace": "",
+      "expect": "FAIL past the minute's node answers, every client is \"busy\""
+    },
+    {
+      "name": "the window never slides",
+      "find": "    while (nodeAnswers.length && t - nodeAnswers[0] >= 60_000) nodeAnswers.shift()\n",
+      "replace": "",
+      "expect": "FAIL ...and a minute later the node is asked again"
+    },
+    {
+      "name": "a malformed value read as the default",
+      "find": "  if (!Number.isInteger(perMin) || perMin < 1 || perMin > NODE_ANSWERS_MAX) throw new Error(",
+      "replace": "  if (false) throw new Error(",
+      "expect": "FAIL STP_NODE_ANSWERS_PER_MIN of 0, a fraction, a word or past the most is refused at start"
+    }
+  ]
+}

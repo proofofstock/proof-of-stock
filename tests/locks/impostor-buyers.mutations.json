@@ -62,8 +62,8 @@
     },
     {
       "name": "only the first node is ever asked",
-      "find": "    for (const url of urls) {\n      if (refused.has(url))",
-      "replace": "    for (const url of urls.slice(0, 1)) {\n      if (refused.has(url))",
+      "find": "    for (const url of (awake.length ? awake : open)) {\n",
+      "replace": "    for (const url of (awake.length ? awake : open).slice(0, 1)) {\n",
       "expect": "FAIL the logs node down: the next node answers, nothing lost"
     },
     {

@@ -1,0 +1,22 @@
+{
+  "_finding": "Outside review, 09.12: STP_LOGS_RANGE_<CHAIN> is plain decimal digits inside the bounds; a zero, a sign, a fraction, an exponent or a hex form gives the caller's default, so a typo never stalls a cursor.",
+  "target": "scripts/stocks/rpc-operators.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/rpc-operators.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "any number form accepted",
+      "find": "  if (!/^[0-9]+$/.test(String(v).trim())) return fallback\n",
+      "replace": "",
+      "expect": "FAIL a value that is not a whole number inside the bounds is ignored"
+    },
+    {
+      "name": "no lower bound",
+      "find": "n >= LOGS_RANGE_MIN && ",
+      "replace": "",
+      "expect": "FAIL a value that is not a whole number inside the bounds is ignored"
+    }
+  ]
+}

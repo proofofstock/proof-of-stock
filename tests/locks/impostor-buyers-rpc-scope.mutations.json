@@ -1,0 +1,52 @@
+{
+  "_finding": "Outside review, 09.12: the look-alike buyers' RPC client. A 403 bars a node from that method only; a node that outlasts every 429 wait rests instead of costing its waits on every call; and a wide STP_LOGS_RANGE window is sent to the host's own node only, never to a keyless one.",
+  "target": "scripts/stocks/impostor-buyers.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/impostor-buyers.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a 403 bars the node from every method",
+      "find": "  const refuses = (url, method) => Boolean(refused.get(url)?.has(method))",
+      "replace": "  const refuses = (url, method) => refused.has(url)",
+      "expect": "FAIL a 403 to one method keeps the node for the others"
+    },
+    {
+      "name": "a node out of quota never rests",
+      "find": "          if (e && e.status === 429) restUntil.set(url, now() + restMs)\n",
+      "replace": "",
+      "expect": "FAIL a node that keeps saying 429 rests"
+    },
+    {
+      "name": "a rest never ends",
+      "find": "if (now() >= t) { restUntil.delete(url); return false } return true }",
+      "replace": "return true }",
+      "expect": "FAIL ...and after its rest it is asked again"
+    },
+    {
+      "name": "with every node resting, none is asked",
+      "find": "    for (const url of (awake.length ? awake : open)) {",
+      "replace": "    for (const url of awake) {",
+      "expect": "FAIL ...with every node resting, they are asked anyway"
+    },
+    {
+      "name": "a wide window goes to every node",
+      "find": "        if (Number.isInteger(cap) && cap > 0 && span > cap) { fitSpan = Math.max(fitSpan || 0, cap); continue }",
+      "replace": "",
+      "expect": "FAIL a wide window is sent to the host's node only"
+    },
+    {
+      "name": "the host's range for every node",
+      "find": "  return (url) => (own.has(url) ? w : narrow)",
+      "replace": "  return (url) => w",
+      "expect": "FAIL the host's range is the keyed node's"
+    },
+    {
+      "name": "keyless nodes count as the host's own",
+      "find": "      wide: uniq([env.STP_LOGS_RPC_BASE, env.STP_RPC_BASE]),",
+      "replace": "      wide: uniq([env.STP_LOGS_RPC_BASE, env.STP_RPC_BASE, m.rpc, BASE_LOGS_DRPC, 'https://base-rpc.publicnode.com']),",
+      "expect": "FAIL the host's range is the keyed node's"
+    }
+  ]
+}

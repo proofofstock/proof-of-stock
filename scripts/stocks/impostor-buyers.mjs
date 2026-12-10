@@ -131,6 +131,11 @@ export const BACKFILL_BUDGET = Object.freeze({ calls: 200_000, ms: 8 * 3600e3, b
 export const PACE_MS = 250
 /** A node's 429: the same node is asked again after each of these waits, then the next node (09.12). */
 export const RATE_LIMIT_WAITS_MS = Object.freeze([2_000, 5_000])
+/**
+ * A node that still says 429 after every wait rests this long: the calls of the run go to the other nodes meanwhile, so
+ * a node out of quota costs its waits once, not on every call (outside review, 09.12; as apps/b20-reader.mjs rests one).
+ */
+export const RATE_LIMIT_REST_MS = 60_000
 /** dRPC's keyless endpoint: the issuer mirror's default logs node on Base (MIRRORS.base.rpc), after the host's own. */
 export const BASE_LOGS_DRPC = 'https://base.drpc.org'
 /** A look-alike's senders remembered as "not a pool", at most (past this they are asked again, which only costs calls). */
@@ -179,6 +184,15 @@ export const BUYS_CHAINS = Object.freeze({
 
 /** The log window of a chain: STP_LOGS_RANGE_<CHAIN> when the host sets one, else BUYS_CHAINS' (rpc-operators.mjs). */
 export const buysLogsRange = (chain, env = process.env) => logsRangeOf(chain, BUYS_CHAINS[chain]?.logsRange, env)
+/**
+ * The widest log window one node of the chain is asked for: the host's own nodes (`wide`, rpcUrls) take the range the
+ * host set; every other node, the chain's default. A wide window is never sent to a keyless node, which would refuse it
+ * and spend the run's calls on halvings (outside review, 09.12).
+ */
+export function logsSpanOf (chain, wide, env = process.env) {
+  const narrow = BUYS_CHAINS[chain]?.logsRange, w = buysLogsRange(chain, env), own = new Set(wide || [])
+  return (url) => (own.has(url) ? w : narrow)
+}
 
 /**
  * The nodes of a chain, in the order they are tried: for logs, and for every other call. A URL is never written down.
@@ -187,23 +201,25 @@ export const buysLogsRange = (chain, env = process.env) => logsRangeOf(chain, BU
  */
 export function rpcUrls (chain, env = process.env) {
   const m = MIRRORS[chain], o = ONCHAIN[chain]
-  if (!m || !o) return { logs: [], calls: [] }
+  if (!m || !o) return { logs: [], calls: [], wide: [] }
   const uniq = (xs) => [...new Set(xs.filter(Boolean))]
   if (chain === 'base') {
     return {
       logs: uniq([env.STP_LOGS_RPC_BASE, env.STP_RPC_BASE, m.rpc, BASE_LOGS_DRPC, 'https://base-rpc.publicnode.com']),
       calls: uniq([env.STP_RPC_BASE || o.rpc, 'https://base-rpc.publicnode.com', m.rpc]),
+      wide: uniq([env.STP_LOGS_RPC_BASE, env.STP_RPC_BASE]),
     }
   }
   return {
     logs: uniq([env[m.env], m.rpc, env[o.env]]),
     calls: uniq([env[o.env] || o.rpc, env[m.secondEnv], m.rpc]),
+    wide: uniq([env[m.env], env[o.env]]),
   }
 }
 
 // ---- RPC
 
-class RpcError extends Error { constructor (m, { tooMany = false, status = null } = {}) { super(m); this.tooMany = tooMany; this.status = status } }
+class RpcError extends Error { constructor (m, { tooMany = false, status = null, fitSpan = null } = {}) { super(m); this.tooMany = tooMany; this.status = status; this.fitSpan = fitSpan } }
 /** A message with every URL in it replaced: a host's own node URL may carry a key, and Node's fetch errors quote it. */
 export const redact = (m) => String(m).replace(/[a-z][a-z0-9+.-]*:\/\/[^\s'"()<>]+/gi, '<node>')
 /** The run's budget is spent: stop between windows, nothing is wrong. */
@@ -214,11 +230,24 @@ export class BudgetOut extends Error {}
  * `force` lets a call past it (the rest of a window already fitted to the budget).
  * ⚠ A 429 IS WAITED FOR; A 403 IS NOT A FAILURE (09.12). A node that says 429 is asked again after each of
  *   RATE_LIMIT_WAITS_MS before the next node is. A node that says 403 does not serve this kind of call (publicnode and a
- *   heavy eth_getLogs): it is not asked again by this client for the rest of the run, and its 403 is never the reason a
- *   call failed while another node gave a real one.
+ *   heavy eth_getLogs): it is not asked that method again by this client for the rest of the run (its other methods
+ *   still are: outside review, 09.12), and its 403 is never the reason a call failed while another node gave a real one.
+ * ⚠ A NODE THAT KEEPS SAYING 429 RESTS (outside review, 09.12): after its last wait it is not asked for
+ *   RATE_LIMIT_REST_MS, while another node can be; with every node resting or refused, the resting ones are asked.
+ * ⚠ A WIDE LOG WINDOW GOES TO THE HOST'S OWN NODE ONLY (outside review, 09.12): `spanOf(url)` is the widest eth_getLogs
+ *   span a node is sent. A node narrower than the window is skipped without a call; when no node took the window, the
+ *   error is "too many" with `fitSpan`, the widest span a skipped node takes, and the caller narrows to it.
  */
-export function rpcClient ({ fetchImpl, urls, budget, sleep, paceMs = PACE_MS, waits = RATE_LIMIT_WAITS_MS }) {
-  const refused = new Set() // nodes that answered 403: not a node for these calls, this run
+export function rpcClient ({ fetchImpl, urls, budget, sleep, paceMs = PACE_MS, waits = RATE_LIMIT_WAITS_MS, restMs = RATE_LIMIT_REST_MS, now = () => Date.now(), spanOf = null }) {
+  const refused = new Map() // node -> methods it answered 403 to: not a node for those, this run
+  const restUntil = new Map() // node -> until when it rests after a 429 that outlasted every wait
+  const refuses = (url, method) => Boolean(refused.get(url)?.has(method))
+  const resting = (url) => { const t = restUntil.get(url); if (t == null) return false; if (now() >= t) { restUntil.delete(url); return false } return true }
+  const spanOfCall = (method, params) => {
+    if (method !== 'eth_getLogs' || !spanOf) return null
+    const f = params && params[0], a = parseInt(f && f.fromBlock, 16), b = parseInt(f && f.toBlock, 16)
+    return Number.isFinite(a) && Number.isFinite(b) && b >= a ? b - a + 1 : null
+  }
   async function one (url, method, params) {
     const r = await fetchImpl(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(TIMEOUT_MS) })
     if (!r || !r.ok) throw new RpcError(`answered ${r ? r.status : 'nothing'}`, { tooMany: r && r.status === 413, status: r ? r.status : null })
@@ -228,9 +257,16 @@ export function rpcClient ({ fetchImpl, urls, budget, sleep, paceMs = PACE_MS, w
   }
   return async function ask (method, params, { force = false } = {}) {
     if (!urls.length) throw new RpcError('no node for this chain')
-    let tooMany = false, last = null, forbidden = 0
-    for (const url of urls) {
-      if (refused.has(url)) { forbidden++; continue }
+    let tooMany = false, last = null, forbidden = 0, fitSpan = null
+    const span = spanOfCall(method, params)
+    const open = urls.filter((u) => !refuses(u, method))
+    forbidden = urls.length - open.length
+    const awake = open.filter((u) => !resting(u))
+    for (const url of (awake.length ? awake : open)) {
+      if (span != null) {
+        const cap = spanOf(url)
+        if (Number.isInteger(cap) && cap > 0 && span > cap) { fitSpan = Math.max(fitSpan || 0, cap); continue }
+      }
       for (let attempt = 0; ; attempt++) {
         if (!force && budget.spent >= budget.calls) throw new BudgetOut('call budget spent')
         budget.spent++
@@ -239,16 +275,19 @@ export function rpcClient ({ fetchImpl, urls, budget, sleep, paceMs = PACE_MS, w
           if (paceMs > 0) await sleep(paceMs)
           return res
         } catch (e) {
-          if (e && e.status === 403) { refused.add(url); forbidden++; break }
+          if (e && e.status === 403) { if (!refused.has(url)) refused.set(url, new Set()); refused.get(url).add(method); forbidden++; break }
           last = e
           if (e && e.tooMany) tooMany = true
           if (e && e.status === 429 && attempt < waits.length) { await sleep(waits[attempt]); continue }
+          if (e && e.status === 429) restUntil.set(url, now() + restMs)
           break
         }
       }
     }
     // The message names the method, never a node: a host's own URL may carry a key. A 403 is named only when every node
     // said it: then no node of the list serves this call.
+    // A window too wide for every node that could take it: narrowed by the caller to the widest a skipped node takes.
+    if (fitSpan != null) throw new RpcError(`${method}: the window is wider than the nodes left take`, { tooMany: true, fitSpan })
     if (!last) throw new RpcError(`${method}: no node serves it (${forbidden ? 'answered 403' : 'none asked'})`, { tooMany })
     throw new RpcError(`${method}: no node answered (${redact(String(last && last.message || last)).slice(0, 120)})`, { tooMany })
   }
@@ -483,8 +522,8 @@ export async function runBuyers ({ chain, dir, list, listed = new Set(), state, 
   const urls = rpcUrls(chain, env)
   const budget = { calls: limits.calls, spent: 0 }
   const deadline = now() + limits.ms
-  const ask = rpcClient({ fetchImpl, urls: urls.calls, budget, sleep, paceMs })
-  const askLogs = rpcClient({ fetchImpl, urls: urls.logs, budget, sleep, paceMs })
+  const ask = rpcClient({ fetchImpl, urls: urls.calls, budget, sleep, paceMs, now })
+  const askLogs = rpcClient({ fetchImpl, urls: urls.logs, budget, sleep, paceMs, now, spanOf: logsSpanOf(chain, urls.wide, env) })
   const pm = V4_POOL_MANAGERS[chain] || null
   const items = (list || []).map((i) => ({ address: low(i && i.address), deployer: i && i.deployer ? low(i.deployer) : null })).filter((i) => ADDR.test(i.address) && !listed.has(i.address))
   // A token an issuer lists is no look-alike: not read, and what was kept of it goes now, salt-hashed buyers too.
@@ -529,7 +568,8 @@ export async function runBuyers ({ chain, dir, list, listed = new Set(), state, 
       sum.bisected++
     }
     save()
-    let span = buysLogsRange(chain, env)
+    // The host's range when it has its own node to send it to; the chain's default otherwise (outside review, 09.12).
+    let span = urls.wide.length ? buysLogsRange(chain, env) : C.logsRange
     for (;;) {
       if (now() > deadline) { sum.stopped = 'time'; break }
       const open = items.filter((i) => { const t = state.tokens[i.address]; return t.start != null && t.cursor < target })
@@ -541,7 +581,11 @@ export async function runBuyers ({ chain, dir, list, listed = new Set(), state, 
       for (;;) {
         inWindow = open.filter((i) => state.tokens[i.address].cursor < to).map((i) => i.address)
         try { logs = await transferLogs(askLogs, inWindow, from, to) } catch (e) {
-          if (e instanceof RpcError && e.tooMany && to > from) { to = from + Math.floor((to - from) / 2); span = to - from + 1; continue }
+          if (e instanceof RpcError && e.tooMany && to > from) {
+            // Narrowed to what a node left takes, when the client says so; else halved.
+            to = Number.isInteger(e.fitSpan) && e.fitSpan > 0 && e.fitSpan < to - from + 1 ? from + e.fitSpan - 1 : from + Math.floor((to - from) / 2)
+            span = to - from + 1; continue
+          }
           throw e
         }
         // Too many to hold for one window (a busy history in a backfill): halve it too.

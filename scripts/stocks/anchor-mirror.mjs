@@ -78,7 +78,24 @@ export function witnessUrls (chain, env = process.env) {
 }
 
 // A witness is named by its operator only: a provider may key a URL by its subdomain, path or query (audit, 09.12).
-const hostOf = (u) => operatorOf(u) || 'node'
+// A URL with no operator to name is no witness at all: it is never counted, and never named by a placeholder that two
+// different nodes would share (outside review, 09.12).
+const hostOf = (u) => operatorOf(u) || null
+
+/**
+ * The chains left with fewer than WITNESSES_NEEDED independent witnesses, once the operator of the node we send through
+ * is taken out (witnessUrls): on such a chain no day can be confirmed, ever, so the run says so loudly and fails its
+ * unit, rather than leave every day "in-block-unwitnessed" in silence (outside review, 09.12).
+ */
+export function witnessShortfall (chains = Object.keys(MIRRORS), env = process.env) {
+  const out = []
+  for (const chain of chains) {
+    let n = 0
+    try { n = new Set(witnessUrls(chain, env).map(hostOf).filter(Boolean)).size } catch (_) { n = 0 }
+    if (n < WITNESSES_NEEDED) out.push({ chain, witnesses: n, needed: WITNESSES_NEEDED })
+  }
+  return out
+}
 
 /**
  * What one witness can say: `agreed` (it has this transaction in a block and it carries what we say it carries),
@@ -114,9 +131,11 @@ export async function witnessMirror ({ chain, tx, day, sha256, from, fetchImpl =
   const list = urls || witnessUrls(chain, env)
   const asked = []
   for (const url of list) {
+    if (!hostOf(url)) continue // no operator to name: no witness
     try { asked.push(await askWitness({ url, tx, day, sha256, from, fetchImpl })) } catch (e) { asked.push({ source: hostOf(url), kind: 'silent', why: redactUrls(String(e && e.message || e)).slice(0, 60) }) }
   }
-  const agreed = asked.filter((a) => a.kind === 'agreed')
+  // One operator is one witness, however many of its URLs agreed (outside review, 09.12).
+  const agreed = asked.filter((a, i) => a.kind === 'agreed' && asked.findIndex((b) => b.kind === 'agreed' && b.source === a.source) === i)
   const against = asked.filter((a) => a.kind === 'contradicted')
   const out = { witnessed_by: agreed.map((a) => a.source) }
   // TWO witnesses, as for the Bitcoin block, and for the same reason. A witness is a stranger's node: it can simply
@@ -507,6 +526,9 @@ if (isEntryPoint(import.meta.url)) {
   // A chain that did not take the write is a failure of the unit, and so is a balance with under a month of days in
   // it: both are alerts, because a mirror nobody notices has stopped is a mirror that quietly stops.
   const { bad, low } = runVerdict(records)
+  // Fewer than two independent witnesses left on a chain: no day there can ever be confirmed. Said, and an alert.
+  const short = witnessShortfall(chains.length ? chains : Object.keys(MIRRORS))
+  if (short.length) { console.log('[anchor-mirror] fewer independent witnesses than needed: ' + JSON.stringify(short)); process.exitCode = 1 }
   // Through JSON.stringify, like the line above: `bad` carries text from the node, and a newline in it would print a
   // line of its own in the journal, shaped like one of ours (audit, 14.11). Same rule as a stranger's token name.
   if (bad.length) console.log('[anchor-mirror] not written: ' + JSON.stringify(bad))

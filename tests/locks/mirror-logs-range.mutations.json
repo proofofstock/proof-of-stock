@@ -1,0 +1,16 @@
+{
+  "_finding": "Outside review, 09.12: the issuer mirror asks STP_LOGS_RANGE_<CHAIN> only of the host's own node (STP_LOGS_RPC_<CHAIN>); the built-in keyless node keeps the mirror's own range.",
+  "target": "scripts/stocks/issuer-mirror.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/rpc-operators.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the host's range for the keyless node",
+      "find": "return cfg && env[cfg.env] ? logsRangeOf(chain, cfg.range, env) : cfg?.range }",
+      "replace": "return cfg ? logsRangeOf(chain, cfg.range, env) : undefined }",
+      "expect": "FAIL ...only on the host's own node"
+    }
+  ]
+}

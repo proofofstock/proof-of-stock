@@ -170,6 +170,13 @@ const freshMirror = (chain) => {
 }
 
 /**
+ * The log span the mirror asks for: STP_LOGS_RANGE_<CHAIN> only when the host's own node (STP_LOGS_RPC_<CHAIN>) is the one
+ * asked; the built-in keyless node keeps its own range, as a wide window would only be refused there (outside review,
+ * 09.12).
+ */
+export const mirrorRangeOf = (chain, env = process.env) => { const cfg = MIRRORS[chain]; return cfg && env[cfg.env] ? logsRangeOf(chain, cfg.range, env) : cfg?.range }
+
+/**
  * Scan forward from where the mirror stopped, until the chain's finalized block or the time budget, and write it back.
  * Never throws.
  * @returns {{ ok, error, throttled, calls, added, rejected, scanned_to, target, tokens, caught_up, rebuilt }}
@@ -178,7 +185,7 @@ export async function updateMirror ({ chain, dir, fetchImpl = globalThis.fetch, 
   const cfg = MIRRORS[chain]
   if (!cfg) return { ok: false, error: 'no mirror for this chain', calls: 0, added: 0, rejected: 0, scanned_to: null, target: null, tokens: 0, caught_up: false, rebuilt: false }
   const url = env[cfg.env] || cfg.rpc
-  const range = logsRangeOf(chain, cfg.range, env)
+  const range = mirrorRangeOf(chain, env)
   const file = path.join(dir, 'mirror.json')
   let m = readMirror(dir, chain, clock())
   let rebuilt = false
@@ -256,7 +263,7 @@ export async function lookupAwaiting ({ chain, dir, listAddresses, fetchImpl = g
   const m = cfg ? readMirror(dir, chain, clock()) : null
   if (!m || !caughtUp(m)) return { ok: false, error: 'no mirror caught up to look in', waiting: 0, looked: [], found: 0 }
   const rpc = rpcCaller(env[cfg.env] || cfg.rpc, fetchImpl)
-  const range = logsRangeOf(chain, cfg.range, env)
+  const range = mirrorRangeOf(chain, env)
   const now = clock(), start = now, target = m.last_ok.target_block
   // A revoked token on the list waits like any other: a valid creation log found for it restores it (addCreation).
   const known = new Set(m.tokens.map((t) => t.address))
@@ -318,7 +325,7 @@ export async function reconcileMirror ({ chain, dir, fetchImpl = globalThis.fetc
   const m = cfg ? readMirror(dir, chain, clock()) : null
   if (!m || !caughtUp(m)) return { ok: false, error: 'no mirror caught up to reconcile', calls: 0, added: 0, at: null }
   const rpc = rpcCaller(env[cfg.env] || cfg.rpc, fetchImpl)
-  const range = logsRangeOf(chain, cfg.range, env)
+  const range = mirrorRangeOf(chain, env)
   const start = clock(), target = m.last_ok.target_block
   const r = m.reconcile && typeof m.reconcile === 'object' ? m.reconcile : { at: null, finished_at: null }
   if (r.at == null) {

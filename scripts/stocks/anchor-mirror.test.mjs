@@ -10,8 +10,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { anchorCalldata, readAnchorCalldata, builderCodeOf, feesFrom, sendDecision, mirrorChain, mirrorDay, catchUp, loadKey, readMirror, needsWork, runVerdict, rpcUrlOf, witnessUrls, askWitness, witnessMirror, MIRRORS, WITNESSES, MAX_FEE_WEI, STALE_PENDING_MS } from './anchor-mirror.mjs'
+import { anchorCalldata, readAnchorCalldata, builderCodeOf, feesFrom, sendDecision, mirrorChain, mirrorDay, catchUp, loadKey, readMirror, needsWork, runVerdict, rpcUrlOf, witnessUrls, askWitness, witnessMirror, witnessShortfall, WITNESSES_NEEDED, MIRRORS, WITNESSES, MAX_FEE_WEI, STALE_PENDING_MS } from './anchor-mirror.mjs'
 import { signTransaction, addressOfKey, checksumAddress, keccak256 } from '../../evm/core/stocks/evm-tx.mjs'
+import { operatorOf } from './rpc-operators.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -257,6 +258,17 @@ console.log('a witness: somebody who is not the endpoint we sent to')
   const n9 = node({ eth_getTransactionReceipt: { status: '0x1', blockNumber: '0x40' } })
   const witnessed = await mirrorChain({ chain: 'base', day: DAY, sha256: HASH, key: KEY, fetchImpl: n9.fetchImpl, env: {}, previous: { chain: 'base', sha256: HASH, tx: '0x' + 'ab'.repeat(32), status: 'pending' } })
   check('a mirror in a block is confirmed once independent sources say so, and names who', witnessed.status === 'confirmed' && witnessed.witnessed_by.length === WITNESSES.base.urls.length && witnessed.witnessed_by.length >= 2 && n9.asked.length > 0 && n9.sent().length === 0)
+  // Outside review, 09.12: the record names each witness by its operator, never a placeholder two nodes would share.
+  check('...by operator: each name is the operator of a witness', JSON.stringify([...witnessed.witnessed_by].sort()) === JSON.stringify(WITNESSES.base.urls.map((u) => operatorOf(u)).sort()))
+  const twoHosts = await witnessMirror({ chain: 'base', tx: '0x' + 'ab'.repeat(32), day: DAY, sha256: HASH, from: FROM, env: { STP_WITNESS_BASE: 'https://a.example,https://b.example' }, fetchImpl: say(ours, { status: '0x1', blockNumber: '0x40' }) })
+  check('...two hosts of the environment are named as themselves', twoHosts.status === 'confirmed' && JSON.stringify(twoHosts.witnessed_by) === '["a.example","b.example"]', JSON.stringify(twoHosts.witnessed_by))
+  const oneOp = await witnessMirror({ chain: 'base', tx: '0x' + 'ab'.repeat(32), day: DAY, sha256: HASH, from: FROM, urls: ['https://w1.publicnode.com', 'https://w2.publicnode.com'], fetchImpl: say(ours, { status: '0x1', blockNumber: '0x40' }) })
+  check('...and two URLs of one operator that both agree are one witness: not confirmed', oneOp.status === 'in-block-unwitnessed' && oneOp.witnessed_by.length === 1, JSON.stringify(oneOp))
+  // Fewer than two independent witnesses on a chain: no day can be confirmed there; the run says so and fails its unit.
+  check('witnessShortfall: none with the built-in witnesses and the built-in node', witnessShortfall(['base', 'robinhood'], {}).length === 0)
+  const keyed = witnessShortfall(['base', 'robinhood'], { STP_RPC_BASE: 'https://lb.drpc.live/base/KEY' })
+  check('...a keyed node of a witness operator leaves Base one witness: said, by chain', keyed.length === 1 && keyed[0].chain === 'base' && keyed[0].witnesses === 1 && keyed[0].needed === WITNESSES_NEEDED && !JSON.stringify(keyed).includes('KEY'), JSON.stringify(keyed))
+  check('...and a witness list of one operator is one witness', witnessShortfall(['robinhood'], { STP_WITNESS_ROBINHOOD: 'https://a.drpc.org,https://lb.drpc.live/x' })[0]?.witnesses === 1)
   // ONE witness is a claim, not evidence: a stranger's node can simply answer with the transaction we hope to see.
   const onlyOne = await witnessMirror({ chain: 'base', tx: '0x' + 'ab'.repeat(32), day: DAY, sha256: HASH, from: FROM, urls: ['https://w1.publicnode.com'], fetchImpl: node({ eth_getTransactionReceipt: { status: '0x1', blockNumber: '0x40' } }).fetchImpl })
   check('one witness alone is not a confirmation, and the record says it agreed but was alone', onlyOne.status === 'in-block-unwitnessed' && onlyOne.witnessed_by.length === 1 && /alone/.test((onlyOne.unwitnessed || []).join()))

@@ -58,8 +58,11 @@ export const LOGS_RANGE_MAX = 10_000_000
 export function logsRangeOf (chain, fallback, env = process.env) {
   const v = env[`STP_LOGS_RANGE_${String(chain).toUpperCase()}`]
   if (v == null || v === '') return fallback
-  const n = Number(v)
-  return Number.isInteger(n) && n >= LOGS_RANGE_MIN && n <= LOGS_RANGE_MAX ? n : fallback
+  // Plain decimal digits only: zero, a sign, a fraction, an exponent or a hex form is a typo, and gives the default
+  // (outside review, 09.12: a zero or negative span never lets a cursor reach its target).
+  if (!/^[0-9]+$/.test(String(v).trim())) return fallback
+  const n = Number(String(v).trim())
+  return Number.isSafeInteger(n) && n >= LOGS_RANGE_MIN && n <= LOGS_RANGE_MAX ? n : fallback
 }
 
 /**

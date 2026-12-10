@@ -378,7 +378,7 @@ export const DINARI_RELEASE_URL = 'https://github.com/dinaricrypto/sbt-contracts
 export const DINARI_EXPLORER = Object.freeze({ 8453: 'https://basescan.org/address/' })
 export const DINARI_RPCS = Object.freeze({ 8453: Object.freeze([Object.freeze({ url: 'https://base-rpc.publicnode.com', paceMs: 250 }), Object.freeze({ url: 'https://mainnet.base.org', paceMs: 1100 })]) })
 export const DINARI_STORAGE_SLOT = 0x624c7938caaf85453d1e344eb5510e0efc5d0cf6f1e8d4a400187ed89d63af00n
-const DINARI_MAX = 5000
+export const DINARI_MAX = 5000
 const DINARI_BATCH = 20
 const word = (n) => n.toString(16).padStart(64, '0')
 const hexWord = (n) => '0x' + word(n)
@@ -541,6 +541,10 @@ async function confirmDinariAt (fetchImpl, url, { chainId, factory, at, dShares,
     const part = await batch(dShares.slice(i, i + DINARI_BATCH).map((a) => ['eth_call', [{ to: factory, data: SEL_IS_DSHARE + a.slice(2).padStart(64, '0') }, at]]))
     for (const x of part) if (BigInt(okResult(x, 'isTokenDShare')) !== 1n) throw differ('the factory there does not call a read address a dShare')
   }
+  // Its own dShare slots, compared one by one, as the wrapped set's are: a reader's list of the same size whose every
+  // address the factory calls a dShare is still not the set unless the slots say so (outside review, 09.12).
+  const theirDShares = await readSet(batch, factory, slot + 5n, n, at, 'a dShare slot')
+  if (theirDShares.some((a, i) => a !== dShares[i])) throw differ('its dShare set is not the one read')
   const theirWrapped = await readSet(batch, factory, slot + 3n, nw, at, 'a wrapped dShare slot')
   if (theirWrapped.some((a, i) => a !== wrapped[i])) throw differ('its wrapped set is not the one read')
   return readLabels(batch, [...dShares, ...wrapped], at)

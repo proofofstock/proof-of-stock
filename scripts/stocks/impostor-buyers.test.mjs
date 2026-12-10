@@ -16,7 +16,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {
-  runBuyers, publicFile, readState, noProgressAlarm, LEDGER_FILE, appendLedger, ledgerKey, LEDGER_ALERT_BYTES, senderCalls, SENDERS_MIN, STALE_ALARM_MS, writePublic, buyIn, transferOf, rpcUrls, firstCodeBlock, keyed, stateDirProblem, redact, readListed, writeState, CO_LIST_READERS, rpcClient, RATE_LIMIT_WAITS_MS, BASE_LOGS_DRPC,
+  runBuyers, publicFile, readState, noProgressAlarm, LEDGER_FILE, appendLedger, ledgerKey, LEDGER_ALERT_BYTES, senderCalls, SENDERS_MIN, STALE_ALARM_MS, writePublic, buyIn, transferOf, rpcUrls, firstCodeBlock, keyed, stateDirProblem, redact, readListed, writeState, CO_LIST_READERS, rpcClient, RATE_LIMIT_WAITS_MS, RATE_LIMIT_REST_MS, logsSpanOf, BUYS_CHAINS, BASE_LOGS_DRPC,
   TRANSFER, CONFIRMATIONS, STATE_FILE, PUBLIC_FILE, RUN_BUDGET, V4_SWAP, POOL_SEL, STATE_ROOT, ABSENT_PRUNE_MS,
 } from './impostor-buyers.mjs'
 import { MULTICALL3, SEL, decodeAggregate3Calldata, encodeAggregate3Result } from './onchain-pools.mjs'
@@ -492,6 +492,73 @@ console.log('a node that says 429 is waited for; one that says 403 is not a log 
   }
   const r = await run({ fetch: limited }, dir, { env: { STP_LOGS_RPC_BASE: KEYED } })
   check('a run with the keyed node saying 429 and publicnode 403: the logs come from the keyless dRPC endpoint, nothing lost, no error', !r.s.error && seen.get(KEYED) === RATE_LIMIT_WAITS_MS.length + 1 && seen.get(BASE_LOGS_DRPC) > 0 && publicFile({ chain: 'base', state: r.state, list }).items[FAKE].buys === 2, JSON.stringify(r.s))
+  fs.rmSync(dir, { recursive: true, force: true })
+}
+
+console.log('a 403 is per method, a node out of quota rests, a wide window goes to the host\'s node only (outside review, 09.12)')
+{
+  const ok = (result) => ({ ok: true, status: 200, json: async () => ({ jsonrpc: '2.0', id: 1, result }) })
+  const no = (status) => ({ ok: false, status, json: async () => ({}) })
+  const N1 = 'https://n1.example', N2 = 'https://n2.example', N3 = 'https://n3.example'
+  const mk = (plan, opts = {}) => {
+    const asked = [], slept = []
+    const budget = { calls: 100, spent: 0 }
+    const ask = rpcClient({ fetchImpl: async (u, init) => { const m = JSON.parse(init.body); asked.push([u, m.method, m.params]); return plan(u, m.method, m.params) }, urls: [N1, N2, N3], budget, sleep: async (ms) => { slept.push(ms) }, paceMs: 0, ...opts })
+    return { ask, asked, slept, budget, of: (u) => asked.filter(([x]) => x === u) }
+  }
+  // 403 to eth_getLogs only: the same node still serves eth_call and eth_blockNumber.
+  let c = mk((u, m) => (u === N1 && m === 'eth_getLogs' ? no(403) : ok('0x5')))
+  await c.ask('eth_getLogs', [{}]); await c.ask('eth_call', []); await c.ask('eth_blockNumber', []); await c.ask('eth_getLogs', [{}])
+  check('a 403 to one method keeps the node for the others: asked for eth_call and eth_blockNumber, not for logs again', c.of(N1).length === 3 && c.of(N1).filter(([, m]) => m === 'eth_getLogs').length === 1 && c.of(N1)[1][1] === 'eth_call')
+  // A node that outlasts every 429 wait rests: the next calls go to the next node without waits.
+  let t = 0
+  c = mk((u) => (u === N1 ? no(429) : ok('0x6')), { now: () => t })
+  await c.ask('eth_call', []); const slept1 = c.slept.length
+  await c.ask('eth_call', []); await c.ask('eth_call', [])
+  check('a node that keeps saying 429 rests: its waits are paid once, the next calls go straight to the next node', slept1 === RATE_LIMIT_WAITS_MS.length && c.slept.length === slept1 && c.of(N1).length === RATE_LIMIT_WAITS_MS.length + 1 && c.of(N2).length === 3)
+  t += RATE_LIMIT_REST_MS
+  await c.ask('eth_call', [])
+  check('...and after its rest it is asked again', c.of(N1).length === 2 * (RATE_LIMIT_WAITS_MS.length + 1))
+  // Every node resting: the resting ones are still asked (a rest never leaves a call without a node).
+  t = 0
+  c = mk(() => no(429), { now: () => t })
+  try { await c.ask('eth_call', []) } catch (_) {}
+  const before = c.asked.length
+  let err = null
+  try { await c.ask('eth_call', []) } catch (e) { err = e }
+  check('...with every node resting, they are asked anyway', c.asked.length > before && err && /no node answered/.test(err.message))
+  // A wide window: only a node whose cap takes it is asked; the rest are skipped without a call, and the error says
+  // how wide a skipped node goes.
+  const win = (a, b) => [{ fromBlock: '0x' + a.toString(16), toBlock: '0x' + b.toString(16) }]
+  c = mk((u) => (u === N1 ? no(502) : ok([])), { spanOf: (u) => (u === N1 ? 50_000 : 1_000) })
+  err = null
+  try { await c.ask('eth_getLogs', win(1, 50_000)) } catch (e) { err = e }
+  check('a wide window is sent to the host\'s node only; when it fails, no keyless node gets it and the caller is told the span they take', c.asked.length === 1 && c.asked[0][0] === N1 && err && err.tooMany === true && err.fitSpan === 1_000)
+  c = mk((u) => (u === N1 ? no(502) : ok([])), { spanOf: (u) => (u === N1 ? 50_000 : 1_000) })
+  check('...a window inside the default goes to every node as before', JSON.stringify(await c.ask('eth_getLogs', win(1, 1_000))) === '[]' && c.asked.length === 2 && c.asked[1][0] === N2)
+  // The env: only the host's own nodes take STP_LOGS_RANGE_<CHAIN>.
+  const KEYED = 'https://lb.drpc.live/base/KEY'
+  const env = { STP_LOGS_RPC_BASE: KEYED, STP_LOGS_RANGE_BASE: '50000' }
+  const u = rpcUrls('base', env)
+  const spanOf = logsSpanOf('base', u.wide, env)
+  check('the host\'s range is the keyed node\'s; dRPC keyless, publicnode and the mirror\'s node keep the default', JSON.stringify(u.wide) === JSON.stringify([KEYED]) && spanOf(KEYED) === 50_000 && u.logs.filter((x) => x !== KEYED).every((x) => spanOf(x) === BUYS_CHAINS.base.logsRange))
+  check('...and with no node of its own, the host\'s range is nobody\'s', rpcUrls('base', { STP_LOGS_RANGE_BASE: '50000' }).wide.length === 0)
+  // A whole run with the keyed node out of quota and a 50,000 range: the keyless nodes are asked 1,000 blocks at a time
+  // at most, the count whole, and the keyed node rests after its waits.
+  const node = fakeNode({ head: 1450 + CONFIRMATIONS })
+  story(node)
+  const dir = tmpdir()
+  const sent = []
+  const limited = async (url, init) => {
+    const x = String(url), b = JSON.parse(init.body)
+    if (x === KEYED) { sent.push([x, b.method]); return no(429) }
+    if (b.method === 'eth_getLogs') sent.push([x, parseInt(b.params[0].toBlock, 16) - parseInt(b.params[0].fromBlock, 16) + 1])
+    return node.fetch(url, init)
+  }
+  const r = await run({ fetch: limited }, dir, { env })
+  const keyless = sent.filter(([x]) => x !== KEYED)
+  check('a run with the keyed node out of quota and a wide range: the keyless nodes never get a window past the default, nothing lost', !r.s.error && keyless.length > 0 && keyless.every(([, w]) => w <= BUYS_CHAINS.base.logsRange) && publicFile({ chain: 'base', state: r.state, list }).items[FAKE].buys === 2, JSON.stringify(r.s))
+  check('...and the keyed node is asked through its waits once, then rests', sent.filter(([x]) => x === KEYED).length === RATE_LIMIT_WAITS_MS.length + 1, String(sent.filter(([x]) => x === KEYED).length))
   fs.rmSync(dir, { recursive: true, force: true })
 }
 

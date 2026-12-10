@@ -1,0 +1,34 @@
+{
+  "_finding": "Outside review, 09.12: a chain left with fewer than two independent witnesses can never confirm a day; the run says so and fails its unit. A witness is named by its operator (never a shared placeholder), and two URLs of one operator that agree are one witness.",
+  "target": "scripts/stocks/anchor-mirror.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/anchor-mirror.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the shortfall never said",
+      "find": "    if (n < WITNESSES_NEEDED) out.push({ chain, witnesses: n, needed: WITNESSES_NEEDED })",
+      "replace": "",
+      "expect": "FAIL ...a keyed node of a witness operator leaves Base one witness"
+    },
+    {
+      "name": "witnesses counted by URL",
+      "find": "    try { n = new Set(witnessUrls(chain, env).map(hostOf).filter(Boolean)).size } catch (_) { n = 0 }",
+      "replace": "    try { n = [...new Set([].concat(env[WITNESSES[chain].env] ? String(env[WITNESSES[chain].env]).split(',') : witnessUrls(chain, env)))].length } catch (_) { n = 0 }",
+      "expect": "FAIL ...and a witness list of one operator is one witness"
+    },
+    {
+      "name": "a placeholder name",
+      "find": "const hostOf = (u) => operatorOf(u) || null",
+      "replace": "const hostOf = (u) => 'node'",
+      "expect": "FAIL ...by operator: each name is the operator of a witness"
+    },
+    {
+      "name": "one operator's two URLs are two witnesses",
+      "find": "  const agreed = asked.filter((a, i) => a.kind === 'agreed' && asked.findIndex((b) => b.kind === 'agreed' && b.source === a.source) === i)",
+      "replace": "  const agreed = asked.filter((a) => a.kind === 'agreed')",
+      "expect": "FAIL ...and two URLs of one operator that both agree are one witness"
+    }
+  ]
+}

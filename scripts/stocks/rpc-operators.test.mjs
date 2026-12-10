@@ -10,7 +10,7 @@ import { operatorOf as dinariOperatorOf } from '../../evm/core/stocks/registries
 import { operatorOf, sameOperator, oneByOperator, logsRangeOf, redactUrls, LOGS_RANGE_MIN, LOGS_RANGE_MAX } from './rpc-operators.mjs'
 import { pinTag } from '../../apps/b20-reader.mjs'
 import { witnessMirror } from './anchor-mirror.mjs'
-import { MIRRORS, updateMirror } from './issuer-mirror.mjs'
+import { MIRRORS, updateMirror, mirrorRangeOf } from './issuer-mirror.mjs'
 import { BUYS_CHAINS, buysLogsRange } from './impostor-buyers.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -35,7 +35,7 @@ console.log('the log range a host may set')
 {
   check('unset: the caller\'s safe default', logsRangeOf('base', 1000, {}) === 1000 && logsRangeOf('base', 1000, { STP_LOGS_RANGE_BASE: '' }) === 1000)
   check('set: STP_LOGS_RANGE_<CHAIN>, per chain', logsRangeOf('base', 1000, { STP_LOGS_RANGE_BASE: '10000' }) === 10000 && logsRangeOf('robinhood', 10_000_000, { STP_LOGS_RANGE_BASE: '50', STP_LOGS_RANGE_ROBINHOOD: '100000' }) === 100000)
-  check('a value that is not a whole number inside the bounds is ignored: the default stays', [String(LOGS_RANGE_MIN - 1), String(LOGS_RANGE_MAX + 1), '1e3x', '-5', '2.5', 'all'].every((v) => logsRangeOf('base', 1000, { STP_LOGS_RANGE_BASE: v }) === 1000))
+  check('a value that is not a whole number inside the bounds is ignored: the default stays', [String(LOGS_RANGE_MIN - 1), String(LOGS_RANGE_MAX + 1), '1e3x', '-5', '2.5', 'all', '0', '-1000', '1000.5', '1e4', '0x2710', ' -50 ', 'Infinity', 'NaN'].every((v) => logsRangeOf('base', 1000, { STP_LOGS_RANGE_BASE: v }) === 1000))
   check('the defaults are unchanged: Base 1,000 blocks a call, Robinhood 10,000,000', MIRRORS.base.range === 1000 && MIRRORS.robinhood.range === 10_000_000 && BUYS_CHAINS.base.logsRange === 1000 && BUYS_CHAINS.robinhood.logsRange === 10_000_000)
   check('the look-alike buyers take the same variable', buysLogsRange('base', {}) === 1000 && buysLogsRange('base', { STP_LOGS_RANGE_BASE: '5000' }) === 5000 && buysLogsRange('robinhood', { STP_LOGS_RANGE_ROBINHOOD: '200000' }) === 200000)
   // The issuer mirror's scan, asked with a narrower range than its default: every eth_getLogs keeps to it.
@@ -48,9 +48,17 @@ console.log('the log range a host may set')
     const p = b.params[0]; spans.push(parseInt(p.toBlock, 16) - parseInt(p.fromBlock, 16) + 1)
     return new Response(JSON.stringify({ result: [] }))
   }
-  const r = await updateMirror({ chain: 'robinhood', dir: tmp, fetchImpl, env: { STP_LOGS_RANGE_ROBINHOOD: '100000' }, paceMs: 0, clock: () => Date.parse('2026-11-25T12:00:00Z') })
+  const r = await updateMirror({ chain: 'robinhood', dir: tmp, fetchImpl, env: { STP_LOGS_RPC_ROBINHOOD: 'https://own.example/KEY', STP_LOGS_RANGE_ROBINHOOD: '100000' }, paceMs: 0, clock: () => Date.parse('2026-11-25T12:00:00Z') })
   check('the issuer mirror keeps every log query to STP_LOGS_RANGE_<CHAIN>', r.ok && spans.length >= 3 && spans.every((n) => n <= 100000) && spans[0] === 100000, JSON.stringify(spans.slice(0, 4)))
   fs.rmSync(tmp, { recursive: true, force: true })
+  // Outside review, 09.12: the host's range is its own node's. With no STP_LOGS_RPC_<CHAIN>, the built-in keyless node is
+  // asked at the mirror's own range, never the host's.
+  check("...only on the host's own node: the built-in keyless node keeps the mirror's range", mirrorRangeOf('base', { STP_LOGS_RANGE_BASE: '50000' }) === MIRRORS.base.range && mirrorRangeOf('base', { STP_LOGS_RPC_BASE: 'https://own.example/KEY', STP_LOGS_RANGE_BASE: '50000' }) === 50000)
+  const tmp2 = fs.mkdtempSync(path.join(os.tmpdir(), 'rpc-ops-'))
+  spans.length = 0
+  await updateMirror({ chain: 'robinhood', dir: tmp2, fetchImpl, env: { STP_LOGS_RANGE_ROBINHOOD: '100000' }, paceMs: 0, clock: () => Date.parse('2026-11-25T12:00:00Z') })
+  check("...a mirror run with no node of the host's asks the built-in node at the mirror's range, not the host's", spans.length > 0 && spans[0] > 100000 && spans.every((n) => n <= MIRRORS.robinhood.range), JSON.stringify(spans.slice(0, 4)))
+  fs.rmSync(tmp2, { recursive: true, force: true })
 }
 
 console.log('a node failure never carries its URL (audit, 09.12)')

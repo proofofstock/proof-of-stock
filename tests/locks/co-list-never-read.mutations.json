@@ -1,0 +1,16 @@
+{
+  "_finding": "Outside review, 09.12: a co-issuer list never read (a start with no kept copy, or a first read not back yet) is an unavailable list, like one gone stale: /verify by address, the JSON passport and MCP say they cannot tell, and no real dShare is called unlisted or an impostor.",
+  "target": "evm/core/stocks/issuers.mjs",
+  "runner": [
+    "node",
+    "apps/co-issuers-dinari.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "only a list read once counts as unavailable",
+      "find": "    else if (l && l.issuer) stale.push(l.issuer)",
+      "replace": "    else if (l && l.issuer && Array.isArray(l.records)) stale.push(l.issuer)",
+      "expect": "FAIL never read: /verify by address is not listed against Coinbase alone, Dinari named unavailable, no impostor"
+    }
+  ]
+}

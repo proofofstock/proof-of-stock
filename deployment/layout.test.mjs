@@ -11,6 +11,7 @@ import path from 'node:path'
 import os from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { POS_DATA_ROOT, TOKEN_DATASET, TOKEN_DATASET_FIELDS, dataRoot, tokenDataset } from '../scripts/stocks/data-roots.mjs'
+import { RUN_BUDGET } from '../scripts/stocks/impostor-buyers.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -128,6 +129,20 @@ console.log('the units that write our data')
   check('stp-impostors: the buyers\' private state has its own directory, outside /var/lib/pos', words(imp, 'StateDirectory').includes('stp-impostor-buyers') && imp.includes('impostor-buyers.mjs --chain=base --root=/var/lib/pos/base --state-dir=/var/lib/stp-impostor-buyers/base ') && imp.includes('impostor-buyers.mjs --chain=robinhood --root=/var/lib/pos/robinhood --state-dir=/var/lib/stp-impostor-buyers/robinhood '))
   check('...no other unit is given it', Object.entries(units).filter(([n, t]) => n !== 'stp-impostors.service' && /stp-impostor-buyers/.test([...words(t, 'StateDirectory'), ...words(t, 'ReadWritePaths'), ...words(t, 'ReadOnlyPaths')].join(' '))).length === 0)
   check('...and the site and the bot cannot see it', ['stp-web.service', 'stp-tg-bot.service'].every((n) => words(units[n], 'InaccessiblePaths').includes('-/var/lib/stp-impostor-buyers')))
+  // Outside review, 09.12: every step of stp-impostors is cut at its own budget, and the budgets plus each kill-after
+  // stay under TimeoutStartSec, which stays under the hour of the timer: raise one budget and this goes red, rather than
+  // systemd killing the step after it. A buyers step's budget is longer than the run's own deadline (RUN_BUDGET), so
+  // the collector stops itself and writes its state before coreutils would cut it.
+  {
+    const secs = (v) => { const m = /^(\d+)(s|m|min|h)?$/.exec(String(v).trim()); return m ? Number(m[1]) * ({ s: 1, m: 60, min: 60, h: 3600 }[m[2] || 's']) : NaN }
+    const exec = values(imp, 'ExecStart').join(' ')
+    const steps = [...exec.matchAll(/\/usr\/bin\/timeout --kill-after=(\S+) (\S+) \/usr\/bin\/node (?:--\S+ )*(\S+)/g)].map((m) => ({ kill: secs(m[1]), budget: secs(m[2]), script: m[3] }))
+    const nodeRuns = (exec.match(/\/usr\/bin\/node /g) || []).length
+    const sum = steps.reduce((n, x) => n + x.budget + x.kill, 0)
+    const limit = secs(values(imp, 'TimeoutStartSec').join(''))
+    check('stp-impostors: every step has its own budget, and budgets plus kill-afters stay under TimeoutStartSec, under the hour', steps.length === 4 && nodeRuns === steps.length && steps.every((x) => x.budget > 0 && x.kill > 0) && sum < limit && limit < 3600 && /^\*-\*-\* \*:\d\d:00$/.test(values(fs.readFileSync(path.join(UNITS_DIR, 'stp-impostors.timer'), 'utf8'), 'OnCalendar').join('')), JSON.stringify({ steps, sum, limit }))
+    check('...and a buyers step outlasts the collector\'s own deadline, so it stops itself first', steps.filter((x) => /impostor-buyers\.mjs$/.test(x.script)).length === 2 && steps.filter((x) => /impostor-buyers\.mjs$/.test(x.script)).every((x) => x.budget * 1000 > RUN_BUDGET.ms + 60_000), JSON.stringify(steps))
+  }
   // Since 09.12 it also holds the buyers' addresses (the purchase ledger): every other unit, whatever its user, is run so
   // that the path does not exist for it, but the backup, which copies it encrypted (pre-merge audit of #444, 09.12).
   const seeing = Object.entries(units).filter(([n, t]) => n !== 'stp-impostors.service' && n !== 'pos-backup.service' && !words(t, 'InaccessiblePaths').includes('-/var/lib/stp-impostor-buyers')).map(([n]) => n)
@@ -215,6 +230,11 @@ console.log('the units that write our data')
   check('the RPC file reaches exactly the units that ask a chain node, optional (a leading -), never on a command line', rpcd.join() === 'stp-health.service,stp-impostors.service,stp-mirror.service,stp-peg.service,stp-web.service' && Object.values(units).every((t) => !/^EnvironmentFile=\/etc\/pos\/rpc\.env$/m.test(t) && !/(STP_RPC_|STP_LOGS_RPC_)[A-Z]+=https?:/.test(t.replace(/^#.*$/gm, ''))), rpcd.join())
   check('...each unit given it still hides /etc/pos from its process: only systemd reads the file', rpcd.every((n) => values(units[n], 'InaccessiblePaths').join(' ').split(/\s+/).includes('-/etc/pos')))
   check('...and the stp-anchor-mirror keeps it out', !values(units['stp-anchor-mirror.service'], 'EnvironmentFile').includes(RPC_ENV))
+  // The site asks no log range and reads no Robinhood mirror (outside review, 09.12): those values of the file are the
+  // collectors' and are unset for it; the nodes it does ask (STP_RPC_*, the B20 pair's STP_LOGS_RPC_BASE) stay.
+  const unsetWeb = values(units['stp-web.service'], 'UnsetEnvironment').join(' ').split(/\s+/).filter(Boolean)
+  check('stp-web: the log ranges and the Robinhood logs node unset, its own nodes kept', ['STP_LOGS_RANGE_BASE', 'STP_LOGS_RANGE_ROBINHOOD', 'STP_LOGS_RPC_ROBINHOOD'].every((v) => unsetWeb.includes(v)) && !unsetWeb.some((v) => /^(STP_RPC_|STP_LOGS_RPC_BASE$|STP_VERIFY_RPC_)/.test(v)), unsetWeb.join())
+  check('...and nothing the site runs reads a log range', fs.readdirSync(path.join(ROOT, 'apps')).filter((f) => f.endsWith('.mjs') && !f.endsWith('.test.mjs')).every((f) => !/logsRangeOf|mirrorRangeOf|buysLogsRange|STP_LOGS_RANGE_/.test(fs.readFileSync(path.join(ROOT, 'apps', f), 'utf8'))))
   const probed = Object.entries(units).filter(([, t]) => values(t, 'EnvironmentFile').includes(PROBE)).map(([n]) => n).sort()
   check('the probe key reaches only the two units that ask the site, by EnvironmentFile, never in a command line', probed.join() === 'stp-health.service,stp-invariants.service' && Object.values(units).every((t) => !/STP_PROBE_KEY=/.test(t.replace(/^#.*$/gm, ''))), probed.join())
   check('stp-invariants: runs the live check against the site itself, and tells what it finds', /^ExecStart=\/usr\/bin\/node scripts\/stocks\/live-invariants\.mjs --site http:\/\/127\.0\.0\.1:3005\/stocks --alert$/m.test(units['stp-invariants.service'] || '') && /^OnFailure=stp-alert@%n\.service$/m.test(units['stp-invariants.service'] || ''))

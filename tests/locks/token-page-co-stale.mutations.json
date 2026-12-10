@@ -17,6 +17,18 @@
       "find": "if (!T && asTicker && unchecked.length) return send(res, 503",
       "replace": "if (false) return send(res, 503",
       "expect": "FAIL ...a ticker only Dinari lists is a 503 no-store to retry, never a 404 \"No issuer lists\""
+    },
+    {
+      "name": "the 503 carries no Retry-After (outside review, 09.12)",
+      "find": "this ticker cannot be looked up there yet; try again in a minute.`, 'text/plain; charset=utf-8', { 'retry-after': '60' })",
+      "replace": "this ticker cannot be looked up there yet; try again in a minute.`, 'text/plain; charset=utf-8')",
+      "expect": "FAIL ...and the ticker page is a 503 with no-store and a Retry-After, never a 404"
+    },
+    {
+      "name": "a list never read lets the ticker page 404 (outside review, 09.12)",
+      "find": "for (const issuer of stale) staleCo.push({ chain: c, issuer })",
+      "replace": "",
+      "expect": "FAIL ...and the ticker page is a 503 with no-store and a Retry-After, never a 404"
     }
   ]
 }

@@ -9,7 +9,7 @@
 //
 // Run: node apps/stocks-simulate.test.mjs
 import fs from 'node:fs'
-import { createSimulator, CHAINS_SIM, BUSY, CACHE_SPARE_S } from './stocks-simulate.mjs'
+import { createSimulator, CHAINS_SIM, BUSY, CACHE_SPARE_S, NODE_BUSY, NODE_BUSY_RETRY_S, NODE_ANSWERS_PER_MIN, NODE_ANSWERS_MAX } from './stocks-simulate.mjs'
 import { parseInput, QUOTE_TTL_S } from '../evm/core/stocks/simulate.mjs'
 import { SELECTORS as AERO, impactVsMid } from './simulate/quote-aerodrome.mjs'
 import { STABLES, mapKey, allowanceKey, simulateSwap } from './simulate/sim-evm.mjs'
@@ -1209,6 +1209,27 @@ console.log('the issuer\'s pause of MINT or BURN on chain, and Base\'s sequencer
     const nr = await run(base.wd, {}, { data: d0 })
     check(`Base with ${what}: context.sequencer unknown (not_read), and no comparison with the limit (sequencer_not_up)`, nr.body.outcome === 'quoted' && nr.body.context.sequencer?.state === 'unknown' && nr.body.context.sequencer?.reason === 'not_read' && nr.body.premium_check.within === null && nr.body.premium_check.within_refused === 'sequencer_not_up', JSON.stringify([nr.body.context.sequencer, nr.body.premium_check]))
   }
+}
+
+console.log('the host\'s keyed node: a cap for the whole server on answers that reach a node (outside review, 09.12)')
+{
+  clock = NOW0
+  const wd = world('base')
+  const sim = createSimulator({ data: siteData(), fetchImpl: wd.fetchImpl, env: ONE_NODE, now, log: () => {}, nodeAnswersPerMin: 2 })
+  const rs = []
+  for (const c of ['a', 'b', 'c']) rs.push(await run(wd, {}, { sim, client: c }))
+  const asked = wd.requests.length
+  check('past the minute\'s node answers, every client is "busy" (503, Retry-After) and no node is asked for it', rs[0].status === 200 && rs[1].status === 200 && rs[2].status === 503 && rs[2].busy === true && rs[2].body.error === NODE_BUSY && rs[2].headers['retry-after'] === String(NODE_BUSY_RETRY_S) && sim.counters.node_busy === 1, JSON.stringify(rs.map((r) => r.status)))
+  const again = await run(wd, {}, { sim, client: 'd' })
+  check('...a busy answer makes no outside call at all', again.status === 503 && wd.requests.length === asked)
+  const refusedTok = await run(wd, { token: X }, { sim, data: siteData({ verdict: 'impostor' }), client: 'e' })
+  check('...a refusal is answered from memory and takes no node answer', refusedTok.status === 200 && refusedTok.body.outcome === 'refused')
+  clock += 60_000
+  check('...and a minute later the node is asked again', (await run(wd, {}, { sim, client: 'f' })).status === 200)
+  check('the default: NODE_ANSWERS_PER_MIN a minute', createSimulator({ data: siteData(), fetchImpl: wd.fetchImpl, env: {} }).cap.nodeAnswersPerMin === NODE_ANSWERS_PER_MIN && createSimulator({ data: siteData(), fetchImpl: wd.fetchImpl, env: { STP_NODE_ANSWERS_PER_MIN: '200' } }).cap.nodeAnswersPerMin === 200)
+  const bad = []
+  for (const v of ['0', '2.5', 'many', '-1', String(NODE_ANSWERS_MAX + 1)]) { try { createSimulator({ data: siteData(), fetchImpl: wd.fetchImpl, env: { STP_NODE_ANSWERS_PER_MIN: v } }) } catch (e) { bad.push(v) } }
+  check('STP_NODE_ANSWERS_PER_MIN of 0, a fraction, a word or past the most is refused at start', bad.length === 5, JSON.stringify(bad))
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

@@ -14,7 +14,7 @@
     },
     {
       "name": "a 403 is a failure like any other",
-      "find": "          if (e && e.status === 403) { refused.add(url); forbidden++; break }",
+      "find": "          if (e && e.status === 403) { if (!refused.has(url)) refused.set(url, new Set()); refused.get(url).add(method); forbidden++; break }",
       "replace": "",
       "expect": "FAIL a node that says 403 is skipped for the rest of the run"
     },

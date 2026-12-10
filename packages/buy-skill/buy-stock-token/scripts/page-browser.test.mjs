@@ -27,8 +27,9 @@ const failures = []
 // broken on purpose otherwise runs every scene to its time limit, about a minute a mutation, and a lock of nineteen ran
 // past a hosted runner's 30 minutes (09.12). Red with that line is the lock's whole verdict; nothing else stops early.
 const STOP_AT = process.env.MUTATE_LOCK_EXPECT || null
-let stopNow = null
+let stopNow = null, stopping = false
 const check = (label, cond, detail) => {
+  if (stopping) return // the run is being closed: what the scenes still say is the noise of a browser going away
   if (cond) { passed++; console.log('  ok   ' + label); return }
   failed++; const l = '  FAIL ' + label + (detail ? ': ' + detail : ''); failures.push(l); console.log(l)
   if (STOP_AT && l.includes(STOP_AT) && stopNow) stopNow()
@@ -133,6 +134,29 @@ const WALLET_JS = `(() => {
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-buy-chrome-'))
 const proc = spawn(BROWSER, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-gpu', '--no-sandbox', 'about:blank'], { stdio: 'ignore' })
 let ws = null, nextId = 1
+
+// ── every way out closes the browser first and then removes what the run made under the temp folder ─────────────────
+// A profile removed while the browser still writes to it is not removed: the rm fails, and every run that ended so left
+// one behind. Mutation locks start this file many times, and on the CI host (10.12) the leftovers filled the /tmp that
+// other runners share. So: kill, wait for the browser's exit (5 s, then SIGKILL), and only then remove, with retries.
+const temps = new Set([profile])
+const browserExited = new Promise((resolve) => { proc.once('exit', resolve); proc.once('error', resolve) })
+const running = () => proc.exitCode === null && proc.signalCode === null
+const within = (p, ms) => new Promise((resolve) => { const t = setTimeout(() => resolve(false), ms); p.then(() => { clearTimeout(t); resolve(true) }) })
+const removeTemps = () => { for (const d of temps) { try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) } catch (_) {} } }
+let closing = null
+const closeBrowser = () => closing ||= (async () => {
+  try { ws && ws.close() } catch (_) {}
+  if (running()) {
+    try { proc.kill() } catch (_) {}
+    if (!(await within(browserExited, 5000))) { try { proc.kill('SIGKILL') } catch (_) {} await within(browserExited, 2000) }
+  }
+  removeTemps()
+})()
+// The last resort, for a way out that skipped the above: synchronous, so best-effort only.
+process.on('exit', () => { if (running()) { try { proc.kill('SIGKILL') } catch (_) {} } removeTemps() })
+// A lock's own time limit ends the run with SIGTERM; Ctrl-C with SIGINT. Neither runs 'exit' handlers by itself.
+for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => { stopping = true; closeBrowser().finally(() => process.exit(1)) })
 const pending = new Map(), handlers = []
 async function connect () {
   const file = path.join(profile, 'DevToolsActivePort')
@@ -171,12 +195,12 @@ const ready = () => until(`!document.getElementById('step-sign').hidden || /Stop
 // purpose, the wallet picker's scenes come on top, and a page broken by a lock's mutation runs every scene to its
 // time limit).
 stopNow = () => {
+  if (stopping) return
   console.log(`\n${passed} passed, ${failed} failed (stopped at the line the mutation lock expects)`)
-  try { proc.kill() } catch (_) {}
-  try { fs.rmSync(profile, { recursive: true, force: true }) } catch (_) { /* the browser may still hold a file */ }
-  process.exit(1)
+  stopping = true
+  closeBrowser().finally(() => process.exit(1))
 }
-const watchdog = setTimeout(() => { console.log('  FAIL the browser stopped answering within 280 s'); try { proc.kill() } catch (_) {} process.exit(1) }, 280000)
+const watchdog = setTimeout(() => { console.log('  FAIL the browser stopped answering within 280 s'); stopping = true; closeBrowser().finally(() => process.exit(1)) }, 280000)
 const outside = new Set()
 try {
   await connect()
@@ -419,6 +443,7 @@ try {
   console.log('the grant page')
   const AGENT = '0x' + 'a9'.repeat(20)
   const grantDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-grant-page-'))
+  temps.add(grantDir)
   let gn = 0
   /** A grant server on a fake Base that accepts the signature (or, for an allowance, has it once `state.allowance` is set). */
   async function grantScene ({ total = null, hash = '' } = {}) {
@@ -652,10 +677,10 @@ try {
   check('the browser run completed', false, String(e && e.stack || e).slice(0, 400))
 } finally {
   clearTimeout(watchdog)
-  try { ws && ws.close() } catch (_) {}
-  proc.kill()
-  await sleep(300)
-  try { fs.rmSync(profile, { recursive: true, force: true }) } catch (_) { /* the browser may still hold a file */ }
+  await closeBrowser()
+  if (stopping) process.exit(1)
+  const left = [...temps].filter((d) => fs.existsSync(d))
+  check('...and the run leaves no browser profile or temp folder behind', left.length === 0, left.join(', '))
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

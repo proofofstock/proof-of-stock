@@ -1,0 +1,22 @@
+{
+  "_finding": "Outside review, 09.12: beside impostors-step-budgets (the steps under TimeoutStartSec), TimeoutStartSec stays under the hourly timer, and a buyers step outlasts the collector's own deadline, so it stops itself and writes its state before coreutils would cut it.",
+  "target": "deployment/systemd/stp-impostors.service",
+  "runner": [
+    "node",
+    "deployment/layout.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "TimeoutStartSec past the hour",
+      "find": "TimeoutStartSec=55min",
+      "replace": "TimeoutStartSec=65min",
+      "expect": "FAIL stp-impostors: every step has its own budget, and budgets plus kill-afters stay under TimeoutStartSec, under the hour"
+    },
+    {
+      "name": "a buyers step shorter than the collector's deadline",
+      "find": "--kill-after=30s 6m /usr/bin/node scripts/stocks/impostor-buyers.mjs --chain=base",
+      "replace": "--kill-after=30s 3m /usr/bin/node scripts/stocks/impostor-buyers.mjs --chain=base",
+      "expect": "FAIL ...and a buyers step outlasts the collector's own deadline"
+    }
+  ]
+}

@@ -14,7 +14,7 @@ import Ajv from 'ajv'
 import addFormats from 'ajv-formats'
 import { keccak_256 } from '@noble/hashes/sha3.js'
 import { createStocksWeb } from './stocks-web.mjs'
-import { COINBASE_URL, ROBINHOOD_ASSETS_URL, readDinari, readCoinbase, operatorOf, cappedJson, DINARI_FACTORY, DINARI_STORAGE_SLOT, DINARI_RPCS, addressWord, abiString, tickerShape, scrubUrls } from '../evm/core/stocks/registries.mjs'
+import { COINBASE_URL, ROBINHOOD_ASSETS_URL, readDinari, readCoinbase, operatorOf, cappedJson, DINARI_FACTORY, DINARI_STORAGE_SLOT, DINARI_RPCS, DINARI_MAX, addressWord, abiString, tickerShape, scrubUrls } from '../evm/core/stocks/registries.mjs'
 import { CO_LIST_EVERY_MS, CO_LIST_FRESH_S } from '../evm/core/stocks/issuers.mjs'
 import { CO_READERS } from './stocks-co-issuers.mjs'
 import { ISSUER_LABEL as PAGE_ISSUER_LABEL } from './stocks-token-page.mjs'
@@ -51,7 +51,7 @@ function fakeNode (world) {
       const [to, slot] = params
       if (to !== FACTORY) return { id, result: '0x' + W(0n) }
       const k = BigInt(slot)
-      if (k === S + 5n) return { id, result: '0x' + W(BigInt(world.tokens.length)) }
+      if (k === S + 5n) return { id, result: '0x' + W(BigInt(world.lenD ?? world.tokens.length)) }
       if (k === S + 3n) return { id, result: '0x' + W(BigInt(world.wrapped ?? wrappedOf(world).length)) }
       const j = k - WRAPPED_SLOT
       if (j >= 0n && j < BigInt(wrappedOf(world).length)) return { id, result: '0x' + W(BigInt(wrappedOf(world)[Number(j)].address)) }
@@ -111,7 +111,16 @@ console.log('the reader: Dinari\'s factory on Base, at one finalized block')
     try { await readDinari(fakeNode(w).fetchImpl, { chainId: 8453, paceMs: 0, rpcUrls: ['https://node.test'] }); check(label, false, 'it read') } catch (e) { check(label, /dinari/.test(e.message) && why.test(e.message), e.message) }
   }
   await fails({ tokens: dinariTokens(), wrapped: 2 }, 'a wrapped set of another size is not the layout pinned here: thrown', /wrapped dShares: not the layout pinned here/)
-  await fails({ tokens: [] }, 'an empty factory is thrown, never an empty list')
+  await fails({ tokens: [] }, 'an empty factory is thrown, never an empty list', /holds 0 dShares/)
+  // Outside review, 09.12: the counts are words from a node's storage; past DINARI_MAX the read stops before any slot.
+  {
+    const w = { tokens: dinariTokens(), lenD: DINARI_MAX + 1, wrapped: DINARI_MAX + 1 }
+    const nd = fakeNode(w)
+    let m = null
+    try { await readDinari(nd.fetchImpl, { chainId: 8453, paceMs: 0, rpcUrls: ['https://node.test'] }) } catch (e) { m = e.message }
+    const slotReads = nd.calls.filter((c) => c.method === 'eth_getStorageAt' && BigInt(c.params[1]) !== S + 5n && BigInt(c.params[1]) !== S + 3n).length
+    check('a count past DINARI_MAX read from storage is thrown before any slot is read', m !== null && new RegExp('holds ' + (DINARI_MAX + 1) + ' dShares').test(m) && slotReads === 0, JSON.stringify([m, slotReads]))
+  }
   await fails({ tokens: dinariTokens(), slotWord: (i) => (i === 1 ? '0x' + 'ff'.repeat(32) : '0x' + W(BigInt(dinariTokens()[i].address))) }, 'a slot that is not a clean address is thrown')
   await fails({ tokens: dinariTokens(), slotWord: () => '0x' + W(BigInt(NVDA_D)) }, 'an address listed twice is thrown', /listed twice/)
   // The wrapped set: each one an ERC-4626 over a dShare of the set, each its own (the factory has no isTokenWrappedDShare).
@@ -199,6 +208,15 @@ console.log('the reader: Dinari\'s factory on Base, at one finalized block')
     let msg = null
     try { await readDinari(r.fetchImpl, { chainId: 8453, paceMs: 0 }) } catch (e) { msg = e.message }
     check('a second node that holds more dShares at that block (every read one still a dShare): thrown', msg !== null && /disagree/.test(msg) && /holds 4 dShares/.test(msg), String(msg))
+  }
+  {
+    // Outside review, 09.12: the second node's own dShare slots, compared one by one. Same size, every read address a
+    // dShare there, the same wrapped set: only the slots differ (two swapped), and only that comparison can see it.
+    const order = [1, 0, 2]
+    const r = byHost({ 'base-rpc.publicnode.com': { tokens: dinariTokens() }, 'mainnet.base.org': { tokens: dinariTokens(), slotWord: (i) => '0x' + W(BigInt(dinariTokens()[order[i]].address)) } })
+    let msg = null
+    try { await readDinari(r.fetchImpl, { chainId: 8453, paceMs: 0 }) } catch (e) { msg = e.message }
+    check('a second node whose own dShare slots are not the ones read (same size, all dShares): thrown', msg !== null && /disagree/.test(msg) && /dShare set is not the one read/.test(msg), String(msg))
   }
   {
     const r = byHost({ 'base-rpc.publicnode.com': { tokens: dinariTokens() }, 'mainnet.base.org': { tokens: dinariTokens(), chainId: '0x1' } })
@@ -444,6 +462,29 @@ console.log('a shrinking list is refused')
 for (const k of Object.keys(VERIFY_ISSUER_LABEL)) check('the token page names issuer ' + k + ' as ' + VERIFY_ISSUER_LABEL[k], PAGE_ISSUER_LABEL[k] === VERIFY_ISSUER_LABEL[k], PAGE_ISSUER_LABEL[k])
 
 await app.stop()
+
+// Outside review, 09.12: Dinari's list never read at all (the minutes after a start with no kept copy, or a reader that
+// has failed since): the address branch, the JSON API and MCP say they cannot tell, exactly as for a list gone stale,
+// and the ticker page is a 503 no-store with a Retry-After. Nothing calls a real dShare "not listed" or an impostor.
+console.log('a co-issuer list never read: every way in says it cannot tell')
+{
+  const app2 = createStocksWeb({ listLocks: false, roots, fetchImpl, now: () => clock, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'at2'),
+    coIssuers: { dir: null, readers: { dinari: () => new Promise(() => {}) } } }) // a first read that has not come back
+  const { port: p2 } = await app2.start(0, '127.0.0.1')
+  const get2 = async (p) => { const r = await fetch(`http://127.0.0.1:${p2}/stocks${p}`); return { status: r.status, headers: r.headers, body: r.headers.get('content-type')?.includes('json') ? await r.json() : await r.text() } }
+  const mcp2 = async (name, args) => (await (await fetch(`http://127.0.0.1:${p2}/stocks/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) })).json())
+  const v = await get2(`/verify?chain=base&address=${NVDA_D}`)
+  check('never read: /verify by address is not listed against Coinbase alone, Dinari named unavailable, no impostor', v.status === 200 && v.body.listed === false && v.body.impostor === null && (v.body.co_registries_unavailable || []).join() === 'dinari:base', JSON.stringify(v.body).slice(0, 300))
+  const pp = await get2(`/api/passport?chain=base&address=${NVDA_D}`)
+  check('...the JSON passport: no look-alike listing, Dinari named unavailable', pp.status === 200 && pp.body.impostor_listing === null && (pp.body.co_registries_unavailable || []).join() === 'dinari:base', JSON.stringify([pp.status, pp.body.impostor_listing, pp.body.co_registries_unavailable]))
+  const lead = (await mcp2('stock_passport', { chain: 'base', address: NVDA_D }))?.result?.content?.[0]?.text || ''
+  check('...MCP stock_passport leads "CANNOT TELL"', /^CANNOT TELL: /.test(lead) && !/NOT an issuer token/i.test(lead.split('\n')[0]), lead.slice(0, 200))
+  const vlead = (await mcp2('verify_stock_tokens', { chain: 'base', addresses: [NVDA_D] }))?.result?.content?.[0]?.text || ''
+  check('...MCP verify_stock_tokens does not call it an impostor', vlead.length > 0 && !/impostor|copies/i.test(vlead), vlead.slice(0, 200))
+  const t = await get2('/token/TSLA')
+  check('...and the ticker page is a 503 with no-store and a Retry-After, never a 404', t.status === 503 && /no-store/.test(t.headers.get('cache-control') || '') && t.headers.get('retry-after') === '60' && !/No issuer lists/i.test(String(t.body)), JSON.stringify([t.status, t.headers.get('cache-control'), t.headers.get('retry-after')]))
+  await app2.stop()
+}
 
 console.log(`\n${passed} passed, ${failed} failed`)
 process.exitCode = failed ? 1 : 0

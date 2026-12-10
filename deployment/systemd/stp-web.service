@@ -67,6 +67,17 @@ StateDirectoryMode=0700
 # The owner's RPC nodes (09.12): STP_RPC_<CHAIN>, STP_LOGS_RPC_<CHAIN>, STP_LOGS_RANGE_<CHAIN>, keyed URLs written by the
 # owner into a root-only file. systemd reads it before the sandbox hides /etc/pos; without it, the keyless nodes.
 # A URL is never logged or shown: only its operator's name (scripts/stocks/rpc-operators.mjs).
+# ⚠ THE KEYED NODE IS BILLED PER CALL (outside review, 09.12). What the site asks it, and who can make it ask:
+#   - per request, from outside: simulate_buy, /api/simulate and check_before_buy (the dry run and its reads, on
+#     STP_RPC_<CHAIN>; the B20 roles on STP_LOGS_RPC_BASE). Each costs the caller 10 or 15 of its 60 units a minute, and
+#     the whole server answers at most STP_NODE_ANSWERS_PER_MIN of them a minute (apps/stocks-simulate.mjs, 60 unset);
+#     past that, "busy" before any node call. A dry run is never cached (per wallet and per block); its quotes are. It
+#     stays on the host's node, not a keyless one, because a dry run tells the node the buyer's wallet.
+#   - per request, paid: a pass's settlement (x402) and the payers of /stats (behind its gate), on STP_RPC_BASE.
+#   - on timers: the B20 cycle, the co-issuer lists, pass sales for stp-health. Not driven by a caller.
+#   Verify, passports, token pages, the JSON API and MCP's other tools answer from memory and ask no node.
+# The site asks no log range of its own and reads no Robinhood mirror: those two are the collectors', unset here.
+UnsetEnvironment=STP_LOGS_RANGE_BASE STP_LOGS_RANGE_ROBINHOOD STP_LOGS_RPC_ROBINHOOD
 EnvironmentFile=-/etc/pos/rpc.env
 ExecStart=/usr/bin/node apps/stocks-web.mjs
 Restart=on-failure

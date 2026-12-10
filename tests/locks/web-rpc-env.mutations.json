@@ -1,0 +1,22 @@
+{
+  "_finding": "Outside review, 09.12: stp-web asks no log range and reads no Robinhood mirror, so STP_LOGS_RANGE_* and STP_LOGS_RPC_ROBINHOOD from /etc/pos/rpc.env are unset for it; the nodes it does ask stay.",
+  "target": "deployment/systemd/stp-web.service",
+  "runner": [
+    "node",
+    "deployment/layout.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the collectors' values reach the site",
+      "find": "UnsetEnvironment=STP_LOGS_RANGE_BASE STP_LOGS_RANGE_ROBINHOOD STP_LOGS_RPC_ROBINHOOD\n",
+      "replace": "",
+      "expect": "FAIL stp-web: the log ranges and the Robinhood logs node unset, its own nodes kept"
+    },
+    {
+      "name": "the site's own node unset too",
+      "find": "UnsetEnvironment=STP_LOGS_RANGE_BASE STP_LOGS_RANGE_ROBINHOOD STP_LOGS_RPC_ROBINHOOD",
+      "replace": "UnsetEnvironment=STP_LOGS_RANGE_BASE STP_LOGS_RANGE_ROBINHOOD STP_LOGS_RPC_ROBINHOOD STP_LOGS_RPC_BASE",
+      "expect": "FAIL stp-web: the log ranges and the Robinhood logs node unset, its own nodes kept"
+    }
+  ]
+}

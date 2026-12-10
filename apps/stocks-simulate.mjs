@@ -56,6 +56,18 @@ export const AGGREGATOR_SHARE = 0.25
 export const MIN_FAIR_CAP = 4
 export const BUSY = 'the quote source is busy; try again in a few seconds'
 export const BUSY_RETRY_S = 2
+/**
+ * ⚠ THE HOST'S KEYED NODE IS BILLED PER CALL (outside review, 09.12). A dry run is never cached (per wallet and per
+ * block) and its node is the host's own (STP_RPC_<CHAIN>, /etc/pos/rpc.env), so the per-client limit alone lets many
+ * clients together spend the plan. Every answer that would go on to ask a node takes one of NODE_ANSWERS_PER_MIN for the
+ * whole server, in any 60 s; past it the answer is "busy" (503, Retry-After) before any node call, and the caller's
+ * units are given back as for an aggregator's busy. A refusal and a verdict are answered from memory and take none.
+ * STP_NODE_ANSWERS_PER_MIN overrides it: a whole number from 1 to NODE_ANSWERS_MAX, anything else refused at start.
+ */
+export const NODE_ANSWERS_PER_MIN = 60
+export const NODE_ANSWERS_MAX = 6000
+export const NODE_BUSY = 'the chain node is busy; try again in a minute'
+export const NODE_BUSY_RETRY_S = 30
 /** The whole answer's deadline, below the proxy's 25 s: what has not finished by then is `unknown` (timed_out). */
 export const ANSWER_BUDGET_MS = 20_000
 /** The deadline the dry-run swap carries, in seconds from now: far past the simulated block's time. */
@@ -87,7 +99,19 @@ export const CHAINS_SIM = Object.freeze({
  * @param {object} [o.env]       STP_RPC_BASE / STP_RPC_ROBINHOOD (scripts/stocks/onchain-pools.mjs), STP_AGGREGATOR_PER_S
  * @param {string} [o.origin]    the public site, for the links
  */
-export function createSimulator ({ data, fetchImpl, env = process.env, now = Date.now, log = () => {}, origin = 'https://proofofstock.com', aggregatorPerS = null, budgetMs = ANSWER_BUDGET_MS, sizeSearch = env.STP_SIZE_SEARCH !== 'off' } = {}) {
+export function createSimulator ({ data, fetchImpl, env = process.env, now = Date.now, log = () => {}, origin = 'https://proofofstock.com', aggregatorPerS = null, nodeAnswersPerMin = null, budgetMs = ANSWER_BUDGET_MS, sizeSearch = env.STP_SIZE_SEARCH !== 'off' } = {}) {
+  const rawNode = nodeAnswersPerMin ?? env.STP_NODE_ANSWERS_PER_MIN
+  const perMin = rawNode == null || rawNode === '' ? NODE_ANSWERS_PER_MIN : /^\d+$/.test(String(rawNode).trim()) ? Number(String(rawNode).trim()) : NaN
+  if (!Number.isInteger(perMin) || perMin < 1 || perMin > NODE_ANSWERS_MAX) throw new Error(`STP_NODE_ANSWERS_PER_MIN must be a whole number from 1 to ${NODE_ANSWERS_MAX}`)
+  const nodeAnswers = [] // the times of the answers that went on to a node, in the last 60 s, oldest first
+  /** One of the server's node answers of this minute, or false when they are spent. */
+  function nodePermit () {
+    const t = now()
+    while (nodeAnswers.length && t - nodeAnswers[0] >= 60_000) nodeAnswers.shift()
+    if (nodeAnswers.length >= perMin) return false
+    nodeAnswers.push(t)
+    return true
+  }
   // Unset is the default; anything set must be a whole number, and at least MIN_FAIR_CAP. Zero, a word or a fraction is
   // a configuration error, refused at start, never quietly read as the default.
   const rawCap = aggregatorPerS ?? env.STP_AGGREGATOR_PER_S
@@ -102,7 +126,7 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
   const decimals = new Map() // chain|address -> decimals, for the process's life
   let sec = -1, used = 0
   let byClient = new Map()
-  const counters = { aggregator_calls: 0, rpc_calls: 0, rpc_failovers: 0 }
+  const counters = { aggregator_calls: 0, rpc_calls: 0, rpc_failovers: 0, node_busy: 0 }
   // The nodes that failed lately, for this simulator: one is asked last until its cool-down ends (rpc-failover.mjs).
   const cooling = new Map()
 
@@ -240,6 +264,8 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
     // The issuer's pause of MINT or BURN on chain (isPaused(feature)), from a current reading: a refusal of its own
     // (issuer_paused), as a MINT or REDEEM pause on the issuer's list is. One not read leaves transfers `unknown`.
     if (transfers && transfers.current === true && transfers.pause && transfers.pause.issuer_paused === true) return { status: 200, body: assemble({ input, verify: v.body, listProof, passport, current: pauseFrom, transfers, sequencer, refusal: 'issuer_paused', stable: C.stable, links, now: t0 }) }
+    // From here the answer asks a node: one of the server's node answers of this minute, or busy (outside review, 09.12).
+    if (!nodePermit()) { counters.node_busy++; return { status: 503, busy: true, body: { error: NODE_BUSY, retry_after_s: NODE_BUSY_RETRY_S }, headers: { 'retry-after': String(NODE_BUSY_RETRY_S) } } }
     const { url, label } = rpcUrlOf(chain, env)
     // On Robinhood Chain (no B20 reader) the token contract's own paused(), read for this answer at a pinned head: true
     // refuses the swap (transfers_paused), as the chain's pause does on Base. No answer goes on, said in
@@ -550,5 +576,5 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
     logged.set(k, now())
     log(`[simulate] ${chain}: ${what} answered ${reason}`)
   }
-  return { run, counters, cap: { perS, perClient } }
+  return { run, counters, cap: { perS, perClient, nodeAnswersPerMin: perMin } }
 }

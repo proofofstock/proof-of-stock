@@ -185,6 +185,24 @@
       "find": "if (Buffer.byteLength(JSON.stringify(j) ?? '', 'utf8') > max) throw tooBig()",
       "replace": "",
       "expect": "FAIL ...a response with only json() is measured too, never taken uncapped"
+    },
+    {
+      "name": "an empty read is a list (outside review, 09.12)",
+      "find": "  if (!(n > 0) || n > DINARI_MAX) throw",
+      "replace": "  if (n > DINARI_MAX) throw",
+      "expect": "FAIL an empty factory is thrown, never an empty list"
+    },
+    {
+      "name": "no cap on the count read from storage (outside review, 09.12)",
+      "find": "  if (!(n > 0) || n > DINARI_MAX) throw",
+      "replace": "  if (!(n > 0)) throw",
+      "expect": "FAIL a count past DINARI_MAX read from storage is thrown before any slot is read"
+    },
+    {
+      "name": "the confirmer's own dShare slots are not compared (outside review, 09.12)",
+      "find": "  if (theirDShares.some((a, i) => a !== dShares[i])) throw differ('its dShare set is not the one read')\n",
+      "replace": "",
+      "expect": "FAIL a second node whose own dShare slots are not the ones read"
     }
   ]
 }
