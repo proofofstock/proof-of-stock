@@ -58,7 +58,7 @@ const numOrNull = (v) => ((typeof v === 'string' && /^\d+(\.\d+)?$/.test(v)) || 
  * A route that splits and joins again (07.12): the stable is split across venues, part of it through another token
  * (WETH, say), and the paths from that token join the rest. KyberSwap answers so for larger amounts, and the route is
  * then not a list of paths from tokenIn to tokenOut: some paths end in the other token and others start from it.
- * Recognised only when the whole route holds together: every hop names both its tokens and chains in its path, the
+ * Recognized only when the whole route holds together: every hop names both its tokens and chains in its path, the
  * paths that start at tokenIn spend exactly amountIn, at least one path reaches tokenOut, no path ends where it
  * started, every path that stops short
  * of tokenOut stops in a token another path starts from, and every path that starts elsewhere starts from a token

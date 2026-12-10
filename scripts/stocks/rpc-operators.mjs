@@ -29,6 +29,15 @@ export function operatorOf (url) {
   return hostOperator(host)
 }
 
+/**
+ * An operator as it may be shown on a public page: a registrable domain (drpc.org, publicnode.com, base.org), never an
+ * IP address, a port or anything a URL carries. Null for anything else, so a host's own node at an IP is never named.
+ */
+export function operatorName (op) {
+  const s = String(op ?? '').toLowerCase()
+  return /^(?=.{3,64}$)[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(s) && /[a-z]/.test(s.split('.').pop()) ? s : null
+}
+
 /** Whether two URLs are run by one operator. */
 export const sameOperator = (a, b) => { const x = operatorOf(a); return x != null && x === operatorOf(b) }
 

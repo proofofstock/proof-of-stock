@@ -8,14 +8,14 @@
   "mutations": [
     {
       "name": "the hidden chain is left out again",
-      "find": "const chains = Object.keys(CHAINS)\n      const own",
-      "replace": "const chains = Object.keys(CHAINS).filter((c) => !(hideRh && c === 'robinhood'))\n      const own",
+      "find": "  function issuerLists () {\n    const own = Object.keys(CHAINS).map(",
+      "replace": "  function issuerLists () {\n    const own = Object.keys(CHAINS).filter((c) => c !== 'robinhood').map(",
       "expect": "FAIL tokens: every chain's own list, Robinhood's too while the page hides that chain (coordinator, 09.12)"
     },
     {
       "name": "the co-issuer lists are not summed",
-      "find": "lists: [...own, ...co]",
-      "replace": "lists: own",
+      "find": "    return [...own, ...co]\n  }",
+      "replace": "    return own\n  }",
       "expect": "FAIL a co-issuer's fresh list is summed into the tokens and named in the title"
     },
     {

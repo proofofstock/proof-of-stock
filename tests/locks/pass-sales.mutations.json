@@ -25,7 +25,7 @@
       "expect": "FAIL ...it paid out, the payer is read from the USDC transfer to our payee, and a customer is not ours"
     },
     {
-      "name": "our own test wallet is not recognised",
+      "name": "our own test wallet is not recognized",
       "find": "ours: payer != null && ours.has(payer)",
       "replace": "ours: false",
       "expect": "FAIL a sale from our own test wallet is named ours"

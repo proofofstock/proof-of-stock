@@ -3,6 +3,8 @@
 // part is meant to keep. Pure: handed the numbers and the time, it returns HTML.
 
 import { siteBar, siteFoot } from './stocks-nav.mjs'
+import { trustStripOf } from './stocks-trust-strip.mjs'
+import { ISSUERS, CO_LIST_EVERY_MS, CO_LIST_FRESH_S } from '../evm/core/stocks/issuers.mjs'
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 const ago = (s) => (s == null ? 'never' : s < 90 ? `${s} s ago` : s < 5400 ? `${Math.round(s / 60)} min ago` : s < 172800 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} days ago`)
@@ -10,11 +12,63 @@ const CHAIN = { base: 'Base', robinhood: 'Robinhood Chain' }
 const ISSUER = { base: 'Coinbase', robinhood: 'Robinhood' }
 
 // What "on time" means for each part: the site re-reads registries every 5 min, the recorder writes every 15 min, the
-// impostor list is rebuilt every hour (a list's time is its run's start, so it ages past an hour before the next lands).
-// Late is one missed beat; down is more.
-export const LIMITS = Object.freeze({ registry: [600, 1800], readings: [1800, 3600], impostors: [2 * 3600, 3 * 3600] })
+// impostor list is rebuilt every hour. A part is "Up to date" until one and a half times its schedule and "Running late"
+// after (owner, 09.12: the impostor list read "Up to date" at 75 min against "rebuilt every hour"); down is a missed
+// beat and more. These are the page's words, and get_data_freshness's: the alerts keep their own thresholds
+// (scripts/stocks/health-check.mjs), which these never move.
+// The health pass (stp-health) runs every 15 min; past this age the outside watchdog alerts (scripts/watchdog/watchdog.mjs
+// SILENT_AFTER_S, kept equal by apps/status-blocks.test.mjs), and the page says not updating at the same age.
+export const HEALTH_SILENT_S = 35 * 60
+export const SCHEDULE_S = Object.freeze({ registry: 300, readings: 900, impostors: 3600, co_list: CO_LIST_EVERY_MS / 1000, b20: 300, health: 900 })
+const onTime = (k) => Math.round(SCHEDULE_S[k] * 1.5)
+export const LIMITS = Object.freeze({ registry: [onTime('registry'), 1800], readings: [onTime('readings'), 3600], impostors: [onTime('impostors'), 3 * 3600], co_list: [onTime('co_list'), CO_LIST_FRESH_S], b20: [onTime('b20'), 1800], health: [onTime('health'), HEALTH_SILENT_S] })
 export const judge = (age, [ok, late]) => (age == null ? 'down' : age <= ok ? 'ok' : age <= late ? 'late' : 'down')
 const WORD = { ok: 'Up to date', late: 'Running late', down: 'Not updating' }
+const issuerLabel = (i) => ISSUERS[i]?.label || String(i)
+const opsPhrase = (xs) => (xs.length ? xs.join(', ') : 'none')
+
+/**
+ * The extra rows of a chain (owner, 09.12), each only when /api/status carries its field: the co-issuer lists, the B20
+ * transfer rules (Base) and the node operators. A row whose source cannot be read says so with a dash, never a number.
+ * `headline: false` keeps a row's "late" out of the page's headline (one node operator is a fact about the chain, not
+ * data running late); its "down" still counts.
+ */
+function moreRows (c, s) {
+  const rows = []
+  for (const l of Array.isArray(s.co_lists) ? s.co_lists : []) {
+    const name = issuerLabel(l.issuer)
+    const n = Number.isInteger(l.count) && l.fresh ? l.count : null
+    const state = n == null ? 'down' : l.last_read_failed ? 'late' : judge(l.registry_age_s, LIMITS.co_list)
+    const by = l.confirmed_by ? `confirmed by ${l.confirmed_by}` : l.issuer === 'ondo' ? "the issuer's own file" : null
+    const detail = n == null ? `\u2014 ${l.count == null ? 'not read yet' : 'last read too old to use'}` : `${n} tokens listed${by ? `, ${by}` : ''}${l.from_disk ? ', kept from before a restart' : ''}`
+    const fail = l.last_error ? `Last read failed${l.last_error_at ? ` at ${String(l.last_error_at).slice(0, 16).replace('T', ' ')} UTC` : ''}: ${l.last_error}` : null
+    rows.push({ chain: c, part: `${name} list (co-issuer)`, detail: fail && n != null ? `${detail}; last read failed` : detail, title: fail || `${name}'s own list, re-read every ${SCHEDULE_S.co_list / 60} min; used only while read within the last ${CO_LIST_FRESH_S / 60} min.`, age: l.registry_age_s, state })
+  }
+  if (s.b20) {
+    const b = s.b20
+    const lastOk = Number.isFinite(Date.parse(b.last_ok_at)) ? b.last_ok_at : null
+    const t = b.transfers
+    const pairOps = (b.heads?.operators || []).filter((o) => o.role === 'pair')
+    const pairOk = pairOps.filter((o) => o.ok).length
+    const pair = !b.heads ? null : pairOk >= 2 ? 'both RPC operators answer' : `one of the pair answers${(b.heads.operators || []).some((o) => o.role === 'third' && o.ok) ? ', a third stands in' : ''}`
+    const split = t ? `${t.open + t.restricted + t.paused + t.unknown} read: ${t.open} open · ${t.restricted} restricted · ${t.paused} paused${t.unknown ? ` · ${t.unknown} unknown` : ''}` : '\u2014 the issuer list is not read right now'
+    const state = b.reader !== 'on' ? 'down' : !t ? 'down' : pair && pairOk < 2 && judge(b.last_ok_age_s, LIMITS.b20) === 'ok' ? 'late' : judge(b.last_ok_age_s, LIMITS.b20)
+    rows.push({ chain: c, part: 'B20 transfer rules', detail: b.reader !== 'on' ? '\u2014 the reader is off on this server' : `${split}${pair ? `; ${pair}` : ''}`, title: `Each trusted token's transfer rules, read on chain every ${SCHEDULE_S.b20 / 60} min by two RPC operators that must agree.${b.last_error ? ` Last failed read: ${b.last_error}.` : ''}`, age: lastOk ? b.last_ok_age_s : null, state })
+  }
+  const fc = s.factory_check
+  const headOps = s.b20?.heads ? s.b20.heads.operators.filter((o) => o.ok && o.operator).map((o) => o.operator) : null
+  const mirrorOps = fc && fc.state === 'ok' && Array.isArray(fc.operators) ? fc.operators : null
+  if (headOps || mirrorOps || fc) {
+    const ops = [...new Set([...(headOps || []), ...(mirrorOps || [])])]
+    const known = headOps != null || mirrorOps != null
+    const state = !known ? 'down' : ops.length >= 2 ? 'ok' : ops.length === 1 ? 'late' : 'down'
+    const parts = []
+    if (headOps) parts.push(`B20 reader: ${opsPhrase(headOps)}`)
+    if (fc) parts.push(`factory check: ${mirrorOps ? opsPhrase(mirrorOps) : fc.state === 'ok' ? `${fc.rpc_sources === 2 ? 2 : 1} source${fc.rpc_sources === 2 ? 's' : ''}` : fc.state}`)
+    rows.push({ chain: c, part: 'Node operators', detail: known ? `${ops.length} independent: ${opsPhrase(ops)}` : '\u2014 no node answered a read lately', title: `${parts.join('; ')}. Counted by operator, never by URL: two endpoints of one company are one.`, age: s.b20?.heads ? s.b20.heads.age_s : null, at: mirrorOps ? fc.last_ok_at : null, state, word: known ? `${ops.length} operator${ops.length === 1 ? '' : 's'}` : null, headline: false })
+  }
+  return rows
+}
 
 /** The overall state and one row per part per chain. */
 export function statusOf (chains) {
@@ -22,9 +76,15 @@ export function statusOf (chains) {
   for (const [c, s] of Object.entries(chains)) {
     rows.push({ chain: c, part: `${ISSUER[c] || c} registry`, detail: s.registry_records != null ? `${s.registry_records} tokens listed${s.registry_minted != null && s.registry_minted < s.registry_records ? `, ${s.registry_minted} minted (tradable on this chain)` : ''}` : 'not loaded', age: s.registry_age_s, state: s.registry_records == null ? 'down' : judge(s.registry_age_s, LIMITS.registry) })
     rows.push({ chain: c, part: 'Price readings', detail: s.readings_tokens != null ? `${s.readings_tokens} tokens tracked, every 15 min${s.registry_minted != null && s.registry_records != null && s.registry_minted < s.registry_records ? `. Only minted tokens have a price to read: ${s.registry_minted} of the ${s.registry_records} listed have supply` : ''}` : 'none yet', age: s.newest_reading_age_s, state: judge(s.newest_reading_age_s, LIMITS.readings) })
-    rows.push({ chain: c, part: 'Impostor list', detail: s.impostors_listed != null ? `${s.impostors_listed} flagged, rebuilt every hour` : 'not generated yet', age: s.impostors_age_s, state: judge(s.impostors_age_s, LIMITS.impostors) })
+    // The list as built, and whether it is published now (/api/impostors, and this chain's share of /denylist.json): a
+    // list built but refused at serve time (an issuer list it is checked against is not fresh) is said as not given.
+    const feed = s.lookalike_feed
+    const refused = feed && !feed.published
+    rows.push({ chain: c, part: 'Impostor list', detail: refused ? `\u2014 not published now: ${feed.reason}` : s.impostors_listed != null ? `${feed ? feed.items : s.impostors_listed} flagged, rebuilt every hour` : 'not generated yet', title: feed ? 'Published at /api/impostors and in /denylist.json.' : null, age: s.impostors_age_s, state: refused ? 'down' : judge(s.impostors_age_s, LIMITS.impostors) })
+    rows.push(...moreRows(c, s))
   }
-  const worst = rows.some((r) => r.state === 'down') ? 'down' : rows.some((r) => r.state === 'late') ? 'late' : 'ok'
+  const counts = (r) => r.headline !== false || r.state === 'down'
+  const worst = rows.some((r) => r.state === 'down') ? 'down' : rows.some((r) => r.state === 'late' && counts(r)) ? 'late' : 'ok'
   return { overall: worst, rows }
 }
 
@@ -103,13 +163,76 @@ function appsLine (u) {
   if (!u || !u.apps) return ''
   const tile = (v, k) => `<div class="st-use-tile"><b>${esc(v)}</b><span>${esc(k)}</span></div>`
   const seen = u.apps_known && u.apps_known.length ? ` Among them: ${esc(namesPhrase(u.apps_known))}.` : ''
-  return `<div class="st-use-row">${tile(u.apps, u.apps === 1 ? 'agent app or integration that named itself' : 'agent apps and integrations that named themselves')}${tile(u.apps_returning, 'of them came back on two days or more')}</div><p class="st-detail">An app is the name a client sends about itself: an MCP client that called a tool, or a program using our npm guard or the Bankr skill. A name is a kind of app, not a person, and a client may call itself anything, so only names we recognise are shown.${seen}</p>`
+  return `<div class="st-use-row">${tile(u.apps, u.apps === 1 ? 'agent app or integration that named itself' : 'agent apps and integrations that named themselves')}${tile(u.apps_returning, 'of them came back on two days or more')}</div><p class="st-detail">An app is the name a client sends about itself: an MCP client that called a tool, or a program using our npm guard or the Bankr skill. A name is a kind of app, not a person, and a client may call itself anything, so only names we recognize are shown.${seen}</p>`
 }
 
-function usageSection (u) {
-  if (!u) return ''
+/**
+ * The one agent count (owner, 09.12), the front card's and GET /api/status/agents's: AI bots in N days, N the days
+ * counted up to 30. Read through the card's own function (trustStripOf), so the two can never differ. A dash and why
+ * while it cannot be counted.
+ */
+function agentsLead (agents, now) {
+  if (agents === undefined) return ''
+  const t = trustStripOf({ agents, today: new Date(now).toISOString().slice(0, 10) })[1]
+  if (t.n == null) return `<div class="st-lead"><b>\u2014</b><span>AI bots: not counted (${esc(t.reason)})</span></div>`
+  const title = `Programs that called our API or MCP in the last ${t.days} days: AI agents, catalogs and scanners, counted once per address and user agent; our own monitors left out.`
+  return `<div class="st-lead" title="${esc(title)}"><b>${esc(Number(t.n).toLocaleString('en-US'))}${t.atLeast ? '+' : ''}</b><span>AI bots, ${esc(t.days)} d: programs that called our API or MCP, the same count as the front page and <a href="api/status/agents">/api/status/agents</a></span></div>`
+}
+
+function usageSection (u, agents, now) {
+  const lead = agentsLead(agents, now)
+  if (!u) return lead ? `<section class="st-use"><h2>Used by AI bots</h2>${lead}</section>` : ''
   const tile = (v, k) => `<div class="st-use-tile"><b>${esc(v)}</b><span>${esc(k)}</span></div>`
-  return `<section class="st-use"><h2>Used in the last ${esc(u.days)} days</h2>${appsLine(u)}<div class="st-use-row">${tile(u.agent_days, 'agents that called an MCP tool (once a day)')}${tile(u.tool_calls, 'MCP tool calls')}${tile(u.api_client_days, 'programs that called the API (once a day)')}${tile(u.api_requests, 'API calls by programs')}${tile(u.api_checks, 'addresses checked through /verify')}${tile(u.people_days, 'people on the site (once a day)')}</div><p class="st-detail">From our own server's counter. An MCP agent counts on a day it called a tool; catalogues and health checks that only list the tools are left out. API calls are the data routes (/verify, /api/find, /api/passport and the rest) answered to a program: a browser is the site itself and counts as people, and our own daily exam and canary are not counted. Clients are pseudonyms that change every day, so they are counted once a day, not once ever. These are our numbers, not verified onchain.${u.days_with_data < u.days ? ` ${esc(u.days - u.days_with_data)} of the days have no counter file.` : ''}</p></section>`
+  return `<section class="st-use"><h2>Used by AI bots</h2>${lead}<details class="st-more"${lead ? '' : ' open'}><summary>Breakdown, last ${esc(u.days)} days: what each count is</summary>${appsLine(u)}<div class="st-use-row">${tile(u.agent_days, 'agents that called an MCP tool (once a day)')}${tile(u.tool_calls, 'MCP tool calls')}${tile(u.api_client_days, 'programs that called the API (once a day)')}${tile(u.api_requests, 'API calls by programs')}${tile(u.api_checks, 'addresses checked through /verify')}${tile(u.people_days, 'people on the site (once a day)')}</div><p class="st-detail">From our own server's counter. An MCP agent counts on a day it called a tool; catalogues and health checks that only list the tools are left out. API calls are the data routes (/verify, /api/find, /api/passport and the rest) answered to a program: a browser is the site itself and counts as people, and our own daily exam and canary are not counted. Clients are pseudonyms that change every day, so they are counted once a day, not once ever. These are our numbers, not verified onchain. The breakdown counts a client once a day, so its numbers are not the count above, which counts each agent once over its whole window.${u.days_with_data < u.days ? ` ${esc(u.days - u.days_with_data)} of the days have no counter file.` : ''}</p></details></section>`
+}
+
+const HASH = /^0x[0-9a-f]{64}$/
+const CHAIN_NAMES = { base: 'Base', robinhood: 'Robinhood Chain' }
+/**
+ * Lists, feeds and the daily seal (owner, 09.12), one row each:
+ *   - the issuer tokens, summed by the front card's own function (trustStripOf over issuerLists()), so the card's
+ *     "issuer tokens" and this number are one;
+ *   - /denylist.json: given only while every chain's look-alike list is published (lookalike_feed);
+ *   - the newest daily seal written on Base, its transaction linked, and the same day's Bitcoin proof: pending until
+ *     Bitcoin has it, "claimed" until we checked it against a block header, then confirmed.
+ * Each row with no source says a dash and why.
+ */
+function proofsSection ({ chains, lists, anchor, heartbeat, now }) {
+  const rows = []
+  const row = (state, part, detail, word, title, detailHtml = null) => `<div class="st-row ${state}"${title ? ` title="${esc(title)}"` : ''}><span class="st-dot" aria-hidden="true"></span><div class="st-what"><div class="st-part">${esc(part)}</div><div class="st-detail">${detailHtml ?? esc(detail)}</div></div><div class="st-when"><div class="st-word">${esc(word)}</div></div></div>`
+  if (lists !== undefined) {
+    const t = trustStripOf({ lists, today: new Date(now).toISOString().slice(0, 10) })[2]
+    const by = (lists || []).map((l) => `${issuerLabel(l.issuer)} on ${CHAIN_NAMES[l.chain] || l.chain}: ${Number.isInteger(l.records) ? l.records : '\u2014'}`).join(' · ')
+    rows.push(t.n == null ? row('down', 'Issuer tokens', `\u2014 ${t.reason}`, 'Not counted', by) : row('ok', 'Issuer tokens', by, `${t.n} tokens`, 'The sum of every issuer list above, each read within its freshness limit: the number on the front page.'))
+  }
+  const feeds = Object.entries(chains || {}).map(([c, s]) => [c, s.lookalike_feed]).filter(([, f]) => f)
+  if (feeds.length) {
+    const off = feeds.filter(([, f]) => !f.published)
+    const ages = feeds.map(([, f]) => f.age_s).filter((a) => Number.isFinite(a))
+    const oldest = off.length || !ages.length ? null : Math.max(...ages)
+    rows.push(off.length
+      ? row('down', '/denylist.json', null, 'Not given', 'Given only while every chain\'s look-alike list is checked against fresh issuer lists.', `\u2014 503 now: ${esc(off.map(([c, f]) => `${CHAIN_NAMES[c] || c}: ${f.reason}`).join('; '))}`)
+      : row(judge(oldest, LIMITS.impostors), '/denylist.json', null, WORD[judge(oldest, LIMITS.impostors)], 'Every look-alike flagged now, both chains, one file; /api/impostors gives each chain\'s.', `${feeds.reduce((a, [, f]) => a + (f.items || 0), 0)} addresses, oldest list built ${esc(ago(oldest))} · <a href="denylist.json">open</a>`))
+  }
+  if (anchor !== undefined) {
+    if (!anchor || anchor.error || !HASH.test(String(anchor.base_tx))) rows.push(row('down', 'Daily seal', `\u2014 ${anchor?.error || 'not read'}`, 'Not shown'))
+    else {
+      const btc = { confirmed: ['ok', `Bitcoin: confirmed${anchor.bitcoin_block ? ` in block ${anchor.bitcoin_block}` : ''}`], claimed: ['late', 'Bitcoin: in a block, not yet checked against its header'], pending: ['late', 'Bitcoin: pending'], unreadable: ['down', 'Bitcoin: proof not readable'] }[anchor.bitcoin] || ['down', 'Bitcoin: unknown']
+      const dayAge = Math.round((Date.parse(`${new Date(now).toISOString().slice(0, 10)}T00:00:00Z`) - Date.parse(`${anchor.day}T00:00:00Z`)) / 86400e3)
+      const state = dayAge > 2 ? 'down' : btc[0] === 'down' ? 'down' : 'ok'
+      const link = `<a href="https://basescan.org/tx/${esc(anchor.base_tx)}">${esc(anchor.base_tx.slice(0, 8))}…${esc(anchor.base_tx.slice(-4))}</a>`
+      rows.push(row(state, `Daily seal, ${anchor.day}`, null, anchor.bitcoin === 'confirmed' ? 'Confirmed' : anchor.bitcoin === 'pending' || anchor.bitcoin === 'claimed' ? 'Pending' : 'Not confirmed', `The day's record files, hashed into one manifest: written on Base (${anchor.base_status}) and timestamped into Bitcoin. Pending is normal for a few hours.`, `Base ${link} · ${esc(btc[1])} · <a href="anchors/">all days</a>`))
+    }
+  }
+  if (heartbeat !== undefined) {
+    // When our own health pass last finished (GET /api/status/heartbeat); a watchdog on another host reads the same
+    // time every 5 min. Neither host is named.
+    const age = heartbeat && Number.isFinite(heartbeat.age_s) ? heartbeat.age_s : null
+    const title = `Our own checks of every part above run every ${SCHEDULE_S.health / 60} min. A watchdog on another host reads this time every 5 min and alerts when it is older than ${HEALTH_SILENT_S / 60} min.`
+    if (age == null) rows.push(row('down', 'Health checks', '\u2014 no finished health pass on record', WORD.down, title))
+    else { const st = judge(age, LIMITS.health); rows.push(row(st, 'Health checks', `last health pass ${ago(age)} · watched from another host every 5 min`, WORD[st], title, null)) }
+  }
+  return rows.length ? `<section class="st-chain st-proofs"><h2>Lists, feeds and proofs</h2>${rows.join('')}</section>` : ''
 }
 
 /**
@@ -158,12 +281,12 @@ function salesOf (s) {
   return `${tile}<p class="st-detail">Latest settlement: ${link} on BaseScan${when}${who}.</p>`
 }
 
-export function statusPage ({ chains, now, version, assets, usage = null, payments = null }) {
+export function statusPage ({ chains, now, version, assets, usage = null, payments = null, lists = undefined, anchor = undefined, agents = undefined, heartbeat = undefined }) {
   const { overall, rows } = statusOf(chains)
   const headline = { ok: 'All systems up to date', late: 'Some data is running late', down: 'Part of the data is not updating' }[overall]
-  const sub = { ok: 'Registries, prices and the impostor list are all within their schedule.', late: 'The passport still answers; some numbers are older than usual.', down: 'The passport still answers, with older data where a part has stopped. Each answer carries its own age.' }[overall]
-  const byChain = Object.keys(chains).map((c) => `<section class="st-chain"><h2>${esc(CHAIN[c] || c)}</h2>` + rows.filter((r) => r.chain === c).map((r) =>
-    `<div class="st-row ${r.state}"><span class="st-dot" aria-hidden="true"></span><div class="st-what"><div class="st-part">${esc(r.part)}</div><div class="st-detail">${esc(r.detail)}</div></div><div class="st-when"><div class="st-word">${WORD[r.state]}</div><div class="st-age">updated ${esc(ago(r.age))}</div></div></div>`).join('') + '</section>').join('')
+  const sub = { ok: 'Issuer lists, prices, transfer rules and the impostor lists are all within their schedule.', late: 'The passport still answers; some numbers are older than usual.', down: 'The passport still answers, with older data where a part has stopped. Each answer carries its own age.' }[overall]
+  const byChain = Object.keys(chains).map((c) => `<section class="st-chain"><h2>${esc(CHAIN[c] || c)}</h2>` + rows.filter((r) => r.chain === c).map((r) => ({ ...r, age: r.age ?? (Number.isFinite(Date.parse(r.at)) ? Math.max(0, Math.round((now - Date.parse(r.at)) / 1000)) : null) })).map((r) =>
+    `<div class="st-row ${r.state}"${r.title ? ` title="${esc(r.title)}"` : ''}><span class="st-dot" aria-hidden="true"></span><div class="st-what"><div class="st-part">${esc(r.part)}</div><div class="st-detail">${esc(r.detail)}</div></div><div class="st-when"><div class="st-word">${esc(r.word || WORD[r.state])}</div><div class="st-age">${r.age == null && r.state === 'down' ? 'no read' : `updated ${esc(ago(r.age))}`}</div></div></div>`).join('') + '</section>').join('')
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -183,7 +306,8 @@ export function statusPage ({ chains, now, version, assets, usage = null, paymen
   <main class="st-main">
     <div class="st-hero ${overall}"><span class="st-dot big" aria-hidden="true"></span><div><h1>${esc(headline)}</h1><p>${esc(sub)}</p></div></div>
     <div class="st-grid">${byChain}</div>
-    ${usageSection(usage)}
+    ${proofsSection({ chains, lists, anchor, heartbeat, now })}
+    ${usageSection(usage, agents, now)}
     ${paymentsSection(payments, now)}
     <p class="st-note">Checked ${esc(new Date(now).toISOString().slice(0, 16).replace('T', ' '))} UTC · refreshes every minute · v${esc(version)} · for code: <a href="api/status">/api/status</a></p>
   </main>

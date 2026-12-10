@@ -87,7 +87,7 @@ Each zone must be in the same Cloudflare account. No header, cookie or query get
 
 - **A targeted lie.** A server that lies about one address only in `/verify`, while serving a clean list, is not seen
   here. The guard (0.3.0) catches it, because it checks the issuer itself.
-- **The switch can be recognised.** Cloudflare marks every Worker subrequest with a `CF-Worker` header. A server that
+- **The switch can be recognized.** Cloudflare marks every Worker subrequest with a `CF-Worker` header. A server that
   was broken into can therefore tell the switch's requests apart and answer them honestly.
   - The probe is drawn at random from the issuer's own list, so lying to everyone else means answering each address
     two ways.

@@ -88,7 +88,7 @@ async function readPairs (fetchImpl, slug, address) {
  * request is sorted by source and timed until its whole answer has arrived (the body is read once from a clone, so the
  * caller reads it as before). summary() gives, per source, the count, the total and the p50, p95 and max in ms, and how
  * many answers were 429 (rate limited) and how many failed otherwise (another non-2xx status, a timeout, a network error).
- * JSON-RPC is recognised by its body before any host, since an RPC host may sit under an issuer's domain
+ * JSON-RPC is recognized by its body before any host, since an RPC host may sit under an issuer's domain
  * (rpc.mainnet.chain.robinhood.com).
  */
 export function timedFetch (fetchImpl, clock = () => performance.now()) {

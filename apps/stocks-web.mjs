@@ -124,6 +124,7 @@ import { createLimitLog, limitsFileOf } from './limit-refusals.mjs'
 import { parseInput as parseCheck, currentOf } from '../evm/core/stocks/check-before-buy.mjs'
 import { createB20Reader } from './b20-reader.mjs'
 import { transfersOf } from '../evm/core/stocks/b20.mjs'
+import { operatorName } from '../scripts/stocks/rpc-operators.mjs'
 import { sequencerOf } from '../evm/core/stocks/chainlink.mjs'
 import { parseInput as parseSimulate, unitsOf as simulateUnits, SIMULATE_UNITS, SIMULATE_WALLET_UNITS, WALLET_IN_URL } from '../evm/core/stocks/simulate.mjs'
 import { resultPage, resultBadge, explainerPage } from './stocks-agent-test-page.mjs'
@@ -925,13 +926,21 @@ export function createStocksWeb ({
       // (coordinator, 09.12: the card summed Base's own list alone, under-stating what we check). A co-issuer list counts
       // only while fresh, as /api/status says it.
       const chains = Object.keys(CHAINS)
-      const own = chains.map((c) => { const raw = rawFreshRecords(c); return { chain: c, issuer: CHAINS[c].issuer, records: raw ? raw.length : null, error: registries.get(c)?.error ?? null } })
-      const co = coLists.status().map((s) => ({ chain: s.chain, issuer: s.issuer, records: s.fresh && Number.isInteger(s.count) ? s.count : null, error: s.last_read_failed ? 'last read failed' : null }))
       const impostors = chains.map((c) => { const p = publishedImpostors(c); return p.items ? { chain: c, items: p.items.length } : { chain: c, error: p.error || 'not published' } })
-      html = trustStripHtml(trustStripOf({ ...landingUsage(), agents: landingAgents(), lists: [...own, ...co], impostors, today: new Date(now()).toISOString().slice(0, 10) }))
+      html = trustStripHtml(trustStripOf({ ...landingUsage(), agents: landingAgents(), lists: issuerLists(), impostors, today: new Date(now()).toISOString().slice(0, 10) }))
     } catch (e) { log(`[strip] ${e.message}`) }
     stripCache = { at: now(), html }
     return html
+  }
+
+  /**
+   * Every issuer list we hold, as the card's third cell sums it (tokensTileOf) and /status shows it: each chain's own
+   * list and every co-issuer list on it, a list counted only while fresh. One function for both pages (owner, 09.12).
+   */
+  function issuerLists () {
+    const own = Object.keys(CHAINS).map((c) => { const raw = rawFreshRecords(c); return { chain: c, issuer: CHAINS[c].issuer, records: raw ? raw.length : null, error: registries.get(c)?.error ?? null } })
+    const co = coLists.status().map((s) => ({ chain: s.chain, issuer: s.issuer, records: s.fresh && Number.isInteger(s.count) ? s.count : null, error: s.last_read_failed ? 'last read failed' : null }))
+    return [...own, ...co]
   }
 
   // The 30-day agent count (owner, 08.12), the same body GET /api/status/agents answers: the card's second cell.
@@ -1345,13 +1354,63 @@ export function createStocksWeb ({
     const lr = listedRecords(c)
     const held = lr ? [...lr.held.entries()].map(([address, h]) => ({ address, reason: h.reason, since: h.since })) : []
     return {
-      factory_check: { state: !m || !m.last_ok ? 'unavailable' : mirrorCaughtUp(m) ? 'ok' : 'behind', last_ok_at: m?.last_ok?.at ?? null, last_error: m?.last_error ?? null, rpc_sources: m?.sources === 2 ? 2 : 1 },
+      factory_check: { state: !m || !m.last_ok ? 'unavailable' : mirrorCaughtUp(m) ? 'ok' : 'behind', last_ok_at: m?.last_ok?.at ?? null, last_error: m?.last_error ?? null, rpc_sources: m?.sources === 2 ? 2 : 1,
+        // The operators behind those sources, by name only, as the mirror recorded them (null before it recorded any).
+        operators: Array.isArray(m?.operators) ? [...new Set(m.operators.map(operatorName).filter(Boolean))].slice(0, 4) : null },
       held_count: held.length,
       held_conflicts: held.filter((h) => h.reason !== 'awaiting_factory_confirmation').length,
       // The oldest record still awaiting its creation: a stuck mirror or a second RPC that never confirms shows here.
       held_awaiting_since: held.filter((h) => h.reason === 'awaiting_factory_confirmation' && h.since).map((h) => h.since).sort()[0] || null,
       held: held.sort((a, b) => (a.reason === 'awaiting_factory_confirmation') - (b.reason === 'awaiting_factory_confirmation')).slice(0, 10),
     }
+  }
+
+  const ageOfIso = (iso) => { const t = Date.parse(iso || ''); return Number.isFinite(t) ? Math.round((now() - t) / 1000) : null }
+  /** The B20 reader's last cycle's heads, by operator name only; null before the first cycle that asked any. */
+  function headsOf (h) {
+    if (!h || !Array.isArray(h.operators) || !Number.isFinite(Date.parse(h.at))) return null
+    return { at: h.at, age_s: ageOfIso(h.at), operators: h.operators.slice(0, 4).map((o) => ({ operator: operatorName(o.operator), role: o.role === 'third' ? 'third' : 'pair', ok: o.ok === true })) }
+  }
+  // The trusted Base tokens by transfer state now (transfersBlock, as each passport says it), at most every 30 s.
+  let b20SplitCache = { at: -Infinity, v: null }
+  function b20Split () {
+    if (now() - b20SplitCache.at < 30e3) return b20SplitCache.v
+    let v = null
+    const trusted = b20 ? freshRecords('base') : null
+    if (trusted) {
+      v = { open: 0, restricted: 0, paused: 0, unknown: 0 }
+      for (const r of trusted) { const st = transfersBlock(r.address)?.state; v[Object.hasOwn(v, st) ? st : 'unknown']++ }
+    }
+    b20SplitCache = { at: now(), v }
+    return v
+  }
+  /** A chain's look-alike feed as published now: its count and age, or why it is not given. */
+  function lookalikeFeedOf (c) {
+    const p = publishedImpostors(c)
+    if (!p.items) return { published: false, items: null, generated_at: null, age_s: null, reason: p.error || 'not published' }
+    const t = Date.parse(p.j.generated_at || '')
+    return { published: true, items: p.items.length, generated_at: Number.isFinite(t) ? new Date(t).toISOString() : null, age_s: Number.isFinite(t) ? Math.round((now() - t) / 1000) : null, reason: null }
+  }
+  /**
+   * The newest daily anchor that has a Base mirror transaction, for /status: its day, the Base transaction and its state,
+   * and the Bitcoin state of the same day's proofs, as /anchors/ and verify_anchor read them off the disk. Null with
+   * why when there is none.
+   */
+  function anchorStatus () {
+    const dir = process.env.STP_ANCHOR_DIR || null
+    if (!dir) return { error: 'no anchor directory on this server' }
+    const days = anchorDays(dir)
+    if (!days.length) return { error: 'no anchor written yet' }
+    for (const d of days.slice(0, 4)) {
+      const a = anchorFor(dir, d)
+      const m = a && (a.mirrors || []).find((x) => x && x.chain === 'base' && /^0x[0-9a-f]{64}$/.test(String(x.tx)))
+      if (!m) continue
+      const states = a.proofs.map((p) => p.state)
+      const bitcoin = states.includes('bitcoin') ? 'confirmed' : states.includes('bitcoin-claimed') ? 'claimed' : states.includes('pending') ? 'pending' : 'unreadable'
+      const block = a.proofs.find((p) => p.state === 'bitcoin')?.bitcoin_block ?? null
+      return { day: a.day, newest_day: days[0], base_tx: m.tx, base_status: String(m.status || 'unknown').slice(0, 40), bitcoin, bitcoin_block: Number.isInteger(block) ? block : null }
+    }
+    return { error: `no Base transaction in the last ${Math.min(days.length, 4)} anchors`, newest_day: days[0] }
   }
 
   function statusNumbers () {
@@ -1372,7 +1431,11 @@ export function createStocksWeb ({
         impostors_listed: imp && imp.items ? imp.items.length : null, impostors_age_s: Number.isFinite(impAt) ? Math.round((now() - impAt) / 1000) : null,
         // Another issuer's list on this chain (Ondo on Robinhood, Dinari on Base): while one is not fresh the denylist is 503 and no
         // address off the primary list is called a look-alike, so stp-health alerts on it (post-deploy audit, 08.12).
-        co_lists: coLists.status().filter((s) => s.chain === c).map((s) => ({ issuer: s.issuer, registry_age_s: s.registry_age_s, fresh: s.fresh, last_read_failed: s.last_read_failed, from_disk: s.from_disk, uptime_s: s.uptime_s })),
+        co_lists: coLists.status().filter((s) => s.chain === c).map((s) => ({ issuer: s.issuer, registry_age_s: s.registry_age_s, fresh: s.fresh, last_read_failed: s.last_read_failed, from_disk: s.from_disk, uptime_s: s.uptime_s,
+          count: s.count, read_at: s.read_at, confirmed_by: s.confirmed_by, last_error: s.last_error, last_error_at: s.last_error_at })),
+        // This chain's look-alike list as it leaves the process now (publishedImpostors): /api/impostors and its share of
+        // /denylist.json, which is given only while every chain's is published. A refusal says why, never a count.
+        lookalike_feed: lookalikeFeedOf(c),
         // Who bought the fake: how long since its collector last moved a cursor on, or had nothing left to read
         // (scripts/stocks/impostor-buyers.mjs last_ok_at), for health-check's no-progress alarm (overnight audit, 09.12).
         // The size of its private ledger of purchases, a number only: health-check alerts past a size (owner, 09.12: kept, never cut).
@@ -1383,7 +1446,9 @@ export function createStocksWeb ({
         // (docs/b20-transfers-tz.md §5), for scripts/stocks/health-check.mjs, which keeps its own copy and alerts on each
         // change not told: per token the bound ids, the pause and each answer by account name and scope. The probe wallet
         // is named, never given by its address; no caller's wallet is in them.
-        ...(c === 'base' ? { b20: b20 ? { reader: 'on', durable: b20.durable, cycles: b20.counters.cycles, failed_cycles: b20.counters.failed, third_stood_in: b20.counters.third_stood_in ?? 0, third_streak: b20.counters.third_streak ?? 0, last_ok_at: b20.counters.last_ok_at, last_error: b20.counters.last_error, last_event: b20.events(0, 0).last, tokens_count: Object.keys(b20.snapshots() || {}).length } : { reader: 'off', durable: false, cycles: 0, failed_cycles: 0, third_stood_in: 0, third_streak: 0, last_ok_at: null, last_error: null, last_event: 0, tokens_count: 0 } } : {}) }]
+        ...(c === 'base' ? { b20: b20 ? { reader: 'on', durable: b20.durable, cycles: b20.counters.cycles, failed_cycles: b20.counters.failed, third_stood_in: b20.counters.third_stood_in ?? 0, third_streak: b20.counters.third_streak ?? 0, last_ok_at: b20.counters.last_ok_at, last_error: b20.counters.last_error, last_event: b20.events(0, 0).last, tokens_count: Object.keys(b20.snapshots() || {}).length,
+          // For /status: the operators whose head the last cycle asked, by name, and the trusted tokens by state now.
+          last_ok_age_s: ageOfIso(b20.counters.last_ok_at), heads: headsOf(b20.counters.heads), transfers: b20Split() } : { reader: 'off', durable: false, cycles: 0, failed_cycles: 0, third_stood_in: 0, third_streak: 0, last_ok_at: null, last_error: null, last_event: 0, tokens_count: 0 } } : {}) }]
     }))
   }
 
@@ -2401,7 +2466,7 @@ export function createStocksWeb ({
     }
     if (sub === '/status') {
       analytics.load(clientIp(req), req.headers, '/status')
-      return send(res, 200, cachedPage('/status', () => withPageHead('/status', statusPage({ chains: statusNumbers(), now: now(), version: appVersion, payments: paymentsStatus(), usage: usageOf(dailySummaries({ dir: analyticsOpts.dir ?? process.env.STP_ANALYTICS_DIR ?? null, days: 7, today: new Date(now()).toISOString().slice(0, 10) })), assets: { css: `style.css?v=${version('/style.css')}`, docsCss: `docs.css?v=${version('/docs.css')}`, beacon: `beacon.js?v=${version('/beacon.js')}` } }), STATUS_DESCRIPTION)), 'text/html; charset=utf-8', { 'cache-control': 'no-store' })
+      return send(res, 200, cachedPage('/status', () => withPageHead('/status', statusPage({ chains: statusNumbers(), lists: issuerLists(), anchor: anchorStatus(), agents: landingAgents(), heartbeat: heartbeatAnswer(healthHeartbeat, now()), now: now(), version: appVersion, payments: paymentsStatus(), usage: usageOf(dailySummaries({ dir: analyticsOpts.dir ?? process.env.STP_ANALYTICS_DIR ?? null, days: 7, today: new Date(now()).toISOString().slice(0, 10) })), assets: { css: `style.css?v=${version('/style.css')}`, docsCss: `docs.css?v=${version('/docs.css')}`, beacon: `beacon.js?v=${version('/beacon.js')}` } }), STATUS_DESCRIPTION)), 'text/html; charset=utf-8', { 'cache-control': 'no-store' })
     }
     if (sub === '/history') {
       analytics.load(clientIp(req), req.headers, '/history')

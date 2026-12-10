@@ -198,6 +198,14 @@ body.dx a { text-decoration: none; }
 .st-use-tile b { font: 700 var(--fs-xl)/1 var(--sans); }
 .st-use-tile span { color: var(--dim); font: var(--fs-sm)/1.4 var(--sans); }
 .st-use .st-detail { margin: 12px 0 0; }
+.st-lead { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.st-lead b { font: 700 var(--fs-h1)/1 var(--sans); }
+.st-lead span { color: var(--dim); font: var(--fs-sm)/1.4 var(--sans); }
+.st-lead a, .st-detail a { color: var(--dim); }
+.st-more { margin-top: 14px; }
+.st-more summary { cursor: pointer; color: var(--dim); font: var(--fs-sm)/1.4 var(--sans); }
+.st-more[open] summary { margin-bottom: 12px; }
+.st-proofs { margin-top: 14px; }
 @media (max-width: 640px) { .st-use-row { grid-template-columns: 1fr; } }
 .st-main { max-width: var(--w-text); margin: 0 auto; padding: 36px 16px 20px; }
 .st-hero { display: flex; gap: 18px; align-items: center; padding: 24px 24px; border: 1px solid var(--line); border-radius: 16px; background: var(--glass); }

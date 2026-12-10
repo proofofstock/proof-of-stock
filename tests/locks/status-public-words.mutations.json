@@ -1,0 +1,22 @@
+{
+  "_finding": "Owner, 09.12: /status shows a co-issuer list's last read failure. A raw read error may quote a node's URL with its key, a path or a system code, so the public status says a kind of failure, never the message.",
+  "target": "apps/stocks-co-issuers.mjs",
+  "runner": [
+    "node",
+    "apps/status-blocks.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the raw error in the public status",
+      "find": "last_error: s?.error ? publicReadError(s.error) : null,",
+      "replace": "last_error: s?.error ? s.error : null,",
+      "expect": "FAIL a failed read is said with its time, in public words: never its URL, key or path"
+    },
+    {
+      "name": "no confirmer said",
+      "find": "confirmed_by: operatorName(s?.records?.confirmed_by),",
+      "replace": "confirmed_by: null,",
+      "expect": "FAIL a confirmed read names its confirmer and its read time"
+    }
+  ]
+}

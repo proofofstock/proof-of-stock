@@ -55,7 +55,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { isEntryPoint } from '../lib/invoked-directly.mjs'
-import { logsRangeOf, sameOperator, redactUrls } from './rpc-operators.mjs'
+import { logsRangeOf, sameOperator, redactUrls, operatorOf, operatorName } from './rpc-operators.mjs'
 
 const word = (hex, i) => hex.slice(2 + i * 64, 2 + (i + 1) * 64)
 const str = (hex, offsetBytes) => {
@@ -368,6 +368,8 @@ export async function confirmSecond ({ chain, dir, fetchImpl = globalThis.fetch,
   if (!m) return { ok: false, error: 'no mirror to confirm', sources: null, confirmed: 0, revoked: [], pending: 0 }
   const url = secondRpcOf(chain, env)
   m.sources = url ? 2 : 1
+  // The operators behind those sources, by name only (operatorName: never a URL or an IP), for /status's nodes.
+  m.operators = [env[cfg.env] || cfg.rpc, url].filter(Boolean).map((u) => operatorName(operatorOf(u))).filter(Boolean)
   const revoked = []
   let confirmed = 0, error = null
   if (url) {

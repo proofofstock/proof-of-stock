@@ -1,0 +1,16 @@
+{
+  "_finding": "Owner, 09.12: /status names the node operators that answer. A name is a registrable domain only: never a URL, a key or an IP address of the host's own node.",
+  "target": "scripts/stocks/rpc-operators.mjs",
+  "runner": [
+    "node",
+    "apps/status-blocks.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "any text is an operator name",
+      "find": "return /^(?=.{3,64}$)[a-z0-9-]+(\\.[a-z0-9-]+)+$/.test(s) && /[a-z]/.test(s.split('.').pop()) ? s : null",
+      "replace": "return s || null",
+      "expect": "FAIL a URL, an IP or a key is never an operator name"
+    }
+  ]
+}

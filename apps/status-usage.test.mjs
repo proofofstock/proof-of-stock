@@ -53,10 +53,10 @@ check('no counter file at all shows nothing, never zeros', usageOf([{ day: 'x', 
 
 const chains = { base: { registry_records: 89, registry_age_s: 10, readings_tokens: 89, newest_reading_age_s: 60, impostors_listed: 1, impostors_age_s: 60 } }
 const page = statusPage({ chains, now: Date.parse('2026-11-19T12:00:00Z'), version: '0', assets: { css: 'a', docsCss: 'b' }, usage: u })
-check('the page shows each number with what it is', /Used in the last 3 days/.test(page) && page.includes('<b>7</b><span>agents that called an MCP tool (once a day)') && page.includes('<b>50</b><span>addresses checked through /verify') && page.includes('<b>4</b><span>people on the site'))
+check('the page shows each number with what it is', /Breakdown, last 3 days/.test(page) && page.includes('<b>7</b><span>agents that called an MCP tool (once a day)') && page.includes('<b>50</b><span>addresses checked through /verify') && page.includes('<b>4</b><span>people on the site'))
 check('...and says what it leaves out and that these are our numbers, not onchain', page.includes('a browser is the site itself') && page.includes('our own daily exam and canary are not counted') && page.includes('not verified onchain') && page.includes('1 of the days have no counter file'))
 // The apps that named themselves (owner, 22.11): counted over the window, back on two days or more, and only names we
-// recognise are printed: a client may send any name, and a stranger's word never reaches our page.
+// recognize are printed: a client may send any name, and a stranger's word never reaches our page.
 console.log('apps that named themselves')
 {
   const day = (mcp, api = []) => ({ people: 0, mcp_use_agents: 1, mcp_calls: [], mcp_agent_names: mcp, api_named_clients: api })
@@ -70,7 +70,7 @@ console.log('apps that named themselves')
   check('...the known ones by name, most days first, an unknown name counted and never named', JSON.stringify(w.apps_known) === JSON.stringify(['Claude Code', 'Bankr skill', 'Cursor']))
   const p = statusPage({ chains, now: 0, version: '0', assets: { css: 'a', docsCss: 'b' }, usage: w })
   check('/status shows both counts and the known names, and says a name is what a client says about itself', p.includes('<b>4</b><span>agent apps and integrations that named themselves') && p.includes('<b>1</b><span>of them came back on two days or more') && p.includes('Among them: Claude Code, Bankr skill and Cursor.') && p.includes('a client may call itself anything'))
-  check('...and never prints a name it does not recognise', !p.includes('spam-site'))
+  check('...and never prints a name it does not recognize', !p.includes('spam-site'))
   const none = usageOf([{ day: 'x', summary: day([['(no name)', 2]]) }])
   check('no app named itself: /status shows no apps row', none.apps === 0 && !statusPage({ chains, now: 0, version: '0', assets: { css: 'a', docsCss: 'b' }, usage: none }).includes('named themselves'))
   check('a long list ends with how many more', namesPhrase(['A', 'B', 'C', 'D', 'E', 'F']) === 'A, B, C, D and 2 more' && namesPhrase(['A']) === 'A' && namesPhrase(['A', 'B']) === 'A and B')

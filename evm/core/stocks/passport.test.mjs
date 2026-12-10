@@ -113,7 +113,7 @@ console.log('resemblance')
   check('a registry token resembles nothing: it IS the asset', resemblance({ address: A, symbol: 'NVDAc' }, [cb()]) === null)
   check('the bare ticker is a weak resemblance', resemblance({ address: X, symbol: 'nvda' }, [cb()])?.kind === 'ticker')
   check('the case-sensitive symbol is the strong one', resemblance({ address: X, symbol: 'NVDAc' }, [cb()])?.kind === 'registry_symbol')
-  check('the issuer naming convention is recognised', resemblance({ address: X, symbol: 'TSL4', name: 'Tesla Robinhood Token' }, [rh])?.kind === 'issuer_name_suffix')
+  check('the issuer naming convention is recognized', resemblance({ address: X, symbol: 'TSL4', name: 'Tesla Robinhood Token' }, [rh])?.kind === 'issuer_name_suffix')
   check('a bare-ticker issuer symbol (Robinhood GME) is only a weak resemblance', resemblance({ address: X, symbol: 'TSLA', name: 'tsla to the moon' }, [rh])?.kind === 'ticker')
   check('a name merely containing Robinhood is not the convention', resemblance({ address: X, symbol: 'HOOD2', name: 'Robinhood Tokenomics' }, [rh]) === null)
 }

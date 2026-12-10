@@ -19,6 +19,7 @@ import { readOndo, readDinari, DINARI_STORAGE_SLOT, DINARI_RELEASE_URL } from '.
 import { CO_ISSUERS, CO_LIST_EVERY_MS, CO_LIST_FRESH_S, freshCoLists, withCoListing, coListingOf, ISSUERS } from '../evm/core/stocks/issuers.mjs'
 import { stampList, listProof } from '../evm/core/stocks/list-proof.mjs'
 import { canonicalRegistry } from '../evm/core/stocks/history.mjs'
+import { redactUrls, operatorName } from '../scripts/stocks/rpc-operators.mjs'
 
 // Dinari's nodes: the host's own first (STP_DINARI_RPC_BASE, comma-separated; never logged), then the public ones.
 const dinariRpcs = (env) => String(env.STP_DINARI_RPC_BASE || '').split(',').map((s) => s.trim()).filter(Boolean)
@@ -67,9 +68,28 @@ export function readKeptCoList (dir, chain, issuer, { chainId, now = Date.now(),
   const records = b.records.map((r) => ({ ...r }))
   if (typeof b.source === 'string') records.source = b.source
   if (Number.isInteger(b.block)) records.block = b.block
+  // Who confirmed it, kept across a restart; a name only (operatorName), anything else is dropped.
+  if (operatorName(b.confirmed_by)) records.confirmed_by = b.confirmed_by
   const stamp = coStampOf(chainId, issuer, records)
   if (stamp.registry_hash !== b.registry_hash) return { why: 'its records do not give its registry_hash' }
   return { records, at, stamp }
+}
+
+/**
+ * A failed read, said in public words (/api/status, /status): a kind, never the raw message, which may quote a URL with
+ * its key, a path or a system error code. The raw message stays in the log.
+ */
+export function publicReadError (msg) {
+  const m = redactUrls(String(msg || ''))
+  if (/disagree/i.test(m)) return 'two nodes disagree'
+  if (/shrank/i.test(m)) return 'refused: the list shrank by more than half in one read'
+  if (/empty list/i.test(m)) return 'refused: the issuer answered an empty list'
+  if (/no node of another operator confirmed|no RPC gave a confirmed list/i.test(m)) return 'no node of another operator confirmed the list'
+  if (/\b429\b|rate.?limit/i.test(m)) return 'rate limited'
+  if (/time(d)? ?out|TimeoutError|aborted/i.test(m)) return 'timed out'
+  const http = /\bHTTP (\d{3})\b/.exec(m)
+  if (http) return `the source answered HTTP ${http[1]}`
+  return 'the read failed'
 }
 
 /**
@@ -102,7 +122,7 @@ export function createCoLists ({ chainIds, fetchImpl, now, log = () => {}, reade
     const f = fileOf(s.chain, s.issuer), tmp = `${f}.${process.pid}.tmp`
     try {
       const body = { _schema_version: '1.0', chain: s.chain, chain_id: chainIds[s.chain], issuer: s.issuer, read_at: new Date(s.at).toISOString(),
-        registry_hash: s.stamp.registry_hash, source: s.records.source || null, block: Number.isInteger(s.records.block) ? s.records.block : null, records: s.records.map((r) => ({ ...r })) }
+        registry_hash: s.stamp.registry_hash, source: s.records.source || null, block: Number.isInteger(s.records.block) ? s.records.block : null, confirmed_by: operatorName(s.records.confirmed_by), records: s.records.map((r) => ({ ...r })) }
       fs.mkdirSync(dir, { recursive: true })
       fs.writeFileSync(tmp, JSON.stringify(body), { mode: 0o600 })
       fs.renameSync(tmp, f)
@@ -146,10 +166,11 @@ export function createCoLists ({ chainIds, fetchImpl, now, log = () => {}, reade
       if (s.records && records.length * 2 < s.records.length) throw new Error(`${issuer} on ${chain}: the list shrank from ${s.records.length} to ${records.length} in one read`)
       const stamp = stampOf(chain, issuer, records)
       remember(chain, stamp, records)
-      Object.assign(s, { records, at: now(), error: null, stamp, loaded: false })
+      Object.assign(s, { records, at: now(), error: null, errorAt: null, stamp, loaded: false })
       save(s)
     } catch (e) {
-      s.error = String(e && e.message || e).slice(0, 200)
+      s.error = redactUrls(String(e && e.message || e)).slice(0, 200)
+      s.errorAt = now()
       log(`[co-issuer] ${k}: ${s.error}`)
     }
   }
@@ -199,7 +220,12 @@ export function createCoLists ({ chainIds, fetchImpl, now, log = () => {}, reade
         registry_age_s: s?.at != null ? Math.round((now() - s.at) / 1000) : null, fresh: freshOf(c).fresh.some((l) => l.issuer === i), last_read_failed: Boolean(s?.error),
         // from_disk: the list in use was kept from before the restart and not read again yet. uptime_s: how long these lists
         // have been held, for stp-health's grace after a start (scripts/stocks/health-check.mjs CO_LIST_START_GRACE_S).
-        from_disk: Boolean(s?.loaded), uptime_s: Math.round((now() - startedAt) / 1000) }
+        from_disk: Boolean(s?.loaded), uptime_s: Math.round((now() - startedAt) / 1000),
+        // For /status (owner, 09.12): when the list in use was read, who confirmed it (Dinari: a public node of another
+        // operator, by its operator name; Ondo: null, its CSV is the issuer's own file), and the last read's failure, its
+        // URLs replaced, while the latest read failed.
+        read_at: s?.at != null ? new Date(s.at).toISOString() : null, confirmed_by: operatorName(s?.records?.confirmed_by),
+        last_error: s?.error ? publicReadError(s.error) : null, last_error_at: s?.error && s.errorAt != null ? new Date(s.errorAt).toISOString() : null }
     })
   }
 

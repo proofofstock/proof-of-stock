@@ -77,17 +77,25 @@ export function trustStripOf ({ days = [], usage = null, agents = null, lists = 
         known: usageOk && Array.isArray(usage.apps_known) ? usage.apps_known : [],
       }
     : { key: 'agents', n: null, reason: a.count == null && typeof a.reason === 'string' && a.reason ? a.reason : 'not counted right now' }
-  const ls = Array.isArray(lists) ? lists.filter(Boolean) : []
-  const listsOk = ls.length > 0 && ls.every((l) => count(l.records) && !l.error)
-  const tokens = listsOk
-    ? { key: 'tokens', n: ls.reduce((s, l) => s + l.records, 0), lists: ls }
-    : { key: 'tokens', n: null, reason: 'list not read right now' }
+  const tokens = tokensTileOf(lists)
   const ims = Array.isArray(impostors) ? impostors.filter(Boolean) : []
   const impOk = ims.length > 0 && ims.every((i) => count(i.items) && !i.error)
   const lookalikes = impOk
     ? { key: 'lookalikes', n: ims.reduce((s, i) => s + i.items, 0), chains: ims.map((i) => i.chain) }
     : { key: 'lookalikes', n: null, reason: 'not published right now' }
   return [checks, agentsTile, tokens, lookalikes]
+}
+
+/**
+ * The issuer tokens, summed: THE ONE SUM, for the card's third cell and for /status's issuer lists (owner, 09.12: the
+ * two must never differ). Every list fresh and read without error, else no number and why.
+ */
+export function tokensTileOf (lists) {
+  const ls = Array.isArray(lists) ? lists.filter(Boolean) : []
+  const listsOk = ls.length > 0 && ls.every((l) => count(l.records) && !l.error)
+  return listsOk
+    ? { key: 'tokens', n: ls.reduce((s, l) => s + l.records, 0), lists: ls }
+    : { key: 'tokens', n: null, reason: 'list not read right now' }
 }
 
 const CHAIN_NAME = { base: 'Base', robinhood: 'Robinhood Chain' }

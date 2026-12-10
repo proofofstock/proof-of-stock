@@ -452,6 +452,8 @@ export async function readDinari (fetchImpl = fetch, { chainId, onBody = null, r
           if (!t || t.symbol !== r.symbol) r.symbol = null
           if (!t || t.name !== r.name) r.name = null
         }
+        // Who read and who confirmed, by operator name only (never a URL: the host's node may carry a key), for /status.
+        Object.defineProperty(out, 'confirmed_by', { value: c.op, enumerable: false, writable: true })
         return out
       } catch (e) {
         if (e && e.disagrees) throw new Error(`dinari: ${node.label} and ${c.label} disagree (${scrubUrls(e.message).slice(0, 160)})`)

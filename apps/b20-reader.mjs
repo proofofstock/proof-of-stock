@@ -37,7 +37,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { MULTICALL3, encodeAggregate3, encodeAggregate3Result } from '../scripts/stocks/onchain-pools.mjs'
 import { MIRRORS, secondRpcOf } from '../scripts/stocks/issuer-mirror.mjs'
-import { operatorOf, oneByOperator } from '../scripts/stocks/rpc-operators.mjs'
+import { operatorOf, oneByOperator, operatorName } from '../scripts/stocks/rpc-operators.mjs'
 import { KYBER_ROUTER } from '../packages/proofofstock-guard/examples/agent-buy.mjs'
 import { SLIPSTREAM } from './simulate/quote-aerodrome.mjs'
 import { POLICY_REGISTRY, SCOPE_KEYS, ALWAYS_ALLOW, STALE_S, PAUSE_FEATURES, calldata, idOf, boolOf, accountsOf, allowedIn, changeText, pauseOf, snapshotOf, snapshotChanges, mergeSnapshot } from '../evm/core/stocks/b20.mjs'
@@ -402,7 +402,7 @@ export function createB20Reader ({ fetchImpl, env = process.env, now = () => Dat
   // third_stood_in: cycles in which the third RPC took the place of a pair RPC without a usable head (rpcSetOf);
   // third_streak: such cycles in a row, back to 0 when both of the pair give a usable head again. A pair that has lost
   // one RPC reads on, but one more failure leaves it blind: scripts/stocks/health-check.mjs tells a long streak.
-  const counters = { cycles: 0, failed: 0, changes: 0, last_ok_at: null, last_error: null, third_stood_in: 0, third_streak: 0 }
+  const counters = { cycles: 0, failed: 0, changes: 0, last_ok_at: null, last_error: null, third_stood_in: 0, third_streak: 0, heads: null }
   // A third RPC set to something refused is said once, by name of the variable only (its value may carry a key).
   if (thirdRefused(env)) log(`[b20] ${THIRD_ENV} refused: not an https URL; the pair reads alone`)
 
@@ -490,6 +490,8 @@ export function createB20Reader ({ fetchImpl, env = process.env, now = () => Dat
     }
     lowCycles = 0; implausibleCycles = 0
     const okHeads = heads.filter((x) => x.h && !x.problem)
+    // Which operators gave a usable head this cycle, by name only (operatorName: never a URL, never an IP), for /status.
+    counters.heads = { at: new Date(now()).toISOString(), operators: heads.map((x) => ({ operator: operatorName(operatorOf(x.url)), role: pair.includes(x.url) ? 'pair' : 'third', ok: Boolean(x.h && !x.problem) })) }
     // No usable head at all is a failed read; one usable head is one node, which must not decide.
     const why = heads.filter((x) => x.problem).map((x) => x.detail).filter(Boolean).join(',') || null
     if (!okHeads.length) return failCycle(tokens, heads.find((x) => x.problem)?.problem || 'rpc_error', null, why)

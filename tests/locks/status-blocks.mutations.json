@@ -1,0 +1,70 @@
+{
+  "_finding": "Owner, 09.12: complete /status. Every block shows a dash and why when its source cannot be read, never a stale number as fresh; the issuer tokens are the front card's own sum; a part is up to date only until one and a half times its schedule; the one agent count leads and the other counts are a labelled breakdown.",
+  "target": "apps/stocks-status.mjs",
+  "runner": [
+    "node",
+    "apps/status-blocks.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the issuer tokens summed on their own, partial lists included",
+      "find": "const t = trustStripOf({ lists, today: new Date(now).toISOString().slice(0, 10) })[2]",
+      "replace": "const t = { n: (lists || []).reduce((a, l) => a + (l.records || 0), 0) }",
+      "expect": "FAIL one list not fresh: a dash and why, never a partial sum"
+    },
+    {
+      "name": "a co-issuer list past its freshness shows its old count",
+      "find": "const n = Number.isInteger(l.count) && l.fresh ? l.count : null",
+      "replace": "const n = Number.isInteger(l.count) ? l.count : null",
+      "expect": "FAIL a list past its freshness shows a dash and why, never its old count"
+    },
+    {
+      "name": "up to date until twice the schedule",
+      "find": "const onTime = (k) => Math.round(SCHEDULE_S[k] * 1.5)",
+      "replace": "const onTime = (k) => Math.round(SCHEDULE_S[k] * 2)",
+      "expect": "FAIL the impostor list, rebuilt every hour, is late at 95 min"
+    },
+    {
+      "name": "one of the B20 pair down reads as up to date",
+      "find": "pair && pairOk < 2 && judge(b.last_ok_age_s, LIMITS.b20) === 'ok' ? 'late'",
+      "replace": "false && judge(b.last_ok_age_s, LIMITS.b20) === 'ok' ? 'late'",
+      "expect": "FAIL one of the pair down: late, and says the third stands in"
+    },
+    {
+      "name": "the denylist said given while a chain is refused",
+      "find": "const off = feeds.filter(([, f]) => !f.published)",
+      "replace": "const off = []",
+      "expect": "FAIL a chain not published: the denylist is said as 503, with why"
+    },
+    {
+      "name": "a refused look-alike list judged by its age alone",
+      "find": "state: refused ? 'down' : judge(s.impostors_age_s, LIMITS.impostors)",
+      "replace": "state: judge(s.impostors_age_s, LIMITS.impostors)",
+      "expect": "FAIL ...and that chain's impostor list says it is not published, never its count"
+    },
+    {
+      "name": "the agent count does not lead",
+      "find": "const lead = agentsLead(agents, now)",
+      "replace": "const lead = ''",
+      "expect": "FAIL the block leads with the front card's count: AI bots, N d"
+    },
+    {
+      "name": "a seal days old shown as current",
+      "find": "const state = dayAge > 2 ? 'down' : btc[0] === 'down' ? 'down' : 'ok'",
+      "replace": "const state = btc[0] === 'down' ? 'down' : 'ok'",
+      "expect": "FAIL a seal days old is not shown as current"
+    },
+    {
+      "name": "the heartbeat row is judged against a limit other than the watchdog's",
+      "find": "health: [onTime('health'), HEALTH_SILENT_S]",
+      "replace": "health: [onTime('health'), 3600]",
+      "expect": "FAIL past the watchdog's alert age: not updating"
+    },
+    {
+      "name": "no heartbeat passes for a fresh one",
+      "find": "const age = heartbeat && Number.isFinite(heartbeat.age_s) ? heartbeat.age_s : null",
+      "replace": "const age = heartbeat && Number.isFinite(heartbeat.age_s) ? heartbeat.age_s : 0",
+      "expect": "FAIL no heartbeat: a dash and why"
+    }
+  ]
+}
