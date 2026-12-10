@@ -9,7 +9,7 @@
 //
 // Run: node apps/stocks-simulate.test.mjs
 import fs from 'node:fs'
-import { createSimulator, CHAINS_SIM, BUSY, CACHE_SPARE_S, NODE_BUSY, NODE_BUSY_RETRY_S, NODE_ANSWERS_PER_MIN, NODE_ANSWERS_MAX } from './stocks-simulate.mjs'
+import { createSimulator, CHAINS_SIM, BUSY, CACHE_SPARE_S, NODE_BUSY, NODE_BUSY_RETRY_S, NODE_ANSWERS_PER_MIN, NODE_ANSWERS_MAX, NODE_PAID_RESERVE_PCT, NODE_PAID_RESERVE_MAX_PCT } from './stocks-simulate.mjs'
 import { parseInput, QUOTE_TTL_S } from '../evm/core/stocks/simulate.mjs'
 import { SELECTORS as AERO, impactVsMid } from './simulate/quote-aerodrome.mjs'
 import { STABLES, mapKey, allowanceKey, simulateSwap } from './simulate/sim-evm.mjs'
@@ -53,11 +53,11 @@ function siteData ({ verdict = 'listed', chain = 'base', passport = {} } = {}) {
 }
 const ONE_NODE = { STP_RPC_BASE_FALLBACK: 'off', STP_RPC_ROBINHOOD_FALLBACK: 'off' }
 const inputOf = (o) => parseInput({ chain: 'base', token: T, usd: 25, ...o }).input
-async function run (wd, o = {}, { data = siteData({ chain: wd.chain }), client = 'c1', sim = null } = {}) {
+async function run (wd, o = {}, { data = siteData({ chain: wd.chain }), client = 'c1', sim = null, paid = undefined } = {}) {
   // One node per chain here: the fake world answers every URL alike, so a fault it is told to make must stay a fault.
   // The next node is tested on its own below (rpc failover).
   const s = sim || createSimulator({ data, fetchImpl: wd.fetchImpl, env: ONE_NODE, now, log: () => {} })
-  const r = await s.run(inputOf({ chain: wd.chain, ...o }), { client })
+  const r = await s.run(inputOf({ chain: wd.chain, ...o }), { client, ...(paid === undefined ? {} : { paid }) })
   return { ...r, sim: s, data }
 }
 const outside = (wd) => wd.requests.length
@@ -1247,6 +1247,41 @@ console.log('the host\'s keyed node: a cap for the whole server on answers that 
   let siteRefused = null
   try { createStocksWeb({ listLocks: false, roots: {}, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir: (await import('node:path')).join((await import('node:os')).tmpdir(), 'node-cap-site'), simulate: { env: { STP_NODE_ANSWERS_PER_MIN: '0' } } }) } catch (e) { siteRefused = e }
   check('...the site refuses STP_NODE_ANSWERS_PER_MIN of 0 when it is built', Boolean(siteRefused) && /STP_NODE_ANSWERS_PER_MIN/.test(siteRefused.message), siteRefused && siteRefused.message)
+}
+
+console.log('the paid reserve: anonymous callers stop at cap − reserve, a verified paid call may take the whole cap (owner, 10.12)')
+{
+  clock = NOW0
+  const wd = world('base')
+  const PASS = { link: 'https://proofofstock.com/api/pass', priceUsd: '0.01' }
+  // A cap of 10 with the default 20 %: 8 for anonymous callers, the last 2 kept for paid ones.
+  const sim = createSimulator({ data: siteData(), fetchImpl: wd.fetchImpl, env: ONE_NODE, now, log: () => {}, nodeAnswersPerMin: 10, paidPass: PASS })
+  check('the default reserve: 20 % of a cap of 10 is 2, so 8 for anonymous callers', NODE_PAID_RESERVE_PCT === 20 && sim.cap.nodePaidReserve === 2 && sim.cap.nodeAnonPerMin === 8, JSON.stringify(sim.cap))
+  const anon = []
+  for (let i = 0; i < 9; i++) anon.push(await run(wd, {}, { sim, client: 'anon' + i }))
+  const nine = anon[8]
+  check('anonymous traffic is refused once it used cap − reserve, before the paid reserve', anon.slice(0, 8).every((r) => r.status === 200) && nine.status === 503 && nine.busy === true && nine.body.error === NODE_BUSY, JSON.stringify(anon.map((r) => r.status)))
+  check('...and its busy answer says, in one line, that paying skips the queue, with the pass link and price', typeof nine.body.skip_queue === 'string' && !nine.body.skip_queue.includes('\n') && /^Paying skips the queue/.test(nine.body.skip_queue) && nine.body.skip_queue.includes(PASS.link) && nine.body.skip_queue.includes('0.01 USDC'), JSON.stringify(nine.body))
+  const notPaid = await run(wd, {}, { sim, client: 'claims', paid: 'yes' })
+  check('...a "paid" that is not the server\'s own true (a claim, a string) is anonymous and refused', notPaid.status === 503 && typeof notPaid.body.skip_queue === 'string')
+  const p1 = await run(wd, {}, { sim, client: 'payer', paid: true })
+  const p2 = await run(wd, {}, { sim, client: 'payer', paid: true })
+  check('a verified paid call still passes while anonymous traffic is exhausted, up to the whole cap', p1.status === 200 && p2.status === 200, JSON.stringify([p1.status, p2.status]))
+  const p3 = await run(wd, {}, { sim, client: 'payer', paid: true })
+  check('...and past the whole cap a paid call is busy too, without the line about paying', p3.status === 503 && p3.body.error === NODE_BUSY && !('skip_queue' in p3.body), JSON.stringify(p3.body))
+  clock += 60_000
+  check('...a minute later anonymous callers are answered again', (await run(wd, {}, { sim, client: 'anon-later' })).status === 200)
+  // A server that sells no pass keeps no reserve, and says nothing of paying.
+  clock += 60_000
+  const free = createSimulator({ data: siteData(), fetchImpl: wd.fetchImpl, env: ONE_NODE, now, log: () => {}, nodeAnswersPerMin: 10 })
+  const fr = []
+  for (let i = 0; i < 11; i++) fr.push(await run(wd, {}, { sim: free, client: 'free' + i }))
+  check('no pass sold: no reserve, the whole cap is anonymous, and busy says nothing of paying', free.cap.nodePaidReserve === 0 && fr.slice(0, 10).every((r) => r.status === 200) && fr[10].status === 503 && !('skip_queue' in fr[10].body), JSON.stringify(fr.map((r) => r.status)))
+  const env = (v, extra = {}) => createSimulator({ data: siteData(), fetchImpl: wd.fetchImpl, env: { STP_NODE_PAID_RESERVE: v, ...extra }, paidPass: PASS })
+  check('STP_NODE_PAID_RESERVE sets the per cent: 50 is half the cap, 0 is none, the most leaves anonymous callers one', env('50').cap.nodePaidReserve === NODE_ANSWERS_PER_MIN / 2 && env('0').cap.nodePaidReserve === 0 && env(String(NODE_PAID_RESERVE_MAX_PCT), { STP_NODE_ANSWERS_PER_MIN: '1' }).cap.nodeAnonPerMin === 1 && env(String(NODE_PAID_RESERVE_MAX_PCT), { STP_NODE_ANSWERS_PER_MIN: '5' }).cap.nodeAnonPerMin === 1)
+  const badR = []
+  for (const v of ['-1', '2.5', 'many', String(NODE_PAID_RESERVE_MAX_PCT + 1), '100']) { try { env(v) } catch (e) { badR.push(v) } }
+  check('STP_NODE_PAID_RESERVE below 0, a fraction, a word or past the most is refused at start', badR.length === 5, JSON.stringify(badR))
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

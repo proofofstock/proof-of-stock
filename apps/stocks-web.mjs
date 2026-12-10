@@ -105,7 +105,7 @@ import { createHistoryStore, historyPage, historyIndex, BULK_WINDOW_DAYS, BULK_M
 import { createPoolStore } from './stocks-pools.mjs'
 import { POOL_EVENTS } from '../evm/core/stocks/pool-life.mjs'
 import { createAnalytics, parseHit, verdictsOf } from './stocks-analytics.mjs'
-import { createServerTimings, routeGroup, serverPanel } from './stocks-server-timings.mjs'
+import { createServerTimings, routeGroup, serverPanel, startsLine } from './stocks-server-timings.mjs'
 import { createPageCache } from './bounded-page-cache.mjs'
 import { findAcross, sameStockElsewhere, overview, matrix, isinsOfTicker, didYouMean, MATRIX_VENUES } from '../evm/core/stocks/cross-chain.mjs'
 import { symbolLabel, nameLabel, UNTRUSTED_TEXT_NOTE } from '../evm/core/stocks/untrusted-text.mjs'
@@ -1768,15 +1768,22 @@ export function createStocksWeb ({
   const simulator = createSimulator({
     data: simData,
     fetchImpl: simOpts.fetchImpl || fetchImpl, env: simOpts.env || process.env, now, log, origin: publicOrigin + publicPath, aggregatorPerS: simOpts.aggregatorPerS ?? null,
+    // The paid reserve of node answers (owner, 10.12) exists only where a pass is sold; the busy answer links to it.
+    paidPass: x402.enabled ? { link: `${publicOrigin + publicPath}/api/pass`, priceUsd: x402.priceUsd ?? null } : null,
   })
   /**
    * One simulate_buy answer for HTTP and MCP alike: the arguments checked, then the run. A busy answer gives back all
    * but PASSPORT_UNITS of what the call was charged (the verdict's work was done; the quote was not).
    */
-  async function simulateOf (raw, { fromText = false, ip = null, charge = null, startedAt = null } = {}) {
+  async function simulateOf (raw, { fromText = false, ip = null, charge = null, startedAt = null, partner = false } = {}) {
     const p = parseSimulate(raw, { fromText })
     if (p.error) return { status: 400, body: { error: p.error } }
-    const r = await simulator.run(p.input, { client: ip ? clientKey(ip) : 'anonymous', startedAt })
+    // Paid is what this server verified: a partner key limitGate checked and charged (`partner`, from its `who`), or a
+    // live pass, which exists only after its payment settled (x402.purchase). A header alone never counts; limitGate has
+    // already bought the pass if the request carried a good payment.
+    const key = ip ? clientKey(ip) : null
+    const paid = partner === true || Boolean(key && x402.enabled && x402.passActive(key) === true)
+    const r = await simulator.run(p.input, { client: key || 'anonymous', startedAt, paid })
     if (r.busy) refund(charge, simulateUnits(p.input) - PASSPORT_UNITS)
     return r
   }
@@ -1840,9 +1847,9 @@ export function createStocksWeb ({
     gaps: gapsOf,
     freshness: () => freshnessOf(statusNumbers(), now()),
     archiveAt: archiveOn,
-    simulate: (args, ctx = {}) => simulateOf(args, { ip: ctx.ip || null, charge: ctx.charge || null, startedAt: ctx.startedAt ?? null }),
+    simulate: (args, ctx = {}) => simulateOf(args, { ip: ctx.ip || null, charge: ctx.charge || null, startedAt: ctx.startedAt ?? null, partner: ctx.partner === true }),
     signals: (args) => signals.recent(args),
-    check: (args, ctx = {}) => checker.run(args, { ip: ctx.ip || null, charge: ctx.charge || null, startedAt: ctx.startedAt ?? null }),
+    check: (args, ctx = {}) => checker.run(args, { ip: ctx.ip || null, charge: ctx.charge || null, startedAt: ctx.startedAt ?? null, partner: ctx.partner === true }),
     // simulate_buy or check_before_buy threw inside the MCP server: counted like the HTTP routes' (apps/route-faults.mjs).
     fault: (name) => faults.note('mcp:' + name, 'exception'),
   })
@@ -1928,12 +1935,14 @@ export function createStocksWeb ({
     if (passFails.size > 10000) for (const [k, v] of passFails) if (now() - v.since >= PASS_FAIL_WINDOW_MS) passFails.delete(k)
   }
 
-  async function limitGate (req, res, { units = 1, cors = {}, headers = {}, mcp = false, charge = null } = {}) {
+  // `who`, when given, is told what this gate verified: who.partner = true for a partner key it charged (the reserve of
+  // node answers counts such a caller as paid, as it does a live pass; owner, 10.12).
+  async function limitGate (req, res, { units = 1, cors = {}, headers = {}, mcp = false, charge = null, who = null } = {}) {
     // A partner key is charged to its own minute (apps/partner-keys.mjs), never to the address; a key this server does
     // not hold is refused with the reason, never quietly served on the free minute.
     const pk = signals.keys.fromRequest(req)
     if (pk) {
-      if (pk.ok && signals.keys.charge(pk.key, units)) { limitLog.partnerServed(pk.key, units); return false }
+      if (pk.ok && signals.keys.charge(pk.key, units)) { limitLog.partnerServed(pk.key, units); if (who) who.partner = true; return false }
       // A partner refused for its rate is counted (stp-health tells the owner within the hour); a wrong key is a 401, not a limit.
       if (pk.ok) limitLog.partnerRefused(pk.key, units)
       const message = pk.ok ? `this key allows ${pk.key.units_per_minute} units a minute; slow down a little` : pk.error
@@ -2073,7 +2082,8 @@ export function createStocksWeb ({
       return send(res, 302, '', 'text/plain', { location: publicOrigin + publicPath + '/#mcp', 'cache-control': 'no-store' })
     }
     if (req.method !== 'POST') return send(res, 405, { error: 'POST one JSON-RPC message; this server offers no SSE stream' }, undefined, { ...MCP_HEADERS, allow: 'POST, OPTIONS' })
-    if (await limitGate(req, res, { mcp: true, headers: MCP_HEADERS })) return
+    const who = {}
+    if (await limitGate(req, res, { mcp: true, headers: MCP_HEADERS, who })) return
     // A JSON-RPC message is JSON. Anything else is 415 (external audit, 12.11): text/plain and form bodies are what a
     // browser can send from another site without asking first.
     if (!/^application\/json\s*(;|$)/i.test(String(req.headers['content-type'] || ''))) return send(res, 415, { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Content-Type must be application/json' } }, undefined, MCP_HEADERS)
@@ -2088,7 +2098,7 @@ export function createStocksWeb ({
     const extra = batchUnits(raw) - 1
     const charge = {}
     if (extra > 0 && await limitGate(req, res, { units: extra, mcp: true, headers: MCP_HEADERS, charge })) return
-    const { status, json } = await mcp.handle(raw, { ip: clientIp(req), charge, startedAt })
+    const { status, json } = await mcp.handle(raw, { ip: clientIp(req), charge, startedAt, partner: who.partner === true })
     if (status < 400) analytics.mcp(clientIp(req), req.headers, raw, mcp.toolNames, json)
     return json == null ? send(res, status, '', 'text/plain', MCP_HEADERS) : send(res, status, json, undefined, MCP_HEADERS)
   }
@@ -2126,8 +2136,9 @@ export function createStocksWeb ({
     // The arguments are checked above, before the limiter: a malformed request is a 400 and never reaches the limiter's
     // payment path (where passes are on, a client over the free minute may buy one there, as on every route).
     const charge = {}
-    if (await limitGate(req, res, { units: simulateUnits(p.input), cors: SIM_HEADERS, charge })) return
-    const r = await simulateOf(raw, { fromText: true, ip: clientIp(req), charge, startedAt })
+    const who = {}
+    if (await limitGate(req, res, { units: simulateUnits(p.input), cors: SIM_HEADERS, charge, who })) return
+    const r = await simulateOf(raw, { fromText: true, ip: clientIp(req), charge, startedAt, partner: who.partner === true })
     return send(res, r.status, r.body, undefined, { ...SIM_HEADERS, ...(r.headers || {}) })
   }
 
@@ -2343,7 +2354,7 @@ export function createStocksWeb ({
         const pay = payers ? payers.snapshot() : { configured: false }
         product = productBlock({ weeks: weeksOf(productDays({ dir: analyticsOpts.dir ?? process.env.STP_ANALYTICS_DIR ?? null, today, cache: productCache }), { today, payments: pay.configured && pay.read_at != null ? pay.payments : null }), payers: pay })
       } catch (e) { log(`[stats] product: ${String(e && e.message || e).slice(0, 160)}`) }
-      const html = statsPage({ product, days: dailySummaries({ dir: analyticsOpts.dir ?? process.env.STP_ANALYTICS_DIR ?? null, days: 14, today: new Date(now()).toISOString().slice(0, 10) }), runs: Object.fromEntries(Object.keys(CHAINS).map((c) => [c, lastRuns(roots[c], 8, now())])), exam: (() => { const r = exam.get(); return r.status === 200 ? r.body : null })(), ignoring: analytics.ignoring, callers: analytics.callersToday({ checker: isCheckerName }), bot: readBotUsage(process.env.STP_TG_USAGE_SUMMARY || null), oldNames: oldNames.report(), server: (() => { try { return serverPanel(timings.days(7), { now: now(), uptimeS: Math.round(process.uptime()) }) } catch (_) { return null } })(), now: now(), version: appVersion, assets: { css: `style.css?v=${version('/style.css')}`, docsCss: `docs.css?v=${version('/docs.css')}` } })
+      const html = statsPage({ product, days: dailySummaries({ dir: analyticsOpts.dir ?? process.env.STP_ANALYTICS_DIR ?? null, days: 14, today: new Date(now()).toISOString().slice(0, 10) }), runs: Object.fromEntries(Object.keys(CHAINS).map((c) => [c, lastRuns(roots[c], 8, now())])), exam: (() => { const r = exam.get(); return r.status === 200 ? r.body : null })(), ignoring: analytics.ignoring, callers: analytics.callersToday({ checker: isCheckerName }), bot: readBotUsage(process.env.STP_TG_USAGE_SUMMARY || null), oldNames: oldNames.report(), server: (() => { try { return serverPanel(timings.days(7), { now: now(), uptimeS: Math.round(process.uptime()), since: timings.since() }) } catch (_) { return null } })(), restarts: (() => { try { return startsLine(timings.current()) } catch (_) { return '' } })(), now: now(), version: appVersion, assets: { css: `style.css?v=${version('/style.css')}`, docsCss: `docs.css?v=${version('/docs.css')}` } })
       return send(res, 200, html, 'text/html; charset=utf-8', { 'cache-control': 'no-store, private', 'x-robots-tag': 'noindex, nofollow' })
     }
     // The daily anchors (scripts/stocks/anchor.mjs): the manifests and their OpenTimestamps proofs, as written. Public,

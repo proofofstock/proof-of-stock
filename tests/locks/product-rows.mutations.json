@@ -92,8 +92,8 @@
     },
     {
       "name": "yesterday's embedded hosts are kept past midnight",
-      "find": "; embedded.clear(); appSeen.clear(); expire() }",
-      "replace": "; appSeen.clear(); expire() }",
+      "find": "; embedded.clear(); appSeen.clear(); expire(); rehydrate(d) }",
+      "replace": "; appSeen.clear(); expire(); rehydrate(d) }",
       "expect": "FAIL the next day the host is written again: a day of its own"
     },
     {
@@ -110,8 +110,8 @@
     },
     {
       "name": "yesterday's labels are kept past midnight",
-      "find": "; appSeen.clear(); expire() }",
-      "replace": "; expire() }",
+      "find": "; appSeen.clear(); expire(); rehydrate(d) }",
+      "replace": "; expire(); rehydrate(d) }",
       "expect": "FAIL ...and yesterday's client name is forgotten with the day's key"
     },
     {

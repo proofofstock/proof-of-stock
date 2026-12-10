@@ -73,6 +73,18 @@ export const BUSY_RETRY_S = 2
  */
 export const NODE_ANSWERS_PER_MIN = 60
 export const NODE_ANSWERS_MAX = 6000
+/**
+ * The paid reserve (owner, 10.12): first come, anonymous callers could spend every node answer of the minute and leave a
+ * caller who paid for a pass (x402) with "busy". So a share of the cap is kept for paid callers: an anonymous answer is
+ * refused once the minute holds cap − reserve node answers, a paid one only at the whole cap. Both count in the same
+ * window. The reserve is NODE_PAID_RESERVE_PCT per cent of the cap, rounded down; STP_NODE_PAID_RESERVE overrides it,
+ * a whole number of per cent from 0 to NODE_PAID_RESERVE_MAX_PCT, anything else refused at start. At most 80 % leaves
+ * anonymous callers at least one answer a minute at any cap. "Paid" is what the server itself verified (a live pass after
+ * a settled payment, or a partner key it checked and charged), never a header the caller sent; a server that sells no
+ * pass keeps no reserve.
+ */
+export const NODE_PAID_RESERVE_PCT = 20
+export const NODE_PAID_RESERVE_MAX_PCT = 80
 export const NODE_BUSY = 'the chain node is busy; try again in a minute'
 export const NODE_BUSY_RETRY_S = 30
 /** The whole answer's deadline, below the proxy's 25 s: what has not finished by then is `unknown` (timed_out). */
@@ -110,16 +122,25 @@ export const CHAINS_SIM = Object.freeze({
  * @param {object} [o.env]       STP_RPC_BASE / STP_RPC_ROBINHOOD (scripts/stocks/onchain-pools.mjs), STP_AGGREGATOR_PER_S
  * @param {string} [o.origin]    the public site, for the links
  */
-export function createSimulator ({ data, fetchImpl, env = process.env, now = Date.now, log = () => {}, origin = 'https://proofofstock.com', aggregatorPerS = null, nodeAnswersPerMin = null, budgetMs = ANSWER_BUDGET_MS, sizeSearch = env.STP_SIZE_SEARCH !== 'off', uniswap = env.STP_UNISWAP_QUOTE !== 'off' } = {}) {
+export function createSimulator ({ data, fetchImpl, env = process.env, now = Date.now, log = () => {}, origin = 'https://proofofstock.com', aggregatorPerS = null, nodeAnswersPerMin = null, nodePaidReserve = null, paidPass = null, budgetMs = ANSWER_BUDGET_MS, sizeSearch = env.STP_SIZE_SEARCH !== 'off', uniswap = env.STP_UNISWAP_QUOTE !== 'off' } = {}) {
   const rawNode = nodeAnswersPerMin ?? env.STP_NODE_ANSWERS_PER_MIN
   const perMin = rawNode == null || rawNode === '' ? NODE_ANSWERS_PER_MIN : /^\d+$/.test(String(rawNode).trim()) ? Number(String(rawNode).trim()) : NaN
   if (!Number.isInteger(perMin) || perMin < 1 || perMin > NODE_ANSWERS_MAX) throw new Error(`STP_NODE_ANSWERS_PER_MIN must be a whole number from 1 to ${NODE_ANSWERS_MAX}`)
+  const rawReserve = nodePaidReserve ?? env.STP_NODE_PAID_RESERVE
+  const reservePct = rawReserve == null || rawReserve === '' ? NODE_PAID_RESERVE_PCT : /^\d+$/.test(String(rawReserve).trim()) ? Number(String(rawReserve).trim()) : NaN
+  if (!Number.isInteger(reservePct) || reservePct < 0 || reservePct > NODE_PAID_RESERVE_MAX_PCT) throw new Error(`STP_NODE_PAID_RESERVE must be a whole number of per cent from 0 to ${NODE_PAID_RESERVE_MAX_PCT}`)
+  // paidPass: { link, priceUsd } where this server sells an x402 pass, else null. Without one nobody can be paid, so the
+  // whole cap stays open to everyone and no busy answer speaks of paying.
+  const sold = Boolean(paidPass && typeof paidPass.link === 'string' && paidPass.link)
+  const reserve = sold ? Math.floor(perMin * reservePct / 100) : 0
+  const anonMin = perMin - reserve
+  const skipQueue = sold ? `Paying skips the queue: an x402 pass${paidPass.priceUsd != null ? ` (${paidPass.priceUsd} USDC on Base)` : ''} at ${paidPass.link}` : null
   const nodeAnswers = [] // the times of the answers that went on to a node, in the last 60 s, oldest first
-  /** One of the server's node answers of this minute, or false when they are spent. */
-  function nodePermit () {
+  /** One of the server's node answers of this minute, or false when they are spent: anonymous callers stop at cap − reserve. */
+  function nodePermit (paid) {
     const t = now()
     while (nodeAnswers.length && t - nodeAnswers[0] >= 60_000) nodeAnswers.shift()
-    if (nodeAnswers.length >= perMin) return false
+    if (nodeAnswers.length >= (paid === true ? perMin : anonMin)) return false
     nodeAnswers.push(t)
     return true
   }
@@ -203,7 +224,7 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
     const gate = { done: false, deadlineAt: Infinity }
     try { return await answer(input, opts, gate) } finally { gate.done = true }
   }
-  async function answer (input, { client = 'anonymous', startedAt = null } = {}, gate) {
+  async function answer (input, { client = 'anonymous', startedAt = null, paid = false } = {}, gate) {
     const { chain } = input
     const C = CHAINS_SIM[chain]
     const t0 = now()
@@ -276,7 +297,9 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
     // (issuer_paused), as a MINT or REDEEM pause on the issuer's list is. One not read leaves transfers `unknown`.
     if (transfers && transfers.current === true && transfers.pause && transfers.pause.issuer_paused === true) return { status: 200, body: assemble({ input, verify: v.body, listProof, passport, current: pauseFrom, transfers, sequencer, refusal: 'issuer_paused', stable: C.stable, links, now: t0 }) }
     // From here the answer asks a node: one of the server's node answers of this minute, or busy (outside review, 09.12).
-    if (!nodePermit()) { counters.node_busy++; return { status: 503, busy: true, body: { error: NODE_BUSY, retry_after_s: NODE_BUSY_RETRY_S }, headers: { 'retry-after': String(NODE_BUSY_RETRY_S) } } }
+    // A paid caller (paid === true, set by the site only for a verified pass) may take the reserve; an anonymous one is told
+    // in one line that paying skips the queue, where a pass is sold.
+    if (!nodePermit(paid)) { counters.node_busy++; return { status: 503, busy: true, body: { error: NODE_BUSY, retry_after_s: NODE_BUSY_RETRY_S, ...(paid !== true && skipQueue ? { skip_queue: skipQueue } : {}) }, headers: { 'retry-after': String(NODE_BUSY_RETRY_S) } } }
     const { url, label } = rpcUrlOf(chain, env)
     // On Robinhood Chain (no B20 reader) the token contract's own paused(), read for this answer at a pinned head: true
     // refuses the swap (transfers_paused), as the chain's pause does on Base. No answer goes on, said in
@@ -642,5 +665,5 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
     logged.set(k, now())
     log(`[simulate] ${chain}: ${what} answered ${reason}`)
   }
-  return { run, counters, cap: { perS, perClient, nodeAnswersPerMin: perMin } }
+  return { run, counters, cap: { perS, perClient, nodeAnswersPerMin: perMin, nodePaidReserve: reserve, nodeAnonPerMin: anonMin } }
 }

@@ -38,11 +38,11 @@ export function createChecker ({ simulate, passport, now = Date.now, origin = 'h
     docs: `${origin}/docs/how-to/check-before-buy.md`,
   })
   /** One answer. `raw` is checked here; the caller has charged unitsOf(raw) already, simulateOf refunds a busy one. */
-  async function run (raw, { fromText = false, ip = null, charge = null, startedAt = null } = {}) {
+  async function run (raw, { fromText = false, ip = null, charge = null, startedAt = null, partner = false } = {}) {
     const p = parseInput(raw, { fromText })
     if (p.error) return { status: 400, body: { error: p.error } }
     const input = p.input
-    const sim = await simulate(simulateArgsOf(input), { ip, charge, startedAt })
+    const sim = await simulate(simulateArgsOf(input), { ip, charge, startedAt, partner: partner === true })
     if (sim.busy) return sim
     // Only the two 503s that ARE a fact about the token become a decision: the issuer's list could not be read, or it
     // names the address while the chain does not back it. Any other 503 (a list read again mid-answer, a registry not
@@ -87,8 +87,9 @@ export function createCheckRoute ({ checker, limitGate, readJsonBody, send, clie
     const p = parseInput(raw, { fromText })
     if (p.error) return refuse(400, p.error)
     const charge = {}
-    if (await limitGate(req, res, { units: unitsOf(raw), cors: CHECK_HEADERS, charge })) return
-    const r = await checker.run(raw, { fromText, ip: clientIp(req), charge, startedAt })
+    const who = {}
+    if (await limitGate(req, res, { units: unitsOf(raw), cors: CHECK_HEADERS, charge, who })) return
+    const r = await checker.run(raw, { fromText, ip: clientIp(req), charge, startedAt, partner: who.partner === true })
     return send(res, r.status, r.body, undefined, { ...CHECK_HEADERS, ...(r.headers || {}) })
   }
 }
@@ -139,7 +140,7 @@ export async function checkToolCall (check, args, ctx, { text, fail }) {
   const r = check ? await check(args, ctx) : { status: 503, body: { error: 'check_before_buy is not available on this server' } }
   if (r.status !== 200) {
     const b = r.body || {}
-    return fail(String(b.error || 'unavailable') + (b.retry_after_s ? ` (retry after ${b.retry_after_s} s)` : ''))
+    return fail(String(b.error || 'unavailable') + (b.retry_after_s ? ` (retry after ${b.retry_after_s} s)` : '') + (typeof b.skip_queue === 'string' ? ' ' + b.skip_queue : ''))
   }
   return text(r.body, r.body.summary)
 }

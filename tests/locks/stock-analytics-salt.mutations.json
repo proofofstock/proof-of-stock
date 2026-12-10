@@ -8,14 +8,14 @@
   "mutations": [
     {
       "name": "the salt on disk is never read back",
-      "find": "if (m && m[1] === d) return Buffer.from(m[2], 'hex')",
-      "replace": "if (false) return Buffer.from(m[2], 'hex')",
+      "find": "if (m && m[1] === d) { saltFromDisk = true; return Buffer.from(m[2], 'hex') }",
+      "replace": "if (false) { saltFromDisk = true; return Buffer.from(m[2], 'hex') }",
       "expect": "FAIL the same caller before and after a restart is one visitor"
     },
     {
       "name": "a salt of another day is used",
-      "find": "if (m && m[1] === d) return Buffer.from(m[2], 'hex')",
-      "replace": "if (m) return Buffer.from(m[2], 'hex')",
+      "find": "if (m && m[1] === d) { saltFromDisk = true; return Buffer.from(m[2], 'hex') }",
+      "replace": "if (m) { saltFromDisk = true; return Buffer.from(m[2], 'hex') }",
       "expect": "FAIL a new day writes a new salt over the old one"
     },
     {

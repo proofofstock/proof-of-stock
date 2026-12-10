@@ -2070,6 +2070,49 @@ console.log('simulate_buy over HTTP and MCP (docs/simulate-buy-tz.md)')
   for (let i = 0; i < 18; i++) { const r = await sim(pR, `?chain=robinhood&token=${R}&usd=25`, ip(68)); busy.push(r.status + (r.headers.get('retry-after') ? 'r' : '')) }
   check(`the global aggregator cap refuses with "busy" and Retry-After, never a 402, and charges PASSPORT_UNITS (${PU})`, busy.slice(0, 17).every((s) => s === '503r') && busy[17].startsWith('429') && Math.floor((60 - 10) / PU) + 1 === 17, busy.join(','))
 
+  // The paid reserve of node answers (owner, 10.12). Paid is a live pass the server sold (x402.purchase settled) or a
+  // partner key limitGate verified and charged, never a payment header or a key the server does not hold.
+  {
+    const passes = new Map()
+    const payMod = () => ({
+      enabled: true, wallet: '0x' + '02'.repeat(20), priceUsd: 0.01, passMinutes: 10, passRate: 600, description: 'a pass', settlesV2: 'self',
+      pausedUntil: () => 0, passUntil: (k) => passes.get(k) || 0, passActive: (k) => NOW < (passes.get(k) || 0), passRateOf: () => 600,
+      accepts: ({ resource, error }) => ({ x402Version: 1, error, accepts: [{ resource }] }), acceptsV2: () => null,
+      purchase: async (header, k) => { passes.set(k, NOW + 600e3); return { ok: true, header: 'r' } },
+    })
+    // Cap 10, 80 % kept: anonymous callers get two answers a minute, paid ones the rest.
+    // A partner key, issued as the owner would, into this app's own keys directory.
+    const { run: partnerKey } = await import('../scripts/stocks/partner-key.mjs')
+    const kdir = fs.mkdtempSync(path.join(os.tmpdir(), 'sim-partner-'))
+    const PKEY = (partnerKey(['issue', '--name', 'Partner', '--units', '600', '--dir', kdir], { now: NOW }).out.match(/pos_pk_[0-9a-f]{8}_[A-Za-z0-9_-]{43}/) || [])[0]
+    const wdN = world('base', { token: A })
+    const appN = mk(wdN, { x402Module: payMod, signals: { dir: kdir }, simulate: { fetchImpl: wdN.fetchImpl, env: { STP_NODE_ANSWERS_PER_MIN: '10', STP_NODE_PAID_RESERVE: '80' } } })
+    const pN = await serve(appN)
+    const first = await sim(pN, `?chain=base&token=${A}&usd=25`, ip(90))
+    const second = await sim(pN, `?chain=base&token=${A}&usd=25`, ip(89))
+    const claim = await sim(pN, `?chain=base&token=${A}&usd=25`, { ...ip(91), 'x-payment': 'e30=', 'payment-signature': 'e30=' })
+    const cb = await claim.json()
+    check('the paid reserve over HTTP: anonymous callers stop at cap − reserve, and a payment header with no pass bought is anonymous', first.status === 200 && second.status === 200 && claim.status === 503 && claim.headers.get('retry-after') && passes.size === 0, `${first.status} ${claim.status} ${JSON.stringify(cb)}`)
+    check('...the busy answer says in one line that paying skips the queue, with the pass link', typeof cb.skip_queue === 'string' && !cb.skip_queue.includes('\n') && /^Paying skips the queue/.test(cb.skip_queue) && cb.skip_queue.endsWith('/api/pass'), JSON.stringify(cb))
+    const mb = await mcpCall(pN, { chain: 'base', token: A, usd: 25 }, ip(92))
+    check('...and over MCP the same line rides in the error text', mb.result?.isError === true && /Paying skips the queue/.test(mb.result.content[0].text) && mb.result.content[0].text.endsWith('/api/pass'), JSON.stringify(mb).slice(0, 400))
+    const bought = await fetch(`http://127.0.0.1:${pN}/stocks/api/pass`, { headers: { ...ip(93), 'x-payment': 'e30=' } })
+    const paidRun = await sim(pN, `?chain=base&token=${A}&usd=25`, ip(93))
+    check('...a caller with a pass the server sold still gets its answer while anonymous traffic is exhausted', bought.status === 200 && passes.size === 1 && paidRun.status === 200, `${bought.status} ${paidRun.status}`)
+    // A verified partner key is reserved traffic too, on every route that reaches a node; a key the server does not hold
+    // is refused (401) before it could count, never served as a partner.
+    const PK = { 'x-pos-key': PKEY }
+    const pHttp = await sim(pN, `?chain=base&token=${A}&usd=25`, { ...ip(94), ...PK })
+    const pMcp = await mcpCall(pN, { chain: 'base', token: A, usd: 25 }, { ...ip(95), ...PK })
+    const pChk = await (await fetch(`http://127.0.0.1:${pN}/stocks/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...ip(96), ...PK }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'check_before_buy', arguments: { chain: 'base', token: A, usd: 25 } } }) })).json()
+    const pChkH = await fetch(`http://127.0.0.1:${pN}/stocks/api/check_before_buy?chain=base&token=${A}&usd=25`, { headers: { ...ip(99), ...PK } })
+    const forged = await sim(pN, `?chain=base&token=${A}&usd=25`, { ...ip(97), 'x-pos-key': PKEY.slice(0, -4) + 'AAAA' })
+    check('...a verified partner key still gets its answer while anonymous traffic is exhausted: /api/simulate, simulate_buy and check_before_buy', Boolean(PKEY) && pHttp.status === 200 && !pMcp.result?.isError && !pChk.result?.isError && pChkH.status === 200 && forged.status === 401, JSON.stringify([pHttp.status, pMcp.result?.content?.[0]?.text?.slice(0, 120), pChk.result?.content?.[0]?.text?.slice(0, 120), pChkH.status, forged.status]))
+    const anonAfter = await sim(pN, `?chain=base&token=${A}&usd=25`, ip(98))
+    check('...and the reserve is spent by paid callers only: anonymous traffic is still busy', anonAfter.status === 503)
+    await appN.stop()
+  }
+
   // The refund goes back to the charge it belongs to: its own second, at most what it charged, nothing once expired.
   {
     let clk = NOW

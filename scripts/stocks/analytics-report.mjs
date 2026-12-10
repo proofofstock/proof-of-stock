@@ -54,6 +54,10 @@ export function productOfRows (rows) {
 export function summarise (rows) {
   const people = new Set(), loads = new Map(), loadVisitors = new Map()
   const views = new Map(), timeByVisitorPage = new Map(), tokens = new Map(), refs = new Map(), countries = new Map()
+  // Where page loads came from, by the Referer's host the server saw (load rows since 10.12): distinct visitors per
+  // host, every class (a bot's loads too), so a spike shows its source. Null for a day whose rows predate the field.
+  const loadRefs = new Map()
+  let loadRefsKept = false
   const mcpCalls = new Map(), mcpClients = new Map(), mcpVisitors = new Set()
   // Discovery or use, decided by what an agent DID in the day, never by its name: a catalogue or health checker that
   // connects, lists the tools and leaves is discovery; an agent that called a tool is use. A name list would go stale
@@ -64,7 +68,11 @@ export function summarise (rows) {
   const actions = new Map() // action → Map(value → people who did it); a person counts once per action and value
   for (const r of rows) {
     if (r.kind === 'api') { apiRows.push(r); inc(apiRoutes, r.route); if (r.client) inc(apiNamed, r.client); continue }
-    if (r.kind === 'load') { inc(loads, r.ua_class); if (!loadVisitors.has(r.ua_class)) loadVisitors.set(r.ua_class, new Set()); loadVisitors.get(r.ua_class).add(r.visitor) }
+    if (r.kind === 'load') {
+      inc(loads, r.ua_class); if (!loadVisitors.has(r.ua_class)) loadVisitors.set(r.ua_class, new Set()); loadVisitors.get(r.ua_class).add(r.visitor)
+      if ('ref_host' in r) loadRefsKept = true
+      if (typeof r.ref_host === 'string' && r.ref_host) { if (!loadRefs.has(r.ref_host)) loadRefs.set(r.ref_host, new Set()); loadRefs.get(r.ref_host).add(r.visitor) }
+    }
     else if ((r.kind === 'view' || r.kind === 'hide') && r.ua_class === 'browser') {
       if (!people.has(r.visitor) && r.country) inc(countries, r.country)
       people.add(r.visitor)
@@ -121,6 +129,7 @@ export function summarise (rows) {
     loads: Object.fromEntries(loads), bots: loadVisitors.get('bot')?.size || 0, tools: loadVisitors.get('tool')?.size || 0,
     views: top(views, 15), time_by_page: [...timeByPage.entries()].map(([p, a]) => [p, a.length, median(a), Math.max(...a)]).sort((a, b) => b[1] - a[1]).slice(0, 15),
     tokens: top(tokens, 15), refs: top(refs), countries: top(countries),
+    load_refs: loadRefsKept ? top(new Map([...loadRefs].map(([h, v]) => [h, v.size])), 15) : null,
     actions: Object.fromEntries([...actions.entries()].map(([a, m]) => [a, [...m.entries()].map(([v, s]) => [v, s.size]).sort((x, y) => y[1] - x[1])])),
     mcp_clients: mcpVisitors.size, mcp_calls: top(mcpCalls, 15), mcp_client_names: top(mcpClients),
     // Counted from the rows, not from mcp_calls, which keeps only its top 15 keys and would undercount.
@@ -191,7 +200,7 @@ export function report ({ dir, days = 7, today = new Date().toISOString().slice(
       `- **pages viewed:** ${list(s.views)}`,
       `- **time on page** (people, median s, longest s): ${list(s.time_by_page, ([p, n, m, x]) => `${p} ${n} people, ${m} s, ${x} s`)}`,
       `- **passports opened:** ${list(s.tokens)}`,
-      `- **came from:** ${list(s.refs)}`,
+      `- **came from:** ${list(s.refs)}${s.load_refs ? `; page loads, by visitors (bots too): ${list(s.load_refs)}` : ''}`,
       `- **countries (people):** ${list(s.countries)}`,
       ...['section', 'chip', 'search', 'command', 'faq', 'copy', 'out', 'tab'].map((a) => `- **${ACTION_LABEL[a]}** (people): ${list(s.actions[a] || [])}`),
       `- **MCP:** ${s.mcp_clients} agents, ${s.mcp_use_agents} of them called a tool; requests ${s.mcp_requests}, of which ${s.mcp_discovery_requests} discovery and ${s.mcp_use_requests} use; calls: ${list(s.mcp_calls)}; client names (a label, not the split): ${list(s.mcp_client_names)}`,

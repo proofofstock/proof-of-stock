@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "the route's units are set to 1",
-      "find": "    if (await limitGate(req, res, { units: simulateUnits(p.input), cors: SIM_HEADERS, charge })) return",
-      "replace": "    if (await limitGate(req, res, { units: 1, cors: SIM_HEADERS, charge })) return",
+      "find": "    if (await limitGate(req, res, { units: simulateUnits(p.input), cors: SIM_HEADERS, charge, who })) return",
+      "replace": "    if (await limitGate(req, res, { units: 1, cors: SIM_HEADERS, charge, who })) return",
       "expect": "FAIL ...and on the route: six calls a free minute"
     },
     {

@@ -1,0 +1,64 @@
+{
+  "_finding": "Owner, 10.12: the site marks a node-backed call paid only for a pass it sold (x402.passActive after a settled purchase) or a partner key limitGate verified and charged, never for a payment header; the busy line about paying reaches MCP callers too.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "every caller paid while passes are sold",
+      "find": "Boolean(key && x402.enabled && x402.passActive(key) === true)",
+      "replace": "Boolean(key && x402.enabled)",
+      "expect": "FAIL the paid reserve over HTTP: anonymous callers stop at cap − reserve"
+    },
+    {
+      "name": "the pass never reaches the simulator",
+      "find": "{ client: key || 'anonymous', startedAt, paid })",
+      "replace": "{ client: key || 'anonymous', startedAt })",
+      "expect": "FAIL ...a caller with a pass the server sold still gets its answer"
+    },
+    {
+      "name": "no pass link given to the simulator",
+      "find": "    paidPass: x402.enabled ? { link: `${publicOrigin + publicPath}/api/pass`, priceUsd: x402.priceUsd ?? null } : null,\n",
+      "replace": "",
+      "expect": "FAIL ...the busy answer says in one line that paying skips the queue"
+    },
+    {
+      "name": "the gate never tells a partner key",
+      "find": " if (who) who.partner = true;",
+      "replace": "",
+      "expect": "FAIL ...a verified partner key still gets its answer"
+    },
+    {
+      "name": "simulateOf ignores a partner",
+      "find": "    const paid = partner === true || Boolean(",
+      "replace": "    const paid = Boolean(",
+      "expect": "FAIL ...a verified partner key still gets its answer"
+    },
+    {
+      "name": "MCP drops the partner",
+      "find": "    const { status, json } = await mcp.handle(raw, { ip: clientIp(req), charge, startedAt, partner: who.partner === true })",
+      "replace": "    const { status, json } = await mcp.handle(raw, { ip: clientIp(req), charge, startedAt })",
+      "expect": "FAIL ...a verified partner key still gets its answer"
+    },
+    {
+      "name": "/api/simulate drops the partner",
+      "find": "    const r = await simulateOf(raw, { fromText: true, ip: clientIp(req), charge, startedAt, partner: who.partner === true })",
+      "replace": "    const r = await simulateOf(raw, { fromText: true, ip: clientIp(req), charge, startedAt })",
+      "expect": "FAIL ...a verified partner key still gets its answer"
+    },
+    {
+      "name": "the MCP check tool drops the partner",
+      "find": "startedAt: ctx.startedAt ?? null, partner: ctx.partner === true }),\n    // simulate_buy or check_before_buy threw",
+      "replace": "startedAt: ctx.startedAt ?? null }),\n    // simulate_buy or check_before_buy threw",
+      "expect": "FAIL ...a verified partner key still gets its answer"
+    },
+    {
+      "name": "the MCP simulate tool drops the partner",
+      "find": "startedAt: ctx.startedAt ?? null, partner: ctx.partner === true }),\n    signals:",
+      "replace": "startedAt: ctx.startedAt ?? null }),\n    signals:",
+      "expect": "FAIL ...a verified partner key still gets its answer"
+    }
+  ]
+}

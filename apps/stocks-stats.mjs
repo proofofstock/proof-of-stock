@@ -38,7 +38,77 @@ const toolCalls = (s) => (s.mcp_calls || []).filter(([k]) => /^tools\/call /.tes
 const requests = (s) => (s.mcp_requests != null ? num(s.mcp_requests) : sum(s.mcp_calls))
 const hhmm = (r) => String(r.started_at || '').slice(11, 16)
 const runState = (r) => (r.aborted ? 'bad' : r.duration_s != null && r.budget_s && r.duration_s / r.budget_s >= 0.8 ? 'warn' : 'ok')
-const STATE_WORD = { ok: 'ok', warn: 'slow', bad: 'stopped' }
+const n429Of = (r) => Object.values(r.timing || {}).reduce((n, x) => n + num(x?.n_429), 0)
+
+// 429 answers within an hour, over all of a chain's runs, from which the banner warns: a few are the nodes' normal
+// pacing, a burst is a run that was throttled (outside review, 10.12: one run had dozens while the banner said ok).
+export const RATE_LIMIT_SPIKE = 20
+
+/**
+ * A chain's recorder over the last hour, not its last run (outside review, 10.12: "2/2 ok" from the last run while an
+ * earlier run in the hour had stopped). `rs`: lastRuns(), newest first. State:
+ *   bad   no run in the hour (the timer runs every 15 minutes), or the latest run stopped;
+ *   warn  an earlier run in the hour stopped, a run took 80%+ of its budget, or RATE_LIMIT_SPIKE+ 429s in the hour;
+ *   ok    otherwise.
+ */
+export function recorderHour (rs, now) {
+  const from = now - 3600e3
+  const runs = (rs || []).filter((r) => { const t = Date.parse(r?.started_at); return Number.isFinite(t) && t >= from && t <= now + 60e3 })
+  const stopped = runs.filter((r) => r.aborted).length
+  const slow = runs.filter((r) => runState(r) === 'warn').length
+  const n429 = runs.reduce((n, r) => n + n429Of(r), 0)
+  const spike = n429 >= RATE_LIMIT_SPIKE
+  const state = !runs.length || runState(runs[0]) === 'bad' ? 'bad' : stopped || slow || spike ? 'warn' : 'ok'
+  return { runs: runs.length, stopped, slow, n429, spike, state, last: (rs || [])[0] || null }
+}
+/** "4 runs · 1 stopped · 49×429", or "none in the last hour (last 10:07)". */
+function hourWords (h) {
+  if (!h.runs) return `none in the last hour${h.last ? ` (last ${hhmm(h.last)})` : ''}`
+  const bits = [`${h.runs} run${h.runs === 1 ? '' : 's'}`]
+  if (h.stopped) bits.push(`${h.stopped} stopped`)
+  if (h.slow) bits.push(`${h.slow} slow`)
+  if (h.n429) bits.push(`${h.n429}×429`)
+  if (bits.length === 1) bits.push('ok')
+  return bits.join(' · ')
+}
+
+/**
+ * "Came from" over the days shown (outside review, 10.12: the 09.12 spike could not be traced). Per host: people whose
+ * page ran its script and named it (the beacon's ref_host, `refs`), and visitors of every class whose page load carried
+ * it (the server's Referer, `load_refs`, kept since 10.12), each by day. A host only, never a path or a query.
+ * `loadsSince`: the first day shown whose summary keeps load referrers, from the data; null when none does.
+ */
+export function cameFrom (days) {
+  const hosts = new Map()
+  let loadsSince = null
+  const at = (h) => { if (!hosts.has(h)) hosts.set(h, { host: h, people: 0, loads: 0, days: new Map() }); return hosts.get(h) }
+  for (const { day, summary: s } of days || []) {
+    if (!s) continue
+    if (Array.isArray(s.load_refs) && !loadsSince) loadsSince = day
+    for (const [k, field] of [['people', 'refs'], ['loads', 'load_refs']]) {
+      for (const e of Array.isArray(s[field]) ? s[field] : []) {
+        if (!Array.isArray(e) || typeof e[0] !== 'string' || !e[0]) continue
+        const h = at(e[0]), n = num(e[1])
+        h[k] += n
+        const d = h.days.get(day) || { people: 0, loads: 0 }
+        d[k] += n; h.days.set(day, d)
+      }
+    }
+  }
+  const list = [...hosts.values()].sort((a, b) => (b.people + b.loads) - (a.people + a.loads) || a.host.localeCompare(b.host))
+    .map((h) => ({ host: h.host, people: h.people, loads: h.loads, days: [...h.days.entries()].sort((a, b) => (b[1].people + b[1].loads) - (a[1].people + a[1].loads) || (a[0] < b[0] ? 1 : -1)).map(([day, v]) => ({ day, ...v })) }))
+  return { hosts: list, loadsSince }
+}
+function cameFromCard (days) {
+  const { hosts, loadsSince } = cameFrom(days)
+  const dm = (d) => `${d.slice(8, 10)}.${d.slice(5, 7)}`
+  const body = hosts.length
+    ? `<table class="sx-table"><thead><tr><th>host</th><th class="n">people</th><th class="n">page loads</th><th>busiest days, people/loads</th></tr></thead><tbody>${hosts.slice(0, 12).map((h) => `<tr><td class="cut" title="${esc(h.host)}">${esc(h.host)}</td><td class="n">${h.people}</td><td class="n">${loadsSince ? h.loads : '·'}</td><td>${esc(h.days.slice(0, 4).map((d) => `${dm(d.day)} ${d.people}/${loadsSince ? d.loads : '·'}`).join(' · '))}</td></tr>`).join('')}</tbody></table>${hosts.length > 12 ? `<p class="sx-more">+${hosts.length - 12} more hosts</p>` : ''}`
+    : '<p class="sx-none">no referring site in the days shown</p>'
+  const span = days && days.length ? `${dm(days[0].day)} to ${dm(days[days.length - 1].day)}` : ''
+  const note = loadsSince ? `page loads kept since ${dm(loadsSince)}; before it, people only` : 'page loads not kept on any day shown; people only'
+  return card('Came from, by day', body, { sub: `${span} · host only · people: pages that ran their script · page loads: visitors of any class, bots too · ${note}` })
+}
 const ACTION = { section: 'sections seen', chip: 'headline buttons', search: 'searches', command: 'commands', faq: 'questions opened', copy: 'copied', out: 'links out', tab: 'chain switch', board: 'board rows' }
 
 // A native meter, not a styled span: no style attribute would apply under the CSP.
@@ -227,7 +297,7 @@ export function oldNamesCard (r) {
  * `callers`: apps/stocks-analytics.mjs callersToday(), today's MCP callers with their address, from memory only; shown
  * under the names when the day shown is today, and nowhere else.
  */
-export function statsPage ({ days, runs, exam, now, version, assets, ignoring = null, callers = null, bot = null, server = null, product = '', oldNames = null }) {
+export function statsPage ({ days, runs, exam, now, version, assets, ignoring = null, callers = null, bot = null, server = null, product = '', oldNames = null, restarts = '' }) {
   const today = new Date(now).toISOString().slice(0, 10)
   const real = days.filter((d) => d.summary)
   const t = real.length ? real[real.length - 1] : null
@@ -262,8 +332,8 @@ export function statsPage ({ days, runs, exam, now, version, assets, ignoring = 
   const avg = real.length ? Math.round(real.reduce((n, d) => n + num(d.summary.people), 0) / real.length * 10) / 10 : null
   const delta = ts && prev ? ts.people - prev.people : null
   const chains = Object.entries(runs)
-  const lastState = chains.map(([c, rs]) => [c, rs[0] ? runState(rs[0]) : 'none', rs[0]])
-  const worst = lastState.some(([, s]) => s === 'bad' || s === 'none') ? 'bad' : lastState.some(([, s]) => s === 'warn') ? 'warn' : 'ok'
+  const hours = chains.map(([c, rs]) => [c, recorderHour(rs, now)])
+  const worst = hours.some(([, h]) => h.state === 'bad') ? 'bad' : hours.some(([, h]) => h.state === 'warn') ? 'warn' : 'ok'
   const examCls = exam ? (num(exam.failures_total) === 0 ? 'ok' : 'warn') : ''
   const tiles = [
     tile(`People, ${when}`, show(ts?.people), delta == null ? 'no data for the day before' : `${delta > 0 ? '+' : ''}${delta} vs the day before`),
@@ -271,7 +341,7 @@ export function statsPage ({ days, runs, exam, now, version, assets, ignoring = 
     tile(`Stayed 30 s+, ${when}`, show(ts?.engaged), ts ? `median ${show(ts.median_visible_s)} s per person` : 'no data'),
     tile(`MCP agents, ${when}`, ts ? `${show(ts.mcp_use_agents)}<small>/${show(ts.mcp_clients)} called a tool</small>` : '·', ts ? `${num(ts.mcp_discovery_requests)} discovery requests · ${num(ts.mcp_use_requests)} use` : 'no data', 'mcp'),
     tile('Public exam', exam ? `${show(exam.passed)}<small>/${show(exam.total)}</small>` : '·', exam ? `${esc(exam.day)} · ${show(exam.failures_total)} failure${num(exam.failures_total) === 1 ? '' : 's'}` : 'no report from the last 36 h', examCls),
-    tile('Recorder, last runs', chains.length ? `${lastState.filter(([, s]) => s === 'ok').length}<small>/${chains.length} ok</small>` : '·', lastState.map(([c, s, r]) => `${esc(SHORT[c] || c)} ${r ? `${esc(hhmm(r))} ${STATE_WORD[s]}` : 'none'}`).join(' · ') || 'no chains', chains.length ? worst : ''),
+    tile('Recorder, last hour', chains.length ? `${hours.filter(([, h]) => h.state === 'ok').length}<small>/${chains.length} ok</small>` : '·', hours.map(([c, h]) => `${esc(SHORT[c] || c)} ${esc(hourWords(h))}`).join(' · ') || 'no chains', chains.length ? worst : ''),
   ].join('')
 
   // Overview.
@@ -285,7 +355,8 @@ export function statsPage ({ days, runs, exam, now, version, assets, ignoring = 
     : '<p class="sx-none">none</p>'
   const notPeople = ts ? `<ul class="sx-kv"><li><span class="k">no beacon</span><span class="v">${show(ts.browsers_without_beacon)} browsers</span></li><li><span class="k">bots</span><span class="v">${show(ts.bots)}</span></li><li><span class="k">tools</span><span class="v">${show(ts.tools)}</span></li></ul>` : '<p class="sx-none">none</p>'
   const visits = `<div class="sx-row c2">${people}${median}</div>
-    <div class="sx-row c4">${card('Pages', topList(ts?.views, { limit: 7 }), { sub: when })}${card('Countries · came from', `${topList(ts?.countries, { limit: 3 })}<div class="sx-sep"></div>${topList(ts?.refs, { limit: 3 })}`, { sub: when })}${card('Passports · not people', `${topList(ts?.tokens, { limit: 3 })}<div class="sx-sep"></div>${notPeople}`, { sub: when })}${card('Actions', actions, { sub: `${when}, people` })}</div>`
+    <div class="sx-row c4">${card('Pages', topList(ts?.views, { limit: 7 }), { sub: when })}${card('Countries · came from', `${topList(ts?.countries, { limit: 3 })}<div class="sx-sep"></div>${topList(ts?.refs, { limit: 3 })}`, { sub: when })}${card('Passports · not people', `${topList(ts?.tokens, { limit: 3 })}<div class="sx-sep"></div>${notPeople}`, { sub: when })}${card('Actions', actions, { sub: `${when}, people` })}</div>
+    <div class="sx-row c1 fit">${cameFromCard(days)}</div>`
 
   // MCP.
   const split = ts
@@ -327,7 +398,7 @@ export function statsPage ({ days, runs, exam, now, version, assets, ignoring = 
     : '<p class="sx-none">no name called a tool on two days yet</p>'
   const agents = `<div class="sx-row c2">${agentReq}${agentClients}</div>
     <div class="sx-row c2">${backChart}${card('Came back', backList, { sub: 'by the name a client sends · a name is an app, not a person' })}</div>
-    <div class="sx-row c3">${card('Without checkers', agentSplit, { sub: `${when} · by the name a client sends` })}${card('Who called a tool', whoCalled, { sub: `${when} · checkers hidden · under each, its networks${when === 'today' && callers && callers.day === today ? ` and addresses, held in memory since ${String(callers.since).slice(11, 16)} UTC, never stored` : ''}` })}${card('Over the days shown', `<ul class="sx-kv"><li><span class="k">tool calls</span><span class="v">${agentTotals.calls}</span></li><li><span class="k">days with a call</span><span class="v">${agentTotals.days} of ${real.length}</span></li></ul>`, { sub: 'checkers hidden' })}</div>`
+    <div class="sx-row c3">${card('Without checkers', agentSplit, { sub: `${when} · by the name a client sends` })}${card('Who called a tool', whoCalled, { sub: `${when} · checkers hidden · under each, its networks${when === 'today' && callers && callers.day === today ? ` and addresses, held in memory since ${String(callers.since).slice(11, 16)} UTC${callers.restart ? ' (restart)' : ''}, never stored` : ''}` })}${card('Over the days shown', `<ul class="sx-kv"><li><span class="k">tool calls</span><span class="v">${agentTotals.calls}</span></li><li><span class="k">days with a call</span><span class="v">${agentTotals.days} of ${real.length}</span></li></ul>`, { sub: 'checkers hidden' })}</div>`
 
   // Recorder: per chain, a chart of the last runs' time against their budget, and the table.
   const recorder = `<div class="sx-row c2 rec">${chains.map(([c, rs]) => {
@@ -337,12 +408,12 @@ export function statsPage ({ days, runs, exam, now, version, assets, ignoring = 
       slots: old.map((r) => ({ label: hhmm(r), value: r.duration_s ?? null, mark: r.budget_s ?? 0, cls: runState(r), title: `${String(r.started_at || '').slice(0, 16).replace('T', ' ')} UTC: ${r.duration_s ?? '?'} s${r.budget_s ? ` of ${r.budget_s}` : ''}, written ${r.rows_written ?? '?'}/${r.tokens_considered ?? '?'}${r.aborted ? `, stopped: ${String(r.aborted).slice(0, 80)}` : ''}` })),
     }) : ''
     const table = rs.length ? `<table class="sx-table"><thead><tr><th>started UTC</th><th class="n">took</th><th class="n">written</th><th class="n">top-ups</th><th class="n">429</th><th>chain</th><th>stopped</th></tr></thead><tbody>${rs.map((r) => {
-      const n429 = Object.values(r.timing || {}).reduce((n, x) => n + num(x?.n_429), 0)
+      const n429 = n429Of(r)
       const took = r.duration_s != null ? `${r.duration_s} s${r.budget_s ? ` of ${r.budget_s}` : ''}` : ''
       const st = runState(r)
       return `<tr class="${st === 'ok' ? '' : st}"><td>${esc(hhmm(r))}</td><td class="n">${esc(took)}</td><td class="n">${show(r.rows_written)}/${show(r.tokens_considered)}</td><td class="n">${show(r.supplemented ?? 0)}${r.supplement_errors ? ` (${show(r.supplement_errors)} failed)` : ''}</td><td class="n">${n429}</td><td>${esc(r.onchain ? (r.onchain.breaker ? 'breaker open' : r.onchain.error ? 'unreachable' : `${r.onchain.tokens_read} read`) : '')}</td><td class="cut" title="${esc(r.aborted ? String(r.aborted) : '')}">${esc(r.aborted ? String(r.aborted).slice(0, 60) : '')}</td></tr>`
     }).join('')}</tbody></table>` : '<p class="sx-none">no run today or yesterday</p>'
-    return `<div class="sx-col">${chart}${card(`Recorder, ${CHAIN[c] || c}`, table, { sub: rs.length ? `last ${rs.length} runs, newest first` : '' })}</div>`
+    return `<div class="sx-col">${chart}${card(`Recorder, ${CHAIN[c] || c}`, table, { sub: rs.length ? `last ${rs.length} runs, newest first · last hour: ${hourWords(recorderHour(rs, now))}` : '' })}</div>`
   }).join('')}</div>`
 
   // Exam: the score as one stacked bar, the set, and the metrics the summary carries.
@@ -396,7 +467,7 @@ export function statsPage ({ days, runs, exam, now, version, assets, ignoring = 
     <span></span><nav class="dx-links"><a href="status">Status</a><a href="history">History</a></nav><span></span>
   </header>
   <main class="sx-main">
-    <div class="sx-top-line"><h1>Stats</h1><p class="sx-sub">Private · aggregates only, no address, no user agent · a person counts once a day · ${esc(range)}</p><span class="sx-built">built ${esc(new Date(now).toISOString().slice(0, 16).replace('T', ' '))} UTC · v${esc(version)}</span></div>
+    <div class="sx-top-line"><h1>Stats</h1><p class="sx-sub">Private · aggregates only, no address, no user agent · a person counts once a day · ${esc(range)}</p><span class="sx-built">built ${esc(new Date(now).toISOString().slice(0, 16).replace('T', ' '))} UTC · v${esc(version)}${restarts ? ` · ${esc(restarts)}; the day's counts are read from files and kept across them` : ''}</span></div>
     ${product}
     <div class="sx-kpis">${tiles}</div>
     ${TABS.map(([id], i) => `<input class="sx-r sr" type="radio" name="sx-tab" id="sx-t-${id}"${i === 0 ? ' checked' : ''}>`).join('')}

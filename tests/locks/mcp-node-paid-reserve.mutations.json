@@ -1,0 +1,16 @@
+{
+  "_finding": "Owner, 10.12: an anonymous simulate_buy refused for the node cap tells an MCP caller, in the error text, that paying skips the queue, as the HTTP body does.",
+  "target": "apps/stocks-mcp-http.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the MCP error drops the line about paying",
+      "find": " + (typeof b.skip_queue === 'string' ? ' ' + b.skip_queue : ''))",
+      "replace": ")",
+      "expect": "FAIL ...and over MCP the same line rides in the error text"
+    }
+  ]
+}

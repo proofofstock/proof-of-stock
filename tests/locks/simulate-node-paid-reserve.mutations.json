@@ -1,0 +1,52 @@
+{
+  "_finding": "Owner, 10.12: the server-wide cap on node answers was first come, so anonymous callers could leave a caller who paid (x402 pass) with busy. A reserve of the cap (STP_NODE_PAID_RESERVE per cent, 20 unset, 0 to 80, else refused at start) is kept for paid callers; paid is only the site's own true, never a claim; no pass sold means no reserve; an anonymous busy answer says in one line that paying skips the queue.",
+  "target": "apps/stocks-simulate.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-simulate.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "no reserve: anonymous callers take the whole cap",
+      "find": "    if (nodeAnswers.length >= (paid === true ? perMin : anonMin)) return false\n",
+      "replace": "    if (nodeAnswers.length >= perMin) return false\n",
+      "expect": "FAIL anonymous traffic is refused once it used cap − reserve"
+    },
+    {
+      "name": "paid callers held to the anonymous share",
+      "find": "    if (nodeAnswers.length >= (paid === true ? perMin : anonMin)) return false\n",
+      "replace": "    if (nodeAnswers.length >= anonMin) return false\n",
+      "expect": "FAIL a verified paid call still passes while anonymous traffic is exhausted"
+    },
+    {
+      "name": "any truthy claim counted as paid",
+      "find": "    if (nodeAnswers.length >= (paid === true ? perMin : anonMin)) return false\n",
+      "replace": "    if (nodeAnswers.length >= (paid ? perMin : anonMin)) return false\n",
+      "expect": "FAIL ...a \"paid\" that is not the server's own true"
+    },
+    {
+      "name": "a reserve past the most accepted",
+      "find": "reservePct < 0 || reservePct > NODE_PAID_RESERVE_MAX_PCT",
+      "replace": "reservePct < 0",
+      "expect": "FAIL STP_NODE_PAID_RESERVE below 0, a fraction, a word or past the most is refused at start"
+    },
+    {
+      "name": "the default reserve dropped",
+      "find": "export const NODE_PAID_RESERVE_PCT = 20\n",
+      "replace": "export const NODE_PAID_RESERVE_PCT = 0\n",
+      "expect": "FAIL the default reserve: 20 % of a cap of 10 is 2"
+    },
+    {
+      "name": "a reserve kept where no pass is sold",
+      "find": "  const reserve = sold ? Math.floor(perMin * reservePct / 100) : 0\n",
+      "replace": "  const reserve = Math.floor(perMin * reservePct / 100)\n",
+      "expect": "FAIL no pass sold: no reserve"
+    },
+    {
+      "name": "the busy answer says nothing of paying",
+      "find": ", ...(paid !== true && skipQueue ? { skip_queue: skipQueue } : {})",
+      "replace": "",
+      "expect": "FAIL ...and its busy answer says, in one line, that paying skips the queue"
+    }
+  ]
+}

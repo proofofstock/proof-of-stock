@@ -1,0 +1,22 @@
+{
+  "_finding": "Owner, 10.12: check_before_buy passes a verified partner key on to simulate_buy, over HTTP and MCP, so a partner keeps the reserve of node answers there too.",
+  "target": "apps/stocks-check-before-buy.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the checker drops the partner",
+      "find": "    const sim = await simulate(simulateArgsOf(input), { ip, charge, startedAt, partner: partner === true })",
+      "replace": "    const sim = await simulate(simulateArgsOf(input), { ip, charge, startedAt })",
+      "expect": "FAIL ...a verified partner key still gets its answer"
+    },
+    {
+      "name": "the HTTP route drops the partner",
+      "find": "    const r = await checker.run(raw, { fromText, ip: clientIp(req), charge, startedAt, partner: who.partner === true })",
+      "replace": "    const r = await checker.run(raw, { fromText, ip: clientIp(req), charge, startedAt })",
+      "expect": "FAIL ...a verified partner key still gets its answer"
+    }
+  ]
+}

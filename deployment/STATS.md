@@ -157,7 +157,18 @@ carries on from the file; files older than 30 days are deleted. The tab shows:
   history, pools, series, per chain): runs, p50, slowest. A synchronous part holds every request while it runs.
 - **Caches today**: hits and misses of the page cache (/status, /history, sitemap), the front page's board and its
   apps sentence.
-- **By day**: all requests, p50/p95/p99, slowest, slow ones, lag p99, CPU, throttled share.
+- **By day**: all requests, p50/p95/p99, slowest, slow ones, lag p99, CPU, throttled share, and how many times the
+  process started that day. A day before the first file kept says "not collected before DD.MM" (the first day read
+  from the files, never a date written in the code); a later day with no file says "no record".
+
+Every deploy restarts the process. Each start is kept in the day's record (`starts`, UTC times), and the tab and the
+page's top line say "N starts today (HH:MM, ... UTC)": the day's counts are kept across them, while the process's own
+numbers (RSS now, the lag this minute) run from the last start, which the Process card names.
+
+**Background reads.** The two slowest upstreams at the median, GitHub's raw files (`githubusercontent.com`, the
+latest public exam report, `apps/stocks-exam.mjs`) and the file share behind Ondo's list (`dropbox.com`,
+`evm/core/stocks/registries.mjs` readOndo), are read only by the five-minute refresh, which does not await either;
+every request answers from memory. `apps/stats-honest.test.mjs` starts the site with both never answering.
 
 Latencies are kept in fixed logarithmic buckets (a quarter of a doubling each), so days merge and the file stays a
 few kilobytes; a percentile is the upper bound of its bucket, up to about a fifth above the true value. The same
@@ -185,6 +196,23 @@ ssh -t <host> 'read -rp "User name: " U; printf "%s:%s\n" "$U" "$(openssl passwd
 
 `openssl passwd` asks for the password twice. To change it later, run the same command again. nginx reads the file on
 each request, so no reload is needed.
+
+## What a restart keeps (outside review, 10.12)
+
+The day's visits, MCP and server numbers are read from the day's files, so a restart keeps them. What lives in memory
+for the day is rebuilt from the day's own file when the day's salt is read back (`rehydrate` in
+`apps/stocks-analytics.mjs`): which client name each pseudonym sent, which labels came from two pseudonyms, the
+embeds written and each visitor's rows against its cap. The one thing never rebuilt is today's callers' addresses,
+which are never written anywhere: their card says "since HH:MM UTC (restart)".
+
+**Recorder, last hour.** The banner judges every run of the last hour per chain, not the last one: no run in the hour
+or a stopped latest run is red; an earlier stopped run, a run at 80%+ of its budget, or 20 or more 429 answers in the
+hour (`RATE_LIMIT_SPIKE`) is a warning, each with its count.
+
+**Came from, by day.** The Visits tab lists referring hosts over the days shown: people (the beacon's referrer, a
+page that ran its script) and page loads (the server's Referer on every page load since 10.12, every class, bots too,
+counted in distinct visitors), each by day. The host only: no path, no query, no port, never our own site or a bare
+address. The card says from which day page loads were kept, from the data.
 
 ## Not counting ourselves
 

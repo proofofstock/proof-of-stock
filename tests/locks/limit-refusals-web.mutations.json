@@ -11,8 +11,8 @@
     },
     {
       "name": "a partner's served calls are not counted",
-      "find": "{ limitLog.partnerServed(pk.key, units); return false }",
-      "replace": "{ return false }",
+      "find": "{ limitLog.partnerServed(pk.key, units); if (who) who.partner = true; return false }",
+      "replace": "{ if (who) who.partner = true; return false }",
       "expect": "FAIL the file stp-health reads names the key by id and name"
     },
     {

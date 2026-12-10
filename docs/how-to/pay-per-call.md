@@ -120,6 +120,7 @@ back in `X-PAYMENT-RESPONSE`.
 |---|---|
 | It does | measure your client against 600 units a minute for 10 minutes, on every route, `/mcp` included |
 | It does | open the big batch: `/verify?addresses=` with 51 to 150 addresses (free up to 50) |
+| It does | keep you a share of the server's live node answers (`simulate_buy`, `/api/simulate`, `check_before_buy`): callers without a pass stop when they have used the rest of the minute's (503, `the chain node is busy`, with a `skip_queue` line that links here), and a pass holder (or a partner key) is still answered up to the whole cap |
 | It does not | raise the proxy's own 10 requests per second per IP (burst 40), or the 7-day window of the case list |
 | It does not | change any answer: a paid route returns exactly what the free route returns |
 | Refusals still cost nothing | a request the limiter refuses is never paid; only a settled purchase moves money |

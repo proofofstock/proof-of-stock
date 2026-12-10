@@ -1,0 +1,22 @@
+{
+  "_finding": "Outside review, 10.12: referring hosts were not kept per day for page loads, so a spike of visitors that ran no script could not be traced. A day counts distinct visitors per host, and a day written before the field says unknown, never zero.",
+  "target": "scripts/stocks/analytics-report.mjs",
+  "runner": [
+    "node",
+    "apps/stats-honest.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "every load counted, not every visitor",
+      "find": "loadRefs.get(r.ref_host).add(r.visitor)",
+      "replace": "loadRefs.get(r.ref_host).add(Math.random())",
+      "expect": "FAIL a day's page-load referrers count distinct visitors"
+    },
+    {
+      "name": "a day before the field reads as zero",
+      "find": "load_refs: loadRefsKept ? top(",
+      "replace": "load_refs: true ? top(",
+      "expect": "FAIL ...and a day written before the field says nothing"
+    }
+  ]
+}

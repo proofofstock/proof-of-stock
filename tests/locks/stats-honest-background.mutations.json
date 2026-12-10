@@ -1,0 +1,22 @@
+{
+  "_finding": "Outside review, 10.12: GitHub's raw files and the issuers' file share answer in about a second at the median. Both are read by the background refresh, never awaited: no request and not the start of the site waits on them.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/stats-honest.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the exam report awaited by the refresh",
+      "find": "    exam.refresh().catch(() => {})\n",
+      "replace": "    await exam.refresh().catch(() => {})\n",
+      "expect": "FAIL the site starts and listens while GitHub and the file share never answer"
+    },
+    {
+      "name": "the co-issuer lists awaited by the refresh",
+      "find": "    coLists.refresh().catch((e) => internal('co-issuers', e, null))",
+      "replace": "    await coLists.refresh().catch((e) => internal('co-issuers', e, null))",
+      "expect": "FAIL the site starts and listens while GitHub and the file share never answer"
+    }
+  ]
+}

@@ -388,7 +388,7 @@ export function createMcpHttp (data) {
           // The same sentences as verify_stock_tokens: a held record names its reason, a list that cannot be read says so.
           if (b.reason) return fail(`No verdict for ${b.address} on ${CHAIN_NAME[args.chain]}: the issuer's list names it, but the chain does not back it (${b.reason}). No quote is made rather than one without a verdict.`)
           if (b.error === 'registry unavailable') return fail(`The ${CHAIN_NAME[args.chain]} registry is unavailable right now (registry_age_s: ${b.registry_age_s}). No answer is given rather than a wrong one; try again in a minute.`)
-          return fail(String(b.error || 'unavailable') + (b.retry_after_s ? ` (retry after ${b.retry_after_s} s)` : ''))
+          return fail(String(b.error || 'unavailable') + (b.retry_after_s ? ` (retry after ${b.retry_after_s} s)` : '') + (typeof b.skip_queue === 'string' ? ' ' + b.skip_queue : ''))
         }
         return text(r.body, r.body.summary)
       }

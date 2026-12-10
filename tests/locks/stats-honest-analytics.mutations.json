@@ -1,0 +1,34 @@
+{
+  "_finding": "Outside review, 10.12: after a deploy restart the counter forgot which client name each of the day's pseudonyms sent, so later tool calls lost their app label; today's callers (memory only) gave no sign the list started at the restart; the 09.12 spike could not be traced to where it came from.",
+  "target": "apps/stocks-analytics.mjs",
+  "runner": [
+    "node",
+    "apps/stats-honest.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the day's file is not read back on restart",
+      "find": "appSeen.clear(); expire(); rehydrate(d) }",
+      "replace": "appSeen.clear(); expire() }",
+      "expect": "FAIL after a restart the same day, a caller's tool call keeps the app name"
+    },
+    {
+      "name": "the callers list hides that it began at a restart",
+      "find": "restart: startedAt > Date.parse(d + 'T00:00:00Z'), ",
+      "replace": "",
+      "expect": "FAIL today's callers' addresses are never read back"
+    },
+    {
+      "name": "a page load keeps no referrer",
+      "find": "write({ kind: 'load', ...b, page, ref_host: loadRefHost(headers) })",
+      "replace": "write({ kind: 'load', ...b, page })",
+      "expect": "FAIL a page load writes the host it came from"
+    },
+    {
+      "name": "our own site counted as a referrer",
+      "find": "return h && !OWN_HOST.test(h) ? h : null",
+      "replace": "return h",
+      "expect": "FAIL ...never our own site"
+    }
+  ]
+}

@@ -20,7 +20,7 @@
     },
     {
       "name": "no Server tab content",
-      "find": "server: (() => { try { return serverPanel(timings.days(7), { now: now(), uptimeS: Math.round(process.uptime()) }) } catch (_) { return null } })(), ",
+      "find": "server: (() => { try { return serverPanel(timings.days(7), { now: now(), uptimeS: Math.round(process.uptime()), since: timings.since() }) } catch (_) { return null } })(), ",
       "replace": "",
       "expect": "FAIL /stats has a Server tab with the request table"
     },

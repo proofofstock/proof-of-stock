@@ -1,0 +1,40 @@
+{
+  "_finding": "Outside review, 10.12: the service restarts on every deploy and /stats gave no sign of it. The server timings must continue the day from its file after a restart, record each start, and say so on the Server tab; days before collection began must say so instead of reading as empty.",
+  "target": "apps/stocks-server-timings.mjs",
+  "runner": [
+    "node",
+    "apps/stats-honest.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a restart starts the day empty",
+      "find": "let cur = load(dayOf(now()))",
+      "replace": "let cur = emptyDay(dayOf(now()))",
+      "expect": "FAIL a new process continues the day from its file"
+    },
+    {
+      "name": "a start is not recorded",
+      "find": "      d.starts = [...(d.starts || []), new Date(now()).toISOString()].slice(-MAX_STARTS)\n      d.n_starts = (d.n_starts || 0) + 1\n",
+      "replace": "",
+      "expect": "FAIL ...and each start of the day is kept"
+    },
+    {
+      "name": "the panel does not say the restarts",
+      "find": "${restarts ? ` · ${restarts}, counts kept across them` : ''}",
+      "replace": "",
+      "expect": "FAIL the Server tab says the day had starts"
+    },
+    {
+      "name": "a day before collection reads as no record",
+      "find": "since && day < since ? `not collected before ${ddmm(since)}` : 'no record'",
+      "replace": "'no record'",
+      "expect": "FAIL days before it say \"not collected before 08.12\""
+    },
+    {
+      "name": "the first day is not read from the files",
+      "find": "if (m && (!first || m[1] < first)) first = m[1]",
+      "replace": "void m",
+      "expect": "FAIL the first day collected comes from the files"
+    }
+  ]
+}

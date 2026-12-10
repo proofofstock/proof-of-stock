@@ -1,6 +1,9 @@
 // apps/stocks-analytics.mjs: our own visit counter (docs/legal.md "What we count"). No cookies, no third party, no
 // stored address. Three kinds of row, appended per UTC day to <dir>/hits-YYYY-MM-DD.jsonl:
-//   load  the server sent a page (/, a docs page, /history, /status), with the requester's class: browser, bot or tool
+//   load  the server sent a page (/, a docs page, /history, /status), with the requester's class: browser, bot or tool,
+//         and `ref_host`, the host of the page that linked here from its Referer (host only: no path, no query, no
+//         port; null for none, an address or our own site). Since 10.12, so a day's spike can be traced to where it
+//         came from even when the visitors ran no script (the beacon's own ref_host counts people only)
 //   view / hide   apps/stocks-web/beacon.js: a page was shown, or hidden after N visible seconds
 //   act   an action on the page, as a KIND from ACTIONS (which button, which kind of search and whether it found
 //         anything, which question opened, how far down the page): never the text typed, never a position on screen
@@ -78,6 +81,8 @@ export const CALLERS_MAX = 2000
 // Where the day's salt is kept for that day (see the header): a folder of its own inside the counter's.
 export const SALT_DIR = 'visitors'
 export const SALT_FILE = 'visitors.salt'
+// A restart reads the day's file back (rehydrate) up to this size; past it, the day's labels start again and it says so.
+export const REHYDRATE_MAX_BYTES = 8 * 1024 * 1024
 const CALLER_NAMES_MAX = 4
 
 /**
@@ -227,6 +232,11 @@ export function refererHost (ref) {
   // A page served from a bare address names no site, and its address is not ours to write (docs/legal.md).
   if (ipBytes(h.replace(/^\[|\]$/g, ''))) return null
   return HOST.test(h) ? h : null
+}
+/** The Referer's host for a load row: refererHost() unless it is our own site. Never the path or the query. */
+export function loadRefHost (headers = {}) {
+  const h = refererHost(headers.referer || headers.referrer)
+  return h && !OWN_HOST.test(h) ? h : null
 }
 // The day the counter started leaving our own visits out, shown on /stats so the days before it are read for what
 // they are: they still hold ours. A date, not a guess from the files, which cannot tell whose a row was.
@@ -406,7 +416,7 @@ export function createAnalytics ({ dir = process.env.STP_ANALYTICS_DIR || null, 
   }
   /** A requester that leaves no row at all: us, or an address the host skips. Asked before anything is computed. */
   const ignored = (ip, ua) => IGNORE_UA.test(String(ua || '')) || ignoredAddress(ignoreList, ip)
-  let salt = null, saltDay = null, saltWarned = false, saltFailed = null
+  let salt = null, saltDay = null, saltWarned = false, saltFailed = null, saltFromDisk = false
   /**
    * The salt of day d: the one on disk when it is d's, else a new one, written whole before it is used. Never logged;
    * a failure logs its code only and falls back to a salt in memory (a restart then splits the day, as before 09.12).
@@ -416,8 +426,9 @@ export function createAnalytics ({ dir = process.env.STP_ANALYTICS_DIR || null, 
     const folder = path.join(dir, SALT_DIR), file = path.join(folder, SALT_FILE)
     try {
       const m = /^(\d{4}-\d{2}-\d{2}) ([0-9a-f]{64})$/.exec(fs.readFileSync(file, 'utf8').trim())
-      if (m && m[1] === d) return Buffer.from(m[2], 'hex')
+      if (m && m[1] === d) { saltFromDisk = true; return Buffer.from(m[2], 'hex') }
     } catch { /* none yet, or unreadable: a new one below */ }
+    saltFromDisk = false
     const fresh = crypto.randomBytes(32)
     const tmp = path.join(folder, `${SALT_FILE}.${process.pid}.tmp`)
     try {
@@ -466,7 +477,7 @@ export function createAnalytics ({ dir = process.env.STP_ANALYTICS_DIR || null, 
   }
   let seenFull = false
   // Today's MCP pseudonym -> the client name it sent in initialize, so its tool calls name their app too. Cleared with
-  // the salt, bounded like `seen`; a restart forgets it and the calls fall back to the user agent's word.
+  // the salt, bounded like `seen`; a restart the same day reads it back from the day's file (rehydrate below).
   const names = new Map()
   // Today's (image, host) pairs already written: an embed is one row per host and day, however many loads.
   const embedded = new Set()
@@ -494,8 +505,41 @@ export function createAnalytics ({ dir = process.env.STP_ANALYTICS_DIR || null, 
   const day = () => new Date(now()).toISOString().slice(0, 10)
   function visitor (ip, ua) {
     const d = day()
-    if (d !== saltDay) { salt = daySalt(d); saltDay = d; seen.clear(); seenFull = false; names.clear(); embedded.clear(); appSeen.clear(); expire() }
+    if (d !== saltDay) { salt = daySalt(d); saltDay = d; seen.clear(); seenFull = false; names.clear(); embedded.clear(); appSeen.clear(); expire(); rehydrate(d) }
     return crypto.createHash('sha256').update(salt).update(String(ip)).update('\n').update(String(ua || '')).digest('hex').slice(0, 16)
+  }
+  /**
+   * After a restart the same day (the salt read back from disk, so the pseudonyms are the same), the day's memory is
+   * rebuilt from the day's own file (outside review, 10.12: every deploy reset it): which client name each pseudonym
+   * sent (so its later calls keep their app label), which labels came from how many pseudonyms (sharedApp), which
+   * embeds were written, and each visitor's rows against its cap. Only what the rows already hold; never an address,
+   * which no row has. A new salt (a new day, or one that could not be read) starts empty, as it must.
+   */
+  function rehydrate (d) {
+    if (!dir || !saltFromDisk) return
+    const file = path.join(dir, `hits-${d}.jsonl`)
+    let text = ''
+    try {
+      const st = fs.statSync(file)
+      if (st.size > REHYDRATE_MAX_BYTES) { log(`[analytics] ${d}: the day's file is over ${REHYDRATE_MAX_BYTES} bytes; its labels start again after this restart`); return }
+      text = fs.readFileSync(file, 'utf8')
+    } catch { return }
+    for (const l of text.split('\n')) {
+      if (!l) continue
+      let r = null
+      try { r = JSON.parse(l) } catch { continue }
+      if (!r || typeof r !== 'object') continue
+      if (r.kind === 'embed') { if (typeof r.what === 'string' && typeof r.host === 'string' && embedded.size < EMBED_HOSTS_PER_DAY) embedded.add(r.what + ' ' + r.host); continue }
+      if (typeof r.visitor !== 'string') continue
+      if (r.kind === 'mcp' && typeof r.client === 'string' && r.client && (names.has(r.visitor) || names.size < VISITORS_MAX)) names.set(r.visitor, r.client)
+      if ((r.kind === 'mcp' || r.kind === 'api') && typeof r.app === 'string' && r.app && r.app !== 'other' && !KNOWN_APPS.has(r.app)) {
+        let s = appSeen.get(r.app)
+        if (!s && appSeen.size < VISITORS_MAX) appSeen.set(r.app, s = new Set())
+        if (s && s.size < APP_SHARED_BY) s.add(r.visitor)
+      }
+      const kind = r.kind === 'load' ? 0 : r.kind === 'view' || r.kind === 'hide' || r.kind === 'act' ? 1 : -1
+      if (kind >= 0) { let n = seen.get(r.visitor); if (!n && seen.size < VISITORS_MAX) seen.set(r.visitor, n = [0, 0]); if (n) n[kind]++ }
+    }
   }
   // Bytes written today, read from disk once per day so a restart continues the count.
   let sizeDay = null, size = 0, capped = false
@@ -534,7 +578,7 @@ export function createAnalytics ({ dir = process.env.STP_ANALYTICS_DIR || null, 
   }
   return {
     /** The server sent a page. */
-    load (ip, headers, page) { if (off || ignored(ip, headers['user-agent'])) return; const b = base(ip, headers); if (underCap(b.visitor, 0)) write({ kind: 'load', ...b, page }) },
+    load (ip, headers, page) { if (off || ignored(ip, headers['user-agent'])) return; const b = base(ip, headers); if (underCap(b.visitor, 0)) write({ kind: 'load', ...b, page, ref_host: loadRefHost(headers) }) },
     /** A beacon from the page; hit is parseHit()'s result. */
     hit (ip, headers, hit) { if (off || ignored(ip, headers['user-agent'])) return; const b = base(ip, headers); if (underCap(b.visitor, 1)) write({ kind: hit.event, ...b, ...hit }) },
     /**
@@ -611,7 +655,9 @@ export function createAnalytics ({ dir = process.env.STP_ANALYTICS_DIR || null, 
         }
       }
       rows.sort((a, b) => b.calls - a.calls)
-      return { day: d, since: new Date(Math.max(callersSince, startedAt)).toISOString(), callers: rows, dropped: callersDropped }
+      // restart: this process started during the day, so the list covers it from then only (the addresses are never
+      // written anywhere, so a restart cannot read them back); the card says "(restart)" beside the time.
+      return { day: d, since: new Date(Math.max(callersSince, startedAt)).toISOString(), restart: startedAt > Date.parse(d + 'T00:00:00Z'), callers: rows, dropped: callersDropped }
     },
     /** How many of today's client names, embedded hosts and callers' addresses are held in memory: for the tests, never the values themselves. */
     get held () { return { names: names.size, embeds: embedded.size, apps: appSeen.size, callers: callers.size } },

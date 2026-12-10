@@ -8,7 +8,7 @@
   "mutations": [
     {
       "name": "no server-wide cap",
-      "find": "    if (!nodePermit()) { counters.node_busy++; return { status: 503, busy: true, body: { error: NODE_BUSY, retry_after_s: NODE_BUSY_RETRY_S }, headers: { 'retry-after': String(NODE_BUSY_RETRY_S) } } }\n",
+      "find": "    if (!nodePermit(paid)) { counters.node_busy++; return { status: 503, busy: true, body: { error: NODE_BUSY, retry_after_s: NODE_BUSY_RETRY_S, ...(paid !== true && skipQueue ? { skip_queue: skipQueue } : {}) }, headers: { 'retry-after': String(NODE_BUSY_RETRY_S) } } }\n",
       "replace": "",
       "expect": "FAIL past the minute's node answers, every client is \"busy\""
     },

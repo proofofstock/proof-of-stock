@@ -9,7 +9,10 @@
 //   - the background refresh's jobs by name: runs, latency;
 //   - the server's own caches by name: hits and misses;
 //   - the process: event-loop lag (a 100 ms timer's lateness), CPU time, the largest RSS and heap, and, where the
-//     service's cgroup is readable, how many of its CPU periods were throttled by the unit's CPUQuota.
+//     service's cgroup is readable, how many of its CPU periods were throttled by the unit's CPUQuota;
+//   - when the process started that day (`starts`, UTC times): every deploy restarts it, and the page says so.
+// A restart keeps the day: a new process reads the day's file back before it counts (load), and stop() writes it on
+// the way out (SIGTERM, apps/stocks-web.mjs). Only what fell between the last flush and a hard kill is lost.
 // Latencies go into fixed logarithmic buckets (a quarter of a doubling each), so days merge and the file stays small; a
 // percentile is the upper bound of its bucket, at most about a fifth above the true value. No IP, no user agent, no
 // query string and no request body is ever seen here.
@@ -24,6 +27,8 @@ export const KEEP_DAYS = 30
 const FLUSH_MS = 5 * 60e3
 const LAG_TICK_MS = 100
 const MAX_KEYS = 80 // per table and day: past it, a new name counts as "other"
+const MAX_STARTS = 48 // a day's start times kept; past it, the oldest go (the count of starts goes on)
+const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/
 const BASE = 2 ** 0.25
 const MIN_MS = 0.1
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -96,9 +101,11 @@ function wellFormed (day, j) {
   }
   if (isTable(j.lag) && isTable(j.lag.hist)) out.lag = { ...out.lag, ...j.lag }
   if (isTable(j.process)) for (const [k, v] of Object.entries(j.process)) if (Number.isFinite(v)) out.process[k] = v
+  if (Array.isArray(j.starts)) out.starts = j.starts.filter((x) => typeof x === 'string' && ISO.test(x)).slice(-MAX_STARTS)
+  if (Number.isInteger(j.n_starts) && j.n_starts >= out.starts.length) out.n_starts = j.n_starts
   return out
 }
-const emptyDay = (day) => ({ day, requests: {}, upstream: {}, jobs: {}, caches: {}, lag: { hist: {}, max: 0 }, process: { cpu_ms: 0, wall_ms: 0, rss_max: 0, heap_max: 0, periods: 0, throttled: 0, throttled_ms: 0 } })
+const emptyDay = (day) => ({ day, starts: [], n_starts: 0, requests: {}, upstream: {}, jobs: {}, caches: {}, lag: { hist: {}, max: 0 }, process: { cpu_ms: 0, wall_ms: 0, rss_max: 0, heap_max: 0, periods: 0, throttled: 0, throttled_ms: 0 } })
 function slot (table, key, make) {
   if (!table[key]) { if (Object.keys(table).length >= MAX_KEYS) key = 'other'; table[key] ??= make() }
   return table[key]
@@ -217,6 +224,16 @@ export function createServerTimings ({ dir = null, now = () => Date.now(), log =
     request, upstream, job, cache, timed, sample, flush,
     /** The day being recorded, as stored. */
     current: () => today(),
+    /**
+     * The first day this recorder has a file for (the oldest server-*.json kept), or null with no directory or no file
+     * yet: from the files, never a date written here, so the panel can tell "not collected yet" from "no record".
+     */
+    since () {
+      if (!dir) return null
+      let first = null
+      try { for (const f of fs.readdirSync(dir)) { const m = /^server-(\d{4}-\d{2}-\d{2})\.json$/.exec(f); if (m && (!first || m[1] < first)) first = m[1] } } catch (_) {}
+      return first
+    },
     /** The last `days` UTC days, oldest first: { day, data } with data null for a day with no record. */
     days (days = 7) {
       const t = today(), out = []
@@ -232,6 +249,11 @@ export function createServerTimings ({ dir = null, now = () => Date.now(), log =
     },
     start () {
       if (timers.length) return
+      // This start, in the day's record and on disk at once: a restart is said on the page, never inferred.
+      const d = today()
+      d.starts = [...(d.starts || []), new Date(now()).toISOString()].slice(-MAX_STARTS)
+      d.n_starts = (d.n_starts || 0) + 1
+      flush()
       sample()
       let expected = mono() + LAG_TICK_MS
       const lag = setInterval(() => { expected = lagTick(expected) }, LAG_TICK_MS)
@@ -259,8 +281,22 @@ const card = (title, body, sub = '') => `<section class="sx-card"><div class="sx
 const table = (head, rows) => rows.length ? `<table class="sx-table"><thead><tr>${head.map((h, i) => `<th${i ? ' class="n"' : ''}>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c, i) => `<td${i ? ' class="n"' : ''}>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>` : '<p class="sx-none">nothing yet today</p>'
 const merged = (tables) => { const h = {}; let n = 0, max = 0, slow = 0, s5xx = 0; for (const r of tables) { n += r.n; max = Math.max(max, r.max || 0); slow += r.slow || 0; s5xx += r.s5xx || 0; for (const [k, v] of Object.entries(r.hist || {})) h[k] = (h[k] || 0) + v } return { n, hist: h, max, slow, s5xx } }
 
-/** The Server panel: today's route groups, upstreams, jobs and caches, the process now, and the last days. */
-export function serverPanel (days, { now = Date.now(), uptimeS = null } = {}) {
+const ddmm = (day) => `${day.slice(8, 10)}.${day.slice(5, 7)}`
+/** "3 starts today (07:02, 09:15, 11:40 UTC)": the day's restarts, from its record. Empty when none is recorded. */
+export function startsLine (data, what = 'today') {
+  const st = (data && Array.isArray(data.starts) ? data.starts : []).filter((x) => typeof x === 'string')
+  const n = Math.max(st.length, Number.isInteger(data?.n_starts) ? data.n_starts : 0)
+  if (!n) return ''
+  const shown = st.slice(-6).map((x) => x.slice(11, 16)).join(', ')
+  return `${n} start${n === 1 ? '' : 's'} ${what} (${n > 6 ? 'last: ' : ''}${shown} UTC)`
+}
+
+/**
+ * The Server panel: today's route groups, upstreams, jobs and caches, the process now, and the last days. `since` is
+ * the first day with a file (createServerTimings().since()): a day before it says it was not collected yet, a day
+ * after it with no record says only that.
+ */
+export function serverPanel (days, { now = Date.now(), uptimeS = null, since = null } = {}) {
   const t = days.length ? days[days.length - 1].data : null
   if (!t) return `<div class="sx-row c1 fit">${card('Server', '<p class="sx-none">no timings recorded yet</p>')}</div>`
   // A percentile is its bucket's upper bound, which can be above the slowest one seen: never show it above that.
@@ -289,13 +325,18 @@ export function serverPanel (days, { now = Date.now(), uptimeS = null } = {}) {
   ]
   const proc = `<table class="sx-table"><tbody>${procRows.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${esc(v)}</td></tr>`).join('')}</tbody></table>`
   const dayRows = [...days].reverse().map(({ day, data }) => {
-    if (!data) return [day, '·', '·', '·', '·', '·', '·', '·', '·', '·']
+    if (!data) return [day, since && day < since ? `not collected before ${ddmm(since)}` : 'no record', '·', '·', '·', '·', '·', '·', '·', '·', '·']
     const all = merged(Object.values(data.requests || {}))
     const pr = data.process || {}
-    return [day, all.n, ms(q(all.hist, 0.5, all.max)), ms(q(all.hist, 0.95, all.max)), ms(q(all.hist, 0.99, all.max)), ms(all.max), all.slow, ms(q(data.lag?.hist, 0.99, data.lag?.max)), pct(pr.cpu_ms, pr.wall_ms), pr.periods ? pct(pr.throttled, pr.periods) : '·']
+    const starts = Math.max(Array.isArray(data.starts) ? data.starts.length : 0, Number.isInteger(data.n_starts) ? data.n_starts : 0)
+    return [day, all.n, ms(q(all.hist, 0.5, all.max)), ms(q(all.hist, 0.95, all.max)), ms(q(all.hist, 0.99, all.max)), ms(all.max), all.slow, ms(q(data.lag?.hist, 0.99, data.lag?.max)), pct(pr.cpu_ms, pr.wall_ms), pr.periods ? pct(pr.throttled, pr.periods) : '·', Array.isArray(data.starts) ? starts : '·']
   })
-  const byDay = table(['day', 'requests', 'p50', 'p95', 'p99', 'max', `≥${SLOW_MS / 1000} s`, 'lag p99', 'CPU', 'throttled'], dayRows)
-  return `<div class="sx-row c2">${card('Requests today', routes, `by route group, ${t.day} UTC`)}${card('Upstream today', ups, 'by host, to the first byte')}</div>`
-    + `<div class="sx-row c3">${card('Process', proc, `${new Date(now).toISOString().slice(11, 16)} UTC`)}${card('Background jobs today', jobs, 'the five-minute refresh')}${card('Caches today', caches)}</div>`
-    + `<div class="sx-row c1 fit">${card('By day', byDay, 'all requests, newest first')}</div>`
+  const byDay = table(['day', 'requests', 'p50', 'p95', 'p99', 'max', `≥${SLOW_MS / 1000} s`, 'lag p99', 'CPU', 'throttled', 'starts'], dayRows)
+  // Every deploy restarts the process. The day's counts are kept across a restart (the file is read back); what is
+  // the process's own (RSS now, the lag this minute) starts again, and the cards say from when.
+  const restarts = startsLine(t)
+  const procSince = uptimeS != null ? new Date(now - uptimeS * 1000).toISOString() : null
+  return `<div class="sx-row c2">${card('Requests today', routes, `by route group, ${t.day} UTC${restarts ? ` · ${restarts}, counts kept across them` : ''}`)}${card('Upstream today', ups, 'by host, to the first byte')}</div>`
+    + `<div class="sx-row c3">${card('Process', proc, `${new Date(now).toISOString().slice(11, 16)} UTC${procSince ? ` · this process since ${procSince.slice(0, 10) === t.day ? '' : procSince.slice(0, 10) + ' '}${procSince.slice(11, 16)} UTC${procSince.slice(0, 10) === t.day && restarts ? ' (restart)' : ''}` : ''}`)}${card('Background jobs today', jobs, 'the five-minute refresh')}${card('Caches today', caches)}</div>`
+    + `<div class="sx-row c1 fit">${card('By day', byDay, `all requests, newest first${since ? ` · collected since ${ddmm(since)}` : ''}`)}</div>`
 }
