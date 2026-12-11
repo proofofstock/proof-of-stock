@@ -560,7 +560,7 @@ export function createStocksWeb ({
   // local table, the address itself never written. Off with no table (STP_ASN_DB unset or no file), and in the tests
   // unless they hand in a lookup of their own; nothing is read when the counter itself is off.
   const network = analyticsOpts.network ?? (analyticsOpts.enabled !== false && (analyticsOpts.dir ?? process.env.STP_ANALYTICS_DIR) ? createAsn({ log, now }).lookup : () => null)
-  const analytics = createAnalytics({ now, log, onAgent: (ip, ua) => agentCount.add(ip, ua), ...analyticsOpts, network })
+  const analytics = createAnalytics({ now, log, onAgent: (ip, ua, checked) => agentCount.add(ip, ua, checked), ...analyticsOpts, network })
   // Kept even when the visit counter is off: it decides when an old tool name may go, and holds a name and a day only.
   const oldNames = oldToolNames || createOldNameCounter({ dir: analyticsOpts.dir ?? process.env.STP_ANALYTICS_DIR ?? null, now, log })
   // The server's own timings for /stats (apps/stocks-server-timings.mjs): beside the counter's day files, and only where

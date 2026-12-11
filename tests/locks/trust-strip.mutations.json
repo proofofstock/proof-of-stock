@@ -76,7 +76,7 @@
       "name": "a young agent store is called 30 days",
       "find": "days: Math.min(a.days_counted, win),",
       "replace": "days: win,",
-      "expect": "FAIL a young agent store says its days: \"AI bots, 12 d\", and since when in the title"
+      "expect": "FAIL a young agent store says its days: \"AI, bots, 12 d\", and since when in the title"
     },
     {
       "name": "a count that is not ready loses its reason",
@@ -104,8 +104,8 @@
     },
     {
       "name": "the title says only agents, not every program",
-      "find": ": AI agents, catalogs and scanners, counted once per address and user agent; our own monitors left out.${named}`",
-      "replace": ": AI agents.${named}`",
+      "find": ": AI agents, catalogs and scanners, counted once per address and user agent; our own monitors left out.${calledCheckText(t.checked, t.days)}${named}`",
+      "replace": ": AI agents.${calledCheckText(t.checked, t.days)}${named}`",
       "expect": "FAIL ...the agents' title (owner, 09.12)"
     }
   ]

@@ -42,6 +42,14 @@ after 30 days. Deleting `agents.salt` starts the count again from zero: the old 
 agent is counted, the page shows a dash with the reason. For its first 30 days the line says over how many days it
 counts and since when.
 
+**Ran a check** (owner, 11.12): beside it, `count_called_check` in `GET /api/status/agents`, shown only in the card's
+title: how many of those agents ran a check, an MCP `tools/call` of a check tool (`verify_stock_tokens`,
+`get_stock_passport`, `check_before_buy`, `simulate_buy`) or a check route (`/verify`, `/api/passport`,
+`/api/check_before_buy`, `/api/simulate`), where most MCP traffic only connects and lists the tools. Same buckets, same
+salt, same window and exclusions: one `checked-YYYY-MM-DD.txt` a day beside the agents file, a bucket only if the day's
+agents file holds it, and `checked.since` (the day the set began). Until that day is over the field is null with
+`counting since <date>`, and the title says so; afterwards `called_check_days` says how many days it covers.
+
 The step this brought to the counter's own numbers: from 08.12 the visit counter also leaves out the health check,
 the live invariants, the Telegram bot, the agent-test checker and the site's own self-calls by name, where before it
 left out only the canary and the exam. API use before and after that day is not counted the same way.

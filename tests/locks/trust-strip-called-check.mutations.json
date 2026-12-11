@@ -1,0 +1,40 @@
+{
+  "_finding": "Owner, 11.12: how many of the agents ran a check is said in the agents tile's title and hidden line only, never as a second number, never a number the status did not give, and \"counting since <date>\" before its first whole day.",
+  "target": "apps/stocks-trust-strip.mjs",
+  "runner": [
+    "node",
+    "apps/trust-strip.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the check count is left out of the title",
+      "find": "our own monitors left out.${calledCheckText(t.checked, t.days)}${named}",
+      "replace": "our own monitors left out.${named}",
+      "expect": "FAIL the title says how many of the programs ran a check, and what the rest did"
+    },
+    {
+      "name": "a young check count does not say since when",
+      "find": "if (c.n == null) return c.since ? ",
+      "replace": "if (c.n == null) return false ? ",
+      "expect": "FAIL before the checks have a whole day: \"counting since <date>\", and no number"
+    },
+    {
+      "name": "more checkers than programs is shown",
+      "find": " && a.count_called_check <= a.count)",
+      "replace": ")",
+      "expect": "FAIL ...more checkers than programs, a fraction, a string or no days is no number"
+    },
+    {
+      "name": "fewer days of checks read as the whole window",
+      "find": "return c.days >= days",
+      "replace": "return true",
+      "expect": "FAIL checks counted over fewer days than the count say their days and since when, and do not call the rest discovery"
+    },
+    {
+      "name": "a floor reads as an exact count",
+      "find": "${c.atLeast ? 'at least ' : ''}",
+      "replace": "",
+      "expect": "FAIL checks counted over fewer days than the count say their days and since when, and do not call the rest discovery"
+    }
+  ]
+}

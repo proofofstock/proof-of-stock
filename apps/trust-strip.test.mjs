@@ -186,5 +186,25 @@ console.log('served')
   fs.rmSync(root, { recursive: true, force: true })
 }
 
+// Owner, 11.12: how many of the agents ran a check, in the agents tile's title and its hidden line only.
+console.log('ran a check: in the title, never a second number on screen')
+{
+  const cell = (over) => (trustStripHtml(trustStripOf({ agents: ag(over), today: '2026-11-30' })).match(/<div class="ts-cell ts-agents[^]*?<\/span><\/div>/) || [''])[0]
+  const title = (h) => ((h.match(/ title="([^"]*)"/) || [])[1] || '').replace(/&#39;/g, "'")
+  const sr = (h) => ((h.match(/<span class="ts-sr">([^<]*)<\/span>/) || [])[1] || '').replace(/&#39;/g, "'")
+  const ready = cell({ count_called_check: 9, called_check_days: 30, called_check_since: '2026-11-01', called_check_at_least: false })
+  check('the title says how many of the programs ran a check, and what the rest did', title(ready) === 'Programs called our API or MCP in the last 30 days: AI agents, catalogs and scanners, counted once per address and user agent; our own monitors left out. 9 of them ran a check; the rest connected or listed tools (catalogs, scanners).', title(ready))
+  check('...a screen reader hears the same sentence', sr(ready).endsWith('9 of them ran a check; the rest connected or listed tools (catalogs, scanners).'), sr(ready))
+  check('...the number on screen stays the agents count, and the check count is nowhere outside the title and the hidden line', ready.includes('data-n="42">42</b>') && !/data-n="9"/.test(ready) && ready.replace(/ title="[^"]*"/, '').replace(/<span class="ts-sr">[^<]*<\/span>/, '').indexOf('9 of them') === -1 && /AI, bots, 30 d<\/span>/.test(ready))
+  const fewer = cell({ count_called_check: 1, called_check_days: 3, called_check_since: '2026-11-28', called_check_at_least: true })
+  check('checks counted over fewer days than the count say their days and since when, and do not call the rest discovery', title(fewer).endsWith('at least 1 of them ran a check in the 3 days checks have been counted (since 2026-11-28); the others connected or listed tools, or came before that.'), title(fewer))
+  const young = cell({ count_called_check: null, called_check_reason: 'counting since 2026-11-30', called_check_since: '2026-11-30' })
+  check('before the checks have a whole day: "counting since <date>", and no number', title(young).endsWith(' Which of them ran a check: counting since 2026-11-30.') && !/ran a check;/.test(title(young)), title(young))
+  const broken = cell({ count_called_check: null, called_check_reason: 'the checks could not be read' })
+  check('...a check count that cannot be read says why, with no number', title(broken).endsWith(' Which of them ran a check: not counted (the checks could not be read).'), title(broken))
+  check('...more checkers than programs, a fraction, a string or no days is no number', [{ count_called_check: 43, called_check_days: 30 }, { count_called_check: 2.5, called_check_days: 30 }, { count_called_check: '9', called_check_days: 30 }, { count_called_check: 9, called_check_days: 0 }].every((o) => /ran a check: not counted/.test(title(cell(o)))))
+  check('...an older server with no such field: the title says nothing of checks', !/ran a check/.test(title(cell({}))))
+}
+
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) { console.log(failures.join('\n')); process.exit(1) }

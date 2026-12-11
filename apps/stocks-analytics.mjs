@@ -121,6 +121,9 @@ export const DEFAULT_IGNORE = Object.freeze(['127.0.0.0/8', '::1/128'])
 export const IGNORE_UA = /proofofstock-(canary|exam|health|invariants|probe|tg-bot|agent-test-check|site|asn-db)\b/i
 // The clients we ship, named so the use they bring can be told apart: the npm guard and the Bankr skill.
 export const API_CLIENT = (ua) => /^proofofstock-guard\//i.test(ua) ? 'guard' : /^bankr-skill-proof-of-stock\//i.test(ua) ? 'bankr-skill' : null
+// The API routes whose answer is a check of a token (the "ran a check" count, apps/stocks-agent-count.mjs, owner 11.12):
+// /verify, /api/passport, /api/check_before_buy, /api/simulate. The rest (find, lists, history...) read data, not a check.
+export const CHECK_ROUTES = Object.freeze(new Set(['verify', 'passport', 'check', 'simulate']))
 const API_ROUTES = new Set(['verify', 'find', 'passport', 'overview', 'impostors', 'matrix', 'history', 'list', 'badge', 'archive', 'check', 'simulate'])
 
 // ---- which app called, and what it was told (the product numbers, owner 08.12) ---------------------------------------
@@ -568,8 +571,11 @@ export function createAnalytics ({ dir = process.env.STP_ANALYTICS_DIR || null, 
       if (m && m[1] < cutoff) fs.rmSync(path.join(dir, f), { force: true })
     }
   }
-  /** An agent for the 30-day count (apps/stocks-agent-count.mjs): asked only after the counter decided this is not us. */
-  const agent = (ip, headers) => { try { onAgent(ip, String(headers['user-agent'] || '')) } catch { /* the count never breaks a row */ } }
+  /**
+   * An agent for the 30-day count (apps/stocks-agent-count.mjs): asked only after the counter decided this is not us.
+   * `checked`: the request ran a check (a check tool over MCP, a CHECK_ROUTES route), not only connected or listed.
+   */
+  const agent = (ip, headers, checked = false) => { try { onAgent(ip, String(headers['user-agent'] || ''), checked === true) } catch { /* the count never breaks a row */ } }
   if (timers) arm() // after day() exists
   const base = (ip, headers) => {
     const ua = String(headers['user-agent'] || '').slice(0, 300)
@@ -606,7 +612,8 @@ export function createAnalytics ({ dir = process.env.STP_ANALYTICS_DIR || null, 
       hold(row.visitor, ip, net, client, method === 'tools/call')
       write(row)
       // A browser on the MCP endpoint is a page (our demo, the agent-test page), not an agent.
-      if (uaClass(String(headers['user-agent'] || '')) !== 'browser') agent(ip, headers)
+      // It ran a check only by calling a check tool: initialize, tools/list and the other tools are not one.
+      if (uaClass(String(headers['user-agent'] || '')) !== 'browser') agent(ip, headers, method === 'tools/call' && VERDICT_TOOLS.includes(tool))
     },
     /**
      * A data route answered a program (/verify, /api/find, ...). A browser is the site itself or a person on it, already
@@ -620,7 +627,7 @@ export function createAnalytics ({ dir = process.env.STP_ANALYTICS_DIR || null, 
       const v = cleanVerdicts(verdicts)
       const b = base(ip, headers)
       write({ kind: 'api', ...b, route, n: Math.max(1, Math.min(50, Number(n) || 1)), client: API_CLIENT(ua), app: sharedApp(appLabel({ ua }), b.visitor), ...(v ? { verdicts: v } : {}) })
-      agent(ip, headers)
+      agent(ip, headers, CHECK_ROUTES.has(route))
     },
     /**
      * A page on another site loaded one of our images (EMBEDS). Only the host of the page that asked, from its Referer,

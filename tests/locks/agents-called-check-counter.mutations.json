@@ -1,0 +1,28 @@
+{
+  "_finding": "Owner, 11.12: the counter says a request ran a check only for an MCP tools/call of a check tool or a check route of the API; connecting, listing tools, other tools and data routes are not a check.",
+  "target": "apps/stocks-analytics.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-agent-count.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "listing the tools is a check",
+      "find": "agent(ip, headers, method === 'tools/call' && VERDICT_TOOLS.includes(tool))",
+      "replace": "agent(ip, headers, true)",
+      "expect": "FAIL ...a caller that only connected and listed the tools is in the first set and not the second"
+    },
+    {
+      "name": "any tool is a check",
+      "find": "agent(ip, headers, method === 'tools/call' && VERDICT_TOOLS.includes(tool))",
+      "replace": "agent(ip, headers, method === 'tools/call')",
+      "expect": "FAIL the split: every caller in the agents file, only a check tool or a check route in the checked file"
+    },
+    {
+      "name": "any API route is a check",
+      "find": "agent(ip, headers, CHECK_ROUTES.has(route))",
+      "replace": "agent(ip, headers, true)",
+      "expect": "FAIL the split: every caller in the agents file, only a check tool or a check route in the checked file"
+    }
+  ]
+}

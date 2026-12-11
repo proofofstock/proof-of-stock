@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { trustStripOf, trustStripHtml } from './stocks-trust-strip.mjs'
-import { createAgentCount, addressKey, estimate, BUCKETS, AGENT_DEFINITION, WINDOW_DAYS, KEYS_PER_DAY, UAS_PER_IP, COUNT_CACHE_MS, NOT_READY_CACHE_MS, SALT_RETRY_MS } from './stocks-agent-count.mjs'
+import { createAgentCount, addressKey, estimate, BUCKETS, AGENT_DEFINITION, CALLED_CHECK_DEFINITION, WINDOW_DAYS, KEYS_PER_DAY, UAS_PER_IP, COUNT_CACHE_MS, NOT_READY_CACHE_MS, SALT_RETRY_MS } from './stocks-agent-count.mjs'
 import { createAnalytics, IGNORE_UA } from './stocks-analytics.mjs'
 import { createStocksWeb } from './stocks-web.mjs'
 
@@ -219,6 +219,76 @@ console.log('buckets, not keys')
   check('the estimate is the count of filled buckets when few are, and corrects for shared ones when many are', estimate(0) === 0 && estimate(3) === 3 && estimate(100) === 100 && estimate(50000) > 50000 && Math.abs(estimate(50000) - 51231) < 5 && estimate(BUCKETS) === BUCKETS)
 }
 
+// Owner, 11.12: of the agents, how many ran a check, not only connected or listed the tools.
+console.log('ran a check: a second set of the same buckets')
+{
+  let t = T0
+  const dir = path.join(tmp, 'checked')
+  const ac = createAgentCount({ dir: path.join(dir, 'agents'), now: () => t, log: () => {} })
+  const an = createAnalytics({ dir, now: () => t, log: () => {}, interfaces: () => ({}), onAgent: (ip, ua, checked) => ac.add(ip, ua, checked) })
+  const call = (name) => JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name, arguments: {} } })
+  const tools = ['verify_stock_tokens', 'get_stock_passport', 'check_before_buy', 'simulate_buy', 'list_recent_impostors']
+  an.mcp('203.0.113.101', { 'user-agent': 'scanner/1' }, JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: 'census' } } }), tools)
+  an.mcp('203.0.113.101', { 'user-agent': 'scanner/1' }, MCP, tools) // tools/list only: connected, no check
+  an.mcp('203.0.113.102', { 'user-agent': 'agent/1' }, MCP, tools); an.mcp('203.0.113.102', { 'user-agent': 'agent/1' }, call('check_before_buy'), tools)
+  an.mcp('203.0.113.103', { 'user-agent': 'agent/1' }, call('list_recent_impostors'), tools) // a tool, not a check
+  an.mcp('203.0.113.104', { 'user-agent': 'agent/1' }, call('verify_stock_tokens'), tools)
+  an.api('203.0.113.105', { 'user-agent': 'python-httpx/0.27' }, 'find') // a data route, not a check
+  an.api('203.0.113.106', { 'user-agent': 'python-httpx/0.27' }, 'simulate')
+  an.api('203.0.113.107', { 'user-agent': 'proofofstock-exam' }, 'verify') // ours: in neither set
+  an.api('203.0.113.108', { 'user-agent': 'Mozilla/5.0 (X11) Chrome/131' }, 'passport') // a browser: in neither set
+  const agentsDir = path.join(dir, 'agents')
+  const lines = (f) => { try { return fs.readFileSync(path.join(agentsDir, f), 'utf8').split('\n').filter(Boolean) } catch { return [] } }
+  const all = lines('agents-2026-11-10.txt'), checked = lines('checked-2026-11-10.txt')
+  check('the split: every caller in the agents file, only a check tool or a check route in the checked file', all.length === 6 && checked.length === 3 && checked.every((k) => all.includes(k)), `${all.length} ${checked.length}`)
+  check('...a caller that only connected and listed the tools is in the first set and not the second', (() => {
+    const solo = createAgentCount({ dir: path.join(tmp, 'checked-solo'), now: () => t, log: () => {} })
+    const a2 = createAnalytics({ dir: path.join(tmp, 'checked-solo-an'), now: () => t, log: () => {}, interfaces: () => ({}), onAgent: (ip, ua, c) => solo.add(ip, ua, c) })
+    a2.mcp('203.0.113.120', { 'user-agent': 'scanner/1' }, MCP, tools)
+    return fs.readdirSync(path.join(tmp, 'checked-solo')).some((f) => /^agents-/.test(f)) && !fs.readdirSync(path.join(tmp, 'checked-solo')).some((f) => /^checked-\d/.test(f))
+  })())
+  check('...what is kept is the same 5-hex bucket, nothing else', checked.every((l) => /^[0-9a-f]{5}$/.test(l)) && !/203\.0\.113|agent|httpx/.test(lines('checked-2026-11-10.txt').join('')))
+  let s = ac.status()
+  check('on its first day the check count is null with "counting since <date>", never a number', s.count === 6 && s.count_called_check === null && s.called_check_reason === 'counting since 2026-11-10' && s.called_check_since === '2026-11-10' && s.called_check_definition === CALLED_CHECK_DEFINITION, JSON.stringify(s))
+  t += DAY
+  an.mcp('203.0.113.104', { 'user-agent': 'agent/1' }, call('simulate_buy'), tools) // the same agent again: still one
+  an.mcp('203.0.113.109', { 'user-agent': 'agent/2' }, MCP, tools)
+  t += COUNT_CACHE_MS
+  s = ac.status()
+  check('...after its first day: how many of the agents ran a check, over the days since it began', s.count === 7 && s.count_called_check === 3 && s.called_check_days === 2 && s.called_check_since === '2026-11-10' && s.called_check_at_least === false, JSON.stringify(s))
+  // A bucket in the checked file that the day's agents do not hold is not counted: the part is never more than the whole.
+  fs.appendFileSync(path.join(agentsDir, 'checked-2026-11-11.txt'), 'fffff\n')
+  t += COUNT_CACHE_MS
+  check('...a checked bucket the same day\'s agents do not hold is not counted', ac.status().count_called_check === 3, JSON.stringify(ac.status()))
+  // A store from before the set: the set starts the day it is first opened, never back-dated to agents.since.
+  const old = path.join(tmp, 'checked-old')
+  createAgentCount({ dir: old, now: () => T0, log: () => {} }).add('203.0.113.1', 'a/1')
+  fs.rmSync(path.join(old, 'checked.since'))
+  const later = createAgentCount({ dir: old, now: () => T0 + 5 * DAY, log: () => {} })
+  later.add('203.0.113.1', 'a/1', true)
+  const so = later.status()
+  check('a store from before the set counts checks from the day it began, and says so', so.count === 1 && so.since === '2026-11-10' && so.count_called_check === null && so.called_check_reason === 'counting since 2026-11-15' && fs.readFileSync(path.join(old, 'checked.since'), 'utf8').trim() === '2026-11-15', JSON.stringify(so))
+  // Not ready as a whole: the check count is null too, with the same reason.
+  const off = createAgentCount({ dir: null }).status()
+  check('...a count with nothing to show gives no check count either', off.count_called_check === null && off.called_check_reason === off.reason)
+  // The same window and the same deletions as the agents' files.
+  const win = path.join(tmp, 'checked-window')
+  let w = T0
+  createAgentCount({ dir: win, now: () => w, log: () => {} }).add('203.0.113.1', 'a/1', true)
+  w += WINDOW_DAYS * DAY
+  createAgentCount({ dir: win, now: () => w, log: () => {} }).add('203.0.113.2', 'a/1', true)
+  check('a checked day file is deleted with its agents file after the window', !fs.existsSync(path.join(win, 'checked-2026-11-10.txt')) && !fs.existsSync(path.join(win, 'agents-2026-11-10.txt')))
+  fs.rmSync(path.join(win, 'agents.salt'))
+  createAgentCount({ dir: win, now: () => w, log: () => {} }).add('203.0.113.3', 'a/1')
+  check('...and a new key deletes the checked files made with the old one', !fs.readdirSync(win).some((f) => /^checked-\d/.test(f)))
+  // The same cap and the same rotation fold: a check under a folded key is the folded key.
+  const rot = createAgentCount({ dir: path.join(tmp, 'checked-rot'), now: () => T0, log: () => {} })
+  for (let i = 0; i < 20; i++) rot.add('203.0.113.40', `rot/${i}`, true)
+  const legal = fs.readFileSync(new URL('../docs/legal.md', import.meta.url), 'utf8').replace(/\s+/g, ' ')
+  check('docs/legal.md says a second file a day holds the same buckets for the programs that ran a check', /a second file a day holds the same buckets for the programs that ran a check/.test(legal))
+  check('...one address rotating its user agent is at most UAS_PER_IP + 1 checkers, as it is agents', fs.readFileSync(path.join(tmp, 'checked-rot', 'checked-2026-11-10.txt'), 'utf8').split('\n').filter(Boolean).length === UAS_PER_IP + 1)
+}
+
 console.log('in the site')
 {
   const dir = path.join(tmp, 'site')
@@ -241,6 +311,7 @@ console.log('in the site')
   const landing = await (await fetch(`http://127.0.0.1:${p2}/stocks/`, { headers: { 'x-real-ip': '198.51.100.1', 'user-agent': 'Mozilla/5.0 Chrome/131' } })).text()
   await app2.stop()
   check('an MCP agent is counted, our health check is not, and /api/status/agents says so with its time', after.count === 1 && after.as_of === new Date(T0).toISOString() && r.headers.get('cache-control') === 'no-store', JSON.stringify(after))
+  check('...and beside it the check count: a tools/list-only caller ran none, and on its first day it is counting, not a number', after.count_called_check === null && after.called_check_reason === 'counting since 2026-11-10' && typeof after.called_check_definition === 'string', JSON.stringify(after))
   check('...the front page\'s card shows the same number, the days counted and the definition', /<div class="ts-cell ts-agents" title="Programs called our API or MCP in the 1 day counted so far \(since 2026-11-10\): [^"]*catalogs and scanners[^"]*"><b class="ts-n" data-n="1">1<\/b><span class="ts-label" aria-hidden="true"><span class="ts-dot"><\/span>AI, bots, 1 d<\/span>/.test(landing), (landing.match(/<div class="ts-cell ts-agents[^]*?<\/span><\/div>/) || [''])[0])
   check('...and /api/status stays per chain, nothing beside them', status.status === 200 && Object.keys(chains).every((k) => ['base', 'robinhood'].includes(k)), Object.keys(chains).join())
 }

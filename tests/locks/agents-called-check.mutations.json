@@ -1,0 +1,52 @@
+{
+  "_finding": "Owner, 11.12: beside the agents count, how many of them ran a check. A second set of the same buckets, written only for a check, never more than the agents of its day, over the same window and key, and null with \"counting since <date>\" until its first day is over.",
+  "target": "apps/stocks-agent-count.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-agent-count.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "every request goes in the checked set",
+      "find": "if (checked !== true || checkedBroken || checkedKeys.has(k)) return",
+      "replace": "if (checkedBroken || checkedKeys.has(k)) return",
+      "expect": "FAIL the split: every caller in the agents file, only a check tool or a check route in the checked file"
+    },
+    {
+      "name": "the first, partial day shows a number",
+      "find": "if (!checkedBorn || since >= d) return notYet",
+      "replace": "if (!checkedBorn) return notYet",
+      "expect": "FAIL on its first day the check count is null with \"counting since <date>\", never a number"
+    },
+    {
+      "name": "a checked bucket outside the day's agents is counted",
+      "find": "if (KEY.test(l) && agentsOfDay.has(l)) { all.add(l); k++ }",
+      "replace": "if (KEY.test(l)) { all.add(l); k++ }",
+      "expect": "FAIL ...a checked bucket the same day's agents do not hold is not counted"
+    },
+    {
+      "name": "the set is back-dated to the store's first day",
+      "find": "cs = fs.readdirSync(dir).map((n) => CHECKED_FILE.exec(n)?.[1]).filter(Boolean).sort()[0] || day()",
+      "replace": "cs = born",
+      "expect": "FAIL a store from before the set counts checks from the day it began, and says so"
+    },
+    {
+      "name": "checked files are never pruned",
+      "find": "const m = FILE.exec(n) || CHECKED_FILE.exec(n); if (m && m[1] < cutoff)",
+      "replace": "const m = FILE.exec(n); if (m && m[1] < cutoff)",
+      "expect": "FAIL a checked day file is deleted with its agents file after the window"
+    },
+    {
+      "name": "a new key keeps the old checked files",
+      "find": "if (FILE.test(n) || CHECKED_FILE.test(n)) fs.rmSync",
+      "replace": "if (FILE.test(n)) fs.rmSync",
+      "expect": "FAIL ...and a new key deletes the checked files made with the old one"
+    },
+    {
+      "name": "a count with nothing to show says zero checks",
+      "find": "if (body.count == null) body = { ...body, count_called_check: null,",
+      "replace": "if (body.count == null) body = { ...body, count_called_check: 0,",
+      "expect": "FAIL ...a count with nothing to show gives no check count either"
+    }
+  ]
+}

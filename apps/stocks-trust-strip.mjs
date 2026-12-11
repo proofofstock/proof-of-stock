@@ -13,7 +13,10 @@
 //      only the apps that name themselves). This cell is the one place the page shows it: the line that showed it under
 //      "Ask it from your agent" was folded in here, so the page cannot show two numbers for one thing. The label says
 //      the days counted while the store is younger than the window; the title carries the definition and, as small
-//      print, how many apps named themselves over the summaries' window (usageOf: apps).
+//      print, how many apps named themselves over the summaries' window (usageOf: apps). Owner, 11.12: the title (and the
+//      hidden line a screen reader reads) also says how many of them ran a check (count_called_check), never on screen:
+//      "M of them ran a check, the rest connected or listed tools". Before that count has a whole day it says
+//      "counting since <date>"; with no such field it says nothing of checks. Never a number the status did not give.
 //   3. Tokens covered: every issuer list we hold, summed (coordinator, 09.12, after the live card summed Base's own list
 //      alone): each chain's own issuer list (registry_records, as /api/status gives them) and every co-issuer list on
 //      it (co_lists: Dinari on Base, Ondo on Robinhood Chain), whether or not the page shows the chain. A stock on two
@@ -75,6 +78,7 @@ export function trustStripOf ({ days = [], usage = null, agents = null, lists = 
         definition: typeof a.definition === 'string' && a.definition ? a.definition : AGENT_DEFINITION,
         named: usageOk && count(usage.apps) ? usage.apps : null,
         known: usageOk && Array.isArray(usage.apps_known) ? usage.apps_known : [],
+        checked: calledCheckOf(a),
       }
     : { key: 'agents', n: null, reason: a.count == null && typeof a.reason === 'string' && a.reason ? a.reason : 'not counted right now' }
   const tokens = tokensTileOf(lists)
@@ -84,6 +88,32 @@ export function trustStripOf ({ days = [], usage = null, agents = null, lists = 
     ? { key: 'lookalikes', n: ims.reduce((s, i) => s + i.items, 0), chains: ims.map((i) => i.chain) }
     : { key: 'lookalikes', n: null, reason: 'not published right now' }
   return [checks, agentsTile, tokens, lookalikes]
+}
+
+/**
+ * How many of the agents ran a check, from the status's count_called_check: { n, days, since, atLeast } with a whole
+ * number no larger than the count, { n: null, since } while it is counting its first day, { n: null, reason } when the
+ * status says why not, or null when the status has no such field (an older server): then the title says nothing of it.
+ */
+export function calledCheckOf (a) {
+  if (!a || !('count_called_check' in a)) return null
+  const since = /^\d{4}-\d{2}-\d{2}$/.test(String(a.called_check_since)) ? a.called_check_since : null
+  if (count(a.count_called_check) && count(a.called_check_days) && a.called_check_days >= 1 && count(a.count) && a.count_called_check <= a.count) {
+    return { n: a.count_called_check, days: a.called_check_days, since, atLeast: a.called_check_at_least === true }
+  }
+  if (a.count_called_check == null && since && /^counting since /.test(String(a.called_check_reason))) return { n: null, since }
+  return { n: null, reason: typeof a.called_check_reason === 'string' && a.called_check_reason ? a.called_check_reason : 'not counted right now' }
+}
+
+/** The title's sentence on checks (owner, 11.12): only in the title and the hidden line, never a second number on screen. */
+export function calledCheckText (c, days) {
+  if (!c) return ''
+  if (c.n == null) return c.since ? ` Which of them ran a check: counting since ${c.since}.` : ` Which of them ran a check: not counted (${c.reason}).`
+  const m = `${c.atLeast ? 'at least ' : ''}${fmt(c.n)}`
+  // Checks counted over fewer days than the count: say so, and do not call everyone else discovery.
+  return c.days >= days
+    ? ` ${m} of them ran a check; the rest connected or listed tools (catalogs, scanners).`
+    : ` ${m} of them ran a check in the ${c.days} day${c.days === 1 ? '' : 's'} checks have been counted${c.since ? ` (since ${c.since})` : ''}; the others connected or listed tools, or came before that.`
 }
 
 /**
@@ -134,7 +164,7 @@ function cellHtml (t) {
   const said = {
     checks: `MCP tool calls and API checks answered ${spanText(t.span)}, from our own request logs: not on chain.`,
     // "AI, bots" (owner, 09.12): the count is every program that called us, not only agents, and the title says so.
-    agents: `${t.atLeast ? 'At least this many programs' : 'Programs'} called our API or MCP ${window}: AI agents, catalogs and scanners, counted once per address and user agent; our own monitors left out.${named}`,
+    agents: `${t.atLeast ? 'At least this many programs' : 'Programs'} called our API or MCP ${window}: AI agents, catalogs and scanners, counted once per address and user agent; our own monitors left out.${calledCheckText(t.checked, t.days)}${named}`,
     tokens: `Tokens on the issuers' own lists: ${listsPhrase(t.lists || [])}, each read within its freshness limit. A stock on two lists is two tokens.`,
     lookalikes: `Look-alikes on our published lists for ${andList((t.chains || []).map(chainName))}, as published now, not all-time.`,
   }[t.key]

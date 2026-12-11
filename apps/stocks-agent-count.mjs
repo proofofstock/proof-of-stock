@@ -28,6 +28,15 @@
 //   salt inside the window would count one caller twice. docs/legal.md says this plainly; do not soften it.
 //   agents.since holds the day the store was made, so a young window says how young it is.
 //
+// RAN A CHECK (owner, 11.12, count_called_check): about all MCP traffic is discovery (initialize, tools/list), so the
+// count above, which counts every caller, overstates use. A second set of the same buckets, one file a day
+// (checked-YYYY-MM-DD.txt, same HMAC, same bucket, same window, same exclusions, same cap), holds the agents whose request
+// on that day was a check: an MCP tools/call of a check tool (VERDICT_TOOLS) or a check route of the API (CHECK_ROUTES:
+// /verify, /api/passport, /api/check_before_buy, /api/simulate), as the counter says (apps/stocks-analytics.mjs). A
+// bucket goes in it only once it is in the day's agents file, so it is never more than the count above. checked.since is
+// the day this set began, later than agents.since on a store from before it: until that day is over the number is null
+// with "counting since <date>", and after it the days it covers are said beside it. No other field is kept.
+//
 // Not ready (counter off, the store cannot be opened, no day counted yet): the count is null with a reason, and the
 // card on the front page shows a dash and "not counted". Never a number we did not count.
 
@@ -51,8 +60,10 @@ export const COUNT_CACHE_MS = 10 * 60e3
 export const NOT_READY_CACHE_MS = 60e3
 export const SALT_RETRY_MS = 10 * 60e3
 export const AGENT_DEFINITION = 'An agent is a program that called our MCP server or our API (not a browser), counted once per address and user agent; catalogs and checkers included, our own monitors and tests left out.'
+export const CALLED_CHECK_DEFINITION = 'Of those, the programs that ran a check: called a check tool over MCP (verify_stock_tokens, get_stock_passport, check_before_buy, simulate_buy) or a check route of the API (/verify, /api/passport, /api/check_before_buy, /api/simulate). Connecting, listing the tools and the other routes are not a check.'
 const KEY = /^[0-9a-f]{5}$/
 const FILE = /^agents-(\d{4}-\d{2}-\d{2})\.txt$/
+const CHECKED_FILE = /^checked-(\d{4}-\d{2}-\d{2})\.txt$/
 
 /**
  * The address an agent is keyed by: an IPv4 address as it is, an IPv6 address by its /48. A zone id (%eth0) is dropped
@@ -82,11 +93,12 @@ export function addressKey (ip) {
 }
 
 export function createAgentCount ({ dir = null, now = () => Date.now(), log = (m) => console.log(m) } = {}) {
-  let salt = null, saltError = null, saltTried = 0, born = null
+  let salt = null, saltError = null, saltTried = 0, born = null, checkedBorn = null
   const said = new Set()
   const sayOnce = (m) => { if (!said.has(m)) { said.add(m); log(m) } }
   const day = () => new Date(now()).toISOString().slice(0, 10)
   const fileOf = (d) => path.join(dir, `agents-${d}.txt`)
+  const checkedFileOf = (d) => path.join(dir, `checked-${d}.txt`)
 
   /**
    * The host's salt: made once, read at first use. A new salt makes the old keys unlinkable, so they are deleted, and
@@ -112,8 +124,9 @@ export function createAgentCount ({ dir = null, now = () => Date.now(), log = (m
       const text = fs.readFileSync(f, 'utf8').trim()
       if (!/^[0-9a-f]{64}$/.test(text)) throw new Error('the salt file is not 64 hex digits')
       if (made) {
-        for (const n of fs.readdirSync(dir)) if (FILE.test(n)) fs.rmSync(path.join(dir, n), { force: true })
+        for (const n of fs.readdirSync(dir)) if (FILE.test(n) || CHECKED_FILE.test(n)) fs.rmSync(path.join(dir, n), { force: true })
         fs.writeFileSync(sinceFile, day() + '\n', { mode: 0o600 })
+        fs.writeFileSync(path.join(dir, 'checked.since'), day() + '\n', { mode: 0o600 })
       }
       let since = null
       try { since = fs.readFileSync(sinceFile, 'utf8').trim() } catch { /* a store from before agents.since */ }
@@ -123,6 +136,15 @@ export function createAgentCount ({ dir = null, now = () => Date.now(), log = (m
         fs.writeFileSync(sinceFile, since + '\n', { mode: 0o600 })
       }
       born = since
+      // The "ran a check" set's first day: a store from before it starts it today, never back-dated to agents.since.
+      const checkedSinceFile = path.join(dir, 'checked.since')
+      let cs = null
+      try { cs = fs.readFileSync(checkedSinceFile, 'utf8').trim() } catch { /* a store from before the set */ }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(cs || '')) {
+        cs = fs.readdirSync(dir).map((n) => CHECKED_FILE.exec(n)?.[1]).filter(Boolean).sort()[0] || day()
+        fs.writeFileSync(checkedSinceFile, cs + '\n', { mode: 0o600 })
+      }
+      checkedBorn = cs
       salt = Buffer.from(text, 'hex')
       saltError = null
     } catch (e) {
@@ -133,25 +155,66 @@ export function createAgentCount ({ dir = null, now = () => Date.now(), log = (m
   }
 
   let today = null, keys = new Set(), full = false, broken = false
+  // The day's "ran a check" buckets: each one is also in keys.
+  let checkedKeys = new Set(), checkedFull = false, checkedBroken = false
   // Per address of the day: how many user agents it brought, by a keyed hash of the address, in memory only.
   let perIp = new Map()
   /** Today's keys from today's file, so a restart neither counts an agent twice nor forgets one. */
   function roll (d) {
     if (d === today) return
     today = d; keys = new Set(); perIp = new Map(); full = false; broken = false; cache = null
+    checkedKeys = new Set(); checkedFull = false; checkedBroken = false
     try { for (const l of fs.readFileSync(fileOf(d), 'utf8').split('\n')) if (KEY.test(l)) keys.add(l) } catch { /* a new day */ }
+    try { for (const l of fs.readFileSync(checkedFileOf(d), 'utf8').split('\n')) if (KEY.test(l) && keys.has(l)) checkedKeys.add(l) } catch { /* a new day */ }
     full = keys.size >= KEYS_PER_DAY
+    checkedFull = checkedKeys.size >= KEYS_PER_DAY
     prune(d)
   }
   function prune (d) {
     const cutoff = new Date(Date.parse(d + 'T00:00:00Z') - (WINDOW_DAYS - 1) * 86400e3).toISOString().slice(0, 10)
-    try { for (const n of fs.readdirSync(dir)) { const m = FILE.exec(n); if (m && m[1] < cutoff) fs.rmSync(path.join(dir, n), { force: true }) } } catch { /* nothing to prune */ }
+    try { for (const n of fs.readdirSync(dir)) { const m = FILE.exec(n) || CHECKED_FILE.exec(n); if (m && m[1] < cutoff) fs.rmSync(path.join(dir, n), { force: true }) } } catch { /* nothing to prune */ }
+  }
+
+  /**
+   * The "ran a check" part of a counted status: { count_called_check, called_check_since, called_check_days,
+   * called_check_at_least, called_check_definition }, or count_called_check null with called_check_reason while the
+   * set's first day is not over ("counting since <date>") or its files cannot be read. Over the same window as the
+   * count, from the later of its start and checked.since; a bucket is counted only if the same day's agents hold it.
+   */
+  function calledCheck (main) {
+    const definition = CALLED_CHECK_DEFINITION
+    const d = day()
+    const since = checkedBorn && checkedBorn > main.since ? (checkedBorn > d ? d : checkedBorn) : main.since
+    const notYet = { count_called_check: null, called_check_reason: `counting since ${since}`, called_check_since: since, called_check_definition: definition }
+    if (!checkedBorn || since >= d) return notYet
+    try {
+      const all = new Set()
+      let atLeast = checkedFull
+      for (const n of fs.readdirSync(dir).sort()) {
+        const m = CHECKED_FILE.exec(n)
+        if (!m || m[1] < since || m[1] > d) continue
+        let agentsOfDay = new Set()
+        try { for (const l of fs.readFileSync(fileOf(m[1]), 'utf8').split('\n')) if (KEY.test(l)) agentsOfDay.add(l) } catch { agentsOfDay = new Set() }
+        let k = 0
+        for (const l of fs.readFileSync(path.join(dir, n), 'utf8').split('\n')) if (KEY.test(l) && agentsOfDay.has(l)) { all.add(l); k++ }
+        if (k >= KEYS_PER_DAY) atLeast = true
+      }
+      const days = Math.round((Date.parse(d + 'T00:00:00Z') - Date.parse(since + 'T00:00:00Z')) / 86400e3) + 1
+      // Never more than the count it is a part of: the same buckets, read the same way, can only be fewer.
+      return { count_called_check: Math.min(estimate(all.size), main.count), called_check_since: since, called_check_days: days, called_check_at_least: atLeast || checkedBroken, called_check_definition: definition }
+    } catch (e) {
+      sayOnce(`[agents] cannot read the checks: ${String(e && (e.code || e.message)).slice(0, 80)}`)
+      return { count_called_check: null, called_check_reason: 'the checks could not be read', called_check_since: since, called_check_definition: definition }
+    }
   }
 
   let cache = null
   return {
-    /** One request from a caller the counter already decided to count (an MCP request, a program on the API). */
-    add (ip, ua) {
+    /**
+     * One request from a caller the counter already decided to count (an MCP request, a program on the API).
+     * `checked`: the request ran a check (see the header); only then is the agent's bucket put in the day's second set.
+     */
+    add (ip, ua, checked = false) {
       if (!dir) return
       openSalt()
       if (!salt) return
@@ -168,12 +231,21 @@ export function createAgentCount ({ dir = null, now = () => Date.now(), log = (m
         if (seen >= UAS_PER_IP) k = mac(a, '\u0000any user agent')
         else if (perIp.size < KEYS_PER_DAY) perIp.set(ipk, seen + 1)
       }
-      if (keys.has(k)) return
-      if (keys.size >= KEYS_PER_DAY) { full = true; return }
-      try { fs.appendFileSync(fileOf(today), k + '\n', { mode: 0o600 }); keys.add(k) } catch (e) {
-        // Not written: no more tries today, so a full disk is not asked again on every request.
-        broken = true
-        sayOnce(`[agents] cannot write the day's keys: ${String(e && (e.code || e.message)).slice(0, 80)}`)
+      if (!keys.has(k)) {
+        if (keys.size >= KEYS_PER_DAY) { full = true; return }
+        try { fs.appendFileSync(fileOf(today), k + '\n', { mode: 0o600 }); keys.add(k) } catch (e) {
+          // Not written: no more tries today, so a full disk is not asked again on every request.
+          broken = true
+          sayOnce(`[agents] cannot write the day's keys: ${String(e && (e.code || e.message)).slice(0, 80)}`)
+          return
+        }
+      }
+      // The same bucket, in the day's "ran a check" set: only a check, and only a bucket already in the day's agents.
+      if (checked !== true || checkedBroken || checkedKeys.has(k)) return
+      if (checkedKeys.size >= KEYS_PER_DAY) { checkedFull = true; return }
+      try { fs.appendFileSync(checkedFileOf(today), k + '\n', { mode: 0o600 }); checkedKeys.add(k) } catch (e) {
+        checkedBroken = true
+        sayOnce(`[agents] cannot write the day's checks: ${String(e && (e.code || e.message)).slice(0, 80)}`)
       }
     },
 
@@ -217,6 +289,8 @@ export function createAgentCount ({ dir = null, now = () => Date.now(), log = (m
           }
         }
       }
+      if (body.count == null) body = { ...body, count_called_check: null, called_check_reason: body.reason, called_check_definition: CALLED_CHECK_DEFINITION }
+      else body = { ...body, ...calledCheck(body) }
       cache = { at: now(), body }
       return body
     },

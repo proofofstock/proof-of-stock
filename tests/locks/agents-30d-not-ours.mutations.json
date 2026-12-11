@@ -38,8 +38,8 @@
     },
     {
       "name": "a browser on the MCP endpoint is counted",
-      "find": "      if (uaClass(String(headers['user-agent'] || '')) !== 'browser') agent(ip, headers)",
-      "replace": "      agent(ip, headers)",
+      "find": "      if (uaClass(String(headers['user-agent'] || '')) !== 'browser') agent(ip, headers, ",
+      "replace": "      agent(ip, headers, ",
       "expect": "FAIL a browser calling the MCP endpoint is not an agent"
     },
     {

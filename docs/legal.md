@@ -181,6 +181,11 @@ address and user agent falls in a filled bucket on a day, which, with as few cal
 mean it called; the key is kept for as long as the count runs, so that one caller on two days is counted once, and such
 a check would work on every day the files still hold. We do not run such checks.
 
+Since 11 December 2026 a second file a day holds the same buckets for the programs that ran a check that day (asked
+for a token's verdict, passport, pre-buy check or simulated buy, not only connected or listed the tools), so the page
+can say how many of the counted programs ran one. It is the same bucket from the same key, nothing else about the
+request, deleted after 30 days like the first, and what is said above about the key holds for it too.
+
 ## What the web server logs
 
 The counter above is not the only thing that sees a request, and this is the part that is not a pseudonym. Like any

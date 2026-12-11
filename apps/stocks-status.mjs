@@ -3,7 +3,7 @@
 // part is meant to keep. Pure: handed the numbers and the time, it returns HTML.
 
 import { siteBar, siteFoot } from './stocks-nav.mjs'
-import { trustStripOf } from './stocks-trust-strip.mjs'
+import { trustStripOf, calledCheckText } from './stocks-trust-strip.mjs'
 import { ISSUERS, CO_LIST_EVERY_MS, CO_LIST_FRESH_S, coListEveryMs, coListFreshS, coListCheck } from '../evm/core/stocks/issuers.mjs'
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -190,7 +190,7 @@ function agentsLead (agents, now) {
   if (agents === undefined) return ''
   const t = trustStripOf({ agents, today: new Date(now).toISOString().slice(0, 10) })[1]
   if (t.n == null) return `<div class="st-lead"><b>\u2014</b><span>AI, bots: not counted (${esc(t.reason)})</span></div>`
-  const title = `Programs that called our API or MCP in the last ${t.days} days: AI agents, catalogs and scanners, counted once per address and user agent; our own monitors left out.`
+  const title = `Programs that called our API or MCP in the last ${t.days} days: AI agents, catalogs and scanners, counted once per address and user agent; our own monitors left out.${calledCheckText(t.checked, t.days)}`
   return `<div class="st-lead" title="${esc(title)}"><b>${esc(Number(t.n).toLocaleString('en-US'))}${t.atLeast ? '+' : ''}</b><span>AI, bots, ${esc(t.days)} d: programs that called our API or MCP, the same count as the front page and <a href="api/status/agents">/api/status/agents</a></span></div>`
 }
 
