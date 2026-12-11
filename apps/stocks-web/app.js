@@ -54,7 +54,7 @@
   }
   const SESSION = { regular: 'US market open', pre: 'pre-market', post: 'after hours', closed: 'US market closed', unknown: 'market calendar unknown' }
   // Spec C: a gap measured against a reference frozen since the close carries its session's badge, the words of
-  // apps/stocks-market-banner.mjs; the answer's own `market` block decides, never this browser's clock.
+  // apps/stocks-gap-badge.mjs; the row's own `market` block decides, never this browser's clock.
   const GAP_BADGE = { post: 'after-hours', pre: 'pre-market', closed: 'closed' }
   const gapBadge = (m) => (m && m.reference_frozen_since && GAP_BADGE[m.session] ? h('span', { class: 'mk-badge', 'data-session': m.session, title: m.note || '' }, GAP_BADGE[m.session]) : null)
   const REF_KIND = { nav_total_return: 'Coinbase NAV', token_bid_ask_mid: 'Robinhood bid/ask' }
@@ -838,7 +838,6 @@
       const o = await api('api/overview')
       const m = o.market_now
       out.append(line((SESSION[m.session] || m.session) + (m.reason === 'weekend' ? ' (weekend)' : m.holiday ? ' (' + m.holiday + ')' : '') + '. Furthest from the issuer price:', 'muted'))
-      if (o.market && o.market.note) out.append(line(o.market.note, 'warn'))
       out.append(sections(['token', 'difference', 'reference age', 'pool'], Object.entries(o.chains).filter(([c]) => chain === 'all' || c === chain).map(([c, b]) => ({
         caption: [mark(c), h('span', { class: 'faint' }, boardOutOf(b) + `${b.priced} priced · ${b.unpriced} without a deep pool or a price` + (b.stale ? ` · ${b.stale} not read in the last 30 min (newest ${String(b.newest_reading_at || '').slice(0, 16).replace('T', ' ')}Z)` : ''))],
         rows: b.rows.slice(0, 8).map((r) => h('tr', { class: 'click', onclick: () => passport(c, r.address, r.symbol) },

@@ -18,7 +18,7 @@
 import { siteBar, siteFoot } from './stocks-nav.mjs'
 import { walletLinks, COINBASE_NOTE, ROBINHOOD_NO_LINK } from './stocks-wallet-links.mjs'
 import { marketBlock } from '../evm/core/stocks/market-block.mjs'
-import { gapBadgeHtml } from './stocks-market-banner.mjs'
+import { gapBadgeHtml } from './stocks-gap-badge.mjs'
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 const CHAIN = Object.freeze({ base: 'Base', robinhood: 'Robinhood Chain' })

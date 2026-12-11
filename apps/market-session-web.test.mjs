@@ -12,7 +12,7 @@ import path from 'node:path'
 import { createStocksWeb } from './stocks-web.mjs'
 import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL } from '../evm/core/stocks/registries.mjs'
 import { receiptHash } from '../evm/core/stocks/receipt.mjs'
-import { marketBannerHtml, gapBadgeHtml, withMarketBanner, BADGE_WORDS } from './stocks-market-banner.mjs'
+import { gapBadgeHtml, BADGE_WORDS } from './stocks-gap-badge.mjs'
 import { marketBlock } from '../evm/core/stocks/market-block.mjs'
 import { passportLead, gapsLead } from './stocks-mcp-http.mjs'
 import { tokenPage } from './stocks-token-page.mjs'
@@ -23,16 +23,13 @@ const check = (label, cond, detail) => { if (cond) { passed++; console.log('  ok
 const KEYS = 'note,reference_frozen_since,session'
 const keysOf = (m) => (m ? Object.keys(m).sort().join() : '')
 
-console.log('the banner and the badge')
+console.log('the badge')
 {
   const sat = marketBlock(Date.parse('2026-12-12T15:00:00Z'), { referenceUpdatedAt: '2026-12-11T21:05:00Z' }), tue = marketBlock(Date.parse('2026-12-08T15:00:00Z'))
-  check('the banner outside the regular session: the session\'s word and the line', marketBannerHtml(sat).startsWith('<p class="mk-banner" role="status" data-session="closed"><b>closed</b> US market closed:') && marketBannerHtml(sat).includes('not a depeg'))
-  check('no banner in the regular session, or with no block', marketBannerHtml(tue) === '' && marketBannerHtml(null) === '')
   check('the badge beside a gap against a frozen reference', gapBadgeHtml(sat).includes('class="mk-badge"') && gapBadgeHtml(sat).includes('>closed</span>') && gapBadgeHtml(marketBlock(Date.parse('2026-12-08T22:00:00Z'), { referenceUpdatedAt: '2026-12-08T20:30:00Z' })).includes('>after-hours</span>'))
   check('no badge with no reference time of its own: frozen is per token, never per clock', gapBadgeHtml(marketBlock(Date.parse('2026-12-12T15:00:00Z'))) === '' && marketBlock(Date.parse('2026-12-12T15:00:00Z')).reference_frozen_since === null)
   check('no badge in the session, nor against a reference the issuer is still quoting', gapBadgeHtml(tue) === '' && gapBadgeHtml(marketBlock(Date.parse('2026-12-09T06:00:00Z'), { referenceUpdatedAt: '2026-12-09T05:59:30Z' })) === '')
   check('the badge words are after-hours, pre-market and closed', BADGE_WORDS.post === 'after-hours' && BADGE_WORDS.pre === 'pre-market' && BADGE_WORDS.closed === 'closed')
-  check('withMarketBanner fills the landing\'s slot and leaves a page without one alone', withMarketBanner('<a><!--market-banner--><b>', sat).includes('mk-banner') && withMarketBanner('<a><b>', sat) === '<a><b>' && withMarketBanner('<a><!--market-banner--><b>', tue) === '<a><!--market-banner--><b>')
 }
 
 console.log('the token page and /now')
@@ -40,10 +37,11 @@ console.log('the token page and /now')
   const v = { chain: 'base', symbol: 'NVDAc', issuer: 'coinbase', address: '0x' + 'ab'.repeat(20), status: 'listed', priced: true, reference_price_usd: 180, reference_age_s: 64800, dex_price_usd: 183.6, premium: 0.02, premium_refused: null, reading_age_s: 300, observed_at: '2026-12-12T14:55:00Z', name: 'NVIDIA' }
   const page = (now) => tokenPage({ ticker: 'NVDA', versions: [v], lookalikes: { items: [], unavailable: [] }, faq: [], dataAt: now, now, assets: { css: 'a', docsCss: 'b' } })
   const sat = page(Date.parse('2026-12-12T15:00:00Z'))
-  check('a Saturday: the token page shows the banner, first in main', /<main class="nw-main tk-main">\s*<p class="mk-banner"[^>]*data-session="closed"/.test(sat))
+  // No global session banner on any page (owner, 12.12): the session is said per token, beside its gap.
+  check('a Saturday: the token page has no session banner; its first thing in main is the breadcrumb', !sat.includes('mk-banner') && /<main class="nw-main tk-main">\s*<nav class="tk-crumbs"/.test(sat))
   check('...and the gap carries the closed badge', /<b class="nw-gap">\+2\.00%<\/b> <span class="mk-badge" data-session="closed"[^>]*>closed<\/span>/.test(sat))
   const tue = page(Date.parse('2026-12-08T15:00:00Z'))
-  check('a Tuesday in the session: no banner, no badge', !tue.includes('mk-banner') && !tue.includes('mk-badge'))
+  check('a Tuesday in the session: no badge', !tue.includes('mk-badge'))
   const row = { symbol: 'NVDAc', address: v.address, premium: 0.02, reference_age_s: 64800, observed_at: '2026-12-12T14:55:00Z', liquidity_usd: 1e6, dex_price_usd: 183.6, reference_price_usd: 180 }
   const now = nowPage({ chains: { base: { issuer: 'coinbase', rows: [row], listed: 1 } }, market: { session: 'closed' }, now: Date.parse('2026-12-12T15:00:00Z'), assets: { css: 'a', docsCss: 'b' } })
   check('/now: the gap carries the closed badge on a Saturday', /data-label="Chain vs issuer">\+2\.00% <span class="mk-badge" data-session="closed"/.test(now))
@@ -100,7 +98,7 @@ try {
   const v0 = await get(`/verify?chain=base&address=${LISTED}`)
   check('/verify carries market: regular, nothing frozen, no line', v0.listed === true && keysOf(v0.market) === KEYS && v0.market.session === 'regular' && v0.market.reference_frozen_since === null && v0.market.note === null, JSON.stringify(v0.market))
   const landing0 = await html('/')
-  check('the landing has no banner in the session, and keeps its slot once, under the site bar', !landing0.includes('class="mk-banner"') && landing0.split('<!--market-banner-->').length === 2 && /<\/(?:header|nav)>\s*<!--market-banner-->/.test(landing0), (landing0.match(/[^\n]*\n[^\n]*<!--market-banner-->/) || [''])[0].slice(-200))
+  check('the landing has no banner and no slot for one', !landing0.includes('mk-banner') && !landing0.includes('<!--market-banner-->'))
   const mv0 = await mcp('verify_stock_tokens', { chain: 'base', addresses: [LISTED] })
   check('verify_stock_tokens: no line first in the session', /^1 of 1 address is issuer-listed/.test(mv0.content[0].text), mv0.content[0].text)
 
@@ -120,9 +118,9 @@ try {
   const ov = await get('/api/overview')
   check('/api/overview carries market: the session at the top, each row its own block', ov.market?.session === 'post' && ov.market.reference_frozen_since === null && Object.values(ov.chains).every((c) => c.rows.every((r) => keysOf(r.market) === KEYS)), JSON.stringify([ov.market, Object.values(ov.chains).map((c) => c.rows.length)]))
   const landing = await html('/')
-  check('the landing shows the banner, from the server\'s clock', /<p class="mk-banner" role="status" data-session="post"><b>after-hours<\/b> US market in after-hours: a stock token&#39;s pool keeps trading/.test(landing), (landing.match(/mk-banner[^\n]{0,200}/) || [''])[0])
+  check('after the close the landing shows no global market banner (owner, 12.12), nor the session\'s line', !landing.includes('mk-banner') && !landing.includes('each token&#39;s own market block'), (landing.match(/mk-banner[^\n]{0,200}/) || [''])[0])
   const tp = await html('/token/NVDA')
-  check('the token page shows the banner', tp.includes('class="mk-banner"') && tp.includes('data-session="post"'))
+  check('after the close the token page shows no session banner either', tp.includes('tk-main') && !tp.includes('mk-banner'))
 
   console.log('the MCP tools')
   const mv = await mcp('verify_stock_tokens', { chain: 'base', addresses: [LISTED] })

@@ -69,7 +69,6 @@ const CO_SOURCES = Object.freeze({
 import { buildPassport, DEFAULT_WINDOW_H, PUBLIC_WINDOW_H } from '../evm/core/stocks/passport.mjs'
 import { usEquitySession } from '../evm/core/stocks/market-session.mjs'
 import { marketBlock } from '../evm/core/stocks/market-block.mjs'
-import { withMarketBanner } from './stocks-market-banner.mjs'
 import { createWindowCache, readingsOf, seriesPoints } from '../evm/core/stocks/readings-window.mjs'
 import { metaFor, injectMeta, withHead, headOf, SITE_TAGLINE, SITE_HEADLINE } from '../evm/core/stocks/page-meta.mjs'
 import { robotsTxt, securityTxt, sitemapXml, sitemapUrls, docUrl, homeJsonLd, docJsonLd, pageJsonLd, tokenJsonLd } from './stocks-seo.mjs'
@@ -678,8 +677,7 @@ export function createStocksWeb ({
     .replace('<!--site-foot-cols-->', () => siteFootCols({ root: './', landing: true })).replace('<!--site-foot-line-->', () => siteFootLine())
     .replace('<!--source-->', sourceUrl ? sourceIcon(sourceUrl) : '').replace('<!--exam-->', sourceUrl ? EXAM_CHIP_HTML : '')
     // The site's tabs (apps/stocks-nav.mjs), the same bar every other page has.
-    // The site's tabs, and under them the slot of the US market's banner (Spec C), which pageFor fills from the clock.
-    .replace('<!--site-bar-->', () => siteBar({ current: 'home' }) + '\n  <!--market-banner-->')
+    .replace('<!--site-bar-->', () => siteBar({ current: 'home' }))
     // The paid-pass block promises a payment path: a server without one (passes off, a local copy) never shows it.
     .replace(PAY_SECTION_RE, (block) => (x402.enabled ? block : '\n')))
   // The "no network" page names its stylesheet and icon at their version, like the landing.
@@ -995,7 +993,7 @@ export function createStocksWeb ({
     // of a contract nobody indexed, one per address that exists: not indexed.
     const jsonLd = named ? pageJsonLd({ site, url: canonical, title: meta.title, description: meta.description, logo: seo.logo }) : homeJsonLd({ site, version: appVersion, ...seo })
     // The session's banner (Spec C), from the server's clock: outside the regular session only.
-    return Buffer.from(withMarketBanner(withPriceExample(withExample(withTrustStrip(withBoard(injectMeta(static_['/'].body, meta, canonical, { ...seo, jsonLd, robots: named && !record && !impostor ? 'noindex' : undefined }), landingBoard()), landingStrip()), liveExample.html()), landingPrice()), marketBlock(now())))
+    return Buffer.from(withPriceExample(withExample(withTrustStrip(withBoard(injectMeta(static_['/'].body, meta, canonical, { ...seo, jsonLd, robots: named && !record && !impostor ? 'noindex' : undefined }), landingBoard()), landingStrip()), liveExample.html()), landingPrice()))
   }
 
   // A docs page with its canonical link, preview and JSON-LD. The docs are fixed at start, so each page is built once.

@@ -13,12 +13,6 @@
       "expect": "FAIL /verify carries market"
     },
     {
-      "name": "the landing has no banner",
-      "find": "landingPrice()), marketBlock(now())))",
-      "replace": "landingPrice()), null))",
-      "expect": "FAIL the landing shows the banner"
-    },
-    {
       "name": "/api/overview has no market",
       "find": "      if (sub === '/api/overview') { const t = now(); return send(res, 200, { market_now: usEquitySession(t), market: marketBlock(t), chains",
       "replace": "      if (sub === '/api/overview') { const t = now(); return send(res, 200, { market_now: usEquitySession(t), chains",
@@ -29,6 +23,12 @@
       "find": "      r.body.market = marketBlock(now(), { referenceUpdatedAt: r.body.listed ? referenceAtOf(chain, r.body.address) : null })\n",
       "replace": "      r.body.market = marketBlock(now(), { referenceUpdatedAt: new Date(0).toISOString() })\n",
       "expect": "FAIL a batch: the session at the top, each result its own block"
+    },
+    {
+      "name": "the landing gets a session banner",
+      "find": ".replace('<!--site-bar-->', () => siteBar({ current: 'home' }))",
+      "replace": ".replace('<!--site-bar-->', () => siteBar({ current: 'home' }) + '<p class=\"mk-banner\">US market closed</p>')",
+      "expect": "FAIL the landing has no banner and no slot for one"
     }
   ]
 }

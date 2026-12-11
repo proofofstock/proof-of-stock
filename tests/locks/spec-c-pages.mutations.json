@@ -7,16 +7,16 @@
   ],
   "mutations": [
     {
-      "name": "the token page has no banner",
-      "find": "    ${marketBannerHtml(market)}\n",
-      "replace": "",
-      "expect": "FAIL a Saturday: the token page shows the banner"
-    },
-    {
       "name": "the gap has no badge",
       "find": "</b>${gapBadgeHtml(v.market)}<span",
       "replace": "</b><span",
       "expect": "FAIL ...and the gap carries the closed badge"
+    },
+    {
+      "name": "the token page gets a session banner",
+      "find": "  <main class=\"nw-main tk-main\">\n    <nav class=\"tk-crumbs\" aria-label=\"Breadcrumb\"><a href=\"../\">${esc(SITE_TITLE)}</a> › <span aria-current=\"page\">${esc(T)}</span></nav>\n    <h1>${head}",
+      "replace": "  <main class=\"nw-main tk-main\">\n    <p class=\"mk-banner\">US market closed</p>\n    <nav class=\"tk-crumbs\" aria-label=\"Breadcrumb\"><a href=\"../\">${esc(SITE_TITLE)}</a> › <span aria-current=\"page\">${esc(T)}</span></nav>\n    <h1>${head}",
+      "expect": "FAIL a Saturday: the token page has no session banner"
     }
   ]
 }

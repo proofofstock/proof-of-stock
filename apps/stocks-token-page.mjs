@@ -19,7 +19,7 @@
 import { siteBar, siteFoot } from './stocks-nav.mjs'
 import { escapeHtml as esc, SITE_TITLE } from '../evm/core/stocks/page-meta.mjs'
 import { marketBlock } from '../evm/core/stocks/market-block.mjs'
-import { marketBannerHtml, gapBadgeHtml } from './stocks-market-banner.mjs'
+import { gapBadgeHtml } from './stocks-gap-badge.mjs'
 
 export const CHAIN_LABEL = Object.freeze({ base: 'Base', robinhood: 'Robinhood Chain' })
 export const ISSUER_LABEL = Object.freeze({ coinbase: 'Coinbase', robinhood: 'Robinhood', ondo: 'Ondo', dinari: 'Dinari' })
@@ -308,7 +308,6 @@ function checkBlock (ticker) {
 export function tokenPage ({ ticker, versions, lookalikes, faq, dataAt, missing = [], staleCo = [], now, assets }) {
   const T = String(ticker).toUpperCase()
   // The session (Spec C): the page's banner from the clock, each version's badge from its own reference's time.
-  const market = marketBlock(now)
   versions = versions.map((v) => ({ ...v, market: marketBlock(now, { referenceUpdatedAt: Number.isFinite(v.reference_age_s) ? new Date(now - v.reference_age_s * 1000).toISOString() : null }) }))
   const name = shareName(versions)
   const listed = versions.filter((v) => v.status !== 'held')
@@ -331,7 +330,6 @@ export function tokenPage ({ ticker, versions, lookalikes, faq, dataAt, missing 
 <body class="dx">
   ${siteBar({ current: null, root: '../' })}
   <main class="nw-main tk-main">
-    ${marketBannerHtml(market)}
     <nav class="tk-crumbs" aria-label="Breadcrumb"><a href="../">${esc(SITE_TITLE)}</a> › <span aria-current="page">${esc(T)}</span></nav>
     <h1>${head}: the issuers' tokens and their contracts</h1>
     ${answer}

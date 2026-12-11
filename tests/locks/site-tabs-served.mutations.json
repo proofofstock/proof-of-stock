@@ -8,14 +8,14 @@
   "mutations": [
     {
       "name": "the landing is served with its placeholder and no bar",
-      "find": ".replace('<!--site-bar-->', () => siteBar({ current: 'home' }) + '\\n  <!--market-banner-->')",
-      "replace": ".replace('<!--site-bar-->', () => '<!--site-bar-->' + '\\n  <!--market-banner-->')",
+      "find": ".replace('<!--site-bar-->', () => siteBar({ current: 'home' }))",
+      "replace": ".replace('<!--site-bar-->', () => '<!--site-bar-->')",
       "expect": "FAIL /stocks/: answers with one bar and no placeholder left over"
     },
     {
       "name": "the landing marks a tab though it is none of them",
-      "find": ".replace('<!--site-bar-->', () => siteBar({ current: 'home' }) + '\\n  <!--market-banner-->')",
-      "replace": ".replace('<!--site-bar-->', () => siteBar({ current: 'docs' }) + '\\n  <!--market-banner-->')",
+      "find": ".replace('<!--site-bar-->', () => siteBar({ current: 'home' }))",
+      "replace": ".replace('<!--site-bar-->', () => siteBar({ current: 'docs' }))",
       "expect": "FAIL /stocks/: no tab marked, and only it"
     }
   ]
