@@ -128,38 +128,33 @@
   </div>
 
   <section class="dry" id="dry-run" aria-labelledby="dry-title">
-    <!-- What a real dry run means (owner, 08.12). Every sentence here is held to the code by apps/landing-dry-run.test.mjs:
-         what is pinned to a block and what is not, what is overridden and what is read back, and that nothing is signed.
-         The card at the end is one real answer, written in by the server (apps/stocks-dry-run.mjs); without one it stays hidden. -->
+    <!-- What a real dry run means, as one short loop (owner, 11.12: "understood in two or three seconds"): the agent's buy
+         goes in, the very swap is run on chain unsigned, and it would fill or it would revert. The details stay in one
+         expander, and every sentence there is held to the code by apps/landing-dry-run.test.mjs. The card at the end is one
+         real answer, written in by the server (apps/stocks-dry-run.mjs); without one it stays hidden. -->
     <div class="dry-head">
-      <h3 id="dry-title">What a real dry run means</h3>
-      <p>A formula guesses about a pool. We ask the pool, and with your wallet address we run the swap itself, without signing it.</p>
+      <h3 id="dry-title">Before your agent signs, we run the exact swap on chain, and show if it would fail.</h3>
     </div>
-    <ol class="dry-points">
-      <li><b><span class="dry-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h15l-3-3M20 16H5l3 3"/></svg></span>Your size, both ways</b><span class="dry-chip">buy and sell-back · block and hash</span><details class="dry-more"><summary>How</summary><p>Quotes for your exact size, both ways. The buy and the sell-back are each quoted for the dollar amount you name. On Base, Aerodrome's own quoter contract is called on chain, pinned to one block, and the answer carries that block's number and hash. KyberSwap's router is asked beside it; it names no block, and the answer says so.</p></details></li>
-      <li><b><span class="dry-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M10 9.2l5 2.8-5 2.8z"/></svg></span>The very swap, run</b><span class="dry-chip">a revert shows before you sign</span><details class="dry-more"><summary>How</summary><p>The very transaction, not a model of it. Give a wallet address and the exact swap that wallet would sign is built and run on the chain's node at the latest block. A revert comes back as a revert, before you sign anything. Where no quote fits your size, or the issuer's rules refuse the wallet, no swap is run and the answer says why.</p></details></li>
-      <li><b><span class="dry-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.2-3 7.3-7 9-4-1.7-7-4.8-7-9V6z"/><path d="M9 12.2l2.1 2.1L15 10.4"/></svg></span>The token's own rules fire</b><span class="dry-chip">pause · blocklist · transfer rules</span><details class="dry-more"><summary>How</summary><p>The token's own rules fire. The stock token's contract runs exactly as deployed: its pause, its blocklist and its transfer rules are what the dry run is for. Only the dollars and gas the wallet lacks are put in for the run, and the dollar balance and allowance are read back before the swap.</p></details></li>
-      <li><b><span class="dry-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3"/></svg></span>Never signed, never sent</b><span class="dry-chip">no key in the path</span><details class="dry-more"><summary>How</summary><p>Never signed, never sent. There is no key in that path: no transaction is signed, sent or handed back. With a wallet, that public address goes to the quote source and the chain's node, for that one answer.</p></details></li>
+    <ol class="dry-anim" aria-label="A dry run, step by step">
+      <li class="dry-step dry-step-agent"><span class="dry-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 8V5M9.5 13h.01M14.5 13h.01M9.5 16.2h5"/></svg></span><b>Your agent's buy</b><span class="dry-sub">token, size, wallet</span></li>
+      <li class="dry-wire" aria-hidden="true"><span class="dry-dot"></span></li>
+      <li class="dry-step dry-step-run"><span class="dry-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg></span><b>Dry run on chain</b><span class="dry-sub">the very swap, unsigned</span></li>
+      <li class="dry-wire" aria-hidden="true"><span class="dry-dot dry-dot-2"></span></li>
+      <li class="dry-step dry-step-end">
+        <span class="dry-out dry-out-ok"><span class="dry-mk" aria-hidden="true">✓</span><b>Would fill</b><span class="dry-sub">the price for your size, and the sell-back</span></span>
+        <span class="dry-or">or</span>
+        <span class="dry-out dry-out-no"><span class="dry-mk" aria-hidden="true">✕</span><b>Would revert</b><span class="dry-sub">token paused, or wallet refused</span></span>
+      </li>
     </ol>
-    <table class="dry-table">
-      <caption class="sr">What an estimate from a formula and a run on chain can each see</caption>
-      <thead><tr><td></td><th scope="col">A formula</th><th scope="col">A run on chain</th></tr></thead>
-      <tbody>
-        <tr><th scope="row">Pool ticks, fees and the route</th><td><span class="dry-mk dry-mk-no" aria-hidden="true">✕</span>A curve and a fee it assumes</td><td class="dry-yes"><span class="dry-mk dry-mk-yes" aria-hidden="true">✓</span>The pool's own code, for your size</td></tr>
-        <tr><th scope="row">The token's transfer rules</th><td><span class="dry-mk dry-mk-no" aria-hidden="true">✕</span>Not in the formula</td><td class="dry-yes"><span class="dry-mk dry-mk-yes" aria-hidden="true">✓</span>With a wallet address they execute: a pause or a refused wallet stops the dry run</td></tr>
-        <tr><th scope="row">A revert before you sign</th><td><span class="dry-mk dry-mk-no" aria-hidden="true">✕</span>Cannot show one</td><td class="dry-yes"><span class="dry-mk dry-mk-yes" aria-hidden="true">✓</span>Shown, where the swap would fail</td></tr>
-        <tr class="dry-neither"><th scope="row">What neither can know</th><td>The next block</td><td>The next block: a quote holds for seconds, and the answer says how many are left</td></tr>
-      </tbody>
-    </table>
-    <div class="dry-proof">
-      <h4>Proof in every answer</h4>
-      <ul class="dry-proof-list">
-        <li><span class="dry-chip">issuer list</span>its hash, and the command that computes it again</li>
-        <li><span class="dry-chip">quote read on chain</span>its block's number and hash, to repeat the read</li>
-      </ul>
-      <details class="dry-more"><summary>How</summary><p>Every answer names the issuer list it was decided against by the hash of its sorted addresses and, where one command can do it, gives the command that computes the same hash from the issuer's own API. A quote read on chain carries its block's number and hash, so the read can be repeated at that block.</p></details>
-      <a class="inline-link" href="docs/how-to/keep-a-receipt.md">Keep a receipt</a>
-    </div>
+    <p class="dry-foot"><b>Never signed, never sent.</b> Proof in every answer: the issuer list's hash and, for a read on chain, the block's number and hash. <a class="inline-link" href="docs/how-to/keep-a-receipt.md">Keep a receipt</a></p>
+    <details class="dry-more dry-how"><summary>How it works</summary>
+      <p><b>Your size, both ways.</b> The buy and the sell-back are each quoted for the dollar amount you name. On Base, Aerodrome's own quoter contract is called on chain, pinned to one block, and the answer carries that block's number and hash. KyberSwap's router is asked beside it; it names no block, and the answer says so.</p>
+      <p><b>The very swap, run.</b> Give a wallet address and the exact swap that wallet would sign is built and run on the chain's node at the latest block. A revert comes back as a revert, before you sign anything. Where no quote fits your size, or the issuer's rules refuse the wallet, no swap is run and the answer says why.</p>
+      <p><b>The token's own rules fire.</b> The stock token's contract runs exactly as deployed: its pause, its blocklist and its transfer rules are what the dry run is for. With a wallet address they execute: a pause or a refused wallet stops the dry run. Only the dollars and gas the wallet lacks are put in for the run, and the dollar balance and allowance are read back before the swap.</p>
+      <p><b>Never signed, never sent.</b> There is no key in that path: no transaction is signed, sent or handed back. With a wallet, that public address goes to the quote source and the chain's node, for that one answer.</p>
+      <p><b>Proof in every answer.</b> Every answer names the issuer list it was decided against by the hash of its sorted addresses and, where one command can do it, gives the command that computes the same hash from the issuer's own API. A quote read on chain carries its block's number and hash, so the read can be repeated at that block.</p>
+      <p><b>Not a formula.</b> A formula assumes a curve and a fee; it cannot see the token's transfer rules or show a revert. The run uses the pool's own code, for your size. What neither can know: the next block; a quote holds for seconds, and the answer says how many are left.</p>
+    </details>
     <!--cmp--><div class="cmp" id="compare">
       <p class="cmp-q"><span class="cmp-q-say">One question, two kinds of answer</span><b>$100 of NVDAc on Base</b></p>
       <div class="cmp-cols">

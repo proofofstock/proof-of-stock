@@ -18,6 +18,13 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   by name and could open another token than the one asked about (integrator report, 10.12). The readable page by ticker
   stays for people and search, and is offered as the new field `page_by_ticker` on an issuer-listed token. A new field:
   a minor change.
+- **Front page: the dry-run section is one short loop** (owner, 11.12: too dense; it should be understood in two or
+  three seconds). One line on top: "Before your agent signs, we run the exact swap on chain, and show if it would fail."
+  Under it the agent's buy goes in, the very swap is run on chain unsigned, and it would fill or it would revert (token
+  paused, or wallet refused). The loop moves only transform and opacity, runs down a column on a phone, and under
+  `prefers-reduced-motion` stands still on its last frame. The four cards, the formula-and-chain table and the proof box
+  are gone; what they said is in one "How it works" expander, each sentence still held to the code by
+  `apps/landing-dry-run.test.mjs`, and the receipt link stays. New lock: `tests/locks/landing-dry-run-anim`.
 ### Fixed
 - **`/stats` can be read at 100% zoom** (owner, 11.12). The page was held to one screen, so a tab's panel got the height
   left under the weekly block and the tiles: charts a few pixels tall and cards that scrolled inside themselves. Now the

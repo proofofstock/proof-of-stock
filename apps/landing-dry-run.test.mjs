@@ -42,12 +42,28 @@ check('every class it uses is styled', [...new Set([...(block + hero).matchAll(/
 const unasked = text(block).replace('$100 of NVDAc on Base', '') + text(hero)
 check('no figure in it but the size the question names: nothing that could be read as a measurement', !/\d/.test(unasked) && text(block).split('$100').length === 2, (unasked.match(/\S*\d\S*/) || [''])[0])
 check('it names the venues it asks and no other service', [...new Set((text(block) + text(hero)).match(/\b[A-Z][a-z]+[A-Z][A-Za-z]+\b/g) || [])].sort().join() === 'KyberSwap', [...new Set((text(block) + text(hero)).match(/\b[A-Z][a-z]+[A-Z][A-Za-z]+\b/g) || [])].join())
-check('four points, and a table with a caption, column and row headers', (block.match(/<li><b>/g) || []).length === 4 && /<caption class="sr">[^<]+<\/caption>/.test(block) && (block.match(/<th scope="col">/g) || []).length === 2 && (block.match(/<th scope="row">/g) || []).length === 4)
+// Since 11.12 the section is one short loop (owner: "understood in two or three seconds"): the buy, the run on chain, and
+// the two ways it ends. What the four points and the table said stays in one expander, word for word where it is held to
+// the code below.
+check('one line on top, then the loop: the agent\'s buy, the run on chain, "would fill" or "would revert", as a list a reader without the motion still reads',
+  /<h3 id="dry-title">Before your agent signs, we run the exact swap on chain, and show if it would fail\.<\/h3>/.test(block) && /<ol class="dry-anim" aria-label="[^"]+">/.test(block)
+  && (block.match(/<li class="dry-step /g) || []).length === 3 && (block.match(/<li class="dry-wire" aria-hidden="true">/g) || []).length === 2
+  && /Your agent's buy[\s\S]*Dry run on chain[\s\S]*Would fill[\s\S]*Would revert/.test(text(block)))
+check('no grid of cards and no table any more: the details are one closed expander, and the receipt link stays',
+  !/<table|dry-points|dry-proof/.test(block) && (block.match(/<details /g) || []).length === 1 && /<details class="dry-more dry-how"><summary>How it works<\/summary>/.test(block)
+  && /<p class="dry-foot"><b>Never signed, never sent\.<\/b>[^\n]*<a class="inline-link" href="docs\/how-to\/keep-a-receipt\.md">Keep a receipt<\/a><\/p>/.test(block))
+check('"would revert" names only what the run stops on, and the line under the loop promises a block only for a read on chain',
+  says('token paused, or wallet refused') && says('a pause or a refused wallet stops the dry run') && says('Proof in every answer: the issuer list\'s hash and, for a read on chain, the block\'s number and hash'))
 check('its links stay on this site and the pages exist', [...block.matchAll(/href="([^"]*)"/g)].length > 0 && [...block.matchAll(/href="([^"]*)"/g)].every((m) => /^docs\/[a-z0-9/-]+\.md$/.test(m[1]) && fs.existsSync(new URL('../' + m[1], import.meta.url))))
-check('a phone gets the table as stacked rows with each column named', /@media \(max-width: 700px\) \{[\s\S]*?\.dry-table thead \{ display: none; \}[\s\S]*?td:nth-child\(2\)::before \{ content: 'A formula'; \} \.dry-table tbody td:nth-child\(3\)::before \{ content: 'A run on chain'; \}/.test(css))
+check('a phone gets the loop as a column, the dot running down instead of across', /@media \(max-width: 860px\) \{\n {2}\.dry-anim \{ grid-template-columns: 1fr;[\s\S]*?\.dry-anim \.dry-dot \{ animation-name: dry-down; \} \.dry-anim \.dry-dot-2 \{ animation-name: dry-down-2; \}/.test(css))
 {
   const own = css.split('\n').filter((l) => /^\.dry|^\.hero-run|^ {2}\.dry/.test(l)).join('\n')
-  check('its colours are the theme\'s, and nothing in it moves', own.length > 800 && !/#[0-9a-f]{3,8}\b|rgba?\(/i.test(own) && !/animation|transition|@keyframes/.test(own))
+  check('its colours are the theme\'s', own.length > 800 && !/#[0-9a-f]{3,8}\b|rgba?\(/i.test(own))
+  const frames = [...css.matchAll(/^@keyframes (dry-[\w-]+) \{([^\n]*)\}$/gm)]
+  const props = [...new Set(frames.flatMap((m) => [...m[2].matchAll(/([a-z-]+):/g)].map((x) => x[1])))]
+  const named = [...css.matchAll(/animation(?:-name)?: (dry-[\w-]+)/g)].map((m) => m[1])
+  check('its loop moves only transform and opacity, and every animation it names has its frames', frames.length === 7 && props.every((p) => p === 'transform' || p === 'opacity') && named.length >= 7 && named.every((n) => frames.some((f) => f[1] === n)) && !/transition/.test(own), props.join())
+  check('under reduced motion nothing in it moves, and it stands on its last frame: both ends lit, no dot', /@media \(prefers-reduced-motion: reduce\) \{ \.dry-anim \.dry-dot, \.dry-anim \.dry-dot-2, \.dry-step-run \.dry-ico::after, \.dry-out-ok, \.dry-out-no \{ animation: none; \} \.dry-dot \{ opacity: 0; \} \.dry-out-ok, \.dry-out-no \{ opacity: 1; \} \}/.test(css))
 }
 
 console.log('each sentence, against the code')

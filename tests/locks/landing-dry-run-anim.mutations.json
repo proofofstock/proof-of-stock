@@ -1,0 +1,46 @@
+{
+  "_finding": "11.12 (owner): the dry-run section is a short loop a reader gets in two or three seconds. It moves only transform and opacity, so it costs no repaint while the tab is open; on a phone it runs down a column; under reduced motion it stands still on its last frame with both outcomes lit.",
+  "target": "apps/stocks-web/style.css",
+  "runner": [
+    "node",
+    "apps/landing-dry-run.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a frame moves the layout",
+      "find": "@keyframes dry-ping { 0%, 20% { transform: scale(.9); opacity: 0; }",
+      "replace": "@keyframes dry-ping { 0%, 20% { transform: scale(.9); opacity: 0; width: 10px; }",
+      "expect": "FAIL its loop moves only transform and opacity"
+    },
+    {
+      "name": "an animation with no frames",
+      "find": ".dry-out-no { animation: dry-no 6s",
+      "replace": ".dry-out-no { animation: dry-nope 6s",
+      "expect": "FAIL its loop moves only transform and opacity"
+    },
+    {
+      "name": "reduced motion still loops",
+      "find": "@media (prefers-reduced-motion: reduce) { .dry-anim .dry-dot, .dry-anim .dry-dot-2, .dry-step-run .dry-ico::after, .dry-out-ok, .dry-out-no { animation: none; }",
+      "replace": "@media (prefers-reduced-motion: reduce) { .dry-anim .dry-dot, .dry-anim .dry-dot-2, .dry-step-run .dry-ico::after { animation: none; }",
+      "expect": "FAIL under reduced motion nothing in it moves"
+    },
+    {
+      "name": "the static frame leaves an outcome dim",
+      "find": ".dry-dot { opacity: 0; } .dry-out-ok, .dry-out-no { opacity: 1; } }",
+      "replace": ".dry-dot { opacity: 0; } }",
+      "expect": "FAIL under reduced motion nothing in it moves"
+    },
+    {
+      "name": "a phone runs the dot across",
+      "find": " .dry-anim .dry-dot { animation-name: dry-down; } .dry-anim .dry-dot-2 { animation-name: dry-down-2; }",
+      "replace": "",
+      "expect": "FAIL a phone gets the loop as a column"
+    },
+    {
+      "name": "a colour of its own",
+      "find": ".dry-out-ok { background: color-mix(in srgb, var(--ok) 8%, transparent);",
+      "replace": ".dry-out-ok { background: #0f2a1a;",
+      "expect": "FAIL its colours are the theme's"
+    }
+  ]
+}

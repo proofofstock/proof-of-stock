@@ -1,5 +1,5 @@
 {
-  "_finding": "08.12: the landing's dry-run line and section say only what the code does. 'Run' never stands alone as a trade made for the reader; what is pinned to a block, what is read back and what a wallet address is needed for are said exactly. 09.12: the hero is the pre-trade layer: the h1 is that sentence, the old question is the agent's in the hero card, 'Connect your agent' is the main button, and each verb under it is held to what the code does. Later 09.12 (owner): under the sub one short line, not paragraphs, and an eyebrow that names no chain the page hides.",
+  "_finding": "08.12: the landing's dry-run line and section say only what the code does. 'Run' never stands alone as a trade made for the reader; what is pinned to a block, what is read back and what a wallet address is needed for are said exactly. 09.12: the hero is the pre-trade layer: the h1 is that sentence, the old question is the agent's in the hero card, 'Connect your agent' is the main button, and each verb under it is held to what the code does. Later 09.12 (owner): under the sub one short line, not paragraphs, and an eyebrow that names no chain the page hides. 11.12 (owner): the section is one short loop and one expander; the cards and the table do not come back, the receipt link stays, and the line under the loop promises a block only for a read on chain.",
   "target": "apps/stocks-web/index.html",
   "runner": [
     "node",
@@ -74,20 +74,20 @@
     },
     {
       "name": "a figure appears in the section",
-      "find": "<h4>Proof in every answer</h4>",
-      "replace": "<h4>Proof in every answer, in 300 ms</h4>",
+      "find": "<b>Dry run on chain</b>",
+      "replace": "<b>Dry run on chain, in 300 ms</b>",
       "expect": "FAIL no figure in it"
     },
     {
       "name": "the dry run is called a guarantee",
-      "find": "<span class=\"dry-mk dry-mk-yes\" aria-hidden=\"true\">✓</span>Shown, where the swap would fail</td>",
-      "replace": "<span class=\"dry-mk dry-mk-yes\" aria-hidden=\"true\">✓</span>Shown: a guarantee your swap is safe</td>",
+      "find": "<span class=\"dry-sub\">the price for your size, and the sell-back</span>",
+      "replace": "<span class=\"dry-sub\">a guarantee your swap is safe</span>",
       "expect": "FAIL the table promises a revert only with a wallet address"
     },
     {
       "name": "another service is named",
-      "find": "<span class=\"dry-mk dry-mk-no\" aria-hidden=\"true\">✕</span>A curve and a fee it assumes</td>",
-      "replace": "<span class=\"dry-mk dry-mk-no\" aria-hidden=\"true\">✕</span>A curve and a fee it assumes, as SomeRival does</td>",
+      "find": "A formula assumes a curve and a fee;",
+      "replace": "A formula, as SomeRival does, assumes a curve and a fee;",
       "expect": "FAIL it names the venues it asks and no other service"
     },
     {
@@ -125,6 +125,36 @@
       "find": "<b>$100 of NVDAc on Base</b>",
       "replace": "<b>$500 of NVDAc on Base</b>",
       "expect": "FAIL one question heads both answers"
+    },
+    {
+      "name": "the cards come back",
+      "find": "    <ol class=\"dry-anim\"",
+      "replace": "    <ol class=\"dry-points\"><li><b>Your size, both ways</b></li></ol>\n    <ol class=\"dry-anim\"",
+      "expect": "FAIL no grid of cards and no table any more"
+    },
+    {
+      "name": "the receipt link goes",
+      "find": " <a class=\"inline-link\" href=\"docs/how-to/keep-a-receipt.md\">Keep a receipt</a></p>\n    <details",
+      "replace": "</p>\n    <details",
+      "expect": "FAIL no grid of cards and no table any more"
+    },
+    {
+      "name": "the line on top goes back to the old heading",
+      "find": "<h3 id=\"dry-title\">Before your agent signs, we run the exact swap on chain, and show if it would fail.</h3>",
+      "replace": "<h3 id=\"dry-title\">What a real dry run means</h3>",
+      "expect": "FAIL one line on top, then the loop"
+    },
+    {
+      "name": "the revert names a cause the run cannot see",
+      "find": "token paused, or wallet refused",
+      "replace": "price moved",
+      "expect": "FAIL \"would revert\" names only what the run stops on"
+    },
+    {
+      "name": "every answer is promised a block",
+      "find": "Proof in every answer: the issuer list's hash and, for a read on chain, the block's number and hash.",
+      "replace": "Proof in every answer: the issuer list's hash and the block's number and hash.",
+      "expect": "FAIL \"would revert\" names only what the run stops on"
     }
   ]
 }

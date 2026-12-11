@@ -152,6 +152,24 @@ console.log('the swap data says what the check says (outside review, 05.12)')
     check(`${what}: refused, nothing handed to the wallet, and said why`, r.json.outcome === 'refused' && !('tx' in r.json) && /does not match the check|Not signing that/.test(r.json.summary.stopped || '') && t.s.prepared() === null, JSON.stringify([r.json.outcome, r.json.summary && r.json.summary.stopped]))
     await t.s.stop()
   }
+  // The same wrong swaps written in after the guard's example has passed its own build: since 10.12 that example refuses
+  // them first, so without this the skill's own reading of the swap data would be reached by no test at all, and a
+  // skill that stopped reading the recipient, the amount, the minimum or the tokens would still pass.
+  const pastGuard = (swap) => (o) => buyFlow({ ...o, onStep: (e) => {
+    if (e.step === 'built') { const d = decodeSwap(e.tx.data); e.tx.data = encodeSwap({ src: d.src, dst: d.dst, recipient: d.recipient, amount: d.amount, min: d.min, ...swap }) }
+    o.onStep(e)
+  } })
+  for (const [what, swap] of [['the tokens go to another wallet', { recipient: '0x' + '66'.repeat(20) }], ['a minimum of nothing', { min: 0n }], ['a minimum far under the quote\'s', { min: 1000n }], ['another token bought', { dst: '0x' + '77'.repeat(20) }], ['more USDC paid than asked', { amount: 40000000n }], ['another token paid', { src: '0x' + '55'.repeat(20) }]]) {
+    const t = await up({ server: { flowImpl: pastGuard(swap) } })
+    const r = await t.call('prepare', { from: WALLET })
+    check(`${what}: refused by the skill's own reading of the swap data, past the guard, nothing handed to the wallet`, r.json.outcome === 'refused' && !('tx' in r.json) && /does not match the check/.test(r.json.summary.stopped || '') && t.s.prepared() === null, JSON.stringify([r.json.outcome, r.json.summary && r.json.summary.stopped]))
+    await t.s.stop()
+  }
+  {
+    const t = await up({ server: { flowImpl: pastGuard({}) } })
+    check('...and the same build re-encoded unchanged still builds', (await t.call('prepare', { from: WALLET })).json.outcome === 'built')
+    await t.s.stop()
+  }
   const t = await up()
   const r = await t.call('prepare', { from: WALLET })
   check('the minimum shown is the one written into the swap, not the quote\'s', r.json.outcome === 'built' && Math.abs(r.json.summary.min_tokens - Number(3100775n * 9950n / 10000n) / 1e8) < 1e-12, String(r.json.summary.min_tokens))

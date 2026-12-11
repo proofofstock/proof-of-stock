@@ -46,7 +46,7 @@
       "name": "the agent count does not lead",
       "find": "const lead = agentsLead(agents, now)",
       "replace": "const lead = ''",
-      "expect": "FAIL the block leads with the front card's count: AI bots, N d"
+      "expect": "FAIL the block leads with the front card's count: AI, bots, N d"
     },
     {
       "name": "a seal days old shown as current",
