@@ -1,0 +1,22 @@
+{
+  "_finding": "The passport names a frozen deepest pool (pool_frozen), refused or backed.",
+  "target": "evm/core/stocks/passport.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/passport.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "only the refusal is named",
+      "find": "latest.premium_refused === 'pool_frozen' || (latest.pools?.top || []).some(",
+      "replace": "latest.premium_refused === 'pool_frozen' || false && (latest.pools?.top || []).some(",
+      "expect": "FAIL a frozen deepest pool a live pool backs: the premium kept, the note said"
+    },
+    {
+      "name": "the note dropped",
+      "find": "))) notes.push('pool_frozen')",
+      "replace": "))) void 0",
+      "expect": "FAIL a premium refused as pool_frozen: the note pool_frozen"
+    }
+  ]
+}

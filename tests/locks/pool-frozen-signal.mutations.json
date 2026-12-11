@@ -1,0 +1,28 @@
+{
+  "_finding": "Only the reference moved: a pool_frozen signal once per episode, at the reading that first calls the deepest pool frozen; a window that opens on one says nothing.",
+  "target": "evm/core/stocks/signals.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/signals.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a window that opens on a frozen pool signals it",
+      "find": "if (cur != null && prev !== undefined && prev !== cur)",
+      "replace": "if (cur != null && prev !== cur)",
+      "expect": "FAIL a window that opens on a frozen pool says nothing about it"
+    },
+    {
+      "name": "every frozen reading is a signal",
+      "find": "if (cur != null && prev !== undefined && prev !== cur)",
+      "replace": "if (cur != null && prev !== undefined)",
+      "expect": "FAIL one start per episode"
+    },
+    {
+      "name": "the signal is never derived",
+      "find": "    for (const f of frozenStarts(e.points)) {",
+      "replace": "    for (const f of []) {",
+      "expect": "FAIL premiumSignals gives a pool_frozen signal per episode"
+    }
+  ]
+}

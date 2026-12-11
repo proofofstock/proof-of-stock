@@ -120,5 +120,28 @@ await r.refresh('base', ALL)
 check('a beacon that does not answer: its proxy has no fingerprint, the others do, counted', r.get('base', BP) === null && r.get('base', P)?.block === 1500 && r.status().beacon_unanswered >= 1)
 check('status names the chain\'s block and time', r.status().chains.base?.block === 1500)
 
+console.log('a node behind the head: asked again, a bounded number of times (peg audit follow-up, 12.12)')
+{
+  let behind = 0, batches = 0
+  const lagging = async (url, init) => {
+    const body = JSON.parse(init.body)
+    if (Array.isArray(body)) {
+      batches++
+      if (behind > 0) { behind--; const out = body.map((m) => ({ jsonrpc: '2.0', id: m.id, error: { code: -32000, message: 'block not found' } })); return { ok: true, status: 200, json: async () => out, text: async () => JSON.stringify(out) } }
+    }
+    return fetchImpl(url, init)
+  }
+  const rl = createCodeReader({ fetchImpl: lagging, env: { STP_RPC_BASE: NODE }, now: () => t, notYetPauseMs: 0 })
+  behind = 2
+  await rl.refresh('base', [P, T])
+  check('two batches answered "block not found", the third read: a reading, the retries counted', rl.get('base', T)?.block === worlds[NODE].head && rl.status().not_yet_retries === 2 && rl.status().failed === 0, JSON.stringify(rl.status()))
+  const r3 = createCodeReader({ fetchImpl: lagging, env: { STP_RPC_BASE: NODE }, now: () => t, notYetPauseMs: 0 })
+  behind = 99; batches = 0
+  await r3.refresh('base', [P, T])
+  check('a node that stays behind: three tries in all, then the cycle fails as before', batches === 3 && r3.get('base', T) === null && r3.status().failed === 1, JSON.stringify({ batches, s: r3.status() }))
+  behind = 0
+}
+
+
 console.log(`\n${passed} passed, ${failed} failed`)
 process.exitCode = failed ? 1 : 0

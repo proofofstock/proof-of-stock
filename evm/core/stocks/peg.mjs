@@ -69,6 +69,21 @@ export const MIN_AGREEING_POOLS = 2
 export const MIN_VOTING_DEPTH_SHARE = 0.25
 
 /**
+ * When the deepest pool is frozen (evm/core/stocks/pool-still.mjs: its price has not moved for hours while the issuer's
+ * reference moved) and no eligible pool that is not frozen prices the token within MAX_POOL_DISAGREEMENT of it, the
+ * premium is refused (pool_frozen): a price nobody traded at for hours does not set a premium on its own (peg audit,
+ * 05.12). Its price and pool stay in the answer, as for the other refusals. A frozen pool another live pool agrees
+ * with keeps its premium: the market is then where it says. Decided after pools_disagree, last.
+ */
+export function frozenAlone (deepest, others) {
+  if (!deepest || deepest._still?.frozen !== true) return false
+  const price = num(deepest._price)
+  if (!(price > 0)) return false
+  const self = low(deepest.pairAddress)
+  return !(Array.isArray(others) ? others : []).some((p) => p && low(p.pairAddress) !== self && p._still?.frozen !== true && num(p._price) > 0 && Math.abs(price / num(p._price) - 1) <= MAX_POOL_DISAGREEMENT)
+}
+
+/**
  * The largest group of the other pools that agree within MAX_POOL_DISAGREEMENT of each other, as { prices, depth_usd,
  * voters }, or null when it has fewer than MIN_AGREEING_POOLS pools or not more than half of the voters. `others` are
  * eligible pairs with `_price` (eligiblePools); each address counts once, and a pool whose own two sources disagree by
@@ -128,6 +143,7 @@ export const MAX_PLAUSIBLE_RATIO = 4
 // Refusals, in the order they are decided; a null premium always comes with exactly one. The list itself lives in
 // schemas/v2/enums.mjs, where the CI holds it equal to the schema's enum.
 export { PEG_REFUSALS } from '../../../schemas/v2/enums.mjs'
+import { FROZEN_POOL_S, FROZEN_REF_MOVE } from './pool-still.mjs'
 
 /**
  * What each refusal means, for the docs: `meaning` for the methodology, `when` and `dex_price_usd` for the passport
@@ -172,9 +188,14 @@ export const PEG_REFUSAL_DOCS = Object.freeze({
     dex_price_usd: 'set',
   },
   pools_disagree: {
-    meaning: `decided last: the deepest pool, priced by an aggregator alone, is more than ${pct(MAX_POOL_DISAGREEMENT)} from every pool of a group the token's other pools form (see above); \`dex_price_usd\` is the deepest pool's`,
-    when: `decided last. The deepest eligible pool was priced by an aggregator alone (the chain did not read it), and the token's other eligible pools form a group within ${pct(MAX_POOL_DISAGREEMENT)} of each other (at least ${MIN_AGREEING_POOLS}, more than half of them, at least a quarter of its depth) whose every pool is more than ${pct(MAX_POOL_DISAGREEMENT)} from it: a misread pool, not the market`,
+    meaning: `the deepest pool, priced by an aggregator alone, is more than ${pct(MAX_POOL_DISAGREEMENT)} from every pool of a group the token's other pools form (see above); \`dex_price_usd\` is the deepest pool's`,
+    when: `the deepest eligible pool was priced by an aggregator alone (the chain did not read it), and the token's other eligible pools form a group within ${pct(MAX_POOL_DISAGREEMENT)} of each other (at least ${MIN_AGREEING_POOLS}, more than half of them, at least a quarter of its depth) whose every pool is more than ${pct(MAX_POOL_DISAGREEMENT)} from it: a misread pool, not the market`,
     dex_price_usd: "set (the deepest pool's)",
+  },
+  pool_frozen: {
+    meaning: `decided last: the deepest pool's price has not moved for ${FROZEN_POOL_S / 3600} hours while the issuer's reference moved more than ${FROZEN_REF_MOVE * 100}%, and no other eligible pool that trades prices the token within ${pct(MAX_POOL_DISAGREEMENT)} of it; \`dex_price_usd\` is the frozen pool's`,
+    when: `decided last. The deepest eligible pool's price has stood exactly still for at least ${FROZEN_POOL_S / 3600} hours of readings while the issuer's reference moved more than ${FROZEN_REF_MOVE * 100}% from where it was when the pool's price last changed, and no eligible pool that is not frozen prices the token within ${pct(MAX_POOL_DISAGREEMENT)} of it: nobody traded at that price, so it sets no premium alone`,
+    dex_price_usd: "set (the frozen pool's)",
   },
 })
 
@@ -268,6 +289,8 @@ export function poolSummary (p) {
     liquidity_usd: depthUsd(p),
     dollar_side_usd: num(p?._dollarSide),
     volume_h24_usd: num(p?.volume?.h24),
+    // Since when its price has stood still, and whether it is frozen (pool-still.mjs): only where the recorder knew.
+    ...(p._still ? { still_since: typeof p._still.since === 'string' ? p._still.since : null, frozen: p._still.frozen === true } : {}),
   }
 }
 
@@ -277,14 +300,16 @@ export function poolSummary (p) {
  *                   null when no source could be read. A pair may carry `_crossPrice`: another source's price for the
  *                   token in the same pool, checked against MAX_SOURCE_DISAGREEMENT for the deepest pool.
  * @param opts.referenceAssets  lower-case addresses a pool's other token must be (see tokenPriceIn)
+ * @param opts.still  Map(lower-case pool address -> { since, frozen }) from pool-still.mjs, or null when not tracked
  * @returns {{ premium: number|null, premium_refused: string|null, dex_price_usd: number|null, dex_pool: string|null,
  *             dex_inside_quote: boolean|null, pools: { seen: number|null, eligible: number, capped: boolean, top: object[] },
  *             _best: object|null }}  _best is the deepest eligible pair as given, for the recorder's evidence
  */
-export function pegReading (token, reference, pairs, { referenceAssets = null } = {}) {
+export function pegReading (token, reference, pairs, { referenceAssets = null, still = null } = {}) {
   const ref = num(reference?.price_usd)
   const seen = Array.isArray(pairs) ? pairs.length : null
   const ok = eligiblePools(token, pairs, MIN_POOL_LIQUIDITY_USD, referenceAssets)
+  if (still) for (const p of ok) { const s = still.get(low(p.pairAddress)); if (s) p._still = s }
   const pools = { seen, eligible: ok.length, capped: seen === DEXSCREENER_PAIR_CAP, top: ok.slice(0, TOP_POOLS).map(poolSummary) }
   const best = ok[0] ? poolSummary(ok[0]) : null
   // Where the issuer quotes both sides, whether the on-chain price sits inside that quote says more than any mid.
@@ -306,5 +331,7 @@ export function pegReading (token, reference, pairs, { referenceAssets = null } 
   if (!(ratio > 0) || ratio > MAX_PLAUSIBLE_RATIO || ratio < 1 / MAX_PLAUSIBLE_RATIO) return out('implausible_vs_reference')
   // Last: a deepest pool read by an aggregator alone that the token's other pools contradict (MAX_POOL_DISAGREEMENT).
   if (standsApart(ok[0], ok.slice(1))) return out('pools_disagree')
+  // Last: a frozen deepest pool no live pool backs (frozenAlone).
+  if (frozenAlone(ok[0], ok.slice(1))) return out('pool_frozen')
   return out(null, ratio - 1)
 }

@@ -173,8 +173,9 @@ class NullAnswer extends Error {}
  */
 export const PIN_BEHIND = 2
 export const NOT_YET_TRIES = 3
-const NOT_YET_PAUSE_MS = 1_000
-const NOT_YET = /block not found|header not found|unknown block/i
+export const NOT_YET_PAUSE_MS = 1_000
+/** What a node says for a block it has not reached yet; the other readers that pin a block ask again on it too. */
+export const NOT_YET = /block not found|header not found|unknown block/i
 /** `nullIsNotYet`: a block asked for by number that the node answers with null has not reached that node yet. */
 async function rpcAtBlock (fetchImpl, url, method, params, timeoutMs, { nullIsNotYet = false } = {}) {
   for (let attempt = 1; ; attempt++) {

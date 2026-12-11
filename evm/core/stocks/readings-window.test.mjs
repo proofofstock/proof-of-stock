@@ -6,7 +6,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { loadWindow, readingsOf, seriesPoints, createWindowCache } from './readings-window.mjs'
+import { loadWindow, readingsOf, seriesPoints, createWindowCache, frozenSinceOf } from './readings-window.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -37,7 +37,7 @@ console.log('a still pool, in time order')
   for (const [by, read] of [['', () => loadWindow(root, NOW, 24)], [' (the five-minute cache)', async () => { const c = createWindowCache({ root, windowH: 24, now: () => NOW }); await c.refresh(); return c.get().window }]]) {
     const w = await read()
     const pa = w.byToken.get(A).points
-    check('every point is [time, premium, still, reference age], oldest first' + by, pa.length === 7 && pa.every((p) => p.length === 4) && pa.every((p, i) => i === 0 || p[0] > pa[i - 1][0]), JSON.stringify(pa))
+    check('every point is [time, premium, still, reference age, frozen since], oldest first' + by, pa.length === 7 && pa.every((p) => p.length === 5) && pa.every((p, i) => i === 0 || p[0] > pa[i - 1][0]), JSON.stringify(pa))
     check('the first reading has nothing to stand still against: null' + by, pa[0][2] === null)
     check('the same pool at the same price as the reading before: still' + by, pa[1][2] === true)
     check('a price that moved: not still' + by, pa[2][2] === false && pa[3][2] === true)
@@ -122,6 +122,25 @@ console.log('a refresh reads only what was appended, and answers what a whole re
   fs.promises.open = open
   fs.rmSync(root, { recursive: true, force: true })
 }
+
+console.log('since when the deepest pool is frozen (peg audit follow-up, 12.12)')
+{
+  const top = (frozen, since = '2026-12-02T03:00:00.000Z', pool = '0xp1') => ({ pools: { top: [{ pair_address: '0xother', frozen: true, still_since: since }, { pair_address: pool, frozen, still_since: since }] } })
+  check('the deepest pool frozen: since when, in ms', frozenSinceOf({ dex_pool: '0xp1', ...top(true) }) === Date.parse('2026-12-02T03:00:00.000Z'))
+  check('...not frozen, another pool frozen, no field, no pool: null', frozenSinceOf({ dex_pool: '0xp1', ...top(false) }) === null && frozenSinceOf({ dex_pool: '0xp9', ...top(true, undefined, '0xp9x') }) === null && frozenSinceOf({ dex_pool: '0xp1', pools: { top: [{ pair_address: '0xp1' }] } }) === null && frozenSinceOf({ dex_pool: null }) === null)
+  check('...an unreadable time: null', frozenSinceOf({ dex_pool: '0xp1', ...top(true, 'yesterday') }) === null)
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'readings-window-frozen-'))
+  fs.mkdirSync(path.join(root, 'stock-peg'))
+  const since = '2026-12-02T02:00:00.000Z'
+  const rows = [{ ...row(A, 30, 100), ...top(false, since) }, { ...row(A, 15, 100), ...top(true, since) }]
+  fs.writeFileSync(path.join(root, 'stock-peg', 'stock-peg-2026-12-02.jsonl'), rows.map((r) => JSON.stringify(r)).join('\n') + '\n')
+  const w = await loadWindow(root, NOW, 24)
+  const c = createWindowCache({ root, windowH: 24, now: () => NOW }); await c.refresh()
+  const pa = w.byToken.get(A).points, pc = c.get().window.byToken.get(A).points
+  check('the window keeps it as the fifth field, the cache the same', pa[0][4] === null && pa[1][4] === Date.parse(since) && JSON.stringify(pa) === JSON.stringify(pc), JSON.stringify(pa))
+  fs.rmSync(root, { recursive: true, force: true })
+}
+
 
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) { console.log(failures.join('\n')); process.exit(1) }

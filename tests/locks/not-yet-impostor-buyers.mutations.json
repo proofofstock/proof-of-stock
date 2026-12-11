@@ -1,0 +1,22 @@
+{
+  "_finding": "Base 03.12: 'block not found' at a pinned block is asked again on the same node, bounded, before the next node.",
+  "target": "scripts/stocks/impostor-buyers.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/impostor-buyers.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "no retry",
+      "find": "NOT_YET.test(String(e.message)) && attempt < NOT_YET_TRIES - 1) {",
+      "replace": "NOT_YET.test(String(e.message)) && false) {",
+      "expect": "FAIL \"block not found\" twice, then an answer"
+    },
+    {
+      "name": "unbounded retry",
+      "find": "NOT_YET.test(String(e.message)) && attempt < NOT_YET_TRIES - 1) {",
+      "replace": "NOT_YET.test(String(e.message)) && attempt < 40) {",
+      "expect": "FAIL ...a node that stays behind: three tries in all, then the next node"
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "_finding": "The recorder keeps the stillness clocks across runs and hands them to the peg rule; without them a frozen pool is never seen.",
+  "target": "scripts/stocks/stock-peg.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/stock-peg.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the peg rule is not told which pools stand still",
+      "find": "{ referenceAssets: C.referenceAssets, still })",
+      "replace": "{ referenceAssets: C.referenceAssets })",
+      "expect": "FAIL ...for 6 hours, the reference 2% away: frozen"
+    },
+    {
+      "name": "the clocks are not kept between runs",
+      "find": "    try { writeStill(outDir, forgetStill(stillState, now())) } catch (_) { /* the clocks start again */ }\n",
+      "replace": "",
+      "expect": "FAIL the clocks are kept between runs, in pool-still.json"
+    }
+  ]
+}

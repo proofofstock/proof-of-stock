@@ -587,7 +587,7 @@ answer for the free tier, with `signals[]` as described there.
 | Name | Type | Required | Constraint |
 |---|---|---|---|
 | `chain` | string | no | `base` or `robinhood`; omit for both |
-| `types` | string[] | no | signal types (`issuer_listed`, `issuer_delisted`, `multiplier_changed`, `pause_changed`, `lookalike_opened`, `lookalike_changed`, `lookalike_closed`, `premium_above`, `premium_back`, `b20_rule_changed`, `pool_drop`, `pool_drained`, `pool_gone`) |
+| `types` | string[] | no | signal types (`issuer_listed`, `issuer_delisted`, `multiplier_changed`, `pause_changed`, `lookalike_opened`, `lookalike_changed`, `lookalike_closed`, `premium_above`, `premium_back`, `pool_frozen`, `b20_rule_changed`, `pool_drop`, `pool_drained`, `pool_gone`) |
 | `tokens` | string[] | no | 1 to 50 token addresses; a token also matches a look-alike that copies it |
 | `since` | string | no | an ISO time: only facts at or after it |
 

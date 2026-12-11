@@ -6,7 +6,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { newAudit, auditDayFile, auditDue, auditChecks, auditAll, pegDayFile, AUDIT_FINDINGS, AUDIT_TOKENS_NAMED, AUDIT_BUDGET_MS } from './peg-audit.mjs'
+import { newAudit, auditDayFile, auditDue, auditChecks, auditAll, pegDayFile, AUDIT_FINDINGS, AUDIT_TOKENS_NAMED, AUDIT_BUDGET_MS, EPISODE_KINDS, episodesOf, newEpisodes } from './peg-audit.mjs'
 import { digestKind, foldDigest, digestMessage, emptyDigest, DIGEST_LINE_CHARS } from './alert-digest.mjs'
 
 let passed = 0, failed = 0
@@ -37,7 +37,7 @@ console.log('the recorder\'s own promises')
   check('a premium that is not the DEX price over the reference', only([row({ premium: 0.02 })], 'premium_arithmetic'))
   check('...or one with no reference or DEX price to compute it from', only([row({ reference: { price_usd: null, spread: 0.001 } })], 'premium_arithmetic') && only([row({ dex_price_usd: null })], 'premium_arithmetic'))
   check('no premium and no reason', only([row({ premium: null })], 'premium_without_reason'))
-  check('a premium with a reason beside it', only([row({ premium_refused: 'pools_disagree' })], 'reason_with_premium'))
+  check('a premium with a reason beside it', only([row({ premium_refused: 'sources_disagree' })], 'reason_with_premium'))
   check('a premium against a quote wider than the rule allows, or crossed', only([row({ reference: { price_usd: 100, spread: 0.0101 } })], 'premium_on_wide_quote') && only([row({ reference: { price_usd: 100, spread: -0.001 } })], 'premium_on_wide_quote'))
   check('...a quote exactly at the limit, or with no spread, is fine', kinds([row({ reference: { price_usd: 100, spread: 0.01 } }), row({ reference: { price_usd: 100 } })]).length === 0)
   check('...a refused reading against a wide quote is the rule working', kinds([refused({ premium_refused: 'reference_spread_wide', reference: { price_usd: 100, spread: 0.05 } })]).length === 0)
@@ -141,6 +141,40 @@ console.log('in the daily message')
   d = foldDigest(d, [{ key: 'audit:base:2026-12-05', bad: true, text: 'again' }], T0).digest
   check('the same chain and day is not told twice', d.events.filter((e) => e.key === 'audit:base:2026-12-05').length === 1)
 }
+
+console.log('episodes: lone pool, frozen pool, pools_disagree, reference age (peg audit follow-up, 12.12)')
+{
+  check('the four episode kinds, after the others', EPISODE_KINDS.join() === 'lone_pool,frozen_pool,pools_disagree,reference_old' && AUDIT_FINDINGS.slice(-4).every((f) => f.episode && !f.recorder))
+  const shown = (premium, over = {}) => row({ dex_price_usd: 100 * (1 + premium), premium: 100 * (1 + premium) / 100 - 1, pools: { eligible: 1, top: [{ pair_address: '0xp1', price_usd: 100 * (1 + premium) }] }, ...over })
+  check('a premium of 3% or more from the only eligible pool: lone_pool', only([shown(0.03)], 'lone_pool') && only([shown(-0.04)], 'lone_pool'))
+  check('...under 3%, or with another eligible pool, or refused: nothing', kinds([shown(0.029), shown(0.05, { pools: { eligible: 2, top: [{ pair_address: '0xp1', price_usd: 105 }, { pair_address: '0xp2', price_usd: 105 }] } })]).length === 0 && kinds([refused({ pools: { eligible: 1, top: [] } })]).length === 0)
+  const fz = (frozen) => ({ top: [{ pair_address: '0xp1', price_usd: 101, frozen, still_since: at(-400) }] })
+  check('a deepest pool the recorder called frozen, shown or refused: frozen_pool', only([row({ pools: fz(true) })], 'frozen_pool') && only([refused({ premium_refused: 'pool_frozen', pools: fz(true) })], 'frozen_pool'))
+  check('...not frozen, or another pool frozen: nothing', kinds([row({ pools: fz(false) }), row({ dex_pool: '0xp2', pools: fz(true) })]).length === 0)
+  check('a premium refused as pools_disagree: pools_disagree', only([refused({ premium_refused: 'pools_disagree' })], 'pools_disagree'))
+  const open = '2026-12-04T15:00:00Z', closed = '2026-12-05T15:00:00Z' // a Friday in session, a Saturday
+  check('a premium shown in the regular session against a reference older than the open-session limit: reference_old', only([row({ observed_at: open, reference: { price_usd: 100, spread: 0.001, age_s: 1801 } })], 'reference_old'))
+  check('...at the limit, outside the session, or refused: nothing', kinds([row({ observed_at: open, reference: { price_usd: 100, spread: 0.001, age_s: 1800 } }), row({ observed_at: closed, reference: { price_usd: 100, spread: 0.001, age_s: 90_000 } }), refused({ observed_at: open, reference: { price_usd: 100, age_s: 9000 } })]).length === 0)
+  // New since the day before.
+  const a = newAudit()
+  for (const s of ['OLD', 'NEW1', 'NEW2']) a.add(refused({ symbol: s, token_address: '0x' + s.padEnd(40, '0').slice(0, 40).replace(/[^0-9a-f]/gi, 'a'), premium_refused: 'pools_disagree' }))
+  a.add(row({ symbol: 'FRZ', pools: fz(true) }))
+  const r = { ...a.result(), partial: false }
+  check('the day\'s tokens of each episode kind, for the next day', JSON.stringify(episodesOf(r)) === JSON.stringify({ frozen_pool: ['FRZ'], pools_disagree: ['NEW1', 'NEW2', 'OLD'] }), JSON.stringify(episodesOf(r)))
+  const prev = { pools_disagree: ['OLD'], frozen_pool: ['FRZ'] }
+  check('tokens the day before did not have are new; one that goes on is not', JSON.stringify(newEpisodes(r, prev)) === JSON.stringify([{ kind: 'pools_disagree', tokens: ['NEW1', 'NEW2'] }]))
+  const c = auditChecks({ chain: 'robinhood', name: 'Robinhood Chain', day: '2026-12-05', result: r, prev })
+  check('the daily entry says the new ones first, and how many', /\(4 read, 1 with a premium, 2 new episode\(s\)\):\n- NEW pools disagree: NEW1, NEW2\.\n/.test(c[0].text), c[0].text)
+  check('without the day before\'s tokens nothing is called new', !/- NEW /.test(auditChecks({ chain: 'robinhood', day: '2026-12-05', result: r })[0].text))
+  const episodes = {}
+  const read = async () => r
+  await auditAll({ chains: [{ chain: 'robinhood', root: 'x' }, { chain: 'base', root: 'y' }], day: '2026-12-05', read, prev: { robinhood: prev }, episodes })
+  check('auditAll hands each chain the day before\'s tokens and fills the day\'s', JSON.stringify(episodes.robinhood) === JSON.stringify(episodesOf(r)) && JSON.stringify(episodes.base) === JSON.stringify(episodesOf(r)))
+  const kept = {}
+  const out = await auditAll({ chains: [{ chain: 'robinhood', root: 'x' }], day: '2026-12-05', read: async () => ({ ...r, partial: true }), prev: { robinhood: prev }, episodes: kept })
+  check('a day read only in part is not compared, and keeps the day before\'s tokens', !/- NEW /.test(out[0].text) && JSON.stringify(kept.robinhood) === JSON.stringify(prev))
+}
+
 
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) { console.log(failures.join('\n')); process.exit(1) }

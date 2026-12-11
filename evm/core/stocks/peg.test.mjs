@@ -66,7 +66,7 @@ console.log('peg reading')
   check('...and a look-alike symbol is not the reference asset: the address is', pegReading(T, { price_usd: 4.095 }, [pair({ quoteToken: { address: MEME, symbol: 'USDG' }, priceUsd: '4.1' })], { referenceAssets: refs }).premium_refused === 'no_eligible_pool')
   check('a quote-side pool against the stable still prices it', pegReading(T, { price_usd: 100 }, [pair({ baseToken: { address: USD, symbol: 'USDG' }, quoteToken: { address: T }, priceUsd: '1', priceNative: '0.0099', liquidity: { usd: 80_000 } })], { referenceAssets: refs }).premium_refused === null)
 
-  check('every refusal is one of the schema enum', ['no_reference', 'pairs_unavailable', 'no_pairs', 'no_eligible_pool', 'sources_disagree', 'pools_disagree', 'reference_spread_wide', 'implausible_vs_reference'].every((x) => PEG_REFUSALS.includes(x)) && PEG_REFUSALS.length === 8)
+  check('every refusal is one of the schema enum', ['no_reference', 'pairs_unavailable', 'no_pairs', 'no_eligible_pool', 'sources_disagree', 'pools_disagree', 'reference_spread_wide', 'implausible_vs_reference', 'pool_frozen'].every((x) => PEG_REFUSALS.includes(x)) && PEG_REFUSALS.length === 9 && PEG_REFUSALS[PEG_REFUSALS.length - 1] === 'pool_frozen')
   {
     const schema = JSON.parse(fs.readFileSync(new URL('../../../schemas/v2/stock-peg.schema.json', import.meta.url), 'utf8'))
     const inSchema = schema.properties.premium_refused.enum.filter((x) => x !== null)
@@ -290,6 +290,30 @@ console.log('a pool counts no deeper than twice its dollar side (methodology rev
   const both = pegReading(T, { price_usd: 100 }, [heavy, balanced])
   check('of two eligible pools the deeper by counted depth prices the token', both.dex_pool === P2 && both.pools.eligible === 2 && both.pools.top[1].liquidity_usd === 40_000, JSON.stringify({ pool: both.dex_pool, top: both.pools.top.map((t) => t.liquidity_usd) }))
 }
+
+console.log('a frozen pool sets no premium alone (peg audit follow-up, 12.12)')
+{
+  const P1 = '0x' + '11'.repeat(20), P2 = '0x' + '22'.repeat(20), P3 = '0x' + '33'.repeat(20)
+  const frozen = { since: '2026-12-10T09:00:00.000Z', frozen: true }, live = { since: '2026-12-10T15:00:00.000Z', frozen: false }
+  const one = [pair({ pairAddress: P1, priceUsd: '105', liquidity: { usd: 500_000 } })]
+  const r = pegReading(T, { price_usd: 100 }, one, { still: new Map([[P1, frozen]]) })
+  check('a frozen deepest pool with no other pool refuses the premium as pool_frozen, its price kept', r.premium === null && r.premium_refused === 'pool_frozen' && r.dex_price_usd === 105 && r.dex_pool === P1, JSON.stringify(r))
+  check('...and its row says since when it stood still, and that it is frozen', r.pools.top[0].still_since === frozen.since && r.pools.top[0].frozen === true)
+  const notYet = pegReading(T, { price_usd: 100 }, one, { still: new Map([[P1, { since: frozen.since, frozen: false }]]) })
+  check('a still pool not (yet) frozen keeps its premium', notYet.premium_refused === null && near(notYet.premium, 0.05) && notYet.pools.top[0].frozen === false)
+  check('without a still map (an older recorder, a test) nothing changes and no field is added', pegReading(T, { price_usd: 100 }, one).premium_refused === null && !('frozen' in pegReading(T, { price_usd: 100 }, one).pools.top[0]))
+  const two = [...one, pair({ pairAddress: P2, priceUsd: '104', liquidity: { usd: 40_000 } })]
+  check('a live pool within 2% of the frozen one backs it: the premium stands', pegReading(T, { price_usd: 100 }, two, { still: new Map([[P1, frozen], [P2, live]]) }).premium_refused === null)
+  check('...a live pool with no still entry backs it too', pegReading(T, { price_usd: 100 }, two, { still: new Map([[P1, frozen]]) }).premium_refused === null)
+  const far = [...one, pair({ pairAddress: P2, priceUsd: '100.5', liquidity: { usd: 40_000 } })]
+  check('a live pool more than 2% away does not back it: pool_frozen', pegReading(T, { price_usd: 100 }, far, { still: new Map([[P1, frozen], [P2, live]]) }).premium_refused === 'pool_frozen')
+  const allFrozen = [...two, pair({ pairAddress: P3, priceUsd: '105', liquidity: { usd: 30_000 } })]
+  check('other frozen pools do not back it, however close', pegReading(T, { price_usd: 100 }, allFrozen, { still: new Map([[P1, frozen], [P2, frozen], [P3, frozen]]) }).premium_refused === 'pool_frozen')
+  check('a frozen pool that is not the deepest changes nothing', pegReading(T, { price_usd: 100 }, two, { still: new Map([[P2, frozen]]) }).premium_refused === null)
+  check('it is decided last: a wide quote keeps its own name', pegReading(T, { price_usd: 100, spread: 0.05 }, one, { still: new Map([[P1, frozen]]) }).premium_refused === 'reference_spread_wide')
+  check('...and an implausible pool keeps its own', pegReading(T, { price_usd: 10 }, one, { still: new Map([[P1, frozen]]) }).premium_refused === 'implausible_vs_reference')
+}
+
 
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) { for (const f of failures) console.log(f); process.exit(1) }

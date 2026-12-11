@@ -8,33 +8,33 @@
   "mutations": [
     {
       "name": "the pool is not compared (whole read)",
-      "find": "    e.points = e.points.map(([t, p, dex, pool, refAge]) => {\n      const still = dex == null ? null : prev ? prev.dex === dex && prev.pool === pool : null\n",
-      "replace": "    e.points = e.points.map(([t, p, dex, pool, refAge]) => {\n      const still = dex == null ? null : prev ? prev.dex === dex : null\n",
+      "find": "    e.points = e.points.map(([t, p, dex, pool, refAge, frozenSince]) => {\n      const still = dex == null ? null : prev ? prev.dex === dex && prev.pool === pool : null\n",
+      "replace": "    e.points = e.points.map(([t, p, dex, pool, refAge, frozenSince]) => {\n      const still = dex == null ? null : prev ? prev.dex === dex : null\n",
       "expect": "FAIL the same price from another pool: not still"
     },
     {
       "name": "the pool is not compared (five-minute cache)",
-      "find": "      const points = e.raw.map(([t, p, dex, pool, refAge]) => {\n        const still = dex == null ? null : prev ? prev.dex === dex && prev.pool === pool : null\n",
-      "replace": "      const points = e.raw.map(([t, p, dex, pool, refAge]) => {\n        const still = dex == null ? null : prev ? prev.dex === dex : null\n",
+      "find": "      const points = e.raw.map(([t, p, dex, pool, refAge, frozenSince]) => {\n        const still = dex == null ? null : prev ? prev.dex === dex && prev.pool === pool : null\n",
+      "replace": "      const points = e.raw.map(([t, p, dex, pool, refAge, frozenSince]) => {\n        const still = dex == null ? null : prev ? prev.dex === dex : null\n",
       "expect": "FAIL the same price from another pool: not still"
     },
     {
       "name": "a reading without a price resets the comparison (whole read)",
-      "find": "    e.points = e.points.map(([t, p, dex, pool, refAge]) => {\n      const still = dex == null ? null : prev ? prev.dex === dex && prev.pool === pool : null\n      if (dex != null) prev = { dex, pool }\n",
-      "replace": "    e.points = e.points.map(([t, p, dex, pool, refAge]) => {\n      const still = dex == null ? null : prev ? prev.dex === dex && prev.pool === pool : null\n      prev = dex != null ? { dex, pool } : null\n",
+      "find": "    e.points = e.points.map(([t, p, dex, pool, refAge, frozenSince]) => {\n      const still = dex == null ? null : prev ? prev.dex === dex && prev.pool === pool : null\n      if (dex != null) prev = { dex, pool }\n",
+      "replace": "    e.points = e.points.map(([t, p, dex, pool, refAge, frozenSince]) => {\n      const still = dex == null ? null : prev ? prev.dex === dex && prev.pool === pool : null\n      prev = dex != null ? { dex, pool } : null\n",
       "expect": "FAIL the same price from another pool: not still"
     },
     {
       "name": "a reading without a price resets the comparison (five-minute cache)",
-      "find": "      const points = e.raw.map(([t, p, dex, pool, refAge]) => {\n        const still = dex == null ? null : prev ? prev.dex === dex && prev.pool === pool : null\n        if (dex != null) prev = { dex, pool }\n",
-      "replace": "      const points = e.raw.map(([t, p, dex, pool, refAge]) => {\n        const still = dex == null ? null : prev ? prev.dex === dex && prev.pool === pool : null\n        prev = dex != null ? { dex, pool } : null\n",
+      "find": "      const points = e.raw.map(([t, p, dex, pool, refAge, frozenSince]) => {\n        const still = dex == null ? null : prev ? prev.dex === dex && prev.pool === pool : null\n        if (dex != null) prev = { dex, pool }\n",
+      "replace": "      const points = e.raw.map(([t, p, dex, pool, refAge, frozenSince]) => {\n        const still = dex == null ? null : prev ? prev.dex === dex && prev.pool === pool : null\n        prev = dex != null ? { dex, pool } : null\n",
       "expect": "FAIL the same price from another pool: not still"
     },
     {
       "name": "the flag is decided in file order",
       "find": "    e.points.sort((a, b) => a[0] - b[0])\n    let prev = null",
       "replace": "    let prev = null",
-      "expect": "FAIL every point is [time, premium, still, reference age], oldest first"
+      "expect": "FAIL every point is [time, premium, still, reference age, frozen since], oldest first"
     },
     {
       "name": "the latest row carries no flag",

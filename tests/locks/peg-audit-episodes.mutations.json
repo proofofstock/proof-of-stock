@@ -1,0 +1,40 @@
+{
+  "_finding": "The daily peg audit names new anomaly episodes (lone pool, frozen pool, pools_disagree, reference age) against the day before's tokens; a partial day or a missing day before calls nothing new.",
+  "target": "scripts/stocks/peg-audit.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/peg-audit.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "every token is new",
+      "find": "const fresh = tokens.filter((s) => !before.has(s))",
+      "replace": "const fresh = tokens",
+      "expect": "FAIL tokens the day before did not have are new"
+    },
+    {
+      "name": "a partial day is compared",
+      "find": "const p = prev && prev[chain] && !result?.partial ? prev[chain] : null",
+      "replace": "const p = prev && prev[chain] ? prev[chain] : null",
+      "expect": "FAIL a day read only in part is not compared"
+    },
+    {
+      "name": "a lone pool with another eligible pool",
+      "find": "&& r.pools?.eligible === 1) hit('lone_pool', sym)",
+      "replace": ") hit('lone_pool', sym)",
+      "expect": "FAIL ...under 3%, or with another eligible pool, or refused: nothing"
+    },
+    {
+      "name": "a frozen pool missed when refused",
+      "find": "if (refused === 'pool_frozen' || deepest?.frozen === true) hit('frozen_pool', sym)",
+      "replace": "if (deepest?.frozen === true && isShown) hit('frozen_pool', sym)",
+      "expect": "FAIL a deepest pool the recorder called frozen, shown or refused: frozen_pool"
+    },
+    {
+      "name": "the reference age outside the session",
+      "find": " && Number.isFinite(t) && usEquitySession(t).session === 'regular') hit('reference_old', sym)",
+      "replace": ") hit('reference_old', sym)",
+      "expect": "FAIL ...at the limit, outside the session, or refused: nothing"
+    }
+  ]
+}

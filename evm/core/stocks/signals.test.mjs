@@ -6,6 +6,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { frozenStarts } from "./signals.mjs"
 import { registrySignals, caseSignals, premiumCrossings, premiumSignals, b20Signals, poolSignals, poolEventsOf, parseFilter, matches, parseCursor, cursorOf, TYPE_NAMES, SIGNAL_TYPES, SOURCE_OF, PREMIUM_SIGNAL_AT } from './signals.mjs'
 import { createSignalStore } from '../../../apps/signals-store.mjs'
 import { HOLD_MS } from './pool-life.mjs'
@@ -263,6 +264,24 @@ console.log('a pool that did not trade did not move')
   const sig = premiumSignals({ chain: 'robinhood', byToken: new Map([[A(1), { points: [[t(0), 0.001, false], [t(1), 0.04, true], [t(2), 0.045, true]] }]]), records: [{ address: A(1), symbol: 'OKc' }], from: FROM, origin: O })
   check('the feed gives no signal for a rise only the reference made', sig.length === 0)
 }
+
+console.log('a frozen pool: only the reference moved (peg audit follow-up, 12.12)')
+{
+  const t = (i) => NOW - 3 * 86400e3 + i * 900e3
+  const F = t(0) - 6 * 3600e3, G = t(10) - 6 * 3600e3
+  const pts = [[t(0), 0.01, false, 60, null], [t(1), 0.03, true, 60, F], [t(2), null, true, 60, F], [t(3), 0.01, false, 60, null], [t(10), null, true, 60, G], [t(11), null, true, 60, G]]
+  const f = frozenStarts(pts)
+  check('one start per episode, at the first reading that calls the pool frozen', f.length === 2 && f[0].at === t(1) && f[0].frozen_since === F && f[1].at === t(10) && f[1].frozen_since === G, JSON.stringify(f))
+  check('a window that opens on a frozen pool says nothing about it', frozenStarts(pts.slice(1, 3)).length === 0)
+  check('readings without the field (older rows) give none', frozenStarts([[t(0), 0.01, false, 60], [t(1), 0.04, true, 60]]).length === 0)
+  const s = premiumSignals({ chain: 'robinhood', byToken: new Map([[A(1), { points: pts }]]), records: [{ address: A(1), symbol: 'RKLB' }], from: FROM, origin: O, session: () => ({ session: 'regular' }) })
+  const fz = s.filter((x) => x.type === 'pool_frozen')
+  check('premiumSignals gives a pool_frozen signal per episode, from the peg readings', fz.length === 2 && fz.every((x) => x.source === 'peg_readings' && x.token === A(1)), JSON.stringify(s.map((x) => x.type)))
+  check('...saying since when, and that only the reference moved', fz[0].data.frozen_since === iso(F) && fz[0].data.still_h === 6.3 && /only the issuer's reference moved/.test(fz[0].summary) && fz[0].evidence.url.includes('/api/passport?chain=robinhood'))
+  check('...with the same id when derived again', premiumSignals({ chain: 'robinhood', byToken: new Map([[A(1), { points: pts }]]), records: [{ address: A(1), symbol: 'RKLB' }], from: FROM, origin: O }).filter((x) => x.type === 'pool_frozen').map((x) => x.id).join() === fz.map((x) => x.id).join())
+  check('pool_frozen is a type of the feed, its meaning no advice', TYPE_NAMES.includes('pool_frozen') && SOURCE_OF.pool_frozen === 'peg_readings' && !/\b(buy|sell|avoid|should)\b/i.test(SIGNAL_TYPES.pool_frozen))
+}
+
 
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) { for (const l of failures) console.log(l); process.exit(1) }

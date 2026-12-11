@@ -364,7 +364,8 @@ A null premium always carries exactly one reason. They are decided in this order
 | `sources_disagree` | the chain and DexScreener or GeckoTerminal both priced the deepest eligible pool, and their prices for the token differ by more than 2% | set (the chain's) |
 | `reference_spread_wide` | the issuer's `spread` is above `0.01` (1%) or below 0 (crossed) | set |
 | `implausible_vs_reference` | the deepest pool's price is more than 4x or under 1/4 of the issuer's price: the pool is not this token's | set |
-| `pools_disagree` | decided last. The deepest eligible pool was priced by an aggregator alone (the chain did not read it), and the token's other eligible pools form a group within 2% of each other (at least 2, more than half of them, at least a quarter of its depth) whose every pool is more than 2% from it: a misread pool, not the market | set (the deepest pool's) |
+| `pools_disagree` | the deepest eligible pool was priced by an aggregator alone (the chain did not read it), and the token's other eligible pools form a group within 2% of each other (at least 2, more than half of them, at least a quarter of its depth) whose every pool is more than 2% from it: a misread pool, not the market | set (the deepest pool's) |
+| `pool_frozen` | decided last. The deepest eligible pool's price has stood exactly still for at least 6 hours of readings while the issuer's reference moved more than 0.5% from where it was when the pool's price last changed, and no eligible pool that is not frozen prices the token within 2% of it: nobody traded at that price, so it sets no premium alone | set (the frozen pool's) |
 <!-- end of generated: peg-refusals -->
 
 <a id="field-premium_at_reference_time"></a>
@@ -573,6 +574,8 @@ Each entry of `top`:
 | `liquidity_usd` | number or null | USD: both sides, counted no deeper than twice `dollar_side_usd` when that is known ([why](../explanation/methodology.md#which-pools-count-and-why)) | the source gave none | `2000000` |
 | `dollar_side_usd` | number or null | USD: the stablecoin or WETH side alone | no source said what that side holds (GeckoTerminal); absent on readings before 07.12 | `1000000` |
 | `volume_h24_usd` | number or null | USD | the source gave none | `500000` |
+| `still_since` | string or null | ISO 8601 UTC | absent on readings before 12.12. Since when the recorder has seen this pool at exactly this price, across its runs | `"2026-12-12T09:15:00Z"` |
+| `frozen` | boolean | | absent on readings before 12.12. `true` when the price has stood still for at least 6 hours of readings while the issuer's reference moved more than 0.5% (see the `pool_frozen` note) | `false` |
 
 <a id="field-series"></a>
 ## `series`
@@ -641,6 +644,7 @@ Every gap in the answer is a code here. Codes appear in the order below, each at
 | `issuer_paused` | Base: `transfers.pause.issuer_paused` is `true` (the issuer has paused MINT or BURN on chain), from a current reading |
 | `sequencer_not_up` | Base: `oracles.sequencer.state` is not `up` (down, within its grace hour, or not read) |
 | `pool_inactive` | the deepest pool (`latest.dex_pool`) has had the same price at every reading for at least an hour, and its 24 h volume is under $1,000 or unknown. Such a pool is not trading: its premium is real chain state, but it moves only with the issuer's reference, so it says little about a market. The premium is kept. No `premium_above` signal is given for a rise where the pool's price stood still at both readings |
+| `pool_frozen` | the deepest pool (`latest.dex_pool`) is frozen: its entry in `latest.pools.top` says `frozen: true`, or `latest.premium_refused` is `pool_frozen`. Its price has stood exactly still for at least 6 hours of readings while the issuer's reference moved more than 0.5%: nobody traded at that price while the share traded. Its premium is refused unless an eligible pool that is not frozen agrees with it within 2% |
 
 At most one of `no_reference`, `reference_held_market_open` and `reference_held_market_closed` appears.
 

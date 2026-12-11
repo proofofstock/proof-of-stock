@@ -1,0 +1,40 @@
+{
+  "_finding": "Peg audit 05.12: pools nobody trades kept their last price for days, and their premium, moving only with the issuer's reference, was shown and signalled. A frozen deepest pool that no live pool backs sets no premium (pool_frozen), decided last. These mutations let it set one again, or let other frozen pools back it.",
+  "target": "evm/core/stocks/peg.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/peg.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a frozen deepest pool sets the premium alone",
+      "find": "  if (frozenAlone(ok[0], ok.slice(1))) return out('pool_frozen')\n",
+      "replace": "",
+      "expect": "FAIL a frozen deepest pool with no other pool refuses the premium as pool_frozen"
+    },
+    {
+      "name": "other frozen pools back a frozen one",
+      "find": "p._still?.frozen !== true && num(p._price) > 0",
+      "replace": "num(p._price) > 0",
+      "expect": "FAIL other frozen pools do not back it, however close"
+    },
+    {
+      "name": "a live pool backs it however far away",
+      "find": "&& Math.abs(price / num(p._price) - 1) <= MAX_POOL_DISAGREEMENT)",
+      "replace": ")",
+      "expect": "FAIL a live pool more than 2% away does not back it"
+    },
+    {
+      "name": "pool_frozen decided before the quote's spread",
+      "find": "  const spread = num(reference?.spread)\n",
+      "replace": "  if (frozenAlone(ok[0], ok.slice(1))) return out('pool_frozen')\n  const spread = num(reference?.spread)\n",
+      "expect": "FAIL it is decided last: a wide quote keeps its own name"
+    },
+    {
+      "name": "the row loses since when the pool stood still",
+      "find": "{ still_since: typeof p._still.since === 'string' ? p._still.since : null, frozen: p._still.frozen === true }",
+      "replace": "{ frozen: p._still.frozen === true }",
+      "expect": "FAIL ...and its row says since when it stood still, and that it is frozen"
+    }
+  ]
+}

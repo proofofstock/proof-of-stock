@@ -655,6 +655,29 @@ console.log('the GeckoTerminal lane')
   check('the lane asks one at a time, turns a failure into an error answer, and skips what is left at its stop time', JSON.stringify(asked) === JSON.stringify(['p', 'q']) && Array.isArray(got[0].pairs) && /429/.test(got[1].error) && got[2].skipped === true)
   check('needsAggregator: a v4 pool id or an undecodable pool only GeckoTerminal saw; not one DexScreener listed too', needsAggregator([{ pairAddress: '0x1' }], [{ pairAddress: '0x' + 'a'.repeat(64) }], {}) && needsAggregator([], [{ pairAddress: '0xbb' }], { pools: { '0xbb': { decoder: 'none' } } }) && !needsAggregator([{ pairAddress: '0xcc' }], [{ pairAddress: '0xCC', dexId: 'uniswap-v4' }], {}) && !needsAggregator([], [{ pairAddress: '0x' + 'd'.repeat(40), dexId: 'aerodrome' }], {}))
 }
+console.log('a frozen pool across runs (peg audit follow-up, 12.12)')
+{
+  const root = path.join(tmp, 'frozen')
+  const cb = (nav) => respond(200, { tokens: [{ contract_address: A, symbol: 'RKLBc', isin: 'US2', multiplier: '1', nav_price: String(nav), nav_price_updated_at: '2026-11-08T11:00:00Z', total_supply: '10' }] })
+  const run = (h, nav, price, extra = []) => runStockPeg({ chain: 'base', root, now: () => NOW + h * 3600e3, paceMs: 0, log: () => {}, fetchImpl: fetchFor({ coinbase: cb(nav), pairs: { [A]: [pairOf(A, price, 400_000), ...extra] } }) })
+  const day = (h) => new Date(NOW + h * 3600e3).toISOString().slice(0, 10)
+  const rowAt = (h) => lines(path.join(root, 'stock-peg', `stock-peg-${day(h)}.jsonl`)).filter((r) => r.observed_at === new Date(NOW + h * 3600e3).toISOString())[0] || {}
+  await run(0, 100, 103)
+  await run(3, 101, 103)
+  const early = rowAt(3)
+  check('a pool still for 3 hours while the reference moved: not frozen, the premium kept', early.premium_refused === null && early.pools.top[0].frozen === false && early.pools.top[0].still_since === new Date(NOW).toISOString() && validateV2('stock-peg', early).valid, JSON.stringify(early.pools?.top?.[0]))
+  await run(6, 102, 103)
+  const late = rowAt(6)
+  check('...for 6 hours, the reference 2% away: frozen, the premium refused as pool_frozen, its price kept', late.premium === null && late.premium_refused === 'pool_frozen' && late.dex_price_usd === 103 && late.pools.top[0].frozen === true && validateV2('stock-peg', late).valid, JSON.stringify({ r: late.premium_refused, top: late.pools?.top?.[0] }))
+  check('...counted in the run row', (lines(path.join(root, 'stock-peg', `stock-peg-runs-${day(6)}.jsonl`)).pop() || {}).refused?.pool_frozen === 1)
+  check('the clocks are kept between runs, in pool-still.json', fs.existsSync(path.join(root, 'stock-peg', 'pool-still.json')))
+  const live = { ...pairOf(A, 102.5, 40_000), pairAddress: '0x' + '34'.repeat(20) }
+  await run(7, 102, 103, [live])
+  check('a live pool within 2% backs it: the premium stands, the pool still called frozen', rowAt(7).premium_refused === null && rowAt(7).pools.top[0].frozen === true)
+  await run(8, 102, 103.2)
+  check('the pool traded: the clock starts again, the premium is back', rowAt(8).premium_refused === null && rowAt(8).pools.top[0].frozen === false)
+}
 fs.rmSync(tmp, { recursive: true, force: true })
+
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) { for (const f of failures) console.log(f); process.exit(1) }

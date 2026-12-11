@@ -1,0 +1,22 @@
+{
+  "_finding": "The readings window carries since when the deepest pool is frozen, from the row's own pool entry, in the whole read and the five-minute cache alike.",
+  "target": "evm/core/stocks/readings-window.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/readings-window.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "another pool's flag is read",
+      "find": "const d = typeof o?.dex_pool === 'string' ? top.find((p) => p && p.pair_address === o.dex_pool) : null",
+      "replace": "const d = top[0] || null",
+      "expect": "FAIL ...not frozen, another pool frozen, no field, no pool: null"
+    },
+    {
+      "name": "the cache drops the field",
+      "find": "  return [t, typeof o.premium === 'number' ? o.premium : null, dex, dex != null && typeof o.dex_pool === 'string' ? o.dex_pool : null, refAge, frozenSinceOf(o)]",
+      "replace": "  return [t, typeof o.premium === 'number' ? o.premium : null, dex, dex != null && typeof o.dex_pool === 'string' ? o.dex_pool : null, refAge, null]",
+      "expect": "FAIL the window keeps it as the fifth field, the cache the same"
+    }
+  ]
+}

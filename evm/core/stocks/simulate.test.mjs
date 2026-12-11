@@ -81,6 +81,9 @@ console.log('the verdict comes first')
   check('not listed, not an impostor: refused, said as "not in the registry", never "fake"', nl.verdict.reason === 'not_listed' && /not in the Coinbase registry on Base/.test(nl.summary) && !/is fake/.test(nl.summary))
   check('minted === false refuses: not_minted', refusalOf(listed, passport({ issuer: { minted: false } })) === 'not_minted')
   check('a Robinhood token is answered: minted null is not a refusal, and says minted_unknown', refusalOf(listed, passport({ issuer: { minted: null } })) === null && build({ passport: { issuer: { minted: null } } }).context.notes.includes('minted_unknown'))
+  // A frozen deepest pool (peg audit follow-up, 12.12): the passport's note reaches the buyer's context, and validates.
+  const frozenCtx = build({ passport: { notes: ['pool_frozen'] } })
+  check('a frozen deepest pool: pool_frozen in context.notes, and the answer validates', frozenCtx.context.notes.includes('pool_frozen') && valid(frozenCtx), JSON.stringify(valid.errors))
   check('paused by the issuer: refused with the list', refusalOf(listed, passport({ issuer: { paused: ['transfers'] } })) === 'paused')
   check('paused_unknown: a missing paused is not "not paused"', refusalOf(listed, passport({ issuer: { paused: undefined } })) === 'paused_unknown')
   // The pause comes from the verified issuer snapshot, not from a reading of ours that may be a day old.

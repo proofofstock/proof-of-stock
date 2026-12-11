@@ -20,7 +20,7 @@
     },
     {
       "name": "the recorder does not pass the reference assets",
-      "find": "      const reading = pegReading(rec.address, rec.reference, pairs, { referenceAssets: C.referenceAssets })",
+      "find": "      const reading = pegReading(rec.address, rec.reference, pairs, { referenceAssets: C.referenceAssets, still })",
       "replace": "      const reading = pegReading(rec.address, rec.reference, pairs)",
       "expect": "FAIL the recorder prices DJT from its USDG pool, not from the deeper memecoin pools"
     },

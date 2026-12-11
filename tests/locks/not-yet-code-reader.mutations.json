@@ -1,0 +1,22 @@
+{
+  "_finding": "Base 03.12: a public RPC is a pool of nodes, and the one that gets the batch can be a block behind the one that named the head. The code reader asks again on 'block not found', a bounded number of times.",
+  "target": "apps/code-reader.mjs",
+  "runner": [
+    "node",
+    "apps/code-reader.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "no retry",
+      "find": "if (!got.notYet || attempt >= NOT_YET_TRIES) break",
+      "replace": "break",
+      "expect": "FAIL two batches answered \"block not found\", the third read"
+    },
+    {
+      "name": "unbounded retry",
+      "find": "if (!got.notYet || attempt >= NOT_YET_TRIES) break",
+      "replace": "if (!got.notYet || attempt >= 50) break",
+      "expect": "FAIL a node that stays behind: three tries in all"
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "_finding": "A pool is frozen only when its price stood exactly still for FROZEN_POOL_S while the reference moved past FROZEN_REF_MOVE. Without the reference condition a weekend freezes every pool; without the restart a pool that traded stays frozen.",
+  "target": "evm/core/stocks/pool-still.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/pool-still.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a still reference freezes a pool too",
+      "find": "frozen: moved != null && moved > refMove && heldMs >= frozenS * 1000",
+      "replace": "frozen: heldMs >= frozenS * 1000",
+      "expect": "FAIL ...the reference did not move at all (a weekend): not frozen"
+    },
+    {
+      "name": "a change of price does not restart the clock",
+      "find": "  if (!prev || prev.price !== p) {",
+      "replace": "  if (!prev) {",
+      "expect": "FAIL any change of price restarts the clock"
+    },
+    {
+      "name": "the time condition dropped",
+      "find": " && heldMs >= frozenS * 1000 }",
+      "replace": " }",
+      "expect": "FAIL ...just under the time: not yet"
+    },
+    {
+      "name": "old pools never forgotten",
+      "find": "if (!(nowMs - Date.parse(v?.seen) < forgetMs)) delete state[k]",
+      "replace": "if (false) delete state[k]",
+      "expect": "FAIL a pool not seen for 7 days is forgotten"
+    }
+  ]
+}

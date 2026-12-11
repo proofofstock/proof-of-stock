@@ -18,6 +18,7 @@ import crypto from 'node:crypto'
 import { symbolLabel, nameLabel } from './untrusted-text.mjs'
 import { alertabilityOf, notAlertableLine, gapMayTrip, marketBlock, liveOf } from './market-block.mjs'
 import { GONE_AFTER_RUNS, TRACK_FROM_USD, HOLD_MS, HOLD_BOUNCED_MS, BOUNCE_MEMORY_MS } from './pool-life.mjs'
+import { FROZEN_POOL_S, FROZEN_REF_MOVE } from './pool-still.mjs'
 
 /** The premium a crossing is signalled at, as a fraction: the limit simulate_buy applies by default (simulate.mjs). */
 export const PREMIUM_SIGNAL_AT = 0.03
@@ -39,6 +40,7 @@ export const SIGNAL_TYPES = Object.freeze({
   lookalike_closed: 'a look-alike case closed: the issuer listed the token, or it no longer copies a listed stock',
   premium_above: `the premium of the token's deepest pool over the issuer's reference reached ${PREMIUM_SIGNAL_AT * 100}% either way, and the next reading held it; not when the pool's own price stood still at both readings (only the reference moved)`,
   premium_back: `the premium came back within ${PREMIUM_CLEAR_AT * 100}% after a premium_above, and the next reading held it`,
+  pool_frozen: `only the issuer's reference moved: the token's deepest pool has not traded for ${FROZEN_POOL_S / 3600} hours of readings while the reference moved more than ${FROZEN_REF_MOVE * 100}%; its price sets no premium unless a pool that trades agrees with it`,
   b20_rule_changed: 'a transfer rule the issuer\'s B20 contract enforces changed on Base: a pause, a policy, or the answer for a kind of account',
   pool_drop: `the depth of a tracked pool fell to half or less of its highest reading in the hour before, ${POOL_HOLD}`,
   pool_drained: `a tracked pool fell below $${TRACK_FROM_USD.toLocaleString('en-US')} of depth, ${POOL_HOLD}`,
@@ -50,7 +52,7 @@ export const TYPE_NAMES = Object.freeze(Object.keys(SIGNAL_TYPES))
 export const SOURCE_OF = Object.freeze({
   issuer_listed: 'issuer_registry', issuer_delisted: 'issuer_registry', multiplier_changed: 'issuer_registry', pause_changed: 'issuer_registry',
   lookalike_opened: 'lookalike_archive', lookalike_changed: 'lookalike_archive', lookalike_closed: 'lookalike_archive',
-  premium_above: 'peg_readings', premium_back: 'peg_readings',
+  premium_above: 'peg_readings', premium_back: 'peg_readings', pool_frozen: 'peg_readings',
   b20_rule_changed: 'b20_rules',
   pool_drop: 'pool_life', pool_drained: 'pool_life', pool_gone: 'pool_life',
 })
@@ -209,6 +211,25 @@ export const isAfterHours = (s) => !gapMayTrip(s)
 export { gapMayTrip }
 
 /**
+ * Where the token's deepest pool became frozen in its readings (oldest first): the first reading whose fifth field (since
+ * when the pool has been frozen, readings-window.mjs frozenSinceOf) is set after one where it was not, or set to another
+ * start. The state before the first reading is unknown, so a window that opens on a frozen pool says nothing: an episode
+ * is only one the readings saw begin. One per episode; its id is the start of the stillness, so the same episode read
+ * again is the same signal.
+ * @returns {Array<{ at, frozen_since, premium }>}
+ */
+export function frozenStarts (points) {
+  const out = []
+  let prev
+  for (const [t, p, , , since] of points || []) {
+    const cur = Number.isFinite(since) ? since : null
+    if (cur != null && prev !== undefined && prev !== cur) out.push({ at: t, frozen_since: cur, premium: typeof p === 'number' && Number.isFinite(p) ? p : null })
+    prev = cur
+  }
+  return out
+}
+
+/**
  * The premium crossings of every trusted record of a chain, from the readings window held in memory.
  * @param {Map} p.byToken   readings-window byToken: address -> { points }
  * @param {Array} p.records the trusted records (freshRecords): only these are read
@@ -247,6 +268,14 @@ export function premiumSignals ({ chain, byToken, records, from, origin, session
         // moving since (methodology review, 07.12).
         data: { premium: c.premium, first_premium: c.first_premium, first_at: iso(c.first_at), threshold: above ? PREMIUM_SIGNAL_AT : PREMIUM_CLEAR_AT, market: s ? s.session : null, after_hours: afterHours, alertable: al.alertable, not_alertable_reasons: al.not_alertable_reasons, reference_age_s: c.reference_age_s ?? null },
         evidence: { url: `${origin}/api/passport?chain=${chain}&address=${t}`, readings_day: iso(c.at).slice(0, 10), anchors_url: `${origin}/anchors/`, note: 'the premium readings of that day are in the day\'s data files, whose hashes the day\'s anchor timestamps' } }))
+    }
+    // Only the reference moved: the deepest pool stood still for hours while the share traded (pool-still.mjs).
+    for (const f of frozenStarts(e.points)) {
+      if (f.at < from) continue
+      out.push(make({ type: 'pool_frozen', chain, token: t, symbol: r.symbol ?? null, at: iso(f.at), idParts: [t, f.frozen_since],
+        summary: `The deepest pool of ${sym(r.symbol, t)} on ${chain} has not traded since ${iso(f.frozen_since)}: only the issuer's reference moved, by more than ${FROZEN_REF_MOVE * 100}%.`,
+        data: { frozen_since: iso(f.frozen_since), still_h: Math.round((f.at - f.frozen_since) / 360e3) / 10, premium: f.premium, market: session ? session(f.at).session : null },
+        evidence: { url: `${origin}/api/passport?chain=${chain}&address=${t}`, readings_day: iso(f.at).slice(0, 10), anchors_url: `${origin}/anchors/`, note: 'the readings of that day are in the day\'s data files, whose hashes the day\'s anchor timestamps; each row\'s pools.top carries still_since and frozen' } }))
     }
   }
   return out

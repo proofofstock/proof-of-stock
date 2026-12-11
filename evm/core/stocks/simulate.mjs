@@ -65,7 +65,8 @@ export const REVERT_KINDS = Object.freeze(['token_rule', 'stable_blocklist', 'mi
 export const PROBES = Object.freeze(['stable', 'token'])
 export const OVERRIDES = Object.freeze(['stable_balance', 'stable_allowance', 'native_balance'])
 /** The passport's notes that matter to a buyer, and our own minted_unknown (§5.8). */
-export const CONTEXT_NOTES = Object.freeze(['reference_held_market_closed', 'reference_held_market_open', 'trading_halted', 'multiplier_change_pending', 'reference_spread_wide', 'minted_unknown'])
+// pool_frozen (peg audit, 05.12): the deepest pool has not traded for hours while the share did; the quote may come from it.
+export const CONTEXT_NOTES = Object.freeze(['reference_held_market_closed', 'reference_held_market_open', 'trading_halted', 'multiplier_change_pending', 'reference_spread_wide', 'minted_unknown', 'pool_frozen'])
 
 /** The words no sentence of ours carries (§7). "simulate_buy", "a buy of $X" and "sell-back" are the allowed uses. */
 export const BANNED_WORDS = /\b(buy|buying|sell|selling|safe|unsafe|good|bad|cheap|expensive|deal|opportunity|recommend|recommended|should|arbitrage|profit)\b|go through|go ahead/i

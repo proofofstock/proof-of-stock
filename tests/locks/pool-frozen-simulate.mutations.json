@@ -1,0 +1,16 @@
+{
+  "_finding": "A frozen deepest pool (peg audit follow-up, 12.12) is named to a buyer in simulate_buy's context, from the passport's note.",
+  "target": "evm/core/stocks/simulate.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/simulate.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the note is not passed to the buyer",
+      "find": "'reference_spread_wide', 'minted_unknown', 'pool_frozen'])",
+      "replace": "'reference_spread_wide', 'minted_unknown'])",
+      "expect": "FAIL a frozen deepest pool: pool_frozen in context.notes"
+    }
+  ]
+}

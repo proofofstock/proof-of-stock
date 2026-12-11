@@ -69,7 +69,7 @@ export const NOTE_CODES = Object.freeze([
   'not_in_registry', 'no_readings', 'no_reference', 'reference_held_market_closed', 'reference_held_market_open',
   'trading_halted', 'paused', 'no_dex_price', 'pools_capped', 'multiplier_change_pending', 'calendar_unknown',
   'reference_spread_wide', 'reading_stale', 'not_minted', 'sources_disagree', 'pools_disagree', 'pool_price_implausible',
-  'transfers_restricted', 'transfers_paused', 'pool_inactive', 'issuer_paused', 'sequencer_not_up',
+  'transfers_restricted', 'transfers_paused', 'pool_inactive', 'issuer_paused', 'sequencer_not_up', 'pool_frozen',
 ])
 /**
  * `pool_inactive`: the deepest pool's price has stood still for at least POOL_INACTIVE_S of readings, and its trading
@@ -242,6 +242,10 @@ export function buildPassport ({ address, chainId, registry, readings = [], iden
     const vol = top && Number.isFinite(top.volume_h24_usd) ? top.volume_h24_usd : null
     if (since != null && Date.parse(latest.observed_at) - since >= POOL_INACTIVE_S * 1000 && (vol == null || vol < POOL_INACTIVE_VOLUME_USD)) notes.push('pool_inactive')
   }
+  // The recorder's own flag (evm/core/stocks/pool-still.mjs): the deepest pool's price has not moved for hours while the
+  // issuer's reference did. Refused as pool_frozen when no live pool backs it; named either way, since the premium of a
+  // frozen pool another pool agrees with is still that pool's price, not a trade.
+  if (latest && (latest.premium_refused === 'pool_frozen' || (latest.pools?.top || []).some((p) => p && p.pair_address === latest.dex_pool && p.frozen === true))) notes.push('pool_frozen')
 
   const inWindow = own.filter((r) => Date.parse(r.observed_at) >= from)
   const bySession = {}

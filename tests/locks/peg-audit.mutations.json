@@ -152,8 +152,8 @@
     },
     {
       "name": "an audit that throws breaks the run",
-      "find": ".catch((e) => ({ error: String((e && e.code) || e) }))\n    out.push",
-      "replace": "\n    out.push",
+      "find": ".catch((e) => ({ error: String((e && e.code) || e) }))\n    // A partial day",
+      "replace": "\n    // A partial day",
       "expect": "FAIL an audit that throws is one line"
     }
   ]

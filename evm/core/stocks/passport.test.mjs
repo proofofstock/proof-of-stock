@@ -239,5 +239,21 @@ console.log('a pool that does not trade')
   check('the note is a known code, and in the schema', NOTE_CODES.includes('pool_inactive') && JSON.stringify(schema).includes('"pool_inactive"'))
 }
 
+console.log('the frozen flag (peg audit follow-up, 12.12)')
+{
+  const now = Date.parse('2026-11-10T16:00:00Z')
+  const pools = (frozen) => ({ seen: 1, eligible: 1, capped: false, top: [{ pair_address: '0xpool', dex_id: 'uniswap', quote_symbol: 'USDC', price_usd: 190, liquidity_usd: 100_000, volume_h24_usd: 50_000, still_since: '2026-11-10T08:00:00.000Z', frozen }] })
+  const one = (over) => buildPassport({ address: A, chainId: 8453, registry: [cb()], readings: [reading('2026-11-10T15:59:00Z', null, { dex_price_usd: 190, dex_pool: '0xpool', ...over })], now })
+  const refused = one({ premium_refused: 'pool_frozen', pools: pools(true) })
+  check('a premium refused as pool_frozen: the note pool_frozen, and no "no DEX price"', refused.notes.includes('pool_frozen') && !refused.notes.includes('no_dex_price'), JSON.stringify(refused.notes))
+  const backed = one({ premium: 0.02, premium_refused: null, pools: pools(true) })
+  check('a frozen deepest pool a live pool backs: the premium kept, the note said', backed.notes.includes('pool_frozen') && backed.latest.premium === 0.02)
+  check('a pool not frozen: no note', !one({ premium: 0.02, premium_refused: null, pools: pools(false) }).notes.includes('pool_frozen'))
+  check('the pool entry keeps since when and whether it is frozen', backed.latest.pools.top[0].frozen === true && backed.latest.pools.top[0].still_since === '2026-11-10T08:00:00.000Z')
+  const schema = JSON.parse(fs.readFileSync(new URL('../../../docs/reference/passport.schema.json', import.meta.url), 'utf8'))
+  check('the note and the refusal are in the schema', NOTE_CODES.includes('pool_frozen') && schema.definitions.note.enum.includes('pool_frozen') && JSON.stringify(schema.definitions.pool.properties.frozen) === '{"type":"boolean"}')
+}
+
+
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) { for (const f of failures) console.log(f); process.exit(1) }

@@ -103,11 +103,24 @@ by more than **2%**, the premium is refused as `sources_disagree`; the chain's p
 the token's other eligible pools. Those vote once per address, and a pool whose own two sources disagree does not vote.
 If they form a group within **2%** of each other that has at least two pools, more than half of the voters and at least
 a quarter of the deepest pool's depth, and the deepest pool is more than 2% from every pool of that group, the premium
-is refused as `pools_disagree`; the deepest pool's price stays in `dex_price_usd`. It is decided last, after the other
-refusals. The case that started it was a pool whose kind the chain reader cannot decode, priced by an aggregator far
+is refused as `pools_disagree`; the deepest pool's price stays in `dex_price_usd`. It is decided after the other
+refusals, before `pool_frozen`. The case that started it was a pool whose kind the chain reader cannot decode, priced by an aggregator far
 from the issuer while the token's other pools agreed with the issuer. A price the chain read is never outvoted, because
 other pools can lag a real move; a real depeg moves the other pools too, and is reported however large
 (`MAX_POOL_DISAGREEMENT`, `MIN_AGREEING_POOLS`, `MIN_VOTING_DEPTH_SHARE` in the same file).
+
+**A frozen pool.** A pool that nobody trades keeps its last price, and its premium then moves only with the issuer's
+reference. The recorder keeps, across its runs, since when each pool has been at exactly one price
+(`evm/core/stocks/pool-still.mjs`). A pool is **frozen** when that price has stood still for **6 hours** of readings
+while the reference moved more than **0.5%** from where it was when the pool last traded: the share traded and the pool
+did not. A pool that stands still while the reference stands still too (a weekend, a held reference) is not frozen.
+The 6 hours were chosen from four weeks of readings of both chains: longer than nearly every stretch a pool with real
+volume stood still in an open session while its reference moved, short enough to name a pool that trades once in days
+on its first day. A frozen deepest pool that no other eligible, not frozen pool agrees with within 2% sets no premium:
+it is refused as `pool_frozen`, decided last, with its price kept in `dex_price_usd`. A pool against WETH changes its
+dollar price with ETH and is never called frozen. Each pool in `pools.top` carries `still_since` and `frozen`; the
+passport says `pool_frozen`, simulate_buy carries the note in `context.notes`, and the signal feed has a `pool_frozen`
+signal when a pool becomes frozen.
 
 The RPC can be replaced by setting `STP_RPC_BASE` or `STP_RPC_ROBINHOOD` (a keyed provider). The run row then says
 `onchain.rpc: "custom"`; the URL is never written, and the evidence always names the public RPC.
@@ -373,7 +386,8 @@ A null premium always comes with exactly one reason, decided in this order:
 | `sources_disagree` | the chain and an aggregator priced the deepest pool more than 2% apart; `dex_price_usd` is the chain's |
 | `reference_spread_wide` | the issuer's quote is wider than 1%, or crossed |
 | `implausible_vs_reference` | the deepest pool prices the token more than 4 times, or under 1/4 of, the issuer's price: the pool is not this token's; `dex_price_usd` is the pool's |
-| `pools_disagree` | decided last: the deepest pool, priced by an aggregator alone, is more than 2% from every pool of a group the token's other pools form (see above); `dex_price_usd` is the deepest pool's |
+| `pools_disagree` | the deepest pool, priced by an aggregator alone, is more than 2% from every pool of a group the token's other pools form (see above); `dex_price_usd` is the deepest pool's |
+| `pool_frozen` | decided last: the deepest pool's price has not moved for 6 hours while the issuer's reference moved more than 0.5%, and no other eligible pool that trades prices the token within 2% of it; `dex_price_usd` is the frozen pool's |
 <!-- end of generated: peg-refusals -->
 
 ### The reference's age

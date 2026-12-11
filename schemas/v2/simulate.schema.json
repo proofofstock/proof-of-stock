@@ -271,7 +271,7 @@
       "properties": {
         "market": { "type": "object", "required": ["session"] },
         "reference": { "type": ["object", "null"] },
-        "notes": { "type": "array", "items": { "enum": ["reference_held_market_closed", "reference_held_market_open", "trading_halted", "multiplier_change_pending", "reference_spread_wide", "minted_unknown"] } },
+        "notes": { "type": "array", "items": { "enum": ["reference_held_market_closed", "reference_held_market_open", "trading_halted", "multiplier_change_pending", "reference_spread_wide", "minted_unknown", "pool_frozen"] } },
         "liquidity": { "type": ["object", "null"] },
         "market_quote": { "type": ["object", "null"], "additionalProperties": false, "required": ["source", "price_usd", "bid", "ask", "served_at", "age_s", "halted"], "properties": { "source": { "const": "robinhood" }, "price_usd": { "type": "number" }, "bid": { "type": ["number", "null"] }, "ask": { "type": ["number", "null"] }, "served_at": { "type": ["string", "null"] }, "age_s": { "type": ["integer", "null"] }, "halted": { "type": ["boolean", "null"] } }, "description": "only where the issuer gives no price (no reference): Robinhood's mid for the same share times the token's multiplier, per token, with when Robinhood answered and its halt flag. For orientation; no decision, rule or figure of the answer comes from it" },
         "transfers": {

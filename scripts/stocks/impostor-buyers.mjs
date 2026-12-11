@@ -75,7 +75,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { isEntryPoint } from '../lib/invoked-directly.mjs'
 import { dataRoot } from './data-roots.mjs'
-import { ONCHAIN, SEL, call, args, encodeAggregate3, decodeAggregate3Result, priceFromSqrt, MULTICALL3 } from './onchain-pools.mjs'
+import { ONCHAIN, SEL, call, args, encodeAggregate3, decodeAggregate3Result, priceFromSqrt, MULTICALL3, NOT_YET, NOT_YET_TRIES, NOT_YET_PAUSE_MS } from './onchain-pools.mjs'
 import { MIRRORS } from './issuer-mirror.mjs'
 import { logsRangeOf, logsSpanFor, RANGE_REFUSED } from './rpc-operators.mjs'
 import { V4_POOL_MANAGERS } from '../../apps/simulate/quote-kyberswap.mjs'
@@ -289,6 +289,9 @@ export function rpcClient ({ fetchImpl, urls, budget, sleep, paceMs = PACE_MS, w
           last = e
           if (e && e.tooMany) tooMany = true
           if (e && e.status === 429 && attempt < waits.length) { await sleep(waits[attempt]); continue }
+          // A node of a public pool behind the one that named the head: the block is there a second later (onchain-pools.mjs
+          // PIN_BEHIND says why). Asked again, NOT_YET_TRIES in all, before the next node.
+          if (e && (e.status == null || e.status >= 500) && NOT_YET.test(String(e.message)) && attempt < NOT_YET_TRIES - 1) { await sleep(NOT_YET_PAUSE_MS); continue }
           if (e && e.status === 429) restUntil.set(url, now() + restMs)
           break
         }

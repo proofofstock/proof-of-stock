@@ -785,5 +785,21 @@ console.log('no address but the look-alike\'s in anything published')
 }
 
 check('the hourly budget is bounded', RUN_BUDGET.calls <= 500 && RUN_BUDGET.ms <= 5 * 60e3)
+console.log('a node behind the pinned block is asked again (peg audit follow-up, 12.12)')
+{
+  const N1 = 'https://n1.example', N2 = 'https://n2.example'
+  const mk = (behind) => {
+    const asked = [], slept = []
+    let left = behind
+    const ask = rpcClient({ fetchImpl: async (u) => { asked.push(u); if (u === N1 && left > 0) { left--; return { ok: true, status: 200, json: async () => ({ jsonrpc: '2.0', id: 1, error: { code: -32000, message: 'block not found' } }) } } return { ok: true, status: 200, json: async () => ({ jsonrpc: '2.0', id: 1, result: u === N1 ? '0xa' : '0xb' }) } }, urls: [N1, N2], budget: { calls: 50, spent: 0 }, sleep: async (ms) => { slept.push(ms) }, paceMs: 0 })
+    return { ask, asked, slept }
+  }
+  let c = mk(2)
+  check('"block not found" twice, then an answer, all from the same node, a short pause between', (await c.ask('eth_call', [{}, '0x10'])) === '0xa' && c.asked.length === 3 && c.asked.every((u) => u === N1) && c.slept.length === 2 && c.slept.every((ms) => ms > 0 && ms <= 1000), JSON.stringify(c))
+  c = mk(99)
+  check('...a node that stays behind: three tries in all, then the next node', (await c.ask('eth_call', [{}, '0x10'])) === '0xb' && c.asked.filter((u) => u === N1).length === 3 && c.asked[3] === N2, JSON.stringify(c.asked))
+}
+
+
 console.log(`\n${passed} passed, ${failed} failed`)
 process.exit(failed ? 1 : 0)

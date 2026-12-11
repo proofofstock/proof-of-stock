@@ -1021,10 +1021,15 @@ if (isEntryPoint(import.meta.url)) {
   checks.push({ key: 'probe:state', bad: !stateKept, text: stateKept ? 'The live probe keeps its state again.' : `The live probe cannot write its state (${probeFile}): its "two runs in a row" alerts and the fault counter cannot fire until it can. Look at the disk and the unit's ReadWritePaths.` })
   // Once a day, the day before's readings through the peg audit (peg-audit.mjs), into the daily message. Its day is marked
   // before it runs: an audit that cannot be marked does not run every 15 minutes, and one that fails is not retried.
+  // The day before's episode tokens ride in the same file (peg-audit.mjs EPISODE_KINDS): the next audit names the new ones.
   const auditFile = path.join(stateDir, 'audit.json')
-  const auditDay = auditDue({ lastDay: smallState(auditFile).day, now })
-  if (auditDay && writeSmall(auditFile, { day: auditDay })) {
-    checks.push(...await auditAll({ day: auditDay, chains: Object.entries(roots).map(([chain, root]) => ({ chain, name: CHAIN_NAME[chain], root })) }))
+  const auditState = smallState(auditFile)
+  const auditDay = auditDue({ lastDay: auditState.day, now })
+  const prevEpisodes = auditState.episodes && typeof auditState.episodes === 'object' ? auditState.episodes : null
+  if (auditDay && writeSmall(auditFile, { day: auditDay, episodes: prevEpisodes })) {
+    const episodes = {}
+    checks.push(...await auditAll({ day: auditDay, chains: Object.entries(roots).map(([chain, root]) => ({ chain, name: CHAIN_NAME[chain], root })), prev: prevEpisodes, episodes }))
+    writeSmall(auditFile, { day: auditDay, episodes })
   }
   const sent = []
   // The B20 outbox: its events after our cursor, read page by page from the site (docs/b20-transfers-tz.md §5).

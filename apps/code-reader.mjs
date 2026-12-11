@@ -21,7 +21,7 @@
 //   per-call error inside an HTTP 200, or a head behind the last reading's, fails the cycle (outside review, 10.12). A
 //   beacon that does not answer leaves its tokens without a fingerprint in that cycle, counted. A failure is logged
 //   with a fixed word, never a provider's text.
-import { rpcUrlOf } from '../scripts/stocks/onchain-pools.mjs'
+import { rpcUrlOf, NOT_YET, NOT_YET_TRIES, NOT_YET_PAUSE_MS } from '../scripts/stocks/onchain-pools.mjs'
 import { PROXY_SLOTS, PROXY_KINDS, BEACON_IMPLEMENTATION_CALL, codeKeccak, hasDelegatecall, implementationOf, resolveProxy, fingerprintOf } from '../evm/core/stocks/code-fingerprint.mjs'
 
 /** Calls per JSON-RPC batch. */
@@ -48,7 +48,11 @@ async function batchCall (fetchImpl, url, calls) {
   try { j = JSON.parse(text) } catch (_) { throw new Error('bad_answer') }
   if (!Array.isArray(j)) throw new Error('bad_answer')
   const byId = new Map(j.map((x) => [x && x.id, x]))
-  return calls.map((_, id) => { const x = byId.get(id); return x && !x.error && typeof x.result === 'string' ? x.result : null })
+  const out = calls.map((_, id) => { const x = byId.get(id); return x && !x.error && typeof x.result === 'string' ? x.result : null })
+  // Whether a call failed because this node has not reached the pinned block yet (the next node of a public pool behind
+  // the one that named the head): the chunk is then asked again (notYet in createCodeReader).
+  out.notYet = j.some((x) => x && x.error && NOT_YET.test(String(x.error.message)))
+  return out
 }
 
 /**
@@ -59,12 +63,12 @@ async function batchCall (fetchImpl, url, calls) {
  * @param {Function} [o.permit]   one node answer of the server's cap, or false when they are spent
  * @param {Function} [o.log]
  */
-export function createCodeReader ({ fetchImpl, env = process.env, now = Date.now, permit = () => true, log = () => {} } = {}) {
+export function createCodeReader ({ fetchImpl, env = process.env, now = Date.now, permit = () => true, log = () => {}, notYetPauseMs = NOT_YET_PAUSE_MS } = {}) {
   const codes = new Map() // chain|address -> { hash, delegates }: non-empty runtime code, immutable since EIP-6780
   const readings = new Map() // chain -> { block, at, byAddress: Map(address -> fingerprint) }
   const beacons = new Map() // chain|token -> its beacon last cycle: asked implementation() in the next cycle's batch
   const running = new Map() // chain -> Promise
-  const counters = { cycles: 0, failed: 0, skipped_no_permit: 0, calls: 0, beacon_unanswered: 0 }
+  const counters = { cycles: 0, failed: 0, skipped_no_permit: 0, calls: 0, beacon_unanswered: 0, not_yet_retries: 0 }
   const key = (chain, a) => `${chain}|${a}`
 
   async function cycle (chain, addresses) {
@@ -75,7 +79,21 @@ export function createCodeReader ({ fetchImpl, env = process.env, now = Date.now
     if (!permit()) { counters.skipped_no_permit++; return }
     const call = async (calls) => {
       const out = []
-      for (let i = 0; i < calls.length; i += CHUNK) { const part = calls.slice(i, i + CHUNK); counters.calls += part.length; out.push(...await batchCall(fetchImpl, url, part)) }
+      for (let i = 0; i < calls.length; i += CHUNK) {
+        const part = calls.slice(i, i + CHUNK)
+        // ⚠ "BLOCK NOT FOUND" IS ASKED AGAIN, A BOUNDED NUMBER OF TIMES (peg audit, 05.12): a public RPC is a pool of nodes,
+        //   and the one that gets the batch can be a block behind the one that named the head. NOT_YET_TRIES in all,
+        //   notYetPauseMs apart; then the cycle fails as before and the last reading stays.
+        let got = null
+        for (let attempt = 1; ; attempt++) {
+          counters.calls += part.length
+          got = await batchCall(fetchImpl, url, part)
+          if (!got.notYet || attempt >= NOT_YET_TRIES) break
+          counters.not_yet_retries++
+          await new Promise((resolve) => setTimeout(resolve, notYetPauseMs))
+        }
+        out.push(...got)
+      }
       return out
     }
     const block = await headNumber(fetchImpl, url)

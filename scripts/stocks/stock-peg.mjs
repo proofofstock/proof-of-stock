@@ -39,7 +39,8 @@ import { validateV2 } from '../../schemas/v2/validate.mjs'
 import { readCoinbase, readRobinhood, readShareQuotes, marketQuoteOf, midMoved } from '../../evm/core/stocks/registries.mjs'
 import { BASE_DESCRIPTOR } from '../../evm/chains/base/descriptor.mjs'
 import { ROBINHOOD_DESCRIPTOR } from '../../evm/chains/robinhood/descriptor.mjs'
-import { pegReading, DEXSCREENER_PAIR_CAP } from '../../evm/core/stocks/peg.mjs'
+import { pegReading, eligiblePools, DEXSCREENER_PAIR_CAP, MIN_POOL_LIQUIDITY_USD } from '../../evm/core/stocks/peg.mjs'
+import { stillAt, forgetStill } from '../../evm/core/stocks/pool-still.mjs'
 import { mergePairs } from './gecko-pools.mjs'
 import { GECKO_PACE_MS, GECKO_BUDGET, readTopups, writeTopups, schedule, startLane, needsAggregator } from './gecko-lane.mjs'
 import { prepareOnchain, readTokenOnchain, mergeOnchain, learn, evidenceOf, saveOnchain, ONCHAIN, rpcUrlsOf } from './onchain-pools.mjs'
@@ -142,6 +143,24 @@ export function unchangedSince (state, address, reference, atIso) {
   return state[address].since
 }
 
+// Since when each pool's price has stood still, across runs (evm/core/stocks/pool-still.mjs), keyed by token and pool:
+// a frozen deepest pool sets no premium alone (peg.mjs pool_frozen). A missing or broken file starts the clocks again,
+// which can only delay a flag, never raise one.
+const STILL_FILE = 'pool-still.json'
+function readStill (dir) { try { const o = JSON.parse(fs.readFileSync(path.join(dir, STILL_FILE), 'utf8')); return o && typeof o === 'object' && !Array.isArray(o) ? o : {} } catch (_) { return {} } }
+function writeStill (dir, state) { const f = path.join(dir, STILL_FILE); const tmp = f + '.tmp-' + process.pid; fs.writeFileSync(tmp, JSON.stringify(state)); fs.renameSync(tmp, f) }
+/** Each eligible pool's stillness at this reading, as pegReading takes it: Map(pool -> { since, frozen }). */
+export function stillOf (state, token, pairs, reference, atIso, referenceAssets) {
+  const out = new Map()
+  if (!Array.isArray(pairs)) return out
+  for (const p of eligiblePools(token, pairs, MIN_POOL_LIQUIDITY_USD, referenceAssets)) {
+    const k = String(p.pairAddress || '').toLowerCase()
+    if (!k || out.has(k)) continue
+    out.set(k, stillAt(state, `${String(token).toLowerCase()}:${k}`, p._price, reference?.price_usd, atIso))
+  }
+  return out
+}
+
 export async function runStockPeg ({ chain, root, fetchImpl = fetch, now = () => Date.now(), paceMs = 250, geckoPaceMs = GECKO_PACE_MS, geckoBudget = null, log = console.log,
   deadline = null, // ms since epoch, or null for none; see the header
   env = process.env, // STP_RPC_BASE / STP_RPC_ROBINHOOD replace the public RPC (scripts/stocks/onchain-pools.mjs)
@@ -181,6 +200,7 @@ export async function runStockPeg ({ chain, root, fetchImpl = fetch, now = () =>
   }
 
   const since = readSince(outDir)
+  const stillState = readStill(outDir)
   const topups = readTopups(outDir)
   let lane = null
   try {
@@ -270,7 +290,8 @@ export async function runStockPeg ({ chain, root, fetchImpl = fetch, now = () =>
       if (chainRead && chainRead.reads.size) sources.push('onchain')
       const source = sources.length ? sources.join('+') : 'dexscreener'
       const at = now()
-      const reading = pegReading(rec.address, rec.reference, pairs, { referenceAssets: C.referenceAssets })
+      const still = stillOf(stillState, rec.address, pairs, rec.reference, new Date(at).toISOString(), C.referenceAssets)
+      const reading = pegReading(rec.address, rec.reference, pairs, { referenceAssets: C.referenceAssets, still })
       // Capped is DexScreener's cap, cleared only by GeckoTerminal showing the end of the list.
       reading.pools.capped = stillCapped != null ? stillCapped : dsCapped
       // Complete: every source this run counts on answered, and no list was cut at its cap. Only then does a pool missing
@@ -326,6 +347,7 @@ export async function runStockPeg ({ chain, root, fetchImpl = fetch, now = () =>
     run.aborted = String(e && e.message || e).slice(0, 300)
   } finally {
     try { writeSince(outDir, since) } catch (_) { /* the next run re-learns */ }
+    try { writeStill(outDir, forgetStill(stillState, now())) } catch (_) { /* the clocks start again */ }
     try { writeTopups(outDir, topups, now()) } catch (_) { /* the next run schedules from what it sees */ }
     lane?.stop()
     if (chainState) { const err = saveOnchain(chainState, outDir); if (err) log('[stock-peg] pool book not written: ' + err) }
