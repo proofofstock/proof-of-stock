@@ -7,8 +7,10 @@
 // (apps/stocks-analytics.mjs callersToday), never from or into a file.
 // Every value from data is escaped: MCP client names and page paths come from outside.
 //
-// One screen on a desktop: KPI tiles, then tabs. The tabs are radio inputs and CSS (no script); the histograms are
-// inline SVG drawn here, with geometry attributes and classes only, since the CSP has no 'unsafe-inline' for styles.
+// KPI tiles, then tabs; the page scrolls and every block is as tall as its content (owner, 11.12: held to one screen,
+// blocks could not be seen at 100% zoom; apps/stats-layout-browser.test.mjs). The tabs are radio inputs and CSS (no
+// script); the histograms are inline SVG drawn here, with geometry attributes and classes only, since the CSP has no
+// 'unsafe-inline' for styles. A table, and a chart on a phone, scrolls sideways in its own .sx-scroll strip.
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -103,7 +105,7 @@ function cameFromCard (days) {
   const { hosts, loadsSince } = cameFrom(days)
   const dm = (d) => `${d.slice(8, 10)}.${d.slice(5, 7)}`
   const body = hosts.length
-    ? `<table class="sx-table"><thead><tr><th>host</th><th class="n">people</th><th class="n">page loads</th><th>busiest days, people/loads</th></tr></thead><tbody>${hosts.slice(0, 12).map((h) => `<tr><td class="cut" title="${esc(h.host)}">${esc(h.host)}</td><td class="n">${h.people}</td><td class="n">${loadsSince ? h.loads : '·'}</td><td>${esc(h.days.slice(0, 4).map((d) => `${dm(d.day)} ${d.people}/${loadsSince ? d.loads : '·'}`).join(' · '))}</td></tr>`).join('')}</tbody></table>${hosts.length > 12 ? `<p class="sx-more">+${hosts.length - 12} more hosts</p>` : ''}`
+    ? `<div class="sx-scroll"><table class="sx-table"><thead><tr><th>host</th><th class="n">people</th><th class="n">page loads</th><th>busiest days, people/loads</th></tr></thead><tbody>${hosts.slice(0, 12).map((h) => `<tr><td class="cut" title="${esc(h.host)}">${esc(h.host)}</td><td class="n">${h.people}</td><td class="n">${loadsSince ? h.loads : '·'}</td><td>${esc(h.days.slice(0, 4).map((d) => `${dm(d.day)} ${d.people}/${loadsSince ? d.loads : '·'}`).join(' · '))}</td></tr>`).join('')}</tbody></table></div>${hosts.length > 12 ? `<p class="sx-more">+${hosts.length - 12} more hosts</p>` : ''}`
     : '<p class="sx-none">no referring site in the days shown</p>'
   const span = days && days.length ? `${dm(days[0].day)} to ${dm(days[days.length - 1].day)}` : ''
   const note = loadsSince ? `page loads kept since ${dm(loadsSince)}; before it, people only` : 'page loads not kept on any day shown; people only'
@@ -148,6 +150,10 @@ const underCaller = (s, callers, dropped = 0) => {
   }
 }
 
+// A value under a bar: from 1 000 up its thousands are set apart by a thin space, where it may break when the day's
+// column is narrower than the number, so it reads as one number on one line or two (owner, 11.12: the layout pass).
+const axisValue = (v) => (v != null && Number.isFinite(Number(v)) && Math.abs(Number(v)) >= 1000 ? esc(Number(v).toLocaleString('en-US').replace(/,/g, String.fromCharCode(0x2009))) : show(v))
+
 /**
  * A histogram: one slot per day (or run), bars from the baseline. `slots`: [{ label, title, value, front?, mark?, cls? }].
  * `front` is a part of `value` drawn over it (people who stayed 30 s, tool calls among requests); `mark` is a level
@@ -167,11 +173,11 @@ function histogram ({ title, legend = '', slots, kind = '', aria, single = false
       (hm ? `<line class="mk" x1="${x - 1}" x2="${x + bw + 1}" y1="${(100 - hm).toFixed(2)}" y2="${(100 - hm).toFixed(2)}" vector-effect="non-scaling-stroke"/>` : '') +
       `<title>${esc(s.title)}</title></g>`
   }).join('')
-  const axis = slots.map((s) => `<li class="${esc(s.cls || '')}"><b>${show(s.value)}</b><span>${esc(s.label)}</span></li>`).join('')
+  const axis = slots.map((s) => `<li class="${esc(s.cls || '')}"><b>${axisValue(s.value)}</b><span>${esc(s.label)}</span></li>`).join('')
   return `<figure class="sx-card sx-chart ${kind}">
       <figcaption class="sx-h"><h2>${esc(title)}</h2><span class="sx-leg">${legend}</span></figcaption>
-      <div class="sx-plot"><span class="sx-ymax">${esc(max)}</span>${slots.some((s) => s.value != null) ? '' : '<span class="sx-nodata">no data</span>'}<svg class="sx-svg" viewBox="0 0 ${Math.max(1, slots.length) * step} 100" preserveAspectRatio="none" role="img" aria-label="${esc(aria || title)}"><line class="g0" x1="0" x2="${slots.length * step}" y1="100" y2="100" vector-effect="non-scaling-stroke"/>${grid}${bars}</svg></div>
-      <ol class="sx-x">${axis}</ol>
+      <div class="sx-chartbody sx-scroll"><div class="sx-plot"><span class="sx-ymax">${esc(max)}</span>${slots.some((s) => s.value != null) ? '' : '<span class="sx-nodata">no data</span>'}<svg class="sx-svg" viewBox="0 0 ${Math.max(1, slots.length) * step} 100" preserveAspectRatio="none" role="img" aria-label="${esc(aria || title)}"><line class="g0" x1="0" x2="${slots.length * step}" y1="100" y2="100" vector-effect="non-scaling-stroke"/>${grid}${bars}</svg></div>
+      <ol class="sx-x">${axis}</ol></div>
     </figure>`
 }
 const key = (cls, text) => `<i class="sx-k ${cls}"></i>${esc(text)}`
@@ -407,12 +413,12 @@ export function statsPage ({ days, runs, exam, now, version, assets, ignoring = 
       title: `${CHAIN[c] || c}, run time`, kind: 'rec', legend: `${key('ok', 'ok')}${key('warn', '80%+ of budget')}${key('bad', 'stopped')}${key('mk', 'budget')}`, aria: `${CHAIN[c] || c}: the last runs' time against their budget`, single: true,
       slots: old.map((r) => ({ label: hhmm(r), value: r.duration_s ?? null, mark: r.budget_s ?? 0, cls: runState(r), title: `${String(r.started_at || '').slice(0, 16).replace('T', ' ')} UTC: ${r.duration_s ?? '?'} s${r.budget_s ? ` of ${r.budget_s}` : ''}, written ${r.rows_written ?? '?'}/${r.tokens_considered ?? '?'}${r.aborted ? `, stopped: ${String(r.aborted).slice(0, 80)}` : ''}` })),
     }) : ''
-    const table = rs.length ? `<table class="sx-table"><thead><tr><th>started UTC</th><th class="n">took</th><th class="n">written</th><th class="n">top-ups</th><th class="n">429</th><th>chain</th><th>stopped</th></tr></thead><tbody>${rs.map((r) => {
+    const table = rs.length ? `<div class="sx-scroll"><table class="sx-table"><thead><tr><th>started UTC</th><th class="n">took</th><th class="n">written</th><th class="n">top-ups</th><th class="n">429</th><th>chain</th><th>stopped</th></tr></thead><tbody>${rs.map((r) => {
       const n429 = n429Of(r)
       const took = r.duration_s != null ? `${r.duration_s} s${r.budget_s ? ` of ${r.budget_s}` : ''}` : ''
       const st = runState(r)
       return `<tr class="${st === 'ok' ? '' : st}"><td>${esc(hhmm(r))}</td><td class="n">${esc(took)}</td><td class="n">${show(r.rows_written)}/${show(r.tokens_considered)}</td><td class="n">${show(r.supplemented ?? 0)}${r.supplement_errors ? ` (${show(r.supplement_errors)} failed)` : ''}</td><td class="n">${n429}</td><td>${esc(r.onchain ? (r.onchain.breaker ? 'breaker open' : r.onchain.error ? 'unreachable' : `${r.onchain.tokens_read} read`) : '')}</td><td class="cut" title="${esc(r.aborted ? String(r.aborted) : '')}">${esc(r.aborted ? String(r.aborted).slice(0, 60) : '')}</td></tr>`
-    }).join('')}</tbody></table>` : '<p class="sx-none">no run today or yesterday</p>'
+    }).join('')}</tbody></table></div>` : '<p class="sx-none">no run today or yesterday</p>'
     return `<div class="sx-col">${chart}${card(`Recorder, ${CHAIN[c] || c}`, table, { sub: rs.length ? `last ${rs.length} runs, newest first · last hour: ${hourWords(recorderHour(rs, now))}` : '' })}</div>`
   }).join('')}</div>`
 
@@ -443,7 +449,7 @@ export function statsPage ({ days, runs, exam, now, version, assets, ignoring = 
   const dayRows = [...days].reverse().map(({ day, summary: s }) => s
     ? `<tr><td>${esc(day)}</td><td class="n">${show(s.people)}</td><td class="n">${show(s.engaged)}</td><td class="n">${show(s.median_visible_s)}</td><td class="n">${show(s.browsers_without_beacon)}</td><td class="n">${show(s.bots)}</td><td class="n">${show(s.tools)}</td><td class="n">${show(s.mcp_clients)}</td><td class="n">${num(s.mcp_use_agents)}</td><td class="n">${toolCalls(s)}</td><td class="n">${requests(s)}</td></tr>`
     : `<tr class="sx-empty"><td>${esc(day)}</td><td colspan="10">no data</td></tr>`).join('')
-  const dayTable = `<div class="sx-row c1 fit">${card('By day', `<table class="sx-table"><thead><tr><th>day</th><th class="n">people</th><th class="n">30 s+</th><th class="n">median s</th><th class="n">no beacon</th><th class="n">bots</th><th class="n">tools</th><th class="n">MCP agents</th><th class="n">called a tool</th><th class="n">tool calls</th><th class="n">MCP requests</th></tr></thead><tbody>${dayRows}</tbody></table>`, { sub: 'newest first, UTC' })}</div>`
+  const dayTable = `<div class="sx-row c1 fit">${card('By day', `<div class="sx-scroll"><table class="sx-table"><thead><tr><th>day</th><th class="n">people</th><th class="n">30 s+</th><th class="n">median s</th><th class="n">no beacon</th><th class="n">bots</th><th class="n">tools</th><th class="n">MCP agents</th><th class="n">called a tool</th><th class="n">tool calls</th><th class="n">MCP requests</th></tr></thead><tbody>${dayRows}</tbody></table></div>`, { sub: 'newest first, UTC' })}</div>`
 
   // Server: how fast the server answers, its upstreams, jobs, caches and process (apps/stocks-server-timings.mjs), built
   // there as HTML from aggregates only.
@@ -470,9 +476,9 @@ export function statsPage ({ days, runs, exam, now, version, assets, ignoring = 
     <div class="sx-top-line"><h1>Stats</h1><p class="sx-sub">Private · aggregates only, no address, no user agent · a person counts once a day · ${esc(range)}</p><span class="sx-built">built ${esc(new Date(now).toISOString().slice(0, 16).replace('T', ' '))} UTC · v${esc(version)}${restarts ? ` · ${esc(restarts)}; the day's counts are read from files and kept across them` : ''}</span></div>
     ${product}
     <div class="sx-kpis">${tiles}</div>
-    ${TABS.map(([id], i) => `<input class="sx-r sr" type="radio" name="sx-tab" id="sx-t-${id}"${i === 0 ? ' checked' : ''}>`).join('')}
+    <div class="sx-tabbed">${TABS.map(([id], i) => `<input class="sx-r sr" type="radio" name="sx-tab" id="sx-t-${id}"${i === 0 ? ' checked' : ''}>`).join('')}
     <nav class="sx-tabs" aria-label="Sections">${TABS.map(([id, label]) => `<label for="sx-t-${id}">${esc(label)}</label>`).join('')}</nav>
-    <div class="sx-panels">${TABS.map(([id, label]) => `<section class="sx-panel sx-p-${id}" aria-label="${esc(label)}">${panels[id]}</section>`).join('')}</div>
+    <div class="sx-panels">${TABS.map(([id, label]) => `<section class="sx-panel sx-p-${id}" aria-label="${esc(label)}">${panels[id]}</section>`).join('')}</div></div>
   </main>
 </body>
 </html>`

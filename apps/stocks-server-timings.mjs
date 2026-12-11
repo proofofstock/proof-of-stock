@@ -278,7 +278,7 @@ const ms = (v) => (v == null ? '·' : v >= 1000 ? (v / 1000).toFixed(v >= 10e3 ?
 const mb = (b) => (b ? Math.round(b / 1048576) + ' MB' : '·')
 const pct = (a, b) => (b ? (100 * a / b).toFixed(a / b < 0.1 ? 1 : 0) + '%' : '·')
 const card = (title, body, sub = '') => `<section class="sx-card"><div class="sx-h"><h2>${esc(title)}</h2>${sub ? `<span class="sx-leg">${esc(sub)}</span>` : ''}</div>${body}</section>`
-const table = (head, rows) => rows.length ? `<table class="sx-table"><thead><tr>${head.map((h, i) => `<th${i ? ' class="n"' : ''}>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c, i) => `<td${i ? ' class="n"' : ''}>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>` : '<p class="sx-none">nothing yet today</p>'
+const table = (head, rows) => rows.length ? `<div class="sx-scroll"><table class="sx-table"><thead><tr>${head.map((h, i) => `<th${i ? ' class="n"' : ''}>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c, i) => `<td${i ? ' class="n"' : ''}>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '<p class="sx-none">nothing yet today</p>'
 const merged = (tables) => { const h = {}; let n = 0, max = 0, slow = 0, s5xx = 0; for (const r of tables) { n += r.n; max = Math.max(max, r.max || 0); slow += r.slow || 0; s5xx += r.s5xx || 0; for (const [k, v] of Object.entries(r.hist || {})) h[k] = (h[k] || 0) + v } return { n, hist: h, max, slow, s5xx } }
 
 const ddmm = (day) => `${day.slice(8, 10)}.${day.slice(5, 7)}`
@@ -323,7 +323,7 @@ export function serverPanel (days, { now = Date.now(), uptimeS = null, since = n
     ['heap now / largest', `${mb(p.heap_now)} / ${mb(p.heap_max)}`],
     ...(uptimeS != null ? [['up for', uptimeS >= 86400 ? `${Math.floor(uptimeS / 86400)} d ${Math.floor(uptimeS % 86400 / 3600)} h` : `${Math.floor(uptimeS / 3600)} h ${Math.floor(uptimeS % 3600 / 60)} min`]] : []),
   ]
-  const proc = `<table class="sx-table"><tbody>${procRows.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${esc(v)}</td></tr>`).join('')}</tbody></table>`
+  const proc = `<div class="sx-scroll"><table class="sx-table"><tbody>${procRows.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${esc(v)}</td></tr>`).join('')}</tbody></table></div>`
   const dayRows = [...days].reverse().map(({ day, data }) => {
     if (!data) return [day, since && day < since ? `not collected before ${ddmm(since)}` : 'no record', '·', '·', '·', '·', '·', '·', '·', '·', '·']
     const all = merged(Object.values(data.requests || {}))

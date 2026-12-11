@@ -19,6 +19,11 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   stays for people and search, and is offered as the new field `page_by_ticker` on an issuer-listed token. A new field:
   a minor change.
 ### Fixed
+- **`/stats` can be read at 100% zoom** (owner, 11.12). The page was held to one screen, so a tab's panel got the height
+  left under the weekly block and the tiles: charts a few pixels tall and cards that scrolled inside themselves. Now the
+  page scrolls and every block is as tall as its content; text is 12 px or more and wraps instead of being cut; a wide
+  table, and a chart on a phone, scrolls in its own strip with a shadow at the edge; a phone no longer gets a page wider
+  than its screen; a click on a tab no longer scrolls back to the top. Layout only: no number changed.
 - **A node that hangs is left for the next one** (outside audit, 09.12). The callers give a chain call 5 s, and a node
   that held it that long used up the caller's time, which the failover read as the caller giving up: the hung node was
   never left or cooled. The failover now owns each try's time, the first one 3 s, or 60% of the call's own time where

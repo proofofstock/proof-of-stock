@@ -1,0 +1,23 @@
+{
+  "_finding": "Owner, 11.12: on /stats a six-digit value under a day's bar ran into the next day's, and a wide table or chart needs a strip of its own to scroll in rather than widening its card.",
+  "target": "apps/stocks-stats.mjs",
+  "runner": [
+    "node",
+    "apps/stats-layout-browser.test.mjs"
+  ],
+  "timeoutMs": 300000,
+  "mutations": [
+    {
+      "name": "big values under the bars are not grouped",
+      "find": "Math.abs(Number(v)) >= 1000 ?",
+      "replace": "Math.abs(Number(v)) >= Infinity ?",
+      "expect": "FAIL full page at 1280: no text is cut short"
+    },
+    {
+      "name": "a chart has no strip to scroll in on a phone",
+      "find": "<div class=\"sx-chartbody sx-scroll\">",
+      "replace": "<div class=\"sx-chartbody\">",
+      "expect": "FAIL full page at 390: no block hides content inside itself"
+    }
+  ]
+}
