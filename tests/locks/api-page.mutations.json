@@ -16,7 +16,7 @@
       "name": "a route outside the limit is priced like any other",
       "find": "if (cost === 0) return 'outside the limit'",
       "replace": "if (cost === 0) return '1 unit'",
-      "expect": "FAIL the routes outside the limit say so: the badge, /anchors/, /api/status/payments"
+      "expect": "FAIL the routes outside the limit say so: the badge, /anchors/"
     },
     {
       "name": "the copy buttons show before the script can make them work",

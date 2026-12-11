@@ -10,7 +10,7 @@ import { createAnalytics, appLabel, verdictClassOf, verdictsOf, mcpVerdicts, ref
 import { productOfRows } from '../scripts/stocks/analytics-report.mjs'
 import { productDays, weeksOf, productBlock, createPayers, ownWalletsOf, shortWallet, LOG_SPAN_MIN, RATE_LIMIT_TRIES, RATE_LIMIT_WAIT_MS, PAUSE_MAX_MS } from './stocks-product.mjs'
 import { statsPage } from './stocks-stats.mjs'
-import { USDC_BASE, TRANSFER_TOPIC } from './pass-sales.mjs'
+import { USDC_BASE, TRANSFER_TOPIC } from './base-rpc.mjs'
 
 let passed = 0, failed = 0
 const check = (label, cond, detail) => { if (cond) { passed++; console.log('  ok   ' + label) } else { failed++; console.log('  FAIL ' + label + (detail ? ': ' + detail : '')) } }

@@ -1,0 +1,16 @@
+{
+  "_finding": "Owner, 12.12: the Paid passes block on /status (one pass, settled from our own test wallet, and the x402 settlement text) put people off. /status shows no sales, no settlement count and no settling wallet; paying itself is unchanged.",
+  "target": "apps/stocks-status.mjs",
+  "runner": [
+    "node",
+    "apps/status-usage.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the Paid passes block comes back",
+      "find": "    ${usageSection(usage, agents, now)}\n",
+      "replace": "    ${usageSection(usage, agents, now)}\n    <section class=\"st-use st-pay\"><h2>Paid passes</h2><p class=\"st-detail\">1 settlement sent on Base</p></section>\n",
+      "expect": "FAIL /status has no Paid passes block"
+    }
+  ]
+}

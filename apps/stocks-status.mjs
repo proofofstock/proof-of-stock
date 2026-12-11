@@ -250,53 +250,7 @@ function proofsSection ({ chains, lists, anchor, heartbeat, now }) {
   return rows.length ? `<section class="st-chain st-proofs"><h2>Lists, feeds and proofs</h2>${rows.join('')}</section>` : ''
 }
 
-/**
- * Paid passes, from paymentsStatus(): on or off, paused or selling, and the wallet that settles every pass, linked on
- * BaseScan. A count we kept ourselves would be one more number to take on trust; the wallet's own transactions are the
- * list anyone can read (outside review, 21.11: "nothing shows a paid pass ever happened").
- */
-function paymentsSection (p, now) {
-  if (!p) return ''
-  if (!p.enabled) return '<section class="st-use st-pay"><h2>Paid passes</h2><p class="st-detail">Off on this server. The free tier answers as usual.</p></section>'
-  const w = /^0x[0-9a-fA-F]{40}$/.test(String(p.settlement_wallet)) ? p.settlement_wallet : null
-  const paused = p.paused_until && Date.parse(p.paused_until) > now
-  const state = paused ? `Selling is paused until ${esc(String(p.paused_until).slice(0, 16).replace('T', ' '))} UTC after failed settlements; the free tier answers as usual.` : 'On: 0.01 USDC on Base buys a 10-minute pass at ten times the free rate, paid over x402.'
-  const proof = w ? ` We settle every pass ourselves from one wallet, so each sale is a public transaction: <a href="https://basescan.org/address/${esc(w)}">${esc(w.slice(0, 6))}…${esc(w.slice(-4))} on BaseScan</a>. That wallet also pays the gas of those settlements; it holds no one else's funds.` : ''
-  // Since 22.11 an x402 v2 payment is settled by Coinbase's facilitator, not by the wallet above: those sales are not in
-  // the wallet's count, and the page says where they are instead of leaving the count to look complete.
-  const viaCdp = p.settles_v2 === 'cdp' ? ` Payments in x402 v2 are settled by Coinbase's x402 facilitator, so they are not in the wallet's count: <a href="${X402SCAN_SERVER}">see them on x402scan</a>.` : ''
-  return `<section class="st-use st-pay"><h2>Paid passes</h2>${salesOf(p.sales)}<p class="st-detail">${state}${proof}${viaCdp} <a href="docs/how-to/pay-per-call.md">How to pay</a>.</p></section>`
-}
-
-/** Our server's page on x402scan, where the sales settled by a facilitator it knows are counted. */
-export const X402SCAN_SERVER = 'https://www.x402scan.com/server/eb34ec2c-49f1-4b37-bee5-b3c86f0f79f1'
-const HASH_RE = /^0x[0-9a-f]{64}$/
-const short = (s) => `${s.slice(0, 6)}…${s.slice(-4)}`
-const dayOf = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
-
-/**
- * The sales, as the chain has them (apps/pass-sales.mjs): the settlement wallet's own transaction count, and its
- * latest settlement linked, and whether it was ours; a customer is never named by address (outside scan, 30.11). A
- * sale of our own is said to be ours, so a test purchase never reads as
- * a customer. Nothing until the first read from Base has come back.
- */
-function salesOf (s) {
-  if (!s || !Number.isInteger(s.settlement_transactions) || s.settlement_transactions < 0) return ''
-  const n = s.settlement_transactions
-  const tile = `<div class="st-use-row"><div class="st-use-tile"><b>${esc(n)}</b><span>${n === 1 ? 'settlement' : 'settlements'} sent on Base, one per pass sold: the wallet's own transaction count, read from the chain</span></div></div>`
-  const l = s.latest
-  if (n === 0 || !l || !HASH_RE.test(String(l.transaction))) return tile + (n === 0 ? '<p class="st-detail">No pass has been sold yet.</p>' : '')
-  const link = `<a href="https://basescan.org/tx/${esc(l.transaction)}">${esc(short(l.transaction))}</a>`
-  const when = l.at && Number.isFinite(Date.parse(l.at)) ? `, ${esc(dayOf(l.at))}` : ''
-  const who = !l.settled
-    ? ': it was sent and reverted, so it paid nothing out'
-    : l.ours
-      ? `, paid by our own test wallet${n === 1 ? '. No one else has bought a pass yet' : ''}`
-      : ', paid by a customer'
-  return `${tile}<p class="st-detail">Latest settlement: ${link} on BaseScan${when}${who}.</p>`
-}
-
-export function statusPage ({ chains, now, version, assets, usage = null, payments = null, lists = undefined, anchor = undefined, agents = undefined, heartbeat = undefined }) {
+export function statusPage ({ chains, now, version, assets, usage = null, lists = undefined, anchor = undefined, agents = undefined, heartbeat = undefined }) {
   const { overall, rows } = statusOf(chains)
   const headline = { ok: 'All systems up to date', late: 'Some data is running late', down: 'Part of the data is not updating' }[overall]
   const sub = { ok: 'Issuer lists, prices, transfer rules and the impostor lists are all within their schedule.', late: 'The passport still answers; some numbers are older than usual.', down: 'The passport still answers, with older data where a part has stopped. Each answer carries its own age.' }[overall]
@@ -323,7 +277,6 @@ export function statusPage ({ chains, now, version, assets, usage = null, paymen
     <div class="st-grid">${byChain}</div>
     ${proofsSection({ chains, lists, anchor, heartbeat, now })}
     ${usageSection(usage, agents, now)}
-    ${paymentsSection(payments, now)}
     <p class="st-note">Checked ${esc(new Date(now).toISOString().slice(0, 16).replace('T', ' '))} UTC · refreshes every minute · v${esc(version)} · for code: <a href="api/status">/api/status</a></p>
   </main>
   ${siteFoot()}

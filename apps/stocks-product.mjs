@@ -16,7 +16,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { productOfRows } from '../scripts/stocks/analytics-report.mjs'
-import { USDC_BASE, TRANSFER_TOPIC } from './pass-sales.mjs'
+import { USDC_BASE, TRANSFER_TOPIC } from './base-rpc.mjs'
 
 export const WEEKS = 8
 const DAY_MS = 864e5

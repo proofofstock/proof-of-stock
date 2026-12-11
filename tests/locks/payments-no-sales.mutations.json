@@ -1,0 +1,16 @@
+{
+  "_finding": "Owner, 12.12: no chain is read for a sales count any more. The payment state stp-health reads keeps its alerts' inputs and carries no sales; neither it nor /status reads Base.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the payment state reads sales from the chain again",
+      "find": "      purchase_unknown: purchaseUnknown.filter((e) => t - Date.parse(e.at) < 24 * 3600e3),\n",
+      "replace": "      purchase_unknown: purchaseUnknown.filter((e) => t - Date.parse(e.at) < 24 * 3600e3), sales: { settlement_transactions: Number(baseCall ? (baseCall('eth_getTransactionCount', [x402.wallet, 'latest']).catch(() => 0), 0) : 0) },\n",
+      "expect": "FAIL the payment state keeps what stp-health reads, and carries no sales"
+    }
+  ]
+}

@@ -116,7 +116,7 @@ import { findAcross, sameStockElsewhere, overview, matrix, isinsOfTicker, didYou
 import { symbolLabel, nameLabel, UNTRUSTED_TEXT_NOTE } from '../evm/core/stocks/untrusted-text.mjs'
 import { createExamCache, EXAM_CHIP_HTML } from './stocks-exam.mjs'
 import { boardOf, withBoard, BOARD_LIMIT } from './stocks-board.mjs'
-import { createPassSales, rpcCaller, OUR_PAYERS } from './pass-sales.mjs'
+import { rpcCaller, OUR_PAYERS } from './base-rpc.mjs'
 import { passBazaar, seriesBazaar, openApiOf } from './x402-discovery.mjs'
 import { createAgentTest, readJsonBody } from './stocks-agent-test.mjs'
 import { createSimulator } from './stocks-simulate.mjs'
@@ -485,7 +485,7 @@ export function createStocksWeb ({
   x402: x402Opts = {}, // evm/core/stocks/x402.mjs options; {} with no host env is off, and then nothing changes
   // The module itself, so a test can be a host that asked for passes and did not get it. Null is that host.
   x402Module = createX402,
-  // How the Paid passes block reads the settlement wallet on Base (apps/pass-sales.mjs): a JSON-RPC call function.
+  // How /stats reads USDC payments on Base (apps/stocks-product.mjs, apps/base-rpc.mjs): a JSON-RPC call function.
   // Unset, a node at STP_RPC_BASE or the public one, over fetchImpl; a test passes its own chain.
   baseCall = null,
   source, // the source link: undefined = package.json decides (stp.source_public), null = none, a URL = that URL
@@ -1308,7 +1308,7 @@ export function createStocksWeb ({
 
   // /stats "Product, per week": the paying wallets, from USDC's Transfer logs into the payee on Base (apps/stocks-product.mjs).
   // Read only when the page is opened, kept in memory only. Our own wallets are configuration (STP_STATS_OWN_WALLETS in
-  // /etc/pos/analytics.env, deployment/STATS.md), with the test wallet pass-sales already knows as ours. Only where
+  // /etc/pos/analytics.env, deployment/STATS.md), with our test wallet (apps/base-rpc.mjs OUR_PAYERS). Only where
   // passes are sold: a server without them builds no node caller and reads no chain (audit, 08.12). A transfer under
   // the pass price is no payment: anyone can send dust to an address.
   const productCache = new Map()
@@ -1319,15 +1319,6 @@ export function createStocksWeb ({
 
   /** What the server holds, per chain, with ages: the numbers behind /api/status and /status. */
   /** Paid passes, for stp-health: whether selling is paused, settlements to reconcile by hand, the wallet that pays gas. */
-  // What the settlement wallet has done, read from Base (outside review, 21.11). Only where passes are on: the free
-  // world reads no chain and its answer is unchanged.
-  const passSales = x402.enabled
-    ? createPassSales({ wallet: x402.wallet, payTo: x402Opts.payTo || process.env.STP_X402_PAY_TO, now, log,
-      call: baseCall || rpcCaller({ url: process.env.STP_RPC_BASE || 'https://mainnet.base.org', fetchImpl }), ...(baseCall ? { pauseMs: 0 } : {}) })
-    : null
-  // Who bought a pass is not ours to show (outside scan, 30.11): the sale's transaction stays, as proof a sale was made,
-  // and whether it was our own test wallet; the buyer's address does not. The chain itself is public, but we do not
-  // put a customer's wallet in our own status.
   // "Nothing to reconcile" must never stand for "could not read it" (outside review, 06.12): a record that throws or is
   // not a list is said as unreadable, and every entry is counted, also those past the 50 shown or too malformed to show.
   // An entry with no transaction (the facilitator never answered, outside review 08.12) is named by its ref: a hash of
@@ -1344,13 +1335,12 @@ export function createStocksWeb ({
       .slice(-50).map((e) => ({ transaction: TX_RE.test(String(e.transaction)) ? e.transaction : null, ...(TX_RE.test(String(e.transaction)) ? {} : { ref: e.ref }), why: /^[a-z_]{1,40}$/.test(String(e.why)) ? e.why : 'unknown', at: new Date(Date.parse(e.at)).toISOString() }))
     return { list, total: raw.length, unreadable: setAside }
   }
-  const withoutPayer = (snap) => (snap && snap.latest ? { ...snap, latest: (({ payer: _p, ...rest }) => rest)(snap.latest) } : snap)
   function paymentsStatus () {
     if (!x402.enabled) return { enabled: false }
     const t = now(), paused = typeof x402.pausedUntil === 'function' ? x402.pausedUntil() : 0
     return { enabled: true, settlement_wallet: x402.wallet || null, paused_until: paused > t ? new Date(paused).toISOString() : null,
       late_settlements: lateSettlements.filter((e) => t - Date.parse(e.at) < 24 * 3600e3),
-      purchase_unknown: purchaseUnknown.filter((e) => t - Date.parse(e.at) < 24 * 3600e3), sales: withoutPayer(passSales.snapshot()),
+      purchase_unknown: purchaseUnknown.filter((e) => t - Date.parse(e.at) < 24 * 3600e3),
       // Payments whose USDC may have reached the payee with no pass given, kept on disk by the module until the pass is
       // granted after all (outside audit, 06.12). The transaction, a reason code and a time: never the payer. A module
       // older than the record has no toReconcile, and says nothing.
@@ -2530,7 +2520,7 @@ export function createStocksWeb ({
     }
     if (sub === '/status') {
       analytics.load(clientIp(req), req.headers, '/status')
-      return send(res, 200, cachedPage('/status', () => withPageHead('/status', statusPage({ chains: statusNumbers(), lists: issuerLists(), anchor: anchorStatus(), agents: landingAgents(), heartbeat: heartbeatAnswer(healthHeartbeat, now()), now: now(), version: appVersion, payments: paymentsStatus(), usage: usageOf(dailySummaries({ dir: analyticsOpts.dir ?? process.env.STP_ANALYTICS_DIR ?? null, days: 7, today: new Date(now()).toISOString().slice(0, 10) })), assets: { css: `style.css?v=${version('/style.css')}`, docsCss: `docs.css?v=${version('/docs.css')}`, beacon: `beacon.js?v=${version('/beacon.js')}` } }), STATUS_DESCRIPTION)), 'text/html; charset=utf-8', { 'cache-control': 'no-store' })
+      return send(res, 200, cachedPage('/status', () => withPageHead('/status', statusPage({ chains: statusNumbers(), lists: issuerLists(), anchor: anchorStatus(), agents: landingAgents(), heartbeat: heartbeatAnswer(healthHeartbeat, now()), now: now(), version: appVersion, usage: usageOf(dailySummaries({ dir: analyticsOpts.dir ?? process.env.STP_ANALYTICS_DIR ?? null, days: 7, today: new Date(now()).toISOString().slice(0, 10) })), assets: { css: `style.css?v=${version('/style.css')}`, docsCss: `docs.css?v=${version('/docs.css')}`, beacon: `beacon.js?v=${version('/beacon.js')}` } }), STATUS_DESCRIPTION)), 'text/html; charset=utf-8', { 'cache-control': 'no-store' })
     }
     if (sub === '/history') {
       analytics.load(clientIp(req), req.headers, '/history')

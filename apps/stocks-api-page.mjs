@@ -125,9 +125,6 @@ export const HTTP_ROUTES = Object.freeze([
   { id: 'status-agents', path: '/api/status/agents', params: '', cost: 1, doc: 'route-status-agents',
     ask: 'How many AI agents used Proof of Stock in the last 30 days, when it was counted, and what counts as an agent.',
     example: (o) => `curl -s '${o}/api/status/agents'` },
-  { id: 'payments', path: '/api/status/payments', params: '', cost: 0, doc: 'route-status',
-    ask: 'The state of paid passes, for monitoring: on or off, who settles them, and the latest settlement.',
-    example: (o) => `curl -s '${o}/api/status/payments'` },
 ])
 
 /** What each MCP tool answers, in a line, and the arguments its example sends. Every tool the server lists has one. */

@@ -608,34 +608,24 @@ if (!x402mod) {
 }
 }
 
-// The sales on the payment state (apps/pass-sales.mjs), read from a chain the test plays. A stand-in for the payment
-// module, so this runs in every checkout and in CI, where the module (a host file) is absent.
-console.log('the payment state carries the sales read from Base')
+// The payment state for stp-health (/api/status/payments) with passes on: its alerts' inputs and who settles v2, and no
+// sales any more (owner, 12.12): no chain is read for it. A stand-in for the payment module, so this runs in every
+// checkout and in CI, where the module (a host file) is absent.
+console.log('the payment state reads no chain')
 {
   const W = '0x' + '5e'.repeat(20), PAYEE = '0x' + 'd6'.repeat(20)
   const chainCalls = []
-  const saleChain = async (method, params) => {
-    chainCalls.push(method)
-    if (method === 'eth_getTransactionCount') return params[1] === 'latest' || parseInt(params[1], 16) >= 7 ? '0x1' : '0x0'
-    if (method === 'eth_blockNumber') return '0x10'
-    if (method === 'eth_getBlockByNumber') return { timestamp: '0x691f0000', transactions: [{ hash: '0x' + 'c1'.repeat(32), from: params[0] === '0x7' ? W : '0x0', nonce: '0x0' }] }
-    if (method === 'eth_getTransactionReceipt') return { status: '0x1', logs: [{ address: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913', topics: [TRANSFER_TOPIC, '0x' + '0'.repeat(24) + 'ab'.repeat(20), '0x' + '0'.repeat(24) + PAYEE.slice(2)] }] }
-    throw new Error('unexpected ' + method)
-  }
+  const saleChain = async (method) => { chainCalls.push(method); throw new Error('unexpected ' + method) }
   const stand = () => ({ enabled: true, wallet: W, priceUsd: '0.01', passMinutes: 10, passRate: 600, pausedUntil: () => 0, passActive: () => false, accepts: () => null, purchase: async () => ({ ok: false, error: 'not in this test' }) })
   const appS = createStocksWeb({ listLocks: false, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402: { payTo: PAYEE }, x402Module: stand, baseCall: saleChain })
   const { port: ps } = await appS.start(0, '127.0.0.1')
   try {
-    const state = async () => (await fetch(`http://127.0.0.1:${ps}/stocks/api/status/payments`)).json()
-    const first = await state()
-    check('before the first read from Base the payment state has no sales, and asking starts the read', first.sales === null)
-    check('a module that does not say who settles v2 is our own settlement', first.settles_v2 === 'self')
-    let withSales
-    for (let i = 0; i < 50 && !(withSales = await state()).sales?.latest; i++) await new Promise((r) => setTimeout(r, 20))
-    check('the payment state carries the sales as Base has them: the count of the wallet and its latest settlement, never the buyer', withSales.sales?.settlement_transactions === 1 && withSales.sales.latest?.transaction === '0x' + 'c1'.repeat(32) && !('payer' in withSales.sales.latest) && withSales.sales.latest.ours === false, JSON.stringify(withSales.sales))
-    // The buyer of that sale ('ab' x 20 in the transfer the chain plays) by its address, not by a field name: a rename
-    // of the field would pass the check above and still show the wallet.
-    check('...the buyer\'s address is nowhere in the state, under any field name', !JSON.stringify(withSales).toLowerCase().includes('ab'.repeat(20)))
+    const state = await (await fetch(`http://127.0.0.1:${ps}/stocks/api/status/payments`)).json()
+    await new Promise((r) => setTimeout(r, 30))
+    const status = await (await fetch(`http://127.0.0.1:${ps}/stocks/status`)).text()
+    check('the payment state keeps what stp-health reads, and carries no sales', state.enabled === true && state.settlement_wallet === W && Array.isArray(state.to_reconcile) && !('sales' in state), JSON.stringify(state))
+    check('a module that does not say who settles v2 is our own settlement', state.settles_v2 === 'self')
+    check('neither the payment state nor /status reads the chain, and /status shows no Paid passes block', chainCalls.length === 0 && !/Paid passes|st-pay/.test(status), chainCalls.join(','))
   } finally { await appS.stop() }
   const appC = createStocksWeb({ listLocks: false, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402: { payTo: PAYEE }, x402Module: () => ({ ...stand(), settlesV2: 'cdp' }), baseCall: saleChain })
   const { port: pcd } = await appC.start(0, '127.0.0.1')
