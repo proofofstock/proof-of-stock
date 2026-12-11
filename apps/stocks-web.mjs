@@ -1890,9 +1890,12 @@ export function createStocksWeb ({
   // the app, so allowing it only told a browser page it could send one (pentest, 22.11).
   const MCP_HEADERS = Object.freeze({ 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type, accept, mcp-protocol-version, mcp-session-id, last-event-id', 'access-control-allow-methods': 'POST, OPTIONS', 'cache-control': 'no-store' })
 
+  const PEER = Symbol('peer')
   function clientIp (req) {
     // nginx sets X-Real-IP from the Cloudflare-restored client address; only trust it from the loopback proxy.
-    const peer = req.socket.remoteAddress || ''
+    // The peer as it was when the request arrived: a body reader that stopped early (a 413) destroys the request, and
+    // its socket is gone by the time the refusal is rate-gated (self-audit, 10.12: a 500 and a fault alert instead).
+    const peer = req[PEER] ?? (req.socket && req.socket.remoteAddress) ?? ''
     return /^(::ffff:)?127\.0\.0\.1$|^::1$/.test(peer) && req.headers['x-real-ip'] ? String(req.headers['x-real-ip']) : peer
   }
 
@@ -2769,6 +2772,7 @@ export function createStocksWeb ({
   }
 
   const server = http.createServer((req, res) => {
+    req[PEER] = (req.socket && req.socket.remoteAddress) || ''
     // Every answer is timed by route group (the path's first word, never the rest or the query) for /stats.
     const t0 = performance.now()
     res[STARTED] = t0

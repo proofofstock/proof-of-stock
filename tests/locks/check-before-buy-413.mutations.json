@@ -1,0 +1,16 @@
+{
+  "_finding": "Self-audit 10.12: a check_before_buy POST over its body cap got a 500 and counted an alerting fault, because the refusal's rate gate read the peer from the socket of a request the body reader had destroyed. The peer is kept from the request's arrival and read null-safe.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/security.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the peer is read from the socket only",
+      "find": "    const peer = req[PEER] ?? (req.socket && req.socket.remoteAddress) ?? ''",
+      "replace": "    const peer = req.socket.remoteAddress || ''",
+      "expect": "FAIL a check_before_buy body over its cap is a 413"
+    }
+  ]
+}

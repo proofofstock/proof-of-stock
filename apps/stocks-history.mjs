@@ -166,7 +166,9 @@ export function createHistoryStore ({ roots, now = () => Date.now(), log = () =>
     const index = s.registry.map(({ row, added_addresses, removed_addresses, changed_addresses, ...meta }) => meta)
     if (!date) return { chain, snapshots: index.slice().reverse(), count: index.length, error: s.error }
     // A real calendar day: Date.parse rolls 2026-02-30 over to 2 March, and an answer for another day than the one asked is wrong.
-    if (!DAY.test(date) || new Date(date + 'T00:00:00Z').toISOString().slice(0, 10) !== date) return { status: 400, error: 'date must be YYYY-MM-DD' }
+    // A day no calendar has (2026-13-45) is an Invalid Date, whose toISOString throws: a 400 too (self-audit, 10.12).
+    const day = DAY.test(date) ? new Date(date + 'T00:00:00Z') : null
+    if (!day || !Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== date) return { status: 400, error: 'date must be YYYY-MM-DD' }
     const end = Date.parse(date + 'T23:59:59.999Z')
     const pick = [...s.registry].reverse().find((r) => Date.parse(r.fetched_at) <= end)
     if (!pick) return { chain, date, snapshot: null, reason: s.registry.length ? `the archive begins ${s.registry[0].fetched_at.slice(0, 10)}` : 'no snapshot recorded yet' }

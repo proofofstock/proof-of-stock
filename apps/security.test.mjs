@@ -45,6 +45,12 @@ console.log('the history archive as the site reads it')
   store.refresh('base')
   const reg = store.registry('base')
   check('a registry row missing its lists is skipped, and the chain still loads', reg.count === 1 && reg.error === null, JSON.stringify({ count: reg.count, error: reg.error }))
+  // Self-audit, 10.12: a day no calendar has passed the YYYY-MM-DD shape and threw (an Invalid Date), a 500.
+  for (const d of ['2026-13-45', '9999-99-99', '0000-00-00', '2026-02-30']) {
+    let r
+    try { r = store.registry('base', { date: d }) } catch (e) { r = { threw: e.message } }
+    check(`a registry date no calendar has (${d}) is a 400, not a throw`, r && r.status === 400, JSON.stringify(r))
+  }
   const html = historyPage({ store, chains: ['base'], now: Date.now(), version: '0', assets: { css: 'a', docsCss: 'b' } })
   check('the empty case list says how many days, not a literal ${…}', html.includes('No new case in the last 7 days') && !html.includes('${'))
 }
@@ -207,6 +213,18 @@ console.log('lists are a window; the archive is not a download')
   check('...while a date, a time and a zoned time still pass', (await Promise.all(['2026-11-09', '2026-11-09T10:00', '2026-11-09T10:00:00.000Z', '2026-11-09T10:00:00+03:00'].map(raw))).every((t) => !JSON.parse(t).error))
   const cases = await fetch(`http://127.0.0.1:${port}/stocks/api/history/cases?chain=base&since=${encodeURIComponent('2026-11-09 (x)')}`)
   check('the HTTP API holds since to the same rule', cases.status === 400)
+  await app.stop()
+}
+
+console.log('an oversized check_before_buy body (self-audit, 10.12)')
+{
+  // The body reader stops at the cap and the request is destroyed; the refusal's rate gate read the peer from a socket
+  // that was gone, so the client got a 500 and the route counted a fault that alerts.
+  const app = createStocksWeb({ listLocks: false, roots: { base: path.join(tmp, 'cb413b'), robinhood: path.join(tmp, 'cb413r') }, fetchImpl: async () => ({ ok: false, status: 503, json: async () => ({}) }), log: () => {}, analytics: { enabled: false } })
+  const { port } = await app.start(0, '127.0.0.1')
+  const r = await fetch(`http://127.0.0.1:${port}/stocks/api/check_before_buy`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ chain: 'base', token: '0x' + 'a'.repeat(40), usd: 25, pad: 'x'.repeat(1100) }) }).catch((e) => ({ status: 'no answer: ' + e.message }))
+  const f = await (await fetch(`http://127.0.0.1:${port}/stocks/api/status/faults`)).json()
+  check('a check_before_buy body over its cap is a 413, as on /api/simulate, and no fault is counted', r.status === 413 && f.alerting === 0, JSON.stringify([r.status, f.alerting, f.routes && f.routes.check_before_buy]))
   await app.stop()
 }
 

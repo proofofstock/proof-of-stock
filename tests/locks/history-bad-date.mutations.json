@@ -1,0 +1,22 @@
+{
+  "_finding": "Self-audit 10.12: /api/history/registry threw on a YYYY-MM-DD day no calendar has (2026-13-45 is an Invalid Date, whose toISOString throws), a 500. Such a day is now a 400.",
+  "target": "apps/stocks-history.mjs",
+  "runner": [
+    "node",
+    "apps/security.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "an Invalid Date is not checked before toISOString",
+      "find": "    if (!day || !Number.isFinite(day.getTime()) || day.toISOString()",
+      "replace": "    if (!day || day.toISOString()",
+      "expect": "FAIL a registry date no calendar has (2026-13-45) is a 400, not a throw"
+    },
+    {
+      "name": "a rolled-over day is taken",
+      "find": "day.toISOString().slice(0, 10) !== date) return { status: 400",
+      "replace": "false) return { status: 400",
+      "expect": "FAIL a registry date no calendar has (2026-02-30) is a 400, not a throw"
+    }
+  ]
+}
