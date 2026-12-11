@@ -71,6 +71,8 @@ export interface Decision {
   policy_rule?: PolicyRule
   /** true when a buy above the policy's approveAboveUsd was approved through createGuard({ approve }) */
   approved?: boolean
+  /** with a policy, on an allow: the hold on the day's dollars this buy took; pass it to recordBuy or releaseBuy */
+  hold_id?: string
   reason: string
   /** On an impostor only: the issuer's contract, lowercase, and only when the guard found it on the issuer's own list itself (and, on Base, in the issuer's address form); otherwise null. */
   use_instead: string | null
@@ -130,7 +132,9 @@ export interface Guard {
   beforeBuy (p: BuyRequest): Promise<Decision>
   beforeBuyMany (chain: Chain, tokens: { tokenAddress: string, claimedSymbol?: string, usd?: number }[], options?: { spentLast24hUsd?: number }): Promise<Decision[]>
   /** tell the guard a buy went through, for the policy's rolling 24 hours (in memory, this process only) */
-  recordBuy (buy: { usd: number, at?: number }): void
+  recordBuy (buy: { usd: number, at?: number, hold?: string | null }): void
+  /** an allowed buy that will not be made: its held dollars go back to the day; true when a hold was released */
+  releaseBuy (decisionOrHoldId: Decision | string): boolean
   /** the policy in force, checked and frozen, or null */
   readonly policy: Readonly<Policy> | null
   /** the token's pause and Base's sequencer at the latest block; never throws */
@@ -147,6 +151,8 @@ export function policyCheck (policy: Readonly<Policy>, buy: { ticker?: string | 
 export function needsApproval (policy: Readonly<Policy> | null, usd: number): boolean
 /** The policy's day, in ms: a rolling 24 hours. */
 export const POLICY_DAY_MS: number
+/** How long an allowed buy holds its dollars against the day before recordBuy or releaseBuy, in ms. */
+export const POLICY_HOLD_MS: number
 
 export const VERSION: string
 export const DEFAULT_ENDPOINT: string

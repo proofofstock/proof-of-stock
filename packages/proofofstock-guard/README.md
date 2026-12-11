@@ -124,6 +124,14 @@ a typo never switches a limit off.
 - **It is a local layer, never the cap.** The guard holds no funds and cannot stop a swap it is not asked about. The
   most an agent can spend is what its wallet or an on-chain limit lets it (a spend permission, an allowance); the policy
   only refuses buys inside that. Whoever can change your code or its configuration can change the policy.
+- **An allowed buy holds its dollars at once.** With a policy, a `beforeBuy` that allows a buy counts its `usd` into
+  the day before anything is awaited, so calls in flight together never share the same room (three buys of $60 asked
+  in parallel under $100 a day: one is allowed). The decision carries `hold_id`: `recordBuy({ usd, hold })` turns the
+  hold into the record (a `recordBuy({ usd })` without it takes the oldest hold of the same dollars), and
+  `releaseBuy(decision)` gives the dollars back when the buy will not be made. A hold nobody settles ends after
+  `POLICY_HOLD_MS` (ten minutes), counted from the allow. A hold that ran out before the allow (an approval that took
+  longer) is taken again only if the day still has room; otherwise the buy is refused, `max_per_day`. With `hold`,
+  `recordBuy` touches that hold only, even one that has already ended.
 - **The day is kept in memory, in one process.** `recordBuy` counts into this guard only: a restart forgets it, and two
   processes (or two guards) each have a day of their own. Keep the record yourself and pass `spentLast24hUsd` to
   `beforeBuy` (and `beforeBuyMany`) whenever more than one process buys, or one may restart.

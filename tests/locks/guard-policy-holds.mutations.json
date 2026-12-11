@@ -1,0 +1,82 @@
+{
+  "_finding": "Self-audit 10.12: with a policy, an allowed buy held nothing against the day until recordBuy, so buys asked in parallel each saw the whole day free. An allow now holds its dollars before anything is awaited; recordBuy turns the hold into the record (never counted twice), releaseBuy gives it back, and a hold nobody settles ends after POLICY_HOLD_MS. Outside review of #472 (11.12): an allow re-checks its hold at the decision (a hold that ran out during a slow approval is taken again only if the day still has room, otherwise max_per_day; a live one runs from the allow), and recordBuy with a hold id touches only that hold.",
+  "target": "packages/proofofstock-guard/index.mjs",
+  "runner": [
+    "node",
+    "packages/proofofstock-guard/index.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the day does not count the holds",
+      "find": "mine + heldNow() + extra : NaN",
+      "replace": "mine + extra : NaN",
+      "expect": "FAIL three buys of $60 asked in parallel under $100 a day: one is allowed"
+    },
+    {
+      "name": "beforeBuy takes no hold",
+      "find": "    const hold = policy ? holdFor(usd) : null",
+      "replace": "    const hold = null",
+      "expect": "FAIL three buys of $60 asked in parallel under $100 a day: one is allowed"
+    },
+    {
+      "name": "the hold is taken after the registry was asked",
+      "find": "    const hold = policy ? holdFor(usd) : null\n    try {\n      const v = await verify(chain, tokenAddress)",
+      "replace": "    let hold = null\n    try {\n      const v = await verify(chain, tokenAddress)\n      hold = policy ? holdFor(usd) : null",
+      "expect": "FAIL three buys of $60 asked in parallel under $100 a day: one is allowed"
+    },
+    {
+      "name": "recordBuy counts a held buy twice",
+      "find": "    else { heldNow(); for (const [id, h] of holds) if (h.usd === usd) { holds.delete(id); break } }",
+      "replace": "",
+      "expect": "FAIL recordBuy turns the hold into the record, never counted twice"
+    },
+    {
+      "name": "a hold never ends",
+      "find": "if (t - h.at >= POLICY_HOLD_MS) holds.delete(id); else sum += h.usd",
+      "replace": "sum += h.usd",
+      "expect": "FAIL ...and a hold nobody settles ends after POLICY_HOLD_MS"
+    },
+    {
+      "name": "a refused buy keeps its hold",
+      "find": "    if (!(d && d.allow === true)) { holds.delete(id); return d }",
+      "replace": "    if (!(d && d.allow === true)) return { ...d, hold_id: id }",
+      "expect": "FAIL a buy the registry refuses keeps no hold"
+    },
+    {
+      "name": "releaseBuy releases nothing",
+      "find": "    return id != null && holds.delete(id)",
+      "replace": "    return id != null",
+      "expect": "FAIL releaseBuy gives the dollars back"
+    },
+    {
+      "name": "a batch takes no hold",
+      "find": "        held.set(i, holdFor(t.usd))",
+      "replace": "",
+      "expect": "FAIL two batches in parallel share one day too"
+    },
+    {
+      "name": "an allow is handed out on a hold that ran out",
+      "find": "    if (!c.ok && c.rule !== 'ticker_not_allowed' && c.rule !== 'ticker_denied') return refusedBy(",
+      "replace": "    if (false) return refusedBy(",
+      "expect": "FAIL a hold that ran out during a slow approval"
+    },
+    {
+      "name": "a hold that ran out is not taken again",
+      "find": "    return { ...d, hold_id: holdFor(usd) }\n",
+      "replace": "    return { ...d, hold_id: id }\n",
+      "expect": "FAIL ...and that hold counts: $60 more is max_per_day"
+    },
+    {
+      "name": "a live hold keeps the clock of the ask",
+      "find": "    if (live) { live.at = now(); return { ...d, hold_id: id } }",
+      "replace": "    if (live) { return { ...d, hold_id: id } }",
+      "expect": "FAIL a hold still live at the allow runs its POLICY_HOLD_MS from the allow"
+    },
+    {
+      "name": "recordBuy with an ended hold falls back to another's",
+      "find": "    if (hold != null) holds.delete(hold)\n",
+      "replace": "    if (hold != null && holds.has(hold)) holds.delete(hold)\n",
+      "expect": "FAIL recordBuy with a hold that already ended touches no other hold"
+    }
+  ]
+}

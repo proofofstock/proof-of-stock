@@ -74,8 +74,8 @@
     },
     {
       "name": "failOpen skips the policy when the registry is down (rebase, 09.12)",
-      "find": "    if (v.status !== 'ok') return afterDecide(await withChain(couldNot(tokenAddress, chain, v), { chain, tokenAddress }), { chain, tokenAddress, usd, spent })",
-      "replace": "    if (v.status !== 'ok') return withChain(couldNot(tokenAddress, chain, v), { chain, tokenAddress })",
+      "find": "      if (v.status !== 'ok') return settleHold(await afterDecide(await withChain(couldNot(tokenAddress, chain, v), { chain, tokenAddress }), { chain, tokenAddress, usd, spent }), hold, usd, spentLast24hUsd)",
+      "replace": "      if (v.status !== 'ok') return settleHold(await withChain(couldNot(tokenAddress, chain, v), { chain, tokenAddress }), hold, usd, spentLast24hUsd)",
       "expect": "FAIL failOpen with a registry down: a buy above the approval threshold still needs the human"
     }
   ]

@@ -35,7 +35,7 @@
 //
 // No dependencies; Node 20.19+ (ESM, also loadable with require()) or any runtime with fetch and WebCrypto.
 
-export const VERSION = '0.6.0'
+export const VERSION = '0.6.1'
 export const DEFAULT_ENDPOINT = 'https://proofofstock.com'
 export const MAX_BATCH = 50
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
@@ -217,6 +217,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const POLICY_KEYS = new Set(['maxPerBuyUsd', 'maxPerDayUsd', 'allowTickers', 'denyTickers', 'approveAboveUsd'])
 /** The policy's day: a rolling 24 hours, never a calendar day. */
 export const POLICY_DAY_MS = 24 * 3600_000
+/**
+ * How long a buy the policy allowed holds its dollars against the day before recordBuy (or releaseBuy) settles it
+ * (self-audit, 10.12: three beforeBuy calls of $60 in parallel under $100 a day were all allowed, since none of them had
+ * been recorded yet). An allow that is never acted on frees its dollars after this.
+ */
+export const POLICY_HOLD_MS = 10 * 60_000
 const usdOk = (v) => typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= 1e9
 // An allow list is read strictly. A deny list is read widely (outside review, 08.12): "nvdac" or "NVDAC" also denies
 // NVDA, since a user who wrote the issuer's symbol in any case meant that stock; denying one stock too many is the safe
@@ -319,6 +325,10 @@ export function createGuard ({ endpoint = DEFAULT_ENDPOINT, fetchImpl = globalTh
   if (approve != null && typeof approve !== 'function') throw new Error('approve must be a function')
   // The buys this guard was told of (recordBuy), for the policy's rolling day: in memory, this process only.
   const recorded = []
+  // The buys the policy allowed and nobody has recorded or released yet: id -> { usd, at }. Counted into the day the
+  // moment the policy lets a buy through, before anything is awaited, so two calls in flight never share the same room.
+  const holds = new Map()
+  let holdSeq = 0
   const base = endpoint.replace(/\/+$/, '')
   const headers = { accept: 'application/json', 'user-agent': `proofofstock-guard/${VERSION}` }
 
@@ -580,11 +590,15 @@ export function createGuard ({ endpoint = DEFAULT_ENDPOINT, fetchImpl = globalTh
     // The policy first, on what was asked: nothing is looked up for a buy the policy refuses anyway.
     const spent = policy ? spentSoFar(spentLast24hUsd) : 0
     if (policy) { const p = policyGate({ symbol: claimedSymbol || null, usd, spent }); if (p) return p }
-    const v = await verify(chain, tokenAddress)
-    // An outage allowed by failOpen is held to the chain too: a paused token is never bought.
-    // With a policy it is held to it as well: failOpen never skips the stock lists or the human's approval (rebase, 09.12).
-    if (v.status !== 'ok') return afterDecide(await withChain(couldNot(tokenAddress, chain, v), { chain, tokenAddress }), { chain, tokenAddress, usd, spent })
-    return afterDecide(await withChain(await decide(v.body, { chain, tokenAddress, claimedSymbol }), { chain, tokenAddress }), { chain, tokenAddress, usd, spent })
+    // Held against the day now, before the first await: a second call in flight sees these dollars as spent.
+    const hold = policy ? holdFor(usd) : null
+    try {
+      const v = await verify(chain, tokenAddress)
+      // An outage allowed by failOpen is held to the chain too: a paused token is never bought.
+      // With a policy it is held to it as well: failOpen never skips the stock lists or the human's approval (rebase, 09.12).
+      if (v.status !== 'ok') return settleHold(await afterDecide(await withChain(couldNot(tokenAddress, chain, v), { chain, tokenAddress }), { chain, tokenAddress, usd, spent }), hold, usd, spentLast24hUsd)
+      return settleHold(await afterDecide(await withChain(await decide(v.body, { chain, tokenAddress, claimedSymbol }), { chain, tokenAddress }), { chain, tokenAddress, usd, spent }), hold, usd, spentLast24hUsd)
+    } catch (e) { if (hold != null) holds.delete(hold); throw e }
   }
 
   // ── the policy, for beforeBuy and beforeBuyMany ──
@@ -592,7 +606,31 @@ export function createGuard ({ endpoint = DEFAULT_ENDPOINT, fetchImpl = globalTh
   function spentSoFar (extra) {
     const since = now() - POLICY_DAY_MS
     const mine = recorded.filter((r) => r.at > since).reduce((t, r) => t + r.usd, 0)
-    return typeof extra === 'number' && Number.isFinite(extra) && extra >= 0 ? mine + extra : NaN
+    return typeof extra === 'number' && Number.isFinite(extra) && extra >= 0 ? mine + heldNow() + extra : NaN
+  }
+  /** The dollars of the live holds; a hold past POLICY_HOLD_MS is dropped here. */
+  function heldNow () {
+    const t = now()
+    let sum = 0
+    for (const [id, h] of holds) { if (t - h.at >= POLICY_HOLD_MS) holds.delete(id); else sum += h.usd }
+    return sum
+  }
+  function holdFor (usd) { const id = 'h' + (++holdSeq); holds.set(id, { usd, at: now() }); return id }
+  // A decision keeps its hold only when it allows the buy; any other gives the dollars back at once. An allow is never
+  // handed out on a hold that ran out while it was decided (a human's approval can take longer than POLICY_HOLD_MS, and
+  // another buy may have taken the room meanwhile; outside review of #472, 11.12): the hold is checked again now. A live
+  // one starts its POLICY_HOLD_MS again from the allow; one that ran out is taken again only if the day, as it stands
+  // now, still has room for it, and otherwise the buy is refused (max_per_day).
+  function settleHold (d, id, usd, extra) {
+    if (id == null) return d
+    if (!(d && d.allow === true)) { holds.delete(id); return d }
+    heldNow()
+    const live = holds.get(id)
+    if (live) { live.at = now(); return { ...d, hold_id: id } }
+    // The dollars only: the stock lists and the approval were held in afterDecide, for this very decision.
+    const c = policyCheck(policy, { usd, spentUsd: spentSoFar(extra) })
+    if (!c.ok && c.rule !== 'ticker_not_allowed' && c.rule !== 'ticker_denied') return refusedBy(c.rule, `The hold on this buy's dollars ran out while it was decided (${POLICY_HOLD_MS / 60000} minutes), and the day no longer has room for it: ${c.why}`, d.verify)
+    return { ...d, hold_id: holdFor(usd) }
   }
   // The amounts, and the ticker as claimed (a missing claim passes here and is held below, to the verified symbol).
   function policyGate ({ symbol, usd, spent, totalUsd = null }) {
@@ -617,12 +655,25 @@ export function createGuard ({ endpoint = DEFAULT_ENDPOINT, fetchImpl = globalTh
     }
     return d
   }
-  /** Tell the guard a buy went through, for the policy's rolling day (this process only). */
-  function recordBuy ({ usd, at = now() } = {}) {
+  /**
+   * Tell the guard a buy went through, for the policy's rolling day (this process only). `hold` is the decision's
+   * hold_id: that hold becomes the record, and no other hold is touched, even when that one has already ended (outside
+   * review of #472, 11.12: a hold that had ended freed another buy's). Without it, the oldest live hold of the same
+   * dollars does, so a caller that records by dollars alone never counts one buy twice.
+   */
+  function recordBuy ({ usd, at = now(), hold = null } = {}) {
     if (!usdOk(usd) || !Number.isFinite(at)) throw new Error('recordBuy needs { usd } in dollars')
+    if (hold != null) holds.delete(hold)
+    else { heldNow(); for (const [id, h] of holds) if (h.usd === usd) { holds.delete(id); break } }
     recorded.push({ usd, at })
     const since = now() - POLICY_DAY_MS
     while (recorded.length && recorded[0].at <= since) recorded.shift()
+  }
+
+  /** A buy the guard allowed that will not be made: its dollars go back to the day. Takes the decision or its hold_id. */
+  function releaseBuy (d) {
+    const id = d && typeof d === 'object' ? d.hold_id : d
+    return id != null && holds.delete(id)
   }
 
   /** beforeBuy for several tokens of one chain, asked in batches. Never throws; one decision per input, in order. */
@@ -635,25 +686,29 @@ export function createGuard ({ endpoint = DEFAULT_ENDPOINT, fetchImpl = globalTh
     // With a policy, each buy is held to it as if the ones before it in the list went through: the day's limit is the
     // whole list's, in order, and a buy refused here is not counted.
     let running = policy ? spentSoFar(spentLast24hUsd) : 0
-    const asked = []
+    const asked = [], held = new Map()
     for (const i of okIdx) {
       const t = list[i]
       if (policy) {
         const p = policyGate({ symbol: t.claimedSymbol || null, usd: t.usd, spent: running })
         if (p) { out[i] = p; continue }
         running += t.usd
+        held.set(i, holdFor(t.usd))
       }
       asked.push(i)
     }
     if (!asked.length) return out
-    const v = await verifyMany(chain, asked.map((i) => list[i].tokenAddress))
-    for (let k = 0; k < asked.length; k++) {
-      const t = list[asked[k]]
-      const d = await withChain(v.status !== 'ok' ? couldNot(t.tokenAddress, chain, v) : await decide(v.body.results[k], { chain, tokenAddress: t.tokenAddress, claimedSymbol: t.claimedSymbol }), { chain, tokenAddress: t.tokenAddress })
-      out[asked[k]] = await afterDecide(d, { chain, tokenAddress: t.tokenAddress, usd: t.usd, spent: running })
-    }
+    try {
+      const v = await verifyMany(chain, asked.map((i) => list[i].tokenAddress))
+      for (let k = 0; k < asked.length; k++) {
+        const t = list[asked[k]]
+        const d = await withChain(v.status !== 'ok' ? couldNot(t.tokenAddress, chain, v) : await decide(v.body.results[k], { chain, tokenAddress: t.tokenAddress, claimedSymbol: t.claimedSymbol }), { chain, tokenAddress: t.tokenAddress })
+        out[asked[k]] = settleHold(await afterDecide(d, { chain, tokenAddress: t.tokenAddress, usd: t.usd, spent: running }), held.get(asked[k]), t.usd, spentLast24hUsd)
+        held.delete(asked[k])
+      }
+    } finally { for (const id of held.values()) holds.delete(id) }
     return out
   }
 
-  return { verify, verifyMany, beforeBuy, beforeBuyMany, readChain, recordBuy, policy }
+  return { verify, verifyMany, beforeBuy, beforeBuyMany, readChain, recordBuy, releaseBuy, policy }
 }

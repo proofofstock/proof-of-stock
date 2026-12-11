@@ -4,7 +4,7 @@
 //
 // Run: node packages/proofofstock-guard/index.test.mjs
 
-import { createGuard, normalizePolicy, tighterPolicy, policyCheck, needsApproval, POLICY_DAY_MS, checkListProof, addressesSha256, readIssuerList, VERSION, ISSUER_ADDRESS_PREFIX, ISSUER_OF, ISSUER_LIST_TTL_MS, ISSUER_FAIL_TTL_MS, ISSUER_MAX_PAGES, BASE_RPC, MAX_BODY_BYTES, readJsonCapped } from './index.mjs'
+import { createGuard, normalizePolicy, tighterPolicy, policyCheck, needsApproval, POLICY_DAY_MS, POLICY_HOLD_MS, checkListProof, addressesSha256, readIssuerList, VERSION, ISSUER_ADDRESS_PREFIX, ISSUER_OF, ISSUER_LIST_TTL_MS, ISSUER_FAIL_TTL_MS, ISSUER_MAX_PAGES, BASE_RPC, MAX_BODY_BYTES, readJsonCapped } from './index.mjs'
 import { guardAction, ACTION_INPUT_SCHEMA } from './agentkit.mjs'
 import fs from 'node:fs'
 import { withBaseRpc } from './examples/fake-base-rpc.mjs'
@@ -352,6 +352,62 @@ console.log('the spending policy (owner, 08.12)')
   })
   const m = await createGuard({ fetchImpl: batch, retryDelayMs: 0, policy: { maxPerBuyUsd: 20, maxPerDayUsd: 30 } }).beforeBuyMany('base', [{ tokenAddress: LISTED, claimedSymbol: 'SNDK', usd: 20 }, { tokenAddress: LISTED, claimedSymbol: 'SNDK', usd: 15 }, { tokenAddress: LISTED, claimedSymbol: 'SNDK', usd: 10 }])
   check('beforeBuyMany holds the day to the whole list, in order: 20 yes, 15 over, 10 yes', m[0].allow === true && m[1].policy_rule === 'max_per_day' && m[2].allow === true, m.map((d) => d.decision + ':' + d.policy_rule).join())
+
+  // Self-audit, 10.12: an allow held nothing until recordBuy, so buys asked in parallel each saw the whole day free.
+  let hc = Date.UTC(2026, 11, 10, 12)
+  const P60 = { maxPerBuyUsd: 60, maxPerDayUsd: 100 }
+  const gh = createGuard({ fetchImpl: withBaseRpc(fetchImpl, { now: () => hc }), retryDelayMs: 0, now: () => hc, policy: P60 })
+  const race = await Promise.all([1, 2, 3].map(() => gh.beforeBuy({ chain: 'base', tokenAddress: LISTED, claimedSymbol: 'SNDK', usd: 60 })))
+  check('three buys of $60 asked in parallel under $100 a day: one is allowed, the others are max_per_day', race.filter((d) => d.allow).length === 1 && race.filter((d) => d.policy_rule === 'max_per_day').length === 2, race.map((d) => d.decision + ':' + (d.policy_rule || '')).join())
+  const won = race.find((d) => d.allow)
+  check('...the allow carries the hold it took', typeof won.hold_id === 'string')
+  check('...and a buy asked after it, not yet recorded, is refused too', (await gh.beforeBuy({ chain: 'base', tokenAddress: LISTED, claimedSymbol: 'SNDK', usd: 60 })).policy_rule === 'max_per_day')
+  check('releaseBuy gives the dollars back: the next $60 is allowed', gh.releaseBuy(won) === true && (await gh.beforeBuy({ chain: 'base', tokenAddress: LISTED, claimedSymbol: 'SNDK', usd: 60 })).allow === true)
+  gh.recordBuy({ usd: 60 })
+  check('recordBuy turns the hold into the record, never counted twice: $40 more fits under $100', (await gh.beforeBuy({ chain: 'base', tokenAddress: LISTED, claimedSymbol: 'SNDK', usd: 40 })).allow === true)
+  hc += POLICY_HOLD_MS
+  check('...and a hold nobody settles ends after POLICY_HOLD_MS: $40 again fits', (await gh.beforeBuy({ chain: 'base', tokenAddress: LISTED, claimedSymbol: 'SNDK', usd: 40 })).allow === true)
+  const refusedHold = await createGuard({ fetchImpl, retryDelayMs: 0, policy: P60 }).beforeBuy({ chain: 'base', tokenAddress: COPY, claimedSymbol: 'SNDK', usd: 60 })
+  check('a buy the registry refuses keeps no hold', refusedHold.allow === false && refusedHold.hold_id === undefined)
+  const gm = createGuard({ fetchImpl: batch, retryDelayMs: 0, policy: { maxPerBuyUsd: 20, maxPerDayUsd: 30 } })
+  const [m1, m2] = await Promise.all([gm.beforeBuyMany('base', [{ tokenAddress: LISTED, claimedSymbol: 'SNDK', usd: 20 }]), gm.beforeBuyMany('base', [{ tokenAddress: LISTED, claimedSymbol: 'SNDK', usd: 20 }])])
+  check('two batches in parallel share one day too: one $20 allowed, one max_per_day', [m1[0], m2[0]].filter((d) => d.allow).length === 1 && [m1[0], m2[0]].some((d) => d.policy_rule === 'max_per_day'), [m1[0], m2[0]].map((d) => d.decision + ':' + (d.policy_rule || '')).join())
+
+  // Outside review of #472, 11.12: a human's approval that takes longer than the hold. The first buy's hold runs out
+  // while the human decides, a second buy takes the room meanwhile, and the first must not then be allowed on its old
+  // snapshot of the day.
+  let ac = Date.UTC(2026, 11, 11, 12)
+  const PA = { maxPerBuyUsd: 60, maxPerDayUsd: 100, approveAboveUsd: 10 }
+  let inner = null, nested = false
+  const ga = createGuard({ fetchImpl: withBaseRpc(fetchImpl, { now: () => ac }), retryDelayMs: 0, now: () => ac, policy: PA, approve: async () => {
+    if (nested) return true
+    nested = true
+    ac += POLICY_HOLD_MS // the human takes their time...
+    inner = await ga.beforeBuy({ chain: 'base', tokenAddress: LISTED, claimedSymbol: 'SNDK', usd: 60 }) // ...and another buy is asked meanwhile
+    return true
+  } })
+  const slow = await ga.beforeBuy({ chain: 'base', tokenAddress: LISTED, claimedSymbol: 'SNDK', usd: 60 })
+  check('a hold that ran out during a slow approval: the buy asked meanwhile is allowed, and the slow one is refused, max_per_day', inner && inner.allow === true && slow.allow === false && slow.policy_rule === 'max_per_day', JSON.stringify([inner && inner.decision, slow.decision, slow.policy_rule]))
+  let bc = Date.UTC(2026, 11, 11, 12)
+  const gb = createGuard({ fetchImpl: withBaseRpc(fetchImpl, { now: () => bc }), retryDelayMs: 0, now: () => bc, policy: PA, approve: async () => { bc += POLICY_HOLD_MS; return true } })
+  const late = await gb.beforeBuy({ chain: 'base', tokenAddress: LISTED, claimedSymbol: 'SNDK', usd: 60 })
+  check('...one that ran out with the day still free is taken again: allowed, with a live hold', late.allow === true && typeof late.hold_id === 'string')
+  check('...and that hold counts: $60 more is max_per_day', (await gb.beforeBuy({ chain: 'base', tokenAddress: LISTED, claimedSymbol: 'SNDK', usd: 10 })).allow === true && (await gb.beforeBuy({ chain: 'base', tokenAddress: LISTED, claimedSymbol: 'SNDK', usd: 60 })).policy_rule === 'max_per_day')
+
+  let lc = Date.UTC(2026, 11, 11, 12)
+  const gl = createGuard({ fetchImpl: withBaseRpc(fetchImpl, { now: () => lc }), retryDelayMs: 0, now: () => lc, policy: PA, approve: async () => { lc += POLICY_HOLD_MS - 1000; return true } })
+  const kept = await gl.beforeBuy({ chain: 'base', tokenAddress: LISTED, claimedSymbol: 'SNDK', usd: 60 })
+  lc += POLICY_HOLD_MS / 2
+  check('a hold still live at the allow runs its POLICY_HOLD_MS from the allow, not from the ask', kept.allow === true && (await gl.beforeBuy({ chain: 'base', tokenAddress: LISTED, claimedSymbol: 'SNDK', usd: 60 })).policy_rule === 'max_per_day')
+
+  // Outside review of #472, 11.12: recordBuy with a hold that is no longer live freed another buy's hold of the same dollars.
+  const gr = createGuard({ fetchImpl, retryDelayMs: 0, policy: { maxPerBuyUsd: 60, maxPerDayUsd: 150 } })
+  const ra = await gr.beforeBuy({ chain: 'base', tokenAddress: LISTED, claimedSymbol: 'SNDK', usd: 60 })
+  const rb = await gr.beforeBuy({ chain: 'base', tokenAddress: LISTED, claimedSymbol: 'SNDK', usd: 60 })
+  gr.releaseBuy(ra)
+  gr.recordBuy({ usd: 60, hold: ra.hold_id })
+  const rc = await gr.beforeBuy({ chain: 'base', tokenAddress: LISTED, claimedSymbol: 'SNDK', usd: 60 })
+  check('recordBuy with a hold that already ended touches no other hold: $60 recorded + $60 held + $60 is over $150', ra.allow && rb.allow && rc.allow === false && rc.policy_rule === 'max_per_day', JSON.stringify([rc.decision, rc.policy_rule]))
 }
 
 console.log('Base itself: the token\'s pause and the sequencer (0.5.0)')
