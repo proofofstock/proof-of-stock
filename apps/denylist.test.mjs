@@ -6,6 +6,7 @@ import { buildDenylist, denylistProblems, DENYLIST_FORMAT, DENYLIST_WARNING } fr
 import { createStocksWeb } from './stocks-web.mjs'
 import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL } from '../evm/core/stocks/registries.mjs'
 import { BLOCKED } from '../deployment/cloudflare/killswitch/logic.mjs'
+import { tempDir } from '../scripts/lib/test-tmp.mjs' // removed on exit, red or green (scripts/run-tests.mjs fails a leftover)
 
 let passed = 0, failed = 0
 const check = (label, cond, detail) => { if (cond) { passed++; console.log('  ok   ' + label) } else { failed++; console.log('  FAIL ' + label + (detail ? ': ' + detail : '')) } }
@@ -54,7 +55,7 @@ console.log('what an entry imitates')
 
 console.log('the route')
 {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'denylist-'))
+  const tmp = tempDir('denylist-')
   const roots = { base: path.join(tmp, 'base'), robinhood: path.join(tmp, 'rh') }
   const R = '0x' + 'cc'.repeat(20)
   const fetchImpl = async (url) => {
@@ -87,7 +88,7 @@ console.log('an address the issuer has since listed (outside security report, 08
   // The collector flagged NEWc as a look-alike; the issuer then listed that very contract. Until the flag list is
   // rebuilt, impostors.json still names it. Every list we publish must drop it at once: the issuer's own contract is
   // never "not the issuer's own stock token", whatever an older file says.
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'denylist-listed-'))
+  const tmp = tempDir('denylist-listed-')
   const roots = { base: path.join(tmp, 'base'), robinhood: path.join(tmp, 'rh') }
   const A = '0xb200000000000000000000' + 'cd'.repeat(9)
   const R = '0x' + 'cc'.repeat(20)

@@ -21,6 +21,7 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { createStocksWeb } from './stocks-web.mjs'
 import { launchBrowser, CHROME_FLAGS } from './demo-browser-launch.mjs'
+import { chromeEnv, closeBrowser } from './browser-teardown.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -61,7 +62,7 @@ const pending = new Map(), handlers = []
 // One attempt: a fresh profile and process; it throws when Chrome does not write DevToolsActivePort or exits first.
 async function connect () {
   profile = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-demo-chrome-'))
-  proc = spawn(BROWSER, [...CHROME_FLAGS, `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore' })
+  proc = spawn(BROWSER, [...CHROME_FLAGS, `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore', env: chromeEnv(profile) })
   let exited = null
   proc.on('exit', (c) => { exited = c }); proc.on('error', (e) => { exited = String(e) })
   const file = path.join(profile, 'DevToolsActivePort')
@@ -81,9 +82,7 @@ async function connect () {
 const dropBrowser = async () => {
   try { ws && ws.close() } catch (_) {}
   ws = null
-  try { proc && proc.kill() } catch (_) {}
-  await sleep(200)
-  try { profile && fs.rmSync(profile, { recursive: true, force: true }) } catch (_) { /* the browser may still hold a file */ }
+  await closeBrowser(proc, profile)
 }
 const send = (method, params = {}) => new Promise((resolve, reject) => { const id = nextId++; pending.set(id, { resolve, reject }); ws.send(JSON.stringify({ id, method, params })) })
 const js = async (expr) => { const r = await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.text + ' ' + (r.exceptionDetails.exception?.description || '')); return r.result.value }

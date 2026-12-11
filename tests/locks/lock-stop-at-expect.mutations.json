@@ -1,0 +1,19 @@
+{
+  "_finding": "11.12: lock shards were cancelled at 30 min; the heaviest suites ran to their end after the line a lock requires. A suite under a lock now ends at that line (scripts/lib/stop-at-expect.mjs), and only at that line.",
+  "target": "scripts/lib/stop-at-expect.mjs",
+  "runner": ["node", "scripts/lib/stop-at-expect.test.mjs"],
+  "mutations": [
+    {
+      "name": "the required line no longer ends the run",
+      "find": "  process.stdout.write('', () => process.exit(1))",
+      "replace": "",
+      "expect": "FAIL under a lock, the run ends once the required line is printed"
+    },
+    {
+      "name": "any FAIL line ends the run",
+      "find": "if (!EXPECT || ending || !String(line).includes(EXPECT)) return",
+      "replace": "if (!EXPECT || ending) return",
+      "expect": "FAIL a FAIL line that is not the required one does not end the run"
+    }
+  ]
+}

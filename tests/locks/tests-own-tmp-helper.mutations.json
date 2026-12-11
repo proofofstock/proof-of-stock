@@ -1,0 +1,13 @@
+{
+  "_finding": "10.12: suites removed their temp dirs at the bottom, which a red run never reaches. tempDir() (scripts/lib/test-tmp.mjs) removes them on exit, red or green.",
+  "target": "scripts/lib/test-tmp.mjs",
+  "runner": ["node", "scripts/run-tests.test.mjs"],
+  "mutations": [
+    {
+      "name": "the removal waits for a natural end, which process.exit skips",
+      "find": "process.on('exit', () =>",
+      "replace": "process.on('beforeExit', () =>",
+      "expect": "FAIL a temp dir from tempDir is gone after a red exit"
+    }
+  ]
+}

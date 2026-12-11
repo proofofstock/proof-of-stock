@@ -1,6 +1,8 @@
 // The lock shards CI runs in parallel must cover every lock exactly once: none dropped, none run twice.
 import fs from 'node:fs'
 import { spawnSync } from 'node:child_process'
+import { lockWeights, planShards } from './run-locks.mjs'
+import { lockSecondsOf } from './lock-weights.mjs'
 let bad = 0
 const check = (name, ok, extra = '') => { console.log((ok ? 'ok   ' : 'FAIL ') + name + (ok ? '' : '  ' + extra)); if (!ok) bad++ }
 const list = (...a) => {
@@ -13,7 +15,39 @@ for (const n of [2, 3, 4, 5]) {
   const parts = Array.from({ length: n }, (_, i) => list('--shard', `${i + 1}/${n}`).names)
   const joined = parts.flat().sort()
   check(`${n} shards cover every lock exactly once`, JSON.stringify(joined) === JSON.stringify(all), `${joined.length} of ${all.length}`)
-  check(`${n} shards are within one lock of each other`, Math.max(...parts.map((p) => p.length)) - Math.min(...parts.map((p) => p.length)) <= 1)
+}
+// The split is by measured time (scripts/lock-weights.json): shards end within one lock's time of each other, so no
+// shard is left with the slow locks while another idles (09-11.12, split by count: about 39 / 31 / 36 / 43 minutes).
+{
+  const manifests = Object.fromEntries(all.map((f) => [f, JSON.parse(fs.readFileSync('tests/locks/' + f, 'utf8'))]))
+  const table = JSON.parse(fs.readFileSync('scripts/lock-weights.json', 'utf8'))
+  const w = lockWeights(all, manifests, table)
+  check('every lock has a positive weight', w.every((x) => x > 0))
+  for (const n of [2, 4, 6]) {
+    const plan = planShards(all, w, n)
+    const s = plan.map((p) => p.seconds)
+    check(`${n} weighted shards are within the heaviest lock of each other`, Math.max(...s) - Math.min(...s) <= Math.max(...w) + 1e-9, s.map((x) => (x / 60).toFixed(1)).join(' / '))
+  }
+  // A lock the table has not measured is priced by its own suite, not by the average lock: a new heavy lock must not
+  // land on a shard as if it were a light one (the full-run gate in another repository learned this on 09.12).
+  const known = Object.keys(table.per_run_s)[0]
+  const fresh = { runner: ['node', ...known.split(' ')], mutations: [{}, {}, {}] }
+  check('an unmeasured lock weighs its runs times the time per run of its suite',
+    lockWeights(['new.mutations.json'], { 'new.mutations.json': fresh }, table)[0] === 4 * table.per_run_s[known])
+  check('a lock the table measured weighs what was measured',
+    lockWeights([all[0]], manifests, { lock_s: { [all[0]]: 42 }, per_run_s: {} })[0] === 42)
+  const jobs = [1, 2, 3, 4].map((i) => list('--shard', `${i}/4`).names.join())
+  check('the shard a job runs is the one the weighted plan gives it', JSON.stringify(jobs) === JSON.stringify(planShards(all, w, 4).map((p) => p.files.join())))
+  const same = planShards(all, w, 4).map((p) => p.files.join()).join('|') === planShards([...all].reverse(), [...w].reverse(), 4).map((p) => p.files.join()).join('|')
+  check('the plan does not depend on the order the locks are read in', same)
+}
+// The weight of a lock is read from a job log: the gap to the line before, the step's start for the first lock.
+{
+  const log = ['2026-12-11T07:00:00.0000000Z ##[group]Run npm run locks -- --shard 1/4',
+    '2026-12-11T07:00:01.0000000Z shard 1/4: 2 locks, about 1.0 min by scripts/lock-weights.json',
+    '2026-12-11T07:00:10.0000000Z ok   a.mutations.json  3/3 caught',
+    '2026-12-11T07:01:10.0000000Z FAIL b.mutations.json  1/2 caught'].join('\r\n')
+  check('a job log gives each lock the time since the line before it', JSON.stringify(lockSecondsOf(log)) === JSON.stringify({ 'a.mutations.json': 10, 'b.mutations.json': 60 }), JSON.stringify(lockSecondsOf(log)))
 }
 for (const a of ['0/2', '3/2', '1/0', 'x', '']) check(`--shard ${a || '(empty)'} is refused`, list('--shard', a).status === 2)
 // This repository's CI must list shards 1..n of the same n, or some locks never run there. Here that is the private
@@ -26,13 +60,14 @@ if (shards.length === 1) {
   check('its shards are 1/n..n/n', JSON.stringify(shards[0]) === JSON.stringify(Array.from({ length: n }, (_, i) => `${i + 1}/${n}`)), JSON.stringify(shards[0]))
 }
 // Both CI files (this repository's workflow and the public one written by export-public.sh) give every lock shard 30 minutes
-// and run four of them (08.12: two shards of 20 min were cancelled by the timeout when the suite grew).
+// and run at least six of them (08.12: two shards of 20 min were cancelled when the suite grew; 11.12: four shards of
+// about 27 min of work each, after the stop at the required line, left too little room on a busy host).
 const pub = fs.readFileSync('scripts/export-public.sh', 'utf8')
 for (const [label, text] of [["this repository's CI", ci], ['the public CI', pub]]) {
   const m = /locks:[\s\S]*?timeout-minutes: (\d+)/.exec(text)
   check(`${label} gives a lock shard at least 30 minutes`, !!m && +m[1] >= 30, m ? m[1] : 'no locks job')
   const sh = /shard: \[([^\]]*)\]/.exec(text)
-  check(`${label} runs at least four lock shards`, !!sh && sh[1].split(',').length >= 4, sh ? sh[1] : 'no matrix')
+  check(`${label} runs at least six lock shards`, !!sh && sh[1].split(',').length >= 6, sh ? sh[1] : 'no matrix')
   check(`${label} keeps cancel-in-progress`, /cancel-in-progress: true/.test(text))
   // One red shard must not cancel the others: a lock let through in one would hide what the rest say (09.12).
   check(`${label} lets every lock shard finish (fail-fast: false)`, /locks:[\s\S]*?fail-fast: false/.test(text))

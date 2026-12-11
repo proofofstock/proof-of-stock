@@ -17,12 +17,14 @@ import { transfersOf, ORDINARY_WALLET } from '../evm/core/stocks/b20.mjs'
 import { ORACLE_FEEDS, SEQUENCER_FEED, sequencerOf } from '../evm/core/stocks/chainlink.mjs'
 import { encodeAggregate3Result } from '../scripts/stocks/onchain-pools.mjs'
 import { KYBER_ROUTER } from '../packages/proofofstock-guard/examples/agent-buy.mjs'
+import { stopAtExpect } from '../scripts/lib/stop-at-expect.mjs'
 
 let passed = 0, failed = 0
 const failures = []
 const check = (label, cond, detail) => {
   if (cond) { passed++; console.log('  ok   ' + label); return }
   failed++; const l = '  FAIL ' + label + (detail ? ': ' + detail : ''); failures.push(l); console.log(l)
+  stopAtExpect(l) // under a mutation lock, the required line ends the run (scripts/lib/stop-at-expect.mjs)
 }
 
 // Synthetic tokens, pools and ids.

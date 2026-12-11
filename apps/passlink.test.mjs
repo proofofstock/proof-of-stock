@@ -9,6 +9,7 @@ import path from 'node:path'
 import { createStocksWeb } from './stocks-web.mjs'
 import { CO_READERS } from './stocks-co-issuers.mjs'
 import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL } from '../evm/core/stocks/registries.mjs'
+import { tempDir } from '../scripts/lib/test-tmp.mjs' // removed on exit, red or green (scripts/run-tests.mjs fails a leftover)
 
 let passed = 0, failed = 0
 const check = (label, cond, detail) => {
@@ -25,7 +26,7 @@ const fetchImpl = async (url) => {
   if (u.startsWith(ROBINHOOD_PRICES_URL)) return ok({ quotes: [] })
   return { ok: false, status: 404, json: async () => ({}), text: async () => '' }
 }
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'passlink-'))
+const tmp = tempDir('passlink-')
 const roots = { base: path.join(tmp, 'base'), robinhood: path.join(tmp, 'rh') }
 for (const c of ['base', 'robinhood']) fs.mkdirSync(path.join(roots[c], 'stock-peg'), { recursive: true })
 const app = createStocksWeb({ listLocks: false, coIssuers: { readers: { ondo: CO_READERS.ondo } }, roots, fetchImpl, now: () => clock, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'at') })

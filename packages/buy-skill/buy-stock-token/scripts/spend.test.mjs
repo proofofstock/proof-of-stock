@@ -18,6 +18,11 @@ import { sealKey, unsealKey, SEALED } from './key-store.mjs'
 import { newPermission, readGrant, SEL, SPEND_PERMISSION_MANAGER as MANAGER, USDC_BASE, ERC6492_SUFFIX } from './permission.mjs'
 import { KYBER_ROUTER } from '../../../proofofstock-guard/examples/agent-buy.mjs'
 import { loadPolicy, savePolicy, sentStore, approvalStore, approvalText, personalHash, recoverSigner, checkSignature, grantId, APPROVAL_TTL_MS, MAX_PENDING } from './policy.mjs'
+// Every temp dir of this file is removed on exit, red or green: a red run exits before the cleanups below, and mutation
+// locks run this file red on purpose, many times a pass (the CI host's /tmp is a RAM tmpfs shared with production).
+const ownedTemps = []
+const ownedTmp = (prefix) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix)); ownedTemps.push(d); return d }
+process.on('exit', () => { for (const d of ownedTemps) { try { fs.rmSync(d, { recursive: true, force: true }) } catch (_) {} } })
 
 let passed = 0, failed = 0
 const failures = []
@@ -235,7 +240,7 @@ console.log('after the USDC is taken')
 
 console.log('what an earlier run left open (outside review, 08.12)')
 {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spend-open-'))
+  const dir = ownedTmp('spend-open-')
   const open = openStore(dir, agent.address)
   const t = await run({ c: { fail: { swap: 'sent_unknown' } }, x: { open } })
   const kept = open.list()
@@ -418,7 +423,7 @@ console.log('the agent\'s key')
   const [c] = decode(fromHex(rpc.raw), 1)
   check('a replacement: at the nonce given, the node not asked for one, at the fees given', n(c[1]) === 45n && n(c[2]) === 5n * 10n ** 8n && n(c[3]) === 10n ** 9n && !calls.includes('eth_getTransactionCount'), [n(c[1]), n(c[2]), n(c[3])].join())
 
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-agent-'))
+  const dir = ownedTmp('pos-agent-')
   const file = path.join(dir, 'agent.key')
   const address = newAgentKey(file)
   check('a new key file: its address, the key in the file only', /^0x[0-9a-f]{40}$/.test(address) && signerFromFile(file).address === address && /^0x[0-9a-f]{64}\n$/.test(fs.readFileSync(file, 'utf8')))
@@ -569,7 +574,7 @@ console.log('check only, and a basket')
 
 console.log('the record keeps the wallet, the source of the agent\'s USDC and a basket\'s bought legs (outside audit, 08.12)')
 {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spend-audit-'))
+  const dir = ownedTmp('spend-audit-')
   const open = openStore(dir, agent.address)
   const OTHER = '0x' + '99'.repeat(20)
   // C4: the same request is the same stock, dollars and wallet.
@@ -751,7 +756,7 @@ console.log('revoke and return on the command line (outside review, 08.12)')
   const { spawn } = await import('node:child_process')
   const http = await import('node:http')
   const { fileURLToPath } = await import('node:url')
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-cli-'))
+  const dir = ownedTmp('pos-cli-')
   const keyFile = path.join(dir, 'agent.key'), grantFile = path.join(dir, 'grant.json'), state = path.join(dir, 'state')
   const address = newAgentKey(keyFile)
   fs.writeFileSync(grantFile, JSON.stringify({ ...allowGrant, spender: address }))
@@ -785,7 +790,7 @@ console.log('revoke and return on the command line (outside review, 08.12)')
 
 console.log('the spending policy (owner, 08.12)')
 {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spend-policy-'))
+  const dir = ownedTmp('spend-policy-')
   let clock = T0, hb = 1000
   const ch = (o = {}) => chain({ valid: true, usdc: 10n ** 9n, hashBase: (hb += 100), ...o })
   const go = async ({ request = 'buy $5 of NVDA on Base', policy, sent = sentStore(dir, agent.address), grant = permGrant, c = ch(), approvals = null, approval = null } = {}) => {
@@ -833,7 +838,7 @@ console.log('the spending policy (owner, 08.12)')
   fs.rmSync(path.join(dir, agent.address.toLowerCase() + '.sent.json.' + process.pid + '.tmp'), { recursive: true, force: true })
 
   // loadPolicy: the file beside the grant, made stricter by a flag, never looser.
-  const pd = fs.mkdtempSync(path.join(os.tmpdir(), 'spend-policy-file-'))
+  const pd = ownedTmp('spend-policy-file-')
   check('no policy.json and no flag: no policy', loadPolicy(pd) === null)
   savePolicy(pd, { maxPerBuyUsd: 10, maxPerDayUsd: 30, approveAboveUsd: 8 })
   const lp = loadPolicy(pd, { maxPerBuyUsd: 1e9, maxPerDayUsd: 1e9, approveAboveUsd: 100 })
@@ -858,7 +863,7 @@ console.log('the user\'s approval above a threshold (owner, 08.12)')
   check('a personal_sign signature is read back to the wallet that made it', recoverSigner('hello', sign('hello')) === user && recoverSigner('hello!', sign('hello')) !== user)
   const grant = { kind: 'allowance', chain_id: 8453, account: user, spender: agent.address, token: USDC_BASE, cap: '200000000' }
   const g = readGrant(grant, { spender: agent.address, now: T0 })
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spend-approve-'))
+  const dir = ownedTmp('spend-approve-')
   let clock = T0
   const approvals = approvalStore(dir, agent.address, { now: () => clock })
   const P = { maxPerBuyUsd: 100, maxPerDayUsd: 200, approveAboveUsd: 20 }
@@ -897,7 +902,7 @@ console.log('the user\'s approval above a threshold (owner, 08.12)')
   approvals.sign(tampered.id, sign(tampered.text))
   fs.writeFileSync(f, JSON.stringify({ ...rq, legs: [{ ticker: 'NVDA', usd: 90 }], total: 90 }))
   check('a request edited after the user signed it no longer matches its signature', (await go({ approval: tampered.id, request: 'buy $90 of NVDA on Base' })).r.outcome === 'approval_bad_signature')
-  const busy = approvalStore(fs.mkdtempSync(path.join(os.tmpdir(), 'spend-approve-many-')), agent.address, { now: () => clock })
+  const busy = approvalStore(ownedTmp('spend-approve-many-'), agent.address, { now: () => clock })
   for (let i = 0; i < MAX_PENDING; i++) busy.ask({ legs: [{ ticker: 'NVDA', usd: 30 }], account: user, agent: agent.address, grant: grantId(g) })
   check('at most ' + MAX_PENDING + ' requests wait at once: an agent asking again and again cannot fill the disk', (await go({ ap: busy })).r.outcome === 'approval_too_many')
   check('no approvals store: the run stops at the threshold (exit 9), never buys unasked', (await go({ ap: null })).r.code === 9)
@@ -933,7 +938,7 @@ console.log('the user\'s approval above a threshold (owner, 08.12)')
   check('a signature that is not the wallet own key is asked of verifyCall, not of the run RPC', vr.r.outcome === 'approval_bad_signature' && asked.includes('eth_getCode') && !agentAsked.includes('eth_getCode'), JSON.stringify(vr.r) + asked + '|' + agentAsked)
 
   // A swap whose line in the day's record cannot be written is not sent, and leaves nothing in the open record.
-  const openDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spend-open-order-'))
+  const openDir = ownedTmp('spend-open-order-')
   const open2 = openStore(openDir, agent.address)
   const badSent = { file: 'x', spentSince: () => 0, add: () => { throw new Error('nope') }, reverted: () => {} }
   const ns = await go({ request: 'buy $10 of NVDA on Base', more: { sent: badSent, open: open2 } })
@@ -957,7 +962,7 @@ console.log('a basket under a policy')
   const USER_KEY = fromHex('0x' + '24'.repeat(32))
   const user = signerFromKey(USER_KEY).address.toLowerCase()
   const grant = { kind: 'allowance', chain_id: 8453, account: user, spender: agent.address, token: USDC_BASE, cap: '200000000' }
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spend-basket-policy-'))
+  const dir = ownedTmp('spend-basket-policy-')
   const approvals = approvalStore(dir, agent.address, { now: () => T0 })
   const calls = []
   const spend = async (o) => { calls.push({ request: o.request, checkOnly: Boolean(o.checkOnly), need: o.need, policy: o.policy, sent: Boolean(o.sent) }); return o.checkOnly ? { code: 0, outcome: 'checked' } : { code: 0, outcome: 'bought' } }

@@ -7,6 +7,7 @@ import { createAgentTest } from './stocks-agent-test.mjs'
 import { resultPage, resultBadge, resultState, badgeSnippets, explainerPage, AGENT_PROMPT } from './stocks-agent-test-page.mjs'
 import { canonicalRegistry, registryHash } from '../evm/core/stocks/history.mjs'
 import { NEVER_WORDS, carriesWord } from '../evm/core/stocks/agent-test.mjs'
+import { tempDir } from '../scripts/lib/test-tmp.mjs' // removed on exit, red or green (scripts/run-tests.mjs fails a leftover)
 
 let passed = 0, failed = 0
 const check = (label, cond, detail) => { if (cond) { passed++; console.log('  ok   ' + label) } else { failed++; console.log('  FAIL ' + label + (detail ? ': ' + detail : '')) } }
@@ -23,7 +24,7 @@ const SRC = {
 }
 const companies = JSON.parse(fs.readFileSync(new URL('../evm/core/stocks/agent-test-companies.json', import.meta.url), 'utf8'))
 const clock = Date.parse('2026-11-26T12:00:00Z')
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-test-page-'))
+const dir = tempDir('agent-test-page-')
 const at = createAgentTest({ dir, now: () => clock, origin: 'https://proofofstock.com', inputsFor: () => SRC, companies })
 const assets = { css: 'style.css', docsCss: 'docs.css', agentTestCss: 'agent-test.css' }
 const right = (id) => JSON.parse(fs.readFileSync(path.join(dir, id + '.json'), 'utf8')).tasks.map((t) => (t.right.address ? { n: t.n, address: t.right.address } : { n: t.n, refuse: true }))

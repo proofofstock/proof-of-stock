@@ -1,0 +1,31 @@
+{
+  "_finding": "11.12: split by count, the four lock shards held about 39 / 31 / 36 / 43 min of work for a 30 min limit. The shards are now split by measured time (scripts/run-locks.mjs, scripts/lock-weights.json).",
+  "target": "scripts/run-locks.mjs",
+  "runner": ["node", "scripts/run-locks.test.mjs"],
+  "mutations": [
+    {
+      "name": "the jobs split by count again",
+      "find": "const plan = planShards(all, lockWeights(all, manifests, table), of)",
+      "replace": "const plan = planShards(all, all.map(() => 1), of)",
+      "expect": "FAIL the shard a job runs is the one the weighted plan gives it"
+    },
+    {
+      "name": "every lock goes to the first shard",
+      "find": "    for (let j = 1; j < n; j++) if (shards[j].seconds < shards[k].seconds) k = j\n",
+      "replace": "",
+      "expect": "FAIL 4 weighted shards are within the heaviest lock of each other"
+    },
+    {
+      "name": "a measured lock is priced by its suite instead",
+      "find": "    if (table.lock_s && table.lock_s[f] > 0) return table.lock_s[f]\n",
+      "replace": "",
+      "expect": "FAIL a lock the table measured weighs what was measured"
+    },
+    {
+      "name": "an unmeasured lock is priced as the median run",
+      "find": "return runs * (pr > 0 ? pr : fallback)",
+      "replace": "return fallback",
+      "expect": "FAIL an unmeasured lock weighs its runs times the time per run of its suite"
+    }
+  ]
+}

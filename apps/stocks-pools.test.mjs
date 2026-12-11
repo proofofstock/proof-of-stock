@@ -9,6 +9,7 @@ import { createStocksWeb } from './stocks-web.mjs'
 import { createPoolStore, POOL_KEEP_DAYS } from './stocks-pools.mjs'
 import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL } from '../evm/core/stocks/registries.mjs'
 import { leadOf } from '../evm/core/stocks/simulate.mjs'
+import { tempDir } from '../scripts/lib/test-tmp.mjs' // removed on exit, red or green (scripts/run-tests.mjs fails a leftover)
 
 let passed = 0, failed = 0
 const check = (label, cond, detail) => { if (cond) { passed++; console.log('  ok   ' + label) } else { failed++; console.log('  FAIL ' + label + (detail ? ': ' + detail : '')) } }
@@ -16,7 +17,7 @@ const A = '0x' + 'aa'.repeat(20), B = '0x' + 'bb'.repeat(20)
 const P1 = '0x' + '11'.repeat(20), P2 = '0x' + '22'.repeat(20), P3 = '0x' + '33'.repeat(20)
 const NOW = Date.parse('2026-12-02T14:00:00Z')
 const iso = (ms) => new Date(ms).toISOString()
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'stocks-pools-'))
+const tmp = tempDir('stocks-pools-')
 const baseRoot = path.join(tmp, 'base'), rhRoot = path.join(tmp, 'rh')
 const sp = path.join(baseRoot, 'stock-peg'), hist = path.join(sp, 'history')
 fs.mkdirSync(hist, { recursive: true })

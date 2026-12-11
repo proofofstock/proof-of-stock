@@ -54,7 +54,7 @@ rm -f "$DEST/scripts/public-deny.txt"
 
 # CI: the private repository runs on our own runner. A public repository must not: anyone's pull request would run
 # its code on our machine. The public copy runs on GitHub's hosted runners, read-only token, no secrets. There each
-# job gets its own machine, so the tests and all four lock shards run side by side.
+# job gets its own machine, so the tests and all six lock shards run side by side.
 mkdir -p "$DEST/.github/workflows"
 cat > "$DEST/.github/workflows/ci.yml" <<'YML'
 name: CI
@@ -89,7 +89,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ['1/4', '2/4', '3/4', '4/4']
+        shard: ['1/6', '2/6', '3/6', '4/6', '5/6', '6/6']
     name: locks ${{ matrix.shard }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

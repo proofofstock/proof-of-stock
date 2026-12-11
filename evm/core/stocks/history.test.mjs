@@ -8,6 +8,7 @@ import { replayCases, caseEvents, recordCases, canonicalRegistry, registryHash, 
 import { createHistoryStore } from '../../../apps/stocks-history.mjs'
 import { eachJsonl } from '../../../scripts/lib/jsonl.mjs'
 import { validateV2 } from '../../../schemas/v2/validate.mjs'
+import { tempDir } from '../../../scripts/lib/test-tmp.mjs' // removed on exit, red or green (scripts/run-tests.mjs fails a leftover)
 
 let passed = 0, failed = 0
 const check = (label, cond, detail) => { if (cond) { passed++; console.log('  ok   ' + label) } else { failed++; console.log('  FAIL ' + label + (detail ? ': ' + detail : '')) } }
@@ -15,7 +16,7 @@ const A = '0x' + 'a1'.repeat(20), B = '0x' + 'b1'.repeat(20), C = '0x' + 'c1'.re
 const item = (address, kind = 'registry_symbol', extra = {}) => ({ address, symbol: 'NVDAc', name: 'NVIDIA', kind, ticker: 'NVDA', registry_symbol: 'NVDAc', registry_address: R, first_seen_at: '2026-08-01T10:00:00.000Z', deployer: null, ...extra })
 const list = (items, extra = {}) => ({ items, torn_files: 0, truncated: false, ...extra })
 const T0 = Date.parse('2026-11-10T12:00:00Z'), T1 = T0 + 6 * 3600e3, T2 = T1 + 6 * 3600e3, T3 = T2 + 6 * 3600e3
-const newRoot = () => fs.mkdtempSync(path.join(os.tmpdir(), 'stp-history-'))
+const newRoot = () => tempDir('stp-history-')
 const rowsOf = (root, prefix) => (fs.existsSync(path.join(root, 'stock-peg', HISTORY_DIR)) ? fs.readdirSync(path.join(root, 'stock-peg', HISTORY_DIR)) : []).filter((f) => f.startsWith(prefix)).sort()
   .flatMap((f) => fs.readFileSync(path.join(root, 'stock-peg', HISTORY_DIR, f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)))
 const run = (root, items, at, registry = new Set([R]), extra = {}) => recordCases({ root, list: list(items, extra), registry, chainId: 8453, at, validate: validateV2 })

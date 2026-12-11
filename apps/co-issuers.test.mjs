@@ -11,6 +11,7 @@ import { createStocksWeb } from './stocks-web.mjs'
 import { CO_READERS } from './stocks-co-issuers.mjs'
 import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL, ONDO_ADDRESSES_URL } from '../evm/core/stocks/registries.mjs'
 import { CO_LIST_EVERY_MS, CO_LIST_FRESH_S } from '../evm/core/stocks/issuers.mjs'
+import { tempDir } from '../scripts/lib/test-tmp.mjs' // removed on exit, red or green (scripts/run-tests.mjs fails a leftover)
 
 let passed = 0, failed = 0
 const check = (label, cond, detail) => {
@@ -41,7 +42,7 @@ const fetchImpl = async (url) => {
   return { ok: false, status: 404, json: async () => ({}), text: async () => '' }
 }
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'co-issuers-'))
+const tmp = tempDir('co-issuers-')
 const roots = { base: path.join(tmp, 'base'), robinhood: path.join(tmp, 'rh') }
 for (const c of ['base', 'robinhood']) fs.mkdirSync(path.join(roots[c], 'stock-peg'), { recursive: true })
 fs.writeFileSync(path.join(roots.base, 'stock-peg', 'impostors.json'), JSON.stringify({ generated_at: '2026-12-01T06:00:00Z', chain: 'base', counts: {}, items: [] }))

@@ -8,6 +8,7 @@ import { poolsOf, stepToken, recordPools, readPoolState, isMajor, eventLine, TRA
 import { THIN_LIQUIDITY_USD } from './passport.mjs'
 import { HISTORY_DIR } from './history.mjs'
 import { validateV2 } from '../../../schemas/v2/validate.mjs'
+import { tempDir } from '../../../scripts/lib/test-tmp.mjs' // removed on exit, red or green (scripts/run-tests.mjs fails a leftover)
 
 let passed = 0, failed = 0
 const check = (label, cond, detail) => { if (cond) { passed++; console.log('  ok   ' + label) } else { failed++; console.log('  FAIL ' + label + (detail ? ': ' + detail : '')) } }
@@ -187,7 +188,7 @@ console.log('every event passes its schema; the schema refuses the wrong shapes'
 
 console.log('recordPools: files, first run, torn state')
 {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'stp-pool-life-'))
+  const root = tempDir('stp-pool-life-')
   const a = recordPools({ riseHoldMs: 0, root, readings: [rd([p(P1, 80000)])], chainId: 8453, at: T0, validate: validateV2 })
   check('the first run is already_live', a.first && a.events['born:already_live'] === 1 && a.tracked === 1, JSON.stringify(a))
   const b = recordPools({ riseHoldMs: 0, root, readings: [rd([p(P1, 2000), p(P2, 15000)])], chainId: 8453, at: T0 + RUN, validate: validateV2 })
@@ -202,7 +203,7 @@ console.log('recordPools: files, first run, torn state')
   let threw = false
   try { recordPools({ riseHoldMs: 0, root, readings: [rd([p(P1, 80000)])], chainId: 8453, at: T0 + 2 * RUN }) } catch { threw = true }
   check('a torn state throws instead of reading as empty (no re-birth of every pool)', threw)
-  const c = fs.mkdtempSync(path.join(os.tmpdir(), 'stp-pool-life-'))
+  const c = tempDir('stp-pool-life-')
   const logs = []
   const r = recordPools({ riseHoldMs: 0, root: c, readings: [rd([p(P1, 80000)])], chainId: 8453, at: T0, validate: () => ({ valid: false, errors: ['x'] }), log: (m) => logs.push(m) })
   check('an invalid event is counted and logged, not written', r.invalid === 1 && r.written === 0 && logs.length === 1)
@@ -280,7 +281,7 @@ console.log('recordPools: one bad record, a repeated run')
 {
   // 5. One token's record that cannot be folded is counted invalid; the other tokens go on.
   const T2 = '0x' + 'b2'.repeat(20)
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'stp-pool-life-'))
+  const root = tempDir('stp-pool-life-')
   recordPools({ riseHoldMs: 0, root, readings: [rd([p(P1, 80000)]), { ...rd([p(P2, 80000)]), token: T2 }], chainId: 8453, at: T0 })
   const sp = path.join(root, 'stock-peg', 'pool-life.json')
   const st = JSON.parse(fs.readFileSync(sp, 'utf8')); st.tokens[T][P1].recent = 5; fs.writeFileSync(sp, JSON.stringify(st))
@@ -290,7 +291,7 @@ console.log('recordPools: one bad record, a repeated run')
   check('a token that cannot be folded is invalid, the next token is folded', r.invalid === 1 && r.written === 1 && logs.some((m) => m.includes(T)), JSON.stringify(r))
   check('...and the bad record is kept as it was, not lost', readPoolState(root).tokens[T][P1].recent === 5)
   // 6. A run killed after its events and before its state is repeated from the old state: its events are not written twice.
-  const c = fs.mkdtempSync(path.join(os.tmpdir(), 'stp-pool-life-'))
+  const c = tempDir('stp-pool-life-')
   for (let i = 0; i <= H; i++) recordPools({ riseHoldMs: 0, root: c, readings: [rd([p(P1, i ? 2000 : 80000)])], chainId: 8453, at: T0 + i * RUN })
   const cp = path.join(c, 'stock-peg', 'pool-life.json'), saved = fs.readFileSync(cp)
   const w1 = recordPools({ riseHoldMs: 0, root: c, readings: [rd([p(P1, 2000)])], chainId: 8453, at: T0 + (H + 1) * RUN })
@@ -299,7 +300,7 @@ console.log('recordPools: one bad record, a repeated run')
   const rows = fs.readdirSync(path.join(c, 'stock-peg', HISTORY_DIR)).flatMap((f) => fs.readFileSync(path.join(c, 'stock-peg', HISTORY_DIR, f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)))
   check('the drain is written once, the repeat counted as nothing written', w1.written === 1 && w2.written === 0 && !w2.events.drained && rows.filter((e) => e.event === 'drained').length === 1, JSON.stringify([w1, w2, rows.map((e) => e.event)]))
   // A row of an older rule has no since: it must not stand for a new event whose since is unknown (outside review).
-  const o = fs.mkdtempSync(path.join(os.tmpdir(), 'stp-pool-life-'))
+  const o = tempDir('stp-pool-life-')
   recordPools({ riseHoldMs: 0, root: o, readings: [rd([p(P1, 80000)])], chainId: 8453, at: T0 })
   const op = path.join(o, 'stock-peg', 'pool-life.json'), os2 = JSON.parse(fs.readFileSync(op, 'utf8'))
   os2.tokens[T][P1].state = 'drained'; fs.writeFileSync(op, JSON.stringify(os2)) // drained by v2: no state_at
@@ -381,7 +382,7 @@ console.log('pool-life-v4: a rise must hold too, and the dollar side is half a p
   const fallInHold = held([...lows(H - 1, () => rd([b(P1, 100000)])), ...lows(2 * H + 2, () => rd([b(P1, 40000)]))])
   check('the hold keeps its readings: a halving in the last hour before birth is written as a drop', fallInHold.events.some((e) => e.event === 'born') && fallInHold.events.some((e) => e.event === 'drop' && e.before_usd === 100000), names(fallInHold))
   // The state keeps candidates apart from the tracked pools, and recordPools holds a rise by default.
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'stp-pool-v4-'))
+  const root = tempDir('stp-pool-v4-')
   try {
     recordPools({ root, readings: [rd([b(P2, 80000)])], chainId: 8453, at: T0, validate: validateV2 })
     const r1 = recordPools({ root, readings: [rd([b(P2, 80000), b(P1, 25000)])], chainId: 8453, at: T0 + RUN, validate: validateV2 })

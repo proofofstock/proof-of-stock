@@ -4,6 +4,7 @@
 //
 // Run: node apps/stocks-web.test.mjs
 
+import { tempDir } from '../scripts/lib/test-tmp.mjs' // removed on exit, red or green (scripts/run-tests.mjs fails a leftover)
 import { passportLead, anchorLead } from './stocks-mcp-http.mjs'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -21,6 +22,7 @@ import { statsPage } from './stocks-stats.mjs'
 import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL } from '../evm/core/stocks/registries.mjs'
 import { loadWindow, readingsOf } from '../evm/core/stocks/readings-window.mjs'
 import { addressOfKey, keccak256 } from '../evm/core/stocks/evm-tx.mjs'
+import { stopAtExpect } from '../scripts/lib/stop-at-expect.mjs'
 
 const TRANSFER_TOPIC = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef'
 
@@ -31,10 +33,11 @@ const check = (label, cond, detail) => {
   failed++
   const line = '  FAIL ' + label + (detail ? ': ' + detail : '')
   failures.push(line); console.log(line)
+  stopAtExpect(line) // under a mutation lock, the required line ends the run (scripts/lib/stop-at-expect.mjs)
 }
 const A = '0x' + 'aa'.repeat(20), X = '0x' + 'ee'.repeat(20), R = '0x' + 'cc'.repeat(20)
 const NOW = Date.parse('2026-11-08T14:00:00Z')
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'stocks-web-'))
+const tmp = tempDir('stocks-web-')
 const baseRoot = path.join(tmp, 'base'), rhRoot = path.join(tmp, 'rh')
 const peg = (addr, iso, premium) => ({ token_address: addr, observed_at: iso, multiplier: 1, multiplier_pending: null, paused: [], reference: { kind: 'nav_total_return', price_usd: 180, updated_at: '2026-11-06T21:00:00Z', age_s: 147000, halted: null }, pools: { seen: 2, eligible: 1, capped: false, top: [{ pair_address: '0xp', dex_id: 'uniswap', quote_symbol: 'USDC', price_usd: 181, liquidity_usd: 2e6, volume_h24_usd: 5e5 }] }, dex_price_usd: 181, dex_pool: '0xp', premium, premium_refused: null })
 fs.mkdirSync(path.join(baseRoot, 'stock-peg'), { recursive: true })
@@ -751,7 +754,7 @@ console.log('x402 v2 on the wire, and the pass as a route')
 // small print.
 console.log('the landing says which apps called it')
 {
-  const adir = fs.mkdtempSync(path.join(os.tmpdir(), 'stp-apps-'))
+  const adir = tempDir('stp-apps-')
   const today = new Date().toISOString().slice(0, 10)
   const row = (o) => JSON.stringify({ kind: 'mcp', at: new Date().toISOString(), visitor: 'v-apps-1', ua_class: 'tool', country: null, tool: null, client: null, ...o })
   fs.writeFileSync(path.join(adir, `hits-${today}.jsonl`), [row({ method: 'initialize', client: 'cursor' }), row({ method: 'tools/call', tool: 'find_stock_token' })].join('\n') + '\n')
@@ -801,7 +804,7 @@ console.log('an address that starts like the issuer\'s, end to end')
 // app and the classes of their answers; a page elsewhere loading the badge writes its host; /stats shows the block.
 console.log('the product numbers, end to end')
 {
-  const pdir = fs.mkdtempSync(path.join(os.tmpdir(), 'stp-product-web-'))
+  const pdir = tempDir('stp-product-web-')
   const b2 = (t) => '0xb2' + '0'.repeat(20) + t
   const tokens = [['78ee7ce2fe4908108c', 'NVDAc']].map(([t, symbol]) => ({ contract_address: b2(t), symbol, name: symbol, isin: 'US67066G1040', multiplier: '1', nav_price: '180', nav_price_updated_at: '2026-11-06T21:00:00Z', total_supply: '5' }))
   const fetchP = async (u) => (String(u).startsWith(COINBASE_URL) ? { ok: true, status: 200, json: async () => ({ tokens }) } : fetchImpl(u))
@@ -1992,7 +1995,7 @@ console.log('simulate_buy over HTTP and MCP (docs/simulate-buy-tz.md)')
   const { batchUnits, PASSPORT_UNITS: PU } = await import('./stocks-web.mjs')
   const { KEY_WARNING, WALLET_IN_URL } = await import('../evm/core/stocks/simulate.mjs')
   const said = []
-  const adir = fs.mkdtempSync(path.join(os.tmpdir(), 'sim-analytics-'))
+  const adir = tempDir('sim-analytics-')
   // The B20 checks have their own suites (apps/b20-web.test.mjs, apps/stocks-simulate.test.mjs): off here, so the fake
   // world's old block times do not make every Base line venue_unchecked.
   const mk = (wd, extra = {}) => createStocksWeb({ listLocks: false, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl, now: () => NOW, log: (m) => said.push(String(m)), analytics: { dir: adir, interfaces: () => ({}) }, exam: { url: null }, x402Module: null, simulate: { fetchImpl: wd.fetchImpl }, b20: { enabled: false }, ...extra })
@@ -2083,7 +2086,7 @@ console.log('simulate_buy over HTTP and MCP (docs/simulate-buy-tz.md)')
     // Cap 10, 80 % kept: anonymous callers get two answers a minute, paid ones the rest.
     // A partner key, issued as the owner would, into this app's own keys directory.
     const { run: partnerKey } = await import('../scripts/stocks/partner-key.mjs')
-    const kdir = fs.mkdtempSync(path.join(os.tmpdir(), 'sim-partner-'))
+    const kdir = tempDir('sim-partner-')
     const PKEY = (partnerKey(['issue', '--name', 'Partner', '--units', '600', '--dir', kdir], { now: NOW }).out.match(/pos_pk_[0-9a-f]{8}_[A-Za-z0-9_-]{43}/) || [])[0]
     const wdN = world('base', { token: A })
     const appN = mk(wdN, { x402Module: payMod, signals: { dir: kdir }, simulate: { fetchImpl: wdN.fetchImpl, env: { STP_NODE_ANSWERS_PER_MIN: '10', STP_NODE_PAID_RESERVE: '80' } } })
@@ -2167,7 +2170,7 @@ console.log('a port held by systemd across restarts (deploy 502s, 20.11)')
     const holder = net.createServer()
     await new Promise((r) => holder.listen(0, '127.0.0.1', r))
     const hport = holder.address().port
-    const childDir = fs.mkdtempSync(path.join(os.tmpdir(), 'stocks-web-fd-'))
+    const childDir = tempDir('stocks-web-fd-')
     const child = path.join(childDir, 'listen-fd-child.mjs')
     fs.writeFileSync(child, `import http from 'node:http'\nimport { systemdListenFd } from ${JSON.stringify(pathToFileURL(path.join(path.dirname(fileURLToPath(import.meta.url)), 'stocks-web.mjs')).href)}\nconst fd = systemdListenFd()\nhttp.createServer((q, s) => s.end('from-fd-' + fd)).listen({ fd }, () => console.log('up'))\n`)
     const p = spawn('sh', ['-c', `LISTEN_FDS=1 LISTEN_PID=$$ exec "${process.execPath}" "${child}"`], { stdio: ['ignore', 'pipe', 'pipe', holder._handle.fd] })

@@ -15,6 +15,11 @@ import { SEL, USDC_BASE, SPEND_PERMISSION_MANAGER as MANAGER } from './permissio
 import { WALLET } from './fake-world.mjs'
 import { personalHash } from './policy.mjs'
 import { secp256k1 } from '@noble/curves/secp256k1.js'
+// Every temp dir of this file is removed on exit, red or green: a red run exits before the cleanups below, and mutation
+// locks run this file red on purpose, many times a pass (the CI host's /tmp is a RAM tmpfs shared with production).
+const ownedTemps = []
+const ownedTmp = (prefix) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix)); ownedTemps.push(d); return d }
+process.on('exit', () => { for (const d of ownedTemps) { try { fs.rmSync(d, { recursive: true, force: true }) } catch (_) {} } })
 
 let passed = 0, failed = 0
 const failures = []
@@ -38,7 +43,7 @@ function raw (port, p, body, origin) {
 }
 
 async function up ({ allowance = 5000000n, down = false, split = false } = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-dash-'))
+  const dir = ownedTmp('pos-dash-')
   const chain = { allowance, sent: [] }
   const call = async (method, params) => {
     if (down) throw new Error('rpc_unavailable')

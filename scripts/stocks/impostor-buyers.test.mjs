@@ -25,6 +25,7 @@ import { V4_POOL_MANAGERS } from '../../apps/simulate/quote-kyberswap.mjs'
 import { CHAINS } from './stock-peg.mjs'
 import { CO_ISSUERS, coListFreshS } from '../../evm/core/stocks/issuers.mjs'
 import { createCoLists, CO_READERS } from '../../apps/stocks-co-issuers.mjs'
+import { tempDir } from '../lib/test-tmp.mjs' // removed on exit, red or green (scripts/run-tests.mjs fails a leftover)
 
 let passed = 0, failed = 0
 const check = (label, cond, detail) => {
@@ -122,7 +123,7 @@ const USDC_ = (x) => BigInt(Math.round(x * 1e6))
 const ETH_ = (x) => BigInt(Math.round(x * 1e6)) * 10n ** 12n
 const TOK = (x) => BigInt(x) * 10n ** 18n
 const list = [{ address: FAKE, deployer: DEP }, { address: FAKE2, deployer: null }]
-const tmpdir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'stp-buyers-'))
+const tmpdir = () => tempDir('stp-buyers-')
 const noSleep = async () => {}
 const run = (node, dir, extra = {}) => { const state = readState(dir, 'base'); return runBuyers({ chain: 'base', dir, list, state, fetchImpl: node.fetch, env: {}, sleep: noSleep, paceMs: 0, now: () => Date.parse('2026-12-08T12:00:00Z'), ...extra }).then((s) => ({ s, state })) }
 

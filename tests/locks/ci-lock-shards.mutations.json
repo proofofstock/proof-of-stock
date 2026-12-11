@@ -1,5 +1,5 @@
 {
-  "_finding": "Owner, 09.12: the public CI badge was red because both lock shards hit the 20 minute timeout (08.12). The lock jobs get 30 minutes and four shards, in the private workflow and in the public one the export writes.",
+  "_finding": "Owner, 09.12: the public CI badge was red because both lock shards hit the 20 minute timeout (08.12). The lock jobs get 30 minutes and, since 11.12, six shards split by measured time (four of about 27 minutes of work each left too little room on a busy host), in the private workflow and in the public one the export writes.",
   "target": ".github/workflows/ci.yml",
   "runner": [
     "node",
@@ -13,10 +13,10 @@
       "expect": "FAIL this repository's CI gives a lock shard at least 30 minutes"
     },
     {
-      "name": "the lock matrix goes back to two shards",
-      "find": "['1/4', '2/4', '3/4', '4/4']",
-      "replace": "['1/2', '2/2']",
-      "expect": "FAIL this repository's CI runs at least four lock shards"
+      "name": "the lock matrix goes back to four shards",
+      "find": "['1/6', '2/6', '3/6', '4/6', '5/6', '6/6']",
+      "replace": "['1/4', '2/4', '3/4', '4/4']",
+      "expect": "FAIL this repository's CI runs at least six lock shards"
     },
     {
       "name": "a newer push no longer cancels the older run",

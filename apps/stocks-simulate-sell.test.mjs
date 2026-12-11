@@ -15,12 +15,14 @@ import { MAX_RPC_PROBES, MAX_AGGREGATOR_CALLS, sizesOf, probeFit, referenceUsdOf
 import { simulateUnsupported, SINKS } from './simulate/sell-leg.mjs'
 import { sellLegWords } from '../evm/core/stocks/simulate-legs.mjs'
 import { assemble as checkAssemble, parseInput as checkParse, FAIL_REASONS } from '../evm/core/stocks/check-before-buy.mjs'
+import { stopAtExpect } from '../scripts/lib/stop-at-expect.mjs'
 
 let passed = 0, failed = 0
 const failures = []
 const check = (label, cond, detail) => {
   if (cond) { passed++; console.log('  ok   ' + label); return }
   failed++; const l = '  FAIL ' + label + (detail ? ': ' + detail : ''); failures.push(l); console.log(l)
+  stopAtExpect(l) // under a mutation lock, the required line ends the run (scripts/lib/stop-at-expect.mjs)
 }
 const NOW0 = Date.parse('2026-12-01T15:00:00Z')
 // The clock runs: the aggregator's per-client share is per second, and the sell leg's calls may wait for the next one.

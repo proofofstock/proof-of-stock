@@ -7,6 +7,7 @@
 // Synthetic fixtures only.
 //
 // Run: node apps/co-issuers-dinari.test.mjs
+import { tempDir } from '../scripts/lib/test-tmp.mjs' // removed on exit, red or green (scripts/run-tests.mjs fails a leftover)
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -21,11 +22,13 @@ const CO_LIST_EVERY_MS = coListEveryMs('dinari'), CO_LIST_FRESH_S = coListFreshS
 import { CO_READERS } from './stocks-co-issuers.mjs'
 import { ISSUER_LABEL as PAGE_ISSUER_LABEL } from './stocks-token-page.mjs'
 import { ISSUER_LABEL as VERIFY_ISSUER_LABEL } from '../evm/core/stocks/verify.mjs'
+import { stopAtExpect } from '../scripts/lib/stop-at-expect.mjs'
 
 let passed = 0, failed = 0
 const check = (label, cond, detail) => {
   if (cond) { passed++; console.log('  ok   ' + label); return }
-  failed++; console.log('  FAIL ' + label + (detail ? ': ' + detail : ''))
+  failed++; const l = '  FAIL ' + label + (detail ? ': ' + detail : ''); console.log(l)
+  stopAtExpect(l) // under a mutation lock, the required line ends the run (scripts/lib/stop-at-expect.mjs)
 }
 const a = (n) => '0x' + n.toString(16).padStart(2, '0').repeat(20)
 const W = (n) => n.toString(16).padStart(64, '0')
@@ -386,7 +389,7 @@ const fetchImpl = async (url, init) => {
   return { ok: false, status: 404, json: async () => ({}), text: async () => '' }
 }
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'co-dinari-'))
+const tmp = tempDir('co-dinari-')
 const roots = { base: path.join(tmp, 'base'), robinhood: path.join(tmp, 'rh') }
 for (const c of ['base', 'robinhood']) fs.mkdirSync(path.join(roots[c], 'stock-peg'), { recursive: true })
 fs.writeFileSync(path.join(roots.base, 'stock-peg', 'impostors.json'), JSON.stringify({ generated_at: '2026-12-08T06:00:00Z', chain: 'base', counts: {}, items: [

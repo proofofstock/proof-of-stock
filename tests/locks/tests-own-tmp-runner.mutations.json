@@ -1,0 +1,25 @@
+{
+  "_finding": "10.12: test leftovers filled the CI host's /tmp (a RAM tmpfs shared with production) to 2.1 GB. scripts/run-tests.mjs runs each suite in a private TMPDIR and fails a green suite that leaves anything there.",
+  "target": "scripts/run-tests.mjs",
+  "runner": ["node", "scripts/run-tests.test.mjs"],
+  "mutations": [
+    {
+      "name": "a leftover no longer fails a green suite",
+      "find": "const leaked = r.status === 0 && left.length > 0",
+      "replace": "const leaked = false",
+      "expect": "FAIL a green suite that leaves a temp dir is FAIL"
+    },
+    {
+      "name": "suites write to the host's temp directory again",
+      "find": "encoding: 'utf8', env: { ...process.env, ...tmp.env } })",
+      "replace": "encoding: 'utf8' })",
+      "expect": "FAIL ...and the leftover does not stay on the host"
+    },
+    {
+      "name": "the private directory is not removed",
+      "find": "  } finally { tmp.remove() }\n  const last",
+      "replace": "  } finally { }\n  const last",
+      "expect": "FAIL ...and the leftover does not stay on the host"
+    }
+  ]
+}

@@ -16,6 +16,7 @@ import {
 import { fakeChain, sqrtX96For } from './test-fake-chain.mjs'
 import { eligiblePools, pegReading } from '../../evm/core/stocks/peg.mjs'
 import { CHAINS } from './stock-peg.mjs'
+import { stopAtExpect } from '../lib/stop-at-expect.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -24,6 +25,7 @@ const check = (label, cond, detail) => {
   failed++
   const line = '  FAIL ' + label + (detail ? ': ' + detail : '')
   failures.push(line); console.log(line)
+  stopAtExpect(line) // under a mutation lock, the required line ends the run (scripts/lib/stop-at-expect.mjs)
 }
 const near = (a, b, tol = 1e-9) => Number.isFinite(a) && Math.abs(a / b - 1) < tol
 const w = (n) => BigInt(n).toString(16).padStart(64, '0')

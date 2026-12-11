@@ -68,10 +68,12 @@
 
 import { isEntryPoint } from './lib/invoked-directly.mjs'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { privateTmp } from './lib/private-tmp.mjs'
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -313,8 +315,17 @@ const RUN_TIMEOUT_MS = Number(process.env.MUTATE_LOCK_TIMEOUT_MS || 120_000)
 
 // `env` adds to this process's environment for one run. A mutated run gets MUTATE_LOCK_EXPECT, the line it must print:
 // a slow suite may stop once it has printed it (red with that line is the whole verdict), and never otherwise.
+//
+// Every run gets a temp directory of its own, removed once it ends (scripts/lib/private-tmp.mjs). A mutated run is red
+// by design and most suites exit on red before their own cleanup, so each run used to leave its temp dirs in the
+// host's /tmp: about 3,900 runs a lock pass, about 20k entries a day on the CI host, whose /tmp is a RAM tmpfs it
+// shares with production (10.12: 2.1 GB, swap full). Whatever a run leaves now goes with its directory.
 function runCmd (cmdArr, cwd, timeoutMs = RUN_TIMEOUT_MS, env = null) {
-  const r = spawnSync(cmdArr[0], cmdArr.slice(1), { cwd, encoding: 'utf8', shell: false, timeout: timeoutMs, ...(env ? { env: { ...process.env, ...env } } : {}) })
+  const tmp = privateTmp(os.tmpdir(), 'mutate-lock-run-')
+  let r
+  try {
+    r = spawnSync(cmdArr[0], cmdArr.slice(1), { cwd, encoding: 'utf8', shell: false, timeout: timeoutMs, env: { ...process.env, ...(env || {}), ...tmp.env } })
+  } finally { tmp.remove() }
   if (r.error) {
     const timedOut = r.error.code === 'ETIMEDOUT' || r.signal === 'SIGTERM'
     return { status: timedOut ? 'timeout' : null, out: String(r.error.message) }

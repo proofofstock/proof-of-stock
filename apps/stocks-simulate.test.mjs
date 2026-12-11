@@ -23,12 +23,14 @@ import { assemble as checkAssemble, parseInput as checkParse } from '../evm/core
 import { ONCHAIN, PIN_BEHIND } from '../scripts/stocks/onchain-pools.mjs'
 import { PAUSED_SELECTOR, MAX_QUOTE_LAG_BLOCKS } from './simulate/pool-mid.mjs'
 import { transfersOf, ORDINARY_WALLET, UNISWAP_V4_POOL_MANAGER } from '../evm/core/stocks/b20.mjs'
+import { stopAtExpect } from '../scripts/lib/stop-at-expect.mjs'
 
 let passed = 0, failed = 0
 const failures = []
 const check = (label, cond, detail) => {
   if (cond) { passed++; console.log('  ok   ' + label); return }
   failed++; const l = '  FAIL ' + label + (detail ? ': ' + detail : ''); failures.push(l); console.log(l)
+  stopAtExpect(l) // under a mutation lock, the required line ends the run (scripts/lib/stop-at-expect.mjs)
 }
 
 const NOW0 = Date.parse('2026-12-01T15:00:00Z')

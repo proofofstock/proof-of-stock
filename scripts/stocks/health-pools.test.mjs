@@ -5,12 +5,13 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { poolEventsAfter, poolMessage, sendPoolEvents, evaluate, POOL_BATCH_LINES } from './health-check.mjs'
+import { tempDir } from '../lib/test-tmp.mjs' // removed on exit, red or green (scripts/run-tests.mjs fails a leftover)
 
 let passed = 0, failed = 0
 const check = (label, cond, detail) => { if (cond) { passed++; console.log('  ok   ' + label) } else { failed++; console.log('  FAIL ' + label + (detail ? ': ' + detail : '')) } }
 const T = '0x' + 'a1'.repeat(20), P = '0x' + '11'.repeat(20)
 const ev = (event, extra = {}) => ({ _schema_version: '1.0', chain_id: 8453, event, at: '2026-12-01T10:00:00.000Z', source: 'observed', rule_version: 'pool-life-v1', token_address: T, symbol: 'NVDAc', pool: P, dex_id: 'uniswap', before_usd: 90000, after_usd: 2000, peak_usd: 120000, peak_at: '2026-11-28T00:00:00.000Z', born_at: '2026-11-20T00:00:00.000Z', born_source: 'observed', token_deepest: true, ...extra })
-const newRoot = () => fs.mkdtempSync(path.join(os.tmpdir(), 'stp-health-pools-'))
+const newRoot = () => tempDir('stp-health-pools-')
 const put = (root, day, rows, tail = '') => { const d = path.join(root, 'stock-peg', 'history'); fs.mkdirSync(d, { recursive: true }); fs.appendFileSync(path.join(d, `pools-${day}.jsonl`), rows.map((r) => JSON.stringify(r) + '\n').join('') + tail) }
 
 console.log('poolEventsAfter: a stable cursor')

@@ -6,6 +6,7 @@ import crypto from 'node:crypto'
 import { createAgentTest, STARTS_PER_HOUR, UNGRADED_GRACE_MS, NOT_PASSED_KEEP_MS } from './stocks-agent-test.mjs'
 import { canonicalRegistry, registryHash } from '../evm/core/stocks/history.mjs'
 import { checkReceiptOffline, ANSWER_WINDOW_MS } from '../evm/core/stocks/agent-test.mjs'
+import { tempDir } from '../scripts/lib/test-tmp.mjs' // removed on exit, red or green (scripts/run-tests.mjs fails a leftover)
 
 let passed = 0, failed = 0
 const check = (label, cond, detail) => { if (cond) { passed++; console.log('  ok   ' + label) } else { failed++; console.log('  FAIL ' + label + (detail ? ': ' + detail : '')) } }
@@ -23,7 +24,7 @@ const SRC = { lists: { base: L(BASE), robinhood: L(RH) }, held: { base: [], robi
 
 let clock = Date.parse('2026-11-26T12:00:00Z')
 const mk = (o = {}) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-test-'))
+  const dir = tempDir('agent-test-')
   let fresh = true
   const at = createAgentTest({ dir, now: () => clock, origin: 'https://proofofstock.com', inputsFor: () => (fresh ? SRC : null), companies, ...o })
   return { at, dir, stale: () => { fresh = false } }

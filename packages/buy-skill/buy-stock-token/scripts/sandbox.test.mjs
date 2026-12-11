@@ -13,6 +13,11 @@ import { setupSandbox, approveInSandbox, forkKind, isLoopbackRpc, mapKey, allowa
 import { approvalStore, checkApproval, grantId } from './policy.mjs'
 import { readGrant, USDC_BASE, SEL } from './permission.mjs'
 import { mapKey as simMapKey, allowanceKey as simAllowanceKey, STABLES } from '../../../../apps/simulate/sim-evm.mjs'
+// Every temp dir of this file is removed on exit, red or green: a red run exits before the cleanups below, and mutation
+// locks run this file red on purpose, many times a pass (the CI host's /tmp is a RAM tmpfs shared with production).
+const ownedTemps = []
+const ownedTmp = (prefix) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix)); ownedTemps.push(d); return d }
+process.on('exit', () => { for (const d of ownedTemps) { try { fs.rmSync(d, { recursive: true, force: true }) } catch (_) {} } })
 
 let passed = 0, failed = 0
 const failures = []
@@ -62,7 +67,7 @@ console.log('setup')
 {
   check('the slots match the service\'s own dry run (sim-evm.mjs)', USDC_BALANCE_SLOT === BigInt(STABLES.base.balanceSlot) && USDC_ALLOWANCE_SLOT === BigInt(STABLES.base.allowanceSlot) &&
     mapKey('0x' + 'ab'.repeat(20), 9n) === simMapKey('0x' + 'ab'.repeat(20), 9) && allowanceKey('0x' + 'ab'.repeat(20), '0x' + 'cd'.repeat(20), 10n) === simAllowanceKey('0x' + 'ab'.repeat(20), '0x' + 'cd'.repeat(20), 10))
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-sandbox-'))
+  const dir = ownedTmp('pos-sandbox-')
   const n = node()
   const events = []
   const s = await setupSandbox({ call: n.call, dir, usd: 100, limit: 40, out: (e) => events.push(e) })
@@ -77,7 +82,7 @@ console.log('setup')
 
   // A blocklisted word keeps its flag: the sandbox writes only the balance bits.
   const b = node()
-  const d2 = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-sandbox-'))
+  const d2 = ownedTmp('pos-sandbox-')
   const pre = await setupSandbox({ call: b.call, dir: d2, usd: 1, limit: 1 })
   b.storage.set(simMapKey(pre.wallet, 9).toLowerCase(), W(1n << 255n))
   await setupSandbox({ call: b.call, dir: d2, usd: 7, limit: 1 })
@@ -85,19 +90,19 @@ console.log('setup')
 
   const moved = node()
   const realCall = moved.call
-  const d3 = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-sandbox-'))
+  const d3 = ownedTmp('pos-sandbox-')
   let err = null
   try { await setupSandbox({ call: async (m, p) => (m === 'eth_call' ? W(0) : realCall(m, p)), dir: d3 }) } catch (e) { err = e.message }
   check('a USDC that does not read back what was written is an error, never a guess', err === 'usdc_layout_changed')
   let err2 = null
-  try { await setupSandbox({ call: node({ dev: null }).call, dir: fs.mkdtempSync(path.join(os.tmpdir(), 'pos-sandbox-')) }) } catch (e) { err2 = e.message }
+  try { await setupSandbox({ call: node({ dev: null }).call, dir: ownedTmp('pos-sandbox-') }) } catch (e) { err2 = e.message }
   check('setup against a node that is not a fork writes nothing on it and stops', err2 === 'not_a_fork')
-  const d4 = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-sandbox-'))
+  const d4 = ownedTmp('pos-sandbox-')
   fs.writeFileSync(path.join(d4, 'agent.key'), '0x' + '11'.repeat(32) + '\n')
   let err3 = null
   try { await setupSandbox({ call: node().call, dir: d4 }) } catch (e) { err3 = e.message }
   check('a folder holding a key the sandbox did not make is refused (never a real agent\'s key in a sandbox)', err3 === 'not_a_sandbox_folder')
-  const d5 = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-sandbox-'))
+  const d5 = ownedTmp('pos-sandbox-')
   const realGrantText = JSON.stringify({ kind: 'allowance', chain_id: 8453, account: '0x' + 'ee'.repeat(20) })
   fs.writeFileSync(path.join(d5, 'grant.json'), realGrantText)
   let err5 = null
@@ -123,7 +128,7 @@ console.log('setup')
 console.log('spend.mjs on the command line')
 {
   const cli = path.join(path.dirname(fileURLToPath(import.meta.url)), 'spend.mjs')
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-sandbox-cli-'))
+  const dir = ownedTmp('pos-sandbox-cli-')
   const keyFile = path.join(dir, 'agent.key'), grantFile = path.join(dir, 'grant.json')
   fs.writeFileSync(keyFile, '0x' + '42'.repeat(32) + '\n')
   fs.writeFileSync(grantFile, JSON.stringify({ kind: 'allowance', chain_id: 8453, account: '0x' + 'ee'.repeat(20), spender: '0x' + '11'.repeat(20), token: USDC_BASE, cap: '1', sandbox: true }))
@@ -148,7 +153,7 @@ console.log('spend.mjs on the command line')
     let out = ''; p.stdout.on('data', (x) => { out += x }); p.on('close', (code) => resolve({ code, out }))
   })
   check('...and a real grant, even in a marked folder', n2.code === 2 && /"outcome":"not_a_sandbox_grant"/.test(n2.out), n2.code + n2.out)
-  const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-real-key-')), realKey = path.join(elsewhere, 'agent.key')
+  const elsewhere = ownedTmp('pos-real-key-'), realKey = path.join(elsewhere, 'agent.key')
   fs.writeFileSync(realKey, '0x' + '43'.repeat(32) + '\n')
   const n3 = await new Promise((resolve) => {
     const p = spawn(process.execPath, [cli, 'buy $5 of NVDA on Base', '--grant', grantFile, '--key-file', realKey, '--state-dir', path.join(dir, 'state'), '--sandbox', '--rpc', 'http://127.0.0.1:9'], { env: { ...process.env, BASE_RPC_URL: '' } })

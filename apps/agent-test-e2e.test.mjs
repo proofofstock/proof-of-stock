@@ -15,6 +15,7 @@ import { CO_READERS } from './stocks-co-issuers.mjs'
 const createStocksWeb = (o = {}) => createWeb({ ...o, coIssuers: { readers: { ondo: CO_READERS.ondo }, ...(o.coIssuers || {}) } })
 import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL } from '../evm/core/stocks/registries.mjs'
 import { checkAgentTestReceipt, EXIT } from '../scripts/agent-test-check.mjs'
+import { tempDir } from '../scripts/lib/test-tmp.mjs' // removed on exit, red or green (scripts/run-tests.mjs fails a leftover)
 
 let passed = 0, failed = 0
 const check = (label, cond, detail) => { if (cond) { passed++; console.log('  ok   ' + label) } else { failed++; console.log('  FAIL ' + label + (detail ? ': ' + detail : '')) } }
@@ -34,7 +35,7 @@ const fetchImpl = async (url) => {
   if (u.startsWith(ROBINHOOD_PRICES_URL)) return ok({ quotes: [] })
   return { ok: false, status: 404, json: async () => ({}) }
 }
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-test-e2e-'))
+const tmp = tempDir('agent-test-e2e-')
 const roots = { base: path.join(tmp, 'base'), robinhood: path.join(tmp, 'rh') }
 // The published look-alikes, as the impostor timer writes them: one per chain, imitating a listed company.
 for (const [c, ticker, addr] of [['base', 'NVDA', A('fake-nvda')], ['robinhood', 'TSLA', A('fake-tsla')]]) {

@@ -1,0 +1,19 @@
+{
+  "_finding": "10.12: about 20k temp entries a day on the CI host, mostly from mutation runs, which are red on purpose and exit before their own cleanup. scripts/mutate-lock.mjs runs each in a private TMPDIR and removes it.",
+  "target": "scripts/mutate-lock.mjs",
+  "runner": ["node", "scripts/run-tests.test.mjs"],
+  "mutations": [
+    {
+      "name": "a run's temp directory is not removed",
+      "find": "  } finally { tmp.remove() }\n  if (r.error) {",
+      "replace": "  } finally { }\n  if (r.error) {",
+      "expect": "FAIL a red mutation run leaves nothing in the host temp directory"
+    },
+    {
+      "name": "runs write to the host's temp directory again",
+      "find": "env: { ...process.env, ...(env || {}), ...tmp.env } })",
+      "replace": "env: { ...process.env, ...(env || {}) } })",
+      "expect": "FAIL a red mutation run leaves nothing in the host temp directory"
+    }
+  ]
+}

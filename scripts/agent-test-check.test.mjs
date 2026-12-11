@@ -8,6 +8,7 @@ import { checkAgentTestReceipt, EXIT } from './agent-test-check.mjs'
 import { createAgentTest } from '../apps/stocks-agent-test.mjs'
 import { canonicalRegistry, registryHash } from '../evm/core/stocks/history.mjs'
 import { jcs } from '../evm/core/stocks/agent-test.mjs'
+import { tempDir } from './lib/test-tmp.mjs' // removed on exit, red or green (scripts/run-tests.mjs fails a leftover)
 
 let passed = 0, failed = 0
 const check = (label, cond, detail) => { if (cond) { passed++; console.log('  ok   ' + label) } else { failed++; console.log('  FAIL ' + label + (detail ? ': ' + detail : '')) } }
@@ -24,7 +25,7 @@ const SRC = {
   held: { base: [], robinhood: [] }, lookalikes: { base: [{ address: A('fake-nvda'), ticker: 'NVDA' }], robinhood: [{ address: A('fake-tsla'), ticker: 'TSLA' }] }, pairTokens: { base: [], robinhood: [] },
 }
 const companies = JSON.parse(fs.readFileSync(new URL('../evm/core/stocks/agent-test-companies.json', import.meta.url), 'utf8'))
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-test-check-'))
+const dir = tempDir('agent-test-check-')
 const at = createAgentTest({ dir, now: () => Date.parse('2026-11-26T12:00:00Z'), origin: 'https://proofofstock.xyz', inputsFor: () => SRC, companies })
 const [, b] = at.start({}, 'k')
 const tasks = JSON.parse(fs.readFileSync(path.join(dir, b.test_id + '.json'), 'utf8')).tasks
@@ -55,7 +56,7 @@ console.log('online (step 1 and the replay)')
   const fo = await checkAgentTestReceipt(JSON.stringify(foreign), { fetchImpl: async () => { asked = true; return new Response('{}') } })
   check('a receipt naming a foreign origin is refused before any fetch', fo.code === EXIT.failed && !asked)
   // A receipt issued once the canonical origin is .com (docs/domain-move-tz.md step D): checked at .com, by default.
-  const dirCom = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-test-check-com-'))
+  const dirCom = tempDir('agent-test-check-com-')
   const atCom = createAgentTest({ dir: dirCom, now: () => Date.parse('2026-11-26T12:00:00Z'), origin: 'https://proofofstock.com', inputsFor: () => SRC, companies })
   const [, bc] = atCom.start({}, 'k')
   const tc = JSON.parse(fs.readFileSync(path.join(dirCom, bc.test_id + '.json'), 'utf8')).tasks
