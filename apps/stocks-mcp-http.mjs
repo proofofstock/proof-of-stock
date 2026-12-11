@@ -22,6 +22,8 @@ import { CHECK_TOOLS, checkToolCall, keyIn } from './stocks-check-before-buy.mjs
 import { looksLikeKey, KEY_WARNING, USD_MIN, USD_MAX, SLIPPAGE_MIN, SLIPPAGE_MAX, MAX_PREMIUM_MAX, DEFAULT_SLIPPAGE_BPS, DEFAULT_MAX_PREMIUM, SIMULATE_UNITS, SIMULATE_WALLET_UNITS, QUOTE_TTL_S } from '../evm/core/stocks/simulate.mjs'
 // A batch holds as long as its shortest answer (evm/core/stocks/code-fingerprint.mjs).
 import { earliestValidUntil } from '../evm/core/stocks/code-fingerprint.mjs'
+// The session's plain line, first in every summary with a price or a gap outside the regular session (Spec C).
+import { withMarketLine, sessionOnly } from '../evm/core/stocks/market-block.mjs'
 
 export const SUPPORTED_VERSIONS = Object.freeze(['2025-06-18', '2025-03-26', '2024-11-05'])
 
@@ -193,6 +195,11 @@ export function transfersWords (t) {
 
 /** The passport in one sentence: official or not, then the prices, the gap and their ages, then the notes by code. */
 export function passportLead (p, chainName, pctOf, usdOf) {
+  const lead = passportWords(p, chainName, pctOf, usdOf)
+  // A listed passport carries a price: outside the regular session the session's line comes first.
+  return p.in_registry ? withMarketLine(p.market, lead) : lead
+}
+function passportWords (p, chainName, pctOf, usdOf) {
   if (!p.in_registry) {
     // Another issuer's list on this chain was not read lately: it may name this very address, so no "NOT an issuer
     // token" and no imitation is said (outside audit, 08.12).
@@ -306,10 +313,10 @@ export function gapsLead (r, pctOf) {
       : `On ${where}, no listed token has a current premium${rest ? ` (${rest})` : ''}.`)
   }
   for (const c of r.missing || []) parts.push(`The ${CHAIN_LONG[c] || c} issuer list is not loaded yet, so that chain is missing.`)
-  const m = r.market_now && SESSION_WORDS[r.market_now.session]
+  const m = !(r.market && r.market.note) && r.market_now && SESSION_WORDS[r.market_now.session]
   if (m) parts.push(`The US stock market is ${m} now${r.market_now.session === 'closed' && r.market_now.reason ? ` (${String(r.market_now.reason).replace(/_/g, ' ')})` : ''}.`)
   parts.push('A premium is the on-chain price over the issuer\'s own reference per token, as of the times given: a fact, not a trade signal.')
-  return parts.join(' ')
+  return withMarketLine(r.market, parts.join(' '))
 }
 
 const PART_WORDS = Object.freeze({ registry: 'issuer list read', readings: 'newest on-chain pool price recorded', impostors: 'look-alike list rebuilt' })
@@ -449,8 +456,10 @@ export function createMcpHttp (data) {
         if (alike.length) parts.push(`${alike.map((r) => r.address).join(', ')} ${alike.length === 1 ? 'starts' : 'start'} like the addresses on the issuer's list but ${alike.length === 1 ? 'is' : 'are'} not on it: not the issuer's stock token${alike.length === 1 ? '' : 's'}. The start of an address proves nothing.`)
         // valid_until: the batch holds as long as its shortest answer; each result carries its own and its code_fingerprint.
         const until = earliestValidUntil(results.map((r) => r.valid_until))
+        // The session (Spec C): each result carries its own block (frozen is per token); the batch says the session only.
+        const market = sessionOnly(results.find((r) => r.market)?.market ?? null)
         if (until) parts.push(`Valid until ${until}: ask again after it, and before signing compare each listed result's code_fingerprint with eth_getCode.`)
-        return text({ chain: args.chain, count: results.length, listed: listed.length, impostors: imp.length, results, list_proof: data.listProof ? data.listProof(args.chain, reg) : null, valid_until: until }, parts.join(' '))
+        return text({ chain: args.chain, count: results.length, listed: listed.length, impostors: imp.length, results, list_proof: data.listProof ? data.listProof(args.chain, reg) : null, valid_until: until, ...(market ? { market } : {}) }, listed.length ? withMarketLine(market, parts.join(' ')) : parts.join(' '))
       }
       if (name === 'list_recent_impostors') {
         if (args.since && !isIsoTime(args.since)) return fail('since is not a valid time')

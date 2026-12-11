@@ -12,6 +12,7 @@
 import { premiumAt, PUBLIC_WINDOW_H } from './passport.mjs'
 import { readingsOf } from './readings-window.mjs'
 import { mintedOf } from './registries.mjs'
+import { marketBlock } from './market-block.mjs'
 
 const tickerish = (r) => (r.issuer === 'coinbase' && typeof r.symbol === 'string' ? r.symbol.replace(/c$/, '') : r.symbol)
 
@@ -253,7 +254,8 @@ export function overview (byChain, { limit = 12, minLiquidityUsd = 0, now = null
       // A reading older than two recorder runs is history; ranking it would show a stopped recorder as today's market.
       if (now != null && now - t > staleS * 1000) { stale++; continue }
       if (l.premium == null || (l.liquidity_usd ?? 0) < minLiquidityUsd) { unpriced++; continue }
-      rows.push({ symbol: r.symbol, name: r.name ?? null, address: r.address, isin: r.isin, ...l })
+      // Spec C: each row its own session block, from its own reference time (#489 audit: never one block for a board).
+      rows.push({ symbol: r.symbol, name: r.name ?? null, address: r.address, isin: r.isin, ...l, ...(now != null ? { market: marketBlock(now, { referenceUpdatedAt: l.reference_age_s != null ? new Date(now - l.reference_age_s * 1000).toISOString() : null }) } : {}) })
     }
     rows.sort((a, b) => Math.abs(b.premium) - Math.abs(a.premium))
     // What the board counts out of (outside review, 21.11: "90 tradable of 415 wherever counts appear"): the issuer's

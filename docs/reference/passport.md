@@ -16,6 +16,7 @@ curl -s 'https://proofofstock.com/api/passport?chain=base&address=0xaaaaaaaaaaaa
   "generated_at": "2026-11-10T15:00:00.000Z",
   "not_trading_signal": true,
   "market_now": { "session": "regular", "reason": "regular", "holiday": null, "early_close": false },
+  "market": { "session": "regular", "reference_frozen_since": null, "note": null },
   "in_registry": true,
   "resembles": null,
   "issuer": {
@@ -68,7 +69,7 @@ Addresses are shortened with `…` here only; the API always returns 42-characte
 - [Units](#units)
 - [Two shapes](#shapes)
 - [Top level](#field-passport)
-- [`market_now`](#field-market_now)
+- [`market_now`](#field-market_now) and [`market`](#field-market)
 - [`issuer`](#field-issuer)
 - [`identity`](#field-identity)
 - [`reference`](#field-reference) and [reference kinds](#reference-kinds)
@@ -137,6 +138,7 @@ some minutes after its creation. The reasons: [methodology](../explanation/metho
 | `not_trading_signal` | boolean | | always `true` | `true` |
 | `in_registry` | boolean | | never null | `true` |
 | `market_now` | object | | never null. [`market_now`](#field-market_now) | |
+| `market` | object | | never null. [`market`](#field-market): the session in the words every answer with a price carries | |
 | `issuer` | object or null | | not in the registry | [`issuer`](#field-issuer) |
 | `asset_class` | string or null | | not in any registry this site reads | `"stock"` for every issuer read today; other values may come (`stablecoin`), so treat an unknown one as unknown |
 | `identity` | object | | never null | [`identity`](#field-identity) |
@@ -181,6 +183,22 @@ issuer: Robinhood quotes outside these hours.
 | `early_close` | boolean | | never null | `false` |
 
 The holiday table covers 2026 and 2027. A date outside it is `unknown`, never `regular`.
+
+<a id="field-market"></a>
+## `market`
+
+The same session, said the way every answer with a price or a gap says it (`/verify` and its batch, the passport,
+`/api/overview`, `simulate_buy`, `check_before_buy` and their MCP tools). Outside the regular session the issuer's
+price is the last close while the pools keep trading, so a gap then is expected and is not a depeg.
+
+| Field | Type | Unit | Null means | Example |
+|---|---|---|---|---|
+| `session` | string | | never null. As `market_now.session` | `"closed"` |
+| `reference_frozen_since` | string or null | ISO time | no reference time of this token's own (frozen is per token, never per clock: the note then names the session only); the regular session; the issuer still quoting after the close (updated within the last hour, more than an hour after the close: Robinhood's weekday hours); or a day the holiday table does not cover. Otherwise the last close (16:00 New York, 13:00 on an early close), or the issuer's last quote when it kept quoting after the close and has stopped since | `"2026-12-11T21:00:00.000Z"` |
+| `note` | string or null | | the regular session. One plain line, put first in every answer's summary outside the session | `"US market closed: the issuer's price is Friday's close; the pool keeps trading, so a gap is expected and is not a depeg."` |
+
+A reference updated within an hour after the close is still the close (an issuer publishes its NAV late). `unknown`
+is never treated as closed: nothing is excused on a guess.
 
 <a id="field-issuer"></a>
 ## `issuer`
@@ -316,6 +334,11 @@ premium = dex_price_usd / reference.price_usd - 1
 `dex_price_usd` is the price of the deepest [eligible pool](#field-pools). Both prices are per token; no multiplier is
 applied. `premium > 0` means the on-chain price is above the issuer's reference. A stale reference is not a refusal:
 the premium is computed against it, and its age is in `reference.age_s` and in the notes.
+
+`latest.alertable` says whether this gap may be an alarm now, and `latest.not_alertable_reasons` why not: `after_hours`
+(outside the regular US session), `reference_frozen` (against an issuer's price frozen since the close, as
+`market.reference_frozen_since`), `stale_reading` (the passport says `reading_stale`). The premium is shown either way;
+a session the holiday table does not know is never a reason.
 
 `latest.premium` is the reading's own, against the reference the recorder read with it. The passport's `reference` is
 the fresher of that one and the issuer's list as read when you ask (`reference.read_from`: `reading` or

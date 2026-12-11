@@ -1,0 +1,40 @@
+{
+  "_finding": "Spec C (owner 11.12): outside the regular US session the issuer's price is the last close while the pools keep trading; a gap then read like a depeg, and the session was not said wherever a number was shown. A premium crossing outside the session is flagged after_hours; a session the calendar does not know never is.",
+  "target": "evm/core/stocks/signals.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/market-block.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "nothing is after hours",
+      "find": "export const isAfterHours = (s) => !gapMayTrip(s)",
+      "replace": "export const isAfterHours = (s) => false",
+      "expect": "FAIL a crossing outside the regular session: data.after_hours true"
+    },
+    {
+      "name": "a live reference is called frozen",
+      "find": "      const live = liveOf(m, c.reference_age_s)\n",
+      "replace": "      const live = false\n",
+      "expect": "FAIL a crossing against a reference the issuer still quotes after the close"
+    },
+    {
+      "name": "the crossing's own reference is not read",
+      "find": "      const m = s ? marketBlock(c.at, { session: s, referenceUpdatedAt: refAt }) : null\n",
+      "replace": "      const m = s ? marketBlock(c.at, { session: s }) : null\n",
+      "expect": "FAIL a crossing outside the regular session: alertable false with after_hours"
+    },
+    {
+      "name": "every crossing is alertable",
+      "find": "alertable: al.alertable, not_alertable_reasons: al.not_alertable_reasons,",
+      "replace": "alertable: true, not_alertable_reasons: [],",
+      "expect": "FAIL a crossing outside the regular session: alertable false with after_hours"
+    },
+    {
+      "name": "the summary does not say why",
+      "find": "          + (al.alertable ? '' : ' ' + notAlertableLine(al)),",
+      "replace": "          ,",
+      "expect": "FAIL a crossing outside the regular session: the summary says why it is not alertable"
+    }
+  ]
+}

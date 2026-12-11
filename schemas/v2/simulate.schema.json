@@ -4,7 +4,7 @@
   "title": "simulate_buy answer",
   "description": "One answer of the MCP tool simulate_buy and of GET / POST /api/simulate (docs/simulate-buy-tz.md, evm/core/stocks/simulate.mjs): the verdict first, then for a listed token a quote for the exact size, the effective premium, the sell-back and, with a wallet, a dry run by eth_call. Facts with their time and source; never a transaction, never advice. Every enum here is held equal to the code's by evm/core/stocks/simulate.test.mjs.",
   "type": "object",
-  "required": ["summary", "outcome", "generated_at", "chain", "not_trading_signal", "disclaimer", "verdict", "amount_in", "quote", "premium", "premium_check", "sell_back", "venues", "context", "links"],
+  "required": ["summary", "outcome", "generated_at", "chain", "not_trading_signal", "disclaimer", "verdict", "amount_in", "quote", "premium", "premium_check", "sell_back", "venues", "context", "market", "links"],
   "properties": {
     "summary": { "type": "string", "minLength": 1, "description": "the lead sentence, ours only: no look-alike's text, no revert reason, no pool label, no caller's ticker" },
     "outcome": { "enum": ["quoted", "checked", "refused"] },
@@ -106,7 +106,12 @@
             "limit": { "type": "number", "minimum": 0, "maximum": 0.5 },
             "limit_source": { "enum": ["caller", "default"] },
             "within": { "type": ["boolean", "null"], "description": "|effective_premium| <= limit" },
-            "within_refused": { "enum": ["reference_age_unknown", "reference_held", "no_premium", "sequencer_not_up"] }
+            "within_refused": { "enum": ["reference_age_unknown", "reference_held", "no_premium", "sequencer_not_up"] },
+            "alertable": { "type": "boolean", "description": "whether this gap may be an alarm now: false outside the regular US session (after_hours), against a reference frozen since the close (reference_frozen), or on a stale reading (stale_reading)" },
+            "not_alertable_reasons": { "type": "array", "items": { "enum": ["after_hours", "reference_frozen", "stale_reading"] }, "uniqueItems": true, "description": "why alertable is false; empty when it is true" },
+            "caution_cap": { "type": "number", "description": "against a frozen reference only: how far a gap may go and still be a caution, max(3 x limit, 0.10); past it within false stands and caution_refused says so" },
+            "caution_refused": { "const": "reference_frozen_gap_too_large", "description": "a gap against a frozen reference past caution_cap: no caution, the limit holds (check_before_buy denies)" },
+            "caution": { "const": "reference_frozen", "description": "only beside within false: outside the regular US session the issuer's price is the last close (market.reference_frozen_since) while the pool keeps trading, so a gap past the limit is a caution, not a block; check_before_buy reads max_premium as unknown (reference_frozen), never deny" }
           }
         }
       ]
@@ -290,6 +295,13 @@
           "properties": { "paused": { "type": ["boolean", "null"] }, "block": { "type": ["integer", "null"] }, "checked_at": { "type": ["string", "null"] }, "source": { "type": ["string", "null"] }, "reason": { "enum": [null, "unreadable", "rpc_unavailable", "timed_out"], "description": "null when the chain answered; else why there is no answer" } }
         }
       }
+    },
+    "market": {
+      "type": "object",
+      "description": "the US market's session in the words every answer with a price carries (evm/core/stocks/market-block.mjs). reference_frozen_since: outside the regular session, when the issuer's price stopped moving (the last close, or the issuer's last quote after it); null in the regular session, while the issuer still quotes, and when the calendar does not know the day. note: one plain line, the summary's first outside the regular session; null in it",
+      "additionalProperties": false,
+      "required": ["session", "reference_frozen_since", "note"],
+      "properties": { "session": { "enum": ["pre", "regular", "post", "closed", "unknown"] }, "reference_frozen_since": { "type": ["string", "null"], "format": "date-time" }, "note": { "type": ["string", "null"] } }
     },
     "links": { "type": "object", "required": ["passport", "docs"], "properties": { "passport": { "type": ["string", "null"] }, "docs": { "type": ["string", "null"] } } }
   },

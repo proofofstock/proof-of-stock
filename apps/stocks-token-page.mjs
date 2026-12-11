@@ -18,6 +18,8 @@
 
 import { siteBar, siteFoot } from './stocks-nav.mjs'
 import { escapeHtml as esc, SITE_TITLE } from '../evm/core/stocks/page-meta.mjs'
+import { marketBlock } from '../evm/core/stocks/market-block.mjs'
+import { marketBannerHtml, gapBadgeHtml } from './stocks-market-banner.mjs'
 
 export const CHAIN_LABEL = Object.freeze({ base: 'Base', robinhood: 'Robinhood Chain' })
 export const ISSUER_LABEL = Object.freeze({ coinbase: 'Coinbase', robinhood: 'Robinhood', ondo: 'Ondo', dinari: 'Dinari' })
@@ -253,7 +255,8 @@ function versionCard (v) {
     ['Verdict', `<span class="nw-tag ${cls}">${esc(label)}</span>${v.status === 'held' ? `<span class="nw-sub">${esc(v.held_reason || 'not backed by the chain yet')}</span>` : ''}`],
     ['Issuer price', v.priced ? (v.reference_price_usd != null ? `${esc(usd(v.reference_price_usd))}<span class="nw-sub">${esc(ago(v.reference_age_s))} old</span>` : 'none published') : `none: ${esc(who)} publishes no price we read`],
     ['On-chain price', v.dex_price_usd != null ? `${esc(usd(v.dex_price_usd))}<span class="nw-sub">read ${esc(ago(v.reading_age_s))} ago</span>` : v.priced ? 'no current reading' : 'not followed'],
-    ['Gap', v.premium != null ? `<b class="nw-gap">${esc(pct(v.premium))}</b><span class="nw-sub">chain over issuer price</span>` : 'n/a'],
+    // Spec C: a gap against a reference frozen since the close carries its session's badge.
+    ['Gap', v.premium != null ? `<b class="nw-gap">${esc(pct(v.premium))}</b>${gapBadgeHtml(v.market)}<span class="nw-sub">chain over issuer price</span>` : 'n/a'],
   ]
   return `<article class="tk-v" id="${esc(v.chain + '-' + v.symbol)}">
   <h3><b>${esc(v.symbol)}</b> <span class="nw-issuer">${esc(who)} · ${esc(CHAIN_LABEL[v.chain] || v.chain)}</span></h3>
@@ -304,6 +307,9 @@ function checkBlock (ticker) {
  */
 export function tokenPage ({ ticker, versions, lookalikes, faq, dataAt, missing = [], staleCo = [], now, assets }) {
   const T = String(ticker).toUpperCase()
+  // The session (Spec C): the page's banner from the clock, each version's badge from its own reference's time.
+  const market = marketBlock(now)
+  versions = versions.map((v) => ({ ...v, market: marketBlock(now, { referenceUpdatedAt: Number.isFinite(v.reference_age_s) ? new Date(now - v.reference_age_s * 1000).toISOString() : null }) }))
   const name = shareName(versions)
   const listed = versions.filter((v) => v.status !== 'held')
   const head = name ? `${esc(name)} (${esc(T)})` : esc(T)
@@ -325,6 +331,7 @@ export function tokenPage ({ ticker, versions, lookalikes, faq, dataAt, missing 
 <body class="dx">
   ${siteBar({ current: null, root: '../' })}
   <main class="nw-main tk-main">
+    ${marketBannerHtml(market)}
     <nav class="tk-crumbs" aria-label="Breadcrumb"><a href="../">${esc(SITE_TITLE)}</a> › <span aria-current="page">${esc(T)}</span></nav>
     <h1>${head}: the issuers' tokens and their contracts</h1>
     ${answer}

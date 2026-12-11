@@ -116,8 +116,8 @@
     },
     {
       "name": "the exact comparison is not used",
-      "find": "  return x == null ? { ...o, within_refused: 'no_premium' } : { ...o, within: x }",
-      "replace": "  return { ...o, within: withinLimit(premium.effective_premium, limit) }",
+      "find": "  return { ...o, within: x }\n",
+      "replace": "  return { ...o, within: withinLimit(premium.effective_premium, limit) }\n",
       "expect": "FAIL an assembled quote at exactly +3% and -3%"
     },
     {

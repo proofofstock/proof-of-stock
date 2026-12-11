@@ -1,0 +1,64 @@
+{
+  "_finding": "Spec C (owner 11.12): outside the regular US session the issuer's price is the last close while the pools keep trading; a gap then read like a depeg, and the session was not said wherever a number was shown. simulate_buy: within stays the fact, and caution reference_frozen says why it decides nothing alone; the session's line leads.",
+  "target": "evm/core/stocks/simulate.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/check-before-buy.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "every gap past the limit is a caution",
+      "find": "  if (x === false && isFrozen(market)) {",
+      "replace": "  if (x === false) {",
+      "expect": "FAIL Spec C: the same gap in the regular session still denies"
+    },
+    {
+      "name": "no caution after the close",
+      "find": "      ? { ...o, within: x, caution: REFERENCE_FROZEN, caution_cap: cap }",
+      "replace": "      ? { ...o, within: x }",
+      "expect": "FAIL Spec C: premium_check.within stays the fact"
+    },
+    {
+      "name": "the comparison is not handed the market",
+      "find": "sequencer, input.chain, market)",
+      "replace": "sequencer, input.chain, null)",
+      "expect": "FAIL Spec C: premium_check.within stays the fact"
+    },
+    {
+      "name": "simulate_buy's lead does not put the line first",
+      "find": "...(a.market && a.market.note ? [a.market.note] : [])",
+      "replace": "...([])",
+      "expect": "FAIL Spec C: simulate_buy's lead puts the session's line first"
+    },
+    {
+      "name": "a frozen gap is said as a plain miss",
+      "find": "pc.within === false && pc.caution === REFERENCE_FROZEN ?",
+      "replace": "false ?",
+      "expect": "FAIL Spec C: simulate_buy's lead puts the session's line first"
+    },
+    {
+      "name": "premium_check has no alertability",
+      "find": "  const o = { limit, limit_source: limitSource, within: null, ...alertabilityOf({ market, stale: notes.includes('reading_stale'), live: liveOf(market, premium.reference_age_s) }) }\n",
+      "replace": "  const o = { limit, limit_source: limitSource, within: null }\n",
+      "expect": "FAIL premium_check outside the session: alertable false"
+    },
+    {
+      "name": "the caution has no bound",
+      "find": "    return Math.abs(premium.effective_premium) <= cap\n",
+      "replace": "    return true\n",
+      "expect": "FAIL Spec C bound: a +25% gap against a frozen reference is still a deny"
+    },
+    {
+      "name": "the cap ignores the caller's limit",
+      "find": "export const frozenGapCap = (limit) => Math.max(FROZEN_GAP_CAP_X * (Number.isFinite(limit) ? limit : 0), FROZEN_GAP_CAP_MIN)",
+      "replace": "export const frozenGapCap = (limit) => FROZEN_GAP_CAP_MIN",
+      "expect": "FAIL Spec C bound: the cap follows the caller limit"
+    },
+    {
+      "name": "the floor is gone",
+      "find": "export const FROZEN_GAP_CAP_MIN = 0.10",
+      "replace": "export const FROZEN_GAP_CAP_MIN = 0",
+      "expect": "FAIL Spec C bound: within the cap it stays a caution"
+    }
+  ]
+}

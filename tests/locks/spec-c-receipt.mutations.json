@@ -1,0 +1,22 @@
+{
+  "_finding": "Spec C (owner 11.12): outside the regular US session the issuer's price is the last close while the pools keep trading; a gap then read like a depeg, and the session was not said wherever a number was shown. The receipt keeps the session inside its hash, and an answer without one hashes as before.",
+  "target": "evm/core/stocks/receipt.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/market-block.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the receipt drops market",
+      "find": "    ...(body.market ? { market:",
+      "replace": "    ...(false ? { market:",
+      "expect": "FAIL a receipt of an answer with market carries it"
+    },
+    {
+      "name": "a receipt without market gets a null field",
+      "find": " } } : {}),\n  }\n  r.sha256 = receiptHash(r)",
+      "replace": " } } : { market: null }),\n  }\n  r.sha256 = receiptHash(r)",
+      "expect": "FAIL a receipt of an answer without market has no field"
+    }
+  ]
+}

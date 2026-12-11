@@ -44,7 +44,7 @@ console.log('the rows: issuer tokens, with their own numbers')
 {
   const rows = rowsOf(page)
   check('one row per priced issuer token, in the order overview() ranked them (largest gap first)', rows.map((r) => r.ticker).join() === 'AAAc,BBBc,CCCc', rows.map((r) => r.ticker).join())
-  check('the gap is the reading\'s premium, signed, to two decimals', /<td class="n nw-gap" data-label="Chain vs issuer">\+3\.10%<\/td>/.test(rows[0].html) && /<td class="n nw-gap" data-label="Chain vs issuer">-1\.20%<\/td>/.test(rows[1].html))
+  check('the gap is the reading\'s premium, signed, to two decimals', /<td class="n nw-gap" data-label="Chain vs issuer">\+3\.10%(?: <span class="mk-badge"[^>]*>[^<]*<\/span>)?<\/td>/.test(rows[0].html) && /<td class="n nw-gap" data-label="Chain vs issuer">-1\.20%(?: <span class="mk-badge"[^>]*>[^<]*<\/span>)?<\/td>/.test(rows[1].html))
   check('both prices are the reading\'s own', rows[0].html.includes('$100.00') && rows[0].html.includes('$101.50'))
   check('a depth that is not a number sorts as 0 and never reaches the page as written', rowsOf(nowPage({ chains: { base: { ...chains.base, rows: [row('Q', A1, 0.01, { liquidity_usd: '"><script>' })] } }, market: {}, now: NOW, assets: { css: 'a', docsCss: 'b' } }))[0]?.depth === '0')
   check('pool depth is the reading\'s liquidity', rows[0].html.includes('$2.5M') && rows[1].html.includes('$40K'))

@@ -17,6 +17,8 @@
 
 import { siteBar, siteFoot } from './stocks-nav.mjs'
 import { walletLinks, COINBASE_NOTE, ROBINHOOD_NO_LINK } from './stocks-wallet-links.mjs'
+import { marketBlock } from '../evm/core/stocks/market-block.mjs'
+import { gapBadgeHtml } from './stocks-market-banner.mjs'
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 const CHAIN = Object.freeze({ base: 'Base', robinhood: 'Robinhood Chain' })
@@ -53,7 +55,7 @@ function rowOf (chain, r, { now, session, lookalikes }) {
   const link = `./?${encodeURIComponent(chain)}=${encodeURIComponent(r.symbol)}`
   return `<tr data-gap="${Math.abs(r.premium)}" data-depth="${Number.isFinite(r.liquidity_usd) ? r.liquidity_usd : 0}" data-ticker="${esc(r.symbol)}" data-time="${Number.isFinite(seen) ? seen : 0}">
   <td class="nw-tok"><a href="${esc(link)}"><b>${esc(r.symbol)}</b></a><span class="nw-addr" title="${esc(address)}">${esc(address.slice(0, 6) + '…' + address.slice(-4))}</span><span class="nw-tag ok">Issuer-listed</span></td>
-  <td class="n nw-gap" data-label="Chain vs issuer">${esc(pct(r.premium))}</td>
+  <td class="n nw-gap" data-label="Chain vs issuer">${esc(pct(r.premium))}${gapBadgeHtml(marketBlock(now, { referenceUpdatedAt: refAge != null ? new Date(now - refAge * 1000).toISOString() : null }))}</td>
   <td class="n nw-px" data-label="On-chain price"><span class="nw-on">${esc(usd(r.dex_price_usd))}</span><span class="nw-sub">read <span class="nw-time" data-at="${Number.isFinite(seen) ? seen : ''}">${esc(ago(Number.isFinite(seen) ? (now - seen) / 1000 : null))}</span></span><span class="nw-sub nw-ref">issuer ${esc(usd(r.reference_price_usd))} · ${held ? 'held, ' : ''}${esc(ago(refAge))}</span></td>
   <td class="n" data-label="Pool depth">${esc(depth(r.liquidity_usd))}</td>
   <td class="nw-open" data-label="Open in">${openCell(chain, address)}</td>

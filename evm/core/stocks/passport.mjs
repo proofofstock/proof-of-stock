@@ -14,6 +14,7 @@
 
 import { symbolLabel, nameLabel, UNTRUSTED_TEXT_NOTE } from './untrusted-text.mjs'
 import { usEquitySession } from './market-session.mjs'
+import { marketBlock, alertabilityOf, liveOf } from './market-block.mjs'
 import { resemblance } from './impostor.mjs'
 import { mintedOf, midMoved } from './registries.mjs'
 import { assetClassOf } from './issuers.mjs'
@@ -177,6 +178,8 @@ export function buildPassport ({ address, chainId, registry, readings = [], iden
   const base = {
     address: addr, chain_id: chainId, generated_at: new Date(now).toISOString(), not_trading_signal: true,
     market_now: { session: session.session, reason: session.reason, holiday: session.holiday, early_close: session.early_close },
+    // Spec C: the session in the words every answer with a price carries; a listed passport dates it by its reference.
+    market: marketBlock(now, { session }),
   }
 
   if (!rec) {
@@ -255,8 +258,10 @@ export function buildPassport ({ address, chainId, registry, readings = [], iden
     premium_by_session: Object.fromEntries(Object.entries(bySession).map(([g, xs]) => [g, stats(xs)])),
   }
 
+  const market = marketBlock(now, { session, referenceUpdatedAt: referenceBlock ? referenceBlock.updated_at : null })
   return {
     ...base,
+    market,
     in_registry: true,
     resembles: null,
     // What the issuer issues (evm/core/stocks/issuers.mjs): 'stock' for every issuer read today.
@@ -273,6 +278,8 @@ export function buildPassport ({ address, chainId, registry, readings = [], iden
     latest: latest ? {
       observed_at: latest.observed_at, dex_price_usd: latest.dex_price_usd, dex_pool: latest.dex_pool,
       premium: latest.premium, premium_refused: latest.premium_refused, dex_inside_quote: latest.dex_inside_quote ?? null,
+      // Whether this gap may be an alarm now, and why not (Spec C addendum): after_hours, reference_frozen, stale_reading.
+      ...alertabilityOf({ market, stale: notes.includes('reading_stale'), live: liveOf(market, referenceBlock && referenceBlock.updated_at ? (now - Date.parse(referenceBlock.updated_at)) / 1000 : null) }),
       // What the DEX price rests on (scripts/stocks/stock-peg.mjs priceEvidence): the pool read at a block, or evidence:
       // none. A row recorded before the chain was read has no field, and says none rather than nothing.
       price_evidence: latest.price_evidence ?? (latest.dex_price_usd != null ? { evidence: 'none' } : null),

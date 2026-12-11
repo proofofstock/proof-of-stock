@@ -1,0 +1,34 @@
+{
+  "_finding": "Spec C (owner 11.12): outside the regular US session the issuer's price is the last close while the pools keep trading; a gap then read like a depeg, and the session was not said wherever a number was shown. MCP: every listed answer leads with the session's line outside the session.",
+  "target": "apps/stocks-mcp-http.mjs",
+  "runner": [
+    "node",
+    "apps/market-session-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the passport's lead does not put the line first",
+      "find": "  return p.in_registry ? withMarketLine(p.market, lead) : lead",
+      "replace": "  return lead",
+      "expect": "FAIL a listed passport's lead puts the session's line first"
+    },
+    {
+      "name": "the verify batch does not put the line first",
+      "find": "listed.length ? withMarketLine(market, parts.join(' ')) : parts.join(' '))",
+      "replace": "parts.join(' '))",
+      "expect": "FAIL verify_stock_tokens: market in the answer, the line first"
+    },
+    {
+      "name": "the gaps do not put the line first",
+      "find": "  return withMarketLine(r.market, parts.join(' '))",
+      "replace": "  return parts.join(' ')",
+      "expect": "FAIL the largest gaps put the session's line first"
+    },
+    {
+      "name": "the batch carries one token's freeze",
+      "find": "        const market = sessionOnly(results.find((r) => r.market)?.market ?? null)\n",
+      "replace": "        const market = results.find((r) => r.listed && r.market)?.market ?? null\n",
+      "expect": "FAIL verify_stock_tokens: market in the answer, the line first"
+    }
+  ]
+}

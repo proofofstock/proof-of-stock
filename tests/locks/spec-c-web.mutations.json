@@ -1,0 +1,34 @@
+{
+  "_finding": "Spec C (owner 11.12): outside the regular US session the issuer's price is the last close while the pools keep trading; a gap then read like a depeg, and the session was not said wherever a number was shown. /verify and its batch, the landing's banner and the token page's.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/market-session-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "/verify has no market",
+      "find": "      r.body.market = marketBlock(now(), { referenceUpdatedAt: r.body.listed ? referenceAtOf(chain, r.body.address) : null })\n",
+      "replace": "",
+      "expect": "FAIL /verify carries market"
+    },
+    {
+      "name": "the landing has no banner",
+      "find": "landingPrice()), marketBlock(now())))",
+      "replace": "landingPrice()), null))",
+      "expect": "FAIL the landing shows the banner"
+    },
+    {
+      "name": "/api/overview has no market",
+      "find": "      if (sub === '/api/overview') { const t = now(); return send(res, 200, { market_now: usEquitySession(t), market: marketBlock(t), chains",
+      "replace": "      if (sub === '/api/overview') { const t = now(); return send(res, 200, { market_now: usEquitySession(t), chains",
+      "expect": "FAIL /api/overview carries market"
+    },
+    {
+      "name": "/verify dates a token by the clock",
+      "find": "      r.body.market = marketBlock(now(), { referenceUpdatedAt: r.body.listed ? referenceAtOf(chain, r.body.address) : null })\n",
+      "replace": "      r.body.market = marketBlock(now(), { referenceUpdatedAt: new Date(0).toISOString() })\n",
+      "expect": "FAIL a batch: the session at the top, each result its own block"
+    }
+  ]
+}

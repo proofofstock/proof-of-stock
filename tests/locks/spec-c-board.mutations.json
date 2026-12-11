@@ -1,0 +1,22 @@
+{
+  "_finding": "Spec C (#489 audit): frozen is per token, never per clock. An issuer may keep quoting after the close, so one block stamped on every row of the board called a live reference frozen. Each row carries its own block from its own reference time.",
+  "target": "evm/core/stocks/cross-chain.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/market-block.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a board row has no block of its own",
+      "find": ", ...(now != null ? { market: marketBlock(now, { referenceUpdatedAt: l.reference_age_s != null ? new Date(now - l.reference_age_s * 1000).toISOString() : null }) } : {}) })",
+      "replace": " })",
+      "expect": "FAIL the board: a row the issuer still quotes is not frozen"
+    },
+    {
+      "name": "a board row is dated by the clock",
+      "find": "{ referenceUpdatedAt: l.reference_age_s != null ? new Date(now - l.reference_age_s * 1000).toISOString() : null }",
+      "replace": "{ referenceUpdatedAt: new Date(0).toISOString() }",
+      "expect": "FAIL the board: a row the issuer still quotes is not frozen"
+    }
+  ]
+}

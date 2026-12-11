@@ -1,0 +1,94 @@
+{
+  "_finding": "Spec C (owner 11.12): outside the regular US session the issuer's price is the last close while the pools keep trading; a gap then read like a depeg, and the session was not said wherever a number was shown. The block every answer carries: frozen since the last close, never on a guess, and not while the issuer still quotes.",
+  "target": "evm/core/stocks/market-block.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/market-block.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a session the calendar does not know is called closed",
+      "find": "const SESSION_HEAD = Object.freeze({ closed: 'US market closed',",
+      "replace": "const SESSION_HEAD = Object.freeze({ unknown: 'US market closed', closed: 'US market closed',",
+      "expect": "FAIL past the calendar: unknown, never frozen"
+    },
+    {
+      "name": "the regular session gets a frozen reference",
+      "find": "  if (s.session === 'regular') return { session: 'regular', reference_frozen_since: null, note: null }\n",
+      "replace": "",
+      "expect": "FAIL the regular session: no frozen reference, no line"
+    },
+    {
+      "name": "an issuer still quoting is called frozen",
+      "find": "    if (now - ref <= FROZEN_GRACE_S * 1000) return",
+      "replace": "    if (false) return",
+      "expect": "FAIL a reference updated after the close and still moving is not frozen"
+    },
+    {
+      "name": "an early close is not looked for",
+      "find": "for (const minutes of [16 * 60, 13 * 60])",
+      "replace": "for (const minutes of [16 * 60])",
+      "expect": "FAIL a holiday: closed, named, frozen since the early close"
+    },
+    {
+      "name": "a NAV published after the close is taken for a live quote",
+      "find": "ref > close + FROZEN_GRACE_S * 1000",
+      "replace": "ref > close",
+      "expect": "FAIL a NAV published within the grace hour after the close is still the close"
+    },
+    {
+      "name": "after hours is alertable",
+      "find": "  if (!gapMayTrip(s) && live !== true) why.push('after_hours')\n",
+      "replace": "",
+      "expect": "FAIL alertable: outside the regular session is not alertable (after_hours)"
+    },
+    {
+      "name": "an unknown session is excused",
+      "find": "const AFTER_HOURS = new Set(['pre', 'post', 'closed'])",
+      "replace": "const AFTER_HOURS = new Set(['pre', 'post', 'closed', 'unknown'])",
+      "expect": "FAIL alertable: a session the calendar does not know excuses nothing"
+    },
+    {
+      "name": "a stale reading is alertable",
+      "find": "  if (stale === true) why.push('stale_reading')\n",
+      "replace": "",
+      "expect": "FAIL alertable: a stale reading is not alertable (stale_reading)"
+    },
+    {
+      "name": "a gap trips at every session",
+      "find": "export const gapMayTrip = (s) => !AFTER_HOURS.has(sessionName(s))",
+      "replace": "export const gapMayTrip = (s) => true",
+      "expect": "FAIL a gap trips everywhere but pre, post and closed"
+    },
+    {
+      "name": "an unknown session does not trip",
+      "find": "export const gapMayTrip = (s) => !AFTER_HOURS.has(sessionName(s))",
+      "replace": "export const gapMayTrip = (s) => sessionName(s) === 'regular'",
+      "expect": "FAIL a gap trips everywhere but pre, post and closed"
+    },
+    {
+      "name": "no reference time is frozen since the close",
+      "find": "  if (!Number.isFinite(ref)) return { session: s.session, reference_frozen_since: null, note: `${head}: ${SESSION_ONLY_TAIL}` }\n",
+      "replace": "",
+      "expect": "FAIL frozen is per token"
+    },
+    {
+      "name": "a live reference is still excused",
+      "find": "  if (!gapMayTrip(s) && live !== true) why.push('after_hours')",
+      "replace": "  if (!gapMayTrip(s)) why.push('after_hours')",
+      "expect": "FAIL liveOf: a reference the issuer still quotes is live"
+    },
+    {
+      "name": "a frozen block is called live",
+      "find": "  && Number.isFinite(referenceAgeS) && referenceAgeS >= 0 && referenceAgeS <= FROZEN_GRACE_S)",
+      "replace": "  )",
+      "expect": "FAIL liveOf: a reference the issuer still quotes is live"
+    },
+    {
+      "name": "a batch keeps one token's freeze",
+      "find": "  session: m.session, reference_frozen_since: null,\n",
+      "replace": "  session: m.session, reference_frozen_since: m.reference_frozen_since,\n",
+      "expect": "FAIL sessionOnly keeps the session"
+    }
+  ]
+}

@@ -68,6 +68,8 @@ const CO_SOURCES = Object.freeze({
 })
 import { buildPassport, DEFAULT_WINDOW_H, PUBLIC_WINDOW_H } from '../evm/core/stocks/passport.mjs'
 import { usEquitySession } from '../evm/core/stocks/market-session.mjs'
+import { marketBlock } from '../evm/core/stocks/market-block.mjs'
+import { withMarketBanner } from './stocks-market-banner.mjs'
 import { createWindowCache, readingsOf, seriesPoints } from '../evm/core/stocks/readings-window.mjs'
 import { metaFor, injectMeta, withHead, headOf, SITE_TAGLINE, SITE_HEADLINE } from '../evm/core/stocks/page-meta.mjs'
 import { robotsTxt, securityTxt, sitemapXml, sitemapUrls, docUrl, homeJsonLd, docJsonLd, pageJsonLd, tokenJsonLd } from './stocks-seo.mjs'
@@ -676,7 +678,8 @@ export function createStocksWeb ({
     .replace('<!--site-foot-cols-->', () => siteFootCols({ root: './', landing: true })).replace('<!--site-foot-line-->', () => siteFootLine())
     .replace('<!--source-->', sourceUrl ? sourceIcon(sourceUrl) : '').replace('<!--exam-->', sourceUrl ? EXAM_CHIP_HTML : '')
     // The site's tabs (apps/stocks-nav.mjs), the same bar every other page has.
-    .replace('<!--site-bar-->', () => siteBar({ current: 'home' }))
+    // The site's tabs, and under them the slot of the US market's banner (Spec C), which pageFor fills from the clock.
+    .replace('<!--site-bar-->', () => siteBar({ current: 'home' }) + '\n  <!--market-banner-->')
     // The paid-pass block promises a payment path: a server without one (passes off, a local copy) never shows it.
     .replace(PAY_SECTION_RE, (block) => (x402.enabled ? block : '\n')))
   // The "no network" page names its stylesheet and icon at their version, like the landing.
@@ -991,7 +994,8 @@ export function createStocksWeb ({
     // A listed token and a listed impostor are pages worth a search result; any other address is the empty passport
     // of a contract nobody indexed, one per address that exists: not indexed.
     const jsonLd = named ? pageJsonLd({ site, url: canonical, title: meta.title, description: meta.description, logo: seo.logo }) : homeJsonLd({ site, version: appVersion, ...seo })
-    return Buffer.from(withPriceExample(withExample(withTrustStrip(withBoard(injectMeta(static_['/'].body, meta, canonical, { ...seo, jsonLd, robots: named && !record && !impostor ? 'noindex' : undefined }), landingBoard()), landingStrip()), liveExample.html()), landingPrice()))
+    // The session's banner (Spec C), from the server's clock: outside the regular session only.
+    return Buffer.from(withMarketBanner(withPriceExample(withExample(withTrustStrip(withBoard(injectMeta(static_['/'].body, meta, canonical, { ...seo, jsonLd, robots: named && !record && !impostor ? 'noindex' : undefined }), landingBoard()), landingStrip()), liveExample.html()), landingPrice()), marketBlock(now())))
   }
 
   // A docs page with its canonical link, preview and JSON-LD. The docs are fixed at start, so each page is built once.
@@ -1534,6 +1538,13 @@ export function createStocksWeb ({
     return { prefix, note: `This address starts like the addresses on ${who}'s list, but this contract is not on it: it is not ${who}'s stock token. The start of an address proves nothing.` }
   }
 
+  /** When the issuer's reference of a listed token last moved, from its list as served: the per-token clock of Spec C. */
+  function referenceAtOf (chain, address) {
+    const a = String(address || '').toLowerCase()
+    const rec = (freshRecords(chain) || []).find((x) => String(x.address).toLowerCase() === a)
+    return rec && rec.reference && rec.reference.updated_at ? rec.reference.updated_at : null
+  }
+
   function verifyOf (chain, address, reg = registries.get(chain)) {
     const addr = String(address || '').toLowerCase()
     const imp = impostors.get(chain)
@@ -1561,6 +1572,9 @@ export function createStocksWeb ({
       // address (its list_proof's read_at), else this chain's issuer's.
       const coAt = r.body.listed && r.body.issuer !== CHAINS[chain].issuer ? Date.parse(r.body.list_proof?.read_at) : NaN
       Object.assign(r.body, Number.isFinite(coAt) ? bindingFor(chain, r.body.address, coAt, coFreshS) : bindingFor(chain, r.body.address, reg?.at ?? null))
+      // Spec C: the session in words, as every answer that leads to a price carries it.
+      // Its own reference time (#489 audit: frozen is per token), from the issuer's list as served; none known, none frozen.
+      r.body.market = marketBlock(now(), { referenceUpdatedAt: r.body.listed ? referenceAtOf(chain, r.body.address) : null })
     }
     return r
   }
@@ -1742,7 +1756,7 @@ export function createStocksWeb ({
       rows: o.rows.map((x) => ({ ...x, reading_age_s: Math.max(0, Math.round((t - Date.parse(x.observed_at)) / 1000)) })),
       sources: { registry: SOURCES[c].registry, reference: SOURCES[c].reference, dex: DEX_SOURCE, recorded_every_s: RECORDER_CADENCE_S },
     }]))
-    return { generated_at: new Date(t).toISOString(), market_now: usEquitySession(t), stale_after_s: OVERVIEW_STALE_S, ranked_by: 'absolute premium', limit_per_chain: GAPS_LIMIT, chains, missing: chain ? [] : missing }
+    return { generated_at: new Date(t).toISOString(), market_now: usEquitySession(t), market: marketBlock(t), stale_after_s: OVERVIEW_STALE_S, ranked_by: 'absolute premium', limit_per_chain: GAPS_LIMIT, chains, missing: chain ? [] : missing }
   }
   /**
    * simulate_buy's view of the held records a ticker names: matched against the whole raw list, so one rule decides for
@@ -2355,7 +2369,7 @@ export function createStocksWeb ({
         }
         const proof = proofOf(c, reg)
         // valid_until: the batch holds as long as its shortest answer (each result carries its own, and its fingerprint).
-        const body = { chain: c, count: results.length, listed: results.filter((r) => r.listed).length, impostors: results.filter((r) => r.impostor).length, results, list_proof: proof, valid_until: earliestValidUntil(results.map((r) => r.valid_until)) }
+        const body = { chain: c, count: results.length, listed: results.filter((r) => r.listed).length, impostors: results.filter((r) => r.impostor).length, results, list_proof: proof, valid_until: earliestValidUntil(results.map((r) => r.valid_until)), market: marketBlock(now()) }
         // A paid batch is never shared by a cache: a "cache everything" rule at the edge would hand it to unpaid clients.
         return send(res, 200, body, undefined, { ...cors, 'cache-control': big ? 'private, no-store' : proof?.stale || results.some((x) => x.list_proof?.stale) ? 'no-store' : 'public, max-age=60' })
       }
@@ -2757,7 +2771,7 @@ export function createStocksWeb ({
       if (!Object.keys(byChain).length) return send(res, 503, { error: 'no issuer registry is loaded yet' }, undefined, { 'retry-after': '30' })
       const scope = chain ? (byChain[chain] ? { [chain]: byChain[chain] } : null) : byChain
       if (!scope) return send(res, 503, { error: `the ${chain} registry is not loaded yet` }, undefined, { 'retry-after': '30' })
-      if (sub === '/api/overview') return send(res, 200, { market_now: usEquitySession(now()), chains: overview(scope, { now: now(), staleS: OVERVIEW_STALE_S }), missing }, undefined, { 'cache-control': 'public, max-age=60' })
+      if (sub === '/api/overview') { const t = now(); return send(res, 200, { market_now: usEquitySession(t), market: marketBlock(t), chains: overview(scope, { now: t, staleS: OVERVIEW_STALE_S }), missing }, undefined, { 'cache-control': 'public, max-age=60' }) }
       const q = String(url.searchParams.get('q') || '').trim().slice(0, 64)
       if (!q) return send(res, 400, { error: 'q is required' })
       return send(res, 200, { ...findAcross(scope, q), ...heldMatches(chain ? [chain] : Object.keys(CHAINS), q), missing }, undefined, { 'cache-control': 'public, max-age=60' })

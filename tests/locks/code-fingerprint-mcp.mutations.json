@@ -14,8 +14,8 @@
     },
     {
       "name": "the batch has no valid_until",
-      "find": "list_proof: data.listProof ? data.listProof(args.chain, reg) : null, valid_until: until }",
-      "replace": "list_proof: data.listProof ? data.listProof(args.chain, reg) : null }",
+      "find": "list_proof: data.listProof ? data.listProof(args.chain, reg) : null, valid_until: until, ",
+      "replace": "list_proof: data.listProof ? data.listProof(args.chain, reg) : null, ",
       "expect": "FAIL verify_stock_tokens: the same fields"
     }
   ]

@@ -112,6 +112,12 @@ The second address is a look-alike: it is denied on `issuer_listed` and `not_loo
 - **No allow on Base while its sequencer is not up**, whatever your policy turns off. Down, back up less than an hour
   ago, or not read: the price rules that held and `simulated_buy` are `unknown`, `reason: "sequencer_not_up"`, so the
   decision is `unknown` (a rule that failed still denies).
+- **A gap after the close is a caution, not a deny.** Outside the regular US session the issuer's price is the last
+  close while the pool keeps trading: a premium past your limit then is `max_premium` `unknown`, `reason:
+  "reference_frozen"`, and the answer's `market.note` leads the summary. Only up to max(3 x your limit, 10%): past that
+  it denies, `reason: "reference_frozen_gap_too_large"`. Only against a reference frozen since the close: an issuer
+  still quoting the token after the close is measured as in the session. A look-alike, a delisting or a pause still
+  denies at any hour.
 - **Allow is your policy's word, not ours.** It says each rule you enforced held at the time its evidence states. It is
   not investment advice.
 

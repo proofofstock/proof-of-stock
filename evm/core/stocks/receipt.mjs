@@ -41,6 +41,9 @@ export function makeReceipt ({ body, proof, appVersion, at }) {
     checked_block: body.checked_block ?? null,
     code_fingerprint: body.code_fingerprint ?? null,
     code_fingerprint_status: body.code_fingerprint_status ?? null,
+    // The US market's session at the check (Spec C), inside the hash; absent from a receipt whose answer had none, so
+    // every receipt issued before it still hashes as it did.
+    ...(body.market ? { market: { session: body.market.session ?? null, reference_frozen_since: body.market.reference_frozen_since ?? null, note: body.market.note ?? null } } : {}),
   }
   r.sha256 = receiptHash(r)
   return r

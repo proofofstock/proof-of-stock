@@ -53,6 +53,10 @@
     return Math.round(s / 86400) + ' days ago'
   }
   const SESSION = { regular: 'US market open', pre: 'pre-market', post: 'after hours', closed: 'US market closed', unknown: 'market calendar unknown' }
+  // Spec C: a gap measured against a reference frozen since the close carries its session's badge, the words of
+  // apps/stocks-market-banner.mjs; the answer's own `market` block decides, never this browser's clock.
+  const GAP_BADGE = { post: 'after-hours', pre: 'pre-market', closed: 'closed' }
+  const gapBadge = (m) => (m && m.reference_frozen_since && GAP_BADGE[m.session] ? h('span', { class: 'mk-badge', 'data-session': m.session, title: m.note || '' }, GAP_BADGE[m.session]) : null)
   const REF_KIND = { nav_total_return: 'Coinbase NAV', token_bid_ask_mid: 'Robinhood bid/ask' }
   // Codes from the API → [text, kind]. kind: info | warn | bad. New codes go here.
   const NOTES = {
@@ -725,7 +729,7 @@
       p.chain === 'base' ? transfersField(transfersOfPassport(p), Number.isFinite(p._at) ? p._at : performance.now()) : null,
       // Pool depth (owner, 26.11): the deepest pool's size, and "thin" below the threshold the answer names.
       ...(l && l.liquidity && i.minted !== false ? [field('pool depth', h('span', { class: l.liquidity.thin ? 'warn' : '' }, l.liquidity.deepest_pool_usd == null ? 'under ' + big(10000) : big(l.liquidity.deepest_pool_usd)), l.liquidity.thin ? 'thin liquidity: a trade of a few thousand dollars can move the price' : 'deepest pool, both sides')] : []),
-      field('on-chain vs issuer', h('span', { class: sign(l && l.premium) }, blank(pct(l && l.premium))), l && l.premium != null ? '+ means on-chain costs more' + (l.age_s != null ? ' · read ' + age(l.age_s) : '') : 'nothing to compare'),
+      field('on-chain vs issuer', h('span', null, h('span', { class: sign(l && l.premium) }, blank(pct(l && l.premium))), l && l.premium != null ? gapBadge(p.market) : null), l && l.premium != null ? '+ means on-chain costs more' + (l.age_s != null ? ' · read ' + age(l.age_s) : '') + (p.market && p.market.reference_frozen_since ? ' · ' + p.market.note : '') : 'nothing to compare'),
       field('market', (SESSION[m.session] || m.session) + (m.holiday ? ' · ' + m.holiday : m.reason === 'weekend' ? ' · weekend' : '')),
       // A multiplier of exactly 1 with nothing pending says nothing; it is shown only when it matters.
       i.multiplier != null && (Number(i.multiplier) !== 1 || i.multiplier_pending != null) ? field('multiplier', String(+Number(i.multiplier).toFixed(6)), i.multiplier_pending != null ? 'pending ' + i.multiplier_pending : null) : null,
@@ -834,10 +838,11 @@
       const o = await api('api/overview')
       const m = o.market_now
       out.append(line((SESSION[m.session] || m.session) + (m.reason === 'weekend' ? ' (weekend)' : m.holiday ? ' (' + m.holiday + ')' : '') + '. Furthest from the issuer price:', 'muted'))
+      if (o.market && o.market.note) out.append(line(o.market.note, 'warn'))
       out.append(sections(['token', 'difference', 'reference age', 'pool'], Object.entries(o.chains).filter(([c]) => chain === 'all' || c === chain).map(([c, b]) => ({
         caption: [mark(c), h('span', { class: 'faint' }, boardOutOf(b) + `${b.priced} priced · ${b.unpriced} without a deep pool or a price` + (b.stale ? ` · ${b.stale} not read in the last 30 min (newest ${String(b.newest_reading_at || '').slice(0, 16).replace('T', ' ')}Z)` : ''))],
         rows: b.rows.slice(0, 8).map((r) => h('tr', { class: 'click', onclick: () => passport(c, r.address, r.symbol) },
-          h('td', null, r.symbol), h('td', { class: sign(r.premium) }, pct(r.premium)), h('td', null, age(r.reference_age_s)), h('td', null, big(r.liquidity_usd)))),
+          h('td', null, r.symbol), h('td', { class: sign(r.premium) }, pct(r.premium), r.premium != null ? gapBadge(r.market) : null), h('td', null, age(r.reference_age_s)), h('td', null, big(r.liquidity_usd)))),
       }))))
     } catch (e) { out.append(line(e.message, 'err')) }
   }

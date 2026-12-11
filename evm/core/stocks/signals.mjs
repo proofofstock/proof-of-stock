@@ -16,6 +16,7 @@
 
 import crypto from 'node:crypto'
 import { symbolLabel, nameLabel } from './untrusted-text.mjs'
+import { alertabilityOf, notAlertableLine, gapMayTrip, marketBlock, liveOf } from './market-block.mjs'
 import { GONE_AFTER_RUNS, TRACK_FROM_USD, HOLD_MS, HOLD_BOUNCED_MS, BOUNCE_MEMORY_MS } from './pool-life.mjs'
 
 /** The premium a crossing is signalled at, as a fraction: the limit simulate_buy applies by default (simulate.mjs). */
@@ -201,6 +202,13 @@ export function premiumCrossings (points, { at = PREMIUM_SIGNAL_AT, clear = PREM
 }
 
 /**
+ * Whether a session (usEquitySession's answer) is outside the regular US session: pre, post or closed. `unknown` and no
+ * session at all are not: nothing is excused on a guess. It is exactly where a gap may not trip (gapMayTrip, Spec C §4).
+ */
+export const isAfterHours = (s) => !gapMayTrip(s)
+export { gapMayTrip }
+
+/**
  * The premium crossings of every trusted record of a chain, from the readings window held in memory.
  * @param {Map} p.byToken   readings-window byToken: address -> { points }
  * @param {Array} p.records the trusted records (freshRecords): only these are read
@@ -216,13 +224,28 @@ export function premiumSignals ({ chain, byToken, records, from, origin, session
     for (const c of premiumCrossings(e.points)) {
       if (c.at < from) continue
       const above = c.type === 'premium_above'
+      // ⚠ AFTER HOURS IS FLAGGED (Spec C, owner 11.12): outside the regular US session the issuer's price is the last close
+      //   while the pool trades on, so a crossing then is expected, not a depeg. It is still told, flagged after_hours and
+      //   said so; a session the calendar does not know is never called after hours.
+      const s = session ? session(c.at) : null
+      const afterHours = isAfterHours(s)
+      // Alertable (Spec C addendum, #489 audit): the crossing's own reference decides, at the confirming reading. Outside
+      // the session a reference the issuer still quotes is live (normal rules, alertable); one standing since the close
+      // is not alertable (after_hours, reference_frozen). The reading itself is fresh by construction: no stale_reading.
+      const refAt = Number.isFinite(c.reference_age_s) ? new Date(c.at - c.reference_age_s * 1000).toISOString() : null
+      const m = s ? marketBlock(c.at, { session: s, referenceUpdatedAt: refAt }) : null
+      const live = liveOf(m, c.reference_age_s)
+      const al = alertabilityOf({ session: s, market: m, live })
       out.push(make({ type: c.type, chain, token: t, symbol: r.symbol ?? null, at: iso(c.at), idParts: [t, c.at],
-        summary: above
+        summary: (above
           ? `The deepest pool of ${sym(r.symbol, t)} on ${chain} traded at ${pct(c.premium)} against the issuer's reference, past ${PREMIUM_SIGNAL_AT * 100}%, in two readings in a row.`
-          : `The premium of ${sym(r.symbol, t)} on ${chain} came back to ${pct(c.premium)}, within ${PREMIUM_CLEAR_AT * 100}%, in two readings in a row.`,
+          : `The premium of ${sym(r.symbol, t)} on ${chain} came back to ${pct(c.premium)}, within ${PREMIUM_CLEAR_AT * 100}%, in two readings in a row.`)
+          + (afterHours && !live ? " Outside the regular US session (after_hours): the issuer's price is the last close while the pool trades on, so a gap is expected and is not a depeg." : '')
+          + (afterHours && live ? " Outside the regular US session, but the issuer is still quoting this token: the gap is measured against a live price." : '')
+          + (al.alertable ? '' : ' ' + notAlertableLine(al)),
         // The reference's age at the confirming reading: a premium against a reference hours old is partly the market
         // moving since (methodology review, 07.12).
-        data: { premium: c.premium, first_premium: c.first_premium, first_at: iso(c.first_at), threshold: above ? PREMIUM_SIGNAL_AT : PREMIUM_CLEAR_AT, market: session ? session(c.at).session : null, reference_age_s: c.reference_age_s ?? null },
+        data: { premium: c.premium, first_premium: c.first_premium, first_at: iso(c.first_at), threshold: above ? PREMIUM_SIGNAL_AT : PREMIUM_CLEAR_AT, market: s ? s.session : null, after_hours: afterHours, alertable: al.alertable, not_alertable_reasons: al.not_alertable_reasons, reference_age_s: c.reference_age_s ?? null },
         evidence: { url: `${origin}/api/passport?chain=${chain}&address=${t}`, readings_day: iso(c.at).slice(0, 10), anchors_url: `${origin}/anchors/`, note: 'the premium readings of that day are in the day\'s data files, whose hashes the day\'s anchor timestamps' } }))
     }
   }

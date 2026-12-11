@@ -15,6 +15,7 @@
 
 import { legsOf, sellLegWords, sizesWords } from './simulate-legs.mjs'
 import { usEquitySession } from './market-session.mjs'
+import { marketBlock, isFrozen, REFERENCE_FROZEN, alertabilityOf, liveOf } from './market-block.mjs'
 import { MAX_REFERENCE_SPREAD, MAX_PLAUSIBLE_RATIO } from './peg.mjs'
 import { UNTRUSTED_TEXT_NOTE } from './untrusted-text.mjs'
 
@@ -245,16 +246,46 @@ export function premiumOf (effectivePrice, passport, now, atQuote = null) {
  * is not `up` (down, within its grace hour after coming back, or not read) makes no comparison: sequencer_not_up. On
  * Base no sequencer at all is "not read", never up (pre-merge audit, 09.12: a missing field failed open).
  */
-export function premiumCheckOf (premium, { limit, limitSource }, notes, exact = null, sequencer = null, chain = null) {
-  const o = { limit, limit_source: limitSource, within: null }
+export function premiumCheckOf (premium, { limit, limitSource }, notes, exact = null, sequencer = null, chain = null, market = null) {
+  // Alertable (Spec C addendum): whether this gap may be an alarm at all, and why not; the comparison is made either way.
+  const o = { limit, limit_source: limitSource, within: null, ...alertabilityOf({ market, stale: notes.includes('reading_stale'), live: liveOf(market, premium.reference_age_s) }) }
   if (premium.effective_premium == null) return { ...o, within_refused: 'no_premium' }
   if ((sequencer || chain === 'base') && !(sequencer && sequencer.state === 'up')) return { ...o, within_refused: 'sequencer_not_up' }
   if (notes.includes('reference_held_market_closed') || notes.includes('reference_held_market_open')) return { ...o, within_refused: 'reference_held' }
   if (premium.reference_age_s == null) return { ...o, within_refused: 'reference_age_unknown' }
   // Exact arithmetic only, for any limit: a comparison that cannot be made exactly is not made.
   const x = exact ? withinExact({ ...exact, reference: premium.reference_usd, limit }) : null
-  return x == null ? { ...o, within_refused: 'no_premium' } : { ...o, within: x }
+  if (x == null) return { ...o, within_refused: 'no_premium' }
+  // ⚠ A GAP AGAINST A FROZEN REFERENCE IS A CAUTION, NEVER A BLOCK (Spec C, owner 11.12). Outside the regular session the
+  //   issuer's price is the last close while the pool trades on: `within` stays the fact it is, and `caution` says why a
+  //   gap past the limit decides nothing alone. check_before_buy reads it as unknown (reference_frozen), not deny.
+  //   ⚠ BOUNDED (#489 audit): only up to frozenGapCap(limit). Past it the gap is far likelier the pool (thin, or a routed
+  //   one) than the market moving while the issuer's price stood still, and the limit holds: within false, no caution,
+  //   caution_refused names why, and check_before_buy denies (reference_frozen_gap_too_large).
+  if (x === false && isFrozen(market)) {
+    const cap = frozenGapCap(limit)
+    return Math.abs(premium.effective_premium) <= cap
+      ? { ...o, within: x, caution: REFERENCE_FROZEN, caution_cap: cap }
+      : { ...o, within: x, caution_cap: cap, caution_refused: FROZEN_GAP_TOO_LARGE }
+  }
+  return { ...o, within: x }
 }
+
+/**
+ * How far a gap against a frozen reference may go and still be a caution: max(FROZEN_GAP_CAP_X x the limit,
+ * FROZEN_GAP_CAP_MIN). The caution covers what the share itself can move while its issuer's price stands still (a
+ * weekend, a holiday, news landing after the close). Three times the caller's own limit keeps the caller's scale; the
+ * 10% floor sits at the far end of what a single large US share moves between two sessions, so a default limit is not
+ * made stricter than the market. Past the cap the gap is far likelier the pool than the share, and the limit holds.
+ */
+export const FROZEN_GAP_CAP_X = 3
+export const FROZEN_GAP_CAP_MIN = 0.10
+export const FROZEN_GAP_TOO_LARGE = 'reference_frozen_gap_too_large'
+export const frozenGapCap = (limit) => Math.max(FROZEN_GAP_CAP_X * (Number.isFinite(limit) ? limit : 0), FROZEN_GAP_CAP_MIN)
+
+/** The answer's `market` block (evm/core/stocks/market-block.mjs): the passport's own, else from the clock. */
+export const marketOf = (passport, now) => (passport && passport.market && passport.market.session && 'reference_frozen_since' in passport.market ? { session: passport.market.session, reference_frozen_since: passport.market.reference_frozen_since ?? null, note: passport.market.note ?? null }
+  : marketBlock(now, { session: passport?.market_now || null, referenceUpdatedAt: passport?.reference?.updated_at ?? null }))
 
 /** The token's B20 transfer rules as the context carries them (docs/b20-transfers-tz.md §4): the state, why, and when. */
 export const transfersContext = (t) => (t ? { state: t.state, reason: t.reason ?? null, checked_at: t.checked_at ?? null, age_s: t.age_s ?? null, block: t.block ?? null, source: t.source ?? null,
@@ -653,7 +684,8 @@ export function leadOf (a) {
     if (r === 'transfers_paused') return `${v.symbol} on ${C.name} is on ${who}'s list, and its transfers are paused on chain (isPaused(TRANSFER), read from ${C.name} ${ageWords(a.context?.transfers?.age_s ?? null)}), so a swap would revert. No quote was made.`
     return `${v.symbol} on ${C.name} is on ${who}'s list, but whether the issuer has paused it could not be read. No quote was made.`
   }
-  const parts = [`${v.symbol} on ${C.name} is on ${who}'s list.`]
+  // Spec C: outside the regular session the session's plain line comes first, before any price or gap.
+  const parts = [...(a.market && a.market.note ? [a.market.note] : []), `${v.symbol} on ${C.name} is on ${who}'s list.`]
   const ctx = a.context || {}
   parts.push(`US market: ${SESSION[ctx.market?.session] || SESSION.unknown}.`)
   if (ctx.reference?.held) parts.push(`${who}'s reference is held from an earlier price (updated ${ageWords(ctx.reference.age_s)}), so the limit is not compared.`)
@@ -687,7 +719,7 @@ export function leadOf (a) {
     if (p.effective_premium != null) {
       s += `: ${pctWords(p.effective_premium)} ${p.effective_premium >= 0 ? 'above' : 'below'} ${who}'s reference of ${usdWords(p.reference_usd)} (updated ${ageWords(p.reference_age_s)})`
       const lim = `the ${pctWords(pc.limit)} ${pc.limit_source === 'caller' ? 'limit you gave' : 'default limit'}`
-      s += pc.within === true ? `, within ${lim}.` : pc.within === false ? `, outside ${lim}.` : `; it is not compared with ${lim} (${pc.within_refused}).`
+      s += pc.within === true ? `, within ${lim}.` : pc.within === false && pc.caution === REFERENCE_FROZEN ? `, outside ${lim}, against a reference frozen since the close: a caution (${REFERENCE_FROZEN}), not a block.` : pc.within === false ? `, outside ${lim}.` : `; it is not compared with ${lim} (${pc.within_refused}).`
     } else {
       s += `; no premium over ${who}'s reference is computed (${p.premium_refused}).`
       // For orientation only, and said so: another issuer's quote, never the reference, and nothing here uses it.
@@ -781,12 +813,13 @@ export function assemble ({ input, verify = null, listProof = null, passport = n
     // A refusal is assembled without a quote, whatever the caller handed in: a look-alike is never priced (§0.1).
     const a = { ...base, outcome: 'refused', verdict: { ...verdict, reason: why, ...(candidates ? { candidates } : {}), ...(why === 'paused' ? { paused: (current || passport.issuer).paused } : {}) },
       amount_in: amountIn, quote: null, premium: null, premium_check: null, sell_back: null, venues: null,
-      context: contextOf(passport, now, { transfers, tokenPause, sequencer }), links: { passport: links.passport ?? null, docs: links.docs ?? null } }
+      context: contextOf(passport, now, { transfers, tokenPause, sequencer }), market: marketOf(passport, now), links: { passport: links.passport ?? null, docs: links.docs ?? null } }
     a.summary = leadOf(a)
     return a
   }
   const mintedUnknown = passport.issuer.minted == null
   const context = contextOf(passport, now, { mintedUnknown, transfers, tokenPause, sequencer })
+  const market = marketOf(passport, now)
   // A quote handed in that its selection does not call fit is not the price: it becomes a line, and the quote no_fit_quote.
   if (selection && quote && quote.result === 'ok' && !(selection.lines && selection.lines[quote.source] && selection.lines[quote.source].fit === true)) {
     second = [quote, ...(Array.isArray(second) ? second : second ? [second] : [])]
@@ -795,7 +828,7 @@ export function assemble ({ input, verify = null, listProof = null, passport = n
   const q = quoteBlock(quote, { decimals, usd: input.usd, slippageBps: input.slippageBps, now })
   const ok = q.result === 'ok'
   const premium = premiumOf(ok ? q.effective_price_usd : null, passport, now, ok && selection && selection.lines ? selection.lines[q.source] ?? null : null)
-  const premiumCheck = premiumCheckOf(premium, { limit: input.maxPremium, limitSource: input.limitSource }, context.notes, ok ? { usd: input.usd, amountOut: q.tokens_out_base_units, decimals } : null, sequencer, input.chain)
+  const premiumCheck = premiumCheckOf(premium, { limit: input.maxPremium, limitSource: input.limitSource }, context.notes, ok ? { usd: input.usd, amountOut: q.tokens_out_base_units, decimals } : null, sequencer, input.chain, market)
   const sb = sellBackBlock(sellBack, { stableDecimals: stable.decimals, usd: input.usd, now, buyOk: ok, tokensOf: ok ? q.source : null })
   const venues = {}
   if (links.aerodrome) venues.aerodrome = { link: links.aerodrome }
@@ -816,7 +849,7 @@ export function assemble ({ input, verify = null, listProof = null, passport = n
     ...(simulation ? { simulation } : {}),
     // Every leg on its own (simulate-legs.mjs), and the sizes beside the one asked (apps/simulate/sizes.mjs): additive.
     legs: legsOf({ q: { ...q, ...fitOfQuote }, sb, rawQuote: ok ? quote : null, rawSell: sellBack, simulation, amountIn: amountIn && amountIn.base_units }),
-    ...(sizes ? { sizes } : {}), context, links: { passport: links.passport ?? null, docs: links.docs ?? null } }
+    ...(sizes ? { sizes } : {}), context, market, links: { passport: links.passport ?? null, docs: links.docs ?? null } }
   a.summary = leadOf(a)
   return a
 }

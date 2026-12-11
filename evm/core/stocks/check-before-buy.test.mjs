@@ -6,7 +6,7 @@
 // Run: node evm/core/stocks/check-before-buy.test.mjs
 import {
   parseInput, parsePolicy, policyFromQuery, simulateArgsOf, unitsOf, rulesOf, decisionOf, assemble, assembleNoVerdict, poolLifeOf, enforcedOf, routePoolsOf, exitOf, currentOf, answerBound,
-  DEFAULT_POLICY, RULE_NAMES, FIXED_RULES, BASES, NO_SOURCE_BASES, UNKNOWN_REASONS, FAIL_REASONS, DECISIONS, KEY_WARNING, WALLET_IN_URL,
+  DEFAULT_POLICY, RULE_NAMES, FIXED_RULES, BASES, NO_SOURCE_BASES, UNKNOWN_REASONS, FAIL_REASONS, DECISIONS, KEY_WARNING, WALLET_IN_URL, leadOf,
 } from './check-before-buy.mjs'
 import { bestExit, assemble as simAssemble, parseInput as simParse, selectPrimary, selectOnly, DEFAULT_MAX_PREMIUM, BANNED_WORDS } from './simulate.mjs'
 import { THIN_LIQUIDITY_USD, REFERENCE_HELD_S, buildPassport } from './passport.mjs'
@@ -35,6 +35,8 @@ const passport = (o = {}) => ({
   latest: o.latest === null ? null : { observed_at: '2026-12-01T14:55:02Z', dex_price_usd: 100.3, dex_pool: POOL, age_s: 300, premium: 0.003, premium_refused: null, pools: { seen: 3, eligible: 1 },
     liquidity: { deepest_pool_usd: 2e6, thin: false, thin_below_usd: THIN_LIQUIDITY_USD, basis: 'b', pool_life_error: null, ...((o.latest || {}).liquidity || {}) }, ...Object.fromEntries(Object.entries(o.latest || {}).filter(([k]) => k !== 'liquidity')) },
   notes: o.notes || [], market_now: { session: 'regular', reason: null, holiday: null, early_close: null, ...(o.market || {}) },
+  // The `market` block (evm/core/stocks/market-block.mjs) as the site's passport carries it, when a world sets one.
+  ...(o.block ? { market: o.block } : {}),
 })
 // 0.249 TSLAc (8 decimals) for $25: an effective $100.40, +0.40% over the issuer, +0.10% over the pool mid.
 const okQuote = (o = {}) => ({ result: 'ok', source: 'aerodrome', amountIn: '25000000', amountOut: '24900000', quotedAt: NOW - 2000, gasUnits: 120000, gasUsd: 0.01, route: { kind: 'single_pool', pools: ['aerodrome-cl-10'], hops: 1, tick_spacing: 10, pool: POOL }, ...o })
@@ -169,7 +171,7 @@ console.log('price, age, depth')
   check('...the lead says which rule and its numbers', /^DENY .*max_premium \(over_limit, \+0\.40% against a limit of 0\.30%\)/.test(over.summary), over.summary)
   const held = decide(world({ pp: { notes: ['reference_held_market_closed'], reference: { age_s: 7200 }, market: { session: 'closed' } } }))
   check('a held reference under the default limit: max_premium and the age rule both unknown (reference_held), never deny', rule(held, 'max_premium').ok === null && rule(held, 'max_premium').reason === 'reference_held' && rule(held, 'max_reference_age').ok === null && rule(held, 'max_reference_age').reason === 'reference_held' && held.decision === 'unknown', held.decision)
-  check('...the age rule still states its age and the limit, and the lead names them', rule(held, 'max_reference_age').value === 7200 && rule(held, 'max_reference_age').limit === 3600 && /^UNKNOWN .*max_reference_age \(reference_held, 7200 s against 3600 s\)/.test(held.summary), held.summary)
+  check('...the age rule still states its age and the limit, and the lead names them', rule(held, 'max_reference_age').value === 7200 && rule(held, 'max_reference_age').limit === 3600 && held.summary.startsWith((held.market?.note ?? '') + ' UNKNOWN ') && /max_reference_age \(reference_held, 7200 s against 3600 s\)/.test(held.summary), held.summary)
   // Owner, 03.12.2026: an old price is missing evidence under the default; under a limit the caller set, it is the caller's condition.
   const own = decide(world({ args: { policy: { max_reference_age_s: 3600 } }, pp: { notes: ['reference_held_market_closed'], reference: { age_s: 7200 }, market: { session: 'closed' } } }))
   check('a held reference past a limit the caller set, even one equal to the default: deny on max_reference_age, over_limit', own.decision === 'deny' && rule(own, 'max_reference_age').ok === false && rule(own, 'max_reference_age').reason === 'over_limit' && own.policy_source.max_reference_age_s === 'caller', own.decision)
@@ -817,6 +819,56 @@ console.log('Base\'s sequencer makes every price rule unknown, and the issuer\'s
   const ipDown = decide(world({ refusal: 'issuer_paused', sequencer: { ...UP, state: 'down' } }))
   check('...and with the sequencer down: still deny, a pause is no price', ipDown.decision === 'deny')
   check('the new reasons are in the enums', UNKNOWN_REASONS.includes('sequencer_not_up') && FAIL_REASONS.includes('issuer_paused'))
+}
+
+// ── Spec C (owner 11.12): a gap against a reference frozen since the close is a caution, never a deny alone ──────────
+{
+  const FROZEN = { session: 'closed', reference_frozen_since: '2026-11-27T18:00:00.000Z', note: "US market closed: the issuer's price is Friday's close; the pool keeps trading, so a gap is expected and is not a depeg." }
+  const OPEN_BLOCK = { session: 'regular', reference_frozen_since: null, note: null }
+  const UNKNOWN_BLOCK = { session: 'unknown', reference_frozen_since: null, note: 'US market session unknown (past our holiday calendar): a gap is read as in the regular session.' }
+  const at = (block, extra = {}, args = { policy: { max_premium: 0.003 } }) => world({ args, pp: { block, market: { session: block.session === 'regular' ? 'regular' : 'closed' }, ...extra } })
+  const w = at(FROZEN)
+  const frozen = decide(w)
+  check('Spec C: premium_check.within stays the fact (false) and says caution: reference_frozen', w.sim.premium_check.within === false && w.sim.premium_check.caution === 'reference_frozen', JSON.stringify(w.sim.premium_check))
+  check('Spec C: a gap past the limit against a frozen reference is unknown (reference_frozen), never deny', rule(frozen, 'max_premium').ok === null && rule(frozen, 'max_premium').reason === 'reference_frozen' && frozen.decision === 'unknown' && !frozen.failed.includes('max_premium'), JSON.stringify([frozen.decision, rule(frozen, 'max_premium')]))
+  check('Spec C: the rule keeps its value and limit, and its evidence names the market block', rule(frozen, 'max_premium').value > 0.003 && rule(frozen, 'max_premium').limit === 0.003 && rule(frozen, 'max_premium').evidence.market?.reference_frozen_since === FROZEN.reference_frozen_since, JSON.stringify(rule(frozen, 'max_premium')))
+  const regW = at(OPEN_BLOCK)
+  const reg = decide(regW)
+  check('Spec C: the same gap in the regular session still denies (over_limit), with no caution', reg.decision === 'deny' && rule(reg, 'max_premium').reason === 'over_limit' && !('caution' in regW.sim.premium_check))
+  const unk = decide(at(UNKNOWN_BLOCK))
+  check('Spec C: a session the calendar does not know is never relaxed: still deny', unk.decision === 'deny' && rule(unk, 'max_premium').reason === 'over_limit')
+  const inW = at(FROZEN, {}, {})
+  check('Spec C: a gap within the limit after the close holds, with no caution', rule(decide(inW), 'max_premium').ok === true && !('caution' in inW.sim.premium_check))
+  const fake = decide(world({ verify: impostor, args: { policy: { max_premium: 0.003 } }, pp: { block: FROZEN, market: { session: 'closed' } } }))
+  check('Spec C: a look-alike after the close still denies', fake.decision === 'deny' && fake.failed.includes('not_lookalike'), JSON.stringify(fake.failed))
+  const paused = decide(at(FROZEN, { issuer: { paused: ['TRANSFER'] } }))
+  check('Spec C: a paused token after the close still denies', paused.decision === 'deny', JSON.stringify([paused.decision, paused.failed]))
+  check('Spec C: the answer carries market, the same block as simulate_buy\'s', JSON.stringify(frozen.market) === JSON.stringify(FROZEN) && JSON.stringify(w.sim.market) === JSON.stringify(FROZEN))
+  check('Spec C: the guard\'s lead puts the session\'s line first, then the decision', frozen.summary.startsWith(FROZEN.note + ' UNKNOWN ') && frozen.summary.includes('max_premium (reference_frozen, +0.40% against a limit of 0.30%)'), frozen.summary)
+  check('Spec C: simulate_buy\'s lead puts the session\'s line first, and calls the gap a caution', w.sim.summary.startsWith(FROZEN.note + ' TSLAc on Base') && w.sim.summary.includes('a caution (reference_frozen), not a block'), w.sim.summary)
+  check('Spec C: in the regular session no line is put first', reg.summary.startsWith('DENY ') && reg.market?.note === null)
+  const nv = assembleNoVerdict({ input: parseInput({ chain: 'base', token: A, usd: 25 }).input, body: { error: 'registry unavailable', registry_age_s: 1200 }, now: NOW })
+  check('Spec C: an answer with no verdict carries market too, from the clock', nv.market && nv.market.session === 'regular' && nv.market.reference_frozen_since === null && nv.market.note === null)
+  check('Spec C: reference_frozen is in the fixed enum', UNKNOWN_REASONS.includes('reference_frozen'))
+  const sw = at(FROZEN, {}, { policy: { max_premium: 0.003 } })
+  const down = world({ args: { policy: { max_premium: 0.003 } }, pp: { block: FROZEN, market: { session: 'closed' } }, sequencer: { ...SEQ_UP, state: 'down' } })
+  check('premium_check outside the session: alertable false (after_hours, reference_frozen)', w.sim.premium_check.alertable === false && w.sim.premium_check.not_alertable_reasons.join() === 'after_hours,reference_frozen', JSON.stringify(w.sim.premium_check))
+  check('Spec C: premium_check in the regular session: alertable, no reasons', regW.sim.premium_check.alertable === true && regW.sim.premium_check.not_alertable_reasons.length === 0, JSON.stringify(regW.sim.premium_check))
+  check('Spec C: premium_check in a session the calendar does not know: alertable', at(UNKNOWN_BLOCK).sim.premium_check.alertable === true)
+  check('Spec C: no session line on an answer about an address no issuer lists', !leadOf({ ...fake, market: FROZEN }).startsWith(FROZEN.note) && leadOf({ ...frozen, market: FROZEN }).startsWith(FROZEN.note), leadOf({ ...fake, market: FROZEN }).slice(0, 80))
+  // ⚠ The caution is bounded (#489 audit): past max(3 x limit, 10%) a gap against a frozen reference still denies.
+  const gapW = (amountOut, max) => world({ args: { policy: { max_premium: max } }, pp: { block: FROZEN, market: { session: 'closed' } }, quote: { amountOut }, mid: midAt(2500 / Number(amountOut) * 1e6), sell: { ...okSell, amountIn: amountOut, amountOut: '24000000' } })
+  const huge = gapW('20000000', 0.003) // $25 for 0.2 tokens: +25% over a reference of $100
+  const hugeD = decide(huge)
+  check('Spec C bound: a +25% gap against a frozen reference is still a deny (reference_frozen_gap_too_large)', hugeD.decision === 'deny' && rule(hugeD, 'max_premium').ok === false && rule(hugeD, 'max_premium').reason === 'reference_frozen_gap_too_large' && hugeD.failed.includes('max_premium'), JSON.stringify([hugeD.decision, rule(hugeD, 'max_premium')]))
+  check('Spec C bound: past the cap premium_check has no caution, says caution_refused and the cap (10% floor)', huge.sim.premium_check.within === false && !('caution' in huge.sim.premium_check) && huge.sim.premium_check.caution_refused === 'reference_frozen_gap_too_large' && huge.sim.premium_check.caution_cap === 0.1, JSON.stringify(huge.sim.premium_check))
+  check('Spec C bound: within the cap it stays a caution, and says its cap', w.sim.premium_check.caution === 'reference_frozen' && w.sim.premium_check.caution_cap === 0.1 && !('caution_refused' in w.sim.premium_check))
+  const mid12 = gapW('22321429', 0.05), big25 = gapW('20000000', 0.05) // +12% and +25% under a caller's 5%: cap 15%
+  check('Spec C bound: the cap follows the caller limit (3 x 5% = 15%): +12% a caution, +25% a deny', decide(mid12).decision === 'unknown' && rule(decide(mid12), 'max_premium').reason === 'reference_frozen' && Math.abs(mid12.sim.premium_check.caution_cap - 0.15) < 1e-12 && rule(decide(big25), 'max_premium').reason === 'reference_frozen_gap_too_large', JSON.stringify([rule(decide(mid12), 'max_premium'), rule(decide(big25), 'max_premium')]))
+  const hugeOpen = decide(world({ args: { policy: { max_premium: 0.003 } }, pp: { block: OPEN_BLOCK, market: { session: 'regular' } }, quote: { amountOut: '20000000' }, mid: midAt(125), sell: { ...okSell, amountIn: '20000000', amountOut: '24000000' } }))
+  check('Spec C bound: in the regular session the same gap is over_limit, as ever', rule(hugeOpen, 'max_premium').reason === 'over_limit')
+  check('Spec C bound: the reason is in the fixed enum of failures', FAIL_REASONS.includes('reference_frozen_gap_too_large'))
+  check('Spec C: a sequencer that is not up still wins: no comparison, sequencer_not_up', sw.sim.premium_check.caution === 'reference_frozen' && down.sim.premium_check.within_refused === 'sequencer_not_up' && !('caution' in down.sim.premium_check))
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

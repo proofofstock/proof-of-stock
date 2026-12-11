@@ -14,8 +14,8 @@
     },
     {
       "name": "the signal drops the reference age",
-      "find": "market: session ? session(c.at).session : null, reference_age_s: c.reference_age_s ?? null },",
-      "replace": "market: session ? session(c.at).session : null },",
+      "find": "not_alertable_reasons: al.not_alertable_reasons, reference_age_s: c.reference_age_s ?? null },",
+      "replace": "not_alertable_reasons: al.not_alertable_reasons },",
       "expect": "FAIL a premium signal carries the reference age at its confirming reading"
     },
     {

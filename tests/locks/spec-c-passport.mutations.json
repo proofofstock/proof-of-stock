@@ -1,0 +1,22 @@
+{
+  "_finding": "Spec C (owner 11.12): outside the regular US session the issuer's price is the last close while the pools keep trading; a gap then read like a depeg, and the session was not said wherever a number was shown. The passport carries market, dated by its own reference.",
+  "target": "evm/core/stocks/passport.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/market-block.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a listed passport dates nothing",
+      "find": "  const market = marketBlock(now, { session, referenceUpdatedAt: referenceBlock ? referenceBlock.updated_at : null })\n",
+      "replace": "  const market = { session: 'closed', reference_frozen_since: null, note: null }\n",
+      "expect": "FAIL a listed passport on a Saturday"
+    },
+    {
+      "name": "a passport gap is always alertable",
+      "find": "      ...alertabilityOf({ market, stale: notes.includes('reading_stale'), live: liveOf(market, referenceBlock && referenceBlock.updated_at ? (now - Date.parse(referenceBlock.updated_at)) / 1000 : null) }),\n",
+      "replace": "      alertable: true, not_alertable_reasons: [],\n",
+      "expect": "FAIL a listed passport on a Saturday: latest is not alertable (after_hours, reference_frozen)"
+    }
+  ]
+}

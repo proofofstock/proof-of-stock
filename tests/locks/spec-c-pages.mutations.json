@@ -1,0 +1,22 @@
+{
+  "_finding": "Spec C (owner 11.12): outside the regular US session the issuer's price is the last close while the pools keep trading; a gap then read like a depeg, and the session was not said wherever a number was shown. The token page's banner and the badge beside its gap.",
+  "target": "apps/stocks-token-page.mjs",
+  "runner": [
+    "node",
+    "apps/market-session-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the token page has no banner",
+      "find": "    ${marketBannerHtml(market)}\n",
+      "replace": "",
+      "expect": "FAIL a Saturday: the token page shows the banner"
+    },
+    {
+      "name": "the gap has no badge",
+      "find": "</b>${gapBadgeHtml(v.market)}<span",
+      "replace": "</b><span",
+      "expect": "FAIL ...and the gap carries the closed badge"
+    }
+  ]
+}

@@ -26,8 +26,8 @@
     },
     {
       "name": "the batch has no valid_until",
-      "find": ", list_proof: proof, valid_until: earliestValidUntil(results.map((r) => r.valid_until)) }",
-      "replace": ", list_proof: proof }",
+      "find": ", list_proof: proof, valid_until: earliestValidUntil(results.map((r) => r.valid_until)), market",
+      "replace": ", list_proof: proof, market",
       "expect": "FAIL a batch: each result its own"
     },
     {

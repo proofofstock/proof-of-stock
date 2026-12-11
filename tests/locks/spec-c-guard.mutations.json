@@ -1,0 +1,46 @@
+{
+  "_finding": "Spec C (owner 11.12): outside the regular US session the issuer's price is the last close while the pools keep trading; a gap then read like a depeg, and the session was not said wherever a number was shown. check_before_buy: a gap past the limit against a frozen reference alone is unknown (reference_frozen), never deny; the session's line leads.",
+  "target": "evm/core/stocks/check-before-buy.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/check-before-buy.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a frozen gap denies",
+      "find": "  if (c.within === false && c.caution === REFERENCE_FROZEN) return r('max_premium', null,",
+      "replace": "  if (false) return r('max_premium', null,",
+      "expect": "FAIL Spec C: a gap past the limit against a frozen reference is unknown"
+    },
+    {
+      "name": "the guard's lead does not put the line first",
+      "find": "  return listed && a.market && a.market.note ? `${a.market.note} ${lead}` : lead",
+      "replace": "  return lead",
+      "expect": "FAIL Spec C: the guard's lead puts the session's line first"
+    },
+    {
+      "name": "the answer has no market",
+      "find": "    market: marketOfAnswer(bound ? sim : null, passport, now),\n",
+      "replace": "",
+      "expect": "FAIL Spec C: the answer carries market"
+    },
+    {
+      "name": "an answer with no verdict has no market",
+      "find": "    market: marketOfAnswer(null, null, now),\n",
+      "replace": "",
+      "expect": "FAIL Spec C: an answer with no verdict carries market too"
+    },
+    {
+      "name": "the line leads an answer about an unlisted address",
+      "find": "  const listed = (a.rules || []).some((x) => x.rule === 'issuer_listed' && x.ok === true)\n",
+      "replace": "  const listed = true\n",
+      "expect": "FAIL Spec C: no session line on an answer about an address no issuer lists"
+    },
+    {
+      "name": "a gap past the cap is a plain over_limit",
+      "find": "  if (c.within === false && c.caution_refused === 'reference_frozen_gap_too_large') return r(",
+      "replace": "  if (false) return r(",
+      "expect": "FAIL Spec C bound: a +25% gap against a frozen reference is still a deny (reference_frozen_gap_too_large)"
+    }
+  ]
+}

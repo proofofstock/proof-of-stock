@@ -19,6 +19,7 @@
 import { DEFAULT_MAX_PREMIUM, MAX_PREMIUM_MAX, USD_MIN, USD_MAX, SLIPPAGE_MIN, SLIPPAGE_MAX, DEFAULT_SLIPPAGE_BPS, looksLikeKey, KEY_WARNING, WALLET_IN_URL, unitsOf as simulateUnits, DISCLAIMER, PRICE_IMPACT_BASES, FIT_RULE, QUOTE_TTL_S } from './simulate.mjs'
 import { THIN_LIQUIDITY_USD, REFERENCE_HELD_S, READING_STALE_S } from './passport.mjs'
 import { ANSWER_TTL_S, NO_FINGERPRINT_NOTE, UNKNOWN_PROXY_NOTE } from './code-fingerprint.mjs'
+import { marketBlock, REFERENCE_FROZEN } from './market-block.mjs'
 
 /** The three decisions. */
 export const DECISIONS = Object.freeze(['allow', 'deny', 'unknown'])
@@ -128,12 +129,17 @@ export const UNKNOWN_REASONS = Object.freeze([
   // grace hour after coming back up, or its state was not read (simulate_buy's context.sequencer). No price is compared
   // meanwhile, and no buy is allowed, whatever the policy turns off.
   'sequencer_not_up',
+  // max_premium: the gap is past the limit, but outside the regular US session, against the issuer's last close while
+  // the pool keeps trading (simulate_buy's premium_check.caution, Spec C): a caution, never a deny on its own.
+  'reference_frozen',
 ])
 /** Why a rule is `ok: false`, where the value alone does not say it. */
 export const FAIL_REASONS = Object.freeze([
   'not_listed', 'impostor', 'issuer_like_address', 'listing_contradicted', 'halted', 'over_limit', 'under_limit', 'no_pool', 'no_route',
   'no_fit_quote', 'venue_not_allowed_by_issuer', 'wallet_not_allowed_by_issuer', 'would_revert', 'not_minted', 'paused', 'transfers_paused',
   'pending', 'pool_fell',
+  // max_premium: a gap against a frozen reference past its cap (simulate.mjs frozenGapCap) is no caution: deny.
+  'reference_frozen_gap_too_large',
   // simulated_buy: the issuer has paused MINT or BURN on chain (isPaused(feature)); simulate_buy refused.
   'issuer_paused',
   // simulated_buy: the sell-back of the quoted tokens has no route or returns under FIT_RULE.min_sell_back_share.
@@ -375,6 +381,10 @@ function premiumRule (sim, limit) {
   // simulate_buy compared with a limit of its own; it must be the one this answer states.
   if (c.limit !== limit) return r('max_premium', null, { value, limit, evidence: ev, reason: 'no_premium' })
   if (c.within === true) return r('max_premium', true, { value, limit, evidence: ev })
+  // ⚠ A GAP AGAINST A FROZEN REFERENCE DENIES NOTHING ALONE (Spec C, owner 11.12): unknown, reference_frozen. A look-alike,
+  //   a delisting or a pause still denies through its own rule at any hour.
+  if (c.within === false && c.caution === REFERENCE_FROZEN) return r('max_premium', null, { value, limit, evidence: { ...ev, market: sim.market ?? null }, reason: REFERENCE_FROZEN })
+  if (c.within === false && c.caution_refused === 'reference_frozen_gap_too_large') return r('max_premium', false, { value, limit, evidence: { ...ev, market: sim.market ?? null, caution_cap: c.caution_cap ?? null }, reason: 'reference_frozen_gap_too_large' })
   if (c.within === false) return r('max_premium', false, { value, limit, evidence: ev, reason: 'over_limit' })
   const why = c.within_refused === 'reference_held' ? 'reference_held' : c.within_refused === 'reference_age_unknown' ? 'reference_age_unknown' : c.within_refused === 'sequencer_not_up' ? 'sequencer_not_up' : 'no_premium'
   return r('max_premium', null, { value, limit, evidence: ev, reason: why })
@@ -772,6 +782,13 @@ const ruleWords = (x) => { const v = valueWords(x); return `${x.rule} (${x.reaso
 
 /** The lead: the decision, the token by the issuer's symbol only, and the rules that decided it, by our own names. */
 export function leadOf (a) {
+  const lead = leadWords(a)
+  // Spec C: outside the regular session the session's plain line comes first.
+  // Only about a token an issuer lists: the line speaks of the issuer's price, which an unlisted address has none of.
+  const listed = (a.rules || []).some((x) => x.rule === 'issuer_listed' && x.ok === true)
+  return listed && a.market && a.market.note ? `${a.market.note} ${lead}` : lead
+}
+function leadWords (a) {
   const chain = CHAINS[a.chain]
   const on = a.rules.filter((x) => x.enforced)
   const own = ISSUER_OF_CHAIN[a.chain]
@@ -840,6 +857,8 @@ export function assemble ({ input, sim, passport, current = null, now, links = {
     simulate_outcome: sim.outcome ?? null,
     disclaimer: `allow means each enforced rule of this policy held at the time its evidence states. ${DISCLAIMER}`,
     links: { simulate: links.simulate ?? null, passport: links.passport ?? null, docs: links.docs ?? null },
+    // The session in words (evm/core/stocks/market-block.mjs): simulate_buy's own when bound, else from the clock.
+    market: marketOfAnswer(bound ? sim : null, passport, now),
   }
   // Re-check after valid_until; before signing, compare code_fingerprint with eth_getCode (docs/how-to/check-before-buy.md).
   Object.assign(a, decisionBinding({ verdict: v, quote: a.quote, bound, now }))
@@ -869,9 +888,17 @@ export function assembleNoVerdict ({ input, body, now, links = {} }) {
     valid_until: new Date(now).toISOString(), checked_block: null, code_fingerprint: null, code_fingerprint_status: 'unavailable', code_fingerprint_note: NO_FINGERPRINT_NOTE,
     disclaimer: `allow means each enforced rule of this policy held at the time its evidence states. ${DISCLAIMER}`,
     links: { simulate: links.simulate ?? null, passport: links.passport ?? null, docs: links.docs ?? null },
+    market: marketOfAnswer(null, null, now),
   }
   a.summary = leadOf(a)
   return a
+}
+
+/** The answer's `market` block: simulate_buy's, the passport's, or the clock's, in that order. */
+function marketOfAnswer (sim, passport, now) {
+  const m = (sim && sim.market) || (passport && passport.market)
+  if (m && m.session && 'reference_frozen_since' in m) return { session: m.session, reference_frozen_since: m.reference_frozen_since ?? null, note: m.note ?? null }
+  return marketBlock(now, { session: passport?.market_now || null, referenceUpdatedAt: passport?.reference?.updated_at ?? null })
 }
 
 export { WALLET_IN_URL, KEY_WARNING }
