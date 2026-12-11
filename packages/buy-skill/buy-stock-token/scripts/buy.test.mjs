@@ -146,9 +146,10 @@ console.log('the swap data says what the check says (outside review, 05.12)')
   for (const [what, swap] of [['the tokens go to another wallet', { recipient: '0x' + '66'.repeat(20) }], ['a minimum of nothing', { min: 0n }], ['a minimum far under the quote\'s', { min: 1000n }], ['another token bought', { dst: '0x' + '77'.repeat(20) }], ['more USDC paid than asked', { amount: 40000000n }], ['another token paid', { src: '0x' + '55'.repeat(20) }], ['another contract called', { callTarget: '0x' + '66'.repeat(20) }], ['a partial fill', { flags: 0x201n }]]) {
     // Every address the guard's floor looks for is put after the call as whole words (main, 09.12: calldataNames): the swap
     // still pays or buys the wrong thing, and only the skill's own decoding of it can tell.
+    // Since 10.12 the guard's example reads the swap's description too and may refuse first, in its own words.
     const t = await up({ world: { swap, tail: [REAL, WALLET, USDC_BASE].map((a) => '0'.repeat(24) + a.toLowerCase().slice(2)).join('') } })
     const r = await t.call('prepare', { from: WALLET })
-    check(`${what}: refused, nothing handed to the wallet, and said why`, r.json.outcome === 'refused' && !('tx' in r.json) && /does not match the check/.test(r.json.summary.stopped || '') && t.s.prepared() === null, JSON.stringify([r.json.outcome, r.json.summary && r.json.summary.stopped]))
+    check(`${what}: refused, nothing handed to the wallet, and said why`, r.json.outcome === 'refused' && !('tx' in r.json) && /does not match the check|Not signing that/.test(r.json.summary.stopped || '') && t.s.prepared() === null, JSON.stringify([r.json.outcome, r.json.summary && r.json.summary.stopped]))
     await t.s.stop()
   }
   const t = await up()

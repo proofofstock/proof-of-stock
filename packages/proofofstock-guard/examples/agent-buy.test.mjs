@@ -21,7 +21,8 @@ const listed = (address, symbol) => ({ address, listed: true, issuer: 'coinbase'
 const res = (status, body) => ({ status, json: async () => body })
 // The router's swap calldata for a build request, as fake-world encodes it for the server's own tests; `fee` sets its
 // fee lists.
-const built = (b, fee = {}) => encodeKyberSwap({ srcToken: b.routeSummary.tokenIn, dstToken: b.routeSummary.tokenOut, srcReceivers: ['0x' + '77'.repeat(20)], srcAmounts: [b.routeSummary.amountIn], dstReceiver: b.recipient, amount: b.routeSummary.amountIn, minReturnAmount: '1', ...fee })
+// Its minimum is the route's amount out at the slippage asked, as KyberSwap's build sets it.
+const built = (b, fee = {}) => encodeKyberSwap({ srcToken: b.routeSummary.tokenIn, dstToken: b.routeSummary.tokenOut, srcReceivers: ['0x' + '77'.repeat(20)], srcAmounts: [b.routeSummary.amountIn], dstReceiver: b.recipient, amount: b.routeSummary.amountIn, minReturnAmount: String(BigInt(b.routeSummary.amountOut) * BigInt(10000 - b.slippageTolerance) / 10000n), ...fee })
 
 // simulate_buy's answer for what was asked, every number made up: $645 a token against a $650 reference, so -0.77%.
 // `within` is the server's own check against the limit the agent sent; with a wallet, a dry run that goes through.
@@ -275,6 +276,19 @@ console.log('the unsigned swap')
   for (const [label, fee] of [['a fee receiver and amount', { feeReceivers: [EXAMPLE], feeAmounts: ['10'] }], ['a fee receiver alone', { feeReceivers: [EXAMPLE] }], ['a fee amount alone', { feeAmounts: ['10'] }]]) {
     const r = await go({ request: 'buy $20 of SNDK', from: WALLET }, { build: (b) => ({ data: { routerAddress: KYBER_ROUTER, data: built(b, fee) } }) })
     check(`a built swap with ${label} is refused, nothing handed over`, r.code === 1 && !r.tx && /pays a fee/.test(r.text), r.text)
+  }
+  // Self-audit, 10.12: the swap the calldata describes, not only the words it names, is the one checked: the amount it
+  // spends and the least it accepts back.
+  for (const [label, o] of [['a minimum of 1 (any price)', { minReturnAmount: '1' }], ['a minimum under the route at 0.5%', { minReturnAmount: '3000000' }], ['more USDC than asked', { amount: '200000000' }], ['less USDC than asked', { amount: '1000000' }], ['the token sent to the router, the wallet only in the executor', { dstReceiver: KYBER_ROUTER }], ['the token and USDC the wrong way round', { swap: true }]]) {
+    const r = await go({ request: 'buy $20 of SNDK', from: WALLET }, { build: (b) => {
+      const rs = b.routeSummary, base = { srcToken: rs.tokenIn, dstToken: rs.tokenOut, srcReceivers: ['0x' + '77'.repeat(20)], srcAmounts: [rs.amountIn], dstReceiver: b.recipient, amount: rs.amountIn, minReturnAmount: String(BigInt(rs.amountOut) * 9950n / 10000n) }
+      const { swap, ...rest } = o
+      // The executor's own call still names the token, the wallet and the dollars asked, so every word the older check
+      // looked for is there.
+      const executor = [rs.tokenOut, b.recipient, rs.amountIn].map((x) => BigInt(x).toString(16).padStart(64, '0')).join('')
+      return { data: { routerAddress: KYBER_ROUTER, data: encodeKyberSwap({ ...base, ...(swap ? { srcToken: rs.tokenOut, dstToken: rs.tokenIn } : {}), ...rest, executor }) } }
+    } })
+    check(`a built swap with ${label} is refused, nothing handed over`, r.code === 1 && !r.tx && /Not signing that/.test(r.text), r.text)
   }
   const cut = await go({ request: 'buy $20 of SNDK', from: WALLET }, { build: (b) => ({ data: { routerAddress: KYBER_ROUTER, data: built(b).slice(0, 10 + 64 * 12) } }) })
   check('a built swap whose fee lists cannot be read is refused', cut.code === 1 && !cut.tx && /could not be read/.test(cut.text), cut.text)

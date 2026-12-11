@@ -71,17 +71,29 @@ export function routeNamesFee (rs) {
   const a = x.feeAmount == null ? '' : String(x.feeAmount).trim()
   return !(a === '' || /^0+(,0+)*$/.test(a))
 }
-/** The number of fee receivers and fee amounts in a built swap(...) call, or null when the call cannot be read. */
-export function builtFeeLists (data) {
+/**
+ * The swap a built swap(...) call describes, read from its SwapDescriptionV2: { srcToken, dstToken, dstReceiver (lower
+ * case), amount, minReturnAmount (BigInt), receivers, amounts (the fee lists' lengths) }, or null when the call cannot
+ * be read. Self-audit, 10.12: the build was held to the addresses it names somewhere and to its fee lists, never to
+ * the amount it spends or the least it accepts back, so a build with a minimum of 1 was handed over.
+ */
+export function builtSwap (data) {
   const h = String(data || '').toLowerCase().replace(/^0x/, '')
   if (!/^[0-9a-f]*$/.test(h) || h.length < 8 || (h.length - 8) % 64 || !h.startsWith('e21fd0e9')) return null
   const body = h.slice(8), words = body.length / 64
   const w = (i) => { if (!Number.isInteger(i) || i < 0 || i >= words) throw new Error('range'); return BigInt('0x' + body.slice(i * 64, i * 64 + 64)) }
   const at = (x) => { if (x % 32n) throw new Error('unaligned'); return Number(x / 32n) }
+  const addr = (x) => { if (x >> 160n) throw new Error('not an address'); return '0x' + x.toString(16).padStart(40, '0') }
   try {
     const t = at(w(0)), d = t + at(w(t + 3))
-    return { receivers: Number(w(d + at(w(d + 4)))), amounts: Number(w(d + at(w(d + 5)))) }
+    return { srcToken: addr(w(d)), dstToken: addr(w(d + 1)), dstReceiver: addr(w(d + 6)), amount: w(d + 7), minReturnAmount: w(d + 8),
+      receivers: Number(w(d + at(w(d + 4)))), amounts: Number(w(d + at(w(d + 5)))) }
   } catch (_) { return null }
+}
+/** The number of fee receivers and fee amounts in a built swap(...) call, or null when the call cannot be read. */
+export function builtFeeLists (data) {
+  const s = builtSwap(data)
+  return s ? { receivers: s.receivers, amounts: s.amounts } : null
 }
 
 export const USDC_BASE = '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913'
@@ -348,6 +360,14 @@ export async function buyFlow ({ request, handed = null, from = null, onBehalfOf
   if (!calldataNames(tx.data, [address, onBehalfOf || from, USDC_BASE])) return stop(1, 'refused', 'The built swap does not name the contract I checked, the wallet it pays and USDC. Not signing that.')
   const fees = builtFeeLists(tx.data)
   if (!fees || fees.receivers || fees.amounts) return stop(1, 'refused', fees ? 'The built swap pays a fee to someone, which I never asked for. Not signing that.' : 'The fees of the built swap could not be read from its calldata. Not signing that.')
+  // The swap the calldata itself describes is the one held to the quote above: USDC in, the checked contract out, to the
+  // wallet bought for, exactly the dollars asked, and at least the route's own amount at this slippage back (self-audit,
+  // 10.12). The route was held to the quote's minimum and the reference; a build that accepts less than that route at
+  // SLIPPAGE_BPS is not the swap that was checked.
+  const sw = builtSwap(tx.data)
+  const floorOut = BigInt(rs.amountOut) * BigInt(10000 - SLIPPAGE_BPS) / 10000n
+  if (!sw || sw.srcToken !== USDC_BASE || sw.dstToken !== address || sw.dstReceiver !== String(onBehalfOf || from).toLowerCase() || sw.amount !== BigInt(amountIn)) return stop(1, 'refused', 'The built swap does not spend exactly the dollars asked, from USDC into the contract I checked, for the wallet it pays. Not signing that.')
+  if (sw.minReturnAmount < floorOut) return stop(1, 'refused', `The built swap accepts less back than the checked route at ${SLIPPAGE_BPS / 100}% slippage. Not signing that.`)
   say('agent', `Unsigned transaction for your wallet on Base (chain id ${BASE_CHAIN_ID}) to review and sign (first approve USDC to the router):`)
   say('', `to ${tx.routerAddress}, value 0, data ${tx.data.slice(0, 10)}... (${(tx.data.length - 2) / 2} bytes), max 0.5% slippage`)
   const approve = approveUsdc(tx.routerAddress, rs.amountIn)

@@ -1,0 +1,40 @@
+{
+  "_finding": "Self-audit 10.12: the built swap was held to the addresses it names somewhere and to its fee lists, never to what its SwapDescriptionV2 says it spends and accepts back. The example now reads srcToken, dstToken, dstReceiver, amount and minReturnAmount from the calldata and refuses a build that is not USDC into the checked contract, for the wallet bought for, for exactly the dollars asked, with at least the route's amount at SLIPPAGE_BPS back.",
+  "target": "packages/proofofstock-guard/examples/agent-buy.mjs",
+  "runner": [
+    "node",
+    "packages/proofofstock-guard/examples/agent-buy.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the build's minimum is not held",
+      "find": "  if (sw.minReturnAmount < floorOut) return stop(",
+      "replace": "  if (false) return stop(",
+      "expect": "FAIL a built swap with a minimum of 1 (any price) is refused"
+    },
+    {
+      "name": "the floor ignores the slippage asked (any minimum above zero)",
+      "find": "  const floorOut = BigInt(rs.amountOut) * BigInt(10000 - SLIPPAGE_BPS) / 10000n",
+      "replace": "  const floorOut = 1n",
+      "expect": "FAIL a built swap with a minimum under the route at 0.5% is refused"
+    },
+    {
+      "name": "the amount spent is not held",
+      "find": " || sw.amount !== BigInt(amountIn)) return stop(",
+      "replace": ") return stop(",
+      "expect": "FAIL a built swap with more USDC than asked is refused"
+    },
+    {
+      "name": "the receiver in the description is not held",
+      "find": " || sw.dstReceiver !== String(onBehalfOf || from).toLowerCase()",
+      "replace": "",
+      "expect": "FAIL a built swap with the token sent to the router, the wallet only in the executor is refused"
+    },
+    {
+      "name": "the direction of the swap is not held",
+      "find": "sw.srcToken !== USDC_BASE || sw.dstToken !== address || ",
+      "replace": "",
+      "expect": "FAIL a built swap with the token and USDC the wrong way round is refused"
+    }
+  ]
+}
