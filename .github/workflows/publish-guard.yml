@@ -42,6 +42,11 @@ jobs:
         run: |
           npm --version
           test -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" || { echo "no OIDC in this run: id-token permission missing" >&2; exit 1; }
+      # The tests compare the package with the server's own readers (evm/core/stocks), which import runtime
+      # dependencies. Runtime ones only, from the lock, no install scripts; the tarball is still only the files
+      # package.json lists, so nothing installed here is published.
+      - name: Install the repository's runtime dependencies for the tests
+        run: npm ci --ignore-scripts --omit=dev --no-audit --no-fund
       - name: The package's own tests must pass
         run: node packages/proofofstock-guard/index.test.mjs
       - name: The version must not be published already
