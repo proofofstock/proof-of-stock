@@ -86,13 +86,21 @@ contract MockPausableToken {
 /// The B20 factory precompile: addresses derived from (variant, sender, salt); isB20 true for what was "created".
 contract MockB20Factory {
     mapping(address => bool) public created;
+    /// Nonzero: getB20Address answers another derivation than the one the tokens were created at.
+    uint256 public deriveBump;
+    bool public deriveBroken;
 
     function derive(uint8 variant, address sender, bytes32 salt) public pure returns (address) {
         return address(uint160(uint256(keccak256(abi.encode(variant, sender, salt)))));
     }
 
-    function getB20Address(uint8 variant, address sender, bytes32 salt) external pure returns (address) {
-        return derive(variant, sender, salt);
+    function getB20Address(uint8 variant, address sender, bytes32 salt) external view returns (address) {
+        require(!deriveBroken, "broken");
+        return address(uint160(derive(variant, sender, salt)) + uint160(deriveBump));
+    }
+
+    function setDerive(uint256 bump, bool broken) external {
+        (deriveBump, deriveBroken) = (bump, broken);
     }
 
     function isB20(address t) external view returns (bool) {
@@ -161,12 +169,18 @@ contract MockPolicyRegistry {
 
 contract MockDShareFactory {
     mapping(address => bool) public dshare;
+    bool public broken;
+
+    function setBroken(bool b) external {
+        broken = b;
+    }
 
     function set(address t, bool b) external {
         dshare[t] = b;
     }
 
     function isTokenDShare(address t) external view returns (bool) {
+        require(!broken, "broken");
         return dshare[t];
     }
 }
@@ -205,5 +219,112 @@ contract MockERC20 {
         balanceOf[f] -= v;
         balanceOf[to] += v;
         return true;
+    }
+}
+
+/// An issuer read that burns every unit of gas it is given.
+contract GasBurner {
+    fallback() external {
+        while (true) {}
+    }
+}
+
+/// An issuer read that answers with a huge returndata (1 MiB of zeros): the caller pays to copy it.
+contract ReturnBomb {
+    fallback() external {
+        assembly {
+            return(0, 0x100000)
+        }
+    }
+}
+
+/// An ERC-20 that answers paused() and credits less than it is asked to move (a fee on transfer).
+contract MockShortToken {
+    mapping(address => uint256) public balanceOf;
+    mapping(address => mapping(address => uint256)) public allowance;
+
+    function mint(address to, uint256 v) external {
+        balanceOf[to] += v;
+    }
+
+    function paused() external pure returns (bool) {
+        return false;
+    }
+
+    function approve(address s, uint256 v) external returns (bool) {
+        allowance[msg.sender][s] = v;
+        return true;
+    }
+
+    function transfer(address to, uint256 v) external returns (bool) {
+        balanceOf[msg.sender] -= v;
+        balanceOf[to] += v;
+        return true;
+    }
+
+    function transferFrom(address f, address to, uint256 v) external returns (bool) {
+        allowance[f][msg.sender] -= v;
+        balanceOf[f] -= v;
+        balanceOf[to] += v - 1;
+        return true;
+    }
+}
+
+/// An ERC-20 that calls back into `hookTarget` from transferFrom while armed.
+contract MockReentrantToken {
+    mapping(address => uint256) public balanceOf;
+    mapping(address => mapping(address => uint256)) public allowance;
+    address public hookTarget;
+    bytes public hookData;
+
+    function mint(address to, uint256 v) external {
+        balanceOf[to] += v;
+    }
+
+    function arm(address target, bytes calldata data) external {
+        (hookTarget, hookData) = (target, data);
+    }
+
+    function paused() external pure returns (bool) {
+        return false;
+    }
+
+    function approve(address s, uint256 v) external returns (bool) {
+        allowance[msg.sender][s] = v;
+        return true;
+    }
+
+    function transfer(address to, uint256 v) external returns (bool) {
+        balanceOf[msg.sender] -= v;
+        balanceOf[to] += v;
+        return true;
+    }
+
+    function transferFrom(address f, address to, uint256 v) external returns (bool) {
+        if (allowance[f][msg.sender] != type(uint256).max) allowance[f][msg.sender] -= v;
+        balanceOf[f] -= v;
+        balanceOf[to] += v;
+        address t = hookTarget;
+        if (t != address(0)) {
+            hookTarget = address(0);
+            (bool ok, bytes memory ret) = t.call(hookData);
+            if (!ok) {
+                assembly {
+                    revert(add(ret, 32), mload(ret))
+                }
+            }
+        }
+        return true;
+    }
+}
+
+/// An issuer read that answers two words where one is due (a "false" followed by junk).
+contract LongReply {
+    fallback() external {
+        assembly {
+            mstore(0, 0)
+            mstore(32, 1)
+            return(0, 64)
+        }
     }
 }

@@ -29,8 +29,12 @@ struct ModifyLiquidityParams {
 /// @notice A Uniswap v4 hook for pools of one tokenized stock against a quote asset (USDC, WETH). It refuses what
 ///         ACQUIRES the stock when PosGuard says no: a swap that pays the stock out, and adding liquidity. It never
 ///         refuses a sale or removing liquidity, so a stolen key or an outage cannot freeze anyone's money.
-///         GATE_EXITS = true also refuses sales: then LPs carry the price risk of a frozen exit, for up to the guard's
-///         MAX_LEASE on a halt and without limit while the recorder is silent. Off by default.
+///         GATE_EXITS = true also refuses sales: then LPs carry the price risk of a frozen exit, for as long as a
+///         halt is renewed (each lease at most the guard's MAX_LEASE past its last write) and without limit while the
+///         recorder is silent. Off by default.
+///         The hook sees the router, not who finally receives the stock (v4 settles to a recipient the hook never
+///         sees), so it cannot apply the issuer's recipient rule (PosGuard.recipientAllowed); the issuer's own token
+///         transfer still does.
 /// @dev Deploy at an address whose low 14 bits are exactly FLAGS (CREATE2 salt mining), as v4 requires.
 contract PosGuardHook {
     /// BEFORE_INITIALIZE (1 << 13) | BEFORE_ADD_LIQUIDITY (1 << 11) | BEFORE_SWAP (1 << 7). Not BEFORE_REMOVE_LIQUIDITY.
@@ -74,7 +78,9 @@ contract PosGuardHook {
         bool q0 = _isQuote(key.currency0);
         bool q1 = _isQuote(key.currency1);
         if (q0 == q1) revert NoQuoteSide(key.currency0, key.currency1);
-        return q0 ? key.currency1 : key.currency0;
+        address stock = q0 ? key.currency1 : key.currency0;
+        if (stock == address(0)) revert NoQuoteSide(key.currency0, key.currency1); // native currency is never a stock
+        return stock;
     }
 
     function beforeInitialize(address, PoolKey calldata key, uint160) external view onlyPoolManager returns (bytes4) {

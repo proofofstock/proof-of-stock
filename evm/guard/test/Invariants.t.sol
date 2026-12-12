@@ -293,8 +293,11 @@ contract GuardHandler is Base {
 
     function breakIssuer(uint256 which, bool b) external {
         calls++;
-        if (which % 2 == 0) rhF.setBroken(b);
-        else beacon.setBroken(b);
+        uint256 k = which % 4;
+        if (k == 0) rhF.setBroken(b);
+        else if (k == 1) beacon.setBroken(b);
+        else if (k == 2) b20.setDerive(0, b);
+        else ds.setBroken(b);
     }
 
     function passTime(uint32 secs) external {
@@ -371,16 +374,25 @@ contract GuardInvariants is Fixture {
         for (uint256 i; i < tokenSet.length; ++i) {
             address t = tokenSet[i];
             (bool listed, uint8 issuer) = guard.isIssuerToken(t);
+            // The anchored proof holds now, or else Dinari's live answer (an anchor never hides it).
             bool truth;
             uint8 a = guard.anchoredIssuer(t);
             if (a == 1) {
                 truth = !rhFactory.broken() && rhFactory.tokenAddress(guard.anchorKey(t)) == t;
             } else if (a == 2) {
-                truth = b20.isB20(t) && b20.derive(0, cbFactory, guard.anchorKey(t)) == t;
-            } else {
-                truth = dshares.dshare(t);
+                truth = b20.isB20(t) && !b20.deriveBroken() && b20.getB20Address(0, cbFactory, guard.anchorKey(t)) == t;
             }
+            truth = truth || (!dshares.broken() && dshares.dshare(t));
             assertEq(listed ? 1 : 0, truth ? 1 : 0, "identity differs from the issuer's answer");
+            // Not listed: IDENTITY_UNREADABLE exactly when a read that could have proven it failed.
+            if (!listed) {
+                bool failed = dshares.broken();
+                if (a == 1) failed = failed || rhFactory.broken();
+                if (a == 2) failed = failed || (b20.isB20(t) && b20.deriveBroken());
+                (, uint256 flags,,) = guard.check(t, 0);
+                assertEq(flags & guard.IDENTITY_UNREADABLE(), failed ? guard.IDENTITY_UNREADABLE() : 0, "unreadable vs definite no");
+                assertEq(flags & ~(guard.NOT_LISTED() | guard.IDENTITY_UNREADABLE()), 0, "not listed carries no other flag");
+            }
             if (listed) assertTrue(issuer >= 1 && issuer <= 3, "issuer id");
             if (t == address(otherB20) || t == address(0xDEAD)) {
                 assertTrue(!listed || dshares.dshare(t), "a look-alike listed without the issuer");
@@ -406,7 +418,11 @@ contract GuardInvariants is Fixture {
     function invariant_zeroAndUnreadableNeverOk() public view {
         (bool ok,,,) = guard.check(address(0), 0);
         assertFalse(ok, "zero address ok");
-        if (rhFactory.broken() || rhBeacon.broken()) assertFalse(_ok(address(rhToken)), "unreadable rh ok");
+        // Unless Dinari's factory vouches for the same address, which only a test can arrange (the two issuers are on
+        // different chains).
+        if ((rhFactory.broken() || rhBeacon.broken()) && !dshares.dshare(address(rhToken))) {
+            assertFalse(_ok(address(rhToken)), "unreadable rh ok");
+        }
     }
 
     /// 6. No role is usable before its delay; a revoked key is cut off in the same block.

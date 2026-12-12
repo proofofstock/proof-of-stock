@@ -10,11 +10,12 @@ pragma solidity 0.8.30;
 interface IPosGuard {
     // ------------------------------------------------------------------ flags returned by check()
     // NOT_LISTED   the issuer's own contract does not name this token (or it was never anchored)
-    // STALE        no beat within min(maxAge, MAX_STALENESS)
+    // STALE        no beat within min(maxAge, MAX_STALENESS); maxAge 0 means a beat in this very block
     // HALTED       a token, issuer or global halt lease is running
     // PAUSED       the issuer has paused it (or the pause could not be read)
     // CODE_CHANGED Robinhood's beacon points at code not yet accepted (CODE_COOLDOWN after the change)
     // ZERO_ADDRESS check(address(0))
+    // IDENTITY_UNREADABLE with NOT_LISTED: an issuer read that could prove it failed; unknown, not a definite no
 
     event Anchored(uint8 indexed issuer, address indexed token, bytes32 key);
     event TokenHalted(address indexed token, uint16 reason, uint64 until, address indexed by);

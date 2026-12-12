@@ -33,6 +33,9 @@ contract PosGuard is IPosGuard {
     uint256 public constant PAUSED = 8;
     uint256 public constant CODE_CHANGED = 16;
     uint256 public constant ZERO_ADDRESS = 32;
+    /// With NOT_LISTED: an issuer read that could have proven the token failed (reverted, no code, a reply that is not
+    /// one word). Unknown, not a definite "not the issuer's". NOT_LISTED alone means every issuer read answered.
+    uint256 public constant IDENTITY_UNREADABLE = 64;
 
     uint32 public constant MAX_LEASE = 6 hours;
     uint32 public constant MAX_STALENESS = 30 minutes;
@@ -45,6 +48,9 @@ contract PosGuard is IPosGuard {
     /// B20 PausableFeature values read for PAUSED.
     uint8 internal constant B20_TRANSFER = 0;
     uint8 internal constant B20_MINT = 1;
+    /// Gas one issuer read may spend, and its reply must be exactly one word: a read that burns gas or answers a huge
+    /// reply costs the caller this much at most and reads as failed (never ok).
+    uint256 internal constant READ_GAS = 100_000;
     /// keccak256("TRANSFER_RECEIVER_POLICY"), the B20 scope checked against a transfer's `to`.
     bytes32 internal constant B20_RECEIVER_SCOPE = 0x8a4b3fa2d8b921852bc0089c6ef0958aa6961897be36fd731330fe2cd23f8363;
 
@@ -95,8 +101,11 @@ contract PosGuard is IPosGuard {
     address public guardian;
     address public pendingGuardian;
     uint64 public pendingGuardianEta;
+    /// Bumped when a new guardian takes the seat: a role proposal made under an earlier guardian cannot be executed.
+    uint64 public guardianEpoch;
     mapping(bytes32 => mapping(address => bool)) public hasRole;
     mapping(bytes32 => mapping(address => uint64)) public roleEta;
+    mapping(bytes32 => mapping(address => uint64)) public roleEpoch;
 
     // ---------------------------------------------------------------- construction
     constructor(Pins memory pins, address guardian_) {
@@ -140,7 +149,9 @@ contract PosGuard is IPosGuard {
         bool ok;
         (ok, token) = _readAddress(RH_FACTORY, abi.encodeCall(IRHFactory.tokenAddress, (id)));
         if (!ok || token == address(0)) revert UnknownAnchor(id);
-        if (anchoredIssuer[token] == 0) {
+        // A first anchor, or one whose stored proof no longer holds: a valid anchor is never displaced.
+        (bool holds,) = _anchorHolds(token);
+        if (!holds) {
             anchoredIssuer[token] = ISSUER_ROBINHOOD;
             anchorKey[token] = id;
             emit Anchored(ISSUER_ROBINHOOD, token, id);
@@ -150,11 +161,10 @@ contract PosGuard is IPosGuard {
     /// @notice Anchor a Coinbase B20 stock token by its creation salt. Anyone may call; both facts are read on chain.
     function anchorCoinbase(address token, bytes32 salt) external {
         if (CB_FACTORY == address(0)) revert NotOnThisChain();
-        if (!_isB20(token)) revert NotFromIssuerFactory(token);
-        (bool ok, address derived) =
-            _readAddress(B20_FACTORY, abi.encodeCall(IB20Factory.getB20Address, (uint8(0), CB_FACTORY, salt)));
-        if (!ok || derived != token) revert NotFromIssuerFactory(token);
-        if (anchoredIssuer[token] == 0) {
+        (bool proves,) = _coinbaseProves(token, salt);
+        if (!proves) revert NotFromIssuerFactory(token);
+        (bool holds,) = _anchorHolds(token);
+        if (!holds) {
             anchoredIssuer[token] = ISSUER_COINBASE;
             anchorKey[token] = salt;
             emit Anchored(ISSUER_COINBASE, token, salt);
@@ -162,19 +172,46 @@ contract PosGuard is IPosGuard {
     }
 
     function isIssuerToken(address token) public view returns (bool listed, uint8 issuer) {
-        if (token == address(0)) return (false, 0);
+        (listed, issuer,) = _identity(token);
+    }
+
+    /// `unreadable`: not listed, and a read that could have proven it failed (so it is unknown, not a definite no).
+    function _identity(address token) private view returns (bool listed, uint8 issuer, bool unreadable) {
+        if (token == address(0)) return (false, 0, false);
+        uint8 a = anchoredIssuer[token];
+        if (a != 0) {
+            (bool holds, bool failed) = _anchorHolds(token);
+            if (holds) return (true, a, false);
+            unreadable = failed;
+        }
+        // An anchor that no longer proves the token does not hide a live Dinari answer.
+        if (DSHARE_FACTORY != address(0)) {
+            (bool ok, bool yes) = _readBool(DSHARE_FACTORY, abi.encodeCall(IDShareFactory.isTokenDShare, (token)));
+            if (ok && yes) return (true, ISSUER_DINARI, false);
+            if (!ok) unreadable = true;
+        }
+    }
+
+    /// The stored anchor proves the token right now, by the same reads anchoring made. `failed`: a read failed.
+    function _anchorHolds(address token) private view returns (bool holds, bool failed) {
         uint8 a = anchoredIssuer[token];
         if (a == ISSUER_ROBINHOOD) {
             (bool ok, address t) =
                 _readAddress(RH_FACTORY, abi.encodeCall(IRHFactory.tokenAddress, (anchorKey[token])));
-            return (ok && t == token, ISSUER_ROBINHOOD);
+            return (ok && t == token, !ok);
         }
-        if (a == ISSUER_COINBASE) return (_isB20(token), ISSUER_COINBASE);
-        if (DSHARE_FACTORY != address(0)) {
-            (bool ok, bool yes) = _readBool(DSHARE_FACTORY, abi.encodeCall(IDShareFactory.isTokenDShare, (token)));
-            if (ok && yes) return (true, ISSUER_DINARI);
-        }
-        return (false, 0);
+        if (a == ISSUER_COINBASE) return _coinbaseProves(token, anchorKey[token]);
+    }
+
+    /// A B20 now, at the address Coinbase's factory derives for this salt. `failed`: a read failed.
+    function _coinbaseProves(address token, bytes32 salt) private view returns (bool proves, bool failed) {
+        if (B20_FACTORY == address(0)) return (false, false);
+        (bool ok1, bool isB20) = _readBool(B20_FACTORY, abi.encodeCall(IB20Factory.isB20, (token)));
+        if (!ok1) return (false, true);
+        if (!isB20) return (false, false);
+        (bool ok2, address derived) =
+            _readAddress(B20_FACTORY, abi.encodeCall(IB20Factory.getB20Address, (uint8(0), CB_FACTORY, salt)));
+        return (ok2 && derived == token, !ok2);
     }
 
     // ================================================================ the read
@@ -184,15 +221,15 @@ contract PosGuard is IPosGuard {
         returns (bool ok, uint256 flags, uint16 haltReason, uint64 haltedUntil)
     {
         if (token == address(0)) return (false, ZERO_ADDRESS | NOT_LISTED, 0, 0);
-        (bool listed, uint8 issuer) = isIssuerToken(token);
-        if (!listed) return (false, NOT_LISTED, 0, 0);
+        (bool listed, uint8 issuer, bool unreadable) = _identity(token);
+        if (!listed) return (false, NOT_LISTED | (unreadable ? IDENTITY_UNREADABLE : 0), 0, 0);
 
         if (_paused(token, issuer)) flags |= PAUSED;
         if (issuer == ISSUER_ROBINHOOD && _codeChanged()) flags |= CODE_CHANGED;
 
         Global memory g = global;
-        uint256 limit = (maxAge == 0 || maxAge > MAX_STALENESS) ? MAX_STALENESS : maxAge;
-        if (g.lastBeat == 0 || block.timestamp - g.lastBeat > limit) flags |= STALE;
+        uint256 limit = maxAge > MAX_STALENESS ? MAX_STALENESS : maxAge;
+        if (g.lastBeat == 0 || block.timestamp > uint256(g.lastBeat) + limit) flags |= STALE;
 
         Lease memory t = tokenLease[token];
         Lease memory i = issuerLease[issuer];
@@ -243,16 +280,18 @@ contract PosGuard is IPosGuard {
     function halt(address[] calldata tokens, uint16 reason, uint32 duration) external {
         _onlyRole(HALTER);
         for (uint256 k; k < tokens.length; ++k) {
-            uint64 until = _extend(tokenLease[tokens[k]], reason, duration);
-            emit TokenHalted(tokens[k], reason, until, msg.sender);
+            Lease storage l = tokenLease[tokens[k]];
+            _extend(l, reason, duration);
+            emit TokenHalted(tokens[k], l.reason, l.until, msg.sender);
         }
     }
 
     function haltIssuer(uint8 issuer, uint16 reason, uint32 duration) external {
         _onlyRole(HALTER);
         if (issuer < ISSUER_ROBINHOOD || issuer > ISSUER_DINARI) revert BadIssuer(issuer);
-        uint64 until = _extend(issuerLease[issuer], reason, duration);
-        emit IssuerHalted(issuer, reason, until, msg.sender);
+        Lease storage l = issuerLease[issuer];
+        _extend(l, reason, duration);
+        emit IssuerHalted(issuer, l.reason, l.until, msg.sender);
     }
 
     function haltAll(uint16 reason, uint32 duration) external {
@@ -260,7 +299,7 @@ contract PosGuard is IPosGuard {
         uint64 u = _leaseEnd(reason, duration);
         Global storage g = global;
         if (u > g.allUntil) (g.allUntil, g.allReason) = (u, reason);
-        emit AllHalted(reason, g.allUntil, msg.sender);
+        emit AllHalted(g.allReason, g.allUntil, msg.sender);
     }
 
     function beat() external {
@@ -276,11 +315,10 @@ contract PosGuard is IPosGuard {
         return uint64(block.timestamp) + duration;
     }
 
-    /// Extends, never shortens; the reason follows the later end.
-    function _extend(Lease storage l, uint16 reason, uint32 duration) private returns (uint64) {
+    /// Extends, never shortens; the reason follows the later end. Events name the lease in force afterwards.
+    function _extend(Lease storage l, uint16 reason, uint32 duration) private {
         uint64 u = _leaseEnd(reason, duration);
         if (u > l.until) (l.until, l.reason) = (u, reason);
-        return l.until;
     }
 
     // ================================================================ Robinhood code watch
@@ -317,7 +355,9 @@ contract PosGuard is IPosGuard {
 
     function _checkGrantable(bytes32 role, address account) private view {
         if (role != HALTER && role != BEATER) revert BadRole(role);
-        if (account == address(0) || account == guardian || account == address(this)) revert BadAccount(account);
+        if (account == address(0) || account == guardian || account == pendingGuardian || account == address(this)) {
+            revert BadAccount(account);
+        }
         // No hot key holds both roles.
         bytes32 other = role == HALTER ? BEATER : HALTER;
         if (hasRole[other][account] || roleEta[other][account] != 0) revert RoleConflict(account);
@@ -327,13 +367,14 @@ contract PosGuard is IPosGuard {
         _checkGrantable(role, account);
         uint64 eta = uint64(block.timestamp) + GRANT_DELAY;
         roleEta[role][account] = eta;
+        roleEpoch[role][account] = guardianEpoch;
         emit RoleProposed(role, account, eta);
     }
 
     /// Anyone may execute a proposal once its delay has passed: the guardian already decided, in public.
     function executeRole(bytes32 role, address account) external {
         uint64 eta = roleEta[role][account];
-        if (eta == 0) revert NoProposal();
+        if (eta == 0 || roleEpoch[role][account] != guardianEpoch) revert NoProposal();
         if (block.timestamp < eta) revert NotYet(eta);
         delete roleEta[role][account];
         _checkGrantable(role, account);
@@ -364,9 +405,10 @@ contract PosGuard is IPosGuard {
     }
 
     function proposeGuardian(address next) external onlyGuardian {
-        if (next == address(0) || next == address(this) || hasRole[HALTER][next] || hasRole[BEATER][next]) {
-            revert BadAccount(next);
-        }
+        if (
+            next == address(0) || next == address(this) || hasRole[HALTER][next] || hasRole[BEATER][next]
+                || roleEta[HALTER][next] != 0 || roleEta[BEATER][next] != 0
+        ) revert BadAccount(next);
         pendingGuardian = next;
         pendingGuardianEta = uint64(block.timestamp) + GRANT_DELAY;
         emit GuardianProposed(next, pendingGuardianEta);
@@ -384,15 +426,10 @@ contract PosGuard is IPosGuard {
         if (hasRole[HALTER][msg.sender] || hasRole[BEATER][msg.sender]) revert BadAccount(msg.sender);
         emit GuardianChanged(guardian, msg.sender);
         (guardian, pendingGuardian, pendingGuardianEta) = (msg.sender, address(0), 0);
+        ++guardianEpoch; // proposals of the previous guardian die here
     }
 
     // ================================================================ issuer reads
-    function _isB20(address token) private view returns (bool) {
-        if (B20_FACTORY == address(0) || token == address(0)) return false;
-        (bool ok, bool yes) = _readBool(B20_FACTORY, abi.encodeCall(IB20Factory.isB20, (token)));
-        return ok && yes;
-    }
-
     /// True when the issuer reports a pause, or when the pause cannot be read: unreadable is never ok.
     function _paused(address token, uint8 issuer) private view returns (bool) {
         if (issuer == ISSUER_ROBINHOOD) {
@@ -418,11 +455,16 @@ contract PosGuard is IPosGuard {
     }
 
     // ================================================================ low-level reads that never revert
+    /// At most READ_GAS, and only a reply of exactly one word is read; nothing more is copied.
     function _readWord(address target, bytes memory data) private view returns (bool ok, uint256 word) {
-        bytes memory ret;
-        (ok, ret) = target.staticcall(data);
-        if (!ok || ret.length < 32) return (false, 0);
-        word = abi.decode(ret, (uint256));
+        assembly ("memory-safe") {
+            ok := staticcall(READ_GAS, target, add(data, 32), mload(data), 0, 0)
+            if iszero(eq(returndatasize(), 32)) { ok := 0 }
+            if ok {
+                returndatacopy(0, 0, 32)
+                word := mload(0)
+            }
+        }
     }
 
     function _readAddress(address target, bytes memory data) private view returns (bool ok, address a) {

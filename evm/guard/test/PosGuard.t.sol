@@ -73,7 +73,7 @@ contract PosGuardIdentityTest is Fixture {
         rhFactory.set(RH_ID, address(rhToken));
         assertTrue(_ok(address(rhToken)), "restored");
         rhFactory.setBroken(true);
-        assertEq(_flags(address(rhToken)), guard.NOT_LISTED(), "unreadable factory");
+        assertEq(_flags(address(rhToken)), guard.NOT_LISTED() | guard.IDENTITY_UNREADABLE(), "unreadable factory");
     }
 
     function test_anchorCoinbase_wrongSaltOrSenderOrNotB20Reverts() public {

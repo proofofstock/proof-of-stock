@@ -172,10 +172,8 @@ contract VaultDirectionTest is BadStates {
             assertFalse(_ok(address(stock)), "not ok");
             assertEq(vault.maxDeposit(ALICE), 0, "maxDeposit 0");
             assertEq(vault.maxMint(ALICE), 0, "maxMint 0");
-            vm.expectPartialRevert(IPosGuard.NotAcquirable.selector);
-            vault.previewDeposit(1e18);
-            vm.expectPartialRevert(IPosGuard.NotAcquirable.selector);
-            vault.previewMint(1e18);
+            assertTrue(vault.previewDeposit(1e18) > 0, "previews still quote");
+            assertTrue(vault.previewMint(1e18) > 0, "previews still quote");
             vm.prank(ALICE);
             vm.expectPartialRevert(IPosGuard.NotAcquirable.selector);
             vault.deposit(1e18, ALICE);

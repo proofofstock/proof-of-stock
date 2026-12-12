@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.30;
 
+struct VmLog {
+    bytes32[] topics;
+    bytes data;
+    address emitter;
+}
+
 /// The cheatcodes these suites use (Foundry's Vm at its fixed address), with no library dependency.
 interface Vm {
     function warp(uint256) external;
@@ -23,6 +29,8 @@ interface Vm {
     function skip(bool) external;
     function cool(address) external;
     function load(address, bytes32) external view returns (bytes32);
+    function recordLogs() external;
+    function getRecordedLogs() external returns (VmLog[] memory);
 }
 
 /// Assertions that revert with a message, and the log events forge prints with -vv.
