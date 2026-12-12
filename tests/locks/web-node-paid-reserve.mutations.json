@@ -20,7 +20,7 @@
     },
     {
       "name": "no pass link given to the simulator",
-      "find": "    paidPass: x402.enabled ? { link: `${publicOrigin + publicPath}/api/pass`, priceUsd: x402.priceUsd ?? null } : null,\n",
+      "find": "    paidPass: sitePass,\n",
       "replace": "",
       "expect": "FAIL ...the busy answer says in one line that paying skips the queue"
     },

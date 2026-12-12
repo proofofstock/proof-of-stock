@@ -1,0 +1,22 @@
+{
+  "_finding": "Outside review of #511, 12.12: the list of error sentences an MCP tool may pass on is kept by hand, so apps/mcp-errors.test.mjs reads every error sentence the services write and requires each to be on it or named HTTP-only. A word changed on either side fails, never silently turns a reason into \"unavailable\".",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/mcp-errors.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a service changes one word of an error sentence",
+      "find": "error: 'the issuer list was read again while answering; ask again'",
+      "replace": "error: 'the issuer list was read again while answering; ask once more'",
+      "expect": "FAIL apps/stocks-web.mjs: \"the issuer list was read again while answering; ask once more\" passes ownError"
+    },
+    {
+      "name": "a new public error that is on no list",
+      "find": "throw unavailable('no issuer registry is loaded yet; try again in a minute')",
+      "replace": "throw unavailable('no issuer registry is ready yet')",
+      "expect": "FAIL apps/stocks-web.mjs: \"no issuer registry is ready yet\" passes ownError"
+    }
+  ]
+}

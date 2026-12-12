@@ -1,0 +1,22 @@
+{
+  "_finding": "Outside review of #511, 12.12: no verdict is a field coverage.mjs sets, so a reader never decides it from the note's words.",
+  "target": "evm/core/stocks/coverage.mjs",
+  "runner": [
+    "node",
+    "apps/mcp-injection.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "an unread co-issuer list is a definite answer",
+      "find": "    out.coverage_verdict = !issuers.length || unread.length > 0 || stale === true || listed == null ? 'none' : 'definite'",
+      "replace": "    out.coverage_verdict = !issuers.length || stale === true || listed == null ? 'none' : 'definite'",
+      "expect": "FAIL coverage.mjs: another issuer's list unread is no verdict as a field"
+    },
+    {
+      "name": "a stale list is not said",
+      "find": "  if (stale === true) out.list_stale = true",
+      "replace": "",
+      "expect": "FAIL coverage.mjs: a listed answer from a last good copy carries list_stale"
+    }
+  ]
+}

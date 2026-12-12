@@ -112,7 +112,7 @@ console.log('B: the latest read of the list failed (its last good copy still ans
   const m = await mcp('stock_passport', { chain: 'base', address: OUT })
   check('stock_passport leads CANNOT TELL, never "NOT an issuer token"', /^CANNOT TELL/.test(m.content[0].text) && !/NOT an issuer token/.test(m.content[0].text), m.content[0].text)
   const mv = await mcp('verify_stock_tokens', { chain: 'base', addresses: [OUT] })
-  check('verify_stock_tokens says without a verdict, not "not listed"', /without a verdict/.test(mv.content[0].text) && !/not listed/.test(mv.content[0].text), mv.content[0].text)
+  check('verify_stock_tokens says CANNOT TELL, not "not listed"', /^CANNOT TELL for 1 of 1/.test(mv.content[0].text) && !/not listed/.test(mv.content[0].text), mv.content[0].text)
   down = false
 }
 await app.stop()

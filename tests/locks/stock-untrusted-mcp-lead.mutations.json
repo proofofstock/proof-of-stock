@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "the impostor's own name is back in the lead",
-      "find": "const shown = r.items.slice(0, 5).map((i) => `${i.address} (",
-      "replace": "const shown = r.items.slice(0, 5).map((i) => `${i.name} ${i.address} (",
+      "find": "const shown = r.items.slice(0, 5).map((i) => `${addr(i.address)} (",
+      "replace": "const shown = r.items.slice(0, 5).map((i) => `${i.name} ${addr(i.address)} (",
       "expect": "FAIL MCP list_recent_impostors: the lead names the address and the issuer's symbol only"
     }
   ]

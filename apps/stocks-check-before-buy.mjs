@@ -13,6 +13,7 @@
 // ⚠ BUSY IS NOT UNKNOWN. A quote source over its share answers 503 with Retry-After, as simulate_buy does: the caller
 //   asks again in seconds, rather than reading "unknown" as a property of the token.
 
+import { ownError, busyTailOf } from './mcp-errors.mjs'
 import {
   parseInput, policyFromQuery, simulateArgsOf, assemble, assembleNoVerdict, unitsOf, DEFAULT_POLICY, POLICY_FIELDS, FIXED_RULES,
   DEFAULT_MAX_PRICE_IMPACT, MAX_PRICE_IMPACT_MAX, REFERENCE_AGE_MIN_S, REFERENCE_AGE_MAX_S, LIQUIDITY_MAX_USD, WALLET_IN_URL, KEY_WARNING,
@@ -136,11 +137,13 @@ export { KEY_WARNING }
  * The MCP call: { content, structuredContent } or an error result, through the server's own `text` and `fail`.
  * @param {function|undefined} check  (args, ctx) → { status, body } (the site's checker.run)
  */
-export async function checkToolCall (check, args, ctx, { text, fail }) {
+export async function checkToolCall (check, args, ctx, { text, fail, passOffer = null }) {
+  const busyTail = busyTailOf(passOffer)
   const r = check ? await check(args, ctx) : { status: 503, body: { error: 'check_before_buy is not available on this server' } }
   if (r.status !== 200) {
     const b = r.body || {}
-    return fail(String(b.error || 'unavailable') + (b.retry_after_s ? ` (retry after ${b.retry_after_s} s)` : '') + (typeof b.skip_queue === 'string' ? ' ' + b.skip_queue : ''))
+    // A service's text is said only when it is one of our own sentences (apps/mcp-errors.mjs), with no default to the raw text.
+    return fail(ownError(b.error, r.status) + busyTail(b))
   }
   return text(r.body, r.body.summary)
 }

@@ -1,0 +1,100 @@
+{
+  "_finding": "Adversarial pass, 12.12: a token creator's text (symbol, name, notes, errors) must never reach an agent as the server's own words. The lead is built from validated identifiers and codes, the server summary is set after the provider body, every string of the body is bounded to one visible line, errors are bounded, an unknown verify status is no verdict, and protocol errors repeat only name-shaped caller strings. An error answer is passed on only when it is one of our own error sentences (ownError), else a fixed sentence for its status; the busy tail is typed (outside review of #511).",
+  "target": "apps/stocks-mcp-http.mjs",
+  "runner": [
+    "node",
+    "apps/mcp-injection.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a provider summary stands in for ours",
+      "find": "    if (lead) delete body.summary\n",
+      "replace": "",
+      "expect": "FAIL a provider's own summary never stands in for ours"
+    },
+    {
+      "name": "the body goes out unbounded",
+      "find": "    const body = boundedTree(o) || {}\n",
+      "replace": "    const body = { ...o }\n",
+      "expect": "FAIL list_stock_tokens: the hostile string never appears raw"
+    },
+    {
+      "name": "a stranger symbol enters the lead",
+      "find": "const sym = (x) => sentenceSymbol(x) || SYM_WITHHELD\n",
+      "replace": "const sym = (x) => x || SYM_WITHHELD\n",
+      "expect": "FAIL get_stock_passport: the lead holds none of the stranger's words"
+    },
+    {
+      "name": "a stranger code enters the lead",
+      "find": "const code = sentenceCode\n",
+      "replace": "const code = (x) => x\n",
+      "expect": "FAIL ...and a held record names no stranger's reason or address"
+    },
+    {
+      "name": "a stranger address enters the lead",
+      "find": "const addr = (x) => (typeof x === 'string' && /^0x[0-9a-fA-F]{40}$/.test(x) ? x : '(address in the JSON)')\n",
+      "replace": "const addr = (x) => x\n",
+      "expect": "FAIL list_recent_impostors: the lead holds none of the stranger's words"
+    },
+    {
+      "name": "an unknown verify status is a verdict",
+      "find": "          if (!r || r.status !== 'ok') return fail(",
+      "replace": "          if (r.status === 'unavailable') return fail(",
+      "expect": "FAIL verify_stock_tokens: a status other than ok is no verdict"
+    },
+    {
+      "name": "an unknown tool name is echoed",
+      "find": "/^[A-Za-z0-9_.-]{1,60}$/.test(p.name) ? `unknown tool: ${p.name}` : 'unknown tool'",
+      "replace": "`unknown tool: ${String(p.name).slice(0, 60)}`",
+      "expect": "FAIL no caller string with a break or an override comes back"
+    },
+    {
+      "name": "an unknown method is echoed",
+      "find": "/^[A-Za-z0-9_./-]{1,40}$/.test(msg.method) ? `method not found: ${msg.method}` : 'method not found'",
+      "replace": "`method not found: ${String(msg.method).slice(0, 40)}`",
+      "expect": "FAIL no caller string with a break or an override comes back"
+    },
+    {
+      "name": "the pass offer is never configured",
+      "find": "  const busyTail = busyTailOf(data.passOffer)\n",
+      "replace": "  const busyTail = busyTailOf(null)\n",
+      "expect": "FAIL simulate_buy: our busy sentence, a bounded retry time and OUR pass offer go through"
+    },
+    {
+      "name": "any coverage note enters the lead",
+      "find": "export const coverOf = (n) => (typeof n === 'string' && n.length <= 400 && COVERAGE_NOTES.some((re) => re.test(n)) ? n : null)",
+      "replace": "export const coverOf = (n) => n",
+      "expect": "FAIL a stranger's passport with a hostile definite note is NOT an issuer token"
+    },
+    {
+      "name": "no verdict decided by the note's words, not the field",
+      "find": "x.coverage_verdict === 'none' || ",
+      "replace": "",
+      "expect": "FAIL get_stock_passport: a reworded note with coverage_verdict none still leads CANNOT TELL"
+    },
+    {
+      "name": "the passport lead ignores no verdict",
+      "find": "    if (noVerdictOf(p)) return `CANNOT TELL:",
+      "replace": "    if (false) return `CANNOT TELL:",
+      "expect": "FAIL get_stock_passport: another issuer's list unread leads CANNOT TELL"
+    },
+    {
+      "name": "find trails the no-verdict note after \"No issuer-listed token\"",
+      "find": "!n && r.match !== 'exact' && noVerdictOf(r)",
+      "replace": "false",
+      "expect": "FAIL find_stock_token: another issuer's list unread, no match leads CANNOT TELL"
+    },
+    {
+      "name": "verify counts no verdict as not listed",
+      "find": "!unreadOf(r).length && noVerdictOf(r))\n",
+      "replace": "!unreadOf(r).length && false)\n",
+      "expect": "FAIL verify_stock_tokens: the list from a last good copy is CANNOT TELL, never not listed"
+    },
+    {
+      "name": "a listed lead hides the stale list",
+      "find": "const STALE_WORDS = ' (issuer list read failed; from last good copy)'",
+      "replace": "const STALE_WORDS = ''",
+      "expect": "FAIL get_stock_passport: ISSUER-LISTED from a last good copy says so"
+    }
+  ]
+}

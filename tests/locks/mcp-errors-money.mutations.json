@@ -1,0 +1,28 @@
+{
+  "_finding": "Outside review of #511, 12.12: a paid MCP call whose payment outcome is unknown must tell the agent, in our words, not to sign a new payment; a pass out of credits must not read as a busy server. Both are on the MCP list, whole.",
+  "target": "apps/mcp-errors.mjs",
+  "runner": [
+    "node",
+    "apps/mcp-errors.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a payment of unknown outcome reads as unavailable",
+      "find": "  'the payment could not be finished and its outcome is not known: the USDC may have moved\\\\. Do not sign a new payment for this\\\\. Sending the same request again after 30 seconds gives the pass if the payment is found; if it is refused as already used, write to hello@proofofstock\\\\.com with the transaction or the authorization nonce, and it is reconciled by hand\\\\.',\n",
+      "replace": "",
+      "expect": "FAIL simulate_buy: a payment of unknown outcome reaches the agent in our words, never as unavailable"
+    },
+    {
+      "name": "a pass out of credits reads as unavailable",
+      "find": "  'this pass has no series credits left for this request; buy another pass',\n",
+      "replace": "",
+      "expect": "FAIL check_before_buy: a pass out of series credits reaches the agent in our words, never as unavailable"
+    },
+    {
+      "name": "the long sentence is cut before it is matched",
+      "find": "m.slice(0, 600) : ''",
+      "replace": "m.slice(0, 300) : ''",
+      "expect": "FAIL simulate_buy: a payment of unknown outcome reaches the agent in our words, never as unavailable"
+    }
+  ]
+}

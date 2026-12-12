@@ -1,0 +1,40 @@
+{
+  "_finding": "Adversarial pass, 12.12: the neutraliser itself. U+0085 and U+2800 separate words, a label loses markup and links, a cut label counts its ellipsis, a creator field is a label wherever it sits in an answer.",
+  "target": "evm/core/stocks/untrusted-text.mjs",
+  "runner": [
+    "node",
+    "apps/mcp-injection.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "U+0085 and U+2800 join words",
+      "find": ".replace(/[\\s\\u0085\\u2800]+/gu, ' ')",
+      "replace": ".replace(/\\s+/gu, ' ')",
+      "expect": "FAIL U+0085 and U+2800 separate words"
+    },
+    {
+      "name": "a label keeps markup",
+      "find": ".replace(LINK, '…').replace(/[[\\]<>`]/g, '')",
+      "replace": "",
+      "expect": "FAIL a label cannot be a link or an image"
+    },
+    {
+      "name": "the ellipsis is past the cap",
+      "find": "cps.slice(0, Math.max(1, max - 1))",
+      "replace": "cps.slice(0, max)",
+      "expect": "FAIL list_stock_tokens: every string is bounded"
+    },
+    {
+      "name": "a creator field is cut as plain text",
+      "find": "  if (Object.hasOwn(LABELLED, key)) return untrustedLabel(s, LABELLED[key]) ?? ''\n",
+      "replace": "",
+      "expect": "FAIL list_stock_tokens: every string is bounded"
+    },
+    {
+      "name": "the quadratic link pattern comes back, on uncut input",
+      "find": "const LINK = /\\b(?:[a-z][a-z0-9+.-]{0,31}:\\/\\/|www\\.)\\S*/gi\nconst LABEL_INPUT_MAX = 1024\nexport function untrustedLabel (value, max) {\n  const s = normalizeUntrusted(typeof value === 'string' ? value.slice(0, LABEL_INPUT_MAX + 4 * max) : value).replace(LINK, '…')",
+      "replace": "export function untrustedLabel (value, max) {\n  const s = normalizeUntrusted(value).replace(/\\b(?:[a-z][a-z0-9+.-]*:\\/\\/|www\\.)\\S*/gi, '…')",
+      "expect": "FAIL \"a.\" ×50000: label, bounded copy and normalising each under 50 ms"
+    }
+  ]
+}

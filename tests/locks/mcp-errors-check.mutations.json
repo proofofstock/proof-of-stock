@@ -1,0 +1,16 @@
+{
+  "_finding": "Outside review of #511, 12.12: check_before_buy's MCP call is safe with no options: a service's error and pass offer are never said raw, there is no default to the raw text.",
+  "target": "apps/stocks-check-before-buy.mjs",
+  "runner": [
+    "node",
+    "apps/mcp-errors.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "check_before_buy's MCP error says the service's text",
+      "find": "    return fail(ownError(b.error, r.status) + busyTail(b))",
+      "replace": "    return fail(String(b.error || 'unavailable') + busyTail(b))",
+      "expect": "FAIL a service's error and pass offer are never said, with no option given"
+    }
+  ]
+}

@@ -61,6 +61,9 @@ export const AGGREGATOR_PER_S_DEFAULT = 12
  * start, so the quarter always holds. */
 export const AGGREGATOR_SHARE = 0.25
 export const MIN_FAIR_CAP = 4
+/** The line that offers a pass to skip a busy node, from the site's own pass link and price. The MCP server says the
+ *  same line from the same configuration (apps/mcp-errors.mjs busyTailOf), never from this service's answer. */
+export const passOfferOf = (paidPass) => `Paying skips the queue: an x402 pass${paidPass.priceUsd != null ? ` (${paidPass.priceUsd} USDC on Base)` : ''} at ${paidPass.link}`
 export const BUSY = 'the quote source is busy; try again in a few seconds'
 export const BUSY_RETRY_S = 2
 /**
@@ -134,7 +137,7 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
   const sold = Boolean(paidPass && typeof paidPass.link === 'string' && paidPass.link)
   const reserve = sold ? Math.floor(perMin * reservePct / 100) : 0
   const anonMin = perMin - reserve
-  const skipQueue = sold ? `Paying skips the queue: an x402 pass${paidPass.priceUsd != null ? ` (${paidPass.priceUsd} USDC on Base)` : ''} at ${paidPass.link}` : null
+  const skipQueue = sold ? passOfferOf(paidPass) : null
   const nodeAnswers = [] // the times of the answers that went on to a node, in the last 60 s, oldest first
   /** One of the server's node answers of this minute, or false when they are spent: anonymous callers stop at cap − reserve. */
   function nodePermit (paid) {

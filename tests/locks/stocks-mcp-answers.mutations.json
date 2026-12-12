@@ -14,8 +14,8 @@
     },
     {
       "name": "the list answer gives no count in words",
-      "find": "        return text(r, `The ${ISSUER_NAME[r.issuer] || r.issuer} registry on",
-      "replace": "        return text(r, null && `The ${ISSUER_NAME[r.issuer] || r.issuer} registry on",
+      "find": "        return text(r, `The ${ISSUER_NAME[r.issuer] || 'issuer'} registry on",
+      "replace": "        return text(r, null && `The ${ISSUER_NAME[r.issuer] || 'issuer'} registry on",
       "expect": "FAIL the registry list states its exact count first"
     },
     {

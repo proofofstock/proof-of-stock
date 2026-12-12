@@ -130,6 +130,8 @@ some minutes after its creation. The reasons: [methodology](../explanation/metho
 |---|---|---|
 | `checked_issuers` | string[] | never null: the issuers whose lists this answer read, from the same lists as `registries_checked` in `/verify` (`["coinbase", "dinari"]` on Base while both are fresh). Present listed or not |
 | `coverage_note` | string | present only when the token is not in the registry: "Not on the issuer lists we check for Base (Coinbase, Dinari). A token from another issuer is not covered; this alone does not mean it is fake." Built from `checked_issuers`, never a fixed text. Only a definite not-listed (every list read fresh, the address absent) says "Not on the issuer lists"; when a co-issuer list is unread, the latest read of the list failed (the answer is its last good copy) or no list was read, it says "No verdict: <why>" and claims no coverage |
+| `coverage_verdict` | string | with `coverage_note`: `none` is no verdict (no list read, another issuer's list not read lately, or the answer from a last good copy), `definite` is not on the lists read. Read this field, not the note's words. |
+| `list_stale` | true | present when the latest read of the issuer list failed and the answer, listed or not, is from its last good copy. |
 
 <a id="field-passport"></a>
 ## Top level

@@ -9,7 +9,9 @@ export const isIsoTime = (s) => typeof s === 'string' && new RegExp(ISO_TIME_PAT
 
 // An unknown argument's name is said back only when it cannot be a secret (outside audit 05.12, O2): a long hex run may
 // be a key put in the wrong place by a caller's template. The same rule as the tools' own parsers.
-const argName = (k) => (/[0-9a-fA-F]{16,}/.test(String(k)) ? '(a name that looks like a key or an address, not repeated)' : String(k).slice(0, 40))
+// Said back only when it has the form of a name: no line break, direction override or sentence of the caller's rides
+// in our error (adversarial pass, 12.12).
+const argName = (k) => (/[0-9a-fA-F]{16,}/.test(String(k)) ? '(a name that looks like a key or an address, not repeated)' : /^[A-Za-z0-9_.-]{1,40}$/.test(String(k)) ? String(k) : '(a name not repeated)')
 
 export function invalid (schema, args) {
   if (!args || typeof args !== 'object' || Array.isArray(args)) return 'arguments must be an object'

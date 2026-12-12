@@ -47,6 +47,14 @@ export function coverageNote ({ chain, issuers, unread = [], stale = false, imit
 export function coverageFields ({ chain, registriesChecked, unread = [], stale = false, listed, imitatesSymbol }) {
   const issuers = issuersOf(registriesChecked)
   const out = { checked_issuers: issuers }
-  if (listed !== true) out.coverage_note = coverageNote({ chain, issuers, unread, stale: stale === true || listed == null, imitates: imitatesSymbol === undefined ? null : { symbol: imitatesSymbol } })
+  if (listed !== true) {
+    out.coverage_note = coverageNote({ chain, issuers, unread, stale: stale === true || listed == null, imitates: imitatesSymbol === undefined ? null : { symbol: imitatesSymbol } })
+    // The same decision as a field, so a reader never has to parse the note (outside review of #511, 12.12): 'none' is
+    // no verdict (no list read, another issuer's list unread, or the answer from a last good copy), 'definite' is not
+    // listed on the lists read.
+    out.coverage_verdict = !issuers.length || unread.length > 0 || stale === true || listed == null ? 'none' : 'definite'
+  }
+  // The list this answer read could not be read again lately: the answer is from its last good copy, listed or not.
+  if (stale === true) out.list_stale = true
   return out
 }

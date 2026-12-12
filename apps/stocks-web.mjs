@@ -120,7 +120,7 @@ import { boardOf, withBoard, BOARD_LIMIT } from './stocks-board.mjs'
 import { rpcCaller, OUR_PAYERS } from './base-rpc.mjs'
 import { passBazaar, seriesBazaar, openApiOf } from './x402-discovery.mjs'
 import { createAgentTest, readJsonBody } from './stocks-agent-test.mjs'
-import { createSimulator } from './stocks-simulate.mjs'
+import { createSimulator, passOfferOf } from './stocks-simulate.mjs'
 import { heartbeatAnswer } from './health-heartbeat.mjs'
 import { createExample, withExample, cardPage, EXAMPLE, EXAMPLE_CLIENT } from './stocks-dry-run.mjs'
 import { priceExampleHtml, withPriceExample, PRICE_EXAMPLE } from './stocks-price-example.mjs'
@@ -1779,6 +1779,8 @@ export function createStocksWeb ({
   // of the site that calls out on a request.
   // The passport comes with the issuer's own record from the same snapshot (`current`): the pause is read from there,
   // since the passport's latest reading may be up to a day old.
+  // The site's pass, the one simulate_buy offers and the MCP error repeats: our own origin and price.
+  const sitePass = x402.enabled ? { link: `${publicOrigin + publicPath}/api/pass`, priceUsd: x402.priceUsd ?? null } : null
   const simData = Object.freeze({ snapshot: (c) => registries.get(c), find: (c, q) => ({ ...findOn(c, q), held: heldForSimulate(c, q) }), verify: verifyOf, listProof: proofOf,
     passport: async (c, a, snap) => {
       const p = await passportOf(c, a, null, snap)
@@ -1799,7 +1801,7 @@ export function createStocksWeb ({
     data: simData,
     fetchImpl: simOpts.fetchImpl || fetchImpl, env: simOpts.env || process.env, now, log, origin: publicOrigin + publicPath, aggregatorPerS: simOpts.aggregatorPerS ?? null,
     // The paid reserve of node answers (owner, 10.12) exists only where a pass is sold; the busy answer links to it.
-    paidPass: x402.enabled ? { link: `${publicOrigin + publicPath}/api/pass`, priceUsd: x402.priceUsd ?? null } : null,
+    paidPass: sitePass,
   })
   // The code each listed token runs, for code_fingerprint: one cycle a refresh per chain, each taking one of simulate_buy's
   // node answers (NODE_ANSWERS_PER_MIN) and asking the host's node simulate_buy asks. A request reads it from memory.
@@ -1897,6 +1899,8 @@ export function createStocksWeb ({
     gaps: gapsOf,
     freshness: () => freshnessOf(statusNumbers(), now()),
     archiveAt: archiveOn,
+    // The pass offer an MCP error may add: ours, from the same pass configuration, never the simulate service's text.
+    passOffer: sitePass ? passOfferOf(sitePass) : null,
     simulate: (args, ctx = {}) => simulateOf(args, { ip: ctx.ip || null, charge: ctx.charge || null, startedAt: ctx.startedAt ?? null, partner: ctx.partner === true }),
     signals: (args) => signals.recent(args),
     check: (args, ctx = {}) => checker.run(args, { ip: ctx.ip || null, charge: ctx.charge || null, startedAt: ctx.startedAt ?? null, partner: ctx.partner === true }),

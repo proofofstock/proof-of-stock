@@ -14,15 +14,15 @@
     },
     {
       "name": "white space is not collapsed (line breaks survive)",
-      "find": ".replace(/\\s+/gu, ' ')",
+      "find": ".replace(/[\\s\\u0085\\u2800]+/gu, ' ')",
       "replace": "",
       "expect": "FAIL line breaks, tabs and the line separator become one space"
     },
     {
       "name": "the label is not cut",
-      "find": "  return cps.length <= max ? s : cps.slice(0, max).join('').trimEnd() + '…'",
+      "find": "  return cps.length <= max ? s : cps.slice(0, Math.max(1, max - 1)).join('').trimEnd() + '…'",
       "replace": "  return s",
-      "expect": "FAIL cut to the cap in code points, with an ellipsis"
+      "expect": "FAIL cut to the cap in code points, the ellipsis counted in it"
     },
     {
       "name": "no compatibility folding",

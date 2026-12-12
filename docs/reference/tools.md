@@ -75,7 +75,7 @@ Every successful `tools/call` returns:
 |---|---|
 | `result.content[0]` | `{ "type": "text", "text": "<lead sentence>" }`: one plain sentence with the counts and the verdict. Quote it |
 | `result.content[1]` | `{ "type": "text", "text": "<JSON>" }`: the JSON alone, the same object as `structuredContent` |
-| `result.structuredContent` | the answer object, with the lead sentence copied into `summary` |
+| `result.structuredContent` | the answer object, with the lead sentence copied into `summary` (always the server's sentence, set after the rest). Every string in it is one visible line: line breaks, direction controls and invisible characters are removed, a token creator's `symbol`, `name`, `label` and `ticker` (and a search's `query`) are cut to 32 or 64 code points with the … counted and lose markup, and a link becomes …, and any other string is cut at 2000. Hex (addresses, hashes, calldata) is whole |
 
 A tool error has one text block and `isError: true`:
 
@@ -95,8 +95,8 @@ tool arguments, then the tool itself.
 | HTTP | Body | When |
 |---|---|---|
 | 200 | `result.isError: true` | The tool ran and could not answer: a registry or the impostor list is not loaded, the registry is too old to verify against, a whitespace-only query. Per tool below. Any other failure answers the fixed text `internal error` (the cause is logged, never returned) |
-| 200 | `error.code: -32602` | `params` is not an object with a string `name`; the tool name is unknown (`unknown tool: …`); the arguments break the tool's input schema (`invalid arguments for <tool>: <what>`) |
-| 200 | `error.code: -32601` | unknown JSON-RPC method (`method not found: …`) |
+| 200 | `error.code: -32602` | `params` is not an object with a string `name`; the tool name is unknown (`unknown tool: …`, the name repeated only when it is letters, digits, `_`, `.` and `-`); the arguments break the tool's input schema (`invalid arguments for <tool>: <what>`) |
+| 200 | `error.code: -32601` | unknown JSON-RPC method (`method not found: …`, the method repeated only when it has the form of one) |
 | 202 | empty | a notification or a client response |
 | 400 | `error.code: -32700` | the body is not JSON |
 | 400 | `error.code: -32600` | a batch (JSON array); `jsonrpc` is not `"2.0"`; `id` is null, a float or an object; `method` is not a string; an `id` with no `method`, `result` or `error`; an unsupported `MCP-Protocol-Version` header |
@@ -457,6 +457,8 @@ Each result:
 | `registries_checked` | string[] | never null. Every list the answer was decided against: `["coinbase:base", "dinari:base"]` on Base, or `["coinbase:base"]` alone while Dinari's list is not fresh; on Robinhood Chain `["robinhood:robinhood", "ondo:robinhood"]`, or `["robinhood:robinhood"]` alone while Ondo's list is not fresh |
 | `checked_issuers` | string[] | never null. The issuers of `registries_checked`, in order: `["coinbase", "dinari"]`. A token from an issuer not named here is not covered |
 | `coverage_note` | string | present only when `listed` is false. Names the lists read and says that not listed does not mean fake ("Not on the issuer lists we check for Base (Coinbase, Dinari). A token from another issuer is not covered; this alone does not mean it is fake."); an address that copies a listed token says "It looks like X, not X" instead; with a co-issuer list unread, a failed latest read of the list (the answer is its last good copy) or no list read, it says "No verdict: <why>" and claims no coverage. The `get_stock_passport`, `simulate_buy`, `check_before_buy` and `find_stock_token` answers carry the same sentence |
+| `coverage_verdict` | string | with `coverage_note`: `none` is no verdict (no list read, another issuer's list not read lately, or the answer from a last good copy), `definite` is not on the lists read. Read this field, not the note's words. |
+| `list_stale` | true | present when the latest read of the issuer list failed and the answer, listed or not, is from its last good copy. |
 | `co_registries_unavailable` | string[] | The other issuers' lists on this chain that could not decide this answer because they were not read lately (Ondo's: in the last hour; Dinari's: not read in full in the last 24 hours, not checked for changes in the last hour, or changed since), e.g. `["ondo:robinhood"]` or `["dinari:base"]`: a `listed: false` says nothing about those issuers' tokens |
 | `chain`, `address`, `checked_at` | string | never null |
 | `issuer`, `symbol`, `name`, `isin` | string or null | not listed. `issuer` is `coinbase`, `robinhood`, `ondo` (an address on Ondo's own list on Robinhood Chain) or `dinari` (an address in Dinari's DShareFactory on Base) |

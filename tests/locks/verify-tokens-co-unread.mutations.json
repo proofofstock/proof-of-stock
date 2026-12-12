@@ -14,8 +14,8 @@
     },
     {
       "name": "it is also counted as not in the registry",
-      "find": "        const rest = results.length - listed.length - imp.length - untold.length\n",
-      "replace": "        const rest = results.length - listed.length - imp.length\n",
+      "find": "        const rest = results.length - listed.length - imp.length - untold.length - noVerd.length\n",
+      "replace": "        const rest = results.length - listed.length - imp.length - noVerd.length\n",
       "expect": "FAIL ...MCP verify_stock_tokens leads \"CANNOT TELL\" for it"
     }
   ]

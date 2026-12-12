@@ -1,0 +1,16 @@
+{
+  "_finding": "Adversarial pass, 12.12: an unknown argument name is repeated in a protocol error only when it has the form of a name.",
+  "target": "scripts/lib/mcp-args.mjs",
+  "runner": [
+    "node",
+    "apps/mcp-injection.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "any argument name is repeated",
+      "find": ": /^[A-Za-z0-9_.-]{1,40}$/.test(String(k)) ? String(k) : '(a name not repeated)')",
+      "replace": ": String(k).slice(0, 40))",
+      "expect": "FAIL no caller string with a break or an override comes back"
+    }
+  ]
+}
