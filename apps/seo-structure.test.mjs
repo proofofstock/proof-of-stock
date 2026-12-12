@@ -3,7 +3,7 @@
 //   - the sitemap carries no query URL, and the site's sections come first, each with a lastmod;
 //   - every page in it answers 200 with a non-empty title and meta description, unique across the sitemap, the same
 //     words in og:title and og:description, and a canonical link that is its own sitemap URL, without a query;
-//   - each section's title says what the page gives ("What you find · Proof of Stock"), its description is 120–160
+//   - each section's title says what the page gives ("What you find · Proof of Stock"), its description is 120 to 160
 //     characters, it never says "checker", its JSON-LD names the site (WebSite, alternateName proofofstock) and the
 //     organisation with its logo, and its header carries the same tab links as every other section, as plain <a href>.
 //
@@ -83,7 +83,7 @@ try {
   const sections = pages.slice(0, MAIN_SECTIONS.length)
   check('each title says what the page gives, then the site: "What you find · Proof of Stock" (the home: the name first)', sections.every((p) => p.loc === SITE + '/' ? /^Proof of Stock: \S/.test(p.title) : /^[A-Z][^·]{12,} · Proof of Stock$/.test(p.title)), sections.map((p) => p.title).join(' | '))
   check('no section is titled by one bare word (History, Status)', sections.every((p) => !/^\w+ · /.test(p.title)))
-  check('each description is 120–160 characters', sections.every((p) => p.description.length >= 120 && p.description.length <= 160), sections.map((p) => `${p.loc.slice(SITE.length) || '/'}=${p.description.length}`).join(' '))
+  check('each description is 120 to 160 characters', sections.every((p) => p.description.length >= 120 && p.description.length <= 160), sections.map((p) => `${p.loc.slice(SITE.length) || '/'}=${p.description.length}`).join(' '))
   check('none says "checker" (positioning, 09.12)', sections.every((p) => !/checker/i.test(p.title + ' ' + p.description)))
   const graphOf = (h) => [...h.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].flatMap((m) => { const o = JSON.parse(m[1]); return o['@graph'] || [o] })
   check('each names the site in JSON-LD: WebSite "Proof of Stock", also known as proofofstock, at the site\'s root', sections.every((p) => graphOf(p.html).some((n) => n['@type'] === 'WebSite' && n.name === 'Proof of Stock' && n.url === SITE + '/' && [].concat(n.alternateName).includes('proofofstock'))), bad((p) => graphOf(p.html).some((n) => n['@type'] === 'WebSite')))

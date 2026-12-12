@@ -1,5 +1,5 @@
 {
-  "_finding": "SEO structure (12.12): /history was titled \"History · Proof of Stock\" with a 90-character description; a section title says what the page gives and its description is 120–160 characters.",
+  "_finding": "SEO structure (12.12): /history was titled \"History · Proof of Stock\" with a 90-character description; a section title says what the page gives and its description is 120 to 160 characters.",
   "target": "apps/stocks-history.mjs",
   "runner": [
     "node",
@@ -16,7 +16,7 @@
       "name": "the short description",
       "find": "content=\"What each issuer listed on Base and Robinhood Chain, and which contracts imitated their stock tokens: every entry dated, the record append-only.\">",
       "replace": "content=\"What each issuer listed and which contracts imitated their stock tokens, dated, append-only.\">",
-      "expect": "FAIL each description is 120–160 characters"
+      "expect": "FAIL each description is 120 to 160 characters"
     }
   ]
 }

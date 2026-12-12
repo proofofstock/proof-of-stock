@@ -1,0 +1,40 @@
+{
+  "_finding": "Outside review, 12.12: the deploy gate runs npm test in a release built from git archive, with no .git; text-hygiene listed its files with git ls-files, got none and passed over nothing in every deploy. In a checkout it read only tracked files, so a run before git add passed over new files and their en dashes reached main (#509). scripts/lib/repo-files.mjs walks the release with the rules of .gitignore and adds the new files in a checkout.",
+  "target": "scripts/lib/repo-files.mjs",
+  "runner": [
+    "node",
+    "scripts/text-hygiene.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a release lists nothing again",
+      "find": "  const files = walk(root)\n",
+      "replace": "  const files = walk(root).slice(0, 0).concat(['package.json'])\n",
+      "expect": "FAIL ...and a dash planted in a file of the tree fails it there, by name"
+    },
+    {
+      "name": "a checkout reads the tracked files only",
+      "find": "    const fresh = git('--others', '--exclude-standard').filter((f) => !f.endsWith('/'))",
+      "replace": "    const fresh = []",
+      "expect": "FAIL a checkout lists the tracked files and the new ones, never the ignored"
+    },
+    {
+      "name": "the walk reads ignored files",
+      "find": "      } else if (e.isFile() && e.name !== '.git' && !ignoredBy(rules, r)) out.push(r)",
+      "replace": "      } else if (e.isFile() && e.name !== '.git') out.push(r)",
+      "expect": "FAIL it passes there, from another working directory, having walked the tree"
+    },
+    {
+      "name": "the walk enters another checkout",
+      "find": "        if (fs.existsSync(path.join(dir, e.name, '.git'))) continue // another checkout inside this one\n",
+      "replace": "",
+      "expect": "FAIL it passes there, from another working directory, having walked the tree"
+    },
+    {
+      "name": "an empty walk is a pass",
+      "find": "  if (!files.length) throw new Error(`no files found under ${root}: neither a git checkout nor a release tree`)\n",
+      "replace": "",
+      "expect": "FAIL ...and a folder with no files at all is an error, not an empty list"
+    }
+  ]
+}

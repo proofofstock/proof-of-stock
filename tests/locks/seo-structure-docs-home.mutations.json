@@ -16,7 +16,7 @@
       "name": "the cut first line as the description",
       "find": "content=\"${esc(rel === 'README.md' ? DOCS_HOME_HEAD.description :",
       "replace": "content=\"${esc(false ? DOCS_HOME_HEAD.description :",
-      "expect": "FAIL each description is 120–160 characters"
+      "expect": "FAIL each description is 120 to 160 characters"
     }
   ]
 }

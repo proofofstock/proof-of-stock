@@ -2,9 +2,23 @@
 // code, comments, docs, tests and file names. The two internal docs the public export replaces with stubs are left out.
 // To name a look-alike letter in an example, write its code point (U+0410).
 //
+// The files are the repository's (scripts/lib/repo-files.mjs): in a checkout, the tracked ones and the new ones not
+// ignored, so a file is checked before it is committed; in a release built from `git archive`, which has no .git and
+// is where the deploy gate runs `npm test`, the tree walked with the rules of .gitignore. Until 12.12 the release
+// listed nothing and every rule here passed over zero files in every deploy (outside review, 12.12).
+//
 // Run: node scripts/text-hygiene.test.mjs
 import fs from 'node:fs'
-import { execFileSync } from 'node:child_process'
+import os from 'node:os'
+import path from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { repoFiles } from './lib/repo-files.mjs'
+
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+const ROOT = path.join(HERE, '..')
+process.chdir(ROOT) // every path below is relative to the root, whatever directory the run started in
+const INNER = process.argv.includes('--inner') // run by itself from a copy with no .git, at the end
 
 let passed = 0, failed = 0
 const failures = []
@@ -13,10 +27,8 @@ const check = (label, cond, detail) => {
   failed++; const l = '  FAIL ' + label + (detail ? ': ' + detail : ''); failures.push(l); console.log(l)
 }
 
-// Outside a git checkout (the export test runs this tree as a plain folder) there is nothing tracked to read.
-let files = null
-try { files = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' }).split('\0').filter(Boolean) } catch (_) {}
-if (!files) { console.log('  ok   not a git checkout: nothing to check'); console.log('\n1 passed, 0 failed'); process.exit(0) }
+const { files, source } = repoFiles(ROOT)
+check(`the files to read are found (${source}): ${files.length}, among them this test and package.json`, files.length > 100 && files.includes('scripts/text-hygiene.test.mjs') && files.includes('package.json'), files.length)
 
 const STUBBED = new Set(['docs/stocks-truth-layer-tz.md', 'docs/stocks-passport-agent.md'])
 const BINARY = /\.(png|ico|jpg|jpeg|gif|webp|woff2?|gz|zip)$/i
@@ -138,6 +150,60 @@ const RUN_OUTPUT = /(^|\/)(hits|stock-peg|stock-peg-runs)-\d{4}-\d{2}-\d{2}\.jso
 const output = files.filter((f) => RUN_OUTPUT.test(f))
 check('no file a run wrote is tracked', output.length === 0, output.join(', '))
 check('the rule itself catches what it should', BAD.test(String.fromCharCode(0x410)) && BAD.test('a ' + String.fromCharCode(0x2014) + ' b') && BAD.test('1' + String.fromCharCode(0x2013) + '2') && !BAD.test('plain - ascii: text'))
+
+// In a checkout, a new file is read before it is committed (12.12: a run before `git add` passed over the new files),
+// and an ignored one is not: a scratch repository with one of each.
+if (!INNER) {
+  const g = fs.mkdtempSync(path.join(os.tmpdir(), 'text-hygiene-git-'))
+  try {
+    const git = (...a) => spawnSync('git', ['-C', g, ...a], { encoding: 'utf8' })
+    if (git('init', '-q').status === 0) {
+      fs.writeFileSync(path.join(g, '.gitignore'), 'secret.env\n')
+      fs.writeFileSync(path.join(g, 'tracked.md'), 'x\n')
+      git('add', '.gitignore', 'tracked.md')
+      fs.writeFileSync(path.join(g, 'new.md'), 'x\n')
+      fs.writeFileSync(path.join(g, 'secret.env'), 'x\n')
+      const seen = repoFiles(g)
+      check('a checkout lists the tracked files and the new ones, never the ignored', seen.source === 'git' && seen.files.includes('tracked.md') && seen.files.includes('new.md') && !seen.files.includes('secret.env'), JSON.stringify(seen))
+    } else console.log('  skip git is not installed here: the scratch repository is checked where it is')
+  } finally { fs.rmSync(g, { recursive: true, force: true }) }
+}
+
+// The gate's own conditions: the repository copied into a tree with no .git, as `git archive` builds a release, with
+// what the host adds to it (node_modules, the paid-pass module, the archive's hash), must pass, and a dash planted in
+// one of its files must fail it (outside review, 12.12).
+if (!INNER) {
+  console.log('run from a release: a tree with no .git')
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'text-hygiene-'))
+  const put = (rel, text) => { const p = path.join(tmp, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text) }
+  try {
+    for (const f of files) if (fs.existsSync(f)) { fs.mkdirSync(path.dirname(path.join(tmp, f)), { recursive: true }); fs.copyFileSync(f, path.join(tmp, f)) }
+    const dash = String.fromCharCode(0x2013)
+    put('node_modules/some-dep/README.md', `a ${dash} b\n`)
+    put('evm/core/stocks/x402.mjs', `// a host file, ignored ${dash} not ours to check here\n`)
+    put('.release-archive-sha256', '0'.repeat(64) + '\n')
+    put('.work/trees/other/.git', 'gitdir: elsewhere\n')
+    put('.work/trees/other/notes.md', `another checkout ${dash} not this one\n`)
+    const inner = () => spawnSync(process.execPath, [path.join(tmp, 'scripts', 'text-hygiene.test.mjs'), '--inner'], { cwd: os.tmpdir(), encoding: 'utf8' })
+    const tail = (r) => (r.stdout + r.stderr).trim().split('\n').filter((l) => /FAIL|passed/.test(l)).slice(-4).join(' | ')
+    let r = inner()
+    check('it passes there, from another working directory, having walked the tree', !fs.existsSync(path.join(tmp, '.git')) && r.status === 0 && /ok {3}the files to read are found \(walk\)/.test(r.stdout), tail(r))
+    check('...the same files as here: node_modules, an ignored host file and another checkout left out', (r.stdout.match(/found \(walk\): (\d+),/) || [])[1] === String(files.filter((f) => fs.existsSync(f)).length), (r.stdout.match(/found \(walk\): \d+/) || [''])[0] + ' vs ' + files.length)
+    put('docs/planted.md', `a dash ${dash} planted\n`)
+    r = inner()
+    check('...and a dash planted in a file of the tree fails it there, by name', r.status === 1 && /docs\/planted\.md:1/.test(r.stdout), tail(r))
+    fs.rmSync(path.join(tmp, 'docs', 'planted.md'))
+    fs.rmSync(path.join(tmp, 'package.json'))
+    fs.rmSync(path.join(tmp, '.gitignore'))
+    for (const e of fs.readdirSync(tmp)) if (e !== 'scripts') fs.rmSync(path.join(tmp, e), { recursive: true, force: true })
+    r = inner()
+    check('...and a tree with almost nothing in it is a failure, never a pass over nothing', r.status !== 0, tail(r))
+    const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'text-hygiene-empty-'))
+    let threw = false
+    try { repoFiles(empty) } catch (_) { threw = true } finally { fs.rmSync(empty, { recursive: true, force: true }) }
+    check('...and a folder with no files at all is an error, not an empty list', threw)
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }) }
+}
 
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) { for (const x of failures) console.log(x); process.exit(1) }
