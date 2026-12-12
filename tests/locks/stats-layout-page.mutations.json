@@ -3,7 +3,8 @@
   "target": "apps/stocks-stats.mjs",
   "runner": [
     "node",
-    "apps/stats-layout-browser.test.mjs"
+    "apps/stats-layout-browser.test.mjs",
+    "--required"
   ],
   "timeoutMs": 300000,
   "mutations": [

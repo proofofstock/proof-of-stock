@@ -362,13 +362,14 @@ body.dx .ap-sec-lede a, body.dx .ap-params a { text-decoration: underline; text-
    inputs, no script) and the open tab's panel. The page scrolls and every block takes the height its content needs
    (owner, 11.12: blocks could not be seen at 100% zoom when the page was held to one screen and the panel got what
    height was left). Text is 12 px or more and wraps rather than being cut; a wide table scrolls in its own strip, with
-   a shadow at the edge that has more. Dark like the site; light when the system asks for it.
+   a shadow at the edge that has more. Dark like the site; light when the system asks for it, with green, amber and
+   red dark enough for 4.5:1 text on the light page.
    apps/stats-layout-browser.test.mjs holds all of this at 1280, 1440, 1920 and 390 px. */
 body.sx { --sx-gap: 12px; --sx-b0: color-mix(in srgb, var(--accent-hi) 30%, transparent); --sx-b1: var(--accent-hi);
   --sx-m0: color-mix(in srgb, var(--ok) 28%, transparent); --sx-m1: var(--ok); --sx-alt: #b18cff; }
 @media (prefers-color-scheme: light) {
   body.sx { --ink: #f4f6f9; --glass: #ffffff; --glass-2: #eef1f6; --line: #dde2ea; --text: #10131a; --dim: #475066; --faint: #5d6678;
-    --accent-hi: #0052ff; --ok: #138a4e; --bad: #d03131; --warn: #a56800; --sx-alt: #6d3fd6;
+    --accent-hi: #0052ff; --ok: #0e7544; --bad: #b42828; --warn: #8f5a00; --sx-alt: #6d3fd6;
     --panel: #ffffff; --panel-2: #eef1f6; --hair: #dde2ea; --soft: #475066; background: var(--ink); color: var(--text); }
   body.sx .dx-bar { background: color-mix(in srgb, #ffffff 88%, transparent); }
 }

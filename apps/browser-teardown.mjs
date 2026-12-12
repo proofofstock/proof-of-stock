@@ -11,10 +11,22 @@ import path from 'node:path'
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
+// Chrome puts its singleton socket in TMPDIR, as .org.chromium.Chromium.XXXXXX/SingletonSocket, and a Unix socket
+// path is capped at 108 bytes. Under a lock run the profile already sits two private temp dirs deep, and a TMPDIR
+// inside it made that path too long: Chrome never wrote DevToolsActivePort and every browser suite on the CI host
+// skipped in CI (12.12, the /stats layout locks). Where it would be too long, the scratch goes to a short directory of
+// its own under /tmp instead, removed with the profile by closeBrowser.
+export const SOCKET_PATH_MAX = 107
+const SOCKET_TAIL = '/.org.chromium.Chromium.XXXXXX/SingletonSocket'.length
+const shortScratch = new Map() // profile → the short directory made for it
+
 /** The environment Chrome starts in: its own scratch goes inside the profile, so it is removed with it. */
-export function chromeEnv (profile) {
-  const tmp = path.join(profile, 'tmp')
-  fs.mkdirSync(tmp, { recursive: true })
+export function chromeEnv (profile, { platform = process.platform, shortRoot = '/tmp' } = {}) {
+  let tmp = path.join(profile, 'tmp')
+  if (platform !== 'win32' && tmp.length + SOCKET_TAIL > SOCKET_PATH_MAX) {
+    tmp = fs.mkdtempSync(path.join(shortRoot, 'pc-'))
+    shortScratch.set(profile, tmp)
+  } else fs.mkdirSync(tmp, { recursive: true })
   return { ...process.env, TMPDIR: tmp, TMP: tmp, TEMP: tmp }
 }
 
@@ -27,8 +39,10 @@ export async function closeBrowser (proc, profile) {
     if (!(await within(5000))) { try { proc.kill('SIGKILL') } catch (_) {} await within(2000) }
   }
   if (!profile) return
+  const dirs = [profile, ...(shortScratch.has(profile) ? [shortScratch.get(profile)] : [])]
+  shortScratch.delete(profile)
   for (const t = Date.now(); ; await sleep(200)) {
-    try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 2, retryDelay: 50 }) } catch (_) {}
-    if (!fs.existsSync(profile) || Date.now() - t > 10000) return
+    for (const d of dirs) { try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 2, retryDelay: 50 }) } catch (_) {} }
+    if (dirs.every((d) => !fs.existsSync(d)) || Date.now() - t > 10000) return
   }
 }

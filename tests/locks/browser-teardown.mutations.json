@@ -1,0 +1,22 @@
+{
+  "_finding": "12.12: under a lock run on the CI host, Chrome's TMPDIR inside the test profile made its singleton socket path longer than the Unix limit; Chrome never started and every browser suite skipped in CI, so the /stats layout locks stayed green with the code broken.",
+  "target": "apps/browser-teardown.mjs",
+  "runner": [
+    "node",
+    "apps/browser-teardown.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the scratch always goes inside the profile",
+      "find": "if (platform !== 'win32' && tmp.length + SOCKET_TAIL > SOCKET_PATH_MAX) {",
+      "replace": "if (false) {",
+      "expect": "FAIL a deep profile gets a short scratch directory of its own, outside it"
+    },
+    {
+      "name": "the short scratch directory is left behind",
+      "find": "  const dirs = [profile, ...(shortScratch.has(profile) ? [shortScratch.get(profile)] : [])]",
+      "replace": "  const dirs = [profile]",
+      "expect": "FAIL closing removes the profile and its short scratch directory"
+    }
+  ]
+}

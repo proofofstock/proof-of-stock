@@ -1,9 +1,10 @@
 {
-  "_finding": "Owner, 11.12: on /stats many blocks could not be seen at 100% zoom. The page was held to one screen with the body clipped, so a tab's panel got the height left under the weekly block and the tiles: at 1280x800 the Overview charts were 25 px tall and the cards under them scrolled inside themselves; labels were 10-11 px and cut with an ellipsis; on a phone the build line made the page 1021 px wide; a click on a tab scrolled the page back to the top; the recorder's stop reason and the Server tab's last columns sat out of view.",
+  "_finding": "Owner, 11.12: on /stats many blocks could not be seen at 100% zoom. The page was held to one screen with the body clipped, so a tab's panel got the height left under the weekly block and the tiles: at 1280x800 the Overview charts were 25 px tall and the cards under them scrolled inside themselves; labels were 10-11 px and cut with an ellipsis; on a phone the build line made the page 1021 px wide; a click on a tab scrolled the page back to the top; the recorder's stop reason and the Server tab's last columns sat out of view. On the CI host (12.12) headless Chrome draws the light scheme, where the light palette's green and amber text was under 4.5:1; and a Chrome slow to start made every run a silent skip, so the lock runs pass --required.",
   "target": "apps/stocks-web/docs.css",
   "runner": [
     "node",
-    "apps/stats-layout-browser.test.mjs"
+    "apps/stats-layout-browser.test.mjs",
+    "--required"
   ],
   "timeoutMs": 300000,
   "mutations": [
@@ -72,6 +73,12 @@
       "find": ".sx-p-server .sx-row.c2 { grid-template-columns: minmax(0, 1fr); }",
       "replace": ".sx-p-server .sx-row.c2 { }",
       "expect": "FAIL full page at 1920: every table fits its card whole, no column out of view"
+    },
+    {
+      "name": "the light palette's green and amber are too pale again",
+      "find": "--accent-hi: #0052ff; --ok: #0e7544; --bad: #b42828; --warn: #8f5a00;",
+      "replace": "--accent-hi: #0052ff; --ok: #138a4e; --bad: #d03131; --warn: #a56800;",
+      "expect": "FAIL full page at 1280 (light): text contrast 4.5:1 or more"
     }
   ]
 }

@@ -16,8 +16,14 @@
 //   - nothing is wider than the screen; a click on a tab leaves the page where it was (the radios used to sit at the
 //     top of the page, and focusing one scrolled up to it); and no error reaches the console (a style the CSP drops
 //     is one).
-// With no browser the suite says SKIP and passes, unless POS_BROWSER_TEST=required. STATS_SHOTS=<dir> also saves a
-// full-page PNG per page, width and tab there (synthetic data only).
+// Each size is checked in the dark scheme and the light one: headless Chrome on the CI host draws light by default, and
+// the light palette's green and amber were under 4.5:1 there while a dark desktop Chrome never showed it (12.12).
+//
+// With no browser the suite says SKIP and passes, and in CI a browser that will not start is a SKIP too
+// (apps/demo-browser-launch.mjs), unless POS_BROWSER_TEST=required or --required is given. The lock manifests pass
+// --required: on the CI host (12.12) Chrome sometimes took longer than the 10 s this suite waited, every run skipped,
+// and every mutation survived as a green run. A lock run with no browser is now red, never green. STATS_SHOTS=<dir>
+// also saves a full-page PNG per page, width, scheme and tab there (synthetic data only).
 //
 // Run: node apps/stats-layout-browser.test.mjs
 import fs from 'node:fs'
@@ -44,14 +50,16 @@ const CANDIDATES = [
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
 ].filter(Boolean)
 const BROWSER = CANDIDATES.find((p) => { try { return fs.statSync(p).isFile() } catch (_) { return false } })
+const REQUIRED = process.env.POS_BROWSER_TEST === 'required' || process.argv.includes('--required')
 if (!BROWSER || typeof WebSocket !== 'function') {
   const why = !BROWSER ? 'no Chrome, Edge or Chromium found (set CHROME_BIN)' : 'this Node has no WebSocket'
-  if (process.env.POS_BROWSER_TEST === 'required') { console.log('  FAIL ' + why); process.exit(1) }
+  if (REQUIRED) { console.log('  FAIL ' + why); process.exit(1) }
   console.log(`  SKIP the browser test: ${why}\n\n0 passed, 0 failed`)
   process.exit(0)
 }
 
 const SIZES = [[1280, 800], [1440, 900], [1920, 1080], [390, 844]]
+const SCHEMES = ['dark', 'light']
 const TABS = ['overview', 'visits', 'mcp', 'agents', 'recorder', 'exam', 'days', 'server']
 const SHOTS = process.env.STATS_SHOTS || null
 const MIN_FONT = 12, MIN_CONTRAST = 4.5, MIN_PLOT = 120
@@ -65,12 +73,16 @@ let profile = null, proc = null, ws = null, nextId = 1
 const pending = new Map(), handlers = []
 async function connect () {
   profile = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-statslay-chrome-'))
-  proc = spawn(BROWSER, [...CHROME_FLAGS, `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore', env: chromeEnv(profile) })
+  // Chrome's own words, kept for a start that fails (its D-Bus complaints on a host without a session bus left out).
+  let said = ''
+  proc = spawn(BROWSER, [...CHROME_FLAGS, `--user-data-dir=${profile}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], env: chromeEnv(profile) })
+  proc.stderr.on('data', (d) => { said = (said + String(d).split(/\r?\n/).filter((l) => l && !/dbus/i.test(l)).join(' ') + ' ').slice(-600) })
   let exited = null
   proc.on('exit', (c) => { exited = c }); proc.on('error', (e) => { exited = String(e) })
   const file = path.join(profile, 'DevToolsActivePort')
-  for (let i = 0; i < 100 && !fs.existsSync(file) && exited === null; i++) await sleep(100)
-  if (!fs.existsSync(file)) throw new Error('ENOENT DevToolsActivePort' + (exited !== null ? ` (chrome exited: ${exited})` : ''))
+  // Up to 30 s: on a loaded CI host a first start can take longer than 10 s.
+  for (let i = 0; i < 300 && !fs.existsSync(file) && exited === null; i++) await sleep(100)
+  if (!fs.existsSync(file)) throw new Error('ENOENT DevToolsActivePort' + (exited !== null ? ` (chrome exited: ${exited})` : '') + (said.trim() ? `; chrome said: ${said.trim().slice(-300)}` : ''))
   const devPort = Number(fs.readFileSync(file, 'utf8').split('\n')[0])
   const targets = await (await fetch(`http://127.0.0.1:${devPort}/json/list`)).json()
   ws = new WebSocket(targets.find((t) => t.type === 'page').webSocketDebuggerUrl)
@@ -151,7 +163,8 @@ const few = (a) => a.slice(0, 6).join('; ') + (a.length > 6 ? ` (+${a.length - 6
 
 const errors = []
 try {
-  const launched = await launchBrowser({ launch: connect, cleanup: dropBrowser })
+  // Required: a browser that will not start is a failure here, even in CI, where the launcher would skip.
+  const launched = await launchBrowser({ launch: connect, cleanup: dropBrowser, env: REQUIRED ? {} : process.env })
   if (launched.skipped) { await dropBrowser(); await fixture.close(); console.log('\n0 passed, 0 failed'); process.exit(0) }
   if (!launched.ok) throw launched.error
   await send('Page.enable'); await send('Runtime.enable'); await send('Log.enable')
@@ -162,8 +175,9 @@ try {
   })
   if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true })
 
-  for (const [w, h] of SIZES) {
-    console.log(`${w}x${h}`)
+  for (const scheme of SCHEMES) for (const [w, h] of SIZES) {
+    console.log(`${w}x${h} ${scheme}`)
+    await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] })
     await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: w < 768 })
     for (const p of PAGES) {
       errors.length = 0
@@ -182,12 +196,12 @@ try {
         if (m.scrollWidth > w) page = { ...page, scrollWidth: Math.max(page.scrollWidth, m.scrollWidth) }
         if (SHOTS && (p.name === 'full' || tab === 'overview')) {
           const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true })
-          fs.writeFileSync(path.join(SHOTS, `${p.name}-${w}-${tab}.png`), Buffer.from(shot.data, 'base64'))
+          fs.writeFileSync(path.join(SHOTS, `${p.name}-${w}-${scheme}-${tab}.png`), Buffer.from(shot.data, 'base64'))
         }
       }
       // A tab clicked further down the page leaves the page where it was (or as far down as a shorter panel allows).
       const jump = await js(`(async () => { document.querySelector('label[for="sx-t-overview"]').click(); const t = document.querySelector('.sx-tabs'); scrollTo(0, t.getBoundingClientRect().top + scrollY - 40); const y0 = scrollY; document.querySelector('label[for="sx-t-visits"]').click(); await new Promise((r) => setTimeout(r, 150)); return { y0, y1: scrollY, max: document.documentElement.scrollHeight - innerHeight } })()`)
-      const at = `${p.name} page at ${w}`
+      const at = `${p.name} page at ${w}${scheme === 'light' ? ' (light)' : ''}`
       check(`${at}: a click on a tab keeps the page where it is`, Math.abs(jump.y1 - Math.min(jump.y0, jump.max)) <= 2, JSON.stringify(jump))
       check(`${at}: the page scrolls, it is not clipped to one screen`, page.pageScrolls)
       check(`${at}: every block has a box of at least 120x40`, bad.small.length === 0, few(bad.small))
