@@ -124,7 +124,12 @@ some minutes after its creation. The reasons: [methodology](../explanation/metho
 | `series_points` | list, possibly empty | `[]` |
 | `notes` | any codes except `not_in_registry` | `not_in_registry`, and `calendar_unknown` past 2027 |
 
-"Not in the registry" means not on this issuer's list. It does not mean fake: the token may be another issuer's.
+"Not in the registry" means not on the issuer lists read for that answer. It does not mean fake: the token may be another issuer's, which is not covered. `coverage_note` says so in a sentence that names the lists (`checked_issuers`); a token that copies a listed one says "looks like X, not X" instead.
+
+| Field | Type | Null means |
+|---|---|---|
+| `checked_issuers` | string[] | never null: the issuers whose lists this answer read, from the same lists as `registries_checked` in `/verify` (`["coinbase", "dinari"]` on Base while both are fresh). Present listed or not |
+| `coverage_note` | string | present only when the token is not in the registry: "Not on the issuer lists we check for Base (Coinbase, Dinari). A token from another issuer is not covered; this alone does not mean it is fake." Built from `checked_issuers`, never a fixed text. Only a definite not-listed (every list read fresh, the address absent) says "Not on the issuer lists"; when a co-issuer list is unread, the latest read of the list failed (the answer is its last good copy) or no list was read, it says "No verdict: <why>" and claims no coverage |
 
 <a id="field-passport"></a>
 ## Top level

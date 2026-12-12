@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://proofofstock.xyz/docs/reference/passport.schema.json",
   "title": "Proof of Stock passport answer (GET /api/passport)",
-  "description": "v0.6.0. The body of a 200 answer from GET /api/passport, built by evm/core/stocks/passport.mjs buildPassport and extended by apps/stocks-web.mjs passportOf. Two shapes, told apart by in_registry. Premium and spread are fractions (0.0025 = 0.25%). Prices are USD per token. The MCP tool get_stock_passport returns the same object in structuredContent, plus `summary`, and without `series_points` unless include_series is true. Held equal to the code by docs/reference/passport-schema.test.mjs.",
+  "description": "v0.7.0. The body of a 200 answer from GET /api/passport, built by evm/core/stocks/passport.mjs buildPassport and extended by apps/stocks-web.mjs passportOf. Two shapes, told apart by in_registry. Premium and spread are fractions (0.0025 = 0.25%). Prices are USD per token. The MCP tool get_stock_passport returns the same object in structuredContent, plus `summary`, and without `series_points` unless include_series is true. Held equal to the code by docs/reference/passport-schema.test.mjs.",
   "oneOf": [
     { "$ref": "#/definitions/in_registry" },
     { "$ref": "#/definitions/not_in_registry" }
@@ -505,7 +505,7 @@
         "links": { "$ref": "#/definitions/links" },
         "sources": { "$ref": "#/definitions/sources" },
         "list_proof": { "$ref": "#/definitions/list_proof" },
-        "issuer_factory": { "$ref": "#/definitions/issuer_factory" },
+        "checked_issuers": { "description": "the issuers whose lists this answer read (the issuers of registries_checked in /verify): a token from an issuer not named here is not covered. Added in v0.7.0.", "type": "array", "items": { "type": "string" } }, "issuer_factory": { "$ref": "#/definitions/issuer_factory" },
         "issuer_like_address": { "type": "null" },
         "same_stock_elsewhere": { "type": "array", "items": { "$ref": "#/definitions/elsewhere" } },
         "series_points": { "description": "Only with series=1 on /api/passport, or include_series in MCP.", "type": "array", "maxItems": 401, "items": { "$ref": "#/definitions/series_point" } },
@@ -552,7 +552,7 @@
         "links": { "$ref": "#/definitions/links" },
         "sources": { "$ref": "#/definitions/sources" },
         "list_proof": { "$ref": "#/definitions/list_proof" },
-        "issuer_factory": { "$ref": "#/definitions/issuer_factory" },
+        "coverage_note": { "description": "what \"not in the registry\" covers: the lists read, and that it does not by itself mean the token is fake (a token that copies a listed one says so instead). Present only when in_registry is false. Added in v0.7.0.", "type": "string" }, "checked_issuers": { "description": "the issuers whose lists this answer read (the issuers of registries_checked in /verify): a token from an issuer not named here is not covered. Added in v0.7.0.", "type": "array", "items": { "type": "string" } }, "issuer_factory": { "$ref": "#/definitions/issuer_factory" },
         "issuer_like_address": { "$ref": "#/definitions/issuer_like_address" },
         "same_stock_elsewhere": { "type": "array", "maxItems": 0 },
         "series_points": { "type": "array", "maxItems": 0 },

@@ -1,0 +1,40 @@
+{
+  "_finding": "Not listed is not fake (owner, 12.12): every not-listed answer names the lists it actually read and says a token from another issuer is not covered, built from registries_checked and never a fixed text; a look-alike keeps its own 'looks like X, not X'.",
+  "target": "evm/core/stocks/coverage.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/coverage.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the lists named are a fixed text, not the ones read",
+      "find": "(${issuers.map(label).join(', ')})",
+      "replace": "(Coinbase, Dinari)",
+      "expect": "FAIL Robinhood Chain: its own lists and its own name"
+    },
+    {
+      "name": "the sentence stops saying it does not mean fake",
+      "find": " A token from another issuer is not covered; this alone does not mean it is fake.",
+      "replace": "",
+      "expect": "FAIL Base, both lists read: the sentence names exactly those lists"
+    },
+    {
+      "name": "a look-alike gets the plain not-fake sentence",
+      "find": "if (imitates) return",
+      "replace": "if (false) return",
+      "expect": "FAIL a look-alike stays its own case"
+    },
+    {
+      "name": "a failed latest read is still said as \"Not on the issuer lists\"",
+      "find": "if (stale) return `No verdict:",
+      "replace": "if (false) return `No verdict:",
+      "expect": "FAIL B: a failed latest read is no verdict"
+    },
+    {
+      "name": "nothing read prints an empty list",
+      "find": "if (!issuers.length) return 'No verdict:",
+      "replace": "if (false) return 'No verdict:",
+      "expect": "FAIL A: no list read at all"
+    }
+  ]
+}

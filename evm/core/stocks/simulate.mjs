@@ -682,7 +682,7 @@ export function leadOf (a, { session = true } = {}) {
       const what = v.impostor && v.impostor.imitates_symbol ? `copies ${v.impostor.imitates_symbol}` : `copies the way ${who} names its stock tokens`
       return `${v.address} is not on ${who}'s list on ${C.name} and ${what}; ${v.use_instead ? `the listed contract is ${v.use_instead}` : 'no listed contract is named for it now'}. No quote was made.`
     }
-    if (r === 'not_listed') return `${v.address} is not in the ${who} registry on ${C.name} (not necessarily fake: another issuer's token would not be in it either). No quote was made.`
+    if (r === 'not_listed') return `${v.address}: ${v.coverage_note || `not in the ${who} registry on ${C.name}; another issuer's token would not be in it either.`} No quote was made.`
     if (r === 'not_minted') return `${v.symbol} on ${C.name} is on ${who}'s list but not minted on this chain yet, so there is no pool. No quote was made.`
     if (r === 'paused') return `${v.symbol} on ${C.name} is on ${who}'s list and paused by the issuer (verdict.paused), so a swap would revert. No quote was made.`
     if (r === 'transfers_paused' && a.context?.token_pause?.paused === true) return `${v.symbol} on ${C.name} is on ${who}'s list, and the token contract says it is paused (paused(), read from ${C.name} at block ${a.context.token_pause.block}), so a swap would revert. No quote was made.`

@@ -1,0 +1,28 @@
+{
+  "_finding": "Not listed is not fake (owner, 12.12): every not-listed answer names the lists it actually read and says a token from another issuer is not covered, built from registries_checked and never a fixed text; a look-alike keeps its own 'looks like X, not X'.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/not-listed-wording.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "verify drops the coverage fields",
+      "find": "      Object.assign(r.body, coverageFields({ chain, registriesChecked: r.body.registries_checked,",
+      "replace": "      Object.assign({}, coverageFields({ chain, registriesChecked: r.body.registries_checked,",
+      "expect": "FAIL not listed: checked_issuers from registries_checked"
+    },
+    {
+      "name": "the passport drops them",
+      "find": "return { status: 200, body: { ...p, chain, ...cov, links, sources,",
+      "replace": "return { status: 200, body: { ...p, chain, links, sources,",
+      "expect": "FAIL not in the registry: checked_issuers and the note"
+    },
+    {
+      "name": "verify ignores that the latest read failed",
+      "find": "stale: proofOf(chain, reg).stale === true, listed: r.body.listed,",
+      "replace": "stale: false, listed: r.body.listed,",
+      "expect": "FAIL verify: no verdict, never"
+    }
+  ]
+}

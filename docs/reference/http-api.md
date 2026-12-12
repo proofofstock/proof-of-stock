@@ -122,7 +122,7 @@ the order given, all decided against one read of the list, one `list_proof` for 
 `addresses` together, an empty list, more than 50 or a malformed address are a 400 that says which.
 
 The fields are documented under [`verify_stock_tokens`](./tools.md#tool-verify_stock_tokens). `listed: false` means
-"not in this issuer's registry", never "fake".
+"not on the issuer lists read for this answer", never "fake": `checked_issuers` names those lists and `coverage_note` says so in a sentence (the passport, `simulate`, `check_before_buy` and `find` carry the same two fields or the same sentence).
 
 An address that starts like the issuer's own (every Coinbase stock token starts `0xb2` and twenty zeros, and so can
 other tokens on Base) carries `issuer_like_address`: a note that it is not on the list all the same. The start of an

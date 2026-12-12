@@ -1,0 +1,52 @@
+// evm/core/stocks/coverage.mjs: what "not listed" covers, in one place. THE ONE SOURCE of the sentence every not-listed
+// answer carries (/verify, /api/passport, check_before_buy, simulate_buy, the MCP tools).
+//
+// ⚠ "NOT LISTED" IS NOT "FAKE" (owner, 12.12, after an outside AI overview named it the first risk of the site). It means
+// only that the token is not on the issuer lists read for that answer. A token from an issuer whose list we do not read is
+// not covered at all. The sentence names the lists that answer actually read, taken from the same registries_checked the
+// answer carries, never a fixed text: a co-issuer list not read lately is left out of it and said so.
+// An address that copies a listed token stays a different case: "looks like X, not X".
+import { ISSUER_LABEL } from './verify.mjs'
+
+export const CHAIN_LABEL = Object.freeze({ base: 'Base', robinhood: 'Robinhood Chain' })
+const issuerOf = (entry) => String(entry).split(':')[0]
+const label = (id) => ISSUER_LABEL[id] || id
+
+/** The issuers of the lists an answer read, from its registries_checked ("coinbase:base"), in order, once each. */
+export function issuersOf (registriesChecked) {
+  return [...new Set((Array.isArray(registriesChecked) ? registriesChecked : []).map(issuerOf).filter(Boolean))]
+}
+
+/**
+ * The sentence for an address that is not listed. Pure. Only a DEFINITE not-listed (every list read fresh, the address
+ * absent) says "Not on the issuer lists we check": anything less says "No verdict" and why, and claims no coverage
+ * (outside review of #510: a stale copy, an unread list or no list at all must never read as "not on the lists").
+ * @param {object} o
+ * @param {string} o.chain
+ * @param {string[]} o.issuers   the issuers whose lists were read (issuersOf)
+ * @param {string[]} [o.unread]  co-issuer lists not read lately ("dinari:base"): they may name the address
+ * @param {boolean} [o.stale]    the last read of a list failed: the answer is from its last good copy
+ * @param {{symbol: string|null}|null} [o.imitates]  the address copies a listed token (symbol null: the issuer's naming)
+ */
+export function coverageNote ({ chain, issuers, unread = [], stale = false, imitates = null }) {
+  const where = CHAIN_LABEL[chain] || chain
+  if (!issuers.length) return 'No verdict: no issuer list was read for this answer, so it says nothing about whether the token is listed.'
+  const un = [...new Set(unread.map(issuerOf))]
+  if (un.length) return `No verdict: the ${un.map(label).join(' and ')} list on ${where} was not read lately and may name this address.`
+  if (stale) return `No verdict: the latest read of the issuer list for ${where} failed, so this answer comes from its last good copy and does not confirm the token is absent from it.`
+  const head = `Not on the issuer lists we check for ${where} (${issuers.map(label).join(', ')}).`
+  if (imitates) return `${head} It looks like ${imitates.symbol || 'an issuer token'}, not ${imitates.symbol || 'one'}: it copies a listed token's symbol or name.`
+  return `${head} A token from another issuer is not covered; this alone does not mean it is fake.`
+}
+
+/**
+ * The fields an answer carries: checked_issuers always, coverage_note whenever the answer is not a listed one: the
+ * definite sentence, or "No verdict: <why>". Pure.
+ * @param {object} o  { chain, registriesChecked, unread, stale, listed, imitatesSymbol: string|null|undefined (undefined: no copy) }
+ */
+export function coverageFields ({ chain, registriesChecked, unread = [], stale = false, listed, imitatesSymbol }) {
+  const issuers = issuersOf(registriesChecked)
+  const out = { checked_issuers: issuers }
+  if (listed !== true) out.coverage_note = coverageNote({ chain, issuers, unread, stale: stale === true || listed == null, imitates: imitatesSymbol === undefined ? null : { symbol: imitatesSymbol } })
+  return out
+}

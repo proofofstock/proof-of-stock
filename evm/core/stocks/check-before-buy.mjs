@@ -302,7 +302,8 @@ function listedRule (sim, input) {
   const token = input.token
   const v = sim.verdict || {}
   const proof = listProofOf(sim)
-  const ev = { registries_checked: v.registries_checked ?? null, list_proof: proof }
+  // checked_issuers and coverage_note (evm/core/stocks/coverage.mjs) ride with registries_checked: what a not_listed covers.
+  const ev = { registries_checked: v.registries_checked ?? null, checked_issuers: v.checked_issuers ?? null, ...(v.coverage_note ? { coverage_note: v.coverage_note } : {}), list_proof: proof }
   // An answer about another address never reaches here: answerBound turns every rule to answer_mismatch first.
   // Listed by another issuer on this chain: not the chain's own issuer's listing, and not checked here. Unknown.
   const co = coListingOf(input, sim)
@@ -798,7 +799,9 @@ function leadWords (a) {
   // A rule that holds because the issuer or the chain publishes nothing to check is named, never folded into "held".
   const vacuous = on.filter((x) => x.ok === true && NAMED_BASES.includes(x.basis)).map((x) => `${x.rule} (${x.basis})`)
   if (a.decision === 'allow') return `ALLOW for ${what}: all ${on.length} enforced rules held${vacuous.length ? `, ${vacuous.join(' and ')} because there is nothing to read` : ''}. ${tail}`
-  if (a.decision === 'deny') return `DENY for ${what}: ${on.filter((x) => x.ok === false).map(ruleWords).join('; ')}. ${tail}`
+  // A not-listed contract says what that covers: the lists read, and that it is not "fake" for it (coverage.mjs).
+  const cover = on.find((x) => x.rule === 'issuer_listed' && x.reason === 'not_listed')?.evidence?.coverage_note
+  if (a.decision === 'deny') return `DENY for ${what}: ${on.filter((x) => x.ok === false).map(ruleWords).join('; ')}. ${cover ? cover + ' ' : ''}${tail}`
   const unk = on.filter((x) => x.ok !== true)
   const co = on.find((x) => x.rule === 'issuer_listed' && x.reason === 'other_issuer')
   if (co) return `UNKNOWN for ${what}: the contract is on ${co.evidence.listed_by}'s own list, not ${ISSUER_OF_CHAIN[a.chain]}'s; this check reads only ${ISSUER_OF_CHAIN[a.chain]}'s list, quote and rules on this chain, so ${unk.length} enforced rules could not be checked. No evidence, no allow. ${tail}`

@@ -210,7 +210,10 @@ function passportWords (p, chainName, pctOf, usdOf) {
       : r.registry_symbol || r.ticker
         ? `; its ${r.kind === 'ticker' ? 'ticker matches' : 'symbol or name imitates'} ${r.registry_symbol || r.ticker}${r.registry_address ? ` (the issuer's contract ${r.registry_address})` : ''}`
         : '; its name copies the way the issuer names its stock tokens, for an asset the issuer does not list'
-    return `NOT an issuer token: ${p.address} is not in the issuer registry on ${chainName}${what}.`
+    // The lists this answer read, and that "not listed" is not "fake" (evm/core/stocks/coverage.mjs, set by the site).
+    // A note that is no verdict (a stale copy of the list) is said as such, never as "NOT an issuer token".
+    if (/^No verdict/.test(p.coverage_note || '')) return `CANNOT TELL: ${p.address} on ${chainName}. ${p.coverage_note}`
+    return `NOT an issuer token: ${p.address} is not in the issuer registry on ${chainName}${what}.${p.coverage_note ? ' ' + p.coverage_note : ''}`
   }
   const l = p.latest, ref = p.reference
   const parts = [`ISSUER-LISTED: ${p.issuer.symbol} on ${chainName} is in the ${ISSUER_NAME[p.issuer.name] || p.issuer.name} registry.`]
@@ -419,7 +422,7 @@ export function createMcpHttp (data) {
           ? `${total} issuer-listed token${total === 1 ? '' : 's'} on ${CHAIN_NAME[args.chain]} ${total === 1 ? 'has' : 'have'} exactly that ticker or ISIN: ${names}.`
           : n
             ? `No issuer-listed token on ${CHAIN_NAME[args.chain]} has that exact ticker or ISIN. ${total} ${total === 1 ? 'matches' : 'match'} by brand, company name or ticker prefix instead (see match_quality): ${names}. Check that this is the company meant.${r.more ? ` Showing ${n}.` : ''}`
-            : `No issuer-listed token on ${CHAIN_NAME[args.chain]} matches that query by ticker, ISIN or company name.${r.did_you_mean?.length ? ` Nearest issuer-listed ${r.did_you_mean.length === 1 ? 'token' : 'tokens'} by spelling, to search again (see did_you_mean): ${r.did_you_mean.map((m) => m.symbol).join(', ')}.` : ''} The query is in the answer as \`query\`. That says nothing about tokens outside the registry: check a contract address with get_stock_passport.`)
+            : `No issuer-listed token on ${CHAIN_NAME[args.chain]} matches that query by ticker, ISIN or company name.${r.coverage_note ? ' ' + r.coverage_note.replace(/^Not on the issuer lists we check/, 'The search reads only the list we check') : ''}${r.did_you_mean?.length ? ` Nearest issuer-listed ${r.did_you_mean.length === 1 ? 'token' : 'tokens'} by spelling, to search again (see did_you_mean): ${r.did_you_mean.map((m) => m.symbol).join(', ')}.` : ''} The query is in the answer as \`query\`. That says nothing about tokens outside the registry: check a contract address with get_stock_passport.`)
       }
       if (name === 'verify_stock_tokens') {
         const chain = CHAIN_NAME[args.chain]
@@ -450,7 +453,7 @@ export function createMcpHttp (data) {
         }
         parts.push(`${listed.length} of ${results.length} address${results.length === 1 ? '' : 'es'} ${listed.length === 1 ? 'is' : 'are'} issuer-listed on ${chain}${listed.length ? ' (' + listed.map(named).join('; ') + ')' : ''}.`)
         if (imp.length) parts.push(`${imp.length} imitate${imp.length === 1 ? 's' : ''} a listed token: ` + imp.map((r) => `${r.address} ${r.impostor.imitates_symbol ? 'imitates ' + r.impostor.imitates_symbol + ', listed ' + r.impostor.listed_address : 'copies the issuer\'s naming'}`).join('; ') + '.')
-        if (rest) parts.push(`${rest} ${rest === 1 ? 'is' : 'are'} not in the ${r0issuer(results)} registry (not necessarily fake: another issuer's token would be too).`)
+        if (rest) parts.push(`${rest} ${rest === 1 ? 'is' : 'are'} ${/^No verdict/.test(results.find((r) => !r.listed && !r.impostor && !unreadOf(r).length && r.coverage_note)?.coverage_note || '') ? 'without a verdict' : 'not listed'}. ${results.find((r) => !r.listed && !r.impostor && !unreadOf(r).length && r.coverage_note)?.coverage_note || `Not on the ${r0issuer(results)} registry; another issuer's token would not be either.`}`)
         // An address that starts like the issuer's own is said to be not the issuer's, by address (22.11, $BINT).
         const alike = results.filter((r) => !r.listed && r.issuer_like_address)
         if (alike.length) parts.push(`${alike.map((r) => r.address).join(', ')} ${alike.length === 1 ? 'starts' : 'start'} like the addresses on the issuer's list but ${alike.length === 1 ? 'is' : 'are'} not on it: not the issuer's stock token${alike.length === 1 ? '' : 's'}. The start of an address proves nothing.`)

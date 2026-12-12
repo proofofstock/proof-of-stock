@@ -101,6 +101,7 @@ import { productDays, weeksOf, productBlock, createPayers, ownWalletsOf } from '
 import { createAsn } from './stocks-asn.mjs'
 import { ANCHOR_FILE_RE, anchorDays, anchorFor } from '../scripts/stocks/anchor.mjs'
 import { makeReceipt, LIST_CHAIN_HEADER } from '../evm/core/stocks/receipt.mjs'
+import { coverageFields } from '../evm/core/stocks/coverage.mjs'
 // valid_until, checked_block and code_fingerprint on every verdict (evm/core/stocks/code-fingerprint.mjs, apps/code-reader.mjs).
 import { bindingOf, earliestValidUntil } from '../evm/core/stocks/code-fingerprint.mjs'
 import { createCodeReader } from './code-reader.mjs'
@@ -1283,7 +1284,12 @@ export function createStocksWeb ({
     }
     const sources = { ...SOURCES[chain], dex: DEX_SOURCE, recorded_every_s: RECORDER_CADENCE_S,
       pools_counted: { min_liquidity_usd: MIN_POOL_LIQUIDITY_USD, paired_with_addresses: [...(C.referenceAssets || [])], rule: 'a pool prices the token only against the chain\'s dollar stablecoins or wrapped ETH, matched by address; the deepest one is used' } }
-    return { status: 200, body: { ...p, chain, links, sources, issuer_factory: factoryFact(chain, addr), issuer_like_address: inRegistry ? null : issuerLike(chain, addr, lr.trusted), list_proof: proofOf(chain, reg), same_stock_elsewhere: elsewhere, series_points: points, impostor_listing: listed ? { first_seen_at: listed.first_seen_at, same_deployer_impostors: listed.same_deployer_impostors ?? null } : null, ...(coUnread.length ? { co_registries_unavailable: coUnread } : {}), case: caseSummary(chain, addr), readings_loaded: Boolean(w.window), registry_age_s: Math.round((now() - reg.at) / 1000), ...bindingFor(chain, addr, reg.at) } }
+    // What "not listed" covers (evm/core/stocks/coverage.mjs): the lists read for this answer, the chain's own and each fresh co-issuer's.
+    let freshCo = []
+    try { freshCo = inRegistry ? [] : coLists.freshOf(chain).fresh.map((l) => `${l.issuer}:${chain}`) } catch (_) { /* unread lists are named in coUnread */ }
+    const imitated = p.resembles && p.resembles.kind !== 'ticker' ? (p.resembles.registry_symbol ?? null) : undefined
+    const cov = coverageFields({ chain, registriesChecked: [`${CHAINS[chain].issuer}:${chain}`, ...freshCo], unread: coUnread, stale: Boolean(reg.error), listed: inRegistry, imitatesSymbol: p.resembles ? imitated : undefined })
+    return { status: 200, body: { ...p, chain, ...cov, links, sources, issuer_factory: factoryFact(chain, addr), issuer_like_address: inRegistry ? null : issuerLike(chain, addr, lr.trusted), list_proof: proofOf(chain, reg), same_stock_elsewhere: elsewhere, series_points: points, impostor_listing: listed ? { first_seen_at: listed.first_seen_at, same_deployer_impostors: listed.same_deployer_impostors ?? null } : null, ...(coUnread.length ? { co_registries_unavailable: coUnread } : {}), case: caseSummary(chain, addr), readings_loaded: Boolean(w.window), registry_age_s: Math.round((now() - reg.at) / 1000), ...bindingFor(chain, addr, reg.at) } }
   }
 
   /**
@@ -1556,6 +1562,8 @@ export function createStocksWeb ({
       if (r.body.listed && r.body.issuer === CHAINS[chain].issuer && r.body.symbol) r.body.page_by_ticker = `${publicOrigin}${publicPath}/?${chain}=${encodeURIComponent(r.body.symbol)}`
       if (!r.body.listed && !r.body.impostor && imp?.truncated) r.body.impostor_list_truncated = true
       r.body.case = caseSummary(chain, r.body.address)
+      // What "not listed" covers (evm/core/stocks/coverage.mjs), from the lists this very answer read.
+      Object.assign(r.body, coverageFields({ chain, registriesChecked: r.body.registries_checked, unread: r.body.co_registries_unavailable || [], stale: proofOf(chain, reg).stale === true, listed: r.body.listed, imitatesSymbol: r.body.impostor ? r.body.impostor.imitates_symbol ?? null : undefined }))
       // How long this answer holds and the code it was about. The list that decided: a co-issuer's when it listed the
       // address (its list_proof's read_at), else this chain's issuer's.
       const coAt = r.body.listed && r.body.issuer !== CHAINS[chain].issuer ? Date.parse(r.body.list_proof?.read_at) : NaN
@@ -1758,7 +1766,12 @@ export function createStocksWeb ({
     return r.matches.filter((m) => lr.held.has(m.address)).map((m) => ({ chain: c, symbol: m.symbol, address: m.address, reason: lr.held.get(m.address).reason, match_quality: m.match_quality, normalized: Boolean(r.query_normalized) }))
   }
   /** find_stock_token's answer on one chain, from memory: the matches, the held records, the source. */
-  function findOn (c, q) { const { byChain } = loaded(); if (!byChain[c]) throw unavailable(`the ${c} registry is not loaded yet`); return { ...findAcross({ [c]: byChain[c] }, q), ...heldMatches([c], q), ...sourceOf(c) } }
+  function findOn (c, q) {
+    const { byChain } = loaded(); if (!byChain[c]) throw unavailable(`the ${c} registry is not loaded yet`)
+    const found = findAcross({ [c]: byChain[c] }, q)
+    // The search reads the chain's own issuer list only: that is what a "no match" covers, said (evm/core/stocks/coverage.mjs).
+    return { ...found, ...coverageFields({ chain: c, registriesChecked: [`${CHAINS[c].issuer}:${c}`], stale: Boolean(registries.get(c)?.error), listed: found.matches.length > 0 }), ...heldMatches([c], q), ...sourceOf(c) }
+  }
   // simulate_buy (docs/simulate-buy-tz.md): the verdict from the very functions verify_stock_tokens, find_stock_token and
   // get_stock_passport call, against one snapshot; the quotes and the dry run in apps/stocks-simulate.mjs, the only module
   // of the site that calls out on a request.
@@ -2762,7 +2775,9 @@ export function createStocksWeb ({
       if (sub === '/api/overview') { const t = now(); return send(res, 200, { market_now: usEquitySession(t), market: marketBlock(t), chains: overview(scope, { now: t, staleS: OVERVIEW_STALE_S }), missing }, undefined, { 'cache-control': 'public, max-age=60' }) }
       const q = String(url.searchParams.get('q') || '').trim().slice(0, 64)
       if (!q) return send(res, 400, { error: 'q is required' })
-      return send(res, 200, { ...findAcross(scope, q), ...heldMatches(chain ? [chain] : Object.keys(CHAINS), q), missing }, undefined, { 'cache-control': 'public, max-age=60' })
+      const found = findAcross(scope, q)
+      // One chain: what a no match covers (evm/core/stocks/coverage.mjs). Across chains each match names its own.
+      return send(res, 200, { ...found, ...(chain ? coverageFields({ chain, registriesChecked: [`${CHAINS[chain].issuer}:${chain}`], stale: Boolean(registries.get(chain)?.error), listed: found.matches.length > 0 }) : {}), ...heldMatches(chain ? [chain] : Object.keys(CHAINS), q), missing }, undefined, { 'cache-control': 'public, max-age=60' })
     }
     if (sub === '/api/passport') {
       const r = await passportOf(chain, url.searchParams.get('address'), url.searchParams.get('hours'))

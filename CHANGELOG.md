@@ -12,6 +12,9 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
 
 ## [Unreleased]
 
+### Added
+- **Every not-listed answer says what it covers.** `checked_issuers` (the issuers of the lists that answer read, beside `registries_checked`) and, when the token is not listed, `coverage_note`: "Not on the issuer lists we check for Base (Coinbase, Dinari). A token from another issuer is not covered; this alone does not mean it is fake." On `/verify` (single, batch, receipt), `/api/passport` (schema v0.7.0, optional fields), `/api/find`, the verdict inside `simulate_buy` and `check_before_buy` (its evidence), and the words of the MCP tools. The list is built from the registries read, so a co-issuer list not read lately is left out and named. A look-alike keeps its own sentence ("looks like X, not X"). `listed` and `decision` do not change. The landing's FAQ answer says the same.
+
 ### Changed
 - **The landing's live example names no US session** (owner, 12.12). Its sentence is the answer's own lead rebuilt
   without the session's lines (no "market closed", after-hours, pre-market or held reference); the gap and every number
