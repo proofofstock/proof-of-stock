@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "a malformed answer is an outage again",
-      "find": "    const allow = contradicted || wrongShape ? false : failOpen",
-      "replace": "    const allow = contradicted ? false : failOpen",
+      "find": "    const allow = contradicted || wrongShape || wrongForm || limited ? false : failOpen",
+      "replace": "    const allow = contradicted || wrongForm || limited ? false : failOpen",
       "expect": "FAIL a malformed listed answer is not bought with failOpen"
     },
     {

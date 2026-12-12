@@ -1,11 +1,11 @@
 {
-  "version": "0.6.1",
+  "version": "0.6.3",
   "files": {
-    "package.json": "d93917bc46eccb44546f6807cb067c8c739dbcaff7e4219ce3ef857ceca6bb11",
-    "index.mjs": "c6afdda43a966e4c05b710480d5830382eb39fd1898aa1735aae06483d75a8ac",
-    "index.d.ts": "25e0ca49677902e048249a247761e05b05cb59354e1f6b6ba31073d715228422",
-    "agentkit.mjs": "6a5cedd341b34b59552b2f372b9823e57493c1c9952d5f006606a85770cdc02d",
-    "README.md": "c15bb9c341a184f514c5b381a6ece2caf74ba29788b6954050693c7bd54c21e0",
+    "package.json": "276ea0b26561741999a3a1174db387a02c98980326bff69a77f13c7eefce964c",
+    "index.mjs": "e2d9669f763c474d546a36b8c013a6c9f9815185f17997b00d4db822ab9d3fe8",
+    "index.d.ts": "885015dc2c99ee65f9d03a4cb638c1d16ae70b40caac134a2d210d311eee339c",
+    "agentkit.mjs": "7889ca4de21af748fa3755a80521d4b7bef7d14a552875cf193b9aa4eec601e3",
+    "README.md": "b044ad51346252aacea71cbb875b864e738b31c42c694cadac5af1d7a45ae22f",
     "LICENSE": "112d711d4b499124c7e3d074fa0828e1b7f592dab19ffce8f8c8f70384251f8b"
   }
 }

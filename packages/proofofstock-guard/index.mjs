@@ -35,7 +35,7 @@
 //
 // No dependencies; Node 20.19+ (ESM, also loadable with require()) or any runtime with fetch and WebCrypto.
 
-export const VERSION = '0.6.1'
+export const VERSION = '0.6.3'
 export const DEFAULT_ENDPOINT = 'https://proofofstock.com'
 export const MAX_BATCH = 50
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
@@ -61,7 +61,15 @@ export const ISSUER_LIST_TTL_MS = 60_000
 /** How long a failed read of an issuer's list is kept: a batch of 50 asks once, not 50 times (outside review, 25.11). */
 export const ISSUER_FAIL_TTL_MS = 15_000
 /** The server's reasons for no verdict that mean the chain contradicts the issuer's list: never bought, failOpen or not. */
-export const CONTRADICTED = Object.freeze(new Set(['factory_conflict', 'issuer_prefix_mismatch']))
+// A Set nobody can change: Object.freeze does not freeze a Set's entries, and an importer that cleared it would let
+// failOpen buy a contradicted listing (outside review, 12.12).
+// Frozen: a caller who empties this Set must not turn a contradicted check into a fail-open.
+const frozenSet = (items) => {
+  const s = new Set(items)
+  for (const m of ['add', 'delete', 'clear']) Object.defineProperty(s, m, { value: () => { throw new TypeError('CONTRADICTED is read-only') } })
+  return Object.freeze(s)
+}
+export const CONTRADICTED = frozenSet(['factory_conflict', 'issuer_prefix_mismatch'])
 /** Pages of an issuer's list the guard follows (Coinbase pages at 500), as the server's reader does. */
 export const ISSUER_MAX_PAGES = 5
 /** Base's public RPC, the default for the guard's own read of the chain (it answers browsers too). */
@@ -102,6 +110,12 @@ export async function readJsonCapped (r, max = MAX_BODY_BYTES) {
   for (const c of chunks) { all.set(c, at); at += c.byteLength }
   return JSON.parse(new TextDecoder().decode(all))
 }
+/**
+ * Every request the guard makes: never answered from a cache (a browser's or a Service Worker's), whose copy of a
+ * listed answer would look as fresh as the day it was made, and never redirected, so an answer comes from the host asked
+ * (outside review, 12.12).
+ */
+export const FETCH_FRESH = Object.freeze({ cache: 'no-store', redirect: 'error' })
 // A page, or a Web Worker or Service Worker: the issuers' APIs send no CORS headers to any of them (outside review, 25.11).
 const IN_BROWSER = (typeof globalThis.window !== 'undefined' && typeof globalThis.document !== 'undefined') || typeof globalThis.WorkerGlobalScope !== 'undefined'
 
@@ -134,7 +148,7 @@ export async function readIssuerList (issuer, { fetchImpl = globalThis.fetch, ti
   const recipe = ISSUER_LISTS[issuer]
   if (!recipe) return { list: null, sha: null, symbols: null }
   const get = async (url) => {
-    const r = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs), headers: { accept: 'application/json', 'user-agent': `proofofstock-guard/${VERSION}` } })
+    const r = await fetchImpl(url, { ...FETCH_FRESH, signal: AbortSignal.timeout(timeoutMs), headers: { accept: 'application/json', 'user-agent': `proofofstock-guard/${VERSION}` } })
     return r.status === 200 ? readJsonCapped(r) : null
   }
   try {
@@ -181,7 +195,7 @@ export async function checkListProof (proof, { address = null, fetchImpl = globa
   if (!recipe || !proof.addresses_sha256 || proof.reproduce == null) return { status: 'no_recipe', address_in_issuer_list: null, issuer_sha256: null }
   let list
   try {
-    const r = await fetchImpl(recipe.url, { signal: AbortSignal.timeout(timeoutMs), headers: { accept: 'application/json', 'user-agent': `proofofstock-guard/${VERSION}` } })
+    const r = await fetchImpl(recipe.url, { ...FETCH_FRESH, signal: AbortSignal.timeout(timeoutMs), headers: { accept: 'application/json', 'user-agent': `proofofstock-guard/${VERSION}` } })
     if (!r.ok) return { status: 'issuer_unavailable', address_in_issuer_list: null, issuer_sha256: null }
     list = recipe.addresses(await readJsonCapped(r))
   } catch (_) { return { status: 'issuer_unavailable', address_in_issuer_list: null, issuer_sha256: null } }
@@ -220,14 +234,17 @@ export const POLICY_DAY_MS = 24 * 3600_000
 /**
  * How long a buy the policy allowed holds its dollars against the day before recordBuy (or releaseBuy) settles it
  * (self-audit, 10.12: three beforeBuy calls of $60 in parallel under $100 a day were all allowed, since none of them had
- * been recorded yet). An allow that is never acted on frees its dollars after this.
+ * been recorded yet). A whole policy day (outside review, 12.12): the guard cannot tell "allowed, not bought" from
+ * "bought, not reported", so an allow nobody releases counts as spent. Silence only ever over-restricts.
  */
-export const POLICY_HOLD_MS = 10 * 60_000
+export const POLICY_HOLD_MS = POLICY_DAY_MS
 const usdOk = (v) => typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= 1e9
 // An allow list is read strictly. A deny list is read widely (outside review, 08.12): "nvdac" or "NVDAC" also denies
 // NVDA, since a user who wrote the issuer's symbol in any case meant that stock; denying one stock too many is the safe
 // side. An empty allow list would allow nothing while looking like no list at all: it is refused.
-const tickerList = (v, name, deny = false) => {
+const tickerList = (given, name, deny = false) => {
+  // A copy, read once: the list checked is the list kept.
+  const v = Array.isArray(given) ? Array.from(given) : given
   if (!Array.isArray(v) || v.length > 500 || (!deny && !v.length) || !v.every((t) => typeof t === 'string' && /^[A-Za-z0-9.]{1,20}$/.test(t))) throw new Error(`policy_bad_${name}`)
   const out = v.map(ticker)
   if (deny) for (const t of v) { const u = String(t).toUpperCase(); out.push(u); if (/^[A-Z0-9.]{2,}C$/.test(u)) out.push(u.slice(0, -1)) }
@@ -242,12 +259,15 @@ const tickerList = (v, name, deny = false) => {
 export function normalizePolicy (p) {
   if (!p || typeof p !== 'object' || Array.isArray(p)) throw new Error('policy_not_object')
   for (const k of Object.keys(p)) if (!POLICY_KEYS.has(k)) throw new Error('policy_unknown_key')
-  if (!usdOk(p.maxPerBuyUsd)) throw new Error('policy_bad_max_per_buy')
-  if (!usdOk(p.maxPerDayUsd)) throw new Error('policy_bad_max_per_day')
-  const out = { maxPerBuyUsd: p.maxPerBuyUsd, maxPerDayUsd: p.maxPerDayUsd }
-  if (p.allowTickers != null) out.allowTickers = tickerList(p.allowTickers, 'allow_tickers')
-  if (p.denyTickers != null) out.denyTickers = tickerList(p.denyTickers, 'deny_tickers', true)
-  if (p.approveAboveUsd != null) { if (!(typeof p.approveAboveUsd === 'number' && Number.isFinite(p.approveAboveUsd) && p.approveAboveUsd >= 0)) throw new Error('policy_bad_approve_above'); out.approveAboveUsd = p.approveAboveUsd }
+  // Each field is read once, and that value is the one checked and kept: a getter or a Proxy that answers differently
+  // the second time cannot slip a NaN past the check (outside review, 12.12).
+  const { maxPerBuyUsd, maxPerDayUsd, allowTickers, denyTickers, approveAboveUsd } = p
+  if (!usdOk(maxPerBuyUsd)) throw new Error('policy_bad_max_per_buy')
+  if (!usdOk(maxPerDayUsd)) throw new Error('policy_bad_max_per_day')
+  const out = { maxPerBuyUsd, maxPerDayUsd }
+  if (allowTickers != null) out.allowTickers = tickerList(allowTickers, 'allow_tickers')
+  if (denyTickers != null) out.denyTickers = tickerList(denyTickers, 'deny_tickers', true)
+  if (approveAboveUsd != null) { if (!(typeof approveAboveUsd === 'number' && Number.isFinite(approveAboveUsd) && approveAboveUsd >= 0)) throw new Error('policy_bad_approve_above'); out.approveAboveUsd = approveAboveUsd }
   return Object.freeze(out)
 }
 /**
@@ -336,13 +356,13 @@ export function createGuard ({ endpoint = DEFAULT_ENDPOINT, fetchImpl = globalTh
   async function get (url) {
     for (let attempt = 0; ; attempt++) {
       let r
-      try { r = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs), headers }) } catch (e) {
+      try { r = await fetchImpl(url, { ...FETCH_FRESH, signal: AbortSignal.timeout(timeoutMs), headers }) } catch (e) {
         if (attempt === 0) { await sleep(retryDelayMs); continue }
         return { status: 'error', http: null, body: { error: String(e && e.message || e) } }
       }
       const body = await readJsonCapped(r).catch(() => null)
       if (r.status === 503 && attempt === 0) { await sleep(retryDelayMs); continue }
-      return { status: r.status === 200 && body ? 'ok' : r.status === 503 ? 'unavailable' : 'error', http: r.status, body: body || { error: `HTTP ${r.status}` } }
+      return { status: r.status === 200 && body ? 'ok' : r.status === 503 ? 'unavailable' : r.status === 429 ? 'rate_limited' : 'error', http: r.status, body: body || { error: `HTTP ${r.status}` } }
     }
   }
 
@@ -444,14 +464,16 @@ export function createGuard ({ endpoint = DEFAULT_ENDPOINT, fetchImpl = globalTh
         return { allow: false, decision: 'unknown', reason: `${tokenAddress} was answered as listed by ${issuerOf(b.issuer) || 'an issuer the answer does not name'}, but ${chain} is decided by ${ISSUER_OF[chain]}'s list. Not buying.`, use_instead: null, verify: b }
       }
       if (claimedSymbol && ticker(claimedSymbol) !== ticker(b.symbol)) {
-        return { allow: false, decision: 'wrong_stock', reason: `${tokenAddress} is the issuer-listed ${b.symbol}, not ${claimedSymbol}. Check which stock was meant.`, use_instead: null, verify: b }
+        return { allow: false, decision: 'wrong_stock', reason: `${tokenAddress} is the issuer-listed ${b.symbol}, not ${symbolOf(claimedSymbol) || 'the stock claimed'}. Check which stock was meant.`, use_instead: null, verify: b }
       }
       const p = b.list_proof
       const unknown = (why) => ({ allow: failOpen, decision: 'unknown', reason: `${tokenAddress} is listed, but ${why}. ${failOpen ? 'Allowed because failOpen is set.' : 'Not buying on an answer that cannot be checked.'}`, use_instead: null, verify: b })
       if (!p || !p.addresses_sha256) return unknown('the answer carries no list_proof')
       if (p?.stale) return unknown('the server could not read the issuer list lately (list_proof.stale)')
-      const age = Number.isFinite(b.registry_age_s) ? b.registry_age_s : (p?.read_at ? Math.round((Date.now() - Date.parse(p.read_at)) / 1000) : null)
-      if (age == null || age > maxRegistryAgeS) return unknown(`the issuer list was read ${age == null ? 'at an unknown time' : age + ' s ago'}, more than ${maxRegistryAgeS} s`)
+      const age = Number.isFinite(b.registry_age_s) ? b.registry_age_s : (p?.read_at ? Math.round((now() - Date.parse(p.read_at)) / 1000) : null)
+      // Only an age that is a number, not below zero and not past the limit passes: NaN (a read_at that is no date) and
+      // a negative age never compare as "too old" (outside review, 12.12).
+      if (!(typeof age === 'number' && Number.isFinite(age) && age >= 0) || age > maxRegistryAgeS) return unknown(`the issuer list was read ${!(typeof age === 'number' && Number.isFinite(age)) ? 'at an unknown time' : age < 0 ? 'in the future (' + age + ' s)' : age + ' s ago'}, more than ${maxRegistryAgeS} s`)
       if (crossCheck) {
         const c = await issuerCheck(chain, p, tokenAddress)
         // The issuer's own list, read just now, does not have it: that is an answer, not an outage, and failOpen never
@@ -464,7 +486,7 @@ export function createGuard ({ endpoint = DEFAULT_ENDPOINT, fetchImpl = globalTh
         // or not; skipping the check would let such an address pass as any stock (pre-merge audit, 08.12).
         if (!c.issuer_symbol) return { allow: false, decision: 'unknown', reason: `${tokenAddress} is on the issuer's own list, but its record there gives no ticker, so which stock it is cannot be checked. Not buying, whatever failOpen says.`, use_instead: null, verify: b, cross_check: c }
         if (ticker(c.issuer_symbol) !== ticker(b.symbol)) return { allow: false, decision: 'unknown', reason: `${tokenAddress} was answered as ${b.symbol}, but the issuer's own list, read just now, names it ${c.issuer_symbol}. Not buying, whatever failOpen says.`, use_instead: null, verify: b, cross_check: c }
-        if (claimedSymbol && ticker(claimedSymbol) !== ticker(c.issuer_symbol)) return { allow: false, decision: 'wrong_stock', reason: `${tokenAddress} is the issuer-listed ${c.issuer_symbol}, not ${claimedSymbol}. Check which stock was meant.`, use_instead: null, verify: b, cross_check: c }
+        if (claimedSymbol && ticker(claimedSymbol) !== ticker(c.issuer_symbol)) return { allow: false, decision: 'wrong_stock', reason: `${tokenAddress} is the issuer-listed ${c.issuer_symbol}, not ${symbolOf(claimedSymbol) || 'the stock claimed'}. Check which stock was meant.`, use_instead: null, verify: b, cross_check: c }
         return { allow: true, decision: 'listed', reason: `${b.symbol} at ${b.address} is on the ${b.registries_checked.join(', ')} registry, confirmed against the issuer's own list (${c.status}).`, use_instead: null, verify: b, cross_check: c }
       }
       return { allow: true, decision: 'listed', reason: `${b.symbol} at ${b.address} is on the ${b.registries_checked.join(', ')} registry.`, use_instead: null, verify: b }
@@ -488,7 +510,7 @@ export function createGuard ({ endpoint = DEFAULT_ENDPOINT, fetchImpl = globalTh
 
   // ── The chain itself, on Base (0.5.0): the token's pause and the sequencer, at one block ──────────────────────────
   async function rpcBatch (calls) {
-    const r = await fetchImpl(rpcUrl, { method: 'POST', signal: AbortSignal.timeout(timeoutMs), headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify(calls.map((c, i) => ({ jsonrpc: '2.0', id: i + 1, ...c }))) })
+    const r = await fetchImpl(rpcUrl, { ...FETCH_FRESH, method: 'POST', signal: AbortSignal.timeout(timeoutMs), headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify(calls.map((c, i) => ({ jsonrpc: '2.0', id: i + 1, ...c }))) })
     if (!r || !r.ok) throw new Error(`the RPC answered HTTP ${r ? r.status : 'nothing'}`)
     const j = await readJsonCapped(r)
     if (!Array.isArray(j) || j.length !== calls.length) throw new Error('the RPC did not answer every call')
@@ -569,10 +591,16 @@ export function createGuard ({ endpoint = DEFAULT_ENDPOINT, fetchImpl = globalTh
     // An answer that came back but is malformed (a listed answer without a ticker-shaped symbol, an answer about another
     // address) is not an outage: the server answered, wrongly. failOpen never turns it into a buy (pre-merge audit, 08.12).
     const wrongShape = v.malformed === true
-    const allow = contradicted || wrongShape ? false : failOpen
+    // failOpen is for an outage, never for an address a listed answer would be refused for (outside review, 12.12): on
+    // Base, one without the issuer's form. And a 429 is no outage: it is this caller over its limit, which an agent can
+    // bring about on purpose.
+    const prefix = ISSUER_ADDRESS_PREFIX[chain]
+    const wrongForm = Boolean(prefix) && !String(tokenAddress).toLowerCase().startsWith(prefix)
+    const limited = v.status === 'rate_limited'
+    const allow = contradicted || wrongShape || wrongForm || limited ? false : failOpen
     // The server's own error text is not repeated: only its reason code, or what this guard saw (status, HTTP code).
     const saw = v.http ? `HTTP ${v.http}` : String(v.body && v.body.error || v.status).replace(/[^\w .,:()'-]/g, '').slice(0, 120)
-    return { allow, decision: 'unknown', reason: `Could not check ${tokenAddress} on ${chain} (${reason ? 'no verdict: ' + reason : saw}). ${contradicted ? 'The chain contradicts the issuer list for it: not buying, whatever failOpen says.' : wrongShape ? 'The answer is malformed: not buying, whatever failOpen says.' : allow ? 'Allowed because failOpen is set.' : 'Not buying a token that could not be checked.'}`, use_instead: null, verify: v.body }
+    return { allow, decision: 'unknown', reason: `Could not check ${tokenAddress} on ${chain} (${reason ? 'no verdict: ' + reason : saw}). ${contradicted ? 'The chain contradicts the issuer list for it: not buying, whatever failOpen says.' : wrongShape ? 'The answer is malformed: not buying, whatever failOpen says.' : wrongForm ? `It does not have the address form of every ${ISSUER_OF[chain]} stock token (${prefix}…): not buying, whatever failOpen says.` : limited ? 'The check was refused for the rate limit, which is not an outage: not buying, whatever failOpen says.' : allow ? 'Allowed because failOpen is set.' : 'Not buying a token that could not be checked.'}`, use_instead: null, verify: v.body }
   }
 
   /**
@@ -642,7 +670,9 @@ export function createGuard ({ endpoint = DEFAULT_ENDPOINT, fetchImpl = globalTh
   // above the threshold. A refusal is passed on as it is.
   async function afterDecide (d, { chain, tokenAddress, usd, spent }) {
     if (!policy || !d.allow) return d
-    const sym = d.verify && typeof d.verify.symbol === 'string' ? d.verify.symbol : null
+    // Only a symbol in the shape of a ticker is held to the lists and repeated (outside review, 12.12): under failOpen the
+    // answer may be an error body, and its text is not ours to repeat.
+    const sym = d.verify ? symbolOf(d.verify.symbol) : null
     // A stock the answer does not name cannot be held to a list: refused, never let through (outside review, 08.12).
     if (sym == null && (policy.allowTickers || policy.denyTickers)) return refusedBy('ticker_not_allowed', 'The answer does not name the stock, so the stock lists of the policy cannot be held.', d.verify)
     const c = policyCheck(policy, { ticker: sym, usd, spentUsd: 0 })
@@ -661,13 +691,18 @@ export function createGuard ({ endpoint = DEFAULT_ENDPOINT, fetchImpl = globalTh
    * review of #472, 11.12: a hold that had ended freed another buy's). Without it, the oldest live hold of the same
    * dollars does, so a caller that records by dollars alone never counts one buy twice.
    */
+  // `at` is in milliseconds, and never earlier than now: a buy is reported after it is made, and an earlier stamp (seconds
+  // taken for milliseconds, a day-old receipt) would drop it out of the day at once (outside review, 12.12). A later one
+  // is kept, which only holds the day longer. What a hold held is recorded at least: a smaller usd than the allow's
+  // never frees its dollars (outside review, 12.12).
   function recordBuy ({ usd, at = now(), hold = null } = {}) {
     if (!usdOk(usd) || !Number.isFinite(at)) throw new Error('recordBuy needs { usd } in dollars')
-    if (hold != null) holds.delete(hold)
+    let amount = usd
+    if (hold != null) { const h = holds.get(hold); if (h && h.usd > amount) amount = h.usd; holds.delete(hold) }
     else { heldNow(); for (const [id, h] of holds) if (h.usd === usd) { holds.delete(id); break } }
-    recorded.push({ usd, at })
+    recorded.push({ usd: amount, at: Math.max(at, now()) })
     const since = now() - POLICY_DAY_MS
-    while (recorded.length && recorded[0].at <= since) recorded.shift()
+    for (let i = recorded.length - 1; i >= 0; i--) if (recorded[i].at <= since) recorded.splice(i, 1)
   }
 
   /** A buy the guard allowed that will not be made: its dollars go back to the day. Takes the decision or its hold_id. */

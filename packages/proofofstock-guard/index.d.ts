@@ -131,7 +131,8 @@ export interface Guard {
   verifyMany (chain: Chain, addresses: string[]): Promise<VerifyManyResult>
   beforeBuy (p: BuyRequest): Promise<Decision>
   beforeBuyMany (chain: Chain, tokens: { tokenAddress: string, claimedSymbol?: string, usd?: number }[], options?: { spentLast24hUsd?: number }): Promise<Decision[]>
-  /** tell the guard a buy went through, for the policy's rolling 24 hours (in memory, this process only) */
+  /** tell the guard a buy went through, for the policy's rolling 24 hours (in memory, this process only). at is in milliseconds
+   *  (Date.now()) and never earlier than now; with hold, the larger of usd and the held dollars counts. */
   recordBuy (buy: { usd: number, at?: number, hold?: string | null }): void
   /** an allowed buy that will not be made: its held dollars go back to the day; true when a hold was released */
   releaseBuy (decisionOrHoldId: Decision | string): boolean
@@ -151,7 +152,7 @@ export function policyCheck (policy: Readonly<Policy>, buy: { ticker?: string | 
 export function needsApproval (policy: Readonly<Policy> | null, usd: number): boolean
 /** The policy's day, in ms: a rolling 24 hours. */
 export const POLICY_DAY_MS: number
-/** How long an allowed buy holds its dollars against the day before recordBuy or releaseBuy, in ms. */
+/** How long an allowed buy holds its dollars against the day before recordBuy or releaseBuy, in ms: the whole day (24 h). An allow nobody records or releases counts as spent. */
 export const POLICY_HOLD_MS: number
 
 export const VERSION: string
@@ -168,8 +169,10 @@ export const ISSUER_ADDRESS_PREFIX: Readonly<{ base: string }>
 export const SYMBOL: RegExp
 /** How long the guard keeps an issuer list it read itself, in ms. */
 export const ISSUER_LIST_TTL_MS: number
-/** The server's no-verdict reasons that mean the chain contradicts the issuer's list: never bought, failOpen or not. */
+/** The server's no-verdict reasons that mean the chain contradicts the issuer's list: never bought, failOpen or not. Read-only: add, delete and clear throw. */
 export const CONTRADICTED: ReadonlySet<string>
+/** The fetch options every read of the guard carries: no HTTP cache, no redirect followed. */
+export const FETCH_FRESH: Readonly<{ cache: 'no-store', redirect: 'error' }>
 /** How long a failed read of an issuer's list is kept, in ms. */
 export const ISSUER_FAIL_TTL_MS: number
 /** Pages of an issuer's list the guard follows. */

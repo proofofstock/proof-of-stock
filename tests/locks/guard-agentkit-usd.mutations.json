@@ -1,0 +1,28 @@
+{
+  "_finding": "Outside adversarial review of the guard, 12.12 (M2): the AgentKit action could not carry usd, so under a policy it refused every buy and never named a contract to use instead. It now takes usd, requires it when the guard has a policy, asks the use-instead check about the same dollars, and releases the hold that check took.",
+  "target": "packages/proofofstock-guard/agentkit.mjs",
+  "runner": [
+    "node",
+    "packages/proofofstock-guard/index.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the schema does not require usd under a policy",
+      "find": "  const inputSchema = guard.policy\n",
+      "replace": "  const inputSchema = false\n",
+      "expect": "FAIL M2: with a policy, the action's schema requires usd"
+    },
+    {
+      "name": "the use-instead check asks without the dollars",
+      "find": "claimedSymbol: a.claimedSymbol, usd: a.usd })",
+      "replace": "claimedSymbol: a.claimedSymbol })",
+      "expect": "FAIL M2: under a policy, an impostor still names the listed contract to use instead"
+    },
+    {
+      "name": "the use-instead check keeps its hold",
+      "find": "        guard.releaseBuy(again)\n",
+      "replace": "",
+      "expect": "FAIL M2: ...and that probe holds nothing"
+    }
+  ]
+}

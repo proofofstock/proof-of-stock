@@ -74,8 +74,8 @@
     },
     {
       "name": "recordBuy with an ended hold falls back to another's",
-      "find": "    if (hold != null) holds.delete(hold)\n",
-      "replace": "    if (hold != null && holds.has(hold)) holds.delete(hold)\n",
+      "find": "    if (hold != null) { const h = holds.get(hold); if (h && h.usd > amount) amount = h.usd; holds.delete(hold) }\n",
+      "replace": "    if (hold != null && holds.has(hold)) { const h = holds.get(hold); if (h && h.usd > amount) amount = h.usd; holds.delete(hold) }\n",
       "expect": "FAIL recordBuy with a hold that already ended touches no other hold"
     }
   ]

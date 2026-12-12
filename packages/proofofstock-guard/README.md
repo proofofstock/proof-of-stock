@@ -29,7 +29,7 @@ answer comes from [proofofstock.com](https://proofofstock.com).
   Ondo token in a batch read as Robinhood's in a browser, where the issuer's list is not read.
 - **The issuer's word over the site's, for the stock and for the look-alike (0.4.2).** The guard keeps the symbol the
   issuer's own list gives each address. A listed answer whose symbol is not the issuer's is `unknown` and never bought,
-  `failOpen` or not, so a site that was broken into cannot sell one listed stock as another. This holds where the guard reads the issuer's list itself (`crossCheck`, on by default outside a browser). An issuer record with no ticker-shaped symbol is not bought either, and neither is a malformed answer (0.4.3). **What `failOpen: true` still allows:** an answer the guard could not check at all (proofofstock.com unreachable or answering 5xx, the issuer's list unreadable, or a `list_proof` missing, stale or too old) is bought on the site's word, its symbol included. That is what failing open means; leave it off when that word is not enough. A look-alike answer about
+  `failOpen` or not, so a site that was broken into cannot sell one listed stock as another. This holds where the guard reads the issuer's list itself (`crossCheck`, on by default outside a browser). An issuer record with no ticker-shaped symbol is not bought either, and neither is a malformed answer (0.4.3). **What `failOpen: true` still allows:** an answer the guard could not check at all (proofofstock.com unreachable or answering 5xx, the issuer's list unreadable, or a `list_proof` missing, stale or too old) is bought on the site's word, its symbol included. That is what failing open means; leave it off when that word is not enough. It never covers, on Base, an address without the issuer's address form (`0xb200000000000000000000…`), nor a check refused for the rate limit (`429`): the first is no issuer token whatever the outage, the second is the server answering (0.6.3). A look-alike answer about
   an address the issuer's own list has is `unknown`, not `impostor`. `use_instead` is only a well-formed address of the
   issuer's form that is on the issuer's list as the guard read it, under the symbol of the stock imitated (and of the
   stock asked for, when `claimedSymbol` is given); otherwise it is `null`. A reason repeats only a ticker-shaped symbol, a checked address and a reason code, never other text of the answer.
@@ -128,13 +128,25 @@ a typo never switches a limit off.
   the day before anything is awaited, so calls in flight together never share the same room (three buys of $60 asked
   in parallel under $100 a day: one is allowed). The decision carries `hold_id`: `recordBuy({ usd, hold })` turns the
   hold into the record (a `recordBuy({ usd })` without it takes the oldest hold of the same dollars), and
-  `releaseBuy(decision)` gives the dollars back when the buy will not be made. A hold nobody settles ends after
-  `POLICY_HOLD_MS` (ten minutes), counted from the allow. A hold that ran out before the allow (an approval that took
-  longer) is taken again only if the day still has room; otherwise the buy is refused, `max_per_day`. With `hold`,
-  `recordBuy` touches that hold only, even one that has already ended.
+  `releaseBuy(decision)` gives the dollars back when the buy will not be made. **An allow counts against the day
+  unless it is released (0.6.3).** A hold nobody settles lasts `POLICY_HOLD_MS`, which is the whole day (24 hours),
+  counted from the allow: a buy that went through and was never recorded is still counted, so forgetting `recordBuy`
+  over-restricts and never under-restricts. Call `releaseBuy` for every allow you do not act on. A hold that ran out
+  before the allow (an approval that took longer) is taken again only if the day still has room; otherwise the buy is
+  refused, `max_per_day`. With `hold`, `recordBuy` touches that hold only, even one that has already ended, and counts
+  the larger of `usd` and the dollars held. `at` is in milliseconds (`Date.now()`), and a time earlier than now is
+  counted as now.
+- **One allow is one buy.** The guard never sees the swap: an allow used for several swaps is counted once. Ask
+  `beforeBuy` for each swap.
 - **The day is kept in memory, in one process.** `recordBuy` counts into this guard only: a restart forgets it, and two
   processes (or two guards) each have a day of their own. Keep the record yourself and pass `spentLast24hUsd` to
   `beforeBuy` (and `beforeBuyMany`) whenever more than one process buys, or one may restart.
+- **Tickers are written as the issuer writes them:** `NVDA` or `NVDAc`. A lowercase `nvdac` is read as the ticker
+  `NVDAC`, not as NVDA on Base: the trailing `c` is dropped only from an uppercase ticker, because in lowercase it
+  cannot be told apart from a ticker that ends in C (`bac` is BAC). A list written in lowercase refuses more, never less.
+- **Two allow lists with nothing in common allow nothing.** `tighterPolicy` then returns an empty `allowTickers`, and
+  `createGuard` refuses that policy at setup: a guard that could allow nothing is a configuration mistake to fix, not
+  one to run.
 - `beforeBuyMany` holds the day to the whole list, in order. `normalizePolicy`, `tighterPolicy` (the stricter of two:
   a second policy only ever tightens), `policyCheck` and `needsApproval` are exported for your own code.
 
@@ -182,6 +194,10 @@ const stockGuard = customActionProvider({
 })
 // add stockGuard to the agent's action providers; the description tells the model to call it before any stock buy
 ```
+
+With a spending policy (`guardAction({ policy })`), the action's input carries `usd` and `g.inputSchema` requires it:
+add `usd: z.number().positive()` to the zod schema. An ALLOW names the hold it took; once the swap went through call
+`g.guard.recordBuy({ usd, hold })`, or `g.guard.releaseBuy(hold)` when it will not be made (0.6.3).
 
 ## MCP
 

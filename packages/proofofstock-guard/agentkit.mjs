@@ -17,6 +17,7 @@ export const ACTION_INPUT_SCHEMA = Object.freeze({
     chain: { type: 'string', enum: ['base', 'robinhood'], description: 'base = Coinbase tokens (symbols end in c, e.g. NVDAc); robinhood = Robinhood Chain' },
     tokenAddress: { type: 'string', pattern: '^0x[0-9a-fA-F]{40}$', description: 'the contract about to be bought' },
     claimedSymbol: { type: 'string', description: 'the stock the user asked for, e.g. NVDA' },
+    usd: { type: 'number', exclusiveMinimum: 0, description: 'the dollars about to be spent on this buy; required when the guard has a spending policy' },
   },
   required: ['chain', 'tokenAddress'],
   additionalProperties: false,
@@ -32,19 +33,30 @@ const ADDRESS = /^0x[0-9a-f]{40}$/
  */
 export function guardAction (guardOptions) {
   const guard = createGuard(guardOptions)
+  // Outside review 12.12 (M2): with a spending policy the dollars are part of the question. The action's schema then
+  // requires them, so a model cannot leave them out, and the "Use instead" probe asks about the same dollars.
+  const inputSchema = guard.policy
+    ? Object.freeze({ ...ACTION_INPUT_SCHEMA, required: Object.freeze([...ACTION_INPUT_SCHEMA.required, 'usd']) })
+    : ACTION_INPUT_SCHEMA
   return {
     name: ACTION_NAME,
     description: ACTION_DESCRIPTION,
-    inputSchema: ACTION_INPUT_SCHEMA,
+    inputSchema,
+    /** the guard behind the action: call guard.recordBuy({ usd, hold }) after the swap, or guard.releaseBuy(hold) when there is none */
+    guard,
     async invoke (args) {
-      const d = await guard.beforeBuy(args || {})
+      const a = args || {}
+      const d = await guard.beforeBuy(a)
       let instead = ''
       const u = typeof d.use_instead === 'string' ? d.use_instead.toLowerCase() : null
       if (!d.allow && u && ADDRESS.test(u)) {
-        const again = await guard.beforeBuy({ chain: args.chain, tokenAddress: u, claimedSymbol: args.claimedSymbol })
+        const again = await guard.beforeBuy({ chain: a.chain, tokenAddress: u, claimedSymbol: a.claimedSymbol, usd: a.usd })
+        // Only a suggestion: a buy of it is asked again, and holds its own dollars then.
+        guard.releaseBuy(again)
         if (again.allow === true && again.decision === 'listed') instead = ` Use instead: ${u}.`
       }
-      return `${d.allow ? 'ALLOW' : 'REFUSE'} (${d.decision}): ${d.reason}${instead}`
+      const held = d.allow && d.hold_id ? ` Holds $${a.usd} of the day as ${d.hold_id} until recorded or released (24 h at most).` : ''
+      return `${d.allow ? 'ALLOW' : 'REFUSE'} (${d.decision}): ${d.reason}${held}${instead}`
     },
   }
 }

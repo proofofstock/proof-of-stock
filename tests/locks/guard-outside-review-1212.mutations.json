@@ -1,0 +1,76 @@
+{
+  "_finding": "Outside adversarial review of the guard, 12.12: an allow counts against the day unless released (the hold lasts the day); recordBuy clamps its time to now and counts at least the held dollars; failOpen never buys a Base address without the issuer prefix nor through a 429; the list age is read on the guard clock and must be finite and not negative; every read asks for no cache and no redirect; CONTRADICTED is read-only; a policy is read once; a claimed symbol is echoed only as a ticker.",
+  "target": "packages/proofofstock-guard/index.mjs",
+  "runner": [
+    "node",
+    "packages/proofofstock-guard/index.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a hold lapses after ten minutes again",
+      "find": "export const POLICY_HOLD_MS = POLICY_DAY_MS",
+      "replace": "export const POLICY_HOLD_MS = 10 * 60 * 1000",
+      "expect": "FAIL H1: an allow neither recorded nor released still counts eleven minutes later"
+    },
+    {
+      "name": "recordBuy keeps a time in the past",
+      "find": "at: Math.max(at, now()) })",
+      "replace": "at })",
+      "expect": "FAIL H2: recordBuy with `at` in seconds"
+    },
+    {
+      "name": "recordBuy counts less than the hold",
+      "find": " if (h && h.usd > amount) amount = h.usd;",
+      "replace": "",
+      "expect": "FAIL M4: recordBuy of $1 against a $60 hold counts $60"
+    },
+    {
+      "name": "failOpen buys an address without the prefix",
+      "find": " || wrongForm || limited ? false",
+      "replace": " || limited ? false",
+      "expect": "FAIL failOpen with the registry down does not buy a Base address without the issuer"
+    },
+    {
+      "name": "a rate limit is an outage again",
+      "find": " || wrongForm || limited ? false",
+      "replace": " || wrongForm ? false",
+      "expect": "FAIL failOpen does not buy through a rate limit (429)"
+    },
+    {
+      "name": "a negative age is fresh",
+      "find": "Number.isFinite(age) && age >= 0)",
+      "replace": "Number.isFinite(age))",
+      "expect": "FAIL M1: a negative registry_age_s is not fresh"
+    },
+    {
+      "name": "the list age is read on the machine clock",
+      "find": "(now() - Date.parse(p.read_at))",
+      "replace": "(Date.now() - Date.parse(p.read_at))",
+      "expect": "FAIL M1: read_at is aged on the guard's own clock"
+    },
+    {
+      "name": "reads may be cached or redirected",
+      "find": "Object.freeze({ cache: 'no-store', redirect: 'error' })",
+      "replace": "Object.freeze({})",
+      "expect": "FAIL M5/L1: every fetch the guard makes asks for no cache and no redirect"
+    },
+    {
+      "name": "CONTRADICTED can be emptied",
+      "find": "  for (const m of ['add', 'delete', 'clear']) Object.defineProperty(s, m, { value: () => { throw new TypeError('CONTRADICTED is read-only') } })\n",
+      "replace": "",
+      "expect": "FAIL L2: CONTRADICTED refuses add, delete and clear"
+    },
+    {
+      "name": "a policy field is read twice",
+      "find": "  const out = { maxPerBuyUsd, maxPerDayUsd }",
+      "replace": "  const out = { maxPerBuyUsd: p.maxPerBuyUsd, maxPerDayUsd }",
+      "expect": "FAIL L3: a policy field is read once"
+    },
+    {
+      "name": "a claimed symbol is echoed raw",
+      "find": "not ${symbolOf(claimedSymbol) || 'the stock claimed'}. Check which stock was meant.`, use_instead: null, verify: b }",
+      "replace": "not ${claimedSymbol}. Check which stock was meant.`, use_instead: null, verify: b }",
+      "expect": "FAIL L5: a claimed symbol with a line break is not echoed into the reason"
+    }
+  ]
+}

@@ -104,14 +104,14 @@
     },
     {
       "name": "failOpen buys a record the chain contradicts",
-      "find": "    const allow = contradicted || wrongShape ? false : failOpen\n",
-      "replace": "    const allow = wrongShape ? false : failOpen\n",
+      "find": "    const allow = contradicted || wrongShape || wrongForm || limited ? false : failOpen\n",
+      "replace": "    const allow = wrongShape || wrongForm || limited ? false : failOpen\n",
       "expect": "FAIL failOpen never buys a record the server holds as factory_conflict"
     },
     {
       "name": "the prefix mismatch is not taken as a contradiction",
-      "find": "export const CONTRADICTED = Object.freeze(new Set(['factory_conflict', 'issuer_prefix_mismatch']))",
-      "replace": "export const CONTRADICTED = Object.freeze(new Set(['factory_conflict']))",
+      "find": "export const CONTRADICTED = frozenSet(['factory_conflict', 'issuer_prefix_mismatch'])",
+      "replace": "export const CONTRADICTED = frozenSet(['factory_conflict'])",
       "expect": "FAIL failOpen never buys a record the server holds as issuer_prefix_mismatch"
     },
     {
