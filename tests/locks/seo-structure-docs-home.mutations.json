@@ -1,0 +1,22 @@
+{
+  "_finding": "SEO structure (12.12): the docs home was titled by the README's heading, \"… · Proof of Stock Docs\", with its first line cut at 160 characters as the description.",
+  "target": "apps/stocks-docs.mjs",
+  "runner": [
+    "node",
+    "apps/seo-structure.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the README heading as the title",
+      "find": "<title>${esc(rel === 'README.md' ? DOCS_HOME_HEAD.title :",
+      "replace": "<title>${esc(false ? DOCS_HOME_HEAD.title :",
+      "expect": "FAIL each title says what the page gives, then the site: \"What you find · Proof of Stock\" (the home: the name first)"
+    },
+    {
+      "name": "the cut first line as the description",
+      "find": "content=\"${esc(rel === 'README.md' ? DOCS_HOME_HEAD.description :",
+      "replace": "content=\"${esc(false ? DOCS_HOME_HEAD.description :",
+      "expect": "FAIL each description is 120–160 characters"
+    }
+  ]
+}

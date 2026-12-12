@@ -117,7 +117,7 @@ const page = tokenPage({ ticker: 'NVDA', versions: v, lookalikes: la, faq, dataA
 console.log('the sitemap')
 {
   const urls = sitemapUrls({ site: 'https://s.example', docs: [], symbols: { base: ['NVDAc'] }, tickers: ['NVDA', 'TSLA', 'NVDA'] }).map((u) => u.loc)
-  check('one /token page per ticker, once, beside the passports', urls.filter((u) => u === 'https://s.example/token/NVDA').length === 1 && urls.includes('https://s.example/token/TSLA') && urls.includes('https://s.example/?base=NVDAc'))
+  check('one /token page per ticker, once; the passports by short link are not listed (a query URL, SEO structure 12.12)', urls.filter((u) => u === 'https://s.example/token/NVDA').length === 1 && urls.includes('https://s.example/token/TSLA') && !urls.some((u) => u.includes('?')))
   check('a ticker is percent-encoded in its URL', sitemapUrls({ site: 'x', docs: [], tickers: ['A&B'] }).some((u) => u.loc === 'x/token/A%26B'))
 }
 
@@ -224,7 +224,7 @@ console.log('served')
     check('an Impostor Report case links the ticker page of the share', irCase.status === 200 && (await irCase.text()).includes('href="./token/NVDA"'))
     check('a word that is no ticker at all is a 404 too', (await get('/token/%3Cscript%3E')).status === 404 && (await get('/token/')).status === 404 && (await get('/token')).status === 404)
     const sm = await (await get('/sitemap.xml')).text()
-    check('the sitemap lists one page per listed share, and keeps the passports', sm.includes('<loc>https://proofofstock.com/token/NVDA</loc>') && sm.includes('<loc>https://proofofstock.com/token/TSLA</loc>') && sm.includes('<loc>https://proofofstock.com/?base=NVDAc</loc>'))
+    check('the sitemap lists one page per listed share, and no passport by its query link', sm.includes('<loc>https://proofofstock.com/token/NVDA</loc>') && sm.includes('<loc>https://proofofstock.com/token/TSLA</loc>') && !sm.includes('?base='))
     const llms = await (await get('/llms.txt')).text()
     check('llms.txt as served carries the example questions with the site\'s own address', llms.includes('## Example questions') && llms.includes('→ GET https://proofofstock.com/token/NVDA'))
   } finally {

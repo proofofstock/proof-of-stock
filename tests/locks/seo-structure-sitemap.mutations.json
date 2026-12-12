@@ -1,0 +1,40 @@
+{
+  "_finding": "SEO structure (12.12): the sitemap lists no query URL (the live one listed ?base= passports), the site's sections first with a lastmod each, the key docs only, and the site's JSON-LD names it also as proofofstock.",
+  "target": "apps/stocks-seo.mjs",
+  "runner": [
+    "node",
+    "apps/seo-structure.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a passport by its short link comes back",
+      "find": "].filter((u) => !u.loc.includes('?'))",
+      "replace": "{ loc: `${site}/?base=NVDAc` }]",
+      "expect": "FAIL no URL in it carries a query (no ?base= passport)"
+    },
+    {
+      "name": "the docs before the sections",
+      "find": "...MAIN_SECTIONS.filter((p) => p !== '/docs/' || have.has('README.md'))",
+      "replace": "...MAIN_SECTIONS.slice().reverse().filter((p) => p !== '/docs/' || have.has('README.md'))",
+      "expect": "FAIL the site's sections come first, in the header's order"
+    },
+    {
+      "name": "the live sections dated by the release",
+      "find": "lastmod: LIVE_SECTIONS.has(p) ? today : released",
+      "replace": "lastmod: released",
+      "expect": "FAIL the live sections carry the day the sitemap is built"
+    },
+    {
+      "name": "every doc file back in the sitemap",
+      "find": "'explanation/threat-model.md',\n])",
+      "replace": "'explanation/threat-model.md',\n  'legal.md',\n  'changelog.md',\n])",
+      "expect": "FAIL the docs are the key pages, not every file: no changelog, no legal page"
+    },
+    {
+      "name": "the site no longer also known as proofofstock",
+      "find": "alternateName: ['proofofstock', ",
+      "replace": "alternateName: [",
+      "expect": "FAIL each names the site in JSON-LD: WebSite \"Proof of Stock\", also known as proofofstock, at the site's root"
+    }
+  ]
+}

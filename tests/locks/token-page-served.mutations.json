@@ -1,7 +1,10 @@
 {
   "_finding": "The server serves one page per share at one address, cached like /now, 503 rather than 404 while no issuer list is fresh, lists each share in the sitemap, and its JSON-LD answers with the page's own words; llms.txt names the page among its example questions.",
   "target": "apps/stocks-web.mjs",
-  "runner": ["node", "apps/token-page.test.mjs"],
+  "runner": [
+    "node",
+    "apps/token-page.test.mjs"
+  ],
   "mutations": [
     {
       "name": "the ticker page is never cached",
@@ -19,7 +22,7 @@
       "name": "the sitemap leaves the ticker pages out",
       "find": ", tickers: listedTickers() }))",
       "replace": " }))",
-      "expect": "FAIL the sitemap lists one page per listed share, and keeps the passports"
+      "expect": "FAIL the sitemap lists one page per listed share, and no passport by its query link"
     },
     {
       "name": "llms.txt loses its example questions",

@@ -1,7 +1,10 @@
 {
   "_finding": "A ticker page's FAQPage must say what the page shows, word for word, with a breadcrumb: structured data that differs from the visible page is what search engines penalise and answer engines misquote.",
   "target": "apps/stocks-seo.mjs",
-  "runner": ["node", "apps/token-page.test.mjs"],
+  "runner": [
+    "node",
+    "apps/token-page.test.mjs"
+  ],
   "mutations": [
     {
       "name": "the FAQ's answer is not the page's answer",
@@ -19,7 +22,7 @@
       "name": "the ticker pages are not in the sitemap",
       "find": "    ...[...new Set(tickers)].filter(Boolean).sort().map((t) => ({ loc: `${site}/token/${encodeURIComponent(t)}` })),\n",
       "replace": "",
-      "expect": "FAIL one /token page per ticker, once, beside the passports"
+      "expect": "FAIL one /token page per ticker, once; the passports by short link are not listed (a query URL, SEO structure 12.12)"
     }
   ]
 }

@@ -18,6 +18,9 @@ export const SITE_TITLE = 'Proof of Stock'
 export const SITE_HEADLINE = 'The pre-trade layer for AI agents buying tokenized stocks.'
 export const SITE_TAGLINE = 'We prove the token, quote your size, dry-run the swap and hold your limits, before anything is signed.'
 export const SITE_DESCRIPTION = SITE_HEADLINE + ' ' + SITE_TAGLINE + ' Tokenized stocks (RWA) on Base, read-only: the issuer list by its hash, real quotes for your size and a dry run of the very swap.'
+/** The landing's meta description: the headline and the four verbs, inside the 160 characters a search result shows
+ *  (SEO structure, 12.12). SITE_DESCRIPTION, longer, stays the app's own description in the JSON-LD. */
+export const HOME_DESCRIPTION = SITE_HEADLINE + ' We prove the token, quote your size, dry-run the swap and hold your limits, before signing.'
 /** The landing's own <title>: the name, then what it is. Other pages keep "· Proof of Stock" after their own title. */
 export const HOME_TITLE = SITE_TITLE + ': ' + SITE_HEADLINE.replace(/^The /, 'the ').replace(/\.$/, '')
 const CHAIN_LABEL = Object.freeze({ base: 'Base', robinhood: 'Robinhood Chain' })
@@ -55,7 +58,7 @@ export function metaFor ({ chain, record, latest, impostor } = {}) {
       description: `This contract is not in the issuer's registry, but its ${impostor.kind === 'registry_symbol' ? 'symbol is the same as' : 'name copies'} a listed stock token. See the issuer's own contract.`,
     }
   }
-  return { title: HOME_TITLE, description: SITE_DESCRIPTION }
+  return { title: HOME_TITLE, description: HOME_DESCRIPTION }
 }
 
 

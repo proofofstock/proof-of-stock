@@ -124,7 +124,7 @@ try {
   const tlAddrs = (tl.json && tl.json.tokens || []).map((t) => String(t.address).toLowerCase())
   check('/tokenlist.json carries trusted records only (the same source as every other route)', tl.status === 200 && tlAddrs.includes(OK) && ![NEW, OLD, SECONDLESS, REV, FOREIGN].some((a) => tlAddrs.includes(a)), JSON.stringify([tl.status, tlAddrs.length]))
   const sitemap = await s1.get('/sitemap.xml')
-  check('the sitemap lists trusted records only', sitemap.text.includes('OKc') && !sitemap.text.includes('NEWc') && !sitemap.text.includes('OLDc'))
+  check('the sitemap lists trusted records only: the share of a trusted one, never a held one', sitemap.text.includes('/token/OK<') && !sitemap.text.includes('/token/NEW<') && !sitemap.text.includes('/token/OLD<'))
   // simulate_buy goes through the same gate (docs/simulate-buy-tz.md §4.1): a held record gets the 503 with its reason,
   // by address and by ticker, over HTTP and MCP, and no aggregator or RPC call is made for it.
   outsideCalls = 0

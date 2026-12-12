@@ -77,8 +77,8 @@ export function demoPage ({ version, assets }) {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Demo Agent: it finds the real stock · Proof of Stock</title>
-  <meta name="description" content="Ask for a stock token on Base. The Demo Agent searches the market, Proof of Stock tells the fakes from the issuer's original, and Proof of Stock simulates the buy, a live quote held to the issuer's price and a dry run of the swap, before the agent hands you a swap on Aerodrome. Live data, no keys, nothing signed.">
+  <title>Demo Agent: it finds the issuer's stock token and dry-runs the buy · Proof of Stock</title>
+  <meta name="description" content="Ask for a stock token on Base. The Demo Agent tells the issuer's token from the look-alikes, quotes your size and dry-runs the swap. Live data, nothing signed.">
   <meta name="theme-color" content="#08090c" media="(prefers-color-scheme: dark)">
   <meta name="theme-color" content="#f4f6f9" media="(prefers-color-scheme: light)">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">

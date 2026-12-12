@@ -3,7 +3,7 @@
 //
 // Run: node apps/stocks-seo.test.mjs
 
-import { robotsTxt, AI_CRAWLERS, sitemapXml, sitemapUrls, docUrl, homeJsonLd, docJsonLd, pageJsonLd, CONTACT_EMAIL } from './stocks-seo.mjs'
+import { robotsTxt, AI_CRAWLERS, sitemapXml, sitemapUrls, MAIN_SECTIONS, SITEMAP_DOCS, docUrl, homeJsonLd, docJsonLd, pageJsonLd, CONTACT_EMAIL } from './stocks-seo.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -36,17 +36,18 @@ console.log('robots.txt')
 
 console.log('sitemap')
 {
-  const urls = sitemapUrls({ site: SITE, docs: ['README.md', 'how-to/b.md', 'reference/a.md', 'reference/passport.schema.json', 'legal.md'], released: '2026-11-11', symbols: { base: ['NVDAc', 'A&B', 'NVDAc'], robinhood: ['TSLA'] } })
+  const urls = sitemapUrls({ site: SITE, docs: ['README.md', 'how-to/check-before-buy.md', 'how-to/b.md', 'reference/tools.md', 'reference/passport.schema.json', 'legal.md', 'changelog.md'], released: '2026-11-11', today: '2026-12-12', tickers: ['NVDA', 'A&B', 'NVDA'] })
   const locs = urls.map((u) => u.loc)
-  check('the home first, then the docs home', locs[0] === SITE + '/' && locs[1] === SITE + '/docs/')
-  check('every markdown page, the schema file left out', locs.includes(SITE + '/docs/how-to/b.md') && locs.includes(SITE + '/docs/legal.md') && !locs.some((l) => /schema\.json|README/.test(l)))
-  check('/status, /history and the Demo Agent at /demo', locs.includes(SITE + '/status') && locs.includes(SITE + '/history') && locs.includes(SITE + '/demo'))
-  check('one short link per listed symbol, encoded, duplicates folded', locs.filter((l) => l === SITE + '/?base=NVDAc').length === 1 && locs.includes(SITE + '/?base=A%26B') && locs.includes(SITE + '/?robinhood=TSLA'))
-  check('the docs carry the release date, the live pages none', urls.find((u) => u.loc === SITE + '/docs/legal.md').lastmod === '2026-11-11' && !urls.find((u) => u.loc === SITE + '/status').lastmod && !urls.find((u) => u.loc === SITE + '/?robinhood=TSLA').lastmod)
+  check('the site\'s sections first, in the header\'s order (SEO structure, 12.12)', MAIN_SECTIONS.join() === '/,/now,/impostors,/demo,/docs/,/api,/history,/status' && locs.slice(0, MAIN_SECTIONS.length).join() === MAIN_SECTIONS.map((p) => SITE + p).join())
+  check('each section has a lastmod: the release for the home, the docs, /demo and /api, the build day for the live ones', urls.slice(0, MAIN_SECTIONS.length).every((u) => u.lastmod === (/\/(now|impostors|history|status)$/.test(u.loc) ? '2026-12-12' : '2026-11-11')), JSON.stringify(urls.slice(0, 8)))
+  check('then the key docs only, with the release date: not every file, not the schema, not the changelog or legal page', locs.includes(SITE + '/docs/how-to/check-before-buy.md') && locs.includes(SITE + '/docs/reference/tools.md') && !locs.some((l) => /schema\.json|README|legal|changelog|how-to\/b\.md/.test(l)) && urls.find((u) => u.loc === SITE + '/docs/reference/tools.md').lastmod === '2026-11-11' && SITEMAP_DOCS.every((k) => k.endsWith('.md')))
+  check('one /token page per ticker, encoded, duplicates folded, after the docs', locs.filter((l) => l === SITE + '/token/NVDA').length === 1 && locs.includes(SITE + '/token/A%26B') && locs.indexOf(SITE + '/token/A%26B') > locs.indexOf(SITE + '/docs/reference/tools.md'))
+  check('no URL carries a query: no passport by its short link (?base=NVDAc)', !locs.some((l) => l.includes('?')) && !sitemapUrls({ site: SITE, docs: [], symbols: { base: ['NVDAc'] } }).some((u) => u.loc.includes('?')))
+  check('without a docs home there is no /docs/ to list', !sitemapUrls({ site: SITE, docs: [] }).some((u) => u.loc === SITE + '/docs/'))
   const x = sitemapXml([{ loc: SITE + '/?a=1&b=<2>' }, { loc: SITE + '/?a=1&b=<2>' }, { loc: SITE + '/', lastmod: '2026-11-11' }, null])
   check('XML is escaped and each URL is listed once', x.includes('<loc>https://proofofstock.com/?a=1&amp;b=&lt;2&gt;</loc>') && (x.match(/<url>/g) || []).length === 2 && x.includes('<lastmod>2026-11-11</lastmod>'))
   check('the urlset is the sitemaps.org one', /^<\?xml version="1\.0" encoding="UTF-8"\?>\n<urlset xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9">\n/.test(x) && x.trimEnd().endsWith('</urlset>'))
-  check('no released date, no lastmod', !sitemapXml(sitemapUrls({ site: SITE, docs: ['legal.md'] })).includes('lastmod'))
+  check('no released date and no build day, no lastmod', !sitemapXml(sitemapUrls({ site: SITE, docs: ['README.md', 'reference/tools.md'] })).includes('lastmod'))
   check('docUrl: README.md is the docs home', docUrl(SITE, 'README.md') === SITE + '/docs/' && docUrl(SITE, 'legal.md') === SITE + '/docs/legal.md')
 }
 
@@ -57,6 +58,7 @@ console.log('JSON-LD')
   const g = home['@graph'], t = (k) => g.find((n) => n['@type'] === k)
   check('schema.org, one graph', home['@context'] === 'https://schema.org' && Array.isArray(g))
   check('the organisation is Proof of Stock, reachable at hello@ only, with a raster logo', t('Organization').name === 'Proof of Stock' && t('Organization').email === CONTACT_EMAIL && t('Organization').contactPoint.email === CONTACT_EMAIL && t('Organization').logo.url === seo.logo && CONTACT_EMAIL === 'hello@proofofstock.com')
+  check('the site is also known as proofofstock, the name people search for (SEO structure, 12.12)', t('WebSite').alternateName.includes('proofofstock') && t('WebSite').url === SITE + '/')
   check('the site, the organisation and the app share one name, the old product name gone', t('WebSite').name === 'Proof of Stock' && t('WebApplication').name === 'Proof of Stock' && t('SoftwareApplication').name === 'Proof of Stock MCP server' && !JSON.stringify(home).includes('Stock Token Passport'))
   check('the web app: free, its version, the preview image', t('WebApplication').softwareVersion === '9.9.9' && t('WebApplication').offers.price === '0' && t('WebApplication').image === seo.image)
   check('the MCP server is its own application, pointing at its tools reference', t('SoftwareApplication').url === SITE + '/mcp' && t('SoftwareApplication').softwareHelp.url === SITE + '/docs/reference/tools.md')

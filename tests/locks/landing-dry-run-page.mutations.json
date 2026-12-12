@@ -104,8 +104,8 @@
     },
     {
       "name": "the file's own description keeps the old words",
-      "find": "<meta name=\"description\" content=\"The pre-trade layer for AI agents buying tokenized stocks. We prove the token, quote your size, dry-run the swap and hold your limits, before anything is signed. ",
-      "replace": "<meta name=\"description\" content=\"Others tell you what a token is. We dry-run the trade before you sign it. ",
+      "find": "<meta name=\"description\" content=\"The pre-trade layer for AI agents buying tokenized stocks. We prove the token, quote your size, dry-run the swap and hold your limits, before signing.\">",
+      "replace": "<meta name=\"description\" content=\"Others tell you what a token is. We dry-run the trade before you sign it.\">",
       "expect": "FAIL the same words open the page description"
     },
     {

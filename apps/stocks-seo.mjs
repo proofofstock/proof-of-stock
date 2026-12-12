@@ -85,32 +85,49 @@ export function sitemapXml (urls) {
 /** The canonical web address of a docs file: README.md is the docs home. */
 export const docUrl = (site, rel) => rel === 'README.md' ? `${site}/docs/` : `${site}/docs/${rel}`
 
+/** The site's sections, in the order of the header and the footer: the pages a search result may show as sitelinks. */
+export const MAIN_SECTIONS = Object.freeze(['/', '/now', '/impostors', '/demo', '/docs/', '/api', '/history', '/status'])
+/** The sections whose content changes with the chain, not with a release: their lastmod is the day the sitemap is built. */
+const LIVE_SECTIONS = new Set(['/now', '/impostors', '/history', '/status'])
 /**
- * Every page worth a search result: the home, the docs (markdown pages; the JSON schema is a file, not a page),
- * /api, /status, /history, one passport per issuer-listed token by its short link (?base=NVDAc), and one page per share
- * that has an issuer-listed token (/token/NVDA). The listed symbols
- * come from the registries already in memory; an unlisted address is not a page of its own.
+ * The docs a search result should lead to: how to connect, the reference, the how-tos an agent needs before it buys, and
+ * how we work. The rest (the changelog, the legal page, the narrower how-tos) stays linked from the docs and crawlable,
+ * but out of the sitemap, so the sitemap names the site's structure rather than every file (SEO structure, 12.12).
+ */
+export const SITEMAP_DOCS = Object.freeze([
+  'tutorials/connect-an-agent.md',
+  'reference/tools.md',
+  'reference/http-api.md',
+  'reference/passport.md',
+  'how-to/check-before-buy.md',
+  'how-to/re-check-before-signing.md',
+  'how-to/compare-venues.md',
+  'how-to/test-your-agent.md',
+  'how-to/check-us.md',
+  'explanation/methodology.md',
+  'explanation/threat-model.md',
+])
+
+/**
+ * Every page worth a search result: the site's sections first (MAIN_SECTIONS, each with a lastmod), the key docs, and
+ * one page per share that has an issuer-listed token (/token/NVDA). No URL carries a query: a passport by its short link
+ * (?base=NVDAc) is a view of the home, and its share's /token page is the page of its own (SEO structure, 12.12).
+ * The listed tickers come from the registries already in memory; an unlisted address is not a page of its own.
  * @param {object} p
  * @param {string} p.site
- * @param {Iterable<string>} p.docs      docs keys (README.md, how-to/x.md, …)
- * @param {string|null} [p.released]     YYYY-MM-DD of this version: the docs and the home change only with a release
- * @param {Record<string, string[]>} [p.symbols]  chain → listed symbols
+ * @param {Iterable<string>} p.docs      docs keys (README.md, how-to/x.md, …): only those in SITEMAP_DOCS are listed
+ * @param {string|null} [p.released]     YYYY-MM-DD of this version: the home, the docs, /demo and /api change only with a release
+ * @param {string|null} [p.today]        YYYY-MM-DD the sitemap is built: the lastmod of the live sections
  * @param {Iterable<string>} [p.tickers]  the shares the issuers list, one ticker page each (/token/NVDA)
  */
-export function sitemapUrls ({ site, docs, released = null, symbols = {}, tickers = [] }) {
-  const pages = [...docs].filter((k) => k.endsWith('.md')).sort((a, b) => (a === 'README.md' ? -1 : b === 'README.md' ? 1 : a.localeCompare(b)))
+export function sitemapUrls ({ site, docs, released = null, today = null, tickers = [] }) {
+  const have = new Set(docs)
   return [
-    { loc: `${site}/`, lastmod: released },
-    ...pages.map((k) => ({ loc: docUrl(site, k), lastmod: released })),
-    { loc: `${site}/now` },
-    { loc: `${site}/impostors` },
-    { loc: `${site}/api` },
-    { loc: `${site}/demo` },
-    { loc: `${site}/status` },
-    { loc: `${site}/history` },
-    ...Object.entries(symbols).flatMap(([chain, list]) => [...new Set(list)].sort().map((s) => ({ loc: `${site}/?${chain}=${encodeURIComponent(s)}` }))),
+    ...MAIN_SECTIONS.filter((p) => p !== '/docs/' || have.has('README.md'))
+      .map((p) => ({ loc: site + p, lastmod: LIVE_SECTIONS.has(p) ? today : released })),
+    ...SITEMAP_DOCS.filter((k) => have.has(k)).map((k) => ({ loc: docUrl(site, k), lastmod: released })),
     ...[...new Set(tickers)].filter(Boolean).sort().map((t) => ({ loc: `${site}/token/${encodeURIComponent(t)}` })),
-  ]
+  ].filter((u) => !u.loc.includes('?'))
 }
 
 /** The nodes every page shares, so its own node can point at them by @id. */
@@ -122,7 +139,7 @@ function siteNodes (site, { logo }) {
       contactPoint: { '@type': 'ContactPoint', email: CONTACT_EMAIL, contactType: 'customer support', availableLanguage: 'en' },
       sameAs: [...PROFILES],
     },
-    { '@type': 'WebSite', '@id': `${site}/#website`, name: SITE_NAME, alternateName: ['proofofstock.com', 'proofofstock.xyz'], url: `${site}/`, inLanguage: 'en', publisher: { '@id': `${site}/#organization` } },
+    { '@type': 'WebSite', '@id': `${site}/#website`, name: SITE_NAME, alternateName: ['proofofstock', 'proofofstock.com', 'proofofstock.xyz'], url: `${site}/`, inLanguage: 'en', publisher: { '@id': `${site}/#organization` } },
   ]
 }
 

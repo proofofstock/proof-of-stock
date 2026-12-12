@@ -244,8 +244,8 @@ export function apiPage ({ origin, version, assets, tools, limits, pass = null }
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>API and prices · Proof of Stock</title>
-  <meta name="description" content="Every call Proof of Stock offers, with its price: the free HTTP API and MCP tools (${esc(String(perMinute))} units a minute, no key)${pass ? ` and a pass over x402 for ${esc(usdc(pass.priceUsd))} on Base` : ''}.">
+  <title>Free API and MCP tools, with limits and prices · Proof of Stock</title>
+  <meta name="description" content="${pass ? `Every call Proof of Stock offers and its price: the free HTTP API and MCP tools for agents (${esc(String(perMinute))} units a minute, no key) and an x402 pass for ${esc(usdc(pass.priceUsd))} on Base.` : `Every call Proof of Stock offers, with what it answers and its price: the free HTTP API and MCP tools for AI agents (${esc(String(perMinute))} units a minute, no key), read-only.`}">
   <meta name="theme-color" content="#08090c" media="(prefers-color-scheme: dark)">
   <meta name="theme-color" content="#f4f6f9" media="(prefers-color-scheme: light)">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">

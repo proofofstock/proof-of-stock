@@ -2279,7 +2279,7 @@ export function createStocksWeb ({
     if (sub === '/server.json') return SERVER_JSON_TEXT ? send(res, 200, SERVER_JSON_TEXT, 'application/json; charset=utf-8', { 'cache-control': 'public, max-age=3600', 'access-control-allow-origin': '*' }) : send(res, 404, { error: 'not found' })
     // The listed tokens come from the registries in memory, so the sitemap follows a listing within PAGE_CACHE_MS.
     if (sub === '/sitemap.xml') {
-      const build = () => sitemapXml(sitemapUrls({ site, docs: docs.keys(), released: releasedIso, symbols: Object.fromEntries(Object.keys(CHAINS).map((c) => [c, (freshRecords(c) || []).map((r) => r.symbol).filter(Boolean)])), tickers: listedTickers() }))
+      const build = () => sitemapXml(sitemapUrls({ site, docs: docs.keys(), released: releasedIso, today: new Date(now()).toISOString().slice(0, 10), tickers: listedTickers() }))
       return send(res, 200, cachedPage('/sitemap.xml', build), 'application/xml; charset=utf-8', { 'cache-control': 'public, max-age=3600' })
     }
     if (sub === '/llms.txt') return send(res, 200, llms, 'text/plain; charset=utf-8', { 'cache-control': 'public, max-age=3600', 'access-control-allow-origin': '*' })

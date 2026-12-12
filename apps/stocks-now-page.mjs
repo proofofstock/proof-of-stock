@@ -135,8 +135,8 @@ ${rows.map((r) => rowOf(chain, r, { now, session, lookalikes })).join('\n')}
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Now: the issuer's tokens against the chain · Proof of Stock</title>
-  <meta name="description" content="Every issuer-listed stock token with a current reading: how far the chain's price is from the issuer's, both prices, pool depth, and when and where each was read. Facts with their time, not advice.">
+  <title>Issuer tokens against the chain, live · Proof of Stock</title>
+  <meta name="description" content="Every issuer-listed stock token with a current reading: the chain's price against the issuer's, pool depth, and when and where each was read. Not advice.">
   <meta name="theme-color" content="#050608">
   <meta http-equiv="refresh" content="300">
   <link rel="stylesheet" href="${esc(assets.css)}">

@@ -141,11 +141,13 @@ export function reportMeta ({ summary, row = null, chains, read = chains }) {
     }
   }
   const most = summary.top.slice(0, 3).map((t) => cashtag(t.ticker)).join(', ')
+  // A search result shows about 160 characters: the most copied names stay only while the sentence fits (SEO structure, 12.12).
+  const withinSnippet = (head, mid, tail) => (head + mid + tail).length <= 160 ? head + mid + tail : head + tail
   return {
     title: `Impostor Report: look-alike stock tokens on ${where} · Proof of Stock`,
     description: read.length
-      ? `${summary.listed.toLocaleString('en-US')} contracts pose as an issuer's stock token on ${readWhere}${most ? `; most copied: ${most}` : ''}. Ranked and dated, each beside the issuer's real contract.`
-      : `Contracts that pose as an issuer's stock token on ${where}, ranked and dated, each beside the issuer's real contract. The list cannot be checked right now.`,
+      ? withinSnippet(`${summary.listed.toLocaleString('en-US')} contracts pose as an issuer's stock token on ${readWhere}`, most ? `; most copied: ${most}` : '', '. Ranked and dated, each beside the issuer\'s real contract.')
+      : `Contracts that pose as an issuer's stock token on ${where}, ranked and dated beside the real one. The list cannot be checked right now.`,
     imageAlt: `Impostor Report: look-alike stock tokens on ${where}, ranked and dated`,
   }
 }

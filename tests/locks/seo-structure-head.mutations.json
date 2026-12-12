@@ -1,0 +1,22 @@
+{
+  "_finding": "SEO structure (12.12): every page in the sitemap names its own sitemap URL as canonical, without a query, and says the same in og:title as in its <title>.",
+  "target": "evm/core/stocks/page-meta.mjs",
+  "runner": [
+    "node",
+    "apps/seo-structure.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a canonical with a query",
+      "find": "`<link rel=\"canonical\" href=\"${u}\">`",
+      "replace": "`<link rel=\"canonical\" href=\"${u}?ref=1\">`",
+      "expect": "FAIL its canonical link is its own sitemap URL, without a query"
+    },
+    {
+      "name": "og:title says something else",
+      "find": "`<meta property=\"og:title\" content=\"${t}\">`",
+      "replace": "`<meta property=\"og:title\" content=\"${t} \">`",
+      "expect": "FAIL og:title and og:description say the same"
+    }
+  ]
+}

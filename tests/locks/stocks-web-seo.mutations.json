@@ -19,10 +19,10 @@
       "expect": "FAIL an address that is neither listed nor a listed impostor is noindex"
     },
     {
-      "name": "the sitemap forgets the listed tokens",
-      "find": "(freshRecords(c) || []).map((r) => r.symbol)",
-      "replace": "[].map((r) => r.symbol)",
-      "expect": "FAIL ...and one passport per listed token by its short link"
+      "name": "the sitemap forgets the listed shares",
+      "find": ", tickers: listedTickers() }))",
+      "replace": ", tickers: [] }))",
+      "expect": "FAIL ...and one page per listed share, from the registries in memory"
     },
     {
       "name": "the docs home is canonical at README.md",

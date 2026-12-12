@@ -8,9 +8,9 @@
   "mutations": [
     {
       "name": "the Demo Agent is left out of the sitemap",
-      "find": "    { loc: `${site}/demo` },\n",
-      "replace": "",
-      "expect": "FAIL /status, /history and the Demo Agent at /demo"
+      "find": "'/impostors', '/demo', '/docs/'",
+      "replace": "'/impostors', '/docs/'",
+      "expect": "FAIL the site's sections first, in the header's order (SEO structure, 12.12)"
     }
   ]
 }
