@@ -9,7 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
-import { buildImpostorList, publishOutcome, writeAtomically, historyNotMigrated, DatasetMissing, INTERNAL_FILE, MAX_INTERNAL_CANDIDATES, STEP_MS, LIST_RESERVE_MS, listDeadline, readDeferred, readPrevious, DEFERRED_FILE } from './impostor-list.mjs'
+import { buildImpostorList, publishOutcome, writeAtomically, historyNotMigrated, DatasetMissing, INTERNAL_FILE, MAX_INTERNAL_CANDIDATES, STEP_MS, LIST_RESERVE_MS, listDeadline, CHECK_MIN_MS, sweepPlan, readDeferred, readPrevious, DEFERRED_FILE } from './impostor-list.mjs'
 import { geckoToPairs, mergePairs } from './gecko-pools.mjs'
 import { COINBASE_URL } from '../../evm/core/stocks/registries.mjs'
 import { RUN_BUDGET } from './impostor-buyers.mjs'
@@ -51,6 +51,23 @@ console.log('the impostor list')
   const f = path.join(tmp, 'stock-peg', 'impostors.json')
   writeAtomically(f, l)
   check('written whole, with no temporary file left', JSON.parse(fs.readFileSync(f, 'utf8')).items.length === 1 && !fs.readdirSync(path.dirname(f)).some((n) => n.includes('.tmp-')))
+}
+
+console.log('the deployer from the chain (11.12): the creator the buyers step read, before the dataset\'s')
+{
+  const CREATOR = '0x' + 'c9'.repeat(20)
+  // A look-alike only the pool sweep found: the dataset never named its deployer.
+  const POOLED = '0x' + 'e4'.repeat(20)
+  const poolState = { cursors: {}, retry: {}, tokens: { [POOLED]: { symbol: 'NVDAc', name: 'NVIDIA', first_seen_at: '2026-11-02T10:00:00Z', text_from: 'chain' } } }
+  const plain = await buildImpostorList({ chain: 'base', tokenDataset: tmp, fetchImpl, now: () => Date.parse('2026-11-08T12:00:00Z'), poolState })
+  const pooledBefore = plain.items.find((i) => i.address === POOLED)
+  const l = await buildImpostorList({ chain: 'base', tokenDataset: tmp, fetchImpl, now: () => Date.parse('2026-11-08T12:00:00Z'), poolState,
+    creators: { [X]: { creator: CREATOR.toUpperCase().replace('0X', '0x'), block: 5, how: 'creation' }, [POOLED]: { creator: CREATOR, block: 9, how: 'first_mint' }, ['0x' + '77'.repeat(20)]: { creator: CREATOR }, [Y]: { creator: 'not an address' } } })
+  const by = (a) => l.items.find((i) => i.address === a)
+  check('a look-alike found by the pool sweep had no deployer; with its creator from the chain it has one', pooledBefore && pooledBefore.deployer === null && by(POOLED)?.deployer === CREATOR, JSON.stringify(pooledBefore))
+  check('...and the chain\'s creator stands before the dataset\'s deployer', by(X)?.deployer === CREATOR)
+  check('...so both count as one deployer\'s look-alikes (same_deployer_impostors)', l.items.filter((i) => i.deployer === CREATOR).length === 2)
+  check('...a creator that is not an address, or of a token not on the list, changes nothing; the count is internal only', l.internal.deployers_from_chain === 2 && !('deployers_from_chain' in l))
 }
 
 console.log('the step deadline: the list is written in time, and what is left waits for the next run')
@@ -99,6 +116,22 @@ console.log('the step deadline: the list is written in time, and what is left wa
   const gate = src.indexOf('if (!outcome.write) {'), firstWrite = src.indexOf("writeAtomically(path.join(root, 'stock-peg', 'impostors.json')")
   check('the entry point refuses a nothing-checked run before it writes anything', gate > 0 && firstWrite > gate && src.slice(gate, gate + 400).includes('process.exit(1)'))
   check('...and builds with the deadline, the last list and the carried tokens', /deadlineAt: listDeadline\(chain, at\), previous: readPrevious\(pegDir\), carryFirst: deferredBefore/.test(src))
+
+  // The sweeps run first, in the same step (12.12: on Base the symbol sweep took the whole step at the runs where
+  // GeckoTerminal was due; the list checked nothing and was not written). They end CHECK_MIN_MS before the checking must.
+  const plan = sweepPlan('base', at, 4 * 60_000)
+  check('the sweeps end CHECK_MIN_MS before the checking must stop; the symbol sweep leaves the pool sweep its part', plan.sweeps === listDeadline('base', at) - CHECK_MIN_MS && plan.symbol === plan.sweeps - 4 * 60_000 && plan.symbol > at, JSON.stringify(plan))
+  check('...a pool part longer than the time leaves the symbol sweep none, never a deadline before the step began', sweepPlan('base', at, 60 * 60_000).symbol === at)
+  check('...and on every chain the checking keeps CHECK_MIN_MS of the step after both sweeps', Object.keys(STEP_MS).every((c) => listDeadline(c, at) - sweepPlan(c, at, 4 * 60_000).sweeps === CHECK_MIN_MS) && CHECK_MIN_MS > 0)
+  {
+    // A sweep that ran to its deadline: the checking starts there, and still checks tokens and returns a list to write.
+    let t = plan.sweeps
+    const after = await buildImpostorList({ chain: 'base', tokenDataset: ds, fetchImpl, now: () => at, deadlineAt: listDeadline('base', at), clock: () => (t += 90_000), previous })
+    check('a sweep past its budget: tokens are still checked and the list is written', after.checked > 0 && publishOutcome(after, 0).write === true, JSON.stringify({ checked: after.checked, deferred: after.deferred }))
+  }
+  check('...the entry point gives the symbol sweep its deadline, and the pool sweep no later than the sweeps\' end',
+    /runSweep\(\{ chain, chainCfg: CHAINS\[chain\], dir: pegDir, deadlineAt: plan\.symbol \}\)/.test(src) && /Math\.min\(runDeadlineMs\(process\.env\), plan\.sweeps - Date\.now\(\)\)/.test(src) &&
+    src.indexOf('const plan = sweepPlan(chain, at,') > 0 && src.indexOf('const plan = sweepPlan(chain, at,') < src.indexOf('await runSweep('))
 
   // The carry-over file: what the entry point writes and reads back.
   const peg = path.join(tmp, 'deadline-peg')

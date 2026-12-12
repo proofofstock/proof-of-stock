@@ -25,18 +25,28 @@ export function buyDays (buyers, first, last) {
   return { first_buy_at: dayOnly(first), last_buy_at: dayOnly(last) }
 }
 
+/**
+ * One line on what "likely real" means, for every place that shows the second count (scripts/stocks/impostor-honest.mjs).
+ */
+export const REAL_BUYERS_NOTE = "Likely real buyers: wallets that did not buy and sell it within an hour, show no bot pattern, and are not the creator's wallets. Dollars are theirs only."
+
 /** What a look-alike that no run has read (no pool found, or not read yet) carries: every field null. */
-export const NOT_READ = Object.freeze({ buyers: null, buys: null, usd_spent: null, first_buy_at: null, last_buy_at: null, buys_complete: null })
+export const NOT_READ = Object.freeze({ buyers: null, buys: null, usd_spent: null, likely_real_buyers: null, likely_real_buys: null, likely_real_usd: null, left_out: null, rereading: null, first_buy_at: null, last_buy_at: null, buys_complete: null })
+
+/** The wallets each rule left out of the likely real buyers, counts only; null when not given. */
+const leftOut = (x) => (x && typeof x === 'object' && [x.creator, x.bot, x.round_trip].every((n) => Number.isInteger(n) && n >= 0) ? { creator: x.creator, bot: x.bot, round_trip: x.round_trip } : null)
 
 /** The parsed file → { items: Map(address → fields), totals, as_of }. */
 export function buyerStatsOf (j) {
   const items = new Map()
   for (const [a, v] of Object.entries(j && typeof j.items === 'object' && j.items ? j.items : {})) {
     if (!ADDR.test(a) || !v || typeof v !== 'object') continue
-    items.set(a, { buyers: count(v.buyers), buys: count(v.buys), usd_spent: dollars(v.usd_spent), ...buyDays(count(v.buyers), v.first_buy_at, v.last_buy_at), buys_complete: v.complete === true })
+    // The second count (11.12): null in a file written before it, and while the look-alike is read again for it.
+    const rereading = v.rereading === true
+    items.set(a, { buyers: count(v.buyers), buys: count(v.buys), usd_spent: dollars(v.usd_spent), likely_real_buyers: rereading ? null : count(v.likely_real_buyers), likely_real_buys: rereading ? null : count(v.likely_real_buys), likely_real_usd: rereading ? null : dollars(v.likely_real_usd), left_out: rereading ? null : leftOut(v.left_out), rereading, ...buyDays(count(v.buyers), v.first_buy_at, v.last_buy_at), buys_complete: v.complete === true })
   }
   const t = j && j.totals && typeof j.totals === 'object' ? j.totals : {}
-  return { items, totals: { lookalikes_bought: count(t.lookalikes_bought), buyers: count(t.buyers), buys: count(t.buys), usd_spent: dollars(t.usd_spent) }, as_of: iso(j && j.as_of), ledger_bytes: count(j && j.ledger_bytes) }
+  return { items, totals: { lookalikes_bought: count(t.lookalikes_bought), buyers: count(t.buyers), buys: count(t.buys), usd_spent: dollars(t.usd_spent), likely_real_buyers: count(t.likely_real_buyers) }, as_of: iso(j && j.as_of), ledger_bytes: count(j && j.ledger_bytes) }
 }
 
 /** The fields of one look-alike: its counts, or NOT_READ. */
@@ -56,13 +66,23 @@ export function boughtTotals (stats, addresses) {
   if (!stats) return null
   const shown = new Set([...(addresses || [])].map((a) => String(a || '').toLowerCase()))
   let lookalikes = 0; let buys = 0; let usd = 0; let summed = 0; let leftOut = false
+  let real = 0; let realBuys = 0; let realUsd = 0; let pending = 0; let unknown = 0
+  const out = { creator: 0, bot: 0, round_trip: 0 }
   for (const [a, v] of stats.items) {
     if (!shown.has(a)) { if (v.buyers > 0 || v.buys > 0) leftOut = true; continue }
     if (v.buys > 0) lookalikes++
     buys += v.buys || 0; usd += v.usd_spent || 0; summed += v.buyers || 0
+    // The second count: a look-alike with buyers and none yet (read again, or an older file) is pending, never 0.
+    if (v.likely_real_buyers == null) { if (v.buyers > 0) { if (v.rereading) pending++; else unknown++ } continue }
+    real += v.likely_real_buyers; realBuys += v.likely_real_buys || 0; realUsd += v.likely_real_usd || 0
+    if (v.left_out) for (const k of Object.keys(out)) out[k] += v.left_out[k]
   }
   const distinct = !leftOut && stats.totals.buyers !== null
-  return { lookalikes_bought: lookalikes, buyers: distinct ? stats.totals.buyers : summed, buyers_distinct: distinct, buys, usd_spent: Math.round(usd * 100) / 100, as_of: stats.as_of }
+  // The file's distinct total of likely real buyers stands only when every shown look-alike has its count, as above.
+  const realDistinct = distinct && !pending && !unknown && stats.totals.likely_real_buyers !== null
+  return { lookalikes_bought: lookalikes, buyers: distinct ? stats.totals.buyers : summed, buyers_distinct: distinct, buys, usd_spent: Math.round(usd * 100) / 100,
+    likely_real_buyers: pending + unknown === 0 || real > 0 ? (realDistinct ? stats.totals.likely_real_buyers : real) : null, likely_real_distinct: realDistinct, likely_real_buys: realBuys, likely_real_usd: Math.round(realUsd * 100) / 100, likely_real_pending: pending + unknown, left_out: out,
+    as_of: stats.as_of }
 }
 
 /** "$1,234" (whole dollars from $10, cents under), for the page and the picture. */
@@ -72,8 +92,26 @@ export function usdWords (x) {
   return '$' + x.toFixed(2)
 }
 
-/** "N wallets bought this fake for $X", or null when none did (or nothing was read). */
+/** "N wallets", "1 wallet". */
+const wallets = (n) => `${n.toLocaleString('en-US')} wallet${n === 1 ? '' : 's'}`
+
+/**
+ * The two counts in words (11.12), or null when no wallet bought it (or nothing was read): "N wallets bought this fake;
+ * of them, M likely real buyers paid $X". The dollars are the likely real buyers' only: what every wallet paid counts
+ * round trips, and is not a loss. While the second count is not known yet, it says so, with no dollars.
+ */
 export function boughtLine (b) {
   if (!b || !(b.buyers > 0)) return null
-  return `${b.buyers.toLocaleString('en-US')} wallet${b.buyers === 1 ? '' : 's'} bought this fake for ${usdWords(b.usd_spent ?? 0)}`
+  const head = `${wallets(b.buyers)} bought this fake`
+  if (b.likely_real_buyers == null) return `${head}; likely real buyers not counted yet`
+  if (!(b.likely_real_buyers > 0)) return `${head}; of them, no likely real buyer`
+  return `${head}; of them, ${b.likely_real_buyers.toLocaleString('en-US')} likely real buyer${b.likely_real_buyers === 1 ? '' : 's'} paid ${usdWords(b.likely_real_usd ?? 0)}`
+}
+
+/** The same in a few words, for the case picture: the likely real buyers and their dollars when known. */
+export function boughtShort (b) {
+  if (!b || !(b.buyers > 0)) return null
+  if (b.likely_real_buyers == null) return `${wallets(b.buyers)} bought this fake`
+  if (!(b.likely_real_buyers > 0)) return `${wallets(b.buyers)} bought, none likely real`
+  return `${b.likely_real_buyers.toLocaleString('en-US')} likely real buyer${b.likely_real_buyers === 1 ? '' : 's'} paid ${usdWords(b.likely_real_usd ?? 0)}`
 }

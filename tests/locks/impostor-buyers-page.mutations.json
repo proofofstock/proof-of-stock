@@ -14,8 +14,8 @@
     },
     {
       "name": "the money order puts the unread first",
-      "find": "(b.usd_spent ?? -1) - (a.usd_spent ?? -1)",
-      "replace": "(b.usd_spent ?? 1e12) - (a.usd_spent ?? 1e12)",
+      "find": "(b.likely_real_usd ?? -1) - (a.likely_real_usd ?? -1)",
+      "replace": "(b.likely_real_usd ?? 1e12) - (a.likely_real_usd ?? 1e12)",
       "expect": "FAIL ?sort=money: the most dollars first, the unread last"
     },
     {
@@ -28,7 +28,7 @@
       "name": "the header names a chain whose purchases were never read",
       "find": "  const read = shown.filter((c) => chains[c].bought)\n",
       "replace": "  const read = shown\n",
-      "expect": "FAIL the header says what the fakes cost, naming only the chains whose purchases were read"
+      "expect": "FAIL the header gives both counts"
     },
     {
       "name": "the header calls a summed count distinct wallets",
@@ -37,10 +37,10 @@
       "expect": "FAIL ...and \"up to\" when a wallet may count twice"
     },
     {
-      "name": "the header leaves out what the count includes",
-      "find": " Bots, wash trades and MEV count too; only the deployer's own are left out.",
-      "replace": "",
-      "expect": "FAIL the header says what the fakes cost"
+      "name": "the header leaves out what the second count leaves out",
+      "find": " ${esc(REAL_BUYERS_NOTE)} <a href",
+      "replace": " <a href",
+      "expect": "FAIL the header gives both counts"
     },
     {
       "name": "the page gives a purchase time to the second",

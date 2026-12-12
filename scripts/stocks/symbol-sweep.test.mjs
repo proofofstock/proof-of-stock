@@ -152,6 +152,25 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sweep-'))
   const off = await runSweep({ chain: 'base', chainCfg, dir, fetchImpl: async () => { throw new Error('must not be called') }, env: { POS_SYMBOL_SWEEP: '0' } })
   check('POS_SYMBOL_SWEEP=0 turns it off without a request', off.skipped === 'POS_SYMBOL_SWEEP=0')
 
+  // A deadline (12.12): on Base the sweep took the whole list step at the runs where GeckoTerminal was due. A slow
+  // provider (2 s an answer) and a registry longer than the time: no query starts past the deadline, GeckoTerminal still
+  // gets its turn, and the cursor carries on.
+  {
+    let t = Date.parse('2026-11-22T06:23:00Z')
+    const clock = () => t, starts = []
+    const slow = async (u) => { starts.push(t); t += 2_000; return fetchImpl(u) }
+    const many = { ...chainCfg, read: async () => [{ address: REAL, symbol: 'SNDKc', name: 'Sandisk' }, ...Array.from({ length: 60 }, (_, i) => ({ address: '0x' + (i + 1).toString(16).padStart(40, '0'), symbol: 'S' + String(i).padStart(2, '0'), name: 'S' + i }))] }
+    const d2 = path.join(tmp, 'deadline-peg')
+    const start = t, deadlineAt = start + 200_000
+    const r = await runSweep({ chain: 'base', chainCfg: many, dir: d2, fetchImpl: slow, sleep: async (ms) => { t += ms }, readEvidence, env: {}, now: () => start, deadlineAt, clock })
+    check('a sweep longer than its deadline stops: no query starts past it', starts.length > 0 && starts.every((s) => s < deadlineAt) && t <= deadlineAt + 2_000 && r.asked.dexscreener < 61 && (r.cut_by_deadline || []).includes('dexscreener'), JSON.stringify({ r, over: t - deadlineAt }))
+    check('...GeckoTerminal, due, still gets its turn', r.gecko === 'due' && r.asked.geckoterminal > 0 && readSweep(d2).gecko_swept_at === new Date(start).toISOString())
+    check('...and the DexScreener cursor carries on from where it stopped', readSweep(d2).ds_cursor === r.asked.dexscreener)
+    const before = readSweep(d2), n = starts.length
+    const none = await runSweep({ chain: 'base', chainCfg: many, dir: d2, fetchImpl: slow, sleep: async (ms) => { t += ms }, readEvidence, env: {}, now: () => t + 6 * 3600e3, deadlineAt: t, clock })
+    check('no time left: nothing asked, the cursor kept, a due GeckoTerminal still due', starts.length === n && none.asked.dexscreener === 0 && none.asked.geckoterminal === 0 && readSweep(d2).ds_cursor === before.ds_cursor && readSweep(d2).gecko_swept_at === before.gecko_swept_at, JSON.stringify(none))
+  }
+
   console.log('the impostor list judges the finds')
   const ds = path.join(tmp, 'dataset')
   fs.mkdirSync(path.join(ds, 'static'), { recursive: true })

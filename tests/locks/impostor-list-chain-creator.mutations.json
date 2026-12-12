@@ -1,0 +1,16 @@
+{
+  "_finding": "11.12: a look-alike found by the pool sweep had no deployer, so same_deployer_impostors missed it. The list takes the creator the buyers step read from the chain, before the dataset's deployer, and publishes the count only. This lock drops it.",
+  "target": "scripts/stocks/impostor-list.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/impostor-list.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the chain's creator is ignored",
+      "find": "if (t && /^0x[0-9a-f]{40}$/.test(who)) { t.deployer = who; fromChain++ }",
+      "replace": "if (false) { t.deployer = who; fromChain++ }",
+      "expect": "FAIL a look-alike found by the pool sweep had no deployer"
+    }
+  ]
+}

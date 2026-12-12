@@ -20,8 +20,8 @@
     },
     {
       "name": "the sentence when nobody bought",
-      "find": "  if (!b || !(b.buyers > 0)) return null\n",
-      "replace": "  if (!b || b.buyers == null) return null\n",
+      "find": "  if (!b || !(b.buyers > 0)) return null\n  const head =",
+      "replace": "  if (!b || b.buyers == null) return null\n  const head =",
       "expect": "FAIL the sentence"
     },
     {

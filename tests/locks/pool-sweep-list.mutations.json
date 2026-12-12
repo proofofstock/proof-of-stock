@@ -14,14 +14,14 @@
     },
     {
       "name": "the entry point runs the sweep with no deadline (post-deploy audit, 09.12)",
-      "find": ", deadlineMs: backfill ? BACKFILL_DEADLINE_MS : runDeadlineMs(process.env) })",
+      "find": ", deadlineMs: backfill ? BACKFILL_DEADLINE_MS : Math.max(0, Math.min(runDeadlineMs(process.env), plan.sweeps - Date.now())) })",
       "replace": " })",
       "expect": "FAIL the impostor list entry point passes the deadline to the sweep"
     },
     {
       "name": "the entry point gives one chain the whole unit share",
-      "find": "deadlineMs: backfill ? BACKFILL_DEADLINE_MS : runDeadlineMs(process.env) })",
-      "replace": "deadlineMs: backfill ? BACKFILL_DEADLINE_MS : RUN_DEADLINE_MS })",
+      "find": "deadlineMs: backfill ? BACKFILL_DEADLINE_MS : Math.max(0, Math.min(runDeadlineMs(process.env), plan.sweeps - Date.now())) })",
+      "replace": "deadlineMs: backfill ? BACKFILL_DEADLINE_MS : Math.max(0, Math.min(RUN_DEADLINE_MS, plan.sweeps - Date.now())) })",
       "expect": "FAIL the impostor list entry point passes the deadline to the sweep"
     },
     {

@@ -1,0 +1,28 @@
+{
+  "_finding": "11.12: on Base the pool sweep was off unless POS_POOL_SWEEP_BASE was set, so a Base look-alike waited for the symbol sweep. It is on whenever the host's node is given, reads the v2 factories too, and a new source starts START_LOOKBACK blocks back rather than at its factory's first block. This lock breaks each.",
+  "target": "scripts/stocks/pool-sweep.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/pool-sweep.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "Base off unless turned on",
+      "find": "base: (env) => env.POS_POOL_SWEEP !== '0' && env.POS_POOL_SWEEP_BASE !== '0' && Boolean(env.STP_RPC_BASE)",
+      "replace": "base: (env) => env.POS_POOL_SWEEP_BASE === '1'",
+      "expect": "FAIL on Base whenever the host's node is given"
+    },
+    {
+      "name": "the v2 factories are not sources",
+      "find": "for (const f of V2_FACTORIES[chain] || []) out.push(",
+      "replace": "for (const f of [] || []) out.push(",
+      "expect": "FAIL the v2 factories are sources"
+    },
+    {
+      "name": "a new source starts at block 0",
+      "find": "?? Math.max(0, head - (START_LOOKBACK[chain] || head))",
+      "replace": "?? 0",
+      "expect": "FAIL ...every source starts START_LOOKBACK blocks"
+    }
+  ]
+}

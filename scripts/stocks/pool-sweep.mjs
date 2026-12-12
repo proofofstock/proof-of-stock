@@ -37,14 +37,23 @@
 // ⚠ A token whose text resembles nothing when its pool is read is not kept, and it is not read again: a registry that
 //   later lists a new stock does not re-check old pools. The symbol sweep and the collector still cover it.
 // ⚠ Base: the public endpoint refuses eth_getLogs over any range ("request limit reached", 08.12). The sweep runs there
-//   only with POS_POOL_SWEEP_BASE=1 and STP_RPC_BASE set to a node that serves logs.
+//   whenever STP_RPC_BASE names the host's own node, which serves logs (POS_POOL_SWEEP_BASE=0 turns it off).
+//   ⚠ ON BY DEFAULT ON BASE SINCE 11.12. Flagging a new look-alike took hours on Base against under one on Robinhood
+//   Chain, where this sweep runs: most Base flags came from the symbol sweep (a provider's search) and none from the
+//   chain's own pool events. With it on, a look-alike that gets a pool is read by the next hourly run, as on Robinhood
+//   Chain: the design delay is under an hour, CONFIRMATIONS blocks behind the head. The cost is small: Base mints a few
+//   dozen pools an hour across these factories, about five log windows a source an hour (MAX_SPAN).
+//   A source with no cursor on Base starts START_LOOKBACK blocks under the head, not at its factory's first block: the
+//   years before are the dataset's and the symbol sweep's, and the sweep is there for what is new.
+// The v2 factories (onchain-pools.mjs V2_FACTORIES: Uniswap v2's PairCreated, Aerodrome's volatile and stable
+// PoolCreated) are sources too (11.12): look-alikes on Base trade in v2 pairs.
 //
 // State: <root>/stock-peg/pool-tokens.json, written whole after every window (a stopped run loses nothing it read).
 // Never on a request path: the impostor list's entry point calls it, on its hourly timer.
 import fs from 'node:fs'
 import path from 'node:path'
 import { readTextEvidence, decodeText, MAX_PER_RUN } from './text-evidence.mjs'
-import { ONCHAIN, rpcUrlOf } from './onchain-pools.mjs'
+import { ONCHAIN, V2_FACTORIES, rpcUrlOf } from './onchain-pools.mjs'
 import { logsSpanFor, redactUrls } from './rpc-operators.mjs'
 import { resemblances, RESEMBLANCE_KINDS } from '../../evm/core/stocks/impostor.mjs'
 import { V4_POOL_MANAGERS } from '../../apps/simulate/quote-kyberswap.mjs'
@@ -55,23 +64,27 @@ export const TOPIC = Object.freeze({
   v4Initialize: '0xdd466e674ea557f56295e2d0218a125ea4b4f0f6f3307b95f85e6110838d6438', // Initialize(bytes32,address,address,uint24,int24,address,uint160,int24)
   v3PoolCreated: '0x783cca1c0412dd0d695e784568c96da2e9c22ff989357a2e8b1d9b2b4e6b7118', // PoolCreated(address,address,uint24,int24,address)
   clPoolCreated: '0xab0d57f0df537bb25e80245ef7748fa62353808c54d6e528a9dd20887aed9ac2', // PoolCreated(address,address,int24,address)
+  aeroV2PoolCreated: '0x2128d88d14c80cb081c1252a5acff7a264671bf199ce226b53788fb26065005e', // PoolCreated(address,address,bool,address,uint256)
   v2PairCreated: '0x0d3648bd0f6ba80134a33ba9275ac585d9d315f0ad8355cddefde31afa28d0e9', // PairCreated(address,address,address,uint256)
 })
 /** Which topics carry the two tokens: v4 puts the pool id first. */
-const TOKENS_AT = Object.freeze({ [TOPIC.v4Initialize]: [2, 3], [TOPIC.v3PoolCreated]: [1, 2], [TOPIC.clPoolCreated]: [1, 2], [TOPIC.v2PairCreated]: [1, 2] })
+const TOKENS_AT = Object.freeze({ [TOPIC.v4Initialize]: [2, 3], [TOPIC.v3PoolCreated]: [1, 2], [TOPIC.clPoolCreated]: [1, 2], [TOPIC.v2PairCreated]: [1, 2], [TOPIC.aeroV2PoolCreated]: [1, 2] })
 
-/** The pool contracts of a chain: the v4 PoolManager and every factory the pool reader knows (onchain-pools.mjs). */
+/** The pool contracts of a chain: the v4 PoolManager, every factory the pool reader knows, and the v2 factories (onchain-pools.mjs). */
 export function poolSources (chain) {
   const cfg = ONCHAIN[chain]
   if (!cfg) return []
   const out = []
   if (V4_POOL_MANAGERS[chain]) out.push({ id: 'uniswap-v4', address: V4_POOL_MANAGERS[chain], topics: [[TOPIC.v4Initialize]] })
   for (const f of cfg.factories || []) out.push({ id: f.dexId, address: f.address.toLowerCase(), topics: [[TOPIC.v3PoolCreated, TOPIC.clPoolCreated, TOPIC.v2PairCreated]] })
+  for (const f of V2_FACTORIES[chain] || []) out.push({ id: f.dexId, address: f.address.toLowerCase(), topics: [[f.topic]] })
   return out
 }
 
-/** On by default where the public node serves logs; Base only when asked and given a node that does. */
-export const POOL_SWEEP_ON = Object.freeze({ robinhood: (env) => env.POS_POOL_SWEEP !== '0', base: (env) => env.POS_POOL_SWEEP !== '0' && env.POS_POOL_SWEEP_BASE === '1' && Boolean(env.STP_RPC_BASE) })
+/** On by default where the public node serves logs; on Base whenever the host's own node is given (see the header). */
+export const POOL_SWEEP_ON = Object.freeze({ robinhood: (env) => env.POS_POOL_SWEEP !== '0', base: (env) => env.POS_POOL_SWEEP !== '0' && env.POS_POOL_SWEEP_BASE !== '0' && Boolean(env.STP_RPC_BASE) })
+/** Where a source with no cursor starts, in blocks under the head: Base, seven days (a block every 2 s); else block 0. */
+export const START_LOOKBACK = Object.freeze({ base: 7 * 43_200 })
 /** The widest window asked for. Robinhood's public node allows 10,000,000 blocks with an address filter (08.12); a
  * tenth of that keeps one answer small. A busy window is cut further by MAX_WINDOW_LOGS and MAX_RESPONSE_BYTES. */
 export const MAX_SPAN = Object.freeze({ robinhood: 1_000_000, base: 10_000 })
@@ -328,7 +341,7 @@ const NAME_KINDS = new Set(RESEMBLANCE_KINDS)
  */
 export async function runPoolSweep ({ chain, dir, registry, fetchImpl = fetch, env = process.env, now = () => Date.now(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
   readEvidence = readTextEvidence, budget = RUN_BUDGET, chainId = null, paceMs = PACE_MS, deadlineMs = RUN_DEADLINE_MS, split = readSplitting }) {
-  if (!POOL_SWEEP_ON[chain] || !POOL_SWEEP_ON[chain](env)) return { chain, skipped: chain === 'base' ? 'Base needs POS_POOL_SWEEP_BASE=1 and STP_RPC_BASE serving eth_getLogs' : 'POS_POOL_SWEEP=0' }
+  if (!POOL_SWEEP_ON[chain] || !POOL_SWEEP_ON[chain](env)) return { chain, skipped: chain === 'base' ? 'Base needs STP_RPC_BASE serving eth_getLogs (and POS_POOL_SWEEP_BASE not 0)' : 'POS_POOL_SWEEP=0' }
   // ⚠ An empty registry is an issuer list that did not load, not a chain with no stocks: swept against it, every token
   //   would resemble nothing and the cursors would pass them for good.
   if (!Array.isArray(registry) || !registry.length) return { chain, done: false, error: 'the issuer list is empty or was not read: nothing swept, no cursor moved', stuck: [] }
@@ -445,7 +458,7 @@ export async function runPoolSweep ({ chain, dir, registry, fetchImpl = fetch, e
   out.untimed_stuck = untimed.filter(([, t]) => t.first_seen_at == null && (t.time_tries || 0) >= RETRY_TRIES).length
 
   for (const source of poolSources(chain)) {
-    const s = out.sources[source.id] = { from: state.cursors[source.address] ?? 0, windows: 0, tokens: 0, kept: 0, error: null }
+    const s = out.sources[source.id] = { from: state.cursors[source.address] ?? Math.max(0, head - (START_LOOKBACK[chain] || head)), windows: 0, tokens: 0, kept: 0, error: null }
     let from = s.from
     while (from <= head && !spent()) {
       const want = Math.min(head, from + span - 1)

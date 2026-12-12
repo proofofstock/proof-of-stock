@@ -16,10 +16,11 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {
-  runBuyers, publicFile, readState, noProgressAlarm, LEDGER_FILE, appendLedger, ledgerKey, LEDGER_ALERT_BYTES, senderCalls, SENDERS_MIN, STALE_ALARM_MS, writePublic, buyIn, transferOf, rpcUrls, firstCodeBlock, keyed, stateDirProblem, redact, readListed, writeState, CO_LIST_READERS, rpcClient, RATE_LIMIT_WAITS_MS, RATE_LIMIT_REST_MS, logsSpanOf, BUYS_CHAINS, BASE_LOGS_DRPC,
-  TRANSFER, CONFIRMATIONS, STATE_FILE, PUBLIC_FILE, RUN_BUDGET, V4_SWAP, POOL_SEL, STATE_ROOT, ABSENT_PRUNE_MS,
+  runBuyers, publicFile, readState, noProgressAlarm, LEDGER_FILE, appendLedger, ledgerKey, ledgerKeys, LEDGER_ALERT_BYTES, senderCalls, SENDERS_MIN, STALE_ALARM_MS, writePublic, buyIn, transferOf, rpcUrls, firstCodeBlock, keyed, stateDirProblem, redact, readListed, writeState, CO_LIST_READERS, rpcClient, RATE_LIMIT_WAITS_MS, RATE_LIMIT_REST_MS, logsSpanOf, BUYS_CHAINS, BASE_LOGS_DRPC,
+  TRANSFER, CONFIRMATIONS, STATE_FILE, PUBLIC_FILE, RUN_BUDGET, V4_SWAP, POOL_SEL, STATE_ROOT, ABSENT_PRUNE_MS, CREATORS_FILE, readCreators,
 } from './impostor-buyers.mjs'
-import { MULTICALL3, SEL, decodeAggregate3Calldata, encodeAggregate3Result } from './onchain-pools.mjs'
+import { ensureHonest, noteTrade, honestOf, excludedWhy, salesIn, kinFrom, addKin, ROUND_TRIP_S, BOT_TRADES } from './impostor-honest.mjs'
+import { MULTICALL3, SEL, V2_FACTORIES, decodeAggregate3Calldata, encodeAggregate3Result } from './onchain-pools.mjs'
 import { sqrtX96For } from './test-fake-chain.mjs'
 import { V4_POOL_MANAGERS } from '../../apps/simulate/quote-kyberswap.mjs'
 import { CHAINS } from './stock-peg.mjs'
@@ -196,6 +197,17 @@ let wholeFile
   check('a transaction with two v4 swaps is left out, and counted as ambiguous', state.tokens[FAKE].v4_ambiguous === 1 && s.v4_ambiguous === 1)
   check('first and last buy are block times, kept in the private state', state.tokens[FAKE].first_buy_at === new Date((T0 + 1100 * 2) * 1000).toISOString() && state.tokens[FAKE].last_buy_at === new Date((T0 + 1900 * 2) * 1000).toISOString())
   check('...published under a few wallets: no time at all', it.buyers < 5 && it.first_buy_at === null && it.last_buy_at === null)
+  // A state from before the second count, read again: a v4 buy (its PoolManager never a key of the pools) and every
+  // other old buy stay counted once (outside review, 11.12).
+  {
+    const old = JSON.parse(JSON.stringify(state)); delete old.honest_schema
+    writeState(dir, old)
+    const ledgerN = () => { try { return fs.readFileSync(path.join(dir, LEDGER_FILE), 'utf8').split(String.fromCharCode(10)).filter(Boolean).length } catch (_) { return -1 } }
+    const n0 = ledgerN()
+    const again = await run(node, dir)
+    const t2 = again.state.tokens[FAKE], g = publicFile({ chain: 'base', chainId: 8453, state: again.state, list }).items[FAKE]
+    check('an old state read again: the v4 buy and every other counted once, the ledger as it was', again.s.reread >= 1 && t2.rescan_to == null && g.buys === WHOLE.buys && g.buyers === WHOLE.buyers && Math.abs(g.usd_spent - WHOLE.usd) < 0.02 && t2.deployer_buys === 2 && t2.v4_ambiguous === 1 && ledgerN() === n0, JSON.stringify({ g, s: again.s, dep: t2.deployer_buys, amb: t2.v4_ambiguous, n0, n: ledgerN() }))
+  }
   const many = publicFile({ chain: 'base', state: { ...state, tokens: { ...state.tokens, [FAKE]: { ...state.tokens[FAKE], buyers_over_cap: 5 } } }, list }).items[FAKE]
   check('...from a few on, the UTC days only', many.first_buy_at === new Date((T0 + 1100 * 2) * 1000).toISOString().slice(0, 10) && many.last_buy_at === new Date((T0 + 1900 * 2) * 1000).toISOString().slice(0, 10))
   check('a reverted transaction counts nothing (its $999 is not in the dollars)', it.usd_spent < 999)
@@ -284,6 +296,25 @@ console.log('without block times in the logs, the block is asked')
   const { state } = await run(node, dir)
   const it = publicFile({ chain: 'base', state, list }).items[FAKE]
   check('the same counts and times', it.buys === WHOLE.buys && it.first_buy_at === wholeFile.items[FAKE].first_buy_at && node.calls.some((c) => c.method === 'eth_getBlockByNumber'))
+  fs.rmSync(dir, { recursive: true, force: true })
+}
+{
+  // A buyer that sells in many blocks: each sale's time is a call, and those calls stay inside the run's budget
+  // (outside review, 11.12): the window is cut, the next run carries on, and the round trip is still seen.
+  const node = fakeNode({ head: 2000 + CONFIRMATIONS, withTimestamps: false })
+  node.tx(1100, B1, [[USDC, B1, POOL, USDC_(100)], [FAKE, POOL, B1, TOK(1000)]])
+  for (let i = 0; i < 40; i++) node.tx(1110 + i, B1, [[FAKE, B1, POOL, TOK(1)], [USDC, POOL, B1, USDC_(1)]])
+  const dir = tmpdir()
+  const budget = { calls: 15, ms: 60e3, bisects: 8 }
+  let state = readState(dir, 'base'), worst = 0, runs = 0
+  while (runs < 30) {
+    const s = await runBuyers({ chain: 'base', dir, list, state, fetchImpl: node.fetch, env: {}, sleep: noSleep, paceMs: 0, budget, now: () => Date.parse('2026-12-08T12:00:00Z') })
+    writeState(dir, state); state = readState(dir, 'base'); runs++
+    worst = Math.max(worst, s.calls)
+    if (state.scanned_target === 2000 && Object.values(state.tokens).every((t) => t.cursor >= 2000)) break
+  }
+  const it = publicFile({ chain: 'base', state, list }).items[FAKE]
+  check('a seller in many blocks: the time asks stay within the budget, and the round trip is still seen', worst <= budget.calls + 3 && runs > 1 && it.buyers === 1 && it.likely_real_buyers === 0 && it.left_out.round_trip === 1, JSON.stringify({ worst, runs, it }))
   fs.rmSync(dir, { recursive: true, force: true })
 }
 
@@ -784,6 +815,148 @@ console.log('no address but the look-alike\'s in anything published')
   fs.rmSync(dir, { recursive: true, force: true })
 }
 
+console.log('the second count: likely real buyers (11.12), v2 pools, the creator from the chain')
+const ZERO_ = '0x' + '0'.repeat(40)
+const CR = A('c0'), K1 = A('c1'), RT = A('d1'), SLOW = A('d2'), BOT = A('d3'), REAL = A('d4'), REAL2 = A('d5'), REAL3 = A('d6')
+const P2 = A('2d'), PV2 = A('2e'), PAERO = A('2f')
+const UNI_V2 = V2_FACTORIES.base.find((f) => f.by === 'pair').address, AERO_V2 = V2_FACTORIES.base.find((f) => f.by === 'stable').address
+const PRIVATE2 = [CR, K1, RT, SLOW, BOT, REAL, REAL2, REAL3, P2, PV2, PAERO]
+const list2 = [{ address: FAKE2, deployer: null }]
+/** The second look-alike's story: a creator, its wallet, a round trip, a slow seller, a bot, three holders (v3, v2, Aerodrome v2). */
+function story2 (node) {
+  const set = (to, sel, v) => node.set(to, '0x' + sel, v)
+  set(P2, SEL.token0, a32(FAKE2)); set(P2, SEL.token1, a32(USDC)); set(P2, POOL_SEL.factory, a32(UNI)); set(P2, POOL_SEL.fee, w(3000))
+  node.set(UNI, '0x' + SEL.getPoolByFee + a32(FAKE2) + a32(USDC) + w(3000), a32(P2))
+  set(PV2, SEL.token0, a32(FAKE2)); set(PV2, SEL.token1, a32(USDC)); set(PV2, POOL_SEL.factory, a32(UNI_V2))
+  node.set(UNI_V2, '0x' + SEL.getPair + a32(FAKE2) + a32(USDC), a32(PV2))
+  set(PAERO, SEL.token0, a32(FAKE2)); set(PAERO, SEL.token1, a32(USDC)); set(PAERO, POOL_SEL.factory, a32(AERO_V2)); set(PAERO, POOL_SEL.stable, w(1))
+  node.set(AERO_V2, '0x' + SEL.getPoolByStable + a32(FAKE2) + a32(USDC) + w(1), a32(PAERO))
+  const buy = (block, who, usd, pool = P2) => node.tx(block, who, [[USDC, who, pool, USDC_(usd)], [FAKE2, pool, who, TOK(usd)]])
+  const sell = (block, who, n) => node.tx(block, who, [[FAKE2, who, P2, TOK(n)], [USDC, P2, who, USDC_(n / 2)]])
+  node.tx(1000, CR, [[FAKE2, ZERO_, CR, TOK(1_000_000)]]) // the creation: its first mint goes to the creator
+  node.tx(1010, CR, [[FAKE2, CR, K1, TOK(1000)]]) // the creator's own wallet
+  buy(1100, K1, 11)
+  buy(1200, RT, 22); sell(1300, RT, 22) // 200 blocks, 400 s: a round trip
+  buy(1200, SLOW, 33); sell(1200 + 1900, SLOW, 33) // 1,900 blocks, 3,800 s: past the hour
+  buy(1400, BOT, 44); sell(1400, BOT, 44) // one block
+  buy(1500, REAL, 55)
+  buy(1600, REAL2, 66, PV2) // a Uniswap v2 pair
+  buy(1700, REAL3, 77, PAERO) // an Aerodrome stable v2 pool
+}
+{
+  // The rules alone.
+  const t = ensureHonest({})
+  noteTrade(t, 'a', 'buy', { ts: 1000, block: 1, usd: 5 }); noteTrade(t, 'a', 'sell', { ts: 1000 + ROUND_TRIP_S, block: 9 })
+  noteTrade(t, 'b', 'buy', { ts: 1000, block: 1, usd: 5 }); noteTrade(t, 'b', 'sell', { ts: 1001 + ROUND_TRIP_S, block: 9 })
+  noteTrade(t, 'c', 'sell', { ts: 500, block: 1 }); noteTrade(t, 'c', 'buy', { ts: 900, block: 2, usd: 1 })
+  noteTrade(t, 'd', 'buy', { ts: null, block: 7, usd: 1 }); noteTrade(t, 'd', 'sell', { ts: null, block: 7 })
+  for (let i = 0; i <= BOT_TRADES; i++) noteTrade(t, 'e', i % 2 ? 'sell' : 'buy', { ts: i * 86400, block: i, usd: 1 })
+  noteTrade(t, 'f', 'buy', { ts: 1, block: 1, usd: 3 }); addKin(t, 'f')
+  noteTrade(t, 'g', 'sell', { ts: 1, block: 1 })
+  const h = honestOf(t)
+  check('a buy and a sale within the hour (either order) is a round trip; a second past it is not', excludedWhy(t.wallets.a, false) === 'round_trip' && excludedWhy(t.wallets.b, false) === null && excludedWhy(t.wallets.c, false) === 'round_trip')
+  check('a buy and a sale in one block is a bot, times or not; so is a wallet past BOT_TRADES trades', excludedWhy(t.wallets.d, false) === 'bot' && t.wallets.e.bot === 1 && excludedWhy(t.wallets.e, false) === 'bot')
+  check('the creator\'s wallet is left out first; a wallet that only sold is not judged', h.excluded.creator === 1 && h.wallets.has('b') && !h.wallets.has('g') && h.wallets.size === 1 && h.usd === 5, JSON.stringify(h.excluded))
+  const mv = (tx, token, from, to, value, block = 5) => ({ tx, token, from, to, value, block, ts: null })
+  const isPool = (tok, a) => a === POOL
+  const sold = salesIn([mv('1', FAKE, B1, ROUTER, 5n), mv('1', FAKE, ROUTER, POOL, 5n), mv('2', FAKE, POOL, B2, 5n)], isPool)
+  check('a sale: a pool received it; the seller is the wallet, never the router that passed it on', sold.length === 1 && sold[0].seller === B1)
+  const tk = ensureHonest({})
+  const mint = kinFrom([mv('m', FAKE, ZERO_, CR, 9n, 3), mv('p', FAKE, CR, K1, 1n), mv('q', FAKE, K1, POOL, 1n), mv('q', FAKE, POOL, B1, 1n)], tk, FAKE, { isPool, keyOf: (a) => a })
+  check('the first mint\'s recipient and a plain transfer from it are the creator\'s; a pool trade passes nothing on', mint?.tx === 'm' && tk.kin.includes(CR) && tk.kin.includes(K1) && !tk.kin.includes(B1))
+  check('a log time of 0 (a node with none) is unknown, not 1970', transferOf({ address: FAKE, topics: [TRANSFER, topic(POOL), topic(B1)], data: '0x' + w(5), blockNumber: '0x10', transactionHash: txh(1), blockTimestamp: '0x0' }, new Set([FAKE])).ts === null)
+}
+{
+  const node = fakeNode({ head: 3200 + CONFIRMATIONS })
+  story2(node)
+  const dir = tmpdir()
+  const go = () => { const state = readState(dir, 'base'); return runBuyers({ chain: 'base', dir, list: list2, state, fetchImpl: node.fetch, env: {}, sleep: noSleep, paceMs: 0, now: () => Date.parse('2026-12-11T12:00:00Z') }).then((s) => { writeState(dir, state); return { s, state } }) }
+  const r1 = await go()
+  const r2 = await go() // the creator is asked once its first mint was read
+  const f = publicFile({ chain: 'base', state: r2.state, list: list2 })
+  const it = f.items[FAKE2]
+  check('v2 pairs are pools: a Uniswap v2 and an Aerodrome stable pool, their factories agreeing', r1.state.tokens[FAKE2].pools[PV2]?.v2 === true && r1.state.tokens[FAKE2].pools[PAERO]?.v2 === true, JSON.stringify(Object.keys(r1.state.tokens[FAKE2].pools)))
+  check('wallets that bought: every one, the creator\'s, the round trip and the bot included (as before)', it.buyers === 7 && it.buys === 7 && Math.abs(it.usd_spent - (11 + 22 + 33 + 44 + 55 + 66 + 77)) < 0.02, JSON.stringify(it))
+  check('likely real buyers: no round trip, no bot, not the creator\'s; their dollars only', it.likely_real_buyers === 4 && it.likely_real_buys === 4 && Math.abs(it.likely_real_usd - (33 + 55 + 66 + 77)) < 0.02, JSON.stringify(it))
+  check('...and how many each rule left out', it.left_out && it.left_out.creator === 1 && it.left_out.bot === 1 && it.left_out.round_trip === 1 && f.totals.likely_real_buyers === 4 && Math.abs(f.totals.likely_real_usd - it.likely_real_usd) < 0.01, JSON.stringify(it.left_out))
+  const creators = readCreators(dir, 'base')
+  check('the creator, read once from its creation transaction, kept privately beside the state', creators[FAKE2]?.creator === CR && creators[FAKE2].how === 'creation' && r2.s.creators_found === 1 && r1.s.creators_found === 0)
+  const st = fs.statSync(path.join(dir, CREATORS_FILE))
+  check('...its file for its owner only', process.platform === 'win32' || (st.mode & 0o077) === 0)
+  const callsBefore = node.calls.length
+  const r3 = await go()
+  check('...and never asked again', r3.s.creators_found === 0 && !node.calls.slice(callsBefore).some((c) => c.method === 'eth_getTransactionReceipt'))
+  writePublic(dir, f)
+  const text = fs.readFileSync(path.join(dir, PUBLIC_FILE), 'utf8') + JSON.stringify(r2.s)
+  check('no creator, wallet or pool address in the published file or the journal line', !PRIVATE2.some((a) => text.toLowerCase().includes(a.slice(2))))
+  const priv = fs.readFileSync(path.join(dir, STATE_FILE), 'utf8')
+  check('the private state keeps wallets and the creator\'s as keyed hashes, never addresses', !PRIVATE2.filter((a) => ![P2, PV2, PAERO].includes(a)).some((a) => priv.includes(a.slice(2))))
+  // ---- A state from before the second count: read again, the first count untouched.
+  const done = JSON.parse(priv)
+  const before = publicFile({ chain: 'base', state: done, list: list2 }).items[FAKE2]
+  const lines = () => fs.readFileSync(path.join(dir, LEDGER_FILE), 'utf8').split('\n').filter(Boolean).length
+  const ledgerBefore = lines()
+  const old = JSON.parse(priv)
+  delete old.honest_schema
+  const t = old.tokens[FAKE2]
+  // Before v2 factories: the v2 buys were never counted (nor their sender asked as a v2 pair).
+  delete t.pools[PV2]; delete t.pools[PAERO]
+  t.buys -= 2; t.usd_spent = Math.round((t.usd_spent - 66 - 77) * 100) / 100; t.buyers = t.buyers.filter((h) => h !== keyed(old.salt, REAL2) && h !== keyed(old.salt, REAL3))
+  delete t.wallets; delete t.kin; delete t.first_mint
+  fs.writeFileSync(path.join(dir, STATE_FILE), JSON.stringify(old))
+  // ...nor written to the ledger.
+  const NL = String.fromCharCode(10)
+  const kept = fs.readFileSync(path.join(dir, LEDGER_FILE), 'utf8').split(NL).filter(Boolean).filter((l) => ![REAL2, REAL3].includes(JSON.parse(l).buyer))
+  fs.writeFileSync(path.join(dir, LEDGER_FILE), kept.join(NL) + NL); old.ledger_bytes = fs.statSync(path.join(dir, LEDGER_FILE)).size
+  fs.writeFileSync(path.join(dir, STATE_FILE), JSON.stringify(old))
+  const cut = await (async () => { const state = readState(dir, 'base'); const s = await runBuyers({ chain: 'base', dir, list: list2, state, fetchImpl: node.fetch, env: { STP_LOGS_RANGE_BASE: '200' }, sleep: noSleep, paceMs: 0, budget: { calls: 12, ms: 60e3, bisects: 0 }, now: () => Date.parse('2026-12-11T12:00:00Z') }); writeState(dir, state); return { s, state } })()
+  const mid = publicFile({ chain: 'base', state: cut.state, list: list2 }).items[FAKE2]
+  check('an old state is read again from the first block, its second count null meanwhile', cut.s.reread === 1 && mid.rereading === true && mid.likely_real_buyers === null && mid.likely_real_usd === null && cut.state.tokens[FAKE2].rescan_to === 3200, JSON.stringify({ s: cut.s, mid }))
+  let last
+  for (let i = 0; i < 6; i++) last = await go()
+  const after = publicFile({ chain: 'base', state: last.state, list: list2 }).items[FAKE2]
+  check('...once read again: the first count as before (the v2 buys it missed now in it), nothing counted twice', after.buys === before.buys && after.buyers === before.buyers && Math.abs(after.usd_spent - before.usd_spent) < 0.02 && !after.rereading, JSON.stringify([before, after]))
+  check('...the second count as a fresh run gives it', after.likely_real_buyers === 4 && Math.abs(after.likely_real_usd - before.likely_real_usd) < 0.02 && JSON.stringify(after.left_out) === JSON.stringify(before.left_out))
+  check('...and the ledger gained only the buys it never had (the v2 ones), none twice', kept.length === ledgerBefore - 2 && lines() === ledgerBefore, `${ledgerBefore} then ${lines()}`)
+  fs.rmSync(dir, { recursive: true, force: true })
+}
+
+{
+  // While a look-alike is read again, a row the whole ledger already has is not written, wherever in the file it is.
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'ib-known-'))
+  const row = (tx) => ({ chain: 'base', token: '0x' + 'a'.repeat(40), tx, block: 1, buyer: null })
+  appendLedger(d, [row('0x01'), row('0x02')])
+  const size = fs.statSync(path.join(d, LEDGER_FILE)).size
+  const known = ledgerKeys(d)
+  const after = appendLedger(d, [row('0x01'), row('0x03')], size, known)
+  const lines = fs.readFileSync(path.join(d, LEDGER_FILE), 'utf8').trim().split(String.fromCharCode(10)).map((l) => JSON.parse(l).tx)
+  check('a re-read writes only the rows the whole ledger lacks, and remembers them', lines.join() === '0x01,0x02,0x03' && after > size && known.has(ledgerKey(row('0x03'))), lines.join())
+  fs.rmSync(d, { recursive: true, force: true })
+}
+{
+  // A buy split across a pool the old count knew and a v2 pair found since (an aggregator's route), before the old
+  // cursor: the old count took it once, by its known leg. Read again, it is not counted a second time (12.12 recheck).
+  const node = fakeNode({ head: 2000 + CONFIRMATIONS })
+  const set = (to, sel, v) => node.set(to, '0x' + sel, v)
+  set(P2, SEL.token0, a32(FAKE2)); set(P2, SEL.token1, a32(USDC)); set(P2, POOL_SEL.factory, a32(UNI)); set(P2, POOL_SEL.fee, w(3000))
+  node.set(UNI, '0x' + SEL.getPoolByFee + a32(FAKE2) + a32(USDC) + w(3000), a32(P2))
+  set(PV2, SEL.token0, a32(FAKE2)); set(PV2, SEL.token1, a32(USDC)); set(PV2, POOL_SEL.factory, a32(UNI_V2))
+  node.tx(1000, CR, [[FAKE2, ZERO_, CR, TOK(1_000_000)]])
+  node.tx(1500, REAL, [[USDC, REAL, P2, USDC_(30)], [FAKE2, P2, REAL, TOK(30)], [USDC, REAL, PV2, USDC_(20)], [FAKE2, PV2, REAL, TOK(20)]])
+  node.tx(1600, REAL2, [[USDC, REAL2, PV2, USDC_(9)], [FAKE2, PV2, REAL2, TOK(9)]])
+  const dir = tmpdir()
+  const go = () => { const state = readState(dir, 'base'); return runBuyers({ chain: 'base', dir, list: list2, state, fetchImpl: node.fetch, env: {}, sleep: noSleep, paceMs: 0, now: () => Date.parse('2026-12-11T12:00:00Z') }).then((s) => { writeState(dir, state); return { s, state } }) }
+  await go() // the old count: the v2 factory does not know the pair yet, so only the split buy's known leg counts
+  const lines = () => fs.readFileSync(path.join(dir, LEDGER_FILE), 'utf8').split(String.fromCharCode(10)).filter(Boolean).length
+  const t0 = readState(dir, 'base').tokens[FAKE2], n0 = lines()
+  node.set(UNI_V2, '0x' + SEL.getPair + a32(FAKE2) + a32(USDC), a32(PV2))
+  const old = JSON.parse(fs.readFileSync(path.join(dir, STATE_FILE), 'utf8')); delete old.honest_schema
+  fs.writeFileSync(path.join(dir, STATE_FILE), JSON.stringify(old))
+  const { state } = await go()
+  const t = state.tokens[FAKE2]
+  check('a buy split between a known pool and a v2 pair found since is not counted again; a v2-only buy is new', t0.buys === 1 && t.buys === 2 && Math.abs(t.usd_spent - (t0.usd_spent + 9)) < 0.01 && t.rescan_to == null && lines() === n0 + 1, JSON.stringify({ before: [t0.buys, t0.usd_spent, n0], after: [t.buys, t.usd_spent, lines()] }))
+  fs.rmSync(dir, { recursive: true, force: true })
+}
 check('the hourly budget is bounded', RUN_BUDGET.calls <= 500 && RUN_BUDGET.ms <= 5 * 60e3)
 console.log('a node behind the pinned block is asked again (peg audit follow-up, 12.12)')
 {

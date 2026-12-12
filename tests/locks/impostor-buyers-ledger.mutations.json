@@ -20,13 +20,13 @@
     },
     {
       "name": "the window committed without its ledger lines",
-      "find": "      const ledgerSize = appendLedger(dir, found.filter((x) => !x.ambiguous).map(",
-      "replace": "      const ledgerSize = ((..._) => state.ledger_bytes)(found.filter((x) => !x.ambiguous).map(",
+      "find": "      const ledgerSize = appendLedger(dir, found.filter((x) => !x.ambiguous && !counted(x.token, x.block, x.b)).map(",
+      "replace": "      const ledgerSize = ((..._) => state.ledger_bytes)(found.filter((x) => !x.ambiguous && !counted(x.token, x.block, x.b)).map(",
       "expect": "FAIL a line per purchase read"
     },
     {
       "name": "every row of a window written twice",
-      "find": "      const ledgerSize = appendLedger(dir, found.filter((x) => !x.ambiguous).map(",
+      "find": "      const ledgerSize = appendLedger(dir, found.filter((x) => !x.ambiguous && !counted(x.token, x.block, x.b)).map(",
       "replace": "      const ledgerSize = appendLedger(dir, [...found, ...found].filter((x) => !x.ambiguous).map(",
       "expect": "FAIL a line per purchase read"
     },

@@ -25,6 +25,12 @@
 //     (text_from: 'chain'); one the chain could not answer is kept with the provider's text and text_from: 'provider',
 //     so it is retried next run, but it is never listed on a provider's word.
 //
+// ⚠ A DEADLINE (12.12): the list step waits for this sweep, and on Base the 400 DexScreener queries and the GeckoTerminal
+// pages took the whole step, so the list checked nothing and was not written twice a day (the runs where GeckoTerminal
+// was due). runSweep takes `deadlineAt` (impostor-list.mjs sweepPlan): no query starts past it, DexScreener stops early
+// enough to leave GeckoTerminal its pages when it is due, and both cursors stay where the run stopped, so the next run
+// carries on. A due GeckoTerminal that asked nothing stays due.
+//
 // State: <root>/stock-peg/swept-tokens.json (our data root, inside the backed-up stock-peg/), written whole.
 // Never on a request path: the impostor list's entry point calls it, on its hourly timer.
 import fs from 'node:fs'
@@ -113,7 +119,11 @@ export function queriesOf (registry) {
  * failed: { dexscreener, geckoterminal }, gecko_cursor }. Never throws: a failure is counted, the run goes on.
  */
 export async function searchSymbols ({ queries, slug, network, registrySet, fetchImpl = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
-  dsPaceMs = DS_PACE_MS, geckoPaceMs = GECKO_PACE_MS, geckoBudget = 0, geckoCursor = 0, dsBudget = DS_SWEEP_BUDGET, dsCursor = 0, crowdedCursor = 0 }) {
+  dsPaceMs = DS_PACE_MS, geckoPaceMs = GECKO_PACE_MS, geckoBudget = 0, geckoCursor = 0, dsBudget = DS_SWEEP_BUDGET, dsCursor = 0, crowdedCursor = 0,
+  deadlineAt = Infinity, clock = Date.now }) {
+  // DexScreener leaves GeckoTerminal the time of its pages when it is due; no query starts past its own deadline.
+  const dsEnd = deadlineAt - (geckoBudget > 0 ? geckoBudget * Math.max(geckoPaceMs, 1_000) : 0)
+  const cut = { dexscreener: false, geckoterminal: false }
   const found = new Map()
   const add = (m, source) => {
     for (const [a, t] of m) {
@@ -132,6 +142,7 @@ export async function searchSymbols ({ queries, slug, network, registrySet, fetc
   let streak = 0, ds = wrap(dsCursor)
   for (let i = 0; i < Math.min(dsBudget, queries.length); i++) {
     if (streak >= DS_BREAKER) break
+    if (clock() + (i ? dsPaceMs : 0) >= dsEnd) { cut.dexscreener = true; break }
     const q = queries[ds]
     if (i && dsPaceMs > 0) await sleep(dsPaceMs)
     asked.dexscreener++
@@ -145,6 +156,7 @@ export async function searchSymbols ({ queries, slug, network, registrySet, fetc
   let budget = geckoBudget, stopped = false
   // One GeckoTerminal page; null when the run must stop asking (a 429), else the number of pools on it.
   const geckoPage = async (q, page) => {
+    if (clock() + geckoPaceMs >= deadlineAt) { cut.geckoterminal = true; stopped = true; return null }
     if (geckoPaceMs > 0) await sleep(geckoPaceMs)
     budget--; asked.geckoterminal++
     try {
@@ -174,7 +186,7 @@ export async function searchSymbols ({ queries, slug, network, registrySet, fetc
     if (got == null) break
     cursor = (cursor + 1) % queries.length
   }
-  return { found, asked, failed, crowded: crowded.length, gecko_cursor: cursor, gecko_crowded_cursor: cc, ds_cursor: ds }
+  return { found, asked, failed, crowded: crowded.length, gecko_cursor: cursor, gecko_crowded_cursor: cc, ds_cursor: ds, cut }
 }
 
 /**
@@ -224,7 +236,7 @@ export function sweptForList (state, registrySet) {
  * One sweep for a chain: search, read the new finds on chain, fold, write. Returns a summary for the journal.
  * `chainCfg`: CHAINS[chain] (stock-peg.mjs). Skipped (never throws) when POS_SYMBOL_SWEEP=0.
  */
-export async function runSweep ({ chain, chainCfg, dir, fetchImpl = fetch, env = process.env, now = () => Date.now(), sleep, readEvidence = readTextEvidence, registry = null }) {
+export async function runSweep ({ chain, chainCfg, dir, fetchImpl = fetch, env = process.env, now = () => Date.now(), sleep, readEvidence = readTextEvidence, registry = null, deadlineAt = Infinity, clock = Date.now }) {
   if (env.POS_SYMBOL_SWEEP === '0') return { chain, skipped: 'POS_SYMBOL_SWEEP=0' }
   const reg = registry || await chainCfg.read(fetchImpl, { chainId: chainCfg.chainId })
   const registrySet = new Set(reg.map((r) => String(r.address).toLowerCase()))
@@ -233,7 +245,7 @@ export async function runSweep ({ chain, chainCfg, dir, fetchImpl = fetch, env =
   const t = now()
   const gecko = geckoDue(state, t)
   const s = await searchSymbols({ queries, slug: chainCfg.slug, network: chainCfg.gecko, registrySet, fetchImpl, ...(sleep ? { sleep } : {}),
-    geckoBudget: gecko ? GECKO_SWEEP_BUDGET[chain] || 0 : 0, geckoCursor: state.gecko_cursor, dsCursor: state.ds_cursor, crowdedCursor: state.gecko_crowded_cursor })
+    geckoBudget: gecko ? GECKO_SWEEP_BUDGET[chain] || 0 : 0, geckoCursor: state.gecko_cursor, dsCursor: state.ds_cursor, crowdedCursor: state.gecko_crowded_cursor, deadlineAt, clock })
   // Ask the chain about every find whose text it has not answered yet (new ones and earlier provider-only ones).
   const ask = [...s.found.keys()].filter((a) => !(state.tokens[a] && state.tokens[a].text_from === 'chain'))
   const evidence = ask.length ? await readEvidence({ chain, chainId: chainCfg.chainId, addresses: ask, fetchImpl, env }) : new Map()
@@ -242,5 +254,6 @@ export async function runSweep ({ chain, chainCfg, dir, fetchImpl = fetch, env =
   // A run that asked GeckoTerminal at all (a 429 on the first page included) spent its turn: the next is 6 hours on.
   writeSweep(dir, { ...m.state, gecko_cursor: s.gecko_cursor, gecko_crowded_cursor: s.gecko_crowded_cursor, ds_cursor: s.ds_cursor, swept_at: at,
     gecko_swept_at: s.asked.geckoterminal ? at : state.gecko_swept_at ?? null })
-  return { chain, queries: queries.length, crowded: s.crowded, gecko: gecko ? 'due' : 'not due', asked: s.asked, failed: s.failed, found: s.found.size, new: m.added, read_on_chain: evidence.size, tokens: Object.keys(m.state.tokens).length }
+  return { chain, queries: queries.length, crowded: s.crowded, gecko: gecko ? 'due' : 'not due', asked: s.asked, failed: s.failed, found: s.found.size, new: m.added, read_on_chain: evidence.size, tokens: Object.keys(m.state.tokens).length,
+    ...(s.cut.dexscreener || s.cut.geckoterminal ? { cut_by_deadline: Object.keys(s.cut).filter((k) => s.cut[k]) } : {}) }
 }

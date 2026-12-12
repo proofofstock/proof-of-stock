@@ -74,6 +74,7 @@ export function fullStatsHtml () {
     callers: { day: today, since: today + 'T09:15:00.000Z', restart: true, dropped: 4, callers: [{ name: 'claude-code', ip: '203.0.113.5', net: 'AS64500 EXAMPLE-CLOUD-PROVIDER-WITH-A-LONG-NAME', calls: 12 }, { name: 'claude-code', ip: '2001:db8:ffff:ffff:ffff:ffff:ffff:fff1', net: 'AS64501 EXAMPLE-HOSTING', calls: 1 }] },
     bot: { since: dayOf(FIXTURE_NOW - 10 * DAY), today, distinct_chats_30d: 4567, updated_at: today + 'T11:59:00Z', days: bdays },
     server: s.html, restarts: s.restarts, product: product(),
+    lookalikes: { base: { buyers: 123456, buyers_distinct: true, likely_real_buyers: 7890, likely_real_distinct: false, likely_real_usd: 1234567.89, likely_real_pending: 12, left_out: { creator: 1234, bot: 5678, round_trip: 98765 } }, robinhood: { buyers: 42, buyers_distinct: true, likely_real_buyers: null, likely_real_pending: 3, left_out: null } },
     oldNames: { since: '2026-12-08', renamed_on: '2026-12-08', days_since_rename: 2, min_days: 30, quiet_days_needed: 14, names: [{ name: 'verify_token_passport_old_name', use: 'verify', today: 3, total: 120, last_call: today, quiet_days: 0, rule_met: false }, { name: 'check', use: 'check_before_buy', today: 0, total: 0, last_call: null, quiet_days: 2, rule_met: false }] },
   })
 }

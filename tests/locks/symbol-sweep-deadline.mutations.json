@@ -1,0 +1,34 @@
+{
+  "_finding": "12.12: on Base the symbol sweep (DexScreener and, every 6 hours, GeckoTerminal) took the whole list step, so the list checked nothing, was not written and the unit failed twice a day. The sweep now takes a deadline: no query starts past it, DexScreener leaves a due GeckoTerminal the time of its pages, and the cursors carry on next run. This lock breaks each.",
+  "target": "scripts/stocks/symbol-sweep.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/symbol-sweep.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "DexScreener ignores the deadline",
+      "find": "if (clock() + (i ? dsPaceMs : 0) >= dsEnd) { cut.dexscreener = true; break }",
+      "replace": "",
+      "expect": "FAIL a sweep longer than its deadline stops"
+    },
+    {
+      "name": "GeckoTerminal ignores the deadline",
+      "find": "if (clock() + geckoPaceMs >= deadlineAt) { cut.geckoterminal = true; stopped = true; return null }",
+      "replace": "",
+      "expect": "FAIL a sweep longer than its deadline stops"
+    },
+    {
+      "name": "DexScreener leaves GeckoTerminal no time",
+      "find": "const dsEnd = deadlineAt - (geckoBudget > 0 ? geckoBudget * Math.max(geckoPaceMs, 1_000) : 0)",
+      "replace": "const dsEnd = deadlineAt",
+      "expect": "FAIL ...GeckoTerminal, due, still gets its turn"
+    },
+    {
+      "name": "runSweep drops the deadline",
+      "find": "crowdedCursor: state.gecko_crowded_cursor, deadlineAt, clock })",
+      "replace": "crowdedCursor: state.gecko_crowded_cursor })",
+      "expect": "FAIL a sweep longer than its deadline stops"
+    }
+  ]
+}

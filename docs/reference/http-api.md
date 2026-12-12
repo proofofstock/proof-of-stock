@@ -831,10 +831,11 @@ curl -s 'https://proofofstock.com/api/impostors?chain=base&limit=5'
         "address": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "symbol": "NVDAc", "name": "NVIDIA Corporation", "kind": "registry_symbol",
         "ticker": "NVDA", "registry_symbol": "NVDAc", "registry_address": "0xb20000000000000000000078ee7ce2fe4908108c",
         "first_seen_at": "2026-11-09T08:00:00.000Z", "same_deployer_impostors": 3,
-        "buyers": 6, "buys": 7, "usd_spent": 150.25, "first_buy_at": "2026-11-09",
+        "buyers": 6, "buys": 7, "usd_spent": 150.25, "likely_real_buyers": 2, "likely_real_buys": 2, "likely_real_usd": 40.5,
+        "left_out": { "creator": 1, "bot": 1, "round_trip": 2 }, "rereading": false, "first_buy_at": "2026-11-09",
         "last_buy_at": "2026-11-10", "buys_complete": true
       }],
-      "bought": { "lookalikes_bought": 1, "buyers": 6, "buyers_distinct": true, "buys": 7, "usd_spent": 150.25, "as_of": "2026-11-10T12:05:00.000Z" }
+      "bought": { "lookalikes_bought": 1, "buyers": 6, "buyers_distinct": true, "buys": 7, "usd_spent": 150.25, "likely_real_buyers": 2, "likely_real_distinct": true, "likely_real_buys": 2, "likely_real_usd": 40.5, "likely_real_pending": 0, "left_out": { "creator": 1, "bot": 1, "round_trip": 2 }, "as_of": "2026-11-10T12:05:00.000Z" }
     }
   }
 }
@@ -851,20 +852,25 @@ curl -s 'https://proofofstock.com/api/impostors?chain=base&limit=5'
 | `listed` | items in the file (capped at 20,000) |
 | `items` | tokens first seen in the last 7 days, strongest kind first, then newest `first_seen_at`; at most 50 |
 | `window_days`, `in_window`, `older` | the list's window (7), how many fall in it, and where the rest is |
-| `buyers`, `buys`, `usd_spent` | per item, who bought the fake: distinct wallets that bought it from a DEX pool, how many buys, and the dollars they paid into the pool. `null` when no pool of it has been found or read yet; `0` when it has a pool and nobody bought |
+| `buyers`, `buys`, `usd_spent` | per item, who bought the fake: distinct wallets that bought it from a DEX pool, how many buys, and the dollars they paid into the pool. `null` when no pool of it has been found or read yet; `0` when it has a pool and nobody bought. Round trips, bots and the creator's own wallets count here: `usd_spent` is what went through the pool, not what anyone lost |
+| `likely_real_buyers`, `likely_real_buys`, `likely_real_usd` | per item, of those wallets the likely real buyers (since 11.12), their buys and the dollars they paid: a wallet is left out when it bought and sold the look-alike within an hour (either order), bought and sold in one block or traded it more than 50 times, or is the creator's (the sender of its creation transaction or else of its first mint, the deployer our dataset names, and wallets they sent it to in a plain transfer). `null` while the look-alike is read again for it (`rereading`), and in answers from before it |
+| `left_out` | per item, how many wallets each rule took from the likely real buyers: `{ "creator", "bot", "round_trip" }` (each wallet under the first that applies), or `null` like the fields above |
 | `first_buy_at`, `last_buy_at` | per item, the UTC days (`"2026-11-09"`, never the hour) of the first and the last of those buys, given only when at least 5 wallets bought it, `null` otherwise: with few buyers, a purchase time can point at one wallet on the chain in one lookup |
 | `buys_complete` | per item, `true` once its whole history has been read; `false` while the first runs are still reading back to its contract's first block (the counts then cover only part of it) |
-| `bought` | per chain, the same summed over every look-alike this route lists on that chain (all of them, not only the last 7 days; never one the issuer has listed since), with `as_of`, the last run that reached a node; `null` before the first run. `buyers` is distinct wallets across them when `buyers_distinct` is `true`; when a look-alike with purchases was left out, it is the per-item counts summed (a wallet in two counted twice) and `buyers_distinct` is `false` |
+| `bought` | per chain, the same summed over every look-alike this route lists on that chain (all of them, not only the last 7 days; never one the issuer has listed since), with `as_of`, the last run that reached a node; `null` before the first run. `buyers` is distinct wallets across them when `buyers_distinct` is `true`; when a look-alike with purchases was left out, it is the per-item counts summed (a wallet in two counted twice) and `buyers_distinct` is `false`. The same for `likely_real_buyers` and `likely_real_distinct`, which is also `false` while `likely_real_pending` look-alikes with buyers have no second count yet; `likely_real_buyers` is `null` when none has one |
 
 **How a buy is counted** (scripts/stocks/impostor-buyers.mjs, every hour, from the chain itself): a pool of the
 look-alike sends it out, and in the same transaction the pool is paid its other side. A pool is a contract whose
 `token0()` and `token1()` name the look-alike, whose `factory()` is one of the chain's known DEX factories, and which
-that factory itself names for the pair and fee (or tick spacing): a contract that only claims to be a pool is never one.
+that factory itself names for the pair and fee (or tick spacing; for a v2 pair, Uniswap v2's getPair or Aerodrome's
+getPool with the pool's own stable flag): a contract that only claims to be a pool is never one.
 The chain's Uniswap v4 PoolManager holds every v4 pool, so a transaction through it counts only when it holds exactly
 one v4 swap; one with more is counted apart as ambiguous, never as a buy. The buyer is the address that ends the transaction holding the
 look-alike, so a router or aggregator that passes it on is never counted; the deployer's own buys are left out. A sell,
-a plain transfer, a mint and a liquidity withdrawal are not buys. Every other wallet counts: trading bots, wash trades and
-MEV included, so the dollars are what was paid, not what was lost. A buy paid in native ETH through a router counts the
+a plain transfer, a mint and a liquidity withdrawal are not buys. Every other wallet counts in `buyers`: trading bots, wash
+trades and MEV included, so `usd_spent` is what was paid, not what was lost; `likely_real_*` leaves those out (above). A
+sale is a transaction where a pool received the look-alike, its seller the wallet that ends it holding less (a liquidity
+deposit reads as one, so a wallet that bought and added liquidity within the hour is left out too). A buy paid in native ETH through a router counts the
 ETH the transaction sent, so a router that refunds part of it overstates the dollars. A token the issuer, or another
 issuer on that chain (Ondo on Robinhood Chain), lists when the hour's run reads their lists is not read at all, and
 what was kept of it is deleted; with either list unreadable the run reads nothing. Dollars: a dollar stable at $1, WETH and native ETH at
@@ -877,8 +883,8 @@ A chain with no list yet answers `{ "error": "not generated yet" }` in its slot,
 <a id="route-impostors-page"></a>
 **The same list for people: `/impostors`, the Impostor Report.** Every listed look-alike on both chains (not only the
 last 7 days), ranked: newest first, or `?sort=reach` (the most copied stocks first, then the look-alikes whose deployer
-made the most others), or `?sort=money` ("Most bought": the most dollars paid for a look-alike first, then the most wallets).
-Each row and each case says how many wallets bought the look-alike and for how much, and the report's header the
+made the most others), or `?sort=money` ("Most bought": the most dollars its likely real buyers paid first, then the most wallets).
+Each row and each case says how many wallets bought the look-alike and, of them, how many likely real buyers paid how much (no dollar figure for every wallet), and the report's header the
 totals of the chains whose purchases were read, from the fields above ("up to N wallets" when `buyers_distinct` is `false`). `?chain=base|robinhood` shows one chain, `?show=all` every row up to 500 (the first 12
 otherwise). `?token=0x…` opens one case beside the issuer's own token, with a title, a description and a picture of its
 own; an address not on the list gets the report, says so, and is not indexed. `/impostors/card.png` is the report's

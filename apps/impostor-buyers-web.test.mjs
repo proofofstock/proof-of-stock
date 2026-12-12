@@ -2,7 +2,9 @@
 //   - /api/impostors carries buyers, buys, usd_spent, first_buy_at, last_buy_at, buys_complete per item (null where no
 //     run read one) and each chain's `bought` totals; nothing else of the buyers file, an address least of all;
 //   - /impostors: a "Bought by" cell per row, the chain's totals in the header, ?sort=money; the case file says
-//     "N wallets bought this fake for $X"; the case picture draws that line only when N > 0;
+//     "N wallets bought this fake; of them, M likely real buyers paid $X" (11.12: the dollars of the second count only);
+//     the case picture draws its short line only when N > 0;
+//   - a file from before the second count, or a look-alike being read again for it, shows it as not counted, never 0;
 //   - a buyers file that cannot be read keeps the last good copy; none at all leaves every field null;
 //   - no 0x-address planted in the buyers file reaches any published output.
 //
@@ -12,8 +14,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { impostorsPage, reportRows, sortRows, reportSummary, boughtSum } from './stocks-impostors-page.mjs'
 import { caseCard } from './stocks-impostor-card.mjs'
-import { TIMES_MIN_BUYERS, buyerStatsOf, boughtOf, boughtTotals, boughtLine, usdWords, NOT_READ, BUYERS_FILE } from './stocks-impostor-buyers.mjs'
+import { TIMES_MIN_BUYERS, buyerStatsOf, boughtOf, boughtTotals, boughtLine, boughtShort, usdWords, NOT_READ, BUYERS_FILE } from './stocks-impostor-buyers.mjs'
 import { decodePng } from './stocks-png.mjs'
+import { lookalikeBuyersCard } from './stocks-stats.mjs'
 import { createStocksWeb, CASE_PAGES_BYTES } from './stocks-web.mjs'
 import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL } from '../evm/core/stocks/registries.mjs'
 
@@ -31,11 +34,11 @@ const FAKE = hexOf('c3', 20), FAKE2 = hexOf('c4', 20), FAKE3 = hexOf('c6', 20), 
 const PLANTED = [hexOf('b1', 20), hexOf('1a', 20), hexOf('de', 20)]
 const buyersFile = (items, totals) => ({ generated_at: '2026-12-08T11:30:00Z', chain: 'base', as_of: '2026-12-08T11:30:00Z', ledger_bytes: 4096, totals, items })
 const FILE = buyersFile({
-  [FAKE]: { buyers: 3, buys: 5, usd_spent: 245.5, unpriced_buys: 0, first_buy_at: '2026-12-07T10:30:00Z', last_buy_at: '2026-12-08T09:00:00Z', pools: 2, complete: true, buyer: PLANTED[0], pool_addresses: [PLANTED[1]], deployer: PLANTED[2] },
-  [FAKE2]: { buyers: 0, buys: 0, usd_spent: 0, unpriced_buys: 0, first_buy_at: null, last_buy_at: null, pools: 1, complete: false },
-  [FAKE3]: { buyers: 1, buys: 1, usd_spent: 9000.4, unpriced_buys: 0, first_buy_at: '2026-12-01T10:30:00Z', last_buy_at: '2026-12-01T10:30:00Z', pools: 1, complete: true },
+  [FAKE]: { buyers: 3, buys: 5, usd_spent: 245.5, unpriced_buys: 0, likely_real_buyers: 2, likely_real_buys: 2, likely_real_usd: 120.4, left_out: { creator: 1, bot: 0, round_trip: 0, wallet: PLANTED[0] }, first_buy_at: '2026-12-07T10:30:00Z', last_buy_at: '2026-12-08T09:00:00Z', pools: 2, complete: true, buyer: PLANTED[0], pool_addresses: [PLANTED[1]], deployer: PLANTED[2] },
+  [FAKE2]: { buyers: 0, buys: 0, usd_spent: 0, unpriced_buys: 0, likely_real_buyers: 0, likely_real_buys: 0, likely_real_usd: 0, left_out: { creator: 0, bot: 0, round_trip: 0 }, first_buy_at: null, last_buy_at: null, pools: 1, complete: false },
+  [FAKE3]: { buyers: 1, buys: 1, usd_spent: 9000.4, unpriced_buys: 0, likely_real_buyers: 1, likely_real_buys: 1, likely_real_usd: 9000.4, left_out: { creator: 0, bot: 0, round_trip: 0 }, first_buy_at: '2026-12-01T10:30:00Z', last_buy_at: '2026-12-01T10:30:00Z', pools: 1, complete: true },
   [PLANTED[0]]: { buyers: 1, buys: 1, usd_spent: 1 },
-}, { lookalikes_bought: 2, buyers: 4, buys: 6, usd_spent: 9245.9, unpriced_buys: 0, top_buyer: PLANTED[0] })
+}, { lookalikes_bought: 2, buyers: 4, buys: 6, usd_spent: 9245.9, unpriced_buys: 0, likely_real_buyers: 3, top_buyer: PLANTED[0] })
 
 console.log('the file, read field by field')
 {
@@ -50,12 +53,24 @@ console.log('the file, read field by field')
   // What is published is summed over the published look-alikes, never the file's totals (pre-merge audit, 08.12).
   const all = boughtTotals(st, [FAKE, FAKE2, FAKE3, PLANTED[0]])
   check('every look-alike shown: the file\'s distinct wallets stand', all.buyers === 4 && all.buyers_distinct === true && all.buys === 7 && all.lookalikes_bought === 3 && all.usd_spent === 9246.9, JSON.stringify(all))
+  // PLANTED[0]'s entry was written before the second count: it is still to be counted, so the sum is not called distinct.
+  check('...and its likely real buyers, with their dollars, the wallets each rule left out, and what is still to count', all.likely_real_buyers === 3 && all.likely_real_distinct === false && all.likely_real_usd === 9120.8 && all.likely_real_pending === 1 && all.left_out.creator === 1, JSON.stringify(all))
   const some = boughtTotals(st, [FAKE.toUpperCase().replace('0X', '0x'), FAKE2])
   check('one with purchases not shown: only the shown ones, summed, and not called distinct', some.buyers === 3 && some.buyers_distinct === false && some.buys === 5 && some.usd_spent === 245.5 && some.lookalikes_bought === 1, JSON.stringify(some))
   check('a look-alike shown with none bought leaves the distinct total', boughtTotals(st, [FAKE, FAKE3, PLANTED[0]]).buyers_distinct === true && boughtTotals(null, [FAKE]) === null && boughtTotals(st, []).usd_spent === 0)
   check('the totals', st.totals.buyers === 4 && st.totals.usd_spent === 9245.9 && !('top_buyer' in st.totals))
   check('a bad number is null, not published', buyerStatsOf(buyersFile({ [FAKE]: { buyers: -1, buys: 'x', usd_spent: NaN } }, {})).items.get(FAKE).buyers === null)
-  check('the sentence', boughtLine({ buyers: 3, usd_spent: 245.5 }) === '3 wallets bought this fake for $246' && boughtLine({ buyers: 1, usd_spent: 4.2 }) === '1 wallet bought this fake for $4.20' && boughtLine({ buyers: 0, usd_spent: 0 }) === null && boughtLine(NOT_READ) === null)
+  check('the sentence: both counts, the dollars of the likely real buyers only', boughtLine({ buyers: 3, usd_spent: 245.5, likely_real_buyers: 2, likely_real_usd: 120.4 }) === '3 wallets bought this fake; of them, 2 likely real buyers paid $120' && boughtLine({ buyers: 1, usd_spent: 4.2, likely_real_buyers: 1, likely_real_usd: 4.2 }) === '1 wallet bought this fake; of them, 1 likely real buyer paid $4.20' && boughtLine({ buyers: 0, usd_spent: 0 }) === null && boughtLine(NOT_READ) === null)
+  check('...none likely real: no dollars at all; not counted yet: says so, no dollars', boughtLine({ buyers: 4, usd_spent: 999, likely_real_buyers: 0, likely_real_usd: 0 }) === '4 wallets bought this fake; of them, no likely real buyer' && boughtLine({ buyers: 4, usd_spent: 999, likely_real_buyers: null }) === '4 wallets bought this fake; likely real buyers not counted yet')
+  check('the picture\'s short line', boughtShort({ buyers: 3, likely_real_buyers: 2, likely_real_usd: 120.4 }) === '2 likely real buyers paid $120' && boughtShort({ buyers: 3, likely_real_buyers: 0 }) === '3 wallets bought, none likely real' && boughtShort({ buyers: 3, likely_real_buyers: null }) === '3 wallets bought this fake' && boughtShort({ buyers: 0 }) === null)
+  const sec = boughtOf(st, FAKE)
+  check('the second count, read field by field: counts only', sec.likely_real_buyers === 2 && sec.likely_real_usd === 120.4 && JSON.stringify(sec.left_out) === '{"creator":1,"bot":0,"round_trip":0}' && sec.rereading === false)
+  const older = buyerStatsOf(buyersFile({ [FAKE]: { buyers: 3, buys: 5, usd_spent: 245.5 } }, { buyers: 3 }))
+  check('a file from before the second count: its fields null, the first count as it was', boughtOf(older, FAKE).buyers === 3 && boughtOf(older, FAKE).likely_real_buyers === null && boughtOf(older, FAKE).left_out === null)
+  const rereading = buyerStatsOf(buyersFile({ [FAKE]: { buyers: 3, buys: 5, usd_spent: 245.5, likely_real_buyers: 9, likely_real_usd: 9, rereading: true } }, { buyers: 3 }))
+  check('...and a look-alike read again for it: null, whatever the file holds', boughtOf(rereading, FAKE).likely_real_buyers === null && boughtOf(rereading, FAKE).likely_real_usd === null && boughtOf(rereading, FAKE).rereading === true)
+  const pend = boughtTotals(rereading, [FAKE])
+  check('...the totals say how many fakes are still being counted, and never call none 0', pend.likely_real_buyers === null && pend.likely_real_pending === 1)
   check('dollars in words', usdWords(1234567.4) === '$1,234,567' && usdWords(0) === '$0.00')
 }
 
@@ -67,22 +82,23 @@ console.log('the rows, the order, the page')
   check('each row carries who bought it, and nothing more', rows[0].buyers === 3 && rows[0].usd_spent === 245.5 && rows[3].buyers === null && !JSON.stringify(rows).includes(PLANTED[0].slice(2)))
   const money = sortRows(rows, 'money', reportSummary(rows, { now: NOW }).counts)
   check('?sort=money: the most dollars first, the unread last', money.map((r) => r.address).join() === [FAKE3, FAKE, FAKE2, hexOf('c7', 20)].join())
-  check('totals over chains add up', JSON.stringify(boughtSum([{ buyers: 2, buys: 3, usd_spent: 1.5, lookalikes_bought: 1 }, null, { buyers: 1, buys: 1, usd_spent: 2, lookalikes_bought: 1 }])) === JSON.stringify({ buyers: 3, buyers_distinct: true, buys: 4, usd_spent: 3.5, lookalikes_bought: 2 }) && boughtSum([null]) === null && boughtSum([{ buyers: 2, buyers_distinct: false }, { buyers: 1 }]).buyers_distinct === false)
-  const page = (o) => impostorsPage({ chains: { base: { rows, bought: { ...st.totals, as_of: st.as_of } }, robinhood: { rows: [] } }, origin: 'https://proofofstock.com', now: NOW, assets: { css: 'a', docsCss: 'b', irCss: 'c' }, ...o })
+  check('totals over chains add up', JSON.stringify(boughtSum([{ buyers: 2, buys: 3, usd_spent: 1.5, lookalikes_bought: 1 }, null, { buyers: 1, buys: 1, usd_spent: 2, lookalikes_bought: 1 }])) === JSON.stringify({ buyers: 3, buyers_distinct: true, buys: 4, usd_spent: 3.5, lookalikes_bought: 2, likely_real_buyers: null, likely_real_distinct: false, likely_real_usd: 0, likely_real_pending: 0 }) && boughtSum([null]) === null && boughtSum([{ buyers: 2, buyers_distinct: false }, { buyers: 1 }]).buyers_distinct === false)
+  const tot = { ...st.totals, as_of: st.as_of, likely_real_distinct: true, likely_real_usd: 9120.8, likely_real_pending: 0 }
+  const page = (o) => impostorsPage({ chains: { base: { rows, bought: tot }, robinhood: { rows: [] } }, origin: 'https://proofofstock.com', now: NOW, assets: { css: 'a', docsCss: 'b', irCss: 'c' }, ...o })
   const html = page({})
-  check('the header says what the fakes cost, naming only the chains whose purchases were read', /<p class="ir-lost"><b>4 wallets paid \$9,246<\/b> for look-alikes on Base: 6 purchases of 2 fakes, read from the chain\. Bots, wash trades and MEV count too; only the deployer's own are left out\./.test(html), (html.match(/<p class="ir-lost">[^\n]*/) || [''])[0])
-  const both = page({ chains: { base: { rows, bought: { ...st.totals, as_of: st.as_of } }, robinhood: { rows: [], bought: { lookalikes_bought: 0, buyers: 0, buyers_distinct: true, buys: 0, usd_spent: 0 } } } })
-  check('...and both when both were read', /for look-alikes on Base and Robinhood Chain: 6 purchases/.test(both))
-  check('...and "up to" when a wallet may count twice', /<b>up to 4 wallets paid/.test(page({ chains: { base: { rows, bought: { ...st.totals, buyers_distinct: false } } } })))
+  check('the header gives both counts, the dollars for the likely real buyers only, and one line on the filter', /<p class="ir-lost"><b>4 wallets bought look-alikes on Base; of them, 3 likely real buyers paid \$9,121<\/b>: 6 purchases of 2 fakes, read from the chain\. Likely real buyers: wallets that did not buy and sell it within an hour, show no bot pattern, and are not the creator&#39;s wallets\. Dollars are theirs only\./.test(html) && !/\$9,246/.test(html), (html.match(/<p class="ir-lost">[^\n]*/) || [''])[0])
+  const both = page({ chains: { base: { rows, bought: tot }, robinhood: { rows: [], bought: { lookalikes_bought: 0, buyers: 0, buyers_distinct: true, buys: 0, usd_spent: 0 } } } })
+  check('...and both when both were read', /bought look-alikes on Base and Robinhood Chain; /.test(both))
+  check('...and "up to" when a wallet may count twice', /<b>up to 4 wallets bought/.test(page({ chains: { base: { rows, bought: { ...st.totals, buyers_distinct: false } } } })))
   check('...with a link to the money order', /href="impostors\?sort=money#table">Most bought first/.test(html))
-  check('a "Bought by" cell per row', html.includes('<td class="ir-bought n"><b class="bad">3 wallets · $246</b></td>') && html.includes('<td class="ir-bought n">0</td>') && html.includes('<td class="ir-bought n"><span class="ir-none">n/a</span></td>'))
+  check('a "Bought by" cell per row', html.includes('<td class="ir-bought n"><b class="bad">3 wallets · 2 real · $120</b></td>') && html.includes('<td class="ir-bought n">0</td>') && html.includes('<td class="ir-bought n"><span class="ir-none">n/a</span></td>'))
   check('the order is offered', /href="impostors\?sort=money#table"[^>]*>Most bought</.test(html))
   check('no header line when nobody bought', !/ir-lost/.test(impostorsPage({ chains: { base: { rows, bought: { buyers: 0, buys: 0, usd_spent: 0, lookalikes_bought: 0 } } }, origin: 'https://proofofstock.com', now: NOW, assets: { css: 'a', docsCss: 'b', irCss: 'c' } })))
   const caseHtml = page({ row: rows[0] })
-  check('the case file: "N wallets bought this fake for $X", and no purchase day under a few wallets', /<dt>Bought by<\/dt><dd><b class="bad">3 wallets bought this fake for \$246<\/b><\/dd>/.test(caseHtml))
+  check('the case file: both counts, and no purchase day under a few wallets', /<dt>Bought by<\/dt><dd><b class="bad">3 wallets bought this fake; of them, 2 likely real buyers paid \$120<\/b><\/dd>/.test(caseHtml))
   check('the page itself says days, never the hour, whatever a row carries', /first 2026-12-07, last 2026-12-08<\/span>/.test(page({ row: { ...rows[0], buyers: 5, first_buy_at: '2026-12-07T10:30:11Z', last_buy_at: '2026-12-08T09:00:42Z' } })) && !/10:30|09:00/.test((page({ row: { ...rows[0], buyers: 5, first_buy_at: '2026-12-07T10:30:11Z', last_buy_at: '2026-12-08T09:00:42Z' } }).match(/<dt>Bought by[\s\S]*?<\/dd>/) || [''])[0]))
   check('...and no day under a few wallets, whatever a row carries', !/first 2026-12-07/.test(page({ row: { ...rows[0], buyers: 4, first_buy_at: '2026-12-07T10:30:11Z', last_buy_at: '2026-12-08T09:00:42Z' } })))
-  check('...with the days from a few wallets on', /<b class="bad">5 wallets bought this fake for \$246<\/b> <span class="ir-sub">first 2026-12-07, last 2026-12-08<\/span>/.test(page({ row: { ...rows[0], buyers: 5, first_buy_at: '2026-12-07', last_buy_at: '2026-12-08' } })))
+  check('...with the days from a few wallets on', /<b class="bad">5 wallets bought this fake; of them, 2 likely real buyers paid \$120<\/b> <span class="ir-sub">first 2026-12-07, last 2026-12-08<\/span>/.test(page({ row: { ...rows[0], buyers: 5, first_buy_at: '2026-12-07', last_buy_at: '2026-12-08' } })))
   check('...a pool still being read back says so', /still reading its history/.test(page({ row: { ...rows[1], buyers: 2, usd_spent: 3, first_buy_at: '2026-12-01T00:00:00Z', last_buy_at: '2026-12-02T00:00:00Z' } })))
   check('...and a case with no pool read says that, not zero', /no pool of it read yet/.test(page({ row: rows[3] })))
   check('the head never names a dollar figure of ours from a look-alike\'s text', !/\$246/.test(html.slice(0, html.indexOf('</head>'))))
@@ -91,6 +107,13 @@ console.log('the rows, the order, the page')
   const none = caseCard({ row: { ...rows[0], buyers: 0, usd_spent: 0 }, host: 'proofofstock.com', now: NOW })
   check('the case picture draws the line when someone bought it, and only then', card && none && !card.equals(none) && decodePng(card).width === 1200 && none.equals(caseCard({ row: { ...rows[0], buyers: null, usd_spent: null }, host: 'proofofstock.com', now: NOW })))
   void plain
+}
+
+console.log('/stats')
+{
+  const html = lookalikeBuyersCard({ base: { buyers: 4, buyers_distinct: true, likely_real_buyers: 3, likely_real_distinct: true, likely_real_usd: 9120.8, likely_real_pending: 0, left_out: { creator: 1, bot: 0, round_trip: 0 } }, robinhood: { buyers: 2, buyers_distinct: true, likely_real_buyers: null, likely_real_pending: 1 }, other: null })
+  check('/stats: per chain both counts, the dollars of the likely real buyers only, what each rule left out, and the filter in one line', /4 wallets bought · 3 likely real, paid \$9,121 · left out: 0 round trip, 0 bot, 1 creator/.test(html) && /2 wallets bought · likely real: not counted yet/.test(html) && /no file yet/.test(html) && /within an hour/.test(html) && !/9,246/.test(html), html)
+  check('...unknown with no chain at all', /unknown/.test(lookalikeBuyersCard(null)))
 }
 
 console.log('served')
@@ -118,7 +141,7 @@ console.log('served')
   try {
     const api = await (await get('/api/impostors')).json()
     const b = api.chains.base, a = b.items.find((i) => i.address === FAKE)
-    check('/api/impostors: each item carries who bought it', a.buyers === 3 && a.buys === 5 && a.usd_spent === 245.5 && a.first_buy_at === null && a.last_buy_at === null && a.buys_complete === true, JSON.stringify(a))
+    check('/api/impostors: each item carries who bought it', a.buyers === 3 && a.buys === 5 && a.usd_spent === 245.5 && a.likely_real_buyers === 2 && a.likely_real_usd === 120.4 && a.left_out.creator === 1 && !('wallet' in a.left_out) && a.first_buy_at === null && a.last_buy_at === null && a.buys_complete === true, JSON.stringify(a))
     check('...a pool with no buyer is 0, a chain with no file null', b.items.find((i) => i.address === FAKE2).buyers === 0 && api.chains.robinhood.items[0].buyers === null && api.chains.robinhood.bought === null)
     check('...and each chain its totals with their time', b.bought && b.bought.buyers === 4 && b.bought.usd_spent === 9245.9 && b.bought.as_of === '2026-12-08T11:30:00.000Z' && !('top_buyer' in b.bought))
     const st = await (await fetch(`http://127.0.0.1:${port}/stocks/api/status`)).json()
@@ -130,8 +153,8 @@ console.log('served')
     check('?sort=money: the most dollars first', money.indexOf(`t-${FAKE3}`) < money.indexOf(`t-${FAKE}`) && money.indexOf(`t-${FAKE}`) < money.indexOf(`t-${FAKE2}`) && /aria-current="true">Most bought</.test(money))
     // The file's totals name a look-alike the list does not (PLANTED[0]): only the published ones are summed, a wallet in
     // two of them counted twice, so "up to" (pre-merge audit, 08.12).
-    check('the report header: the published look-alikes\' totals, not the file\'s', /class="ir-lost"><b>up to 4 wallets paid \$9,246<\/b> for look-alikes on Base: 6 purchases of 2 fakes/.test(pages[1]), (pages[1].match(/<p class="ir-lost">[^\n]*/) || [''])[0])
-    check('the case: the sentence', /3 wallets bought this fake for \$246/.test(pages[3]))
+    check('the report header: the published look-alikes\' totals, not the file\'s', /class="ir-lost"><b>up to 4 wallets bought look-alikes on Base; of them, up to 3 likely real buyers paid \$9,121<\/b>: 6 purchases of 2 fakes/.test(pages[1]), (pages[1].match(/<p class="ir-lost">[^\n]*/) || [''])[0])
+    check('the case: the sentence', /3 wallets bought this fake; of them, 2 likely real buyers paid \$120/.test(pages[3]))
     // A case page is cached like the report (post-deploy audit, 08.12): the same case again is the same build.
     const held = app.casePagesHeld()
     const caseAgain = await (await get(`/impostors?chain=base&token=${FAKE}`)).text()
@@ -159,7 +182,7 @@ console.log('served')
     const pic = Buffer.from(await (await get(`/impostors/card.png?chain=base&token=${FAKE}`)).arrayBuffer())
     const pic2 = Buffer.from(await (await get(`/impostors/card.png?chain=base&token=${FAKE2}`)).arrayBuffer())
     check('the case pictures are drawn', decodePng(pic).width === 1200 && decodePng(pic2).width === 1200)
-    check('llms.txt describes the fields', /how many wallets bought it and for how many dollars/.test(pages[5]) && /buyers, buys, usd_spent, first_buy_at, last_buy_at/.test(pages[5]))
+    check('llms.txt describes the fields', /how many wallets bought it and, of them, how many likely real buyers/.test(pages[5]) && /buyers, buys, usd_spent, likely_real_buyers, likely_real_usd, first_buy_at, last_buy_at/.test(pages[5]))
     // A torn file: the last good copy stays.
     fs.writeFileSync(path.join(dir('base'), BUYERS_FILE), '{ torn')
     await app.refreshAll()

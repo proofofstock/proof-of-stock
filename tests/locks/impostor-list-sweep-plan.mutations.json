@@ -1,0 +1,34 @@
+{
+  "_finding": "12.12: the list step waits for the symbol and pool sweeps; on Base they took it all and the list checked nothing. sweepPlan ends both sweeps CHECK_MIN_MS before the checking must stop, and the entry point hands those deadlines to them. This lock breaks the plan and the wiring.",
+  "target": "scripts/stocks/impostor-list.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/impostor-list.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the sweeps may run to the checking deadline",
+      "find": "const sweeps = listDeadline(chain, startedAt) - CHECK_MIN_MS",
+      "replace": "const sweeps = listDeadline(chain, startedAt)",
+      "expect": "FAIL the sweeps end CHECK_MIN_MS before the checking must stop"
+    },
+    {
+      "name": "the symbol sweep leaves the pool sweep nothing",
+      "find": "symbol: Math.max(startedAt, sweeps - Math.max(0, poolMs || 0))",
+      "replace": "symbol: sweeps",
+      "expect": "FAIL the sweeps end CHECK_MIN_MS before the checking must stop"
+    },
+    {
+      "name": "the entry point runs the symbol sweep with no deadline",
+      "find": "dir: pegDir, deadlineAt: plan.symbol })",
+      "replace": "dir: pegDir })",
+      "expect": "FAIL ...the entry point gives the symbol sweep its deadline"
+    },
+    {
+      "name": "the pool sweep keeps its own part past the sweeps' end",
+      "find": "Math.max(0, Math.min(runDeadlineMs(process.env), plan.sweeps - Date.now()))",
+      "replace": "runDeadlineMs(process.env)",
+      "expect": "FAIL ...the entry point gives the symbol sweep its deadline"
+    }
+  ]
+}

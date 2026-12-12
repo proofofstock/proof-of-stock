@@ -11,7 +11,8 @@
 //   models that read images. A look-alike appears by its contract address, what it copies (the issuer's symbol) and our
 //   own words; its symbol and name, its creator's text (evm/core/stocks/untrusted-text.mjs), are never drawn.
 // ⚠ NO DEPLOYER. Only the count of other listed look-alikes from the same deployer, as /api/impostors publishes it.
-// ⚠ NO BUYER. A case whose look-alike was bought carries one line of ours, "N WALLETS BOUGHT THIS FAKE FOR $X", from the
+// ⚠ NO BUYER. A case whose look-alike was bought carries one line of ours, "M LIKELY REAL BUYERS PAID $X" (11.12: the
+//   dollars of the likely real buyers only; boughtShort), from the
 //   counts /api/impostors publishes (apps/stocks-impostor-buyers.mjs); nothing else of who bought it is drawn.
 // ⚠ The atlas holds printable ASCII and … · ×; a character outside it is drawn as '?' (apps/stocks-png.mjs).
 
@@ -19,7 +20,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Canvas, loadAtlas } from './stocks-png.mjs'
-import { boughtLine } from './stocks-impostor-buyers.mjs'
+import { boughtShort } from './stocks-impostor-buyers.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 export const ASSET_DIR = path.join(HERE, 'stocks-web', 'og')
@@ -132,7 +133,7 @@ export function caseCard ({ row, host, now, assets: a = cardAssets() }) {
   const { pad } = LAYOUT, L = LAYOUT.case
   header(c, { now })
   c.text('caps', `LOOK-ALIKE ON ${String(row.chain_label).toUpperCase()}`, pad, L.kicker, COLOURS.bad)
-  const bought = boughtLine(row)
+  const bought = boughtShort(row)
   const boughtW = bought ? Math.min(c.measure('caps', bought.toUpperCase()), W - pad * 2 - 360) : 0
   c.text('display', cashtag(row.ticker || row.imitates), pad - 4, L.headline, COLOURS.text, { max: Math.min(L.stamp.x, W - pad - boughtW) - pad - 24 })
   if (bought) c.text('caps', bought.toUpperCase(), W - pad, L.bought, COLOURS.bad, { align: 'right', max: W - pad * 2 - 360 })

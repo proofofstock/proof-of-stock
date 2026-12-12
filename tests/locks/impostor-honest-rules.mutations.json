@@ -1,0 +1,40 @@
+{
+  "_finding": "11.12: the published buyer count took every wallet that received a look-alike from a pool, so round trips, bots and the creator's own wallets read as people. The second count leaves out a wallet that bought and sold within ROUND_TRIP_S (either order), one that bought and sold in one block, and the creator's wallets; a wallet that only sold is not judged. This lock breaks each rule.",
+  "target": "scripts/stocks/impostor-honest.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/impostor-buyers.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a round trip counts one order only (buy first)",
+      "find": "Math.abs(st - bt) <= ROUND_TRIP_S",
+      "replace": "st - bt >= 0 && st - bt <= ROUND_TRIP_S",
+      "expect": "FAIL a buy and a sale within the hour (either order)"
+    },
+    {
+      "name": "the window grows past an hour",
+      "find": "Math.abs(st - bt) <= ROUND_TRIP_S",
+      "replace": "Math.abs(st - bt) <= ROUND_TRIP_S + 1",
+      "expect": "FAIL a buy and a sale within the hour (either order)"
+    },
+    {
+      "name": "a buy and a sale in one block is no longer a bot",
+      "find": "if (bb != null && sb != null && bb === sb) return 'bot'",
+      "replace": "if (false) return 'bot'",
+      "expect": "FAIL a buy and a sale in one block is a bot"
+    },
+    {
+      "name": "the creator's wallets are judged like anyone's",
+      "find": "if (isKin) return 'creator'",
+      "replace": "if (false) return 'creator'",
+      "expect": "FAIL the creator's wallet is left out first"
+    },
+    {
+      "name": "a wallet that only sold is judged as a buyer",
+      "find": "if (!(w.nb > 0)) continue",
+      "replace": "if (false) continue",
+      "expect": "FAIL the creator's wallet is left out first"
+    }
+  ]
+}

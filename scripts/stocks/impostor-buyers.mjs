@@ -13,7 +13,10 @@
 //      liquidity forks) returns that very address for those tokens and its fee() or tickSpacing(): a contract that
 //      merely answers token0() is not a pool, so nobody can plant buys by deploying one. Or it is the chain's Uniswap
 //      v4 PoolManager. Asked once per sender and remembered (a pool by its address, anything else by a keyed hash).
-//      ⚠ A pool of another factory (a v2 pair, a launchpad's own curve) is not read: those buys are missed, not guessed.
+//      A v2 pair (Uniswap v2, Aerodrome's volatile and stable pools: onchain-pools.mjs V2_FACTORIES) is a pool the same
+//      way: its factory() is a known v2 factory whose getPair (or getPool with the pool's own stable()) returns it (11.12:
+//      look-alikes on Base had v2 pools whose buys were never read).
+//      ⚠ A pool of another factory (a launchpad's own curve) is not read: those buys are missed, not guessed.
 //   3. A transaction where a pool sent the look-alike out is read whole (its receipt). The BUYER is the address that
 //      ends the transaction holding the most of the look-alike it did not hold before (net of every Transfer in it),
 //      leaving out the pools, the PoolManager, the token itself and the zero address. So a router or an aggregator
@@ -26,7 +29,10 @@
 //      in it. A v4 buy is counted only when the transaction holds exactly ONE PoolManager Swap event; a route through
 //      several v4 pools (or two look-alikes at once) is left out and counted as ambiguous in the journal, never guessed.
 //   ⚠ A BUY IS A TRANSACTION, NOT A PERSON'S LOSS: a bot, a wash trade or an MEV round trip whose wallet ends up holding
-//      the look-alike counts like anyone; only the deployer's own buys are left out. The page says so.
+//      the look-alike counts like anyone in `buyers`, `buys` and `usd_spent`; only the deployer's own buys are left out.
+//      So a second count is published beside it (11.12): of those wallets, the likely real buyers, no round trip, no bot,
+//      not the creator's (scripts/stocks/impostor-honest.mjs says how and why), and the dollars only they paid. Sales are
+//      read from the same Transfer logs (a pool received the look-alike), so they cost no call but a block time.
 //   5. The DEPLOYER's own buys are left out (the transaction's sender or the buyer is the deployer the token dataset
 //      names in impostors.json). Its address is read, never written by this step.
 //   6. Dollars: what was paid into the pool in a quote asset the chain's pool reader knows (onchain-pools.mjs ONCHAIN
@@ -34,6 +40,17 @@
 //      v3 pool, read at the run's block. A buy from a factory pool paid in anything else counts as a buy and a buyer,
 //      with no dollars (`unpriced_buys`); a v4 buy is seen only through a quote asset or native ETH paid in.
 //      ⚠ The ETH price is the run's, not the buy's: an old buy in ETH is valued at today's ETH.
+//
+// The CREATOR (11.12): the address that sent the transaction of the look-alike's first mint, which on Base is checked to
+// be its creation block (its first block with code), read once from that transaction's receipt and kept in
+// CREATORS_FILE beside the private state (an address: never published). The impostor list takes it as the deployer
+// (impostor-list.mjs readCreators), so same_deployer_impostors counts look-alikes found by symbol or pool search too;
+// here it starts the creator's wallets, which the likely-real count leaves out.
+// ⚠ A STATE FROM BEFORE THE SECOND COUNT IS READ AGAIN FROM EACH LOOK-ALIKE'S FIRST BLOCK (HONEST_SCHEMA): the sales,
+// the first mint and the creator's wallets are only in blocks already read. The first counts are not touched: a buy at or
+// before the old cursor (`rescan_to`), paid by pools already known then (`rescan_pools`), is not counted or written to
+// the ledger again (a buy through a pool found since, a v2 pair, is new to both); until the cursor passes it, the
+// likely-real fields are null and the file says the look-alike is being re-read.
 //
 // Incremental: each look-alike keeps the last block read (its cursor); a run reads only the blocks after it, up to the
 // head less CONFIRMATIONS. A new look-alike starts at its contract's first block (found by eth_getCode, on Base, whose
@@ -75,7 +92,8 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { isEntryPoint } from '../lib/invoked-directly.mjs'
 import { dataRoot } from './data-roots.mjs'
-import { ONCHAIN, SEL, call, args, encodeAggregate3, decodeAggregate3Result, priceFromSqrt, MULTICALL3, NOT_YET, NOT_YET_TRIES, NOT_YET_PAUSE_MS } from './onchain-pools.mjs'
+import { ONCHAIN, V2_FACTORIES, SEL, call, args, encodeAggregate3, decodeAggregate3Result, priceFromSqrt, MULTICALL3, NOT_YET, NOT_YET_TRIES, NOT_YET_PAUSE_MS } from './onchain-pools.mjs'
+import { ensureHonest, noteTrade, honestOf, salesIn, kinFrom, addKin, ROUND_TRIP_S, BOT_TRADES } from './impostor-honest.mjs'
 import { MIRRORS } from './issuer-mirror.mjs'
 import { logsRangeOf, logsSpanFor, RANGE_REFUSED } from './rpc-operators.mjs'
 import { V4_POOL_MANAGERS } from '../../apps/simulate/quote-kyberswap.mjs'
@@ -120,6 +138,13 @@ export const STATE_FILE = 'impostor-buyers.state.json'
 export const PUBLIC_FILE = 'impostor-buyers.json'
 /** The private ledger of purchases, with the buyers' addresses: beside STATE_FILE only, 0600 (see the header). */
 export const LEDGER_FILE = 'impostor-buyers.ledger.jsonl'
+/** Each look-alike's creator (an address), beside STATE_FILE only, 0600: read by the impostor list, never published. */
+export const CREATORS_FILE = 'impostor-creators.json'
+/** The state's version of the second count; a state below it is read again from each look-alike's first block. */
+export const HONEST_SCHEMA = 1
+/** Creators asked per run (one receipt each), at most; a first mint not answered is asked again, CREATOR_TRIES runs. */
+export const CREATORS_PER_RUN = 20
+export const CREATOR_TRIES = 3
 /** keccak256("Transfer(address,address,uint256)") */
 export const TRANSFER = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef'
 export const CONFIRMATIONS = 64
@@ -145,7 +170,9 @@ export const STATE_ROOT = '/var/lib/stp-impostor-buyers'
 /** keccak256("Swap(bytes32,address,int128,int128,uint160,uint128,int24,uint24)"), Uniswap v4 PoolManager. */
 export const V4_SWAP = '0x40e9cecb9f5f1f1c5b9c97dec2917b7ee92e57ba5563708daca94dd84ad7112f'
 /** Selectors a pool is checked with, besides token0/token1 (onchain-pools.mjs SEL). */
-export const POOL_SEL = Object.freeze({ factory: 'c45a0155', fee: 'ddca3f43', tickSpacing: 'd0c93a7c' })
+export const POOL_SEL = Object.freeze({ factory: 'c45a0155', fee: 'ddca3f43', tickSpacing: 'd0c93a7c', stable: '22be3de1' })
+/** The reads asked of each unknown sender: token0, token1, factory, fee, tickSpacing, stable. */
+export const SENDER_READS = 6
 /** A window that brings more logs than this is halved (a backfill must not hold a whole busy history in memory). */
 export const MAX_WINDOW_LOGS = 20_000
 /**
@@ -156,7 +183,7 @@ export const MAX_WINDOW_LOGS = 20_000
  */
 export const SENDERS_MIN = 200
 /** The calls that asking n senders' kind takes: five reads each, then the factory's getPool for those that claim one. */
-export const senderCalls = (n) => Math.ceil(n * 5 / MULTICALL_CHUNK) + Math.ceil(n / MULTICALL_CHUNK)
+export const senderCalls = (n) => Math.ceil(n * SENDER_READS / MULTICALL_CHUNK) + Math.ceil(n / MULTICALL_CHUNK)
 
 /** Distinct buyers kept per look-alike as hashes; past this a new buyer is counted without its hash (an upper bound). */
 export const BUYERS_MAX = 50_000
@@ -342,6 +369,19 @@ export function readState (dir, chain) {
   return null
 }
 
+/** Past this size the whole ledger is not read for its keys (ledgerKeys); a reader takes (tx, token) as the key anyway. */
+export const LEDGER_KEYS_MAX_BYTES = 256 * 1024 ** 2
+/** Every key in the ledger; empty when there is none, null when it is too large to read whole. */
+export function ledgerKeys (dir) {
+  const f = path.join(dir, LEDGER_FILE)
+  try {
+    if (fs.statSync(f).size > LEDGER_KEYS_MAX_BYTES) return null
+    const have = new Set()
+    for (const line of fs.readFileSync(f, 'utf8').split('\n')) { try { const r = JSON.parse(line); if (r && r.tx) have.add(ledgerKey(r)) } catch (_) { /* a torn line */ } }
+    return have
+  } catch (_) { return new Set() }
+}
+
 /** A ledger line's key: one purchase of one look-alike per transaction (buyIn). */
 export const ledgerKey = (r) => `${r.chain}:${r.tx}:${r.token}`
 /** Past this size the ledger is told to health-check (it is never cut: owner, 09.12, the data is to be kept). */
@@ -353,10 +393,12 @@ export const LEDGER_ALERT_BYTES = 1024 ** 3
  * was written by a window that was not committed, so its keys are read and those rows are not written again. Nothing
  * is ever removed from the file. Throws when it cannot write: the window is then not committed, and is read again.
  */
-export function appendLedger (dir, rows, committed = null) {
+export function appendLedger (dir, rows, committed = null, known = null) {
   const f = path.join(dir, LEDGER_FILE)
   let size = 0
   try { size = fs.statSync(f).size } catch (e) { if (!e || e.code !== 'ENOENT') throw e }
+  // `known`: the keys of the whole file, while a look-alike is read again (ledgerKeys): a row already there is not written.
+  if (known) rows = rows.filter((r) => !known.has(ledgerKey(r)))
   if (!rows.length) return size
   // A state without the mark (made before it, or started over), or a file shorter than the mark (restored from a
   // copy): nothing to compare against but the file's end, which is taken as committed.
@@ -377,6 +419,7 @@ export function appendLedger (dir, rows, committed = null) {
   let lead = ''
   if (size > 0) { const fd = fs.openSync(f, 'r'); try { const b = Buffer.alloc(1); fs.readSync(fd, b, 0, 1, size - 1); if (b[0] !== 0x0a) lead = '\n' } finally { fs.closeSync(fd) } }
   fs.appendFileSync(f, lead + out.map((r) => JSON.stringify(r)).join('\n') + '\n', { mode: 0o600 })
+  if (known) for (const r of out) known.add(ledgerKey(r))
   try { fs.chmodSync(f, 0o600) } catch (_) { /* not ours to change: the unit still hides it from the site */ }
   return fs.statSync(f).size
 }
@@ -392,7 +435,45 @@ export function writeState (dir, state) {
 export const keyed = (salt, address) => crypto.createHmac('sha256', Buffer.from(salt, 'hex')).update(low(address)).digest('hex').slice(0, 32)
 
 function freshToken () {
-  return { start: null, cursor: null, pools: {}, non_pools: [], buyers: [], buyers_over_cap: 0, buys: 0, usd_spent: 0, unpriced_buys: 0, deployer_buys: 0, v4_ambiguous: 0, first_buy_at: null, last_buy_at: null, absent_since: null }
+  return { start: null, cursor: null, pools: {}, non_pools: [], buyers: [], buyers_over_cap: 0, buys: 0, usd_spent: 0, unpriced_buys: 0, deployer_buys: 0, v4_ambiguous: 0, first_buy_at: null, last_buy_at: null, absent_since: null, wallets: {}, kin: [], wallets_over_cap: 0, first_mint: null, rescan_to: null }
+}
+
+/**
+ * A state from before the second count (HONEST_SCHEMA): every look-alike with a first block is read again from it, with
+ * its old cursor kept as `rescan_to` (see the header). Returns how many were set back. A fresh state needs nothing.
+ */
+export function migrateHonest (state) {
+  if (state.honest_schema === HONEST_SCHEMA) return 0
+  let n = 0
+  for (const t of Object.values(state.tokens)) {
+    ensureHonest(t)
+    // Senders once judged "not a pool" are asked again: a v2 pair was one of them before v2 factories were known.
+    t.non_pools = []
+    if (t.start != null && Number.isInteger(t.cursor) && t.cursor >= t.start) { t.rescan_to = Math.max(t.rescan_to ?? -1, t.cursor); t.rescan_pools = Object.keys(t.pools || {}); t.cursor = t.start - 1; t.wallets = {}; t.kin = []; t.wallets_over_cap = 0; n++ }
+  }
+  state.honest_schema = HONEST_SCHEMA
+  return n
+}
+
+/** The creators kept privately: token → { creator, block, how }; empty when there is none (or it cannot be read). */
+export function readCreators (dir, chain) {
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(dir, CREATORS_FILE), 'utf8'))
+    if (j && j.chain === chain && j.creators && typeof j.creators === 'object') return j.creators
+  } catch (_) { /* none yet */ }
+  return {}
+}
+
+export function writeCreators (dir, chain, creators) {
+  fs.mkdirSync(dir, { recursive: true })
+  const f = path.join(dir, CREATORS_FILE), tmp = `${f}.tmp-${process.pid}`
+  fs.writeFileSync(tmp, JSON.stringify({ schema: 1, chain, creators }), { mode: 0o600 })
+  fs.renameSync(tmp, f)
+}
+
+/** The known pool factories of a chain, by address: the concentrated-liquidity ones and the v2 ones. */
+export function poolFactories (chain) {
+  return new Map([...(ONCHAIN[chain]?.factories || []), ...(V2_FACTORIES[chain] || [])].map((f) => [f.address.toLowerCase(), f]))
 }
 
 /** The private state's directory must not be inside the data root the site reads: refuse one that is. */
@@ -477,8 +558,9 @@ export function transferOf (l, tokens) {
   const from = topicAddr(l.topics[1]), to = topicAddr(l.topics[2])
   const block = parseInt(l.blockNumber, 16)
   if (!from || !to || !Number.isFinite(block) || !/^0x[0-9a-fA-F]{64}$/.test(String(l.transactionHash))) return null
+  // A node that has no time for a log says 0 (Robinhood Chain's public node, 11.12): unknown, not 1970.
   const ts = l.blockTimestamp != null ? parseInt(l.blockTimestamp, 16) : null
-  return { token, from, to, value: uintOf(l.data), block, tx: low(l.transactionHash), ts: Number.isFinite(ts) ? ts : null }
+  return { token, from, to, value: uintOf(l.data), block, tx: low(l.transactionHash), ts: Number.isFinite(ts) && ts > 0 ? ts : null }
 }
 
 /**
@@ -520,7 +602,7 @@ export async function buyIn ({ receipt, token, poolOf, pm, quotes, txValue }) {
     const swaps = (receipt.logs || []).filter((l) => l && !l.removed && low(l.address) === pm && Array.isArray(l.topics) && low(l.topics[0]) === V4_SWAP).length
     if (swaps !== 1) return { ambiguous: true }
   }
-  return { buyer, sender: low(receipt.from), got: best, paid, native }
+  return { buyer, sender: low(receipt.from), got: best, paid, native, pools: paying }
 }
 
 // ---- one run
@@ -544,6 +626,11 @@ export async function runBuyers ({ chain, dir, list, listed = new Set(), state, 
   for (const a of Object.keys(state.tokens)) if (listed.has(a)) { delete state.tokens[a]; listedDropped++ }
   const deployerOf = new Map(items.map((i) => [i.address, i.deployer]))
   for (const i of items) if (!state.tokens[i.address]) state.tokens[i.address] = freshToken()
+  for (const t of Object.values(state.tokens)) ensureHonest(t)
+  const reread = migrateHonest(state)
+  const keyOf = (a) => keyed(state.salt, a)
+  // The deployer the token dataset names is the creator's, as is the creator read from the chain (below).
+  for (const i of items) if (i.deployer) addKin(state.tokens[i.address], keyOf(i.deployer))
   // A look-alike off the list keeps its counts a while (the list can come back), then leaves the state.
   const onList = new Set(items.map((i) => i.address))
   let pruned = 0
@@ -552,8 +639,12 @@ export async function runBuyers ({ chain, dir, list, listed = new Set(), state, 
     if (!t.absent_since) t.absent_since = new Date(now()).toISOString()
     else if (now() - Date.parse(t.absent_since) > ABSENT_PRUNE_MS) { delete state.tokens[a]; pruned++ }
   }
-  const sum = { chain, tracked: items.length, progressed: false, senders_unchecked: 0, windows: 0, buys: 0, deployer_buys: 0, v4_ambiguous: 0, pruned, listed_dropped: listedDropped, calls: 0, bisected: 0, stopped: null, error: null }
-  const known = new Map((ONCHAIN[chain].factories || []).map((f) => [f.address.toLowerCase(), f]))
+  const sum = { chain, tracked: items.length, progressed: false, senders_unchecked: 0, windows: 0, buys: 0, deployer_buys: 0, v4_ambiguous: 0, sales: 0, reread, rereading: 0, creators_found: 0, pruned, listed_dropped: listedDropped, calls: 0, bisected: 0, stopped: null, error: null }
+  const known = poolFactories(chain)
+  const creators = readCreators(dir, chain)
+  // While a look-alike is read again, the ledger's keys, read once per run: a buy it holds is not written twice.
+  let ledgerHave
+  const rereadKeys = () => { if (!items.some((i) => state.tokens[i.address].rescan_to != null)) return null; if (ledgerHave === undefined) ledgerHave = ledgerKeys(dir); return ledgerHave }
   const buyerSets = new Map() // token -> Set of its buyer hashes, for this run
   const buyersOf = (token) => { if (!buyerSets.has(token)) buyerSets.set(token, new Set(state.tokens[token].buyers)); return buyerSets.get(token) }
   const save = () => writeState(dir, state)
@@ -581,6 +672,22 @@ export async function runBuyers ({ chain, dir, list, listed = new Set(), state, 
       sum.bisected++
     }
     save()
+    // Creators: one receipt per look-alike whose first mint was read and whose creator is not kept yet (see the header).
+    let askedCreators = 0
+    for (const i of items) {
+      const t = state.tokens[i.address], c = creators[i.address]
+      if (c) { addKin(t, keyOf(c.creator)); continue }
+      if (!t.first_mint || (t.creator_tries || 0) >= CREATOR_TRIES || askedCreators >= CREATORS_PER_RUN || now() > deadline) continue
+      askedCreators++; t.creator_tries = (t.creator_tries || 0) + 1
+      let r
+      try { r = await ask('eth_getTransactionReceipt', [t.first_mint.tx]) } catch (e) { if (e instanceof BudgetOut) throw e; break }
+      const from = low(r && r.from)
+      if (!ADDR.test(from)) continue
+      const how = low(r.contractAddress) === i.address || (C.start === 'code' && t.start === t.first_mint.block) ? 'creation' : 'first_mint'
+      creators[i.address] = { creator: from, block: t.first_mint.block, how }
+      addKin(t, keyOf(from)); sum.creators_found++
+    }
+    if (sum.creators_found) writeCreators(dir, chain, creators)
     // The host's range when it has its own node to send it to; the chain's default otherwise (outside review, 09.12).
     let span = urls.wide.length ? buysLogsRange(chain, env) : C.logsRange
     for (;;) {
@@ -641,12 +748,19 @@ export async function runBuyers ({ chain, dir, list, listed = new Set(), state, 
       }
       if (unknown.length) {
         // What each sender says it is, then whether the factory it names agrees: the factory's own getPool must return it.
-        const K = 5
-        const res = await multicallAt(ask, unknown.flatMap((m) => [call(m.from, SEL.token0), call(m.from, SEL.token1), call(m.from, POOL_SEL.factory), call(m.from, POOL_SEL.fee), call(m.from, POOL_SEL.tickSpacing)]), target, { force: true })
+        const K = SENDER_READS
+        const res = await multicallAt(ask, unknown.flatMap((m) => [call(m.from, SEL.token0), call(m.from, SEL.token1), call(m.from, POOL_SEL.factory), call(m.from, POOL_SEL.fee), call(m.from, POOL_SEL.tickSpacing), call(m.from, POOL_SEL.stable)]), target, { force: true })
         const claims = unknown.map((m, i) => {
           const t0 = asAddr(res[K * i]), t1 = asAddr(res[K * i + 1]), fac = asAddr(res[K * i + 2])
           const f = fac ? known.get(fac) : null
           if (!(t0 && t1 && t0 !== t1 && (t0 === m.token || t1 === m.token) && f)) return { m, ok: false }
+          // A v2 pair: getPair(token0, token1); Aerodrome's v2: getPool(token0, token1, the pool's own stable()).
+          if (f.by === 'pair') return { m, ok: true, t0, t1, f, c: call(f.address, SEL.getPair, args.addr(t0), args.addr(t1)) }
+          if (f.by === 'stable') {
+            const st = asUint(res[K * i + 5])
+            if (st == null || st > 1n) return { m, ok: false }
+            return { m, ok: true, t0, t1, f, c: call(f.address, SEL.getPoolByStable, args.addr(t0), args.addr(t1), args.uint(st)) }
+          }
           const raw = asUint(res[K * i + (f.by === 'fee' ? 3 : 4)])
           if (raw == null) return { m, ok: false }
           const param = f.by === 'fee' ? args.uint(raw) : args.int(BigInt.asIntN(24, raw))
@@ -657,7 +771,7 @@ export async function runBuyers ({ chain, dir, list, listed = new Set(), state, 
         asks.forEach((x, i) => { x.ok = asAddr(back[i]) === x.m.from })
         for (const x of claims) {
           const t = state.tokens[x.m.token]
-          if (x.ok) t.pools[x.m.from] = { kind: 'pair', other: x.t0 === x.m.token ? x.t1 : x.t0, dex: x.f.dexId }
+          if (x.ok) t.pools[x.m.from] = { kind: 'pair', other: x.t0 === x.m.token ? x.t1 : x.t0, dex: x.f.dexId, ...(x.f.by === 'pair' || x.f.by === 'stable' ? { v2: true } : {}) }
           else if (t.non_pools.length < NON_POOLS_MAX) { const h = keyed(state.salt, x.m.from); t.non_pools.push(h); nonPools.get(x.m.token).add(h) }
         }
       }
@@ -670,13 +784,21 @@ export async function runBuyers ({ chain, dir, list, listed = new Set(), state, 
       }
       const room = Math.max(0, budget.calls - budget.spent - 2)
       const ordered = [...buyTx.entries()].sort((a, b) => a[1].block - b[1].block)
-      const cost = (n) => n * (pm ? 2 : 1) + (ordered.some(([, x]) => x.ts == null) ? n : 0)
+      // A sale's time is asked too where its log has none (Robinhood Chain's node): one block each, counted in the room
+      // (an upper bound: only the sales of wallets that bought are asked).
+      const saleBlocks = [...new Set(moves.filter((m) => m.ts == null && isPool(m.token, m.to)).map((m) => m.block))].sort((a, b) => a - b)
+      const salesTo = (blk) => { let i = 0; while (i < saleBlocks.length && saleBlocks[i] <= blk) i++; return i }
+      const upTo = (n) => n < ordered.length ? ordered[n][1].block - 1 : to
+      const cost = (n) => n * (pm ? 2 : 1) + (ordered.some(([, x]) => x.ts == null) ? n : 0) + salesTo(upTo(n))
       if (cost(ordered.length) > room) {
         let k = 0
         while (k < ordered.length && cost(k + 1) <= room) k++
         const cutBlock = k < ordered.length ? ordered[k][1].block : null
         if (cutBlock != null && cutBlock > ordered[0][1].block) to = cutBlock - 1
         else if (cutBlock != null) to = ordered[0][1].block // the first block alone is over the room: it is read anyway
+        // Sales alone over the room: the window stops before the first sale block that does not fit (one at least is read).
+        const left = room - (cost(k) - salesTo(upTo(k)))
+        if (salesTo(to) > Math.max(1, left)) to = Math.min(to, saleBlocks[Math.max(1, left)] - 1)
         if (to < from) to = from
       }
       const take = ordered.filter(([, x]) => x.block <= to)
@@ -692,7 +814,7 @@ export async function runBuyers ({ chain, dir, list, listed = new Set(), state, 
           const t = state.tokens[token]
           const b = await buyIn({ receipt, token, poolOf: (a) => (a === pm ? { kind: 'v4' } : t.pools[a] || null), pm, quotes, txValue })
           if (!b) continue
-          if (b.ambiguous) { found.push({ token, ambiguous: true }); continue }
+          if (b.ambiguous) { found.push({ token, ambiguous: true, block: x.block }); continue }
           let ts = x.ts
           if (ts == null) {
             if (!times.has(x.block)) { const blk = await ask('eth_getBlockByNumber', [hex(x.block), false], { force: true }); times.set(x.block, parseInt(blk && blk.timestamp, 16)) }
@@ -712,21 +834,55 @@ export async function runBuyers ({ chain, dir, list, listed = new Set(), state, 
         if (b.native > 0n) { if (prices.ethUsd == null) return null; usd += Number(b.native) / 1e18 * prices.ethUsd }
         return usd
       }
+      // A buy the first count already holds: read again for the second count only (migrateHonest). A buy through a v2
+      // pair was never counted, whenever it was (the v2 factories came with the second count).
+      // Counted before: in the old span, and paid by at least one pool the old count knew (one of rescan_pools, or the v4
+      // PoolManager, never in t.pools). A transaction split between such a pool and a v2 pair found since was counted once
+      // already, by its known leg: it is not counted again (its v2 leg's dollars stay out, so the first count leans low).
+      // Only a buy paid by new pools alone is new.
+      const counted = (token, block, b) => { const t = state.tokens[token]; if (t.rescan_to == null || block > t.rescan_to) return false; const was = new Set(t.rescan_pools || []); const ps = (b && b.pools) || []; return !ps.length || ps.some((p) => !t.pools[p] || was.has(p)) }
+      // The window's sales and the creator's wallets, from the logs already read (scripts/stocks/impostor-honest.mjs).
+      const sales = salesIn(moves.filter((m) => m.block <= to), isPool)
+      const byToken = new Map()
+      for (const m of moves) { if (m.block > to) continue; if (!byToken.has(m.token)) byToken.set(m.token, []); byToken.get(m.token).push(m) }
+      const kinNext = new Map(), mintNext = new Map()
+      for (const [token, ms] of byToken) {
+        const t = state.tokens[token], tmp = { kin: [...t.kin] }
+        const mint = kinFrom(ms, tmp, token, { isPool, keyOf, firstMint: t.first_mint })
+        if (tmp.kin.length !== t.kin.length) kinNext.set(token, tmp.kin)
+        if (mint) mintNext.set(token, mint)
+      }
+      // A sale's time, when its log had none, only for a wallet that bought the look-alike: only those are judged.
+      const boughtHere = new Set(found.filter((x) => !x.ambiguous).map((x) => x.token + ':' + keyOf(x.b.buyer)))
+      for (const x of sales) {
+        if (x.ts != null) continue
+        const h = keyOf(x.seller), w = state.tokens[x.token].wallets[h]
+        if (!((w && w.nb > 0) || boughtHere.has(x.token + ':' + h))) continue
+        if (!times.has(x.block)) { const blk = await ask('eth_getBlockByNumber', [hex(x.block), false], { force: true }); times.set(x.block, parseInt(blk && blk.timestamp, 16)) }
+        const ts = times.get(x.block)
+        x.ts = Number.isFinite(ts) && ts > 0 ? ts : null
+      }
       // The private ledger first (see the header): written before anything is committed, so a failure here commits
       // nothing, and the window is read again.
-      const ledgerSize = appendLedger(dir, found.filter((x) => !x.ambiguous).map(({ token, b, ts, tx, block }) => {
+      const ledgerSize = appendLedger(dir, found.filter((x) => !x.ambiguous && !counted(x.token, x.block, x.b)).map(({ token, b, ts, tx, block }) => {
         const dep = deployerOf.get(token), usd = usdOf(b)
         return { chain, token, block, at: Number.isFinite(ts) && ts > 0 && ts < 1e11 ? new Date(ts * 1000).toISOString() : null, tx, buyer: b.buyer, sender: b.sender, deployer: Boolean(dep && (b.buyer === dep || b.sender === dep)), got: String(b.got ?? ''), paid: b.paid.map((p) => ({ asset: p.asset, raw: String(p.raw) })), native: String(b.native), usd: usd == null ? null : round2(usd) }
-      }), state.ledger_bytes ?? null)
+      }), state.ledger_bytes ?? null, rereadKeys())
       // Commit the window.
-      for (const [token, n] of unchecked) { const t = state.tokens[token]; t.senders_unchecked = (t.senders_unchecked || 0) + n; sum.senders_unchecked += n }
+      for (const [token, n] of unchecked) { const t = state.tokens[token]; if (t.rescan_to != null && to <= t.rescan_to) continue; t.senders_unchecked = (t.senders_unchecked || 0) + n; sum.senders_unchecked += n }
       state.ledger_bytes = ledgerSize
-      for (const { token, b, ts, ambiguous } of found) {
+      for (const [token, kin] of kinNext) state.tokens[token].kin = kin
+      for (const [token, mint] of mintNext) state.tokens[token].first_mint = mint
+      for (const x of sales) { noteTrade(state.tokens[x.token], keyOf(x.seller), 'sell', { ts: x.ts, block: x.block }); sum.sales++ }
+      for (const { token, b, ts, ambiguous, block } of found) {
         const t = state.tokens[token]
-        if (ambiguous) { t.v4_ambiguous = (t.v4_ambiguous || 0) + 1; sum.v4_ambiguous++; continue }
+        const again = counted(token, block, b)
+        if (ambiguous) { if (!again) { t.v4_ambiguous = (t.v4_ambiguous || 0) + 1; sum.v4_ambiguous++ } continue }
         const dep = deployerOf.get(token)
-        if (dep && (b.buyer === dep || b.sender === dep)) { t.deployer_buys++; sum.deployer_buys++; continue }
+        if (dep && (b.buyer === dep || b.sender === dep)) { if (!again) { t.deployer_buys++; sum.deployer_buys++ } continue }
         const h = keyed(state.salt, b.buyer)
+        noteTrade(t, h, 'buy', { ts: Number.isFinite(ts) && ts > 0 ? ts : null, block, usd: usdOf(b) })
+        if (again) continue
         const set = buyersOf(token)
         if (!set.has(h)) {
           if (set.size < BUYERS_MAX) { set.add(h); t.buyers.push(h) } else t.buyers_over_cap = (t.buyers_over_cap || 0) + 1
@@ -738,13 +894,18 @@ export async function runBuyers ({ chain, dir, list, listed = new Set(), state, 
         if (at && (!t.first_buy_at || at < t.first_buy_at)) t.first_buy_at = at
         if (at && (!t.last_buy_at || at > t.last_buy_at)) t.last_buy_at = at
       }
-      for (const a of inWindow) if (state.tokens[a].cursor < to) state.tokens[a].cursor = to
+      for (const a of inWindow) {
+        const t = state.tokens[a]
+        if (t.cursor < to) t.cursor = to
+        if (t.rescan_to != null && t.cursor >= t.rescan_to) { t.rescan_to = null; delete t.rescan_pools }
+      }
       sum.windows++
       sum.progressed = true
       save()
       if (budget.spent >= budget.calls) { sum.stopped = 'calls'; break }
     }
     state.scanned_target = target
+    sum.rereading = items.filter((i) => state.tokens[i.address].rescan_to != null).length
     // A good run is one that moved a cursor on, or had nothing left to read: "as of" in the published file and the
     // stale alarm both rest on it, so a run that spent itself on one window and committed nothing is not one.
     if (sum.progressed) state.last_ok_at = new Date(now()).toISOString()
@@ -769,7 +930,8 @@ export async function runBuyers ({ chain, dir, list, listed = new Set(), state, 
 export function publicFile ({ chain, chainId = null, state, list, now = () => Date.now() }) {
   const items = {}
   const all = new Set()
-  const totals = { lookalikes_bought: 0, buyers: 0, buys: 0, usd_spent: 0, unpriced_buys: 0 }
+  const totals = { lookalikes_bought: 0, buyers: 0, buys: 0, usd_spent: 0, unpriced_buys: 0, likely_real_buyers: 0, likely_real_buys: 0, likely_real_usd: 0, likely_real_unpriced_buys: 0, left_out: { creator: 0, bot: 0, round_trip: 0 }, rereading: 0 }
+  const realAll = new Set()
   let backfilling = 0
   for (const i of list || []) {
     const a = low(i && i.address)
@@ -782,17 +944,27 @@ export function publicFile ({ chain, chainId = null, state, list, now = () => Da
     // The purchase days only, and only from a few wallets on (apps/stocks-impostor-buyers.mjs buyDays): the exact times stay
     // in the private state.
     const buyers = t.buyers.length + (t.buyers_over_cap || 0)
-    items[a] = { buyers, buys: t.buys, usd_spent: round2(t.usd_spent), unpriced_buys: t.unpriced_buys, ...buyDays(buyers, t.first_buy_at, t.last_buy_at), pools, complete, ...(t.senders_unchecked ? { senders_unchecked: t.senders_unchecked } : {}) }
+    // The second count (scripts/stocks/impostor-honest.mjs): null while the look-alike is read again for it.
+    const h = t.rescan_to != null ? null : honestOf(t)
+    const real = h ? { likely_real_buyers: h.wallets.size, likely_real_buys: h.buys, likely_real_usd: h.usd, likely_real_unpriced_buys: h.unpriced, left_out: h.excluded } : { likely_real_buyers: null, likely_real_buys: null, likely_real_usd: null, likely_real_unpriced_buys: null, left_out: null, rereading: true }
+    items[a] = { buyers, buys: t.buys, usd_spent: round2(t.usd_spent), unpriced_buys: t.unpriced_buys, ...real, ...buyDays(buyers, t.first_buy_at, t.last_buy_at), pools, complete, ...(t.senders_unchecked ? { senders_unchecked: t.senders_unchecked } : {}) }
+    if (h) {
+      for (const x of h.wallets) realAll.add(x)
+      totals.likely_real_buys += h.buys; totals.likely_real_usd += h.usd; totals.likely_real_unpriced_buys += h.unpriced
+      for (const k of Object.keys(totals.left_out)) totals.left_out[k] += h.excluded[k]
+    } else totals.rereading++
     for (const h of t.buyers) all.add(h)
     if (t.buys) totals.lookalikes_bought++
     totals.buys += t.buys; totals.usd_spent += t.usd_spent; totals.unpriced_buys += t.unpriced_buys
   }
   totals.buyers = all.size + (list || []).reduce((s, i) => s + ((state.tokens[low(i && i.address)] || {}).buyers_over_cap || 0), 0)
   totals.usd_spent = round2(totals.usd_spent)
+  totals.likely_real_buyers = realAll.size
+  totals.likely_real_usd = round2(totals.likely_real_usd)
   return {
     generated_at: new Date(now()).toISOString(), chain, chain_id: chainId,
     as_of: state.last_ok_at || null, scanned_to_block: state.scanned_target ?? null,
-    note: 'Buys of listed look-alikes read from the chain: a pool of a known factory (or the v4 PoolManager, one swap in the transaction) sent the look-alike out and was paid in the same transaction. Buyers are distinct wallets (the final recipient, never a router); bots, wash trades and MEV count like anyone, only the deployer\'s own buys are left out. Dollars: stables at $1, WETH and ETH at the run\'s ETH price. No address is published.',
+    note: 'Buys of listed look-alikes read from the chain: a pool of a known factory (or the v4 PoolManager, one swap in the transaction) sent the look-alike out and was paid in the same transaction. buyers: distinct wallets that bought (the final recipient, never a router), the deployer\'s own buys left out; buys and usd_spent count every such buy, round trips included, and are not losses. likely_real_*: of those wallets, the ones with no round trip (bought and sold within ' + (ROUND_TRIP_S / 3600) + ' h), no bot pattern (a buy and a sale in one block, or more than ' + BOT_TRADES + ' trades) and not the creator\'s (its creation transaction\'s sender, the dataset\'s deployer, and wallets they sent the look-alike to); left_out says how many wallets each rule took; null while a look-alike is read again for it (rereading). Dollars: stables at $1, WETH and ETH at the run\'s ETH price. No address is published.',
     tracked: (list || []).length, backfilling, totals, items,
     // The private ledger's size in bytes, a number only, for health-check's threshold (LEDGER_ALERT_BYTES).
     ledger_bytes: Number.isInteger(state.ledger_bytes) ? state.ledger_bytes : null,

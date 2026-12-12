@@ -20,7 +20,7 @@
 
 import { siteBar, siteFoot } from './stocks-nav.mjs'
 import { cashtag, copiesWords, stamp } from './stocks-impostor-card.mjs'
-import { NOT_READ, boughtLine, usdWords, TIMES_MIN_BUYERS } from './stocks-impostor-buyers.mjs'
+import { NOT_READ, boughtLine, usdWords, TIMES_MIN_BUYERS, REAL_BUYERS_NOTE } from './stocks-impostor-buyers.mjs'
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 export const CHAIN_LABEL = Object.freeze({ base: 'Base', robinhood: 'Robinhood Chain' })
@@ -67,7 +67,7 @@ export function reportRows ({ chain, items, records = [], originalOf, bought = (
 /** Only the published fields of who bought a fake, whatever the source object holds. */
 function pickBought (b) {
   const x = b || NOT_READ
-  return { buyers: x.buyers ?? null, buys: x.buys ?? null, usd_spent: x.usd_spent ?? null, first_buy_at: x.first_buy_at ?? null, last_buy_at: x.last_buy_at ?? null, buys_complete: x.buys_complete ?? null }
+  return { buyers: x.buyers ?? null, buys: x.buys ?? null, usd_spent: x.usd_spent ?? null, likely_real_buyers: x.likely_real_buyers ?? null, likely_real_usd: x.likely_real_usd ?? null, first_buy_at: x.first_buy_at ?? null, last_buy_at: x.last_buy_at ?? null, buys_complete: x.buys_complete ?? null }
 }
 
 /** A chain's (or several chains') totals of who bought the fakes, summed; null when no chain has any. */
@@ -75,7 +75,10 @@ export function boughtSum (list) {
   const xs = (list || []).filter(Boolean)
   if (!xs.length) return null
   const add = (k) => xs.reduce((s, x) => s + (Number.isFinite(x[k]) ? x[k] : 0), 0)
-  return { buyers: add('buyers'), buyers_distinct: xs.every((x) => x.buyers_distinct !== false), buys: add('buys'), usd_spent: Math.round(add('usd_spent') * 100) / 100, lookalikes_bought: add('lookalikes_bought') }
+  // The likely real buyers (11.12): null when no chain has the count yet; "pending" counts look-alikes still without it.
+  const real = xs.filter((x) => Number.isFinite(x.likely_real_buyers))
+  return { buyers: add('buyers'), buyers_distinct: xs.every((x) => x.buyers_distinct !== false), buys: add('buys'), usd_spent: Math.round(add('usd_spent') * 100) / 100, lookalikes_bought: add('lookalikes_bought'),
+    likely_real_buyers: real.length ? add('likely_real_buyers') : null, likely_real_distinct: real.length === xs.length && xs.every((x) => x.likely_real_distinct === true), likely_real_usd: Math.round(add('likely_real_usd') * 100) / 100, likely_real_pending: add('likely_real_pending') }
 }
 
 /** The stock a row imitates, as one key: its ticker, else the issuer symbol; null for "the issuer's naming" alone. */
@@ -99,12 +102,13 @@ export function reportSummary (rows, { now }) {
 /**
  * The rows in an order. recent: first seen, newest first. reach: the most copied stocks first (how many listed
  * look-alikes imitate the same stock), then the look-alikes whose deployer made the most others, then the newest.
- * money: the most dollars spent buying the look-alike first, then the most wallets, then the newest; unread ones last.
+ * money: the most dollars its likely real buyers paid first, then the most wallets, then the newest; unread ones last.
  */
 export function sortRows (rows, sort, counts) {
   const seen = (r) => { const t = Date.parse(r.first_seen_at); return Number.isFinite(t) ? t : 0 }
   const recent = (a, b) => seen(b) - seen(a) || a.address.localeCompare(b.address)
-  if (sort === 'money') return [...rows].sort((a, b) => (b.usd_spent ?? -1) - (a.usd_spent ?? -1) || (b.buyers ?? -1) - (a.buyers ?? -1) || recent(a, b))
+  // The likely real buyers' dollars order it (11.12): what every wallet paid counts round trips and is no loss.
+  if (sort === 'money') return [...rows].sort((a, b) => (b.likely_real_usd ?? -1) - (a.likely_real_usd ?? -1) || (b.buyers ?? -1) - (a.buyers ?? -1) || recent(a, b))
   if (sort !== 'reach') return [...rows].sort(recent)
   const size = (r) => counts.get(target(r)) || 0
   return [...rows].sort((a, b) => size(b) - size(a) || String(target(a)).localeCompare(String(target(b))) || (b.same_deployer ?? -1) - (a.same_deployer ?? -1) || recent(a, b))
@@ -172,11 +176,11 @@ const theirs = (s) => (s ? `<span class="ir-theirs" translate="no" title="Writte
 /** A ticker /token/<T> can serve (apps/stocks-token-page.mjs TICKER_RE). */
 const TICKER = /^[A-Z0-9][A-Z0-9.-]{0,11}$/
 
-/** Who bought it, in words: "3 wallets · $1,234", "no buy seen", or "not read" when no pool of it was read. */
+/** Who bought it, in words: "3 wallets · 2 real · $1,234" (the dollars the likely real ones paid), "no buy seen", or "not read". */
 function boughtCell (r, long = false) {
   if (r.buyers == null) return '<span class="ir-none">' + (long ? 'no pool of it read yet' : 'n/a') + '</span>'
   if (!(r.buyers > 0)) return long ? 'no purchase seen in its pools' : '0'
-  const line = long ? boughtLine(r) : `${r.buyers.toLocaleString('en-US')} wallet${r.buyers === 1 ? '' : 's'} · ${usdWords(r.usd_spent ?? 0)}`
+  const line = long ? boughtLine(r) : `${r.buyers.toLocaleString('en-US')} wallet${r.buyers === 1 ? '' : 's'} · ` + (r.likely_real_buyers == null ? 'real: counting' : `${r.likely_real_buyers.toLocaleString('en-US')} real · ${usdWords(r.likely_real_usd ?? 0)}`)
   // The days are published only from a few wallets on (apps/stocks-impostor-buyers.mjs TIMES_MIN_BUYERS).
   // A second layer over the server's own (buyerStatsOf): whatever a row carries, the page says days, and only from
   // TIMES_MIN_BUYERS wallets on (pre-merge audit, 08.12).
@@ -286,13 +290,20 @@ export function impostorsPage ({ chains, chain = null, sort = 'recent', all = fa
   const read = shown.filter((c) => chains[c].bought)
   const lost = boughtSum(read.map((c) => chains[c].bought))
   const where = read.map((c) => CHAIN_LABEL[c] || c).join(' and ')
+  // Two counts (11.12): the wallets that bought, and of them the likely real buyers, the dollars for the second only.
+  const realWords = (l) => {
+    if (l.likely_real_buyers == null) return 'likely real buyers not counted yet'
+    const n = l.likely_real_buyers
+    const more = l.likely_real_pending > 0 ? ` (${l.likely_real_pending.toLocaleString('en-US')} fake${l.likely_real_pending === 1 ? '' : 's'} still being counted)` : ''
+    return `of them, ${l.likely_real_distinct ? '' : 'up to '}${n.toLocaleString('en-US')} likely real buyer${n === 1 ? '' : 's'} paid ${usdWords(l.likely_real_usd)}${more}`
+  }
   const lostLine = lost && lost.buyers > 0
-    ? `<p class="ir-lost"><b>${lost.buyers_distinct ? '' : 'up to '}${esc(lost.buyers.toLocaleString('en-US'))} wallet${lost.buyers === 1 ? '' : 's'} paid ${esc(usdWords(lost.usd_spent))}</b> for look-alikes on ${esc(where)}: ${esc(lost.buys.toLocaleString('en-US'))} purchase${lost.buys === 1 ? '' : 's'} of ${esc(lost.lookalikes_bought.toLocaleString('en-US'))} fake${lost.lookalikes_bought === 1 ? '' : 's'}, read from the chain. Bots, wash trades and MEV count too; only the deployer's own are left out. <a href="${esc(reportHref({ chain, sort: 'money' }))}#table">Most bought first</a></p>`
+    ? `<p class="ir-lost"><b>${lost.buyers_distinct ? '' : 'up to '}${esc(lost.buyers.toLocaleString('en-US'))} wallet${lost.buyers === 1 ? '' : 's'} bought look-alikes on ${esc(where)}; ${esc(realWords(lost))}</b>: ${esc(lost.buys.toLocaleString('en-US'))} purchase${lost.buys === 1 ? '' : 's'} of ${esc(lost.lookalikes_bought.toLocaleString('en-US'))} fake${lost.lookalikes_bought === 1 ? '' : 's'}, read from the chain. ${esc(REAL_BUYERS_NOTE)} <a href="${esc(reportHref({ chain, sort: 'money' }))}#table">Most bought first</a></p>`
     : ''
   const table = ordered.length
     ? `<div class="ir-wrap"><table class="ir-table">
     <caption class="sr">Look-alike stock tokens${chain ? ` on ${esc(CHAIN_LABEL[chain] || chain)}` : ''}, ${sort === 'reach' ? 'by reach' : sort === 'money' ? 'most bought first' : 'newest first'}</caption>
-    <thead><tr><th scope="col" class="ir-n">#</th><th scope="col">Imitates</th><th scope="col">Look-alike</th><th scope="col">Chain</th><th scope="col">Copies</th><th scope="col" class="n" title="Other listed look-alikes from the same deployer">Same deployer</th><th scope="col" class="n" title="Distinct wallets that bought it from a DEX pool, and the dollars they paid">Bought by</th><th scope="col">First seen</th><th scope="col"><span class="sr">Case</span></th></tr></thead>
+    <thead><tr><th scope="col" class="ir-n">#</th><th scope="col">Imitates</th><th scope="col">Look-alike</th><th scope="col">Chain</th><th scope="col">Copies</th><th scope="col" class="n" title="Other listed look-alikes from the same deployer">Same deployer</th><th scope="col" class="n" title="Distinct wallets that bought it from a DEX pool; of them, the likely real buyers and the dollars they paid">Bought by</th><th scope="col">First seen</th><th scope="col"><span class="sr">Case</span></th></tr></thead>
     <tbody>
     ${ordered.slice(0, limit).map((r, i) => tableRow(r, i + 1)).join('\n    ')}
     </tbody>
@@ -352,9 +363,9 @@ export function impostorsPage ({ chains, chain = null, sort = 'recent', all = fa
         <li>Every token contract our collector saw on the chain is compared with the issuer's own list: Coinbase's on Base, Robinhood's on Robinhood Chain. The list is rebuilt every hour.</li>
         <li>A contract is listed when it is not on that list and its symbol is a listed, distinctive issuer symbol (<code>NVDAc</code>), its name ends the way the issuer names its tokens (<code>… Robinhood Token</code>), or its whole name is a listed company's name. A token that only borrows a bare ticker is counted, not listed.</li>
         <li>A claim with evidence, not a verdict on intent. An address the issuer lists later, or another issuer lists, leaves the report when it is served; with the issuer's list not fresh, nothing is shown.</li>
-        <li><b>Same deployer</b>: how many other listed look-alikes came from the same deploying address. The address itself is not published. <b>First seen</b>: when our collector first saw the contract.</li>
+        <li><b>Same deployer</b>: how many other listed look-alikes came from the same deploying address: the sender of the contract's creation transaction (or else of its first mint), read from the chain, or the deployer our dataset names. The address itself is not published. <b>First seen</b>: when our collector first saw the contract.</li>
         <li><b>Reach</b> ranks the most copied stocks first, then the look-alikes whose deployer made the most others.</li>
-        <li><b>Bought by</b>: distinct wallets that bought the look-alike from a DEX pool, read from the chain every hour: a pool sent it out and was paid in the same transaction. The wallet that ends up holding it counts, never a router it passed through; the deployer's own purchases do not count. Dollars: stablecoins at $1, ETH at its price when the hour's run read it. Every such wallet counts: trading bots, wash trades and MEV included; only the deployer's own are left out, so this is what was paid, not what was lost. No wallet address is published. <b>Most bought</b> ranks by those dollars.</li>
+        <li><b>Bought by</b>: distinct wallets that bought the look-alike from a DEX pool, read from the chain every hour: a pool sent it out and was paid in the same transaction. The wallet that ends up holding it counts, never a router it passed through; the deployer's own purchases do not count. Dollars: stablecoins at $1, ETH at its price when the hour's run read it. Of those wallets, the <b>likely real</b> ones did not get it from a pool and hand it back to one within an hour (bots and wash trades do, again and again), did not do both in one block or trade it more than 50 times, and are not the creator's: the address that created it, the deployer our dataset names, and wallets they sent it to. Only their dollars are shown: what every wallet paid counts round trips, and is not a loss. A real holder who sold within the hour is left out too, so the second number leans low. No wallet address is published. <b>Most bought</b> ranks by the likely real wallets' dollars.</li>
       </ol>
       <p>The full rules: <a href="docs/explanation/methodology.md#how-impostors-are-detected">how impostors are detected</a>. Every case, dated and append-only: <a href="history">History</a>.</p>
     </section>

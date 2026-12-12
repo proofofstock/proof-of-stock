@@ -150,7 +150,7 @@ it is published, sold or shared.
 
 The Impostor Report counts who bought each look-alike (`scripts/stocks/impostor-buyers.mjs`), from the public chain,
 not from anyone's visit. It publishes per look-alike how many different wallets bought it from a pool, how many buys,
-the dollars paid and, only once at least 5 wallets bought it, the UTC days (never the hour) of the first and last buy, and
+the dollars paid, how many of those wallets are likely real buyers and the dollars they paid, and, only once at least 5 wallets bought it, the UTC days (never the hour) of the first and last buy, and
 per chain the same summed: numbers only, never an address. With fewer buyers no day is given: a purchase time could
 point at one wallet on the public chain.
 
@@ -160,7 +160,12 @@ that sent the transaction, what was paid and its dollar value, and whether the l
 it read from the public chain, where anyone can read the same. We keep it for research and safety work: to study who
 these look-alikes reach and to warn about them. Beside it the collector keeps, to count distinct wallets, a keyed hash
 of each buyer's address (and of other senders it has checked are not pools) with a random key made there, the
-addresses of the look-alike's pools and the last block read. All of it is kept with no set end date.
+addresses of the look-alike's pools and the last block read. To tell the likely real buyers from round trips, bots and
+the creator's own wallets (since 11.12), it also keeps, under the same keyed hashes, the times and blocks of each
+wallet's buys and sales of the look-alike and which wallets are the creator's; and, in a file of its own beside the state
+(`impostor-creators.json`, 0600), the address that created each look-alike, read once from its creation transaction (or, where that is not found, its first mint's) on
+the public chain. Our impostor list takes that address as the look-alike's deployer, so the site can count how many
+look-alikes share one; the address itself is not published. All of it is kept with no set end date.
 
 These files live outside the data the site reads (`/var/lib/stp-impostor-buyers`), in a directory of the collector's
 own: `/var/lib/stp-impostor-buyers` itself is 0755 (the mode its service unit gives every directory it creates) and

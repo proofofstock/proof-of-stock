@@ -1,0 +1,76 @@
+{
+  "_finding": "11.12: v2 pools (Uniswap v2, Aerodrome volatile and stable) were never asked, so buys through them went uncounted; an old state is read again from the first block so the second count and the v2 buys arrive, without counting a buy twice (a buy is taken as counted before only when it falls in the old span and every pool that paid it was known then); the creator is read once from the creation transaction; a node that gives a log time of 0 must not date a trade 1970. This lock breaks each.",
+  "target": "scripts/stocks/impostor-buyers.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/impostor-buyers.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a Uniswap v2 pair is not claimed as a pool",
+      "find": "if (f.by === 'pair') return",
+      "replace": "if (false) return",
+      "expect": "FAIL v2 pairs are pools"
+    },
+    {
+      "name": "an Aerodrome pool is not claimed as a pool",
+      "find": "if (f.by === 'stable') {",
+      "replace": "if (false) {",
+      "expect": "FAIL v2 pairs are pools"
+    },
+    {
+      "name": "the re-read counts every old buy again",
+      "find": "if (t.rescan_to == null || block > t.rescan_to) return false",
+      "replace": "return false",
+      "expect": "FAIL ...once read again"
+    },
+    {
+      "name": "the re-read takes a buy through a pool found since as counted",
+      "find": "return !ps.length || ps.some((p) => !t.pools[p] || was.has(p))",
+      "replace": "return true",
+      "expect": "FAIL ...once read again"
+    },
+    {
+      "name": "the re-read takes a v4 buy (its PoolManager never among the pools) as new",
+      "find": "return !ps.length || ps.some((p) => !t.pools[p] || was.has(p))",
+      "replace": "return !ps.length || ps.some((p) => was.has(p))",
+      "expect": "FAIL an old state read again: the v4 buy and every other counted once"
+    },
+    {
+      "name": "the ledger writes a row it already has while re-reading",
+      "find": "if (known) rows = rows.filter((r) => !known.has(ledgerKey(r)))",
+      "replace": "if (false) rows = rows",
+      "expect": "FAIL a re-read writes only the rows the whole ledger lacks"
+    },
+    {
+      "name": "the creator is never taken from its creation transaction",
+      "find": "const how = low(r.contractAddress) === i.address || (C.start === 'code' && t.start === t.first_mint.block) ? 'creation' : 'first_mint'",
+      "replace": "const how = 'first_mint'",
+      "expect": "FAIL the creator, read once from its creation transaction"
+    },
+    {
+      "name": "a log time of 0 is taken as a time",
+      "find": "tx: low(l.transactionHash), ts: Number.isFinite(ts) && ts > 0 ? ts : null",
+      "replace": "tx: low(l.transactionHash), ts: Number.isFinite(ts) ? ts : null",
+      "expect": "FAIL a log time of 0"
+    },
+    {
+      "name": "the sale times are left out of the window's room",
+      "find": "const cost = (n) => n * (pm ? 2 : 1) + (ordered.some(([, x]) => x.ts == null) ? n : 0) + salesTo(upTo(n))",
+      "replace": "const cost = (n) => n * (pm ? 2 : 1) + (ordered.some(([, x]) => x.ts == null) ? n : 0)",
+      "expect": "FAIL a seller in many blocks"
+    },
+    {
+      "name": "sales alone over the room do not cut the window",
+      "find": "if (salesTo(to) > Math.max(1, left)) to =",
+      "replace": "if (false) to =",
+      "expect": "FAIL a seller in many blocks"
+    },
+    {
+      "name": "a buy split between a known pool and a v2 pair is counted again",
+      "find": "return !ps.length || ps.some((p) => !t.pools[p] || was.has(p))",
+      "replace": "return !ps.some((p) => t.pools[p] && !was.has(p))",
+      "expect": "FAIL a buy split between a known pool and a v2 pair found since is not counted again"
+    }
+  ]
+}

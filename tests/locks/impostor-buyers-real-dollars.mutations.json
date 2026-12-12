@@ -1,0 +1,22 @@
+{
+  "_finding": "11.12: the dollar figure goes with the likely real buyers only; every wallet's dollars include round trips and the creator's own. This lock puts every wallet's dollars back in the sentence, and drops the null that says the second count is still being read.",
+  "target": "apps/stocks-impostor-buyers.mjs",
+  "runner": [
+    "node",
+    "apps/impostor-buyers-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the sentence gives every wallet's dollars",
+      "find": "return `${head}; of them, ${b.likely_real_buyers.toLocaleString('en-US')} likely real buyer${b.likely_real_buyers === 1 ? '' : 's'} paid ${usdWords(b.likely_real_usd ?? 0)}`",
+      "replace": "return `${head}; of them, ${b.likely_real_buyers.toLocaleString('en-US')} likely real buyer${b.likely_real_buyers === 1 ? '' : 's'} paid ${usdWords(b.usd_spent ?? 0)}`",
+      "expect": "FAIL the sentence: both counts"
+    },
+    {
+      "name": "a look-alike still being read shows a second count",
+      "find": "likely_real_buyers: rereading ? null : count(v.likely_real_buyers)",
+      "replace": "likely_real_buyers: count(v.likely_real_buyers)",
+      "expect": "FAIL"
+    }
+  ]
+}

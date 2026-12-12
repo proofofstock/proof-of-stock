@@ -93,10 +93,27 @@ export const ONCHAIN = Object.freeze(Object.assign(Object.create(null), {
   },
 }))
 
+/**
+ * The v2 factories of each chain (constant-product pairs, and Aerodrome's volatile and stable pools), kept apart from
+ * ONCHAIN.factories: the price reader prices concentrated-liquidity pools only. Read by the buyers (a v2 pair that sent a
+ * look-alike out is a pool when its factory returns it) and by the pool sweep (their creation events name the tokens).
+ * `by`: 'pair' is getPair(token0, token1); 'stable' is getPool(token0, token1, stable()), the pool's own stable() asked.
+ * Each address was checked on chain (11.12): a pool of that DEX names it in factory(), and it returns that pool.
+ */
+export const V2_FACTORIES = Object.freeze({
+  base: Object.freeze([
+    Object.freeze({ dexId: 'uniswap-v2', address: '0x8909dc15e40173ff4699343b6eb8132c65e18ec6', by: 'pair', topic: '0x0d3648bd0f6ba80134a33ba9275ac585d9d315f0ad8355cddefde31afa28d0e9' }),
+    Object.freeze({ dexId: 'aerodrome-v2', address: '0x420dd381b31aef6683db6b902084cb0ffece40da', by: 'stable', topic: '0x2128d88d14c80cb081c1252a5acff7a264671bf199ce226b53788fb26065005e' }),
+  ]),
+  robinhood: Object.freeze([
+    Object.freeze({ dexId: 'uniswap-v2', address: '0x8bceaa40b9acdfaedf85adf4ff01f5ad6517937f', by: 'pair', topic: '0x0d3648bd0f6ba80134a33ba9275ac585d9d315f0ad8355cddefde31afa28d0e9' }),
+  ]),
+})
+
 export const SEL = Object.freeze({
   aggregate3: '82ad56cb', token0: '0dfe1681', token1: 'd21220a7', slot0: '3850c7bd', getReserves: '0902f1ac', stable: '22be3de1',
   balanceOf: '70a08231', decimals: '313ce567', getSlot0: 'c815641c', getPoolByFee: '1698ee82', getPoolBySpacing: '28af8d0b',
-  getImmutables: 'bcdb4dad', getSellAndBuyPrices: 'ec069057',
+  getImmutables: 'bcdb4dad', getSellAndBuyPrices: 'ec069057', getPair: 'e6a43905', getPoolByStable: '79bc57d5',
 })
 
 const low = (s) => (typeof s === 'string' ? s.toLowerCase() : null)

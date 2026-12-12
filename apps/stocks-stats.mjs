@@ -13,6 +13,7 @@
 // 'unsafe-inline' for styles. A table, and a chart on a phone, scrolls sideways in its own .sx-scroll strip.
 import fs from 'node:fs'
 import path from 'node:path'
+import { REAL_BUYERS_NOTE } from './stocks-impostor-buyers.mjs'
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 const CHAIN = { base: 'Base', robinhood: 'Robinhood Chain' }
@@ -300,10 +301,27 @@ export function oldNamesCard (r) {
 }
 
 /**
+ * Who bought the look-alikes, per chain (apps/stocks-impostor-buyers.mjs boughtTotals over the published ones): the
+ * wallets that bought, and of them the likely real buyers with the dollars they paid, the wallets each rule left out,
+ * and one line on the filter (11.12). Counts only. `b`: { chain: totals or null }; null shows unknown.
+ */
+export function lookalikeBuyersCard (b) {
+  const chains = Object.entries(b || {})
+  if (!chains.length) return card('Look-alike buyers', '<p class="sx-none">unknown</p>')
+  const row = ([c, t]) => {
+    if (!t) return `<li><span class="k">${esc(CHAIN[c] || c)}</span><span class="v">no file yet</span></li>`
+    const real = t.likely_real_buyers == null ? 'likely real: not counted yet' : `${t.likely_real_distinct ? '' : 'up to '}${num(t.likely_real_buyers)} likely real, paid $${Math.round(num(t.likely_real_usd)).toLocaleString('en-US')}${t.likely_real_pending ? ` · ${num(t.likely_real_pending)} fakes still counted` : ''}`
+    const out = t.left_out ? ` · left out: ${num(t.left_out.round_trip)} round trip, ${num(t.left_out.bot)} bot, ${num(t.left_out.creator)} creator` : ''
+    return `<li><span class="k">${esc(CHAIN[c] || c)}</span><span class="v">${t.buyers_distinct ? '' : 'up to '}${num(t.buyers)} wallets bought · ${esc(real)}${esc(out)}</span></li>`
+  }
+  return card('Look-alike buyers', `<ul class="sx-kv">${chains.map(row).join('')}</ul><p class="sx-more">${esc(REAL_BUYERS_NOTE)}</p>`, { sub: 'the published look-alikes, counts only' })
+}
+
+/**
  * `callers`: apps/stocks-analytics.mjs callersToday(), today's MCP callers with their address, from memory only; shown
  * under the names when the day shown is today, and nowhere else.
  */
-export function statsPage ({ days, runs, exam, now, version, assets, ignoring = null, callers = null, bot = null, server = null, product = '', oldNames = null, restarts = '' }) {
+export function statsPage ({ days, runs, exam, now, version, assets, ignoring = null, callers = null, bot = null, server = null, product = '', oldNames = null, restarts = '', lookalikes = null }) {
   const today = new Date(now).toISOString().slice(0, 10)
   const real = days.filter((d) => d.summary)
   const t = real.length ? real[real.length - 1] : null
@@ -453,7 +471,8 @@ export function statsPage ({ days, runs, exam, now, version, assets, ignoring = 
 
   // Server: how fast the server answers, its upstreams, jobs, caches and process (apps/stocks-server-timings.mjs), built
   // there as HTML from aggregates only.
-  const panels = { overview, visits, mcp, agents, recorder, exam: examPanel, days: dayTable, server: server || '<div class="sx-row c1 fit"><section class="sx-card"><p class="sx-none">no server timings on this page</p></section></div>' }
+  const panels = { overview, visits, mcp, agents, recorder, exam: examPanel + `
+    <div class="sx-row c1 fit">${lookalikeBuyersCard(lookalikes)}</div>`, days: dayTable, server: server || '<div class="sx-row c1 fit"><section class="sx-card"><p class="sx-none">no server timings on this page</p></section></div>' }
   const range = days.length ? `${days[0].day} to ${days[days.length - 1].day} UTC` : ''
   return `<!doctype html>
 <html lang="en">

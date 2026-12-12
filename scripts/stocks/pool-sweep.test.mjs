@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { keccak256 } from '../../evm/core/stocks/evm-tx.mjs'
-import { TOPIC, tokensOfLog, logsWindow, runPoolSweep, readSplitting, readPoolState, poolSources, POOL_FILE, CONFIRMATIONS, MAX_SPAN, MAX_WINDOW_LOGS, MAX_RESPONSE_BYTES, RETRY_TRIES, RUN_DEADLINE_MS, POOL_MAX_TOKENS, POOL_SWEEP_UNIT_MS, UNIT_CHAINS, runDeadlineMs, BLOCK_TIME_FAILS, RETRY_MAX, RETRY_PER_RUN } from './pool-sweep.mjs'
+import { TOPIC, tokensOfLog, logsWindow, runPoolSweep, readSplitting, readPoolState, poolSources, POOL_SWEEP_ON, START_LOOKBACK, POOL_FILE, CONFIRMATIONS, MAX_SPAN, MAX_WINDOW_LOGS, MAX_RESPONSE_BYTES, RETRY_TRIES, RUN_DEADLINE_MS, POOL_MAX_TOKENS, POOL_SWEEP_UNIT_MS, UNIT_CHAINS, runDeadlineMs, BLOCK_TIME_FAILS, RETRY_MAX, RETRY_PER_RUN } from './pool-sweep.mjs'
 import { buildImpostorList } from './impostor-list.mjs'
 import { DS_SWEEP_BUDGET, DS_PACE_MS, GECKO_SWEEP_BUDGET, GECKO_PACE_MS } from './symbol-sweep.mjs'
 import { RUN_BUDGET as BUYERS_BUDGET } from './impostor-buyers.mjs'
@@ -88,6 +88,27 @@ const WETH = '0x' + '0b'.repeat(20)
 const TEXTS = { [COPY1]: ['NVDA', 'NVDA'], [COPY2]: ['NVDA', 'NVIDIA'], [MEME]: ['PEPE', 'Pepe'], [WETH]: ['WETH', 'Wrapped Ether'] }
 const v4 = (block, a, b) => ({ address: PM, block, topics: [TOPIC.v4Initialize, ID, word(a), word(b)] })
 const v3 = (block, a, b) => ({ address: FACT, block, topics: [TOPIC.v3PoolCreated, word(a), word(b), '0x' + '0'.repeat(60) + '0bb8'] })
+
+console.log('Base (11.12): on with the host\'s node, the v2 factories read, a new source starts a week back')
+{
+  const k = (s) => '0x' + keccak256(Buffer.from(s)).toString('hex')
+  check('Aerodrome v2 PoolCreated, its two tokens the first two topics', TOPIC.aeroV2PoolCreated === k('PoolCreated(address,address,bool,address,uint256)') && tokensOfLog({ topics: [TOPIC.aeroV2PoolCreated, word(T(1)), word(T(2)), '0x' + '0'.repeat(63) + '1'] }).join() === [T(1), T(2)].join())
+  const ids = (c) => poolSources(c).map((s) => s.id)
+  check('the v2 factories are sources: Uniswap v2 and Aerodrome v2 on Base, Uniswap v2 on Robinhood Chain', ids('base').includes('uniswap-v2') && ids('base').includes('aerodrome-v2') && ids('robinhood').includes('uniswap-v2'), ids('base').join())
+  check('...each read for its own creation event only', poolSources('base').find((s) => s.id === 'aerodrome-v2').topics[0].join() === TOPIC.aeroV2PoolCreated && poolSources('base').find((s) => s.id === 'uniswap-v2').topics[0].join() === TOPIC.v2PairCreated)
+  check('on Base whenever the host\'s node is given; off without one, or when turned off', POOL_SWEEP_ON.base({ STP_RPC_BASE: 'http://node' }) && !POOL_SWEEP_ON.base({}) && !POOL_SWEEP_ON.base({ STP_RPC_BASE: 'http://node', POS_POOL_SWEEP_BASE: '0' }) && !POOL_SWEEP_ON.base({ STP_RPC_BASE: 'http://node', POS_POOL_SWEEP: '0' }))
+  const BREG = [{ issuer: 'coinbase', address: LISTED, symbol: 'NVDAc', name: 'NVIDIA' }]
+  const V2 = poolSources('base').find((s) => s.id === 'uniswap-v2').address
+  const head = 400_000 + CONFIRMATIONS
+  const node = fakeNode({ head, logs: [{ address: V2, block: 399_000, topics: [TOPIC.v2PairCreated, word(COPY1), word(WETH)] }, { address: V2, block: 1_000, topics: [TOPIC.v2PairCreated, word(COPY2), word(WETH)] }] })
+  const text = fakeText({ [COPY1]: ['NVDAc', 'NVIDIA'], [COPY2]: ['NVDAc', 'NVIDIA'], [WETH]: ['WETH', 'Wrapped Ether'] })
+  const bdir = path.join(tmp, 'base-sweep', 'stock-peg')
+  const r = await runPoolSweep({ chain: 'base', dir: bdir, registry: BREG, fetchImpl: node.fetchImpl, env: { STP_RPC_BASE: 'http://node' }, sleep: noSleep, readEvidence: text.readEvidence, budget: { calls: 5_000, reads: 3_000 }, deadlineMs: null, now: () => Date.parse('2026-12-11T12:00:00Z') })
+  const st = readPoolState(bdir)
+  check('a Base run with the host\'s node: a look-alike in a fresh v2 pair is kept', !r.skipped && Boolean(st.tokens[COPY1]) && st.tokens[COPY1].sources.join() === 'pools:uniswap-v2', JSON.stringify(r).slice(0, 300))
+  check('...every source starts START_LOOKBACK blocks under the head, not at its factory\'s first block', START_LOOKBACK.base === 7 * 43_200 && Object.values(r.sources).every((s) => s.from === 400_000 - START_LOOKBACK.base) && !st.tokens[COPY2] && node.calls.filter((c) => c.method === 'eth_getLogs').every((c) => parseInt(c.params[0].fromBlock, 16) >= 400_000 - START_LOOKBACK.base))
+  check('...and without one it is skipped, saying why', /STP_RPC_BASE/.test((await runPoolSweep({ chain: 'base', dir: bdir, registry: BREG, env: {} })).skipped || ''))
+}
 
 console.log('a window the node calls too large is halved; a busy node is waited out; anything else fails')
 {
@@ -332,7 +353,7 @@ console.log('one deadline per run: past it the run stops, keeps its cursor, and 
   check('each chain where the sweep is on gets an equal part of the share', runDeadlineMs(allOn) === POOL_SWEEP_UNIT_MS / 2 && runDeadlineMs({}) === POOL_SWEEP_UNIT_MS && runDeadlineMs({ POS_POOL_SWEEP: '0' }) === POOL_SWEEP_UNIT_MS)
   // The entry point passes it: a run without it would sweep until its budget, however long that takes.
   const entry = fs.readFileSync(new URL('./impostor-list.mjs', import.meta.url), 'utf8')
-  check('the impostor list entry point passes the deadline to the sweep', /deadlineMs: backfill \? BACKFILL_DEADLINE_MS : runDeadlineMs\(process\.env\)/.test(entry))
+  check('the impostor list entry point passes the deadline to the sweep', /deadlineMs: backfill \? BACKFILL_DEADLINE_MS : Math\.max\(0, Math\.min\(runDeadlineMs\(process\.env\), plan\.sweeps - Date\.now\(\)\)\)/.test(entry))
   const d = path.join(tmp, 'deadline', 'stock-peg')
   const head = 3 * MAX_SPAN.robinhood + CONFIRMATIONS
   const node = fakeNode({ head, logs: [v4(100, COPY1, WETH), v4(MAX_SPAN.robinhood + 100, COPY2, WETH)] })

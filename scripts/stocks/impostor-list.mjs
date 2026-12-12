@@ -19,6 +19,14 @@
 //   in scripts/stocks/data-roots.mjs TOKEN_DATASET_FIELDS. --root receives <root>/stock-peg/. Defaults and env:
 //   scripts/stocks/data-roots.mjs (our root /var/lib/pos/<chain>, the token dataset /var/lib/stp/<chain>).
 //   STP_CO_ISSUERS_DIR: where the site keeps its co-issuer lists (read only here; see readCoListed).
+//   --creators-dir: where the buyers step keeps each look-alike's creator read from the chain (impostor-buyers.mjs
+//   CREATORS_FILE; default its private state directory). Read only.
+//
+// ⚠ THE DEPLOYER IS THE CHAIN'S CREATOR WHERE IT IS KNOWN (11.12). The token dataset names a deployer for a minority of
+//   tokens, and none for a token found by the symbol or pool sweep, so same_deployer_impostors (apps/stocks-web.mjs)
+//   undercounted: a batch of look-alikes from one address showed as unrelated. The buyers step reads the sender of each
+//   look-alike's creation transaction once and keeps it privately; this list takes it as `deployer` before the dataset's
+//   (where both were known they agreed). Still never published: the site keeps only the count.
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -34,6 +42,7 @@ import { runSweep, readSweep, sweptForList } from './symbol-sweep.mjs'
 import { runPoolSweep, readPoolState, RUN_BUDGET, BACKFILL_BUDGET, POOL_SWEEP_ON, runDeadlineMs, BACKFILL_DEADLINE_MS, RETRY_TRIES } from './pool-sweep.mjs'
 import { CO_ISSUERS } from '../../evm/core/stocks/issuers.mjs'
 import { readKeptCoList } from '../../apps/stocks-co-issuers.mjs'
+import { readCreators, STATE_ROOT } from './impostor-buyers.mjs'
 
 export const STRONG_KINDS = STRONG_RESEMBLANCE_KINDS
 // A safety cap on the file, not a display limit: the site's verify lookup is built from every item (the API pages them).
@@ -58,6 +67,17 @@ export const LIST_RESERVE_MS = 4 * 60_000
 export const DEFERRED_FILE = 'impostor-deferred.json'
 /** When the checking must stop, for a step that started at `startedAt`: Infinity for a chain with no step budget. */
 export const listDeadline = (chain, startedAt) => (STEP_MS[chain] ? startedAt + STEP_MS[chain] - LIST_RESERVE_MS : Infinity)
+// The sweeps run before the checking, in the same step (12.12: on Base the symbol sweep took the whole step at the runs
+// where GeckoTerminal was due, so the list checked nothing, was not written, and the unit failed). They now end
+// CHECK_MIN_MS before the checking must stop, whatever they still had to ask: the symbol sweep first, by `symbol`, then
+// the pool sweep, by `sweeps` (its own part, runDeadlineMs, if that is shorter). What a sweep did not ask, its cursor
+// keeps for the next run; the checking is never skipped for it.
+export const CHECK_MIN_MS = 3 * 60_000
+/** The sweeps' deadlines for a step that started at `startedAt`: { symbol, sweeps } (Infinity for a chain with no step budget). */
+export function sweepPlan (chain, startedAt, poolMs = 0) {
+  const sweeps = listDeadline(chain, startedAt) - CHECK_MIN_MS
+  return { sweeps, symbol: Math.max(startedAt, sweeps - Math.max(0, poolMs || 0)) }
+}
 // The clock is read once per this many tokens, not per token.
 const CLOCK_EVERY = 256
 
@@ -88,7 +108,7 @@ export function readPrevious (pegDir) {
 }
 
 export async function buildImpostorList ({ chain, tokenDataset, fetchImpl = fetch, now = () => Date.now(), sweepState = null, poolState = null,
-  deadlineAt = Infinity, clock = Date.now, previous = null, carryFirst = [] }) {
+  deadlineAt = Infinity, clock = Date.now, previous = null, carryFirst = [], creators = {} }) {
   const C = CHAINS[chain]
   if (!C) throw new Error(`unknown chain ${chain}`)
   if (!tokenDataset) throw new Error('tokenDataset is required: the directory of the token streams this list is built from')
@@ -144,6 +164,12 @@ export async function buildImpostorList ({ chain, tokenDataset, fetchImpl = fetc
       tok.set(a, { symbol: t.symbol, name: t.name, first: t.first, deployer: null })
       only.add(a)
     }
+  }
+  // The creator read from the chain, where the buyers step has it: the deployer, before the dataset's (see the header).
+  let fromChain = 0
+  for (const [a, c] of Object.entries(creators || {})) {
+    const t = tok.get(String(a).toLowerCase()), who = String(c && c.creator || '').toLowerCase()
+    if (t && /^0x[0-9a-f]{40}$/.test(who)) { t.deployer = who; fromChain++ }
   }
   const counts = Object.fromEntries(RESEMBLANCE_KINDS.map((k) => [k, 0]))
   const items = []
@@ -213,6 +239,8 @@ export async function buildImpostorList ({ chain, tokenDataset, fetchImpl = fetc
       generated_at: new Date(now()).toISOString(), chain, chain_id: C.chainId,
       note: 'INTERNAL. Address-level radar signals, not published until their precision is measured (docs/stocks-truth-layer-tz.md §W2c).',
       prefix_check: prefixCheck, signal_counts: signalCounts, item_signals: itemSignals,
+      // How many tokens took their deployer from the chain's creation transaction (a count; the addresses stay unpublished).
+      deployers_from_chain: fromChain,
       candidates: candidates.length, truncated: candidates.length > MAX_INTERNAL_CANDIDATES,
       // Coverage of the token dataset: what only the sweep found. A strong look-alike here is one the collector missed.
       sweep: { tokens_only_swept: sweptOnly.size, listed_only_swept: items.filter((it) => sweptOnly.has(it.address)).map((it) => it.address).sort(),
@@ -277,16 +305,18 @@ if (isEntryPoint(import.meta.url)) {
   const at = Date.now()
   // The symbol sweep first; a failed sweep withholds nothing: the list is built from the dataset and the earlier finds.
   const pegDir = path.join(root, 'stock-peg')
-  try { console.log('[stock-impostors] sweep ' + JSON.stringify(await runSweep({ chain, chainCfg: CHAINS[chain], dir: pegDir }))) } catch (e) { console.error('[stock-impostors] WARN symbol sweep failed: ' + String(e && e.message || e).slice(0, 200)) }
+  const poolOn = Boolean(POOL_SWEEP_ON[chain] && POOL_SWEEP_ON[chain](process.env))
+  const plan = sweepPlan(chain, at, poolOn ? runDeadlineMs(process.env) : 0)
+  try { console.log('[stock-impostors] sweep ' + JSON.stringify(await runSweep({ chain, chainCfg: CHAINS[chain], dir: pegDir, deadlineAt: plan.symbol }))) } catch (e) { console.error('[stock-impostors] WARN symbol sweep failed: ' + String(e && e.message || e).slice(0, 200)) }
   // The pool sweep next, the same way: a failure withholds nothing. --pool-backfill gives it the backfill budget (by hand).
   // One deadline per run (post-deploy audit, 09.12): the list below waits for the sweep, so the sweep stops in time and
   // its cursor carries on next hour. The unit runs every chain in turn, so each chain where the sweep is on gets an equal
   // part of POOL_SWEEP_UNIT_MS (runDeadlineMs); the backfill, run by hand, gets a longer one.
   try {
-    const on = POOL_SWEEP_ON[chain] && POOL_SWEEP_ON[chain](process.env)
+    const on = poolOn
     const registry = on ? await CHAINS[chain].read(fetch, { chainId: CHAINS[chain].chainId }) : []
     const backfill = process.argv.includes('--pool-backfill')
-    const r = await runPoolSweep({ chain, dir: pegDir, registry, chainId: CHAINS[chain].chainId, budget: backfill ? BACKFILL_BUDGET : RUN_BUDGET, deadlineMs: backfill ? BACKFILL_DEADLINE_MS : runDeadlineMs(process.env) })
+    const r = await runPoolSweep({ chain, dir: pegDir, registry, chainId: CHAINS[chain].chainId, budget: backfill ? BACKFILL_BUDGET : RUN_BUDGET, deadlineMs: backfill ? BACKFILL_DEADLINE_MS : Math.max(0, Math.min(runDeadlineMs(process.env), plan.sweeps - Date.now())) })
     console.log('[stock-impostors] pool sweep ' + JSON.stringify(r))
     // A sweep that could not start, or a pool contract that failed without moving its cursor, stops seeing new copies
     // until someone looks: say it as an alarm, not only in the summary.
@@ -300,7 +330,8 @@ if (isEntryPoint(import.meta.url)) {
   const deferredBefore = readDeferred(pegDir, chain)
   try {
     built = await buildImpostorList({ chain, tokenDataset: dataset, now: () => at, sweepState: readSweep(pegDir), poolState: readPoolState(pegDir),
-      deadlineAt: listDeadline(chain, at), previous: readPrevious(pegDir), carryFirst: deferredBefore })
+      deadlineAt: listDeadline(chain, at), previous: readPrevious(pegDir), carryFirst: deferredBefore,
+      creators: readCreators(path.resolve(arg('creators-dir') || path.join(STATE_ROOT, chain)), chain) })
   } catch (e) {
     // The public files, the internal file and the history all stay as the last good run left them (only the sweep, which
     // ran first, has kept its own finds). On Linux and Windows a write to stderr through a pipe is synchronous, so the
@@ -321,7 +352,7 @@ if (isEntryPoint(import.meta.url)) {
   // Written every run, empty when nothing waits, so a carried-over token is never checked first twice.
   writeAtomically(path.join(root, 'stock-peg', DEFERRED_FILE), { generated_at: list.generated_at, chain, addresses: deferredAddresses })
   if (list.deferred) console.error(`[stock-impostors] ${outcome.level === 'alarm' ? 'ALARM' : 'WARN'} ${chain}: the step deadline came first` + (outcome.level === 'alarm' ? ' a second run in a row' : '') + '; ' + JSON.stringify({ checked: list.checked, deferred: list.deferred }) + ' token(s) keep the last entry and are checked first next run; their cases stay open')
-  console.log('[stock-impostors] ' + JSON.stringify({ chain, scanned: list.tokens_scanned, deferred: list.deferred, counts: list.counts, listed: list.listed, torn_files: list.torn_files,
+  console.log('[stock-impostors] ' + JSON.stringify({ chain, scanned: list.tokens_scanned, deferred: list.deferred, counts: list.counts, listed: list.listed, torn_files: list.torn_files, deployers_from_chain: internal.deployers_from_chain,
     prefix_check: internal.prefix_check.active ? 'on' : `off:${internal.prefix_check.reason}` }))
   // The self-check firing on Base means Coinbase changed its deploy pattern: say it loudly in the journal.
   if (chain === 'base' && !internal.prefix_check.active) console.error('[stock-impostors] ALARM prefix signals off: ' + internal.prefix_check.reason)
