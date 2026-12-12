@@ -10,7 +10,7 @@
       "name": "the lead ignores the stale co-issuer list",
       "find": "if (unread.length) return `CANNOT TELL:",
       "replace": "if (false) return `CANNOT TELL:",
-      "expect": "FAIL ...MCP stock_passport for Dinari's token leads \"CANNOT TELL\""
+      "expect": "FAIL ...MCP stock_passport leads \"CANNOT TELL\""
     }
   ]
 }

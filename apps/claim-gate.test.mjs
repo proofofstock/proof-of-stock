@@ -179,7 +179,7 @@ for (const listLocks of [true, false]) {
     const p = (await get(`/api/passport?chain=robinhood&address=${X}`)).json
     check(`C /api/passport: no resemblance and no impostor listing (listLocks ${listLocks})`, p.resembles == null && p.impostor_listing == null && (p.co_registries_unavailable || []).includes('ondo:robinhood'), JSON.stringify({ resembles: p.resembles, impostor_listing: p.impostor_listing, co: p.co_registries_unavailable }))
     const mp = await mcp('get_stock_passport', { chain: 'robinhood', address: X })
-    check(`C MCP get_stock_passport: the lead says it cannot tell, never "NOT an issuer token" (listLocks ${listLocks})`, /^CANNOT TELL: /.test(mp.lead || '') && !/NOT an issuer token|imitates/.test(mp.lead || ''), mp.lead)
+    check(`C MCP get_stock_passport: the lead says it cannot tell, never "NOT an issuer token" (listLocks ${listLocks})`, /^CANNOT TELL: /.test(mp.lead || '') && /ask again later/.test(mp.lead || '') && !/NOT an issuer token|imitates/.test(mp.lead || ''), mp.lead)
     const mpJ = await mcp('get_stock_passport', { chain: 'robinhood', address: J })
     check(`C the real look-alike is not called one either while the list is unread (listLocks ${listLocks})`, /^CANNOT TELL: /.test(mpJ.lead || ''), mpJ.lead)
     const cases = (await get('/api/history/cases?chain=robinhood')).json

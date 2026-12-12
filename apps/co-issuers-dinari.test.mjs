@@ -537,10 +537,10 @@ for (const [why, reader] of [['a first read that has not come back', () => new P
   const pp = await get2(`/api/passport?chain=base&address=${NVDA_D}`)
   check(`...the JSON passport: no look-alike listing, Dinari named unavailable (${why})`, pp.status === 200 && pp.body.impostor_listing === null && (pp.body.co_registries_unavailable || []).join() === 'dinari:base', JSON.stringify([pp.status, pp.body.impostor_listing, pp.body.co_registries_unavailable]))
   const lead = (await mcp2('stock_passport', { chain: 'base', address: NVDA_D }))?.result?.content?.[0]?.text || ''
-  check(`...MCP stock_passport leads "CANNOT TELL" (${why})`, /^CANNOT TELL: /.test(lead) && !/NOT an issuer token/i.test(lead.split('\n')[0]), lead.slice(0, 200))
+  check(`...MCP stock_passport leads "CANNOT TELL" (${why})`, /^CANNOT TELL: /.test(lead) && /ask again later/.test(lead) && !/NOT an issuer token/i.test(lead.split('\n')[0]), lead.slice(0, 200))
   // The tool agents vet addresses with: it leads "CANNOT TELL" for the dShare and never counts it "not in the registry".
   const vlead = (await mcp2('verify_stock_tokens', { chain: 'base', addresses: [NVDA_D] }))?.result?.content?.[0]?.text || ''
-  check(`...MCP verify_stock_tokens leads "CANNOT TELL" for it, names the Dinari list, and never calls it an impostor or not in the registry (${why})`, /^CANNOT TELL for 1 of 1: /.test(vlead) && vlead.includes(NVDA_D) && /Dinari list/.test(vlead) && !/impostor|imitate|copies|is not in the Coinbase registry \(not necessarily/i.test(vlead), vlead.slice(0, 300))
+  check(`...MCP verify_stock_tokens leads "CANNOT TELL" for it, names the Dinari list, and never calls it an impostor or not in the registry (${why})`, /^CANNOT TELL for 1 of 1: /.test(vlead) && vlead.includes(NVDA_D) && /Dinari list/.test(vlead) && !/impostor|imitate|copies|is not in the Coinbase registry \(not necessarily|without a verdict|not listed/i.test(vlead), vlead.slice(0, 300))
   const t = await get2('/token/TSLA')
   check(`...and the ticker page is a 503 with no-store and a Retry-After, never a 404 (${why})`, t.status === 503 && /no-store/.test(t.headers.get('cache-control') || '') && t.headers.get('retry-after') === '60' && !/No issuer lists/i.test(String(t.body)), JSON.stringify([t.status, t.headers.get('cache-control'), t.headers.get('retry-after')]))
   await app2.stop()
