@@ -4,7 +4,7 @@
 //
 // Run: node packages/proofofstock-guard/index.test.mjs
 
-import { createGuard, normalizePolicy, tighterPolicy, policyCheck, needsApproval, POLICY_DAY_MS, POLICY_HOLD_MS, checkListProof, addressesSha256, readIssuerList, VERSION, ISSUER_ADDRESS_PREFIX, ISSUER_OF, ISSUER_LIST_TTL_MS, ISSUER_FAIL_TTL_MS, ISSUER_MAX_PAGES, BASE_RPC, MAX_BODY_BYTES, readJsonCapped, CONTRADICTED, FETCH_FRESH } from './index.mjs'
+import { createGuard, normalizePolicy, tighterPolicy, policyCheck, needsApproval, POLICY_DAY_MS, POLICY_HOLD_MS, checkListProof, addressesSha256, readIssuerList, VERSION, ISSUER_ADDRESS_PREFIX, ISSUER_OF, ISSUER_LIST_TTL_MS, ISSUER_FAIL_TTL_MS, ISSUER_MAX_PAGES, BASE_RPC, MAX_BODY_BYTES, readJsonCapped, CONTRADICTED, FETCH_FRESH, GAP_READING_MAX_AGE_S } from './index.mjs'
 import { guardAction, ACTION_INPUT_SCHEMA } from './agentkit.mjs'
 import fs from 'node:fs'
 import { withBaseRpc } from './examples/fake-base-rpc.mjs'
@@ -571,7 +571,129 @@ console.log('outside review, 12.12')
   check('M2: under a policy, an impostor still names the listed contract to use instead', /^REFUSE/.test(paImp) && paImp.includes('Use instead: ' + LISTED), paImp)
   const paOk = await pa.invoke({ chain: 'base', tokenAddress: LISTED, claimedSymbol: 'SNDK', usd: 10 })
   check('M2: ...and that probe holds nothing: the buy of it right after is ALLOW, with its hold named', /^ALLOW \(listed\)/.test(paOk) && /Holds \$10 of the day/.test(paOk), paOk)
-  check('M2: the action exposes its guard, so the swap can be recorded', typeof pa.guard.recordBuy === 'function' && pa.guard.releaseBuy(paOk.match(/as (\S+) until/)[1]) === true)
+  check('M2: the action exposes its guard, so the swap can be recorded', typeof pa.guard.recordBuy === 'function' && pa.guard.releaseBuy((paOk.match(/as (\S+) until/) || [])[1]) === true)
+}
+
+console.log('the gap limit (maxGapPct, 12.12)')
+{
+  const PP = (over = {}, latest = {}) => ({ address: LISTED, chain: 'base', market: { session: 'regular', reference_frozen_since: null, note: null }, notes: [], latest: { observed_at: '2026-12-12T14:45:00Z', premium: 0.01, premium_refused: null, age_s: 300, ...latest }, ...over })
+  const asked = []
+  const manyBase = withIssuer(async (url, init) => {
+    const as = new URL(url).searchParams.get('addresses')
+    if (!as) return fetchImpl(url, init)
+    return ans(200, { results: as.split(',').map((a) => ({ listed: true, issuer: 'coinbase', symbol: 'SNDKc', address: a, registries_checked: ['coinbase:base'], impostor: null, registry_age_s: 60 })), list_proof: PROOF })
+  })
+  const withPassport = (body, status = 200) => async (url, init) => {
+    if (String(url).includes('/api/passport')) { asked.push(String(url)); return typeof body === 'function' ? body() : ans(status, body) }
+    return manyBase(url, init)
+  }
+  const G = (body, policy = {}, status) => createGuard({ fetchImpl: withPassport(body, status), retryDelayMs: 0, policy: { maxPerBuyUsd: 60, maxPerDayUsd: 100, maxGapPct: 3, ...policy } })
+  const buy = (g, usd = 10) => g.beforeBuy({ chain: 'base', tokenAddress: LISTED, claimedSymbol: 'SNDK', usd })
+
+  const within = await buy(G(PP()))
+  check('a gap of 1% under a 3% limit: allowed, the gap it was held to carried', within.allow === true && within.gap?.premium === 0.01 && within.gap?.limit_pct === 3 && asked.some((u) => u.includes('chain=base') && u.includes('address=' + LISTED)), JSON.stringify(within.gap))
+  const edge = await buy(G(PP({}, { premium: 0.03 })))
+  check('...exactly at the limit is within', edge.allow === true, edge.reason)
+  const over = await buy(G(PP({}, { premium: 0.0301 })))
+  check('a gap past the limit: refused, policy_rule max_gap, gap_reason over_limit', over.allow === false && over.decision === 'policy' && over.policy_rule === 'max_gap' && over.gap_reason === 'over_limit' && /3\.01% above/.test(over.reason), over.reason)
+  const under = await buy(G(PP({}, { premium: -0.05 })))
+  check('...a discount past it too: the gap is either way', under.allow === false && under.gap_reason === 'over_limit' && /below/.test(under.reason), under.reason)
+  const frozen = await buy(G(PP({ market: { session: 'closed', reference_frozen_since: '2026-12-11T21:00:00.000Z', note: 'closed' } }, { premium: 0.001 })))
+  check('a reference frozen since the close: refused with its own reason, reference_frozen, even with a small gap', frozen.allow === false && frozen.policy_rule === 'max_gap' && frozen.gap_reason === 'reference_frozen' && frozen.gap?.reference_frozen_since === '2026-12-11T21:00:00.000Z', JSON.stringify(frozen))
+  const stale = await buy(G(PP({}, { age_s: GAP_READING_MAX_AGE_S + 1 })))
+  check('a reading older than GAP_READING_MAX_AGE_S: refused, gap_stale', stale.allow === false && stale.gap_reason === 'gap_stale', stale.reason)
+  const staleNote = await buy(G(PP({ notes: ['reading_stale'] })))
+  check('...and one the passport calls reading_stale', staleNote.allow === false && staleNote.gap_reason === 'gap_stale')
+  const noLatest = await buy(G(PP({ latest: null })))
+  check('...and no reading at all', noLatest.allow === false && noLatest.gap_reason === 'gap_stale')
+  const held = await buy(G(PP({ notes: ['reference_held_market_open'] })))
+  check('a reference the passport calls held: refused, gap_stale, the note named', held.allow === false && held.gap_reason === 'gap_stale' && /reference_held_market_open/.test(held.reason), held.reason)
+  const refused = await buy(G(PP({}, { premium: null, premium_refused: 'no_eligible_pool' })))
+  check('no premium measured: refused, gap_unknown, the refusal named', refused.allow === false && refused.gap_reason === 'gap_unknown' && /no_eligible_pool/.test(refused.reason), refused.reason)
+  const nan = await buy(G(PP({}, { premium: 'NaN' })))
+  check('...a premium that is not a number', nan.allow === false && nan.gap_reason === 'gap_unknown')
+  const down = await buy(G({ error: 'x' }, {}, 503))
+  check('a passport that cannot be read: refused, gap_unknown', down.allow === false && down.gap_reason === 'gap_unknown', down.reason)
+  const openDown = await createGuard({ fetchImpl: withPassport({ error: 'x' }, 503), retryDelayMs: 0, failOpen: true, policy: { maxPerBuyUsd: 60, maxPerDayUsd: 100, maxGapPct: 3 } }).beforeBuy({ chain: 'base', tokenAddress: LISTED, claimedSymbol: 'SNDK', usd: 10 })
+  check('...failOpen does not let an unknown gap through', openDown.allow === false && openDown.gap_reason === 'gap_unknown')
+  const other = await buy(G(PP({ address: COPY })))
+  check('a gap answer about another address is not the gap: gap_unknown', other.allow === false && other.gap_reason === 'gap_unknown')
+  const g1 = G(PP({}, { premium: 0.2 }))
+  await buy(g1)
+  check('a gap refusal keeps no hold: $60 is still free under $100', (await createGuard({ fetchImpl: withPassport(PP()), retryDelayMs: 0, policy: { maxPerBuyUsd: 60, maxPerDayUsd: 100, maxGapPct: 3 } }).beforeBuy({ chain: 'base', tokenAddress: LISTED, claimedSymbol: 'SNDK', usd: 60 })).allow === true && (await buy(g1, 60)).hold_id === undefined)
+  let approvals = 0
+  const ga = createGuard({ fetchImpl: withPassport(PP({}, { premium: 0.2 })), retryDelayMs: 0, policy: { maxPerBuyUsd: 60, maxPerDayUsd: 100, maxGapPct: 3, approveAboveUsd: 5 }, approve: async () => { approvals++; return true } })
+  check('the gap is held before the human: nobody is asked to approve a buy the gap refuses', (await buy(ga)).policy_rule === 'max_gap' && approvals === 0)
+  // Outside review of #508, 12.12: the human answers late. The gap read before asking is not the one the allow goes
+  // out on: it is read again after the yes.
+  const late = (after) => {
+    let now = PP({}, { premium: 0.01, age_s: 300 }), reads = 0
+    const g = createGuard({ fetchImpl: withPassport(() => { reads++; return ans(200, now) }), retryDelayMs: 0, policy: { maxPerBuyUsd: 60, maxPerDayUsd: 100, maxGapPct: 3, approveAboveUsd: 5 }, approve: async () => { now = after; return true } })
+    return { g, reads: () => reads }
+  }
+  const acrossClose = late(PP({ market: { session: 'post', reference_frozen_since: '2026-12-11T21:00:00.000Z', note: 'post' } }, { premium: 0.01, age_s: 300 }))
+  const ac = await buy(acrossClose.g)
+  check('an approval that comes after the close: the gap read again says reference_frozen, and the buy is refused', ac.allow === false && ac.policy_rule === 'max_gap' && ac.gap_reason === 'reference_frozen' && /after the approval/.test(ac.reason) && acrossClose.reads() === 2, JSON.stringify([ac.allow, ac.policy_rule, ac.gap_reason, acrossClose.reads()]))
+  check('...and the refusal keeps no hold', ac.hold_id === undefined && (await createGuard({ fetchImpl: withPassport(PP()), retryDelayMs: 0, policy: { maxPerBuyUsd: 60, maxPerDayUsd: 100, maxGapPct: 3 } }).beforeBuy({ chain: 'base', tokenAddress: LISTED, claimedSymbol: 'SNDK', usd: 10 })).allow === true)
+  const wentStale = late(PP({}, { premium: 0.01, age_s: GAP_READING_MAX_AGE_S + 300 }))
+  const ws2 = await buy(wentStale.g)
+  check('an approval that takes longer than a reading lasts: gap_stale, refused', ws2.allow === false && ws2.policy_rule === 'max_gap' && ws2.gap_reason === 'gap_stale', ws2.reason)
+  const movedOut = late(PP({}, { premium: 0.05, age_s: 60 }))
+  check('...and one during which the gap moved past the limit: over_limit', (await buy(movedOut.g)).gap_reason === 'over_limit')
+  const stillFine = late(PP({}, { premium: 0.02, observed_at: '2026-12-12T15:00:00Z', age_s: 60 }))
+  const sf = await buy(stillFine.g)
+  check('control: a gap still within after the yes is allowed, approved, on the reading taken after it', sf.allow === true && sf.approved === true && sf.gap?.premium === 0.02 && sf.gap?.observed_at === '2026-12-12T15:00:00.000Z' && stillFine.reads() === 2, JSON.stringify([sf.allow, sf.gap]))
+  // Outside review of #508, 12.12: the day while a human decides. The buy waiting for a yes holds its dollars from the
+  // ask, so buys made meanwhile, and a second prompt open at once, see them as spent.
+  {
+    const PD = { maxPerBuyUsd: 60, maxPerDayUsd: 100, approveAboveUsd: 5, maxGapPct: 3 }
+    const small = []
+    const gd = createGuard({ fetchImpl: withPassport(PP()), retryDelayMs: 0, policy: PD, approve: async () => {
+      for (let i = 0; i < 10; i++) small.push(await buy(gd, 5)) // ten $5 buys while the $60 prompt is open
+      return true
+    } })
+    const big = await buy(gd, 60)
+    const okSmall = small.filter((d) => d.allow).length
+    check('a $60 buy waiting for a yes holds its dollars: of ten $5 buys made meanwhile, only eight fit under $100', okSmall === 8 && small.slice(8).every((d) => d.policy_rule === 'max_per_day'), small.map((d) => d.allow ? 'y' : d.policy_rule).join())
+    check('...and the $60 goes out on the yes: the day ends at $100, never past it', big.allow === true && big.approved === true && typeof big.hold_id === 'string' && okSmall * 5 + 60 === 100, JSON.stringify([big.allow, big.policy_rule]))
+    let asks = 0, gate
+    const opened = new Promise((r) => { gate = r })
+    const g2 = createGuard({ fetchImpl: withPassport(PP()), retryDelayMs: 0, policy: PD, approve: async () => { asks++; if (asks === 1) await opened; return true } })
+    const first = buy(g2, 60)
+    await new Promise((r) => setTimeout(r, 20)) // the first prompt is open
+    const second = await buy(g2, 60)
+    gate()
+    const f = await first
+    check('two $60 prompts at once under $100: the second is refused before anyone is asked (max_per_day), the first goes out', second.allow === false && second.policy_rule === 'max_per_day' && asks === 1 && f.allow === true, JSON.stringify([second.policy_rule, asks, f.allow]))
+    let answers = 0
+    const gn = createGuard({ fetchImpl: withPassport(PP()), retryDelayMs: 0, policy: PD, approve: async () => answers++ > 0 })
+    const no1 = await buy(gn, 60)
+    const yes2 = await buy(gn, 60)
+    check('...and a no gives the held dollars back: the next $60, approved, fits under $100', no1.policy_rule === 'needs_approval' && yes2.allow === true, JSON.stringify([no1.policy_rule, yes2.allow, yes2.policy_rule]))
+  }
+  {
+    let n = 0
+    const gr = createGuard({ fetchImpl: withPassport(() => (++n === 1 ? ans(200, PP()) : ans(429, { error: 'too many requests' }))), retryDelayMs: 0, policy: { maxPerBuyUsd: 60, maxPerDayUsd: 100, approveAboveUsd: 5, maxGapPct: 3 }, approve: async () => true })
+    const rl = await buy(gr, 60)
+    check('a re-read after the yes that hits the rate limit says so: gap_unknown, rate limit, ask again in a minute', rl.allow === false && rl.gap_reason === 'gap_unknown' && rl.gap?.rate_limited === true && /after the approval/.test(rl.reason) && /rate limit \(HTTP 429\)\. Ask again in a minute/.test(rl.reason), rl.reason)
+  }
+  const said = { n: 0 }
+  const no = createGuard({ fetchImpl: withPassport(() => { said.n++; return ans(200, PP()) }), retryDelayMs: 0, policy: { maxPerBuyUsd: 60, maxPerDayUsd: 100, maxGapPct: 3, approveAboveUsd: 5 }, approve: async () => false })
+  check('...a no is not read again: one passport, needs_approval', (await buy(no)).policy_rule === 'needs_approval' && said.n === 1)
+  const bm = await createGuard({ fetchImpl: withPassport(PP({}, { premium: 0.2 })), retryDelayMs: 0, policy: { maxPerBuyUsd: 60, maxPerDayUsd: 100, maxGapPct: 3 } }).beforeBuyMany('base', [{ tokenAddress: LISTED, claimedSymbol: 'SNDK', usd: 10 }])
+  check('beforeBuyMany holds the gap too', bm[0].allow === false && bm[0].policy_rule === 'max_gap')
+  const before = asked.length
+  await createGuard({ fetchImpl: withPassport(PP()), retryDelayMs: 0, policy: { maxPerBuyUsd: 60, maxPerDayUsd: 100 } }).beforeBuy({ chain: 'base', tokenAddress: LISTED, claimedSymbol: 'SNDK', usd: 10 })
+  check('off by default: without maxGapPct no passport is asked for', asked.length === before)
+  let bad = 0
+  for (const v of [0, -1, 101, NaN, '3', Infinity]) { try { normalizePolicy({ maxPerBuyUsd: 1, maxPerDayUsd: 1, maxGapPct: v }) } catch (e) { if (e.message === 'policy_bad_max_gap') bad++ } }
+  check('a maxGapPct that is not a percent above 0 and at most 100 throws policy_bad_max_gap', bad === 6, String(bad))
+  check('tighterPolicy keeps the smaller gap limit, and one side\'s limit when only one has it', tighterPolicy({ maxPerBuyUsd: 1, maxPerDayUsd: 1, maxGapPct: 5 }, { maxPerBuyUsd: 1, maxPerDayUsd: 1, maxGapPct: 2 }).maxGapPct === 2 && tighterPolicy({ maxPerBuyUsd: 1, maxPerDayUsd: 1 }, { maxPerBuyUsd: 1, maxPerDayUsd: 1, maxGapPct: 4 }).maxGapPct === 4)
+  const ak = guardAction({ fetchImpl: withPassport(PP({ market: { session: 'closed', reference_frozen_since: '2026-12-11T21:00:00.000Z', note: 'closed' } })), retryDelayMs: 0, policy: { maxPerBuyUsd: 60, maxPerDayUsd: 100, maxGapPct: 3 } })
+  const akText = await ak.invoke({ chain: 'base', tokenAddress: LISTED, claimedSymbol: 'SNDK', usd: 10 })
+  check('AgentKit: a frozen reference reads REFUSE (policy) [max_gap: reference_frozen]', akText.startsWith('REFUSE (policy) [max_gap: reference_frozen]:'), akText)
+  const akOk = await guardAction({ fetchImpl: withPassport(PP()), retryDelayMs: 0, policy: { maxPerBuyUsd: 60, maxPerDayUsd: 100, maxGapPct: 3 } }).invoke({ chain: 'base', tokenAddress: LISTED, claimedSymbol: 'SNDK', usd: 10 })
+  check('AgentKit: an ALLOW names the gap and its limit; the limit is never an input', /Gap to the issuer's price: 1% \(limit 3%\)/.test(akOk) && !('maxGapPct' in ACTION_INPUT_SCHEMA.properties), akOk)
 }
 
 console.log('the package')

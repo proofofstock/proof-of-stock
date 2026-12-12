@@ -35,7 +35,7 @@
 //
 // No dependencies; Node 20.19+ (ESM, also loadable with require()) or any runtime with fetch and WebCrypto.
 
-export const VERSION = '0.6.3'
+export const VERSION = '0.6.4'
 export const DEFAULT_ENDPOINT = 'https://proofofstock.com'
 export const MAX_BATCH = 50
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
@@ -224,11 +224,13 @@ const ticker = (s) => { const t = String(s || '').trim(); return (/^[A-Z0-9.]+c$
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 // ── The spending policy (owner, 08.12) ────────────────────────────────────────────────────────────────────────────────
-// One object, { maxPerBuyUsd, maxPerDayUsd, allowTickers?, denyTickers?, approveAboveUsd? }, held by the guard and by the
+// One object, { maxPerBuyUsd, maxPerDayUsd, allowTickers?, denyTickers?, approveAboveUsd?, maxGapPct? }, held by the guard and by the
 // Buy skill's limit mode (spend.mjs) alike. ⚠ IT IS A LOCAL LAYER, NEVER THE CAP. Whoever can write the policy can loosen
 // it; what an agent can spend is capped by what the user signed (a spend permission or an allowance on chain), and the
 // policy only ever stops a buy that cap would let through.
-const POLICY_KEYS = new Set(['maxPerBuyUsd', 'maxPerDayUsd', 'allowTickers', 'denyTickers', 'approveAboveUsd'])
+const POLICY_KEYS = new Set(['maxPerBuyUsd', 'maxPerDayUsd', 'allowTickers', 'denyTickers', 'approveAboveUsd', 'maxGapPct'])
+/** A gap is measured on a reading this recent at most (the passport's own `reading_stale` line: two missed runs), in s. */
+export const GAP_READING_MAX_AGE_S = 1800
 /** The policy's day: a rolling 24 hours, never a calendar day. */
 export const POLICY_DAY_MS = 24 * 3600_000
 /**
@@ -261,13 +263,15 @@ export function normalizePolicy (p) {
   for (const k of Object.keys(p)) if (!POLICY_KEYS.has(k)) throw new Error('policy_unknown_key')
   // Each field is read once, and that value is the one checked and kept: a getter or a Proxy that answers differently
   // the second time cannot slip a NaN past the check (outside review, 12.12).
-  const { maxPerBuyUsd, maxPerDayUsd, allowTickers, denyTickers, approveAboveUsd } = p
+  const { maxPerBuyUsd, maxPerDayUsd, allowTickers, denyTickers, approveAboveUsd, maxGapPct } = p
   if (!usdOk(maxPerBuyUsd)) throw new Error('policy_bad_max_per_buy')
   if (!usdOk(maxPerDayUsd)) throw new Error('policy_bad_max_per_day')
   const out = { maxPerBuyUsd, maxPerDayUsd }
   if (allowTickers != null) out.allowTickers = tickerList(allowTickers, 'allow_tickers')
   if (denyTickers != null) out.denyTickers = tickerList(denyTickers, 'deny_tickers', true)
   if (approveAboveUsd != null) { if (!(typeof approveAboveUsd === 'number' && Number.isFinite(approveAboveUsd) && approveAboveUsd >= 0)) throw new Error('policy_bad_approve_above'); out.approveAboveUsd = approveAboveUsd }
+  // A percent (3 = 3%), above 0 and at most 100: 0 would refuse every buy, and a NaN would compare as never over.
+  if (maxGapPct != null) { if (!(typeof maxGapPct === 'number' && Number.isFinite(maxGapPct) && maxGapPct > 0 && maxGapPct <= 100)) throw new Error('policy_bad_max_gap'); out.maxGapPct = maxGapPct }
   return Object.freeze(out)
 }
 /**
@@ -288,6 +292,8 @@ export function tighterPolicy (a, b) {
   if (a.denyTickers || b.denyTickers) out.denyTickers = Object.freeze([...new Set([...(a.denyTickers || []), ...(b.denyTickers || [])])])
   const ap = min(a.approveAboveUsd, b.approveAboveUsd)
   if (ap != null) out.approveAboveUsd = ap
+  const gp = min(a.maxGapPct, b.maxGapPct)
+  if (gp != null) out.maxGapPct = gp
   if (out.allowTickers && !out.allowTickers.length) return Object.freeze(out) // two allow lists with nothing in common: nothing is allowed
   return normalizePolicy(out)
 }
@@ -666,6 +672,41 @@ export function createGuard ({ endpoint = DEFAULT_ENDPOINT, fetchImpl = globalTh
     if (!c.ok && !(symbol == null && c.rule === 'ticker_not_allowed')) return refusedBy(c.rule, c.why)
     return null
   }
+  /**
+   * The policy's maxGapPct (owner, 12.12): how far the token's on-chain price is from the issuer's reference, as the
+   * passport's latest.premium says it, either way. It fails closed: a gap that cannot be read, a reading or a reference
+   * that is not current, and a reference frozen since the close are refusals, each with its own gap_reason. failOpen
+   * does not reach here: a limit the caller set is the caller's condition, and an unknown gap does not meet it.
+   */
+  async function gapCheck (chain, tokenAddress) {
+    const limit = policy.maxGapPct
+    const no = (reason, why, gap = null) => ({ ok: false, reason, why, gap: { premium: null, limit_pct: limit, ...gap } })
+    const v = await get(`${endpoint}/api/passport?chain=${chain}&address=${String(tokenAddress).toLowerCase()}`)
+    const b = v.body
+    // A rate limit is said as one: an agent (or a human who just said yes) can ask again in a minute (outside review
+    // of #508, 12.12: a passport costs 3 units of 60 a minute).
+    if (v.status === 'rate_limited') return no('gap_unknown', `The gap to the issuer's price could not be read: proofofstock.com's rate limit (HTTP 429). Ask again in a minute; until then the policy's ${limit}% limit cannot be held.`, { rate_limited: true })
+    if (v.status !== 'ok' || !b || typeof b !== 'object') return no('gap_unknown', `The gap to the issuer's price could not be read (${v.http ? 'HTTP ' + v.http : v.status}), so the policy's ${limit}% limit cannot be held.`)
+    if (String(b.address).toLowerCase() !== String(tokenAddress).toLowerCase()) return no('gap_unknown', 'The gap answer is about another address, so the policy\'s gap limit cannot be held.')
+    const frozen = b.market && typeof b.market.reference_frozen_since === 'string' && Number.isFinite(Date.parse(b.market.reference_frozen_since)) ? new Date(Date.parse(b.market.reference_frozen_since)).toISOString() : null
+    if (frozen) return no('reference_frozen', `The issuer's price has been frozen since ${frozen} (the US market is not in its regular session) while the pools trade on, so the gap measures the market moving, not the token: the policy's ${limit}% limit cannot be held until the issuer prices it again.`, { reference_frozen_since: frozen })
+    const l = b.latest
+    const notes = Array.isArray(b.notes) ? b.notes.filter((n) => typeof n === 'string') : []
+    const at = l && typeof l.observed_at === 'string' && Number.isFinite(Date.parse(l.observed_at)) ? new Date(Date.parse(l.observed_at)).toISOString() : null
+    if (!l || notes.includes('reading_stale') || !(typeof l.age_s === 'number' && Number.isFinite(l.age_s) && l.age_s >= 0 && l.age_s <= GAP_READING_MAX_AGE_S)) return no('gap_stale', `The newest reading of the gap is ${l && Number.isFinite(l.age_s) ? l.age_s + ' s old' : 'missing'} (at most ${GAP_READING_MAX_AGE_S} s), so the policy's ${limit}% limit cannot be held.`, { observed_at: at })
+    const held = notes.find((n) => n === 'no_reference' || n.startsWith('reference_held'))
+    if (held) return no('gap_stale', `The issuer's reference is not current (${REASON_ID.test(held) ? held : 'reference_held'}), so the policy's ${limit}% limit cannot be held.`, { observed_at: at })
+    const premium = l.premium
+    if (!(typeof premium === 'number' && Number.isFinite(premium))) {
+      const r = typeof l.premium_refused === 'string' && REASON_ID.test(l.premium_refused) ? l.premium_refused : null
+      return no('gap_unknown', `No gap to the issuer's price is measured for it${r ? ' (' + r + ')' : ''}, so the policy's ${limit}% limit cannot be held.`, { observed_at: at, premium_refused: r })
+    }
+    const gap = { premium, limit_pct: limit, observed_at: at }
+    const pct = Math.round(Math.abs(premium) * 10000) / 100
+    // Hundredths of a percent, so a limit of 3 holds a gap of 0.03 as within, never as 3.0000000000000004.
+    if (Math.round(Math.abs(premium) * 10000) > Math.round(limit * 100)) return { ok: false, reason: 'over_limit', why: `The token's on-chain price is ${pct}% ${premium > 0 ? 'above' : 'below'} the issuer's price, more than the policy's ${limit}%.`, gap }
+    return { ok: true, gap }
+  }
   // A buy the registry allows is held to the policy again, now by the stock the answer names, then asked of the human
   // above the threshold. A refusal is passed on as it is.
   async function afterDecide (d, { chain, tokenAddress, usd, spent }) {
@@ -677,10 +718,24 @@ export function createGuard ({ endpoint = DEFAULT_ENDPOINT, fetchImpl = globalTh
     if (sym == null && (policy.allowTickers || policy.denyTickers)) return refusedBy('ticker_not_allowed', 'The answer does not name the stock, so the stock lists of the policy cannot be held.', d.verify)
     const c = policyCheck(policy, { ticker: sym, usd, spentUsd: 0 })
     if (!c.ok && (c.rule === 'ticker_denied' || c.rule === 'ticker_not_allowed')) return refusedBy(c.rule, c.why, d.verify)
+    // The gap before the human: nobody is asked to approve a buy the gap refuses anyway.
+    if (policy.maxGapPct != null) {
+      const g = await gapCheck(chain, tokenAddress)
+      if (!g.ok) return { ...refusedBy('max_gap', g.why, d.verify), gap_reason: g.reason, gap: g.gap }
+      d = { ...d, gap: g.gap }
+    }
     if (needsApproval(policy, usd)) {
       let yes = false
       if (approve) { try { yes = (await approve({ chain, tokenAddress: String(tokenAddress).toLowerCase(), symbol: sym, usd, spentLast24hUsd: spent })) === true } catch (_) { yes = false } }
       if (!yes) return refusedBy('needs_approval', `$${usd} is above the policy's $${policy.approveAboveUsd}, which needs the user's approval${approve ? ', and it was not given' : ', and this guard has no way to ask for it (createGuard({ approve }))'}.`, d.verify)
+      // The human may take any time: the gap read before asking can be past GAP_READING_MAX_AGE_S, or from before the
+      // close, by the time they say yes. It is read again now, and the allow goes out on that reading only (outside
+      // review of #508, 12.12).
+      if (policy.maxGapPct != null) {
+        const g = await gapCheck(chain, tokenAddress)
+        if (!g.ok) return { ...refusedBy('max_gap', `Approved, but the gap read again after the approval no longer holds: ${g.why}`, d.verify), gap_reason: g.reason, gap: g.gap }
+        d = { ...d, gap: g.gap }
+      }
       return { ...d, approved: true }
     }
     return d

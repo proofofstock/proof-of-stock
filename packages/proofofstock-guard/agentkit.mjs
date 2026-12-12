@@ -10,6 +10,7 @@ export const ACTION_NAME = 'check_stock_token_before_buy'
 export const ACTION_DESCRIPTION = 'Call this BEFORE buying any token that claims to be a tokenized stock (NVDA, TSLA, AAPL, ...) on Base or Robinhood Chain. ' +
   'It checks the exact contract against the issuer\'s own registry (Coinbase on Base, Robinhood on Robinhood Chain). ' +
   'Only buy when it returns allow=true. If it says "Use instead", that contract has itself been checked against the issuer list just now: it may be bought instead of the one you were given. ' +
+  'A refusal in brackets such as [max_gap: reference_frozen] is the owner\'s spending policy: do not retry around it. ' +
   'It never trades; facts, not investment advice.'
 export const ACTION_INPUT_SCHEMA = Object.freeze({
   type: 'object',
@@ -56,7 +57,10 @@ export function guardAction (guardOptions) {
         if (again.allow === true && again.decision === 'listed') instead = ` Use instead: ${u}.`
       }
       const held = d.allow && d.hold_id ? ` Holds $${a.usd} of the day as ${d.hold_id} until recorded or released (24 h at most).` : ''
-      return `${d.allow ? 'ALLOW' : 'REFUSE'} (${d.decision}): ${d.reason}${held}${instead}`
+      // The gap limit is the host's policy, never an input: a model that could set it could lift it.
+      const gap = d.allow && d.gap && typeof d.gap.premium === 'number' ? ` Gap to the issuer's price: ${Math.round(d.gap.premium * 10000) / 100}% (limit ${d.gap.limit_pct}%).` : ''
+      const rule = !d.allow && d.policy_rule ? ` [${d.policy_rule}${d.gap_reason ? ': ' + d.gap_reason : ''}]` : ''
+      return `${d.allow ? 'ALLOW' : 'REFUSE'} (${d.decision})${rule}: ${d.reason}${held}${gap}${instead}`
     },
   }
 }

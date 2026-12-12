@@ -136,6 +136,19 @@ a typo never switches a limit off.
   refused, `max_per_day`. With `hold`, `recordBuy` touches that hold only, even one that has already ended, and counts
   the larger of `usd` and the dollars held. `at` is in milliseconds (`Date.now()`), and a time earlier than now is
   counted as now.
+- **A gap limit, `maxGapPct` (0.6.4, off by default).** In percent: `maxGapPct: 3` refuses a buy whose on-chain
+  price is more than 3% above or below the issuer's reference, `policy_rule: 'max_gap'`, `gap_reason: 'over_limit'`.
+  The gap is the passport's `latest.premium` (the deepest pool's mid price over the issuer's reference, recorded every
+  15 minutes), read with one more request per buy (`/api/passport`). It fails closed, whatever `failOpen` says, and
+  says why in `gap_reason`: `gap_unknown` (the passport could not be read, or measures no premium: `premium_refused`),
+  `gap_stale` (the newest reading is older than `GAP_READING_MAX_AGE_S`, 30 minutes, or the issuer's reference is held),
+  and `reference_frozen` (outside the regular US session the issuer's price is the last close while the pools trade
+  on: the gap then measures the market moving, not the token; `gap.reference_frozen_since` says since when). An allow
+  carries the `gap` it was held to. The gap is checked before `approve`, so nobody is asked about a buy it refuses,
+  and read again after a yes: a human may answer after the reading is too old or after the close, and the allow goes
+  out on the reading taken after the yes (a refusal then says it came after the approval).
+  A passport costs 3 units of the rate limit (20 a minute), so a large `beforeBuyMany` with a gap limit can be
+  refused as `gap_unknown` for the limit; such a refusal says so (`gap.rate_limited`: ask again in a minute), also when it is the read again after a yes. While a human decides, the buy already holds its dollars against the day (from the ask), so buys made meanwhile, and a second prompt open at once, count them, and a no gives them back. What a given size would pay over the reference is `simulate_buy`'s, not this.
 - **One allow is one buy.** The guard never sees the swap: an allow used for several swaps is counted once. Ask
   `beforeBuy` for each swap.
 - **The day is kept in memory, in one process.** `recordBuy` counts into this guard only: a restart forgets it, and two
@@ -197,7 +210,9 @@ const stockGuard = customActionProvider({
 
 With a spending policy (`guardAction({ policy })`), the action's input carries `usd` and `g.inputSchema` requires it:
 add `usd: z.number().positive()` to the zod schema. An ALLOW names the hold it took; once the swap went through call
-`g.guard.recordBuy({ usd, hold })`, or `g.guard.releaseBuy(hold)` when it will not be made (0.6.3).
+`g.guard.recordBuy({ usd, hold })`, or `g.guard.releaseBuy(hold)` when it will not be made (0.6.3). A gap limit
+(`policy.maxGapPct`) is the host's, never an input of the action: a model that could set it could lift it. A refusal
+by it reads `REFUSE (policy) [max_gap: reference_frozen]: …`, and an ALLOW names the gap and its limit (0.6.4).
 
 ## MCP
 

@@ -69,6 +69,10 @@ export interface Decision {
   decision: 'listed' | 'impostor' | 'not_listed' | 'wrong_stock' | 'paused' | 'unknown' | 'invalid_input' | 'policy'
   /** with decision 'policy': which rule refused the buy */
   policy_rule?: PolicyRule
+  /** with policy_rule 'max_gap': over_limit, or why the gap could not be held (gap_unknown, gap_stale, reference_frozen) */
+  gap_reason?: 'over_limit' | 'gap_unknown' | 'gap_stale' | 'reference_frozen'
+  /** with a policy's maxGapPct: the gap the decision was held to (premium is a fraction, limit_pct a percent) */
+  gap?: { premium: number | null, limit_pct: number, observed_at?: string | null, reference_frozen_since?: string, premium_refused?: string | null, rate_limited?: true }
   /** true when a buy above the policy's approveAboveUsd was approved through createGuard({ approve }) */
   approved?: boolean
   /** with a policy, on an allow: the hold on the day's dollars this buy took; pass it to recordBuy or releaseBuy */
@@ -113,8 +117,12 @@ export interface Policy {
   allowTickers?: string[]
   denyTickers?: string[]
   approveAboveUsd?: number
+  /** in percent (3 = 3%), above 0, at most 100: refuse a buy whose on-chain price is further than this from the issuer's
+   *  reference, either way (the passport's latest.premium). Fails closed: a gap unknown, stale or against a frozen
+   *  reference is refused too, policy_rule 'max_gap' with its gap_reason. One more request per buy (/api/passport). */
+  maxGapPct?: number
 }
-export type PolicyRule = 'no_amount' | 'ticker_denied' | 'ticker_not_allowed' | 'max_per_buy' | 'max_per_day' | 'needs_approval'
+export type PolicyRule = 'no_amount' | 'ticker_denied' | 'ticker_not_allowed' | 'max_per_buy' | 'max_per_day' | 'needs_approval' | 'max_gap'
 
 export interface BuyRequest {
   chain: Chain
@@ -147,13 +155,15 @@ export function normalizePolicy (policy: Policy): Readonly<Policy>
 /** The stricter of two policies: merging only ever tightens. */
 export function tighterPolicy (a: Readonly<Policy> | null, b: Readonly<Policy> | null): Readonly<Policy> | null
 /** One buy held to a policy, approval aside. */
-export function policyCheck (policy: Readonly<Policy>, buy: { ticker?: string | null, usd: number, spentUsd?: number, totalUsd?: number | null }): { ok: true } | { ok: false, rule: Exclude<PolicyRule, 'needs_approval'>, why: string }
+export function policyCheck (policy: Readonly<Policy>, buy: { ticker?: string | null, usd: number, spentUsd?: number, totalUsd?: number | null }): { ok: true } | { ok: false, rule: Exclude<PolicyRule, 'needs_approval' | 'max_gap'>, why: string }
 /** True when a buy of `usd` needs the user's approval under the policy. */
 export function needsApproval (policy: Readonly<Policy> | null, usd: number): boolean
 /** The policy's day, in ms: a rolling 24 hours. */
 export const POLICY_DAY_MS: number
 /** How long an allowed buy holds its dollars against the day before recordBuy or releaseBuy, in ms: the whole day (24 h). An allow nobody records or releases counts as spent. */
 export const POLICY_HOLD_MS: number
+/** With a policy's maxGapPct: the oldest reading of the gap a buy is held to, in seconds (1800). */
+export const GAP_READING_MAX_AGE_S: number
 
 export const VERSION: string
 export const DEFAULT_ENDPOINT: string

@@ -1,0 +1,100 @@
+{
+  "_finding": "Owner, 12.12: a policy gap limit, maxGapPct, off by default. A buy whose on-chain price is further from the issuer reference than the limit, either way, is refused (max_gap); a gap unknown, stale, against a held or a frozen reference is refused too, each with its own gap_reason, whatever failOpen says; the gap is held before the human is asked. Outside review of #508 (12.12): the gap is read again after a yes from approve, so a late approval never goes out on a reading gone stale or from before the close. While approve() is waiting, the buy holds its dollars from the ask (concurrent buys and a second prompt see them; a no releases them), and a gap read refused by the rate limit says so.",
+  "target": "packages/proofofstock-guard/index.mjs",
+  "runner": [
+    "node",
+    "packages/proofofstock-guard/index.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the gap limit is never looked at",
+      "find": "    if (policy.maxGapPct != null) {\n      const g = await gapCheck(chain, tokenAddress)",
+      "replace": "    if (false) {\n      const g = await gapCheck(chain, tokenAddress)",
+      "expect": "FAIL a gap past the limit: refused, policy_rule max_gap"
+    },
+    {
+      "name": "only a premium above the reference counts",
+      "find": "if (Math.round(Math.abs(premium) * 10000) > Math.round(limit * 100))",
+      "replace": "if (Math.round(premium * 10000) > Math.round(limit * 100))",
+      "expect": "FAIL ...a discount past it too"
+    },
+    {
+      "name": "a frozen reference is held like any other",
+      "find": "    if (frozen) return no(",
+      "replace": "    if (false) return no(",
+      "expect": "FAIL a reference frozen since the close: refused with its own reason"
+    },
+    {
+      "name": "an old reading is a gap like any other",
+      "find": "l.age_s <= GAP_READING_MAX_AGE_S))",
+      "replace": "true))",
+      "expect": "FAIL a reading older than GAP_READING_MAX_AGE_S"
+    },
+    {
+      "name": "a held reference is current",
+      "find": "    if (held) return no('gap_stale'",
+      "replace": "    if (false) return no('gap_stale'",
+      "expect": "FAIL a reference the passport calls held"
+    },
+    {
+      "name": "a missing premium passes",
+      "find": "      return no('gap_unknown', `No gap to the issuer's price",
+      "replace": "      return { ok: true, gap: null }\n      no('gap_unknown', `No gap to the issuer's price",
+      "expect": "FAIL no premium measured: refused, gap_unknown"
+    },
+    {
+      "name": "an unread passport passes",
+      "find": "    if (v.status !== 'ok' || !b || typeof b !== 'object') return no('gap_unknown'",
+      "replace": "    if (v.status !== 'ok' || !b || typeof b !== 'object') return { ok: true, gap: null }\n    no('gap_unknown'",
+      "expect": "FAIL a passport that cannot be read: refused, gap_unknown"
+    },
+    {
+      "name": "a gap answer about another address is taken",
+      "find": "    if (String(b.address).toLowerCase() !== String(tokenAddress).toLowerCase()) return no(",
+      "replace": "    if (false) return no(",
+      "expect": "FAIL a gap answer about another address is not the gap"
+    },
+    {
+      "name": "the human is asked before the gap",
+      "find": "    // The gap before the human: nobody is asked to approve a buy the gap refuses anyway.\n    if (policy.maxGapPct != null) {",
+      "replace": "    // The gap before the human: nobody is asked to approve a buy the gap refuses anyway.\n    if (needsApproval(policy, usd) && approve) { try { await approve({ chain, tokenAddress, symbol: sym, usd, spentLast24hUsd: spent }) } catch (_) {} }\n    if (policy.maxGapPct != null) {",
+      "expect": "FAIL the gap is held before the human"
+    },
+    {
+      "name": "a zero gap limit is accepted",
+      "find": "maxGapPct > 0 && maxGapPct <= 100",
+      "replace": "maxGapPct >= 0 && maxGapPct <= 100",
+      "expect": "FAIL a maxGapPct that is not a percent above 0"
+    },
+    {
+      "name": "tighterPolicy drops the gap limit",
+      "find": "  if (gp != null) out.maxGapPct = gp\n",
+      "replace": "",
+      "expect": "FAIL tighterPolicy keeps the smaller gap limit"
+    },
+    {
+      "name": "the gap is not read again after the approval",
+      "find": "      if (policy.maxGapPct != null) {\n        const g = await gapCheck(chain, tokenAddress)\n        if (!g.ok) return { ...refusedBy('max_gap', `Approved,",
+      "replace": "      if (false) {\n        const g = await gapCheck(chain, tokenAddress)\n        if (!g.ok) return { ...refusedBy('max_gap', `Approved,",
+      "expect": "FAIL an approval that comes after the close: the gap read again says reference_frozen"
+    },
+    {
+      "name": "the buy waiting for a yes holds nothing",
+      "find": "    const hold = policy ? holdFor(usd) : null\n",
+      "replace": "    const hold = null\n",
+      "expect": "FAIL a $60 buy waiting for a yes holds its dollars"
+    },
+    {
+      "name": "a no keeps the held dollars",
+      "find": "    if (!(d && d.allow === true)) { holds.delete(id); return d }",
+      "replace": "    if (!(d && d.allow === true)) return d",
+      "expect": "FAIL ...and a no gives the held dollars back"
+    },
+    {
+      "name": "a rate-limited gap read is an unnamed outage",
+      "find": "    if (v.status === 'rate_limited') return no(",
+      "replace": "    if (false) return no(",
+      "expect": "FAIL a re-read after the yes that hits the rate limit says so"
+    }
+  ]
+}
