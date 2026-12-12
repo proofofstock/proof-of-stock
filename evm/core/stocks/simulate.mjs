@@ -660,8 +660,13 @@ const REVERT_WORDS = Object.freeze({
 const OVERRIDE_WORDS = (stable) => ({ stable_balance: `the ${stable}`, stable_allowance: 'the approval', native_balance: 'the gas' })
 const list = (xs) => (xs.length <= 1 ? xs.join('') : xs.slice(0, -1).join(', ') + ' and ' + xs[xs.length - 1])
 
-/** The lead sentence: the verdict, the market and the reference's state before any number, then the numbers (§7). */
-export function leadOf (a) {
+/**
+ * The lead sentence: the verdict, the market and the reference's state before any number, then the numbers (§7).
+ * `session: false` leaves out the lines about the US session (the session's own line, "US market: ...", and the
+ * reference held from an earlier price) and keeps every number: the landing's live example (owner, 12.12), where the
+ * session is said per token on the pages that show one. Every answer of the API and MCP keeps them.
+ */
+export function leadOf (a, { session = true } = {}) {
   const C = CHAINS[a.chain]
   const v = a.verdict || {}
   // The list the verdict is from: the chain's own issuer's, or another issuer's that names the address (Ondo on
@@ -686,10 +691,10 @@ export function leadOf (a) {
     return `${v.symbol} on ${C.name} is on ${who}'s list, but whether the issuer has paused it could not be read. No quote was made.`
   }
   // Spec C: outside the regular session the session's plain line comes first, before any price or gap.
-  const parts = [...(a.market && a.market.note ? [a.market.note] : []), `${v.symbol} on ${C.name} is on ${who}'s list.`]
+  const parts = [...(session && a.market && a.market.note ? [a.market.note] : []), `${v.symbol} on ${C.name} is on ${who}'s list.`]
   const ctx = a.context || {}
-  parts.push(`US market: ${SESSION[ctx.market?.session] || SESSION.unknown}.`)
-  if (ctx.reference?.held) parts.push(`${who}'s reference is held from an earlier price (updated ${ageWords(ctx.reference.age_s)}), so the limit is not compared.`)
+  if (session) parts.push(`US market: ${SESSION[ctx.market?.session] || SESSION.unknown}.`)
+  if (session && ctx.reference?.held) parts.push(`${who}'s reference is held from an earlier price (updated ${ageWords(ctx.reference.age_s)}), so the limit is not compared.`)
   if (ctx.notes?.includes('trading_halted')) parts.push('The issuer reports trading in the share as halted.')
   const tr = ctx.transfers
   if (tr && tr.pause_sources_agree === false) parts.push(`On ${C.name} the chain says transfers are ${tr.pause_chain ? 'paused' : 'not paused'} and ${who}'s list says ${tr.pause_issuer_list ? 'paused' : 'not paused'}; a swap meets the chain's.`)

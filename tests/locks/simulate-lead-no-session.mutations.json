@@ -1,0 +1,34 @@
+{
+  "_finding": "Owner, 12.12: the landing's live example names no US session (no market closed, after-hours, pre-market or reference held); the session is said per token on the pages that show one. The API and MCP answers keep their summary as it is. leadOf(a, { session: false }) leaves out the session's lines and nothing else.",
+  "target": "evm/core/stocks/simulate.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/simulate.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the session's own line stays",
+      "find": "...(session && a.market && a.market.note ? [a.market.note] : [])",
+      "replace": "...(a.market && a.market.note ? [a.market.note] : [])",
+      "expect": "FAIL session: false leaves out every line of the session"
+    },
+    {
+      "name": "\"US market\" stays",
+      "find": "  if (session) parts.push(`US market:",
+      "replace": "  parts.push(`US market:",
+      "expect": "FAIL session: false leaves out every line of the session"
+    },
+    {
+      "name": "the held reference stays",
+      "find": "  if (session && ctx.reference?.held) parts.push(",
+      "replace": "  if (ctx.reference?.held) parts.push(",
+      "expect": "FAIL session: false leaves out every line of the session"
+    },
+    {
+      "name": "the answers lose the session too",
+      "find": "export function leadOf (a, { session = true } = {}) {",
+      "replace": "export function leadOf (a, { session = false } = {}) {",
+      "expect": "FAIL names a closed market and a held reference before any number"
+    }
+  ]
+}

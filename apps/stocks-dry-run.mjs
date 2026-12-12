@@ -13,8 +13,20 @@
 //   is sent anywhere for it.
 // ⚠ EVERY CHARACTER IS ESCAPED, AND ONLY OUR OWN FIELDS ARE SHOWN. The summary is the service's own sentence; codes are
 //   shown only if they are plain codes; the route's text, which a pool's creator wrote, is never shown.
+// ⚠ NO SESSION WORDS ON THE LANDING (owner, 12.12). The sentence shown is the answer's own lead, rebuilt from the answer's
+//   fields with the session's lines left out (leadOf, session: false): no "market closed", no after-hours, no reference
+//   held. The gap and every number stay. The API and MCP answers keep their summary as it is; only this card differs.
 
-import { EXITS_APART } from '../evm/core/stocks/simulate.mjs'
+import { EXITS_APART, leadOf } from '../evm/core/stocks/simulate.mjs'
+
+/**
+ * The sentence the card shows. An answer that carries the session (its market block or its context) gets its lead
+ * rebuilt without it; one that cannot be rebuilt gives no card rather than the sentence with the session in it.
+ */
+function landingSummary (body) {
+  if (!body.market && !body.context) return body.summary
+  try { const s = leadOf(body, { session: false }); return typeof s === 'string' && s ? s : null } catch { return null }
+}
 
 /** What the example asks: the issuer's NVDA token on Base, for one hundred dollars, without a wallet. */
 export const EXAMPLE = Object.freeze({ chain: 'base', token: 'NVDAc', usd: 100 })
@@ -51,6 +63,8 @@ function blockWords (b) {
  */
 export function exampleHtml (body) {
   if (!body || typeof body !== 'object' || typeof body.summary !== 'string' || !body.summary) return null
+  const summary = landingSummary(body)
+  if (!summary) return null
   const at = when(body.generated_at)
   if (!at) return null
   const q = body.quote || null, sb = body.sell_back || null, v = body.verdict || {}, lp = v.list_proof || null
@@ -88,7 +102,7 @@ export function exampleHtml (body) {
   }
   const cmd = lp && typeof lp.reproduce === 'string' && lp.reproduce ? `<p class="dry-cmd-say">Compute that hash from the issuer yourself:</p><pre class="dry-cmd">${esc(lp.reproduce)}</pre>`
     : lp && typeof lp.reproduce_unavailable === 'string' && lp.reproduce_unavailable ? `<p class="dry-cmd-say">No one-line command for this list: ${esc(lp.reproduce_unavailable)}.</p>` : ''
-  return `<div class="dry-live" id="dry-live"><div class="dry-live-head"><span class="dry-live-tag">Live</span><b>${esc(money(EXAMPLE.usd).replace('.00', ''))} into ${esc(EXAMPLE.token)} on Base</b><span class="dry-live-when">answered ${esc(at)} by our own server, about every ${EXAMPLE_TTL_MS / 60e3} minutes · no wallet given, so quotes and no dry run</span></div><p class="dry-live-say">${esc(body.summary)}</p><dl class="dry-rows">${rows.join('')}</dl>${cmd}</div>`
+  return `<div class="dry-live" id="dry-live"><div class="dry-live-head"><span class="dry-live-tag">Live</span><b>${esc(money(EXAMPLE.usd).replace('.00', ''))} into ${esc(EXAMPLE.token)} on Base</b><span class="dry-live-when">answered ${esc(at)} by our own server, about every ${EXAMPLE_TTL_MS / 60e3} minutes · no wallet given, so quotes and no dry run</span></div><p class="dry-live-say">${esc(summary)}</p><dl class="dry-rows">${rows.join('')}</dl>${cmd}</div>`
 }
 
 /** Write the held answer into the side-by-side's right column; without one the page keeps its plain list of fields. */

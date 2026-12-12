@@ -13,6 +13,11 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
 ## [Unreleased]
 
 ### Changed
+- **The landing's live example names no US session** (owner, 12.12). Its sentence is the answer's own lead rebuilt
+  without the session's lines (no "market closed", after-hours, pre-market or held reference); the gap and every number
+  stay, and an answer that cannot be rebuilt shows no card. The picture of where the gaps open is labelled "the issuer's
+  price stands still". The API and MCP answers keep their summary unchanged; `/now` and the token pages keep their
+  per-token badge. New locks: `landing-no-session-card`, `simulate-lead-no-session`.
 - **`passport` in `/verify` (single and batch) and in MCP `verify_stock_tokens` is always bound to the address checked**
   (`/?chain=<chain>&address=<address>`), listed or not. It was the ticker form for an issuer-listed token, which resolves
   by name and could open another token than the one asked about (integrator report, 10.12). The readable page by ticker

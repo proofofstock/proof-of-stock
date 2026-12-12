@@ -26,7 +26,7 @@
     },
     {
       "name": "simulate_buy's lead does not put the line first",
-      "find": "...(a.market && a.market.note ? [a.market.note] : [])",
+      "find": "...(session && a.market && a.market.note ? [a.market.note] : [])",
       "replace": "...([])",
       "expect": "FAIL Spec C: simulate_buy's lead puts the session's line first"
     },

@@ -1,0 +1,28 @@
+{
+  "_finding": "Owner, 12.12: the landing's live example names no US session (no market closed, after-hours, pre-market or reference held); the session is said per token on the pages that show one. The API and MCP answers keep their summary as it is.",
+  "target": "apps/stocks-dry-run.mjs",
+  "runner": [
+    "node",
+    "apps/landing-dry-run.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the card shows the answer's summary as sent",
+      "find": "  const summary = landingSummary(body)\n",
+      "replace": "  const summary = body.summary\n",
+      "expect": "FAIL the card shows none of it"
+    },
+    {
+      "name": "an answer that cannot be rebuilt falls back to its own summary",
+      "find": "catch { return null }",
+      "replace": "catch { return body.summary }",
+      "expect": "FAIL an answer that carries the session but cannot be rebuilt gives no card"
+    },
+    {
+      "name": "only the market block counts as carrying the session",
+      "find": "if (!body.market && !body.context) return body.summary",
+      "replace": "if (!body.market) return body.summary",
+      "expect": "FAIL an answer that carries the session but cannot be rebuilt gives no card"
+    }
+  ]
+}

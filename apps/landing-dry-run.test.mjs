@@ -10,7 +10,7 @@
 import fs from 'node:fs'
 import { exampleHtml, withExample, cardPage, createExample, EXAMPLE, EXAMPLE_CLIENT, EXAMPLE_TTL_MS, EXAMPLE_MAX_AGE_MS, EXAMPLE_SLOT } from './stocks-dry-run.mjs'
 import { SITE_HEADLINE, SITE_TAGLINE, SITE_DESCRIPTION } from '../evm/core/stocks/page-meta.mjs'
-import { parseInput, blockOf, QUOTE_TTL_S, SIMULATE_UNITS } from '../evm/core/stocks/simulate.mjs'
+import { parseInput, blockOf, QUOTE_TTL_S, SIMULATE_UNITS, assemble } from '../evm/core/stocks/simulate.mjs'
 
 let passed = 0, failed = 0
 const check = (label, cond, detail) => { if (cond) { passed++; console.log('  ok   ' + label) } else { failed++; console.log('  FAIL ' + label + (detail ? ': ' + detail : '')) } }
@@ -145,6 +145,33 @@ check('one question heads both answers', /One question, two kinds of answer\s*\$
   check('with an answer the card takes that place, and a dollar sign in it is only a dollar sign', !out.includes('dry-live-idle') && out.includes('<!--cmp--><div class="cmp"') && out.includes('<div class="dry-live" id="dry-live"><div class="dry-live-head">') && out.includes('costs $&amp; and $1') && out.split(' id="dry-live"').length === 2)
   check('the live card says the dry run is not in it, since it gives no wallet', /<dt>Dry run<\/dt><dd class="dry-na">not in this example: it gives no wallet address\. With one, the very swap is run on the chain&#39;s node, unsigned\.<\/dd>/.test(out))
 }
+console.log('no session words on the landing (owner, 12.12)')
+{
+  // A whole answer, assembled as the service assembles one, at a closed market, after hours and before the open. Every
+  // number is made up. The API and MCP keep the session in their summary; the card on the landing does not.
+  const NOW = Date.parse('2026-12-01T15:00:02Z'), A = '0xb2000000000000000000001e800a7f5189430cd0'
+  const USDC = { symbol: 'USDC', address: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913', decimals: 6 }
+  const SEQ = { state: 'up', reason: null, status_since: '2026-01-01T00:00:00.000Z', grace_until: null, grace_s: 3600, block: 1, source: 's' }
+  const answer = (session, notes = []) => assemble({
+    input: parseInput({ chain: 'base', token: A, usd: 25 }).input, sequencer: SEQ, stable: USDC, decimals: 8, now: NOW,
+    verify: { listed: true, chain: 'base', address: A, issuer: 'coinbase', symbol: 'TSLAc', impostor: null },
+    passport: { issuer: { symbol: 'TSLAc', minted: true, paused: [] }, reference: { kind: 'nav_total_return', price_usd: 100, updated_at: '2026-12-01T14:59:22Z', age_s: 40, halted: false, bid: null, ask: null, spread: null },
+      latest: { dex_price_usd: 100.3, age_s: 300, premium: 0.003, premium_refused: null, pools: { eligible: 1 }, liquidity: { deepest_pool_usd: 2e6, thin: false, thin_below_usd: 50000, basis: 'b' } },
+      notes, market_now: { session, reason: session === 'closed' ? 'weekend' : null, holiday: null, early_close: null } },
+    quote: { result: 'ok', source: 'aerodrome', amountIn: '25000000', amountOut: '24900000', quotedAt: NOW - 2000, gasUnits: 120000, gasUsd: 0.01, route: { kind: 'single_pool', pools: ['aerodrome-cl-10'], hops: 1, tick_spacing: 10 } },
+    sellBack: { result: 'ok', source: 'aerodrome', amountIn: '24900000', amountOut: '24950000', quotedAt: NOW },
+  })
+  const SESSION_WORDS = /\bclosed\b|after-hours|pre-market|reference (?:is )?held|US market|outside the regular/i
+  const all = [answer('closed', ['reference_held_market_closed']), answer('post'), answer('pre')]
+  const cards = all.map((a) => exampleHtml(a))
+  check('the answers carry the session in their own summary, as the API and MCP send it', all.every((a) => SESSION_WORDS.test(a.summary)))
+  check('the card shows none of it, at a closed market, after hours or before the open: no "closed", after-hours, pre-market or reference held', cards.every((c) => c && !SESSION_WORDS.test(text(c))), cards.map((c) => (text(c || '').match(SESSION_WORDS) || [''])[0]).join())
+  check('...and keeps the quote and its numbers', cards.every((c) => /of USDC would get/.test(c) && /\$\d/.test(text(c))))
+  check('an answer that carries the session but cannot be rebuilt gives no card, not the sentence with the session in it', exampleHtml({ ...body({ summary: 'US market: closed. A sentence.' }), context: { market: { session: 'closed' } } }) === null)
+  const why = (html.match(/<section class="why"[\s\S]*?<\/section>/) || [''])[0], art = (why.match(/<svg class="why-art"[\s\S]*?<\/svg>/) || [''])[0]
+  check('the dry-run section and the picture of where the gaps open name no session: not in their text, not in a label', block && art && !SESSION_WORDS.test(text(block)) && !SESSION_WORDS.test(text(art)) && !SESSION_WORDS.test((art.match(/aria-label="([^"]*)"/) || [])[1] || ''), (text(art).match(SESSION_WORDS) || [''])[0])
+}
+
 console.log('the picture page')
 {
   const idle = cardPage(html, { css: 'style.css?v=1', tagline: SITE_TAGLINE, host: 'site.example', liveHtml: null })

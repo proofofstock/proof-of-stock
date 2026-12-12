@@ -44,8 +44,8 @@
     },
     {
       "name": "the summary is written unescaped",
-      "find": "<p class=\"dry-live-say\">${esc(body.summary)}</p>",
-      "replace": "<p class=\"dry-live-say\">${body.summary}</p>",
+      "find": "<p class=\"dry-live-say\">${esc(summary)}</p>",
+      "replace": "<p class=\"dry-live-say\">${summary}</p>",
       "expect": "FAIL every character is escaped"
     },
     {

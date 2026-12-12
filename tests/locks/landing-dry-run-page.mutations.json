@@ -1,5 +1,5 @@
 {
-  "_finding": "08.12: the landing's dry-run line and section say only what the code does. 'Run' never stands alone as a trade made for the reader; what is pinned to a block, what is read back and what a wallet address is needed for are said exactly. 09.12: the hero is the pre-trade layer: the h1 is that sentence, the old question is the agent's in the hero card, 'Connect your agent' is the main button, and each verb under it is held to what the code does. Later 09.12 (owner): under the sub one short line, not paragraphs, and an eyebrow that names no chain the page hides. 11.12 (owner): the section is one short loop and one expander; the cards and the table do not come back, the receipt link stays, and the line under the loop promises a block only for a read on chain.",
+  "_finding": "08.12: the landing's dry-run line and section say only what the code does. 'Run' never stands alone as a trade made for the reader; what is pinned to a block, what is read back and what a wallet address is needed for are said exactly. 09.12: the hero is the pre-trade layer: the h1 is that sentence, the old question is the agent's in the hero card, 'Connect your agent' is the main button, and each verb under it is held to what the code does. Later 09.12 (owner): under the sub one short line, not paragraphs, and an eyebrow that names no chain the page hides. 11.12 (owner): the section is one short loop and one expander; the cards and the table do not come back, the receipt link stays, and the line under the loop promises a block only for a read on chain. 12.12 (owner): the landing's live example and the picture of where the gaps open name no US session.",
   "target": "apps/stocks-web/index.html",
   "runner": [
     "node",
@@ -155,6 +155,12 @@
       "find": "Proof in every answer: the issuer list's hash and, for a read on chain, the block's number and hash.",
       "replace": "Proof in every answer: the issuer list's hash and the block's number and hash.",
       "expect": "FAIL \"would revert\" names only what the run stops on"
+    },
+    {
+      "name": "the picture of the gaps names the session again",
+      "find": "class=\"art-label\">the issuer's price stands still</text>",
+      "replace": "class=\"art-label\">market closed · reference held</text>",
+      "expect": "FAIL the dry-run section and the picture of where the gaps open name no session"
     }
   ]
 }

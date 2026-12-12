@@ -159,6 +159,15 @@ console.log('the lead sentence')
   const closed = build({ passport: { notes: ['reference_held_market_closed'], market: { session: 'closed', reason: 'weekend' } } })
   const firstDigit = closed.summary.search(/\$\d|\d+\.\d+%/)
   check('names a closed market and a held reference before any number', closed.summary.indexOf('US market: closed') >= 0 && closed.summary.indexOf('reference is held') >= 0 && closed.summary.indexOf('US market: closed') < firstDigit && closed.summary.indexOf('reference is held') < firstDigit, closed.summary)
+  // The landing's live example (owner, 12.12) shows the lead with no session in it; every answer keeps its own.
+  const SESSION_WORDS = /\bclosed\b|after-hours|pre-market|reference (?:is )?held|US market|outside the regular/i
+  const sessions = [['closed', ['reference_held_market_closed']], ['post', []], ['pre', []]].map(([s, notes]) => build({ passport: { notes, market: { session: s, reason: s === 'closed' ? 'weekend' : null } } }))
+  check('session: false leaves out every line of the session, closed, after-hours and pre-market alike', sessions.every((a) => SESSION_WORDS.test(a.summary) && !SESSION_WORDS.test(leadOf(a, { session: false }))), sessions.map((a) => leadOf(a, { session: false }).slice(0, 120)).join(' | '))
+  check('...and keeps every other sentence and every number: what it shows is the answer\'s own summary, less those lines', sessions.every((a) => {
+    const lead = leadOf(a, { session: false }), digits = (s) => (s.match(/\d[\d.,]*/g) || []).join(' ')
+    return lead.includes('of USDC would get') && a.summary.endsWith(lead.slice(lead.indexOf(' of USDC would get'))) && digits(lead.slice(lead.indexOf('$'))) === digits(a.summary.slice(a.summary.indexOf('$')))
+  }))
+  check('...while the answer itself is left as it was: leadOf with no option is the summary', sessions.every((a) => leadOf(a) === a.summary && leadOf(a, {}) === a.summary))
   const thin = build({ passport: { latest: { liquidity: { deepest_pool_usd: 8000, thin: true, thin_below_usd: 50000, basis: 'b' } } } })
   check('names a thin pool before the quote', /thin/.test(thin.summary) && thin.summary.indexOf('thin') < thin.summary.indexOf('of USDC would get'))
   check('names the limit by its source', /the 3\.00% default limit/.test(build().summary) && /the 1\.00% limit you gave/.test(build({ input: { max_premium: 0.01 } }).summary))
