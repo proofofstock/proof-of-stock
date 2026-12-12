@@ -1,0 +1,100 @@
+{
+  "_finding": "Adversarial review of the agent-buy example, 12.12 (finding 1, and the final-transaction run of finding 4): KyberSwap's router call is decoded whole and must re-encode to its own bytes; the executor, what the router approves, where the USDC goes and how much, the fees, the flags, the permit and the executor program are held to what live builds carry; the exact approve and swap handed over are run from the signer on Base, and must move exactly the USDC asked, nothing else, approve nothing else, and pay at least the minimum.",
+  "target": "packages/proofofstock-guard/examples/router-call.mjs",
+  "runner": [
+    "node",
+    "packages/proofofstock-guard/examples/agent-buy.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a call that does not re-encode to itself is read",
+      "find": "    return encodeSwapCall(sw) === h ? sw : null",
+      "replace": "    return sw",
+      "expect": "FAIL a built swap with a trailing word is not read"
+    },
+    {
+      "name": "any executor is called",
+      "find": "  if (sw.callTarget !== KYBER_EXECUTOR) return 'executor_not_known'\n",
+      "replace": "",
+      "expect": "FAIL a built swap with another contract called (callTarget)"
+    },
+    {
+      "name": "the router may approve any contract",
+      "find": "  if (sw.approveTarget !== ZERO && sw.approveTarget !== KYBER_EXECUTOR) return 'approve_target'\n",
+      "replace": "",
+      "expect": "FAIL a built swap with another contract approved by the router"
+    },
+    {
+      "name": "any flag is taken",
+      "find": "  if ((sw.flags & ~SWAP_FLAGS_OK) !== 0n) return 'flags'\n",
+      "replace": "",
+      "expect": "FAIL a built swap with a partial fill flag"
+    },
+    {
+      "name": "permit data is taken",
+      "find": "  if (sw.permit !== '0x') return 'permit'\n",
+      "replace": "",
+      "expect": "FAIL a built swap with permit data"
+    },
+    {
+      "name": "the USDC may go to any contract",
+      "find": "  if (!sw.srcReceivers.every((a) => allowed.has(a))) return 'src_receiver'\n",
+      "replace": "",
+      "expect": "FAIL a built swap with the USDC sent to a contract the route does not name"
+    },
+    {
+      "name": "the parts of the USDC need not add up to the amount",
+      "find": "  if (sw.srcAmounts.some((x) => x === 0n) || sw.srcAmounts.reduce((a, b) => a + b, 0n) !== sw.amount) return 'src_amounts'\n",
+      "replace": "",
+      "expect": "FAIL a built swap with the USDC split so the parts do not add up"
+    },
+    {
+      "name": "a call with no executor program is taken",
+      "find": "  if (sw.targetData === '0x') return 'no_program'\n",
+      "replace": "",
+      "expect": "FAIL a built swap with no executor program"
+    },
+    {
+      "name": "a reverting final run passes",
+      "find": "  if (calls.some((c) => !c || c.status !== '0x1')) return { result: 'refused', reason: 'final_tx_reverts' }\n",
+      "replace": "",
+      "expect": "FAIL the final transactions run from the signer: it reverts"
+    },
+    {
+      "name": "the signer may lose another token",
+      "find": "if (at !== usdc) return { result: 'refused', reason: 'final_tx_moves_other_funds' }; ",
+      "replace": "",
+      "expect": "FAIL the final transactions run from the signer: it moves another token"
+    },
+    {
+      "name": "the signer may approve anyone",
+      "find": "          if (at !== usdc || spender !== router || value == null || value > amountIn || (i === 0 && value !== amountIn)) return { result: 'refused', reason: 'final_tx_grants_other_authority' }\n",
+      "replace": "",
+      "expect": "FAIL the final transactions run from the signer: it approves another spender"
+    },
+    {
+      "name": "the debit is not held to the amount",
+      "find": "  if (debit !== amountIn) return { result: 'refused', reason: 'final_tx_debit' }\n",
+      "replace": "",
+      "expect": "FAIL the final transactions run from the signer: it takes more USDC than asked"
+    },
+    {
+      "name": "the credit is not held to the minimum",
+      "find": "  if (credit < minOut) return { result: 'refused', reason: 'final_tx_credit' }\n",
+      "replace": "",
+      "expect": "FAIL the final transactions run from the signer: it pays the token out under the minimum"
+    },
+    {
+      "name": "a signer with no USDC is run as it stands",
+      "find": "  const overrides = bal < amountIn ?",
+      "replace": "  const overrides = false ?",
+      "expect": "FAIL ...a signer with no USDC yet is given the amount"
+    },
+    {
+      "name": "the storage key is not the balance slot",
+      "find": "  const key = keccak256(W(signer) + W(USDC_BALANCE_SLOT))",
+      "replace": "  const key = keccak256(W(signer) + W(USDC_BALANCE_SLOT + 1n))",
+      "expect": "FAIL ...a signer with no USDC yet is given the amount"
+    }
+  ]
+}

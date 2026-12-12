@@ -35,7 +35,7 @@
 //
 // No dependencies; Node 20.19+ (ESM, also loadable with require()) or any runtime with fetch and WebCrypto.
 
-export const VERSION = '0.6.4'
+export const VERSION = '0.6.5'
 export const DEFAULT_ENDPOINT = 'https://proofofstock.com'
 export const MAX_BATCH = 50
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/

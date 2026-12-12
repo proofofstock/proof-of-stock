@@ -201,6 +201,8 @@ const STATIC = Object.freeze({
   '/guard/index.mjs': ['../../packages/proofofstock-guard/index.mjs', 'text/javascript; charset=utf-8'],
   '/guard/examples/agent-buy.mjs': ['../../packages/proofofstock-guard/examples/agent-buy.mjs', 'text/javascript; charset=utf-8'],
   '/guard/examples/agent-search.mjs': ['../../packages/proofofstock-guard/examples/agent-search.mjs', 'text/javascript; charset=utf-8'],
+  // agent-buy.mjs imports it (12.12): the router call read whole, and the final transactions run from the signer.
+  '/guard/examples/router-call.mjs': ['../../packages/proofofstock-guard/examples/router-call.mjs', 'text/javascript; charset=utf-8'],
   '/og.png': ['og.png', 'image/png'],
   '/logo.png': ['logo.png', 'image/png'],
   '/favicon.svg': ['favicon.svg', 'image/svg+xml'],

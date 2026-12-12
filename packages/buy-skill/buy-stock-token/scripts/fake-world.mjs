@@ -62,8 +62,10 @@ export function world ({ dry = 'would_succeed', router = KYBER_ROUTER, swap = {}
     if (u.pathname === '/api/simulate') return res(200, simulated(init.method === 'POST' ? JSON.parse(init.body) : Object.fromEntries(u.searchParams), { dry }))
     if (u.pathname.endsWith('/routes')) return res(200, { data: { routeSummary: { tokenIn: u.searchParams.get('tokenIn'), tokenOut: u.searchParams.get('tokenOut'), amountIn: u.searchParams.get('amountIn'), amountOut: String(BigInt(u.searchParams.get('amountIn')) * 100000000n / 645000000n) } } })
     if (u.pathname.endsWith('/route/build')) {
-      const { routeSummary: rs, recipient } = JSON.parse(init.body)
-      const min = BigInt(rs.amountOut) * 9950n / 10000n
+      // The minimum at the slippage asked, as KyberSwap's build sets it (12.12: the guard's example asks for what keeps it
+      // at or above the quote's minimum, never a fixed 0.5%).
+      const { routeSummary: rs, recipient, slippageTolerance } = JSON.parse(init.body)
+      const min = BigInt(rs.amountOut) * BigInt(10000 - slippageTolerance) / 10000n
       return res(200, { data: { routerAddress: router, data: encodeSwap({ src: rs.tokenIn, dst: rs.tokenOut, recipient, amount: rs.amountIn, min, ...swap }) + tail } })
     }
     if (u.host === 'api.coinbase.com') return res(200, { tokens: [{ contract_address: REAL, symbol: 'NVDAc', nav_price: '650' }] })

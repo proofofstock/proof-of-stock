@@ -16,7 +16,7 @@
       "name": "the shape is not checked",
       "find": "sw != null && swapShapeOk(sw) && ",
       "replace": "sw != null && ",
-      "expect": "FAIL another contract called: refused"
+      "expect": "FAIL another contract called: refused by the skill's own reading of the swap data, past the guard"
     },
     {
       "name": "any contract may be called",

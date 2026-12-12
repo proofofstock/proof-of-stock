@@ -1,0 +1,64 @@
+{
+  "_finding": "Adversarial review of the agent-buy example, 12.12 (findings 2, 3, 4): the token's decimals are read from Base and must be the quote's; the build is asked at a slippage that keeps its minimum at or above the quote's minimum and the price limit, and a build under either is refused; the built call is held to the router-call policy; the exact transactions are run from the signer (the agent in limit mode, paying the user) and anything but ok is never handed over. A paused list from the passport is printed as codes only (outside review, 12.12).",
+  "target": "packages/proofofstock-guard/examples/agent-buy.mjs",
+  "runner": [
+    "node",
+    "packages/proofofstock-guard/examples/agent-buy.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the quote's decimals are taken",
+      "find": "  if (onChain !== decimals) return stop(1, 'refused',",
+      "replace": "  if (false) return stop(1, 'refused',",
+      "expect": "FAIL the quote counts the token in 8 decimals, Base says 6"
+    },
+    {
+      "name": "unreadable decimals are taken",
+      "find": "  if (onChain == null) return stop(3, 'unavailable',",
+      "replace": "  if (false) return stop(3, 'unavailable',",
+      "expect": "FAIL ...decimals that cannot be read"
+    },
+    {
+      "name": "the build is always asked at 0.5%",
+      "find": "  const slippage = Number(",
+      "replace": "  const slippage = SLIPPAGE_BPS || Number(",
+      "expect": "FAIL ...the same route built at the slippage asked: 0"
+    },
+    {
+      "name": "the router-call policy is not applied",
+      "find": "  if (why) return stop(1, 'refused',",
+      "replace": "  if (false) return stop(1, 'refused',",
+      "expect": "FAIL a built swap with another contract called (callTarget)"
+    },
+    {
+      "name": "a call not read whole is taken",
+      "find": "  const call = decodeSwapCall(tx.data)",
+      "replace": "  const call = decodeSwapCall(tx.data) || { feeReceivers: [], feeAmounts: [], srcReceivers: [], srcAmounts: [] }",
+      "expect": "FAIL a built swap with a trailing word is not read"
+    },
+    {
+      "name": "a refused final run is handed over",
+      "find": "  if (fin.result === 'refused') return stop(1, 'refused',",
+      "replace": "  if (false) return stop(1, 'refused',",
+      "expect": "FAIL the final transactions run from the signer: it reverts"
+    },
+    {
+      "name": "a final run that could not be made is handed over",
+      "find": "  if (fin.result !== 'ok') return stop(4, 'unverified',",
+      "replace": "  if (fin.result !== 'ok' && fin.result !== 'unknown') return stop(4, 'unverified',",
+      "expect": "FAIL a node that cannot run them"
+    },
+    {
+      "name": "the final run is from the wallet paid, not the sender",
+      "find": "signer: from, recipient, token: address,",
+      "replace": "signer: recipient, recipient, token: address,",
+      "expect": "FAIL limit mode: run from the agent that sends it"
+    },
+    {
+      "name": "a paused list is printed as the service wrote it",
+      "find": "(${p.issuer.paused.map((x) => codeWord(x) || 'unnamed').join(', ')})",
+      "replace": "(${p.issuer.paused.join(', ')})",
+      "expect": "FAIL a paused list is printed as codes only"
+    }
+  ]
+}

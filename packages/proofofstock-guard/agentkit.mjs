@@ -25,6 +25,10 @@ export const ACTION_INPUT_SCHEMA = Object.freeze({
 })
 
 const ADDRESS = /^0x[0-9a-f]{40}$/
+/** The decisions the guard gives (index.mjs); any other is read as unknown. */
+const DECISIONS = new Set(['listed', 'impostor', 'not_listed', 'wrong_stock', 'unknown', 'paused', 'policy', 'invalid_input'])
+/** A reason as one plain line for the model: no control or direction characters, at most 400 characters. */
+const plainLine = (x) => String(x == null ? '' : x).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 400)
 
 /**
  * The action: input → a short text the model reads, starting with ALLOW or REFUSE.
@@ -56,11 +60,17 @@ export function guardAction (guardOptions) {
         guard.releaseBuy(again)
         if (again.allow === true && again.decision === 'listed') instead = ` Use instead: ${u}.`
       }
-      const held = d.allow && d.hold_id ? ` Holds $${a.usd} of the day as ${d.hold_id} until recorded or released (24 h at most).` : ''
+      // The model reads this text (outside review, 12.12): ALLOW only for a decision the guard gives and allows, the
+      // decision as a known code (an unknown one is allowed only when failOpen was set here), the reason as one plain line.
+      const decision = typeof d.decision === 'string' && DECISIONS.has(d.decision) ? d.decision : 'unknown'
+      const allow = d.allow === true && decision !== 'invalid_input' && (decision !== 'unknown' || (guardOptions && guardOptions.failOpen === true))
+      // A buy the guard allowed but this text does not: its hold on the day's dollars is given back.
+      if (d.allow && !allow) guard.releaseBuy(d)
+      const held = allow && d.hold_id ? ` Holds $${a.usd} of the day as ${plainLine(d.hold_id)} until recorded or released (24 h at most).` : ''
       // The gap limit is the host's policy, never an input: a model that could set it could lift it.
-      const gap = d.allow && d.gap && typeof d.gap.premium === 'number' ? ` Gap to the issuer's price: ${Math.round(d.gap.premium * 10000) / 100}% (limit ${d.gap.limit_pct}%).` : ''
-      const rule = !d.allow && d.policy_rule ? ` [${d.policy_rule}${d.gap_reason ? ': ' + d.gap_reason : ''}]` : ''
-      return `${d.allow ? 'ALLOW' : 'REFUSE'} (${d.decision})${rule}: ${d.reason}${held}${gap}${instead}`
+      const gap = allow && d.gap && typeof d.gap.premium === 'number' ? ` Gap to the issuer's price: ${Math.round(d.gap.premium * 10000) / 100}% (limit ${d.gap.limit_pct}%).` : ''
+      const rule = !allow && d.policy_rule ? ` [${plainLine(d.policy_rule)}${d.gap_reason ? ': ' + plainLine(d.gap_reason) : ''}]` : ''
+      return `${allow ? 'ALLOW' : 'REFUSE'} (${decision})${rule}: ${plainLine(d.reason)}${held}${gap}${instead}`
     },
   }
 }

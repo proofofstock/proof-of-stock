@@ -159,7 +159,9 @@ console.log('the swap data says what the check says (outside review, 05.12)')
     if (e.step === 'built') { const d = decodeSwap(e.tx.data); e.tx.data = encodeSwap({ src: d.src, dst: d.dst, recipient: d.recipient, amount: d.amount, min: d.min, ...swap }) }
     o.onStep(e)
   } })
-  for (const [what, swap] of [['the tokens go to another wallet', { recipient: '0x' + '66'.repeat(20) }], ['a minimum of nothing', { min: 0n }], ['a minimum far under the quote\'s', { min: 1000n }], ['another token bought', { dst: '0x' + '77'.repeat(20) }], ['more USDC paid than asked', { amount: 40000000n }], ['another token paid', { src: '0x' + '55'.repeat(20) }]]) {
+  // The shape too (12.12): the guard's example now refuses another executor or a partial fill itself, so only these reach
+  // the skill's own swapShapeOk.
+  for (const [what, swap] of [['the tokens go to another wallet', { recipient: '0x' + '66'.repeat(20) }], ['a minimum of nothing', { min: 0n }], ['a minimum far under the quote\'s', { min: 1000n }], ['another token bought', { dst: '0x' + '77'.repeat(20) }], ['more USDC paid than asked', { amount: 40000000n }], ['another token paid', { src: '0x' + '55'.repeat(20) }], ['another contract called', { callTarget: '0x' + '66'.repeat(20) }], ['a partial fill', { flags: 0x201n }]]) {
     const t = await up({ server: { flowImpl: pastGuard(swap) } })
     const r = await t.call('prepare', { from: WALLET })
     check(`${what}: refused by the skill's own reading of the swap data, past the guard, nothing handed to the wallet`, r.json.outcome === 'refused' && !('tx' in r.json) && /does not match the check/.test(r.json.summary.stopped || '') && t.s.prepared() === null, JSON.stringify([r.json.outcome, r.json.summary && r.json.summary.stopped]))
@@ -172,7 +174,9 @@ console.log('the swap data says what the check says (outside review, 05.12)')
   }
   const t = await up()
   const r = await t.call('prepare', { from: WALLET })
-  check('the minimum shown is the one written into the swap, not the quote\'s', r.json.outcome === 'built' && Math.abs(r.json.summary.min_tokens - Number(3100775n * 9950n / 10000n) / 1e8) < 1e-12, String(r.json.summary.min_tokens))
+  // Since 12.12 the guard's example asks the build for the slippage that keeps its minimum at or above the quote's
+  // (3,085,271 of 3,100,775: 50 basis points, one kept back for rounding), so 0.49% is written into the swap.
+  check('the minimum shown is the one written into the swap, not the quote\'s', r.json.outcome === 'built' && Math.abs(r.json.summary.min_tokens - Number(3100775n * 9951n / 10000n) / 1e8) < 1e-12, String(r.json.summary.min_tokens))
   await t.s.stop()
 }
 

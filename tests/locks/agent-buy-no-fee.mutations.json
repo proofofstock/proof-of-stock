@@ -20,26 +20,26 @@
     },
     {
       "name": "a built swap with fee lists is handed over",
-      "find": "if (!fees || fees.receivers || fees.amounts) return",
-      "replace": "if (!fees) return",
+      "find": "  if (call.feeReceivers.length || call.feeAmounts.length) return stop(",
+      "replace": "  if (false) return stop(",
       "expect": "FAIL a built swap with a fee receiver and amount is refused, nothing handed over"
     },
     {
       "name": "only the fee receivers are held",
-      "find": "if (!fees || fees.receivers || fees.amounts) return",
-      "replace": "if (!fees || fees.receivers) return",
+      "find": "  if (call.feeReceivers.length || call.feeAmounts.length) return stop(",
+      "replace": "  if (call.feeReceivers.length) return stop(",
       "expect": "FAIL a built swap with a fee amount alone is refused, nothing handed over"
     },
     {
       "name": "only the fee amounts are held",
-      "find": "if (!fees || fees.receivers || fees.amounts) return",
-      "replace": "if (!fees || fees.amounts) return",
+      "find": "  if (call.feeReceivers.length || call.feeAmounts.length) return stop(",
+      "replace": "  if (call.feeAmounts.length) return stop(",
       "expect": "FAIL a built swap with a fee receiver alone is refused, nothing handed over"
     },
     {
       "name": "unreadable fee lists are handed over",
-      "find": "if (!fees || fees.receivers || fees.amounts) return",
-      "replace": "if (fees && (fees.receivers || fees.amounts)) return",
+      "find": "  const call = decodeSwapCall(tx.data)",
+      "replace": "  const call = decodeSwapCall(tx.data) || { feeReceivers: [], feeAmounts: [], srcReceivers: [], srcAmounts: [] }",
       "expect": "FAIL a built swap whose fee lists cannot be read is refused"
     }
   ]

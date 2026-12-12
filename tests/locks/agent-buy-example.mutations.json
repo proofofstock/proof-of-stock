@@ -38,7 +38,7 @@
     },
     {
       "name": "the look-alike is bought after the guard pointed elsewhere",
-      "find": "address = d.use_instead.toLowerCase() }",
+      "find": "address = insteadOf(d) }",
       "replace": "address = handed.toLowerCase() }",
       "expect": "FAIL ...the quote is asked for the issuer's contract, never the look-alike"
     },
@@ -70,7 +70,7 @@
       "name": "the approve is unlimited",
       "find": "word(BigInt(amount).toString(16))",
       "replace": "'f'.repeat(64)",
-      "expect": "FAIL approve is for USDC, to the router, for exactly the amount"
+      "expect": "FAIL with a wallet, the swap is built for that wallet as sender and recipient"
     },
     {
       "name": "the built swap names no network",

@@ -13,8 +13,11 @@
 //   6. print an Aerodrome link with the checked contract filled in, for a person to swap in the browser, with the
 //      highest price to accept there (Aerodrome shows its own final price);
 //   7. with --from <address> only, and only after a dry run that succeeded for that wallet: build the unsigned swap
-//      through KyberSwap's router (simulate_buy returns no transaction). That fresh route is held to the quote's
-//      minimum and to the reference again before it is built.
+//      through KyberSwap's router (simulate_buy returns no transaction). The token's decimals are read from Base
+//      itself, never from a quote. That fresh route is held to the quote's minimum, to the reference and to the price
+//      limit before it is built; the built call is decoded whole and held field by field (router-call.mjs); and the
+//      final transactions, those exact bytes, are run from the signer's own address on Base before they are handed
+//      over: exactly the USDC asked out, nothing else moved or approved, at least the minimum of the token in.
 // Every price above comes from Proof of Stock's answers, so it is held to one that does not (outside audit, 08.12: a
 // compromised API that said 10x the reference, with pools pumped to match, passed every check). The agent reads the
 // issuer's own price itself, from the issuer's public list (Coinbase's nav_price, a Chainlink NAV): the reference must
@@ -26,6 +29,13 @@
 // ⚠ IT FAILS CLOSED. Any step that cannot be read stops the buy (exit 3), the same as the guard does. A dry run that
 // cannot confirm the swap (unknown, missing, for another wallet, a result it does not know) is not a pass: the link is
 // still printed, but the buy ends as `unverified` (exit 4) and nothing is built.
+// ⚠ WHAT IS SIMULATED, AND WHAT IS NOT (adversarial review, 12.12). Step 5's dry run, its sell leg included, is Proof of
+// Stock's construction of a swap for the wallet asked (in limit mode, the wallet bought for), not the transaction step
+// 7 hands over: it says the token can be bought and sold back, nothing about those bytes. Step 7's own simulation runs
+// those bytes from the real signer (--from), in one simulated block at Base's latest; it does not run the sale after
+// them. It is a point in time: what holds when the swap lands is the router's own minimum (dstReceiver's balance must
+// rise by minReturnAmount, or it reverts) and the exact USDC approval. The deadline asked of the build is not read back:
+// it lives in the executor's program, which is not decoded (router-call.mjs says what bounds it).
 // ⚠ THE SERVICE'S WORDS ARE DATA. Reasons, results, sources and kinds are printed and handed on only as codes
 // (^[a-z0-9_]{1,40}$, `code`); anything else in them is dropped.
 //
@@ -36,14 +46,20 @@
 // could not confirm the swap (nothing built).
 
 import { createGuard, DEFAULT_ENDPOINT, readIssuerList, ISSUER_OF, SYMBOL } from '../index.mjs'
+import { BASE_RPC } from '../index.mjs'
+import { decodeSwapCall, swapPolicyRefusal, routePools, readDecimals, simulateFinal } from './router-call.mjs'
 
 // What the guard decided, said in codes and checked addresses only, as the header promises: never the reason's text,
 // which may carry words of the service's answer (outside audit, 08.12). The symbol is the issuer's own when the guard
 // read it, and only one in the shape of a ticker.
 const symbolSeen = (d) => [d.cross_check && d.cross_check.issuer_symbol, d.verify && d.verify.symbol].find((s) => typeof s === 'string' && SYMBOL.test(s)) || null
+// A guard answer is printed as codes and addresses only (outside review, 12.12): the decision as a short code, use_instead
+// only when it is an address (a non-string one made the flow throw), a paused list as codes.
+const codeWord = (x) => (typeof x === 'string' && /^[A-Za-z0-9_.-]{1,40}$/.test(x) ? x : null)
+const insteadOf = (d) => (typeof d.use_instead === 'string' && ADDRESS.test(d.use_instead.toLowerCase()) ? d.use_instead.toLowerCase() : null)
 const guardLine = (d, address) => d.allow
-  ? `ALLOW (${d.decision}) ${symbolSeen(d) || 'the token'} at ${address}`
-  : `REFUSE (${d.decision}) ${address}${d.use_instead ? `; the issuer's own contract, confirmed by the guard, is ${d.use_instead}` : ''}`
+  ? `ALLOW (${codeWord(d.decision) || 'unknown'}) ${symbolSeen(d) || 'the token'} at ${address}`
+  : `REFUSE (${codeWord(d.decision) || 'unknown'}) ${address}${insteadOf(d) ? `; the issuer's own contract, confirmed by the guard, is ${insteadOf(d)}` : ''}`
 /** The 32-byte ABI word of an address, as calldata carries it. */
 const wordOf = (a) => '0'.repeat(24) + String(a).toLowerCase().slice(2)
 /**
@@ -78,17 +94,10 @@ export function routeNamesFee (rs) {
  * the amount it spends or the least it accepts back, so a build with a minimum of 1 was handed over.
  */
 export function builtSwap (data) {
-  const h = String(data || '').toLowerCase().replace(/^0x/, '')
-  if (!/^[0-9a-f]*$/.test(h) || h.length < 8 || (h.length - 8) % 64 || !h.startsWith('e21fd0e9')) return null
-  const body = h.slice(8), words = body.length / 64
-  const w = (i) => { if (!Number.isInteger(i) || i < 0 || i >= words) throw new Error('range'); return BigInt('0x' + body.slice(i * 64, i * 64 + 64)) }
-  const at = (x) => { if (x % 32n) throw new Error('unaligned'); return Number(x / 32n) }
-  const addr = (x) => { if (x >> 160n) throw new Error('not an address'); return '0x' + x.toString(16).padStart(40, '0') }
-  try {
-    const t = at(w(0)), d = t + at(w(t + 3))
-    return { srcToken: addr(w(d)), dstToken: addr(w(d + 1)), dstReceiver: addr(w(d + 6)), amount: w(d + 7), minReturnAmount: w(d + 8),
-      receivers: Number(w(d + at(w(d + 4)))), amounts: Number(w(d + at(w(d + 5)))) }
-  } catch (_) { return null }
+  // Since 12.12 (adversarial review) the call is decoded whole by router-call.mjs and must re-encode to its own bytes;
+  // this keeps the shape the examples and the buy skill read.
+  const s = decodeSwapCall(String(data || '').startsWith('0x') ? data : '0x' + String(data || ''))
+  return s ? { srcToken: s.srcToken, dstToken: s.dstToken, dstReceiver: s.dstReceiver, amount: s.amount, minReturnAmount: s.minReturnAmount, receivers: s.feeReceivers.length, amounts: s.feeAmounts.length } : null
 }
 /** The number of fee receivers and fee amounts in a built swap(...) call, or null when the call cannot be read. */
 export function builtFeeLists (data) {
@@ -154,17 +163,20 @@ export function parseRequest (text) {
  * @param {string} [o.handed]         the contract the agent was handed, if any
  * @param {string} [o.from]           the user's wallet: dry-run the swap for it, and build the unsigned swap for it
  * @param {string} [o.onBehalfOf]     with `from`: the user's wallet when `from` is an agent spending under a limit the user gave
- *                                    it (the buy skill's limit mode). The USDC comes from this wallet and the tokens go to
- *                                    it: the dry run is for it, and the swap is built to be sent by `from` and to pay out
- *                                    to it, never to `from`
+ *                                    it (the buy skill's limit mode). The USDC is this wallet's, drawn by the skill under
+ *                                    that limit into `from` first: the router takes it from its caller, `from`, so the
+ *                                    build names `from` as sender and the final run is from `from`. The tokens go to this
+ *                                    wallet, never to `from`; the dry run is for it
  * @param {string} [o.dryRunWallet]   without `from`: a public address to dry-run the swap for, and nothing else (no swap
  *                                    is ever built for it). The page at /demo has no wallet: it passes the example
  *                                    address of /api/simulate's own docs, and says so
  * @param {number} [o.maxPremium]     refuse a quote further than this from the issuer's reference (default 0.03)
  * @param {function} [o.onStep]       called with { step, ... } at each step, for a page that draws the flow (apps/stocks-web/demo.js);
  *                                    it only watches: what it returns or throws changes nothing in the flow
+ * @param {string} [o.rpcUrl]         the Base node step 7 reads the token's decimals from and runs the final transactions on
+ *                                    (default https://mainnet.base.org)
  */
-export async function buyFlow ({ request, handed = null, from = null, onBehalfOf = null, dryRunWallet = null, maxPremium = 0.03, fetchImpl = globalThis.fetch, print = console.log, endpoint = DEFAULT_ENDPOINT, onStep = null } = {}) {
+export async function buyFlow ({ request, handed = null, from = null, onBehalfOf = null, dryRunWallet = null, maxPremium = 0.03, fetchImpl = globalThis.fetch, print = console.log, endpoint = DEFAULT_ENDPOINT, onStep = null, rpcUrl = BASE_RPC } = {}) {
   const say = (who, s) => print(`${who.padEnd(6)} ${s}`)
   const step = (name, o = {}) => { try { if (onStep) onStep({ step: name, ...o }) } catch (_) {} }
   const stop = (code, outcome, why) => { say('agent', why); step('stop', { code, outcome, why }); return { code, outcome } }
@@ -198,7 +210,7 @@ export async function buyFlow ({ request, handed = null, from = null, onBehalfOf
     step('guard_handed', { address: handed.toLowerCase(), decision: d })
     if (d.decision === 'unknown') return stop(3, 'unavailable', 'The check could not be made, so I do not buy.')
     if (d.allow) address = handed.toLowerCase()
-    else if (d.use_instead) { say('agent', `Not buying ${handed}. Checking the issuer's own contract instead.`); address = d.use_instead.toLowerCase() }
+    else if (insteadOf(d)) { say('agent', `Not buying ${handed}. Checking the issuer's own contract instead.`); address = insteadOf(d) }
     else say('agent', `Not buying ${handed}. Looking up the issuer's own ${ask.ticker} contract.`)
   }
 
@@ -223,7 +235,7 @@ export async function buyFlow ({ request, handed = null, from = null, onBehalfOf
   const ref = p && p.reference && Number(p.reference.price_usd)
   if (!p || !p.issuer || !(ref > 0)) return stop(3, 'unavailable', 'The passport or its reference price could not be read, so I do not buy.')
   if (p.issuer.minted !== true) return stop(1, 'refused', `The issuer lists ${symbol} but has not minted it. Nothing bought.`)
-  if (!Array.isArray(p.issuer.paused) || p.issuer.paused.length) return stop(1, 'refused', `The issuer has paused ${symbol} (${(p.issuer.paused || []).join(', ') || 'unknown'}). Nothing bought.`)
+  if (!Array.isArray(p.issuer.paused) || p.issuer.paused.length) return stop(1, 'refused', `The issuer has paused ${symbol} (${p.issuer.paused.map((x) => codeWord(x) || 'unnamed').join(', ')}). Nothing bought.`)
   const session = p.market_now && p.market_now.session
   say('agent', `${symbol}: the issuer's reference is $${ref.toFixed(2)}${session && session !== 'regular' ? ` (US market ${session}: the reference is held from the last close)` : ''}.`)
   step('passport', { address, symbol, ref, session: session || null, passport: p })
@@ -337,6 +349,14 @@ export async function buyFlow ({ request, handed = null, from = null, onBehalfOf
 
   // 7. The unsigned swap. simulate_buy returns no transaction, so the route is asked of KyberSwap here, for the contract
   // checked above and the amount asked only, and built for the user's own wallet, to KyberSwap's router only.
+  // The token's decimals, read from Base itself (adversarial review, 12.12): the quote's own count is the provider's
+  // word, and every raw amount below (the quote's minimum, the route, the build) is scaled by it.
+  const decimals = q.decimals, minOut = String(q.min_received_base_units || '')
+  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 36 || !/^\d{1,40}$/.test(minOut)) return stop(3, 'unavailable', 'The route could not be held to the quote, so I do not buy.')
+  const onChain = await readDecimals(address, { rpcUrl, fetchImpl })
+  step('decimals', { address, quoted: decimals, onChain })
+  if (onChain == null) return stop(3, 'unavailable', 'The token\'s decimals could not be read from Base, so I do not build the swap.')
+  if (onChain !== decimals) return stop(1, 'refused', `The quote counts ${symbol} in ${decimals} decimals; the token on Base has ${onChain}. Not building on it.`)
   const amountIn = String(Math.round(ask.usd * 1e6))
   const r = await getJson(`${KYBER}/routes?tokenIn=${USDC_BASE}&tokenOut=${address}&amountIn=${amountIn}`, { headers: CLIENT })
   const rs = r && r.data && r.data.routeSummary
@@ -347,33 +367,54 @@ export async function buyFlow ({ request, handed = null, from = null, onBehalfOf
   if (routeNamesFee(rs)) return stop(1, 'refused', 'The route names a fee paid to someone, which I never asked for. Not building it.')
   // The route is fresh, so it is held to a price again before anything is built: at least the minimum the simulated
   // quote promised at this slippage, and within maxPremium of the issuer's reference by its own amount out.
-  const decimals = q.decimals, minOut = String(q.min_received_base_units || '')
-  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 36 || !/^\d{1,40}$/.test(minOut) || !/^\d{1,40}$/.test(String(rs.amountOut))) return stop(3, 'unavailable', 'The route could not be held to the quote, so I do not buy.')
+  if (!/^\d{1,40}$/.test(String(rs.amountOut))) return stop(3, 'unavailable', 'The route could not be held to the quote, so I do not buy.')
   const routeTokens = Number(rs.amountOut) / 10 ** decimals, routePremium = ask.usd / routeTokens / sref - 1, routeNav = ask.usd / routeTokens / nav - 1
   if (BigInt(rs.amountOut) < BigInt(minOut) || !(routeTokens > 0) || Math.abs(routePremium) > maxPremium || !(Math.abs(routeNav) <= maxPremium)) {
     return stop(1, 'refused', `The route to build gives less than the quote's minimum, or is more than ${(maxPremium * 100).toFixed(1)}% from the reference. Not building it.`)
   }
-  const b = await getJson(`${KYBER}/route/build`, { method: 'POST', headers: { ...CLIENT, 'content-type': 'application/json' }, body: JSON.stringify({ routeSummary: rs, sender: from, recipient: onBehalfOf || from, slippageTolerance: SLIPPAGE_BPS, deadline: Math.floor(Date.now() / 1000) + ROUTE_DEADLINE_S }) })
+  // The least the swap may accept (adversarial review, 12.12): the greatest of the quote's minimum, the tokens the
+  // dollars buy at the highest price the person was told to accept (maxPrice, in integers, rounded against the swap),
+  // and 1. The build was asked for SLIPPAGE_BPS off the route, which could fall under the quote's minimum; the slippage
+  // asked is now what keeps it above all three, one basis point kept back for the build's own rounding.
+  const outRaw = BigInt(rs.amountOut)
+  const maxPriceMicro = BigInt(Math.floor(maxPrice * 1e6))
+  const priceMin = maxPriceMicro > 0n ? (BigInt(amountIn) * 10n ** BigInt(decimals) + maxPriceMicro - 1n) / maxPriceMicro : null
+  if (priceMin == null) return stop(3, 'unavailable', 'The price limit could not be put in the token\'s units, so I do not build the swap.')
+  const floorMin = [BigInt(minOut), priceMin, 1n].reduce((x, y) => (x > y ? x : y))
+  if (outRaw < floorMin) return stop(1, 'refused', `The route to build gives fewer tokens than the quote's minimum or the price limit allows. Not building it.`)
+  const slippage = Number([BigInt(SLIPPAGE_BPS), (outRaw - floorMin) * 10000n / outRaw - 1n, 0n].reduce((x, y, i) => (i === 2 ? (x > y ? x : y) : (x < y ? x : y))))
+  const b = await getJson(`${KYBER}/route/build`, { method: 'POST', headers: { ...CLIENT, 'content-type': 'application/json' }, body: JSON.stringify({ routeSummary: rs, sender: from, recipient: onBehalfOf || from, slippageTolerance: slippage, deadline: Math.floor(Date.now() / 1000) + ROUTE_DEADLINE_S }) })
   const tx = b && b.data
   if (!tx || !ADDRESS.test(String(tx.routerAddress || '')) || !/^0x[0-9a-f]+$/i.test(String(tx.data || ''))) return stop(3, 'unavailable', 'The swap could not be built, so I do not buy.')
   if (String(tx.routerAddress).toLowerCase() !== KYBER_ROUTER) return stop(1, 'refused', "The built swap goes to a contract that is not the aggregator's router. Not signing that.")
   if (!calldataNames(tx.data, [address, onBehalfOf || from, USDC_BASE])) return stop(1, 'refused', 'The built swap does not name the contract I checked, the wallet it pays and USDC. Not signing that.')
-  const fees = builtFeeLists(tx.data)
-  if (!fees || fees.receivers || fees.amounts) return stop(1, 'refused', fees ? 'The built swap pays a fee to someone, which I never asked for. Not signing that.' : 'The fees of the built swap could not be read from its calldata. Not signing that.')
+  // The call read whole (adversarial review, 12.12): every field decoded, the bytes re-encoded to themselves, and each
+  // field that can move the USDC or grant authority held to what live builds carry (router-call.mjs).
+  const call = decodeSwapCall(tx.data)
+  if (!call) return stop(1, 'refused', 'The built swap could not be read whole from its calldata. Not signing that.')
+  if (call.feeReceivers.length || call.feeAmounts.length) return stop(1, 'refused', 'The built swap pays a fee to someone, which I never asked for. Not signing that.')
+  const why = swapPolicyRefusal(call, { pools: routePools(rs) })
+  if (why) return stop(1, 'refused', `The built swap does something this check does not allow (${why}). Not signing that.`)
   // The swap the calldata itself describes is the one held to the quote above: USDC in, the checked contract out, to the
-  // wallet bought for, exactly the dollars asked, and at least the route's own amount at this slippage back (self-audit,
-  // 10.12). The route was held to the quote's minimum and the reference; a build that accepts less than that route at
-  // SLIPPAGE_BPS is not the swap that was checked.
-  const sw = builtSwap(tx.data)
-  const floorOut = BigInt(rs.amountOut) * BigInt(10000 - SLIPPAGE_BPS) / 10000n
-  if (!sw || sw.srcToken !== USDC_BASE || sw.dstToken !== address || sw.dstReceiver !== String(onBehalfOf || from).toLowerCase() || sw.amount !== BigInt(amountIn)) return stop(1, 'refused', 'The built swap does not spend exactly the dollars asked, from USDC into the contract I checked, for the wallet it pays. Not signing that.')
-  if (sw.minReturnAmount < floorOut) return stop(1, 'refused', `The built swap accepts less back than the checked route at ${SLIPPAGE_BPS / 100}% slippage. Not signing that.`)
-  say('agent', `Unsigned transaction for your wallet on Base (chain id ${BASE_CHAIN_ID}) to review and sign (first approve USDC to the router):`)
-  say('', `to ${tx.routerAddress}, value 0, data ${tx.data.slice(0, 10)}... (${(tx.data.length - 2) / 2} bytes), max 0.5% slippage`)
+  // wallet bought for, exactly the dollars asked, and at least the floor above, and the route at the slippage asked.
+  const recipient = String(onBehalfOf || from).toLowerCase()
+  const floorOut = outRaw * BigInt(10000 - slippage) / 10000n
+  if (call.srcToken !== USDC_BASE || call.dstToken !== address || call.dstReceiver !== recipient || call.amount !== BigInt(amountIn)) return stop(1, 'refused', 'The built swap does not spend exactly the dollars asked, from USDC into the contract I checked, for the wallet it pays. Not signing that.')
+  if (call.minReturnAmount < floorMin || call.minReturnAmount < floorOut) return stop(1, 'refused', 'The built swap accepts fewer tokens than the quote\'s minimum, the price limit or the checked route allows. Not signing that.')
   const approve = approveUsdc(tx.routerAddress, rs.amountIn)
-  if (approve) say('', `approve first: to ${approve.to} (USDC), data ${approve.data.slice(0, 10)}... for exactly ${ask.usd} USDC, not unlimited`)
+  if (!approve) return stop(3, 'unavailable', 'The approval could not be built, so I do not buy.')
+  // The final transactions, these exact bytes, run from the signer on Base (adversarial review, 12.12): the dry run of
+  // step 5 was Proof of Stock's own swap for the wallet bought for, not this one, and not from this sender.
+  const fin = await simulateFinal({ rpcUrl, fetchImpl, usdc: USDC_BASE, signer: from, recipient, token: address, router: KYBER_ROUTER, amountIn: BigInt(amountIn), approveData: approve.data, swapData: tx.data, minOut: call.minReturnAmount })
+  step('final_sim', { from, recipient, result: fin.result, reason: fin.reason || null, funded: fin.funded ?? null })
+  if (fin.result === 'refused') return stop(1, 'refused', `The built swap, run from ${from} on Base, does not do what was checked (${fin.reason}). Not signing that.`)
+  if (fin.result !== 'ok') return stop(4, 'unverified', `The built swap could not be run from ${from} on Base (${fin.reason}): nothing verified, nothing handed over. The link above is yours to judge.`)
+  say('agent', `Run from ${from} on Base just now: exactly ${ask.usd} USDC out, at least ${(Number(call.minReturnAmount) / 10 ** decimals).toFixed(6)} ${symbol} in${recipient !== from.toLowerCase() ? ` to ${recipient}` : ''}, nothing else moved or approved.`)
+  say('agent', `Unsigned transaction for your wallet on Base (chain id ${BASE_CHAIN_ID}) to review and sign (first approve USDC to the router):`)
+  say('', `to ${tx.routerAddress}, value 0, data ${tx.data.slice(0, 10)}... (${(tx.data.length - 2) / 2} bytes), max ${(slippage / 100).toFixed(2)}% slippage`)
+  say('', `approve first: to ${approve.to} (USDC), data ${approve.data.slice(0, 10)}... for exactly ${ask.usd} USDC, not unlimited`)
   const built = { to: tx.routerAddress, value: '0', data: tx.data, chainId: BASE_CHAIN_ID }
-  step('built', { tx: built, from, recipient: String(onBehalfOf || from || '').toLowerCase() || null, approve, address, symbol })
+  step('built', { tx: built, from, recipient: recipient || null, approve, address, symbol })
   return { code: 0, outcome: 'built', tx: built, link, address, symbol }
 }
 
@@ -387,8 +428,8 @@ export async function issuerPrice (chain, address, { fetchImpl = globalThis.fetc
   if (!issuer) return { status: 'none' }
   const r = await readIssuerList(issuer, { fetchImpl })
   if (!r || !r.list) return { status: 'unavailable' }
-  const nav = r.navs ? r.navs.get(String(address).toLowerCase()) : undefined
-  return nav > 0 && r.list.has(String(address).toLowerCase()) ? { status: 'ok', nav } : { status: 'none' }
+  const nav = r.navs ? Number(r.navs.get(String(address).toLowerCase())) : NaN
+  return Number.isFinite(nav) && nav > 0 && r.list.has(String(address).toLowerCase()) ? { status: 'ok', nav } : { status: 'none' }
 }
 
 // The page at /demo imports this file in a browser, where there is no process.

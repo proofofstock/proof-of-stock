@@ -8,7 +8,7 @@
 import { withBaseRpc } from './fake-base-rpc.mjs'
 import { searchFlow, searchCandidates, cleanLabel, termsFor, parseIntent, GECKO } from './agent-search.mjs'
 import { KYBER_ROUTER } from './agent-buy.mjs'
-import { encodeKyberSwap } from '../../../apps/simulate/fake-world.mjs'
+import { encodeSwapCall, KYBER_EXECUTOR } from './router-call.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -40,7 +40,7 @@ function world (over = {}) {
       premium: { reference_usd: 46, effective_premium: 46.2 / 46 - 1 }, premium_check: { limit: Number(a.max_premium), within: Math.abs(46.2 / 46 - 1) <= Number(a.max_premium) },
       context: { transfers: { state: 'open', reason: null } }, ...(a.wallet ? { simulation: { result: 'would_succeed', reason: null, wallet: a.wallet, revert: null, sell_leg: { result: 'would_succeed', reason: null, sell_reverted: false } } } : {}) }),
     routes: (q) => ({ data: { routeSummary: { tokenIn: q.get('tokenIn'), tokenOut: q.get('tokenOut'), amountIn: q.get('amountIn'), amountOut: String(Math.round(Number(q.get('amountIn')) / 1e6 / 46.2 * 1e8)), route: [] } } }),
-    build: (b) => ({ data: { routerAddress: KYBER_ROUTER, data: encodeKyberSwap({ srcToken: b.routeSummary.tokenIn, dstToken: b.routeSummary.tokenOut, srcReceivers: ['0x' + '77'.repeat(20)], srcAmounts: [b.routeSummary.amountIn], dstReceiver: b.recipient, amount: b.routeSummary.amountIn, minReturnAmount: String(BigInt(b.routeSummary.amountOut) * BigInt(10000 - b.slippageTolerance) / 10000n) }) } }),
+    build: (b) => ({ data: { routerAddress: KYBER_ROUTER, data: encodeSwapCall({ callTarget: KYBER_EXECUTOR, approveTarget: '0x' + '0'.repeat(40), targetData: '0x' + [b.routeSummary.tokenOut, b.recipient, b.routeSummary.amountIn].map((x) => BigInt(x).toString(16).padStart(64, '0')).join(''), clientData: '0x', srcToken: String(b.routeSummary.tokenIn).toLowerCase(), dstToken: String(b.routeSummary.tokenOut).toLowerCase(), srcReceivers: [KYBER_EXECUTOR], srcAmounts: [BigInt(b.routeSummary.amountIn)], feeReceivers: [], feeAmounts: [], dstReceiver: String(b.recipient).toLowerCase(), amount: BigInt(b.routeSummary.amountIn), minReturnAmount: BigInt(b.routeSummary.amountOut) * BigInt(10000 - b.slippageTolerance) / 10000n, flags: 0x200n, permit: '0x' }) } }),
     ...over,
   }
   const calls = []

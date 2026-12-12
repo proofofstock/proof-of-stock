@@ -132,7 +132,7 @@ try {
   check('the page names a versioned folder for the guard\'s files', Boolean(folder), page.match(/<body [^>]*>/)?.[0])
   const base = new URL(folder || 'guard/', origin + '/stocks/demo')
   const search1 = new URL('examples/agent-search.mjs', base).href
-  const modules = [[search1, '../packages/proofofstock-guard/examples/agent-search.mjs'], [new URL('./agent-buy.mjs', search1).href, '../packages/proofofstock-guard/examples/agent-buy.mjs'], [new URL('../index.mjs', search1).href, '../packages/proofofstock-guard/index.mjs']]
+  const modules = [[search1, '../packages/proofofstock-guard/examples/agent-search.mjs'], [new URL('./agent-buy.mjs', search1).href, '../packages/proofofstock-guard/examples/agent-buy.mjs'], [new URL('./router-call.mjs', search1).href, '../packages/proofofstock-guard/examples/router-call.mjs'], [new URL('../index.mjs', search1).href, '../packages/proofofstock-guard/index.mjs']]
   for (const [url, file] of modules) {
     const m = await fetch(url)
     const body = await m.text()
