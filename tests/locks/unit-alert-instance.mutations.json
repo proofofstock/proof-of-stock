@@ -1,0 +1,7 @@
+{
+ "target":"deployment/systemd/stp-alert@.service",
+ "runner":["node","scripts/stocks/notify-failure.test.mjs"],
+ "mutations":[
+  {"name":"the alert unit passes its own name instead of its instance","find":"notify-failure.mjs %i","replace":"notify-failure.mjs %n","expect":"FAIL ...and the alert unit hands its instance"}
+ ]
+}

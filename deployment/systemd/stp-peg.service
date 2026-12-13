@@ -2,6 +2,7 @@
 # row per token per run, Base then Robinhood. A failure on one chain does not skip the other; the unit fails if either did.
 [Unit]
 OnFailure=stp-alert@%n.service
+OnSuccess=stp-alert@ok:%n.service
 Description=Stock Token Passport: peg readings, Base (Coinbase) and Robinhood
 After=network-online.target
 

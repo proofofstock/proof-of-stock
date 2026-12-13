@@ -1,0 +1,40 @@
+{
+  "_finding": "12.12: a unit failure was never resolved, so a later failure within 12 h came as STILL since the first one; and a deploy that stopped a timer job mid-run (SIGTERM) alerted as a failure. A good run now resolves an open alert once, a SIGTERM stop is said in the journal only, and a timeout still alerts. This lock breaks each.",
+  "target": "scripts/stocks/notify-failure.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/notify-failure.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a persistent service resolves when stopped",
+      "find": "if (ok && ['stp-web.service', 'stp-tg-bot.service'].includes(unit))",
+      "replace": "if (false)",
+      "expect": "FAIL a persistent unit stopping never resolves its failure"
+    },
+    {
+      "name": "a success alerts instead of resolving",
+      "find": "if (ok) return { action: 'resolve', key, text: `${unit} ran fine again.` }",
+      "replace": "if (ok) return { action: 'alert', key, text: `${unit} ran fine again.` }",
+      "expect": "FAIL a success (ok:<unit>): a resolve for the same key"
+    },
+    {
+      "name": "a SIGTERM stop alerts",
+      "find": "if (result === 'signal' && TERM.has(status)) {",
+      "replace": "if (false) {",
+      "expect": "FAIL stopped by SIGTERM (TERM"
+    },
+    {
+      "name": "any signal, a timeout included, is taken for a stop",
+      "find": "if (result === 'signal' && TERM.has(status)) {",
+      "replace": "if (TERM.has(status)) {",
+      "expect": "FAIL a start timeout still alerts"
+    },
+    {
+      "name": "every signal is taken for a stop",
+      "find": "if (result === 'signal' && TERM.has(status)) {",
+      "replace": "if (result === 'signal') {",
+      "expect": "FAIL ...so do the OOM killer and any other signal"
+    }
+  ]
+}

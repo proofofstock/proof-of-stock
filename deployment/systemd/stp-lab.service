@@ -4,6 +4,7 @@
 # /var/lib/pos/lab. No key, no signing, no capability.
 [Unit]
 OnFailure=stp-alert@%n.service
+OnSuccess=stp-alert@ok:%n.service
 Description=Proof of Stock: the lab's board, weekly award and crash test
 After=stp-impostors.service
 

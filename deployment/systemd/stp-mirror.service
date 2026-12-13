@@ -4,6 +4,7 @@
 # APIs and public RPCs, and writes only <root>/stock-peg/mirror.json.
 [Unit]
 OnFailure=stp-alert@%n.service
+OnSuccess=stp-alert@ok:%n.service
 Description=Stock Token Passport: issuer lists mirrored from the chain, Base and Robinhood
 
 [Service]

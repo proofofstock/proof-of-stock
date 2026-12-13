@@ -1,0 +1,8 @@
+{
+ "target":"apps/browser-teardown.mjs",
+ "runner":["node","apps/browser-teardown.test.mjs"],
+ "mutations":[
+  {"name":"return on the first successful profile deletion","find":"if (Date.now() - absentSince >= 500) return","replace":"return","expect":"FAIL a helper that recreates the profile after deletion is cleaned before returning"},
+  {"name":"a helper write does not restart the quiet interval","find":"if (dirs.some((d) => fs.existsSync(d))) absentSince = null","replace":"if (false) absentSince = null","expect":"FAIL each helper recreation restarts the quiet interval"}
+ ]
+}

@@ -92,7 +92,8 @@ console.log('once, every 6 h while it lasts, and once resolved')
   check('...and only once', (await tell(imp(1))) === 'none' && sent.length === 4)
   t += H
   check('a new problem after the resolve is a new ALERT, told at once', (await tell(imp(4))) === 'sent' && /🟡 Proof of Stock: ALERT /.test(sent[4]))
-  // A unit that failed once and went quiet (notify-failure never sends a resolve): days later it is a new ALERT, not
+  // A unit that failed once and went quiet (its next good run resolves it since 12.12; one that never runs again does
+  // not): days later it is a new ALERT, not
   // a STILL that claims it lasted all along.
   const unit = { key: 'unit:stp-impostors.service', text: 'stp-impostors.service: the look-alike list was not rebuilt.' }
   check('a unit failure: ALERT', (await alert(unit, o)) === 'sent' && sent[5].startsWith('🟡 Proof of Stock: ALERT stp-impostors'), sent[5])

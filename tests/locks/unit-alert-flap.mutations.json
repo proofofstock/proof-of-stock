@@ -1,0 +1,7 @@
+{
+ "target":"scripts/lib/alert.mjs",
+ "runner":["node","scripts/stocks/notify-failure.test.mjs"],
+ "mutations":[
+  {"name":"resolved units bypass the reminder window","find":"if (quietFailure || quietRecovery) {","replace":"if (false) {","expect":"FAIL a flapping failure stays in the journal inside the reminder window"}
+ ]
+}

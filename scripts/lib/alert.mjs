@@ -118,10 +118,16 @@ export async function alert ({ key, text, ok = false }, { env = process.env, fet
   const state = readState(file)
   const last = state[key]
   const t = now()
+  // Unit jobs may alternate failure and success on every timer tick. Keep the last actual failure notification
+  // through recovery: one ALERT/RESOLVED pair per reminder window, with intervening transitions in the journal.
+  const unit = key.startsWith('unit:')
+  const alertAt = Number.isFinite(last?.alertAt) ? last.alertAt : Number.isFinite(last?.since) ? last.since : last?.at
+  const quietFailure = unit && !ok && (last?.resolved || last?.silent) && Number.isFinite(alertAt) && t - alertAt < everyMs
+  const quietRecovery = unit && ok && last?.silent === true
   let kind = ok ? 'RESOLVED' : 'ALERT', since = t
   if (ok) {
     if (!last || last.resolved) return 'none'
-  } else if (last && !last.resolved && Number.isFinite(last.at)) {
+  } else if (last && !last.resolved && !last.silent && Number.isFinite(last.at)) {
     if (t - last.at < everyMs) return 'suppressed'
     if (t - last.at <= 2 * everyMs) { kind = 'STILL'; since = Number.isFinite(last.since) ? last.since : last.at }
   }
@@ -130,7 +136,17 @@ export async function alert ({ key, text, ok = false }, { env = process.env, fet
   // journal): an alert that failed to reach Telegram is tried again next run, never taken as said.
   // Read again under the lock and change this key only: another writer's newer entry for another key (or this one) is
   // never overwritten with a stale copy.
-  const record = () => withStateLock(file, () => { const fresh = readState(file); fresh[key] = ok ? { at: t, resolved: true } : { at: t, since, resolved: false }; writeState(file, fresh) }, { log })
+  const record = () => withStateLock(file, () => {
+    const fresh = readState(file)
+    fresh[key] = { ...(ok ? { at: t, resolved: true } : { at: t, since, resolved: false }),
+      ...(unit ? { alertAt: ok || quietFailure ? alertAt : t, silent: Boolean(quietFailure) } : {}) }
+    writeState(file, fresh)
+  }, { log })
+  if (quietFailure || quietRecovery) {
+    log(`[alert] ${key}: ${ok ? 'recovered' : 'failed again'} inside the unit reminder window; journal only`)
+    await record()
+    return 'suppressed'
+  }
   const body = (kind === 'STILL' ? `STILL (since ${utc(since)}) ` : kind + ' ') + text
   const line = `${emojiOf(key, { ok })} Proof of Stock: ${body}`
   const token = alertToken(env), chat = env.STP_ALERT_TELEGRAM_CHAT

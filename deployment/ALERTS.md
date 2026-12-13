@@ -7,7 +7,7 @@ off, and one more when it clears.
 
 | Check | When | Source |
 |---|---|---|
-| a unit failed | `stp-peg`, `stp-impostors`, `stp-web`, `stp-health`, `stp-invariants`, `stp-anchor`, `stp-anchor-mirror` or `pos-backup` exits with an error | `OnFailure=stp-alert@%n.service` |
+| a unit failed | `stp-peg`, `stp-impostors`, `stp-web`, `stp-health`, `stp-invariants`, `stp-anchor`, `stp-anchor-mirror` or `pos-backup` exits with an error (not when a deploy or an operator stops it with SIGTERM: that is said in the journal only). One-shot jobs resolve on their next good run; persistent services resolve when stp-health sees them active (the site must also answer its API) | `OnFailure=stp-alert@%n.service`; one-shot `OnSuccess=stp-alert@ok:%n.service`; `stp-health` |
 | a day was not anchored | every OpenTimestamps calendar refused, or a proof is still pending after 3 days | `stp-anchor`, daily |
 | a day was not mirrored | a chain refused the write, reverted it, skipped it because the gas price was out of line, or took a transaction that is still not in a block a day later (dropped by the sequencer). The run looks at the last 3 days and writes again what is missing, so an alert here means it could not | `stp-anchor-mirror`, daily |
 | the anchor key is running out | under 30 days of writes left at the current gas price (a day costs a fraction of a cent, so this means months of warning) | `stp-anchor-mirror`, daily |
@@ -168,6 +168,22 @@ systemctl start stp-health.service && journalctl -u stp-health -n 5 --no-pager
 ```
 
 Check the chain end to end: `systemctl start stp-alert@test.service` sends "test: it failed" to the chat.
+
+### Upgrade recovery hooks
+
+Deploy the release supporting `ok:<unit>` first and verify its health before installing the new unit copies.
+Keep the installed copies in a root-only backup directory before replacing them, preserve host-only drop-ins,
+and run `systemctl daemon-reload` after copying the changed files from `deployment/systemd/`.
+Install the `OnSuccess=stp-alert@ok:%n.service` hooks only on one-shot jobs; web and Telegram recover through
+the health check while active. No timer job needs to be started just to install its hook.
+
+Before rolling back to a release without `ok:<unit>` support, restore those saved unit copies and run
+`systemctl daemon-reload` first. Otherwise an old notifier would treat successful runs as failures of an
+unknown unit named `ok:<unit>`. A failed deploy that has not switched the release must not install new hooks.
+
+Unit failure/recovery transitions retain their last failure notification time through recovery. Within one
+reminder window the first failure and recovery are sent; further transitions are recorded in the journal.
+After the window a new failure is sent normally. Other alert keys keep their existing reminder behavior.
 
 ## A bot of its own
 

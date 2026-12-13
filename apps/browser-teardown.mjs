@@ -41,8 +41,16 @@ export async function closeBrowser (proc, profile) {
   if (!profile) return
   const dirs = [profile, ...(shortScratch.has(profile) ? [shortScratch.get(profile)] : [])]
   shortScratch.delete(profile)
+  // Helpers can recreate a profile just after the parent exits. Require a quiet interval,
+  // rather than returning on the first successful removal.
+  let absentSince = null
   for (const t = Date.now(); ; await sleep(200)) {
+    if (dirs.some((d) => fs.existsSync(d))) absentSince = null
     for (const d of dirs) { try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 2, retryDelay: 50 }) } catch (_) {} }
-    if (dirs.every((d) => !fs.existsSync(d)) || Date.now() - t > 10000) return
+    if (dirs.every((d) => !fs.existsSync(d))) {
+      absentSince ??= Date.now()
+      if (Date.now() - absentSince >= 500) return
+    } else absentSince = null
+    if (Date.now() - t > 10000) return
   }
 }

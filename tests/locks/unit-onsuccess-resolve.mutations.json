@@ -1,0 +1,16 @@
+{
+  "_finding": "12.12: a unit that alerts on failure must resolve on success, or its alert stays open and the next failure is STILL since the first. This lock drops the OnSuccess line from the look-alike unit, and the alert unit's instance.",
+  "target": "deployment/systemd/stp-impostors.service",
+  "runner": [
+    "node",
+    "scripts/stocks/notify-failure.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the look-alike unit no longer resolves on success",
+      "find": "OnSuccess=stp-alert@ok:%n.service\n",
+      "replace": "",
+      "expect": "FAIL OnSuccess=stp-alert@ok:%n.service beside every OnFailure"
+    }
+  ]
+}

@@ -3,6 +3,7 @@
 # own /var/lib/pos. Minutes on Robinhood, so low priority.
 [Unit]
 OnFailure=stp-alert@%n.service
+OnSuccess=stp-alert@ok:%n.service
 Description=Stock Token Passport: impostor list, Base and Robinhood
 
 [Service]

@@ -4,6 +4,7 @@
 # and nothing else. No key, no wallet, no transaction of ours.
 [Unit]
 OnFailure=stp-alert@%n.service
+OnSuccess=stp-alert@ok:%n.service
 Description=Stock Token Passport: daily anchor of the data files in Bitcoin (OpenTimestamps)
 After=stp-peg.service stp-impostors.service stp-mirror.service
 

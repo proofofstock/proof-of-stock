@@ -1,5 +1,7 @@
-# deployment/systemd/stp-alert@.service: a unit failed; tell the owner in Telegram (scripts/stocks/notify-failure.mjs).
-# Every stp unit names it in OnFailure=stp-alert@%n.service. The chat lives in /etc/pos/alert.env, or until that exists
+# deployment/systemd/stp-alert@.service: a unit failed, or ran fine again; tell the owner in Telegram
+# (scripts/stocks/notify-failure.mjs). Watched units name it in OnFailure=stp-alert@%n.service. One-shot jobs also use
+# OnSuccess=stp-alert@ok:%n.service; persistent services recover through stp-health while active. Recovery resolves an open alert once (12.12). A
+# unit stopped by SIGTERM (a deploy or an operator) is said in the journal, not alerted. The chat lives in /etc/pos/alert.env, or until that exists
 # /etc/stp/alert.env; the bot token in /etc/pos/alert-telegram-token, handed over as a credential by a host-only
 # drop-in once that file exists (or, without it, in alert.env too). All root 0600, written by the owner, never in git; read by systemd, not by pos. Without a
 # token and a chat the alert is written to the journal only.

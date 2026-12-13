@@ -11,6 +11,7 @@
 Description=Proof of Stock: daily live check of simulate_buy and check_before_buy answers
 After=network-online.target stp-web.service
 OnFailure=stp-alert@%n.service
+OnSuccess=stp-alert@ok:%n.service
 
 [Service]
 Type=oneshot

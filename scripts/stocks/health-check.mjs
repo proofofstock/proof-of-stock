@@ -895,6 +895,12 @@ const smallState = (file) => { try { const j = JSON.parse(fs.readFileSync(file, 
 const writeSmall = (file, v) => { try { fs.writeFileSync(file + '.tmp', JSON.stringify(v)); fs.renameSync(file + '.tmp', file); return true } catch (_) { return false } }
 export const WATCHED_UNITS = Object.freeze(['stp-web.service', 'stp-tg-bot.service'])
 
+/** A persistent unit recovers while running, never on its clean shutdown. Unread state clears nothing. */
+export function unitRecoveryChecks ({ states = {}, siteUp = false } = {}) {
+  return WATCHED_UNITS.filter((u) => states[u] === 'active' && (u !== 'stp-web.service' || siteUp))
+    .map((u) => ({ key: `unit:${u}`, bad: false, text: `${u} is active again${u === 'stp-web.service' ? ' and its API answers' : ''}.` }))
+}
+
 // The heartbeat (owner, 09.12): the time this pass finished, in one small file beside the alert state, which the site
 // serves at /api/status/heartbeat (apps/health-heartbeat.mjs) and the watchdog on the other host reads every 5 minutes
 // (scripts/watchdog/watchdog.mjs). A time and nothing else: the file is public through the site.
@@ -977,6 +983,9 @@ if (isEntryPoint(import.meta.url)) {
   const restartsFile = path.join(stateDir, 'restarts.json')
   const prevCounts = smallState(restartsFile)
   checks.push(...restartChecks({ counts, prev: prevCounts }))
+  const activeStates = {}
+  for (const u of WATCHED_UNITS) { try { activeStates[u] = execFileSync('systemctl', ['is-active', u], { encoding: 'utf8', timeout: 5000 }).trim() } catch (_) { activeStates[u] = null } }
+  checks.push(...unitRecoveryChecks({ states: activeStates, siteUp: Boolean(status) }))
   // A timer that silently stopped firing (owner, 09.12): told at once (scripts/stocks/timer-checks.mjs).
   const notChecked = []
   try {

@@ -34,6 +34,25 @@ try {
   check('on Windows the scratch stays in the profile, however deep', c.TMPDIR === path.join(deep, 'w', 'tmp'))
   await closeBrowser(null, deep)
   check('closing removes the profile and its short scratch directory', !fs.existsSync(deep) && !fs.existsSync(b.TMPDIR))
+  const late = path.join(root, 'late-helper')
+  fs.mkdirSync(late)
+  let lastWrite = 0, scheduled = false
+  const rm = fs.rmSync
+  let helpers
+  fs.rmSync = (p, ...args) => {
+    const r = rm(p, ...args)
+    if (p === late && !scheduled) {
+      scheduled = true
+      helpers = Promise.all([150, 700].map((ms) => new Promise((resolve) => setTimeout(() => {
+        fs.mkdirSync(late, { recursive: true }); fs.writeFileSync(path.join(late, 'late-write'), 'synthetic'); lastWrite = Date.now(); resolve()
+      }, ms))))
+    }
+    return r
+  }
+  let closedAt
+  try { await closeBrowser(null, late); closedAt = Date.now(); await helpers } finally { fs.rmSync = rm }
+  check('a helper that recreates the profile after deletion is cleaned before returning', !fs.existsSync(late))
+  check('each helper recreation restarts the quiet interval', closedAt - lastWrite >= 500)
 } finally {
   fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(shortRoot, { recursive: true, force: true })
 }

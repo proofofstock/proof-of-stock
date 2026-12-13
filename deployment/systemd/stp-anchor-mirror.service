@@ -10,6 +10,7 @@
 # worst a bug can do is spend its own gas.
 [Unit]
 OnFailure=stp-alert@%n.service
+OnSuccess=stp-alert@ok:%n.service
 Description=Stock Token Passport: mirror the daily anchor hash on Base and Robinhood Chain
 After=stp-anchor.service
 

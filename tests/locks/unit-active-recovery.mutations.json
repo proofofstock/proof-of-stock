@@ -1,0 +1,11 @@
+{
+  "target": "scripts/stocks/health-check.mjs",
+  "runner": ["node", "scripts/stocks/notify-failure.test.mjs"],
+  "mutations": [
+    { "name": "inactive units clear their alerts", "find": "states[u] === 'active' &&", "replace": "true &&", "expect": "FAIL an inactive or unread persistent unit clears nothing" },
+    { "name": "web recovery ignores its API", "find": "(u !== 'stp-web.service' || siteUp)", "replace": "true", "expect": "FAIL an active web process without an answering API clears nothing" },
+    { "name": "health entry point stops resolving persistent units", "find": "  checks.push(...unitRecoveryChecks({ states: activeStates, siteUp: Boolean(status) }))\n", "replace": "", "expect": "FAIL health wires persistent recovery to its API observation" },
+    { "name": "health entry point assumes its API is up", "find": "siteUp: Boolean(status) }))", "replace": "siteUp: true }))", "expect": "FAIL health wires persistent recovery to its API observation" },
+    { "name": "an unread active state becomes active", "find": "catch (_) { activeStates[u] = null }", "replace": "catch (_) { activeStates[u] = 'active' }", "expect": "FAIL health reads actual active state and treats a failed read as unknown" }
+  ]
+}

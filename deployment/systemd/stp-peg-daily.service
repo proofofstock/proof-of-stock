@@ -4,6 +4,7 @@
 # only stock-peg/daily/ beside them. Derived: deleting daily/ loses nothing, the next runs rebuild it.
 [Unit]
 OnFailure=stp-alert@%n.service
+OnSuccess=stp-alert@ok:%n.service
 Description=Stock Token Passport: daily peg summaries, Base and Robinhood
 
 [Service]

@@ -7,6 +7,7 @@
 [Unit]
 Description=Proof of Stock: back up /var/lib/pos and the anchors (restic)
 OnFailure=stp-alert@%n.service
+OnSuccess=stp-alert@ok:%n.service
 After=network-online.target
 Wants=network-online.target
 ConditionPathExists=/etc/pos/backup.env

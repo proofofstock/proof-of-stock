@@ -10,6 +10,7 @@
 Description=Proof of Stock: health check and alerts
 After=network-online.target
 OnFailure=stp-alert@%n.service
+OnSuccess=stp-alert@ok:%n.service
 
 [Service]
 Type=oneshot

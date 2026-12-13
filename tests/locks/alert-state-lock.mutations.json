@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "the state is not read again under the lock",
-      "find": "  const record = () => withStateLock(file, () => { const fresh = readState(file); fresh[key]",
-      "replace": "  const record = () => withStateLock(file, () => { const fresh = state; fresh[key]",
+      "find": "    const fresh = readState(file)\n",
+      "replace": "    const fresh = state\n",
       "expect": "FAIL a writer waits for the lock, then reads again"
     },
     {
