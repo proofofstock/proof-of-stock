@@ -1,0 +1,18 @@
+{
+  "target": "packages/proofofstock-guard/cli.mjs",
+  "runner": ["node", "packages/proofofstock-guard/cli.test.mjs"],
+  "mutations": [
+    {
+      "name": "doctor dispatch is lost when combining the commands",
+      "find": "if (cmd === 'doctor') return doctorImpl",
+      "replace": "if (cmd === 'missing') return doctorImpl",
+      "expect": "doctor exit code reaches the caller"
+    },
+    {
+      "name": "doctor exit failures are hidden",
+      "find": "for (const l of r.lines) print(l); return r.code",
+      "replace": "for (const l of r.lines) print(l); return 0",
+      "expect": "doctor exit code reaches the caller"
+    }
+  ]
+}

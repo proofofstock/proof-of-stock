@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// @proofofstock/guard's command line. One command:
+// @proofofstock/guard's command line: doctor and verify-journal.
 //
 //   npx @proofofstock/guard verify-journal <path>
+//   npx @proofofstock/guard doctor [--policy <file.json>]
 //
 // It reads a decision journal the guard wrote (createGuard({ journal: { path } })), with the rotated files it keeps
 // (<path>.1 the newest of them), and says in plain lines whether it is well formed, in time order and one unbroken
@@ -20,6 +21,7 @@ import fs from 'node:fs'
 import crypto from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { REASON_CODES, journalHeadOk } from './index.mjs'
+import { doctor } from './doctor.mjs'
 
 const HEX64 = /^[0-9a-f]{64}$/
 const KINDS = new Set(['beforeBuy', 'beforeBuyMany'])
@@ -106,15 +108,17 @@ export function verifyJournal (path, { readFile = (p) => fs.readFileSync(p, 'utf
   return { ok: true, lines: [`ok: ${all.length} record${all.length === 1 ? '' : 's'} in ${kept} file${kept === 1 ? '' : 's'}, in order, one chain from where the head says it starts to where it ends${dropped}`, ...rebuilt, 'note: this shows the files were not changed by anyone who could not also rewrite the head; see Known limits in the README'] }
 }
 
-const USAGE = 'usage: npx @proofofstock/guard verify-journal <path>'
+const USAGE = 'usage: npx @proofofstock/guard doctor [--policy <file.json>] | verify-journal <path>'
 
 /** The command: returns the exit code, printing through `print`. */
-export function main (argv, { print = (l) => console.log(l) } = {}) {
+export function main (argv, { print = (l) => console.log(l), doctorImpl = doctor } = {}) {
   const [cmd, file, ...rest] = argv
+  if (cmd === 'doctor') return doctorImpl(argv.slice(1)).then((r) => { for (const l of r.lines) print(l); return r.code })
+  if (cmd == null || cmd === '--help' || cmd === '-h') { print(USAGE); return 0 }
   if (cmd !== 'verify-journal' || !file || rest.length) { print(USAGE); return 2 }
   const r = verifyJournal(file)
   for (const l of r.lines) print(l)
   return r.ok ? 0 : 1
 }
 
-if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) process.exitCode = main(process.argv.slice(2))
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) process.exitCode = await main(process.argv.slice(2))

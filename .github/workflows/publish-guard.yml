@@ -48,7 +48,7 @@ jobs:
       - name: Install the repository's runtime dependencies for the tests
         run: npm ci --ignore-scripts --omit=dev --no-audit --no-fund
       - name: The package's own tests must pass
-        run: node packages/proofofstock-guard/index.test.mjs
+        run: node scripts/run-tests.mjs packages/proofofstock-guard/index.test.mjs packages/proofofstock-guard/cli.test.mjs packages/proofofstock-guard/doctor.test.mjs packages/proofofstock-guard/use-instead.test.mjs packages/proofofstock-guard/substitution.test.mjs packages/proofofstock-guard/examples/vercel-ai.test.mjs packages/proofofstock-guard/examples/openai-agents.test.mjs packages/proofofstock-guard/examples/langchain.test.mjs
       - name: The version must not be published already
         run: |
           set -euo pipefail

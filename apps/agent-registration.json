@@ -1,0 +1,14 @@
+{
+  "type": "https://eips.ethereum.org/EIPS/eip-8004#registration-v1",
+  "name": "Proof of Stock",
+  "description": "Call it before your agent buys a tokenized stock on Base or Robinhood Chain: it checks that the token is on the issuer's own list, quotes your size on the pool and dry-runs the swap, before anything is signed. A public read-only MCP server at https://proofofstock.com/mcp (Streamable HTTP, no key, no account); start with check_before_buy (ALLOW, DENY or UNKNOWN under your limits, each with its evidence), get_stock_passport, verify_stock_tokens or simulate_buy. The same answers come from a read-only HTTP API. Base is checked against Coinbase's registry, Robinhood Chain against Robinhood's registry and Ondo's own list there. Every verdict carries valid_until: ask again after it. It never signs or sends a transaction for you. Free within a per-minute rate; past it, a short pass in USDC on Base over x402. Facts with their time and source, not investment advice. The answers are for deciding on a token, not for training or evaluating models or building a dataset: https://proofofstock.com/docs/legal.md#use-of-our-data",
+  "image": "https://proofofstock.com/logo.png",
+  "services": [
+    { "name": "web", "endpoint": "https://proofofstock.com/" },
+    { "name": "MCP", "endpoint": "https://proofofstock.com/mcp", "version": "2025-06-18" },
+    { "name": "email", "endpoint": "hello@proofofstock.com" }
+  ],
+  "x402Support": true,
+  "active": true,
+  "registrations": []
+}

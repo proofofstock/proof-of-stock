@@ -23,6 +23,18 @@
       "find": "to get the official address from a ticker or company name use find_stock_token first.",
       "replace": "it also takes a ticker.",
       "expect": "FAIL get_stock_passport says when to use it and to find the address with find_stock_token first"
+    },
+    {
+      "name": "the stdio server's initialize no longer says what to call first",
+      "find": "instructions: CALL_FIRST + ' ' + NOTICE",
+      "replace": "instructions: NOTICE",
+      "expect": "FAIL the stdio server opens the same way, naming only its own tools"
+    },
+    {
+      "name": "find_stock_token loses its example",
+      "find": "additionalProperties: false, examples: [{ chain: EXAMPLE_TOKEN.chain, query: EXAMPLE_TOKEN.ticker }] },",
+      "replace": "additionalProperties: false },",
+      "expect": "FAIL every tool's input schema carries an example the server accepts"
     }
   ]
 }

@@ -31,6 +31,19 @@ const DECISIONS = new Set(['listed', 'impostor', 'not_listed', 'wrong_stock', 'u
 const plainLine = (x) => String(x == null ? '' : x).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 400)
 
 /**
+ * What the model may be told of a decision (outside review, 12.12): ALLOW only for a decision the guard gives and
+ * allows, the decision as a known code (an unknown one is allowed only when failOpen was set by the host), a policy rule
+ * as one plain line. A buy the guard allowed but this does not: its hold on the day's dollars is given back.
+ */
+function said (d, guardOptions, guard) {
+  const decision = typeof d.decision === 'string' && DECISIONS.has(d.decision) ? d.decision : 'unknown'
+  const allow = d.allow === true && decision !== 'invalid_input' && (decision !== 'unknown' || (guardOptions && guardOptions.failOpen === true))
+  if (d.allow && !allow) guard.releaseBuy(d)
+  const rule = !allow && d.policy_rule ? ` [${plainLine(d.policy_rule)}${d.gap_reason ? ': ' + plainLine(d.gap_reason) : ''}]` : ''
+  return { decision, allow, rule }
+}
+
+/**
  * The action: input → a short text the model reads, starting with ALLOW or REFUSE.
  * ⚠ "USE INSTEAD" ONLY FOR A CONTRACT THAT PASSED THE GUARD ITSELF (outside audit, 08.12). The model is told it may buy
  * what follows "Use instead", so the action asks the guard about that contract as a buy of its own, and names it only
@@ -60,17 +73,70 @@ export function guardAction (guardOptions) {
         guard.releaseBuy(again)
         if (again.allow === true && again.decision === 'listed') instead = ` Use instead: ${u}.`
       }
-      // The model reads this text (outside review, 12.12): ALLOW only for a decision the guard gives and allows, the
-      // decision as a known code (an unknown one is allowed only when failOpen was set here), the reason as one plain line.
-      const decision = typeof d.decision === 'string' && DECISIONS.has(d.decision) ? d.decision : 'unknown'
-      const allow = d.allow === true && decision !== 'invalid_input' && (decision !== 'unknown' || (guardOptions && guardOptions.failOpen === true))
-      // A buy the guard allowed but this text does not: its hold on the day's dollars is given back.
-      if (d.allow && !allow) guard.releaseBuy(d)
+      const { decision, allow, rule } = said(d, guardOptions, guard)
       const held = allow && d.hold_id ? ` Holds $${a.usd} of the day as ${plainLine(d.hold_id)} until recorded or released (24 h at most).` : ''
       // The gap limit is the host's policy, never an input: a model that could set it could lift it.
       const gap = allow && d.gap && typeof d.gap.premium === 'number' ? ` Gap to the issuer's price: ${Math.round(d.gap.premium * 10000) / 100}% (limit ${d.gap.limit_pct}%).` : ''
-      const rule = !allow && d.policy_rule ? ` [${plainLine(d.policy_rule)}${d.gap_reason ? ': ' + plainLine(d.gap_reason) : ''}]` : ''
       return `${allow ? 'ALLOW' : 'REFUSE'} (${decision})${rule}: ${plainLine(d.reason)}${held}${gap}${instead}`
+    },
+  }
+}
+
+// ── The buy itself, checked inside (0.6.7) ────────────────────────────────────────────────────────────────────────────
+// ⚠ A CHECK TOOL ON ITS OWN IS ADVISORY (outside review, 12.12). Its `usd` is the model's word, and nothing ties the swap
+// that follows to what was checked: a model talked into it can check $20 and swap $50,000, check one contract and swap
+// another, or swap without checking at all. buyAction closes that: the guard is asked inside the buy, about this
+// buy's own contract and dollars, and the host's swap is called only on an allow, with exactly those. Give a model this
+// action and no other way to swap.
+export const BUY_ACTION_NAME = 'buy_stock_token'
+export const BUY_ACTION_DESCRIPTION = 'Buy a tokenized stock (NVDA, TSLA, ...) on Base or Robinhood Chain for a dollar amount. ' +
+  'This exact contract and these dollars are checked against the issuer\'s own registry and the owner\'s spending policy first, inside this action: ' +
+  'the swap is made only when they pass, for exactly what was checked. A REFUSE is final for that buy: do not retry around it. ' +
+  'OUTCOME UNKNOWN means the swap may have been sent: never retry it; tell the user to check the wallet. ' +
+  'It moves money only through the owner\'s own swap; facts, not investment advice.'
+export const BUY_INPUT_SCHEMA = Object.freeze({ ...ACTION_INPUT_SCHEMA, required: Object.freeze(['chain', 'tokenAddress', 'usd']) })
+const usdOk = (v) => typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= 1e9
+
+/**
+ * The buy as an action: the guard asked about this buy, then the host's swap of exactly that.
+ * @param {object} [guardOptions]  createGuard's: policy and approve are the host's, never an input
+ * @param {object} o
+ * @param {function} o.swap        the host's own swap of exactly that contract for exactly those dollars:
+ *                                 async ({ chain, tokenAddress, usd }) => { ok, sent?, txHash?, summary? }
+ *   { ok: true }               made: recorded against the day, BOUGHT
+ *   { ok: false, sent: false } never broadcast, so nothing can have been spent: the hold is given back, NOT BOUGHT
+ *   anything else              a throw, no answer, { sent: true } without ok, any other shape: it may have been sent
+ *                              (a broadcast whose receipt never came spends real money), so it is recorded against the
+ *                              day as spent and the model is told OUTCOME UNKNOWN: do not retry, check the wallet
+ */
+export function buyAction (guardOptions, { swap } = {}) {
+  if (typeof swap !== 'function') throw new Error('buyAction needs { swap }: the host\'s swap of exactly the contract and dollars checked')
+  const guard = createGuard(guardOptions)
+  return {
+    name: BUY_ACTION_NAME,
+    description: BUY_ACTION_DESCRIPTION,
+    inputSchema: BUY_INPUT_SCHEMA,
+    guard,
+    async invoke (args) {
+      const a = args && typeof args === 'object' ? args : {}
+      // The dollars are this buy's, so they must be there: none, zero, a negative or a string is no buy, never "nothing".
+      if (!usdOk(a.usd)) return 'REFUSE (invalid_input): usd must be the dollars to spend, a number above 0. Nothing bought.'
+      const q = { chain: a.chain, tokenAddress: typeof a.tokenAddress === 'string' ? a.tokenAddress.toLowerCase() : a.tokenAddress, claimedSymbol: a.claimedSymbol, usd: a.usd }
+      const d = await guard.beforeBuy(q)
+      // failOpen never makes a buy (outside review, 12.12): an unknown is refused here whatever the host set for checks.
+      const { decision, allow, rule } = said(d, { failOpen: false }, guard)
+      if (!allow) return `REFUSE (${decision})${rule}: ${plainLine(d.reason)} Nothing bought.`
+      let r = null
+      // The swap gets what was checked, from here, never from the model's input again.
+      try { r = await swap({ chain: q.chain, tokenAddress: q.tokenAddress, usd: q.usd }) } catch (_) { r = null }
+      const hold = d.hold_id != null ? d.hold_id : null
+      // Given back only on the host's word that nothing was broadcast (outside review, 12.12): a swap that threw or never
+      // answered may have spent real money, and a hold given back for it lets the model spend the day again.
+      if (r && r.ok === false && r.sent === false) { guard.releaseBuy(d); return `NOT BOUGHT (${decision}): the checks passed, but the swap was never sent. Nothing spent.` }
+      if (guard.policy) guard.recordBuy({ usd: q.usd, hold })
+      const tx = r && typeof r.txHash === 'string' && /^0x[0-9a-fA-F]{64}$/.test(r.txHash) ? ` Transaction ${r.txHash.toLowerCase()}.` : ''
+      if (!r || r.ok !== true) return `OUTCOME UNKNOWN (${decision}): the swap of ${q.usd} of ${q.tokenAddress} may have been sent.${tx} Do not retry: check the wallet first. Counted against the day as spent.`
+      return `BOUGHT (${decision}): ${q.usd} of ${q.tokenAddress} on ${q.chain}.${tx}${r.summary ? ' ' + plainLine(r.summary) : ''}`
     },
   }
 }

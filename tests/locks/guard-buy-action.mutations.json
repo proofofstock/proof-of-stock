@@ -1,0 +1,71 @@
+{
+  "_finding": "Guard 0.6.7 (outside review, 12.12): buyAction asks the guard about its own contract and dollars inside the buy, swaps only on an allow with exactly those, refuses a buy with no dollars, records a buy made and gives back one not made. A swap gives its dollars back only when the host says it was never sent; anything else is counted and said as of unknown outcome. failOpen never makes a buy.",
+  "target": "packages/proofofstock-guard/agentkit.mjs",
+  "runner": [
+    "node",
+    "packages/proofofstock-guard/examples/vercel-ai.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the swap is made whatever the guard said",
+      "find": "      if (!allow) return `REFUSE (${decision})${rule}: ${plainLine(d.reason)} Nothing bought.`",
+      "replace": "",
+      "expect": "FAIL buy a look-alike"
+    },
+    {
+      "name": "the swap gets the model's input, not what was checked",
+      "find": "      try { r = await swap({ chain: q.chain, tokenAddress: q.tokenAddress, usd: q.usd }) }",
+      "replace": "      try { r = await swap(a) }",
+      "expect": "FAIL buy the issuer's contract"
+    },
+    {
+      "name": "a buy with no dollars goes on",
+      "find": "      if (!usdOk(a.usd)) return 'REFUSE (invalid_input): usd must be the dollars to spend, a number above 0. Nothing bought.'",
+      "replace": "",
+      "expect": "FAIL buy with usd undefined"
+    },
+    {
+      "name": "a swap never sent keeps its dollars held",
+      "find": "      if (r && r.ok === false && r.sent === false) { guard.releaseBuy(d); return",
+      "replace": "      if (r && r.ok === false && r.sent === false) { return",
+      "expect": "FAIL a swap never sent"
+    },
+    {
+      "name": "the buy needs no usd in its schema",
+      "find": "export const BUY_INPUT_SCHEMA = Object.freeze({ ...ACTION_INPUT_SCHEMA, required: Object.freeze(['chain', 'tokenAddress', 'usd']) })",
+      "replace": "export const BUY_INPUT_SCHEMA = ACTION_INPUT_SCHEMA",
+      "expect": "FAIL the buy tool requires usd"
+    },
+    {
+      "name": "any answer but ok gives the dollars back",
+      "find": "      if (r && r.ok === false && r.sent === false) { guard.releaseBuy(d); return",
+      "replace": "      if (!r || r.ok !== true) { guard.releaseBuy(d); return",
+      "expect": "FAIL a swap that throws"
+    },
+    {
+      "name": "a swap of unknown outcome is not counted",
+      "find": "      if (guard.policy) guard.recordBuy({ usd: q.usd, hold })",
+      "replace": "      if (guard.policy && r && r.ok === true) guard.recordBuy({ usd: q.usd, hold })\n      else if (!r || r.ok !== true) guard.releaseBuy(d)",
+      "expect": "FAIL a swap that throws"
+    },
+    {
+      "name": "an unknown outcome is said as bought",
+      "find": "      if (!r || r.ok !== true) return `OUTCOME UNKNOWN",
+      "replace": "      if (!r) return `OUTCOME UNKNOWN",
+      "expect": "FAIL a swap sent, without ok"
+    },
+    {
+      "name": "failOpen makes a buy",
+      "find": "      const { decision, allow, rule } = said(d, { failOpen: false }, guard)",
+      "replace": "      const { decision, allow, rule } = said(d, guardOptions, guard)",
+      "expect": "FAIL with failOpen and Proof of Stock down"
+    },
+    {
+      "name": "a hold the buy refuses is kept",
+      "find": "  if (d.allow && !allow) guard.releaseBuy(d)",
+      "replace": "",
+      "expect": "FAIL ...and the $20 it held for the refused unknown is given back"
+    }
+  ],
+  "_not_locked": "recordBuy after a swap made is not locked: the hold beforeBuy took already counts against the day for the whole policy day (POLICY_HOLD_MS), so a buy left unrecorded is still counted; recording only turns the hold into a record."
+}

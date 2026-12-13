@@ -92,6 +92,25 @@ const { createGuard } = require('@proofofstock/guard') // CommonJS works as well
 
 Types ship with the package (`index.d.ts`).
 
+### Doctor (0.6.7)
+
+In the framework examples, `journal` belongs to the guarded buy action. The advisory check keeps no journal;
+`onDecision` still receives both actions' decisions. The journal records guard decisions, not swap receipts.
+
+```sh
+npx @proofofstock/guard doctor                        # add --policy ./policy.json to read your spending policy too
+```
+
+It prints one plain line per check:
+
+- the guard installed and npm's latest; a failed npm read is only said;
+- whether `proofofstock.com/api/status` answers, and in how many ms;
+- how old each issuer list is there (Base, Robinhood Chain); past 15 minutes no verdict is given for that chain;
+- with `--policy`: the policy as the guard reads it, summed up.
+
+Exit 0 when every check passed, 1 when one failed. It only reads: no writes, no keys, no wallet, and nothing an answer
+says is printed beyond numbers and short codes.
+
 ## Several tokens at once
 
 ```js
@@ -315,6 +334,69 @@ add `usd: z.number().positive()` to the zod schema. An ALLOW names the hold it t
 `g.guard.recordBuy({ usd, hold })`, or `g.guard.releaseBuy(hold)` when it will not be made (0.6.3). A gap limit
 (`policy.maxGapPct`) is the host's, never an input of the action: a model that could set it could lift it. A refusal
 by it reads `REFUSE (policy) [max_gap: reference_frozen]: …`, and an ALLOW names the gap and its limit (0.6.4).
+
+That action is a check, and a check alone is advisory: the model could still swap more, another contract or without
+asking. `buyAction(guardOptions, { swap })` (0.6.7) is the buy itself: it asks the guard about that buy and calls your
+`swap` only on an allow, with exactly the contract and dollars checked. Give a model that, and no other way to swap.
+What `swap` answers and what each answer means is under the framework examples below, and in `agentkit.d.ts`.
+
+## Vercel AI SDK, OpenAI Agents SDK, LangChain (0.6.7)
+
+One example file each, next to the AgentKit action above:
+
+- [`examples/vercel-ai.mjs`](examples/vercel-ai.mjs): `tool` and `jsonSchema` from `ai`;
+- [`examples/openai-agents.mjs`](examples/openai-agents.mjs): `tool` from `@openai/agents`, strict mode;
+- [`examples/langchain.mjs`](examples/langchain.mjs): `tool` from `@langchain/core/tools`.
+
+Examples are not in the npm package: copy the one you need. Each runs offline against a made-up issuer list
+(`node examples/vercel-ai.mjs`).
+
+```js
+import { tool, jsonSchema } from 'ai'
+import { stockTools } from './vercel-ai.mjs'
+const { tools, guard } = stockTools({ policy, approve: askTheUser }, { swap: yourSwap, tool, jsonSchema })
+// tools.buy_stock_token and tools.check_stock_token_before_buy; give the model no other way to swap
+```
+
+**The buy tool is the one that holds.** Each example gives the model `buy_stock_token`
+(`buyAction` from `@proofofstock/guard/agentkit`).
+
+- The guard is asked inside the buy, about that buy's own contract and dollars.
+- Your `swap` is called only on an allow, with exactly what was checked. Its dollars go back to the day only when it
+  answers `{ ok: false, sent: false }`; a throw counts as spent (see below).
+- `usd` is required. None, zero, a negative or a string is refused, never counted as nothing.
+- An unknown answer is refused by the buy even with `failOpen`. `failOpen` is for checks; an outage never becomes a
+  buy.
+- Your `swap({ chain, tokenAddress, usd })` answers with one of three shapes:
+  - `{ ok: true, txHash? }`: made. Recorded against the day; the model reads `BOUGHT`.
+  - `{ ok: false, sent: false }`: never broadcast. The hold goes back to the day; the model reads `NOT BOUGHT`.
+  - Anything else, a throw included (a broadcast whose receipt never came, say): it may have been sent. It is counted
+    against the day as spent, and the model reads `OUTCOME UNKNOWN … Do not retry: check the wallet first.`
+  - Say `sent: false` only when the transaction never left. A wrong "not sent" lets the model spend the day twice.
+  - So your swap catches its own failures before the broadcast (the wallet refused to sign, no quote, a build error) and
+    answers `{ ok: false, sent: false }` for them. Otherwise each one is counted as spent:
+
+```js
+const swap = async ({ chain, tokenAddress, usd }) => {
+  let signed
+  try { signed = await buildAndSign({ chain, tokenAddress, usd }) }          // nothing has left yet
+  catch (_) { return { ok: false, sent: false } }
+  const txHash = await broadcast(signed)                                       // from here a throw means "may have been sent"
+  const receipt = await waitForReceipt(txHash)
+  return receipt.status === 1 ? { ok: true, txHash } : { ok: false, sent: true, txHash }
+}
+```
+
+**A check tool on its own is advisory.** Its `usd` is the model's claim, and nothing ties a later swap to it. A model
+talked into it can check $20 and swap $50,000, or swap without checking. The examples still offer
+`check_stock_token_before_buy` for asking, made without the policy so that it holds no dollars.
+
+The rules in every example:
+
+- The guard only reads; it never signs.
+- The tools take chain, tokenAddress, claimedSymbol and usd, and nothing else is passed on.
+- The spending policy and `approve` are set when the tools are made, so no input can set, lift or answer them.
+- `approve` is your callback to a human (a button, a wallet signature). Writing "approved" in an input changes nothing.
 
 ## MCP
 

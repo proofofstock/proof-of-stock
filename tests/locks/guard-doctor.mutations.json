@@ -1,0 +1,82 @@
+{
+  "_finding": "Guard 0.6.7 (owner, 12.12): doctor fails on an unreachable service or an issuer list past 15 minutes, never on npm, reads a policy as the guard does, and prints no words of an answer. Another issuer's list is held to its own fresh window as the service says, and a failed read fails it.",
+  "target": "packages/proofofstock-guard/doctor.mjs",
+  "runner": [
+    "node",
+    "packages/proofofstock-guard/doctor.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "an unreachable service passes",
+      "find": "fail('service', `${endpoint}/api/status did not answer",
+      "replace": "note('service', `${endpoint}/api/status did not answer",
+      "expect": "FAIL the service unreachable"
+    },
+    {
+      "name": "an old list passes",
+      "find": "      else if (age > LIST_FRESH_S) fail(",
+      "replace": "      else if (false) fail(",
+      "expect": "FAIL the Base list past 15 minutes"
+    },
+    {
+      "name": "a list with no age passes",
+      "find": "      if (age == null) fail(",
+      "replace": "      if (false) fail(",
+      "expect": "FAIL a chain the status does not name"
+    },
+    {
+      "name": "a failed last read passes",
+      "find": "      else if (err) fail(",
+      "replace": "      else if (false) fail(",
+      "expect": "FAIL a fresh list whose last read failed"
+    },
+    {
+      "name": "npm failing fails the doctor",
+      "find": "  if (!latest) note('version'",
+      "replace": "  if (!latest) fail('version'",
+      "expect": "FAIL npm unreachable"
+    },
+    {
+      "name": "an answer's words are printed",
+      "find": "const code = (x) => (typeof x === 'string' && /^[a-z0-9_:.-]{1,40}$/i.test(x) ? x : null)",
+      "replace": "const code = (x) => (typeof x === 'string' ? x : null)",
+      "expect": "FAIL ...an error that is not a code"
+    },
+    {
+      "name": "a policy is not read as the guard reads it",
+      "find": "      try { p = normalizePolicy(JSON.parse(text)) }",
+      "replace": "      try { p = JSON.parse(text) }",
+      "expect": "FAIL a policy with a key the guard does not take"
+    },
+    {
+      "name": "the exit code ignores failures",
+      "find": "  return { code: fails.length ? 1 : 0, lines }",
+      "replace": "  return { code: 0, lines }",
+      "expect": "FAIL the service unreachable"
+    },
+    {
+      "name": "another issuer's list not fresh passes",
+      "find": "        if (coAge == null || !co || co.fresh !== true || failedRead) fail(",
+      "replace": "        if (false) fail(",
+      "expect": "FAIL another issuer's list said not fresh"
+    },
+    {
+      "name": "another issuer's failed read passes",
+      "find": "        const failedRead = Boolean(co && (co.last_read_failed === true || co.registry_error))",
+      "replace": "        const failedRead = false",
+      "expect": "FAIL another issuer's list fresh, its last read failed"
+    },
+    {
+      "name": "a status without co_lists passes",
+      "find": "      if (s && !Array.isArray(s.co_lists)) fail(",
+      "replace": "      if (false) fail(",
+      "expect": "FAIL a chain whose status gives no co_lists"
+    },
+    {
+      "name": "a list said fresh with no age passes",
+      "find": "        if (coAge == null || !co || co.fresh !== true || failedRead) fail(",
+      "replace": "        if (!co || co.fresh !== true || failedRead) fail(",
+      "expect": "FAIL another issuer's list said fresh, with no age"
+    }
+  ]
+}

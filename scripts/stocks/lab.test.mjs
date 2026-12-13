@@ -38,8 +38,11 @@ console.log('the board')
   check('a stock whose fakes have no pool has no richest fake', t.richest === null)
   check('richest stocks first', b.rows[0].original === ORIG_C)
   check('the deployer is never copied', !JSON.stringify(b).includes(A(0xdead).slice(2)))
-  const evil = boardOf('base', { items: [item(3, 'Visit https://evil.com‮ now', 'CRCLc', ORIG_C)] }, new Map([[A(3), { usd: 900, pools: 1 }]]))
-  check('a fake\'s symbol is the deployer\'s text: labelled, no link, no control character', !/https?:|‮/.test(evil.rows[0].richest.symbol))
+  // symbolLabel breaks scheme links too; a bare domain independently exercises cleanLabel.
+  for (const symbol of ['Visit https://evil.com‮ now', 'Visit evil.com now']) {
+    const evil = boardOf('base', { items: [item(3, symbol, 'CRCLc', ORIG_C)] }, new Map([[A(3), { usd: 900, pools: 1 }]]))
+    check('a fake\'s symbol is the deployer\'s text: labelled, no link, no control character', !/https?:|evil\.com|‮/.test(evil.rows[0].richest.symbol))
+  }
   check('the totals add up', b.totals.stocks === 2 && b.totals.fakes === 4 && b.totals.live === 1 && b.totals.liquidity_usd === 5040)
 }
 

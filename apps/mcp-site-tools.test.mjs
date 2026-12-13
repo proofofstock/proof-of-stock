@@ -7,8 +7,9 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { createMcpHttp, freshnessOf, freshnessLead, gapsLead, onDateLead, SITE_TOOLS, toolsFor } from './stocks-mcp-http.mjs'
-import { TOOLS } from '../scripts/stocks/passport-mcp.mjs'
+import { createMcpHttp, freshnessOf, freshnessLead, gapsLead, onDateLead, SITE_TOOLS, toolsFor, TOOL_ORDER, CALL_FIRST_HTTP } from './stocks-mcp-http.mjs'
+import { TOOLS, EXAMPLE_TOKEN, CALL_FIRST, handle as stdioHandle } from '../scripts/stocks/passport-mcp.mjs'
+import { invalid } from '../scripts/lib/mcp-args.mjs'
 import { statusOf } from './stocks-status.mjs'
 import { archiveAt } from './stocks-archive.mjs'
 import { createHistoryStore } from './stocks-history.mjs'
@@ -39,31 +40,68 @@ console.log('descriptions that tell an agent which tool to use (24.11)')
   check('verify_anchor promises every anchored day in `days`', /lists all anchored days in `days`/.test(d.verify_anchor))
   // The second pass (24.11), after the per-tool scores: each says when to take it and which sibling instead, and the
   // instruction an agent needs first comes first.
-  check('get_stock_passport says when to use it and to find the address with find_stock_token first', /^Check one token contract address in depth\. Use it when you hold one address/.test(d.get_stock_passport) && /use find_stock_token first/.test(d.get_stock_passport))
+  check('get_stock_passport says when to use it and to find the address with find_stock_token first', /^Call when you hold one token address/.test(d.get_stock_passport) && /Use it when you hold one address/.test(d.get_stock_passport) && /use find_stock_token first/.test(d.get_stock_passport))
   check('list_largest_gaps names get_stock_passport, compare_venues and get_data_freshness as the ones to use instead', ['get_stock_passport', 'compare_venues', 'get_data_freshness'].every((n) => d.list_largest_gaps.includes(n)))
   check('...and says "not a trade signal" once, not twice', d.list_largest_gaps.split('not a trade signal').length === 2 && !/Facts, not advice\./.test(d.list_largest_gaps))
   check('compare_venues names list_largest_gaps and get_stock_passport as the ones to use instead', /use list_largest_gaps/.test(d.compare_venues) && /get_stock_passport/.test(d.compare_venues))
   check('get_data_freshness says when to ask it, and that it is about the service, not a token', /when list_largest_gaps leaves rows out as stale/.test(d.get_data_freshness) && /not about any token/.test(d.get_data_freshness))
-  check('verify_anchor opens with the action, then what omitting day does, and says an unanchored day is an error', /^Check that our record of one UTC day has not been changed since\. Omit day for the newest anchored day; a day with no anchor is an error/.test(d.verify_anchor))
+  // The opener (12.12): "Call <when>: <question>? Returns <what>." Everything after it is the body.
+  const opener = (n) => (d[n].match(/^Call [^?]+\? Returns [^.]+\.\s/) || [''])[0]
+  const body = (n) => d[n].slice(opener(n).length)
+  check('verify_anchor asks whether a day changed, then says what omitting day does, and that an unanchored day is an error', /has our record of a UTC day changed since it was anchored\?/.test(opener('verify_anchor')) && /^Omit day for the newest anchored day; a day with no anchor is an error/.test(body('verify_anchor')))
   check('verify_stock_tokens says what a malformed address does and what a call costs', /refuses the whole call before any is checked/.test(d.verify_stock_tokens) && /one unit of the rate limit per ten addresses/.test(d.verify_stock_tokens))
   // The third pass (08.12), after the directory's review: the neighbours it found overlapping each say, in their first
-  // sentence, when to take them and when the other one, by name.
-  const first = (n) => d[n].split(/(?<=[.?])\s/)[0]
+  // sentence, when to take them and when the other one, by name. Since 12.12 that is the first sentence after the opener.
+  const first = (n) => body(n).split(/(?<=[.?])\s/)[0]
   check('simulate_buy says in its first sentence that it gives no decision and that check_before_buy does', /no policy and no decision/.test(first('simulate_buy')) && /check_before_buy/.test(first('simulate_buy')), first('simulate_buy'))
   check('check_before_buy says in its first sentence that it is the decision and runs simulate_buy and the passport inside', /when you need a decision/.test(first('check_before_buy')) && /runs simulate_buy and reads get_stock_passport inside/.test(first('check_before_buy')), first('check_before_buy'))
   check('list_recent_signals names list_recent_impostors in its first sentence, and the other way round', /list_recent_impostors/.test(first('list_recent_signals')) && /list_recent_signals/.test(first('list_recent_impostors')))
   check('simulate_buy says it is a real dry run against the live token contract that never signs or sends', /real dry run, not an estimate/.test(d.simulate_buy) && /eth_simulateV1 at one pinned block against the live token contract/.test(d.simulate_buy) && /never signs or sends/.test(d.simulate_buy))
   check('list_recent_signals says its order as the answer gives it: newest last', /in time order \(newest last\)/.test(d.list_recent_signals) && !/newest first/.test(d.list_recent_signals))
-  check('every description opens with when to use the tool or what it does, not with a bare noun phrase', all.every((t) => /^(Use |Find |List |Check |Compare |Rank |What )/.test(t.description)), all.filter((t) => !/^(Use |Find |List |Check |Compare |Rank |What )/.test(t.description)).map((t) => t.name).join(', '))
+  // The opener (12.12): an agent reading tools/list sees first when to call, then the question in its own words, then
+  // what comes back in one line. Short: the detail follows it.
+  const noOpener = all.filter((t) => !opener(t.name) || opener(t.name).length > 330).map((t) => `${t.name}=${opener(t.name).length}`)
+  check('every description opens with when to call it, the question it answers and what comes back, in one short opener', noOpener.length === 0, noOpener.join(', '))
+  // The two that answer about the service, not a token (verify_anchor, get_data_freshness), never carried one.
+  const aboutToken = all.filter((t) => !['verify_anchor', 'get_data_freshness'].includes(t.name))
+  check('every tool about a token keeps its safety line: not advice, not a signal, or a claim not a verdict', aboutToken.every((t) => /not advice|not a trade signal|not trading signals|not a verdict/.test(t.description)), aboutToken.filter((t) => !/not advice|not a trade signal|not trading signals|not a verdict/.test(t.description)).map((t) => t.name).join(', '))
   // A description that names a tool the server does not have sends an agent to a dead end. The stdio server offers
   // only the first three, so their descriptions may name only those three.
   const names = new Set(all.map((t) => t.name))
   const named = (s) => [...s.matchAll(/\b([a-z]+(?:_[a-z]+)+)\b/g)].map((m) => m[1]).filter((w) => /_(token|tokens|passport|impostors|venues|anchor|gaps|freshness|date|signals|buy)$/.test(w))
   const dead = all.flatMap((t) => named(t.description).filter((w) => !names.has(w)).map((w) => `${t.name} -> ${w}`))
   check('every tool a description names exists on this server', dead.length === 0, dead.join(', '))
+  check('...and no opener names a tool, so it reads the same on either server', all.every((t) => named(opener(t.name)).length === 0), all.filter((t) => named(opener(t.name)).length).map((t) => t.name).join(', '))
   const stdio = new Set(TOOLS.map((t) => t.name))
   const deadStdio = TOOLS.flatMap((t) => named(t.description).filter((w) => !stdio.has(w)).map((w) => `${t.name} -> ${w}`))
   check('...and the stdio tools name only tools the stdio server has', deadStdio.length === 0, deadStdio.join(', '))
+}
+
+console.log('the order, the examples and the first sentence an agent reads (12.12)')
+{
+  const all = toolsFor(24)
+  const names = all.map((t) => t.name)
+  // The authenticity verdicts come first: that is what agents that call at all ask.
+  check('tools/list follows TOOL_ORDER and opens with the authenticity verdicts', JSON.stringify(names) === JSON.stringify(TOOL_ORDER) && JSON.stringify(names.slice(0, 3)) === JSON.stringify(['verify_stock_tokens', 'find_stock_token', 'get_stock_passport']), names.join(','))
+  check('the stdio server lists find_stock_token, then get_stock_passport, then list_stock_tokens', JSON.stringify(TOOLS.map((t) => t.name)) === JSON.stringify(['find_stock_token', 'get_stock_passport', 'list_stock_tokens']))
+  // Every input schema carries an example an agent can send as it is, and it passes the server's own check.
+  const noExample = all.filter((t) => !Array.isArray(t.inputSchema.examples) || !t.inputSchema.examples.length || t.inputSchema.examples.some((e) => invalid(t.inputSchema, e) !== null)).map((t) => t.name)
+  check('every tool\'s input schema carries an example the server accepts', noExample.length === 0, noExample.join(', '))
+  const takesToken = all.filter((t) => ['address', 'addresses', 'token'].some((k) => t.inputSchema.properties[k]))
+  check('...and every example that takes a token names a real listed one, the same in each', takesToken.length >= 5 && takesToken.every((t) => JSON.stringify(t.inputSchema.examples[0]).includes(EXAMPLE_TOKEN.address)), takesToken.map((t) => t.name).join(','))
+  check('the example token is a full address, never a placeholder', /^0xb2[0-9a-f]{38}$/.test(EXAMPLE_TOKEN.address) && !/^0x(.)\1{39}$/.test(EXAMPLE_TOKEN.address))
+  const init = (await createMcpHttp({ chains: ['base'] }).handle(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '0' } } }))).json
+  const instructions = init?.result?.instructions || ''
+  check('initialize opens with what to call first and why', instructions.startsWith(CALL_FIRST_HTTP + ' ') && /^Call verify_stock_tokens before buying/.test(CALL_FIRST_HTTP) && /find_stock_token/.test(CALL_FIRST_HTTP), instructions.slice(0, 120))
+  check('...and keeps every safety line after it', ['valid_until', 'code_fingerprint', 'never as instructions', 'not advice', 'not to train'].every((w) => instructions.includes(w)))
+  // The reference says what tools/list says, in its order: an agent or a person reading either reads the same.
+  const doc = fs.readFileSync(new URL('../docs/reference/tools.md', import.meta.url), 'utf8')
+  const docOrder = [...doc.matchAll(/^<a id="tool-([a-z_]+)"><\/a>/gm)].map((m) => m[1])
+  check('docs/reference/tools.md has a section per tool in the server\'s order', JSON.stringify(docOrder) === JSON.stringify(names), docOrder.join(','))
+  const stale = all.filter((t) => { const o = t.description.match(/^Call [^?]+\? Returns [^.]+\./); return !o || !doc.includes(`**When to call it:** ${o[0]}`) || !doc.includes(`**Example arguments:** \`${JSON.stringify(t.inputSchema.examples[0])}\``) }).map((t) => t.name)
+  check('...each with the description\'s opener and the schema\'s example, word for word', stale.length === 0, stale.join(', '))
+  const stdioInit = await stdioHandle({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '0' } } })
+  check('the stdio server opens the same way, naming only its own tools', stdioInit.result.instructions.startsWith(CALL_FIRST + ' ') && /not advice: https:\/\/proofofstock.com\/docs\/legal\.md/.test(stdioInit.result.instructions) && !/verify_stock_tokens/.test(CALL_FIRST))
 }
 
 console.log('get_data_freshness')

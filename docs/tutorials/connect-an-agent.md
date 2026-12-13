@@ -96,9 +96,9 @@ curl -s https://proofofstock.com/mcp \
   -d '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | jq -r '.result.tools[].name'
 ```
 
-You should see thirteen names: `find_stock_token`, `list_stock_tokens`, `get_stock_passport`, `verify_stock_tokens`,
-`list_recent_impostors`, `compare_venues`, `verify_anchor`, `list_largest_gaps`, `get_data_freshness`, `get_address_on_date`,
-`simulate_buy`, `check_before_buy` and `list_recent_signals`. Each is described in [the tools reference](../reference/tools.md).
+You should see thirteen names: `verify_stock_tokens`, `find_stock_token`, `get_stock_passport`, `check_before_buy`,
+`compare_venues`, `list_recent_impostors`, `verify_anchor`, `simulate_buy`, `list_largest_gaps`, `list_stock_tokens`,
+`get_address_on_date`, `list_recent_signals` and `get_data_freshness`. Each is described in [the tools reference](../reference/tools.md).
 Six of them had shorter names before 08.12.2026 (`stock_passport`, `recent_impostors` and others); a client that still
 calls those gets the same answer; an old name goes only after 30 days in a row with no call by it, and not before
 2027-02-06, see [old tool names](../reference/tools.md#old-names).

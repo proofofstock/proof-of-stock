@@ -478,7 +478,7 @@ console.log('threat 3: a Dinari list that cannot be read says it cannot tell')
     const p = await get(`/api/passport?chain=base&address=${at}`)
     check(`...${who}'s passport: not in the registry, no look-alike listing, no resemblance, no case, Dinari's list named, and it validates`, p.status === 200 && p.body.in_registry === false && p.body.impostor_listing === null && p.body.resembles === null && p.body.case === null && (p.body.co_registries_unavailable || []).join() === 'dinari:base' && validate(p.body), JSON.stringify([p.status, p.body.in_registry, p.body.impostor_listing, p.body.resembles, p.body.co_registries_unavailable, validate.errors || []]).slice(0, 400))
     const lead = (await mcp('stock_passport', { chain: 'base', address: at }))?.result?.content?.[0]?.text || ''
-    check(`...MCP stock_passport for ${who} leads "CANNOT TELL", never "NOT an issuer token"`, /^CANNOT TELL: /.test(lead) && lead.includes('Dinari list') && !/NOT an issuer token|impostor list/i.test(lead.split('\n')[0]), lead.slice(0, 300))
+    check(`...MCP stock_passport for ${who} leads "CANNOT TELL", never "NOT an issuer token"`, /^CANNOT TELL: /.test(lead) && lead.includes('Dinari list') && /ask again later/.test(lead) && !/NOT an issuer token|impostor list/i.test(lead.split('\n')[0]), lead.slice(0, 300))
   }
   const only = await fetch(`http://127.0.0.1:${port}/stocks/token/TSLA`)
   const onlyText = await only.text()

@@ -90,6 +90,7 @@ import { createCoLists } from './stocks-co-issuers.mjs'
 import { canonicalRegistry, firstListedTimes } from '../evm/core/stocks/history.mjs'
 import { isIsoTime } from '../scripts/lib/mcp-args.mjs'
 import { canonicalTool } from '../scripts/lib/mcp-tool-aliases.mjs'
+import { AGENT_REGISTRATION_PATH, AGENT_REGISTRATION_TEXT } from './erc8004.mjs'
 import { createOldNameCounter } from './stocks-old-tool-names.mjs'
 import { statusPage, usageOf } from './stocks-status.mjs'
 import { trustStripOf, trustStripHtml, withTrustStrip, WINDOW_DAYS as STRIP_DAYS } from './stocks-trust-strip.mjs'
@@ -2295,6 +2296,9 @@ export function createStocksWeb ({
     // Where the MCP server is, for an agent that looks there first (owner, 08.12: an agent once concluded we were not in
     // the registry). Our own shape, which says so; server.json is the registry's format, served as published.
     if (sub === '/.well-known/mcp.json') return send(res, 200, mcpWellKnown, undefined, { 'cache-control': 'public, max-age=3600', 'access-control-allow-origin': '*' })
+    // Our ERC-8004 registration file (apps/erc8004.mjs): the agentURI of our entry in the Identity Registry on Robinhood
+    // Chain, at the path the spec names for proving the endpoint domain is the agent's. Served as committed.
+    if (sub === AGENT_REGISTRATION_PATH) return AGENT_REGISTRATION_TEXT ? send(res, 200, AGENT_REGISTRATION_TEXT, 'application/json; charset=utf-8', { 'cache-control': 'public, max-age=3600', 'access-control-allow-origin': '*' }) : send(res, 404, { error: 'not found' })
     if (sub === '/server.json') return SERVER_JSON_TEXT ? send(res, 200, SERVER_JSON_TEXT, 'application/json; charset=utf-8', { 'cache-control': 'public, max-age=3600', 'access-control-allow-origin': '*' }) : send(res, 404, { error: 'not found' })
     // The listed tokens come from the registries in memory, so the sitemap follows a listing within PAGE_CACHE_MS.
     if (sub === '/sitemap.xml') {

@@ -1,0 +1,41 @@
+{
+  "_finding": "Guard 0.6.7 (owner, 12.12; outside review): the example tools give the model a buy that asks the guard about its own contract and dollars, the policy and approve() only the host's, and an advisory check without the policy.",
+  "target": "packages/proofofstock-guard/examples/openai-agents.mjs",
+  "runner": [
+    "node",
+    "packages/proofofstock-guard/examples/openai-agents.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the buy drops the host's policy",
+      "find": "  return { buy: buyAction(guardOptions, { swap }), check: guardAction(registryOnly) }",
+      "replace": "  return { buy: buyAction({ fetchImpl: guardOptions.fetchImpl, retryDelayMs: guardOptions.retryDelayMs }, { swap }), check: guardAction(registryOnly) }",
+      "expect": "FAIL above the approval line"
+    },
+    {
+      "name": "the advisory check carries the policy and holds dollars",
+      "find": "  return { buy: buyAction(guardOptions, { swap }), check: guardAction(registryOnly) }",
+      "replace": "  return { buy: buyAction(guardOptions, { swap }), check: guardAction(guardOptions) }",
+      "expect": "FAIL ...made without the policy"
+    },
+    {
+      "name": "strict mode off, so the dollars can be left out",
+      "find": "strict: true,",
+      "replace": "strict: false,",
+      "expect": "FAIL with the SDK's tool()"
+    },
+    {
+      "name": "the SDK's tool() is not used",
+      "find": "  const as = (x) => tool({",
+      "replace": "  const as = (x) => ({",
+      "expect": "FAIL with the SDK's tool()"
+    },
+    {
+      "name": "the advisory check writes to the buy journal",
+      "find": "registryOnly.journal = false",
+      "replace": "registryOnly.journal = journal",
+      "expect": "FAIL buy, check, buy keeps one valid journal chain"
+    }
+  ],
+  "_not_locked": "toolInput is not locked: it is a second layer. buyAction and the guard read only chain, tokenAddress, claimedSymbol and usd, so whatever else a model sends is never used either way."
+}
