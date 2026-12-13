@@ -185,10 +185,22 @@ export const RECONCILE_WHY = Object.freeze({
   // Post-deploy audit, 08.12: two codes the module writes that had no words, so the alert said "could not be read".
   reverted_authorization_live: 'our transaction reverted while the payer\'s authorization was still valid: the USDC has not moved yet, but anyone holding that signature (it is public in our reverted calldata) may still use it until it expires',
   unknown_after_broadcast: 'the settlement failed after it may have reached the chain, with no transaction hash known, so whether the USDC moved is not known',
+  // Outside review, 12.12.
+  restart_during_settle: 'the site restarted while Coinbase\'s facilitator was settling it, so no transaction is known',
+  preempted_lookup_failed: 'the chain says the payer\'s authorization was used, and the lookup of the transaction that used it failed',
+  preempted_after_ledger_loss: 'the payer\'s authorization was used by a transaction that paid us, found just after the site started without its payment ledger, so whether that payment already bought a pass is not known here',
+  preempted_by_our_wallet_unrecorded: 'the payer\'s authorization was used by a transaction our own wallet sent, which the payment ledger has no record of',
+  preempted_not_found: 'the chain says the payer\'s authorization was used, and no transaction of it was found, so whether it paid us is not known yet',
+  preempted_sender_unknown: 'the payer\'s authorization was used by a transaction that paid us, and the chain did not say who sent it, so it may be our own settlement with no record here',
+  facilitator_settle_failed: 'Coinbase\'s facilitator answered that it did not settle it, with no transaction, and may still hold the signature',
 })
 /** What to do, where it is not the usual refund-if-it-moved. Anything else gets RECONCILE_ACT_DEFAULT. */
 export const RECONCILE_ACT = Object.freeze({
   // The USDC has NOT moved: a refund now would pay the payer twice if the authorization is used later.
+  // The payment may already have bought a pass before the ledger was lost: a refund then pays twice (outside review, 12.12).
+  preempted_after_ledger_loss: 'Do not refund yet: check the site\'s journal from before the ledger was lost for a pass sold with this transaction. If one was, nothing is owed; if none was, refund the payer by hand. Restore the ledger from its backup if there is one.',
+  preempted_sender_unknown: 'Do not refund yet: look the transaction up on BaseScan. If our settlement wallet sent it, check the site\'s journal for a pass sold with it; if none was, or someone else sent it and no pass was given, refund the payer by hand.',
+  preempted_by_our_wallet_unrecorded: 'Do not refund yet: our own wallet sent it, so it was settled by this site and the pass was most likely given; check the site\'s journal for a pass sold with this transaction. If none was, refund the payer by hand.',
   reverted_authorization_live: 'Do not refund yet: check whether the authorization was used after it expires (its validBefore). If it was used and no pass was given, refund the payer by hand; if it expired unused, nothing moved and nothing is owed. The payer\'s retry asks the chain again and clears the record if it paid.',
 })
 export const RECONCILE_ACT_DEFAULT = 'If it succeeded on chain and no pass was given, refund the payer by hand (a refund does not cancel the pass: a payer who retries later still gets one).'
@@ -232,6 +244,10 @@ export function paymentChecks ({ payments, balanceWei = null, balanceError = nul
   out.push({ key: 'x402:reconcile-more', bad: rest > 0, everyMs: RECONCILE_EVERY_MS, text: rest > 0
     ? rest + ' more pass payment(s) on the reconcile record than the alerts name: see /stocks/api/status/payments and the stp-web journal ([x402] ALERT reconcile).'
     : 'every payment on the reconcile record has its own alert.' })
+  // Outside review, 12.12: a ledger that cannot be written refuses every new sale; said once an hour, not per buyer.
+  out.push({ key: 'x402:ledger', bad: payments.ledger_unwritable === true, text: payments.ledger_unwritable === true
+    ? 'the payment ledger (STP_X402_STATE) cannot be written: every new pass sale is refused with 429 until it can. Check the disk, the permissions of the ledger\'s directory, and the stp-web journal ([x402] ALERT the ledger could not be written).'
+    : 'the payment ledger can be written again: pass sales are open.' })
   out.push({ key: 'x402:reconcile-unreadable', bad: payments.to_reconcile_unreadable === true, everyMs: RECONCILE_EVERY_MS, text: payments.to_reconcile_unreadable === true
     ? 'the reconcile record of pass payments could not be read, or the payment ledger did not read and was set aside (a file <ledger>.unreadable-* beside STP_X402_STATE): payments that may need a refund are not shown. Look at the stp-web journal ([x402] ALERT), check the set-aside file, and move it away once it is checked.'
     : 'the reconcile record of pass payments is readable again.' })

@@ -137,7 +137,7 @@ back in `X-PAYMENT-RESPONSE`.
 | 429, `this payment is being settled` | the same authorization is in flight already; send it again in a few seconds |
 | 429, `a pass was bought here recently` | purchase pacing: one broadcast purchase per client and per payer every 5 minutes |
 | 429, `this payer's last settlement failed on chain; it can buy again later` | a payment from this wallet was cancelled or failed after we sent it; that wallet waits 30 minutes, nobody else does |
-| 429, `paid passes are paused` | settlements from many different payers failed on chain within the hour; selling stops for a while |
+| 429, `paid passes are paused` | settlements from many different payers failed within the hour for a reason on our side (a send that never landed, a receipt that was not the payment); selling stops for a while. A revert never pauses selling: it blocks only its own payer |
 | 429, `a purchase from here is being settled` | another payment from the same client or the same payer is in flight; wait for its answer instead of signing a second one |
 | 429, `too many failed payments from this client; try again in N minutes` | five refused payments within 10 minutes, on any route that takes a payment; a payment that is only pending does not count. The body's `retry_after_s` and `Retry-After` give the same wait in seconds |
 | 429, `your pass is active` | you are over even 600 units a minute; slow down, `Retry-After: 5` |

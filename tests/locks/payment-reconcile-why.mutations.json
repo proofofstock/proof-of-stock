@@ -23,6 +23,12 @@
       "find": "    const act = Object.hasOwn(RECONCILE_ACT, e.why) ? RECONCILE_ACT[e.why] : RECONCILE_ACT_DEFAULT\n",
       "replace": "    const act = RECONCILE_ACT_DEFAULT\n",
       "expect": "FAIL a reverted payment whose authorization is still valid says do not refund yet, and to check after it expires"
+    },
+    {
+      "name": "a preemption whose sender is unknown is refunded like any (outside review, 12.12)",
+      "find": "  preempted_sender_unknown: 'Do not refund yet:",
+      "replace": "  preempted_sender_unknown_x: 'Do not refund yet:",
+      "expect": "FAIL preempted_sender_unknown: do not refund before the journal is checked"
     }
   ]
 }

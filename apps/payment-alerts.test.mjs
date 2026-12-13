@@ -23,11 +23,11 @@ const TX = '0x' + 'f6'.repeat(32), WALLET = '0x' + '02'.repeat(20)
 console.log('the site keeps the payment state for stp-health')
 {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pay-alerts-'))
-  let modLog = null, pausedUntil = 0, t = NOW, owed = [], setAside = false
+  let modLog = null, pausedUntil = 0, t = NOW, owed = [], setAside = false, writable = true
   const fake = (opts) => {
     modLog = opts.log
     return { enabled: true, wallet: WALLET, priceUsd: 0.01, passMinutes: 10, passRate: 600, description: 'a pass',
-      pausedUntil: () => pausedUntil, toReconcile: () => owed, reconcileUnreadable: () => { if (setAside instanceof Error) throw setAside; return setAside }, passActive: () => false, passRateOf: () => null, accepts: () => null, purchase: async () => ({ ok: false, status: 402, error: 'no' }) }
+      pausedUntil: () => pausedUntil, toReconcile: () => owed, reconcileUnreadable: () => { if (setAside instanceof Error) throw setAside; return setAside }, ledgerWritable: () => { if (writable instanceof Error) throw writable; return writable }, passActive: () => false, passRateOf: () => null, accepts: () => null, purchase: async () => ({ ok: false, status: 402, error: 'no' }) }
   }
   const said = []
   const app = createStocksWeb({ listLocks: false, roots: { base: path.join(root, 'b'), robinhood: path.join(root, 'r') }, fetchImpl: async () => ({ ok: false, status: 503, json: async () => ({}) }),
@@ -65,6 +65,14 @@ console.log('the site keeps the payment state for stp-health')
     setAside = new Error('boom')
     check('...and one that cannot even say whether it was is unreadable too', (await status()).to_reconcile_unreadable === true)
     setAside = false
+    // Outside review, 12.12: a ledger that cannot be written refuses every sale, and the status says so.
+    const w0 = await status()
+    writable = false
+    const w1 = await status()
+    writable = new Error('boom')
+    const w2 = await status()
+    writable = true
+    check('a ledger that cannot be written is in the status; a writable one is not', w0.ledger_unwritable === false && w1.ledger_unwritable === true && w2.ledger_unwritable === true, JSON.stringify([w0.ledger_unwritable, w1.ledger_unwritable, w2.ledger_unwritable]))
     modLog(`[x402] ALERT late settlement ${TX} still has no receipt after 10 min; reconcile by hand`)
     modLog('[x402] settled 0x' + 'aa'.repeat(32) + ' payer 0x' + '11'.repeat(20) + ' for 0.01 USDC')
     const s1 = await status()
@@ -94,7 +102,7 @@ console.log('stp-health turns it into alerts')
   // The node may be the owner's keyed URL (/etc/pos/rpc.env); undici quotes a URL it cannot parse (audit, 09.12).
   const leak = paymentChecks({ payments: base, balanceError: 'Failed to parse URL from https://lb.drpc.live/base/SECRETKEY?dkey=SECRET2', now: NOW }).find((c) => c.key === 'x402:gas')
   check('a gas balance that could not be read is told without the node URL or its key', leak && leak.bad && !/SECRET|drpc\.live|https?:/.test(leak.text) && /<node>/.test(leak.text), leak && leak.text)
-  check('all well: the pause and the gas checks are good, so they clear an earlier alert', keys(fine) === 'x402:paused x402:reconcile-more x402:reconcile-unreadable x402:gas', keys(fine))
+  check('all well: the pause and the gas checks are good, so they clear an earlier alert', keys(fine) === 'x402:paused x402:reconcile-more x402:ledger x402:reconcile-unreadable x402:gas', keys(fine))
   const paused = paymentChecks({ payments: { ...base, paused_until: new Date(NOW + 60e3).toISOString() }, balanceWei: 10n ** 15n, now: NOW })
   check('paused: an alert that says until when', paused[0].bad && paused[0].key === 'x402:paused' && paused[0].text.includes(new Date(NOW + 60e3).toISOString()))
   const late = paymentChecks({ payments: { ...base, late_settlements: [{ transaction: TX, at: new Date(NOW - 5 * 60e3).toISOString() }] }, balanceWei: 10n ** 15n, now: NOW })
@@ -133,7 +141,7 @@ console.log('stp-health turns it into alerts')
   // Every reason the paid-pass module writes has words (post-deploy audit, 08.12). The module is a host file, outside
   // git: read from the copy deployment/host-files.sha256 pins when that copy is here, else from this list, kept by hand
   // from the pinned copy. A copy that is here but is not the pinned one is not read: it may be older or newer.
-  const KNOWN_WHY = ['no_receipt', 'receipt_not_the_payment', 'restart_during_watch', 'facilitator_no_answer', 'facilitator_failed_on_chain', 'reverted_authorization_used', 'reverted_authorization_live', 'revert_unconfirmed', 'unknown_after_broadcast']
+  const KNOWN_WHY = ['no_receipt', 'receipt_not_the_payment', 'restart_during_watch', 'facilitator_no_answer', 'facilitator_failed_on_chain', 'reverted_authorization_used', 'reverted_authorization_live', 'revert_unconfirmed', 'unknown_after_broadcast', 'restart_during_settle', 'preempted_lookup_failed', 'preempted_after_ledger_loss', 'preempted_by_our_wallet_unrecorded', 'preempted_sender_unknown', 'preempted_not_found', 'facilitator_settle_failed']
   const modPath = new URL('../evm/core/stocks/x402.mjs', import.meta.url)
   const pin = (fs.readFileSync(new URL('../deployment/host-files.sha256', import.meta.url), 'utf8').match(/^([0-9a-f]{64}) {2}evm\/core\/stocks\/x402\.mjs$/m) || [])[1]
   const modSrc = fs.existsSync(modPath) ? fs.readFileSync(modPath) : null
@@ -145,11 +153,19 @@ console.log('stp-health turns it into alerts')
     const c = paymentChecks({ payments: { ...base, to_reconcile: [{ transaction: TX, why: code, at: new Date(NOW).toISOString() }] }, now: NOW }).find((x) => x.key === 'x402:reconcile:' + TX)
     check(`every reason the module writes has words: ${code}`, Object.hasOwn(RECONCILE_WHY, code) && c && !c.text.includes('its outcome could not be read'), c && c.text)
   }
+  // A payment found after the ledger was lost, or sent by our own wallet with no record, may already have bought a pass.
+  for (const code of ['preempted_after_ledger_loss', 'preempted_by_our_wallet_unrecorded', 'preempted_sender_unknown']) {
+    const c = paymentChecks({ payments: { ...base, to_reconcile: [{ transaction: TX, why: code, at: new Date(NOW).toISOString() }] }, now: NOW }).find((x) => x.key === 'x402:reconcile:' + TX)
+    check(`${code}: do not refund before the journal is checked for a pass sold with it`, /Do not refund yet/.test(c.text) && /journal/.test(c.text) && !/If it succeeded on chain and no pass was given, refund/.test(c.text), c.text)
+  }
   // reverted_authorization_live: the USDC has not moved and the signature may still be used. A refund now could pay twice.
   const live = paymentChecks({ payments: { ...base, to_reconcile: [{ transaction: TX, why: 'reverted_authorization_live', at: new Date(NOW).toISOString() }] }, now: NOW }).find((x) => x.key === 'x402:reconcile:' + TX)
   check('a reverted payment whose authorization is still valid says do not refund yet, and to check after it expires', /Do not refund yet/.test(live.text) && /after it expires/.test(live.text) && !/If it succeeded on chain and no pass was given, refund/.test(live.text), live.text)
   const after = paymentChecks({ payments: { ...base, to_reconcile: [{ transaction: null, ref: REF, why: 'unknown_after_broadcast', at: new Date(NOW).toISOString() }] }, now: NOW }).find((x) => x.key === 'x402:reconcile:' + REF)
   check('a failure after broadcast with no hash says the outcome is unknown, and to refund if it moved', /whether the USDC moved is not known/.test(after.text) && /refund the payer by hand/.test(after.text), after.text)
+  const stuck = paymentChecks({ payments: { ...base, ledger_unwritable: true }, now: NOW }).find((c) => c.key === 'x402:ledger')
+  const ledgerOk = paymentChecks({ payments: base, now: NOW }).find((c) => c.key === 'x402:ledger')
+  check('a ledger that cannot be written is an alert that names the refused sales and where to look', stuck && stuck.bad && /refused with 429/.test(stuck.text) && /STP_X402_STATE/.test(stuck.text) && ledgerOk && !ledgerOk.bad, stuck && stuck.text)
   const blind = paymentChecks({ payments: { ...base, to_reconcile: [], to_reconcile_unreadable: true }, now: NOW }).find((c) => c.key === 'x402:reconcile-unreadable')
   check('a record the site could not read is an alert, never silence', blind.bad && blind.everyMs === RECONCILE_EVERY_MS && /could not be read/.test(blind.text))
   const unread = paymentChecks({ payments: base, balanceError: 'timeout', now: NOW }).find((c) => c.key === 'x402:gas')

@@ -92,6 +92,11 @@ EnvironmentFile=-/etc/pos/rpc.env
 ExecStart=/usr/bin/node apps/stocks-web.mjs
 Restart=on-failure
 RestartSec=5s
+# A stop waits for the requests in flight (apps/stocks-web.mjs closes the server on SIGTERM). A paid-pass purchase can
+# take the facilitator's verify and settle, 60 s each at most, and the 12 s receipt wait: 150 s lets one finish instead
+# of being killed at the default 90 s. One killed anyway (OOM, a timeout) is on the module's reconcile record at the
+# next start (outside audit, 08.12).
+TimeoutStopSec=150
 Nice=5
 MemoryAccounting=true
 MemoryMax=384M

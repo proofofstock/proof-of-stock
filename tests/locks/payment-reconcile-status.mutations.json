@@ -47,6 +47,12 @@
       "find": " || (e.transaction == null && REF_RE.test(String(e.ref)))",
       "replace": "",
       "expect": "FAIL an entry with no transaction is shown by its ref"
+    },
+    {
+      "name": "a ledger that cannot be written is left out of the status (outside review, 12.12)",
+      "find": "try { return x402.ledgerWritable() !== true } catch (_) { return true }",
+      "replace": "try { return x402.ledgerWritable() === false } catch (_) { return false }",
+      "expect": "FAIL a ledger that cannot be written is in the status"
     }
   ]
 }

@@ -624,7 +624,15 @@ export function createStocksWeb ({
   const purchaseUnknown = []
   let purchaseUnknownSeq = 0
   async function purchaseOrUnknown (header, key, opts, route) {
-    try { return await x402.purchase(header, key, opts) } catch (e) {
+    try {
+      const result = await x402.purchase(header, key, opts)
+      if (result?.ok === false && result.code === 'payment_unknown') {
+        const requestId = crypto.randomBytes(8).toString('hex')
+        log('[x402] payment outcome unknown on ' + route + ' (request id ' + requestId + ')')
+        return { ...result, requestId }
+      }
+      return result
+    } catch (e) {
       // Counted toward the client's cap of failed attempts, as a refusal is: a payment that throws is not a way to call the
       // module without end (outside review of the fix). A paying client retrying once is far below the cap.
       failNoted(key)
@@ -1366,7 +1374,10 @@ export function createStocksWeb ({
       // older than the record has no toReconcile, and says nothing.
       ...(({ list, total, unreadable }) => ({ to_reconcile: list, to_reconcile_total: total, to_reconcile_unreadable: unreadable }))(reconcileOf(x402)),
       // Who settles an x402 v2 payment: Coinbase's facilitator ('cdp') or our settlement wallet ('self'), 22.11.
-      settles_v2: x402.settlesV2 === 'cdp' ? 'cdp' : 'self' }
+      settles_v2: x402.settlesV2 === 'cdp' ? 'cdp' : 'self',
+      // A payment ledger that cannot be written refuses every new sale (outside review, 12.12): said here, so the health
+      // check alerts on it rather than a journal line per refused buyer. A module that cannot say is taken as unwritable.
+      ledger_unwritable: (() => { if (typeof x402.ledgerWritable !== 'function') return false; try { return x402.ledgerWritable() !== true } catch (_) { return true } })() }
   }
 
   // The list locks on /api/status (docs/list-locks-tz.md): the factory check's state, and the records held back.
@@ -2053,7 +2064,7 @@ export function createStocksWeb ({
       if (!r.pending) failNoted(key)
       // The code beside the text (evm/core/stocks/answer-codes.mjs): payment_unknown with its request id, so an agent
       // branches on a field, never on our prose; in JSON-RPC it rides in error.data.
-      const meta = { ...codeFields(r.code || (r.status === 429 ? 'rate_limited' : 'refused')), ...(r.requestId ? { request_id: r.requestId } : {}), ...(r.retryAfterS ? { retry_after_s: r.retryAfterS } : {}) }
+      const meta = { ...codeFields(isErrorCode(r.code) ? r.code : r.status === 429 ? 'rate_limited' : 'refused'), ...(r.requestId ? { request_id: r.requestId } : {}), ...(r.retryAfterS ? { retry_after_s: r.retryAfterS } : {}) }
       const body = mcp ? { jsonrpc: '2.0', id: null, error: { code: -32000, message: r.error, data: meta } } : { error: r.error, ...(r.pending ? { pending: true } : {}), ...meta }
       // A pending settlement carries its transaction in the receipt header, as x402 v2's settlement_pending does.
       send(res, r.status || 402, body, undefined, { ...headers, ...cors, ...noStore, ...PAY_EXPOSE, ...receiptHeaders(r, pay.version), ...(r.retryAfterS ? { 'retry-after': String(r.retryAfterS) } : {}) })
@@ -2100,7 +2111,7 @@ export function createStocksWeb ({
     const r = await purchaseOrUnknown(pay.header, key, { resource: resourceOf(req), extensions }, 'pass')
     if (!r.ok) {
       if (!r.pending) failNoted(key)
-      send(res, r.status || 402, { error: r.error, ...(r.pending ? { pending: true } : {}), ...codeFields(r.code || (r.status === 429 ? 'rate_limited' : 'refused')), ...(r.requestId ? { request_id: r.requestId } : {}) }, undefined, { ...cors, ...noStore, ...PAY_EXPOSE, ...receiptHeaders(r, pay.version), ...(r.retryAfterS ? { 'retry-after': String(r.retryAfterS) } : {}) })
+      send(res, r.status || 402, { error: r.error, ...(r.pending ? { pending: true } : {}), ...codeFields(isErrorCode(r.code) ? r.code : r.status === 429 ? 'rate_limited' : 'refused'), ...(r.requestId ? { request_id: r.requestId } : {}) }, undefined, { ...cors, ...noStore, ...PAY_EXPOSE, ...receiptHeaders(r, pay.version), ...(r.retryAfterS ? { 'retry-after': String(r.retryAfterS) } : {}) })
       return true
     }
     passFails.delete(key)

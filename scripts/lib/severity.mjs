@@ -34,6 +34,7 @@ export const ALERT_LEVELS = Object.freeze([
   ['x402:paused', 'critical'],
   ['x402:reconcile-more', 'critical'],
   ['x402:reconcile-unreadable', 'critical'],
+  ['x402:ledger', 'critical'], // a ledger that cannot be written refuses every sale (outside review, 12.12)
   ['x402:reconcile:*', 'critical'],
   ['x402:late:*', 'critical'],
   ['x402:unknown:*', 'critical'],

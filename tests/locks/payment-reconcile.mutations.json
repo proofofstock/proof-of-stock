@@ -71,6 +71,18 @@
       "find": "ch.everyMs ? { everyMs: ch.everyMs } : undefined)",
       "replace": "undefined)",
       "expect": "FAIL stp-health passes a check"
+    },
+    {
+      "name": "the module's reason facilitator_settle_failed has no words",
+      "find": "  facilitator_settle_failed: 'Coinbase\\'s facilitator answered that it did not settle it, with no transaction, and may still hold the signature',\n",
+      "replace": "",
+      "expect": "FAIL every reason the module writes has words: facilitator_settle_failed"
+    },
+    {
+      "name": "the module's reason preempted_lookup_failed has no words",
+      "find": "  preempted_lookup_failed: 'the chain says the payer\\'s authorization was used, and the lookup of the transaction that used it failed',\n",
+      "replace": "",
+      "expect": "FAIL every reason the module writes has words: preempted_lookup_failed"
     }
   ]
 }

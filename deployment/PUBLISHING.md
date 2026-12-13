@@ -197,6 +197,12 @@ Before rolling the module itself back past 08.12, copy the ledger aside
 (`cp -p /var/lib/stp-x402/ledger.json /var/lib/stp-x402/ledger.json.before-rollback`): a module from before 08.12 reads
 the ledger but writes no reconcile record (`owed`), so its first write drops every payment waiting there. Reconcile
 those from the copy by hand.
+The currently pinned module writes and accepts `pos-x402-ledger/1`. Credited Transfers and a settle asked of the
+facilitator with no answer yet are fields within that format. Each write rebuilds the ledger from the module's known
+maps; unknown fields are not preserved. Before changing modules, verify the format supported by both copies and keep
+a protected ledger backup. An unsupported format is set aside as `ledger.json.unreadable-<time>` and reported as
+unreadable, rather than migrated automatically. Never replace live payment state with an older backup as a routine
+code rollback: it may remove passes or forget payments accepted since that backup.
 
 Put them there, not into a release: a release is replaced by the next deploy. On 15.11 the module was copied into the
 release tree by hand, and the first deploy after that built a tree without it. Nothing complained, because a host
@@ -256,9 +262,17 @@ reads; the default is `mainnet.base.org`.
 **The alarms reach Telegram through stp-health** (since 20.11; before that they were journal lines nobody read). The
 site keeps what is needed in `/api/status/payments`, and stp-health turns it into alerts every 15 minutes:
 
-- `x402:paused`: several settlements in a row failed after broadcast, the griefing pattern. Selling resumes by itself
-  after 30 minutes, and a day's settlements may not cost more than 0.0003 ETH of gas in any case (`DAILY_GAS_WEI` in
-  the module).
+- `x402:paused`: settlements from several different payers failed after broadcast for a reason the payer cannot
+  cause (a send that never lands, a receipt that is not the payment). Selling resumes by itself after 30 minutes, and a
+  day's settlements may not cost more than 0.0003 ETH of gas in any case (`DAILY_GAS_WEI` in the module).
+  **A revert never pauses selling** (owner decision 12.12, replacing the rule of 24.11, after the outside review of
+  12.12): a payer can make our transaction revert at will, so ten cheap wallets could switch off every sale again and
+  again. A revert blocks only its own payer for 30 minutes; the day's gas budget caps what reverts cost. Two risks
+  remain, accepted with the decision:
+  - an attacker with many wallets can spend the day's gas budget on reverts; our own wallet then settles nothing until
+    the next day (v2 payments through Coinbase's facilitator go on, since they cost us no gas);
+  - the authorization is not checked again right before the broadcast, so a payer can still cancel it between our
+    check and the block and make us pay that revert's gas.
 - `x402:late:<tx>`: a broadcast had no receipt for 10 minutes. Look the hash up on BaseScan and refund by hand if the
   USDC moved and no pass was given. Sent once; it is a task, never "resolved".
 - `x402:gas`: the settlement wallet holds less than a day of gas (0.0003 ETH), or its balance could not be read.

@@ -35,6 +35,12 @@
       "find": "  if (!j || typeof j.result !== 'string') throw new Error((j && j.error && j.error.message) || 'no balance in the answer')",
       "replace": "  if (!j || typeof j.result !== 'string') return 0n",
       "expect": "FAIL ...and an RPC error is an error, not a zero balance"
+    },
+    {
+      "name": "a ledger that cannot be written is no alert (outside review, 12.12)",
+      "find": "key: 'x402:ledger', bad: payments.ledger_unwritable === true,",
+      "replace": "key: 'x402:ledger', bad: false,",
+      "expect": "FAIL a ledger that cannot be written is an alert"
     }
   ]
 }

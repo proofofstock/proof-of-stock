@@ -179,11 +179,12 @@ said last month.
   only ones in the signing path. We do not vendor them, and a malicious release of one would be a real problem.
 - **Your own agent.** If an agent ignores the answer it was given, nothing here can help it. The guard package exists
   for that, and it fails closed.
-- **Griefing the settlement breaker, at a price.** A payment its payer cancels between our check and our broadcast
-  fails after we sent it. That payer is then refused for 30 minutes, and nobody else is: selling as a whole pauses
-  only when ten different payers fail that way within an hour, which costs an attacker ten funded wallets and ten
-  transactions on Base each time. The day's gas budget caps what it can cost us. Failed payments are also capped per
-  client on every paid route.
+- **Spending our gas with reverts.** A payment its payer cancels between our check and our broadcast reverts after we
+  sent it. That payer is then refused for 30 minutes, and nobody else is: since 12.12 a revert never pauses selling,
+  because a payer can cause one at will (selling still pauses when payments from many payers fail for reasons a payer
+  cannot cause). The day's gas budget caps what reverts cost us; an attacker with enough wallets can spend it, and our
+  own wallet then settles nothing until the next day, while payments through Coinbase's facilitator go on. Failed
+  payments are also capped per client on every paid route.
 
 The ledgers of passes and payments live on disk, so a restart keeps every live pass and every spent authorization: a
 settled authorization copied from the chain is "already used", not a second pass. They name no client by address:

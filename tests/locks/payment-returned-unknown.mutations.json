@@ -1,0 +1,8 @@
+{
+  "target": "apps/stocks-web.mjs",
+  "runner": ["node", "apps/purchase-unknown.test.mjs"],
+  "mutations": [
+    { "name": "returned uncertainty loses its request id", "find": "return { ...result, requestId }", "replace": "return result", "expect": "FAIL a returned payment uncertainty keeps do_not_pay_again and a request id" },
+    { "name": "the pass route accepts an off-list payment code", "find": "...codeFields(isErrorCode(r.code) ? r.code : r.status === 429 ? 'rate_limited' : 'refused')", "replace": "...codeFields(r.code || 'refused')", "occurrences": 2, "expect": "FAIL a payment module cannot publish an off-list error code" }
+  ]
+}
