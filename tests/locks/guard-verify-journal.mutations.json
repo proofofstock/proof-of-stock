@@ -1,0 +1,100 @@
+{
+  "_finding": "Owner, 12.12: verify-journal must catch a changed, removed, reordered or cut line, a missing or bad head, a non-JSON line, a code the guard does not give and a line out of time order, and exit 0 / 1 / 2. Outside review of #518: the start is checkable too; a start cut off, or a rotated file removed or emptied, fails (exit 1), never a note; a file dropped by retention, recorded in the head, does not.",
+  "target": "packages/proofofstock-guard/cli.mjs",
+  "runner": [
+    "node",
+    "packages/proofofstock-guard/index.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "time order is not checked",
+      "find": "    if (t < lastAt) fail(",
+      "replace": "    if (false) fail(",
+      "expect": "FAIL ...a line dated before the one above it is caught"
+    },
+    {
+      "name": "any code is accepted",
+      "find": "  if (!(r.code === 'error' || (typeof r.code === 'string' && Object.hasOwn(REASON_CODES, r.code)) || r.code === null))",
+      "replace": "  if (false)",
+      "expect": "FAIL ...a code the guard does not give is caught"
+    },
+    {
+      "name": "a broken journal exits 0",
+      "find": "  return r.ok ? 0 : 1\n",
+      "replace": "  return 0\n",
+      "expect": "FAIL ...the command exits 0 on it, 1 on a broken one"
+    },
+    {
+      "name": "the link to the line above is not checked",
+      "find": "      if (r.prev !== sha(prevLine)) fail(",
+      "replace": "      if (false) fail(",
+      "expect": "FAIL ...a changed line is caught"
+    },
+    {
+      "name": "the numbering is not checked",
+      "find": "      if (prevSeq != null && r.seq !== prevSeq + 1) fail(",
+      "replace": "      if (false) fail(",
+      "expect": "FAIL ...a removed line is caught"
+    },
+    {
+      "name": "the head is not compared at the end",
+      "find": "  if (sha(last.text) !== head.last || prevSeq !== head.seq) fail(",
+      "replace": "  if (false) fail(",
+      "expect": "FAIL ...a cut end is caught by the head"
+    },
+    {
+      "name": "a cut start is only a note again (the blocker)",
+      "find": "      if (r.seq !== head.oldest.seq || r.prev !== head.oldest.prev) fail(`${where} is record ${r.seq}, but the head says the oldest kept is record ${head.oldest.seq}: lines were removed from the start, or a rotated file is missing`)\n",
+      "replace": "      if (r.seq !== head.oldest.seq || r.prev !== head.oldest.prev) out.push(`note: ${where} continues a chain from a record not in this file`)\n",
+      "expect": "FAIL ...a start cut off, with no rotated file, is caught: exit 1, never a note"
+    },
+    {
+      "name": "the start is checked by number only",
+      "find": "      if (r.seq !== head.oldest.seq || r.prev !== head.oldest.prev) fail(",
+      "replace": "      if (r.seq !== head.oldest.seq) fail(",
+      "expect": "FAIL ...and a start whose number matches but whose link does not"
+    },
+    {
+      "name": "the genesis is not checked",
+      "find": "      else if (r.seq === 0 && (r.prev !== null || sha(text) !== head.genesis)) fail(",
+      "replace": "      else if (false) fail(",
+      "expect": "FAIL ...and a genesis line that is not the one the head names"
+    },
+    {
+      "name": "a missing head passes",
+      "find": "  try { head = JSON.parse(readFile(`${path}.head`)) } catch (e) {\n    return",
+      "replace": "  try { head = JSON.parse(readFile(`${path}.head`)) } catch (e) {\n    head = { v: 1, last: null, seq: -1, genesis: null, oldest: { seq: 0, prev: null } }; if (0) return",
+      "expect": "FAIL ...as is a missing head"
+    },
+    {
+      "name": "a head of another form is read",
+      "find": "  if (!journalHeadOk(head)) return",
+      "replace": "  if (false) return",
+      "expect": "FAIL ...as is a head of another version"
+    },
+    {
+      "name": "a line that is not JSON is skipped silently",
+      "find": "    try { r = JSON.parse(text) } catch (_) { fail(`${where} is not JSON`); prevLine = text; prevSeq = null; continue }",
+      "replace": "    try { r = JSON.parse(text) } catch (_) { prevLine = text; prevSeq = null; continue }",
+      "expect": "FAIL ...a line that is not JSON is caught"
+    },
+    {
+      "name": "rotated files are not read",
+      "find": "  for (let i = 1; i <= MAX_ROTATED; i++) {",
+      "replace": "  for (let i = 1; i <= 0; i++) {",
+      "expect": "FAIL ...retention dropped the oldest files and the head says so"
+    },
+    {
+      "name": "no records over a head that says some is ok",
+      "find": "    return { ok: false, lines: [`FAIL ${path} holds no records, but its head says",
+      "replace": "    return { ok: true, lines: [`FAIL ${path} holds no records, but its head says",
+      "expect": "FAIL a head that says records were written, over no records"
+    },
+    {
+      "name": "a rebuilt head is not said",
+      "find": "  const rebuilt = head.rebuilt ? [",
+      "replace": "  const rebuilt = false ? [",
+      "expect": "FAIL ...the head is rebuilt from the files and says so"
+    }
+  ]
+}

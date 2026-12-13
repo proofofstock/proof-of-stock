@@ -1,0 +1,94 @@
+{
+  "_finding": "Owner, 12.12: a local decision journal. Every beforeBuy and beforeBuyMany outcome is one record with a stable reason code, the hold, failOpen used and the human's answer; a ring in memory, bounded, and an optional local JSONL file, rotated; no network, no reason text; a write or hook that fails never changes a decision.",
+  "target": "packages/proofofstock-guard/index.mjs",
+  "runner": [
+    "node",
+    "packages/proofofstock-guard/index.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the ring is not bounded",
+      "find": "      if (!off) { ring.push(r); if (ring.length > size) ring.splice(0, ring.length - size) }",
+      "replace": "      if (!off) ring.push(r)",
+      "expect": "FAIL the ring is bounded"
+    },
+    {
+      "name": "a refusal is not recorded",
+      "find": "    jr.add(entry('beforeBuy', input, d))\n",
+      "replace": "    if (d.allow) jr.add(entry('beforeBuy', input, d))\n",
+      "expect": "FAIL journal: every outcome, allow and refuse"
+    },
+    {
+      "name": "the code is not kept",
+      "find": "      code: d ? (typeof d.reason_code === 'string' && REASON_ID.test(d.reason_code) ? d.reason_code : null) : 'error',",
+      "replace": "      code: d ? null : 'error',",
+      "expect": "FAIL journal: every outcome, allow and refuse"
+    },
+    {
+      "name": "a policy refusal has no code",
+      "find": "policy_rule: rule, reason_code: rule, reason:",
+      "replace": "policy_rule: rule, reason:",
+      "expect": "FAIL journal: every outcome, allow and refuse"
+    },
+    {
+      "name": "failOpen used is not marked",
+      "find": "      fail_open: Boolean(d && d.allow === true && d.decision === 'unknown'),",
+      "replace": "      fail_open: false,",
+      "expect": "FAIL failOpen used is marked"
+    },
+    {
+      "name": "the human is not recorded",
+      "find": "      human: (d && d.approval) || null,",
+      "replace": "      human: null,",
+      "expect": "FAIL whether a human was asked and what they said"
+    },
+    {
+      "name": "an approve that throws reads as a no",
+      "find": "catch (_) { yes = false; approval = 'error' }",
+      "replace": "catch (_) { yes = false; approval = 'no' }",
+      "expect": "FAIL whether a human was asked and what they said"
+    },
+    {
+      "name": "the reason text is journaled",
+      "find": "      action: d ? actionOf(d) : 'ask_again_later',\n    }",
+      "replace": "      action: d ? actionOf(d) : 'ask_again_later',\n      reason: d ? d.reason : null,\n    }",
+      "expect": "FAIL ...and nothing else: no reason text"
+    },
+    {
+      "name": "a throwing hook changes the decision",
+      "find": "        try { const p = onDecision({ ...r }); if (p && typeof p.then === 'function') p.then(null, (e) => failure('run onDecision', e)) } catch (e) { failure('run onDecision', e) }",
+      "replace": "        const p = onDecision({ ...r }); if (p && typeof p.then === 'function') p.then(null, (e) => failure('run onDecision', e))",
+      "expect": "FAIL a journal file that cannot be written and a hook that throws"
+    },
+    {
+      "name": "a failed write is not caught",
+      "find": "writing = writing.then(() => write(r)).catch((e) => failure('be written to its file', e))\n",
+      "replace": "writing = writing.then(() => write(r))\n",
+      "expect": "FAIL ...the failures are counted"
+    },
+    {
+      "name": "a throwing input throws again from the journal",
+      "find": "    for (const k of ['chain', 'tokenAddress', 'claimedSymbol', 'usd']) { try { i[k] = src[k] } catch (_) { i[k] = undefined } }",
+      "replace": "    for (const k of ['chain', 'tokenAddress', 'claimedSymbol', 'usd']) i[k] = src[k]",
+      "expect": "FAIL a call that throws is recorded as decision error"
+    },
+    {
+      "name": "the file is never rotated",
+      "find": "    if (bytes > 0 && bytes + new TextEncoder",
+      "replace": "    if (false && bytes + new TextEncoder",
+      "expect": "FAIL a file past maxBytes is rotated"
+    },
+    {
+      "name": "rotation keeps every old file",
+      "find": "      try { nodeFs.unlinkSync(`${path}.${keep}`) } catch (_) {}\n",
+      "replace": "      for (let i = 50; i > keep; i--) { try { nodeFs.renameSync(`${path}.${i - 1}`, `${path}.${i}`) } catch (_) {} }\n",
+      "expect": "FAIL a file past maxBytes is rotated"
+    },
+    {
+      "name": "beforeBuyMany is not journaled",
+      "find": "    out.forEach((d, i) => jr.add(entry('beforeBuyMany',",
+      "replace": "    out.forEach((d, i) => i < 0 && jr.add(entry('beforeBuyMany',",
+      "expect": "FAIL beforeBuyMany: one record per token"
+    }
+  ]
+}

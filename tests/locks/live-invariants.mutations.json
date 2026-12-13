@@ -7,6 +7,48 @@
   ],
   "mutations": [
     {
+      "name": "any passing rule is mistaken for an issuer listing",
+      "find": "const listed = cbb.rules.some((r) => r.rule === 'issuer_listed' && r.ok === true)",
+      "replace": "const listed = cbb.rules.some((r) => r.ok === true)",
+      "expect": "FAIL a note before the lead of a token no issuer lists is caught"
+    },
+    {
+      "name": "a market note is accepted without an issuer listing",
+      "find": "const listed = cbb.rules.some((r) => r.rule === 'issuer_listed' && r.ok === true)",
+      "replace": "const listed = true",
+      "expect": "FAIL a note before the lead of a token no issuer lists is caught"
+    },
+    {
+      "name": "every repeated market note is stripped",
+      "find": "? cbb.summary.slice(prefix.length) : cbb.summary",
+      "replace": "? cbb.summary.split(prefix).join('') : cbb.summary",
+      "expect": "FAIL a missing or malformed decision lead is caught"
+    },
+    {
+      "name": "a decision anywhere in the lead is accepted",
+      "find": "!summary.startsWith(String(cbb.decision || '').toUpperCase() + ' ')",
+      "replace": "!summary.includes(String(cbb.decision || '').toUpperCase() + ' ')",
+      "expect": "FAIL a missing or malformed decision lead is caught"
+    },
+    {
+      "name": "the market note is not removed before checking the decision",
+      "find": "? cbb.summary.slice(prefix.length) : cbb.summary",
+      "replace": "? cbb.summary : cbb.summary",
+      "expect": "FAIL the served closed allow lead agrees with its decision"
+    },
+    {
+      "name": "a market note bypasses the decision check",
+      "find": "if (typeof summary !== 'string' || !summary.startsWith(String(cbb.decision || '').toUpperCase() + ' '))",
+      "replace": "if (!prefix && (typeof summary !== 'string' || !summary.startsWith(String(cbb.decision || '').toUpperCase() + ' ')))",
+      "expect": "FAIL the closed lead with a wrong decision is caught"
+    },
+    {
+      "name": "the market prefix is cut without checking it matches",
+      "find": "typeof cbb.summary === 'string' && cbb.summary.startsWith(prefix)",
+      "replace": "typeof cbb.summary === 'string'",
+      "expect": "FAIL a missing or malformed decision lead is caught"
+    },
+    {
       "name": "the missing market quote is not caught",
       "find": "if (!usable && mqPassport && p.premium_refused === 'no_reference' && !(mqCtx && line)) v.push('sim_market_quote_missing_where_due')",
       "replace": "",

@@ -6,7 +6,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { below, textHash, guardFiles, guardCheck, notesOf, cutChangelog, addReleaseRow, setGuardVersion, setVersionText, plan, run, after, fragmentFiles, parseEntries, SHIPPED, GUARD_DIR, ROOT, FRAGMENTS, SECTIONS } from './release.mjs'
+import { below, textHash, guardFiles, guardCheck, notesOf, cutChangelog, addReleaseRow, setGuardVersion, setVersionText, plan, run, after, fragmentFiles, parseEntries, guardLimitsLine, SHIPPED, GUARD_DIR, ROOT, FRAGMENTS, SECTIONS } from './release.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -28,6 +28,9 @@ console.log('this repository: the guard\'s shipped files are the ones recorded f
   const idx = fs.readFileSync(path.join(ROOT, GUARD_DIR, 'index.mjs'), 'utf8')
   check('...and VERSION in index.mjs is package.json\'s', idx.includes(`export const VERSION = '${pkg.version}'`))
   check('shipped.json is not itself shipped', !pkg.files.includes('shipped.json'))
+  // Owner, 12.12: every guard release states what it does not protect against, in its fragment (or, once released, in
+  // CHANGELOG.md). Holds however the version was moved, by --guard-bump or by hand.
+  check(`the guard's ${pkg.version} states its known limits: "- **Known limits, guard ${pkg.version}:** ..." in changelog.d/ or CHANGELOG.md`, guardLimitsLine(pkg.version) != null)
   const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8')
   const top = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version
   check('README.md\'s release table has a row for the version in package.json', new RegExp(`^\\| \\d{4}-\\d{2}-\\d{2} \\| ${top.replace(/\./g, '\\.')} \\|`, 'm').test(readme), top)
@@ -119,6 +122,14 @@ console.log('the guard changed')
   check('--guard-check says so and exits 1', run(['--guard-check'], { root: r, print: (s) => out.push(s) }) === 1 && /README\.md/.test(out[0]) && /--guard/.test(out[0]))
   check('a release that leaves it so is refused, asking for --guard', throws(() => plan({ version: '1.1.0', date: '2026-12-07', summary: 's', root: r }), /give --guard <x\.y\.z> above 0\.4\.0/))
   check('...as is a guard version not above its own', throws(() => plan({ version: '1.1.0', guard: '0.4.0', date: '2026-12-07', summary: 's', root: r }), /not above its current/))
+  const limits = (root, v, text = 'none new.') => { fs.mkdirSync(path.join(root, FRAGMENTS), { recursive: true }); fs.writeFileSync(path.join(root, FRAGMENTS, 'guard.md'), `### Security\n- **Known limits, guard ${v}:** ${text}\n`) }
+  check('a guard version with no known-limits line is refused', throws(() => plan({ version: '1.1.0', guard: '0.4.1', date: '2026-12-07', summary: 's', root: r }), /no known limits for guard 0\.4\.1/))
+  limits(r, '0.4.0')
+  check('...as is one whose line names another version', throws(() => plan({ version: '1.1.0', guard: '0.4.1', date: '2026-12-07', summary: 's', root: r }), /no known limits for guard 0\.4\.1/))
+  limits(r, '0.4.1', '')
+  check('...or says nothing after the colon', throws(() => plan({ version: '1.1.0', guard: '0.4.1', date: '2026-12-07', summary: 's', root: r }), /no known limits/))
+  limits(r, '0.4.1')
+  check('...and "none new" is a statement', guardLimitsLine('0.4.1', r) === '- **Known limits, guard 0.4.1:** none new.')
   check('with --guard: package.json, VERSION and the record move together', run(['1.1.0', '--summary', 's', '--guard', '0.4.1', '--date', '2026-12-07'], { root: r, print: () => {} }) === 0 && JSON.parse(readIn(r, GUARD_DIR + '/package.json')).version === '0.4.1' && readIn(r, GUARD_DIR + '/index.mjs') === "export const VERSION = '0.4.1'\n" && guardCheck(r).ok && JSON.parse(readIn(r, SHIPPED)).version === '0.4.1')
   fs.appendFileSync(path.join(r, GUARD_DIR, 'index.mjs'), '// more\n')
   check('a later change is caught again', guardCheck(r).changed.join() === 'index.mjs')
@@ -126,6 +137,8 @@ console.log('the guard changed')
   check('a file added to `files` (and package.json itself) is a change', JSON.stringify(guardCheck(added).changed) === JSON.stringify(['extra.mjs', 'package.json']))
   const solo = repo('solo', { guardReadme: 'changed\n' })
   const so = []
+  check('--guard-bump with no known-limits line is refused, and changes nothing', run(['--guard-bump', '0.4.1'], { root: solo, print: (x) => so.push(x) }) === 2 && /no known limits/.test(so.pop()) && JSON.parse(readIn(solo, GUARD_DIR + '/package.json')).version === '0.4.0')
+  limits(solo, '0.4.1', 'an agent that can write the policy file can loosen it.')
   check('--guard-bump moves the guard alone, and the lock is satisfied', run(['--guard-bump', '0.4.1'], { root: solo, print: (x) => so.push(x) }) === 0 && guardCheck(solo).ok && JSON.parse(readIn(solo, 'package.json')).version === '1.0.0' && /changelog\.d\//.test(so[0]))
   check('...and refuses a version not above, or none', run(['--guard-bump', '0.4.1'], { root: solo, print: () => {} }) === 2 && run(['--guard-bump'], { root: solo, print: () => {} }) === 2)
   const bare = repo('bare'); fs.rmSync(path.join(bare, SHIPPED))

@@ -44,8 +44,8 @@
     },
     {
       "name": "no approve function means approved",
-      "find": "      if (!yes) return refusedBy('needs_approval'",
-      "replace": "      if (!yes && approve) return refusedBy('needs_approval'",
+      "find": "      if (!yes) return { ...refusedBy('needs_approval'",
+      "replace": "      if (!yes && approve) return { ...refusedBy('needs_approval'",
       "expect": "FAIL above approveAboveUsd with no approve function: refused, needs_approval"
     },
     {

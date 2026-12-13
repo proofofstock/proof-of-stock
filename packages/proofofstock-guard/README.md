@@ -154,9 +154,17 @@ a typo never switches a limit off.
 - **The day is kept in memory, in one process.** `recordBuy` counts into this guard only: a restart forgets it, and two
   processes (or two guards) each have a day of their own. Keep the record yourself and pass `spentLast24hUsd` to
   `beforeBuy` (and `beforeBuyMany`) whenever more than one process buys, or one may restart.
-- **Tickers are written as the issuer writes them:** `NVDA` or `NVDAc`. A lowercase `nvdac` is read as the ticker
-  `NVDAC`, not as NVDA on Base: the trailing `c` is dropped only from an uppercase ticker, because in lowercase it
-  cannot be told apart from a ticker that ends in C (`bac` is BAC). A list written in lowercase refuses more, never less.
+- **How case is read (0.6.6).** A list entry is kept in upper case, except one written exactly as a ticker plus a
+  lower-case c (`NVDAc`), which is that ticker (NVDA): case decides, and an upper-case C is never stripped, so `nvdac`
+  and `NVDAC` are the ticker NVDAC and `BAC` is Bank of America. An entry matches the stock a token is
+  (`underlyingOf`): the answer's `underlying_symbol` when it gives one; else, from an issuer that writes the c suffix
+  (`SUFFIX_C_ISSUERS`: Coinbase), its symbol without a lower-case c after an upper-case ticker (`NVDAc` is NVDA,
+  `BAc` is BA); else the symbol in upper case (`BAC` is BAC from anyone, `NVDAC` is NVDAC). So `denyTickers: ['BA']`
+  never denies BAC, `['BAC']` never denies Coinbase's `BAc`, and `['NVDA']` denies Coinbase's `NVDAc` and Robinhood's
+  `NVDA`. Both lists read the same way, with one exception that fails closed: a deny also covers a symbol written as
+  an upper-case ticker plus a lower-case c from any issuer, named or not (no listed ticker is written that way), as
+  the ticker without the c, so `['NVDA']` denies Robinhood's `NVDAc` too, unless the answer names the underlying. An
+  allow list is never widened that way, and an upper-case C is never stripped anywhere.
 - **Two allow lists with nothing in common allow nothing.** `tighterPolicy` then returns an empty `allowTickers`, and
   `createGuard` refuses that policy at setup: a guard that could allow nothing is a configuration mistake to fix, not
   one to run.
@@ -176,6 +184,100 @@ a typo never switches a limit off.
 | `approve` | none | with a policy's `approveAboveUsd`: `async (buy) => true` only once a human said yes |
 | `chainCheck` | `true` | on Base, read the token's pause and the sequencer from the chain before allowing a buy |
 | `rpcUrl` | `https://mainnet.base.org` | the Base node the chain is read from (it answers CORS and batches) |
+| `journal` | `{}` (a ring of 1000 in memory) | the decision journal (below): `{ size, path, maxBytes, keep }`, or `false` for no ring |
+| `onDecision` | none | called with each journal record; what it throws never changes a decision |
+
+## The decision journal (0.6.6)
+
+```js
+const guard = createGuard({ policy, approve, journal: { path: './guard-decisions.jsonl' }, onDecision: (r) => metrics.count(r.code) })
+await guard.beforeBuy({ chain: 'base', tokenAddress: '0x…', claimedSymbol: 'NVDA', usd: 30 })
+guard.journal() // [{ at, kind, chain, token, symbol, usd, allow, decision, code, action, policy_rule, gap_reason, fail_open, hold_id, human }]
+```
+
+Every `beforeBuy` and `beforeBuyMany` outcome, allowed or refused, is one record (`beforeBuyMany`: one per token, in
+order; a call that throws: `decision: 'error'`). `code` is the decision's `reason_code`, a stable word for why:
+`listed`, `impostor`, `not_listed`, `wrong_stock`, `paused`, `invalid_input`, the policy's rule (`max_per_day`,
+`max_gap`, `needs_approval`, …) or, for `unknown`, what could not be checked (`registry_unavailable`, `rate_limited`,
+`identity_unreadable`, `list_too_old`, `sequencer_down`, …). The list is closed and exported, `REASON_CODES`, each
+with what to do: `action` is `buy_ok`, `do_not_buy`, `ask_human` or `ask_again_later` (a check that could not run),
+on every decision too (`actionOf(decision)`). The reason text may be reworded; the code is not. `fail_open` marks a buy allowed only because `failOpen` is set; `human` says whether a
+person was asked and what they said (`yes`, `no`, `error` when `approve` threw, `unavailable` without `approve`).
+
+- **In memory by default**, a ring of `size` records (1000): the oldest drop out. `guard.journal()` returns copies,
+  oldest first. `journal: false` keeps none.
+- **`path`** also appends each record as one JSON line to a local file (Node only), written in order, created
+  readable by its owner only. Before it would pass `maxBytes` (5 MiB) it is rotated: `path.1` … `path.<keep>` (3),
+  the oldest dropped. `await guard.journal.flush()` waits for what is queued. Each line also carries `seq`, its
+  number, and `prev`, the sha256 of the line before it (across a rotation too; the genesis line, number 0, names none).
+  `<path>.head` holds where the chain ends (the last line's hash and number), where it began (the genesis hash) and
+  where the oldest line kept starts, moved only when retention drops a file: see [Check a journal](#check-a-journal)
+  and what that does not prove.
+- **Nothing goes over the network**, and a record keeps the question and the codes only: no reason text, no answer
+  body, no URL, no key. The guard is never given a wallet, so the journal never has one.
+- **A journal that cannot be written never changes a decision**: neither a file that fails nor an `onDecision` that
+  throws or rejects. Each failure is counted (`guard.journal.failures()`) and said on the console (the first, then
+  every hundredth); the guard goes on.
+- The use-instead check of the AgentKit action is a `beforeBuy` of its own, so it is in the journal too.
+
+## Threat levels and known limits
+
+Who the guard stands against, level by level, what it holds at each, and, as plainly, what it does not. Every line
+names the test that shows it (in `index.test.mjs` in the repository; search for the quoted name). Each release adds
+its own line, `Known limits, guard x.y.z`, to the changelog, even when it is "none new": a release without one is
+refused by the release tool.
+
+- **L1, an outside caller** (whoever writes the input: a user, a prompt, another agent). A bad chain, address or
+  amount is refused, never thrown on or guessed at (test: "a bad chain or address is a refusal (invalid_input), not a throw"); a
+  symbol the caller claims is checked against the issuer, not believed (test: "a token copying a listed symbol is refused, and the listed contract is offered instead").
+- **L2, a hostile token or its metadata** (a look-alike, a contract that names itself after a stock). Only the
+  issuer's own list decides: an answer that names one stock for another's address is not believed (test: "an answer that names NVDA for the address the issuer lists as TSLA is not believed, whatever failOpen says"),
+  a Base address without the issuer's form is not either (test: "...and failOpen does not let it through: the answer is contradicted, not missing"), and a pause
+  read on chain refuses, `failOpen` or not (test: "a pause read true is told before a pause not read, and failOpen still refuses it").
+- **L3, a compromised upstream** (our API, an RPC, an issuer's list). A listed answer without its list proof is
+  refused (test: "a listed answer without list_proof is unknown and refused"); a malformed one is not bought even with `failOpen`
+  (test: "a malformed listed answer is not bought with failOpen: the server answered, wrongly"); an RPC whose chain has stopped is not believed (test: "a latest block ten minutes old: unknown, the chain or the RPC has stopped; failOpen does not let it through");
+  an answer that says listed and delisted is refused (test: "a listed answer delisted in the past is refused, code delisted, whatever failOpen says"); an answer too large is
+  not read (test: "a declared Content-Length past the cap throws before anything is read").
+- **L4, your own agent, with the same permissions as the code that calls the guard.** The guard holds the spending
+  policy against an agent that only asks: buys asked at once share one day (test: "three buys of $60 asked in parallel under $100 a day: one is allowed, the others are max_per_day"),
+  a buy above the threshold waits for a human (test: "above approveAboveUsd with no approve function: refused, needs_approval"), and policies only tighten when
+  merged (test: "two policies merge to the stricter: smaller limits, fewer allowed, more denied, the lower threshold").
+
+### What it does not protect against
+
+- **A swap sent without the guard.** It reads and decides; it signs and sends nothing, and is not in the path of the
+  swap. An agent that calls the router directly is never seen (test: "KNOWN LIMIT: the guard only reads (GETs to the API, eth_ reads to the RPC); it is not in the path of the swap, so a swap sent without beforeBuy is never seen").
+- **An agent that can change the policy.** The policy is read once and kept, but code that can call `createGuard`,
+  or write the policy file the buy skill reads, can make a guard with a looser one (test: "KNOWN LIMIT (L4): the policy is read once and kept, but code that can call createGuard can make a second guard with a looser one").
+  Keep the policy where the agent cannot write it.
+- **An agent that can write the journal.** The file is tamper-evident, not tamper-proof: each line names the sha256
+  of the one before it and `<path>.head` where the chain starts and ends, so a changed, dropped or reordered line, a
+  cut end, a start cut off or a rotated file removed is caught (test: "...a changed line is caught: the next one no longer names it";
+  test: "...a start cut off, with no rotated file, is caught: exit 1, never a note"). But whoever can write the file can rewrite the whole chain and its head, and
+  it still verifies (test: "KNOWN LIMIT (L4): whoever can write the file can rewrite the whole chain and its head, and it still verifies"). To prove more, copy the head where the agent cannot write.
+- **`failOpen`.** With it set, a registry that cannot be read lets the buy through, marked (test: "...unless the caller chose failOpen, and then it says so"). It never
+  overrides a contradiction, a pause, a stopped chain or the policy, but an outage it does.
+- **In a browser, our API is believed.** Without `crossCheck` (off in a browser, no CORS) the guard does not read
+  the issuer's list itself, so a compromised API with a consistent answer and proof would be believed (test: "crossCheck is on by default outside a browser, off in one, a Web Worker or a Service Worker included (no CORS)").
+
+### Check a journal
+
+```sh
+npx @proofofstock/guard verify-journal ./guard-decisions.jsonl
+```
+
+It says, in plain lines, whether the journal is well formed (every line JSON, every code one the guard gives), in
+time order, and one chain across the files kept (`<path>.N` … `<path>.1`, then `<path>`) that starts and ends where
+`<path>.head` says: a start cut off, a rotated file removed or emptied, or a cut end fails, while a file dropped by
+retention, which the head records, does not. It exits 0 when it holds, 1 when it does not, 2 on a wrong call. It reads
+only the journal's own files. The head is written whole or not at all (a temp file, flushed, renamed over it). If it is
+lost or cannot be read while the journal has records, the guard never starts a new chain inside them: it rebuilds the
+head from the files' first and last lines and marks it `rebuilt`, and `verify-journal` says "head rebuilt" in a note
+(still exit 0 only when the chain holds). A head left behind by a stop between a line and its head is moved forward
+over the lines that chain from it, and marked the same way; lines that do not chain from it are left for
+`verify-journal` to fail. A journal whose ends cannot be read is then not written to; each write is a counted failure,
+and decisions are unchanged.
 
 ## Verify it yourself
 

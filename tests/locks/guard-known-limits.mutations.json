@@ -1,0 +1,28 @@
+{
+  "_finding": "Owner, 12.12: every guard release states its known limits; the release tool refuses a guard version whose changelog has no \"Known limits, guard x.y.z:\" line with something after the colon.",
+  "target": "scripts/release.mjs",
+  "runner": [
+    "node",
+    "scripts/release.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a bump with no known limits goes through",
+      "find": "  if (!guardLimitsLine(guard, root)) throw new Error(",
+      "replace": "  if (false) throw new Error(",
+      "expect": "FAIL a guard version with no known-limits line is refused"
+    },
+    {
+      "name": "any version's line will do",
+      "find": "known limits,? guard ${String(guard).replace(/\\./g, '\\\\.')}\\\\b",
+      "replace": "known limits,? guard [0-9.]+\\\\b",
+      "expect": "FAIL ...as is one whose line names another version"
+    },
+    {
+      "name": "an empty line will do",
+      "find": "[^:]*:\\\\**\\\\s*[^\\\\s*]`",
+      "replace": "[^:]*:`",
+      "expect": "FAIL ...or says nothing after the colon"
+    }
+  ]
+}

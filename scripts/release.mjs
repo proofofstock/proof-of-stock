@@ -10,6 +10,8 @@
 //       shipped.json is written again. Prints what to do after the merge.
 //   node scripts/release.mjs --guard-bump 0.4.2 [--dry-run]
 //       the guard alone takes a new version, for a PR that changes a file npm ships (CI refuses that change otherwise).
+//       Refused until a fragment in changelog.d/ (or CHANGELOG.md) has "- **Known limits, guard 0.4.2:** ..." (owner,
+//       12.12: every guard release states what it does not protect against; "none new" is a statement). --guard too.
 //   node scripts/release.mjs --notes 0.11.0
 //       prints that version's CHANGELOG section, for the GitHub release's notes.
 //   node scripts/release.mjs --guard-check
@@ -217,11 +219,25 @@ export function plan ({ version, guard = null, date, summary, root = ROOT }) {
 }
 
 /** The guard alone at a new version: its package.json, VERSION in index.mjs, and shipped.json recorded again. */
+/**
+ * The line that states a guard version's known limits (owner, 12.12: every guard release says what it does not protect
+ * against): "- **Known limits, guard x.y.z:** ..." in a fragment of changelog.d/ or in CHANGELOG.md, with something after
+ * the colon ("none new" is fine). Returns the line, or null.
+ */
+export function guardLimitsLine (guard, root = ROOT) {
+  const re = new RegExp(`known limits,? guard ${String(guard).replace(/\./g, '\\.')}\\b[^:]*:\\**\\s*[^\\s*]`, 'i')
+  const texts = fragmentFiles(root).map((f) => fs.readFileSync(path.join(root, FRAGMENTS, f), 'utf8'))
+  try { texts.push(fs.readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8')) } catch (_) {}
+  for (const t of texts) for (const l of t.replace(/\r\n/g, '\n').split('\n')) if (re.test(l)) return l.trim()
+  return null
+}
+
 export function guardPlan (guard, root = ROOT) {
   const read = (p) => fs.readFileSync(path.join(root, p), 'utf8')
   const g = guardCheck(root)
   if (!SEMVER.test(String(guard))) throw new Error('the guard version must be x.y.z')
   if (below(g.version, guard) !== true) throw new Error(`the guard's ${guard} is not above its current ${g.version}`)
+  if (!guardLimitsLine(guard, root)) throw new Error(`no known limits for guard ${guard}: add "- **Known limits, guard ${guard}:** ..." (it may say none new) to its fragment in ${FRAGMENTS}/ first`)
   const pkg = setVersionText(read(GUARD_DIR + '/package.json'), guard, GUARD_DIR + '/package.json')
   const index = setGuardVersion(read(GUARD_DIR + '/index.mjs'), guard)
   return {

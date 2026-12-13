@@ -99,7 +99,7 @@ by design ([PUBLISHING.md](PUBLISHING.md) §1).
 | `stale:github-release` | the release is deployed but has no GitHub release (or none at all) | step 4 |
 | `stale:mcp-registry` | the registry still lists an older version | step 5; if the script fails at login, the key is in [PUBLISHING.md](PUBLISHING.md) §2 |
 | `stale:npm-guard` | the guard's version is not on npm | step 6; if it is already staged, it waits on the owner's click: remind them with the link |
-| CI fails in `scripts/release.test.mjs` on `shipped.json` | a PR changed a file npm ships for the guard (`package.json`, or one listed in its `files`) under the old guard version | in the same PR: `node scripts/release.mjs --guard-bump <x.y.z>` and an entry in `changelog.d/`. The guard then goes to npm at the next release, and `stale:npm-guard` holds us to it |
+| CI fails in `scripts/release.test.mjs` on `shipped.json` | a PR changed a file npm ships for the guard (`package.json`, or one listed in its `files`) under the old guard version | in the same PR: an entry in `changelog.d/` with a line `- **Known limits, guard <x.y.z>:** …` ("none new" is fine; the bump is refused without it), then `node scripts/release.mjs --guard-bump <x.y.z>`. The guard then goes to npm at the next release, and `stale:npm-guard` holds us to it |
 
 Why a README edit in the guard needs a new version: npm ships the README, and a published version never changes. A
 change that waits behind the old number is a change no registry check can see, which is exactly how the guard on npm

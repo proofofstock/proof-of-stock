@@ -24,5 +24,8 @@ they never conflict on the changelog.
 - The release prints the sections in the order above; within one, the entries of `[Unreleased]` first, then each file's
   by file name.
 - No number that came out of a run, as anywhere in git.
+- **A guard release states its known limits:** the fragment of a PR that gives `@proofofstock/guard` a new version
+  carries `- **Known limits, guard x.y.z:** …`, under any heading (`### Security` reads best), saying what this version
+  does not protect against, or "none new". `node scripts/release.mjs --guard-bump` and `--guard` refuse without it.
 
 `scripts/release.test.mjs` reads every file here and fails the PR whose fragment the release could not collect.

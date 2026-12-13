@@ -1,0 +1,142 @@
+{
+  "_finding": "Owner, 12.12 (guard written as strictly as an agent firewall): a closed reason_code enum with an action per code on every decision; a tamper-evident journal (each line names the sha256 of the one before, <path>.head the last) and verify-journal that catches a changed, dropped, reordered or cut line; README threat levels and known limits, each naming a test that exists.",
+  "target": "packages/proofofstock-guard/index.mjs",
+  "runner": [
+    "node",
+    "packages/proofofstock-guard/index.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "an allow is not buy_ok",
+      "find": "  if (d && d.allow === true) return 'buy_ok'\n",
+      "replace": "",
+      "expect": "FAIL ...and its action"
+    },
+    {
+      "name": "a refusal coded listed reads buy_ok",
+      "find": "  return a && a !== 'buy_ok' ? a : 'do_not_buy'",
+      "replace": "  return a || 'do_not_buy'",
+      "expect": "FAIL actionOf: an allow is buy_ok whatever its code"
+    },
+    {
+      "name": "an inherited name counts as a code",
+      "find": "const a = d && Object.hasOwn(REASON_CODES, d.reason_code) ? REASON_CODES[d.reason_code] : null",
+      "replace": "const a = d && d.reason_code in REASON_CODES ? REASON_CODES[d.reason_code] : null",
+      "expect": "FAIL actionOf: an allow is buy_ok whatever its code"
+    },
+    {
+      "name": "a code dropped from the enum",
+      "find": "  pause_unread: 'ask_again_later',\n",
+      "replace": "",
+      "expect": "FAIL every code a decision path gives is in REASON_CODES"
+    },
+    {
+      "name": "an outage reads do_not_buy",
+      "find": "  registry_unavailable: 'ask_again_later', rate_limited",
+      "replace": "  registry_unavailable: 'do_not_buy', rate_limited",
+      "expect": "FAIL ...a check that could not run: ask_again_later"
+    },
+    {
+      "name": "needs_approval is not ask_human",
+      "find": "max_gap: 'do_not_buy', needs_approval: 'ask_human',",
+      "replace": "max_gap: 'do_not_buy', needs_approval: 'do_not_buy',",
+      "expect": "FAIL ...and its action"
+    },
+    {
+      "name": "a decision carries no action",
+      "find": "    d = { ...d, action: actionOf(d) }\n",
+      "replace": "",
+      "expect": "FAIL ...and its action"
+    },
+    {
+      "name": "a line does not name the one before",
+      "find": "    const chained = JSON.stringify({ ...rec, seq, prev: st.last })\n",
+      "replace": "    const chained = JSON.stringify({ ...rec, seq, prev: null })\n",
+      "expect": "FAIL journal chain: the genesis line is record 0"
+    },
+    {
+      "name": "lines are not numbered on",
+      "find": "    const seq = st.seq + 1\n",
+      "replace": "    const seq = 0\n",
+      "expect": "FAIL journal chain: the genesis line is record 0"
+    },
+    {
+      "name": "the head is not written",
+      "find": "      nodeFs.renameSync(tmp, `${path}.head`)\n",
+      "replace": "",
+      "expect": "FAIL ...and <path>.head holds the last line"
+    },
+    {
+      "name": "the genesis is not kept",
+      "find": "    if (seq === 0) st.genesis = h\n",
+      "replace": "",
+      "expect": "FAIL ...and <path>.head holds the last line"
+    },
+    {
+      "name": "a new guard starts a new chain",
+      "find": "      if (journalHeadOk(h)) return rollForward({",
+      "replace": "      if (false) return rollForward({",
+      "expect": "FAIL ...a new guard on the same file goes on from its head"
+    },
+    {
+      "name": "retention is not recorded in the head",
+      "find": "      st.oldest = oldestKept() || { seq, prev: st.last }\n",
+      "replace": "",
+      "expect": "FAIL ...retention dropped the oldest files and the head says so"
+    },
+    {
+      "name": "a head of another form is believed",
+      "find": "typeof h === 'object' && h.v === 1 && hashOrNull(h.last)",
+      "replace": "typeof h === 'object' && hashOrNull(h.last)",
+      "expect": "FAIL ...as is a head of another version"
+    },
+    {
+      "name": "the head is written in place, not renamed whole",
+      "find": "    const tmp = `${path}.head.tmp-${(globalThis.process && globalThis.process.pid) || 0}`\n    try {\n      const fd = nodeFs.openSync(tmp, 'w', 0o600)\n      try { nodeFs.writeSync(fd, JSON.stringify(st) + '\\n'); nodeFs.fsyncSync(fd) } finally { nodeFs.closeSync(fd) }\n      nodeFs.renameSync(tmp, `${path}.head`)\n",
+      "replace": "    const tmp = `${path}.head.tmp-${(globalThis.process && globalThis.process.pid) || 0}`\n    try {\n      nodeFs.writeFileSync(`${path}.head`, JSON.stringify(st) + '\\n', { mode: 0o600 })\n",
+      "expect": "FAIL a crash mid-head-write leaves the old head whole"
+    },
+    {
+      "name": "a failed head write leaves its temp file",
+      "find": "    } catch (e) { try { nodeFs.unlinkSync(tmp) } catch (_) {} throw e }\n",
+      "replace": "    } catch (e) { throw e }\n",
+      "expect": "FAIL a crash mid-head-write leaves the old head whole"
+    },
+    {
+      "name": "a lost head starts a new genesis inside the journal",
+      "find": "    if (!lines.length) return { v: 1, last: null, seq: -1, genesis: null, oldest: { seq: 0, prev: null } }\n",
+      "replace": "    if (true) return { v: 1, last: null, seq: -1, genesis: null, oldest: { seq: 0, prev: null } }\n",
+      "expect": "FAIL an empty .head over an existing journal: the next record goes on as record 3"
+    },
+    {
+      "name": "a rebuilt head is not marked",
+      "find": "oldest: { seq: first.seq, prev: first.prev ?? null }, rebuilt: new Date().toISOString() }",
+      "replace": "oldest: { seq: first.seq, prev: first.prev ?? null } }",
+      "expect": "FAIL ...the head is rebuilt from the files and says so"
+    },
+    {
+      "name": "unreadable ends are guessed at",
+      "find": "    if (!Number.isInteger(first.seq) || !Number.isInteger(last.seq) || !hashOrNull(first.prev ?? null)) throw new Error('journal_ends_unreadable')\n    return",
+      "replace": "    return",
+      "expect": "FAIL ...as is one whose last line is JSON but no record of the chain"
+    },
+    {
+      "name": "a head left behind is not rolled forward",
+      "find": "      if (journalHeadOk(h)) return rollForward({",
+      "replace": "      if (journalHeadOk(h)) return ({",
+      "expect": "FAIL a head left behind is rolled forward over the lines that chain from it"
+    },
+    {
+      "name": "a roll forward over lines that do not chain",
+      "find": "      if (!r || r.seq !== seq + 1 || r.prev !== sha256hex(nodeCrypto, lines[i - 1])) return h\n",
+      "replace": "      if (!r) return h\n",
+      "expect": "FAIL ...but lines after the head that do not chain from it are not rolled over"
+    },
+    {
+      "name": "a rolled head is not marked",
+      "find": "    return { ...h, last: sha256hex(nodeCrypto, lines[lines.length - 1]), seq, rebuilt: new Date().toISOString() }",
+      "replace": "    return { ...h, last: sha256hex(nodeCrypto, lines[lines.length - 1]), seq }",
+      "expect": "FAIL a head left behind is rolled forward"
+    }
+  ]
+}

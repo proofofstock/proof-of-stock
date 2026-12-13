@@ -41,7 +41,13 @@ export function checkAnswers ({ t, sim = null, cbb = null, pp = null }) {
     const anyFalse = on.some((r) => r.ok === false), anyNull = on.some((r) => r.ok === null)
     const expect = anyFalse ? 'deny' : anyNull ? 'unknown' : 'allow'
     if (cbb.decision !== expect) v.push('cbb_decision_not_its_rules')
-    if (typeof cbb.summary !== 'string' || !cbb.summary.startsWith(String(cbb.decision || '').toUpperCase() + ' ')) v.push('cbb_summary_not_its_decision')
+    // Spec C puts the market note before the decision for issuer-listed tokens. Remove only that exact
+    // prefix, once; searching for a decision anywhere would hide a contradictory or malformed lead.
+    const listed = cbb.rules.some((r) => r.rule === 'issuer_listed' && r.ok === true)
+    const prefix = listed && typeof cbb.market?.note === 'string' && cbb.market.note ? cbb.market.note + ' ' : null
+    const summary = prefix && typeof cbb.summary === 'string' && cbb.summary.startsWith(prefix)
+      ? cbb.summary.slice(prefix.length) : cbb.summary
+    if (typeof summary !== 'string' || !summary.startsWith(String(cbb.decision || '').toUpperCase() + ' ')) v.push('cbb_summary_not_its_decision')
     const listedRule = cbb.rules.find((r) => r.rule === 'issuer_listed')
     if (t.listed && listedRule && listedRule.ok === false) v.push('cbb_listed_token_said_not_listed')
     if (cbb.simulate_outcome === 'quoted' && !(num(cbb.quote && cbb.quote.tokens_out) > 0)) v.push('cbb_quoted_without_tokens')

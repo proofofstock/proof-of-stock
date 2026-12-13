@@ -32,7 +32,11 @@ export interface VerifyBody {
   minted: boolean | null
   listed_on_other_chain: { chain: Chain, symbol: string } | null
   impostor: { kinds: string[], imitates_symbol: string | null, listed_address: string | null } | null
+  /** when the issuer delisted it. A listed answer carrying a delisting time already passed (or one that cannot be read) is
+   *  refused, reason_code 'delisted', whatever failOpen says (0.6.6) */
   delisted_at: string | null
+  /** the stock's own ticker, when the answer gives it: the policy's lists then hold this alone (0.6.6) */
+  underlying_symbol?: string | null
   registry_age_s: number
   checked_at: string
   passport: string
@@ -67,6 +71,15 @@ export interface Decision {
   allow: boolean
   /** `paused`: listed, but the issuer has paused TRANSFER, MINT or BURN on chain; never allowed, failOpen or not */
   decision: 'listed' | 'impostor' | 'not_listed' | 'wrong_stock' | 'paused' | 'unknown' | 'invalid_input' | 'policy'
+  /** a stable code for why (0.6.6): listed, impostor, not_listed, wrong_stock, paused, invalid_input, the policy_rule, or for
+   *  unknown one of no_list_proof, list_stale, list_too_old, issuer_list_unconfirmed, not_on_issuer_list, identity_unreadable,
+   *  issuer_names_other, issuer_contradicts, prefix_mismatch, other_issuer, other_issuer_list, registry_unavailable,
+   *  rate_limited, malformed, factory_conflict, issuer_prefix_mismatch, chain_unreadable, head_ahead, head_stale,
+   *  sequencer_down, sequencer_grace, sequencer_unknown, pause_unread, delisted (also on not_listed, when the answer says
+   *  when). The reason text may change; this does not. */
+  reason_code?: ReasonCode
+  /** what to do with it (0.6.6): buy_ok for an allow, otherwise its code's action (REASON_CODES) */
+  action?: ReasonAction
   /** with decision 'policy': which rule refused the buy */
   policy_rule?: PolicyRule
   /** with policy_rule 'max_gap': over_limit, or why the gap could not be held (gap_unknown, gap_stale, reference_frozen) */
@@ -75,6 +88,8 @@ export interface Decision {
   gap?: { premium: number | null, limit_pct: number, observed_at?: string | null, reference_frozen_since?: string, premium_refused?: string | null, rate_limited?: true }
   /** true when a buy above the policy's approveAboveUsd was approved through createGuard({ approve }) */
   approved?: boolean
+  /** when the policy asked a human (approveAboveUsd): yes, no, error (approve threw), or unavailable (no approve given) */
+  approval?: 'yes' | 'no' | 'error' | 'unavailable'
   /** with a policy, on an allow: the hold on the day's dollars this buy took; pass it to recordBuy or releaseBuy */
   hold_id?: string
   reason: string
@@ -109,6 +124,37 @@ export interface GuardOptions {
   policy?: Policy
   /** asked for a buy above policy.approveAboveUsd, after the registry allowed it; true only once a human said yes */
   approve?: (buy: { chain: Chain, tokenAddress: string, symbol: string | null, usd: number, spentLast24hUsd: number }) => Promise<boolean> | boolean
+  /** the decision journal (0.6.6): a ring of `size` records in memory (default JOURNAL_SIZE), and with `path` a local JSONL
+   *  file (Node only), rotated before it passes `maxBytes` with `keep` older files. `false` keeps no ring. Never the network. */
+  journal?: false | { size?: number, path?: string, maxBytes?: number, keep?: number }
+  /** called with each journal record, after the decision is made; what it throws or rejects never changes a decision */
+  onDecision?: (record: JournalRecord) => unknown
+}
+
+/** One beforeBuy or beforeBuyMany outcome as the journal keeps it: the question and the answer's codes, never reason text,
+ *  a verify body, a URL or a wallet (the guard is given none). */
+export interface JournalRecord {
+  at: string
+  kind: 'beforeBuy' | 'beforeBuyMany'
+  chain: Chain | null
+  token: string | null
+  /** the verified symbol, or the one claimed, in ticker form only */
+  symbol: string | null
+  usd: number | null
+  allow: boolean
+  /** the decision, or 'error' when the call threw */
+  decision: Decision['decision'] | 'error'
+  /** the decision's reason_code, or 'error' */
+  code: ReasonCode | 'error' | null
+  /** the decision's action; ask_again_later when the call threw */
+  action: ReasonAction
+  policy_rule: PolicyRule | null
+  gap_reason: Decision['gap_reason'] | null
+  /** allowed although it could not be checked, because failOpen is set */
+  fail_open: boolean
+  hold_id: string | null
+  /** whether a human was asked and what they said; null when nobody was asked */
+  human: Decision['approval'] | null
 }
 
 export interface Policy {
@@ -144,6 +190,8 @@ export interface Guard {
   recordBuy (buy: { usd: number, at?: number, hold?: string | null }): void
   /** an allowed buy that will not be made: its held dollars go back to the day; true when a hold was released */
   releaseBuy (decisionOrHoldId: Decision | string): boolean
+  /** the journal's records, oldest first (copies); flush() waits for the file, failures() counts records not written */
+  journal: { (): JournalRecord[], flush (): Promise<void>, failures (): number }
   /** the policy in force, checked and frozen, or null */
   readonly policy: Readonly<Policy> | null
   /** the token's pause and Base's sequencer at the latest block; never throws */
@@ -155,13 +203,58 @@ export function normalizePolicy (policy: Policy): Readonly<Policy>
 /** The stricter of two policies: merging only ever tightens. */
 export function tighterPolicy (a: Readonly<Policy> | null, b: Readonly<Policy> | null): Readonly<Policy> | null
 /** One buy held to a policy, approval aside. */
-export function policyCheck (policy: Readonly<Policy>, buy: { ticker?: string | null, usd: number, spentUsd?: number, totalUsd?: number | null }): { ok: true } | { ok: false, rule: Exclude<PolicyRule, 'needs_approval' | 'max_gap'>, why: string }
+/** The issuers that write a token as its stock's ticker plus a c (Coinbase: NVDAc). A deny list widens to that suffix for them alone. */
+export const SUFFIX_C_ISSUERS: ReadonlySet<string>
+/** The stock a token is, as a list ticker (0.6.6): `underlying` when it is a ticker; else, for an issuer in SUFFIX_C_ISSUERS,
+ *  the symbol without a lower-case c after an upper-case ticker (NVDAc is NVDA); else the symbol in upper case (BAC is BAC).
+ *  With no issuer (a claim), the symbol is read as a list entry is (NVDAc is NVDA, nvdac is NVDAC). Null when nothing is given. */
+export function underlyingOf (symbol: string | null | undefined, from?: { issuer?: string | null, underlying?: string | null }): string | null
+/** Both lists match underlyingOf(ticker, { issuer, underlying }) (0.6.6); a deny also covers an upper-case ticker plus a lower-case
+ *  c from any issuer as the ticker without the c (fails closed), unless `underlying` is given. BA never denies BAC, BAC never Coinbase's BAc. */
+export function policyCheck (policy: Readonly<Policy>, buy: { ticker?: string | null, usd: number, spentUsd?: number, totalUsd?: number | null, issuer?: string | null, underlying?: string | null }): { ok: true } | { ok: false, rule: Exclude<PolicyRule, 'needs_approval' | 'max_gap'>, why: string }
 /** True when a buy of `usd` needs the user's approval under the policy. */
 export function needsApproval (policy: Readonly<Policy> | null, usd: number): boolean
 /** The policy's day, in ms: a rolling 24 hours. */
 export const POLICY_DAY_MS: number
 /** How long an allowed buy holds its dollars against the day before recordBuy or releaseBuy, in ms: the whole day (24 h). An allow nobody records or releases counts as spent. */
 export const POLICY_HOLD_MS: number
+/** Records the journal keeps in memory by default (1000). */
+/** What a caller does with a decision (0.6.6). */
+export type ReasonAction = 'buy_ok' | 'do_not_buy' | 'ask_human' | 'ask_again_later'
+/** Every reason_code a decision can carry, closed (0.6.6). Shared with the server's check_before_buy where the meaning is the same. */
+export type ReasonCode =
+  | 'listed'
+  | 'impostor' | 'not_listed' | 'wrong_stock' | 'paused' | 'delisted' | 'invalid_input' | 'prefix_mismatch' | 'other_issuer'
+  | 'other_issuer_list' | 'not_on_issuer_list' | 'identity_unreadable' | 'issuer_names_other' | 'issuer_contradicts' | 'malformed'
+  | 'factory_conflict' | 'issuer_prefix_mismatch'
+  | 'no_amount' | 'max_per_buy' | 'max_per_day' | 'ticker_denied' | 'ticker_not_allowed' | 'max_gap' | 'needs_approval'
+  | 'registry_unavailable' | 'rate_limited' | 'no_list_proof' | 'list_stale' | 'list_too_old' | 'issuer_list_unconfirmed'
+  | 'chain_unreadable' | 'head_ahead' | 'head_stale' | 'sequencer_down' | 'sequencer_grace' | 'sequencer_unknown' | 'pause_unread'
+/** Each code with its action when the buy is refused; listed is buy_ok. */
+export const REASON_CODES: Readonly<Record<ReasonCode, ReasonAction>>
+export const REASON_ACTIONS: readonly ReasonAction[]
+/** buy_ok for an allow (failOpen included), otherwise the code's action; do_not_buy for a code not in REASON_CODES. */
+export function actionOf (decision: Decision | null | undefined): ReasonAction
+/** A journal head (<path>.head) as the guard writes it (0.6.6). */
+export interface JournalHead {
+  v: 1
+  /** sha256 of the last line, and its number; null and -1 before the first */
+  last: string | null
+  seq: number
+  /** sha256 of the genesis line, record 0 */
+  genesis: string | null
+  /** where the oldest line kept starts: its number and prev; moved only when retention drops a file */
+  oldest: { seq: number, prev: string | null }
+  /** when the guard rebuilt this head from the files' own lines: its own lost or unreadable, or left behind by a stop */
+  rebuilt?: string
+}
+/** True for a head in the form the guard writes. */
+export function journalHeadOk (head: unknown): head is JournalHead
+export const JOURNAL_SIZE: number
+/** A journal file is rotated before it passes this, in bytes (5 MiB). */
+export const JOURNAL_MAX_BYTES: number
+/** Rotated journal files kept (3). */
+export const JOURNAL_KEEP: number
 /** With a policy's maxGapPct: the oldest reading of the gap a buy is held to, in seconds (1800). */
 export const GAP_READING_MAX_AGE_S: number
 

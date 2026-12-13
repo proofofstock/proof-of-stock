@@ -2,6 +2,8 @@
 // SHAPE the site serves (owner, 02.12: a fixture in a shape the site never serves is how a bug reached prod).
 // Run: node scripts/stocks/live-invariants.test.mjs
 import fs from 'node:fs'
+import { leadOf } from '../../evm/core/stocks/check-before-buy.mjs'
+import { marketBlock } from '../../evm/core/stocks/market-block.mjs'
 import { checkAnswers, tally, invariantChecks, keyAllowed, safeSymbol, INVARIANTS_ERROR_SHARE, unknownsOf, NODE_REASONS, NODE_ALERT_MIN, NODE_ALERT_SHARE } from './live-invariants.mjs'
 
 let passed = 0, failed = 0
@@ -20,6 +22,25 @@ check('allow with a failed rule is caught', has(checkAnswers({ t, cbb: cbb('allo
 check('unknown with an unchecked rule is right; a turned-off rule does not count', checkAnswers({ t, cbb: cbb('unknown', [rule('max_premium', null), rule('pool_not_drained_24h', null, false), rule('issuer_listed', true)]) }).violations.length === 0)
 check('a turned-off rule does not count: allow with every enforced rule held', checkAnswers({ t, cbb: cbb('allow', [rule('pool_not_drained_24h', null, false), rule('issuer_listed', true)]) }).violations.length === 0)
 check('a summary that names another decision is caught', has(checkAnswers({ t, cbb: { ...cbb('deny', [rule('max_premium', false)]), summary: 'ALLOW for $50' } }), 'cbb_summary_not_its_decision'))
+for (const session of ['regular', 'pre', 'post', 'closed', 'unknown']) {
+  for (const [decision, ok] of [['allow', true], ['deny', false], ['unknown', null]]) {
+    const a = cbb(decision, [rule('issuer_listed', true), rule('max_premium', ok)], {
+      chain: 'base', usd: 50, symbol: 'AAAc',
+      market: marketBlock(Date.parse('2026-12-13T08:00:00Z'), { session: { session } }),
+    })
+    a.summary = leadOf(a)
+    check(`the served ${session} ${decision} lead agrees with its decision`, !has(checkAnswers({ t, cbb: a }), 'cbb_summary_not_its_decision'))
+    check(`the ${session} lead with a wrong decision is caught`, has(checkAnswers({ t, cbb: { ...a, decision: decision === 'allow' ? 'deny' : 'allow' } }), 'cbb_summary_not_its_decision'))
+  }
+}
+const noted = cbb('deny', [rule('issuer_listed', true), rule('max_premium', false)], { market: { note: 'US market closed.' } })
+for (const ok of [false, null]) {
+  check('a note before the lead of a token no issuer lists is caught', has(checkAnswers({ t, cbb: { ...noted, rules: [rule('issuer_listed', ok), rule('not_lookalike', true), rule('max_premium', false)], summary: 'US market closed. DENY for $50' } }), 'cbb_summary_not_its_decision'))
+}
+// The equal-length wrong prefix catches slicing by length without first matching the note.
+for (const summary of [null, '', 'Unrelated text. DENY for $50', 'X'.repeat(noted.market.note.length + 1) + 'DENY for $50', 'US market closed. ALLOW for $50', 'US market closed.DENY for $50', 'US market closed. US market closed. DENY for $50']) {
+  check('a missing or malformed decision lead is caught', has(checkAnswers({ t, cbb: { ...noted, summary } }), 'cbb_summary_not_its_decision'))
+}
 check('the issuer\'s own token said not listed is caught', has(checkAnswers({ t, cbb: cbb('deny', [rule('issuer_listed', false)]) }), 'cbb_listed_token_said_not_listed'))
 check('quoted with no tokens out is caught', has(checkAnswers({ t, cbb: cbb('allow', [rule('issuer_listed', true)], { quote: { tokens_out: 0 } }) }), 'cbb_quoted_without_tokens'))
 check('a deny of a deep listed token is flagged, not counted as a break', (() => { const r = checkAnswers({ t, cbb: cbb('deny', [rule('issuer_listed', true), rule('max_premium', false)]) }); return r.violations.length === 0 && r.flags.includes('deny_on_deep_listed_token:max_premium') })())

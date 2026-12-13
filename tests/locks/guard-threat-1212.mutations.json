@@ -1,0 +1,154 @@
+{
+  "_finding": "Threat model draft, 12.12, open guard items: a listed answer that also carries a delisting date in the past (or one that cannot be read) is refused, code delisted, whatever failOpen says; both stock lists match the stock a token is, decided by case (outside review of #518): the answer's underlying_symbol, else a lower-case c after an upper-case ticker from an issuer that writes it, else the symbol in upper case; an upper-case C is never stripped; the c suffix only for the issuer that writes it, the underlying ticker when given); two allow lists with nothing in common allow nothing, never read as no allow list.",
+  "target": "packages/proofofstock-guard/index.mjs",
+  "runner": [
+    "node",
+    "packages/proofofstock-guard/index.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a delisting date on a listed answer is not read",
+      "find": "      if (b.delisted_at != null) {\n",
+      "replace": "      if (false) {\n",
+      "expect": "FAIL a listed answer delisted in the past is refused"
+    },
+    {
+      "name": "an unreadable delisting date reads as none",
+      "find": "        if (!Number.isFinite(t) || t <= now()) return",
+      "replace": "        if (Number.isFinite(t) && t <= now()) return",
+      "expect": "FAIL ...a delisting date that cannot be read is refused too"
+    },
+    {
+      "name": "a future delisting refuses today",
+      "find": "        if (!Number.isFinite(t) || t <= now()) return",
+      "replace": "        if (true) return",
+      "expect": "FAIL ...one delisted only from tomorrow is still bought today"
+    },
+    {
+      "name": "a delisted not-listed answer is coded not_listed",
+      "find": "reason_code: b.delisted_at ? 'delisted' : 'not_listed',",
+      "replace": "reason_code: 'not_listed',",
+      "expect": "FAIL ...and a not-listed answer that says when it was delisted carries code delisted"
+    },
+    {
+      "name": "an empty intersection is read as no allow list",
+      "find": "  if (out.allowTickers && !out.allowTickers.length) return Object.freeze(out)",
+      "replace": "  if (out.allowTickers && !out.allowTickers.length) delete out.allowTickers",
+      "expect": "FAIL an empty intersection stays an allow list, empty"
+    },
+    {
+      "name": "the suffix is read for every issuer",
+      "find": "  if (typeof issuer === 'string' && SUFFIX_C_ISSUERS.has(issuer) && SUFFIXED.test(raw)) return raw.slice(0, -1)",
+      "replace": "  if (SUFFIXED.test(raw)) return raw.slice(0, -1)",
+      "expect": "FAIL ...the suffix only from an issuer that writes one"
+    },
+    {
+      "name": "Coinbase's suffix is not read",
+      "find": "  if (typeof issuer === 'string' && SUFFIX_C_ISSUERS.has(issuer) && SUFFIXED.test(raw)) return raw.slice(0, -1)\n",
+      "replace": "",
+      "expect": "FAIL underlyingOf: Coinbase's NVDAc is NVDA"
+    },
+    {
+      "name": "an upper-case C is stripped too (decided on an upper-cased string)",
+      "find": "const SUFFIXED = /^[A-Z.]{1,6}c$/",
+      "replace": "const SUFFIXED = /^[A-Z.]{1,6}[cC]$/",
+      "expect": "FAIL underlyingOf: Coinbase's NVDAc is NVDA and its BAc is BA; BAC is BAC from anyone"
+    },
+    {
+      "name": "the suffix is read in any case",
+      "find": "const SUFFIXED = /^[A-Z.]{1,6}c$/",
+      "replace": "const SUFFIXED = /^[A-Za-z.]{1,6}c$/",
+      "expect": "FAIL ...the suffix only from an issuer that writes one"
+    },
+    {
+      "name": "the underlying ticker is ignored",
+      "find": "  if (u) return u.toUpperCase()\n",
+      "replace": "",
+      "expect": "FAIL ...an underlying ticker given decides alone"
+    },
+    {
+      "name": "an issuer's symbol is read as a claim",
+      "find": "  if (issuer == null) return ticker(raw)\n",
+      "replace": "  if (true) return ticker(raw)\n",
+      "expect": "FAIL ...the suffix only from an issuer that writes one"
+    },
+    {
+      "name": "a claim is read as an issuer's symbol",
+      "find": "  if (issuer == null) return ticker(raw)\n",
+      "replace": "",
+      "expect": "FAIL ...with no issuer (a claim)"
+    },
+    {
+      "name": "the deny list is widened when read (08.12 form)",
+      "find": "  return Object.freeze([...new Set(v.map(ticker))])",
+      "replace": "  const out = v.map(ticker)\n  if (deny) for (const t of v) { const u = String(t).toUpperCase(); out.push(u); if (/^[A-Z0-9.]{2,}C$/.test(u)) out.push(u.slice(0, -1)) }\n  return Object.freeze([...new Set(out)])",
+      "expect": "FAIL a deny written nvdac is the ticker NVDAC"
+    },
+    {
+      "name": "a deny of BA also covers BAC (the 12.12 first form)",
+      "find": "    if (policy.denyTickers.includes(s) || via) return { ok: false, rule: 'ticker_denied', why: deniedWhy(t, s, via, issuer) }",
+      "replace": "    if (policy.denyTickers.includes(s) || via || (/C$/.test(s) && policy.denyTickers.includes(s.slice(0, -1)))) return { ok: false, rule: 'ticker_denied', why: deniedWhy(t, s, via, issuer) }",
+      "expect": "FAIL deny BA never denies BAC, from anyone"
+    },
+    {
+      "name": "an allow list is widened to a trailing C",
+      "find": "  if (policy.allowTickers && !(s && policy.allowTickers.includes(s)))",
+      "replace": "  if (policy.allowTickers && !(s && (policy.allowTickers.includes(s) || (/C$/.test(s) && policy.allowTickers.includes(s.slice(0, -1))))))",
+      "expect": "FAIL the allow list reads the same"
+    },
+    {
+      "name": "the guard does not pass the issuer",
+      "find": "issuer: typeof d.verify.issuer === 'string' ? d.verify.issuer : '', underlying:",
+      "replace": "underlying:",
+      "expect": "FAIL beforeBuy: the answer's symbol is read as the issuer"
+    },
+    {
+      "name": "the guard does not pass underlying_symbol",
+      "find": ", underlying: d.verify.underlying_symbol })",
+      "replace": " })",
+      "expect": "FAIL beforeBuy: an answer's underlying_symbol reaches the policy"
+    },
+    {
+      "name": "a deny does not fail closed on another issuer's TICKERc",
+      "find": "    if (policy.denyTickers.includes(s) || via) return { ok: false, rule: 'ticker_denied', why: deniedWhy(t, s, via, issuer) }",
+      "replace": "    if (policy.denyTickers.includes(s)) return { ok: false, rule: 'ticker_denied', why: deniedWhy(t, s, via, issuer) }",
+      "expect": "FAIL deny NVDA denies NVDAc from any issuer"
+    },
+    {
+      "name": "the fail-closed deny strips an upper-case C too",
+      "find": "  return /^[A-Z.]+c$/.test(raw) ? [raw.slice(0, -1)] : []",
+      "replace": "  return /^[A-Z.]+[cC]$/.test(raw) ? [raw.slice(0, -1)] : []",
+      "expect": "FAIL ...but an upper-case C is never stripped, anywhere"
+    },
+    {
+      "name": "the fail-closed deny overrides a named underlying",
+      "find": "  if (symbolOf(underlying) || symbol == null) return []",
+      "replace": "  if (symbol == null) return []",
+      "expect": "FAIL ...and an underlying ticker given still decides alone"
+    },
+    {
+      "name": "an allow is widened like the deny",
+      "find": "  if (policy.allowTickers && !(s && policy.allowTickers.includes(s)))",
+      "replace": "  if (policy.allowTickers && !(s && (policy.allowTickers.includes(s) || denyAlso(t, underlying).some((x) => policy.allowTickers.includes(x)))))",
+      "expect": "FAIL an allow of NVDA allows NVDAc only from Coinbase"
+    },
+    {
+      "name": "an empty issuer is read as a claim",
+      "find": "  if (issuer == null) return ticker(raw)\n",
+      "replace": "  if (!issuer) return ticker(raw)\n",
+      "expect": "FAIL underlyingOf with an empty issuer"
+    },
+    {
+      "name": "the deny message names the symbol, not the entry",
+      "find": "  if (via) return `${shown || via + 'c'} (${from}) is denied under ${via}: a ticker plus a lower-case c is read as that ticker for a deny.`\n",
+      "replace": "",
+      "expect": "FAIL the deny message names the entry that matched"
+    },
+    {
+      "name": "the deny message repeats any issuer text",
+      "find": "const from = typeof issuer === 'string' && /^[a-z]{1,20}$/.test(issuer) ? `issuer ${issuer}` : 'no issuer named'",
+      "replace": "const from = issuer ? `issuer ${issuer}` : 'no issuer named'",
+      "expect": "FAIL ...and repeats no text that is not a ticker"
+    }
+  ]
+}

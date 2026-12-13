@@ -26,7 +26,7 @@
     },
     {
       "name": "a listed answer without list_proof is allowed",
-      "find": "      if (!p || !p.addresses_sha256) return unknown('the answer carries no list_proof')\n",
+      "find": "      if (!p || !p.addresses_sha256) return unknown('the answer carries no list_proof', 'no_list_proof')\n",
       "replace": "",
       "expect": "FAIL a listed answer without list_proof is unknown and refused"
     },
@@ -44,8 +44,8 @@
     },
     {
       "name": "failOpen lets a contradicted answer through",
-      "find": "return { allow: false, decision: 'unknown', reason: `${tokenAddress} was answered as listed, but it does not have",
-      "replace": "return { allow: failOpen, decision: 'unknown', reason: `${tokenAddress} was answered as listed, but it does not have",
+      "find": "return { allow: false, decision: 'unknown', reason_code: 'prefix_mismatch', reason: `${tokenAddress} was answered as listed, but it does not have",
+      "replace": "return { allow: failOpen, decision: 'unknown', reason_code: 'prefix_mismatch', reason: `${tokenAddress} was answered as listed, but it does not have",
       "expect": "FAIL ...and failOpen does not let it through"
     },
     {

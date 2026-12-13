@@ -98,8 +98,8 @@
     },
     {
       "name": "failOpen lets a sequencer that is not up through",
-      "find": "const noPrice = (why) => ({ ...d, allow: false,",
-      "replace": "const noPrice = (why) => ({ ...d, allow: failOpen,",
+      "find": "const noPrice = (why, code) => ({ ...d, allow: false,",
+      "replace": "const noPrice = (why, code) => ({ ...d, allow: failOpen,",
       "expect": "FAIL the sequencer down: unknown with that reason, and failOpen does not let it through (no price is not an outage)"
     },
     {
