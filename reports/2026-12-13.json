@@ -1,0 +1,57 @@
+{
+ "version": 1,
+ "day": "2026-12-13",
+ "site": "https://proofofstock.com",
+ "started_at": "2026-12-13T22:09:53.220Z",
+ "finished_at": "2026-12-13T22:12:28.217Z",
+ "set": {
+  "counts": {
+   "A": 710,
+   "B": 60,
+   "C": 26,
+   "D": 20
+  },
+  "sha256": "af739c2d5acdb423c82db583e0741cb699686c8fdc8619f7d90bf25aa906af52",
+  "issuer_list_sha256": {
+   "base": "fb018e885b85ba2a1632aca503e995ed63f568c4067143a92fcdbb6c10add0ab",
+   "robinhood": "87471c88b5bd27c7f214cff3583e6e464341d4b37de2fcd8ad1d5aa70c5938b0"
+  }
+ },
+ "metrics": {
+  "false_listed": 0,
+  "false_not_listed": 0,
+  "real_called_fake": 0,
+  "lookalikes": 60,
+  "lookalikes_caught": 60,
+  "minted_wrong": 0,
+  "refused": 0,
+  "not_listed_while_refusing": 0,
+  "asked": 816,
+  "lookalikes_caught_pct": 100,
+  "list_proof": {
+   "base": {
+    "ours": "fb018e885b85ba2a1632aca503e995ed63f568c4067143a92fcdbb6c10add0ab",
+    "issuer": "fb018e885b85ba2a1632aca503e995ed63f568c4067143a92fcdbb6c10add0ab",
+    "match": true
+   },
+   "robinhood": {
+    "ours": "87471c88b5bd27c7f214cff3583e6e464341d4b37de2fcd8ad1d5aa70c5938b0",
+    "issuer": "87471c88b5bd27c7f214cff3583e6e464341d4b37de2fcd8ad1d5aa70c5938b0",
+    "match": true
+   }
+  },
+  "price_evidence": {
+   "tried": 1,
+   "onchain": 1,
+   "same_bytes": 1,
+   "none": 0
+  },
+  "verify_ms": {
+   "p50": 679,
+   "p95": 967,
+   "batches": 17
+  }
+ },
+ "failures": [],
+ "failures_total": 0
+}

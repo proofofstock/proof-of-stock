@@ -1,6 +1,6 @@
-# Proof of Stock exam, 2026-12-12
+# Proof of Stock exam, 2026-12-13
 
-Asked https://proofofstock.com about 816 tokens whose right answer comes from the issuers, not from us. Set SHA-256 `239471e5f11d26d03636c668bde308b129bec25e6d03ca038e2aaec9e7e62696`; rerun with `node scripts/exam.mjs`.
+Asked https://proofofstock.com about 816 tokens whose right answer comes from the issuers, not from us. Set SHA-256 `af739c2d5acdb423c82db583e0741cb699686c8fdc8619f7d90bf25aa906af52`; rerun with `node scripts/exam.mjs`.
 
 | Check | Result | Target |
 |---|---|---|
@@ -13,7 +13,7 @@ Asked https://proofofstock.com about 816 tokens whose right answer comes from th
 | Base list_proof equals the hash of Coinbase's list | yes | yes |
 | Robinhood list_proof equals the hash of Robinhood's list | yes | yes |
 | Price evidence replayed on chain, same bytes | 1 of 1 on-chain (0 aggregator-only) | all on-chain |
-| /verify batch latency p50 / p95 | 482 / 701 ms | reported as is |
+| /verify batch latency p50 / p95 | 679 / 967 ms | reported as is |
 
 Set: A 710 issuer-listed, B 60 look-alikes flagged this week, C 26 strangers, D 20 asked on the other chain.
 
