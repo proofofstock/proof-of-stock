@@ -1,0 +1,28 @@
+{
+  "_finding": "Owner's review, 12.12: every code carries the one action it asks of the agent; no answer without a definite verdict says buy or do not buy, and a payment of unknown outcome is never retried.",
+  "target": "evm/core/stocks/answer-codes.mjs",
+  "runner": [
+    "node",
+    "apps/answer-codes.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "no verdict reads as buy ok",
+      "find": "cannot_tell: 'ask_again_later',",
+      "replace": "cannot_tell: 'buy_ok',",
+      "expect": "FAIL no definite \"do not buy\" or \"buy ok\" without a definite answer"
+    },
+    {
+      "name": "a payment of unknown outcome reads as ask again",
+      "find": "payment_unknown: 'do_not_pay_again',",
+      "replace": "payment_unknown: 'ask_again_later',",
+      "expect": "FAIL a payment of unknown outcome is do_not_pay_again"
+    },
+    {
+      "name": "a listed answer from a last good copy reads as listed",
+      "find": "x?.list_stale === true ? 'list_stale' : 'issuer_listed'",
+      "replace": "'issuer_listed'",
+      "expect": "FAIL listed, from a last good copy: list_stale"
+    }
+  ]
+}

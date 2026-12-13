@@ -101,10 +101,39 @@ console.log('MCP')
   const cb = await mcp('check_before_buy', { chain: 'base', token: OUT, usd: 25 })
   check('check_before_buy: the lead carries the note', cb.content[0].text.includes(cb.structuredContent.rules.find((x) => x.rule === 'issuer_listed').evidence.coverage_note), cb.content[0].text)
 }
+console.log('answer codes over HTTP and MCP (evm/core/stocks/answer-codes.mjs)')
+{
+  const vL = await get(`/verify?chain=base&address=${LISTED}`), vO = await get(`/verify?chain=base&address=${OUT}`), vC = await get(`/verify?chain=base&address=${COPY}`)
+  check('/verify: issuer_listed, not_listed and imitates as code', vL.code === 'issuer_listed' && vO.code === 'not_listed' && vC.code === 'imitates', [vL.code, vO.code, vC.code].join())
+  check('...with their actions', vL.action === 'buy_ok' && vO.action === 'do_not_buy' && vC.action === 'do_not_buy', [vL.action, vO.action, vC.action].join())
+  const vb = await get(`/verify?chain=base&addresses=${LISTED},${OUT}`)
+  check('/verify batch: each result has its code', vb.results[0].code === 'issuer_listed' && vb.results[1].code === 'not_listed', vb.results.map((r) => r.code).join())
+  const pL = await get(`/api/passport?chain=base&address=${LISTED}`), pO = await get(`/api/passport?chain=base&address=${OUT}`), pC = await get(`/api/passport?chain=base&address=${COPY}`)
+  check('/api/passport: issuer_listed, not_listed and imitates as code', pL.code === 'issuer_listed' && pO.code === 'not_listed' && pC.code === 'imitates', [pL.code, pO.code, pC.code].join())
+  const fE = await get('/api/find?chain=base&q=NVDAc'), fN = await get('/api/find?chain=base&q=zzzz')
+  check('/api/find: an exact match is issuer_listed, none is not_listed', fE.code === 'issuer_listed' && fN.code === 'not_listed', [fE.code, fN.code].join())
+  const bad = await fetch(base + '/api/passport?chain=base&address=nope', { headers: ip() })
+  const badB = await bad.json()
+  check('an HTTP error names its code: 400 is bad_arguments', bad.status === 400 && badB.code === 'bad_arguments' && badB.action === 'fix_arguments', badB)
+  const nf = await fetch(base + '/api/nothing-here', { headers: ip() })
+  check('...and 404 is not_found', nf.status === 404 && (await nf.json()).code === 'not_found')
+  const mp = await mcp('stock_passport', { chain: 'base', address: OUT }), mc = await mcp('stock_passport', { chain: 'base', address: COPY }), ml = await mcp('stock_passport', { chain: 'base', address: LISTED })
+  check('MCP stock_passport: the code and action in structuredContent', mp.structuredContent.action === 'do_not_buy' && ml.structuredContent.action === 'buy_ok' && mp.structuredContent.code === 'not_listed' && mc.structuredContent.code === 'imitates' && ml.structuredContent.code === 'issuer_listed', [mp, mc, ml].map((x) => x.structuredContent.code).join())
+  const mvb = await mcp('verify_stock_tokens', { chain: 'base', addresses: [LISTED, OUT] })
+  check('MCP verify_stock_tokens: the batch is not_listed, each result keeps its own code', mvb.structuredContent.code === 'not_listed' && mvb.structuredContent.results.map((r) => r.code).join() === 'issuer_listed,not_listed', mvb.structuredContent.code)
+  const mf = await mcp('find_stock_token', { chain: 'base', query: 'zzzz' })
+  check('MCP find_stock_token: no match is not_listed', mf.structuredContent.code === 'not_listed', mf.structuredContent.code)
+  const raw = await (await fetch(base + '/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...ip() }, body: JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'stock_passport', arguments: { chain: 'base', address: 'nope' } } }) })).json()
+  check('MCP: a refused argument carries its code and action in error.data', raw.error?.data?.code === 'bad_arguments' && raw.error.data.action === 'fix_arguments', JSON.stringify(raw.error))
+}
 console.log('B: the latest read of the list failed (its last good copy still answers)')
 {
   down = true
   await app.refreshAll()
+  for (const query of ['/api/find?q=NVDAc', '/api/find?chain=base&q=NVDAc']) {
+    const stale = await get(query)
+    check('an exact search from a failed registry asks again later, across chains too', stale.code === 'list_stale' && stale.action === 'ask_again_later' && stale.list_stale === true)
+  }
   const u = await get(`/verify?chain=base&address=${OUT}`)
   check('verify: no verdict, never "Not on the issuer lists"', u.listed === false && /^No verdict: the latest read/.test(u.coverage_note || '') && !/Not on the issuer lists/.test(u.coverage_note) && !u.coverage_note.includes('()'), JSON.stringify([u.listed, u.coverage_note]))
   const p = await get(`/api/passport?chain=base&address=${OUT}`)
@@ -113,6 +142,9 @@ console.log('B: the latest read of the list failed (its last good copy still ans
   check('stock_passport leads CANNOT TELL, never "NOT an issuer token"', /^CANNOT TELL/.test(m.content[0].text) && !/NOT an issuer token/.test(m.content[0].text), m.content[0].text)
   const mv = await mcp('verify_stock_tokens', { chain: 'base', addresses: [OUT] })
   check('verify_stock_tokens says CANNOT TELL, not "not listed"', /^CANNOT TELL for 1 of 1/.test(mv.content[0].text) && !/not listed/.test(mv.content[0].text), mv.content[0].text)
+  check('no verdict as code: /verify, /api/passport and the MCP passport and batch say cannot_tell', u.code === 'cannot_tell' && p.code === 'cannot_tell' && m.structuredContent.code === 'cannot_tell' && mv.structuredContent.code === 'cannot_tell' && u.action === 'ask_again_later' && m.structuredContent.action === 'ask_again_later', [u.code, p.code, m.structuredContent.code, mv.structuredContent.code].join())
+  const fz = await get('/api/find?chain=base&q=zzzz')
+  check('/api/find with no match from a last good copy: cannot_tell', fz.code === 'cannot_tell', fz.code)
   down = false
 }
 await app.stop()

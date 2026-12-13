@@ -1,0 +1,28 @@
+{
+  "_finding": "Follow-up of #511, 12.12: the MCP code is ours, set after the body, and a JSON-RPC error carries its code in error.data.",
+  "target": "apps/stocks-mcp-http.mjs",
+  "runner": [
+    "node",
+    "apps/mcp-injection.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a provider code stands in for ours",
+      "find": "...body, ...ours } : { ...body, ...ours }",
+      "replace": "...ours, ...body } : { ...body, ...ours }",
+      "expect": "FAIL a provider's code never stands in for ours"
+    },
+    {
+      "name": "a code not on the list is passed on",
+      "find": "    if (!isAnswerCode(body.code)) delete body.code\n",
+      "replace": "",
+      "expect": "FAIL ...and a code not on the list is dropped, never passed on"
+    },
+    {
+      "name": "a provider action stands in for ours",
+      "find": "const ours = c ? { code: c, action: ACTION_OF[c] } : {}",
+      "replace": "const ours = c ? { code: c } : {}",
+      "expect": "FAIL ...nor its action: buy_ok becomes do_not_buy"
+    }
+  ]
+}

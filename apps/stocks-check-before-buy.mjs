@@ -13,7 +13,7 @@
 // ⚠ BUSY IS NOT UNKNOWN. A quote source over its share answers 503 with Retry-After, as simulate_buy does: the caller
 //   asks again in seconds, rather than reading "unknown" as a property of the token.
 
-import { ownError, busyTailOf } from './mcp-errors.mjs'
+import { ownErrorOf, busyTailOf } from './mcp-errors.mjs'
 import {
   parseInput, policyFromQuery, simulateArgsOf, assemble, assembleNoVerdict, unitsOf, DEFAULT_POLICY, POLICY_FIELDS, FIXED_RULES,
   DEFAULT_MAX_PRICE_IMPACT, MAX_PRICE_IMPACT_MAX, REFERENCE_AGE_MIN_S, REFERENCE_AGE_MAX_S, LIQUIDITY_MAX_USD, WALLET_IN_URL, KEY_WARNING,
@@ -144,7 +144,8 @@ export async function checkToolCall (check, args, ctx, { text, fail, passOffer =
   if (r.status !== 200) {
     const b = r.body || {}
     // A service's text is said only when it is one of our own sentences (apps/mcp-errors.mjs), with no default to the raw text.
-    return fail(ownError(b.error, r.status) + busyTail(b))
+    const e = ownErrorOf(b, r.status)
+    return fail(e.text + busyTail(b), e.code)
   }
   return text(r.body, r.body.summary)
 }

@@ -1,0 +1,34 @@
+{
+  "_finding": "Follow-up of #511, 12.12: an error sentence is chosen by its code; a payment of unknown outcome, a pass out of credits and a rate limit are said in our fixed words whatever the text.",
+  "target": "apps/mcp-errors.mjs",
+  "runner": [
+    "node",
+    "apps/mcp-errors.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a payment of unknown outcome by code reads as its text",
+      "find": "  if (code === 'payment_unknown') return { code, text: paymentUnknownSentence(b?.request_id) }\n",
+      "replace": "",
+      "expect": "FAIL simulate_buy: a payment of unknown outcome, by code, any text → payment_unknown, in our words"
+    },
+    {
+      "name": "a rate limit by code reads as its text",
+      "find": "new Set(['payment_unknown', 'pass_no_credits', 'rate_limited'])",
+      "replace": "new Set(['payment_unknown', 'pass_no_credits'])",
+      "expect": "FAIL simulate_buy: a rate limit, by code, whatever the text → rate_limited, in our words"
+    },
+    {
+      "name": "an older body with no code loses its money code",
+      "find": "const PROSE_CODE = [[/^the payment could not be finished",
+      "replace": "const PROSE_CODE = [], _PC = [[/^the payment could not be finished",
+      "expect": "FAIL simulate_buy: a payment of unknown outcome from an older body with no code → payment_unknown, in our words"
+    },
+    {
+      "name": "a code not on the list is taken",
+      "find": "isErrorCode(b?.code) ? b.code :",
+      "replace": "typeof b?.code === 'string' ? b.code :",
+      "expect": "FAIL ownErrorOf: a code not on the list is never taken, the status decides"
+    }
+  ]
+}

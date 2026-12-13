@@ -1,0 +1,5 @@
+{
+  "target": "apps/stocks-web.mjs",
+  "runner": ["node", "apps/not-listed-wording.test.mjs"],
+  "mutations": [{"name":"cross-chain search drops failed registry state","find":"const staleMatch = found.matches.some((m) => Boolean(registries.get(m.chain)?.error))","replace":"const staleMatch = false","expect":"FAIL an exact search from a failed registry asks again later, across chains too"}]
+}

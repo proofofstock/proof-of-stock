@@ -54,7 +54,7 @@ console.log('the summaries')
   const pp = { in_registry: true, issuer: { name: 'coinbase', symbol: 'NVDAc' }, reference: { price_usd: 180, age_s: 64800 }, latest: { dex_price_usd: 183.6, premium: 0.02, age_s: 300 }, notes: [], market: sat }
   check('a listed passport\'s lead puts the session\'s line first', passportLead(pp, 'Base', pct, usd).startsWith(sat.note + ' ISSUER-LISTED: NVDAc'))
   check('...and none in the regular session', passportLead({ ...pp, market: marketBlock(Date.parse('2026-12-08T15:00:00Z')) }, 'Base', pct, usd).startsWith('ISSUER-LISTED'))
-  check('a look-alike\'s passport carries no price: its lead is unchanged', passportLead({ in_registry: false, address: '0x' + '44'.repeat(20), resembles: null, market: sat }, 'Base', pct, usd).startsWith('NOT an issuer token'))
+  check('a look-alike\'s passport carries no price: its lead is unchanged', passportLead({ in_registry: false, address: '0x' + '44'.repeat(20), resembles: null, coverage_verdict: 'definite', market: sat }, 'Base', pct, usd).startsWith('NOT an issuer token'))
   const g = gapsLead({ chains: {}, missing: [], market_now: { session: 'closed', reason: 'weekend' }, market: sat }, pct)
   check('the largest gaps put the session\'s line first, and do not say the session twice', g.startsWith(sat.note) && !g.includes('The US stock market is closed now'), g)
   const g2 = gapsLead({ chains: {}, missing: [], market_now: { session: 'regular' }, market: marketBlock(Date.parse('2026-12-08T15:00:00Z')) }, pct)

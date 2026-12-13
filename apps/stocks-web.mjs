@@ -103,6 +103,7 @@ import { createAsn } from './stocks-asn.mjs'
 import { ANCHOR_FILE_RE, anchorDays, anchorFor } from '../scripts/stocks/anchor.mjs'
 import { makeReceipt, LIST_CHAIN_HEADER } from '../evm/core/stocks/receipt.mjs'
 import { coverageFields } from '../evm/core/stocks/coverage.mjs'
+import { errorCodeOf, decisionCodeOf, isErrorCode, codeFields, paymentUnknownSentence, PAYMENT_UNKNOWN_RETRY_S, PASS_NO_CREDITS } from '../evm/core/stocks/answer-codes.mjs'
 // valid_until, checked_block and code_fingerprint on every verdict (evm/core/stocks/code-fingerprint.mjs, apps/code-reader.mjs).
 import { bindingOf, earliestValidUntil } from '../evm/core/stocks/code-fingerprint.mjs'
 import { createCodeReader } from './code-reader.mjs'
@@ -628,9 +629,13 @@ export function createStocksWeb ({
       // module without end (outside review of the fix). A paying client retrying once is far below the cap.
       failNoted(key)
       // The minute only, and a running number so two failures in one minute (or one millisecond) are two alerts.
+      // A request id of ours (random, never the client's or the payer's), said to the client and written to the journal
+      // with the alert, so a letter to hello@ is matched to this failure by hand (follow-up of #511). Never on the public
+      // status list: anyone could quote an id read there.
+      const requestId = crypto.randomBytes(8).toString('hex')
       purchaseUnknown.push({ route, at: new Date(Math.floor(now() / 60e3) * 60e3).toISOString(), n: ++purchaseUnknownSeq }); if (purchaseUnknown.length > 50) purchaseUnknown.shift()
-      log('[x402] ALERT purchase outcome unknown on ' + route + ': ' + String(e && e.message || e).replace(/\s+/g, ' ').slice(0, 160))
-      return { ok: false, pending: true, status: 503, retryAfterS: 30, error: 'the payment could not be finished and its outcome is not known: the USDC may have moved. Do not sign a new payment for this. Sending the same request again after 30 seconds gives the pass if the payment is found; if it is refused as already used, write to hello@proofofstock.com with the transaction or the authorization nonce, and it is reconciled by hand.' }
+      log('[x402] ALERT purchase outcome unknown on ' + route + ' (request id ' + requestId + '): ' + String(e && e.message || e).replace(/\s+/g, ' ').slice(0, 160))
+      return { ok: false, pending: true, status: 503, retryAfterS: PAYMENT_UNKNOWN_RETRY_S, code: 'payment_unknown', requestId, error: paymentUnknownSentence(requestId) }
     }
   }
   // The paid routes, as catalogues read them (apps/x402-discovery.mjs): the Bazaar extension in their 402, and /openapi.json.
@@ -1115,6 +1120,12 @@ export function createStocksWeb ({
   }
 
   function send (res, status, body, type = 'application/json; charset=utf-8', extra = {}) {
+    // Every JSON error names its code (evm/core/stocks/answer-codes.mjs): the route's own, else the status's. A 402 is
+    // x402's own body and is left as the protocol writes it; a JSON-RPC error carries it in error.data.
+    if (status >= 400 && status !== 402 && body && typeof body === 'object' && !Buffer.isBuffer(body)) {
+      if (typeof body.error === 'string') body = { ...body, ...codeFields(isErrorCode(body.code) ? body.code : errorCodeOf(status)) }
+      else if (body.jsonrpc && body.error && typeof body.error === 'object') body = { ...body, error: { ...body.error, data: { ...(body.error.data || {}), ...codeFields(isErrorCode(body.error.data?.code) ? body.error.data.code : errorCodeOf(status)) } } }
+    }
     const buf = Buffer.isBuffer(body) ? body : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body))
     // A route whose answer decides about a token (countUse below) keeps that answer's verdict classes for its row.
     if (res.countVerdicts && status < 400 && body && typeof body === 'object' && !Buffer.isBuffer(body)) res.verdicts = verdictsOf(body)
@@ -1567,6 +1578,8 @@ export function createStocksWeb ({
       r.body.case = caseSummary(chain, r.body.address)
       // What "not listed" covers (evm/core/stocks/coverage.mjs), from the lists this very answer read.
       Object.assign(r.body, coverageFields({ chain, registriesChecked: r.body.registries_checked, unread: r.body.co_registries_unavailable || [], stale: proofOf(chain, reg).stale === true, listed: r.body.listed, imitatesSymbol: r.body.impostor ? r.body.impostor.imitates_symbol ?? null : undefined }))
+      // The decision as a code (evm/core/stocks/answer-codes.mjs): only a definite verdict is not_listed or imitates.
+      Object.assign(r.body, codeFields(decisionCodeOf(r.body, r.body.listed === true)))
       // How long this answer holds and the code it was about. The list that decided: a co-issuer's when it listed the
       // address (its list_proof's read_at), else this chain's issuer's.
       const coAt = r.body.listed && r.body.issuer !== CHAINS[chain].issuer ? Date.parse(r.body.list_proof?.read_at) : NaN
@@ -1768,12 +1781,15 @@ export function createStocksWeb ({
     const r = findAcross({ [c]: { records: lr.raw } }, q, 1000)
     return r.matches.filter((m) => lr.held.has(m.address)).map((m) => ({ chain: c, symbol: m.symbol, address: m.address, reason: lr.held.get(m.address).reason, match_quality: m.match_quality, normalized: Boolean(r.query_normalized) }))
   }
+  // A search's code: an exact match is issuer_listed; anything else only on a definite verdict (evm/core/stocks/answer-codes.mjs).
+  const findCode = (found, cov) => codeFields(decisionCodeOf(cov || {}, found.match === 'exact' && found.matches.length > 0))
   /** find_stock_token's answer on one chain, from memory: the matches, the held records, the source. */
   function findOn (c, q) {
     const { byChain } = loaded(); if (!byChain[c]) throw unavailable(`the ${c} registry is not loaded yet`)
     const found = findAcross({ [c]: byChain[c] }, q)
     // The search reads the chain's own issuer list only: that is what a "no match" covers, said (evm/core/stocks/coverage.mjs).
-    return { ...found, ...coverageFields({ chain: c, registriesChecked: [`${CHAINS[c].issuer}:${c}`], stale: Boolean(registries.get(c)?.error), listed: found.matches.length > 0 }), ...heldMatches([c], q), ...sourceOf(c) }
+    const cov = coverageFields({ chain: c, registriesChecked: [`${CHAINS[c].issuer}:${c}`], stale: Boolean(registries.get(c)?.error), listed: found.match === 'exact' && found.matches.length > 0 })
+    return { ...found, ...cov, ...findCode(found, cov), ...heldMatches([c], q), ...sourceOf(c) }
   }
   // simulate_buy (docs/simulate-buy-tz.md): the verdict from the very functions verify_stock_tokens, find_stock_token and
   // get_stock_passport call, against one snapshot; the quotes and the dry run in apps/stocks-simulate.mjs, the only module
@@ -2035,7 +2051,10 @@ export function createStocksWeb ({
     const r = await purchaseOrUnknown(pay.header, key, { resource: resourceOf(req), extensions: null }, 'limit')
     if (!r.ok) {
       if (!r.pending) failNoted(key)
-      const body = mcp ? { jsonrpc: '2.0', id: null, error: { code: -32000, message: r.error } } : { error: r.error, ...(r.pending ? { pending: true } : {}) }
+      // The code beside the text (evm/core/stocks/answer-codes.mjs): payment_unknown with its request id, so an agent
+      // branches on a field, never on our prose; in JSON-RPC it rides in error.data.
+      const meta = { ...codeFields(r.code || (r.status === 429 ? 'rate_limited' : 'refused')), ...(r.requestId ? { request_id: r.requestId } : {}), ...(r.retryAfterS ? { retry_after_s: r.retryAfterS } : {}) }
+      const body = mcp ? { jsonrpc: '2.0', id: null, error: { code: -32000, message: r.error, data: meta } } : { error: r.error, ...(r.pending ? { pending: true } : {}), ...meta }
       // A pending settlement carries its transaction in the receipt header, as x402 v2's settlement_pending does.
       send(res, r.status || 402, body, undefined, { ...headers, ...cors, ...noStore, ...PAY_EXPOSE, ...receiptHeaders(r, pay.version), ...(r.retryAfterS ? { 'retry-after': String(r.retryAfterS) } : {}) })
       return true
@@ -2081,7 +2100,7 @@ export function createStocksWeb ({
     const r = await purchaseOrUnknown(pay.header, key, { resource: resourceOf(req), extensions }, 'pass')
     if (!r.ok) {
       if (!r.pending) failNoted(key)
-      send(res, r.status || 402, { error: r.error, ...(r.pending ? { pending: true } : {}) }, undefined, { ...cors, ...noStore, ...PAY_EXPOSE, ...receiptHeaders(r, pay.version), ...(r.retryAfterS ? { 'retry-after': String(r.retryAfterS) } : {}) })
+      send(res, r.status || 402, { error: r.error, ...(r.pending ? { pending: true } : {}), ...codeFields(r.code || (r.status === 429 ? 'rate_limited' : 'refused')), ...(r.requestId ? { request_id: r.requestId } : {}) }, undefined, { ...cors, ...noStore, ...PAY_EXPOSE, ...receiptHeaders(r, pay.version), ...(r.retryAfterS ? { 'retry-after': String(r.retryAfterS) } : {}) })
       return true
     }
     passFails.delete(key)
@@ -2124,7 +2143,7 @@ export function createStocksWeb ({
       return send(res, 503, { error: 'the series could not be read; no credits were spent' }, undefined, { ...noStore, 'retry-after': '60' })
     }
     // Two requests of one client at once may both pass the gate; only one spends the last credits.
-    if (!seriesBudget.take(key, until(), q.cost)) return send(res, 429, { error: 'this pass has no series credits left for this request; buy another pass' }, undefined, { ...noStore, 'retry-after': '1' })
+    if (!seriesBudget.take(key, until(), q.cost)) return send(res, 429, { error: PASS_NO_CREDITS, ...codeFields('pass_no_credits') }, undefined, { ...noStore, 'retry-after': '1' })
     body.credits = { cost: q.cost, left: seriesBudget.left(key, until()), per_pass: seriesBudget.perPass }
     // Paid: never shared by a cache, at the edge or anywhere else.
     return send(res, 200, body, undefined, noStore)
@@ -2787,12 +2806,16 @@ export function createStocksWeb ({
       if (!q) return send(res, 400, { error: 'q is required' })
       const found = findAcross(scope, q)
       // One chain: what a no match covers (evm/core/stocks/coverage.mjs). Across chains each match names its own.
-      return send(res, 200, { ...found, ...(chain ? coverageFields({ chain, registriesChecked: [`${CHAINS[chain].issuer}:${chain}`], stale: Boolean(registries.get(chain)?.error), listed: found.matches.length > 0 }) : {}), ...heldMatches(chain ? [chain] : Object.keys(CHAINS), q), missing }, undefined, { 'cache-control': 'public, max-age=60' })
+      const staleMatch = found.matches.some((m) => Boolean(registries.get(m.chain)?.error))
+      const cov = chain ? coverageFields({ chain, registriesChecked: [`${CHAINS[chain].issuer}:${chain}`], stale: Boolean(registries.get(chain)?.error), listed: found.match === 'exact' && found.matches.length > 0 }) : staleMatch ? { list_stale: true } : {}
+      return send(res, 200, { ...found, ...cov, ...findCode(found, cov), ...heldMatches(chain ? [chain] : Object.keys(CHAINS), q), missing }, undefined, { 'cache-control': 'public, max-age=60' })
     }
     if (sub === '/api/passport') {
       const r = await passportOf(chain, url.searchParams.get('address'), url.searchParams.get('hours'))
       // The chart's points only for a caller that draws them.
       if (r.status === 200 && url.searchParams.get('series') !== '1') { const { series_points: _sp, ...rest } = r.body; r.body = rest }
+      // The decision as a code (evm/core/stocks/answer-codes.mjs), by the same fail-closed rule as the MCP lead.
+      if (r.status === 200 && r.body) r.body = { ...r.body, ...codeFields(decisionCodeOf(r.body, r.body.in_registry === true)) }
       return send(res, r.status, r.body, undefined, r.status === 200 ? { 'cache-control': 'public, max-age=60' } : r.status === 503 ? { 'retry-after': '30' } : {})
     }
     return send(res, 404, { error: 'not found' })

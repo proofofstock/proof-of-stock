@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "check_before_buy's MCP error says the service's text",
-      "find": "    return fail(ownError(b.error, r.status) + busyTail(b))",
-      "replace": "    return fail(String(b.error || 'unavailable') + busyTail(b))",
+      "find": "    return fail(e.text + busyTail(b), e.code)",
+      "replace": "    return fail(String(b.error || 'unavailable') + busyTail(b), e.code)",
       "expect": "FAIL a service's error and pass offer are never said, with no option given"
     }
   ]

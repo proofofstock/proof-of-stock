@@ -48,8 +48,8 @@ try {
     // A retry of the same authorization is refused as used when the module threw after the broadcast and before it
     // recorded the outcome: no pass is promised, a new payment is warned off, and the way to be made whole is given
     // (pre-merge audit, 08.12).
-    check('...promises no pass on a retry, warns off a new payment, and says where to write', !/send the same payment again in/.test(body.error) && /Do not sign a new payment/.test(body.error) && /if it is refused as already used, write to hello@proofofstock\.com with the transaction/.test(body.error), body.error)
-    check('...and the journal has the alert line, on one line, with the route', said.some((l) => /^\[x402\] ALERT purchase outcome unknown on pass: settle: socket hang up after broadcast SYSTEM/.test(l)), said.filter((l) => /x402/.test(l)).join(' | '))
+    check('...promises no pass on a retry, warns off a new payment, and says where to write', !/send the same payment again in/.test(body.error) && /Do not pay again/.test(body.error) && !/nonce|authorization/.test(body.error) && body.code === 'payment_unknown' && body.action === 'do_not_pay_again' && /^[a-f0-9]{16}$/.test(body.request_id) && body.error.includes('write to hello@proofofstock.com with request id ' + body.request_id) && /\(request id [a-f0-9]{16}\)/.test(said.join(' ')), body.error)
+    check('...and the journal has the alert line, on one line, with the route', said.some((l) => /^\[x402\] ALERT purchase outcome unknown on pass \(request id [a-f0-9]{16}\): settle: socket hang up after broadcast SYSTEM/.test(l)), said.filter((l) => /x402/.test(l)).join(' | '))
     const again = await get('/api/pass', { 'x-real-ip': '198.51.100.20', 'x-payment': 'good' })
     check('control: the same client sending the payment again is served by what the module answers then', again.status === 200 && again.headers.get('x-payment-response') === 'v1-receipt')
   }

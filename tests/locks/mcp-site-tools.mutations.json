@@ -38,7 +38,7 @@
     },
     {
       "name": "an archive refusal is passed on as an answer",
-      "find": "        if (r.status !== 200) return fail(ownError(r.error, r.status))\n",
+      "find": "        if (r.status !== 200) return failOf(r, r.status)\n",
       "replace": "\n",
       "expect": "FAIL a future day is an error in the archive's words, never an answer"
     }

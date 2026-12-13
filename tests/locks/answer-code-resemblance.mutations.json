@@ -1,0 +1,5 @@
+{
+  "target": "evm/core/stocks/answer-codes.mjs",
+  "runner": ["node", "apps/answer-codes.test.mjs"],
+  "mutations": [{"name":"bare ticker becomes an imitation","find":"STRONG_RESEMBLANCE_KINDS.includes(x.resembles?.kind)","replace":"x.resembles","expect":"FAIL definite, a bare ticker resemblance: not_listed"}]
+}

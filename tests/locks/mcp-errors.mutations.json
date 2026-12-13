@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "an error echoes the service's text",
-      "find": "  return OWN_ERRORS.some((re) => re.test(t)) ? t : STATUS_ERROR[status] || 'the service is unavailable right now; try again in a minute'",
-      "replace": "  return String(m || 'unavailable')",
+      "find": "  return { code, text: OWN_ERRORS.some((re) => re.test(m)) ? m : CODE_SENTENCE[code] }",
+      "replace": "  return { code, text: String(b?.error || 'unavailable') }",
       "expect": "FAIL simulate_buy failing: the error holds none of the stranger's words"
     },
     {

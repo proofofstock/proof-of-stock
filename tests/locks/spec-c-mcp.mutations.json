@@ -14,8 +14,8 @@
     },
     {
       "name": "the verify batch does not put the line first",
-      "find": "listed.length ? withMarketLine(market, parts.join(' ')) : parts.join(' '))",
-      "replace": "parts.join(' '))",
+      "find": "listed.length ? withMarketLine(market, parts.join(' ')) : parts.join(' '),",
+      "replace": "parts.join(' '),",
       "expect": "FAIL verify_stock_tokens: market in the answer, the line first"
     },
     {

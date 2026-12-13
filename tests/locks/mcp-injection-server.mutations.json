@@ -68,8 +68,8 @@
     },
     {
       "name": "no verdict decided by the note's words, not the field",
-      "find": "x.coverage_verdict === 'none' || ",
-      "replace": "",
+      "find": "export const noVerdictOf = noVerdict",
+      "replace": "export const noVerdictOf = (x) => Boolean(x) && typeof x.coverage_note === 'string' && /^No verdict/.test(x.coverage_note)",
       "expect": "FAIL get_stock_passport: a reworded note with coverage_verdict none still leads CANNOT TELL"
     },
     {
@@ -80,8 +80,8 @@
     },
     {
       "name": "find trails the no-verdict note after \"No issuer-listed token\"",
-      "find": "!n && r.match !== 'exact' && noVerdictOf(r)",
-      "replace": "false",
+      "find": "r.match !== 'exact' && noVerdictOf(r)\n          ?",
+      "replace": "false\n          ?",
       "expect": "FAIL find_stock_token: another issuer's list unread, no match leads CANNOT TELL"
     },
     {

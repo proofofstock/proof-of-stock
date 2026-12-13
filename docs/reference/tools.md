@@ -113,6 +113,47 @@ Argument validation is strict: an unknown argument, a wrong type, a string that 
 number or a list of the wrong length is `-32602`, never silently corrected. The proxy in front of the app also limits
 each IP to 10 requests per second (burst 40) and 20 open connections, answering 429.
 
+<a id="answer-codes"></a>
+## Answer codes
+
+Every answer that decides about a token, and every error, carries a machine-readable `code` and the `action` it asks
+of the agent: in `structuredContent` for a tool result (an error result too, with its text in `structuredContent.error`),
+in `error.data` for a JSON-RPC error, and in the HTTP body (a `/verify` batch: on each result). Branch on these, never
+on the words: the words may change, the codes and actions do not. Both lists are closed, and each code has exactly one
+action.
+
+| Code | Kind | Action | Means |
+|---|---|---|---|
+| `issuer_listed` | decision | `buy_ok` | on the issuer list read for this answer. As far as this answer goes: check_before_buy decides the rest |
+| `list_stale` | decision | `ask_again_later` | on the issuer list, but the list's latest read failed and the answer is from its last good copy |
+| `imitates` | decision | `do_not_buy` | off the list, and copying a listed token's symbol or name; a definite verdict |
+| `not_listed` | decision | `do_not_buy` | off the issuer lists read; a definite verdict (`coverage_verdict: "definite"`) |
+| `cannot_tell` | decision | `ask_again_later` | no definite verdict: no list read, another issuer's list not read lately, or the answer from a last good copy; also any not-listed answer whose `coverage_verdict` is missing or unknown |
+| `buy_allowed` | decision | `buy_ok` | check_before_buy returned allow under this policy and the evidence's validity |
+| `buy_denied` | decision | `do_not_buy` | check_before_buy returned deny, or simulate_buy refused the token |
+| `buy_unknown` | decision | `ask_again_later` | check_before_buy could not decide; missing evidence never permits a buy |
+| `simulation_only` | decision | `check_before_buy` | simulate_buy returned observations, not a policy decision; a quote alone never permits a buy |
+| `bad_arguments` | error | `fix_arguments` | the request was refused as given |
+| `not_found` | error | `fix_arguments` | nothing is recorded for that, or an unknown path, tool or method |
+| `refused` | error | `fix_arguments` | refused for another reason; the text says which |
+| `rate_limited` | error | `ask_again_later` | over the rate limit; wait for `Retry-After` |
+| `unavailable` | error | `ask_again_later` | the service cannot answer right now |
+| `payment_unknown` | error | `do_not_pay_again` | a payment was sent and its outcome is not known; the answer carries `request_id`. Send the same request again after 30 s, or `GET /api/pass` with no payment (200 while a pass is active); if it stays unknown, write to hello@proofofstock.com with the `request_id` |
+| `pass_no_credits` | error | `buy_pass` | the pass has no series credits left for this request; retrying does not help |
+
+| Action | Means |
+|---|---|
+| `buy_ok` | nothing in this answer stops a purchase |
+| `do_not_buy` | do not buy this token |
+| `ask_again_later` | no answer to act on yet: ask again later, buy nothing on this one |
+| `do_not_pay_again` | a payment may have gone through: never sign a new one for this |
+| `buy_pass` | buy another pass to go on |
+| `fix_arguments` | change the request before sending it again |
+| `check_before_buy` | run check_before_buy with the intended policy before deciding on a purchase |
+
+A tool's error text is chosen from its code; for `bad_arguments` and `unavailable` it may name more precisely what to
+fix. The decision codes follow the leads: only `coverage_verdict: "definite"` gives `not_listed` or `imitates`.
+
 <a id="old-names"></a>
 ## Old tool names
 

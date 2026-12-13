@@ -1,0 +1,22 @@
+{
+  "_finding": "Outside review of #511, second pass, 12.12: a missing or unknown coverage_verdict on a not-listed answer is no verdict.",
+  "target": "evm/core/stocks/answer-codes.mjs",
+  "runner": [
+    "node",
+    "apps/answer-codes.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a missing coverage_verdict reads as definite",
+      "find": "x.coverage_verdict !== 'definite' ||",
+      "replace": "x.coverage_verdict === 'none' ||",
+      "expect": "FAIL no field: cannot_tell"
+    },
+    {
+      "name": "a stale definite answer is a verdict",
+      "find": " || x.list_stale === true ||",
+      "replace": " ||",
+      "expect": "FAIL definite but from a last good copy: cannot_tell"
+    }
+  ]
+}

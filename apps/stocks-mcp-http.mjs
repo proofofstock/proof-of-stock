@@ -25,7 +25,8 @@ import { earliestValidUntil } from '../evm/core/stocks/code-fingerprint.mjs'
 // The session's plain line, first in every summary with a price or a gap outside the regular session (Spec C).
 import { withMarketLine, sessionOnly } from '../evm/core/stocks/market-block.mjs'
 import { boundedTree, boundedString, sentenceSymbol, sentenceCode } from '../evm/core/stocks/untrusted-text.mjs'
-import { ownError, busyTailOf } from './mcp-errors.mjs'
+import { ownErrorOf, busyTailOf } from './mcp-errors.mjs'
+import { noVerdict, decisionCodeOf, isAnswerCode, ACTION_OF, codeFields } from '../evm/core/stocks/answer-codes.mjs'
 export { ownError } from './mcp-errors.mjs'
 
 export const SUPPORTED_VERSIONS = Object.freeze(['2025-06-18', '2025-03-26', '2024-11-05'])
@@ -199,7 +200,10 @@ const COVERAGE_NOTES = [
   `Not on the issuer lists we check for ${NOTE_PLACE} \\(${NOTE_ISSUERS}\\)\\. (It looks like [A-Za-z0-9._-]{1,24}, not [A-Za-z0-9._-]{1,24}: it copies a listed token's symbol or name\\.|It looks like an issuer token, not one: it copies a listed token's symbol or name\\.|A token from another issuer is not covered; this alone does not mean it is fake\\.)`,
 ].map((p) => new RegExp('^(?:' + p + ')$'))
 // No verdict, decided by the field coverage.mjs sets; the note's first words only widen it (fail closed), never narrow it.
-export const noVerdictOf = (x) => Boolean(x) && (x.coverage_verdict === 'none' || (typeof x.coverage_note === 'string' && /^No verdict/.test(x.coverage_note)))
+// ⚠ FAIL CLOSED (outside review of #511): only coverage_verdict 'definite' is a verdict. A missing or unknown field, a
+//   note saying no verdict, or an answer from a last good copy (list_stale) is no verdict, whatever else the answer says.
+//   One rule with the answer's code (evm/core/stocks/answer-codes.mjs).
+export const noVerdictOf = noVerdict
 const NO_VERDICT_WORDS = 'No verdict: the issuer lists for this answer could not all be read as current (coverage_note in the JSON), so it says nothing about whether the token is listed.'
 const STALE_WORDS = ' (issuer list read failed; from last good copy)'
 export const coverOf = (n) => (typeof n === 'string' && n.length <= 400 && COVERAGE_NOTES.some((re) => re.test(n)) ? n : null)
@@ -434,10 +438,17 @@ export function createMcpHttp (data) {
   // ⚠ The body is a provider's (adversarial pass, 12.12): every string in it is bounded and made one visible line
   //   (boundedTree), and our summary is set AFTER it, so a body field named `summary` can never stand in for ours: the
   //   first text block and structuredContent.summary are the same sentence. The JSON block is made from the same copy.
-  const text = (o, lead) => {
+  // `code` (evm/core/stocks/answer-codes.mjs) is ours too: set after the body like the summary, and a body's own code
+  // is kept only when it is one of the closed list.
+  const text = (o, lead, code) => {
     const body = boundedTree(o) || {}
     if (lead) delete body.summary
-    const structured = lead ? { summary: boundedString(String(lead), 'summary'), ...body } : body
+    if (!isAnswerCode(body.code)) delete body.code
+    // The action is always the code's (evm/core/stocks/answer-codes.mjs), never a body's own.
+    const c = isAnswerCode(code) ? code : body.code
+    delete body.action
+    const ours = c ? { code: c, action: ACTION_OF[c] } : {}
+    const structured = lead ? { summary: boundedString(String(lead), 'summary'), ...body, ...ours } : { ...body, ...ours }
     return { content: [...(lead ? [{ type: 'text', text: structured.summary }] : []), { type: 'text', text: JSON.stringify(structured) }], structuredContent: structured }
   }
   const CHAIN_NAME = { base: 'Base', robinhood: 'Robinhood Chain' }
@@ -446,7 +457,14 @@ export function createMcpHttp (data) {
   // An error is a sentence of ours: a provider's text in it is bounded to one line, never raw (adversarial pass, 12.12).
   // The pass offer is ours: built by the site from its own origin and price (data.passOffer), never taken from a service.
   const busyTail = busyTailOf(data.passOffer)
-  const fail = (m) => ({ content: [{ type: 'text', text: boundedString(String(m ?? 'unavailable'), 'error').slice(0, 600) || 'unavailable' }], isError: true })
+  // An error's code beside its text in structuredContent: an agent branches on the code, the text is for reading.
+  const fail = (m, code = 'unavailable') => {
+    const t = boundedString(String(m ?? 'unavailable'), 'error').slice(0, 600) || 'unavailable'
+    const c = isAnswerCode(code) ? code : 'unavailable'
+    return { content: [{ type: 'text', text: t }], structuredContent: { code: c, action: ACTION_OF[c], error: t }, isError: true }
+  }
+  // A service's error: its sentence and code chosen by code (apps/mcp-errors.mjs), with the busy tail.
+  const failOf = (b, status, tail = '') => { const e = ownErrorOf(b || {}, status); return fail(e.text + tail, e.code) }
 
   async function call (name, args = {}, ctx = {}) {
     try {
@@ -455,9 +473,9 @@ export function createMcpHttp (data) {
         if (r.status !== 200) {
           const b = r.body || {}
           // The same sentences as verify_stock_tokens: a held record names its reason, a list that cannot be read says so.
-          if (b.reason) return fail(`No verdict for ${addr(b.address)} on ${CHAIN_NAME[args.chain]}: the issuer's list names it, but the chain does not back it (${code(b.reason)}). No quote is made rather than one without a verdict.`)
-          if (b.error === 'registry unavailable') return fail(`The ${CHAIN_NAME[args.chain]} registry is unavailable right now (registry_age_s: ${num(b.registry_age_s)}). No answer is given rather than a wrong one; try again in a minute.`)
-          return fail(ownError(b.error, r.status) + busyTail(b))
+          if (b.reason) return fail(`No verdict for ${addr(b.address)} on ${CHAIN_NAME[args.chain]}: the issuer's list names it, but the chain does not back it (${code(b.reason)}). No quote is made rather than one without a verdict.`, 'cannot_tell')
+          if (b.error === 'registry unavailable') return fail(`The ${CHAIN_NAME[args.chain]} registry is unavailable right now (registry_age_s: ${num(b.registry_age_s)}). No answer is given rather than a wrong one; try again in a minute.`, 'unavailable')
+          return failOf(b, r.status, busyTail(b))
         }
         return text(r.body, r.body.summary)
       }
@@ -466,7 +484,7 @@ export function createMcpHttp (data) {
       if (name === 'check_before_buy') return await checkToolCall(data.check, args, ctx, { text, fail, passOffer: data.passOffer })
       if (name === 'find_stock_token') {
         const q = String(args.query || '').trim().slice(0, 64)
-        if (!q) return fail('query is required')
+        if (!q) return fail('query is required', 'bad_arguments')
         const r = data.find(args.chain, q)
         const n = r.matches.length
         const total = n + (r.more || 0)
@@ -476,15 +494,17 @@ export function createMcpHttp (data) {
         // as our own words. It stays in the JSON as `query`, where it is data. Same rule as a stranger's token name
         // (evm/core/stocks/untrusted-text.mjs). Found in the security review of 13.11, live on the endpoint.
         const staleFind = r.list_stale === true ? STALE_WORDS : ''
-        // No match and no verdict: the no-verdict sentence comes first (outside review of #511).
+        // No exact match and no verdict, with or without near matches: the no-verdict sentence comes first (outside
+        // review of #511). Near matches are named after it, from the copy that was read.
         const findCov = coverOf(r.coverage_note)
-        return text({ ...r, query: q }, !n && r.match !== 'exact' && noVerdictOf(r)
-          ? `CANNOT TELL on ${CHAIN_NAME[args.chain]}: ${findCov && /^No verdict/.test(findCov) ? findCov : NO_VERDICT_WORDS} No issuer-listed token matched that query in the copy that was read.${r.did_you_mean?.length ? ` Nearest by spelling (see did_you_mean): ${r.did_you_mean.map((m) => sym(m.symbol)).join(', ')}.` : ''} The query is in the answer as \`query\`.`
+        const findCode = r.match === 'exact' && n ? decisionCodeOf(r, true) : decisionCodeOf(r, false)
+        return text({ ...r, query: q }, r.match !== 'exact' && noVerdictOf(r)
+          ? `CANNOT TELL on ${CHAIN_NAME[args.chain]}: ${findCov && /^No verdict/.test(findCov) ? findCov : NO_VERDICT_WORDS} ${n ? `No exact ticker or ISIN match in the copy that was read; ${total} ${total === 1 ? 'matches' : 'match'} by brand, company name or ticker prefix (see match_quality): ${names}.` : 'No issuer-listed token matched that query in the copy that was read.'}${r.did_you_mean?.length ? ` Nearest by spelling (see did_you_mean): ${r.did_you_mean.map((m) => sym(m.symbol)).join(', ')}.` : ''} The query is in the answer as \`query\`.`
           : r.match === 'exact'
           ? `${total} issuer-listed token${total === 1 ? '' : 's'} on ${CHAIN_NAME[args.chain]} ${total === 1 ? 'has' : 'have'} exactly that ticker or ISIN${staleFind}: ${names}.`
           : n
             ? `No issuer-listed token on ${CHAIN_NAME[args.chain]} has that exact ticker or ISIN. ${total} ${total === 1 ? 'matches' : 'match'} by brand, company name or ticker prefix instead (see match_quality)${staleFind}: ${names}. Check that this is the company meant.${r.more ? ` Showing ${n}.` : ''}`
-            : `No issuer-listed token on ${CHAIN_NAME[args.chain]} matches that query by ticker, ISIN or company name.${coverOf(r.coverage_note) ? ' ' + coverOf(r.coverage_note).replace(/^Not on the issuer lists we check/, 'The search reads only the list we check') : ''}${r.did_you_mean?.length ? ` Nearest issuer-listed ${r.did_you_mean.length === 1 ? 'token' : 'tokens'} by spelling, to search again (see did_you_mean): ${r.did_you_mean.map((m) => sym(m.symbol)).join(', ')}.` : ''} The query is in the answer as \`query\`. That says nothing about tokens outside the registry: check a contract address with get_stock_passport.`)
+            : `No issuer-listed token on ${CHAIN_NAME[args.chain]} matches that query by ticker, ISIN or company name.${coverOf(r.coverage_note) ? ' ' + coverOf(r.coverage_note).replace(/^Not on the issuer lists we check/, 'The search reads only the list we check') : ''}${r.did_you_mean?.length ? ` Nearest issuer-listed ${r.did_you_mean.length === 1 ? 'token' : 'tokens'} by spelling, to search again (see did_you_mean): ${r.did_you_mean.map((m) => sym(m.symbol)).join(', ')}.` : ''} The query is in the answer as \`query\`. That says nothing about tokens outside the registry: check a contract address with get_stock_passport.`, findCode)
       }
       if (name === 'verify_stock_tokens') {
         const chain = CHAIN_NAME[args.chain]
@@ -494,17 +514,20 @@ export function createMcpHttp (data) {
         for (const a of args.addresses) {
           const r = data.verify(args.chain, a, reg)
           // Only 'ok' is an answer: any other status, known or not, fails the batch (a check that did not run is no verdict).
-          if (!r || r.status !== 'ok') return fail(r?.body?.reason ? `No verdict for ${addr(r.body.address)} on ${chain}: the issuer's list names it, but the chain does not back it (${code(r.body.reason)}). No answer is given for the batch rather than a wrong one.` : `The ${chain} registry is unavailable right now (registry_age_s: ${num(r?.body?.registry_age_s)}). No answer is given rather than a wrong one; try again in a minute.`)
+          if (!r || r.status !== 'ok') return fail(r?.body?.reason ? `No verdict for ${addr(r.body.address)} on ${chain}: the issuer's list names it, but the chain does not back it (${code(r.body.reason)}). No answer is given for the batch rather than a wrong one.` : `The ${chain} registry is unavailable right now (registry_age_s: ${num(r?.body?.registry_age_s)}). No answer is given rather than a wrong one; try again in a minute.`, r?.body?.reason ? 'cannot_tell' : 'unavailable')
           results.push(r.body)
         }
-        const listed = results.filter((r) => r.listed), imp = results.filter((r) => r.impostor)
+        const listed = results.filter((r) => r.listed)
         // ⚠ ANOTHER ISSUER'S LIST UNREAD (outside review of #457, 10.12): an address off the primary registry while a
         //   co-issuer list of the chain has not been read lately may be on that list (a real dShare, Dinari unread). It is
         //   said first, as CANNOT TELL, and never counted among the addresses "not in the registry".
         const unreadOf = (r) => (!r.listed && !r.impostor && Array.isArray(r.co_registries_unavailable) ? r.co_registries_unavailable : [])
         const untold = results.filter((r) => unreadOf(r).length)
         // No verdict by the field (a last good copy, no list read): CANNOT TELL, never counted as not listed (#511 review).
-        const noVerd = results.filter((r) => !r.listed && !r.impostor && !unreadOf(r).length && noVerdictOf(r))
+        // An address off the list is judged only on a definite verdict: a look-alike under no verdict (or from a last
+        // good copy) is CANNOT TELL too, as get_stock_passport says it (outside review of #511).
+        const noVerd = results.filter((r) => !r.listed && !unreadOf(r).length && noVerdictOf(r))
+        const imp = results.filter((r) => r.impostor && !noVerd.includes(r) && !unreadOf(r).length)
         const rest = results.length - listed.length - imp.length - untold.length - noVerd.length
         const staleOf = (rs) => (rs.some((r) => r.list_stale === true) ? STALE_WORDS : '')
         // Each listed symbol with its own issuer where that is not the chain's (outside audit 05.12, F7d): an address on
@@ -527,17 +550,19 @@ export function createMcpHttp (data) {
         const defNote = results.filter((r) => !r.listed && !r.impostor && !unreadOf(r).length && !noVerdictOf(r)).map((r) => coverOf(r.coverage_note)).find((c) => c && !/^No verdict/.test(c))
         if (rest) parts.push(`${rest} ${rest === 1 ? 'is' : 'are'} not listed. ${defNote || `Not on the ${r0issuer(results)} registry; another issuer's token would not be either.`}`)
         // An address that starts like the issuer's own is said to be not the issuer's, by address (22.11, $BINT).
-        const alike = results.filter((r) => !r.listed && r.issuer_like_address)
+        const alike = results.filter((r) => !r.listed && r.issuer_like_address && !noVerdictOf(r) && !unreadOf(r).length)
         if (alike.length) parts.push(`${alike.map((r) => addr(r.address)).join(', ')} ${alike.length === 1 ? 'starts' : 'start'} like the addresses on the issuer's list but ${alike.length === 1 ? 'is' : 'are'} not on it: not the issuer's stock token${alike.length === 1 ? '' : 's'}. The start of an address proves nothing.`)
         // valid_until: the batch holds as long as its shortest answer; each result carries its own and its code_fingerprint.
         const until = earliestValidUntil(results.map((r) => r.valid_until))
         // The session (Spec C): each result carries its own block (frozen is per token); the batch says the session only.
         const market = sessionOnly(results.find((r) => r.market)?.market ?? null)
         if (until) parts.push(`Valid until ${until}: ask again after it, and before signing compare each listed result's code_fingerprint with eth_getCode.`)
-        return text({ chain: args.chain, count: results.length, listed: listed.length, impostors: imp.length, results, list_proof: data.listProof ? data.listProof(args.chain, reg) : null, valid_until: until, ...(market ? { market } : {}) }, listed.length ? withMarketLine(market, parts.join(' ')) : parts.join(' '))
+        return text({ chain: args.chain, count: results.length, listed: listed.length, impostors: imp.length, results, list_proof: data.listProof ? data.listProof(args.chain, reg) : null, valid_until: until, ...(market ? { market } : {}) }, listed.length ? withMarketLine(market, parts.join(' ')) : parts.join(' '),
+          // The batch's code is its most careful answer: any address without a verdict makes it cannot_tell.
+          untold.length || noVerd.length ? 'cannot_tell' : imp.length ? 'imitates' : rest ? 'not_listed' : listed.some((r) => r.list_stale === true) ? 'list_stale' : 'issuer_listed')
       }
       if (name === 'list_recent_impostors') {
-        if (args.since && !isIsoTime(args.since)) return fail('since is not a valid time')
+        if (args.since && !isIsoTime(args.since)) return fail('since is not a valid time', 'bad_arguments')
         const r = data.recent(args.chain, args.since)
         // ⚠ The address and the ISSUER's symbol only. The impostor's own symbol is its creator's text (untrusted-text.mjs):
         //   it stays in the data, labelled, and out of the sentence an agent reads as ours.
@@ -559,12 +584,12 @@ export function createMcpHttp (data) {
         // `day` has already been checked against ^\d{4}-\d{2}-\d{2}$, so it is safe in a sentence; nothing else here
         // comes from the caller at all. The answer is a hash and some places it was published: no judgement of ours.
         const r = data.anchor ? data.anchor(args.day || null) : null
-        if (!r) return fail(args.day ? `no anchor for ${args.day}: the days we hold are at /anchors/` : 'no day has been anchored yet')
+        if (!r) return fail(args.day ? `no anchor for ${args.day}: the days we hold are at /anchors/` : 'no day has been anchored yet', 'not_found')
         return text(r, anchorLead(r))
       }
       if (name === 'list_recent_signals') {
         const r = data.signals ? data.signals(args) : { status: 503, body: { error: 'the signal feed is not available on this server' } }
-        if (r.status !== 200) return fail(ownError(r.body?.error, r.status))
+        if (r.status !== 200) return failOf(r.body, r.status)
         const b = r.body
         // The types and the issuer's symbols only: a look-alike's own text stays in the data, labelled (untrusted-text.mjs).
         const kinds = {}
@@ -584,7 +609,7 @@ export function createMcpHttp (data) {
         // The archive's own answer, the one /api/archive/at gives: a question it cannot answer is said in its words
         // (none of them echo the caller's text), and a day with nothing recorded is UNKNOWN in the summary, not an error.
         const r = data.archiveAt(args.chain, args.address, args.date)
-        if (r.status !== 200) return fail(ownError(r.error, r.status))
+        if (r.status !== 200) return failOf(r, r.status)
         return text(r.body, onDateLead(r.body))
       }
       if (name === 'list_stock_tokens') {
@@ -593,15 +618,15 @@ export function createMcpHttp (data) {
         return text(r, `The ${ISSUER_NAME[r.issuer] || 'issuer'} registry on ${CHAIN_NAME[args.chain]} lists ${tok(r.count)} (count: ${r.count}). Of them, ${r.minted == null ? 'the issuer reports no supply, so how many are minted is not known, and' : `${r.minted} ${r.minted === 1 ? 'is' : 'are'} minted on this chain and`} ${r.with_reference_price} ${r.with_reference_price === 1 ? 'has' : 'have'} an issuer reference price. All ${r.count} follow as JSON. Tokens that only imitate these are a separate list, not part of this count.`)
       }
       const address = String(args.address || '')
-      if (!/^0x[0-9a-fA-F]{40}$/.test(address)) return fail('address must be 0x followed by 40 hex characters')
+      if (!/^0x[0-9a-fA-F]{40}$/.test(address)) return fail('address must be 0x followed by 40 hex characters', 'bad_arguments')
       const r = await data.passport(args.chain, address.toLowerCase(), args.hours)
-      if (r.status !== 200) return fail(ownError(r.body?.error, r.status))
+      if (r.status !== 200) return failOf(r.body, r.status)
       // The chart's points are most of a passport's size; an agent gets them only when it asks.
       if (args.include_series !== true && r.body) { const { series_points: _sp, ...rest } = r.body; r.body = rest }
-      return text(r.body, passportLead(r.body, CHAIN_NAME[args.chain], pctOf, usdOf))
+      return text(r.body, passportLead(r.body, CHAIN_NAME[args.chain], pctOf, usdOf), decisionCodeOf(r.body, r.body?.in_registry === true))
     } catch (e) {
       // Only our own sentences (e.public) reach the client; anything else is internal and goes to the journal.
-      if (e && e.public) return fail(ownError(e.message, 503))
+      if (e && e.public) return failOf({ error: e.message }, 503)
       if (data.log) data.log(`[mcp] ${String(e && e.message || e).slice(0, 300)}`)
       // The two tools that reach outside are watched for it (apps/route-faults.mjs): a count, never the error.
       if (data.fault && (name === 'simulate_buy' || name === 'check_before_buy')) data.fault(name)
@@ -624,7 +649,8 @@ export function createMcpHttp (data) {
     if (msg.id === undefined) return { status: 202, json: null }
     if (msg.method === undefined) return 'result' in msg || 'error' in msg ? { status: 202, json: null } : bad(-32600, 'a request needs a method', msg.id)
     const reply = (result) => ({ status: 200, json: { jsonrpc: '2.0', id: msg.id, result } })
-    const error = (code, message) => ({ status: 200, json: { jsonrpc: '2.0', id: msg.id, error: { code, message } } })
+    // error.data.code: the answer code (evm/core/stocks/answer-codes.mjs) beside JSON-RPC's own number.
+    const error = (code, message) => ({ status: 200, json: { jsonrpc: '2.0', id: msg.id, error: { code, message, data: codeFields(code === -32601 ? 'not_found' : code === -32602 || code === -32600 || code === -32700 ? 'bad_arguments' : 'unavailable') } } })
     switch (msg.method) {
       case 'initialize': {
         const asked = msg.params && msg.params.protocolVersion

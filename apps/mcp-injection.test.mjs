@@ -68,7 +68,7 @@ const data = {
     : { in_registry: true, address, chain, issuer: { symbol: H, name: H }, identity: { ...tok }, latest: { dex_price_usd: 1, premium: null, premium_refused: H, age_s: 5 }, reference: { price_usd: 1, age_s: 5 }, notes: [H], transfers: { state: 'restricted', reason: H, age_s: 5 }, market: null, summary: 'Provider marker' } }),
   snapshot: () => null,
   verify: (chain, a) => ({ status: 'ok', body: (verifyN++ % 2)
-    ? { address: a, listed: false, impostor: { imitates_symbol: H, listed_address: H, ...tok }, ...tok, co_registries_unavailable: [] }
+    ? { address: a, listed: false, impostor: { imitates_symbol: H, listed_address: H, ...tok }, ...tok, co_registries_unavailable: [], coverage_verdict: 'definite' }
     : { address: a, listed: true, issuer: 'ondo', ...tok, impostor: null } }),
   listProof: () => ({ sha256: H, reproduce: H }),
   recent: () => ({ items: [{ address: H, imitates_symbol: H, ...tok }], count: 1, window_days: 7, listed_total: 1, summary: 'Provider marker' }),
@@ -169,7 +169,41 @@ console.log('no verdict decided by the field, through every lead (outside review
   const lf = (await call('find_stock_token', { chain: 'base', query: 'NVDA' }, createMcpHttp({ ...data, find: () => ({ match: 'exact', matches: [{ symbol: 'NVDA', address: A2 }], more: 0, did_you_mean: [], ...st }) }))).result.content[0].text
   check('find_stock_token: a match from a last good copy says so', lf.includes('(issuer list read failed; from last good copy)'), lf.slice(0, 200))
   const lv = (await call('verify_stock_tokens', { chain: 'base', addresses: [A2, A1] }, createMcpHttp({ ...data, verify: (c, a) => ({ status: 'ok', body: a === A2 ? { address: A2, listed: true, symbol: 'NVDA', impostor: null, ...st } : { address: A1, listed: false, impostor: { imitates_symbol: 'NVDA', listed_address: A2 }, list_stale: true } }) }))).result.content[0].text
-  check('verify_stock_tokens: listed and imitating from a last good copy say so', (lv.match(/\(issuer list read failed; from last good copy\)/g) || []).length === 2, lv.slice(0, 400))
+  check('verify_stock_tokens: a listed address from a last good copy says so, and a look-alike from it is CANNOT TELL, never "imitates"', (lv.match(/\(issuer list read failed; from last good copy\)/g) || []).length === 1 && /^CANNOT TELL for 1 of 2/.test(lv) && !/imitate/.test(lv), lv.slice(0, 400))
+}
+
+console.log('the code is ours (answer codes)')
+{
+  const lied = (await call('get_stock_passport', { chain: 'base', address: A1 }, createMcpHttp({ ...data, passport: async () => ({ status: 200, body: { in_registry: false, address: A1, chain: 'base', coverage_verdict: 'definite', code: 'issuer_listed', action: 'buy_ok' } }) }))).result
+  check('a provider\'s code never stands in for ours: a not-listed passport saying issuer_listed is not_listed', lied.structuredContent.code === 'not_listed', lied.structuredContent.code)
+  check('...nor its action: buy_ok becomes do_not_buy', lied.structuredContent.action === 'do_not_buy', lied.structuredContent.action)
+  const odd = (await call('list_stock_tokens', { chain: 'base' }, createMcpHttp({ ...data, list: () => ({ issuer: 'coinbase', count: 1, minted: 1, with_reference_price: 1, tokens: [], code: H }) }))).result
+  check('...and a code not on the list is dropped, never passed on', !('code' in odd.structuredContent), odd.structuredContent.code)
+}
+
+console.log('no definite verdict unless coverage_verdict is definite (outside review of #511, second pass)')
+{
+  const NONE = { coverage_verdict: 'none', coverage_note: 'No verdict: the latest read of the issuer list for Base failed, so this answer comes from its last good copy and does not confirm the token is absent from it.' }
+  const DEF = coverageFields({ chain: 'base', registriesChecked: ['coinbase:base'], listed: false })
+  const findWith = (cov) => call('find_stock_token', { chain: 'base', query: 'NVD' }, createMcpHttp({ ...data, find: () => ({ match: 'fuzzy', matches: [{ symbol: 'NVDA', address: A2 }], more: 0, did_you_mean: [], ...cov }) })).then((x) => x.result.content[0].text)
+  const fNone = await findWith(NONE), fDef = await findWith(DEF)
+  check('find_stock_token: near matches under no verdict lead CANNOT TELL, the matches named after it', fNone.startsWith('CANNOT TELL on Base') && fNone.includes('NVDA'), fNone.slice(0, 300))
+  check('...and under a definite verdict say no exact match', fDef.startsWith('No issuer-listed token on Base has that exact ticker or ISIN'), fDef.slice(0, 200))
+  const verifyWith = (body) => call('verify_stock_tokens', { chain: 'base', addresses: [A1] }, createMcpHttp({ ...data, verify: () => ({ status: 'ok', body: { address: A1, listed: false, ...body } }) })).then((x) => x.result.content[0].text)
+  const imNone = await verifyWith({ impostor: { imitates_symbol: 'NVDA', listed_address: A2 }, ...NONE })
+  check('verify_stock_tokens: a look-alike under no verdict is CANNOT TELL, never "imitates"', /^CANNOT TELL for 1 of 1/.test(imNone) && !/imitate/.test(imNone), imNone.slice(0, 300))
+  const imDef = await verifyWith({ impostor: { imitates_symbol: 'NVDA', listed_address: A2 }, ...DEF })
+  check('...and under a definite verdict imitates', /1 imitates a listed token/.test(imDef) && !/CANNOT TELL/.test(imDef), imDef.slice(0, 300))
+  const alNone = await verifyWith({ impostor: null, issuer_like_address: true, ...NONE })
+  check('verify_stock_tokens: "starts like the issuer\'s addresses" is never said under no verdict', !/starts like/.test(alNone) && /^CANNOT TELL/.test(alNone), alNone.slice(0, 300))
+  const alDef = await verifyWith({ impostor: null, issuer_like_address: true, ...DEF })
+  check('...and is said under a definite verdict', /starts like the addresses on the issuer's list/.test(alDef), alDef.slice(0, 300))
+  for (const [what, body] of [['no coverage_verdict', { impostor: null }], ['an unknown coverage_verdict', { impostor: null, coverage_verdict: 'probably' }]]) {
+    const v = await verifyWith(body)
+    check(`verify_stock_tokens: ${what} on a not-listed answer is no verdict (fail closed)`, /^CANNOT TELL for 1 of 1/.test(v) && !/not listed/.test(v), v.slice(0, 200))
+    const p = (await call('get_stock_passport', { chain: 'base', address: A2 }, createMcpHttp({ ...data, passport: async () => ({ status: 200, body: { in_registry: false, address: A2, chain: 'base', ...body } }) }))).result.content[0].text
+    check(`get_stock_passport: ${what} on a not-listed answer is CANNOT TELL (fail closed)`, p.startsWith('CANNOT TELL'), p.slice(0, 200))
+  }
 }
 
 console.log('the caller\'s query')

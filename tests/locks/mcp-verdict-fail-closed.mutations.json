@@ -1,0 +1,28 @@
+{
+  "_finding": "Outside review of #511, second pass, 12.12: no definite verdict about a token off the list unless coverage_verdict is definite; find, verify and the start-of-address sentence all held to it.",
+  "target": "apps/stocks-mcp-http.mjs",
+  "runner": [
+    "node",
+    "apps/mcp-injection.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "find leads CANNOT TELL only with no near match",
+      "find": "return text({ ...r, query: q }, r.match !== 'exact' && noVerdictOf(r)",
+      "replace": "return text({ ...r, query: q }, !n && r.match !== 'exact' && noVerdictOf(r)",
+      "expect": "FAIL find_stock_token: near matches under no verdict lead CANNOT TELL"
+    },
+    {
+      "name": "a look-alike under no verdict still imitates",
+      "find": "results.filter((r) => r.impostor && !noVerd.includes(r) && !unreadOf(r).length)",
+      "replace": "results.filter((r) => r.impostor && !unreadOf(r).length)",
+      "expect": "FAIL verify_stock_tokens: a look-alike under no verdict is CANNOT TELL, never \"imitates\""
+    },
+    {
+      "name": "the start of an address is judged under no verdict",
+      "find": "r.issuer_like_address && !noVerdictOf(r) && !unreadOf(r).length)",
+      "replace": "r.issuer_like_address && !unreadOf(r).length)",
+      "expect": "FAIL verify_stock_tokens: \"starts like the issuer's addresses\" is never said under no verdict"
+    }
+  ]
+}

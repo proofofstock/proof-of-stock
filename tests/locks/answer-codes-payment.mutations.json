@@ -1,0 +1,16 @@
+{
+  "_finding": "Follow-up of #511, 12.12: a payment of unknown outcome is answered with its code, a request id of ours and the agent wording.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/purchase-unknown.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the payment of unknown outcome has no code or request id",
+      "find": "code: 'payment_unknown', requestId, error: paymentUnknownSentence(requestId) }",
+      "replace": "error: paymentUnknownSentence(requestId) }",
+      "expect": "FAIL ...promises no pass on a retry, warns off a new payment, and says where to write"
+    }
+  ]
+}

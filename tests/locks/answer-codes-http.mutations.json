@@ -1,0 +1,28 @@
+{
+  "_finding": "Follow-up of #511, 12.12: every HTTP and MCP answer that decides or fails names its code.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/not-listed-wording.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "an HTTP error names no code",
+      "find": "      if (typeof body.error === 'string') body = { ...body, ...codeFields(isErrorCode(body.code) ? body.code : errorCodeOf(status)) }\n",
+      "replace": "      if (false) body = body\n",
+      "expect": "FAIL an HTTP error names its code: 400 is bad_arguments"
+    },
+    {
+      "name": "a /verify result names no code",
+      "find": "      Object.assign(r.body, codeFields(decisionCodeOf(r.body, r.body.listed === true)))\n",
+      "replace": "",
+      "expect": "FAIL /verify: issuer_listed, not_listed and imitates as code"
+    },
+    {
+      "name": "the passport names no code",
+      "find": "      if (r.status === 200 && r.body) r.body = { ...r.body, ...codeFields(decisionCodeOf(r.body, r.body.in_registry === true)) }\n",
+      "replace": "",
+      "expect": "FAIL /api/passport: issuer_listed, not_listed and imitates as code"
+    }
+  ]
+}

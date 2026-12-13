@@ -22,6 +22,7 @@ import { ANSWER_TTL_S, NO_FINGERPRINT_NOTE, UNKNOWN_PROXY_NOTE } from './code-fi
 import { marketBlock, REFERENCE_FROZEN } from './market-block.mjs'
 
 /** The three decisions. */
+import { codeFields, buyCodeOf } from './answer-codes.mjs'
 export const DECISIONS = Object.freeze(['allow', 'deny', 'unknown'])
 
 /**
@@ -850,7 +851,7 @@ export function assemble ({ input, sim, passport, current = null, now, links = {
   const v = sim.verdict || {}
   const co = coListingOf(input, sim)
   const a = {
-    summary: '', decision, generated_at: new Date(now).toISOString(), chain: input.chain, token: input.token, usd: input.usd,
+    summary: '', decision, ...codeFields(buyCodeOf(decision)), generated_at: new Date(now).toISOString(), chain: input.chain, token: input.token, usd: input.usd,
     symbol: bound && v.listed === true ? v.symbol ?? null : null, issuer: co ? co.label : ISSUER_OF_CHAIN[input.chain],
     wallet_checked: Boolean(input.wallet), policy: { ...input.policy }, policy_source: { ...input.policySource },
     rules, failed: rules.filter((x) => x.enforced && x.ok === false).map((x) => x.rule), unchecked: rules.filter((x) => x.enforced && x.ok !== true && x.ok !== false).map((x) => x.rule),
@@ -882,7 +883,7 @@ export function assembleNoVerdict ({ input, body, now, links = {} }) {
   const rules = [listed, ...RULE_NAMES.slice(1).map((n) => (enforcedOf(n, input.policy) ? notReached(n) : r(n, null, { reason: 'turned_off' })))].map((x) => ({ ...x, enforced: enforcedOf(x.rule, input.policy) }))
   const decision = decisionOf(rules)
   const a = {
-    summary: '', decision, generated_at: new Date(now).toISOString(), chain: input.chain, token: input.token, usd: input.usd, symbol: null, issuer: ISSUER_OF_CHAIN[input.chain],
+    summary: '', decision, ...codeFields(buyCodeOf(decision)), generated_at: new Date(now).toISOString(), chain: input.chain, token: input.token, usd: input.usd, symbol: null, issuer: ISSUER_OF_CHAIN[input.chain],
     wallet_checked: Boolean(input.wallet), policy: { ...input.policy }, policy_source: { ...input.policySource },
     rules, failed: rules.filter((x) => x.enforced && x.ok === false).map((x) => x.rule), unchecked: rules.filter((x) => x.enforced && x.ok !== true && x.ok !== false).map((x) => x.rule),
     ...allowBasisOf(decision, rules),

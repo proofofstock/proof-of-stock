@@ -8,6 +8,8 @@
   "properties": {
     "summary": { "type": "string", "minLength": 1, "description": "the lead sentence, ours only: no look-alike's text, no revert reason, no pool label, no caller's ticker" },
     "outcome": { "enum": ["quoted", "checked", "refused"] },
+    "code": { "enum": ["simulation_only", "buy_denied", "buy_unknown"], "description": "Observations ask for check_before_buy; a refusal never permits buying." },
+    "action": { "enum": ["check_before_buy", "do_not_buy", "ask_again_later"] },
     "generated_at": { "type": "string", "format": "date-time" },
     "chain": { "enum": ["base", "robinhood"] },
     "not_trading_signal": { "const": true },

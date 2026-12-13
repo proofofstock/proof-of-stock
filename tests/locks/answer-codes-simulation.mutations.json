@@ -1,0 +1,13 @@
+{
+  "target": "evm/core/stocks/simulate.mjs",
+  "runner": ["node", "evm/core/stocks/simulate.test.mjs"],
+  "mutations": [
+    {
+      "name": "simulation answers lose their code and action",
+      "find": "Object.assign(a, codeFields(simulationCodeOf(a.outcome)))",
+      "replace": "Object.assign(a, {})",
+      "occurrences": 2,
+      "expect": "FAIL a quote carries simulation_only and asks for the policy check"
+    }
+  ]
+}

@@ -47,6 +47,9 @@ const okQuote = (o = {}) => ({ result: 'ok', source: 'aerodrome', amountIn: '250
 const okSell = { result: 'ok', source: 'aerodrome', amountIn: '24900000', amountOut: '24950000', quotedAt: NOW }
 const build = (o = {}) => assemble({ input: inp(o.input), verify: listed, passport: passport(o.passport), quote: okQuote(o.quote), sellBack: okSell, stable: USDC, decimals: 8, now: NOW, ...(o.extra || {}) })
 
+check('a quote carries simulation_only and asks for the policy check', build().code === 'simulation_only' && build().action === 'check_before_buy')
+check('a refused simulation carries buy_denied and forbids buying', build({ extra: { verify: impostor } }).code === 'buy_denied' && build({ extra: { verify: impostor } }).action === 'do_not_buy')
+
 const schema = JSON.parse(fs.readFileSync(new URL('../../../schemas/v2/simulate.schema.json', import.meta.url), 'utf8'))
 const ajv = new Ajv({ strict: false, allErrors: true }); addFormats(ajv)
 const copy = { ...schema }; delete copy.$schema

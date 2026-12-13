@@ -32,8 +32,8 @@
     },
     {
       "name": "the 503 promises a pass on a retry again",
-      "find": "Sending the same request again after 30 seconds gives the pass if the payment is found; if it is refused as already used, write to hello@proofofstock.com with the transaction or the authorization nonce, and it is reconciled by hand.' }",
-      "replace": "Send the same payment again in 30 seconds.' }",
+      "find": "error: paymentUnknownSentence(requestId) }",
+      "replace": "error: 'the payment could not be finished. Send the same payment again in 30 seconds.' }",
       "expect": "FAIL ...promises no pass on a retry, warns off a new payment, and says where to write"
     },
     {

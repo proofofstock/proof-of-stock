@@ -1,0 +1,13 @@
+{
+  "target": "evm/core/stocks/check-before-buy.mjs",
+  "runner": ["node", "apps/stocks-check-before-buy.test.mjs"],
+  "mutations": [
+    {
+      "name": "policy answers lose their code and action",
+      "find": "...codeFields(buyCodeOf(decision)), ",
+      "replace": "",
+      "occurrences": 2,
+      "expect": "FAIL policy allow carries buy_allowed and buy_ok"
+    }
+  ]
+}

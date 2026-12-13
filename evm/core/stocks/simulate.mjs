@@ -18,6 +18,7 @@ import { usEquitySession } from './market-session.mjs'
 import { marketBlock, isFrozen, REFERENCE_FROZEN, alertabilityOf, liveOf } from './market-block.mjs'
 import { MAX_REFERENCE_SPREAD, MAX_PLAUSIBLE_RATIO } from './peg.mjs'
 import { UNTRUSTED_TEXT_NOTE } from './untrusted-text.mjs'
+import { codeFields, simulationCodeOf } from './answer-codes.mjs'
 
 /** Rate-limit units of one call: a passport's work plus the outside calls (docs/simulate-buy-tz.md §5.4). */
 export const SIMULATE_UNITS = 10
@@ -820,6 +821,7 @@ export function assemble ({ input, verify = null, listProof = null, passport = n
     const a = { ...base, outcome: 'refused', verdict: { ...verdict, reason: why, ...(candidates ? { candidates } : {}), ...(why === 'paused' ? { paused: (current || passport.issuer).paused } : {}) },
       amount_in: amountIn, quote: null, premium: null, premium_check: null, sell_back: null, venues: null,
       context: contextOf(passport, now, { transfers, tokenPause, sequencer }), market: marketOf(passport, now), links: { passport: links.passport ?? null, docs: links.docs ?? null } }
+    Object.assign(a, codeFields(simulationCodeOf(a.outcome)))
     a.summary = leadOf(a)
     return a
   }
@@ -856,6 +858,7 @@ export function assemble ({ input, verify = null, listProof = null, passport = n
     // Every leg on its own (simulate-legs.mjs), and the sizes beside the one asked (apps/simulate/sizes.mjs): additive.
     legs: legsOf({ q: { ...q, ...fitOfQuote }, sb, rawQuote: ok ? quote : null, rawSell: sellBack, simulation, amountIn: amountIn && amountIn.base_units }),
     ...(sizes ? { sizes } : {}), context, market, links: { passport: links.passport ?? null, docs: links.docs ?? null } }
+  Object.assign(a, codeFields(simulationCodeOf(a.outcome)))
   a.summary = leadOf(a)
   return a
 }
