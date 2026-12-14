@@ -8,9 +8,9 @@
   "mutations": [
     {
       "name": "the lead repeats the Impostors link",
-      "find": "        <a class=\"foot-link\" href=\"tokenlist.json\">Token list</a>\n",
-      "replace": "        <a class=\"foot-link\" href=\"impostors\">Impostor Report</a>\n        <a class=\"foot-link\" href=\"tokenlist.json\">Token list</a>\n",
-      "expect": "FAIL the landing lead repeats nothing the columns carry"
+      "find": "        </div>\n      </div>\n    </div>\n    <!--site-foot-cols-->",
+      "replace": "        </div>\n      </div>\n      <nav class=\"foot-nav\"><a class=\"foot-link\" href=\"impostors\">Impostor Report</a></nav>\n    </div>\n    <!--site-foot-cols-->",
+      "expect": "FAIL the landing lead carries no links: the feeds and the badge are rows in Developers, the methodology one in Trust (owner, 12.12)"
     },
     {
       "name": "the landing loses the shared columns",
@@ -26,9 +26,9 @@
     },
     {
       "name": "the lead repeats llms.txt, which the columns carry",
-      "find": "        <a class=\"foot-link\" href=\"tokenlist.json\">Token list</a>\n",
-      "replace": "        <a class=\"foot-link\" href=\"llms.txt\">llms.txt</a>\n        <a class=\"foot-link\" href=\"tokenlist.json\">Token list</a>\n",
-      "expect": "FAIL the landing lead repeats nothing the columns carry"
+      "find": "        </div>\n      </div>\n    </div>\n    <!--site-foot-cols-->",
+      "replace": "        </div>\n      </div>\n      <a class=\"foot-link\" href=\"llms.txt\">llms.txt</a>\n    </div>\n    <!--site-foot-cols-->",
+      "expect": "FAIL the landing lead carries no links: the feeds and the badge are rows in Developers, the methodology one in Trust (owner, 12.12)"
     },
     {
       "name": "the Email icon is dropped",

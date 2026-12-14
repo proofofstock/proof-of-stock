@@ -79,10 +79,16 @@ export const FOOT_COLUMNS = Object.freeze([
   Object.freeze({ label: 'Developers', links: Object.freeze([
     Object.freeze({ id: 'docs', label: 'Docs', href: 'docs/' }),
     Object.freeze({ id: 'api', label: 'API reference', href: 'api' }),
+    // The data feeds (owner, 12.12: they were mono chips under the logo on the landing only): the issuers' tokens as a
+    // token list, and the look-alikes as a deny list.
+    Object.freeze({ id: 'tokenlist', label: 'Token list', href: 'tokenlist.json' }),
+    Object.freeze({ id: 'denylist', label: 'Look-alike list', href: 'denylist.json' }),
     // What an agent's builder looks for first: the tools by name, and the index written for a model to read.
     Object.freeze({ id: 'mcp-tools', label: 'MCP tools', href: 'docs/reference/tools.md' }),
     Object.freeze({ id: 'llms', label: 'llms.txt', href: 'llms.txt' }),
     Object.freeze({ id: 'connect', label: 'Connect your agent', href: '#mcp' }),
+    // The verdict on an address as an image to embed (/badge.svg), by its how-to.
+    Object.freeze({ id: 'badge', label: 'Badge', href: 'docs/how-to/embed-a-badge.md', title: '/badge.svg: the verdict on an address as an image to embed' }),
     Object.freeze({ id: 'agent-test', label: 'Agent test', href: 'agent-test' }),
   ]) }),
   Object.freeze({ label: 'Trust', links: Object.freeze([
@@ -110,7 +116,7 @@ const footHref = (root, href) => (/^(https:|mailto:)/.test(href) ? href : root +
 
 /**
  * The four columns. On the landing (`landing: true`) Status carries the live dot that app.js colours and the exam
- * chip's placeholder right after it (apps/stocks-exam.mjs); every other page gets the plain link.
+ * link's placeholder right after it (apps/stocks-exam.mjs), a plain row like Status; every other page gets the plain link.
  * @param {object} [p]
  * @param {string} [p.root]
  * @param {boolean} [p.landing]
@@ -119,7 +125,7 @@ export function siteFootCols ({ root = './', landing = false } = {}) {
   return `<div class="sf-cols">${FOOT_COLUMNS.map((c) => `<nav class="sf-col" aria-label="${esc(c.label)}"><p class="sf-head">${esc(c.label)}</p>${c.links.map((l) => {
     const out = OUTSIDE.test(l.href) ? ' target="_blank" rel="me noopener noreferrer"' : ''
     if (landing && l.id === 'status') return `<a class="sf-link" href="${esc(footHref(root, l.href))}" id="foot-status"><span class="foot-dot" aria-hidden="true"></span>${esc(l.label)}</a><!--exam-->`
-    return `<a class="sf-link" href="${esc(footHref(root, l.href))}"${out}>${esc(l.label)}</a>`
+    return `<a class="sf-link" href="${esc(footHref(root, l.href))}"${out}${l.title ? ` title="${esc(l.title)}"` : ''}>${esc(l.label)}</a>`
   }).join('')}</nav>`).join('')}</div>`
 }
 

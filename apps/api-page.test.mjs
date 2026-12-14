@@ -109,8 +109,12 @@ try {
     check('its head has a canonical link to the public /api', page.includes('<link rel="canonical" href="https://proofofstock.com/api">'))
     const js = await fetch(b + '/' + (page.match(/<script src="(api\.js\?v=[0-9a-f]+)"/) || [])[1])
     check('api.js is served, by content hash', js.status === 200 && /javascript/.test(js.headers.get('content-type')))
-    check('every relative link on it opens a page or a file of the site', (await Promise.all([...new Set([...page.matchAll(/href="((?:docs\/|\.\/|api|status|history)[^"#]*)/g)].map((m) => m[1]))]
-      .map(async (h) => (await fetch(new URL(h, b + '/api'), { headers: { accept: 'text/html' } })).status))).every((s) => s === 200))
+    // The two data feeds in the footer fail closed with a 503 while their list is not read, as here: an answer, not a
+    // broken link. Here they must be exactly 503 (a 200 would mean a list was served that was never read), and present.
+    const opened = await Promise.all([...new Set([...page.matchAll(/href="((?:docs\/|\.\/|api|status|history)[^"#]*)/g)].map((m) => m[1]))]
+      .map(async (h) => [h, (await fetch(new URL(h, b + '/api'), { headers: { accept: 'text/html' } })).status]))
+    const feed = (h) => /^\.\/(tokenlist|denylist)\.json$/.test(h)
+    check('every relative link on it opens a page or a file of the site (a data feed: 503, its list not read here)', opened.every(([h, s]) => feed(h) ? s === 503 : s === 200) && ['./tokenlist.json', './denylist.json'].every((f) => opened.some(([h]) => h === f)), JSON.stringify(opened.filter(([, s]) => s !== 200)))
   })
   await serve(null, async (b) => {
     const page = await (await fetch(b + '/api')).text()

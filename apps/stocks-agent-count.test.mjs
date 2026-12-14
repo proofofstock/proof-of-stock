@@ -103,7 +103,7 @@ console.log('when there is nothing honest to show')
 console.log('the count on the front page')
 {
   const full = trustStripHtml(trustStripOf({ agents: { count: 1234, as_of: '2026-12-08T14:05:00.000Z', window_days: 30, days_counted: 30, since: '2026-11-09', last_day: '2026-12-08', at_least: false, definition: AGENT_DEFINITION }, today: '2026-12-08' }))
-  check('the number on screen, and what is counted in the title: programs, AI agents among them (owner, 09.12)', full.includes('data-n="1234">1,234</b>') && full.includes('AI agents, catalogs and scanners, counted once per address and user agent; our own monitors left out.') && full.includes('AI, bots, 30 d'))
+  check('the number on screen, and what is counted in the title: programs, AI agents among them (owner, 09.12)', full.includes('data-n="1234">1,234</b>') && full.includes('AI agents, catalogs and scanners, counted once per address and user agent; our own monitors left out.') && full.includes('in the last 30 days:') && full.includes('<span class="ts-dot"></span>AI, bots</span>'))
   let clock = T0
   const status = createAgentCount({ dir: path.join(tmp, 'status-shape'), now: () => clock, log: () => {} })
   status.add('203.0.113.1', 'a/1')
@@ -312,7 +312,7 @@ console.log('in the site')
   await app2.stop()
   check('an MCP agent is counted, our health check is not, and /api/status/agents says so with its time', after.count === 1 && after.as_of === new Date(T0).toISOString() && r.headers.get('cache-control') === 'no-store', JSON.stringify(after))
   check('...and beside it the check count: a tools/list-only caller ran none, and on its first day it is counting, not a number', after.count_called_check === null && after.called_check_reason === 'counting since 2026-11-10' && typeof after.called_check_definition === 'string', JSON.stringify(after))
-  check('...the front page\'s card shows the same number, the days counted and the definition', /<div class="ts-cell ts-agents" title="Programs called our API or MCP in the 1 day counted so far \(since 2026-11-10\): [^"]*catalogs and scanners[^"]*"><b class="ts-n" data-n="1">1<\/b><span class="ts-label" aria-hidden="true"><span class="ts-dot"><\/span>AI, bots, 1 d<\/span>/.test(landing), (landing.match(/<div class="ts-cell ts-agents[^]*?<\/span><\/div>/) || [''])[0])
+  check('...the front page\'s card shows the same number, the days counted and the definition', /<div class="ts-cell ts-agents" title="Programs called our API or MCP in the 1 day counted so far \(since 2026-11-10\): [^"]*catalogs and scanners[^"]*"><b class="ts-n" data-n="1">1<\/b><span class="ts-label" aria-hidden="true"><span class="ts-dot"><\/span>AI, bots<\/span>/.test(landing), (landing.match(/<div class="ts-cell ts-agents[^]*?<\/span><\/div>/) || [''])[0])
   check('...and /api/status stays per chain, nothing beside them', status.status === 200 && Object.keys(chains).every((k) => ['base', 'robinhood'].includes(k)), Object.keys(chains).join())
 }
 

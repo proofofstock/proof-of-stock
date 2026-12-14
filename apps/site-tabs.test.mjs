@@ -50,7 +50,7 @@ console.log('the bar itself')
   check('every class the bar and the footer use is styled in style.css, which every page loads', [...new Set([...(bar + siteFoot()).matchAll(/class="([^"]+)"/g)].flatMap((m) => m[1].split(/\s+/)))].every((c) => new RegExp('\\.' + c + '[\\s{.:,\\[]').test(css)))
   check('the current tab is told to screen readers, not only drawn', /\.site-tab\[aria-current="page"\]/.test(css) && bar.includes('aria-current="page"'))
   // Owner, 09.12: a footer of four columns and one line, the same on every page.
-  const COLS = 'Product: Now, Impostors, Demo Agent, Check a token | Developers: Docs, API reference, MCP tools, llms.txt, Connect your agent, Agent test | Trust: How we check, Proofs, Status, History, Security | Company: Legal, Contact, X, Telegram'
+  const COLS = 'Product: Now, Impostors, Demo Agent, Check a token | Developers: Docs, API reference, Token list, Look-alike list, MCP tools, llms.txt, Connect your agent, Badge, Agent test | Trust: How we check, Proofs, Status, History, Security | Company: Legal, Contact, X, Telegram'
   check('the footer: four columns in the owner\'s order, each with its links', FOOT_COLUMNS.map((c) => `${c.label}: ${c.links.map((l) => l.label).join(', ')}`).join(' | ') === COLS)
   check('the footer\'s bottom line', FOOT_LINE === '© Proof of Stock · Built on Base' && siteFoot().includes('<span class="sf-copy">© Proof of Stock · Built on Base</span>'))
   const company = Object.fromEntries(FOOT_COLUMNS[3].links.map((l) => [l.label, l.href]))
@@ -87,11 +87,12 @@ console.log('the landing: the bar on top, the ticker right above the terminal, t
   // The landing keeps its own lead (the brand, the links for agents) and its icons around the shared columns and line,
   // which the server writes in (stocks-web.mjs), so they are the same as on every other page.
   const foot = (html.match(/<footer class="site-foot foot">[\s\S]*?<\/footer>/) || [''])[0]
-  check('the landing footer: its lead, then the shared columns, the note, and the shared line before its icons', /<div class="sf-lead">[\s\S]*<nav class="foot-nav" aria-label="For agents">[\s\S]*href="tokenlist\.json"[\s\S]*<\/div>\s*<!--site-foot-cols-->\s*<p class="foot-note">[\s\S]*<div class="sf-bottom">\s*<!--site-foot-line-->\s*<span class="foot-meta">/.test(foot), foot.slice(0, 200))
+  check('the landing footer: its lead (the brand only: no row of chips, owner 12.12), then the shared columns, the note, and the shared line before its icons', /<div class="sf-lead">\s*<div class="foot-brand">[\s\S]*?<\/div>\s*<\/div>\s*<\/div>\s*<!--site-foot-cols-->\s*<p class="foot-note">[\s\S]*<div class="sf-bottom">\s*<!--site-foot-line-->\s*<span class="foot-meta">/.test(foot), foot.slice(0, 200))
   // Owner, 09.12: an Email button beside X, Telegram, the bot and GitHub, the same size and stroke, to hello@.
   const mailSvg = decodeURIComponent((css.match(/\.i-mail \{ --i: url\("data:image\/svg\+xml,([^"]+)"\)/) || [])[1] || '')
   check('the icon row ends with Email before GitHub: a mailto hello@, named Email, an envelope drawn in the icons\' stroke', /<span class="i i-bot" aria-hidden="true"><\/span><\/a>\s*<a class="foot-ic" href="mailto:hello@proofofstock\.com" aria-label="Email"[^>]*><span class="i i-mail" aria-hidden="true"><\/span><\/a>\s*<!--source-->/.test(foot) && /viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1\.5' stroke-linecap='round' stroke-linejoin='round'/.test(mailSvg))
-  check('the landing lead repeats nothing the columns carry', !/href="(now|impostors|demo|agent-test|status|history|docs\/legal\.md|api|docs\/|docs\/reference\/tools\.md|llms\.txt|\.well-known\/security\.txt)"/.test((foot.match(/<div class="sf-lead">[\s\S]*?<\/nav>/) || [''])[0]))
+  check('the landing lead carries no links: the feeds and the badge are rows in Developers, the methodology one in Trust (owner, 12.12)', !/<a |foot-nav|foot-link/.test((foot.match(/<div class="sf-lead">[\s\S]*?<!--site-foot-cols-->/) || ['<a '])[0]) && ['tokenlist.json', 'denylist.json', 'docs/how-to/embed-a-badge.md'].every((h) => FOOT_COLUMNS[1].links.some((l) => l.href === h)))
+  check('the disclaimer under the columns is plain text: no dotted link inside it', /<p class="foot-note">[^<]*(<span class="rh-only">[^<]*<\/span>[^<]*)?<\/p>/.test(foot) && /named in each answer and in the methodology\.<\/p>/.test(foot))
 }
 
 console.log('served: every page has the same header set, and nothing that left the bar is out of reach')
@@ -146,7 +147,10 @@ try {
   const fwant = JSON.stringify({ cols: FOOT_COLUMNS.map((c) => `${c.label}: ` + c.links.map((l) => `${l.label}=${/^(https|mailto):/.test(l.href) ? l.href : '/stocks/' + l.href.replace(/^#/, '#')}`).join(', ').replaceAll('=/stocks/#', '=/stocks/#')), line: FOOT_LINE })
   const fodd = [...feet].filter(([, s]) => s !== fwant).map(([p]) => p)
   check('every page has the same footer: the four columns with the same links to the same pages, and the same line', fodd.length === 0, fodd.join(' ') + ' ' + (fodd[0] ? feet.get(fodd[0]) : '') + ' WANT ' + fwant)
-  check('every page the logo, a tab or a footer link opens answers 200', [...opened.values()].every((s) => s === 200), JSON.stringify(Object.fromEntries(opened)))
+  // The two data feeds fail closed with a 503 while their list is not read, as here: an answer, not a broken link. Here
+  // exactly 503: a 200 would be a list served that was never read.
+  const FEEDS = new Set(['/stocks/tokenlist.json', '/stocks/denylist.json'])
+  check('every page the logo, a tab or a footer link opens answers 200 (a data feed: 503, its list not read here)', [...opened].every(([u, s]) => FEEDS.has(u) ? s === 503 : s === 200) && [...FEEDS].every((u) => opened.has(u)), JSON.stringify(Object.fromEntries(opened)))
   const landing = await (await get('/stocks/')).text()
   check('the served landing: the bar before the hero, the ticker right above the terminal, and the #mcp install the button opens', landing.indexOf('class="site-bar') < landing.indexOf('<header class="hero">') && landing.indexOf('<div class="tape"') > landing.indexOf('<header class="hero">') && landing.indexOf('<div class="tape"') < landing.indexOf('id="terminal"') && / id="mcp"/.test(landing))
   check('the anchors the footer points at on the landing are there: the check (#terminal) and the install (#mcp)', FOOT_COLUMNS.flatMap((c) => c.links).filter((l) => l.href.startsWith('#')).every((l) => landing.includes(` id="${l.href.slice(1)}"`)))

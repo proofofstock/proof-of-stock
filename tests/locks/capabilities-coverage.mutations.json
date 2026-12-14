@@ -7,12 +7,6 @@
   ],
   "mutations": [
     {
-      "name": "the landing drops the token list",
-      "find": "        <a class=\"foot-link\" href=\"tokenlist.json\">Token list</a>\n",
-      "replace": "",
-      "expect": "FAIL /tokenlist.json: linked from the landing and named in llms.txt"
-    },
-    {
       "name": "the landing forgets a tool",
       "find": "<code>get_address_on_date</code>, ",
       "replace": "",

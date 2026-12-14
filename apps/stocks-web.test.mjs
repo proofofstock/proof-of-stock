@@ -755,13 +755,13 @@ console.log('the landing says which apps called it')
     try { return [await (await fetch(`http://127.0.0.1:${pa}/stocks/`)).text(), await (await fetch(`http://127.0.0.1:${pa}/stocks/api/status/agents`)).json()] } finally { await appA.stop() }
   }
   const [off] = await landOf({ enabled: false, dir: adir })
-  check('with the agent counter off, the agents cell is a dash with its reason; the checks still count', /^<div class="ts-cell ts-agents ts-off" title="AI, bots: not counted \(the counter is off on this server\)\."><b class="ts-n">&mdash;<\/b>/.test(cellOf(off, 'agents')) && /data-n="1">1<\/b>[^]*checks, 1 d/.test(cellOf(off, 'checks')), cellOf(off, 'agents'))
+  check('with the agent counter off, the agents cell is a dash with its reason; the checks still count', /^<div class="ts-cell ts-agents ts-off" title="AI, bots: not counted \(the counter is off on this server\)\."><b class="ts-n">&mdash;<\/b>/.test(cellOf(off, 'agents')) && /data-n="1">1<\/b><span class="ts-label" aria-hidden="true"><span class="ts-dot"><\/span>checks<\/span>/.test(cellOf(off, 'checks')), cellOf(off, 'agents'))
   // Two programs called today: the counter's own store, as the server's counter would have written it.
   const store = createAgentCount({ dir: path.join(adir, 'agents'), log: () => {} })
   store.add('203.0.113.7', 'cursor/1'); store.add('203.0.113.8', 'some-scanner/2')
   const [land, api] = await landOf({ dir: adir, interfaces: () => ({}) })
   fs.rmSync(adir, { recursive: true, force: true })
-  check('the agents cell is the same number GET /api/status/agents gives, over the days it has counted', api.count === 2 && /^<div class="ts-cell ts-agents" title="Programs called our API or MCP in the 1 day counted so far \([^"]*"><b class="ts-n" data-n="2">2<\/b><span class="ts-label" aria-hidden="true"><span class="ts-dot"><\/span>AI, bots, 1 d<\/span>/.test(cellOf(land, 'agents')), JSON.stringify(api) + ' ' + cellOf(land, 'agents'))
+  check('the agents cell is the same number GET /api/status/agents gives, over the days it has counted', api.count === 2 && /^<div class="ts-cell ts-agents" title="Programs called our API or MCP in the 1 day counted so far \([^"]*"><b class="ts-n" data-n="2">2<\/b><span class="ts-label" aria-hidden="true"><span class="ts-dot"><\/span>AI, bots<\/span>/.test(cellOf(land, 'agents')), JSON.stringify(api) + ' ' + cellOf(land, 'agents'))
   check('...with what is counted, and the app that named itself and called a tool as its small print', cellOf(land, 'agents').includes('catalogs and scanners') && /Of them, 1 app named itself, among them Cursor\."/.test(cellOf(land, 'agents')), cellOf(land, 'agents'))
 }
 
@@ -1801,7 +1801,7 @@ console.log('source link')
   check('while the repository is private, no page links to it (no GitHub 404 for a visitor)', !hidden.home.includes('github.com/proofofstock') && !hidden.doc.includes('github.com/proofofstock') && !hidden.home.includes('<!--source-->'))
   const shown = await pages({ source: GH })
   check('once it is public, the footer and the docs link to the source', shown.home.includes(`href="${GH}"`) && shown.doc.includes(`href="${GH}"`))
-  check('...and the exam chip sits with the proof links right after Status, hidden until the page has a fresh result', /id="foot-status"[\s\S]{0,90}<a id="exam-chip" class="foot-link exam" href="https:\/\/github\.com\/proofofstock\/proof-of-stock\/tree\/exam" target="_blank" rel="noopener noreferrer" hidden>/.test(shown.home) && !hidden.home.includes('exam-chip') && !shown.home.includes('<!--exam-->'))
+  check('...and the exam chip sits with the proof links right after Status, hidden until the page has a fresh result', /id="foot-status"[\s\S]{0,90}<a id="exam-chip" class="sf-link exam" href="https:\/\/github\.com\/proofofstock\/proof-of-stock\/tree\/exam" target="_blank" rel="noopener noreferrer" hidden>/.test(shown.home) && !hidden.home.includes('exam-chip') && !shown.home.includes('<!--exam-->'))
   {
     // The bottom of every page: X, Telegram, GitHub, in that order and nothing after them (owner, 12.11). The landing
     // adds the Telegram bot between Telegram and GitHub (owner, 23.11); the docs show the profiles only.

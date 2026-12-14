@@ -30,7 +30,9 @@ const llms = llmsTxt(loadDocs(), 'https://proofofstock.com', '0.0.0')
 // The landing's links are relative to the site's root ("tokenlist.json"); llms.txt names full URLs.
 // The footer's columns are written into the landing by the server (apps/stocks-nav.mjs FOOT_COLUMNS), so they count.
 const footHrefs = FOOT_COLUMNS.flatMap((c) => c.links.map((l) => l.href))
-const linked = (route) => html.includes(`href="${route.slice(1)}"`) || html.includes(`href="${route}"`) || footHrefs.includes(route.slice(1))
+// A footer link's title names the route it shows (Badge: /badge.svg), as the landing's chip did until 12.12.
+const footTitles = FOOT_COLUMNS.flatMap((c) => c.links.map((l) => l.title || '')).join(' ')
+const linked = (route) => html.includes(`href="${route.slice(1)}"`) || html.includes(`href="${route}"`) || footHrefs.includes(route.slice(1)) || footTitles.includes(route + ':')
 const outside = (s) => description.includes(s) || llms.includes(s)
 
 console.log('every MCP tool, by its name')

@@ -1,0 +1,22 @@
+{
+  "_finding": "Owner, 12.12: the exam in the footer's Trust column was a mono pill with a border; it is a plain row like Status, the live dot, the name, and the count small and muted after it.",
+  "target": "apps/stocks-exam.mjs",
+  "runner": [
+    "node",
+    "apps/landing-faq.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the pill class comes back",
+      "find": "<a id=\"exam-chip\" class=\"sf-link exam\"",
+      "replace": "<a id=\"exam-chip\" class=\"sf-link exam foot-link\"",
+      "expect": "FAIL ...a plain row like Status (owner, 12.12): the live dot, the name, then the count, small and muted"
+    },
+    {
+      "name": "the count loses its muted wrapper",
+      "find": "<span class=\"exam-n\">· <span class=\"exam-s\"></span></span>",
+      "replace": "<span class=\"exam-s\"></span>",
+      "expect": "FAIL ...a plain row like Status (owner, 12.12): the live dot, the name, then the count, small and muted"
+    }
+  ]
+}

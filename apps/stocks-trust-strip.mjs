@@ -144,8 +144,10 @@ function spanText (s) {
   if (!s) return `in the last ${WINDOW_DAYS} days`
   return s.with_data >= s.days ? `in the last ${s.days} days` : `in the last ${s.with_data} day${s.with_data === 1 ? '' : 's'} we have counts for`
 }
-/** The window in the short label: "30 d", or the real number of days with counts. */
-const spanShort = (s) => `${s ? Math.min(s.with_data, s.days) : WINDOW_DAYS} d`
+
+/** The short label under each number. No window in it (owner, 14.12: "remove the timeframes"): the window is in the
+ * cell's title, its hidden line and on /status. */
+const TILE_LABEL = Object.freeze({ checks: 'checks', agents: 'AI, bots', tokens: 'issuer tokens', lookalikes: 'look-alikes now' })
 
 /**
  * One cell of the card (owner, 09.12: compact, a number and two to four words; the detail is on /status and in the
@@ -153,11 +155,11 @@ const spanShort = (s) => `${s ? Math.min(s.with_data, s.days) : WINDOW_DAYS} d`
  */
 function cellHtml (t) {
   if (t.n == null) {
-    const name = { checks: 'checks', agents: 'AI, bots', tokens: 'issuer tokens', lookalikes: 'look-alikes now' }[t.key]
+    const name = TILE_LABEL[t.key]
     const why = `${name}: not counted (${t.reason}).`
     return `<div class="ts-cell ts-${t.key} ts-off" title="${esc(why)}"><b class="ts-n">${DASH}</b><span class="ts-label" aria-hidden="true">${esc(name)} · not counted</span><span class="ts-sr">${esc(why)}</span></div>`
   }
-  const short = { checks: `checks, ${spanShort(t.span)}`, agents: `AI, bots, ${t.days} d`, tokens: 'issuer tokens', lookalikes: 'look-alikes now' }[t.key]
+  const short = TILE_LABEL[t.key]
   // The apps that named themselves are small print under the general count (owner, 09.12), over the summaries' window.
   const named = t.named == null ? '' : ` Of them, ${fmt(t.named)} app${t.named === 1 ? '' : 's'} named ${t.named === 1 ? 'itself' : 'themselves'}${t.known && t.known.length ? `, among them ${namesPhrase(t.known)}` : ''}.`
   const window = t.whole ? `in the last ${t.days} days` : `in the ${t.days} day${t.days === 1 ? '' : 's'} counted so far${t.since ? ` (since ${t.since})` : ''}`

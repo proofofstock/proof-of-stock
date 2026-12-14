@@ -16,7 +16,7 @@
       "name": "a young window is called 30 days",
       "find": "return s.with_data >= s.days ? `in the last ${s.days} days`",
       "replace": "return true ? `in the last ${s.days} days`",
-      "expect": "FAIL the label says the real number of days with counts, never \"30 days\""
+      "expect": "FAIL the title says the real number of days with counts, never \"30 days\"; the label says no window"
     },
     {
       "name": "a stale daily summary still gives a number",
@@ -49,10 +49,10 @@
       "expect": "FAIL a dash tile: no dot, no data-n, \"not counted\" on screen and the reason in its title"
     },
     {
-      "name": "the short label always says 30 d",
-      "find": "const spanShort = (s) => `${s ? Math.min(s.with_data, s.days) : WINDOW_DAYS} d`",
-      "replace": "const spanShort = (s) => `${WINDOW_DAYS} d`",
-      "expect": "FAIL the label says the real number of days with counts, never \"30 days\""
+      "name": "the checks label shows a window again",
+      "find": "TILE_LABEL = Object.freeze({ checks: 'checks',",
+      "replace": "TILE_LABEL = Object.freeze({ checks: 'checks, 28 d',",
+      "expect": "FAIL the title says the real number of days with counts, never \"30 days\"; the label says no window"
     },
     {
       "name": "a client name reaches the title unescaped",
@@ -76,7 +76,7 @@
       "name": "a young agent store is called 30 days",
       "find": "days: Math.min(a.days_counted, win),",
       "replace": "days: win,",
-      "expect": "FAIL a young agent store says its days: \"AI, bots, 12 d\", and since when in the title"
+      "expect": "FAIL a young agent store says its days and since when in the title, not in the label"
     },
     {
       "name": "a count that is not ready loses its reason",
@@ -98,9 +98,9 @@
     },
     {
       "name": "the tile is called AI agents again",
-      "find": "agents: `AI, bots, ${t.days} d`, tokens",
-      "replace": "agents: `AI agents, ${t.days} d`, tokens",
-      "expect": "FAIL the labels: \"checks, 30 d\", \"AI, bots, 30 d\""
+      "find": "agents: 'AI, bots', tokens",
+      "replace": "agents: 'AI agents', tokens",
+      "expect": "FAIL the labels, no window on screen (owner, 14.12)"
     },
     {
       "name": "the title says only agents, not every program",

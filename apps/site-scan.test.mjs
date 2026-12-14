@@ -103,7 +103,7 @@ console.log('the accessibility tree')
   check('a chosen stock chip\'s ticker reads at 4.5:1 on the accent', !!chipOn && contrast(chipOn, v('accent')) >= 4.5, `${chipOn}`)
   check('a link inside a lede is underlined, not told apart by colour alone', /\nbody\.dx \.ap-sec-lede a, body\.dx \.ap-params a \{[^}]*text-decoration: underline/.test(docsCss) && /\nbody\.dx a \{ text-decoration: none; \}/.test(docsCss))
   check('the seal\'s answer button is named by its own words, then what it does', !/answer\.setAttribute\('aria-label'/.test(seal) && /el\('span', rewritten \? ', put our answer back' : ', rewrite our answer to: Yes, genuine'\)/.test(seal) && /does\.className = 'vh'/.test(seal) && /\n\.vh \{[^}]*clip-path: inset\(50%\)/.test(css))
-  check('the exam chip is named by what it shows; the sentence is its description', /el\.title = said\n\s*el\.removeAttribute\('aria-label'\)/.test(app) && !/el\.setAttribute\('aria-label', said\)/.test(app) && EXAM_CHIP_HTML.includes('<span class="exam-k">Exam</span> <span class="exam-s"></span>'))
+  check('the exam chip is named by what it shows; the sentence is its description', /el\.title = said\n\s*el\.removeAttribute\('aria-label'\)/.test(app) && !/el\.setAttribute\('aria-label', said\)/.test(app) && EXAM_CHIP_HTML.includes('<span class="exam-k">Exam</span> <span class="exam-n">· <span class="exam-s"></span></span>'))
 }
 
 console.log('nginx')
