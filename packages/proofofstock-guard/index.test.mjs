@@ -4,7 +4,7 @@
 //
 // Run: node packages/proofofstock-guard/index.test.mjs
 
-import { createGuard, normalizePolicy, tighterPolicy, policyCheck, needsApproval, POLICY_DAY_MS, POLICY_HOLD_MS, checkListProof, addressesSha256, readIssuerList, VERSION, ISSUER_ADDRESS_PREFIX, ISSUER_OF, ISSUER_LIST_TTL_MS, ISSUER_FAIL_TTL_MS, ISSUER_MAX_PAGES, BASE_RPC, MAX_BODY_BYTES, readJsonCapped, CONTRADICTED, FETCH_FRESH, GAP_READING_MAX_AGE_S, REASON_CODES, REASON_ACTIONS, actionOf, SUFFIX_C_ISSUERS, underlyingOf, journalHeadOk } from './index.mjs'
+import { createGuard, normalizePolicy, tighterPolicy, policyCheck, needsApproval, POLICY_DAY_MS, POLICY_HOLD_MS, checkListProof, addressesSha256, readIssuerList, VERSION, ISSUER_ADDRESS_PREFIX, ISSUER_OF, ISSUER_LIST_TTL_MS, ISSUER_FAIL_TTL_MS, ISSUER_MAX_PAGES, BASE_RPC, MAX_BODY_BYTES, readJsonCapped, CONTRADICTED, FETCH_FRESH, GAP_READING_MAX_AGE_S, REASON_CODES, REASON_ACTIONS, actionOf, SUFFIX_C_ISSUERS, underlyingOf, journalHeadOk, JOURNAL_FAILURE_CODES, JOURNAL_CLOCK_STEP_MS } from './index.mjs'
 import { verifyJournal, main as cliMain } from './cli.mjs'
 import { createHash } from 'node:crypto'
 import { syncBuiltinESMExports } from 'node:module'
@@ -964,6 +964,215 @@ console.log('the decision journal (0.6.6)')
     check('...but lines after the head that do not chain from it are not rolled over: the head stays, and verify fails', headOf(forkd).rebuilt === undefined && verifyJournal(forkd).ok === false)
     const empty = nodePath.join(dir, 'empty.jsonl'); fs.writeFileSync(empty + '.head', JSON.stringify(headOf()) + '\n')
     check('a head that says records were written, over no records: caught', says(verifyJournal(empty), /holds no records, but its head says 3 were written/))
+
+    // the decision-journal leftovers of the outside review of #518.
+    const seen = new Set()
+    const coded = (r, code) => {
+      for (const c of r.codes || []) seen.add(c)
+      const fails = r.lines.filter((l) => /^FAIL /.test(l) && !/^FAIL … and/.test(l))
+      return r.ok === false && r.code === code && fails.length > 0 && fails.every((l) => / \[[a-z_]+\]$/.test(l) && JOURNAL_FAILURE_CODES.includes(l.match(/\[([a-z_]+)\]$/)[1])) && fails.some((l) => l.endsWith(` [${code}]`))
+    }
+    // A chain written by hand, from records, with its head: for what the guard itself would not write.
+    const chainOf = (name, recs, { tail = '' } = {}) => {
+      const f = nodePath.join(dir, name + '.jsonl')
+      let p = null, g = null
+      const out = recs.map((r, i) => { const t = JSON.stringify({ ...r, seq: i, prev: p }); p = sha(t); if (i === 0) g = p; return t })
+      fs.writeFileSync(f, out.join('\n') + '\n' + tail)
+      fs.writeFileSync(f + '.head', JSON.stringify({ v: 1, last: p, seq: out.length - 1, genesis: g, oldest: { seq: 0, prev: null } }) + '\n')
+      return f
+    }
+    const rec0 = JSON.parse(raw()[0]); delete rec0.seq; delete rec0.prev
+    const atOf = (ms) => ({ ...rec0, at: new Date(Date.parse('2026-12-14T12:00:00.000Z') + ms).toISOString() })
+
+    // (3) Every failure carries a closed reason code, printed at the end of its FAIL line.
+    check('verify-journal: every failure carries a reason code: a changed or removed line chain_broken, a cut end end_cut, a cut start cut_start', coded(changed, 'chain_broken') && coded(dropped, 'chain_broken') && coded(cut, 'end_cut') && coded(cutStart, 'cut_start') && coded(fakeGenesis, 'cut_start'), JSON.stringify([changed.codes, dropped.codes, cut.codes, cutStart.codes, fakeGenesis.codes]))
+    check('...a head that is not the guard\'s head_bad, a missing one head_missing, no records under a head that says some empty', coded(headless, 'head_bad') && coded(oldHead, 'head_bad') && coded(v2, 'head_bad') && coded(verifyJournal(nodePath.join(dir, 'headless.jsonl')), 'head_missing') && coded(verifyJournal(empty), 'empty'))
+    check('...a line that is not JSON, or not a record, bad_line; a line dated well before the one above out_of_order', coded(junk, 'bad_line') && coded(odd, 'bad_line') && coded(late, 'out_of_order'), JSON.stringify([junk.codes, odd.codes, late.codes]))
+    const eacces = verifyJournal(file, { readFile: (p) => { if (p === file) throw Object.assign(new Error('no'), { code: 'EACCES' }); return readFileSync(p, 'utf8') } })
+    check('...a journal file that cannot be read unreadable', coded(eacces, 'unreadable'), eacces.lines.join(' | '))
+    check('...and an ok journal has no code', v.ok === true && v.code === null && v.codes.length === 0)
+
+    // (4) A line without code fails, never crashes.
+    const noCode = chainOf('nocode', [rec0, (({ code, ...r }) => r)(rec0)])
+    let nc = null, ncThrew = null
+    try { nc = verifyJournal(noCode) } catch (e) { ncThrew = e }
+    check('a line with no code fails as bad_line, never crashes the command', !ncThrew && coded(nc, 'bad_line') && nc.lines.some((l) => /line 2: no code/.test(l)), ncThrew ? String(ncThrew) : nc.lines.join(' | '))
+
+    // (4) A clock stepped back a little is a warning; well back, out of order.
+    const stepped = verifyJournal(chainOf('stepback', [atOf(0), atOf(60_000), atOf(30_000), atOf(90_000)]))
+    check('a line dated 30 s before the one above (a clock step back) is a warning, not tampering: exit 0', stepped.ok === true && stepped.lines.some((l) => /^warning: .*stepback\.jsonl line 3 is dated .*30 s before the line above it: the clock stepped back/.test(l)), stepped.lines.join(' | '))
+    const leapt = verifyJournal(chainOf('leapback', [atOf(0), atOf(JOURNAL_CLOCK_STEP_MS + 60_000), atOf(0)]))
+    check('...one dated more than the tolerance before is still out_of_order', coded(leapt, 'out_of_order'), leapt.lines.join(' | '))
+
+    // (2) A head behind the end whose later lines chain from it is accepted with a note; cut or forked still fails.
+    const behind = nodePath.join(dir, 'behind.jsonl')
+    const bg = createGuard({ fetchImpl, retryDelayMs: 0, journal: { path: behind } })
+    await bg.beforeBuy({ chain: 'base', tokenAddress: COPY })
+    await bg.journal.flush()
+    const head0 = readFileSync(behind + '.head', 'utf8')
+    await bg.beforeBuy({ chain: 'base', tokenAddress: COPY })
+    await bg.beforeBuy({ chain: 'base', tokenAddress: COPY })
+    await bg.journal.flush()
+    fs.writeFileSync(behind + '.head', head0)
+    const vb = verifyJournal(behind)
+    check('verify-journal: a head behind whose later lines chain from it one by one is ok (exit 0), with a "head behind, rebuilt" note', vb.ok === true && vb.lines.some((l) => /^note: .*head names record 0 .*the 2 lines after it chain from it one by one \(head behind, rebuilt/.test(l)) && cliMain(['verify-journal', behind], { print: () => {} }) === 0, vb.lines.join(' | '))
+    const behindCut = tamper('behindcut', () => raw(behind).slice(0, 1).concat(raw(behind).slice(2)), () => head0)
+    check('...but a head behind with a line cut after it still fails (chain_broken)', coded(behindCut, 'chain_broken'), behindCut.lines.join(' | '))
+    const forkHead = verifyJournal(forkd)
+    check('...and lines after it that do not chain from it (a fork) still fail (chain_broken)', coded(forkHead, 'chain_broken'), forkHead.lines.join(' | '))
+    const aheadHead = tamper('ahead', () => raw(behind).slice(0, 2), () => JSON.stringify({ ...JSON.parse(head0), last: sha('gone'), seq: 1 }) + '\n')
+    const wrongSeq = tamper('wrongseq', () => raw(behind), () => JSON.stringify({ ...JSON.parse(head0), seq: 1 }) + '\n')
+    check('...and a head behind whose number is not its line\'s is a cut end (end_cut)', coded(wrongSeq, 'end_cut'), wrongSeq.lines.join(' | '))
+    check('...and a head naming a line no longer there is a cut end (end_cut)', coded(aheadHead, 'end_cut'), aheadHead.lines.join(' | '))
+
+    // (1) Open writes the rolled-forward head: it verifies between createGuard and the first beforeBuy, with no note.
+    createGuard({ fetchImpl, retryDelayMs: 0, journal: { path: behind } })
+    const vo = verifyJournal(behind)
+    check('createGuard writes the rolled-forward head at open: before any beforeBuy the head names the last line, and verify says no "head behind"', headOf(behind).seq === 2 && headOf(behind).last === sha(raw(behind)[2]) && typeof headOf(behind).rebuilt === 'string' && vo.ok === true && !vo.lines.some((l) => /head behind/.test(l)), JSON.stringify(headOf(behind)) + ' | ' + vo.lines.join(' | '))
+    const lostOpen = tamper('lostopen', (ls) => ls, () => '')
+    check('(a lost head over records fails before the guard opens it)', coded(lostOpen, 'head_bad'))
+    createGuard({ fetchImpl, retryDelayMs: 0, journal: { path: nodePath.join(dir, 'lostopen.jsonl') } })
+    check('...a lost head is rebuilt and written at open too: it verifies before the first beforeBuy', verifyJournal(nodePath.join(dir, 'lostopen.jsonl')).ok === true)
+    const fresh = nodePath.join(dir, 'fresh.jsonl')
+    const freshG = createGuard({ fetchImpl, retryDelayMs: 0, journal: { path: fresh } })
+    check('...a fresh journal is not touched at open, and opening counts no failure', !existsSync(fresh + '.head') && freshG.journal.failures() === 0)
+    // A guard opened early, then another on the same file writes first: the early one reads the head again, one chain.
+    const twoG = nodePath.join(dir, 'two.jsonl')
+    const early = createGuard({ fetchImpl, retryDelayMs: 0, journal: { path: twoG } })
+    const late2 = createGuard({ fetchImpl, retryDelayMs: 0, journal: { path: twoG } })
+    await late2.beforeBuy({ chain: 'base', tokenAddress: COPY }); await late2.journal.flush()
+    await early.beforeBuy({ chain: 'base', tokenAddress: COPY }); await early.journal.flush()
+    await late2.beforeBuy({ chain: 'base', tokenAddress: COPY }); await late2.journal.flush()
+    check('a guard opened early writes after another one on the same file as one chain, never a fork', raw(twoG).map((l) => JSON.parse(l).seq).join() === '0,1,2' && verifyJournal(twoG).ok === true, raw(twoG).map((l) => JSON.parse(l).seq).join() + ' | ' + verifyJournal(twoG).lines.join(' | '))
+
+    // (4) A head with last:null over records rebuilds from the files, never a second record 0.
+    const nullHead = tamper('nullhead', (ls) => ls, () => JSON.stringify({ v: 1, last: null, seq: -1, genesis: null, oldest: { seq: 0, prev: null } }) + '\n')
+    check('(a head that says no record over a journal that has some fails verify)', nullHead.ok === false)
+    const nh = createGuard({ fetchImpl, retryDelayMs: 0, journal: { path: nodePath.join(dir, 'nullhead.jsonl') } })
+    await nh.beforeBuy({ chain: 'base', tokenAddress: COPY })
+    await nh.journal.flush()
+    const nhf = nodePath.join(dir, 'nullhead.jsonl')
+    check('a head with last null over a journal with records is rebuilt from the files: the next record is 3, never a second record 0, and it verifies', raw(nhf).map((l) => JSON.parse(l).seq).join() === '0,1,2,3' && typeof headOf(nhf).rebuilt === 'string' && verifyJournal(nhf).ok === true, raw(nhf).map((l) => JSON.parse(l).seq).join() + ' | ' + verifyJournal(nhf).lines.join(' | '))
+
+    // (4) A torn last line: its own code in verify-journal; the guard sets it aside and goes on.
+    const seqsOf = (f) => raw(f).map((l) => { try { return JSON.parse(l).seq } catch (_) { return 'x' } })
+    const tornF = nodePath.join(dir, 'torn.jsonl')
+    fs.writeFileSync(tornF, raw().join('\n') + '\n' + raw()[2].slice(0, 25)); fs.writeFileSync(tornF + '.head', JSON.stringify(headOf()) + '\n')
+    const vt = verifyJournal(tornF)
+    check('verify-journal: a last line cut mid-write (no newline, not JSON) fails with its own code, torn_end, not end_cut or bad_line', coded(vt, 'torn_end') && vt.codes.length === 1, vt.lines.join(' | '))
+    const tg = createGuard({ fetchImpl, retryDelayMs: 0, journal: { path: tornF } })
+    await tg.beforeBuy({ chain: 'base', tokenAddress: COPY })
+    await tg.journal.flush()
+    const vt2 = verifyJournal(tornF)
+    let setAside = []
+    try { setAside = readFileSync(tornF + '.torn', 'utf8').trim().split('\n').map((l) => JSON.parse(l)) } catch (_) {}
+    check('the guard sets a torn last line aside into <path>.torn and goes on: the next record is 3, chained to the last whole line, and it verifies with a note', seqsOf(tornF).join() === '0,1,2,3' && raw(tornF)[3].includes(`"prev":"${sha(raw()[2])}"`) && setAside.length === 1 && setAside[0].line === raw()[2].slice(0, 25) && tg.journal.failures() === 0 && vt2.ok === true && vt2.lines.some((l) => /^note: 1 line cut mid-write was set aside by the guard in .*torn\.jsonl\.torn/.test(l)), JSON.stringify([raw(tornF).length, tg.journal.failures()]) + ' | ' + vt2.lines.join(' | '))
+    const wholeF = nodePath.join(dir, 'whole.jsonl')
+    fs.writeFileSync(wholeF, raw().join('\n')); fs.writeFileSync(wholeF + '.head', JSON.stringify(headOf()) + '\n')
+    const wg = createGuard({ fetchImpl, retryDelayMs: 0, journal: { path: wholeF } })
+    await wg.beforeBuy({ chain: 'base', tokenAddress: COPY })
+    await wg.journal.flush()
+    check('...a last line that is whole but lost its newline is kept and given one: the next record is its own line, and it verifies', raw(wholeF).length === 4 && !existsSync(wholeF + '.torn') && verifyJournal(wholeF).ok === true, verifyJournal(wholeF).lines.join(' | '))
+
+    // Outside review of #529: nothing is set aside, or given a newline, until the file is shown to be this guard's chain.
+    const bytesOf = (f) => readFileSync(f).toString('hex')
+    const untouched = async (name, body, headText) => {
+      const f = nodePath.join(dir, name)
+      fs.writeFileSync(f, body)
+      if (headText != null) fs.writeFileSync(f + '.head', headText)
+      const before = bytesOf(f), headBefore = existsSync(f + '.head') ? bytesOf(f + '.head') : null
+      const ug = createGuard({ fetchImpl, retryDelayMs: 0, journal: { path: f } })
+      const d = await ug.beforeBuy({ chain: 'base', tokenAddress: COPY })
+      await ug.journal.flush()
+      // A second open (a restart) changes nothing either.
+      const ug2 = createGuard({ fetchImpl, retryDelayMs: 0, journal: { path: f } })
+      await ug2.beforeBuy({ chain: 'base', tokenAddress: COPY }); await ug2.journal.flush()
+      return bytesOf(f) === before && (existsSync(f + '.head') ? bytesOf(f + '.head') : null) === headBefore && !existsSync(f + '.torn') && ug.journal.failures() === 1 && ug2.journal.failures() === 1 && d.decision === 'impostor'
+    }
+    const headText = JSON.stringify(headOf()) + '\n'
+    check('a file that is not a journal at journal.path stays byte for byte, with no head, through createGuard and a decision (a counted failure, the decision unchanged)', await untouched('notes.txt', 'my notes\nlast line, no newline'), 'notes.txt')
+    check('...and under a head in the guard\'s form copied beside it: nothing set aside, nothing cut', await untouched('notes2.txt', 'my notes\nlast line, no newline', headText))
+    check('...and a last line that is whole JSON with no newline is not given one unless it is this chain\'s', await untouched('other.jsonl', '{"a":1}\n{"b":2}', headText) && await untouched('other2.jsonl', '{"b":2}'))
+    const relinked = raw().map((l, i) => (i === 1 ? l.replace('"allow":false', '"allow":true') : l))
+    check('...and under a head whose whole lines are numbered on but do not link (one was changed): nothing set aside', await untouched('torn-unlinked.jsonl', relinked.join('\n') + '\n' + raw()[2].slice(0, 25), headText))
+    // A torn last line under a head that names the torn record (a stop after the head was written, a cut), or a later one
+    // (a .jsonl restored without its .head): refused, never set aside and rolled over.
+    check('a torn last line under a head that names the torn record is refused: the file stays byte for byte, nothing set aside, a counted failure', await untouched('torn-named.jsonl', raw().slice(0, 2).join('\n') + '\n' + raw()[2].slice(0, 25), headText))
+    check('...as is one under a head that names a later record', await untouched('torn-later.jsonl', raw()[0] + '\n' + raw()[1].slice(0, 25), headText))
+    check('...and a plain text file of one line, or one that ends with a newline, with no head', await untouched('one-line.txt', 'my notes') && await untouched('nl.txt', 'my notes\nmore\n'))
+    const headWith = (edit) => JSON.stringify(edit(JSON.parse(headText))) + '\n'
+    const tornBody = raw().join('\n') + '\n' + raw()[0].slice(0, 25)
+    check('...and a torn line under a head whose start is not the file\'s first line', await untouched('torn-oldest.jsonl', tornBody, headWith((h) => ({ ...h, oldest: { seq: 1, prev: sha(raw()[0]) } }))))
+    check('...and under a head that names the last whole line with another number', await untouched('torn-seq.jsonl', tornBody, headWith((h) => ({ ...h, seq: 3 }))))
+    // Outside review of #529's delta: the proof is never true over no whole line at all.
+    const one = nodePath.join(dir, 'one.jsonl')
+    const og = createGuard({ fetchImpl, retryDelayMs: 0, journal: { path: one } })
+    await og.beforeBuy({ chain: 'base', tokenAddress: COPY }); await og.journal.flush()
+    const oneLine = raw(one)[0], oneHead = readFileSync(one + '.head', 'utf8')
+    check('a journal cut inside its only line, under an intact head naming record 0, is refused: file and head byte for byte, never emptied into a second record 0', await untouched('cut-only.jsonl', oneLine.slice(0, 25), oneHead))
+    // ...but only when nothing was chained (outside review of #529's second delta). A lost head with an earlier kept
+    // segment that still holds the chain, and the first record of the next segment torn: refused, never a new record 0.
+    fs.writeFileSync(nodePath.join(dir, 'seg-kept.jsonl.1'), raw().join('\n') + '\n')
+    check('a torn first record in the current file, head lost, while an earlier kept file (.1) still holds the chain: refused, file and head byte for byte, nothing set aside', await untouched('seg-kept.jsonl', oneLine.slice(0, 25)) && readFileSync(nodePath.join(dir, 'seg-kept.jsonl.1'), 'utf8') === raw().join('\n') + '\n')
+    check('...and a torn record after bytes the guard did not write as a record (a blank line), no head: refused', await untouched('blank-first.jsonl', '\n' + oneLine.slice(0, 25)))
+    // The very first record cut mid-write, nothing chained yet: set aside, and the journal starts at record 0.
+    const firstTorn = async (name, headBody) => {
+      const f = nodePath.join(dir, name)
+      fs.writeFileSync(f, oneLine.slice(0, 25))
+      if (headBody != null) fs.writeFileSync(f + '.head', headBody)
+      const fg2 = createGuard({ fetchImpl, retryDelayMs: 0, journal: { path: f } })
+      await fg2.beforeBuy({ chain: 'base', tokenAddress: COPY }); await fg2.journal.flush()
+      let aside = []
+      try { aside = readFileSync(f + '.torn', 'utf8').trim().split('\n').map((l) => JSON.parse(l)) } catch (_) {}
+      const vf = verifyJournal(f)
+      return { ok: fg2.journal.failures() === 0 && seqsOf(f).join() === '0' && JSON.parse(raw(f)[0]).prev === null && aside.length === 1 && aside[0].line === oneLine.slice(0, 25) && vf.ok === true && vf.lines.some((l) => /set aside by the guard/.test(l)), detail: seqsOf(f).join() + ' | ' + fg2.journal.failures() + ' | ' + vf.lines.join(' | ') }
+    }
+    const ft1 = await firstTorn('first-torn.jsonl', null)
+    check('the very first record cut mid-write, with no head: set aside into <path>.torn, the journal starts at record 0 and verifies (nothing was chained, nothing proven is lost)', ft1.ok, ft1.detail)
+    const ft2 = await firstTorn('first-torn-null.jsonl', JSON.stringify({ v: 1, last: null, seq: -1, genesis: null, oldest: { seq: 0, prev: null } }) + '\n')
+    check('...and with a head that says no line was written (last null)', ft2.ok, ft2.detail)
+    // Outside review of #529: the first append into a new file, after retention dropped one, cut mid-write. The head
+    // is written on rotating, before that append, so the guard's own crash never leaves a journal refusing for good.
+    const realAppend = fs.appendFileSync
+    const tearFirstAppend = async (name, keep, { nothing = false } = {}) => {
+      const f = nodePath.join(dir, name)
+      const rg = createGuard({ fetchImpl, retryDelayMs: 0, journal: { path: f, maxBytes: 1024, keep } })
+      for (let i = 0; i < 60 && !(headOf(f) && headOf(f).oldest.seq > 0); i++) { await rg.beforeBuy({ chain: 'base', tokenAddress: COPY }); await rg.journal.flush() }
+      const dropped = headOf(f).oldest.seq > 0
+      // The next append that starts a new file is cut after 25 bytes (or writes nothing), and throws.
+      fs.appendFileSync = (p2, data, ...a) => {
+        if (String(p2) === f && !existsSync(f)) { if (!nothing) realAppend(p2, String(data).slice(0, 25), ...a); throw Object.assign(new Error('stopped mid-append'), { code: 'EIO' }) }
+        return realAppend(p2, data, ...a)
+      }
+      syncBuiltinESMExports()
+      let torn = false
+      try { for (let i = 0; i < 60 && !torn; i++) { await rg.beforeBuy({ chain: 'base', tokenAddress: COPY }); await rg.journal.flush(); torn = rg.journal.failures() > 0 } } finally { fs.appendFileSync = realAppend; syncBuiltinESMExports() }
+      const atTear = headOf(f), between = verifyJournal(f)
+      return { f, rg, dropped, torn, atTear, between }
+    }
+    for (const keep of [3, 1, 0]) { // 3 is the default (JOURNAL_KEEP)
+      const t = await tearFirstAppend(`rot-tear-${keep}.jsonl`, keep)
+      check(`(keep ${keep}: retention dropped a file, then the first append into a new file was cut mid-write)`, t.dropped && t.torn && readFileSync(t.f, 'utf8').length === 25, JSON.stringify([t.dropped, t.torn]))
+      check(`keep ${keep}: the head was written on rotating, before that append: its start is the files' own, and verify-journal says torn_end, nothing else`, t.between.ok === false && t.between.codes.join() === 'torn_end', t.between.lines.join(' | '))
+      // The same guard goes on: its next record sets the torn line aside and follows the last line the head names.
+      await t.rg.beforeBuy({ chain: 'base', tokenAddress: COPY }); await t.rg.journal.flush()
+      const after = verifyJournal(t.f)
+      check(`keep ${keep}: the same guard sets the torn line aside at its next record, which is record ${t.atTear.seq + 1}, and the journal verifies`, t.rg.journal.failures() === 1 && seqsOf(t.f).join() === String(t.atTear.seq + 1) && JSON.parse(raw(t.f)[0]).prev === t.atTear.last && existsSync(t.f + '.torn') && after.ok === true, seqsOf(t.f).join() + ' | ' + t.rg.journal.failures() + ' | ' + after.lines.join(' | '))
+      // A new guard (a restart) on a journal left torn: recovered the same way.
+      const t2 = await tearFirstAppend(`rot-tear-restart-${keep}.jsonl`, keep)
+      const rg2 = createGuard({ fetchImpl, retryDelayMs: 0, journal: { path: t2.f, maxBytes: 1024, keep } })
+      await rg2.beforeBuy({ chain: 'base', tokenAddress: COPY }); await rg2.journal.flush()
+      check(`keep ${keep}: ...and so does a restart: record ${t2.atTear.seq + 1} next, no failure, it verifies`, rg2.journal.failures() === 0 && seqsOf(t2.f).join() === String(t2.atTear.seq + 1) && verifyJournal(t2.f).ok === true, seqsOf(t2.f).join() + ' | ' + verifyJournal(t2.f).lines.join(' | '))
+    }
+    const t0 = await tearFirstAppend('rot-stop-0.jsonl', 0, { nothing: true })
+    check('keep 0: a stop after the rotation head and before any byte of the append: verify-journal is ok (the head says retention dropped every record), and the next record follows', t0.torn && !existsSync(t0.f) && t0.between.ok === true && /^ok: no records kept; the head says records 0 to \d+ were written and retention dropped them all$/.test(t0.between.lines[0]), t0.between.lines.join(' | '))
+    await t0.rg.beforeBuy({ chain: 'base', tokenAddress: COPY }); await t0.rg.journal.flush()
+    check('...and the next record follows it, and verifies', seqsOf(t0.f).join() === String(t0.atTear.seq + 1) && verifyJournal(t0.f).ok === true, verifyJournal(t0.f).lines.join(' | '))
+
+    const tornNamed = verifyJournal(nodePath.join(dir, 'torn-named.jsonl'))
+    check('...and verify-journal still fails it (torn_end)', tornNamed.ok === false && tornNamed.codes.includes('torn_end'), tornNamed.lines.join(' | '))
+
+    check('every journal failure code is one of JOURNAL_FAILURE_CODES, and each is shown by a test here', [...seen].every((c) => JOURNAL_FAILURE_CODES.includes(c)) && JOURNAL_FAILURE_CODES.every((c) => seen.has(c)), JSON.stringify([...seen]))
   } finally {
     console.warn = warn
     rmSync(dir, { recursive: true, force: true })

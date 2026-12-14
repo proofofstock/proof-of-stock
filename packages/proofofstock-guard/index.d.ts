@@ -250,6 +250,23 @@ export interface JournalHead {
 }
 /** True for a head in the form the guard writes. */
 export function journalHeadOk (head: unknown): head is JournalHead
+/**
+ * Why `verify-journal` (cli.mjs verifyJournal) says a journal does not hold: a closed list, one per FAIL line,
+ * printed in brackets at its end. Every one exits 1.
+ */
+export type JournalFailureCode =
+  | 'head_missing' | 'head_bad' | 'unreadable' | 'empty' | 'bad_line' | 'torn_end' | 'cut_start' | 'chain_broken'
+  | 'out_of_order' | 'end_cut'
+export const JOURNAL_FAILURE_CODES: readonly JournalFailureCode[]
+/** A line dated before the one above it by at most this (5 min) is a clock step back, a warning; beyond it, out_of_order. */
+export const JOURNAL_CLOCK_STEP_MS: number
+/** What verifyJournal (cli.mjs) returns: the printed lines, and when it fails, its reason codes (the first, and each once). */
+export interface JournalCheck {
+  ok: boolean
+  lines: string[]
+  code: JournalFailureCode | null
+  codes: JournalFailureCode[]
+}
 export const JOURNAL_SIZE: number
 /** A journal file is rotated before it passes this, in bytes (5 MiB). */
 export const JOURNAL_MAX_BYTES: number

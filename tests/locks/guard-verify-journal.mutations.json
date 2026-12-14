@@ -8,7 +8,7 @@
   "mutations": [
     {
       "name": "time order is not checked",
-      "find": "    if (t < lastAt) fail(",
+      "find": "    if (t < lastAt - JOURNAL_CLOCK_STEP_MS) fail(",
       "replace": "    if (false) fail(",
       "expect": "FAIL ...a line dated before the one above it is caught"
     },
@@ -38,13 +38,13 @@
     },
     {
       "name": "the head is not compared at the end",
-      "find": "  if (sha(last.text) !== head.last || prevSeq !== head.seq) fail(",
-      "replace": "  if (false) fail(",
+      "find": "  if (sha(last.text) !== head.last || prevSeq !== head.seq) {",
+      "replace": "  if (false) {",
       "expect": "FAIL ...a cut end is caught by the head"
     },
     {
       "name": "a cut start is only a note again (the blocker)",
-      "find": "      if (r.seq !== head.oldest.seq || r.prev !== head.oldest.prev) fail(`${where} is record ${r.seq}, but the head says the oldest kept is record ${head.oldest.seq}: lines were removed from the start, or a rotated file is missing`)\n",
+      "find": "      if (r.seq !== head.oldest.seq || r.prev !== head.oldest.prev) fail('cut_start', `${where} is record ${r.seq}, but the head says the oldest kept is record ${head.oldest.seq}: lines were removed from the start, or a rotated file is missing`)\n",
       "replace": "      if (r.seq !== head.oldest.seq || r.prev !== head.oldest.prev) out.push(`note: ${where} continues a chain from a record not in this file`)\n",
       "expect": "FAIL ...a start cut off, with no rotated file, is caught: exit 1, never a note"
     },
@@ -62,19 +62,19 @@
     },
     {
       "name": "a missing head passes",
-      "find": "  try { head = JSON.parse(readFile(`${path}.head`)) } catch (e) {\n    return",
-      "replace": "  try { head = JSON.parse(readFile(`${path}.head`)) } catch (e) {\n    head = { v: 1, last: null, seq: -1, genesis: null, oldest: { seq: 0, prev: null } }; if (0) return",
-      "expect": "FAIL ...as is a missing head"
+      "find": "  try { head = JSON.parse(readFile(`${path}.head`)) } catch (e) {\n    if (e && e.code === 'ENOENT')",
+      "replace": "  try { head = JSON.parse(readFile(`${path}.head`)) } catch (e) {\n    head = { v: 1, last: null, seq: -1, genesis: null, oldest: { seq: 0, prev: null } }; if (0)",
+      "expect": "FAIL ...a head that is not the guard's head_bad, a missing one head_missing"
     },
     {
       "name": "a head of another form is read",
-      "find": "  if (!journalHeadOk(head)) return",
-      "replace": "  if (false) return",
+      "find": "  if (!journalHeadOk(head)) {",
+      "replace": "  if (false) {",
       "expect": "FAIL ...as is a head of another version"
     },
     {
       "name": "a line that is not JSON is skipped silently",
-      "find": "    try { r = JSON.parse(text) } catch (_) { fail(`${where} is not JSON`); prevLine = text; prevSeq = null; continue }",
+      "find": "    try { r = JSON.parse(text) } catch (_) { fail('bad_line', `${where} is not JSON`); prevLine = text; prevSeq = null; continue }",
       "replace": "    try { r = JSON.parse(text) } catch (_) { prevLine = text; prevSeq = null; continue }",
       "expect": "FAIL ...a line that is not JSON is caught"
     },
@@ -86,8 +86,8 @@
     },
     {
       "name": "no records over a head that says some is ok",
-      "find": "    return { ok: false, lines: [`FAIL ${path} holds no records, but its head says",
-      "replace": "    return { ok: true, lines: [`FAIL ${path} holds no records, but its head says",
+      "find": "    fail('empty', `${path} holds no records",
+      "replace": "    return { ok: true, lines: [] }; fail('empty', `${path} holds no records",
       "expect": "FAIL a head that says records were written, over no records"
     },
     {
@@ -95,6 +95,72 @@
       "find": "  const rebuilt = head.rebuilt ? [",
       "replace": "  const rebuilt = false ? [",
       "expect": "FAIL ...the head is rebuilt from the files and says so"
+    },
+    {
+      "name": "a line with no code crashes the command again",
+      "find": "  if (!Object.hasOwn(r, 'code')) return 'no code'\n",
+      "replace": "",
+      "expect": "FAIL a line with no code fails as bad_line"
+    },
+    {
+      "name": "a small clock step back is read as tampering",
+      "find": "    if (t < lastAt - JOURNAL_CLOCK_STEP_MS) fail(",
+      "replace": "    if (t < lastAt) fail(",
+      "expect": "FAIL a line dated 30 s before the one above"
+    },
+    {
+      "name": "a head behind that chains fails again",
+      "find": " && atSeq === head.seq) behind =",
+      "replace": " && atSeq === head.seq && false) behind =",
+      "expect": "FAIL verify-journal: a head behind whose later lines chain"
+    },
+    {
+      "name": "a head behind is not held to its own number",
+      "find": " && atSeq === head.seq) behind =",
+      "replace": ") behind =",
+      "expect": "FAIL ...and a head behind whose number is not its line's is a cut end"
+    },
+    {
+      "name": "a FAIL line does not carry its code",
+      "find": "    if (bad <= 20) out.push(`FAIL ${m} [${code}]`)",
+      "replace": "    if (bad <= 20) out.push(`FAIL ${m}`)",
+      "expect": "FAIL verify-journal: every failure carries a reason code"
+    },
+    {
+      "name": "a cut start is coded as a broken chain",
+      "find": "fail('cut_start', `${where} is record ${r.seq}, but",
+      "replace": "fail('chain_broken', `${where} is record ${r.seq}, but",
+      "expect": "FAIL verify-journal: every failure carries a reason code"
+    },
+    {
+      "name": "a missing head is coded as a bad one",
+      "find": "    if (e && e.code === 'ENOENT') fail('head_missing',",
+      "replace": "    if (e && e.code === 'ENOENT') fail('head_bad',",
+      "expect": "FAIL ...a head that is not the guard's head_bad, a missing one head_missing"
+    },
+    {
+      "name": "an unreadable file is coded as a bad line",
+      "find": "fail('unreadable', `${path} cannot be read",
+      "replace": "fail('bad_line', `${path} cannot be read",
+      "expect": "FAIL ...a journal file that cannot be read unreadable"
+    },
+    {
+      "name": "a torn last line is not told apart",
+      "find": "    if (!whole) { const t = all.pop(); fail('torn_end',",
+      "replace": "    if (false) { const t = all.pop(); fail('torn_end',",
+      "expect": "FAIL verify-journal: a last line cut mid-write"
+    },
+    {
+      "name": "a line set aside is not said",
+      "find": "if (n) torn = [",
+      "replace": "if (false) torn = [",
+      "expect": "FAIL the guard sets a torn last line aside"
+    },
+    {
+      "name": "an empty journal whose head says retention dropped every record fails",
+      "find": "    if (head.oldest.seq === head.seq + 1 && head.oldest.prev === head.last) return",
+      "replace": "    if (false) return",
+      "expect": "FAIL keep 0: a stop after the rotation head"
     }
   ]
 }

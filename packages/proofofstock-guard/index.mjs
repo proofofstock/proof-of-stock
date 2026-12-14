@@ -35,7 +35,7 @@
 //
 // No dependencies; Node 20.19+ (ESM, also loadable with require()) or any runtime with fetch and WebCrypto.
 
-export const VERSION = '0.6.7'
+export const VERSION = '0.6.8'
 export const DEFAULT_ENDPOINT = 'https://proofofstock.com'
 export const MAX_BATCH = 50
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
@@ -421,6 +421,19 @@ export const journalHeadOk = (h) => Boolean(h && typeof h === 'object' && h.v ==
   && Number.isInteger(h.seq) && h.seq >= -1 && h.oldest && typeof h.oldest === 'object' && Number.isInteger(h.oldest.seq)
   && h.oldest.seq >= 0 && hashOrNull(h.oldest.prev) && (h.seq === -1) === (h.last === null) && h.oldest.seq <= h.seq + 1
   && (h.rebuilt === undefined || (typeof h.rebuilt === 'string' && Number.isFinite(Date.parse(h.rebuilt)))))
+/**
+ * Why verify-journal says a journal does not hold: a closed list, one code per FAIL line. Every one exits 1.
+ *   head_missing  <path>.head is not there              head_bad      <path>.head is not the head the guard writes
+ *   unreadable    a journal file cannot be read         empty         no records, but the head says some were written
+ *   bad_line      a line is not JSON, or not a record   torn_end      the last line was cut mid-write (a stop), not set aside yet
+ *   cut_start     the first line is not where the head says the chain starts (or not its genesis)
+ *   chain_broken  a line does not follow the one above it (number or link): changed, removed, added or moved
+ *   out_of_order  a line dated well before the one above it (a small clock step back is a warning, not this)
+ *   end_cut       the last line is not the one the head names, and the head does not name an earlier line the rest chains from
+ */
+export const JOURNAL_FAILURE_CODES = Object.freeze(['head_missing', 'head_bad', 'unreadable', 'empty', 'bad_line', 'torn_end', 'cut_start', 'chain_broken', 'out_of_order', 'end_cut'])
+/** A line dated before the one above it by at most this is a clock step back, said as a warning; beyond it, out_of_order (5 min). */
+export const JOURNAL_CLOCK_STEP_MS = 5 * 60 * 1000
 /** sha256 of a journal line (its JSON, no newline), hex: what the next record's `prev` names. */
 const sha256hex = (c, text) => c.createHash('sha256').update(text, 'utf8').digest('hex')
 /**
@@ -439,7 +452,9 @@ function openJournal (opts, onDecision) {
   if (!intIn(maxBytes, 1024, 1024 ** 3)) throw new Error('journal_bad_max_bytes')
   if (!intIn(keep, 0, 20)) throw new Error('journal_bad_keep')
   const ring = []
-  let writing = Promise.resolve(), nodeFs = null, nodeCrypto = null, failed = 0, st = null
+  // known: the head's text as this guard last read or wrote it; a head that has changed since (another guard on the
+  // same file) is read again before the next line, so a guard opened early never forks the chain.
+  let writing = Promise.resolve(), nodeFs = null, nodeCrypto = null, failed = 0, st = null, known = null
   const failure = (what, e) => {
     failed++
     if (failed === 1 || failed % 100 === 0) { try { console.warn(`proofofstock-guard: the decision journal could not ${what} (${(e && e.code) || 'error'}); decisions are not affected (${failed} so far)`) } catch (_) {} }
@@ -451,7 +466,8 @@ function openJournal (opts, onDecision) {
   function startState () {
     try {
       const h = JSON.parse(nodeFs.readFileSync(`${path}.head`, 'utf8'))
-      if (journalHeadOk(h)) return rollForward({ v: 1, last: h.last, seq: h.seq, genesis: h.genesis, oldest: { seq: h.oldest.seq, prev: h.oldest.prev }, ...(h.rebuilt ? { rebuilt: h.rebuilt } : {}) })
+      // A head that says no line was written, over files that hold some, is not believed: rebuilt from them below.
+      if (journalHeadOk(h) && !(h.last === null && keptLines().length)) return rollForward({ v: 1, last: h.last, seq: h.seq, genesis: h.genesis, oldest: { seq: h.oldest.seq, prev: h.oldest.prev }, ...(h.rebuilt ? { rebuilt: h.rebuilt } : {}) })
     } catch (_) {}
     // No head that can be read: never a new genesis inside a journal that has records (outside review of #518). The
     // head is rebuilt from the files' own first and last lines, and says so (rebuilt), which verify-journal repeats. A
@@ -495,9 +511,11 @@ function openJournal (opts, onDecision) {
   function writeHead () {
     const tmp = `${path}.head.tmp-${(globalThis.process && globalThis.process.pid) || 0}`
     try {
+      const text = JSON.stringify(st) + '\n'
       const fd = nodeFs.openSync(tmp, 'w', 0o600)
-      try { nodeFs.writeSync(fd, JSON.stringify(st) + '\n'); nodeFs.fsyncSync(fd) } finally { nodeFs.closeSync(fd) }
+      try { nodeFs.writeSync(fd, text); nodeFs.fsyncSync(fd) } finally { nodeFs.closeSync(fd) }
       nodeFs.renameSync(tmp, `${path}.head`)
+      known = text
       // The rename itself made durable, where a directory can be flushed (not on Windows: skipped quietly).
       try { const dfd = nodeFs.openSync(dirOf(path), 'r'); try { nodeFs.fsyncSync(dfd) } finally { nodeFs.closeSync(dfd) } } catch (_) {}
     } catch (e) { try { nodeFs.unlinkSync(tmp) } catch (_) {} throw e }
@@ -511,9 +529,103 @@ function openJournal (opts, onDecision) {
     }
     return null
   }
+  // Where `lines` (oldest first) are this guard's own chain under head h: the first starts where h says the oldest kept
+  // starts, each next is numbered on and names the line before, and one of them is the line h names, with its number.
+  // Returns that line's index, or -1 when any of it does not hold.
+  function headLineIn (lines, h) {
+    if (!lines.length || h.last === null) return -1
+    let at = -1, prevSeq = null
+    for (let i = 0; i < lines.length; i++) {
+      let r
+      try { r = JSON.parse(lines[i]) } catch (_) { return -1 }
+      if (!r || typeof r !== 'object' || !Number.isInteger(r.seq)) return -1
+      if (i === 0 ? (r.seq !== h.oldest.seq || (r.prev ?? null) !== h.oldest.prev) : (r.seq !== prevSeq + 1 || r.prev !== sha256hex(nodeCrypto, lines[i - 1]))) return -1
+      if (sha256hex(nodeCrypto, lines[i]) === h.last) { if (r.seq !== h.seq) return -1; at = i }
+      prevSeq = r.seq
+    }
+    return at
+  }
+  // A last line cut mid-write (a stop during the append: no newline, and not JSON) is set aside, never left to stop the
+  // journal for good: its bytes are appended to <path>.torn, which verify-journal reports, and the file is cut back to
+  // its last whole line. Only when the file is shown to be this guard's journal first (outside review of #529): a head in
+  // the guard's form, and every whole line kept one chain from where it says the chain starts to exactly the line it
+  // names. Anything else is never touched: a file that is not a journal stays byte for byte, and a torn line under a
+  // head that names it or a later record (a cut, a .jsonl restored without its .head) is refused (write() will not
+  // append after a line with no newline). A last line that is whole JSON but lacks its newline gets one under the same
+  // proof (the head names it, or a line it chains from), so the next record is never glued to it.
+  function setAsideTorn () {
+    let text
+    try { text = nodeFs.readFileSync(path, 'utf8') } catch (_) { return }
+    if (!text || text.endsWith('\n')) return
+    let h = null, headRead = true
+    try { h = JSON.parse(nodeFs.readFileSync(`${path}.head`, 'utf8')) } catch (e) { headRead = false; if (!(e && e.code === 'ENOENT')) return }
+    const cut = text.lastIndexOf('\n') + 1
+    const frag = text.slice(cut), keepBytes = new TextEncoder().encode(text.slice(0, cut)).length
+    const lines = keptLines()
+    let whole = false
+    try { JSON.parse(frag); whole = true } catch (_) {}
+    const wholeLines = frag.trim() ? lines.slice(0, -1) : lines
+    // The very first record cut mid-write (a stop or a full disk during the first append): nothing was chained yet, so
+    // setting it aside loses no proven history, and the next record is record 0. Only when the fragment is all the
+    // journal holds (no whole line in any kept file), no head says a line was written (none, or one with last null),
+    // and it reads as the start of a record the guard writes ({"at":"…); anything else is never touched.
+    const FIRST = '{"at":"'
+    const nothingChained = !whole && keepBytes === 0 && !wholeLines.length && (headRead ? journalHeadOk(h) && h.last === null : true)
+    // The same for the first line after retention dropped every kept file (keep: 0, or every file rotated away): the
+    // head the guard wrote on rotating says the oldest kept starts right after its last line, so no kept line is lost.
+    const nothingKept = !whole && keepBytes === 0 && !wholeLines.length && headRead && journalHeadOk(h) && h.last !== null && h.oldest.seq === h.seq + 1 && h.oldest.prev === h.last
+    if (!((nothingChained || nothingKept) && (frag.startsWith(FIRST) || FIRST.startsWith(frag)))) {
+      if (!headRead || !journalHeadOk(h) || h.last === null) return
+      if (whole) {
+        if (headLineIn(lines, h) >= 0) nodeFs.appendFileSync(path, '\n', { mode: 0o600 })
+        return
+      }
+      // At least one whole line, and the head names exactly the last of them: never vacuously true over an empty list.
+      if (!wholeLines.length || headLineIn(wholeLines, h) !== wholeLines.length - 1) return
+    }
+    const fd = nodeFs.openSync(`${path}.torn`, 'a', 0o600)
+    try { nodeFs.writeSync(fd, JSON.stringify({ at: new Date().toISOString(), after_bytes: keepBytes, line: frag }) + '\n'); nodeFs.fsyncSync(fd) } finally { nodeFs.closeSync(fd) }
+    const jfd = nodeFs.openSync(path, 'r+')
+    try { nodeFs.ftruncateSync(jfd, keepBytes); nodeFs.fsyncSync(jfd) } finally { nodeFs.closeSync(jfd) }
+  }
+  // True when the current file is absent, empty, or ends with a newline: a line can be appended without being glued to
+  // one that was cut or left without its end.
+  function endsWhole () {
+    let fd
+    try { fd = nodeFs.openSync(path, 'r') } catch (e) { if (e && e.code === 'ENOENT') return true; throw e }
+    try {
+      const size = nodeFs.fstatSync(fd).size
+      if (size === 0) return true
+      const b = new Uint8Array(1)
+      nodeFs.readSync(fd, b, 0, 1, size - 1)
+      return b[0] === 0x0a
+    } finally { nodeFs.closeSync(fd) }
+  }
+  // Open (outside review of #518): set a torn line aside, read the chain's state, and when it differs from the
+  // head on disk (rolled forward, rebuilt, or the head lost) write it now, not only at the next decision, so the journal
+  // verifies between createGuard and the first beforeBuy. A fresh journal is not touched. A journal whose ends cannot
+  // be read is left alone here: the next write tries again and counts the failure.
+  function init () {
+    setAsideTorn()
+    let onDisk = null
+    try { onDisk = nodeFs.readFileSync(`${path}.head`, 'utf8') } catch (_) {}
+    known = onDisk
+    st = null
+    st = startState()
+    let same = false
+    try { same = JSON.stringify(JSON.parse(onDisk)) === JSON.stringify(st) } catch (_) {}
+    if (!same && st.seq >= 0) writeHead()
+  }
   async function write (rec) {
     if (!nodeFs) { nodeFs = await import('node:fs'); nodeCrypto = await import('node:crypto') }
-    if (!st) st = startState()
+    if (st) { let now = null; try { now = nodeFs.readFileSync(`${path}.head`, 'utf8') } catch (_) {} if (now !== known) init() }
+    if (!st) init()
+    // A last line with no newline that could not be set aside (not shown to be this chain's, or the head names it or a
+    // later record): refused, a counted failure, until someone looks; never a record glued to it or chained past it.
+    // A line torn by this guard's own earlier append is set aside here, under the same proof as at open, not only at the
+    // next start.
+    if (!endsWhole()) init()
+    if (!endsWhole()) throw Object.assign(new Error('journal_torn_end'), { code: 'journal_torn_end' })
     const seq = st.seq + 1
     const chained = JSON.stringify({ ...rec, seq, prev: st.last })
     const line = chained + '\n'
@@ -526,6 +638,10 @@ function openJournal (opts, onDecision) {
       if (keep > 0) nodeFs.renameSync(path, `${path}.1`); else nodeFs.unlinkSync(path)
       // What retention dropped is said in the head, so it is not read as a cut: the oldest line kept is now the start.
       st.oldest = oldestKept() || { seq, prev: st.last }
+      // ...and said now, before the first line goes into the new file (outside review of #529): a stop during that
+      // append then leaves a head whose start is the files' own, so the torn line can be set aside, never a head still
+      // naming a start retention has just dropped, which would refuse every write for good.
+      writeHead()
     }
     nodeFs.appendFileSync(path, line, { mode: 0o600 })
     const h = sha256hex(nodeCrypto, chained)
@@ -533,6 +649,16 @@ function openJournal (opts, onDecision) {
     st.last = h
     st.seq = seq
     writeHead()
+  }
+  if (path) {
+    // Node 20.16+ hands its built-ins over synchronously, so the head is right when createGuard returns; elsewhere the
+    // same step is queued first, before any record (flush() waits for it).
+    const builtin = globalThis.process && typeof globalThis.process.getBuiltinModule === 'function' ? (n) => globalThis.process.getBuiltinModule(n) : null
+    if (builtin) {
+      try { nodeFs = builtin('node:fs'); nodeCrypto = builtin('node:crypto'); init() } catch (_) { st = null }
+    } else {
+      writing = writing.then(async () => { nodeFs = await import('node:fs'); nodeCrypto = await import('node:crypto'); init() }).catch(() => { st = null })
+    }
   }
   return {
     add (rec) {

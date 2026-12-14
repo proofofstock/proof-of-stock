@@ -89,6 +89,138 @@
       "find": "    out.forEach((d, i) => jr.add(entry('beforeBuyMany',",
       "replace": "    out.forEach((d, i) => i < 0 && jr.add(entry('beforeBuyMany',",
       "expect": "FAIL beforeBuyMany: one record per token"
+    },
+    {
+      "name": "open does not write the rolled-forward head",
+      "find": "    if (!same && st.seq >= 0) writeHead()",
+      "replace": "    if (false) writeHead()",
+      "expect": "FAIL createGuard writes the rolled-forward head at open"
+    },
+    {
+      "name": "open writes a head for a fresh journal",
+      "find": "    if (!same && st.seq >= 0) writeHead()",
+      "replace": "    if (!same) writeHead()",
+      "expect": "FAIL ...a fresh journal is not touched at open"
+    },
+    {
+      "name": "a head with last null over records is believed",
+      "find": "      if (journalHeadOk(h) && !(h.last === null && keptLines().length)) return",
+      "replace": "      if (journalHeadOk(h)) return",
+      "expect": "FAIL a head with last null over a journal with records is rebuilt"
+    },
+    {
+      "name": "a torn last line is not set aside",
+      "find": "    setAsideTorn()\n",
+      "replace": "",
+      "expect": "FAIL the guard sets a torn last line aside"
+    },
+    {
+      "name": "a whole last line without its newline is glued to",
+      "find": "      if (headLineIn(lines, h) >= 0) nodeFs.appendFileSync(path, '\\n', { mode: 0o600 })\n",
+      "replace": "",
+      "expect": "FAIL ...a last line that is whole but lost its newline"
+    },
+    {
+      "name": "a head changed by another guard is not read again",
+      "find": "if (now !== known) init() }",
+      "replace": "if (false) init() }",
+      "expect": "FAIL a guard opened early writes after another one"
+    },
+    {
+      "name": "a torn line is set aside without proof it is this chain's",
+      "find": "      if (!wholeLines.length || headLineIn(wholeLines, h) !== wholeLines.length - 1) return\n",
+      "replace": "",
+      "expect": "FAIL ...and under a head in the guard's form copied beside it"
+    },
+    {
+      "name": "a whole last line is given a newline without proof",
+      "find": "      if (headLineIn(lines, h) >= 0) nodeFs.appendFileSync(path, '\\n', { mode: 0o600 })",
+      "replace": "      nodeFs.appendFileSync(path, '\\n', { mode: 0o600 })",
+      "expect": "FAIL ...and a last line that is whole JSON with no newline is not given one"
+    },
+    {
+      "name": "a record is appended after a torn line",
+      "find": "    if (!endsWhole()) throw",
+      "replace": "    if (false) throw",
+      "expect": "FAIL a torn last line under a head that names the torn record is refused"
+    },
+    {
+      "name": "the chain proof does not check the links",
+      "find": "(r.seq !== prevSeq + 1 || r.prev !== sha256hex(nodeCrypto, lines[i - 1]))",
+      "replace": "(r.seq !== prevSeq + 1)",
+      "expect": "FAIL ...and under a head whose whole lines are numbered on but do not link"
+    },
+    {
+      "name": "the torn-line proof is vacuously true over no whole line",
+      "find": "      if (!wholeLines.length || headLineIn(wholeLines, h) !== wholeLines.length - 1) return",
+      "replace": "      if (headLineIn(wholeLines, h) !== wholeLines.length - 1) return",
+      "expect": "FAIL a journal cut inside its only line, under an intact head naming record 0, is refused"
+    },
+    {
+      "name": "a torn first record is never recovered",
+      "find": "    const nothingChained = !whole &&",
+      "replace": "    const nothingChained = false &&",
+      "expect": "FAIL the very first record cut mid-write, with no head"
+    },
+    {
+      "name": "the first-record recovery takes any file",
+      "find": "    if (!((nothingChained || nothingKept) && (frag.startsWith(FIRST) || FIRST.startsWith(frag)))) {",
+      "replace": "    if (!((nothingChained || nothingKept) && true)) {",
+      "expect": "FAIL ...and a plain text file of one line, or one that ends with a newline, with no head"
+    },
+    {
+      "name": "the first-record recovery ignores a head that names a record",
+      "find": "(headRead ? journalHeadOk(h) && h.last === null : true)",
+      "replace": "(true)",
+      "expect": "FAIL a journal cut inside its only line, under an intact head naming record 0, is refused"
+    },
+    {
+      "name": "the chain proof does not check its start",
+      "find": "      if (i === 0 ? (r.seq !== h.oldest.seq || (r.prev ?? null) !== h.oldest.prev) : ",
+      "replace": "      if (i === 0 ? false : ",
+      "expect": "FAIL ...and a torn line under a head whose start is not the file's first line"
+    },
+    {
+      "name": "the chain proof does not check the head's number",
+      "find": "{ if (r.seq !== h.seq) return -1; at = i }",
+      "replace": "{ at = i }",
+      "expect": "FAIL ...and under a head that names the last whole line with another number"
+    },
+    {
+      "name": "the first-record recovery ignores an earlier kept file",
+      "find": "const nothingChained = !whole && keepBytes === 0 && !wholeLines.length && ",
+      "replace": "const nothingChained = !whole && keepBytes === 0 && ",
+      "expect": "FAIL a torn first record in the current file, head lost, while an earlier kept file (.1) still holds the chain"
+    },
+    {
+      "name": "the first-record recovery ignores bytes before the fragment",
+      "find": "const nothingChained = !whole && keepBytes === 0 && !wholeLines.length && ",
+      "replace": "const nothingChained = !whole && !wholeLines.length && ",
+      "expect": "FAIL ...and a torn record after bytes the guard did not write as a record"
+    },
+    {
+      "name": "the head is written after the first append into a new file, not before",
+      "find": "which would refuse every write for good.\n      writeHead()\n",
+      "replace": "which would refuse every write for good.\n",
+      "expect": "FAIL keep 1: the same guard sets the torn line aside"
+    },
+    {
+      "name": "a tear after retention dropped every file is never recovered",
+      "find": "    const nothingKept = !whole &&",
+      "replace": "    const nothingKept = false &&",
+      "expect": "FAIL keep 0: the same guard sets the torn line aside"
+    },
+    {
+      "name": "the same guard does not set its own torn line aside",
+      "find": "    if (!endsWhole()) init()\n",
+      "replace": "",
+      "expect": "FAIL keep 1: the same guard sets the torn line aside"
+    },
+    {
+      "name": "the nothing-kept recovery does not check the head says nothing is kept",
+      "find": "h.last !== null && h.oldest.seq === h.seq + 1 && h.oldest.prev === h.last",
+      "replace": "h.last !== null",
+      "expect": "FAIL a journal cut inside its only line, under an intact head naming record 0, is refused"
     }
   ]
 }

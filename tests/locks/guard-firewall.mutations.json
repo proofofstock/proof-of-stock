@@ -74,7 +74,7 @@
     },
     {
       "name": "a new guard starts a new chain",
-      "find": "      if (journalHeadOk(h)) return rollForward({",
+      "find": "      if (journalHeadOk(h) && !(h.last === null && keptLines().length)) return rollForward({",
       "replace": "      if (false) return rollForward({",
       "expect": "FAIL ...a new guard on the same file goes on from its head"
     },
@@ -92,8 +92,8 @@
     },
     {
       "name": "the head is written in place, not renamed whole",
-      "find": "    const tmp = `${path}.head.tmp-${(globalThis.process && globalThis.process.pid) || 0}`\n    try {\n      const fd = nodeFs.openSync(tmp, 'w', 0o600)\n      try { nodeFs.writeSync(fd, JSON.stringify(st) + '\\n'); nodeFs.fsyncSync(fd) } finally { nodeFs.closeSync(fd) }\n      nodeFs.renameSync(tmp, `${path}.head`)\n",
-      "replace": "    const tmp = `${path}.head.tmp-${(globalThis.process && globalThis.process.pid) || 0}`\n    try {\n      nodeFs.writeFileSync(`${path}.head`, JSON.stringify(st) + '\\n', { mode: 0o600 })\n",
+      "find": "    try {\n      const text = JSON.stringify(st) + '\\n'\n      const fd = nodeFs.openSync(tmp, 'w', 0o600)\n      try { nodeFs.writeSync(fd, text); nodeFs.fsyncSync(fd) } finally { nodeFs.closeSync(fd) }\n      nodeFs.renameSync(tmp, `${path}.head`)\n",
+      "replace": "    try {\n      const text = JSON.stringify(st) + '\\n'\n      nodeFs.writeFileSync(`${path}.head`, text, { mode: 0o600 })\n",
       "expect": "FAIL a crash mid-head-write leaves the old head whole"
     },
     {
@@ -122,8 +122,8 @@
     },
     {
       "name": "a head left behind is not rolled forward",
-      "find": "      if (journalHeadOk(h)) return rollForward({",
-      "replace": "      if (journalHeadOk(h)) return ({",
+      "find": "      if (journalHeadOk(h) && !(h.last === null && keptLines().length)) return rollForward({",
+      "replace": "      if (journalHeadOk(h) && !(h.last === null && keptLines().length)) return ({",
       "expect": "FAIL a head left behind is rolled forward over the lines that chain from it"
     },
     {

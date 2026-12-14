@@ -1,5 +1,8 @@
 # @proofofstock/guard
 
+[![npm version](https://img.shields.io/npm/v/@proofofstock/guard)](https://www.npmjs.com/package/@proofofstock/guard)
+[![npm provenance](https://img.shields.io/badge/npm-provenance-blue?logo=npm)](https://www.npmjs.com/package/@proofofstock/guard#provenance)
+
 A pre-trade check for agents that buy tokenized stocks on **Base** (Coinbase's tokens) and **Robinhood Chain**
 (Robinhood's). Before a swap, the guard asks one question: is this exact contract on the issuer's own registry? The
 answer comes from [proofofstock.com](https://proofofstock.com).
@@ -230,7 +233,8 @@ person was asked and what they said (`yes`, `no`, `error` when `approve` threw, 
   the oldest dropped. `await guard.journal.flush()` waits for what is queued. Each line also carries `seq`, its
   number, and `prev`, the sha256 of the line before it (across a rotation too; the genesis line, number 0, names none).
   `<path>.head` holds where the chain ends (the last line's hash and number), where it began (the genesis hash) and
-  where the oldest line kept starts, moved only when retention drops a file: see [Check a journal](#check-a-journal)
+  where the oldest line kept starts, moved only when retention drops a file and written as soon as the files are
+  rotated, before the first line of the new file: see [Check a journal](#check-a-journal)
   and what that does not prove.
 - **Nothing goes over the network**, and a record keeps the question and the codes only: no reason text, no answer
   body, no URL, no key. The guard is never given a wallet, so the journal never has one.
@@ -297,6 +301,46 @@ head from the files' first and last lines and marks it `rebuilt`, and `verify-jo
 over the lines that chain from it, and marked the same way; lines that do not chain from it are left for
 `verify-journal` to fail. A journal whose ends cannot be read is then not written to; each write is a counted failure,
 and decisions are unchanged.
+
+The guard does this when it opens the journal (`createGuard`), not at the next decision, so the journal
+verifies between `createGuard` and the first `beforeBuy`; a fresh journal is not touched until its first record.
+Before the guard reopens it, `verify-journal` accepts a head that is behind when every line after the one it names
+chains from it one by one, with a "head behind, rebuilt" note (exit 0); a line cut or forked after it still fails. A
+head that says no line was written, over files that hold some, is never believed: it is rebuilt from the files, and the
+next record is never a second record 0. A last line cut mid-write (no newline, not JSON: a stop during the append) is
+set aside: its bytes go to `<path>.torn`, the file is cut back to its last whole line, and journaling goes on;
+`verify-journal` fails such a line with `torn_end` until the guard has set it aside, then says so in a note. The guard
+sets a line aside only once the file is shown to be its own journal: a head in the guard's form, and at least one whole
+line, every whole line kept being one chain from where the head says it starts to exactly the line it names. A torn line
+that fails this is never cut and never given a newline. That covers a torn line under a head that names the torn record
+or a later one (a cut, a `.jsonl` restored without its `.head`, a journal cut inside its only line), and a file that
+is not a journal. Every write is then refused (a counted failure, decisions unchanged), across restarts, until someone
+looks. One case is recovered instead: the very first record cut mid-write (a stop or a full disk during the first
+append), when the fragment is all the journal holds, no head says a line was written (none, or `last: null`), and it
+reads as the start of a record the guard writes (`{"at":"`). Nothing was chained yet, so it goes to `<path>.torn` and
+the journal starts at record 0. The same holds for the first line after retention dropped every kept file (`keep: 0`):
+the head written on rotating says the oldest kept starts right after its last line, so the fragment is set aside and
+the chain goes on from that line; and with an empty journal under such a head, `verify-journal` says ok ("retention
+dropped them all"). A line torn by the guard's own append, after a rotation or not, is set aside at the guard's next
+record, not only at the next start. The guard does not otherwise check that `journal.path` is a journal: point it at a file
+the guard alone writes. A line dated before the one above it by at most 5 minutes (`JOURNAL_CLOCK_STEP_MS`, a clock stepped back) is a
+`warning:` line, not a failure; further back it is `out_of_order`.
+
+Every `FAIL` line ends with its reason code in brackets, from a closed list (`JOURNAL_FAILURE_CODES`); every one exits 1.
+`verifyJournal(path)` in `cli.mjs` returns `{ ok, lines, code, codes }`: the first code, and each once.
+
+| code | what it means |
+| --- | --- |
+| `head_missing` | `<path>.head` is not there: where the chain starts and ends cannot be checked |
+| `head_bad` | `<path>.head` is not the head the guard writes (or cannot be parsed) |
+| `unreadable` | a journal file exists but cannot be read |
+| `empty` | no records, but the head says some were written |
+| `bad_line` | a line is not JSON, or not a record the guard writes (a missing or unknown `code`, say) |
+| `torn_end` | the last line was cut mid-write and not yet set aside by the guard |
+| `cut_start` | the first line kept is not where the head says the chain starts, or not its genesis |
+| `chain_broken` | a line does not follow the one above it, by number or by link: changed, removed, added or moved |
+| `out_of_order` | a line dated more than 5 minutes before the one above it |
+| `end_cut` | the last line is not the one the head names, and the head names no earlier line the rest chains from |
 
 ## Verify it yourself
 
