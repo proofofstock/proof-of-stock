@@ -18,6 +18,13 @@
 //   signal or verdict reads it: it is another issuer's market quote, not the issuer's price, and a check that rested on
 //   it would no longer be the check we promise. (On every token with both, the share mid times Coinbase's multiplier
 //   matched the NAV: the units are per share, the multiplier shares per token.)
+// ⚠ A PAUSE NOT PUBLISHED IS NOT "NOT PAUSED" (owner, 15.12). Coinbase and Robinhood publish a pause state per token
+//   (`paused_features`, the asset status): `paused` is an array, empty when nothing is paused. Ondo's CSV and Dinari's
+//   factory publish none: `paused` is null there, unknown, and every reader treats it as unknown, never as clear.
+//   Coinbase omits a field at its default, and an empty `paused_features` is a default: absent is [] (read on its live
+//   list, 15.12: the field is absent on its records). Present but not a list is null, unknown. Robinhood's status is
+//   always sent: absent or not a string is null. pausedOf() also reads a stored record of an issuer that publishes no
+//   pause (a list kept from before 15.12 says `paused: []`) as null.
 // ⚠ ABSENT IS NOT ZERO. Coinbase omits default-valued fields (no `total_supply` means none minted, no `nav_price`
 // means no feed). Every number here is null when the field is absent, never 0.
 
@@ -80,6 +87,10 @@ async function getJson (fetchImpl, url) {
  * null for Robinhood, whose API reports no supply (its records carry supplied: true only so the recorder reads them;
  * canonicalRegistry keeps that field, so registry_hash does not move). The one place this is decided.
  */
+/** The issuers whose list publishes no pause state: their `paused` is null whatever a stored record says. */
+export const PAUSE_UNPUBLISHED = Object.freeze(['ondo', 'dinari'])
+/** A record's pause, as every reader must take it: an array (empty: not paused), or null (unknown). */
+export const pausedOf = (r) => (!r || PAUSE_UNPUBLISHED.includes(r.issuer) || !Array.isArray(r.paused) ? null : r.paused)
 export const mintedOf = (r) => (!r ? null : r.issuer === 'robinhood' || r.supply_known === false ? null : r.supplied !== false)
 
 /** The page size the list is read at, and the one its one-line recipe asks for (list-proof.mjs). */
@@ -112,7 +123,7 @@ export async function readCoinbase (fetchImpl = fetch, { chainId, onBody = null,
         issuer: 'coinbase', chain_id: chainId, address, symbol: str(t.symbol), name: str(t.name), isin: str(t.isin),
         multiplier: num(t.multiplier), multiplier_pending: null, multiplier_pending_at: null,
         supplied: num(t.total_supply) > 0,
-        paused: Array.isArray(t.paused_features) && t.paused_features.length > 0 ? t.paused_features.map(String) : [],
+        paused: t.paused_features === undefined || t.paused_features === null ? [] : Array.isArray(t.paused_features) ? t.paused_features.map(String) : null,
         reference: { kind: 'nav_total_return', price_usd: nav, bid: null, ask: null, updated_at: iso(t.nav_price_updated_at), halted: null },
       })
     }
@@ -221,7 +232,7 @@ export async function readRobinhood (fetchImpl = fetch, { chainId, onBody = null
       multiplier_pending_at: num(a.pendingMultiplier) != null ? iso(a.pendingMultiplierEffectiveTime) : null,
       // Not read: Robinhood reports no supply. true keeps the recorder reading the token; supply_known says it means nothing.
       supplied: true, supply_known: false,
-      paused: a.status && a.status !== 'ASSET_STATUS_ACTIVE' ? [String(a.status)] : [],
+      paused: typeof a.status !== 'string' || !a.status ? null : a.status !== 'ASSET_STATUS_ACTIVE' ? [a.status] : [],
       reference: {
         kind: 'token_bid_ask_mid',
         price_usd: mid,
@@ -314,7 +325,8 @@ export function ondoRecordsOf (csvText, chainId) {
       multiplier: null, multiplier_pending: null, multiplier_pending_at: null,
       // The CSV reports no supply: like Robinhood, supplied: true only so code that skips unminted records reads them.
       supplied: true, supply_known: false,
-      paused: [],
+      // The CSV has no pause column: unknown, never "not paused".
+      paused: null,
       reference: null,
     })
   }
@@ -665,7 +677,8 @@ async function readDinariFrom (fetchImpl, url, { chainId, factory, onBody, paceM
     // none is claimed here.
     multiplier: null, multiplier_pending: null, multiplier_pending_at: null,
     supplied: true, supply_known: false,
-    paused: [],
+    // The factory publishes no pause state per dShare: unknown, never "not paused".
+    paused: null,
     reference: null,
   }))
   // Where the list came from, for the proof: the factory on an explorer (not enumerable, like Ondo's `source`).

@@ -1,0 +1,28 @@
+{
+  "_finding": "Audit of #537, 15.12: a pause the issuer does not publish, or a pause field the parser cannot read, is null (unknown), never [] (not paused). Ondo and Dinari are null whatever a stored record says; Coinbase's absent field is its default, []; a field of the wrong type is null; Robinhood without a status is null.",
+  "target": "evm/core/stocks/registries.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/minted.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a stored [] for Ondo or Dinari read as not paused",
+      "find": "export const pausedOf = (r) => (!r || PAUSE_UNPUBLISHED.includes(r.issuer) || !Array.isArray(r.paused) ? null : r.paused)",
+      "replace": "export const pausedOf = (r) => (!r || !Array.isArray(r.paused) ? null : r.paused)",
+      "expect": "FAIL pausedOf: Ondo and Dinari are null whatever is stored"
+    },
+    {
+      "name": "Coinbase's pause field of the wrong type read as not paused",
+      "find": "Array.isArray(t.paused_features) ? t.paused_features.map(String) : null,",
+      "replace": "Array.isArray(t.paused_features) ? t.paused_features.map(String) : [],",
+      "expect": "FAIL Coinbase: a paused_features that is not a list is null (unknown), never []"
+    },
+    {
+      "name": "Robinhood without a status read as not paused",
+      "find": "      paused: typeof a.status !== 'string' || !a.status ? null : ",
+      "replace": "      paused: typeof a.status !== 'string' || !a.status ? [] : ",
+      "expect": "FAIL Robinhood: no status, or not a string, is null (unknown), never []"
+    }
+  ]
+}

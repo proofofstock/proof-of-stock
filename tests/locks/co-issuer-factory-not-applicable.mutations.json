@@ -1,0 +1,28 @@
+{
+  "_finding": "Owner, 15.12: Ondo's CSV and Dinari's factory publish no pause state, yet the records said paused: [], which passports and simulate_buy read as \"not paused\". It is null, unknown: the passport says pause_not_reported, simulate_buy refuses as paused_unknown, and the chain issuer's factory is marked not applicable on another issuer's token instead of created: false.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/co-issuers.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "verify keeps Robinhood's created: false on Ondo's token",
+      "find": "      if (r.body.listed && r.body.issuer && r.body.issuer !== CHAINS[chain].issuer) r.body.issuer_factory = factoryNotApplicable(chain, r.body.issuer)\n",
+      "replace": "",
+      "expect": "FAIL its factory fact says it does not apply, never created: false on a listed token"
+    },
+    {
+      "name": "the marker lands on the chain issuer's own token too",
+      "find": "if (r.body.listed && r.body.issuer && r.body.issuer !== CHAINS[chain].issuer) r.body.issuer_factory",
+      "replace": "if (r.body.listed && r.body.issuer) r.body.issuer_factory",
+      "expect": "FAIL ...and Robinhood's own token keeps the factory's own answer"
+    },
+    {
+      "name": "the passport of Ondo's token carries no factory marker",
+      "find": "      issuer_factory: factoryNotApplicable(chain, hit.issuer), issuer_like_address: null,",
+      "replace": "      issuer_factory: null, issuer_like_address: null,",
+      "expect": "FAIL no look-alike listing; the factory fact says it does not apply"
+    }
+  ]
+}

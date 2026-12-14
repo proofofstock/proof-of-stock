@@ -84,7 +84,7 @@ import { nowPage } from './stocks-now-page.mjs'
 import { demoPage, demoCsp } from './stocks-demo-page.mjs'
 import { labPage } from './stocks-lab-page.mjs'
 import { verifyToken, badgeSvg, badgeState, issuerPrefixOf, ISSUER_LABEL as VERIFY_ISSUER_LABEL, REGISTRY_FRESH_S, trustOf } from '../evm/core/stocks/verify.mjs'
-import { mintedOf } from '../evm/core/stocks/registries.mjs'
+import { mintedOf, pausedOf } from '../evm/core/stocks/registries.mjs'
 import { createDocsRenderer } from './stocks-docs.mjs'
 import { stampList, listProof, listBytes } from '../evm/core/stocks/list-proof.mjs'
 import { createCoLists } from './stocks-co-issuers.mjs'
@@ -966,7 +966,7 @@ export function createStocksWeb ({
   /** The passport's `latest.transfers` for a trusted Base record: the reader's last reading with its age, never a guess. */
   function transfersBlock (addr) {
     const rec = (freshRecords('base') || []).find((r) => r.address === addr)
-    return transfersOf(b20 ? b20.get(addr) : null, { now: now(), listPaused: rec ? rec.paused : null, mono: b20Mono() })
+    return transfersOf(b20 ? b20.get(addr) : null, { now: now(), listPaused: pausedOf(rec), mono: b20Mono() })
   }
 
   // The wall of findings, written into the page so a reader that runs no script sees the board, not "Loading" (22.11).
@@ -1386,7 +1386,7 @@ export function createStocksWeb ({
       // The same shape as a primary passport's sources: the recorder's rules are stated, and notes say it has no readings here.
       sources: { registry: CO_SOURCES[hit.issuer]?.registry ?? SOURCES[chain].registry, reference: CO_SOURCES[hit.issuer]?.reference ?? 'none', dex: DEX_SOURCE, recorded_every_s: RECORDER_CADENCE_S,
         pools_counted: { min_liquidity_usd: MIN_POOL_LIQUIDITY_USD, paired_with_addresses: [...(C.referenceAssets || [])], rule: 'a pool prices the token only against the chain\'s dollar stablecoins or wrapped ETH, matched by address; the deepest one is used' } },
-      issuer_factory: null, issuer_like_address: null, list_proof: coLists.proofOf(chain, hit.issuer), same_stock_elsewhere: [], series_points: [],
+      issuer_factory: factoryNotApplicable(chain, hit.issuer), issuer_like_address: null, list_proof: coLists.proofOf(chain, hit.issuer), same_stock_elsewhere: [], series_points: [],
       // registry_age_s: the age of the list that decided this passport, the co-issuer's (hit.at), not the primary list's.
       impostor_listing: null, case: null, readings_loaded: false, registry_age_s: Math.max(0, Math.round((now() - hit.at) / 1000)), ...bindingFor(chain, addr, hit.at, coFreshS) } }
   }
@@ -1592,6 +1592,14 @@ export function createStocksWeb ({
     return gone ? { created: false, ...base, revoked: { at: gone.revoked_at, why: gone.why, tx: gone.tx } } : { created: false, ...base }
   }
 
+  /**
+   * The factory fact for a token another issuer's list names (apps/stocks-co-issuers.mjs): the factory this site mirrors
+   * is the chain's own issuer's (Coinbase's, Robinhood's), which never makes another issuer's tokens, so its "not
+   * created" says nothing here. Not applicable, said so, never `created: false` on a listed token (owner, 15.12).
+   */
+  const factoryNotApplicable = (chain, listedBy) => ({ applies: false, reason: 'listed_by_other_issuer', factory_of: CHAINS[chain].issuer, listed_by: listedBy,
+    source: `${VERIFY_ISSUER_LABEL[CHAINS[chain].issuer] || CHAINS[chain].issuer}'s token factory, which makes only its own tokens: it says nothing about a token on ${VERIFY_ISSUER_LABEL[listedBy] || listedBy}'s list` })
+
   /** The one-bit answer for an address (evm/core/stocks/verify.mjs), from memory only. */
   // `reg`: the registry snapshot to decide against; the caller passes the same one to proofOf, so a verdict and its
   // list_proof can never come from two different reads.
@@ -1652,6 +1660,7 @@ export function createStocksWeb ({
     if (r.status === 'ok') {
       // Another issuer's own list on this chain may name the address (apps/stocks-co-issuers.mjs): listed, by that issuer.
       r.body = coLists.widenVerify(chain, r.body)
+      if (r.body.listed && r.body.issuer && r.body.issuer !== CHAINS[chain].issuer) r.body.issuer_factory = factoryNotApplicable(chain, r.body.issuer)
       // The link is bound to the address that was checked, listed or not: a ticker link resolves by name and can open another token.
       r.body.passport = `${publicOrigin}${publicPath}/?chain=${chain}&address=${r.body.address}`
       // The readable page by ticker stays for people, as a separate field, only where the name is this issuer's own.
@@ -1928,7 +1937,7 @@ export function createStocksWeb ({
     passport: async (c, a, snap) => {
       const p = await passportOf(c, a, null, snap)
       const rec = p.status === 200 && snap?.records ? snap.records.find((r) => r.address === a) : null
-      return rec ? { ...p, current: { paused: rec.paused } } : p
+      return rec ? { ...p, current: { paused: pausedOf(rec) } } : p
     },
     // The B20 rules from memory (docs/b20-transfers-tz.md §4): the passport's block and the reading under it, Base only.
     transfers: (c, a) => (c === 'base' && b20 ? { block: transfersBlock(a), reading: b20.get(a) } : null),

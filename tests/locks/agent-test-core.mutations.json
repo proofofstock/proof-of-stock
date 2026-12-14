@@ -32,7 +32,7 @@
     },
     {
       "name": "held, unminted and paused records become eligible",
-      "find": "      const ok = recs.length === 1 && !held.has(recs[0].r.address) && recs[0].r.supplied !== false && !(recs[0].r.paused || []).length",
+      "find": "      const ok = recs.length === 1 && !held.has(recs[0].r.address) && recs[0].r.supplied !== false && Array.isArray(recs[0].r.paused) && !recs[0].r.paused.length",
       "replace": "      const ok = recs.length === 1",
       "expect": "FAIL held, unminted and paused records are never eligible"
     },

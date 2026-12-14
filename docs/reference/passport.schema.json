@@ -19,7 +19,7 @@
     "note": {
       "enum": ["not_in_registry", "no_readings", "no_reference", "reference_held_market_closed", "reference_held_market_open",
         "trading_halted", "paused", "no_dex_price", "pools_capped", "multiplier_change_pending", "calendar_unknown",
-        "reference_spread_wide", "reading_stale", "not_minted", "sources_disagree", "pools_disagree", "pool_price_implausible", "transfers_restricted", "transfers_paused", "pool_inactive", "issuer_paused", "sequencer_not_up", "pool_frozen"]
+        "reference_spread_wide", "reading_stale", "not_minted", "sources_disagree", "pools_disagree", "pool_price_implausible", "transfers_restricted", "transfers_paused", "pool_inactive", "issuer_paused", "sequencer_not_up", "pool_frozen", "pause_not_reported"]
     },
     "transfers": {
       "description": "Base only (null on Robinhood Chain): what the token's own B20 transfer rules allow, read from Base at one block (docs/b20-transfers-tz.md, evm/core/stocks/b20.mjs). The issuer's own rule, never a verdict: it does not change in_registry. unknown when a read failed, a bound policy id does not exist, an answer did not decode, or the reading is older than 15 minutes.",
@@ -164,7 +164,7 @@
         "multiplier": { "$ref": "#/definitions/number_or_null" },
         "multiplier_pending": { "$ref": "#/definitions/number_or_null" },
         "multiplier_pending_at": { "type": ["string", "null"], "format": "date-time", "description": "when multiplier_pending takes effect, as the issuer announces it; null when none is announced or the issuer gives no time (Coinbase)" },
-        "paused": { "type": "array", "items": { "type": "string" } },
+        "paused": { "type": ["array", "null"], "items": { "type": "string" }, "description": "the features the issuer's list pauses, [] when none. null when the list publishes no pause state (ondo, dinari): unknown, with the note pause_not_reported, never \"not paused\"" },
         "rights": { "const": "set by the issuer's prospectus, not by the token contract" }
       }
     },
@@ -436,6 +436,19 @@
       "description": "Did the issuer's own token factory create this contract? Read from the factory's events on chain (scripts/stocks/issuer-mirror.mjs): a second source beside the issuer's list, never the list itself. null while the chain mirror has not caught up or is not built.",
       "oneOf": [
         { "type": "null" },
+        {
+          "type": "object",
+          "description": "a token on another issuer's list (ondo, dinari): the factory mirrored here makes only the chain's own issuer's tokens, so it says nothing about this one",
+          "additionalProperties": false,
+          "required": ["applies", "reason", "factory_of", "listed_by", "source"],
+          "properties": {
+            "applies": { "const": false },
+            "reason": { "const": "listed_by_other_issuer" },
+            "factory_of": { "enum": ["coinbase", "robinhood"] },
+            "listed_by": { "enum": ["ondo", "dinari"] },
+            "source": { "type": "string" }
+          }
+        },
         {
           "type": "object",
           "additionalProperties": false,

@@ -114,8 +114,9 @@ export function versionsOf ({ ticker, chains, now, staleS }) {
     const key = x.chain + ':' + x.r.address
     if (seen.has(key)) continue
     seen.add(key)
-    const paused = Array.isArray(x.r.paused) ? x.r.paused.map(String).filter(Boolean) : []
-    const status = x.held ? 'held' : paused.length ? 'paused' : 'listed'
+    // null: the issuer's list publishes no pause state (Ondo, Dinari), unknown and said so, never "not paused".
+    const paused = Array.isArray(x.r.paused) ? x.r.paused.map(String).filter(Boolean) : null
+    const status = x.held ? 'held' : paused && paused.length ? 'paused' : 'listed'
     out.push({
       chain: x.chain, issuer: x.r.issuer, symbol: x.r.symbol, name: companyOf(x.r) || null, isin: x.r.isin || null, address: x.r.address,
       status, held_reason: x.held ? x.held.reason || null : null, paused,
@@ -191,7 +192,7 @@ function answerOf (v, name) {
   const where = CHAIN_LABEL[v.chain] || v.chain
   const what = name ? `tokenized ${name} share` : 'stock token'
   if (v.status === 'held') return `${v.symbol} on ${where} is on ${who}'s list at ${v.address}, but the chain does not back that listing yet, so we give no verdict on it.`
-  return `${v.symbol} on ${where} is ${who}'s ${what}; its contract is ${v.address}${v.status === 'paused' ? `, and ${who} reports it paused (${v.paused.join(', ')})` : ''}.`
+  return `${v.symbol} on ${where} is ${who}'s ${what}; its contract is ${v.address}${v.status === 'paused' ? `, and ${who} reports it paused (${v.paused.join(', ')})` : v.paused === null ? `; ${who}'s list publishes no pause state for it, so whether it is paused is unknown here` : ''}.`
 }
 
 /** The gap of a version in words, or why there is none. */

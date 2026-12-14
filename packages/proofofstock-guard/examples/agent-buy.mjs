@@ -235,7 +235,10 @@ export async function buyFlow ({ request, handed = null, from = null, onBehalfOf
   const ref = p && p.reference && Number(p.reference.price_usd)
   if (!p || !p.issuer || !(ref > 0)) return stop(3, 'unavailable', 'The passport or its reference price could not be read, so I do not buy.')
   if (p.issuer.minted !== true) return stop(1, 'refused', `The issuer lists ${symbol} but has not minted it. Nothing bought.`)
-  if (!Array.isArray(p.issuer.paused) || p.issuer.paused.length) return stop(1, 'refused', `The issuer has paused ${symbol} (${p.issuer.paused.map((x) => codeWord(x) || 'unnamed').join(', ')}). Nothing bought.`)
+  // null or absent: no pause state (the issuer's list publishes none, as Ondo's and Dinari's, or the passport lacks the
+  // field). Unknown is not "not paused": no buy.
+  if (!Array.isArray(p.issuer.paused)) return stop(1, 'refused', `The passport carries no pause state for ${symbol}, so whether it is paused is unknown. Nothing bought.`)
+  if (p.issuer.paused.length) return stop(1, 'refused', `The issuer has paused ${symbol} (${p.issuer.paused.map((x) => codeWord(x) || 'unnamed').join(', ')}). Nothing bought.`)
   const session = p.market_now && p.market_now.session
   say('agent', `${symbol}: the issuer's reference is $${ref.toFixed(2)}${session && session !== 'regular' ? ` (US market ${session}: the reference is held from the last close)` : ''}.`)
   step('passport', { address, symbol, ref, session: session || null, passport: p })

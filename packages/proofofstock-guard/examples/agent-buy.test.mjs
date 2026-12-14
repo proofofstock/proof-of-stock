@@ -128,6 +128,15 @@ console.log('the passport and the simulation')
   const unpriced = () => ({ tokens: [{ contract_address: REAL, symbol: 'SNDKc' }] })
   const paused = await go({ request: 'buy $20 of SNDK' }, { passport: () => ({ issuer: { minted: true, paused: ['transfer'] }, reference: { price_usd: 650 } }) })
   check('a paused token is refused before any quote', paused.code === 1 && /paused/.test(paused.text) && sims(paused.calls).length === 0)
+  // A list that publishes no pause state (Ondo, Dinari): paused is null, unknown, never "not paused" (owner, 15.12).
+  const noPause = await go({ request: 'buy $20 of SNDK' }, { passport: () => ({ issuer: { minted: true, paused: null }, reference: { price_usd: 650 } }) })
+  check('a pause the issuer does not publish (paused: null) is refused as unknown, before any quote', noPause.code === 1 && /no pause state/.test(noPause.text) && /unknown/.test(noPause.text) && sims(noPause.calls).length === 0, noPause.text)
+  // The order itself (audit of #537): the passport is the last thing asked, so the check stopped the run right there and
+  // no quote, simulation or route was asked after it.
+  const lastOf = (calls) => new URL(calls[calls.length - 1].url).pathname
+  check('...the passport is the last request: the pause check runs before any quote', noPause.calls.length > 0 && lastOf(noPause.calls).endsWith('/api/passport') && lastOf(paused.calls).endsWith('/api/passport'), noPause.calls.map((c) => new URL(c.url).pathname).join(' '))
+  const noField = await go({ request: 'buy $20 of SNDK' }, { passport: () => ({ issuer: { minted: true }, reference: { price_usd: 650 } }) })
+  check('a passport without the pause field is unknown too, never "not paused"', noField.code === 1 && /no pause state/.test(noField.text) && sims(noField.calls).length === 0, noField.text)
   const unminted = await go({ request: 'buy $20 of SNDK' }, { passport: () => ({ issuer: { minted: false, paused: [] }, reference: { price_usd: 650 } }) })
   check('...so is one the issuer has not minted', unminted.code === 1 && /not minted/.test(unminted.text) && sims(unminted.calls).length === 0)
   const swapped = await go({ request: 'buy $20 of SNDK' }, { simulate: (a) => ({ ...simulated(a), verdict: { listed: true, address: FAKE } }) })

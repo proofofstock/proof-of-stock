@@ -48,6 +48,13 @@ console.log('the issuer\'s list (H2)')
   check('an addition the chain backs is issuer_listed', Boolean(by('issuer_listed', A(4))))
   check('an addition the list locks hold is not signalled', !by('issuer_listed', A(5)), JSON.stringify(s.map((x) => x.type + x.token)))
   check('the first snapshot of the archive is its start, not a change', s.length === 4)
+  // A pause not published (null) is unknown: no change is claimed from or to it (audit of #537).
+  const nullRows = [
+    { row: { fetched_at: iso(NOW - 3 * 3600e3), hash: 'sha256:' + 'c'.repeat(64), prev_hash: null, body: [r(A(1), { paused: ['transfers'] }), r(A(2), { paused: null })] } },
+    { row: { fetched_at: iso(NOW - 2 * 3600e3), hash: 'sha256:' + 'd'.repeat(64), prev_hash: 'sha256:' + 'c'.repeat(64), body: [r(A(1), { paused: null }), r(A(2), { paused: [] })] } },
+  ]
+  const ns = registrySignals({ chain: 'robinhood', rows: nullRows, from: FROM, origin: O, trusted: () => true })
+  check('a pause going to or from unknown (null) is no pause_changed: never "unpaused" on a list that says nothing', !ns.some((x) => x.type === 'pause_changed'), JSON.stringify(ns.map((x) => x.type)))
   check('evidence: the day\'s snapshot, both hashes and the frozen list', by('issuer_delisted', A(3)).evidence.url === `${O}/api/history/registry?chain=base&date=${iso(NOW - 2 * 3600e3).slice(0, 10)}` && by('issuer_delisted', A(3)).evidence.list_url === `${O}/api/list/${'b'.repeat(64)}` && by('issuer_delisted', A(3)).evidence.prev_hash === 'sha256:' + 'a'.repeat(64))
   const again = registrySignals({ chain: 'base', rows, from: FROM, origin: O, trusted })
   check('the same rows give the same ids', JSON.stringify(again.map((x) => x.id)) === JSON.stringify(s.map((x) => x.id)) && new Set(s.map((x) => x.id)).size === s.length)

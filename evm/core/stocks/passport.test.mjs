@@ -66,6 +66,16 @@ console.log('a registry token')
   const pend = buildPassport({ address: A, chainId: 8453, registry: [cb()], readings: [reading('2026-11-08T13:45:00Z', 0, { multiplier_pending: 1.02 })], now })
   check('a pending multiplier change is named', pend.notes.includes('multiplier_change_pending') && pend.issuer.multiplier_pending === 1.02)
 
+  // A list that publishes no pause state (Ondo, Dinari: registries.mjs gives paused null): unknown, said, never [] (owner, 15.12).
+  const noPause = buildPassport({ address: A, chainId: 8453, registry: [cb({ paused: null })], readings: [], now })
+  check('a list with no pause state: issuer.paused null and the note pause_not_reported, never "paused" or []', noPause.issuer.paused === null && noPause.notes.includes('pause_not_reported') && !noPause.notes.includes('paused'), JSON.stringify([noPause.issuer.paused, noPause.notes]))
+  const clear = buildPassport({ address: A, chainId: 8453, registry: [cb({ paused: [] })], readings: [], now })
+  // A Dinari record or reading stored before 15.12 says paused: []: read as null by issuer, never "not paused" (audit of #537).
+  const oldDinari = buildPassport({ address: A, chainId: 8453, registry: [cb({ issuer: 'dinari', paused: [] })], readings: [reading('2026-11-08T13:45:00Z', 0, { paused: [] })], now })
+  check('an issuer that publishes no pause: an old record and reading saying [] are read as null, pause_not_reported', oldDinari.issuer.paused === null && oldDinari.notes.includes('pause_not_reported'), JSON.stringify([oldDinari.issuer.paused, oldDinari.notes]))
+  check('...a list that says nothing is paused ([]): no pause note at all', Array.isArray(clear.issuer.paused) && clear.issuer.paused.length === 0 && !clear.notes.includes('pause_not_reported') && !clear.notes.includes('paused'))
+  check('...and the note is in the closed list and the schema', NOTE_CODES.includes('pause_not_reported') && JSON.parse(fs.readFileSync(new URL('../../../docs/reference/passport.schema.json', import.meta.url), 'utf8')).definitions.note.enum.includes('pause_not_reported'))
+
   // A token with no NAV still has a DEX price: saying "no DEX price" there would contradict the price shown beside it.
   const noNav = buildPassport({ address: A, chainId: 8453, registry: [cb({ reference: { kind: 'nav_total_return', price_usd: null, bid: null, ask: null, updated_at: null, halted: null } })], readings: [reading('2026-11-08T13:45:00Z', null, { premium_refused: 'no_reference', dex_price_usd: 181, reference: { kind: 'nav_total_return', price_usd: null, updated_at: null, age_s: null, halted: null } })], now })
   check('no reference is named as such, never as no DEX price', noNav.notes.includes('no_reference') && !noNav.notes.includes('no_dex_price'), JSON.stringify(noNav.notes))

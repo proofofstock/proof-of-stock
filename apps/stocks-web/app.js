@@ -67,6 +67,7 @@
     reference_held_market_open: ['The issuer price has not updated even though the US market is open.', 'warn'],
     trading_halted: ['The issuer reports a trading halt.', 'warn'],
     paused: ['The issuer has paused some token features.', 'warn'],
+    pause_not_reported: ['The issuer\'s list publishes no pause state for this token: whether it is paused is unknown here, not "not paused".', 'warn'],
     no_dex_price: ['No on-chain pool is deep enough (≥ $10k) to price this token.', 'info'],
     pools_capped: ['It trades in more pools than our sources list, so the pool count is a minimum.', 'info'],
     multiplier_change_pending: ['A multiplier change (corporate action) is pending.', 'warn'],
@@ -667,6 +668,8 @@
   function factoryNote (p) {
     const f = p.issuer_factory
     if (!f) return null
+    // Another issuer's token: the factory read here makes only the chain's own issuer's tokens, so it says nothing.
+    if (f.applies === false) return null
     const who = (FACTORY_OF[p.chain] || "the issuer's") + ' token factory'
     if (f.created) return field('made by', who, 'on chain, block ' + Number(f.block).toLocaleString('en-US'))
     return field('made by', h('span', { class: 'warn' }, 'not ' + who), 'checked on chain to block ' + Number(f.checked_to_block).toLocaleString('en-US'))

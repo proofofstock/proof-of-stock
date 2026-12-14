@@ -123,6 +123,15 @@ console.log("Dinari's change check (owner, 10.12): the lengths every 15 min, a f
   const kept = JSON.parse(fs.readFileSync(path.join(dir, 'co-list-base-dinari.json'), 'utf8'))
   check('...and kept on disk, so a collector taking the kept copy sees the renewal', kept.length_checked_at === st().length_checked_at && kept.length_checked_block === 370 && kept.read_at === new Date(T0).toISOString() && kept.length_changed === false && kept.lengths.dShares === 3)
   check('...the collectors take it two hours after its full read, on its check', Boolean(readKeptCoList(dir, 'base', 'dinari', { chainId: 8453, now: T0 + 115 * 60e3 }).records))
+  {
+    // A list kept from before 15.12 says paused: [] for Dinari, which publishes no pause: read as null (audit of #537).
+    const old = path.join(tmp, 'chk-old')
+    fs.mkdirSync(old, { recursive: true })
+    const k = JSON.parse(fs.readFileSync(path.join(dir, 'co-list-base-dinari.json'), 'utf8'))
+    fs.writeFileSync(path.join(old, 'co-list-base-dinari.json'), JSON.stringify({ ...k, records: k.records.map((x) => ({ ...x, paused: [] })) }))
+    const got = readKeptCoList(old, 'base', 'dinari', { chainId: 8453, now: T0 + 115 * 60e3 }).records
+    check('...a kept list that says paused: [] for an issuer that publishes no pause is read as null, unknown', Boolean(got) && got.length > 0 && got.every((x) => x.paused === null), JSON.stringify(got && got.map((x) => x.paused)))
+  }
 
   console.log('a changed length')
   world.n = 4; world.block += 10

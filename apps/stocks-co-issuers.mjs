@@ -24,7 +24,7 @@
 //   CO_LIST_RETRY_MS, never at once.
 import fs from 'node:fs'
 import path from 'node:path'
-import { readOndo, readDinari, readDinariLengths, DINARI_STORAGE_SLOT, DINARI_RELEASE_URL } from '../evm/core/stocks/registries.mjs'
+import { readOndo, readDinari, readDinariLengths, DINARI_STORAGE_SLOT, DINARI_RELEASE_URL, pausedOf } from '../evm/core/stocks/registries.mjs'
 import { CO_ISSUERS, CO_LIST_RETRY_MS, coListEveryMs, coListFreshS, coListCheck, coListIsFresh, freshCoLists, withCoListing, coListingOf, ISSUERS } from '../evm/core/stocks/issuers.mjs'
 import { stampList, listProof } from '../evm/core/stocks/list-proof.mjs'
 import { canonicalRegistry } from '../evm/core/stocks/history.mjs'
@@ -92,7 +92,8 @@ export function readKeptCoList (dir, chain, issuer, { chainId, now = Date.now(),
   if (!coListIsFresh({ issuer, records: [], at, checked_at: checkedAt ?? undefined }, now, freshS)) return { why: 'its last change check is older than a fresh list may be' }
   if (!Array.isArray(b.records) || !b.records.length) return { why: 'no records' }
   if (!b.records.every((r) => r && typeof r.address === 'string' && /^0x[0-9a-f]{40}$/.test(r.address))) return { why: 'a record without a lowercase address' }
-  const records = b.records.map((r) => ({ ...r }))
+  // A list kept from before 15.12 says `paused: []` for an issuer that publishes no pause: read as null, unknown.
+  const records = b.records.map((r) => ({ ...r, paused: pausedOf({ ...r, issuer }) }))
   if (typeof b.source === 'string') records.source = b.source
   if (Number.isInteger(b.block)) records.block = b.block
   // Who confirmed it, kept across a restart; a name only (operatorName), anything else is dropped.

@@ -1,0 +1,16 @@
+{
+  "_finding": "Audit of #537, 15.12: a pause the list does not publish (null) is unknown on either side of a registry change: no pause_changed is claimed from or to it, never an 'unpause' on a list that says nothing.",
+  "target": "evm/core/stocks/signals.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/signals.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "null read as an empty pause list",
+      "find": "      if (pp && rp && JSON.stringify(pp) !== JSON.stringify(rp)) {",
+      "replace": "      if (JSON.stringify(pp || []) !== JSON.stringify(rp || [])) {",
+      "expect": "FAIL a pause going to or from unknown (null) is no pause_changed"
+    }
+  ]
+}

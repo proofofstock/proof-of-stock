@@ -71,6 +71,8 @@ console.log('the reader')
   const recs = await readOndo(fake(), { chainId: 4663 })
   check('reads the page, follows its link, returns the chain\'s records', recs.length === 2 && recs.source && new URL(recs.source).searchParams.get('dl') === '1')
   check('the source is not an enumerable field (records stay plain)', !Object.keys(recs).includes('source'))
+  // The CSV has no pause column: unknown, never [] read as "not paused" (owner, 15.12).
+  check('Ondo publishes no pause state: every record has paused null, never []', recs.every((r) => r.paused === null), JSON.stringify(recs.map((r) => r.paused)))
   check('a page that answers 500 throws', await throwsLike(() => readOndo(fake({ page: { ok: false, status: 500, text: async () => '' } }), { chainId: 4663 }), /answered 500/))
   check('a page with no link throws', await throwsLike(() => readOndo(fake({ page: { ok: true, status: 200, text: async () => '# nothing' } }), { chainId: 4663 }), /links no CSV/))
   check('a share that answers HTML (a login page) throws, never parsed as an empty list', await throwsLike(() => readOndo(fake({ csv: { ok: true, status: 200, text: async () => '<!DOCTYPE html><html>' } }), { chainId: 4663 }), /HTML/))

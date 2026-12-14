@@ -269,6 +269,18 @@
       "find": "    if (verified && !sold) verified = false",
       "replace": "",
       "expect": "FAIL ...a dry run that would succeed with no sell leg at all"
+    },
+    {
+      "name": "an unknown pause read as not paused",
+      "find": "  if (!Array.isArray(p.issuer.paused)) return stop(1, 'refused', `The passport carries no pause state",
+      "replace": "  if (!p.issuer.paused) p.issuer.paused = []\n  if (false) return stop(1, 'refused', `The passport carries no pause state",
+      "expect": "FAIL a pause the issuer does not publish (paused: null) is refused as unknown, before any quote"
+    },
+    {
+      "name": "the pause gate removed",
+      "find": "  if (p.issuer.paused.length) return stop(1, 'refused', `The issuer has paused",
+      "replace": "  if (false) return stop(1, 'refused', `The issuer has paused",
+      "expect": "FAIL a paused token is refused before any quote"
     }
   ]
 }

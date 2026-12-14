@@ -1,0 +1,16 @@
+{
+  "_finding": "Owner, 15.12: Ondo's CSV and Dinari's factory publish no pause state, yet the records said paused: [], which passports and simulate_buy read as \"not paused\". It is null, unknown: the passport says pause_not_reported, simulate_buy refuses as paused_unknown, and the chain issuer's factory is marked not applicable on another issuer's token instead of created: false.",
+  "target": "evm/core/stocks/registries.mjs",
+  "runner": [
+    "node",
+    "apps/co-issuers-dinari.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "Dinari's records say not paused again",
+      "find": "    // The factory publishes no pause state per dShare: unknown, never \"not paused\".\n    paused: null,",
+      "replace": "    // The factory publishes no pause state per dShare: unknown, never \"not paused\".\n    paused: [],",
+      "expect": "FAIL Dinari publishes no pause state: issuer.paused is null and the note pause_not_reported says so"
+    }
+  ]
+}

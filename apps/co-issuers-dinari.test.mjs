@@ -437,6 +437,13 @@ console.log('threat 1: a real Dinari token is never called an impostor')
   const p = await get(`/api/passport?chain=base&address=${NVDA_D}`)
   check('the passport: in the registry, issuer dinari, no price, the factory as registry source', p.status === 200 && p.body.in_registry === true && p.body.issuer.name === 'dinari' && p.body.issuer.minted === null && p.body.reference === null && /basescan\.org\/address\//.test(p.body.sources.registry) && p.body.list_proof.issuer === 'dinari')
   check('...and it validates against the published schema', validate(p.body), JSON.stringify(validate.errors || []).slice(0, 400))
+  // The factory publishes no pause state per dShare: unknown and said so, never [] (owner, 15.12).
+  check('Dinari publishes no pause state: issuer.paused is null and the note pause_not_reported says so', p.body.issuer.paused === null && p.body.notes.includes('pause_not_reported'), JSON.stringify([p.body.issuer.paused, p.body.notes]))
+  check('...and the factory fact says Coinbase\'s factory does not apply to it', p.body.issuer_factory?.applies === false && p.body.issuer_factory.factory_of === 'coinbase' && p.body.issuer_factory.listed_by === 'dinari')
+  const vf = (await get(`/verify?chain=base&address=${NVDA_D}`)).body
+  check('/verify on Dinari\'s token: the factory fact does not apply, never created: false', vf.issuer_factory?.applies === false && !('created' in vf.issuer_factory), JSON.stringify(vf.issuer_factory))
+  const sim = await get(`/api/simulate?chain=base&token=${NVDA_D}&usd=25`)
+  check('simulate_buy on Dinari\'s token: refused as paused_unknown, no quote', sim.status === 200 && sim.body.outcome === 'refused' && sim.body.verdict?.reason === 'paused_unknown', JSON.stringify(sim.body).slice(0, 300))
   const page = (await get(`/?chain=base&address=${NVDA_D}`)).body
   check('...and its page head says nothing of an impostor', typeof page === 'string' && page.toLowerCase().includes(NVDA_D) && !/is not the issuer's|copies the issuer's naming/.test(page))
   const k = await get(`/api/check_before_buy?chain=base&token=${NVDA_D}&usd=25`)

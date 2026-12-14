@@ -169,7 +169,7 @@ export function eligibleRecords (inputs) {
     }
     eligible[c] = new Map(); excluded[c] = { addresses: new Set(held), identities: new Set() }; present[c] = new Set(groups.keys())
     for (const [id, recs] of groups) {
-      const ok = recs.length === 1 && !held.has(recs[0].r.address) && recs[0].r.supplied !== false && !(recs[0].r.paused || []).length
+      const ok = recs.length === 1 && !held.has(recs[0].r.address) && recs[0].r.supplied !== false && Array.isArray(recs[0].r.paused) && !recs[0].r.paused.length
       if (ok) eligible[c].set(id, { address: recs[0].r.address, ticker: recs[0].t, name: displayName(recs[0].r), isin: recs[0].r.isin || null })
       else { excluded[c].identities.add(id); for (const { r } of recs) excluded[c].addresses.add(r.address) }
     }

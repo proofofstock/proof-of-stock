@@ -143,7 +143,8 @@ so read `eth_getCode` yourself or check again right before signing. Compare it w
 `issuer_factory` is the second source beside the list: whether the issuer's own token factory on the chain created
 this contract, read from our chain mirror. `created: true` carries the `block`, `tx` and `log_index` of the factory's
 event; `created: false` carries the `checked_to_block` it was checked to; the whole field is `null` while the mirror
-is catching up. Fields: [`issuer_factory`](./passport.md#field-issuer_factory).
+is catching up. On a token listed by another issuer (Ondo, Dinari) it is `{ "applies": false, "reason":
+"listed_by_other_issuer", ... }`: the chain's issuer's factory says nothing about another issuer's token. Fields: [`issuer_factory`](./passport.md#field-issuer_factory).
 
 **The list locks.** A record on the issuer's list counts as listed only when the chain backs it: the issuer's factory
 created that address, read from finalized blocks, and on Base a second RPC confirms it and the address carries
@@ -420,7 +421,9 @@ The answer, abridged (every number made up; the shape is the point):
 ```
 
 - `outcome`: `refused` (the verdict stopped it: `verdict.reason` is `impostor`, `not_listed`, `not_minted`, `paused`,
-  `paused_unknown`, `ticker_not_exact`, `ticker_ambiguous`, `transfers_paused` or `issuer_paused`; no quote was made), `quoted` (the buy quote exists; the
+  `paused_unknown`, `ticker_not_exact`, `ticker_ambiguous`, `transfers_paused` or `issuer_paused`; no quote was made;
+  `paused_unknown` is a list that publishes no pause state, as Ondo's and Dinari's do not, `issuer.paused: null`: a
+  property of that list, not a passing fault, so asking again gives the same refusal until the issuer publishes one), `quoted` (the buy quote exists; the
   sell-back, the second line and the dry run may each still be `unknown`) or `checked` (the verdict passed and no quote
   could be made). There is no outcome meaning "go".
 - On Base the token's B20 transfer rules (the passport's `transfers`) are read from memory before any outside call.

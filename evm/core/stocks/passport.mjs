@@ -16,7 +16,7 @@ import { symbolLabel, nameLabel, UNTRUSTED_TEXT_NOTE } from './untrusted-text.mj
 import { usEquitySession } from './market-session.mjs'
 import { marketBlock, alertabilityOf, liveOf } from './market-block.mjs'
 import { resemblance } from './impostor.mjs'
-import { mintedOf, midMoved } from './registries.mjs'
+import { mintedOf, midMoved, PAUSE_UNPUBLISHED } from './registries.mjs'
 import { assetClassOf } from './issuers.mjs'
 import { noteOf as transfersNote, issuerPauseNoteOf } from './b20.mjs'
 import { oraclesBlock } from './chainlink.mjs'
@@ -70,6 +70,7 @@ export const NOTE_CODES = Object.freeze([
   'trading_halted', 'paused', 'no_dex_price', 'pools_capped', 'multiplier_change_pending', 'calendar_unknown',
   'reference_spread_wide', 'reading_stale', 'not_minted', 'sources_disagree', 'pools_disagree', 'pool_price_implausible',
   'transfers_restricted', 'transfers_paused', 'pool_inactive', 'issuer_paused', 'sequencer_not_up', 'pool_frozen',
+  'pause_not_reported',
 ])
 /**
  * `pool_inactive`: the deepest pool's price has stood still for at least POOL_INACTIVE_S of readings, and its trading
@@ -207,7 +208,12 @@ export function buildPassport ({ address, chainId, registry, readings = [], iden
   else if (refAge != null && session.session === 'regular' && refAge > REFERENCE_LAG_OPEN_S) notes.push('reference_held_market_open')
   else if (refAge != null && session.session !== 'regular' && refAge > REFERENCE_HELD_S) notes.push('reference_held_market_closed')
   if (ref && ref.halted === true) notes.push('trading_halted')
-  if ((latest ? latest.paused : rec.paused)?.length) notes.push('paused')
+  // An issuer that publishes no pause: null, whatever a reading or record stored before 15.12 says ([]).
+  const pausedNow = PAUSE_UNPUBLISHED.includes(rec.issuer) ? null : latest ? latest.paused : rec.paused
+  if (pausedNow?.length) notes.push('paused')
+  // The issuer's list publishes no pause state (Ondo, Dinari: evm/core/stocks/registries.mjs): `issuer.paused` is null,
+  // unknown, and said so; never read as "not paused".
+  else if (!Array.isArray(pausedNow)) notes.push('pause_not_reported')
   if (!latest) { if (last) notes.push('reading_stale'); else if (minted) notes.push('no_readings') }
   else {
     if (now - Date.parse(latest.observed_at) > READING_STALE_S * 1000) notes.push('reading_stale')
@@ -274,7 +280,7 @@ export function buildPassport ({ address, chainId, registry, readings = [], iden
       name: rec.issuer, symbol: rec.symbol, token_name: rec.name ?? null, isin: rec.isin, minted: mintedOf(rec),
       multiplier: latest ? latest.multiplier : rec.multiplier, multiplier_pending: pending ?? null,
       multiplier_pending_at: pending != null ? (rec.multiplier_pending_at ?? null) : null,
-      paused: latest ? latest.paused : rec.paused,
+      paused: Array.isArray(pausedNow) ? pausedNow : null,
       rights: 'set by the issuer\'s prospectus, not by the token contract',
     },
     identity: { symbol: identity.symbol ?? rec.symbol, name: identity.name ?? rec.name ?? null },

@@ -193,7 +193,12 @@ export function recordCases ({ root, list, registry, chainId, at, validate = nul
 
 // ---------------------------------------------------------------------------------------------------------------- H2
 
-/** The registry without what moves every minute (prices), sorted, so the same list hashes the same. */
+/**
+ * The registry without what moves every minute (prices), sorted, so the same list hashes the same. The snapshot schema
+ * holds `paused` as an array, and registry_hash must not move under a list proof already given: a pause the list does
+ * not publish (Ondo, Dinari) or the parser could not read (null) is archived as []. So the archive proves addresses and
+ * names, never a pause: no rule, answer or signal reads a pause from here (they read registries.mjs pausedOf).
+ */
 export function canonicalRegistry (records) {
   return records.map((r) => ({ address: r.address, symbol: r.symbol ?? null, name: r.name ?? null, isin: r.isin ?? null,
     multiplier: r.multiplier ?? null, multiplier_pending: r.multiplier_pending ?? null, supplied: !!r.supplied,

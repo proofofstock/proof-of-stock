@@ -63,6 +63,9 @@ chains.robinhood.raw = chains.robinhood.trusted
   check('a held listing carries its reason and no verdict', v[3].status === 'held' && v[3].held_reason === 'awaiting_factory_confirmation' && v[3].address === H)
   const paused = versionsOf({ ticker: 'NVDA', chains: { base: { ...chains.base, trusted: [{ ...chains.base.trusted[0], paused: ['mint'] }] } }, now: NOW, staleS: 1800 })
   check('an issuer that reports a token paused makes it "paused", with what is paused', paused[0].status === 'paused' && paused[0].paused.join() === 'mint')
+  // A list that publishes no pause state (Ondo, Dinari): paused null, unknown, never [] read as "not paused" (owner, 15.12).
+  const noPause = versionsOf({ ticker: 'NVDA', chains: { base: { ...chains.base, trusted: [{ ...chains.base.trusted[0], paused: null }] } }, now: NOW, staleS: 1800 })
+  check('a list with no pause state keeps paused null (unknown), not [], and is not called paused', noPause[0].paused === null && noPause[0].status === 'listed')
   check('the ISIN widens a share: a record with another symbol but the same ISIN joins', versionsOf({ ticker: 'NVDA', chains: { robinhood: { ...chains.robinhood, co: [{ issuer: 'ondo', records: [rec({ issuer: 'ondo', symbol: 'NVIDIA1', isin: ISIN, address: O })] }] } }, now: NOW, staleS: 1800 }).some((x) => x.symbol === 'NVIDIA1'))
 }
 
@@ -265,7 +268,7 @@ console.log('served')
   }
   // Ondo's list read, then not: a page built while it was fresh is not served once it is stale, even within the cache.
   let clock = NOW, ondoUp = true
-  const ondoReader = async () => { if (!ondoUp) throw new Error('down'); return [{ issuer: 'ondo', chain_id: 4663, address: O, symbol: 'NVDAon', name: 'NVIDIA (Ondo Tokenized)', isin: ISIN, multiplier: null, paused: [], reference: null, supplied: true, supply_known: false }] }
+  const ondoReader = async () => { if (!ondoUp) throw new Error('down'); return [{ issuer: 'ondo', chain_id: 4663, address: O, symbol: 'NVDAon', name: 'NVIDIA (Ondo Tokenized)', isin: ISIN, multiplier: null, paused: null, reference: null, supplied: true, supply_known: false }] }
   const flip = createStocksWeb({ listLocks: false, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl, now: () => clock, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, coIssuers: { readers: { ondo: ondoReader }, freshS: 60 }, b20: { enabled: false } })
   const fp = await flip.start(0, '127.0.0.1')
   try {
@@ -274,6 +277,7 @@ console.log('served')
     const fresh = await getF('/token/NVDA')
     clock = NOW + 70e3
     const stale = await getF('/token/NVDA')
+    check('the page says Ondo\'s list publishes no pause state for its token: unknown, not "not paused"', fresh.includes('Ondo&#39;s list publishes no pause state for it, so whether it is paused is unknown here'), fresh.slice(0, 0))
     check('a page built with every list read is not served once a list is stale (the cache key holds what was not checked)', !fresh.includes('not checked') && stale.includes('Ondo&#39;s list on Robinhood Chain was not checked'), `${fresh.includes('not checked')} ${stale.includes('not checked')}`)
   } finally {
     await flip.stop()

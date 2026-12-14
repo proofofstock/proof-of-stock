@@ -274,7 +274,7 @@ Each result:
 | `registry_age_s` | integer | seconds since the registry was read |
 | `passport` | string | the page for this token |
 | `case` | object or null | the address never had an impostor case. `{ status, source, first_seen_at, flagged_at, archived_at, closed_at, events }` (`events` is a count); see [history](./http-api.md#route-history) |
-| `issuer_factory` | object or null | our chain mirror has not caught up. The second source beside the list: `created: true` with the `block`, `tx` and `log_index` of the issuer factory's event, or `created: false` with the `checked_to_block` it was checked to. A listed result needs the factory's creation; the fact alone never makes an address listed. [Fields](./passport.md#field-issuer_factory) |
+| `issuer_factory` | object or null | our chain mirror has not caught up. The second source beside the list: `created: true` with the `block`, `tx` and `log_index` of the issuer factory's event, or `created: false` with the `checked_to_block` it was checked to. On a token another issuer's list names (Ondo, Dinari): `applies: false`, `reason: "listed_by_other_issuer"`, never `created: false`. A listed result on the chain's own issuer's list needs the factory's creation (on another issuer's list the factory does not apply, and that issuer's own list decides); the fact alone never makes an address listed. [Fields](./passport.md#field-issuer_factory) |
 | `list_proof` | object or null | `GET /verify` only (MCP carries it once per answer): the issuer list the verdict was decided against, with a command to check it yourself. [Fields](./passport.md#field-list_proof) |
 | `impostor_list_truncated` | boolean | present and `true` only when the address is not listed, not flagged, and the impostor list was cut at its cap |
 | `valid_until` | string | never null. Do not act on this result after it: ask again. The earliest of five minutes ahead, the end of the list's freshness and the end of the code reading's. [Re-check before you sign](../how-to/re-check-before-signing.md) |
@@ -956,7 +956,10 @@ is a refusal, `verdict.reason: "transfers_paused"`, with no quote, and a pause t
 chain has unpaused does not refuse. The issuer's list (`paused`) is the fallback only when the chain gave no current
 answer. On Robinhood Chain, which has no B20 rules, the token contract's own `paused()` is read for the answer at a
 pinned head: `true` is the same refusal, `transfers_paused`, with no quote; no answer is `context.token_pause.paused:
-null` and the answer goes on, never read as "not paused"; the issuer's list (`paused`) refuses as before. A venue is checked in the role it plays in the stock token's transfer:
+null` and the answer goes on, never read as "not paused"; the issuer's list (`paused`) refuses as before. A list that
+publishes no pause state (Ondo's, Dinari's: the passport's `issuer.paused` is `null`) is refused as `paused_unknown`,
+with no quote: unknown is not "not paused". It is that list's property, not a passing fault: such a token is never
+simulated and `check_before_buy` never allows it, until its issuer publishes a pause state. A venue is checked in the role it plays in the stock token's transfer:
 on an Aerodrome single-pool buy the pool pays the wallet, so the pool (as sender and caller) is checked, and a refused
 pool makes the line `unknown`, `reason: "venue_not_allowed_by_issuer"`; the Aerodrome router pulls the token only on
 the sell-back and the pool receives it there, so a router refused as the caller, or the pool the reverse quote uses refused as the

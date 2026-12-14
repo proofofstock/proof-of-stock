@@ -222,7 +222,7 @@ Present only when `in_registry` is `true`.
 | `multiplier` | number or null | shares per token | the issuer gave none. Taken from the latest reading when one falls in the window, else from the registry | `1.011` |
 | `multiplier_pending` | number or null | shares per token | no change announced. Coinbase never sets it | `1.02` |
 | `multiplier_pending_at` | string (ISO 8601) or null | | no change announced, or the issuer gives no time. Robinhood announces it; until then the token trades on its old multiplier | `"2026-11-20T14:30:00.000Z"` |
-| `paused` | string[] | | never null. Coinbase: its `paused_features`. Robinhood: the asset status when it is not `ASSET_STATUS_ACTIVE` | `[]` |
+| `paused` | string[] or null | | Coinbase: its `paused_features`. Robinhood: the asset status when it is not `ASSET_STATUS_ACTIVE`. `[]` when nothing is paused. `null` for Ondo and Dinari, whose lists publish no pause state: unknown, with the note `pause_not_reported`, never "not paused" | `[]` |
 | `rights` | string | | constant | `"set by the issuer's prospectus, not by the token contract"` |
 
 <a id="field-issuer-ondo"></a>
@@ -231,8 +231,9 @@ Present only when `in_registry` is `true`.
 list for an hour after a good read. An address on it gets a passport with `issuer.name: "ondo"`. The price recorder
 follows the primary list only, and Ondo publishes its prices behind an API key, so such a passport has `reference:
 null`, no readings (`notes`: `no_reference`, `no_readings`), `multiplier: null` (the list carries none for this chain)
-and `issuer_factory: null` (no factory check is made for Ondo's tokens yet); its `registry_age_s` is the age of Ondo's
-list. Its `list_proof` has `issuer: "ondo"`,
+`issuer.paused: null` with the note `pause_not_reported` (the CSV has no pause column: unknown, so `simulate_buy`
+refuses it as `paused_unknown`) and an `issuer_factory` that says it does not apply (`applies: false`: Robinhood's
+factory makes only Robinhood's tokens); its `registry_age_s` is the age of Ondo's list. Its `list_proof` has `issuer: "ondo"`,
 `reproduce: null` (a CSV has no one-line recipe) and `ledger: null` (the archive does not record Ondo's list);
 `list_url` serves the list by its hash as for any other.
 
@@ -242,8 +243,10 @@ list. Its `list_proof` has `issuer: "ondo"`,
 and confirmed by a node of another operator. A change check every 15 minutes reads the factory's two lengths; equal
 lengths keep the list in use, a changed one takes it out of use and has it read in full at once, and a full read is also
 made every 23 hours. It is used while its full read is at most 24 hours old and its last good check at most an hour. An address in it gets a passport with `issuer.name: "dinari"`,
-`reference: null` (Dinari's prices are behind an API key), no readings, `multiplier: null`, `issuer_factory: null`
-(that field is about Coinbase's factory) and `sources.registry` the factory on an explorer. Its `list_proof` has
+`reference: null` (Dinari's prices are behind an API key), no readings, `multiplier: null`, `issuer.paused: null` with
+the note `pause_not_reported` (the factory publishes no pause state: unknown, so `simulate_buy` refuses it as
+`paused_unknown`), an `issuer_factory` that says it does not apply (`applies: false`: that field is about Coinbase's
+factory) and `sources.registry` the factory on an explorer. Its `list_proof` has
 `issuer: "dinari"`, `reproduce: null` (no one-line recipe reads a contract's storage; the factory's
 `isTokenDShare(address)` answers for one token) and `ledger: null`.
 
@@ -637,6 +640,7 @@ Every gap in the answer is a code here. Codes appear in the order below, each at
 | `reference_held_market_closed` | a reference price exists, the session is anything but `regular` (pre, post, closed, unknown), and `reference.age_s > 3600` |
 | `trading_halted` | `reference.halted` is `true` |
 | `paused` | `issuer.paused` is not empty |
+| `pause_not_reported` | `issuer.paused` is `null`: the issuer's list publishes no pause state for this token (Ondo, Dinari). Unknown, not "not paused" |
 | `no_readings` | listed, not `not_minted`, and the server holds no reading of it from the last 72 h: never recorded, or the recorder stopped more than 72 h ago (Robinhood tokens included, though their `issuer.minted` is `null`) |
 | `reading_stale` | `latest.age_s > 1800`: the recorder has missed two runs; `latest` is history. Past the window (`series.window_h`) `latest` is `null`: no price older than the window is shown |
 | `no_dex_price` | `latest.premium` is null and `premium_refused` is `pairs_unavailable`, `no_pairs` or `no_eligible_pool` |
@@ -768,6 +772,11 @@ listed. `/verify` and MCP verify carry the same object, also when the list canno
 | `checked_to_block` | integer | the last block read; a token created after it is not seen yet |
 | `as_of` | ISO time or null | when the mirror last read the chain |
 | `block`, `tx`, `log_index` | only when `created` | the factory's event: anyone can find it on the explorer |
+
+On a token another issuer's list names (Ondo on Robinhood Chain, Dinari on Base) the factory read here is the chain's own
+issuer's, which makes only its own tokens, so "not created" would say nothing. Such an answer carries
+`{ "applies": false, "reason": "listed_by_other_issuer", "factory_of", "listed_by", "source" }` instead, on `/verify`,
+MCP verify and the passport alike, never `created: false`.
 
 <a id="field-code_fingerprint"></a>
 ## `valid_until`, `checked_block`, `code_fingerprint` and `code_fingerprint_status`

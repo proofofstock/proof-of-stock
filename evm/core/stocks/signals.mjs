@@ -122,8 +122,9 @@ export function registrySignals ({ chain, rows, from, origin, trusted = () => tr
           summary: `The issuer's multiplier for ${sym(r.symbol, t)} on ${chain} changed${p.multiplier !== r.multiplier ? ` from ${num(p.multiplier)} to ${num(r.multiplier)}` : ''}${(p.multiplier_pending ?? null) !== (r.multiplier_pending ?? null) ? `; pending ${num(p.multiplier_pending)} to ${num(r.multiplier_pending)}` : ''}.`,
           data: { from: p.multiplier ?? null, to: r.multiplier ?? null, pending_from: p.multiplier_pending ?? null, pending_to: r.multiplier_pending ?? null }, evidence }))
       }
-      const pp = Array.isArray(p.paused) ? p.paused : [], rp = Array.isArray(r.paused) ? r.paused : []
-      if (JSON.stringify(pp) !== JSON.stringify(rp)) {
+      // A pause not published (null, Ondo and Dinari) is unknown on either side: no change is claimed from or to it.
+      const pp = Array.isArray(p.paused) ? p.paused : null, rp = Array.isArray(r.paused) ? r.paused : null
+      if (pp && rp && JSON.stringify(pp) !== JSON.stringify(rp)) {
         out.push(make({ type: 'pause_changed', chain, token: t, symbol: r.symbol ?? null, at: row.fetched_at, idParts: [t, row.hash],
           summary: `The issuer's pause flags for ${sym(r.symbol, t)} on ${chain} changed from [${flags(pp)}] to [${flags(rp)}].`, data: { from: pp, to: rp }, evidence }))
       }

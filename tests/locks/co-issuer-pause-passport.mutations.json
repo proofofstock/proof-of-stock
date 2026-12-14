@@ -1,0 +1,22 @@
+{
+  "_finding": "Owner, 15.12: Ondo's CSV and Dinari's factory publish no pause state, yet the records said paused: [], which passports and simulate_buy read as \"not paused\". It is null, unknown: the passport says pause_not_reported, simulate_buy refuses as paused_unknown, and the chain issuer's factory is marked not applicable on another issuer's token instead of created: false.",
+  "target": "evm/core/stocks/passport.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/passport.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "an unpublished pause is not said",
+      "find": "  else if (!Array.isArray(pausedNow)) notes.push('pause_not_reported')",
+      "replace": "",
+      "expect": "FAIL a list with no pause state: issuer.paused null and the note pause_not_reported"
+    },
+    {
+      "name": "an unpublished pause reads as none",
+      "find": "      paused: Array.isArray(pausedNow) ? pausedNow : null,",
+      "replace": "      paused: Array.isArray(pausedNow) ? pausedNow : [],",
+      "expect": "FAIL a list with no pause state: issuer.paused null and the note pause_not_reported"
+    }
+  ]
+}

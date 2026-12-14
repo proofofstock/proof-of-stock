@@ -75,6 +75,9 @@ console.log('/verify')
   check('both lists are named as checked', v.registries_checked.join(',') === 'robinhood:robinhood,ondo:robinhood' && v.co_registries_unavailable.length === 0)
   check('its list_proof is Ondo\'s, with no reproduce command and no ledger, and says why', v.list_proof?.issuer === 'ondo' && v.list_proof.reproduce === null && v.list_proof.ledger === null && /CSV/.test(v.list_proof.reproduce_unavailable) && v.list_proof.addresses === 1)
   check('its passport link is by address (the symbol link resolves on the primary list)', v.passport.endsWith(`?chain=robinhood&address=${ONDO}`))
+  // Robinhood's factory makes only Robinhood's tokens: its "not created" says nothing about Ondo's (owner, 15.12).
+  check('its factory fact says it does not apply, never created: false on a listed token', v.issuer_factory?.applies === false && v.issuer_factory.reason === 'listed_by_other_issuer' && v.issuer_factory.factory_of === 'robinhood' && v.issuer_factory.listed_by === 'ondo' && !('created' in v.issuer_factory), JSON.stringify(v.issuer_factory))
+  check('...and Robinhood\'s own token keeps the factory\'s own answer (no not-applicable marker)', (await get(`/verify?chain=robinhood&address=${RH}`)).body.issuer_factory?.applies === undefined)
   const r = (await get(`/verify?chain=robinhood&address=${RH}`)).body
   check('Robinhood\'s own token: unchanged, with Robinhood\'s proof', r.listed && r.issuer === 'robinhood' && r.asset_class === 'stock' && r.list_proof.issuer === 'robinhood')
   const c = (await get(`/verify?chain=robinhood&address=${COPY}`)).body
@@ -85,6 +88,9 @@ console.log('/verify')
   const byAddr = Object.fromEntries((batch.results || []).map((x) => [x.address, x]))
   const mr = await (await fetch(`http://127.0.0.1:${port}/stocks/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'verify_stock_tokens', arguments: { chain: 'robinhood', addresses: [ONDO, RH] } } }) })).json()
   const lead = mr?.result?.content?.[0]?.text || ''
+  // MCP verify answers from the same verifyOf as /verify: the factory fact rides along, not applicable (audit of #537).
+  const mOndo = (mr?.result?.structuredContent?.results || []).find((x) => x.address === ONDO)
+  check('MCP verify_stock_tokens: the Ondo token\'s factory fact says it does not apply, never created: false', mOndo?.issuer_factory?.applies === false && mOndo.issuer_factory.reason === 'listed_by_other_issuer' && !('created' in mOndo.issuer_factory), JSON.stringify(mOndo?.issuer_factory))
   check('MCP verify_stock_tokens: the lead names the Ondo list for the Ondo token, never the Robinhood one (outside audit 05.12, F7d)', /EXAon, on Ondo's list/.test(lead) && !/EXAon, on Robinhood/.test(lead), lead.slice(0, 300))
   check('the batch: the Ondo result carries its own proof, the top-level proof stays Robinhood\'s', batch.listed === 2 && byAddr[ONDO]?.list_proof?.issuer === 'ondo' && batch.list_proof.issuer === 'robinhood' && byAddr[NOWHERE].listed === false)
   const badge = await get(`/badge.svg?chain=robinhood&address=${ONDO}`)
@@ -116,6 +122,8 @@ console.log('check_before_buy')
   check('an Ondo token: 200, unknown, issuer_listed and not_lookalike other_issuer', k.status === 200 && k.body.decision === 'unknown' && rule('issuer_listed').reason === 'other_issuer' && rule('not_lookalike').reason === 'other_issuer', JSON.stringify(k.body.rules?.slice(0, 2)))
   check('...the answer names Ondo as the issuer and in the sentence, never Robinhood as the lister', k.body.issuer === 'Ondo' && rule('issuer_listed').evidence?.listed_by === 'Ondo' && /on Ondo's own list, not Robinhood's/.test(k.body.summary) && !/issuer-listed/.test(k.body.summary), k.body.summary)
   check('...Ondo\'s list carries no multiplier: multiplier_not_pending is unknown, never held', rule('multiplier_not_pending').ok !== true)
+  // simulate_buy under it: Ondo's list publishes no pause state, so the buy is refused as paused_unknown, no quote (owner, 15.12).
+  check('...simulate_buy under it is refused as paused_unknown (no pause state published), never quoted as "not paused"', rule('simulated_buy').ok === null && rule('simulated_buy').reason === 'paused_unknown' && rule('simulated_buy').evidence?.outcome === 'refused', JSON.stringify(rule('simulated_buy')))
   const strict = await get(`/api/check_before_buy?chain=robinhood&token=${ONDO}&usd=25&strict=true`)
   check('...strict keeps it unknown', strict.status === 200 && strict.body.decision === 'unknown' && strict.body.rules.find((x) => x.rule === 'issuer_listed').reason === 'other_issuer')
   const own = await get(`/api/check_before_buy?chain=robinhood&token=${RH}&usd=25`)
@@ -142,7 +150,10 @@ console.log('the passport')
   const p = await get(`/api/passport?chain=robinhood&address=${ONDO}`)
   check('200: in the registry, issuer Ondo, asset_class stock', p.status === 200 && p.body.in_registry === true && p.body.issuer.name === 'ondo' && p.body.asset_class === 'stock')
   check('it says it has no price and no readings, and names Ondo\'s page as the registry', p.body.reference === null && p.body.notes.includes('no_reference') && p.body.notes.includes('no_readings') && p.body.sources.registry === ONDO_ADDRESSES_URL)
-  check('no look-alike listing, no factory fact: neither is about this list', p.body.impostor_listing === null && p.body.issuer_factory === null && p.body.list_proof.issuer === 'ondo')
+  check('no look-alike listing; the factory fact says it does not apply to Ondo\'s token', p.body.impostor_listing === null && p.body.issuer_factory?.applies === false && p.body.issuer_factory.listed_by === 'ondo' && p.body.list_proof.issuer === 'ondo')
+  // Ondo's CSV has no pause column: unknown and said so, never [] (owner, 15.12).
+  check('Ondo publishes no pause state: issuer.paused is null and the note pause_not_reported says so', p.body.issuer.paused === null && p.body.notes.includes('pause_not_reported') && !p.body.notes.includes('paused'), JSON.stringify([p.body.issuer.paused, p.body.notes]))
+
   check('it validates against the published schema', validate(p.body), JSON.stringify(validate.errors || []).slice(0, 400))
   const n = await get(`/api/passport?chain=robinhood&address=${NOWHERE}`)
   check('an address on no list: asset_class null, and it validates', n.body.in_registry === false && n.body.asset_class === null && validate(n.body), JSON.stringify(validate.errors || []).slice(0, 400))

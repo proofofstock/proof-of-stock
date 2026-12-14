@@ -2,7 +2,7 @@
 // (spec 1.2, 12.11). One function decides (registries.mjs mintedOf); every place that answers "minted" uses it.
 //
 // Run: node evm/core/stocks/minted.test.mjs
-import { mintedOf, readRobinhood } from './registries.mjs'
+import { mintedOf, readRobinhood, readCoinbase, pausedOf } from './registries.mjs'
 import { canonicalRegistry, registryHash } from './history.mjs'
 import { findAcross, matrix } from './cross-chain.mjs'
 import { verifyToken } from './verify.mjs'
@@ -28,6 +28,18 @@ const fetchImpl = async (u) => ({ ok: true, status: 200, json: async () => (Stri
 const rh = await readRobinhood(fetchImpl, { chainId: 4663 })
 check('its records say supply_known: false, and still supplied: true so the recorder reads them', rh[0].supply_known === false && rh[0].supplied === true)
 check('registry_hash ignores supply_known: the archive\'s hashes do not move', registryHash(canonicalRegistry(rh)) === registryHash(canonicalRegistry(rh.map(({ supply_known: _, ...r }) => r))))
+
+console.log('the pause each reader gives (audit of #537)')
+{
+  const rhWith = async (asset) => (await readRobinhood(async (u) => ({ ok: true, status: 200, json: async () => (String(u).includes('/prices') ? { quotes: [] } : { assets: [{ ...body.assets[0], ...asset }] }) }), { chainId: 4663 }))[0].paused
+  check('Robinhood: an active asset is [], another status is that status', JSON.stringify(await rhWith({})) === '[]' && JSON.stringify(await rhWith({ status: 'ASSET_STATUS_HALTED' })) === '["ASSET_STATUS_HALTED"]')
+  check('Robinhood: no status, or not a string, is null (unknown), never []', (await rhWith({ status: undefined })) === null && (await rhWith({ status: 7 })) === null)
+  const cbWith = async (t) => (await readCoinbase(async () => ({ ok: true, status: 200, json: async () => ({ tokens: [{ contract_address: A, symbol: 'TSLAc', ...t }] }) }), { chainId: 8453 }))[0].paused
+  // Coinbase omits a field at its default, and an empty list is a default: absent is [] (its live list, 15.12).
+  check('Coinbase: an absent paused_features is [] (its default), a list is that list', JSON.stringify(await cbWith({})) === '[]' && JSON.stringify(await cbWith({ paused_features: ['MINT'] })) === '["MINT"]')
+  check('Coinbase: a paused_features that is not a list is null (unknown), never []', (await cbWith({ paused_features: 'MINT' })) === null && (await cbWith({ paused_features: { a: 1 } })) === null)
+  check('pausedOf: Ondo and Dinari are null whatever is stored; Coinbase and Robinhood keep their list; no list is null', pausedOf({ issuer: 'ondo', paused: [] }) === null && pausedOf({ issuer: 'dinari', paused: ['x'] }) === null && JSON.stringify(pausedOf({ issuer: 'coinbase', paused: [] })) === '[]' && pausedOf({ issuer: 'robinhood', paused: null }) === null && pausedOf(null) === null)
+}
 
 console.log('every answer that says "minted"')
 const cb = { issuer: 'coinbase', chain_id: 8453, address: A, symbol: 'TSLAc', name: 'Tesla', isin: ISIN, multiplier: 1, supplied: true, reference: { price_usd: 1 } }
