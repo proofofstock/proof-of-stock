@@ -62,7 +62,7 @@ curl -s https://proofofstock.com/mcp -H 'content-type: application/json' \
     "protocolVersion": "2025-06-18",
     "capabilities": { "tools": { "listChanged": false } },
     "serverInfo": { "name": "proof-of-stock", "title": "Proof of Stock", "version": "__VERSION__", "websiteUrl": "https://proofofstock.com" },
-    "instructions": "Call verify_stock_tokens before buying, quoting or listing any tokenized stock whose contract address you hold, or find_stock_token when you have only a ticker or company name: impostor tokens copy real issuers' names and symbols, and these say which contract is the issuer's real one. The pre-trade layer for AI agents buying tokenized stocks, …"
+    "instructions": "Right before buying a tokenized stock, call check_before_buy with the chain, the token's contract address and the dollar amount: one call answers ALLOW, DENY or UNKNOWN, with the issuer-list check, the quote and the dry run inside. With only a ticker or company name, call find_stock_token first for the address; to check addresses you hold, quote or list, call verify_stock_tokens. Impostor tokens copy real issuers' names and symbols, and these say which contract is the issuer's real one. The pre-trade layer for AI agents buying tokenized stocks, …"
   }
 }
 ```

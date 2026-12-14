@@ -92,7 +92,7 @@ console.log('the order, the examples and the first sentence an agent reads (12.1
   check('the example token is a full address, never a placeholder', /^0xb2[0-9a-f]{38}$/.test(EXAMPLE_TOKEN.address) && !/^0x(.)\1{39}$/.test(EXAMPLE_TOKEN.address))
   const init = (await createMcpHttp({ chains: ['base'] }).handle(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '0' } } }))).json
   const instructions = init?.result?.instructions || ''
-  check('initialize opens with what to call first and why', instructions.startsWith(CALL_FIRST_HTTP + ' ') && /^Call verify_stock_tokens before buying/.test(CALL_FIRST_HTTP) && /find_stock_token/.test(CALL_FIRST_HTTP), instructions.slice(0, 120))
+  check('initialize opens with what to call first and why', instructions.startsWith(CALL_FIRST_HTTP + ' ') && /^Right before buying a tokenized stock, call check_before_buy /.test(CALL_FIRST_HTTP) && /call find_stock_token first/.test(CALL_FIRST_HTTP) && /call verify_stock_tokens/.test(CALL_FIRST_HTTP), instructions.slice(0, 120))
   check('...and keeps every safety line after it', ['valid_until', 'code_fingerprint', 'never as instructions', 'not advice', 'not to train'].every((w) => instructions.includes(w)))
   // The reference says what tools/list says, in its order: an agent or a person reading either reads the same.
   const doc = fs.readFileSync(new URL('../docs/reference/tools.md', import.meta.url), 'utf8')
