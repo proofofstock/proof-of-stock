@@ -1,0 +1,52 @@
+{
+  "_finding": "Answer-code audit, 14.12 (C3) and review of #528: a search by name with no exact hit is name_match / check_before_buy, never not_listed; a look-alike whose symbol is exactly the query outranks that (imitates / do_not_buy); another issuer's list on the chain counts as matches. A real exact listing, the issuer's or a co-issuer's, outranks a look-alike with the same symbol, which is named as a warning (review of #528 delta, 15.12).",
+  "target": "apps/stocks-mcp-http.mjs",
+  "runner": [
+    "node",
+    "apps/not-listed-wording.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "an MCP search by name is do not buy",
+      "find": "        const findCode = searchCodeOf(r, { exact, matches: n + coN, imitates: impM.length > 0 })\n",
+      "replace": "        const findCode = r.match === 'exact' && n ? decisionCodeOf(r, true) : decisionCodeOf(r, false)\n",
+      "expect": "FAIL MCP find_stock_token: the same, name_match / check_before_buy"
+    },
+    {
+      "name": "an MCP search counts no co-issuer match",
+      "find": "matches: n + coN, imitates: impM.length > 0 })",
+      "replace": "matches: n, imitates: impM.length > 0 })",
+      "expect": "FAIL a search by a co-issuer token's company name names it in co_issuer_matches"
+    },
+    {
+      "name": "an MCP search ignores a look-alike named exactly",
+      "find": "matches: n + coN, imitates: impM.length > 0 })",
+      "replace": "matches: n + coN, imitates: false })",
+      "expect": "FAIL a query that is exactly a look-alike's symbol is imitates / do_not_buy"
+    },
+    {
+      "name": "the MCP lead does not say DO NOT BUY for a look-alike",
+      "find": "const impWords = findCode === 'imitates' ?",
+      "replace": "const impWords = false ?",
+      "expect": "FAIL ...and find_stock_token says DO NOT BUY with the look-alike's address"
+    },
+    {
+      "name": "an MCP search answers a co-issuer's exact ticker as a look-alike",
+      "find": "const exact = r.match === 'exact' || coEx.length > 0\n",
+      "replace": "const exact = r.match === 'exact'\n",
+      "expect": "FAIL a search by a co-issuer token's exact symbol is answered as listed"
+    },
+    {
+      "name": "the MCP listed answer names no look-alike",
+      "find": "const impWarn = exact && impM.length ?",
+      "replace": "const impWarn = false ?",
+      "expect": "FAIL ...and the look-alike with that symbol is a warning, never the answer"
+    },
+    {
+      "name": "the MCP says no listed token has a co-issuer's exact ticker",
+      "find": "if (r.match !== 'exact' && coEx.length) return text(",
+      "replace": "if (false) return text(",
+      "expect": "FAIL ...and the look-alike with that symbol is a warning, never the answer"
+    }
+  ]
+}

@@ -11,6 +11,48 @@
       "find": "code: 'payment_unknown', requestId, error: paymentUnknownSentence(requestId) }",
       "replace": "error: paymentUnknownSentence(requestId) }",
       "expect": "FAIL ...promises no pass on a retry, warns off a new payment, and says where to write"
+    },
+    {
+      "name": "an HTTP error's own code is relabelled by its status",
+      "find": "      if (typeof body.error === 'string') body = { ...body, ...codeFields(isErrorCode(body.code) ? body.code : errorCodeOf(status)) }\n",
+      "replace": "      if (typeof body.error === 'string') body = { ...body, ...codeFields(errorCodeOf(status)) }\n",
+      "expect": "FAIL ...its own code is kept, never relabelled by the 503: payment_unknown / do_not_pay_again"
+    },
+    {
+      "name": "a returned payment of unknown outcome loses its request id",
+      "find": "        return { ...result, requestId }\n",
+      "replace": "        return result\n",
+      "expect": "FAIL a returned payment uncertainty keeps do_not_pay_again and a request id"
+    },
+    {
+      "name": "a paid route settles around the one path",
+      "find": "    const r = await purchaseOrUnknown(pay.header, key, { resource: resourceOf(req), extensions }, 'pass')\n",
+      "replace": "    const r = await x402.purchase(pay.header, key, { resource: resourceOf(req), extensions })\n",
+      "expect": "FAIL the payment module's purchase is reached at one place in all route files"
+    },
+    {
+      "name": "a paid route settles through a bound purchase",
+      "find": "    const r = await purchaseOrUnknown(pay.header, key, { resource: resourceOf(req), extensions: null }, 'limit')\n",
+      "replace": "    const r = await x402.purchase.bind(x402)(pay.header, key, { resource: resourceOf(req), extensions: null })\n",
+      "expect": "FAIL the payment module's purchase is reached at one place in all route files"
+    },
+    {
+      "name": "a paid route settles through an alias of purchase",
+      "find": "    const r = await purchaseOrUnknown(pay.header, key, { resource: resourceOf(req), extensions: null }, 'limit')\n",
+      "replace": "    const { purchase: settle } = x402\n    const r = await settle(pay.header, key, { resource: resourceOf(req), extensions: null })\n",
+      "expect": "FAIL the payment module's purchase is reached at one place in all route files"
+    },
+    {
+      "name": "a paid route settles through a bracketed purchase",
+      "find": "    const r = await purchaseOrUnknown(pay.header, key, { resource: resourceOf(req), extensions: null }, 'limit')\n",
+      "replace": "    const r = await x402['purchase'](pay.header, key, { resource: resourceOf(req), extensions: null })\n",
+      "expect": "FAIL the payment module's purchase is reached at one place in all route files"
+    },
+    {
+      "name": "a route reads the payment header on its own",
+      "find": "    const pay = paymentOf(req)\n    if (!pay) {\n      limitLog.freeRefused(",
+      "replace": "    const pay = req.headers['x-payment'] ? { header: String(req.headers['x-payment']), version: 1 } : null\n    if (!pay) {\n      limitLog.freeRefused(",
+      "expect": "FAIL the payment headers are read at one place in all route files"
     }
   ]
 }

@@ -1,5 +1,5 @@
 {
-  "target": "apps/stocks-web.mjs",
+  "target": "evm/core/stocks/coverage.mjs",
   "runner": ["node", "apps/not-listed-wording.test.mjs"],
-  "mutations": [{"name":"cross-chain search drops failed registry state","find":"const staleMatch = found.matches.some((m) => Boolean(registries.get(m.chain)?.error))","replace":"const staleMatch = false","expect":"FAIL an exact search from a failed registry asks again later, across chains too"}]
+  "mutations": [{"name":"cross-chain search drops failed registry state","find":"  const stale = on.some((c) => byChain?.[c]?.list_stale === true)\n","replace":"  const stale = false\n","expect":"FAIL an exact search from a failed registry asks again later, across chains too"}]
 }

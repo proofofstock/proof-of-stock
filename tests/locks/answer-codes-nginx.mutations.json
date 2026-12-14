@@ -1,0 +1,49 @@
+{
+  "_finding": "Answer-code audit, 14.12 (C1): what the proxy answers itself had no code, and a 5xx after a payment read as ask_again_later, so an agent paid again. Each nginx error names the code its status means; a 5xx on a request carrying X-PAYMENT or PAYMENT-SIGNATURE is payment_unknown / do_not_pay_again with the app's sentence.",
+  "target": "deployment/nginx/proofofstock.xyz.conf",
+  "runner": [
+    "node",
+    "deployment/nginx/nginx-conf.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a 5xx after a payment reads as ask again",
+      "find": "    \"\"      0;\n    default 1;\n",
+      "replace": "    \"\"      0;\n    default 0;\n",
+      "expect": "FAIL ...where a payment is X-PAYMENT or PAYMENT-SIGNATURE, either one"
+    },
+    {
+      "name": "a PAYMENT-SIGNATURE payment is not seen",
+      "find": "map \"$http_x_payment$http_payment_signature\" $pos_paid {",
+      "replace": "map \"$http_x_payment\" $pos_paid {",
+      "expect": "FAIL ...where a payment is X-PAYMENT or PAYMENT-SIGNATURE, either one"
+    },
+    {
+      "name": "a paid 5xx tells the agent to ask again",
+      "find": "\"code\":\"payment_unknown\",\"action\":\"do_not_pay_again\"}';",
+      "replace": "\"code\":\"payment_unknown\",\"action\":\"ask_again_later\"}';",
+      "occurrences": 2,
+      "expect": "FAIL ...and a 5xx on a request carrying a payment is payment_unknown / do_not_pay_again"
+    },
+    {
+      "name": "the 502 names no code again",
+      "find": "return 502 $pos_down_body;",
+      "replace": "return 502 '{\"error\":\"the service is not answering, try again shortly\"}';",
+      "occurrences": 7,
+      "expect": "FAIL ...each names its code and action from the closed list"
+    },
+    {
+      "name": "the proxy's 429 names the wrong code",
+      "find": "\"code\":\"rate_limited\",\"action\":\"ask_again_later\"}';",
+      "replace": "\"code\":\"unavailable\",\"action\":\"ask_again_later\"}';",
+      "occurrences": 7,
+      "expect": "FAIL ...each names its code and action from the closed list"
+    },
+    {
+      "name": "payment_unknown said without a payment",
+      "find": "    0       '{\"error\":\"internal error\",\"code\":\"unavailable\",\"action\":\"ask_again_later\"}';",
+      "replace": "    0       '{\"error\":\"internal error\",\"code\":\"payment_unknown\",\"action\":\"do_not_pay_again\"}';",
+      "expect": "FAIL ...each names its code and action from the closed list"
+    }
+  ]
+}

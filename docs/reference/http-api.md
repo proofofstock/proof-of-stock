@@ -59,7 +59,7 @@ curl -s 'https://proofofstock.com/verify?chain=base&address=0xb20000000000000000
 | Methods | `GET` and `HEAD`, except `POST` on [the agent test](#route-agent-test), on [`/api/simulate`](#route-simulate) and [`/api/check_before_buy`](#route-check-before-buy) (with a wallet) and on [`/mcp`](./tools.md), and `POST` and `DELETE` on [the webhooks](#route-signals-webhooks). Any other method is refused by the proxy (403) |
 | Rate limit | 60 units in any 60 seconds per client IP (IPv6: per /56) across `/verify`, `/api/*` and `/mcp` together. A request costs 1 unit; `/api/passport` costs 3; [`/api/simulate`](#route-simulate) and [`/api/check_before_buy`](#route-check-before-buy) cost 10, or 15 with a wallet. The window slides by the second, so it is the same wherever a minute begins, and a refused request costs nothing. Over it: 429, `{ "error": "too many requests, try again in a minute" }`, `Retry-After: 60` (where paid passes are on, the refusal is instead a [402 that offers the pass](#paid-passes)). The proxy also caps 10 requests per second (burst 40) and 20 open connections per IP |
 | Not rate limited by the app | `/badge.svg`, `/tokenlist.json`, `/denylist.json`, `/anchors/`, the [agent test](#route-agent-test) (it has limits of its own), the pages and their assets |
-| Errors | JSON `{ "error": "<words>", "code": "<code>", "action": "<action>" }`: the [answer code and action](tools.md#answer-codes) to branch on (`bad_arguments`, `not_found`, `rate_limited`, `unavailable`, `payment_unknown` with its `request_id`, `pass_no_credits`, `refused`); a 402 is x402's own body. A passport, a `/verify` result and a one-chain `/api/find` carry their decision as `code` and `action` too. 400 bad input, 404 unknown path (`{ "error": "not found" }`), 503 no verdict (a registry not loaded yet or stale, a record [held by the list locks](#route-verify), or the [kill switch](#kill-switch)), 500 `{ "error": "internal error" }`. Error texts are fixed public sentences; internal causes are never returned. What the proxy refuses itself (403 a method, 413 a body over the cap, 429 its per-second cap, 502 to 504 the app not answering) is the same shape |
+| Errors | JSON `{ "error": "<words>", "code": "<code>", "action": "<action>" }`: the [answer code and action](tools.md#answer-codes) to branch on (`bad_arguments`, `not_found`, `rate_limited`, `unavailable`, `payment_unknown` with its `request_id`, `pass_no_credits`, `payment_required`, `refused`); a 402 is x402's own body and reads as `payment_required` / `buy_pass`. A passport, a `/verify` result and `/api/find` carry their decision as `code` and `action` too. 400 bad input, 404 unknown path (`{ "error": "not found" }`), 503 no verdict (a registry not loaded yet or stale, a record [held by the list locks](#route-verify), or the [kill switch](#kill-switch)), 500 `{ "error": "internal error" }`. Error texts are fixed public sentences; internal causes are never returned. What the proxy answers itself (400, 403 a method, 404, 405, 413 a body over the cap, 414, 429 its per-second cap, 500 and 502 to 504 the app not answering) is the same shape with the code its status means; a 5xx of the proxy on a request that carried a payment (`X-PAYMENT` or `PAYMENT-SIGNATURE`) is `payment_unknown` / `do_not_pay_again` with the payment sentence and no `request_id`: the payment may have settled before the app failed, so never pay again on it |
 | Freshness | Every answer comes from memory. The server rereads the issuer registries and the readings every 300 s; nothing on the request path calls out, except [`/api/simulate`](#route-simulate) and [`/api/check_before_buy`](#route-check-before-buy), which ask an aggregator and a node for a live quote after the verdict from memory |
 | Units | as in the [passport](./passport.md#units): premium and spread are fractions, prices USD per token, ages integer seconds |
 | `chain` | `base` (Coinbase registry, chain id 8453) or `robinhood` (Robinhood registry, chain id 4663) |
@@ -272,6 +272,17 @@ Matching is the same as [`find_stock_token`](./tools.md#tool-find_stock_token): 
 exact matches when any exist; otherwise brand, name-word and prefix matches with `match_quality`; otherwise `matches: []`
 with `reason` and, when an issuer-listed token is a typo away, `did_you_mean`. Words of intent ("buy", "price", and the same in Russian)
 are dropped when the query as typed finds nothing, and `query_cleaned` says so. At most 25 matches; `more` counts the rest. `missing` lists chains whose registry has not loaded yet.
+
+The answer carries `code` and `action` ([answer codes](tools.md#answer-codes)), `coverage_verdict` and a `market` block:
+an exact match, on the issuer's list or on another issuer's list of the chain read fresh, is `issuer_listed`
+(`issuer_listed_off_hours` outside the regular session), and a look-alike carrying the same symbol is named in
+`impostor_matches` as a warning; with no exact listing, a look-alike on our list whose symbol is exactly the query is `imitates` / `do_not_buy` (`impostor_matches`, addresses only); matches by name or prefix
+only, or on another issuer's list on the chain (`co_issuer_matches`), are `name_match` / `check_before_buy`; no match on
+any list read is `not_listed`. Another issuer's list not read fresh makes a miss `cannot_tell`, never an exact hit
+on the issuer's own fresh list; each only on a definite verdict (for a miss, every list the chain's `/verify` reads, read fresh; for an exact hit, the list that holds it),
+else `cannot_tell`. With one chain the coverage fields are that chain's; across chains `coverage_by_chain` holds each chain's,
+and `coverage_verdict` is `definite` only when every chain the answer rests on is (an exact match: the chains of its
+matches; anything else: every chain, none missing).
 
 | Status | When |
 |---|---|
@@ -1621,7 +1632,8 @@ Only the paid route is in it; the free API is this page.
 | | |
 |---|---|
 | Exact price | the 402's own `maxAmountRequired` is the only amount accepted: 10000 atomic USDC (6 decimals) is 0.01 |
-| Replay | an authorization is settled once; the same payment again is refused without touching the chain |
+| Replay | an authorization (its nonce) is settled at most once, on every route that takes a payment; the same header again is answered from our record and never charged twice |
+| Failure after a payment | any failure of a request that carried a payment (`payment_unknown`, any 5xx including a CDN's 520/524 with no JSON, a dropped connection, a client timeout): do not pay again; send the same request with the same header after 30 s ([how-to](../how-to/pay-per-call.md#when-things-refuse)) |
 | Pacing | one settled purchase per client per 5 minutes; a faster one is refused with `Retry-After` and nothing is taken |
 | Failure | 402 `it has not been taken`: the signature verified but no transaction was broadcast |
 | Over the pass | a client over even 600 units a minute gets the plain 429, `Retry-After: 5`; a pass is never sold to whoever has one |

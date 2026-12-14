@@ -23,6 +23,102 @@
       "find": "      if (r.status === 200 && r.body) r.body = { ...r.body, ...codeFields(decisionCodeOf(r.body, r.body.in_registry === true)) }\n",
       "replace": "",
       "expect": "FAIL /api/passport: issuer_listed, not_listed and imitates as code"
+    },
+    {
+      "name": "a /verify code is decided without its market block",
+      "find": "      r.body.market = marketBlock(now(), { referenceUpdatedAt: r.body.listed ? referenceAtOf(chain, r.body.address) : null })\n",
+      "replace": "",
+      "expect": "FAIL /verify: issuer_listed, not_listed and imitates as code"
+    },
+    {
+      "name": "a search by name on the web is do not buy",
+      "find": "codeFields(searchCodeOf(cov || {}, { exact: found.match === 'exact' || coExactOf(cov).length > 0, matches: found.matches.length + (cov?.co_issuer_matches?.length || 0), imitates: (cov?.impostor_matches?.length || 0) > 0 }))",
+      "replace": "codeFields(decisionCodeOf(cov || {}, found.match === 'exact' && found.matches.length > 0))",
+      "expect": "FAIL /api/find: matches by name or prefix and no exact hit are name_match / check_before_buy"
+    },
+    {
+      "name": "a one-chain search has no market block",
+      "find": "return { ...s.cov, ...extra(s.coMatches, s.impMatches), market } }",
+      "replace": "return { ...s.cov, ...extra(s.coMatches, s.impMatches) } }",
+      "expect": "FAIL /api/find: an exact match is issuer_listed, none is not_listed"
+    },
+    {
+      "name": "a search across chains has no market block",
+      "find": "coverage_by_chain: byChain, ...extra(Object.values(per).flatMap((s) => s.coMatches), Object.values(per).flatMap((s) => s.impMatches)), market }",
+      "replace": "coverage_by_chain: byChain, ...extra(Object.values(per).flatMap((s) => s.coMatches), Object.values(per).flatMap((s) => s.impMatches)) }",
+      "expect": "FAIL /api/find across chains: name matches are name_match, none is not_listed, an exact one issuer_listed"
+    },
+    {
+      "name": "a look-alike named exactly loses to name matches on the web",
+      "find": "imitates: (cov?.impostor_matches?.length || 0) > 0 }))",
+      "replace": "imitates: false }))",
+      "expect": "FAIL a query that is exactly a look-alike's symbol is imitates / do_not_buy"
+    },
+    {
+      "name": "a search never looks for look-alikes",
+      "find": "    const impMatches = qq ? (publishedImpostors(c).items || [])",
+      "replace": "    const impMatches = false ? (publishedImpostors(c).items || [])",
+      "expect": "FAIL a query that is exactly a look-alike's symbol is imitates / do_not_buy"
+    },
+    {
+      "name": "a co-issuer's token counts as no match",
+      "find": "matches: found.matches.length + (cov?.co_issuer_matches?.length || 0),",
+      "replace": "matches: found.matches.length,",
+      "expect": "FAIL a search by a co-issuer token's company name names it in co_issuer_matches"
+    },
+    {
+      "name": "a search does not read the co-issuer lists",
+      "find": "    for (const l of co.fresh) for (const m of findAcross({ [c]: { records: l.records || [] } }, q).matches) coMatches.push(",
+      "replace": "    for (const l of []) for (const m of findAcross({ [c]: { records: l.records || [] } }, q).matches) coMatches.push(",
+      "expect": "FAIL a search by a co-issuer token's company name names it in co_issuer_matches"
+    },
+    {
+      "name": "an unread co-issuer list does not touch a miss",
+      "find": "unread: listedHere ? [] : co.stale.map((i) => `${i}:${c}`), stale: !fresh,",
+      "replace": "unread: [], stale: !fresh,",
+      "expect": "FAIL a miss on a chain whose co-issuer list is not fresh is cannot_tell"
+    },
+    {
+      "name": "a co-issuer's exact ticker is not a listed answer on the web",
+      "find": "exact: found.match === 'exact' || coExactOf(cov).length > 0,",
+      "replace": "exact: found.match === 'exact',",
+      "expect": "FAIL a search by a co-issuer token's exact symbol is answered as listed"
+    },
+    {
+      "name": "a co-issuer's exact ticker does not make the chain listed",
+      "find": "|| coMatches.some((m) => m.match_quality === 'exact')\n",
+      "replace": "\n",
+      "expect": "FAIL a search by a co-issuer token's exact symbol is answered as listed"
+    },
+    {
+      "name": "a search across chains rests a co-issuer's exact ticker on every chain",
+      "find": "const restsOn = exactOn.length ? [...new Set(exactOn)] : Object.keys(CHAINS)",
+      "replace": "const restsOn = found.match === 'exact' && found.matches.length ? [...new Set(found.matches.map((m) => m.chain))] : Object.keys(CHAINS)",
+      "expect": "FAIL across chains a co-issuer's exact ticker rests on its own chain"
+    },
+    {
+      "name": "the look-alike gate passes a co-issuer's listed token, and a search names it",
+      "find": "      return own.has(a) || co.has(a) ? CLAIM.listed : CLAIM.ok\n",
+      "replace": "      return own.has(a) ? CLAIM.listed : CLAIM.ok\n",
+      "expect": "FAIL a symbol filed only for a real listed token (issuer or co-issuer) is never imitates / do_not_buy"
+    },
+    {
+      "name": "impostor_matches carries the whole collector item",
+      "find": ".map((i) => ({ chain: c, address: i.address, imitates_symbol: i.registry_symbol || i.ticker || null }))",
+      "replace": ".map((i) => ({ ...i, chain: c, imitates_symbol: i.registry_symbol || i.ticker || null }))",
+      "expect": "FAIL impostor_matches carries addresses only"
+    },
+    {
+      "name": "the look-alike gate passes the issuer's listed token, and a search names it",
+      "find": "      return own.has(a) || co.has(a) ? CLAIM.listed : CLAIM.ok\n",
+      "replace": "      return co.has(a) ? CLAIM.listed : CLAIM.ok\n",
+      "expect": "FAIL a symbol filed only for a real listed token (issuer or co-issuer) is never imitates / do_not_buy"
+    },
+    {
+      "name": "the look-alike gate answers while a co-issuer list is unread, and a co-issuer's token is named a look-alike",
+      "find": "      : coStale.length ? `the ${coStale.join(' and ')} list on ${chain} has not been read lately, so no look-alike list is given` : null\n",
+      "replace": "      : null\n",
+      "expect": "FAIL with Ondo's list unread, a search of its token's symbol names no look-alike"
     }
   ]
 }

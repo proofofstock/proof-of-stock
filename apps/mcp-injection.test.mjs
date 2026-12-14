@@ -181,6 +181,23 @@ console.log('the code is ours (answer codes)')
   check('...and a code not on the list is dropped, never passed on', !('code' in odd.structuredContent), odd.structuredContent.code)
 }
 
+console.log('an all-listed verify_stock_tokens batch is never buy_ok by default (review of #528, 15.12)')
+{
+  const { batchListedCode } = await import('./stocks-mcp-http.mjs')
+  const REG = { session: 'regular' }
+  const ok = { listed: true, coverage_verdict: 'definite', market: REG }, off = { ...ok, market: { session: 'closed' } }, none = { listed: true, coverage_verdict: 'none', market: REG }, stale = { ...ok, list_stale: true }
+  const rowsOf = (rows) => { let i = 0; return createMcpHttp({ ...data, verify: (chain, a) => ({ status: 'ok', body: { address: a, issuer: 'coinbase', impostor: null, ...rows[i++ % rows.length] } }) }) }
+  const batch = async (rows) => (await call('verify_stock_tokens', { chain: 'base', addresses: rows.map((_, k) => '0x' + String(k + 1).padStart(2, '0').repeat(20)) }, rowsOf(rows))).result.structuredContent
+  const cases = [
+    ['every row listed, definite, regular', [ok, ok], 'issuer_listed'],
+    ['a row without a definite verdict beside a regular one', [ok, none], 'cannot_tell'],
+    ['a row without a definite verdict beside an off-hours one: ask again, the most careful', [off, none], 'cannot_tell'],
+    ['a row from a last good copy', [ok, stale], 'list_stale'],
+    ['an off-hours row', [ok, off], 'issuer_listed_off_hours'],
+  ]
+  for (const [what, rows, want] of cases) { const b = await batch(rows); check(`batch: ${what} is ${want}`, b.code === want, b.code) }
+  check('batchListedCode: nothing listed is cannot_tell, never issuer_listed', batchListedCode([]) === 'cannot_tell' && batchListedCode(undefined) === 'cannot_tell')
+}
 console.log('no definite verdict unless coverage_verdict is definite (outside review of #511, second pass)')
 {
   const NONE = { coverage_verdict: 'none', coverage_note: 'No verdict: the latest read of the issuer list for Base failed, so this answer comes from its last good copy and does not confirm the token is absent from it.' }

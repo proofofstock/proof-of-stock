@@ -58,22 +58,28 @@ export const OWN_ERRORS = [
 export const STATUS_ERROR = Object.freeze({ 400: 'the request was refused as given; check the arguments against the tool\'s input schema', 404: 'nothing is recorded for that', 429: 'too many requests; try again in a minute' })
 export const UNAVAILABLE = 'the service is unavailable right now; try again in a minute'
 // The sentence for each error code (evm/core/stocks/answer-codes.mjs). payment_unknown is built with its request id.
-export const CODE_SENTENCE = Object.freeze({ bad_arguments: STATUS_ERROR[400], not_found: STATUS_ERROR[404], refused: 'the request was refused', rate_limited: STATUS_ERROR[429], unavailable: UNAVAILABLE, pass_no_credits: PASS_NO_CREDITS })
+export const CODE_SENTENCE = Object.freeze({ bad_arguments: STATUS_ERROR[400], not_found: STATUS_ERROR[404], refused: 'the request was refused', rate_limited: STATUS_ERROR[429], unavailable: UNAVAILABLE, pass_no_credits: PASS_NO_CREDITS, payment_required: 'this request is paid: buy a pass (x402) and send it again with the payment' })
 // ⚠ BY CODE, NOT BY PROSE (follow-up of #511). These codes are said in our fixed words whatever the body's text: a payment
 //   of unknown outcome must never read as "try again", a pass out of credits never as a busy server, a rate limit never
 //   as anything else. For the other codes an own sentence of the list above may say more precisely what to fix.
 const FIXED = new Set(['payment_unknown', 'pass_no_credits', 'rate_limited'])
 // A body with no code (an older service): the two money answers by their opening words, so they still get their code.
 const PROSE_CODE = [[/^the payment could not be finished and its outcome is not known/, 'payment_unknown'], [/^this pass has no series credits left/, 'pass_no_credits']]
+// The money codes, strongest first: a payment of unknown outcome outranks a pass out of credits, which outranks any other.
+const MONEY = ['payment_unknown', 'pass_no_credits']
 /**
- * A service's error as an agent may read it, with its code: the body's code when it is one of ours, else the money
- * prose of an older body, else the status's. The text is the code's sentence, or an own sentence of the list.
+ * A service's error as an agent may read it, with its code: the body's code when it is one of ours, else the status's;
+ * but the money prose of a body outranks a code that is not about money (answer-code audit, 14.12: a body coded
+ * 'unavailable' whose text says the payment's outcome is unknown read as "try again", and the agent paid again).
+ * The text is the code's sentence, or an own sentence of the list.
  * @returns {{ code: string, text: string }}
  */
 export function ownErrorOf (b, status) {
   // 600: our longest sentence is under that, and no regex here sees more.
   const m = typeof b?.error === 'string' ? b.error.slice(0, 600) : ''
-  const code = isErrorCode(b?.code) ? b.code : PROSE_CODE.find(([re]) => re.test(m))?.[1] || errorCodeOf(status)
+  const own = isErrorCode(b?.code) ? b.code : errorCodeOf(status)
+  const prose = PROSE_CODE.find(([re]) => re.test(m))?.[1]
+  const code = MONEY.find((c) => c === own || c === prose) || own
   if (code === 'payment_unknown') return { code, text: paymentUnknownSentence(b?.request_id) }
   if (FIXED.has(code)) return { code, text: CODE_SENTENCE[code] }
   return { code, text: OWN_ERRORS.some((re) => re.test(m)) ? m : CODE_SENTENCE[code] }

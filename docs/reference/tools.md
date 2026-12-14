@@ -124,22 +124,25 @@ action.
 
 | Code | Kind | Action | Means |
 |---|---|---|---|
-| `issuer_listed` | decision | `buy_ok` | on the issuer list read for this answer. As far as this answer goes: check_before_buy decides the rest |
+| `issuer_listed` | decision | `buy_ok` | on the issuer list read for this answer, read fresh (`coverage_verdict: "definite"`), in the regular US session (`market.session: "regular"`). As far as this answer goes: check_before_buy decides the rest |
+| `issuer_listed_off_hours` | decision | `check_before_buy` | the same, outside the regular US session, with the session unknown, or in an answer without a `market` block: the issuer's price may stand at the last close while the pool trades, so the gap is check_before_buy's to read |
 | `list_stale` | decision | `ask_again_later` | on the issuer list, but the list's latest read failed and the answer is from its last good copy |
 | `imitates` | decision | `do_not_buy` | off the list, and copying a listed token's symbol or name; a definite verdict |
 | `not_listed` | decision | `do_not_buy` | off the issuer lists read; a definite verdict (`coverage_verdict: "definite"`) |
-| `cannot_tell` | decision | `ask_again_later` | no definite verdict: no list read, another issuer's list not read lately, or the answer from a last good copy; also any not-listed answer whose `coverage_verdict` is missing or unknown |
+| `cannot_tell` | decision | `ask_again_later` | no definite verdict: no list read, another issuer's list not read lately, or the answer from a last good copy; also any answer whose `coverage_verdict` is missing or unknown, and a listed answer whose `coverage_verdict` is `none` while it is not from a last good copy (from a last good copy it is `list_stale`) |
+| `name_match` | decision | `check_before_buy` | a search (find_stock_token, `/api/find`) matched by brand, company name or ticker prefix with no exact ticker or ISIN, or matched a token on another issuer's list on that chain (`co_issuer_matches`): which token is meant is yours to check, it is not a "not listed". A search is `not_listed` only when nothing matched on any list it read, and `imitates` when a look-alike on our list has exactly that symbol (`impostor_matches`), whatever else it matched by name. An exact ticker or ISIN on another issuer's list of the chain is a listed answer, and a real exact listing outranks a look-alike with the same symbol, which is then named in `impostor_matches` as a warning |
 | `buy_allowed` | decision | `buy_ok` | check_before_buy returned allow under this policy and the evidence's validity |
 | `buy_denied` | decision | `do_not_buy` | check_before_buy returned deny, or simulate_buy refused the token |
-| `buy_unknown` | decision | `ask_again_later` | check_before_buy could not decide; missing evidence never permits a buy |
+| `buy_unknown` | decision | `ask_again_later` | check_before_buy could not decide; missing evidence never permits a buy, except the two Base rules that hold with `basis: "not_reported"` unless the policy is `strict` ([check_before_buy](#tool-check_before_buy)) |
 | `simulation_only` | decision | `check_before_buy` | simulate_buy returned observations, not a policy decision; a quote alone never permits a buy |
 | `bad_arguments` | error | `fix_arguments` | the request was refused as given |
 | `not_found` | error | `fix_arguments` | nothing is recorded for that, or an unknown path, tool or method |
 | `refused` | error | `fix_arguments` | refused for another reason; the text says which |
 | `rate_limited` | error | `ask_again_later` | over the rate limit; wait for `Retry-After` |
 | `unavailable` | error | `ask_again_later` | the service cannot answer right now |
-| `payment_unknown` | error | `do_not_pay_again` | a payment was sent and its outcome is not known; the answer carries `request_id`. Send the same request again after 30 s, or `GET /api/pass` with no payment (200 while a pass is active); if it stays unknown, write to hello@proofofstock.com with the `request_id` |
+| `payment_unknown` | error | `do_not_pay_again` | a payment was sent and its outcome is not known; the answer carries `request_id` (none from the proxy). Any failure of a request that carried a payment means the same, with or without this code: a CDN's 520/524, a dropped connection, a timeout. Send the same request again after 30 s, or `GET /api/pass` with no payment (200 while a pass is active); if it stays unknown, write to hello@proofofstock.com with the `request_id` |
 | `pass_no_credits` | error | `buy_pass` | the pass has no series credits left for this request; retrying does not help |
+| `payment_required` | error | `buy_pass` | an HTTP 402: the request is paid (x402); its body is x402's offer |
 
 | Action | Means |
 |---|---|
@@ -152,7 +155,10 @@ action.
 | `check_before_buy` | run check_before_buy with the intended policy before deciding on a purchase |
 
 A tool's error text is chosen from its code; for `bad_arguments` and `unavailable` it may name more precisely what to
-fix. The decision codes follow the leads: only `coverage_verdict: "definite"` gives `not_listed` or `imitates`.
+fix. The decision codes follow the leads: only `coverage_verdict: "definite"` gives `issuer_listed`, `not_listed`,
+`imitates` or `name_match`, and `buy_ok` on a listed token only in the regular session. A 5xx the proxy answers itself
+names its code too: `unavailable`, or `payment_unknown` when the request carried a payment (`X-PAYMENT` or
+`PAYMENT-SIGNATURE`).
 
 <a id="old-names"></a>
 ## Old tool names
@@ -252,7 +258,7 @@ Each result:
 | `listed` | boolean | never null. `true` only when the exact address is in the registry and the chain backs it |
 | `registries_checked` | string[] | never null. Every list the answer was decided against: `["coinbase:base", "dinari:base"]` on Base, or `["coinbase:base"]` alone while Dinari's list is not fresh; on Robinhood Chain `["robinhood:robinhood", "ondo:robinhood"]`, or `["robinhood:robinhood"]` alone while Ondo's list is not fresh |
 | `checked_issuers` | string[] | never null. The issuers of `registries_checked`, in order: `["coinbase", "dinari"]`. A token from an issuer not named here is not covered |
-| `coverage_verdict` | string | with `coverage_note`: `none` is no verdict (no list read, another issuer's list not read lately, or the answer from a last good copy), `definite` is not on the lists read. Read this field, not the note's words. |
+| `coverage_verdict` | string | on every answer about a token. Not listed (with `coverage_note`): `none` is no verdict (no list read, another issuer's list not read lately, or the answer from a last good copy), `definite` is not on the lists read. Listed: `definite` is on a list read fresh, `none` a last good copy. Read this field, not the note's words. |
 | `list_stale` | true | present when the latest read of the issuer list failed and the answer, listed or not, is from its last good copy. |
 | `coverage_note` | string | present only when `listed` is false. Names the lists read and says that not listed does not mean fake ("Not on the issuer lists we check for Base (Coinbase, Dinari). A token from another issuer is not covered; this alone does not mean it is fake."); an address that copies a listed token says "It looks like X, not X" instead; with a co-issuer list unread, a failed latest read of the list (the answer is its last good copy) or no list read, it says "No verdict: <why>" and claims no coverage. The `get_stock_passport`, `simulate_buy`, `check_before_buy` and `find_stock_token` answers carry the same sentence |
 | `co_registries_unavailable` | string[] | The other issuers' lists on this chain that could not decide this answer because they were not read lately (Ondo's: in the last hour; Dinari's: not read in full in the last 24 hours, not checked for changes in the last hour, or changed since), e.g. `["ondo:robinhood"]` or `["dinari:base"]`: a `listed: false` says nothing about those issuers' tokens |
@@ -498,16 +504,21 @@ window `latest` is `null` and `notes` has `reading_stale`.
 **Example arguments:** `{"chain":"base","token":"0xb2000000000000000000001e800a7f5189430cd0","usd":100}`
 
 The decision: call it alone, not after `simulate_buy` and `get_stock_passport`, since it runs both. One call before a purchase of a tokenized stock: `allow`, `deny` or `unknown` for that exact contract and dollar
-amount, under a policy, with every rule's value, limit and evidence. It runs [`simulate_buy`](#tool-simulate_buy) for
+amount, under a policy, with every rule's value, limit and evidence (on Base two rules have no evidence to show by
+default: see below). It runs [`simulate_buy`](#tool-simulate_buy) for
 the same chain, token and amount (the verdict, the quote and, with a wallet, the dry run) and reads the token's
 [passport](#tool-get_stock_passport) from the same issuer list (the reference, the depth, the multiplier, the pool life),
 then applies the policy. Nothing is signed or sent. The same answer as
 [`GET` and `POST /api/check_before_buy`](./http-api.md#route-check-before-buy), where the rules are tabled in full;
 an agent using it: [Check before a buy](../how-to/check-before-buy.md).
 
-**No evidence, no allow.** A rule that could not be checked is `ok: null`, and one such rule among the enforced ones
-makes the decision `unknown`, never `allow`; a rule that failed makes it `deny`. The same inputs and data give the
-same answer, rule by rule, in the same order.
+**No evidence, no allow, with one exception on Base.** A rule that could not be checked is `ok: null`, and one such
+rule among the enforced ones makes the decision `unknown`, never `allow`; a rule that failed makes it `deny`. The
+exception: on Base, `trading_not_halted` and `multiplier_not_pending` hold with `basis: "not_reported"`, because
+Coinbase publishes no halt and no pending multiplier to check. They are not checked there by default, and an `allow`
+on Base rests on them unchecked; the policy field `strict: true` makes them `unknown` (`reason: "no_source"`), which means no
+`allow` on Base today. On Robinhood Chain every rule rests on a read. The same inputs and data give the same answer,
+rule by rule, in the same order.
 
 ### Input
 

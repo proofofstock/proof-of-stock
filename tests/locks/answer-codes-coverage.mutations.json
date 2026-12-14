@@ -1,0 +1,34 @@
+{
+  "_finding": "Answer-code audit, 14.12 (C2): buy_ok rests on a field the answer shows: a listed answer carries coverage_verdict, definite only on a list read fresh.",
+  "target": "evm/core/stocks/coverage.mjs",
+  "runner": [
+    "node",
+    "apps/not-listed-wording.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a listed answer carries no coverage verdict",
+      "find": "    out.coverage_verdict = !issuers.length || stale === true ? 'none' : 'definite'\n",
+      "replace": "",
+      "expect": "FAIL a listed answer carries coverage_verdict definite, the field buy_ok rests on"
+    },
+    {
+      "name": "a search across chains is never definite",
+      "find": "  const definite = on.length > 0 && on.every((c) => byChain?.[c]?.coverage_verdict === 'definite')\n",
+      "replace": "  const definite = false\n",
+      "expect": "FAIL /api/find across chains: name matches are name_match"
+    },
+    {
+      "name": "a search across chains ignores a stale chain",
+      "find": "  const definite = on.length > 0 && on.every((c) => byChain?.[c]?.coverage_verdict === 'definite')\n",
+      "replace": "  const definite = true\n",
+      "expect": "FAIL a search by name or with no match on a failed registry is cannot_tell (/api/find?q=NVIDIA)"
+    },
+    {
+      "name": "an unread co-issuer list turns an exact hit on the issuer's fresh list into no verdict",
+      "find": "    out.coverage_verdict = !issuers.length || stale === true ? 'none' : 'definite'\n",
+      "replace": "    out.coverage_verdict = !issuers.length || unread.length > 0 || stale === true ? 'none' : 'definite'\n",
+      "expect": "FAIL an exact hit on the issuer's fresh list while a co-issuer list is unread"
+    }
+  ]
+}

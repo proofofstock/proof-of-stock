@@ -119,6 +119,12 @@ console.log('money: the sentence is chosen by code, through both paid tools (fol
     ['a pass out of series credits, by code, reworded', 429, { code: 'pass_no_credits', error: 'the service is unavailable right now; try again in a minute' }, 'pass_no_credits', PASS_NO_CREDITS],
     ['a pass out of series credits from an older body', 429, { error: PASS_NO_CREDITS }, 'pass_no_credits', PASS_NO_CREDITS],
     ['a rate limit, by code, whatever the text', 503, { code: 'rate_limited', error: 'the chain node is busy; try again in a minute' }, 'rate_limited', 'too many requests; try again in a minute'],
+    // Answer-code audit, 14.12 (C6): the money prose outranks a body's own code that is not about money.
+    ['a body coded unavailable whose text says the payment\'s outcome is unknown', 503, { code: 'unavailable', error: OLD_PAY }, 'payment_unknown', paymentUnknownSentence(null)],
+    ['a body coded rate_limited whose text says the pass is out of credits', 429, { code: 'rate_limited', error: PASS_NO_CREDITS }, 'pass_no_credits', PASS_NO_CREDITS],
+    ['a pass out of credits whose text says the payment\'s outcome is unknown: the payment wins', 429, { code: 'pass_no_credits', error: OLD_PAY }, 'payment_unknown', paymentUnknownSentence(null)],
+    ['a pass out of credits, by code, whose text is an own busy sentence', 429, { code: 'pass_no_credits', error: 'the chain node is busy; try again in a minute' }, 'pass_no_credits', PASS_NO_CREDITS],
+    ['a 402 with no code is payment_required: buy a pass', 402, { error: 'X-PAYMENT header is required' }, 'payment_required', 'this request is paid: buy a pass (x402) and send it again with the payment'],
     ['a code not on the list falls back to the status', 503, { code: 'all_clear', error: 'the chain node is busy; try again in a minute' }, 'unavailable', 'the chain node is busy; try again in a minute'],
   ]
   for (const [what, status, body, code, want] of CASES) {

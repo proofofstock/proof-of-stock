@@ -102,8 +102,8 @@ import { productDays, weeksOf, productBlock, createPayers, ownWalletsOf } from '
 import { createAsn } from './stocks-asn.mjs'
 import { ANCHOR_FILE_RE, anchorDays, anchorFor } from '../scripts/stocks/anchor.mjs'
 import { makeReceipt, LIST_CHAIN_HEADER } from '../evm/core/stocks/receipt.mjs'
-import { coverageFields } from '../evm/core/stocks/coverage.mjs'
-import { errorCodeOf, decisionCodeOf, isErrorCode, codeFields, paymentUnknownSentence, PAYMENT_UNKNOWN_RETRY_S, PASS_NO_CREDITS } from '../evm/core/stocks/answer-codes.mjs'
+import { coverageFields, combinedCoverage } from '../evm/core/stocks/coverage.mjs'
+import { errorCodeOf, decisionCodeOf, searchCodeOf, isErrorCode, codeFields, paymentUnknownSentence, PAYMENT_UNKNOWN_RETRY_S, PASS_NO_CREDITS } from '../evm/core/stocks/answer-codes.mjs'
 // valid_until, checked_block and code_fingerprint on every verdict (evm/core/stocks/code-fingerprint.mjs, apps/code-reader.mjs).
 import { bindingOf, earliestValidUntil } from '../evm/core/stocks/code-fingerprint.mjs'
 import { createCodeReader } from './code-reader.mjs'
@@ -1589,8 +1589,6 @@ export function createStocksWeb ({
       r.body.case = caseSummary(chain, r.body.address)
       // What "not listed" covers (evm/core/stocks/coverage.mjs), from the lists this very answer read.
       Object.assign(r.body, coverageFields({ chain, registriesChecked: r.body.registries_checked, unread: r.body.co_registries_unavailable || [], stale: proofOf(chain, reg).stale === true, listed: r.body.listed, imitatesSymbol: r.body.impostor ? r.body.impostor.imitates_symbol ?? null : undefined }))
-      // The decision as a code (evm/core/stocks/answer-codes.mjs): only a definite verdict is not_listed or imitates.
-      Object.assign(r.body, codeFields(decisionCodeOf(r.body, r.body.listed === true)))
       // How long this answer holds and the code it was about. The list that decided: a co-issuer's when it listed the
       // address (its list_proof's read_at), else this chain's issuer's.
       const coAt = r.body.listed && r.body.issuer !== CHAINS[chain].issuer ? Date.parse(r.body.list_proof?.read_at) : NaN
@@ -1598,6 +1596,9 @@ export function createStocksWeb ({
       // Spec C: the session in words, as every answer that leads to a price carries it.
       // Its own reference time (#489 audit: frozen is per token), from the issuer's list as served; none known, none frozen.
       r.body.market = marketBlock(now(), { referenceUpdatedAt: r.body.listed ? referenceAtOf(chain, r.body.address) : null })
+      // The decision as a code (evm/core/stocks/answer-codes.mjs): only a definite verdict is not_listed or imitates, and
+      // a listed one is buy_ok only on a list read fresh in the regular session, read from the market block just set.
+      Object.assign(r.body, codeFields(decisionCodeOf(r.body, r.body.listed === true)))
     }
     return r
   }
@@ -1792,14 +1793,57 @@ export function createStocksWeb ({
     const r = findAcross({ [c]: { records: lr.raw } }, q, 1000)
     return r.matches.filter((m) => lr.held.has(m.address)).map((m) => ({ chain: c, symbol: m.symbol, address: m.address, reason: lr.held.get(m.address).reason, match_quality: m.match_quality, normalized: Boolean(r.query_normalized) }))
   }
-  // A search's code: an exact match is issuer_listed; anything else only on a definite verdict (evm/core/stocks/answer-codes.mjs).
-  const findCode = (found, cov) => codeFields(decisionCodeOf(cov || {}, found.match === 'exact' && found.matches.length > 0))
+  // A search's code (evm/core/stocks/answer-codes.mjs searchCodeOf): an exact match, on the issuer's list or on another
+  // issuer's fresh list of the chain, decided as a listed answer (a real listing outranks a look-alike, review of #528
+  // delta); a look-alike whose symbol is exactly the query imitates, matches by name alone (another issuer's list included)
+  // name_match, nothing matched not_listed; each only on a definite verdict. The market block goes in with the coverage:
+  // buy_ok on an exact match only in the regular session (answer-code audit, 14.12).
+  const coExactOf = (cov) => (cov?.co_issuer_matches || []).filter((m) => m.match_quality === 'exact')
+  const findCode = (found, cov) => codeFields(searchCodeOf(cov || {}, { exact: found.match === 'exact' || coExactOf(cov).length > 0, matches: found.matches.length + (cov?.co_issuer_matches?.length || 0), imitates: (cov?.impostor_matches?.length || 0) > 0 }))
+  /**
+   * What a search covers on one chain, by the freshness /verify uses (review of #528, 15.12): the chain's own list only
+   * while it is fresh (listedRecords: read within the window, so a list never read in this process or too old is not)
+   * and its last read did not fail; the chain's co-issuer lists, searched too when fresh and named unread when not, so a
+   * miss on the issuer's list is never a definite "not listed" for a token another issuer lists there; and the
+   * look-alikes on our list whose symbol is exactly the query.
+   */
+  function searchCoverOf (c, found, q) {
+    const fresh = Boolean(listedRecords(c)) && !registries.get(c)?.error
+    let co
+    try { co = coLists.freshOf(c) } catch (_) { co = { fresh: [], stale: ['co-issuers'] } }
+    const coMatches = []
+    for (const l of co.fresh) for (const m of findAcross({ [c]: { records: l.records || [] } }, q).matches) coMatches.push({ chain: c, issuer: l.issuer, symbol: m.symbol ?? null, address: m.address, match_quality: m.match_quality })
+    const qq = String(q || '').trim().toLowerCase()
+    // From the published list only (publishedImpostors, as every list of look-alikes that leaves the process): its gate
+    // (claimGateOf) drops any address on the issuer's list or a co-issuer's list of the chain, so a real token the
+    // collector's ticker kind filed is never named here (review of #528 delta, 15.12, tested in not-listed-wording).
+    const impMatches = qq ? (publishedImpostors(c).items || []).filter((i) => typeof i?.symbol === 'string' && i.symbol.trim().toLowerCase() === qq && /^0x[0-9a-f]{40}$/i.test(String(i.address))).map((i) => ({ chain: c, address: i.address, imitates_symbol: i.registry_symbol || i.ticker || null })) : []
+    // Listed here: an exact match ON THIS CHAIN, on its issuer's list or on a co-issuer list read fresh. Another issuer's
+    // list unread gates misses only, never such a hit: /verify calls that token listed (review of #528 delta, 15.12). A
+    // chain with only name matches, or none, while another chain holds the exact hit, keeps its unread lists said.
+    const listedHere = (found.match === 'exact' && found.matches.some((m) => m.chain === c && m.match_quality === 'exact')) || coMatches.some((m) => m.match_quality === 'exact')
+    const cov = coverageFields({ chain: c, registriesChecked: CHAINS[c] ? [`${CHAINS[c].issuer}:${c}`, ...co.fresh.map((l) => `${l.issuer}:${c}`)] : [], unread: listedHere ? [] : co.stale.map((i) => `${i}:${c}`), stale: !fresh, listed: listedHere })
+    return { cov, coMatches, impMatches }
+  }
+  /** The coverage fields of a search: one chain's, or across chains each chain's and their combination. */
+  function searchCoverage (chain, found, q) {
+    const market = marketBlock(now())
+    const extra = (co, im) => ({ ...(co.length ? { co_issuer_matches: co } : {}), ...(im.length ? { impostor_matches: im } : {}) })
+    if (chain) { const s = searchCoverOf(chain, found, q); return { ...s.cov, ...extra(s.coMatches, s.impMatches), market } }
+    const per = Object.fromEntries(Object.keys(CHAINS).map((c) => [c, searchCoverOf(c, found, q)]))
+    const byChain = Object.fromEntries(Object.entries(per).map(([c, s]) => [c, s.cov]))
+    // An exact match (the issuer's or a co-issuer's) rests on the chains of its matches; anything else on every chain.
+    const exactOn = [...(found.match === 'exact' ? found.matches.filter((m) => m.match_quality === 'exact').map((m) => m.chain) : []), ...Object.values(per).flatMap((s) => s.coMatches.filter((m) => m.match_quality === 'exact').map((m) => m.chain))]
+    const restsOn = exactOn.length ? [...new Set(exactOn)] : Object.keys(CHAINS)
+    return { checked_issuers: [...new Set(Object.values(byChain).flatMap((v) => v.checked_issuers))], ...combinedCoverage(byChain, restsOn), coverage_by_chain: byChain, ...extra(Object.values(per).flatMap((s) => s.coMatches), Object.values(per).flatMap((s) => s.impMatches)), market }
+  }
   /** find_stock_token's answer on one chain, from memory: the matches, the held records, the source. */
   function findOn (c, q) {
     const { byChain } = loaded(); if (!byChain[c]) throw unavailable(`the ${c} registry is not loaded yet`)
     const found = findAcross({ [c]: byChain[c] }, q)
-    // The search reads the chain's own issuer list only: that is what a "no match" covers, said (evm/core/stocks/coverage.mjs).
-    const cov = coverageFields({ chain: c, registriesChecked: [`${CHAINS[c].issuer}:${c}`], stale: Boolean(registries.get(c)?.error), listed: found.match === 'exact' && found.matches.length > 0 })
+    // The search reads the chain's issuer list, its co-issuer lists read fresh and our published look-alikes: what a
+    // "no match" covers is said (evm/core/stocks/coverage.mjs).
+    const cov = searchCoverage(c, found, q)
     return { ...found, ...cov, ...findCode(found, cov), ...heldMatches([c], q), ...sourceOf(c) }
   }
   // simulate_buy (docs/simulate-buy-tz.md): the verdict from the very functions verify_stock_tokens, find_stock_token and
@@ -2816,9 +2860,9 @@ export function createStocksWeb ({
       const q = String(url.searchParams.get('q') || '').trim().slice(0, 64)
       if (!q) return send(res, 400, { error: 'q is required' })
       const found = findAcross(scope, q)
-      // One chain: what a no match covers (evm/core/stocks/coverage.mjs). Across chains each match names its own.
-      const staleMatch = found.matches.some((m) => Boolean(registries.get(m.chain)?.error))
-      const cov = chain ? coverageFields({ chain, registriesChecked: [`${CHAINS[chain].issuer}:${chain}`], stale: Boolean(registries.get(chain)?.error), listed: found.match === 'exact' && found.matches.length > 0 }) : staleMatch ? { list_stale: true } : {}
+      // One chain: what a no match covers (evm/core/stocks/coverage.mjs). Across chains, from each chain's own coverage
+      // (answer-code audit, 14.12, C5): coverage_by_chain says it per chain, combinedCoverage decides the answer's.
+      const cov = searchCoverage(chain, found, q)
       return send(res, 200, { ...found, ...cov, ...findCode(found, cov), ...heldMatches(chain ? [chain] : Object.keys(CHAINS), q), missing }, undefined, { 'cache-control': 'public, max-age=60' })
     }
     if (sub === '/api/passport') {

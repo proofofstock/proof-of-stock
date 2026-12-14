@@ -1,0 +1,22 @@
+{
+  "_finding": "Review of #528 delta, 15.12: an agent resends the same payment header after any failure, so no route, in any route file, settles a payment outside purchaseOrUnknown or reads the payment headers outside paymentOf. These mutations add such a route to the MCP file.",
+  "target": "apps/stocks-mcp-http.mjs",
+  "runner": [
+    "node",
+    "apps/purchase-unknown.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "an MCP tool settles a payment on its own",
+      "find": "      if (name === 'find_stock_token') {\n",
+      "replace": "      if (name === 'buy_series') { const paid = await data.x402.purchase(args.payment, null, {}); return text(paid, 'paid') }\n      if (name === 'find_stock_token') {\n",
+      "expect": "FAIL the payment module's purchase is reached at one place in all route files"
+    },
+    {
+      "name": "an MCP tool reads the payment header on its own",
+      "find": "      if (name === 'find_stock_token') {\n",
+      "replace": "      if (name === 'buy_series') { const paid = ctx?.headers?.['payment-signature']; return text({ paid }, 'paid') }\n      if (name === 'find_stock_token') {\n",
+      "expect": "FAIL the payment headers are read at one place in all route files"
+    }
+  ]
+}

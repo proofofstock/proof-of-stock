@@ -26,7 +26,7 @@ import { earliestValidUntil } from '../evm/core/stocks/code-fingerprint.mjs'
 import { withMarketLine, sessionOnly } from '../evm/core/stocks/market-block.mjs'
 import { boundedTree, boundedString, sentenceSymbol, sentenceCode } from '../evm/core/stocks/untrusted-text.mjs'
 import { ownErrorOf, busyTailOf } from './mcp-errors.mjs'
-import { noVerdict, decisionCodeOf, isAnswerCode, ACTION_OF, codeFields } from '../evm/core/stocks/answer-codes.mjs'
+import { noVerdict, decisionCodeOf, searchCodeOf, isAnswerCode, ACTION_OF, codeFields } from '../evm/core/stocks/answer-codes.mjs'
 export { ownError } from './mcp-errors.mjs'
 
 export const SUPPORTED_VERSIONS = Object.freeze(['2025-06-18', '2025-03-26', '2024-11-05'])
@@ -204,6 +204,14 @@ const COVERAGE_NOTES = [
 //   note saying no verdict, or an answer from a last good copy (list_stale) is no verdict, whatever else the answer says.
 //   One rule with the answer's code (evm/core/stocks/answer-codes.mjs).
 export const noVerdictOf = noVerdict
+/** The listed codes short of buy_ok, most careful first: ask_again_later before check_before_buy. */
+export const LISTED_CAUTION = Object.freeze(['list_stale', 'cannot_tell', 'issuer_listed_off_hours'])
+/** The code of a batch whose results are all listed: issuer_listed only when every one is; fails closed. */
+export function batchListedCode (listed) {
+  const codes = (Array.isArray(listed) ? listed : []).map((r) => decisionCodeOf(r, true))
+  if (codes.length && codes.every((c) => c === 'issuer_listed')) return 'issuer_listed'
+  return LISTED_CAUTION.find((c) => codes.includes(c)) || 'cannot_tell'
+}
 const NO_VERDICT_WORDS = 'No verdict: the issuer lists for this answer could not all be read as current (coverage_note in the JSON), so it says nothing about whether the token is listed.'
 const STALE_WORDS = ' (issuer list read failed; from last good copy)'
 export const coverOf = (n) => (typeof n === 'string' && n.length <= 400 && COVERAGE_NOTES.some((re) => re.test(n)) ? n : null)
@@ -497,14 +505,30 @@ export function createMcpHttp (data) {
         // No exact match and no verdict, with or without near matches: the no-verdict sentence comes first (outside
         // review of #511). Near matches are named after it, from the copy that was read.
         const findCov = coverOf(r.coverage_note)
-        const findCode = r.match === 'exact' && n ? decisionCodeOf(r, true) : decisionCodeOf(r, false)
-        return text({ ...r, query: q }, r.match !== 'exact' && noVerdictOf(r)
+        // Matches by name alone are name_match, never not_listed (answer-code audit, 14.12): evm/core/stocks/answer-codes.mjs.
+        // A look-alike whose symbol is exactly the query outranks name matches (review of #528), and another issuer's
+        // list on the chain counts as matches too. A real exact listing, the issuer's or a co-issuer's, outranks the
+        // look-alike: it is answered as listed and the look-alikes are named as a warning (review of #528 delta). Only
+        // addresses are said from the look-alikes: a look-alike's symbol is its creator's text (untrusted-text.mjs).
+        const coM = Array.isArray(r.co_issuer_matches) ? r.co_issuer_matches : []
+        const coN = coM.length
+        const coEx = coM.filter((m) => m && m.match_quality === 'exact' && typeof m.address === 'string')
+        const exact = r.match === 'exact' || coEx.length > 0
+        const impM = Array.isArray(r.impostor_matches) ? r.impostor_matches.filter((m) => m && typeof m.address === 'string') : []
+        const findCode = searchCodeOf(r, { exact, matches: n + coN, imitates: impM.length > 0 })
+        const impList = `${impM.slice(0, 5).map((m) => addr(m.address)).join(', ')}${impM.length > 5 ? ` and ${impM.length - 5} more` : ''}`
+        const impWords = findCode === 'imitates' ? `DO NOT BUY a contract that carries exactly that symbol: ${impList} ${impM.length === 1 ? 'is a look-alike' : 'are look-alikes'} on our list, not the issuer's token (see impostor_matches). ` : ''
+        const impWarn = exact && impM.length ? ` Do not buy a look-alike that carries the same symbol: ${impList} ${impM.length === 1 ? 'is' : 'are'} on our list of look-alikes, not issuer tokens (see impostor_matches).` : ''
+        const coExWords = coEx.length ? ` On ${CHAIN_NAME[args.chain]} another issuer's list has exactly that ticker or ISIN (see co_issuer_matches): ${coEx.slice(0, 5).map((m) => `${sym(m.symbol)} at ${addr(m.address)}, listed by ${code(m.issuer)}`).join('; ')}.` : ''
+        const coWords = coN && !exact ? ` ${coN} ${coN === 1 ? 'token matches' : 'tokens match'} on another issuer's list on this chain (see co_issuer_matches).` : ''
+        if (r.match !== 'exact' && coEx.length) return text({ ...r, query: q }, `${coExWords.trim()}${staleFind}${impWarn}`, findCode)
+        return text({ ...r, query: q }, impWords + (r.match !== 'exact' && noVerdictOf(r)
           ? `CANNOT TELL on ${CHAIN_NAME[args.chain]}: ${findCov && /^No verdict/.test(findCov) ? findCov : NO_VERDICT_WORDS} ${n ? `No exact ticker or ISIN match in the copy that was read; ${total} ${total === 1 ? 'matches' : 'match'} by brand, company name or ticker prefix (see match_quality): ${names}.` : 'No issuer-listed token matched that query in the copy that was read.'}${r.did_you_mean?.length ? ` Nearest by spelling (see did_you_mean): ${r.did_you_mean.map((m) => sym(m.symbol)).join(', ')}.` : ''} The query is in the answer as \`query\`.`
           : r.match === 'exact'
-          ? `${total} issuer-listed token${total === 1 ? '' : 's'} on ${CHAIN_NAME[args.chain]} ${total === 1 ? 'has' : 'have'} exactly that ticker or ISIN${staleFind}: ${names}.`
+          ? `${total} issuer-listed token${total === 1 ? '' : 's'} on ${CHAIN_NAME[args.chain]} ${total === 1 ? 'has' : 'have'} exactly that ticker or ISIN${staleFind}: ${names}.${coExWords}${impWarn}`
           : n
             ? `No issuer-listed token on ${CHAIN_NAME[args.chain]} has that exact ticker or ISIN. ${total} ${total === 1 ? 'matches' : 'match'} by brand, company name or ticker prefix instead (see match_quality)${staleFind}: ${names}. Check that this is the company meant.${r.more ? ` Showing ${n}.` : ''}`
-            : `No issuer-listed token on ${CHAIN_NAME[args.chain]} matches that query by ticker, ISIN or company name.${coverOf(r.coverage_note) ? ' ' + coverOf(r.coverage_note).replace(/^Not on the issuer lists we check/, 'The search reads only the list we check') : ''}${r.did_you_mean?.length ? ` Nearest issuer-listed ${r.did_you_mean.length === 1 ? 'token' : 'tokens'} by spelling, to search again (see did_you_mean): ${r.did_you_mean.map((m) => sym(m.symbol)).join(', ')}.` : ''} The query is in the answer as \`query\`. That says nothing about tokens outside the registry: check a contract address with get_stock_passport.`, findCode)
+            : `No issuer-listed token on ${CHAIN_NAME[args.chain]} matches that query by ticker, ISIN or company name.${coverOf(r.coverage_note) ? ' ' + coverOf(r.coverage_note).replace(/^Not on the issuer lists we check/, 'The search reads only the list we check') : ''}${r.did_you_mean?.length ? ` Nearest issuer-listed ${r.did_you_mean.length === 1 ? 'token' : 'tokens'} by spelling, to search again (see did_you_mean): ${r.did_you_mean.map((m) => sym(m.symbol)).join(', ')}.` : ''} The query is in the answer as \`query\`. That says nothing about tokens outside the registry: check a contract address with get_stock_passport.`) + coWords, findCode)
       }
       if (name === 'verify_stock_tokens') {
         const chain = CHAIN_NAME[args.chain]
@@ -559,7 +583,10 @@ export function createMcpHttp (data) {
         if (until) parts.push(`Valid until ${until}: ask again after it, and before signing compare each listed result's code_fingerprint with eth_getCode.`)
         return text({ chain: args.chain, count: results.length, listed: listed.length, impostors: imp.length, results, list_proof: data.listProof ? data.listProof(args.chain, reg) : null, valid_until: until, ...(market ? { market } : {}) }, listed.length ? withMarketLine(market, parts.join(' ')) : parts.join(' '),
           // The batch's code is its most careful answer: any address without a verdict makes it cannot_tell.
-          untold.length || noVerd.length ? 'cannot_tell' : imp.length ? 'imitates' : rest ? 'not_listed' : listed.some((r) => r.list_stale === true) ? 'list_stale' : 'issuer_listed')
+          // An all-listed batch is as careful as its most careful listed result (answer-code audit, 14.12): issuer_listed
+          // only when every listed result is, else the first of LISTED_CAUTION any result has, else cannot_tell (review
+          // of #528: never buy_ok by default).
+          untold.length || noVerd.length ? 'cannot_tell' : imp.length ? 'imitates' : rest ? 'not_listed' : batchListedCode(listed))
       }
       if (name === 'list_recent_impostors') {
         if (args.since && !isIsoTime(args.since)) return fail('since is not a valid time', 'bad_arguments')

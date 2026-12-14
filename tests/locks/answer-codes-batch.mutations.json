@@ -1,0 +1,46 @@
+{
+  "_finding": "Review of #528, 15.12: an all-listed verify_stock_tokens batch is issuer_listed (buy_ok) only when every listed result is; else the most careful listed code; never buy_ok by default.",
+  "target": "apps/stocks-mcp-http.mjs",
+  "runner": [
+    "node",
+    "apps/mcp-injection.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "cannot_tell drops out of the careful list",
+      "find": "export const LISTED_CAUTION = Object.freeze(['list_stale', 'cannot_tell', 'issuer_listed_off_hours'])",
+      "replace": "export const LISTED_CAUTION = Object.freeze(['list_stale', 'issuer_listed_off_hours'])",
+      "expect": "FAIL batch: a row without a definite verdict beside an off-hours one: ask again, the most careful is cannot_tell"
+    },
+    {
+      "name": "off hours drops out of the careful list",
+      "find": "export const LISTED_CAUTION = Object.freeze(['list_stale', 'cannot_tell', 'issuer_listed_off_hours'])",
+      "replace": "export const LISTED_CAUTION = Object.freeze(['list_stale', 'cannot_tell'])",
+      "expect": "FAIL batch: an off-hours row is issuer_listed_off_hours"
+    },
+    {
+      "name": "one regular row makes the batch buy ok",
+      "find": "codes.every((c) => c === 'issuer_listed')",
+      "replace": "codes.some((c) => c === 'issuer_listed')",
+      "expect": "FAIL batch: a row without a definite verdict beside a regular one is cannot_tell"
+    },
+    {
+      "name": "nothing listed is buy ok",
+      "find": "  return LISTED_CAUTION.find((c) => codes.includes(c)) || 'cannot_tell'\n",
+      "replace": "  return LISTED_CAUTION.find((c) => codes.includes(c)) || 'issuer_listed'\n",
+      "expect": "FAIL batchListedCode: nothing listed is cannot_tell, never issuer_listed"
+    },
+    {
+      "name": "an empty batch is buy ok",
+      "find": "  if (codes.length && codes.every((c) => c === 'issuer_listed')) return 'issuer_listed'\n",
+      "replace": "  if (codes.every((c) => c === 'issuer_listed')) return 'issuer_listed'\n",
+      "expect": "FAIL batchListedCode: nothing listed is cannot_tell, never issuer_listed"
+    },
+    {
+      "name": "the batch code is not used",
+      "find": "rest ? 'not_listed' : batchListedCode(listed))",
+      "replace": "rest ? 'not_listed' : 'issuer_listed')",
+      "expect": "FAIL batch: a row without a definite verdict beside a regular one is cannot_tell"
+    }
+  ]
+}

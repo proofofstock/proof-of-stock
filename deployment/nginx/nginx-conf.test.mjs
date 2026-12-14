@@ -3,10 +3,16 @@
 // 26.11.2026: a regex location with a `{32}` quantifier went to the host unquoted. nginx reads `{` as the start of a
 // block, `nginx -t` failed, and only the old config kept serving. A regex location that holds a brace must be quoted.
 import fs from 'node:fs'
+import { ACTION_OF, errorCodeOf, paymentUnknownSentence } from '../../evm/core/stocks/answer-codes.mjs'
 
 let passed = 0, failed = 0
 const check = (label, cond, detail) => { if (cond) { passed++; console.log('  ok   ' + label) } else { failed++; console.log('  FAIL ' + label + (detail ? ': ' + detail : '')) } }
 const conf = fs.readFileSync(new URL('./proofofstock.xyz.conf', import.meta.url), 'utf8')
+/** A top-level map: its source and its [key, value] lines. */
+const mapOf = (v) => {
+  const m = conf.match(new RegExp(`\\nmap (\\S+) \\$${v.slice(1)} \\{\\n([\\s\\S]*?)\\n\\}`))
+  return m ? { source: m[1], entries: m[2].split('\n').map((l) => l.trim().match(/^(\S+)\s+(.*);$/)).filter(Boolean).map((x) => [x[1], x[2]]) } : { source: null, entries: [] }
+}
 
 console.log('regex locations')
 {
@@ -93,18 +99,48 @@ console.log('nginx\'s own errors are JSON, like the app\'s (outside audit, 07.12
 {
   const blocks = conf.split(/\n(?=server \{)/).filter((b) => b.startsWith('server {'))
   const CODES = [400, 403, 404, 405, 413, 414, 429, 500, 502, 503, 504]
+  const locOf = (b, c) => (b.match(new RegExp(`\\n {4}location @pos_${c} \\{([^\\n]*)\\}`)) || [])[1] || ''
+  // The body a location returns: a literal, or a variable of a map keyed by $pos_paid ([without, with] a payment header).
+  const bodiesOf = (loc, c) => {
+    const parse = (s) => { try { return JSON.parse(s) } catch (_) { return null } }
+    const lit = (loc.match(new RegExp(`return ${c} '([^']*)';`)) || [])[1]
+    if (lit !== undefined) { const j = parse(lit); return [j, j] }
+    const v = (loc.match(new RegExp(`return ${c} (\\$[a-z0-9_]+);`)) || [])[1]
+    const m = v && mapOf(v)
+    if (!m || m.source !== '$pos_paid') return [null, null]
+    const val = (k) => { const e = m.entries.find(([key]) => key === k); return e && /^'[^']*'$/.test(e[1]) ? parse(e[1].slice(1, -1)) : null }
+    return [val('0'), val('default')]
+  }
   const off = blocks.filter((b) => !/\n {4}server_tokens off;/.test(b))
   check('every server block names no nginx version (server_tokens off)', blocks.length === 7 && off.length === 0, off.map((b) => (b.match(/server_name ([^;]+);/) || [])[1]).join(' | '))
   const notJson = blocks.filter((b) => !CODES.every((c) => {
     const page = new RegExp(`\\n {4}error_page ${c} = @pos_${c};`).test(b)
     const loc = (b.match(new RegExp(`\\n {4}location @pos_${c} \\{([^\\n]*)\\}`)) || [])[1] || ''
-    const body = (loc.match(new RegExp(`return ${c} '([^']*)';`)) || [])[1]
-    let json = null
-    try { json = JSON.parse(body) } catch (_) {}
-    return page && /default_type application\/json;/.test(loc) && json && typeof json.error === 'string' && Object.keys(json).length === 1
+    const json = bodiesOf(loc, c)[0]
+    return page && /default_type application\/json;/.test(loc) && json && typeof json.error === 'string'
   }))
   check('every server block answers its own 4xx and 5xx as { "error": ... } with Content-Type application/json, code kept', notJson.length === 0, notJson.map((b) => (b.match(/server_name ([^;]+);/) || [])[1]).join(' | '))
-  check('...and 404 says "not found" and 500 "internal error", the words the reference names', blocks.every((b) => b.includes(`return 404 '{"error":"not found"}';`) && b.includes(`return 500 '{"error":"internal error"}';`)))
+  check('...and 404 says "not found" and 500 "internal error", the words the reference names', blocks.every((b) => bodiesOf(locOf(b, 404), 404)[0]?.error === 'not found' && bodiesOf(locOf(b, 500), 500)[0]?.error === 'internal error'))
+  // Answer-code audit, 14.12: what the proxy answers itself names its code and action, as the app's errors do
+  // (docs/reference/tools.md#answer-codes): without one an agent read a 5xx after a payment as ask_again_later and paid
+  // again. Without a payment header each code is the one the status means (errorCodeOf); with one, a 5xx is a payment of
+  // unknown outcome, said with the app's own sentence.
+  const uncoded = blocks.flatMap((b) => CODES.flatMap((c) => {
+    const [plain] = bodiesOf(locOf(b, c), c)
+    const name = ((b.match(/server_name ([^;]+);/) || [])[1]) + ' ' + c
+    const ok = (j, code) => j && Object.keys(j).length === 3 && j.code === code && j.action === ACTION_OF[code]
+    return ok(plain, errorCodeOf(c)) ? [] : [name]
+  }))
+  check('...each names its code and action from the closed list, the one its status means', uncoded.length === 0, uncoded.join(' | '))
+  const unpaid = blocks.flatMap((b) => [500, 502, 503, 504].flatMap((c) => {
+    const paid = bodiesOf(locOf(b, c), c)[1]
+    const ok = paid && Object.keys(paid).length === 3 && paid.code === 'payment_unknown' && paid.action === 'do_not_pay_again' && paid.error === paymentUnknownSentence()
+    return ok ? [] : [((b.match(/server_name ([^;]+);/) || [])[1]) + ' ' + c]
+  }))
+  check('...and a 5xx on a request carrying a payment is payment_unknown / do_not_pay_again, with the app\'s sentence', unpaid.length === 0, unpaid.join(' | '))
+  check('...where a payment is X-PAYMENT or PAYMENT-SIGNATURE, either one', mapOf('$pos_paid').source === '"$http_x_payment$http_payment_signature"' && JSON.stringify(mapOf('$pos_paid').entries) === JSON.stringify([['""', '0'], ['default', '1']]))
+  const paidCodes = [...conf.matchAll(/'(\{"error"[^']*)'/g)].map((m) => { try { return JSON.parse(m[1]) } catch (_) { return null } }).filter((j) => j && j.code === 'payment_unknown')
+  check('...and payment_unknown is said nowhere else: only a 5xx with a payment', paidCodes.length === 2 && [...conf.matchAll(/return (\d+) \$pos_(500|down)_body;/g)].every((m) => m[1] >= 500))
   // The request ends in the named location and is logged there: a refused /api/simulate?wallet=... must not reach the log
   // with its query, which the quiet locations keep out.
   const loud = [...conf.matchAll(/\n {4}location @pos_\d+ \{[^\n]*\}/g)].filter((m) => !m[0].includes('access_log /var/log/pos/access.log pos_simulate;'))

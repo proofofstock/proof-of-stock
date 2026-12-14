@@ -127,6 +127,16 @@ back in `X-PAYMENT-RESPONSE`.
 
 ## When things refuse
 
+**Any failure of a request that carried a payment means: do not pay again.** That holds for a
+`payment_unknown` answer, for any 5xx (ours, the proxy's, or a CDN's: Cloudflare's 520, 522 or 524 come as an HTML
+page or no body at all, with no `code`), for a dropped connection and for your own client's timeout. The USDC may
+have moved. Send the same request again with the **same** `X-PAYMENT` or `PAYMENT-SIGNATURE` header after 30
+seconds; never sign a new authorization for it. Every route that takes a payment settles through one path that
+settles an authorization (its EIP-3009 nonce) at most once and answers a resend of it from our record: the pass if it
+settled, never a second charge. `GET /api/pass` with no payment answers 200 while a pass is active. No route that
+takes a payment moves anything else for you: nothing is signed, sent or swapped, so a resent request costs at most a
+unit of the pass.
+
 | Answer | Meaning |
 |---|---|
 | 402, `the free minute is used up` | the normal offer; pay it or wait `Retry-After` |

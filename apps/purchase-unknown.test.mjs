@@ -49,6 +49,28 @@ try {
     const ib = await invalid.json()
     check('a payment module cannot publish an off-list error code', ib.code === 'refused' && ib.action === 'fix_arguments')
   }
+  // Review of #528: an agent is told to resend the same payment header after any failure, so every route that takes a
+  // payment must settle through the one path that settles a nonce at most once and answers a resend from the record.
+  // Read from the code of every route file (apps/*.mjs but tests), comments taken out, in any spelling (review of #528
+  // delta, 15.12): the module's purchase is reached at one place, inside purchaseOrUnknown (a call, .bind, an alias, a
+  // destructuring or a bracket all count); the payment headers are read at one place, paymentOf; and every route that
+  // reads a payment with paymentOf settles it through purchaseOrUnknown.
+  {
+    const dir = new URL('./', import.meta.url)
+    const code = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1')
+    const files = fs.readdirSync(dir).filter((n) => n.endsWith('.mjs') && !n.endsWith('.test.mjs')).map((n) => ({ n, src: code(fs.readFileSync(new URL(n, dir), 'utf8')) }))
+    const hits = (re) => files.flatMap(({ n, src }) => [...src.matchAll(re)].map((m) => ({ n, at: m.index })))
+    const purchase = hits(/\.\s*purchase\b|\[\s*['"`]purchase['"`]\s*\]|\{[^{}]*\bpurchase\b[^{}]*\}\s*=/g)
+    const web = files.find((x) => x.n === 'stocks-web.mjs').src
+    const body = web.indexOf('async function purchaseOrUnknown (')
+    const bodyEnd = web.indexOf('\n  }\n', body)
+    check('the payment module\'s purchase is reached at one place in all route files, inside purchaseOrUnknown', purchase.length === 1 && purchase[0].n === 'stocks-web.mjs' && purchase[0].at > body && purchase[0].at < bodyEnd, JSON.stringify(purchase))
+    const headers = hits(/['"`](x-payment|payment-signature)['"`]/gi)
+    const payOf = web.indexOf('const paymentOf = (req) =>'), payOfEnd = web.indexOf('\n', web.indexOf('\n', payOf) + 1)
+    check('the payment headers are read at one place in all route files, paymentOf', headers.length > 0 && headers.every((h) => h.n === 'stocks-web.mjs' && h.at > payOf && h.at < payOfEnd), JSON.stringify(headers))
+    const reads = hits(/\bpaymentOf\s*\(\s*req\b/g), settles = hits(/\bawait\s+purchaseOrUnknown\s*\(/g)
+    check('every route that reads a payment settles it through purchaseOrUnknown (two routes)', reads.length === 2 && settles.length === reads.length && settles.every((x) => x.n === 'stocks-web.mjs'), [reads.length, settles.length].join())
+  }
   console.log('a purchase the module throws on, on the route made to be bought')
   {
     const r = await get('/api/pass', { 'x-real-ip': '198.51.100.20', 'x-payment': 'boom' })
@@ -60,6 +82,7 @@ try {
     // recorded the outcome: no pass is promised, a new payment is warned off, and the way to be made whole is given
     // (pre-merge audit, 08.12).
     check('...promises no pass on a retry, warns off a new payment, and says where to write', !/send the same payment again in/.test(body.error) && /Do not pay again/.test(body.error) && !/nonce|authorization/.test(body.error) && body.code === 'payment_unknown' && body.action === 'do_not_pay_again' && /^[a-f0-9]{16}$/.test(body.request_id) && body.error.includes('write to hello@proofofstock.com with request id ' + body.request_id) && /\(request id [a-f0-9]{16}\)/.test(said.join(' ')), body.error)
+    check('...its own code is kept, never relabelled by the 503: payment_unknown / do_not_pay_again', body.code === 'payment_unknown' && body.action === 'do_not_pay_again', body.code)
     check('...and the journal has the alert line, on one line, with the route', said.some((l) => /^\[x402\] ALERT purchase outcome unknown on pass \(request id [a-f0-9]{16}\): settle: socket hang up after broadcast SYSTEM/.test(l)), said.filter((l) => /x402/.test(l)).join(' | '))
     const again = await get('/api/pass', { 'x-real-ip': '198.51.100.20', 'x-payment': 'good' })
     check('control: the same client sending the payment again is served by what the module answers then', again.status === 200 && again.headers.get('x-payment-response') === 'v1-receipt')

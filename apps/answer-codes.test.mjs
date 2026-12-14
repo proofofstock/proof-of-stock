@@ -3,7 +3,8 @@
 //
 // Run: node apps/answer-codes.test.mjs
 import fs from 'node:fs'
-import { ANSWER_CODES, IDENTITY_CODES, DECISION_CODES, ERROR_CODES, ACTIONS, ACTION_OF, decisionCodeOf, errorCodeOf, noVerdict, paymentUnknownSentence, buyCodeOf, simulationCodeOf } from '../evm/core/stocks/answer-codes.mjs'
+import { combinedCoverage } from '../evm/core/stocks/coverage.mjs'
+import { ANSWER_CODES, IDENTITY_CODES, DECISION_CODES, ERROR_CODES, ACTIONS, ACTION_OF, decisionCodeOf, searchCodeOf, errorCodeOf, noVerdict, paymentUnknownSentence, buyCodeOf, simulationCodeOf } from '../evm/core/stocks/answer-codes.mjs'
 
 let passed = 0, failed = 0
 const check = (label, cond, detail) => {
@@ -42,8 +43,15 @@ console.log('decisions fail closed')
 {
   const DEF = { coverage_verdict: 'definite' }
   const cases = [
-    ['listed', {}, true, 'issuer_listed'],
+    ['listed, definite, in the regular session', { ...DEF, market: { session: 'regular' } }, true, 'issuer_listed'],
+    ['listed, definite, the market closed', { ...DEF, market: { session: 'closed' } }, true, 'issuer_listed_off_hours'],
+    ['listed, definite, pre-market', { ...DEF, market: { session: 'pre' } }, true, 'issuer_listed_off_hours'],
+    ['listed, definite, the session unknown', { ...DEF, market: { session: 'unknown' } }, true, 'issuer_listed_off_hours'],
+    ['listed, definite, no market block', DEF, true, 'issuer_listed_off_hours'],
+    ['listed, no coverage_verdict', { market: { session: 'regular' } }, true, 'cannot_tell'],
+    ['listed, coverage_verdict none', { coverage_verdict: 'none', market: { session: 'regular' } }, true, 'cannot_tell'],
     ['listed, from a last good copy', { list_stale: true }, true, 'list_stale'],
+    ['listed, from a last good copy, definite and regular', { ...DEF, list_stale: true, market: { session: 'regular' } }, true, 'list_stale'],
     ['definite, off the list', DEF, false, 'not_listed'],
     ['definite, a look-alike', { ...DEF, impostor: { imitates_symbol: 'NVDA' } }, false, 'imitates'],
     ['definite, a bare ticker resemblance', { ...DEF, resembles: { kind: 'ticker' } }, false, 'not_listed'],
@@ -58,7 +66,39 @@ console.log('decisions fail closed')
     ['nothing at all', null, false, 'cannot_tell'],
   ]
   for (const [what, x, listed, want] of cases) check(`${what}: ${want}`, decisionCodeOf(x || undefined, listed) === want, decisionCodeOf(x || undefined, listed))
+  check('buy_ok only for issuer_listed among the identity codes, and only it in the regular session', IDENTITY_CODES.filter((c) => ACTION_OF[c] === 'buy_ok').join() === 'issuer_listed' && ACTION_OF.issuer_listed_off_hours === 'check_before_buy')
   check('noVerdict is the same rule', noVerdict(DEF) === false && noVerdict({}) === true && noVerdict(undefined) === true)
+}
+
+console.log('searches (answer-code audit, 14.12)')
+{
+  const DEF = { coverage_verdict: 'definite', market: { session: 'regular' } }
+  const cases = [
+    ['an exact match, definite, regular', DEF, { exact: true, matches: 1 }, 'issuer_listed'],
+    ['an exact match, the market closed', { ...DEF, market: { session: 'closed' } }, { exact: true, matches: 1 }, 'issuer_listed_off_hours'],
+    ['an exact match from a last good copy', { ...DEF, list_stale: true }, { exact: true, matches: 1 }, 'list_stale'],
+    ['matches by name, no exact hit, definite', DEF, { exact: false, matches: 3 }, 'name_match'],
+    ['matches by name, no verdict', { coverage_verdict: 'none' }, { exact: false, matches: 3 }, 'cannot_tell'],
+    ['no match, definite', DEF, { exact: false, matches: 0 }, 'not_listed'],
+    ['no match, no verdict', {}, { exact: false, matches: 0 }, 'cannot_tell'],
+    ['"exact" with no match', DEF, { exact: true, matches: 0 }, 'not_listed'],
+    ['a look-alike named exactly, beside name matches, definite', DEF, { exact: false, matches: 2, imitates: true }, 'imitates'],
+    ['a look-alike named exactly, no verdict', { coverage_verdict: 'none' }, { exact: false, matches: 2, imitates: true }, 'cannot_tell'],
+    ['an exact listed match beside a look-alike of the same symbol', DEF, { exact: true, matches: 1, imitates: true }, 'issuer_listed'],
+    ['matches given as the list itself', DEF, { exact: true, matches: [{}] }, 'issuer_listed'],
+    ['name matches given as the list itself', DEF, { exact: false, matches: [{}, {}] }, 'name_match'],
+  ]
+  for (const [what, x, f, want] of cases) check(`${what}: ${want}`, searchCodeOf(x, f) === want, searchCodeOf(x, f))
+  check('a name match asks for check_before_buy, never do_not_buy', ACTION_OF.name_match === 'check_before_buy')
+}
+
+console.log('coverage across chains (review of #528)')
+{
+  const D = { coverage_verdict: 'definite' }, N = { coverage_verdict: 'none' }
+  check('combinedCoverage: definite only when every chain it rests on is', combinedCoverage({ base: D, robinhood: D }, ['base', 'robinhood']).coverage_verdict === 'definite' && combinedCoverage({ base: D, robinhood: N }, ['base', 'robinhood']).coverage_verdict === 'none' && combinedCoverage({ base: D, robinhood: N }, ['base']).coverage_verdict === 'definite')
+  check('combinedCoverage: resting on no chain is never definite', combinedCoverage({ base: D }, []).coverage_verdict === 'none' && combinedCoverage({ base: D }, undefined).coverage_verdict === 'none')
+  check('combinedCoverage: a chain with no coverage at all is never definite', combinedCoverage({ base: D }, ['base', 'robinhood']).coverage_verdict === 'none')
+  check('combinedCoverage: a last good copy where it rests is list_stale', combinedCoverage({ base: { ...N, list_stale: true } }, ['base']).list_stale === true && !('list_stale' in combinedCoverage({ base: D }, ['base'])))
 }
 
 console.log('pre-trade decisions')
@@ -69,8 +109,9 @@ check('an unknown simulation outcome permits nothing', simulationCodeOf(undefine
 
 console.log('errors')
 {
-  const want = { 400: 'bad_arguments', 413: 'bad_arguments', 404: 'not_found', 429: 'rate_limited', 500: 'unavailable', 502: 'unavailable', 503: 'unavailable', 403: 'refused', 405: 'refused' }
+  const want = { 402: 'payment_required', 400: 'bad_arguments', 413: 'bad_arguments', 404: 'not_found', 429: 'rate_limited', 500: 'unavailable', 502: 'unavailable', 503: 'unavailable', 403: 'refused', 405: 'refused' }
   for (const [st, c] of Object.entries(want)) check(`${st} is ${c}`, errorCodeOf(Number(st)) === c, errorCodeOf(Number(st)))
+  check('a 402 asks for a pass: buy_pass', ACTION_OF[errorCodeOf(402)] === 'buy_pass')
   check('a status that is no number is unavailable', errorCodeOf(undefined) === 'unavailable')
   const s = paymentUnknownSentence('0123456789abcdef')
   check('payment_unknown: do not pay again, the request id, never a nonce', /Do not pay again/.test(s) && s.includes('request id 0123456789abcdef') && !/nonce|authorization/.test(s), s)

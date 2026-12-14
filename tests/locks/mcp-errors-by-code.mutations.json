@@ -29,6 +29,42 @@
       "find": "isErrorCode(b?.code) ? b.code :",
       "replace": "typeof b?.code === 'string' ? b.code :",
       "expect": "FAIL ownErrorOf: a code not on the list is never taken, the status decides"
+    },
+    {
+      "name": "payment prose loses to the body's own code",
+      "find": "  const code = MONEY.find((c) => c === own || c === prose) || own\n",
+      "replace": "  const code = isErrorCode(b?.code) ? own : prose || own\n",
+      "expect": "FAIL simulate_buy: a body coded unavailable whose text says the payment's outcome is unknown → payment_unknown"
+    },
+    {
+      "name": "a pass out of credits is outranked",
+      "find": "const MONEY = ['payment_unknown', 'pass_no_credits']",
+      "replace": "const MONEY = ['payment_unknown']",
+      "expect": "FAIL simulate_buy: a body coded rate_limited whose text says the pass is out of credits → pass_no_credits"
+    },
+    {
+      "name": "a pass out of credits outranks a payment of unknown outcome",
+      "find": "const MONEY = ['payment_unknown', 'pass_no_credits']",
+      "replace": "const MONEY = ['pass_no_credits', 'payment_unknown']",
+      "expect": "FAIL simulate_buy: a pass out of credits whose text says the payment's outcome is unknown: the payment wins"
+    },
+    {
+      "name": "a pass out of credits reads as an own busy sentence",
+      "find": "new Set(['payment_unknown', 'pass_no_credits', 'rate_limited'])",
+      "replace": "new Set(['payment_unknown', 'rate_limited'])",
+      "expect": "FAIL simulate_buy: a pass out of credits, by code, whose text is an own busy sentence → pass_no_credits"
+    },
+    {
+      "name": "the money words are cut before they are matched",
+      "find": "b.error.slice(0, 600)",
+      "replace": "b.error.slice(0, 40)",
+      "expect": "FAIL simulate_buy: a payment of unknown outcome from an older body with no code → payment_unknown"
+    },
+    {
+      "name": "a 402 has no sentence of its own",
+      "find": ", payment_required: 'this request is paid: buy a pass (x402) and send it again with the payment' })",
+      "replace": " })",
+      "expect": "FAIL simulate_buy: a 402 with no code is payment_required: buy a pass"
     }
   ]
 }

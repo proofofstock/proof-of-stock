@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "find leads CANNOT TELL only with no near match",
-      "find": "return text({ ...r, query: q }, r.match !== 'exact' && noVerdictOf(r)",
-      "replace": "return text({ ...r, query: q }, !n && r.match !== 'exact' && noVerdictOf(r)",
+      "find": "return text({ ...r, query: q }, impWords + (r.match !== 'exact' && noVerdictOf(r)",
+      "replace": "return text({ ...r, query: q }, impWords + (!n && r.match !== 'exact' && noVerdictOf(r)",
       "expect": "FAIL find_stock_token: near matches under no verdict lead CANNOT TELL"
     },
     {

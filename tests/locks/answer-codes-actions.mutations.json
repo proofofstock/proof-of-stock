@@ -20,9 +20,51 @@
     },
     {
       "name": "a listed answer from a last good copy reads as listed",
-      "find": "x?.list_stale === true ? 'list_stale' : 'issuer_listed'",
-      "replace": "'issuer_listed'",
+      "find": "    if (x?.list_stale === true) return 'list_stale'\n",
+      "replace": "",
       "expect": "FAIL listed, from a last good copy: list_stale"
+    },
+    {
+      "name": "a look-alike reads as buy ok",
+      "find": "imitates: 'do_not_buy',",
+      "replace": "imitates: 'buy_ok',",
+      "expect": "FAIL ...and its one action, as the code maps it"
+    },
+    {
+      "name": "a definite not-listed reads as buy ok",
+      "find": "not_listed: 'do_not_buy',",
+      "replace": "not_listed: 'buy_ok',",
+      "expect": "FAIL ...and its one action, as the code maps it"
+    },
+    {
+      "name": "a last good copy reads as buy ok",
+      "find": "list_stale: 'ask_again_later',",
+      "replace": "list_stale: 'buy_ok',",
+      "expect": "FAIL no definite \"do not buy\" or \"buy ok\" without a definite answer"
+    },
+    {
+      "name": "a listed token off hours reads as buy ok",
+      "find": "issuer_listed_off_hours: 'check_before_buy',",
+      "replace": "issuer_listed_off_hours: 'buy_ok',",
+      "expect": "FAIL buy_ok only for issuer_listed among the identity codes"
+    },
+    {
+      "name": "a search by name reads as do not buy",
+      "find": "name_match: 'check_before_buy',",
+      "replace": "name_match: 'do_not_buy',",
+      "expect": "FAIL a name match asks for check_before_buy, never do_not_buy"
+    },
+    {
+      "name": "a 402 reads as a refusal",
+      "find": "  if (status === 402) return 'payment_required'\n",
+      "replace": "",
+      "expect": "FAIL 402 is payment_required"
+    },
+    {
+      "name": "a 402 asks to fix the arguments",
+      "find": "payment_required: 'buy_pass',",
+      "replace": "payment_required: 'fix_arguments',",
+      "expect": "FAIL a 402 asks for a pass: buy_pass"
     }
   ]
 }

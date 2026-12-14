@@ -40,8 +40,8 @@ export function coverageNote ({ chain, issuers, unread = [], stale = false, imit
 }
 
 /**
- * The fields an answer carries: checked_issuers always, coverage_note whenever the answer is not a listed one: the
- * definite sentence, or "No verdict: <why>". Pure.
+ * The fields an answer carries: checked_issuers and coverage_verdict always, coverage_note whenever the answer is not a
+ * listed one: the definite sentence, or "No verdict: <why>". Pure.
  * @param {object} o  { chain, registriesChecked, unread, stale, listed, imitatesSymbol: string|null|undefined (undefined: no copy) }
  */
 export function coverageFields ({ chain, registriesChecked, unread = [], stale = false, listed, imitatesSymbol }) {
@@ -53,8 +53,27 @@ export function coverageFields ({ chain, registriesChecked, unread = [], stale =
     // no verdict (no list read, another issuer's list unread, or the answer from a last good copy), 'definite' is not
     // listed on the lists read.
     out.coverage_verdict = !issuers.length || unread.length > 0 || stale === true || listed == null ? 'none' : 'definite'
+  } else {
+    // A listed answer carries the field too (answer-code audit, 14.12): 'definite' only when a list was read and read
+    // fresh, so buy_ok is decided by a field the answer shows, never by a missing one (answer-codes.mjs decisionCodeOf).
+    // Another issuer's list unread does not touch a token the list read names.
+    out.coverage_verdict = !issuers.length || stale === true ? 'none' : 'definite'
   }
   // The list this answer read could not be read again lately: the answer is from its last good copy, listed or not.
   if (stale === true) out.list_stale = true
   return out
+}
+
+/**
+ * The coverage of an answer that rests on several chains (a search across chains): definite only when there is at least
+ * one chain it rests on and every one of them is definite; list_stale when any of them is. An empty list, or a chain
+ * with no coverage at all, is never definite (review of #528). Pure.
+ * @param {Record<string, {coverage_verdict?: string, list_stale?: boolean}>} byChain
+ * @param {string[]} restsOn
+ */
+export function combinedCoverage (byChain, restsOn) {
+  const on = Array.isArray(restsOn) ? restsOn : []
+  const definite = on.length > 0 && on.every((c) => byChain?.[c]?.coverage_verdict === 'definite')
+  const stale = on.some((c) => byChain?.[c]?.list_stale === true)
+  return { coverage_verdict: definite ? 'definite' : 'none', ...(stale ? { list_stale: true } : {}) }
 }

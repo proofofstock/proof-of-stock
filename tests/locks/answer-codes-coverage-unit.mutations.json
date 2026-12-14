@@ -1,0 +1,28 @@
+{
+  "_finding": "Review of #528, 15.12: an answer resting on several chains is definite only when it rests on at least one and every one is; a last good copy anywhere is list_stale.",
+  "target": "evm/core/stocks/coverage.mjs",
+  "runner": [
+    "node",
+    "apps/answer-codes.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "resting on no chain is definite",
+      "find": "  const definite = on.length > 0 && on.every(",
+      "replace": "  const definite = on.every(",
+      "expect": "FAIL combinedCoverage: resting on no chain is never definite"
+    },
+    {
+      "name": "one definite chain is enough",
+      "find": "on.every((c) => byChain?.[c]?.coverage_verdict === 'definite')",
+      "replace": "on.some((c) => byChain?.[c]?.coverage_verdict === 'definite')",
+      "expect": "FAIL combinedCoverage: definite only when every chain it rests on is"
+    },
+    {
+      "name": "a stale chain is not said",
+      "find": "  const stale = on.some((c) => byChain?.[c]?.list_stale === true)\n",
+      "replace": "  const stale = false\n",
+      "expect": "FAIL combinedCoverage: a last good copy where it rests is list_stale"
+    }
+  ]
+}

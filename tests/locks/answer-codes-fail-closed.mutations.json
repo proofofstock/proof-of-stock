@@ -17,6 +17,42 @@
       "find": " || x.list_stale === true ||",
       "replace": " ||",
       "expect": "FAIL definite but from a last good copy: cannot_tell"
+    },
+    {
+      "name": "a listed answer is buy ok without a definite verdict",
+      "find": "    if (x?.coverage_verdict !== 'definite') return 'cannot_tell'\n",
+      "replace": "",
+      "expect": "FAIL listed, no coverage_verdict: cannot_tell"
+    },
+    {
+      "name": "a listed answer is buy ok outside the regular session",
+      "find": "x.market?.session === 'regular' ? 'issuer_listed' : 'issuer_listed_off_hours'",
+      "replace": "'issuer_listed'",
+      "expect": "FAIL listed, definite, the market closed: issuer_listed_off_hours"
+    },
+    {
+      "name": "a listed answer with no market block is buy ok",
+      "find": "x.market?.session === 'regular' ? 'issuer_listed' : 'issuer_listed_off_hours'",
+      "replace": "x.market?.session !== 'regular' && x.market ? 'issuer_listed_off_hours' : 'issuer_listed'",
+      "expect": "FAIL listed, definite, no market block: issuer_listed_off_hours"
+    },
+    {
+      "name": "a search by name is do not buy",
+      "find": "  return n > 0 ? 'name_match' : 'not_listed'\n",
+      "replace": "  return 'not_listed'\n",
+      "expect": "FAIL matches by name, no exact hit, definite: name_match"
+    },
+    {
+      "name": "a search by name without a verdict is a verdict",
+      "find": "  if (exact === true && n > 0) return decisionCodeOf(x, true)\n  if (noVerdict(x)) return 'cannot_tell'\n",
+      "replace": "  if (exact === true && n > 0) return decisionCodeOf(x, true)\n",
+      "expect": "FAIL matches by name, no verdict: cannot_tell"
+    },
+    {
+      "name": "a look-alike named exactly reads as a name match",
+      "find": "  if (imitates === true) return 'imitates'\n",
+      "replace": "",
+      "expect": "FAIL a look-alike named exactly, beside name matches, definite: imitates"
     }
   ]
 }
