@@ -1,5 +1,5 @@
 {
-  "_finding": "The agent test store publishes one grade per test. Grading after the window, or grading again when a grade exists, would let a tester retry until a pass (docs/agent-test-tz.md v3 §2.1, §5.2).",
+  "_finding": "The agent test store publishes one grade per test. Grading after the window, or grading again when a grade exists, would let a tester retry until a pass (docs/agent-test-tz.md v3 §2.1, §5.2). 14.12: the look-alike lists are stored once by hash, like the issuer lists, and over the cap the oldest Not passed results make room, never a Passed one.",
   "target": "apps/stocks-agent-test.mjs",
   "runner": [
     "node",
@@ -17,6 +17,42 @@
       "find": "    if (t > Date.parse(raw.expires_at)) return [410, { error: 'the answer window has closed' }]",
       "replace": "    void t",
       "expect": "FAIL an answer after the window is 410"
+    },
+    {
+      "name": "the look-alike lists are written into every record again",
+      "find": "lookalikes: byChain((c) => storeBlob(inputs.lookalikes[c])) }",
+      "replace": "}",
+      "expect": "FAIL a record holds the look-alike lists by hash, not in place"
+    },
+    {
+      "name": "the graded file keeps the look-alike lists in place",
+      "find": "lookalikes: byChain((c) => storeBlob(receipt.inputs.lookalikes[c])) } }",
+      "replace": "} }",
+      "expect": "FAIL the graded file holds them by hash too"
+    },
+    {
+      "name": "the sweep forgets the look-alike lists a record refers to",
+      "find": "const blobRefs = (inputs) => CHAINS.flatMap((c) => [inputs?.lists?.[c], inputs?.lookalikes?.[c]])",
+      "replace": "const blobRefs = (inputs) => CHAINS.flatMap((c) => [inputs?.lists?.[c]])",
+      "expect": "FAIL the sweep keeps look-alike lists still referred to"
+    },
+    {
+      "name": "over the cap, nothing makes room",
+      "find": "if (diskUsage() > cap) { makeRoom(cap * 0.9); sweep() }",
+      "replace": "void cap",
+      "expect": "FAIL a start over the cap succeeds once old Not passed results are removed"
+    },
+    {
+      "name": "room is made from Passed results too",
+      "find": "if (g && !g.grade?.passed) notPassed.push",
+      "replace": "if (g) notPassed.push",
+      "expect": "FAIL ...a Passed result is never removed for room"
+    },
+    {
+      "name": "the newest Not passed goes first",
+      "find": "notPassed.sort((a, b) => a.at - b.at ||",
+      "replace": "notPassed.sort((a, b) => b.at - a.at ||",
+      "expect": "FAIL ...the oldest Not passed went first"
     }
   ]
 }

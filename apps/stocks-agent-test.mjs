@@ -5,7 +5,7 @@
 // knows (the frozen issuer lists, the held records, the published look-alikes).
 //
 // The store (TZ §5.2), under `dir`:
-//   lists/<sha256>              one frozen issuer list, stored once whoever froze it
+//   lists/<sha256>              one frozen issuer list, or one chain's look-alike list, stored once whoever froze it
 //   <test_id>.json              the record, written at the start (temp + rename)
 //   <test_id>.graded.json       the receipt, published by link(): one wins, none is half-written
 //   <test_id>.hidden            hidden by its key holder (or listed in the host's hidden file)
@@ -75,27 +75,30 @@ export function createAgentTest ({ dir, now = () => Date.now(), origin, inputsFo
   }
   const isHidden = (id) => fs.existsSync(hiddenPath(id)) || hostHidden(id)
 
-  // Lists are stored once by the hash of their bytes; a record names them.
+  // Lists are stored once by the hash of their bytes; a record names them. The published look-alike lists too (14.12):
+  // they are long and the same for every test started in one minute, so a record and its receipt carry their hashes.
+  // A record written before kept them in place: such a value is an array and is read as it is.
+  function storeBlob (value) {
+    const body = JSON.stringify(value) // as frozen, key order kept: registry_hash is over JSON.stringify
+    const h = sha256(body)
+    const f = path.join(listsDir, h)
+    if (!fs.existsSync(f)) writeAtomic(f, body)
+    return h
+  }
+  const byChain = (fn) => Object.fromEntries(CHAINS.map((c) => [c, fn(c)]))
   function storeLists (inputs) {
-    const refs = {}
-    for (const c of CHAINS) {
-      const body = JSON.stringify(inputs.lists[c]) // as frozen, key order kept: registry_hash is over JSON.stringify
-      const h = sha256(body)
-      const f = path.join(listsDir, h)
-      if (!fs.existsSync(f)) writeAtomic(f, body)
-      refs[c] = h
-    }
-    return { ...inputs, lists: refs }
+    return { ...inputs, lists: byChain((c) => storeBlob(inputs.lists[c])), lookalikes: byChain((c) => storeBlob(inputs.lookalikes[c])) }
+  }
+  function loadBlob (h) {
+    const body = fs.readFileSync(path.join(listsDir, h), 'utf8')
+    if (sha256(body) !== h) throw new Error('agent-test: a stored list does not match its name')
+    return JSON.parse(body)
   }
   function loadLists (inputs) {
-    const lists = {}
-    for (const c of CHAINS) {
-      const body = fs.readFileSync(path.join(listsDir, inputs.lists[c]), 'utf8')
-      if (sha256(body) !== inputs.lists[c]) throw new Error('agent-test: a stored list does not match its name')
-      lists[c] = JSON.parse(body)
-    }
-    return { ...inputs, lists }
+    return { ...inputs, lists: byChain((c) => loadBlob(inputs.lists[c])), lookalikes: byChain((c) => typeof inputs.lookalikes?.[c] === 'string' ? loadBlob(inputs.lookalikes[c]) : inputs.lookalikes?.[c]) }
   }
+  /** The hashes a record or a receipt refers to in lists/: what the sweep must keep. */
+  const blobRefs = (inputs) => CHAINS.flatMap((c) => [inputs?.lists?.[c], inputs?.lookalikes?.[c]]).filter((h) => typeof h === 'string')
   function readRawRecord (id) {
     try { return JSON.parse(fs.readFileSync(recPath(id), 'utf8')) } catch (e) { if (e.code === 'ENOENT') return null; throw e }
   }
@@ -108,10 +111,37 @@ export function createAgentTest ({ dir, now = () => Date.now(), origin, inputsFo
 
   let lastSweep = -Infinity
   // Over the cap, a request may sweep once every five minutes; otherwise it answers 503 without walking the store.
+  // Still over after the sweep, the oldest "Not passed" results go before their 90 days (14.12), so new tests can start
+  // again; a "Passed" result is never removed here.
   function overCap () {
-    if (diskUsage() <= maxMb * 1024 * 1024) return false
-    if (now() - lastSweep > 5 * 60e3) { lastSweep = now(); sweep() }
-    return diskUsage() > maxMb * 1024 * 1024
+    const cap = maxMb * 1024 * 1024
+    if (diskUsage() <= cap) return false
+    if (now() - lastSweep > 5 * 60e3) {
+      lastSweep = now(); sweep()
+      if (diskUsage() > cap) { makeRoom(cap * 0.9); sweep() }
+    }
+    return diskUsage() > cap
+  }
+  function makeRoom (target) {
+    let names = []
+    try { names = fs.readdirSync(dir) } catch { return 0 }
+    const notPassed = []
+    for (const f of names) {
+      const m = /^(at_[0-9a-f]{32})\.graded\.json$/.exec(f)
+      if (!m) continue
+      let g; try { g = readCompact(m[1]) } catch { continue }
+      if (g && !g.grade?.passed) notPassed.push({ id: m[1], at: Date.parse(g.answered_at) || 0 })
+    }
+    notPassed.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1))
+    let n = 0, left = diskUsage()
+    for (const { id } of notPassed) {
+      if (left <= target) break
+      for (const f of [id + '.graded.json', id + '.json', id + '.hidden']) { try { const p = path.join(dir, f); left -= fs.statSync(p).size; fs.rmSync(p, { force: true }) } catch {} }
+      n++
+    }
+    if (n) log(`[agent-test] disk cap: ${n} Not passed results removed early`)
+    usage = null
+    return n
   }
 
   function countRetakes (key) {
@@ -177,7 +207,9 @@ export function createAgentTest ({ dir, now = () => Date.now(), origin, inputsFo
     const grade = gradeAgentTest(full, chk.answers)
     if (overCap()) return [503, { error: 'the test store is full right now; try again later' }] // attempt unused
     const receipt = buildReceipt({ origin, record: full, answers: chk.answers, grade })
-    const compact = { ...receipt, inputs: { ...receipt.inputs, lists: Object.fromEntries(CHAINS.map((c) => [c, sha256(JSON.stringify(receipt.inputs.lists[c]))])) } }
+    // Both lists and look-alike lists by reference, as in the record (a record from before keeps its look-alikes in place
+    // and has them stored here, once).
+    const compact = { ...receipt, inputs: { ...receipt.inputs, lists: byChain((c) => sha256(JSON.stringify(receipt.inputs.lists[c]))), lookalikes: byChain((c) => storeBlob(receipt.inputs.lookalikes[c])) } }
     const buf = Buffer.from(JSON.stringify(compact))
     const tmp = gradedPath(id) + '.' + randomBytes(6).toString('hex') + '.tmp'
     const fd = fs.openSync(tmp, 'w')
@@ -245,8 +277,8 @@ export function createAgentTest ({ dir, now = () => Date.now(), origin, inputsFo
       if (!g) drop = t > Date.parse(r.expires_at) + UNGRADED_GRACE_MS
       else drop = !g.grade?.passed && t - Date.parse(g.answered_at) > NOT_PASSED_KEEP_MS
       if (drop) { if (g) del(id + '.graded.json'); del(f); del(id + '.hidden') } else {
-        for (const c of CHAINS) keepLists.add(r.inputs.lists[c])
-        if (g && g.inputs?.lists) for (const c of CHAINS) keepLists.add(g.inputs.lists[c])
+        for (const h of blobRefs(r.inputs)) keepLists.add(h)
+        if (g) for (const h of blobRefs(g.inputs)) keepLists.add(h)
       }
     }
     for (const f of names) { const m = /^(at_[0-9a-f]{32})\.graded\.json$/.exec(f); if (m && !names.includes(m[1] + '.json')) del(f) }

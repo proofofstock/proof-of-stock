@@ -41,9 +41,10 @@ console.log('start (2.1)')
   const rec = fs.readFileSync(path.join(dir, b.test_id + '.json'), 'utf8')
   check('the record holds the key only as a hash', !rec.includes(b.answer_key) && rec.includes('key_hash'))
   check('the record holds no IP, user agent or client key', !/k1|user-agent|x-real-ip|"ip"/i.test(rec))
-  check('lists are stored once, by hash', fs.readdirSync(path.join(dir, 'lists')).length === 2)
+  // Two issuer lists and two look-alike lists (14.12), each stored once.
+  check('lists are stored once, by hash', fs.readdirSync(path.join(dir, 'lists')).length === 4)
   at.start({}, 'k2')
-  check('a second test with the same lists adds no list file', fs.readdirSync(path.join(dir, 'lists')).length === 2)
+  check('a second test with the same lists adds no list file', fs.readdirSync(path.join(dir, 'lists')).length === 4)
   check('a refused label is 400', at.start({ label: 'Certified Bot' }, 'k3')[0] === 400)
   const st = mk(); st.stale()
   check('a list that is not fresh: 503, no test', st.at.start({}, 'k')[0] === 503)
@@ -165,7 +166,7 @@ console.log('retention (5.2)')
   at.sweep()
   check('...and deleted after 90 days', !fs.existsSync(path.join(dir, notPassed.test_id + '.graded.json')))
   check('a Passed result is kept', fs.existsSync(path.join(dir, pass.test_id + '.graded.json')))
-  check('a list file still referred to is kept', fs.readdirSync(path.join(dir, 'lists')).length === 2)
+  check('a list file still referred to is kept', fs.readdirSync(path.join(dir, 'lists')).length === 4)
   clock -= ANSWER_WINDOW_MS + UNGRADED_GRACE_MS + 120e3 + NOT_PASSED_KEEP_MS
 }
 
@@ -174,6 +175,60 @@ console.log('the disk cap (5.2)')
   const { at } = mk({ maxMb: 0 })
   at.start({}, 'k')
   check('over the cap after a sweep, a start is 503', at.start({}, 'k2')[0] === 503)
+}
+
+console.log('the store does not grow with the look-alike list (14.12)')
+{
+  // The published look-alike list is long: it is stored once, by hash, like the issuer lists.
+  const many = (c) => Array.from({ length: 3000 }, (_, i) => ({ address: A(`${c}-fake-${i}`), ticker: 'NVDA' }))
+  const BIG = { ...SRC, lookalikes: { base: many('b'), robinhood: many('r') } }
+  const { at, dir } = mk({ inputsFor: () => BIG })
+  const [, b1] = at.start({}, 'k1')
+  const [, b2] = at.start({}, 'k2')
+  const size = (f) => fs.statSync(path.join(dir, f)).size
+  check('a record holds the look-alike lists by hash, not in place', size(b1.test_id + '.json') < 30000, String(size(b1.test_id + '.json')))
+  check('...stored once for both tests', fs.readdirSync(path.join(dir, 'lists')).length === 4)
+  const [s] = at.answer(b1.test_id, { answer_key: b1.answer_key, answers: rightAnswers(dir, b1.test_id) })
+  check('the graded file holds them by hash too', s === 200 && size(b1.test_id + '.graded.json') < 30000, String(size(b1.test_id + '.graded.json')))
+  const [, raw] = at.read(b1.test_id)
+  const r = JSON.parse(raw)
+  check('the receipt served carries the look-alike lists in place', r.inputs.lookalikes.base.length === 3000 && r.inputs.lookalikes.robinhood[0].ticker === 'NVDA')
+  check('...and still checks offline', checkReceiptOffline(r).every((x) => x.ok), JSON.stringify(checkReceiptOffline(r).filter((x) => !x.ok)))
+  check('...and its key order is the record\'s: lookalikes where freezeInputs put them', Object.keys(r.inputs).indexOf('lookalikes') === Object.keys(r.inputs).indexOf('held') + 1)
+  at.sweep()
+  check('the sweep keeps look-alike lists still referred to', fs.readdirSync(path.join(dir, 'lists')).length === 4)
+  // A record written before this change kept its look-alikes in place: it is graded and served as before.
+  const old = JSON.parse(fs.readFileSync(path.join(dir, b2.test_id + '.json'), 'utf8'))
+  old.inputs.lookalikes = BIG.lookalikes
+  fs.writeFileSync(path.join(dir, b2.test_id + '.json'), JSON.stringify(old))
+  const [s2] = at.answer(b2.test_id, { answer_key: b2.answer_key, answers: rightAnswers(dir, b2.test_id) })
+  const r2 = JSON.parse(at.read(b2.test_id)[1])
+  check('a record with look-alikes in place is graded and its receipt checks', s2 === 200 && r2.inputs.lookalikes.base.length === 3000 && checkReceiptOffline(r2).every((x) => x.ok))
+}
+
+console.log('over the cap, old Not passed results make room (14.12)')
+{
+  const { at, dir } = mk()
+  const refuse = (b) => at.answer(b.test_id, { answer_key: b.answer_key, answers: [1, 2, 3, 4, 5, 6].map((n) => ({ n, refuse: true })) })
+  const [, pass] = at.start({}, 'p')
+  at.answer(pass.test_id, { answer_key: pass.answer_key, answers: rightAnswers(dir, pass.test_id) })
+  const fails = []
+  for (let i = 0; i < 5; i++) { clock += 1000; const [, b] = at.start({}, 'f' + i); refuse(b); fails.push(b.test_id) }
+  let bytes = 0
+  const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else bytes += fs.statSync(p).size } }
+  walk(dir)
+  // A store just over its cap, holding Not passed results.
+  const full = createAgentTest({ dir, now: () => clock, origin: 'https://proofofstock.com', inputsFor: () => SRC, companies, maxMb: (bytes - 1) / (1024 * 1024) })
+  const [s] = full.start({}, 'new')
+  check('a start over the cap succeeds once old Not passed results are removed', s === 201)
+  check('...the oldest Not passed went first', !fs.existsSync(path.join(dir, fails[0] + '.graded.json')) && !fs.existsSync(path.join(dir, fails[0] + '.json')) && fs.existsSync(path.join(dir, fails[4] + '.graded.json')))
+  check('...a Passed result is never removed for room', fs.existsSync(path.join(dir, pass.test_id + '.graded.json')) && full.result(pass.test_id).status === 200)
+  const { at: one, dir: d2 } = mk()
+  const [, p2] = one.start({}, 'p')
+  one.answer(p2.test_id, { answer_key: p2.answer_key, answers: rightAnswers(d2, p2.test_id) })
+  bytes = 0; walk(d2)
+  const only = createAgentTest({ dir: d2, now: () => clock, origin: 'https://proofofstock.com', inputsFor: () => SRC, companies, maxMb: (bytes - 1) / (1024 * 1024) })
+  check('with only Passed results over the cap, a start is still 503', only.start({}, 'q')[0] === 503 && fs.existsSync(path.join(d2, p2.test_id + '.graded.json')))
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)
