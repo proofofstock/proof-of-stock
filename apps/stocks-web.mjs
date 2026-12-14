@@ -607,9 +607,19 @@ export function createStocksWeb ({
   // which reads /api/status every 15 minutes: a broadcast with no receipt is the one the module can only write to the
   // journal, so the log line is caught here and kept for a day. The module itself is unchanged (owner, 20.11).
   const lateSettlements = []
+  // A late settlement no ref names (an older module, a lookup miss): its time only, kept here and counted on the status,
+  // never listed there (outside audit, 15.12); the stp-web journal has the transaction for the person who looks.
+  const lateUnnamed = []
+  const REF_RE = /^[0-9a-f]{32}$/
   const x402Log = (m) => {
+    // Kept by the payment's ref, never its transaction (outside audit, 15.12): the transaction's calldata names the payer,
+    // and this list is on the public status. The ref is the module's, the same one the reconcile record shows.
     const hit = /^\[x402\] ALERT late settlement (0x[0-9a-f]{64})/.exec(String(m))
-    if (hit) { lateSettlements.push({ transaction: hit[1], at: new Date(now()).toISOString() }); if (lateSettlements.length > 50) lateSettlements.shift() }
+    if (hit) {
+      let ref = null
+      try { ref = typeof x402?.refOfTransaction === 'function' ? x402.refOfTransaction(hit[1]) : null } catch (_) { ref = null }
+      if (REF_RE.test(String(ref))) { lateSettlements.push({ ref, at: new Date(now()).toISOString() }); if (lateSettlements.length > 50) lateSettlements.shift() } else { lateUnnamed.push(now()); if (lateUnnamed.length > 50) lateUnnamed.shift() }
+    }
     log(m)
   }
   const x402 = x402Module
@@ -1350,18 +1360,19 @@ export function createStocksWeb ({
   /** Paid passes, for stp-health: whether selling is paused, settlements to reconcile by hand, the wallet that pays gas. */
   // "Nothing to reconcile" must never stand for "could not read it" (outside review, 06.12): a record that throws or is
   // not a list is said as unreadable, and every entry is counted, also those past the 50 shown or too malformed to show.
-  // An entry with no transaction (the facilitator never answered, outside review 08.12) is named by its ref: a hash of
-  // the payer and the authorization's nonce. A module whose ledger did not read says so (reconcileUnreadable): its
+  // Every entry is named by its ref alone: an HMAC of the payer and the authorization's nonce under the ledger's salt, 32
+  // hex (outside audit, 12.12, A3; 15.12). Never its transaction: the calldata of a settlement names the payer, ours or
+  // the facilitator's. The older ref carried the raw nonce, which one log lookup turned into the payer. An entry with
+  // no ref of this shape (an older module, or a raw transaction) is dropped here and still counted. A module whose ledger did not read says so (reconcileUnreadable): its
   // record may be missing what that ledger held, and "nothing to reconcile" must not stand for it either.
-  const TX_RE = /^0x[0-9a-f]{64}$/, REF_RE = /^[0-9a-f]{16}:0x[0-9a-f]{64}$/
   const reconcileOf = (m) => {
     if (typeof m.toReconcile !== 'function') return { list: [], total: 0, unreadable: false }
     let raw, setAside = false
     try { raw = m.toReconcile() } catch (_) { return { list: [], total: 0, unreadable: true } }
     try { setAside = typeof m.reconcileUnreadable === 'function' && m.reconcileUnreadable() !== false } catch (_) { setAside = true }
     if (!Array.isArray(raw)) return { list: [], total: 0, unreadable: true }
-    const list = raw.filter((e) => e && (TX_RE.test(String(e.transaction)) || (e.transaction == null && REF_RE.test(String(e.ref)))) && Number.isFinite(Date.parse(e.at)))
-      .slice(-50).map((e) => ({ transaction: TX_RE.test(String(e.transaction)) ? e.transaction : null, ...(TX_RE.test(String(e.transaction)) ? {} : { ref: e.ref }), why: /^[a-z_]{1,40}$/.test(String(e.why)) ? e.why : 'unknown', at: new Date(Date.parse(e.at)).toISOString() }))
+    const list = raw.filter((e) => e && REF_RE.test(String(e.ref)) && Number.isFinite(Date.parse(e.at)))
+      .slice(-50).map((e) => ({ ref: e.ref, transaction_known: /^0x[0-9a-f]{64}$/.test(String(e.transaction)), why: /^[a-z_]{1,40}$/.test(String(e.why)) ? e.why : 'unknown', at: new Date(Date.parse(e.at)).toISOString() }))
     return { list, total: raw.length, unreadable: setAside }
   }
   function paymentsStatus () {
@@ -1369,16 +1380,26 @@ export function createStocksWeb ({
     const t = now(), paused = typeof x402.pausedUntil === 'function' ? x402.pausedUntil() : 0
     return { enabled: true, settlement_wallet: x402.wallet || null, paused_until: paused > t ? new Date(paused).toISOString() : null,
       late_settlements: lateSettlements.filter((e) => t - Date.parse(e.at) < 24 * 3600e3),
+      late_settlements_unnamed: lateUnnamed.filter((at) => t - at < 24 * 3600e3).length,
       purchase_unknown: purchaseUnknown.filter((e) => t - Date.parse(e.at) < 24 * 3600e3),
       // Payments whose USDC may have reached the payee with no pass given, kept on disk by the module until the pass is
       // granted after all (outside audit, 06.12). The transaction, a reason code and a time: never the payer. A module
       // older than the record has no toReconcile, and says nothing.
       ...(({ list, total, unreadable }) => ({ to_reconcile: list, to_reconcile_total: total, to_reconcile_unreadable: unreadable }))(reconcileOf(x402)),
+      // The record at its bound refuses new sales (outside audit, 15.12). Anything but a plain false is full.
+      // Payments the record could not take (its bounds), since the start: each was told to write to us with its ref.
+      to_reconcile_refused: (() => { if (typeof x402.reconcileRefused !== 'function') return 0; try { const n = Number(x402.reconcileRefused()); return Number.isSafeInteger(n) && n >= 0 ? n : 0 } catch (_) { return 0 } })(),
+      to_reconcile_full: (() => { if (typeof x402.reconcileFull !== 'function') return false; try { return x402.reconcileFull() !== false } catch (_) { return true } })(),
       // Who settles an x402 v2 payment: Coinbase's facilitator ('cdp') or our settlement wallet ('self'), 22.11.
       settles_v2: x402.settlesV2 === 'cdp' ? 'cdp' : 'self',
       // A payment ledger that cannot be written refuses every new sale (outside review, 12.12): said here, so the health
-      // check alerts on it rather than a journal line per refused buyer. A module that cannot say is taken as unwritable.
-      ledger_unwritable: (() => { if (typeof x402.ledgerWritable !== 'function') return false; try { return x402.ledgerWritable() !== true } catch (_) { return true } })() }
+      // check alerts on it rather than a journal line per refused buyer. A module that throws is taken as unwritable; one
+      // older than the method says nothing (false), as it predates the rule.
+      ledger_unwritable: (() => { if (typeof x402.ledgerWritable !== 'function') return false; try { return x402.ledgerWritable() !== true } catch (_) { return true } })(),
+      // No second operator's node confirms an expiry (outside audit, 15.12): no write-off happens, and the health check
+      // alerts on it. A module without the method predates the rule and writes off as before (false); one that throws, or
+      // answers anything but a plain false, is taken as degraded (outside audit, 15.12), as ledger_unwritable is.
+      confirm_degraded: (() => { if (typeof x402.confirmDegraded !== 'function') return false; try { return x402.confirmDegraded() !== false } catch (_) { return true } })() }
   }
 
   // The list locks on /api/status (docs/list-locks-tz.md): the factory check's state, and the records held back.

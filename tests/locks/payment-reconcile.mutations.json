@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "the reconcile record raises no alert",
-      "find": "    out.push({ key: 'x402:reconcile:' + (tx || ref), bad: true,",
-      "replace": "    if (false) out.push({ key: 'x402:reconcile:' + (tx || ref), bad: true,",
+      "find": "    out.push({ key: 'x402:reconcile:' + ref, bad: true,",
+      "replace": "    if (false) out.push({ key: 'x402:reconcile:' + ref, bad: true,",
       "expect": "FAIL a payment on the reconcile record: an alert"
     },
     {
@@ -19,10 +19,10 @@
       "expect": "FAIL a payment on the reconcile record: an alert"
     },
     {
-      "name": "the same transaction is told twice",
-      "find": "    if (owed.has(e.transaction)) continue // the reconcile line above says it, and better\n",
+      "name": "the same payment is told twice",
+      "find": "    if (owed.has(ref)) continue // the reconcile line above says it, and better\n",
       "replace": "",
-      "expect": "FAIL ...and the same transaction as a late settlement is not told twice"
+      "expect": "FAIL ...and the same payment as a late settlement is not told twice"
     },
     {
       "name": "a reason is said as its raw text",
@@ -38,8 +38,8 @@
     },
     {
       "name": "every payment on the record is its own alert, a burst",
-      "find": "    if (told >= RECONCILE_EACH_MAX) continue",
-      "replace": "    if (false) continue",
+      "find": "    if (told >= RECONCILE_EACH_MAX) {",
+      "replace": "    if (false) {",
       "expect": "FAIL many payments on the record"
     },
     {
@@ -56,8 +56,8 @@
     },
     {
       "name": "an entry with no transaction gets no alert",
-      "find": "    if ((!tx && !ref) || !Number.isFinite(Date.parse(e.at))) continue\n",
-      "replace": "    if (!tx || !Number.isFinite(Date.parse(e.at))) continue\n",
+      "find": "    if (!ref || !Number.isFinite(Date.parse(e.at))) continue\n",
+      "replace": "    if (!ref || e.transaction_known !== true || !Number.isFinite(Date.parse(e.at))) continue\n",
       "expect": "FAIL an entry with no transaction gets its own alert by ref"
     },
     {
@@ -83,6 +83,42 @@
       "find": "  preempted_lookup_failed: 'the chain says the payer\\'s authorization was used, and the lookup of the transaction that used it failed',\n",
       "replace": "",
       "expect": "FAIL every reason the module writes has words: preempted_lookup_failed"
+    },
+    {
+      "name": "a raw transaction or an old-shape ref reaches Telegram (outside audit, 15.12)",
+      "find": "    const ref = REF_RE.test(String(e?.ref || '')) ? e.ref : null\n    if (!ref || !Number.isFinite(Date.parse(e.at))) continue",
+      "replace": "    const ref = e?.ref || e?.transaction || null\n    if (!ref || !Number.isFinite(Date.parse(e.at))) continue",
+      "expect": "FAIL an old-shape ref and a raw transaction are never sent to Telegram"
+    },
+    {
+      "name": "a degraded confirmer raises no alert (outside audit, 15.12)",
+      "find": "  out.push({ key: 'x402:confirm', bad: payments.confirm_degraded === true,",
+      "replace": "  out.push({ key: 'x402:confirm', bad: false,",
+      "expect": "FAIL no independent confirming node is an alert"
+    },
+    {
+      "name": "late settlements no ref names raise no alert (outside audit, 15.12)",
+      "find": "  out.push({ key: 'x402:late-unnamed', bad: unnamed > 0,",
+      "replace": "  out.push({ key: 'x402:late-unnamed', bad: false,",
+      "expect": "FAIL late settlements no ref names: one alert with their count"
+    },
+    {
+      "name": "a malformed late entry is alerted by its time (outside audit, 15.12)",
+      "find": "    if (!ref) continue // malformed: the site lists only refs, and counts the rest below\n",
+      "replace": "    if (!ref) { out.push({ key: 'x402:late:' + new Date(at).toISOString(), bad: true, text: 'late' }); continue }\n",
+      "expect": "FAIL a malformed ref in the status is never sent on, nor alerted by its time"
+    },
+    {
+      "name": "the rest of the record is not summarised by reason (outside audit, 15.12)",
+      "find": "(restWhy.size ? ' (by reason, of those listed: '",
+      "replace": "(false ? ' (by reason, of those listed: '",
+      "expect": "FAIL past the ones told, one alert summarises the rest by reason"
+    },
+    {
+      "name": "a full record raises no alert (outside audit, 15.12)",
+      "find": "  out.push({ key: 'x402:reconcile-full', bad: payments.to_reconcile_full === true,",
+      "replace": "  out.push({ key: 'x402:reconcile-full', bad: false,",
+      "expect": "FAIL a full reconcile record is an alert that new entries are not recorded"
     }
   ]
 }

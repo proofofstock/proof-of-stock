@@ -1,0 +1,52 @@
+{
+  "_finding": "Outside audit, 15.12: the operator's ref lookup (scripts/stocks/x402-ref.mjs) had no lock. The ways it goes wrong: --resolved appends the same ref on every re-run, leaves a root-owned file the module cannot read, prints the refund advice for a reason whose alert says not to refund yet, prints 1970 for a time that is not a number, or reads a ledger with no reconcile record as empty. Second pass, 15.12: run as root, --resolved wrote and chowned through a link planted at <ledger>.resolved, and a reason the tool did not know read as \"refund it\".",
+  "target": "scripts/stocks/x402-ref.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/x402-ref.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "--resolved appends the same ref on every run",
+      "find": "    const appended = !listed.split('\\n').map((l) => l.trim()).includes(ref)\n",
+      "replace": "    const appended = true\n",
+      "expect": "FAIL ...run again, the ref is not appended a second time"
+    },
+    {
+      "name": "--resolved as root leaves the file root's",
+      "find": "    if (isRoot) { chown(fd, ledgerSt.uid, ledgerSt.gid); owner = [ledgerSt.uid, ledgerSt.gid] }\n",
+      "replace": "",
+      "expect": "FAIL --resolved as root hands <ledger>.resolved to the ledger's uid and gid"
+    },
+    {
+      "name": "a held reason is told to refund",
+      "find": "  if (REFUNDABLE.includes(h.why)) return",
+      "replace": "  if (h.why !== 'preempted_after_ledger_loss') return",
+      "expect": "FAIL ...a held reason says not to refund yet"
+    },
+    {
+      "name": "a reason the tool does not know is told to refund",
+      "find": "  if (REFUNDABLE.includes(h.why)) return",
+      "replace": "  if (!HOLD_REFUND.includes(h.why)) return",
+      "expect": "FAIL ...and a reason this does not know, or none, is held"
+    },
+    {
+      "name": "--resolved writes through anything at <ledger>.resolved",
+      "find": "  if (st && !st.isFile()) throw new Error(`${file} is not a regular file (a link, say): refused`)\n  const fd = fs.openSync(file, flags | NOFOLLOW, mode)\n  if (!fs.fstatSync(fd).isFile()) { fs.closeSync(fd); throw new Error(`${file} is not a regular file: refused`) }\n",
+      "replace": "  const fd = fs.openSync(file, flags, mode)\n",
+      "expect": "FAIL --resolved refuses anything at <ledger>.resolved that is not a regular file"
+    },
+    {
+      "name": "a time that is not a number prints as 1970",
+      "find": "    const when = typeof at === 'number' && Number.isFinite(at)",
+      "replace": "    const when = Number.isFinite(Number(at))",
+      "expect": "FAIL a time that is not a number prints as none, never 1970"
+    },
+    {
+      "name": "a ledger with no reconcile record reads as empty",
+      "find": "  if (!Array.isArray(j.owed)) throw new Error(",
+      "replace": "  if (!Array.isArray(j.owed)) return []; if (0) throw new Error(",
+      "expect": "FAIL ...and a ledger whose record is not a list throws too"
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 {
-  "_finding": "The site carries the payment module's reconcile record to stp-health (outside audit, 06.12): the transaction, a reason code and a time, never the payer, and nothing malformed.",
+  "_finding": "The site carries the payment module's reconcile record to stp-health (outside audit, 06.12; 15.12): each payment by its ref, a reason code and a time, never the payer or a transaction, and nothing malformed.",
   "target": "apps/stocks-web.mjs",
   "runner": [
     "node",
@@ -14,7 +14,7 @@
     },
     {
       "name": "the status passes the module's entries as they are",
-      "find": ".slice(-50).map((e) => ({ transaction: TX_RE.test(String(e.transaction)) ? e.transaction : null, ...(TX_RE.test(String(e.transaction)) ? {} : { ref: e.ref }), why: /^[a-z_]{1,40}$/.test(String(e.why)) ? e.why : 'unknown', at: new Date(Date.parse(e.at)).toISOString() }))\n",
+      "find": ".slice(-50).map((e) => ({ ref: e.ref, transaction_known: /^0x[0-9a-f]{64}$/.test(String(e.transaction)), why: /^[a-z_]{1,40}$/.test(String(e.why)) ? e.why : 'unknown', at: new Date(Date.parse(e.at)).toISOString() }))\n",
       "replace": ".slice(-50)\n",
       "expect": "FAIL a payment on the module reconcile record is in the status"
     },
@@ -43,16 +43,64 @@
       "expect": "FAIL a module whose ledger was set aside"
     },
     {
-      "name": "an entry with no transaction is dropped",
-      "find": " || (e.transaction == null && REF_RE.test(String(e.ref)))",
-      "replace": "",
-      "expect": "FAIL an entry with no transaction is shown by its ref"
+      "name": "an entry is shown without a ref of the current shape (outside audit, 15.12)",
+      "find": "    const list = raw.filter((e) => e && REF_RE.test(String(e.ref)) && Number.isFinite(Date.parse(e.at)))",
+      "replace": "    const list = raw.filter((e) => e && (REF_RE.test(String(e.ref)) || /^0x[0-9a-f]{64}$/.test(String(e.transaction)) || /:0x/.test(String(e.ref))) && Number.isFinite(Date.parse(e.at)))",
+      "expect": "FAIL A3: a ref that carries the raw nonce is never shown"
     },
     {
       "name": "a ledger that cannot be written is left out of the status (outside review, 12.12)",
       "find": "try { return x402.ledgerWritable() !== true } catch (_) { return true }",
       "replace": "try { return x402.ledgerWritable() === false } catch (_) { return false }",
       "expect": "FAIL a ledger that cannot be written is in the status"
+    },
+    {
+      "name": "the status shows the transaction (outside audit, 15.12)",
+      "find": ".map((e) => ({ ref: e.ref, transaction_known:",
+      "replace": ".map((e) => ({ ref: e.ref, transaction: e.transaction, transaction_known:",
+      "expect": "FAIL a payment on the module reconcile record is in the status"
+    },
+    {
+      "name": "a late settlement is kept by its transaction (outside audit, 15.12)",
+      "find": "if (REF_RE.test(String(ref))) { lateSettlements.push({ ref, at:",
+      "replace": "if (true) { lateSettlements.push({ ref: hit[1], at:",
+      "expect": "FAIL a late settlement the module could only log is kept by the ref"
+    },
+    {
+      "name": "a degraded confirmer is left out of the status (outside audit, 15.12)",
+      "find": "try { return x402.confirmDegraded() !== false } catch (_) { return true }",
+      "replace": "try { return false } catch (_) { return false }",
+      "expect": "FAIL ...and the confirmer state is in the status"
+    },
+    {
+      "name": "only a plain true is degraded (outside audit, 15.12)",
+      "find": "return x402.confirmDegraded() !== false } catch",
+      "replace": "return x402.confirmDegraded() === true } catch",
+      "expect": "FAIL ...anything but a plain false is degraded"
+    },
+    {
+      "name": "a module that throws reads as not degraded (outside audit, 15.12)",
+      "find": "x402.confirmDegraded() !== false } catch (_) { return true }",
+      "replace": "x402.confirmDegraded() !== false } catch (_) { return false }",
+      "expect": "FAIL ...and a module that throws is taken as degraded"
+    },
+    {
+      "name": "a late settlement with no ref is listed by its time (outside audit, 15.12)",
+      "find": "if (REF_RE.test(String(ref))) { lateSettlements.push({ ref, at: new Date(now()).toISOString() }); if (lateSettlements.length > 50) lateSettlements.shift() } else {",
+      "replace": "if (true) { lateSettlements.push({ ...(REF_RE.test(String(ref)) ? { ref } : {}), at: new Date(now()).toISOString() }); if (lateSettlements.length > 50) lateSettlements.shift() } else {",
+      "expect": "FAIL a late settlement with no ref is not listed on the public status"
+    },
+    {
+      "name": "a full record is not said (outside audit, 15.12)",
+      "find": "try { return x402.reconcileFull() !== false } catch (_) { return true }",
+      "replace": "try { return false } catch (_) { return false }",
+      "expect": "FAIL the record at its bound is in the status"
+    },
+    {
+      "name": "the refused count is not on the status (outside audit, 15.12, third pass)",
+      "find": "try { const n = Number(x402.reconcileRefused()); return Number.isSafeInteger(n) && n >= 0 ? n : 0 }",
+      "replace": "try { return 0 }",
+      "expect": "FAIL the payments the record could not take are counted on the status"
     }
   ]
 }

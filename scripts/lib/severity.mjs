@@ -35,8 +35,11 @@ export const ALERT_LEVELS = Object.freeze([
   ['x402:reconcile-more', 'critical'],
   ['x402:reconcile-unreadable', 'critical'],
   ['x402:ledger', 'critical'], // a ledger that cannot be written refuses every sale (outside review, 12.12)
+  ['x402:confirm', 'critical'], // no independent node confirms an expiry: nothing is written off, refunds wait (15.12)
   ['x402:reconcile:*', 'critical'],
   ['x402:late:*', 'critical'],
+  ['x402:late-unnamed', 'critical'], // a late settlement no ref names, counted (15.12)
+  ['x402:reconcile-full', 'critical'], // the record at its bound refuses new sales (15.12)
   ['x402:unknown:*', 'critical'],
   ['x402:gas', 'critical'], // below a day's gas the settlement stops
   ['payments:unreadable', 'critical'],

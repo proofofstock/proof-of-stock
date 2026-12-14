@@ -204,18 +204,25 @@ export const RECONCILE_WHY = Object.freeze({
   preempted_by_our_wallet_unrecorded: 'the payer\'s authorization was used by a transaction our own wallet sent, which the payment ledger has no record of',
   preempted_not_found: 'the chain says the payer\'s authorization was used, and no transaction of it was found, so whether it paid us is not known yet',
   preempted_sender_unknown: 'the payer\'s authorization was used by a transaction that paid us, and the chain did not say who sent it, so it may be our own settlement with no record here',
+  // Outside audit, 15.12, second pass.
+  preempted_found_outside_window: 'the payer\'s authorization was used earlier than this payment, by a transaction that paid us, found by the wide search',
   facilitator_settle_failed: 'Coinbase\'s facilitator answered that it did not settle it, with no transaction, and may still hold the signature',
 })
-/** What to do, where it is not the usual refund-if-it-moved. Anything else gets RECONCILE_ACT_DEFAULT. */
+/** What to do, where it is not the usual refund-if-it-moved: a reason with words here and no entry gets RECONCILE_ACT_REFUND, a reason with no words RECONCILE_ACT_DEFAULT. */
 export const RECONCILE_ACT = Object.freeze({
   // The USDC has NOT moved: a refund now would pay the payer twice if the authorization is used later.
   // The payment may already have bought a pass before the ledger was lost: a refund then pays twice (outside review, 12.12).
   preempted_after_ledger_loss: 'Do not refund yet: check the site\'s journal from before the ledger was lost for a pass sold with this transaction. If one was, nothing is owed; if none was, refund the payer by hand. Restore the ledger from its backup if there is one.',
   preempted_sender_unknown: 'Do not refund yet: look the transaction up on BaseScan. If our settlement wallet sent it, check the site\'s journal for a pass sold with it; if none was, or someone else sent it and no pass was given, refund the payer by hand.',
   preempted_by_our_wallet_unrecorded: 'Do not refund yet: our own wallet sent it, so it was settled by this site and the pass was most likely given; check the site\'s journal for a pass sold with this transaction. If none was, refund the payer by hand.',
+  // Outside audit, 15.12, second pass: an earlier presentation of the same payment may have bought the pass.
+  preempted_found_outside_window: 'Do not refund yet: check the site\'s journal for a pass sold with this transaction. If none was, refund the payer by hand; if one was, nothing is owed. Resolve it on the record once that is settled.',
   reverted_authorization_live: 'Do not refund yet: check whether the authorization was used after it expires (its validBefore). If it was used and no pass was given, refund the payer by hand; if it expired unused, nothing moved and nothing is owed. The payer\'s retry asks the chain again and clears the record if it paid.',
 })
-export const RECONCILE_ACT_DEFAULT = 'If it succeeded on chain and no pass was given, refund the payer by hand (a refund does not cancel the pass: a payer who retries later still gets one).'
+// A reason this release has no words for holds the refund, as x402-ref.mjs does (outside audit, 15.12, third pass): a
+// new reason must never read as "refund it".
+export const RECONCILE_ACT_DEFAULT = 'Do not refund yet: this reason is not one this release knows, so a pass may already have been given; check the site\'s journal for this payment first, and resolve it on the record once that is settled.'
+export const RECONCILE_ACT_REFUND = 'If it succeeded on chain and no pass was given, refund the payer by hand (a refund does not cancel the pass: a payer who retries later still gets one).'
 
 /**
  * Paid passes (apps/stocks-web.mjs paymentsStatus): selling paused after failed settlements, a broadcast still without
@@ -223,6 +230,8 @@ export const RECONCILE_ACT_DEFAULT = 'If it succeeded on chain and no pass was g
  * (reminded daily while it is there), and gas on the settlement wallet. Nothing when
  * passes are off. A late settlement is never "resolved": it is a task for a person, sent once.
  */
+// The public ref of a payment: 32 hex of an HMAC under the ledger's salt. Nothing else is sent on (A3, 12.12).
+const REF_RE = /^[0-9a-f]{32}$/
 export function paymentChecks ({ payments, balanceWei = null, balanceError = null, now }) {
   if (!payments || !payments.enabled) return []
   const out = []
@@ -231,31 +240,38 @@ export function paymentChecks ({ payments, balanceWei = null, balanceError = nul
     ? 'paid passes are paused until ' + payments.paused_until + ': several settlements in a row failed on chain after they were sent. Look at the stp-web journal ([x402] settlement failed) before it resumes.'
     : 'paid passes are on sale again.' })
   // The reconcile record (outside audit, 06.12): a payment whose USDC may have reached the payee with no pass given. The
-  // module keeps it on disk until the pass is granted after all, or for 30 days; while it is there, a reminder a day.
+  // module keeps it on disk until the pass is granted after all, the chain shows nothing was taken, or a person marks it
+  // resolved, never dropped by age (15.12); while it is there, a reminder a day.
+  // Each payment by its ref alone, an HMAC of the payer and the authorization's nonce under the ledger's salt (outside
+  // audit, 12.12 and 15.12): a transaction's calldata names the payer, so neither a transaction nor a raw nonce goes out
+  // to Telegram. Only the ledger turns a ref back into the payment, with scripts/stocks/x402-ref.mjs on the host.
   const owed = new Set()
   const listed = Array.isArray(payments.to_reconcile) ? payments.to_reconcile : []
   let told = 0
+  const restWhy = new Map() // the reasons of the entries past the ones told, for one summary (outside audit, 15.12)
   for (const e of listed) {
-    const tx = /^0x[0-9a-f]{64}$/.test(e?.transaction || '') ? e.transaction : null
-    // No transaction (outside review, 08.12): the ref, a hash of the payer and the authorization's nonce, names it.
-    const ref = !tx && e?.transaction == null && /^[0-9a-f]{16}:0x[0-9a-f]{64}$/.test(e?.ref || '') ? e.ref : null
-    if ((!tx && !ref) || !Number.isFinite(Date.parse(e.at))) continue
-    if (tx) owed.add(tx)
-    if (told >= RECONCILE_EACH_MAX) continue // counted below in one alert, never a burst of them
+    const ref = REF_RE.test(String(e?.ref || '')) ? e.ref : null
+    if (!ref || !Number.isFinite(Date.parse(e.at))) continue
+    owed.add(ref)
+    if (told >= RECONCILE_EACH_MAX) { const w = Object.hasOwn(RECONCILE_WHY, e.why) ? e.why : 'unknown'; restWhy.set(w, (restWhy.get(w) || 0) + 1); continue } // counted below in one alert, never a burst of them
     told++
     const why = Object.hasOwn(RECONCILE_WHY, e.why) ? RECONCILE_WHY[e.why] : 'its outcome could not be read'
-    const where = tx ? 'https://basescan.org/tx/' + tx + ' .'
-      : 'No transaction is known: look on the USDC contract for the AuthorizationUsed event with nonce ' + ref.slice(17) + ' (record ref ' + ref + ').'
-    const act = Object.hasOwn(RECONCILE_ACT, e.why) ? RECONCILE_ACT[e.why] : RECONCILE_ACT_DEFAULT
-    out.push({ key: 'x402:reconcile:' + (tx || ref), bad: true, everyMs: RECONCILE_EVERY_MS, text: 'a pass payment needs a person since ' + new Date(Date.parse(e.at)).toISOString() + ': ' + why + '. ' + where + ' ' + act + ' The record clears itself if the pass is granted; until then this is repeated daily.' })
+    const where = 'On the host, node scripts/stocks/x402-ref.mjs ' + ref + ' reads its payer, nonce and transaction (' + (e.transaction_known === true ? 'a transaction is known' : 'no transaction is known: look on the USDC contract for the AuthorizationUsed event with the payer and nonce') + ') from the payment ledger.'
+    const act = Object.hasOwn(RECONCILE_ACT, e.why) ? RECONCILE_ACT[e.why] : Object.hasOwn(RECONCILE_WHY, e.why) ? RECONCILE_ACT_REFUND : RECONCILE_ACT_DEFAULT
+    out.push({ key: 'x402:reconcile:' + ref, bad: true, everyMs: RECONCILE_EVERY_MS, text: 'a pass payment needs a person since ' + new Date(Date.parse(e.at)).toISOString() + ': ' + why + '. ' + where + ' ' + act + ' The record stays until the pass is granted, the chain shows nothing was taken, or it is marked resolved (x402-ref.mjs --resolved ' + ref + '); until then this is repeated daily.' })
   }
   // What the alerts above do not cover: entries past the ones told, past the 50 the status shows, or malformed; and a
   // record the site could not read at all. Each is an alert, never silence (outside review, 06.12).
   const total = Number.isInteger(payments.to_reconcile_total) ? Math.max(payments.to_reconcile_total, listed.length) : listed.length
   const rest = total - told
   out.push({ key: 'x402:reconcile-more', bad: rest > 0, everyMs: RECONCILE_EVERY_MS, text: rest > 0
-    ? rest + ' more pass payment(s) on the reconcile record than the alerts name: see /stocks/api/status/payments and the stp-web journal ([x402] ALERT reconcile).'
+    ? rest + ' more pass payment(s) on the reconcile record than the alerts name' + (restWhy.size ? ' (by reason, of those listed: ' + [...restWhy].sort((a, b) => b[1] - a[1]).map(([w, c]) => w + ' ' + c).join(', ') + ')' : '') + ': see /stocks/api/status/payments, and node scripts/stocks/x402-ref.mjs <ref> on the host for each.'
     : 'every payment on the reconcile record has its own alert.' })
+  // The record at its bound (outside audit, 15.12): no entry is dropped. Since the second pass sales go on, and only the
+  // entries an outsider can mint (the chain shows the payment used and nothing of it was found) are no longer recorded.
+  out.push({ key: 'x402:reconcile-full', bad: payments.to_reconcile_full === true, everyMs: RECONCILE_EVERY_MS, text: payments.to_reconcile_full === true
+    ? 'the reconcile record of pass payments is full of payments the chain showed used with nothing of them found: new ones of that kind are not recorded (sales go on, and the journal names each by its ref) until a person resolves entries on it (node scripts/stocks/x402-ref.mjs <ref>, then --resolved once each is settled).'
+    : 'the reconcile record has room again: every payment that needs a person is recorded.' })
   // Outside review, 12.12: a ledger that cannot be written refuses every new sale; said once an hour, not per buyer.
   out.push({ key: 'x402:ledger', bad: payments.ledger_unwritable === true, text: payments.ledger_unwritable === true
     ? 'the payment ledger (STP_X402_STATE) cannot be written: every new pass sale is refused with 429 until it can. Check the disk, the permissions of the ledger\'s directory, and the stp-web journal ([x402] ALERT the ledger could not be written).'
@@ -263,11 +279,23 @@ export function paymentChecks ({ payments, balanceWei = null, balanceError = nul
   out.push({ key: 'x402:reconcile-unreadable', bad: payments.to_reconcile_unreadable === true, everyMs: RECONCILE_EVERY_MS, text: payments.to_reconcile_unreadable === true
     ? 'the reconcile record of pass payments could not be read, or the payment ledger did not read and was set aside (a file <ledger>.unreadable-* beside STP_X402_STATE): payments that may need a refund are not shown. Look at the stp-web journal ([x402] ALERT), check the set-aside file, and move it away once it is checked.'
     : 'the reconcile record of pass payments is readable again.' })
+  // A late settlement by its ref, never its transaction (outside audit, 15.12). One no ref names is never listed: the
+  // site counts them, and the count is one alert of its own, with no transaction or address in it.
   for (const e of Array.isArray(payments.late_settlements) ? payments.late_settlements : []) {
-    if (!/^0x[0-9a-f]{64}$/.test(e?.transaction || '') || !(now - Date.parse(e.at) < LATE_SETTLEMENT_WINDOW_S * 1000)) continue
-    if (owed.has(e.transaction)) continue // the reconcile line above says it, and better
-    out.push({ key: 'x402:late:' + e.transaction, bad: true, text: 'a pass payment was sent and has no receipt after 10 minutes: https://basescan.org/tx/' + e.transaction + '. If the USDC moved and no pass was given, refund it by hand (the stp-web journal line [x402] settled is the record).' })
+    const at = Date.parse(e?.at)
+    if (!Number.isFinite(at) || !(now - at < LATE_SETTLEMENT_WINDOW_S * 1000)) continue
+    const ref = REF_RE.test(String(e?.ref || '')) ? e.ref : null
+    if (!ref) continue // malformed: the site lists only refs, and counts the rest below
+    if (owed.has(ref)) continue // the reconcile line above says it, and better
+    out.push({ key: 'x402:late:' + ref, bad: true, text: 'a pass payment was sent and has no receipt after 10 minutes (ref ' + ref + ': node scripts/stocks/x402-ref.mjs ' + ref + ' on the host names it). If the USDC moved and no pass was given, refund it by hand (the stp-web journal line [x402] settled is the record).' })
   }
+  const unnamed = Number.isInteger(payments.late_settlements_unnamed) && payments.late_settlements_unnamed > 0 ? payments.late_settlements_unnamed : 0
+  out.push({ key: 'x402:late-unnamed', bad: unnamed > 0, text: unnamed > 0
+    ? unnamed + ' pass payment(s) in the last day were sent and had no receipt after 10 minutes, and no ref names them: see the stp-web journal ([x402] ALERT late settlement) for each transaction. If the USDC moved and no pass was given, refund it by hand.'
+    : 'no late pass payment without a ref in the last day.' })
+  out.push({ key: 'x402:confirm', bad: payments.confirm_degraded === true, text: payments.confirm_degraded === true
+    ? 'no independent node confirms an expired payment (STP_X402_CONFIRM_RPC_BASE is unset, off, not a public https node, or the settlement node itself): no payment is written off as expired unused, each stays on the reconcile record. Set it to another operator\'s Base node in /etc/pos/web.env.'
+    : 'an independent node confirms expired payments again.' })
   // A purchase the payment module threw on (outside audit, 08.12, B-1): the site could not tell the client the outcome,
   // so a person looks. Announced once, in the run after it happened, as a late settlement is.
   for (const e of Array.isArray(payments.purchase_unknown) ? payments.purchase_unknown : []) {

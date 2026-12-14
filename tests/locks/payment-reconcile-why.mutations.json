@@ -20,8 +20,8 @@
     },
     {
       "name": "a live authorization gets the usual refund advice",
-      "find": "    const act = Object.hasOwn(RECONCILE_ACT, e.why) ? RECONCILE_ACT[e.why] : RECONCILE_ACT_DEFAULT\n",
-      "replace": "    const act = RECONCILE_ACT_DEFAULT\n",
+      "find": "    const act = Object.hasOwn(RECONCILE_ACT, e.why) ? RECONCILE_ACT[e.why] : Object.hasOwn(RECONCILE_WHY, e.why) ? RECONCILE_ACT_REFUND : RECONCILE_ACT_DEFAULT\n",
+      "replace": "    const act = RECONCILE_ACT_REFUND\n",
       "expect": "FAIL a reverted payment whose authorization is still valid says do not refund yet, and to check after it expires"
     },
     {
@@ -29,6 +29,12 @@
       "find": "  preempted_sender_unknown: 'Do not refund yet:",
       "replace": "  preempted_sender_unknown_x: 'Do not refund yet:",
       "expect": "FAIL preempted_sender_unknown: do not refund before the journal is checked"
+    },
+    {
+      "name": "a reason with no words is told to refund (outside audit, 15.12, third pass)",
+      "find": "Object.hasOwn(RECONCILE_WHY, e.why) ? RECONCILE_ACT_REFUND : RECONCILE_ACT_DEFAULT\n",
+      "replace": "RECONCILE_ACT_REFUND\n",
+      "expect": "FAIL a reason with no words says do not refund yet"
     }
   ]
 }

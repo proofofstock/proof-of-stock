@@ -26,8 +26,8 @@
     },
     {
       "name": "late settlements are sent every hour for a day",
-      "find": "|| !(now - Date.parse(e.at) < LATE_SETTLEMENT_WINDOW_S * 1000)) continue",
-      "replace": ") continue",
+      "find": "if (!Number.isFinite(at) || !(now - at < LATE_SETTLEMENT_WINDOW_S * 1000)) continue",
+      "replace": "if (!Number.isFinite(at)) continue",
       "expect": "FAIL ...an hour later it is not sent again, and never \"resolved\": it is a task for a person"
     },
     {

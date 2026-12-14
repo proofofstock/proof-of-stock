@@ -259,6 +259,39 @@ A dry wallet refuses politely (the buyer is told the payment was not taken) and 
 `the settlement wallet is out of gas`. The node it settles through is `STP_RPC_BASE`, the same env the anchor mirror
 reads; the default is `mainnet.base.org`.
 
+Before the module writes off a payment whose authorization expired unused, it asks a second node, run by another
+operator, at a later block: one balanced endpoint could give both answers. That node is `STP_X402_CONFIRM_RPC_BASE`
+(set it in `/etc/pos/web.env` beside `STP_RPC_BASE`); unset, it is `base-rpc.publicnode.com`, the third node the B20
+reader uses. It must be a public `https` node other than `STP_RPC_BASE`. When it is not (`off`, a url that is not
+public `https`, or the settlement node itself), no payment is written off as expired unused: each stays on the
+reconcile record, `/api/status/payments` says `confirm_degraded: true`, and stp-health alerts (`x402:confirm`).
+
+Every payment on the reconcile record is named by its ref on `/api/status/payments` and in the stp-health alert: an
+HMAC of its payer and nonce under the ledger's salt. Never its transaction: a settlement's calldata names the payer.
+On the host, `node scripts/stocks/x402-ref.mjs <ref>` reads the ledger (`STP_X402_STATE`) and prints that payment's
+payer, nonce and transaction, which a refund by hand needs, and whether to refund now or check first (the reasons
+whose alert says "Do not refund yet"). Run it as `pos` (`sudo -u pos node scripts/stocks/x402-ref.mjs <ref>`) or as root.
+A record is never dropped by age: it stays until the pass is granted, the chain shows nothing was taken, or a person
+marks it resolved after the refund with `node scripts/stocks/x402-ref.mjs --resolved <ref>`, which appends the ref to
+`<ledger>.resolved` once (a re-run adds nothing). Run as root, it hands that file to the ledger's owner and group, so
+the module (user `pos`) can read it. The module takes the entry off the record at its next request and keeps its ref
+as closed in the ledger for good: a replay of the same payment header is never settled or granted again. The one
+answer it still gets is the pass it already bought, to the same client while that pass lasts (a payment granted, then
+cleared from the record by hand): closing a ref ends no pass that was paid for, and gives none.
+
+The record is bounded, since nothing leaves it by age. A payer with 3 payments on it, or a payer with one there behind
+a client key with 3, buys nothing more until a person resolves them; the chain is asked first, so a payment the payer
+settled to us themselves still gets its pass, and "not taken" is said only when the chain shows the authorization
+unused. A payment the chain shows used is looked up a week back: used by a transfer that did not pay us, it is not
+ours, final, with no entry and no alert; cancelled, "not taken". Only what the chain cannot settle goes on the record,
+and of those (`preempted_not_found`, `preempted_lookup_failed`, the kinds an outsider could make for the price of a
+transaction) a payer gets one entry per 10 minutes and 3 at most, and the record 500 in all (`to_reconcile_full`,
+alert `x402:reconcile-full`). Past that they are named in the journal by ref and not recorded; sales go on, and no
+entry is ever dropped to make room. The same payment again is one entry. Past the first five entries, stp-health
+sends one alert with the rest counted by reason. `x402-ref.mjs` refuses a `<ledger>.resolved` or ledger that is a
+link or anything but a regular file, and says "do not refund yet" for every reason it does not name as refundable, as the stp-health alert does for a
+reason it has no words for.
+
 **The alarms reach Telegram through stp-health** (since 20.11; before that they were journal lines nobody read). The
 site keeps what is needed in `/api/status/payments`, and stp-health turns it into alerts every 15 minutes:
 
