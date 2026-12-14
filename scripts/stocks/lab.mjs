@@ -28,6 +28,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { isEntryPoint } from '../lib/invoked-directly.mjs'
+import { installRpcUsage } from '../lib/rpc-usage.mjs'
 import { dataRoot } from './data-roots.mjs'
 import { symbolLabel } from '../../evm/core/stocks/untrusted-text.mjs'
 import { cleanLabel } from '../../packages/proofofstock-guard/examples/agent-search.mjs'
@@ -210,6 +211,7 @@ export async function runLab ({ out, roots, fetchImpl = globalThis.fetch, now = 
 }
 
 if (isEntryPoint(import.meta.url)) {
+  installRpcUsage({ service: 'stp-lab', script: 'lab' })
   const arg = (n) => { const a = process.argv.find((x) => x.startsWith(`--${n}=`)); return a ? a.slice(n.length + 3) : null }
   const out = arg('out') || process.env.POS_LAB_DIR || LAB_DIR
   const roots = Object.fromEntries(Object.keys(CHAIN_SLUGS).map((c) => [c, dataRoot(c)]))

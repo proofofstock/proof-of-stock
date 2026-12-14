@@ -21,6 +21,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { isEntryPoint } from '../lib/invoked-directly.mjs'
+import { installRpcUsage } from '../lib/rpc-usage.mjs'
 import { signTransaction, addressOfKey, checksumAddress } from '../../evm/core/stocks/evm-tx.mjs'
 import { sameOperator, oneByOperator, operatorOf, redactUrls } from './rpc-operators.mjs'
 
@@ -511,6 +512,8 @@ export async function catchUp ({ outDir, day, days = CATCH_UP_DAYS, chains, key,
 }
 
 if (isEntryPoint(import.meta.url)) {
+  // Every JSON-RPC call this run makes, by method, paid node or free (scripts/lib/rpc-usage.mjs): one [rpc-usage] line when it exits.
+  installRpcUsage({ service: 'stp-anchor-mirror', script: 'anchor-mirror' })
   const arg = (k) => (process.argv.find((a) => a.startsWith(`--${k}=`)) || '').slice(k.length + 3) || null
   const has = (k) => process.argv.includes(`--${k}`)
   const day = arg('day') || new Date(Date.now() - 864e5).toISOString().slice(0, 10)

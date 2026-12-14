@@ -1,0 +1,28 @@
+{
+  "_finding": "14.12 node budget: the code reader's calls to the host's keyed node went unseen until the bill. stp-health alerts when a chain's calls to the host's node in one UTC day pass THRESHOLDS.code_reader_host_calls_day, from /api/status code_reader.",
+  "target": "scripts/stocks/health-check.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/health.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "no budget alert",
+      "find": "        const over = cr.host_calls > THRESHOLDS.code_reader_host_calls_day\n",
+      "replace": "        const over = false\n",
+      "expect": "FAIL ...over its budget: code-reader-budget"
+    },
+    {
+      "name": "the alert fires at the budget itself",
+      "find": "        const over = cr.host_calls > THRESHOLDS.code_reader_host_calls_day\n",
+      "replace": "        const over = cr.host_calls >= THRESHOLDS.code_reader_host_calls_day\n",
+      "expect": "FAIL the code reader within its budget"
+    },
+    {
+      "name": "the reader off still checked",
+      "find": "      const cr = s.code_reader\n",
+      "replace": "      const cr = s.code_reader || { host_calls: 0 }\n",
+      "expect": "FAIL ...a site without the field"
+    }
+  ]
+}

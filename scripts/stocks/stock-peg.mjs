@@ -35,6 +35,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { isEntryPoint } from '../lib/invoked-directly.mjs'
+import { installRpcUsage } from '../lib/rpc-usage.mjs'
 import { validateV2 } from '../../schemas/v2/validate.mjs'
 import { readCoinbase, readRobinhood, readShareQuotes, marketQuoteOf, midMoved } from '../../evm/core/stocks/registries.mjs'
 import { BASE_DESCRIPTOR } from '../../evm/chains/base/descriptor.mjs'
@@ -43,7 +44,7 @@ import { pegReading, eligiblePools, DEXSCREENER_PAIR_CAP, MIN_POOL_LIQUIDITY_USD
 import { stillAt, forgetStill } from '../../evm/core/stocks/pool-still.mjs'
 import { mergePairs } from './gecko-pools.mjs'
 import { GECKO_PACE_MS, GECKO_BUDGET, readTopups, writeTopups, schedule, startLane, needsAggregator } from './gecko-lane.mjs'
-import { prepareOnchain, readTokenOnchain, mergeOnchain, learn, evidenceOf, saveOnchain, ONCHAIN, rpcUrlsOf } from './onchain-pools.mjs'
+import { prepareOnchain, readTokenOnchain, pinFor, mergeOnchain, learn, evidenceOf, saveOnchain, ONCHAIN, rpcUrlsOf } from './onchain-pools.mjs'
 import { nodeFailover } from '../../apps/simulate/rpc-failover.mjs'
 import { snapshotOf, openRawStore } from './raw-store.mjs'
 import { recordRegistry } from '../../evm/core/stocks/history.mjs'
@@ -252,7 +253,8 @@ export async function runStockPeg ({ chain, root, fetchImpl = fetch, now = () =>
       // The chain is read from the pool book while DexScreener answers: a pool DexScreener lists for the first time is
       // read from the chain from the next run on (the factories' pools from the first). Sequential, the chain added
       // ~0.4 s a token, ~80 s to a Robinhood run already near its deadline (measured 12.11).
-      const chainP = chainState.ok && !run.onchain.breaker ? readTokenOnchain(chainState, chainFetch.bound(), rec.address, { tokenUsd: rec.reference?.price_usd ?? null }).then((r) => ({ r }), (e) => ({ e })) : null
+      // Bound to the node that pinned the run's block while it may be reused (PIN_REUSE_MS): one pin a minute, not a token.
+      const chainP = chainState.ok && !run.onchain.breaker ? readTokenOnchain(chainState, chainFetch.bound(pinFor(chainState, now())?.node ?? null), rec.address, { tokenUsd: rec.reference?.price_usd ?? null }).then((r) => ({ r }), (e) => ({ e })) : null
       try { const d = await readPairs(fetchImpl, C.slug, rec.address); pairs = d.pairs; snaps.push(d.snap); (shapes['dexscreener:token-pairs'] ||= []).push(shapeOf(d.pairs)) } catch (e) { pairError = String(e && e.message || e).slice(0, 200); run.pair_read_errors++ }
       const dsCapped = pairs ? pairs.length >= DEXSCREENER_PAIR_CAP : false
       // A full DexScreener list may be hiding pools: ask GeckoTerminal for more, and keep the first list if it refuses.
@@ -407,6 +409,8 @@ export function priceEvidence (chain, best, chainRead) {
 export const runExitCode = (run) => (!run.registry.complete || run.aborted || run.rows_invalid > 0 ? 1 : 0)
 
 if (isEntryPoint(import.meta.url)) {
+  // Every JSON-RPC call this run makes, by method, paid node or free (scripts/lib/rpc-usage.mjs): one [rpc-usage] line when it exits.
+  installRpcUsage({ service: 'stp-peg', script: 'stock-peg' })
   const arg = (k) => (process.argv.find((a) => a.startsWith(`--${k}=`)) || '').slice(k.length + 3) || null
   const dl = arg('deadline')
   if (dl != null && !(Number(dl) > 0)) throw new Error(`--deadline must be unix seconds, got ${dl}`)

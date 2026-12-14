@@ -1,0 +1,107 @@
+// scripts/lib/rpc-usage.mjs: how many JSON-RPC calls each service makes, by method, to the nodes the host pays for and
+// to the free ones (node budget, 14.12: the provider bills one key for every service, so only our own count can say
+// which service spends it).
+//
+// ⚠ ONE COUNTER, AT THE FETCH. Every reader takes a fetch (an injected `fetchImpl`, or the global one by default), so the
+//   count is made where every call leaves the process: installRpcUsage() wraps globalThis.fetch once, at a service's
+//   entry point, before anything has taken a reference to it. A JSON-RPC body is counted per item (a batch of 200 is
+//   200 calls), by its method. Nothing else about a request is read or kept.
+// ⚠ PAID IS A NODE THE HOST NAMES. A call goes to a paid node when its URL is one the host sets in its environment
+//   (STP_*RPC* variables: STP_RPC_BASE, STP_LOGS_RPC_ROBINHOOD, STP_DINARI_RPC_BASE, the fallback lists, ...), other than
+//   a built-in keyless node (FREE_NODES) and other than the code reader's free list (STP_CODE_RPC_FREE_*). Every other
+//   JSON-RPC call is free. A request that is not JSON-RPC is not counted.
+// ⚠ A URL IS NEVER WRITTEN DOWN. A keyed URL carries its key: the counts are by label (paid, free) and method only.
+// ⚠ ONE LINE A RUN, ONE LINE AN HOUR. A collector prints `[rpc-usage] {json}` on stderr when its process exits (stdout
+//   is some collectors' report); stp-web logs the hour's counts every RPC_USAGE_EVERY_MS and keeps its totals since start.
+//   A count never throws into a call.
+import { ONCHAIN } from '../stocks/onchain-pools.mjs'
+import { DINARI_RPCS } from '../../evm/core/stocks/registries.mjs'
+
+/** The built-in keyless nodes: never paid, whatever the environment names. */
+export const FREE_NODES = Object.freeze([...new Set([
+  ...Object.values(ONCHAIN).map((c) => c.rpc),
+  ...Object.values(DINARI_RPCS).flatMap((l) => l.map((n) => n.url)),
+].filter(Boolean))])
+/** How often stp-web logs its counts. */
+export const RPC_USAGE_EVERY_MS = 3600e3
+const ENV_NODE = /^STP_[A-Z0-9_]*RPC[A-Z0-9_]*$/
+const FREE_ENV = /^STP_CODE_RPC_FREE_/
+const METHOD = /^[a-zA-Z][a-zA-Z0-9_]{0,63}$/
+/** One node however it is written: no spaces, no trailing slash. */
+const sameNode = (u) => String(u ?? '').trim().replace(/\/+$/, '')
+const FREE_SAME = new Set(FREE_NODES.map(sameNode))
+
+/** The URLs the host names in its environment, as paid nodes (a built-in keyless one excepted). */
+export function paidNodesOf (env = process.env) {
+  const out = new Set()
+  for (const [k, v] of Object.entries(env || {})) {
+    if (!ENV_NODE.test(k) || FREE_ENV.test(k) || typeof v !== 'string') continue
+    for (const u of v.split(',').map(sameNode)) if (/^https?:\/\//.test(u) && !FREE_SAME.has(u)) out.add(u)
+  }
+  return out
+}
+
+/** The JSON-RPC methods of a request body, one per item; [] when it is not JSON-RPC. */
+export function methodsOf (body) {
+  if (typeof body !== 'string' || !body.includes('"jsonrpc"')) return []
+  let j
+  try { j = JSON.parse(body) } catch (_) { return [] }
+  const items = Array.isArray(j) ? j : [j]
+  return items.filter((x) => x && x.jsonrpc === '2.0').map((x) => (METHOD.test(String(x.method)) ? x.method : 'other'))
+}
+
+/**
+ * A counter for one service. `count(url, init)` counts a request's calls; `take()` gives the counts since the last
+ * take and starts again; `totals()` gives every count since start.
+ */
+export function createRpcUsage ({ env = process.env } = {}) {
+  const paid = paidNodesOf(env)
+  const fresh = () => ({ paid: {}, free: {} })
+  let window = fresh()
+  const all = fresh()
+  const add = (o, label, m) => { o[label][m] = (o[label][m] || 0) + 1 }
+  return {
+    /** The label a URL is counted under. */
+    labelOf (url) { return paid.has(sameNode(url)) ? 'paid' : 'free' },
+    count (url, init) {
+      const methods = methodsOf(init && init.body)
+      if (!methods.length) return 0
+      const label = paid.has(sameNode(url)) ? 'paid' : 'free'
+      for (const m of methods) { add(window, label, m); add(all, label, m) }
+      return methods.length
+    },
+    take () { const w = window; window = fresh(); return w },
+    totals () { return { paid: { ...all.paid }, free: { ...all.free } } },
+  }
+}
+
+/** A fetch that counts each JSON-RPC call it sends through `usage`, then sends it as it came. */
+export function countingFetch (inner, usage) {
+  return function (input, init) {
+    try { usage.count(typeof input === 'string' || input instanceof URL ? String(input) : input && input.url, init) } catch (_) { /* a count never fails a call */ }
+    return inner(input, init)
+  }
+}
+
+/** The line a run prints: the service, its chain when it has one, and the counts. Never a URL. */
+export function usageLine ({ service, script = null, chain = null, window = null, counts }) {
+  return '[rpc-usage] ' + JSON.stringify({ service, ...(script ? { script } : {}), ...(chain ? { chain } : {}), ...(window ? { window } : {}), paid: counts.paid, free: counts.free })
+}
+
+/**
+ * Count every JSON-RPC call this process makes, from now on, through globalThis.fetch. `hourly`: a long-running service
+ * (stp-web) logs each hour's counts; else one line when the process exits. Returns the counter. Call it once, at the
+ * entry point, before anything takes the global fetch.
+ */
+export function installRpcUsage ({ service, script = null, env = process.env, hourly = false, write = (l) => process.stderr.write(l + '\n'), everyMs = RPC_USAGE_EVERY_MS } = {}) {
+  const usage = createRpcUsage({ env })
+  if (typeof globalThis.fetch === 'function') globalThis.fetch = countingFetch(globalThis.fetch.bind(globalThis), usage)
+  const chain = ((process.argv || []).find((a) => a.startsWith('--chain=')) || '').slice(8) || null
+  if (hourly) {
+    const t = setInterval(() => { try { write(usageLine({ service, script, chain, window: '1h', counts: usage.take() })) } catch (_) {} }, everyMs)
+    if (t.unref) t.unref()
+  } else {
+    process.on('exit', () => { try { write(usageLine({ service, script, chain, counts: usage.totals() })) } catch (_) {} })
+  }
+  return usage
+}

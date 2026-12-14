@@ -82,6 +82,10 @@ export function nodeFailure (j) {
  * to node like any other; once a node has answered, every later call of that reading goes to that node alone, and a
  * failure there is the reading's failure, never a move. A reading made of several calls (the recorder pins a block by
  * number, then reads it in chunks) is then one node's, so its block hash and its data cannot come from two nodes.
+ * `.bound(node)` starts bound to that node (one a reading before it answered): the recorder reuses one pinned block for
+ * a run's tokens, and each token's reading then goes to the node that pinned it, or fails. `.node()` on a bound fetch
+ * names the node it is bound to (null until one answered); a fetch with one node names that node, one with none has no
+ * `.node`.
  *
  * A caller may say its own time for a call in `init.firstTryMs` (onchain-pools.mjs does, from its timeout): the first
  * try then gets that, so it ends before the caller's own timeout and the call can still move on.
@@ -104,6 +108,7 @@ export function nodeFailover (fetchImpl, urls, { now = Date.now, cooling = COOLI
       return new Response(text, { status: r.status, headers: { 'content-type': 'application/json' } })
     }
     f.bound = () => f
+    f.node = () => list[0]
     return f
   }
   // One call, from the first node that can, or from `only` alone. Returns { response, node }: the node that answered,
@@ -164,14 +169,16 @@ export function nodeFailover (fetchImpl, urls, { now = Date.now, cooling = COOLI
     return { response: last.response, node: null }
   }
   const f = async (url, init = {}) => (url !== list[0] ? pass(url, init) : (await ask(init, null)).response)
-  f.bound = () => {
-    let node = null
-    return async (url, init = {}) => {
+  f.bound = (start = null) => {
+    let node = start && list.includes(start) ? start : null
+    const g = async (url, init = {}) => {
       if (url !== list[0]) return pass(url, init)
       const r = await ask(init, node)
       if (!node && r.node) node = r.node
       return r.response
     }
+    g.node = () => node
+    return g
   }
   return f
 }

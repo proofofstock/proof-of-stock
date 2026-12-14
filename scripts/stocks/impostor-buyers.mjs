@@ -91,6 +91,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { isEntryPoint } from '../lib/invoked-directly.mjs'
+import { installRpcUsage } from '../lib/rpc-usage.mjs'
 import { dataRoot } from './data-roots.mjs'
 import { ONCHAIN, V2_FACTORIES, SEL, call, args, encodeAggregate3, decodeAggregate3Result, priceFromSqrt, MULTICALL3, NOT_YET, NOT_YET_TRIES, NOT_YET_PAUSE_MS } from './onchain-pools.mjs'
 import { ensureHonest, noteTrade, honestOf, salesIn, kinFrom, addKin, ROUND_TRIP_S, BOT_TRADES } from './impostor-honest.mjs'
@@ -1028,6 +1029,8 @@ export function writePublic (dir, obj) {
 }
 
 if (isEntryPoint(import.meta.url)) {
+  // Every JSON-RPC call this run makes, by method, paid node or free (scripts/lib/rpc-usage.mjs): one [rpc-usage] line when it exits.
+  installRpcUsage({ service: 'stp-impostors', script: 'impostor-buyers' })
   const arg = (k) => (process.argv.find((a) => a.startsWith(`--${k}=`)) || '').slice(k.length + 3) || null
   const chain = arg('chain')
   if (!BUYS_CHAINS[chain]) { console.error('[stock-impostor-buyers] --chain=base|robinhood'); process.exit(2) }

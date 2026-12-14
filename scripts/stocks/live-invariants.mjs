@@ -20,6 +20,7 @@
 // and the nodes failing often, each told and cleared on its own key): exit 0 once every alert was delivered (or logged,
 // with no bot), 1 when one was not.
 import { isEntryPoint } from '../lib/invoked-directly.mjs'
+import { installRpcUsage } from '../lib/rpc-usage.mjs'
 import { alert } from '../lib/alert.mjs'
 import { keyAllowed } from './simulate-probe.mjs'
 
@@ -213,4 +214,8 @@ async function main () {
   process.exit(broke ? 1 : alerted ? 3 : 0)
 }
 
-if (isEntryPoint(import.meta.url)) await main()
+if (isEntryPoint(import.meta.url)) {
+  // Every JSON-RPC call this run makes, by method, paid node or free (scripts/lib/rpc-usage.mjs): one [rpc-usage] line when it exits.
+  installRpcUsage({ service: 'stp-invariants', script: 'live-invariants' })
+  await main()
+}

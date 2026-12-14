@@ -1,0 +1,112 @@
+{
+  "_finding": "14.12 node budget: reading every proxy slot of every listed token each refresh made the code reader most of the host node's bill. A cycle now asks the logs for the EIP-1967 upgrade events and reads slots only on an event (on the token or its beacon), a token with no fingerprint, a whole read every FULL_READ_EVERY_MS or a gap past LOGS_GAP_MAX; a logs read that fails or comes from a node behind never carries a reading; the free nodes are asked before the host's node, which alone takes a permit; host calls are counted by method.",
+  "target": "apps/code-reader.mjs",
+  "runner": [
+    "node",
+    "apps/code-reader.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "every cycle reads every slot",
+      "find": "    let full = !last ||",
+      "replace": "    let full = true ||",
+      "expect": "FAIL no event: no slot of a carried token is read"
+    },
+    {
+      "name": "a token's own event does not trigger a re-read",
+      "find": "          return changed.has(a) || (b != null && changed.has(b))",
+      "replace": "          return b != null && changed.has(b)",
+      "expect": "FAIL an Upgraded event"
+    },
+    {
+      "name": "a beacon's event does not trigger its proxy's re-read",
+      "find": "          return changed.has(a) || (b != null && changed.has(b))",
+      "replace": "          return changed.has(a)",
+      "expect": "FAIL a beacon's own Upgraded event"
+    },
+    {
+      "name": "beacons are not watched",
+      "find": "...watchedTokens.map((a) => beacons.get(key(chain, a))).filter(Boolean)",
+      "replace": "",
+      "expect": "FAIL ...of every EIP-1967 proxy and its beacon"
+    },
+    {
+      "name": "AdminChanged is not watched",
+      "find": "  AdminChanged: topicOf('AdminChanged(address,address)'),\n",
+      "replace": "",
+      "expect": "FAIL an AdminChanged event"
+    },
+    {
+      "name": "a logs failure carries the readings",
+      "find": "        counters.logs_failed++\n        full = true\n",
+      "replace": "        counters.logs_failed++\n        changed = new Set()\n",
+      "expect": "FAIL logs fail: the cycle reads every slot instead"
+    },
+    {
+      "name": "a node that does not hold the window's last block is believed",
+      "find": "      if (!got[1] || typeof got[1] !== 'object' || Number(BigInt(String(got[1].number ?? '0x0'))) !== t) throw new Error('logs_behind')\n",
+      "replace": "",
+      "expect": "FAIL a node that does not hold the window's last block"
+    },
+    {
+      "name": "a range refusal is not narrowed",
+      "find": "      if (refusal != null) throw new Error(refusal)",
+      "replace": "      if (refusal != null) throw new Error('logs_error')",
+      "expect": "FAIL a window refused as too wide"
+    },
+    {
+      "name": "no whole read every FULL_READ_EVERY_MS",
+      "find": " || now() - last.fullAt >= FULL_READ_EVERY_MS",
+      "replace": "",
+      "expect": "FAIL six hours after the last whole read"
+    },
+    {
+      "name": "a wide gap is read through the logs",
+      "find": " || block - last.block > LOGS_GAP_MAX",
+      "replace": "",
+      "expect": "FAIL a gap wider than LOGS_GAP_MAX"
+    },
+    {
+      "name": "the host's node is asked first",
+      "find": "    for (const node of nodes) {",
+      "replace": "    for (const node of [...nodes].reverse()) {",
+      "expect": "FAIL a free node answers"
+    },
+    {
+      "name": "a free node takes a permit",
+      "find": "      if (node.host && !ctx.mayAskHost()) {",
+      "replace": "      if (!ctx.mayAskHost()) {",
+      "expect": "FAIL a free node answers"
+    },
+    {
+      "name": "host calls are not counted apart",
+      "find": "    const side = node.host ? u.host : u.free",
+      "replace": "    const side = u.free",
+      "expect": "FAIL ...its calls counted by method"
+    },
+    {
+      "name": "STP_CODE_RPC_FREE_<CHAIN>=off is not honoured",
+      "find": "String(raw).trim() === 'off' ? []",
+      "replace": "String(raw).trim() === 'off' ? (freeRpcs[chain] || [])",
+      "expect": "FAIL STP_CODE_RPC_FREE_BASE=off"
+    },
+    {
+      "name": "BeaconUpgraded is not watched",
+      "find": "  BeaconUpgraded: topicOf('BeaconUpgraded(address)'),\n",
+      "replace": "",
+      "expect": "FAIL a BeaconUpgraded event"
+    },
+    {
+      "name": "a logs answer that is not a list is skipped",
+      "find": "        if (!Array.isArray(got[i])) throw new Error('bad_answer')",
+      "replace": "        if (!Array.isArray(got[i])) continue",
+      "expect": "FAIL a logs answer that is not a list"
+    },
+    {
+      "name": "an event signature with its parameter names",
+      "find": "  Upgraded: topicOf('Upgraded(address)'),",
+      "replace": "  Upgraded: topicOf('Upgraded(address indexed implementation)'),",
+      "expect": "FAIL the three topics are the EIP-1967 events' own"
+    }
+  ]
+}

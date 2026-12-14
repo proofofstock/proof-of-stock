@@ -1,5 +1,5 @@
 {
-  "_finding": "The code reader asks one head and one batch a cycle, at the pinned head: the four proxy slots of every token that can delegate and every known beacon's implementation(); it reads code once per chain and address, takes a node permit, and keeps its last reading through a failed, partial or backward cycle.",
+  "_finding": "The code reader reads every proxy slot of every token that can delegate in its first and whole reads, at the pinned head, with every known beacon's implementation(); it reads code once per chain and address, takes a node permit before the host's node, and keeps its last reading through a failed, partial or backward cycle.",
   "target": "apps/code-reader.mjs",
   "runner": [
     "node",
@@ -10,13 +10,13 @@
       "name": "code is read every cycle",
       "find": "    const needCode = list.filter((a) => !known(a))",
       "replace": "    const needCode = list",
-      "expect": "FAIL ...and no code but the address that had none"
+      "expect": "FAIL ...a token with no fingerprint yet is read again"
     },
     {
       "name": "slots of a plain contract are read",
       "find": "    const slotted = list.filter((a) => !known(a) || known(a).delegates)",
       "replace": "    const slotted = list",
-      "expect": "FAIL ...the four proxy slots of each token that can delegate"
+      "expect": "FAIL ...the four proxy slots of each token that can delegate, and none of a plain contract"
     },
     {
       "name": "every contract is taken for one that delegates",
@@ -26,8 +26,8 @@
     },
     {
       "name": "no permit is asked",
-      "find": "    if (!permit()) { counters.skipped_no_permit++; return }\n",
-      "replace": "",
+      "find": "hostAsk = Boolean(permit())",
+      "replace": "hostAsk = true",
       "expect": "FAIL no permit: the node is not asked"
     },
     {
@@ -40,11 +40,11 @@
       "name": "a known beacon is not in the batch",
       "find": "      ...lastBeacons.map((b) => ['eth_call', [{ to: b, data: BEACON_IMPLEMENTATION_CALL }, at]]),\n",
       "replace": "",
-      "expect": "FAIL ...the known beacon"
+      "expect": "FAIL a beacon's own Upgraded event"
     },
     {
       "name": "an error inside an HTTP 200 is taken as an answer",
-      "find": "    if (res.slice(0, nSlots + needCode.length).some((x) => x == null)) throw new Error('rpc_error')\n",
+      "find": "    if (res.slice(0, nSlots + needCode.length).some((x) => typeof x !== 'string')) throw new Error('rpc_error')\n",
       "replace": "",
       "expect": "FAIL one call answering an error inside an HTTP 200"
     },
@@ -68,8 +68,8 @@
     },
     {
       "name": "a beacon that does not answer is not counted",
-      "find": "if (b && resolved === undefined) counters.beacon_unanswered++",
-      "replace": "if (false) counters.beacon_unanswered++",
+      "find": "if (b && resolved === undefined) unanswered++",
+      "replace": "if (false) unanswered++",
       "expect": "FAIL a beacon that does not answer"
     },
     {

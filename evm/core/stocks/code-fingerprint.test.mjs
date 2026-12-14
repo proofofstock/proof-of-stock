@@ -7,7 +7,7 @@
 import { keccak256 } from './evm-tx.mjs'
 import { decisionBinding } from './check-before-buy.mjs'
 import { QUOTE_TTL_S } from './simulate.mjs'
-import { ANSWER_TTL_S, CODE_FRESH_S, EIP1967_IMPLEMENTATION_SLOT, PROXY_SLOTS, PROXY_KINDS, BEACON_IMPLEMENTATION_CALL, FINGERPRINT_SCHEME, NO_FINGERPRINT_NOTE, UNKNOWN_PROXY_NOTE, codeKeccak, hasDelegatecall, implementationOf, resolveProxy, digestOf, fingerprintOf, fingerprintFresh, validUntilOf, bindingOf, matchesFingerprint, earliestValidUntil } from './code-fingerprint.mjs'
+import { ANSWER_TTL_S, CODE_FRESH_S, EIP1967_IMPLEMENTATION_SLOT, PROXY_SLOTS, PROXY_KINDS, BEACON_IMPLEMENTATION_CALL, FINGERPRINT_SCHEME, NO_FINGERPRINT_NOTE, UNKNOWN_PROXY_NOTE, codeKeccak, hasDelegatecall, implementationOf, resolveProxy, digestOf, fingerprintOf, fingerprintFresh, validUntilOf, bindingOf, matchesFingerprint, earliestValidUntil, carriedFingerprint, FULL_READ_EVERY_S, SLOTS_FRESH_S } from './code-fingerprint.mjs'
 
 let passed = 0, failed = 0
 const check = (label, cond, detail) => { if (cond) { passed++; console.log('  ok   ' + label) } else { failed++; console.log('  FAIL ' + label + (detail ? ': ' + detail : '')) } }
@@ -98,6 +98,20 @@ check('an expired code reading is not served: null fingerprint and block, status
 check('no fingerprint: null fields, status unavailable, still a valid_until', bindingOf({ now: t0, registryAt: t0, registryFreshS: 900 }).code_fingerprint_status === 'unavailable' && bindingOf({ now: t0, registryAt: t0, registryFreshS: 900 }).valid_until === L(t0 + ANSWER_TTL_S * 1000))
 check('a server that reads no code: status off, nothing served even if held', bindingOf({ now: t0, registryAt: t0, registryFreshS: 900, fp: fp1, on: false }).code_fingerprint_status === 'off' && bindingOf({ now: t0, registryAt: t0, registryFreshS: 900, fp: fp1, on: false }).code_fingerprint === null)
 check('a batch holds as long as its shortest answer', earliestValidUntil([L(t0 + 5e3), L(t0 + 1e3), null]) === L(t0 + 1e3) && earliestValidUntil([]) === null)
+
+console.log('a fingerprint carried with no upgrade event says so, and its slots age out')
+check('a fresh reading: basis read, its slots read at its own block and time', fp1.basis === 'read' && fp1.slots_read_block === 100 && fp1.slots_read_at === fp1.read_at)
+const tc = t0 + (FULL_READ_EVERY_S - 60) * 1000
+const carried = carriedFingerprint(fp1, { block: 900, readAt: tc })
+check('carried: the new block and check time, basis no_upgrade_event, the slots\' own block and time kept, the same digest', carried.block === 900 && carried.read_at === L(tc) && carried.basis === 'no_upgrade_event' && carried.slots_read_block === 100 && carried.slots_read_at === fp1.slots_read_at && carried.digest === fp1.digest)
+check('carried to a block behind its slots\' read: none', carriedFingerprint(fp1, { block: 99, readAt: tc }) === null && carriedFingerprint(null, { block: 900, readAt: tc }) === null)
+check('a carried fingerprint checked a minute ago, its slots within the bound: served', bindingOf({ now: tc + 60e3, registryAt: tc, registryFreshS: 900, fp: carried }).code_fingerprint_status === 'read')
+const tLate = t0 + (SLOTS_FRESH_S + 1) * 1000
+const stale = carriedFingerprint(fp1, { block: 2000, readAt: tLate - 60e3 })
+check('slots read longer ago than SLOTS_FRESH_S: not served, however recent the check for events', fingerprintFresh(stale, tLate) === false && bindingOf({ now: tLate, registryAt: tLate, registryFreshS: 900, fp: stale }).code_fingerprint_status === 'unavailable')
+check('SLOTS_FRESH_S: the whole read\'s cadence and half an hour', SLOTS_FRESH_S === FULL_READ_EVERY_S + 1800 && FULL_READ_EVERY_S === 6 * 3600)
+check('valid_until never runs past the slots\' own limit', validUntilOf({ now: t0 + (SLOTS_FRESH_S - 30) * 1000, registryAt: t0 + (SLOTS_FRESH_S - 30) * 1000, codeReadAt: t0 + (SLOTS_FRESH_S - 30) * 1000, slotsReadAt: t0, registryFreshS: 900 }) === t0 + SLOTS_FRESH_S * 1000)
+check('a fingerprint with no slots_read_at is not served', fingerprintFresh({ ...fp1, slots_read_at: undefined }, t0) === false)
 
 console.log('check_before_buy: the verdict\'s limit, cut to the quote\'s life, and no fingerprint said in words')
 const vd = { valid_until: L(t0 + 200e3), checked_block: 100, code_fingerprint: fp1, code_fingerprint_status: 'read' }

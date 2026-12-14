@@ -4,25 +4,65 @@
 // implementation() for a beacon proxy, and keccak256 of the delegate target's code. Run in the site's registry refresh
 // cycle (apps/stocks-web.mjs); a request reads the last reading from memory and never calls out.
 //
-// ⚠ READ-ONLY. eth_blockNumber, eth_getStorageAt, eth_getCode and eth_call (implementation() on a beacon) only. Every
-//   outside call goes through the `fetchImpl` handed in, so a test hands in a fake node and npm test makes no call out.
-// ⚠ ONE HEAD AND ONE BATCH A CYCLE, IN STEADY STATE. The head is pinned once (eth_blockNumber), and every read of the
-//   cycle is made at that number: the proxy slots of every token whose code can delegate, the code of every address not
-//   read yet, and implementation() of every beacon seen last cycle, in one JSON-RPC batch (in chunks of CHUNK when the
-//   lists are long). Only a beacon or a delegate target seen for the first time costs a follow-up at the same block.
+// ⚠ READ-ONLY. eth_blockNumber, eth_getLogs, eth_getBlockByNumber, eth_getStorageAt, eth_getCode and eth_call
+//   (implementation() on a beacon) only. Every outside call goes through the `fetchImpl` handed in, so a test hands in a
+//   fake node and npm test makes no call out.
+// ⚠ CHECK CHEAPLY AND OFTEN, READ EXPENSIVELY ONLY ON A CHANGE (node budget, 14.12: reading every proxy slot of every
+//   listed token every refresh made the code reader most of the host node's bill). Each cycle pins the head once
+//   (eth_blockNumber) and asks eth_getLogs, from the block after the last reading to the head, for the proxy upgrade
+//   events (UPGRADE_TOPICS: EIP-1967's Upgraded, BeaconUpgraded and AdminChanged, which OpenZeppelin's ERC1967, UUPS and
+//   beacon contracts emit) of every listed token whose fingerprint names an EIP-1967 slot (CARRIED_PROXY_KINDS) and of
+//   every beacon those tokens named. Only a token with an event, a token whose beacon has one, a token with no
+//   fingerprint yet (new, never answered, or whose beacon did not answer) and a token of any other proxy kind (EIP-1822's
+//   setter emits CodeUpdated, not these; the pre-1967 slot and an unknown proxy promise no event) has its slots read
+//   again, at the pinned block; every other fingerprint is carried to the pinned block (carriedFingerprint: basis
+//   'no_upgrade_event', its slots_read_block and slots_read_at kept), because no upgrade event was emitted in between. A
+//   whole read of every slot, as every cycle did before, runs at most every FULL_READ_EVERY_MS: it catches a contract
+//   that writes a slot without the event. A fingerprint whose slots are older than SLOTS_FRESH_S is not served, so a
+//   whole read that keeps failing ages the answers out (code_fingerprint_status 'unavailable').
 //   Since EIP-6780 (Base and Arbitrum chains both have it) the code at an address that has code does not change, so its
-//   hash is read once per chain and address; what an upgrade changes, a slot or a beacon's answer, is read every cycle.
-//   Code that cannot DELEGATECALL runs only itself, and its slots are never read. An address with no code is never
-//   kept: code can still arrive there.
-// ⚠ THROUGH THE NODE CAP. A cycle takes one of simulate_buy's node answers (`permit`, apps/stocks-simulate.mjs
-//   NODE_ANSWERS_PER_MIN) before its first call, and asks the host's node simulate_buy asks (rpcUrlOf). No permit, no
-//   cycle: the last reading stays and ages out (CODE_FRESH_S), and answers say code_fingerprint_status 'unavailable'.
-// ⚠ A FAILED CYCLE CHANGES NOTHING. Readings are replaced only by a whole cycle that answered every slot and code read; a
-//   per-call error inside an HTTP 200, or a head behind the last reading's, fails the cycle (outside review, 10.12). A
-//   beacon that does not answer leaves its tokens without a fingerprint in that cycle, counted. A failure is logged
-//   with a fixed word, never a provider's text.
-import { rpcUrlOf, NOT_YET, NOT_YET_TRIES, NOT_YET_PAUSE_MS } from '../scripts/stocks/onchain-pools.mjs'
-import { PROXY_SLOTS, PROXY_KINDS, BEACON_IMPLEMENTATION_CALL, codeKeccak, hasDelegatecall, implementationOf, resolveProxy, fingerprintOf } from '../evm/core/stocks/code-fingerprint.mjs'
+//   hash is read once per chain and address. Code that cannot DELEGATECALL runs only itself: its slots are never read
+//   and it is not watched. An address with no code is never kept: code can still arrive there.
+// ⚠ A LOGS READ THAT FAILS CARRIES NOTHING. Readings are moved to a newer block only by a logs read that answered every
+//   window, at a node that showed, in the same batch, a head at or past the window's end (eth_blockNumber) and the
+//   window's last block (eth_getBlockByNumber): an empty answer from a node that has not reached the window is no
+//   evidence. A failed or
+//   refused logs read turns the cycle into a whole read on the same node; if that fails too, the next node is asked; if
+//   every node fails, the last reading stays and ages out (CODE_FRESH_S), and answers say code_fingerprint_status
+//   'unavailable'. A gap wider than LOGS_GAP_MAX blocks (the site was down) is a whole read as well.
+// ⚠ FREE NODES FIRST, THE HOST'S NODE LAST (owner, 10.12). A cycle is asked, whole, of one node at a time: the free
+//   nodes of the chain (CODE_FREE_RPCS, or STP_CODE_RPC_FREE_<CHAIN>: comma separated https addresses, "off" for none),
+//   then the host's own node (rpcUrlOf: STP_RPC_<CHAIN>, the keyed node simulate_buy asks), only when every free one
+//   failed. The host's node is any node that is not one of the free ones. A cycle tells a node only the listed tokens'
+//   addresses, never a buyer's. Each node's log span is honoured
+//   (logsSpanFor: at most LOGS_SPAN, and at most what its operator serves); a refusal of the width halves the window
+//   (logsFitting). The site reads no host log-range setting (deployment/layout.test.mjs): LOGS_SPAN is narrow enough
+//   for every node asked.
+// ⚠ A FREE NODE'S ANSWER IS CONFIRMED (outside review, 14.12). A free node is no one's promise: every slot and code
+//   read a free node answers is read again, at the same block, from a second node of another operator (the next free
+//   one, else the host's), and kept only when both agree, code and slots alike. A disagreement asks the next free node,
+//   then the host's node, whose answer is kept; with no agreed answer nothing is kept and the next node is asked. A
+//   logs answer is confirmed the same way by a second free node over the same window (its own head at or past the
+//   window's end); the host's node is asked for logs only to settle a disagreement, and on a chain with one free node
+//   (Robinhood Chain) its logs answer is taken alone, counted (`unconfirmed`), while its slot reads are still confirmed
+//   by the host's node. With one free node and no host's node nothing is confirmed, so nothing is kept: /api/status
+//   says so (free_nodes, host_node). The host's node is not confirmed. Each logs read starts REORG_DEPTH blocks below
+//   the last reading.
+// ⚠ THROUGH THE NODE CAP, FOR THE HOST'S NODE. Before its first call to the host's node a cycle takes one of
+//   simulate_buy's node answers (`permit`, apps/stocks-simulate.mjs NODE_ANSWERS_PER_MIN, as an anonymous caller): the
+//   cap guards the host's node, so a cycle the free nodes answered takes none. No permit, no call to it: the last
+//   reading stays and ages out.
+// ⚠ COUNTED BY NODE AND METHOD. Every call is counted per chain and UTC day, the host's node apart from the free ones,
+//   by method (status(), /api/status code_reader), so stp-health can alert on a day's host calls past a budget.
+// ⚠ A FAILED CYCLE CHANGES NOTHING. Readings are replaced only by a cycle that answered every slot and code read; a
+//   per-call error inside an HTTP 200, or a head behind the last reading's, fails the cycle at that node (outside review,
+//   10.12). A beacon that does not answer leaves its tokens without a fingerprint in that cycle, counted. A failure is
+//   logged with a fixed word, never a provider's text.
+import { rpcUrlOf, ONCHAIN, NOT_YET, NOT_YET_TRIES, NOT_YET_PAUSE_MS } from '../scripts/stocks/onchain-pools.mjs'
+import { logsSpanFor, logsFitting } from '../scripts/stocks/rpc-operators.mjs'
+import { DINARI_RPCS } from '../evm/core/stocks/registries.mjs'
+import { keccak256 } from '../evm/core/stocks/evm-tx.mjs'
+import { PROXY_SLOTS, PROXY_KINDS, BEACON_IMPLEMENTATION_CALL, FULL_READ_EVERY_S, codeKeccak, hasDelegatecall, implementationOf, resolveProxy, fingerprintOf, carriedFingerprint } from '../evm/core/stocks/code-fingerprint.mjs'
 
 /** Calls per JSON-RPC batch. */
 export const CHUNK = 200
@@ -31,10 +71,52 @@ export const RPC_TIMEOUT_MS = 10_000
 export const MAX_ANSWER_BYTES = 16 * 1024 * 1024
 /** The code hashes held, at most (tokens and implementations of every chain together). */
 export const CODE_CACHE_MAX = 20_000
+/**
+ * How often every slot is read whatever the logs say. Six hours: a contract that changes a slot without the standard
+ * event is not how any proxy this site follows is written (OpenZeppelin's ERC1967, UUPS, legacy and beacon contracts
+ * emit it on every change), so this is a backstop, not the signal; four whole reads a day cost what about an hour of
+ * the old every-refresh read did, and six hours is the pool discovery's own cadence (DISCOVERY_EVERY_MS). A change
+ * made without the event stays unseen at most this long, which docs/how-to/re-check-before-signing.md says.
+ */
+export const FULL_READ_EVERY_MS = FULL_READ_EVERY_S * 1000
+/** The widest block window one eth_getLogs asks, before a node's own limit (logsSpanFor). */
+export const LOGS_SPAN = 5_000
+/** A gap since the last reading wider than this many blocks is read whole, not through the logs. */
+export const LOGS_GAP_MAX = 20_000
+/** How far below the last reading each logs read starts, so an event a reorg moved into those blocks is not missed. */
+export const REORG_DEPTH = 64
+/** Addresses per eth_getLogs (some nodes refuse a longer address list). */
+export const LOGS_ADDRESSES = 100
+const topicOf = (sig) => '0x' + keccak256(Buffer.from(sig, 'utf8')).toString('hex')
+/** The proxy events that mean a slot or a beacon's answer may have changed (EIP-1967). */
+export const UPGRADE_TOPICS = Object.freeze({
+  Upgraded: topicOf('Upgraded(address)'),
+  BeaconUpgraded: topicOf('BeaconUpgraded(address)'),
+  AdminChanged: topicOf('AdminChanged(address,address)'),
+})
+const TOPIC_LIST = Object.values(UPGRADE_TOPICS)
+/**
+ * The proxy kinds whose fingerprint is carried while no upgrade event is seen: the EIP-1967 slots, set by OpenZeppelin's
+ * ERC1967Utils, which emits Upgraded or BeaconUpgraded on every change (a beacon emits Upgraded on its own). Any other
+ * kind is read every cycle: EIP-1822's setter emits CodeUpdated, and the pre-1967 slot and an unknown proxy promise none.
+ */
+export const CARRIED_PROXY_KINDS = Object.freeze(['eip1967', 'eip1967_beacon'])
+/**
+ * The free nodes a cycle asks first, per chain, in order, each paced (paceMs between two batches). Base: the same
+ * keyless nodes the Dinari list reader asks (evm/core/stocks/registries.mjs DINARI_RPCS: publicnode, Pocket, 1RPC,
+ * Blast, base.org). Robinhood Chain: its public node, the only one known.
+ */
+export const CODE_FREE_RPCS = Object.freeze({
+  base: Object.freeze((DINARI_RPCS[8453] || []).map(({ url, paceMs }) => Object.freeze({ url, paceMs }))),
+  robinhood: Object.freeze([Object.freeze({ url: ONCHAIN.robinhood.rpc, paceMs: 250 })]),
+})
 const ADDRESS = /^0x[0-9a-f]{40}$/
+/** One address however it is written: no trailing slash, the scheme and host in lower case. */
+const sameUrl = (u) => String(u).trim().replace(/\/+$/, '').replace(/^[a-z]+:\/\/[^/]+/i, (h) => h.toLowerCase())
 const QTY = /^0x[0-9a-f]{1,16}$/i
 const EMPTY_CODE_KECCAK = codeKeccak('0x')
 
+/** One JSON-RPC batch: each call's result (null on an error or no answer), with the errors' own words beside them. */
 async function batchCall (fetchImpl, url, calls) {
   let r
   try {
@@ -48,7 +130,9 @@ async function batchCall (fetchImpl, url, calls) {
   try { j = JSON.parse(text) } catch (_) { throw new Error('bad_answer') }
   if (!Array.isArray(j)) throw new Error('bad_answer')
   const byId = new Map(j.map((x) => [x && x.id, x]))
-  const out = calls.map((_, id) => { const x = byId.get(id); return x && !x.error && typeof x.result === 'string' ? x.result : null })
+  const out = calls.map((_, id) => { const x = byId.get(id); return x && !x.error && x.result != null ? x.result : null })
+  // The errors' words, for a caller that reads them (a log window too wide); never logged or shown.
+  out.errors = calls.map((_, id) => { const x = byId.get(id); return x && x.error ? String(x.error.message ?? '') : null })
   // Whether a call failed because this node has not reached the pinned block yet (the next node of a public pool behind
   // the one that named the head): the chunk is then asked again (notYet in createCodeReader).
   out.notYet = j.some((x) => x && x.error && NOT_YET.test(String(x.error.message)))
@@ -60,33 +144,81 @@ async function batchCall (fetchImpl, url, calls) {
  * @param {Function} o.fetchImpl
  * @param {object} [o.env]
  * @param {Function} [o.now]
- * @param {Function} [o.permit]   one node answer of the server's cap, or false when they are spent
+ * @param {Function} [o.permit]   one node answer of the server's cap, or false when they are spent (the host's node only)
  * @param {Function} [o.log]
+ * @param {object} [o.freeRpcs]   chain -> [{ url, paceMs }]: the free nodes, asked first (CODE_FREE_RPCS)
+ * @param {number|null} [o.paceMs] replaces every free node's own pause between batches (tests)
  */
-export function createCodeReader ({ fetchImpl, env = process.env, now = Date.now, permit = () => true, log = () => {}, notYetPauseMs = NOT_YET_PAUSE_MS } = {}) {
+export function createCodeReader ({ fetchImpl, env = process.env, now = Date.now, permit = () => true, log = () => {}, notYetPauseMs = NOT_YET_PAUSE_MS, freeRpcs = CODE_FREE_RPCS, paceMs = null } = {}) {
   const codes = new Map() // chain|address -> { hash, delegates }: non-empty runtime code, immutable since EIP-6780
-  const readings = new Map() // chain -> { block, at, byAddress: Map(address -> fingerprint) }
-  const beacons = new Map() // chain|token -> its beacon last cycle: asked implementation() in the next cycle's batch
+  const readings = new Map() // chain -> { block, at, fullAt, byAddress: Map(address -> fingerprint) }
+  const beacons = new Map() // chain|token -> its beacon last cycle: asked implementation() in the next read of the token
   const running = new Map() // chain -> Promise
-  const counters = { cycles: 0, failed: 0, skipped_no_permit: 0, calls: 0, beacon_unanswered: 0, not_yet_retries: 0 }
+  const counters = { cycles: 0, full_reads: 0, event_reads: 0, failed: 0, node_failed: 0, logs_failed: 0, skipped_no_permit: 0, calls: 0, beacon_unanswered: 0, not_yet_retries: 0, reread_on_event: 0, confirmed: 0, confirm_failed: 0, disagreed: 0, unconfirmed: 0 }
+  const usage = new Map() // chain -> { day, host: { method: n }, free: { method: n } }
   const key = (chain, a) => `${chain}|${a}`
+  const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10)
+
+  function count (chain, node, method, n = 1) {
+    counters.calls += n
+    const day = dayOf(now())
+    let u = usage.get(chain)
+    if (!u || u.day !== day) { u = { day, host: {}, free: {} }; usage.set(chain, u) }
+    const side = node.host ? u.host : u.free
+    side[method] = (side[method] || 0) + n
+  }
+
+  /** The nodes of a chain, in the order they are asked: the free ones, then the host's own. */
+  function nodesOf (chain) {
+    const raw = env[`STP_CODE_RPC_FREE_${String(chain).toUpperCase()}`]
+    const free = raw == null || raw === ''
+      ? (freeRpcs[chain] || []).map((n) => ({ url: n.url, paceMs: n.paceMs ?? 250 }))
+      : String(raw).trim() === 'off' ? [] : String(raw).split(',').map((x) => x.trim()).filter((x) => /^https:\/\/[^\s,]+$/.test(x)).map((url) => ({ url, paceMs: 250 }))
+    const own = rpcUrlOf(chain, env)
+    const nodes = []
+    const seen = new Set()
+    for (const n of free) if (n.url && !seen.has(sameUrl(n.url))) { seen.add(sameUrl(n.url)); nodes.push({ ...n, host: false }) }
+    // The host's node: any node that is not a free one (STP_RPC_<CHAIN>, billed per call), asked last. Unset, the
+    // chain's own public node is a free one already.
+    if (own.url && !seen.has(sameUrl(own.url))) nodes.push({ url: own.url, paceMs: 0, host: true })
+    return nodes
+  }
 
   async function cycle (chain, addresses) {
-    const url = rpcUrlOf(chain, env).url
-    if (!url) return
     const list = [...new Set(addresses.map((a) => String(a).toLowerCase()).filter((a) => ADDRESS.test(a)))]
     if (!list.length) return
-    if (!permit()) { counters.skipped_no_permit++; return }
-    const call = async (calls) => {
+    const nodes = nodesOf(chain)
+    if (!nodes.length) return
+    // The cap guards the host's node: a permit is taken right before it is first asked in a cycle, and never for a free
+    // node; refused, the host's node is not asked in that cycle.
+    let hostAsk = null
+    const ctx = { nodes, mayAskHost: () => { if (hostAsk == null) { hostAsk = Boolean(permit()); if (!hostAsk) counters.skipped_no_permit++ } return hostAsk } }
+    let lastError = null
+    for (const node of nodes) {
+      if (node.host && !ctx.mayAskHost()) { if (lastError) throw lastError; return }
+      try { await cycleOn(chain, list, node, ctx); return } catch (e) {
+        lastError = e
+        counters.node_failed++
+      }
+    }
+    throw lastError
+  }
+
+  /** A node's batched caller: CHUNK calls a batch, paced, each counted, "not yet" asked again. */
+  function callerOf (chain, node) {
+    const url = node.url
+    const pause = paceMs ?? node.paceMs ?? 0
+    return async (calls) => {
       const out = []
       for (let i = 0; i < calls.length; i += CHUNK) {
+        if (i > 0 && pause > 0) await new Promise((resolve) => setTimeout(resolve, pause))
         const part = calls.slice(i, i + CHUNK)
         // ⚠ "BLOCK NOT FOUND" IS ASKED AGAIN, A BOUNDED NUMBER OF TIMES (peg audit, 05.12): a public RPC is a pool of nodes,
         //   and the one that gets the batch can be a block behind the one that named the head. NOT_YET_TRIES in all,
         //   notYetPauseMs apart; then the cycle fails as before and the last reading stays.
         let got = null
         for (let attempt = 1; ; attempt++) {
-          counters.calls += part.length
+          for (const [m] of part) count(chain, node, m)
           got = await batchCall(fetchImpl, url, part)
           if (!got.notYet || attempt >= NOT_YET_TRIES) break
           counters.not_yet_retries++
@@ -96,12 +228,176 @@ export function createCodeReader ({ fetchImpl, env = process.env, now = Date.now
       }
       return out
     }
-    const block = await headNumber(fetchImpl, url)
+  }
+
+  async function cycleOn (chain, list, node, ctx) {
+    const block = await headNumber(chain, node)
     const last = readings.get(chain)
     if (last && block < last.block) throw new Error('head_behind')
     const at = '0x' + block.toString(16)
-    // The batch. Slots for every token whose code can delegate, or whose code is not read yet (it is read here too).
     const known = (a) => codes.get(key(chain, a))
+    // Which tokens are read now: every one in a whole read; else those the logs name, and those with no fingerprint.
+    let full = !last || now() - last.fullAt >= FULL_READ_EVERY_MS || block - last.block > LOGS_GAP_MAX
+    let toRead = list
+    if (!full) {
+      // Carried while no event is seen: a token with a fingerprint whose code runs only itself, or whose fingerprint names
+      // an EIP-1967 slot. Every other token is read again.
+      const carried = (a) => { const c = known(a); const fp = last.byAddress.get(a); return Boolean(c && fp && (!c.delegates || CARRIED_PROXY_KINDS.includes(fp.proxy))) }
+      const watchedTokens = list.filter((a) => known(a)?.delegates && carried(a))
+      const watched = [...new Set([...watchedTokens, ...watchedTokens.map((a) => beacons.get(key(chain, a))).filter(Boolean)])]
+      let changed = null
+      // ⚠ The window starts REORG_DEPTH blocks below the last reading, so an event a reorg moved is still seen; an
+      //   empty answer is confirmed by a second free node (agreed): one lying node cannot hide an upgrade.
+      const from = Math.max(1, last.block + 1 - REORG_DEPTH)
+      try { changed = await agreed(chain, node, ctx, (n) => upgradeEvents(chain, n, watched, from, block), (s) => JSON.stringify([...s].sort()), { hostConfirms: false }) } catch (_) {
+        // ⚠ No logs, no carrying: this cycle reads every slot instead, so no reading is moved on unread.
+        counters.logs_failed++
+        full = true
+      }
+      if (!full) {
+        const pick = new Set(list.filter((a) => {
+          if (!carried(a)) return true
+          const b = beacons.get(key(chain, a))
+          return changed.has(a) || (b != null && changed.has(b))
+        }))
+        toRead = list.filter((a) => pick.has(a))
+        counters.reread_on_event += list.filter((a) => carried(a) && pick.has(a)).length
+      }
+    }
+    const readSet = new Set(toRead)
+    const read = toRead.length ? await confirmedRead(chain, toRead, at, block, node, ctx) : new Map()
+    const readAt = now()
+    const byAddress = new Map()
+    for (const a of list) {
+      if (readSet.has(a)) { const fp = read.get(a); if (fp) byAddress.set(a, fp); continue }
+      // No upgrade event since the last reading: the same fingerprint holds at the pinned block, and says so.
+      const fp = carriedFingerprint(last.byAddress.get(a), { block, readAt })
+      if (fp) byAddress.set(a, fp)
+    }
+    // Fingerprints of a kind that is never carried: read every cycle, so few is the point (status, /api/status).
+    const everyCycle = [...byAddress.values()].filter((fp) => fp.proxy && !CARRIED_PROXY_KINDS.includes(fp.proxy)).length
+    readings.set(chain, { block, at: readAt, fullAt: full ? readAt : last.fullAt, byAddress, mode: full ? 'full' : 'events', host: node.host, everyCycle })
+    counters.cycles++
+    if (full) counters.full_reads++; else counters.event_reads++
+  }
+
+  /**
+   * The watched addresses that emitted an upgrade event in [from, to], as a Set. Throws when any window is not read
+   * whole: an error, a refusal that cannot be narrowed, an answer that is not a list of logs, or a node that does not
+   * hold the window's last block.
+   */
+  async function upgradeEvents (chain, node, watched, from, to) {
+    const changed = new Set()
+    if (from > to || !watched.length) return changed
+    const span = logsSpanFor(chain, node.url, LOGS_SPAN)
+    const groups = []
+    for (let i = 0; i < watched.length; i += LOGS_ADDRESSES) groups.push(watched.slice(i, i + LOGS_ADDRESSES))
+    const ask = async (f, t) => {
+      const hex = (n) => '0x' + n.toString(16)
+      const calls = [['eth_blockNumber', []], ['eth_getBlockByNumber', [hex(t), false]], ...groups.map((g) => ['eth_getLogs', [{ fromBlock: hex(f), toBlock: hex(t), address: g, topics: [TOPIC_LIST] }]])]
+      const headOf = (x) => (QTY.test(String(x)) ? Number(BigInt(x)) : -1)
+      let got
+      for (let attempt = 1; ; attempt++) {
+        for (const [m] of calls) count(chain, node, m)
+        got = await batchCall(fetchImpl, node.url, calls)
+        // A refusal is not asked again (a window too wide is narrowed by logsFitting); a node behind the window is.
+        const refused = got.errors.some((m) => m != null && !NOT_YET.test(m))
+        const behind = got.notYet || got[1] == null || headOf(got[0]) < t
+        if (refused || !behind || attempt >= NOT_YET_TRIES) break
+        counters.not_yet_retries++
+        await new Promise((resolve) => setTimeout(resolve, notYetPauseMs))
+      }
+      const refusal = got.errors.find((m) => m != null)
+      if (refusal != null) throw new Error(refusal)
+      // ⚠ An empty answer counts only from a node whose own head, in the same batch, is at or past the window's end.
+      if (headOf(got[0]) < t) throw new Error('logs_behind')
+      if (!got[1] || typeof got[1] !== 'object' || Number(BigInt(String(got[1].number ?? '0x0'))) !== t) throw new Error('logs_behind')
+      const logs = []
+      for (let i = 2; i < got.length; i++) {
+        if (!Array.isArray(got[i])) throw new Error('bad_answer')
+        logs.push(...got[i])
+      }
+      return logs
+    }
+    let cursor = from
+    while (cursor <= to) {
+      const end = Math.min(to, cursor + span - 1)
+      const { logs, to: readTo } = await logsFitting(ask, cursor, end)
+      if (!(readTo >= cursor && readTo <= end)) throw new Error('bad_answer')
+      for (const l of logs) {
+        const a = String(l?.address ?? '').toLowerCase()
+        if (!ADDRESS.test(a) || !Array.isArray(l.topics)) throw new Error('bad_answer')
+        if (l.removed === true) continue
+        if (TOPIC_LIST.includes(String(l.topics[0]).toLowerCase())) changed.add(a)
+      }
+      cursor = readTo + 1
+    }
+    return changed
+  }
+
+  /**
+   * The fingerprints of `list` read on a node and, for a free node, confirmed on a second one (see the header). Kept
+   * (codes, beacons) only once confirmed. Throws when no second node answers, or nodes disagree with no host to settle it.
+   */
+  async function confirmedRead (chain, list, at, block, node, ctx) {
+    const r = await agreed(chain, node, ctx, (n) => readSlots(chain, list, at, block, callerOf(chain, n)), readingSig)
+    commit(chain, r)
+    return r.fps
+  }
+  /**
+   * One answer two nodes agree on (see the header): `read(node)` on `node`, then on the others, free ones first, until
+   * a second node of another operator gives the same answer (`sig`). A disagreement asks the next free node, then the
+   * host's node, whose answer is kept. The host's node's own answer needs no second. `hostConfirms` false: the host's
+   * node is asked only to settle a disagreement, and a free node with no other free node on its chain is taken alone,
+   * counted (the logs on a chain with one free node). Throws when no answer is agreed.
+   */
+  async function agreed (chain, node, ctx, read, sig, { hostConfirms = true } = {}) {
+    const first = await read(node)
+    if (node.host) return first
+    const i = ctx.nodes.indexOf(node)
+    const others = [...ctx.nodes.slice(i + 1), ...ctx.nodes.slice(0, i)].sort((x, y) => Number(x.host) - Number(y.host))
+    const answers = [[sig(first), first]]
+    for (const other of others) {
+      if (other.host && !hostConfirms && answers.length === 1) continue
+      if (other.host && !ctx.mayAskHost()) continue
+      let r
+      try { r = await read(other) } catch (_) { counters.confirm_failed++; continue }
+      const s = sig(r)
+      if (other.host) { if (answers.some(([x]) => x === s)) counters.confirmed++; else { counters.disagreed++; log(`[code] ${chain}: nodes_disagree`) } return r }
+      const same = answers.find(([x]) => x === s)
+      if (same) { counters.confirmed++; return same[1] }
+      counters.disagreed++
+      log(`[code] ${chain}: nodes_disagree`)
+      answers.push([s, r])
+    }
+    // Alone only beside a host's node: with no other node at all there is no one to settle anything, so nothing is taken.
+    if (answers.length === 1 && !hostConfirms && others.length > 0 && others.every((n) => n.host)) { counters.unconfirmed++; return first }
+    throw new Error(answers.length > 1 ? 'nodes_disagree' : 'unconfirmed')
+  }
+  /** What a slot reading says, for agreed(): every token's fingerprint, the code read for it, and the beacons named. */
+  function readingSig (r) {
+    return JSON.stringify([
+      [...r.fps].map(([a, fp]) => [a, fp.digest, fp.proxy, fp.slot, fp.block]).sort(),
+      [...r.staged].map(([a, e]) => [a, e.hash, e.delegates]).sort(),
+      [...r.beaconsOf].sort(),
+    ])
+  }
+  /** Keep a confirmed reading's new code and the beacons its tokens named. */
+  function commit (chain, r) {
+    for (const [a, e] of r.staged) keepEntry(chain, a, e)
+    for (const [a, b] of r.beaconsOf) { if (b) beacons.set(key(chain, a), b); else beacons.delete(key(chain, a)) }
+    counters.beacon_unanswered += r.unanswered
+  }
+
+  /**
+   * The fingerprints of `list` read at one block: slots, new code, beacons, then targets not held. Throws on a gap.
+   * Changes nothing it holds: the new code and the beacons come back staged, for commit().
+   */
+  async function readSlots (chain, list, at, block, call) {
+    const staged = new Map()
+    const known = (a) => staged.get(a) || codes.get(key(chain, a))
+    const keep = (_chain, a, code) => { const e = codeEntry(code); if (e) staged.set(a, e) }
+    // The batch. Slots for every token whose code can delegate, or whose code is not read yet (it is read here too).
     const needCode = list.filter((a) => !known(a))
     const slotted = list.filter((a) => !known(a) || known(a).delegates)
     const lastBeacons = [...new Set(slotted.map((a) => beacons.get(key(chain, a))).filter(Boolean))]
@@ -110,10 +406,10 @@ export function createCodeReader ({ fetchImpl, env = process.env, now = Date.now
       ...needCode.map((a) => ['eth_getCode', [a, at]]),
       ...lastBeacons.map((b) => ['eth_call', [{ to: b, data: BEACON_IMPLEMENTATION_CALL }, at]]),
     ]
-    const res = await call(calls)
+    const res = calls.length ? await call(calls) : []
     const nSlots = slotted.length * PROXY_KINDS.length
     // Every slot and every code read must have answered: else the cycle failed, and the last reading stays.
-    if (res.slice(0, nSlots + needCode.length).some((x) => x == null)) throw new Error('rpc_error')
+    if (res.slice(0, nSlots + needCode.length).some((x) => typeof x !== 'string')) throw new Error('rpc_error')
     const slots = new Map(slotted.map((a, i) => [a, Object.fromEntries(PROXY_KINDS.map((k, j) => [k, res[i * PROXY_KINDS.length + j]]))]))
     needCode.forEach((a, i) => keep(chain, a, res[nSlots + i]))
     const beaconAnswer = new Map(lastBeacons.map((b, i) => [b, res[nSlots + needCode.length + i]]))
@@ -125,38 +421,51 @@ export function createCodeReader ({ fetchImpl, env = process.env, now = Date.now
     const targets = [...new Set(list.map((a) => resolvedOf(a)?.implementation).filter((x) => x && !known(x)))]
     if (targets.length) {
       const r3 = await call(targets.map((a) => ['eth_getCode', [a, at]]))
-      if (r3.some((x) => x == null)) throw new Error('rpc_error')
+      if (r3.some((x) => typeof x !== 'string')) throw new Error('rpc_error')
       targets.forEach((a, i) => keep(chain, a, r3[i]))
     }
     const readAt = now()
-    const byAddress = new Map()
+    const fps = new Map()
+    const beaconsOf = new Map()
+    let unanswered = 0
     for (const a of list) {
       const resolved = resolvedOf(a)
       const b = beaconOf(a)
-      if (b) beacons.set(key(chain, a), b); else beacons.delete(key(chain, a))
-      if (b && resolved === undefined) counters.beacon_unanswered++
+      beaconsOf.set(a, b || null)
+      if (b && resolved === undefined) unanswered++
       const fp = fingerprintOf({ address: a, tokenCodeKeccak: known(a)?.hash ?? null, resolved, implementationCodeKeccak: resolved?.implementation ? known(resolved.implementation)?.hash ?? null : null, block, readAt })
-      if (fp) byAddress.set(a, fp)
+      if (fp) fps.set(a, fp)
     }
-    readings.set(chain, { block, at: readAt, byAddress })
-    counters.cycles++
+    return { fps, staged, beaconsOf, unanswered }
   }
   /** The head's number (eth_blockNumber), the block every read of the cycle is made at. */
-  async function headNumber (fetchImpl, url) {
+  async function headNumber (chain, node) {
     let r
-    try { r = await fetchImpl(url, { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(RPC_TIMEOUT_MS), body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_blockNumber', params: [] }) }) } catch (_) { throw new Error('rpc_unreachable') }
+    count(chain, node, 'eth_blockNumber')
+    try { r = await fetchImpl(node.url, { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(RPC_TIMEOUT_MS), body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_blockNumber', params: [] }) }) } catch (_) { throw new Error('rpc_unreachable') }
     if (!r || !r.ok) throw new Error('rpc_http')
     let j
     try { j = await r.json() } catch (_) { throw new Error('bad_answer') }
     if (!j || !QTY.test(String(j.result)) || BigInt(j.result) === 0n) throw new Error('bad_answer')
-    counters.calls++
     return Number(BigInt(j.result))
   }
-  function keep (chain, address, code) {
+  /** What is held of non-empty code: its hash and whether it can delegate; null for no code. */
+  function codeEntry (code) {
     const h = typeof code === 'string' ? codeKeccak(code) : null
-    if (!h || h === EMPTY_CODE_KECCAK) return
-    if (codes.size >= CODE_CACHE_MAX) codes.delete(codes.keys().next().value)
-    codes.set(key(chain, address), { hash: h, delegates: hasDelegatecall(code) })
+    if (!h || h === EMPTY_CODE_KECCAK) return null
+    return { hash: h, delegates: hasDelegatecall(code) }
+  }
+  function keepEntry (chain, address, e) {
+    if (codes.size >= CODE_CACHE_MAX && !codes.has(key(chain, address))) codes.delete(codes.keys().next().value)
+    codes.set(key(chain, address), e)
+  }
+  /** A chain's calls today (UTC), the host's node by method and in all, and the free nodes'. */
+  function usageOf (chain) {
+    const day = dayOf(now())
+    const u = usage.get(chain)
+    const live = u && u.day === day ? u : { day, host: {}, free: {} }
+    const sum = (o) => Object.values(o).reduce((s, n) => s + n, 0)
+    return { day, host_calls: sum(live.host), host_calls_by_method: { ...live.host }, free_calls: sum(live.free), free_calls_by_method: { ...live.free } }
   }
 
   return {
@@ -169,7 +478,14 @@ export function createCodeReader ({ fetchImpl, env = process.env, now = Date.now
     },
     /** The last fingerprint read for an address on a chain, or null. Freshness is the caller's (bindingOf). */
     get (chain, address) { return readings.get(chain)?.byAddress.get(String(address || '').toLowerCase()) || null },
-    /** For /api/status and the tests: the last cycle's block and time per chain, and the counters. */
-    status () { return { chains: Object.fromEntries([...readings].map(([c, r]) => [c, { block: r.block, read_at: new Date(r.at).toISOString(), tokens: r.byAddress.size }])), codes_held: codes.size, ...counters } },
+    /** One chain for /api/status: its last reading and today's calls, by node and method. */
+    chainStatus (chain) {
+      const r = readings.get(chain)
+      // Which nodes there are, never their addresses: with one free node and no host's node, no reading is confirmed.
+      const nodes = nodesOf(chain)
+      return { free_nodes: nodes.filter((n) => !n.host).length, host_node: nodes.some((n) => n.host), block: r ? r.block : null, read_at: r ? new Date(r.at).toISOString() : null, full_read_at: r ? new Date(r.fullAt).toISOString() : null, last_mode: r ? r.mode : null, last_by_host: r ? r.host : null, read_every_cycle: r ? r.everyCycle : null, ...usageOf(chain) }
+    },
+    /** For the tests: the last cycle's block and time per chain, today's calls, and the counters. */
+    status () { return { chains: Object.fromEntries([...readings].map(([c, r]) => [c, { block: r.block, read_at: new Date(r.at).toISOString(), full_read_at: new Date(r.fullAt).toISOString(), mode: r.mode, tokens: r.byAddress.size, read_every_cycle: r.everyCycle }])), usage: Object.fromEntries([...usage.keys()].map((c) => [c, usageOf(c)])), codes_held: codes.size, ...counters } },
   }
 }

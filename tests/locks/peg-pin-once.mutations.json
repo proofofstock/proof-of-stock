@@ -1,0 +1,52 @@
+{
+  "_finding": "14.12 node budget: the recorder pinned a block (two eth_getBlockByNumber) for every token, every 15 minutes on both chains. A run now reuses its pin for PIN_REUSE_MS, only through a fetch bound to the node that pinned it, drops it on a failed reading, and a token still reads in one eth_call at one block.",
+  "target": "scripts/stocks/onchain-pools.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/onchain-pools.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "no reuse: a pin per token",
+      "find": "    if (reuse && reuse.node != null && nodeOf(fetchImpl) === reuse.node) block = reuse.block",
+      "replace": "    if (false) block = reuse.block",
+      "expect": "FAIL two tokens within PIN_REUSE_MS"
+    },
+    {
+      "name": "the run's block taken through another node",
+      "find": "    if (reuse && reuse.node != null && nodeOf(fetchImpl) === reuse.node) block = reuse.block",
+      "replace": "    if (reuse) block = reuse.block",
+      "expect": "FAIL a reading bound to another node never takes the run's block"
+    },
+    {
+      "name": "a failed reading keeps the pin",
+      "find": "    state.pin = null\n    throw e",
+      "replace": "    throw e",
+      "expect": "FAIL a reading that fails still throws, and drops the pin"
+    },
+    {
+      "name": "the pin never expires",
+      "find": "nowMs - p.at < PIN_REUSE_MS ? p : null",
+      "replace": "true ? p : null",
+      "expect": "FAIL past PIN_REUSE_MS"
+    },
+    {
+      "name": "a clock gone back reuses the pin",
+      "find": "  return p && nowMs - p.at >= 0 && ",
+      "replace": "  return p && ",
+      "expect": "FAIL pinFor: none before a pin"
+    },
+    {
+      "name": "the setup's pin is not kept",
+      "find": "    state.pin = { block, at: now(), node: nodeOf(fetchImpl) }\n",
+      "replace": "",
+      "expect": "FAIL the setup pins the run's block"
+    },
+    {
+      "name": "a fetch that names no node reuses the pin",
+      "find": "reuse && reuse.node != null && nodeOf",
+      "replace": "reuse && nodeOf",
+      "expect": "FAIL a fetch that names no node never reuses a pin"
+    }
+  ]
+}

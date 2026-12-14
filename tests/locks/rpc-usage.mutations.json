@@ -1,0 +1,88 @@
+{
+  "_finding": "14.12 node budget: one provider key for every service, and nothing of ours counted which service spent it. scripts/lib/rpc-usage.mjs counts every JSON-RPC call at the fetch, per item and method, paid (a node the host names) or free, never with a URL, and each service's entry point installs it.",
+  "target": "scripts/lib/rpc-usage.mjs",
+  "runner": [
+    "node",
+    "scripts/lib/rpc-usage.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a paid call counted as free",
+      "find": "      const label = paid.has(sameNode(url)) ? 'paid' : 'free'\n",
+      "replace": "      const label = 'free'\n",
+      "expect": "FAIL a paid call is counted under paid by its method"
+    },
+    {
+      "name": "a batch counted once",
+      "find": "  return items.filter((x) => x && x.jsonrpc === '2.0').map(",
+      "replace": "  return items.slice(0, 1).filter((x) => x && x.jsonrpc === '2.0').map(",
+      "expect": "FAIL a JSON-RPC body: its method; a batch: one per item"
+    },
+    {
+      "name": "a built-in keyless node counted as paid",
+      "find": " && !FREE_SAME.has(u)) out.add(u)",
+      "replace": ") out.add(u)",
+      "expect": "FAIL ...a built-in keyless node is free"
+    },
+    {
+      "name": "the code reader's free list counted as paid",
+      "find": "    if (!ENV_NODE.test(k) || FREE_ENV.test(k) || typeof v !== 'string') continue",
+      "replace": "    if (!ENV_NODE.test(k) || typeof v !== 'string') continue",
+      "expect": "FAIL ...the code reader's free list"
+    },
+    {
+      "name": "a method's text written as it came",
+      "find": "(METHOD.test(String(x.method)) ? x.method : 'other')",
+      "replace": "String(x.method)",
+      "expect": "FAIL ...a method name that is not one is counted as other"
+    },
+    {
+      "name": "no line at exit",
+      "find": "    process.on('exit', () => { try { write(usageLine({ service, script, chain, counts: usage.totals() })) } catch (_) {} })",
+      "replace": "",
+      "expect": "FAIL one [rpc-usage] line on stderr at exit"
+    },
+    {
+      "name": "the global fetch not wrapped",
+      "find": "  if (typeof globalThis.fetch === 'function') globalThis.fetch = countingFetch(globalThis.fetch.bind(globalThis), usage)",
+      "replace": "",
+      "expect": "FAIL one [rpc-usage] line on stderr at exit"
+    },
+    {
+      "name": "the hour's window never starts again",
+      "find": "window: '1h', counts: usage.take()",
+      "replace": "window: '1h', counts: usage.totals()",
+      "expect": "FAIL the hour's counts are logged, then start again"
+    },
+    {
+      "name": "a counter's failure fails the call",
+      "find": "    try { usage.count(typeof input === 'string' || input instanceof URL ? String(input) : input && input.url, init) } catch (_) { /* a count never fails a call */ }",
+      "replace": "    usage.count(typeof input === 'string' || input instanceof URL ? String(input) : input && input.url, init)",
+      "expect": "FAIL a counter that throws never fails the call"
+    },
+    {
+      "name": "the URL is written into the line",
+      "find": "      for (const m of methods) { add(window, label, m); add(all, label, m) }",
+      "replace": "      for (const m of methods) { add(window, label, String(url)); add(all, label, String(url)) }",
+      "expect": "FAIL ...stdout stays the run's own, and no URL is written"
+    },
+    {
+      "name": "the answer is dropped",
+      "find": "    return inner(input, init)",
+      "replace": "    inner(input, init)",
+      "expect": "FAIL ...and its answer comes back"
+    },
+    {
+      "name": "the init is dropped",
+      "find": "    return inner(input, init)",
+      "replace": "    return inner(input)",
+      "expect": "FAIL the call goes on as it came"
+    },
+    {
+      "name": "a trailing slash makes another node",
+      "find": "const sameNode = (u) => String(u ?? '').trim().replace(/\\/+$/, '')",
+      "replace": "const sameNode = (u) => String(u ?? '').trim()",
+      "expect": "FAIL ...the same node written with a trailing slash"
+    }
+  ]
+}

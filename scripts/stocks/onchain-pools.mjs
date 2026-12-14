@@ -435,14 +435,35 @@ export function rpcUrlOf (chain, env = process.env) {
  * DISCOVERY_EVERY_MS) the factories' pools for the run's tokens. Never throws: a chain it cannot reach gives
  * `{ ok: false, error }`, and the run goes on with the aggregators alone.
  */
+/**
+ * How long a run reads its tokens at the block it pinned, before it pins again (node budget, 14.12: a pin per token cost
+ * two eth_getBlockByNumber each, every 15 minutes on both chains). A minute: the price is then at most a minute behind
+ * the aggregators' answers it is compared with (a run is every 15 minutes, and the disagreement it looks for is 2%);
+ * the block stays well inside what a node without archive serves (Robinhood's public node, about 11 minutes: ONCHAIN
+ * `archive`); and a run that takes several minutes pins about once a minute instead of once a token.
+ * ⚠ ONE NODE A READING STILL (outside audit, 09.12). The pin names the node that answered it (`state.pin.node`); a
+ * token's reading reuses it only through a fetch bound to that node (nodeFailover's .bound(node)), so the block's hash
+ * and the data always come from one node. A token read through another node pins its own block, which the run then
+ * reuses. A reading that fails drops the pin: the next token pins again, as every token did before.
+ */
+export const PIN_REUSE_MS = 60_000
+/** The run's pin, while a token read at `nowMs` may reuse it; else null. */
+export function pinFor (state, nowMs) {
+  const p = state && state.pin
+  return p && nowMs - p.at >= 0 && nowMs - p.at < PIN_REUSE_MS ? p : null
+}
+const nodeOf = (f) => (typeof f?.node === 'function' ? f.node() : null)
+
 export async function prepareOnchain ({ chain, dir, tokens, referenceAssets, fetchImpl, now, env = process.env }) {
   const cfg = ONCHAIN[chain]
   const { url, label } = rpcUrlOf(chain, env)
   const book = readBook(dir)
-  const state = { ok: false, error: null, rpc: label, cfg, url, book, referenceAssets, decimals: new Map(Object.entries(book.decimals)), ethPool: null, discovered: 0, read_tokens: 0, read_errors: 0 }
+  const state = { ok: false, error: null, rpc: label, cfg, url, book, referenceAssets, decimals: new Map(Object.entries(book.decimals)), ethPool: null, discovered: 0, read_tokens: 0, read_errors: 0, pin: null, now, pins: 0 }
   if (!cfg || !url) { state.error = 'no rpc for this chain'; return state }
   try {
     const block = await pinBlock(fetchImpl, url)
+    state.pins++
+    state.pin = { block, at: now(), node: nodeOf(fetchImpl) }
     const refs = [...referenceAssets]
     const weth = refs.find((a) => cfg.symbols[a] === 'WETH') || null
     const stables = refs.filter((a) => a !== weth)
@@ -479,7 +500,8 @@ export async function prepareOnchain ({ chain, dir, tokens, referenceAssets, fet
 }
 
 /**
- * One token's pools from the chain, at a block pinned for it. Returns null when there is nothing to read, else
+ * One token's pools from the chain, at the run's pinned block while it may be reused (PIN_REUSE_MS) and `fetchImpl` is
+ * bound to the node that pinned it, else at a block pinned for it, which the run then reuses. Returns null when there is nothing to read, else
  * { block, reads: Map(pool -> reading), calls, results, eth: { idx, ... } } for mergeOnchain and evidenceOf. Throws on an
  * RPC failure; the caller keeps the aggregator's reading.
  */
@@ -496,8 +518,22 @@ export async function readTokenOnchain (state, fetchImpl, token, { tokenUsd = nu
   let eth = null
   if (entries.some((e) => e.other === weth)) eth = { slot0: add(call(state.ethPool.pool, SEL.slot0)), token0: add(call(state.ethPool.pool, SEL.token0)) }
   for (const e of entries) idx.push(poolCalls(e, cfg).map((x) => ({ k: x.k, i: add(x.c) })))
-  const block = await pinBlock(fetchImpl, url)
-  const results = await multicall(fetchImpl, url, calls, block.number)
+  const clock = state.now || Date.now
+  const reuse = pinFor(state, clock())
+  let block, results
+  try {
+    if (reuse && reuse.node != null && nodeOf(fetchImpl) === reuse.node) block = reuse.block
+    else {
+      block = await pinBlock(fetchImpl, url)
+      state.pins = (state.pins || 0) + 1
+      state.pin = { block, at: clock(), node: nodeOf(fetchImpl) }
+    }
+    results = await multicall(fetchImpl, url, calls, block.number)
+  } catch (e) {
+    // A failed reading drops the pin (its node may be the one failing): the next token pins again, fail-closed as before.
+    state.pin = null
+    throw e
+  }
   if (decT != null) { const d = asUint(results[decT]); if (d != null && d <= 36n) state.decimals.set(t, Number(d)) }
   let ethUsd = null
   if (eth) {

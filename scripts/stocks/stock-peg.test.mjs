@@ -460,10 +460,10 @@ console.log('the chain as a second source')
   check('...and its evidence says honestly that there is none: no hash, no source, no flag', JSON.stringify(c.price_evidence) === '{"evidence":"none"}' && !/sha256|[a-f0-9]{64}|snapshot|stored|digest/.test(JSON.stringify(c)), JSON.stringify(c.price_evidence))
   check('...and the rows are valid', validateV2('stock-peg', c).valid && validateV2('stock-peg-run', three.runs[0]).valid)
 
-  // The chain fails after the run began: the run's own pin (the head, then the block under it) goes through.
+  // The chain fails after the run began: the run's own pin and setup go through, then the token's read (its multicall,
+  // the one call that names the token's pool: since 14.12 a token reuses the run's pin, PIN_REUSE_MS) is refused.
   const flaky = makeChain()
-  let blocks = 0
-  const flakyFetch = (inner) => async (url, init) => { if (String(url) === cfg.rpc && init && /eth_getBlockByNumber/.test(init.body) && ++blocks > 2) return respond(503, {}); return inner(url, init) }
+  const flakyFetch = (inner) => async (url, init) => { if (String(url) === cfg.rpc && init && /eth_call/.test(init.body) && init.body.includes(DEEP.slice(2))) return respond(503, {}); return inner(url, init) }
   const root4 = path.join(tmp, 'chain-flaky')
   // One node only: this is the reading when the chain itself fails (the node list is tested below).
   const run4 = await runStockPeg({ chain: 'base', root: root4, now: () => NOW, paceMs: 0, log: () => {}, env: { STP_RAW_DIR: rawDefault, STP_RPC_BASE_FALLBACK: 'off' }, fetchImpl: flakyFetch(flaky.fetch(base(() => respond(200, listed())))) })
@@ -492,25 +492,28 @@ console.log('the chain as a second source')
   // One reading, one node (outside audit, 09.12): a block pinned on one node and read on another would put that node's
   // data under the first one's block hash. Here the configured node names blocks but fails eth_call from some point on.
   const methodOf = (init) => { try { return JSON.parse(init.body).method } catch (_) { return null } }
-  const splitNode = (inner, { failCallsAfterLatest }) => {
+  // `tokenCalls`: only the token's own read fails on the configured node (its multicall names the token's pool), after a
+  // setup that pinned there: since 14.12 the token reuses the run's pin, so its first call is that multicall.
+  const splitNode = (inner, { failCallsAfterLatest, tokenCalls = false }) => {
     const seen = { latest: 0, fallbackCallsAfter: 0 }
     const fetchImpl = async (url, init) => {
       const m = init && init.body ? methodOf(init) : null
+      const hit = (u) => String(url) === u && m === 'eth_call' && (tokenCalls ? init.body.includes(DEEP.slice(2)) : seen.latest >= failCallsAfterLatest)
       if (String(url) === PRIMARY && m === 'eth_getBlockByNumber' && /"latest"/.test(init.body)) seen.latest++
-      if (String(url) === PRIMARY && m === 'eth_call' && seen.latest >= failCallsAfterLatest) return respond(503, {})
-      if (String(url) === cfg.rpc && m === 'eth_call' && seen.latest >= failCallsAfterLatest) seen.fallbackCallsAfter++
+      if (hit(PRIMARY)) return respond(503, {})
+      if (hit(cfg.rpc)) seen.fallbackCallsAfter++
       // Both nodes serve the same chain: the fake answers at the public node's URL.
       return inner(String(url) === PRIMARY ? cfg.rpc : url, init)
     }
     return { fetchImpl, seen }
   }
-  const viaSplit = (name, after) => {
-    const s = splitNode(makeChain().fetch(base(() => respond(200, listed()))), { failCallsAfterLatest: after })
+  const viaSplit = (name, after, o = {}) => {
+    const s = splitNode(makeChain().fetch(base(() => respond(200, listed()))), { failCallsAfterLatest: after, ...o })
     return runStockPeg({ chain: 'base', root: path.join(tmp, name), now: () => NOW, paceMs: 0, log: () => {}, env: { STP_RAW_DIR: rawDefault, STP_RPC_BASE: PRIMARY, STP_RPC_BASE_FALLBACK: cfg.rpc }, fetchImpl: s.fetchImpl }).then((run) => ({ run, seen: s.seen }))
   }
   const prep = await viaSplit('one-node-prep', 1)
   check('the pool book is prepared on one node: its block from the configured node, its calls never from the next', prep.seen.fallbackCallsAfter === 0 && prep.run.onchain.error != null, JSON.stringify([prep.seen, prep.run.onchain.error]))
-  const tok = await viaSplit('one-node-token', 2)
+  const tok = await viaSplit('one-node-token', 2, { tokenCalls: true })
   check('a token reading is one node: pinned on the configured node, its multicall never read from the next, the row left to the aggregators', tok.seen.fallbackCallsAfter === 0 && tok.run.onchain.error === null && tok.run.onchain.read_errors >= 1, JSON.stringify([tok.seen, tok.run.onchain]))
 
   // A pool only DexScreener lists (no factory the chain asks returns it) is learned this run and read from the next.
@@ -592,11 +595,40 @@ console.log('a chain that stops answering mid-run')
   const run = await runStockPeg({ chain: 'base', root, now: () => NOW, paceMs: 0, geckoPaceMs: 0, log: () => {}, env: { STP_RAW_DIR: path.join(tmp, 'stp-raw-default') }, fetchImpl })
   const rows = lines(path.join(root, 'stock-peg', 'stock-peg-2026-11-08.jsonl'))
   const runRow = lines(path.join(root, 'stock-peg', 'stock-peg-runs-2026-11-08.jsonl'))[0]
-  check('after ONCHAIN_BREAKER failed tokens in a row the run stops asking the chain, and says so', run.onchain.read_errors === ONCHAIN_BREAKER && new RegExp(`after ${ONCHAIN_BREAKER} failed tokens in a row, at token ${ONCHAIN_BREAKER} of ${N}`).test(run.onchain.breaker || ''), JSON.stringify(run.onchain))
-  check('...every token still gets its row from DexScreener, and the later rows asked the chain nothing', rows.length === N && rows.slice(ONCHAIN_BREAKER).every((r) => r.pools.source === 'dexscreener' && r.pools.onchain_error === null) && rpcAfterBreak <= ONCHAIN_BREAKER * 2, JSON.stringify({ rows: rows.length, rpcAfterBreak, src: rows.map((r) => r.pools.source) }))
+  // The first token's chain read leaves before its DexScreener call (it reuses the run's pin, PIN_REUSE_MS, so its
+  // multicall is its first call) and reads; the refusals begin with the second token.
+  check('after ONCHAIN_BREAKER failed tokens in a row the run stops asking the chain, and says so', run.onchain.read_errors === ONCHAIN_BREAKER && run.onchain.tokens_read === 1 && new RegExp(`after ${ONCHAIN_BREAKER} failed tokens in a row, at token ${ONCHAIN_BREAKER + 1} of ${N}`).test(run.onchain.breaker || ''), JSON.stringify(run.onchain))
+  check('...every token still gets its row from DexScreener, and the later rows asked the chain nothing', rows.length === N && rows.slice(ONCHAIN_BREAKER + 1).every((r) => r.pools.source === 'dexscreener' && r.pools.onchain_error === null) && rpcAfterBreak <= ONCHAIN_BREAKER * 2, JSON.stringify({ rows: rows.length, rpcAfterBreak, src: rows.map((r) => r.pools.source) }))
   const book = JSON.parse(fs.readFileSync(path.join(root, 'stock-peg', 'pool-book.json'), 'utf8'))
   check('...and the pool book still learned the pools DexScreener listed after the breaker', Object.values(book.pools).some((e) => e.token === tokens[N - 1] && e.pool === dexPools[N - 1]), Object.keys(book.pools).length + ' pools')
   check('...the run row is valid and counts the refused RPC answers', validateV2('stock-peg-run', runRow).valid && (runRow.timing.rpc_block?.n_failed || 0) + (runRow.timing.rpc_call?.n_failed || 0) >= ONCHAIN_BREAKER, JSON.stringify(runRow.timing))
+}
+
+console.log('one pin a run, not a token (node budget, 14.12)')
+{
+  const cfg = ONCHAIN.base
+  const N = 6
+  const tokens = Array.from({ length: N }, (_, i) => '0x' + (0xa1 + i).toString(16).repeat(20))
+  const pools = tokens.map((_, i) => '0x' + (0xc1 + i).toString(16).repeat(20))
+  const chain = fakeChain({ rpc: cfg.rpc })
+  chain.erc20(USDC, 6, Object.fromEntries(pools.map((p) => [p, 600_000n * 10n ** 6n])))
+  tokens.forEach((t, i) => {
+    chain.erc20(t, 18, { [pools[i]]: 4_000n * 10n ** 18n })
+    chain.getPool(cfg.factories[0].address, true, t, USDC, 500, pools[i])
+    chain.v3(pools[i], USDC, t, sqrtX96For(1 / 101, 6, 18))
+  })
+  const coinbase = respond(200, { tokens: tokens.map((t) => ({ contract_address: t, symbol: 'Xc', multiplier: '1', nav_price: '100', nav_price_updated_at: '2026-11-08T11:00:00Z', total_supply: '10' })) })
+  const fetchImpl = chain.fetch(async (url) => {
+    const u = String(url)
+    if (u.startsWith(COINBASE_URL)) return coinbase
+    if (/token-pairs\/v1\//.test(u)) return respond(200, [])
+    return respond(404, {})
+  })
+  // Two nodes named, so every token's reading is bound to one (nodeFailover): the run's pin is reused only through the
+  // node that pinned it. The second is never needed here.
+  const root = path.join(tmp, 'pin-once')
+  const run = await runStockPeg({ chain: 'base', root, now: () => NOW, paceMs: 0, geckoPaceMs: 0, log: () => {}, env: { STP_RAW_DIR: path.join(tmp, 'stp-raw-default'), STP_RPC_BASE_FALLBACK: 'https://second-node.test/' }, fetchImpl })
+  check('a run of several tokens on two named nodes pins one block: the heads asked are the setup\'s one, every token read', chain.log.heads === 1 && run.onchain.tokens_read === N && run.onchain.read_errors === 0, JSON.stringify({ heads: chain.log.heads, o: run.onchain }))
 }
 
 console.log('reference assets come from the chain descriptors')

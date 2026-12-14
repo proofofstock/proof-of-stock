@@ -10,6 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createStocksWeb } from './stocks-web.mjs'
 import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL } from '../evm/core/stocks/registries.mjs'
+import { UPGRADE_TOPICS } from './code-reader.mjs'
 import { EIP1967_IMPLEMENTATION_SLOT, ANSWER_TTL_S, NO_FINGERPRINT_NOTE, codeKeccak, matchesFingerprint } from '../evm/core/stocks/code-fingerprint.mjs'
 import { receiptHash } from '../evm/core/stocks/receipt.mjs'
 
@@ -23,7 +24,7 @@ const I1 = '0x' + 'b1'.repeat(20), I2 = '0x' + 'b2'.repeat(20)
 const ONDO = '0x' + 'd0'.repeat(20) // on Ondo's own list on Robinhood Chain (a co-issuer, fresh for an hour)
 const NODE = 'https://node.test/base', RH_NODE = 'https://node.test/rh'
 const word = (a) => '0x' + (a ? a.slice(2) : '').padStart(64, '0')
-const chainState = { head: 5000, code: { [LISTED]: '0x363d3d373d3d3d363d73' + 'aa'.repeat(20) + '5af43d82803e903d91602b57fd5bf3', [I1]: '0x6080' + '01'.repeat(30), [I2]: '0x6080' + '02'.repeat(30), [R]: '0x6080' + 'cc'.repeat(30), [ONDO]: '0x6080' + 'd0'.repeat(30) }, slot: { [LISTED]: word(I1) } }
+const chainState = { head: 5000, code: { [LISTED]: '0x363d3d373d3d3d363d73' + 'aa'.repeat(20) + '5af43d82803e903d91602b57fd5bf3', [I1]: '0x6080' + '01'.repeat(30), [I2]: '0x6080' + '02'.repeat(30), [R]: '0x6080' + 'cc'.repeat(30), [ONDO]: '0x6080' + 'd0'.repeat(30) }, slot: { [LISTED]: word(I1) }, events: [] }
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'code-fp-'))
 const roots = { base: path.join(tmp, 'base'), robinhood: path.join(tmp, 'rh') }
 for (const [c, items] of [['base', [{ address: IMP, symbol: 'NVDAc', name: 'x', kind: 'registry_symbol', ticker: 'NVDA', registry_symbol: 'NVDAc', registry_address: LISTED, first_seen_at: '2026-12-09T00:00:00Z' }]], ['robinhood', []]]) {
@@ -32,14 +33,22 @@ for (const [c, items] of [['base', [{ address: IMP, symbol: 'NVDAc', name: 'x', 
 }
 const ok = (body) => ({ ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) })
 let nodeCalls = 0, nodeDown = false
+const asked = {} // method -> calls, every node
 const node = (init) => {
   nodeCalls++
   if (nodeDown) throw new Error('down')
   const body = JSON.parse(init.body)
   const one = (m) => {
+    asked[m.method] = (asked[m.method] || 0) + 1
     if (m.method === 'eth_blockNumber') return { jsonrpc: '2.0', id: m.id, result: '0x' + chainState.head.toString(16) }
     if (m.method === 'eth_getStorageAt') return { jsonrpc: '2.0', id: m.id, result: m.params[1] === EIP1967_IMPLEMENTATION_SLOT ? (chainState.slot[m.params[0]] ?? word(null)) : word(null) }
     if (m.method === 'eth_getCode') return { jsonrpc: '2.0', id: m.id, result: chainState.code[m.params[0]] ?? '0x' }
+    if (m.method === 'eth_getBlockByNumber') return { jsonrpc: '2.0', id: m.id, result: { number: m.params[0] } }
+    if (m.method === 'eth_getLogs') {
+      if (chainState.logsRefused) return { jsonrpc: '2.0', id: m.id, error: { code: -32000, message: 'internal error' } }
+      const q = m.params[0], from = Number(BigInt(q.fromBlock)), to = Number(BigInt(q.toBlock))
+      return { jsonrpc: '2.0', id: m.id, result: chainState.events.filter((e) => q.address.includes(e.address) && e.block >= from && e.block <= to).map((e) => ({ address: e.address, topics: [e.topic], removed: false })) }
+    }
     return { jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'no' } }
   }
   return ok(Array.isArray(body) ? body.map(one) : one(body))
@@ -101,12 +110,18 @@ try {
 
   console.log('the proxy is upgraded')
   chainState.slot[LISTED] = word(I2); chainState.head = 5150; t += 300e3
+  chainState.events.push({ address: LISTED, topic: UPGRADE_TOPICS.Upgraded, block: 5100 })
   await app.refreshAll(); await app.codeRefresh()
+  check('...seen through its Upgraded event, not a whole read', app.codeStatus().chains.base.mode === 'events', JSON.stringify(app.codeStatus().chains.base))
   const v2 = await get(`/verify?chain=base&address=${LISTED}`)
   check('the next cycle\'s answer names the new implementation, a new digest and the new block', v2.code_fingerprint?.implementation === I2 && v2.code_fingerprint.digest !== v.code_fingerprint.digest && v2.checked_block === 5150)
   check('...and the first answer\'s fingerprint no longer matches the chain: the agent does not sign', matchesFingerprint(v.code_fingerprint, { code: chainState.code[LISTED], slot: word(I2), implementationCode: chainState.code[I2] }).reason === 'implementation_changed')
 
+  const st = await get('/api/status')
+  check('/api/status names the code reader\'s day on the host\'s node, by method, for the budget alert', st.base.code_reader?.host_calls > 0 && st.base.code_reader.host_calls_by_method.eth_blockNumber >= 1 && st.base.code_reader.host_calls_by_method.eth_getLogs >= 1 && st.base.code_reader.block === 5150 && typeof st.base.code_reader.day === 'string', JSON.stringify(st.base.code_reader))
+  check('...and names no node\'s address', !/http|node\.test/.test(JSON.stringify(st.base.code_reader)) && !/http|node\.test/.test(JSON.stringify(st.robinhood.code_reader)))
   app.code(false)
+  check('...null while the reader is off', (await get('/api/status')).base.code_reader === null)
   const off = await get(`/verify?chain=base&address=${LISTED}`)
   check('turned off: no fingerprint is served, and the status says off', off.code_fingerprint === null && off.code_fingerprint_status === 'off')
   app.code(true)
@@ -133,6 +148,20 @@ try {
   const v5 = await get(`/verify?chain=base&address=${LISTED}`)
   check('a code reading past its limit is not served: a fresh list, no fingerprint, status unavailable', v5.listed === true && v5.code_fingerprint === null && v5.checked_block === null && v5.code_fingerprint_status === 'unavailable', JSON.stringify({ l: v5.listed, fp: Boolean(v5.code_fingerprint), s: v5.code_fingerprint_status }))
   nodeDown = false
+  console.log('a refresh with no upgrade event')
+  chainState.events = [] // the upgrade's event would be read again through the logs window's REORG_DEPTH overlap
+  const slotsBefore = asked.eth_getStorageAt || 0, codeBefore = asked.eth_getCode || 0
+  chainState.head = 5160; t += 300e3
+  await app.codeRefresh()
+  check('an events cycle with no event reads no slot and no code: the fingerprint is carried, and says so', (asked.eth_getStorageAt || 0) === slotsBefore && (asked.eth_getCode || 0) === codeBefore && app.codeStatus().chains.base.mode === 'events' && app.codeStatus().chains.base.block === 5160, JSON.stringify({ slots: (asked.eth_getStorageAt || 0) - slotsBefore, s: app.codeStatus().chains.base }))
+  const vc = await get(`/verify?chain=base&address=${LISTED}`)
+  check('...the answer\'s checked_block moves on, its slots\' own block stays', vc.checked_block === 5160 && vc.code_fingerprint?.basis === 'no_upgrade_event' && vc.code_fingerprint.slots_read_block === 5150 && vc.code_fingerprint.digest === v2.code_fingerprint.digest, JSON.stringify(vc.code_fingerprint))
+  chainState.logsRefused = true; chainState.head = 5170; t += 300e3
+  const slotsRefused = asked.eth_getStorageAt || 0
+  await app.codeRefresh()
+  check('a refused logs read carries nothing: every slot is read again', (asked.eth_getStorageAt || 0) > slotsRefused && app.codeStatus().chains.base.mode === 'full' && app.codeStatus().logs_failed >= 1, JSON.stringify(app.codeStatus().chains.base))
+  chainState.logsRefused = false
+
   console.log('the running service')
   const src = fs.readFileSync(new URL('./stocks-web.mjs', import.meta.url), 'utf8')
   check('the entry point turns the code reader on, and one setting on the host turns it off', src.includes("\n  app.code(process.env.STP_CODE_FINGERPRINT !== 'off')\n") && src.includes('    code (on) { codeOn = on === true },'))

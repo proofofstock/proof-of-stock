@@ -45,6 +45,7 @@ import crypto from 'node:crypto'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isEntryPoint } from '../scripts/lib/invoked-directly.mjs'
+import { installRpcUsage } from '../scripts/lib/rpc-usage.mjs'
 import { CHAINS } from '../scripts/stocks/stock-peg.mjs'
 import { validMirror, caughtUp as mirrorCaughtUp } from '../scripts/stocks/issuer-mirror.mjs'
 import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL, ONDO_ADDRESSES_URL, DINARI_FACTORY, DINARI_EXPLORER } from '../evm/core/stocks/registries.mjs'
@@ -1475,6 +1476,9 @@ export function createStocksWeb ({
         impostor_buyers_ledger_bytes: buyerStats.get(c)?.ledger_bytes ?? null,
         impostor_buyers_age_s: (() => { const t = Date.parse(buyerStats.get(c)?.as_of || ''); return Number.isFinite(t) ? Math.round((now() - t) / 1000) : null })(),
         ...listLockStatus(c),
+        // The code reader behind code_fingerprint (apps/code-reader.mjs): its last reading and today's calls (UTC), the
+        // host's keyed node by method apart from the free nodes, for stp-health's daily budget alert. null while it is off.
+        code_reader: codeOn ? codeReader.chainStatus(c) : null,
         // The B20 baselines this process holds and the changes it saw lately, each with its block and time
         // (docs/b20-transfers-tz.md §5), for scripts/stocks/health-check.mjs, which keeps its own copy and alerts on each
         // change not told: per token the bound ids, the pause and each answer by account name and scope. The probe wallet
@@ -1875,8 +1879,9 @@ export function createStocksWeb ({
     // The paid reserve of node answers (owner, 10.12) exists only where a pass is sold; the busy answer links to it.
     paidPass: sitePass,
   })
-  // The code each listed token runs, for code_fingerprint: one cycle a refresh per chain, each taking one of simulate_buy's
-  // node answers (NODE_ANSWERS_PER_MIN) and asking the host's node simulate_buy asks. A request reads it from memory.
+  // The code each listed token runs, for code_fingerprint: one cycle a refresh per chain, the upgrade events asked of the
+  // free nodes first and slots read only on a change (apps/code-reader.mjs); the host's node simulate_buy asks is the
+  // last resort, and only it takes one of simulate_buy's node answers (NODE_ANSWERS_PER_MIN). A request reads it from memory.
   let codeOn = codeOpts.enabled === true
   const codeReader = createCodeReader({ fetchImpl: codeOpts.fetchImpl || simOpts.fetchImpl || fetchImpl, env: codeOpts.env || simOpts.env || process.env, now, log, permit: () => simulator.nodePermit() })
   /** Every address a fresh list names on a chain (the issuer's trusted records and the co-issuers'): what is read. */
@@ -2950,6 +2955,8 @@ export function systemdListenFd (env = process.env, pid = process.pid) {
 }
 
 if (isEntryPoint(import.meta.url)) {
+  // Every JSON-RPC call this run makes, by method, paid node or free (scripts/lib/rpc-usage.mjs): one [rpc-usage] line an hour.
+  installRpcUsage({ service: 'stp-web', script: 'stocks-web', hourly: true })
   // The landing's live example is asked only by the running service; STP_LANDING_EXAMPLE=0 turns it off.
   const app = createStocksWeb()
   app.example(process.env.STP_LANDING_EXAMPLE !== '0')

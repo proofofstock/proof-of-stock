@@ -774,8 +774,21 @@ listed. `/verify` and MCP verify carry the same object, also when the list canno
 
 How long the answer holds, and the code it was about (also on `/verify`, `verify_stock_tokens`, `simulate_buy`'s
 `verdict` and `check_before_buy`). `valid_until` is the earliest of five minutes after `generated_at`, the end of the
-issuer list's freshness (900 s after it was read) and the end of the code reading's (900 s). `code_fingerprint` is
-read for every token on a list this site reads, every refresh, at one block (`checked_block`), from one node:
+issuer list's freshness (900 s after it was read), the end of the code reading's (900 s after `read_at`) and six and a
+half hours after its slots were read (`slots_read_at`). `code_fingerprint` is read for every token on a list this site
+reads, at one block. A free node's reading, code and slots alike, is kept only when a second node of another operator
+agrees (a disagreement asks the next free node, then the host's node, whose answer is kept). The upgrade events are
+asked of a free node and confirmed by a second free node over the same window, the host's node settling a
+disagreement; on a chain with a single free node (Robinhood Chain) that node's events answer is taken alone, while its
+slot reads are confirmed by the host's node. Each events window starts 64 blocks below the last reading, so a reorg in
+those blocks is read again. Every slot is read in full at
+least every six hours. Between those reads an EIP-1967 proxy's fingerprint (`proxy` `"eip1967"` or `"eip1967_beacon"`)
+is carried forward every refresh (every five minutes) to a newer `checked_block`, with `basis: "no_upgrade_event"`,
+unless the proxy upgrade events (EIP-1967's `Upgraded`, `BeaconUpgraded`, `AdminChanged`, on the token or its beacon)
+say a slot may have changed, when the token is read again; a proxy of any other kind is read again every refresh. A
+change made without the event can go unseen for up to six hours. A refresh whose event read fails carries nothing,
+and a fingerprint whose slots were read more than six and a half hours ago is not served: the reading ages out
+instead.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -787,7 +800,9 @@ read for every token on a list this site reads, every refresh, at one block (`ch
 | `beacon` | address or null | for `"eip1967_beacon"`, the beacon; the target is its `implementation()` |
 | `implementation`, `implementation_code_keccak` | address, bytes32, or null | the code the proxy runs, and keccak256 of it |
 | `digest` | bytes32 | keccak256 of four 32-byte words: `code_keccak`, the implementation, its code hash and the beacon (zeros where there is none) |
-| `block`, `read_at` | integer, ISO time | the block the slot was read at, and when |
+| `block`, `read_at` | integer, ISO time | the block the reading holds at (`checked_block`: read there, or carried there with no upgrade event since), and when that was established |
+| `basis` | string | `"read"`: the slots were read at `block`; `"no_upgrade_event"`: carried to `block`, because no upgrade event was seen after `slots_read_block` |
+| `slots_read_block`, `slots_read_at` | integer, ISO time | the block the slots were really read at, and when: at most six hours old, plus a failed read's grace |
 
 `code_fingerprint_status` is `read` with a fresh fingerprint, `unavailable` with none (a token on no list, or the node
 did not answer), and `off` when the server reads no code. With no fingerprint the answer is not bound to the code: read

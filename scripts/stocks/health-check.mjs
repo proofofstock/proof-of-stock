@@ -27,6 +27,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { isEntryPoint } from '../lib/invoked-directly.mjs'
+import { installRpcUsage } from '../lib/rpc-usage.mjs'
 import { alert, sendTelegram } from '../lib/alert.mjs'
 import { LEVELS } from '../lib/severity.mjs'
 import { dataRoot, tokenDataset } from './data-roots.mjs'
@@ -50,6 +51,10 @@ export const THRESHOLDS = Object.freeze({
   pair_error_share: 0.2, // DexScreener answered with an error (429 included) for more than this share of a run's tokens
   onchain_error_share: 0.2, // the chain could not be read for more than this share
   disagree_share: 0.1, // the chain and an aggregator priced more than this share of the deepest pools more than 2% apart
+  // The code reader's calls to the host's keyed node in one UTC day, per chain (apps/code-reader.mjs, /api/status
+  // code_reader.host_calls). It reads through the free nodes first and the host's node only when they all fail, so a day
+  // past this is free nodes down for hours, or a reader reading every slot again: either way the host's bill grows.
+  code_reader_host_calls_day: 100_000,
 })
 // How long after the site starts a co-issuer list it has never read is not told (the co-list check in evaluate): longer
 // than one read cycle, the read itself (about two minutes for Dinari) and one retry after a failed first read
@@ -123,6 +128,13 @@ export function evaluate ({ status, siteError = null, runs = {}, prevRuns = {}, 
         const big = Number.isFinite(s.impostor_buyers_ledger_bytes) && s.impostor_buyers_ledger_bytes > THRESHOLDS.impostor_buyers_ledger_bytes
         if (s.impostor_buyers_ledger_bytes !== undefined) put(`impostor-buyers-ledger:${c}`, big, big ? `${n}: the private ledger of look-alike purchases is ${(s.impostor_buyers_ledger_bytes / 1024 ** 3).toFixed(1)} GiB. It is kept whole: check the host's disk and that the backup still takes it.` : `${n}: the private ledger of look-alike purchases is under its size again.`)
         put(`impostor-buyers:${c}`, bOld, bOld ? `${n}: who bought the look-alikes has not moved on ${s.impostor_buyers_age_s == null ? 'since it started' : 'for ' + Math.round(s.impostor_buyers_age_s / 3600) + ' h'} (it reads every hour). The counts on /impostors are frozen; see the stp-impostors journal.` : `${n}: who bought the look-alikes is read again.`)
+      }
+      // The code reader's day on the host's node (node budget, 14.12). A site without the field, or with the reader off: no check.
+      const cr = s.code_reader
+      if (cr && Number.isFinite(cr.host_calls)) {
+        const over = cr.host_calls > THRESHOLDS.code_reader_host_calls_day
+        const top = over ? Object.entries(cr.host_calls_by_method || {}).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([m, k]) => `${String(m).slice(0, 32)} ${k}`).join(', ') : ''
+        put(`code-reader-budget:${c}`, over, over ? `${n}: the code reader made ${cr.host_calls} calls to the host's node today (${cr.day}), over its budget of ${THRESHOLDS.code_reader_host_calls_day}${top ? ' (' + top + ')' : ''}. The free nodes may be down, or slots are read every cycle again; see the stp-web journal for [code] lines.` : `${n}: the code reader is within its budget on the host's node.`)
       }
       put(`impostors:${c}`, impOld, impOld ? `${n}: the look-alike list is ${s.impostors_age_s == null ? 'missing' : Math.round(s.impostors_age_s / 3600) + ' h old'} (it is rebuilt every hour).` : `${n}: the look-alike list is fresh again.`)
     }
@@ -958,6 +970,8 @@ export function canaryChecks ({ newestAt = null, error = null, now, maxAgeS = CA
 export const canaryRunsOf = (j) => (j && Array.isArray(j.workflow_runs) ? j.workflow_runs.map((w) => ({ conclusion: typeof w.conclusion === 'string' ? w.conclusion : null, url: typeof w.html_url === 'string' && w.html_url.startsWith('https://github.com/proofofstock/proof-of-stock/') ? w.html_url : null })) : null)
 
 if (isEntryPoint(import.meta.url)) {
+  // Every JSON-RPC call this run makes, by method, paid node or free (scripts/lib/rpc-usage.mjs): one [rpc-usage] line when it exits.
+  installRpcUsage({ service: 'stp-health', script: 'health-check' })
   const arg = (k) => (process.argv.find((a) => a.startsWith(`--${k}=`)) || '').slice(k.length + 3) || null
   const site = (arg('site') || 'http://127.0.0.1:3005/stocks').replace(/\/+$/, '')
   const roots = Object.fromEntries(Object.keys(CHAIN_NAME).map((c) => [c, dataRoot(c)]))

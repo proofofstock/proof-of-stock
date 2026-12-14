@@ -1,0 +1,28 @@
+{
+  "_finding": "14.12: a reading that reuses a run's pinned block must start on the node that pinned it (nodeFailover .bound(node)), and only on a node of the list.",
+  "target": "apps/simulate/rpc-failover.mjs",
+  "runner": [
+    "node",
+    "apps/simulate/rpc-failover.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "bound(node) starts free",
+      "find": "    let node = start && list.includes(start) ? start : null",
+      "replace": "    let node = null",
+      "expect": "FAIL bound(node): the reading starts on that node"
+    },
+    {
+      "name": "any node binds",
+      "find": "    let node = start && list.includes(start) ? start : null",
+      "replace": "    let node = start || null",
+      "expect": "FAIL ...a node not in the list binds nothing"
+    },
+    {
+      "name": "one node names none",
+      "find": "    f.node = () => list[0]\n",
+      "replace": "",
+      "expect": "FAIL ...one node names it"
+    }
+  ]
+}

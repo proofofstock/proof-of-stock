@@ -183,6 +183,28 @@ few kilobytes; a percentile is the upper bound of its bucket, up to about a fift
 duration goes out on every page and API answer that succeeded (2xx; never on a refusal or a failure) as `Server-Timing: app;dur=<ms>` (one name, no detail), so a browser's
 network panel or `curl -I` shows how much of a slow answer was the server.
 
+## Node calls by service (node budget, 14.12)
+
+The provider bills one key for every service, so the split by service is ours to count. Every service that asks a chain
+node counts its JSON-RPC calls at the fetch (`scripts/lib/rpc-usage.mjs`), one per batch item, by method, under `paid`
+(a node the host names in its environment: `STP_RPC_<CHAIN>`, `STP_LOGS_RPC_<CHAIN>`, `STP_DINARI_RPC_BASE`, the fallback
+lists, a built-in keyless node excepted) or `free` (every other node, the code reader's own free list
+`STP_CODE_RPC_FREE_<CHAIN>` included: a node named there is counted free, so name only keyless nodes there). A URL is
+compared without a trailing slash. No URL or key is ever written. Each collector run (stp-peg, stp-impostors,
+stp-mirror, stp-anchor-mirror, stp-invariants, stp-health, stp-lab) writes one line to stderr when it exits, and stp-web
+one an hour (the units' scripts that can call a node are found from `deployment/systemd` by
+`scripts/lib/rpc-usage.test.mjs`, which fails when one does not count):
+
+```
+journalctl -u stp-peg --since today | grep -F '[rpc-usage]'
+journalctl -u stp-web --since today | grep -F '[rpc-usage]'
+```
+
+Each line is `[rpc-usage] {"service":...,"script":...,"chain":...,"paid":{method:count},"free":{method:count}}`
+(stp-web's with `"window":"1h"`). stp-web's code reader also gives its own day on the host's node per chain in
+`/api/status` (`code_reader`, with `read_every_cycle`: the fingerprints of a proxy kind that emits no upgrade event,
+read again every refresh), and stp-health alerts when a chain's day passes its budget (`code-reader-budget:<chain>`).
+
 ## How it is closed
 
 1. nginx asks for a password (`location = /stats` in `deployment/nginx/proofofstock.xyz.conf`, `auth_basic`).

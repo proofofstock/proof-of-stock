@@ -235,8 +235,17 @@ console.log('one reading, one node (outside audit, 09.12)')
   check('...while the plain fetch, outside a reading, still moves on', free.body.result === '0xb')
   const two = nodeFailover(net({}).fetchImpl, [A, B], { cooling: new Map() })
   check('each reading is its own: a new bound() starts free', two.bound() !== two.bound())
+  // bound(node): a reading that reuses another reading's block starts on that node (stock-peg PIN_REUSE_MS, 14.12).
+  const q = net({ [A]: [ok('0xa')], [B]: [{ status: 503, body: {} }, ok('0xb')] })
+  const qf = nodeFailover(q.fetchImpl, [A, B], { cooling: new Map() })
+  const qb = qf.bound(B)
+  check('bound(node): the reading starts on that node and names it, and its failure there is the reading\'s, never a move', qb.node() === B && (await post(qb)).status === 503 && q.asked.map((x) => x.url).join() === B)
+  const qa = qf.bound()
+  check('...a reading bound to no node names none until one answered, then that one', qa.node() === null && (await post(qa)).body.result === '0xa' && qa.node() === A)
+  check('...a node not in the list binds nothing', qf.bound('https://elsewhere.test').node() === null)
   const single = nodeFailover(net({}).fetchImpl, [A])
   check('one node or none: bound() is the plain fetch', single.bound() === single && nodeFailover(net({}).fetchImpl, []).bound)
+  check('...one node names it, none names nothing (a reused block then stays on the one node there is)', single.node?.() === A && single.bound().node?.() === A && nodeFailover(net({}).fetchImpl, []).node === undefined)
 }
 
 console.log('the chain\'s nodes')

@@ -1,0 +1,16 @@
+{
+  "_finding": "No module a service loads takes the global fetch when it loads, before the call counter wraps it (outside review, 14.12).",
+  "target": "scripts/stocks/onchain-pools.mjs",
+  "runner": [
+    "node",
+    "scripts/lib/rpc-usage.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a module keeps the fetch at load",
+      "find": "export const PIN_REUSE_MS = 60_000\n",
+      "replace": "export const PIN_REUSE_MS = 60_000\nconst keptFetch = globalThis.fetch\n",
+      "expect": "FAIL ...and no module they load takes the global fetch"
+    }
+  ]
+}

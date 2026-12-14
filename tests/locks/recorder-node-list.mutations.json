@@ -14,7 +14,7 @@
     },
     {
       "name": "the tokens are read through one node",
-      "find": "readTokenOnchain(chainState, chainFetch.bound(), rec.address,",
+      "find": "readTokenOnchain(chainState, chainFetch.bound(pinFor(chainState, now())?.node ?? null), rec.address,",
       "replace": "readTokenOnchain(chainState, fetchImpl, rec.address,",
       "expect": "FAIL the configured node down: the chain is read through the next nodes"
     },
@@ -38,7 +38,7 @@
     },
     {
       "name": "a token reading mixes nodes",
-      "find": "readTokenOnchain(chainState, chainFetch.bound(), rec.address,",
+      "find": "readTokenOnchain(chainState, chainFetch.bound(pinFor(chainState, now())?.node ?? null), rec.address,",
       "replace": "readTokenOnchain(chainState, chainFetch, rec.address,",
       "expect": "FAIL a token reading is one node"
     },

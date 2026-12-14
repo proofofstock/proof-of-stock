@@ -1,0 +1,16 @@
+{
+  "_finding": "Every unit's script that can call a node installs the call counter first thing in its entry block, and no module they load takes the global fetch before it is wrapped (outside review, 14.12).",
+  "target": "scripts/stocks/stock-peg.mjs",
+  "runner": [
+    "node",
+    "scripts/lib/rpc-usage.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the recorder does not count",
+      "find": "  installRpcUsage({ service: 'stp-peg', script: 'stock-peg' })\n",
+      "replace": "",
+      "expect": "FAIL each unit's script that can call a node installs the counter first thing"
+    }
+  ]
+}

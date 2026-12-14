@@ -1,0 +1,34 @@
+{
+  "_finding": "A fingerprint carried to a later block says basis no_upgrade_event and keeps when its slots were read; one whose slots are older than SLOTS_FRESH_S is not served, and valid_until never runs past that (outside review, 14.12).",
+  "target": "evm/core/stocks/code-fingerprint.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/code-fingerprint.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "carried as read",
+      "find": "basis: block === fp.slots_read_block ? fp.basis : 'no_upgrade_event'",
+      "replace": "basis: 'read'",
+      "expect": "FAIL carried: the new block and check time, basis no_upgrade_event"
+    },
+    {
+      "name": "the slots' read moves with the carry",
+      "find": "  return { ...fp, block, read_at: new Date(readAt).toISOString(), basis",
+      "replace": "  return { ...fp, slots_read_block: block, slots_read_at: new Date(readAt).toISOString(), block, read_at: new Date(readAt).toISOString(), basis",
+      "expect": "FAIL carried: the new block and check time"
+    },
+    {
+      "name": "old slots still served",
+      "find": "  now - Date.parse(fp.slots_read_at) <= SLOTS_FRESH_S * 1000)",
+      "replace": "  true)",
+      "expect": "FAIL slots read longer ago than SLOTS_FRESH_S"
+    },
+    {
+      "name": "valid_until past the slots' limit",
+      "find": "  if (Number.isFinite(slotsReadAt)) ends.push(slotsReadAt + SLOTS_FRESH_S * 1000)\n",
+      "replace": "",
+      "expect": "FAIL valid_until never runs past the slots"
+    }
+  ]
+}

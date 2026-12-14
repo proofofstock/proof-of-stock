@@ -55,6 +55,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { isEntryPoint } from '../lib/invoked-directly.mjs'
+import { installRpcUsage } from '../lib/rpc-usage.mjs'
 import { logsRangeOf, logsSpanFor, logsFitting, sameOperator, redactUrls, operatorOf, operatorName } from './rpc-operators.mjs'
 
 const word = (hex, i) => hex.slice(2 + i * 64, 2 + (i + 1) * 64)
@@ -504,6 +505,8 @@ export function recordComparison (dir, chain, listAddresses, at) {
 }
 
 if (isEntryPoint(import.meta.url)) {
+  // Every JSON-RPC call this run makes, by method, paid node or free (scripts/lib/rpc-usage.mjs): one [rpc-usage] line when it exits.
+  installRpcUsage({ service: 'stp-mirror', script: 'issuer-mirror' })
   const { readCoinbase, readRobinhood } = await import('../../evm/core/stocks/registries.mjs')
   const arg = (k) => (process.argv.find((a) => a.startsWith(`--${k}=`)) || '').slice(k.length + 3) || null
   const chain = arg('chain'), root = arg('root')

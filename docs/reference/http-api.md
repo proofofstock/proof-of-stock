@@ -134,7 +134,8 @@ us. See [`list_proof`](./passport.md#field-list_proof).
 
 Every result carries `valid_until` (do not act on it after that time: ask again), and a listed one `code_fingerprint`
 and `checked_block`: keccak256 of the token's runtime code and, for a proxy (EIP-1967, its beacon, EIP-1822 or the
-legacy OpenZeppelin slot), the slot, its implementation and that code's keccak256, as read at that block.
+legacy OpenZeppelin slot), the slot, its implementation and that code's keccak256, as read at that block or carried there with no upgrade event
+since (`basis`, `slots_read_block`).
 `code_fingerprint_status` says `read`, `unavailable` or `off`: with no fingerprint the answer is not bound to the code,
 so read `eth_getCode` yourself or check again right before signing. Compare it with your own node before signing:
 [Re-check before you sign](../how-to/re-check-before-signing.md). A receipt carries them inside its hash.
@@ -1205,6 +1206,7 @@ The [signal feed](#route-signals)'s state is `GET /api/status/signals`, for moni
 | `impostors_listed` | integer or null | tokens on the impostor list (`/api/impostors`) | null until the list is read |
 | `impostor_buyers_age_s` | integer or null | seconds since who-bought-the-fake last read a new window or had none left to read | null until it has |
 | `impostors_age_s` | integer or null | seconds since that list was generated | the list is written every hour |
+| `code_reader` | object or null | the code reader behind `code_fingerprint`: `free_nodes` and `host_node` (how many free nodes the chain has, and whether the host's node is set: with one free node and none, no reading is confirmed, so none is served), `block`, `read_at`, `full_read_at` (its last read of every slot), `last_mode` (`full` or `events`), `last_by_host` (boolean: whether the host's node answered the last reading), `read_every_cycle` (fingerprints of a proxy kind that emits no upgrade event, read again every refresh), and today's calls (UTC `day`): `host_calls` and `host_calls_by_method` to the host's own node, `free_calls` and `free_calls_by_method` to the free nodes | the reader is off |
 
 `readings_age_s` says when the server last read the files; `newest_reading_age_s` says when the recorder last wrote
 one. `Cache-Control: no-store`. This route counts against the rate limit.

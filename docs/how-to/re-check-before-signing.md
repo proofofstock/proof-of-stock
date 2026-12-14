@@ -7,7 +7,7 @@ about:
 | Field | What it is |
 |---|---|
 | `valid_until` | An ISO time. Do not sign on the answer after it: ask again. The earliest of five minutes after the answer, the moment the issuer list it used stops being fresh (15 minutes after it was read; an hour for a co-issuer's own list) and the moment the code reading stops being fresh (15 minutes). |
-| `checked_block` | The block `code_fingerprint` was read at. `null` with no fingerprint. |
+| `checked_block` | The block `code_fingerprint` holds at: read there (`basis: "read"`), or carried there because no proxy upgrade event was seen since its slots were read at `slots_read_block` (`basis: "no_upgrade_event"`, below). `null` with no fingerprint. |
 | `code_fingerprint` | For a token on an issuer's list: what we read at one block (below). `null` for a token on no list, or when we have no fresh reading. |
 | `code_fingerprint_status` | `read`: there is a fresh fingerprint. `unavailable`: there is none for this token (on no list, or the node did not answer). `off`: this server reads no code. |
 
@@ -21,6 +21,7 @@ about:
 | `beacon` | For `eip1967_beacon`, the beacon's address; otherwise `null`. |
 | `implementation`, `implementation_code_keccak` | The code the proxy runs, and keccak256 of that code. `null` with no proxy or an `unknown` one. |
 | `digest` | keccak256 of four 32-byte words: `code_keccak`, `implementation`, `implementation_code_keccak`, `beacon` (zeros where `null`), for a receipt. |
+| `basis`, `slots_read_block`, `slots_read_at` | `read` when the slots were read at `block`; `no_upgrade_event` when the fingerprint was carried there. `slots_read_block` and `slots_read_at` say when the slots were really read: never more than six and a half hours ago. |
 
 They are on `/verify` (one address, a batch, and the [receipt](keep-a-receipt.md), inside its hash), `/api/passport`,
 the MCP tools `verify_stock_tokens` and `get_stock_passport`, `simulate_buy`'s `verdict`, and `check_before_buy`, whose
@@ -100,7 +101,14 @@ export async function stillTheSame (rpc, token, verdict) {
   proxy's own code only; an upgrade behind it is not seen by this check.
 - **Code hashes are read once per chain and address.** Since EIP-6780 (on Base and on Arbitrum chains such as
   Robinhood Chain), code at an address that has code does not change; what an upgrade changes, a slot or a beacon's
-  answer, is read every refresh (every five minutes), at one block, from one node. Your own read is what decides: ours
-  only names what we checked.
+  answer, is watched every refresh (every five minutes). For an EIP-1967 proxy (`eip1967`, `eip1967_beacon`) that is
+  through the proxy upgrade events (EIP-1967's `Upgraded`, `BeaconUpgraded` and `AdminChanged`, on the token and on
+  its beacon), and its slots are read again at one block when one is emitted; a proxy of any other kind is read again
+  every refresh, because its standard emits none of these events (EIP-1822's setter emits `CodeUpdated`). Every slot is
+  read again at least every six hours whatever the events say. An EIP-1967 proxy that writes its slot without the event
+  (OpenZeppelin's contracts always emit it; a hand-written proxy need not) can go unseen here for up to those six
+  hours, with `checked_block` moving on and `basis: "no_upgrade_event"`: the block is the last one we know the reading
+  holds at, through the events, and `slots_read_block` the one it was read at. Your own read is what decides: ours only
+  names what we checked.
 - **A fingerprint is not a verdict.** It never changes `listed`, `impostor` or a decision; a token's code being the
   same says nothing about whether the issuer still lists it. That is what `valid_until` is for.

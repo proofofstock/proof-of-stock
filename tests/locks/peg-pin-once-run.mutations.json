@@ -1,0 +1,16 @@
+{
+  "_finding": "14.12 node budget: stp-peg binds each token's reading to the node that pinned the run's block, or the pin is never reused when two nodes are named.",
+  "target": "scripts/stocks/stock-peg.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/stock-peg.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a token's reading not bound to the pin's node",
+      "find": "chainFetch.bound(pinFor(chainState, now())?.node ?? null)",
+      "replace": "chainFetch.bound()",
+      "expect": "FAIL a run of several tokens on two named nodes pins one block"
+    }
+  ]
+}

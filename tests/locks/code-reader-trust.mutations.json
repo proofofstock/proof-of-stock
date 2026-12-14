@@ -1,0 +1,136 @@
+{
+  "_finding": "The code reader carries a fingerprint on no upgrade event only for the EIP-1967 kinds, re-reads every other kind each cycle, believes an empty logs answer only from a node whose head in the same batch reaches the window's end, carries nothing on a refused, failed, partial or malformed logs read, asks the nodes only its six read-only methods, decides the host's node as any node not on the free list, and keeps a free node's slots only when a second node agrees (the host's node settling a disagreement) (outside review, 14.12).",
+  "target": "apps/code-reader.mjs",
+  "runner": [
+    "node",
+    "apps/code-reader.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "every kind is carried",
+      "find": "(!c.delegates || CARRIED_PROXY_KINDS.includes(fp.proxy))",
+      "replace": "(true)",
+      "expect": "FAIL ...an EIP-1822, a pre-1967 and an unknown proxy are read every cycle"
+    },
+    {
+      "name": "EIP-1822 is carried",
+      "find": "export const CARRIED_PROXY_KINDS = Object.freeze(['eip1967', 'eip1967_beacon'])",
+      "replace": "export const CARRIED_PROXY_KINDS = Object.freeze(['eip1967', 'eip1967_beacon', 'eip1822'])",
+      "expect": "FAIL only the EIP-1967 kinds are carried on no event"
+    },
+    {
+      "name": "a carried fingerprint claims a fresh read",
+      "find": "      const fp = carriedFingerprint(last.byAddress.get(a), { block, readAt })",
+      "replace": "      const was = last.byAddress.get(a); const fp = was && { ...was, block, read_at: new Date(readAt).toISOString() }",
+      "expect": "FAIL ...and says it was carried"
+    },
+    {
+      "name": "a node behind the window is believed",
+      "find": "      if (headOf(got[0]) < t) throw new Error('logs_behind')\n",
+      "replace": "",
+      "expect": "FAIL a node whose own head, in the logs batch, is short"
+    },
+    {
+      "name": "a refused window carries",
+      "find": "      const { logs, to: readTo } = await logsFitting(ask, cursor, end)",
+      "replace": "      const { logs, to: readTo } = await logsFitting(ask, cursor, end).catch(() => ({ logs: [], to: end }))",
+      "expect": "FAIL a refused logs read: nothing carried"
+    },
+    {
+      "name": "only the first window is read",
+      "find": "      cursor = readTo + 1",
+      "replace": "      cursor = to + 1",
+      "expect": "FAIL the first window answered, a later one failed"
+    },
+    {
+      "name": "a seventh method is asked",
+      "find": "['eth_getBlockByNumber', [hex(t), false]]",
+      "replace": "['eth_getBlockByNumber', [hex(t), false]], ['eth_chainId', []]",
+      "expect": "FAIL the nodes were asked only the six read-only methods"
+    },
+    {
+      "name": "the host's node decided by how it is written",
+      "find": "    if (own.url && !seen.has(sameUrl(own.url))) nodes.push",
+      "replace": "    if (own.url && !seen.has(own.url)) nodes.push",
+      "expect": "FAIL a node in the free list is free"
+    },
+    {
+      "name": "a free node is not confirmed",
+      "find": "    if (node.host) return first\n",
+      "replace": "    return first\n",
+      "expect": "FAIL a free node answers a slot that is not there"
+    },
+    {
+      "name": "a disagreement is taken for agreement",
+      "find": "      const same = answers.find(([x]) => x === s)",
+      "replace": "      const same = answers[0]",
+      "expect": "FAIL a free node answers a slot that is not there"
+    },
+    {
+      "name": "the host's node does not settle a disagreement",
+      "find": "} return r }",
+      "replace": "} return answers[0][1] }",
+      "expect": "FAIL a free node answers a slot that is not there"
+    },
+    {
+      "name": "a reading no second node confirmed is kept",
+      "find": "    throw new Error(answers.length > 1 ? 'nodes_disagree' : 'unconfirmed')",
+      "replace": "    return first",
+      "expect": "FAIL a free node with no second node that answers"
+    },
+    {
+      "name": "code entries are not compared",
+      "find": "      [...r.staged].map(([a, e]) => [a, e.hash, e.delegates]).sort(),\n",
+      "replace": "",
+      "expect": "FAIL a free node that lies about code alone"
+    },
+    {
+      "name": "an events answer is not confirmed",
+      "find": "agreed(chain, node, ctx, (n) => upgradeEvents(chain, n, watched, from, block), (s) => JSON.stringify([...s].sort()), { hostConfirms: false })",
+      "replace": "upgradeEvents(chain, node, watched, from, block)",
+      "expect": "FAIL a free node that hides an upgrade event"
+    },
+    {
+      "name": "no reorg overlap",
+      "find": "Math.max(1, last.block + 1 - REORG_DEPTH)",
+      "replace": "last.block + 1",
+      "expect": "FAIL the logs window is the blocks after the last reading, less REORG_DEPTH"
+    },
+    {
+      "name": "a disagreement goes to the host's node first",
+      "find": ".sort((x, y) => Number(x.host) - Number(y.host))\n    const answers",
+      "replace": ".sort((x, y) => Number(y.host) - Number(x.host))\n    const answers",
+      "expect": "FAIL a lying free node outvoted by two free nodes"
+    },
+    {
+      "name": "a single free node's events answer refused",
+      "find": "    if (answers.length === 1 && !hostConfirms && others.length > 0 && others.every((n) => n.host)) {",
+      "replace": "    if (false) {",
+      "expect": "FAIL ...an events cycle with nothing to read: the free node's logs alone"
+    },
+    {
+      "name": "a confirmer reads at latest",
+      "find": "(n) => readSlots(chain, list, at, block, callerOf(chain, n))",
+      "replace": "(n) => readSlots(chain, list, n === node ? at : 'latest', block, callerOf(chain, n))",
+      "expect": "FAIL a free node answers, a second free node confirms"
+    },
+    {
+      "name": "a confirmer behind is taken for a disagreement",
+      "find": "      try { r = await read(other) } catch (_) { counters.confirm_failed++; continue }",
+      "replace": "      try { r = await read(other) } catch (_) { counters.disagreed++; continue }",
+      "expect": "FAIL a confirmer behind the pinned block"
+    },
+    {
+      "name": "an unknown proxy is carried",
+      "find": "export const CARRIED_PROXY_KINDS = Object.freeze(['eip1967', 'eip1967_beacon'])",
+      "replace": "export const CARRIED_PROXY_KINDS = Object.freeze(['eip1967', 'eip1967_beacon', 'unknown'])",
+      "expect": "FAIL only the EIP-1967 kinds are carried on no event"
+    },
+    {
+      "name": "one free node alone is taken with no other node",
+      "find": "others.length > 0 && others.every((n) => n.host)",
+      "replace": "others.every((n) => n.host)",
+      "expect": "FAIL one free node, the host's node unset"
+    }
+  ]
+}

@@ -6,7 +6,8 @@
 //                           issuer list the verdict used stops being fresh, and the moment the code reading does.
 //   code_fingerprint        keccak256 of the runtime bytecode at the token's address and, when the token is a proxy of a
 //                           kind followed here (PROXY_SLOTS), where its delegate target is kept, that target and
-//                           keccak256 of its runtime bytecode, as read at one block (checked_block).
+//                           keccak256 of its runtime bytecode, as read at one block, and carried to a later block
+//                           (checked_block) only while no proxy upgrade event was emitted in between (apps/code-reader.mjs).
 //   code_fingerprint_status 'read' (a fresh fingerprint is served), 'unavailable' (none: a token outside the lists, a
 //                           cycle that failed or was skipped, a reading too old) or 'off' (this server reads no code).
 //
@@ -21,8 +22,19 @@ import { keccak256 } from './evm-tx.mjs'
 
 /** How long any verdict holds at most, in seconds, before it should be asked again. */
 export const ANSWER_TTL_S = 300
-/** How old a code reading may be and still be served. Three refresh cycles of the site (5 minutes each). */
+/** How old a code reading may be and still be served: three refresh cycles of the site (5 minutes each). A reading is
+ *  renewed by a cycle that read it again or saw no upgrade event since it (apps/code-reader.mjs), never by a failed one. */
 export const CODE_FRESH_S = 900
+/** How often the reader reads every slot again, whatever the upgrade events say (apps/code-reader.mjs). */
+export const FULL_READ_EVERY_S = 6 * 3600
+/**
+ * How old the slots behind a fingerprint may be and the fingerprint still served: the whole read's cadence and half an
+ * hour (six refresh cycles) for one to fail and be tried again. Past it the fingerprint is not served, however recent
+ * its last check for upgrade events: a reader whose whole reads keep failing ages out instead of carrying on.
+ */
+export const SLOTS_FRESH_S = FULL_READ_EVERY_S + 1800
+/** What a fingerprint's `block` rests on: its slots read at that block, or no upgrade event seen since they were. */
+export const FINGERPRINT_BASES = Object.freeze(['read', 'no_upgrade_event'])
 /** EIP-1967's implementation slot: bytes32(uint256(keccak256('eip1967.proxy.implementation')) - 1). */
 export const EIP1967_IMPLEMENTATION_SLOT = '0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc'
 /**
@@ -130,6 +142,9 @@ export function digestOf ({ tokenCodeKeccak, implementation = null, implementati
  * @param {number} p.readAt                      when (ms)
  */
 export function fingerprintOf ({ address, tokenCodeKeccak, resolved, implementationCodeKeccak = null, block, readAt }) {
+  return fingerprintAt({ address, tokenCodeKeccak, resolved, implementationCodeKeccak, block, readAt })
+}
+function fingerprintAt ({ address, tokenCodeKeccak, resolved, implementationCodeKeccak = null, block, readAt }) {
   const addr = String(address || '').toLowerCase()
   if (!ADDRESS.test(addr) || !HEX32.test(String(tokenCodeKeccak)) || !resolved) return null
   const { proxy, slot, beacon, implementation } = resolved
@@ -149,24 +164,44 @@ export function fingerprintOf ({ address, tokenCodeKeccak, resolved, implementat
     digest: digestOf({ tokenCodeKeccak, implementation, implementationCodeKeccak, beacon }),
     block,
     read_at: new Date(readAt).toISOString(),
+    basis: 'read',
+    slots_read_block: block,
+    slots_read_at: new Date(readAt).toISOString(),
   }
 }
 
-/** Whether a fingerprint is still fresh enough to be served at `now`. */
-export const fingerprintFresh = (fp, now) => Boolean(fp && fp.read_at && now - Date.parse(fp.read_at) <= CODE_FRESH_S * 1000 && now - Date.parse(fp.read_at) >= -60_000)
+/**
+ * A fingerprint carried to a later block, because no upgrade event was seen from the block after its slots were read
+ * through `block` (apps/code-reader.mjs): `block` and `read_at` move, `basis` says 'no_upgrade_event', and
+ * `slots_read_block` / `slots_read_at` keep when the slots were really read. Null for a block behind the slots' read.
+ */
+export function carriedFingerprint (fp, { block, readAt }) {
+  if (!fp || !Number.isSafeInteger(block) || block < fp.slots_read_block || !Number.isFinite(readAt)) return null
+  return { ...fp, block, read_at: new Date(readAt).toISOString(), basis: block === fp.slots_read_block ? fp.basis : 'no_upgrade_event' }
+}
+
+/**
+ * Whether a fingerprint is still fresh enough to be served at `now`: its last check (read_at) within CODE_FRESH_S, and
+ * the slots behind it (slots_read_at) within SLOTS_FRESH_S.
+ */
+export const fingerprintFresh = (fp, now) => Boolean(fp && fp.read_at && fp.slots_read_at &&
+  now - Date.parse(fp.read_at) <= CODE_FRESH_S * 1000 && now - Date.parse(fp.read_at) >= -60_000 &&
+  now - Date.parse(fp.slots_read_at) <= SLOTS_FRESH_S * 1000)
 
 /**
  * valid_until (ms): the earliest of now + ANSWER_TTL_S, the list's fresh limit and the fingerprint's fresh limit.
  * @param {object} p
  * @param {number} p.now
  * @param {number|null} p.registryAt   when the list the verdict used was read (ms)
- * @param {number|null} [p.codeReadAt] when the fingerprint was read (ms), if one is served
+ * @param {number|null} [p.codeReadAt] when the fingerprint was last checked (ms), if one is served
+ * @param {number|null} [p.slotsReadAt] when its slots were read (ms)
  * @param {number} [p.registryFreshS]
  */
-export function validUntilOf ({ now, registryAt, codeReadAt = null, registryFreshS }) {
+export function validUntilOf ({ now, registryAt, codeReadAt = null, slotsReadAt = null, registryFreshS }) {
   const ends = [now + ANSWER_TTL_S * 1000]
   if (Number.isFinite(registryAt) && Number.isFinite(registryFreshS)) ends.push(registryAt + registryFreshS * 1000)
   if (Number.isFinite(codeReadAt)) ends.push(codeReadAt + CODE_FRESH_S * 1000)
+  if (Number.isFinite(slotsReadAt)) ends.push(slotsReadAt + SLOTS_FRESH_S * 1000)
   return Math.max(now, Math.min(...ends))
 }
 
@@ -177,7 +212,7 @@ export function validUntilOf ({ now, registryAt, codeReadAt = null, registryFres
 export function bindingOf ({ now, registryAt, registryFreshS, fp = null, on = true }) {
   const served = on && fingerprintFresh(fp, now) ? fp : null
   return {
-    valid_until: new Date(validUntilOf({ now, registryAt, codeReadAt: served ? Date.parse(served.read_at) : null, registryFreshS })).toISOString(),
+    valid_until: new Date(validUntilOf({ now, registryAt, codeReadAt: served ? Date.parse(served.read_at) : null, slotsReadAt: served ? Date.parse(served.slots_read_at) : null, registryFreshS })).toISOString(),
     checked_block: served ? served.block : null,
     code_fingerprint: served,
     code_fingerprint_status: !on ? 'off' : served ? 'read' : 'unavailable',

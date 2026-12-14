@@ -10,10 +10,11 @@ import path from 'node:path'
 import {
   MULTICALL3, ONCHAIN, SEL, encodeAggregate3, decodeAggregate3Calldata, encodeAggregate3Result, decodeAggregate3Result,
   priceFromSqrt, decodePool, mergeOnchain, learn, readBook, writeBook, BOOK_FILE, BOOK_MAX_PER_TOKEN, prepareOnchain,
-  readTokenOnchain, evidenceOf, rpcUrlOf, saveOnchain, pinBlock, multicall, call, PIN_BEHIND, NOT_YET_TRIES,
+  readTokenOnchain, evidenceOf, rpcUrlOf, saveOnchain, pinBlock, multicall, call, PIN_BEHIND, NOT_YET_TRIES, PIN_REUSE_MS, pinFor,
   poolCalls, USED_CALLS,
 } from './onchain-pools.mjs'
 import { fakeChain, sqrtX96For } from './test-fake-chain.mjs'
+import { nodeFailover } from '../../apps/simulate/rpc-failover.mjs'
 import { eligiblePools, pegReading } from '../../evm/core/stocks/peg.mjs'
 import { CHAINS } from './stock-peg.mjs'
 import { stopAtExpect } from '../lib/stop-at-expect.mjs'
@@ -178,6 +179,55 @@ console.log('one run against a chain')
   const down = await prepareOnchain({ chain: 'base', dir, tokens: [LOW], referenceAssets: REFS, fetchImpl, now: () => Date.now(), env: {} })
   check('a chain that cannot be reached at the start is not used, and says why', down.ok === false && /503/.test(down.error))
   check('a token with nothing in the book is not read at all', (await readTokenOnchain({ ...st, book: { pools: {} } }, fetchImpl, HIGH)) === null)
+}
+
+console.log('one pin a run, not a token (node budget, 14.12)')
+{
+  const cfg = ONCHAIN.base
+  const B = 'https://second.test/base'
+  const PL = '0x' + 'a7'.repeat(20), PH = '0x' + 'a8'.repeat(20)
+  const chain = fakeChain({ rpc: cfg.rpc }), other = fakeChain({ rpc: B, block: 4300, hash: '0x' + 'c2'.repeat(32) })
+  for (const c of [chain, other]) { c.erc20(USDC, 6, { [PL]: 10n ** 12n, [PH]: 10n ** 12n }); c.erc20(LOW, 18, { [PL]: 4000n * 10n ** 18n }); c.erc20(HIGH, 18, { [PH]: 10n ** 18n }); c.v3(PL, LOW, USDC, sqrtX96For(249, 18, 6)); c.v3(PH, HIGH, USDC, sqrtX96For(400, 18, 6)) }
+  const raw = chain.fetch(other.fetch(async () => ({ ok: false, status: 404, json: async () => ({}) })))
+  const nodes = nodeFailover(raw, [cfg.rpc, B], { cooling: new Map() })
+  let t = Date.parse('2026-12-14T12:00:00Z')
+  const dir = path.join(tmp, 'pin'); fs.mkdirSync(dir)
+  const st = await prepareOnchain({ chain: 'base', dir, tokens: [LOW], referenceAssets: new Set([USDC]), fetchImpl: nodes.bound(), now: () => t, env: {} })
+  learn(st.book, LOW, [{ pairAddress: PL, dexId: 'uniswap', baseToken: { address: LOW }, quoteToken: { address: USDC } }], REFS, 'dexscreener', '2026-12-14T11:00:00.000Z')
+  learn(st.book, HIGH, [{ pairAddress: PH, dexId: 'uniswap', baseToken: { address: HIGH }, quoteToken: { address: USDC } }], REFS, 'dexscreener', '2026-12-14T11:00:00.000Z')
+  check('the setup pins the run\'s block and names the node that answered', st.ok && st.pin?.block.number === chain.block && st.pin.node === cfg.rpc && st.pins === 1, JSON.stringify({ ok: st.ok, e: st.error, pin: st.pin }))
+  const heads0 = chain.log.heads, calls0 = chain.log.calls
+  const tokenFetch = () => nodes.bound(pinFor(st, t)?.node ?? null)
+  const a = await readTokenOnchain(st, tokenFetch(), LOW, { tokenUsd: 249 })
+  t += 20e3
+  const b = await readTokenOnchain(st, tokenFetch(), HIGH)
+  check('two tokens within PIN_REUSE_MS: no new pin, each read in one eth_call at the run\'s block', chain.log.heads === heads0 && chain.log.calls - calls0 === 2 && a.block.number === chain.block && b.block.number === chain.block && st.pins === 1, JSON.stringify({ heads: chain.log.heads - heads0, calls: chain.log.calls - calls0 }))
+  check('...the evidence keeps the pinned block\'s own hash', evidenceOf('base', a.reads.get(PL), a.block, a.calls, a.results).block_hash === chain.hash && a.reads.get(PL) && near(a.reads.get(PL).priceUsd, 249))
+  t += PIN_REUSE_MS
+  const c = await readTokenOnchain(st, tokenFetch(), LOW, { tokenUsd: 249 })
+  check('past PIN_REUSE_MS: the next token pins again, and the run reuses that pin', chain.log.heads === heads0 + 1 && st.pins === 2 && st.pin.at === t && c.block.number === chain.block)
+  const heads1 = other.log.heads
+  const d = await readTokenOnchain(st, nodes.bound(B), HIGH)
+  check('a reading bound to another node never takes the run\'s block: it pins its own there', other.log.heads === heads1 + 1 && d.block.hash === other.hash && st.pin.node === B)
+  chain.down = true; other.down = true
+  let threw = false
+  try { await readTokenOnchain(st, tokenFetch(), LOW) } catch (_) { threw = true }
+  check('a reading that fails still throws, and drops the pin', threw && st.pin === null)
+  chain.down = false; other.down = false
+  const heads2 = chain.log.heads
+  await readTokenOnchain(st, tokenFetch(), LOW, { tokenUsd: 249 })
+  check('...so the next token pins again, fail-closed as before', chain.log.heads === heads2 + 1 && st.pin?.node === cfg.rpc)
+  chain.notYet = 1
+  t += 1000
+  const e = await readTokenOnchain(st, tokenFetch(), HIGH)
+  check('a reused block a node behind has not reached yet is still asked again (NOT_YET)', e.block.number === chain.block && chain.log.notYet >= 1)
+  // A fetch that names no node: nothing says the reused block's node answers this reading, so it pins its own.
+  t += 1000
+  const heads3 = chain.log.heads
+  await readTokenOnchain(st, raw, LOW, { tokenUsd: 249 })
+  await readTokenOnchain(st, raw, HIGH)
+  check('a fetch that names no node never reuses a pin: each token pins its own block', chain.log.heads === heads3 + 2, String(chain.log.heads - heads3))
+  check('pinFor: none before a pin, none after PIN_REUSE_MS, none for a clock gone back', pinFor({ pin: null }, t) === null && pinFor({ pin: { at: t } }, t + PIN_REUSE_MS) === null && pinFor({ pin: { at: t } }, t - 1) === null && pinFor({ pin: { at: t } }, t + PIN_REUSE_MS - 1) !== null)
 }
 
 console.log('a Metric pool: an oracle\'s sell and buy price')
