@@ -292,6 +292,10 @@ sends one alert with the rest counted by reason. `x402-ref.mjs` refuses a `<ledg
 link or anything but a regular file, and says "do not refund yet" for every reason it does not name as refundable, as the stp-health alert does for a
 reason it has no words for.
 
+**Every paid pass is one Telegram message to the owner** (15.12): the module's `onPaid` hook, stp-web's outbox
+(`STP_X402_PAID_OUTBOX`, set in `stp-web.service`) and `stp-paid-alert.timer`; the ref, the amount and the time only, never
+the payer or the transaction. Install: [ALERTS.md](./ALERTS.md#a-message-for-every-paid-pass-host-step-once).
+
 **The alarms reach Telegram through stp-health** (since 20.11; before that they were journal lines nobody read). The
 site keeps what is needed in `/api/status/payments`, and stp-health turns it into alerts every 15 minutes:
 

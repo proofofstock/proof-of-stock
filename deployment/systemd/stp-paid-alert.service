@@ -1,0 +1,52 @@
+# deployment/systemd/stp-paid-alert.service: every minute (stp-paid-alert.timer), tell the owner in Telegram of each pass
+# that was paid for, once each (scripts/stocks/paid-alert.mjs, owner, 15.12): "💵💵💵 Payment received: 0.01 USDC, ...,
+# ref <ref>". It reads the outbox stp-web appends to (/var/lib/stp-paid/outbox.jsonl: ref, amount, pass, how settled;
+# never the payer or the transaction) and keeps what it sent by ref in /var/lib/stp-alerts/paid-sent.json, so a restart
+# never says a payment twice. The chat comes from /etc/pos/alert.env (or until it exists /etc/stp/alert.env), the bot
+# token from the alert-telegram-token credential through the host-only drop-in (deployment/ALERTS.md), as for
+# stp-health; root 0600, the owner's, never in git, read by systemd, never by pos. It cannot read the payment ledger.
+[Unit]
+Description=Proof of Stock: tell the owner of each paid pass
+After=network-online.target
+OnFailure=stp-alert@%n.service
+OnSuccess=stp-alert@ok:%n.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/stp/current
+EnvironmentFile=-/etc/stp/alert.env
+EnvironmentFile=-/etc/pos/alert.env
+# The bot token as a credential comes through a HOST-ONLY drop-in (deployment/ALERTS.md), never from this file: a unit
+# naming a credential file that is absent does not start.
+Environment=STP_X402_PAID_OUTBOX=/var/lib/stp-paid/outbox.jsonl
+Environment=STP_PAID_ALERT_STATE=/var/lib/stp-alerts/paid-sent.json
+ExecStart=/usr/bin/node scripts/stocks/paid-alert.mjs
+User=pos
+Group=pos
+NoNewPrivileges=true
+CapabilityBoundingSet=
+ProtectSystem=strict
+InaccessiblePaths=-/etc/pos -/etc/stp
+# The payment ledger names payers: this unit reads only the outbox, which does not.
+InaccessiblePaths=-/var/lib/stp-x402 -/var/lib/stp-impostor-buyers -/var/lib/stp-raw -/var/lib/stp-analytics
+ProtectHome=read-only
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @mount @reboot @swap @raw-io @module @debug @cpu-emulation @obsolete
+# The outbox's directory too: what was said is trimmed out of it (outside audit, 15.12). The "-" because stp-web makes it.
+ReadWritePaths=/var/lib/stp-alerts -/var/lib/stp-paid
+StateDirectory=stp-alerts
+TimeoutStartSec=2min

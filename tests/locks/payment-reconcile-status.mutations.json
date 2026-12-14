@@ -101,6 +101,24 @@
       "find": "try { const n = Number(x402.reconcileRefused()); return Number.isSafeInteger(n) && n >= 0 ? n : 0 }",
       "replace": "try { return 0 }",
       "expect": "FAIL the payments the record could not take are counted on the status"
+    },
+    {
+      "name": "the site never hands the module its payment hook",
+      "find": "    ? x402Module({ ...x402Opts, fetchImpl, now, log: x402Log, onPaid })",
+      "replace": "    ? x402Module({ ...x402Opts, fetchImpl, now, log: x402Log })",
+      "expect": "FAIL the site hands the module an onPaid hook"
+    },
+    {
+      "name": "the outbox is never written",
+      "find": "    if (!appendPaid(paidOutbox, e)) log(",
+      "replace": "    if (false) log(",
+      "expect": "FAIL ...each paid pass is one line in the outbox"
+    },
+    {
+      "name": "the site writes the same ref again (outside audit, 15.12)",
+      "find": "    if (paidWritten.has(ref)) return\n",
+      "replace": "",
+      "expect": "FAIL ...the same ref again writes no second line"
     }
   ]
 }

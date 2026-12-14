@@ -5,5 +5,5 @@
 # reading it back from the host after a deploy refused: that is the mismatch this exists to stop. Every file in
 # /opt/stp/host needs a line here: a host file with no pin refuses the deploy (outside review, 08.12).
 # Format: <sha256><two spaces><path inside the release>, as sha256sum prints it.
-27e46a17afb8d2c56657210323b92d2c88229fc79cb2509c58c5f6ebe631b59f  evm/core/stocks/x402.mjs
-9c6692b68e60faa6a91cce4e3a5d46469da53990721767007669c0e703714b5a  evm/core/stocks/x402.test.mjs
+7d50f6ba2d66e73b03826cfbd13d00cbefe41109213fd3773a900bc7feb0d39a  evm/core/stocks/x402.mjs
+fdf06908f3b6c04e261d61af367f6813bf3f269604e5dd8caed240b28d961dbb  evm/core/stocks/x402.test.mjs

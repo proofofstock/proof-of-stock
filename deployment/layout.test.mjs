@@ -196,7 +196,16 @@ console.log('the units that write our data')
   // from its own owner file, beside the bot token, by the two units that ask the site and by no other.
   const PROBE = '-/etc/pos/probe.env'
   const RPC_ENV = '-/etc/pos/rpc.env'
-  for (const name of ['stp-health.service', 'stp-alert@.service', 'stp-invariants.service']) {
+  // The payment alert outbox (outside audit, 15.12): the time and amount of each payment name it on chain, so every unit
+  // walled off from the payment ledger is walled off from it too; only stp-web and stp-paid-alert write it.
+  {
+    const hidesLedger = Object.entries(units).filter(([n, t]) => n !== 'stp-paid-alert.service' && words(t, 'InaccessiblePaths').includes('-/var/lib/stp-x402')).map(([n]) => n)
+    check('the payment alert outbox is hidden from every unit the payment ledger is hidden from', hidesLedger.length > 0 && hidesLedger.every((n) => words(units[n], 'InaccessiblePaths').includes('-/var/lib/stp-paid')), hidesLedger.join())
+    check('...and so is the record of alerts sent (/var/lib/stp-alerts/paid-sent.json), the units that write it apart', hidesLedger.every((n) => words(units[n], 'InaccessiblePaths').includes('-/var/lib/stp-alerts')) && /STP_PAID_ALERT_STATE=\/var\/lib\/stp-alerts\//.test(units['stp-paid-alert.service']), hidesLedger.join())
+    const writers = Object.entries(units).filter(([, t]) => [...words(t, 'ReadWritePaths').map((p) => p.replace(/^-/, '')), ...words(t, 'StateDirectory').map((d) => '/var/lib/' + d)].includes('/var/lib/stp-paid')).map(([n]) => n).sort()
+    check('...and only stp-web (which appends) and stp-paid-alert (which trims) may write it', writers.join() === 'stp-paid-alert.service,stp-web.service', writers.join())
+  }
+  for (const name of ['stp-health.service', 'stp-alert@.service', 'stp-invariants.service', 'stp-paid-alert.service']) {
     check(`${name}: the chat from /etc/pos/alert.env, the old /etc/stp file only until it exists`, values(units[name], 'EnvironmentFile').filter((f) => f !== PROBE && f !== RPC_ENV).join() === '-/etc/stp/alert.env,-/etc/pos/alert.env')
     // 09.12: a unit naming an absent credential file does not start, and on the host's systemd 255 an empty SetCredential=
     // does not save it. An alert unit that cannot start is silence, so the repository's alert units name no credential
@@ -211,7 +220,7 @@ console.log('the units that write our data')
     const step = (doc.match(/```sh\n(\s*install -d -m 0755 \/etc\/pos[\s\S]*?)```/) || [])[1] || ''
     const write = step.indexOf("> /etc/pos/alert-telegram-token"), guard = step.indexOf('test -s /etc/pos/alert-telegram-token ||'), dropin = step.indexOf('alert-token.conf')
     check('ALERTS.md: the drop-in is written only after the token file, and only when that file is not empty', write > 0 && guard > write && dropin > guard && /test -s \/etc\/pos\/alert-telegram-token \|\| \{ echo [^}]*exit 1; \}/.test(step))
-    check('...it names that file under the credential name the alert code reads, for the three units that alert, then reloads systemd', /printf '\[Service\]\\nLoadCredential=alert-telegram-token:\/etc\/pos\/alert-telegram-token\\n' > \/etc\/systemd\/system\/\$u\.d\/alert-token\.conf/.test(step) && /for u in stp-health\.service stp-alert@\.service stp-invariants\.service; do/.test(step) && step.indexOf('systemctl daemon-reload') > dropin)
+    check('...it names that file under the credential name the alert code reads, for the four units that alert, then reloads systemd', /printf '\[Service\]\\nLoadCredential=alert-telegram-token:\/etc\/pos\/alert-telegram-token\\n' > \/etc\/systemd\/system\/\$u\.d\/alert-token\.conf/.test(step) && /for u in stp-health\.service stp-alert@\.service stp-invariants\.service stp-paid-alert\.service; do/.test(step) && step.indexOf('systemctl daemon-reload') > dropin)
     check('...and says to remove the drop-ins before the file, never the file alone', /Never remove `\/etc\/pos\/alert-telegram-token` while the drop-in is there/.test(doc) && /remove the drop-ins first/.test(doc))
   }
   {

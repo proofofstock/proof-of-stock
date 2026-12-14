@@ -14,9 +14,9 @@
     },
     {
       "name": "the drop-in for one unit only",
-      "find": "   for u in stp-health.service stp-alert@.service stp-invariants.service; do\n",
+      "find": "   for u in stp-health.service stp-alert@.service stp-invariants.service stp-paid-alert.service; do\n",
       "replace": "   for u in stp-health.service; do\n",
-      "expect": "FAIL ...it names that file under the credential name the alert code reads, for the three units that alert, then reloads systemd"
+      "expect": "FAIL ...it names that file under the credential name the alert code reads, for the four units that alert, then reloads systemd"
     },
     {
       "name": "no warning about removing the file",
@@ -26,9 +26,15 @@
     },
     {
       "name": "the drop-in leaves stp-invariants out",
-      "find": "   for u in stp-health.service stp-alert@.service stp-invariants.service; do\n",
-      "replace": "   for u in stp-health.service stp-alert@.service; do\n",
-      "expect": "FAIL ...it names that file under the credential name the alert code reads, for the three units that alert, then reloads systemd"
+      "find": "   for u in stp-health.service stp-alert@.service stp-invariants.service stp-paid-alert.service; do\n",
+      "replace": "   for u in stp-health.service stp-alert@.service stp-paid-alert.service; do\n",
+      "expect": "FAIL ...it names that file under the credential name the alert code reads, for the four units that alert, then reloads systemd"
+    },
+    {
+      "name": "the drop-in leaves stp-paid-alert out",
+      "find": "   for u in stp-health.service stp-alert@.service stp-invariants.service stp-paid-alert.service; do\n",
+      "replace": "   for u in stp-health.service stp-alert@.service stp-invariants.service; do\n",
+      "expect": "FAIL ...it names that file under the credential name the alert code reads, for the four units that alert, then reloads systemd"
     }
   ]
 }

@@ -40,7 +40,10 @@ AmbientCapabilities=
 ProtectProc=invisible
 UMask=0077
 ProtectSystem=strict
-InaccessiblePaths=-/var/lib/stp-raw -/var/lib/stp-analytics -/var/lib/stp-x402 -/var/lib/pos -/var/lib/stp-impostor-buyers
+# The payment alert outbox (the time and amount of each payment) is walled off as the ledger is (outside audit, 15.12).
+# And the record of payment alerts sent (/var/lib/stp-alerts/paid-sent.json: the ref and time of each payment), with the
+# rest of the alert state, which this bot never uses (outside audit, 15.12).
+InaccessiblePaths=-/var/lib/stp-raw -/var/lib/stp-analytics -/var/lib/stp-x402 -/var/lib/stp-paid -/var/lib/stp-alerts -/var/lib/pos -/var/lib/stp-impostor-buyers
 InaccessiblePaths=-/etc/pos -/etc/stp
 ProtectHome=true
 PrivateTmp=true

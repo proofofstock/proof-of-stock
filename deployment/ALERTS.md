@@ -209,7 +209,7 @@ goes silent. POS's own bot needs no code change, only a new token in two places.
    chmod 0600 /etc/pos/alert-telegram-token /etc/pos/alert.env
    # The token as a credential: a host-only drop-in, written only once the file is there and not empty.
    test -s /etc/pos/alert-telegram-token || { echo 'no token file: no drop-in'; exit 1; }
-   for u in stp-health.service stp-alert@.service stp-invariants.service; do
+   for u in stp-health.service stp-alert@.service stp-invariants.service stp-paid-alert.service; do
      install -d -m 0755 /etc/systemd/system/$u.d
      printf '[Service]\nLoadCredential=alert-telegram-token:/etc/pos/alert-telegram-token\n' > /etc/systemd/system/$u.d/alert-token.conf
    done
@@ -227,7 +227,7 @@ goes silent. POS's own bot needs no code change, only a new token in two places.
 
    **The file and the drop-in go together.** Never remove `/etc/pos/alert-telegram-token` while the drop-in is there:
    the units that alert would stop starting, and the alerts with them. To go back, remove the drop-ins first
-   (`rm /etc/systemd/system/stp-health.service.d/alert-token.conf /etc/systemd/system/stp-alert@.service.d/alert-token.conf /etc/systemd/system/stp-invariants.service.d/alert-token.conf`,
+   (`rm /etc/systemd/system/stp-health.service.d/alert-token.conf /etc/systemd/system/stp-alert@.service.d/alert-token.conf /etc/systemd/system/stp-invariants.service.d/alert-token.conf /etc/systemd/system/stp-paid-alert.service.d/alert-token.conf`,
    `systemctl daemon-reload`), and put `STP_ALERT_TELEGRAM_TOKEN` back in `alert.env`.
 4. The outside check (`.github/workflows/canary.yml`) holds no copy: the public repository has no Actions secret, and
    `stp-health` alerts on the canary's failed runs from the host. If the old secrets are still set, delete them:
@@ -246,6 +246,41 @@ goes silent. POS's own bot needs no code change, only a new token in two places.
 `STP_B20_DIR=/var/lib/stp-b20`. After the release that carries it, as root: `systemctl daemon-reload && systemctl
 restart stp-web`. systemd creates `/var/lib/stp-b20` owned by `pos`; nothing else is needed. Without it the site keeps
 the outbox in memory, and a restart forgets changes not yet told (`base.b20.durable` in `/api/status` says which).
+
+## A message for every paid pass (host step, once)
+
+Owner, 15.12: every pass paid in USDC is one Telegram message, "💵💵💵 Payment received: 0.01 USDC, a 10-minute pass
+(600 units a minute), our own settlement, ref <ref>", within about a minute. The ref is the one the reconcile record
+uses (`node scripts/stocks/x402-ref.mjs <ref>` on the host finds the payment); the text never has the payer or the
+transaction. Its own kind (`x402:paid:*`, 💵 in `scripts/lib/severity.mjs`), not an alarm.
+
+How it travels: the payment module calls `onPaid` once for every pass it grants against USDC that reached payTo (our
+settlement, the CDP facilitator's, a payment found on chain, a late settlement reconciled), never for one refused or not
+known. stp-web appends it to `/var/lib/stp-paid/outbox.jsonl` (`StateDirectory=stp-paid`, `STP_X402_PAID_OUTBOX`); it
+holds no bot token. `stp-paid-alert.timer` runs `scripts/stocks/paid-alert.mjs` every minute as `pos`, which sends what
+it has not sent through the same bot and chat as stp-health and keeps the refs it sent in
+`/var/lib/stp-alerts/paid-sent.json`, so a restart never says a payment twice. The payment ledger is out of its reach.
+A ref is written to that record before its message goes, so a record that cannot be written (a full disk) sends
+nothing and fails the run, never the same payment every minute; a process that dies between the write and Telegram
+loses that one message, which the journal names. Telegram refusing five runs in a row (no token drop-in, a wrong chat)
+fails the run too, so stp-alert@ says it. What was said, or is older than a week, is trimmed out of the outbox, which
+is walled off from stp-tg-bot like the ledger.
+
+After the release that carries it, as root:
+
+```sh
+cd /opt/stp/current
+cp deployment/systemd/stp-web.service deployment/systemd/stp-tg-bot.service deployment/systemd/stp-paid-alert.service deployment/systemd/stp-paid-alert.timer /etc/systemd/system/
+test -s /etc/pos/alert-telegram-token && { install -d -m 0755 /etc/systemd/system/stp-paid-alert.service.d; printf '[Service]\nLoadCredential=alert-telegram-token:/etc/pos/alert-telegram-token\n' > /etc/systemd/system/stp-paid-alert.service.d/alert-token.conf; }
+systemctl daemon-reload
+systemctl restart stp-web.service stp-tg-bot.service
+systemctl enable --now stp-paid-alert.timer
+systemctl start stp-paid-alert.service && journalctl -u stp-paid-alert -n 3 --no-pager
+```
+
+The drop-in line is the one of [A bot of its own](#a-bot-of-its-own), point 3, for this unit: written only when the
+token file is there. Keep any host-only drop-in of `stp-web.service` (the x402 one) when its unit file is copied. Until
+the first payment the outbox does not exist and each run says nothing.
 
 ## The partner key of the live checks
 

@@ -241,6 +241,39 @@ const src = fs.readFileSync(new URL('../scripts/stocks/health-check.mjs', import
 // The daily reminders only work if stp-health hands each check's everyMs to alert() (outside review, 08.12).
 check('stp-health passes a check\'s everyMs on to alert(), so a reminder repeats daily and no faster', /tell: \(ch\) => alert\(\{ key: ch\.key, text: ch\.text, ok: !ch\.bad \}, ch\.everyMs \? \{ everyMs: ch\.everyMs \} : undefined\)/.test(src))
 check('stp-health reads the payment state from its own route and runs the checks on it', src.includes("fetch(site + '/api/status/payments'") && src.includes('checks.push(...paymentChecks({ payments, balanceWei, balanceError, now }))'))
+console.log('the owner\'s payment alert: the site writes each paid pass to its outbox, never to the public status')
+{
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pay-outbox-'))
+  const outbox = path.join(root, 'paid', 'outbox.jsonl')
+  let onPaid = null
+  const fake = (opts) => {
+    onPaid = opts.onPaid
+    return { enabled: true, wallet: WALLET, priceUsd: 0.01, passMinutes: 10, passRate: 600, description: 'a pass', pausedUntil: () => 0, toReconcile: () => [], reconcileUnreadable: () => false, ledgerWritable: () => true, confirmDegraded: () => false, refOfTransaction: () => null, passActive: () => false, passRateOf: () => null, accepts: () => null, purchase: async () => ({ ok: false, status: 402, error: 'no' }) }
+  }
+  const said = []
+  const app = createStocksWeb({ listLocks: false, roots: { base: path.join(root, 'b'), robinhood: path.join(root, 'r') }, fetchImpl: async () => ({ ok: false, status: 503, json: async () => ({}) }),
+    now: () => NOW, log: (m) => said.push(String(m)), analytics: { enabled: false }, exam: { url: null }, x402Module: fake, x402: { paidOutbox: outbox } })
+  const { port } = await app.start(0, '127.0.0.1')
+  try {
+    check('the site hands the module an onPaid hook', typeof onPaid === 'function')
+    const REF = 'd4'.repeat(16)
+    onPaid({ ref: REF, atomic: '10000', passMinutes: 10, passRate: 600, via: 'cdp', at: new Date(NOW).toISOString(), payer: '0x' + '11'.repeat(20), transaction: TX })
+    let lines = []
+    try { lines = fs.readFileSync(outbox, 'utf8').trim().split('\n') } catch (_) { lines = [] }
+    let e = {}
+    try { e = JSON.parse(lines[0]) } catch (_) { e = {} }
+    check('...each paid pass is one line in the outbox: ref, amount, pass, how; no payer, no transaction', lines.length === 1 && e.ref === REF && e.atomic === '10000' && e.via === 'cdp' && !lines[0].includes('11'.repeat(20)) && !lines[0].includes(TX.slice(2)), String(lines[0]))
+    onPaid({ ref: REF, atomic: '10000', passMinutes: 10, passRate: 600, via: 'cdp', at: new Date(NOW).toISOString() })
+    check('...the same ref again writes no second line: the site does not rest on the module calling once (outside audit, 15.12)', fs.readFileSync(outbox, 'utf8').trim().split('\n').length === 1)
+    const st = await (await fetch(`http://127.0.0.1:${port}/stocks/api/status/payments`)).json()
+    check('...and the public payments status names none of it (a payment\'s time and amount would name its payer on chain)', !JSON.stringify(st).includes(REF) && !/paid_|outbox/.test(JSON.stringify(st)), JSON.stringify(st).slice(0, 200))
+    fs.rmSync(path.join(root, 'paid'), { recursive: true, force: true })
+    fs.writeFileSync(path.join(root, 'paid'), 'a file where the directory should be')
+    onPaid({ ref: 'd5'.repeat(16), atomic: '10000', passMinutes: 10, passRate: 600, via: 'own', at: new Date(NOW).toISOString() })
+    check('...an outbox that cannot be written is an ALERT in the journal, by ref, and never throws into the grant', said.some((m) => m.startsWith('[x402] ALERT the payment alert outbox could not be written: ref ' + 'd5'.repeat(16))))
+  } finally { await app.stop?.(); fs.rmSync(root, { recursive: true, force: true }) }
+}
+
 const app = fs.readFileSync(new URL('./stocks-web/app.js', import.meta.url), 'utf8'), canary = fs.readFileSync(new URL('../scripts/canary.mjs', import.meta.url), 'utf8')
 check('the site and the canary count only chain entries of a status, never every key', /chainsOf\(st\)\.map\(\(\[, c\]\) => c\)/.test(app) && /chainsOf\(st\)\.map\(\(\[c, v\]\)/.test(app) && !/Object\.values\(st\)/.test(app) && /'registry_age_s' in s/.test(canary))
 

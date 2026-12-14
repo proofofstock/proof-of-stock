@@ -12,8 +12,9 @@
 // more characters. The first pattern that matches wins. A key no pattern names is sent as medium and said in the
 // journal; scripts/lib/severity.test.mjs fails the suite before that can reach the host.
 
-export const LEVELS = Object.freeze({ critical: '🔴', medium: '🟡', low: '🟢' })
-const RANK = { low: 0, medium: 1, critical: 2 }
+// 💵 paid is not a level of trouble: a pass was paid for (owner, 15.12). Its own kind, ranked with low, never an alarm.
+export const LEVELS = Object.freeze({ critical: '🔴', medium: '🟡', low: '🟢', paid: '💵' })
+const RANK = { low: 0, paid: 0, medium: 1, critical: 2 }
 
 /** [pattern, level]: every alert key the host sends. Keep it in one place. */
 export const ALERT_LEVELS = Object.freeze([
@@ -44,6 +45,7 @@ export const ALERT_LEVELS = Object.freeze([
   ['x402:gas', 'critical'], // below a day's gas the settlement stops
   ['payments:unreadable', 'critical'],
   ['payments:wallet', 'medium'],
+  ['x402:paid:*', 'paid'], // a pass was paid for, one message each (scripts/stocks/paid-alert.mjs)
   // Data aging or degraded; the answers still hold (they say stale or unknown).
   ['readings:*', 'medium'],
   ['run:*', 'medium'],

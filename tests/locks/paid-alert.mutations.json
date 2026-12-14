@@ -1,0 +1,94 @@
+{
+  "_finding": "The owner asked for one Telegram message for every paid pass (15.12). The ways it goes wrong: a payment said twice (a re-run, a second line, a restart), a payer or transaction carried into the outbox or the text, a message Telegram refused counted as sent, or an unreadable sent record taken as empty so every recent payment is said again. Outside audit, 15.12: a sent record that could not be written resent the same payment every minute, Telegram refusing was a green timer, and the outbox only grew.",
+  "target": "scripts/stocks/paid-alert.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/paid-alert.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the same payment twice in one run is sent twice",
+      "find": "    if (rec.sent[e.ref] != null) continue // a second line for the same payment\n",
+      "replace": "    if (false) continue // a second line for the same payment\n",
+      "expect": "FAIL the outbox is trimmed once its lines are sent or a week old"
+    },
+    {
+      "name": "the sent record is never written, so a restart says it all again",
+      "find": "  const write = () => { try { writeImpl(state, rec); return null }",
+      "replace": "  const write = () => { try { return null }",
+      "expect": "FAIL ...nor after a restart"
+    },
+    {
+      "name": "an event carries whatever the module handed over",
+      "find": "  return { ref, atomic, passMinutes, passRate, via, at }",
+      "replace": "  return { ...e, ref, atomic, passMinutes, passRate, via, at }",
+      "expect": "FAIL an event keeps its six fields and drops any other"
+    },
+    {
+      "name": "a message Telegram refused counts as sent",
+      "find": "    if (!r || r.ok !== true) {",
+      "replace": "    if (false) {",
+      "expect": "FAIL Telegram refusing: nothing recorded as sent"
+    },
+    {
+      "name": "an unreadable sent record is taken as empty",
+      "find": "  const j = JSON.parse(raw)\n",
+      "replace": "  let j; try { j = JSON.parse(raw) } catch (_) { j = { sent: {} } }\n",
+      "expect": "FAIL an unreadable sent record"
+    },
+    {
+      "name": "the message goes before its ref is written (outside audit, 15.12)",
+      "find": "    const before = write()\n    if (before) { delete rec.sent[e.ref]; return",
+      "replace": "    const before = null\n    if (before) { delete rec.sent[e.ref]; return",
+      "expect": "FAIL ...and when only the write before the message fails, the message is not sent either"
+    },
+    {
+      "name": "a record that cannot be written still sends (outside audit, 15.12)",
+      "find": "    if (why) return { ...res, error: `the sent record ${state} cannot be written (${why}): nothing sent, so nothing is said every minute` }",
+      "replace": "    if (0) return {}",
+      "expect": "FAIL a sent record that cannot be written: nothing sent, run after run"
+    },
+    {
+      "name": "Telegram refusing for ever is never an error (outside audit, 15.12)",
+      "find": "      if (rec.refusedRuns >= PAID_REFUSED_MAX) return",
+      "replace": "      if (false) return",
+      "expect": "FAIL Telegram refusing PAID_REFUSED_MAX runs in a row is an error"
+    },
+    {
+      "name": "the count of refusals is never cleared (outside audit, 15.12)",
+      "find": "  if (res.sent && rec.refusedRuns) { delete rec.refusedRuns;",
+      "replace": "  if (false) { delete rec.refusedRuns;",
+      "expect": "FAIL ...and one taken message clears the count"
+    },
+    {
+      "name": "the outbox is never trimmed (outside audit, 15.12)",
+      "find": "    try { res.trimmed = trimOutbox(outbox, rec, t) }",
+      "replace": "    try { res.trimmed = 0 }",
+      "expect": "FAIL the outbox is trimmed once its lines are sent or a week old"
+    },
+    {
+      "name": "a trim drops a line not yet said (outside audit, 15.12)",
+      "find": "    if (keep.length) fs.appendFileSync(file, keep.join(''), { mode: 0o600 })\n",
+      "replace": "",
+      "expect": "FAIL ...and a line not yet said stays in the outbox"
+    },
+    {
+      "name": "a trim left half done is not read (outside audit, 15.12)",
+      "find": "const readOutbox = (file) => eventsOf(readText(file + '.trim') + '\\n' + readText(file))",
+      "replace": "const readOutbox = (file) => eventsOf(readText(file))",
+      "expect": "FAIL ...a trim left half done is read and finished"
+    },
+    {
+      "name": "an amount not read is said as a number (outside audit, 15.12, third pass)",
+      "find": "${e.atomic === null ? 'amount unknown (not read from the chain)' : formatUsdc(e.atomic) + ' USDC'}",
+      "replace": "${formatUsdc(e.atomic || '10000') + ' USDC'}",
+      "expect": "FAIL an amount not read is kept as unknown"
+    },
+    {
+      "name": "the ref is named only after the message (outside audit, 15.12, third pass)",
+      "find": "    log(`[paid-alert] sending: ref ${e.ref}`)\n",
+      "replace": "",
+      "expect": "FAIL ...and the ref is in the journal before its message goes"
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+[Unit]
+Description=Proof of Stock: payment alerts every minute
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+AccuracySec=5s
+Persistent=false
+Unit=stp-paid-alert.service
+
+[Install]
+WantedBy=timers.target

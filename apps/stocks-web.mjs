@@ -96,6 +96,7 @@ import { createOldNameCounter } from './stocks-old-tool-names.mjs'
 import { statusPage, usageOf } from './stocks-status.mjs'
 import { trustStripOf, trustStripHtml, withTrustStrip, WINDOW_DAYS as STRIP_DAYS } from './stocks-trust-strip.mjs'
 import { archiveAt } from './stocks-archive.mjs'
+import { appendPaid } from '../scripts/stocks/paid-alert.mjs'
 import { createSeriesStore, createSeriesBudget, parseSeriesQuery, seriesAnswer, SERIES_UNITS } from './stocks-series.mjs'
 import { statsPage, lastRuns, readBotUsage, STATS_GATE } from './stocks-stats.mjs'
 import { createAgentCount } from './stocks-agent-count.mjs'
@@ -622,8 +623,23 @@ export function createStocksWeb ({
     }
     log(m)
   }
+  // Every pass granted against USDC that reached payTo, one line to the outbox the owner's payment alert reads
+  // (scripts/stocks/paid-alert.mjs, owner, 15.12): ref, amount, pass, how settled; never the payer or the transaction.
+  // This process holds no bot token, and the public status cannot carry it (a payment's time and amount name its payer).
+  const paidOutbox = x402Opts.paidOutbox ?? process.env.STP_X402_PAID_OUTBOX ?? ''
+  // One line per ref in this process (outside audit, 15.12): the module calls the hook once per grant, and this does not
+  // rest on it; a replayed payment can never grow the file at request rate.
+  const paidWritten = new Set()
+  const onPaid = (e) => {
+    if (!paidOutbox) return
+    const ref = String(e && e.ref || '')
+    if (paidWritten.has(ref)) return
+    if (paidWritten.size >= 10_000) paidWritten.delete(paidWritten.values().next().value)
+    paidWritten.add(ref)
+    if (!appendPaid(paidOutbox, e)) log(`[x402] ALERT the payment alert outbox could not be written: ref ${String(e && e.ref || '').slice(0, 32)}`)
+  }
   const x402 = x402Module
-    ? x402Module({ ...x402Opts, fetchImpl, now, log: x402Log })
+    ? x402Module({ ...x402Opts, fetchImpl, now, log: x402Log, onPaid })
     : { enabled: false, passActive: () => false, accepts: () => null, purchase: async () => ({ ok: false, error: 'paid passes are not enabled' }) }
   // A purchase the module did not finish: it threw, maybe after the settlement was sent (outside audit, 08.12, B-1). The
   // client is told the outcome is not known, never a bare 500; the owner is told through /api/status and stp-health, as
