@@ -439,6 +439,25 @@ export function onDateLead (b) {
  * @param {string[]} data.chains
  * @param {number} [data.maxHours]  how many hours of readings the site holds (72)
  */
+/**
+ * The checks on a POST body that need nothing but the body: not JSON, a batch, not a JSON-RPC 2.0 message, a bad id or
+ * method. Returns the 400 answer, or null for a message to be handled. Pure: the site runs it before its rate and payment
+ * gate, so a malformed request is refused before anything is charged or paid (pentest, 14.12).
+ */
+export function mcpShapeError (raw) {
+  const bad = (code, message, id = null) => ({ status: 400, json: { jsonrpc: '2.0', id, error: { code, message } } })
+  let msg
+  try { msg = JSON.parse(raw) } catch (_) { return bad(-32700, 'parse error') }
+  if (Array.isArray(msg)) return bad(-32600, 'batches are not supported; send one message per request')
+  if (!msg || typeof msg !== 'object' || msg.jsonrpc !== '2.0') return bad(-32600, 'invalid request')
+  // MCP ids are strings or integers, never null; a method is a string.
+  const idOk = msg.id === undefined || typeof msg.id === 'string' || Number.isInteger(msg.id)
+  if (!idOk) return bad(-32600, 'id must be a string or an integer')
+  if (msg.method !== undefined && typeof msg.method !== 'string') return bad(-32600, 'method must be a string')
+  if (msg.id !== undefined && msg.method === undefined && !('result' in msg || 'error' in msg)) return bad(-32600, 'a request needs a method', msg.id)
+  return null
+}
+
 export function createMcpHttp (data) {
   const tools = toolsFor(data.maxHours || 72)
   // Every answer opens with one plain sentence carrying its counts and verdict, then the JSON. A model that reads only
@@ -666,18 +685,12 @@ export function createMcpHttp (data) {
 
   /** One POST body → { status, json|null }. */
   async function handle (raw, ctx = {}) {
-    const bad = (code, message, id = null) => ({ status: 400, json: { jsonrpc: '2.0', id, error: { code, message } } })
-    let msg
-    try { msg = JSON.parse(raw) } catch (_) { return { status: 400, json: { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error' } } } }
-    if (Array.isArray(msg)) return { status: 400, json: { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'batches are not supported; send one message per request' } } }
-    if (!msg || typeof msg !== 'object' || msg.jsonrpc !== '2.0') return bad(-32600, 'invalid request')
-    // MCP ids are strings or integers, never null; a method is a string.
-    const idOk = msg.id === undefined || typeof msg.id === 'string' || Number.isInteger(msg.id)
-    if (!idOk) return bad(-32600, 'id must be a string or an integer')
-    if (msg.method !== undefined && typeof msg.method !== 'string') return bad(-32600, 'method must be a string')
+    const shape = mcpShapeError(raw)
+    if (shape) return shape
+    const msg = JSON.parse(raw)
     // A notification (no id), or a client's response to us (an id with result or error): accepted, nothing to say back.
     if (msg.id === undefined) return { status: 202, json: null }
-    if (msg.method === undefined) return 'result' in msg || 'error' in msg ? { status: 202, json: null } : bad(-32600, 'a request needs a method', msg.id)
+    if (msg.method === undefined) return { status: 202, json: null } // a client's response to us; the shape check refused the rest
     const reply = (result) => ({ status: 200, json: { jsonrpc: '2.0', id: msg.id, result } })
     // error.data.code: the answer code (evm/core/stocks/answer-codes.mjs) beside JSON-RPC's own number.
     const error = (code, message) => ({ status: 200, json: { jsonrpc: '2.0', id: msg.id, error: { code, message, data: codeFields(code === -32601 ? 'not_found' : code === -32602 || code === -32600 || code === -32700 ? 'bad_arguments' : 'unavailable') } } })

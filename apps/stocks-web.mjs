@@ -74,7 +74,7 @@ import { createWindowCache, readingsOf, seriesPoints } from '../evm/core/stocks/
 import { metaFor, injectMeta, withHead, headOf, SITE_TAGLINE, SITE_HEADLINE } from '../evm/core/stocks/page-meta.mjs'
 import { robotsTxt, securityTxt, sitemapXml, sitemapUrls, docUrl, homeJsonLd, docJsonLd, pageJsonLd, tokenJsonLd } from './stocks-seo.mjs'
 import { uncheckedWords, tokenPage, notFoundPage, versionsOf, lookalikesOf, tokenFaq, dataTime, resolveTicker, tickerOf, titleOf, descriptionOf, shareName, TICKER_RE } from './stocks-token-page.mjs'
-import { createMcpHttp, SUPPORTED_VERSIONS, MAX_VERIFY_BATCH, toolsFor, freshnessOf, GAPS_LIMIT } from './stocks-mcp-http.mjs'
+import { createMcpHttp, mcpShapeError, SUPPORTED_VERSIONS, MAX_VERIFY_BATCH, toolsFor, freshnessOf, GAPS_LIMIT } from './stocks-mcp-http.mjs'
 import { siteBar, siteFootCols, siteFootLine } from './stocks-nav.mjs'
 import { installPlaceholders } from './mcp-install-links.mjs'
 import { buildTokenList, tokenListProblems, TOKEN_LIST_PATH } from './stocks-tokenlist.mjs'
@@ -181,6 +181,36 @@ export const VERIFY_EXAMPLE_ADDRESS = '0xb200000000000000000000397293cb8cda9a10c
 /** Failed purchases a client may make on passGate in PASS_FAIL_WINDOW_MS before it is refused with a 429. */
 export const PASS_FAIL_MAX = 5
 export const PASS_FAIL_WINDOW_MS = 10 * 60e3
+/** At most this many clients' failed-payment windows are kept; past it the oldest window is dropped (pentest, 14.12). */
+export const PASS_FAIL_KEYS_MAX = 10_000
+
+/**
+ * The failed-payment windows per client: get, delete, note(key), size. The table is in the order its windows began (a
+ * new window is moved to the end), so the oldest is always first: the expired ones are dropped from the front, and past
+ * `max` the oldest window goes too. A failure costs O(1) amortised, never a walk of the whole table, and memory has a
+ * bound (pentest, 14.12: past 10,000 clients every failure walked them all, and nothing capped it). A window dropped
+ * early only gives that client its PASS_FAIL_MAX tries again.
+ */
+export function createFailTable ({ now = Date.now, max = PASS_FAIL_KEYS_MAX, windowMs = PASS_FAIL_WINDOW_MS } = {}) {
+  const m = new Map()
+  let visited = 0 // entries the sweeps have looked at, in all: what a test reads to know no failure walks the table
+  return {
+    get visited () { return visited },
+    get: (key) => m.get(key),
+    delete: (key) => m.delete(key),
+    get size () { return m.size },
+    note (key) {
+      const t = now()
+      const old = m.get(key)
+      let f = old
+      if (!(old && t - old.since < windowMs)) { f = { since: t, n: 0 }; m.delete(key) }
+      f.n++
+      m.set(key, f)
+      for (const [k, v] of m) { visited++; if (t - v.since >= windowMs || m.size > max) m.delete(k); else break }
+      return f
+    },
+  }
+}
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const STATIC_DIR = path.join(HERE, 'stocks-web')
@@ -2098,17 +2128,15 @@ export function createStocksWeb ({
     const waitS = Math.max(1, Math.ceil((PASS_FAIL_WINDOW_MS - (now() - f.since)) / 1000)), waitM = Math.ceil(waitS / 60)
     return { waitS, error: `too many failed payments from this client; try again in ${waitM} minute${waitM === 1 ? '' : 's'}` }
   }
-  function failNoted (key) {
-    const old = passFails.get(key)
-    const f = old && now() - old.since < PASS_FAIL_WINDOW_MS ? old : { since: now(), n: 0 }
-    f.n++
-    passFails.set(key, f)
-    if (passFails.size > 10000) for (const [k, v] of passFails) if (now() - v.since >= PASS_FAIL_WINDOW_MS) passFails.delete(k)
-  }
+  function failNoted (key) { passFails.note(key) }
 
   // `who`, when given, is told what this gate verified: who.partner = true for a partner key it charged (the reserve of
   // node answers counts such a caller as paid, as it does a live pass; owner, 10.12).
-  async function limitGate (req, res, { units = 1, cors = {}, headers = {}, mcp = false, charge = null, who = null } = {}) {
+  // `payLater`: a refused client that sent a payment is not charged here. The gate answers what it can without the payment
+  // (a partner, the limit with no payment, a live pass, the failed-payment cap) and otherwise returns a function that takes
+  // the payment when called, so the route can check its request first and still have counted it (pentest, 14.12; outside
+  // audit of the fix: /mcp meters before it reads the body, and pays only for a request it will answer).
+  async function limitGate (req, res, { units = 1, cors = {}, headers = {}, mcp = false, charge = null, who = null, payLater = false } = {}) {
     // A partner key is charged to its own minute (apps/partner-keys.mjs), never to the address; a key this server does
     // not hold is refused with the reason, never quietly served on the free minute.
     const pk = signals.keys.fromRequest(req)
@@ -2143,6 +2171,10 @@ export function createStocksWeb ({
       send(res, 429, mcp ? { jsonrpc: '2.0', id: null, error: { code: -32000, message: capped.error } } : { error: capped.error, retry_after_s: capped.waitS }, undefined, { ...headers, ...cors, ...noStore, 'retry-after': String(capped.waitS) })
       return true
     }
+    const buy = () => limitBuy(req, res, { key, ip, pay, units, charge, headers, cors, mcp, noStore })
+    return payLater ? buy : buy()
+  }
+  async function limitBuy (req, res, { key, ip, pay, units, charge, headers, cors, mcp, noStore }) {
     // The route it was paid on goes to the facilitator with the payment (30.11, the x402 Bazaar). The free routes carry no
     // Bazaar extension: they answer 200 to a stranger, and the Bazaar lists only a route that answers a stranger with 402.
     const r = await purchaseOrUnknown(pay.header, key, { resource: resourceOf(req), extensions: null }, 'limit')
@@ -2204,7 +2236,7 @@ export function createStocksWeb ({
     for (const [h, v] of Object.entries({ ...PAY_EXPOSE, ...receiptHeaders(r, pay.version) })) res.setHeader(h, v)
     return false
   }
-  const passFails = new Map() // client key -> { since, n }: failed purchases on passGate in the current window
+  const passFails = createFailTable({ now }) // client key -> { since, n }: failed purchases in the current window
 
   /**
    * Case events older than CASES_FREE_DAYS days (/api/history/cases): a live pass goes
@@ -2256,8 +2288,13 @@ export function createStocksWeb ({
       return send(res, 302, '', 'text/plain', { location: publicOrigin + publicPath + '/#mcp', 'cache-control': 'no-store' })
     }
     if (req.method !== 'POST') return send(res, 405, { error: 'POST one JSON-RPC message; this server offers no SSE stream' }, undefined, { ...MCP_HEADERS, allow: 'POST, OPTIONS' })
+    // Metered first, paid last (pentest, 14.12, and the outside audit of its fix). The rate gate counts the request before
+    // its body is read, so a client past its minute is answered without it, and a malformed request costs a unit as any
+    // other. A payment that comes with a refused request is held: it is taken only once the request has passed every
+    // check below, so nobody pays and is then told 415, 400 or 413. The body read is bounded by MCP_MAX_BODY.
     const who = {}
-    if (await limitGate(req, res, { mcp: true, headers: MCP_HEADERS, who })) return
+    const gate = await limitGate(req, res, { mcp: true, headers: MCP_HEADERS, who, payLater: true })
+    if (gate === true) return
     // A JSON-RPC message is JSON. Anything else is 415 (external audit, 12.11): text/plain and form bodies are what a
     // browser can send from another site without asking first.
     if (!/^application\/json\s*(;|$)/i.test(String(req.headers['content-type'] || ''))) return send(res, 415, { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Content-Type must be application/json' } }, undefined, MCP_HEADERS)
@@ -2268,6 +2305,10 @@ export function createStocksWeb ({
     let size = 0
     for await (const c of req) { size += c.length; if (size > MCP_MAX_BODY) return send(res, 413, { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'request too large' } }, undefined, MCP_HEADERS); chunks.push(c) }
     const raw = Buffer.concat(chunks).toString('utf8')
+    // Not JSON, a batch, not JSON-RPC 2.0, a bad id or method: the same 400 mcp.handle gives, before any gate.
+    const shape = mcpShapeError(raw)
+    if (shape) return send(res, shape.status, shape.json, undefined, MCP_HEADERS)
+    if (typeof gate === 'function' && await gate()) return
     // A batch verify is several lookups: it counts one unit per ten addresses beyond the first ten.
     const extra = batchUnits(raw) - 1
     const charge = {}

@@ -11,6 +11,7 @@ import os from 'node:os'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import crypto from 'node:crypto'
+import http from 'node:http'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createStocksWeb as createWeb, SECURITY_HEADERS, PAGE_CACHE_MS, MCP_REGISTRY_AUTH_RE, GLAMA_CLAIM_RE, GLAMA_CLAIM_PATH, INDEX402_PATH, INDEX402_HASH_RE } from './stocks-web.mjs'
 import { CO_READERS } from './stocks-co-issuers.mjs'
@@ -588,6 +589,44 @@ if (!x402mod) {
       let last
       for (let i = 0; i < 6; i++) { last = await hit('/stocks/api/find?chain=base&q=nvda', { headers: { ...ip5, 'x-payment': forged } }); free.push(last.status) }
       check('on a free route over its minute, five failed payments are refused as payments; the sixth is a 429 before any verification', free.slice(0, 5).every((x) => x === 402) && free[5] === 429 && /too many failed payments/.test((await last.json()).error || ''), free.join(','))
+    }
+    {
+      // /mcp counts a request before it reads the body, and takes a payment only for a request it will answer (pentest,
+      // 14.12, and the outside audit of the fix). A spy on the chain: every settlement broadcast lands in sentNonce.
+      const ip6 = { 'x-real-ip': '203.0.113.49' }
+      for (let i = 0; i < 61; i++) await hit('/stocks/api/find?chain=base&q=nvda', { headers: ip6 })
+      const payer6 = crypto.randomBytes(32) // a payer of its own: the one above bought a pass minutes ago (its cooldown)
+      const mcpPost = (body, extra = {}) => hit('/stocks/mcp', { method: 'POST', headers: { ...ip6, 'content-type': 'application/json', 'x-payment': buildPayment({ payerKey: payer6, payTo, valueAtomic: 10000n, now: t }).header, ...extra }, body })
+      const good = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' })
+      const sentBefore = sentNonce.size
+      const bad = [
+        ['a body that is not JSON', await mcpPost('{not json')],
+        ['a batch', await mcpPost(JSON.stringify([{ jsonrpc: '2.0', id: 1, method: 'tools/list' }]))],
+        ['not JSON-RPC 2.0', await mcpPost(JSON.stringify({ id: 1, method: 'tools/list' }))],
+        ['an id with no method', await mcpPost(JSON.stringify({ jsonrpc: '2.0', id: 1 }))],
+        ['text/plain', await mcpPost(good, { 'content-type': 'text/plain' })],
+        ['an unknown MCP-Protocol-Version', await mcpPost(good, { 'mcp-protocol-version': '1999-01-01' })],
+        ['a body past the cap', await mcpPost(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', pad: 'x'.repeat(20_000) }))],
+      ]
+      check('/mcp: a malformed request with a payment, over the free minute, is refused as malformed and settles nothing', bad.every(([, r]) => [400, 413, 415].includes(r.status) && !r.headers.get('x-payment-response')) && sentNonce.size === sentBefore, bad.map(([w, r]) => w + ':' + r.status).join(', ') + ' broadcasts ' + (sentNonce.size - sentBefore))
+      // The positive control: the same kind of payment on a well-formed request is taken to the chain, once.
+      const paid = await mcpPost(good)
+      check('...while the same payment on a well-formed request goes to the chain', sentNonce.size === sentBefore + 1 && ![400, 413, 415, 429].includes(paid.status), paid.status + ' broadcasts ' + (sentNonce.size - sentBefore))
+    }
+    {
+      // Metered before the body (outside audit of the fix): a client past its free minute is answered without its body
+      // being read. The request below sends its headers and part of a body, then waits; only an answer that comes
+      // without the rest proves the body was not read. Malformed requests in the minute cost a unit each.
+      const ip7 = { 'x-real-ip': '203.0.113.50' }
+      const codes = []
+      for (let i = 0; i < 60; i++) codes.push((await hit('/stocks/mcp', { method: 'POST', headers: { ...ip7, 'content-type': 'application/json' }, body: '{not json' })).status)
+      const early = await new Promise((resolve) => {
+        const rq = http.request({ host: '127.0.0.1', port: pp, path: '/stocks/mcp', method: 'POST', headers: { ...ip7, 'content-type': 'application/json', 'content-length': '1000' } }, (r) => { r.resume(); resolve(r.statusCode); rq.destroy() })
+        rq.on('error', () => {})
+        rq.write('{"jsonrpc":"2.0",')
+        setTimeout(() => { resolve('no answer without the body'); rq.destroy() }, 3000)
+      })
+      check('/mcp: malformed requests count against the minute, and the next one is refused before its body is read', codes.every((c) => c === 400) && early === 402, codes.filter((c) => c !== 400).join(',') + ' then ' + early)
     }
     // x402 v2 end to end with the real module (22.11): the offer read from /api/pass's PAYMENT-REQUIRED is what the
     // payer echoes back as accepted; the module verifies and settles it like v1, and the receipt is v2.

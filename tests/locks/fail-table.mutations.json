@@ -1,0 +1,40 @@
+{
+  "_finding": "Pentest, 14.12: the failed-payment table per client had no bound, and past 10,000 clients every failure walked the whole table. The ways it goes wrong: no bound, a walk of the whole table on each failure, a restarted window left in its old place so the oldest-first order breaks, or a count that never starts again.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/fail-table.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "no bound on the table",
+      "find": "if (t - v.since >= windowMs || m.size > max) m.delete(k)",
+      "replace": "if (t - v.since >= windowMs) m.delete(k)",
+      "expect": "FAIL the table never holds more than its bound"
+    },
+    {
+      "name": "a restarted window keeps its old place",
+      "find": "f = { since: t, n: 0 }; m.delete(key) }",
+      "replace": "f = { since: t, n: 0 } }",
+      "expect": "FAIL ...the expired windows are dropped from the front"
+    },
+    {
+      "name": "the count never starts again",
+      "find": "if (!(old && t - old.since < windowMs)) {",
+      "replace": "if (!old) {",
+      "expect": "FAIL ...and a failure past the window starts a new one"
+    },
+    {
+      "name": "the bound is not the module's",
+      "find": "export const PASS_FAIL_KEYS_MAX = 10_000",
+      "replace": "export const PASS_FAIL_KEYS_MAX = 1e9",
+      "expect": "FAIL ...and the bound and the window are the module's own"
+    },
+    {
+      "name": "the walk does not stop at the first live window",
+      "find": "m.delete(k); else break }",
+      "replace": "m.delete(k) }",
+      "expect": "FAIL 60,000 failures from distinct clients"
+    }
+  ]
+}
