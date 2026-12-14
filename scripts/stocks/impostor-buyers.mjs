@@ -144,6 +144,7 @@ export const CREATORS_FILE = 'impostor-creators.json'
 export const HONEST_SCHEMA = 1
 /** Creators asked per run (one receipt each), at most; a first mint not answered is asked again, CREATOR_TRIES runs. */
 export const CREATORS_PER_RUN = 20
+const BASE_CREATION_BLOCKS_PER_RUN = 10
 export const CREATOR_TRIES = 3
 /** keccak256("Transfer(address,address,uint256)") */
 export const TRANSFER = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef'
@@ -620,7 +621,7 @@ export async function runBuyers ({ chain, dir, list, listed = new Set(), state, 
   const ask = rpcClient({ fetchImpl, urls: urls.calls, budget, sleep, paceMs, now })
   const askLogs = rpcClient({ fetchImpl, urls: urls.logs, budget, sleep, paceMs, now, spanOf: logsSpanOf(chain, urls.wide, env) })
   const pm = V4_POOL_MANAGERS[chain] || null
-  const items = (list || []).map((i) => ({ address: low(i && i.address), deployer: i && i.deployer ? low(i.deployer) : null })).filter((i) => ADDR.test(i.address) && !listed.has(i.address))
+  const items = (list || []).map((i) => ({ address: low(i && i.address), deployer: i && i.deployer ? low(i.deployer) : null, firstSeen: Date.parse(i?.first_seen_at) || 0 })).filter((i) => ADDR.test(i.address) && !listed.has(i.address))
   // A token an issuer lists is no look-alike: not read, and what was kept of it goes now, salt-hashed buyers too.
   let listedDropped = 0
   for (const a of Object.keys(state.tokens)) if (listed.has(a)) { delete state.tokens[a]; listedDropped++ }
@@ -672,6 +673,41 @@ export async function runBuyers ({ chain, dir, list, listed = new Set(), state, 
       sum.bisected++
     }
     save()
+    // Base already knows the first block with code. Look for direct creation without waiting for transfer history.
+    if (chain === 'base') {
+      sum.creation_blocks_failed = 0
+      const byBlock = new Map()
+      const newest = [...items].sort((a, b) => b.firstSeen - a.firstSeen)
+      for (const i of newest) {
+        const t = state.tokens[i.address]
+        if (i.deployer || creators[i.address] || !Number.isInteger(t.start) || t.start <= 0 || t.creation_checked_at_block === t.start) continue
+        if (!byBlock.has(t.start)) byBlock.set(t.start, [])
+        byBlock.get(t.start).push(i.address)
+      }
+      for (const [block, addresses] of [...byBlock].slice(0, BASE_CREATION_BLOCKS_PER_RUN)) {
+        if (now() > deadline || budget.calls - budget.spent <= BASE_CREATION_BLOCKS_PER_RUN) break
+        let receipts
+        try { receipts = await ask('eth_getBlockReceipts', [hex(block)]) } catch (_) { sum.creation_blocks_failed++; continue }
+        if (!Array.isArray(receipts) || receipts.length === 0 || receipts.some((r) => parseInt(r?.blockNumber, 16) !== block)) {
+          sum.creation_blocks_failed++
+          continue
+        }
+        const creations = new Map(receipts.filter((r) => r.status === '0x1' && ADDR.test(low(r.contractAddress)) && ADDR.test(low(r.from))).map((r) => [low(r.contractAddress), low(r.from)]))
+        let found = 0
+        for (const address of addresses) {
+          const creator = creations.get(address)
+          if (creator) {
+            creators[address] = { creator, block, how: 'creation' }
+            addKin(state.tokens[address], keyOf(creator))
+            found++
+          }
+        }
+        if (found) writeCreators(dir, chain, creators)
+        sum.creators_found += found
+        for (const address of addresses) state.tokens[address].creation_checked_at_block = block
+      }
+      save()
+    }
     // Creators: one receipt per look-alike whose first mint was read and whose creator is not kept yet (see the header).
     let askedCreators = 0
     for (const i of items) {

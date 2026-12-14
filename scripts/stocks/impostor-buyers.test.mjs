@@ -128,6 +128,24 @@ const tmpdir = () => tempDir('stp-buyers-')
 const noSleep = async () => {}
 const run = (node, dir, extra = {}) => { const state = readState(dir, 'base'); return runBuyers({ chain: 'base', dir, list, state, fetchImpl: node.fetch, env: {}, sleep: noSleep, paceMs: 0, now: () => Date.parse('2026-12-08T12:00:00Z'), ...extra }).then((s) => ({ s, state })) }
 
+{
+  const dir = tmpdir()
+  const node = fakeNode()
+  let receiptCalls = 0
+  const fetchImpl = (url, opts) => {
+    const { method } = JSON.parse(opts.body)
+    if (method !== 'eth_getBlockReceipts') return node.fetch(url, opts)
+    receiptCalls++
+    return { ok: true, json: async () => ({ result: [{ blockNumber: '0x3e8', status: '0x1', contractAddress: FAKE, from: DEP }] }) }
+  }
+  const extra = { fetchImpl, list: [{ address: FAKE }, { address: FAKE2 }] }
+  await run(node, dir, extra)
+  const creators = readCreators(dir, 'base')
+  check('Base finds direct creation before the mint scan and only attributes the matching receipt', creators[FAKE]?.creator === DEP && creators[FAKE]?.how === 'creation' && !creators[FAKE2])
+  await run(node, dir, extra)
+  check('Base reads one receipt block for both contracts and remembers a completed check', receiptCalls === 1)
+}
+
 /** The story: every kind of move, buys and not. */
 function story (node) {
   const tx = {}
