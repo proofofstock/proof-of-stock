@@ -2106,7 +2106,9 @@ export function createStocksWeb ({
   // free nodes first and slots read only on a change (apps/code-reader.mjs); the host's node simulate_buy asks is the
   // last resort, and only it takes one of simulate_buy's node answers (NODE_ANSWERS_PER_MIN). A request reads it from memory.
   let codeOn = codeOpts.enabled === true
-  const codeReader = createCodeReader({ fetchImpl: codeOpts.fetchImpl || simOpts.fetchImpl || fetchImpl, env: codeOpts.env || simOpts.env || process.env, now, log, permit: () => simulator.nodePermit() })
+  // Its reading is kept across restarts in STP_CODE_DIR (a test passes its own `dir`, or none): a restart carries on from
+  // it instead of reading every slot and code again (apps/code-reader.mjs).
+  const codeReader = createCodeReader({ fetchImpl: codeOpts.fetchImpl || simOpts.fetchImpl || fetchImpl, env: codeOpts.env || simOpts.env || process.env, now, log, permit: () => simulator.nodePermit(), dir: codeOpts.dir !== undefined ? codeOpts.dir : (process.env.STP_CODE_DIR || null) })
   /** Every address a fresh list names on a chain (the issuer's trusted records and the co-issuers'): what is read. */
   function refreshCode () {
     if (!codeOn) return Promise.resolve()

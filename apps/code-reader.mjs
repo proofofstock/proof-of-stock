@@ -54,15 +54,28 @@
 //   reading stays and ages out.
 // ⚠ COUNTED BY NODE AND METHOD. Every call is counted per chain and UTC day, the host's node apart from the free ones,
 //   by method (status(), /api/status code_reader), so stp-health can alert on a day's host calls past a budget.
+// ⚠ A RESTART CARRIES ON FROM DISK (node budget, 15.12: every restart of stp-web read every slot and code again, and the
+//   free nodes refused that whole read, so it fell to the host's paid node, once a deploy). With a state directory
+//   (`dir`, STP_CODE_DIR on the host) each chain's reading, the code hashes and the beacons are written after every
+//   cycle that answered (`code-reader-<chain>.json`, written whole and renamed into place), and read back once, before
+//   the chain's first cycle. A restart then goes on as the next cycle would have: an events read from the kept block,
+//   no code read again, a whole read only when FULL_READ_EVERY_MS has passed since the kept one or the gap is wider than
+//   LOGS_GAP_MAX. A kept fingerprint is served under the same freshness rules as a new one. A file that is not whole and
+//   well formed is not used at all: the cycle reads every slot, as without one.
+// ⚠ A WHOLE READ FITS THE FREE NODES (15.12): Base's keyless nodes refuse 200-call batches at a quarter-second pace (429,
+//   413, a per-second request limit), measured on a whole read of the Coinbase list. A free node is asked FREE_BATCH
+//   calls at a time, at most one batch a FREE_PACE_MS, which two of them answered whole and agreed on.
 // ⚠ A FAILED CYCLE CHANGES NOTHING. Readings are replaced only by a cycle that answered every slot and code read; a
 //   per-call error inside an HTTP 200, or a head behind the last reading's, fails the cycle at that node (outside review,
 //   10.12). A beacon that does not answer leaves its tokens without a fingerprint in that cycle, counted. A failure is
 //   logged with a fixed word, never a provider's text.
+import fs from 'node:fs'
+import path from 'node:path'
 import { rpcUrlOf, ONCHAIN, NOT_YET, NOT_YET_TRIES, NOT_YET_PAUSE_MS } from '../scripts/stocks/onchain-pools.mjs'
 import { logsSpanFor, logsFitting } from '../scripts/stocks/rpc-operators.mjs'
 import { DINARI_RPCS } from '../evm/core/stocks/registries.mjs'
 import { keccak256 } from '../evm/core/stocks/evm-tx.mjs'
-import { PROXY_SLOTS, PROXY_KINDS, BEACON_IMPLEMENTATION_CALL, FULL_READ_EVERY_S, codeKeccak, hasDelegatecall, implementationOf, resolveProxy, fingerprintOf, carriedFingerprint } from '../evm/core/stocks/code-fingerprint.mjs'
+import { PROXY_SLOTS, PROXY_KINDS, BEACON_IMPLEMENTATION_CALL, FULL_READ_EVERY_S, FINGERPRINT_SCHEME, codeKeccak, hasDelegatecall, implementationOf, resolveProxy, fingerprintOf, carriedFingerprint } from '../evm/core/stocks/code-fingerprint.mjs'
 
 /** Calls per JSON-RPC batch. */
 export const CHUNK = 200
@@ -101,13 +114,19 @@ const TOPIC_LIST = Object.values(UPGRADE_TOPICS)
  * kind is read every cycle: EIP-1822's setter emits CodeUpdated, and the pre-1967 slot and an unknown proxy promise none.
  */
 export const CARRIED_PROXY_KINDS = Object.freeze(['eip1967', 'eip1967_beacon'])
+/** Calls per batch to a free node, and the least pause between two of its batches (see the header). */
+export const FREE_BATCH = 20
+export const FREE_PACE_MS = 1000
+/** The state file's schema. */
+export const STATE_VERSION = '1.0'
 /**
- * The free nodes a cycle asks first, per chain, in order, each paced (paceMs between two batches). Base: the same
- * keyless nodes the Dinari list reader asks (evm/core/stocks/registries.mjs DINARI_RPCS: publicnode, Pocket, 1RPC,
- * Blast, base.org). Robinhood Chain: its public node, the only one known.
+ * The free nodes a cycle asks first, per chain, in order, each paced (paceMs between two batches) and batched (batch
+ * calls a batch). Base: the same keyless nodes the Dinari list reader asks (evm/core/stocks/registries.mjs DINARI_RPCS:
+ * publicnode, Pocket, 1RPC, Blast, base.org), FREE_BATCH at a time, at least FREE_PACE_MS apart. Robinhood Chain: its
+ * public node, the only one known.
  */
 export const CODE_FREE_RPCS = Object.freeze({
-  base: Object.freeze((DINARI_RPCS[8453] || []).map(({ url, paceMs }) => Object.freeze({ url, paceMs }))),
+  base: Object.freeze((DINARI_RPCS[8453] || []).map(({ url, paceMs }) => Object.freeze({ url, paceMs: Math.max(paceMs ?? 0, FREE_PACE_MS), batch: FREE_BATCH }))),
   robinhood: Object.freeze([Object.freeze({ url: ONCHAIN.robinhood.rpc, paceMs: 250 })]),
 })
 const ADDRESS = /^0x[0-9a-f]{40}$/
@@ -115,6 +134,38 @@ const ADDRESS = /^0x[0-9a-f]{40}$/
 const sameUrl = (u) => String(u).trim().replace(/\/+$/, '').replace(/^[a-z]+:\/\/[^/]+/i, (h) => h.toLowerCase())
 const QTY = /^0x[0-9a-f]{1,16}$/i
 const EMPTY_CODE_KECCAK = codeKeccak('0x')
+
+const HEX32 = /^0x[0-9a-f]{64}$/
+const isoOk = (x) => typeof x === 'string' && Number.isFinite(Date.parse(x))
+const blockOk = (n) => Number.isSafeInteger(n) && n > 0
+/** A kept fingerprint as fingerprintOf / carriedFingerprint write it, at or under the reading's block. */
+function keptFingerprint (fp, block) {
+  if (!fp || typeof fp !== 'object' || fp.scheme !== FINGERPRINT_SCHEME || !ADDRESS.test(String(fp.address)) || !HEX32.test(String(fp.code_keccak)) || typeof fp.digest !== 'string') return false
+  if (fp.proxy != null && fp.proxy !== 'unknown' && !PROXY_KINDS.includes(fp.proxy)) return false
+  if (fp.implementation != null && (!ADDRESS.test(String(fp.implementation)) || !HEX32.test(String(fp.implementation_code_keccak)))) return false
+  if (!blockOk(fp.block) || !blockOk(fp.slots_read_block) || fp.slots_read_block > fp.block || fp.block > block) return false
+  return isoOk(fp.read_at) && isoOk(fp.slots_read_at) && typeof fp.basis === 'string'
+}
+/**
+ * A chain's state file as the reader keeps it, or null when any part of it is not what save() writes: then nothing of
+ * it is used.
+ */
+export function stateOf (chain, j) {
+  if (!j || typeof j !== 'object' || j._schema_version !== STATE_VERSION || j.chain !== chain) return null
+  if (!blockOk(j.block) || !Number.isFinite(j.at) || !Number.isFinite(j.full_at) || j.full_at > j.at || !['full', 'events'].includes(j.mode)) return null
+  if (!Array.isArray(j.fingerprints) || !Array.isArray(j.codes) || !Array.isArray(j.beacons)) return null
+  if (!j.fingerprints.every((fp) => keptFingerprint(fp, j.block))) return null
+  if (!j.codes.every((c) => Array.isArray(c) && c.length === 3 && ADDRESS.test(String(c[0])) && HEX32.test(String(c[1])) && c[1] !== EMPTY_CODE_KECCAK && typeof c[2] === 'boolean')) return null
+  if (!j.beacons.every((b) => Array.isArray(b) && b.length === 2 && ADDRESS.test(String(b[0])) && ADDRESS.test(String(b[1])))) return null
+  // A fingerprint is kept only beside its token's code hash: a reading whose code is missing is not whole.
+  const codeOf = new Map(j.codes.map(([a, h, d]) => [a, { hash: h, delegates: d }]))
+  if (!j.fingerprints.every((fp) => codeOf.get(fp.address)?.hash === fp.code_keccak)) return null
+  return {
+    reading: { block: j.block, at: j.at, fullAt: j.full_at, byAddress: new Map(j.fingerprints.map((fp) => [fp.address, fp])), mode: j.mode, host: Boolean(j.host), everyCycle: Number.isSafeInteger(j.every_cycle) ? j.every_cycle : 0 },
+    codes: [...codeOf],
+    beacons: j.beacons.map(([a, b]) => [a, b]),
+  }
+}
 
 /** One JSON-RPC batch: each call's result (null on an error or no answer), with the errors' own words beside them. */
 async function batchCall (fetchImpl, url, calls) {
@@ -148,8 +199,9 @@ async function batchCall (fetchImpl, url, calls) {
  * @param {Function} [o.log]
  * @param {object} [o.freeRpcs]   chain -> [{ url, paceMs }]: the free nodes, asked first (CODE_FREE_RPCS)
  * @param {number|null} [o.paceMs] replaces every free node's own pause between batches (tests)
+ * @param {string|null} [o.dir]    where each chain's reading is kept across restarts (STP_CODE_DIR), or null
  */
-export function createCodeReader ({ fetchImpl, env = process.env, now = Date.now, permit = () => true, log = () => {}, notYetPauseMs = NOT_YET_PAUSE_MS, freeRpcs = CODE_FREE_RPCS, paceMs = null } = {}) {
+export function createCodeReader ({ fetchImpl, env = process.env, now = Date.now, permit = () => true, log = () => {}, notYetPauseMs = NOT_YET_PAUSE_MS, freeRpcs = CODE_FREE_RPCS, paceMs = null, dir = null } = {}) {
   const codes = new Map() // chain|address -> { hash, delegates }: non-empty runtime code, immutable since EIP-6780
   const readings = new Map() // chain -> { block, at, fullAt, byAddress: Map(address -> fingerprint) }
   const beacons = new Map() // chain|token -> its beacon last cycle: asked implementation() in the next read of the token
@@ -172,8 +224,8 @@ export function createCodeReader ({ fetchImpl, env = process.env, now = Date.now
   function nodesOf (chain) {
     const raw = env[`STP_CODE_RPC_FREE_${String(chain).toUpperCase()}`]
     const free = raw == null || raw === ''
-      ? (freeRpcs[chain] || []).map((n) => ({ url: n.url, paceMs: n.paceMs ?? 250 }))
-      : String(raw).trim() === 'off' ? [] : String(raw).split(',').map((x) => x.trim()).filter((x) => /^https:\/\/[^\s,]+$/.test(x)).map((url) => ({ url, paceMs: 250 }))
+      ? (freeRpcs[chain] || []).map((n) => ({ url: n.url, paceMs: n.paceMs ?? 250, batch: n.batch ?? CHUNK }))
+      : String(raw).trim() === 'off' ? [] : String(raw).split(',').map((x) => x.trim()).filter((x) => /^https:\/\/[^\s,]+$/.test(x)).map((url) => ({ url, paceMs: FREE_PACE_MS, batch: FREE_BATCH }))
     const own = rpcUrlOf(chain, env)
     const nodes = []
     const seen = new Set()
@@ -184,7 +236,46 @@ export function createCodeReader ({ fetchImpl, env = process.env, now = Date.now
     return nodes
   }
 
+  /** A chain's state file. */
+  const stateFile = (chain) => path.join(dir, `code-reader-${chain}.json`)
+  const loaded = new Set()
+  /**
+   * The chain's kept reading, read once, before its first cycle: kept only when every part of it is well formed, else
+   * nothing of it (the cycle then reads every slot). Never throws.
+   */
+  function load (chain) {
+    if (!dir || loaded.has(chain)) return
+    loaded.add(chain)
+    let j
+    try { j = JSON.parse(fs.readFileSync(stateFile(chain), 'utf8')) } catch (e) { if (e && e.code !== 'ENOENT') log(`[code] ${chain}: state_unreadable`); return }
+    const st = stateOf(chain, j)
+    if (!st) { log(`[code] ${chain}: state_unreadable`); return }
+    for (const [a, e] of st.codes) if (!codes.has(key(chain, a))) keepEntry(chain, a, e)
+    for (const [a, b] of st.beacons) if (!beacons.has(key(chain, a))) beacons.set(key(chain, a), b)
+    if (!readings.has(chain)) readings.set(chain, st.reading)
+  }
+  /** Write the chain's reading, its code hashes and its beacons, whole: a temporary file renamed into place. Never throws. */
+  function save (chain) {
+    if (!dir) return
+    const r = readings.get(chain)
+    if (!r) return
+    const pre = chain + '|'
+    const body = {
+      _schema_version: STATE_VERSION, chain, block: r.block, at: r.at, full_at: r.fullAt, mode: r.mode, host: r.host, every_cycle: r.everyCycle,
+      fingerprints: [...r.byAddress.values()],
+      codes: [...codes].filter(([k]) => k.startsWith(pre)).map(([k, e]) => [k.slice(pre.length), e.hash, e.delegates]),
+      beacons: [...beacons].filter(([k]) => k.startsWith(pre)).map(([k, b]) => [k.slice(pre.length), b]),
+    }
+    const f = stateFile(chain), tmp = f + '.tmp'
+    try {
+      fs.mkdirSync(dir, { recursive: true })
+      fs.writeFileSync(tmp, JSON.stringify(body))
+      fs.renameSync(tmp, f)
+    } catch (_) { log(`[code] ${chain}: state_unwritten`) }
+  }
+
   async function cycle (chain, addresses) {
+    load(chain)
     const list = [...new Set(addresses.map((a) => String(a).toLowerCase()).filter((a) => ADDRESS.test(a)))]
     if (!list.length) return
     const nodes = nodesOf(chain)
@@ -208,11 +299,12 @@ export function createCodeReader ({ fetchImpl, env = process.env, now = Date.now
   function callerOf (chain, node) {
     const url = node.url
     const pause = paceMs ?? node.paceMs ?? 0
+    const size = Math.max(1, Math.min(CHUNK, node.batch ?? CHUNK))
     return async (calls) => {
       const out = []
-      for (let i = 0; i < calls.length; i += CHUNK) {
+      for (let i = 0; i < calls.length; i += size) {
         if (i > 0 && pause > 0) await new Promise((resolve) => setTimeout(resolve, pause))
-        const part = calls.slice(i, i + CHUNK)
+        const part = calls.slice(i, i + size)
         // ⚠ "BLOCK NOT FOUND" IS ASKED AGAIN, A BOUNDED NUMBER OF TIMES (peg audit, 05.12): a public RPC is a pool of nodes,
         //   and the one that gets the batch can be a block behind the one that named the head. NOT_YET_TRIES in all,
         //   notYetPauseMs apart; then the cycle fails as before and the last reading stays.
@@ -277,6 +369,7 @@ export function createCodeReader ({ fetchImpl, env = process.env, now = Date.now
     // Fingerprints of a kind that is never carried: read every cycle, so few is the point (status, /api/status).
     const everyCycle = [...byAddress.values()].filter((fp) => fp.proxy && !CARRIED_PROXY_KINDS.includes(fp.proxy)).length
     readings.set(chain, { block, at: readAt, fullAt: full ? readAt : last.fullAt, byAddress, mode: full ? 'full' : 'events', host: node.host, everyCycle })
+    save(chain)
     counters.cycles++
     if (full) counters.full_reads++; else counters.event_reads++
   }

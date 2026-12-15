@@ -1,0 +1,58 @@
+{
+  "_finding": "Node budget, 15.12: every restart of stp-web read every proxy slot and code again, and Base's free nodes refused that whole read in 200-call batches (429, 413, a per-second limit), so it fell to the host's paid node on every deploy. The code reader now keeps each chain's reading, code hashes and beacons on disk and carries on from them after a restart (an events read, no code read again), uses a kept file only when it is whole and well formed, and asks a free node in batches it answers whole.",
+  "target": "apps/code-reader.mjs",
+  "runner": [
+    "node",
+    "apps/code-reader.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the kept reading is not read back",
+      "find": "    load(chain)\n    const list =",
+      "replace": "    const list =",
+      "expect": "FAIL ...nor on any node, beyond what a running reader"
+    },
+    {
+      "name": "the reading is not kept",
+      "find": "    save(chain)\n    counters.cycles++",
+      "replace": "    counters.cycles++",
+      "expect": "FAIL a cycle that answered writes the chain's reading"
+    },
+    {
+      "name": "the kept whole read's time is lost",
+      "find": "    reading: { block: j.block, at: j.at, fullAt: j.full_at,",
+      "replace": "    reading: { block: j.block, at: j.at, fullAt: 0,",
+      "expect": "FAIL ...nor on any node, beyond what a running reader"
+    },
+    {
+      "name": "a kept fingerprint is not checked",
+      "find": "  if (!j.fingerprints.every((fp) => keptFingerprint(fp, j.block))) return null\n",
+      "replace": "",
+      "expect": "FAIL a state file a fingerprint dated past the reading"
+    },
+    {
+      "name": "a fingerprint is kept without its code hash",
+      "find": "  if (!j.fingerprints.every((fp) => codeOf.get(fp.address)?.hash === fp.code_keccak)) return null\n",
+      "replace": "",
+      "expect": "FAIL a state file a fingerprint without its code hash"
+    },
+    {
+      "name": "an address with no code is kept from disk",
+      "find": " && c[1] !== EMPTY_CODE_KECCAK && typeof c[2] === 'boolean'",
+      "replace": " && typeof c[2] === 'boolean'",
+      "expect": "FAIL a state file an empty code kept"
+    },
+    {
+      "name": "a node's own batch size is ignored",
+      "find": "    const size = Math.max(1, Math.min(CHUNK, node.batch ?? CHUNK))",
+      "replace": "    const size = CHUNK",
+      "expect": "FAIL ...a node's own batch size is kept to"
+    },
+    {
+      "name": "Base's free nodes are asked in the old 200-call batches",
+      "find": "paceMs: Math.max(paceMs ?? 0, FREE_PACE_MS), batch: FREE_BATCH }))),",
+      "replace": "paceMs, batch: CHUNK }))),",
+      "expect": "FAIL Base's free nodes: FREE_BATCH calls a batch"
+    }
+  ]
+}

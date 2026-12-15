@@ -8,7 +8,10 @@
 // by node and method; a failed, partial or backward cycle keeps what was read.
 //
 // Run: node apps/code-reader.test.mjs
-import { createCodeReader, FULL_READ_EVERY_MS, LOGS_GAP_MAX, LOGS_SPAN, REORG_DEPTH, UPGRADE_TOPICS, CODE_FREE_RPCS, CARRIED_PROXY_KINDS } from './code-reader.mjs'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { createCodeReader, FULL_READ_EVERY_MS, LOGS_GAP_MAX, LOGS_SPAN, REORG_DEPTH, UPGRADE_TOPICS, CODE_FREE_RPCS, CARRIED_PROXY_KINDS, FREE_BATCH, FREE_PACE_MS, stateOf } from './code-reader.mjs'
 import { ONCHAIN } from '../scripts/stocks/onchain-pools.mjs'
 import { PROXY_SLOTS, BEACON_IMPLEMENTATION_CALL, CODE_FRESH_S, codeKeccak, bindingOf } from '../evm/core/stocks/code-fingerprint.mjs'
 
@@ -448,6 +451,69 @@ console.log('a node behind the head: asked again, a bounded number of times (peg
   await r3.refresh('base', [P, T])
   check('a node that stays behind: three tries in all, then the cycle fails as before', batches === 3 && r3.get('base', T) === null && r3.status().failed === 1, JSON.stringify({ batches, s: r3.status() }))
   behind = 0
+}
+
+console.log('a restart carries on from the reading kept on disk (node budget, 15.12)')
+{
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'code-reader-'))
+  worlds[FREE] = fresh(); worlds[FREE2] = fresh(); worlds[FREE].head = worlds[FREE2].head = worlds[NODE].head = 5000
+  const make = (o = {}) => createCodeReader({ fetchImpl, env: { STP_RPC_BASE: NODE }, now: () => t, notYetPauseMs: 0, paceMs: 0, freeRpcs: { base: [{ url: FREE }, { url: FREE2 }] }, dir, ...o })
+  const first = make()
+  await first.refresh('base', ALL)
+  const file = path.join(dir, 'code-reader-base.json')
+  check('a cycle that answered writes the chain\'s reading, code hashes and beacons, whole', fs.existsSync(file) && !fs.existsSync(file + '.tmp') && stateOf('base', JSON.parse(fs.readFileSync(file, 'utf8'))) !== null && first.status().chains.base.mode === 'full')
+  // The restart: a new reader on the same directory, a few blocks later, every node up.
+  worlds[FREE].head = worlds[FREE2].head = worlds[NODE].head = 5020; t += 60e3; log.length = 0
+  const again = make()
+  check('...a new reader serves the kept fingerprints before its first cycle', again.get('base', P) === null || again.get('base', P)?.block === 5000)
+  await again.refresh('base', ALL)
+  const asked = (m, node = null) => log.filter((x) => x.method === m && (node == null || x.node === node)).length
+  check('a restart with the reading on disk makes no eth_getStorageAt and no eth_getCode call on the host\'s paid node', asked('eth_getStorageAt', NODE) === 0 && asked('eth_getCode', NODE) === 0 && again.status().usage.base.host_calls === 0, JSON.stringify(again.status().usage.base))
+  // Only what a running reader's events cycle reads: the proxies of a kind that emits no upgrade event (every cycle), and
+  // an address with no code (never kept). No carried token's slots, and no code that was read before.
+  const neverCarried = new Set([X, LG, BAD, EMPTY, U])
+  const slotOf = log.filter((x) => x.method === 'eth_getStorageAt').map((x) => x.params[0])
+  const codeOf = log.filter((x) => x.method === 'eth_getCode').map((x) => x.params[0])
+  check('...nor on any node, beyond what a running reader\'s events cycle reads: an events read from the kept block, no carried slot, no code read again', slotOf.every((a) => neverCarried.has(a)) && codeOf.every((a) => a === EMPTY) && !slotOf.includes(P) && !slotOf.includes(BP) && again.status().chains.base.mode === 'events' && again.get('base', P)?.block === 5020 && again.get('base', P)?.basis === 'no_upgrade_event', JSON.stringify({ s: [...new Set(slotOf)], c: [...new Set(codeOf)], st: again.status().chains.base }))
+  // Whole again once FULL_READ_EVERY_MS has passed since the kept whole read, restart or not.
+  t += FULL_READ_EVERY_MS; worlds[FREE].head = worlds[FREE2].head = worlds[NODE].head = 5040; log.length = 0
+  const later = make()
+  await later.refresh('base', ALL)
+  check('a restart past FULL_READ_EVERY_MS since the kept whole read reads every slot, as a running reader would', later.status().chains.base.mode === 'full' && log.some((x) => x.method === 'eth_getStorageAt' && x.params[0] === P) && log.filter((x) => x.method === 'eth_getCode').every((x) => x.params[0] === EMPTY))
+  // A file that is not whole or not well formed is not used at all: a whole read, as with none.
+  const kept = JSON.parse(fs.readFileSync(file, 'utf8'))
+  const bad = [
+    ['cut short', fs.readFileSync(file, 'utf8').slice(0, 200)],
+    ['another schema', JSON.stringify({ ...kept, _schema_version: '0.9' })],
+    ['another chain', JSON.stringify({ ...kept, chain: 'robinhood' })],
+    ['a fingerprint dated past the reading', JSON.stringify({ ...kept, fingerprints: kept.fingerprints.map((fp, i) => (i ? fp : { ...fp, block: kept.block + 1 })) })],
+    ['a fingerprint without its code hash', JSON.stringify({ ...kept, codes: kept.codes.filter(([a]) => a !== P) })],
+    ['an empty code kept', JSON.stringify({ ...kept, codes: [...kept.codes, [EMPTY, codeKeccak('0x'), false]] })],
+  ]
+  for (const [what, text] of bad) {
+    fs.writeFileSync(file, text); log.length = 0
+    const lines = []
+    const r = make({ log: (l) => lines.push(l) })
+    worlds[FREE].head = worlds[FREE2].head = worlds[NODE].head += 10; t += 60e3
+    await r.refresh('base', ALL)
+    check(`a state file ${what}: not used, every slot read, said with a fixed word`, r.status().chains.base.mode === 'full' && asked('eth_getStorageAt') > 0 && lines.includes('[code] base: state_unreadable'), JSON.stringify(lines))
+  }
+  const none = createCodeReader({ fetchImpl, env: { STP_RPC_BASE: NODE }, now: () => t, notYetPauseMs: 0, paceMs: 0, freeRpcs: { base: [{ url: FREE }, { url: FREE2 }] } })
+  log.length = 0
+  await none.refresh('base', ALL)
+  check('without a directory nothing is kept or read back: a first cycle reads every slot, as before', none.status().chains.base.mode === 'full' && asked('eth_getStorageAt') > 0)
+  fs.rmSync(dir, { recursive: true, force: true })
+}
+
+console.log('a free node is asked in batches it answers whole (15.12)')
+{
+  check('Base\'s free nodes: FREE_BATCH calls a batch, at least FREE_PACE_MS apart', CODE_FREE_RPCS.base.every((n) => n.batch === FREE_BATCH && n.paceMs >= FREE_PACE_MS) && FREE_BATCH <= 25 && FREE_PACE_MS >= 1000)
+  worlds[FREE] = fresh(); worlds[FREE2] = fresh(); worlds[FREE].head = worlds[FREE2].head = 6000
+  const sizes = []
+  const sized = async (url, init) => { const b = JSON.parse(init.body); if (Array.isArray(b) && String(url) === FREE) sizes.push(b.length); return fetchImpl(url, init) }
+  const rb = createCodeReader({ fetchImpl: sized, env: { STP_RPC_BASE: NODE }, now: () => t, notYetPauseMs: 0, paceMs: 0, freeRpcs: { base: [{ url: FREE, batch: 3 }, { url: FREE2 }] } })
+  await rb.refresh('base', ALL)
+  check('...a node\'s own batch size is kept to: no batch to it is larger', sizes.length > 1 && sizes.every((n) => n <= 3) && rb.status().chains.base.mode === 'full', JSON.stringify(sizes))
 }
 
 console.log('read-only')

@@ -79,6 +79,19 @@ console.log('stp-web: one line an hour')
   check('the hour\'s counts are logged, then start again; the totals since start are kept', first && first.window === '1h' && first.paid.eth_getLogs === 1 && lines.slice(1).every((l) => JSON.parse(l.slice(12)).paid.eth_getLogs === undefined) && usage.totals().paid.eth_getLogs === 1, JSON.stringify(lines))
 }
 
+console.log('stp-web: the part of the hour not yet written, when it exits (15.12)')
+{
+  const lib = new URL('./rpc-usage.mjs', import.meta.url).href
+  // As stp-web stops on a deploy's SIGTERM: its handler ends in process.exit, before the hour's line is due.
+  const code = `globalThis.fetch = async () => ({ ok: true }); const { installRpcUsage } = await import(${JSON.stringify(lib)}); installRpcUsage({ service: 'stp-web', script: 'stocks-web', hourly: true }); await fetch(process.env.STP_RPC_BASE, { method: 'POST', body: JSON.stringify([{ jsonrpc: '2.0', id: 1, method: 'eth_getStorageAt', params: [] }, { jsonrpc: '2.0', id: 2, method: 'eth_getCode', params: [] }]) }); process.exit(0)`
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { env: { ...process.env, STP_RPC_BASE: KEYED }, encoding: 'utf8' })
+  const got = (r.stderr || '').split('\n').filter((l) => l.startsWith('[rpc-usage] '))
+  const j = got.length === 1 ? JSON.parse(got[0].slice(12)) : null
+  check('a service that stops between two hourly lines writes the calls since the last one, window exit, no URL', j && j.service === 'stp-web' && j.window === 'exit' && j.paid.eth_getStorageAt === 1 && j.paid.eth_getCode === 1 && !/SECRETKEY|https?:/.test(r.stderr), JSON.stringify(got))
+  const quiet = spawnSync(process.execPath, ['--input-type=module', '-e', `const { installRpcUsage } = await import(${JSON.stringify(lib)}); installRpcUsage({ service: 'stp-web', hourly: true }); process.exit(0)`], { encoding: 'utf8' })
+  check('...and nothing when it counted nothing since', !(quiet.stderr || '').includes('[rpc-usage]'))
+}
+
 console.log('every service counts')
 {
   const root = fileURLToPath(new URL('../../', import.meta.url))

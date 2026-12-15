@@ -59,6 +59,9 @@ Environment=STP_SIGNALS_DIR=/var/lib/stp-signals
 # /etc/pos/rpc.env (never in this file, never printed), is the last reserve, and never confirms. The change check takes
 # a few calls, the full read many.
 Environment=STP_CO_ISSUERS_DIR=/var/lib/stp-co-issuers
+# The code reader's last reading, code hashes and beacons (apps/code-reader.mjs): a restart carries on from them instead
+# of reading every proxy slot and code again on the paid node.
+Environment=STP_CODE_DIR=/var/lib/stp-code
 # The partner keys (their SHA-256 only) in a directory of their own that this unit reads and cannot write: it is not in
 # ReadWritePaths, and ProtectSystem=strict makes the rest read-only, so a process taken over cannot mint itself a key.
 # Made once by the owner: install -d -m 0700 -o pos -g pos /var/lib/stp-partner-keys; keys are issued into it with
@@ -73,7 +76,7 @@ Environment=STP_HEALTH_HEARTBEAT=/var/lib/stp-alerts/alive.json
 # payment alert: stp-paid-alert.timer sends each once to Telegram (scripts/stocks/paid-alert.mjs, owner, 15.12). This
 # process holds no bot token; that unit does. Empty until a pass is paid.
 Environment=STP_X402_PAID_OUTBOX=/var/lib/stp-paid/outbox.jsonl
-StateDirectory=stp-analytics stp-agent-test stp-b20 stp-signals stp-co-issuers stp-paid
+StateDirectory=stp-analytics stp-agent-test stp-b20 stp-signals stp-co-issuers stp-paid stp-code
 StateDirectoryMode=0700
 # The owner's RPC nodes (09.12): STP_RPC_<CHAIN>, STP_LOGS_RPC_<CHAIN>, STP_LOGS_RANGE_<CHAIN>, keyed URLs written by the
 # owner into a root-only file. systemd reads it before the sandbox hides /etc/pos; without it, the keyless nodes.

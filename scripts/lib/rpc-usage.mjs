@@ -12,7 +12,9 @@
 //   JSON-RPC call is free. A request that is not JSON-RPC is not counted.
 // ⚠ A URL IS NEVER WRITTEN DOWN. A keyed URL carries its key: the counts are by label (paid, free) and method only.
 // ⚠ ONE LINE A RUN, ONE LINE AN HOUR. A collector prints `[rpc-usage] {json}` on stderr when its process exits (stdout
-//   is some collectors' report); stp-web logs the hour's counts every RPC_USAGE_EVERY_MS and keeps its totals since start.
+//   is some collectors' report); stp-web logs the hour's counts every RPC_USAGE_EVERY_MS and keeps its totals since start,
+//   and when it exits (a deploy's SIGTERM ends in process.exit) the calls since its last hourly line, as one more line
+//   (`"window":"exit"`), so a day's lines add up to the day's calls across restarts (15.12: each restart lost them).
 //   A count never throws into a call.
 import { ONCHAIN } from '../stocks/onchain-pools.mjs'
 import { DINARI_RPCS } from '../../evm/core/stocks/registries.mjs'
@@ -100,6 +102,10 @@ export function installRpcUsage ({ service, script = null, env = process.env, ho
   if (hourly) {
     const t = setInterval(() => { try { write(usageLine({ service, script, chain, window: '1h', counts: usage.take() })) } catch (_) {} }, everyMs)
     if (t.unref) t.unref()
+    // The part of the hour not yet written, at exit: written only when it counted something.
+    process.on('exit', () => {
+      try { const w = usage.take(); if (Object.keys(w.paid).length || Object.keys(w.free).length) write(usageLine({ service, script, chain, window: 'exit', counts: w })) } catch (_) {}
+    })
   } else {
     process.on('exit', () => { try { write(usageLine({ service, script, chain, counts: usage.totals() })) } catch (_) {} })
   }
