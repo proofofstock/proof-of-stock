@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "a token's reading not bound to the pin's node",
-      "find": "chainFetch.bound(pinFor(chainState, now())?.node ?? null)",
-      "replace": "chainFetch.bound()",
+      "find": "readTokensOnchain(chainState, chainFetch.bound(pinFor(chainState, now())?.node ?? null)",
+      "replace": "readTokensOnchain(chainState, chainFetch.bound()",
       "expect": "FAIL a run of several tokens on two named nodes pins one block"
     }
   ]

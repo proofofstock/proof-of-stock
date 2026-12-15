@@ -44,7 +44,7 @@ import { tokenPriceIn } from '../../evm/core/stocks/peg.mjs'
 
 export const MULTICALL3 = '0xca11bde05977b3631167028862be2a173976ca11'
 // The public RPCs answer a token's read in about 0.1 s from the host (p95 0.37 s, max 0.72 s, 12.11): two such requests
-// per token, each cut at 5 s so a hung one cannot eat the run. A large multicall (the factories' discovery, up to CHUNK
+// per token (one per batch of tokens since 15.12, BATCH_TOKENS), each cut at 5 s so a hung one cannot eat the run. A large multicall (the factories' discovery, up to CHUNK
 // calls, every 6 h) keeps the longer limit.
 const RPC_TIMEOUT_MS = 5_000
 const RPC_LARGE_TIMEOUT_MS = 15_000
@@ -508,10 +508,32 @@ export async function prepareOnchain ({ chain, dir, tokens, referenceAssets, fet
  * RPC failure; the caller keeps the aggregator's reading.
  */
 export async function readTokenOnchain (state, fetchImpl, token, { tokenUsd = null } = {}) {
-  const { cfg, book, url } = state
+  const got = await readTokensOnchain(state, fetchImpl, [{ token, tokenUsd }], { throwOnFail: true })
+  return got.get(low(token)).read
+}
+
+/**
+ * How many tokens stp-peg reads in one Multicall3 call (node budget, 15.12: one eth_call a token was most of a run's
+ * calls). A batch is also cut so that its calls fit one aggregate3 (CHUNK): a token's calls never straddle two.
+ */
+export const BATCH_TOKENS = 20
+/** Tokens' call counts cut into groups of at most `maxTokens` tokens and `maxCalls` calls; a token alone above it is its own group. */
+export function batchGroups (counts, { maxTokens = BATCH_TOKENS, maxCalls = CHUNK } = {}) {
+  const groups = []
+  let cur = [], n = 0
+  counts.forEach((c, i) => {
+    if (cur.length && (cur.length >= maxTokens || n + c > maxCalls)) { groups.push(cur); cur = []; n = 0 }
+    cur.push(i); n += c
+  })
+  if (cur.length) groups.push(cur)
+  return groups
+}
+
+/** The calls that read one token's pools, or null when the book holds nothing to read for it. */
+function planToken (state, token, tokenUsd, nowMs) {
+  const { cfg, book } = state
   const t = low(token)
   const weth = state.ethPool?.weth || null
-  const nowMs = Date.now()
   const entries = Object.values(book.pools).filter((e) => e.token === t && !(e.decoder === 'none' && nowMs - Date.parse(e.none_at || 0) < DISCOVERY_EVERY_MS) && !(e.kind === 'v4' && e.other === weth) && (e.other !== weth || state.ethPool))
   if (!entries.length) return null
   const calls = [], idx = []
@@ -520,22 +542,14 @@ export async function readTokenOnchain (state, fetchImpl, token, { tokenUsd = nu
   let eth = null
   if (entries.some((e) => e.other === weth)) eth = { slot0: add(call(state.ethPool.pool, SEL.slot0)), token0: add(call(state.ethPool.pool, SEL.token0)) }
   for (const e of entries) idx.push(poolCalls(e, cfg).map((x) => ({ k: x.k, i: add(x.c) })))
-  const clock = state.now || Date.now
-  const reuse = pinFor(state, clock())
-  let block, results
-  try {
-    if (reuse && reuse.node != null && nodeOf(fetchImpl) === reuse.node) block = reuse.block
-    else {
-      block = await pinBlock(fetchImpl, url)
-      state.pins = (state.pins || 0) + 1
-      state.pin = { block, at: clock(), node: nodeOf(fetchImpl) }
-    }
-    results = await multicall(fetchImpl, url, calls, block.number)
-  } catch (e) {
-    // A failed reading drops the pin (its node may be the one failing): the next token pins again, fail-closed as before.
-    state.pin = null
-    throw e
-  }
+  return { t, tokenUsd, entries, calls, idx, decT, eth, nowMs }
+}
+
+/** One token's reading from its own calls' results: what readTokenOnchain returns. */
+function decodeToken (state, plan, block, results) {
+  const { book } = state
+  const { t, tokenUsd, entries, calls, idx, decT, eth, nowMs } = plan
+  const weth = state.ethPool?.weth || null
   if (decT != null) { const d = asUint(results[decT]); if (d != null && d <= 36n) state.decimals.set(t, Number(d)) }
   let ethUsd = null
   if (eth) {
@@ -563,6 +577,63 @@ export async function readTokenOnchain (state, fetchImpl, token, { tokenUsd = nu
     reads.set(e.pool, { ...r, pool: e.pool, dexId: e.dex_id, other: e.other, decimals: [state.decimals.get(r.token0), state.decimals.get(r.token1)], usd_leg: e.other === weth ? 'weth_pool' : 'stable_at_1', eth_pool: e.other === weth ? state.ethPool.pool : null, eth_usd: e.other === weth ? ethUsd : null, _idx: [...used, ...usdLeg] })
   })
   return { block, reads, calls, results, down }
+}
+
+/**
+ * Several tokens' pools from the chain at one block, in as few Multicall3 calls as batchGroups allows (every call
+ * allowFailure, so one token's revert costs only that token's pools). The block is pinned as readTokenOnchain's is.
+ * Returns Map(token -> { read }) where `read` is exactly what readTokenOnchain gives for that token (its own `calls`
+ * and `results`, so its evidence replays alone), or Map(token -> { error }) for every token of a group whose call
+ * failed (the caller may read those alone). A failed pin fails every token. `throwOnFail` throws instead.
+ * Counts its Multicall3 calls in state.batches.
+ */
+export async function readTokensOnchain (state, fetchImpl, items, { throwOnFail = false } = {}) {
+  const { url } = state
+  const nowMs = Date.now()
+  const out = new Map()
+  const plans = []
+  for (const { token, tokenUsd = null } of items) {
+    const p = planToken(state, token, tokenUsd, nowMs)
+    if (p) plans.push(p); else out.set(low(token), { read: null })
+  }
+  if (!plans.length) return out
+  const clock = state.now || Date.now
+  const reuse = pinFor(state, clock())
+  let block
+  try {
+    if (reuse && reuse.node != null && nodeOf(fetchImpl) === reuse.node) block = reuse.block
+    else {
+      block = await pinBlock(fetchImpl, url)
+      state.pins = (state.pins || 0) + 1
+      state.pin = { block, at: clock(), node: nodeOf(fetchImpl) }
+    }
+  } catch (e) {
+    // A failed reading drops the pin (its node may be the one failing): the next token pins again, fail-closed as before.
+    state.pin = null
+    if (throwOnFail) throw e
+    for (const p of plans) out.set(p.t, { error: e })
+    return out
+  }
+  for (const g of batchGroups(plans.map((p) => p.calls.length))) {
+    const group = g.map((i) => plans[i])
+    let results
+    try {
+      results = await multicall(fetchImpl, url, group.flatMap((p) => p.calls), block.number)
+      state.batches = (state.batches || 0) + 1
+    } catch (e) {
+      state.pin = null
+      if (throwOnFail) throw e
+      for (const p of group) out.set(p.t, { error: e })
+      continue
+    }
+    let at = 0
+    for (const p of group) {
+      const own = results.slice(at, at + p.calls.length)
+      at += p.calls.length
+      out.set(p.t, { read: decodeToken(state, p, block, own) })
+    }
+  }
+  return out
 }
 
 /**

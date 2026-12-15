@@ -11,7 +11,7 @@ import zlib from 'node:zlib'
 import crypto from 'node:crypto'
 import { runStockPeg, runExitCode, CHAINS, SUPPLEMENT_STOP_MS, unchangedSince } from './stock-peg.mjs'
 import { REFERENCE_MOVE_MIN } from '../../evm/core/stocks/registries.mjs'
-import { ONCHAIN } from './onchain-pools.mjs'
+import { ONCHAIN, SEL, decodeAggregate3Calldata } from './onchain-pools.mjs'
 import { EVENTS_PREFIX } from '../../evm/core/stocks/pool-life.mjs'
 import { HISTORY_DIR } from '../../evm/core/stocks/history.mjs'
 import { openRawStore } from './raw-store.mjs'
@@ -591,8 +591,10 @@ console.log('a chain that stops answering mid-run')
     if (broken && init && typeof init.body === 'string' && init.body.includes('"jsonrpc"')) { rpcAfterBreak++; return respond(503, {}) }
     return inner(url, init)
   }
+  // One token a call (chainBatch: 1), as the reads were before batching: the breaker counts token by token. The batched
+  // path's breaker is tested in 'tokens read in batches' below.
   const root = path.join(tmp, 'chain-breaker')
-  const run = await runStockPeg({ chain: 'base', root, now: () => NOW, paceMs: 0, geckoPaceMs: 0, log: () => {}, env: { STP_RAW_DIR: path.join(tmp, 'stp-raw-default') }, fetchImpl })
+  const run = await runStockPeg({ chain: 'base', root, now: () => NOW, paceMs: 0, geckoPaceMs: 0, log: () => {}, env: { STP_RAW_DIR: path.join(tmp, 'stp-raw-default') }, fetchImpl, chainBatch: 1 })
   const rows = lines(path.join(root, 'stock-peg', 'stock-peg-2026-11-08.jsonl'))
   const runRow = lines(path.join(root, 'stock-peg', 'stock-peg-runs-2026-11-08.jsonl'))[0]
   // The first token's chain read leaves before its DexScreener call (it reuses the run's pin, PIN_REUSE_MS, so its
@@ -629,6 +631,75 @@ console.log('one pin a run, not a token (node budget, 14.12)')
   const root = path.join(tmp, 'pin-once')
   const run = await runStockPeg({ chain: 'base', root, now: () => NOW, paceMs: 0, geckoPaceMs: 0, log: () => {}, env: { STP_RAW_DIR: path.join(tmp, 'stp-raw-default'), STP_RPC_BASE_FALLBACK: 'https://second-node.test/' }, fetchImpl })
   check('a run of several tokens on two named nodes pins one block: the heads asked are the setup\'s one, every token read', chain.log.heads === 1 && run.onchain.tokens_read === N && run.onchain.read_errors === 0, JSON.stringify({ heads: chain.log.heads, o: run.onchain }))
+}
+
+console.log('tokens read in batches through Multicall3 (node budget, 15.12)')
+{
+  const { ONCHAIN_BREAKER } = await import('./stock-peg.mjs')
+  const cfg = ONCHAIN.base
+  const N = 7
+  const tokens = Array.from({ length: N }, (_, i) => '0x' + (0xa1 + i).toString(16).repeat(20))
+  const pools = tokens.map((_, i) => '0x' + (0xc1 + i).toString(16).repeat(20))
+  const BAD = 3 // this token's pool reverts slot0: inside a batch it costs only its own pools
+  const build = () => {
+    const chain = fakeChain({ rpc: cfg.rpc })
+    chain.erc20(USDC, 6, Object.fromEntries(pools.map((p) => [p, 600_000n * 10n ** 6n])))
+    tokens.forEach((t, i) => {
+      chain.erc20(t, 18, { [pools[i]]: 4_000n * 10n ** 18n })
+      chain.getPool(cfg.factories[0].address, true, t, USDC, 500, pools[i])
+      chain.v3(pools[i], USDC, t, sqrtX96For(1 / (100 + i), 6, 18))
+      if (i === BAD) chain.table.delete(pools[i] + ':0x' + SEL.slot0)
+    })
+    return chain
+  }
+  const coinbase = () => respond(200, { tokens: tokens.map((t) => ({ contract_address: t, symbol: 'Xc', multiplier: '1', nav_price: '100', nav_price_updated_at: '2026-11-08T11:00:00Z', total_supply: '10' })) })
+  const others = async (url) => {
+    const u = String(url)
+    if (u.startsWith(COINBASE_URL)) return coinbase()
+    if (/token-pairs\/v1\//.test(u)) return respond(200, [])
+    return respond(404, {})
+  }
+  const runWith = async (name, opts = {}, wrap = (f) => f) => {
+    const chain = build()
+    const root = path.join(tmp, name)
+    const run = await runStockPeg({ chain: 'base', root, now: () => NOW, paceMs: 0, geckoPaceMs: 0, log: () => {}, env: { STP_RAW_DIR: path.join(tmp, 'stp-raw-default') }, fetchImpl: wrap(chain.fetch(others), chain), ...opts })
+    const rows = lines(path.join(root, 'stock-peg', 'stock-peg-2026-11-08.jsonl'))
+    return { chain, run, rows }
+  }
+  const same = (r) => JSON.stringify({ t: r.token_address, p: r.dex_price_usd, pool: r.dex_pool, prem: r.premium, refused: r.premium_refused, src: r.pools.source, top: r.pools.top, ev: r.price_evidence })
+  const one = await runWith('batch-one', { chainBatch: 1 })
+  const all = await runWith('batch-all')
+  check('a run of several tokens reads them in one Multicall3 call, not one a token', all.run.onchain.batches === 1 && one.run.onchain.batches === N && one.chain.log.calls - all.chain.log.calls === N - 1, JSON.stringify({ one: one.chain.log.calls, all: all.chain.log.calls, b: [one.run.onchain.batches, all.run.onchain.batches] }))
+  check('...with the same rows as a call a token: prices, pools, premiums and each row\'s evidence', all.rows.length === N && all.rows.every((r, i) => same(r) === same(one.rows[i])), JSON.stringify(all.rows.map(same).filter((x, i) => x !== same(one.rows[i]))).slice(0, 600))
+  const ev = all.rows.find((r) => r.price_evidence?.evidence === 'onchain')?.price_evidence
+  const again = ev && await all.chain.fetch(() => null)(cfg.rpc, { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_call', params: [{ to: ev.multicall, data: ev.calldata }, '0x' + ev.block_number.toString(16)] }) })
+  check('...a batched row\'s evidence replays alone: its own calls, the same bytes back', Boolean(ev) && decodeAggregate3Calldata(ev.calldata).length < 6 && (await again.json()).result === ev.return_data)
+  check('...a token whose pool reverts costs only its own pools: every other token read from the chain', all.run.onchain.tokens_read === N && all.run.onchain.read_errors === 0 && all.rows.filter((r, i) => i !== BAD).every((r) => r.pools.source.includes('onchain')) && !all.rows[BAD].pools.source.includes('onchain'), JSON.stringify(all.rows.map((r) => r.pools.source)))
+  check('...the run row is valid and counts the calls', validateV2('stock-peg-run', lines(path.join(tmp, 'batch-all', 'stock-peg', 'stock-peg-runs-2026-11-08.jsonl'))[0]).valid)
+  // Sized batches: at most chainBatch tokens a call.
+  const three = await runWith('batch-three', { chainBatch: 3 })
+  check('a batch holds at most chainBatch tokens: 7 tokens by 3 are 3 calls', three.run.onchain.batches === 3 && three.rows.every((r, i) => same(r) === same(one.rows[i])), JSON.stringify(three.run.onchain))
+  // A batch's call that fails: none of its tokens is read from it, each is read alone when the loop reaches it.
+  let failedOnce = false
+  const failFirstBatch = (f) => async (url, init) => {
+    if (!failedOnce && String(url) === cfg.rpc && init && /eth_call/.test(init.body) && pools.every((p) => init.body.includes(p.slice(2)))) { failedOnce = true; return respond(503, {}) }
+    return f(url, init)
+  }
+  const fb = await runWith('batch-fallback', {}, failFirstBatch)
+  check('a failed batch call: each of its tokens is read alone, every token still read from the chain', failedOnce && fb.run.onchain.read_alone === N && fb.run.onchain.tokens_read === N && fb.run.onchain.read_errors === 0 && fb.rows.every((r, i) => same(r) === same(one.rows[i])), JSON.stringify(fb.run.onchain))
+  // A chain that refuses everything once the loop has begun: the batch fails, then token after token alone, and the
+  // breaker stops it after ONCHAIN_BREAKER of them, as before batching.
+  let loop = false, after = 0
+  const refuseLoop = (f, chain) => async (url, init) => {
+    const u = String(url)
+    if (/token-pairs\/v1\//.test(u)) loop = true
+    // The batch's call is the first to name the pools themselves (the setup asks the factories about the tokens).
+    if (u === cfg.rpc && init && /eth_call/.test(init.body) && pools.every((p) => init.body.includes(p.slice(2)))) loop = true
+    if (loop && u === cfg.rpc) { after++; return respond(503, {}) }
+    return f(url, init)
+  }
+  const br = await runWith('batch-breaker', {}, refuseLoop)
+  check('a chain refusing the batch and each token alone: the breaker stops it after ONCHAIN_BREAKER tokens, the rows stand on DexScreener', br.run.onchain.read_errors === ONCHAIN_BREAKER && br.run.onchain.tokens_read === 0 && /failed tokens in a row/.test(br.run.onchain.breaker || '') && br.rows.length === N && after <= 1 + ONCHAIN_BREAKER * 2, JSON.stringify({ o: br.run.onchain, after }))
 }
 
 console.log('reference assets come from the chain descriptors')

@@ -1,0 +1,34 @@
+{
+  "_finding": "15.12 node budget: stp-peg reads its tokens in sized Multicall3 batches with the same rows, and a failed batch falls back to reading each token alone.",
+  "target": "scripts/stocks/stock-peg.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/stock-peg.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "one token a call again",
+      "find": "wanted.slice(i, i + Math.max(1, chainBatch))",
+      "replace": "wanted.slice(i, i + 1)",
+      "expect": "FAIL a run of several tokens reads them in one Multicall3 call"
+    },
+    {
+      "name": "batch size ignored",
+      "find": "wanted.slice(i, i + Math.max(1, chainBatch))",
+      "replace": "wanted.slice(i)",
+      "expect": "FAIL a batch holds at most chainBatch tokens"
+    },
+    {
+      "name": "a failed batch is not read alone",
+      "find": "        if (x.alone) throw x.error\n",
+      "replace": "        throw x.error\n",
+      "expect": "FAIL a failed batch call: each of its tokens is read alone"
+    },
+    {
+      "name": "a token's batch answer taken from another token",
+      "find": "pending.set(r.address, p.then((m) => ({ ...m.get(String(r.address).toLowerCase())",
+      "replace": "pending.set(r.address, p.then((m) => ({ ...m.get(String(batch[0].address).toLowerCase())",
+      "expect": "FAIL ...with the same rows as a call a token"
+    }
+  ]
+}

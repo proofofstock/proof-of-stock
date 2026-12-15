@@ -12,6 +12,7 @@ import {
   priceFromSqrt, decodePool, mergeOnchain, learn, readBook, writeBook, BOOK_FILE, BOOK_MAX_PER_TOKEN, prepareOnchain,
   readTokenOnchain, evidenceOf, rpcUrlOf, saveOnchain, pinBlock, multicall, call, PIN_BEHIND, NOT_YET_TRIES, PIN_REUSE_MS, pinFor,
   poolCalls, USED_CALLS,
+  batchGroups, BATCH_TOKENS,
 } from './onchain-pools.mjs'
 import { fakeChain, sqrtX96For } from './test-fake-chain.mjs'
 import { nodeFailover } from '../../apps/simulate/rpc-failover.mjs'
@@ -412,6 +413,15 @@ console.log('the RPC')
   check('the public RPC by default', rpcUrlOf('base', {}).url === ONCHAIN.base.rpc && rpcUrlOf('base', {}).label === 'public')
   const c = rpcUrlOf('robinhood', { STP_RPC_ROBINHOOD: 'https://example.invalid/key' })
   check('an env URL replaces it, and is only ever called "custom"', c.url === 'https://example.invalid/key' && c.label === 'custom')
+}
+
+console.log('batch groups: sized by tokens and by calls (node budget, 15.12)')
+{
+  const flat = (g) => JSON.stringify(g)
+  check('at most maxTokens tokens a group', flat(batchGroups([5, 5, 5, 5, 5], { maxTokens: 2, maxCalls: 200 })) === flat([[0, 1], [2, 3], [4]]))
+  check('...and at most maxCalls calls: a token never straddles two groups', flat(batchGroups([90, 90, 30, 10], { maxTokens: 20, maxCalls: 200 })) === flat([[0, 1], [2, 3]]))
+  check('...a token above maxCalls alone is its own group', flat(batchGroups([10, 250, 10], { maxTokens: 20, maxCalls: 200 })) === flat([[0], [1], [2]]))
+  check('...nothing in, nothing out; the default batch is 20 tokens', flat(batchGroups([])) === '[]' && BATCH_TOKENS === 20 && batchGroups(Array(45).fill(5)).length === 3)
 }
 
 fs.rmSync(tmp, { recursive: true, force: true })

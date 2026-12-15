@@ -20,8 +20,8 @@
     },
     {
       "name": "a failed reading keeps the pin",
-      "find": "    state.pin = null\n    throw e",
-      "replace": "    throw e",
+      "find": "      state.pin = null\n      if (throwOnFail) throw e",
+      "replace": "      if (throwOnFail) throw e",
       "expect": "FAIL a reading that fails still throws, and drops the pin"
     },
     {

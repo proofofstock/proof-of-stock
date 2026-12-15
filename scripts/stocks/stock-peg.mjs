@@ -44,7 +44,7 @@ import { pegReading, eligiblePools, DEXSCREENER_PAIR_CAP, MIN_POOL_LIQUIDITY_USD
 import { stillAt, forgetStill } from '../../evm/core/stocks/pool-still.mjs'
 import { mergePairs } from './gecko-pools.mjs'
 import { GECKO_PACE_MS, GECKO_BUDGET, readTopups, writeTopups, schedule, startLane, needsAggregator } from './gecko-lane.mjs'
-import { prepareOnchain, readTokenOnchain, pinFor, mergeOnchain, learn, evidenceOf, saveOnchain, ONCHAIN, rpcUrlsOf } from './onchain-pools.mjs'
+import { prepareOnchain, readTokenOnchain, readTokensOnchain, BATCH_TOKENS, pinFor, mergeOnchain, learn, evidenceOf, saveOnchain, ONCHAIN, rpcUrlsOf } from './onchain-pools.mjs'
 import { nodeFailover } from '../../apps/simulate/rpc-failover.mjs'
 import { snapshotOf, openRawStore } from './raw-store.mjs'
 import { recordRegistry } from '../../evm/core/stocks/history.mjs'
@@ -164,6 +164,7 @@ export function stillOf (state, token, pairs, reference, atIso, referenceAssets)
 
 export async function runStockPeg ({ chain, root, fetchImpl = fetch, now = () => Date.now(), paceMs = 250, geckoPaceMs = GECKO_PACE_MS, geckoBudget = null, log = console.log,
   deadline = null, // ms since epoch, or null for none; see the header
+  chainBatch = BATCH_TOKENS, // tokens read from the chain in one Multicall3 call (scripts/stocks/onchain-pools.mjs readTokensOnchain)
   env = process.env, // STP_RPC_BASE / STP_RPC_ROBINHOOD replace the public RPC (scripts/stocks/onchain-pools.mjs)
   clock = () => performance.now(), // times the outside requests (timedFetch); `now` stays the run's calendar
   onHistoryError = () => { process.exitCode = 1 } }) {
@@ -234,15 +235,34 @@ export async function runStockPeg ({ chain, root, fetchImpl = fetch, now = () =>
     let nodeSwitches = 0
     const chainFetch = nodeFailover(fetchImpl, rpcUrlsOf(chain, env), { cooling: new Map(), onSwitch: () => { nodeSwitches++ } })
     chainState = await prepareOnchain({ chain, dir: outDir, tokens: wanted.map((r) => r.address), referenceAssets: C.referenceAssets, fetchImpl: chainFetch.bound(), now, env })
-    run.onchain = { rpc: chainState.rpc, error: chainState.error, discovered: chainState.discovered, tokens_read: 0, read_errors: 0, breaker: null, oracle_down: 0, node_switches: 0 }
-    countSwitches = () => { run.onchain.node_switches = nodeSwitches }
+    run.onchain = { rpc: chainState.rpc, error: chainState.error, discovered: chainState.discovered, tokens_read: 0, read_errors: 0, breaker: null, oracle_down: 0, node_switches: 0, batches: 0, read_alone: 0 }
+    countSwitches = () => { run.onchain.node_switches = nodeSwitches; run.onchain.batches = chainState.batches || 0 }
+    // The tokens' chain reads in batches (node budget, 15.12): reaching a token no batch holds yet starts one for it and
+    // the next chainBatch - 1, in one Multicall3 call at one block, bound to the node of the run's pin. Every call in it
+    // may fail alone (allowFailure), so a token that reverts costs only its own pools. A batch whose call failed is not
+    // a reading of any of its tokens: each is then read alone when the loop reaches it (readTokenOnchain, as before),
+    // so a failure still counts token by token toward the breaker.
+    const pending = new Map()
+    const chainReadOf = (i, rec) => {
+      if (!pending.has(rec.address)) {
+        const batch = wanted.slice(i, i + Math.max(1, chainBatch)).filter((r) => !pending.has(r.address))
+        const p = readTokensOnchain(chainState, chainFetch.bound(pinFor(chainState, now())?.node ?? null), batch.map((r) => ({ token: r.address, tokenUsd: r.reference?.price_usd ?? null })))
+        for (const r of batch) pending.set(r.address, p.then((m) => ({ ...m.get(String(r.address).toLowerCase()), alone: batch.length === 1 }), (e) => ({ error: e, alone: batch.length === 1 })))
+      }
+      return pending.get(rec.address).then((x) => {
+        if (!x.error) return x.read
+        if (x.alone) throw x.error
+        run.onchain.read_alone++
+        return readTokenOnchain(chainState, chainFetch.bound(pinFor(chainState, now())?.node ?? null), rec.address, { tokenUsd: rec.reference?.price_usd ?? null })
+      })
+    }
     let chainFails = 0, lastDexStart = -Infinity
     // Private copies of the aggregators' answers (scripts/stocks/raw-store.mjs): off unless STP_RAW_SNAPSHOTS=1.
     raw = openRawStore({ chain, env, now, log })
     lane = startLane({ fetchImpl, network: C.gecko, addresses: lanePlan, paceMs: geckoPaceMs, stopAt: deadline != null ? deadline - SUPPLEMENT_STOP_MS : null, now })
     // Each token's pools at every depth, for the life of each pool (evm/core/stocks/pool-life.mjs), folded in after the loop.
     const poolReadings = []
-    for (const rec of wanted) {
+    for (const [ti, rec] of wanted.entries()) {
       if (deadline != null && now() >= deadline) { run.aborted = `time budget: stopped before token ${run.rows_written + run.rows_invalid + 1} of ${wanted.length}`; break }
       // DexScreener allows 300 requests a minute for token-pairs; a start every paceMs (250 ms: 240 a minute) keeps to 80% of
       // it, and the time its answer takes counts toward the gap instead of adding to it (was a fixed pause after each token).
@@ -253,8 +273,9 @@ export async function runStockPeg ({ chain, root, fetchImpl = fetch, now = () =>
       // The chain is read from the pool book while DexScreener answers: a pool DexScreener lists for the first time is
       // read from the chain from the next run on (the factories' pools from the first). Sequential, the chain added
       // ~0.4 s a token, ~80 s to a Robinhood run already near its deadline (measured 12.11).
-      // Bound to the node that pinned the run's block while it may be reused (PIN_REUSE_MS): one pin a minute, not a token.
-      const chainP = chainState.ok && !run.onchain.breaker ? readTokenOnchain(chainState, chainFetch.bound(pinFor(chainState, now())?.node ?? null), rec.address, { tokenUsd: rec.reference?.price_usd ?? null }).then((r) => ({ r }), (e) => ({ e })) : null
+      // From the token's batch (chainReadOf), bound to the node that pinned the run's block while it may be reused
+      // (PIN_REUSE_MS): one pin a minute and one call a batch, not a token.
+      const chainP = chainState.ok && !run.onchain.breaker ? chainReadOf(ti, rec).then((r) => ({ r }), (e) => ({ e })) : null
       try { const d = await readPairs(fetchImpl, C.slug, rec.address); pairs = d.pairs; snaps.push(d.snap); (shapes['dexscreener:token-pairs'] ||= []).push(shapeOf(d.pairs)) } catch (e) { pairError = String(e && e.message || e).slice(0, 200); run.pair_read_errors++ }
       const dsCapped = pairs ? pairs.length >= DEXSCREENER_PAIR_CAP : false
       // A full DexScreener list may be hiding pools: ask GeckoTerminal for more, and keep the first list if it refuses.

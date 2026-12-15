@@ -1,0 +1,22 @@
+{
+  "_finding": "15.12 node budget: stp-peg's batches are cut by tokens and by calls, so a token's calls never straddle two aggregate3 calls.",
+  "target": "scripts/stocks/onchain-pools.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/onchain-pools.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "groups not cut by calls",
+      "find": "n + c > maxCalls",
+      "replace": "false",
+      "expect": "FAIL ...and at most maxCalls calls"
+    },
+    {
+      "name": "groups not cut by tokens",
+      "find": "cur.length >= maxTokens || ",
+      "replace": "",
+      "expect": "FAIL at most maxTokens tokens a group"
+    }
+  ]
+}

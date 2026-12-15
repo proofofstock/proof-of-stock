@@ -1,0 +1,16 @@
+{
+  "_finding": "15.12 node budget: a batch of tokens read in one aggregate3 gives each token its own calls and results, groups never straddle CHUNK, and one token's revert costs only its pools.",
+  "target": "scripts/stocks/onchain-pools.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/stock-peg.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a token's results not sliced to its own calls",
+      "find": "      const own = results.slice(at, at + p.calls.length)\n",
+      "replace": "      const own = results\n",
+      "expect": "FAIL ...with the same rows as a call a token"
+    }
+  ]
+}

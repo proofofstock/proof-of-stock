@@ -50,9 +50,11 @@ Some details that matter when you read a number:
 
 ## The chain as a source
 
-Every run reads each token's pools from the chain itself, at one block pinned for that token, in one `eth_call` to
-Multicall3 (`0xcA11bde05977b3631167028862bE2a173976CA11`, deployed on both chains). The public RPCs count every call
-in a JSON-RPC batch on its own, so the calls go inside Multicall3 instead.
+Every run reads each token's pools from the chain itself, at one pinned block, through Multicall3
+(`0xcA11bde05977b3631167028862bE2a173976CA11`, deployed on both chains): up to 20 tokens in one `eth_call`, each call
+allowed to fail on its own, so one token that reverts costs only its own pools. The public RPCs count every call in a
+JSON-RPC batch on its own, so the calls go inside Multicall3 instead. Each row's evidence still holds only its own
+token's calls, and replays alone. A batch whose `eth_call` fails is read again token by token.
 
 **Which pools.** A pool book per chain (`<root>/stock-peg/pool-book.json`) holds every pool DexScreener or
 GeckoTerminal ever listed for the token against a stablecoin or WETH, and every pool the main factories return for
