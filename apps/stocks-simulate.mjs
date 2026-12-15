@@ -352,7 +352,7 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
       return { status: 200, body: assemble({ ...parts, quote: u, second: others.length ? others : null, simulation: input.wallet ? strip(await noRun('no_quote')) : null, now: now() }) }
     }
     const aeroQ = (tokenIn, tokenOut, amt, withGasPrice) => viaCache('quote', qKey(chain, 'aerodrome', tokenIn, tokenOut, amt), () => aerodromeQuote({ fetchImpl: fn, rpcUrl: url, tokenIn, tokenOut, amountIn: amt, now, withGasPrice }))
-    const kyberQ = (tokenIn, tokenOut, amt) => viaCache('quote', qKey(chain, 'kyberswap', tokenIn, tokenOut, amt), () => kyberQuote({ fetchImpl: f, chain, tokenIn, tokenOut, amountIn: amt, now }))
+    const kyberQ = (tokenIn, tokenOut, amt) => viaCache('quote', qKey(chain, 'kyberswap', tokenIn, tokenOut, amt), () => kyberQuote({ fetchImpl: f, chain, tokenIn, tokenOut, amountIn: amt, stock: address, now }))
     // Uniswap's line: an RPC read through the chain's node failover, pinned like Aerodrome's.
     // `at`: a block this answer already pinned (the line's own), so a sell-back is read where its buy was.
     const uniQ = (tokenIn, tokenOut, amt, withGasPrice, at = null) => viaCache('quote', qKey(chain, 'uniswap', tokenIn, tokenOut, amt), () => uniswapQuote({ fetchImpl: fn, rpcUrl: url, chain, tokenIn, tokenOut, amountIn: amt, now, withGasPrice, at }))

@@ -700,8 +700,10 @@ In the order the answer lists them. A **fixed** rule is always enforced; a polic
   of this buy was made. `strict` leaves it held, since the evidence exists: send a wallet and the dry run is read.
 - `deepest_pool_only` (since 15.12): `pool_not_drained_24h` held on the silence of the deepest pool pool life tracks,
   for a route that goes through it and through a pool of the stock pool life does not track (under its floor, or new);
-  those are listed in `evidence.unchecked_pools`. A fall recorded on any pool of the route still fails the rule.
-  `strict` leaves it held: every pool of the route was read for falls, and only the silence is the deepest pool's.
+  those are listed in `evidence.unchecked_pools`, and `evidence.unchecked_share` says how much of the amount goes
+  through at least one of them (0 to 1, from the aggregator route's `route.split_shares`; `null` when the route gives
+  no shares). The share is data for the agent's own choice: no rule reads it. A fall recorded on any pool of the route
+  still fails the rule. `strict` leaves it held: every pool of the route was read for falls, and only the silence is the deepest pool's.
 
 Until the outside audit of 07.12 there was a third, `not_applicable`, for `transfers_allow_buyer` on Robinhood Chain:
 it held because the chain has no B20 rules. A token there can still refuse a buyer, so nothing holds there now without
@@ -734,7 +736,7 @@ reads `unverified_rules` and the basis each one names:
 Refusing a `partly_unverified` allow is always open to the agent, whatever the basis. The sentence names a quote-only `simulated_buy` too:
 "simulated_buy (quote_only) on the quote alone, with no dry run because no wallet was given", and a pool rule held on
 the deepest pool alone: "pool_not_drained_24h (deepest_pool_only) on the deepest pool alone, the route's 2 other pools
-unchecked".
+unchecked, carrying 40% of the amount" (or "the share of the amount through them not known").
 
 `simulated_buy` is always enforced: `require_dry_run` only adds the dry run, which then needs a wallet. With a wallet
 the dry run is checked whatever `require_dry_run` says. `pool_not_drained_24h` reads the pool-life events the passport

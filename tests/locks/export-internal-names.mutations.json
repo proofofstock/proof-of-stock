@@ -13,6 +13,60 @@
       "find": "|(^|/)[^/]*(handover|handoff|hand-over|triage)[^/]*$",
       "replace": "",
       "expect": "FAIL names each of them"
+    },
+    {
+      "name": "the exempt names match in any case (grep -qiE)",
+      "find": "grep -qE '^changelog\\.d/(agents?|claude|handoff)-[^/]*\\.md$'",
+      "replace": "grep -qiE '^changelog\\.d/(agents?|claude|handoff)-[^/]*\\.md$'",
+      "expect": "FAIL ...and so is a name in capitals (Claude-x.md)"
+    },
+    {
+      "name": "the exempt names need no hyphen",
+      "find": "grep -qE '^changelog\\.d/(agents?|claude|handoff)-[^/]*\\.md$'",
+      "replace": "grep -qE '^changelog\\.d/(agents?|claude|handoff)[^/]*\\.md$'",
+      "expect": "FAIL a name that drops the hyphen (agentnotes.md) is refused"
+    },
+    {
+      "name": "the exempt names need no hyphen, any case: AGENTS.md passes",
+      "find": "grep -qE '^changelog\\.d/(agents?|claude|handoff)-[^/]*\\.md$'",
+      "replace": "grep -qiE '^changelog\\.d/(agents?|claude|handoff)[^/]*\\.md$'",
+      "expect": "FAIL changelog.d/AGENTS.md is refused"
+    },
+    {
+      "name": "the name alone exempts, whatever the file holds",
+      "find": " && is_fragment \"$f\"; then continue; fi",
+      "replace": "; then continue; fi",
+      "expect": "FAIL an agent-/claude-/handoff- file in changelog.d that is no fragment is refused"
+    },
+    {
+      "name": "any heading passes for a section",
+      "find": "    /^### (Added|Changed|Deprecated|Removed|Fixed|Security)[[:space:]]*$/ { next }",
+      "replace": "    /^#/ { next }",
+      "expect": "FAIL an agent-/claude-/handoff- file in changelog.d that is no fragment is refused"
+    },
+    {
+      "name": "a fragment needs no entry",
+      "find": "exit !(ok && entry && first ~ /^### /)",
+      "replace": "exit !(ok && first ~ /^### /)",
+      "expect": "FAIL an agent-/claude-/handoff- file in changelog.d that is no fragment is refused"
+    },
+    {
+      "name": "free text passes in a fragment",
+      "find": "    { ok = 0 }\n",
+      "replace": "",
+      "expect": "FAIL an agent-/claude-/handoff- file in changelog.d that is no fragment is refused"
+    },
+    {
+      "name": "a fragment need not start with a section",
+      "find": "exit !(ok && entry && first ~ /^### /)",
+      "replace": "exit !(ok && entry)",
+      "expect": "FAIL an agent-/claude-/handoff- file in changelog.d that is no fragment is refused"
+    },
+    {
+      "name": "indented lines are refused in a fragment",
+      "find": "    /^  / { next }\n",
+      "replace": "",
+      "expect": "FAIL ...while a fragment with two sections, indented lines and a sub-point passes"
     }
   ]
 }

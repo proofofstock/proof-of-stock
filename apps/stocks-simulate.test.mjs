@@ -15,7 +15,7 @@ import { SELECTORS as AERO, impactVsMid, aerodromeQuote } from './simulate/quote
 import { STABLES, mapKey, allowanceKey, simulateSwap } from './simulate/sim-evm.mjs'
 import { world, T, X, OTHER, W, POOL, POOL2, D, V3, V3_POOL, REVERT, HIGH, OTHER_ROUTER, w, strip } from './simulate/fake-world.mjs'
 import { KYBER_ROUTER } from '../packages/proofofstock-guard/examples/agent-buy.mjs'
-import { V4_POOL_MANAGERS, WRAPPED_NATIVE, FERMI_SETTLEMENT, v4PoolId, poolEvidence, routeProblem } from './simulate/quote-kyberswap.mjs'
+import { V4_POOL_MANAGERS, WRAPPED_NATIVE, FERMI_SETTLEMENT, v4PoolId, poolEvidence, routeProblem, kyberQuote } from './simulate/quote-kyberswap.mjs'
 import { createB20Chain } from './simulate/fake-b20.mjs'
 import { sequencerOf } from '../evm/core/stocks/chainlink.mjs'
 import { createB20Reader, rpcPairOf as b20PairOf, rateLimits as b20Limits } from './b20-reader.mjs'
@@ -160,8 +160,23 @@ console.log('the quotes are held to what was asked')
   const multi = await run(world('robinhood', { kyber: ({ rs, sell }) => ({ status: 200, body: { code: 0, data: { routeSummary: sell ? rs : { ...rs, route: splitRoute(rs, [[P1, P2], [P3, P1]]) } } } }) }))
   check('...a route of two splits and two hops names all its pools, each once, in lowercase', multi.body.quote.result === 'ok' && JSON.stringify(multi.body.quote.route.pool_ids) === JSON.stringify([P1.toLowerCase(), P2, P3]), JSON.stringify(multi.body.quote.route))
   check('...and the stock\'s own pools apart (stock_pool_ids: a swap that hands the token out or takes it in), the USDC-side hop P3 not among them', JSON.stringify(multi.body.quote.route.stock_pool_ids) === JSON.stringify([P2, P1.toLowerCase()]), JSON.stringify(multi.body.quote.route))
+  // A sell-back (outside review of #548, 15.12): the stock is tokenIn there. Its pools are the swaps that take it in (P1,
+  // P3 below), never the USDC-side hops that hand USDC out (P2): the quote is told which token is the stock.
+  {
+    const STK = '0x' + '5e'.repeat(20), USD = '0x' + 'c0'.repeat(20)
+    const sellRs = { tokenIn: STK, tokenOut: USD, amountIn: '1000', amountOut: '500', route: [
+      [{ pool: P1, tokenIn: STK, tokenOut: MID, exchange: 'uniswap-v3', swapAmount: '600', amountOut: '1' }, { pool: P2, tokenIn: MID, tokenOut: USD, exchange: 'uniswap-v3', swapAmount: '1', amountOut: '300' }],
+      [{ pool: P3, tokenIn: STK, tokenOut: USD, exchange: 'uniswap-v3', swapAmount: '400', amountOut: '200' }]] }
+    const fetchSell = async () => ({ ok: true, status: 200, headers: new Headers({ 'content-type': 'application/json' }), json: async () => ({ code: 0, data: { routeSummary: sellRs } }), text: async () => JSON.stringify({ code: 0, data: { routeSummary: sellRs } }) })
+    const sq = await kyberQuote({ fetchImpl: fetchSell, chain: 'robinhood', tokenIn: STK, tokenOut: USD, amountIn: 1000n, stock: STK, now: () => 0 })
+    check('a sell-back quote: stock_pool_ids are the swaps that take the stock in, never the USDC-side hop', sq.result === 'ok' && JSON.stringify(sq.route.stock_pool_ids) === JSON.stringify([P1.toLowerCase(), P3]), JSON.stringify(sq.route || sq))
+    // Each split with its share of the amount in (outside review of #545): 600 and 400 of 1000.
+    check('...and each split names its pools and its share of the amount in', JSON.stringify(sq.route.split_shares) === JSON.stringify([{ pool_ids: [P1.toLowerCase(), P2], share: 0.6 }, { pool_ids: [P3], share: 0.4 }]), JSON.stringify(sq.route.split_shares))
+    const bq = await kyberQuote({ fetchImpl: fetchSell, chain: 'robinhood', tokenIn: STK, tokenOut: USD, amountIn: 1000n, now: () => 0 })
+    check('...and with no stock named, the token bought (tokenOut) is taken for it, as on a buy', bq.result === 'ok' && JSON.stringify(bq.route.stock_pool_ids) === JSON.stringify([P2, P3]), JSON.stringify(bq.route || bq))
+  }
   const mixed = await run(world('robinhood', { kyber: ({ rs, sell }) => ({ status: 200, body: { code: 0, data: { routeSummary: sell ? rs : { ...rs, route: splitRoute(rs, [[P1, P2], [P3, 'pool-7']]) } } } }) }))
-  check('...one unreadable hop among readable ones: pool_ids is null, never the readable ones alone', mixed.body.quote.result === 'ok' && mixed.body.quote.route.pool_ids === null && mixed.body.quote.route.stock_pool_ids === null, JSON.stringify(mixed.body.quote.route))
+  check('...one unreadable hop among readable ones: pool_ids is null, never the readable ones alone', mixed.body.quote.result === 'ok' && mixed.body.quote.route.pool_ids === null && mixed.body.quote.route.stock_pool_ids === null && mixed.body.quote.route.split_shares === null, JSON.stringify(mixed.body.quote.route))
   const unnamed = await run(world('robinhood', { kyber: ({ rs, sell }) => ({ status: 200, body: { code: 0, data: { routeSummary: sell ? rs : { ...rs, route: [[{ ...rs.route[0][0], pool: 'pool-7' }]] } } } }) }))
   check('...a hop whose pool cannot be read: pool_ids is null, never the pools that could be', unnamed.body.quote.result === 'ok' && unnamed.body.quote.route.pool_ids === null, JSON.stringify(unnamed.body.quote.route))
 }

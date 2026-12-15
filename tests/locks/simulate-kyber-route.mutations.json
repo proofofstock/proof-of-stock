@@ -170,7 +170,7 @@
     },
     {
       "name": "stock_pool_ids takes every pool of the route",
-      "find": "swaps.filter((s) => low(s.tokenOut) === low(tokenOut) || low(s.tokenIn) === low(tokenOut)).map((s) => low(s.pool))",
+      "find": "swaps.filter((s) => low(s.tokenOut) === st || low(s.tokenIn) === st).map((s) => low(s.pool))",
       "replace": "swaps.map((s) => low(s.pool))",
       "expect": "FAIL ...and the stock's own pools apart (stock_pool_ids: a swap that hands the token out or takes it in), the USDC-side hop P3 not among them"
     },
@@ -178,6 +178,36 @@
       "name": "stock_pool_ids is given when pool_ids is not",
       "find": "  const stockPoolIds = poolIds ? [",
       "replace": "  const stockPoolIds = true ? [",
+      "expect": "FAIL ...one unreadable hop among readable ones: pool_ids is null, never the readable ones alone"
+    },
+    {
+      "name": "the stock is the token bought again, on a sell-back too",
+      "find": "  const st = low(stock)\n",
+      "replace": "  const st = low(tokenOut)\n",
+      "expect": "FAIL a sell-back quote: stock_pool_ids are the swaps that take the stock in, never the USDC-side hop"
+    },
+    {
+      "name": "the stock defaults to the token sold",
+      "find": "amountIn, stock = tokenOut, now = Date.now })",
+      "replace": "amountIn, stock = tokenIn, now = Date.now })",
+      "expect": "FAIL ...and with no stock named, the token bought (tokenOut) is taken for it, as on a buy"
+    },
+    {
+      "name": "a split's share is read off its last hop",
+      "find": "share: Number((BigInt(p[0].swapAmount) * 1_000_000n) / BigInt(rs.amountIn)) / 1e6",
+      "replace": "share: Number((BigInt(p[p.length - 1].amountOut) * 1_000_000n) / BigInt(rs.amountIn)) / 1e6",
+      "expect": "FAIL ...and each split names its pools and its share of the amount in"
+    },
+    {
+      "name": "a split names its first pool only",
+      "find": "pool_ids: [...new Set(p.map((h) => low(h.pool)))], share:",
+      "replace": "pool_ids: [low(p[0].pool)], share:",
+      "expect": "FAIL ...and each split names its pools and its share of the amount in"
+    },
+    {
+      "name": "split shares given when pool_ids is not",
+      "find": "  const splitShares = poolIds ? rs.route",
+      "replace": "  const splitShares = true ? rs.route",
       "expect": "FAIL ...one unreadable hop among readable ones: pool_ids is null, never the readable ones alone"
     }
   ]

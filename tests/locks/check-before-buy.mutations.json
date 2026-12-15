@@ -286,7 +286,7 @@
       "name": "a single-pool route is taken at its word",
       "find": "ADDRESS.test(String(route.pool || '')) && route.pool_ids == null ?",
       "replace": "ADDRESS.test(String(route.pool || '')) ?",
-      "expect": "FAIL a single-pool route that says it has more hops"
+      "expect": "FAIL a single-pool route that names pool_ids beside its pool is not taken at its word"
     },
     {
       "name": "Aerodrome's no_route denies while KyberSwap was not read",
@@ -506,14 +506,14 @@
     },
     {
       "name": "a route with unchecked pools is held as checked",
-      "find": "evidence: { ...ev, events: [], unchecked_pools: unchecked }, basis: 'deepest_pool_only' })",
-      "replace": "evidence: { ...ev, events: [], unchecked_pools: unchecked } })",
+      "find": "evidence: { ...ev, events: [], unchecked_pools: unchecked, unchecked_share: uncheckedShareOf(sim.quote, quoted, unchecked) }, basis: 'deepest_pool_only' })",
+      "replace": "evidence: { ...ev, events: [], unchecked_pools: unchecked, unchecked_share: uncheckedShareOf(sim.quote, quoted, unchecked) } })",
       "expect": "FAIL KyberSwap split through the tracked deepest pool and a second, no event: held on the deepest alone, basis deepest_pool_only, the second unchecked"
     },
     {
       "name": "the unchecked pools are not listed",
-      "find": "evidence: { ...ev, events: [], unchecked_pools: unchecked }",
-      "replace": "evidence: { ...ev, events: [] }",
+      "find": "evidence: { ...ev, events: [], unchecked_pools: unchecked, unchecked_share: uncheckedShareOf(sim.quote, quoted, unchecked) }",
+      "replace": "evidence: { ...ev, events: [], unchecked_share: uncheckedShareOf(sim.quote, quoted, unchecked) }",
       "expect": "FAIL KyberSwap split through the tracked deepest pool and a second, no event: held on the deepest alone, basis deepest_pool_only, the second unchecked"
     },
     {
@@ -550,19 +550,19 @@
       "name": "a v4 route with two pool ids is taken",
       "find": "route.pool_ids.length === 1 && POOL_ID_V4",
       "replace": "route.pool_ids.length >= 1 && POOL_ID_V4",
-      "expect": "FAIL routePoolsOf: a Uniswap v4 single-pool route is its pool id; two ids, or an id beside a pool address, are not taken"
+      "expect": "FAIL routePoolsOf: two Uniswap v4 pool ids on a single-pool route are not taken"
     },
     {
       "name": "a v4 route id may be a 20-byte address",
       "find": "POOL_ID_V4.test(String(route.pool_ids[0]))",
       "replace": "POOL_ID.test(String(route.pool_ids[0]))",
-      "expect": "FAIL routePoolsOf: a Uniswap v4 single-pool route is its pool id; two ids, or an id beside a pool address, are not taken"
+      "expect": "FAIL routePoolsOf: a 20-byte address as the only pool id, with no pool, is not taken for a v4 pool"
     },
     {
       "name": "a single-pool route that says it has more hops is taken",
       "find": "    if (route.hops > 1) return null\n",
       "replace": "",
-      "expect": "FAIL a single-pool route that says it has more hops"
+      "expect": "FAIL a single-pool route that says it has more hops is not taken at its word"
     },
     {
       "name": "pool_lives is not read: only the deepest pool's silence counts",
@@ -626,15 +626,75 @@
     },
     {
       "name": "pool_lives: a route with an untracked stock pool is held as checked",
-      "find": "evidence: { ...ev2, events: [], unchecked_pools: unchecked }, basis: 'deepest_pool_only' })",
-      "replace": "evidence: { ...ev2, events: [], unchecked_pools: unchecked } })",
+      "find": "evidence: { ...ev2, events: [], unchecked_pools: unchecked, unchecked_share: uncheckedShareOf(sim.quote, quoted, unchecked) }, basis: 'deepest_pool_only' })",
+      "replace": "evidence: { ...ev2, events: [], unchecked_pools: unchecked, unchecked_share: uncheckedShareOf(sim.quote, quoted, unchecked) } })",
       "expect": "FAIL ...the same pool called a stock pool and untracked, with the deepest in the route: held on the deepest alone (deepest_pool_only), it unchecked"
     },
     {
       "name": "pool_lives: the untracked stock pools are not listed",
-      "find": "evidence: { ...ev2, events: [], unchecked_pools: unchecked }",
-      "replace": "evidence: { ...ev2, events: [] }",
+      "find": "evidence: { ...ev2, events: [], unchecked_pools: unchecked, unchecked_share: uncheckedShareOf(sim.quote, quoted, unchecked) }",
+      "replace": "evidence: { ...ev2, events: [], unchecked_share: uncheckedShareOf(sim.quote, quoted, unchecked) }",
       "expect": "FAIL ...the same pool called a stock pool and untracked, with the deepest in the route: held on the deepest alone (deepest_pool_only), it unchecked"
+    },
+    {
+      "name": "a split through an unchecked pool and a checked one is not counted",
+      "find": "    if (ids.some((p) => unchecked.includes(p))) through += x.share",
+      "replace": "    if (ids.every((p) => unchecked.includes(p))) through += x.share",
+      "expect": "FAIL uncheckedShareOf: splits that touch an unchecked pool, summed"
+    },
+    {
+      "name": "shares that do not add up to the whole are taken",
+      "find": "  if (Math.abs(total - 1) > 0.001) return null\n",
+      "replace": "",
+      "expect": "FAIL ...null when the shares do not describe the route"
+    },
+    {
+      "name": "a split through a pool off the route is taken",
+      "find": "    if (!ids.every((p) => quoted.includes(p))) return null\n",
+      "replace": "",
+      "expect": "FAIL ...null when the shares do not describe the route"
+    },
+    {
+      "name": "the share is read off a single-pool route",
+      "find": "  const s = q && q.route && q.route.kind === 'aggregator' ? q.route.split_shares : undefined",
+      "replace": "  const s = q && q.route ? q.route.split_shares : undefined",
+      "expect": "FAIL ...null when the shares do not describe the route"
+    },
+    {
+      "name": "the older branch leaves the share out of the evidence",
+      "find": "evidence: { ...ev, events: [], unchecked_pools: unchecked, unchecked_share: uncheckedShareOf(sim.quote, quoted, unchecked) }",
+      "replace": "evidence: { ...ev, events: [], unchecked_pools: unchecked }",
+      "expect": "FAIL ...the share of the amount through the unchecked pools is in the evidence and the sentence"
+    },
+    {
+      "name": "the pool_lives branch leaves the share out of the evidence",
+      "find": "evidence: { ...ev2, events: [], unchecked_pools: unchecked, unchecked_share: uncheckedShareOf(sim.quote, quoted, unchecked) }",
+      "replace": "evidence: { ...ev2, events: [], unchecked_pools: unchecked }",
+      "expect": "FAIL ...with the route's shares: the share through the unchecked pool in the evidence and the sentence"
+    },
+    {
+      "name": "the sentence leaves the share out",
+      "find": "  const shareWords = typeof share === 'number' ? `, carrying ${Math.round(share * 1000) / 10}% of the amount` : ', the share of the amount through them not known'",
+      "replace": "  const shareWords = ''",
+      "expect": "FAIL ...the share of the amount through the unchecked pools is in the evidence and the sentence"
+    },
+    {
+      "name": "a fall is read on the deepest pool alone",
+      "find": "  const fell = life.events.filter((e) => POOL_FALL_EVENTS.includes(e.event) && pools.includes(e.pool))",
+      "replace": "  const fell = life.events.filter((e) => POOL_FALL_EVENTS.includes(e.event) && e.pool === deepest)",
+      "expect": "FAIL pool_lives, a route the deepest_pool_only branch would hold, with a fall recorded on its unchecked pool or on the deepest: deny (pool_fell)"
+    },
+    {
+      "name": "the deepest's fall is not read when the route avoids it",
+      "find": "  const pools = [...new Set([...(quoted || []), deepest].filter(Boolean))]",
+      "replace": "  const pools = [...new Set([...(quoted || [])].filter(Boolean))]",
+      "expect": "FAIL a route that avoids the deepest pool, drained inside the window: deny (pool_fell)"
+    },
+    {
+      "name": "pool_lives taken from a refresh that failed",
+      "find": "  if (!Object.hasOwn(liq, 'pool_life_error') || liq.pool_life_error !== null) return { available: false }",
+      "replace": "  if (!Object.hasOwn(liq, 'pool_lives') && (!Object.hasOwn(liq, 'pool_life_error') || liq.pool_life_error !== null)) return { available: false }",
+      "expect": "FAIL pool_lives with pool_life_error set: unknown (pool_life_unavailable)"
     }
   ]
 }

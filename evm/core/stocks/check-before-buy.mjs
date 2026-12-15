@@ -697,6 +697,26 @@ export function stockPoolsOf (q, quoted) {
   if (!Array.isArray(s) || !s.length || !s.every((x) => typeof x === 'string' && quoted.includes(x.toLowerCase()))) return quoted
   return [...new Set(s.map((x) => x.toLowerCase()))]
 }
+/**
+ * The share of the amount that goes through at least one of `unchecked` (outside review of #545, 15.12): the sum of the
+ * shares of an aggregator route's splits (route.split_shares, quote-kyberswap.mjs) that touch one, rounded to 4 places.
+ * Data for the answer, never a rule: null when the route says no shares, or shares that do not describe it (a split's
+ * pool outside the route, a share outside 0..1, shares that do not add up to the whole).
+ */
+export function uncheckedShareOf (q, quoted, unchecked) {
+  const s = q && q.route && q.route.kind === 'aggregator' ? q.route.split_shares : undefined
+  if (!Array.isArray(s) || !s.length || !Array.isArray(quoted) || !Array.isArray(unchecked)) return null
+  let total = 0, through = 0
+  for (const x of s) {
+    if (!x || !Array.isArray(x.pool_ids) || !x.pool_ids.length || typeof x.share !== 'number' || !Number.isFinite(x.share) || x.share < 0 || x.share > 1) return null
+    const ids = x.pool_ids.map((p) => String(p).toLowerCase())
+    if (!ids.every((p) => quoted.includes(p))) return null
+    total += x.share
+    if (ids.some((p) => unchecked.includes(p))) through += x.share
+  }
+  if (Math.abs(total - 1) > 0.001) return null
+  return Math.round(Math.min(1, through) * 10000) / 10000
+}
 /** Why a tracked pool's silence is no evidence now, or null when it is: down, not alive, a stale reading, a fall held. */
 function silenceProblem (e, now) {
   if (!e) return 'pool_not_tracked'
@@ -741,7 +761,7 @@ function poolRule (sim, passport, now) {
     // (deepest_pool_only), and only when the deepest is one of the pools judged; else nothing vouches for the route.
     if (unchecked.length) {
       if (!life.tracked_pool || !judged.includes(life.tracked_pool)) return r('pool_not_drained_24h', null, { limit: POOL_WINDOW_S, evidence: { ...ev2, unchecked_pools: unchecked }, reason: 'pool_not_tracked' })
-      return r('pool_not_drained_24h', true, { value: 0, limit: POOL_WINDOW_S, evidence: { ...ev2, events: [], unchecked_pools: unchecked }, basis: 'deepest_pool_only' })
+      return r('pool_not_drained_24h', true, { value: 0, limit: POOL_WINDOW_S, evidence: { ...ev2, events: [], unchecked_pools: unchecked, unchecked_share: uncheckedShareOf(sim.quote, quoted, unchecked) }, basis: 'deepest_pool_only' })
     }
     return r('pool_not_drained_24h', true, { value: 0, limit: POOL_WINDOW_S, evidence: { ...ev2, events: [] } })
   }
@@ -762,7 +782,7 @@ function poolRule (sim, passport, now) {
   if (life.tracked_pending === undefined) return r('pool_not_drained_24h', null, { limit: POOL_WINDOW_S, evidence: ev, reason: 'pool_life_unavailable' })
   if (life.tracked_pending) return r('pool_not_drained_24h', null, { limit: POOL_WINDOW_S, evidence: { ...ev, pending_fall: life.tracked_pending }, reason: 'pool_fall_pending' })
   const unchecked = quoted.filter((x) => x !== life.tracked_pool)
-  if (unchecked.length) return r('pool_not_drained_24h', true, { value: 0, limit: POOL_WINDOW_S, evidence: { ...ev, events: [], unchecked_pools: unchecked }, basis: 'deepest_pool_only' })
+  if (unchecked.length) return r('pool_not_drained_24h', true, { value: 0, limit: POOL_WINDOW_S, evidence: { ...ev, events: [], unchecked_pools: unchecked, unchecked_share: uncheckedShareOf(sim.quote, quoted, unchecked) }, basis: 'deepest_pool_only' })
   return r('pool_not_drained_24h', true, { value: 0, limit: POOL_WINDOW_S, evidence: { ...ev, events: [] } })
 }
 
@@ -931,8 +951,11 @@ function leadWords (a) {
   const quoteOnly = on.some((x) => x.ok === true && x.basis === 'quote_only')
   const deepOnly = on.find((x) => x.ok === true && x.basis === 'deepest_pool_only')
   const nUnchecked = deepOnly && Array.isArray(deepOnly.evidence?.unchecked_pools) ? deepOnly.evidence.unchecked_pools.length : 0
+  // How much of the amount goes through them, when the route says (data, never a rule: outside review of #545).
+  const share = deepOnly ? deepOnly.evidence?.unchecked_share : null
+  const shareWords = typeof share === 'number' ? `, carrying ${Math.round(share * 1000) / 10}% of the amount` : ', the share of the amount through them not known'
   const held = [vacuous.length ? `${vacuous.join(' and ')} because there is nothing to read` : null, quoteOnly ? 'simulated_buy (quote_only) on the quote alone, with no dry run because no wallet was given' : null,
-    deepOnly ? `pool_not_drained_24h (deepest_pool_only) on the deepest pool alone, the route's ${nUnchecked} other ${nUnchecked === 1 ? 'pool' : 'pools'} unchecked` : null].filter(Boolean)
+    deepOnly ? `pool_not_drained_24h (deepest_pool_only) on the deepest pool alone, the route's ${nUnchecked} other ${nUnchecked === 1 ? 'pool' : 'pools'} unchecked${shareWords}` : null].filter(Boolean)
   if (a.decision === 'allow') return `ALLOW for ${what}: all ${on.length} enforced rules held${held.length ? `, ${held.join('; ')}` : ''}. ${tail}`
   // A not-listed contract says what that covers: the lists read, and that it is not "fake" for it (coverage.mjs).
   const cover = on.find((x) => x.rule === 'issuer_listed' && x.reason === 'not_listed')?.evidence?.coverage_note

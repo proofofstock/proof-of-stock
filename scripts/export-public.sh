@@ -204,7 +204,28 @@ INTERNAL=$(printf '%s\n' "$FILES" | grep -iE '^docs/[^/]*-agent\.md$|(^|/)[^/]*-
 # A changelog fragment is public by purpose (it becomes the release notes) and its content is scanned below like any
 # file, so one whose name merely starts with agent-/claude-/handoff- is not an instruction file (15.12: the export
 # refused changelog.d/agent-test-store-room.md). Everything else keeps the case-insensitive name rule.
-INTERNAL=$(printf '%s\n' "$INTERNAL" | grep -vE '^changelog\.d/(agents?|claude|handoff)-[^/]*\.md$' || true)
+# The name alone is not enough (outside review of #547, 15.12): an instruction file named agent-*.md in changelog.d/
+# would pass. So the file must also have the shape of a fragment (changelog.d/README.md): its first line a
+# "### <section>" heading, at least one "- " entry, and every other line a section heading, an entry or indented under
+# one. The exempt names are lower case and keep their hyphen: changelog.d/AGENTS.md and changelog.d/agents.md are refused.
+is_fragment() {
+  [ -f "$DEST/$1" ] || return 1
+  awk 'BEGIN { ok = 1; first = ""; entry = 0 }
+    /^[[:space:]]*$/ { next }
+    { if (first == "") first = $0 }
+    /^### (Added|Changed|Deprecated|Removed|Fixed|Security)[[:space:]]*$/ { next }
+    /^- / { entry = 1; next }
+    /^  / { next }
+    { ok = 0 }
+    END { exit !(ok && entry && first ~ /^### /) }' "$DEST/$1"
+}
+KEEP=''
+while IFS= read -r f; do
+  [ -n "$f" ] || continue
+  if printf '%s\n' "$f" | grep -qE '^changelog\.d/(agents?|claude|handoff)-[^/]*\.md$' && is_fragment "$f"; then continue; fi
+  KEEP+="$f"$'\n'
+done <<<"$INTERNAL"
+INTERNAL=$KEEP
 while IFS= read -r f; do
   [ -n "$f" ] || continue
   case " $STUBBED " in *" $f "*) ;; *) refuse "an internal-looking doc is exported without a stub (add it to STUBBED):"; show "$f" ;; esac

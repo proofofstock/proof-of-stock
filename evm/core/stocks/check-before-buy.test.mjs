@@ -5,7 +5,7 @@
 //
 // Run: node evm/core/stocks/check-before-buy.test.mjs
 import {
-  parseInput, parsePolicy, policyFromQuery, simulateArgsOf, unitsOf, rulesOf, decisionOf, assemble, assembleNoVerdict, poolLifeOf, enforcedOf, routePoolsOf, stockPoolsOf, exitOf, currentOf, answerBound,
+  parseInput, parsePolicy, policyFromQuery, simulateArgsOf, unitsOf, rulesOf, decisionOf, assemble, assembleNoVerdict, poolLifeOf, enforcedOf, routePoolsOf, stockPoolsOf, uncheckedShareOf, exitOf, currentOf, answerBound,
   DEFAULT_POLICY, NAMED_BASES, ROBINHOOD_HEAD_STALE_S, robinhoodHeadOf, CHAIN_DEFAULTS, defaultPolicyOf, answerCodeOf, RULE_NAMES, FIXED_RULES, BASES, NO_SOURCE_BASES, UNKNOWN_REASONS, FAIL_REASONS, DECISIONS, KEY_WARNING, WALLET_IN_URL, leadOf,
 } from './check-before-buy.mjs'
 import { bestExit, assemble as simAssemble, parseInput as simParse, selectPrimary, selectOnly, DEFAULT_MAX_PREMIUM, BANNED_WORDS } from './simulate.mjs'
@@ -624,6 +624,18 @@ console.log('the pools of a route across venues, and a sell-back not read (outsi
   // A split route has no one pool's mid, so max_price_impact is off here: the allow is what is being read.
   const kAllow = decide(world({ quote: kyber([POOL, E]), pp: life(), args: { policy: { pool_not_drained_24h: true, max_price_impact: null } } }))
   check('...named in the answer: unverified_rules, partly_unverified, and the sentence counts the unchecked pools', kAllow.decision === 'allow' && kAllow.allow_basis === 'partly_unverified' && kAllow.unverified_rules.includes('pool_not_drained_24h') && /pool_not_drained_24h \(deepest_pool_only\) on the deepest pool alone, the route's 1 other pool unchecked/.test(kAllow.summary), JSON.stringify([kAllow.decision, kAllow.unverified_rules, kAllow.summary]))
+  // How much of the amount goes through the unchecked pools (outside review of #545, 15.12): data, never a rule.
+  const shared = (shares) => ({ source: 'kyberswap', route: { kind: 'aggregator', pools: ['uniswap-v3', 'aerodrome-cl'], hops: 1, splits: 2, pool_ids: [POOL, E], split_shares: shares } })
+  const kShare = decide(world({ quote: shared([{ pool_ids: [POOL], share: 0.6 }, { pool_ids: [E], share: 0.4 }]), pp: life(), args: { policy: { pool_not_drained_24h: true, max_price_impact: null } } }))
+  check('...the share of the amount through the unchecked pools is in the evidence and the sentence', rule(kShare, 'pool_not_drained_24h').evidence.unchecked_share === 0.4 && /the route's 1 other pool unchecked, carrying 40% of the amount/.test(kShare.summary) && kShare.decision === 'allow', JSON.stringify([rule(kShare, 'pool_not_drained_24h').evidence, kShare.summary]))
+  check('...and a route without shares says it is not known, the rule held the same', rule(kAllow, 'pool_not_drained_24h').evidence.unchecked_share === null && /pool unchecked, the share of the amount through them not known/.test(kAllow.summary) && kAllow.decision === 'allow', kAllow.summary)
+  const kShareFell = decide(world({ ...on, quote: shared([{ pool_ids: [POOL], share: 0.99 }, { pool_ids: [E], share: 0.01 }]), pp: life([{ event: 'drained', at: 'x', pool: E }]) }))
+  check('...a small share changes no rule: a fall on that pool still denies', kShareFell.decision === 'deny' && rule(kShareFell, 'pool_not_drained_24h').reason === 'pool_fell')
+  check('uncheckedShareOf: splits that touch an unchecked pool, summed; a split through both counts once', uncheckedShareOf(shared([{ pool_ids: [POOL, E], share: 0.25 }, { pool_ids: [POOL], share: 0.75 }]), [POOL, E], [E]) === 0.25 && uncheckedShareOf(shared([{ pool_ids: [E], share: 1 }]), [POOL, E], [E]) === 1)
+  check('...null when the shares do not describe the route: none, a pool off the route, a share out of range, a sum that is not the whole, a single-pool route',
+    uncheckedShareOf(shared(undefined), [POOL, E], [E]) === null && uncheckedShareOf(shared([{ pool_ids: [OTHER], share: 1 }]), [POOL, E], [E]) === null &&
+    uncheckedShareOf(shared([{ pool_ids: [E], share: 1.5 }, { pool_ids: [POOL], share: -0.5 }]), [POOL, E], [E]) === null && uncheckedShareOf(shared([{ pool_ids: [E], share: 0.4 }, { pool_ids: [POOL], share: 0.4 }]), [POOL, E], [E]) === null &&
+    uncheckedShareOf({ route: { kind: 'single_pool', pool: POOL, split_shares: [{ pool_ids: [POOL], share: 1 }] } }, [POOL], [POOL]) === null)
   const kHop = decide(world({ ...on, quote: { source: 'kyberswap', route: { kind: 'aggregator', pools: ['uniswap-v3', 'aerodrome-cl'], hops: 2, splits: 1, pool_ids: [E, POOL, V4] } }, pp: life() }))
   check('...a two-hop route through it: held, both other pools unchecked', rule(kHop, 'pool_not_drained_24h').basis === 'deepest_pool_only' && rule(kHop, 'pool_not_drained_24h').evidence.unchecked_pools.length === 2, JSON.stringify(rule(kHop, 'pool_not_drained_24h')))
   const kStrict = decide(world({ ...on, quote: kyber([POOL, E]), pp: life(), args: { policy: { pool_not_drained_24h: true, strict: true } } }))
@@ -680,12 +692,18 @@ console.log('the pools of a route across venues, and a sell-back not read (outsi
   check('...and quiet, the untracked first pool is named unchecked, the rule held on the deepest alone', rule(kFirstQuiet, 'pool_not_drained_24h').basis === 'deepest_pool_only' && rule(kFirstQuiet, 'pool_not_drained_24h').evidence.unchecked_pools.join() === E)
   // A Uniswap v4 pool has no address: the quoter's single-pool route names it by its pool id alone (quote-uniswap.mjs).
   const v4Route = { route: { kind: 'single_pool', pools: ['uniswap-v4-3000-60'], hops: 1, pool_ids: [V4] } }
-  check('routePoolsOf: a Uniswap v4 single-pool route is its pool id; two ids, or an id beside a pool address, are not taken', JSON.stringify(routePoolsOf({ result: 'ok', ...v4Route })) === JSON.stringify([V4]) && routePoolsOf({ result: 'ok', route: { ...v4Route.route, pool_ids: [V4, '0x' + 'cd'.repeat(32)] } }) === null && routePoolsOf({ result: 'ok', route: { ...v4Route.route, pool: POOL } }) === null && routePoolsOf({ result: 'ok', route: { ...v4Route.route, pool_ids: [POOL] } }) === null)
+  // One check a case, so each lock mutation names the one it breaks (outside review of #545, 15.12).
+  check('routePoolsOf: a Uniswap v4 single-pool route is its pool id', JSON.stringify(routePoolsOf({ result: 'ok', ...v4Route })) === JSON.stringify([V4]))
+  check('routePoolsOf: two Uniswap v4 pool ids on a single-pool route are not taken', routePoolsOf({ result: 'ok', route: { ...v4Route.route, pool_ids: [V4, '0x' + 'cd'.repeat(32)] } }) === null)
+  check('routePoolsOf: a v4 pool id beside a pool address is not taken', routePoolsOf({ result: 'ok', route: { ...v4Route.route, pool: POOL } }) === null)
+  check('routePoolsOf: a 20-byte address as the only pool id, with no pool, is not taken for a v4 pool', routePoolsOf({ result: 'ok', route: { ...v4Route.route, pool_ids: [POOL] } }) === null)
   const v4Ok = decide(world({ ...on, quote: v4Route, pp: life([], V4) }))
   check('a Uniswap v4 route through the tracked v4 pool, quiet: held, basis checked (no longer pool_not_tracked)', rule(v4Ok, 'pool_not_drained_24h').ok === true && rule(v4Ok, 'pool_not_drained_24h').basis === 'checked', JSON.stringify(rule(v4Ok, 'pool_not_drained_24h')))
   const v4Fell = decide(world({ ...on, quote: v4Route, pp: life([{ event: 'drained', at: 'x', pool: V4.toUpperCase().replace('0X', '0x') }], V4) }))
   check('...and its recorded fall: deny (pool_fell)', v4Fell.decision === 'deny' && rule(v4Fell, 'pool_not_drained_24h').reason === 'pool_fell')
-  check('a single-pool route that says it has more hops, or names pool_ids beside its pool, is not taken at its word', routePoolsOf({ result: 'ok', route: { kind: 'single_pool', pool: POOL, hops: 2 } }) === null && routePoolsOf({ result: 'ok', route: { kind: 'single_pool', pool: POOL, hops: 1, pool_ids: [POOL, E] } }) === null && routePoolsOf({ result: 'ok', route: { kind: 'single_pool', pool: POOL, hops: 1 } }).join() === POOL)
+  check('a single-pool route that says it has more hops is not taken at its word', routePoolsOf({ result: 'ok', route: { kind: 'single_pool', pool: POOL, hops: 2 } }) === null)
+  check('a single-pool route that names pool_ids beside its pool is not taken at its word', routePoolsOf({ result: 'ok', route: { kind: 'single_pool', pool: POOL, hops: 1, pool_ids: [POOL, E] } }) === null)
+  check('...and a single-pool route of one hop and its pool is that pool', routePoolsOf({ result: 'ok', route: { kind: 'single_pool', pool: POOL, hops: 1 } }).join() === POOL)
   const revUnread = decide(world({ sell: { result: 'unknown', reason: 'timed_out' }, args: { wallet: W }, simulation: { result: 'would_revert', wallet: W, head_block: 1, revert: { kind: 'token_rule' } } }))
   check('a dry run that would revert is a deny even when the sell-back was not read', revUnread.decision === 'deny' && rule(revUnread, 'simulated_buy').reason === 'would_revert')
   const other = world()
@@ -988,6 +1006,8 @@ console.log('every stock pool of a route judged by its own life (pool_lives, own
   check('KyberSwap through two tracked stock pools and a USDC-WETH hop: held, basis checked, the hop named in other_pools and not judged', pr(kAll).ok === true && pr(kAll).basis === 'checked' && JSON.stringify(pr(kAll).evidence.judged_pools) === JSON.stringify([POOL, OTHER]) && JSON.stringify(pr(kAll).evidence.other_pools) === JSON.stringify([HOP]), JSON.stringify(pr(kAll)))
   const kHopIsStock = decide(world({ ...on, quote: kyb([POOL, HOP], [POOL, HOP]), pp: pp([alive(POOL)]) }))
   check('...the same pool called a stock pool and untracked, with the deepest in the route: held on the deepest alone (deepest_pool_only), it unchecked', pr(kHopIsStock).basis === 'deepest_pool_only' && JSON.stringify(pr(kHopIsStock).evidence.unchecked_pools) === JSON.stringify([HOP]))
+  const kHopShare = decide(world({ ...on, quote: { ...kyb([POOL, HOP], [POOL, HOP]), route: { ...kyb([POOL, HOP], [POOL, HOP]).route, split_shares: [{ pool_ids: [POOL], share: 0.7 }, { pool_ids: [HOP], share: 0.3 }] } }, pp: pp([alive(POOL)]) }))
+  check('...with the route\'s shares: the share through the unchecked pool in the evidence and the sentence', pr(kHopShare).basis === 'deepest_pool_only' && pr(kHopShare).evidence.unchecked_share === 0.3 && /1 other pool unchecked, carrying 30% of the amount/.test(kHopShare.summary), JSON.stringify([pr(kHopShare).evidence.unchecked_share, kHopShare.summary]))
   const kNoDeep = decide(world({ ...on, quote: kyb([OTHER, E], [OTHER, E]), pp: pp([alive(POOL), alive(OTHER)]) }))
   check('...an untracked stock pool and the deepest not in the route: unknown (pool_not_tracked), though the tracked one is quiet', pr(kNoDeep).ok === null && pr(kNoDeep).reason === 'pool_not_tracked' && JSON.stringify(pr(kNoDeep).evidence.unchecked_pools) === JSON.stringify([E]))
   const kBadDown = decide(world({ ...on, quote: kyb([POOL, OTHER, HOP], [POOL, OTHER]), pp: pp([alive(POOL), alive(OTHER, { state: 'drained' })]) }))
@@ -997,6 +1017,22 @@ console.log('every stock pool of a route judged by its own life (pool_lives, own
   check('stockPoolsOf: a single-pool route is its pool; an aggregator route without stock_pool_ids is every pool; null stays null', JSON.stringify(stockPoolsOf(single(OTHER), [OTHER])) === JSON.stringify([OTHER]) && JSON.stringify(stockPoolsOf(kyb([POOL, HOP]), [POOL, HOP])) === JSON.stringify([POOL, HOP]) && stockPoolsOf(kyb(null), null) === null)
   const bad = decide(world({ ...on, quote: single(OTHER), pp: pp([alive(POOL), { state: 'alive' }]) }))
   check('a pool_lives entry that cannot be read makes pool life unreadable: unknown (pool_life_unavailable), never a quiet pass', pr(bad).reason === 'pool_life_unavailable')
+  // Outside review of #548 (15.12): the branches its tests did not reach.
+  // The deepest_pool_only branch with a recorded fall: a fall on the untracked stock pool, or on the deepest, is a deny,
+  // never a hold on the deepest's silence.
+  const dFellHop = decide(world({ ...on, quote: kyb([POOL, HOP], [POOL, HOP]), pp: pp([alive(POOL)], [{ event: 'drop', at: 'x', pool: HOP }]) }))
+  const dFellDeep = decide(world({ ...on, quote: kyb([POOL, HOP], [POOL, HOP]), pp: pp([alive(POOL)], [{ event: 'drained', at: 'x', pool: POOL }]) }))
+  check('pool_lives, a route the deepest_pool_only branch would hold, with a fall recorded on its unchecked pool or on the deepest: deny (pool_fell)', [dFellHop, dFellDeep].every((a) => a.decision === 'deny' && pr(a).reason === 'pool_fell' && pr(a).basis !== 'deepest_pool_only'), JSON.stringify([pr(dFellHop), pr(dFellDeep)]))
+  // pool_lives served by a refresh that failed: the last good copy, so no silence is taken from it.
+  const lErr = decide(world({ ...on, quote: single(OTHER), pp: { latest: { liquidity: { deepest_pool_life: alive(POOL), pool_lives: [alive(POOL), alive(OTHER)], pool_events_24h: [], pool_life_error: 'the pool archive could not be read' } } } }))
+  check('pool_lives with pool_life_error set: unknown (pool_life_unavailable), never held on the lives it lists', pr(lErr).ok === null && pr(lErr).reason === 'pool_life_unavailable' && lErr.decision === 'unknown', JSON.stringify(pr(lErr)))
+  // A route that avoids a drained deepest pool. Drained inside the window: its fall is the token's and fails the rule
+  // (the quoted or the deepest pool, docs/reference/tools.md). Drained before the window: the route's own tracked pool
+  // is judged, and the drained deepest is not taken for a pool of the route.
+  const avoidIn = decide(world({ ...on, quote: single(OTHER), pp: { latest: { liquidity: { deepest_pool_life: alive(POOL, { state: 'drained' }), pool_lives: [alive(POOL, { state: 'drained' }), alive(OTHER)], pool_events_24h: [{ event: 'drained', at: 'x', pool: POOL }] } } } }))
+  check('a route that avoids the deepest pool, drained inside the window: deny (pool_fell)', avoidIn.decision === 'deny' && pr(avoidIn).reason === 'pool_fell', JSON.stringify(pr(avoidIn)))
+  const avoidOld = decide(world({ ...on, quote: single(OTHER), pp: { latest: { liquidity: { deepest_pool_life: alive(POOL, { state: 'drained' }), pool_lives: [alive(POOL, { state: 'drained' }), alive(OTHER)], pool_events_24h: [] } } } }))
+  check('...drained before the window: held on the route\'s own pool, basis checked, the deepest not among the pools judged', pr(avoidOld).ok === true && pr(avoidOld).basis === 'checked' && JSON.stringify(pr(avoidOld).evidence.judged_pools) === JSON.stringify([OTHER]), JSON.stringify(pr(avoidOld)))
   const legacy = decide(world({ ...on, quote: single(OTHER), pp: { latest: { liquidity: { deepest_pool_life: alive(POOL), pool_events_24h: [] } } } }))
   check('a passport that serves only the deepest pool (an older copy): judged as before, the other pool not tracked', pr(legacy).reason === 'pool_not_tracked')
 }

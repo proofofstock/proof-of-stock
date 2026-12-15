@@ -29,6 +29,24 @@
       "find": "pending.set(r.address, p.then((m) => ({ ...m.get(String(r.address).toLowerCase())",
       "replace": "pending.set(r.address, p.then((m) => ({ ...m.get(String(batch[0].address).toLowerCase())",
       "expect": "FAIL ...with the same rows as a call a token"
+    },
+    {
+      "name": "the read alone goes through the failover, unbound: its calls may move to another node",
+      "find": "        return readTokenOnchain(chainState, chainFetch.bound(pinFor(chainState, now())?.node ?? null), rec.address",
+      "replace": "        return readTokenOnchain(chainState, chainFetch, rec.address",
+      "expect": "FAIL a token read alone after a failed batch is one node's reading"
+    },
+    {
+      "name": "the read alone goes straight to the configured node, past the node list",
+      "find": "        return readTokenOnchain(chainState, chainFetch.bound(pinFor(chainState, now())?.node ?? null), rec.address",
+      "replace": "        return readTokenOnchain(chainState, fetchImpl, rec.address",
+      "expect": "FAIL a token read alone after a failed batch is one node's reading"
+    },
+    {
+      "name": "the read alone bound to the first node named, not the one that answers",
+      "find": "        return readTokenOnchain(chainState, chainFetch.bound(pinFor(chainState, now())?.node ?? null), rec.address",
+      "replace": "        return readTokenOnchain(chainState, chainFetch.bound(rpcUrlsOf(chain, env)[0]), rec.address",
+      "expect": "FAIL ...that token is a read error"
     }
   ]
 }

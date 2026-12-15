@@ -149,7 +149,7 @@ export function singlePoolOf (rs) {
  * One quote: { result: 'ok', source, amountOut, amountIn, gasUnits, gasUsd, route: { kind, pools, hops }, poolAddresses,
  * deliveringPool, routeSummary, quotedAt } or { result: 'no_route' | 'unknown', reason }.
  */
-export async function kyberQuote ({ fetchImpl, chain, tokenIn, tokenOut, amountIn, now = Date.now }) {
+export async function kyberQuote ({ fetchImpl, chain, tokenIn, tokenOut, amountIn, stock = tokenOut, now = Date.now }) {
   const p = CHAIN_PATH[chain]
   if (!p) return { result: 'unknown', reason: 'aggregator_unavailable', source: 'kyberswap' }
   const url = `${KYBER_API}/${p}/api/v1/routes?tokenIn=${low(tokenIn)}&tokenOut=${low(tokenOut)}&amountIn=${String(amountIn)}&gasInclude=true`
@@ -193,14 +193,20 @@ export async function kyberQuote ({ fetchImpl, chain, tokenIn, tokenOut, amountI
   // no pool we can read (neither a 20-byte address nor a v4 pool id), so that no pool of the route goes unchecked.
   const ids = swaps.map((s) => low(s.pool))
   const poolIds = ids.every((a) => ADDRESS.test(a) || POOL_ID.test(a)) ? [...new Set(ids)] : null
-  // The pools of the route that trade the token bought (a swap that takes it in or hands it out): the stock's own pools,
-  // which check_before_buy judges by pool life; the others are hops between other tokens (USDC, WETH), named, not judged.
-  const stockPoolIds = poolIds ? [...new Set(swaps.filter((s) => low(s.tokenOut) === low(tokenOut) || low(s.tokenIn) === low(tokenOut)).map((s) => low(s.pool)))] : null
+  // The pools of the route that trade the stock (a swap that takes it in or hands it out): the stock's own pools, which
+  // check_before_buy judges by pool life; the others are hops between other tokens (USDC, WETH), named, not judged. The
+  // stock is the token bought on a buy and the token sold on a sell-back (tokenIn there): the caller names it, `stock`.
+  const st = low(stock)
+  const stockPoolIds = poolIds ? [...new Set(swaps.filter((s) => low(s.tokenOut) === st || low(s.tokenIn) === st).map((s) => low(s.pool)))] : null
+  // Each split of the route with the share of the amount it carries (its first hop's swapAmount over amountIn: they add
+  // up to amountIn, routeProblem), so check_before_buy can say how much of a buy goes through a pool it could not check
+  // (outside review of #545, 15.12). Data only: no rule reads a share. Null with pool_ids.
+  const splitShares = poolIds ? rs.route.map((p) => ({ pool_ids: [...new Set(p.map((h) => low(h.pool)))], share: Number((BigInt(p[0].swapAmount) * 1_000_000n) / BigInt(rs.amountIn)) / 1e6 })) : null
   const gas = numOrNull(rs.gas), gasUsd = numOrNull(rs.gasUsd)
   return {
     result: 'ok', source: 'kyberswap', amountIn: rs.amountIn, amountOut: rs.amountOut, quotedAt: at,
     gasUnits: gas != null && gas > 0 ? gas : null, gasUsd, gasBasis: 'aggregator_estimate',
-    route: { kind: 'aggregator', pools, hops: Math.max(...rs.route.map((x) => x.length)), splits: rs.route.length, pool_ids: poolIds, stock_pool_ids: stockPoolIds },
+    route: { kind: 'aggregator', pools, hops: Math.max(...rs.route.map((x) => x.length)), splits: rs.route.length, pool_ids: poolIds, stock_pool_ids: stockPoolIds, split_shares: splitShares },
     poolAddresses, deliveringPool: delivering ? low(delivering.pool) : null, deliveringPools, deliveringV4, deliveringOpaque, receivingPools, receivingV4, receivingOpaque, singlePool: singlePoolOf(rs), routePools: [...new Set(swaps.map((s) => low(s.pool)))], routeSummary: rs,
   }
 }

@@ -687,6 +687,35 @@ console.log('tokens read in batches through Multicall3 (node budget, 15.12)')
   }
   const fb = await runWith('batch-fallback', {}, failFirstBatch)
   check('a failed batch call: each of its tokens is read alone, every token still read from the chain', failedOnce && fb.run.onchain.read_alone === N && fb.run.onchain.tokens_read === N && fb.run.onchain.read_errors === 0 && fb.rows.every((r, i) => same(r) === same(one.rows[i])), JSON.stringify(fb.run.onchain))
+  // The read alone after a failed batch is one node's reading too (outside review of #550, 15.12): it goes through a
+  // fetch bound to a node (chainFetch.bound), so its block and its calls come from the node that answered first, and a
+  // failure there fails that token, never moves its calls to another node. Here the configured node fails the batch
+  // (and is cooled), the next node pins a block but fails every eth_call: the first token read alone is pinned there and
+  // fails, and never has its multicall answered by the configured node; the tokens after it are read on the configured
+  // node, whole.
+  {
+    const FIRST = 'https://first-node.test/'
+    const methodOf = (init) => { try { return JSON.parse(init.body).method } catch (_) { return null } }
+    const log = []
+    let batchFailed = false
+    const twoNodes = (f) => async (url, init) => {
+      const u = String(url), m = init && init.body ? methodOf(init) : null
+      if (u !== FIRST && u !== cfg.rpc) return f(url, init)
+      const batch = m === 'eth_call' && pools.every((p) => init.body.includes(p.slice(2)))
+      let status = 200
+      if (u === FIRST && batch && !batchFailed) { batchFailed = true; status = 503 }
+      else if (u === cfg.rpc && batchFailed && m === 'eth_call') status = 503
+      if (batchFailed) log.push({ node: u === FIRST ? 'first' : 'next', m, status })
+      if (status !== 200) return respond(status, {})
+      // Both nodes serve the same chain: the fake answers at the public node's URL.
+      return f(cfg.rpc, init)
+    }
+    const nb = await runWith('batch-fallback-node', { env: { STP_RAW_DIR: path.join(tmp, 'stp-raw-default'), STP_RPC_BASE: FIRST, STP_RPC_BASE_FALLBACK: cfg.rpc } }, twoNodes)
+    const moved = log.some((x, i) => i > 0 && x.node === 'first' && x.m === 'eth_call' && log[i - 1].node === 'next' && log[i - 1].m === 'eth_call' && log[i - 1].status === 503)
+    const nextCalls = log.filter((x) => x.node === 'next' && x.m === 'eth_call').length
+    check('a token read alone after a failed batch is one node\'s reading: pinned on the next node, its multicall failing there is never answered by the configured one', batchFailed && nextCalls >= 1 && !moved, JSON.stringify(log.slice(0, 12)))
+    check('...that token is a read error, the others read alone on the configured node, whole', nb.run.onchain.read_alone === N && nb.run.onchain.read_errors === 1 && nb.run.onchain.tokens_read === N - 1, JSON.stringify(nb.run.onchain))
+  }
   // A chain that refuses everything once the loop has begun: the batch fails, then token after token alone, and the
   // breaker stops it after ONCHAIN_BREAKER of them, as before batching.
   let loop = false, after = 0

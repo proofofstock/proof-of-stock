@@ -54,6 +54,8 @@ const write = (rel, text) => { fs.mkdirSync(path.dirname(path.join(repo, rel)), 
 const commit = (msg) => { git('add', '-A'); git('commit', '-q', '-m', msg); return git('rev-parse', 'HEAD') }
 
 const MARKER = ['zq', 'planted', 'marker', '7f3a'].join('-')
+// A changelog fragment in the shape changelog.d/README.md gives it.
+const FRAGMENT = '### Fixed\n- a changelog fragment\n'
 const DENY = 'scripts/public-deny.txt'
 
 try {
@@ -185,7 +187,7 @@ try {
     const internal = ['AGENTS.md', 'docs/AGENT-METHOD.md', 'apps/CLAUDE.md', 'docs/agents.md', 'HANDOFF-1512.md',
       'docs/Claude-rules.md', 'docs/Agent-handbook.md', 'notes/agents-setup.md', 'changelog.d/sub/agent-x.md']
     for (const f of internal) write(f, 'internal\n')
-    write('changelog.d/agent-test-store-room.md', '- a changelog fragment\n')
+    write('changelog.d/agent-test-store-room.md', FRAGMENT)
     commit('instruction files')
     const r = dryRun()
     check('refuses', r.status === 1, r.out.slice(-400))
@@ -194,10 +196,43 @@ try {
     git('reset', '-q', '--hard', base)
   }
   {
-    write('changelog.d/agent-test-store-room.md', '- a changelog fragment\n')
+    write('changelog.d/agent-test-store-room.md', FRAGMENT)
     commit('agent- fragment alone')
     const r = dryRun()
     check('a changelog fragment whose name starts with agent- alone is not refused as internal', !/internal-looking/.test(r.out), r.out.slice(-600))
+    git('reset', '-q', '--hard', base)
+  }
+
+  // The exemption is by name and by shape (outside review of #547, 15.12). An agent-* file in changelog.d/ that is no
+  // fragment, and every name off the exempt ones (no hyphen, capitals), are refused whatever they hold.
+  console.log('the changelog exemption: a fragment by name and by shape')
+  {
+    const notFragments = {
+      'changelog.d/agent-rules.md': '# Agent rules\n\nAlways do X.\n',
+      'changelog.d/claude-notes.md': '- an entry with no section heading\n',
+      'changelog.d/handoff-1512.md': '### Fixed\n- an entry\n\n## Next steps\n- more\n',
+      'changelog.d/agents-x.md': '### Notes\n- a heading that is no section\n',
+      'changelog.d/claude-y.md': '### Fixed\nfree text under the heading\n',
+      'changelog.d/agent-z.md': '### Fixed\n',
+    }
+    const byName = { 'changelog.d/Claude-x.md': FRAGMENT, 'changelog.d/agentnotes.md': FRAGMENT }
+    for (const [f, t] of Object.entries({ ...notFragments, ...byName })) write(f, t)
+    write('changelog.d/claude-fix-1512.md', '### Fixed\n- **A fix** (15.12). What it means,\n  continued on an indented line.\n  - a sub-point\n\n### Security\n- another entry\n')
+    commit('changelog boundary')
+    const r = dryRun()
+    check('refuses', r.status === 1, r.out.slice(-400))
+    check('an agent-/claude-/handoff- file in changelog.d that is no fragment is refused: a heading that is no section, no heading, free text, no entry', Object.keys(notFragments).every((f) => r.out.includes(f)), r.out.slice(-900))
+    check('a name that drops the hyphen (agentnotes.md) is refused, though shaped as a fragment', r.out.includes('changelog.d/agentnotes.md'), r.out.slice(-900))
+    check('...and so is a name in capitals (Claude-x.md): the exempt names are lower case', r.out.includes('changelog.d/Claude-x.md'), r.out.slice(-900))
+    check('...while a fragment with two sections, indented lines and a sub-point passes', !r.out.includes('changelog.d/claude-fix-1512.md'), r.out.slice(-600))
+    git('reset', '-q', '--hard', base)
+  }
+  // One at a time: on a file system that ignores case (Windows, macOS) the two names are one file.
+  for (const f of ['changelog.d/AGENTS.md', 'changelog.d/agents.md']) {
+    write(f, FRAGMENT)
+    commit('instruction file ' + f)
+    const r = dryRun()
+    check(`${f} is refused, though shaped as a fragment: no hyphen, no exemption`, r.status === 1 && r.out.includes(f), r.out.slice(-600))
     git('reset', '-q', '--hard', base)
   }
 
