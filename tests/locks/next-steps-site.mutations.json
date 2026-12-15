@@ -1,0 +1,28 @@
+{
+  "_finding": "Owner, 15.12 (agent experience): every answer of the five token tools carries `next`, steps from a closed set built from our own words and checked addresses; a look-alike is never named as the thing to buy, check or pick. Over HTTP the same steps, from the same builder; a 400 says how to fix it.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/next-steps.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "/api/passport carries no next",
+      "find": "      return send(res, r.status, withNextBody('get_stock_passport', r, { chain }), undefined,",
+      "replace": "      return send(res, r.status, r.body, undefined,",
+      "expect": "FAIL /api/passport carries the same next"
+    },
+    {
+      "name": "/api/find carries no next",
+      "find": "      return send(res, 200, withNextBody('find_stock_token', { status: 200, body: { ...found, ...cov, ...findCode(found, cov), ...heldMatches(chain ? [chain] : Object.keys(CHAINS), q), missing } }, { chain }), undefined,",
+      "replace": "      return send(res, 200, { ...found, ...cov, ...findCode(found, cov), ...heldMatches(chain ? [chain] : Object.keys(CHAINS), q), missing }, undefined,",
+      "expect": "FAIL /api/find: check_before_buy on the issuer's address"
+    },
+    {
+      "name": "a malformed /verify address says no fix",
+      "find": "bodyWithFix('verify_stock_tokens', 400, r.body)",
+      "replace": "r.body",
+      "expect": "FAIL /verify of a malformed address: 400 with its fix line"
+    }
+  ]
+}

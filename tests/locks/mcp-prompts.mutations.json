@@ -14,14 +14,14 @@
     },
     {
       "name": "DENY no longer says do not buy",
-      "find": "'- DENY (code buy_denied, action do_not_buy): do not buy. The failed rules say why.',",
-      "replace": "'- DENY (code buy_denied, action do_not_buy): the failed rules say why.',",
+      "find": "action ${ACTION_OF[buyCodeOf('deny')]}): do not buy. The failed rules say why.`,",
+      "replace": "action ${ACTION_OF[buyCodeOf('deny')]}): the failed rules say why.`,",
       "expect": "FAIL ...and what to do with each decision"
     },
     {
       "name": "UNKNOWN reads as a buy",
-      "find": "'- UNKNOWN (code buy_unknown, action ask_again_later): do not buy now.",
-      "replace": "'- UNKNOWN (code buy_unknown, action ask_again_later): you may buy.",
+      "find": "action ${ACTION_OF[buyCodeOf('unknown')]}): do not buy now.",
+      "replace": "action ${ACTION_OF[buyCodeOf('unknown')]}): you may buy.",
       "expect": "FAIL ...and what to do with each decision"
     },
     {
@@ -41,6 +41,18 @@
       "find": "if the new answer is not ALLOW, or its code_fingerprint still differs from your node\\'s or is still null, do not buy.",
       "replace": "then buy.",
       "expect": "FAIL ...a re-check that is not ALLOW"
+    },
+    {
+      "name": "ALLOW by ticker is not bound to token_address",
+      "find": " If you asked by ticker, buy token_address and no other contract, even one you already hold under that ticker.",
+      "replace": "",
+      "expect": "FAIL ...a ticker buys token_address and no other contract"
+    },
+    {
+      "name": "the fingerprint recipe is dropped",
+      "find": " code_fingerprint is keccak256 of the token\\'s runtime code;",
+      "replace": "",
+      "expect": "FAIL ...and says how code_fingerprint is made"
     }
   ]
 }

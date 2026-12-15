@@ -259,6 +259,8 @@ export function after ({ version, guard, guardVersion = guard }) {
     // The guard may have been bumped before this release, so the question is npm's version, not this run's flag.
     `  5. if npm's @proofofstock/guard (npm view @proofofstock/guard version) is below ${guardVersion ?? "the guard's package.json"}: gh workflow run publish-guard.yml -R proofofstock/proof-of-stock, then the owner releases the staged version on npmjs.com`,
     '  6. the weekly field sweep, read by a person, its output kept local: node scripts/stocks/live-field-sweep.mjs',
+    // A model reads tools differently from the scripted agent npm test runs (owner, 15.12).
+    '  7. if a tool or the instructions changed: give the agent tasks to a real model, and run node scripts/stocks/agent-task-check.mjs --origin https://proofofstock.com (RELEASING.md step 10)',
   ].join('\n')
 }
 

@@ -1,0 +1,34 @@
+{
+  "_finding": "Owner, 15.12 (agent experience): every answer of the five token tools carries `next`, steps from a closed set built from our own words and checked addresses; a look-alike is never named as the thing to buy, check or pick. A step that named a look-alike would send an agent's money to the copy the service exists to stop.",
+  "target": "evm/core/stocks/next-steps.mjs",
+  "runner": [
+    "node",
+    "apps/next-steps.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a step may name a look-alike to buy",
+      "find": "    .filter((s) => s.action === 'do_not_buy' || !named(s).some((a) => impostors.has(a)))\n",
+      "replace": "",
+      "expect": "FAIL ...a use_instead that is itself a look-alike is never offered"
+    },
+    {
+      "name": "a look-alike stays among the candidates",
+      "find": "    .map((s) => (s.candidates ? { ...s, candidates: s.candidates.filter((a) => !impostors.has(a)) } : s))\n",
+      "replace": "",
+      "expect": "FAIL an ambiguous ticker: call again with one of the candidates, never a look-alike"
+    },
+    {
+      "name": "a look-alike in a batch is not read as one",
+      "find": "    if (b.impostor) add(b.address ?? b.token)\n",
+      "replace": "",
+      "expect": "FAIL impostorsOf reads look-alikes"
+    },
+    {
+      "name": "a DENY on not_lookalike does not mark the token",
+      "find": "    if (rule && rule.ok === false) add(b.token)\n",
+      "replace": "",
+      "expect": "FAIL impostorsOf reads look-alikes"
+    }
+  ]
+}

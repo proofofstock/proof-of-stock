@@ -70,6 +70,36 @@ curl -s https://proofofstock.com/mcp -H 'content-type: application/json' \
 A browser that opens `https://proofofstock.com/mcp` (`Accept: text/html`, no `text/event-stream`) is redirected (302)
 to the page's section on connecting an agent.
 
+## What to do next: `next` and `fix`
+
+The answers of `check_before_buy`, `simulate_buy`, `verify_stock_tokens`, `find_stock_token` and `get_stock_passport`
+carry `next`: at most five steps, each `{action, tool?, address?, args?, until?, after_s?, candidates?}`, from a closed
+set (`evm/core/stocks/next-steps.mjs`). An agent that reads no sentence still knows the next call and its arguments.
+
+| `action` | When | What it says |
+|---|---|---|
+| `buy_this_address` | ALLOW | this `address`, this amount, before `until` |
+| `recheck_before_signing` | ALLOW | call `check_before_buy` with `args` again after `until`; compare `code_fingerprint` with `eth_getCode` |
+| `pass_wallet` | ALLOW without a wallet | add your public address as `wallet` to have the swap dry-run |
+| `do_not_buy` | DENY, a look-alike, a token off the list | do not buy `address` |
+| `use_issuer_address` | a look-alike with a listed original | the issuer's own contract, `address` |
+| `ask_again_later` | UNKNOWN, or no verdict | ask again after `after_s` seconds |
+| `retry_without_strict` | UNKNOWN only because `policy.strict` refused a rule whose source publishes nothing | `args` with `policy: {strict: false}`, at your own risk |
+| `call_again_with_address` | a ticker or search that named several tokens | pick one of `candidates` |
+| `find_address` | no token could be named | call `find_stock_token` |
+| `decide_with_check_before_buy` | an issuer-listed token | `check_before_buy` with `args` decides a purchase of it |
+
+Every step is ours. Its action and tool come from the closed set. An address in it is a contract taken from our own
+answer, and `args` holds only that address, the chain and the amount, in their checked form. No token's own text ever
+goes into a step. **A look-alike is never named as the thing to buy, check or pick.** Only `do_not_buy` names one, to say
+not to buy it, and `use_issuer_address` names the listed original only when the answer names one (it does so only while
+that original is on the issuer's list).
+
+A `bad_arguments` or `not_found` error of these tools ends with one line that says how to fix it, also given as `fix`.
+For example: "To fix: pass chain (base or robinhood), token as a ticker (TSLA) or the 0x contract address, and usd as a
+number; if you do not know the token, call find_stock_token with its name." A schema refusal (`-32602`) ends with the
+same line.
+
 ## Prompts
 
 `prompts/list` offers one prompt, `safe_buy` (arguments `chain`, `token`, `usd`, all required; `token` an address or a
@@ -551,7 +581,7 @@ NOT an issuer token: 0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee is not in the is
 |---|---|---|---|
 | `chain` | string | yes | `base` or `robinhood` |
 | `address` | string | one of the two | `^0x[0-9a-fA-F]{40}$`, any case |
-| `ticker` | string | one of the two | instead of `address`: `^[A-Za-z0-9.-]{1,16}$`, a ticker or ISIN (TSLA, TSLAc) that resolves only to the one token on the issuer's own list on that chain with exactly that ticker or ISIN; a look-alike's ticker never resolves; several or none is refused with `bad_arguments`, `reason` `ticker_ambiguous` or `ticker_not_exact` and the `candidates`, never guessed. The answer carries `resolved_from_ticker` beside `address`. Both, or neither, is `bad_arguments` |
+| `ticker` | string | one of the two | instead of `address`: `^[A-Za-z0-9.-]{1,16}$`, a ticker or ISIN (TSLA, TSLAc) that resolves only to the one token on the issuer's own list on that chain with exactly that ticker or ISIN; it never resolves to a look-alike: a copy of a listed ticker resolves to the issuer's token, not the copy, so a contract you already hold goes in as the address; several or none is refused with `bad_arguments`, `reason` `ticker_ambiguous` or `ticker_not_exact` and the `candidates`, never guessed. The answer carries `resolved_from_ticker` beside `address`. Both, or neither, is `bad_arguments` |
 | `hours` | number | no | 1 to 24. The window of `latest`, `series`, `series_points` and `premium_at_reference_time`: a reading older than `hours` is not shown (`latest: null`, `notes` has `reading_stale`). Default 24 |
 | `include_series` | boolean | no | `true` adds `series_points`. Default: left out |
 
@@ -1260,7 +1290,7 @@ answer for the free tier, with `signals[]` as described there.
 | `chain` | string | no | `base` or `robinhood`; omit for both |
 | `types` | string[] | no | signal types (`issuer_listed`, `issuer_delisted`, `multiplier_changed`, `pause_changed`, `lookalike_opened`, `lookalike_changed`, `lookalike_closed`, `premium_above`, `premium_back`, `halt_changed`, `pool_frozen`, `b20_rule_changed`, `pool_drop`, `pool_drained`, `pool_gone`) |
 | `tokens` | string[] | no | 1 to 50 token addresses; a token also matches a look-alike that copies it |
-| `symbols` | string[] | no | 1 to 20 tickers (TSLA, TSLAc), joined to `tokens`: each resolves only to the one token on the issuer's own list on the chain asked, or on each chain when none is with exactly that ticker or ISIN; a look-alike's ticker never resolves; several or none is refused with `bad_arguments`, `reason` `ticker_ambiguous` or `ticker_not_exact` and the `candidates`, never guessed; a ticker on one chain only is fine. The answer says `resolved_symbols` (`symbol`, `chain`, `address`) |
+| `symbols` | string[] | no | 1 to 20 tickers (TSLA, TSLAc), joined to `tokens`: each resolves only to the one token on the issuer's own list on the chain asked, or on each chain when none is with exactly that ticker or ISIN; it never resolves to a look-alike: a copy of a listed ticker resolves to the issuer's token, not the copy, so a contract you already hold goes in as the address; several or none is refused with `bad_arguments`, `reason` `ticker_ambiguous` or `ticker_not_exact` and the `candidates`, never guessed; a ticker on one chain only is fine; exact on both chains, both tokens join the filter, each named in `resolved_symbols`; exact on one and several on the other is refused with the other's candidates; a chain whose list could not be read just now makes the whole call an unavailable error to ask again (or send `chain`), never an answer from the other chain alone. The answer says `resolved_symbols` (`symbol`, `chain`, `address`) |
 | `since` | string | no | an ISO time: only facts at or after it |
 
 ### Output

@@ -13,6 +13,7 @@
 // Run: node apps/mcp-injection.test.mjs
 
 import { createMcpHttp, coverOf } from './stocks-mcp-http.mjs'
+import { FIX_OF } from './next-steps-web.mjs'
 import { coverageNote, coverageFields } from '../evm/core/stocks/coverage.mjs'
 import { normalizeUntrusted, untrustedLabel, boundedTree, SYMBOL_MAX, NAME_MAX, TEXT_MAX } from '../evm/core/stocks/untrusted-text.mjs'
 
@@ -288,7 +289,7 @@ console.log('error paths')
     passport: async () => ({ status: 503, body: { error: 'the issuer registry is not loaded yet' } }),
   })
   const cb = (await call('check_before_buy', { chain: 'base', token: A1, usd: 100 }, busy)).result.content[0].text
-  check('...and a check refusal of ours is said as it is', cb === 'usd takes at most 2 decimals', cb)
+  check('...and a check refusal of ours is said as it is, then the fix line (owner, 15.12)', cb === 'usd takes at most 2 decimals ' + FIX_OF.check_before_buy, cb)
   const pb = (await call('get_stock_passport', { chain: 'base', address: A1 }, busy)).result.content[0].text
   check('...and a passport error of ours too', pb === 'the issuer registry is not loaded yet', pb)
   const v = await call('verify_stock_tokens', { chain: 'base', addresses: [A1] }, bad)

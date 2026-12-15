@@ -1,0 +1,166 @@
+// apps/next-steps.test.mjs: `next` and the fix lines (owner, 15.12, "agent experience"). Every answer of
+// check_before_buy, simulate_buy, verify_stock_tokens, find_stock_token and get_stock_passport carries steps from a
+// closed set, built from our own words and checked addresses; a look-alike is never named as the thing to buy, check or
+// pick. A bad_arguments or not_found error says how to fix it in one line. First the builders, then the site on the
+// loopback (NVDAc listed once, DUPc twice, a look-alike copying NVDAc and one called FAKEc).
+//
+// Run: node apps/next-steps.test.mjs
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { NEXT_ACTIONS, NEXT_TOOLS, step, nextOfCheck, nextOfVerify, nextOfFind, nextOfPassport, nextOfSimulate, nextOfTickerRefusal, impostorsOf } from '../evm/core/stocks/next-steps.mjs'
+import { FIX_OF, FIX_HTTP_OF, withNextBody, withFix, nextFor, guarded } from './next-steps-web.mjs'
+import { createStocksWeb } from './stocks-web.mjs'
+import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL } from '../evm/core/stocks/registries.mjs'
+
+let passed = 0, failed = 0
+const failures = []
+const check = (label, cond, detail) => {
+  if (cond) { passed++; console.log('  ok   ' + label); return }
+  failed++; const l = '  FAIL ' + label + (detail ? ': ' + detail : ''); failures.push(l); console.log(l)
+}
+const J = (x) => JSON.stringify(x)
+const A = '0x' + 'a1'.repeat(20), B = '0x' + 'b2'.repeat(20), X = '0x' + 'e9'.repeat(20)
+const UNTIL = '2026-12-15T12:00:30Z'
+// Every step names a look-alike only to say not to buy it.
+const buyTargets = (steps) => steps.filter((s) => s.action !== 'do_not_buy').flatMap((s) => [s.address, s.args?.token, s.args?.address, ...(s.candidates || [])]).filter(Boolean)
+const closed = (steps) => steps.every((s) => NEXT_ACTIONS.includes(s.action) && (s.tool == null || NEXT_TOOLS.includes(s.tool)))
+
+console.log('the builders')
+{
+  check('a step off the closed set, or with an address not in its form, is dropped', step('sign_anything') === null && step('use_issuer_address', { address: 'BUY ME' }) === null && step('find_address', { tool: 'rm_rf' }) === null)
+  const allow = nextOfCheck({ decision: 'allow', chain: 'base', token: A, usd: 50, valid_until: UNTIL, wallet_checked: false, rules: [] })
+  check('ALLOW: buy this address until valid_until, re-check before signing, pass a wallet for the dry run', J(allow.map((s) => s.action)) === J(['buy_this_address', 'recheck_before_signing', 'pass_wallet']) && allow[0].address === A && allow[0].until === UNTIL && allow[1].args.token === A && allow[2].args.wallet === '<your public address>', J(allow))
+  const deny = nextOfCheck({ decision: 'deny', chain: 'base', token: X, usd: 50, use_instead: A, rules: [{ rule: 'not_lookalike', ok: false, enforced: true }] })
+  check('DENY of a look-alike: do not buy it, the issuer\'s real token, and a check of that one', J(deny.map((s) => s.action)) === J(['do_not_buy', 'use_issuer_address', 'decide_with_check_before_buy']) && deny[1].address === A && deny[2].args.token === A && !buyTargets(deny).includes(X), J(deny))
+  const forged = nextOfCheck({ decision: 'deny', chain: 'base', token: X, usd: 50, use_instead: B, impostor_matches: [{ address: B }], rules: [{ rule: 'not_lookalike', ok: false, enforced: true }] })
+  check('...a use_instead that is itself a look-alike is never offered', !buyTargets(forged).includes(B) && forged.every((s) => s.action !== 'use_issuer_address'), J(forged))
+  const strict = nextOfCheck({ decision: 'unknown', chain: 'base', token: A, usd: 50, policy: { strict: true }, rules: [{ rule: 'trading_not_halted', enforced: true, ok: null, reason: 'no_source' }, { rule: 'issuer_listed', enforced: true, ok: true }] })
+  check('UNKNOWN only because strict refused a rule with no source: ask again later, or retry with strict false', J(strict.map((s) => s.action)) === J(['ask_again_later', 'retry_without_strict']) && strict[1].args.policy.strict === false, J(strict))
+  const unk = nextOfCheck({ decision: 'unknown', chain: 'base', token: A, usd: 50, policy: { strict: true }, rules: [{ rule: 'issuer_listed', enforced: true, ok: null, reason: 'registry_unavailable' }, { rule: 'trading_not_halted', enforced: true, ok: null, reason: 'no_source' }] })
+  check('...but not when something else is unknown too', J(unk.map((s) => s.action)) === J(['ask_again_later']), J(unk))
+  const amb = nextOfTickerRefusal({ reason: 'ticker_ambiguous', candidates: [{ address: A }, { address: X }], impostor_matches: [{ address: X }] }, 'check_before_buy', 'base')
+  check('an ambiguous ticker: call again with one of the candidates, never a look-alike', amb[0].action === 'call_again_with_address' && J(amb[0].candidates) === J([A]), J(amb))
+  check('a ticker with no candidate: find the address', nextOfTickerRefusal({ reason: 'ticker_not_exact', candidates: [] }, 'check_before_buy', 'base')[0].action === 'find_address')
+  const ver = nextOfVerify({ results: [{ address: A, listed: true }, { address: X, listed: false, impostor: { listed_address: A } }] }, 'base')
+  check('verify: a listed address is decided with check_before_buy, a look-alike points at the issuer\'s token', ver[0].action === 'decide_with_check_before_buy' && ver[0].args.token === A && ver[1].action === 'use_issuer_address' && ver[1].address === A && !buyTargets(ver).includes(X), J(ver))
+  const f1 = nextOfFind({ matches: [{ chain: 'base', address: A, match_quality: 'exact' }], impostor_matches: [{ address: X }] }, 'base')
+  const f2 = nextOfFind({ matches: [{ chain: 'base', address: A, match_quality: 'exact' }, { chain: 'base', address: B, match_quality: 'exact' }] }, 'base')
+  check('find: one exact match is decided with check_before_buy; several are a pick by address', f1[0].action === 'decide_with_check_before_buy' && f1[0].args.token === A && f2[0].action === 'call_again_with_address' && f2[0].candidates.length === 2)
+  const pp = nextOfPassport({ chain: 'base', address: X, in_registry: false, coverage_verdict: 'definite', code: 'imitates', action: 'do_not_buy', resembles: { registry_address: A } }, 'base')
+  check('passport of a copy: do not buy it, the issuer\'s token instead', J(pp.map((s) => s.action)) === J(['do_not_buy', 'use_issuer_address', 'decide_with_check_before_buy']) && !buyTargets(pp).includes(X), J(pp))
+  const self = nextOfPassport({ chain: 'base', address: X, in_registry: false, coverage_verdict: 'definite', code: 'imitates', action: 'do_not_buy', resembles: { registry_address: X } }, 'base')
+  check('...a copy that names itself as the original points nowhere', !buyTargets(self).includes(X), J(self))
+  // next never contradicts the answer's own code (review of #543): a passport with no verdict is ask again, never do_not_buy.
+  for (const [label, b] of [
+    ['coverage_verdict none', { chain: 'base', address: X, in_registry: false, coverage_verdict: 'none', code: 'cannot_tell', action: 'ask_again_later' }],
+    ['no verdict field at all', { chain: 'base', address: X, in_registry: false }],
+    ['a listed token from a last good copy (list_stale)', { chain: 'base', address: A, in_registry: true, code: 'list_stale', action: 'ask_again_later', list_stale: true }],
+  ]) {
+    const n = nextOfPassport(b, 'base')
+    check(`a passport with no verdict (${label}): ask again, never do_not_buy and never a buy`, n.length === 1 && n[0].action === 'ask_again_later' && !n.some((x) => ['do_not_buy', 'buy_this_address', 'decide_with_check_before_buy'].includes(x.action)), JSON.stringify(n))
+  }
+  const sim = nextOfSimulate({ chain: 'base', usd: 50, refusal: 'impostor', verdict: { address: X, listed: false, impostor: { listed_address: A }, use_instead: A } })
+  check('simulate_buy of a look-alike: do not buy, the issuer\'s token, a check of it', sim[0].action === 'do_not_buy' && sim[1].address === A && !buyTargets(sim).includes(X), J(sim))
+  check('every builder stays in the closed set', [allow, deny, strict, amb, ver, f1, f2, pp, sim].every(closed))
+  check('impostorsOf reads look-alikes from results, matches and the not_lookalike rule', impostorsOf({ results: [{ address: X, impostor: {} }] }).has(X) && impostorsOf({ token: X, rules: [{ rule: 'not_lookalike', ok: false }] }).has(X))
+}
+
+console.log('a decorator never costs the answer (review of #543)')
+{
+  // A body whose field throws when read: the builders throw, the decorators return the answer as it was.
+  const bomb = { status: 200, body: Object.defineProperty({ chain: 'base', address: A }, 'in_registry', { enumerable: true, get () { throw new Error('boom') } }) }
+  let out, err = null
+  try { out = withNextBody('get_stock_passport', bomb, { chain: 'base' }) } catch (e) { err = e }
+  check('withNextBody: a throwing builder drops next and returns the body, never throws', err === null && out === bomb.body && !('next' in Object.getOwnPropertyDescriptors(out) && out.next), String(err))
+  const res = { isError: true, content: [{ type: 'text', text: 'x' }], structuredContent: Object.defineProperty({}, 'code', { get () { throw new Error('boom') } }) }
+  let r2, e2 = null
+  try { r2 = withFix('check_before_buy', res) } catch (e) { e2 = e }
+  check('withFix: the same, the error result as it was', e2 === null && r2 === res, String(e2))
+  check('nextFor: the same, no steps', nextFor('get_stock_passport', bomb.body, {}) === null)
+  const seen = []
+  const g = guarded(() => { throw new Error('x') }, (...a) => a[0], (e) => seen.push(e.message))
+  check('guarded: the fallback answers, and the error is reported', g('kept') === 'kept' && seen.join() === 'x')
+}
+// ── the site ──
+const NV = '0xb200000000000000000000' + 'ab'.repeat(9), D1 = '0xb200000000000000000000' + 'd1'.repeat(9), D2 = '0xb200000000000000000000' + 'd2'.repeat(9)
+const IMP = '0x' + '44'.repeat(20), IMP2 = '0x' + '45'.repeat(20)
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'next-steps-'))
+const roots = { base: path.join(tmp, 'base'), robinhood: path.join(tmp, 'rh') }
+const lookalikes = [
+  { address: IMP, symbol: 'NVDAc', name: 'x', kind: 'registry_symbol', ticker: 'NVDA', registry_symbol: 'NVDAc', registry_address: NV, first_seen_at: '2026-12-09T00:00:00Z' },
+  { address: IMP2, symbol: 'FAKEc', name: 'NVIDIA', kind: 'registry_name', ticker: 'NVDA', registry_symbol: 'NVDAc', registry_address: NV, first_seen_at: '2026-12-09T00:00:00Z' },
+]
+for (const [c, items] of [['base', lookalikes], ['robinhood', []]]) {
+  fs.mkdirSync(path.join(roots[c], 'stock-peg'), { recursive: true })
+  fs.writeFileSync(path.join(roots[c], 'stock-peg', 'impostors.json'), JSON.stringify({ generated_at: '2026-12-11T06:00:00Z', chain: c, counts: {}, items }))
+}
+const ONDO_REC = { issuer: 'ondo', chain_id: 4663, address: '0x' + 'd0'.repeat(20), symbol: 'EXAon', name: 'Example (Ondo Tokenized)', isin: null, underlying_symbol: 'EXA', multiplier: null, multiplier_pending: null, multiplier_pending_at: null, supplied: true }
+const DINARI = Object.assign([{ address: '0x' + 'f1'.repeat(20), symbol: 'EXA.d', name: 'Example - Dinari', isin: null }], { source: 'https://basescan.org/address/0x' + '11'.repeat(20), block: 256 })
+const ok = (body) => ({ ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) })
+const tok = (a, s, n, isin) => ({ contract_address: a, symbol: s, name: n, isin, multiplier: '1', nav_price: '180', nav_price_updated_at: '2026-12-11T20:50:00Z', total_supply: '5' })
+const fetchImpl = async (url) => {
+  const u = String(url)
+  if (u.startsWith(COINBASE_URL)) return ok({ tokens: [tok(NV, 'NVDAc', 'NVIDIA', 'US67066G1040'), tok(D1, 'DUPc', 'Dup One', 'US0000000001'), tok(D2, 'DUPc', 'Dup Two', 'US0000000002')] })
+  if (u.startsWith(ROBINHOOD_ASSETS_URL)) return ok({ assets: [{ tokenSymbol: 'TSLA', tokenName: 'Tesla • Robinhood Token', isin: 'US88160R1014', currentMultiplier: '1', status: 'ASSET_STATUS_ACTIVE', deployments: [{ chainId: 4663, contractAddress: '0x' + 'cc'.repeat(20) }] }] })
+  if (u.startsWith(ROBINHOOD_PRICES_URL)) return ok({ quotes: [] })
+  throw new Error('offline')
+}
+const t = Date.parse('2026-12-11T20:59:00Z')
+const app = createStocksWeb({ listLocks: false, coIssuers: { readers: { ondo: async () => [ONDO_REC], dinari: async () => DINARI } }, b20: { enabled: false }, roots, fetchImpl, now: () => t, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'at'), code: { enabled: false }, signals: { dir: path.join(tmp, 'sig'), pools: null } })
+const { port } = await app.start(0, '127.0.0.1')
+const base = `http://127.0.0.1:${port}/stocks`
+let ipN = 0
+const ip = () => ({ 'x-real-ip': `198.51.100.${(ipN++ % 250) + 1}` })
+const get = async (p) => { const r = await fetch(base + p, { headers: ip() }); return { status: r.status, j: await r.json() } }
+const mcp = async (name, args) => (await (await fetch(`${base}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...ip() }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) })).json())
+const refusedAs = (r, reason) => r.result?.isError === true && r.result.structuredContent?.code === 'bad_arguments' && r.result.structuredContent?.action === 'fix_arguments' && r.result.structuredContent?.reason === reason
+
+try {
+  await app.coRefresh()
+  console.log('over MCP')
+  const v = await mcp('verify_stock_tokens', { chain: 'base', addresses: [NV, IMP] })
+  const vn = v.result?.structuredContent?.next || []
+  check('verify_stock_tokens: next decides the listed one with check_before_buy and points the look-alike at it', vn.some((s) => s.action === 'decide_with_check_before_buy' && s.args?.token === NV) && vn.some((s) => s.action === 'use_issuer_address' && s.address === NV) && !buyTargets(vn).includes(IMP), J(vn))
+  check('...and the JSON copy in content carries it too', JSON.parse(v.result.content.at(-1).text).next?.length === vn.length)
+  const f = await mcp('find_stock_token', { chain: 'base', query: 'NVDAc' })
+  check('find_stock_token: next is check_before_buy on the issuer\'s address, never the look-alike with that symbol', J(f.result?.structuredContent?.next?.[0]?.args) === J({ chain: 'base', token: NV }) && !buyTargets(f.result.structuredContent.next).includes(IMP), J(f.result?.structuredContent?.next))
+  const p = await mcp('get_stock_passport', { chain: 'base', address: IMP })
+  const pn = p.result?.structuredContent?.next || []
+  check('get_stock_passport of the look-alike: do not buy it; nothing names it to buy', pn[0]?.action === 'do_not_buy' && !buyTargets(pn).includes(IMP), J(pn))
+  const c = await mcp('check_before_buy', { chain: 'base', token: IMP, usd: 100 })
+  const cn = c.result?.structuredContent?.next || []
+  check('check_before_buy of the look-alike: DENY, do not buy, the issuer\'s token instead', c.result?.structuredContent?.decision === 'deny' && cn[0]?.action === 'do_not_buy' && cn.some((s) => s.action === 'use_issuer_address' && s.address === NV) && !buyTargets(cn).includes(IMP), J(cn))
+  const amb = await mcp('check_before_buy', { chain: 'base', token: 'DUPc', usd: 100 })
+  check('check_before_buy, an ambiguous ticker: next is call_again_with_address with both candidates', J(amb.result?.structuredContent?.next?.[0]?.candidates?.sort()) === J([D1, D2].sort()), J(amb.result?.structuredContent?.next))
+  const sb = await mcp('simulate_buy', { chain: 'base', token: IMP, usd: 100 })
+  check('simulate_buy of the look-alike: next never names it to buy', Array.isArray(sb.result?.structuredContent?.next) && !buyTargets(sb.result.structuredContent.next).includes(IMP), J(sb.result?.structuredContent?.next))
+
+  console.log('fix lines')
+  const bad = await mcp('check_before_buy', { chain: 'base', token: NV, usd: 1.234 })
+  check('a bad_arguments error says how to fix it, in text and as fix', bad.result?.isError === true && bad.result.content[0].text.endsWith(FIX_OF.check_before_buy) && bad.result.structuredContent.fix === FIX_OF.check_before_buy, J(bad.result))
+  const schema = await mcp('get_stock_passport', { chain: 'base', address: 'nope' })
+  check('a schema refusal (-32602) says it too', schema.error?.code === -32602 && schema.error.message.endsWith(FIX_OF.get_stock_passport), J(schema))
+  check('every tool that takes a token has a fix line on both transports', ['check_before_buy', 'simulate_buy', 'get_stock_passport', 'verify_stock_tokens', 'find_stock_token'].every((t) => /^To fix: /.test(FIX_OF[t]) && /^To fix: /.test(FIX_HTTP_OF[t])))
+
+  console.log('over HTTP')
+  const hp = await get(`/api/passport?chain=base&address=${IMP}`)
+  check('/api/passport carries the same next', J(hp.j.next) === J(pn), J([hp.j.next, pn]))
+  const hv = await get(`/verify?chain=base&address=${IMP}`)
+  check('/verify of the look-alike: next points at the issuer\'s token', hv.j.next?.some((s) => s.action === 'use_issuer_address' && s.address === NV) && !buyTargets(hv.j.next).includes(IMP), J(hv.j.next))
+  const hf = await get('/api/find?chain=base&q=NVDAc')
+  check('/api/find: check_before_buy on the issuer\'s address', hf.j.next?.[0]?.args?.token === NV, J(hf.j.next))
+  const hb = await get('/verify?chain=base&address=0x12')
+  check('/verify of a malformed address: 400 with its fix line', hb.status === 400 && hb.j.fix === FIX_HTTP_OF.verify_stock_tokens, J(hb))
+  const hpa = await get('/api/passport?chain=base&ticker=DUPc')
+  check('/api/passport, an ambiguous ticker: the candidates as next, and the fix line', hpa.status === 400 && hpa.j.next?.[0]?.action === 'call_again_with_address' && hpa.j.fix === FIX_HTTP_OF.get_stock_passport, J(hpa.j))
+} catch (e) {
+  check('the run', false, e && e.stack)
+} finally {
+  await app.stop?.()
+  fs.rmSync(tmp, { recursive: true, force: true })
+}
+
+console.log(`\n${passed} passed, ${failed} failed`)
+if (failed) { console.log(failures.join('\n')); process.exit(1) }
+process.exit(0)

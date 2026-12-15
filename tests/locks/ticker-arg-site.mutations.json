@@ -23,6 +23,18 @@
       "find": "    resolveSymbol: (c, t) => resolveTokenArg(simData.find, c, t),\n",
       "replace": "",
       "expect": "FAIL signals by symbol"
+    },
+    {
+      "name": "/api/passport searches a ticker before the charge",
+      "find": "    if (await limitGate(req, res, { units: sub === '/api/passport' ? PASSPORT_UNITS : 1 })) return",
+      "replace": "    if (sub !== '/api/passport' && await limitGate(req, res, { units: 1 })) return",
+      "expect": "FAIL /api/passport?ticker= past the limit"
+    },
+    {
+      "name": "an MCP tool call searches before the tool is charged",
+      "find": "    if (extra > 0 && await limitGate(req, res, { units: extra, mcp: true, headers: MCP_HEADERS, charge })) return",
+      "replace": "    if (false && await limitGate(req, res, { units: extra, mcp: true, headers: MCP_HEADERS, charge })) return",
+      "expect": "FAIL the free minute runs out on refused tickers"
     }
   ]
 }

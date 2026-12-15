@@ -5,7 +5,7 @@
 //
 // Run: node apps/stocks-check-before-buy.test.mjs
 import http from 'node:http'
-import { createChecker, createCheckRoute, CHECK_TOOLS, CHECK_PATH, checkToolCall, TICKER_REFUSALS } from './stocks-check-before-buy.mjs'
+import { createChecker, createCheckRoute, CHECK_TOOLS, CHECK_PATH, checkToolCall, TICKER_REFUSALS, withResolved } from './stocks-check-before-buy.mjs'
 import { createMcpHttp, toolsFor } from './stocks-mcp-http.mjs'
 import { readJsonBody } from './stocks-agent-test.mjs'
 import { batchUnits } from './stocks-web.mjs'
@@ -63,7 +63,7 @@ function site ({ simStatus = 200, simBody = null, busy = false, current = CURREN
     calls.push(['find', c, q])
     const f = FOUND[String(q).toUpperCase()] || { match: 'none', matches: [], held: [] }
     const matches = f.matches.filter((m) => m.chain === c)
-    return { coverage_verdict: 'definite', ...f, match: matches.length ? f.match : 'none', matches }
+    return { coverage_verdict: 'definite', lists_unread: [], ...f, match: matches.length ? f.match : 'none', matches }
   }
   return { calls, checker: createChecker({ simulate, passport: pass, ...(withFind ? { find } : {}), now: () => NOW, origin: 'https://example.test' }) }
 }
@@ -113,8 +113,18 @@ console.log('a ticker, one call (owner, 15.12)')
   const s = site()
   const r = await s.checker.run({ chain: 'base', token: 'TSLAc', usd: 25 })
   check('a ticker with one exact issuer-listed match is resolved first, then simulate_buy and the passport of that address', s.calls.map((c) => c[0]).join() === 'find,simulate,passport' && s.calls[1][1].token === A && s.calls[2][2] === A, s.calls.map((c) => c[0]).join())
+  const inp = { chain: 'base', token: A, ticker: 'TSLAc' }
+  const dn = withResolved({ decision: 'deny', summary: 'DENY for $25 of TSLAc on Base: max_premium 0.05 above 0.03. Under this policy; not advice.' }, inp)
+  check('a DENY by ticker still opens with DENY; the contract follows it (review of #539, r2)', dn.summary.startsWith('DENY for $25') && dn.summary.indexOf('The ticker resolved to') > dn.summary.indexOf('DENY for') && dn.summary.endsWith('Under this policy; not advice.'), dn.summary)
+  const uk = withResolved({ decision: 'unknown', summary: 'The US market is closed. UNKNOWN for $25 of TSLAc on Base: no rule failed. No evidence, no allow.' }, inp)
+  check('...an UNKNOWN after a market note too: the note, the decision, then the contract', /^The US market is closed\. UNKNOWN for \$25 of TSLAc on Base: no rule failed\. The ticker resolved to /.test(uk.summary), uk.summary)
+  check('...and an answer by address is left as it is', withResolved({ summary: 'ALLOW for x. y' }, { chain: 'base', token: A }).summary === 'ALLOW for x. y')
+  const wt = site(), WAL = '0x' + '77'.repeat(20)
+  await wt.checker.run({ chain: 'base', token: 'TSLAc', usd: 25, wallet: WAL, slippage_bps: 80, policy: { max_premium: 0.01 } })
+  const sa = wt.calls.find((c) => c[0] === 'simulate')?.[1] || {}
+  check('a ticker keeps every other argument: the amount, the wallet, the slippage and the policy reach simulate_buy with the resolved address (review of #539, r2)', sa.token === A && sa.usd === 25 && sa.wallet === WAL && sa.slippage_bps === 80 && sa.max_premium === 0.01, JSON.stringify(sa))
   check('the search is asked on the chain the caller named', s.calls[0][1] === 'base' && s.calls[0][2] === 'TSLAc', JSON.stringify(s.calls[0]))
-  check('...the answer names the contract it resolved to, at the top and first in its sentence', r.body.token_address === A && r.body.token === A && r.body.summary.startsWith(`The ticker resolved to ${A} on Base, the issuer-listed token; this answer is for that exact contract only`), r.body.summary)
+  check('...the answer names the contract it resolved to, at the top and right after the decision\'s own sentence, never before it', r.body.token_address === A && r.body.token === A && /^(.*\. )?ALLOW for [^.]*(\.\d[^.]*)*\. The ticker resolved to /.test(r.body.summary) && r.body.summary.includes(`The ticker resolved to ${A} on Base; this answer is for that exact contract only`), r.body.summary)
   const oc = site(), ro = await oc.checker.run({ chain: 'base', token: 'ONRH', usd: 25 })
   check('a ticker listed only on the other chain is refused on this one, nothing quoted', ro.status === 400 && ro.body.reason === 'ticker_not_exact' && !JSON.stringify(ro.body).includes(B2) && oc.calls.map((c) => c[0]).join() === 'find', JSON.stringify(ro.body))
   const ur = createChecker({ simulate: async () => { throw new Error('not asked') }, passport: async () => ({ status: 200, body: {} }), find: () => ({ match: 'none', matches: [], held: [], coverage_verdict: 'partial' }), now: () => NOW, origin: 'https://example.test' })

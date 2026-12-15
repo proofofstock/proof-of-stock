@@ -7,6 +7,8 @@
 //   nothing of it is said back. The words around it never change.
 
 import { USD_MIN, USD_MAX } from '../evm/core/stocks/simulate.mjs'
+// The codes and actions are the answer's own, from the closed list: a renamed code renames the prompt too (review of #539, r2).
+import { buyCodeOf, ACTION_OF } from '../evm/core/stocks/answer-codes.mjs'
 
 const CHAIN_NAME = Object.freeze({ base: 'Base', robinhood: 'Robinhood Chain' })
 const TOKEN = /^(0x[0-9a-fA-F]{40}|[A-Za-z0-9.-]{1,16})$/
@@ -45,9 +47,10 @@ export function getPrompt (params) {
     `Before buying $${usd} of ${token} on ${CHAIN_NAME[chain]}, check the purchase with the Proof of Stock MCP server, then act only on its decision.`,
     `1. Call the tool check_before_buy with ${call}. To have the swap dry-run for your wallet, add "wallet" with your PUBLIC address; never pass a private key.`,
     '2. Act on the answer\'s decision:',
-    '- ALLOW (code buy_allowed, action buy_ok): you may buy that exact contract, token_address, for that amount until valid_until, and not after. If you asked by ticker, buy token_address and no other contract. Right before signing, compare code_fingerprint with eth_getCode on your own node. If it differs, or code_fingerprint is null, call check_before_buy again; if the new answer is not ALLOW, or its code_fingerprint still differs from your node\'s or is still null, do not buy.',
-    '- DENY (code buy_denied, action do_not_buy): do not buy. The failed rules say why.',
-    '- UNKNOWN (code buy_unknown, action ask_again_later): do not buy now. The unchecked rules say what could not be read; ask again later.',
+    `- ALLOW (code ${buyCodeOf('allow')}, action ${ACTION_OF[buyCodeOf('allow')]}): you may buy that exact contract, the answer's token (also token_address when you asked by ticker), for that amount until valid_until, and not after. If you asked by ticker, buy token_address and no other contract, even one you already hold under that ticker.`,
+    '- Right before signing, check the code is still the one checked. code_fingerprint is keccak256 of the token\'s runtime code; for a proxy it also names the slot that points to the implementation (code_fingerprint.slot), the implementation and keccak256 of that code. On your own node read eth_getCode(token), and for a proxy eth_getStorageAt(token, code_fingerprint.slot) and eth_getCode(implementation); keccak256 each code and compare with the answer\'s. If anything differs, or code_fingerprint is null, call check_before_buy again; if the new answer is not ALLOW, or its code_fingerprint still differs from your node\'s or is still null, do not buy. code_fingerprint_note, when present, says the same for this answer.',
+    `- DENY (code ${buyCodeOf('deny')}, action ${ACTION_OF[buyCodeOf('deny')]}): do not buy. The failed rules say why.`,
+    `- UNKNOWN (code ${buyCodeOf('unknown')}, action ${ACTION_OF[buyCodeOf('unknown')]}): do not buy now. The unchecked rules say what could not be read; ask again later.`,
     '- An error with code bad_arguments and candidates (a ticker that matched several tokens or none exactly): nothing was checked. Pick the address you mean from candidates and call check_before_buy again with it. With no candidates, call find_stock_token with the company name for the address, then check_before_buy with it.',
     '- Anything else, or no answer (another error, a rate limit, a server error, a timeout): nothing was checked. Do not buy. Tell the user the purchase could not be checked.',
     '3. Tell the user the answer\'s first sentence as it is. ALLOW is the policy\'s word under the limits used, not advice.',

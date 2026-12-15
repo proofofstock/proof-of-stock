@@ -2,7 +2,7 @@
 - **One ticker rule for every tool that takes a token** (owner, 15.12): `check_before_buy`, `simulate_buy`,
   `get_stock_passport` and `/api/passport` (`ticker` instead of `address`), and `list_recent_signals` and `/api/signals`
   (`symbols`, joined to `tokens`). A ticker resolves only to the one token on the issuer's own list on that chain with
-  exactly that ticker or ISIN; a look-alike's ticker never resolves, even where the search names the look-alike; several
+  exactly that ticker or ISIN; it never resolves to a look-alike, even where the search names one (a copied ticker names the issuer's token, not the copy); several
   or none is refused with `bad_arguments`, the closed `reason` and the `candidates`. The answer says what the ticker
   became (`resolved_from_ticker`, `resolved_symbols`). An exact match on a co-issuer's list of the chain read fresh
   (Ondo, Dinari) resolves too. A list that could not be read is no answer: the call says to ask again (a 503, `unavailable`),

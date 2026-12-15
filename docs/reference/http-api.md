@@ -88,6 +88,15 @@ byte for byte.
 
 ---
 
+### `next` and `fix`
+
+`/verify`, `/api/find`, `/api/passport`, `/api/simulate` and `/api/check_before_buy` carry `next`, the same steps the
+MCP tools give for the same answer (the closed set and the rule that a look-alike is never named to buy, check or pick:
+[the tools reference](tools.md#what-to-do-next-next-and-fix)). Steps come with a 200, with a refused ticker and with a
+503 without a verdict. A 400 or 404 of these routes carries `fix`, one line that says how to fix the request, such as
+"To fix: send chain (base or robinhood) and address (the 0x contract) or ticker (TSLA); if you know neither, ask
+/api/find?q= with the company name."
+
 <a id="route-verify"></a>
 ## `GET /verify`
 
@@ -308,7 +317,7 @@ curl -s 'https://proofofstock.com/api/passport?chain=base&address=0xb20000000000
 |---|---|---|
 | `chain` | yes | `base` or `robinhood` |
 | `address` | one of the two | `0x` + 40 hex |
-| `ticker` | one of the two | instead of `address`: a ticker or ISIN (`TSLA`, `TSLAc`) that resolves only to the one token on the issuer's own list on that chain with exactly that ticker or ISIN; a look-alike's ticker never resolves; several or none is a 400 with `code` `bad_arguments`, `reason` `ticker_ambiguous` or `ticker_not_exact` and the `candidates`, never guessed. A 200 carries `resolved_from_ticker` beside `address` |
+| `ticker` | one of the two | instead of `address`: a ticker or ISIN (`TSLA`, `TSLAc`) that resolves only to the one token on the issuer's own list on that chain with exactly that ticker or ISIN; it never resolves to a look-alike: a copy of a listed ticker resolves to the issuer's token, not the copy, so a contract you already hold goes in as the address; several or none is a 400 with `code` `bad_arguments`, `reason` `ticker_ambiguous` or `ticker_not_exact` and the `candidates`, never guessed. A 200 carries `resolved_from_ticker` beside `address` |
 | `hours` | no | window of `series`, `series_points` and `premium_at_reference_time`. Clamped to 1..24; missing, 0 or not a number means 24. Unlike the MCP tool, out-of-range values are clamped, not refused |
 
 `series_points` (the chart) is included only with `series=1`. A passport costs 3 units of the limit, so 20 passports in any 60 seconds per client.
@@ -1509,7 +1518,7 @@ curl -s 'https://proofofstock.com/api/signals?chain=base&types=lookalike_opened,
 | `chain` | `base` or `robinhood`; omit for both |
 | `types` | comma-separated signal types (below); omit for all |
 | `tokens` | comma-separated token addresses, at most 200. A token also matches a look-alike that copies it (`related_token`) |
-| `symbols` | comma-separated tickers, at most 20, joined to `tokens`: each resolves only to the one token on the issuer's own list on the chain asked, or on each chain when none is with exactly that ticker or ISIN; a look-alike's ticker never resolves; several or none is a 400 with `code` `bad_arguments`, `reason` `ticker_ambiguous` or `ticker_not_exact` and the `candidates`, never guessed; a ticker on one chain only is fine. The answer says `resolved_symbols` and `filter.symbols` |
+| `symbols` | comma-separated tickers, at most 20, joined to `tokens`: each resolves only to the one token on the issuer's own list on the chain asked, or on each chain when none is with exactly that ticker or ISIN; it never resolves to a look-alike: a copy of a listed ticker resolves to the issuer's token, not the copy, so a contract you already hold goes in as the address; several or none is a 400 with `code` `bad_arguments`, `reason` `ticker_ambiguous` or `ticker_not_exact` and the `candidates`, never guessed; a ticker on one chain only is fine; exact on both chains, both tokens join the filter, each named in `resolved_symbols`; exact on one and several on the other is refused with the other's candidates; a chain whose list could not be read just now makes the whole call a 503 to ask again (or send `chain`), never an answer from the other chain alone. The answer says `resolved_symbols` and `filter.symbols` |
 | `since` | an ISO time: only facts (`at`) at or after it |
 | `cursor` | the `cursor` of an earlier answer: the signals the feed took after it, oldest first |
 | `limit` | 1 to 20 (free) or 1 to 200 (partner or pass) |

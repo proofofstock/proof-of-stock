@@ -16,7 +16,7 @@
       "name": "the match is exact whatever the search said",
       "find": "    : { match: found.match, matches: own,",
       "replace": "    : { match: 'exact', matches: own,",
-      "expect": "FAIL a name match only is refused"
+      "expect": "FAIL a look-alike is never a candidate, even a near match"
     },
     {
       "name": "an address the search calls a look-alike is resolved anyway",

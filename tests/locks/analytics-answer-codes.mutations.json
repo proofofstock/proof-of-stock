@@ -29,6 +29,12 @@
       "find": ", 'prompts/list', 'prompts/get'])",
       "replace": "])",
       "expect": "FAIL prompts/list and prompts/get are counted by name"
+    },
+    {
+      "name": "a reply that is not a tool call keeps a code",
+      "find": "      const code = method === 'tools/call' ? mcpCodeOf(reply) : null",
+      "replace": "      const code = mcpCodeOf(reply)",
+      "expect": "FAIL ...a code off the closed list is not kept, and a call that is not a tool call keeps none"
     }
   ]
 }

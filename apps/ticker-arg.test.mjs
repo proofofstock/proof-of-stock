@@ -9,7 +9,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { resolveTokenArg, tickerRefusalSentence, TICKER_REFUSALS, TICKER, byTicker } from '../evm/core/stocks/ticker-arg.mjs'
+import { resolveTokenArg, tickerRefusalSentence, TICKER_REFUSALS, TICKER, byTicker, unreadList } from '../evm/core/stocks/ticker-arg.mjs'
 import { createStocksWeb } from './stocks-web.mjs'
 import { createSignals } from './stocks-signals.mjs'
 import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL } from '../evm/core/stocks/registries.mjs'
@@ -29,9 +29,12 @@ console.log('the resolver')
 {
   // A fake search that answers per chain, as the site's does, records what it was asked, and reads a fresh list
   // (coverage_verdict definite) unless told otherwise. `rows` are { chain, symbol, address, match_quality }.
-  const D = { coverage_verdict: 'definite' }
+  const D = { coverage_verdict: 'definite', lists_unread: [] }
   const asked = []
-  const fake = (rows, extra = {}) => (chain, q) => { asked.push([q, chain]); return { ...D, match: rows.some((r) => r.chain === chain && r.match_quality === 'exact') ? 'exact' : 'none', matches: rows.filter((r) => r.chain === chain), held: [], ...extra } }
+  // It respects the query too: an exact row comes back only when its symbol or ISIN is the ticker asked.
+  const lc = (v) => String(v ?? '').toLowerCase()
+  const hit = (r, q) => r.match_quality !== 'exact' || lc(r.symbol) === lc(q) || (r.isin && lc(r.isin) === lc(q))
+  const fake = (rows, extra = {}) => (chain, q) => { asked.push([q, chain]); const on = rows.filter((r) => r.chain === chain && hit(r, q)); return { ...D, match: on.some((r) => r.match_quality === 'exact') ? 'exact' : on.length ? 'fuzzy' : 'none', matches: on, held: [], ...extra } }
   const one = resolveTokenArg(fake([m(A.toUpperCase().replace('0X', '0x'), 'TSLAc')]), 'base', 'tslac')
   check('one exact match on the issuer\'s list resolves, and the address comes back lower case', one.address === A && !one.refusal, J(one))
   check('the search is asked on the chain the caller named', J(asked[0]) === J(['tslac', 'base']), J(asked))
@@ -89,7 +92,28 @@ console.log('the resolver')
     const e = thrown(() => resolveTokenArg(f, 'base', 'TSLAc'))
     check(`${label}: thrown as unavailable, never "no issuer-listed token has that ticker"`, e && e.unread === true && e.public === true && !/has exactly that ticker/.test(e.message) && /could not be read/.test(e.message), e ? e.message : 'not thrown')
   }
-  check('an issuer-listed ticker still resolves while another list of the chain is not fresh: an exact match is a fact', resolveTokenArg(() => ({ coverage_verdict: 'partial', match: 'exact', matches: [m(A, 'TSLAc')], held: [] }), 'base', 'TSLAc').address === A)
+  const exactUnread = [
+    ['an exact row under a partial verdict (another list of the chain unread may hold the same ticker)', () => ({ coverage_verdict: 'partial', match: 'exact', matches: [m(A, 'TSLAc')], held: [] })],
+    ['an exact row with no verdict at all', () => ({ match: 'exact', matches: [m(A, 'TSLAc')], held: [] })],
+    ['an exact row from a last good copy', () => ({ ...D, list_stale: true, match: 'exact', matches: [m(A, 'TSLAc')], held: [] })],
+    ['an exact row while the search does not say which lists it could not read (no lists_unread)', () => ({ coverage_verdict: 'definite', match: 'exact', matches: [m(A, 'TSLAc')], held: [] })],
+    ['an exact row while the search names a list of the chain it could not read', () => ({ ...D, lists_unread: ['ondo:base'], match: 'exact', matches: [m(A, 'TSLAc')], held: [] })],
+  ]
+  for (const [label, f] of exactUnread) {
+    const e = thrown(() => resolveTokenArg(f, 'base', 'TSLAc'))
+    check(`${label}: unavailable, never resolved (review of #539, r2)`, e && e.unread === true, e ? e.message : 'resolved')
+  }
+  const odd = thrown(() => resolveTokenArg(fake([m(A, 'TSLAc')]), 'base', 'TSLAc', { resolve: () => ({ refusal: 'registry_busy', candidates: [] }) }))
+  check('the resolver says a reason outside the closed two: no answer (unavailable), never a refusal said as one', odd && odd.unread === true, odd ? odd.message : 'not thrown')
+  console.log('the row resolved to carries the ticker asked')
+  const lying = () => ({ ...D, match: 'exact', matches: [m(A, 'NVDAc')], held: [] })
+  const ly = resolveTokenArg(lying, 'base', 'TSLAc')
+  check('a search that calls a row exact while its symbol is another ticker does not resolve it', ly.refusal === 'ticker_not_exact' && !J(ly).includes(A), J(ly))
+  check('an ISIN resolves to the row with that ISIN', resolveTokenArg(fake([{ ...m(A, 'NVDAc'), isin: 'US67066G1040' }]), 'base', 'US67066G1040').address === A)
+  check('Coinbase\'s ticker without its "c" resolves (NVDA to NVDAc on Base)', resolveTokenArg(() => ({ ...D, match: 'exact', matches: [{ ...m(A, 'NVDAc'), issuer: 'coinbase' }], held: [] }), 'base', 'NVDA').address === A)
+  check('...but not another issuer\'s symbol less a "c"', resolveTokenArg(() => ({ ...D, match: 'exact', matches: [{ ...m(A, 'EXAc'), issuer: 'dinari' }], held: [] }), 'base', 'EXA').refusal === 'ticker_not_exact')
+  check('a Dinari ticker with a dot (EXA.d) is a ticker, and resolves', TICKER.test('EXA.d') && resolveTokenArg(co([{ ...m(B, 'EXA.d'), issuer: 'dinari' }]), 'base', 'EXA.d').address === B)
+  check('the ticker form is capped at 16 characters', TICKER.test('A'.repeat(16)) && !TICKER.test('A'.repeat(17)))
   check('a cut-off address (0x1234abcd) is not a ticker', !TICKER.test('0x1234abcd') && TICKER.test('TSLAc') && TICKER.test('US88160R1014'))
 }
 
@@ -111,6 +135,20 @@ console.log('the signals route searches inside the limiter (review of #539)')
   const bad = await go('?symbols=' + encodeURIComponent('A!'), false)
   check('a symbol of the wrong form is refused before the charge, as other bad requests are', bad.status === 400 && order.length === 0, JSON.stringify([bad, order]))
   sigs.stop?.()
+  // With no chain each chain is asked; one whose list could not be read is never skipped in silence (review of #539, r2).
+  const per = { base: (s2) => ({ address: '0x' + 'a1'.repeat(20) }), robinhood: (s2) => ({ address: '0x' + 'b2'.repeat(20) }) }
+  const mk = (rs) => createSignals({ chains: ['base', 'robinhood'], origin: 'https://example.test', history: null, readingsOf: () => [], trustedOf: () => null, trustedSet: () => new Set(), resolveSymbol: (c, s2) => rs[c](s2) })
+  const run = async (sg, qs) => { const res = fakeRes(); await sg.route(req, res, new URL('https://example.test/api/signals' + qs), '/api/signals', { send, limitGate: async () => false, passActive: () => false }); sg.stop?.(); return res.out }
+  const both = await run(mk(per), '?symbols=TSLA')
+  check('a ticker exact on both chains, no chain sent: both tokens, each named in resolved_symbols', both.status === 200 && both.body.resolved_symbols?.map((x) => x.chain).join() === 'base,robinhood', JSON.stringify(both).slice(0, 300))
+  const unreadRh = await run(mk({ ...per, robinhood: () => { throw unreadList('robinhood') } }), '?symbols=TSLA')
+  check('...one chain\'s list unread: a 503 that says so, never a 200 from the other chain alone', unreadRh.status === 503 && /Robinhood Chain list could not be read/.test(unreadRh.body.error), JSON.stringify(unreadRh).slice(0, 300))
+  const ambRh = await run(mk({ ...per, robinhood: () => ({ refusal: 'ticker_ambiguous', candidates: [{ address: '0x' + 'c3'.repeat(20) }, { address: '0x' + 'c4'.repeat(20) }] }) }), '?symbols=TSLA')
+  check('...exact on one chain and ambiguous on the other: refused with the other chain\'s candidates', ambRh.status === 400 && ambRh.body.reason === 'ticker_ambiguous', JSON.stringify(ambRh).slice(0, 300))
+  const many = await run(mk(per), '?symbols=' + Array.from({ length: 21 }, (_, i) => 'T' + i).join(','))
+  check('at most 20 symbols a request', many.status === 400 && /at most 20/.test(many.body.error), JSON.stringify(many))
+  const long = await run(mk(per), '?symbols=' + 'A'.repeat(17))
+  check('a symbol over 16 characters is refused by its form', long.status === 400 && /must be a ticker or ISIN/.test(long.body.error), JSON.stringify(long))
 }
 
 const NV = '0xb200000000000000000000' + 'ab'.repeat(9), D1 = '0xb200000000000000000000' + 'd1'.repeat(9), D2 = '0xb200000000000000000000' + 'd2'.repeat(9)
@@ -201,7 +239,7 @@ try {
   const cb = await mcp('check_before_buy', { chain: 'base', token: 'NVDAc', usd: 100 })
   const cs = cb.result?.structuredContent || {}
   check('check_before_buy by ticker: token_address is the issuer\'s contract, and the ticker as asked', cs.token_address === NV && cs.token === NV && cs.resolved_from_ticker === 'NVDAc' && !J(cb).includes(IMP), J(cs).slice(0, 300))
-  check('...and its first sentence names that contract and says the decision is for it alone', typeof cs.summary === 'string' && cs.summary.startsWith(`The ticker resolved to ${NV} on Base, the issuer-listed token; this answer is for that exact contract only`) && cb.result.content[0].text.includes(NV), String(cs.summary).slice(0, 200))
+  check('...and its summary names that contract after the decision\'s sentence, and says the decision is for it alone', typeof cs.summary === 'string' && cs.summary.indexOf(`The ticker resolved to ${NV} on Base; this answer is for that exact contract only`) > cs.summary.search(/\b(ALLOW|DENY|UNKNOWN) for /) && cs.summary.search(/\b(ALLOW|DENY|UNKNOWN) for /) >= 0 && cb.result.content[0].text.includes(NV), String(cs.summary).slice(0, 200))
   const cbAddr = await mcp('check_before_buy', { chain: 'base', token: NV, usd: 100 })
   check('...while an answer by address carries no ticker lead', !('resolved_from_ticker' in (cbAddr.result?.structuredContent || {})) && !/^The ticker resolved/.test(cbAddr.result?.structuredContent?.summary || ''))
   const sbOk = await mcp('simulate_buy', { chain: 'base', token: 'NVDAc', usd: 100 })
@@ -210,6 +248,22 @@ try {
   check('/api/signals tells an HTTP caller to call the route again, not an MCP tool', hs.status === 400 && /Call GET \/api\/signals again/.test(hs.j.error) && !/list_recent_signals/.test(hs.j.error), hs.j.error)
   const hu = await get('/api/signals?chain=base&symbols=ZZZZ')
   check('/api/signals: an unknown symbol is refused, never ignored for the whole feed', hu.status === 400 && hu.j.reason === 'ticker_not_exact' && !Array.isArray(hu.j.items), J(hu).slice(0, 200))
+  console.log('a ticker is searched only after the charge (review of #539, r2)')
+  {
+    // One client spends its free minute on refused tickers; from then on every ticker is answered by the limiter, never
+    // by a search: a search before the charge would answer these with the ticker's own refusal.
+    const me = { 'x-real-ip': '203.0.113.77' }
+    const mcpAs = async (name, args) => { const r = await fetch(`${base}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...me }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) }); const t = await r.text(); let j = null; try { j = JSON.parse(t) } catch (_) {} return { status: r.status, j, t } }
+    let spent = 0
+    for (let i = 0; i < 12; i++) { const r = await mcpAs('check_before_buy', { chain: 'base', token: 'ZZZZ', usd: 25 }); if (r.status === 429 || r.j?.result?.structuredContent?.code === 'rate_limited' || r.j?.error?.data?.code === 'rate_limited') break; spent++ }
+    const limited = (r) => (r.status === 429 || r.j?.result?.structuredContent?.code === 'rate_limited' || r.j?.error?.data?.code === 'rate_limited') && !/ticker_not_exact|has exactly that ticker/.test(r.t)
+    check('the free minute runs out on refused tickers (each charged like a check)', spent >= 1 && spent < 12, String(spent))
+    check('check_before_buy past the limit: the limiter answers, not the ticker search', limited(await mcpAs('check_before_buy', { chain: 'base', token: 'ZZZZ', usd: 25 })))
+    check('simulate_buy past the limit: the same', limited(await mcpAs('simulate_buy', { chain: 'base', token: 'ZZZZ', usd: 25 })))
+    check('get_stock_passport past the limit: the same', limited(await mcpAs('get_stock_passport', { chain: 'base', ticker: 'ZZZZ' })))
+    const hp = await fetch(`${base}/api/passport?chain=base&ticker=ZZZZ`, { headers: me }); const ht = await hp.text()
+    check('/api/passport?ticker= past the limit: a 429, not the ticker refusal', hp.status === 429 && !/ticker_not_exact/.test(ht), hp.status + ' ' + ht.slice(0, 120))
+  }
 } catch (e) {
   check('the run', false, e && e.stack)
 } finally {

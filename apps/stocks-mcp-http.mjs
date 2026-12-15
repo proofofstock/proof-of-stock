@@ -30,6 +30,7 @@ import { noVerdict, decisionCodeOf, searchCodeOf, isAnswerCode, ACTION_OF, codeF
 export { ownError } from './mcp-errors.mjs'
 import { PROMPTS, getPrompt } from './mcp-prompts.mjs'
 import { TICKER, TICKER_REFUSALS, tickerToolResult, tickerBodyToolResult } from '../evm/core/stocks/ticker-arg.mjs'
+import { nextFor, withFix, messageWithFix } from './next-steps-web.mjs'
 
 export const SUPPORTED_VERSIONS = Object.freeze(['2025-06-18', '2025-03-26', '2024-11-05'])
 
@@ -166,7 +167,7 @@ export const SIGNAL_TOOLS = Object.freeze([
       chain: { type: 'string', enum: CHAINS_ENUM, description: 'base or robinhood; omit for both' },
       types: { type: 'array', minItems: 1, maxItems: SIGNAL_TYPE_NAMES.length, items: { type: 'string', enum: SIGNAL_TYPE_NAMES }, description: `only these signal types: ${SIGNAL_TYPE_NAMES.join(', ')}` },
       tokens: { type: 'array', minItems: 1, maxItems: 50, items: { type: 'string', pattern: '^0x[0-9a-fA-F]{40}$' }, description: 'only signals about these token addresses, or look-alikes copying them' },
-      symbols: { type: 'array', minItems: 1, maxItems: 20, items: { type: 'string', pattern: '^[A-Za-z0-9.\\-]{1,16}$' }, description: 'only signals about these tickers (TSLA, TSLAc), or look-alikes copying them: each resolves only to the one token on the issuer\'s own list with exactly that ticker, on the chain asked or on each; a look-alike\'s ticker never resolves, several on a chain or none at all is refused with the candidates. The answer says resolved_symbols' },
+      symbols: { type: 'array', minItems: 1, maxItems: 20, items: { type: 'string', pattern: '^[A-Za-z0-9.\\-]{1,16}$' }, description: 'only signals about these tickers (TSLA, TSLAc), or look-alikes copying them: each resolves only to the one token on the issuer\'s own list with exactly that ticker, on the chain asked or on each; never to a look-alike (a copy of a listed ticker resolves to the issuer\'s token, not the copy); several on a chain or none at all is refused with the candidates. The answer says resolved_symbols' },
       since: { type: 'string', maxLength: 29, pattern: ISO_TIME_PATTERN, description: 'only facts at or after this ISO 8601 time' },
     }, additionalProperties: false, examples: [{ chain: EXAMPLE_TOKEN.chain }] },
     annotations: { title: 'Recent signals', ...READ_ONLY },
@@ -515,6 +516,23 @@ export function createMcpHttp (data) {
   // A service's error: its sentence and code chosen by code (apps/mcp-errors.mjs), with the busy tail.
   const failOf = (b, status, tail = '') => { const e = ownErrorOf(b || {}, status); return fail(e.text + tail, e.code) }
 
+  /**
+   * `next` (evm/core/stocks/next-steps.mjs, owner 15.12): what to do now, from the closed set, beside the answer of the
+   * tools that judge a token. Added to structuredContent and to its JSON copy in content; the sentence is not touched.
+   */
+  // Guarded as the decorators of apps/next-steps-web.mjs are: a throw here returns the answer without next.
+  function withNext (name, args, res) {
+    try { return withNextUnguarded(name, args, res) } catch (_) { return res }
+  }
+  function withNextUnguarded (name, args, res) {
+    if (!res || typeof res !== 'object' || !res.structuredContent) return res
+    const steps = nextFor(name, res.structuredContent, args, res.isError === true)
+    if (!steps) return res
+    const sc = { ...res.structuredContent, next: steps }
+    const content = (res.content || []).map((c, i, all) => (i === all.length - 1 && c.type === 'text' && /^\{/.test(c.text) ? { ...c, text: JSON.stringify(sc) } : c))
+    return { ...res, content, structuredContent: sc }
+  }
+
   async function call (name, args = {}, ctx = {}) {
     try {
       if (name === 'simulate_buy') {
@@ -688,7 +706,7 @@ export function createMcpHttp (data) {
         return text(r, `The ${ISSUER_NAME[r.issuer] || 'issuer'} registry on ${CHAIN_NAME[args.chain]} lists ${tok(r.count)} (count: ${r.count}). Of them, ${r.minted == null ? 'the issuer reports no supply, so how many are minted is not known, and' : `${r.minted} ${r.minted === 1 ? 'is' : 'are'} minted on this chain and`} ${r.with_reference_price} ${r.with_reference_price === 1 ? 'has' : 'have'} an issuer reference price. All ${r.count} follow as JSON. Tokens that only imitate these are a separate list, not part of this count.`)
       }
       // An address, or a ticker resolved by the rule every tool shares (evm/core/stocks/ticker-arg.mjs, owner 15.12):
-      // the issuer's own list on that chain, exactly one token; a look-alike's ticker never resolves.
+      // the issuer's own list on that chain, exactly one token; never a look-alike (a copied ticker names the issuer's token, not the copy).
       let address = String(args.address || ''), ticker = null
       // An empty string is an argument not given: clients fill unused fields with '' (review of #539).
       if (args.ticker != null && args.ticker !== '') {
@@ -752,12 +770,12 @@ export function createMcpHttp (data) {
         if (tool.name === 'simulate_buy' && looksLikeKey(args)) return error(-32602, `invalid arguments for ${tool.name}: ${KEY_WARNING}`)
         if (tool.name === 'check_before_buy' && keyIn(args)) return error(-32602, `invalid arguments for ${tool.name}: ${KEY_WARNING}`)
         const problem = invalid(tool.inputSchema, args)
-        if (problem) return error(-32602, `invalid arguments for ${tool.name}: ${problem}`)
+        if (problem) return error(-32602, messageWithFix(tool.name, `invalid arguments for ${tool.name}: ${problem}`))
         // A call by an old name is counted, by name and day only, once its arguments are valid: a working client that
         // would break if the name went (apps/stocks-old-tool-names.mjs). An invalid call is not counted, so a stream of
         // cheap bad calls cannot keep an old name from ever going quiet (pre-merge audit, 08.12).
         if (tool.name !== p.name && data.oldName) data.oldName(p.name)
-        return reply(withDeprecation(await call(tool.name, args, ctx), p.name))
+        return reply(withDeprecation(withNext(tool.name, args, withFix(tool.name, await call(tool.name, args, ctx))), p.name))
       }
       // Cut like the two echoes above it: the method is the caller's string, and an error of ours should not grow to
       // the size of whatever was sent. Found in the security review of 13.11, the one echo in this file left uncut.

@@ -14,6 +14,7 @@
 //   asks again in seconds, rather than reading "unknown" as a property of the token.
 
 import { ownErrorOf, busyTailOf } from './mcp-errors.mjs'
+import { withNextBody, bodyWithFix } from './next-steps-web.mjs'
 import {
   parseInput, policyFromQuery, simulateArgsOf, assemble, assembleNoVerdict, unitsOf, DEFAULT_POLICY, POLICY_FIELDS, FIXED_RULES, TICKER_REFUSALS,
   DEFAULT_MAX_PRICE_IMPACT, MAX_PRICE_IMPACT_MAX, REFERENCE_AGE_MIN_S, REFERENCE_AGE_MAX_S, LIQUIDITY_MAX_USD, WALLET_IN_URL, KEY_WARNING,
@@ -41,8 +42,15 @@ export const TICKER_NOT_TAKEN = 'a ticker is not taken on this server; pass the 
 export function withResolved (body, input) {
   if (!input.ticker || !body || typeof body !== 'object') return body
   const where = CHAIN_NAME_OF[input.chain] || 'this chain'
-  const lead = `The ticker resolved to ${input.token} on ${where}, the issuer-listed token; this answer is for that exact contract only, and a contract at any other address is not covered by it.`
-  return { ...body, token_address: input.token, resolved_from_ticker: input.ticker, ...(typeof body.summary === 'string' ? { summary: `${lead} ${body.summary}` } : {}) }
+  const lead = `The ticker resolved to ${input.token} on ${where}; this answer is for that exact contract only, and a contract at any other address is not covered by it.`
+  // After the decision's own first sentence, never before it (review of #539, r2): an agent quoting the opening sentence
+  // quotes ALLOW, DENY or UNKNOWN, not a sentence that reads like a clean bill for the contract.
+  const sum = typeof body.summary === 'string' ? body.summary : null
+  // The decision's sentence ("ALLOW for …", "DENY for …", "UNKNOWN for …"), which a market note may precede.
+  const at = sum ? sum.search(/\b(ALLOW|DENY|UNKNOWN) for /) : -1
+  const cut = at < 0 ? -1 : sum.indexOf('. ', at)
+  const summary = sum == null ? null : cut < 0 ? `${sum} ${lead}` : `${sum.slice(0, cut + 1)} ${lead} ${sum.slice(cut + 2)}`
+  return { ...body, token_address: input.token, resolved_from_ticker: input.ticker, ...(summary != null ? { summary } : {}) }
 }
 const CHAIN_NAME_OF = Object.freeze({ base: 'Base', robinhood: 'Robinhood Chain' })
 export { unitsOf }
@@ -109,7 +117,7 @@ export function createCheckRoute ({ checker, limitGate, readJsonBody, send, clie
     if (req.method === 'OPTIONS') return send(res, 204, '', 'text/plain', CHECK_HEADERS)
     let raw, fromText = true
     // A refused call costs one unit, as on MCP (batchUnits): refusals are not a free way to probe the parser.
-    const refuse = async (status, error) => { if (await limitGate(req, res, { units: 1, cors: CHECK_HEADERS })) return; return send(res, status, { error }, undefined, CHECK_HEADERS) }
+    const refuse = async (status, error) => { if (await limitGate(req, res, { units: 1, cors: CHECK_HEADERS })) return; return send(res, status, bodyWithFix('check_before_buy', status, { error }), undefined, CHECK_HEADERS) }
     if (req.method === 'GET' || req.method === 'HEAD') {
       if (url.searchParams.has('wallet')) return refuse(400, WALLET_IN_URL)
       raw = policyFromQuery(Object.fromEntries(url.searchParams))
@@ -126,7 +134,7 @@ export function createCheckRoute ({ checker, limitGate, readJsonBody, send, clie
     const who = {}
     if (await limitGate(req, res, { units: unitsOf(raw), cors: CHECK_HEADERS, charge, who })) return
     const r = await checker.run(raw, { fromText, ip: clientIp(req), charge, startedAt, partner: who.partner === true })
-    return send(res, r.status, r.body, undefined, { ...CHECK_HEADERS, ...(r.headers || {}) })
+    return send(res, r.status, withNextBody('check_before_buy', r, p.input), undefined, { ...CHECK_HEADERS, ...(r.headers || {}) })
   }
 }
 

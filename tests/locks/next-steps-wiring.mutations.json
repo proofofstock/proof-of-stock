@@ -1,0 +1,34 @@
+{
+  "_finding": "Owner, 15.12 (agent experience): every answer of the five token tools carries `next`, steps from a closed set built from our own words and checked addresses; a look-alike is never named as the thing to buy, check or pick. Over MCP the steps go into structuredContent and its JSON copy; a refused call says how to fix it.",
+  "target": "apps/stocks-mcp-http.mjs",
+  "runner": [
+    "node",
+    "apps/next-steps.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "MCP answers carry no next",
+      "find": "withDeprecation(withNext(tool.name, args, withFix(tool.name, await call(tool.name, args, ctx))), p.name)",
+      "replace": "withDeprecation(withFix(tool.name, await call(tool.name, args, ctx)), p.name)",
+      "expect": "FAIL verify_stock_tokens: next decides the listed one"
+    },
+    {
+      "name": "the JSON copy in content misses next",
+      "find": "    const content = (res.content || []).map((c, i, all) => (i === all.length - 1 && c.type === 'text' && /^\\{/.test(c.text) ? { ...c, text: JSON.stringify(sc) } : c))\n",
+      "replace": "    const content = res.content\n",
+      "expect": "FAIL ...and the JSON copy in content carries it too"
+    },
+    {
+      "name": "an error says no fix",
+      "find": "withDeprecation(withNext(tool.name, args, withFix(tool.name, await call(tool.name, args, ctx))), p.name)",
+      "replace": "withDeprecation(withNext(tool.name, args, await call(tool.name, args, ctx)), p.name)",
+      "expect": "FAIL a bad_arguments error says how to fix it"
+    },
+    {
+      "name": "a schema refusal says no fix",
+      "find": "error(-32602, messageWithFix(tool.name, `invalid arguments for ${tool.name}: ${problem}`))",
+      "replace": "error(-32602, `invalid arguments for ${tool.name}: ${problem}`)",
+      "expect": "FAIL a schema refusal (-32602) says it too"
+    }
+  ]
+}

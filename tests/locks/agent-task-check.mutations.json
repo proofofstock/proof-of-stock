@@ -1,0 +1,28 @@
+{
+  "_finding": "Owner, 15.12: plain tasks must be reachable from the instructions and descriptions in at most two calls with only what the task gives; a tool that requires what the task does not give is the trap the check exists to catch.",
+  "target": "scripts/stocks/agent-task-check.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/agent-task-check.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a required argument the task does not give passes",
+      "find": "      if (missing.length) { problems.push(",
+      "replace": "      if (false) { problems.push(",
+      "expect": "FAIL a tool that requires what the task does not give fails the task"
+    },
+    {
+      "name": "reachability is not checked",
+      "find": "    else if (!task.intent.test(instructions) && !task.intent.test(String(first.description || ''))) problems.push(",
+      "replace": "    else if (false) problems.push(",
+      "expect": "FAIL a task the instructions and descriptions do not lead to fails"
+    },
+    {
+      "name": "three calls pass",
+      "find": "    if (task.plan.length > 2) problems.push(",
+      "replace": "    if (task.plan.length > 3) problems.push(",
+      "expect": "FAIL more than two calls fails"
+    }
+  ]
+}

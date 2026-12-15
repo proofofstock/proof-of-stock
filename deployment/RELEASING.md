@@ -94,7 +94,16 @@ by design ([PUBLISHING.md](PUBLISHING.md) §1).
    local; it goes into no PR, commit or release note.
 9. **Outside copies.** If `packages/bankr-skill/` changed since the copy in `BankrBot/skills`, open the follow-up PR
    there. At the first release of each month, also look at the listings in the register that nothing checks.
-10. **Done** when four places name the release: the site footer, the latest GitHub release, the MCP registry, and npm
+10. **The agent tasks with a real model**, when the release changes a tool (its name, description, arguments, answer or
+    `next`) or the server's instructions. `npm test` already runs `scripts/stocks/agent-task-check.mjs` with a scripted
+    agent: each task in `TASKS` reachable in at most two calls with only what its sentence gives. A model reads differently,
+    so once per such release, after the deploy, connect a client with a real model to `https://proofofstock.com/mcp` and
+    give it each task's `say` sentence as it is ("buy $50 NVDA on Base", "is this TSLA token real?", "what changed for
+    NVDA today?" and the rest). Note for each which tools it called and with what; a task that took more than two calls,
+    asked the user for something the sentence gave, or reached a look-alike is a finding for the next PR. Also run
+    `node scripts/stocks/agent-task-check.mjs --origin https://proofofstock.com` against the live server. The notes stay
+    local, out of git, like every result.
+11. **Done** when four places name the release: the site footer, the latest GitHub release, the MCP registry, and npm
    for the guard's version (or the owner has been told it is staged). Until then the release is not finished.
 
 ## When an alert fires

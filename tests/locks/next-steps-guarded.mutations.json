@@ -1,0 +1,22 @@
+{
+  "_finding": "Review of #543: next and the fix lines are added after the call was charged and paid for; a throw in them must drop the step or the line and return the answer, never a 500.",
+  "target": "apps/next-steps-web.mjs",
+  "runner": [
+    "node",
+    "apps/next-steps.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "guarded rethrows",
+      "find": "  return (...a) => { try { return fn(...a) } catch (e) { try { onError(e) } catch (_) {} return fallback(...a) } }",
+      "replace": "  return (...a) => fn(...a)",
+      "expect": "FAIL withNextBody: a throwing builder drops next"
+    },
+    {
+      "name": "withFix is not guarded",
+      "find": "export const withFix = guarded(withFixUnguarded, (...a) => a[1])",
+      "replace": "export const withFix = withFixUnguarded",
+      "expect": "FAIL withFix: the same"
+    }
+  ]
+}

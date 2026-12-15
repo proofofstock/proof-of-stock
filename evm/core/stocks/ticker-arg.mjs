@@ -70,9 +70,17 @@ export function byTicker (rows, ticker, normalized = null) {
  * Returns { address, held? } or { refusal, candidates } (candidates: { symbol, address, match_quality, held? }, issuer-list
  * records only, at most 10).
  */
-export function resolveTokenArg (find, chain, ticker) {
+// `resolve` is simulate_buy's resolveTicker; a test may pass its own to show a reason outside the closed two is no answer.
+export function resolveTokenArg (find, chain, ticker, { resolve = resolveTicker } = {}) {
   const found = find(chain, ticker)
+  // ⚠ ONE ANSWER NEEDS EVERY LIST READ (review of #539, r2). "Exactly one" is a claim about every list of the chain: an
+  //   exact row resolves only when the search says, positively, that it read fresh (coverage_verdict definite) and names
+  //   no list of the chain it could not read (lists_unread, the site's search adds it). Otherwise a co-issuer's list
+  //   unread that hour may hold the same ticker, and the caller would be handed one of two without a word of the other.
+  //   A missing verdict is no verdict: never read as fresh.
   if (!found || typeof found !== 'object' || !Array.isArray(found.matches) || found.list_stale === true) throw unreadList(chain)
+  // lists_unread missing is no answer too, as a missing verdict is: never read as "none unread" (review of #543).
+  if (found.coverage_verdict !== 'definite' || !Array.isArray(found.lists_unread) || found.lists_unread.length > 0) throw unreadList(chain)
   const imp = impostorsOf(found)
   // The issuer-list fields only: no look-alike field is passed on. A co-issuer's list of the chain (Ondo, Dinari) is an
   // issuer's own list too: the search names its exact matches only from lists read fresh (co_issuer_matches), so an
@@ -92,7 +100,7 @@ export function resolveTokenArg (find, chain, ticker) {
   const issuerOnly = exactRows.length || heldExact.length
     ? { match: kept.some((r) => exactRows.includes(r)) ? 'exact' : 'none', matches: kept.filter((r) => exactRows.includes(r)), held: kept.filter((r) => heldExact.includes(r)), query_normalized: null }
     : { match: found.match, matches: own, held, query_normalized: found.query_normalized ?? null }
-  const t = resolveTicker(issuerOnly, chain)
+  const t = resolve(issuerOnly, chain)
   const candidates = (t.candidates || []).filter((c) => c && HEX40.test(lower(c.address)) && !imp.has(lower(c.address))).map((c) => ({ ...c, address: lower(c.address) }))
   // Only the two closed reasons are refusals; anything else the resolver says is no answer.
   if (t.refusal && !TICKER_REFUSALS.includes(t.refusal)) throw unreadList(chain)

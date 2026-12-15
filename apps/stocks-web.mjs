@@ -130,6 +130,7 @@ import { createExample, withExample, cardPage, EXAMPLE, EXAMPLE_CLIENT } from '.
 import { priceExampleHtml, withPriceExample, PRICE_EXAMPLE } from './stocks-price-example.mjs'
 import { createChecker, createCheckRoute, CHECK_PATH, unitsOf as checkUnits } from './stocks-check-before-buy.mjs'
 import { PROMPTS } from './mcp-prompts.mjs'
+import { withNextBody, bodyWithFix } from './next-steps-web.mjs'
 import { TICKER, resolveTokenArg, tickerRefusalBody } from '../evm/core/stocks/ticker-arg.mjs'
 import { createFaultLog, watched } from './route-faults.mjs'
 import { createLimitLog, limitsFileOf } from './limit-refusals.mjs'
@@ -1945,7 +1946,20 @@ export function createStocksWeb ({
   // since the passport's latest reading may be up to a day old.
   // The site's pass, the one simulate_buy offers and the MCP error repeats: our own origin and price.
   const sitePass = x402.enabled ? { link: `${publicOrigin + publicPath}/api/pass`, priceUsd: x402.priceUsd ?? null } : null
-  const simData = Object.freeze({ snapshot: (c) => registries.get(c), find: (c, q) => ({ ...findOn(c, q), held: heldForSimulate(c, q) }), verify: verifyOf, listProof: proofOf,
+  /**
+   * Every list of a chain a ticker could be on that is not read fresh now: the chain's issuer list and each co-issuer
+   * list. A listed answer's coverage leaves an unread co-issuer list out (the token is listed either way); a ticker may not
+   * (evm/core/stocks/ticker-arg.mjs: "exactly one" needs every list read, review of #539, r2).
+   */
+  function listsUnreadOf (c) {
+    const out = []
+    if (!listedRecords(c) || registries.get(c)?.error) out.push(`${CHAINS[c]?.issuer || 'issuer'}:${c}`)
+    let co
+    try { co = coLists.freshOf(c) } catch (_) { co = { stale: ['co-issuers'] } }
+    for (const i of co.stale || []) out.push(`${i}:${c}`)
+    return out
+  }
+  const simData = Object.freeze({ snapshot: (c) => registries.get(c), find: (c, q) => ({ ...findOn(c, q), held: heldForSimulate(c, q), lists_unread: listsUnreadOf(c) }), verify: verifyOf, listProof: proofOf,
     passport: async (c, a, snap) => {
       const p = await passportOf(c, a, null, snap)
       const rec = p.status === 200 && snap?.records ? snap.records.find((r) => r.address === a) : null
@@ -2371,14 +2385,14 @@ export function createStocksWeb ({
       raw = b.json
     } else return send(res, 405, { error: 'method not allowed' }, undefined, { ...SIM_HEADERS, allow: 'GET, HEAD, POST, OPTIONS' })
     const p = parseSimulate(raw, { fromText: true })
-    if (p.error) return send(res, 400, { error: p.error }, undefined, SIM_HEADERS)
+    if (p.error) return send(res, 400, bodyWithFix('simulate_buy', 400, { error: p.error }), undefined, SIM_HEADERS)
     // The arguments are checked above, before the limiter: a malformed request is a 400 and never reaches the limiter's
     // payment path (where passes are on, a client over the free minute may buy one there, as on every route).
     const charge = {}
     const who = {}
     if (await limitGate(req, res, { units: simulateUnits(p.input), cors: SIM_HEADERS, charge, who })) return
     const r = await simulateOf(raw, { fromText: true, ip: clientIp(req), charge, startedAt, partner: who.partner === true })
-    return send(res, r.status, r.body, undefined, { ...SIM_HEADERS, ...(r.headers || {}) })
+    return send(res, r.status, withNextBody('simulate_buy', r, p.input), undefined, { ...SIM_HEADERS, ...(r.headers || {}) })
   }
 
   const routeCheck = createCheckRoute({ checker, limitGate, readJsonBody, send, clientIp, now })
@@ -2544,7 +2558,7 @@ export function createStocksWeb ({
         const big = list.length > MAX_VERIFY_BATCH
         if (big && (!x402.enabled || list.length > PAID_VERIFY_BATCH)) return send(res, 400, { error: x402.enabled ? `addresses takes at most ${PAID_VERIFY_BATCH} (more than ${MAX_VERIFY_BATCH} with a pass)` : `addresses takes at most ${MAX_VERIFY_BATCH}` }, undefined, cors)
         const bad = list.findIndex((a) => !/^0x[0-9a-fA-F]{40}$/.test(a))
-        if (bad >= 0) return send(res, 400, { error: `addresses[${bad}] must be 0x followed by 40 hex characters` }, undefined, cors)
+        if (bad >= 0) return send(res, 400, bodyWithFix('verify_stock_tokens', 400, { error: `addresses[${bad}] must be 0x followed by 40 hex characters` }), undefined, cors)
         // Every check that can refuse the request runs before passGate: a payment is never taken for an answer that
         // would then be a 400 (review, 19.11: chain=bogus with 51 addresses and X-PAYMENT bought a pass for nothing).
         const c = url.searchParams.get('chain')
@@ -2563,7 +2577,7 @@ export function createStocksWeb ({
         // valid_until: the batch holds as long as its shortest answer (each result carries its own, and its fingerprint).
         const body = { chain: c, count: results.length, listed: results.filter((r) => r.listed).length, impostors: results.filter((r) => r.impostor).length, results, list_proof: proof, valid_until: earliestValidUntil(results.map((r) => r.valid_until)), market: marketBlock(now()) }
         // A paid batch is never shared by a cache: a "cache everything" rule at the edge would hand it to unpaid clients.
-        return send(res, 200, body, undefined, { ...cors, 'cache-control': big ? 'private, no-store' : proof?.stale || results.some((x) => x.list_proof?.stale) ? 'no-store' : 'public, max-age=60' })
+        return send(res, 200, withNextBody('verify_stock_tokens', { status: 200, body }, { chain: c }), undefined, { ...cors, 'cache-control': big ? 'private, no-store' : proof?.stale || results.some((x) => x.list_proof?.stale) ? 'no-store' : 'public, max-age=60' })
       }
       if (await limitGate(req, res, { cors })) return
       // A bare /verify, with no address at all, is mostly a person who clicked a link: still a 400, but one that shows
@@ -2577,7 +2591,7 @@ export function createStocksWeb ({
       if (!CHAINS[c]) return send(res, 400, { error: `chain must be one of ${Object.keys(CHAINS).join(', ')}` }, undefined, { 'access-control-allow-origin': '*' })
       const reg = registries.get(c)
       const r = verifyOf(c, url.searchParams.get('address'), reg)
-      if (r.status === 'bad_address') return send(res, 400, r.body, undefined, { 'access-control-allow-origin': '*' })
+      if (r.status === 'bad_address') return send(res, 400, bodyWithFix('verify_stock_tokens', 400, r.body), undefined, { 'access-control-allow-origin': '*' })
       if (r.status === 'unavailable') return send(res, 503, r.body, undefined, { 'access-control-allow-origin': '*', 'cache-control': 'no-store', 'retry-after': '60' })
       const proof = proofOf(c, reg)
       // receipt=1: a receipt of this check to keep (evm/core/stocks/receipt.mjs); scripts/receipt-check.mjs checks it later.
@@ -2585,7 +2599,7 @@ export function createStocksWeb ({
       const lp = r.body.list_proof ?? proof
       // A minute for every answer, listed or not (outside audit, 06.12): a shared cache held "listed" for 5 minutes after
       // the issuer took a token off, on top of the list's own read interval.
-      return send(res, 200, { ...r.body, list_proof: lp }, undefined, { 'access-control-allow-origin': '*', 'cache-control': lp?.stale ? 'no-store' : 'public, max-age=60' })
+      return send(res, 200, withNextBody('verify_stock_tokens', { status: 200, body: { ...r.body, list_proof: lp } }, { chain: c }), undefined, { 'access-control-allow-origin': '*', 'cache-control': lp?.stale ? 'no-store' : 'public, max-age=60' })
     }
     // The owner's dashboard. Only nginx's password-protected location sets the gate header (and every other location
     // clears it), so a request that did not pass the password gets the same 404 as any unknown path.
@@ -2965,12 +2979,12 @@ export function createStocksWeb ({
       if (!scope) return send(res, 503, { error: `the ${chain} registry is not loaded yet` }, undefined, { 'retry-after': '30' })
       if (sub === '/api/overview') { const t = now(); return send(res, 200, { market_now: usEquitySession(t), market: marketBlock(t), chains: overview(scope, { now: t, staleS: OVERVIEW_STALE_S }), missing }, undefined, { 'cache-control': 'public, max-age=60' }) }
       const q = String(url.searchParams.get('q') || '').trim().slice(0, 64)
-      if (!q) return send(res, 400, { error: 'q is required' })
+      if (!q) return send(res, 400, bodyWithFix('find_stock_token', 400, { error: 'q is required' }))
       const found = findAcross(scope, q)
       // One chain: what a no match covers (evm/core/stocks/coverage.mjs). Across chains, from each chain's own coverage
       // (answer-code audit, 14.12, C5): coverage_by_chain says it per chain, combinedCoverage decides the answer's.
       const cov = searchCoverage(chain, found, q)
-      return send(res, 200, { ...found, ...cov, ...findCode(found, cov), ...heldMatches(chain ? [chain] : Object.keys(CHAINS), q), missing }, undefined, { 'cache-control': 'public, max-age=60' })
+      return send(res, 200, withNextBody('find_stock_token', { status: 200, body: { ...found, ...cov, ...findCode(found, cov), ...heldMatches(chain ? [chain] : Object.keys(CHAINS), q), missing } }, { chain }), undefined, { 'cache-control': 'public, max-age=60' })
     }
     if (sub === '/api/passport') {
       // ?ticker= instead of ?address=: the rule every tool shares (evm/core/stocks/ticker-arg.mjs, owner 15.12).
@@ -2982,7 +2996,7 @@ export function createStocksWeb ({
         if (!TICKER.test(ticker)) return send(res, 400, { error: 'ticker must be 1 to 16 letters, digits, dots or dashes (TSLA, TSLAc or an ISIN); with a company name, ask /api/find for the address', code: 'bad_arguments' })
         let t
         try { t = resolveTokenArg(simData.find, chain, ticker) } catch (e) { return send(res, 503, { error: e && e.public ? e.message : 'registry unavailable' }, undefined, { 'retry-after': '30' }) }
-        if (t.refusal) return send(res, 400, tickerRefusalBody(t, chain, { tool: 'GET /api/passport', nothing: 'No passport was given.' }))
+        if (t.refusal) return send(res, 400, withNextBody('get_stock_passport', { status: 400, body: tickerRefusalBody(t, chain, { tool: 'GET /api/passport', nothing: 'No passport was given.' }) }, { chain }))
         address = t.address
       }
       const r = await passportOf(chain, address, url.searchParams.get('hours'))
@@ -2991,7 +3005,7 @@ export function createStocksWeb ({
       if (r.status === 200 && url.searchParams.get('series') !== '1') { const { series_points: _sp, ...rest } = r.body; r.body = rest }
       // The decision as a code (evm/core/stocks/answer-codes.mjs), by the same fail-closed rule as the MCP lead.
       if (r.status === 200 && r.body) r.body = { ...r.body, ...codeFields(decisionCodeOf(r.body, r.body.in_registry === true)) }
-      return send(res, r.status, r.body, undefined, r.status === 200 ? { 'cache-control': 'public, max-age=60' } : r.status === 503 ? { 'retry-after': '30' } : {})
+      return send(res, r.status, withNextBody('get_stock_passport', r, { chain }), undefined, r.status === 200 ? { 'cache-control': 'public, max-age=60' } : r.status === 503 ? { 'retry-after': '30' } : {})
     }
     return send(res, 404, { error: 'not found' })
   }

@@ -47,7 +47,7 @@ function siteData ({ verdict = 'listed', chain = 'base', passport = {} } = {}) {
   return {
     seen,
     snapshot: () => { seen.snapshot++; return snap },
-    find: (c, q) => ({ coverage_verdict: 'definite', match: q === 'TSLA' ? 'exact' : 'fuzzy', matches: q === 'TSLA' || q === 'TS' ? [{ chain: c, symbol: 'TSLAc', address: T, match_quality: q === 'TSLA' ? 'exact' : 'prefix' }] : [] }),
+    find: (c, q) => ({ coverage_verdict: 'definite', lists_unread: [], match: q === 'TSLA' ? 'exact' : 'fuzzy', matches: q === 'TSLA' || q === 'TS' ? [{ chain: c, symbol: 'TSLAc', address: T, match_quality: q === 'TSLA' ? 'exact' : 'prefix' }] : [] }),
     verify: (c, a, s) => { seen.used.push(s); return verdict === 'unavailable' ? { status: 'unavailable', body: { error: 'registry unavailable', registry_age_s: 9999 } } : { status: 'ok', body: body(a) } },
     listProof: (c, s) => { seen.used.push(s); return { registry_hash: 'sha256:' + 'ab'.repeat(32) } },
     passport: async (c, a, s) => { seen.used.push(s); return { status: 200, body: { issuer: { symbol: 'TSLAc', minted: chain === 'base' ? true : null, paused: [], ...(passport.issuer || {}) }, reference: { kind: 'nav', price_usd: 100, updated_at: '2026-12-01T14:59:20Z', age_s: 40, halted: false }, latest: null, notes: [], market_now: { session: 'regular' } } } },
@@ -370,7 +370,7 @@ console.log('the blocklist bit and strict words')
 console.log('a held record by any name, and the pause from the snapshot')
 {
   const NEWH = '0x' + '4e'.repeat(20)
-  const heldData = (held, matches = [], match = 'none') => ({ ...siteData(), find: () => ({ coverage_verdict: 'definite', match, matches, held }), verify: (c, a) => (a === NEWH ? { status: 'unavailable', body: { error: 'no verdict: the issuer list names this address, but the chain does not back it', reason: 'awaiting_factory_confirmation', chain: c, address: a } } : siteData().verify(c, a)) })
+  const heldData = (held, matches = [], match = 'none') => ({ ...siteData(), find: () => ({ coverage_verdict: 'definite', lists_unread: [], match, matches, held }), verify: (c, a) => (a === NEWH ? { status: 'unavailable', body: { error: 'no verdict: the issuer list names this address, but the chain does not back it', reason: 'awaiting_factory_confirmation', chain: c, address: a } } : siteData().verify(c, a)) })
   const wd = world('base')
   const r = await run(wd, { token: 'NEW' }, { data: heldData([{ chain: 'base', symbol: 'NEWc', address: NEWH, reason: 'awaiting_factory_confirmation', match_quality: 'exact' }]) })
   check('a held record reached by an alias (a bare ticker, an ISIN) gets the 503 with its reason, and no outside call', r.status === 503 && r.body.reason === 'awaiting_factory_confirmation' && outside(wd) === 0)

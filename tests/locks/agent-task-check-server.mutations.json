@@ -1,0 +1,16 @@
+{
+  "_finding": "Owner, 15.12: the buy-by-name task reaches check_before_buy through find_stock_token's next step; a server whose search gives no next fails it.",
+  "target": "evm/core/stocks/next-steps.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/agent-task-check.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a single name match gives no next",
+      "find": "  if (near.length === 1) return clean(",
+      "replace": "  if (false) return clean(",
+      "expect": "FAIL \"buy $20 of Nvidia on Base\""
+    }
+  ]
+}

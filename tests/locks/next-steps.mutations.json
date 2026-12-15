@@ -1,0 +1,40 @@
+{
+  "_finding": "Owner, 15.12 (agent experience): every answer of the five token tools carries `next`, steps from a closed set built from our own words and checked addresses; a look-alike is never named as the thing to buy, check or pick.",
+  "target": "evm/core/stocks/next-steps.mjs",
+  "runner": [
+    "node",
+    "apps/next-steps.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "an action off the closed set is taken",
+      "find": "  if (!NEXT_ACTIONS.includes(action)) return null\n",
+      "replace": "",
+      "expect": "FAIL a step off the closed set"
+    },
+    {
+      "name": "an address not in its form is taken",
+      "find": "  if (o.address != null) { const a = addrOf(o.address); if (!a) return null; s.address = a }",
+      "replace": "  if (o.address != null) { s.address = o.address }",
+      "expect": "FAIL a step off the closed set"
+    },
+    {
+      "name": "ALLOW forgets to re-check before signing",
+      "find": "    out.push(step('recheck_before_signing', { tool: 'check_before_buy', until: b.valid_until, args: { chain, token, usd } }))\n",
+      "replace": "",
+      "expect": "FAIL ALLOW: buy this address until valid_until"
+    },
+    {
+      "name": "strict is offered off while something else is unknown",
+      "find": "      b.rules.every((x) => !x || !x.enforced || x.ok === true || x.reason === 'no_source')",
+      "replace": "      true",
+      "expect": "FAIL ...but not when something else is unknown too"
+    },
+    {
+      "name": "a passport with no verdict says do_not_buy",
+      "find": "  if (b.action === 'ask_again_later' || b.code === 'cannot_tell' || b.code === 'list_stale' || (b.in_registry === false && b.coverage_verdict !== 'definite')) return nextOfNoVerdict('get_stock_passport')\n",
+      "replace": "",
+      "expect": "FAIL a passport with no verdict (coverage_verdict none)"
+    }
+  ]
+}

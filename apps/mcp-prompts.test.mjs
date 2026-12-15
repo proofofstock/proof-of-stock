@@ -4,6 +4,7 @@
 //
 // Run: node apps/mcp-prompts.test.mjs
 import fs from 'node:fs'
+import { buyCodeOf, ACTION_OF, ACTIONS, isDecisionCode } from '../evm/core/stocks/answer-codes.mjs'
 import os from 'node:os'
 import path from 'node:path'
 import { createStocksWeb } from './stocks-web.mjs'
@@ -35,10 +36,16 @@ try {
   const get = await rpc('prompts/get', { name: 'safe_buy', arguments: { chain: 'base', token: 'TSLAc', usd: '100' } })
   const text = get.j.result?.messages?.[0]?.content?.text || ''
   check('prompts/get gives one user message that names the one call, check_before_buy, with the arguments as JSON', get.j.result?.messages?.length === 1 && get.j.result.messages[0].role === 'user' && text.includes('1. Call the tool check_before_buy with {"chain":"base","token":"TSLAc","usd":100}'), text.slice(0, 300))
-  check('...and what to do with each decision: ALLOW until valid_until with the code check, DENY and UNKNOWN never a buy, a refused ticker by its candidates', /ALLOW \(code buy_allowed, action buy_ok\): you may buy that exact contract, token_address, for that amount until valid_until/.test(text) && /code_fingerprint/.test(text) && /DENY \(code buy_denied, action do_not_buy\): do not buy/.test(text) && /UNKNOWN \(code buy_unknown, action ask_again_later\): do not buy now/.test(text) && /code bad_arguments and candidates/.test(text), text)
+  check('...and what to do with each decision: ALLOW until valid_until with the code check, DENY and UNKNOWN never a buy, a refused ticker by its candidates', /ALLOW \(code buy_allowed, action buy_ok\): you may buy that exact contract, the answer's token \(also token_address when you asked by ticker\), for that amount until valid_until/.test(text) && /code_fingerprint/.test(text) && /DENY \(code buy_denied, action do_not_buy\): do not buy/.test(text) && /UNKNOWN \(code buy_unknown, action ask_again_later\): do not buy now/.test(text) && /code bad_arguments and candidates/.test(text), text)
   check('...a re-check that is not ALLOW, or a fingerprint that still differs or is still null, is no buy (review of #539)', /if the new answer is not ALLOW, or its code_fingerprint still differs from your node's or is still null, do not buy/.test(text))
   check('...a refused ticker with no candidates goes to find_stock_token', /With no candidates, call find_stock_token/.test(text))
   check('...and anything else, or no answer, is no buy: nothing was checked', /Anything else, or no answer \(another error, a rate limit, a server error, a timeout\): nothing was checked\. Do not buy\./.test(text))
+  check('...and says how code_fingerprint is made and read on your own node (review of #539, r2)', /code_fingerprint is keccak256 of the token's runtime code/.test(text) && /eth_getCode\(token\)/.test(text) && /eth_getStorageAt\(token, code_fingerprint\.slot\)/.test(text) && /keccak256 each code and compare/.test(text))
+  // The codes and actions it names are the ones the answer carries (the closed list), not literals of its own.
+  for (const d of ['allow', 'deny', 'unknown']) {
+    const c = buyCodeOf(d)
+    check(`...the ${d} code and action it names are the closed list's: ${c} / ${ACTION_OF[c]}`, isDecisionCode(c) && ACTIONS.includes(ACTION_OF[c]) && text.includes(`(code ${c}, action ${ACTION_OF[c]})`))
+  }
   check('...a ticker buys token_address and no other contract', /If you asked by ticker, buy token_address and no other contract/.test(text))
   check('...never asks for a key, and says ALLOW is not advice', /never pass a private key/.test(text) && /not advice/.test(text))
   const addr = await rpc('prompts/get', { name: 'safe_buy', arguments: { chain: 'robinhood', token: '0x' + 'ab'.repeat(20), usd: 25.5 } })

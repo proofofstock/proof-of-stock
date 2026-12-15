@@ -32,15 +32,21 @@
     },
     {
       "name": "the answer does not name the contract the ticker resolved to",
-      "find": "  return { ...body, token_address: input.token, resolved_from_ticker: input.ticker, ...(typeof body.summary === 'string' ? { summary: `${lead} ${body.summary}` } : {}) }",
+      "find": "  return { ...body, token_address: input.token, resolved_from_ticker: input.ticker, ...(summary != null ? { summary } : {}) }",
       "replace": "  return { ...body, resolved_from_ticker: input.ticker }",
-      "expect": "FAIL ...the answer names the contract it resolved to, at the top and first in its sentence"
+      "expect": "FAIL ...the answer names the contract it resolved to, at the top and right after"
     },
     {
       "name": "an unread list is answered as a refused ticker",
       "find": "      try { t = resolveTokenArg(find, input.chain, input.token) } catch (e) { return { status: 503,",
       "replace": "      try { t = resolveTokenArg(find, input.chain, input.token) } catch (e) { return { status: 400,",
       "expect": "FAIL a list not read fresh is a 503 to ask again"
+    },
+    {
+      "name": "the ticker sentence goes before the decision",
+      "find": "  const summary = sum == null ? null : cut < 0 ? `${sum} ${lead}` : `${sum.slice(0, cut + 1)} ${lead} ${sum.slice(cut + 2)}`",
+      "replace": "  const summary = sum == null ? null : `${lead} ${sum}`",
+      "expect": "FAIL a DENY by ticker still opens with DENY"
     }
   ]
 }

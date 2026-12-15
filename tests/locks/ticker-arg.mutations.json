@@ -25,12 +25,6 @@
       "expect": "FAIL the sentence names the tool to call again"
     },
     {
-      "name": "a list not read fresh says no such ticker",
-      "find": "  if (t.refusal === 'ticker_not_exact' && noVerdict(found)) throw unreadList(chain)\n",
-      "replace": "",
-      "expect": "FAIL no definite verdict (a list not read fresh): thrown as unavailable"
-    },
-    {
       "name": "a search that returned nothing says no such ticker",
       "find": "  if (!found || typeof found !== 'object' || !Array.isArray(found.matches) || found.list_stale === true) throw unreadList(chain)\n",
       "replace": "",
@@ -65,6 +59,36 @@
       "find": "  const exact = rows.filter((r) => sym(r) === q)",
       "replace": "  const exact = rows.filter((r) => sym(r) === q || lower(r?.isin) === q)",
       "expect": "FAIL byTicker: a ticker never counts a row by its ISIN alone"
+    },
+    {
+      "name": "an exact row under a partial verdict resolves",
+      "find": "  if (found.coverage_verdict !== 'definite' || !Array.isArray(found.lists_unread) || found.lists_unread.length > 0) throw unreadList(chain)\n",
+      "replace": "",
+      "expect": "FAIL an exact row under a partial verdict"
+    },
+    {
+      "name": "a list the search could not read is ignored",
+      "find": " || found.lists_unread.length > 0) throw unreadList(chain)",
+      "replace": ") throw unreadList(chain)",
+      "expect": "FAIL an exact row while the search names a list of the chain it could not read"
+    },
+    {
+      "name": "a last good copy resolves",
+      "find": " || found.list_stale === true) throw unreadList(chain)",
+      "replace": ") throw unreadList(chain)",
+      "expect": "FAIL an exact row from a last good copy"
+    },
+    {
+      "name": "a reason outside the closed two is a refusal",
+      "find": "  if (t.refusal && !TICKER_REFUSALS.includes(t.refusal)) throw unreadList(chain)\n",
+      "replace": "",
+      "expect": "FAIL the resolver says a reason outside the closed two"
+    },
+    {
+      "name": "a search without lists_unread reads as none unread",
+      "find": " || !Array.isArray(found.lists_unread) || found.lists_unread.length > 0) throw unreadList(chain)",
+      "replace": " || (Array.isArray(found.lists_unread) && found.lists_unread.length > 0)) throw unreadList(chain)",
+      "expect": "FAIL an exact row while the search does not say which lists it could not read"
     }
   ]
 }
