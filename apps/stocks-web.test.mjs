@@ -20,7 +20,7 @@ import zlib from 'node:zlib'
 import crypto from 'node:crypto'
 import http from 'node:http'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { createStocksWeb as createWeb, SECURITY_HEADERS, PAGE_CACHE_MS, MCP_REGISTRY_AUTH_RE, GLAMA_CLAIM_RE, GLAMA_CLAIM_PATH, INDEX402_PATH, INDEX402_HASH_RE } from './stocks-web.mjs'
+import { createStocksWeb as createWeb, paymentFormOk, PAY_HEADER_MAX, SECURITY_HEADERS, PAGE_CACHE_MS, MCP_REGISTRY_AUTH_RE, GLAMA_CLAIM_RE, GLAMA_CLAIM_PATH, INDEX402_PATH, INDEX402_HASH_RE } from './stocks-web.mjs'
 import { CO_READERS } from './stocks-co-issuers.mjs'
 import { createAgentCount } from './stocks-agent-count.mjs'
 // Dinari's list on Base is read from the chain; this suite is not about it (apps/co-issuers.test.mjs is), so only
@@ -636,6 +636,51 @@ if (!x402mod) {
         setTimeout(() => { resolve('no answer without the body'); rq.destroy() }, 3000)
       })
       check('/mcp: malformed requests count against the minute, and the next one is refused before its body is read', codes.every((c) => c === 400) && early === 402, codes.filter((c) => c !== 400).join(',') + ' then ' + early)
+    }
+    {
+      // Outside review, 15.12: a client past its minute whose payment header cannot be a payment at all is answered
+      // before its body is read, as one with no header is; a held payment is only one with the form of a payment.
+      const ip8 = { 'x-real-ip': '203.0.113.51' }
+      for (let i = 0; i < 61; i++) await hit('/stocks/api/find?chain=base&q=nvda', { headers: ip8 })
+      const partial = (payment) => new Promise((resolve) => {
+        const rq = http.request({ host: '127.0.0.1', port: pp, path: '/stocks/mcp', method: 'POST', headers: { ...ip8, 'content-type': 'application/json', 'content-length': '1000', 'x-payment': payment } }, (r) => { r.resume(); resolve(r.statusCode); rq.destroy() })
+        rq.on('error', () => {})
+        rq.write('{"jsonrpc":"2.0",')
+        setTimeout(() => { resolve('no answer without the body'); rq.destroy() }, 3000)
+      })
+      // At once, not one after another: each waits out its own timer, and the suite's clock-bound checks below follow.
+      const [junk, huge, list] = await Promise.all([partial('not a payment at all'), partial('e' + 'A'.repeat(9000)), partial(Buffer.from('[1,2]').toString('base64'))])
+      check('/mcp: past the minute, a payment header that is no payment is refused before the body is read', [junk, huge, list].every((s) => s === 402), [junk, huge, list].join(','))
+      check('paymentFormOk: base64 or base64url of one JSON object, within the cap', paymentFormOk(Buffer.from('{"a":1}').toString('base64')) && paymentFormOk(Buffer.from('{"a":"??>"}').toString('base64url')) &&
+        !paymentFormOk('') && !paymentFormOk('not a payment') && !paymentFormOk(Buffer.from('[1]').toString('base64')) && !paymentFormOk(Buffer.from('null').toString('base64')) &&
+        !paymentFormOk(Buffer.from(JSON.stringify({ p: 'x'.repeat(PAY_HEADER_MAX) })).toString('base64')))
+    }
+    {
+      // Outside review, 15.12: a tool call refused whatever happens (an unknown tool, arguments the schema refuses, a
+      // private key) is answered before a held payment is taken; nobody pays to be told the call was wrong.
+      const ip9 = { 'x-real-ip': '203.0.113.52' }
+      for (let i = 0; i < 61; i++) await hit('/stocks/api/find?chain=base&q=nvda', { headers: ip9 })
+      const payer9 = crypto.randomBytes(32)
+      const call = (name, args) => hit('/stocks/mcp', { method: 'POST', headers: { ...ip9, 'content-type': 'application/json', 'x-payment': buildPayment({ payerKey: payer9, payTo, valueAtomic: 10000n, now: t }).header }, body: JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name, arguments: args } }) })
+      const sentBefore = sentNonce.size
+      const refused = [
+        ['an unknown tool', await call('no_such_tool', {})],
+        ['arguments the schema refuses', await call('verify_stock_tokens', { chain: 'nowhere', addresses: 'x' })],
+        ['a private key in the arguments', await call('simulate_buy', { chain: 'base', token: '0x' + '1'.repeat(40), usd: 25, wallet: '0x' + 'ab'.repeat(32) })],
+      ]
+      const bodies = await Promise.all(refused.map(async ([w, r]) => [w, r.status, await r.json()]))
+      check('/mcp: past the minute with a payment, a refused tool call is answered with its error and settles nothing', bodies.every(([, s, b]) => s === 200 && b.error && b.error.code === -32602 && b.id === 7) && sentNonce.size === sentBefore && refused.every(([, r]) => !r.headers.get('x-payment-response')), JSON.stringify(bodies.map(([w, s, b]) => [w, s, b.error && b.error.message])) + ' broadcasts ' + (sentNonce.size - sentBefore))
+    }
+    {
+      // One parse a request (outside review, 15.12): the body was parsed by the shape check, the units, the handler's own
+      // shape check and the handler. A marker in the id finds this request's parses among everything else's.
+      const marker = 'one-parse-' + crypto.randomBytes(6).toString('hex')
+      const realParse = JSON.parse
+      let parses = 0
+      JSON.parse = function (text, ...rest) { if (typeof text === 'string' && text.includes(marker)) parses++; return realParse.call(this, text, ...rest) }
+      let r
+      try { r = await hit('/stocks/mcp', { method: 'POST', headers: { 'x-real-ip': '203.0.113.53', 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: marker, method: 'tools/call', params: { name: 'verify_stock_tokens', arguments: { chain: 'base', addresses: [X] } } }) }) } finally { JSON.parse = realParse }
+      check('/mcp: the body is parsed once, and the call is answered', r.status === 200 && parses === 1, `${r.status} parses ${parses}`)
     }
     // x402 v2 end to end with the real module (22.11): the offer read from /api/pass's PAYMENT-REQUIRED is what the
     // payer echoes back as accepted; the module verifies and settles it like v1, and the receipt is v2.

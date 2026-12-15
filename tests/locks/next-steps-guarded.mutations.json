@@ -8,7 +8,7 @@
   "mutations": [
     {
       "name": "guarded rethrows",
-      "find": "  return (...a) => { try { return fn(...a) } catch (e) { try { onError(e) } catch (_) {} return fallback(...a) } }",
+      "find": "  return (...a) => { try { return fn(...a) } catch (e) { try { report(e) } catch (_) {} return fallback(...a) } }",
       "replace": "  return (...a) => fn(...a)",
       "expect": "FAIL withNextBody: a throwing builder drops next"
     },
@@ -17,6 +17,48 @@
       "find": "export const withFix = guarded(withFixUnguarded, (...a) => a[1])",
       "replace": "export const withFix = withFixUnguarded",
       "expect": "FAIL withFix: the same"
+    },
+    {
+      "name": "bodyWithFix is not guarded",
+      "find": "export const bodyWithFix = guarded(bodyWithFixUnguarded, (...a) => a[2])",
+      "replace": "export const bodyWithFix = bodyWithFixUnguarded",
+      "expect": "FAIL bodyWithFix: a throw returns the body as it was"
+    },
+    {
+      "name": "messageWithFix is not guarded",
+      "find": "export const messageWithFix = guarded(messageWithFixUnguarded, (...a) => a[1])",
+      "replace": "export const messageWithFix = messageWithFixUnguarded",
+      "expect": "FAIL messageWithFix: a throw returns the message as it was"
+    },
+    {
+      "name": "the MCP result is not guarded",
+      "find": "export const withNextResult = guarded(withNextResultUnguarded, (...a) => a[2])",
+      "replace": "export const withNextResult = withNextResultUnguarded",
+      "expect": "FAIL withNextResult (MCP): a throw returns the tool result as it was"
+    },
+    {
+      "name": "withNextBody is not guarded",
+      "find": "export const withNextBody = guarded(withNextBodyUnguarded, (...a) => (a[1] && a[1].body))",
+      "replace": "export const withNextBody = withNextBodyUnguarded",
+      "expect": "FAIL withNextBody: a throw in its own code returns the body as it was"
+    },
+    {
+      "name": "a swallowed error leaves no trace",
+      "find": "  faultCount++\n",
+      "replace": "  return\n",
+      "expect": "FAIL a dropped decorator is counted and logged"
+    },
+    {
+      "name": "the log line quotes the error message",
+      "find": "  try { if (faultLog) faultLog(`[next] ${name} failed (${kind}); the answer went out without it`) } catch (_) {}",
+      "replace": "  try { if (faultLog) faultLog(`[next] ${name} failed (${kind}): ${e && e.message}; the answer went out without it`) } catch (_) {}",
+      "expect": "FAIL a dropped decorator is counted and logged"
+    },
+    {
+      "name": "the JSON copy in content misses next",
+      "find": "  const content = (res.content || []).map((c, i, all) => (i === all.length - 1 && c.type === 'text' && /^\\{/.test(c.text) ? { ...c, text: JSON.stringify(sc) } : c))",
+      "replace": "  const content = res.content",
+      "expect": "FAIL ...and the JSON copy in content carries it too"
     }
   ]
 }

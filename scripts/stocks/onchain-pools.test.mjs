@@ -219,8 +219,10 @@ console.log('one pin a run, not a token (node budget, 14.12)')
   check('...so the next token pins again, fail-closed as before', chain.log.heads === heads2 + 1 && st.pin?.node === cfg.rpc)
   chain.notYet = 1
   t += 1000
-  const e = await readTokenOnchain(st, tokenFetch(), HIGH)
-  check('a reused block a node behind has not reached yet is still asked again (NOT_YET)', e.block.number === chain.block && chain.log.notYet >= 1)
+  // Caught, so a reader that stops asking again fails this check and the run still reaches the checks below.
+  let e = null, eErr = ''
+  try { e = await readTokenOnchain(st, tokenFetch(), HIGH) } catch (err) { eErr = String(err?.message || err); chain.notYet = 0 }
+  check('a reused block a node behind has not reached yet is still asked again (NOT_YET)', e?.block?.number === chain.block && chain.log.notYet >= 1, eErr)
   // A fetch that names no node: nothing says the reused block's node answers this reading, so it pins its own.
   t += 1000
   const heads3 = chain.log.heads

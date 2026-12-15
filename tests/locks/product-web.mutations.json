@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "the MCP reply is not handed to the counter",
-      "find": "analytics.mcp(clientIp(req), req.headers, raw, mcp.toolNames, json)",
-      "replace": "analytics.mcp(clientIp(req), req.headers, raw, mcp.toolNames)",
+      "find": "analytics.mcp(clientIp(req), req.headers, msg, mcp.toolNames, json)",
+      "replace": "analytics.mcp(clientIp(req), req.headers, msg, mcp.toolNames)",
       "expect": "FAIL an MCP tool call names the app its client sent in initialize, and counts each answer of the batch"
     },
     {

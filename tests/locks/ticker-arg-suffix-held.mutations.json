@@ -1,0 +1,28 @@
+{
+  "_finding": "Outside review of #542 and #492 (15.12.2026): a bare ticker only a co-issuer lists under its own suffix was refused with no candidate; with no verdict, a listed exact row beside a held one was picked as if the ticker were held only; a re-aimed look-alike must reach byTicker.",
+  "target": "evm/core/stocks/ticker-arg.mjs",
+  "runner": [
+    "node",
+    "apps/ticker-arg.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a listed row beside a held one is held only",
+      "find": "  if (heldOnly && kept.some((r) => exactRows.includes(r))) {",
+      "replace": "  if (false) {",
+      "expect": "FAIL no verdict, a listed and a held exact row: ticker_ambiguous with both, never the listed one picked"
+    },
+    {
+      "name": "a co-issuer row under its own suffix is no candidate",
+      "find": "  if (t.refusal === 'ticker_not_exact') {\n    const seen",
+      "replace": "  if (false) {\n    const seen",
+      "expect": "FAIL a bare ticker only a co-issuer lists under its own suffix: refused, never picked, its token a candidate"
+    },
+    {
+      "name": "a co-issuer look-alike is offered",
+      "find": "found.co_issuer_matches : []).filter((m) => m && m.chain === chain && HEX40.test(lower(m.address)) && !imp.has(lower(m.address)))",
+      "replace": "found.co_issuer_matches : []).filter((m) => m && m.chain === chain && HEX40.test(lower(m.address)))",
+      "expect": "FAIL ...and a co-issuer candidate the search calls a look-alike is still never offered"
+    }
+  ]
+}

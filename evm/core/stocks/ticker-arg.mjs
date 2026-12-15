@@ -103,11 +103,31 @@ export function resolveTokenArg (find, chain, ticker, { resolve = resolveTicker 
   const exactRows = [...(found.match === 'exact' ? own.filter((m) => m && m.match_quality === 'exact') : []), ...coExact]
   const heldExact = held.filter((h) => h && h.chain === chain && h.match_quality === 'exact')
   const kept = byTicker([...exactRows, ...heldExact], ticker, found.query_normalized)
+  // ⚠ NO VERDICT, NO PICK (outside review of #492, 15.12). Without a definite verdict only a ticker whose exact rows are
+  //   ALL held may resolve (to the held one, answered 503). A listed row beside a held one is no "held only": the
+  //   resolver below would pick the listed one by its literal-over-stripped rule, a pick on a search that gave no
+  //   verdict. Both are offered, none picked.
+  if (heldOnly && kept.some((r) => exactRows.includes(r))) {
+    const both = kept.filter((r) => r && HEX40.test(lower(r.address)) && !imp.has(lower(r.address)))
+    return { refusal: 'ticker_ambiguous', candidates: both.slice(0, 10).map((r) => ({ symbol: r.symbol ?? null, address: lower(r.address), match_quality: r.match_quality ?? null, ...(heldExact.includes(r) && r.reason ? { held: r.reason } : {}) })) }
+  }
   const issuerOnly = exactRows.length || heldExact.length
     ? { match: kept.some((r) => exactRows.includes(r)) ? 'exact' : 'none', matches: kept.filter((r) => exactRows.includes(r)), held: kept.filter((r) => heldExact.includes(r)), query_normalized: null }
     : { match: found.match, matches: own, held, query_normalized: found.query_normalized ?? null }
   const t = resolve(issuerOnly, chain)
   const candidates = (t.candidates || []).filter((c) => c && HEX40.test(lower(c.address)) && !imp.has(lower(c.address))).map((c) => ({ ...c, address: lower(c.address) }))
+  // The bare-ticker rule above strips Coinbase's suffix only; another issuer's own suffix (Ondo's "EXAon" for "EXA") is no
+  // exact match. Its rows are still offered as candidates on a refusal, never picked, so a ticker that only a co-issuer
+  // lists under its own suffix is answered with that token's address to choose, not with nothing (outside review, 15.12).
+  if (t.refusal === 'ticker_not_exact') {
+    const seen = new Set(candidates.map((c) => c.address))
+    const coAll = (Array.isArray(found.co_issuer_matches) ? found.co_issuer_matches : []).filter((m) => m && m.chain === chain && HEX40.test(lower(m.address)) && !imp.has(lower(m.address)))
+    for (const m of coAll) {
+      if (candidates.length >= 10 || seen.has(lower(m.address))) continue
+      seen.add(lower(m.address))
+      candidates.push({ symbol: m.symbol ?? null, address: lower(m.address), match_quality: m.match_quality ?? null })
+    }
+  }
   // Only the two closed reasons are refusals; anything else the resolver says is no answer.
   if (t.refusal && !TICKER_REFUSALS.includes(t.refusal)) throw unreadList(chain)
   // "None exactly" is a claim about the whole list: only on a definite verdict (every list of the chain read fresh).

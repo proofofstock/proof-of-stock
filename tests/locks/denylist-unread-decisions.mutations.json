@@ -14,7 +14,7 @@
     },
     {
       "name": "the check ignores an unread log",
-      "find": "  if (!Array.isArray(d?.decisionsUnread) || d.decisionsUnread.length) p.push(",
+      "find": "  if (!parsed && (!Array.isArray(d?.decisionsUnread) || d.decisionsUnread.length)) p.push(",
       "replace": "  if (false) p.push(",
       "expect": "FAIL decisions undefined: the file fails its own check, naming the chain, and the mark is not serialized"
     },
@@ -26,9 +26,21 @@
     },
     {
       "name": "a file with no mark passes",
-      "find": "  if (!Array.isArray(d?.decisionsUnread) || d.decisionsUnread.length) p.push(",
-      "replace": "  if (Array.isArray(d?.decisionsUnread) && d.decisionsUnread.length) p.push(",
+      "find": "  if (!parsed && (!Array.isArray(d?.decisionsUnread) || d.decisionsUnread.length)) p.push(",
+      "replace": "  if (!parsed && (Array.isArray(d?.decisionsUnread) && d.decisionsUnread.length)) p.push(",
       "expect": "FAIL a file with no unread mark (not built here) fails its own check"
+    },
+    {
+      "name": "a parsed file is held to the unread mark",
+      "find": "  if (!parsed && (!Array.isArray(d?.decisionsUnread) || d.decisionsUnread.length)) p.push(",
+      "replace": "  if ((!Array.isArray(d?.decisionsUnread) || d.decisionsUnread.length)) p.push(",
+      "expect": "FAIL a parsed file is checked by its shape: a good one passes"
+    },
+    {
+      "name": "parsed skips the served check",
+      "find": "export function denylistProblems (d, { parsed = false } = {}) {",
+      "replace": "export function denylistProblems (d, { parsed = true } = {}) {",
+      "expect": "FAIL ...while the served check still withholds a list with no unread mark"
     }
   ]
 }

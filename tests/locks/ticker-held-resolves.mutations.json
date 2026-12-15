@@ -11,6 +11,18 @@
       "find": "  if (found.coverage_verdict !== 'definite' && !heldOnly) throw unreadList(chain)",
       "replace": "  if (found.coverage_verdict !== 'definite') throw unreadList(chain)",
       "expect": "FAIL /api/passport?ticker= of a new listing: no verdict"
+    },
+    {
+      "name": "a held exact row is an unread list (simulate_buy)",
+      "find": "  if (found.coverage_verdict !== 'definite' && !heldOnly) throw unreadList(chain)",
+      "replace": "  if (found.coverage_verdict !== 'definite') throw unreadList(chain)",
+      "expect": "FAIL simulate_buy by ticker of a new listing: the 503 with the reason, no verdict"
+    },
+    {
+      "name": "a held exact row is an unread list (check_before_buy)",
+      "find": "  if (found.coverage_verdict !== 'definite' && !heldOnly) throw unreadList(chain)",
+      "replace": "  if (found.coverage_verdict !== 'definite') throw unreadList(chain)",
+      "expect": "FAIL check_before_buy by ticker: the hold is named, not an unread list"
     }
   ]
 }

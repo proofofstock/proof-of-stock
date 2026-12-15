@@ -3,7 +3,9 @@
 // every answer of the group. Every body below is made up.
 //
 // Run: node scripts/stocks/live-field-sweep.test.mjs
-import { pacer, leavesOf, silentFields, targetsOf, sweep, MAX_REQUESTS, MIN_GAP_MS, UNIT_BUDGET, WINDOW_MS, COST, PRIMARY } from './live-field-sweep.mjs'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { pacer, leavesOf, silentFields, targetsOf, sweep, main, MAX_REQUESTS, MIN_GAP_MS, UNIT_BUDGET, WINDOW_MS, COST, PRIMARY } from './live-field-sweep.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -89,6 +91,37 @@ console.log('the whole sweep, offline')
   check('both chains, every tool', ['verify', 'passport', 'simulate_buy', 'check_before_buy', 'status'].every((k) => r.groups.has(`${k} on base`) && r.groups.has(`${k} on robinhood`)), [...r.groups.keys()].join())
   check('a field null on every answer is printed as such', lines.some((l) => /always null \(1\): minted/.test(l)), lines.join('\n'))
   check('nothing failed, nothing missing', r.failures.length === 0 && r.missing.length === 0)
+
+  // A site that fails (outside review, 15.12: the mock never failed, so the failures check could not go red): a 503
+  // with its code, a request that throws, and a body that is not JSON are each printed as failed, the rest still swept,
+  // and the command line exits 1.
+  const failing = async (url, o) => {
+    const u = new URL(url)
+    if (u.pathname === '/api/simulate') return { ok: false, status: 503, json: async () => ({ code: 'unavailable' }) }
+    if (u.pathname === '/api/passport' && u.searchParams.get('chain') === 'robinhood') throw new Error('socket hang up')
+    return fetchImpl(url, o)
+  }
+  let t2 = 0
+  const failLines = []
+  const code = await main(['--base', 'https://example.test'], { fetchImpl: failing, pace: pacer({ now: () => t2, sleep: async (ms) => { t2 += ms } }), print: (s) => failLines.push(s) })
+  const printed = failLines.filter((l) => /^ {2}failed: /.test(l))
+  check('a failed request is printed as failed, with its status and code, and the command line exits 1', code === 1 && printed.some((l) => /simulate \/api\/simulate: HTTP 503 \(unavailable\)/.test(l)) && printed.some((l) => /passport \/api\/passport: socket hang up/.test(l)), JSON.stringify([code, printed.slice(0, 3)]))
+  check('...and what did answer is still swept', failLines.some((l) => /^\n?verify on base \(/.test(l)) && !failLines.some((l) => /^\n?simulate_buy on /.test(l)), failLines.filter((l) => / on (base|robinhood) \(/.test(l)).join('; '))
+  let t3 = 0
+  check('a clean sweep exits 0', await main(['--base', 'https://example.test'], { fetchImpl, pace: pacer({ now: () => t3, sleep: async (ms) => { t3 += ms } }), print: () => {} }) === 0)
+}
+
+console.log('the command line')
+{
+  // The entry point itself, run as the release-day command is: a --base that is neither https nor http on localhost is
+  // refused with exit 2 before any request (a real run would ask the network; this one must not).
+  const script = fileURLToPath(new URL('./live-field-sweep.mjs', import.meta.url))
+  for (const bad of ['http://example.com', 'ftp://proofofstock.com', 'http://localhost.evil.test']) {
+    const r = spawnSync(process.execPath, [script, '--base', bad], { encoding: 'utf8', timeout: 20e3 })
+    check(`--base ${bad}: refused, exit 2, nothing asked`, r.status === 2 && /--base: https, or http on localhost/.test(r.stderr) && !/live field sweep/.test(r.stdout), JSON.stringify([r.status, r.stderr.slice(0, 80), r.stdout.slice(0, 80)]))
+  }
+  const errs = []
+  check('main: the same refusal, without a request', await main(['--base', 'http://example.com'], { fetchImpl: () => { throw new Error('asked') }, error: (s) => errs.push(s) }) === 2 && errs.length === 1)
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

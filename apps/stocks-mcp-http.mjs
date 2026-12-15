@@ -30,7 +30,7 @@ import { noVerdict, decisionCodeOf, searchCodeOf, isAnswerCode, ACTION_OF, codeF
 export { ownError } from './mcp-errors.mjs'
 import { PROMPTS, getPrompt } from './mcp-prompts.mjs'
 import { TICKER, TICKER_REFUSALS, tickerToolResult, tickerBodyToolResult } from '../evm/core/stocks/ticker-arg.mjs'
-import { nextFor, withFix, messageWithFix } from './next-steps-web.mjs'
+import { withNextResult, withFix, messageWithFix } from './next-steps-web.mjs'
 import { heldError, HOLD_REASONS } from '../evm/core/stocks/listing-hold.mjs'
 
 /** Why a record has no verdict, in the words verify gives: a new listing in its hold says so, never "the chain does not back it". */
@@ -290,6 +290,9 @@ function passportWords (p, chainName, pctOf, usdOf) {
   }
   const l = p.latest, ref = p.reference
   const parts = [`ISSUER-LISTED: ${sym(p.issuer.symbol)} on ${chainName} is in the ${ISSUER_NAME[p.issuer.name] || 'issuer'} registry${p.list_stale === true ? STALE_WORDS : ''}.`]
+  // A passport asked for by ticker names the contract the ticker resolved to, after the verdict's own sentence, as
+  // check_before_buy's does (outside review of #543): an agent that quotes the lead quotes which contract it is about.
+  if (p.resolved_from_ticker && /^0x[0-9a-fA-F]{40}$/.test(String(p.address))) parts.push(`The ticker resolved to ${addr(p.address)} on ${chainName}; this passport is for that exact contract only.`)
   if (p.issuer.minted === false) parts.push('Listed but not minted on this chain yet, so it does not trade.')
   if (ref && ref.price_usd > 0) parts.push(`Issuer reference ${usdOf(ref.price_usd)} per token, ${ageWords(ref.age_s)}.`)
   if (l && l.dex_price_usd != null) parts.push(`Deepest on-chain price ${usdOf(l.dex_price_usd)}` + (l.premium != null ? `, ${pctOf(l.premium)} against the reference` : l.premium_refused === 'implausible_vs_reference' ? ', which is too far from the issuer price to be the same asset: treat the pool as unidentified, not as a difference in price' : ` (no difference computed: ${code(l.premium_refused)})`) + `, read ${ageWords(l.age_s).replace(' old', ' ago')}.`)
@@ -454,22 +457,14 @@ export function onDateLead (b) {
 }
 
 /**
- * @param {object} data
- * @param {(chain: string|null, query: string) => object} data.find      issuer tokens matching a query (chain null = all)
- * @param {(chain: string, ticker: string) => object} [data.resolveTicker] a ticker to one issuer-listed address, or a
- *   refusal with candidates (evm/core/stocks/ticker-arg.mjs resolveTokenArg over simulate_buy's search)
- * @param {(chain: string) => object} data.list                           a chain's registry
- * @param {(chain: string, address: string, hours?: number) => Promise<{status:number, body:object}>} data.passport
- * @param {string[]} data.chains
- * @param {number} [data.maxHours]  how many hours of readings the site holds (72)
- */
-/**
  * The checks on a POST body that need nothing but the body: not JSON, a batch, not a JSON-RPC 2.0 message, a bad id or
- * method. Returns the 400 answer, or null for a message to be handled. Pure: the site runs it before its rate and payment
- * gate, so a malformed request is refused before anything is charged or paid (pentest, 14.12).
+ * method. Returns { shape } with the 400 answer, or { msg } with the parsed message to be handled. Pure: the site runs it
+ * once, after counting the request and before taking a payment, so a malformed request is refused before anything is
+ * paid (pentest, 14.12), and the message it parsed is the one the gate, the units and the handler read (outside review,
+ * 15.12: the body was parsed three times).
  */
-export function mcpShapeError (raw) {
-  const bad = (code, message, id = null) => ({ status: 400, json: { jsonrpc: '2.0', id, error: { code, message } } })
+export function mcpMessage (raw) {
+  const bad = (code, message, id = null) => ({ shape: { status: 400, json: { jsonrpc: '2.0', id, error: { code, message } } } })
   let msg
   try { msg = JSON.parse(raw) } catch (_) { return bad(-32700, 'parse error') }
   if (Array.isArray(msg)) return bad(-32600, 'batches are not supported; send one message per request')
@@ -479,8 +474,22 @@ export function mcpShapeError (raw) {
   if (!idOk) return bad(-32600, 'id must be a string or an integer')
   if (msg.method !== undefined && typeof msg.method !== 'string') return bad(-32600, 'method must be a string')
   if (msg.id !== undefined && msg.method === undefined && !('result' in msg || 'error' in msg)) return bad(-32600, 'a request needs a method', msg.id)
-  return null
+  return { msg }
 }
+
+/** The 400 answer of mcpMessage, or null for a message to be handled. */
+export function mcpShapeError (raw) { return mcpMessage(raw).shape || null }
+
+/**
+ * @param {object} data
+ * @param {(chain: string|null, query: string) => object} data.find      issuer tokens matching a query (chain null = all)
+ * @param {(chain: string, ticker: string) => object} [data.resolveTicker] a ticker to one issuer-listed address, or a
+ *   refusal with candidates (evm/core/stocks/ticker-arg.mjs resolveTokenArg over simulate_buy's search)
+ * @param {(chain: string) => object} data.list                           a chain's registry
+ * @param {(chain: string, address: string, hours?: number) => Promise<{status:number, body:object}>} data.passport
+ * @param {string[]} data.chains
+ * @param {number} [data.maxHours]  how many hours of readings the site holds (72)
+ */
 
 export function createMcpHttp (data) {
   const tools = toolsFor(data.maxHours || 72)
@@ -520,22 +529,9 @@ export function createMcpHttp (data) {
   // A service's error: its sentence and code chosen by code (apps/mcp-errors.mjs), with the busy tail.
   const failOf = (b, status, tail = '') => { const e = ownErrorOf(b || {}, status); return fail(e.text + tail, e.code) }
 
-  /**
-   * `next` (evm/core/stocks/next-steps.mjs, owner 15.12): what to do now, from the closed set, beside the answer of the
-   * tools that judge a token. Added to structuredContent and to its JSON copy in content; the sentence is not touched.
-   */
-  // Guarded as the decorators of apps/next-steps-web.mjs are: a throw here returns the answer without next.
-  function withNext (name, args, res) {
-    try { return withNextUnguarded(name, args, res) } catch (_) { return res }
-  }
-  function withNextUnguarded (name, args, res) {
-    if (!res || typeof res !== 'object' || !res.structuredContent) return res
-    const steps = nextFor(name, res.structuredContent, args, res.isError === true)
-    if (!steps) return res
-    const sc = { ...res.structuredContent, next: steps }
-    const content = (res.content || []).map((c, i, all) => (i === all.length - 1 && c.type === 'text' && /^\{/.test(c.text) ? { ...c, text: JSON.stringify(sc) } : c))
-    return { ...res, content, structuredContent: sc }
-  }
+  // `next` (evm/core/stocks/next-steps.mjs, owner 15.12): what to do now, beside the answer of the tools that judge a
+  // token. Guarded with the other decorators in apps/next-steps-web.mjs (withNextResult): a throw returns the answer.
+  const withNext = withNextResult
 
   async function call (name, args = {}, ctx = {}) {
     try {
@@ -741,11 +737,38 @@ export function createMcpHttp (data) {
     }
   }
 
-  /** One POST body → { status, json|null }. */
+  /**
+   * A tools/call that is refused whatever the server's state: params that are no object, a tool we do not have, a private
+   * key in the arguments, arguments the tool's schema refuses. Returns the error answer, or null for a call that runs.
+   * The site asks it before it takes a held payment, so nobody pays to be told the tool or its arguments are wrong
+   * (outside review, 15.12); handle asks it too, so both give the same answer.
+   */
+  function precheck (msg) {
+    if (!msg || msg.method !== 'tools/call' || msg.id === undefined) return null
+    const error = (code, message) => ({ status: 200, json: { jsonrpc: '2.0', id: msg.id, error: { code, message, data: codeFields('bad_arguments') } } })
+    const p = msg.params
+    if (!p || typeof p !== 'object' || Array.isArray(p) || typeof p.name !== 'string') return error(-32602, 'params must be an object with a tool name')
+    // An old name (before 08.12.2026) runs its new tool, unlisted, and says so in _meta (scripts/lib/mcp-tool-aliases.mjs).
+    const tool = tools.find((t) => t.name === canonicalTool(p.name))
+    // The caller's string is said back only when it has the form of a tool name (adversarial pass, 12.12).
+    if (!tool) return error(-32602, /^[A-Za-z0-9_.-]{1,60}$/.test(p.name) ? `unknown tool: ${p.name}` : 'unknown tool')
+    const args = p.arguments === undefined ? {} : p.arguments
+    // A private key is refused before anything else, and never echoed (docs/simulate-buy-tz.md §1).
+    if (tool.name === 'simulate_buy' && looksLikeKey(args)) return error(-32602, `invalid arguments for ${tool.name}: ${KEY_WARNING}`)
+    if (tool.name === 'check_before_buy' && keyIn(args)) return error(-32602, `invalid arguments for ${tool.name}: ${KEY_WARNING}`)
+    const problem = invalid(tool.inputSchema, args)
+    if (problem) return error(-32602, messageWithFix(tool.name, `invalid arguments for ${tool.name}: ${problem}`))
+    return null
+  }
+
+  /** One POST body → { status, json|null }. `ctx.msg`: the message the site already parsed with mcpMessage. */
   async function handle (raw, ctx = {}) {
-    const shape = mcpShapeError(raw)
-    if (shape) return shape
-    const msg = JSON.parse(raw)
+    let msg = ctx.msg
+    if (msg === undefined) {
+      const m = mcpMessage(raw)
+      if (m.shape) return m.shape
+      msg = m.msg
+    }
     // A notification (no id), or a client's response to us (an id with result or error): accepted, nothing to say back.
     if (msg.id === undefined) return { status: 202, json: null }
     if (msg.method === undefined) return { status: 202, json: null } // a client's response to us; the shape check refused the rest
@@ -763,18 +786,11 @@ export function createMcpHttp (data) {
       case 'prompts/list': return reply({ prompts: PROMPTS })
       case 'prompts/get': { const g = getPrompt(msg.params); return g.error ? error(g.error.code, g.error.message) : reply(g.result) }
       case 'tools/call': {
+        const refused = precheck(msg)
+        if (refused) return refused
         const p = msg.params
-        if (!p || typeof p !== 'object' || Array.isArray(p) || typeof p.name !== 'string') return error(-32602, 'params must be an object with a tool name')
-        // An old name (before 08.12.2026) runs its new tool, unlisted, and says so in _meta (scripts/lib/mcp-tool-aliases.mjs).
         const tool = tools.find((t) => t.name === canonicalTool(p.name))
-        // The caller's string is said back only when it has the form of a tool name (adversarial pass, 12.12).
-        if (!tool) return error(-32602, /^[A-Za-z0-9_.-]{1,60}$/.test(p.name) ? `unknown tool: ${p.name}` : 'unknown tool')
         const args = p.arguments === undefined ? {} : p.arguments
-        // A private key is refused before anything else, and never echoed (docs/simulate-buy-tz.md §1).
-        if (tool.name === 'simulate_buy' && looksLikeKey(args)) return error(-32602, `invalid arguments for ${tool.name}: ${KEY_WARNING}`)
-        if (tool.name === 'check_before_buy' && keyIn(args)) return error(-32602, `invalid arguments for ${tool.name}: ${KEY_WARNING}`)
-        const problem = invalid(tool.inputSchema, args)
-        if (problem) return error(-32602, messageWithFix(tool.name, `invalid arguments for ${tool.name}: ${problem}`))
         // A call by an old name is counted, by name and day only, once its arguments are valid: a working client that
         // would break if the name went (apps/stocks-old-tool-names.mjs). An invalid call is not counted, so a stream of
         // cheap bad calls cannot keep an old name from ever going quiet (pre-merge audit, 08.12).
@@ -788,5 +804,5 @@ export function createMcpHttp (data) {
   }
   // The old names too, so the visit counter shows them beside the new ones (the removal rule counts on its own,
   // in apps/stocks-old-tool-names.mjs).
-  return { handle, toolNames: [...tools.map((t) => t.name), ...Object.keys(TOOL_ALIASES)] }
+  return { handle, precheck, toolNames: [...tools.map((t) => t.name), ...Object.keys(TOOL_ALIASES)] }
 }

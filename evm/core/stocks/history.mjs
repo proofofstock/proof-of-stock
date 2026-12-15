@@ -197,7 +197,9 @@ export function recordCases ({ root, list, registry, chainId, at, validate = nul
  * The registry without what moves every minute (prices), sorted, so the same list hashes the same. The snapshot schema
  * holds `paused` as an array, and registry_hash must not move under a list proof already given: a pause the list does
  * not publish (Ondo, Dinari) or the parser could not read (null) is archived as []. So the archive proves addresses and
- * names, never a pause: no rule, answer or signal reads a pause from here (they read registries.mjs pausedOf).
+ * names, never a pause: no rule or answer reads a pause from here (they read registries.mjs pausedOf). The row beside
+ * the body names the addresses whose pause was not read (pauseUnread, outside the hash), so the signals that compare
+ * archived pauses never take such an [] for "not paused" (outside review, 15.12).
  */
 export function canonicalRegistry (records) {
   return records.map((r) => ({ address: r.address, symbol: r.symbol ?? null, name: r.name ?? null, isin: r.isin ?? null,
@@ -205,6 +207,8 @@ export function canonicalRegistry (records) {
     paused: Array.isArray(r.paused) ? r.paused.slice().sort() : [] }))
     .sort((a, b) => (a.address < b.address ? -1 : a.address > b.address ? 1 : 0))
 }
+/** The addresses, lower case and sorted, whose record carries no pause that was read (null, or not a list). */
+export const pauseUnread = (records) => [...new Set(records.filter((r) => r && !Array.isArray(r.paused)).map((r) => String(r.address).toLowerCase()))].sort()
 export const registryHash = (canon) => 'sha256:' + crypto.createHash('sha256').update(JSON.stringify(canon)).digest('hex')
 
 /** What changed between two canonical lists, by address. */
@@ -317,8 +321,9 @@ export function recordRegistry ({ root, records, chainId, issuer, at, validate =
   const hash = registryHash(body)
   if (last && last.hash === hash) return { written: 0, hash }
   const d = registryDiff(last ? last.body : null, body)
+  const unread = pauseUnread(records)
   const row = { _schema_version: '1.0', chain_id: chainId, issuer, fetched_at: new Date(at).toISOString(), hash, prev_hash: last ? last.hash : null,
-    records: body.length, added: d.added, removed: d.removed, changed: d.changed, body }
+    records: body.length, added: d.added, removed: d.removed, changed: d.changed, ...(unread.length ? { pause_unread: unread } : {}), body }
   const v = validate ? validate('stock-registry-snapshot', row) : { valid: true }
   if (!v.valid) { log(`[history] invalid registry snapshot: ${JSON.stringify(v.errors).slice(0, 300)}`); return { written: 0, hash, invalid: 1 } }
   append(dir, 'registry-', at, [row])

@@ -1,0 +1,22 @@
+{
+  "_finding": "Outside review of #537 (15.12.2026): the registry archive stores a pause that could not be read as [] in its hashed body, so a reader of the archive could not tell it from none. The row names such addresses in pause_unread, outside the hash.",
+  "target": "evm/core/stocks/history.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/history.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "pause_unread is not written",
+      "find": "...(unread.length ? { pause_unread: unread } : {}), body }",
+      "replace": "body }",
+      "expect": "FAIL a pause the archive could not read is named in pause_unread"
+    },
+    {
+      "name": "pause_unread names every address",
+      "find": "records.filter((r) => r && !Array.isArray(r.paused))",
+      "replace": "records.filter((r) => r)",
+      "expect": "FAIL a pause the archive could not read is named in pause_unread"
+    }
+  ]
+}

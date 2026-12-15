@@ -17,6 +17,12 @@
       "find": "      paused: Array.isArray(pausedNow) ? pausedNow : null,",
       "replace": "      paused: Array.isArray(pausedNow) ? pausedNow : [],",
       "expect": "FAIL a list with no pause state: issuer.paused null and the note pause_not_reported"
+    },
+    {
+      "name": "a stored reading stands in for a live pause",
+      "find": "  const pausedNow = pausedOf(rec)",
+      "replace": "  const pausedNow = pausedOf(rec) === null && !latest ? null : latest ? latest.paused : rec.paused",
+      "expect": "FAIL a live pause that could not be read is unknown, whatever the last reading stored"
     }
   ]
 }

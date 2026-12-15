@@ -38,8 +38,8 @@
     },
     {
       "name": "MCP drops the partner",
-      "find": "    const { status, json } = await mcp.handle(raw, { ip: clientIp(req), charge, startedAt, partner: who.partner === true })",
-      "replace": "    const { status, json } = await mcp.handle(raw, { ip: clientIp(req), charge, startedAt })",
+      "find": "    const { status, json } = await mcp.handle(raw, { ip: clientIp(req), charge, startedAt, partner: who.partner === true, msg })",
+      "replace": "    const { status, json } = await mcp.handle(raw, { ip: clientIp(req), charge, startedAt, msg })",
       "expect": "FAIL ...a verified partner key still gets its answer"
     },
     {

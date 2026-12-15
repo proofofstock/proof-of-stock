@@ -100,6 +100,8 @@ export function registrySignals ({ chain, rows, from, origin, trusted = () => tr
     // Keyed by the address as /verify reads it, lower case: a change of case at the issuer is not a delisting.
     const keyed = (body) => new Map(body.filter((r) => r && addr(r.address)).map((r) => [addr(r.address), r]))
     const prev = keyed(prevRow.body), next = keyed(row.body)
+    const unreadOf = (rw) => new Set((Array.isArray(rw.pause_unread) ? rw.pause_unread : []).map((x) => String(x).toLowerCase()))
+    const unreadPrev = unreadOf(prevRow), unreadNext = unreadOf(row)
     const hex = String(row.hash || '').replace(/^sha256:/, '')
     // How big the snapshot's change was: a list that loses hundreds at once (a pruning, or a fault upstream) says so on
     // every one of its signals, so a reader can tell one delisting from a mass one before acting on it.
@@ -123,8 +125,10 @@ export function registrySignals ({ chain, rows, from, origin, trusted = () => tr
           summary: `The issuer's multiplier for ${sym(r.symbol, t)} on ${chain} changed${p.multiplier !== r.multiplier ? ` from ${num(p.multiplier)} to ${num(r.multiplier)}` : ''}${(p.multiplier_pending ?? null) !== (r.multiplier_pending ?? null) ? `; pending ${num(p.multiplier_pending)} to ${num(r.multiplier_pending)}` : ''}.`,
           data: { from: p.multiplier ?? null, to: r.multiplier ?? null, pending_from: p.multiplier_pending ?? null, pending_to: r.multiplier_pending ?? null }, evidence }))
       }
-      // A pause not published (null, Ondo and Dinari) is unknown on either side: no change is claimed from or to it.
-      const pp = Array.isArray(p.paused) ? p.paused : null, rp = Array.isArray(r.paused) ? r.paused : null
+      // A pause not published (null, Ondo and Dinari) is unknown on either side: no change is claimed from or to it. The
+      // archive stores such a pause as [] in its hashed body; the row's pause_unread names those addresses, and their []
+      // is read as unknown (outside review, 15.12).
+      const pp = Array.isArray(p.paused) && !unreadPrev.has(a) ? p.paused : null, rp = Array.isArray(r.paused) && !unreadNext.has(a) ? r.paused : null
       if (pp && rp && JSON.stringify(pp) !== JSON.stringify(rp)) {
         out.push(make({ type: 'pause_changed', chain, token: t, symbol: r.symbol ?? null, at: row.fetched_at, idParts: [t, row.hash],
           summary: `The issuer's pause flags for ${sym(r.symbol, t)} on ${chain} changed from [${flags(pp)}] to [${flags(rp)}].`, data: { from: pp, to: rp }, evidence }))

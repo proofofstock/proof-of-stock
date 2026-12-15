@@ -607,7 +607,8 @@ export function createAnalytics ({ dir = process.env.STP_ANALYTICS_DIR || null, 
     mcp (ip, headers, raw, toolNames = [], reply = null) {
       if (off || ignored(ip, headers['user-agent'])) return
       let x = null
-      try { x = JSON.parse(raw) } catch { return }
+      // The message the route parsed, or a body to parse (one parse a request: outside review, 15.12).
+      try { x = typeof raw === 'string' ? JSON.parse(raw) : raw } catch { return }
       if (!x || Array.isArray(x) || typeof x.method !== 'string') return
       const method = MCP_METHODS.has(x.method) ? x.method : 'other'
       const tool = method === 'tools/call' ? (toolNames.includes(x.params?.name) ? x.params.name : 'other') : null

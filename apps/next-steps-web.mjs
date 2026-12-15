@@ -82,15 +82,46 @@ function bodyWithFixUnguarded (tool, status, body) {
 }
 
 /**
+ * An MCP tool result with `next` (owner, 15.12): added to structuredContent and to its JSON copy in content; the sentence
+ * is not touched. Was apps/stocks-mcp-http.mjs withNext, with its own try; here so every decorator is guarded one way.
+ */
+function withNextResultUnguarded (name, args, res) {
+  if (!res || typeof res !== 'object' || !res.structuredContent) return res
+  const steps = nextFor(name, res.structuredContent, args, res.isError === true)
+  if (!steps) return res
+  const sc = { ...res.structuredContent, next: steps }
+  const content = (res.content || []).map((c, i, all) => (i === all.length - 1 && c.type === 'text' && /^\{/.test(c.text) ? { ...c, text: JSON.stringify(sc) } : c))
+  return { ...res, content, structuredContent: sc }
+}
+
+// A swallowed decorator error is counted and logged (outside review, 15.12: they vanished without a trace). The line
+// names the decorator and the error's class only, never its message: a message may quote the body, and the body may
+// carry the caller's text.
+let faultCount = 0
+let faultLog = null
+/** Where the site's journal takes a dropped decorator's line (apps/stocks-web.mjs sets it). */
+export function setDecoratorLog (fn) { faultLog = typeof fn === 'function' ? fn : null }
+/** How many decorator errors were swallowed since the process started. */
+export const decoratorFaults = () => faultCount
+function noteFault (name, e) {
+  faultCount++
+  const kind = e && e.constructor && /^[A-Za-z]{1,40}$/.test(e.constructor.name) ? e.constructor.name : 'Error'
+  try { if (faultLog) faultLog(`[next] ${name} failed (${kind}); the answer went out without it`) } catch (_) {}
+}
+
+/**
  * ⚠ A DECORATOR NEVER COSTS THE ANSWER (review of #543). next and the fix lines are added after the call was charged, and
  *   paid for, outside call()'s own try: a throw in one of them (a body of an unexpected shape, a bug) drops the step or the
- *   line and returns the answer as it was, never a 500 after a paid call. `onError` is for the tests.
+ *   line and returns the answer as it was, never a 500 after a paid call. The error is counted and logged; `onError`
+ *   replaces that for a test.
  */
-export function guarded (fn, fallback, onError = () => {}) {
-  return (...a) => { try { return fn(...a) } catch (e) { try { onError(e) } catch (_) {} return fallback(...a) } }
+export function guarded (fn, fallback, onError = null, name = fn.name.replace(/Unguarded$/, '') || 'decorator') {
+  const report = onError || ((e) => noteFault(name, e))
+  return (...a) => { try { return fn(...a) } catch (e) { try { report(e) } catch (_) {} return fallback(...a) } }
 }
 export const nextFor = guarded(nextForUnguarded, (...a) => null)
 export const withNextBody = guarded(withNextBodyUnguarded, (...a) => (a[1] && a[1].body))
 export const withFix = guarded(withFixUnguarded, (...a) => a[1])
 export const messageWithFix = guarded(messageWithFixUnguarded, (...a) => a[1])
 export const bodyWithFix = guarded(bodyWithFixUnguarded, (...a) => a[2])
+export const withNextResult = guarded(withNextResultUnguarded, (...a) => a[2])

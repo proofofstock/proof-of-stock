@@ -164,12 +164,18 @@ export async function sweep ({ base = 'https://proofofstock.com', fetchImpl = fe
   return { requests: pace.count, groups, failures, missing }
 }
 
-if (isEntryPoint(import.meta.url)) {
-  const argv = process.argv.slice(2)
+/**
+ * The command line: the arguments, then the sweep. Returns the exit code: 2 for a --base that is neither https nor http on
+ * localhost (nothing asked), 1 when any request failed, 0 otherwise. `deps` (fetchImpl, pace, print, error) are for the
+ * test; the command line passes none (outside review, 15.12: the entry point was untested).
+ */
+export async function main (argv, { fetchImpl, pace, print, error = (s) => console.error(s) } = {}) {
   const opt = (n) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] ?? null : null }
   const addr = (s) => (s && /^0x[0-9a-fA-F]{40}$/.test(s) ? s.toLowerCase() : null)
   const base = (opt('--base') || 'https://proofofstock.com').replace(/\/+$/, '')
-  if (!/^https:\/\//.test(base) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(base)) { console.error('--base: https, or http on localhost'); process.exit(2) }
-  const r = await sweep({ base, ondo: addr(opt('--ondo')), dinari: addr(opt('--dinari')) })
-  process.exitCode = r.failures.length ? 1 : 0
+  if (!/^https:\/\//.test(base) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(base)) { error('--base: https, or http on localhost'); return 2 }
+  const r = await sweep({ base, ondo: addr(opt('--ondo')), dinari: addr(opt('--dinari')), ...(fetchImpl ? { fetchImpl } : {}), ...(pace ? { pace } : {}), ...(print ? { print } : {}) })
+  return r.failures.length ? 1 : 0
 }
+
+if (isEntryPoint(import.meta.url)) process.exitCode = await main(process.argv.slice(2))

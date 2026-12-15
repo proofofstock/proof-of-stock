@@ -9,7 +9,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { NEXT_ACTIONS, NEXT_TOOLS, NOTE_OF, step, nextOfCheck, nextOfVerify, nextOfFind, nextOfPassport, nextOfSimulate, nextOfTickerRefusal, impostorsOf } from '../evm/core/stocks/next-steps.mjs'
-import { FIX_OF, FIX_HTTP_OF, withNextBody, withFix, nextFor, guarded } from './next-steps-web.mjs'
+import { FIX_OF, FIX_HTTP_OF, withNextBody, withFix, nextFor, guarded, bodyWithFix, messageWithFix, withNextResult, decoratorFaults, setDecoratorLog } from './next-steps-web.mjs'
 import { createStocksWeb } from './stocks-web.mjs'
 import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL } from '../evm/core/stocks/registries.mjs'
 
@@ -87,10 +87,36 @@ console.log('a decorator never costs the answer (review of #543)')
   let r2, e2 = null
   try { r2 = withFix('check_before_buy', res) } catch (e) { e2 = e }
   check('withFix: the same, the error result as it was', e2 === null && r2 === res, String(e2))
+  // A throw in withNextBody's own code, not only in a builder it calls (which nextFor guards on its own).
+  const bomb2 = { body: { chain: 'base' }, get status () { throw new Error('boom') } }
+  let out2, err2 = null
+  try { out2 = withNextBody('get_stock_passport', bomb2, { chain: 'base' }) } catch (e) { err2 = e }
+  check('withNextBody: a throw in its own code returns the body as it was', err2 === null && out2 === bomb2.body, String(err2))
   check('nextFor: the same, no steps', nextFor('get_stock_passport', bomb.body, {}) === null)
   const seen = []
   const g = guarded(() => { throw new Error('x') }, (...a) => a[0], (e) => seen.push(e.message))
   check('guarded: the fallback answers, and the error is reported', g('kept') === 'kept' && seen.join() === 'x')
+  // Every decorator, not two of six (outside review, 15.12): the HTTP fix line, the JSON-RPC message, the MCP result.
+  const badBody = Object.defineProperty({}, 'error', { enumerable: true, get () { throw new Error('boom') } })
+  let b3, e3 = null
+  try { b3 = bodyWithFix('check_before_buy', 400, badBody) } catch (e) { e3 = e }
+  check('bodyWithFix: a throw returns the body as it was', e3 === null && b3 === badBody, String(e3))
+  const badMsg = { toString () { throw new Error('boom') } }
+  let m3, e4 = null
+  try { m3 = messageWithFix('check_before_buy', badMsg) } catch (e) { e4 = e }
+  check('messageWithFix: a throw returns the message as it was', e4 === null && m3 === badMsg, String(e4))
+  const badRes = Object.defineProperty({ isError: false, structuredContent: { chain: 'base', address: A, in_registry: true } }, 'content', { enumerable: true, get () { throw new Error('boom') } })
+  let r3, e5 = null
+  try { r3 = withNextResult('get_stock_passport', { chain: 'base' }, badRes) } catch (e) { e5 = e }
+  check('withNextResult (MCP): a throw returns the tool result as it was', e5 === null && r3 === badRes, String(e5))
+  // A swallowed error is counted and goes to the journal, by the decorator's name and the error's class only.
+  const journal = []
+  setDecoratorLog((m) => journal.push(m))
+  const before = decoratorFaults()
+  withFix('check_before_buy', res)
+  bodyWithFix('check_before_buy', 400, Object.defineProperty({}, 'x', { enumerable: true, get () { throw new TypeError('secret 0xabc in the body') } }))
+  setDecoratorLog(null)
+  check('a dropped decorator is counted and logged, by name and error class, never the message', decoratorFaults() === before + 2 && journal.length === 2 && /^\[next\] withFix failed \(Error\)/.test(journal[0]) && /^\[next\] bodyWithFix failed \(TypeError\)/.test(journal[1]) && !journal.join().includes('secret'), JSON.stringify(journal))
 }
 // ── the site ──
 const NV = '0xb200000000000000000000' + 'ab'.repeat(9), D1 = '0xb200000000000000000000' + 'd1'.repeat(9), D2 = '0xb200000000000000000000' + 'd2'.repeat(9)

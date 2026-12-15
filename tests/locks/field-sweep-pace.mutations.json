@@ -17,6 +17,18 @@
       "find": "        const waitUnits = used + units > budget ? spent[0][0] + window - t : 0\n",
       "replace": "        const waitUnits = 0\n",
       "expect": "FAIL never more than 50 units in any 60 s"
+    },
+    {
+      "name": "failures do not fail the run",
+      "find": "  return r.failures.length ? 1 : 0",
+      "replace": "  return 0",
+      "expect": "FAIL a failed request is printed as failed"
+    },
+    {
+      "name": "a bad --base is asked anyway",
+      "find": "{ error('--base: https, or http on localhost'); return 2 }",
+      "replace": "{ error('--base: https, or http on localhost') }",
+      "expect": "FAIL main: the same refusal, without a request"
     }
   ]
 }

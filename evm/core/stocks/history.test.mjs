@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { replayCases, caseEvents, recordCases, canonicalRegistry, registryHash, recordRegistry, HISTORY_DIR, goneReason, CASE_RULE_VERSION } from './history.mjs'
+import { registrySignals } from './signals.mjs'
 import { createHistoryStore } from '../../../apps/stocks-history.mjs'
 import { eachJsonl } from '../../../scripts/lib/jsonl.mjs'
 import { validateV2 } from '../../../schemas/v2/validate.mjs'
@@ -115,6 +116,19 @@ console.log('H2: registry snapshots')
   check('every snapshot passes its schema', rows.every((r) => validateV2('stock-registry-snapshot', r).valid))
   reg([rec(A, { multiplier: 1.01 }), rec(C)], T3)
   check('a token the issuer dropped is named as removed', rowsOf(root, 'registry-')[2]?.removed.join() === B)
+
+  // A pause that was not read is archived as [] in the hashed body; the row names it in pause_unread, so the signals
+  // never read that [] as "unpaused" (outside review, 15.12). Through the archive, as the signals read it.
+  const pr = newRoot()
+  const preg = (records, at) => recordRegistry({ root: pr, records, chainId: 8453, issuer: 'coinbase', at, validate: validateV2 })
+  preg([rec(A, { paused: ['transfers'] }), rec(B)], T0)
+  preg([rec(A, { paused: null }), rec(B)], T1)
+  preg([rec(A, { paused: [] }), rec(B, { paused: ['transfers'] })], T2)
+  const prows = rowsOf(pr, 'registry-')
+  const sig = registrySignals({ chain: 'base', rows: prows.map((row) => ({ row })), from: 0, origin: 'https://x', trusted: () => true })
+  const pauses = sig.filter((x) => x.type === 'pause_changed').map((x) => x.token)
+  check('a pause the archive could not read is named in pause_unread, outside the hash, and the row passes its schema', JSON.stringify(prows[1]?.pause_unread) === JSON.stringify([A.toLowerCase()]) && prows[1].hash === registryHash(canonicalRegistry([rec(A, { paused: [] }), rec(B)])) && !('pause_unread' in prows[0]) && prows.every((r) => validateV2('stock-registry-snapshot', r).valid), JSON.stringify(prows.map((r) => r.pause_unread ?? null)))
+  check('...so the signals claim no unpause from it, and still name a pause the list did publish', !pauses.includes(A.toLowerCase()) && pauses.includes(B.toLowerCase()), JSON.stringify(pauses))
 }
 
 console.log('damage is not emptiness')

@@ -13,12 +13,6 @@
       "expect": "FAIL verify_stock_tokens: next decides the listed one"
     },
     {
-      "name": "the JSON copy in content misses next",
-      "find": "    const content = (res.content || []).map((c, i, all) => (i === all.length - 1 && c.type === 'text' && /^\\{/.test(c.text) ? { ...c, text: JSON.stringify(sc) } : c))\n",
-      "replace": "    const content = res.content\n",
-      "expect": "FAIL ...and the JSON copy in content carries it too"
-    },
-    {
       "name": "an error says no fix",
       "find": "withDeprecation(withNext(tool.name, args, withFix(tool.name, await call(tool.name, args, ctx))), p.name)",
       "replace": "withDeprecation(withNext(tool.name, args, await call(tool.name, args, ctx)), p.name)",

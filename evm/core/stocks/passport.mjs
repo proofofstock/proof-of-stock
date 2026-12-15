@@ -16,7 +16,7 @@ import { symbolLabel, nameLabel, UNTRUSTED_TEXT_NOTE } from './untrusted-text.mj
 import { usEquitySession } from './market-session.mjs'
 import { marketBlock, alertabilityOf, liveOf } from './market-block.mjs'
 import { resemblance } from './impostor.mjs'
-import { mintedOf, mintedBasisOf, midMoved, PAUSE_UNPUBLISHED } from './registries.mjs'
+import { mintedOf, mintedBasisOf, midMoved, pausedOf } from './registries.mjs'
 import { assetClassOf } from './issuers.mjs'
 import { noteOf as transfersNote, issuerPauseNoteOf } from './b20.mjs'
 import { oraclesBlock } from './chainlink.mjs'
@@ -208,8 +208,10 @@ export function buildPassport ({ address, chainId, registry, readings = [], iden
   else if (refAge != null && session.session === 'regular' && refAge > REFERENCE_LAG_OPEN_S) notes.push('reference_held_market_open')
   else if (refAge != null && session.session !== 'regular' && refAge > REFERENCE_HELD_S) notes.push('reference_held_market_closed')
   if (ref && ref.halted === true) notes.push('trading_halted')
-  // An issuer that publishes no pause: null, whatever a reading or record stored before 15.12 says ([]).
-  const pausedNow = PAUSE_UNPUBLISHED.includes(rec.issuer) ? null : latest ? latest.paused : rec.paused
+  // The issuer's list now, by the one rule every reader uses (registries.mjs pausedOf): an issuer that publishes no pause,
+  // or a pause that could not be read, is null, whatever a reading stored before (outside review, 15.12: a reading's
+  // stored [] stood in for a live pause that could not be read, and read as "not paused").
+  const pausedNow = pausedOf(rec)
   if (pausedNow?.length) notes.push('paused')
   // The issuer's list publishes no pause state (Ondo, Dinari: evm/core/stocks/registries.mjs): `issuer.paused` is null,
   // unknown, and said so; never read as "not paused".

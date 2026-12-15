@@ -29,6 +29,30 @@
       "find": "    const gate = await limitGate(req, res, { mcp: true, headers: MCP_HEADERS, who, payLater: true })\n    if (gate === true) return\n",
       "replace": "",
       "expect": "FAIL /mcp: malformed requests count against the minute"
+    },
+    {
+      "name": "a header that is no payment is held as one",
+      "find": "  return payLater && paymentFormOk(pay.header) ? buy : buy()",
+      "replace": "  return payLater ? buy : buy()",
+      "expect": "FAIL /mcp: past the minute, a payment header that is no payment is refused before the body is read"
+    },
+    {
+      "name": "any header within the cap is a payment",
+      "find": "export function paymentFormOk (header) {",
+      "replace": "export function paymentFormOk (header) { return true\n",
+      "expect": "FAIL /mcp: past the minute, a payment header that is no payment is refused before the body is read"
+    },
+    {
+      "name": "a refused tool call is paid first",
+      "find": "    if (refused) return send(res, refused.status, refused.json, undefined, MCP_HEADERS)",
+      "replace": "    void refused",
+      "expect": "FAIL /mcp: past the minute with a payment, a refused tool call is answered with its error and settles nothing"
+    },
+    {
+      "name": "the handler parses the body again",
+      "find": "partner: who.partner === true, msg })",
+      "replace": "partner: who.partner === true })",
+      "expect": "FAIL /mcp: the body is parsed once"
     }
   ]
 }

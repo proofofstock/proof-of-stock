@@ -63,6 +63,20 @@ console.log('the resolver')
   check('an exact match on a co-issuer\'s list of the chain resolves', resolveTokenArg(co([{ ...m(B, 'EXAon'), issuer: 'ondo' }]), 'base', 'EXAon').address === B)
   check('...but not one on another chain', resolveTokenArg(co([{ ...m(B, 'EXAon'), chain: 'robinhood' }]), 'base', 'EXAon').refusal === 'ticker_not_exact')
   check('...nor a co-issuer match the same search calls a look-alike', resolveTokenArg(co([m(X, 'EXAon')], { impostor_matches: [{ address: X }] }), 'base', 'EXAon').refusal === 'ticker_not_exact')
+  // A bare ticker that only a co-issuer lists, under its own suffix (Ondo's EXAon for "EXA"): never resolved, since the
+  // suffix rule is Coinbase's only, but offered as a candidate, never an empty refusal (outside review, 15.12).
+  const ondoBare = resolveTokenArg(co([{ ...m(B, 'EXAon', 'prefix'), chain: 'robinhood', issuer: 'ondo' }]), 'robinhood', 'EXA')
+  const ondoExact = resolveTokenArg(co([{ ...m(B, 'EXAon'), chain: 'robinhood', issuer: 'ondo' }]), 'robinhood', 'EXA')
+  check('a bare ticker only a co-issuer lists under its own suffix: refused, never picked, its token a candidate', [ondoBare, ondoExact].every((r) => r.refusal === 'ticker_not_exact' && !r.address && r.candidates.length === 1 && r.candidates[0].address === B), J([ondoBare, ondoExact]))
+  check('...and a co-issuer candidate the search calls a look-alike is still never offered', resolveTokenArg(co([{ ...m(X, 'EXAon', 'prefix'), chain: 'robinhood' }], { impostor_matches: [{ address: X }] }), 'robinhood', 'EXA').candidates.length === 0)
+  // With no verdict, a listed row beside a held one is no held-only ticker (outside review of #492): never a pick of the
+  // listed one, whichever of the two the search found by stripping Coinbase's suffix.
+  const H8 = '0x' + 'c3'.repeat(20)
+  const mixed = (heldRow) => () => ({ ...D, coverage_verdict: 'none', match: 'exact', matches: [m(A, 'NEW')], held: [heldRow] })
+  const mixLit = resolveTokenArg(mixed({ ...m(H8, 'NEW'), reason: 'new_listing' }), 'base', 'NEW')
+  const mixNorm = resolveTokenArg(mixed({ ...m(H8, 'NEW'), reason: 'new_listing', normalized: true }), 'base', 'NEW')
+  check('no verdict, a listed and a held exact row: ticker_ambiguous with both, never the listed one picked', [mixLit, mixNorm].every((r) => r.refusal === 'ticker_ambiguous' && !r.address && r.candidates.length === 2 && J(r.candidates).includes(A) && J(r.candidates).includes(H8)), J([mixLit, mixNorm]))
+  check('...while a held row alone still resolves to it, held', J(resolveTokenArg(() => ({ ...D, coverage_verdict: 'none', match: 'none', matches: [], held: [{ ...m(H8, 'NEW'), reason: 'new_listing' }] }), 'base', 'NEW')) === J({ address: H8, held: true }))
   check('...and the issuer\'s exact match beside a co-issuer\'s is ticker_ambiguous, never a pick', resolveTokenArg(co([m(B, 'EXA')], { match: 'exact', matches: [m(A, 'EXA')] }), 'base', 'EXA').refusal === 'ticker_ambiguous')
   // The live shape (hotfix after #539): the search calls Coinbase's NVDAc and Dinari's NVDA exact for one query.
   const I = 'US67066G1040'
@@ -204,6 +218,11 @@ try {
   console.log('get_stock_passport and /api/passport')
   const p = await mcp('get_stock_passport', { chain: 'base', ticker: 'NVDAc' })
   check('passport by ticker: the issuer\'s address, resolved_from_ticker, never the look-alike that copies the ticker', p.result?.structuredContent?.address === NV && p.result.structuredContent.resolved_from_ticker === 'NVDAc' && !J(p).includes(IMP), J(p).slice(0, 300))
+  // The lead names the contract the ticker resolved to, after the verdict's sentence (outside review of #543).
+  const pLead = p.result?.structuredContent?.summary || ''
+  check('passport by ticker: the lead names the resolved contract after the verdict sentence', pLead.startsWith('ISSUER-LISTED: ') && pLead.includes(`The ticker resolved to ${NV} on Base; this passport is for that exact contract only.`), pLead.slice(0, 300))
+  const pAddr = await mcp('get_stock_passport', { chain: 'base', address: NV })
+  check('...and a passport asked for by address says nothing of a ticker', !/The ticker resolved to/.test(pAddr.result?.structuredContent?.summary || ''))
   check('passport: an ambiguous ticker is refused with both candidates', refusedAs(p2 = await mcp('get_stock_passport', { chain: 'base', ticker: 'DUPc' }), 'ticker_ambiguous') && J(p2.result.structuredContent.candidates).includes(D1) && J(p2.result.structuredContent.candidates).includes(D2), J(p2))
   check('passport: a look-alike\'s own ticker does not resolve', refusedAs(p3 = await mcp('get_stock_passport', { chain: 'base', ticker: 'FAKEc' }), 'ticker_not_exact') && !J(p3).includes(IMP2), J(p3))
   check('passport: an unknown ticker is refused', refusedAs(await mcp('get_stock_passport', { chain: 'base', ticker: 'ZZZZ' }), 'ticker_not_exact'))

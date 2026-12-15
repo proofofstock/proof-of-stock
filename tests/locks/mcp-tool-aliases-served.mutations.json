@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "tools/call stops resolving old names",
-      "find": "        const tool = tools.find((t) => t.name === canonicalTool(p.name))",
-      "replace": "        const tool = tools.find((t) => t.name === p.name)",
+      "find": "    const tool = tools.find((t) => t.name === canonicalTool(p.name))\n    // The caller's string",
+      "replace": "    const tool = tools.find((t) => t.name === p.name)\n    // The caller's string",
       "expect": "FAIL stock_passport gives get_stock_passport's answer"
     },
     {
@@ -38,8 +38,8 @@
     },
     {
       "name": "an old-name call is counted before its arguments are checked",
-      "find": "        const problem = invalid(tool.inputSchema, args)\n",
-      "replace": "        if (tool.name !== p.name && data.oldName) data.oldName(p.name)\n        const problem = invalid(tool.inputSchema, args)\n",
+      "find": "        const refused = precheck(msg)\n        if (refused) return refused\n",
+      "replace": "        if (msg.params && typeof msg.params.name === 'string' && msg.params.name !== canonicalTool(msg.params.name) && data.oldName) data.oldName(msg.params.name)\n        const refused = precheck(msg)\n        if (refused) return refused\n",
       "expect": "FAIL ...but not a call by an old name whose arguments are invalid"
     }
   ]

@@ -359,6 +359,9 @@ console.log('rules with nothing to read: basis, and the strict policy (owner, 01
   const rhStale = rhHead(T - ROBINHOOD_HEAD_STALE_S - 1)
   check('Robinhood Chain, a head older than the bound: every price rule that held is unknown (head_not_current), the decision unknown', rhStale.decision === 'unknown' && PRICE.every((n) => rule(rhStale, n).ok === null && rule(rhStale, n).reason === 'head_not_current' && rule(rhStale, n).evidence?.head?.state === 'stale') && JSON.stringify(rhStale.unchecked) === JSON.stringify(PRICE), JSON.stringify(rhStale.unchecked))
   check('...at the bound exactly, the head is current: allow', rhHead(T - ROBINHOOD_HEAD_STALE_S).decision === 'allow')
+  // The bound's size, pinned (outside review, 15.12): the checks above follow the constant, so a bound grown to an hour
+  // would pass them all while a frozen head priced every buy. Two minutes: about sixty Robinhood Chain blocks.
+  check('the stale-head bound is two minutes, not more', ROBINHOOD_HEAD_STALE_S === 120 && rhHead(T - 121).decision === 'unknown' && rhHead(T - 3600).decision === 'unknown', String(ROBINHOOD_HEAD_STALE_S))
   const rhAhead = rhHead(T + ROBINHOOD_HEAD_STALE_S + 1)
   check('...a head ahead of the clock by more than the bound: unknown, state ahead', rhAhead.decision === 'unknown' && rule(rhAhead, 'simulated_buy').evidence?.head?.state === 'ahead')
   const rhNoTime = rhHead(null)
@@ -981,6 +984,7 @@ console.log('the source lock: every rule declares, per chain, what it rests on (
   const rhRef = { reference: { kind: 'token_bid_ask_mid', halted: false } }
   const rhAll = { chain: 'robinhood', verify: rhV, pp: rhRef, quote: { source: 'kyberswap' }, sell: { ...okSell, source: 'kyberswap' }, rhMid: MID, simulation: DRY_OK, args: { wallet: W, policy: { pool_not_drained_24h: true } } }
   const baseAll = { args: { policy: { pool_not_drained_24h: true } } }
+  const baseWallet = { args: { wallet: W, policy: { pool_not_drained_24h: true } }, simulation: DRY_OK }
   const holdsOutside = (a, chain) => a.rules.filter((x) => x.ok === true && !holdingBasesOf(x.rule, chain).includes(x.basis)).map((x) => `${x.rule}:${x.basis}`)
   // A route through the tracked deepest pool and a second one: pool_not_drained_24h holds on deepest_pool_only (15.12).
   const SECOND = '0x' + 'e1'.repeat(20)
@@ -998,6 +1002,11 @@ console.log('the source lock: every rule declares, per chain, what it rests on (
       check(`${c}, world ${k + 1}: every rule that holds carries a basis its chain declares`, holdsOutside(a, c).length === 0, holdsOutside(a, c).join())
     })
   }
+  // Which rules may rest on nothing to read, per chain, pinned here and not read from the table the lock checks (outside
+  // review, 15.12): the escapes below trust a not_reported declaration, so a rule moved to not_reported in the table and
+  // in the code together would pass every other check. A new not_reported rule is a decision, made here by hand.
+  const PINNED_NOT_REPORTED = { base: ['trading_not_halted', 'multiplier_not_pending'], robinhood: [] }
+  for (const c of SOURCE_CHAINS) check(`${c}: the rules declared not_reported are exactly the pinned ones`, JSON.stringify(RULE_NAMES.filter((x) => ruleBasisOf(x, c) === 'not_reported').sort()) === JSON.stringify([...PINNED_NOT_REPORTED[c]].sort()), RULE_NAMES.filter((x) => ruleBasisOf(x, c) === 'not_reported').join())
   // The same table read the other way: a rule declared not_reported on a chain is, in a world where nothing is
   // reported, held as not_reported there and nowhere else.
   const nothing = {
@@ -1023,6 +1032,10 @@ console.log('the source lock: every rule declares, per chain, what it rests on (
       'no sequencer read': { ...baseAll, sequencer: null },
       'no B20 read': { ...baseAll, transfers: null },
       'no multiplier': { ...baseAll, pp: { issuer: { multiplier: null } } },
+      // With a wallet, the buyer's own form of the rules (outside review, 15.12: Base's worlds had no wallet, so the
+      // buyer's B20 permission and the dry run were never taken away).
+      'no B20 read, with a wallet': { ...baseWallet, transfers: null },
+      'no dry run, with a wallet': { ...baseWallet, simulation: null },
     },
     robinhood: {
       'no passport': { ...rhAll, passportOverride: null },
@@ -1051,6 +1064,8 @@ console.log('the source lock: every rule declares, per chain, what it rests on (
     'no paused() read': ['transfers_allow_buyer'],
     'no wallet, no dry run': ['transfers_allow_buyer'],
     'no multiplier': ['multiplier_not_pending'],
+    'no B20 read, with a wallet': ['transfers_allow_buyer'],
+    'no dry run, with a wallet': ['simulated_buy'], // on Base the buyer's transfers come from B20, not the dry run
   }
   for (const [c, cases] of Object.entries(away)) {
     for (const [what, w] of Object.entries(cases)) {

@@ -1,0 +1,16 @@
+{
+  "_finding": "Outside review of #540 (15.12.2026): the source lock read which rules may rest on nothing to read from the same table it checked, so declaring one more rule not_reported passed. The test pins the not_reported rules per chain.",
+  "target": "evm/core/stocks/sources.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/check-before-buy.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "Base declares the reference age not_reported",
+      "find": "  max_reference_age: both('checked', 'the reference\\'s own updated_at'),",
+      "replace": "  max_reference_age: { base: d('not_reported', 'x'), robinhood: d('checked', 'the reference\\'s own updated_at') },",
+      "expect": "FAIL base: the rules declared not_reported are exactly the pinned ones"
+    }
+  ]
+}

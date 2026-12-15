@@ -203,6 +203,12 @@
       "find": "    if (!Number.isFinite(ms)) return `${what} carries no time",
       "replace": "    if (ms == null) return `${what} carries no time",
       "expect": "FAIL Robinhood Chain: an asset list whose HTTP Date is not a date carries no time: issuer_status_unread, never an allow without failOpen"
+    },
+    {
+      "name": "a garbled HTTP Date on the price list is believed",
+      "find": "    if (!Number.isFinite(ms)) return `${what} carries no time",
+      "replace": "    if (ms == null) return `${what} carries no time",
+      "expect": "FAIL Robinhood Chain: a price list whose HTTP Date is not a date, its quote with no generatedAt carries no time"
     }
   ]
 }

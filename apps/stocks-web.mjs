@@ -74,7 +74,7 @@ import { createWindowCache, readingsOf, seriesPoints } from '../evm/core/stocks/
 import { metaFor, injectMeta, withHead, headOf, SITE_TAGLINE, SITE_HEADLINE } from '../evm/core/stocks/page-meta.mjs'
 import { robotsTxt, securityTxt, sitemapXml, sitemapUrls, docUrl, homeJsonLd, docJsonLd, pageJsonLd, tokenJsonLd } from './stocks-seo.mjs'
 import { uncheckedWords, tokenPage, notFoundPage, versionsOf, lookalikesOf, tokenFaq, dataTime, resolveTicker, tickerOf, titleOf, descriptionOf, shareName, TICKER_RE } from './stocks-token-page.mjs'
-import { createMcpHttp, mcpShapeError, SUPPORTED_VERSIONS, MAX_VERIFY_BATCH, toolsFor, freshnessOf, GAPS_LIMIT } from './stocks-mcp-http.mjs'
+import { createMcpHttp, mcpMessage, SUPPORTED_VERSIONS, MAX_VERIFY_BATCH, toolsFor, freshnessOf, GAPS_LIMIT } from './stocks-mcp-http.mjs'
 import { siteBar, siteFootCols, siteFootLine } from './stocks-nav.mjs'
 import { installPlaceholders } from './mcp-install-links.mjs'
 import { buildTokenList, tokenListProblems, TOKEN_LIST_PATH } from './stocks-tokenlist.mjs'
@@ -131,7 +131,7 @@ import { createExample, withExample, cardPage, EXAMPLE, EXAMPLE_CLIENT } from '.
 import { priceExampleHtml, withPriceExample, PRICE_EXAMPLE } from './stocks-price-example.mjs'
 import { createChecker, createCheckRoute, CHECK_PATH, unitsOf as checkUnits } from './stocks-check-before-buy.mjs'
 import { PROMPTS } from './mcp-prompts.mjs'
-import { withNextBody, bodyWithFix } from './next-steps-web.mjs'
+import { withNextBody, bodyWithFix, setDecoratorLog } from './next-steps-web.mjs'
 import { TICKER, resolveTokenArg, tickerRefusalBody } from '../evm/core/stocks/ticker-arg.mjs'
 import { createFaultLog, watched } from './route-faults.mjs'
 import { createLimitLog, limitsFileOf } from './limit-refusals.mjs'
@@ -483,9 +483,25 @@ export function llmsTxt (docs, origin, version, passLine = null, { openapi = fal
 export const PUBLIC_HOURS = PUBLIC_WINDOW_H
 export const PASSPORT_UNITS = 3
 export { SIMULATE_UNITS, SIMULATE_WALLET_UNITS }
+/**
+ * Whether a payment header has the form of one at all: base64 (or base64url) of one JSON object, at most
+ * PAY_HEADER_MAX characters, the cap the payment module itself applies. Cheap and decides nothing about the money; a
+ * header that fails it can only be refused, so a route that holds payments refuses it at once instead of holding it.
+ */
+export const PAY_HEADER_MAX = 8192
+export function paymentFormOk (header) {
+  const b64 = String(header || '').replace(/-/g, '+').replace(/_/g, '/').replace(/\s+/g, '')
+  if (!b64 || b64.length > PAY_HEADER_MAX || !/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) return false
+  try {
+    const o = JSON.parse(Buffer.from(b64, 'base64').toString('utf8'))
+    return !!o && typeof o === 'object' && !Array.isArray(o)
+  } catch (_) { return false }
+}
+
 export function batchUnits (raw) {
   try {
-    const m = JSON.parse(raw)
+    // The message the route already parsed, or its body (the tests, and a caller with no parse of its own).
+    const m = typeof raw === 'string' ? JSON.parse(raw) : raw
     // An old tool name costs what its new one does: an alias is never the cheap way in (scripts/lib/mcp-tool-aliases.mjs).
     const name = m && m.method === 'tools/call' && m.params ? canonicalTool(m.params.name) : undefined
     if (name === 'get_stock_passport') return PASSPORT_UNITS
@@ -2072,6 +2088,8 @@ export function createStocksWeb ({
     sequencer: (c) => (c === 'base' && b20 ? sequencerOf(b20.oracles(), { now: now(), mono: b20Mono() }) : null) })
   // The faults simulate_buy and check_before_buy served (apps/route-faults.mjs): counts only, read by stp-health.
   const faults = createFaultLog({ now })
+  // A next step or fix line dropped by its guard goes to the journal (apps/next-steps-web.mjs, outside review 15.12).
+  setDecoratorLog(log)
   // Who the rate limit refuses (apps/limit-refusals.mjs): counts per partner key, for the free minute and per pass, in a
   // small file stp-health reads (scripts/stocks/limit-alerts.mjs). Never an address and never a key. A test hands in
   // `limits: { file }`; on the host the file is in the visit counter's directory, off where that is off.
@@ -2311,7 +2329,10 @@ export function createStocksWeb ({
       return true
     }
     const buy = () => limitBuy(req, res, { key, ip, pay, units, charge, headers, cors, mcp, noStore })
-    return payLater ? buy : buy()
+    // A header that cannot be a payment at all is refused now, not held: the route would otherwise read and check a body
+    // for a client past its minute only to refuse the payment after (outside review, 15.12). The form check is cheap and
+    // decides nothing about the money: a header that passes it still goes through the whole purchase when it is taken.
+    return payLater && paymentFormOk(pay.header) ? buy : buy()
   }
   async function limitBuy (req, res, { key, ip, pay, units, charge, headers, cors, mcp, noStore }) {
     // The route it was paid on goes to the facilitator with the payment (30.11, the x402 Bazaar). The free routes carry no
@@ -2445,15 +2466,24 @@ export function createStocksWeb ({
     for await (const c of req) { size += c.length; if (size > MCP_MAX_BODY) return send(res, 413, { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'request too large' } }, undefined, MCP_HEADERS); chunks.push(c) }
     const raw = Buffer.concat(chunks).toString('utf8')
     // Not JSON, a batch, not JSON-RPC 2.0, a bad id or method: the same 400 mcp.handle gives, before any gate.
-    const shape = mcpShapeError(raw)
+    // Parsed once: the shape check, the refusals below, the units, the handler and the analytics row read this message.
+    const parsed = mcpMessage(raw)
+    const shape = parsed.shape
     if (shape) return send(res, shape.status, shape.json, undefined, MCP_HEADERS)
+    const msg = parsed.msg
+    // A tool call refused whatever happens (an unknown tool, arguments its schema refuses) is answered before a held
+    // payment is taken: nobody pays to be told the call was wrong (outside review, 15.12).
+    if (typeof gate === 'function') {
+      const refused = mcp.precheck(msg)
+      if (refused) return send(res, refused.status, refused.json, undefined, MCP_HEADERS)
+    }
     if (typeof gate === 'function' && await gate()) return
     // A batch verify is several lookups: it counts one unit per ten addresses beyond the first ten.
-    const extra = batchUnits(raw) - 1
+    const extra = batchUnits(msg) - 1
     const charge = {}
     if (extra > 0 && await limitGate(req, res, { units: extra, mcp: true, headers: MCP_HEADERS, charge })) return
-    const { status, json } = await mcp.handle(raw, { ip: clientIp(req), charge, startedAt, partner: who.partner === true })
-    if (status < 400) analytics.mcp(clientIp(req), req.headers, raw, mcp.toolNames, json)
+    const { status, json } = await mcp.handle(raw, { ip: clientIp(req), charge, startedAt, partner: who.partner === true, msg })
+    if (status < 400) analytics.mcp(clientIp(req), req.headers, msg, mcp.toolNames, json)
     return json == null ? send(res, status, '', 'text/plain', MCP_HEADERS) : send(res, status, json, undefined, MCP_HEADERS)
   }
 

@@ -1,0 +1,16 @@
+{
+  "_finding": "Outside review of #537 (15.12.2026): the signals read a pause the archive could not read (stored []) as none; the row's pause_unread is honoured.",
+  "target": "evm/core/stocks/signals.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/history.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the archive's pause_unread is ignored",
+      "find": "      const pp = Array.isArray(p.paused) && !unreadPrev.has(a) ? p.paused : null, rp = Array.isArray(r.paused) && !unreadNext.has(a) ? r.paused : null",
+      "replace": "      const pp = Array.isArray(p.paused) ? p.paused : null, rp = Array.isArray(r.paused) ? r.paused : null",
+      "expect": "FAIL ...so the signals claim no unpause from it"
+    }
+  ]
+}

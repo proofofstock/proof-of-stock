@@ -115,6 +115,10 @@ console.log('a new listing waits out its window')
     // By ticker (ticker-arg.mjs): the name resolves to the held address, and the answer is still no verdict, never a buy.
     const cbbT = JSON.stringify(await s.mcp('check_before_buy', { chain: 'base', token: 'NEWc', usd: 25 }, { 'x-real-ip': '198.51.100.62' }))
     check('check_before_buy by ticker: never ALLOW for a new listing', !/"decision":"allow"/.test(cbbT) && /newly_listed|ticker_held|held/.test(cbbT) && !/"issuer_listed","status":"pass"/.test(cbbT), cbbT.slice(0, 300))
+    // The held ticker on every route that takes one, not /api/passport only (outside review of #492, 15.12).
+    const simT = await s.get('/api/simulate?chain=base&token=NEWc&usd=25', { 'x-real-ip': '198.51.100.63' })
+    check('simulate_buy by ticker of a new listing: the 503 with the reason, no verdict', simT.status === 503 && simT.json.reason === 'newly_listed' && !('outcome' in simT.json), JSON.stringify([simT.status, simT.json]).slice(0, 300))
+    check('check_before_buy by ticker: the hold is named, not an unread list', /listing_not_backed_yet|newly_listed/.test(cbbT) && !/could not be read|list_unread/.test(cbbT), cbbT.slice(0, 300))
     const passT = await s.get('/api/passport?chain=base&ticker=NEWc')
     check('/api/passport?ticker= of a new listing: no verdict', passT.status === 503 && passT.json.reason === 'newly_listed', JSON.stringify([passT.status, passT.json]).slice(0, 300))
     const mv = await s.mcp('verify_stock_tokens', { chain: 'base', addresses: [NEW] })

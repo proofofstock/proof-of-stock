@@ -70,6 +70,30 @@
       "find": "  if (!sim.quote || sim.quote.result !== 'ok') return r('pool_not_drained_24h', null, { limit: POOL_WINDOW_S, reason: 'quote_unavailable' })\n",
       "replace": "  if (!sim.quote || sim.quote.result !== 'ok') return r('pool_not_drained_24h', true, { value: 0, limit: POOL_WINDOW_S, reason: 'quote_unavailable' })\n",
       "expect": "FAIL base, no quote: no rule that reads it holds on 'checked'"
+    },
+    {
+      "name": "quote_only with a wallet given",
+      "find": "  if (wallet) return r('simulated_buy', null, { value: 'quoted', limit, evidence: ev, reason: 'dry_run_missing' })\n",
+      "replace": "",
+      "expect": "FAIL Base, a wallet, every other rule passing, no simulation in the answer: simulated_buy unknown (dry_run_missing), not ALLOW"
+    },
+    {
+      "name": "quote_only when a dry run is required",
+      "find": "  if (requireDryRun) return r('simulated_buy', null, { value: 'quoted', limit, evidence: ev, reason: 'no_wallet' })\n",
+      "replace": "",
+      "expect": "FAIL require_dry_run without a wallet: unknown, no_wallet"
+    },
+    {
+      "name": "quote_only is said as checked",
+      "find": "  return r('simulated_buy', true, { value: 'quoted', limit, evidence: ev, basis: 'quote_only' })",
+      "replace": "  return r('simulated_buy', true, { value: 'quoted', limit, evidence: ev })",
+      "expect": "FAIL no wallet: simulated_buy holds with basis quote_only"
+    },
+    {
+      "name": "the stale-head bound is widened",
+      "find": "export const ROBINHOOD_HEAD_STALE_S = 120",
+      "replace": "export const ROBINHOOD_HEAD_STALE_S = 3600",
+      "expect": "FAIL the stale-head bound is two minutes, not more"
     }
   ]
 }

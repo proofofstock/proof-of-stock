@@ -77,6 +77,13 @@ console.log('a registry token')
   const oldDinari = buildPassport({ address: A, chainId: 8453, registry: [cb({ issuer: 'dinari', paused: [] })], readings: [reading('2026-11-08T13:45:00Z', 0, { paused: [] })], now })
   check('an issuer that publishes no pause: an old record and reading saying [] are read as null, pause_not_reported', oldDinari.issuer.paused === null && oldDinari.notes.includes('pause_not_reported'), JSON.stringify([oldDinari.issuer.paused, oldDinari.notes]))
   check('...a list that says nothing is paused ([]): no pause note at all', Array.isArray(clear.issuer.paused) && clear.issuer.paused.length === 0 && !clear.notes.includes('pause_not_reported') && !clear.notes.includes('paused'))
+  // The live list decides, by the one rule pausedOf (outside review, 15.12): a Coinbase record whose pause could not be
+  // read (not an array) is unknown even when the last reading stored [], and a pause on the list now is named even when
+  // the reading before it said nothing.
+  const unreadNow = buildPassport({ address: A, chainId: 8453, registry: [cb({ paused: 'transfers' })], readings: [reading('2026-11-08T13:45:00Z', 0, { paused: [] })], now })
+  check('a live pause that could not be read is unknown, whatever the last reading stored', unreadNow.issuer.paused === null && unreadNow.notes.includes('pause_not_reported') && !unreadNow.notes.includes('paused'), JSON.stringify([unreadNow.issuer.paused, unreadNow.notes]))
+  const pausedNowLive = buildPassport({ address: A, chainId: 8453, registry: [cb({ paused: ['transfers'] })], readings: [reading('2026-11-08T13:45:00Z', 0, { paused: [] })], now })
+  check('...and a pause on the list now is named over a reading that said none', pausedNowLive.notes.includes('paused') && pausedNowLive.issuer.paused.includes('transfers'), JSON.stringify([pausedNowLive.issuer.paused, pausedNowLive.notes]))
   check('...and the note is in the closed list and the schema', NOTE_CODES.includes('pause_not_reported') && JSON.parse(fs.readFileSync(new URL('../../../docs/reference/passport.schema.json', import.meta.url), 'utf8')).definitions.note.enum.includes('pause_not_reported'))
 
   // A token with no NAV still has a DEX price: saying "no DEX price" there would contradict the price shown beside it.

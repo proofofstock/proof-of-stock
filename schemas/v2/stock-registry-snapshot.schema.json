@@ -16,6 +16,7 @@
     "added": { "type": "array", "items": { "type": "string", "pattern": "^0x[0-9a-f]{40}$" } },
     "removed": { "type": "array", "items": { "type": "string", "pattern": "^0x[0-9a-f]{40}$" } },
     "changed": { "type": "array", "items": { "type": "string", "pattern": "^0x[0-9a-f]{40}$" } },
+    "pause_unread": { "description": "The addresses whose pause was not read (an issuer that publishes none, or a value that could not be read): their paused [] in body means unknown, not \"not paused\". Outside the hash; absent when there are none.", "type": "array", "items": { "type": "string", "pattern": "^0x[0-9a-f]{40}$" } },
     "body": {
       "type": "array",
       "items": {
