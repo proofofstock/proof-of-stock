@@ -246,7 +246,9 @@ export function createListingHold ({ roots, primary, now, fetchImpl = fetch, log
       r = { status: r.status, at: r.at, operators: (r.operators || []).map(operatorName).filter(Boolean), block: Number.isInteger(r.block) ? r.block : null, why: r.why == null ? null : WHY_CODES.has(r.why) ? r.why : 'check_error', ...(ne.length ? { node_errors: ne } : {}), ...(typeof r.created_at === 'string' && Number.isFinite(Date.parse(r.created_at)) ? { created_at: new Date(Date.parse(r.created_at)).toISOString() } : {}) }
       const prev = checkOf(chain, a)
       resultsOf(chain).set(a, r)
-      if (r.status !== 'confirmed') log(`[listing-hold] ${chain} ${a}: chain check ${r.status}: ${r.why}`)
+      // Which node said what, in our own codes and operator domains only (never a URL or a node's text): without it a
+      // failed check cannot be told from a rate limit, a timeout or a node that does not keep the transaction.
+      if (r.status !== 'confirmed') log(`[listing-hold] ${chain} ${a}: chain check ${r.status}: ${r.why}${ne.length ? ` (${ne.map((x) => `${x.operator || 'unnamed'}: ${x.code}`).join(', ')})` : ''}`)
       if (r.status === 'confirmed') saveResults(chain)
       if (!prev || prev.status !== r.status) bump()
     }
@@ -265,6 +267,8 @@ export function createListingHold ({ roots, primary, now, fetchImpl = fetch, log
   /** A number that moves whenever an answer of holdFor may have moved, other than with the clock. */
   const versionOf = () => version
 
+  /** How many of each, for /api/status (our own codes and operator domains only). */
+  const countsOf = (xs) => { const o = {}; for (const x of xs) if (x != null) o[x] = (o[x] || 0) + 1; return o }
   /** For /api/status: where first seen came from, the bursts still held, and the chain checks. */
   function status (chain, issuer) {
     const s = load(chain, issuer)
@@ -277,7 +281,7 @@ export function createListingHold ({ roots, primary, now, fetchImpl = fetch, log
       first_seen_error: s.error,
       burst_hold_h: burstMs / 3600e3,
       bursts_held: [...s.bursts.values()].filter((t) => now() - t < burstMs).length,
-      chain_check: needsCheck(chain, issuer) ? { pattern: LISTING_PATTERNS[chain].what, confirmed: res.filter((r) => r.status === 'confirmed').length, failed: res.filter((r) => r.status === 'failed').length, mismatch: res.filter((r) => r.status === 'mismatch').length, queued: queue.get(chain)?.wanted.size || 0 } : null,
+      chain_check: needsCheck(chain, issuer) ? { pattern: LISTING_PATTERNS[chain].what, confirmed: res.filter((r) => r.status === 'confirmed').length, failed: res.filter((r) => r.status === 'failed').length, mismatch: res.filter((r) => r.status === 'mismatch').length, queued: queue.get(chain)?.wanted.size || 0, failed_why: countsOf(res.filter((r) => r.status === 'failed').map((r) => r.why)), node_errors: countsOf(res.filter((r) => r.status !== 'confirmed').flatMap((r) => (r.node_errors || []).map((x) => `${x.operator || 'unnamed'}: ${x.code}`))) } : null,
     }
   }
 

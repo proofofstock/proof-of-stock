@@ -327,6 +327,24 @@ console.log('the hold keeps only our own codes from a check (coordinator, 11.12)
   check('a why outside our codes becomes check_error, a node error code outside ours node_error; no free text kept', h?.reason === 'chain_unconfirmed' && h.evidence.chain_check.why === 'check_error' && h.evidence.chain_check.node_errors[0].code === 'node_error' && !/img|onerror|TSLA|xStock|<b>/.test(said), said)
 }
 
+console.log('a failed check says which node said what, in our codes only (post-deploy, 15.12)')
+{
+  const said = []
+  const hold = createListingHold({ roots: { base: path.join(tmp, 'codes-failed') }, primary: { base: 'coinbase' }, now: () => NOW, dir: null, log: (m) => said.push(m),
+    checker: async () => ({ status: 'failed', at: iso(NOW), operators: [], block: null, why: 'not_two_operators', node_errors: [{ operator: 'publicnode.com', code: 'http_error' }, { operator: 'https://key.example/abc', code: 'rpc_error' }, { operator: 'pokt.network', code: '429 <b>slow down</b>' }] }),
+    creationOf: () => ({ address: NEW }) })
+  hold.observe('base', 'coinbase', [{ address: OLD1 }])
+  hold.observe('base', 'coinbase', [{ address: OLD1 }, { address: NEW }])
+  hold.want('base', 'coinbase', [NEW])
+  await hold.settled()
+  const line = said.find((m) => /chain check failed/.test(m)) || ''
+  const st = hold.status('base', 'coinbase').chain_check
+  const all = line + JSON.stringify(st)
+  check('the log line names each node\'s code by operator', /not_two_operators \(publicnode\.com: http_error, unnamed: rpc_error, pokt\.network: node_error\)/.test(line), line)
+  check('/api/status counts the failures by why and by node code', st.failed_why?.not_two_operators === 1 && st.node_errors?.['publicnode.com: http_error'] === 1 && st.node_errors?.['pokt.network: node_error'] === 1, JSON.stringify(st))
+  check('...and neither carries a URL, a key or a node\'s text', !/https?:|key\.example|abc|429|<b>|slow/.test(all), all)
+}
+
 console.log('first seen survives a restart')
 {
   chainSays = 'confirmed'
@@ -339,6 +357,35 @@ console.log('first seen survives a restart')
     const x = await s2.get(`/verify?chain=base&address=${NEW}`)
     check('three hours later, after a restart: still held, its window from the first read, not the restart', x.json.reason === 'newly_listed' && x.json.listed_since === iso(NOW) && x.json.hold_until === iso(NOW + 6 * H), JSON.stringify(x.json))
   } finally { await s2.app.stop() }
+}
+
+console.log('restart keeps co-issuer first-seen (post-deploy, 15.12)')
+{
+  // A co-issuer list has no archive: its first-seen is the hold's own file in <dir>. A restart reads it, so an address
+  // seen before the restart is not new again, and one still in its window keeps the window it had.
+  const dir = path.join(tmp, 'co-restart-state')
+  ondo = [O1]
+  const s = await serve(roots('co-restart'), { t: NOW }, { dir })
+  const first = await s.get(`/verify?chain=robinhood&address=${O1}`)
+  await s.app.stop()
+  check('the first read with nothing kept: held its window from that read', first.json?.reason === 'newly_listed' && first.json.hold_until === iso(NOW + 6 * H), JSON.stringify(first.json).slice(0, 200))
+  check('...and its first-seen is kept on disk', fs.existsSync(path.join(dir, 'first-seen-robinhood-ondo.json')))
+  const s2 = await serve(roots('co-restart'), { t: NOW + 3 * H }, { dir })
+  try {
+    const x = await s2.get(`/verify?chain=robinhood&address=${O1}`)
+    check('three hours later, after a restart: the same window, not a new one from the restart', x.json?.reason === 'newly_listed' && x.json.listed_since === iso(NOW) && x.json.hold_until === iso(NOW + 6 * H), JSON.stringify(x.json).slice(0, 300))
+  } finally { await s2.app.stop() }
+  const s3 = await serve(roots('co-restart'), { t: NOW + 7 * H }, { dir })
+  try {
+    const x = await s3.get(`/verify?chain=robinhood&address=${O1}`)
+    check('past the window, after another restart: listed by Ondo at once, never held again', x.status === 200 && x.json.listed === true && x.json.issuer === 'ondo', JSON.stringify(x.json).slice(0, 300))
+  } finally { await s3.app.stop() }
+  // Control: the same restart with no kept state holds it again, so the file is what carries it.
+  const s4 = await serve(roots('co-restart-nostate'), { t: NOW + 7 * H }, { dir: null })
+  try {
+    const x = await s4.get(`/verify?chain=robinhood&address=${O1}`)
+    check('control: with nothing kept, a restart holds it again from that read', x.json?.reason === 'newly_listed' && x.json.hold_until === iso(NOW + 13 * H), JSON.stringify(x.json).slice(0, 200))
+  } finally { await s4.app.stop() }
 }
 
 console.log('a co-issuer\'s new listing waits too')

@@ -1,0 +1,34 @@
+{
+  "_finding": "Post-deploy, 15.12.2026: a co-issuer list has no archive, so its first-seen lives only in the hold's own file; a restart that did not read it would hold every co-issuer token its window again on every deploy. And a failed chain check logged only not_two_operators, so a rate limit could not be told from a node that does not keep the transaction.",
+  "target": "apps/stocks-listing-hold.mjs",
+  "runner": [
+    "node",
+    "apps/listing-hold.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a restart does not read a co-issuer's kept first-seen",
+      "find": "    if (dir) {\n      try {\n        const b = JSON.parse(fs.readFileSync(firstSeenFile(chain, issuer), 'utf8'))",
+      "replace": "    if (dir && primary[chain] === issuer) {\n      try {\n        const b = JSON.parse(fs.readFileSync(firstSeenFile(chain, issuer), 'utf8'))",
+      "expect": "FAIL three hours later, after a restart: the same window, not a new one from the restart"
+    },
+    {
+      "name": "a failed check logs no node codes",
+      "find": "${ne.length ? ` (${ne.map((x) => `${x.operator || 'unnamed'}: ${x.code}`).join(', ')})` : ''}",
+      "replace": "",
+      "expect": "FAIL the log line names each node's code by operator"
+    },
+    {
+      "name": "status counts no node codes",
+      "find": ", node_errors: countsOf(res.filter((r) => r.status !== 'confirmed').flatMap((r) => (r.node_errors || []).map((x) => `${x.operator || 'unnamed'}: ${x.code}`)))",
+      "replace": "",
+      "expect": "FAIL /api/status counts the failures by why and by node code"
+    },
+    {
+      "name": "the log takes the node's own code",
+      "find": "      const ne = Array.isArray(r.node_errors) ? r.node_errors.slice(0, 8).map((x) => ({ operator: operatorName(x && x.operator), code: NODE_ERROR_CODES.has(x && x.code) ? x.code : 'node_error' })) : []",
+      "replace": "      const ne = Array.isArray(r.node_errors) ? r.node_errors.slice(0, 8).map((x) => ({ operator: x && x.operator, code: x && x.code })) : []",
+      "expect": "FAIL ...and neither carries a URL, a key or a node's text"
+    }
+  ]
+}
