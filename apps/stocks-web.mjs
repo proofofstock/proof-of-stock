@@ -1883,7 +1883,7 @@ export function createStocksWeb ({
     const lr = listedRecords(c)
     if (!lr || !lr.held.size) return []
     const r = findAcross({ [c]: { records: lr.raw } }, q, 1000)
-    return r.matches.filter((m) => lr.held.has(m.address)).map((m) => ({ chain: c, symbol: m.symbol, address: m.address, reason: lr.held.get(m.address).reason, match_quality: m.match_quality, normalized: Boolean(r.query_normalized) }))
+    return r.matches.filter((m) => lr.held.has(m.address)).map((m) => ({ chain: c, symbol: m.symbol, isin: m.isin ?? null, address: m.address, reason: lr.held.get(m.address).reason, match_quality: m.match_quality, normalized: Boolean(r.query_normalized) }))
   }
   // A search's code (evm/core/stocks/answer-codes.mjs searchCodeOf): an exact match, on the issuer's list or on another
   // issuer's fresh list of the chain, decided as a listed answer (a real listing outranks a look-alike, review of #528
@@ -1904,7 +1904,7 @@ export function createStocksWeb ({
     let co
     try { co = coLists.freshOf(c) } catch (_) { co = { fresh: [], stale: ['co-issuers'] } }
     const coMatches = []
-    for (const l of co.fresh) for (const m of findAcross({ [c]: { records: l.records || [] } }, q).matches) coMatches.push({ chain: c, issuer: l.issuer, symbol: m.symbol ?? null, address: m.address, match_quality: m.match_quality })
+    for (const l of co.fresh) for (const m of findAcross({ [c]: { records: l.records || [] } }, q).matches) coMatches.push({ chain: c, issuer: l.issuer, symbol: m.symbol ?? null, isin: m.isin ?? null, address: m.address, match_quality: m.match_quality })
     const qq = String(q || '').trim().toLowerCase()
     // From the published list only (publishedImpostors, as every list of look-alikes that leaves the process): its gate
     // (claimGateOf) drops any address on the issuer's list or a co-issuer's list of the chain, so a real token the

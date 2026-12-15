@@ -374,8 +374,12 @@ console.log('a held record by any name, and the pause from the snapshot')
   const wd = world('base')
   const r = await run(wd, { token: 'NEW' }, { data: heldData([{ chain: 'base', symbol: 'NEWc', address: NEWH, reason: 'awaiting_factory_confirmation', match_quality: 'exact' }]) })
   check('a held record reached by an alias (a bare ticker, an ISIN) gets the 503 with its reason, and no outside call', r.status === 503 && r.body.reason === 'awaiting_factory_confirmation' && outside(wd) === 0)
-  const col = await run(world('base'), { token: 'NEW' }, { data: heldData([{ chain: 'base', symbol: 'NEWc', address: NEWH, reason: 'awaiting_factory_confirmation', match_quality: 'exact' }], [{ chain: 'base', symbol: 'NEWX', address: T, match_quality: 'exact' }], 'exact') })
+  // A collision is two rows the query names by the same rule: here one ISIN on a trusted and a held record.
+  const col = await run(world('base'), { token: 'US0000000N01' }, { data: heldData([{ chain: 'base', symbol: 'NEWc', isin: 'US0000000N01', address: NEWH, reason: 'awaiting_factory_confirmation', match_quality: 'exact' }], [{ chain: 'base', issuer: 'coinbase', symbol: 'NEWX', isin: 'US0000000N01', address: T, match_quality: 'exact' }], 'exact') })
   check('...one that collides with a trusted exact match is ticker_ambiguous, never the trusted one quoted', col.status === 200 && col.body.verdict.reason === 'ticker_ambiguous' && col.body.verdict.candidates.length === 2)
+  // A row the search calls exact while its symbol is not the ticker asked is not counted (hotfix after #539).
+  const other = await run(world('base'), { token: 'NEW' }, { data: heldData([{ chain: 'base', symbol: 'NEWc', address: NEWH, reason: 'awaiting_factory_confirmation', match_quality: 'exact' }], [{ chain: 'base', issuer: 'coinbase', symbol: 'NEWX', address: T, match_quality: 'exact' }], 'exact') })
+  check('...a trusted row whose symbol is another ticker does not collide: the held NEWc gets its 503', other.status === 503 && other.body.reason === 'awaiting_factory_confirmation')
   const pd = siteData()
   const paused = await run(world('base'), {}, { data: { ...pd, passport: async (c, a, s) => ({ ...(await pd.passport(c, a, s)), current: { paused: ['transfers'] } }) } })
   check('a token paused in the issuer\'s snapshot now is refused, whatever the last reading said', paused.body.verdict.reason === 'paused')

@@ -8,9 +8,9 @@
   "mutations": [
     {
       "name": "the look-alikes the search names are read as matches",
-      "find": "    : { match: found.match, matches: own, held:",
-      "replace": "    : { match: found.match, matches: [...own, ...(Array.isArray(found.impostor_matches) ? found.impostor_matches.map((x) => ({ ...x, chain, match_quality: 'exact' })) : [])], held:",
-      "expect": "FAIL passport by ticker: the issuer's address, resolved_from_ticker, never the look-alike"
+      "find": "...coExact]\n",
+      "replace": "...coExact, ...(Array.isArray(found.impostor_matches) ? found.impostor_matches.map((x) => ({ ...x, chain, match_quality: 'exact' })) : [])]\n",
+      "expect": "FAIL a look-alike is never a candidate, even a near match"
     },
     {
       "name": "the match is exact whatever the search said",

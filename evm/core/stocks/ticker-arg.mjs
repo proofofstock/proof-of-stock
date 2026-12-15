@@ -47,6 +47,23 @@ export function unreadList (chain) {
   return e
 }
 
+/** An ISIN: two letters, nine letters or digits, one check digit. Only such a query may match a row by its ISIN. */
+export const ISIN = /^[A-Za-z]{2}[A-Za-z0-9]{9}[0-9]$/
+/**
+ * The exact rows a ticker names, by the rule above: an ISIN query, the rows with that ISIN (or that symbol); a ticker, the
+ * rows whose symbol it is, else the rows it names without Coinbase's "c" or by the bare ticker the search matched.
+ */
+export function byTicker (rows, ticker, normalized = null) {
+  const q = lower(ticker), n = lower(normalized)
+  const sym = (r) => lower(r?.symbol)
+  if (ISIN.test(String(ticker))) return rows.filter((r) => lower(r?.isin) === q || sym(r) === q)
+  const exact = rows.filter((r) => sym(r) === q)
+  if (exact.length) return exact
+  // Coinbase's naming: its records are Base's issuer list (a held row names its chain, not its issuer).
+  const cb = (r) => r?.issuer === 'coinbase' || (r?.issuer == null && r?.chain === 'base')
+  return rows.filter((r) => (cb(r) && sym(r).replace(/c$/, '') === q) || (n !== '' && (sym(r) === n || (cb(r) && sym(r).replace(/c$/, '') === n))))
+}
+
 /**
  * Resolves one ticker on one chain. `find(chain, query)` is the site's search with its held records (simulate_buy's own
  * data.find); it may throw (the list not loaded), and the caller answers that as it answers any unavailable list.
@@ -62,9 +79,19 @@ export function resolveTokenArg (find, chain, ticker) {
   // exact one there resolves like the chain issuer's (review of #539: EXAon on Robinhood Chain was refused).
   const own = Array.isArray(found.matches) ? found.matches : []
   const coExact = (Array.isArray(found.co_issuer_matches) ? found.co_issuer_matches : []).filter((m) => m && m.chain === chain && m.match_quality === 'exact')
-  const issuerOnly = coExact.length
-    ? { match: 'exact', matches: [...(found.match === 'exact' ? own.filter((m) => m && m.match_quality === 'exact') : []), ...coExact], held: Array.isArray(found.held) ? found.held : [], query_normalized: found.match === 'exact' ? found.query_normalized ?? null : null }
-    : { match: found.match, matches: own, held: Array.isArray(found.held) ? found.held : [], query_normalized: found.query_normalized ?? null }
+  const held = Array.isArray(found.held) ? found.held : []
+  // ⚠ A TICKER NAMES A SYMBOL, NOT A SHARE (hotfix after #539). The search calls a row exact for its symbol, its ISIN or
+  //   a list's own suffix stripped, so Coinbase's NVDAc and Dinari's NVDA both come back exact for "NVDAc" (one share,
+  //   one ISIN) and every Base ticker was refused as ambiguous. For a ticker only the rows whose SYMBOL is the query
+  //   count; Coinbase's symbol less its "c", or the bare ticker the search matched instead, only when no symbol is the
+  //   query; a row matched by its ISIN alone only when the query is an ISIN. Two lists with that exact symbol stay
+  //   ambiguous, never a pick.
+  const exactRows = [...(found.match === 'exact' ? own.filter((m) => m && m.match_quality === 'exact') : []), ...coExact]
+  const heldExact = held.filter((h) => h && h.chain === chain && h.match_quality === 'exact')
+  const kept = byTicker([...exactRows, ...heldExact], ticker, found.query_normalized)
+  const issuerOnly = exactRows.length || heldExact.length
+    ? { match: kept.some((r) => exactRows.includes(r)) ? 'exact' : 'none', matches: kept.filter((r) => exactRows.includes(r)), held: kept.filter((r) => heldExact.includes(r)), query_normalized: null }
+    : { match: found.match, matches: own, held, query_normalized: found.query_normalized ?? null }
   const t = resolveTicker(issuerOnly, chain)
   const candidates = (t.candidates || []).filter((c) => c && HEX40.test(lower(c.address)) && !imp.has(lower(c.address))).map((c) => ({ ...c, address: lower(c.address) }))
   // Only the two closed reasons are refusals; anything else the resolver says is no answer.

@@ -9,7 +9,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { resolveTokenArg, tickerRefusalSentence, TICKER_REFUSALS, TICKER } from '../evm/core/stocks/ticker-arg.mjs'
+import { resolveTokenArg, tickerRefusalSentence, TICKER_REFUSALS, TICKER, byTicker } from '../evm/core/stocks/ticker-arg.mjs'
 import { createStocksWeb } from './stocks-web.mjs'
 import { createSignals } from './stocks-signals.mjs'
 import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL } from '../evm/core/stocks/registries.mjs'
@@ -61,6 +61,17 @@ console.log('the resolver')
   check('...but not one on another chain', resolveTokenArg(co([{ ...m(B, 'EXAon'), chain: 'robinhood' }]), 'base', 'EXAon').refusal === 'ticker_not_exact')
   check('...nor a co-issuer match the same search calls a look-alike', resolveTokenArg(co([m(X, 'EXAon')], { impostor_matches: [{ address: X }] }), 'base', 'EXAon').refusal === 'ticker_not_exact')
   check('...and the issuer\'s exact match beside a co-issuer\'s is ticker_ambiguous, never a pick', resolveTokenArg(co([m(B, 'EXA')], { match: 'exact', matches: [m(A, 'EXA')] }), 'base', 'EXA').refusal === 'ticker_ambiguous')
+  // The live shape (hotfix after #539): the search calls Coinbase's NVDAc and Dinari's NVDA exact for one query.
+  const I = 'US67066G1040'
+  const cbRow = { chain: 'base', issuer: 'coinbase', symbol: 'NVDAc', isin: I, address: A, match_quality: 'exact' }
+  const dnRow = { chain: 'base', issuer: 'dinari', symbol: 'NVDA', isin: I, address: B, match_quality: 'exact' }
+  const live = () => ({ ...D, match: 'exact', matches: [cbRow], co_issuer_matches: [dnRow], held: [] })
+  check('a ticker names a symbol: NVDAc is Coinbase\'s NVDAc, though Dinari\'s NVDA shares its ISIN', resolveTokenArg(live, 'base', 'NVDAc').address === A)
+  check('...NVDA is Dinari\'s NVDA, its exact symbol, not Coinbase\'s NVDAc less its "c"', resolveTokenArg(live, 'base', 'NVDA').address === B)
+  check('...the ISIN names both: ticker_ambiguous with both', (() => { const r = resolveTokenArg(live, 'base', I); return r.refusal === 'ticker_ambiguous' && J(r.candidates).includes(A) && J(r.candidates).includes(B) })())
+  check('...NVDA with no other list using that symbol is Coinbase\'s NVDAc less its "c"', resolveTokenArg(() => ({ ...D, match: 'exact', matches: [cbRow], held: [] }), 'base', 'NVDA').address === A)
+  check('...two lists with the exact symbol stay ambiguous', resolveTokenArg(() => ({ ...D, match: 'exact', matches: [cbRow], co_issuer_matches: [{ ...dnRow, symbol: 'NVDAc' }], held: [] }), 'base', 'NVDAc').refusal === 'ticker_ambiguous')
+  check('byTicker: a ticker never counts a row by its ISIN alone', byTicker([{ symbol: 'X', isin: 'ABC' }], 'ABC').length === 0 && byTicker([{ symbol: 'X', isin: I }], I).length === 1)
   check('the reasons are closed', TICKER_REFUSALS.join() === 'ticker_not_exact,ticker_ambiguous')
   const s = tickerRefusalSentence('ticker_ambiguous', 'base', two.candidates, { tool: 'get_stock_passport', nothing: 'No passport was given.' })
   check('the sentence names the tool to call again and the addresses, never a symbol', s.includes('Call get_stock_passport again') && s.includes(A) && !s.includes('DUPc') && s.endsWith('No passport was given.'), s)
@@ -115,7 +126,8 @@ for (const [c, items] of [['base', lookalikes], ['robinhood', []]]) {
   fs.writeFileSync(path.join(roots[c], 'stock-peg', 'impostors.json'), JSON.stringify({ generated_at: '2026-12-11T06:00:00Z', chain: c, counts: {}, items }))
 }
 const ONDO_REC = { issuer: 'ondo', chain_id: 4663, address: '0x' + 'd0'.repeat(20), symbol: 'EXAon', name: 'Example (Ondo Tokenized)', isin: null, underlying_symbol: 'EXA', multiplier: null, multiplier_pending: null, multiplier_pending_at: null, supplied: true }
-const DINARI = Object.assign([{ address: '0x' + 'f1'.repeat(20), symbol: 'EXA.d', name: 'Example - Dinari', isin: null }], { source: 'https://basescan.org/address/0x' + '11'.repeat(20), block: 256 })
+const DN = '0x92ecf6' + '00'.repeat(16) + 'dd'
+const DINARI = Object.assign([{ address: '0x' + 'f1'.repeat(20), symbol: 'EXA.d', name: 'Example - Dinari', isin: null }, { address: DN, symbol: 'NVDA', name: 'NVIDIA - Dinari', isin: 'US67066G1040' }], { source: 'https://basescan.org/address/0x' + '11'.repeat(20), block: 256 })
 const ok = (body) => ({ ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) })
 const tok = (a, s, n, isin) => ({ contract_address: a, symbol: s, name: n, isin, multiplier: '1', nav_price: '180', nav_price_updated_at: '2026-12-11T20:50:00Z', total_supply: '5' })
 const fetchImpl = async (url) => {
@@ -176,7 +188,16 @@ try {
   const isin = await mcp('get_stock_passport', { chain: 'base', ticker: 'US67066G1040' })
   const co2 = await mcp('check_before_buy', { chain: 'robinhood', token: 'EXAon', usd: 100 })
   check('...and check_before_buy takes it the same way, naming that contract', co2.result?.structuredContent?.token_address === ONDO_REC.address || J(co2).includes(ONDO_REC.address), J(co2).slice(0, 300))
-  check('an ISIN resolves to the issuer\'s token with that ISIN', isin.result?.structuredContent?.address === NV, J(isin).slice(0, 300))
+  check('an ISIN two issuers list on the chain (Coinbase NVDAc, Dinari NVDA) is ticker_ambiguous, both as candidates', refusedAs(isin, 'ticker_ambiguous') && J(isin.result.structuredContent.candidates).includes(NV) && J(isin.result.structuredContent.candidates).includes(DN), J(isin).slice(0, 400))
+  console.log('a ticker names a symbol, not a share (hotfix after #539)')
+  const cbN = await mcp('check_before_buy', { chain: 'base', token: 'NVDAc', usd: 50 })
+  check('check_before_buy NVDAc on Base: Coinbase\'s NVDAc, though Dinari lists the same share as NVDA', cbN.result?.structuredContent?.token_address === NV && !J(cbN).includes('ticker_ambiguous'), J(cbN).slice(0, 300))
+  const pN = await mcp('get_stock_passport', { chain: 'base', ticker: 'NVDAc' })
+  check('...get_stock_passport NVDAc the same', pN.result?.structuredContent?.address === NV, J(pN).slice(0, 300))
+  const pD = await mcp('get_stock_passport', { chain: 'base', ticker: 'NVDA' })
+  check('...NVDA on Base: Dinari\'s NVDA, its exact symbol, not Coinbase\'s NVDAc', pD.result?.structuredContent?.address === DN, J(pD).slice(0, 300))
+  const sN = await mcp('list_recent_signals', { chain: 'base', symbols: ['NVDAc'] })
+  check('...the signals filter NVDAc names Coinbase\'s token only', J(sN.result?.structuredContent?.resolved_symbols) === J([{ symbol: 'NVDAc', chain: 'base', address: NV }]), J(sN).slice(0, 300))
   const cb = await mcp('check_before_buy', { chain: 'base', token: 'NVDAc', usd: 100 })
   const cs = cb.result?.structuredContent || {}
   check('check_before_buy by ticker: token_address is the issuer\'s contract, and the ticker as asked', cs.token_address === NV && cs.token === NV && cs.resolved_from_ticker === 'NVDAc' && !J(cb).includes(IMP), J(cs).slice(0, 300))

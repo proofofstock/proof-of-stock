@@ -38,8 +38,8 @@
     },
     {
       "name": "a co-issuer's exact match is not resolved",
-      "find": "  const issuerOnly = coExact.length\n",
-      "replace": "  const issuerOnly = false\n",
+      "find": "  const coExact = (Array.isArray(found.co_issuer_matches) ? found.co_issuer_matches : [])",
+      "replace": "  const coExact = ([])",
       "expect": "FAIL an exact match on a co-issuer's list of the chain resolves"
     },
     {
@@ -47,6 +47,24 @@
       "find": "export const TICKER = /^(?!0[xX])[A-Za-z0-9.-]{1,16}$/",
       "replace": "export const TICKER = /^[A-Za-z0-9.-]{1,16}$/",
       "expect": "FAIL a cut-off address (0x1234abcd) is not a ticker"
+    },
+    {
+      "name": "a ticker counts every row the search calls exact",
+      "find": "  const kept = byTicker([...exactRows, ...heldExact], ticker, found.query_normalized)",
+      "replace": "  const kept = [...exactRows, ...heldExact]",
+      "expect": "FAIL a ticker names a symbol: NVDAc is Coinbase's NVDAc"
+    },
+    {
+      "name": "the bare ticker counts beside an exact symbol",
+      "find": "  if (exact.length) return exact\n",
+      "replace": "",
+      "expect": "FAIL ...NVDA is Dinari's NVDA, its exact symbol"
+    },
+    {
+      "name": "a ticker counts a row by its ISIN",
+      "find": "  const exact = rows.filter((r) => sym(r) === q)",
+      "replace": "  const exact = rows.filter((r) => sym(r) === q || lower(r?.isin) === q)",
+      "expect": "FAIL byTicker: a ticker never counts a row by its ISIN alone"
     }
   ]
 }
