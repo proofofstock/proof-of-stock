@@ -106,7 +106,9 @@ console.log('the guard against this site')
   const { createGuard } = await import('../packages/proofofstock-guard/index.mjs')
   // The guard's own read of Base (0.5.0) goes to a fake node (not paused, sequencer up), never to the network.
   const { withBaseRpc } = await import('../packages/proofofstock-guard/examples/fake-base-rpc.mjs')
-  const g = createGuard({ endpoint: `http://127.0.0.1:${port}/stocks`, crossCheck: false, retryDelayMs: 0, fetchImpl: withBaseRpc(fetch) })
+  // ...and its read of Robinhood Chain (0.7.0) to a fake Robinhood (active, not halted, not paused, nothing pending).
+  const { withRobinhood } = await import('../packages/proofofstock-guard/examples/fake-robinhood.mjs')
+  const g = createGuard({ endpoint: `http://127.0.0.1:${port}/stocks`, crossCheck: false, retryDelayMs: 0, fetchImpl: withRobinhood(withBaseRpc(fetch), { tokens: [{ address: RH, symbol: 'TSLA' }, { address: ONDO, symbol: 'AAPL' }] }) })
   const base = await g.beforeBuy({ chain: 'base', tokenAddress: LISTED_BASE })
   const own = await g.beforeBuy({ chain: 'robinhood', tokenAddress: RH })
   const ondo = await g.beforeBuy({ chain: 'robinhood', tokenAddress: ONDO })

@@ -26,7 +26,7 @@
     },
     {
       "name": "a code dropped from the enum",
-      "find": "  pause_unread: 'ask_again_later',\n",
+      "find": "pause_unread: 'ask_again_later', ",
       "replace": "",
       "expect": "FAIL every code a decision path gives is in REASON_CODES"
     },

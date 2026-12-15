@@ -71,7 +71,35 @@ answer comes from [proofofstock.com](https://proofofstock.com).
     clock), a node that is not Base (chain id `0x2105`), or a Base node that could not be read at all: `unknown` with
     `allow: false` and the reason. That is no current price, not a check that could not be made.
   - Every allowed decision on Base carries `onchain`: the block, its age, each pause, the sequencer's state. Set
-    `chainCheck: false` to skip the read (the decision is then the registry's alone). Robinhood Chain is not read.
+    `chainCheck: false` to skip the read (the decision is then the registry's alone).
+- **On Robinhood Chain it reads the issuer and the token (0.7.0).** Before a buy there is allowed, the guard reads,
+  for that decision and never from a cache: Robinhood's own asset list (`https://api.robinhood.com/rhj/assets`: the
+  asset's `status`, `currentMultiplier` and `pendingMultiplier`), its price list (`/rhj/prices`: `isTradingHalt` of the
+  quote for this contract), and the token's own `paused()` from a Robinhood Chain node (`robinhoodRpcUrl`, default
+  `https://rpc.mainnet.chain.robinhood.com`, chain id `0x1237`) at the latest block. Each list is read on its own, so
+  one that fails never hides what the other said; decisions asked at the same time share one read in flight. Until
+  0.6.8 it read none of it. In this order:
+  - **What was read against the buy refuses, whatever `failOpen` says and whatever else could not be read.**
+    `paused()` true (`paused`), any quote for the token saying halted (`halted`), a token Robinhood's asset list, read
+    now, does not have (`not_on_issuer_list`: the issuer saying it is not theirs), any status but
+    `ASSET_STATUS_ACTIVE` (`issuer_inactive`), or a pending multiplier that is not the current one
+    (`multiplier_pending`, a corporate action due, as the server's `check_before_buy` reads it; Robinhood writes `""`
+    for none). Action `do_not_buy`.
+  - **Then, no buy while the head is not current, whatever `failOpen` says.** A node that could not be read, whose
+    `eth_chainId` is not a hex number, or that is not Robinhood Chain (`chain_unreadable`), or a latest block more than
+    120 s old or ahead of your clock (`head_stale`, `head_ahead`): `unknown` with `allow: false`. Robinhood Chain has no
+    sequencer feed; its head is the yardstick. These come before anything below, so `failOpen` never buys on a head
+    that is not current.
+  - **Only then, what was not read is `unknown`, and `failOpen` decides.** A list that could not be read, is not the
+    shape, is dated more than 300 s from your clock (`ROBINHOOD_LIST_MAX_AGE_S`: its HTTP `Date`, or the quote's
+    `generatedAt`), or carries no time at all (none, or a `Date` that is not a date: a list that cannot be dated is no reading of now); a missing status; not exactly one quote saying not halted; a pending multiplier that is not a
+    number: `issuer_status_unread`. A `paused()` that reverts or answers neither 0 nor 1: `pause_unread`.
+  - Every allowed decision on Robinhood Chain carries `onchain` (the block, its age, `paused`) and `issuer`
+    (`symbol`, `status`, `multiplier`, `pending`, `halted`, `on_asset_list`, `errors`).
+  - **In a browser** Robinhood's lists send no CORS headers and cannot be read, so a Robinhood buy from a page is
+    `unknown` (`issuer_status_unread`). Do not turn on `failOpen` for that: it would also let a registry outage and an
+    unread `paused()` through. Check Robinhood buys from a page with the server's `check_before_buy` instead (or run
+    the guard behind your own server).
 - **Never throws on bad input.** `beforeBuy` answers `invalid_input` instead, `null` included (0.4.2).
 - **"Not listed" is not "fake".** A token outside these two registries may be another issuer's genuine token. The guard
   refuses it because it cannot vouch for it, and says so in those words.
@@ -225,8 +253,9 @@ a typo never switches a limit off.
 | `crossCheck` | `true` (`false` in a browser) | also read the issuer's own list, once a minute at most, and require the address on it |
 | `policy` | none | a spending policy (above); every `beforeBuy` then needs `usd` |
 | `approve` | none | with a policy's `approveAboveUsd`: `async (buy) => true` only once a human said yes |
-| `chainCheck` | `true` | on Base, read the token's pause and the sequencer from the chain before allowing a buy |
+| `chainCheck` | `true` | read the chain before allowing a buy: on Base the token's pause and the sequencer; on Robinhood Chain (0.7.0) the token's `paused()`, the head's age, and Robinhood's status, pending multiplier and halt |
 | `rpcUrl` | `https://mainnet.base.org` | the Base node the chain is read from (it answers CORS and batches) |
+| `robinhoodRpcUrl` | `https://rpc.mainnet.chain.robinhood.com` | the Robinhood Chain node `paused()` is read from (0.7.0) |
 | `journal` | `{}` (a ring of 1000 in memory) | the decision journal (below): `{ size, path, maxBytes, keep }`, or `false` for no ring |
 | `onDecision` | none | called with each journal record; what it throws never changes a decision |
 
@@ -302,12 +331,16 @@ refused by the release tool.
   it still verifies (test: "KNOWN LIMIT (L4): whoever can write the file can rewrite the whole chain and its head, and it still verifies"). To prove more, copy the head where the agent cannot write.
 - **`failOpen`.** With it set, a registry that cannot be read lets the buy through, marked (test: "...unless the caller chose failOpen, and then it says so"). It never
   overrides a contradiction, a pause, a stopped chain or the policy, but an outage it does.
-- **No halt and no pending multiplier, on any chain.** The guard asks the issuer's list (`/verify`) and, on Base, the
-  chain's pause and sequencer; it reads no trading halt and no pending change of the share multiplier, on Base or on
-  Robinhood Chain, so its allow says nothing of either (test: "KNOWN LIMIT: the guard reads no halt and no pending multiplier, on any chain: it allows a listed token without asking check_before_buy, and its decision names neither").
-  The server's `check_before_buy` reads them where the issuer publishes them, and on Base, where Coinbase publishes
-  neither, it is strict by default since 15.12: no allow there unless the caller sends `strict: false`, the weaker
-  check. An agent that needs those rules calls `check_before_buy` before the swap as well.
+- **No halt and no pending multiplier on Base.** Coinbase publishes neither, so on Base the guard asks the issuer's
+  list (`/verify`) and the chain's pause and sequencer, and its allow says nothing of a halt or a pending change of the
+  share multiplier (test: "KNOWN LIMIT: on Base the guard reads no halt and no pending multiplier (Coinbase publishes neither): it allows a listed token without asking check_before_buy, and its decision names neither").
+  On Robinhood Chain it reads both since 0.7.0 (test: "...the halt is read for each decision, never kept: a halt that starts between two buys refuses the second"). The server's
+  `check_before_buy` is strict on Base by default since 15.12: no allow there unless the caller sends `strict: false`,
+  the weaker check. An agent that needs those rules on Base calls `check_before_buy` before the swap as well.
+- **A Robinhood list is believed as dated by Robinhood's own server.** The guard refuses a list dated more than 300 s
+  from its clock, and one with no time at all (test: "Robinhood Chain: a list that carries no time at all is no reading of now: issuer_status_unread, never an allow without failOpen"),
+  but the time it checks is the HTTP `Date` and each quote's `generatedAt`: a cache in the way that rewrites those
+  with its own time serves an old list as a new one.
 - **In a browser, our API is believed.** Without `crossCheck` (off in a browser, no CORS) the guard does not read
   the issuer's list itself, so a compromised API with a consistent answer and proof would be believed (test: "crossCheck is on by default outside a browser, off in one, a Web Worker or a Service Worker included (no CORS)").
 

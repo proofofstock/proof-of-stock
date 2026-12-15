@@ -26,8 +26,8 @@
     },
     {
       "name": "any non-zero word reads as paused or not",
-      "find": "(BigInt(v) === 0n || BigInt(v) === 1n) ? BigInt(v) === 1n : null",
-      "replace": "true ? BigInt(v) === 1n : null",
+      "find": "paused[f] = typeof v === 'string' && WORD.test(v) && (BigInt(v) === 0n || BigInt(v) === 1n) ? BigInt(v) === 1n : null",
+      "replace": "paused[f] = typeof v === 'string' && WORD.test(v) && true ? BigInt(v) === 1n : null",
       "expect": "FAIL isPaused(MINT) answered neither 0 nor 1: unknown, never \"not paused\"; failOpen decides"
     },
     {
@@ -56,8 +56,8 @@
     },
     {
       "name": "a stale head passes",
-      "find": "if (c.head_age_s > HEAD_STALE_S) return noPrice(",
-      "replace": "if (false) return unknown(",
+      "find": "if (c.head_age_s > HEAD_STALE_S) return noPrice(`Base's",
+      "replace": "if (false) return unknown(`Base's",
       "expect": "FAIL a latest block ten minutes old: unknown, the chain or the RPC has stopped"
     },
     {
@@ -80,8 +80,8 @@
     },
     {
       "name": "a head ahead of the clock passes",
-      "find": "if (c.head_age_s < -HEAD_STALE_S) return noPrice(",
-      "replace": "if (false) return unknown(",
+      "find": "if (c.head_age_s < -HEAD_STALE_S) return noPrice(`Base's",
+      "replace": "if (false) return unknown(`Base's",
       "expect": "FAIL a latest block ten minutes ahead of this clock: unknown, the RPC or the clock is wrong"
     },
     {
@@ -104,8 +104,8 @@
     },
     {
       "name": "a chain that could not be read is an outage failOpen decides",
-      "find": "if (c.error) return noPrice(",
-      "replace": "if (c.error) return unknown(",
+      "find": "if (c.error) return noPrice(`its pause and Base's",
+      "replace": "if (c.error) return unknown(`its pause and Base's",
       "expect": "FAIL an RPC that does not answer: unknown, failOpen does not let it through (the sequencer is not known to be up), and no URL is in the reason"
     },
     {
@@ -116,8 +116,8 @@
     },
     {
       "name": "an RPC's chain id is repeated as it came",
-      "find": "(/^0x[0-9a-fA-F]{1,16}$/.test(rs[0]) ? rs[0].toLowerCase() : 'not a hex number')",
-      "replace": "rs[0].slice(0, 20)",
+      "find": "'the RPC is not Base (chain id ' + (/^0x[0-9a-fA-F]{1,16}$/.test(rs[0]) ? rs[0].toLowerCase() : 'not a hex number')",
+      "replace": "'the RPC is not Base (chain id ' + rs[0].slice(0, 20)",
       "expect": "FAIL a chain id that is not a hex number is not repeated"
     },
     {

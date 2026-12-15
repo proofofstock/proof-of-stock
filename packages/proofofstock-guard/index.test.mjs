@@ -4,13 +4,14 @@
 //
 // Run: node packages/proofofstock-guard/index.test.mjs
 
-import { createGuard, normalizePolicy, tighterPolicy, policyCheck, needsApproval, POLICY_DAY_MS, POLICY_HOLD_MS, checkListProof, addressesSha256, readIssuerList, VERSION, ISSUER_ADDRESS_PREFIX, ISSUER_OF, ISSUER_LIST_TTL_MS, ISSUER_FAIL_TTL_MS, ISSUER_MAX_PAGES, BASE_RPC, MAX_BODY_BYTES, readJsonCapped, CONTRADICTED, NEW_LISTING_HELD, FETCH_FRESH, GAP_READING_MAX_AGE_S, REASON_CODES, REASON_ACTIONS, actionOf, SUFFIX_C_ISSUERS, underlyingOf, journalHeadOk, JOURNAL_FAILURE_CODES, JOURNAL_CLOCK_STEP_MS } from './index.mjs'
+import { createGuard, normalizePolicy, tighterPolicy, policyCheck, needsApproval, POLICY_DAY_MS, POLICY_HOLD_MS, checkListProof, addressesSha256, readIssuerList, VERSION, ISSUER_ADDRESS_PREFIX, ISSUER_OF, ISSUER_LIST_TTL_MS, ISSUER_FAIL_TTL_MS, ISSUER_MAX_PAGES, BASE_RPC, MAX_BODY_BYTES, readJsonCapped, CONTRADICTED, NEW_LISTING_HELD, FETCH_FRESH, GAP_READING_MAX_AGE_S, REASON_CODES, REASON_ACTIONS, actionOf, SUFFIX_C_ISSUERS, underlyingOf, journalHeadOk, JOURNAL_FAILURE_CODES, JOURNAL_CLOCK_STEP_MS, ROBINHOOD_RPC, PAUSED } from './index.mjs'
 import { verifyJournal, main as cliMain } from './cli.mjs'
 import { createHash } from 'node:crypto'
 import { syncBuiltinESMExports } from 'node:module'
 import { guardAction, ACTION_INPUT_SCHEMA } from './agentkit.mjs'
 import fs from 'node:fs'
 import { withBaseRpc } from './examples/fake-base-rpc.mjs'
+import { withRobinhood } from './examples/fake-robinhood.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -536,8 +537,146 @@ console.log('Base itself: the token\'s pause and the sequencer (0.5.0)')
   check('the pause and the sequencer are read at the latest block\'s number, from one block', reqs.requests.length === 2 && batch.length === 6 && batch.slice(1).every((c) => c.params[1] === '0x' + at.onchain.block.toString(16)))
   const many = await createGuard({ retryDelayMs: 0, fetchImpl: withBaseRpc(async (url, init) => (String(url).includes('/verify') && new URL(url).searchParams.get('addresses') ? ans(200, { results: [listedBody], list_proofs: [PROOF] }) : server(url, init)), { paused: { [LISTED]: { BURN: true } } }) }).beforeBuyMany('base', [{ tokenAddress: LISTED }])
   check('beforeBuyMany holds every allowed decision to the chain too', many.length === 1 && many[0].decision === 'paused' && many[0].allow === false, JSON.stringify(many.map((d) => [d.decision, d.reason])))
-  const rh = await createGuard({ retryDelayMs: 0, crossCheck: false, fetchImpl: async () => ans(200, { listed: true, issuer: 'robinhood', symbol: 'TSLA', address: OTHER, registries_checked: ['robinhood:robinhood'], impostor: null, registry_age_s: 60, list_proof: { ...PROOF, issuer: 'robinhood' } }) }).beforeBuy({ chain: 'robinhood', tokenAddress: OTHER })
-  check('Robinhood Chain is not read (no B20 there): its decision has no onchain', rh.onchain === undefined)
+  const rhState = { tokens: [{ address: OTHER, symbol: 'TSLA' }] }
+  const rh = await createGuard({ retryDelayMs: 0, crossCheck: false, fetchImpl: withRobinhood(async () => ans(200, { listed: true, issuer: 'robinhood', symbol: 'TSLA', address: OTHER, registries_checked: ['robinhood:robinhood'], impostor: null, registry_age_s: 60, list_proof: { ...PROOF, issuer: 'robinhood' } }), rhState) }).beforeBuy({ chain: 'robinhood', tokenAddress: OTHER })
+  check('Robinhood Chain is read since 0.7.0: the token\'s paused() at the latest block, and Robinhood\'s own status, halt and multiplier', rh.allow === true && rh.onchain?.paused === false && rh.issuer?.halted === false && rh.issuer.status === 'ASSET_STATUS_ACTIVE' && rhState.requests.length === 2, JSON.stringify([rh.decision, rh.onchain, rh.issuer]))
+}
+
+console.log('Robinhood Chain: the issuer\'s halt, status and multiplier, and the token\'s paused() (0.7.0)')
+{
+  // Mixed case, as Robinhood writes its addresses: a case-sensitive match anywhere would go red here.
+  const RHA = '0xAb' + 'Cd'.repeat(19)
+  const listedRh = (url) => ans(200, { listed: true, issuer: 'robinhood', symbol: 'NVDA', address: RHA, registries_checked: ['robinhood:robinhood'], impostor: null, registry_age_s: 60, list_proof: { ...PROOF, issuer: 'robinhood' } })
+  const server = async (url) => (String(url).startsWith('https://proofofstock.com') ? listedRh(url) : ans(404, {}))
+  const world = (tok = {}, extra = {}) => ({ tokens: [{ address: RHA, symbol: 'NVDA', ...tok }], ...extra })
+  const buyRh = async (tok, { failOpen = false, extra = {}, opts = {} } = {}) => {
+    const st = world(tok, extra)
+    const d = await createGuard({ retryDelayMs: 0, crossCheck: false, failOpen, fetchImpl: withRobinhood(server, st), ...opts }).beforeBuy({ chain: 'robinhood', tokenAddress: RHA })
+    return { d, st }
+  }
+  const ok = await buyRh()
+  check('Robinhood Chain: an active, unhalted, unpaused token with no pending multiplier is allowed, and the decision carries what was read', ok.d.allow === true && ok.d.decision === 'listed' && ok.d.reason_code === 'listed' && ok.d.onchain?.paused === false && ok.d.onchain?.block === 9_000_000 && ok.d.issuer?.halted === false && ok.d.issuer?.status === 'ASSET_STATUS_ACTIVE' && ok.d.issuer?.pending === null, JSON.stringify([ok.d.decision, ok.d.reason_code, ok.d.onchain, ok.d.issuer]))
+  const batch = ok.st.requests[1] || []
+  check('...paused() is read at the latest block\'s number, on a node that says it is Robinhood Chain', ok.st.requests.length === 2 && batch[0]?.method === 'eth_chainId' && batch[1]?.params[0].data === PAUSED && batch[1]?.params[1] === '0x' + (9_000_000).toString(16))
+  check('...and Robinhood\'s asset and price lists are read for the decision', ok.st.listReads.includes('assets') && ok.st.listReads.includes('prices'))
+  for (const failOpen of [false, true]) {
+    const p = await buyRh({ paused: true }, { failOpen })
+    check(`Robinhood Chain: paused() true is never bought (failOpen ${failOpen})`, p.d.allow === false && p.d.decision === 'paused' && p.d.reason_code === 'paused' && /paused\(\)/.test(p.d.reason) && actionOf(p.d) === 'do_not_buy', JSON.stringify([p.d.decision, p.d.reason_code, p.d.reason]))
+    const h = await buyRh({ halted: true }, { failOpen })
+    check(`Robinhood Chain: a trading halt (isTradingHalt true) is never bought (failOpen ${failOpen})`, h.d.allow === false && h.d.decision === 'paused' && h.d.reason_code === 'halted' && /halted/.test(h.d.reason) && actionOf(h.d) === 'do_not_buy', JSON.stringify([h.d.decision, h.d.reason_code]))
+    const i = await buyRh({ status: 'ASSET_STATUS_CLOSE_ONLY' }, { failOpen })
+    check(`Robinhood Chain: an asset that is not ASSET_STATUS_ACTIVE is never bought (failOpen ${failOpen})`, i.d.allow === false && i.d.decision === 'paused' && i.d.reason_code === 'issuer_inactive' && /ASSET_STATUS_CLOSE_ONLY/.test(i.d.reason), JSON.stringify([i.d.decision, i.d.reason_code]))
+    const m = await buyRh({ multiplier: '1', pending: '8' }, { failOpen })
+    check(`Robinhood Chain: a pending multiplier (8 for 1) is never bought: a corporate action is due (failOpen ${failOpen})`, m.d.allow === false && m.d.decision === 'paused' && m.d.reason_code === 'multiplier_pending' && /8/.test(m.d.reason), JSON.stringify([m.d.decision, m.d.reason_code]))
+  }
+  const same = await buyRh({ multiplier: '2', pending: '2' })
+  const absent = await buyRh({ pending: 'absent' })
+  check('...a pending multiplier equal to the current one, or none at all, is no change pending (as the server reads it)', same.d.allow === true && absent.d.allow === true, JSON.stringify([same.d.reason_code, absent.d.reason_code]))
+  const noMult = await buyRh({ multiplier: 'absent', pending: '3' })
+  check('...a pending multiplier beside no current one is pending too, never unknown', noMult.d.reason_code === 'multiplier_pending')
+  // What could not be read is unknown, and failOpen decides it, as a pause not read on Base.
+  const unread = [
+    ['an isTradingHalt that is not there', { halted: 'absent' }, {}],
+    ['no quote for the share', { halted: 'no_quote' }, {}],
+    ['two quotes for the token, neither halted (not exactly one reading)', { halted: 'twice_clear' }, {}],
+    ['a price list dated 15 minutes ago (its quote carries no time)', { quoteAgeS: null }, { pricesDateAgeS: 900 }],
+    ['a quote generated 15 minutes ago', { quoteAgeS: 900 }, {}],
+    ['an asset list dated 15 minutes ago', {}, { assetsDateAgeS: 900 }],
+    ['an asset list dated 15 minutes ahead of this clock', {}, { assetsDateAgeS: -900 }],
+    ['an asset list with no HTTP Date', {}, { assetsDateAgeS: null }],
+    ['a price list with no HTTP Date and a quote with no generatedAt', { quoteAgeS: null }, { pricesDateAgeS: null }],
+    ['a price list without the token', { inPrices: false }, {}],
+    ['an asset with no status', { status: 'absent' }, {}],
+    ['a pending multiplier that is not a number', { pending: 'garbage' }, {}],
+    ['an asset list that answers 503', {}, { assetsDown: 503 }],
+    ['a price list that answers 500', {}, { pricesDown: 500 }],
+  ]
+  for (const [label, tok, extra] of unread) {
+    const shut = await buyRh(tok, { extra })
+    const open = await buyRh(tok, { extra, failOpen: true })
+    check(`Robinhood Chain: ${label} is unknown, not "not halted": refused, and failOpen lets it through, marked`, shut.d.allow === false && shut.d.decision === 'unknown' && shut.d.reason_code === 'issuer_status_unread' && actionOf(shut.d) === 'ask_again_later' && open.d.allow === true && open.d.decision === 'unknown' && /failOpen/.test(open.d.reason), JSON.stringify([shut.d.reason_code, shut.d.reason, open.d.allow]))
+  }
+  for (const failOpen of [false, true]) {
+    const offList = await createGuard({ retryDelayMs: 0, crossCheck: false, failOpen, fetchImpl: withRobinhood(server, { tokens: [{ address: '0x' + '3f'.repeat(20), symbol: 'NVDA' }] }) }).beforeBuy({ chain: 'robinhood', tokenAddress: RHA })
+    check(`Robinhood Chain: a token Robinhood's asset list, read now, does not have is the issuer saying it is not theirs: not_on_issuer_list, refused (failOpen ${failOpen})`, offList.allow === false && offList.reason_code === 'not_on_issuer_list' && offList.issuer?.on_asset_list === false, JSON.stringify([offList.reason_code, offList.allow]))
+  }
+  const live = await buyRh({ multiplier: '1.000000000000000000', pending: '' })
+  check('Robinhood Chain: Robinhood\'s live shape, pendingMultiplier "" beside a decimal-string multiplier, is none pending: allowed', live.d.allow === true && live.d.issuer?.pending === null && live.d.issuer?.multiplier === 1, JSON.stringify([live.d.reason_code, live.d.issuer]))
+  const twiceHalt = await buyRh({ halted: 'twice' }, { failOpen: true })
+  check('Robinhood Chain: any quote for the token that says halted stops it, even beside one that does not (failOpen true)', twiceHalt.d.allow === false && twiceHalt.d.reason_code === 'halted', JSON.stringify([twiceHalt.d.reason_code]))
+  const noDate = await buyRh({ quoteAgeS: null }, { extra: { assetsDateAgeS: null, pricesDateAgeS: null } })
+  check('Robinhood Chain: a list that carries no time at all is no reading of now: issuer_status_unread, never an allow without failOpen', noDate.d.allow === false && noDate.d.reason_code === 'issuer_status_unread' && noDate.d.issuer?.errors?.length === 2 && noDate.d.issuer.errors.every((e) => /carries no time/.test(e)), JSON.stringify([noDate.d.reason_code, noDate.d.issuer?.errors]))
+  for (const [label, extra, tok] of [['an asset list whose HTTP Date is not a date', { assetsDateAgeS: 'garbage' }, {}], ['a price list whose HTTP Date is not a date, its quote with no generatedAt', { pricesDateAgeS: 'garbage' }, { quoteAgeS: null }]]) {
+    const g = await buyRh(tok, { extra })
+    check(`Robinhood Chain: ${label} carries no time: issuer_status_unread, never an allow without failOpen`, g.d.allow === false && g.d.reason_code === 'issuer_status_unread' && g.d.issuer?.errors?.some((e) => /carries no time/.test(e)), JSON.stringify([g.d.reason_code, g.d.issuer?.errors]))
+  }
+  // A time from either source dates the price list: a fresh generatedAt with no HTTP Date is a reading of now.
+  const quoteDated = await buyRh({}, { extra: { pricesDateAgeS: null } })
+  check('...a price list with no HTTP Date but a fresh generatedAt on its quote is dated, and read', quoteDated.d.allow === true, JSON.stringify([quoteDated.d.reason_code, quoteDated.d.issuer?.errors]))
+  const lower = await buyRh({ listCase: 'lower' }), upper = await buyRh({ listCase: 'upper' })
+  check('Robinhood Chain: the lists\' address is matched whatever its case (all lower, all upper, or mixed as asked)', lower.d.allow === true && upper.d.allow === true, JSON.stringify([lower.d.reason_code, upper.d.reason_code]))
+  for (const failOpen of [false, true]) {
+    const gone = await buyRh({ inAssets: false }, { failOpen })
+    check(`Robinhood Chain: the token left out of a readable asset list is not_on_issuer_list, refused (failOpen ${failOpen})`, gone.d.allow === false && gone.d.reason_code === 'not_on_issuer_list', JSON.stringify([gone.d.reason_code]))
+  }
+  // A stop that was read is never hidden by the other list failing, and never let through by failOpen (outside review of #541).
+  const crossed = [
+    ['the price list down, the asset list saying not active', { status: 'ASSET_STATUS_CLOSE_ONLY' }, { pricesDown: 503 }, 'issuer_inactive'],
+    ['the price list down, the asset list saying a multiplier is pending', { pending: '8' }, { pricesDown: 503 }, 'multiplier_pending'],
+    ['the price list down, the asset list not having the token', null, { pricesDown: 503 }, 'not_on_issuer_list'],
+    ['the asset list down, the price list saying halted', { halted: true }, { assetsDown: 503 }, 'halted'],
+    ['the asset list down, paused() true', { paused: true }, { assetsDown: 503 }, 'paused'],
+    ['the asset list stale, the price list saying halted', { halted: true }, { assetsDateAgeS: 900 }, 'halted'],
+  ]
+  for (const [label, tok, extra, code] of crossed) {
+    const st = tok ? world(tok, extra) : { tokens: [{ address: '0x' + '3f'.repeat(20), symbol: 'NVDA' }], ...extra }
+    const d = await createGuard({ retryDelayMs: 0, crossCheck: false, failOpen: true, fetchImpl: withRobinhood(server, st) }).beforeBuy({ chain: 'robinhood', tokenAddress: RHA })
+    check(`Robinhood Chain: ${label} is ${code}, refused with failOpen set`, d.allow === false && d.reason_code === code, JSON.stringify([d.reason_code, d.allow]))
+  }
+  // A chain not read is told before a list not read: failOpen never buys on a head that is not current.
+  for (const [label, extra, code] of [['a node down and the asset list down', { rpcDown: 502, assetsDown: 503 }, 'chain_unreadable'], ['a head 300 s old and the asset list down', { headAgeS: 300, assetsDown: 503 }, 'head_stale'], ['a head 300 s old and the price list stale', { headAgeS: 300, pricesDateAgeS: 900 }, 'head_stale']]) {
+    const d = (await buyRh({}, { extra, failOpen: true })).d
+    check(`Robinhood Chain: ${label} is ${code}, never bought, whatever failOpen says`, d.allow === false && d.reason_code === code, JSON.stringify([d.reason_code, d.allow]))
+  }
+  for (const v of ['revert', 'garbage']) {
+    const shut = await buyRh({ paused: v }), open = await buyRh({ paused: v }, { failOpen: true })
+    check(`Robinhood Chain: paused() that ${v === 'revert' ? 'reverts' : 'answers neither 0 nor 1'} is pause_unread: refused, and failOpen decides`, shut.d.allow === false && shut.d.reason_code === 'pause_unread' && open.d.allow === true, JSON.stringify([shut.d.reason_code, open.d.reason_code]))
+  }
+  // A chain that could not be read, or a head that is not current: no price is current, whatever failOpen says.
+  for (const [label, extra, code] of [['a node that answers 502', { rpcDown: 502 }, 'chain_unreadable'], ['a node that is Base, not Robinhood Chain', { chainId: '0x2105' }, 'chain_unreadable'], ['a node whose eth_chainId answers an error item', { chainId: 'error' }, 'chain_unreadable'], ['a node whose chain id is not a hex number', { chainId: 'robinhood' }, 'chain_unreadable'], ['a latest block 300 s old', { headAgeS: 300 }, 'head_stale'], ['a latest block 300 s ahead of the clock', { headAgeS: -300 }, 'head_ahead']]) {
+    const d = (await buyRh({}, { extra, failOpen: true })).d
+    check(`Robinhood Chain: ${label} is ${code}, never bought, whatever failOpen says`, d.allow === false && d.decision === 'unknown' && d.reason_code === code && actionOf(d) === 'ask_again_later', JSON.stringify([d.reason_code, d.reason]))
+  }
+  const haltFirst = (await buyRh({ halted: true }, { extra: { headAgeS: 300 } })).d
+  const pauseFirst = (await buyRh({ paused: true, halted: true })).d
+  check('...what the issuer or the token says against the buy is told before what could not be read, and paused() before the halt', haltFirst.reason_code === 'halted' && pauseFirst.reason_code === 'paused', JSON.stringify([haltFirst.reason_code, pauseFirst.reason_code]))
+  const own = 'https://my-robinhood-node.example/rpc'
+  const ownSeen = []
+  const viaOwn = await createGuard({ retryDelayMs: 0, crossCheck: false, robinhoodRpcUrl: own, fetchImpl: withRobinhood(async (url, init) => { if (String(url) === own) { ownSeen.push(url); return withRobinhood(server, world())(ROBINHOOD_RPC, init) } return server(url, init) }, world()) }).beforeBuy({ chain: 'robinhood', tokenAddress: RHA })
+  check('...robinhoodRpcUrl names the node paused() is read from; ROBINHOOD_RPC is the default', viaOwn.allow === true && ownSeen.length === 2 && ROBINHOOD_RPC === 'https://rpc.mainnet.chain.robinhood.com', JSON.stringify([viaOwn.reason_code, ownSeen.length]))
+  const off = await buyRh({ halted: true, paused: true }, { opts: { chainCheck: false } })
+  check('...chainCheck: false reads none of it (the decision is the registry\'s alone)', off.d.allow === true && off.st.requests.length === 0 && off.st.listReads.length === 0 && off.d.issuer === undefined)
+  const twice = world()
+  const g2 = createGuard({ retryDelayMs: 0, crossCheck: false, fetchImpl: withRobinhood(server, twice) })
+  await g2.beforeBuy({ chain: 'robinhood', tokenAddress: RHA }); twice.tokens[0].halted = true
+  const later = await g2.beforeBuy({ chain: 'robinhood', tokenAddress: RHA })
+  check('...the halt is read for each decision, never kept: a halt that starts between two buys refuses the second', later.reason_code === 'halted')
+  const many = await createGuard({ retryDelayMs: 0, crossCheck: false, fetchImpl: withRobinhood(async (url) => (new URL(String(url)).searchParams.get('addresses') ? ans(200, { results: [(await listedRh(url).json())], list_proof: { ...PROOF, issuer: 'robinhood' } }) : server(url)), world({ halted: true })) }).beforeBuyMany('robinhood', [{ tokenAddress: RHA }])
+  check('...beforeBuyMany holds every allowed Robinhood decision to the same reads', many.length === 1 && many[0].allow === false && many[0].reason_code === 'halted', JSON.stringify(many.map((d) => d.reason_code)))
+  const refused = world()
+  await createGuard({ retryDelayMs: 0, crossCheck: false, fetchImpl: withRobinhood(async () => ans(200, { listed: false, address: RHA, registries_checked: ['robinhood:robinhood'], impostor: null }), refused) }).beforeBuy({ chain: 'robinhood', tokenAddress: RHA })
+  check('...a decision that already refuses reads nothing more', refused.requests.length === 0 && refused.listReads.length === 0)
+  const shared = world()
+  const gs = createGuard({ retryDelayMs: 0, crossCheck: false, fetchImpl: withRobinhood(server, shared) })
+  const both = await Promise.all([gs.beforeBuy({ chain: 'robinhood', tokenAddress: RHA }), gs.beforeBuy({ chain: 'robinhood', tokenAddress: RHA })])
+  check('...two decisions at once share one read of each list in flight; nothing is kept once it settles', both.every((d) => d.allow === true) && shared.listReads.length === 2, JSON.stringify(shared.listReads))
+  const odd = (await buyRh({}, { extra: { chainId: 'robinhood-mainnet <b>' } })).d
+  check('Robinhood Chain: a chain id that is not a hex number is chain_unreadable, and only a hex chain id is ever repeated in the reason', odd.reason_code === 'chain_unreadable' && !/robinhood-mainnet|<b>/.test(odd.reason), odd.reason)
+  const keyed = 'https://node.example/v2/SECRETKEY123'
+  const leak = await createGuard({ retryDelayMs: 0, crossCheck: false, robinhoodRpcUrl: keyed, fetchImpl: withRobinhood(async (url) => { if (String(url) === keyed) throw new Error(`connect ECONNREFUSED ${keyed}`); return server(url) }, world()) }).beforeBuy({ chain: 'robinhood', tokenAddress: RHA })
+  check('Robinhood Chain: a node that cannot be reached is chain_unreadable, and its URL (a key in its path) is not in the reason', leak.reason_code === 'chain_unreadable' && !/SECRETKEY123|node\.example/.test(JSON.stringify(leak)), leak.reason)
+  const outage = await buyRh({ halted: true }, { failOpen: true, opts: { fetchImpl: withRobinhood(async () => ans(503, { error: 'down' }), world({ halted: true })) } })
+  check('...an outage failOpen lets through is held to them too: a halted token is not bought', outage.d.allow === false && outage.d.reason_code === 'halted', JSON.stringify([outage.d.reason_code]))
 }
 
 console.log('every answer is read up to MAX_BODY_BYTES')
@@ -1277,7 +1416,7 @@ console.log('threat model open items, 12.12')
   check('beforeBuy: an answer that names no issuer is not bought, under a deny, an allow or neither', ni.every((d) => d.allow === false && d.decision === 'unknown'), ni.map((d) => d.reason_code).join())
   const RHT = '0x' + '3d'.repeat(20)
   const rhAs = (symbol) => async (url) => (String(url).startsWith('https://proofofstock.com') ? ans(200, { listed: true, issuer: 'robinhood', symbol, address: RHT, registries_checked: ['robinhood:robinhood'], impostor: null, registry_age_s: 60, list_proof: { ...PROOF, issuer: 'robinhood' } }) : ans(404, {}))
-  const rhBuy = (symbol, pol) => createGuard({ fetchImpl: rhAs(symbol), crossCheck: false, retryDelayMs: 0, policy: { maxPerBuyUsd: 50, maxPerDayUsd: 50, ...pol } }).beforeBuy({ chain: 'robinhood', tokenAddress: RHT, usd: 5 })
+  const rhBuy = (symbol, pol) => createGuard({ fetchImpl: withRobinhood(rhAs(symbol), { tokens: [{ address: RHT, symbol: 'TSLA' }] }), crossCheck: false, retryDelayMs: 0, policy: { maxPerBuyUsd: 50, maxPerDayUsd: 50, ...pol } }).beforeBuy({ chain: 'robinhood', tokenAddress: RHT, usd: 5 })
   const rh = [await rhBuy('TSLAc', { denyTickers: ['TSLA'] }), await rhBuy('TSLAc', { allowTickers: ['TSLA'] }), await rhBuy('TSLA', { allowTickers: ['TSLA'] }), await rhBuy('BAC', { denyTickers: ['BA'] })]
   check('beforeBuy, an issuer outside the set (Robinhood): TSLAc is denied by a deny of TSLA, not allowed by an allow of TSLA; TSLA is; BAC is not BA', rh.map((d) => d.policy_rule || d.decision).join() === 'ticker_denied,ticker_not_allowed,listed,listed', rh.map((d) => d.policy_rule || d.decision).join())
   const viaU = [await buy('SNDKc', ['WDC'], { underlying_symbol: 'WDC' }), await buy('SNDKc', ['SNDK'], { underlying_symbol: 'WDC' }), await buy('SNDKc', ['SNDK'], { underlying_symbol: 'not a ticker' })]
@@ -1305,9 +1444,9 @@ console.log('known limits, shown')
   const rpcMethods = seen.filter((r) => r.method === 'POST').flatMap((r) => { try { const b = JSON.parse(r.body); return (Array.isArray(b) ? b : [b]).map((c) => c.method) } catch (_) { return ['?'] } })
   check('KNOWN LIMIT: the guard only reads (GETs to the API, eth_ reads to the RPC); it is not in the path of the swap, so a swap sent without beforeBuy is never seen', seen.length > 0 && seen.every((r) => r.method === 'GET' || r.method === 'POST') && rpcMethods.every((m) => ['eth_chainId', 'eth_call', 'eth_getBlockByNumber'].includes(m)), JSON.stringify([...new Set(rpcMethods)]))
   // The server's check_before_buy is strict on Base by default (15.12): no allow without halt and multiplier evidence.
-  // The guard asks only the issuer list (/verify) and the chain's pause and sequencer: it reads no halt and no pending
-  // multiplier on any chain, so its allow says nothing of either.
-  check('KNOWN LIMIT: the guard reads no halt and no pending multiplier, on any chain: it allows a listed token without asking check_before_buy, and its decision names neither', listedBuy.allow === true && !seen.some((r) => /check_before_buy|halt|multiplier/i.test(r.url)) && !/halt|multiplier/i.test(JSON.stringify(listedBuy)), JSON.stringify([listedBuy.decision, seen.map((r) => r.url.replace(/\?.*/, ''))]))
+  // On Base the guard asks only the issuer list (/verify) and the chain's pause and sequencer: Coinbase publishes no
+  // halt and no pending multiplier, so its allow says nothing of either. (Robinhood Chain reads both since 0.7.0.)
+  check('KNOWN LIMIT: on Base the guard reads no halt and no pending multiplier (Coinbase publishes neither): it allows a listed token without asking check_before_buy, and its decision names neither', listedBuy.allow === true && !seen.some((r) => /check_before_buy|halt|multiplier/i.test(r.url)) && !/halt|multiplier/i.test(JSON.stringify(listedBuy)), JSON.stringify([listedBuy.decision, seen.map((r) => r.url.replace(/\?.*/, ''))]))
   const mine = { maxPerBuyUsd: 10, maxPerDayUsd: 10 }
   const strict = createGuard({ fetchImpl, retryDelayMs: 0, policy: mine })
   mine.maxPerBuyUsd = 1e6
@@ -1332,6 +1471,8 @@ console.log('reason codes and actions, closed (owner, 12.12)')
     if (/\b(unknown|noPrice)\(/.test(line)) for (const m of line.matchAll(/, '([a-z_]+)'\)/g)) given.add(m[1])
     for (const m of line.matchAll(/\brule: '([a-z_]+)'/g)) given.add(m[1])
     for (const m of line.matchAll(/refusedBy\('([a-z_]+)'/g)) given.add(m[1])
+    // Robinhood Chain's refusals (0.7.0): stop(code, why).
+    for (const m of line.matchAll(/\bstop\('([a-z_]+)'/g)) given.add(m[1])
   }
   const missing = [...given].filter((c) => !Object.hasOwn(REASON_CODES, c))
   check('every code a decision path gives is in REASON_CODES', given.size > 30 && missing.length === 0, missing.join())

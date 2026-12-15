@@ -33,9 +33,18 @@
 // (pre-merge audit, 09.12). A pause that could not be read, with the sequencer up, is `unknown`, and failOpen decides.
 // `chainCheck: false` turns the read off; the decision then says nothing of a pause or the sequencer.
 //
+// ⚠ ON ROBINHOOD CHAIN IT READS THE ISSUER AND THE TOKEN (0.7.0, sourceless-checks audit 15.12). Before it allows a buy
+// it reads Robinhood's own asset list (the asset's status and pending multiplier), Robinhood's price list (the share's
+// isTradingHalt), and the token's own paused() at the latest block of a Robinhood Chain RPC (`robinhoodRpcUrl`). A
+// halt, an asset that is not active, a pending multiplier or paused() true is decision `paused`, never bought, whatever
+// failOpen says. A head that is not current (or a chain that could not be read) is `unknown` and never bought either:
+// no price is current. One of the four that could not be read is `unknown`, and failOpen decides, as a pause that could
+// not be read on Base. In a browser Robinhood's APIs send no CORS headers: the issuer's side is not read there, so a
+// Robinhood buy from a page is `unknown` unless failOpen is set.
+//
 // No dependencies; Node 20.19+ (ESM, also loadable with require()) or any runtime with fetch and WebCrypto.
 
-export const VERSION = '0.6.9'
+export const VERSION = '0.7.0'
 export const DEFAULT_ENDPOINT = 'https://proofofstock.com'
 export const MAX_BATCH = 50
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
@@ -90,6 +99,18 @@ export const SEQUENCER_FEED = '0xbcf85224fc0756b9fa45aa7892530b47e10b6433'
 export const SEQUENCER_GRACE_S = 3600
 /** A latest block older than this: the head has stopped (the sequencer, or the RPC), and the chain says nothing current. */
 export const HEAD_STALE_S = 120
+/** Robinhood Chain's public RPC, the default for the guard's own read of paused() there, and its chain id (4663). */
+export const ROBINHOOD_RPC = 'https://rpc.mainnet.chain.robinhood.com'
+const ROBINHOOD_CHAIN_HEX = '0x1237'
+/** paused() (OpenZeppelin Pausable): Robinhood's stock tokens answer one word, 0 or 1. */
+export const PAUSED = '0x5c975abb'
+/** Robinhood's own lists: the assets (status, multipliers, deployments) and the share quotes (isTradingHalt). */
+export const ROBINHOOD_ASSETS = 'https://api.robinhood.com/rhj/assets'
+export const ROBINHOOD_PRICES = 'https://api.robinhood.com/rhj/prices'
+/** The one asset status under which a Robinhood token is bought; any other (or none) is not active. */
+export const ROBINHOOD_ACTIVE = 'ASSET_STATUS_ACTIVE'
+/** A Robinhood list dated further than this from the guard's clock (its HTTP Date, or the quote's generatedAt) is not read: 300 s. */
+export const ROBINHOOD_LIST_MAX_AGE_S = 300
 /** The most bytes of any one answer the guard reads (an issuer's list, proofofstock.com, the RPC): 8 MiB. */
 export const MAX_BODY_BYTES = 8 * 1024 * 1024
 /**
@@ -391,6 +412,8 @@ export const REASON_CODES = Object.freeze({
   // the token, its identity, its listing: buying it is the wrong buy
   impostor: 'do_not_buy', not_listed: 'do_not_buy', wrong_stock: 'do_not_buy', paused: 'do_not_buy', delisted: 'do_not_buy',
   invalid_input: 'do_not_buy', prefix_mismatch: 'do_not_buy', other_issuer: 'do_not_buy', other_issuer_list: 'do_not_buy',
+  // Robinhood Chain (0.7.0): the issuer has stopped the share or the token, or a corporate action is pending
+  halted: 'do_not_buy', issuer_inactive: 'do_not_buy', multiplier_pending: 'do_not_buy',
   not_on_issuer_list: 'do_not_buy', identity_unreadable: 'do_not_buy', issuer_names_other: 'do_not_buy',
   issuer_contradicts: 'do_not_buy', malformed: 'do_not_buy', factory_conflict: 'do_not_buy', issuer_prefix_mismatch: 'do_not_buy',
   // the spending policy
@@ -401,7 +424,7 @@ export const REASON_CODES = Object.freeze({
   list_stale: 'ask_again_later', list_too_old: 'ask_again_later', issuer_list_unconfirmed: 'ask_again_later',
   chain_unreadable: 'ask_again_later', head_ahead: 'ask_again_later', head_stale: 'ask_again_later',
   sequencer_down: 'ask_again_later', sequencer_grace: 'ask_again_later', sequencer_unknown: 'ask_again_later',
-  pause_unread: 'ask_again_later',
+  pause_unread: 'ask_again_later', issuer_status_unread: 'ask_again_later',
   // a new listing still in its hold (0.6.9): an answer, not an outage, and never a buy; a genuine listing leaves the
   // hold by itself, so asking again later is the way on
   newly_listed: 'ask_again_later', listing_burst: 'ask_again_later', chain_unconfirmed: 'ask_again_later',
@@ -713,7 +736,7 @@ function openJournal (opts, onDecision) {
  *                                      threshold is refused ('needs_approval'). There is deliberately no per-call flag:
  *                                      an agent that could pass one could approve itself.
  */
-export function createGuard ({ endpoint = DEFAULT_ENDPOINT, fetchImpl = globalThis.fetch, timeoutMs = 8000, failOpen = false, maxRegistryAgeS = 900, crossCheck = !IN_BROWSER, retryDelayMs = 500, now = () => Date.now(), chainCheck = true, rpcUrl = BASE_RPC, policy: policyIn = null, approve = null, journal: journalIn = {}, onDecision = null } = {}) {
+export function createGuard ({ endpoint = DEFAULT_ENDPOINT, fetchImpl = globalThis.fetch, timeoutMs = 8000, failOpen = false, maxRegistryAgeS = 900, crossCheck = !IN_BROWSER, retryDelayMs = 500, now = () => Date.now(), chainCheck = true, rpcUrl = BASE_RPC, robinhoodRpcUrl = ROBINHOOD_RPC, policy: policyIn = null, approve = null, journal: journalIn = {}, onDecision = null } = {}) {
   if (typeof fetchImpl !== 'function') throw new Error('no fetch available: pass fetchImpl')
   if (onDecision != null && typeof onDecision !== 'function') throw new Error('onDecision must be a function')
   // The decision journal: every beforeBuy and beforeBuyMany outcome, in memory and optionally in a local file.
@@ -902,8 +925,8 @@ export function createGuard ({ endpoint = DEFAULT_ENDPOINT, fetchImpl = globalTh
   }
 
   // ── The chain itself, on Base (0.5.0): the token's pause and the sequencer, at one block ──────────────────────────
-  async function rpcBatch (calls) {
-    const r = await fetchImpl(rpcUrl, { ...FETCH_FRESH, method: 'POST', signal: AbortSignal.timeout(timeoutMs), headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify(calls.map((c, i) => ({ jsonrpc: '2.0', id: i + 1, ...c }))) })
+  async function rpcBatch (calls, url = rpcUrl) {
+    const r = await fetchImpl(url, { ...FETCH_FRESH, method: 'POST', signal: AbortSignal.timeout(timeoutMs), headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify(calls.map((c, i) => ({ jsonrpc: '2.0', id: i + 1, ...c }))) })
     if (!r || !r.ok) throw new Error(`the RPC answered HTTP ${r ? r.status : 'nothing'}`)
     const j = await readJsonCapped(r)
     if (!Array.isArray(j) || j.length !== calls.length) throw new Error('the RPC did not answer every call')
@@ -956,8 +979,133 @@ export function createGuard ({ endpoint = DEFAULT_ENDPOINT, fetchImpl = globalTh
    * that is no price, not a check that could not be made (pre-merge audit, 09.12). A pause that could not be read, with
    * the sequencer up, is `unknown`, and failOpen decides it. Any other decision is returned as it is.
    */
+  // One read of each Robinhood list in flight at a time, shared by the decisions that ask meanwhile (a batch); dropped
+  // the moment it settles, so nothing is kept between buys: a halt can start any minute.
+  const listInFlight = new Map()
+  function readRobinhoodList (url) {
+    let p = listInFlight.get(url)
+    if (!p) {
+      p = (async () => {
+        const r = await fetchImpl(url, { ...FETCH_FRESH, signal: AbortSignal.timeout(timeoutMs), headers })
+        if (!r || r.status !== 200) throw new Error(`HTTP ${r ? r.status : 'nothing'}`)
+        // The HTTP Date as parsed: NaN when absent or garbled; undatedOrStale decides what that means, in one place.
+        const date = r.headers && typeof r.headers.get === 'function' ? Date.parse(r.headers.get('date') || '') : NaN
+        return { body: await readJsonCapped(r), date }
+      })()
+      listInFlight.set(url, p)
+      p.then(() => listInFlight.delete(url), () => listInFlight.delete(url))
+    }
+    return p
+  }
+  const cleanErr = (e) => String(e && e.message || e).replace(/[a-z][a-z0-9+.-]*:\/\/\S+/gi, '<url>').slice(0, 160)
+  // A list is a reading of now only when it says when it was made, and that is within ROBINHOOD_LIST_MAX_AGE_S of this
+  // clock either way: no time at all (a cache that dropped the HTTP Date) is no reading of now, never more believed
+  // than a dated one (outside review of #541, round 2). null when the list may be read; otherwise why not.
+  const undatedOrStale = (ms, what) => {
+    // No time, or one that is not a time (a garbled HTTP Date parses to NaN): no reading of now.
+    if (!Number.isFinite(ms)) return `${what} carries no time (no HTTP Date${what === 'the price list' ? ', no generatedAt' : ''}), so it is no reading of now`
+    const age = Math.round((now() - ms) / 1000)
+    return Math.abs(age) > ROBINHOOD_LIST_MAX_AGE_S ? `${what} is dated ${age} s from this clock` : null
+  }
+  const onRobinhood = (x, token) => x && Array.isArray(x.deployments) && x.deployments.some((d) => d && String(d.chainId) === String(CHAIN_ID.robinhood) && String(d.contractAddress).toLowerCase() === token)
+  // Robinhood writes "" for no pending multiplier, and numbers as decimal strings: absent or "" is none; a number is
+  // read; anything else is undefined, never "none".
+  const multOf = (v) => (v == null || v === '' ? null : typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && /^\d{1,9}(\.\d{1,18})?$/.test(v) ? Number(v) : undefined)
+  /**
+   * Robinhood's own word on one token (0.7.0), each list read on its own so one that fails never hides what the other
+   * said: { assets, prices }. assets is { status, multiplier, pending, symbol }, { absent: true } (a list read now
+   * without the token), or { error }; prices is { halted } (true when any quote for the token says halted, false only
+   * for exactly one quote saying not halted, else null) or { error }. A list dated more than ROBINHOOD_LIST_MAX_AGE_S
+   * from this clock (its HTTP Date, or the quote's generatedAt), or carrying no time at all, is { error }. Never throws.
+   */
+  async function readRobinhoodIssuer (token) {
+    // Robinhood's APIs send no CORS headers: a page or a worker cannot read them, and says so instead of trying.
+    if (IN_BROWSER) { const error = 'Robinhood\'s lists cannot be read from a browser (no CORS headers)'; return { assets: { error }, prices: { error } } }
+    const [ra, rp] = await Promise.allSettled([readRobinhoodList(ROBINHOOD_ASSETS), readRobinhoodList(ROBINHOOD_PRICES)])
+    let assets
+    if (ra.status === 'rejected') assets = { error: `the asset list could not be read (${cleanErr(ra.reason)})` }
+    else if (!ra.value.body || !Array.isArray(ra.value.body.assets)) assets = { error: 'the asset list is not the shape the guard reads' }
+    else if (undatedOrStale(ra.value.date, 'the asset list')) assets = { error: undatedOrStale(ra.value.date, 'the asset list') }
+    else {
+      const a = ra.value.body.assets.find((x) => onRobinhood(x, token))
+      assets = !a ? { absent: true } : {
+        symbol: typeof a.tokenSymbol === 'string' && SYMBOL.test(a.tokenSymbol) ? a.tokenSymbol : null,
+        // Only a status of the issuer's own shape is repeated; anything else is no status.
+        status: typeof a.status === 'string' && /^[A-Z][A-Z_]{0,63}$/.test(a.status) ? a.status : null,
+        multiplier: multOf(a.currentMultiplier) ?? null,
+        pending: multOf(a.pendingMultiplier),
+      }
+    }
+    let prices
+    if (rp.status === 'rejected') prices = { error: `the price list could not be read (${cleanErr(rp.reason)})` }
+    else if (!rp.value.body || !Array.isArray(rp.value.body.quotes)) prices = { error: 'the price list is not the shape the guard reads' }
+    else {
+      const quotes = rp.value.body.quotes.filter((q) => onRobinhood(q, token))
+      // A halt read is a stop, whatever else the list says; "not halted" needs exactly one current quote saying so.
+      if (quotes.some((q) => q && q.isTradingHalt === true)) prices = { halted: true }
+      else {
+        const at = quotes.length === 1 && typeof quotes[0].generatedAt === 'string' && Number.isFinite(Date.parse(quotes[0].generatedAt)) ? Date.parse(quotes[0].generatedAt) : rp.value.date
+        prices = undatedOrStale(at, 'the price list') ? { error: undatedOrStale(at, 'the price list') }
+          : { halted: quotes.length === 1 && quotes[0].isTradingHalt === false ? false : null }
+      }
+    }
+    return { assets, prices }
+  }
+  /** The token's own paused() at Robinhood Chain's latest block: { block, block_time, head_age_s, paused } or { error }. */
+  async function readRobinhoodChain (token) {
+    try {
+      const [head] = await rpcBatch([{ method: 'eth_getBlockByNumber', params: ['latest', false] }], robinhoodRpcUrl)
+      const h = head && typeof head === 'object' ? head : null
+      const block = h && /^0x[0-9a-fA-F]{1,16}$/.test(String(h.number)) ? Number(BigInt(h.number)) : null
+      const time = h && /^0x[0-9a-fA-F]{1,16}$/.test(String(h.timestamp)) ? Number(BigInt(h.timestamp)) : null
+      if (block == null || time == null) return { error: 'no block' }
+      const rs = await rpcBatch([{ method: 'eth_chainId', params: [] }, { method: 'eth_call', params: [{ to: token, data: PAUSED }, '0x' + block.toString(16)] }], robinhoodRpcUrl)
+      // Only a hex chain id is read or repeated: an error item, or anything else, is a node that did not say.
+      if (typeof rs[0] !== 'string' || !/^0x[0-9a-fA-F]{1,16}$/.test(rs[0])) return { error: 'the RPC did not say its chain id' }
+      if (rs[0].toLowerCase() !== ROBINHOOD_CHAIN_HEX) return { error: 'the RPC is not Robinhood Chain (chain id ' + rs[0].toLowerCase() + ')' }
+      const v = rs[1]
+      const paused = typeof v === 'string' && WORD.test(v) && (BigInt(v) === 0n || BigInt(v) === 1n) ? BigInt(v) === 1n : null
+      return { block, block_time: new Date(time * 1000).toISOString(), head_age_s: Math.round(now() / 1000 - time), paused }
+    } catch (e) { return { error: cleanErr(e) } }
+  }
+  /**
+   * A decision that would allow a buy on Robinhood Chain, held to the issuer and the token (0.7.0), in this order:
+   * what was read against the buy (paused() true, a halt, a token the asset list does not have, an asset not active, a
+   * pending multiplier) refuses, whatever failOpen says and whatever else could not be read; then a chain not read or a
+   * head not current is `unknown` and never bought (no price is current); only then is a list or a field not read
+   * `unknown`, which failOpen decides.
+   */
+  async function withRobinhood (d, tokenAddress) {
+    const token = String(tokenAddress).toLowerCase()
+    const [{ assets: A, prices: P }, c] = await Promise.all([readRobinhoodIssuer(token), readRobinhoodChain(token)])
+    const onchain = c.error ? { error: c.error } : c
+    const errors = [A.error, P.error].filter(Boolean)
+    const issuer = { symbol: A.symbol ?? null, status: A.status ?? null, multiplier: A.multiplier ?? null, pending: A.absent || A.error ? null : A.pending, halted: P.error ? null : P.halted, on_asset_list: A.error ? null : !A.absent, errors }
+    const at = { onchain, issuer }
+    const stop = (code, why) => ({ ...d, ...at, allow: false, decision: 'paused', reason_code: code, reason: `${tokenAddress}${d.decision === 'listed' ? ' is listed, but' : ' (not confirmed as listed):'} ${why}. Not buying, whatever failOpen says.` })
+    const noPrice = (why, code) => ({ ...d, ...at, allow: false, decision: 'unknown', reason_code: code, reason: `${tokenAddress}: ${why}. Not buying while Robinhood Chain's head is not known to be current, whatever failOpen says.` })
+    const unknown = (why, code) => ({ ...d, ...at, allow: failOpen, decision: 'unknown', reason_code: code, reason: `${tokenAddress}: ${why}. ${failOpen ? 'Allowed because failOpen is set.' : 'Not buying on what could not be read.'}` })
+    if (!c.error && c.paused === true) return stop('paused', `the token says it is paused (paused(), read from Robinhood Chain at block ${c.block})`)
+    if (P.halted === true) return stop('halted', `Robinhood reports trading in the share halted (isTradingHalt, its price list read now)`)
+    // A token Robinhood's own asset list does not have, read now, is the issuer saying it is not theirs: no outage.
+    if (A.absent) return { ...d, ...at, allow: false, decision: 'unknown', reason_code: 'not_on_issuer_list', reason: `${tokenAddress} was answered as listed, but Robinhood's own asset list, read just now, does not have it on Robinhood Chain. Not buying, whatever failOpen says.` }
+    if (!A.error && A.status !== null && A.status !== ROBINHOOD_ACTIVE) return stop('issuer_inactive', `Robinhood lists the asset as ${A.status}, not active`)
+    // Pending as the server reads it (check_before_buy's multiplier_not_pending): set, and not the current one.
+    if (!A.error && A.pending != null && A.pending !== A.multiplier) return stop('multiplier_pending', `Robinhood lists a pending multiplier (${A.pending}, now ${A.multiplier ?? 'not given'}): a corporate action is due`)
+    if (c.error) return noPrice(`the token's paused() and Robinhood Chain's head could not be read (${c.error})`, 'chain_unreadable')
+    if (c.head_age_s < -HEAD_STALE_S) return noPrice(`Robinhood Chain's latest block from the RPC is ${-c.head_age_s} s ahead of this clock: the RPC or the clock is wrong`, 'head_ahead')
+    if (c.head_age_s > HEAD_STALE_S) return noPrice(`Robinhood Chain's latest block from the RPC is ${c.head_age_s} s old: the chain or the RPC has stopped, and no price is current`, 'head_stale')
+    if (errors.length) return unknown(`Robinhood's ${errors.join('; ')}; a halt not read is not "not halted"`, 'issuer_status_unread')
+    const unread = [P.halted === null ? 'isTradingHalt (exactly one quote for the token)' : null, A.status === null ? 'the asset\'s status' : null, A.pending === undefined ? 'the pending multiplier' : null].filter(Boolean)
+    if (unread.length) return unknown(`Robinhood's lists did not say ${unread.join(', ')} for ${A.symbol || 'the token'}`, 'issuer_status_unread')
+    if (c.paused !== false) return unknown(`paused() did not answer true or false at block ${c.block}; a pause not read is not "not paused"`, 'pause_unread')
+    return { ...d, ...at }
+  }
+
   async function withChain (d, { chain, tokenAddress }) {
-    if (chain !== 'base' || !chainCheck || !d || d.allow !== true) return d
+    if (!chainCheck || !d || d.allow !== true) return d
+    if (chain === 'robinhood') return withRobinhood(d, tokenAddress)
+    if (chain !== 'base') return d
     const c = await readChain(String(tokenAddress).toLowerCase())
     const onchain = c.error ? { error: c.error } : c
     const unknown = (why, code) => ({ ...d, allow: failOpen, decision: 'unknown', reason_code: code, reason: `${tokenAddress}: ${why}. ${failOpen ? 'Allowed because failOpen is set.' : 'Not buying on a chain that could not say.'}`, onchain })

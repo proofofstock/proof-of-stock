@@ -1,0 +1,208 @@
+{
+  "_finding": "Since 0.7.0 the guard reads Robinhood Chain before it allows a buy there (sourceless-checks audit, owner 15.12; outside review of #541): Robinhood's asset list (status, current and pending multiplier) and price list (isTradingHalt of the quote for this contract), each read on its own, and the token's paused() at the latest block of a Robinhood Chain node. What was read against the buy (paused, any quote halted, a token off the asset list, a status not active, a pending multiplier) refuses whatever failOpen says and whatever else failed; then a chain not read or a head not current is unknown and never bought; only then is a list or field not read (down, not the shape, dated more than 300 s from the clock, or not dated at all) unknown, which failOpen decides. Until 0.6.8 the guard returned early off Base and read none of it. Robinhood writes pendingMultiplier \"\" for none (live probe 15.12).",
+  "target": "packages/proofofstock-guard/index.mjs",
+  "runner": [
+    "node",
+    "packages/proofofstock-guard/index.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "Robinhood Chain is not read (the 0.6.8 early return)",
+      "find": "    if (chain === 'robinhood') return withRobinhood(d, tokenAddress)\n",
+      "replace": "",
+      "expect": "FAIL Robinhood Chain: a trading halt (isTradingHalt true) is never bought (failOpen false)"
+    },
+    {
+      "name": "failOpen lets a halt through",
+      "find": "const stop = (code, why) => ({ ...d, ...at, allow: false,",
+      "replace": "const stop = (code, why) => ({ ...d, ...at, allow: failOpen,",
+      "expect": "FAIL Robinhood Chain: a trading halt (isTradingHalt true) is never bought (failOpen true)"
+    },
+    {
+      "name": "paused() true is not read as a pause",
+      "find": "if (!c.error && c.paused === true) return stop(",
+      "replace": "if (false) return stop(",
+      "expect": "FAIL Robinhood Chain: paused() true is never bought (failOpen false)"
+    },
+    {
+      "name": "the halt is not read",
+      "find": "if (P.halted === true) return stop(",
+      "replace": "if (false) return stop(",
+      "expect": "FAIL Robinhood Chain: a trading halt (isTradingHalt true) is never bought (failOpen false)"
+    },
+    {
+      "name": "a halt needs every quote to say it",
+      "find": "if (quotes.some((q) => q && q.isTradingHalt === true)) prices = { halted: true }",
+      "replace": "if (quotes.length === 1 && quotes[0].isTradingHalt === true) prices = { halted: true }",
+      "expect": "FAIL Robinhood Chain: any quote for the token that says halted stops it, even beside one that does not (failOpen true)"
+    },
+    {
+      "name": "an asset that is not active is bought",
+      "find": "if (!A.error && A.status !== null && A.status !== ROBINHOOD_ACTIVE) return stop(",
+      "replace": "if (false) return stop(",
+      "expect": "FAIL Robinhood Chain: an asset that is not ASSET_STATUS_ACTIVE is never bought (failOpen false)"
+    },
+    {
+      "name": "a pending multiplier is bought",
+      "find": "if (!A.error && A.pending != null && A.pending !== A.multiplier) return stop(",
+      "replace": "if (false) return stop(",
+      "expect": "FAIL Robinhood Chain: a pending multiplier (8 for 1) is never bought: a corporate action is due (failOpen false)"
+    },
+    {
+      "name": "a pending multiplier is pending only beside a current one",
+      "find": "if (!A.error && A.pending != null && A.pending !== A.multiplier) return stop(",
+      "replace": "if (!A.error && A.pending != null && A.multiplier != null && A.pending !== A.multiplier) return stop(",
+      "expect": "FAIL ...a pending multiplier beside no current one is pending too, never unknown"
+    },
+    {
+      "name": "Robinhood's empty pendingMultiplier is read as unreadable",
+      "find": "const multOf = (v) => (v == null || v === '' ? null :",
+      "replace": "const multOf = (v) => (v == null ? null :",
+      "expect": "FAIL Robinhood Chain: Robinhood's live shape, pendingMultiplier \"\" beside a decimal-string multiplier, is none pending: allowed"
+    },
+    {
+      "name": "the two lists read as one again (one failing hides the other)",
+      "find": "const [ra, rp] = await Promise.allSettled([readRobinhoodList(ROBINHOOD_ASSETS), readRobinhoodList(ROBINHOOD_PRICES)])",
+      "replace": "const [ra, rp] = await Promise.all([readRobinhoodList(ROBINHOOD_ASSETS), readRobinhoodList(ROBINHOOD_PRICES)]).then((v) => v.map((value) => ({ status: 'fulfilled', value })), (e) => [{ status: 'rejected', reason: e }, { status: 'rejected', reason: e }])",
+      "expect": "FAIL Robinhood Chain: the price list down, the asset list saying not active is issuer_inactive, refused with failOpen set"
+    },
+    {
+      "name": "a failed list hides the stops read from the other",
+      "find": "if (!A.error && A.status !== null && A.status !== ROBINHOOD_ACTIVE) return stop(",
+      "replace": "if (errors.length) return unknown('a list failed', 'issuer_status_unread'); if (!A.error && A.status !== null && A.status !== ROBINHOOD_ACTIVE) return stop(",
+      "expect": "FAIL Robinhood Chain: the price list down, the asset list saying not active is issuer_inactive, refused with failOpen set"
+    },
+    {
+      "name": "a token off the asset list is an outage failOpen decides",
+      "find": "if (A.absent) return { ...d, ...at, allow: false,",
+      "replace": "if (A.absent) return { ...d, ...at, allow: failOpen,",
+      "expect": "FAIL Robinhood Chain: a token Robinhood's asset list, read now, does not have is the issuer saying it is not theirs: not_on_issuer_list, refused (failOpen true)"
+    },
+    {
+      "name": "a halt not read is read as not halted",
+      "find": "const unread = [P.halted === null ? 'isTradingHalt (exactly one quote for the token)' : null,",
+      "replace": "const unread = [null,",
+      "expect": "FAIL Robinhood Chain: an isTradingHalt that is not there is unknown, not \"not halted\": refused, and failOpen lets it through, marked"
+    },
+    {
+      "name": "lists that could not be read are fine",
+      "find": "    if (errors.length) return unknown(",
+      "replace": "    if (errors.length) return { ...d, ...at }; if (false) return unknown(",
+      "expect": "FAIL Robinhood Chain: an asset list that answers 503 is unknown, not \"not halted\": refused, and failOpen lets it through, marked"
+    },
+    {
+      "name": "a list not read is told before a stale head",
+      "find": "    if (c.error) return noPrice(`the token's paused()",
+      "replace": "    if (errors.length) return unknown('a list', 'issuer_status_unread')\n    if (c.error) return noPrice(`the token's paused()",
+      "expect": "FAIL Robinhood Chain: a head 300 s old and the asset list down is head_stale, never bought, whatever failOpen says"
+    },
+    {
+      "name": "a stale asset list is believed",
+      "find": "else if (undatedOrStale(ra.value.date, 'the asset list')) assets =",
+      "replace": "else if (false) assets =",
+      "expect": "FAIL Robinhood Chain: an asset list dated 15 minutes ago is unknown, not \"not halted\": refused, and failOpen lets it through, marked"
+    },
+    {
+      "name": "a stale quote is believed",
+      "find": "prices = undatedOrStale(at, 'the price list') ?",
+      "replace": "prices = false ?",
+      "expect": "FAIL Robinhood Chain: a quote generated 15 minutes ago is unknown, not \"not halted\": refused, and failOpen lets it through, marked"
+    },
+    {
+      "name": "a list ahead of the clock is believed",
+      "find": "return Math.abs(age) > ROBINHOOD_LIST_MAX_AGE_S ? `${what} is dated",
+      "replace": "return age > ROBINHOOD_LIST_MAX_AGE_S ? `${what} is dated",
+      "expect": "FAIL Robinhood Chain: an asset list dated 15 minutes ahead of this clock is unknown, not \"not halted\": refused, and failOpen lets it through, marked"
+    },
+    {
+      "name": "a pause not read is not paused",
+      "find": "    if (c.paused !== false) return unknown(`paused()",
+      "replace": "    if (false) return unknown(`paused()",
+      "expect": "FAIL Robinhood Chain: paused() that reverts is pause_unread: refused, and failOpen decides"
+    },
+    {
+      "name": "a chain that could not be read lets failOpen buy",
+      "find": "    if (c.error) return noPrice(`the token's paused()",
+      "replace": "    if (c.error) return unknown(`the token's paused()",
+      "expect": "FAIL Robinhood Chain: a node that answers 502 is chain_unreadable, never bought, whatever failOpen says"
+    },
+    {
+      "name": "a stale head lets failOpen buy",
+      "find": "if (c.head_age_s > HEAD_STALE_S) return noPrice(`Robinhood Chain's",
+      "replace": "if (c.head_age_s > HEAD_STALE_S) return unknown(`Robinhood Chain's",
+      "expect": "FAIL Robinhood Chain: a latest block 300 s old is head_stale, never bought, whatever failOpen says"
+    },
+    {
+      "name": "a head ahead of the clock lets failOpen buy",
+      "find": "if (c.head_age_s < -HEAD_STALE_S) return noPrice(`Robinhood Chain's",
+      "replace": "if (c.head_age_s < -HEAD_STALE_S) return unknown(`Robinhood Chain's",
+      "expect": "FAIL Robinhood Chain: a latest block 300 s ahead of the clock is head_ahead, never bought, whatever failOpen says"
+    },
+    {
+      "name": "any node will do",
+      "find": "if (rs[0].toLowerCase() !== ROBINHOOD_CHAIN_HEX) return",
+      "replace": "if (false) return",
+      "expect": "FAIL Robinhood Chain: a node that is Base, not Robinhood Chain is chain_unreadable, never bought, whatever failOpen says"
+    },
+    {
+      "name": "a chain id that is not hex is read and repeated",
+      "find": "if (typeof rs[0] !== 'string' || !/^0x[0-9a-fA-F]{1,16}$/.test(rs[0])) return { error: 'the RPC did not say its chain id' }",
+      "replace": "if (typeof rs[0] !== 'string') return { error: 'the RPC did not say its chain id' }",
+      "expect": "FAIL Robinhood Chain: a chain id that is not a hex number is chain_unreadable, and only a hex chain id is ever repeated in the reason"
+    },
+    {
+      "name": "paused() is read at whatever block the node likes",
+      "find": "{ method: 'eth_call', params: [{ to: token, data: PAUSED }, '0x' + block.toString(16)] }",
+      "replace": "{ method: 'eth_call', params: [{ to: token, data: PAUSED }, 'latest'] }",
+      "expect": "FAIL ...paused() is read at the latest block's number, on a node that says it is Robinhood Chain"
+    },
+    {
+      "name": "a wrong paused() selector",
+      "find": "export const PAUSED = '0x5c975abb'",
+      "replace": "export const PAUSED = '0x5c975abc'",
+      "expect": "FAIL Robinhood Chain: an active, unhalted, unpaused token with no pending multiplier is allowed, and the decision carries what was read"
+    },
+    {
+      "name": "a wrong asset list URL",
+      "find": "export const ROBINHOOD_ASSETS = 'https://api.robinhood.com/rhj/assets'",
+      "replace": "export const ROBINHOOD_ASSETS = 'https://api.robinhood.com/rhj/asset'",
+      "expect": "FAIL Robinhood Chain: an active, unhalted, unpaused token with no pending multiplier is allowed, and the decision carries what was read"
+    },
+    {
+      "name": "addresses matched case-sensitively",
+      "find": "String(d.contractAddress).toLowerCase() === token)",
+      "replace": "String(d.contractAddress) === token)",
+      "expect": "FAIL Robinhood Chain: an active, unhalted, unpaused token with no pending multiplier is allowed, and the decision carries what was read"
+    },
+    {
+      "name": "no read shared in flight",
+      "find": "    let p = listInFlight.get(url)\n",
+      "replace": "    let p = null\n",
+      "expect": "FAIL ...two decisions at once share one read of each list in flight; nothing is kept once it settles"
+    },
+    {
+      "name": "the node's URL is repeated in the reason",
+      "find": "  const cleanErr = (e) => String(e && e.message || e).replace(/[a-z][a-z0-9+.-]*:\\/\\/\\S+/gi, '<url>').slice(0, 160)",
+      "replace": "  const cleanErr = (e) => String(e && e.message || e).slice(0, 160)",
+      "expect": "FAIL Robinhood Chain: a node that cannot be reached is chain_unreadable, and its URL (a key in its path) is not in the reason"
+    },
+    {
+      "name": "an undated list is read as a reading of now",
+      "find": "    if (!Number.isFinite(ms)) return `${what} carries no time",
+      "replace": "    if (false) return `${what} carries no time",
+      "expect": "FAIL Robinhood Chain: a list that carries no time at all is no reading of now: issuer_status_unread, never an allow without failOpen"
+    },
+    {
+      "name": "the quote's generatedAt does not date the price list",
+      "find": "const at = quotes.length === 1 && typeof quotes[0].generatedAt === 'string'",
+      "replace": "const at = false && typeof quotes[0].generatedAt === 'string'",
+      "expect": "FAIL ...a price list with no HTTP Date but a fresh generatedAt on its quote is dated, and read"
+    },
+    {
+      "name": "a garbled HTTP Date is believed",
+      "find": "    if (!Number.isFinite(ms)) return `${what} carries no time",
+      "replace": "    if (ms == null) return `${what} carries no time",
+      "expect": "FAIL Robinhood Chain: an asset list whose HTTP Date is not a date carries no time: issuer_status_unread, never an allow without failOpen"
+    }
+  ]
+}

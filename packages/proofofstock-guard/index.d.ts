@@ -72,6 +72,32 @@ export interface ChainReading {
   sequencer: { state: 'up' | 'grace' | 'down' | 'unknown', status_since: string | null }
 }
 
+/** What the guard read on Robinhood Chain itself (0.7.0), at the latest block: the token's own paused(). */
+export interface RobinhoodChainReading {
+  block: number
+  block_time: string
+  /** seconds between the block's time and the guard's clock */
+  head_age_s: number
+  /** paused(): true, false, or null when the call did not answer one word, 0 or 1 */
+  paused: boolean | null
+}
+
+/** Robinhood's own word on the token (0.7.0), from its asset and price lists read for this decision. */
+export interface RobinhoodIssuerReading {
+  symbol: string | null
+  /** the asset's status; only ASSET_STATUS_ACTIVE is bought; null when the list gave none */
+  status: string | null
+  multiplier: number | null
+  /** the pending multiplier: null when none is pending (Robinhood writes ""); undefined when the list gave one the guard could not read */
+  pending?: number | null
+  /** true when any quote for the token says halted; false only when exactly one current quote says not halted; else null */
+  halted: boolean | null
+  /** whether Robinhood's asset list, read now, has the token on Robinhood Chain; null when it was not read */
+  on_asset_list: boolean | null
+  /** why a list was not read (down, not the shape, dated too far from the clock); empty when both were */
+  errors: string[]
+}
+
 export interface Decision {
   allow: boolean
   /** `paused`: listed, but the issuer has paused TRANSFER, MINT or BURN on chain; never allowed, failOpen or not */
@@ -104,8 +130,10 @@ export interface Decision {
   use_instead: string | null
   verify: VerifyBody | { error: string } | null
   cross_check?: CrossCheck
-  /** on Base, for a decision that would allow a buy: what the chain said, or why it could not say */
-  onchain?: ChainReading | { error: string }
+  /** for a decision that would allow a buy, what the chain said, or why it could not say: Base (0.5.0), Robinhood Chain (0.7.0) */
+  onchain?: ChainReading | RobinhoodChainReading | { error: string }
+  /** on Robinhood Chain, for a decision that would allow a buy: Robinhood's status, multiplier and halt, or why they could not be read (0.7.0) */
+  issuer?: RobinhoodIssuerReading | { error: string }
 }
 
 export interface GuardOptions {
@@ -120,10 +148,13 @@ export interface GuardOptions {
   maxRegistryAgeS?: number
   /** also read the issuer's own list and require the address on it; default true outside a browser, false in one */
   crossCheck?: boolean
-  /** on Base, read the token's pause and the sequencer from the chain before allowing a buy; default true */
+  /** read the chain before allowing a buy; default true. Base: the token's pause and the sequencer. Robinhood Chain (0.7.0):
+   *  the token's paused() and the head's age, and Robinhood's own status, pending multiplier and isTradingHalt */
   chainCheck?: boolean
   /** the Base JSON-RPC the chain is read from; default https://mainnet.base.org */
   rpcUrl?: string
+  /** the Robinhood Chain JSON-RPC paused() is read from (0.7.0); default https://rpc.mainnet.chain.robinhood.com */
+  robinhoodRpcUrl?: string
   retryDelayMs?: number
   /** the clock, for tests (ms) */
   now?: () => number
@@ -232,11 +263,13 @@ export type ReasonAction = 'buy_ok' | 'do_not_buy' | 'ask_human' | 'ask_again_la
 export type ReasonCode =
   | 'listed'
   | 'impostor' | 'not_listed' | 'wrong_stock' | 'paused' | 'delisted' | 'invalid_input' | 'prefix_mismatch' | 'other_issuer'
+  | 'halted' | 'issuer_inactive' | 'multiplier_pending'
   | 'other_issuer_list' | 'not_on_issuer_list' | 'identity_unreadable' | 'issuer_names_other' | 'issuer_contradicts' | 'malformed'
   | 'factory_conflict' | 'issuer_prefix_mismatch'
   | 'no_amount' | 'max_per_buy' | 'max_per_day' | 'ticker_denied' | 'ticker_not_allowed' | 'max_gap' | 'needs_approval'
   | 'registry_unavailable' | 'rate_limited' | 'no_list_proof' | 'list_stale' | 'list_too_old' | 'issuer_list_unconfirmed'
   | 'chain_unreadable' | 'head_ahead' | 'head_stale' | 'sequencer_down' | 'sequencer_grace' | 'sequencer_unknown' | 'pause_unread'
+  | 'issuer_status_unread'
   | 'newly_listed' | 'listing_burst' | 'chain_unconfirmed' | 'listing_held'
 /** Each code with its action when the buy is refused; listed is buy_ok. */
 export const REASON_CODES: Readonly<Record<ReasonCode, ReasonAction>>
@@ -323,6 +356,17 @@ export const SEQUENCER_FEED: string
 export const SEQUENCER_GRACE_S: number
 /** A latest block older than this many seconds means the chain could not say: 120. */
 export const HEAD_STALE_S: number
+/** Robinhood Chain's public JSON-RPC, the guard's default for paused() there (0.7.0). */
+export const ROBINHOOD_RPC: string
+/** paused() (OpenZeppelin Pausable) selector, read on Robinhood Chain (0.7.0). */
+export const PAUSED: string
+/** Robinhood's asset list (status, multipliers, deployments) and price list (isTradingHalt), read on Robinhood Chain (0.7.0). */
+export const ROBINHOOD_ASSETS: string
+export const ROBINHOOD_PRICES: string
+/** The only asset status under which a Robinhood token is bought: ASSET_STATUS_ACTIVE. */
+export const ROBINHOOD_ACTIVE: string
+/** A Robinhood list dated further than this from the guard's clock (HTTP Date, or the quote's generatedAt) is not read: 300 s. */
+export const ROBINHOOD_LIST_MAX_AGE_S: number
 /** The most bytes of any one answer the guard reads: 8 MiB. */
 export const MAX_BODY_BYTES: number
 /** An answer's JSON, read up to `max` bytes (default MAX_BODY_BYTES); a larger one throws. */
