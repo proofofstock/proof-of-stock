@@ -47,12 +47,17 @@ export interface VerifyBody {
 export interface VerifyResult { status: 'ok' | 'unavailable' | 'error', body: VerifyBody | { error: string } | null }
 export interface VerifyManyResult { status: 'ok' | 'unavailable' | 'error', body: { results: VerifyBody[], list_proofs: (ListProof | null)[] } | { error: string } | null }
 
+/** Why the issuer's own source counts as unread (0.6.9). */
+export type SourceDown = 'registry_unavailable' | 'no_list_proof' | 'stale' | 'too_old' | 'unknown_age' | 'cross_check_throttled' | 'cross_check_unavailable' | 'cross_check_no_recipe'
+
 export interface CrossCheck {
   status: 'match' | 'list_changed' | 'issuer_unavailable' | 'no_recipe'
   address_in_issuer_list: boolean | null
   issuer_sha256: string | null
   /** The symbol the issuer's own list gives the address (0.4.2), when it is on the list and has a ticker's shape. */
   issuer_symbol?: string | null
+  /** With issuer_unavailable (0.6.9): true when the issuer answered 429. */
+  throttled?: boolean
 }
 
 /** What the guard read from Base itself (0.5.0), at the latest block. */
@@ -75,7 +80,7 @@ export interface Decision {
    *  unknown one of no_list_proof, list_stale, list_too_old, issuer_list_unconfirmed, not_on_issuer_list, identity_unreadable,
    *  issuer_names_other, issuer_contradicts, prefix_mismatch, other_issuer, other_issuer_list, registry_unavailable,
    *  rate_limited, malformed, factory_conflict, issuer_prefix_mismatch, chain_unreadable, head_ahead, head_stale,
-   *  sequencer_down, sequencer_grace, sequencer_unknown, pause_unread, delisted (also on not_listed, when the answer says
+   *  sequencer_down, sequencer_grace, sequencer_unknown, pause_unread, newly_listed, listing_burst, chain_unconfirmed (0.6.9), delisted (also on not_listed, when the answer says
    *  when). The reason text may change; this does not. */
   reason_code?: ReasonCode
   /** what to do with it (0.6.6): buy_ok for an allow, otherwise its code's action (REASON_CODES) */
@@ -92,6 +97,8 @@ export interface Decision {
   approval?: 'yes' | 'no' | 'error' | 'unavailable'
   /** with a policy, on an allow: the hold on the day's dollars this buy took; pass it to recordBuy or releaseBuy */
   hold_id?: string
+  /** With decision 'unknown' and allow false (0.6.9): which issuer source could not be read. Never bought, whatever failOpen says. */
+  source_down?: SourceDown
   reason: string
   /** On an impostor only: the issuer's contract, lowercase, and only when the guard found it on the issuer's own list itself (and, on Base, in the issuer's address form); otherwise null. */
   use_instead: string | null
@@ -230,6 +237,7 @@ export type ReasonCode =
   | 'no_amount' | 'max_per_buy' | 'max_per_day' | 'ticker_denied' | 'ticker_not_allowed' | 'max_gap' | 'needs_approval'
   | 'registry_unavailable' | 'rate_limited' | 'no_list_proof' | 'list_stale' | 'list_too_old' | 'issuer_list_unconfirmed'
   | 'chain_unreadable' | 'head_ahead' | 'head_stale' | 'sequencer_down' | 'sequencer_grace' | 'sequencer_unknown' | 'pause_unread'
+  | 'newly_listed' | 'listing_burst' | 'chain_unconfirmed' | 'listing_held'
 /** Each code with its action when the buy is refused; listed is buy_ok. */
 export const REASON_CODES: Readonly<Record<ReasonCode, ReasonAction>>
 export const REASON_ACTIONS: readonly ReasonAction[]
@@ -293,6 +301,8 @@ export const ISSUER_LIST_TTL_MS: number
 export const CONTRADICTED: ReadonlySet<string>
 /** The fetch options every read of the guard carries: no HTTP cache, no redirect followed. */
 export const FETCH_FRESH: Readonly<{ cache: 'no-store', redirect: 'error' }>
+/** The server's reasons for no verdict on a new listing still in its hold (newly_listed: 6 h; listing_burst: more than K new in one read, 24 h; chain_unconfirmed): never bought, failOpen or not (0.6.9). Read-only: add, delete and clear throw. */
+export const NEW_LISTING_HELD: ReadonlySet<string>
 /** How long a failed read of an issuer's list is kept, in ms. */
 export const ISSUER_FAIL_TTL_MS: number
 /** Pages of an issuer's list the guard follows. */

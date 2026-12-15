@@ -62,9 +62,9 @@
     },
     {
       "name": "an exact row under a partial verdict resolves",
-      "find": "  if (found.coverage_verdict !== 'definite' || !Array.isArray(found.lists_unread) || found.lists_unread.length > 0) throw unreadList(chain)\n",
+      "find": "  if (found.coverage_verdict !== 'definite' && !heldOnly) throw unreadList(chain)\n",
       "replace": "",
-      "expect": "FAIL an exact row under a partial verdict"
+      "expect": "FAIL an exact row under a partial verdict, no list unread"
     },
     {
       "name": "a list the search could not read is ignored",
@@ -86,9 +86,27 @@
     },
     {
       "name": "a search without lists_unread reads as none unread",
-      "find": " || !Array.isArray(found.lists_unread) || found.lists_unread.length > 0) throw unreadList(chain)",
-      "replace": " || (Array.isArray(found.lists_unread) && found.lists_unread.length > 0)) throw unreadList(chain)",
+      "find": "  if (!Array.isArray(found.lists_unread) || found.lists_unread.length > 0) throw unreadList(chain)",
+      "replace": "  if (Array.isArray(found.lists_unread) && found.lists_unread.length > 0) throw unreadList(chain)",
       "expect": "FAIL an exact row while the search does not say which lists it could not read"
+    },
+    {
+      "name": "a held row of another ticker resolves the ticker",
+      "find": "byTicker(found.held.filter((h) => h && h.chain === chain && h.match_quality === 'exact'), ticker, found.query_normalized).length > 0",
+      "replace": "found.held.length > 0",
+      "expect": "FAIL an exact row under verdict none, no list unread, a held row for another ticker"
+    },
+    {
+      "name": "a held row on another chain resolves the ticker",
+      "find": "byTicker(found.held.filter((h) => h && h.chain === chain && h.match_quality === 'exact')",
+      "replace": "byTicker(found.held.filter((h) => h && h.match_quality === 'exact')",
+      "expect": "FAIL an exact row under verdict none, a held row of the ticker on another chain"
+    },
+    {
+      "name": "a held exact row is an unread list",
+      "find": "  if (found.coverage_verdict !== 'definite' && !heldOnly) throw unreadList(chain)",
+      "replace": "  if (found.coverage_verdict !== 'definite') throw unreadList(chain)",
+      "expect": "FAIL a held exact row with every list read resolves to it, marked held"
     }
   ]
 }

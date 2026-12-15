@@ -1,0 +1,70 @@
+{
+  "_finding": "Outside audit of #492, 11.12.2026: every doubt about a listing must hold, never list. No baseline means the chain vouches for each address; a recorded mismatch always holds; a confirmation counts only from two operators and after the (re-)listing; an unknown time or clock holds.",
+  "target": "evm/core/stocks/listing-hold.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/listing-hold.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a mismatch holds only where a check was due",
+      "find": "  if (check && check.status === 'mismatch') return",
+      "replace": "  if (needsChainCheck && firstListedAt >= CHAIN_CHECK_FROM && check && check.status === 'mismatch') return",
+      "expect": "FAIL a recorded mismatch holds even an old listing that needs no check"
+    },
+    {
+      "name": "a clock that is not a number lists",
+      "find": "  if (!Number.isFinite(now)) return { reason: 'newly_listed', since, listed_since: since, hold_until: null, evidence: null }\n",
+      "replace": "",
+      "expect": "FAIL a clock that is not a number holds"
+    },
+    {
+      "name": "one operator confirms",
+      "find": "ops.size >= 2",
+      "replace": "ops.size >= 1",
+      "expect": "FAIL a confirmation from one operator, or one operator twice, does not release"
+    },
+    {
+      "name": "a stale confirmation releases a re-listing",
+      "find": "&& Date.parse(check.at) >= (known ? firstListedAt : unverified && firstListedAt === 0 ? 0 : Infinity))",
+      "replace": ")",
+      "expect": "FAIL a confirmation older than the (re-)listing does not release it"
+    },
+    {
+      "name": "an unvouched baseline is trusted",
+      "find": "  const unverified = baselineUnverified === true\n",
+      "replace": "  const unverified = false\n",
+      "expect": "FAIL no baseline: an issuer address unconfirmed on chain has no verdict"
+    },
+    {
+      "name": "an unvouched baseline skips the window from its creation",
+      "find": "    if (now - made < holdMs) return",
+      "replace": "    if (false) return",
+      "expect": "FAIL ...confirmed but created on chain within the window"
+    },
+    {
+      "name": "an unvouched baseline with no creation time lists",
+      "find": "    if (!Number.isFinite(made)) return { reason: 'chain_unconfirmed', since: null, listed_since: null, evidence: pending }\n",
+      "replace": "",
+      "expect": "FAIL ...confirmed with no creation time: no verdict"
+    },
+    {
+      "name": "time 0 is a 1970 listing again",
+      "find": "  const known = Number.isFinite(firstListedAt) && firstListedAt > 0 && firstListedAt < 8.64e15\n",
+      "replace": "  const known = Number.isFinite(firstListedAt)\n",
+      "expect": "FAIL time 0 without baselineUnverified is no time"
+    },
+    {
+      "name": "a window that is no number lists at once",
+      "find": "  if (!(Number.isFinite(holdMs) && holdMs > 0) || !(Number.isFinite(burstMs) && burstMs > 0)) return",
+      "replace": "  if (false) return",
+      "expect": "FAIL holdMs left out, NaN, zero or negative: held, never listed at once"
+    },
+    {
+      "name": "an inherited key reads as a growth cap",
+      "find": "  return Object.hasOwn(LIST_GROWTH_MAX, issuer) ? LIST_GROWTH_MAX[issuer] : GROWTH_FALLBACK",
+      "replace": "  return LIST_GROWTH_MAX[issuer] ?? GROWTH_FALLBACK",
+      "expect": "FAIL an inherited key is no issuer"
+    }
+  ]
+}

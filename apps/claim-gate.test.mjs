@@ -94,7 +94,7 @@ fs.writeFileSync(path.join(bpeg, 'mirror.json'), JSON.stringify({ schema: 2, cha
 fs.writeFileSync(path.join(rpeg, 'mirror.json'), JSON.stringify({ schema: 2, chain: 'robinhood', issuer: 'robinhood', factory: '0x4783c67b63de2b358ac5951a7d41f47a38f3c046', topic0: '0xd9b0c6a1c0de228715ad0fa09f3259686ee84f8cc675e03ef7e47a9cdafa76d6', from_block: 0, scanned_to: 100000, last_ok: lastOk(100000), last_error: null, updated_at: new Date(T0 - 60e3).toISOString(), tokens: [tok(R, 20000)] }))
 
 async function boot (listLocks, coFailAfter = Infinity) {
-  const app = createStocksWeb({ listLocks, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl, now: () => now, log: () => {},
+  const app = createStocksWeb({ listLocks, listingHold: { enabled: false }, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl, now: () => now, log: () => {},
     analytics: { enabled: false }, exam: { url: null }, b20: { enabled: false }, coIssuers: { readers: { ondo: coReader(coFailAfter) } } })
   const { port } = await app.start(0, '127.0.0.1')
   await new Promise((r) => setTimeout(r, 30)) // the co-issuer read is not awaited by start()

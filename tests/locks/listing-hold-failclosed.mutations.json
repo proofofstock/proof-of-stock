@@ -1,0 +1,16 @@
+{
+  "_finding": "Review 11.12.2026 (final pass): the fail-closed cases had no run with the hold on. With it on, a list that cannot vouch (never loaded, stale, empty, cut by half) still gives no verdict, and a refused read is no removal that would re-stamp every address. (An empty answer is also refused by the shrink rule whenever there is an earlier list, so only that rule is mutated here.)",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/listing-hold.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a list cut by half is taken",
+      "find": "      if (prev && records.length * 2 < prev.length) throw new Error(`${chain}: the issuer list shrank from ${prev.length} to ${records.length} in one read`)",
+      "replace": "",
+      "expect": "FAIL the issuer back"
+    }
+  ]
+}

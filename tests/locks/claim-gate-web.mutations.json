@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "the gate does not check the co-issuer lists",
-      "find": "      return own.has(a) || co.has(a) ? CLAIM.listed : CLAIM.ok",
-      "replace": "      return own.has(a) ? CLAIM.listed : CLAIM.ok",
+      "find": "      return own.has(a) || co.has(a) ? CLAIM.listed : removed(a) ? CLAIM.removed : CLAIM.ok",
+      "replace": "      return own.has(a) ? CLAIM.listed : removed(a) ? CLAIM.removed : CLAIM.ok",
       "expect": "FAIL B /verify: no open case (listLocks true)"
     },
     {

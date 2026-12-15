@@ -44,6 +44,7 @@ curl -s 'https://proofofstock.com/verify?chain=base&address=0xb20000000000000000
 - [`GET /anchors/`](#route-anchors)
 - [`GET /tokenlist.json`](#route-tokenlist)
 - [`GET /denylist.json`](#route-denylist)
+- [`GET /api/denylist/decisions`](#route-denylist-decisions)
 - [The agent test](#route-agent-test)
 - [`GET /api/signals` and webhooks](#route-signals)
 - [Paid passes (x402)](#paid-passes)
@@ -169,8 +170,9 @@ is still not listed. With `addresses`, one held address fails the whole batch wi
 | 200 | the result | `Cache-Control: public, max-age=300` when listed, `max-age=60` otherwise; `Access-Control-Allow-Origin: *` |
 | 400 | `chain must be one of base, robinhood` or `address must be 0x followed by 40 hex characters` | CORS |
 | 400 | with no `address` and no `addresses` at all: `{ "error", "example", "docs" }`, an error that shows one working request (`example`) and links this section (`docs`) | CORS |
-| 503 | `{ "error": "registry unavailable", "registries_checked", "chain", "address", "registry_age_s", "checked_at" }`: the registry was never read, or was read more than 900 s ago | `Cache-Control: no-store`, `Retry-After: 60`, CORS |
+| 503 | `{ "error": "registry unavailable", "reason": "registry_unavailable", "registries_checked", "chain", "address", "registry_age_s", "checked_at" }`: the registry was never read, or was read more than 900 s ago. The `reason` (since 11.12) tells a client this from an outage of the site itself: the issuer's list is unread, so a guard refuses it whatever `failOpen` says | `Cache-Control: no-store`, `Retry-After: 60`, CORS |
 | 503 | `{ "error": "no verdict: the issuer list names this address, but the chain does not back it", "reason", "held_since", "registries_checked", "chain", "address", "registry_age_s", "checked_at", "issuer_factory" }`: the record is held by the list locks. `reason` is `issuer_prefix_mismatch` (on Base, no pinned prefix), `factory_check_unavailable` (no factory mirror we trust), `factory_conflict` (the factory never created it, or the chain took a creation back) or `awaiting_factory_confirmation` (a new listing not yet seen created, or not yet confirmed by the second RPC). `held_since` is when the address first appeared on the issuer's list, or null | `Cache-Control: no-store`, `Retry-After: 60`, CORS |
+| 503 | the same body for a new listing in its hold, with `error` saying which and `reason` one of `newly_listed` (on the issuer's list less than 6 hours, or since a time we do not know; a removed address added back is new again), `listing_burst` (one of more than K new addresses in one read: 50 for Coinbase, 20 for the others; held 24 hours, then the chain check) or `chain_unconfirmed` (two operators' nodes have not both shown the issuer's deployer creating it through the issuer's factory). When two operators' nodes both show its creation was not the issuer's, the `reason` is `factory_conflict`: the chain contradicts the list. Every hold answer carries `held: true` except `factory_check_unavailable` (our own mirror outage), so a client can refuse a hold reason it does not know yet. It also carries `listed_since` (when the address was added to the list, last if it was removed and added back, or null) and `hold_until` (for `newly_listed` and `listing_burst`: when that hold ends, if the chain check has passed by then). A new real listing becomes buyable after the hold ([methodology](../explanation/methodology.md#how-issuer-listed-is-decided)) | `Cache-Control: no-store`, `Retry-After: 60`, CORS |
 | 503 | from the [kill switch](#kill-switch), while it is tripped | |
 | 429 | rate limit | `Retry-After: 60`, CORS |
 
@@ -1389,12 +1391,26 @@ its own shape and no `tokens` array.
 | `entries[].kind` | `registry_symbol`, `issuer_name_suffix`, `registry_name` or `name_and_symbol` ([methodology](../explanation/methodology.md)) |
 | `entries[].first_seen_at` | when our collector first saw the token |
 | `entries[].evidence` | its page on the site, with the evidence |
+| `entries[].dispute` | how to dispute the row: a `mailto:` link with the chain and address in the subject |
+| `entries[].dispute_decision` | only on a row the owner kept after a dispute: `{ decision: "keep", decided_at, reason }` |
+| `curation` | who curates the file, in one paragraph: rows are added and closed by the published rules only; the one manual exception is the maintainers' decision on a dispute, made by pull request |
+| `decisions` | the URL of the maintainers' decisions log, [below](#route-denylist-decisions) |
 
 **What is not in it.**
 - The look-alike's own symbol and name. They are text its creator chose, and the reader is often a program. The
   evidence page shows them, labelled.
 - Closed cases, the dated archive and a feed of changes. Those are on request: hello@proofofstock.com.
 - A borrowed ticker alone (`ticker`). It is counted, never flagged.
+
+<a id="route-denylist-decisions"></a>
+**Disputes, and the decisions log.** `GET /api/denylist/decisions` serves every decision the maintainers have made on
+a disputed row, both chains, newest first: `{ format, generated_at, curation, entries: [{ chain, address, decision,
+decided_at, reason }] }`, `decision` being `remove` or `keep`. The log is append-only, a file in the repository
+(`denylist/decisions.jsonl`) changed only by an ordinary reviewed pull request, one line made with
+`scripts/stocks/denylist-decision.mjs`, and a snapshot of it is anchored daily with the data. Entries come last line of the file first. The last line for an address in the file is the one in force: `remove`, which names the flag it was decided on, takes it out of this file and of every
+look-alike answer (`/verify`'s `impostor`, `/api/impostors`, the passport, the case archive, where its open case reads
+`removed_on_dispute`) while the flag reads as it did when decided; `keep` leaves it, and its row carries `dispute_decision`. A decision overturned later stays in
+the log. A log that cannot be read whole answers `503`, and so does `/denylist.json` until the site has read it well once.
 
 **When it is not answered.**
 - `503` with `Retry-After: 60` while either chain's list of flags cannot be read. No half list is ever served.

@@ -66,7 +66,7 @@ let t = Date.parse('2026-12-10T12:00:00Z')
 const env = { STP_RPC_BASE: NODE, STP_RPC_ROBINHOOD: RH_NODE, STP_NODE_ANSWERS_PER_MIN: '2' }
 const ondoRecord = { issuer: 'ondo', chain_id: 4663, address: ONDO, symbol: 'EXAon', name: 'Example (Ondo Tokenized)', isin: null, underlying_symbol: 'EXA', multiplier: null, multiplier_pending: null, multiplier_pending_at: null, supplied: true, supply_known: false, paused: [], reference: null }
 const coReaders = { ondo: async () => [ondoRecord], dinari: async () => { throw new Error('not read here') } }
-const app = createStocksWeb({ listLocks: false, coIssuers: { readers: coReaders }, b20: { enabled: false }, roots, fetchImpl, now: () => t, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'at'), simulate: { fetchImpl, env }, code: { enabled: true, fetchImpl, env } })
+const app = createStocksWeb({ listingHold: { enabled: false }, listLocks: false, coIssuers: { readers: coReaders }, b20: { enabled: false }, roots, fetchImpl, now: () => t, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'at'), simulate: { fetchImpl, env }, code: { enabled: true, fetchImpl, env } })
 const { port } = await app.start(0, '127.0.0.1')
 const get = async (p) => (await fetch(`http://127.0.0.1:${port}/stocks${p}`)).json()
 const mcp = async (name, args) => (await (await fetch(`http://127.0.0.1:${port}/stocks/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) })).json()).result

@@ -250,8 +250,34 @@ A record on the list that fails is **held**: it gets no verdict, never `listed: 
 |---|---|
 | `issuer_prefix_mismatch` | on Base, the address lacks the pinned prefix. Checked first, needs nothing else |
 | `factory_check_unavailable` | no factory mirror we trust, or one that never reached a finalized block |
-| `factory_conflict` | the factory never created it although a completed scan covered the time it was listed (after 30 minutes, `CONFIRM_MS`), or a recorded creation the chain no longer holds |
+| `factory_conflict` | the factory never created it although a completed scan covered the time it was listed (after 30 minutes, `CONFIRM_MS`), or a recorded creation the chain no longer holds, or (for a new listing in its hold) nodes of two different operators both showed its creation was not the issuer's |
 | `awaiting_factory_confirmation` | a new listing the mirror has not reached yet, or a creation the second RPC has not confirmed yet |
+| `newly_listed`, `listing_burst`, `chain_unconfirmed` | a new listing in its hold (below) |
+
+**A new listing is held first, then checked on the chain.** An address that appears on an issuer's list (Coinbase,
+Robinhood, or a co-issuer such as Ondo or Dinari) gets no verdict for its first 6 hours on the list
+(`STP_NEW_LISTING_HOLD_H`), even when the locks above already back it:
+
+| `reason` | When |
+|---|---|
+| `newly_listed` | the address appeared on the issuer's list less than 6 hours ago, or we do not know when it appeared. The answer carries `listed_since` and `hold_until` |
+| `listing_burst` | one read of the list added more new addresses than K, its cap (`STP_LIST_GROWTH_MAX`; by default 50 for Coinbase and 20 for each other issuer, well above an ordinary day's new listings). Every one of them gets the longer hold, 24 hours (`STP_LIST_BURST_HOLD_H`), and then the chain check below. Nobody releases one by hand; the host alert is information only |
+| `chain_unconfirmed` | a new Coinbase or Robinhood address that nodes of two different operators have not both shown created by the issuer: in a transaction sent by the issuer's own deployer account straight to the issuer's factory, successful, holding the factory's creation log for that address. A look-alike contract (the same code, a proxy on the same beacon) can be deployed by anyone; who created it cannot be copied. The deployer of each issuer is pinned in `evm/core/stocks/listing-chain-check.mjs` (read on chain 11.12; Robinhood's factory also refuses any other sender). One node showing something else (an empty receipt, no code) holds it but decides nothing; nodes of two operators that both show something else make it `factory_conflict`: the chain contradicts the list, never a wait |
+
+The numbers, published so an agent knows why a fresh listing is `unknown`: **N = 6 hours** for every new listing, **K
+= 50 new addresses in one read for Coinbase, 20 for Robinhood, Ondo and Dinari**, and **24 hours** for a burst past K.
+
+**A new real listing becomes buyable after the hold:** 6 hours after it appeared on the issuer's list (24 after
+a burst), and, on Coinbase and Robinhood, once two operators' nodes have shown the issuer creating it. Until then `/verify`, the passport, `check_before_buy`, `simulate_buy`,
+the guard and the MCP tools give no verdict for it, never "listed" and never "not listed". When it appeared is kept
+across restarts, from the registry archive. An address removed from the list and later added back is new again: a new
+hold and, on Coinbase and Robinhood, a new chain check. Every doubt holds rather than lists. A list with nothing before
+it to compare with (a host with no archive and nothing kept) gives no age: on Coinbase and Robinhood each address on it
+waits until two operators' nodes show the issuer creating it, and then the 6 hours from that creation on chain; on a
+co-issuer's list each waits 6 hours from that read. An archive that cannot be read (a line that is not JSON before
+its end that a write in progress could not leave, a list with no time) holds the whole list and is read again a minute later. A line a killed write left torn is left out wherever it is. A read of a list that drops more addresses than K is a failed read, not removals: a short or empty answer from the issuer must not make every missing token "removed" and then new again; the same short list read again an hour later is a real delisting. Nothing in the hold waits for a
+person. The cost is a 6-hour delay on every genuine new listing; the
+gain is that an address slipped into an issuer's list is not bought in its first hours, when it would do the most harm.
 
 So a genuine new listing becomes listed some minutes after its creation, not at once: the mirror scans every 15
 minutes and only to finalized blocks. The issuer's list as served is still recorded in `list_proof` and the
@@ -304,6 +330,12 @@ same rule above. The site reads the result and makes no outbound call for a name
   block whose pool first named it, so a backfill does not show an old copy as new; when the node does not give that
   time, the token is kept without one until a later run reads it. The ceiling on kept tokens stops the cursor and
   raises an alarm; nothing over it is dropped quietly. (Post-deploy audit, 2026-12-09.)
+
+**Disputing a flag.** Rows are added and closed by these rules only. Every row of `/denylist.json` carries a
+`dispute` link (an e-mail with the address in the subject). The maintainers decide a dispute and record the decision in
+a dated, append-only log in the repository, `denylist/decisions.jsonl`, by an ordinary reviewed pull request (public at
+`/api/denylist/decisions`, anchored daily with the data): `remove` takes the address out of the denylist and of every look-alike answer, `keep` leaves it and its row
+says so. The last line for an address in the file is the one in force, whatever its date. A `remove` names the flag it was decided on (its kind, symbol and name as published): if the flag later reads otherwise, a rename or a rename back, the removal no longer applies and the row is published again. A line that does not check stops the read of the log; the site keeps its last good copy, and with none, claims no look-alike at all. That log is the one manual exception to the rules.
 
 **Address signals stay internal.** The code also computes three address-level signals: `address_lookalike` (the
 characters a wallet shows match a listed address while the middle differs), `vanity_prefix_partial` (on Base, a
@@ -547,7 +579,7 @@ is public and each can be run without us, which is the point: a check you have t
 | **Daily anchors in Bitcoin** (`scripts/stocks/anchor.mjs`) | once a day, 00:20 UTC | A manifest of the SHA-256 of the previous day's append-only files on each chain (the readings, the run rows, the look-alike cases, the registry changes and the pool life events), and of the look-alike list as it stood when the manifest was built (`kind: "snapshot"`, with the time it was last written), chained to the day before and timestamped through two OpenTimestamps calendars. Working state rewritten in place (the pool book, `pool-life.json`, the reference ages, the names file) is not in it. It proves the files existed in this form by that day, so a reading cannot be changed after its anchor without the change showing. It does not prove the reading is right: the exam is for that. Nor does it cover the time before the anchor: see below. The block a proof names is not taken on the calendar's word either: the merkle root its path ends at is compared daily with what block explorers outside OpenTimestamps report for that height, and until two of them agree the answer says the block is claimed, not confirmed. The same hash also goes to Base and Robinhood Chain once a day as plain text, which is reach rather than proof: those two chains are sequenced by the issuers this service checks, which is why Bitcoin is the root. Public at [`/anchors/`](../reference/http-api.md#route-anchors) |
 
 <a id="anchor-limits"></a>
-**What an anchor does not cover.** A day file is written through its day and anchored after it ends, so between a
+**What an anchor does not cover.** An anchor timestamps what we said and when, not that it was true. If our server were compromised, a wrong answer would be anchored too; that is why the guard re-checks the issuer's source. A day file is written through its day and anchored after it ends, so between a
 row's write and its anchor (a day and twenty minutes for the first row of a day, longer when the run is retried) the
 host can write anything into that file, and the anchor seals whatever is there. An anchor proves a file has not changed
 since its anchor; it does not prove it was never changed before. And the day files themselves are not published: the

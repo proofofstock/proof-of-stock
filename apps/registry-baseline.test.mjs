@@ -35,7 +35,7 @@ for (const r of Object.values(roots)) fs.mkdirSync(path.join(r, 'stock-peg', 'hi
 const snapshot = (n) => JSON.stringify({ _schema_version: '1.0', chain_id: 8453, issuer: 'coinbase', fetched_at: new Date(NOW - 3600e3).toISOString(), hash: 'sha256:' + 'ab'.repeat(32), prev_hash: null, records: n, added: [], removed: [], changed: [],
   body: Array.from({ length: n }, (_, i) => ({ address: addr(i + 1), symbol: `T${i + 1}c` })) }) + '\n'
 const boot = async () => {
-  const app = createStocksWeb({ listLocks: false, roots, fetchImpl, now: () => NOW, log: () => {}, analytics: { enabled: false }, exam: { url: null }, b20: { enabled: false }, coIssuers: { enabled: false } })
+  const app = createStocksWeb({ listLocks: false, listingHold: { enabled: false }, roots, fetchImpl, now: () => NOW, log: () => {}, analytics: { enabled: false }, exam: { url: null }, b20: { enabled: false }, coIssuers: { enabled: false } })
   const { port } = await app.start(0, '127.0.0.1')
   const get = async (p) => { const r = await fetch(`http://127.0.0.1:${port}/stocks${p}`); return { status: r.status, json: await r.json().catch(() => null) } }
   return { app, get }

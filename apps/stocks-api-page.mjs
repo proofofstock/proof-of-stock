@@ -84,7 +84,7 @@ export const HTTP_ROUTES = Object.freeze([
     ask: 'A badge for your own page: issuer-listed, a look-alike, not listed. Cached at the edge and outside the limit. Every token\'s passport offers its badge to copy: see docs/how-to/embed-a-badge.md.',
     example: (o) => `<img src="${o}/badge.svg?chain=base&address=${EXAMPLE_ADDRESS}" alt="Proof of Stock">` },
   { id: 'anchors', path: '/anchors/', params: '', cost: 0, doc: 'route-anchors',
-    ask: 'A daily record of our data files, timestamped in Bitcoin (OpenTimestamps) so it cannot be rewritten later: the manifests and their proofs; /anchors/<file> serves each one.',
+    ask: 'A daily record of our data files, timestamped in Bitcoin (OpenTimestamps) so it cannot be rewritten later: the manifests and their proofs; /anchors/<file> serves each one. An anchor timestamps what we said and when, not that it was true. If our server were compromised, a wrong answer would be anchored too; that is why the guard re-checks the issuer\'s source.',
     example: (o) => `curl -s '${o}/anchors/'` },
   { id: 'tokenlist', path: '/tokenlist.json', params: '', cost: 0, doc: 'route-tokenlist',
     ask: 'The issuer-listed tokens that trade in a pool, as a Uniswap token list for a wallet or DEX front end to import. Never an impostor; no list at all when an issuer list is stale.',

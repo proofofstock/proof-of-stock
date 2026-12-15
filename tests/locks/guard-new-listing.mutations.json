@@ -1,0 +1,64 @@
+{
+  "_finding": "Threat review, 11.12.2026: a new listing in its hold (newly_listed, listing_burst, chain_unconfirmed) is an answer from proofofstock.com, not an outage; a guard with failOpen set must still never buy it. An unreadable or throttled issuer source is unknown, never a buy, failOpen or not (owner, 11.12).",
+  "target": "packages/proofofstock-guard/index.mjs",
+  "runner": [
+    "node",
+    "packages/proofofstock-guard/index.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "failOpen buys a held new listing",
+      "find": "    const allow = contradicted || heldNew || wrongShape || wrongForm || limited ? false : failOpen",
+      "replace": "    const allow = contradicted || wrongShape || wrongForm || limited ? false : failOpen",
+      "expect": "FAIL failOpen never buys a new listing the server holds as newly_listed (0.6.9)"
+    },
+    {
+      "name": "a burst is taken for an outage",
+      "find": "export const NEW_LISTING_HELD = frozenSet(['newly_listed', 'listing_burst', 'chain_unconfirmed'])",
+      "replace": "export const NEW_LISTING_HELD = frozenSet(['newly_listed', 'chain_unconfirmed'])",
+      "expect": "FAIL failOpen never buys a new listing the server holds as listing_burst (0.6.9)"
+    },
+    {
+      "name": "a throttled issuer list falls back to failOpen",
+      "find": "        if (c.address_in_issuer_list !== true) return sourceDown(",
+      "replace": "        if (c.address_in_issuer_list !== true) return ((_c, w, x) => ({ allow: failOpen, decision: 'unknown', reason: w, use_instead: null, verify: b, ...x }))(",
+      "expect": "FAIL the issuer's own list throttled (429): unknown, never a buy, even with failOpen (0.6.9)"
+    },
+    {
+      "name": "a stale list falls back to failOpen",
+      "find": "      if (p?.stale) return sourceDown('stale', 'the server could not read the issuer list lately (list_proof.stale)')",
+      "replace": "      if (p?.stale) return { allow: failOpen, decision: 'unknown', reason: 'stale', use_instead: null, verify: b }",
+      "expect": "FAIL ...and a server that could not read it lately (list_proof.stale): no buy with failOpen either (0.6.9)"
+    },
+    {
+      "name": "no list_proof falls back to failOpen",
+      "find": "      if (!p || !p.addresses_sha256) return sourceDown('no_list_proof', 'the answer carries no list_proof')",
+      "replace": "      if (!p || !p.addresses_sha256) return { allow: failOpen, decision: 'unknown', reason: 'no proof', use_instead: null, verify: b }",
+      "expect": "FAIL no list_proof: no buy with failOpen either (0.6.9)"
+    },
+    {
+      "name": "a garbled read_at passes the age gate",
+      "find": "      if (!(ageKnown && age >= 0) || age > maxRegistryAgeS)",
+      "replace": "      if (age == null || age < 0 || age > maxRegistryAgeS)",
+      "expect": "FAIL a read_at that does not parse is an unknown time: no buy with failOpen either (0.6.9)"
+    },
+    {
+      "name": "a 429 is reported as any other failure",
+      "find": "    if (r.status === 429) seen.throttled = true\n",
+      "replace": "",
+      "expect": "FAIL ...and it says which: source_down cross_check_throttled"
+    },
+    {
+      "name": "the refusal does not say which source",
+      "find": "source_down: code, reason:",
+      "replace": "reason:",
+      "expect": "FAIL ...and it says which: source_down"
+    },
+    {
+      "name": "an answer marked held with a reason this guard does not know is an outage",
+      "find": "    const heldNew = NEW_LISTING_HELD.has(reason) || Boolean(v.body && v.body.held === true)",
+      "replace": "    const heldNew = NEW_LISTING_HELD.has(reason)",
+      "expect": "FAIL failOpen never buys an answer marked held, whatever its reason (listing_paused_by_owner)"
+    }
+  ]
+}

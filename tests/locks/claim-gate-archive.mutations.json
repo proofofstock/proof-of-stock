@@ -8,19 +8,19 @@
   "mutations": [
     {
       "name": "today's open case is said without the gate",
-      "find": "    if (partial ? v !== CLAIM.ok : v === CLAIM.listed) {",
-      "replace": "    if (partial ? false : v === CLAIM.listed) {",
+      "find": "    if (partial ? v !== CLAIM.ok : v === CLAIM.listed || v === CLAIM.removed) {",
+      "replace": "    if (partial ? false : v === CLAIM.listed || v === CLAIM.removed) {",
       "expect": "FAIL A /api/archive/at for today: no open look-alike for a listed contract (listLocks true)"
     },
     {
       "name": "a past day's open case is said for an address an issuer lists now",
-      "find": "    if (partial ? v !== CLAIM.ok : v === CLAIM.listed) {",
+      "find": "    if (partial ? v !== CLAIM.ok : v === CLAIM.listed || v === CLAIM.removed) {",
       "replace": "    if (partial ? v !== CLAIM.ok : false) {",
       "expect": "FAIL D /api/archive/at for a past day: no impostor verdict for an address an issuer lists now"
     },
     {
       "name": "a list not read now withholds a past day",
-      "find": "    if (partial ? v !== CLAIM.ok : v === CLAIM.listed) {",
+      "find": "    if (partial ? v !== CLAIM.ok : v === CLAIM.listed || v === CLAIM.removed) {",
       "replace": "    if (partial ? v !== CLAIM.ok : v !== CLAIM.ok) {",
       "expect": "FAIL D a list not read now does not withhold a past day"
     }

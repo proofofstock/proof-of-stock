@@ -78,7 +78,8 @@ import { createMcpHttp, mcpShapeError, SUPPORTED_VERSIONS, MAX_VERIFY_BATCH, too
 import { siteBar, siteFootCols, siteFootLine } from './stocks-nav.mjs'
 import { installPlaceholders } from './mcp-install-links.mjs'
 import { buildTokenList, tokenListProblems, TOKEN_LIST_PATH } from './stocks-tokenlist.mjs'
-import { buildDenylist, denylistProblems, DENYLIST_PATH } from './stocks-denylist.mjs'
+import { buildDenylist, denylistProblems, buildDecisionsLog, DENYLIST_PATH, DECISIONS_PATH } from './stocks-denylist.mjs'
+import { decisionsOf, isRemoved, DECISIONS_FILE } from '../evm/core/stocks/denylist-decisions.mjs'
 import { apiPage } from './stocks-api-page.mjs'
 import { nowPage } from './stocks-now-page.mjs'
 import { demoPage, demoCsp } from './stocks-demo-page.mjs'
@@ -88,7 +89,7 @@ import { mintedOf, mintedBasisOf, pausedOf } from '../evm/core/stocks/registries
 import { createDocsRenderer } from './stocks-docs.mjs'
 import { stampList, listProof, listBytes } from '../evm/core/stocks/list-proof.mjs'
 import { createCoLists } from './stocks-co-issuers.mjs'
-import { canonicalRegistry, firstListedTimes } from '../evm/core/stocks/history.mjs'
+import { canonicalRegistry } from '../evm/core/stocks/history.mjs'
 import { isIsoTime } from '../scripts/lib/mcp-args.mjs'
 import { canonicalTool } from '../scripts/lib/mcp-tool-aliases.mjs'
 import { AGENT_REGISTRATION_PATH, AGENT_REGISTRATION_TEXT } from './erc8004.mjs'
@@ -145,6 +146,8 @@ import { createSignals } from './stocks-signals.mjs'
 import { impostorsPage, reportRows, reportSummary, reportMeta, reportHref, CHAIN_LABEL } from './stocks-impostors-page.mjs'
 import { caseCard, reportCard } from './stocks-impostor-card.mjs'
 import { BUYERS_FILE, buyerStatsOf, boughtOf, boughtTotals } from './stocks-impostor-buyers.mjs'
+import { createListingHold } from './stocks-listing-hold.mjs'
+import { heldError, WAITING_REASONS, HOLD_REASONS } from '../evm/core/stocks/listing-hold.mjs'
 
 // The paid-pass module is a host file, never a tracked one (owner, 15.11): this repository is exported to a public
 // one, and the money path is not for export. A checkout without the file is the free service exactly; the import is
@@ -457,11 +460,11 @@ export function llmsTxt (docs, origin, version, passLine = null, { openapi = fal
     'We are a centralized service, and that is why every claim here comes with a way to check it without us. The chain is not here so that we can be trusted: it is here so that we cannot rewrite yesterday.', '',
     `- Every verdict names the issuer list it was decided against, by the SHA-256 of its sorted addresses, with the command that computes the same hash from the issuer's own API and a URL of that exact list frozen: ${origin}/api/list/<hex>.`,
     `- Add \`&receipt=1\` to ${origin}/verify and keep the answer: scripts/receipt-check.mjs in the repository rechecks it months later, after the issuer's list has changed.`,
-    '- Every answer carries `issuer_factory`: whether the issuer\'s own token factory created that contract, read from the chain, with the block and transaction. A record on the issuer\'s list counts as listed only when that factory created it, read from finalized blocks (on Base also confirmed by a second RPC, and the address must carry Coinbase\'s pinned prefix 0xb200000000000000000000). A record the chain does not back is held: a 503 with a `reason` (issuer_prefix_mismatch, factory_check_unavailable, factory_conflict or awaiting_factory_confirmation), never "listed" and never "not listed". So a new listing turns listed some minutes after its creation.',
+    '- Every answer carries `issuer_factory`: whether the issuer\'s own token factory created that contract, read from the chain, with the block and transaction. A record on the issuer\'s list counts as listed only when that factory created it, read from finalized blocks (on Base also confirmed by a second RPC, and the address must carry Coinbase\'s pinned prefix 0xb200000000000000000000). A record the chain does not back is held: a 503 with a `reason` (issuer_prefix_mismatch, factory_check_unavailable, factory_conflict or awaiting_factory_confirmation), never "listed" and never "not listed". A new listing is held too, for its first 6 hours on the issuer\'s list (newly_listed, with listed_since and hold_until), when it came in an unusually large batch until the owner releases it (listing_burst), and on Coinbase and Robinhood until two operators\' nodes confirm its code (chain_unconfirmed): a new real listing becomes buyable after the hold. So a new listing turns listed some minutes after its creation.',
     '- A kill switch runs outside this host, as a Cloudflare Worker in the owner\'s own account. Once a minute it compares the list our server decides against with each issuer\'s own list; if our server would call listed something the issuer does not list, it trips, and /verify, /api/*, /mcp, /badge.svg, /tokenlist.json, /denylist.json and /agent-test/* answer 503 until the owner clears it.',
     '- The guard, @proofofstock/guard from 0.3.0, reads the issuer\'s own list beside our answer and pins the Base address prefix: our answer alone can refuse a buy, never make one.',
     `- An agent test result can be checked without us: scripts/agent-test-check.mjs in the repository refetches the receipt from ${origin}/api/agent-test/<id>, checks each frozen issuer list against its hash, replays the draw and grades the answers again.`,
-    `- Once a day a manifest of that day's record files is timestamped into Bitcoin through OpenTimestamps, so a reading cannot be rewritten after its anchor: ${origin}/anchors/. The same hash is written on Base and on Robinhood Chain as mirrors, for reach, with Bitcoin as the root: those two chains are sequenced by the issuers we check. The MCP tool \`verify_anchor\` hands over the hash, the state of the Bitcoin proof and each mirror transaction, for a day of your choosing.`,
+    `- Once a day a manifest of that day's record files is timestamped into Bitcoin through OpenTimestamps, so a reading cannot be rewritten after its anchor: ${origin}/anchors/. An anchor timestamps what we said and when, not that it was true. If our server were compromised, a wrong answer would be anchored too; that is why the guard re-checks the issuer's source. The same hash is written on Base and on Robinhood Chain as mirrors, for reach, with Bitcoin as the root: those two chains are sequenced by the issuers we check. The MCP tool \`verify_anchor\` hands over the hash, the state of the Bitcoin proof and each mirror transaction, for a day of your choosing.`,
     '- Once a day a public exam asks this service about every token whose right answer comes from the issuers; the reports are committed to the `exam` branch of the public repository, with the hash of the question set.',
     '- An independent check runs on GitHub\'s runners, not on this host, and rehashes each issuer\'s list straight from the issuer. It asks to run every 30 minutes; GitHub\'s scheduler drops most of those, so in practice it lands a handful of times a day. Every run is public: github.com/proofofstock/proof-of-stock/actions.',
     '',
@@ -564,6 +567,12 @@ export function createStocksWeb ({
   // turned on by app.code(true), as the running service does (the entry point below); a test hands in its fake node.
   code: codeOpts = {},
   coIssuers: coOpts = {}, // apps/stocks-co-issuers.mjs options; { enabled: false } answers with the primary lists only
+  // The new-listing hold (evm/core/stocks/listing-hold.mjs, apps/stocks-listing-hold.mjs): { enabled, checks, fetchImpl,
+  // rpcUrls, dir, env }. On by default and not settable from the environment, like the list locks: only a test about
+  // something else passes { enabled: false }. Its state is kept beside the co-issuer lists (STP_CO_ISSUERS_DIR).
+  listingHold: holdOpts = {},
+  // The disputed-flag decisions log (denylist/decisions.jsonl in the release; tests point it elsewhere).
+  decisionsFile = path.join(path.dirname(HERE), DECISIONS_FILE),
   // The signal feed, its webhooks and the partner keys (apps/stocks-signals.mjs): { dir, pools, webhooks }. `dir` is
   // STP_SIGNALS_DIR on the host; without one the feed lives in memory and no partner key exists. `pools` replaces pool
   // life's store (the site's own by default); null leaves the pool signals out.
@@ -576,7 +585,10 @@ export function createStocksWeb ({
   const registries = new Map() // chain → { records, at, error }
   // Other issuers' lists on the same chains (Ondo on Robinhood Chain, Dinari on Base): read on their own clock, they only widen /verify and
   // the passport (apps/stocks-co-issuers.mjs).
-  const coLists = createCoLists({ chainIds: Object.fromEntries(Object.keys(CHAINS).map((c) => [c, CHAINS[c].chainId])), fetchImpl: coOpts.fetchImpl || fetchImpl, now, log, listBase: `${publicOrigin}${publicPath}/api/list`, dir: process.env.STP_CO_ISSUERS_DIR || null, ...coOpts })
+  // Every listed address of every list waits before it is answered as listed: first seen, bursts, chain checks. A chain
+  // check asks the nodes about the creation the factory mirror recorded (mirrorOf, below; hoisted).
+  const listingHold = createListingHold({ roots, primary: Object.fromEntries(Object.keys(CHAINS).map((c) => [c, CHAINS[c].issuer])), now, log, fetchImpl: holdOpts.fetchImpl || fetchImpl, dir: 'dir' in holdOpts ? holdOpts.dir : process.env.STP_CO_ISSUERS_DIR || null, enabled: holdOpts.enabled !== false, checks: holdOpts.checks !== false, rpcUrls: holdOpts.rpcUrls || {}, creationOf: holdOpts.creationOf || ((c, a) => mirrorOf(c)?.byAddress?.get(a) || null), env: holdOpts.env || process.env, ...(holdOpts.checker ? { checker: holdOpts.checker } : {}) })
+  const coLists = createCoLists({ chainIds: Object.fromEntries(Object.keys(CHAINS).map((c) => [c, CHAINS[c].chainId])), fetchImpl: coOpts.fetchImpl || fetchImpl, now, log, listBase: `${publicOrigin}${publicPath}/api/list`, dir: process.env.STP_CO_ISSUERS_DIR || null, hold: listingHold, ...coOpts })
   // Addresses that were listed and have left the registry, since this process started: chain → Map(address → { at, symbol }).
   const delisted = new Map(Object.keys(CHAINS).map((c) => [c, new Map()]))
   const windows = Object.fromEntries(Object.keys(CHAINS).map((c) => [c, createWindowCache({ root: roots[c], windowH, now })]))
@@ -584,6 +596,12 @@ export function createStocksWeb ({
   const decimalsBook = new Map() // chain → Map(address → decimals), from the recorder's pool book: the token list's decimals
   const poolBook = new Map() // chain → Map(token → [pool address]), the recorder's book: the pools the B20 check names
   const impostors = new Map() // chain → the parsed impostors.json, or { error }
+  // chain → the maintainers' decisions on disputed flags in force (evm/core/stocks/denylist-decisions.mjs), read with the list.
+  const decisions = new Map()
+  const decisionsError = new Map() // chain → why the last read of the decisions log failed (cleared by a good read)
+  // chain → { removedNow, flagged }: the flags a removal in force applies to now, and every address flagged, from the last
+  // good read of the impostor list (a removal is bound to the flag it was decided on).
+  const flagState = new Map()
   // chain → who bought the fakes (scripts/stocks/impostor-buyers.mjs): { items: Map(address → counts), totals, as_of }.
   // Counts, dollars and times only: the file holds no buyer address, and nothing here adds one.
   const buyerStats = new Map()
@@ -839,36 +857,68 @@ export function createStocksWeb ({
         const base = storedListSize(chain)
         if (base != null && records.length * 2 < base) throw new Error(`${chain}: the issuer list shrank from ${base} (the last list recorded) to ${records.length} in the first read since start`)
       }
+      // The hold sees the read first: one that drops more than the growth cap throws here (a failed read, never removals),
+      // before anything below takes the drop as delistings.
+      listingHold.observe(chain, C.issuer, records)
       if (prev) {
         const kept = new Set(records.map((r) => r.address)), gone = delisted.get(chain)
         for (const r of prev) if (!kept.has(r.address) && !gone.has(r.address)) gone.set(r.address, { at: now(), symbol: r.symbol })
         for (const a of kept) gone.delete(a)
       }
       const stamp = stampList({ issuer: C.issuer, chainId: C.chainId, records })
-      // firstListedAt (docs/list-locks-tz.md): from the archive, else the first good read that held the address. A read
-      // refused above never reaches here, so it never touches the clock.
-      const fl = firstListedOf(chain)
-      for (const r of records) if (!fl.has(r.address)) fl.set(r.address, now())
+      // firstListedAt (docs/list-locks-tz.md) and the new-listing hold: from the archive, else the first good read that
+      // held the address; a read that adds more than the issuer's growth cap gets the longer burst hold (observe, above). A
+      // read refused above never reaches it, so it never touches the clock.
       registries.set(chain, { records, at: now(), error: null, stamp })
+      // The chain's word on the new ones, in the background (evm/core/stocks/listing-chain-check.mjs).
+      listingHold.want(chain, C.issuer, records.map((r) => r.address))
       rememberList(chain, stamp.registry_hash.slice(7), canonicalRegistry(records))
     } catch (e) {
       const prev = registries.get(chain)
       registries.set(chain, { records: prev?.records || null, at: prev?.at || null, stamp: prev?.stamp || null, error: internal(`registry ${chain}`, e, 'the issuer registry could not be read') })
     }
   }
-  // The impostor list is written by its own timer; read it whole, keep the last good copy if a read fails.
-  function refreshImpostors (chain) {
+  // The maintainers' decisions on disputed flags (denylist/decisions.jsonl in the release, changed by pull request):
+  // read whole each refresh. No file is no decision. A file that cannot be read, or has a line that does not check, is
+  // a failed read (outside review, 15.12: never a line skipped, never an empty log taken for it): the last good copy
+  // stays, so a removal never lapses because a read failed; with none yet, no look-alike is claimed on the chain at all
+  // (claimGateOf: unchecked) and /denylist.json answers 503 until a good read.
+  function refreshDecisions (chain) {
     try {
-      const j = JSON.parse(fs.readFileSync(path.join(roots[chain], 'stock-peg', 'impostors.json'), 'utf8'))
+      decisions.set(chain, decisionsOf(fs.readFileSync(decisionsFile, 'utf8'), chain))
+      decisionsError.delete(chain)
+    } catch (e) {
+      if (e && e.code === 'ENOENT') { decisions.set(chain, decisionsOf('')); decisionsError.delete(chain) }
+      else decisionsError.set(chain, internal(`decisions ${chain}`, e, 'the denylist decisions log could not be read'))
+    }
+    return decisions.get(chain) || null
+  }
+  // The impostor list is written by its own timer; read it whole, keep the last good copy if a read fails. A flag the
+  // dispute removed is dropped here, so no answer built from the list names it (verify, passport, report): only while it
+  // is the flag the removal was decided on (its kind, symbol and name as published; denylist-decisions.mjs).
+  function refreshImpostors (chain) {
+    const dec = refreshDecisions(chain)
+    try {
+      // No decisions log ever read well: which flags were removed is not known, so no flag is claimed from this read (the
+      // last good list, built with the last good log, stays).
+      if (!dec && decisionsError.get(chain)) throw new Error('the list of flags is not checked against the denylist decisions log, which could not be read')
+      const j0 = JSON.parse(fs.readFileSync(path.join(roots[chain], 'stock-peg', 'impostors.json'), 'utf8'))
+      // ⚠ symbol and name are the creator's text: published as labels (untrusted-text.mjs), whatever the file holds.
+      const asPublished = (i) => ({ kind: i && i.kind, symbol: symbolLabel(i && i.symbol), name: nameLabel(i && i.name) })
+      const removedNow = new Set()
+      const j = { ...j0, items: (j0.items || []).filter((i) => { const gone = isRemoved(dec, i && i.address, asPublished(i)); if (gone) removedNow.add(String(i.address).toLowerCase()); return !gone }) }
+      // A removal whose flag now reads otherwise is not applied: said in the log, for the maintainers.
+      for (const i of j.items) if (isRemoved(dec, i && i.address)) log(`[denylist] ${chain} ${i.address}: a removal is in force, but the flag now reads otherwise: published again`)
       // A deployer's address is the collector's work and is not published; how many listed impostors share it is.
       const byDeployer = new Map()
       for (const i of j.items || []) if (i.deployer) byDeployer.set(i.deployer, (byDeployer.get(i.deployer) || 0) + 1)
-      // ⚠ symbol and name are the creator's text: published as labels (untrusted-text.mjs), whatever the file holds.
       const pub = (i) => { const { deployer, ...rest } = i; return { ...rest, symbol: symbolLabel(i.symbol), name: nameLabel(i.name), same_deployer_impostors: deployer ? byDeployer.get(deployer) - 1 : null } }
       const items = (j.items || []).map(pub)
       // asWritten is for resemblance() only (nameOf → buildPassport, which publishes labels); no route serializes it.
       const asWritten = new Map((j.items || []).map((i) => [i.address, { symbol: i.symbol ?? null, name: i.name ?? null }]))
+      const flagged = new Set((j0.items || []).map((i) => String(i && i.address || '').toLowerCase()))
       impostors.set(chain, { ...j, items, byAddress: new Map(items.map((i) => [i.address, i])), asWritten })
+      flagState.set(chain, { removedNow, flagged })
     } catch (e) { if (!impostors.get(chain)?.items) impostors.set(chain, { error: e.code === 'ENOENT' ? 'not generated yet' : internal(`impostors ${chain}`, e, 'unreadable') }) }
   }
   // Who bought the fakes: written by the same timer's companion step, read whole, the last good copy kept. Only the
@@ -1231,32 +1281,37 @@ export function createStocksWeb ({
   // second RPC where there is one). Everything that says "listed" (verify, the badge, the passport, find, list, overview,
   // matrix, gaps, the page, MCP, listed_on_other_chain, the sitemap) reads freshRecords, which is this; the raw list stays
   // for list_proof, the /api/list archive, the delisting diff and the counts in /status.
-  const firstListed = new Map() // chain -> Map(address -> ms)
-  function firstListedOf (c) {
-    if (!firstListed.has(c)) { let m = new Map(); try { m = firstListedTimes(roots[c]) } catch (_) {} firstListed.set(c, m) }
-    return firstListed.get(c)
-  }
+  // When each address was first seen: the archive's, then this process's reads (apps/stocks-listing-hold.mjs). 0 is "in
+  // the first list there was to compare with", shown as unknown.
+  const firstListedOf = (c) => listingHold.firstSeenMap(c, CHAINS[c].issuer)
+  const sinceOf = (fl, a) => (fl.get(a) > 0 ? new Date(fl.get(a)).toISOString() : null)
   const trustCache = new Map() // chain -> { key, v }
   function listedRecords (c) {
     const raw = rawFreshRecords(c)
     if (!raw) return null
-    if (!listLocks) return { trusted: raw, held: new Map(), raw }
-    const m = mirrorOf(c)
-    const key = `${registries.get(c).at}|${m ? m.updated_at + '|' + (m.last_ok && m.last_ok.at) + '|' + m.tokens.length + '|' + (m.revoked || []).length : 'none'}`
+    // Without the locks (a test about something else) every record is trusted by them; the new-listing hold still applies.
+    const m = listLocks ? mirrorOf(c) : null
+    // The hold moves with the clock (a window ends) and with its own state (a check, a release): a minute and its version.
+    const key = `${registries.get(c).at}|${m ? m.updated_at + '|' + (m.last_ok && m.last_ok.at) + '|' + m.tokens.length + '|' + (m.revoked || []).length : 'none'}|${listingHold.versionOf()}|${Math.floor(now() / 60e3)}`
     const hit = trustCache.get(c)
     if (hit && hit.key === key) return hit.v
     const fl = firstListedOf(c)
     const trusted = [], held = new Map()
     for (const r of raw) {
-      const t = trustOf({ chain: c, address: r.address, mirror: m, firstListedAt: fl.get(r.address) ?? null, now: now() })
-      if (t.trusted) trusted.push(r)
-      else held.set(r.address, { reason: t.reason, since: fl.has(r.address) ? new Date(fl.get(r.address)).toISOString() : null, symbol: r.symbol ?? null, evidence: t.evidence })
+      const t = listLocks ? trustOf({ chain: c, address: r.address, mirror: m, firstListedAt: fl.get(r.address) ?? null, now: now() }) : { trusted: true }
+      // A record the locks trust may still be held as new (listing-hold.mjs); one they hold keeps their reason.
+      const h = t.trusted ? listingHold.holdFor(c, CHAINS[c].issuer, r.address) : null
+      if (t.trusted && !h) trusted.push(r)
+      else if (h) held.set(r.address, { reason: h.reason, since: h.since, listed_since: h.listed_since, ...(h.hold_until ? { hold_until: h.hold_until } : {}), symbol: r.symbol ?? null, evidence: h.evidence })
+      else held.set(r.address, { reason: t.reason, since: sinceOf(fl, r.address), symbol: r.symbol ?? null, evidence: t.evidence })
     }
     const v = { trusted, held, raw }
     trustCache.set(c, { key, v })
     return v
   }
   function freshRecords (c) { const l = listedRecords(c); return l ? l.trusted : null }
+  // A held answer's times (listing-hold.mjs): when the address was first listed and, in the window, when it ends.
+  const heldTimes = (h) => ({ ...(h && h.listed_since !== undefined ? { listed_since: h.listed_since } : {}), ...(h && h.hold_until ? { hold_until: h.hold_until } : {}) })
 
   // What a ticker page (/token/<TICKER>) reads, per chain whose issuer list is fresh: the listed records, the held ones,
   // the co-issuers' fresh lists and the readings window. All of it in memory; nothing is fetched for a page.
@@ -1265,10 +1320,11 @@ export function createStocksWeb ({
     for (const c of Object.keys(CHAINS)) {
       const lr = listedRecords(c)
       if (!lr) { missing.push(c); continue }
-      const { fresh: co, stale } = coLists.freshOf(c)
+      // A co-issuer's new listing waits like the chain's own (coLists.answerableOf): the page names it held, never listed.
+      const { fresh: co, stale, held: coHeld } = coLists.answerableOf(c)
       // A co-issuer list not read lately (Ondo on Robinhood Chain) is a list not checked, like a chain's own.
       for (const issuer of stale) staleCo.push({ chain: c, issuer })
-      chains[c] = { trusted: lr.trusted, held: lr.held, raw: lr.raw, co, window: windows[c].get().window }
+      chains[c] = { trusted: lr.trusted, held: lr.held, raw: lr.raw, co, coHeld, window: windows[c].get().window }
       readAt.push(registries.get(c).at, ...co.map((l) => l.at))
     }
     return { chains, missing, staleCo, readAt }
@@ -1278,7 +1334,7 @@ export function createStocksWeb ({
     const out = new Set()
     for (const c of Object.keys(CHAINS)) {
       for (const r of freshRecords(c) || []) { const t = tickerOf(r); if (t && TICKER_RE.test(t)) out.add(t) }
-      for (const l of coLists.freshOf(c).fresh) for (const r of l.records || []) { const t = tickerOf({ ...r, issuer: r.issuer || l.issuer }); if (t && TICKER_RE.test(t)) out.add(t) }
+      for (const l of coLists.answerableOf(c).fresh) for (const r of l.records || []) { const t = tickerOf({ ...r, issuer: r.issuer || l.issuer }); if (t && TICKER_RE.test(t)) out.add(t) }
     }
     return [...out]
   }
@@ -1331,7 +1387,7 @@ export function createStocksWeb ({
     // A record the chain does not back gets no passport: never in_registry true, never a false "not in registry".
     const lr = listedRecords(chain)
     const held = lr.held.get(addr)
-    if (held) return { status: 503, body: { error: 'no verdict: the issuer list names this address, but the chain does not back it', reason: held.reason, held_since: held.since, chain, address: addr, issuer_factory: factoryFact(chain, addr), registry_age_s: Math.round((now() - reg.at) / 1000) } }
+    if (held) return { status: 503, body: { error: heldError(held.reason), reason: held.reason, held: held.reason !== 'factory_check_unavailable', held_since: held.since, ...heldTimes(held), chain, address: addr, issuer_factory: factoryFact(chain, addr), registry_age_s: Math.round((now() - reg.at) / 1000) } }
     const inRegistry = lr.trusted.some((r) => r.address === addr)
     if (!inRegistry && !lr.raw.some((r) => r.address === addr)) { const co = coPassport(chain, addr, hours); if (co) return co }
     const w = windows[chain].get()
@@ -1387,6 +1443,9 @@ export function createStocksWeb ({
   function coPassport (chain, addr, hours) {
     const hit = coLists.listingOf(chain, addr)
     if (!hit) return null
+    // A co-issuer's new listing waits like the chain's own (listing-hold.mjs): no passport says it is listed yet.
+    const h = coLists.heldOf(chain, addr)
+    if (h) return { status: 503, body: { error: heldError(h.reason), reason: h.reason, held: h.reason !== 'factory_check_unavailable', held_since: h.since, ...heldTimes(h), listed_by: hit.issuer, chain, address: addr, registry_age_s: Math.max(0, Math.round((now() - hit.at) / 1000)) } }
     const C = CHAINS[chain]
     const p = buildPassport({ address: addr, chainId: C.chainId, registry: hit.records, readings: [], identity: {}, now: now(), windowH: Math.min(hours, windowH), transfers: null })
     return { status: 200, body: { ...p, chain,
@@ -1461,15 +1520,25 @@ export function createStocksWeb ({
     const m = mirrorOf(c)
     const lr = listedRecords(c)
     const held = lr ? [...lr.held.entries()].map(([address, h]) => ({ address, reason: h.reason, since: h.since })) : []
+    // A conflict is the chain contradicting the list (or no factory check at all); waiting for a factory record or for
+    // a new listing's window is not one, and the hold's own reasons are counted apart (stp-health alerts on each).
+    const conflict = (h) => !WAITING_REASONS.includes(h.reason) && !HOLD_REASONS.includes(h.reason)
+    const rank = (h) => (conflict(h) ? 0 : h.reason === 'listing_burst' ? 1 : h.reason === 'chain_unconfirmed' ? 2 : 3)
     return {
       factory_check: { state: !m || !m.last_ok ? 'unavailable' : mirrorCaughtUp(m) ? 'ok' : 'behind', last_ok_at: m?.last_ok?.at ?? null, last_error: m?.last_error ?? null, rpc_sources: m?.sources === 2 ? 2 : 1,
         // The operators behind those sources, by name only, as the mirror recorded them (null before it recorded any).
         operators: Array.isArray(m?.operators) ? [...new Set(m.operators.map(operatorName).filter(Boolean))].slice(0, 4) : null },
       held_count: held.length,
-      held_conflicts: held.filter((h) => h.reason !== 'awaiting_factory_confirmation').length,
+      held_conflicts: held.filter(conflict).length,
+      // The new-listing hold (evm/core/stocks/listing-hold.mjs): in the window, held for the owner after a burst, and
+      // past the window with no two-operator chain confirmation.
+      held_new: held.filter((h) => h.reason === 'newly_listed').length,
+      held_bursts: held.filter((h) => h.reason === 'listing_burst').length,
+      held_unconfirmed: held.filter((h) => h.reason === 'chain_unconfirmed').length,
+      listing_hold: listingHold.status(c, CHAINS[c].issuer),
       // The oldest record still awaiting its creation: a stuck mirror or a second RPC that never confirms shows here.
       held_awaiting_since: held.filter((h) => h.reason === 'awaiting_factory_confirmation' && h.since).map((h) => h.since).sort()[0] || null,
-      held: held.sort((a, b) => (a.reason === 'awaiting_factory_confirmation') - (b.reason === 'awaiting_factory_confirmation')).slice(0, 10),
+      held: held.sort((a, b) => rank(a) - rank(b)).slice(0, 10),
     }
   }
 
@@ -1618,17 +1687,30 @@ export function createStocksWeb ({
   // list_proof can never come from two different reads.
   // Records on the issuer's list that match a search but are held (docs/list-locks-tz.md): named, with no verdict, so a
   // search for a brand-new listing does not read as "no such token" (outside review, 25.11). Empty when none.
-  function heldMatches (chains, q) {
-    const held = []
-    for (const c of chains) {
-      const lr = listedRecords(c)
-      if (!lr || !lr.held.size) continue
+  /**
+   * The held records of a chain a search finds, the chain's own and a co-issuer's new listings (coLists.answerableOf):
+   * [{ chain, symbol, address, reason, match_quality, listed_by? }].
+   */
+  function heldFound (c, q, coHeld) {
+    const out = []
+    const lr = listedRecords(c)
+    if (lr && lr.held.size) {
       // find_stock_token and /api/find: the held records searched on their own, so a held company found by name or
       // prefix is named beside an exact trusted match. simulate_buy resolves with heldForSimulate below.
       const recs = lr.raw.filter((r) => lr.held.has(r.address))
-      for (const m of findAcross({ [c]: { records: recs } }, q).matches) held.push({ chain: c, symbol: m.symbol, address: m.address, reason: lr.held.get(m.address).reason, match_quality: m.match_quality })
+      for (const m of findAcross({ [c]: { records: recs } }, q).matches) out.push({ chain: c, symbol: m.symbol, address: m.address, reason: lr.held.get(m.address).reason, match_quality: m.match_quality })
     }
-    return held.length ? { held, held_note: 'On the issuer\'s list, but the chain does not back them yet or contradicts them: no verdict is given for these addresses.' } : {}
+    let held = coHeld
+    if (held === undefined) { try { held = coLists.answerableOf(c).held } catch (_) { held = null } }
+    if (held && held.size) {
+      const recs = [...held.values()].map((h) => ({ ...h.record, issuer: h.record.issuer || h.issuer }))
+      for (const m of findAcross({ [c]: { records: recs } }, q).matches) { const h = held.get(m.address); if (h) out.push({ chain: c, symbol: m.symbol, address: m.address, reason: h.reason, match_quality: m.match_quality, listed_by: h.issuer }) }
+    }
+    return out
+  }
+  function heldMatches (chains, q) {
+    const held = chains.flatMap((c) => heldFound(c, q))
+    return held.length ? { held, held_note: 'On an issuer\'s list, but new and waiting out the hold, or not backed by the chain yet, or contradicted by it: no verdict is given for these addresses.' } : {}
   }
 
   // The original a look-alike copies, named only while it is a listed record now (docs/list-locks-tz.md, v3 item 7):
@@ -1674,6 +1756,12 @@ export function createStocksWeb ({
       // Another issuer's own list on this chain may name the address (apps/stocks-co-issuers.mjs): listed, by that issuer.
       r.body = coLists.widenVerify(chain, r.body)
       if (r.body.listed && r.body.issuer && r.body.issuer !== CHAINS[chain].issuer) r.body.issuer_factory = factoryNotApplicable(chain, r.body.issuer)
+      // ...unless that listing is new (listing-hold.mjs): then no verdict, as for the chain's own issuer.
+      const coHeld = r.body.listed && r.body.issuer !== CHAINS[chain].issuer ? coLists.heldOf(chain, addr) : null
+      if (coHeld) {
+        const b = r.body
+        return { status: 'unavailable', body: { error: heldError(coHeld.reason), reason: coHeld.reason, held: coHeld.reason !== 'factory_check_unavailable', held_since: coHeld.since ?? null, ...heldTimes(coHeld), listed_by: b.issuer, registries_checked: b.registries_checked, chain, address: b.address, registry_age_s: b.registry_age_s, checked_at: b.checked_at, issuer_factory: b.issuer_factory ?? null } }
+      }
       // The link is bound to the address that was checked, listed or not: a ticker link resolves by name and can open another token.
       r.body.passport = `${publicOrigin}${publicPath}/?chain=${chain}&address=${r.body.address}`
       // The readable page by ticker stays for people, as a separate field, only where the name is this issuer's own.
@@ -1736,12 +1824,19 @@ export function createStocksWeb ({
     const coStale = CHAINS[chain] ? coLists.freshOf(chain).stale : []
     const unchecked = !listed ? `the ${chain} issuer list has not been read in the last ${REGISTRY_FRESH_S / 60} minutes, so no look-alike list is given`
       : coStale.length ? `the ${coStale.join(' and ')} list on ${chain} has not been read lately, so no look-alike list is given` : null
-    if (unchecked) { const g = () => CLAIM.unchecked; g.unchecked = unchecked; return g }
+    // The decisions log never read well: which flag a maintainer removed is not known, so none is claimed.
+    const decUnread = !decisions.has(chain) && decisionsError.get(chain) ? `the denylist decisions log could not be read just now, so no look-alike list is given on ${chain}` : null
+    if (unchecked || decUnread) { const g = () => CLAIM.unchecked; g.unchecked = unchecked || decUnread; return g }
+    // The raw lists, held records included (a held listing is no look-alike: outside review, 15.12).
     const own = new Set(listed.map((r) => r.address))
     const co = coLists.addressesOf(chain)
+    const dec = decisions.get(chain) || null
+    const fs0 = flagState.get(chain)
+    // A removal applies to the flag it was decided on: one flagged now with other words is published again.
+    const removed = (a) => (fs0 ? fs0.removedNow.has(a) || (!fs0.flagged.has(a) && isRemoved(dec, a)) : isRemoved(dec, a))
     const g = (address) => {
       const a = String(address || '').toLowerCase()
-      return own.has(a) || co.has(a) ? CLAIM.listed : CLAIM.ok
+      return own.has(a) || co.has(a) ? CLAIM.listed : removed(a) ? CLAIM.removed : CLAIM.ok
     }
     g.unchecked = null
     return g
@@ -1853,7 +1948,7 @@ export function createStocksWeb ({
     // verdict, and the sentence agents are told to quote says so (outside review, 25.11).
     const held = r && r.status === 200 && CHAINS[chain] ? listedRecords(chain)?.held.get(String(address || '').toLowerCase()) : null
     if (held && /^LISTED:/.test(r.body.summary)) {
-      r.body.summary = r.body.summary.replace(/^LISTED: /, 'ON THE ISSUER\'S LIST AS SERVED, NO VERDICT: ') + ` The chain does not back it now (${held.reason}): do not rely on it.`
+      r.body.summary = r.body.summary.replace(/^LISTED: /, 'ON THE ISSUER\'S LIST AS SERVED, NO VERDICT: ') + ` No verdict is given for it now (${held.reason}): do not rely on it.`
       r.body.held_now = { reason: held.reason, since: held.since }
     }
     return r
@@ -1902,8 +1997,10 @@ export function createStocksWeb ({
    */
   function searchCoverOf (c, found, q) {
     const fresh = Boolean(listedRecords(c)) && !registries.get(c)?.error
+    // The co-issuer lists as an answer that says "listed" reads them: a co-issuer's new listing in its hold is no match
+    // here (CO-ISSUER HOLD BYPASS, 15.12), it is a held one below.
     let co
-    try { co = coLists.freshOf(c) } catch (_) { co = { fresh: [], stale: ['co-issuers'] } }
+    try { co = coLists.answerableOf(c) } catch (_) { co = { fresh: [], stale: ['co-issuers'], held: new Map() } }
     const coMatches = []
     for (const l of co.fresh) for (const m of findAcross({ [c]: { records: l.records || [] } }, q).matches) coMatches.push({ chain: c, issuer: l.issuer, symbol: m.symbol ?? null, isin: m.isin ?? null, address: m.address, match_quality: m.match_quality })
     const qq = String(q || '').trim().toLowerCase()
@@ -1915,7 +2012,11 @@ export function createStocksWeb ({
     // list unread gates misses only, never such a hit: /verify calls that token listed (review of #528 delta, 15.12). A
     // chain with only name matches, or none, while another chain holds the exact hit, keeps its unread lists said.
     const listedHere = (found.match === 'exact' && found.matches.some((m) => m.chain === c && m.match_quality === 'exact')) || coMatches.some((m) => m.match_quality === 'exact')
-    const cov = coverageFields({ chain: c, registriesChecked: CHAINS[c] ? [`${CHAINS[c].issuer}:${c}`, ...co.fresh.map((l) => `${l.issuer}:${c}`)] : [], unread: listedHere ? [] : co.stale.map((i) => `${i}:${c}`), stale: !fresh, listed: listedHere })
+    let cov = coverageFields({ chain: c, registriesChecked: CHAINS[c] ? [`${CHAINS[c].issuer}:${c}`, ...co.fresh.map((l) => `${l.issuer}:${c}`)] : [], unread: listedHere ? [] : co.stale.map((i) => `${i}:${c}`), stale: !fresh, listed: listedHere })
+    // An exact match on a record held on this chain (new and waiting out its hold, or not backed by the chain): no
+    // verdict, never "not listed" and never "listed" (the hold's rule: /verify answers it 503 with its reason).
+    const heldHere = listedHere ? [] : heldFound(c, q, co.held).filter((m) => m.match_quality === 'exact')
+    if (heldHere.length) cov = { ...cov, coverage_verdict: 'none', coverage_note: `No verdict: the exact match on ${CHAIN_LABEL[c] || c} is on an issuer's list at an address still held (${[...new Set(heldHere.map((m) => m.reason))].join(', ')}), so no verdict is given on it yet.` }
     return { cov, coMatches, impMatches }
   }
   /** The coverage fields of a search: one chain's, or across chains each chain's and their combination. */
@@ -2475,14 +2576,26 @@ export function createStocksWeb ({
     // origin. Not a token list. Answered only when both chains' flag lists have been read.
     if (sub === DENYLIST_PATH) {
       const cors = { 'access-control-allow-origin': '*' }
+      // A decisions log never read well: which rows were removed on dispute is not known, so no file (outside review, 15.12).
+      const decUnread = Object.keys(CHAINS).filter((c) => !decisions.has(c) && decisionsError.get(c))
+      if (decUnread.length) return send(res, 503, { error: 'the denylist decisions log could not be read just now' }, undefined, { ...cors, 'retry-after': '60', 'cache-control': 'no-store' })
       const pub = Object.fromEntries(Object.keys(CHAINS).map((c) => [c, publishedImpostors(c)]))
       const unread = Object.keys(CHAINS).filter((c) => pub[c].error)
       if (unread.length) return send(res, 503, { error: `the ${unread.join(' and ')} list of flags could not be checked against the issuer list right now` }, undefined, { ...cors, 'retry-after': '60' })
-      const d = buildDenylist({ origin: publicOrigin + publicPath, at: new Date(now()).toISOString(), chains: Object.keys(CHAINS).map((c) => ({ chain: c, chainId: CHAINS[c].chainId, generated_at: pub[c].j.generated_at ?? null, items: pub[c].items, listedAddressOf: (a) => originalOf(c, a).listed_address })) })
+      const d = buildDenylist({ origin: publicOrigin + publicPath, at: new Date(now()).toISOString(), chains: Object.keys(CHAINS).map((c) => ({ chain: c, chainId: CHAINS[c].chainId, generated_at: pub[c].j.generated_at ?? null, items: pub[c].items, listedAddressOf: (a) => originalOf(c, a).listed_address, decisions: decisions.has(c) ? decisions.get(c) : undefined })) })
       const problems = denylistProblems(d)
       if (problems.length) { log(`[denylist] ${problems.length} problems, first: ${problems[0]}`); return send(res, 500, { error: 'the list failed its own check and is withheld' }, undefined, cors) }
       // A minute, as /verify: a flag the issuer has since listed leaves the file at the next minute (audit, 08.12).
       return send(res, 200, d, undefined, { ...cors, 'cache-control': 'public, max-age=60' })
+    }
+    // The maintainers' decisions on disputed rows, every one, newest first (evm/core/stocks/denylist-decisions.mjs): the one
+    // manual exception to the automatic rules, public like the list it changes.
+    if (sub === DECISIONS_PATH) {
+      // Never an empty log for one that could not be read (outside review, 15.12).
+      const unreadDec = Object.keys(CHAINS).filter((c) => !decisions.has(c) && decisionsError.get(c))
+      if (unreadDec.length) return send(res, 503, { error: 'the denylist decisions log could not be read just now' }, undefined, { 'access-control-allow-origin': '*', 'retry-after': '60', 'cache-control': 'no-store' })
+      const dlog = buildDecisionsLog({ origin: publicOrigin + publicPath, at: new Date(now()).toISOString(), chains: Object.keys(CHAINS).map((c) => ({ chain: c, chainId: CHAINS[c].chainId, decisions: decisions.get(c) || null })) })
+      return send(res, 200, dlog, undefined, { 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=60' })
     }
     if (sub === '/robots.txt') return send(res, 200, robots, 'text/plain; charset=utf-8', { 'cache-control': 'public, max-age=3600' })
     if (sub === '/.well-known/mcp-registry-auth') return registryAuth ? send(res, 200, registryAuth, 'text/plain; charset=utf-8', { 'cache-control': 'public, max-age=300' }) : send(res, 404, { error: 'not found' })
@@ -2622,7 +2735,7 @@ export function createStocksWeb ({
       try { names = dir ? fs.readdirSync(dir).filter((n) => ANCHOR_FILE_RE.test(n)).sort().reverse() : [] } catch (_) { names = [] }
       // Only a manifest names a day here: a mirror file is listed beside the day it belongs to, never read as one.
       const days = [...new Set(names.filter((n) => /^manifest-\d{4}-\d{2}-\d{2}\.json$/.test(n)).map((n) => n.slice(9, 19)))]
-      return send(res, 200, { note: 'Daily manifests of the SHA-256 of each record file of the day, each anchored in Bitcoin through OpenTimestamps. Each proof is completed in place once Bitcoin confirms it (by the next daily run). To check one: download the manifest and a .ots proof, then run ots verify (opentimestamps-client); ots upgrade completes a proof that is still pending. Bitcoin is the root; `mirror` is the same hash written on Base and Robinhood Chain for reach, and the MCP tool verify_anchor hands all of it over in one answer.', days: days.map((d) => ({ day: d, manifest: `anchors/manifest-${d}.json`, proofs: names.filter((n) => n.startsWith(`manifest-${d}.json.`)).map((n) => `anchors/${n}`), mirror: names.includes(`mirror-${d}.json`) ? `anchors/mirror-${d}.json` : null, btc_check: names.includes(`btc-check-${d}.json`) ? `anchors/btc-check-${d}.json` : null })) }, undefined, { 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=300' })
+      return send(res, 200, { note: 'Daily manifests of the SHA-256 of each record file of the day, each anchored in Bitcoin through OpenTimestamps. An anchor timestamps what we said and when, not that it was true. If our server were compromised, a wrong answer would be anchored too; that is why the guard re-checks the issuer\'s source. Each proof is completed in place once Bitcoin confirms it (by the next daily run). To check one: download the manifest and a .ots proof, then run ots verify (opentimestamps-client); ots upgrade completes a proof that is still pending. Bitcoin is the root; `mirror` is the same hash written on Base and Robinhood Chain for reach, and the MCP tool verify_anchor hands all of it over in one answer.', days: days.map((d) => ({ day: d, manifest: `anchors/manifest-${d}.json`, proofs: names.filter((n) => n.startsWith(`manifest-${d}.json.`)).map((n) => `anchors/${n}`), mirror: names.includes(`mirror-${d}.json`) ? `anchors/mirror-${d}.json` : null, btc_check: names.includes(`btc-check-${d}.json`) ? `anchors/btc-check-${d}.json` : null })) }, undefined, { 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=300' })
     }
     if (sub.startsWith('/anchors/')) {
       const name = sub.slice('/anchors/'.length)
@@ -3038,6 +3151,8 @@ export function createStocksWeb ({
     examRefresh: (force) => exam.refresh(force),
     // The co-issuer lists (apps/stocks-co-issuers.mjs), for the tests that wait for a read refreshAll does not await.
     coRefresh: () => coLists.refresh(),
+    // The new-listing hold's chain checks under way (apps/stocks-listing-hold.mjs), for the tests that wait for them.
+    holdSettled: () => listingHold.settled(),
     // How many Impostor Report case pages are held built, for the test that they are cached and bounded.
     casePagesHeld: () => casePages.size,
     casePagesBytes: () => casePages.bytes,

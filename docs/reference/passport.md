@@ -109,7 +109,9 @@ must also carry Coinbase's pinned prefix `0xb200000000000000000000`. A symbol or
 A record on the issuer's list that the chain does not back yet, or contradicts, is held: its passport is a `503` with a
 `reason` (`issuer_prefix_mismatch`, `factory_check_unavailable`, `factory_conflict` or
 `awaiting_factory_confirmation`) and no `in_registry` at all, never `false`. A new listing therefore gets its passport
-some minutes after its creation. The reasons: [methodology](../explanation/methodology.md#how-issuer-listed-is-decided).
+some minutes after its creation. A new listing is then held for its first 6 hours on the list, and a new Coinbase or
+Robinhood address until two operators' nodes show the issuer creating it through its own factory (`newly_listed`; `listing_burst`, 24 hours, for more than 50 new Coinbase or 20 new addresses of another issuer in one read; `chain_unconfirmed`,
+with `listed_since` and `hold_until`): a new real listing becomes buyable after the hold. The reasons: [methodology](../explanation/methodology.md#how-issuer-listed-is-decided).
 
 | Field | `in_registry: true` | `in_registry: false` |
 |---|---|---|

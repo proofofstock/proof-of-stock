@@ -43,12 +43,14 @@ export const freeFloor = (t) => t - CASES_FREE_DAYS * 86400e3
 //   while the issuer list and every co-issuer list on the chain are fresh and none of them names the address. The rows
 //   on disk are never changed; what is withheld is said, with why.
 /** What the publication gate answers for an address. */
-export const CLAIM = Object.freeze({ ok: 'ok', listed: 'listed', unchecked: 'unchecked' })
+// removed: the maintainers' decision on a dispute (evm/core/stocks/denylist-decisions.mjs) takes the flag back: no claim.
+export const CLAIM = Object.freeze({ ok: 'ok', listed: 'listed', unchecked: 'unchecked', removed: 'removed' })
 /** Why a case event is not shown as a look-alike claim now, by the gate's answer (`withheld` on a public event). */
-export const WITHHELD = Object.freeze({ listed: 'listed_now', unchecked: 'lists_not_read' })
+export const WITHHELD = Object.freeze({ listed: 'listed_now', unchecked: 'lists_not_read', removed: 'removed_on_dispute' })
 export const WITHHELD_NOTE = Object.freeze({
   listed_now: 'An issuer\'s own list names this address now. The archive records the close on the collector\'s next pass; until then it is not an open case.',
   lists_not_read: 'An issuer list on this chain could not be checked just now, so no look-alike claim is made for this address.',
+  removed_on_dispute: 'The flag was disputed and removed on review (the dated decision log, /api/denylist/decisions): no look-alike claim is made for this address.',
 })
 // No gate wired: nothing can be checked, so nothing is claimed.
 const CLOSED_GATE = () => { const g = () => CLAIM.unchecked; g.unchecked = 'no issuer list is wired to this archive'; return g }
@@ -151,7 +153,7 @@ export function createHistoryStore ({ roots, now = () => Date.now(), log = () =>
     // unchecked while a list it must be checked against is not fresh. The events are the archive's, as recorded.
     const v = status === 'open' ? g(address) : CLAIM.ok
     const withheld = v === CLAIM.ok ? null : WITHHELD[v] || WITHHELD.unchecked
-    if (withheld) status = withheld === WITHHELD.listed ? 'listed_now' : 'unchecked'
+    if (withheld) status = withheld === WITHHELD.listed ? 'listed_now' : withheld === WITHHELD.removed ? 'removed_on_dispute' : 'unchecked'
     return { status, ...(withheld ? { withheld_note: WITHHELD_NOTE[withheld] } : {}),
       first_seen_at: opened?.first_seen_at ?? null, flagged_at: opened?.flagged_at ?? null, source: opened?.source ?? null,
       archived_at: opened?.at ?? null, closed_at: ['listed', 'gone'].includes(last.event) ? last.at : null, events: ev.map((e) => gated(publicEvent(e), e, g)) }

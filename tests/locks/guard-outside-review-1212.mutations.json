@@ -38,8 +38,8 @@
     },
     {
       "name": "a negative age is fresh",
-      "find": "Number.isFinite(age) && age >= 0)",
-      "replace": "Number.isFinite(age))",
+      "find": "if (!(ageKnown && age >= 0) ||",
+      "replace": "if (!(ageKnown) ||",
       "expect": "FAIL M1: a negative registry_age_s is not fresh"
     },
     {

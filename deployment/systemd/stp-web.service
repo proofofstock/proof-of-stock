@@ -158,6 +158,9 @@ RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
 #   chain reads            mainnet.base.org, rpc.mainnet.chain.robinhood.com, base-rpc.publicnode.com (the B20
 #                          reader's third), or the RPCs STP_RPC_BASE / STP_RPC_ROBINHOOD and STP_RPC_<CHAIN>_FALLBACK
 #                          name in /etc/pos/web.env (simulate_buy has no built-in second node since 09.12)
+#   new listings' check    the code of a new Coinbase or Robinhood address, on two operators' nodes
+#                          (evm/core/stocks/listing-chain-check.mjs): on Base the nodes above; on Robinhood Chain
+#                          robinhood-rpc.publicnode.com, robinhood.drpc.org and rpc.mainnet.chain.robinhood.com
 #   simulate_buy           aggregator-api.kyberswap.com
 #   the public exam        raw.githubusercontent.com
 #   the MCP badge          glama.ai

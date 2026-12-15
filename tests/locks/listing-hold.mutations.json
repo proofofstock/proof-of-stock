@@ -1,0 +1,76 @@
+{
+  "_finding": "Threat review, 11.12.2026: a newly listed address was answered as listed at the next read, so an issuer API broken into, or the issuer's own key, could list a fake and it would get ALLOW at once. The hold's rule (evm/core/stocks/listing-hold.mjs) keeps it without a verdict for the window, holds a burst for the longer hold, and lets it out only once two operators confirmed it on chain.",
+  "target": "evm/core/stocks/listing-hold.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/listing-hold.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the window is never applied",
+      "find": "  if (!known || now - firstListedAt < holdMs) return { reason: 'newly_listed'",
+      "replace": "  if (!known && now - firstListedAt < holdMs) return { reason: 'newly_listed'",
+      "expect": "FAIL first seen an hour ago: newly_listed, with listed_since and hold_until"
+    },
+    {
+      "name": "the window ends a moment early",
+      "find": "now - firstListedAt < holdMs)",
+      "replace": "now - firstListedAt < holdMs - 1)",
+      "expect": "FAIL one millisecond before the end: still held"
+    },
+    {
+      "name": "an unknown first-seen time is let through",
+      "find": "  if (!known || now - firstListedAt < holdMs)",
+      "replace": "  if (known && now - firstListedAt < holdMs)",
+      "expect": "FAIL an unknown first-seen time is held as new, never listed"
+    },
+    {
+      "name": "past the window, an unconfirmed listing is let out",
+      "find": "  if (mustCheck && !confirmed) return",
+      "replace": "  if (mustCheck && check && !confirmed && check.status !== 'failed') return",
+      "expect": "FAIL past the window with no check yet: chain_unconfirmed (pending)"
+    },
+    {
+      "name": "a contradiction waits for the window to end",
+      "find": "  if (check && check.status === 'mismatch') return",
+      "replace": "  if (false) return",
+      "expect": "FAIL a contradicted check is chain_unconfirmed at once, inside the window too"
+    },
+    {
+      "name": "a burst lapses with the ordinary window",
+      "find": "  if (burst && now - burstAt < burstMs) return",
+      "replace": "  if (burst && now - burstAt < holdMs) return",
+      "expect": "FAIL a burst is held for its longer hold, past the 6-hour window, with when it came and when it ends"
+    },
+    {
+      "name": "a burst is measured with no baseline",
+      "find": "  return baseline && fresh.length > max ? fresh.slice() : []",
+      "replace": "  return fresh.length > max ? fresh.slice() : []",
+      "expect": "FAIL no baseline: no burst, whatever the size"
+    },
+    {
+      "name": "the archive's first list counts as a burst",
+      "find": "    if (i === 0 || !Array.isArray(b.addresses) || b.addresses.length <= max) return",
+      "replace": "    if (!Array.isArray(b.addresses) || b.addresses.length <= max) return",
+      "expect": "FAIL the archive's bursts: never its first list, every later list past the cap"
+    },
+    {
+      "name": "a zero in the environment turns the hold off",
+      "find": "  return h > 0 && h <= HOLD_H_MAX ? h * 3600e3 : dflt * 3600e3",
+      "replace": "  return h >= 0 && h <= HOLD_H_MAX ? h * 3600e3 : dflt * 3600e3",
+      "expect": "FAIL a typo never turns the hold off: zero, negative, a word, a month give the default"
+    },
+    {
+      "name": "a burst skips the chain check after its hold",
+      "find": "  const mustCheck = needsChainCheck && (burst || !known || unverified || firstListedAt >= CHAIN_CHECK_FROM)",
+      "replace": "  const mustCheck = needsChainCheck && (!known || unverified || firstListedAt >= CHAIN_CHECK_FROM)",
+      "expect": "FAIL ...a burst listed before CHAIN_CHECK_FROM is checked on chain all the same"
+    },
+    {
+      "name": "the burst hold can be set shorter than the window",
+      "find": "export const burstHoldMs = (env = process.env) => Math.max(hoursOf(env.STP_LIST_BURST_HOLD_H, BURST_HOLD_H), newListingHoldMs(env))",
+      "replace": "export const burstHoldMs = (env = process.env) => hoursOf(env.STP_LIST_BURST_HOLD_H, BURST_HOLD_H)",
+      "expect": "FAIL the burst hold is 24 hours by default, set by STP_LIST_BURST_HOLD_H, never shorter than the window"
+    }
+  ]
+}

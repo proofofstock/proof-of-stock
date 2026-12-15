@@ -98,11 +98,22 @@ console.log('the resolver')
     ['an exact row from a last good copy', () => ({ ...D, list_stale: true, match: 'exact', matches: [m(A, 'TSLAc')], held: [] })],
     ['an exact row while the search does not say which lists it could not read (no lists_unread)', () => ({ coverage_verdict: 'definite', match: 'exact', matches: [m(A, 'TSLAc')], held: [] })],
     ['an exact row while the search names a list of the chain it could not read', () => ({ ...D, lists_unread: ['ondo:base'], match: 'exact', matches: [m(A, 'TSLAc')], held: [] })],
+    // Every list read (lists_unread empty) but no definite verdict, and no held row for the ticker: still no verdict.
+    ['an exact row under a partial verdict, no list unread', () => ({ coverage_verdict: 'partial', lists_unread: [], match: 'exact', matches: [m(A, 'TSLAc')], held: [] })],
+    ['an exact row under verdict none, no list unread, a held row for another ticker', () => ({ coverage_verdict: 'none', lists_unread: [], match: 'exact', matches: [m(A, 'TSLAc')], held: [{ ...m(B, 'NVDAc'), chain: 'base' }] })],
+    ['an exact row under verdict none, a held row of the ticker on another chain', () => ({ coverage_verdict: 'none', lists_unread: [], match: 'exact', matches: [m(A, 'TSLAc')], held: [{ ...m(B, 'TSLAc'), chain: 'robinhood' }] })],
   ]
   for (const [label, f] of exactUnread) {
     const e = thrown(() => resolveTokenArg(f, 'base', 'TSLAc'))
     check(`${label}: unavailable, never resolved (review of #539, r2)`, e && e.unread === true, e ? e.message : 'resolved')
   }
+  // The ticker's exact row is an issuer-listed address in its new-listing hold (the search says 'none' for it, every list
+  // read): it resolves to that address, marked held, so the caller answers it held, never "the list could not be read".
+  let heldT
+  try { heldT = resolveTokenArg(() => ({ coverage_verdict: 'none', lists_unread: [], match: 'none', matches: [], held: [{ ...m(B, 'TSLAc'), chain: 'base' }] }), 'base', 'TSLAc') } catch (e) { heldT = { thrown: e.message } }
+  check('a held exact row with every list read resolves to it, marked held', heldT.address === B.toLowerCase() && heldT.held === true, JSON.stringify(heldT))
+  const heldU = thrown(() => resolveTokenArg(() => ({ coverage_verdict: 'none', lists_unread: ['ondo:base'], match: 'none', matches: [], held: [{ ...m(B, 'TSLAc'), chain: 'base' }] }), 'base', 'TSLAc'))
+  check('...but not while a list of the chain is unread', heldU && heldU.unread === true, heldU ? heldU.message : 'resolved')
   const odd = thrown(() => resolveTokenArg(fake([m(A, 'TSLAc')]), 'base', 'TSLAc', { resolve: () => ({ refusal: 'registry_busy', candidates: [] }) }))
   check('the resolver says a reason outside the closed two: no answer (unavailable), never a refusal said as one', odd && odd.unread === true, odd ? odd.message : 'not thrown')
   console.log('the row resolved to carries the ticker asked')
@@ -176,7 +187,7 @@ const fetchImpl = async (url) => {
   throw new Error('offline')
 }
 const t = Date.parse('2026-12-11T20:59:00Z')
-const app = createStocksWeb({ listLocks: false, coIssuers: { readers: { ondo: async () => [ONDO_REC], dinari: async () => DINARI } }, b20: { enabled: false }, roots, fetchImpl, now: () => t, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'at'), code: { enabled: false }, signals: { dir: path.join(tmp, 'sig'), pools: null } })
+const app = createStocksWeb({ listingHold: { enabled: false }, listLocks: false, coIssuers: { readers: { ondo: async () => [ONDO_REC], dinari: async () => DINARI } }, b20: { enabled: false }, roots, fetchImpl, now: () => t, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'at'), code: { enabled: false }, signals: { dir: path.join(tmp, 'sig'), pools: null } })
 const { port } = await app.start(0, '127.0.0.1')
 const base = `http://127.0.0.1:${port}/stocks`
 let ipN = 0

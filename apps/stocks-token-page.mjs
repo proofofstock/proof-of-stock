@@ -20,6 +20,7 @@ import { siteBar, siteFoot } from './stocks-nav.mjs'
 import { escapeHtml as esc, SITE_TITLE } from '../evm/core/stocks/page-meta.mjs'
 import { marketBlock } from '../evm/core/stocks/market-block.mjs'
 import { gapBadgeHtml } from './stocks-gap-badge.mjs'
+import { HOLD_REASONS } from '../evm/core/stocks/listing-hold.mjs'
 
 export const CHAIN_LABEL = Object.freeze({ base: 'Base', robinhood: 'Robinhood Chain' })
 export const ISSUER_LABEL = Object.freeze({ coinbase: 'Coinbase', robinhood: 'Robinhood', ondo: 'Ondo', dinari: 'Dinari' })
@@ -53,6 +54,8 @@ function recordsOf (chain, o) {
   for (const r of o.trusted || []) out.push({ r, held: null })
   for (const r of o.raw || []) if (!trusted.has(r.address) && o.held && o.held.has(r.address)) out.push({ r, held: o.held.get(r.address) })
   for (const l of o.co || []) for (const r of l.records || []) out.push({ r: { ...r, issuer: r.issuer || l.issuer }, held: null, co: true })
+  // A co-issuer's record still held as new (apps/stocks-co-issuers.mjs answerableOf): named, held, never listed.
+  for (const [, h] of o.coHeld || []) if (h && h.record) out.push({ r: { ...h.record, issuer: h.record.issuer || h.issuer }, held: { reason: h.reason }, co: true })
   return out.filter((x) => x.r && ADDRESS.test(String(x.r.address)))
 }
 
@@ -191,6 +194,10 @@ function answerOf (v, name) {
   const who = ISSUER_LABEL[v.issuer] || v.issuer
   const where = CHAIN_LABEL[v.chain] || v.chain
   const what = name ? `tokenized ${name} share` : 'stock token'
+  // A new listing in its hold (listing-hold.mjs) is said as one: new, waiting, never "the chain does not back it".
+  // By reason (outside review, 15.12): only a new listing or a burst waits out a hold; chain_unconfirmed waits for the chain.
+  if (v.status === 'held' && (v.held_reason === 'newly_listed' || v.held_reason === 'listing_burst')) return `${v.symbol} on ${where} is on ${who}'s list at ${v.address}, but it was listed only recently and waits out its hold, so we give no verdict on it yet.`
+  if (v.status === 'held' && HOLD_REASONS.includes(v.held_reason)) return `${v.symbol} on ${where} is on ${who}'s list at ${v.address}, but the chain has not yet shown ${who} creating it, so we give no verdict on it yet.`
   if (v.status === 'held') return `${v.symbol} on ${where} is on ${who}'s list at ${v.address}, but the chain does not back that listing yet, so we give no verdict on it.`
   return `${v.symbol} on ${where} is ${who}'s ${what}; its contract is ${v.address}${v.status === 'paused' ? `, and ${who} reports it paused (${v.paused.join(', ')})` : v.paused === null ? `; ${who}'s list publishes no pause state for it, so whether it is paused is unknown here` : ''}.`
 }
@@ -216,7 +223,7 @@ export function tokenFaq ({ ticker, versions, lookalikes, missing = [], staleCo 
     q: `Which ${T} stock tokens are real?`,
     a: listed.length
       ? `${listed.length === 1 ? 'One token is' : `${listed.length} tokens are`} on an issuer's own list: ${listed.map((v) => `${v.symbol} by ${ISSUER_LABEL[v.issuer] || v.issuer} on ${CHAIN_LABEL[v.chain] || v.chain} (${v.address})`).join('; ')}. ${othersSentence(T, missing, staleCo)}`
-      : `No ${T} token is on an issuer's list with a verdict right now${versions.length ? '; the listings named are held until the chain backs them' : ''}.${uncheckedWords(missing, staleCo).length ? ` ${othersSentence(T, missing, staleCo)}` : ''}`,
+      : `No ${T} token is on an issuer's list with a verdict right now${versions.length ? '; the listings named are held: new, or not backed by the chain yet' : ''}.${uncheckedWords(missing, staleCo).length ? ` ${othersSentence(T, missing, staleCo)}` : ''}`,
   })
   const first = listed[0]
   if (first) {

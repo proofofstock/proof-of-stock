@@ -102,7 +102,7 @@ const recv = http.createServer((req, res) => { let b = ''; req.on('data', (c) =>
 await new Promise((r) => recv.listen(0, '127.0.0.1', r))
 const RECV = `http://127.0.0.1:${recv.address().port}/hook`
 
-const mkApp = () => createStocksWeb({ roots: { base, robinhood: rh }, fetchImpl, now: () => T, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null,
+const mkApp = () => createStocksWeb({ listingHold: { enabled: false }, roots: { base, robinhood: rh }, fetchImpl, now: () => T, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null,
   b20: { fetchImpl: node.fetchImpl, env: {} }, signals: { dir: sdir, webhooks: { unsafe: { allowHttp: true, allowPrivate: true } } } })
 const app = mkApp()
 const { port } = await app.start(0, '127.0.0.1')

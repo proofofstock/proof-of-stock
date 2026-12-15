@@ -1,0 +1,22 @@
+{
+  "_finding": "Review 11.12.2026 (final recheck): a 503 registry unavailable from /verify means the server holds no issuer list read lately. Under failOpen the guard let it through as an outage, though its docs say an unread issuer source is never a buy.",
+  "target": "packages/proofofstock-guard/index.mjs",
+  "runner": [
+    "node",
+    "packages/proofofstock-guard/index.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "failOpen lets a server with no list through",
+      "find": "    if (reason === 'registry_unavailable' || (v.body && v.body.error === 'registry unavailable')) {",
+      "replace": "    if (false) {",
+      "expect": "FAIL never failOpen: no issuer list on the server (with the reason registry_unavailable)"
+    },
+    {
+      "name": "an older server, saying it only in error, is let through",
+      "find": "    if (reason === 'registry_unavailable' || (v.body && v.body.error === 'registry unavailable')) {",
+      "replace": "    if (reason === 'registry_unavailable') {",
+      "expect": "FAIL never failOpen: no issuer list on the server (from an older server"
+    }
+  ]
+}

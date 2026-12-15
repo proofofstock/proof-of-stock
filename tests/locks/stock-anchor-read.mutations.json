@@ -80,7 +80,7 @@
     },
     {
       "name": "a torn look-alike list is anchored for good",
-      "find": "      try { JSON.parse(buf.toString('utf8')) } catch (_) { throw new NotSettled(`${chain}/${rel} is not whole JSON`) }\n",
+      "find": "      if (!snapshotWhole(rel, buf)) throw new NotSettled(`${chain}/${rel} is not whole JSON`)\n",
       "replace": "",
       "expect": "FAIL ...and a look-alike list that is not whole JSON stops the run, never anchored torn"
     }

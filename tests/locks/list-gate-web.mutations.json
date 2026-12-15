@@ -31,12 +31,6 @@
       "expect": "FAIL /api/impostors: a held original is not named"
     },
     {
-      "name": "first-listed times not read from the archive",
-      "find": "    if (!firstListed.has(c)) { let m = new Map(); try { m = firstListedTimes(roots[c]) } catch (_) {} firstListed.set(c, m) }",
-      "replace": "    if (!firstListed.has(c)) { firstListed.set(c, new Map()) }",
-      "expect": "FAIL after a restart a conflict is still a conflict"
-    },
-    {
       "name": "a held record answered by verify with the trusted list only",
       "find": "      held: reg === registries.get(chain) ? listedRecords(chain)?.held.get(addr) || null : null,",
       "replace": "      held: null,",
@@ -65,12 +59,6 @@
       "find": "    if (held && /^LISTED:/.test(r.body.summary)) {",
       "replace": "    if (false) {",
       "expect": "FAIL the archive never quotes a record the chain contradicts now as LISTED"
-    },
-    {
-      "name": "no first-listed time from the first read",
-      "find": "      for (const r of records) if (!fl.has(r.address)) fl.set(r.address, now())\n",
-      "replace": "",
-      "expect": "FAIL a record not in the archive is first listed at the server"
     },
     {
       "name": "the sitemap reads the raw list for its share pages",

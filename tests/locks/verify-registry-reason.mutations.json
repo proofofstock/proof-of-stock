@@ -1,0 +1,16 @@
+{
+  "_finding": "Review 11.12.2026 (final recheck): the server says registry_unavailable as a machine reason, so a guard can tell it from an outage of the site.",
+  "target": "evm/core/stocks/verify.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/verify.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the 503 carries no reason",
+      "find": "body: { error: 'registry unavailable', reason: 'registry_unavailable', registries_checked",
+      "replace": "body: { error: 'registry unavailable', registries_checked",
+      "expect": "FAIL ...and both say why as a machine code"
+    }
+  ]
+}

@@ -115,7 +115,7 @@ console.log('the site itself')
   const { key, record } = newKey({ name: 'Acme agents', unitsPerMinute: 5 })
   writeKeysFile(keysDir, { keys: [record] })
   const logs = []
-  const app = createStocksWeb({ listLocks: false, roots: { base: path.join(tmp, 'b'), robinhood: path.join(tmp, 'r') }, fetchImpl, now: () => Date.now(), log: (m) => logs.push(String(m)), analytics: { enabled: false },
+  const app = createStocksWeb({ listingHold: { enabled: false }, listLocks: false, roots: { base: path.join(tmp, 'b'), robinhood: path.join(tmp, 'r') }, fetchImpl, now: () => Date.now(), log: (m) => logs.push(String(m)), analytics: { enabled: false },
     signals: { keysDir, dir: null }, limits: { file } })
   const { port } = await app.start(0, '127.0.0.1')
   const at = (p) => `http://127.0.0.1:${port}/stocks${p}`

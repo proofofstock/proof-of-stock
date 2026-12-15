@@ -1,0 +1,22 @@
+{
+  "_finding": "CO-ISSUER HOLD BYPASS, 15.12.2026: /verify and the passport held a co-issuer's new listing, while search, the ticker page and the sitemap read the co-issuer's fresh list and named it listed during its hold.",
+  "target": "apps/stocks-token-page.mjs",
+  "runner": [
+    "node",
+    "apps/listing-hold.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a co-issuer's held record is left off the page",
+      "find": "  for (const [, h] of o.coHeld || []) if (h && h.record)",
+      "replace": "  for (const [, h] of o.coHeld || []) if (false)",
+      "expect": "FAIL the ticker page names it held, never listed"
+    },
+    {
+      "name": "a held new listing is said as not backed by the chain",
+      "find": "  if (v.status === 'held' && (v.held_reason === 'newly_listed' || v.held_reason === 'listing_burst')) return",
+      "replace": "  if (false) return",
+      "expect": "FAIL the ticker page names it held, never listed"
+    }
+  ]
+}

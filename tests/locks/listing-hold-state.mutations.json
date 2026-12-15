@@ -1,0 +1,64 @@
+{
+  "_finding": "Threat review, 11.12.2026: the new-listing hold must not be reset by a restart, must not treat a list with nothing to compare with as all new, and must give a burst its longer hold and then the chain check, with no hand in it.",
+  "target": "apps/stocks-listing-hold.mjs",
+  "runner": [
+    "node",
+    "apps/listing-hold.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a co-issuer list with no baseline is trusted",
+      "find": "} else for (const a of fresh) s.firstSeen.set(a, t)",
+      "replace": "} else for (const a of fresh) s.firstSeen.set(a, 0)",
+      "expect": "FAIL Ondo's first list, with nothing kept before it, gives no age"
+    },
+    {
+      "name": "first seen is not kept across a restart",
+      "find": "    save(chain, issuer, s)\n    bump()",
+      "replace": "    bump()",
+      "expect": "FAIL three hours later, after a restart: still held, its window from the first read, not the restart"
+    },
+    {
+      "name": "the archive's bursts are forgotten at a restart",
+      "find": "        s.bursts = bursts\n",
+      "replace": "        s.bursts = new Map()\n",
+      "expect": "FAIL a burst the archive recorded is held after a restart, with no state kept by the site"
+    },
+    {
+      "name": "a burst in one read is not noted",
+      "find": "        for (const a of burst) s.bursts.set(a, t)",
+      "replace": "        void burst",
+      "expect": "FAIL more new addresses in one read than the cap: each is listing_burst"
+    },
+    {
+      "name": "a burst gets the ordinary window only",
+      "find": "burstAt: s.bursts.get(address), burstMs, chainCheck:",
+      "replace": "burstAt: s.bursts.get(address), burstMs: holdMs, chainCheck:",
+      "expect": "FAIL past the ordinary window: still listing_burst"
+    },
+    {
+      "name": "a confirmed listing is asked again and its result dropped",
+      "find": "      resultsOf(chain).set(a, r)",
+      "replace": "      void r",
+      "expect": "FAIL confirmed by two operators after the window: listed, and buyable"
+    },
+    {
+      "name": "the check is not told which creation to ask about",
+      "find": "      try { creation = creationOf(chain, a) || null } catch (_) { creation = null }",
+      "replace": "      void creationOf",
+      "expect": "FAIL ...about the creation the factory mirror recorded for it"
+    },
+    {
+      "name": "an unreadable archive makes the first read a baseline",
+      "find": "    if (s.error && !s.baseline) return\n",
+      "replace": "",
+      "expect": "FAIL the archive unreadable: even an old listing gets no verdict"
+    },
+    {
+      "name": "an unreadable archive is never read again",
+      "find": "if (!(c.error && now() >= c.retryAt)) return c;",
+      "replace": "return c;",
+      "expect": "FAIL ...a minute later the archive is read again"
+    }
+  ]
+}

@@ -72,7 +72,7 @@ console.log('the site itself')
   const env = new Proxy({}, { get (_, k) { if (armed && typeof k === 'string') throw new Error('a bug inside simulate_buy'); return undefined } })
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'stp-faults-'))
   const logs = []
-  const app = createStocksWeb({ listLocks: false, roots: { base: path.join(tmp, 'b'), robinhood: path.join(tmp, 'r') }, fetchImpl, now: () => Date.now(), log: (m) => logs.push(String(m)), analytics: { enabled: false },
+  const app = createStocksWeb({ listingHold: { enabled: false }, listLocks: false, roots: { base: path.join(tmp, 'b'), robinhood: path.join(tmp, 'r') }, fetchImpl, now: () => Date.now(), log: (m) => logs.push(String(m)), analytics: { enabled: false },
     simulate: { env, fetchImpl: async () => { throw new TypeError('fetch failed') } } })
   const { port } = await app.start(0, '127.0.0.1')
   const at = (p) => `http://127.0.0.1:${port}/stocks${p}`

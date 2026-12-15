@@ -1,0 +1,64 @@
+{
+  "_finding": "Outside audit of #492, 11.12.2026: every doubt about a listing must hold, never list. The archive timeline: a re-added address is new again; lists are read in time order; anything that does not read throws, except a write in progress at the very end. Outside review, 15.12: a torn line anywhere is left out and healed past, never fatal for good; a list that drops more than the growth cap is a failed read unless the next list confirms it; read once per change, each caller its own copy.",
+  "target": "evm/core/stocks/history.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/listing-hold.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a re-add keeps its first time",
+      "find": "    for (const a of cur) if (!prev || !prev.has(a)) { firstSeen.set(a, lists[i].at); added.push(a) }",
+      "replace": "    for (const a of cur) if (!firstSeen.has(a)) { firstSeen.set(a, lists[i].at); added.push(a) }",
+      "expect": "FAIL a removed address added back is new again"
+    },
+    {
+      "name": "lists in file order",
+      "find": "  lists.sort((a, b) => a.at - b.at)\n",
+      "replace": "",
+      "expect": "FAIL lists are put in time order, not file order"
+    },
+    {
+      "name": "a torn line stops the read for good",
+      "find": "        torn++\n        if (r === undefined) return",
+      "replace": "        torn++\n        if (r === undefined) throw new Error('torn')",
+      "expect": "FAIL a torn line followed by a whole one heals"
+    },
+    {
+      "name": "a list with no time is skipped",
+      "find": "      if (!Number.isFinite(at) || !Array.isArray(r.body)) throw",
+      "replace": "      if (!Number.isFinite(at) || !Array.isArray(r.body)) return; if (0) throw",
+      "expect": "FAIL a list whose fetched_at does not parse throws"
+    },
+    {
+      "name": "no present set",
+      "find": "const value = { firstSeen, batches, rows: lists.length, present: prev, presentAt,",
+      "replace": "const value = { firstSeen, batches, rows: lists.length, present: null, presentAt,",
+      "expect": "FAIL a batch per list that added anything (a re-add counts)"
+    },
+    {
+      "name": "a row glued onto a torn one is lost",
+      "find": "        try { if (at > 0) r = JSON.parse(l.slice(at)) } catch (_) { r = undefined }",
+      "replace": "        r = undefined",
+      "expect": "FAIL ...a whole row glued onto a torn one is read from its start"
+    },
+    {
+      "name": "a short list is taken as removals",
+      "find": "        if (back > dropMax) { shrinks++; return }",
+      "replace": "",
+      "expect": "FAIL an empty-ish read between two whole ones: a failed read, nothing re-listed, no burst"
+    },
+    {
+      "name": "a drop is never confirmed by the next list",
+      "find": "const back = next ? dropped.filter((a) => next.has(a)).length : Infinity",
+      "replace": "const back = Infinity",
+      "expect": "FAIL ...a drop the next list confirms is taken: a real delisting"
+    },
+    {
+      "name": "the memo hands out its own maps",
+      "find": "  if (hit && hit.key === key) return copy(hit.value)",
+      "replace": "  if (hit && hit.key === key) return hit.value",
+      "expect": "FAIL the timeline is read once per change of the archive, and each caller gets its own copy"
+    }
+  ]
+}

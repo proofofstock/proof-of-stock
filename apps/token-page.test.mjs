@@ -198,7 +198,7 @@ console.log('served')
     if (u.startsWith(ROBINHOOD_PRICES_URL)) return ok({ quotes: [] })
     return { ok: false, status: 404, json: async () => ({}) }
   }
-  const app = createStocksWeb({ listLocks: false, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl, now: () => NOW, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, coIssuers: { enabled: false }, b20: { enabled: false } })
+  const app = createStocksWeb({ listingHold: { enabled: false }, listLocks: false, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl, now: () => NOW, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, coIssuers: { enabled: false }, b20: { enabled: false } })
   const { port } = await app.start(0, '127.0.0.1')
   const get = (p) => fetch(`http://127.0.0.1:${port}/stocks${p}`, { redirect: 'manual', headers: { accept: 'text/html' } })
   try {
@@ -234,7 +234,7 @@ console.log('served')
     await app.stop()
   }
   // Base's list read, Robinhood Chain's not: a share listed on Robinhood Chain alone must not be called unlisted.
-  const half = createStocksWeb({ listLocks: false, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl: async (url) => (String(url).startsWith(COINBASE_URL) ? fetchImpl(url) : { ok: false, status: 503, json: async () => ({}) }), now: () => NOW, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, coIssuers: { enabled: false }, b20: { enabled: false } })
+  const half = createStocksWeb({ listingHold: { enabled: false }, listLocks: false, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl: async (url) => (String(url).startsWith(COINBASE_URL) ? fetchImpl(url) : { ok: false, status: 503, json: async () => ({}) }), now: () => NOW, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, coIssuers: { enabled: false }, b20: { enabled: false } })
   const h = await half.start(0, '127.0.0.1')
   try {
     const getH = (p) => fetch(`http://127.0.0.1:${h.port}/stocks${p}`, { redirect: 'manual' })
@@ -252,7 +252,7 @@ console.log('served')
   }
   // Every primary list read, Ondo's on Robinhood Chain not (its address page answers 404 here): a share only Ondo
   // lists must not be called unlisted, and no answer may rule out an Ondo token.
-  const coDown = createStocksWeb({ listLocks: false, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl, now: () => NOW, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, b20: { enabled: false } })
+  const coDown = createStocksWeb({ listingHold: { enabled: false }, listLocks: false, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl, now: () => NOW, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, b20: { enabled: false } })
   const cd = await coDown.start(0, '127.0.0.1')
   try {
     const getC = (p) => fetch(`http://127.0.0.1:${cd.port}/stocks${p}`, { redirect: 'manual' })
@@ -269,7 +269,7 @@ console.log('served')
   // Ondo's list read, then not: a page built while it was fresh is not served once it is stale, even within the cache.
   let clock = NOW, ondoUp = true
   const ondoReader = async () => { if (!ondoUp) throw new Error('down'); return [{ issuer: 'ondo', chain_id: 4663, address: O, symbol: 'NVDAon', name: 'NVIDIA (Ondo Tokenized)', isin: ISIN, multiplier: null, paused: null, reference: null, supplied: true, supply_known: false }] }
-  const flip = createStocksWeb({ listLocks: false, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl, now: () => clock, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, coIssuers: { readers: { ondo: ondoReader }, freshS: 60 }, b20: { enabled: false } })
+  const flip = createStocksWeb({ listingHold: { enabled: false }, listLocks: false, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl, now: () => clock, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, coIssuers: { readers: { ondo: ondoReader }, freshS: 60 }, b20: { enabled: false } })
   const fp = await flip.start(0, '127.0.0.1')
   try {
     const getF = async (p) => (await fetch(`http://127.0.0.1:${fp.port}/stocks${p}`)).text()
@@ -283,7 +283,7 @@ console.log('served')
     await flip.stop()
   }
   // No fresh issuer list: nothing to call a ticker unknown against, so never a 404 (and never a cached page).
-  const down = createStocksWeb({ listLocks: false, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl: async () => ({ ok: false, status: 503, json: async () => ({}) }), now: () => NOW, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, coIssuers: { enabled: false }, b20: { enabled: false } })
+  const down = createStocksWeb({ listingHold: { enabled: false }, listLocks: false, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl: async () => ({ ok: false, status: 503, json: async () => ({}) }), now: () => NOW, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, coIssuers: { enabled: false }, b20: { enabled: false } })
   const d = await down.start(0, '127.0.0.1')
   try {
     const r = await fetch(`http://127.0.0.1:${d.port}/stocks/token/NVDA`)

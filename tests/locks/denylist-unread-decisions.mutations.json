@@ -1,0 +1,34 @@
+{
+  "_finding": "Outside review, 15.12.2026: /denylist.json read only the flag list's error, never the decisions log's. A chain whose log could not be read reached buildDenylist as decisions: null, the same as no decisions, so rows removed on dispute could go out again while the log answered 503. Unread is now distinct from none: an empty Map is none, anything else is unread and the file fails its own check.",
+  "target": "apps/stocks-denylist.mjs",
+  "runner": [
+    "node",
+    "apps/denylist.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a log that was not read counts as none",
+      "find": "  const decisionsUnread = chains.filter((c) => !(c.decisions instanceof Map)).map((c) => c.chain)",
+      "replace": "  const decisionsUnread = chains.filter((c) => c.decisions === undefined).map((c) => c.chain)",
+      "expect": "FAIL decisions null: the file fails its own check, naming the chain, and the mark is not serialized"
+    },
+    {
+      "name": "the check ignores an unread log",
+      "find": "  if (!Array.isArray(d?.decisionsUnread) || d.decisionsUnread.length) p.push(",
+      "replace": "  if (false) p.push(",
+      "expect": "FAIL decisions undefined: the file fails its own check, naming the chain, and the mark is not serialized"
+    },
+    {
+      "name": "the unread mark is published",
+      "find": "  Object.defineProperty(d, 'decisionsUnread', { value: decisionsUnread, enumerable: false })",
+      "replace": "  d.decisionsUnread = decisionsUnread",
+      "expect": "FAIL decisions undefined: the file fails its own check, naming the chain, and the mark is not serialized"
+    },
+    {
+      "name": "a file with no mark passes",
+      "find": "  if (!Array.isArray(d?.decisionsUnread) || d.decisionsUnread.length) p.push(",
+      "replace": "  if (Array.isArray(d?.decisionsUnread) && d.decisionsUnread.length) p.push(",
+      "expect": "FAIL a file with no unread mark (not built here) fails its own check"
+    }
+  ]
+}

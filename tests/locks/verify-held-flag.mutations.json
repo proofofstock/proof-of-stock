@@ -1,0 +1,16 @@
+{
+  "_finding": "Outside review of #492, 15.12.2026: every hold answer is marked held: true, so a guard from 0.6.9 refuses a hold reason it has no name for (a reason added later) whatever failOpen says.",
+  "target": "evm/core/stocks/verify.mjs",
+  "runner": [
+    "node",
+    "apps/listing-hold.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the hold answer is not marked",
+      "find": "reason: held.reason, held: held.reason !== 'factory_check_unavailable', held_since",
+      "replace": "reason: held.reason, held_since",
+      "expect": "FAIL /verify: 503 factory_conflict (the reason every guard since 0.3.1 refuses), held, never listed"
+    }
+  ]
+}

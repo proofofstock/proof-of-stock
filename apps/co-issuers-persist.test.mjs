@@ -296,7 +296,7 @@ console.log('through the site: a restart answers at once')
   // The first read after the restart is held open until the checks are done, then let through so the site stops idle.
   let release
   const gate = new Promise((resolve) => { release = resolve })
-  const app = createStocksWeb({ listLocks: false, roots, fetchImpl, now: () => clock.t, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'site', 'at'),
+  const app = createStocksWeb({ listingHold: { enabled: false }, listLocks: false, roots, fetchImpl, now: () => clock.t, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'site', 'at'),
     coIssuers: { readers: { dinari: () => gate }, dir } })
   const { port } = await app.start(0, '127.0.0.1')
   const get = async (p) => { const r = await fetch(`http://127.0.0.1:${port}/stocks${p}`); return { status: r.status, body: r.headers.get('content-type')?.includes('json') ? await r.json() : await r.text() } }

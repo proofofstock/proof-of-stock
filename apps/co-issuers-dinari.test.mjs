@@ -403,7 +403,7 @@ addFormats(ajv)
 const validate = ajv.compile(JSON.parse(fs.readFileSync(new URL('../docs/reference/passport.schema.json', import.meta.url), 'utf8')))
 // Ondo's reader is left out: Robinhood Chain is not what this suite is about (apps/co-issuers.test.mjs is). Dinari's
 // reader is the real one, paced 0 against the fake node, and so is its length check (10.12).
-const app = createStocksWeb({ listLocks: false, roots, fetchImpl, now: () => clock, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'at'),
+const app = createStocksWeb({ listingHold: { enabled: false }, listLocks: false, roots, fetchImpl, now: () => clock, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'at'),
   coIssuers: { readers: { dinari: (f, o) => readDinari(f, { ...o, paceMs: 0 }) }, checkers: { dinari: (f, o) => readDinariLengths(f, o) } } })
 const { port } = await app.start(0, '127.0.0.1')
 await app.coRefresh()
@@ -531,7 +531,7 @@ console.log('a co-issuer list never read: every way in says it cannot tell')
 // Both ways a list goes unread are run (outside review of #457): a first read that has not come back, and a reader that
 // has failed since the start. Neither may make a real dShare "not listed" or an impostor anywhere.
 for (const [why, reader] of [['a first read that has not come back', () => new Promise(() => {})], ['a reader that has failed since the start', async () => { throw new Error('dinari down') }]]) {
-  const app2 = createStocksWeb({ listLocks: false, roots, fetchImpl, now: () => clock, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'at2-' + why.length),
+  const app2 = createStocksWeb({ listingHold: { enabled: false }, listLocks: false, roots, fetchImpl, now: () => clock, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'at2-' + why.length),
     coIssuers: { dir: null, readers: { dinari: reader } } })
   const { port: p2 } = await app2.start(0, '127.0.0.1')
   await new Promise((r) => setTimeout(r, 20)) // a failing first read has settled

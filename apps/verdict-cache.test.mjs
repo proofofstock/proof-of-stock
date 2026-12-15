@@ -37,7 +37,7 @@ const fetchImpl = async (url) => {
   return { ok: false, status: 404, json: async () => ({}) }
 }
 let t = Date.parse('2026-11-27T12:00:00Z')
-const app = createStocksWeb({ listLocks: false, coIssuers: { enabled: false }, roots, fetchImpl, now: () => t, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'at') })
+const app = createStocksWeb({ listingHold: { enabled: false }, listLocks: false, coIssuers: { enabled: false }, roots, fetchImpl, now: () => t, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'at') })
 const { port } = await app.start(0, '127.0.0.1')
 const get = (p) => fetch(`http://127.0.0.1:${port}/stocks${p}`)
 const cc = (r) => r.headers.get('cache-control')

@@ -68,7 +68,7 @@ const fetchImpl = async (url) => {
   return { ok: false, status: 404, json: async () => ({}) }
 }
 async function serve (r, t = () => NOW) {
-  const app = createStocksWeb({ roots: r, fetchImpl, now: t, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null })
+  const app = createStocksWeb({ roots: r, fetchImpl, now: t, log: () => {}, listingHold: { enabled: false }, analytics: { enabled: false }, exam: { url: null }, x402Module: null })
   const { port } = await app.start(0, '127.0.0.1')
   const get = async (p, headers = {}) => { const res = await fetch(`http://127.0.0.1:${port}/stocks${p}`, { headers }); const text = await res.text(); let json = null; try { json = JSON.parse(text) } catch (_) {} return { status: res.status, json, text } }
   const mcp = async (name, args, h = {}) => (await (await fetch(`http://127.0.0.1:${port}/stocks/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...h }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) })).json()).result
@@ -175,7 +175,7 @@ console.log('the staleness edge (outside review, 25.11)')
     check('at the freshness edge a held record is never answered listed: one freshness rule for both checks', b.status === 503 && c.status === 503 && !(b.json && b.json.listed) && !(c.json && c.json.listed) && (a.status === 503 || a.json.listed === true), JSON.stringify([a.status, b.status, c.status]))
     t = NOW + 901_000
     const d = await s5.get(`/verify?chain=base&address=${OK}`), e = await s5.get(`/verify?chain=base&address=${NEW}`)
-    check('...and past it, every record gets "registry unavailable", the trusted ones too', d.status === 503 && e.status === 503 && !d.json.reason && !e.json.reason)
+    check('...and past it, every record gets "registry unavailable" (reason registry_unavailable, not a hold), the trusted ones too', d.status === 503 && e.status === 503 && d.json.reason === 'registry_unavailable' && e.json.reason === 'registry_unavailable', JSON.stringify([d.json.reason, e.json.reason]))
   } finally { await s5.app.stop() }
 }
 

@@ -1,0 +1,28 @@
+{
+  "_finding": "Coordinator, 11.12.2026: agents read the chain check's why. It carries only our own fixed codes: never text from a node, a token name or a symbol; which node could not say is a structured list of our codes.",
+  "target": "evm/core/stocks/listing-chain-check.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/listing-hold.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a node error message is kept",
+      "find": "  if (!j || j.error || j.result == null) throw nodeError(j && j.error ? 'rpc_error' : 'no_result')",
+      "replace": "  if (!j || j.error || j.result == null) throw nodeError(j && j.error ? String(j.error.message) : 'no_result')",
+      "expect": "FAIL the error text of a node is never in the answer"
+    },
+    {
+      "name": "the node error code is not checked against ours",
+      "find": "errors.push({ operator: op, code: NODE_ERROR_CODES.has(e && e.code) ? e.code : 'node_error' })",
+      "replace": "errors.push({ operator: op, code: String(e && e.message) })",
+      "expect": "FAIL a fetch that throws its own text"
+    },
+    {
+      "name": "the sender is named in why",
+      "find": "  if (!p.deployers.includes(from)) return { ok: false, why: 'not_from_deployer' }",
+      "replace": "  if (!p.deployers.includes(from)) return { ok: false, why: 'sent by ' + from }",
+      "expect": "FAIL sent by anyone else: not the issuer, said as our own code"
+    }
+  ]
+}

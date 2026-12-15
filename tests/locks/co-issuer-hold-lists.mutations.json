@@ -1,0 +1,22 @@
+{
+  "_finding": "CO-ISSUER HOLD BYPASS, 15.12.2026: /verify and the passport held a co-issuer's new listing, while search, the ticker page and the sitemap read the co-issuer's fresh list and named it listed during its hold.",
+  "target": "apps/stocks-co-issuers.mjs",
+  "runner": [
+    "node",
+    "apps/listing-hold.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "held records are kept among the answerable",
+      "find": "        if (h) held.set(r.address, { ...h, issuer: l.issuer, record: r })\n        else keep.push(r)",
+      "replace": "        if (h) held.set(r.address, { ...h, issuer: l.issuer, record: r })\n        keep.push(r)",
+      "expect": "FAIL search on its chain: a co-issuer's new listing is no match while it waits"
+    },
+    {
+      "name": "the hold is not asked",
+      "find": "    if (!hold) return { fresh, stale, held }\n    const out",
+      "replace": "    if (true) return { fresh, stale, held }\n    const out",
+      "expect": "FAIL search on its chain: a co-issuer's new listing is no match while it waits"
+    }
+  ]
+}

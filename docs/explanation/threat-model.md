@@ -117,6 +117,7 @@ verdict.
 the gas on the anchor key. What they could not do is change the past once it is anchored: every day's record files are
 hashed into a manifest, the manifests are chained to each other, and each is timestamped into Bitcoin and mirrored on two chains.
 Rewriting a day breaks its hash, and the break is visible to anybody who kept an answer or reads `/anchors/`.
+An anchor timestamps what we said and when, not that it was true. If our server were compromised, a wrong answer would be anchored too; that is why the guard re-checks the issuer's source.
 
 One thing here is a deliberate trade rather than a defence. The unit that signs runs as `pos`, the same user as the
 web server, so code execution as `pos` plus a permissive `ptrace_scope` could read the key out of that process while
@@ -152,6 +153,13 @@ What answers them is three locks that do not rest on the same thing:
    an address the factory never created gets no verdict at all. The cost is that a brand-new listing turns green 35 to
    50 minutes after it is created. A node that has lost old history, or simply fails, can delay a token, never take one
    back without proof from the block itself.
+
+4. **Time, and a second look at the chain** (11.12): every new address on an issuer's list waits 6 hours with no
+   verdict, and a new Coinbase or Robinhood address must also be shown, on two operators' nodes, created by the
+   issuer's own deployer through the issuer's own factory. A read that adds more than K addresses at once (50 for
+   Coinbase, 20 for the others) waits 24 hours, then the same check; no person releases anything, and the host alert is
+   information only. A new real listing becomes buyable after the hold; a foreign address slipped into a list gets
+   hours in which the issuer, the kill switch or we can notice, instead of none.
 
 Status on 26.11: the guard lock is in 0.3 in this repository; the worker is in the repository and goes live once the
 owner sets it up; the chain lock is written, reviewed and going out in two steps. This section will say when each is

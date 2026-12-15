@@ -12,6 +12,7 @@
 import { mintedOf, mintedBasisOf } from './registries.mjs'
 import { assetClassOf } from './issuers.mjs'
 import { STRONG_RESEMBLANCE_KINDS } from './impostor.mjs'
+import { heldError } from './listing-hold.mjs'
 
 export const REGISTRY_FRESH_S = 900
 // Only these kinds are called impostors on a badge: the token copies an issuer-listed symbol, or the issuer's own way of
@@ -70,11 +71,16 @@ export function verifyToken ({ chain, issuer, address, records, registryAt, now,
   const ageS = registryAt != null ? Math.max(0, Math.round((now - registryAt) / 1000)) : null
   const checked = `${issuer}:${chain}`
   if (!records || ageS == null || ageS > freshS) {
-    return { status: 'unavailable', body: { error: 'registry unavailable', registries_checked: [checked], chain, address: addr, registry_age_s: ageS, checked_at: new Date(now).toISOString() } }
+    // reason: a machine code for "the issuer's list could not be read" (review 11.12): a guard refuses it whatever
+    // failOpen says, as it does list_proof.stale. An answer that is only an HTTP 503 is our outage; this one is not.
+    return { status: 'unavailable', body: { error: 'registry unavailable', reason: 'registry_unavailable', registries_checked: [checked], chain, address: addr, registry_age_s: ageS, checked_at: new Date(now).toISOString() } }
   }
-  // On the issuer's list, but the chain does not back it (trustOf): no verdict, never "listed" and never "not listed".
+  // On the issuer's list, but the chain does not back it (trustOf), or it is new (listing-hold.mjs): no verdict, never
+  // "listed" and never "not listed". A new listing says when it was first listed and, in its window, when that ends.
   if (held) {
-    return { status: 'unavailable', body: { error: 'no verdict: the issuer list names this address, but the chain does not back it', reason: held.reason, held_since: held.since ?? null, registries_checked: [checked], chain, address: addr, registry_age_s: ageS, checked_at: new Date(now).toISOString() } }
+    // held: true on every hold but our own mirror outage (factory_check_unavailable): a guard from 0.6.9 refuses an
+    // answer so marked whatever its reason, so a hold reason added later is never fail-opened (outside review, 15.12).
+    return { status: 'unavailable', body: { error: heldError(held.reason), reason: held.reason, held: held.reason !== 'factory_check_unavailable', held_since: held.since ?? null, ...(held.listed_since !== undefined ? { listed_since: held.listed_since } : {}), ...(held.hold_until ? { hold_until: held.hold_until } : {}), registries_checked: [checked], chain, address: addr, registry_age_s: ageS, checked_at: new Date(now).toISOString() } }
   }
   const rec = records.find((r) => r.address === addr) || null
   const elsewhere = rec ? null : (otherChains.map((o) => ({ chain: o.chain, r: (o.records || []).find((r) => r.address === addr) })).find((x) => x.r) || null)

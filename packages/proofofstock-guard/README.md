@@ -20,7 +20,28 @@ answer comes from [proofofstock.com](https://proofofstock.com).
   - **The prefix is pinned.** If Coinbase ever creates stock tokens at a new kind of address, this version answers
     `unknown` for them (a refusal, never a crash) until a new version updates the pin.
   - **Only 0.3.0 and later check this.** Agents on 0.2.x still take a listed answer as it comes; update to get it.
-  - **`failOpen` covers an outage, not a contradiction (0.3.1).** An issuer that cannot be read may be let through with `failOpen`; an issuer's list that was read and does not have the address never is, and neither is a `503` from proofofstock.com saying the chain contradicts the issuer's list for the address (`factory_conflict`, `issuer_prefix_mismatch`).
+  - **`failOpen` covers an outage, not a contradiction (0.3.1).** Since 0.6.9 an issuer that cannot be read is not let through with `failOpen` either (below); an issuer's list that was read and does not have the address never is, and neither is a `503` from proofofstock.com saying the chain contradicts the issuer's list for the address (`factory_conflict`, `issuer_prefix_mismatch`).
+  - **A new listing in its hold is never bought either (0.6.9).** proofofstock.com gives no verdict for an address new on the issuer's list, and the guard answers `unknown` for it, whatever `failOpen` says. The numbers are published so an agent knows why a fresh listing is `unknown`:
+    - **N = 6 hours** (`newly_listed`): every address new on an issuer's list waits 6 hours.
+    - **K = 50 for Coinbase, 20 for Robinhood, Ondo and Dinari** (`listing_burst`): a read that adds more new addresses than K at once gets the longer hold, **24 hours**, for all of them.
+    - **The chain check** (`chain_unconfirmed`): a new Coinbase or Robinhood address must also be shown created by the issuer's own factory, in a transaction from the issuer's own deployer, by nodes of two different operators.
+    A new real listing becomes buyable after the hold, by itself; nobody releases one by hand.
+    - **A hold this guard has no name for** (a reason added on the server later) is refused too: every hold answer carries `held: true`, and the guard refuses it with `reason_code: listing_held`, whatever `failOpen` says.
+    - **A listing the chain contradicts** (nodes of two operators show its creation was not the issuer's) is answered `factory_conflict`, which every guard since 0.3.1 refuses.
+    - **Upgrade:** guards below 0.6.9 do not know the new hold reasons and may fail open on them: upgrade.
+  - **An unreadable or throttled issuer source is `unknown`, never a buy (0.6.9).** When the issuer's own list could not be read, by the server (no list at all, `list_proof.stale`, or read too long ago) or by the guard itself (an error, a 429), the decision is `unknown` and `allow: false`, whatever `failOpen` says. `failOpen` covers only an outage of proofofstock.com itself. The answer says which, in `source_down` and at the end of `reason`:
+
+    | `source_down` | the issuer's source |
+    |---|---|
+    | `registry_unavailable` | the server holds no issuer list read lately, so it gave no answer at all (a `503` with this reason) |
+    | `no_list_proof` | the server's answer carries no proof it read the issuer's list |
+    | `stale` | the server could not read the list lately (`list_proof.stale`) |
+    | `too_old` | the list was read longer ago than `maxRegistryAgeS` |
+    | `unknown_age` | when the list was read cannot be told (no age, a `read_at` that does not parse) |
+    | `cross_check_throttled` | the guard's own read of the issuer's list was answered 429 |
+    | `cross_check_unavailable` | the guard's own read failed otherwise (an error, a timeout, an unreadable list) |
+    | `cross_check_no_recipe` | the guard has no way to read that issuer's list |
+
   - **A failed read of the issuer's list is kept for 15 seconds**, so a batch asks once. Coinbase's list is followed page by page, up to 5 pages.
 - **Asks proofofstock.com by default (0.4.0).** The site moved to its canonical host. Versions 0.3.x and earlier ask
   `https://proofofstock.xyz/verify`, which keeps answering directly, with no redirect, forever, so they keep working
@@ -78,7 +99,7 @@ if (!d.allow) {
 | `not_listed` | false | not on the registry, and no mimicry seen |
 | `wrong_stock` | false | issuer-listed, but a different stock from `claimedSymbol` |
 | `paused` | false | issuer-listed on Base, but the issuer has paused TRANSFER, MINT or BURN on chain; `failOpen` does not change it |
-| `unknown` | `failOpen` | could not check: the service is down, the answer carries no `list_proof`, the list is stale or too old, or `crossCheck` could not reach the issuer's list, or on Base a pause that could not be read. Never bought, `failOpen` or not (`allow: false`): a malformed answer, a contradiction from the chain or the issuer's own list, an issuer record with no ticker, and on Base a sequencer not known to be up (down, back less than an hour, unread, a stale block, a node that could not be read or is not Base) |
+| `unknown` | `failOpen` | could not check: the service is down, the answer carries no `list_proof`, or on Base a pause that could not be read. Never bought, `failOpen` or not (`allow: false`): the issuer's list stale, too old, unreadable or throttled (0.6.9), a new listing in its hold (0.6.9), a malformed answer, a contradiction from the chain or the issuer's own list, an issuer record with no ticker, and on Base a sequencer not known to be up (down, back less than an hour, unread, a stale block, a node that could not be read or is not Base) |
 | `invalid_input` | false | the chain or the address is not one the guard can check |
 
 ## Install
@@ -199,7 +220,7 @@ a typo never switches a limit off.
 |---|---|---|
 | `endpoint` | `https://proofofstock.com` | since 0.4.0; 0.3.x and earlier ask `https://proofofstock.xyz`, which keeps answering `/verify` directly, forever |
 | `timeoutMs` | `8000` | per request; a network error or a 503 is asked once more, a 429 never |
-| `failOpen` | `false` | allow the buy when it cannot check |
+| `failOpen` | `false` | allow the buy when proofofstock.com itself cannot be reached; never when the issuer's own list cannot be read (0.6.9) |
 | `maxRegistryAgeS` | `900` | a listed answer from a list read longer ago is `unknown` |
 | `crossCheck` | `true` (`false` in a browser) | also read the issuer's own list, once a minute at most, and require the address on it |
 | `policy` | none | a spending policy (above); every `beforeBuy` then needs `usd` |

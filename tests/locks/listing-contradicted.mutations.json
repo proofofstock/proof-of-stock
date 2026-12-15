@@ -1,0 +1,64 @@
+{
+  "_finding": "Outside review of #492, 15.12.2026: a chain check that nodes of two operators contradicted is the chain contradicting the issuer list (factory_conflict, refused by every guard since 0.3.1 whatever failOpen says), never a wait; a check's text never reaches evidence (a node URL with its key); a burst with a time that is no time is still a burst; the growth caps are pinned numbers.",
+  "target": "evm/core/stocks/listing-hold.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/listing-hold.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a contradiction is answered as a wait",
+      "find": "  if (check && check.status === 'mismatch' && check.operators.length >= 2) return { reason: CONTRADICTED_REASON,",
+      "replace": "  if (check && check.status === 'mismatch' && check.operators.length >= 2) return { reason: 'chain_unconfirmed',",
+      "expect": "FAIL a check two operators contradicted is factory_conflict at once"
+    },
+    {
+      "name": "one operator contradicts",
+      "find": "check.status === 'mismatch' && check.operators.length >= 2)",
+      "replace": "check.status === 'mismatch' && check.operators.length >= 1)",
+      "expect": "FAIL ...a mismatch of one operator (or none named) is no contradiction, but still held: chain_unconfirmed"
+    },
+    {
+      "name": "a check's text is copied into evidence",
+      "find": "  const check = chainCheckEvidence(chainCheck)",
+      "replace": "  const check = chainCheck ? { ...chainCheck } : null",
+      "expect": "FAIL a check's text is never copied into evidence"
+    },
+    {
+      "name": "a node error code outside ours is kept",
+      "find": "code: NODE_ERROR_CODES.has(x && x.code) ? x.code : 'node_error' }))",
+      "replace": "code: x && x.code }))",
+      "expect": "FAIL a check's text is never copied into evidence"
+    },
+    {
+      "name": "a burst whose time is no time is dropped",
+      "find": "  if (burst && !(Number.isFinite(burstAt) && burstAt > 0 && burstAt < 8.64e15)) return",
+      "replace": "  if (false) return",
+      "expect": "FAIL a burst whose time is not a time is still a burst"
+    },
+    {
+      "name": "a burst hold that is no number lists",
+      "find": "|| !(Number.isFinite(burstMs) && burstMs > 0)) return",
+      "replace": ") return",
+      "expect": "FAIL ...and a burst hold that is no number holds too"
+    },
+    {
+      "name": "Coinbase's cap raised",
+      "find": "export const LIST_GROWTH_MAX = Object.freeze({ coinbase: 50,",
+      "replace": "export const LIST_GROWTH_MAX = Object.freeze({ coinbase: 500,",
+      "expect": "FAIL the caps are pinned"
+    },
+    {
+      "name": "Robinhood's cap raised",
+      "find": "{ coinbase: 50, robinhood: 20,",
+      "replace": "{ coinbase: 50, robinhood: 200,",
+      "expect": "FAIL the caps are pinned"
+    },
+    {
+      "name": "the fallback cap raised",
+      "find": "const GROWTH_FALLBACK = 20",
+      "replace": "const GROWTH_FALLBACK = 200",
+      "expect": "FAIL the caps are pinned"
+    }
+  ]
+}

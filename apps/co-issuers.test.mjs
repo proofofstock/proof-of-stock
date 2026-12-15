@@ -57,7 +57,8 @@ fs.mkdirSync(path.join(roots.robinhood, 'stock-peg', 'history'), { recursive: tr
 fs.writeFileSync(path.join(roots.robinhood, 'stock-peg', 'history', 'cases-2026-12-01.jsonl'), [caseRow(ONDO, 'EXA', 'EXA', 'name_and_symbol'), caseRow(COPY, 'EXA', 'Example', 'registry_symbol')].map((r) => JSON.stringify(r)).join('\n') + '\n')
 
 // Only Ondo's reader: Dinari's list on Base has its own suite (apps/co-issuers-dinari.test.mjs).
-const mk = (opts = {}) => createStocksWeb({ listLocks: false, coIssuers: { readers: { ondo: CO_READERS.ondo } }, roots, fetchImpl, now: () => clock, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'at'), ...opts })
+// The new-listing hold (apps/listing-hold.test.mjs) is off here: this suite is about the co-issuer lists' own rules.
+const mk = (opts = {}) => createStocksWeb({ listLocks: false, listingHold: { enabled: false }, coIssuers: { readers: { ondo: CO_READERS.ondo } }, roots, fetchImpl, now: () => clock, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'at'), ...opts })
 const ajv = new Ajv({ strict: false, allErrors: true })
 addFormats(ajv)
 const validate = ajv.compile(JSON.parse(fs.readFileSync(new URL('../docs/reference/passport.schema.json', import.meta.url), 'utf8')))

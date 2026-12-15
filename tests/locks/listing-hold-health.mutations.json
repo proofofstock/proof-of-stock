@@ -1,0 +1,22 @@
+{
+  "_finding": "Threat review, 11.12.2026: a burst of new listings on its longer hold raises an informational host alert, and a listing past its window the chain has not confirmed raises one; a listing inside its window alone does not.",
+  "target": "scripts/stocks/health-check.mjs",
+  "runner": [
+    "node",
+    "apps/listing-hold.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a burst raises no alert",
+      "find": "put(`list-burst:${c}`, s.held_bursts > 0,",
+      "replace": "put(`list-burst:${c}`, false,",
+      "expect": "FAIL ...counted, and list-burst says so as information only: nothing to run, the lowest level"
+    },
+    {
+      "name": "an unconfirmed listing raises no alert",
+      "find": "put(`list-unconfirmed:${c}`, s.held_unconfirmed > 0,",
+      "replace": "put(`list-unconfirmed:${c}`, false,",
+      "expect": "FAIL ...counted in held_unconfirmed, and list-unconfirmed alerts"
+    }
+  ]
+}

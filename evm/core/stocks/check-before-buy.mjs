@@ -885,7 +885,7 @@ export function assemble ({ input, sim, passport, current = null, now, links = {
 export function assembleNoVerdict ({ input, body, now, links = {} }) {
   const b = body || {}
   const contradicted = CONTRADICTED.includes(b.reason)
-  const listed = b.reason
+  const listed = b.reason && b.reason !== 'registry_unavailable'
     ? r('issuer_listed', contradicted ? false : null, { value: null, evidence: { held_reason: b.reason, held_since: b.held_since ?? null, issuer_factory: b.issuer_factory ?? null }, reason: contradicted ? 'listing_contradicted' : 'listing_not_backed_yet' })
     : r('issuer_listed', null, { evidence: { registry_age_s: b.registry_age_s ?? null }, reason: 'registry_unavailable' })
   const rules = [listed, ...RULE_NAMES.slice(1).map((n) => (enforcedOf(n, input.policy) ? notReached(n) : r(n, null, { reason: 'turned_off' })))].map((x) => ({ ...x, enforced: enforcedOf(x.rule, input.policy) }))

@@ -21,6 +21,7 @@ export const OWN_ERRORS = [
   'no verdict: the issuer list names this address, but the chain does not back it',
   `the ${CH} impostor list is (not loaded|not generated yet|unreadable)`,
   `the ${CH} issuer lists could not be read just now, so no look-alike list is given`,
+  `the denylist decisions log could not be read just now(, so no look-alike list is given on ${CH})?`,
   `the ${CH} issuer list has not been read in the last \\d{1,4} minutes, so no look-alike list is given`,
   `the [a-z:_]{1,30}( and [a-z:_]{1,30}){0,3} list on ${CH} has not been read lately, so no look-alike list is given`,
   'types must be among [a-z0-9_]{1,40}(, [a-z0-9_]{1,40}){0,40}',

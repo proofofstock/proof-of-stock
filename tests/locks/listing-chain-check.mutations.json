@@ -1,0 +1,106 @@
+{
+  "_finding": "Threat review, 11.12.2026, and the coordinator the same day: a newly listed Coinbase or Robinhood address leaves its hold only when nodes of two different operators show the issuer creating it: a transaction from the issuer's pinned deployer, straight to its factory, successful, with the factory's creation log for that address. A contract that only looks like the issuer's (the same code, the same beacon) is not enough. Outside review, 15.12: a mismatch, like a confirmation, needs two operators; one node's empty receipt or 0x code is no contradiction; a checksummed record is the same creation.",
+  "target": "evm/core/stocks/listing-chain-check.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/listing-hold.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "one operator under two names confirms",
+      "find": "    if (confirmed.some((c) => c.op === op) || mismatched.some((m) => m.op === op)) continue",
+      "replace": "    if (false) continue",
+      "expect": "FAIL two hosts of one operator are one vote: failed"
+    },
+    {
+      "name": "one node confirms alone",
+      "find": "      if (confirmed.length === 2) return done('confirmed'",
+      "replace": "      if (confirmed.length === 1) return done('confirmed'",
+      "expect": "FAIL one node alone confirms nothing: failed, and the reason names no URL or key"
+    },
+    {
+      "name": "a mismatch of two operators is outvoted",
+      "find": "        if (mismatched.length === 2) return done('mismatch'",
+      "replace": "        if (false) return done('mismatch'",
+      "expect": "FAIL two operators showing another sender: mismatch, naming both"
+    },
+    {
+      "name": "a node on another chain counts",
+      "find": "Number(BigInt(cid)) !== p.chainId) throw",
+      "replace": "false) throw",
+      "expect": "FAIL not final on a node yet, a node down, a node on another chain: each passes to the next; two others confirm"
+    },
+    {
+      "name": "a node's error is reported with its URL",
+      "find": "    } catch (e) { errors.push({ operator: op, code: NODE_ERROR_CODES.has(e && e.code) ? e.code : 'node_error' }) }",
+      "replace": "    } catch (e) { errors.push({ operator: url, code: NODE_ERROR_CODES.has(e && e.code) ? e.code : 'node_error' }) }",
+      "expect": "FAIL one node alone confirms nothing: failed, and the reason names no URL or key"
+    },
+    {
+      "name": "any sender passes",
+      "find": "  if (!p.deployers.includes(from)) return",
+      "replace": "  if (false) return",
+      "expect": "FAIL sent by anyone else: not the issuer, said as our own code"
+    },
+    {
+      "name": "a call through another contract passes",
+      "find": "  if (String(tx.to || '').toLowerCase() !== String(p.factory).toLowerCase()) return",
+      "replace": "  if (false) return",
+      "expect": "FAIL sent to another contract (a wrapper calling the factory): not the issuer's"
+    },
+    {
+      "name": "the receipt is not read",
+      "find": "  const r = receiptHolds(chain, creation, receipt)",
+      "replace": "  const r = { ok: true }",
+      "expect": "FAIL a failed transaction, another block, a log for another address, no log: not the issuer's"
+    },
+    {
+      "name": "another transaction answered is taken",
+      "find": "  if (String(tx.hash || '').toLowerCase() !== String(creation.tx || '').toLowerCase()) return",
+      "replace": "  if (false) return",
+      "expect": "FAIL another transaction answered: not the issuer's"
+    },
+    {
+      "name": "a creation not final on the node counts",
+      "find": "  if (creation.block > block) throw",
+      "replace": "  if (false) throw",
+      "expect": "FAIL not final on a node yet, a node down, a node on another chain: each passes to the next; two others confirm"
+    },
+    {
+      "name": "a creation whose code is gone counts",
+      "find": "  if (code === '0x') return { ok: false, mismatch: true, block, why: 'no_code' }",
+      "replace": "",
+      "expect": "FAIL created by the issuer but no code there now, on two operators: mismatch"
+    },
+    {
+      "name": "nodes are asked with no recorded creation",
+      "find": "  if (!creationRecordOk(rec, addr)) return done('failed', { why: 'no_creation_record' })",
+      "replace": "",
+      "expect": "FAIL no recorded creation by the factory: failed, and no node is asked"
+    },
+    {
+      "name": "a young creation at latest state counts",
+      "find": "  return h != null && m != null && (h - m) * 1000 >= minAgeMs",
+      "replace": "  return h != null && m != null",
+      "expect": "FAIL an hour between the creation block and the head"
+    },
+    {
+      "name": "the check leaves the age to its caller",
+      "find": "    if (p.minAgeMs > 0 && !oldEnough(p.minAgeMs, head, made)) throw",
+      "replace": "    if (false) throw",
+      "expect": "FAIL Robinhood, live: a creation younger than its hour"
+    },
+    {
+      "name": "one node alone makes a mismatch",
+      "find": "        if (mismatched.length === 2)",
+      "replace": "        if (mismatched.length === 1)",
+      "expect": "FAIL one flaky node with an empty receipt, the other down: failed (one_node_mismatch), never mismatch"
+    },
+    {
+      "name": "a checksummed record is another creation",
+      "find": "  const rec = creation && typeof creation === 'object' ? { ...creation, address: String(creation.address || '').toLowerCase(), tx: String(creation.tx || '').toLowerCase(), block_hash: String(creation.block_hash || '').toLowerCase() } : null",
+      "replace": "  const rec = creation",
+      "expect": "FAIL a checksummed address and record are the same creation"
+    }
+  ]
+}

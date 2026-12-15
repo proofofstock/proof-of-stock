@@ -1,0 +1,22 @@
+{
+  "_finding": "Threat review, 11.12.2026: the maintainers' decisions on disputed denylist rows are a manual exception to automatic rules; the release's log is anchored daily with the data, and a half-written line is never anchored.",
+  "target": "scripts/stocks/anchor.mjs",
+  "runner": [
+    "node",
+    "apps/listing-hold.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the decisions log is not anchored",
+      "find": "export const REPO_SNAPSHOTS = Object.freeze(['denylist/decisions.jsonl'])",
+      "replace": "export const REPO_SNAPSHOTS = Object.freeze([])",
+      "expect": "FAIL the anchor manifest includes the decisions log"
+    },
+    {
+      "name": "a torn last line is anchored",
+      "find": "  if (t.length && !t.endsWith('\\n')) return false\n",
+      "replace": "",
+      "expect": "FAIL ...and a half-written line stops the anchor run instead of anchoring it"
+    }
+  ]
+}

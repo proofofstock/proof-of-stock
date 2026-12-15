@@ -1,0 +1,22 @@
+{
+  "_finding": "Coordinator, 11.12.2026: whatever a checker returns, the hold keeps only our own codes in why and node_errors.",
+  "target": "apps/stocks-listing-hold.mjs",
+  "runner": [
+    "node",
+    "apps/listing-hold.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "any why is kept",
+      "find": "why: r.why == null ? null : WHY_CODES.has(r.why) ? r.why : 'check_error',",
+      "replace": "why: r.why ?? null,",
+      "expect": "FAIL a why outside our codes becomes check_error"
+    },
+    {
+      "name": "any node error code is kept",
+      "find": "code: NODE_ERROR_CODES.has(x && x.code) ? x.code : 'node_error' }))",
+      "replace": "code: x && x.code }))",
+      "expect": "FAIL a why outside our codes becomes check_error"
+    }
+  ]
+}

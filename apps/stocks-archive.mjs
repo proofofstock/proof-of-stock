@@ -89,9 +89,10 @@ export function archiveAt ({ history, anchorOf = () => null, claimNow = null, or
   if (c.status === 'open') {
     let v = CLAIM.unchecked
     try { if (claimNow) v = claimNow(address) } catch (_) { v = CLAIM.unchecked }
-    if (partial ? v !== CLAIM.ok : v === CLAIM.listed) {
+    // A flag the owner removed on a dispute is withdrawn for every day, as a listing is.
+    if (partial ? v !== CLAIM.ok : v === CLAIM.listed || v === CLAIM.removed) {
       const w = WITHHELD[v] || WITHHELD.unchecked
-      c = { status: 'withheld', withheld: w, note: partial ? WITHHELD_NOTE[w] : PAST_LISTED_NOTE, flagged_at: c.flagged_at ?? null, first_seen_at: c.first_seen_at ?? null }
+      c = { status: 'withheld', withheld: w, note: partial || v === CLAIM.removed ? WITHHELD_NOTE[w] : PAST_LISTED_NOTE, flagged_at: c.flagged_at ?? null, first_seen_at: c.first_seen_at ?? null }
     }
   }
   const verdict = !list ? 'unknown' : rec ? 'listed' : c.status === 'open' ? 'impostor' : 'not_listed'

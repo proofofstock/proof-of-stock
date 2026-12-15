@@ -73,7 +73,7 @@ const chain = createB20Chain({
   kinds: { 9: { type: 'allow', members: [] } },
 })
 const node = b20Node(chain, { now: () => NOW })
-const app = createStocksWeb({ roots: { base, robinhood: rh }, fetchImpl, now: () => NOW, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, b20: { fetchImpl: node.fetchImpl, env: {} } })
+const app = createStocksWeb({ listingHold: { enabled: false }, roots: { base, robinhood: rh }, fetchImpl, now: () => NOW, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, b20: { fetchImpl: node.fetchImpl, env: {} } })
 const { port } = await app.start(0, '127.0.0.1')
 await app.b20Refresh()
 const get = async (p) => { const res = await fetch(`http://127.0.0.1:${port}/stocks${p}`); return { status: res.status, json: await res.json().catch(() => null) } }

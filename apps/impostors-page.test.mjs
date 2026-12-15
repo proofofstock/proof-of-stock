@@ -217,7 +217,7 @@ console.log('served')
     { address: REAL.TSLA, symbol: 'TSLAc', name: 'Tesla', kind: 'registry_symbol', ticker: 'TSLA', registry_symbol: 'TSLAc', registry_address: REAL.TSLA, first_seen_at: '2026-12-05T10:00:00Z', deployer: null },
   ])
   write('robinhood', [{ address: RH_FAKE, symbol: 'NVDA', name: 'NVIDIA Robinhood Token', kind: 'issuer_name_suffix', ticker: 'NVDA', registry_symbol: 'NVDA', registry_address: RH_REAL, first_seen_at: '2026-12-08T09:00:00Z', deployer: null }])
-  const app = createStocksWeb({ listLocks: false, roots, fetchImpl, now: () => NOW, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, coIssuers: { enabled: false } })
+  const app = createStocksWeb({ listingHold: { enabled: false }, listLocks: false, roots, fetchImpl, now: () => NOW, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, coIssuers: { enabled: false } })
   const { port } = await app.start(0, '127.0.0.1')
   const get = (u) => fetch(`http://127.0.0.1:${port}/stocks${u}`, { headers: { accept: 'text/html' } })
   try {
@@ -264,7 +264,7 @@ console.log('served')
   }
 
   // The issuer's list not fresh: nothing is shown, and the picture says none.
-  const stale = createStocksWeb({ listLocks: false, roots: { base: path.join(tmp, 'none'), robinhood: path.join(tmp, 'none2') }, fetchImpl: async () => ({ ok: false, status: 503, json: async () => ({}) }), now: () => NOW, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, coIssuers: { enabled: false } })
+  const stale = createStocksWeb({ listingHold: { enabled: false }, listLocks: false, roots: { base: path.join(tmp, 'none'), robinhood: path.join(tmp, 'none2') }, fetchImpl: async () => ({ ok: false, status: 503, json: async () => ({}) }), now: () => NOW, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, coIssuers: { enabled: false } })
   const s = await stale.start(0, '127.0.0.1')
   try {
     const h = await (await fetch(`http://127.0.0.1:${s.port}/stocks/impostors`)).text()
@@ -286,7 +286,7 @@ console.log('a list that comes back, and a token on a chain not read')
     ? { ok: true, status: 200, json: async () => ({ tokens: [{ contract_address: REAL1, symbol: 'NVDAc', name: 'NVIDIA', isin: 'US67066G1040', multiplier: '1', nav_price: '100', nav_price_updated_at: '2026-12-08T11:00:00Z', total_supply: '5' }] }) }
     : { ok: false, status: 503, json: async () => ({}) }
   let clock = NOW
-  const app = createStocksWeb({ listLocks: false, roots: { base: path.join(tmp, 'base'), robinhood: path.join(tmp, 'rh') }, fetchImpl, now: () => clock, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, coIssuers: { enabled: false } })
+  const app = createStocksWeb({ listingHold: { enabled: false }, listLocks: false, roots: { base: path.join(tmp, 'base'), robinhood: path.join(tmp, 'rh') }, fetchImpl, now: () => clock, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, coIssuers: { enabled: false } })
   const { port } = await app.start(0, '127.0.0.1')
   const get = (u) => fetch(`http://127.0.0.1:${port}/stocks${u}`, { headers: { accept: 'text/html' } })
   try {
@@ -332,7 +332,7 @@ console.log('a crawler walking every case cannot keep the server drawing')
   const fakes = Array.from({ length: n }, (_, i) => '0x' + (0xc000 + i).toString(16).padStart(40, '0'))
   fs.mkdirSync(path.join(tmp, 'base', 'stock-peg'), { recursive: true })
   fs.writeFileSync(path.join(tmp, 'base', 'stock-peg', 'impostors.json'), JSON.stringify({ generated_at: '2026-12-08T11:23:00Z', chain: 'base', counts: {}, items: fakes.map((a, i) => ({ address: a, symbol: 'NVDAc', name: 'NVIDIA', kind: 'registry_symbol', ticker: 'NVDA', registry_symbol: 'NVDAc', registry_address: REAL1, first_seen_at: new Date(NOW - i * 3600e3).toISOString() })) }))
-  const app = createStocksWeb({ listLocks: false, roots: { base: path.join(tmp, 'base'), robinhood: path.join(tmp, 'rh') }, fetchImpl, now: () => NOW, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, coIssuers: { enabled: false } })
+  const app = createStocksWeb({ listingHold: { enabled: false }, listLocks: false, roots: { base: path.join(tmp, 'base'), robinhood: path.join(tmp, 'rh') }, fetchImpl, now: () => NOW, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, coIssuers: { enabled: false } })
   const { port } = await app.start(0, '127.0.0.1')
   const png = async (q) => Buffer.from(await (await fetch(`http://127.0.0.1:${port}/stocks/impostors/card.png${q}`)).arrayBuffer())
   try {

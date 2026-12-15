@@ -4,7 +4,7 @@
 //
 // Run: node packages/proofofstock-guard/index.test.mjs
 
-import { createGuard, normalizePolicy, tighterPolicy, policyCheck, needsApproval, POLICY_DAY_MS, POLICY_HOLD_MS, checkListProof, addressesSha256, readIssuerList, VERSION, ISSUER_ADDRESS_PREFIX, ISSUER_OF, ISSUER_LIST_TTL_MS, ISSUER_FAIL_TTL_MS, ISSUER_MAX_PAGES, BASE_RPC, MAX_BODY_BYTES, readJsonCapped, CONTRADICTED, FETCH_FRESH, GAP_READING_MAX_AGE_S, REASON_CODES, REASON_ACTIONS, actionOf, SUFFIX_C_ISSUERS, underlyingOf, journalHeadOk, JOURNAL_FAILURE_CODES, JOURNAL_CLOCK_STEP_MS } from './index.mjs'
+import { createGuard, normalizePolicy, tighterPolicy, policyCheck, needsApproval, POLICY_DAY_MS, POLICY_HOLD_MS, checkListProof, addressesSha256, readIssuerList, VERSION, ISSUER_ADDRESS_PREFIX, ISSUER_OF, ISSUER_LIST_TTL_MS, ISSUER_FAIL_TTL_MS, ISSUER_MAX_PAGES, BASE_RPC, MAX_BODY_BYTES, readJsonCapped, CONTRADICTED, NEW_LISTING_HELD, FETCH_FRESH, GAP_READING_MAX_AGE_S, REASON_CODES, REASON_ACTIONS, actionOf, SUFFIX_C_ISSUERS, underlyingOf, journalHeadOk, JOURNAL_FAILURE_CODES, JOURNAL_CLOCK_STEP_MS } from './index.mjs'
 import { verifyJournal, main as cliMain } from './cli.mjs'
 import { createHash } from 'node:crypto'
 import { syncBuiltinESMExports } from 'node:module'
@@ -44,8 +44,12 @@ const heads = []
 const fetchImpl = withIssuer(async (url, init) => {
   calls.push(String(url)); heads.push(init && init.headers)
   const a = new URL(url).searchParams.get('address')
-  if (a === '0x' + '99'.repeat(20) || a === DOWN_PFX) return ans(503, { error: 'registry unavailable' })
+  // 99 and DOWN_PFX: proofofstock.com itself down (a 503 with nothing of ours in it). 5a: up, but holding no issuer list
+  // read lately (registry_unavailable); 5b: the same from a server before that reason existed, which says it only in error.
+  if (a === '0x' + '99'.repeat(20) || a === DOWN_PFX) return ans(503, { error: 'service unavailable' })
   if (a === LIMITED_PFX) return ans(429, { error: 'too many requests' })
+  if (a === DOWN_PFX.slice(0, -2) + '5a') return ans(503, { error: 'registry unavailable', reason: 'registry_unavailable', registry_age_s: null })
+  if (a === DOWN_PFX.slice(0, -2) + '5b') return ans(503, { error: 'registry unavailable', registry_age_s: 1200 })
   if (a === '0x' + '98'.repeat(20)) throw new Error('connect ETIMEDOUT')
   if (a === '0x' + '97'.repeat(20)) return ans(200, { listed: 'false', symbol: 'SNDKc', address: a, registries_checked: ['coinbase:base'], impostor: null })
   if (a === '0x' + '96'.repeat(20)) return ans(200, { listed: true, issuer: 'coinbase', symbol: 'SNDKc', address: LISTED, registries_checked: ['coinbase:base'], impostor: null })
@@ -93,6 +97,11 @@ console.log('failing closed')
   check('...nor in a batch', openOddMany[0].allow === false, JSON.stringify(openOddMany[0]))
   const limited = await createGuard({ fetchImpl, failOpen: true, retryDelayMs: 0 }).beforeBuy({ chain: 'base', tokenAddress: LIMITED_PFX })
   check('failOpen does not buy through a rate limit (429): that is the server answering, not an outage', limited.allow === false && limited.decision === 'unknown' && /rate.?limit|429/i.test(limited.reason), limited.reason)
+  // The server is up and holds no issuer list read lately: the issuer's source unread, never a buy (review 11.12).
+  for (const [a, tag] of [['5a', 'with the reason registry_unavailable'], ['5b', 'from an older server, said only in error']]) {
+    const r = await createGuard({ fetchImpl, failOpen: true, retryDelayMs: 0 }).beforeBuy({ chain: 'base', tokenAddress: DOWN_PFX.slice(0, -2) + a })
+    check(`never failOpen: no issuer list on the server (${tag}) is refused under failOpen, source_down registry_unavailable`, r.allow === false && r.decision === 'unknown' && r.source_down === 'registry_unavailable' && r.reason_code === 'registry_unavailable' && !/Allowed because failOpen/.test(r.reason), JSON.stringify(r))
+  }
   // 0.2.0: beforeBuy never throws; bad input is a refusal an agent can read.
   const badChain = await guard.beforeBuy({ chain: 'solana', tokenAddress: LISTED }), badAddr = await guard.beforeBuy({ chain: 'base', tokenAddress: 'NVDA' })
   check('a bad chain or address is a refusal (invalid_input), not a throw', badChain.allow === false && badChain.decision === 'invalid_input' && badAddr.decision === 'invalid_input')
@@ -109,7 +118,14 @@ console.log('no evidence, no buy')
   const stale = await mk({ list_proof: { ...PROOF, stale: true } }).beforeBuy({ chain: 'base', tokenAddress: LISTED })
   check('...so is one whose list is stale', stale.allow === false && stale.decision === 'unknown' && /stale/.test(stale.reason))
   const old = await mk({ registry_age_s: 3600 }).beforeBuy({ chain: 'base', tokenAddress: LISTED })
-  check('...and one from a list read longer ago than maxRegistryAgeS (900 s)', old.allow === false && /3600 s ago/.test(old.reason))
+  check('...and one from a list read longer ago than maxRegistryAgeS (900 s)', old.allow === false && /3600 s ago/.test(old.reason) && old.source_down === 'too_old')
+  // failOpen covers our outage only: an answer with no proof of a read, or a read at a time that does not parse, is the
+  // issuer's source unread (outside review, 11.12).
+  const mkOpen = (body) => createGuard({ retryDelayMs: 0, failOpen: true, fetchImpl: withIssuer(async () => ans(200, { listed: true, issuer: 'coinbase', symbol: 'SNDKc', address: LISTED, registries_checked: ['coinbase:base'], impostor: null, registry_age_s: 60, list_proof: PROOF, ...body })) })
+  const noProofOpen = await mkOpen({ list_proof: null }).beforeBuy({ chain: 'base', tokenAddress: LISTED })
+  check('no list_proof: no buy with failOpen either (0.6.9)', noProofOpen.allow === false && /no list_proof/.test(noProofOpen.reason) && noProofOpen.source_down === 'no_list_proof', JSON.stringify(noProofOpen.reason))
+  const garbled = await mkOpen({ registry_age_s: undefined, list_proof: { ...PROOF, read_at: 'not a date' } }).beforeBuy({ chain: 'base', tokenAddress: LISTED })
+  check('a read_at that does not parse is an unknown time: no buy with failOpen either (0.6.9)', garbled.allow === false && /unknown time/.test(garbled.reason) && garbled.source_down === 'unknown_age', JSON.stringify(garbled.reason))
   const fine = await createGuard({ retryDelayMs: 0, maxRegistryAgeS: 7200, fetchImpl: withIssuer(async () => ans(200, { listed: true, issuer: 'coinbase', symbol: 'SNDKc', address: LISTED, registries_checked: ['coinbase:base'], impostor: null, registry_age_s: 3600, list_proof: PROOF })) }).beforeBuy({ chain: 'base', tokenAddress: LISTED })
   check('...unless the caller allows that age', fine.allow === true)
 }
@@ -193,6 +209,15 @@ console.log('it does not take our word for it (0.3.0)')
   const PREFIXED = '0xb2000000000000000000009999999999999999ff'
   const offList = await createGuard({ retryDelayMs: 0, fetchImpl: listedAs(PREFIXED) }).beforeBuy({ chain: 'base', tokenAddress: PREFIXED })
   check('by default the guard reads the issuer\'s list itself: an address "listed" by the server but not by Coinbase is refused', offList.allow === false && offList.decision === 'unknown' && offList.cross_check.address_in_issuer_list === false)
+  // The issuer's own source unreadable or throttled degrades to unknown, never a buy, failOpen or not (0.6.9).
+  for (const [label, code, which] of [['throttled (429)', 429, 'cross_check_throttled'], ['unreadable (503)', 503, 'cross_check_unavailable']]) {
+    const down = async (url, init) => (String(url).startsWith('https://api.coinbase.com/') ? ans(code, { error: 'busy' }) : listedAs(LISTED)(url, init))
+    const d = await createGuard({ retryDelayMs: 0, failOpen: true, fetchImpl: down }).beforeBuy({ chain: 'base', tokenAddress: LISTED })
+    check(`the issuer's own list ${label}: unknown, never a buy, even with failOpen (0.6.9)`, d.allow === false && d.decision === 'unknown' && /whatever failOpen says/.test(d.reason), d.reason)
+    check(`...and it says which: source_down ${which}, in the field and the reason`, d.source_down === which && d.reason.includes(`source_down: ${which}`), JSON.stringify([d.source_down, d.reason]))
+  }
+  const staleOpen = await createGuard({ retryDelayMs: 0, failOpen: true, fetchImpl: listedAs(LISTED, { ...PROOF, stale: true }) }).beforeBuy({ chain: 'base', tokenAddress: LISTED })
+  check('...and a server that could not read it lately (list_proof.stale): no buy with failOpen either (0.6.9)', staleOpen.allow === false && /whatever failOpen says/.test(staleOpen.reason) && staleOpen.source_down === 'stale', staleOpen.reason)
   const ok = await createGuard({ retryDelayMs: 0, fetchImpl: listedAs(LISTED) }).beforeBuy({ chain: 'base', tokenAddress: LISTED })
   check('...and the issuer-listed token is allowed, confirmed', ok.allow === true && ok.decision === 'listed' && ok.cross_check.address_in_issuer_list === true)
   const swapped = await createGuard({ retryDelayMs: 0, fetchImpl: listedAs(LISTED, { ...PROOF, issuer: 'robinhood' }) }).beforeBuy({ chain: 'base', tokenAddress: LISTED })
@@ -282,6 +307,19 @@ console.log('a 503 that says the chain contradicts the list (0.3.1)')
   }
   const aw = await createGuard({ retryDelayMs: 0, failOpen: true, fetchImpl: held('awaiting_factory_confirmation') }).beforeBuy({ chain: 'base', tokenAddress: LISTED })
   check('...a record only awaiting confirmation is an outage-like "could not check": failOpen decides, and the reason is named', aw.allow === true && aw.reason.includes('awaiting_factory_confirmation'))
+  for (const reason of ['newly_listed', 'listing_burst', 'chain_unconfirmed']) {
+    const d = await createGuard({ retryDelayMs: 0, failOpen: true, fetchImpl: held(reason) }).beforeBuy({ chain: 'base', tokenAddress: LISTED })
+    check(`failOpen never buys a new listing the server holds as ${reason} (0.6.9)`, d.allow === false && d.decision === 'unknown' && d.reason.includes(reason) && /whatever failOpen says/.test(d.reason))
+  }
+  // A hold this guard has no name for (a reason added after it): the server marks every hold `held: true`, and that is
+  // never an outage for failOpen (outside review, 15.12).
+  const heldAs = (body) => withBaseRpc(async (url) => (String(url).startsWith('https://proofofstock.com') ? ans(503, { error: 'no verdict yet', address: LISTED, ...body }) : ans(200, ISSUER_BODY)))
+  for (const reason of ['listing_paused_by_owner', 'awaiting_factory_confirmation', undefined]) {
+    const d = await createGuard({ retryDelayMs: 0, failOpen: true, fetchImpl: heldAs({ reason, held: true }) }).beforeBuy({ chain: 'base', tokenAddress: LISTED })
+    check(`failOpen never buys an answer marked held, whatever its reason (${reason})`, d.allow === false && d.decision === 'unknown' && d.reason_code === 'listing_held' && /whatever failOpen says/.test(d.reason))
+  }
+  const notHeld = await createGuard({ retryDelayMs: 0, failOpen: true, fetchImpl: heldAs({ reason: 'listing_paused_by_owner', held: 'yes' }) }).beforeBuy({ chain: 'base', tokenAddress: LISTED })
+  check('...control: only held: true marks a hold (an unknown reason without it is the outage failOpen decides)', notHeld.allow === true)
   const many = await createGuard({ retryDelayMs: 0, failOpen: true, fetchImpl: async (url) => (String(url).includes('addresses=') ? ans(503, { reason: 'factory_conflict', address: LISTED }) : ans(200, ISSUER_BODY)) }).beforeBuyMany('base', [{ tokenAddress: LISTED }, { tokenAddress: COPY }])
   check('...and a batch that fails closed on such a record is never bought either', many.every((d) => d.allow === false))
 }
@@ -1281,7 +1319,10 @@ console.log('reason codes and actions, closed (owner, 12.12)')
   // Every code a decision path can give, read from the source: a literal reason_code, a code passed to unknown() or
   // noPrice(), a policy rule, and the contradictions the server names.
   const src = fs.readFileSync(new URL('./index.mjs', import.meta.url), 'utf8')
-  const given = new Set([...CONTRADICTED])
+  // ...and the hold reasons the server names, and the code of each source_down (0.6.9).
+  const given = new Set([...CONTRADICTED, ...NEW_LISTING_HELD])
+  const sdc = src.match(/const SOURCE_DOWN_CODE = Object\.freeze\(\{([^}]*)\}\)/)
+  for (const q of (sdc ? sdc[1] : '').matchAll(/: '([a-z_]+)'/g)) given.add(q[1])
   for (const line of src.split('\n')) {
     for (const m of line.matchAll(/reason_code: [^,}]*/g)) for (const q of m[0].matchAll(/'([a-z_]+)'/g)) given.add(q[1])
     if (/\b(unknown|noPrice)\(/.test(line)) for (const m of line.matchAll(/, '([a-z_]+)'\)/g)) given.add(m[1])
@@ -1292,7 +1333,7 @@ console.log('reason codes and actions, closed (owner, 12.12)')
   check('every code a decision path gives is in REASON_CODES', given.size > 30 && missing.length === 0, missing.join())
   const unused = Object.keys(REASON_CODES).filter((c) => !given.has(c))
   check('...and REASON_CODES names none that no path gives', unused.length === 0, unused.join())
-  check('...the code variables are only those: unknown(why, code), noPrice(why, code), refusedBy(rule), contradicted', (src.match(/reason_code: (?!')[^,}]*/g) || []).every((e) => /^reason_code: (code|rule|b\.delisted_at \? 'delisted' : 'not_listed'|contradicted \? reason : .*)$/.test(e)), (src.match(/reason_code: (?!')[^,}]*/g) || []).join(' | '))
+  check('...the code variables are only those: unknown(why, code), noPrice(why, code), refusedBy(rule), contradicted', (src.match(/reason_code: (?!')[^,}]*/g) || []).every((e) => /^reason_code: (code|rule|SOURCE_DOWN_CODE\[code\]|b\.delisted_at \? 'delisted' : 'not_listed'|contradicted \|\| NEW_LISTING_HELD\.has\(reason\) \? reason : .*)$/.test(e)), (src.match(/reason_code: (?!')[^,}]*/g) || []).join(' | '))
   // At run time: every decision carries a member and its action.
   const g = createGuard({ fetchImpl, retryDelayMs: 0, policy: { maxPerBuyUsd: 60, maxPerDayUsd: 60, approveAboveUsd: 20 }, approve: async () => false })
   const ds = [

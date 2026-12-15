@@ -66,6 +66,8 @@ console.log('a registry we could not read')
   const stale = verifyToken({ ...base, address: FAKE, registryAt: NOW - (REGISTRY_FRESH_S + 1) * 1000 })
   check('a registry older than the limit is unavailable, never "not listed"', stale.status === 'unavailable' && stale.body.listed === undefined, JSON.stringify(stale.body))
   check('a registry never read is unavailable', verifyToken({ ...base, address: FAKE, records: null, registryAt: null }).status === 'unavailable')
+  // A machine reason a guard can tell from our own outage (review 11.12): the issuer's source unread, refused whatever failOpen says.
+  check('...and both say why as a machine code: reason registry_unavailable', stale.body.reason === 'registry_unavailable' && verifyToken({ ...base, address: FAKE, records: null, registryAt: null }).body.reason === 'registry_unavailable', JSON.stringify(stale.body))
   check('at the limit it still answers', verifyToken({ ...base, address: FAKE, registryAt: NOW - REGISTRY_FRESH_S * 1000 }).status === 'ok')
 }
 

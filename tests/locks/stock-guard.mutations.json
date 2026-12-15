@@ -26,7 +26,7 @@
     },
     {
       "name": "a listed answer without list_proof is allowed",
-      "find": "      if (!p || !p.addresses_sha256) return unknown('the answer carries no list_proof', 'no_list_proof')\n",
+      "find": "      if (!p || !p.addresses_sha256) return sourceDown('no_list_proof', 'the answer carries no list_proof')\n",
       "replace": "",
       "expect": "FAIL a listed answer without list_proof is unknown and refused"
     },
@@ -104,8 +104,8 @@
     },
     {
       "name": "failOpen buys a record the chain contradicts",
-      "find": "    const allow = contradicted || wrongShape || wrongForm || limited ? false : failOpen\n",
-      "replace": "    const allow = wrongShape || wrongForm || limited ? false : failOpen\n",
+      "find": "    const allow = contradicted || heldNew || wrongShape || wrongForm || limited ? false : failOpen\n",
+      "replace": "    const allow = heldNew || wrongShape || wrongForm || limited ? false : failOpen\n",
       "expect": "FAIL failOpen never buys a record the server holds as factory_conflict"
     },
     {
@@ -143,6 +143,30 @@
       "find": "      if (b.issuer !== ISSUER_OF[chain]) {",
       "replace": "      if (b.issuer != null && b.issuer !== ISSUER_OF[chain]) {",
       "expect": "FAIL a listed answer that names no issuer is not bought"
+    },
+    {
+      "name": "failOpen decides a held new listing (heldNew dropped from the buy line)",
+      "find": "    const allow = contradicted || heldNew || wrongShape || wrongForm || limited ? false : failOpen\n",
+      "replace": "    const allow = contradicted || wrongShape || wrongForm || limited ? false : failOpen\n",
+      "expect": "FAIL failOpen never buys a new listing the server holds as newly_listed (0.6.9)"
+    },
+    {
+      "name": "newly_listed is taken for an outage",
+      "find": "export const NEW_LISTING_HELD = frozenSet(['newly_listed', 'listing_burst', 'chain_unconfirmed'])",
+      "replace": "export const NEW_LISTING_HELD = frozenSet(['listing_burst', 'chain_unconfirmed'])",
+      "expect": "FAIL failOpen never buys a new listing the server holds as newly_listed (0.6.9)"
+    },
+    {
+      "name": "chain_unconfirmed is taken for an outage",
+      "find": "export const NEW_LISTING_HELD = frozenSet(['newly_listed', 'listing_burst', 'chain_unconfirmed'])",
+      "replace": "export const NEW_LISTING_HELD = frozenSet(['newly_listed', 'listing_burst'])",
+      "expect": "FAIL failOpen never buys a new listing the server holds as chain_unconfirmed (0.6.9)"
+    },
+    {
+      "name": "listing_burst is taken for an outage",
+      "find": "export const NEW_LISTING_HELD = frozenSet(['newly_listed', 'listing_burst', 'chain_unconfirmed'])",
+      "replace": "export const NEW_LISTING_HELD = frozenSet(['newly_listed', 'chain_unconfirmed'])",
+      "expect": "FAIL failOpen never buys a new listing the server holds as listing_burst (0.6.9)"
     }
   ]
 }

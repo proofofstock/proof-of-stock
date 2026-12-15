@@ -50,7 +50,7 @@ fs.writeFileSync(path.join(roots.robinhood, 'stock-peg', 'impostors.json'), JSON
   // ...and filing the co-issuer's real token itself (review of #528 delta): /verify calls it listed by Ondo.
   { address: ONDO, symbol: 'EXAon', name: 'Example', kind: 'ticker', ticker: 'EXA', registry_symbol: 'EXAon', registry_address: ONDO, first_seen_at: '2026-11-30T00:00:00Z' },
   { address: ONDO, symbol: 'EXAX', name: 'Example', kind: 'ticker', ticker: 'EXA', registry_symbol: 'EXAon', registry_address: ONDO, first_seen_at: '2026-11-30T00:00:00Z' }] }))
-const app = createStocksWeb({ listLocks: false, coIssuers: { readers: { ondo: CO_READERS.ondo } }, roots, fetchImpl, now: () => clock, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'at') })
+const app = createStocksWeb({ listLocks: false, listingHold: { enabled: false }, coIssuers: { readers: { ondo: CO_READERS.ondo } }, roots, fetchImpl, now: () => clock, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'at') })
 const { port } = await app.start(0, '127.0.0.1')
 const base = `http://127.0.0.1:${port}/stocks`
 let n = 0

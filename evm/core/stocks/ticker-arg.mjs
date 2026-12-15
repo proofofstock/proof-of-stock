@@ -80,7 +80,13 @@ export function resolveTokenArg (find, chain, ticker, { resolve = resolveTicker 
   //   A missing verdict is no verdict: never read as fresh.
   if (!found || typeof found !== 'object' || !Array.isArray(found.matches) || found.list_stale === true) throw unreadList(chain)
   // lists_unread missing is no answer too, as a missing verdict is: never read as "none unread" (review of #543).
-  if (found.coverage_verdict !== 'definite' || !Array.isArray(found.lists_unread) || found.lists_unread.length > 0) throw unreadList(chain)
+  if (!Array.isArray(found.lists_unread) || found.lists_unread.length > 0) throw unreadList(chain)
+  // The one non-definite verdict that is no unread list: every list read, and the ticker's exact row is an issuer-listed
+  // address still in its hold (listing-hold.mjs; the search says 'none' for it so no answer calls it listed or not). It
+  // resolves to that address, and the caller answers it held (a 503 with the hold's reason), never a buy.
+  const heldOnly = found.coverage_verdict !== 'definite' && Array.isArray(found.held) &&
+    byTicker(found.held.filter((h) => h && h.chain === chain && h.match_quality === 'exact'), ticker, found.query_normalized).length > 0
+  if (found.coverage_verdict !== 'definite' && !heldOnly) throw unreadList(chain)
   const imp = impostorsOf(found)
   // The issuer-list fields only: no look-alike field is passed on. A co-issuer's list of the chain (Ondo, Dinari) is an
   // issuer's own list too: the search names its exact matches only from lists read fresh (co_issuer_matches), so an

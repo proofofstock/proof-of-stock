@@ -1,0 +1,58 @@
+{
+  "_finding": "Threat review, 11.12.2026: the maintainers' decisions on disputed look-alike flags are read from a dated log; the latest decision for an address is the one in force, and a line that does not check is never taken. Outside review, 15.12: the last line in the file is in force (not the greatest date); a line that does not check stops the read; a removal is bound to the flag it was decided on.",
+  "target": "evm/core/stocks/denylist-decisions.mjs",
+  "runner": [
+    "node",
+    "apps/listing-hold.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the first decision wins, not the latest",
+      "find": "  for (const d of all) inForce.set(d.address, d)",
+      "replace": "  for (const d of all) if (!inForce.has(d.address)) inForce.set(d.address, d)",
+      "expect": "FAIL the last decision in the file is the one in force, whatever its date"
+    },
+    {
+      "name": "a decision other than remove or keep is written",
+      "find": "!DECISIONS.includes(r.decision) || ",
+      "replace": "",
+      "expect": "FAIL a decision that is neither remove nor keep, with no chain, or with no reason: refused"
+    },
+    {
+      "name": "a keep removes",
+      "find": "  if (!d || d.decision !== 'remove') return false\n  return flag ? d.flag === flagKeyOf(flag) : true",
+      "replace": "  if (!d) return false\n  return true",
+      "expect": "FAIL a removed row leaves the denylist; a kept one stays and says when and why"
+    },
+    {
+      "name": "another chain's decision applies here",
+      "find": "    if (d.chain === chain) all.push(d)",
+      "replace": "    all.push(d)",
+      "expect": "FAIL the decisions log is public, newest first, with dates and reasons"
+    },
+    {
+      "name": "a line that does not check is skipped",
+      "find": "    if (!d) throw new Error(`denylist decisions line ${i + 1} does not check`)",
+      "replace": "    if (!d) return",
+      "expect": "FAIL decisionsOf: a line that does not check, or is not JSON, throws"
+    },
+    {
+      "name": "a removal applies whatever the flag reads now",
+      "find": "  return flag ? d.flag === flagKeyOf(flag) : true",
+      "replace": "  return true",
+      "expect": "FAIL removed, then flagged with other words: published again"
+    },
+    {
+      "name": "a date that is not ISO UTC is taken",
+      "find": "  const at = ISO.test(String(r.decided_at)) ? Date.parse(r.decided_at) : NaN",
+      "replace": "  const at = Date.parse(r.decided_at)",
+      "expect": "FAIL decisionsOf: a line that does not check, or is not JSON, throws"
+    },
+    {
+      "name": "a removal names no flag",
+      "find": "  if (r.decision === 'remove' && !FLAG.test(String(r.flag))) return null\n",
+      "replace": "",
+      "expect": "FAIL decisionsOf: a line that does not check, or is not JSON, throws"
+    }
+  ]
+}

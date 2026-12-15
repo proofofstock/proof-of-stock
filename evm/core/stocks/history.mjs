@@ -234,6 +234,80 @@ export function firstListedTimes (root) {
   return out
 }
 
+/**
+ * The archive's listing timeline (evm/core/stocks/listing-hold.mjs): when each address was last added to the list (its
+ * first appearance, or its latest return after a removal: a re-listed address is new again, review 11.12), and, per
+ * archived list in time order, the addresses it added: [{ at, addresses }], one entry per list that added any, the first
+ * (the baseline) always. `present`: the addresses of the newest list taken, or null with no list. `rows`: how many lists
+ * the archive holds, 0 when it holds none (no baseline). `torn`: lines left out as torn writes; `shrinks`: lists left out
+ * as failed reads (below).
+ *
+ * Strict where a doubt could list (review 11.12): a whole line with no parseable fetched_at or no body throws (the caller
+ * holds, and reads again later). A line that is not JSON is a write a killed run left torn, anywhere in the archive (append
+ * puts a newline after it, so the next row stands whole on its own line): left out and counted, never fatal for good
+ * (outside review, 15.12: a torn line followed by a whole one held every listing until the archive was edited by hand). A
+ * row glued onto a torn one by an older writer is read from where it starts. A missing directory is no archive (rows 0).
+ *
+ * A SHORT LIST IS NO MASS REMOVAL (outside review, 15.12). A list that drops more than `dropMax` addresses of the one
+ * before it is taken as a failed read, unless the list after it confirms the drop (brings back at most `dropMax` of them):
+ * an issuer answering 200 with a short or empty list must not make every missing token "removed", then "re-listed" and
+ * held as new on the next good read. The newest list has nothing after it, so a drop there waits (the live reads decide).
+ * Read once per change of the archive: the files' names, sizes and times are the key, and each caller gets its own copies.
+ */
+const timelineMemo = new Map()
+const ROW_START = '{"_schema_version"'
+export function listingTimeline (root, { dropMax = Infinity } = {}) {
+  const dir = histDir(root)
+  let names
+  try { names = fs.readdirSync(dir) } catch (e) { if (e && e.code === 'ENOENT') return { firstSeen: new Map(), batches: [], rows: 0, present: null, presentAt: null, torn: 0, shrinks: 0 }; throw e }
+  const files = names.filter((n) => n.startsWith('registry-') && n.endsWith('.jsonl')).sort()
+  const key = JSON.stringify([dir, dropMax, files.map((f) => { const st = fs.statSync(path.join(dir, f)); return [f, st.size, st.mtimeMs] })])
+  const hit = timelineMemo.get(dir)
+  const copy = (t) => ({ ...t, firstSeen: new Map(t.firstSeen), batches: t.batches.map((b) => ({ at: b.at, addresses: b.addresses.slice() })), present: t.present ? new Set(t.present) : null })
+  if (hit && hit.key === key) return copy(hit.value)
+  const lists = []
+  let torn = 0
+  files.forEach((f) => {
+    const lines = fs.readFileSync(path.join(dir, f), 'utf8').split('\n')
+    lines.forEach((l, li) => {
+      if (!l) return
+      let r
+      try { r = JSON.parse(l) } catch (_) {
+        const at = l.lastIndexOf(ROW_START)
+        try { if (at > 0) r = JSON.parse(l.slice(at)) } catch (_) { r = undefined }
+        torn++
+        if (r === undefined) return
+      }
+      const at = Date.parse(r && r.fetched_at)
+      if (!Number.isFinite(at) || !Array.isArray(r.body)) throw new Error(`registry archive ${f} line ${li + 1} has no fetched_at or no body`)
+      lists.push({ at, body: r.body })
+    })
+  })
+  lists.sort((a, b) => a.at - b.at)
+  const sets = lists.map((r) => { const cur = new Set(); for (const x of r.body) { const a = String(x && x.address || '').toLowerCase(); if (/^0x[0-9a-f]{40}$/.test(a)) cur.add(a) } return cur })
+  const firstSeen = new Map(), batches = []
+  let prev = null, presentAt = null, shrinks = 0
+  sets.forEach((cur, i) => {
+    if (prev) {
+      const dropped = [...prev].filter((a) => !cur.has(a))
+      if (dropped.length > dropMax) {
+        const next = sets[i + 1]
+        const back = next ? dropped.filter((a) => next.has(a)).length : Infinity
+        if (back > dropMax) { shrinks++; return }
+      }
+    }
+    const added = []
+    for (const a of cur) if (!prev || !prev.has(a)) { firstSeen.set(a, lists[i].at); added.push(a) }
+    // The first list is the baseline: kept as a batch (index 0), which no burst rule reads.
+    if (added.length || batches.length === 0) batches.push({ at: lists[i].at, addresses: added })
+    prev = cur
+    presentAt = lists[i].at
+  })
+  const value = { firstSeen, batches, rows: lists.length, present: prev, presentAt, torn, shrinks }
+  timelineMemo.set(dir, { key, value })
+  return copy(value)
+}
+
 /** H2 for one chain: append a snapshot when the registry differs from the last one written. */
 export function recordRegistry ({ root, records, chainId, issuer, at, validate = null, log = () => {} }) {
   const dir = histDir(root)

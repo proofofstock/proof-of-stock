@@ -42,7 +42,7 @@ const fetchImpl = async (url) => {
   throw new Error('offline')
 }
 const t = Date.parse('2026-12-11T20:59:00Z')
-const app = createStocksWeb({ listLocks: false, coIssuers: { readers: { ondo: async () => [ONDO_REC], dinari: async () => DINARI } }, b20: { enabled: false }, roots, fetchImpl, now: () => t, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'at'), code: { enabled: false }, signals: { dir: path.join(tmp, 'sig'), pools: null } })
+const app = createStocksWeb({ listingHold: { enabled: false }, listLocks: false, coIssuers: { readers: { ondo: async () => [ONDO_REC], dinari: async () => DINARI } }, b20: { enabled: false }, roots, fetchImpl, now: () => t, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'at'), code: { enabled: false }, signals: { dir: path.join(tmp, 'sig'), pools: null } })
 const { port } = await app.start(0, '127.0.0.1')
 let ipN = 0
 const rpc = httpRpc(`http://127.0.0.1:${port}/stocks/mcp`, { fetchImpl: (u, o) => fetch(u, { ...o, headers: { ...o.headers, 'x-real-ip': `198.51.100.${(ipN++ % 250) + 1}` } }) })

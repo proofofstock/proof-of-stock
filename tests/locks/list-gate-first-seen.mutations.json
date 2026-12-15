@@ -1,0 +1,22 @@
+{
+  "_finding": "Owner, 25.11 (docs/list-locks-tz.md v3, the 35 to 50 minute delay for new listings accepted): a record on the issuer list is called listed only when the chain backs it, the pinned Base prefix and the issuer factory having created it, confirmed by a second RPC where there is one. Anything else gets no verdict on every route; a held original is never offered instead of a look-alike. One source of listed records feeds every route, the archive fixes when an address was first listed, and the production entry point runs with the locks on. First-listed times now live in the listing hold (11.12), read from the archive and set at the first read.",
+  "target": "apps/stocks-listing-hold.mjs",
+  "runner": [
+    "node",
+    "apps/list-gate.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "first-listed times not read from the archive",
+      "find": "        s.firstSeen = t.firstSeen\n",
+      "replace": "",
+      "expect": "FAIL after a restart a conflict is still a conflict"
+    },
+    {
+      "name": "no first-listed time from the first read",
+      "find": "      for (const a of fresh) { s.firstSeen.set(a, t); s.unverified.delete(a) }\n",
+      "replace": "",
+      "expect": "FAIL a record not in the archive is first listed at the server"
+    }
+  ]
+}

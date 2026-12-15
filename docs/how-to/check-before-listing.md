@@ -41,7 +41,10 @@ Read it in this order:
      - the issuer's list names the address, but the chain does not back it yet or contradicts it. The body carries a
        `reason`: `issuer_prefix_mismatch`, `factory_check_unavailable`, `factory_conflict` or
        `awaiting_factory_confirmation`. A genuine new listing answers `awaiting_factory_confirmation` for some minutes
-       after its creation; `factory_conflict` and `issuer_prefix_mismatch` mean the chain contradicts the list;
+       after its creation; `factory_conflict` and `issuer_prefix_mismatch` mean the chain contradicts the list. A new
+       listing is then held for 6 hours, and until two operators' nodes show the issuer creating it: `newly_listed`,
+       `listing_burst` (an unusually large batch: 24 hours, then the same check, by itself) or `chain_unconfirmed`, with `listed_since` and
+       `hold_until`. A new real listing becomes buyable after the hold;
      - the [kill switch](../reference/http-api.md#kill-switch) is tripped.
    - `429`: over the rate limit. Wait a minute.
 2. **`listed`.** `true` only when the exact address is in the registry and the chain backs it: the issuer's factory
@@ -156,7 +159,9 @@ These `unknown` answers are refused whatever `failOpen` says, because they are a
   complete, a latest block more than 120 s old or ahead of the clock, or a Base node that could not be read or is not
   Base. That is no current price, not a check that could not be made;
 - from 0.3.1 (in this repository), a `503` whose `reason` is `factory_conflict` or `issuer_prefix_mismatch`: the chain
-  contradicts the issuer's list.
+  contradicts the issuer's list;
+- from 0.6.9, a `503` whose `reason` is `newly_listed`, `listing_burst` or `chain_unconfirmed`: a new listing in its
+  hold.
 
 Any other `503`, an outage or a listing only `awaiting_factory_confirmation`, is still decided by `failOpen`, and the
 `reason` is named in the decision.

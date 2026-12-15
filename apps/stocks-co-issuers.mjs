@@ -135,8 +135,10 @@ export function publicReadError (msg) {
  * @param {number|null} [o.everyMs]  one cadence for every list (tests); null: each issuer's own (coListEveryMs)
  * @param {number|null} [o.freshS]   one fresh window for every list (tests); null: each issuer's own (coListFreshS)
  * @param {number} [o.retryMs]       how soon a failed read is tried again, at most its issuer's cadence
+ * @param {object|null} [o.hold]     the new-listing hold (apps/stocks-listing-hold.mjs): told of every good list, asked
+ *                                   whether a co-listed address is held. null: nothing is held (tests)
  */
-export function createCoLists ({ chainIds, fetchImpl, now, log = () => {}, readers = CO_READERS, checkers = readers === CO_READERS ? CO_CHECKERS : {}, enabled = true, everyMs = null, freshS = null, retryMs = CO_LIST_RETRY_MS, listBase = null, dir = null }) {
+export function createCoLists ({ chainIds, fetchImpl, now, log = () => {}, readers = CO_READERS, checkers = readers === CO_READERS ? CO_CHECKERS : {}, enabled = true, everyMs = null, freshS = null, retryMs = CO_LIST_RETRY_MS, listBase = null, dir = null, hold = null }) {
   // An issuer with a change check, and its cadence, or null: read in full on its own clock (Ondo). An issuer whose rule
   // has a check but that was given no checker (tests with a reader of their own) is read in full at the check's pace.
   const checkOf = (issuer) => (typeof checkers?.[issuer] === 'function' ? coListCheck(issuer) : null)
@@ -182,6 +184,11 @@ export function createCoLists ({ chainIds, fetchImpl, now, log = () => {}, reade
   for (const [chain, issuer] of pairs()) {
     const kept = load(chain, issuer)
     if (!kept) continue
+    // A list kept from before is a list seen: with no first-seen kept, the new-listing hold holds it its window (no age).
+    // Seen by the hold before it is used (outside review, 15.12): a kept list the hold refuses is not loaded at all.
+    if (hold) {
+      try { hold.observe(chain, issuer, kept.records) } catch (e) { log(`[co-issuer] ${chain}:${issuer}: the kept list is not loaded: ${redactUrls(String(e && e.message || e)).slice(0, 200)}`); continue }
+    }
     // Due again when its cadence comes round from its own read_at (and its check from its last check), as if this
     // process had read and checked it then.
     state.set(`${chain}:${issuer}`, { chain, issuer, records: kept.records, at: kept.at, error: null, stamp: kept.stamp, triedAt: kept.at, pending: null, loaded: true,
@@ -256,6 +263,9 @@ export function createCoLists ({ chainIds, fetchImpl, now, log = () => {}, reade
       const records = await readers[issuer](fetchImpl, { chainId: chainIds[chain] })
       if (!records.length) throw new Error(`${issuer} on ${chain}: the issuer answered an empty list`)
       if (s.records && records.length * 2 < s.records.length) throw new Error(`${issuer} on ${chain}: the list shrank from ${s.records.length} to ${records.length} in one read`)
+      // The new-listing hold sees every good read, never a refused one: its never-seen addresses wait from now. One that
+      // drops more than the growth cap throws here, and is refused like any failed read.
+      if (hold) hold.observe(chain, issuer, records)
       const stamp = stampOf(chain, issuer, records)
       remember(chain, stamp, records)
       // A full read is also a change check, at its own block.
@@ -303,6 +313,42 @@ export function createCoLists ({ chainIds, fetchImpl, now, log = () => {}, reade
     return hit ? { ...hit, records: fresh.find((l) => l.issuer === hit.issuer).records } : null
   }
 
+  /**
+   * Whether the co-issuer listing of an address is held as new (evm/core/stocks/listing-hold.mjs): { reason, since,
+   * listed_since, hold_until? } or null. Only the listing's own issuer is asked. A held address is still named by
+   * addressesOf: no look-alike claim is made about it either.
+   */
+  function heldOf (chain, address) {
+    if (!hold) return null
+    const hit = coListingOf(address, freshOf(chain).fresh)
+    return hit ? hold.holdFor(chain, hit.issuer, hit.record.address) : null
+  }
+
+  /**
+   * The fresh co-issuer lists of a chain as an answer that says "listed" may read them: { fresh, stale, held }. `fresh`
+   * holds each list with its records still held as new taken out, `held` maps each of those addresses to { issuer,
+   * record, reason, since, listed_since, hold_until? }.
+   * ⚠ CO-ISSUER HOLD BYPASS (15.12): /verify and the passport asked heldOf, but search, the ticker page and the sitemap
+   *   read freshOf and named a co-issuer's new listing as listed during its hold. Everything that names a co-issuer
+   *   record as listed reads this; freshOf stays for coverage (which lists were read) and addressesOf (no look-alike
+   *   claim about a held address either).
+   */
+  function answerableOf (chain) {
+    const { fresh, stale } = freshOf(chain)
+    const held = new Map()
+    if (!hold) return { fresh, stale, held }
+    const out = fresh.map((l) => {
+      const keep = []
+      for (const r of l.records || []) {
+        const h = hold.holdFor(chain, l.issuer, r.address)
+        if (h) held.set(r.address, { ...h, issuer: l.issuer, record: r })
+        else keep.push(r)
+      }
+      return keep.length === (l.records || []).length ? l : { ...l, records: keep }
+    })
+    return { fresh: out, stale, held }
+  }
+
   /** Every address any fresh co-issuer list names on a chain: a look-alike list never publishes one of these. */
   function addressesOf (chain) {
     const set = new Set()
@@ -337,5 +383,5 @@ export function createCoLists ({ chainIds, fetchImpl, now, log = () => {}, reade
   /** A co-issuer list by the hex of its registry_hash, for /api/list, or null. */
   const listByHash = (hex) => byHash.get(hex) || null
 
-  return { refresh, freshOf, proofOf, widenVerify, listingOf, addressesOf, status, listByHash }
+  return { refresh, freshOf, answerableOf, proofOf, widenVerify, listingOf, heldOf, addressesOf, status, listByHash }
 }

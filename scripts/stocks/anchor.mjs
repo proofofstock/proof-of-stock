@@ -21,6 +21,7 @@
 // A proof still pending after STALE_DAYS fails the unit (an alert): its calendar may have lost it.
 import fs from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import crypto from 'node:crypto'
 import { isEntryPoint } from '../lib/invoked-directly.mjs'
 import { dataRoot } from './data-roots.mjs'
@@ -105,8 +106,21 @@ export function manifestOnlyLags (roots, day, manifest) {
 export const DAY_FILES = (day) => [`stock-peg-${day}.jsonl`, `stock-peg-runs-${day}.jsonl`, `history/cases-${day}.jsonl`, `history/registry-${day}.jsonl`, `history/pools-${day}.jsonl`]
 /** Files that are rewritten in place, anchored as they stand when the manifest is built. */
 export const SNAPSHOT_FILES = Object.freeze(['impostors.json'])
+/** Files of the deployed release anchored as they stand (`source: "repo"`): the maintainers' decisions on disputed
+ *  look-alike flags (evm/core/stocks/denylist-decisions.mjs), append-only and changed only by pull request. */
+export const REPO_SNAPSHOTS = Object.freeze(['denylist/decisions.jsonl'])
+/** The release this script runs from: where REPO_SNAPSHOTS are read. */
+export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
+/** Whether a snapshot's bytes are whole: JSON, or JSON lines each whole and the last one ended. */
+export function snapshotWhole (rel, buf) {
+  const t = buf.toString('utf8')
+  if (!rel.endsWith('.jsonl')) { try { JSON.parse(t); return true } catch (_) { return false } }
+  if (t.length && !t.endsWith('\n')) return false
+  for (const line of t.split('\n')) { if (!line.trim()) continue; try { JSON.parse(line) } catch (_) { return false } }
+  return true
+}
 
-export function dayFiles (roots, day, { settleMs = SETTLE_MS, now = () => Date.now() } = {}) {
+export function dayFiles (roots, day, { settleMs = SETTLE_MS, now = () => Date.now(), repoRoot = null } = {}) {
   if (!DAY_RE.test(day)) throw new Error('day must be YYYY-MM-DD')
   const out = []
   for (const chain of Object.keys(roots).sort()) {
@@ -131,8 +145,17 @@ export function dayFiles (roots, day, { settleMs = SETTLE_MS, now = () => Date.n
       const f = path.join(base, rel)
       try { buf = fs.readFileSync(f); stat = fs.statSync(f); again = fs.readFileSync(f) } catch (_) { continue }
       if (!buf.equals(again)) throw new NotSettled(`${chain}/${rel} was replaced while it was read`)
-      try { JSON.parse(buf.toString('utf8')) } catch (_) { throw new NotSettled(`${chain}/${rel} is not whole JSON`) }
+      if (!snapshotWhole(rel, buf)) throw new NotSettled(`${chain}/${rel} is not whole JSON`)
       out.push({ chain, file: rel, kind: 'snapshot', written_at: new Date(stat.mtimeMs).toISOString(), bytes: buf.length, sha256: sha256(buf) })
+    }
+  }
+  // The release's own logs: no chain, no time of writing (git has it); a half-written line stops the run all the same.
+  if (repoRoot) {
+    for (const rel of REPO_SNAPSHOTS) {
+      let buf
+      try { buf = fs.readFileSync(path.join(repoRoot, rel)) } catch (_) { continue }
+      if (!snapshotWhole(rel, buf)) throw new NotSettled(`${rel} is not whole JSON lines`)
+      out.push({ source: 'repo', file: rel, kind: 'snapshot', bytes: buf.length, sha256: sha256(buf) })
     }
   }
   return out
@@ -157,14 +180,14 @@ export function otsFile (digestHex, calendarAnswer) {
 const calendarName = (url) => new URL(url).host.replace(/[^a-z0-9-]/g, '-')
 
 /** Build the day's manifest if it is not there yet, then ask each calendar that has no proof yet. */
-export async function anchorDay ({ roots, outDir, day, fetchImpl = fetch, now = () => Date.now(), calendars = CALENDARS, log = console.log, settleMs = SETTLE_MS }) {
+export async function anchorDay ({ roots, outDir, day, fetchImpl = fetch, now = () => Date.now(), calendars = CALENDARS, log = console.log, settleMs = SETTLE_MS, repoRoot = REPO_ROOT }) {
   fs.mkdirSync(outDir, { recursive: true })
   const mf = path.join(outDir, `manifest-${day}.json`)
   // The manifest is read once, and the bytes checked are the bytes hashed and sent (pre-merge audit, 08.12).
   let mfBuf = null
   const build = () => {
-    const files = dayFiles(roots, day, { settleMs, now })
-    const manifest = { _schema: 'proofofstock-anchor-manifest/1', day, built_at: new Date(now()).toISOString(), previous: previousManifest(outDir, day), files, note: 'SHA-256 of each append-only data file of the day (readings, run rows, look-alike cases, registry changes, pool life events), as written by the recorder and the history archive, and of the look-alike list as it stood when this manifest was built (kind: snapshot). A day file absent here was not written that day; a snapshot absent here did not exist when the manifest was built. The SHA-256 of this file is anchored in Bitcoin through OpenTimestamps.' }
+    const files = dayFiles(roots, day, { settleMs, now, repoRoot })
+    const manifest = { _schema: 'proofofstock-anchor-manifest/1', day, built_at: new Date(now()).toISOString(), previous: previousManifest(outDir, day), files, note: 'SHA-256 of each append-only data file of the day (readings, run rows, look-alike cases, registry changes, pool life events), as written by the recorder and the history archive, and of the look-alike list as it stood when this manifest was built (kind: snapshot), with the decisions log of the release on disputed look-alike flags (kind: snapshot, source: repo). An anchor timestamps what we said and when, not that it was true. A day file absent here was not written that day; a snapshot absent here did not exist when the manifest was built. The SHA-256 of this file is anchored in Bitcoin through OpenTimestamps.' }
     const tmp = mf + '.tmp-' + process.pid
     fs.writeFileSync(tmp, JSON.stringify(manifest, null, 2) + '\n', { flag: 'wx' })
     // Everything written here is public evidence (served at /anchors/) and is copied by the backup user, which is

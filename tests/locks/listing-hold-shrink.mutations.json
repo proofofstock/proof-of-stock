@@ -1,0 +1,28 @@
+{
+  "_finding": "Outside review of #492, 15.12.2026: a live read of a list that drops more addresses than the growth cap is a failed read, not removals (an empty or short 200 would re-list every token as new on the next good read); the same short list read again an hour later is a real delisting.",
+  "target": "apps/stocks-listing-hold.mjs",
+  "runner": [
+    "node",
+    "apps/listing-hold.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a short read is taken as removals",
+      "find": "      if (dropped > dropMax) {",
+      "replace": "      if (false) {",
+      "expect": "FAIL a read that drops more than the cap (35 of 40, cap 20) throws"
+    },
+    {
+      "name": "a short read is taken at once",
+      "find": "        if (!(p && p.sig === sig && now() - p.since >= SHRINK_CONFIRM_MS)) {",
+      "replace": "        if (false) {",
+      "expect": "FAIL a read that drops more than the cap (35 of 40, cap 20) throws"
+    },
+    {
+      "name": "a real delisting is never taken",
+      "find": "now() - p.since >= SHRINK_CONFIRM_MS",
+      "replace": "now() - p.since >= Infinity",
+      "expect": "FAIL ...the same short list read again an hour later is a real delisting, taken"
+    }
+  ]
+}

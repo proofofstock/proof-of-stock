@@ -1,0 +1,100 @@
+{
+  "_finding": "Threat review, 11.12.2026: a newly listed address was answered as listed at the next read. The site's one source of listed records (listedRecords) now applies the new-listing hold, so verify, the batch, the passport, simulate_buy, check_before_buy, MCP and the token list all give no verdict in the window.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/listing-hold.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "listedRecords skips the hold",
+      "find": "      const h = t.trusted ? listingHold.holdFor(c, CHAINS[c].issuer, r.address) : null",
+      "replace": "      const h = null",
+      "expect": "FAIL a new one: 503, newly_listed, with listed_since and hold_until, never listed or not listed"
+    },
+    {
+      "name": "a read does not tell the hold what it saw",
+      "find": "      listingHold.observe(chain, C.issuer, records)\n",
+      "replace": "\n",
+      "expect": "FAIL a new one: 503, newly_listed, with listed_since and hold_until, never listed or not listed"
+    },
+    {
+      "name": "no chain check is started",
+      "find": "      listingHold.want(chain, C.issuer, records.map((r) => r.address))",
+      "replace": "      void 0",
+      "expect": "FAIL confirmed by two operators after the window: listed, and buyable"
+    },
+    {
+      "name": "the hold's answer is cached past the end of the window",
+      "find": "|${listingHold.versionOf()}|${Math.floor(now() / 60e3)}`",
+      "replace": "|${Math.floor(now() / 3600e3 / 100)}`",
+      "expect": "FAIL the answer moves when the window ends, with no new read of the list"
+    },
+    {
+      "name": "a co-issuer's new listing is answered as listed",
+      "find": "      const coHeld = r.body.listed && r.body.issuer !== CHAINS[chain].issuer ? coLists.heldOf(chain, addr) : null",
+      "replace": "      const coHeld = null",
+      "expect": "FAIL a new Ondo address: 503 newly_listed, naming who lists it"
+    },
+    {
+      "name": "a co-issuer's new listing gets a passport",
+      "find": "    const h = coLists.heldOf(chain, addr)\n    if (h) return { status: 503,",
+      "replace": "    const h = null\n    if (h) return { status: 503,",
+      "expect": "FAIL ...and its passport too"
+    },
+    {
+      "name": "a burst is counted as a conflict, not apart",
+      "find": "      held_bursts: held.filter((h) => h.reason === 'listing_burst').length,",
+      "replace": "      held_bursts: 0,",
+      "expect": "FAIL ...counted, and list-burst says so as information only: nothing to run, the lowest level"
+    },
+    {
+      "name": "a removed flag stays on the list",
+      "find": "      const j = { ...j0, items: (j0.items || []).filter((i) => { const gone = isRemoved(dec, i && i.address, asPublished(i)); if (gone) removedNow.add(String(i.address).toLowerCase()); return !gone }) }",
+      "replace": "      const j = { ...j0, items: j0.items || [] }",
+      "expect": "FAIL ...and the impostor answers: verify no longer calls the removed one a look-alike"
+    },
+    {
+      "name": "the claim gate ignores the decisions",
+      "find": "      return own.has(a) || co.has(a) ? CLAIM.listed : removed(a) ? CLAIM.removed : CLAIM.ok",
+      "replace": "      return own.has(a) || co.has(a) ? CLAIM.listed : CLAIM.ok",
+      "expect": "FAIL the case archive withholds the removed one's open case, and keeps the kept one open"
+    },
+    {
+      "name": "the denylist is built without the decisions",
+      "find": "listedAddressOf: (a) => originalOf(c, a).listed_address, decisions: decisions.has(c) ? decisions.get(c) : undefined })) })",
+      "replace": "listedAddressOf: (a) => originalOf(c, a).listed_address, decisions: new Map() })) })",
+      "expect": "FAIL a removed row leaves the denylist; a kept one stays and says when and why"
+    },
+    {
+      "name": "a decisions log never read well publishes every flag",
+      "find": "      if (!dec && decisionsError.get(chain)) throw new Error('the list of flags is not checked against the denylist decisions log, which could not be read')\n",
+      "replace": "",
+      "expect": "FAIL a decisions log with a bad line at start: /denylist.json 503, the log 503, no look-alike claimed"
+    },
+    {
+      "name": "a bad decisions read is an empty log",
+      "find": "      else decisionsError.set(chain, internal(`decisions ${chain}`, e, 'the denylist decisions log could not be read'))",
+      "replace": "      else { decisions.set(chain, decisionsOf('')); decisionsError.delete(chain) }",
+      "expect": "FAIL a bad decisions line: the last good copy stays in force"
+    },
+    {
+      "name": "the decisions log answers empty when it could not be read",
+      "find": "      if (unreadDec.length) return send(res, 503",
+      "replace": "      if (false) return send(res, 503",
+      "expect": "FAIL a decisions log with a bad line at start: /denylist.json 503, the log 503, no look-alike claimed"
+    },
+    {
+      "name": "a held listing's flag is published (the gate reads the trusted records only)",
+      "find": "    const own = new Set(listed.map((r) => r.address))",
+      "replace": "    const own = new Set((listedRecords(chain)?.trusted || []).map((r) => r.address))",
+      "expect": "FAIL a flag on an issuer-listed address still in its hold is never published"
+    },
+    {
+      "name": "/denylist.json is answered with the decisions log unread",
+      "find": "      if (decUnread.length) return send(res, 503, { error: 'the denylist decisions log could not be read just now' }, undefined, { ...cors, 'retry-after': '60', 'cache-control': 'no-store' })\n",
+      "replace": "",
+      "expect": "FAIL ...the /denylist.json 503 says it is the decisions log, and is never stored"
+    }
+  ]
+}

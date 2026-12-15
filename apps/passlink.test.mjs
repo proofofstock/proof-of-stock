@@ -29,7 +29,7 @@ const fetchImpl = async (url) => {
 const tmp = tempDir('passlink-')
 const roots = { base: path.join(tmp, 'base'), robinhood: path.join(tmp, 'rh') }
 for (const c of ['base', 'robinhood']) fs.mkdirSync(path.join(roots[c], 'stock-peg'), { recursive: true })
-const app = createStocksWeb({ listLocks: false, coIssuers: { readers: { ondo: CO_READERS.ondo } }, roots, fetchImpl, now: () => clock, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'at') })
+const app = createStocksWeb({ listingHold: { enabled: false }, listLocks: false, coIssuers: { readers: { ondo: CO_READERS.ondo } }, roots, fetchImpl, now: () => clock, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'at') })
 const { port } = await app.start(0, '127.0.0.1')
 const base = `http://127.0.0.1:${port}/stocks`
 const get = async (p) => { const r = await fetch(base + p); return r.json() }

@@ -25,6 +25,8 @@ export const ALERT_LEVELS = Object.freeze([
   ['factory-check:*', 'critical'], // every record of the chain is held: no verdict
   ['list-conflict:*', 'critical'], // verdicts withheld for records the chain contradicts
   ['mirror-list:*', 'critical'], // verdicts withheld for tokens the factory never made
+  ['list-unconfirmed:*', 'medium'], // a new listing past its window the chain has not confirmed: no verdict for it
+  ['list-burst:*', 'low'], // informational: a burst of new listings is on its longer automatic hold
   ['probe:state', 'medium'], // the probe cannot keep its counts: its own alerts are blind
   ['probe:*', 'critical'], // simulate_buy / check_before_buy failed the live probe
   ['faults:simulate', 'critical'], // callers got an error instead of an answer

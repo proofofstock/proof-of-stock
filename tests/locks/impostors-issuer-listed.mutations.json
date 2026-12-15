@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "the serve-time filter against the issuer's own list is removed",
-      "find": "      return own.has(a) || co.has(a) ? CLAIM.listed : CLAIM.ok",
-      "replace": "      return co.has(a) ? CLAIM.listed : CLAIM.ok",
+      "find": "      return own.has(a) || co.has(a) ? CLAIM.listed : removed(a) ? CLAIM.removed : CLAIM.ok",
+      "replace": "      return co.has(a) ? CLAIM.listed : removed(a) ? CLAIM.removed : CLAIM.ok",
       "expect": "FAIL the denylist does not name the issuer's own contract"
     },
     {

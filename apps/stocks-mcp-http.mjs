@@ -31,6 +31,10 @@ export { ownError } from './mcp-errors.mjs'
 import { PROMPTS, getPrompt } from './mcp-prompts.mjs'
 import { TICKER, TICKER_REFUSALS, tickerToolResult, tickerBodyToolResult } from '../evm/core/stocks/ticker-arg.mjs'
 import { nextFor, withFix, messageWithFix } from './next-steps-web.mjs'
+import { heldError, HOLD_REASONS } from '../evm/core/stocks/listing-hold.mjs'
+
+/** Why a record has no verdict, in the words verify gives: a new listing in its hold says so, never "the chain does not back it". */
+const heldWhy = (reason) => (HOLD_REASONS.includes(reason) ? heldError(reason).replace(/^no verdict( yet)?: /, '') : 'the issuer\'s list names it, but the chain does not back it')
 
 export const SUPPORTED_VERSIONS = Object.freeze(['2025-06-18', '2025-03-26', '2024-11-05'])
 
@@ -102,7 +106,7 @@ export const VENUE_TOOLS = Object.freeze([
 export const ANCHOR_TOOLS = Object.freeze([
   {
     name: 'verify_anchor',
-    description: 'Call to audit the archive behind our answers: has our record of a UTC day changed since it was anchored? Returns that day\'s hash, its Bitcoin proof and the mirror transactions, everything needed to check it without us. Omit day for the newest anchored day; a day with no anchor is an error that says so, never a guess. Every answer lists all anchored days in `days`, newest first, so another day can be asked for without guessing. Use it to audit the archive behind every verdict and behind get_address_on_date; it says nothing about any one token. The answer gives the SHA-256 of that day\'s manifest of data files, the state of its OpenTimestamps proof (pending, or the Bitcoin block it is in), the transactions carrying the same hash on Base and on Robinhood Chain, and the manifest URL and proof files: everything needed to check it WITHOUT us. Bitcoin is the root, because Base is sequenced by Coinbase and Robinhood Chain by Robinhood, the two issuers we check; the other two are mirrors, for reach.',
+    description: 'Call to audit the archive behind our answers: has our record of a UTC day changed since it was anchored? Returns that day\'s hash, its Bitcoin proof and the mirror transactions, everything needed to check it without us. Omit day for the newest anchored day; a day with no anchor is an error that says so, never a guess. Every answer lists all anchored days in `days`, newest first, so another day can be asked for without guessing. Use it to audit the archive behind every verdict and behind get_address_on_date; it says nothing about any one token. An anchor timestamps what we said and when, not that it was true. If our server were compromised, a wrong answer would be anchored too; that is why the guard re-checks the issuer\'s source. The answer gives the SHA-256 of that day\'s manifest of data files, the state of its OpenTimestamps proof (pending, or the Bitcoin block it is in), the transactions carrying the same hash on Base and on Robinhood Chain, and the manifest URL and proof files: everything needed to check it WITHOUT us. Bitcoin is the root, because Base is sequenced by Coinbase and Robinhood Chain by Robinhood, the two issuers we check; the other two are mirrors, for reach.',
     inputSchema: { type: 'object', properties: { day: { type: 'string', maxLength: 10, pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: 'the UTC day to check, e.g. 2026-11-12; omit for the newest anchored day' } }, additionalProperties: false, examples: [{}] },
     annotations: { title: 'Verify a day anchor', ...READ_ONLY },
   },
@@ -540,7 +544,7 @@ export function createMcpHttp (data) {
         if (r.status !== 200) {
           const b = r.body || {}
           // The same sentences as verify_stock_tokens: a held record names its reason, a list that cannot be read says so.
-          if (b.reason) return fail(`No verdict for ${addr(b.address)} on ${CHAIN_NAME[args.chain]}: the issuer's list names it, but the chain does not back it (${code(b.reason)}). No quote is made rather than one without a verdict.`, 'cannot_tell')
+          if (b.reason && b.error !== 'registry unavailable') return fail(`No verdict for ${addr(b.address)} on ${CHAIN_NAME[args.chain]}: ${heldWhy(b.reason)} (${code(b.reason)}). No quote is made rather than one without a verdict.`, 'cannot_tell')
           if (b.error === 'registry unavailable') return fail(`The ${CHAIN_NAME[args.chain]} registry is unavailable right now (registry_age_s: ${num(b.registry_age_s)}). No answer is given rather than a wrong one; try again in a minute.`, 'unavailable')
           return failOf(b, r.status, busyTail(b))
         }
@@ -597,7 +601,7 @@ export function createMcpHttp (data) {
         for (const a of args.addresses) {
           const r = data.verify(args.chain, a, reg)
           // Only 'ok' is an answer: any other status, known or not, fails the batch (a check that did not run is no verdict).
-          if (!r || r.status !== 'ok') return fail(r?.body?.reason ? `No verdict for ${addr(r.body.address)} on ${chain}: the issuer's list names it, but the chain does not back it (${code(r.body.reason)}). No answer is given for the batch rather than a wrong one.` : `The ${chain} registry is unavailable right now (registry_age_s: ${num(r?.body?.registry_age_s)}). No answer is given rather than a wrong one; try again in a minute.`, r?.body?.reason ? 'cannot_tell' : 'unavailable')
+          if (!r || r.status !== 'ok') return fail(r?.body?.reason && r.body.error !== 'registry unavailable' ? `No verdict for ${addr(r.body.address)} on ${chain}: ${heldWhy(r.body.reason)} (${code(r.body.reason)}). No answer is given for the batch rather than a wrong one.` : `The ${chain} registry is unavailable right now (registry_age_s: ${num(r?.body?.registry_age_s)}). No answer is given rather than a wrong one; try again in a minute.`, r?.body?.reason && r.body.error !== 'registry unavailable' ? 'cannot_tell' : 'unavailable')
           results.push(r.body)
         }
         const listed = results.filter((r) => r.listed)

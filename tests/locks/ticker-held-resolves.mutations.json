@@ -1,0 +1,16 @@
+{
+  "_finding": "Rebase on #542 (15.12.2026): the ticker resolver reads any verdict short of definite as an unread list. The search says 'none' when the ticker's exact row is an issuer-listed address in its new-listing hold, so a held listing asked by ticker answered 'the list could not be read' instead of its hold. Only that case resolves (to the held address, answered held by the caller); any other non-definite verdict stays unread.",
+  "target": "evm/core/stocks/ticker-arg.mjs",
+  "runner": [
+    "node",
+    "apps/listing-hold.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a held exact row is an unread list",
+      "find": "  if (found.coverage_verdict !== 'definite' && !heldOnly) throw unreadList(chain)",
+      "replace": "  if (found.coverage_verdict !== 'definite') throw unreadList(chain)",
+      "expect": "FAIL /api/passport?ticker= of a new listing: no verdict"
+    }
+  ]
+}

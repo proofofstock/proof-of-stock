@@ -85,7 +85,7 @@ const fetchImpl = async (url) => {
 // A minute before Friday's close (15:59 New York), then ten minutes after it (16:10).
 let t = Date.parse('2026-12-11T20:59:00Z')
 const AFTER = Date.parse('2026-12-11T21:10:00Z')
-const app = createStocksWeb({ listLocks: false, coIssuers: { readers: { ondo: async () => [ONDO_REC], dinari: async () => DINARI } }, b20: { enabled: false }, roots, fetchImpl, now: () => t, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'at'), code: { enabled: false } })
+const app = createStocksWeb({ listLocks: false, listingHold: { enabled: false }, coIssuers: { readers: { ondo: async () => [ONDO_REC], dinari: async () => DINARI } }, b20: { enabled: false }, roots, fetchImpl, now: () => t, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'at'), code: { enabled: false } })
 const { port } = await app.start(0, '127.0.0.1')
 const base = `http://127.0.0.1:${port}/stocks`
 const get = async (p) => (await fetch(base + p)).json()

@@ -87,7 +87,7 @@ console.log('the store')
   fs.renameSync(path.join(sp, 'pool-life.json.bak'), path.join(sp, 'pool-life.json'))
 }
 
-const app = createStocksWeb({ listLocks: false, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl, now: () => NOW, log: () => {} })
+const app = createStocksWeb({ listingHold: { enabled: false }, listLocks: false, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl, now: () => NOW, log: () => {} })
 const { port } = await app.start(0, '127.0.0.1')
 const get = (p) => fetch(`http://127.0.0.1:${port}/stocks${p}`)
 try {

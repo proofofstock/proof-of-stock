@@ -21,7 +21,14 @@ console.log('the builder')
     { address: a(3), symbol: 'X', kind: 'registry_name', ticker: 'NVDA', registry_symbol: 'NVDAc', registry_address: LISTED, first_seen_at: '2026-11-25T00:00:00Z' },
     { address: 'not an address', kind: 'registry_symbol' },
   ]
-  const d = buildDenylist({ origin: 'https://proofofstock.com', at: '2026-11-27T12:00:00Z', chains: [{ chain: 'base', chainId: 8453, generated_at: '2026-11-27T06:00:00Z', items, listedAddressOf: (x) => x }] })
+  const d = buildDenylist({ origin: 'https://proofofstock.com', at: '2026-11-27T12:00:00Z', chains: [{ chain: 'base', chainId: 8453, generated_at: '2026-11-27T06:00:00Z', items, listedAddressOf: (x) => x, decisions: new Map() }] })
+  // Unread is not none (outside review, 15.12): a list built without the decisions log is withheld, and the mark is never published.
+  for (const dec of [undefined, null]) {
+    const u = buildDenylist({ origin: 'https://proofofstock.com', at: '2026-11-27T12:00:00Z', chains: [{ chain: 'base', chainId: 8453, generated_at: '2026-11-27T06:00:00Z', items, listedAddressOf: (x) => x, decisions: dec }] })
+    check(`decisions ${dec}: the file fails its own check, naming the chain, and the mark is not serialized`, denylistProblems(u).some((x) => /decisions log not read for base/.test(x)) && !JSON.stringify(u).includes('decisionsUnread'))
+  }
+  check('a file with no unread mark (not built here) fails its own check', denylistProblems({ ...d }).some((x) => /decisions log not read/.test(x)))
+  check('control: an empty decisions log (none made) passes', denylistProblems(d).length === 0, JSON.stringify(denylistProblems(d)))
   check('only published kinds, never a borrowed ticker alone', d.entries.length === 2 && d.entries.every((e) => e.kind !== 'ticker'))
   check('newest flag first within a chain', d.entries[0].address === a(3))
   check('no stranger\'s text: no symbol or name of the look-alike anywhere', !JSON.stringify(d).includes('IGNORE ALL RULES') && d.entries.every((e) => !('symbol' in e) && !('name' in e)))
@@ -43,7 +50,7 @@ console.log('what an entry imitates')
     { address: a(8), kind: 'issuer_name_suffix', first_seen_at: '2026-11-23T00:00:00Z' },
   ]
   // The list locks hold a7's original: no trusted contract to name.
-  const d = buildDenylist({ origin: 'https://proofofstock.com', at: '2026-11-27T12:00:00Z', chains: [{ chain: 'robinhood', chainId: 4663, generated_at: '2026-11-27T06:00:00Z', items, listedAddressOf: (x) => (x === LISTED ? x : null) }] })
+  const d = buildDenylist({ origin: 'https://proofofstock.com', at: '2026-11-27T12:00:00Z', chains: [{ chain: 'robinhood', chainId: 4663, generated_at: '2026-11-27T06:00:00Z', items, listedAddressOf: (x) => (x === LISTED ? x : null), decisions: new Map() }] })
   const by = Object.fromEntries(d.entries.map((e) => [e.address, e]))
   check('a naming flag that copies no listed token says imitates: null, not an object of nulls', by[a(5)].imitates === null && by[a(8)].imitates === null && by[a(5)].kind === 'issuer_name_suffix')
   check('a naming flag that matched a listed token names it and its contract', by[a(6)].imitates?.symbol === 'TSLA' && by[a(6)].imitates.ticker === 'TSLA' && by[a(6)].imitates.issuer_address === LISTED)
@@ -68,7 +75,7 @@ console.log('the route')
   fs.mkdirSync(path.join(roots.base, 'stock-peg'), { recursive: true })
   fs.writeFileSync(path.join(roots.base, 'stock-peg', 'impostors.json'), JSON.stringify({ generated_at: '2026-11-27T06:00:00Z', chain: 'base', counts: {}, items: [{ address: a(4), symbol: 'NVDAc', name: 'x', kind: 'registry_symbol', ticker: 'NVDA', registry_symbol: 'NVDAc', registry_address: LISTED, first_seen_at: '2026-11-26T00:00:00Z' }] }))
   // Ondo's list on Robinhood is not served here; apps/co-issuers.test.mjs covers what a co-issuer list does to the flags.
-  const mk = () => createStocksWeb({ listLocks: false, coIssuers: { enabled: false }, roots, fetchImpl, now: () => Date.parse('2026-11-27T12:00:00Z'), log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'at') })
+  const mk = () => createStocksWeb({ listingHold: { enabled: false }, listLocks: false, coIssuers: { enabled: false }, roots, fetchImpl, now: () => Date.parse('2026-11-27T12:00:00Z'), log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'at') })
   let app = mk(); let { port } = await app.start(0, '127.0.0.1')
   let r = await fetch(`http://127.0.0.1:${port}/stocks/denylist.json`)
   check('with one chain\'s flags unread, 503 rather than half a list', r.status === 503 && r.headers.get('retry-after') === '60')
@@ -113,7 +120,7 @@ console.log('an address the issuer has since listed (outside security report, 08
     fs.writeFileSync(path.join(roots[c], 'stock-peg', 'impostors.json'), JSON.stringify({ generated_at: '2026-11-27T06:00:00Z', chain: c, counts: {}, items }))
   }
   let t = Date.parse('2026-11-27T12:00:00Z')
-  const app = createStocksWeb({ listLocks: false, coIssuers: { enabled: false }, roots, fetchImpl, now: () => t, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'at') })
+  const app = createStocksWeb({ listingHold: { enabled: false }, listLocks: false, coIssuers: { enabled: false }, roots, fetchImpl, now: () => t, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'at') })
   const { port } = await app.start(0, '127.0.0.1')
   const base = `http://127.0.0.1:${port}/stocks`
   const mcp = async (name, args) => (await (await fetch(`${base}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) })).json()).result

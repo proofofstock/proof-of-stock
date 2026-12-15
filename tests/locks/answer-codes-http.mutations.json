@@ -98,8 +98,8 @@
     },
     {
       "name": "the look-alike gate passes a co-issuer's listed token, and a search names it",
-      "find": "      return own.has(a) || co.has(a) ? CLAIM.listed : CLAIM.ok\n",
-      "replace": "      return own.has(a) ? CLAIM.listed : CLAIM.ok\n",
+      "find": "      return own.has(a) || co.has(a) ? CLAIM.listed : removed(a) ? CLAIM.removed : CLAIM.ok\n",
+      "replace": "      return own.has(a) ? CLAIM.listed : removed(a) ? CLAIM.removed : CLAIM.ok\n",
       "expect": "FAIL a symbol filed only for a real listed token (issuer or co-issuer) is never imitates / do_not_buy"
     },
     {
@@ -110,8 +110,8 @@
     },
     {
       "name": "the look-alike gate passes the issuer's listed token, and a search names it",
-      "find": "      return own.has(a) || co.has(a) ? CLAIM.listed : CLAIM.ok\n",
-      "replace": "      return co.has(a) ? CLAIM.listed : CLAIM.ok\n",
+      "find": "      return own.has(a) || co.has(a) ? CLAIM.listed : removed(a) ? CLAIM.removed : CLAIM.ok\n",
+      "replace": "      return co.has(a) ? CLAIM.listed : removed(a) ? CLAIM.removed : CLAIM.ok\n",
       "expect": "FAIL a symbol filed only for a real listed token (issuer or co-issuer) is never imitates / do_not_buy"
     },
     {

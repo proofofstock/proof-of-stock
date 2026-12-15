@@ -1,0 +1,28 @@
+{
+  "_finding": "Threat review, 11.12.2026: /denylist.json had evidence links but no way to dispute a row. Every row now carries a dispute link with its address, a kept dispute says so, the owner's decisions log is public, and it is anchored daily.",
+  "target": "apps/stocks-denylist.mjs",
+  "runner": [
+    "node",
+    "apps/listing-hold.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a row has no dispute link",
+      "find": "        dispute: disputeOf(c.chain, address),\n",
+      "replace": "",
+      "expect": "FAIL every row carries a dispute link with its chain and address in the subject"
+    },
+    {
+      "name": "a kept dispute is not said on its row",
+      "find": "        ...(keptOf(c.decisions, address) ? { dispute_decision: keptOf(c.decisions, address) } : {}),\n",
+      "replace": "",
+      "expect": "FAIL a removed row leaves the denylist; a kept one stays and says when and why"
+    },
+    {
+      "name": "the public log keeps only the decisions in force",
+      "find": "    entries: chains.flatMap((c) => (c.decisions?.all || []).map(",
+      "replace": "    entries: chains.flatMap((c) => [...(c.decisions?.values() || [])].map(",
+      "expect": "FAIL ...and the public log keeps every decision, the overturned one too"
+    }
+  ]
+}

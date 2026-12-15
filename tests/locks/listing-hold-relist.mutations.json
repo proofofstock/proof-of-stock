@@ -1,0 +1,40 @@
+{
+  "_finding": "Outside audit of #492, 11.12.2026: every doubt about a listing must hold, never list. A removed address added back starts a new hold and, on Coinbase and Robinhood, a new chain check; with no baseline the issuer's addresses wait for the chain and a co-issuer's wait the window; the newer of the archive and the kept read is compared with.",
+  "target": "apps/stocks-listing-hold.mjs",
+  "runner": [
+    "node",
+    "apps/listing-hold.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a re-add is not new",
+      "find": "    const fresh = [...cur].filter((a) => !s.firstSeen.has(a) || (s.present && !s.present.has(a)))",
+      "replace": "    const fresh = [...cur].filter((a) => !s.firstSeen.has(a))",
+      "expect": "FAIL removed, then added back: a new hold from the re-add"
+    },
+    {
+      "name": "a re-add keeps its old confirmation",
+      "find": "      if (r && r.status === 'confirmed' && Date.parse(r.at) >= t) continue",
+      "replace": "      if (r && r.status === 'confirmed') continue",
+      "expect": "FAIL a confirmation kept from before a re-listing is not reused"
+    },
+    {
+      "name": "no baseline trusts the issuer list",
+      "find": "      if (needsCheck(chain, issuer)) { for (const a of fresh) { s.firstSeen.set(a, 0); s.unverified.add(a) } } else for (const a of fresh) s.firstSeen.set(a, t)",
+      "replace": "      for (const a of fresh) s.firstSeen.set(a, 0)",
+      "expect": "FAIL a chain with no archive: its first list gives no age"
+    },
+    {
+      "name": "the unvouched baseline is never checked",
+      "find": " && !ls.unverified.has(a))) continue",
+      "replace": ")) continue",
+      "expect": "FAIL ...and the unvouched baseline, confirmed and created on chain long ago: listed"
+    },
+    {
+      "name": "the archive read is compared with, however old",
+      "find": "          if (Array.isArray(b.present) && (!s.present || (Number.isFinite(keptAt) && !(s.presentAt >= keptAt)))) {",
+      "replace": "          if (Array.isArray(b.present) && !s.present) {",
+      "expect": "FAIL after a restart the burst is still held, its hold from when it came"
+    }
+  ]
+}

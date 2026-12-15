@@ -407,7 +407,7 @@ Each result:
 | Kind | When |
 |---|---|
 | `isError` | the registry is unavailable: never read, or last read more than 900 s ago. `The Base registry is unavailable right now (registry_age_s: …). No answer is given rather than a wrong one; try again in a minute.` The whole call fails; no partial answer |
-| `isError` | an address in the batch is held by the list locks: `No verdict for <address> on <chain>: the issuer's list names it, but the chain does not back it (<reason>). No answer is given for the batch rather than a wrong one.` The `reason` is `issuer_prefix_mismatch`, `factory_check_unavailable`, `factory_conflict` or `awaiting_factory_confirmation` |
+| `isError` | an address in the batch is held by the list locks: `No verdict for <address> on <chain>: the issuer's list names it, but the chain does not back it (<reason>). No answer is given for the batch rather than a wrong one.` The `reason` is `issuer_prefix_mismatch`, `factory_check_unavailable`, `factory_conflict` or `awaiting_factory_confirmation`. A new listing in its hold says so instead: `No verdict for <address> on <chain>: the issuer listed this address only recently, ... (newly_listed)`, and likewise `listing_burst` and `chain_unconfirmed`; a new real listing becomes buyable after the hold |
 | `-32602` | missing arguments; an empty list or more than 50 addresses; an address of the wrong form (`addresses[1] has the wrong form`) |
 
 ### Limits
@@ -812,7 +812,7 @@ with [`get_stock_passport`](#tool-get_stock_passport), whose `resembles` is comp
 
 Everything needed to check that our record of one day has not been changed since, without taking our word for any of
 it: the SHA-256 of that day's manifest of data files, the state of its OpenTimestamps proof, and the transactions
-carrying the same hash on Base and on Robinhood Chain. Omit `day` for the newest anchored day.
+carrying the same hash on Base and on Robinhood Chain. Omit `day` for the newest anchored day. An anchor timestamps what we said and when, not that it was true. If our server were compromised, a wrong answer would be anchored too; that is why the guard re-checks the issuer's source.
 
 **Bitcoin is the root, and the other two are mirrors.** Base is sequenced by Coinbase and Robinhood Chain by
 Robinhood, which are the two issuers this service checks: an archive whose only proof of time lived on a chain run by

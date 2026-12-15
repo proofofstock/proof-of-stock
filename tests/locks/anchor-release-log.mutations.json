@@ -1,0 +1,16 @@
+{
+  "_finding": "Threat review, 11.12.2026: the daily anchor run reads the decisions log of the release it runs from, so a decision cannot be rewritten afterwards without the anchor showing it.",
+  "target": "scripts/stocks/anchor.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/anchor.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the run anchors without the release",
+      "find": "export async function anchorDay ({ roots, outDir, day, fetchImpl = fetch, now = () => Date.now(), calendars = CALENDARS, log = console.log, settleMs = SETTLE_MS, repoRoot = REPO_ROOT }) {",
+      "replace": "export async function anchorDay ({ roots, outDir, day, fetchImpl = fetch, now = () => Date.now(), calendars = CALENDARS, log = console.log, settleMs = SETTLE_MS, repoRoot = null }) {",
+      "expect": "FAIL the manifest names the day, its files (the decisions log of the release too), and the SHA-256 of the day before"
+    }
+  ]
+}

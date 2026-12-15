@@ -1,0 +1,46 @@
+{
+  "_finding": "CO-ISSUER HOLD BYPASS, 15.12.2026: /verify and the passport held a co-issuer's new listing, while search, the ticker page and the sitemap read the co-issuer's fresh list and named it listed during its hold.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/listing-hold.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "search reads the co-issuer lists whole",
+      "find": "    try { co = coLists.answerableOf(c) } catch (_) { co = { fresh: [], stale: ['co-issuers'], held: new Map() } }",
+      "replace": "    try { co = { ...coLists.freshOf(c), held: new Map() } } catch (_) { co = { fresh: [], stale: ['co-issuers'], held: new Map() } }",
+      "expect": "FAIL search on its chain: a co-issuer's new listing is no match while it waits"
+    },
+    {
+      "name": "a held exact match leaves the search definite",
+      "find": "    if (heldHere.length) cov = { ...cov, coverage_verdict: 'none',",
+      "replace": "    if (false) cov = { ...cov, coverage_verdict: 'none',",
+      "expect": "FAIL ...and the search gives no verdict: cannot_tell, never issuer_listed and never not_listed"
+    },
+    {
+      "name": "a co-issuer's held record is not named",
+      "find": "    if (held && held.size) {",
+      "replace": "    if (false) {",
+      "expect": "FAIL ...it is named held, with its reason and who lists it"
+    },
+    {
+      "name": "the ticker page reads the co-issuer lists whole",
+      "find": "      const { fresh: co, stale, held: coHeld } = coLists.answerableOf(c)",
+      "replace": "      const { fresh: co, stale } = coLists.freshOf(c), coHeld = new Map()",
+      "expect": "FAIL the ticker page names it held, never listed"
+    },
+    {
+      "name": "the sitemap reads the co-issuer lists whole",
+      "find": "      for (const l of coLists.answerableOf(c).fresh) for (const r of l.records || []) { const t = tickerOf",
+      "replace": "      for (const l of coLists.freshOf(c).fresh) for (const r of l.records || []) { const t = tickerOf",
+      "expect": "FAIL the sitemap has no page for a share only a held co-issuer listing names"
+    },
+    {
+      "name": "a held exact match on the chain's own list leaves the search definite",
+      "find": "    const heldHere = listedHere ? [] : heldFound(c, q, co.held).filter((m) => m.match_quality === 'exact')",
+      "replace": "    const heldHere = listedHere ? [] : heldFound(c, q, co.held).filter((m) => m.match_quality === 'exact' && m.listed_by)",
+      "expect": "FAIL search by its exact symbol: no match, named held, cannot_tell (never not_listed)"
+    }
+  ]
+}

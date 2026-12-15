@@ -35,7 +35,7 @@
 //
 // No dependencies; Node 20.19+ (ESM, also loadable with require()) or any runtime with fetch and WebCrypto.
 
-export const VERSION = '0.6.8'
+export const VERSION = '0.6.9'
 export const DEFAULT_ENDPOINT = 'https://proofofstock.com'
 export const MAX_BATCH = 50
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
@@ -70,6 +70,12 @@ const frozenSet = (items) => {
   return Object.freeze(s)
 }
 export const CONTRADICTED = frozenSet(['factory_conflict', 'issuer_prefix_mismatch'])
+/**
+ * The server's reasons for no verdict that mean a new listing is still in its hold (threat review, 11.12): too new,
+ * one of an unusual batch held for the owner, or not yet confirmed on the chain. An answer, not an outage: never bought,
+ * failOpen or not. A genuine listing leaves the hold by itself.
+ */
+export const NEW_LISTING_HELD = frozenSet(['newly_listed', 'listing_burst', 'chain_unconfirmed'])
 /** Pages of an issuer's list the guard follows (Coinbase pages at 500), as the server's reader does. */
 export const ISSUER_MAX_PAGES = 5
 /** Base's public RPC, the default for the guard's own read of the chain (it answers browsers too). */
@@ -144,11 +150,13 @@ export async function addressesSha256 (addresses) {
  * answer's symbol against it, so a site that calls one listed stock another cannot make a buy (outside audit, 08.12).
  * Never throws.
  */
-export async function readIssuerList (issuer, { fetchImpl = globalThis.fetch, timeoutMs = 15000 } = {}) {
+export async function readIssuerList (issuer, { fetchImpl = globalThis.fetch, timeoutMs = 15000 } = {}, seen = {}) {
   const recipe = ISSUER_LISTS[issuer]
   if (!recipe) return { list: null, sha: null, symbols: null }
   const get = async (url) => {
     const r = await fetchImpl(url, { ...FETCH_FRESH, signal: AbortSignal.timeout(timeoutMs), headers: { accept: 'application/json', 'user-agent': `proofofstock-guard/${VERSION}` } })
+    // A 429 is remembered, so a refusal can say the issuer throttled us rather than that its list is gone.
+    if (r.status === 429) seen.throttled = true
     return r.status === 200 ? readJsonCapped(r) : null
   }
   try {
@@ -394,6 +402,17 @@ export const REASON_CODES = Object.freeze({
   chain_unreadable: 'ask_again_later', head_ahead: 'ask_again_later', head_stale: 'ask_again_later',
   sequencer_down: 'ask_again_later', sequencer_grace: 'ask_again_later', sequencer_unknown: 'ask_again_later',
   pause_unread: 'ask_again_later',
+  // a new listing still in its hold (0.6.9): an answer, not an outage, and never a buy; a genuine listing leaves the
+  // hold by itself, so asking again later is the way on
+  newly_listed: 'ask_again_later', listing_burst: 'ask_again_later', chain_unconfirmed: 'ask_again_later',
+  // a hold this guard has no name for (the server marks every hold `held: true`): a later hold reason is never an outage
+  listing_held: 'ask_again_later',
+})
+/** The reason_code of each source_down (0.6.9): the issuer's own source unread, wherever it was asked. */
+const SOURCE_DOWN_CODE = Object.freeze({
+  no_list_proof: 'no_list_proof', stale: 'list_stale', too_old: 'list_too_old', unknown_age: 'list_too_old',
+  cross_check_throttled: 'issuer_list_unconfirmed', cross_check_unavailable: 'issuer_list_unconfirmed',
+  cross_check_no_recipe: 'issuer_list_unconfirmed', registry_unavailable: 'registry_unavailable',
 })
 /** The action for a decision: buy_ok for an allow, otherwise its code's, and do_not_buy for a code not in the enum. */
 export const actionOf = (d) => {
@@ -680,7 +699,7 @@ function openJournal (opts, onDecision) {
  * @param {string} [o.endpoint]         the passport site (default https://proofofstock.com)
  * @param {typeof fetch} [o.fetchImpl]
  * @param {number} [o.timeoutMs]        per request (default 8000)
- * @param {boolean} [o.failOpen]        allow a buy when the registry cannot be read (default false)
+ * @param {boolean} [o.failOpen]        allow a buy when proofofstock.com cannot be reached (default false); never when the issuer's own list cannot be read
  * @param {number} [o.maxRegistryAgeS]  a listed answer from a list read longer ago than this is unknown (default 900)
  * @param {boolean} [o.crossCheck]      also read the issuer's own list and require the address on it (default true
  *                                      outside a browser, false in one: the issuers' APIs send no CORS headers)
@@ -769,14 +788,15 @@ export function createGuard ({ endpoint = DEFAULT_ENDPOINT, fetchImpl = globalTh
     const hit = issuerReads.get(issuer)
     let pending = hit && now() - hit.at < (hit.failed ? ISSUER_FAIL_TTL_MS : ISSUER_LIST_TTL_MS) ? hit.p : null
     if (!pending) {
-      pending = readIssuerList(issuer, { fetchImpl, timeoutMs })
+      const seen = {}
+      pending = readIssuerList(issuer, { fetchImpl, timeoutMs }, seen).then((r) => (!r.list && seen.throttled ? { ...r, throttled: true } : r))
       const entry = { at: now(), p: pending, failed: false }
       issuerReads.set(issuer, entry)
       // A failed read is kept, but only briefly: a batch asks once, and the next batch asks again.
       pending.then((r) => { if (!r.list) entry.failed = true })
     }
     return pending.then((r) => {
-      if (!r.list) return { status: 'issuer_unavailable', address_in_issuer_list: null, issuer_sha256: null, issuer_symbol: null }
+      if (!r.list) return { status: 'issuer_unavailable', address_in_issuer_list: null, issuer_sha256: null, issuer_symbol: null, throttled: r.throttled === true }
       const a = String(tokenAddress).toLowerCase()
       const on = r.list.has(a)
       return { status: p && p.addresses_sha256 === r.sha ? 'match' : 'list_changed', address_in_issuer_list: on, issuer_sha256: r.sha, issuer_symbol: on ? r.symbols?.get(a) ?? null : null }
@@ -833,19 +853,26 @@ export function createGuard ({ endpoint = DEFAULT_ENDPOINT, fetchImpl = globalTh
         return { allow: false, decision: 'wrong_stock', reason_code: 'wrong_stock', reason: `${tokenAddress} is the issuer-listed ${b.symbol}, not ${symbolOf(claimedSymbol) || 'the stock claimed'}. Check which stock was meant.`, use_instead: null, verify: b }
       }
       const p = b.list_proof
-      const unknown = (why, code) => ({ allow: failOpen, decision: 'unknown', reason_code: code, reason: `${tokenAddress} is listed, but ${why}. ${failOpen ? 'Allowed because failOpen is set.' : 'Not buying on an answer that cannot be checked.'}`, use_instead: null, verify: b })
-      if (!p || !p.addresses_sha256) return unknown('the answer carries no list_proof', 'no_list_proof')
-      if (p?.stale) return unknown('the server could not read the issuer list lately (list_proof.stale)', 'list_stale')
+      // The issuer's own source unreadable or throttled, wherever it was asked (the server's read, or this guard's own):
+      // unknown, never a buy, whatever failOpen says (owner, 11.12, 0.6.9). failOpen covers an outage of proofofstock.com
+      // itself, never a list nobody could read.
+      // source_down says which (coordinator, 11.12): no_list_proof, stale, too_old, unknown_age, cross_check_throttled,
+      // cross_check_unavailable, cross_check_no_recipe. The same code ends the reason, for a reader of the text alone.
+      const sourceDown = (code, why, extra = {}) => ({ allow: false, decision: 'unknown', reason_code: SOURCE_DOWN_CODE[code], source_down: code, reason: `${tokenAddress} is listed, but ${why}. Not buying while the issuer's own source cannot be read, whatever failOpen says (source_down: ${code}).`, use_instead: null, verify: b, ...extra })
+      // No list_proof: nothing says the issuer's list was read at all, so this is the source unread, not our outage.
+      if (!p || !p.addresses_sha256) return sourceDown('no_list_proof', 'the answer carries no list_proof')
+      if (p?.stale) return sourceDown('stale', 'the server could not read the issuer list lately (list_proof.stale)')
       const age = Number.isFinite(b.registry_age_s) ? b.registry_age_s : (p?.read_at ? Math.round((now() - Date.parse(p.read_at)) / 1000) : null)
       // Only an age that is a number, not below zero and not past the limit passes: NaN (a read_at that is no date) and
-      // a negative age never compare as "too old" (outside review, 12.12).
-      if (!(typeof age === 'number' && Number.isFinite(age) && age >= 0) || age > maxRegistryAgeS) return unknown(`the issuer list was read ${!(typeof age === 'number' && Number.isFinite(age)) ? 'at an unknown time' : age < 0 ? 'in the future (' + age + ' s)' : age + ' s ago'}, more than ${maxRegistryAgeS} s`, 'list_too_old')
+      // a negative age never compare as "too old" (outside review, 12.12). A read_at that does not parse is an unknown time.
+      const ageKnown = typeof age === 'number' && Number.isFinite(age)
+      if (!(ageKnown && age >= 0) || age > maxRegistryAgeS) return sourceDown(!ageKnown ? 'unknown_age' : 'too_old', `the issuer list was read ${!ageKnown ? 'at an unknown time' : age < 0 ? 'in the future (' + age + ' s)' : age + ' s ago'}, more than ${maxRegistryAgeS} s`)
       if (crossCheck) {
         const c = await issuerCheck(chain, p, tokenAddress)
         // The issuer's own list, read just now, does not have it: that is an answer, not an outage, and failOpen never
-        // turns it into a buy (outside review, 25.11). failOpen stays for an issuer that could not be read.
+        // turns it into a buy (outside review, 25.11). An issuer that could not be read, or answered 429, is no buy either.
         if (c.address_in_issuer_list === false) return { allow: false, decision: 'unknown', reason_code: 'not_on_issuer_list', reason: `${tokenAddress} was answered as listed, but the issuer's own list, read just now, does not have it. Not buying, whatever failOpen says.`, use_instead: null, verify: b, cross_check: c }
-        if (c.address_in_issuer_list !== true) return { ...unknown(`the issuer's own list did not confirm it (${c.status})`, 'issuer_list_unconfirmed'), cross_check: c }
+        if (c.address_in_issuer_list !== true) return sourceDown(c.throttled ? 'cross_check_throttled' : c.status === 'no_recipe' ? 'cross_check_no_recipe' : 'cross_check_unavailable', `the issuer's own list did not confirm it (${c.throttled ? 'throttled: 429' : c.status})`, { cross_check: c })
         // The answer's symbol against the issuer's own: a site that calls the issuer's TSLAc "CRCLc" cannot sell Tesla
         // for Circle (outside audit, 08.12). A contradiction, not an outage: failOpen never turns it into a buy.
         // The issuer's record for it gives no ticker-shaped symbol: the stock cannot be told, so it is not bought, failOpen
@@ -953,7 +980,16 @@ export function createGuard ({ endpoint = DEFAULT_ENDPOINT, fetchImpl = globalTh
   // answer, not an outage: failOpen never turns it into a buy (outside review, 25.11). Any other 503 is an outage.
   const couldNot = (tokenAddress, chain, v) => {
     const reason = v.body && typeof v.body.reason === 'string' && REASON_ID.test(v.body.reason) ? v.body.reason : null
+    // The server holds no issuer list young enough to answer from (verify.mjs, reason registry_unavailable; a server
+    // older than 0.6.9 says it only in error). That is the issuer's source unread, not our outage: never a buy, whatever
+    // failOpen says (README; review 11.12).
+    if (reason === 'registry_unavailable' || (v.body && v.body.error === 'registry unavailable')) {
+      return { allow: false, decision: 'unknown', reason_code: 'registry_unavailable', source_down: 'registry_unavailable', reason: `Could not check ${tokenAddress} on ${chain}: the server holds no issuer list read lately (registry_unavailable). Not buying while the issuer's own source cannot be read, whatever failOpen says (source_down: registry_unavailable).`, use_instead: null, verify: null }
+    }
     const contradicted = CONTRADICTED.has(reason)
+    // The server marks every hold `held: true` (verify.mjs), whatever its reason: a hold this guard has no name for (a
+    // reason added after this version) is a hold too, never an outage for failOpen (outside review, 15.12).
+    const heldNew = NEW_LISTING_HELD.has(reason) || Boolean(v.body && v.body.held === true)
     // An answer that came back but is malformed (a listed answer without a ticker-shaped symbol, an answer about another
     // address) is not an outage: the server answered, wrongly. failOpen never turns it into a buy (pre-merge audit, 08.12).
     const wrongShape = v.malformed === true
@@ -963,10 +999,10 @@ export function createGuard ({ endpoint = DEFAULT_ENDPOINT, fetchImpl = globalTh
     const prefix = ISSUER_ADDRESS_PREFIX[chain]
     const wrongForm = Boolean(prefix) && !String(tokenAddress).toLowerCase().startsWith(prefix)
     const limited = v.status === 'rate_limited'
-    const allow = contradicted || wrongShape || wrongForm || limited ? false : failOpen
+    const allow = contradicted || heldNew || wrongShape || wrongForm || limited ? false : failOpen
     // The server's own error text is not repeated: only its reason code, or what this guard saw (status, HTTP code).
     const saw = v.http ? `HTTP ${v.http}` : String(v.body && v.body.error || v.status).replace(/[^\w .,:()'-]/g, '').slice(0, 120)
-    return { allow, decision: 'unknown', reason_code: contradicted ? reason : wrongShape ? 'malformed' : wrongForm ? 'prefix_mismatch' : limited ? 'rate_limited' : 'registry_unavailable', reason: `Could not check ${tokenAddress} on ${chain} (${reason ? 'no verdict: ' + reason : saw}). ${contradicted ? 'The chain contradicts the issuer list for it: not buying, whatever failOpen says.' : wrongShape ? 'The answer is malformed: not buying, whatever failOpen says.' : wrongForm ? `It does not have the address form of every ${ISSUER_OF[chain]} stock token (${prefix}…): not buying, whatever failOpen says.` : limited ? 'The check was refused for the rate limit, which is not an outage: not buying, whatever failOpen says.' : allow ? 'Allowed because failOpen is set.' : 'Not buying a token that could not be checked.'}`, use_instead: null, verify: v.body }
+    return { allow, decision: 'unknown', reason_code: contradicted || NEW_LISTING_HELD.has(reason) ? reason : heldNew ? 'listing_held' : wrongShape ? 'malformed' : wrongForm ? 'prefix_mismatch' : limited ? 'rate_limited' : 'registry_unavailable', reason: `Could not check ${tokenAddress} on ${chain} (${reason ? 'no verdict: ' + reason : saw}). ${contradicted ? 'The chain contradicts the issuer list for it: not buying, whatever failOpen says.' : heldNew ? 'A new listing still in its hold: not buying, whatever failOpen says; a genuine listing leaves the hold by itself.' : wrongShape ? 'The answer is malformed: not buying, whatever failOpen says.' : wrongForm ? `It does not have the address form of every ${ISSUER_OF[chain]} stock token (${prefix}…): not buying, whatever failOpen says.` : limited ? 'The check was refused for the rate limit, which is not an outage: not buying, whatever failOpen says.' : allow ? 'Allowed because failOpen is set.' : 'Not buying a token that could not be checked.'}`, use_instead: null, verify: v.body }
   }
 
   /**

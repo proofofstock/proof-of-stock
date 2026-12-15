@@ -165,7 +165,7 @@ An answer is worth something only if you do not have to take its word. Each of t
   list straight from the issuer against our `list_proof`, and calls a passport's on-chain price evidence again at its
   block for the same bytes ([`scripts/canary.mjs`](scripts/canary.mjs)).
 - **History anchored in Bitcoin.** Once a day, a manifest of the day's record files is timestamped through
-  OpenTimestamps. See [Check that our data existed on a given day](docs/how-to/verify-an-anchor.md).
+  OpenTimestamps. See [Check that our data existed on a given day](docs/how-to/verify-an-anchor.md). An anchor timestamps what we said and when, not that it was true. If our server were compromised, a wrong answer would be anchored too; that is why the guard re-checks the issuer's source.
 
 ## Example
 

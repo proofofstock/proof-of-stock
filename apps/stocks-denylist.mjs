@@ -13,9 +13,18 @@
 // ⚠ A FLAG IS A CLAIM WITH EVIDENCE, NOT A VERDICT ON ITS CREATOR. The same rule as /api/impostors: published kinds only
 //   (STRONG_RESEMBLANCE_KINDS), never a borrowed ticker alone.
 
+// ⚠ EVERY ROW CAN BE DISPUTED (threat review, 11.12). Each carries `dispute`, a mail link with its chain and address in
+//   the subject. The maintainers' decisions are a dated log, changed by pull request (evm/core/stocks/denylist-decisions.mjs): a row a decision
+//   removes is not here (the caller drops it before), and a row a decision kept says so, with the date and the reason.
+//   The rules are automatic; that log is the only manual exception, and it is published at DECISIONS_PATH.
+
 import { STRONG_RESEMBLANCE_KINDS } from '../evm/core/stocks/impostor.mjs'
+import { disputeOf } from '../evm/core/stocks/denylist-decisions.mjs'
 
 export const DENYLIST_PATH = '/denylist.json'
+/** The maintainers' decisions on disputed rows, as a public log. */
+export const DECISIONS_PATH = '/api/denylist/decisions'
+export const CURATION = 'Rows are added and closed by automatic rules only (published kinds, see method). The one manual exception is the maintainers\' decision on a dispute, made by a reviewed pull request to a dated, append-only log that is anchored daily with the data (decisions): remove takes a row out of this file and of every look-alike answer; keep leaves it, and the row says so. To dispute a row, write to the address in its dispute field.'
 export const DENYLIST_FORMAT = 'pos-denylist/1'
 /** The published kinds: impostor.mjs's one list, imported (post-deploy audit, 09.12), never a copy here. */
 export const PUBLISHED_KINDS = STRONG_RESEMBLANCE_KINDS
@@ -37,7 +46,10 @@ export function imitatesOf (i, listedAddressOf) {
 }
 
 /**
- * @param chains  [{ chain, chainId, generated_at, items: impostors.json items, listedAddressOf(addr) → issuer address or null }]
+ * @param chains  [{ chain, chainId, generated_at, items: impostors.json items, listedAddressOf(addr) → issuer address or null,
+ *                  decisions: Map(address → the maintainers' decision in force), the removed ones already left out of items;
+ *                  an empty Map when there are none. Anything else (undefined, null) means the log was not read: the file
+ *                  is marked (decisionsUnread, not serialized) and denylistProblems withholds it, never "no decisions" }]
  * @param origin  the public origin, for the evidence links
  * @param at      when this file is answered (ISO)
  */
@@ -57,13 +69,18 @@ export function buildDenylist ({ chains, origin, at }) {
         kind: i.kind,
         first_seen_at: i.first_seen_at ?? null,
         evidence: `${origin}/?chain=${encodeURIComponent(c.chain)}&address=${address}`,
+        dispute: disputeOf(c.chain, address),
+        // A dispute heard and the flag kept: when and why. Absent when there was none.
+        ...(keptOf(c.decisions, address) ? { dispute_decision: keptOf(c.decisions, address) } : {}),
       })
       n++
     }
     counts[c.chain] = n
   }
   entries.sort((a, b) => (a.chain < b.chain ? -1 : a.chain > b.chain ? 1 : String(b.first_seen_at).localeCompare(String(a.first_seen_at))))
-  return {
+  // A chain whose decisions log was not read: a row removed on dispute may be back in its items (outside review, 15.12).
+  const decisionsUnread = chains.filter((c) => !(c.decisions instanceof Map)).map((c) => c.chain)
+  const d = {
     format: DENYLIST_FORMAT,
     name: 'Proof of Stock look-alikes',
     warning: DENYLIST_WARNING,
@@ -77,8 +94,30 @@ export function buildDenylist ({ chains, origin, at }) {
       name_and_symbol: 'both its name and its symbol are a listed stock\'s ticker or company name',
     },
     method: `${origin}/docs/explanation/methodology.md`,
+    curation: CURATION,
+    decisions: `${origin}${DECISIONS_PATH}`,
     history: 'Only open flags are here. Closed cases, the dated archive and a feed of changes are available on request: hello@proofofstock.com',
     entries,
+  }
+  Object.defineProperty(d, 'decisionsUnread', { value: decisionsUnread, enumerable: false })
+  return d
+}
+
+const keptOf = (decisions, address) => { const d = decisions && decisions.get(address); return d && d.decision === 'keep' ? { decision: 'keep', decided_at: d.decided_at, reason: d.reason } : null }
+
+/**
+ * The public log of the maintainers' decisions, per chain, the last line of the file first: every line, not only the
+ * ones in force.
+ * @param chains [{ chain, chainId, decisions: Map from decisionsOf (its `all`) }]
+ */
+export function buildDecisionsLog ({ chains, origin, at }) {
+  return {
+    format: 'pos-denylist-decisions/1',
+    generated_at: at,
+    curation: CURATION,
+    denylist: `${origin}${DENYLIST_PATH}`,
+    // Newest first in file order, which decides (denylist-decisions.mjs), per chain.
+    entries: chains.flatMap((c) => (c.decisions?.all || []).map((d) => ({ chain: c.chain, chainId: c.chainId, address: d.address, decision: d.decision, decided_at: d.decided_at, reason: d.reason })).reverse()),
   }
 }
 
@@ -87,6 +126,8 @@ export function denylistProblems (d) {
   const p = []
   if (d?.format !== DENYLIST_FORMAT) p.push('format')
   if ('tokens' in (d || {})) p.push('a tokens array: this must never be importable as a token list')
+  // Unread is not none: a list built without the decisions log is never answered as if no row had been disputed.
+  if (!Array.isArray(d?.decisionsUnread) || d.decisionsUnread.length) p.push(`decisions log not read for ${(d?.decisionsUnread || ['an unknown chain']).join(' and ')}`)
   if (!Array.isArray(d?.entries)) return [...p, 'entries']
   const seen = new Set()
   for (const e of d.entries) {
@@ -95,6 +136,8 @@ export function denylistProblems (d) {
     if ('name' in e || 'symbol' in e || 'logoURI' in e) p.push(`stranger text or token fields on ${e.address}`)
     // null, or an object that names something: never three nulls, which a reader takes for a broken entry.
     if (e.imitates !== null && !(e.imitates && (e.imitates.symbol || e.imitates.ticker))) p.push(`imitates on ${e.address}: null or a symbol, never empty`)
+    // Every row can be disputed, and the link names that row.
+    if (typeof e.dispute !== 'string' || !e.dispute.startsWith('mailto:') || !e.dispute.includes(e.address)) p.push(`dispute on ${e.address}`)
     const k = e.chain + ':' + e.address
     if (seen.has(k)) p.push(`duplicate ${k}`)
     seen.add(k)

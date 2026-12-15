@@ -11,6 +11,8 @@ change showing. Before it, while the day is still being written, the host could 
 day files themselves are not published, so checking one needs its bytes ([what an anchor does not
 cover](../explanation/methodology.md#anchor-limits)). It does not prove that what they say is right; the methodology and the public exam are for that.
 
+**An anchor timestamps what we said and when, not that it was true. If our server were compromised, a wrong answer would be anchored too; that is why the guard re-checks the issuer's source.**
+
 The same hash is also written to Base and to Robinhood Chain, in one transaction a day, as plain readable text.
 Those are mirrors, and the order is deliberate: Base is sequenced by Coinbase and Robinhood Chain by Robinhood, the
 two issuers this service checks, so the proof of time lives on the one chain here that none of them operates. The

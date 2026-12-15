@@ -1,0 +1,22 @@
+{
+  "_finding": "Review 11.12.2026 (final pass): a co-issuer list read with no baseline waits the window from that read, with a real hold_until; with no time at all it is held.",
+  "target": "evm/core/stocks/listing-hold.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/listing-hold.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a co-issuer with no baseline waits for a chain check it never gets",
+      "find": "  if (unverified && needsChainCheck) {",
+      "replace": "  if (unverified) {",
+      "expect": "FAIL a co-issuer read with no baseline"
+    },
+    {
+      "name": "a co-issuer with no time is taken as old",
+      "find": "  if (!known || now - firstListedAt < holdMs) return",
+      "replace": "  if (known && now - firstListedAt < holdMs) return",
+      "expect": "FAIL ...and an issuer with no chain check, unvouched, is held"
+    }
+  ]
+}

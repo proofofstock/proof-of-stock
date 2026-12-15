@@ -36,7 +36,7 @@ const fetchImpl = async (url) => {
   return { ok: false, status: 404, json: async () => ({}) }
 }
 const now = () => Date.parse('2026-11-08T14:00:00Z')
-const site = async (o) => { const app = createStocksWeb({ roots, fetchImpl, now, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, coIssuers: { enabled: false }, agentTestDir: path.join(tmp, 'at'), ...o }); const { port } = await app.start(0, '127.0.0.1'); return { app, origin: `http://127.0.0.1:${port}/stocks` } }
+const site = async (o) => { const app = createStocksWeb({ listingHold: { enabled: false }, roots, fetchImpl, now, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, coIssuers: { enabled: false }, agentTestDir: path.join(tmp, 'at'), ...o }); const { port } = await app.start(0, '127.0.0.1'); return { app, origin: `http://127.0.0.1:${port}/stocks` } }
 // Without the locks, to see the tools answer at all; with them (the production default), to see they decide nothing.
 const open = await site({ listLocks: false })
 const locked = await site({})
