@@ -11,16 +11,16 @@
 import fs from 'node:fs'
 import { createSimulator, CHAINS_SIM, BUSY, CACHE_SPARE_S, NODE_BUSY, NODE_BUSY_RETRY_S, NODE_ANSWERS_PER_MIN, NODE_ANSWERS_MAX, NODE_PAID_RESERVE_PCT, NODE_PAID_RESERVE_MAX_PCT } from './stocks-simulate.mjs'
 import { parseInput, QUOTE_TTL_S } from '../evm/core/stocks/simulate.mjs'
-import { SELECTORS as AERO, impactVsMid } from './simulate/quote-aerodrome.mjs'
+import { SELECTORS as AERO, impactVsMid, aerodromeQuote } from './simulate/quote-aerodrome.mjs'
 import { STABLES, mapKey, allowanceKey, simulateSwap } from './simulate/sim-evm.mjs'
-import { world, T, X, OTHER, W, POOL, POOL2, D, REVERT, HIGH, OTHER_ROUTER, w, strip } from './simulate/fake-world.mjs'
+import { world, T, X, OTHER, W, POOL, POOL2, D, V3, V3_POOL, REVERT, HIGH, OTHER_ROUTER, w, strip } from './simulate/fake-world.mjs'
 import { KYBER_ROUTER } from '../packages/proofofstock-guard/examples/agent-buy.mjs'
 import { V4_POOL_MANAGERS, WRAPPED_NATIVE, FERMI_SETTLEMENT, v4PoolId, poolEvidence, routeProblem } from './simulate/quote-kyberswap.mjs'
 import { createB20Chain } from './simulate/fake-b20.mjs'
 import { sequencerOf } from '../evm/core/stocks/chainlink.mjs'
 import { createB20Reader, rpcPairOf as b20PairOf, rateLimits as b20Limits } from './b20-reader.mjs'
 import { assemble as checkAssemble, parseInput as checkParse } from '../evm/core/stocks/check-before-buy.mjs'
-import { ONCHAIN, PIN_BEHIND } from '../scripts/stocks/onchain-pools.mjs'
+import { ONCHAIN, PIN_BEHIND, MULTICALL3, decodeAggregate3Calldata } from '../scripts/stocks/onchain-pools.mjs'
 import { PAUSED_SELECTOR, MAX_QUOTE_LAG_BLOCKS } from './simulate/pool-mid.mjs'
 import { transfersOf, ORDINARY_WALLET, UNISWAP_V4_POOL_MANAGER } from '../evm/core/stocks/b20.mjs'
 import { stopAtExpect } from '../scripts/lib/stop-at-expect.mjs'
@@ -492,13 +492,65 @@ console.log('Base: the primary is the fit quote (v2.3, §3.4)')
   const none = await run(noneW, { wallet: W })
   check('neither fit: checked, quote unknown no_fit_quote, never quoted; both lines kept with why', none.body.outcome === 'checked' && none.body.quote.result === 'unknown' && none.body.quote.reason === 'no_fit_quote' && none.body.venues.aerodrome.fit === false && none.body.venues.kyberswap.unfit.join() === 'sell_back_low' && none.body.sell_back.reason === 'no_buy_quote', JSON.stringify(none.body.quote))
   check('...and no swap is run for it', none.body.simulation.result === 'unknown' && none.body.simulation.reason === 'no_quote' && aggCalls(noneW, '/route/build') === 0)
-  // The pair's pools sit only in the factory with no confirmed Quoter.
-  const uncK = await run(world('base', { pools: {}, elsewhere: { 100: POOL2 }, kyber: () => ({ status: 400, body: { code: 4008, message: 'route not found' } }) }))
-  check('pools only in an unconfirmed factory, no other route: venue_unconfirmed, never no_route', uncK.body.quote.result === 'unknown' && uncK.body.quote.reason === 'venue_unconfirmed' && uncK.body.quote.source === 'aerodrome' && !/No route was found/.test(uncK.body.summary), JSON.stringify(uncK.body.quote))
-  const unc = await run(world('base', { pools: {}, elsewhere: { 100: POOL2 }, kyberOut: kyberFair }))
-  check('...with a KyberSwap route: Aerodrome\'s line venue_unconfirmed, KyberSwap the primary', unc.body.quote.source === 'kyberswap' && unc.body.outcome === 'quoted' && unc.body.venues.aerodrome.result === 'unknown' && unc.body.venues.aerodrome.reason === 'venue_unconfirmed')
-  const uncFail = await run(world('base', { pools: {}, elsewhere: { 100: 'fail' }, kyber: () => ({ status: 400, body: { code: 4008, message: 'route not found' } }) }))
-  check('...an unreadable getPool there is unreadable too: quote_empty, never no_route', uncFail.body.quote.reason === 'quote_empty')
+  // Slipstream V3 (15.12): the recorder's `aero` factory, quoted through its Metaquoter by pool, its pairing proved per
+  // pool at the quote's block (the Router's factory(), the factory's getPool, the pool's own factory()).
+  const noKyber = () => ({ status: 400, body: { code: 4008, message: 'route not found' } })
+  const v3Only = (v3 = {}, o = {}) => world('base', { pools: {}, kyber: noKyber, v3: { pools: { 100: V3_POOL }, quotes: { 100: 24900000n }, ...v3 }, ...o })
+  const v3w = v3Only()
+  const v3q = await run(v3w)
+  check('pools only in Slipstream V3: quoted through its Metaquoter, the route naming the V3 pool and its tick spacing', v3q.body.quote.result === 'ok' && v3q.body.quote.source === 'aerodrome' && JSON.stringify(v3q.body.quote.route.pools) === JSON.stringify(['aerodrome-v3-cl-100']) && v3q.body.quote.route.pool === V3_POOL && v3q.body.quote.tokens_out_base_units === '24900000', JSON.stringify(v3q.body.quote))
+  check('...the Metaquoter gives no gas, and none is made up: units and usd null, basis not_estimated', v3q.body.quote.gas.units === null && v3q.body.quote.gas.usd === null && v3q.body.quote.gas.basis === 'not_estimated', JSON.stringify(v3q.body.quote.gas))
+  const batches = v3w.requests.filter((q) => q.method === 'eth_call' && q.params[0].to === MULTICALL3)
+  const inner = batches.map((q) => decodeAggregate3Calldata(q.params[0].data))
+  const v3Quote = inner.findIndex((cs) => cs.some((c) => c.to === V3.quoter && strip(c.data).startsWith(AERO.quoteExactInputSingleV3)))
+  const v3Pair = inner.findIndex((cs) => cs.some((c) => c.to === V3.factory && strip(c.data).startsWith(AERO.getPool)))
+  check('...the pool\'s own factory() is asked in the batch of its quote, and both at the block of the getPool that named it', v3Quote > v3Pair && v3Pair >= 0 && inner[v3Quote].some((c) => c.to === V3_POOL && strip(c.data) === AERO.factory) && inner[v3Pair].some((c) => c.to === V3.router && strip(c.data) === AERO.factory) && JSON.stringify(batches[v3Quote].params[1]) === JSON.stringify(batches[v3Pair].params[1]) && Boolean(batches[v3Quote].params[1].blockHash), JSON.stringify({ v3Pair, v3Quote, tags: batches.map((q) => q.params[1]) }))
+  check('...the Metaquoter is never asked for a factory() it does not have', inner.every((cs) => cs.every((c) => !(c.to === V3.quoter && strip(c.data) === AERO.factory))))
+  const v3Pool = await run(v3Only({ poolFactory: OTHER }))
+  check('a V3 pool whose own factory() names another factory: not quoted, quoter_mismatch, never no_route and never a guess', v3Pool.body.quote.result === 'unknown' && v3Pool.body.quote.reason === 'quoter_mismatch', JSON.stringify(v3Pool.body.quote))
+  const v3PoolFail = await run(v3Only({ poolFactory: 'fail' }))
+  check('...one whose factory() does not answer: the same, quoter_mismatch', v3PoolFail.body.quote.reason === 'quoter_mismatch')
+  const v3Router = await run(v3Only({ routerFactory: OTHER }))
+  check('a V3 Router that names another factory: nothing quoted from V3 (the Router is the proof there), quoter_mismatch', v3Router.body.quote.result === 'unknown' && v3Router.body.quote.reason === 'quoter_mismatch')
+  const v3RouterBoth = await run(world('base', { v3: { pools: { 100: V3_POOL }, quotes: { 100: 99000000n }, routerFactory: OTHER } }))
+  check('...while the pinned QuoterV2 deployment quotes: its quote stands, unchanged, and the unpaired V3 pool\'s better amount is not taken', v3RouterBoth.body.quote.result === 'ok' && JSON.stringify(v3RouterBoth.body.quote.route.pools) === JSON.stringify(['aerodrome-cl-10']) && v3RouterBoth.body.quote.tokens_out_base_units === '24900000')
+  const v3Empty = await run(v3Only({ pools: { 100: 'fail' } }))
+  check('a V3 getPool that failed is unreadable: quote_empty, never no_route', v3Empty.body.quote.reason === 'quote_empty')
+  const v3Rev = await run(v3Only({ quotes: { 100: REVERT } }))
+  check('a V3 pool the Metaquoter cannot route the size through (it reverts): skipped, no_route said as a fact', v3Rev.body.quote.result === 'no_route')
+  const both = await run(world('base', { v3: { pools: { 100: V3_POOL }, quotes: { 100: 24950000n } } }))
+  check('pools in both deployments: the better amount is the quote, the V3 pool named', both.body.quote.result === 'ok' && both.body.quote.route.pool === V3_POOL && both.body.quote.tokens_out_base_units === '24950000')
+  const classic = await run(world('base', { v3: { pools: { 100: V3_POOL }, quotes: { 100: 24000000n } } }))
+  check('...the QuoterV2 pool better: its quote, its gas and its label as before', classic.body.quote.route.pool === POOL && JSON.stringify(classic.body.quote.route.pools) === JSON.stringify(['aerodrome-cl-10']) && classic.body.quote.gas.basis === 'pool_swap_only' && classic.body.quote.gas.units > 0)
+  // The venue_unconfirmed path stays for a factory the recorder reads with no confirmed quoter (none on Base since
+  // 15.12): asked directly here, Slipstream V3's factory standing in as one.
+  const unconfQ = (v3) => { const wd = world('base', { pools: {}, v3 }); return aerodromeQuote({ fetchImpl: wd.fetchImpl, rpcUrl: 'https://base.test', tokenIn: STABLES.base.address, tokenOut: T, amountIn: 25000000n, now, deployments: [D], unconfirmed: [V3.factory] }) }
+  const unc = await unconfQ({ pools: { 100: V3_POOL } })
+  check('pools only in an unconfirmed factory, no other route: venue_unconfirmed, never no_route', unc.result === 'unknown' && unc.reason === 'venue_unconfirmed' && unc.pools.unconfirmed === 1, JSON.stringify(unc))
+  const uncFail = await unconfQ({ pools: { 100: 'fail' } })
+  check('...an unreadable getPool there is unreadable too: quote_empty, never no_route', uncFail.result === 'unknown' && uncFail.reason === 'quote_empty', JSON.stringify(uncFail))
+  // The dry run and the sale through the same deployment: V3's own router, the stable paid to the V3 pool.
+  const v3dw = v3Only({}, { kyber: undefined, kyberOut: kyberFair })
+  const v3d = await run(v3dw, { wallet: W })
+  check('with a wallet: the buy is our own exactInputSingle to the V3 router, and would succeed', v3d.body.quote.route.pool === V3_POOL && v3d.body.simulation.result === 'would_succeed' && v3dw.requests.some((q) => q.method === 'eth_call' && q.params[0].to === V3.router && strip(q.params[0].data).startsWith(AERO.exactInputSingle)), JSON.stringify(v3d.body.simulation))
+  check('...the sell-back is quoted through V3 and the sell leg runs through the V3 router', v3d.body.sell_back.result === 'ok' && v3d.body.simulation.sell_leg && v3d.body.simulation.sell_leg.router === V3.router, JSON.stringify(v3d.body.simulation.sell_leg && v3d.body.simulation.sell_leg.router))
+  const sellRun = v3d.body.legs.find((l) => l.leg === 'sell' && l.stage === 'dry_run')
+  check('...the sale\'s dry-run leg names the V3 pool with its own label too', sellRun && Array.isArray(sellRun.pools) && sellRun.pools[0][0].pool === V3_POOL && sellRun.pools[0][0].exchange === 'aerodrome-v3-cl-100', JSON.stringify(sellRun))
+  check('...the legs name the V3 pool with its own label', v3d.body.legs.some((l) => l.leg === 'buy' && Array.isArray(l.pools) && l.pools[0][0].pool === V3_POOL && l.pools[0][0].exchange === 'aerodrome-v3-cl-100'), JSON.stringify(v3d.body.legs.map((l) => l.pools)))
+  // pool_not_drained_24h: the V3 route's pool is judged by its own life, as the passport serves it.
+  // The passport and the answer name the same list (its addresses' hash), as the rule requires before reading pool life.
+  const PROOF = { addresses_sha256: 'cd'.repeat(32) }
+  const v3Sim = { ...v3q.body, verdict: { ...v3q.body.verdict, list_proof: PROOF } }
+  const lifeAt = new Date(clock - 60_000).toISOString()
+  const alive = (pool, o = {}) => ({ pool, state: 'alive', last_at: lifeAt, pending_fall: null, ...o })
+  const lifeOf = (lives, events = []) => ({ address: T, list_proof: PROOF, latest: { dex_pool: POOL, liquidity: { deepest_pool_life: alive(POOL), pool_lives: lives, pool_events_24h: events, pool_life_error: null } } })
+  const poolRuleOf = (passport) => checkAssemble({ input: checkParse({ chain: 'base', token: T, usd: 25, policy: { pool_not_drained_24h: true } }).input, sim: v3Sim, passport, current: null, now: clock, links: {} }).rules.find((x) => x.rule === 'pool_not_drained_24h')
+  const judged = poolRuleOf(lifeOf([alive(POOL), alive(V3_POOL)]))
+  check('a V3 route through a tracked V3 pool, alive and quiet: held on that pool\'s own life', judged && judged.ok === true && JSON.stringify(judged.evidence.judged_pools) === JSON.stringify([V3_POOL]), JSON.stringify(judged))
+  const fellV3 = poolRuleOf(lifeOf([alive(POOL), alive(V3_POOL)], [{ event: 'drop', at: lifeAt, pool: V3_POOL }]))
+  check('...a fall recorded on that V3 pool: pool_fell, whatever the deepest says', fellV3 && fellV3.ok === false && fellV3.reason === 'pool_fell')
+  const downV3 = poolRuleOf(lifeOf([alive(POOL), alive(V3_POOL, { state: 'drained' })]))
+  check('...that V3 pool drained: unknown (pool_down), named', downV3 && downV3.ok === null && downV3.reason === 'pool_down' && downV3.evidence.pool === V3_POOL)
   const noPool = await run(world('base', { pools: {}, kyber: () => ({ status: 400, body: { code: 4008, message: 'route not found' } }) }))
   check('no pool in any factory and no route anywhere: no_route, said as a fact', noPool.body.quote.result === 'no_route' && noPool.body.outcome === 'checked')
   // No Aerodrome pool, and KyberSwap delivers from a Uniswap v4 pool.
@@ -845,6 +897,14 @@ console.log('the issuer\'s B20 rules (docs/b20-transfers-tz.md §4)')
   // The best exit (09.12/10.12): Aerodrome's exit, which that router pulls, is refused, so that venue is no exit; the
   // same tokens' exit through KyberSwap is asked and measured, and the lead says Aerodrome's is refused.
   check('...but Aerodrome\'s sell-back, which that router pulls, is venue_not_allowed_by_issuer: the exit is measured through KyberSwap, the refusal said', ((ar.body.sell_back.exits || []).find((x) => x.source === 'aerodrome') || {}).reason === 'venue_not_allowed_by_issuer' && ar.body.sell_back.source === 'kyberswap' && ar.body.sell_back.tokens_of === 'aerodrome' && ar.body.quote.exit_measured === true && /The issuer's B20 rules on chain refuse Aerodrome's exit for the same tokens\./.test(ar.body.summary), ar.body.summary)
+  // Two Aerodrome routers since 15.12 (Slipstream V3's beside the QuoterV2 deployment's): a sell-back is held to the
+  // router of the deployment its own reverse quote chose, never to the other one.
+  const v3r = await b20World({ policies: { ...zero, executor: '4' }, kinds: { 4: { type: 'block', members: [V3.router] } } })
+  const v3rr = await run(v3r.wd, { wallet: W }, { data: v3r.data })
+  check('Slipstream V3\'s router refused as executor, the sale quoted through the QuoterV2 deployment: that sell-back stands, not refused for the other router', v3rr.body.sell_back.result === 'ok' && v3rr.body.sell_back.source === 'aerodrome' && !((v3rr.body.sell_back.exits || []).some((x) => x.reason === 'venue_not_allowed_by_issuer')), JSON.stringify(v3rr.body.sell_back))
+  const v3s = await b20World({ policies: { ...zero, executor: '4' }, kinds: { 4: { type: 'block', members: [V3.router] } }, o: { pools: {}, v3: { pools: { 100: V3_POOL }, quotes: { 100: 24900000n } }, kyberOut: (amt, sell) => (sell ? 24900000n : 24950000n) } })
+  const v3sr = await run(v3s.wd, { wallet: W }, { data: v3s.data })
+  check('...the sale quoted through V3, whose router is refused: Aerodrome\'s sell-back is venue_not_allowed_by_issuer', ((v3sr.body.sell_back.exits || []).find((x) => x.source === 'aerodrome') || {}).reason === 'venue_not_allowed_by_issuer', JSON.stringify(v3sr.body.sell_back))
   const pl = await b20World({ policies: { ...zero, sender: '4' }, kinds: { 4: { type: 'block', members: [POOL] } } })
   const plr = await run(pl.wd, {}, { data: pl.data })
   check('the pool the quote chose, refused as a sender: that line is venue_not_allowed_by_issuer, no sell-back on it', plr.body.quote.reason === 'venue_not_allowed_by_issuer' && plr.body.sell_back.reason === 'no_buy_quote')

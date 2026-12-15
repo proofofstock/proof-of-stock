@@ -9,8 +9,8 @@
   "mutations": [
     {
       "name": "a failed head read is not retried",
-      "find": "  try { res = await readHead() } catch (_) { return retried ? out({ result: 'unknown', reason: 'rpc_unavailable' }) : again() }",
-      "replace": "  try { res = await readHead() } catch (_) { return out({ result: 'unknown', reason: 'rpc_unavailable' }) }",
+      "find": "  try { ({ first: res, second: metaRes } = await readHead()) } catch (_) { return retried ? out({ result: 'unknown', reason: 'rpc_unavailable' }) : again() }",
+      "replace": "  try { ({ first: res, second: metaRes } = await readHead()) } catch (_) { return out({ result: 'unknown', reason: 'rpc_unavailable' }) }",
       "expect": "FAIL one failed read is retried, never the answer"
     }
   ]

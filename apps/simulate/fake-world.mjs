@@ -6,7 +6,7 @@
 // every inner revert as the real ones do ("STF" / TRANSFER_FROM_FAILED for the stable, a generic failure for the pool),
 // so only the probes can tell who refused. Every request is recorded, every override too.
 import { CHAINS_SIM } from '../stocks-simulate.mjs'
-import { SLIPSTREAM, SELECTORS as AERO, UNCONFIRMED_FACTORIES } from './quote-aerodrome.mjs'
+import { SLIPSTREAM, SELECTORS as AERO } from './quote-aerodrome.mjs'
 import { STABLES, mapKey, allowanceKey } from './sim-evm.mjs'
 import { KYBER_ROUTER } from '../../packages/proofofstock-guard/examples/agent-buy.mjs'
 import { decodeAggregate3Calldata, encodeAggregate3Result, MULTICALL3, ONCHAIN, SEL } from '../../scripts/stocks/onchain-pools.mjs'
@@ -22,6 +22,9 @@ export const POOL = '0x' + '9c'.repeat(20), POOL2 = '0x' + '9d'.repeat(20)
 /** Uniswap's v3 pool for the pair in the fake world, at every fee tier a test gives it a quote for. */
 export const UNI_POOL = '0x' + 'ab'.repeat(20)
 export const D = SLIPSTREAM[0]
+/** Slipstream V3 (the Metaquoter deployment), and the pool the fake world puts there when a test gives it one. */
+export const V3 = SLIPSTREAM.find((d) => d.kind === 'metaquoter')
+export const V3_POOL = '0x' + '3c'.repeat(20), V3_POOL2 = '0x' + '3d'.repeat(20)
 export const sel = (sig) => keccak256(Buffer.from(sig)).subarray(0, 4).toString('hex')
 export const S = { approve: sel('approve(address,uint256)'), balanceOf: sel('balanceOf(address)'), allowance: sel('allowance(address,address)'), transferFrom: sel('transferFrom(address,address,uint256)'), transfer: sel('transfer(address,uint256)'), isBlacklisted: sel('isBlacklisted(address)'), decimals: '313ce567' }
 export const strip = (h) => String(h || '').replace(/^0x/, '').toLowerCase()
@@ -96,6 +99,12 @@ export function world (chain = 'base', o = {}) {
     // `out(amountIn, sell, fee)`: an amount that depends on the size; `partial`: a v3 quote that ends at the price limit;
     // `mid`: the pools' sqrtPriceX96 (2^96 by default); the pairing answers, to break them.
     uni: { v3: {}, v4: {}, sellOut: null, out: null, partial: false, mid: null, quoterFactory: null, routerFactory: null, poolManager: null, ...(o.uni || {}) },
+    // Aerodrome's Slipstream V3 (quote-aerodrome.mjs, kind metaquoter), as the live contracts answer: by default no pool
+    // for the pair. `pools`: the factory's getPool by tick spacing (an address, or 'fail'); `quotes`: the Metaquoter's
+    // amount out by tick spacing (REVERT: it reverts, as the live one does on a pool with no liquidity, "ZL");
+    // `sellOut`: the sale's; `routerFactory` / `poolFactory`: the pairing answers, to break them (`poolFactory` 'fail':
+    // the pool's factory() reverts).
+    v3: { pools: {}, quotes: {}, sellOut: null, routerFactory: null, poolFactory: null, ...(o.v3 || {}) },
   }
   const U = UNISWAP[chain]
   const uniIds = new Map(V4_KEYS.map((k) => [v4PoolId(v4KeyOf(st.address, TOKEN, k)).slice(2), k.fee]))
@@ -155,7 +164,9 @@ export function world (chain = 'base', o = {}) {
       const rcpt = aero ? addrAt(tx.data, 3) : /^0x0{40}$/.test(exe.recipient) ? from : exe.recipient
       if (!aero && exe.tokenOut !== TOKEN) return { revert: errorString('executor: unknown pool token') }
       // The router pulls the stable through its helper, and replaces the stable's own revert with its own.
-      const pull = exec({ from: to, to: st.address, data: '0x' + S.transferFrom + w(BigInt(from)) + w(BigInt(POOL)) + w(amountIn) }, s, nat)
+      // Slipstream V3's router pays the V3 pool of the swap's tick spacing; every other router, the fake pool.
+      const payee = aero && V3 && to === V3.router ? String(wd.v3.pools[Number(at(tx.data, 2))] || POOL).toLowerCase() : POOL
+      const pull = exec({ from: to, to: st.address, data: '0x' + S.transferFrom + w(BigInt(from)) + w(BigInt(payee)) + w(amountIn) }, s, nat)
       if (pull.revert) return { revert: errorString(aero ? 'STF' : 'TRANSFER_FROM_FAILED') }
       if (wd.minOutFirst && wd.amountOut < minOut) return { revert: errorString(aero ? 'Too little received' : 'Return amount is not enough') }
       if (wd.bubble && wd.tokenRefusesAll) return { revert: errorString('Pausable: paused') }
@@ -170,8 +181,8 @@ export function world (chain = 'base', o = {}) {
       // fill would) and the token into the recipient.
       const topic = (a) => '0x' + w(BigInt(a))
       const logs = [
-        { address: st.address, topics: [TRANSFER, topic(from), topic(POOL)], data: '0x' + w(wd.debit ?? amountIn) },
-        { address: TOKEN, topics: [TRANSFER, topic(POOL), topic(wd.creditTo ?? rcpt)], data: '0x' + w(wd.credit ?? wd.amountOut) },
+        { address: st.address, topics: [TRANSFER, topic(from), topic(payee)], data: '0x' + w(wd.debit ?? amountIn) },
+        { address: TOKEN, topics: [TRANSFER, topic(payee), topic(wd.creditTo ?? rcpt)], data: '0x' + w(wd.credit ?? wd.amountOut) },
       ]
       const moved = { debit: wd.debit ?? amountIn, credit: wd.credit ?? wd.amountOut, creditTo: String(wd.creditTo ?? rcpt).toLowerCase() }
       // Slipstream's router returns amountOut; KyberSwap's returns (returnAmount, gasUsed).
@@ -186,10 +197,10 @@ export function world (chain = 'base', o = {}) {
       const uniAns = U ? uniswapAnswer(c, f) : null
       if (uniAns) return uniAns
       if (c.to === D.quoter && f === AERO.factory) return { success: true, data: '0x' + w(BigInt(wd.quoterFactory)) }
+      const v3a = v3Answer(c, f)
+      if (v3a) return v3a
       if (c.to === D.router && f === AERO.factory) return { success: true, data: '0x' + w(BigInt(wd.routerFactory)) }
       if (c.to === D.factory && f === AERO.getPool) { const p = wd.pools[Number(at(c.data, 2))]; if (p === 'fail') return { success: false, data: '0x' }; return { success: true, data: '0x' + w(p ? BigInt(p) : 0) } }
-      // The factory with no confirmed Quoter: a pool there only when a test puts one there (`elsewhere`, by tick spacing).
-      if (c.to === UNCONFIRMED_FACTORIES[0] && f === AERO.getPool) { const p = (wd.elsewhere || {})[Number(at(c.data, 2))]; if (p === 'fail') return { success: false, data: '0x' }; return { success: true, data: '0x' + w(p ? BigInt(p) : 0) } }
       // The token's own paused() (`tokenPaused`: true, false, any other word as a number, raw return data as a 0x string,
       // or undefined: it reverts).
       if (c.to === TOKEN && f === PAUSED_SELECTOR) return wd.tokenPaused === undefined ? { success: false, data: '0x' } : typeof wd.tokenPaused === 'string' ? { success: true, data: wd.tokenPaused } : { success: true, data: '0x' + w(wd.tokenPaused === true ? 1 : wd.tokenPaused === false ? 0 : wd.tokenPaused) }
@@ -226,6 +237,34 @@ export function world (chain = 'base', o = {}) {
       return { success: false, data: '0x' }
     })
     return encodeAggregate3Result(out)
+  }
+  // Slipstream V3 in a Multicall3 batch: its Router's and its pools' factory(), its factory's getPool, the Metaquoter's
+  // quote by pool (three words, no gas). The Metaquoter answers no factory(): it reverts, as the live one does. Null for
+  // anything else.
+  function v3Answer (c, f) {
+    if (!V3) return null
+    const word = (x) => ({ success: true, data: '0x' + w(BigInt(x)) })
+    const v3Pools = Object.values(wd.v3.pools).filter((p) => typeof p === 'string' && p !== 'fail').map((p) => p.toLowerCase())
+    if (c.to === V3.router && f === AERO.factory) return word(wd.v3.routerFactory ?? V3.factory)
+    if (c.to === V3.quoter && f === AERO.factory) return { success: false, data: '0x' }
+    if (c.to === V3.factory && f === AERO.getPool) { const p = wd.v3.pools[Number(at(c.data, 2))]; return p === 'fail' ? { success: false, data: '0x' } : word(p ? BigInt(p) : 0) }
+    if (v3Pools.includes(c.to) && f === AERO.factory) {
+      const pf = typeof wd.v3.poolFactory === 'object' && wd.v3.poolFactory ? wd.v3.poolFactory[c.to] : wd.v3.poolFactory
+      return pf === 'fail' ? { success: false, data: '0x' } : word(pf ?? V3.factory)
+    }
+    if (c.to === V3.quoter && f === AERO.quoteExactInputSingleV3) {
+      const pool = addrAt(c.data, 0), tokenIn = addrAt(c.data, 1), amt = at(c.data, 2)
+      const ts = Object.keys(wd.v3.pools).find((k) => String(wd.v3.pools[k]).toLowerCase() === pool)
+      // A pool the registry does not know: "IP", as the live Metaquoter answers.
+      if (ts == null) return { success: false, data: errorString('IP') }
+      const sell = tokenIn === TOKEN
+      const q = wd.aeroOut ? wd.aeroOut(amt, sell) : sell ? (wd.v3.sellOut ?? wd.sellOut) : wd.v3.quotes[ts]
+      if (q === REVERT || q == null) return { success: false, data: errorString('ZL') }
+      const zeroForOne = tokenIn < (sell ? st.address : TOKEN)
+      const after = wd.v3.partial && wd.v3.partial[ts] ? (zeroForOne ? MIN_LIMIT : MAX_LIMIT) : 1n << 96n
+      return { success: true, data: '0x' + w(q) + w(after) + w(1) }
+    }
+    return null
   }
   // Uniswap's contracts in a Multicall3 batch: the pairing, the v3 factory and QuoterV2, the StateView and V4Quoter for
   // the pair's hookless v4 pools. Null for anything else (a pool-mid read's own StateView id falls through).

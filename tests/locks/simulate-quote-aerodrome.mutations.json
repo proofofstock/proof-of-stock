@@ -8,13 +8,13 @@
   "mutations": [
     {
       "name": "the pairing check is removed",
-      "find": "  if (addrOf(res[0]) !== deployment.factory) return out({ result: 'unknown', reason: 'quoter_mismatch' })\n",
+      "find": "    if (!p.meta && addrOf(res[p.quoterAt]) !== p.d.factory) { mismatched++; continue }\n",
       "replace": "",
       "expect": "FAIL a quoter whose factory() is another factory gives quoter_mismatch"
     },
     {
       "name": "a reverted pool quote is read",
-      "find": "    if (!q.success) { reverted++; return }\n    if (!HEX_WORDS(q.data, 4)) { unreadable++; return }",
+      "find": "    if (!q.success) { reverted++; return }\n    if (!HEX_WORDS(q.data, words)) { unreadable++; return }",
       "replace": "    if (!/^0x[0-9a-fA-F]{256,}$/.test(q.data)) { unreadable++; return }",
       "expect": "FAIL a pool whose quote reverts is skipped, never zero"
     },
@@ -39,7 +39,7 @@
     {
       "name": "a failed getPool is read as no pool",
       "find": "    if (!pool) { unreadable++; return }",
-      "replace": "    if (!pool) { if (poolR && poolR.success) unreadable++; return }",
+      "replace": "    if (!pool) { const poolR = res[p.poolAt + (p.meta ? i : 2 * i)]; if (poolR && poolR.success) unreadable++; return }",
       "expect": "FAIL a failed getPool read is unreadable"
     },
     {
@@ -110,8 +110,8 @@
     },
     {
       "name": "the batch at the pinned hash is not asked again when the node has not got it",
-      "find": "    const raw = await notYet(() => rpc(fetchImpl, rpcUrl, 'eth_call', [{ to: MULTICALL3, data: encodeAggregate3(calls) }, tag]), notYetPauseMs)",
-      "replace": "    const raw = await rpc(fetchImpl, rpcUrl, 'eth_call', [{ to: MULTICALL3, data: encodeAggregate3(calls) }, tag])",
+      "find": "      const raw = await notYet(() => rpc(fetchImpl, rpcUrl, 'eth_call', [{ to: MULTICALL3, data: encodeAggregate3(cs) }, tag]), notYetPauseMs)",
+      "replace": "      const raw = await rpc(fetchImpl, rpcUrl, 'eth_call', [{ to: MULTICALL3, data: encodeAggregate3(cs) }, tag])",
       "expect": "FAIL a node that answers the pinned hash \"block not found\" twice"
     }
   ]

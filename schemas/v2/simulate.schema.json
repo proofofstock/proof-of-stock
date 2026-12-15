@@ -64,7 +64,7 @@
             "min_received": { "type": ["number", "null"] },
             "min_received_base_units": { "type": ["string", "null"], "pattern": "^[0-9]+$" },
             "slippage_bps": { "type": "integer", "minimum": 1, "maximum": 500 },
-            "gas": { "type": "object", "required": ["units", "usd", "basis"], "properties": { "units": { "type": ["number", "null"] }, "usd": { "type": ["number", "null"] }, "basis": { "enum": ["pool_swap_only", "aggregator_estimate", null], "description": "pool_swap_only: the Quoter's estimate of the pool's own swap at the block's base fee, without the router and the L1 data fee, so not the whole cost of a transaction" } } },
+            "gas": { "type": "object", "required": ["units", "usd", "basis"], "properties": { "units": { "type": ["number", "null"] }, "usd": { "type": ["number", "null"] }, "basis": { "enum": ["pool_swap_only", "aggregator_estimate", "not_estimated", null], "description": "not_estimated: the quoter gives no gas estimate (Aerodrome's Slipstream V3 Metaquoter) and none is made up, so units and usd are null. pool_swap_only: the Quoter's estimate of the pool's own swap at the block's base fee, without the router and the L1 data fee, so not the whole cost of a transaction" } } },
             "route": { "$ref": "#/definitions/route" },
             "untrusted_text": { "type": "string" },
             "fit": { "$ref": "#/definitions/fit" },

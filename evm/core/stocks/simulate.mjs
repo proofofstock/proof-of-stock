@@ -48,7 +48,7 @@ export const QUOTE_REASONS = Object.freeze(['aggregator_unavailable', 'aggregato
 export const UNFIT_REASONS = Object.freeze(['pool_thin', 'sell_back_low', 'diverges_from_aggregator', 'diverges_from_aerodrome', 'diverges_from_uniswap'])
 /** What `quote.gas` covers: the Quoter's estimate of the pool's own swap (not the router, not the L1 data fee), or the
  * aggregator's own estimate of its route. */
-export const GAS_BASES = Object.freeze(['pool_swap_only', 'aggregator_estimate'])
+export const GAS_BASES = Object.freeze(['pool_swap_only', 'aggregator_estimate', 'not_estimated'])
 export const PREMIUM_REFUSALS = Object.freeze(['no_reference', 'reference_spread_wide', 'implausible_vs_reference', 'no_quote'])
 export const WITHIN_REFUSALS = Object.freeze(['reference_age_unknown', 'reference_held', 'no_premium', 'sequencer_not_up'])
 /**

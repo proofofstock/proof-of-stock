@@ -1,0 +1,16 @@
+{
+  "_finding": "Slipstream V3 (15.12): the buy leg names an Aerodrome pool under its quote's own label, so a V3 pool is never shown as the QuoterV2 deployment's (aerodrome-cl-<spacing>).",
+  "target": "evm/core/stocks/simulate-legs.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-simulate.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the buy leg's pool keeps the QuoterV2 label",
+      "find": "exchange: aeroLabel(raw) }]]",
+      "replace": "exchange: `aerodrome-cl-${raw.tickSpacing ?? 'unknown'}` }]]",
+      "expect": "FAIL ...the legs name the V3 pool"
+    }
+  ]
+}

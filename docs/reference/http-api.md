@@ -539,7 +539,9 @@ The answer, abridged (every number made up; the shape is the point):
 - An address only another issuer's list names on the chain (Ondo on Robinhood Chain, Dinari on Base) keeps that list's own
   `verdict.list_proof`, and `summary` says it is on that issuer's list, never on the chain issuer's.
 - `venue_unconfirmed`: the token's pools on Base sit only in a Slipstream factory whose quoter is not confirmed, so
-  Aerodrome's line is not read. `venue_unsupported`: Aerodrome has no pool for the pair, and KyberSwap delivers it from
+  Aerodrome's line is not read. Since 15.12 no factory the recorder reads on Base is in that state: Aerodrome's line
+  quotes both Slipstream deployments (`aerodrome-cl-<spacing>` and Slipstream V3, `aerodrome-v3-cl-<spacing>`, in
+  `route.pools`) and answers the better one. `venue_unsupported`: Aerodrome has no pool for the pair, and KyberSwap delivers it from
   a Uniswap v4 pool. Either is `result: "unknown"` on Aerodrome's line, never `no_route` while KyberSwap quotes the
   token; a fit KyberSwap line is then the answer.
 - A quote lives seconds: `quoted_at`, `age_s` and `valid_for_s` say how old it is and how long we treat it as current
@@ -550,7 +552,8 @@ The answer, abridged (every number made up; the shape is the point):
   `null`. A cached quote keeps the block it was read at. The dry run's block is `simulation.head_block`.
 - `quote.gas.basis` says what the gas covers: on Base `pool_swap_only` (the Quoter's estimate of the pool's own swap
   at the block header's base fee, without the router and the L1 data fee, so not the whole cost of the transaction);
-  from KyberSwap `aggregator_estimate`.
+  from KyberSwap `aggregator_estimate`; `not_estimated` when the quote came from Aerodrome's Slipstream V3 pools, whose
+  quoter (the Metaquoter) gives no gas estimate: `units` and `usd` are then `null`, never a made-up figure.
 - A ticker that names a record the list locks hold, by its symbol, bare ticker or ISIN, gets that record's 503; one
   that names a held and a trusted record at once is `ticker_ambiguous`, with both among the candidates.
 - The whole answer has one deadline, 20 s from the request's arrival (before the rate gate), below the proxy's: a part

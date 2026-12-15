@@ -1,0 +1,58 @@
+{
+  "_finding": "Slipstream V3 (15.12): the recorder's `aero` factory is Aerodrome's own newest deployment, and its quoter is a Metaquoter that quotes by pool and answers no factory(). Its pairing is proved per pool at the quote's block: the Router's factory() is the factory, the factory's getPool names the pool, and the pool's own factory() names the factory back. An unproved pairing means no quote from it (quoter_mismatch), never a guess and never no_route. The Metaquoter answers three words and no gas; none is made up (gasBasis not_estimated). Its route names the V3 pool under its own label, so the legs and pool_not_drained_24h judge that pool.",
+  "target": "apps/simulate/quote-aerodrome.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-simulate.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a V3 pool's own factory() is not checked",
+      "find": "      if (at < 0 || addrOf(metaRes[at]) !== p.d.factory) { mismatched++; return }",
+      "replace": "      if (at < 0) { mismatched++; return }",
+      "expect": "FAIL a V3 pool whose own factory() names another factory"
+    },
+    {
+      "name": "the V3 Router is not part of the proof",
+      "find": "    if (p.meta && !p.routerPaired) { mismatched++; continue }\n",
+      "replace": "",
+      "expect": "FAIL a V3 Router that names another factory"
+    },
+    {
+      "name": "an unproved pairing reads as no route",
+      "find": "    if (mismatched) return out({ result: 'unknown', reason: 'quoter_mismatch', pools, routerPaired })\n",
+      "replace": "",
+      "expect": "FAIL a V3 pool whose own factory() names another factory"
+    },
+    {
+      "name": "the Metaquoter's answer is read as a QuoterV2's four words",
+      "find": "      judge(metaRes[at + 1], 3, { p, ts, pool })",
+      "replace": "      judge(metaRes[at + 1], 4, { p, ts, pool })",
+      "expect": "FAIL pools only in Slipstream V3"
+    },
+    {
+      "name": "a V3 quote claims the QuoterV2's gas basis",
+      "find": "    gasBasis: best.gas != null ? 'pool_swap_only' : 'not_estimated',",
+      "replace": "    gasBasis: 'pool_swap_only',",
+      "expect": "FAIL ...the Metaquoter gives no gas"
+    },
+    {
+      "name": "a V3 pool is labelled as the QuoterV2 deployment's",
+      "find": "    route: { kind: 'single_pool', pools: [`${deployment.label}-${best.ts}`], hops: 1, tick_spacing: best.ts, pool: best.pool },",
+      "replace": "    route: { kind: 'single_pool', pools: [`aerodrome-cl-${best.ts}`], hops: 1, tick_spacing: best.ts, pool: best.pool },",
+      "expect": "FAIL pools only in Slipstream V3"
+    },
+    {
+      "name": "the V3 pools are read at the head, not at the getPool's block",
+      "find": "    return { first, second: metaCalls.length ? await batch(metaCalls.map((m) => m.call)) : [] }",
+      "replace": "    return { first, second: metaCalls.length ? decodeAggregate3Result(await rpc(fetchImpl, rpcUrl, 'eth_call', [{ to: MULTICALL3, data: encodeAggregate3(metaCalls.map((m) => m.call)) }, 'latest'])) : [] }",
+      "expect": "FAIL ...the pool's own factory() is asked in the batch of its quote"
+    },
+    {
+      "name": "the better of the two deployments is not taken",
+      "find": "    if (!best || amountOut > best.amountOut) best = { ...candidate, amountOut, gas: words === 4 ? UINT(h, 3) : null }",
+      "replace": "    if (!best) best = { ...candidate, amountOut, gas: words === 4 ? UINT(h, 3) : null }",
+      "expect": "FAIL pools in both deployments: the better amount is the quote"
+    }
+  ]
+}

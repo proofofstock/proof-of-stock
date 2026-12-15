@@ -1,0 +1,22 @@
+{
+  "_finding": "Slipstream V3 (15.12) adds a second Aerodrome router beside the QuoterV2 deployment's. A sell-back is held to the issuer's policy for the router of the deployment its own reverse quote chose, never refused for the other one. The exit names its pool under the quote's own label (aerodrome-v3-cl-<spacing> for V3), so the sale's leg says which deployment it ran through.",
+  "target": "apps/stocks-simulate.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-simulate.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a sell-back is held to every Aerodrome router",
+      "find": "[...(sb.deployment ? [sb.deployment.router] : SOURCES.aerodrome.routers).map(",
+      "replace": "[...SOURCES.aerodrome.routers.map(",
+      "expect": "FAIL Slipstream V3's router refused as executor, the sale quoted through the QuoterV2 deployment"
+    },
+    {
+      "name": "the exit's pool keeps the QuoterV2 label",
+      "find": "exchange: sq.route && sq.route.pools ? sq.route.pools[0] : `aerodrome-cl-${sq.tickSpacing}`",
+      "replace": "exchange: `aerodrome-cl-${sq.tickSpacing}`",
+      "expect": "FAIL ...the sale's dry-run leg names the V3 pool"
+    }
+  ]
+}

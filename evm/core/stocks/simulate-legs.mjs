@@ -15,7 +15,8 @@ const label = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9\-/]/g, '').
 /** A quote's pools as paths of hops: Aerodrome's one pool, KyberSwap's `route[][]`; null when none can be named. */
 export function poolsOf (raw) {
   if (!raw || raw.result !== 'ok') return null
-  if (raw.source === 'aerodrome' && /^0x[0-9a-f]{40}$/.test(low(raw.pool))) return [[{ pool: low(raw.pool), exchange: `aerodrome-cl-${raw.tickSpacing ?? 'unknown'}` }]]
+  // The quote's own label for its pool (aerodrome-cl-<spacing>, or aerodrome-v3-cl-<spacing> for Slipstream V3).
+  if (raw.source === 'aerodrome' && /^0x[0-9a-f]{40}$/.test(low(raw.pool))) return [[{ pool: low(raw.pool), exchange: aeroLabel(raw) }]]
   // Uniswap's one pool: a v3 pool by its address, a v4 pool by its pool id (its tokens sit in the PoolManager).
   if (raw.source === 'uniswap') {
     if (raw.version === 'v3' && /^0x[0-9a-f]{40}$/.test(low(raw.pool))) return [[{ pool: low(raw.pool), exchange: `uniswap-v3-${raw.fee}` }]]
@@ -27,6 +28,7 @@ export function poolsOf (raw) {
   return route.map((p) => (Array.isArray(p) ? p.map((h) => ({ pool: low(h && h.pool), exchange: label(h && h.exchange) })) : []))
 }
 
+const aeroLabel = (raw) => { const l = raw.route && Array.isArray(raw.route.pools) ? String(raw.route.pools[0] || '') : ''; return /^aerodrome-[a-z0-9-]{1,24}$/.test(l) ? l : `aerodrome-cl-${raw.tickSpacing ?? 'unknown'}` }
 const successOf = (r) => (r === 'ok' || r === 'would_succeed' ? true : r === 'no_route' || r === 'would_revert' ? false : null)
 const missing = (leg, stage, error) => ({ leg, stage, venue: null, pools: null, block: null, amount_in_base_units: null, amount_out_base_units: null, price_impact: null, tax_bps: null, gas_units: null, success: null, error })
 

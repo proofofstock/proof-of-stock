@@ -377,7 +377,8 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
     const sellOf = (source, q) => (!q || q.result !== 'ok' ? Promise.resolve(null)
       : issuerPolicy && issuerPolicy.send === false ? Promise.resolve({ result: 'unknown', reason: 'wallet_not_allowed_by_issuer', source, quotedAt: null })
         // Aerodrome: the router pulls the token (the caller) and the pool the reverse quote itself uses receives it.
-        : source === 'aerodrome' ? aeroQ(address, stable, BigInt(q.amountOut), false).then((sb) => (sb ? venueGate(sb, [...SOURCES.aerodrome.routers.map((r) => ({ address: r, scopes: ['executor'] })), { address: sb.pool, scopes: ['receiver'] }], 'aerodrome') : sb))
+        // The router is the one paired with the pool the reverse quote chose (its deployment's), as the exit runs it.
+        : source === 'aerodrome' ? aeroQ(address, stable, BigInt(q.amountOut), false).then((sb) => (sb ? venueGate(sb, [...(sb.deployment ? [sb.deployment.router] : SOURCES.aerodrome.routers).map((r) => ({ address: r, scopes: ['executor'] })), { address: sb.pool, scopes: ['receiver'] }], 'aerodrome') : sb))
           // Uniswap: SwapRouter02 pulls the token into the v3 pool its reverse quote uses; Permit2 into the PoolManager for v4.
           : source === 'uniswap' ? uniQ(address, stable, BigInt(q.amountOut), false, pinOf(q)).then((sb) => (sb ? venueGate(sb, sb.result === 'ok' ? sellActorsOf(sb) : [], 'uniswap') : sb))
           // KyberSwap: its router, every pool its route takes the token into, and the v4 PoolManager for a v4 hop.
@@ -536,7 +537,7 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
         if (!sq.routerPaired) return { venue, build: { ok: false, reason: 'build_failed' } }
         const data = encodeExactInputSingle({ tokenIn: address, tokenOut: stable, tickSpacing: sq.tickSpacing, recipient: input.wallet, deadline, amountIn: credit, amountOutMinimum: minReceived(sq.amountOut, input.slippageBps) })
         // The exit's quote block: when it is the block the sale runs on top of, the price cannot have moved under it.
-        return { venue, build: { ok: true, to: sq.deployment.router, data }, routers: SOURCES.aerodrome.routers, pools: [[{ pool: sq.pool, exchange: `aerodrome-cl-${sq.tickSpacing}` }]], amountIn: credit, quotedOut: sq.amountOut, minOut: minReceived(sq.amountOut, input.slippageBps), quoteBlock: Number.isSafeInteger(sq.block_number) ? sq.block_number : null, decodeOut: decodeAmountOut, minOutReason: MIN_OUT_SLIPSTREAM, taxPool: sq.pool }
+        return { venue, build: { ok: true, to: sq.deployment.router, data }, routers: SOURCES.aerodrome.routers, pools: [[{ pool: sq.pool, exchange: sq.route && sq.route.pools ? sq.route.pools[0] : `aerodrome-cl-${sq.tickSpacing}` }]], amountIn: credit, quotedOut: sq.amountOut, minOut: minReceived(sq.amountOut, input.slippageBps), quoteBlock: Number.isSafeInteger(sq.block_number) ? sq.block_number : null, decodeOut: decodeAmountOut, minOutReason: MIN_OUT_SLIPSTREAM, taxPool: sq.pool }
       }
       if (venue === 'uniswap') {
         const sq = await uniQ(address, stable, credit, false)

@@ -30,9 +30,16 @@ const word = (r) => (r.ok ? BigInt('0x' + (String(r.result).replace(/^0x/, '') |
 
 const base = rpcUrlOf('base').url
 for (const d of SLIPSTREAM) {
-  const q = await rpcCall(fetch, base, 'eth_call', [{ to: d.quoter, data: '0x' + SELECTORS.factory }, 'latest'])
   const r = await rpcCall(fetch, base, 'eth_call', [{ to: d.router, data: '0x' + SELECTORS.factory }, 'latest'])
-  say(q.ok && '0x' + String(q.result).slice(-40) === d.factory, `Aerodrome Quoter ${d.quoter} answers its pinned factory`)
+  // A Metaquoter answers no factory(): its pairing is proved per pool at quote time (quote-aerodrome.mjs); here, that
+  // it is a contract at all.
+  if (d.kind === 'metaquoter') {
+    const c = await rpcCall(fetch, base, 'eth_getCode', [d.quoter, 'latest'])
+    say(c.ok && String(c.result).length > 2, `Aerodrome Metaquoter ${d.quoter} has code`)
+  } else {
+    const q = await rpcCall(fetch, base, 'eth_call', [{ to: d.quoter, data: '0x' + SELECTORS.factory }, 'latest'])
+    say(q.ok && '0x' + String(q.result).slice(-40) === d.factory, `Aerodrome Quoter ${d.quoter} answers its pinned factory`)
+  }
   say(r.ok && '0x' + String(r.result).slice(-40) === d.factory, `Aerodrome SwapRouter ${d.router} answers its pinned factory`)
 }
 
