@@ -707,7 +707,9 @@ a read (the token's `paused()` and the wallet's dry run, above).
 `strict` is on by default on Base (since 15.12): the `not_reported` ones are `ok: null` with `reason: "no_source"`,
 their `basis` kept, and the decision is `unknown`: no source, no allow. So a Base answer is never `allow` today. When
 those are the only rules unchecked, the code is `buy_unverified` with action `ask_human`: asking again changes nothing,
-and the sentence says the choice is the human's, no buy or `strict: false`. A caller that sends `strict: false`
+and the sentence says the choice is the human's, no buy or `strict: false`. When other rules are unknown too, for a
+reason time can clear (`pool_not_tracked`, `reference_held`), the code is `buy_unknown` and `next` gives `ask_human`
+first, then `ask_again_later`: asking again can clear those, never the ones strict refused. A caller that sends `strict: false`
 explicitly takes the weaker check: `not_reported` then holds (`ok: true`), and an `allow` that rests on it names it in
 its sentence ("trading_not_halted (not_reported) because there is nothing to read"). `strict` changes no other rule,
 and on Robinhood Chain, where every rule rests on a read, it changes nothing.
@@ -801,7 +803,9 @@ is `sequencer_not_up` as well as the price rules that held, so no policy, not ev
 an `allow` meanwhile. Robinhood Chain has no sequencer feed, so its head is the yardstick (since 15.12): when the head
 the answer read (`context.token_pause.block_time` of `simulate_buy`) is more than 120 s old, as far ahead of the
 clock, or not read, the same rules that held are `head_not_current`, with the head in their evidence. `failed` and `unchecked` name the enforced rules that
-decided a `deny` or an `unknown`. A token refused before any quote (a look-alike, not on the list) is `deny` with the
+decided a `deny` or an `unknown`: on an `unknown`, `unchecked` is the list of the rules that stopped it, and each one's `reason`
+in `rules` says why. `allow_basis` and `unverified_rules` describe an `allow` only (`null` and `[]` otherwise), so a
+program reads `unchecked` there, not them. A token refused before any quote (a look-alike, not on the list) is `deny` with the
 quote's rules `not_reached`: a look-alike is never priced. When the issuer's list cannot be read, or the chain does not
 back a listing yet, the answer is still a 200 with `decision: "unknown"` (a listing the chain contradicts: `deny`); a
 quote source over its share is a 503 with `Retry-After`, as on `/api/simulate`. A contract another issuer lists on the same chain (Ondo on Robinhood Chain, Dinari on Base: `/verify` says `listed: true`, `issuer: "ondo"` or `"dinari"`) is `unknown`: `issuer_listed` and `not_lookalike` are `ok: null`, `reason: "other_issuer"`, with `evidence.listed_by`, and the answer's `issuer` is that issuer. The check reads the chain's own issuer's reference, multiplier and rules, so such a contract is neither denied as unlisted nor allowed; a rule that fails still makes it `deny`.

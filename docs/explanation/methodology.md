@@ -242,6 +242,9 @@ The issuer's list names the address; the chain must back it before it counts as 
   creation. A record counts only when our mirror of those logs, read from finalized blocks only, holds its creation.
 - **On Base, a second RPC confirms it**, run by another operator than the one we read the logs from, and the address
   carries Coinbase's pinned prefix `0xb200000000000000000000`.
+- **On Robinhood Chain, one RPC operator only.** No second public RPC is known for Robinhood Chain, and none is
+  configured, so no second operator confirms the factory's events there. Every answer that carries `issuer_factory`
+  says so: `rpc_sources: 1` and `known_limit`.
 
 A record on the list that fails is **held**: it gets no verdict, never `listed: true` and never `listed: false`.
 `/verify` answers `503` with a `reason`:
@@ -727,6 +730,8 @@ ships; earlier changes are listed as the page itself dated them.
 
 ## Known limitations
 
+- **Robinhood Chain's factory check rests on one RPC operator** (`issuer_factory.rpc_sources: 1`, with its
+  `known_limit`): on Base a second operator confirms each creation by its receipt; on Robinhood Chain none is known.
 - **Recorded, not live.** Readings are taken every 15 minutes. `latest` is the last recorded reading, and the site
   rereads the files every 5 minutes, so it can be up to about 20 minutes old in normal operation. `latest.age_s` says
   how old it is. Over 30 minutes the passport adds `reading_stale`, and the overview stops ranking the token.

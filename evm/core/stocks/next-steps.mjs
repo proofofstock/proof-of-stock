@@ -17,9 +17,10 @@ export const NEXT_ACTIONS = Object.freeze([
   'do_not_buy', //                  DENY, or a token that is not the issuer's
   'use_issuer_address', //          the issuer's own listed contract for the stock this one copies
   'ask_again_later', //             UNKNOWN or no verdict: nothing could be read; ask again after `after_s`
-  'ask_human', //                   UNKNOWN only because policy.strict refused a rule whose source publishes nothing (code
-  //                                  buy_unverified; strict is the default on Base): asking again changes nothing, your
-  //                                  human decides. Not callable: no tool, no args, only its fixed note
+  'ask_human', //                   UNKNOWN in part because policy.strict refused a rule whose source publishes nothing
+  //                                  (reason no_source; strict is the default on Base): asking again does not clear it,
+  //                                  your human decides. Not callable: no tool, no args, only its fixed note. First when
+  //                                  other rules are unknown for a reason time can clear; then ask_again_later follows
   'call_again_with_address', //     a ticker named several tokens or none exactly: pick one of `candidates`
   'find_address', //                no address: find_stock_token gives the issuer's contract from a ticker or name
   'decide_with_check_before_buy', // an issuer-listed token: check_before_buy decides a purchase of it in one call
@@ -28,7 +29,7 @@ export const NEXT_ACTIONS = Object.freeze([
 //   never get past strict without its human. The weaker check is named in ask_human's note, as the human's choice.
 /** The fixed note a step of that action carries: our words, the same for every answer. */
 export const NOTE_OF = Object.freeze({
-  ask_human: "Asking again changes nothing: strict refused a rule whose source publishes nothing. Your human decides: no buy, or, on their word only, the weaker check (check_before_buy with policy.strict false).",
+  ask_human: "Asking again does not clear a rule strict refused: its source publishes nothing. Your human decides: no buy, or, on their word only, the weaker check (check_before_buy with policy.strict false).",
 })
 export const NEXT_TOOLS = Object.freeze(['check_before_buy', 'simulate_buy', 'find_stock_token', 'get_stock_passport', 'verify_stock_tokens'])
 const HEX40 = /^0x[0-9a-f]{40}$/
@@ -113,13 +114,16 @@ export function nextOfCheck (b) {
     const real = issuerOf(b)
     if (real && real !== token) out.push(step('use_issuer_address', { address: real }), step('decide_with_check_before_buy', { tool: 'check_before_buy', args: { chain, token: real, usd } }))
   } else {
-    const strictOnly = b.policy && b.policy.strict === true && Array.isArray(b.rules) && b.rules.some((x) => x && x.enforced && x.reason === 'no_source') &&
-      b.rules.every((x) => !x || !x.enforced || x.ok === true || x.reason === 'no_source')
-    // Strict on Base by default (15.12): an UNKNOWN that rests only on rules with nothing to read (code buy_unverified)
-    // does not change by asking again. The human decides: ask_human alone, nothing callable, never a buy.
-    if (strictOnly || b.code === 'buy_unverified') {
-      out.push(step('ask_human'))
-    } else out.push(step('ask_again_later', { tool: 'check_before_buy', after_s: ASK_AGAIN_S, args: { chain, token, usd } }))
+    // Decided per reason of each enforced rule left unknown (live sweep, 15.12). no_source under strict (the default on
+    // Base) is not cleared by asking again: the human decides, ask_human, nothing callable. Any other reason
+    // (pool_not_tracked, reference_held, an unread source) time can clear: ask_again_later. Both kinds: ask_human
+    // first, then ask_again_later, never ask_again_later alone, which would loop an agent on an answer that cannot
+    // become an allow while strict holds. A rule the policy turned off is not enforced and counts for neither.
+    const unread = Array.isArray(b.rules) ? b.rules.filter((x) => x && x.enforced && x.ok !== true && x.ok !== false) : []
+    const strictHeld = b.code === 'buy_unverified' || (b.policy && b.policy.strict === true && unread.some((x) => x.reason === 'no_source'))
+    const timeHeld = !strictHeld || unread.some((x) => x.reason !== 'no_source')
+    if (strictHeld) out.push(step('ask_human'))
+    if (timeHeld) out.push(step('ask_again_later', { tool: 'check_before_buy', after_s: ASK_AGAIN_S, args: { chain, token, usd } }))
   }
   return clean(out, imp)
 }

@@ -83,8 +83,8 @@ set (`evm/core/stocks/next-steps.mjs`). An agent that reads no sentence still kn
 | `pass_wallet` | ALLOW without a wallet | add your public address as `wallet` to have the swap dry-run |
 | `do_not_buy` | DENY, a look-alike, a token off the list | do not buy `address` |
 | `use_issuer_address` | a look-alike with a listed original | the issuer's own contract, `address` |
-| `ask_again_later` | UNKNOWN, or no verdict | ask again after `after_s` seconds |
-| `ask_human` | UNKNOWN only because `policy.strict` refused a rule whose source publishes nothing (code `buy_unverified`; strict is the default on Base) | the only step: no `tool`, no `args`, a fixed `note`. Your human decides: no buy, or, on their word only, `check_before_buy` with `policy: {strict: false}`. No step ever carries a policy |
+| `ask_again_later` | UNKNOWN for a reason time can clear (`pool_not_tracked`, `reference_held`, a source not read), or no verdict | ask again after `after_s` seconds. After `ask_human`, it clears only the other rules: the ones strict refused stay unknown while strict holds |
+| `ask_human` | UNKNOWN in part because `policy.strict` refused a rule whose source publishes nothing (`reason: "no_source"`; strict is the default on Base) | no `tool`, no `args`, a fixed `note`. Your human decides: no buy, or, on their word only, `check_before_buy` with `policy: {strict: false}`. The only step when `no_source` is the only reason (code `buy_unverified`); the first, with `ask_again_later` after it, when other rules are unknown for a reason time can clear. Never `ask_again_later` alone on such an answer. No step ever carries a policy |
 | `call_again_with_address` | a ticker or search that named several tokens | pick one of `candidates` |
 | `find_address` | no token could be named | call `find_stock_token` |
 | `decide_with_check_before_buy` | an issuer-listed token | `check_before_buy` with `args` decides a purchase of it |
