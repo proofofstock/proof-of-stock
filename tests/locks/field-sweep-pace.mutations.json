@@ -29,6 +29,48 @@
       "find": "{ error('--base: https, or http on localhost'); return 2 }",
       "replace": "{ error('--base: https, or http on localhost') }",
       "expect": "FAIL main: the same refusal, without a request"
+    },
+    {
+      "name": "a 200 that is not JSON is skipped silently",
+      "find": "      if (!body || typeof body !== 'object') { failures.push(",
+      "replace": "      if (!body || typeof body !== 'object') { return null; failures.push(",
+      "expect": "FAIL an HTML 502 is printed as failed by its status, and an HTML page with a 200 as not JSON"
+    },
+    {
+      "name": "a failed group is swept anyway",
+      "find": "  const add = (tool, chain, body) => { if (!body) return;",
+      "replace": "  const add = (tool, chain, body) => { if (!body) body = {};",
+      "expect": "FAIL ...and what did answer is still swept: every group that answered, and none that failed"
+    },
+    {
+      "name": "co-issuers read from matches only",
+      "find": "  const rows = finds.flatMap((f) => (f ? [...(Array.isArray(f.co_issuer_matches) ? f.co_issuer_matches : []), ...(Array.isArray(f.matches) ? f.matches : [])] : []))",
+      "replace": "  const rows = finds.flatMap((f) => (f ? [...(Array.isArray(f.matches) ? f.matches : [])] : []))",
+      "expect": "FAIL the Ondo and Dinari tokens are read from co_issuer_matches, as the site answers"
+    },
+    {
+      "name": "no search for a missing co-issuer",
+      "find": "      finds.push(await get('find', `/api/find?chain=${chain}&q=${encodeURIComponent(q)}`))",
+      "replace": "      void q",
+      "expect": "FAIL no co-issuer in the first answers: each is searched on its own chain until found"
+    },
+    {
+      "name": "the search keeps going after a find",
+      "find": "      if (given[issuer] || coIssuerOf(finds, issuer, chain)) break",
+      "replace": "      if (given[issuer]) break",
+      "expect": "FAIL no co-issuer in the first answers: each is searched on its own chain until found"
+    },
+    {
+      "name": "a flag does not skip the search",
+      "find": "      if (given[issuer] || coIssuerOf(finds, issuer, chain)) break",
+      "replace": "      if (coIssuerOf(finds, issuer, chain)) break",
+      "expect": "FAIL ...and with --ondo and --dinari no search is made"
+    },
+    {
+      "name": "any co-issuer row, exact or not, other chain",
+      "find": "  return rows.find((x) => x.match_quality === 'exact') || rows[0] || null",
+      "replace": "  return rows[0] || null",
+      "expect": "FAIL ...an exact one on that chain first"
     }
   ]
 }

@@ -59,6 +59,12 @@
       "find": "  const content = (res.content || []).map((c, i, all) => (i === all.length - 1 && c.type === 'text' && /^\\{/.test(c.text) ? { ...c, text: JSON.stringify(sc) } : c))",
       "replace": "  const content = res.content",
       "expect": "FAIL ...and the JSON copy in content carries it too"
+    },
+    {
+      "name": "the MCP result never reaches the code the bomb is in",
+      "find": "function withNextResultUnguarded (name, args, res) {\n  if (!res || typeof res !== 'object' || !res.structuredContent) return res",
+      "replace": "function withNextResultUnguarded (name, args, res) {\n  if (!res || typeof res !== 'object' || !res.structuredContent || res.isError === false) return res",
+      "expect": "FAIL ...control: that result's throw did fire, and was caught by the guard"
     }
   ]
 }

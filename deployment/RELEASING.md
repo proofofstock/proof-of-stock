@@ -88,7 +88,8 @@ by design ([PUBLISHING.md](PUBLISHING.md) §1).
    memecoin named that word would be published as a copy of the share.
 8. **Fields that never say anything.** `node scripts/stocks/live-field-sweep.mjs` asks the live site, as a free client
    (at most 40 requests, 1.5 s apart, paced under the rate limit), for TSLAc, NVDAc and AAPLc on Base, TSLA and NVDA on
-   Robinhood Chain, one Ondo and one Dinari token, and prints per tool and chain the fields that are null on every
+   Robinhood Chain, one Ondo token on Robinhood Chain and one Dinari token on Base (found by the sweep itself;
+   `--ondo 0x…` or `--dinari 0x…` picks one), and prints per tool and chain the fields that are null on every
    answer, empty on every answer or the same on every token. Read it: such a field is a source not read there, or a
    fact to name as `not_reported` or `not_applicable` (`evm/core/stocks/sources.mjs`). The output stays on stdout and
    local; it goes into no PR, commit or release note.

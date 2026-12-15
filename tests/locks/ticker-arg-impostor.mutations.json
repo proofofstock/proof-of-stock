@@ -9,9 +9,9 @@
     {
       "name": "the look-alikes the search names are read as matches",
       "find": "...coExact]\n",
-      "replace": "...coExact, ...(Array.isArray(found.impostor_matches) ? found.impostor_matches.map((x) => ({ ...x, symbol: ticker, chain, match_quality: 'exact' })) : [])]\n",
+      "replace": "...coExact, ...(Array.isArray(found.impostor_matches) ? found.impostor_matches.map((x) => ({ ...x, symbol: ticker, match_quality: 'exact' })) : [])]\n",
       "expect": "FAIL ...nor a co-issuer match the same search calls a look-alike",
-      "why": "Re-aimed (outside review of #542): the look-alike carries the asked ticker, so it reaches byTicker and is dropped only by the look-alike gate."
+      "why": "Re-aimed (audit of #546): the look-alike rows carry the asked chain, as the search writes them, so this one reaches byTicker on its own and is dropped only by the look-alike gate."
     },
     {
       "name": "the match is exact whatever the search said",

@@ -1610,7 +1610,7 @@ plain sentence; a look-alike's own text is never in it), `data`, `evidence` (`ur
 | `issuer_listed` | `issuer_registry` | a registry snapshot (H2) added the token, **and the chain backs it** as `/verify` requires (a record the list locks hold is signalled once they release it, with the snapshot's time, and never if they do not) | the day's snapshot index, `registry_hash`, `prev_hash`, `list_url` (that exact list), `verify_url` |
 | `issuer_delisted` | `issuer_registry` | a snapshot no longer holds the token. Both carry the size of that snapshot's change (`data.added_in_snapshot`, `removed_in_snapshot`, `records_before`, `records_after`): a mass removal is visible on each of its signals | the same |
 | `multiplier_changed` | `issuer_registry` | the token's `multiplier` or `multiplier_pending` changed; `data.from`, `to`, `pending_from`, `pending_to` | the same |
-| `pause_changed` | `issuer_registry` | the token's pause flags on the issuer's list changed; `data.from`, `to` | the same |
+| `pause_changed` | `issuer_registry` | the token's pause flags on the issuer's list changed; `data.from`, `to`. After snapshots that could not read the pause, `from` is `null` and `data.last_read` (`paused`, `at`) is the last reading: when it changed in between is not known | the same |
 | `lookalike_opened` | `lookalike_archive` | a case opened in the look-alike archive (H1), observed (a backfilled case is not a signal) | the case events at that time, `verify_url` |
 | `lookalike_changed` | `lookalike_archive` | an open case now matches another way (`data.previous_kind`) | the same |
 | `lookalike_closed` | `lookalike_archive` | a case closed; `data.reason`: `listed_by_issuer`, `imitated_left_list`, `no_longer_matches` or `rule_narrowed` | the same |

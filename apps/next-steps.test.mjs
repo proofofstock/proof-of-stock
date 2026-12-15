@@ -99,8 +99,9 @@ console.log('a decorator never costs the answer (review of #543)')
   // A throw in withNextBody's own code, not only in a builder it calls (which nextFor guards on its own).
   const bomb2 = { body: { chain: 'base' }, get status () { throw new Error('boom') } }
   let out2, err2 = null
+  const f2 = decoratorFaults()
   try { out2 = withNextBody('get_stock_passport', bomb2, { chain: 'base' }) } catch (e) { err2 = e }
-  check('withNextBody: a throw in its own code returns the body as it was', err2 === null && out2 === bomb2.body, String(err2))
+  check('withNextBody: a throw in its own code returns the body as it was', err2 === null && out2 === bomb2.body && decoratorFaults() === f2 + 1, String(err2))
   check('nextFor: the same, no steps', nextFor('get_stock_passport', bomb.body, {}) === null)
   const seen = []
   const g = guarded(() => { throw new Error('x') }, (...a) => a[0], (e) => seen.push(e.message))
@@ -108,16 +109,21 @@ console.log('a decorator never costs the answer (review of #543)')
   // Every decorator, not two of six (outside review, 15.12): the HTTP fix line, the JSON-RPC message, the MCP result.
   const badBody = Object.defineProperty({}, 'error', { enumerable: true, get () { throw new Error('boom') } })
   let b3, e3 = null
+  const f3 = decoratorFaults()
   try { b3 = bodyWithFix('check_before_buy', 400, badBody) } catch (e) { e3 = e }
-  check('bodyWithFix: a throw returns the body as it was', e3 === null && b3 === badBody, String(e3))
+  check('bodyWithFix: a throw returns the body as it was', e3 === null && b3 === badBody && decoratorFaults() === f3 + 1, String(e3))
   const badMsg = { toString () { throw new Error('boom') } }
   let m3, e4 = null
+  const f4 = decoratorFaults()
   try { m3 = messageWithFix('check_before_buy', badMsg) } catch (e) { e4 = e }
-  check('messageWithFix: a throw returns the message as it was', e4 === null && m3 === badMsg, String(e4))
+  check('messageWithFix: a throw returns the message as it was', e4 === null && m3 === badMsg && decoratorFaults() === f4 + 1, String(e4))
   const badRes = Object.defineProperty({ isError: false, structuredContent: { chain: 'base', address: A, in_registry: true } }, 'content', { enumerable: true, get () { throw new Error('boom') } })
   let r3, e5 = null
+  const f5 = decoratorFaults()
   try { r3 = withNextResult('get_stock_passport', { chain: 'base' }, badRes) } catch (e) { e5 = e }
   check('withNextResult (MCP): a throw returns the tool result as it was', e5 === null && r3 === badRes, String(e5))
+  // Control (audit of #546): the bomb went off, so the check above proves the guard and not a path that never reached it.
+  check('...control: that result\'s throw did fire, and was caught by the guard', decoratorFaults() === f5 + 1, String(decoratorFaults() - f5))
   // A swallowed error is counted and goes to the journal, by the decorator's name and the error's class only.
   const journal = []
   setDecoratorLog((m) => journal.push(m))

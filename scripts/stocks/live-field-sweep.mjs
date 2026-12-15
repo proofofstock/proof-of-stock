@@ -6,7 +6,9 @@
 // the live answers, over several tokens. A person reads the output on release day (deployment/RELEASING.md).
 //
 // What it asks, of the public site only, as any free client would:
-//   /api/find for tsla, nvda and aapl (the addresses, and one Ondo and one Dinari token among them);
+//   /api/find for tsla, nvda and aapl (the addresses, and one Ondo and one Dinari token from co_issuer_matches); when
+//   no Ondo token on Robinhood Chain or no Dinari token on Base is among them, /api/find on that chain for msft, amzn
+//   and googl until one is (skipped for an issuer whose --ondo or --dinari is given);
 //   per token: /verify, /api/passport, /api/simulate and /api/check_before_buy, at $25, no wallet;
 //   /api/status once.
 // Tokens: TSLAc, NVDAc and AAPLc on Base (Coinbase), TSLA and NVDA on Robinhood Chain (Robinhood), one Ondo token on
@@ -28,6 +30,10 @@ export const USD = 25
 const UA = 'proofofstock-field-sweep'
 export const COST = Object.freeze({ find: 1, verify: 1, passport: 3, simulate: 10, check_before_buy: 10, status: 1 })
 export const QUERIES = Object.freeze(['tsla', 'nvda', 'aapl'])
+// Asked only when the queries above found no Ondo token on Robinhood Chain or no Dinari token on Base, on that chain,
+// until one is found (audit of #546: the first real run swept neither). --ondo and --dinari skip this.
+export const CO_QUERIES = Object.freeze(['msft', 'amzn', 'googl'])
+export const CO_ISSUERS = Object.freeze([['ondo', 'robinhood'], ['dinari', 'base']])
 // The primary issuer's tokens, by chain and symbol.
 export const PRIMARY = Object.freeze([
   ['base', 'coinbase', 'TSLAc'], ['base', 'coinbase', 'NVDAc'], ['base', 'coinbase', 'AAPLc'],
@@ -105,7 +111,18 @@ export function silentFields (bodies) {
   return out
 }
 
-/** The tokens to sweep, from the find answers: the primary ones by symbol, then the first Ondo and Dinari tokens. */
+/** One co-issuer's token from the find answers: on its list (co_issuer_matches), an exact match first. */
+export function coIssuerOf (finds, issuer, chain) {
+  const rows = finds.flatMap((f) => (f ? [...(Array.isArray(f.co_issuer_matches) ? f.co_issuer_matches : []), ...(Array.isArray(f.matches) ? f.matches : [])] : []))
+    .filter((x) => x && x.chain === chain && x.issuer === issuer && /^0x[0-9a-fA-F]{40}$/.test(String(x.address)))
+  return rows.find((x) => x.match_quality === 'exact') || rows[0] || null
+}
+
+/**
+ * The tokens to sweep, from the find answers: the primary ones by symbol, then one Ondo token on Robinhood Chain and one
+ * Dinari token on Base. A co-issuer's token is in a find answer's co_issuer_matches, not in matches (which hold the
+ * chain's primary issuer only): read there (audit of #546). An address passed with --ondo or --dinari wins.
+ */
 export function targetsOf (finds, { ondo = null, dinari = null } = {}) {
   const matches = finds.flatMap((f) => (f && Array.isArray(f.matches) ? f.matches : []))
   const out = []
@@ -115,7 +132,7 @@ export function targetsOf (finds, { ondo = null, dinari = null } = {}) {
     if (m) out.push({ chain, issuer, symbol, address: m.address }); else missing.push(`${symbol} on ${chain}`)
   }
   for (const [issuer, chain, given] of [['ondo', 'robinhood', ondo], ['dinari', 'base', dinari]]) {
-    const m = given ? { address: given, symbol: given } : matches.find((x) => x.chain === chain && x.issuer === issuer)
+    const m = given ? { address: given, symbol: given } : coIssuerOf(finds, issuer, chain)
     if (m) out.push({ chain, issuer, symbol: m.symbol, address: m.address }); else missing.push(`an ${issuer} token on ${chain} (pass --${issuer} 0x…)`)
   }
   return { targets: out, missing }
@@ -131,6 +148,8 @@ export async function sweep ({ base = 'https://proofofstock.com', fetchImpl = fe
       const r = await fetchImpl(base + url, { headers: { accept: 'application/json', 'user-agent': UA }, redirect: 'error', signal: AbortSignal.timeout(60e3) })
       const body = await r.json().catch(() => null)
       if (!r.ok) { failures.push(`${tool} ${url.split('?')[0]}: HTTP ${r.status}${body && body.code ? ` (${body.code})` : ''}`); return null }
+      // A 200 whose body is not a JSON object (a proxy's HTML page) is a failure, never a silent skip (audit of #546).
+      if (!body || typeof body !== 'object') { failures.push(`${tool} ${url.split('?')[0]}: HTTP ${r.status}, not a JSON object`); return null }
       return body
     } catch (e) { failures.push(`${tool} ${url.split('?')[0]}: ${String(e && e.message || e).slice(0, 120)}`); return null }
   }
@@ -138,7 +157,15 @@ export async function sweep ({ base = 'https://proofofstock.com', fetchImpl = fe
 
   const finds = []
   for (const q of QUERIES) finds.push(await get('find', `/api/find?q=${encodeURIComponent(q)}`))
-  const { targets, missing } = targetsOf(finds, { ondo, dinari })
+  // A co-issuer the queries did not reach is searched for on its own chain, a few more names, until one is found.
+  const given = { ondo, dinari }
+  for (const [issuer, chain] of CO_ISSUERS) {
+    for (const q of CO_QUERIES) {
+      if (given[issuer] || coIssuerOf(finds, issuer, chain)) break
+      finds.push(await get('find', `/api/find?chain=${chain}&q=${encodeURIComponent(q)}`))
+    }
+  }
+  const { targets, missing } = targetsOf(finds, given)
   for (const t of targets) {
     const qs = `chain=${t.chain}&address=${t.address}`
     add('verify', t.chain, await get('verify', `/verify?${qs}`))

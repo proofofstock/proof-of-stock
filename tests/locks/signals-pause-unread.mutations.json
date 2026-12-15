@@ -11,6 +11,30 @@
       "find": "      const pp = Array.isArray(p.paused) && !unreadPrev.has(a) ? p.paused : null, rp = Array.isArray(r.paused) && !unreadNext.has(a) ? r.paused : null",
       "replace": "      const pp = Array.isArray(p.paused) ? p.paused : null, rp = Array.isArray(r.paused) ? r.paused : null",
       "expect": "FAIL ...so the signals claim no unpause from it"
+    },
+    {
+      "name": "a change across an unread gap is lost",
+      "find": "      } else if (!pp && rp && unreadPrev.has(a)) {",
+      "replace": "      } else if (false) {",
+      "expect": "FAIL a pause change across an unread snapshot is said once"
+    },
+    {
+      "name": "the same flags across a gap are said as a change",
+      "find": "        if (last && JSON.stringify(last.paused) !== JSON.stringify(rp)) {",
+      "replace": "        if (last) {",
+      "expect": "FAIL ...the same flags on both sides of the gap claim nothing"
+    },
+    {
+      "name": "rows before the window are not read",
+      "find": "    noteRead(prevRow)\n",
+      "replace": "    if (Date.parse(row?.fetched_at) >= from) noteRead(prevRow)\n",
+      "expect": "FAIL ...also when the window starts after the last reading"
+    },
+    {
+      "name": "an unread snapshot overwrites the last reading",
+      "find": "if (a && Array.isArray(r.paused) && !unread.has(a)) lastRead.set(",
+      "replace": "if (a && Array.isArray(r.paused)) lastRead.set(",
+      "expect": "FAIL a pause change across an unread snapshot is said once"
     }
   ]
 }

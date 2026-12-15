@@ -92,15 +92,24 @@ function make ({ type, chain, token, related = null, symbol = null, at, summary,
  */
 export function registrySignals ({ chain, rows, from, origin, trusted = () => true }) {
   const out = []
+  // The last pause each address was READ with, and when: a snapshot that could not read it (pause_unread) keeps the one
+  // before. Kept across every row, those before `from` too, so a change across an unread gap is still said.
+  const lastRead = new Map()
+  const unreadOf = (rw) => new Set((Array.isArray(rw.pause_unread) ? rw.pause_unread : []).map((x) => String(x).toLowerCase()))
+  const noteRead = (rw) => {
+    if (!rw || !Array.isArray(rw.body)) return
+    const unread = unreadOf(rw)
+    for (const r of rw.body) { const a = r && addr(r.address); if (a && Array.isArray(r.paused) && !unread.has(a)) lastRead.set(a, { paused: r.paused, at: rw.fetched_at ?? null }) }
+  }
   for (let i = 1; i < (rows || []).length; i++) {
     const row = rows[i]?.row, prevRow = rows[i - 1]?.row
+    noteRead(prevRow)
     if (!row || !prevRow || !Array.isArray(row.body) || !Array.isArray(prevRow.body)) continue
     const at = Date.parse(row.fetched_at)
     if (!Number.isFinite(at) || at < from) continue
     // Keyed by the address as /verify reads it, lower case: a change of case at the issuer is not a delisting.
     const keyed = (body) => new Map(body.filter((r) => r && addr(r.address)).map((r) => [addr(r.address), r]))
     const prev = keyed(prevRow.body), next = keyed(row.body)
-    const unreadOf = (rw) => new Set((Array.isArray(rw.pause_unread) ? rw.pause_unread : []).map((x) => String(x).toLowerCase()))
     const unreadPrev = unreadOf(prevRow), unreadNext = unreadOf(row)
     const hex = String(row.hash || '').replace(/^sha256:/, '')
     // How big the snapshot's change was: a list that loses hundreds at once (a pruning, or a fault upstream) says so on
@@ -132,6 +141,17 @@ export function registrySignals ({ chain, rows, from, origin, trusted = () => tr
       if (pp && rp && JSON.stringify(pp) !== JSON.stringify(rp)) {
         out.push(make({ type: 'pause_changed', chain, token: t, symbol: r.symbol ?? null, at: row.fetched_at, idParts: [t, row.hash],
           summary: `The issuer's pause flags for ${sym(r.symbol, t)} on ${chain} changed from [${flags(pp)}] to [${flags(rp)}].`, data: { from: pp, to: rp }, evidence }))
+      } else if (!pp && rp && unreadPrev.has(a)) {
+        // ⚠ ACROSS AN UNREAD GAP (audit of #546, 15.12): the snapshot before could not read the pause, so this one is
+        //   compared with the last one that did. A difference is a change, said with from: null, since when it happened
+        //   inside the gap is not known; the last reading and its time are in last_read. The same flags, or no reading
+        //   ever, claim nothing.
+        const last = lastRead.get(a)
+        if (last && JSON.stringify(last.paused) !== JSON.stringify(rp)) {
+          out.push(make({ type: 'pause_changed', chain, token: t, symbol: r.symbol ?? null, at: row.fetched_at, idParts: [t, row.hash],
+            summary: `The issuer's pause flags for ${sym(r.symbol, t)} on ${chain} are now [${flags(rp)}]; they were [${flags(last.paused)}] when last read, and could not be read in between, so when they changed is not known.`,
+            data: { from: null, to: rp, last_read: { paused: last.paused, at: last.at } }, evidence }))
+        }
       }
     }
     for (const [a, p] of prev) {

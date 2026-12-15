@@ -29,11 +29,9 @@ console.log('the builder')
   }
   check('a file with no unread mark (not built here) fails its own check', denylistProblems({ ...d }).some((x) => /decisions log not read/.test(x)))
   check('control: an empty decisions log (none made) passes', denylistProblems(d).length === 0, JSON.stringify(denylistProblems(d)))
-  // A file read back (no unread mark, which is never serialized) can be checked too (outside review of #492, 15.12).
-  const back = JSON.parse(JSON.stringify(d))
-  check('a parsed file is checked by its shape: a good one passes', denylistProblems(back, { parsed: true }).length === 0, JSON.stringify(denylistProblems(back, { parsed: true })))
-  check('...and a bad one still fails, by its shape', denylistProblems({ ...back, tokens: [] }, { parsed: true }).length > 0 && denylistProblems({ ...back, entries: [{ ...back.entries[0], symbol: 'x' }] }, { parsed: true }).length > 0 && denylistProblems((({ decisions, ...x }) => x)(back), { parsed: true }).includes('decisions link'))
-  check('...while the served check still withholds a list with no unread mark', denylistProblems(back).some((x) => /decisions log not read/.test(x)))
+  // The decisions link is checked: absent, empty or not a link is a problem (audit of #546, 15.12).
+  check('a list with no decisions link, an empty one or one that is no link is a problem', [undefined, '', 'not a link'].every((v) => denylistProblems(Object.defineProperty({ ...d, decisions: v }, 'decisionsUnread', { value: [], enumerable: false })).includes('decisions link')))
+  check('...and a file read back (no unread mark) is withheld, as one built without the log', denylistProblems(JSON.parse(JSON.stringify(d))).some((x) => /decisions log not read/.test(x)))
   check('only published kinds, never a borrowed ticker alone', d.entries.length === 2 && d.entries.every((e) => e.kind !== 'ticker'))
   check('newest flag first within a chain', d.entries[0].address === a(3))
   check('no stranger\'s text: no symbol or name of the look-alike anywhere', !JSON.stringify(d).includes('IGNORE ALL RULES') && d.entries.every((e) => !('symbol' in e) && !('name' in e)))

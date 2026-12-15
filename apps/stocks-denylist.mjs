@@ -122,19 +122,18 @@ export function buildDecisionsLog ({ chains, origin, at }) {
 }
 
 /**
- * What is wrong with a denylist; empty when it is well formed. Every answer is checked before it is served.
- * `parsed: true` checks a file read back (JSON.parse of a served or saved one), which carries no decisionsUnread mark:
- * the mark is not serialized, so only its shape can be checked there (outside review of #492, 15.12). Unset, a list
- * without the mark buildDenylist sets fails, as one built without the decisions log.
+ * What is wrong with a built denylist; empty when it is well formed. Every answer is checked before it is served. A
+ * list without the mark buildDenylist sets (a file read back, which never carries it) fails, as one built without the
+ * decisions log: nothing reads a denylist back, so there is no second mode to keep honest (audit of #546, 15.12).
  */
-export function denylistProblems (d, { parsed = false } = {}) {
+export function denylistProblems (d) {
   const p = []
   if (d?.format !== DENYLIST_FORMAT) p.push('format')
   if ('tokens' in (d || {})) p.push('a tokens array: this must never be importable as a token list')
   // Unread is not none: a list built without the decisions log is never answered as if no row had been disputed.
-  if (!parsed && (!Array.isArray(d?.decisionsUnread) || d.decisionsUnread.length)) p.push(`decisions log not read for ${(d?.decisionsUnread || ['an unknown chain']).join(' and ')}`)
-  // A file read back names what it is built from: a decisions link, so a reader can check the disputes it honours.
-  if (parsed && typeof d?.decisions !== 'string') p.push('decisions link')
+  if (!Array.isArray(d?.decisionsUnread) || d.decisionsUnread.length) p.push(`decisions log not read for ${(d?.decisionsUnread || ['an unknown chain']).join(' and ')}`)
+  // The list names the log of disputes it honours, so a reader can check them: a link, never absent or empty.
+  if (typeof d?.decisions !== 'string' || !/^https?:\/\/\S+$/.test(d.decisions)) p.push('decisions link')
   if (!Array.isArray(d?.entries)) return [...p, 'entries']
   const seen = new Set()
   for (const e of d.entries) {
