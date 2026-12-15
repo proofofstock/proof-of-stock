@@ -1,0 +1,58 @@
+{
+  "_finding": "Owner, 16.12: /badge.svg left the edge as public, max-age=14400 (the CDN cached the .svg and its Browser Cache TTL rewrote the server's minute). The badge is now private, max-age=60 (no-store with no answer), which the CDN neither caches nor rewrites; nginx and the kill switch pass it on as it is, and the canary checks it as a browser gets it.",
+  "target": "scripts/canary.mjs",
+  "runner": [
+    "node",
+    "scripts/canary.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "any cache time passes",
+      "find": "Number(m[1]) > BADGE_MAX_AGE_S) bad.push",
+      "replace": "Number(m[1]) > 86400) bad.push",
+      "expect": "FAIL the badge check fails, and only it, when: badge-lookalike-300"
+    },
+    {
+      "name": "a badge with no Cache-Control passes",
+      "find": "|| !m || Number(m[1]) > BADGE_MAX_AGE_S)",
+      "replace": "|| (m && Number(m[1]) > BADGE_MAX_AGE_S))",
+      "expect": "FAIL the badge check fails, and only it, when: badge-no-max-age"
+    },
+    {
+      "name": "a public badge passes",
+      "find": " || /(?:^|[,\\s])public(?:$|[,\\s])/i.test(cc)",
+      "replace": "",
+      "expect": "FAIL the badge check fails, and only it, when: badge-both"
+    },
+    {
+      "name": "private is not required",
+      "find": "!/(?:^|[,\\s])private(?:$|[,\\s])/i.test(cc) || ",
+      "replace": "",
+      "expect": "FAIL the badge check fails, and only it, when: badge-no-private"
+    },
+    {
+      "name": "the look-alike is not asked",
+      "find": "[['listed', KNOWN.listed.address], ['look-alike', KNOWN.lookalike.address]]",
+      "replace": "[['listed', KNOWN.listed.address]]",
+      "expect": "FAIL the badge check fails, and only it, when: badge-lookalike-300"
+    },
+    {
+      "name": "the listed token is not asked",
+      "find": "[['listed', KNOWN.listed.address], ['look-alike', KNOWN.lookalike.address]]",
+      "replace": "[['look-alike', KNOWN.lookalike.address]]",
+      "expect": "FAIL the badge check fails, and only it, when: badge-listed-300"
+    },
+    {
+      "name": "a badge that is not a 200 passes",
+      "find": "if (r.status !== 200 || !/(?:^|[,\\s])private",
+      "replace": "if (!/(?:^|[,\\s])private",
+      "expect": "FAIL the badge check fails, and only it, when: badge-503"
+    },
+    {
+      "name": "the canary's limit drifts from the server's",
+      "find": "export const BADGE_MAX_AGE_S = 60\n",
+      "replace": "export const BADGE_MAX_AGE_S = 300\n",
+      "expect": "FAIL ...and holds the cache header the server code sets for the badge"
+    }
+  ]
+}

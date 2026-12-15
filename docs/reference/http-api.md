@@ -239,10 +239,15 @@ cannot be moved onto a page about another token. It never shows a price, has no 
 
 | State | Color, mark | Headline | `Cache-Control` |
 |---|---|---|---|
-| `listed` | green, ✓ | `Issuer-listed · NVDAc · Coinbase` | `public, max-age=300` |
-| `impostor` | red, ✗ | `Imitates NVDAc`, or `Copies the issuer's naming` | `public, max-age=60` |
-| `not_listed` | grey, • | `Not in the Coinbase registry` | `public, max-age=60` |
+| `listed` | green, ✓ | `Issuer-listed · NVDAc · Coinbase` | `private, max-age=60` |
+| `impostor` | red, ✗ | `Imitates NVDAc`, or `Copies the issuer's naming` | `private, max-age=60` |
+| `not_listed` | grey, • | `Not in the Coinbase registry` | `private, max-age=60` |
 | `unavailable` | amber, ? | `Registry unavailable` | `no-store` |
+
+A badge decided from a list whose last read failed (`list_proof.stale`) is `no-store` too. The badge is `private` so
+that no shared cache, the CDN included, keeps it or stretches its time: a browser keeps it a minute at most, and a
+token delisted or flagged loses its badge within that. The canary checks it from outside, as a browser gets it
+(`deployment/CLOUDFLARE.md` says why).
 
 `impostor` is shown only for the strong kinds (`registry_symbol`, `issuer_name_suffix`, `registry_name`, `name_and_symbol`). `unavailable` covers a
 registry never read or older than 900 s, an unknown chain and a malformed address. The second line is

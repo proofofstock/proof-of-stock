@@ -1,0 +1,41 @@
+{
+  "_finding": "Owner, 16.12: /badge.svg left the edge as public, max-age=14400 (the CDN cached the .svg and its Browser Cache TTL rewrote the server's minute). The badge is now private, max-age=60 (no-store with no answer), which the CDN neither caches nor rewrites; nginx and the kill switch pass it on as it is, and the canary checks it as a browser gets it.",
+  "target": "deployment/nginx/proofofstock.xyz.conf",
+  "runner": [
+    "node",
+    "deployment/nginx/nginx-conf.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "nginx sets the badge's Cache-Control",
+      "find": "        proxy_pass http://127.0.0.1:3005/stocks/badge.svg;\n",
+      "replace": "        proxy_pass http://127.0.0.1:3005/stocks/badge.svg;\n        add_header Cache-Control \"public, max-age=14400\" always;\n",
+      "expect": "FAIL a badge leaves nginx with the app's own Cache-Control"
+    },
+    {
+      "name": "nginx hides the app's header on the badge",
+      "find": "        proxy_pass http://127.0.0.1:3005/stocks/badge.svg;\n",
+      "replace": "        proxy_pass http://127.0.0.1:3005/stocks/badge.svg;\n        proxy_hide_header Cache-Control;\n",
+      "expect": "FAIL a badge leaves nginx with the app's own Cache-Control"
+    },
+    {
+      "name": "nginx gives the badge an expiry",
+      "find": "        proxy_pass http://127.0.0.1:3005/stocks/badge.svg;\n",
+      "replace": "        proxy_pass http://127.0.0.1:3005/stocks/badge.svg;\n        expires 4h;\n",
+      "expect": "FAIL a badge leaves nginx with the app's own Cache-Control"
+    },
+    {
+      "name": "the .com root caches what it proxies",
+      "find": "        proxy_pass http://127.0.0.1:3005/stocks/;\n",
+      "replace": "        proxy_pass http://127.0.0.1:3005/stocks/;\n        proxy_cache pos;\n",
+      "expect": "FAIL a badge leaves nginx with the app's own Cache-Control"
+    },
+    {
+      "name": "the agent test badge on .xyz sets its own header",
+      "find": "    location ~ \"^/agent-test/at_[0-9a-f]{32}/badge\\.svg$\" {\n        access_log /var/log/pos/access.log pos_badge;\n",
+      "replace": "    location ~ \"^/agent-test/at_[0-9a-f]{32}/badge\\.svg$\" {\n        access_log /var/log/pos/access.log pos_badge;\n        add_header Cache-Control \"public, max-age=3600\";\n",
+      "expect": "FAIL a badge leaves nginx with the app's own Cache-Control",
+      "occurrences": 2
+    }
+  ]
+}

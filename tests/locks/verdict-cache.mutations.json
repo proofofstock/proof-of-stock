@@ -8,14 +8,14 @@
   "mutations": [
     {
       "name": "a listed badge is cached five minutes again",
-      "find": "      const cache = st === 'unavailable' || lp?.stale ? 'no-store' : 'public, max-age=60'",
-      "replace": "      const cache = st === 'unavailable' || lp?.stale ? 'no-store' : st === 'listed' ? 'public, max-age=300' : 'public, max-age=60'",
+      "find": "      const cache = st === 'unavailable' || lp?.stale ? 'no-store' : 'private, max-age=60'",
+      "replace": "      const cache = st === 'unavailable' || lp?.stale ? 'no-store' : st === 'listed' ? 'private, max-age=300' : 'private, max-age=60'",
       "expect": "FAIL a \"listed\" badge is cached no longer than /verify's answer"
     },
     {
       "name": "a badge from a failed read is cached",
-      "find": "      const cache = st === 'unavailable' || lp?.stale ? 'no-store' : 'public, max-age=60'",
-      "replace": "      const cache = st === 'unavailable' ? 'no-store' : 'public, max-age=60'",
+      "find": "      const cache = st === 'unavailable' || lp?.stale ? 'no-store' : 'private, max-age=60'",
+      "replace": "      const cache = st === 'unavailable' ? 'no-store' : 'private, max-age=60'",
       "expect": "FAIL a badge decided from the last good copy of a failed read is not stored"
     },
     {
@@ -36,5 +36,6 @@
       "replace": "'cache-control': 'public, max-age=300' })",
       "expect": "FAIL /api/impostors for every chain, one not checked: that chain's error, not stored"
     }
-  ]
+  ],
+  "_reaimed_1612": "The badge's header became private, max-age=60 (owner, 16.12); the two badge mutations follow it, same breakage."
 }

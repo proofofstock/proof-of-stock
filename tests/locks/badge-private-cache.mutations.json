@@ -1,0 +1,40 @@
+{
+  "_finding": "Owner, 16.12: /badge.svg left the edge as public, max-age=14400 (the CDN cached the .svg and its Browser Cache TTL rewrote the server's minute). The badge is now private, max-age=60 (no-store with no answer), which the CDN neither caches nor rewrites; nginx and the kill switch pass it on as it is, and the canary checks it as a browser gets it.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the badge public again",
+      "find": "      const cache = st === 'unavailable' || lp?.stale ? 'no-store' : 'private, max-age=60'",
+      "replace": "      const cache = st === 'unavailable' || lp?.stale ? 'no-store' : 'public, max-age=60'",
+      "expect": "FAIL badge: a listed token is private, max-age=60, never public"
+    },
+    {
+      "name": "a listed badge kept five minutes",
+      "find": "      const cache = st === 'unavailable' || lp?.stale ? 'no-store' : 'private, max-age=60'",
+      "replace": "      const cache = st === 'unavailable' || lp?.stale ? 'no-store' : st === 'listed' ? 'private, max-age=300' : 'private, max-age=60'",
+      "expect": "FAIL badge: a listed token is private, max-age=60, never public"
+    },
+    {
+      "name": "a not-listed badge public",
+      "find": "      const cache = st === 'unavailable' || lp?.stale ? 'no-store' : 'private, max-age=60'",
+      "replace": "      const cache = st === 'unavailable' || lp?.stale ? 'no-store' : st === 'listed' ? 'private, max-age=60' : 'public, max-age=60'",
+      "expect": "FAIL badge: a token not listed is private, max-age=60 too"
+    },
+    {
+      "name": "the ? badge kept a minute",
+      "find": "      const cache = st === 'unavailable' || lp?.stale ? 'no-store' : 'private, max-age=60'",
+      "replace": "      const cache = 'private, max-age=60'",
+      "expect": "FAIL badge: a junk request is still a 200 image"
+    },
+    {
+      "name": "a ? badge from a stale registry kept a minute",
+      "find": "      const cache = st === 'unavailable' || lp?.stale ? 'no-store' : 'private, max-age=60'",
+      "replace": "      const cache = r.status === 'ok' && lp?.stale ? 'no-store' : st === 'unavailable' && CHAINS[c] ? 'private, max-age=60' : st === 'unavailable' ? 'no-store' : 'private, max-age=60'",
+      "expect": "FAIL badge: ...and that \"?\" badge, even for a token the old list named, is no-store"
+    }
+  ]
+}

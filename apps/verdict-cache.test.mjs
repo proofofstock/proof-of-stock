@@ -47,9 +47,10 @@ try {
   const v = await get(`/verify?chain=base&address=${LISTED}`)
   check('/verify, the yardstick: a listed answer for a minute', v.status === 200 && cc(v) === 'public, max-age=60', cc(v))
   const b = await get(`/badge.svg?chain=base&address=${LISTED}`)
-  check('a "listed" badge is cached no longer than /verify\'s answer', b.status === 200 && (await b.text()).includes('Issuer-listed') && cc(b) === 'public, max-age=60', cc(b))
+  // The badge keeps /verify's minute but is private (owner, 16.12): the CDN would cache a public .svg and stretch its time.
+  check('a "listed" badge is cached no longer than /verify\'s answer', b.status === 200 && (await b.text()).includes('Issuer-listed') && cc(b) === 'private, max-age=60', cc(b))
   const bi = await get(`/badge.svg?chain=base&address=${IMP}`)
-  check('...and a look-alike\'s badge the same', bi.status === 200 && cc(bi) === 'public, max-age=60', cc(bi))
+  check('...and a look-alike\'s badge the same', bi.status === 200 && cc(bi) === 'private, max-age=60', cc(bi))
   const tl = await get(TOKEN_LIST_PATH)
   check('the token list is cached no longer than /verify\'s answer', tl.status === 200 && cc(tl) === 'public, max-age=60', cc(tl))
   const dl = await get('/denylist.json')

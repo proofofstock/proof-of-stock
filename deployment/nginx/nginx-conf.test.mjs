@@ -64,6 +64,22 @@ console.log('simulate_buy: the wallet only in a body the logs never write (docs/
     return rx || prefix || null
   }
   const lands = (b, path) => { const l = choose(b, path); return l ? b.slice(l.at, b.indexOf('\n    }', l.at)) : '' }
+  // The badges' Cache-Control is the app's alone (owner, 16.12): `private, max-age=60` or `no-store`, so the CDN neither
+  // caches nor rewrites it (deployment/CLOUDFLARE.md). Wherever a host serves a badge, nginx neither sets, hides nor
+  // ignores that header, and caches nothing itself: not in the location nginx picks, not at the server level.
+  const CC = /add_header\s+Cache-Control|\bexpires\s|proxy_hide_header\s+Cache-Control|proxy_ignore_headers[^;]*Cache-Control|\bproxy_cache\s/i
+  const badgeOdd = []
+  let badgeServed = 0
+  for (const b of blocks) {
+    const top = b.replace(/\n {4}location [^\n]*\{[\s\S]*?\n {4}\}/g, '')
+    for (const path of ['/badge.svg', '/agent-test/at_' + 'a'.repeat(32) + '/badge.svg']) {
+      const l = lands(b, path)
+      if (!/proxy_pass http:\/\/127\.0\.0\.1:3005\/stocks/.test(l)) continue
+      badgeServed++
+      if (CC.test(l) || CC.test(top)) badgeOdd.push((b.match(/server_name ([^;]+);/) || [])[1] + ' ' + path)
+    }
+  }
+  check('a badge leaves nginx with the app\'s own Cache-Control: no location or server that serves one sets, hides or ignores it, or caches', badgeServed === 4 && badgeOdd.length === 0, `${badgeServed} served; ${badgeOdd.join(' | ')}`)
   const odd = []
   for (const b of blocks) for (const path of ['/api/simulate.json', '/api/simulate/x', '/api/simulate/.env', '/api/simulatex']) if (!/return 404;/.test(lands(b, path)) || !/pos_simulate/.test(lands(b, path))) odd.push((b.match(/server_name ([^;]+);/) || [])[1] + ' ' + path)
   check('/api/simulate.json, /api/simulate/x and /api/simulate/.env land in the quiet 404 location on every host, the exact path in its own', odd.length === 0 && blocks.every((b) => /location = \/api\/simulate/.test(lands(b, '/api/simulate'))), odd.join(' | '))

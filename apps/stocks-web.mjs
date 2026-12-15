@@ -2663,9 +2663,9 @@ export function createStocksWeb ({
       const md = rel.endsWith('.md') ? { link: `<${docUrl(site, rel)}>; rel="canonical"` } : {}
       return send(res, 200, docs.get(rel), rel.endsWith('.json') ? 'application/schema+json; charset=utf-8' : 'text/markdown; charset=utf-8', { 'cache-control': 'private, max-age=300', vary: 'Accept', 'access-control-allow-origin': '*', ...md })
     }
-    // The badge: an image other pages embed. It answers from memory, is cached at the CDN and is not rate limited per
-    // address of the requester, because image proxies fetch it from a handful of addresses. It is always 200: a broken
-    // image on someone else's page would read as our outage.
+    // The badge: an image other pages embed. It answers from memory and is not rate limited per address of the
+    // requester, because image proxies fetch it from a handful of addresses. It is always 200: a broken image on someone
+    // else's page would read as our outage.
     if (sub === '/badge.svg') {
       const c = url.searchParams.get('chain'), a = url.searchParams.get('address')
       const r = CHAINS[c] ? verifyOf(c, a) : { status: 'unavailable', body: { address: a } }
@@ -2673,7 +2673,10 @@ export function createStocksWeb ({
       // The cache /verify gives the same answer (audit, 08.12): a "listed" badge outlived the listing by up to five minutes
       // in a shared cache, and one decided from a list whose last read failed was cached too.
       const lp = r.status === 'ok' ? r.body.list_proof ?? proofOf(c, registries.get(c)) : null
-      const cache = st === 'unavailable' || lp?.stale ? 'no-store' : 'public, max-age=60'
+      // `private` (owner, 16.12): the CDN caches a public .svg by its extension and its Browser Cache TTL then rewrites
+      // our max-age to hours (deployment/CLOUDFLARE.md). A private answer is neither cached nor rewritten at the edge, so
+      // a browser keeps the badge no longer than this, and a delisted or flagged token loses its badge within a minute.
+      const cache = st === 'unavailable' || lp?.stale ? 'no-store' : 'private, max-age=60'
       analytics.embed(clientIp(req), req.headers, 'badge')
       return send(res, 200, badgeSvg(r, { address: String(a || '').toLowerCase() }), 'image/svg+xml; charset=utf-8', { 'cache-control': cache, 'access-control-allow-origin': '*' })
     }

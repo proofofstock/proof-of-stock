@@ -1177,6 +1177,11 @@ console.log('verify and badge')
   check('badge: an SVG naming the listed token and printing its address', badge.status === 200 && /image\/svg\+xml/.test(badge.headers.get('content-type')) && svg.includes('Issuer-listed · NVDAc · Coinbase') && svg.includes('0xaaaa…aaaa'))
   const junk = await get('/stocks/badge.svg?chain=nope&address=x')
   check('badge: a junk request is still a 200 image, in the "?" state, not cached', junk.status === 200 && (await junk.text()).includes('Registry unavailable') && junk.headers.get('cache-control') === 'no-store')
+  // The badge's cache header per state (owner, 16.12): private, so the CDN neither caches it nor rewrites its max-age
+  // (deployment/CLOUDFLARE.md); a minute in the browser for every state with an answer, no-store for the "?" one.
+  const notBadge = await get('/stocks/badge.svg?chain=base&address=' + X)
+  check('badge: a listed token is private, max-age=60, never public (the CDN would rewrite it to hours)', badge.headers.get('cache-control') === 'private, max-age=60', badge.headers.get('cache-control'))
+  check('badge: a token not listed is private, max-age=60 too', notBadge.status === 200 && (await notBadge.text()).includes('0xeeee') && notBadge.headers.get('cache-control') === 'private, max-age=60', notBadge.headers.get('cache-control'))
   // A chain named after an Object.prototype member used to pass the CHAINS[c] check and crash the handler with a 500.
   for (const [i, c] of ['constructor', '__proto__', 'toString', 'hasOwnProperty'].entries()) {
     const from = { headers: { 'x-real-ip': '198.51.100.' + (60 + i) } } // its own address: the checks above spent the shared quota
@@ -1201,7 +1206,9 @@ console.log('verify and badge')
   const stale = await fetch(`http://127.0.0.1:${p6}/stocks/verify?chain=base&address=${X}`)
   check('verify: a registry older than 15 minutes is 503, never "not listed"', stale.status === 503 && stale.headers.get('cache-control') === 'no-store' && (await stale.json()).listed === undefined)
   const sb = await (await fetch(`http://127.0.0.1:${p6}/stocks/badge.svg?chain=base&address=${X}`)).text()
+  const sbRes = await fetch(`http://127.0.0.1:${p6}/stocks/badge.svg?chain=base&address=${A}`)
   check('badge: ...and the badge says "?" with the address, still a 200', sb.includes('Registry unavailable') && sb.includes('0xeeee…eeee'))
+  check('badge: ...and that "?" badge, even for a token the old list named, is no-store', (await sbRes.text()).includes('Registry unavailable') && sbRes.headers.get('cache-control') === 'no-store', sbRes.headers.get('cache-control'))
   await app6.stop()
 }
 {

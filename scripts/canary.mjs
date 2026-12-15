@@ -8,7 +8,8 @@
 //   - each issuer list hashed here, from the issuer's own API, equals our list_proof.addresses_sha256 (one retry six
 //     minutes later, since the issuer may have changed its list between our read and this one);
 //   - the passport's on-chain price evidence, called again at its block on the public RPC, returns the same bytes;
-//   - the old host (proofofstock.xyz) answers its machine paths itself, with no redirect (MACHINE_PATHS).
+//   - the old host (proofofstock.xyz) answers its machine paths itself, with no redirect (MACHINE_PATHS);
+//   - the badge reaches a browser private and with the cache time the server set (BADGE_MAX_AGE_S), not a CDN's.
 // Any failure exits non-zero: a red run, which the host's stp-health reads from GitHub and alerts on. The workflow gives
 // it no secrets (security audit, 08.12); run by hand with STP_ALERT_TELEGRAM_TOKEN and STP_ALERT_TELEGRAM_CHAT set, it
 // also sends one Telegram message (scripts/lib/alert.mjs).
@@ -70,6 +71,13 @@ export const MACHINE_PATHS = Object.freeze([
   { path: `/api/agent-test/${NO_TEST}/answers`, method: 'POST', body: '{}', want: [404] },
 ])
 const FROZEN_LIST = /^\/api\/list\/[0-9a-f]{64}\/addresses$/
+
+// The badge's cache time, as apps/stocks-web.mjs sets it for every state with an answer: `private, max-age=60`. On
+// 07.12 every badge reached browsers as `public, max-age=14400`: the CDN cached the .svg and its Browser Cache TTL
+// rewrote the server's shorter time, so a token delisted or flagged kept its old badge on other people's pages for
+// hours. Since 16.12 the badge is private, which the CDN neither caches nor rewrites (deployment/CLOUDFLARE.md); this
+// checks it from outside, as a browser gets it. canary.test.mjs holds the number to the server code.
+export const BADGE_MAX_AGE_S = 60
 
 // It names itself in every request to our own site, so the visit counter can leave it out: the runners' addresses
 // change, the name does not (apps/stocks-analytics.mjs IGNORE_UA).
@@ -183,6 +191,17 @@ export async function runCanary ({ site = 'https://proofofstock.com', oldHost = 
     if (e.evidence !== 'onchain') return { ok: true, detail: `evidence ${e.evidence}: nothing to replay` }
     const call = await getJson(fetchImpl, e.rpc, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_call', params: [{ to: e.multicall, data: e.calldata }, '0x' + Number(e.block_number).toString(16)] }) })
     return { ok: call.body?.result === e.return_data, detail: `block ${e.block_number}, ${call.body?.result === e.return_data ? 'same bytes' : 'DIFFERENT bytes'}` }
+  })
+  // The badge as a browser gets it, for a listed token and for a look-alike: private, and no longer than the server's.
+  await run('the badge keeps the cache time the server sets', async () => {
+    const bad = []
+    for (const [what, address] of [['listed', KNOWN.listed.address], ['look-alike', KNOWN.lookalike.address]]) {
+      const r = await fetchImpl(`${S}/badge.svg?chain=base&address=${address}`, { signal: AbortSignal.timeout(20_000), headers: { 'user-agent': CANARY_UA } })
+      const cc = String(r.headers?.get?.('cache-control') || '')
+      const m = /(?:^|[,\s])max-age=(\d+)/i.exec(cc)
+      if (r.status !== 200 || !/(?:^|[,\s])private(?:$|[,\s])/i.test(cc) || /(?:^|[,\s])public(?:$|[,\s])/i.test(cc) || !m || Number(m[1]) > BADGE_MAX_AGE_S) bad.push(`${what}: HTTP ${r.status}, ${cc || 'no Cache-Control'} (want private, max-age at most ${BADGE_MAX_AGE_S})`)
+    }
+    return { ok: bad.length === 0, detail: bad.join('; ') || `private, at most ${BADGE_MAX_AGE_S} s, listed and look-alike` }
   })
   void status
   return out

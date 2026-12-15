@@ -336,6 +336,18 @@ console.log('both hosts: proofofstock.xyz and proofofstock.com (docs/domain-move
   const sim = await handle(new Request(COM + '/api/simulate', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }), tripped, { fetchImpl: origin })
   const pageCom = await handle(new Request(COM + '/demo'), tripped, { fetchImpl: origin })
   check('tripped, a request on .com: every verdict path answers 503 (GET and POST), a page passes', blockedCom.length === 0 && sim.status === 503 && pageCom.status === 200 && passedThrough.join() === '/demo', blockedCom.join('; '))
+  // The badge's Cache-Control is the app's (owner, 16.12): `private, max-age=60`, so the CDN neither caches nor rewrites
+  // it (deployment/CLOUDFLARE.md). The switch hands the origin's answer back as it is, headers and all; its own 503 on a
+  // badge is no-store, so a "suspended" answer is never kept in a browser after the trip is cleared.
+  const badgeOrigin = async () => new Response('<svg/>', { status: 200, headers: { 'content-type': 'image/svg+xml; charset=utf-8', 'cache-control': 'private, max-age=60' } })
+  const open_ = { POS_KS: { get: async () => null } }
+  const passedBadge = await handle(new Request(COM + '/badge.svg?chain=base&address=' + B(1)), open_, { fetchImpl: badgeOrigin })
+  check('not tripped: the badge passes with the origin\'s Cache-Control unchanged (private, max-age=60)', passedBadge.status === 200 && passedBadge.headers.get('cache-control') === 'private, max-age=60', passedBadge.headers.get('cache-control'))
+  const blockedBadge = await handle(new Request(COM + '/badge.svg?chain=base&address=' + B(1)), tripped, { fetchImpl: badgeOrigin })
+  check('tripped: the badge is the switch\'s own 503, no-store', blockedBadge.status === 503 && blockedBadge.headers.get('cache-control') === 'no-store', `${blockedBadge.status} ${blockedBadge.headers.get('cache-control')}`)
+  const oddTrip = { POS_KS: { get: async (k) => (k === 'trip' ? { get at () { throw new Error('old record') } } : null) } }
+  const blockedOdd = await handle(new Request(COM + '/badge.svg'), oddTrip, { fetchImpl: badgeOrigin })
+  check('...and when the trip record is odd, its plain 503 is no-store too', blockedOdd.status === 503 && blockedOdd.headers.get('cache-control') === 'no-store', `${blockedOdd.status} ${blockedOdd.headers.get('cache-control')}`)
   // The example routes (outside review of #275): each verdict host routed whole, so no spelling of a path misses the
   // worker at the edge; the older names keep /mcp only, and every route sits in its own zone.
   const toml = fs.readFileSync(new URL('./wrangler.toml.example', import.meta.url), 'utf8')

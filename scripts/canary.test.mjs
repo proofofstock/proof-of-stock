@@ -4,7 +4,7 @@
 //
 // Run: node scripts/canary.test.mjs
 import fs from 'node:fs'
-import { runCanary, KNOWN, MACHINE_PATHS, OLD_HOST } from './canary.mjs'
+import { runCanary, KNOWN, MACHINE_PATHS, OLD_HOST, BADGE_MAX_AGE_S } from './canary.mjs'
 import { addressesSha256 } from '../evm/core/stocks/list-proof.mjs'
 import { toolsFor } from '../apps/stocks-mcp-http.mjs'
 
@@ -40,6 +40,12 @@ function world (broken = null, calls = []) {
     if (u.includes('/verify?chain=base&address=' + KNOWN.listed.address)) return json(200, { listed: broken !== 'delisted', symbol: 'NVDAc', list_proof: (broken === 'com-no-proof' && host !== OLD_HOST) ? undefined : { addresses_sha256: broken === 'hash' ? 'f'.repeat(64) : cbSha, addresses_url: (broken === 'no-frozen' && host === OLD_HOST) ? undefined : host + '/api/list/' + 'a'.repeat(64) + '/addresses' } })
     if (u.includes('/verify?chain=base&address=' + KNOWN.lookalike.address)) return json(200, { listed: broken === 'impostor-listed', impostor: {} })
     if (u.includes('/verify?chain=robinhood')) return json(200, { listed: false, list_proof: { addresses_sha256: rhSha, addresses_url: (broken === 'no-rh-frozen' && host === OLD_HOST) ? undefined : host + '/api/list/' + 'c'.repeat(64) + '/addresses' } })
+    // The badge on the site itself: the server's private minute, or the CDN's 4 hours (07.12), or another fault.
+    if (!old && new URL(u).pathname === '/badge.svg') {
+      const listed = u.includes(KNOWN.listed.address)
+      const cc = broken === 'badge-cdn-ttl' ? 'public, max-age=14400' : broken === 'badge-no-cc' ? null : broken === 'badge-public' ? 'public, max-age=60' : broken === 'badge-no-max-age' ? 'private' : broken === 'badge-no-private' ? 'max-age=60' : broken === 'badge-both' ? 'public, private, max-age=60' : broken === 'badge-lookalike-300' && !listed ? 'private, max-age=300' : broken === 'badge-listed-300' && listed ? 'private, max-age=300' : 'private, max-age=60'
+      return { status: broken === 'badge-503' ? 503 : 200, ok: broken !== 'badge-503', headers: new Headers(cc ? { 'cache-control': cc } : {}), text: async () => '<svg/>' }
+    }
     if (u.endsWith('/mcp')) return json(200, { result: { tools: (broken === 'mcp' ? KNOWN.tools.slice(1) : KNOWN.tools).map((name) => ({ name })) } })
     if (u.startsWith('https://api.coinbase.com')) return json(200, { tokens: CB.map((contract_address) => ({ contract_address })) })
     if (u.startsWith('https://api.robinhood.com')) return json(200, { assets: RH.map((contractAddress) => ({ deployments: [{ chainId: 4663, contractAddress }] })) })
@@ -58,6 +64,16 @@ check('a healthy site passes every check', ok.length >= 9 && failing(ok).length 
 for (const [b, name] of [['page', 'page'], ['stale', 'status fresh'], ['delisted', 'a listed token is listed, with its proof'], ['impostor-listed', 'a known look-alike is not listed'], ['mcp', 'the MCP server lists its tools'], ['hash', 'base list hash equals the issuer\'s'], ['replay', 'price evidence replays on chain']]) {
   const rs = await run(b)
   check(`fails, and only there, when: ${name}`, failing(rs).includes(name), JSON.stringify(failing(rs)))
+}
+// The badge as a browser gets it (07.12, 16.12): private and no longer than the server's minute, listed and look-alike.
+const BADGE = 'the badge keeps the cache time the server sets'
+for (const b of ['badge-cdn-ttl', 'badge-no-cc', 'badge-public', 'badge-no-max-age', 'badge-no-private', 'badge-both', 'badge-lookalike-300', 'badge-listed-300', 'badge-503']) {
+  const rs = await run(b)
+  check(`the badge check fails, and only it, when: ${b}`, failing(rs).join() === BADGE, JSON.stringify(failing(rs)))
+}
+{
+  const web = fs.readFileSync(new URL('../apps/stocks-web.mjs', import.meta.url), 'utf8')
+  check('...and holds the cache header the server code sets for the badge', web.includes(`lp?.stale ? 'no-store' : 'private, max-age=${BADGE_MAX_AGE_S}'`))
 }
 // The old host's machine paths (docs/domain-move-tz.md rule 2): asked without following a redirect, every one of them.
 const OLDCHECK = 'proofofstock.xyz answers its machine paths without a redirect'

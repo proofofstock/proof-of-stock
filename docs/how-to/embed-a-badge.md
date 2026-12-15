@@ -40,7 +40,8 @@ The link takes a reader to the token's passport, where the verdict comes with it
 
 - The badge answers for the **address in its URL**. Put the address of the token you are writing about, and check it is
   the one your page names.
-- A listed badge is cached for 5 minutes, the others for 1: a change in the issuer's list reaches your page within that.
+- A badge is kept for a minute at most, and only in the visitor's browser (`private`): a change in the issuer's list
+  reaches your page within that.
 - It always answers 200 with an SVG, even for a malformed address (then amber): a broken image on your page would read
   as an outage. A program that needs the verdict itself should call [`/verify`](../reference/http-api.md#route-verify).
 - Listed says whose contract it is, not that its price is fair or that it is safe to buy.

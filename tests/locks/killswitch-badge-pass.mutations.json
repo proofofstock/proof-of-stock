@@ -1,0 +1,22 @@
+{
+  "_finding": "Owner, 16.12: /badge.svg left the edge as public, max-age=14400 (the CDN cached the .svg and its Browser Cache TTL rewrote the server's minute). The badge is now private, max-age=60 (no-store with no answer), which the CDN neither caches nor rewrites; nginx and the kill switch pass it on as it is, and the canary checks it as a browser gets it.",
+  "target": "deployment/cloudflare/killswitch/worker.mjs",
+  "runner": [
+    "node",
+    "deployment/cloudflare/killswitch/killswitch.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the switch rewrites the origin's Cache-Control",
+      "find": "  return answer || fetchImpl(request)\n",
+      "replace": "  if (answer) return answer\n  const o = await fetchImpl(request)\n  const h = new Headers(o.headers); h.set('cache-control', 'public, max-age=14400')\n  return new Response(o.body, { status: o.status, headers: h })\n",
+      "expect": "FAIL not tripped: the badge passes with the origin's Cache-Control unchanged"
+    },
+    {
+      "name": "the switch's plain 503 may be cached",
+      "find": "answer = new Response('{\"error\":\"verdicts suspended\"}', { status: 503, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })",
+      "replace": "answer = new Response('{\"error\":\"verdicts suspended\"}', { status: 503, headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=300' } })",
+      "expect": "FAIL ...and when the trip record is odd, its plain 503 is no-store too"
+    }
+  ]
+}
