@@ -372,8 +372,8 @@ console.log('rules with nothing to read: basis, and the strict policy (owner, 01
   check('Robinhood Chain, the price over the one pool\'s mid by more than the limit: deny (over_limit) on the measured impact', rhOver.decision === 'deny' && rule(rhOver, 'max_price_impact').reason === 'over_limit' && rule(rhOver, 'max_price_impact').value > 0.02, JSON.stringify(rule(rhOver, 'max_price_impact')))
   const rhThin = decide(world({ ...rhAll, rhMid: midAt(90), args: { wallet: W } }))
   check('Robinhood Chain, the price past pool_thin over the one pool\'s mid: the quote is not the price, deny (no_fit_quote)', rhThin.decision === 'deny' && rule(rhThin, 'simulated_buy').reason === 'no_fit_quote', JSON.stringify(rule(rhThin, 'simulated_buy')))
-  check('every rule carries a basis from the fixed list; only those two rules rest on nothing to read, and only simulated_buy on a quote alone', [cbLax, rhFull, rhDefault, decide(world())].every((a) => a.rules.every((x) => BASES.includes(x.basis) && (x.basis === 'checked' || (x.basis === 'not_reported' && ['trading_not_halted', 'multiplier_not_pending'].includes(x.rule)) || (x.basis === 'quote_only' && x.rule === 'simulated_buy')))))
-  check('not_applicable is no basis any more: nothing holds because a chain has no such rules', BASES.join() === 'checked,not_reported,quote_only')
+  check('every rule carries a basis from the fixed list; only those two rules rest on nothing to read, and only simulated_buy on a quote alone', [cbLax, rhFull, rhDefault, decide(world())].every((a) => a.rules.every((x) => BASES.includes(x.basis) && (x.basis === 'checked' || (x.basis === 'not_reported' && ['trading_not_halted', 'multiplier_not_pending'].includes(x.rule)) || (x.basis === 'quote_only' && x.rule === 'simulated_buy') || (x.basis === 'deepest_pool_only' && x.rule === 'pool_not_drained_24h')))))
+  check('not_applicable is no basis any more: nothing holds because a chain has no such rules', BASES.join() === 'checked,not_reported,quote_only,deepest_pool_only')
   // Base without a wallet (sourceless-checks audit, 15.12): simulated_buy held on a quote alone is named, never "checked".
   const sbNoWallet = rule(cbLax, 'simulated_buy')
   check('no wallet: simulated_buy holds with basis quote_only, and the allow names it beside the two not_reported rules', sbNoWallet.ok === true && sbNoWallet.basis === 'quote_only' && cbLax.unverified_rules.includes('simulated_buy') && /simulated_buy \(quote_only\) on the quote alone, with no dry run because no wallet was given/.test(cbLax.summary), JSON.stringify([sbNoWallet.basis, cbLax.unverified_rules, cbLax.summary]))
@@ -381,7 +381,7 @@ console.log('rules with nothing to read: basis, and the strict policy (owner, 01
   check('...with a wallet and its dry run succeeding: basis checked, not named', cbWallet.decision === 'allow' && rule(cbWallet, 'simulated_buy').basis === 'checked' && !cbWallet.unverified_rules.includes('simulated_buy') && !/quote_only/.test(cbWallet.summary), JSON.stringify([cbWallet.decision, cbWallet.unverified_rules]))
   const qoStrict = decide(world({ pp: { reference: { halted: false } }, args: { policy: { strict: true, multiplier_not_pending: false } } }))
   check('...strict leaves quote_only held: the evidence exists, a wallet gets it; the allow is partly_unverified', qoStrict.decision === 'allow' && rule(qoStrict, 'simulated_buy').ok === true && JSON.stringify(qoStrict.unverified_rules) === '["simulated_buy"]' && qoStrict.allow_basis === 'partly_unverified', JSON.stringify([qoStrict.decision, qoStrict.unverified_rules]))
-  check('NAMED_BASES is exactly not_reported and quote_only; strict refuses only not_reported', NAMED_BASES.join() === 'not_reported,quote_only' && NO_SOURCE_BASES.join() === 'not_reported')
+  check('NAMED_BASES is exactly not_reported, quote_only and deepest_pool_only; strict refuses only not_reported', NAMED_BASES.join() === 'not_reported,quote_only,deepest_pool_only' && NO_SOURCE_BASES.join() === 'not_reported')
   check('strict never turns a failed rule into unknown: a deny stays a deny', decide(world({ args: { policy: { strict: true } }, pp: { reference: { halted: true } } })).decision === 'deny')
   check('strict does not touch a rule that is off', (() => { const a = decide(world({ args: { policy: { strict: true, max_premium: null } } })); return rule(a, 'max_premium').reason === 'turned_off' && rule(a, 'max_premium').enforced === false })())
   check('strict with the pending multiplier turned off on Base: only the halt, if unreported, is left', decide(world({ args: { policy: { strict: true, multiplier_not_pending: false } } })).decision === 'allow')
@@ -613,8 +613,26 @@ console.log('the pools of a route across venues, and a sell-back not read (outsi
   check('KyberSwap through the tracked pool only, alive and quiet: held', rule(kOk, 'pool_not_drained_24h').ok === true && rule(kOk, 'pool_not_drained_24h').evidence.pools_checked.join() === POOL)
   const kFell = decide(world({ ...on, quote: kyber([POOL, E]), pp: life([{ event: 'drained', at: 'x', pool: E }]) }))
   check('KyberSwap through a second pool that drained: deny (pool_fell), though the deepest pool is fine', kFell.decision === 'deny' && rule(kFell, 'pool_not_drained_24h').reason === 'pool_fell' && rule(kFell, 'pool_not_drained_24h').evidence.pools_checked.includes(E))
+  // Owner, 15.12 (option 1): a route through the tracked deepest pool and others holds on the deepest's silence, basis
+  // deepest_pool_only, the others named unchecked in the rule, in unverified_rules and in the sentence.
   const kQuiet = decide(world({ ...on, quote: kyber([POOL, E]), pp: life() }))
-  check('...the same route with no event: the second pool is not tracked, so unknown, never held', rule(kQuiet, 'pool_not_drained_24h').ok === null && rule(kQuiet, 'pool_not_drained_24h').reason === 'pool_not_tracked' && kQuiet.decision === 'unknown')
+  const kq = rule(kQuiet, 'pool_not_drained_24h')
+  check('KyberSwap split through the tracked deepest pool and a second, no event: held on the deepest alone, basis deepest_pool_only, the second unchecked', kq.ok === true && kq.basis === 'deepest_pool_only' && JSON.stringify(kq.evidence.unchecked_pools) === JSON.stringify([E]), JSON.stringify(kq))
+  // A split route has no one pool's mid, so max_price_impact is off here: the allow is what is being read.
+  const kAllow = decide(world({ quote: kyber([POOL, E]), pp: life(), args: { policy: { pool_not_drained_24h: true, max_price_impact: null } } }))
+  check('...named in the answer: unverified_rules, partly_unverified, and the sentence counts the unchecked pools', kAllow.decision === 'allow' && kAllow.allow_basis === 'partly_unverified' && kAllow.unverified_rules.includes('pool_not_drained_24h') && /pool_not_drained_24h \(deepest_pool_only\) on the deepest pool alone, the route's 1 other pool unchecked/.test(kAllow.summary), JSON.stringify([kAllow.decision, kAllow.unverified_rules, kAllow.summary]))
+  const kHop = decide(world({ ...on, quote: { source: 'kyberswap', route: { kind: 'aggregator', pools: ['uniswap-v3', 'aerodrome-cl'], hops: 2, splits: 1, pool_ids: [E, POOL, V4] } }, pp: life() }))
+  check('...a two-hop route through it: held, both other pools unchecked', rule(kHop, 'pool_not_drained_24h').basis === 'deepest_pool_only' && rule(kHop, 'pool_not_drained_24h').evidence.unchecked_pools.length === 2, JSON.stringify(rule(kHop, 'pool_not_drained_24h')))
+  const kStrict = decide(world({ ...on, quote: kyber([POOL, E]), pp: life(), args: { policy: { pool_not_drained_24h: true, strict: true } } }))
+  check('...strict leaves deepest_pool_only held: the route was read for falls, only the silence is the deepest\'s', rule(kStrict, 'pool_not_drained_24h').ok === true && rule(kStrict, 'pool_not_drained_24h').basis === 'deepest_pool_only')
+  const kOnly = decide(world({ ...on, quote: kyber([POOL]), pp: life() }))
+  check('...the tracked pool alone: held, basis checked, nothing unchecked', rule(kOnly, 'pool_not_drained_24h').basis === 'checked' && rule(kOnly, 'pool_not_drained_24h').evidence.unchecked_pools === undefined)
+  const kNone = decide(world({ ...on, quote: kyber([E, V4]), pp: life() }))
+  check('a route that touches no tracked pool: unknown (pool_not_tracked), never held on the deepest pool it does not use', rule(kNone, 'pool_not_drained_24h').ok === null && rule(kNone, 'pool_not_drained_24h').reason === 'pool_not_tracked' && kNone.decision === 'unknown')
+  const kFell2 = decide(world({ ...on, quote: kyber([POOL, E]), pp: life([{ event: 'drop', at: 'x', pool: E }]) }))
+  check('a fall recorded on the second pool of a route through the deepest: deny (pool_fell), never deepest_pool_only', kFell2.decision === 'deny' && rule(kFell2, 'pool_not_drained_24h').reason === 'pool_fell')
+  const kDown = decide(world({ ...on, quote: kyber([POOL, E]), pp: { latest: { liquidity: { deepest_pool_life: { pool: POOL, state: 'alive', last_at: LIFE_AT, pending_fall: { kind: 'drain', since: 'x' } }, pool_events_24h: [] } } } }))
+  check('...and the deepest falling right now (held as pending): unknown, not held on its silence', rule(kDown, 'pool_not_drained_24h').reason === 'pool_fall_pending')
   const kNull = decide(world({ ...on, quote: kyber(null), pp: life() }))
   check('a route with a hop that names no pool (pool_ids null): unknown, though the deepest pool is alive', rule(kNull, 'pool_not_drained_24h').reason === 'pool_not_tracked' && rule(kNull, 'pool_not_drained_24h').evidence.route_pools_named === false)
   const kOld = decide(world({ ...on, quote: kyber(undefined), pp: life() }))
@@ -656,7 +674,14 @@ console.log('the pools of a route across venues, and a sell-back not read (outsi
   const kFirst = decide(world({ ...on, quote: kyber([E, POOL]), pp: life([{ event: 'drained', at: 'x', pool: E }]) }))
   check('the pool that fell is the first of the route, not the last: still seen', rule(kFirst, 'pool_not_drained_24h').reason === 'pool_fell')
   const kFirstQuiet = decide(world({ ...on, quote: kyber([E, POOL]), pp: life() }))
-  check('...and quiet, the untracked first pool keeps it unknown', rule(kFirstQuiet, 'pool_not_drained_24h').reason === 'pool_not_tracked')
+  check('...and quiet, the untracked first pool is named unchecked, the rule held on the deepest alone', rule(kFirstQuiet, 'pool_not_drained_24h').basis === 'deepest_pool_only' && rule(kFirstQuiet, 'pool_not_drained_24h').evidence.unchecked_pools.join() === E)
+  // A Uniswap v4 pool has no address: the quoter's single-pool route names it by its pool id alone (quote-uniswap.mjs).
+  const v4Route = { route: { kind: 'single_pool', pools: ['uniswap-v4-3000-60'], hops: 1, pool_ids: [V4] } }
+  check('routePoolsOf: a Uniswap v4 single-pool route is its pool id; two ids, or an id beside a pool address, are not taken', JSON.stringify(routePoolsOf({ result: 'ok', ...v4Route })) === JSON.stringify([V4]) && routePoolsOf({ result: 'ok', route: { ...v4Route.route, pool_ids: [V4, '0x' + 'cd'.repeat(32)] } }) === null && routePoolsOf({ result: 'ok', route: { ...v4Route.route, pool: POOL } }) === null && routePoolsOf({ result: 'ok', route: { ...v4Route.route, pool_ids: [POOL] } }) === null)
+  const v4Ok = decide(world({ ...on, quote: v4Route, pp: life([], V4) }))
+  check('a Uniswap v4 route through the tracked v4 pool, quiet: held, basis checked (no longer pool_not_tracked)', rule(v4Ok, 'pool_not_drained_24h').ok === true && rule(v4Ok, 'pool_not_drained_24h').basis === 'checked', JSON.stringify(rule(v4Ok, 'pool_not_drained_24h')))
+  const v4Fell = decide(world({ ...on, quote: v4Route, pp: life([{ event: 'drained', at: 'x', pool: V4.toUpperCase().replace('0X', '0x') }], V4) }))
+  check('...and its recorded fall: deny (pool_fell)', v4Fell.decision === 'deny' && rule(v4Fell, 'pool_not_drained_24h').reason === 'pool_fell')
   check('a single-pool route that says it has more hops, or names pool_ids beside its pool, is not taken at its word', routePoolsOf({ result: 'ok', route: { kind: 'single_pool', pool: POOL, hops: 2 } }) === null && routePoolsOf({ result: 'ok', route: { kind: 'single_pool', pool: POOL, hops: 1, pool_ids: [POOL, E] } }) === null && routePoolsOf({ result: 'ok', route: { kind: 'single_pool', pool: POOL, hops: 1 } }).join() === POOL)
   const revUnread = decide(world({ sell: { result: 'unknown', reason: 'timed_out' }, args: { wallet: W }, simulation: { result: 'would_revert', wallet: W, head_block: 1, revert: { kind: 'token_rule' } } }))
   check('a dry run that would revert is a deny even when the sell-back was not read', revUnread.decision === 'deny' && rule(revUnread, 'simulated_buy').reason === 'would_revert')
@@ -957,10 +982,16 @@ console.log('the source lock: every rule declares, per chain, what it rests on (
   const rhAll = { chain: 'robinhood', verify: rhV, pp: rhRef, quote: { source: 'kyberswap' }, sell: { ...okSell, source: 'kyberswap' }, rhMid: MID, simulation: DRY_OK, args: { wallet: W, policy: { pool_not_drained_24h: true } } }
   const baseAll = { args: { policy: { pool_not_drained_24h: true } } }
   const holdsOutside = (a, chain) => a.rules.filter((x) => x.ok === true && !holdingBasesOf(x.rule, chain).includes(x.basis)).map((x) => `${x.rule}:${x.basis}`)
+  // A route through the tracked deepest pool and a second one: pool_not_drained_24h holds on deepest_pool_only (15.12).
+  const SECOND = '0x' + 'e1'.repeat(20)
+  const splitRoute = { kind: 'aggregator', pools: ['uniswap-v3', 'aerodrome-cl'], hops: 1, splits: 2, pool_ids: [POOL, SECOND] }
+  const baseSplit = { quote: { source: 'kyberswap', route: splitRoute }, args: { policy: { pool_not_drained_24h: true, max_price_impact: null } } }
+  const rhSplit = { ...rhAll, quote: { source: 'kyberswap', route: splitRoute } }
   const worlds = {
-    base: [baseAll, {}, { pp: { reference: { halted: null } } }, { pp: { reference: { halted: false } } }, { args: { wallet: W }, simulation: DRY_OK }],
-    robinhood: [rhAll, { chain: 'robinhood', verify: rhV, pp: rhRef }, { ...rhAll, pp: { reference: { kind: 'token_bid_ask_mid', halted: null } } }, { ...rhAll, pp: { ...rhRef, issuer: { multiplier_pending: null } } }],
+    base: [baseAll, {}, { pp: { reference: { halted: null } } }, { pp: { reference: { halted: false } } }, { args: { wallet: W }, simulation: DRY_OK }, baseSplit],
+    robinhood: [rhAll, { chain: 'robinhood', verify: rhV, pp: rhRef }, { ...rhAll, pp: { reference: { kind: 'token_bid_ask_mid', halted: null } } }, { ...rhAll, pp: { ...rhRef, issuer: { multiplier_pending: null } } }, rhSplit],
   }
+  check('the split-route worlds hold pool_not_drained_24h on deepest_pool_only on both chains, so the declaration is met', [world(baseSplit), world(rhSplit)].map(decide).every((a) => a.rules.find((x) => x.rule === 'pool_not_drained_24h')?.basis === 'deepest_pool_only' && a.rules.find((x) => x.rule === 'pool_not_drained_24h')?.ok === true), JSON.stringify([world(baseSplit), world(rhSplit)].map(decide).map((a) => a.rules.find((x) => x.rule === 'pool_not_drained_24h'))))
   for (const [c, ws] of Object.entries(worlds)) {
     ws.forEach((w, k) => {
       const a = decide(world(w))

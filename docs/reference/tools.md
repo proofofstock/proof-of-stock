@@ -273,7 +273,7 @@ rule by rule, in the same order.
 | `max_price_impact` | 0.02 | `max_price_impact`: the effective price at most that fraction above a pool mid read with the quote; unknown (`no_mid_at_quote`) where none was read |
 | `require_dry_run` | `false` | `simulated_buy` also needs a wallet and a dry run that would succeed (a fit quote is always needed). With a wallet, a sale of the tokens that buy left that reverts, by any revert, fails the rule, `sell_reverted` (since 09.12), and so does one under the router's minimum on an exit quoted at its own block, `sell_tax_suspected`; a dry run with no sale run after it makes the rule `unknown` with `sell_leg_not_run`, and a sale that could not be read `unknown` with `sell_leg_unknown`, strict or not: the decision is never ALLOW. A wallet given and no dry run in the answer at all is `unknown` too, `dry_run_missing` |
 | `multiplier_not_pending` | `true` | `multiplier_not_pending`: no change of the share multiplier pending; on Base `basis: not_reported` (Coinbase publishes no pending multiplier), so `unknown` (`no_source`) under `strict`; `unknown` (`no_source`) where the list carries no multiplier |
-| `pool_not_drained_24h` | `true` (since 15.12) | `pool_not_drained_24h`: no `drop`, `drained` or `gone` of the quoted or deepest pool in 24 h; `unknown` where pool life does not track the pool, or the tracked pool is drained or gone already (`pool_down`) |
+| `pool_not_drained_24h` | `true` (since 15.12) | `pool_not_drained_24h`: no `drop`, `drained` or `gone` of the quoted or deepest pool in 24 h; `unknown` where the route does not go through the pool pool life tracks (`pool_not_tracked`), or the tracked pool is drained or gone already (`pool_down`); a route through it and other pools holds on its silence alone, `basis` `deepest_pool_only`, the others in `evidence.unchecked_pools` |
 | `strict` | Base `true`, Robinhood Chain `false` | any rule: one that holds only because the issuer publishes nothing to check (`basis: not_reported`: Base halts and pending multipliers) is `unknown` instead, `reason: "no_source"`. On by default on Base (since 15.12), so a Base answer is never `allow` today; `strict: false`, sent explicitly, is the weaker check that lets those rules hold unchecked. On Robinhood Chain every rule rests on a read, so it changes nothing there |
 
 A number field set to `null` turns its rule off (`enforced: false`, `reason: "turned_off"`). Always enforced, never in
@@ -284,7 +284,7 @@ a policy: `issuer_listed`, `not_lookalike`, `trading_not_halted`, `transfers_all
 `structuredContent` is the HTTP answer: `summary` (the lead sentence: the decision, the issuer's symbol for a listed
 token, and the rules that decided it, by name, with their numbers), `decision`, `rules` (each
 `{ rule, ok, value, limit, evidence, basis, reason?, enforced }`, `basis` being `checked`,
-`not_reported` or `quote_only`: `simulated_buy` held on a quote alone, with no wallet and so no dry run), `failed`, `unchecked`, `policy` and `policy_source`,
+`not_reported`, `quote_only` (`simulated_buy` held on a quote alone, with no wallet and so no dry run) or `deepest_pool_only` (`pool_not_drained_24h` held on the deepest pool's silence, the route's other pools unchecked)), `failed`, `unchecked`, `policy` and `policy_source`,
 `list_proof`, `use_instead` (for a look-alike, the listed contract), `quote` (the fit quote's source, time, tokens out,
 effective price and minimum received), `simulate_outcome`, `wallet_checked` (the wallet itself is never echoed),
 `disclaimer` and `links`.

@@ -80,8 +80,8 @@
     },
     {
       "name": "silence on one tracked pool covers the quoted one too",
-      "find": "!pools.every((x) => x === life.tracked_pool)",
-      "replace": "!pools.includes(life.tracked_pool)",
+      "find": "!quoted.includes(life.tracked_pool)) return r('pool_not_drained_24h', null",
+      "replace": "!pools.includes(life.tracked_pool)) return r('pool_not_drained_24h', null",
       "expect": "FAIL the quoted pool is not the one pool life tracks"
     },
     {
@@ -116,8 +116,8 @@
     },
     {
       "name": "not_applicable comes back as a basis",
-      "find": "export const BASES = Object.freeze(['checked', 'not_reported', 'quote_only'])",
-      "replace": "export const BASES = Object.freeze(['checked', 'not_reported', 'quote_only', 'not_applicable'])",
+      "find": "export const BASES = Object.freeze(['checked', 'not_reported', 'quote_only', 'deepest_pool_only'])",
+      "replace": "export const BASES = Object.freeze(['checked', 'not_reported', 'quote_only', 'deepest_pool_only', 'not_applicable'])",
       "expect": "FAIL not_applicable is no basis any more"
     },
     {
@@ -230,8 +230,8 @@
     },
     {
       "name": "a route whose pools are not all named passes on the deepest pool",
-      "find": "  if (quoted == null) return r('pool_not_drained_24h', null, { limit: POOL_WINDOW_S, evidence: ev, reason: 'pool_not_tracked' })\n",
-      "replace": "",
+      "find": "  const quoted = routePoolsOf(sim.quote)\n",
+      "replace": "  const quoted = routePoolsOf(sim.quote) ?? (passport.latest && passport.latest.dex_pool ? [low(passport.latest.dex_pool)] : [])\n",
       "expect": "FAIL a route with a hop that names no pool"
     },
     {
@@ -284,7 +284,7 @@
     },
     {
       "name": "a single-pool route is taken at its word",
-      "find": "ADDRESS.test(String(route.pool || '')) && !(route.hops > 1) && route.pool_ids == null ?",
+      "find": "ADDRESS.test(String(route.pool || '')) && route.pool_ids == null ?",
       "replace": "ADDRESS.test(String(route.pool || '')) ?",
       "expect": "FAIL a single-pool route that says it has more hops"
     },
@@ -491,6 +491,78 @@
       "find": "  if (sb.source != null) ev.venue = sb.source\n",
       "replace": "",
       "expect": "FAIL ...the same tokens' best exit on the other venue is read"
+    },
+    {
+      "name": "a route that touches no tracked pool is held on the deepest",
+      "find": "!quoted.includes(life.tracked_pool)) return r('pool_not_drained_24h', null",
+      "replace": "false) return r('pool_not_drained_24h', null",
+      "expect": "FAIL a route that touches no tracked pool: unknown (pool_not_tracked), never held on the deepest pool it does not use"
+    },
+    {
+      "name": "back to every route pool being the tracked one (option 1 undone)",
+      "find": "!quoted.includes(life.tracked_pool)) return r('pool_not_drained_24h', null",
+      "replace": "!quoted.every((x) => x === life.tracked_pool)) return r('pool_not_drained_24h', null",
+      "expect": "FAIL KyberSwap split through the tracked deepest pool and a second, no event: held on the deepest alone, basis deepest_pool_only, the second unchecked"
+    },
+    {
+      "name": "a route with unchecked pools is held as checked",
+      "find": "unchecked_pools: unchecked }, basis: 'deepest_pool_only' })",
+      "replace": "unchecked_pools: unchecked } })",
+      "expect": "FAIL KyberSwap split through the tracked deepest pool and a second, no event: held on the deepest alone, basis deepest_pool_only, the second unchecked"
+    },
+    {
+      "name": "the unchecked pools are not listed",
+      "find": "events: [], unchecked_pools: unchecked }",
+      "replace": "events: [] }",
+      "expect": "FAIL KyberSwap split through the tracked deepest pool and a second, no event: held on the deepest alone, basis deepest_pool_only, the second unchecked"
+    },
+    {
+      "name": "deepest_pool_only is not named in an allow",
+      "find": "export const NAMED_BASES = Object.freeze(['not_reported', 'quote_only', 'deepest_pool_only'])",
+      "replace": "export const NAMED_BASES = Object.freeze(['not_reported', 'quote_only'])",
+      "expect": "FAIL ...named in the answer: unverified_rules, partly_unverified, and the sentence counts the unchecked pools"
+    },
+    {
+      "name": "the sentence does not name deepest_pool_only",
+      "find": "    deepOnly ? `pool_not_drained_24h (deepest_pool_only)",
+      "replace": "    false ? `pool_not_drained_24h (deepest_pool_only)",
+      "expect": "FAIL ...named in the answer: unverified_rules, partly_unverified, and the sentence counts the unchecked pools"
+    },
+    {
+      "name": "strict refuses deepest_pool_only",
+      "find": "export const NO_SOURCE_BASES = Object.freeze(['not_reported'])",
+      "replace": "export const NO_SOURCE_BASES = Object.freeze(['not_reported', 'deepest_pool_only'])",
+      "expect": "FAIL ...strict leaves deepest_pool_only held: the route was read for falls, only the silence is the deepest's"
+    },
+    {
+      "name": "a fall on a route pool other than the deepest is not seen",
+      "find": "  const pools = [...new Set([...(quoted || []), deepest].filter(Boolean))]",
+      "replace": "  const pools = [...new Set([deepest].filter(Boolean))]",
+      "expect": "FAIL a fall recorded on the second pool of a route through the deepest: deny (pool_fell), never deepest_pool_only"
+    },
+    {
+      "name": "a Uniswap v4 single-pool route is not recognised",
+      "find": "    if (route.pool == null && Array.isArray(route.pool_ids) && route.pool_ids.length === 1 && POOL_ID_V4.test(String(route.pool_ids[0]))) return [route.pool_ids[0].toLowerCase()]\n",
+      "replace": "",
+      "expect": "FAIL a Uniswap v4 route through the tracked v4 pool, quiet: held, basis checked (no longer pool_not_tracked)"
+    },
+    {
+      "name": "a v4 route with two pool ids is taken",
+      "find": "route.pool_ids.length === 1 && POOL_ID_V4",
+      "replace": "route.pool_ids.length >= 1 && POOL_ID_V4",
+      "expect": "FAIL routePoolsOf: a Uniswap v4 single-pool route is its pool id; two ids, or an id beside a pool address, are not taken"
+    },
+    {
+      "name": "a v4 route id may be a 20-byte address",
+      "find": "POOL_ID_V4.test(String(route.pool_ids[0]))",
+      "replace": "POOL_ID.test(String(route.pool_ids[0]))",
+      "expect": "FAIL routePoolsOf: a Uniswap v4 single-pool route is its pool id; two ids, or an id beside a pool address, are not taken"
+    },
+    {
+      "name": "a single-pool route that says it has more hops is taken",
+      "find": "    if (route.hops > 1) return null\n",
+      "replace": "",
+      "expect": "FAIL a single-pool route that says it has more hops"
     }
   ]
 }

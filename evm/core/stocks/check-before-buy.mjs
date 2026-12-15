@@ -194,6 +194,7 @@ const ADDRESS = /^0x[0-9a-fA-F]{40}$/
 export { TICKER_REFUSALS }
 export const TOKEN_ERROR = 'token must be a contract address (0x and 40 hex digits) or a ticker (1 to 16 letters, digits, dots or dashes)'
 const POOL_ID = /^0x([0-9a-fA-F]{40}|[0-9a-fA-F]{64})$/
+const POOL_ID_V4 = /^0x[0-9a-fA-F]{64}$/
 const CHAINS = Object.freeze({ base: 'Base', robinhood: 'Robinhood Chain' })
 const ISSUER_OF_CHAIN = Object.freeze({ base: 'Coinbase', robinhood: 'Robinhood' })
 // The registry key of each chain's own issuer, and the names of the other issuers whose lists the server reads.
@@ -327,12 +328,15 @@ export function poolLifeOf (passport) {
  * 'quote_only' (sourceless-checks audit, 15.12): simulated_buy held on a fit quote alone, with no wallet and so no dry
  * run of this buy. It is named like not_reported (allow_basis partly_unverified, unverified_rules, the sentence), but
  * strict leaves it: the evidence exists, and a caller gets it by sending a wallet.
+ * 'deepest_pool_only' (owner, 15.12): pool_not_drained_24h held on the silence of the one pool pool life tracks, for a
+ * route through it and through other pools pool life does not serve (evidence.unchecked_pools). Named like quote_only,
+ * and strict leaves it too: the pools a buy goes through are read for falls, only silence is believed of the deepest alone.
  */
-export const BASES = Object.freeze(['checked', 'not_reported', 'quote_only'])
+export const BASES = Object.freeze(['checked', 'not_reported', 'quote_only', 'deepest_pool_only'])
 // The bases strict refuses: only not_reported, where there is nothing to read at all.
 export const NO_SOURCE_BASES = Object.freeze(['not_reported'])
 // The bases an allow names as resting on less than a read of this buy: nothing to read, or no dry run.
-export const NAMED_BASES = Object.freeze(['not_reported', 'quote_only'])
+export const NAMED_BASES = Object.freeze(['not_reported', 'quote_only', 'deepest_pool_only'])
 const r = (rule, ok, { value = null, limit = null, evidence = null, reason = null, basis = 'checked' } = {}) => ({ rule, ok, value, limit, evidence, basis, ...(reason ? { reason } : {}) })
 const isAddr = (s) => typeof s === 'string' && /^0x[0-9a-fA-F]{40}$/.test(s)
 const low = (s) => (isAddr(s) ? s.toLowerCase() : null)
@@ -663,7 +667,12 @@ export function routePoolsOf (q) {
   const route = q.route
   if (!route || typeof route !== 'object') return null
   // A single-pool route is one hop through one pool; one that says otherwise is not taken at its word.
-  if (route.kind === 'single_pool') return ADDRESS.test(String(route.pool || '')) && !(route.hops > 1) && route.pool_ids == null ? [low(route.pool)] : null
+  if (route.kind === 'single_pool') {
+    if (route.hops > 1) return null
+    // A Uniswap v4 pool has no address of its own: the quoter names it by its 32-byte pool id alone (quote-uniswap.mjs).
+    if (route.pool == null && Array.isArray(route.pool_ids) && route.pool_ids.length === 1 && POOL_ID_V4.test(String(route.pool_ids[0]))) return [route.pool_ids[0].toLowerCase()]
+    return ADDRESS.test(String(route.pool || '')) && route.pool_ids == null ? [low(route.pool)] : null
+  }
   if (route.kind === 'aggregator' && Array.isArray(route.pool_ids) && route.pool_ids.length && route.pool_ids.every((x) => typeof x === 'string' && POOL_ID.test(x))) return [...new Set(route.pool_ids.map((x) => x.toLowerCase()))]
   return null
 }
@@ -682,9 +691,10 @@ function poolRule (sim, passport, now) {
   if (fell.length) return r('pool_not_drained_24h', false, { value: fell.length, limit: POOL_WINDOW_S, evidence: { ...ev, events: fell }, reason: 'pool_fell' })
   // A quote whose route's pools cannot all be named: a pool of it goes unchecked, so nothing is held.
   if (quoted == null) return r('pool_not_drained_24h', null, { limit: POOL_WINDOW_S, evidence: ev, reason: 'pool_not_tracked' })
-  // No event is evidence only for a pool pool life tracks: the deepest one, which it names.
-  // Silence is evidence only for a pool pool life tracks, and it names one (the deepest): every pool checked must be it.
-  if (!pools.length || !life.tracked_pool || !pools.every((x) => x === life.tracked_pool)) return r('pool_not_drained_24h', null, { limit: POOL_WINDOW_S, evidence: ev, reason: 'pool_not_tracked' })
+  // Silence is evidence only for a pool pool life tracks, and it serves one (the deepest). A route that does not go
+  // through it has no silence to rest on: unknown. One that goes through it and others holds on its silence alone, with
+  // the others named unchecked (basis deepest_pool_only, owner 15.12); a fall on any of them already failed above.
+  if (!quoted.length || !life.tracked_pool || !quoted.includes(life.tracked_pool)) return r('pool_not_drained_24h', null, { limit: POOL_WINDOW_S, evidence: ev, reason: 'pool_not_tracked' })
   // No event in the window, but the pool is already down (it fell before the window): silence proves nothing.
   if (POOL_DOWN_STATES.includes(life.tracked_state)) return r('pool_not_drained_24h', null, { limit: POOL_WINDOW_S, evidence: ev, reason: 'pool_down' })
   if (life.tracked_state !== 'alive') return r('pool_not_drained_24h', null, { limit: POOL_WINDOW_S, evidence: ev, reason: 'pool_life_unavailable' })
@@ -697,6 +707,8 @@ function poolRule (sim, passport, now) {
   // and silence would pass a pool that is falling right now. A fall being held is not an all-clear.
   if (life.tracked_pending === undefined) return r('pool_not_drained_24h', null, { limit: POOL_WINDOW_S, evidence: ev, reason: 'pool_life_unavailable' })
   if (life.tracked_pending) return r('pool_not_drained_24h', null, { limit: POOL_WINDOW_S, evidence: { ...ev, pending_fall: life.tracked_pending }, reason: 'pool_fall_pending' })
+  const unchecked = quoted.filter((x) => x !== life.tracked_pool)
+  if (unchecked.length) return r('pool_not_drained_24h', true, { value: 0, limit: POOL_WINDOW_S, evidence: { ...ev, events: [], unchecked_pools: unchecked }, basis: 'deepest_pool_only' })
   return r('pool_not_drained_24h', true, { value: 0, limit: POOL_WINDOW_S, evidence: { ...ev, events: [] } })
 }
 
@@ -863,7 +875,10 @@ function leadWords (a) {
   // so is a simulated_buy held on a quote alone, with no dry run (no wallet given).
   const vacuous = on.filter((x) => x.ok === true && NO_SOURCE_BASES.includes(x.basis)).map((x) => `${x.rule} (${x.basis})`)
   const quoteOnly = on.some((x) => x.ok === true && x.basis === 'quote_only')
-  const held = [vacuous.length ? `${vacuous.join(' and ')} because there is nothing to read` : null, quoteOnly ? 'simulated_buy (quote_only) on the quote alone, with no dry run because no wallet was given' : null].filter(Boolean)
+  const deepOnly = on.find((x) => x.ok === true && x.basis === 'deepest_pool_only')
+  const nUnchecked = deepOnly && Array.isArray(deepOnly.evidence?.unchecked_pools) ? deepOnly.evidence.unchecked_pools.length : 0
+  const held = [vacuous.length ? `${vacuous.join(' and ')} because there is nothing to read` : null, quoteOnly ? 'simulated_buy (quote_only) on the quote alone, with no dry run because no wallet was given' : null,
+    deepOnly ? `pool_not_drained_24h (deepest_pool_only) on the deepest pool alone, the route's ${nUnchecked} other ${nUnchecked === 1 ? 'pool' : 'pools'} unchecked` : null].filter(Boolean)
   if (a.decision === 'allow') return `ALLOW for ${what}: all ${on.length} enforced rules held${held.length ? `, ${held.join('; ')}` : ''}. ${tail}`
   // A not-listed contract says what that covers: the lists read, and that it is not "fake" for it (coverage.mjs).
   const cover = on.find((x) => x.rule === 'issuer_listed' && x.reason === 'not_listed')?.evidence?.coverage_note

@@ -566,7 +566,9 @@ nothing to read"), and two fields a program reads without parsing the sentence, 
 and `unverified_rules`, the rules by name. An allow on facts read only is `allow_basis: "checked"`. The same fields
 name a `simulated_buy` held on a quote alone, when no wallet was given and so no dry run of the buy was made
 (`basis: "quote_only"`, since 15.12): not a rule with nothing to read, since a wallet gets the dry run, but not a read
-of this buy either.
+of this buy either. So do they name a drained-pool rule held on the silence of the deepest pool alone, for a route that
+also goes through pools whose life we do not serve (`basis: "deepest_pool_only"`, since 15.12): every pool of the route
+is read for a recorded fall, but only the deepest pool's quiet is believed.
 
 ## How we check ourselves
 

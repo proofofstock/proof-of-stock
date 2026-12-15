@@ -14,7 +14,7 @@
     },
     {
       "name": "a rule without a declaration",
-      "find": "  pool_not_drained_24h: both('checked', 'pool life: every quoted pool and the deepest, over 24 hours'),\n",
+      "find": "  pool_not_drained_24h: both('checked', 'pool life: every quoted pool and the deepest, over 24 hours', ['deepest_pool_only']),\n",
       "replace": "",
       "expect": "FAIL pool_not_drained_24h on base: a basis is declared"
     },
@@ -29,6 +29,12 @@
       "find": "  simulated_buy: both('checked', 'the quote, its sell-back and, with a wallet, the dry run', ['quote_only']),",
       "replace": "  simulated_buy: both('checked', 'the quote, its sell-back and, with a wallet, the dry run'),",
       "expect": "FAIL base, world 2: every rule that holds carries a basis its chain declares"
+    },
+    {
+      "name": "pool_not_drained_24h may not hold on the deepest pool alone",
+      "find": "  pool_not_drained_24h: both('checked', 'pool life: every quoted pool and the deepest, over 24 hours', ['deepest_pool_only']),",
+      "replace": "  pool_not_drained_24h: both('checked', 'pool life: every quoted pool and the deepest, over 24 hours'),",
+      "expect": "FAIL base, world 6: every rule that holds carries a basis its chain declares"
     }
   ]
 }

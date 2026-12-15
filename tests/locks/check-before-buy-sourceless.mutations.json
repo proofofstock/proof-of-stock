@@ -19,7 +19,7 @@
     },
     {
       "name": "quote_only is not named in an allow",
-      "find": "export const NAMED_BASES = Object.freeze(['not_reported', 'quote_only'])",
+      "find": "export const NAMED_BASES = Object.freeze(['not_reported', 'quote_only', 'deepest_pool_only'])",
       "replace": "export const NAMED_BASES = Object.freeze(['not_reported'])",
       "expect": "FAIL Base, strict: false, no wallet: the allow is partly_unverified, and names the two rules with nothing to read and simulated_buy on a quote alone"
     },
@@ -68,7 +68,7 @@
     {
       "name": "the pool rule holds on the deepest pool with no quote",
       "find": "  if (!sim.quote || sim.quote.result !== 'ok') return r('pool_not_drained_24h', null, { limit: POOL_WINDOW_S, reason: 'quote_unavailable' })\n",
-      "replace": "",
+      "replace": "  if (!sim.quote || sim.quote.result !== 'ok') return r('pool_not_drained_24h', true, { value: 0, limit: POOL_WINDOW_S, reason: 'quote_unavailable' })\n",
       "expect": "FAIL base, no quote: no rule that reads it holds on 'checked'"
     }
   ]

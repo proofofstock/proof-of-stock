@@ -9,6 +9,10 @@
 //   quote_only      the rule reads a source, but only part of it: simulated_buy with no wallet holds on the quote
 //                   alone, with no dry run; a rule declared 'checked' may hold on it only where its declaration
 //                   names it (`also`), and the allow names it (check-before-buy.mjs NAMED_BASES);
+//   deepest_pool_only  the rule reads a source, but only part of it: pool_not_drained_24h held on the silence of the one
+//                   pool pool life tracks (the deepest) for a route that goes through it and through other pools that
+//                   pool life does not serve, listed as unchecked; named in the allow like quote_only (owner, 15.12,
+//                   option 1 of the route-pool question; serving every stock pool's life is the follow-up);
 //   not_applicable  the thing does not exist on this chain (Base's sequencer feed on Robinhood Chain, B20 rules there):
 //                   a rule never holds on it, a field is absent or null.
 //
@@ -18,7 +22,7 @@
 //
 // Each issuer publishes for one chain (issuers.mjs): coinbase and dinari on Base, robinhood and ondo on Robinhood Chain.
 
-export const SOURCE_BASES = Object.freeze(['checked', 'not_reported', 'quote_only', 'not_applicable'])
+export const SOURCE_BASES = Object.freeze(['checked', 'not_reported', 'quote_only', 'deepest_pool_only', 'not_applicable'])
 export const SOURCE_CHAINS = Object.freeze(['base', 'robinhood'])
 export const ISSUER_CHAIN = Object.freeze({ coinbase: 'base', dinari: 'base', robinhood: 'robinhood', ondo: 'robinhood' })
 
@@ -47,7 +51,9 @@ export const RULE_SOURCES = Object.freeze({
     base: d('not_reported', 'Coinbase\'s list carries the multiplier but no pending one'),
     robinhood: d('checked', 'Robinhood\'s assets list, pendingMultiplier'),
   }),
-  pool_not_drained_24h: both('checked', 'pool life: every quoted pool and the deepest, over 24 hours'),
+  // A route through the tracked deepest pool and others: held on the deepest's silence, basis deepest_pool_only, the
+  // others named unchecked. A fall recorded on any pool of the route still fails it.
+  pool_not_drained_24h: both('checked', 'pool life: every quoted pool and the deepest, over 24 hours', ['deepest_pool_only']),
 })
 
 /** simulate_buy's context fields that exist on one chain only. */
