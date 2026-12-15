@@ -558,12 +558,15 @@ The passport shows `latest.price_evidence` from 12.11. A reading recorded before
 <a id="evidence-exception"></a>
 **The one exception: rules that hold with nothing to read.** `check_before_buy` has two rules whose source publishes
 nothing to check on Base: `trading_not_halted` and `multiplier_not_pending` (Coinbase's list has no halt field and
-no pending multiplier: `basis: "not_reported"`). By default they hold, so that a Base token can be allowed at all. That is a
+no pending multiplier: `basis: "not_reported"`). Since 15.12 `strict` is on by default on Base, so they are `unknown`
+(`no_source`) and a Base answer is never `allow` today (code `buy_unverified`, action `ask_human`). A caller that sends
+`strict: false` explicitly lets them hold, so that a Base token can be allowed at all. That is a
 claim without evidence, and the answer says so three ways: each rule's `basis`, the sentence ("… because there is
 nothing to read"), and two fields a program reads without parsing the sentence, `allow_basis: "partly_unverified"`
-and `unverified_rules`, the rules by name. An allow on facts read only is `allow_basis: "checked"`. `policy.strict:
-true` turns the `not_reported` ones into `unknown`, `no_source`, so on Base `strict` never allows today; it is off by
-default.
+and `unverified_rules`, the rules by name. An allow on facts read only is `allow_basis: "checked"`. The same fields
+name a `simulated_buy` held on a quote alone, when no wallet was given and so no dry run of the buy was made
+(`basis: "quote_only"`, since 15.12): not a rule with nothing to read, since a wallet gets the dry run, but not a read
+of this buy either.
 
 ## How we check ourselves
 

@@ -1,0 +1,75 @@
+{
+  "target": "evm/core/stocks/check-before-buy.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/check-before-buy.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "pool_not_drained_24h back off by default",
+      "find": "  pool_not_drained_24h: true,\n  strict: false,",
+      "replace": "  pool_not_drained_24h: false,\n  strict: false,",
+      "expect": "FAIL the pool rule is on by default (15.12): enforced, and held on pool life's own reading of the quoted pool"
+    },
+    {
+      "name": "a quote-only simulated_buy is said to be checked",
+      "find": "evidence: ev, basis: 'quote_only' })",
+      "replace": "evidence: ev })",
+      "expect": "FAIL no wallet: simulated_buy holds with basis quote_only, and the allow names it beside the two not_reported rules"
+    },
+    {
+      "name": "quote_only is not named in an allow",
+      "find": "export const NAMED_BASES = Object.freeze(['not_reported', 'quote_only'])",
+      "replace": "export const NAMED_BASES = Object.freeze(['not_reported'])",
+      "expect": "FAIL Base, strict: false, no wallet: the allow is partly_unverified, and names the two rules with nothing to read and simulated_buy on a quote alone"
+    },
+    {
+      "name": "strict refuses quote_only too",
+      "find": "export const NO_SOURCE_BASES = Object.freeze(['not_reported'])",
+      "replace": "export const NO_SOURCE_BASES = Object.freeze(['not_reported', 'quote_only'])",
+      "expect": "FAIL ...strict leaves quote_only held: the evidence exists, a wallet gets it; the allow is partly_unverified"
+    },
+    {
+      "name": "a stale Robinhood head is current",
+      "find": "age > ROBINHOOD_HEAD_STALE_S ? 'stale'",
+      "replace": "false ? 'stale'",
+      "expect": "FAIL Robinhood Chain, a head older than the bound: every price rule that held is unknown (head_not_current), the decision unknown"
+    },
+    {
+      "name": "a Robinhood head ahead of the clock is current",
+      "find": "age < -ROBINHOOD_HEAD_STALE_S ? 'ahead'",
+      "replace": "false ? 'ahead'",
+      "expect": "FAIL ...a head ahead of the clock by more than the bound: unknown, state ahead"
+    },
+    {
+      "name": "a head not read is current",
+      "find": "age == null ? 'not_read'",
+      "replace": "age == null ? 'current'",
+      "expect": "FAIL ...a head whose time was not read: unknown, state not_read, never current"
+    },
+    {
+      "name": "the head is never held to",
+      "find": "return head && head.state !== 'current' && y.ok === true ?",
+      "replace": "return false ?",
+      "expect": "FAIL Robinhood Chain, a head older than the bound: every price rule that held is unknown (head_not_current), the decision unknown"
+    },
+    {
+      "name": "a stale head softens a failed rule",
+      "find": "head.state !== 'current' && y.ok === true ?",
+      "replace": "head.state !== 'current' && y.ok !== null ?",
+      "expect": "FAIL ...a rule that failed still fails on a stale head: deny stays deny"
+    },
+    {
+      "name": "the stale bound off by one",
+      "find": "? 'not_read' : age > ROBINHOOD_HEAD_STALE_S",
+      "replace": "? 'not_read' : age >= ROBINHOOD_HEAD_STALE_S",
+      "expect": "FAIL ...at the bound exactly, the head is current: allow"
+    },
+    {
+      "name": "the pool rule holds on the deepest pool with no quote",
+      "find": "  if (!sim.quote || sim.quote.result !== 'ok') return r('pool_not_drained_24h', null, { limit: POOL_WINDOW_S, reason: 'quote_unavailable' })\n",
+      "replace": "",
+      "expect": "FAIL base, no quote: no rule that reads it holds on 'checked'"
+    }
+  ]
+}

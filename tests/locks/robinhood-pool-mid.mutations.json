@@ -86,14 +86,14 @@
     },
     {
       "name": "any word but zero reads as paused",
-      "find": "v === 1n ? out(true, head.number, null) : out(null, head.number, 'unreadable')",
-      "replace": "out(true, head.number, null)",
+      "find": "v === 1n ? out(true, head.number, null, head.time) : out(null, head.number, 'unreadable', head.time)",
+      "replace": "out(true, head.number, null, head.time)",
       "expect": "FAIL a word that is not 0 or 1: null, unreadable"
     },
     {
       "name": "a longer answer is read by its first word",
-      "find": "  if (h.length !== 64) return out(null, head.number, 'unreadable')\n  const v = BigInt('0x' + h)\n",
-      "replace": "  if (h.length < 64) return out(null, head.number, 'unreadable')\n  const v = BigInt('0x' + h.slice(0, 64))\n",
+      "find": "  if (h.length !== 64) return out(null, head.number, 'unreadable', head.time)\n  const v = BigInt('0x' + h)\n",
+      "replace": "  if (h.length < 64) return out(null, head.number, 'unreadable', head.time)\n  const v = BigInt('0x' + h.slice(0, 64))\n",
       "expect": "FAIL two words where one is due"
     },
     {

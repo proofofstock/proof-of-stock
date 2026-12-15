@@ -84,7 +84,7 @@ set (`evm/core/stocks/next-steps.mjs`). An agent that reads no sentence still kn
 | `do_not_buy` | DENY, a look-alike, a token off the list | do not buy `address` |
 | `use_issuer_address` | a look-alike with a listed original | the issuer's own contract, `address` |
 | `ask_again_later` | UNKNOWN, or no verdict | ask again after `after_s` seconds |
-| `retry_without_strict` | UNKNOWN only because `policy.strict` refused a rule whose source publishes nothing | `args` with `policy: {strict: false}`, at your own risk |
+| `ask_human` | UNKNOWN only because `policy.strict` refused a rule whose source publishes nothing (code `buy_unverified`; strict is the default on Base) | the only step: no `tool`, no `args`, a fixed `note`. Your human decides: no buy, or, on their word only, `check_before_buy` with `policy: {strict: false}`. No step ever carries a policy |
 | `call_again_with_address` | a ticker or search that named several tokens | pick one of `candidates` |
 | `find_address` | no token could be named | call `find_stock_token` |
 | `decide_with_check_before_buy` | an issuer-listed token | `check_before_buy` with `args` decides a purchase of it |
@@ -174,7 +174,8 @@ action.
 | `name_match` | decision | `check_before_buy` | a search (find_stock_token, `/api/find`) matched by brand, company name or ticker prefix with no exact ticker or ISIN, or matched a token on another issuer's list on that chain (`co_issuer_matches`): which token is meant is yours to check, it is not a "not listed". A search is `not_listed` only when nothing matched on any list it read, and `imitates` when a look-alike on our list has exactly that symbol (`impostor_matches`), whatever else it matched by name. An exact ticker or ISIN on another issuer's list of the chain is a listed answer, and a real exact listing outranks a look-alike with the same symbol, which is then named in `impostor_matches` as a warning |
 | `buy_allowed` | decision | `buy_ok` | check_before_buy returned allow under this policy and the evidence's validity |
 | `buy_denied` | decision | `do_not_buy` | check_before_buy returned deny, or simulate_buy refused the token |
-| `buy_unknown` | decision | `ask_again_later` | check_before_buy could not decide; missing evidence never permits a buy, except the two Base rules that hold with `basis: "not_reported"` unless the policy is `strict` ([check_before_buy](#tool-check_before_buy)) |
+| `buy_unknown` | decision | `ask_again_later` | check_before_buy could not decide; missing evidence never permits a buy. The two Base rules with nothing to read (`basis: "not_reported"`) hold only when the caller sends `strict: false` ([check_before_buy](#tool-check_before_buy)) |
+| `buy_unverified` | decision | `ask_human` | check_before_buy's `unknown` that rests only on rules with nothing to read (`reason: "no_source"`: on Base, Coinbase publishes no halt and no pending multiplier) under `strict`, the default on Base. Asking again changes nothing: the human chooses between no buy and `strict: false`, the weaker check |
 | `simulation_only` | decision | `check_before_buy` | simulate_buy returned observations, not a policy decision; a quote alone never permits a buy |
 | `bad_arguments` | error | `fix_arguments` | the request was refused as given |
 | `not_found` | error | `fix_arguments` | nothing is recorded for that, or an unknown path, tool or method |
@@ -194,6 +195,7 @@ action.
 | `buy_pass` | buy another pass to go on |
 | `fix_arguments` | change the request before sending it again |
 | `check_before_buy` | run check_before_buy with the intended policy before deciding on a purchase |
+| `ask_human` | buy nothing on this answer; whether to accept a weaker check is your human's decision, not one to retry |
 
 A tool's error text is chosen from its code; for `bad_arguments` and `unavailable` it may name more precisely what to
 fix. The decision codes follow the leads: only `coverage_verdict: "definite"` gives `issuer_listed`, `not_listed`,
@@ -235,20 +237,21 @@ The stdio server (`scripts/stocks/passport-mcp.mjs`) has only the first of them,
 **Example arguments:** `{"chain":"base","token":"0xb2000000000000000000001e800a7f5189430cd0","usd":100}`
 
 The decision: call it alone, not after `simulate_buy` and `get_stock_passport`, since it runs both. One call before a purchase of a tokenized stock: `allow`, `deny` or `unknown` for that exact contract and dollar
-amount, under a policy, with every rule's value, limit and evidence (on Base two rules have no evidence to show by
-default: see below). It runs [`simulate_buy`](#tool-simulate_buy) for
+amount, under a policy, with every rule's value, limit and evidence (on Base two rules have no evidence to show: see
+below). It runs [`simulate_buy`](#tool-simulate_buy) for
 the same chain, token and amount (the verdict, the quote and, with a wallet, the dry run) and reads the token's
 [passport](#tool-get_stock_passport) from the same issuer list (the reference, the depth, the multiplier, the pool life),
 then applies the policy. Nothing is signed or sent. The same answer as
 [`GET` and `POST /api/check_before_buy`](./http-api.md#route-check-before-buy), where the rules are tabled in full;
 an agent using it: [Check before a buy](../how-to/check-before-buy.md).
 
-**No evidence, no allow, with one exception on Base.** A rule that could not be checked is `ok: null`, and one such
-rule among the enforced ones makes the decision `unknown`, never `allow`; a rule that failed makes it `deny`. The
-exception: on Base, `trading_not_halted` and `multiplier_not_pending` hold with `basis: "not_reported"`, because
-Coinbase publishes no halt and no pending multiplier to check. They are not checked there by default, and an `allow`
-on Base rests on them unchecked; the policy field `strict: true` makes them `unknown` (`reason: "no_source"`), which means no
-`allow` on Base today. On Robinhood Chain every rule rests on a read. The same inputs and data give the same answer,
+**No evidence, no allow.** A rule that could not be checked is `ok: null`, and one such rule among the enforced ones
+makes the decision `unknown`, never `allow`; a rule that failed makes it `deny`. On Base, `trading_not_halted` and
+`multiplier_not_pending` have nothing to read (`basis: "not_reported"`): Coinbase publishes no halt and no pending
+multiplier. `strict` is on by default on Base (since 15.12), so they are `unknown` (`reason: "no_source"`) and a Base
+answer is never `allow` today; when nothing else is unknown its code is `buy_unverified`, action `ask_human`. A caller
+that sends `strict: false` explicitly opts into the weaker check: those two rules then hold unchecked, and an `allow`
+names them (`allow_basis: "partly_unverified"`). On Robinhood Chain every rule rests on a read. The same inputs and data give the same answer,
 rule by rule, in the same order.
 
 ### Input
@@ -269,9 +272,9 @@ rule by rule, in the same order.
 | `min_liquidity_usd` | 50000 | `min_liquidity`: the deepest pool recorded holds at least that, at a reading at most 30 minutes old |
 | `max_price_impact` | 0.02 | `max_price_impact`: the effective price at most that fraction above a pool mid read with the quote; unknown (`no_mid_at_quote`) where none was read |
 | `require_dry_run` | `false` | `simulated_buy` also needs a wallet and a dry run that would succeed (a fit quote is always needed). With a wallet, a sale of the tokens that buy left that reverts, by any revert, fails the rule, `sell_reverted` (since 09.12), and so does one under the router's minimum on an exit quoted at its own block, `sell_tax_suspected`; a dry run with no sale run after it makes the rule `unknown` with `sell_leg_not_run`, and a sale that could not be read `unknown` with `sell_leg_unknown`, strict or not: the decision is never ALLOW. A wallet given and no dry run in the answer at all is `unknown` too, `dry_run_missing` |
-| `multiplier_not_pending` | `true` | `multiplier_not_pending`: no change of the share multiplier pending; on Base `basis: not_reported` (Coinbase publishes no pending multiplier); `unknown` (`no_source`) where the list carries no multiplier |
-| `pool_not_drained_24h` | `false` | `pool_not_drained_24h`: no `drop`, `drained` or `gone` of the quoted or deepest pool in 24 h; `unknown` where pool life does not track the pool, or the tracked pool is drained or gone already (`pool_down`) |
-| `strict` | `false` | any rule: one that holds only because the issuer publishes nothing to check (`basis: not_reported`: Base halts and pending multipliers) is `unknown` instead, `reason: "no_source"`. So on Base `strict` never allows today; on Robinhood Chain every rule rests on a read, so it changes nothing there |
+| `multiplier_not_pending` | `true` | `multiplier_not_pending`: no change of the share multiplier pending; on Base `basis: not_reported` (Coinbase publishes no pending multiplier), so `unknown` (`no_source`) under `strict`; `unknown` (`no_source`) where the list carries no multiplier |
+| `pool_not_drained_24h` | `true` (since 15.12) | `pool_not_drained_24h`: no `drop`, `drained` or `gone` of the quoted or deepest pool in 24 h; `unknown` where pool life does not track the pool, or the tracked pool is drained or gone already (`pool_down`) |
+| `strict` | Base `true`, Robinhood Chain `false` | any rule: one that holds only because the issuer publishes nothing to check (`basis: not_reported`: Base halts and pending multipliers) is `unknown` instead, `reason: "no_source"`. On by default on Base (since 15.12), so a Base answer is never `allow` today; `strict: false`, sent explicitly, is the weaker check that lets those rules hold unchecked. On Robinhood Chain every rule rests on a read, so it changes nothing there |
 
 A number field set to `null` turns its rule off (`enforced: false`, `reason: "turned_off"`). Always enforced, never in
 a policy: `issuer_listed`, `not_lookalike`, `trading_not_halted`, `transfers_allow_buyer`.
@@ -280,8 +283,8 @@ a policy: `issuer_listed`, `not_lookalike`, `trading_not_halted`, `transfers_all
 
 `structuredContent` is the HTTP answer: `summary` (the lead sentence: the decision, the issuer's symbol for a listed
 token, and the rules that decided it, by name, with their numbers), `decision`, `rules` (each
-`{ rule, ok, value, limit, evidence, basis, reason?, enforced }`, `basis` being `checked` or
-`not_reported`), `failed`, `unchecked`, `policy` and `policy_source`,
+`{ rule, ok, value, limit, evidence, basis, reason?, enforced }`, `basis` being `checked`,
+`not_reported` or `quote_only`: `simulated_buy` held on a quote alone, with no wallet and so no dry run), `failed`, `unchecked`, `policy` and `policy_source`,
 `list_proof`, `use_instead` (for a look-alike, the listed contract), `quote` (the fit quote's source, time, tokens out,
 effective price and minimum received), `simulate_outcome`, `wallet_checked` (the wallet itself is never echoed),
 `disclaimer` and `links`.
@@ -973,7 +976,7 @@ and the fields are described under [`/api/simulate`](./http-api.md#route-simulat
 | `simulation.block_basis` | `quote_block` on Base: the dry run runs at the Aerodrome quote's own block, so every leg sees one state; `head` otherwise. `quote_age_s`, `block_overrides` (the next block's time and the read block's base fee) |
 | `legs` | since 09.12, always four: buy quote, sell-back quote, buy dry run, sell dry run, each with `venue`, `pools` (KyberSwap's `route[][]` as paths of hops), `block`, amounts in and out, `price_impact`, `tax_bps`, `gas_units`, `success` (`null` when not read) and `error` |
 | `sizes` | since 09.12: a reference size (a tenth of yours, $1 to $10) on the same venues, `size_cost` (the part of the round trip that grows with size) and `max_fit_usd`, the largest size that fits the quote rule by a few bounded quote probes (`max_fit.bound`: `between`, `at_least`, `below_smallest`, `unknown`) |
-| `context` | `market`, `reference` (held, halted, its age), `notes`, `liquidity` (the passport's pool depth and `thin`), `transfers` (Base: the token's B20 transfer rules, `state`, `reason`, `checked_at`, `age_s`; `null` on Robinhood Chain), `token_pause` (Robinhood Chain: the token's own `paused()` read for the answer, `paused` `true`, `false` or `null` when not read, `block`, `checked_at`, `reason`; `null` on Base) |
+| `context` | `market`, `reference` (held, halted, its age), `notes`, `liquidity` (the passport's pool depth and `thin`), `transfers` (Base: the token's B20 transfer rules, `state`, `reason`, `checked_at`, `age_s`; `null` on Robinhood Chain), `token_pause` (Robinhood Chain: the token's own `paused()` read for the answer, `paused` `true`, `false` or `null` when not read, `block`, `block_time` (the pinned head's own time, Unix seconds, or `null`), `checked_at`, `reason`; `null` on Base) |
 | `not_trading_signal`, `disclaimer` | `true`, and "It is not investment advice." |
 
 ### Errors

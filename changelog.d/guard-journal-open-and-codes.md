@@ -33,4 +33,6 @@
 - **Known limits, guard 0.6.8:** none new. The journal stays tamper-evident, not tamper-proof: whoever can write its
   files can still rewrite the chain and its head (L4). Accepting a head that is behind means lines appended after a
   stale head verify when they chain from it, which that same writer could already do by rewriting the head; a line
-  dated up to 5 minutes before the one above it is a warning, not a failure.
+  dated up to 5 minutes before the one above it is a warning, not a failure. Written down now, though not new: the
+  guard reads no trading halt and no pending multiplier on any chain, so its allow says nothing of either; the
+  server's `check_before_buy` reads them, strict on Base by default.

@@ -1300,10 +1300,14 @@ console.log('known limits, shown')
   const seen = []
   const rec = withBaseRpc(async (url, init = {}) => { seen.push({ url: String(url), method: init.method || 'GET', body: init.body }); return fetchImpl(url, init) })
   const g = createGuard({ fetchImpl: async (url, init = {}) => { seen.push({ url: String(url), method: init.method || 'GET', body: init.body }); return rec(url, init) }, retryDelayMs: 0 })
-  await g.beforeBuy({ chain: 'base', tokenAddress: LISTED, claimedSymbol: 'SNDK', usd: 5 })
+  const listedBuy = await g.beforeBuy({ chain: 'base', tokenAddress: LISTED, claimedSymbol: 'SNDK', usd: 5 })
   await g.beforeBuy({ chain: 'base', tokenAddress: COPY, usd: 5 })
   const rpcMethods = seen.filter((r) => r.method === 'POST').flatMap((r) => { try { const b = JSON.parse(r.body); return (Array.isArray(b) ? b : [b]).map((c) => c.method) } catch (_) { return ['?'] } })
   check('KNOWN LIMIT: the guard only reads (GETs to the API, eth_ reads to the RPC); it is not in the path of the swap, so a swap sent without beforeBuy is never seen', seen.length > 0 && seen.every((r) => r.method === 'GET' || r.method === 'POST') && rpcMethods.every((m) => ['eth_chainId', 'eth_call', 'eth_getBlockByNumber'].includes(m)), JSON.stringify([...new Set(rpcMethods)]))
+  // The server's check_before_buy is strict on Base by default (15.12): no allow without halt and multiplier evidence.
+  // The guard asks only the issuer list (/verify) and the chain's pause and sequencer: it reads no halt and no pending
+  // multiplier on any chain, so its allow says nothing of either.
+  check('KNOWN LIMIT: the guard reads no halt and no pending multiplier, on any chain: it allows a listed token without asking check_before_buy, and its decision names neither', listedBuy.allow === true && !seen.some((r) => /check_before_buy|halt|multiplier/i.test(r.url)) && !/halt|multiplier/i.test(JSON.stringify(listedBuy)), JSON.stringify([listedBuy.decision, seen.map((r) => r.url.replace(/\?.*/, ''))]))
   const mine = { maxPerBuyUsd: 10, maxPerDayUsd: 10 }
   const strict = createGuard({ fetchImpl, retryDelayMs: 0, policy: mine })
   mine.maxPerBuyUsd = 1e6

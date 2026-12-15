@@ -293,8 +293,8 @@
           "type": ["object", "null"],
           "description": "Robinhood Chain only: the token contract's own paused(), read for this answer at a pinned head. true refuses the swap (verdict.reason transfers_paused); null is not read (a revert, an answer that is not 0 or 1, no answer), never not paused. null on Base, where the pause is in transfers",
           "additionalProperties": false,
-          "required": ["paused", "block", "checked_at", "source", "reason"],
-          "properties": { "paused": { "type": ["boolean", "null"] }, "block": { "type": ["integer", "null"] }, "checked_at": { "type": ["string", "null"] }, "source": { "type": ["string", "null"] }, "reason": { "enum": [null, "unreadable", "rpc_unavailable", "timed_out"], "description": "null when the chain answered; else why there is no answer" } }
+          "required": ["paused", "block", "block_time", "checked_at", "source", "reason"],
+          "properties": { "paused": { "type": ["boolean", "null"] }, "block": { "type": ["integer", "null"] }, "block_time": { "type": ["integer", "null"], "description": "the pinned head's own time, Unix seconds; null when the node gave none. check_before_buy holds Robinhood Chain prices to its age (since 15.12)" }, "checked_at": { "type": ["string", "null"] }, "source": { "type": ["string", "null"] }, "reason": { "enum": [null, "unreadable", "rpc_unavailable", "timed_out"], "description": "null when the chain answered; else why there is no answer" } }
         }
       }
     },

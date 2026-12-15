@@ -139,16 +139,17 @@ export async function midAtQuote ({ fetchImpl, url, chain, quote, tokenIn, token
  * `reason` is null when the chain answered, else why there is no answer. Never throws.
  */
 export async function tokenPause ({ fetchImpl, url, token, now = Date.now }) {
-  const out = (paused, block, reason) => ({ paused, block, checked_at: new Date(now()).toISOString(), source: 'paused()', reason })
+  // block_time: the pinned head's own time (seconds), so check_before_buy can hold a price to how current the chain is.
+  const out = (paused, block, reason, time = null) => ({ paused, block, block_time: Number.isSafeInteger(time) ? time : null, checked_at: new Date(now()).toISOString(), source: 'paused()', reason })
   if (!url || !ADDRESS.test(low(token))) return out(null, null, 'rpc_unavailable')
   let head
   try { head = await pinBlock(fetchImpl, url) } catch (_) { return out(null, null, 'rpc_unavailable') }
   let res
-  try { res = await multicall(fetchImpl, url, [call(low(token), PAUSED_SELECTOR)], head.number) } catch (_) { return out(null, head.number, 'rpc_unavailable') }
+  try { res = await multicall(fetchImpl, url, [call(low(token), PAUSED_SELECTOR)], head.number) } catch (_) { return out(null, head.number, 'rpc_unavailable', head.time) }
   const r = Array.isArray(res) ? res[0] : null
   const h = r && r.success ? String(r.data || '').replace(/^0x/, '') : ''
   // Exactly one word, 0 or 1: anything else is not a boolean, and is not read as one.
-  if (h.length !== 64) return out(null, head.number, 'unreadable')
+  if (h.length !== 64) return out(null, head.number, 'unreadable', head.time)
   const v = BigInt('0x' + h)
-  return v === 0n ? out(false, head.number, null) : v === 1n ? out(true, head.number, null) : out(null, head.number, 'unreadable')
+  return v === 0n ? out(false, head.number, null, head.time) : v === 1n ? out(true, head.number, null, head.time) : out(null, head.number, 'unreadable', head.time)
 }

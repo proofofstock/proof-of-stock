@@ -35,6 +35,36 @@
       "find": "  if (b.action === 'ask_again_later' || b.code === 'cannot_tell' || b.code === 'list_stale' || (b.in_registry === false && b.coverage_verdict !== 'definite')) return nextOfNoVerdict('get_stock_passport')\n",
       "replace": "",
       "expect": "FAIL a passport with no verdict (coverage_verdict none)"
+    },
+    {
+      "name": "buy_unverified is told to ask again later",
+      "find": "    if (strictOnly || b.code === 'buy_unverified') {",
+      "replace": "    if (strictOnly) {",
+      "expect": "FAIL ...and so for the answer code buy_unverified alone (strict by default on Base)"
+    },
+    {
+      "name": "a ready-to-call retry without strict is put back after ask_human",
+      "find": "      out.push(step('ask_human'))\n",
+      "replace": "      out.push(step('ask_human'), step('decide_with_check_before_buy', { tool: 'check_before_buy', args: { chain, token, usd } }))\n",
+      "expect": "FAIL UNKNOWN only because strict refused a rule with no source: ask your human, and nothing in next is callable (no tool, no args)"
+    },
+    {
+      "name": "a step may carry policy strict false again",
+      "find": "    if (g.usd != null) { if (!usdOf(g.usd)) return null; a.usd = g.usd }\n",
+      "replace": "    if (g.usd != null) { if (!usdOf(g.usd)) return null; a.usd = g.usd }\n    if (g.policy && g.policy.strict === false) a.policy = { strict: false }\n",
+      "expect": "FAIL no step ever carries a policy: strict false is never handed to an agent ready to call"
+    },
+    {
+      "name": "a strict-only UNKNOWN asks again instead of asking the human",
+      "find": "      out.push(step('ask_human'))\n",
+      "replace": "      out.push(step('ask_again_later', { tool: 'check_before_buy', after_s: ASK_AGAIN_S, args: { chain, token, usd } }))\n",
+      "expect": "FAIL UNKNOWN only because strict refused a rule with no source: ask your human, and nothing in next is callable (no tool, no args)"
+    },
+    {
+      "name": "ask_human loses its note",
+      "find": "  if (NOTE_OF[action]) s.note = NOTE_OF[action]\n",
+      "replace": "",
+      "expect": "FAIL UNKNOWN only because strict refused a rule with no source: ask your human, and nothing in next is callable (no tool, no args)"
     }
   ]
 }

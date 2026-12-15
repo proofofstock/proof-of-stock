@@ -112,19 +112,19 @@
       "name": "a missing halt field reads as checked",
       "find": "return r('trading_not_halted', true, { value: 'not_reported', basis: 'not_reported', evidence:",
       "replace": "return r('trading_not_halted', true, { value: 'not_reported', evidence:",
-      "expect": "FAIL Base, default: the halt and the pending multiplier hold as not_reported"
+      "expect": "FAIL Base, strict: false: the halt and the pending multiplier hold as not_reported"
     },
     {
       "name": "not_applicable comes back as a basis",
-      "find": "export const BASES = Object.freeze(['checked', 'not_reported'])",
-      "replace": "export const BASES = Object.freeze(['checked', 'not_reported', 'not_applicable'])",
+      "find": "export const BASES = Object.freeze(['checked', 'not_reported', 'quote_only'])",
+      "replace": "export const BASES = Object.freeze(['checked', 'not_reported', 'quote_only', 'not_applicable'])",
       "expect": "FAIL not_applicable is no basis any more"
     },
     {
       "name": "the allow no longer names a rule with no source",
-      "find": "  if (a.decision === 'allow') return `ALLOW for ${what}: all ${on.length} enforced rules held${vacuous.length ? `, ${vacuous.join(' and ')} because there is nothing to read` : ''}. ${tail}`",
-      "replace": "  if (a.decision === 'allow') return `ALLOW for ${what}: all ${on.length} enforced rules held. ${tail}`",
-      "expect": "FAIL Base, default: the halt and the pending multiplier hold as not_reported"
+      "find": "  const held = [vacuous.length ? `${vacuous.join(' and ')} because there is nothing to read` : null,",
+      "replace": "  const held = [null,",
+      "expect": "FAIL Base, strict: false: the halt and the pending multiplier hold as not_reported"
     },
     {
       "name": "co-listing ignored",
@@ -454,7 +454,7 @@
       "name": "an allow that rests on nothing to read is told as checked",
       "find": "  return { allow_basis: unverified.length ? 'partly_unverified' : 'checked', unverified_rules: unverified }",
       "replace": "  return { allow_basis: 'checked', unverified_rules: [] }",
-      "expect": "FAIL Base, default: the allow is partly_unverified, and names the two rules that held with nothing to read"
+      "expect": "FAIL Base, strict: false, no wallet: the allow is partly_unverified, and names the two rules with nothing to read and simulated_buy on a quote alone"
     },
     {
       "name": "a deny or an unknown carries an allow basis",

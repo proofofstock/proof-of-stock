@@ -23,6 +23,12 @@
       "find": "export const ISSUER_CHAIN = Object.freeze({ coinbase: 'base', dinari: 'base', robinhood: 'robinhood', ondo: 'robinhood' })",
       "replace": "export const ISSUER_CHAIN = Object.freeze({ coinbase: 'base', dinari: 'robinhood', robinhood: 'robinhood', ondo: 'robinhood' })",
       "expect": "FAIL the issuers per chain are the issuers the site reads: each co-issuer is declared on its own chain"
+    },
+    {
+      "name": "simulated_buy may not hold on the quote alone",
+      "find": "  simulated_buy: both('checked', 'the quote, its sell-back and, with a wallet, the dry run', ['quote_only']),",
+      "replace": "  simulated_buy: both('checked', 'the quote, its sell-back and, with a wallet, the dry run'),",
+      "expect": "FAIL base, world 2: every rule that holds carries a basis its chain declares"
     }
   ]
 }

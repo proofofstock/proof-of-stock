@@ -1,0 +1,15 @@
+{
+  "target": "evm/core/stocks/simulate.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/check-before-buy.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "simulate_buy's context drops the head's time",
+      "find": "block_time: Number.isSafeInteger(t.block_time) ? t.block_time : null, ",
+      "replace": "",
+      "expect": "FAIL Robinhood Chain, default policy, the one pool's mid read at the quote and this wallet's dry run succeeding: allow, every rule on a read"
+    }
+  ]
+}

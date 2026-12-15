@@ -686,29 +686,35 @@ In the order the answer lists them. A **fixed** rule is always enforced; a polic
 | `max_price_impact` | `max_price_impact` (0.02) | the effective price is at most that far above a pool mid read with the quote (`simulate_buy`'s `price_impact`); `unknown`, `no_mid_at_quote`, where none was read (a KyberSwap route across pools on Base without a yardstick, a Robinhood Chain route that is not one pool or whose pool or block could not be confirmed); a quote past its validity is `unknown`, `quote_expired`, either way | it is further |
 | `transfers_allow_buyer` | fixed | Base: the token's B20 rules are open, or restricted and the buyer's own read allows the wallet. Robinhood Chain (no B20 rules): the token's own `paused()` read false for the answer (`context.token_pause`) and the dry run of this wallet's buy would succeed (`value: "not_paused_dry_run_succeeded"`). Not paused without a wallet's dry run is `unknown`, `buyer_unknown`; a pause not read is `unknown`, `transfers_unread` | transfers are paused on chain (Base: B20; Robinhood Chain: `paused()` true), or the receiver policy refuses the wallet, or the sender policy refuses it (`value: "wallet_send_refused"`: the tokens could never leave it) |
 | `multiplier_not_pending` | `multiplier_not_pending` (true) | no change of the share multiplier is pending, in the issuer's list as the server holds it now or in the last reading. Base: `not_reported` (Coinbase's list carries no pending multiplier). A list with no multiplier at all: `unknown`, `no_source`; no record of the list now: `unknown`, `issuer_record_unavailable` | one is, in either |
-| `pool_not_drained_24h` | `pool_not_drained_24h` (false) | every pool the quote's route goes through (`route.pool`, or an aggregator route's `route.pool_ids`) and the deepest pool had no `drop`, `drained` or `gone` event in the last 24 hours, pool life tracks the deepest one, and it is not drained or gone already (else `unknown`, `pool_down`). Pool life must be current: its last refresh read (`pool_life_error` null, else `pool_life_unavailable`) and its last reading of the pool (`deepest_pool_life.last_at`) at most 1,800 s old (else `pool_life_stale`) | one of them had |
-| (any rule) | `strict` (false) | `strict: true`: a rule that holds only because the issuer publishes nothing to check (`basis` `not_reported`, below) is `ok: null`, `reason: "no_source"` instead, so the decision is `unknown` | it never turns a failed rule into anything else |
+| `pool_not_drained_24h` | `pool_not_drained_24h` (true, since 15.12) | every pool the quote's route goes through (`route.pool`, or an aggregator route's `route.pool_ids`) and the deepest pool had no `drop`, `drained` or `gone` event in the last 24 hours, pool life tracks the deepest one, and it is not drained or gone already (else `unknown`, `pool_down`). Pool life must be current: its last refresh read (`pool_life_error` null, else `pool_life_unavailable`) and its last reading of the pool (`deepest_pool_life.last_at`) at most 1,800 s old (else `pool_life_stale`) | one of them had |
+| (any rule) | `strict` (Base true, Robinhood Chain false) | `strict: true`: a rule that holds only because the issuer publishes nothing to check (`basis` `not_reported`, below) is `ok: null`, `reason: "no_source"` instead, so the decision is `unknown` | it never turns a failed rule into anything else |
 
-**What a rule rests on: `basis`.** Every rule carries `basis`, one of two values:
+**What a rule rests on: `basis`.** Every rule carries `basis`, one of three values:
 
 - `checked`: a fact read, or to be read, from its source.
 - `not_reported`: the issuer publishes no field to check. Today `trading_not_halted` and `multiplier_not_pending` on Base: Coinbase's list carries a NAV, no halt field and no pending multiplier.
+- `quote_only` (since 15.12): `simulated_buy` held on a fit quote alone, because no wallet was given and so no dry run
+  of this buy was made. `strict` leaves it held, since the evidence exists: send a wallet and the dry run is read.
 
 Until the outside audit of 07.12 there was a third, `not_applicable`, for `transfers_allow_buyer` on Robinhood Chain:
 it held because the chain has no B20 rules. A token there can still refuse a buyer, so nothing holds there now without
 a read (the token's `paused()` and the wallet's dry run, above).
 
-By default `not_reported` holds (`ok: true`), and an `allow` that rests on it names it in its sentence ("trading_not_halted
-(not_reported) because there is nothing to read"). With `policy.strict: true` the `not_reported` ones are `ok: null`
-with `reason: "no_source"`, their `basis` kept, and the decision is `unknown`: no source, no allow. So on Base `strict`
-never allows today. `strict` changes no other rule.
+`strict` is on by default on Base (since 15.12): the `not_reported` ones are `ok: null` with `reason: "no_source"`,
+their `basis` kept, and the decision is `unknown`: no source, no allow. So a Base answer is never `allow` today. When
+those are the only rules unchecked, the code is `buy_unverified` with action `ask_human`: asking again changes nothing,
+and the sentence says the choice is the human's, no buy or `strict: false`. A caller that sends `strict: false`
+explicitly takes the weaker check: `not_reported` then holds (`ok: true`), and an `allow` that rests on it names it in
+its sentence ("trading_not_halted (not_reported) because there is nothing to read"). `strict` changes no other rule,
+and on Robinhood Chain, where every rule rests on a read, it changes nothing.
 
 **What an allow rests on: `allow_basis`.** So that a program need not parse the sentence, every answer carries
 `allow_basis` and `unverified_rules`. On an `allow`, `allow_basis` is `checked` when every enforced rule held on a fact
-read, and `partly_unverified` when one or more held with `basis` `not_reported`; those rules are
+read, and `partly_unverified` when one or more held with `basis` `not_reported` or `quote_only`; those rules are
 `unverified_rules`, by name. On a `deny` or an `unknown`, `allow_basis` is `null` and `unverified_rules` is `[]`. A rule
 the policy turned off is never named. An agent that wants every rule read either refuses a `partly_unverified` allow
-itself or sends `strict: true`.
+itself, or leaves `strict` at its default and sends a wallet. The sentence names a quote-only `simulated_buy` too:
+"simulated_buy (quote_only) on the quote alone, with no dry run because no wallet was given".
 
 `simulated_buy` is always enforced: `require_dry_run` only adds the dry run, which then needs a wallet. With a wallet
 the dry run is checked whatever `require_dry_run` says. `pool_not_drained_24h` reads the pool-life events the passport
@@ -745,8 +751,8 @@ held reference sets it higher, or to `null` together with `max_premium` (a held 
   "generated_at": "2026-12-01T15:00:04.000Z",
   "chain": "base", "token": "0xb2000000000000000000001e800a7f5189430cd0", "usd": 500,
   "symbol": "NVDAc", "issuer": "Coinbase", "wallet_checked": false,
-  "policy": { "max_premium": 0.03, "max_reference_age_s": 3600, "min_liquidity_usd": 50000, "max_price_impact": 0.02, "require_dry_run": false, "multiplier_not_pending": true, "pool_not_drained_24h": false, "strict": false },
-  "policy_source": { "max_reference_age_s": "caller", "...": "default" },
+  "policy": { "max_premium": 0.03, "max_reference_age_s": 3600, "min_liquidity_usd": 50000, "max_price_impact": 0.02, "require_dry_run": false, "multiplier_not_pending": true, "pool_not_drained_24h": false, "strict": true },
+  "policy_source": { "max_reference_age_s": "caller", "pool_not_drained_24h": "caller", "...": "default" },
   "rules": [
     { "rule": "issuer_listed", "ok": true, "value": true, "limit": null, "evidence": { "registries_checked": ["coinbase:base"], "list_proof": { "...": "..." }, "symbol": "NVDAc" }, "basis": "checked", "enforced": true },
     { "rule": "max_reference_age", "ok": false, "value": 7322, "limit": 3600, "evidence": { "reference_kind": "nav_total_return", "updated_at": "2026-12-01T12:58:02Z", "market_session": "closed" }, "reason": "over_limit", "basis": "checked", "enforced": true },
@@ -763,13 +769,15 @@ held reference sets it higher, or to `null` together with `max_premium` (a held 
 
 The numbers above are made up, and the rules are cut to three. Each rule is
 `{ rule, ok, value, limit, evidence, basis, reason?, enforced }`: `ok` is `true`, `false` or `null`; `basis` is
-`checked` or `not_reported` (above); `reason` says why a rule
+`checked`, `not_reported` or `quote_only` (above); `reason` says why a rule
 failed (`over_limit`, `under_limit`, `no_pool`, `no_route`, `no_fit_quote`, `would_revert`, `pending`, `pool_fell`, `sell_back_low`, `sell_reverted`, …)
-or why it could not be checked (`reference_held`, `reference_frozen`, `reading_stale`, `no_reading`, `no_mid_at_quote`, `quote_unavailable`, `quote_expired`, `sell_back_unread`, `issuer_record_unavailable`, `sequencer_not_up`, `pool_life_stale`, `pool_fall_pending`, `answer_mismatch`,
+or why it could not be checked (`reference_held`, `reference_frozen`, `reading_stale`, `no_reading`, `no_mid_at_quote`, `quote_unavailable`, `quote_expired`, `sell_back_unread`, `issuer_record_unavailable`, `sequencer_not_up`, `head_not_current`, `pool_life_stale`, `pool_fall_pending`, `answer_mismatch`,
 `no_wallet`, `buyer_unknown`, `transfers_unread`, `pool_life_unavailable`, `pool_down`, `not_reached`, `passport_unavailable`, `no_source`, `other_issuer`, …);
 `turned_off` marks a rule the policy turned off, never counted. On Base, while the sequencer is not up, `simulated_buy`
 is `sequencer_not_up` as well as the price rules that held, so no policy, not even one with every price rule off, gets
-an `allow` meanwhile. `failed` and `unchecked` name the enforced rules that
+an `allow` meanwhile. Robinhood Chain has no sequencer feed, so its head is the yardstick (since 15.12): when the head
+the answer read (`context.token_pause.block_time` of `simulate_buy`) is more than 120 s old, as far ahead of the
+clock, or not read, the same rules that held are `head_not_current`, with the head in their evidence. `failed` and `unchecked` name the enforced rules that
 decided a `deny` or an `unknown`. A token refused before any quote (a look-alike, not on the list) is `deny` with the
 quote's rules `not_reached`: a look-alike is never priced. When the issuer's list cannot be read, or the chain does not
 back a listing yet, the answer is still a 200 with `decision: "unknown"` (a listing the chain contradicts: `deny`); a

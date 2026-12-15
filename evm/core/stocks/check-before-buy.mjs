@@ -66,9 +66,20 @@ export const DEFAULT_POLICY = Object.freeze({
   max_price_impact: DEFAULT_MAX_PRICE_IMPACT,
   require_dry_run: false,
   multiplier_not_pending: true,
-  pool_not_drained_24h: false,
+  // On by default since 15.12 (sourceless-checks audit): pool life is live, and a pool it does not track, or reads too
+  // old, leaves the rule unknown, never held (poolRule). null-like off is still the caller's, false in the policy.
+  pool_not_drained_24h: true,
   strict: false,
 })
+/**
+ * A chain's own defaults over DEFAULT_POLICY (owner, 15.12): on Base `strict` is on unless the caller sets it. Coinbase
+ * publishes no halt and no pending multiplier, so on Base an allow would otherwise rest on two rules nobody read. With
+ * no policy at all a Base answer is therefore never ALLOW today; `strict: false`, sent explicitly, is the weaker check
+ * that lets those two rules hold as `not_reported`. Robinhood Chain reads every rule, so it keeps DEFAULT_POLICY.
+ */
+export const CHAIN_DEFAULTS = Object.freeze({ base: Object.freeze({ strict: true }), robinhood: Object.freeze({}) })
+/** The policy as it stands on `chain` when the caller sets nothing. */
+export const defaultPolicyOf = (chain) => Object.freeze({ ...DEFAULT_POLICY, ...(Object.hasOwn(CHAIN_DEFAULTS, chain) ? CHAIN_DEFAULTS[chain] : {}) })
 /** The policy fields: what each takes. A number field also takes null (or "off" in a URL): the rule is then not enforced. */
 export const POLICY_FIELDS = Object.freeze({
   max_premium: Object.freeze({ kind: 'fraction', min: 0, max: MAX_PREMIUM_MAX }),
@@ -83,6 +94,20 @@ export const POLICY_FIELDS = Object.freeze({
 /** The pool events that fail pool_not_drained_24h (the pool-life events of a fall, not of a birth or a revival). */
 export const POOL_FALL_EVENTS = Object.freeze(['drop', 'drained', 'gone'])
 export const POOL_WINDOW_S = 86400
+/** How old Robinhood Chain's head may be for a price to count as current: the guard's bound for Base's head. */
+export const ROBINHOOD_HEAD_STALE_S = 120
+/**
+ * Robinhood Chain's head as this answer read it (context.token_pause, the pinned head of the token's paused() read):
+ * current, stale, ahead (of this clock) or not_read. Robinhood Chain has no sequencer feed to read, so the head's age
+ * is the yardstick of a stopped chain.
+ */
+export function robinhoodHeadOf (sim, now) {
+  const tp = sim && sim.context ? sim.context.token_pause : null
+  const t = tp && Number.isSafeInteger(tp.block_time) ? tp.block_time : null
+  const age = t != null && Number.isFinite(now) ? Math.round(now / 1000 - t) : null
+  const state = age == null ? 'not_read' : age > ROBINHOOD_HEAD_STALE_S ? 'stale' : age < -ROBINHOOD_HEAD_STALE_S ? 'ahead' : 'current'
+  return { state, block: tp && Number.isSafeInteger(tp.block) ? tp.block : null, block_time: t, age_s: age, limit_s: ROBINHOOD_HEAD_STALE_S }
+}
 // Pool life states (evm/core/stocks/pool-life.mjs) of a pool that already fell.
 export const POOL_DOWN_STATES = Object.freeze(['drained', 'gone'])
 /** The B20 reasons for an unread rule set that simulate_buy carries, and the list locks' reasons that contradict a listing. */
@@ -131,6 +156,10 @@ export const UNKNOWN_REASONS = Object.freeze([
   // grace hour after coming back up, or its state was not read (simulate_buy's context.sequencer). No price is compared
   // meanwhile, and no buy is allowed, whatever the policy turns off.
   'sequencer_not_up',
+  // max_premium, max_reference_age, max_price_impact and simulated_buy on Robinhood Chain (sourceless-checks audit,
+  // 15.12): the head this answer read (context.token_pause.block_time) is older than ROBINHOOD_HEAD_STALE_S, ahead of
+  // the clock by as much, or was not read. A chain that stopped has no current price, as Base's sequencer down has none.
+  'head_not_current',
   // max_premium: the gap is past the limit, but outside the regular US session, against the issuer's last close while
   // the pool keeps trading (simulate_buy's premium_check.caution, Spec C): a caution, never a deny on its own.
   'reference_frozen',
@@ -203,18 +232,18 @@ export function parseInput (raw, { fromText = false } = {}) {
     if (typeof raw.wallet !== 'string' || !ADDRESS.test(raw.wallet)) return { error: 'wallet must be a public address, 0x and 40 hex digits' }
     wallet = raw.wallet.toLowerCase()
   }
-  const pol = parsePolicy(raw.policy, { fromText })
+  const pol = parsePolicy(raw.policy, { fromText, chain })
   if (pol.error) return pol
   const byAddress = ADDRESS.test(token)
   return { input: { chain, token: byAddress ? token.toLowerCase() : token, byAddress, usd: Math.round(usd * 100) / 100, slippageBps, wallet, policy: pol.policy, policySource: pol.source } }
 }
 
 /**
- * The policy, over the defaults: { policy, source } where source names, per field, 'default' or 'caller'; or { error }.
+ * The policy, over the chain's defaults (defaultPolicyOf; no chain: DEFAULT_POLICY): { policy, source } where source names, per field, 'default' or 'caller'; or { error }.
  * A number field set to null (or "off" from a URL) is a rule the caller turned off.
  */
-export function parsePolicy (raw, { fromText = false } = {}) {
-  const policy = { ...DEFAULT_POLICY }
+export function parsePolicy (raw, { fromText = false, chain = null } = {}) {
+  const policy = { ...defaultPolicyOf(chain) }
   const source = Object.fromEntries(Object.keys(DEFAULT_POLICY).map((k) => [k, 'default']))
   if (raw === undefined || raw === null) return { policy, source }
   if (typeof raw !== 'object' || Array.isArray(raw)) return { error: 'policy must be an object' }
@@ -295,12 +324,15 @@ export function poolLifeOf (passport) {
  * under policy.strict. There was a third, 'not_applicable', for transfers_allow_buyer on Robinhood Chain (no B20 rules):
  * gone since the outside audit of 07.12, because a token there can still refuse a buyer (its own paused(), any rule of
  * its own), and only this wallet's dry run meets them. Nothing holds there now without a read.
+ * 'quote_only' (sourceless-checks audit, 15.12): simulated_buy held on a fit quote alone, with no wallet and so no dry
+ * run of this buy. It is named like not_reported (allow_basis partly_unverified, unverified_rules, the sentence), but
+ * strict leaves it: the evidence exists, and a caller gets it by sending a wallet.
  */
-export const BASES = Object.freeze(['checked', 'not_reported'])
-// The bases strict refuses: only not_reported.
+export const BASES = Object.freeze(['checked', 'not_reported', 'quote_only'])
+// The bases strict refuses: only not_reported, where there is nothing to read at all.
 export const NO_SOURCE_BASES = Object.freeze(['not_reported'])
-// The bases named in an allow's sentence, as holding with nothing to read.
-const NAMED_BASES = NO_SOURCE_BASES
+// The bases an allow names as resting on less than a read of this buy: nothing to read, or no dry run.
+export const NAMED_BASES = Object.freeze(['not_reported', 'quote_only'])
 const r = (rule, ok, { value = null, limit = null, evidence = null, reason = null, basis = 'checked' } = {}) => ({ rule, ok, value, limit, evidence, basis, ...(reason ? { reason } : {}) })
 const isAddr = (s) => typeof s === 'string' && /^0x[0-9a-fA-F]{40}$/.test(s)
 const low = (s) => (isAddr(s) ? s.toLowerCase() : null)
@@ -551,7 +583,8 @@ function simulatedRule (sim, { wallet, requireDryRun, chain, now }) {
   // never a pass (outside review of #467, third pass). Only without a wallet may a fit quote stand alone.
   if (wallet) return r('simulated_buy', null, { value: 'quoted', limit, evidence: ev, reason: 'dry_run_missing' })
   if (requireDryRun) return r('simulated_buy', null, { value: 'quoted', limit, evidence: ev, reason: 'no_wallet' })
-  return r('simulated_buy', true, { value: 'quoted', limit, evidence: ev })
+  // No wallet, so no dry run: held on the quote alone, and said so (basis quote_only), never folded into "checked".
+  return r('simulated_buy', true, { value: 'quoted', limit, evidence: ev, basis: 'quote_only' })
 }
 /** What the impact was measured against, said in the evidence: a pool mid (slot0) read with the quote. */
 const IMPACT_AGAINST = Object.freeze({ own_pool_mid: 'the quoted pool\'s own mid (slot0), read at the quote\'s block', single_pool_mid: 'the mid of the one pool the whole route goes through (slot0), read with the quote', aerodrome_pool_mid: 'the mid (slot0) of the Aerodrome pool quoted in the same answer, read at its quote\'s block and within 2% of the issuer\'s current reference; the route itself is not that one pool' })
@@ -638,6 +671,9 @@ function poolRule (sim, passport, now) {
   if (!passport) return r('pool_not_drained_24h', null, { limit: POOL_WINDOW_S, reason: 'passport_unavailable' })
   const life = poolLifeOf(passport)
   if (!life.available) return r('pool_not_drained_24h', null, { limit: POOL_WINDOW_S, reason: 'pool_life_unavailable' })
+  // No quote, no route: the pools a buy would go through are not known, so the deepest alone holds nothing (the rule
+  // reads the quote: sources.mjs; the source lock).
+  if (!sim.quote || sim.quote.result !== 'ok') return r('pool_not_drained_24h', null, { limit: POOL_WINDOW_S, reason: 'quote_unavailable' })
   const quoted = routePoolsOf(sim.quote)
   const deepest = passport.latest ? low(passport.latest.dex_pool) : null
   const pools = [...new Set([...(quoted || []), deepest].filter(Boolean))]
@@ -714,7 +750,15 @@ export function rulesOf ({ input, sim, passport, current = null, now = NaN }) {
   //   is unknown too, sequencer_not_up. A quote read from a chain whose sequencer is not up is no evidence that this
   //   buy goes through at that price. A simulated_buy that failed still fails.
   const seq = sim.context && sim.context.sequencer ? sim.context.sequencer : input.chain === 'base' ? { state: 'unknown', reason: 'not_read' } : null
-  const ofSequencer = (x) => (seq && seq.state !== 'up' && x.ok === true ? { ...x, ok: null, reason: 'sequencer_not_up', evidence: { ...(x.evidence || {}), sequencer: { state: seq.state ?? null, reason: seq.reason ?? null, status_since: seq.status_since ?? null, grace_until: seq.grace_until ?? null } } } : x)
+  const ofBaseSequencer = (x) => (seq && seq.state !== 'up' && x.ok === true ? { ...x, ok: null, reason: 'sequencer_not_up', evidence: { ...(x.evidence || {}), sequencer: { state: seq.state ?? null, reason: seq.reason ?? null, status_since: seq.status_since ?? null, grace_until: seq.grace_until ?? null } } } : x)
+  // ⚠ NO PRICE FROM A ROBINHOOD CHAIN HEAD THAT IS NOT CURRENT (sourceless-checks audit, 15.12). Robinhood Chain has no
+  //   sequencer feed; the head the answer read is the yardstick instead. The same rules as Base's sequencer, held the
+  //   same way: one that held is unknown, head_not_current; one that failed still fails.
+  const head = input.chain === 'robinhood' ? robinhoodHeadOf(sim, now) : null
+  const ofSequencer = (x) => {
+    const y = ofBaseSequencer(x)
+    return head && head.state !== 'current' && y.ok === true ? { ...y, ok: null, reason: 'head_not_current', evidence: { ...(y.evidence || {}), head } } : y
+  }
   const out = [listedRule(sim, input), lookalikeRule(sim, input), haltRule(pp, cur)]
   if (refused) {
     // The flow stopped at the verdict: the rules that need a quote were not reached. The refusal itself is a rule's fact.
@@ -772,6 +816,16 @@ export function allowBasisOf (decision, rules) {
   return { allow_basis: unverified.length ? 'partly_unverified' : 'checked', unverified_rules: unverified }
 }
 
+/**
+ * The answer's code (answer-codes.mjs): buy_unverified when the decision is unknown only because of rules that hold on
+ * nothing to read (every unchecked enforced rule is `no_source`): asking again changes nothing, so the action is
+ * ask_human, whose to choose between no buy and the weaker `strict: false`. Any other unknown is buy_unknown.
+ */
+export function answerCodeOf (decision, rules) {
+  const unk = decision === 'unknown' ? rules.filter((x) => x.enforced && x.ok !== true && x.ok !== false) : []
+  return unk.length && unk.every((x) => x.reason === 'no_source' && NO_SOURCE_BASES.includes(x.basis)) ? 'buy_unverified' : buyCodeOf(decision)
+}
+
 /** deny when an enforced rule failed; unknown when none failed and one could not be checked; allow only when all held. */
 export function decisionOf (rules) {
   const on = rules.filter((x) => x.enforced)
@@ -805,15 +859,21 @@ function leadWords (a) {
   const sym = a.symbol ? `${a.symbol} (${a.issuer && a.issuer !== own ? `listed by ${a.issuer}` : 'issuer-listed'})` : 'this contract'
   const what = `${usdWords(a.usd)} of ${sym} on ${chain}`
   const tail = 'Under this policy, at the times its evidence states; not advice.'
-  // A rule that holds because the issuer or the chain publishes nothing to check is named, never folded into "held".
-  const vacuous = on.filter((x) => x.ok === true && NAMED_BASES.includes(x.basis)).map((x) => `${x.rule} (${x.basis})`)
-  if (a.decision === 'allow') return `ALLOW for ${what}: all ${on.length} enforced rules held${vacuous.length ? `, ${vacuous.join(' and ')} because there is nothing to read` : ''}. ${tail}`
+  // A rule that holds because the issuer or the chain publishes nothing to check is named, never folded into "held";
+  // so is a simulated_buy held on a quote alone, with no dry run (no wallet given).
+  const vacuous = on.filter((x) => x.ok === true && NO_SOURCE_BASES.includes(x.basis)).map((x) => `${x.rule} (${x.basis})`)
+  const quoteOnly = on.some((x) => x.ok === true && x.basis === 'quote_only')
+  const held = [vacuous.length ? `${vacuous.join(' and ')} because there is nothing to read` : null, quoteOnly ? 'simulated_buy (quote_only) on the quote alone, with no dry run because no wallet was given' : null].filter(Boolean)
+  if (a.decision === 'allow') return `ALLOW for ${what}: all ${on.length} enforced rules held${held.length ? `, ${held.join('; ')}` : ''}. ${tail}`
   // A not-listed contract says what that covers: the lists read, and that it is not "fake" for it (coverage.mjs).
   const cover = on.find((x) => x.rule === 'issuer_listed' && x.reason === 'not_listed')?.evidence?.coverage_note
   if (a.decision === 'deny') return `DENY for ${what}: ${on.filter((x) => x.ok === false).map(ruleWords).join('; ')}. ${cover ? cover + ' ' : ''}${tail}`
   const unk = on.filter((x) => x.ok !== true)
   const co = on.find((x) => x.rule === 'issuer_listed' && x.reason === 'other_issuer')
   if (co) return `UNKNOWN for ${what}: the contract is on ${co.evidence.listed_by}'s own list, not ${ISSUER_OF_CHAIN[a.chain]}'s; this check reads only ${ISSUER_OF_CHAIN[a.chain]}'s list, quote and rules on this chain, so ${unk.length} enforced rules could not be checked. No evidence, no allow. ${tail}`
+  // Only rules with nothing to read stop it (strict, on by default on Base): asking again changes nothing, so say whose
+  // choice it is and what each choice means (code buy_unverified, action ask_human).
+  if (unk.every((x) => x.reason === 'no_source' && NO_SOURCE_BASES.includes(x.basis))) return `UNKNOWN for ${what}: no rule failed, but ${unk.map((x) => x.rule).join(' and ')} ${unk.length === 1 ? 'rests' : 'rest'} on nothing to read (${own} publishes no halt and no pending multiplier), and strict is on${a.policy_source && a.policy_source.strict === 'default' ? ` by default on ${chain}` : ''}. Asking again will not change it: it is your human's choice, no buy, or policy.strict: false, the weaker check under which ${unk.length === 1 ? 'it holds' : 'they hold'} as not_reported. No evidence, no allow. ${tail}`
   return `UNKNOWN for ${what}: no rule failed, but ${unk.length} could not be checked: ${unk.map(ruleWords).join('; ')}. No evidence, no allow. ${tail}`
 }
 
@@ -859,7 +919,7 @@ export function assemble ({ input, sim, passport, current = null, now, links = {
   const v = sim.verdict || {}
   const co = coListingOf(input, sim)
   const a = {
-    summary: '', decision, ...codeFields(buyCodeOf(decision)), generated_at: new Date(now).toISOString(), chain: input.chain, token: input.token, usd: input.usd,
+    summary: '', decision, ...codeFields(answerCodeOf(decision, rules)), generated_at: new Date(now).toISOString(), chain: input.chain, token: input.token, usd: input.usd,
     symbol: bound && v.listed === true ? v.symbol ?? null : null, issuer: co ? co.label : ISSUER_OF_CHAIN[input.chain],
     wallet_checked: Boolean(input.wallet), policy: { ...input.policy }, policy_source: { ...input.policySource },
     rules, failed: rules.filter((x) => x.enforced && x.ok === false).map((x) => x.rule), unchecked: rules.filter((x) => x.enforced && x.ok !== true && x.ok !== false).map((x) => x.rule),
@@ -891,7 +951,7 @@ export function assembleNoVerdict ({ input, body, now, links = {} }) {
   const rules = [listed, ...RULE_NAMES.slice(1).map((n) => (enforcedOf(n, input.policy) ? notReached(n) : r(n, null, { reason: 'turned_off' })))].map((x) => ({ ...x, enforced: enforcedOf(x.rule, input.policy) }))
   const decision = decisionOf(rules)
   const a = {
-    summary: '', decision, ...codeFields(buyCodeOf(decision)), generated_at: new Date(now).toISOString(), chain: input.chain, token: input.token, usd: input.usd, symbol: null, issuer: ISSUER_OF_CHAIN[input.chain],
+    summary: '', decision, ...codeFields(answerCodeOf(decision, rules)), generated_at: new Date(now).toISOString(), chain: input.chain, token: input.token, usd: input.usd, symbol: null, issuer: ISSUER_OF_CHAIN[input.chain],
     wallet_checked: Boolean(input.wallet), policy: { ...input.policy }, policy_source: { ...input.policySource },
     rules, failed: rules.filter((x) => x.enforced && x.ok === false).map((x) => x.rule), unchecked: rules.filter((x) => x.enforced && x.ok !== true && x.ok !== false).map((x) => x.rule),
     ...allowBasisOf(decision, rules),

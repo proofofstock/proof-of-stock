@@ -15,7 +15,9 @@ import { STRONG_RESEMBLANCE_KINDS } from './impostor.mjs'
 export const IDENTITY_CODES = Object.freeze(['issuer_listed', 'issuer_listed_off_hours', 'list_stale', 'imitates', 'not_listed', 'cannot_tell'])
 /** name_match: a search with matches by brand, company name or ticker prefix and no exact ticker or ISIN: which token
  *  is meant is the agent's to check, never a "not listed". */
-export const DECISION_CODES = Object.freeze([...IDENTITY_CODES, 'name_match', 'buy_allowed', 'buy_denied', 'buy_unknown', 'simulation_only'])
+/** buy_unverified: check_before_buy's unknown that rests only on rules with nothing to read (strict, on by default on
+ *  Base, owner 15.12): asking again changes nothing, the human chooses between no buy and the weaker strict: false. */
+export const DECISION_CODES = Object.freeze([...IDENTITY_CODES, 'name_match', 'buy_allowed', 'buy_denied', 'buy_unknown', 'buy_unverified', 'simulation_only'])
 /** Errors. payment_unknown: a payment was sent and its outcome is not known: do not pay again. pass_no_credits: the
  *  pass has nothing left for this request: retrying does not help. payment_required: an HTTP 402, this request is paid
  *  (x402): buy a pass. */
@@ -23,11 +25,11 @@ export const ERROR_CODES = Object.freeze(['bad_arguments', 'not_found', 'refused
 export const ANSWER_CODES = Object.freeze([...DECISION_CODES, ...ERROR_CODES])
 /** What the agent should do, one closed list (owner's review, 12.12). buy_ok is as far as this answer goes: the issuer
  *  list names the token; check_before_buy decides the rest. */
-export const ACTIONS = Object.freeze(['buy_ok', 'do_not_buy', 'ask_again_later', 'do_not_pay_again', 'buy_pass', 'fix_arguments', 'check_before_buy'])
+export const ACTIONS = Object.freeze(['buy_ok', 'do_not_buy', 'ask_again_later', 'do_not_pay_again', 'buy_pass', 'fix_arguments', 'check_before_buy', 'ask_human'])
 /** Each code to exactly one action. */
 export const ACTION_OF = Object.freeze({
   issuer_listed: 'buy_ok', issuer_listed_off_hours: 'check_before_buy', list_stale: 'ask_again_later', imitates: 'do_not_buy', not_listed: 'do_not_buy', cannot_tell: 'ask_again_later',
-  name_match: 'check_before_buy', buy_allowed: 'buy_ok', buy_denied: 'do_not_buy', buy_unknown: 'ask_again_later', simulation_only: 'check_before_buy',
+  name_match: 'check_before_buy', buy_allowed: 'buy_ok', buy_denied: 'do_not_buy', buy_unknown: 'ask_again_later', buy_unverified: 'ask_human', simulation_only: 'check_before_buy',
   bad_arguments: 'fix_arguments', not_found: 'fix_arguments', refused: 'fix_arguments', rate_limited: 'ask_again_later', unavailable: 'ask_again_later',
   payment_unknown: 'do_not_pay_again', pass_no_credits: 'buy_pass', payment_required: 'buy_pass',
 })

@@ -1,11 +1,14 @@
 // evm/core/stocks/sources.mjs: what each check and each answer field rests on, per chain and per issuer, declared in one
 // place (sourceless-checks audit, 15.12). The audit's point: a rule that has nothing to read on a chain must say so, not
-// hold by default. Three bases:
+// hold by default. Four bases:
 //
 //   checked         the answer reads a source for this on this chain (an issuer's list, the chain itself, a quote);
 //   not_reported    the issuer publishes nothing to read: a rule may hold only with basis 'not_reported', named in the
 //                   allow's sentence and refused under policy.strict (check-before-buy.mjs NO_SOURCE_BASES); a field is
 //                   null and says so where the answer carries a *_basis;
+//   quote_only      the rule reads a source, but only part of it: simulated_buy with no wallet holds on the quote
+//                   alone, with no dry run; a rule declared 'checked' may hold on it only where its declaration
+//                   names it (`also`), and the allow names it (check-before-buy.mjs NAMED_BASES);
 //   not_applicable  the thing does not exist on this chain (Base's sequencer feed on Robinhood Chain, B20 rules there):
 //                   a rule never holds on it, a field is absent or null.
 //
@@ -15,12 +18,12 @@
 //
 // Each issuer publishes for one chain (issuers.mjs): coinbase and dinari on Base, robinhood and ondo on Robinhood Chain.
 
-export const SOURCE_BASES = Object.freeze(['checked', 'not_reported', 'not_applicable'])
+export const SOURCE_BASES = Object.freeze(['checked', 'not_reported', 'quote_only', 'not_applicable'])
 export const SOURCE_CHAINS = Object.freeze(['base', 'robinhood'])
 export const ISSUER_CHAIN = Object.freeze({ coinbase: 'base', dinari: 'base', robinhood: 'robinhood', ondo: 'robinhood' })
 
-const d = (basis, source) => Object.freeze({ basis, source })
-const both = (basis, source) => Object.freeze({ base: d(basis, source), robinhood: d(basis, source) })
+const d = (basis, source, also) => Object.freeze(also ? { basis, source, also: Object.freeze(also) } : { basis, source })
+const both = (basis, source, also) => Object.freeze({ base: d(basis, source, also), robinhood: d(basis, source, also) })
 
 /** check_before_buy's rules (check-before-buy.mjs RULES), per chain. */
 export const RULE_SOURCES = Object.freeze({
@@ -33,7 +36,8 @@ export const RULE_SOURCES = Object.freeze({
   max_premium: both('checked', 'the quote for this size against the issuer\'s reference'),
   max_reference_age: both('checked', 'the reference\'s own updated_at'),
   min_liquidity: both('checked', 'the recorded deepest pool'),
-  simulated_buy: both('checked', 'the quote, its sell-back and, with a wallet, the dry run'),
+  // With no wallet there is no dry run: it may hold on the quote alone, basis quote_only, named in the allow.
+  simulated_buy: both('checked', 'the quote, its sell-back and, with a wallet, the dry run', ['quote_only']),
   max_price_impact: both('checked', 'a pool mid read at the quote\'s block'),
   transfers_allow_buyer: Object.freeze({
     base: d('checked', 'B20 transfer rules and the token\'s paused(), on chain'),
@@ -96,7 +100,7 @@ export const fieldBasisOf = (field, issuer) => (FIELD_SOURCES[field] && FIELD_SO
  */
 export function holdingBasesOf (rule, chain) {
   const b = ruleBasisOf(rule, chain)
-  if (b === 'checked') return ['checked']
+  if (b === 'checked') return ['checked', ...(RULE_SOURCES[rule][chain].also || [])]
   if (b === 'not_reported') return ['checked', 'not_reported']
   return []
 }

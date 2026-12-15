@@ -300,7 +300,7 @@ export const transfersContext = (t) => (t ? { state: t.state, reason: t.reason ?
 export const sequencerContext = (q) => (q ? { state: q.state, reason: q.reason ?? null, status_since: q.status_since ?? null, grace_until: q.grace_until ?? null, grace_s: q.grace_s ?? null, block: q.block ?? null, source: q.source ?? null } : null)
 
 /** The token's own paused() as the context carries it (Robinhood Chain): the chain's answer, the block, and why there is none. */
-export const tokenPauseContext = (t) => (t ? { paused: t.paused === true || t.paused === false ? t.paused : null, block: Number.isSafeInteger(t.block) ? t.block : null, checked_at: t.checked_at ?? null, source: t.source ?? null, reason: t.reason ?? null } : null)
+export const tokenPauseContext = (t) => (t ? { paused: t.paused === true || t.paused === false ? t.paused : null, block: Number.isSafeInteger(t.block) ? t.block : null, block_time: Number.isSafeInteger(t.block_time) ? t.block_time : null, checked_at: t.checked_at ?? null, source: t.source ?? null, reason: t.reason ?? null } : null)
 
 /** The context block (§5.8). */
 export function contextOf (passport, now, { mintedUnknown = false, transfers = null, tokenPause = null, sequencer = null } = {}) {

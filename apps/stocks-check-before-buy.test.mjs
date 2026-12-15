@@ -26,7 +26,7 @@ const LP = { issuer: 'coinbase', addresses_sha256: 'ab'.repeat(32), stale: false
 const listed = { listed: true, chain: 'base', address: A, issuer: 'coinbase', symbol: 'TSLAc', impostor: null, registries_checked: ['coinbase:base'] }
 const passport = { address: A, list_proof: LP, issuer: { symbol: 'TSLAc', minted: true, paused: [], multiplier: 1, multiplier_pending: null },
   reference: { kind: 'nav_total_return', price_usd: 100, updated_at: '2026-12-01T14:59:22Z', age_s: 40, halted: false },
-  latest: { observed_at: '2026-12-01T14:55:02Z', dex_price_usd: 100.3, dex_pool: POOL, age_s: 300, premium: 0.003, premium_refused: null, pools: { eligible: 1 }, liquidity: { deepest_pool_usd: 2e6, thin: false } },
+  latest: { observed_at: '2026-12-01T14:55:02Z', dex_price_usd: 100.3, dex_pool: POOL, age_s: 300, premium: 0.003, premium_refused: null, pools: { eligible: 1 }, liquidity: { deepest_pool_usd: 2e6, thin: false, pool_life_error: null, deepest_pool_life: { pool: POOL, state: 'alive', last_at: '2026-12-01T14:55:02Z', pending_fall: null }, pool_events_24h: [] } },
   notes: [], market_now: { session: 'regular' } }
 // The pool's own mid read with the quote (slot0 at its block): a made-up $100.00, so the impact is +0.40%.
 const quote = { result: 'ok', source: 'aerodrome', amountIn: '25000000', amountOut: '24900000', quotedAt: NOW - 2000, route: { kind: 'single_pool', pool: POOL }, mid: { sqrtPriceX96: (1n << 96n).toString(), zeroForOne: true } }
@@ -71,11 +71,14 @@ function site ({ simStatus = 200, simBody = null, busy = false, current = CURREN
 console.log('the order of the calls')
 {
   const s = site()
-  const r = await s.checker.run({ chain: 'base', token: A, usd: 25, policy: { max_premium: 0.02 } }, { ip: '1.2.3.4', charge: { units: 10 }, startedAt: 1 })
+  const r = await s.checker.run({ chain: 'base', token: A, usd: 25, policy: { max_premium: 0.02, strict: false } }, { ip: '1.2.3.4', charge: { units: 10 }, startedAt: 1 })
   check('simulate_buy first, then the passport of the same token', s.calls.map((c) => c[0]).join() === 'simulate,passport' && s.calls[1][2] === A)
   check('simulate_buy is asked with the policy\'s limit, the caller\'s ip, charge and start', s.calls[0][1].max_premium === 0.02 && s.calls[0][2].ip === '1.2.3.4' && s.calls[0][2].charge.units === 10 && s.calls[0][2].startedAt === 1)
   check('a 200 with a decision and the links', r.status === 200 && r.body.decision === 'allow' && /\/api\/simulate\?chain=base&token=/.test(r.body.links.simulate), JSON.stringify(r.body.unchecked))
   check('policy allow carries buy_allowed and buy_ok', r.body.code === 'buy_allowed' && r.body.action === 'buy_ok')
+  // strict is on by default on Base (owner, 15.12): the same token, no policy, is no allow, and says whose choice it is.
+  const d0 = await s.checker.run({ chain: 'base', token: A, usd: 25 }, { ip: '1.2.3.4', charge: { units: 10 }, startedAt: 1 })
+  check('Base, no policy: 200, unknown, buy_unverified and ask_human, strict on by default', d0.status === 200 && d0.body.decision === 'unknown' && d0.body.code === 'buy_unverified' && d0.body.action === 'ask_human' && d0.body.policy.strict === true && d0.body.policy_source.strict === 'default' && d0.body.unchecked.join() === 'trading_not_halted,multiplier_not_pending', JSON.stringify([d0.body.decision, d0.body.code, d0.body.unchecked]))
   // The list now, handed in beside the passport, decides the halt and the pending multiplier (audit, 05.12).
   const halted = site({ current: { ...CURRENT, halted: true } })
   const hl = await halted.checker.run({ chain: 'base', token: A, usd: 25 })
@@ -111,7 +114,8 @@ console.log('the order of the calls')
 console.log('a ticker, one call (owner, 15.12)')
 {
   const s = site()
-  const r = await s.checker.run({ chain: 'base', token: 'TSLAc', usd: 25 })
+  // strict: false, as the by-address allows above: on Base the default is strict (15.12), and this compares the paths.
+  const r = await s.checker.run({ chain: 'base', token: 'TSLAc', usd: 25, policy: { strict: false } })
   check('a ticker with one exact issuer-listed match is resolved first, then simulate_buy and the passport of that address', s.calls.map((c) => c[0]).join() === 'find,simulate,passport' && s.calls[1][1].token === A && s.calls[2][2] === A, s.calls.map((c) => c[0]).join())
   const inp = { chain: 'base', token: A, ticker: 'TSLAc' }
   const dn = withResolved({ decision: 'deny', summary: 'DENY for $25 of TSLAc on Base: max_premium 0.05 above 0.03. Under this policy; not advice.' }, inp)
@@ -165,7 +169,7 @@ console.log('over HTTP')
   check('a wallet in a URL: 400 with the reason, one unit as on MCP, nothing run', wurl.status === 400 && /POST body/.test((await wurl.json()).error) && charged.join() === '10,1')
   const fixed = await fetch(`${base}?chain=base&token=${A}&usd=25&issuer_listed=false`)
   check('a fixed rule in the query: 400, one unit as on MCP', fixed.status === 400 && /always checked/.test((await fixed.json()).error) && charged.join() === '10,1,1')
-  const post = await fetch(base, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ chain: 'base', token: A, usd: 25, wallet: W, policy: { require_dry_run: true } }) })
+  const post = await fetch(base, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ chain: 'base', token: A, usd: 25, wallet: W, policy: { require_dry_run: true, strict: false } }) })
   const pj = await post.json()
   check('POST with a wallet: 15 units, the dry run is a rule, the wallet is not in the answer', post.status === 200 && charged[3] === 15 && pj.wallet_checked === true && pj.decision === 'allow' && !JSON.stringify(pj).includes(W.slice(2)), JSON.stringify(pj.unchecked))
   const before = charged.length
@@ -188,11 +192,14 @@ console.log('over MCP')
   const call = async (args, id = 1) => (await mcp.handle(JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'check_before_buy', arguments: args } }), { ip: '5.5.5.5' })).json
   check('the tool is listed, open-world and not idempotent, read-only', toolsFor(24).some((t) => t.name === 'check_before_buy' && t.annotations.openWorldHint === true && t.annotations.idempotentHint === false && t.annotations.readOnlyHint === true))
   check('every argument and policy field is described', Object.values(CHECK_TOOLS[0].inputSchema.properties).every((p) => typeof p.description === 'string' && p.description.length >= 15) && Object.values(CHECK_TOOLS[0].inputSchema.properties.policy.properties).every((p) => p.description.length >= 15))
-  const ok = await call({ chain: 'base', token: A, usd: 25 })
+  const ok = await call({ chain: 'base', token: A, usd: 25, policy: { strict: false } })
   check('an answer: the lead first, then the JSON, and structuredContent', ok.result && /^ALLOW /.test(ok.result.content[0].text) && ok.result.structuredContent.decision === 'allow' && JSON.parse(ok.result.content[1].text).decision === 'allow')
   check('MCP carries the policy code and action in both representations', ok.result.structuredContent.code === 'buy_allowed' && ok.result.structuredContent.action === 'buy_ok' && JSON.parse(ok.result.content[1].text).code === 'buy_allowed')
   const k = await call({ chain: 'base', token: A, usd: 25, wallet: 'ab'.repeat(32) })
   check('a key-shaped wallet: -32602 with the warning, before anything runs, never echoed', k.error && k.error.code === -32602 && k.error.message.includes(KEY_WARNING) && !k.error.message.includes('abab') && s.calls.filter((c) => c[0] === 'simulate').length === 1)
+  const strictCalls = s.calls.length
+  const dflt = await call({ chain: 'base', token: A, usd: 25 })
+  check('MCP, Base, no policy: UNKNOWN, buy_unverified and ask_human in both representations, the lead says strict: false is the weaker check', s.calls.length > strictCalls && /^UNKNOWN /.test(dflt.result.content[0].text) && /strict: false, the weaker check/.test(dflt.result.content[0].text) && dflt.result.structuredContent.code === 'buy_unverified' && dflt.result.structuredContent.action === 'ask_human' && JSON.parse(dflt.result.content[1].text).action === 'ask_human', dflt.result && dflt.result.content[0].text)
   const kp = await call({ chain: 'base', token: A, usd: 25, policy: { max_premium: 'ab'.repeat(32) } })
   check('...and a key inside the policy, the same', kp.error && kp.error.code === -32602 && kp.error.message.includes(KEY_WARNING))
   const fx = await call({ chain: 'base', token: A, usd: 25, policy: { issuer_listed: false } })

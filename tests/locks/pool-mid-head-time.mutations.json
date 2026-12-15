@@ -1,0 +1,15 @@
+{
+  "target": "apps/simulate/pool-mid.mjs",
+  "runner": [
+    "node",
+    "apps/simulate/pool-mid.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "tokenPause drops the pinned head's time",
+      "find": "out(false, head.number, null, head.time)",
+      "replace": "out(false, head.number, null)",
+      "expect": "FAIL ...and the pinned block's own time, block_time, in seconds"
+    }
+  ]
+}

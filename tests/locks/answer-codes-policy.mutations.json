@@ -4,7 +4,7 @@
   "mutations": [
     {
       "name": "policy answers lose their code and action",
-      "find": "...codeFields(buyCodeOf(decision)), ",
+      "find": "...codeFields(answerCodeOf(decision, rules)), ",
       "replace": "",
       "occurrences": 2,
       "expect": "FAIL policy allow carries buy_allowed and buy_ok"

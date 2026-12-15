@@ -215,7 +215,9 @@ export async function pinBlock (fetchImpl, url) {
   const b = await rpcAtBlock(fetchImpl, url, 'eth_getBlockByNumber', ['0x' + want.toString(16), false], RPC_TIMEOUT_MS, { nullIsNotYet: true })
   const number = parseInt(b?.number, 16)
   if (number !== want || !/^0x[0-9a-f]{64}$/i.test(String(b?.hash))) throw new Error('rpc: no block')
-  return { number, hash: b.hash.toLowerCase() }
+  // The block's own time, in seconds, when the node gives one: a reader that holds a price to the head's age needs it.
+  const time = /^0x[0-9a-f]{1,16}$/i.test(String(b?.timestamp)) ? parseInt(b.timestamp, 16) : null
+  return { number, hash: b.hash.toLowerCase(), time }
 }
 /** Every call at one block, in chunks; results in order, each { success, data }. */
 export async function multicall (fetchImpl, url, calls, blockNumber) {

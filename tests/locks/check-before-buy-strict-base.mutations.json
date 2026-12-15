@@ -1,0 +1,63 @@
+{
+  "target": "evm/core/stocks/check-before-buy.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/check-before-buy.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "Base loses its strict default",
+      "find": "base: Object.freeze({ strict: true })",
+      "replace": "base: Object.freeze({ strict: false })",
+      "expect": "FAIL Base, no policy at all: unknown, both rules no_source, strict on by default"
+    },
+    {
+      "name": "the policy ignores the chain's defaults",
+      "find": "const policy = { ...defaultPolicyOf(chain) }",
+      "replace": "const policy = { ...DEFAULT_POLICY }",
+      "expect": "FAIL no policy on Base: every field is Base's default, strict on (owner, 15.12), and says so"
+    },
+    {
+      "name": "parseInput does not pass the chain to the policy",
+      "find": "parsePolicy(raw.policy, { fromText, chain })",
+      "replace": "parsePolicy(raw.policy, { fromText })",
+      "expect": "FAIL Base, no policy at all: unknown, both rules no_source, strict on by default"
+    },
+    {
+      "name": "Robinhood Chain takes the Base default too",
+      "find": "robinhood: Object.freeze({})",
+      "replace": "robinhood: Object.freeze({ strict: true })",
+      "expect": "FAIL no policy on Robinhood Chain: DEFAULT_POLICY as it is, strict off"
+    },
+    {
+      "name": "an explicit strict: false is overridden on Base",
+      "find": "      policy[k] = b\n",
+      "replace": "      policy[k] = k === 'strict' && chain === 'base' ? true : b\n",
+      "expect": "FAIL Base, strict: false said explicitly is the caller's, and only then is it off"
+    },
+    {
+      "name": "a no-source unknown is coded buy_unknown, ask again later",
+      "find": "? 'buy_unverified' : buyCodeOf(decision)",
+      "replace": "? buyCodeOf(decision) : buyCodeOf(decision)",
+      "expect": "FAIL ...its code is buy_unverified, action ask_human: asking again changes nothing"
+    },
+    {
+      "name": "buy_unverified given whatever the basis",
+      "find": "unk.every((x) => x.reason === 'no_source' && NO_SOURCE_BASES.includes(x.basis)) ? 'buy_unverified'",
+      "replace": "unk.every((x) => x.reason === 'no_source') ? 'buy_unverified'",
+      "expect": "FAIL answerCodeOf: no_source only counts on a not_reported basis"
+    },
+    {
+      "name": "buy_unverified given beside another unknown",
+      "find": "return unk.length && unk.every(",
+      "replace": "return unk.length && unk.some(",
+      "expect": "FAIL ...a held reference beside the two no_source rules is buy_unknown, ask_again_later: that one may change"
+    },
+    {
+      "name": "the sentence does not say whose choice it is",
+      "find": "Asking again will not change it: it is your human's choice, no buy, or policy.strict: false, the weaker check",
+      "replace": "Strict is on",
+      "expect": "FAIL ...and the sentence says strict is on by default"
+    }
+  ]
+}

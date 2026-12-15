@@ -8,14 +8,14 @@
   "mutations": [
     {
       "name": "the sequencer changes nothing",
-      "find": "const ofSequencer = (x) => (seq && seq.state !== 'up' && x.ok === true ?",
-      "replace": "const ofSequencer = (x) => (false ?",
+      "find": "const ofBaseSequencer = (x) => (seq && seq.state !== 'up' && x.ok === true ?",
+      "replace": "const ofBaseSequencer = (x) => (false ?",
       "expect": "FAIL sequencer down: max_premium, max_reference_age and max_price_impact unknown, sequencer_not_up, never allow"
     },
     {
       "name": "only down counts",
-      "find": "const ofSequencer = (x) => (seq && seq.state !== 'up' && x.ok === true ?",
-      "replace": "const ofSequencer = (x) => (seq && seq.state === 'down' && x.ok === true ?",
+      "find": "const ofBaseSequencer = (x) => (seq && seq.state !== 'up' && x.ok === true ?",
+      "replace": "const ofBaseSequencer = (x) => (seq && seq.state === 'down' && x.ok === true ?",
       "expect": "FAIL sequencer grace: max_premium, max_reference_age and max_price_impact unknown, sequencer_not_up, never allow"
     },
     {
@@ -32,8 +32,8 @@
     },
     {
       "name": "a failed rule is softened to unknown",
-      "find": "const ofSequencer = (x) => (seq && seq.state !== 'up' && x.ok === true ?",
-      "replace": "const ofSequencer = (x) => (seq && seq.state !== 'up' && x.ok !== null ?",
+      "find": "const ofBaseSequencer = (x) => (seq && seq.state !== 'up' && x.ok === true ?",
+      "replace": "const ofBaseSequencer = (x) => (seq && seq.state !== 'up' && x.ok !== null ?",
       "expect": "FAIL a reference older than the caller's limit: deny with the sequencer up, and still deny within the grace hour (a rule that failed is never softened to unknown, outside review 08.12)"
     },
     {

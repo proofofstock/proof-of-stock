@@ -302,6 +302,12 @@ refused by the release tool.
   it still verifies (test: "KNOWN LIMIT (L4): whoever can write the file can rewrite the whole chain and its head, and it still verifies"). To prove more, copy the head where the agent cannot write.
 - **`failOpen`.** With it set, a registry that cannot be read lets the buy through, marked (test: "...unless the caller chose failOpen, and then it says so"). It never
   overrides a contradiction, a pause, a stopped chain or the policy, but an outage it does.
+- **No halt and no pending multiplier, on any chain.** The guard asks the issuer's list (`/verify`) and, on Base, the
+  chain's pause and sequencer; it reads no trading halt and no pending change of the share multiplier, on Base or on
+  Robinhood Chain, so its allow says nothing of either (test: "KNOWN LIMIT: the guard reads no halt and no pending multiplier, on any chain: it allows a listed token without asking check_before_buy, and its decision names neither").
+  The server's `check_before_buy` reads them where the issuer publishes them, and on Base, where Coinbase publishes
+  neither, it is strict by default since 15.12: no allow there unless the caller sends `strict: false`, the weaker
+  check. An agent that needs those rules calls `check_before_buy` before the swap as well.
 - **In a browser, our API is believed.** Without `crossCheck` (off in a browser, no CORS) the guard does not read
   the issuer's list itself, so a compromised API with a consistent answer and proof would be believed (test: "crossCheck is on by default outside a browser, off in one, a Web Worker or a Service Worker included (no CORS)").
 

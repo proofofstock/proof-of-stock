@@ -47,8 +47,8 @@ Every field has a default; send only what you change. A number set to `null` (or
 | `max_price_impact` | 0.02 | the amount is large against the pool | the amount is tiny and fees dominate, or the route has no single pool whose mid is read with the quote (a KyberSwap route across pools; on Robinhood Chain, a route that is not one pool a known factory names), where the rule is `unknown` (`no_mid_at_quote`) |
 | `require_dry_run` | false | you never want an allow without your wallet's own dry run | (off is the default) |
 | `multiplier_not_pending` | true | (on is the default) | you have read the issuer's notice of the split |
-| `pool_not_drained_24h` | false | you want no pool that dropped, drained or vanished in a day | (off is the default: a pool under pool life's $10,000 floor is not tracked, and the rule then answers `unknown`) |
-| `strict` | false | you want no allow that rests on a field the issuer does not publish: Base's halts and pending multipliers (`basis: not_reported`), so no allow on Base today | (off is the default: those rules hold and the allow names them) |
+| `pool_not_drained_24h` | true | (on is the default since 15.12: no pool that dropped, drained or vanished in a day; a pool under pool life's $10,000 floor is not tracked, and the rule then answers `unknown`, never held) | you buy a pool pool life does not track and accept no fall check: `false` |
+| `strict` | Base true, Robinhood Chain false | (on is the default on Base: no allow rests on a field the issuer does not publish, Base's halts and pending multipliers, `basis: not_reported`, so no allow on Base today, code `buy_unverified`) | your human accepts the weaker check: `strict: false` lets those two rules hold unchecked, and the allow names them (`allow_basis: "partly_unverified"`) |
 
 The issuer's list, the look-alike check, a halt and the issuer's transfer rules are not in the table: they are always
 checked, and a policy that names one is refused.
@@ -62,8 +62,9 @@ dependencies. The buy itself is left as a stub: wire your own swap there.
 // check-then-buy.mjs: node check-then-buy.mjs
 const SITE = 'https://proofofstock.com'
 const WALLET = process.env.WALLET // your PUBLIC address; never a private key
-// strict: no allow that rests on a rule whose source publishes nothing to check (see the table above).
-const POLICY = { max_premium: 0.02, min_liquidity_usd: 100000, require_dry_run: Boolean(WALLET), strict: true }
+// strict is left at its default: on Base no allow rests on a rule whose source publishes nothing to check (the table
+// above). Sending strict: false is the weaker check, and it is your human's call, not the agent's.
+const POLICY = { max_premium: 0.02, min_liquidity_usd: 100000, require_dry_run: Boolean(WALLET) }
 
 async function checkBeforeBuy (chain, token, usd) {
   const body = { chain, token, usd, policy: POLICY, ...(WALLET ? { wallet: WALLET } : {}) }
@@ -83,6 +84,8 @@ for (const p of PLAN) {
   if (a.decision !== 'allow') {
     for (const r of (a.rules || []).filter((x) => x.enforced && x.ok !== true)) console.log(`        ${r.rule}: ${r.reason} (value ${JSON.stringify(r.value)}, limit ${JSON.stringify(r.limit)}, basis ${r.basis})`)
     if (a.use_instead) console.log(`        the issuer-listed contract is ${a.use_instead}`)
+    // buy_unverified (action ask_human): only rules with nothing to read stopped it; asking again changes nothing.
+    if (a.action === 'ask_human') console.log('        nothing to read for these rules: ask your human, do not retry')
     continue
   }
   // Right before signing: still in time, and still the code that was checked (how-to/re-check-before-signing.md).
@@ -112,6 +115,9 @@ The second address is a look-alike: it is denied on `issuer_listed` and `not_loo
 - **No allow on Base while its sequencer is not up**, whatever your policy turns off. Down, back up less than an hour
   ago, or not read: the price rules that held and `simulated_buy` are `unknown`, `reason: "sequencer_not_up"`, so the
   decision is `unknown` (a rule that failed still denies).
+- **No allow on Robinhood Chain from a head that is not current** (since 15.12). It has no sequencer feed, so the head
+  the answer read is the yardstick: more than 120 s old, as far ahead of the clock, or not read, and the same rules are
+  `unknown`, `reason: "head_not_current"`.
 - **A gap after the close is a caution, not a deny.** Outside the regular US session the issuer's price is the last
   close while the pool keeps trading: a premium past your limit then is `max_premium` `unknown`, `reason:
   "reference_frozen"`, and the answer's `market.note` leads the summary. Only up to max(3 x your limit, 10%): past that

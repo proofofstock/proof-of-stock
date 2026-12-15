@@ -8,7 +8,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { NEXT_ACTIONS, NEXT_TOOLS, step, nextOfCheck, nextOfVerify, nextOfFind, nextOfPassport, nextOfSimulate, nextOfTickerRefusal, impostorsOf } from '../evm/core/stocks/next-steps.mjs'
+import { NEXT_ACTIONS, NEXT_TOOLS, NOTE_OF, step, nextOfCheck, nextOfVerify, nextOfFind, nextOfPassport, nextOfSimulate, nextOfTickerRefusal, impostorsOf } from '../evm/core/stocks/next-steps.mjs'
 import { FIX_OF, FIX_HTTP_OF, withNextBody, withFix, nextFor, guarded } from './next-steps-web.mjs'
 import { createStocksWeb } from './stocks-web.mjs'
 import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL } from '../evm/core/stocks/registries.mjs'
@@ -24,6 +24,12 @@ const A = '0x' + 'a1'.repeat(20), B = '0x' + 'b2'.repeat(20), X = '0x' + 'e9'.re
 const UNTIL = '2026-12-15T12:00:30Z'
 // Every step names a look-alike only to say not to buy it.
 const buyTargets = (steps) => steps.filter((s) => s.action !== 'do_not_buy').flatMap((s) => [s.address, s.args?.token, s.args?.address, ...(s.candidates || [])]).filter(Boolean)
+{
+  // The schema's closed list of next actions is NEXT_ACTIONS, in order: a new action is added in both or neither.
+  const sch = fs.readFileSync(new URL('../docs/reference/passport.schema.json', import.meta.url), 'utf8')
+  const en = [...sch.matchAll(/"enum": \[("buy_this_address"[^\]]*)\]/g)].map((m) => JSON.parse('[' + m[1] + ']'))
+  check('the passport schema lists every next action, as NEXT_ACTIONS does', en.length >= 1 && en.every((e) => JSON.stringify(e) === JSON.stringify(NEXT_ACTIONS)), JSON.stringify(en))
+}
 const closed = (steps) => steps.every((s) => NEXT_ACTIONS.includes(s.action) && (s.tool == null || NEXT_TOOLS.includes(s.tool)))
 
 console.log('the builders')
@@ -36,7 +42,11 @@ console.log('the builders')
   const forged = nextOfCheck({ decision: 'deny', chain: 'base', token: X, usd: 50, use_instead: B, impostor_matches: [{ address: B }], rules: [{ rule: 'not_lookalike', ok: false, enforced: true }] })
   check('...a use_instead that is itself a look-alike is never offered', !buyTargets(forged).includes(B) && forged.every((s) => s.action !== 'use_issuer_address'), J(forged))
   const strict = nextOfCheck({ decision: 'unknown', chain: 'base', token: A, usd: 50, policy: { strict: true }, rules: [{ rule: 'trading_not_halted', enforced: true, ok: null, reason: 'no_source' }, { rule: 'issuer_listed', enforced: true, ok: true }] })
-  check('UNKNOWN only because strict refused a rule with no source: ask again later, or retry with strict false', J(strict.map((s) => s.action)) === J(['ask_again_later', 'retry_without_strict']) && strict[1].args.policy.strict === false, J(strict))
+  check('UNKNOWN only because strict refused a rule with no source: ask your human, and nothing in next is callable (no tool, no args)', J(strict.map((s) => s.action)) === J(['ask_human']) && strict.every((s) => s.tool == null && s.args == null) && strict[0].note === NOTE_OF.ask_human, J(strict))
+  check('...the note names the weaker check as the human\'s choice, and asking again as useless', /policy\.strict false/.test(NOTE_OF.ask_human) && /on their word only/.test(NOTE_OF.ask_human) && /changes nothing/.test(NOTE_OF.ask_human))
+  check('no step ever carries a policy: strict false is never handed to an agent ready to call', step('decide_with_check_before_buy', { tool: 'check_before_buy', args: { chain: 'base', token: A, policy: { strict: false } } })?.args?.policy === undefined)
+  const byCode = nextOfCheck({ decision: 'unknown', code: 'buy_unverified', action: 'ask_human', chain: 'base', token: A, usd: 50, rules: [] })
+  check('...and so for the answer code buy_unverified alone (strict by default on Base)', J(byCode.map((s) => s.action)) === J(['ask_human']) && byCode.every((s) => s.tool == null && s.args == null), J(byCode))
   const unk = nextOfCheck({ decision: 'unknown', chain: 'base', token: A, usd: 50, policy: { strict: true }, rules: [{ rule: 'issuer_listed', enforced: true, ok: null, reason: 'registry_unavailable' }, { rule: 'trading_not_halted', enforced: true, ok: null, reason: 'no_source' }] })
   check('...but not when something else is unknown too', J(unk.map((s) => s.action)) === J(['ask_again_later']), J(unk))
   const amb = nextOfTickerRefusal({ reason: 'ticker_ambiguous', candidates: [{ address: A }, { address: X }], impostor_matches: [{ address: X }] }, 'check_before_buy', 'base')

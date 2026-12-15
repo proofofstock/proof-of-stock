@@ -17,11 +17,19 @@ export const NEXT_ACTIONS = Object.freeze([
   'do_not_buy', //                  DENY, or a token that is not the issuer's
   'use_issuer_address', //          the issuer's own listed contract for the stock this one copies
   'ask_again_later', //             UNKNOWN or no verdict: nothing could be read; ask again after `after_s`
-  'retry_without_strict', //        UNKNOWN only because policy.strict refused a rule whose source publishes nothing
+  'ask_human', //                   UNKNOWN only because policy.strict refused a rule whose source publishes nothing (code
+  //                                  buy_unverified; strict is the default on Base): asking again changes nothing, your
+  //                                  human decides. Not callable: no tool, no args, only its fixed note
   'call_again_with_address', //     a ticker named several tokens or none exactly: pick one of `candidates`
   'find_address', //                no address: find_stock_token gives the issuer's contract from a ticker or name
   'decide_with_check_before_buy', // an issuer-listed token: check_before_buy decides a purchase of it in one call
 ])
+// ⚠ NO STEP LOOSENS A POLICY. No step carries policy (strict: false or any other): an agent that runs `next` as given must
+//   never get past strict without its human. The weaker check is named in ask_human's note, as the human's choice.
+/** The fixed note a step of that action carries: our words, the same for every answer. */
+export const NOTE_OF = Object.freeze({
+  ask_human: "Asking again changes nothing: strict refused a rule whose source publishes nothing. Your human decides: no buy, or, on their word only, the weaker check (check_before_buy with policy.strict false).",
+})
 export const NEXT_TOOLS = Object.freeze(['check_before_buy', 'simulate_buy', 'find_stock_token', 'get_stock_passport', 'verify_stock_tokens'])
 const HEX40 = /^0x[0-9a-f]{40}$/
 const CHAINS = Object.freeze(['base', 'robinhood'])
@@ -56,6 +64,7 @@ export function impostorsOf (body) {
 export function step (action, o = {}) {
   if (!NEXT_ACTIONS.includes(action)) return null
   const s = { action }
+  if (NOTE_OF[action]) s.note = NOTE_OF[action]
   if (o.tool != null) { if (!NEXT_TOOLS.includes(o.tool)) return null; s.tool = o.tool }
   if (o.address != null) { const a = addrOf(o.address); if (!a) return null; s.address = a }
   if (o.until != null) { if (!ISO.test(String(o.until))) return null; s.until = String(o.until) }
@@ -69,7 +78,6 @@ export function step (action, o = {}) {
     if (g.address != null) { const t = addrOf(g.address); if (!t) return null; a.address = t }
     if (g.usd != null) { if (!usdOf(g.usd)) return null; a.usd = g.usd }
     if (g.wallet === '<your public address>') a.wallet = g.wallet
-    if (g.policy && g.policy.strict === false) a.policy = { strict: false }
     s.args = a
   }
   return s
@@ -105,10 +113,13 @@ export function nextOfCheck (b) {
     const real = issuerOf(b)
     if (real && real !== token) out.push(step('use_issuer_address', { address: real }), step('decide_with_check_before_buy', { tool: 'check_before_buy', args: { chain, token: real, usd } }))
   } else {
-    out.push(step('ask_again_later', { tool: 'check_before_buy', after_s: ASK_AGAIN_S, args: { chain, token, usd } }))
     const strictOnly = b.policy && b.policy.strict === true && Array.isArray(b.rules) && b.rules.some((x) => x && x.enforced && x.reason === 'no_source') &&
       b.rules.every((x) => !x || !x.enforced || x.ok === true || x.reason === 'no_source')
-    if (strictOnly) out.push(step('retry_without_strict', { tool: 'check_before_buy', args: { chain, token, usd, policy: { strict: false } } }))
+    // Strict on Base by default (15.12): an UNKNOWN that rests only on rules with nothing to read (code buy_unverified)
+    // does not change by asking again. The human decides: ask_human alone, nothing callable, never a buy.
+    if (strictOnly || b.code === 'buy_unverified') {
+      out.push(step('ask_human'))
+    } else out.push(step('ask_again_later', { tool: 'check_before_buy', after_s: ASK_AGAIN_S, args: { chain, token, usd } }))
   }
   return clean(out, imp)
 }
