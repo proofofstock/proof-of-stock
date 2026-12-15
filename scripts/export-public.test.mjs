@@ -163,6 +163,27 @@ try {
     git('reset', '-q', '--hard', base)
   }
 
+  console.log('instruction files by name in any case; only a changelog fragment named agent-* is exempt (15.12)')
+  {
+    const internal = ['AGENTS.md', 'docs/AGENT-METHOD.md', 'apps/CLAUDE.md', 'docs/agents.md', 'HANDOFF-1512.md',
+      'docs/Claude-rules.md', 'docs/Agent-handbook.md', 'notes/agents-setup.md', 'changelog.d/sub/agent-x.md']
+    for (const f of internal) write(f, 'internal\n')
+    write('changelog.d/agent-test-store-room.md', '- a changelog fragment\n')
+    commit('instruction files')
+    const r = dryRun()
+    check('refuses', r.status === 1, r.out.slice(-400))
+    check('names each instruction file, mixed case and suffixed ones too', internal.every((f) => r.out.includes(f)), r.out.slice(-900))
+    check('...and not a changelog fragment whose name starts with agent-', !r.out.includes('changelog.d/agent-test-store-room.md'), r.out.slice(-600))
+    git('reset', '-q', '--hard', base)
+  }
+  {
+    write('changelog.d/agent-test-store-room.md', '- a changelog fragment\n')
+    commit('agent- fragment alone')
+    const r = dryRun()
+    check('a changelog fragment whose name starts with agent- alone is not refused as internal', !/internal-looking/.test(r.out), r.out.slice(-600))
+    git('reset', '-q', '--hard', base)
+  }
+
   console.log('a workflow on a self-hosted runner')
   {
     write('.github/workflows/extra.yml', 'jobs:\n  x:\n    runs-on: [self-hosted]\n')

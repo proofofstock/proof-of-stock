@@ -196,6 +196,10 @@ done
 # Matched by the whole name, in any folder and as text or a page too: a hand-over or triage note is internal whatever its
 # suffix (outside audit, 08.12). `-agent` stays a docs-root suffix: public pages such as how-to/test-your-agent.md use it.
 INTERNAL=$(printf '%s\n' "$FILES" | grep -iE '^docs/[^/]*-agent\.md$|(^|/)[^/]*-(tz|notes|internal)\.(md|txt|html)$|(^|/)[^/]*(handover|handoff|hand-over|triage)[^/]*$|(^|/)(CLAUDE|AGENTS?|HANDOFF)[^/]*\.md$' || true)
+# A changelog fragment is public by purpose (it becomes the release notes) and its content is scanned below like any
+# file, so one whose name merely starts with agent-/claude-/handoff- is not an instruction file (15.12: the export
+# refused changelog.d/agent-test-store-room.md). Everything else keeps the case-insensitive name rule.
+INTERNAL=$(printf '%s\n' "$INTERNAL" | grep -vE '^changelog\.d/(agents?|claude|handoff)-[^/]*\.md$' || true)
 while IFS= read -r f; do
   [ -n "$f" ] || continue
   case " $STUBBED " in *" $f "*) ;; *) refuse "an internal-looking doc is exported without a stub (add it to STUBBED):"; show "$f" ;; esac
