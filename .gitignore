@@ -16,6 +16,7 @@ id_ed25519*
 data/
 *.jsonl
 !tests/**/*.jsonl
+!denylist/decisions.jsonl
 *.sqlite
 *.sqlite3
 *.db
@@ -27,3 +28,4 @@ data/
 .DS_Store
 Thumbs.db
 .mutation-run-in-progress
+/.release-*
