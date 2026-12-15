@@ -14,8 +14,8 @@
     },
     {
       "name": "the title says one cadence for every list",
-      "find": "title: fail || coListTitle(name, l.issuer), age, state })",
-      "replace": "title: fail || `${name}'s own list, re-read every ${SCHEDULE_S.co_list / 60} min.`, age, state })",
+      "find": "title: fail || coListTitle(name, l.issuer), age, state, limits: lim })",
+      "replace": "title: fail || `${name}'s own list, re-read every ${SCHEDULE_S.co_list / 60} min.`, age, state, limits: lim })",
       "expect": "FAIL Dinari's title says its check and its full read, Ondo's its own cadence"
     },
     {

@@ -65,6 +65,9 @@ console.log('a registry token')
 
   const pend = buildPassport({ address: A, chainId: 8453, registry: [cb()], readings: [reading('2026-11-08T13:45:00Z', 0, { multiplier_pending: 1.02 })], now })
   check('a pending multiplier change is named', pend.notes.includes('multiplier_change_pending') && pend.issuer.multiplier_pending === 1.02)
+  // Where minted comes from (sourceless-checks audit, 15.12): a null minted is never bare.
+  const noSupply = buildPassport({ address: A, chainId: 8453, registry: [cb({ supply_known: false })], readings: [], now })
+  check('minted_basis: reported on Coinbase\'s list, not_reported where the list publishes no supply', buildPassport({ address: A, chainId: 8453, registry: [cb()], readings: [], now }).issuer.minted_basis === 'reported' && noSupply.issuer.minted === null && noSupply.issuer.minted_basis === 'not_reported')
 
   // A list that publishes no pause state (Ondo, Dinari: registries.mjs gives paused null): unknown, said, never [] (owner, 15.12).
   const noPause = buildPassport({ address: A, chainId: 8453, registry: [cb({ paused: null })], readings: [], now })

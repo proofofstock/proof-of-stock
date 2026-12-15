@@ -122,7 +122,7 @@ console.log('a co-issuer list widens the answer')
   const co = withCoListing(before, { chain: 'robinhood', fresh, stale, now: NOW })
   check('with it: listed, by Ondo, a stock', co.listed === true && co.issuer === 'ondo' && co.asset_class === 'stock' && co.symbol === 'EXAon' && co.isin === 'US0000000001')
   check('the look-alike labels are dropped: the issuer\'s own list names the address', co.impostor === null && co.issuer_like_address === null && co.delisted_at === null)
-  check('minted is unknown (the list reports no supply); co_registry_age_s is its list\'s age', co.minted === null && co.co_registry_age_s === 60)
+  check('minted is unknown (the list reports no supply); co_registry_age_s is its list\'s age', co.minted === null && co.minted_basis === 'not_reported' && co.co_registry_age_s === 60)
   check('registry_age_s stays the primary list\'s', co.registry_age_s === before.registry_age_s)
 
   const none = withCoListing(v(a(0x99)), { chain: 'robinhood', fresh, stale, now: NOW })

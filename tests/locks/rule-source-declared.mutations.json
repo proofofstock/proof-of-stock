@@ -1,0 +1,28 @@
+{
+  "_finding": "Sourceless-checks audit, 15.12: a rule that has nothing to read on a chain must not hold by default. Every rule declares, per chain, its basis (evm/core/stocks/sources.mjs); a rule that holds once its source is taken away, or holds on a basis its chain does not declare, fails the suite.",
+  "target": "evm/core/stocks/check-before-buy.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/check-before-buy.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "Robinhood's missing halt field defaults to pass",
+      "find": "  return r('trading_not_halted', null, { evidence: ev, reason: 'no_reference' })\n}\nfunction premiumRule",
+      "replace": "  return r('trading_not_halted', true, { evidence: ev })\n}\nfunction premiumRule",
+      "expect": "FAIL robinhood, no halt field: no rule that reads it holds on 'checked'"
+    },
+    {
+      "name": "the pending multiplier holds as not_reported on every chain",
+      "find": "  if (chain === 'base') return r('multiplier_not_pending', true, { value: 'not_reported'",
+      "replace": "  if (chain) return r('multiplier_not_pending', true, { value: 'not_reported'",
+      "expect": "FAIL robinhood, world 1: every rule that holds carries a basis its chain declares"
+    },
+    {
+      "name": "no multiplier at all defaults to pass",
+      "find": "  if (cur.multiplier == null || iss.multiplier == null) return r('multiplier_not_pending', null, { evidence: ev, reason: 'no_source' })",
+      "replace": "  if (cur.multiplier == null || iss.multiplier == null) return r('multiplier_not_pending', true, { evidence: ev })",
+      "expect": "FAIL robinhood, no multiplier: no rule that reads it holds on 'checked'"
+    }
+  ]
+}

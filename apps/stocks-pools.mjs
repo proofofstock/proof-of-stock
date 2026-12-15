@@ -54,13 +54,13 @@ export function createPoolStore ({ roots, now = () => Date.now(), log = () => {}
       const stamp = [from, statOf(path.join(base, STATE_FILE)), ...kept.map((f) => `${f}:${statOf(path.join(dir, f))}`)].join('|')
       const prev = state.get(chain)
       if (prev && !prev.error && prev.stamp === stamp) return
-      let tokens = {}, startedAt = null
-      try { const s = JSON.parse(fs.readFileSync(path.join(base, STATE_FILE), 'utf8')); tokens = s && s.tokens && typeof s.tokens === 'object' ? s.tokens : {}; startedAt = s?.started_at ?? null } catch (e) { if (!(e && e.code === 'ENOENT')) throw e }
+      let tokens = {}, startedAt = null, updatedAt = null
+      try { const s = JSON.parse(fs.readFileSync(path.join(base, STATE_FILE), 'utf8')); tokens = s && s.tokens && typeof s.tokens === 'object' ? s.tokens : {}; startedAt = s?.started_at ?? null; updatedAt = typeof s?.updated_at === 'string' && Number.isFinite(Date.parse(s.updated_at)) ? s.updated_at : null } catch (e) { if (!(e && e.code === 'ENOENT')) throw e }
       const events = kept
         .flatMap((f) => rowsOf(path.join(dir, f))).filter((e) => e && POOL_EVENTS.includes(e.event) && typeof e.token_address === 'string')
       const byToken = new Map()
       for (const e of events) { if (!byToken.has(e.token_address)) byToken.set(e.token_address, []); byToken.get(e.token_address).push(e) }
-      state.set(chain, { tokens, events, byToken, startedAt, error: null, stamp })
+      state.set(chain, { tokens, events, byToken, startedAt, updatedAt, error: null, stamp })
     } catch (e) {
       const prev = state.get(chain)
       state.set(chain, { ...(prev || { tokens: {}, events: [], byToken: new Map(), startedAt: null }), error: 'the pool archive could not be read' })
@@ -118,5 +118,15 @@ export function createPoolStore ({ roots, now = () => Date.now(), log = () => {}
     return { pool: key ? { ...publicPool(key, recs[key]), last_event: lastOf(key), pending_fall: pendingFall } : null, recent, error: s.error ?? null }
   }
 
-  return { refresh, token, list, lifeOf, raw: of }
+  /**
+   * For /api/status and get_data_freshness: when the recorder last wrote pool life (its state file's updated_at), how
+   * many pools it tracks, and whether the site could read it. A stalled recorder shows as an old updated_at, never as "ok".
+   */
+  function status (chain) {
+    const s = of(chain)
+    const t = s.updatedAt ? Date.parse(s.updatedAt) : NaN
+    return { updated_at: s.updatedAt ?? null, age_s: Number.isFinite(t) ? Math.max(0, Math.round((now() - t) / 1000)) : null, tracked_tokens: Object.keys(s.tokens || {}).length, error: s.error ?? null }
+  }
+
+  return { refresh, token, list, lifeOf, status, raw: of }
 }

@@ -86,8 +86,8 @@
     },
     {
       "name": "list_recent_signals says newest first again, as the answer does not",
-      "find": "the newest 20 at most, in time order (newest last).",
-      "replace": "at most 20, newest first.",
+      "find": "so no one type fills the page, in time order (newest last).",
+      "replace": "so no one type fills the page, newest first.",
       "expect": "FAIL list_recent_signals says its order as the answer gives it: newest last"
     },
     {

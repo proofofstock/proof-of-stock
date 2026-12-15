@@ -127,6 +127,8 @@ export function withCoListing (body, { chain, fresh = [], stale = [], now }) {
     name: r.name ?? null,
     isin: r.isin ?? null,
     minted: null,
+    // Ondo's CSV and Dinari's factory publish no supply: said, never a bare null.
+    minted_basis: 'not_reported',
     listed_on_other_chain: null,
     impostor: null,
     delisted_at: null,

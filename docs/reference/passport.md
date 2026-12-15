@@ -219,6 +219,7 @@ Present only when `in_registry` is `true`.
 | `token_name` | string or null | | the issuer gave none | `"NVIDIA"` |
 | `isin` | string or null | | the issuer gave none | `"US67066G1040"` |
 | `minted` | boolean or null | | Robinhood, Ondo and Dinari: always `null`, because none of their lists reports supply. Base: `false` when Coinbase reports no supply, else `true` | `true` |
+| `minted_basis` | string | | why `minted` is what it is: `reported` (the issuer's list carries supply: Coinbase) or `not_reported` (the issuer publishes no supply: Robinhood, Ondo, Dinari). A `null` minted with `not_reported` means not known, never "not minted" | `"reported"` |
 | `multiplier` | number or null | shares per token | the issuer gave none. Taken from the latest reading when one falls in the window, else from the registry | `1.011` |
 | `multiplier_pending` | number or null | shares per token | no change announced. Coinbase never sets it | `1.02` |
 | `multiplier_pending_at` | string (ISO 8601) or null | | no change announced, or the issuer gives no time. Robinhood announces it; until then the token trades on its old multiplier | `"2026-11-20T14:30:00.000Z"` |
@@ -771,6 +772,8 @@ listed. `/verify` and MCP verify carry the same object, also when the list canno
 | `factory` | address | the factory read |
 | `checked_to_block` | integer | the last block read; a token created after it is not seen yet |
 | `as_of` | ISO time or null | when the mirror last read the chain |
+| `rpc_sources` | 1 or 2 | how many RPC operators read the factory's events: 2 on Base (a second operator confirms each creation by its receipt), 1 on Robinhood Chain, where no second public RPC is known |
+| `known_limit` | string | only with `rpc_sources: 1`: no second operator confirms these events. A host can add one (`STP_VERIFY_RPC_ROBINHOOD`), and the answer then says 2 |
 | `block`, `tx`, `log_index` | only when `created` | the factory's event: anyone can find it on the explorer |
 
 On a token another issuer's list names (Ondo on Robinhood Chain, Dinari on Base) the factory read here is the chain's own

@@ -80,14 +80,14 @@
     },
     {
       "name": "the code reader's host calls are not in /api/status",
-      "find": "        code_reader: codeOn ? codeReader.chainStatus(c) : null,",
-      "replace": "        code_reader: null,",
+      "find": "        code_reader: codeOn ? (() => { const cs = codeReader.chainStatus(c);",
+      "replace": "        code_reader: false ? (() => { const cs = codeReader.chainStatus(c);",
       "expect": "FAIL /api/status names the code reader's day on the host's node"
     },
     {
       "name": "the code reader's status stays while it is off",
-      "find": "        code_reader: codeOn ? codeReader.chainStatus(c) : null,",
-      "replace": "        code_reader: codeReader.chainStatus(c),",
+      "find": "        code_reader: codeOn ? (() => { const cs = codeReader.chainStatus(c);",
+      "replace": "        code_reader: true ? (() => { const cs = codeReader.chainStatus(c);",
       "expect": "FAIL ...null while the reader is off"
     }
   ]

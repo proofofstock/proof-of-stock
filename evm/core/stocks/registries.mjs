@@ -92,6 +92,12 @@ export const PAUSE_UNPUBLISHED = Object.freeze(['ondo', 'dinari'])
 /** A record's pause, as every reader must take it: an array (empty: not paused), or null (unknown). */
 export const pausedOf = (r) => (!r || PAUSE_UNPUBLISHED.includes(r.issuer) || !Array.isArray(r.paused) ? null : r.paused)
 export const mintedOf = (r) => (!r ? null : r.issuer === 'robinhood' || r.supply_known === false ? null : r.supplied !== false)
+/**
+ * Where `minted` comes from (sourceless-checks audit, 15.12): `reported` when the issuer's list carries supply (Coinbase),
+ * `not_reported` when it publishes none (Robinhood, Ondo, Dinari), so a null minted is said for what it is, never a bare
+ * null a reader may take for "not minted". null when there is no record.
+ */
+export const mintedBasisOf = (r) => (!r ? null : mintedOf(r) == null ? 'not_reported' : 'reported')
 
 /** The page size the list is read at, and the one its one-line recipe asks for (list-proof.mjs). */
 export const COINBASE_PAGE = 500

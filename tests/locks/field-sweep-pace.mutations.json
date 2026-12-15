@@ -1,0 +1,22 @@
+{
+  "_finding": "Sourceless-checks audit, 15.12: the weekly field sweep asks the live site as a free client, at most 40 requests, 1.5 s apart, paced under the free rate limit. A sweep that asks more, or faster, is refused by its own test.",
+  "target": "scripts/stocks/live-field-sweep.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/live-field-sweep.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the request cap raised",
+      "find": "export const MAX_REQUESTS = 40",
+      "replace": "export const MAX_REQUESTS = 400",
+      "expect": "FAIL the cap is at most 40 requests and the gap at least 1.5 s"
+    },
+    {
+      "name": "the units are not paced",
+      "find": "        const waitUnits = used + units > budget ? spent[0][0] + window - t : 0\n",
+      "replace": "        const waitUnits = 0\n",
+      "expect": "FAIL never more than 50 units in any 60 s"
+    }
+  ]
+}

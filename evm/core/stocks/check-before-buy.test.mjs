@@ -10,6 +10,9 @@ import {
 } from './check-before-buy.mjs'
 import { bestExit, assemble as simAssemble, parseInput as simParse, selectPrimary, selectOnly, DEFAULT_MAX_PREMIUM, BANNED_WORDS } from './simulate.mjs'
 import { THIN_LIQUIDITY_USD, REFERENCE_HELD_S, buildPassport } from './passport.mjs'
+import { RULE_SOURCES, FIELD_SOURCES, CONTEXT_SOURCES, SOURCE_BASES, SOURCE_CHAINS, ISSUER_CHAIN, holdingBasesOf, ruleBasisOf, fieldBasisOf } from './sources.mjs'
+import { mintedBasisOf } from './registries.mjs'
+import { CO_ISSUERS } from './issuers.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -869,6 +872,104 @@ console.log('Base\'s sequencer makes every price rule unknown, and the issuer\'s
   check('Spec C bound: in the regular session the same gap is over_limit, as ever', rule(hugeOpen, 'max_premium').reason === 'over_limit')
   check('Spec C bound: the reason is in the fixed enum of failures', FAIL_REASONS.includes('reference_frozen_gap_too_large'))
   check('Spec C: a sequencer that is not up still wins: no comparison, sequencer_not_up', sw.sim.premium_check.caution === 'reference_frozen' && down.sim.premium_check.within_refused === 'sequencer_not_up' && !('caution' in down.sim.premium_check))
+}
+
+console.log('the source lock: every rule declares, per chain, what it rests on (sourceless-checks audit, 15.12)')
+{
+  // The declarations (evm/core/stocks/sources.mjs) cover every rule on every chain, and nothing else.
+  for (const n of RULE_NAMES) for (const c of SOURCE_CHAINS) check(`${n} on ${c}: a basis is declared, one of ${SOURCE_BASES.join(' | ')}`, SOURCE_BASES.includes(ruleBasisOf(n, c)), JSON.stringify(RULE_SOURCES[n]))
+  check('no declaration names a rule that does not exist', Object.keys(RULE_SOURCES).every((n) => RULE_NAMES.includes(n)), Object.keys(RULE_SOURCES).join())
+  check('every basis a rule can carry is a declared kind of basis', BASES.every((b) => SOURCE_BASES.includes(b)) && NO_SOURCE_BASES.every((b) => SOURCE_BASES.includes(b) && b !== 'checked'))
+  check('every source names where the fact comes from', [...Object.values(RULE_SOURCES), ...Object.values(CONTEXT_SOURCES), ...Object.values(FIELD_SOURCES)].every((o) => Object.values(o).every((x) => typeof x.source === 'string' && x.source.length > 10 && SOURCE_BASES.includes(x.basis))))
+  check('the issuers per chain are the issuers the site reads: each co-issuer is declared on its own chain', Object.entries(CO_ISSUERS).every(([c, list]) => list.every((i) => ISSUER_CHAIN[i] === c)) && ISSUER_CHAIN.coinbase === 'base' && ISSUER_CHAIN.robinhood === 'robinhood')
+  for (const [f, by] of Object.entries(FIELD_SOURCES)) check(`${f}: declared for every issuer`, Object.keys(ISSUER_CHAIN).every((i) => SOURCE_BASES.includes(fieldBasisOf(f, i))), JSON.stringify(Object.keys(by)))
+  for (const [f, by] of Object.entries(CONTEXT_SOURCES)) check(`${f}: declared for every chain`, SOURCE_CHAINS.every((c) => by[c] && SOURCE_BASES.includes(by[c].basis)))
+  // minted: the answer's own minted_basis agrees with the declaration, for a record of each issuer as its reader builds it.
+  const recordOf = { coinbase: { issuer: 'coinbase', supplied: true }, robinhood: { issuer: 'robinhood', supplied: true }, ondo: { issuer: 'ondo', supplied: true, supply_known: false }, dinari: { issuer: 'dinari', supplied: true, supply_known: false } }
+  for (const i of Object.keys(ISSUER_CHAIN)) {
+    const want = fieldBasisOf('issuer.minted', i) === 'checked' ? 'reported' : 'not_reported'
+    check(`${i}: minted_basis is ${want}, as declared`, mintedBasisOf(recordOf[i]) === want, mintedBasisOf(recordOf[i]))
+  }
+
+  // A rule that holds carries a basis its chain declares: 'checked', or 'not_reported' only where declared.
+  const rhV = { ...listed, chain: 'robinhood', issuer: 'robinhood', symbol: 'TSLA' }
+  const rhRef = { reference: { kind: 'token_bid_ask_mid', halted: false } }
+  const rhAll = { chain: 'robinhood', verify: rhV, pp: rhRef, quote: { source: 'kyberswap' }, sell: { ...okSell, source: 'kyberswap' }, rhMid: MID, simulation: DRY_OK, args: { wallet: W, policy: { pool_not_drained_24h: true } } }
+  const baseAll = { args: { policy: { pool_not_drained_24h: true } } }
+  const holdsOutside = (a, chain) => a.rules.filter((x) => x.ok === true && !holdingBasesOf(x.rule, chain).includes(x.basis)).map((x) => `${x.rule}:${x.basis}`)
+  const worlds = {
+    base: [baseAll, {}, { pp: { reference: { halted: null } } }, { pp: { reference: { halted: false } } }, { args: { wallet: W }, simulation: DRY_OK }],
+    robinhood: [rhAll, { chain: 'robinhood', verify: rhV, pp: rhRef }, { ...rhAll, pp: { reference: { kind: 'token_bid_ask_mid', halted: null } } }, { ...rhAll, pp: { ...rhRef, issuer: { multiplier_pending: null } } }],
+  }
+  for (const [c, ws] of Object.entries(worlds)) {
+    ws.forEach((w, k) => {
+      const a = decide(world(w))
+      check(`${c}, world ${k + 1}: every rule that holds carries a basis its chain declares`, holdsOutside(a, c).length === 0, holdsOutside(a, c).join())
+    })
+  }
+  // The same table read the other way: a rule declared not_reported on a chain is, in a world where nothing is
+  // reported, held as not_reported there and nowhere else.
+  const nothing = {
+    base: decide(world({ ...baseAll, pp: { reference: { halted: null } } })),
+    robinhood: decide(world({ ...rhAll, pp: { reference: { kind: 'token_bid_ask_mid', halted: null }, issuer: { multiplier_pending: null } } })),
+  }
+  for (const c of SOURCE_CHAINS) {
+    for (const n of RULE_NAMES.filter((x) => ruleBasisOf(x, c) === 'not_reported')) check(`${c}: ${n}, declared not_reported, holds as not_reported where the issuer publishes nothing`, rule(nothing[c], n).ok === true && rule(nothing[c], n).basis === 'not_reported', JSON.stringify(rule(nothing[c], n)))
+    const named = nothing[c].rules.filter((x) => x.basis === 'not_reported').map((x) => x.rule)
+    check(`${c}: the rules held as not_reported are exactly the ones declared so`, JSON.stringify(named) === JSON.stringify(RULE_NAMES.filter((x) => ruleBasisOf(x, c) === 'not_reported')), named.join())
+  }
+
+  // Take each source away in turn: a rule whose source is gone never holds, unless the chain declares it not_reported
+  // and it says so. This is the lock's teeth: a rule that "defaults to pass" when a reader returns nothing fails here.
+  const away = {
+    base: {
+      'no passport': { ...baseAll, passportOverride: null },
+      'no issuer record now': { ...baseAll, current: null },
+      'no reference': { ...baseAll, pp: { reference: null } },
+      'no recorded reading': { ...baseAll, pp: { latest: null } },
+      'no quote': { ...baseAll, noQuote: true },
+      'no pool mid': { ...baseAll, mid: null },
+      'no sequencer read': { ...baseAll, sequencer: null },
+      'no B20 read': { ...baseAll, transfers: null },
+      'no multiplier': { ...baseAll, pp: { issuer: { multiplier: null } } },
+    },
+    robinhood: {
+      'no passport': { ...rhAll, passportOverride: null },
+      'no issuer record now': { ...rhAll, current: null },
+      'no reference': { ...rhAll, pp: { reference: null } },
+      'no halt field': { ...rhAll, pp: { reference: { kind: 'token_bid_ask_mid', halted: null } } },
+      'no recorded reading': { ...rhAll, pp: { ...rhRef, latest: null } },
+      'no quote': { ...rhAll, noQuote: true },
+      'no pool mid': { ...rhAll, rhMid: null },
+      'no paused() read': { ...rhAll, tokenPause: null },
+      'no wallet, no dry run': { ...rhAll, args: { policy: { pool_not_drained_24h: true } }, simulation: null },
+      'no multiplier': { ...rhAll, pp: { ...rhRef, issuer: { multiplier: null } } },
+    },
+  }
+  // Which rules read which source: the rule may not hold on a basis of 'checked' once that source is gone.
+  const reads = {
+    'no passport': ['trading_not_halted', 'max_reference_age', 'min_liquidity', 'multiplier_not_pending', 'pool_not_drained_24h'],
+    'no issuer record now': ['trading_not_halted', 'multiplier_not_pending'],
+    'no reference': ['trading_not_halted', 'max_reference_age', 'max_premium'],
+    'no halt field': ['trading_not_halted'],
+    'no recorded reading': ['min_liquidity', 'pool_not_drained_24h'],
+    'no quote': ['max_premium', 'simulated_buy', 'max_price_impact', 'pool_not_drained_24h'],
+    'no pool mid': ['max_price_impact'],
+    'no sequencer read': ['max_premium', 'max_reference_age', 'simulated_buy', 'max_price_impact'],
+    'no B20 read': ['transfers_allow_buyer'],
+    'no paused() read': ['transfers_allow_buyer'],
+    'no wallet, no dry run': ['transfers_allow_buyer'],
+    'no multiplier': ['multiplier_not_pending'],
+  }
+  for (const [c, cases] of Object.entries(away)) {
+    for (const [what, w] of Object.entries(cases)) {
+      const a = decide(world(w))
+      const wrong = reads[what].map((n) => rule(a, n)).filter((x) => x.ok === true && !(x.basis === 'not_reported' && ruleBasisOf(x.rule, c) === 'not_reported'))
+      check(`${c}, ${what}: no rule that reads it holds on 'checked'`, wrong.length === 0, wrong.map((x) => `${x.rule}:${x.basis}`).join())
+      check(`${c}, ${what}: no allow`, a.decision !== 'allow' || reads[what].every((n) => ruleBasisOf(n, c) === 'not_reported' || !rule(a, n).enforced), a.decision)
+      check(`${c}, ${what}: every rule that still holds carries a declared basis`, holdsOutside(a, c).length === 0, holdsOutside(a, c).join())
+    }
+  }
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

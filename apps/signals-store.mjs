@@ -141,8 +141,10 @@ export function createSignalStore ({ dir = null, now = () => Date.now(), log = (
    * @param {object} q.filter        parseFilter() output
    * @param {number} q.limit
    * @param {boolean} q.newest       with no cursor, the newest `limit` instead of the oldest
+   * @param {boolean} q.fair         with `newest`: the newest of each type in turn (round-robin by type, newest first), so
+   *                                 one busy type never crowds the others off a short page (sourceless-checks audit, 15.12)
    */
-  function page ({ cursor = null, floorMs, visibleMs = Infinity, sinceMs = null, filter = null, limit = 50, newest = false }) {
+  function page ({ cursor = null, floorMs, visibleMs = Infinity, sinceMs = null, filter = null, limit = 50, newest = false, fair = false }) {
     limit = Math.max(1, Math.floor(Number(limit)) || 1)
     const c = cursor ? parseCursor(cursor) : null
     const reset = Boolean(cursor) && (!c || c.epoch !== epoch)
@@ -157,7 +159,17 @@ export function createSignalStore ({ dir = null, now = () => Date.now(), log = (
     // The cheap tests first: the sequence and the fact time are numbers held beside the list; the filter last.
     const ok = (i) => atMs[i] >= minAt && matches(list[i], filter)
     let picked = [], lastScanned = after, more = false
-    if (newest && !c) {
+    if (newest && !c && fair) {
+      // Each type's signals newest first, then one of each type in turn until the page is full; shown oldest first.
+      const byType = new Map()
+      for (let i = end - 1; i >= startSeen; i--) if (ok(i)) { const q = byType.get(list[i].type); if (q) q.push(i); else byType.set(list[i].type, [i]) }
+      const queues = [...byType.values()]
+      const took = []
+      for (let round = 0; took.length < limit && queues.some((q) => round < q.length); round++) for (const q of queues) if (round < q.length && took.length < limit) took.push(q[round])
+      picked = took.sort((a, b) => a - b).map((i) => list[i])
+      more = took.length < queues.reduce((n, q) => n + q.length, 0)
+      lastScanned = end ? list[end - 1].seq : after
+    } else if (newest && !c) {
       for (let i = end - 1; i >= startSeen && picked.length < limit; i--) if (ok(i)) picked.push(list[i])
       picked.reverse()
       lastScanned = end ? list[end - 1].seq : after

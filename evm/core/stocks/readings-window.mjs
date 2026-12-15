@@ -32,6 +32,9 @@ export function frozenSinceOf (o) {
   return Number.isFinite(t) ? t : null
 }
 
+/** The issuer's trading halt at a reading: true or false as its source said it, null where it says nothing (Coinbase). */
+const haltedOf = (o) => (o && o.reference && (o.reference.halted === true || o.reference.halted === false) ? o.reference.halted : null)
+
 async function eachRow (file, fn) {
   let s = fs.createReadStream(file)
   if (file.endsWith('.gz')) { const src = s, z = zlib.createGunzip(); src.on('error', (e) => z.destroy(e)); s = src.pipe(z) }
@@ -61,20 +64,21 @@ export async function loadWindow (root, now, windowH) {
       if (!e) { e = { latest: null, latestAt: -Infinity, points: [] }; byToken.set(o.token_address, e) }
       const dex = typeof o.dex_price_usd === 'number' && o.dex_price_usd > 0 ? o.dex_price_usd : null
       const refAge = o.reference && typeof o.reference.age_s === 'number' && Number.isFinite(o.reference.age_s) ? o.reference.age_s : null
-      e.points.push([t, typeof o.premium === 'number' ? o.premium : null, dex, dex != null && typeof o.dex_pool === 'string' ? o.dex_pool : null, refAge, frozenSinceOf(o)])
+      e.points.push([t, typeof o.premium === 'number' ? o.premium : null, dex, dex != null && typeof o.dex_pool === 'string' ? o.dex_pool : null, refAge, frozenSinceOf(o), haltedOf(o)])
       if (t >= e.latestAt) { e.latest = o; e.latestAt = t }
     })
   }
-  // `still` is decided in time order, after the sort, and the price and pool are dropped: the window keeps five fields,
+  // `still` is decided in time order, after the sort, and the price and pool are dropped: the window keeps six fields,
   // the fourth the reference's age at the reading, which a premium signal carries (methodology review, 07.12), the fifth
-  // since when the deepest pool has been frozen (frozenSinceOf), which the pool_frozen signal reads.
+  // since when the deepest pool has been frozen (frozenSinceOf), which the pool_frozen signal reads, the sixth the
+  // issuer's trading halt (haltedOf), which the halt_changed signal reads.
   for (const e of byToken.values()) {
     e.points.sort((a, b) => a[0] - b[0])
     let prev = null
-    e.points = e.points.map(([t, p, dex, pool, refAge, frozenSince]) => {
+    e.points = e.points.map(([t, p, dex, pool, refAge, frozenSince, halted]) => {
       const still = dex == null ? null : prev ? prev.dex === dex && prev.pool === pool : null
       if (dex != null) prev = { dex, pool }
-      return [t, p, still, refAge, frozenSince ?? null]
+      return [t, p, still, refAge, frozenSince ?? null, halted ?? null]
     })
     // The latest full row carries its own flag, so the passport reads it the same way as the points before it.
     if (e.latest && e.points.length) e.latest.dex_still = e.points[e.points.length - 1][2]
@@ -113,7 +117,7 @@ const yieldLoop = () => new Promise((resolve) => setImmediate(resolve))
 function compact (o, t) {
   const dex = typeof o.dex_price_usd === 'number' && o.dex_price_usd > 0 ? o.dex_price_usd : null
   const refAge = o.reference && typeof o.reference.age_s === 'number' && Number.isFinite(o.reference.age_s) ? o.reference.age_s : null
-  return [t, typeof o.premium === 'number' ? o.premium : null, dex, dex != null && typeof o.dex_pool === 'string' ? o.dex_pool : null, refAge, frozenSinceOf(o)]
+  return [t, typeof o.premium === 'number' ? o.premium : null, dex, dex != null && typeof o.dex_pool === 'string' ? o.dex_pool : null, refAge, frozenSinceOf(o), haltedOf(o)]
 }
 
 /**
@@ -211,10 +215,10 @@ export function createWindowCache ({ root, windowH, now = () => Date.now() }) {
       if (!e.raw.length) { st.byToken.delete(token); continue }
       e.raw.sort((a, b) => a[0] - b[0])
       let prev = null
-      const points = e.raw.map(([t, p, dex, pool, refAge, frozenSince]) => {
+      const points = e.raw.map(([t, p, dex, pool, refAge, frozenSince, halted]) => {
         const still = dex == null ? null : prev ? prev.dex === dex && prev.pool === pool : null
         if (dex != null) prev = { dex, pool }
-        return [t, p, still, refAge, frozenSince ?? null]
+        return [t, p, still, refAge, frozenSince ?? null, halted ?? null]
       })
       if (e.latest && points.length) e.latest.dex_still = points[points.length - 1][2]
       byToken.set(token, { latest: e.latest, latestAt: e.latestAt, points })

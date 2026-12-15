@@ -14,8 +14,8 @@
     },
     {
       "name": "the list says every token is minted again",
-      "find": "minted: mintedOf(r) }))",
-      "replace": "minted: r.supplied !== false }))",
+      "find": "minted: mintedOf(r), minted_basis",
+      "replace": "minted: r.supplied !== false, minted_basis",
       "expect": "FAIL evidence rule: no answer states listed, minted or a premium without the field that backs it"
     },
     {

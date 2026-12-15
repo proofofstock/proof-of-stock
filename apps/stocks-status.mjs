@@ -19,9 +19,10 @@ const ISSUER = { base: 'Coinbase', robinhood: 'Robinhood' }
 // The health pass (stp-health) runs every 15 min; past this age the outside watchdog alerts (scripts/watchdog/watchdog.mjs
 // SILENT_AFTER_S, kept equal by apps/status-blocks.test.mjs), and the page says not updating at the same age.
 export const HEALTH_SILENT_S = 35 * 60
-export const SCHEDULE_S = Object.freeze({ registry: 300, readings: 900, impostors: 3600, co_list: CO_LIST_EVERY_MS / 1000, b20: 300, health: 900 })
+// pool_life: the recorder writes it with every run of readings; code_reader: the code reader's refresh (apps/code-reader.mjs).
+export const SCHEDULE_S = Object.freeze({ registry: 300, readings: 900, impostors: 3600, co_list: CO_LIST_EVERY_MS / 1000, b20: 300, health: 900, pool_life: 900, code_reader: 300 })
 const onTime = (k) => Math.round(SCHEDULE_S[k] * 1.5)
-export const LIMITS = Object.freeze({ registry: [onTime('registry'), 1800], readings: [onTime('readings'), 3600], impostors: [onTime('impostors'), 3 * 3600], co_list: [onTime('co_list'), CO_LIST_FRESH_S], b20: [onTime('b20'), 1800], health: [onTime('health'), HEALTH_SILENT_S] })
+export const LIMITS = Object.freeze({ registry: [onTime('registry'), 1800], readings: [onTime('readings'), 3600], impostors: [onTime('impostors'), 3 * 3600], co_list: [onTime('co_list'), CO_LIST_FRESH_S], b20: [onTime('b20'), 1800], health: [onTime('health'), HEALTH_SILENT_S], pool_life: [onTime('pool_life'), 3600], code_reader: [onTime('code_reader'), 1800] })
 // A co-issuer list keeps its own issuer's cadence (evm/core/stocks/issuers.mjs CO_LIST_CADENCE, 10.12). Dinari's is
 // renewed by a change check every 15 min and read in full only on a change or every 23 h, so its row is judged by the
 // age of its last good check, against the check's own schedule (on time to one and a half of it, late to its hour); a
@@ -57,7 +58,7 @@ function moreRows (c, s) {
     const lc = l.length_checked_at && Number.isFinite(Date.parse(l.length_checked_at)) ? `; length-checked at ${String(l.length_checked_at).slice(0, 16).replace('T', ' ')} UTC${Number.isInteger(l.length_checked_block) ? `, block ${l.length_checked_block}` : ''}` : ''
     const detail = n == null ? `\u2014 ${l.count == null ? 'not read yet' : l.length_changed ? 'its length changed, waiting for a full read' : 'last read too old to use'}` : `${n} tokens listed${by ? `, ${by}` : ''}${l.from_disk ? ', kept from before a restart' : ''}${lc}`
     const fail = l.last_error ? `Last read failed${l.last_error_at ? ` at ${String(l.last_error_at).slice(0, 16).replace('T', ' ')} UTC` : ''}: ${l.last_error}` : null
-    rows.push({ chain: c, part: `${name} list (co-issuer)`, detail: fail && n != null ? `${detail}; last read failed` : detail, title: fail || coListTitle(name, l.issuer), age, state })
+    rows.push({ chain: c, key: `co_list_${l.issuer}`, part: `${name} list (co-issuer)`, detail: fail && n != null ? `${detail}; last read failed` : detail, title: fail || coListTitle(name, l.issuer), age, state, limits: lim })
   }
   if (s.b20) {
     const b = s.b20
@@ -68,7 +69,20 @@ function moreRows (c, s) {
     const pair = !b.heads ? null : pairOk >= 2 ? 'both RPC operators answer' : `one of the pair answers${(b.heads.operators || []).some((o) => o.role === 'third' && o.ok) ? ', a third stands in' : ''}`
     const split = t ? `${t.open + t.restricted + t.paused + t.unknown} read: ${t.open} open · ${t.restricted} restricted · ${t.paused} paused${t.unknown ? ` · ${t.unknown} unknown` : ''}` : '\u2014 the issuer list is not read right now'
     const state = b.reader !== 'on' ? 'down' : !t ? 'down' : pair && pairOk < 2 && judge(b.last_ok_age_s, LIMITS.b20) === 'ok' ? 'late' : judge(b.last_ok_age_s, LIMITS.b20)
-    rows.push({ chain: c, part: 'B20 transfer rules', detail: b.reader !== 'on' ? '\u2014 the reader is off on this server' : `${split}${pair ? `; ${pair}` : ''}`, title: `Each trusted token's transfer rules, read on chain every ${SCHEDULE_S.b20 / 60} min by two RPC operators that must agree.${b.last_error ? ` Last failed read: ${b.last_error}.` : ''}`, age: lastOk ? b.last_ok_age_s : null, state })
+    rows.push({ chain: c, key: 'b20', limits: LIMITS.b20, part: 'B20 transfer rules', detail: b.reader !== 'on' ? '\u2014 the reader is off on this server' : `${split}${pair ? `; ${pair}` : ''}`, title: `Each trusted token's transfer rules, read on chain every ${SCHEDULE_S.b20 / 60} min by two RPC operators that must agree.${b.last_error ? ` Last failed read: ${b.last_error}.` : ''}`, age: lastOk ? b.last_ok_age_s : null, state })
+  }
+  // Pool life (evm/core/stocks/pool-life.mjs): a recorder that stopped leaves an old updated_at, said as late or down,
+  // never hidden behind fresh price readings (sourceless-checks audit, 15.12).
+  if (s.pool_life && (s.pool_life.updated_at || s.pool_life.error)) {
+    const p = s.pool_life
+    const state = p.error ? 'down' : judge(p.age_s, LIMITS.pool_life)
+    rows.push({ chain: c, key: 'pool_life', limits: LIMITS.pool_life, part: 'Pool life', detail: p.error ? `\u2014 ${p.error}` : p.updated_at ? `${p.tracked_tokens} tokens' pools tracked, written with every reading` : '\u2014 not written yet', title: `The depth of each token's pools, written by the recorder every ${SCHEDULE_S.pool_life / 60} min; check_before_buy's pool rules and the pool signals read it.`, age: p.age_s ?? null, state })
+  }
+  // The code reader behind code_fingerprint (apps/code-reader.mjs), when it is on.
+  if (s.code_reader) {
+    const r = s.code_reader
+    const age = Number.isFinite(r.read_age_s) ? r.read_age_s : null
+    rows.push({ chain: c, key: 'code_reader', limits: LIMITS.code_reader, part: 'Code reader', detail: r.read_at ? `block ${r.block ?? '\u2014'}, ${r.free_nodes} free node${r.free_nodes === 1 ? '' : 's'}${r.host_node ? ' and the host\'s' : ''}` : '\u2014 not read yet', title: `Each listed token's code and proxy slots, read every ${SCHEDULE_S.code_reader / 60} min: what code_fingerprint binds an answer to.`, age, state: judge(age, LIMITS.code_reader) })
   }
   const fc = s.factory_check
   const headOps = s.b20?.heads ? s.b20.heads.operators.filter((o) => o.ok && o.operator).map((o) => o.operator) : null
@@ -84,6 +98,12 @@ function moreRows (c, s) {
   }
   return rows
 }
+
+/**
+ * The parts beyond the list, the readings and the look-alikes, for get_data_freshness (apps/stocks-mcp-http.mjs
+ * freshnessOf): the same rows /status shows, judged the same way, each with its key and limits.
+ */
+export const extraParts = (c, s) => moreRows(c, s).filter((r) => r.key)
 
 /** The overall state and one row per part per chain. */
 export function statusOf (chains) {

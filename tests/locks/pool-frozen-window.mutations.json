@@ -14,8 +14,8 @@
     },
     {
       "name": "the cache drops the field",
-      "find": "  return [t, typeof o.premium === 'number' ? o.premium : null, dex, dex != null && typeof o.dex_pool === 'string' ? o.dex_pool : null, refAge, frozenSinceOf(o)]",
-      "replace": "  return [t, typeof o.premium === 'number' ? o.premium : null, dex, dex != null && typeof o.dex_pool === 'string' ? o.dex_pool : null, refAge, null]",
+      "find": "  return [t, typeof o.premium === 'number' ? o.premium : null, dex, dex != null && typeof o.dex_pool === 'string' ? o.dex_pool : null, refAge, frozenSinceOf(o), haltedOf(o)]",
+      "replace": "  return [t, typeof o.premium === 'number' ? o.premium : null, dex, dex != null && typeof o.dex_pool === 'string' ? o.dex_pool : null, refAge, null, haltedOf(o)]",
       "expect": "FAIL the window keeps it as the fifth field, the cache the same"
     }
   ]

@@ -1,0 +1,28 @@
+{
+  "_finding": "Sourceless-checks audit, 15.12: the declaration of what each rule rests on is held to the code both ways: a rule missing from it, or declared not_reported where the issuer does publish it, fails the suite.",
+  "target": "evm/core/stocks/sources.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/check-before-buy.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "Robinhood's halt declared not_reported",
+      "find": "    robinhood: d('checked', 'Robinhood\\'s quote, isTradingHalt per share'),",
+      "replace": "    robinhood: d('not_reported', 'Robinhood\\'s quote, isTradingHalt per share'),",
+      "expect": "FAIL robinhood: trading_not_halted, declared not_reported, holds as not_reported where the issuer publishes nothing"
+    },
+    {
+      "name": "a rule without a declaration",
+      "find": "  pool_not_drained_24h: both('checked', 'pool life: every quoted pool and the deepest, over 24 hours'),\n",
+      "replace": "",
+      "expect": "FAIL pool_not_drained_24h on base: a basis is declared"
+    },
+    {
+      "name": "a co-issuer declared on the wrong chain",
+      "find": "export const ISSUER_CHAIN = Object.freeze({ coinbase: 'base', dinari: 'base', robinhood: 'robinhood', ondo: 'robinhood' })",
+      "replace": "export const ISSUER_CHAIN = Object.freeze({ coinbase: 'base', dinari: 'robinhood', robinhood: 'robinhood', ondo: 'robinhood' })",
+      "expect": "FAIL the issuers per chain are the issuers the site reads: each co-issuer is declared on its own chain"
+    }
+  ]
+}

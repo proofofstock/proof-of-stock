@@ -16,7 +16,7 @@ import fs from 'node:fs'
 import { TOOLS, EXAMPLE_TOKEN } from '../scripts/stocks/passport-mcp.mjs'
 import { invalid, ISO_TIME_PATTERN, isIsoTime } from '../scripts/lib/mcp-args.mjs'
 import { canonicalTool, withDeprecation, TOOL_ALIASES } from '../scripts/lib/mcp-tool-aliases.mjs'
-import { LIMITS, judge } from './stocks-status.mjs'
+import { LIMITS, judge, extraParts } from './stocks-status.mjs'
 import { TYPE_NAMES as SIGNAL_TYPE_NAMES, PREMIUM_SIGNAL_AT } from '../evm/core/stocks/signals.mjs'
 import { CHECK_TOOLS, checkToolCall, keyIn } from './stocks-check-before-buy.mjs'
 import { looksLikeKey, KEY_WARNING, USD_MIN, USD_MAX, SLIPPAGE_MIN, SLIPPAGE_MAX, MAX_PREMIUM_MAX, DEFAULT_SLIPPAGE_BPS, DEFAULT_MAX_PREMIUM, SIMULATE_UNITS, SIMULATE_WALLET_UNITS, QUOTE_TTL_S } from '../evm/core/stocks/simulate.mjs'
@@ -118,7 +118,7 @@ export const SITE_TOOLS = Object.freeze([
   },
   {
     name: 'get_data_freshness',
-    description: 'Call before trusting an answer that looks old: how current is this service\'s data? Returns per chain when each part was last read, with ok, late or down. Check how fresh this service\'s data is, per chain: when the issuer list was last read, when the newest on-chain pool price was recorded, when the look-alike list was rebuilt, each with its age and a state (ok, late or down) judged against the cadence that part keeps. Use it before trusting an answer that seems old, or when list_largest_gaps leaves rows out as stale; it answers about the service, not about any token. The same facts as the site\'s /status page. Takes no argument.',
+    description: 'Call before trusting an answer that looks old: how current is this service\'s data? Returns per chain when each part was last read, with ok, late or down. Check how fresh this service\'s data is, per chain: when the issuer list was last read, when the newest on-chain pool price was recorded, when the look-alike list was rebuilt, and every other part a check reads (the B20 rules on Base, pool life, the code reader, the co-issuer lists), each with its age and a state (ok, late or down) judged against the cadence that part keeps. Use it before trusting an answer that seems old, or when list_largest_gaps leaves rows out as stale; it answers about the service, not about any token. The same facts as the site\'s /status page. Takes no argument.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false, examples: [{}] },
     annotations: { title: 'Data freshness', ...READ_ONLY },
   },
@@ -152,13 +152,13 @@ export const SIMULATE_TOOLS = Object.freeze([
   },
 ])
 /**
- * The signal feed (apps/stocks-signals.mjs), its free tier: facts with evidence, an hour late, the newest 20 of the last
- * day. The live feed and webhooks need a partner key, which an MCP client does not send.
+ * The signal feed (apps/stocks-signals.mjs), its free tier: facts with evidence, an hour late, 20 of the last day, the
+ * newest of each type in turn. The live feed and webhooks need a partner key, which an MCP client does not send.
  */
 export const SIGNAL_TOOLS = Object.freeze([
   {
     name: 'list_recent_signals',
-    description: `Call to watch for change: what changed on the issuer lists, prices and pools in the last day? Returns facts with evidence: listings, pauses, look-alikes, premium crossings, transfer rules, pools. Use list_recent_signals to see every kind of change of the last 24 hours, as facts with evidence; for look-alike tokens alone over the last 7 days, each with what it imitates and the listed address, use list_recent_impostors. The changes: the issuer added or removed a token, a multiplier or pause changed on its list, a look-alike was flagged or its case closed, a token's deepest pool crossed a ${PREMIUM_SIGNAL_AT * 100}% premium over the issuer's reference (or came back), a B20 transfer rule changed on Base, a tracked pool dropped, drained or vanished. Each signal carries its time, its source and evidence.url, a public route that shows the same fact: check it before acting. This is the free view: signals at least an hour old, from the last 24 hours, the newest 20 at most, in time order (newest last). Live signals and webhooks need a partner key over HTTP (GET /api/signals with X-POS-Key). Filter by chain, signal types and token addresses (a token also matches look-alikes that copy it). Facts, not trading signals or advice.`,
+    description: `Call to watch for change: what changed on the issuer lists, prices and pools in the last day? Returns facts with evidence: listings, pauses, look-alikes, premium crossings, transfer rules, pools. Use list_recent_signals to see every kind of change of the last 24 hours, as facts with evidence; for look-alike tokens alone over the last 7 days, each with what it imitates and the listed address, use list_recent_impostors. The changes: the issuer added or removed a token, a multiplier or pause changed on its list, a look-alike was flagged or its case closed, a token's deepest pool crossed a ${PREMIUM_SIGNAL_AT * 100}% premium over the issuer's reference (or came back), the issuer's trading halt started or ended (Robinhood), a B20 transfer rule changed on Base, a tracked pool dropped, drained or vanished. Each signal carries its time, its source and evidence.url, a public route that shows the same fact: check it before acting. This is the free view: signals at least an hour old, from the last 24 hours, at most 20, the newest of each signal type in turn so no one type fills the page, in time order (newest last). Live signals and webhooks need a partner key over HTTP (GET /api/signals with X-POS-Key). Filter by chain, signal types and token addresses (a token also matches look-alikes that copy it). Facts, not trading signals or advice.`,
     inputSchema: { type: 'object', properties: {
       chain: { type: 'string', enum: CHAINS_ENUM, description: 'base or robinhood; omit for both' },
       types: { type: 'array', minItems: 1, maxItems: SIGNAL_TYPE_NAMES.length, items: { type: 'string', enum: SIGNAL_TYPE_NAMES }, description: `only these signal types: ${SIGNAL_TYPE_NAMES.join(', ')}` },
@@ -387,7 +387,7 @@ export function gapsLead (r, pctOf) {
 }
 
 const PART_WORDS = Object.freeze({ registry: 'issuer list read', readings: 'newest on-chain pool price recorded', impostors: 'look-alike list rebuilt' })
-const STATE_WORDS = Object.freeze({ ok: 'up to date', late: 'RUNNING LATE', down: 'NOT UPDATING' })
+const STATE_WORDS = Object.freeze({ ok: 'up to date', late: 'RUNNING LATE', down: 'NOT UPDATING', off: 'off here' })
 
 /**
  * /status as data: each part of each chain with the time it was last read, its age and the state /status gives it,
@@ -408,6 +408,17 @@ export function freshnessOf (numbers, now) {
       readings: part(s.newest_reading_age_s, LIMITS.readings, { tokens: s.readings_tokens ?? null, error: s.readings_error ?? null }),
       impostors: part(s.impostors_age_s, LIMITS.impostors, { listed: s.impostors_listed ?? null }),
     }
+    // Every other part a check reads (sourceless-checks audit, 15.12): the B20 reader, pool life, the code reader and the
+    // co-issuer lists, judged as /status judges them, so "up to date" cannot hide one that stalled. A part this server
+    // does not run is `off`, said and not counted.
+    for (const r of extraParts(c, s)) {
+      const off = (r.key === 'b20' && s.b20 && s.b20.reader !== 'on')
+      const state = off ? 'off' : r.state
+      if (state === 'down' || (state === 'late' && worst === 'ok')) worst = state
+      chains[c][r.key] = { last_at: at(r.age), age_s: r.age ?? null, state, on_time_within_s: r.limits[0], down_after_s: r.limits[1], part: r.part, detail: r.detail }
+    }
+    if (s.code_reader === null) chains[c].code_reader = { last_at: null, age_s: null, state: 'off', part: 'Code reader', detail: 'off on this server' }
+    if (s.pool_life && !chains[c].pool_life) chains[c].pool_life = { last_at: null, age_s: null, state: 'off', part: 'Pool life', detail: 'not written on this server' }
   }
   return { generated_at: new Date(now).toISOString(), overall: worst, chains }
 }
@@ -415,9 +426,11 @@ export function freshnessOf (numbers, now) {
 /** The freshness in one sentence: the overall state first, then each part with its age, so a late part cannot hide. */
 export function freshnessLead (f) {
   const head = f.overall === 'ok' ? 'Everything is up to date.' : f.overall === 'late' ? 'Something is running late.' : 'Something is NOT UPDATING.'
-  const chains = Object.entries(f.chains).map(([c, o]) => `${CHAIN_LONG[c] || 'another chain'}: ` + Object.keys(PART_WORDS).map((k) => {
+  // The three core parts by name, then every other part the chain has (B20, pool life, code, co-issuer lists), by its row.
+  const chains = Object.entries(f.chains).map(([c, o]) => `${CHAIN_LONG[c] || 'another chain'}: ` + Object.keys(o).filter((k) => o[k] && o[k].state).map((k) => {
     const p = o[k]
-    return `${PART_WORDS[k]} ${!Number.isFinite(p.age_s) ? 'never' : ageWords(p.age_s).replace(' old', ' ago')} (${STATE_WORDS[p.state] || 'unknown'})`
+    const what = PART_WORDS[k] || `${String(p.part || k).toLowerCase()} read`
+    return `${what} ${p.state === 'off' ? '' : (!Number.isFinite(p.age_s) ? 'never ' : ageWords(p.age_s).replace(' old', ' ago') + ' ')}(${STATE_WORDS[p.state] || 'unknown'})`
   }).join(', ') + '.')
   return `${head} ${chains.join(' ')} As of ${isoOr(f.generated_at)}; the same facts as https://proofofstock.com/status.`
 }

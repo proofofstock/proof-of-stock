@@ -84,7 +84,7 @@ import { nowPage } from './stocks-now-page.mjs'
 import { demoPage, demoCsp } from './stocks-demo-page.mjs'
 import { labPage } from './stocks-lab-page.mjs'
 import { verifyToken, badgeSvg, badgeState, issuerPrefixOf, ISSUER_LABEL as VERIFY_ISSUER_LABEL, REGISTRY_FRESH_S, trustOf } from '../evm/core/stocks/verify.mjs'
-import { mintedOf, pausedOf } from '../evm/core/stocks/registries.mjs'
+import { mintedOf, mintedBasisOf, pausedOf } from '../evm/core/stocks/registries.mjs'
 import { createDocsRenderer } from './stocks-docs.mjs'
 import { stampList, listProof, listBytes } from '../evm/core/stocks/list-proof.mjs'
 import { createCoLists } from './stocks-co-issuers.mjs'
@@ -1545,7 +1545,9 @@ export function createStocksWeb ({
         ...listLockStatus(c),
         // The code reader behind code_fingerprint (apps/code-reader.mjs): its last reading and today's calls (UTC), the
         // host's keyed node by method apart from the free nodes, for stp-health's daily budget alert. null while it is off.
-        code_reader: codeOn ? codeReader.chainStatus(c) : null,
+        code_reader: codeOn ? (() => { const cs = codeReader.chainStatus(c); const t = Date.parse(cs.read_at || ''); return { ...cs, read_age_s: Number.isFinite(t) ? Math.max(0, Math.round((now() - t) / 1000)) : null } })() : null,
+        // Pool life (apps/stocks-pools.mjs): when the recorder last wrote it, for /status and get_data_freshness.
+        pool_life: poolStore.status(c),
         // The B20 baselines this process holds and the changes it saw lately, each with its block and time
         // (docs/b20-transfers-tz.md §5), for scripts/stocks/health-check.mjs, which keeps its own copy and alerts on each
         // change not told: per token the bound ids, the pause and each answer by account name and scope. The probe wallet
@@ -1585,7 +1587,10 @@ export function createStocksWeb ({
     // Only a mirror that reached its last finalized target says anything, and only up to that block.
     if (!mirrorCaughtUp(m)) return null
     const t = m.byAddress.get(String(address).toLowerCase()) || null
-    const base = { source: 'the issuer\'s token factory on chain, a second source beside the issuer\'s list (not the list itself)', factory: m.factory, checked_to_block: m.last_ok.target_block, finalized: true, as_of: m.last_ok.at, rpc_sources: m.sources === 2 ? 2 : 1 }
+    const base = { source: 'the issuer\'s token factory on chain, a second source beside the issuer\'s list (not the list itself)', factory: m.factory, checked_to_block: m.last_ok.target_block, finalized: true, as_of: m.last_ok.at, rpc_sources: m.sources === 2 ? 2 : 1,
+      // One RPC (Robinhood Chain: no second public RPC is known; scripts/stocks/issuer-mirror.mjs MIRRORS): said as a known
+      // limit on every answer, never left for a reader to infer (sourceless-checks audit, 15.12).
+      ...(m.sources === 2 ? {} : { known_limit: 'one RPC operator: no second operator confirms these factory events on this chain' }) }
     if (t) return { created: true, ...base, block: t.block, block_hash: t.block_hash, tx: t.tx, log_index: t.log_index, checked_at: t.checked_at || null, second_rpc_at: t.second_at || null }
     // Recorded once, then no longer on the chain (issuer-mirror.mjs revalidateMirror): said, with when and why.
     const gone = (m.revoked || []).find((r) => r.address === String(address).toLowerCase())
@@ -2023,7 +2028,7 @@ export function createStocksWeb ({
     list: (c) => {
       const recs = freshRecords(c)
       if (!recs) throw unavailable(`the ${c} registry has not been read in the last ${REGISTRY_FRESH_S / 60} minutes; no list is given`)
-      const tokens = recs.map((r) => ({ symbol: r.symbol, name: r.name ?? null, address: r.address, isin: r.isin, multiplier: r.multiplier, has_reference_price: r.reference?.price_usd > 0, minted: mintedOf(r) }))
+      const tokens = recs.map((r) => ({ symbol: r.symbol, name: r.name ?? null, address: r.address, isin: r.isin, multiplier: r.multiplier, has_reference_price: r.reference?.price_usd > 0, minted: mintedOf(r), minted_basis: mintedBasisOf(r) }))
       return { chain: c, issuer: CHAINS[c].issuer, ...sourceOf(c), held_back: listedRecords(c)?.held.size ?? 0, count: tokens.length, minted: tokens.some((t) => t.minted == null) ? null : tokens.filter((t) => t.minted).length, with_reference_price: tokens.filter((t) => t.has_reference_price).length, tokens }
     },
     passport: passportOf,

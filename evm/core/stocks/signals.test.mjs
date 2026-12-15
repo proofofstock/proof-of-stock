@@ -6,7 +6,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { frozenStarts } from "./signals.mjs"
+import { frozenStarts, haltFlips } from "./signals.mjs"
 import { registrySignals, caseSignals, premiumCrossings, premiumSignals, b20Signals, poolSignals, poolEventsOf, parseFilter, matches, parseCursor, cursorOf, TYPE_NAMES, SIGNAL_TYPES, SOURCE_OF, PREMIUM_SIGNAL_AT } from './signals.mjs'
 import { createSignalStore } from '../../../apps/signals-store.mjs'
 import { HOLD_MS } from './pool-life.mjs'
@@ -289,6 +289,37 @@ console.log('a frozen pool: only the reference moved (peg audit follow-up, 12.12
   check('pool_frozen is a type of the feed, its meaning no advice', TYPE_NAMES.includes('pool_frozen') && SOURCE_OF.pool_frozen === 'peg_readings' && !/\b(buy|sell|avoid|should)\b/i.test(SIGNAL_TYPES.pool_frozen))
 }
 
+console.log('the issuer\'s trading halt (sourceless-checks audit, 15.12)')
+{
+  const t = (i) => NOW - 3 * 86400e3 + i * 900e3
+  const P = (i, h) => [t(i), 0.01, false, 60, null, h]
+  // false, false, true (one odd reading), false, true, true (held: a halt), null (no flag), false, false (held: it ended)
+  const pts = [P(0, false), P(1, false), P(2, true), P(3, false), P(4, true), P(5, true), P(6, null), P(7, false), P(8, false)]
+  const h = haltFlips(pts)
+  check('a halt and its end, each at the reading that held it; one odd reading is no signal', h.length === 2 && h[0].halted === true && h[0].at === t(5) && h[0].first_at === t(4) && h[1].halted === false && h[1].at === t(8) && h[1].first_at === t(7), JSON.stringify(h))
+  check('a window that opens on a halt says nothing; readings with no flag (Coinbase) give none', haltFlips([P(0, true), P(1, true)]).length === 0 && haltFlips([P(0, null), P(1, null), P(2, null)]).length === 0 && haltFlips([[t(0), 0.01, false, 60, null], [t(1), 0.01, false, 60, null]]).length === 0)
+  const s = premiumSignals({ chain: 'robinhood', byToken: new Map([[A(1), { points: pts }]]), records: [{ address: A(1), symbol: 'TSLA' }], from: FROM, origin: O, session: () => ({ session: 'regular' }) })
+  const hc = s.filter((x) => x.type === 'halt_changed')
+  check('premiumSignals gives halt_changed from the peg readings: started, then ended', hc.length === 2 && hc.every((x) => x.source === 'peg_readings' && x.chain === 'robinhood' && x.token === A(1)) && hc[0].data.halted === true && hc[1].data.halted === false && /halted trading/.test(hc[0].summary) && /ended the trading halt/.test(hc[1].summary), JSON.stringify(hc.map((x) => [x.data, x.summary])))
+  check('...with the same ids when derived again, and different ids for the halt and its end', JSON.stringify(premiumSignals({ chain: 'robinhood', byToken: new Map([[A(1), { points: pts }]]), records: [{ address: A(1), symbol: 'TSLA' }], from: FROM, origin: O }).filter((x) => x.type === 'halt_changed').map((x) => x.id)) === JSON.stringify(hc.map((x) => x.id)) && hc[0].id !== hc[1].id)
+  check('halt_changed is a type of the feed, from peg_readings, its meaning no advice', TYPE_NAMES.includes('halt_changed') && SOURCE_OF.halt_changed === 'peg_readings' && !/\b(buy|sell|avoid|should)\b/i.test(SIGNAL_TYPES.halt_changed))
+}
+
+console.log('the free page: the newest of each type in turn (sourceless-checks audit, 15.12)')
+{
+  const mk = (i, atMs, type) => ({ id: 'sg_' + String(i).padStart(24, '0'), type, chain: 'base', token: A(i), related_token: null, symbol: null, at: iso(atMs), source: 'x', summary: 's', data: {}, evidence: { url: O } })
+  const st = createSignalStore({ now: () => NOW, log: () => {} })
+  // 30 look-alikes, the newest of all, and one each of three other types, older.
+  st.ingest([mk(100, NOW - 9000, 'issuer_listed'), mk(101, NOW - 8000, 'halt_changed'), mk(102, NOW - 7000, 'pool_drop'),
+    ...Array.from({ length: 30 }, (_, i) => mk(i + 1, NOW - 5000 + i * 10, 'lookalike_opened'))])
+  const plain = st.page({ floorMs: 0, limit: 20, newest: true })
+  check('in plain newest mode the look-alikes fill the page (why the free page is fair)', plain.signals.every((s) => s.type === 'lookalike_opened'))
+  const fair = st.page({ floorMs: 0, limit: 20, newest: true, fair: true })
+  const types = new Set(fair.signals.map((s) => s.type))
+  check('the fair page holds every type present, then the newest look-alikes, in time order', fair.signals.length === 20 && ['issuer_listed', 'halt_changed', 'pool_drop', 'lookalike_opened'].every((x) => types.has(x)) && fair.signals.every((s, i) => i === 0 || s.seq > fair.signals[i - 1].seq), JSON.stringify(fair.signals.map((s) => s.type)))
+  check('...the look-alikes on it are the newest 17, and has_more says the rest exist', fair.signals.filter((s) => s.type === 'lookalike_opened').map((s) => s.token).join() === Array.from({ length: 17 }, (_, i) => A(i + 14)).join() && fair.has_more === true)
+  check('...one type alone is the plain newest page', JSON.stringify(st.page({ floorMs: 0, limit: 5, newest: true, fair: true, filter: { chain: null, types: ['lookalike_opened'], tokens: null } }).signals.map((s) => s.id)) === JSON.stringify(st.page({ floorMs: 0, limit: 5, newest: true, filter: { chain: null, types: ['lookalike_opened'], tokens: null } }).signals.map((s) => s.id)))
+}
 
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) { for (const l of failures) console.log(l); process.exit(1) }

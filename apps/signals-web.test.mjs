@@ -119,6 +119,7 @@ console.log('the free tier: late, short, and says how to get more')
 {
   const f = await get('/api/signals')
   check('free: 200, tier free, an hour late, nothing yet (every signal was taken just now)', f.status === 200 && f.json.tier === 'free' && f.json.delayed_s === FREE_DELAY_S && f.json.count === 0 && f.json.not_trading_signal === true && /partner key/.test(f.json.upgrade))
+  check('...its page is the newest of each type in turn, and says so', f.json.selection === 'newest_round_robin_by_type')
   check('no-store, any origin may read it', f.headers.get('cache-control') === 'no-store' && f.headers.get('access-control-allow-origin') === '*')
 }
 
@@ -129,6 +130,7 @@ let all
   all = p.json.signals
   const by = (t, a) => all.find((s) => s.type === t && s.token === a)
   check('partner: 200, tier partner, live', p.status === 200 && p.json.tier === 'partner' && p.json.delayed_s === 0 && !('upgrade' in p.json), JSON.stringify(p.json).slice(0, 300))
+  check('...its page is in order, and says so', p.json.selection === 'in_order')
   check('the list: multiplier, pause, removal, and the addition the chain backs', Boolean(by('multiplier_changed', OK)) && Boolean(by('pause_changed', PAU)) && Boolean(by('issuer_delisted', GONE)) && Boolean(by('issuer_listed', FRESH)))
   check('an addition the list locks hold is not signalled', !by('issuer_listed', NEW))
   const lk = by('lookalike_opened', IMP)

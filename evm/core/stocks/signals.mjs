@@ -40,6 +40,7 @@ export const SIGNAL_TYPES = Object.freeze({
   lookalike_closed: 'a look-alike case closed: the issuer listed the token, or it no longer copies a listed stock',
   premium_above: `the premium of the token's deepest pool over the issuer's reference reached ${PREMIUM_SIGNAL_AT * 100}% either way, and the next reading held it; not when the pool's own price stood still at both readings (only the reference moved)`,
   premium_back: `the premium came back within ${PREMIUM_CLEAR_AT * 100}% after a premium_above, and the next reading held it`,
+  halt_changed: 'the issuer\'s trading halt for this token\'s share started or ended (Robinhood: isTradingHalt on its price feed), and the next reading held it; only where the issuer publishes a halt flag (Coinbase publishes none: never on Base today)',
   pool_frozen: `only the issuer's reference moved: the token's deepest pool has not traded for ${FROZEN_POOL_S / 3600} hours of readings while the reference moved more than ${FROZEN_REF_MOVE * 100}%; its price sets no premium unless a pool that trades agrees with it`,
   b20_rule_changed: 'a transfer rule the issuer\'s B20 contract enforces changed on Base: a pause, a policy, or the answer for a kind of account',
   pool_drop: `the depth of a tracked pool fell to half or less of its highest reading in the hour before, ${POOL_HOLD}`,
@@ -52,7 +53,7 @@ export const TYPE_NAMES = Object.freeze(Object.keys(SIGNAL_TYPES))
 export const SOURCE_OF = Object.freeze({
   issuer_listed: 'issuer_registry', issuer_delisted: 'issuer_registry', multiplier_changed: 'issuer_registry', pause_changed: 'issuer_registry',
   lookalike_opened: 'lookalike_archive', lookalike_changed: 'lookalike_archive', lookalike_closed: 'lookalike_archive',
-  premium_above: 'peg_readings', premium_back: 'peg_readings', pool_frozen: 'peg_readings',
+  premium_above: 'peg_readings', premium_back: 'peg_readings', pool_frozen: 'peg_readings', halt_changed: 'peg_readings',
   b20_rule_changed: 'b20_rules',
   pool_drop: 'pool_life', pool_drained: 'pool_life', pool_gone: 'pool_life',
 })
@@ -231,6 +232,25 @@ export function frozenStarts (points) {
 }
 
 /**
+ * Where the issuer's trading halt flipped in the token's readings (oldest first): the sixth field of a point
+ * (readings-window.mjs haltedOf), true or false as the issuer's feed said it, null where it says nothing. A flip counts
+ * once the next reading with a flag holds it, so one odd reading is no signal; a null reading neither breaks nor makes
+ * one. The state before the first flag is unknown, so a window that opens on a halt says nothing.
+ * @returns {Array<{ at, halted, first_at }>}  at: the confirming reading
+ */
+export function haltFlips (points) {
+  const out = []
+  let state = null, pending = null
+  for (const [t, , , , , halted] of points || []) {
+    if (halted !== true && halted !== false) continue
+    if (state === null) { state = halted; continue }
+    if (halted === state) { pending = null; continue }
+    if (pending) { out.push({ at: t, halted, first_at: pending.t }); state = halted; pending = null } else pending = { t }
+  }
+  return out
+}
+
+/**
  * The premium crossings of every trusted record of a chain, from the readings window held in memory.
  * @param {Map} p.byToken   readings-window byToken: address -> { points }
  * @param {Array} p.records the trusted records (freshRecords): only these are read
@@ -269,6 +289,14 @@ export function premiumSignals ({ chain, byToken, records, from, origin, session
         // moving since (methodology review, 07.12).
         data: { premium: c.premium, first_premium: c.first_premium, first_at: iso(c.first_at), threshold: above ? PREMIUM_SIGNAL_AT : PREMIUM_CLEAR_AT, market: s ? s.session : null, after_hours: afterHours, alertable: al.alertable, not_alertable_reasons: al.not_alertable_reasons, reference_age_s: c.reference_age_s ?? null },
         evidence: { url: `${origin}/api/passport?chain=${chain}&address=${t}`, readings_day: iso(c.at).slice(0, 10), anchors_url: `${origin}/anchors/`, note: 'the premium readings of that day are in the day\'s data files, whose hashes the day\'s anchor timestamps' } }))
+    }
+    // The issuer's trading halt started or ended (Robinhood's isTradingHalt; Coinbase publishes none, so never on Base today).
+    for (const h of haltFlips(e.points)) {
+      if (h.at < from) continue
+      out.push(make({ type: 'halt_changed', chain, token: t, symbol: r.symbol ?? null, at: iso(h.at), idParts: [t, h.first_at, h.halted],
+        summary: `The issuer ${h.halted ? 'halted trading in' : 'ended the trading halt of'} the share behind ${sym(r.symbol, t)} on ${chain}, in two readings in a row.`,
+        data: { halted: h.halted, first_at: iso(h.first_at), market: session ? session(h.at).session : null },
+        evidence: { url: `${origin}/api/passport?chain=${chain}&address=${t}`, readings_day: iso(h.at).slice(0, 10), anchors_url: `${origin}/anchors/`, note: 'the readings of that day are in the day\'s data files, whose hashes the day\'s anchor timestamps; each row\'s reference.halted is the issuer\'s flag' } }))
     }
     // Only the reference moved: the deepest pool stood still for hours while the share traded (pool-still.mjs).
     for (const f of frozenStarts(e.points)) {

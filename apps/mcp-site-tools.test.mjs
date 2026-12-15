@@ -125,6 +125,17 @@ const allOk = freshnessOf({ base: { ...numbers.base, newest_reading_age_s: 600 }
 const lateOnly = freshnessOf({ base: numbers.base }, NOW)
 check('one late part makes the whole answer late, and the lead opens with it', lateOnly.overall === 'late' && statusOf({ base: numbers.base }).overall === 'late' && /^Something is running late\./.test(freshnessLead(lateOnly)))
 check('all fresh is said plainly', allOk.overall === 'ok' && /^Everything is up to date\./.test(freshnessLead(allOk)))
+// Every part a check reads (sourceless-checks audit, 15.12): a stalled B20 reader, pool life, code reader or co-issuer
+// list makes the answer late or down, as /status says, and "up to date" can no longer hide it.
+const fine = { ...numbers.base, newest_reading_age_s: 600, b20: { reader: 'on', last_ok_age_s: 60, transfers: { open: 1, restricted: 0, paused: 0, unknown: 0 } }, pool_life: { updated_at: '2026-11-23T11:55:00.000Z', age_s: 300, tracked_tokens: 9, error: null }, code_reader: { read_at: '2026-11-23T11:58:00.000Z', read_age_s: 120, block: 1, free_nodes: 2, host_node: true }, co_lists: [{ issuer: 'dinari', count: 40, fresh: true, registry_age_s: 600, length_checked_age_s: 300, last_read_failed: false }] }
+const allParts = freshnessOf({ base: fine }, NOW)
+check('every part is in the answer, each judged: B20, pool life, the code reader, each co-issuer list', ['b20', 'pool_life', 'code_reader', 'co_list_dinari'].every((k) => allParts.chains.base[k] && allParts.chains.base[k].state === 'ok') && allParts.overall === 'ok', JSON.stringify(allParts.chains.base))
+for (const [k, broken] of [['b20', { b20: { ...fine.b20, last_ok_age_s: 7200 } }], ['pool_life', { pool_life: { ...fine.pool_life, age_s: 7200 } }], ['code_reader', { code_reader: { ...fine.code_reader, read_age_s: 7200 } }], ['co_list_dinari', { co_lists: [{ ...fine.co_lists[0], fresh: false, count: 40 }] }]]) {
+  const x = freshnessOf({ base: { ...fine, ...broken } }, NOW)
+  check(`a stalled ${k} makes the whole answer not up to date, said in the lead, as /status says`, x.chains.base[k].state !== 'ok' && x.overall !== 'ok' && !/^Everything is up to date/.test(freshnessLead(x)) && statusOf({ base: { ...fine, ...broken } }).overall !== 'ok', JSON.stringify(x.chains.base[k]))
+}
+const offParts = freshnessOf({ base: { ...fine, code_reader: null, b20: { reader: 'off' }, pool_life: { updated_at: null, age_s: null, tracked_tokens: 0, error: null } } }, NOW)
+check('a part this server does not run is off, said, and not counted against the rest', offParts.chains.base.code_reader.state === 'off' && offParts.chains.base.b20.state === 'off' && offParts.chains.base.pool_life.state === 'off' && offParts.overall === 'ok' && /code reader read \(off here\)/.test(freshnessLead(offParts)), JSON.stringify([offParts.overall, freshnessLead(offParts)]))
 
 console.log('list_largest_gaps')
 const board = {

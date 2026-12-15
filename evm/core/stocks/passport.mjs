@@ -16,7 +16,7 @@ import { symbolLabel, nameLabel, UNTRUSTED_TEXT_NOTE } from './untrusted-text.mj
 import { usEquitySession } from './market-session.mjs'
 import { marketBlock, alertabilityOf, liveOf } from './market-block.mjs'
 import { resemblance } from './impostor.mjs'
-import { mintedOf, midMoved, PAUSE_UNPUBLISHED } from './registries.mjs'
+import { mintedOf, mintedBasisOf, midMoved, PAUSE_UNPUBLISHED } from './registries.mjs'
 import { assetClassOf } from './issuers.mjs'
 import { noteOf as transfersNote, issuerPauseNoteOf } from './b20.mjs'
 import { oraclesBlock } from './chainlink.mjs'
@@ -277,7 +277,7 @@ export function buildPassport ({ address, chainId, registry, readings = [], iden
     // What the issuer issues (evm/core/stocks/issuers.mjs): 'stock' for every issuer read today.
     asset_class: assetClassOf(rec.issuer),
     issuer: {
-      name: rec.issuer, symbol: rec.symbol, token_name: rec.name ?? null, isin: rec.isin, minted: mintedOf(rec),
+      name: rec.issuer, symbol: rec.symbol, token_name: rec.name ?? null, isin: rec.isin, minted: mintedOf(rec), minted_basis: mintedBasisOf(rec),
       multiplier: latest ? latest.multiplier : rec.multiplier, multiplier_pending: pending ?? null,
       multiplier_pending_at: pending != null ? (rec.multiplier_pending_at ?? null) : null,
       paused: Array.isArray(pausedNow) ? pausedNow : null,

@@ -86,9 +86,15 @@ by design ([PUBLISHING.md](PUBLISHING.md) §1).
    characters or more that `COMMON_WORD_TICKERS` (`evm/core/stocks/impostor.mjs`) does not hold. Read it: a new listing
    that is an ordinary word, a name or a coin's ticker (SPOT, GRAB, LINK) goes into the list in the release PR, or a
    memecoin named that word would be published as a copy of the share.
-8. **Outside copies.** If `packages/bankr-skill/` changed since the copy in `BankrBot/skills`, open the follow-up PR
+8. **Fields that never say anything.** `node scripts/stocks/live-field-sweep.mjs` asks the live site, as a free client
+   (at most 40 requests, 1.5 s apart, paced under the rate limit), for TSLAc, NVDAc and AAPLc on Base, TSLA and NVDA on
+   Robinhood Chain, one Ondo and one Dinari token, and prints per tool and chain the fields that are null on every
+   answer, empty on every answer or the same on every token. Read it: such a field is a source not read there, or a
+   fact to name as `not_reported` or `not_applicable` (`evm/core/stocks/sources.mjs`). The output stays on stdout and
+   local; it goes into no PR, commit or release note.
+9. **Outside copies.** If `packages/bankr-skill/` changed since the copy in `BankrBot/skills`, open the follow-up PR
    there. At the first release of each month, also look at the listings in the register that nothing checks.
-9. **Done** when four places name the release: the site footer, the latest GitHub release, the MCP registry, and npm
+10. **Done** when four places name the release: the site footer, the latest GitHub release, the MCP registry, and npm
    for the guard's version (or the owner has been told it is staged). Until then the release is not finished.
 
 ## When an alert fires

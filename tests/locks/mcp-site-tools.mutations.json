@@ -14,8 +14,8 @@
     },
     {
       "name": "a late part does not make the whole answer late",
-      "find": "      if (state === 'down' || (state === 'late' && worst === 'ok')) worst = state",
-      "replace": "      if (state === 'down') worst = state",
+      "find": "      const state = missing ? 'down' : judge(age, limits)\n      if (state === 'down' || (state === 'late' && worst === 'ok')) worst = state",
+      "replace": "      const state = missing ? 'down' : judge(age, limits)\n      if (state === 'down') worst = state",
       "expect": "FAIL one late part makes the whole answer late, and the lead opens with it"
     },
     {

@@ -60,6 +60,7 @@ console.log('the pieces')
   check('the README table gets a row after its last', row.includes('| 2026-11-01 | 1.0.0 | First |\n| 2026-12-07 | 1.1.0 | Second |\n\nAfter.'), row)
   check('...never twice, and never without a table', throws(() => addReleaseRow(row, { version: '1.1.0', date: 'd', summary: 's' }), /already has a row/) && throws(() => addReleaseRow('# none\n', { version: '1.1.0', date: 'd', summary: 's' }), /no release table/))
   check('the guard\'s VERSION constant is set, and only when it is there exactly once', setGuardVersion("x\nexport const VERSION = '0.4.0'\ny", '0.4.1') === "x\nexport const VERSION = '0.4.1'\ny" && throws(() => setGuardVersion('no constant', '1.0.0'), /single/))
+  check('the steps after include the weekly field sweep, its output kept local', /node scripts\/stocks\/live-field-sweep\.mjs/.test(after({ version: '1.1.0', guardVersion: '0.4.1' })) && /kept local/.test(after({ version: '1.1.0', guardVersion: '0.4.1' })))
   check('the steps after name the release, and ask npm about the guard version even when this run did not bump it', /v1\.1\.0/.test(after({ version: '1.1.0', guardVersion: '0.4.1' })) && /below 0\.4\.1: gh workflow run publish-guard\.yml/.test(after({ version: '1.1.0', guardVersion: '0.4.1' })) && /below 0\.5\.0/.test(after({ version: '1.1.0', guard: '0.5.0' })))
 }
 

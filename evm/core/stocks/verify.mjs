@@ -9,7 +9,7 @@
 // never "fake": it may be a genuine token of another issuer this site does not cover.
 // ⚠ A REGISTRY WE COULD NOT READ IS NO ANSWER. Past REGISTRY_FRESH_S the result is `unavailable`, never `listed:false`:
 // a false "not listed" from an old copy would accuse a token we simply failed to look up.
-import { mintedOf } from './registries.mjs'
+import { mintedOf, mintedBasisOf } from './registries.mjs'
 import { assetClassOf } from './issuers.mjs'
 import { STRONG_RESEMBLANCE_KINDS } from './impostor.mjs'
 
@@ -96,6 +96,8 @@ export function verifyToken ({ chain, issuer, address, records, registryAt, now,
       isin: rec ? rec.isin ?? null : null,
       // Robinhood's API reports no supply, so its records all say supplied: true; that is not an answer.
       minted: mintedOf(rec),
+      // reported (Coinbase's supply) or not_reported (the issuer publishes no supply): a null minted is never bare.
+      minted_basis: mintedBasisOf(rec),
       listed_on_other_chain: elsewhere ? { chain: elsewhere.chain, symbol: elsewhere.r.symbol } : null,
       // On another chain's issuer list, but held there (docs/list-locks-tz.md): said, with no verdict.
       ...(!rec && !elsewhere ? (() => { const h = otherChains.map((o) => ({ chain: o.chain, h: o.held && o.held.get ? o.held.get(addr) : null })).find((x) => x.h); return h ? { listed_on_other_chain_held: { chain: h.chain, reason: h.h.reason } } : {} })() : {}),

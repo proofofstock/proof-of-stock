@@ -258,6 +258,7 @@ export function after ({ version, guard, guardVersion = guard }) {
     '  4. the owner, on their own machine: scripts/mcp-registry-publish.sh',
     // The guard may have been bumped before this release, so the question is npm's version, not this run's flag.
     `  5. if npm's @proofofstock/guard (npm view @proofofstock/guard version) is below ${guardVersion ?? "the guard's package.json"}: gh workflow run publish-guard.yml -R proofofstock/proof-of-stock, then the owner releases the staged version on npmjs.com`,
+    '  6. the weekly field sweep, read by a person, its output kept local: node scripts/stocks/live-field-sweep.mjs',
   ].join('\n')
 }
 

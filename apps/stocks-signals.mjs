@@ -96,10 +96,12 @@ export function createSignals ({ chains, origin, history, readingsOf, trustedOf,
     if (!Number.isFinite(lim) || lim < 1) return { status: 400, body: { error: `limit must be a whole number from 1 to ${cap}` } }
     const t = now()
     const floorMs = live ? t - RETAIN_DAYS * 86400e3 : t - FREE_WINDOW_H * 3600e3
-    const p = store.page({ cursor: q.cursor || null, floorMs, visibleMs: live ? Infinity : t - FREE_DELAY_S * 1000, sinceMs: q.since ? Date.parse(q.since) : null, filter: f, limit: Math.min(cap, lim), newest: !live })
+    const p = store.page({ cursor: q.cursor || null, floorMs, visibleMs: live ? Infinity : t - FREE_DELAY_S * 1000, sinceMs: q.since ? Date.parse(q.since) : null, filter: f, limit: Math.min(cap, lim), newest: !live, fair: !live })
     return { status: 200, body: {
       generated_at: new Date(t).toISOString(), tier, not_trading_signal: true, note: NOT_ADVICE,
       delayed_s: live ? 0 : FREE_DELAY_S, window_from: new Date(floorMs).toISOString(), limit: Math.min(cap, lim),
+      // The free page is the newest of each type in turn, so one busy type never fills it alone; a live page is in order.
+      selection: live ? 'in_order' : 'newest_round_robin_by_type',
       ...(live ? {} : { upgrade: `Live signals, ${PARTNER_LIMIT} a page over ${RETAIN_DAYS} days, and webhooks: a partner key (hello@proofofstock.com), or live pull for the length of an x402 pass (${origin}/api/pass). ${origin}/docs/how-to/subscribe-to-signals.md` }),
       filter: { chain: f.chain, tokens: f.tokens, types: f.types, since: q.since || null },
       count: p.signals.length, has_more: p.has_more, cursor: p.cursor_next, ...(p.cursor_reset ? { cursor_reset: true, cursor_note: 'that cursor is from an earlier run of the feed; this page starts at the start of your window' } : {}),

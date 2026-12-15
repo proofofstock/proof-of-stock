@@ -1165,6 +1165,8 @@ console.log('verify and badge')
   const listedV = await vM(A), strangerV = await vM('0x' + '9'.repeat(40))
   check('verify: a listed token the issuer\'s factory created says so, with the block and the transaction', listedV.listed === true && listedV.issuer_factory?.created === true && listedV.issuer_factory.block === 48459900 && listedV.issuer_factory.block_hash === '0x' + 'cd'.repeat(32) && listedV.issuer_factory.tx === '0x' + 'ab'.repeat(32) && listedV.issuer_factory.finalized === true && listedV.issuer_factory.rpc_sources === 1 && listedV.issuer_factory.second_rpc_at === null && /second source/.test(listedV.issuer_factory.source), JSON.stringify(listedV.issuer_factory))
   check('...a contract the factory never created says not created, and up to which block it was checked', strangerV.issuer_factory?.created === false && strangerV.issuer_factory.checked_to_block === MB && !('tx' in strangerV.issuer_factory))
+  // A mirror read by one RPC operator (no `sources: 2`, as on Robinhood Chain) says so as a known limit (sourceless-checks audit, 15.12).
+  check('...a factory read by one RPC operator says rpc_sources 1 and names that as a known limit', listedV.issuer_factory.rpc_sources === 1 && /one RPC operator/.test(listedV.issuer_factory.known_limit || ''), JSON.stringify(listedV.issuer_factory))
   const pM2 = await (await fetch(`http://127.0.0.1:${pM}/stocks/api/passport?chain=base&address=${A}`)).json()
   check('...and the passport carries the same fact', pM2.issuer_factory?.created === true && pM2.issuer_factory.block === 48459900)
   await appM.stop()

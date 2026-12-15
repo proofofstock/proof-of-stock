@@ -267,6 +267,7 @@ Each result:
 | `asset_class` | string or null | not listed. What the listing issuer issues: `"stock"` for every issuer read today; other values may come (`stablecoin`), so treat an unknown one as unknown |
 | `co_registry_age_s` | integer | present only when `issuer` is `ondo` or `dinari`: the age of that issuer's list in seconds (`registry_age_s` stays the chain issuer's) |
 | `minted` | boolean or null | not listed, or Robinhood, Ondo or Dinari (none of their lists reports supply) |
+| `minted_basis` | string or null | not listed. `reported` (Coinbase's supply) or `not_reported` (the issuer publishes no supply: Robinhood, Ondo, Dinari), so a null `minted` is never read as "not minted" |
 | `listed_on_other_chain` | object or null | `{ chain, symbol }` when the address is not listed here but is on the other chain's registry |
 | `impostor` | object or null | `{ kinds, imitates_symbol, listed_address }`, set only when not listed and the impostor list names it with kind `registry_symbol`, `issuer_name_suffix`, `registry_name` or `name_and_symbol` |
 | `issuer_like_address` | object or null | `{ prefix, note }` when the address is not listed but starts like every address on the issuer's list (Coinbase's all start `0xb2` and twenty zeros): it is still not the issuer's token, and never an impostor for that alone. The start is read from the list, so a list without a long shared start (Robinhood) never sets it |
@@ -1228,7 +1229,8 @@ like `GET /api/archive/at`.
 
 Every kind of change, as facts with evidence; for the look-alikes alone over 7 days, each with what it imitates, use
 [`list_recent_impostors`](#tool-list_recent_impostors). This is the free view of the [signal feed](./http-api.md#route-signals). Signals
-the feed took at least an hour ago, from the last 24 hours, the newest 20, oldest first. The live feed, its cursor and
+the feed took at least an hour ago, from the last 24 hours, 20 at most: the newest of each type in turn, so one busy type
+never fills the page alone, shown oldest first. The live feed, its cursor and
 webhooks are for partner keys over HTTP (`GET /api/signals` with `X-POS-Key`): an MCP client sends no key.
 
 ```bash
@@ -1244,7 +1246,7 @@ answer for the free tier, with `signals[]` as described there.
 | Name | Type | Required | Constraint |
 |---|---|---|---|
 | `chain` | string | no | `base` or `robinhood`; omit for both |
-| `types` | string[] | no | signal types (`issuer_listed`, `issuer_delisted`, `multiplier_changed`, `pause_changed`, `lookalike_opened`, `lookalike_changed`, `lookalike_closed`, `premium_above`, `premium_back`, `pool_frozen`, `b20_rule_changed`, `pool_drop`, `pool_drained`, `pool_gone`) |
+| `types` | string[] | no | signal types (`issuer_listed`, `issuer_delisted`, `multiplier_changed`, `pause_changed`, `lookalike_opened`, `lookalike_changed`, `lookalike_closed`, `premium_above`, `premium_back`, `halt_changed`, `pool_frozen`, `b20_rule_changed`, `pool_drop`, `pool_drained`, `pool_gone`) |
 | `tokens` | string[] | no | 1 to 50 token addresses; a token also matches a look-alike that copies it |
 | `since` | string | no | an ISO time: only facts at or after it |
 
@@ -1276,7 +1278,11 @@ before acting on one. Facts, not trading signals or advice.
 
 How fresh this service's data is, per chain: when the issuer list was last read, when the newest on-chain pool price
 was recorded, and when the look-alike list was rebuilt, each with its age and a state judged against the cadence that
-part keeps. The same facts and the same thresholds as the [status page](https://proofofstock.com/status) and
+part keeps. Every other part a check reads is there too, each under its own key with `part` and `detail`: `b20` (the
+B20 transfer rules, Base), `pool_life` (when the recorder last wrote pool life), `code_reader` (the reading behind
+`code_fingerprint`) and `co_list_<issuer>` (each co-issuer list: `co_list_ondo`, `co_list_dinari`). Any of them late or
+down makes `overall` late or down, so "up to date" never hides one that stalled. A part this server does not run is
+`state: "off"`, said and not counted. The same facts and the same thresholds as the [status page](https://proofofstock.com/status) and
 `GET /api/status`. Ask it before trusting an answer that seems old.
 
 ```bash

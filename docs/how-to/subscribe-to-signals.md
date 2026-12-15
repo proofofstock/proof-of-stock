@@ -11,7 +11,8 @@ fact. It is not a trading signal and not advice: check the evidence before you a
 
 ## 1. Look at the free feed
 
-No key needed. The free feed is an hour late and shows the newest 20 of the last day:
+No key needed. The free feed is an hour late and shows 20 of the last day, the newest of each type in turn, so a burst
+of one type (many look-alikes at once) does not hide a listing or a halt:
 
 ```bash
 curl -s 'https://proofofstock.com/api/signals?chain=base'

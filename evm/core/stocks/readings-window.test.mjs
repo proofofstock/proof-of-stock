@@ -15,7 +15,7 @@ const check = (label, cond, detail) => {
   failed++; const l = '  FAIL ' + label + (detail ? ': ' + detail : ''); failures.push(l); console.log(l)
 }
 
-const A = '0x' + 'a1'.repeat(20), B = '0x' + 'b2'.repeat(20), C = '0x' + 'c3'.repeat(20)
+const A = '0x' + 'a1'.repeat(20), B = '0x' + 'b2'.repeat(20), C = '0x' + 'c3'.repeat(20), D = '0x' + 'd4'.repeat(20)
 const NOW = Date.parse('2026-12-02T12:00:00Z')
 const iso = (min) => new Date(NOW - min * 60e3).toISOString()
 const row = (token, min, dex, pool = '0xp1', premium = 0.01) => ({ token_address: token, observed_at: iso(min), premium: dex == null ? null : premium, dex_price_usd: dex, dex_pool: dex == null ? null : pool })
@@ -30,6 +30,7 @@ console.log('a still pool, in time order')
     { ...row(B, 20, 50), reference: { age_s: 1200 } }, { ...row(B, 2, 50), reference: { age_s: 'x' } },
     { ...row(B, 30, 50), reference: { age_s: 0 } }, { ...row(B, 25, 50), reference: { age_s: 'INF' } },
     row(C, 40, 70), row(C, 20, null), row(C, 3, 70),
+    { ...row(D, 50, 10), reference: { halted: false } }, { ...row(D, 40, 10), reference: { halted: true } }, { ...row(D, 30, 10), reference: { halted: 'yes' } },
   ]
   // 1e999 is how a file can hold an age that JSON.parse reads as Infinity.
   fs.writeFileSync(path.join(root, 'stock-peg', 'stock-peg-2026-12-02.jsonl'), rows.map((r) => JSON.stringify(r).replace('"INF"', '1e999')).join('\n') + '\n')
@@ -37,8 +38,10 @@ console.log('a still pool, in time order')
   for (const [by, read] of [['', () => loadWindow(root, NOW, 24)], [' (the five-minute cache)', async () => { const c = createWindowCache({ root, windowH: 24, now: () => NOW }); await c.refresh(); return c.get().window }]]) {
     const w = await read()
     const pa = w.byToken.get(A).points
-    check('every point is [time, premium, still, reference age, frozen since], oldest first' + by, pa.length === 7 && pa.every((p) => p.length === 5) && pa.every((p, i) => i === 0 || p[0] > pa[i - 1][0]), JSON.stringify(pa))
+    check('every point is [time, premium, still, reference age, frozen since, halted], oldest first' + by, pa.length === 7 && pa.every((p) => p.length === 6) && pa.every((p, i) => i === 0 || p[0] > pa[i - 1][0]), JSON.stringify(pa))
     check('the first reading has nothing to stand still against: null' + by, pa[0][2] === null)
+    // The issuer's halt flag (halt_changed reads it): a row with none (Coinbase, or an older row) is null, never false.
+    check('the sixth field is the issuer\'s halt flag: null where a row carries none' + by, pa.every((p) => p[5] === null) && w.byToken.get(D).points.map((p) => p[5]).join() === 'false,true,')
     check('the same pool at the same price as the reading before: still' + by, pa[1][2] === true)
     check('a price that moved: not still' + by, pa[2][2] === false && pa[3][2] === true)
     check('a reading with no DEX price: null, and the next one is judged against the last price seen' + by, pa[4][2] === null)
