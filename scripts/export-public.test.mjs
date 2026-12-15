@@ -113,6 +113,23 @@ try {
     check('a public tutorial whose name ends in -agent is not taken for an internal doc', fs.existsSync(path.join(r.dest, 'docs/tutorials/connect-an-agent.md')))
   }
 
+  // The public commit is made by `git add -A` under the public .gitignore. A pattern there that drops a file of the tree
+  // (the denylist decisions log is a .jsonl, public by design) leaves it out of the public repository, and every test
+  // there that reads it fails. So a real export is made here and its commit compared with the tree, file by file.
+  console.log('the public commit carries every file of the tree')
+  {
+    const dest = path.join(tmp, 'real')
+    // Given relative to the clone: on Windows a path that starts with a drive letter is taken by tar for a remote host.
+    const r = spawnSync('bash', ['scripts/export-public.sh', path.relative(repo, dest).split(path.sep).join('/')], { cwd: repo, env: ENV, encoding: 'utf8' })
+    check('a real export finishes', r.status === 0, ((r.stdout || '') + (r.stderr || '')).slice(-400))
+    const ls = spawnSync('git', ['-C', dest, 'ls-files', '-z'], { encoding: 'utf8' })
+    const committed = new Set((ls.stdout || '').split('\0').filter(Boolean))
+    const tree = git('ls-tree', '-r', '-z', '--name-only', 'HEAD').split('\0').filter((f) => f && f !== DENY)
+    const lost = tree.filter((f) => !committed.has(f))
+    check('every file of the tree is in the public commit, the denylist decisions log among them',
+      tree.length > 100 && lost.length === 0 && committed.has('denylist/decisions.jsonl'), lost.slice(0, 10).join(', '))
+  }
+
   console.log('a deny-listed string in a file')
   {
     write('apps/planted.txt', 'before ' + MARKER + ' after\n')

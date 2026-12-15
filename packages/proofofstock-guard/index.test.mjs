@@ -264,13 +264,16 @@ console.log('it does not take our word for it (0.3.0)')
       const g = createGuard({ retryDelayMs: 0, crossCheck: false, failOpen, fetchImpl: ondoServer(result) })
       const one = await g.beforeBuy({ chain: 'robinhood', tokenAddress: ONDO })
       const [many] = await g.beforeBuyMany('robinhood', [{ tokenAddress: ONDO }])
-      check(`a token listed by another issuer (Ondo) is not bought, ${label}, failOpen ${failOpen}: one at a time and in a batch`, one.allow === false && one.decision === 'unknown' && many.allow === false && many.decision === 'unknown', JSON.stringify([one.decision, one.allow, many.decision, many.allow]))
+      // By the issuer rule itself: the guard reads Robinhood Chain before a buy there now (0.7.0), and an unread chain or a
+      // missing proof refuses too, which kept this check green with the issuer rule gone. So the reason is pinned.
+      const want = result.list_proof ? 'other_issuer_list' : 'other_issuer'
+      check(`a token listed by another issuer (Ondo) is not bought, ${label}, failOpen ${failOpen}: one at a time and in a batch`, one.allow === false && one.decision === 'unknown' && many.allow === false && many.decision === 'unknown' && one.reason_code === want && many.reason_code === want, JSON.stringify([one.decision, one.allow, one.reason_code, many.decision, many.allow, many.reason_code]))
     }
   }
   const viaBatch = await createGuard({ retryDelayMs: 0, crossCheck: false, fetchImpl: ondoServer(ondoResult) }).verifyMany('robinhood', [ONDO])
   check("...and a batch result keeps its own list_proof; the batch's proof fills in only where a result has none", viaBatch.body.results[0].list_proof.issuer === 'ondo')
   const unnamed = await createGuard({ retryDelayMs: 0, crossCheck: false, fetchImpl: ondoServer({ ...ondoResult, issuer: undefined, list_proof: { ...PROOF, issuer: 'robinhood' } }) }).beforeBuy({ chain: 'robinhood', tokenAddress: ONDO })
-  check('a listed answer that names no issuer is not bought', unnamed.allow === false && unnamed.decision === 'unknown')
+  check('a listed answer that names no issuer is not bought', unnamed.allow === false && unnamed.decision === 'unknown' && unnamed.reason_code === 'other_issuer', unnamed.reason_code)
   const pageA = '0xb2' + '0'.repeat(20) + 'aa'.repeat(9), pageB = '0xb2' + '0'.repeat(20) + 'bb'.repeat(9)
   const paged = async (url) => { const u = new URL(String(url)); return u.searchParams.get('page_token') === 'p2' ? ans(200, { tokens: [{ contract_address: pageB }] }) : ans(200, { tokens: [{ contract_address: pageA }], next_page_token: 'p2' }) }
   // Which stock it is, from the issuer too (outside review, 08.12): the symbol and the address both come from our API.

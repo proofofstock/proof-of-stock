@@ -78,7 +78,9 @@ console.log('the answer code of a tool call, and only that (owner, 15.12)')
   an.mcp('203.0.113.5', ua, call('list_stock_tokens', { chain: 'base' }), T2, { jsonrpc: '2.0', id: 1, result: { structuredContent: { code: 'made_up_code' } } })
   an.mcp('203.0.113.5', ua, JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }), T2, { jsonrpc: '2.0', id: 2, result: { tools: [], code: 'buy_allowed', structuredContent: { code: 'buy_allowed' } } })
   an.mcp('203.0.113.5', ua, JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'prompts/get', params: { name: 'safe_buy' } }), T2, { jsonrpc: '2.0', id: 3, result: {} })
-  const rows = rowsOf(dir), text = fs.readFileSync(path.join(dir, 'hits-2026-11-10.jsonl'), 'utf8')
+  // The visitor id is 16 hex characters of a hash with a random daily salt: it can hold "4321" or "7777" by chance
+  // (a public CI run once failed on that), so it is masked before the text is searched for what must not be there.
+  const rows = rowsOf(dir), text = fs.readFileSync(path.join(dir, 'hits-2026-11-10.jsonl'), 'utf8').replace(/"[0-9a-f]{16}"/g, '""')
   check('a tool call keeps its answer code: the tool\'s own, or a protocol error\'s data.code', rows[0].code === 'buy_allowed' && rows[1].code === 'bad_arguments' && rows[2].code === 'bad_arguments', JSON.stringify(rows.map((r) => r.code)))
   check('...a code off the closed list is not kept, and a call that is not a tool call keeps none', !('code' in rows[3]) && !('code' in rows[4]) && !('code' in rows[5]))
   check('...and nothing else of the answer or the arguments: no address, amount, ticker, reason or candidates', !text.includes(A.slice(2, 12)) && !text.includes('4321') && !text.includes('7777') && !text.includes('TWO') && !text.includes('ticker_ambiguous') && !text.includes('candidates'))

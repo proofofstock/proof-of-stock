@@ -24,6 +24,30 @@
       "find": "const WATCHDOG_MS = Number(process.env.POS_BROWSER_TEST_WATCHDOG_MS) || 280000",
       "replace": "const WATCHDOG_MS = 280000",
       "expect": "FAIL the run ends red at the watchdog"
+    },
+    {
+      "name": "a browser that does not start is not started again",
+      "find": "const START_ATTEMPTS = 3, START_WAIT_MS = 30000",
+      "replace": "const START_ATTEMPTS = 1, START_WAIT_MS = 30000",
+      "expect": "FAIL is started again, and the run goes on to the first scene"
+    },
+    {
+      "name": "the retry waits on the dead browser instead of a fresh one",
+      "find": "    await within(browserExited, 5000)\n    startBrowser()\n",
+      "replace": "    await within(browserExited, 5000)\n",
+      "expect": "FAIL is started again, and the run goes on to the first scene"
+    },
+    {
+      "name": "a browser that never starts is not the reason given",
+      "find": "    if (attempt >= START_ATTEMPTS) throw new Error(`the browser did not start in ${attempt} attempts: ${why}`)",
+      "replace": "    if (attempt >= START_ATTEMPTS) break",
+      "expect": "FAIL fails the run, saying so, after three tries"
+    },
+    {
+      "name": "the retries are not counted, a browser that never starts is tried forever",
+      "find": "    if (attempt >= START_ATTEMPTS) throw",
+      "replace": "    if (false) throw",
+      "expect": "FAIL fails the run, saying so, after three tries"
     }
   ]
 }

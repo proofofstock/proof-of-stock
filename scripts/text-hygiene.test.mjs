@@ -13,7 +13,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { repoFiles } from './lib/repo-files.mjs'
+import { repoFiles, gitignoreRule, ignoredBy } from './lib/repo-files.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.join(HERE, '..')
@@ -181,7 +181,13 @@ if (!INNER) {
     for (const f of files) if (fs.existsSync(f)) { fs.mkdirSync(path.dirname(path.join(tmp, f)), { recursive: true }); fs.copyFileSync(f, path.join(tmp, f)) }
     const dash = String.fromCharCode(0x2013)
     put('node_modules/some-dep/README.md', `a ${dash} b\n`)
-    put('evm/core/stocks/x402.mjs', `// a host file, ignored ${dash} not ours to check here\n`)
+    // The host's own file is the paid-pass module, which this repository's .gitignore leaves out. The public copy's plain
+    // .gitignore does not name it (no money path there), so there the host file planted is one that copy does ignore.
+    const ignRules = fs.readFileSync('.gitignore', 'utf8').split('\n').map(gitignoreRule).filter(Boolean)
+    const hostFile = ignoredBy(ignRules, 'evm/core/stocks/x402.mjs') ? 'evm/core/stocks/x402.mjs' : '.env'
+    put(hostFile, `// a host file, ignored ${dash} not ours to check here\n`)
+    // Only the public copy, which has no deny list (the export removes it), may do without that rule.
+    check('the paid-pass module is ignored here, unless this is the public copy', hostFile !== '.env' || !fs.existsSync('scripts/public-deny.txt'), hostFile)
     put('.release-archive-sha256', '0'.repeat(64) + '\n')
     put('.work/trees/other/.git', 'gitdir: elsewhere\n')
     put('.work/trees/other/notes.md', `another checkout ${dash} not this one\n`)

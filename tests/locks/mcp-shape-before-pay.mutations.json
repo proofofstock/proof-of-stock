@@ -1,9 +1,10 @@
 {
   "_finding": "Pentest, 14.12: /mcp ran its rate and payment gate before the Content-Type, protocol-version, size and JSON-RPC checks, so a client over its free minute could pay and then be told 415, 400 or 413. The ways it goes wrong: the gate moved back above any check, or the shape check skipped. Outside audit of the fix: the checks moved above the gate left a malformed request unmetered, its body read with no count; the rate gate now counts first and only the payment waits for the checks.",
+  "_runner_moved": "15.12: these checks ran only where the real pass module is present (a host file), so in the public copy every mutation here escaped green. apps/mcp-pay-order.test.mjs runs them with a stand-in module everywhere; the real-module copies stay in apps/stocks-web.test.mjs.",
   "target": "apps/stocks-web.mjs",
   "runner": [
     "node",
-    "apps/stocks-web.test.mjs"
+    "apps/mcp-pay-order.test.mjs"
   ],
   "mutations": [
     {

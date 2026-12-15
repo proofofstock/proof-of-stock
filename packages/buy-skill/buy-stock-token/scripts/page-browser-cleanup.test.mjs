@@ -36,7 +36,7 @@ async function run (env, { signal = null, limitMs = 150000 } = {}) {
   const tmp = fs.mkdtempSync(path.join(root, 'pos-buy-chrome-t'))
   const base = { ...process.env }
   // A lock running this file passes its own expectation; the children get only the case's.
-  for (const k of ['MUTATE_LOCK_EXPECT', 'POS_BROWSER_TEST_FAIL', 'POS_BROWSER_TEST_WATCHDOG_MS']) delete base[k]
+  for (const k of ['MUTATE_LOCK_EXPECT', 'POS_BROWSER_TEST_FAIL', 'POS_BROWSER_TEST_WATCHDOG_MS', 'POS_BROWSER_TEST_BAD_STARTS']) delete base[k]
   const child = spawn(process.execPath, [TEST], { env: { ...base, TMPDIR: tmp, TEMP: tmp, TMP: tmp, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
   let out = ''
   child.stdout.on('data', (d) => { out += d }); child.stderr.on('data', (d) => { out += d })
@@ -77,6 +77,24 @@ console.log('the same stop on the grant page, with its own temp folder open')
   const r = await run({ MUTATE_LOCK_EXPECT: 'FAIL ' + label, POS_BROWSER_TEST_FAIL: label })
   check('the run stops there, red', r.code === 1 && /stopped at the line the mutation lock expects/.test(r.out), JSON.stringify({ code: r.code, tail: r.out.slice(-300) }))
   check('...the grant folder was made', [...r.seen].some((n) => n.startsWith('pos-grant-page-')), [...r.seen].join(', '))
+  check('...and nothing is left in the temp folder', r.left.length === 0, r.left.join(', '))
+}
+
+// A browser that dies before it writes DevToolsActivePort (a busy CI runner, 15.12) is started again, from a fresh
+// profile; one that never comes up fails the run with the reason, never a skip or a pass.
+console.log('a browser that does not start the first time')
+{
+  const label = 'the page loads with the request and a Connect button'
+  const r = await run({ MUTATE_LOCK_EXPECT: 'FAIL ' + label, POS_BROWSER_TEST_FAIL: label, POS_BROWSER_TEST_BAD_STARTS: '1' })
+  check('is started again, and the run goes on to the first scene', /retry: the browser did not start/.test(r.out) && r.code === 1 && /stopped at the line the mutation lock expects/.test(r.out), JSON.stringify({ code: r.code, tail: r.out.slice(-300) }))
+  check('...from a fresh profile', profiles(r.seen).length === 2, [...r.seen].join(', '))
+  check('...and nothing is left in the temp folder', r.left.length === 0, r.left.join(', '))
+}
+console.log('a browser that never starts')
+{
+  const r = await run({ POS_BROWSER_TEST: 'required', POS_BROWSER_TEST_BAD_STARTS: '9' })
+  check('fails the run, saying so, after three tries', r.code === 1 && /FAIL the browser run completed: Error: the browser did not start in 3 attempts/.test(r.out) && !/SKIP/.test(r.out), JSON.stringify({ code: r.code, tail: r.out.slice(-300) }))
+  check('...three profiles were made', profiles(r.seen).length === 3, [...r.seen].join(', '))
   check('...and nothing is left in the temp folder', r.left.length === 0, r.left.join(', '))
 }
 

@@ -10,13 +10,14 @@
       "name": "any why is kept",
       "find": "why: r.why == null ? null : WHY_CODES.has(r.why) ? r.why : 'check_error',",
       "replace": "why: r.why ?? null,",
-      "expect": "FAIL a why outside our codes becomes check_error"
+      "expect": "FAIL free text from the check never reaches an answer or the status"
     },
     {
       "name": "any node error code is kept",
       "find": "code: NODE_ERROR_CODES.has(x && x.code) ? x.code : 'node_error' }))",
       "replace": "code: x && x.code }))",
-      "expect": "FAIL a why outside our codes becomes check_error"
+      "expect": "FAIL ...and neither carries a URL, a key or a node's text"
     }
-  ]
+  ],
+  "_reaimed": "15.12: the hold module (evm/core/stocks/listing-hold.mjs) now filters the codes again when it builds a hold, so the hold itself stays clean with this filter gone; what still shows it is the log line and /api/status, which read the check before the hold does."
 }

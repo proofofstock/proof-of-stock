@@ -9,7 +9,9 @@
 // With no browser on the machine the suite says SKIP and passes, unless POS_BROWSER_TEST=required. CHROME_BIN names one.
 //
 // For page-browser-cleanup.test.mjs only, which runs this file to its early exits: POS_BROWSER_TEST_FAIL makes the check
-// whose label contains it fail, and POS_BROWSER_TEST_WATCHDOG_MS shortens the watchdog. Both only make a run fail.
+// whose label contains it fail, POS_BROWSER_TEST_WATCHDOG_MS shortens the watchdog, and POS_BROWSER_TEST_BAD_STARTS=n
+// makes the first n browser starts fail (a process that exits at once, as a browser that dies on a busy runner does).
+// All three only make a run fail or take the retry path.
 //
 // Run: node packages/buy-skill/buy-stock-token/scripts/page-browser.test.mjs
 import fs from 'node:fs'
@@ -32,6 +34,7 @@ const failures = []
 const STOP_AT = process.env.MUTATE_LOCK_EXPECT || null
 const FORCE_FAIL = process.env.POS_BROWSER_TEST_FAIL || null
 const WATCHDOG_MS = Number(process.env.POS_BROWSER_TEST_WATCHDOG_MS) || 280000
+let badStarts = Number(process.env.POS_BROWSER_TEST_BAD_STARTS) || 0
 let stopNow = null, stopping = false
 const check = (label, cond, detail) => {
   if (stopping) return // the run is being closed: what the scenes still say is the noise of a browser going away
@@ -137,8 +140,17 @@ const WALLET_JS = `(() => {
 })()`
 
 // ── the browser, driven over the DevTools protocol ────────────────────────────────────────────────────────────────
-const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-buy-chrome-'))
-const proc = spawn(BROWSER, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-gpu', '--no-sandbox', 'about:blank'], { stdio: 'ignore' })
+// One start: a fresh profile and process. connect() starts it again when it does not come up (see there).
+let profile, proc, browserExited
+const temps = new Set()
+const startBrowser = () => {
+  profile = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-buy-chrome-'))
+  temps.add(profile)
+  proc = spawn(badStarts-- > 0 ? process.execPath : BROWSER, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-gpu', '--no-sandbox', '--disable-dev-shm-usage', 'about:blank'], { stdio: 'ignore' })
+  const p = proc
+  browserExited = new Promise((resolve) => { p.once('exit', resolve); p.once('error', (e) => { p.failedToSpawn = e; resolve() }) })
+}
+startBrowser()
 let ws = null, nextId = 1
 
 // ── every way out closes the browser first and then removes what the run made under the temp folder ─────────────────
@@ -147,9 +159,7 @@ let ws = null, nextId = 1
 // other runners share. So: ask the browser to close (Browser.close, which ends its child processes too; a kill() ends
 // only the main one, and on Windows the others hold the profile a while longer), wait for its exit (5 s, then kill,
 // 5 s, then SIGKILL), and only then remove, again and again for up to 10 s while a file is still held.
-const temps = new Set([profile])
-const browserExited = new Promise((resolve) => { proc.once('exit', resolve); proc.once('error', resolve) })
-const running = () => proc.exitCode === null && proc.signalCode === null
+const running = () => proc.exitCode === null && proc.signalCode === null && !proc.failedToSpawn
 const within = (p, ms) => new Promise((resolve) => { const t = setTimeout(() => resolve(false), ms); p.then(() => { clearTimeout(t); resolve(true) }) })
 const removeTemps = () => { for (const d of temps) { try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 2, retryDelay: 50 }) } catch (_) {} } }
 let closing = null
@@ -173,9 +183,24 @@ process.on('exit', () => { if (running()) { try { proc.kill('SIGKILL') } catch (
 // says it was stopped and exits 124, as timeout(1) does, so a stopped run is never read as a red one.
 for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => { if (!stopping) console.log(`\n  stopped by ${sig}, no verdict`); stopping = true; closeBrowser().finally(() => process.exit(124)) })
 const pending = new Map(), handlers = []
+// On a busy CI runner (many lock runs side by side) a browser can take longer than 10 s to write DevToolsActivePort, or
+// die before it does, and the suite then failed on a missing file with no word of why. It now waits up to 30 s while
+// the browser runs, and starts a fresh one up to twice more. A browser that never comes up still fails the suite, with
+// the reason: a run that never reached the page is never a pass.
+const START_ATTEMPTS = 3, START_WAIT_MS = 30000
 async function connect () {
+  for (let attempt = 1; ; attempt++) {
+    const file = path.join(profile, 'DevToolsActivePort')
+    for (const t = Date.now(); !fs.existsSync(file) && running() && Date.now() - t < START_WAIT_MS;) await sleep(100)
+    if (fs.existsSync(file)) break
+    const why = running() ? `no DevToolsActivePort within ${START_WAIT_MS / 1000} s` : `it exited first (${proc.exitCode ?? proc.signalCode ?? 'did not run'})`
+    if (attempt >= START_ATTEMPTS) throw new Error(`the browser did not start in ${attempt} attempts: ${why}`)
+    console.log(`  retry: the browser did not start (${why}), starting a fresh one`)
+    try { proc.kill('SIGKILL') } catch (_) {}
+    await within(browserExited, 5000)
+    startBrowser()
+  }
   const file = path.join(profile, 'DevToolsActivePort')
-  for (let i = 0; i < 100 && !fs.existsSync(file); i++) await sleep(100)
   const devPort = Number(fs.readFileSync(file, 'utf8').split('\n')[0])
   const targets = await (await fetch(`http://127.0.0.1:${devPort}/json/list`)).json()
   ws = new WebSocket(targets.find((t) => t.type === 'page').webSocketDebuggerUrl)

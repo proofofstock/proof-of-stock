@@ -104,6 +104,9 @@ console.log('the reader: Dinari\'s factory on Base, at one finalized block')
   const recs = await readDinari(node.fetchImpl, { chainId: 8453, paceMs: 0 })
   check('every dShare in the factory\'s storage is read, in order, with its symbol and name, then every wrapped one', recs.length === 6 && recs[0].address === NVDA_D && recs[0].symbol === 'NVDA' && recs[2].name === 'SPDR S&P 500 ETF Trust - Dinari' && recs[3].address === a(0x90) && recs[3].symbol === 'NVDA.dw' && recs[5].name === 'Wrapped SPDR S&P 500 ETF Trust - Dinari')
   check('each record is Dinari\'s, a stock with no price, no supply claim and no multiplier claim', recs.every((r) => r.issuer === 'dinari' && r.chain_id === 8453 && r.reference === null && r.supply_known === false && r.multiplier === null && r.isin === null))
+  // The factory publishes no pause state: the record says null, unknown, never []. pausedOf() also reads a stored [] of
+  // Dinari's as null (a list kept from before 15.12), so the passport alone cannot tell; the record itself must.
+  check('...and no pause state: paused is null on each record, never [] (not paused)', recs.every((r) => r.paused === null), JSON.stringify(recs.map((r) => r.paused)))
   const blocks = node.calls.filter((c) => c.method !== 'eth_getBlockByNumber' && c.method !== 'eth_chainId').map((c) => c.params[c.params.length - 1])
   check('every read after the first is pinned to the finalized block it asked for, never the head', blocks.length > 0 && blocks.every((b) => b === '0x100') && node.calls.some((c) => c.method === 'eth_getBlockByNumber' && c.params[0] === 'finalized'))
   check('the source is the factory, on an explorer', recs.source === 'https://basescan.org/address/' + FACTORY && recs.block === 256)

@@ -72,11 +72,13 @@ console.log('the resolver')
   // With no verdict, a listed row beside a held one is no held-only ticker (outside review of #492): never a pick of the
   // listed one, whichever of the two the search found by stripping Coinbase's suffix.
   const H8 = '0x' + 'c3'.repeat(20)
+  // A throw here is an answer too (a refusal as unread): kept as one, so the checks after these still run and say theirs.
+  const tried = (...a) => { try { return resolveTokenArg(...a) } catch (e) { return { thrown: e.message } } }
   const mixed = (heldRow) => () => ({ ...D, coverage_verdict: 'none', match: 'exact', matches: [m(A, 'NEW')], held: [heldRow] })
-  const mixLit = resolveTokenArg(mixed({ ...m(H8, 'NEW'), reason: 'new_listing' }), 'base', 'NEW')
-  const mixNorm = resolveTokenArg(mixed({ ...m(H8, 'NEW'), reason: 'new_listing', normalized: true }), 'base', 'NEW')
+  const mixLit = tried(mixed({ ...m(H8, 'NEW'), reason: 'new_listing' }), 'base', 'NEW')
+  const mixNorm = tried(mixed({ ...m(H8, 'NEW'), reason: 'new_listing', normalized: true }), 'base', 'NEW')
   check('no verdict, a listed and a held exact row: ticker_ambiguous with both, never the listed one picked', [mixLit, mixNorm].every((r) => r.refusal === 'ticker_ambiguous' && !r.address && r.candidates.length === 2 && J(r.candidates).includes(A) && J(r.candidates).includes(H8)), J([mixLit, mixNorm]))
-  check('...while a held row alone still resolves to it, held', J(resolveTokenArg(() => ({ ...D, coverage_verdict: 'none', match: 'none', matches: [], held: [{ ...m(H8, 'NEW'), reason: 'new_listing' }] }), 'base', 'NEW')) === J({ address: H8, held: true }))
+  check('...while a held row alone still resolves to it, held', J(tried(() => ({ ...D, coverage_verdict: 'none', match: 'none', matches: [], held: [{ ...m(H8, 'NEW'), reason: 'new_listing' }] }), 'base', 'NEW')) === J({ address: H8, held: true }))
   check('...and the issuer\'s exact match beside a co-issuer\'s is ticker_ambiguous, never a pick', resolveTokenArg(co([m(B, 'EXA')], { match: 'exact', matches: [m(A, 'EXA')] }), 'base', 'EXA').refusal === 'ticker_ambiguous')
   // The live shape (hotfix after #539): the search calls Coinbase's NVDAc and Dinari's NVDA exact for one query.
   const I = 'US67066G1040'

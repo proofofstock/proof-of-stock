@@ -10,7 +10,7 @@
       "name": "Dinari's records say not paused again",
       "find": "    // The factory publishes no pause state per dShare: unknown, never \"not paused\".\n    paused: null,",
       "replace": "    // The factory publishes no pause state per dShare: unknown, never \"not paused\".\n    paused: [],",
-      "expect": "FAIL Dinari publishes no pause state: issuer.paused is null and the note pause_not_reported says so"
+      "expect": "FAIL ...and no pause state: paused is null on each record, never [] (not paused)"
     }
   ]
 }

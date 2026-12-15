@@ -31,10 +31,10 @@
       "expect": "FAIL past the window with no check yet: chain_unconfirmed (pending)"
     },
     {
-      "name": "a contradiction waits for the window to end",
+      "name": "a mismatch of one operator waits for the window to end",
       "find": "  if (check && check.status === 'mismatch') return",
       "replace": "  if (false) return",
-      "expect": "FAIL a contradicted check is chain_unconfirmed at once, inside the window too"
+      "expect": "FAIL ...a mismatch of one operator (or none named) is no contradiction, but still held: chain_unconfirmed"
     },
     {
       "name": "a burst lapses with the ordinary window",

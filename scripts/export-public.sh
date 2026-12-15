@@ -134,6 +134,9 @@ YML
 # the host, which module is the money path, where a claim of ownership is stored. That is a map of what is worth
 # taking, and a public reader needs none of it (owner, 24.11). The public copy gets the plain patterns that keep a
 # contributor's own secrets, data and build output out of a pull request, and nothing about our host.
+# It must keep every file the tree carries: the denylist decisions log is a .jsonl that is public by design, and a
+# pattern that dropped it made `git add -A` leave it out of the public commit while the tests there read it.
+# A release's archive hash (/.release-*) is written next to the tree by the deploy and is no file of the repository.
 cat > "$DEST/.gitignore" <<'IGN'
 node_modules/
 coverage/
@@ -153,6 +156,7 @@ id_ed25519*
 data/
 *.jsonl
 !tests/**/*.jsonl
+!denylist/decisions.jsonl
 *.sqlite
 *.sqlite3
 *.db
@@ -164,6 +168,7 @@ data/
 .DS_Store
 Thumbs.db
 .mutation-run-in-progress
+/.release-*
 IGN
 
 # ---- refusal checks: every one runs, then a single verdict. Output is file names only. ----

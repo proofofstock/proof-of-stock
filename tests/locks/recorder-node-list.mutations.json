@@ -14,8 +14,8 @@
     },
     {
       "name": "the tokens are read through one node",
-      "find": "readTokenOnchain(chainState, chainFetch.bound(pinFor(chainState, now())?.node ?? null), rec.address,",
-      "replace": "readTokenOnchain(chainState, fetchImpl, rec.address,",
+      "find": "readTokensOnchain(chainState, chainFetch.bound(pinFor(chainState, now())?.node ?? null), batch.map(",
+      "replace": "readTokensOnchain(chainState, fetchImpl, batch.map(",
       "expect": "FAIL the configured node down: the chain is read through the next nodes"
     },
     {
@@ -38,8 +38,8 @@
     },
     {
       "name": "a token reading mixes nodes",
-      "find": "readTokenOnchain(chainState, chainFetch.bound(pinFor(chainState, now())?.node ?? null), rec.address,",
-      "replace": "readTokenOnchain(chainState, chainFetch, rec.address,",
+      "find": "readTokensOnchain(chainState, chainFetch.bound(pinFor(chainState, now())?.node ?? null), batch.map(",
+      "replace": "readTokensOnchain(chainState, chainFetch, batch.map(",
       "expect": "FAIL a token reading is one node"
     },
     {
@@ -48,5 +48,6 @@
       "replace": "referenceAssets: C.referenceAssets, fetchImpl: chainFetch, now, env })",
       "expect": "FAIL the pool book is prepared on one node"
     }
-  ]
+  ],
+  "_reaimed": "15.12: the tokens are read in Multicall3 batches since #550; these two mutations now break the batch read, the path every run takes. The per-token read after a failed batch is the fallback."
 }
