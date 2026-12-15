@@ -1,0 +1,102 @@
+// evm/core/stocks/ticker-arg.mjs: a ticker where a token address is asked for, resolved by one rule for every tool that
+// takes one (owner, 15.12): check_before_buy, simulate_buy, get_stock_passport (and /api/passport) and the symbols filter
+// of list_recent_signals (and /api/signals).
+//
+// THE RULE. A ticker or ISIN resolves only against the issuer's own list on that chain (and the records of that list the
+// chain does not back yet, which then get their own no-verdict answer), by an exact match, and to exactly one token.
+// Several exact matches are refused with the candidates, none is refused with the near matches as candidates: never a
+// guess. The resolved address is said in the answer (`resolved_from_ticker` beside it).
+//
+// ⚠ A LOOK-ALIKE'S TICKER NEVER RESOLVES. A look-alike copies the issuer's symbol, and the search the site runs names
+//   look-alikes too (impostor_matches): that is how find_stock_token warns about them. Only the search's issuer-list
+//   fields (matches, held) are read here, and an address the same search calls a look-alike is refused outright even if
+//   it got into a match somehow. A ticker resolved to a copy would send an agent's money to it, the very thing the
+//   service exists to stop.
+
+import { resolveTicker } from './simulate.mjs'
+import { noVerdict } from './answer-codes.mjs'
+
+/**
+ * The form of a ticker or ISIN argument: what is searched, never anything else. Nothing that starts with 0x: a cut-off
+ * address (0x1234abcd) is a mistyped address, refused as one, never searched as a ticker (review of #539).
+ */
+export const TICKER = /^(?!0[xX])[A-Za-z0-9.-]{1,16}$/
+/** The closed reasons a ticker is refused with: simulate_buy's own. */
+export const TICKER_REFUSALS = Object.freeze(['ticker_not_exact', 'ticker_ambiguous'])
+const HEX40 = /^0x[0-9a-f]{40}$/
+const CHAIN_NAME = Object.freeze({ base: 'Base', robinhood: 'Robinhood Chain' })
+
+const lower = (a) => String(a || '').toLowerCase()
+/** The addresses the search itself calls look-alikes: never resolved to, never offered as a candidate. */
+function impostorsOf (found) {
+  const out = new Set()
+  for (const m of Array.isArray(found?.impostor_matches) ? found.impostor_matches : []) if (m && m.address) out.add(lower(m.address))
+  return out
+}
+
+/**
+ * ⚠ AN UNREAD LIST IS NO ANSWER (review of #539). The search returning nothing, or something not in its shape, or a list
+ *   read from a last good copy, says nothing about what the issuer lists: "no issuer-listed token has that ticker" would
+ *   be a claim about a list nobody read. Thrown as unavailable instead, so every caller answers it as it answers a list
+ *   that could not be read (UNKNOWN, cannot_tell, a 503 to ask again), never as a refused ticker.
+ */
+export function unreadList (chain) {
+  const e = new Error(`the ${CHAIN_NAME[chain] || 'issuer'} list could not be read just now, so the ticker is not resolved; ask again in a minute or pass the address`)
+  e.public = true
+  e.unread = true
+  return e
+}
+
+/**
+ * Resolves one ticker on one chain. `find(chain, query)` is the site's search with its held records (simulate_buy's own
+ * data.find); it may throw (the list not loaded), and the caller answers that as it answers any unavailable list.
+ * Returns { address, held? } or { refusal, candidates } (candidates: { symbol, address, match_quality, held? }, issuer-list
+ * records only, at most 10).
+ */
+export function resolveTokenArg (find, chain, ticker) {
+  const found = find(chain, ticker)
+  if (!found || typeof found !== 'object' || !Array.isArray(found.matches) || found.list_stale === true) throw unreadList(chain)
+  const imp = impostorsOf(found)
+  // The issuer-list fields only: no look-alike field is passed on. A co-issuer's list of the chain (Ondo, Dinari) is an
+  // issuer's own list too: the search names its exact matches only from lists read fresh (co_issuer_matches), so an
+  // exact one there resolves like the chain issuer's (review of #539: EXAon on Robinhood Chain was refused).
+  const own = Array.isArray(found.matches) ? found.matches : []
+  const coExact = (Array.isArray(found.co_issuer_matches) ? found.co_issuer_matches : []).filter((m) => m && m.chain === chain && m.match_quality === 'exact')
+  const issuerOnly = coExact.length
+    ? { match: 'exact', matches: [...(found.match === 'exact' ? own.filter((m) => m && m.match_quality === 'exact') : []), ...coExact], held: Array.isArray(found.held) ? found.held : [], query_normalized: found.match === 'exact' ? found.query_normalized ?? null : null }
+    : { match: found.match, matches: own, held: Array.isArray(found.held) ? found.held : [], query_normalized: found.query_normalized ?? null }
+  const t = resolveTicker(issuerOnly, chain)
+  const candidates = (t.candidates || []).filter((c) => c && HEX40.test(lower(c.address)) && !imp.has(lower(c.address))).map((c) => ({ ...c, address: lower(c.address) }))
+  // Only the two closed reasons are refusals; anything else the resolver says is no answer.
+  if (t.refusal && !TICKER_REFUSALS.includes(t.refusal)) throw unreadList(chain)
+  // "None exactly" is a claim about the whole list: only on a definite verdict (every list of the chain read fresh).
+  if (t.refusal === 'ticker_not_exact' && noVerdict(found)) throw unreadList(chain)
+  if (t.refusal) return { refusal: t.refusal, candidates }
+  if (!HEX40.test(lower(t.address)) || imp.has(lower(t.address))) return { refusal: 'ticker_not_exact', candidates }
+  return { address: lower(t.address), ...(t.held ? { held: true } : {}) }
+}
+
+/**
+ * Our own sentence for a refused ticker: the count and the candidates' ADDRESSES only (a symbol on a list is still text,
+ * and the candidates carry it as data), and the one way on. `tool` names what to call again; `nothing` says what was not
+ * done.
+ */
+export function tickerRefusalSentence (reason, chain, candidates, { tool = 'check_before_buy', nothing = 'Nothing was quoted or checked.' } = {}) {
+  const c = (Array.isArray(candidates) ? candidates : []).filter((x) => x && HEX40.test(lower(x.address)))
+  const list = c.slice(0, 10).map((x) => lower(x.address)).join(', ')
+  const where = CHAIN_NAME[chain] || (chain == null ? 'either chain' : 'this chain')
+  if (reason === 'ticker_ambiguous') return `${c.length === 1 ? 'More than one issuer-listed token' : `${c.length} issuer-listed tokens`} on ${where} ${c.length === 1 ? 'has' : 'have'} exactly that ticker or ISIN, and none is picked for you: ${list}. Call ${tool} again with the address of the one you mean (see candidates). ${nothing}`
+  return `No issuer-listed token on ${where} has exactly that ticker or ISIN${c.length ? `; ${c.length} match by company name or ticker prefix instead: ${list}. Call ${tool} again with the address of the one you mean (see candidates)` : '. Search with find_stock_token for the address'}. ${nothing}`
+}
+
+/** The 400 body of a refused ticker, the same on every route and tool: bad_arguments, the closed reason, the candidates. */
+export function tickerRefusalBody (t, chain, opts) {
+  return { error: tickerRefusalSentence(t.refusal, chain, t.candidates, opts), code: 'bad_arguments', reason: t.refusal, candidates: t.candidates }
+}
+
+/** The MCP error result of a refused ticker, the same for every tool: the sentence, and the reason and candidates as data. */
+export function tickerToolResult (t, chain, opts) { return tickerBodyToolResult(tickerRefusalBody(t, chain, opts)) }
+/** The same, from a refusal body a route answered (tickerRefusalBody). */
+export function tickerBodyToolResult (b) {
+  return { content: [{ type: 'text', text: b.error }], structuredContent: { code: 'bad_arguments', action: 'fix_arguments', error: b.error, reason: b.reason, candidates: b.candidates }, isError: true }
+}

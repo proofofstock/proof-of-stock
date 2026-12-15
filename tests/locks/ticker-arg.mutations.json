@@ -1,0 +1,52 @@
+{
+  "_finding": "Owner, 15.12: one ticker rule for check_before_buy, simulate_buy, get_stock_passport and the symbols filter of list_recent_signals: the issuer's own list on that chain, exactly one token, the candidates on a refusal, never a guess.",
+  "target": "evm/core/stocks/ticker-arg.mjs",
+  "runner": [
+    "node",
+    "apps/ticker-arg.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "an ambiguous ticker is guessed: the first candidate",
+      "find": "  if (t.refusal) return { refusal: t.refusal, candidates }\n",
+      "replace": "  if (t.refusal === 'ticker_ambiguous') return { address: lower(candidates[0].address) }\n  if (t.refusal) return { refusal: t.refusal, candidates }\n",
+      "expect": "FAIL two exact matches are ticker_ambiguous"
+    },
+    {
+      "name": "the sentence names the symbols",
+      "find": "  const list = c.slice(0, 10).map((x) => lower(x.address)).join(', ')",
+      "replace": "  const list = c.slice(0, 10).map((x) => `${x.symbol} ${lower(x.address)}`).join(', ')",
+      "expect": "FAIL the sentence names the tool to call again and the addresses, never a symbol"
+    },
+    {
+      "name": "the sentence names check_before_buy for every tool",
+      "find": "Call ${tool} again with the address of the one you mean (see candidates). ${nothing}`",
+      "replace": "Call check_before_buy again with the address of the one you mean (see candidates). ${nothing}`",
+      "expect": "FAIL the sentence names the tool to call again"
+    },
+    {
+      "name": "a list not read fresh says no such ticker",
+      "find": "  if (t.refusal === 'ticker_not_exact' && noVerdict(found)) throw unreadList(chain)\n",
+      "replace": "",
+      "expect": "FAIL no definite verdict (a list not read fresh): thrown as unavailable"
+    },
+    {
+      "name": "a search that returned nothing says no such ticker",
+      "find": "  if (!found || typeof found !== 'object' || !Array.isArray(found.matches) || found.list_stale === true) throw unreadList(chain)\n",
+      "replace": "",
+      "expect": "FAIL the search returns nothing: thrown as unavailable"
+    },
+    {
+      "name": "a co-issuer's exact match is not resolved",
+      "find": "  const issuerOnly = coExact.length\n",
+      "replace": "  const issuerOnly = false\n",
+      "expect": "FAIL an exact match on a co-issuer's list of the chain resolves"
+    },
+    {
+      "name": "a cut-off address is searched as a ticker",
+      "find": "export const TICKER = /^(?!0[xX])[A-Za-z0-9.-]{1,16}$/",
+      "replace": "export const TICKER = /^[A-Za-z0-9.-]{1,16}$/",
+      "expect": "FAIL a cut-off address (0x1234abcd) is not a ticker"
+    }
+  ]
+}

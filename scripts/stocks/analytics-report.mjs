@@ -10,6 +10,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { isEntryPoint } from '../lib/invoked-directly.mjs'
+import { isAnswerCode } from '../../evm/core/stocks/answer-codes.mjs'
 
 const median = (a) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2 }
 const top = (m, n = 10) => [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, n)
@@ -59,6 +60,9 @@ export function summarise (rows) {
   const loadRefs = new Map()
   let loadRefsKept = false
   const mcpCalls = new Map(), mcpClients = new Map(), mcpVisitors = new Set()
+  // The answer code of each tool call, as tool:code (apps/stocks-analytics.mjs mcpCodeOf; rows since 15.12). A code off
+  // the closed list is not counted: a row is read as written, never trusted.
+  const mcpCodes = new Map()
   // Discovery or use, decided by what an agent DID in the day, never by its name: a catalogue or health checker that
   // connects, lists the tools and leaves is discovery; an agent that called a tool is use. A name list would go stale
   // the day a new crawler appears, and a crawler can call itself anything. The client name stays a label only.
@@ -90,6 +94,7 @@ export function summarise (rows) {
     } else if (r.kind === 'mcp') {
       mcpVisitors.add(r.visitor)
       inc(mcpCalls, r.tool ? `tools/call ${r.tool}` : r.method)
+      if (r.tool && isAnswerCode(r.code)) inc(mcpCodes, `${r.tool}:${r.code}`)
       if (r.client) inc(mcpClients, r.client)
       mcpRows.push(r)
       if (isToolCall(r)) mcpUsers.add(r.visitor)
@@ -131,7 +136,7 @@ export function summarise (rows) {
     tokens: top(tokens, 15), refs: top(refs), countries: top(countries),
     load_refs: loadRefsKept ? top(new Map([...loadRefs].map(([h, v]) => [h, v.size])), 15) : null,
     actions: Object.fromEntries([...actions.entries()].map(([a, m]) => [a, [...m.entries()].map(([v, s]) => [v, s.size]).sort((x, y) => y[1] - x[1])])),
-    mcp_clients: mcpVisitors.size, mcp_calls: top(mcpCalls, 15), mcp_client_names: top(mcpClients),
+    mcp_clients: mcpVisitors.size, mcp_calls: top(mcpCalls, 15), mcp_client_names: top(mcpClients), mcp_codes: top(mcpCodes, 40),
     // Counted from the rows, not from mcp_calls, which keeps only its top 15 keys and would undercount.
     mcp_requests: mcpRows.length,
     // Programs calling the data routes (apps/stocks-analytics.mjs api): browsers and our own exam leave no row.
@@ -204,6 +209,7 @@ export function report ({ dir, days = 7, today = new Date().toISOString().slice(
       `- **countries (people):** ${list(s.countries)}`,
       ...['section', 'chip', 'search', 'command', 'faq', 'copy', 'out', 'tab'].map((a) => `- **${ACTION_LABEL[a]}** (people): ${list(s.actions[a] || [])}`),
       `- **MCP:** ${s.mcp_clients} agents, ${s.mcp_use_agents} of them called a tool; requests ${s.mcp_requests}, of which ${s.mcp_discovery_requests} discovery and ${s.mcp_use_requests} use; calls: ${list(s.mcp_calls)}; client names (a label, not the split): ${list(s.mcp_client_names)}`,
+      `- **MCP answer codes** (tool:code, tool calls): ${list(s.mcp_codes || [])}`,
       `- **MCP without checkers** (clients naming themselves probes, catalogues, health checkers; a view, not the split): ${s.mcp_agent_clients} agents, ${s.mcp_agent_use_agents} of them called a tool; requests ${s.mcp_agent_requests}, tool calls ${s.mcp_agent_tool_calls}; who called a tool: ${list(s.mcp_agent_names, ([k, v]) => { const nets = (s.mcp_agent_nets || []).find(([n]) => n === k)?.[1] || []; return `${k} ${v}${nets.length ? ` (${nets.map(([a, b]) => `${a} ${b}`).join(', ')})` : ''}` })}`, '')
   }
   return out.join('\n')

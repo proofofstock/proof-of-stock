@@ -42,6 +42,8 @@ const SAMPLE = {
   range: 'from 0 to 0.5',
   maxTokens: '50',
   badT: '3',
+  MAX_SYMBOLS: '20',
+  bad: '2',
   "TYPE_NAMES.join(', ')": 'issuer_listed, b20_rule_changed, pool_gone',
 }
 
@@ -62,6 +64,7 @@ const HTTP_ONLY = new Set([
   "'paid passes are not enabled on this server'", "'date needs a chain'", "'until must be an ISO time'", "'event must be one of opened, kind_changed, listed, gone'",
   "'token needs a chain'", "'token must be a 0x address'", '`event must be one of ${POOL_EVENTS.join(\', \')}`', "'q is required'", // /api/history, /api/pools, /api/find
   '`webhooks need a partner key in the ${KEY_HEADER} header; ask hello@proofofstock.com`', // /api/signals/webhooks
+  "'pass address or ticker, not both'", "'ticker must be 1 to 16 letters, digits, dots or dashes (TSLA, TSLAc or an ISIN); with a company name, ask /api/find for the address'", // /api/passport?ticker= (the MCP tool says its own)
   "'date must be YYYY-MM-DD'", // history.registry: the archive tool checks the date first
 ])
 // None by prefix: the payment of unknown outcome and the pass out of credits are on the MCP list (outside review of #511).

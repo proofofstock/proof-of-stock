@@ -15,14 +15,36 @@
 
 import { ownErrorOf, busyTailOf } from './mcp-errors.mjs'
 import {
-  parseInput, policyFromQuery, simulateArgsOf, assemble, assembleNoVerdict, unitsOf, DEFAULT_POLICY, POLICY_FIELDS, FIXED_RULES,
+  parseInput, policyFromQuery, simulateArgsOf, assemble, assembleNoVerdict, unitsOf, DEFAULT_POLICY, POLICY_FIELDS, FIXED_RULES, TICKER_REFUSALS,
   DEFAULT_MAX_PRICE_IMPACT, MAX_PRICE_IMPACT_MAX, REFERENCE_AGE_MIN_S, REFERENCE_AGE_MAX_S, LIQUIDITY_MAX_USD, WALLET_IN_URL, KEY_WARNING,
 } from '../evm/core/stocks/check-before-buy.mjs'
+import { resolveTokenArg, tickerRefusalBody, tickerRefusalSentence } from '../evm/core/stocks/ticker-arg.mjs'
 import { looksLikeKey, USD_MIN, USD_MAX, SLIPPAGE_MIN, SLIPPAGE_MAX, DEFAULT_SLIPPAGE_BPS, MAX_PREMIUM_MAX, SIMULATE_UNITS, SIMULATE_WALLET_UNITS } from '../evm/core/stocks/simulate.mjs'
 import { EXAMPLE_TOKEN } from '../scripts/stocks/passport-mcp.mjs'
 
 export const CHECK_PATH = '/api/check_before_buy'
+export { TICKER_REFUSALS }
+
+// The refusal sentence is the shared one (evm/core/stocks/ticker-arg.mjs), said here for the tests and the docs.
+export { tickerRefusalSentence }
 export const CHECK_MAX_BODY = 1024
+/** A server without the search: a ticker is not taken, an address is (review of #539: never "not available"). */
+export const TICKER_NOT_TAKEN = 'a ticker is not taken on this server; pass the token\'s contract address (find_stock_token gives it)'
+
+/**
+ * ⚠ THE RESOLVED ADDRESS IS SAID FIRST (review of #539). An agent that already holds a look-alike copying the ticker
+ *   asks by ticker and gets ALLOW for the issuer's contract: the answer must say, at the top and in its first sentence,
+ *   which contract the decision is for, or the agent buys the one it had. `token_address` is that contract; the
+ *   sentence names it and says the decision holds for it alone. Only the address and the chain's name enter the
+ *   sentence: never the caller's ticker, never a symbol.
+ */
+export function withResolved (body, input) {
+  if (!input.ticker || !body || typeof body !== 'object') return body
+  const where = CHAIN_NAME_OF[input.chain] || 'this chain'
+  const lead = `The ticker resolved to ${input.token} on ${where}, the issuer-listed token; this answer is for that exact contract only, and a contract at any other address is not covered by it.`
+  return { ...body, token_address: input.token, resolved_from_ticker: input.ticker, ...(typeof body.summary === 'string' ? { summary: `${lead} ${body.summary}` } : {}) }
+}
+const CHAIN_NAME_OF = Object.freeze({ base: 'Base', robinhood: 'Robinhood Chain' })
 export { unitsOf }
 
 /**
@@ -30,10 +52,12 @@ export { unitsOf }
  * @param {function} o.simulate  (args, ctx) → simulate_buy's { status, body, busy?, headers? } (the site's simulateOf)
  * @param {function} o.passport  (chain, address) → { status, body, current? } (the site's passportOf; current is
  *   currentOf the issuer's record from the same read of the list)
+ * @param {function} [o.find]    (chain, query) → the site's search with its held records (simulate_buy's own data.find), for
+ *   a ticker; without it a ticker is refused as not available
  * @param {function} [o.now]
  * @param {string} [o.origin]    the public site, for the links
  */
-export function createChecker ({ simulate, passport, now = Date.now, origin = 'https://proofofstock.com' }) {
+export function createChecker ({ simulate, passport, find = null, now = Date.now, origin = 'https://proofofstock.com' }) {
   const linksOf = (i) => ({
     simulate: `${origin}/api/simulate?chain=${i.chain}&token=${i.token}&usd=${i.usd}`,
     passport: `${origin}/api/passport?chain=${i.chain}&address=${i.token}`,
@@ -43,21 +67,31 @@ export function createChecker ({ simulate, passport, now = Date.now, origin = 'h
   async function run (raw, { fromText = false, ip = null, charge = null, startedAt = null, partner = false } = {}) {
     const p = parseInput(raw, { fromText })
     if (p.error) return { status: 400, body: { error: p.error } }
-    const input = p.input
+    let input = p.input
+    // A ticker is resolved first, by the search simulate_buy resolves it with (resolveTicker over find): exactly one
+    // issuer-listed token, or a refusal with the candidates. From here on the answer is about that address only.
+    if (!input.byAddress) {
+      if (typeof find !== 'function') return { status: 400, body: { error: TICKER_NOT_TAKEN, code: 'bad_arguments' } }
+      let t
+      try { t = resolveTokenArg(find, input.chain, input.token) } catch (e) { return { status: 503, body: { error: e && e.public ? e.message : 'registry unavailable' }, headers: { 'retry-after': '30' } } }
+      if (t.refusal) return { status: 400, body: tickerRefusalBody(t, input.chain) }
+      input = { ...input, token: t.address, ticker: input.token, byAddress: true }
+    }
     const sim = await simulate(simulateArgsOf(input), { ip, charge, startedAt, partner: partner === true })
     if (sim.busy) return sim
     // Only the two 503s that ARE a fact about the token become a decision: the issuer's list could not be read, or it
     // names the address while the chain does not back it. Any other 503 (a list read again mid-answer, a registry not
     // loaded yet) is passed on as it is, to be asked again (outside review, 01.12).
     const sb = sim.body || {}
-    if (sim.status === 503 && ((typeof sb.reason === 'string' && sb.reason) || sb.error === 'registry unavailable')) return { status: 200, body: assembleNoVerdict({ input, body: sb, now: now(), links: linksOf(input) }) }
+    if (sim.status === 503 && ((typeof sb.reason === 'string' && sb.reason) || sb.error === 'registry unavailable')) { const nb = assembleNoVerdict({ input, body: sb, now: now(), links: linksOf(input) }); return { status: 200, body: withResolved(nb, input) } }
     if (sim.status !== 200) return { status: sim.status, body: sim.body, ...(sim.headers ? { headers: sim.headers } : {}) }
     // The passport after the quote, from memory: a list read again in between is caught by the list-proof comparison.
     // With it, the issuer's record from the same read of the list (`current`, currentOf): the halt and the pending
     // multiplier as the list says them now, beside the reading's.
     let pass = null, current = null
     try { const pp = await passport(input.chain, input.token); pass = pp && pp.status === 200 ? pp.body : null; current = pass && pp.current ? pp.current : null } catch (_) { pass = null; current = null }
-    return { status: 200, body: assemble({ input, sim: sim.body, passport: pass, current, now: now(), links: linksOf(input) }) }
+    const body = assemble({ input, sim: sim.body, passport: pass, current, now: now(), links: linksOf(input) })
+    return { status: 200, body: withResolved(body, input) }
   }
   return { run }
 }
@@ -106,10 +140,10 @@ const num = (description, o = {}) => ({ type: ['number', 'null'], ...o, descript
 export const CHECK_TOOLS = Object.freeze([
   {
     name: 'check_before_buy',
-    description: `Call right before buying a tokenized stock: may I buy this contract for this dollar amount under my limits? Returns ALLOW, DENY or UNKNOWN, with every rule's value, limit and evidence. Use check_before_buy when you need a decision before a purchase of a tokenized stock: ALLOW, DENY or UNKNOWN for that exact contract and dollar amount, under a policy, with every rule's value, limit and evidence; it runs simulate_buy and reads get_stock_passport inside, so call it alone, and use simulate_buy only for the quote and dry run without a decision. Always checked, never turned off: the contract is on the issuer's own list for the chain (Base: Coinbase; robinhood: Robinhood) and the chain backs it, it is not a look-alike, the issuer reports no halt, and the issuer's on-chain transfer rules do not refuse the buyer (Base: B20; Robinhood Chain: the token's own paused() reads false and, with a wallet, the dry run succeeds; without a wallet that rule is unknown). Set by the policy, defaults in brackets: max_premium of the effective price over the issuer's reference, both ways [${DEFAULT_POLICY.max_premium}]; max_reference_age_s [${DEFAULT_POLICY.max_reference_age_s}] (past the default the rule is unknown, reference_held; past a limit you set, deny); min_liquidity_usd of the deepest pool [${DEFAULT_POLICY.min_liquidity_usd}]; max_price_impact over a pool mid read with the quote (unknown, no_mid_at_quote, where none was read: a route across pools without a yardstick, a Robinhood Chain route that is not one pool a known factory names) [${DEFAULT_POLICY.max_price_impact}]; a fit quote for the size, always, and require_dry_run [false] (with a wallet the dry run is always checked, and a sale of the tokens it bought that reverts denies, sell_reverted, as does one under the router minimum on an exit quoted at its own block, sell_tax_suspected; a sale that was not run or could not be read makes the rule unknown, sell_leg_not_run or sell_leg_unknown, strict or not, so the decision is never ALLOW; a wallet given and no dry run in the answer is unknown too, dry_run_missing); multiplier_not_pending [true]; pool_not_drained_24h [false]; strict [false]: a rule that holds only because there is nothing to read (Base halts and pending multipliers: basis not_reported) is unknown instead. A number set to null turns that rule off. A rule that cannot be checked is unknown, and one unknown rule makes the decision UNKNOWN, never ALLOW; a failed rule makes it DENY. Same inputs and data, same answer. It runs simulate_buy for the quote and the dry run and reads the passport; nothing is signed or sent. Never pass a private key. Costs ${SIMULATE_UNITS} units of the rate limit, ${SIMULATE_WALLET_UNITS} with a wallet. The answer carries valid_until (the verdict's, cut to the quote's life): ALLOW holds until then and no longer. It carries code_fingerprint at checked_block for the token: before you sign, read eth_getCode(token), the slot code_fingerprint names (for a beacon, its implementation()) and eth_getCode(implementation) in one batch from your node and compare; a difference means the contract changed, so do not sign. With code_fingerprint null (code_fingerprint_status unavailable or off) the answer is not bound to the code: read eth_getCode yourself or check again right before signing, as code_fingerprint_note says. ALLOW is the policy's word, not advice. A token on a list that publishes no pause state (Ondo's, Dinari's) is never ALLOW: its pause is unknown, simulate_buy refuses it as paused_unknown, and that stays so until the issuer publishes one.`,
+    description: `Call once, right before buying a tokenized stock, with the chain, a ticker or contract address and the dollar amount: may I buy it for that amount under my limits? Returns ALLOW, DENY or UNKNOWN for that exact contract and dollar amount, with every rule's value, limit and evidence. Use check_before_buy when you need a decision before a purchase of a tokenized stock; it runs simulate_buy and reads get_stock_passport inside, so call it alone, and use simulate_buy only for the quote and dry run without a decision. The whole check is one call, {chain, token, usd}, where token is the contract address or a ticker that matches exactly one issuer-listed token on that chain (several or none is refused with the candidates, never guessed). With a ticker, token_address and the first sentence name the contract it resolved to: the decision is for that contract alone, never one you already hold at another address. Always checked, never turned off: the contract is on the issuer's own list for the chain and the chain backs it, it is not a look-alike, the issuer reports no halt, and the issuer's on-chain transfer rules do not refuse the buyer (Base: B20; Robinhood Chain: the token's own paused(), and with a wallet the dry run). Limits from the policy, defaults in brackets, each described in the schema: max_premium [0.03], max_reference_age_s [3600], min_liquidity_usd [50000], max_price_impact [0.02], require_dry_run [false], multiplier_not_pending [true], pool_not_drained_24h [false], strict [false]; a number set to null turns that rule off. A rule that cannot be checked is unknown and makes the decision UNKNOWN, never ALLOW; a failed rule makes it DENY. Nothing is signed or sent; never pass a private key. Costs 10 units of the rate limit, 15 with a wallet. ALLOW holds until valid_until and no longer; before you sign, compare code_fingerprint with eth_getCode on your own node (null: check again right before signing). ALLOW is the policy's word, not advice. A token on a list that publishes no pause state (Ondo's, Dinari's) is never ALLOW: its pause is unknown, simulate_buy refuses it as paused_unknown, and that stays so until the issuer publishes one. Every rule: https://proofofstock.com/docs/how-to/check-before-buy.md`,
     inputSchema: { type: 'object', properties: {
       chain: { type: 'string', enum: CHAINS_ENUM, description: 'which chain and issuer list: base (Coinbase\'s list, USDC) or robinhood (Robinhood Chain, Robinhood\'s list, USDG)' },
-      token: { type: 'string', pattern: '^0x[0-9a-fA-F]{40}$', description: 'the token contract address to be bought (find it from a ticker with find_stock_token first)' },
+      token: { type: 'string', maxLength: 42, pattern: '^(0x[0-9a-fA-F]{40}|[A-Za-z0-9.\\-]{1,16})$', description: 'the token to be bought: its contract address, or a ticker or ISIN (TSLA, TSLAc) that must match exactly one issuer-listed token on that chain; several or none is refused with the candidates, never guessed' },
       usd: { type: 'number', minimum: USD_MIN, maximum: USD_MAX, description: `the amount to spend in the chain's dollar stable, ${USD_MIN} to ${USD_MAX}, at most 2 decimals` },
       slippage_bps: { type: 'integer', minimum: SLIPPAGE_MIN, maximum: SLIPPAGE_MAX, description: `the slippage for the quote's minimum received, ${SLIPPAGE_MIN} to ${SLIPPAGE_MAX}; default ${DEFAULT_SLIPPAGE_BPS}` },
       wallet: { type: 'string', pattern: '^0x[0-9a-fA-F]{40}$', description: 'optional: the buyer\'s PUBLIC wallet address, for the dry run and the issuer\'s transfer rules for that wallet; never a private key' },
@@ -123,7 +157,7 @@ export const CHECK_TOOLS = Object.freeze([
         strict: { type: 'boolean', description: 'true: an enforced rule that holds only because the issuer publishes nothing to check (basis not_reported: Base halts and pending multipliers) is unknown, reason no_source; default false' },
         pool_not_drained_24h: { type: 'boolean', description: 'true: deny when the quoted or deepest pool dropped, drained or disappeared in the last 24 hours (unknown where pool life does not track the pool: under its $10,000 floor, or no reading; unknown, pool_down, when the tracked pool is drained or gone already)' },
       } },
-    }, required: ['chain', 'token', 'usd'], additionalProperties: false, examples: [{ chain: EXAMPLE_TOKEN.chain, token: EXAMPLE_TOKEN.address, usd: 100 }] },
+    }, required: ['chain', 'token', 'usd'], additionalProperties: false, examples: [{ chain: EXAMPLE_TOKEN.chain, token: EXAMPLE_TOKEN.address, usd: 100 }, { chain: EXAMPLE_TOKEN.chain, token: EXAMPLE_TOKEN.symbol, usd: 100 }] },
     annotations: { title: 'Allow or deny a planned purchase under a policy', readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   },
 ])
@@ -141,6 +175,11 @@ export { KEY_WARNING }
 export async function checkToolCall (check, args, ctx, { text, fail, passOffer = null }) {
   const busyTail = busyTailOf(passOffer)
   const r = check ? await check(args, ctx) : { status: 503, body: { error: 'check_before_buy is not available on this server' } }
+  if (r.status === 400 && TICKER_REFUSALS.includes(r.body?.reason)) {
+    // Our own sentence (tickerRefusalSentence: count and addresses only) and the candidates as data.
+    const b = r.body
+    return { content: [{ type: 'text', text: b.error }], structuredContent: { code: 'bad_arguments', action: 'fix_arguments', error: b.error, reason: b.reason, candidates: Array.isArray(b.candidates) ? b.candidates : [] }, isError: true }
+  }
   if (r.status !== 200) {
     const b = r.body || {}
     // A service's text is said only when it is one of our own sentences (apps/mcp-errors.mjs), with no default to the raw text.

@@ -96,7 +96,7 @@ curl -s https://proofofstock.com/mcp \
   -d '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | jq -r '.result.tools[].name'
 ```
 
-You should see thirteen names: `verify_stock_tokens`, `find_stock_token`, `get_stock_passport`, `check_before_buy`,
+You should see thirteen names: `check_before_buy`, `verify_stock_tokens`, `find_stock_token`, `get_stock_passport`,
 `compare_venues`, `list_recent_impostors`, `verify_anchor`, `simulate_buy`, `list_largest_gaps`, `list_stock_tokens`,
 `get_address_on_date`, `list_recent_signals` and `get_data_freshness`. Each is described in [the tools reference](../reference/tools.md).
 Six of them had shorter names before 08.12.2026 (`stock_passport`, `recent_impostors` and others); a client that still

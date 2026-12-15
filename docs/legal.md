@@ -102,7 +102,8 @@ asks no other host for anything. For each visit we keep:
   on screen for a second, what was copied, which kind of outside link was followed. Never the text typed, never a
   position on the screen, never a recording;
 - the country Cloudflare reports, and whether the requester looks like a browser, a bot or a tool;
-- for the MCP server, the method and the tool name, never the arguments, and the network the request came from: the
+- for the MCP server, the method and the tool name, and for a tool call the code of its answer from a fixed list
+  (such as `buy_allowed` or `bad_arguments`), never the arguments and never the rest of the answer, and the network the request came from: the
   number and name of the network's owner (its ASN, such as a cloud or internet provider, "AS64500 EXAMPLE-CLOUD"), looked
   up from the address in a table on our own server while the request is answered. The network is written; the
   address is not. A network holds many addresses, so it cannot be turned back into one, but a small network can be

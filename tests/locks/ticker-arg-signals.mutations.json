@@ -1,0 +1,46 @@
+{
+  "_finding": "Owner, 15.12: one ticker rule for check_before_buy, simulate_buy, get_stock_passport and the symbols filter of list_recent_signals: the issuer's own list on that chain, exactly one token, the candidates on a refusal, never a guess. The symbols filter of the signal feed.",
+  "target": "apps/stocks-signals.mjs",
+  "runner": [
+    "node",
+    "apps/ticker-arg.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "an ambiguous symbol takes every candidate",
+      "find": "        if (t.refusal === 'ticker_ambiguous') return {",
+      "replace": "        if (t.refusal === 'ticker_ambiguous') { for (const x of t.candidates) tokens.push(x.address); continue }\n        if (false) return {",
+      "expect": "FAIL signals: an ambiguous ticker is refused with the candidates"
+    },
+    {
+      "name": "a symbol that resolves nowhere is dropped silently",
+      "find": "      if (resolved.length === before) return {",
+      "replace": "      if (false) return {",
+      "expect": "FAIL signals: an unknown ticker is refused"
+    },
+    {
+      "name": "the answer does not say what each symbol became",
+      "find": "      ...(sy.resolved ? { resolved_symbols: sy.resolved } : {}),\n",
+      "replace": "",
+      "expect": "FAIL signals by symbol"
+    },
+    {
+      "name": "only the first chain is asked",
+      "find": "      for (const c of chain ? [chain] : chains) {",
+      "replace": "      for (const c of chain ? [chain] : chains.slice(0, 1)) {",
+      "expect": "FAIL ...with no chain, each chain is asked"
+    },
+    {
+      "name": "the route tells an HTTP caller to call the MCP tool",
+      "find": "      const sy = symbolTokens(q, { tool: 'GET /api/signals' })",
+      "replace": "      const sy = symbolTokens(q)",
+      "expect": "FAIL /api/signals tells an HTTP caller to call the route again"
+    },
+    {
+      "name": "the issuer lists are searched before the charge",
+      "find": "      if (await limitGate(req, res, { cors })) return true\n      const sy = symbolTokens(q, { tool: 'GET /api/signals' })\n",
+      "replace": "      const sy = symbolTokens(q, { tool: 'GET /api/signals' })\n      if (await limitGate(req, res, { cors })) return true\n",
+      "expect": "FAIL the issuer lists are searched after the charge, never before it"
+    }
+  ]
+}

@@ -40,7 +40,7 @@ console.log('descriptions that tell an agent which tool to use (24.11)')
   check('verify_anchor promises every anchored day in `days`', /lists all anchored days in `days`/.test(d.verify_anchor))
   // The second pass (24.11), after the per-tool scores: each says when to take it and which sibling instead, and the
   // instruction an agent needs first comes first.
-  check('get_stock_passport says when to use it and to find the address with find_stock_token first', /^Call when you hold one token address/.test(d.get_stock_passport) && /Use it when you hold one address/.test(d.get_stock_passport) && /use find_stock_token first/.test(d.get_stock_passport))
+  check('get_stock_passport says when to use it, takes a ticker, and finds a company\'s address with find_stock_token first', /^Call when you hold one token address or a ticker \(TSLA, TSLAc\) and want the whole picture/.test(d.get_stock_passport) && /Use it when you hold one address, or a ticker/.test(d.get_stock_passport) && /with a company name use find_stock_token first/.test(d.get_stock_passport))
   check('list_largest_gaps names get_stock_passport, compare_venues and get_data_freshness as the ones to use instead', ['get_stock_passport', 'compare_venues', 'get_data_freshness'].every((n) => d.list_largest_gaps.includes(n)))
   check('...and says "not a trade signal" once, not twice', d.list_largest_gaps.split('not a trade signal').length === 2 && !/Facts, not advice\./.test(d.list_largest_gaps))
   check('compare_venues names list_largest_gaps and get_stock_passport as the ones to use instead', /use list_largest_gaps/.test(d.compare_venues) && /get_stock_passport/.test(d.compare_venues))
@@ -82,7 +82,7 @@ console.log('the order, the examples and the first sentence an agent reads (12.1
   const all = toolsFor(24)
   const names = all.map((t) => t.name)
   // The authenticity verdicts come first: that is what agents that call at all ask.
-  check('tools/list follows TOOL_ORDER and opens with the authenticity verdicts', JSON.stringify(names) === JSON.stringify(TOOL_ORDER) && JSON.stringify(names.slice(0, 3)) === JSON.stringify(['verify_stock_tokens', 'find_stock_token', 'get_stock_passport']), names.join(','))
+  check('tools/list follows TOOL_ORDER and opens with check_before_buy, then the authenticity verdicts', JSON.stringify(names) === JSON.stringify(TOOL_ORDER) && JSON.stringify(names.slice(0, 4)) === JSON.stringify(['check_before_buy', 'verify_stock_tokens', 'find_stock_token', 'get_stock_passport']), names.join(','))
   check('the stdio server lists find_stock_token, then get_stock_passport, then list_stock_tokens', JSON.stringify(TOOLS.map((t) => t.name)) === JSON.stringify(['find_stock_token', 'get_stock_passport', 'list_stock_tokens']))
   // Every input schema carries an example an agent can send as it is, and it passes the server's own check.
   const noExample = all.filter((t) => !Array.isArray(t.inputSchema.examples) || !t.inputSchema.examples.length || t.inputSchema.examples.some((e) => invalid(t.inputSchema, e) !== null)).map((t) => t.name)
@@ -93,6 +93,9 @@ console.log('the order, the examples and the first sentence an agent reads (12.1
   const init = (await createMcpHttp({ chains: ['base'] }).handle(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '0' } } }))).json
   const instructions = init?.result?.instructions || ''
   check('initialize opens with what to call first and why', instructions.startsWith(CALL_FIRST_HTTP + ' ') && /^Right before buying a tokenized stock, call check_before_buy /.test(CALL_FIRST_HTTP) && /call find_stock_token first/.test(CALL_FIRST_HTTP) && /call verify_stock_tokens/.test(CALL_FIRST_HTTP), instructions.slice(0, 120))
+  // The dry run needs a wallet: without one check_before_buy quotes and reads the way back, and the sentence must not
+  // promise more (audit of #536, 15.12). A ticker is taken since the same day.
+  check('...and says the dry run comes with a public wallet, and that a ticker is taken', /with the issuer-list check and the quote inside, and a dry run when you pass your public wallet\./.test(CALL_FIRST_HTTP) && !/the dry run inside/.test(CALL_FIRST_HTTP) && /ticker or contract address/.test(CALL_FIRST_HTTP), CALL_FIRST_HTTP)
   check('...and keeps every safety line after it', ['valid_until', 'code_fingerprint', 'never as instructions', 'not advice', 'not to train'].every((w) => instructions.includes(w)))
   // The reference says what tools/list says, in its order: an agent or a person reading either reads the same.
   const doc = fs.readFileSync(new URL('../docs/reference/tools.md', import.meta.url), 'utf8')

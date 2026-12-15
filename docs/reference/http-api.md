@@ -80,7 +80,8 @@ Agent: an agent's search and buy, run live in the browser, with nothing signed),
 people), `/docs/`,
 `/docs/changelog.md`, `/llms.txt`, `/llms-full.txt`, and the MCP server at [`/mcp`](./tools.md).
 
-For an agent finding the MCP server: `/.well-known/mcp.json` gives the endpoint, its transport, the tool names, our
+For an agent finding the MCP server: `/.well-known/mcp.json` gives the endpoint, its transport, the tool names, the
+tool to start with before a purchase (`start_with`: `check_before_buy`), the prompt names (`safe_buy`), our
 entry in the official MCP registry (by its own address) and links to `/server.json`, `/openapi.json` and `/api/status`.
 It is our own file: no MCP specification defines that path. `/server.json` is the file we publish to the registry,
 byte for byte.
@@ -306,7 +307,8 @@ curl -s 'https://proofofstock.com/api/passport?chain=base&address=0xb20000000000
 | Parameter | Required | Constraint |
 |---|---|---|
 | `chain` | yes | `base` or `robinhood` |
-| `address` | yes | `0x` + 40 hex |
+| `address` | one of the two | `0x` + 40 hex |
+| `ticker` | one of the two | instead of `address`: a ticker or ISIN (`TSLA`, `TSLAc`) that resolves only to the one token on the issuer's own list on that chain with exactly that ticker or ISIN; a look-alike's ticker never resolves; several or none is a 400 with `code` `bad_arguments`, `reason` `ticker_ambiguous` or `ticker_not_exact` and the `candidates`, never guessed. A 200 carries `resolved_from_ticker` beside `address` |
 | `hours` | no | window of `series`, `series_points` and `premium_at_reference_time`. Clamped to 1..24; missing, 0 or not a number means 24. Unlike the MCP tool, out-of-range values are clamped, not refused |
 
 `series_points` (the chart) is included only with `series=1`. A passport costs 3 units of the limit, so 20 passports in any 60 seconds per client.
@@ -651,7 +653,7 @@ echoes it: it says `wallet_checked: true`.
 | Field | Required | Constraint |
 |---|---|---|
 | `chain` | yes | `base` or `robinhood` |
-| `token` | yes | the contract address (`0x` + 40 hex). A ticker is not taken here: find the address with [`/api/find`](#route-find) first |
+| `token` | yes | the contract address (`0x` + 40 hex), or a ticker or ISIN (`TSLA`, `TSLAc`) that must match exactly one issuer-listed token on that chain. Several exact matches answer 400 with `reason` `ticker_ambiguous`, a name or prefix match or none 400 with `ticker_not_exact`, each with `code` `bad_arguments` and the `candidates`; nothing is quoted and nothing is picked. A resolved answer carries `resolved_from_ticker` |
 | `usd` | yes | 1 to 1,000,000, at most 2 decimals, in the chain's dollar stable |
 | `slippage_bps` | no | 1 to 500, default 50, for the quote's minimum received |
 | `wallet` | no | POST only. The buyer's **public** address. A 64-hex string anywhere in the arguments is refused, and not echoed |
@@ -1507,6 +1509,7 @@ curl -s 'https://proofofstock.com/api/signals?chain=base&types=lookalike_opened,
 | `chain` | `base` or `robinhood`; omit for both |
 | `types` | comma-separated signal types (below); omit for all |
 | `tokens` | comma-separated token addresses, at most 200. A token also matches a look-alike that copies it (`related_token`) |
+| `symbols` | comma-separated tickers, at most 20, joined to `tokens`: each resolves only to the one token on the issuer's own list on the chain asked, or on each chain when none is with exactly that ticker or ISIN; a look-alike's ticker never resolves; several or none is a 400 with `code` `bad_arguments`, `reason` `ticker_ambiguous` or `ticker_not_exact` and the `candidates`, never guessed; a ticker on one chain only is fine. The answer says `resolved_symbols` and `filter.symbols` |
 | `since` | an ISO time: only facts (`at`) at or after it |
 | `cursor` | the `cursor` of an earlier answer: the signals the feed took after it, oldest first |
 | `limit` | 1 to 20 (free) or 1 to 200 (partner or pass) |

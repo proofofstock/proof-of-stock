@@ -1,7 +1,7 @@
 // apps/stocks-signals.mjs: the signal feed as the site serves it (PLAN-2026-12 stage 3): the pull feed, the webhook
 // subscriptions and the partner tier, behind thin hooks in apps/stocks-web.mjs.
 //
-//   GET    /api/signals[?chain&since&cursor&tokens&types&limit]   the feed; free: delayed, newest few; key or pass: live
+//   GET    /api/signals[?chain&since&cursor&tokens&symbols&types&limit]   the feed; free: delayed, newest few; key or pass: live
 //   GET    /api/signals/webhooks                                  this key's subscriptions            (key)
 //   POST   /api/signals/webhooks                                  { url, chain?, tokens?, types? }    (key)
 //   DELETE /api/signals/webhooks/<id>                                                                 (key)
@@ -23,6 +23,7 @@ import { createWebhooks } from './signals-webhooks.mjs'
 import { createPartnerKeys, KEY_HEADER } from './partner-keys.mjs'
 import { readJsonBody } from './stocks-agent-test.mjs'
 import { isIsoTime } from '../scripts/lib/mcp-args.mjs'
+import { TICKER, tickerRefusalBody } from '../evm/core/stocks/ticker-arg.mjs'
 
 export const FREE_DELAY_S = 3600
 export const FREE_WINDOW_H = 24
@@ -49,7 +50,10 @@ export const KEY_IN_URL = 'a key travels in the X-POS-Key header, never in a URL
  * @param {(ms:number)=>object} o.session  usEquitySession
  * @param {string|null} o.dir           STP_SIGNALS_DIR: the store, the subscriptions and the keys; null keeps all in memory
  */
-export function createSignals ({ chains, origin, history, readingsOf, trustedOf, trustedSet, claimGate = null, b20 = null, pools = null, explorers = {}, session = null, dir = null, keysDir = dir, now = () => Date.now(), log = () => {}, webhooks: whOpts = {} }) {
+/** The most tickers one symbols filter takes: each is a search of the issuer's list on every chain asked. */
+export const MAX_SYMBOLS = 20
+
+export function createSignals ({ chains, origin, history, readingsOf, trustedOf, trustedSet, claimGate = null, b20 = null, pools = null, explorers = {}, session = null, dir = null, keysDir = dir, now = () => Date.now(), log = () => {}, webhooks: whOpts = {}, resolveSymbol = null }) {
   const store = createSignalStore({ dir, now, log })
   // The keys live where this process can read and not write (STP_PARTNER_KEYS_DIR on the host): a process taken over
   // cannot mint itself one. Without that setting they sit beside the store.
@@ -85,9 +89,47 @@ export function createSignals ({ chains, origin, history, readingsOf, trustedOf,
     return fresh
   }
 
+  /**
+   * The symbols filter (owner, 15.12): each ticker resolved by the rule every tool shares (evm/core/stocks/ticker-arg.mjs)
+   * on the chain asked, or on each chain when none is: the issuer's own list, exactly one token, a look-alike's ticker
+   * never. Ambiguous on a chain is refused with the candidates; a ticker that resolves on no chain is refused too. The
+   * addresses join the tokens filter, and the answer says what each ticker became. { tokens, resolved } or { status, body }.
+   */
+  // `tool` is what the caller is told to call again: the MCP tool's name, or the HTTP route's own (review of #539).
+  // `resolve: false` checks the form only, the cheap part a route does before it charges; the search runs after.
+  function symbolTokens (q, { tool = 'list_recent_signals', resolve = true } = {}) {
+    const list = (v) => (v == null || v === '' ? [] : (Array.isArray(v) ? v : String(v).split(',')).map((s) => String(s).trim()).filter(Boolean))
+    const syms = list(q.symbols)
+    if (!syms.length) return { tokens: null, resolved: null }
+    if (syms.length > MAX_SYMBOLS) return { status: 400, body: { error: `symbols takes at most ${MAX_SYMBOLS} tickers`, code: 'bad_arguments' } }
+    const bad = syms.findIndex((s) => !TICKER.test(s))
+    if (bad >= 0) return { status: 400, body: { error: `symbols[${bad}] must be a ticker or ISIN: 1 to 16 letters, digits, dots or dashes`, code: 'bad_arguments' } }
+    const chain = q.chain || null
+    if (chain && !chains.includes(chain)) return { status: 400, body: { error: `chain must be one of ${chains.join(', ')}` } }
+    if (typeof resolveSymbol !== 'function') return { status: 400, body: { error: 'the symbols filter is not available on this server; pass tokens (addresses)', code: 'bad_arguments' } }
+    if (!resolve) return { tokens: null, resolved: null }
+    const tokens = [], resolved = []
+    for (const s of [...new Set(syms)]) {
+      let near = []
+      const before = resolved.length
+      for (const c of chain ? [chain] : chains) {
+        let t
+        try { t = resolveSymbol(c, s) } catch (e) { return { status: 503, body: { error: e && e.public ? e.message : `the ${c} registry is not loaded yet` } } }
+        if (t.refusal === 'ticker_ambiguous') return { status: 400, body: { ...tickerRefusalBody(t, c, { tool, nothing: 'No signal was read.' }), symbol: s } }
+        if (t.refusal) { near = near.concat(t.candidates || []); continue }
+        tokens.push(t.address); resolved.push({ symbol: s, chain: c, address: t.address })
+      }
+      if (resolved.length === before) return { status: 400, body: { ...tickerRefusalBody({ refusal: 'ticker_not_exact', candidates: near.slice(0, 10) }, chain, { tool, nothing: 'No signal was read.' }), symbol: s } }
+    }
+    return { tokens, resolved }
+  }
+
   /** One page of the feed for a tier: what GET /api/signals and the MCP tool answer. { status, body }. */
-  function feed (q, tier) {
-    const f = parseFilter({ chain: q.chain ?? null, tokens: q.tokens ?? null, types: q.types ?? null }, { chains })
+  function feed (q, tier, pre = null) {
+    const sy = pre || symbolTokens(q)
+    if (sy.status) return sy
+    const own = q.tokens == null || q.tokens === '' ? [] : (Array.isArray(q.tokens) ? q.tokens : String(q.tokens).split(','))
+    const f = parseFilter({ chain: q.chain ?? null, tokens: sy.tokens ? [...own, ...sy.tokens] : (q.tokens ?? null), types: q.types ?? null }, { chains })
     if (f.error) return { status: 400, body: { error: f.error } }
     if (q.since != null && q.since !== '' && !isIsoTime(String(q.since))) return { status: 400, body: { error: 'since must be an ISO time' } }
     const live = tier !== 'free'
@@ -103,7 +145,8 @@ export function createSignals ({ chains, origin, history, readingsOf, trustedOf,
       // The free page is the newest of each type in turn, so one busy type never fills it alone; a live page is in order.
       selection: live ? 'in_order' : 'newest_round_robin_by_type',
       ...(live ? {} : { upgrade: `Live signals, ${PARTNER_LIMIT} a page over ${RETAIN_DAYS} days, and webhooks: a partner key (hello@proofofstock.com), or live pull for the length of an x402 pass (${origin}/api/pass). ${origin}/docs/how-to/subscribe-to-signals.md` }),
-      filter: { chain: f.chain, tokens: f.tokens, types: f.types, since: q.since || null },
+      filter: { chain: f.chain, tokens: f.tokens, types: f.types, since: q.since || null, ...(sy.resolved ? { symbols: [...new Set(sy.resolved.map((r) => r.symbol))] } : {}) },
+      ...(sy.resolved ? { resolved_symbols: sy.resolved } : {}),
       count: p.signals.length, has_more: p.has_more, cursor: p.cursor_next, ...(p.cursor_reset ? { cursor_reset: true, cursor_note: 'that cursor is from an earlier run of the feed; this page starts at the start of your window' } : {}),
       ...(p.gap ? { gap: true, gap_note: 'signals after that cursor have left the feed\'s window; the archives they came from still hold them' } : {}),
       signals: p.signals,
@@ -127,12 +170,18 @@ export function createSignals ({ chains, origin, history, readingsOf, trustedOf,
       // A bad request is refused before it is charged, as every other route does.
       const pre = parseFilter({ chain: q.chain ?? null, tokens: q.tokens ?? null, types: q.types ?? null }, { chains })
       if (pre.error) { send(res, 400, { error: pre.error }, undefined, cors); return true }
+      // The form of symbols is checked before the charge; the search of the issuer's lists runs after it, inside the
+      // limiter, like every other read (review of #539: up to 20 searches a request outside it).
+      const form = symbolTokens(q, { resolve: false })
+      if (form.status) { send(res, form.status, form.body, undefined, cors); return true }
       // A key that is sent and wrong is refused here in its own words, never read as the free tier (limitGate says the
       // same for every other route).
       const k = keys.fromRequest(req)
       if (k && !k.ok) { send(res, k.status, { error: k.error }, undefined, { ...cors, ...noStore }); return true }
       if (await limitGate(req, res, { cors })) return true
-      const r = feed(q, k ? 'partner' : passActive(req) ? 'pass' : 'free')
+      const sy = symbolTokens(q, { tool: 'GET /api/signals' })
+      if (sy.status) { send(res, sy.status, sy.body, undefined, { ...cors, ...(sy.status === 503 ? { 'retry-after': '30' } : {}) }); return true }
+      const r = feed(q, k ? 'partner' : passActive(req) ? 'pass' : 'free', sy)
       send(res, r.status, r.body, undefined, { ...cors, ...noStore })
       return true
     }
@@ -160,7 +209,7 @@ export function createSignals ({ chains, origin, history, readingsOf, trustedOf,
   return {
     refresh, route, feed, store, keys, webhooks,
     /** The MCP tool's answer: the free tier, always (an MCP client sends no key). */
-    recent: (args = {}) => feed({ chain: args.chain ?? null, tokens: args.tokens ?? null, types: args.types ?? null, since: args.since ?? null, limit: args.limit ?? null }, 'free'),
+    recent: (args = {}) => feed({ chain: args.chain ?? null, tokens: args.tokens ?? null, symbols: args.symbols ?? null, types: args.types ?? null, since: args.since ?? null, limit: args.limit ?? null }, 'free'),
     /**
      * For /api/status/signals: the feed's state, no key and no URL. The sequence, the count held and the last refresh's
      * new signals change the moment a signal is taken, an hour before the free feed shows it: only `full` (a partner

@@ -102,7 +102,12 @@ console.log('the arguments and the policy')
   const key = '0x' + 'ab'.repeat(32)
   const k1 = parseInput({ chain: 'base', token: A, usd: 25, wallet: key }), k2 = parseInput({ chain: 'base', token: A, usd: 25, policy: { note: key } })
   check('a private key, as the wallet or inside the policy, is refused with the warning and never echoed', k1.error === KEY_WARNING && k2.error === KEY_WARNING && !JSON.stringify([k1, k2]).includes('abab'))
-  check('a ticker is not taken: the token is an address', /contract address/.test(parseInput({ chain: 'base', token: 'TSLA', usd: 25 }).error || ''))
+  // A ticker is taken (owner, 15.12) and kept as written for the checker to resolve; an address is lowercased.
+  const tk = parseInput({ chain: 'base', token: 'TSLAc', usd: 25 }).input
+  check('a ticker is taken as written, byAddress false, for the checker to resolve', tk && tk.token === 'TSLAc' && tk.byAddress === false)
+  const lc = parseInput({ chain: 'base', token: '0x' + 'AB'.repeat(20), usd: 25 }).input
+  check('an address is lowercased, byAddress true', lc?.byAddress === true && lc.token === '0x' + 'ab'.repeat(20), JSON.stringify(lc))
+  check('anything else is refused, naming both forms', /^token must be a contract address \(0x and 40 hex digits\) or a ticker/.test(parseInput({ chain: 'base', token: 'TSLA!', usd: 25 }).error || '') && /or a ticker/.test(parseInput({ chain: 'base', token: 'X'.repeat(17), usd: 25 }).error || ''))
   check('usd and slippage are held as simulate_buy holds them', parseInput({ chain: 'base', token: A, usd: 0.5 }).error && parseInput({ chain: 'base', token: A, usd: 1.005 }).error && parseInput({ chain: 'base', token: A, usd: 25, slippage_bps: 501 }).error)
   check('a URL\'s flat query is folded: policy fields into policy, a fixed rule\'s name too (to be refused)', JSON.stringify(policyFromQuery({ chain: 'base', token: A, usd: '25', max_premium: '0.02', issuer_listed: 'false' })) === JSON.stringify({ chain: 'base', token: A, usd: '25', policy: { max_premium: '0.02', issuer_listed: 'false' } }))
   check('simulate_buy is asked with the policy\'s premium limit, and with no limit when the rule is off', simulateArgsOf(c).max_premium === 0.01 && !('max_premium' in simulateArgsOf(parseInput({ chain: 'base', token: A, usd: 25, policy: { max_premium: null } }).input)))

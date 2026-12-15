@@ -1,0 +1,34 @@
+{
+  "_finding": "Owner, 15.12: one ticker rule for check_before_buy, simulate_buy, get_stock_passport and the symbols filter of list_recent_signals: the issuer's own list on that chain, exactly one token, the candidates on a refusal, never a guess. A look-alike copies the issuer's ticker, and the site's search names look-alikes too: a ticker resolved to one would send an agent's money to the copy.",
+  "target": "evm/core/stocks/ticker-arg.mjs",
+  "runner": [
+    "node",
+    "apps/ticker-arg.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the look-alikes the search names are read as matches",
+      "find": "    : { match: found.match, matches: own, held:",
+      "replace": "    : { match: found.match, matches: [...own, ...(Array.isArray(found.impostor_matches) ? found.impostor_matches.map((x) => ({ ...x, chain, match_quality: 'exact' })) : [])], held:",
+      "expect": "FAIL passport by ticker: the issuer's address, resolved_from_ticker, never the look-alike"
+    },
+    {
+      "name": "the match is exact whatever the search said",
+      "find": "    : { match: found.match, matches: own,",
+      "replace": "    : { match: 'exact', matches: own,",
+      "expect": "FAIL a name match only is refused"
+    },
+    {
+      "name": "an address the search calls a look-alike is resolved anyway",
+      "find": "  if (!HEX40.test(lower(t.address)) || imp.has(lower(t.address))) return",
+      "replace": "  if (!HEX40.test(lower(t.address))) return",
+      "expect": "FAIL ...even an address that got into the matches is refused"
+    },
+    {
+      "name": "a look-alike is offered as a candidate",
+      "find": "&& !imp.has(lower(c.address))).map(",
+      "replace": ").map(",
+      "expect": "FAIL a look-alike is never a candidate"
+    }
+  ]
+}

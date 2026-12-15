@@ -19,10 +19,10 @@
       "expect": "FAIL list_stock_tokens says to look one up with find_stock_token and check an address with get_stock_passport"
     },
     {
-      "name": "get_stock_passport no longer says to find the address first",
-      "find": "to get the official address from a ticker or company name use find_stock_token first.",
-      "replace": "it also takes a ticker.",
-      "expect": "FAIL get_stock_passport says when to use it and to find the address with find_stock_token first"
+      "name": "get_stock_passport no longer says to find the address from a company name first",
+      "find": "and with a company name use find_stock_token first.",
+      "replace": "and it also takes a company name.",
+      "expect": "FAIL get_stock_passport says when to use it, takes a ticker, and finds a company's address with find_stock_token first"
     },
     {
       "name": "the stdio server's initialize no longer says what to call first",

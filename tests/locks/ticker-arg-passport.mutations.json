@@ -1,0 +1,34 @@
+{
+  "_finding": "Owner, 15.12: one ticker rule for check_before_buy, simulate_buy, get_stock_passport and the symbols filter of list_recent_signals: the issuer's own list on that chain, exactly one token, the candidates on a refusal, never a guess. get_stock_passport takes ticker instead of address, and says resolved_from_ticker.",
+  "target": "apps/stocks-mcp-http.mjs",
+  "runner": [
+    "node",
+    "apps/ticker-arg.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the passport does not say which ticker it resolved",
+      "find": "      if (ticker && r.body) r.body = { ...r.body, resolved_from_ticker: ticker }\n",
+      "replace": "",
+      "expect": "FAIL passport by ticker"
+    },
+    {
+      "name": "a refused ticker loses its candidates in MCP",
+      "find": "        if (t.refusal) return tickerToolResult(t, args.chain, { tool: 'get_stock_passport', nothing: 'No passport was given.' })",
+      "replace": "        if (t.refusal) return fail('no such ticker', 'bad_arguments')",
+      "expect": "FAIL passport: an ambiguous ticker is refused with both candidates"
+    },
+    {
+      "name": "address and ticker together: the ticker wins",
+      "find": "        if (args.address != null && args.address !== '') return fail('Pass address or ticker, not both.', 'bad_arguments')\n",
+      "replace": "",
+      "expect": "FAIL passport: address and ticker together, or neither, is bad_arguments"
+    },
+    {
+      "name": "a signals ticker refusal is said as any 400",
+      "find": "        if (r.status === 400 && TICKER_REFUSALS.includes(r.body?.reason)) return tickerBodyToolResult(r.body)\n",
+      "replace": "",
+      "expect": "FAIL signals: an ambiguous ticker is refused with the candidates"
+    }
+  ]
+}

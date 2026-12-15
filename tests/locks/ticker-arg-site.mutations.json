@@ -1,0 +1,28 @@
+{
+  "_finding": "Owner, 15.12: one ticker rule for check_before_buy, simulate_buy, get_stock_passport and the symbols filter of list_recent_signals: the issuer's own list on that chain, exactly one token, the candidates on a refusal, never a guess. On the site the passport route and the signal feed resolve through simulate_buy's own search.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/ticker-arg.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "/api/passport ignores ticker",
+      "find": "      if (ticker != null) {\n        if (address != null) return send(res, 400, { error: 'pass address or ticker, not both'",
+      "replace": "      if (false) {\n        if (address != null) return send(res, 400, { error: 'pass address or ticker, not both'",
+      "expect": "FAIL /api/passport?ticker= resolves the same"
+    },
+    {
+      "name": "the MCP server gets no resolver",
+      "find": "    resolveTicker: (c, t) => resolveTokenArg(simData.find, c, t),\n",
+      "replace": "",
+      "expect": "FAIL passport by ticker"
+    },
+    {
+      "name": "the signal feed gets no resolver",
+      "find": "    resolveSymbol: (c, t) => resolveTokenArg(simData.find, c, t),\n",
+      "replace": "",
+      "expect": "FAIL signals by symbol"
+    }
+  ]
+}

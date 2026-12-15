@@ -1,0 +1,46 @@
+{
+  "_finding": "Owner, 15.12: the MCP prompt safe_buy walks an agent through one check_before_buy call and each decision; the caller's arguments enter our text only in their form.",
+  "target": "apps/mcp-prompts.mjs",
+  "runner": [
+    "node",
+    "apps/mcp-prompts.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "any text is taken as the token",
+      "find": "const TOKEN = /^(0x[0-9a-fA-F]{40}|[A-Za-z0-9.-]{1,16})$/",
+      "replace": "const TOKEN = /^.{1,200}$/s",
+      "expect": "FAIL a token that is not an address or a ticker"
+    },
+    {
+      "name": "DENY no longer says do not buy",
+      "find": "'- DENY (code buy_denied, action do_not_buy): do not buy. The failed rules say why.',",
+      "replace": "'- DENY (code buy_denied, action do_not_buy): the failed rules say why.',",
+      "expect": "FAIL ...and what to do with each decision"
+    },
+    {
+      "name": "UNKNOWN reads as a buy",
+      "find": "'- UNKNOWN (code buy_unknown, action ask_again_later): do not buy now.",
+      "replace": "'- UNKNOWN (code buy_unknown, action ask_again_later): you may buy.",
+      "expect": "FAIL ...and what to do with each decision"
+    },
+    {
+      "name": "the prompt stops naming check_before_buy",
+      "find": "`1. Call the tool check_before_buy with ${call}.",
+      "replace": "`1. Call the tool simulate_buy with ${call}.",
+      "expect": "FAIL prompts/get gives one user message that names the one call, check_before_buy"
+    },
+    {
+      "name": "no fall-through: any other answer is not a no-buy",
+      "find": "    '- Anything else, or no answer (another error, a rate limit, a server error, a timeout): nothing was checked. Do not buy. Tell the user the purchase could not be checked.',\n",
+      "replace": "",
+      "expect": "FAIL ...and anything else, or no answer, is no buy"
+    },
+    {
+      "name": "a failed re-check may still buy",
+      "find": "if the new answer is not ALLOW, or its code_fingerprint still differs from your node\\'s or is still null, do not buy.",
+      "replace": "then buy.",
+      "expect": "FAIL ...a re-check that is not ALLOW"
+    }
+  ]
+}

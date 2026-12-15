@@ -1,0 +1,46 @@
+{
+  "_finding": "Owner, 15.12: check_before_buy takes a ticker and resolves it to exactly one issuer-listed address by simulate_buy's own search, or refuses with bad_arguments, a closed reason and the candidates; it never guesses.",
+  "target": "apps/stocks-check-before-buy.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-check-before-buy.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a ticker goes to simulate_buy unresolved",
+      "find": "    if (!input.byAddress) {\n",
+      "replace": "    if (false) {\n",
+      "expect": "FAIL a ticker with one exact issuer-listed match is resolved first"
+    },
+    {
+      "name": "the refusal drops its candidates",
+      "find": "      if (t.refusal) return { status: 400, body: tickerRefusalBody(t, input.chain) }",
+      "replace": "      if (t.refusal) return { status: 400, body: { ...tickerRefusalBody(t, input.chain), candidates: [] } }",
+      "expect": "FAIL an ambiguous ticker is refused with bad_arguments, reason ticker_ambiguous"
+    },
+    {
+      "name": "the answer does not say which ticker it was resolved from",
+      "find": "    return { status: 200, body: withResolved(body, input) }",
+      "replace": "    return { status: 200, body }",
+      "expect": "FAIL ...the same decision as by address, and the answer names the ticker it was resolved from"
+    },
+    {
+      "name": "MCP loses the candidates of a refused ticker",
+      "find": "  if (r.status === 400 && TICKER_REFUSALS.includes(r.body?.reason)) {",
+      "replace": "  if (false) {",
+      "expect": "FAIL MCP: an ambiguous ticker is an error result with code bad_arguments / fix_arguments"
+    },
+    {
+      "name": "the answer does not name the contract the ticker resolved to",
+      "find": "  return { ...body, token_address: input.token, resolved_from_ticker: input.ticker, ...(typeof body.summary === 'string' ? { summary: `${lead} ${body.summary}` } : {}) }",
+      "replace": "  return { ...body, resolved_from_ticker: input.ticker }",
+      "expect": "FAIL ...the answer names the contract it resolved to, at the top and first in its sentence"
+    },
+    {
+      "name": "an unread list is answered as a refused ticker",
+      "find": "      try { t = resolveTokenArg(find, input.chain, input.token) } catch (e) { return { status: 503,",
+      "replace": "      try { t = resolveTokenArg(find, input.chain, input.token) } catch (e) { return { status: 400,",
+      "expect": "FAIL a list not read fresh is a 503 to ask again"
+    }
+  ]
+}

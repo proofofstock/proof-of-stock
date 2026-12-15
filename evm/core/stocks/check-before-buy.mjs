@@ -23,6 +23,7 @@ import { marketBlock, REFERENCE_FROZEN } from './market-block.mjs'
 
 /** The three decisions. */
 import { codeFields, buyCodeOf } from './answer-codes.mjs'
+import { TICKER, TICKER_REFUSALS } from './ticker-arg.mjs'
 export const DECISIONS = Object.freeze(['allow', 'deny', 'unknown'])
 
 /**
@@ -159,6 +160,10 @@ const QUOTE_FAILS = Object.freeze(['no_fit_quote', 'venue_not_allowed_by_issuer'
 const LINE_SOURCES = Object.freeze(['aerodrome', 'kyberswap', 'uniswap'])
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
+// A ticker as simulate_buy takes it (TSLA, TSLAc, an ISIN): resolved to one issuer-listed address before anything runs,
+// by the one rule every tool shares (./ticker-arg.mjs).
+export { TICKER_REFUSALS }
+export const TOKEN_ERROR = 'token must be a contract address (0x and 40 hex digits) or a ticker (1 to 16 letters, digits, dots or dashes)'
 const POOL_ID = /^0x([0-9a-fA-F]{40}|[0-9a-fA-F]{64})$/
 const CHAINS = Object.freeze({ base: 'Base', robinhood: 'Robinhood Chain' })
 const ISSUER_OF_CHAIN = Object.freeze({ base: 'Coinbase', robinhood: 'Robinhood' })
@@ -181,7 +186,9 @@ export function parseInput (raw, { fromText = false } = {}) {
   const num = (v, re) => (typeof v === 'number' ? v : fromText && typeof v === 'string' && re.test(v.trim()) ? Number(v.trim()) : NaN)
   const { chain, token } = raw
   if (typeof chain !== 'string' || !Object.hasOwn(CHAINS, chain)) return { error: 'chain must be one of base, robinhood' }
-  if (typeof token !== 'string' || !ADDRESS.test(token)) return { error: 'token must be the contract address, 0x and 40 hex digits (a ticker is not taken here: find it with find_stock_token or /api/find first)' }
+  // An address, or a ticker the checker resolves to exactly one issuer-listed address first (owner, 15.12: one call per
+  // purchase, as simulate_buy takes it). byAddress says which; a ticker keeps its spelling until it is resolved.
+  if (typeof token !== 'string' || !(ADDRESS.test(token) || TICKER.test(token))) return { error: TOKEN_ERROR }
   if (raw.usd === undefined) return { error: 'usd is required' }
   const usd = num(raw.usd, /^\d{1,7}(\.\d{1,2})?$/)
   if (!Number.isFinite(usd) || usd < USD_MIN || usd > USD_MAX) return { error: `usd must be a number from ${USD_MIN} to ${USD_MAX}` }
@@ -198,7 +205,8 @@ export function parseInput (raw, { fromText = false } = {}) {
   }
   const pol = parsePolicy(raw.policy, { fromText })
   if (pol.error) return pol
-  return { input: { chain, token: token.toLowerCase(), usd: Math.round(usd * 100) / 100, slippageBps, wallet, policy: pol.policy, policySource: pol.source } }
+  const byAddress = ADDRESS.test(token)
+  return { input: { chain, token: byAddress ? token.toLowerCase() : token, byAddress, usd: Math.round(usd * 100) / 100, slippageBps, wallet, policy: pol.policy, policySource: pol.source } }
 }
 
 /**

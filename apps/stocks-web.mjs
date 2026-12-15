@@ -129,6 +129,8 @@ import { heartbeatAnswer } from './health-heartbeat.mjs'
 import { createExample, withExample, cardPage, EXAMPLE, EXAMPLE_CLIENT } from './stocks-dry-run.mjs'
 import { priceExampleHtml, withPriceExample, PRICE_EXAMPLE } from './stocks-price-example.mjs'
 import { createChecker, createCheckRoute, CHECK_PATH, unitsOf as checkUnits } from './stocks-check-before-buy.mjs'
+import { PROMPTS } from './mcp-prompts.mjs'
+import { TICKER, resolveTokenArg, tickerRefusalBody } from '../evm/core/stocks/ticker-arg.mjs'
 import { createFaultLog, watched } from './route-faults.mjs'
 import { createLimitLog, limitsFileOf } from './limit-refusals.mjs'
 import { parseInput as parseCheck, currentOf } from '../evm/core/stocks/check-before-buy.mjs'
@@ -396,6 +398,9 @@ export function mcpDiscovery ({ origin, version, tools, openapi }) {
     version,
     endpoint: { url: `${origin}/mcp`, transport: 'streamable-http', method: 'POST one JSON-RPC message', auth: 'none' },
     tools: tools.map((t) => t.name),
+    // The one call before a purchase, and the prompt that walks an agent through it (owner, 15.12).
+    start_with: 'check_before_buy',
+    prompts: PROMPTS.map((p) => p.name),
     tools_reference: `${origin}/docs/reference/tools.md`,
     registry: { name: MCP_REGISTRY_NAME, entry: MCP_REGISTRY_ENTRY, search: MCP_REGISTRY_SEARCH, earlier_name: 'xyz.proofofstock/proof-of-stock (our older domain, still ours)' },
     server_json: `${origin}/server.json`,
@@ -956,6 +961,8 @@ export function createStocksWeb ({
     b20, pools: sigOpts.pools !== undefined ? sigOpts.pools : poolStore, session: usEquitySession,
     explorers: Object.fromEntries(Object.keys(CHAINS).map((c) => [c, CHAINS[c].explorer || null])),
     dir: sigOpts.dir !== undefined ? sigOpts.dir : (process.env.STP_SIGNALS_DIR || null), webhooks: sigOpts.webhooks || {},
+    // The symbols filter: the ticker rule every tool shares, over simulate_buy's own search (owner, 15.12).
+    resolveSymbol: (c, t) => resolveTokenArg(simData.find, c, t),
     keysDir: sigOpts.keysDir !== undefined ? sigOpts.keysDir : (process.env.STP_PARTNER_KEYS_DIR || sigOpts.dir || process.env.STP_SIGNALS_DIR || null),
   })
   function refreshB20 () {
@@ -2008,7 +2015,8 @@ export function createStocksWeb ({
   // check_before_buy (apps/stocks-check-before-buy.mjs): simulateOf's answer and the passport, under the caller's policy.
   // The passport comes with the issuer's record from the same read of the list (`current`): the halt and the pending
   // multiplier are read from there too, since the passport's latest reading may be up to 30 minutes old.
-  const checker = createChecker({ simulate: (a, ctx) => simulateOf(a, ctx), now, origin: publicOrigin + publicPath,
+  // A ticker is resolved by simulate_buy's own search (simData.find: the matches and the held records).
+  const checker = createChecker({ simulate: (a, ctx) => simulateOf(a, ctx), find: (c, q) => simData.find(c, q), now, origin: publicOrigin + publicPath,
     passport: async (c, a) => {
       const snap = registries.get(c)
       const p = await passportOf(c, a, null, snap)
@@ -2061,6 +2069,8 @@ export function createStocksWeb ({
     passOffer: sitePass ? passOfferOf(sitePass) : null,
     simulate: (args, ctx = {}) => simulateOf(args, { ip: ctx.ip || null, charge: ctx.charge || null, startedAt: ctx.startedAt ?? null, partner: ctx.partner === true }),
     signals: (args) => signals.recent(args),
+    // A ticker for get_stock_passport: the one rule every tool shares, over simulate_buy's own search (owner, 15.12).
+    resolveTicker: (c, t) => resolveTokenArg(simData.find, c, t),
     check: (args, ctx = {}) => checker.run(args, { ip: ctx.ip || null, charge: ctx.charge || null, startedAt: ctx.startedAt ?? null, partner: ctx.partner === true }),
     // simulate_buy or check_before_buy threw inside the MCP server: counted like the HTTP routes' (apps/route-faults.mjs).
     fault: (name) => faults.note('mcp:' + name, 'exception'),
@@ -2963,7 +2973,20 @@ export function createStocksWeb ({
       return send(res, 200, { ...found, ...cov, ...findCode(found, cov), ...heldMatches(chain ? [chain] : Object.keys(CHAINS), q), missing }, undefined, { 'cache-control': 'public, max-age=60' })
     }
     if (sub === '/api/passport') {
-      const r = await passportOf(chain, url.searchParams.get('address'), url.searchParams.get('hours'))
+      // ?ticker= instead of ?address=: the rule every tool shares (evm/core/stocks/ticker-arg.mjs, owner 15.12).
+      let address = url.searchParams.get('address')
+      const ticker = url.searchParams.get('ticker')
+      if (ticker != null) {
+        if (address != null) return send(res, 400, { error: 'pass address or ticker, not both', code: 'bad_arguments' })
+        if (!CHAINS[chain]) return send(res, 400, { error: `chain must be one of ${Object.keys(CHAINS).join(', ')}` })
+        if (!TICKER.test(ticker)) return send(res, 400, { error: 'ticker must be 1 to 16 letters, digits, dots or dashes (TSLA, TSLAc or an ISIN); with a company name, ask /api/find for the address', code: 'bad_arguments' })
+        let t
+        try { t = resolveTokenArg(simData.find, chain, ticker) } catch (e) { return send(res, 503, { error: e && e.public ? e.message : 'registry unavailable' }, undefined, { 'retry-after': '30' }) }
+        if (t.refusal) return send(res, 400, tickerRefusalBody(t, chain, { tool: 'GET /api/passport', nothing: 'No passport was given.' }))
+        address = t.address
+      }
+      const r = await passportOf(chain, address, url.searchParams.get('hours'))
+      if (ticker != null && r.status === 200 && r.body) r.body = { ...r.body, resolved_from_ticker: ticker }
       // The chart's points only for a caller that draws them.
       if (r.status === 200 && url.searchParams.get('series') !== '1') { const { series_points: _sp, ...rest } = r.body; r.body = rest }
       // The decision as a code (evm/core/stocks/answer-codes.mjs), by the same fail-closed rule as the MCP lead.

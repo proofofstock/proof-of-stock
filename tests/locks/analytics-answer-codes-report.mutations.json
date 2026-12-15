@@ -1,0 +1,22 @@
+{
+  "_finding": "Owner, 15.12: the report counts tool:code from the rows, only codes on the closed list, and prints them.",
+  "target": "scripts/stocks/analytics-report.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-analytics.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the report counts any code a row carries",
+      "find": "      if (r.tool && isAnswerCode(r.code)) inc(mcpCodes,",
+      "replace": "      if (r.tool && r.code) inc(mcpCodes,",
+      "expect": "FAIL ...a row with a code off the list is not counted"
+    },
+    {
+      "name": "the report drops the line",
+      "find": "      `- **MCP answer codes** (tool:code, tool calls): ${list(s.mcp_codes || [])}`,\n",
+      "replace": "",
+      "expect": "FAIL ...and the report prints them on their own line"
+    }
+  ]
+}

@@ -55,13 +55,14 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { isAnswerCode } from '../evm/core/stocks/answer-codes.mjs'
 
 export const BOT_UA = /bot|crawl|spider|slurp|preview|curl|wget|python|go-http|headless|httpx|axios|node-fetch|undici|scan|monitor|uptime|facebookexternalhit|whatsapp|telegram|discord|slack|embedly|okhttp|java\/|libwww|zgrab|masscan|nuclei|lighthouse|pingdom/i
 const PAGE = /^\/(|history|status|docs\/(?:[A-Za-z0-9_.-]+\/){0,3}[A-Za-z0-9_.-]{1,80})$/
 const ADDRESS = /^0x[0-9a-f]{40}$/
 const SYMBOL = /^[A-Za-z0-9.]{1,12}$/
 const HOST = /^[a-z0-9.-]{1,80}$/
-const MCP_METHODS = new Set(['initialize', 'ping', 'tools/list', 'tools/call', 'notifications/initialized'])
+const MCP_METHODS = new Set(['initialize', 'ping', 'tools/list', 'tools/call', 'notifications/initialized', 'prompts/list', 'prompts/get'])
 const CLIENT = /^[A-Za-z][A-Za-z0-9 ._-]{0,39}$/
 // A network label as apps/stocks-asn.mjs makes it; anything else the lookup returns is not written.
 const NET = /^AS\d{1,10}( [\x20-\x7e]{1,48})?$/
@@ -204,6 +205,16 @@ export function verdictsOf (body) {
   if (body && Array.isArray(body.results)) for (const r of body.results.slice(0, 500)) add(verdictClassOf(r))
   else add(verdictClassOf(body))
   return out
+}
+/**
+ * The answer code of an MCP tool's reply (evm/core/stocks/answer-codes.mjs): the tool's own, or a protocol error's
+ * data.code. Only a code on the closed list is kept; anything else is null. Never an argument, an address or an amount
+ * (owner, 15.12: which answers agents get, as counts).
+ */
+export function mcpCodeOf (json) {
+  const j = json && typeof json === 'object' ? json : null
+  const c = j?.result?.structuredContent?.code ?? j?.error?.data?.code ?? null
+  return isAnswerCode(c) ? c : null
 }
 /** The classes of an MCP tool's reply: its structured answer, unknown for a tool error, null for a protocol error. */
 export function mcpVerdicts (json) {
@@ -608,7 +619,8 @@ export function createAnalytics ({ dir = process.env.STP_ANALYTICS_DIR || null, 
       const verdicts = tool && VERDICT_TOOLS.includes(tool) ? cleanVerdicts(mcpVerdicts(reply)) : null
       let net = null
       try { const n = network(ip); net = typeof n === 'string' && NET.test(n) ? n : null } catch { net = null }
-      const row = { kind: 'mcp', ...b, method, tool, client, app, net, ...(verdicts ? { verdicts } : {}) }
+      const code = method === 'tools/call' ? mcpCodeOf(reply) : null
+      const row = { kind: 'mcp', ...b, method, tool, client, app, net, ...(verdicts ? { verdicts } : {}), ...(code ? { code } : {}) }
       hold(row.visitor, ip, net, client, method === 'tools/call')
       write(row)
       // A browser on the MCP endpoint is a page (our demo, the agent-test page), not an agent.

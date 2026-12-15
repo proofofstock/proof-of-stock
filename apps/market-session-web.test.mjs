@@ -135,6 +135,12 @@ try {
   check('simulate_buy: market in every answer, a refusal too; a look-alike is still refused after the close', sb.structuredContent.outcome === 'refused' && sb.structuredContent.verdict.reason === 'impostor' && keysOf(sb.structuredContent.market) === KEYS && sb.structuredContent.market.session === 'post')
   const cb = await mcp('check_before_buy', { chain: 'base', token: IMP, usd: 100 })
   check('check_before_buy: market, and a look-alike still denied after the close, its lead the decision (no issuer price to speak of)', cb.structuredContent.decision === 'deny' && keysOf(cb.structuredContent.market) === KEYS && cb.structuredContent.market.note && cb.content[0].text.startsWith('DENY '), cb.content[0].text.slice(0, 200))
+  // A ticker on the real site (owner, 15.12): resolved by simulate_buy's own search to the issuer's address, never to
+  // the look-alike that carries the same symbol; a miss is refused with its reason.
+  const ct = await mcp('check_before_buy', { chain: 'base', token: 'NVDAc', usd: 100 })
+  check('check_before_buy by ticker on the site: resolved from the ticker to the issuer\'s address, never the look-alike', ct.structuredContent.resolved_from_ticker === 'NVDAc' && JSON.stringify(ct.structuredContent).includes(LISTED) && !JSON.stringify(ct.structuredContent).includes(IMP) && ct.structuredContent.code !== 'bad_arguments', JSON.stringify(ct.structuredContent).slice(0, 300))
+  const cz = await mcp('check_before_buy', { chain: 'base', token: 'ZZZZ', usd: 100 })
+  check('...and a ticker the list does not hold is refused, ticker_not_exact, fix_arguments', cz.isError === true && cz.structuredContent.reason === 'ticker_not_exact' && cz.structuredContent.action === 'fix_arguments', JSON.stringify(cz.structuredContent))
 } catch (e) {
   check('the run', false, e && e.stack)
 } finally {

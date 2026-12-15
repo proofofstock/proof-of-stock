@@ -1,0 +1,22 @@
+{
+  "_finding": "Owner, 15.12: check_before_buy takes a ticker and resolves it to exactly one issuer-listed address by simulate_buy's own search, or refuses with bad_arguments, a closed reason and the candidates; it never guesses. The core parser takes the ticker as written.",
+  "target": "evm/core/stocks/check-before-buy.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/check-before-buy.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the parser refuses a ticker again",
+      "find": "!(ADDRESS.test(token) || TICKER.test(token))",
+      "replace": "!ADDRESS.test(token)",
+      "expect": "FAIL a ticker is taken as written, byAddress false"
+    },
+    {
+      "name": "the parser lowercases a ticker",
+      "find": "token: byAddress ? token.toLowerCase() : token, byAddress,",
+      "replace": "token: token.toLowerCase(), byAddress,",
+      "expect": "FAIL a ticker is taken as written, byAddress false"
+    }
+  ]
+}

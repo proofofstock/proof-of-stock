@@ -5,7 +5,7 @@
 //
 // Run: node apps/stocks-check-before-buy.test.mjs
 import http from 'node:http'
-import { createChecker, createCheckRoute, CHECK_TOOLS, CHECK_PATH, checkToolCall } from './stocks-check-before-buy.mjs'
+import { createChecker, createCheckRoute, CHECK_TOOLS, CHECK_PATH, checkToolCall, TICKER_REFUSALS } from './stocks-check-before-buy.mjs'
 import { createMcpHttp, toolsFor } from './stocks-mcp-http.mjs'
 import { readJsonBody } from './stocks-agent-test.mjs'
 import { batchUnits } from './stocks-web.mjs'
@@ -40,7 +40,15 @@ const SEQ_UP = { state: 'up', reason: null, status_since: '2026-06-01T00:00:00.0
 const CURRENT = currentOf({ address: A, reference: { kind: 'nav_total_return', halted: null }, multiplier: 1, multiplier_pending: null })
 
 // A fake site: simulateOf answers from simulate.mjs's own assemble; every call is logged in order.
-function site ({ simStatus = 200, simBody = null, busy = false, current = CURRENT } = {}) {
+// The site's search for a ticker (simulate_buy's data.find): exact matches, name matches, held records.
+const B2 = '0x' + 'b2'.repeat(20)
+const FOUND = {
+  TSLAC: { match: 'exact', matches: [{ chain: 'base', symbol: 'TSLAc', address: A, match_quality: 'exact' }], held: [] },
+  TWO: { match: 'exact', matches: [{ chain: 'base', symbol: 'TWO', address: A, match_quality: 'exact' }, { chain: 'base', symbol: 'TWO', address: B2, match_quality: 'exact' }], held: [] },
+  ONRH: { match: 'exact', matches: [{ chain: 'robinhood', symbol: 'ONRH', address: B2, match_quality: 'exact' }], held: [] },
+  TESLA: { match: 'fuzzy', matches: [{ chain: 'base', symbol: 'TSLAc', address: A, match_quality: 'name' }], held: [] },
+}
+function site ({ simStatus = 200, simBody = null, busy = false, current = CURRENT, withFind = true } = {}) {
   const calls = []
   const simulate = async (args, ctx) => {
     calls.push(['simulate', args, ctx])
@@ -51,7 +59,13 @@ function site ({ simStatus = 200, simBody = null, busy = false, current = CURREN
   }
   // The site's passport comes with the issuer's record from the same read of the list (currentOf).
   const pass = async (c, a) => { calls.push(['passport', c, a]); return { status: 200, body: passport, ...(current ? { current } : {}) } }
-  return { calls, checker: createChecker({ simulate, passport: pass, now: () => NOW, origin: 'https://example.test' }) }
+  const find = (c, q) => {
+    calls.push(['find', c, q])
+    const f = FOUND[String(q).toUpperCase()] || { match: 'none', matches: [], held: [] }
+    const matches = f.matches.filter((m) => m.chain === c)
+    return { coverage_verdict: 'definite', ...f, match: matches.length ? f.match : 'none', matches }
+  }
+  return { calls, checker: createChecker({ simulate, passport: pass, ...(withFind ? { find } : {}), now: () => NOW, origin: 'https://example.test' }) }
 }
 
 console.log('the order of the calls')
@@ -74,7 +88,7 @@ console.log('the order of the calls')
   const n = await none.checker.run({ chain: 'base', token: A, usd: 25 })
   check('a passport with no record of the list now: unknown, never allow on the reading alone', n.body.decision === 'unknown' && n.body.unchecked.includes('trading_not_halted'))
   const bad = site()
-  const b = await bad.checker.run({ chain: 'base', token: 'TSLA', usd: 25 })
+  const b = await bad.checker.run({ chain: 'base', token: A, usd: 0 })
   check('bad arguments: a 400 and no call at all', b.status === 400 && bad.calls.length === 0)
   const busy = site({ busy: true })
   const bz = await busy.checker.run({ chain: 'base', token: A, usd: 25 })
@@ -92,6 +106,35 @@ console.log('the order of the calls')
   const throws = createChecker({ simulate: site().checker ? (async (a) => ({ status: 200, body: simAssemble({ input: simParse(a).input, verify: listed, listProof: LP, passport, quote, stable: USDC, decimals: 8, transfers: { state: 'open' }, now: NOW }) })) : null, passport: async () => { throw new Error('boom') }, now: () => NOW })
   const t = await throws.run({ chain: 'base', token: A, usd: 25 })
   check('a passport that throws is no passport: unknown, never allow', t.status === 200 && t.body.decision === 'unknown')
+}
+
+console.log('a ticker, one call (owner, 15.12)')
+{
+  const s = site()
+  const r = await s.checker.run({ chain: 'base', token: 'TSLAc', usd: 25 })
+  check('a ticker with one exact issuer-listed match is resolved first, then simulate_buy and the passport of that address', s.calls.map((c) => c[0]).join() === 'find,simulate,passport' && s.calls[1][1].token === A && s.calls[2][2] === A, s.calls.map((c) => c[0]).join())
+  check('the search is asked on the chain the caller named', s.calls[0][1] === 'base' && s.calls[0][2] === 'TSLAc', JSON.stringify(s.calls[0]))
+  check('...the answer names the contract it resolved to, at the top and first in its sentence', r.body.token_address === A && r.body.token === A && r.body.summary.startsWith(`The ticker resolved to ${A} on Base, the issuer-listed token; this answer is for that exact contract only`), r.body.summary)
+  const oc = site(), ro = await oc.checker.run({ chain: 'base', token: 'ONRH', usd: 25 })
+  check('a ticker listed only on the other chain is refused on this one, nothing quoted', ro.status === 400 && ro.body.reason === 'ticker_not_exact' && !JSON.stringify(ro.body).includes(B2) && oc.calls.map((c) => c[0]).join() === 'find', JSON.stringify(ro.body))
+  const ur = createChecker({ simulate: async () => { throw new Error('not asked') }, passport: async () => ({ status: 200, body: {} }), find: () => ({ match: 'none', matches: [], held: [], coverage_verdict: 'partial' }), now: () => NOW, origin: 'https://example.test' })
+  const ru = await ur.run({ chain: 'base', token: 'TSLAc', usd: 25 })
+  check('a list not read fresh is a 503 to ask again, never "no issuer-listed token has that ticker"', ru.status === 503 && ru.headers?.['retry-after'] === '30' && /could not be read/.test(ru.body.error) && !/has exactly that ticker/.test(ru.body.error), JSON.stringify(ru))
+  check('...the same decision as by address, and the answer names the ticker it was resolved from', r.status === 200 && r.body.decision === 'allow' && r.body.code === 'buy_allowed' && r.body.resolved_from_ticker === 'TSLAc' && r.body.links.passport.includes(A), JSON.stringify([r.body.decision, r.body.resolved_from_ticker]))
+  const a = site(), ra = await a.checker.run({ chain: 'base', token: 'TWO', usd: 25 })
+  check('an ambiguous ticker is refused with bad_arguments, reason ticker_ambiguous and both candidates; nothing quoted', ra.status === 400 && ra.body.code === 'bad_arguments' && ra.body.reason === 'ticker_ambiguous' && ra.body.candidates.map((c) => c.address).join() === [A, B2].join() && a.calls.map((c) => c[0]).join() === 'find', JSON.stringify(ra.body))
+  check('...its sentence names the count and the addresses, never a pick', /^2 issuer-listed tokens on Base have exactly that ticker or ISIN, and none is picked for you: /.test(ra.body.error) && ra.body.error.includes(B2) && !/TWO/.test(ra.body.error), ra.body.error)
+  const n = site(), rn = await n.checker.run({ chain: 'base', token: 'tesla', usd: 25 })
+  check('a ticker with name matches only is refused, ticker_not_exact, with the candidates; never the closest guessed', rn.status === 400 && rn.body.reason === 'ticker_not_exact' && rn.body.candidates[0]?.address === A && n.calls.map((c) => c[0]).join() === 'find', JSON.stringify(rn.body))
+  const z = site(), rz = await z.checker.run({ chain: 'base', token: 'ZZZZ', usd: 25 })
+  check('a ticker with no match at all is ticker_not_exact with no candidates, and says to search', rz.status === 400 && rz.body.reason === 'ticker_not_exact' && rz.body.candidates.length === 0 && /find_stock_token/.test(rz.body.error), rz.body.error)
+  const nf = site({ withFind: false }), rf = await nf.checker.run({ chain: 'base', token: 'TSLAc', usd: 25 })
+  check('a checker without the search refuses a ticker, never quotes it', rf.status === 400 && nf.calls.length === 0)
+  const bad = site(), rb = await bad.checker.run({ chain: 'base', token: 'not a ticker!', usd: 25 })
+  check('a token that is neither an address nor a ticker is refused as before', rb.status === 400 && /^token must be a contract address \(0x and 40 hex digits\) or a ticker/.test(rb.body.error))
+  check('the refusal reasons are simulate_buy\'s own, closed', TICKER_REFUSALS.join() === 'ticker_not_exact,ticker_ambiguous')
+  const mt = await checkToolCall((x) => site().checker.run(x), { chain: 'base', token: 'TWO', usd: 25 }, {}, { text: (o, l) => ({ o, l }), fail: (m, c) => ({ isError: true, m, c }) })
+  check('MCP: an ambiguous ticker is an error result with code bad_arguments / fix_arguments, the reason and the candidates as data', mt.isError === true && mt.structuredContent?.code === 'bad_arguments' && mt.structuredContent?.action === 'fix_arguments' && mt.structuredContent?.reason === 'ticker_ambiguous' && mt.structuredContent?.candidates.length === 2 && mt.content[0].text.includes(B2), JSON.stringify(mt))
 }
 
 console.log('over HTTP')
@@ -151,7 +194,7 @@ console.log('over MCP')
   const none = await checkToolCall(undefined, {}, {}, { text: (o) => o, fail: (m) => ({ isError: true, m }) })
   check('a server without the checker says so', none.isError && /not available/.test(none.m))
   const units = (args) => batchUnits(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'check_before_buy', arguments: args } }))
-  check('the MCP charge: 10, 15 with a wallet, 1 for arguments that do not parse', units({ chain: 'base', token: A, usd: 25 }) === 10 && units({ chain: 'base', token: A, usd: 25, wallet: W }) === 15 && units({ chain: 'base', token: 'TSLA', usd: 25 }) === 1)
+  check('the MCP charge: 10, 15 with a wallet, 1 for arguments that do not parse', units({ chain: 'base', token: A, usd: 25 }) === 10 && units({ chain: 'base', token: A, usd: 25, wallet: W }) === 15 && units({ chain: 'base', token: 'not a ticker!', usd: 25 }) === 1 && units({ chain: 'base', token: 'TSLAc', usd: 25 }) === 10)
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

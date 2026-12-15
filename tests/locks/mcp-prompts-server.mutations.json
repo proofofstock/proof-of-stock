@@ -1,0 +1,28 @@
+{
+  "_finding": "Owner, 15.12: the HTTP MCP server says it has prompts and answers prompts/list and prompts/get.",
+  "target": "apps/stocks-mcp-http.mjs",
+  "runner": [
+    "node",
+    "apps/mcp-prompts.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "initialize hides the prompts",
+      "find": "capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },",
+      "replace": "capabilities: { tools: { listChanged: false } },",
+      "expect": "FAIL initialize says the server has prompts"
+    },
+    {
+      "name": "prompts/list is not answered",
+      "find": "      case 'prompts/list': return reply({ prompts: PROMPTS })\n",
+      "replace": "",
+      "expect": "FAIL prompts/list names safe_buy"
+    },
+    {
+      "name": "prompts/get errors are said as unavailable",
+      "find": "{ const g = getPrompt(msg.params); return g.error ? error(g.error.code, g.error.message) : reply(g.result) }",
+      "replace": "{ const g = getPrompt(msg.params); return g.error ? error(-32603, g.error.message) : reply(g.result) }",
+      "expect": "FAIL an unknown chain: a JSON-RPC -32602 error with our own sentence"
+    }
+  ]
+}

@@ -65,6 +65,34 @@ console.log('what a row holds')
   check('a salt of another day is never used: yesterday cannot be recomputed', rowsOf(dir).filter((r) => r.at.startsWith('2026-11-10')).at(-1).visitor !== rows[0].visitor)
 }
 
+console.log('the answer code of a tool call, and only that (owner, 15.12)')
+{
+  const dir = path.join(tmp, 'codes')
+  const an = createAnalytics({ dir, now: () => Date.parse('2026-11-10T10:00:00Z'), log: () => {} })
+  const ua = { 'user-agent': 'claude-code/2' }
+  const call = (name, args) => JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } })
+  const T2 = ['check_before_buy', 'find_stock_token', 'list_stock_tokens']
+  an.mcp('203.0.113.5', ua, call('check_before_buy', { chain: 'base', token: A, usd: 4321.5, wallet: '0x' + '77'.repeat(20) }), T2, { jsonrpc: '2.0', id: 1, result: { structuredContent: { code: 'buy_allowed', action: 'buy_ok', decision: 'allow', token: A } } })
+  an.mcp('203.0.113.5', ua, call('check_before_buy', { chain: 'base', token: 'TWO', usd: 25 }), T2, { jsonrpc: '2.0', id: 1, result: { isError: true, structuredContent: { code: 'bad_arguments', action: 'fix_arguments', reason: 'ticker_ambiguous', candidates: [{ address: A }] } } })
+  an.mcp('203.0.113.5', ua, call('find_stock_token', { chain: 'base', query: 'x' }), T2, { jsonrpc: '2.0', id: 1, error: { code: -32602, message: 'invalid arguments', data: { code: 'bad_arguments', action: 'fix_arguments' } } })
+  an.mcp('203.0.113.5', ua, call('list_stock_tokens', { chain: 'base' }), T2, { jsonrpc: '2.0', id: 1, result: { structuredContent: { code: 'made_up_code' } } })
+  an.mcp('203.0.113.5', ua, JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }), T2, { jsonrpc: '2.0', id: 2, result: { tools: [], code: 'buy_allowed' } })
+  an.mcp('203.0.113.5', ua, JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'prompts/get', params: { name: 'safe_buy' } }), T2, { jsonrpc: '2.0', id: 3, result: {} })
+  const rows = rowsOf(dir), text = fs.readFileSync(path.join(dir, 'hits-2026-11-10.jsonl'), 'utf8')
+  check('a tool call keeps its answer code: the tool\'s own, or a protocol error\'s data.code', rows[0].code === 'buy_allowed' && rows[1].code === 'bad_arguments' && rows[2].code === 'bad_arguments', JSON.stringify(rows.map((r) => r.code)))
+  check('...a code off the closed list is not kept, and a call that is not a tool call keeps none', !('code' in rows[3]) && !('code' in rows[4]) && !('code' in rows[5]))
+  check('...and nothing else of the answer or the arguments: no address, amount, ticker, reason or candidates', !text.includes(A.slice(2, 12)) && !text.includes('4321') && !text.includes('7777') && !text.includes('TWO') && !text.includes('ticker_ambiguous') && !text.includes('candidates'))
+  check('prompts/list and prompts/get are counted by name, not as "other"', rows[5].method === 'prompts/get')
+  const s = summarise(rows)
+  check('the report counts them as tool:code', JSON.stringify(s.mcp_codes) === JSON.stringify([['check_before_buy:buy_allowed', 1], ['check_before_buy:bad_arguments', 1], ['find_stock_token:bad_arguments', 1]]), JSON.stringify(s.mcp_codes))
+  const forged = summarise([...rows, { ...rows[0], code: 'x'.repeat(10) }, { ...rows[0], code: 'buy_allowed\nsecret' }])
+  check('...a row with a code off the list is not counted, as written or forged', forged.mcp_codes.length === 3 && forged.mcp_codes[0][1] === 1, JSON.stringify(forged.mcp_codes))
+  const rd = path.join(tmp, 'codes-rep'); fs.mkdirSync(rd)
+  fs.writeFileSync(path.join(rd, 'hits-2026-11-10.jsonl'), rows.map((r) => JSON.stringify(r)).join('\n') + '\n')
+  const md = report({ dir: rd, days: 1, today: '2026-11-10' })
+  check('...and the report prints them on their own line', md.includes('**MCP answer codes** (tool:code, tool calls): check_before_buy:buy_allowed 1, check_before_buy:bad_arguments 1, find_stock_token:bad_arguments 1'), md.split('\n').find((l) => l.includes('answer codes')))
+}
+
 console.log('a restart keeps the day\'s pseudonyms (owner, 09.12)')
 {
   let t = Date.parse('2026-11-10T10:00:00Z')

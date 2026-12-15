@@ -134,7 +134,7 @@ function siteData (s, now) {
   const minted = chain === 'base' ? s.issuer !== 'not_minted' : null
   return {
     snapshot: () => snap,
-    find: (c, q) => ({ match: q === 'TSLA' ? 'exact' : 'fuzzy', matches: q === 'TSLA' || q === 'TS' ? [{ chain: c, symbol: 'TSLAc', address: T, match_quality: q === 'TSLA' ? 'exact' : 'prefix' }] : [] }),
+    find: (c, q) => ({ coverage_verdict: 'definite', match: q === 'TSLA' ? 'exact' : 'fuzzy', matches: q === 'TSLA' || q === 'TS' ? [{ chain: c, symbol: 'TSLAc', address: T, match_quality: q === 'TSLA' ? 'exact' : 'prefix' }] : [] }),
     verify: (c, a) => (s.issuer === 'registry_unavailable' ? { status: 'unavailable', body: { error: 'registry unavailable', registry_age_s: 9999 } } : { status: 'ok', body: body(a) }),
     listProof: () => ({ registry_hash: 'sha256:' + 'ab'.repeat(32) }),
     passport: async () => {

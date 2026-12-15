@@ -1,0 +1,16 @@
+{
+  "_finding": "Owner, 15.12: check_before_buy takes a ticker and resolves it to exactly one issuer-listed address by simulate_buy's own search, or refuses with bad_arguments, a closed reason and the candidates; it never guesses. On the site the search is simulate_buy's data.find; a site without it would refuse every ticker.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/market-session-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the site checker gets no search",
+      "find": "find: (c, q) => simData.find(c, q), now,",
+      "replace": "now,",
+      "expect": "FAIL check_before_buy by ticker on the site"
+    }
+  ]
+}

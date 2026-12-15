@@ -35,7 +35,8 @@
 //   (STP_AGGREGATOR_PER_S), and no client key may take more than its share of a second (AGGREGATOR_SHARE), so a few
 //   addresses varying the amount past the cache cannot keep every other caller at "busy".
 
-import { assemble, refusalOf, resolveTicker, minReceived, selectPrimary, selectOnly, yardstickReference, bestExit, otherExitMatters, QUOTE_TTL_S } from '../evm/core/stocks/simulate.mjs'
+import { resolveTokenArg } from '../evm/core/stocks/ticker-arg.mjs'
+import { assemble, refusalOf, minReceived, selectPrimary, selectOnly, yardstickReference, bestExit, otherExitMatters, QUOTE_TTL_S } from '../evm/core/stocks/simulate.mjs'
 // The seconds of validity a cached quote must still have to be reused: the time the rest of an answer may take.
 export const CACHE_SPARE_S = 5
 import { rpcUrlOf, rpcUrlsOf } from '../scripts/stocks/onchain-pools.mjs'
@@ -251,9 +252,9 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
     const snapshot = data.snapshot(chain)
     let address = input.byAddress ? input.token : null
     if (!address) {
-      let found
-      try { found = data.find(chain, input.token) } catch (e) { return unavailable({ error: e && e.public ? e.message : `the ${chain} registry is not loaded yet` }) }
-      const r = resolveTicker(found, chain)
+      // The one ticker rule every tool shares (evm/core/stocks/ticker-arg.mjs): the issuer's list only, never a look-alike.
+      let r
+      try { r = resolveTokenArg(data.find, chain, input.token) } catch (e) { return unavailable({ error: e && e.public ? e.message : `the ${chain} registry is not loaded yet` }) }
       if (r.refusal) return { status: 200, body: assemble({ input, refusal: r.refusal, candidates: r.candidates, listProof: data.listProof(chain, snapshot), stable: C.stable, links, now: t0 }) }
       // A held record goes through the verdict like any address, and gets its 503 with its reason there.
       address = r.address

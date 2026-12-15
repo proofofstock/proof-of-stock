@@ -82,6 +82,7 @@ try {
   const wk = (() => { try { return JSON.parse(seen.get(`${ORIGIN}/.well-known/mcp.json`)?.body) } catch (_) { return {} } })()
   check('mcp.json names the endpoint on this site, its transport, and the registry entry and name server.json publishes', wk.endpoint?.url === `${ORIGIN}/mcp` && wk.endpoint?.transport === 'streamable-http' && wk.registry?.entry === REGISTRY_ENTRY && wk.registry?.name === serverJson.name && wk.name === serverJson.name)
   check('...lists the tools the endpoint offers', Array.isArray(wk.tools) && wk.tools.includes('get_stock_passport') && wk.tools.includes('check_before_buy'))
+  check('...lists check_before_buy first, says to start with it, and names the safe_buy prompt (owner, 15.12)', wk.tools?.[0] === 'check_before_buy' && wk.start_with === 'check_before_buy' && JSON.stringify(wk.prompts) === JSON.stringify(['safe_buy']), JSON.stringify([wk.tools?.[0], wk.start_with, wk.prompts]))
   check('...and says it is our own file, not a format a spec defines', /no MCP specification defines this path/.test(wk.about || ''))
   check('/server.json is the file published to the registry, byte for byte', seen.get(`${ORIGIN}/server.json`)?.body === serverJsonText)
 

@@ -1,0 +1,22 @@
+{
+  "_finding": "Owner, 15.12: /.well-known/mcp.json says to start with check_before_buy and names the safe_buy prompt.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/agent-eye.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "mcp.json stops saying where to start",
+      "find": "    start_with: 'check_before_buy',\n",
+      "replace": "",
+      "expect": "FAIL ...lists check_before_buy first, says to start with it"
+    },
+    {
+      "name": "mcp.json drops the prompts",
+      "find": "    prompts: PROMPTS.map((p) => p.name),\n",
+      "replace": "",
+      "expect": "FAIL ...lists check_before_buy first, says to start with it"
+    }
+  ]
+}
