@@ -193,11 +193,14 @@ export async function kyberQuote ({ fetchImpl, chain, tokenIn, tokenOut, amountI
   // no pool we can read (neither a 20-byte address nor a v4 pool id), so that no pool of the route goes unchecked.
   const ids = swaps.map((s) => low(s.pool))
   const poolIds = ids.every((a) => ADDRESS.test(a) || POOL_ID.test(a)) ? [...new Set(ids)] : null
+  // The pools of the route that trade the token bought (a swap that takes it in or hands it out): the stock's own pools,
+  // which check_before_buy judges by pool life; the others are hops between other tokens (USDC, WETH), named, not judged.
+  const stockPoolIds = poolIds ? [...new Set(swaps.filter((s) => low(s.tokenOut) === low(tokenOut) || low(s.tokenIn) === low(tokenOut)).map((s) => low(s.pool)))] : null
   const gas = numOrNull(rs.gas), gasUsd = numOrNull(rs.gasUsd)
   return {
     result: 'ok', source: 'kyberswap', amountIn: rs.amountIn, amountOut: rs.amountOut, quotedAt: at,
     gasUnits: gas != null && gas > 0 ? gas : null, gasUsd, gasBasis: 'aggregator_estimate',
-    route: { kind: 'aggregator', pools, hops: Math.max(...rs.route.map((x) => x.length)), splits: rs.route.length, pool_ids: poolIds },
+    route: { kind: 'aggregator', pools, hops: Math.max(...rs.route.map((x) => x.length)), splits: rs.route.length, pool_ids: poolIds, stock_pool_ids: stockPoolIds },
     poolAddresses, deliveringPool: delivering ? low(delivering.pool) : null, deliveringPools, deliveringV4, deliveringOpaque, receivingPools, receivingV4, receivingOpaque, singlePool: singlePoolOf(rs), routePools: [...new Set(swaps.map((s) => low(s.pool)))], routeSummary: rs,
   }
 }

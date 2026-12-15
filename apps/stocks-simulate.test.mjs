@@ -159,8 +159,9 @@ console.log('the quotes are held to what was asked')
     return [leg(a1, o1, pools[0]), leg(a - a1, o - o1, pools[1])] }
   const multi = await run(world('robinhood', { kyber: ({ rs, sell }) => ({ status: 200, body: { code: 0, data: { routeSummary: sell ? rs : { ...rs, route: splitRoute(rs, [[P1, P2], [P3, P1]]) } } } }) }))
   check('...a route of two splits and two hops names all its pools, each once, in lowercase', multi.body.quote.result === 'ok' && JSON.stringify(multi.body.quote.route.pool_ids) === JSON.stringify([P1.toLowerCase(), P2, P3]), JSON.stringify(multi.body.quote.route))
+  check('...and the stock\'s own pools apart (stock_pool_ids: a swap that hands the token out or takes it in), the USDC-side hop P3 not among them', JSON.stringify(multi.body.quote.route.stock_pool_ids) === JSON.stringify([P2, P1.toLowerCase()]), JSON.stringify(multi.body.quote.route))
   const mixed = await run(world('robinhood', { kyber: ({ rs, sell }) => ({ status: 200, body: { code: 0, data: { routeSummary: sell ? rs : { ...rs, route: splitRoute(rs, [[P1, P2], [P3, 'pool-7']]) } } } }) }))
-  check('...one unreadable hop among readable ones: pool_ids is null, never the readable ones alone', mixed.body.quote.result === 'ok' && mixed.body.quote.route.pool_ids === null, JSON.stringify(mixed.body.quote.route))
+  check('...one unreadable hop among readable ones: pool_ids is null, never the readable ones alone', mixed.body.quote.result === 'ok' && mixed.body.quote.route.pool_ids === null && mixed.body.quote.route.stock_pool_ids === null, JSON.stringify(mixed.body.quote.route))
   const unnamed = await run(world('robinhood', { kyber: ({ rs, sell }) => ({ status: 200, body: { code: 0, data: { routeSummary: sell ? rs : { ...rs, route: [[{ ...rs.route[0][0], pool: 'pool-7' }]] } } } }) }))
   check('...a hop whose pool cannot be read: pool_ids is null, never the pools that could be', unnamed.body.quote.result === 'ok' && unnamed.body.quote.route.pool_ids === null, JSON.stringify(unnamed.body.quote.route))
 }

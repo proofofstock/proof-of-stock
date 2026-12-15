@@ -567,8 +567,10 @@ and `unverified_rules`, the rules by name. An allow on facts read only is `allow
 name a `simulated_buy` held on a quote alone, when no wallet was given and so no dry run of the buy was made
 (`basis: "quote_only"`, since 15.12): not a rule with nothing to read, since a wallet gets the dry run, but not a read
 of this buy either. So do they name a drained-pool rule held on the silence of the deepest pool alone, for a route that
-also goes through pools whose life we do not serve (`basis: "deepest_pool_only"`, since 15.12): every pool of the route
-is read for a recorded fall, but only the deepest pool's quiet is believed.
+also goes through a pool of the stock pool life does not track (`basis: "deepest_pool_only"`, since 15.12): every pool
+of the route is read for a recorded fall, but only the deepest pool's quiet is believed. Every pool pool life does
+track is judged by its own life, and a hop between two other tokens, such as USDC to WETH, is not the stock's pool and
+is named, not judged.
 
 ## How we check ourselves
 

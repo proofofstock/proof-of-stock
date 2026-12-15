@@ -32,15 +32,27 @@
     },
     {
       "name": "a fall pool life is still holding is not handed to the guard",
-      "find": "    const pendingFall = pend && (pend.kind === 'drop' || pend.kind === 'drained') ? { kind: pend.kind, since: pend.since ?? null } : null",
-      "replace": "    const pendingFall = null",
+      "find": "    const pendOf = (p) => { const pend = recs[p].pending; return pend && (pend.kind === 'drop' || pend.kind === 'drained') ? { kind: pend.kind, since: pend.since ?? null } : null }",
+      "replace": "    const pendOf = (p) => null",
       "expect": "FAIL a fall pool life is still holding is said (pending_fall), so no silence is taken from it; none is null"
     },
     {
       "name": "a revival being held is handed on as a fall",
-      "find": "const pendingFall = pend && (pend.kind === 'drop' || pend.kind === 'drained') ?",
-      "replace": "const pendingFall = pend ?",
+      "find": "return pend && (pend.kind === 'drop' || pend.kind === 'drained') ?",
+      "replace": "return pend ?",
       "expect": "FAIL ...a revival being held is not a fall"
+    },
+    {
+      "name": "lifeOf serves only the deepest pool's life",
+      "find": "      .slice(0, POOL_LIVES_MAX).map(lifeOfPool)",
+      "replace": "      .slice(0, 1).map(lifeOfPool)",
+      "expect": "FAIL lifeOf serves every tracked pool with its life: alive deepest first, then the drained one, each with its pending fall"
+    },
+    {
+      "name": "pool_lives leaves out the pending fall",
+      "find": "  const lifeOfPool = (p) => ({ ...publicPool(p, recs[p]), last_event: lastOf(p), pending_fall: pendOf(p) })",
+      "replace": "  const lifeOfPool = (p) => ({ ...publicPool(p, recs[p]), last_event: lastOf(p), pending_fall: p === key ? pendOf(p) : null })",
+      "expect": "FAIL lifeOf serves every tracked pool with its life: alive deepest first, then the drained one, each with its pending fall"
     }
   ]
 }

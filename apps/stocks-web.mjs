@@ -1420,7 +1420,9 @@ export function createStocksWeb ({
     if (inRegistry && p.latest && p.latest.liquidity) {
       const life = poolStore.lifeOf(chain, addr, { pool: p.latest.dex_pool })
       // pool_life_error: the last refresh of pool life failed and this is its last good copy (null when it read).
-      p.latest.liquidity = { ...p.latest.liquidity, deepest_pool_life: life.pool, pool_events_24h: life.recent, pool_life_error: life.error ?? null }
+      // pool_lives: every tracked pool of the token with its life (owner, 15.12): check_before_buy judges each stock pool
+      // of a route by it, not only the deepest.
+      p.latest.liquidity = { ...p.latest.liquidity, deepest_pool_life: life.pool, pool_lives: life.pools, pool_events_24h: life.recent, pool_life_error: life.error ?? null }
     }
     if (p.resembles && p.resembles.registry_address && lr.held.has(p.resembles.registry_address)) p.resembles = { ...p.resembles, registry_address: null }
     // The one publication gate (claimGateOf): no resemblance and no impostor listing for an address another issuer's

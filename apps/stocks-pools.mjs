@@ -38,6 +38,9 @@ export const publicPoolEvent = (e) => ({ event: e.event, at: e.at, source: e.sou
 /** What the public sees of a pool's record. */
 export const publicPool = (pool, r) => ({ pool, dex_id: r.dex_id ?? null, state: r.state, born_at: r.born_at, born_source: r.born_source, peak_usd: r.peak_usd, peak_at: r.peak_at, last_usd: r.last_usd, last_at: r.last_at })
 
+/** How many of a token's tracked pools the passport serves the life of (pool_lives), alive and deepest first. */
+export const POOL_LIVES_MAX = 20
+
 export function createPoolStore ({ roots, now = () => Date.now(), log = () => {} }) {
   const state = new Map() // chain -> { tokens, events (oldest first), byToken: Map, startedAt, error }
 
@@ -94,7 +97,9 @@ export function createPoolStore ({ roots, now = () => Date.now(), log = () => {}
   }
 
   /**
-   * The deepest alive pool of a token in the recorder's state, with its life, for the passport; and the token's
+   * The deepest alive pool of a token in the recorder's state, with its life, for the passport; every tracked pool of
+   * the token with its life (`pools`, alive and deepest first, at most POOL_LIVES_MAX), so check_before_buy can judge
+   * each pool of a route that trades the stock (owner, 15.12, option 2); and the token's
    * drop/drained/gone events within `withinMs`, for simulate_buy. Null pool when nothing is tracked. `error` is the
    * last refresh's (null when it read): a failed one keeps the last good copy, and a fall written since is not in it.
    */
@@ -113,9 +118,13 @@ export function createPoolStore ({ roots, now = () => Date.now(), log = () => {}
     const recent = evs.map((e, i) => [e, i]).filter(([e, i]) => ['drop', 'drained', 'gone'].includes(e.event) && Date.parse(e.at) >= since && !back(e, i)).map(([e]) => publicPoolEvent(e))
     // A fall seen but not yet held long enough to be written (pool-life.mjs, HOLD_MS): no event yet, and no all-clear
     // either. check_before_buy takes no silence from a pool with one (methodology review, 07.12).
-    const pend = key ? recs[key].pending : null
-    const pendingFall = pend && (pend.kind === 'drop' || pend.kind === 'drained') ? { kind: pend.kind, since: pend.since ?? null } : null
-    return { pool: key ? { ...publicPool(key, recs[key]), last_event: lastOf(key), pending_fall: pendingFall } : null, recent, error: s.error ?? null }
+    const pendOf = (p) => { const pend = recs[p].pending; return pend && (pend.kind === 'drop' || pend.kind === 'drained') ? { kind: pend.kind, since: pend.since ?? null } : null }
+    const lifeOfPool = (p) => ({ ...publicPool(p, recs[p]), last_event: lastOf(p), pending_fall: pendOf(p) })
+    // Alive first, deepest first; then drained and gone, latest seen first (as token() lists them).
+    const pools = Object.keys(recs)
+      .sort((a, b) => (recs[b].state === 'alive') - (recs[a].state === 'alive') || (recs[a].state === 'alive' ? recs[b].last_usd - recs[a].last_usd : String(recs[b].last_at).localeCompare(String(recs[a].last_at))))
+      .slice(0, POOL_LIVES_MAX).map(lifeOfPool)
+    return { pool: key ? lifeOfPool(key) : null, pools, recent, error: s.error ?? null }
   }
 
   /**

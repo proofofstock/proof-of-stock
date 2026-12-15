@@ -5,7 +5,7 @@
 //
 // Run: node evm/core/stocks/check-before-buy.test.mjs
 import {
-  parseInput, parsePolicy, policyFromQuery, simulateArgsOf, unitsOf, rulesOf, decisionOf, assemble, assembleNoVerdict, poolLifeOf, enforcedOf, routePoolsOf, exitOf, currentOf, answerBound,
+  parseInput, parsePolicy, policyFromQuery, simulateArgsOf, unitsOf, rulesOf, decisionOf, assemble, assembleNoVerdict, poolLifeOf, enforcedOf, routePoolsOf, stockPoolsOf, exitOf, currentOf, answerBound,
   DEFAULT_POLICY, NAMED_BASES, ROBINHOOD_HEAD_STALE_S, robinhoodHeadOf, CHAIN_DEFAULTS, defaultPolicyOf, answerCodeOf, RULE_NAMES, FIXED_RULES, BASES, NO_SOURCE_BASES, UNKNOWN_REASONS, FAIL_REASONS, DECISIONS, KEY_WARNING, WALLET_IN_URL, leadOf,
 } from './check-before-buy.mjs'
 import { bestExit, assemble as simAssemble, parseInput as simParse, selectPrimary, selectOnly, DEFAULT_MAX_PREMIUM, BANNED_WORDS } from './simulate.mjs'
@@ -960,6 +960,45 @@ console.log('Base\'s sequencer makes every price rule unknown, and the issuer\'s
   check('Spec C bound: in the regular session the same gap is over_limit, as ever', rule(hugeOpen, 'max_premium').reason === 'over_limit')
   check('Spec C bound: the reason is in the fixed enum of failures', FAIL_REASONS.includes('reference_frozen_gap_too_large'))
   check('Spec C: a sequencer that is not up still wins: no comparison, sequencer_not_up', sw.sim.premium_check.caution === 'reference_frozen' && down.sim.premium_check.within_refused === 'sequencer_not_up' && !('caution' in down.sim.premium_check))
+}
+
+console.log('every stock pool of a route judged by its own life (pool_lives, owner 15.12, option 2)')
+{
+  const on = { args: { policy: { pool_not_drained_24h: true, max_price_impact: null } } }
+  const HOP = '0x' + 'a7'.repeat(20), E = '0x' + 'e2'.repeat(20)
+  const alive = (pool, o = {}) => ({ pool, state: 'alive', last_at: LIFE_AT, pending_fall: null, ...o })
+  const pp = (lives, events = []) => ({ latest: { liquidity: { deepest_pool_life: alive(POOL), pool_lives: lives, pool_events_24h: events } } })
+  const single = (pool) => ({ route: { kind: 'single_pool', pools: ['aerodrome-cl-100'], hops: 1, tick_spacing: 100, pool } })
+  const kyb = (ids, stock) => ({ source: 'kyberswap', route: { kind: 'aggregator', pools: ['uniswap-v3', 'aerodrome-cl'], hops: 2, splits: 2, pool_ids: ids, ...(stock === undefined ? {} : { stock_pool_ids: stock }) } })
+  const pr = (a) => rule(a, 'pool_not_drained_24h')
+  // The live case of 15.12: Aerodrome quotes a Slipstream pool of the stock that is not the deepest; pool life tracks it.
+  const aero = decide(world({ ...on, quote: single(OTHER), pp: pp([alive(POOL), alive(OTHER)]) }))
+  check('Aerodrome through a tracked pool of the stock that is not the deepest, alive and quiet: held, basis checked (was pool_not_tracked)', pr(aero).ok === true && pr(aero).basis === 'checked' && JSON.stringify(pr(aero).evidence.judged_pools) === JSON.stringify([OTHER]) && aero.decision === 'allow', JSON.stringify([pr(aero), aero.decision]))
+  const st = (o) => pr(decide(world({ ...on, quote: single(OTHER), pp: pp([alive(POOL), alive(OTHER, o)]) })))
+  check('...that pool already drained or gone: unknown (pool_down), named', ['drained', 'gone'].every((state) => st({ state }).reason === 'pool_down' && st({ state }).evidence.pool === OTHER))
+  check('...a fall being held on it: unknown (pool_fall_pending)', st({ pending_fall: { kind: 'drop', since: LIFE_AT } }).reason === 'pool_fall_pending')
+  check('...its last reading too old: unknown (pool_life_stale)', st({ last_at: new Date(Date.parse(LIFE_AT) - 3 * 3600e3).toISOString() }).reason === 'pool_life_stale')
+  check('...its pending fall not said at all: unknown (pool_life_unavailable), no silence taken', st({ pending_fall: undefined }).reason === 'pool_life_unavailable')
+  const notT = decide(world({ ...on, quote: single(OTHER), pp: pp([alive(POOL)]) }))
+  check('a route through a stock pool pool life does not track, the deepest not in it: unknown (pool_not_tracked), the pool unchecked', pr(notT).reason === 'pool_not_tracked' && JSON.stringify(pr(notT).evidence.unchecked_pools) === JSON.stringify([OTHER]))
+  const fell = decide(world({ ...on, quote: single(OTHER), pp: pp([alive(POOL), alive(OTHER)], [{ event: 'drop', at: 'x', pool: OTHER }]) }))
+  check('a recorded fall on the route pool: deny (pool_fell)', fell.decision === 'deny' && pr(fell).reason === 'pool_fell')
+  // KyberSwap: hops between other tokens are named, not judged.
+  const kAll = decide(world({ ...on, quote: kyb([POOL, HOP, OTHER], [POOL, OTHER]), pp: pp([alive(POOL), alive(OTHER)]) }))
+  check('KyberSwap through two tracked stock pools and a USDC-WETH hop: held, basis checked, the hop named in other_pools and not judged', pr(kAll).ok === true && pr(kAll).basis === 'checked' && JSON.stringify(pr(kAll).evidence.judged_pools) === JSON.stringify([POOL, OTHER]) && JSON.stringify(pr(kAll).evidence.other_pools) === JSON.stringify([HOP]), JSON.stringify(pr(kAll)))
+  const kHopIsStock = decide(world({ ...on, quote: kyb([POOL, HOP], [POOL, HOP]), pp: pp([alive(POOL)]) }))
+  check('...the same pool called a stock pool and untracked, with the deepest in the route: held on the deepest alone (deepest_pool_only), it unchecked', pr(kHopIsStock).basis === 'deepest_pool_only' && JSON.stringify(pr(kHopIsStock).evidence.unchecked_pools) === JSON.stringify([HOP]))
+  const kNoDeep = decide(world({ ...on, quote: kyb([OTHER, E], [OTHER, E]), pp: pp([alive(POOL), alive(OTHER)]) }))
+  check('...an untracked stock pool and the deepest not in the route: unknown (pool_not_tracked), though the tracked one is quiet', pr(kNoDeep).ok === null && pr(kNoDeep).reason === 'pool_not_tracked' && JSON.stringify(pr(kNoDeep).evidence.unchecked_pools) === JSON.stringify([E]))
+  const kBadDown = decide(world({ ...on, quote: kyb([POOL, OTHER, HOP], [POOL, OTHER]), pp: pp([alive(POOL), alive(OTHER, { state: 'drained' })]) }))
+  check('...one tracked stock pool of the route drained: unknown (pool_down), whatever the deepest says', pr(kBadDown).reason === 'pool_down' && pr(kBadDown).evidence.pool === OTHER)
+  const kForged = decide(world({ ...on, quote: kyb([POOL, HOP], [POOL, E]), pp: pp([alive(POOL)]) }))
+  check('stock_pool_ids naming a pool the route does not go through is not believed: every route pool is a stock pool then', JSON.stringify(stockPoolsOf(kyb([POOL, HOP], [POOL, E]), [POOL, HOP])) === JSON.stringify([POOL, HOP]) && pr(kForged).basis === 'deepest_pool_only' && JSON.stringify(pr(kForged).evidence.unchecked_pools) === JSON.stringify([HOP]))
+  check('stockPoolsOf: a single-pool route is its pool; an aggregator route without stock_pool_ids is every pool; null stays null', JSON.stringify(stockPoolsOf(single(OTHER), [OTHER])) === JSON.stringify([OTHER]) && JSON.stringify(stockPoolsOf(kyb([POOL, HOP]), [POOL, HOP])) === JSON.stringify([POOL, HOP]) && stockPoolsOf(kyb(null), null) === null)
+  const bad = decide(world({ ...on, quote: single(OTHER), pp: pp([alive(POOL), { state: 'alive' }]) }))
+  check('a pool_lives entry that cannot be read makes pool life unreadable: unknown (pool_life_unavailable), never a quiet pass', pr(bad).reason === 'pool_life_unavailable')
+  const legacy = decide(world({ ...on, quote: single(OTHER), pp: { latest: { liquidity: { deepest_pool_life: alive(POOL), pool_events_24h: [] } } } }))
+  check('a passport that serves only the deepest pool (an older copy): judged as before, the other pool not tracked', pr(legacy).reason === 'pool_not_tracked')
 }
 
 console.log('the source lock: every rule declares, per chain, what it rests on (sourceless-checks audit, 15.12)')

@@ -417,6 +417,7 @@ quote: what a given trade would cost depends on the pool's shape and the trade's
 | `thin_below_usd` | number | never null. The threshold, 50,000 USD (`THIN_LIQUIDITY_USD`), a constant we chose | `50000` |
 | `basis` | string | never null. What the number is, in words | |
 | `deepest_pool_life` | object or null | the recorder tracks no live pool of the token yet. Absent on a passport of a token not on the issuer's list | see below |
+| `pool_lives` | array | never null (may be empty). Every pool the recorder tracks for the token, each with the same fields as `deepest_pool_life`: alive ones deepest first, then drained and gone ones, at most 20. `check_before_buy` judges each pool of a route that trades the stock by its own entry. Since 15.12. Absent where `deepest_pool_life` is | |
 | `pool_events_24h` | array | never null (may be empty). The token's `drop`, `drained` and `gone` [pool events](./http-api.md#route-history-pools) of the last 24 hours, newest last | |
 | `pool_life_error` | string or null | null when the site's last refresh of pool life read. Otherwise why it failed: `deepest_pool_life` and `pool_events_24h` are then its last good copy, and `check_before_buy` takes no silence from them | |
 

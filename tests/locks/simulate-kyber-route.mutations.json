@@ -167,6 +167,18 @@
       "find": "    if (s === e) return false // a path that ends where it started joins nothing\n",
       "replace": "",
       "expect": "FAIL ...a branch that loops back to where it started: quote_mismatch"
+    },
+    {
+      "name": "stock_pool_ids takes every pool of the route",
+      "find": "swaps.filter((s) => low(s.tokenOut) === low(tokenOut) || low(s.tokenIn) === low(tokenOut)).map((s) => low(s.pool))",
+      "replace": "swaps.map((s) => low(s.pool))",
+      "expect": "FAIL ...and the stock's own pools apart (stock_pool_ids: a swap that hands the token out or takes it in), the USDC-side hop P3 not among them"
+    },
+    {
+      "name": "stock_pool_ids is given when pool_ids is not",
+      "find": "  const stockPoolIds = poolIds ? [",
+      "replace": "  const stockPoolIds = true ? [",
+      "expect": "FAIL ...one unreadable hop among readable ones: pool_ids is null, never the readable ones alone"
     }
   ]
 }

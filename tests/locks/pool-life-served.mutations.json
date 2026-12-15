@@ -11,6 +11,12 @@
       "find": ", pool_events_24h: life.recent, pool_life_error: life.error ?? null }",
       "replace": ", pool_events_24h: life.recent }",
       "expect": "FAIL ...and pool_life_error null: the refresh read, so check_before_buy may take its silence"
+    },
+    {
+      "name": "the passport does not serve pool_lives",
+      "find": "deepest_pool_life: life.pool, pool_lives: life.pools, ",
+      "replace": "deepest_pool_life: life.pool, ",
+      "expect": "FAIL ...and every tracked pool's life (pool_lives), alive deepest first"
     }
   ]
 }

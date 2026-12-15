@@ -315,7 +315,17 @@ export function poolLifeOf (passport) {
   // "no fall held".
   const pf = life && Object.hasOwn(life, 'pending_fall') ? life.pending_fall : undefined
   const pending = pf === null ? null : pf && typeof pf === 'object' ? { kind: String(pf.kind), since: typeof pf.since === 'string' ? pf.since : null } : undefined
-  return { available: true, tracked_pool: life && typeof life.pool === 'string' ? life.pool.toLowerCase() : null, tracked_state: life ? life.state ?? null : null, tracked_last_at: life && typeof life.last_at === 'string' ? life.last_at : null, tracked_pending: pending, events }
+  // Every tracked pool of the token with its life (pool_lives, owner 15.12): null on an older copy that serves only the
+  // deepest, so the rule judges as it did then. One entry we cannot read makes the block unreadable, as for events.
+  let lives = null
+  if (Object.hasOwn(liq, 'pool_lives')) {
+    if (!Array.isArray(liq.pool_lives) || !liq.pool_lives.every((x) => x && typeof x === 'object' && typeof x.pool === 'string')) return { available: false }
+    lives = new Map(liq.pool_lives.map((x) => {
+      const xp = Object.hasOwn(x, 'pending_fall') ? x.pending_fall : undefined
+      return [x.pool.toLowerCase(), { state: x.state ?? null, last_at: typeof x.last_at === 'string' ? x.last_at : null, pending: xp === null ? null : xp && typeof xp === 'object' ? { kind: String(xp.kind), since: typeof xp.since === 'string' ? xp.since : null } : undefined }]
+    }))
+  }
+  return { available: true, lives, tracked_pool: life && typeof life.pool === 'string' ? life.pool.toLowerCase() : null, tracked_state: life ? life.state ?? null : null, tracked_last_at: life && typeof life.last_at === 'string' ? life.last_at : null, tracked_pending: pending, events }
 }
 
 // ── The rules ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -676,6 +686,29 @@ export function routePoolsOf (q) {
   if (route.kind === 'aggregator' && Array.isArray(route.pool_ids) && route.pool_ids.length && route.pool_ids.every((x) => typeof x === 'string' && POOL_ID.test(x))) return [...new Set(route.pool_ids.map((x) => x.toLowerCase()))]
   return null
 }
+/**
+ * The pools of a quote's route that trade the stock itself: the one pool of a single-pool route; an aggregator route's
+ * `stock_pool_ids` (the swaps that take the token in or hand it out, quote-kyberswap.mjs) when every one of them is a
+ * pool of the route; otherwise every pool of the route, as before, so nothing is judged as a hop that may not be one.
+ */
+export function stockPoolsOf (q, quoted) {
+  if (!quoted) return null
+  const s = q && q.route && q.route.kind === 'aggregator' ? q.route.stock_pool_ids : undefined
+  if (!Array.isArray(s) || !s.length || !s.every((x) => typeof x === 'string' && quoted.includes(x.toLowerCase()))) return quoted
+  return [...new Set(s.map((x) => x.toLowerCase()))]
+}
+/** Why a tracked pool's silence is no evidence now, or null when it is: down, not alive, a stale reading, a fall held. */
+function silenceProblem (e, now) {
+  if (!e) return 'pool_not_tracked'
+  if (POOL_DOWN_STATES.includes(e.state)) return 'pool_down'
+  if (e.state !== 'alive') return 'pool_life_unavailable'
+  const at = e.last_at ? Date.parse(e.last_at) : NaN
+  const age = Number.isFinite(at) && Number.isFinite(now) ? Math.round((now - at) / 1000) : null
+  if (age == null || age < 0 || age > READING_STALE_S) return 'pool_life_stale'
+  if (e.pending === undefined) return 'pool_life_unavailable'
+  if (e.pending) return 'pool_fall_pending'
+  return null
+}
 function poolRule (sim, passport, now) {
   if (!passport) return r('pool_not_drained_24h', null, { limit: POOL_WINDOW_S, reason: 'passport_unavailable' })
   const life = poolLifeOf(passport)
@@ -691,6 +724,27 @@ function poolRule (sim, passport, now) {
   if (fell.length) return r('pool_not_drained_24h', false, { value: fell.length, limit: POOL_WINDOW_S, evidence: { ...ev, events: fell }, reason: 'pool_fell' })
   // A quote whose route's pools cannot all be named: a pool of it goes unchecked, so nothing is held.
   if (quoted == null) return r('pool_not_drained_24h', null, { limit: POOL_WINDOW_S, evidence: ev, reason: 'pool_not_tracked' })
+  // Every tracked pool's life is served (pool_lives, owner 15.12, option 2): each pool of the route that trades the stock
+  // and that pool life tracks is judged by its own life; hops between other tokens are named (other_pools), not judged.
+  if (life.lives) {
+    const stock = stockPoolsOf(sim.quote, quoted)
+    const other = quoted.filter((x) => !stock.includes(x))
+    const judged = stock.filter((x) => life.lives.has(x))
+    const unchecked = stock.filter((x) => !life.lives.has(x))
+    const ev2 = { ...ev, judged_pools: judged, other_pools: other }
+    if (!judged.length) return r('pool_not_drained_24h', null, { limit: POOL_WINDOW_S, evidence: { ...ev2, unchecked_pools: unchecked }, reason: 'pool_not_tracked' })
+    for (const x of judged) {
+      const why = silenceProblem(life.lives.get(x), now)
+      if (why) return r('pool_not_drained_24h', null, { limit: POOL_WINDOW_S, evidence: { ...ev2, pool: x, pending_fall: life.lives.get(x).pending || undefined }, reason: why })
+    }
+    // A stock pool of the route pool life does not track: held only on the deepest's silence, as before this was served
+    // (deepest_pool_only), and only when the deepest is one of the pools judged; else nothing vouches for the route.
+    if (unchecked.length) {
+      if (!life.tracked_pool || !judged.includes(life.tracked_pool)) return r('pool_not_drained_24h', null, { limit: POOL_WINDOW_S, evidence: { ...ev2, unchecked_pools: unchecked }, reason: 'pool_not_tracked' })
+      return r('pool_not_drained_24h', true, { value: 0, limit: POOL_WINDOW_S, evidence: { ...ev2, events: [], unchecked_pools: unchecked }, basis: 'deepest_pool_only' })
+    }
+    return r('pool_not_drained_24h', true, { value: 0, limit: POOL_WINDOW_S, evidence: { ...ev2, events: [] } })
+  }
   // Silence is evidence only for a pool pool life tracks, and it serves one (the deepest). A route that does not go
   // through it has no silence to rest on: unknown. One that goes through it and others holds on its silence alone, with
   // the others named unchecked (basis deepest_pool_only, owner 15.12); a fall on any of them already failed above.

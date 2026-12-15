@@ -56,6 +56,10 @@ console.log('the store')
   check('...a revival being held is not a fall', s.lifeOf('base', A, { pool: P2 }).pool.pending_fall === null)
   check('a pool it does not track falls back to the deepest alive one', s.lifeOf('base', A, { pool: '0x' + '99'.repeat(20) }).pool.pool === P1)
   check('a token with nothing tracked: no pool, no events', s.lifeOf('base', B).pool === null && s.lifeOf('base', B).recent.length === 0)
+  // Every tracked pool's life (owner, 15.12, option 2): check_before_buy judges each stock pool of a route by it.
+  const lp = s.lifeOf('base', A).pools
+  check('lifeOf serves every tracked pool with its life: alive deepest first, then the drained one, each with its pending fall', lp.map((x) => x.pool).join() === [P1, P3, P2].join() && lp.every((x) => Object.hasOwn(x, 'pending_fall') && typeof x.state === 'string' && Object.hasOwn(x, 'last_at')) && lp[1].pending_fall?.kind === 'drop' && lp[0].pending_fall === null, JSON.stringify(lp))
+  check('...a token with nothing tracked serves an empty list, never null', JSON.stringify(s.lifeOf('base', B).pools) === '[]')
   {
     // 01.12, Robinhood Chain: a managed pool written drained, full again the next hour (a synthetic shape). The passport
     // and simulate_buy must not keep warning of a drain the pool came back from; the events stay in the archive.
@@ -127,6 +131,7 @@ try {
     const p = await (await get('/api/passport?chain=base&address=' + A)).json()
     const L = p.latest?.liquidity
     check('the deepest pool\'s life, beside the depth', L && L.deepest_pool_life && L.deepest_pool_life.pool === P1 && L.deepest_pool_life.peak_usd === 300000 && L.deepest_pool_life.born_source === 'already_live', JSON.stringify(L))
+    check('...and every tracked pool\'s life (pool_lives), alive deepest first', Array.isArray(L.pool_lives) && L.pool_lives.map((x) => x.pool).join() === [P1, P3, P2].join() && L.pool_lives[1].pending_fall?.kind === 'drop', JSON.stringify(L.pool_lives))
     check('...and the token\'s pool events of the last 24 hours', Array.isArray(L.pool_events_24h) && L.pool_events_24h.length === 1 && L.pool_events_24h[0].event === 'drop')
     check('the depth itself is unchanged', L.deepest_pool_usd === 40000 && L.thin === true)
     check('...and pool_life_error null: the refresh read, so check_before_buy may take its silence', Object.hasOwn(L, 'pool_life_error') && L.pool_life_error === null)

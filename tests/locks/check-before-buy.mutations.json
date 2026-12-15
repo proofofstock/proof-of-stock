@@ -506,14 +506,14 @@
     },
     {
       "name": "a route with unchecked pools is held as checked",
-      "find": "unchecked_pools: unchecked }, basis: 'deepest_pool_only' })",
-      "replace": "unchecked_pools: unchecked } })",
+      "find": "evidence: { ...ev, events: [], unchecked_pools: unchecked }, basis: 'deepest_pool_only' })",
+      "replace": "evidence: { ...ev, events: [], unchecked_pools: unchecked } })",
       "expect": "FAIL KyberSwap split through the tracked deepest pool and a second, no event: held on the deepest alone, basis deepest_pool_only, the second unchecked"
     },
     {
       "name": "the unchecked pools are not listed",
-      "find": "events: [], unchecked_pools: unchecked }",
-      "replace": "events: [] }",
+      "find": "evidence: { ...ev, events: [], unchecked_pools: unchecked }",
+      "replace": "evidence: { ...ev, events: [] }",
       "expect": "FAIL KyberSwap split through the tracked deepest pool and a second, no event: held on the deepest alone, basis deepest_pool_only, the second unchecked"
     },
     {
@@ -563,6 +563,78 @@
       "find": "    if (route.hops > 1) return null\n",
       "replace": "",
       "expect": "FAIL a single-pool route that says it has more hops"
+    },
+    {
+      "name": "pool_lives is not read: only the deepest pool's silence counts",
+      "find": "  if (life.lives) {\n",
+      "replace": "  if (false) {\n",
+      "expect": "FAIL Aerodrome through a tracked pool of the stock that is not the deepest, alive and quiet: held, basis checked (was pool_not_tracked)"
+    },
+    {
+      "name": "hops between other tokens are judged as stock pools",
+      "find": "    const stock = stockPoolsOf(sim.quote, quoted)\n",
+      "replace": "    const stock = quoted\n",
+      "expect": "FAIL KyberSwap through two tracked stock pools and a USDC-WETH hop: held, basis checked, the hop named in other_pools and not judged"
+    },
+    {
+      "name": "a judged pool's problem is not looked at",
+      "find": "      if (why) return r('pool_not_drained_24h', null,",
+      "replace": "      if (false) return r('pool_not_drained_24h', null,",
+      "expect": "FAIL ...that pool already drained or gone: unknown (pool_down), named"
+    },
+    {
+      "name": "a judged pool with a fall being held passes",
+      "find": "  if (e.pending) return 'pool_fall_pending'\n",
+      "replace": "",
+      "expect": "FAIL ...a fall being held on it: unknown (pool_fall_pending)"
+    },
+    {
+      "name": "a judged pool read long ago passes",
+      "find": "  if (age == null || age < 0 || age > READING_STALE_S) return 'pool_life_stale'\n",
+      "replace": "",
+      "expect": "FAIL ...its last reading too old: unknown (pool_life_stale)"
+    },
+    {
+      "name": "a judged pool that says nothing of a pending fall passes",
+      "find": "  if (e.pending === undefined) return 'pool_life_unavailable'\n",
+      "replace": "",
+      "expect": "FAIL ...its pending fall not said at all: unknown (pool_life_unavailable), no silence taken"
+    },
+    {
+      "name": "an untracked stock pool of the route is ignored",
+      "find": "    if (unchecked.length) {\n",
+      "replace": "    if (false) {\n",
+      "expect": "FAIL ...an untracked stock pool and the deepest not in the route: unknown (pool_not_tracked), though the tracked one is quiet"
+    },
+    {
+      "name": "an untracked stock pool is held without the deepest in the route",
+      "find": "      if (!life.tracked_pool || !judged.includes(life.tracked_pool)) return r('pool_not_drained_24h', null,",
+      "replace": "      if (false) return r('pool_not_drained_24h', null,",
+      "expect": "FAIL ...an untracked stock pool and the deepest not in the route: unknown (pool_not_tracked), though the tracked one is quiet"
+    },
+    {
+      "name": "stock_pool_ids is believed though it names pools off the route",
+      "find": "s.every((x) => typeof x === 'string' && quoted.includes(x.toLowerCase()))",
+      "replace": "s.every((x) => typeof x === 'string')",
+      "expect": "FAIL stock_pool_ids naming a pool the route does not go through is not believed: every route pool is a stock pool then"
+    },
+    {
+      "name": "a pool_lives entry with no pool is passed over",
+      "find": "liq.pool_lives.every((x) => x && typeof x === 'object' && typeof x.pool === 'string')",
+      "replace": "liq.pool_lives.every((x) => x && typeof x === 'object' && (typeof x.pool === 'string' || (x.pool = '0x')))",
+      "expect": "FAIL a pool_lives entry that cannot be read makes pool life unreadable: unknown (pool_life_unavailable), never a quiet pass"
+    },
+    {
+      "name": "pool_lives: a route with an untracked stock pool is held as checked",
+      "find": "evidence: { ...ev2, events: [], unchecked_pools: unchecked }, basis: 'deepest_pool_only' })",
+      "replace": "evidence: { ...ev2, events: [], unchecked_pools: unchecked } })",
+      "expect": "FAIL ...the same pool called a stock pool and untracked, with the deepest in the route: held on the deepest alone (deepest_pool_only), it unchecked"
+    },
+    {
+      "name": "pool_lives: the untracked stock pools are not listed",
+      "find": "evidence: { ...ev2, events: [], unchecked_pools: unchecked }",
+      "replace": "evidence: { ...ev2, events: [] }",
+      "expect": "FAIL ...the same pool called a stock pool and untracked, with the deepest in the route: held on the deepest alone (deepest_pool_only), it unchecked"
     }
   ]
 }
