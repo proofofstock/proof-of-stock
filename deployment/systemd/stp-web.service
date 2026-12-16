@@ -43,6 +43,12 @@ EnvironmentFile=-/etc/pos/analytics.env
 # STP_GLAMA_CLAIM, the claim proving the MCP connector at /mcp is ours (deployment/PUBLISHING.md). The leading dash
 # means an absent file is normal. systemd reads it before InaccessiblePaths=-/etc/pos applies, as with the others.
 EnvironmentFile=-/etc/pos/web.env
+# Errors to Sentry (apps/error-report.mjs, owner 16.12): SENTRY_DSN, written by root into this root-only file, never
+# here, never printed. Absent, nothing is sent. What an event holds and never holds is in that file's header: no buyer's
+# address, body, query, header, IP or RPC URL. A crash is written to STP_ERRORS_DIR, already scrubbed, and sent by the
+# next start.
+EnvironmentFile=-/etc/pos/sentry.env
+Environment=STP_ERRORS_DIR=/var/lib/stp-errors
 # The B20 outbox and baseline (apps/b20-reader.mjs): the changes seen, kept until stp-health has told them, and the
 # rules as last read, so a restart loses nothing. systemd creates /var/lib/stp-b20 for the unit.
 Environment=STP_B20_DIR=/var/lib/stp-b20
@@ -76,7 +82,7 @@ Environment=STP_HEALTH_HEARTBEAT=/var/lib/stp-alerts/alive.json
 # payment alert: stp-paid-alert.timer sends each once to Telegram (scripts/stocks/paid-alert.mjs, owner, 15.12). This
 # process holds no bot token; that unit does. Empty until a pass is paid.
 Environment=STP_X402_PAID_OUTBOX=/var/lib/stp-paid/outbox.jsonl
-StateDirectory=stp-analytics stp-agent-test stp-b20 stp-signals stp-co-issuers stp-paid stp-code
+StateDirectory=stp-analytics stp-agent-test stp-b20 stp-signals stp-co-issuers stp-paid stp-code stp-errors
 StateDirectoryMode=0700
 # The owner's RPC nodes (09.12): STP_RPC_<CHAIN>, STP_LOGS_RPC_<CHAIN>, STP_LOGS_RANGE_<CHAIN>, keyed URLs written by the
 # owner into a root-only file. systemd reads it before the sandbox hides /etc/pos; without it, the keyless nodes.
@@ -169,6 +175,7 @@ RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
 #   the MCP badge          glama.ai
 #   paid passes            api.cdp.coinbase.com (the facilitator), the Base RPC above
 #   webhooks               partners' public https targets
+#   errors (with a DSN)    the Sentry ingest host the DSN names (*.ingest.de.sentry.io), over https
 # ⚠ BEFORE INSTALLING, on the host: /etc/resolv.conf must name 127.0.0.53 (systemd-resolved) or a public resolver, not
 #   one in these ranges (some providers hand out 10.x or 169.254.x resolvers), or every name stops resolving for the
 #   site; and any RPC set in /etc/pos/web.env must be a public address. Not covered: the host's own public address,

@@ -660,7 +660,7 @@ console.log('a short read of a list is a failed read, not removals (outside revi
 console.log('the production entry point')
 {
   const src = fs.readFileSync(new URL('./stocks-web.mjs', import.meta.url), 'utf8')
-  check('the server starts with no options, so with the hold on', /\n  const app = createStocksWeb\(\)\n/.test(src) && /enabled: holdOpts\.enabled !== false/.test(src))
+  check('the server starts with no options, so with the hold on', /\n  const app = createStocksWeb\((\{ errorReport \})?\)\n/.test(src) && /enabled: holdOpts\.enabled !== false/.test(src))
   check('no environment variable can switch the hold off', !/process\.env\.[A-Z_]*HOLD_?(ENABLED|OFF|ON)\b/.test(src) && !/enabled: process\.env/.test(src))
   check('every verdict still reads listedRecords, where the hold is applied', /const h = t\.trusted \? listingHold\.holdFor\(c, CHAINS\[c\]\.issuer, r\.address\) : null/.test(src) && /if \(t\.trusted && !h\) trusted\.push\(r\)/.test(src))
 }

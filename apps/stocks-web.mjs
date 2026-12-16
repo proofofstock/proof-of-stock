@@ -45,6 +45,7 @@ import crypto from 'node:crypto'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isEntryPoint } from '../scripts/lib/invoked-directly.mjs'
+import { createErrorReporter, releaseOf } from './error-report.mjs'
 import { installRpcUsage } from '../scripts/lib/rpc-usage.mjs'
 import { CHAINS } from '../scripts/stocks/stock-peg.mjs'
 import { validMirror, caughtUp as mirrorCaughtUp } from '../scripts/stocks/issuer-mirror.mjs'
@@ -534,6 +535,8 @@ export function clientKey (ip) {
 export function createStocksWeb ({
   roots = { base: process.env.STOCKS_ROOT_BASE || '/var/lib/pos/base', robinhood: process.env.STOCKS_ROOT_ROBINHOOD || '/var/lib/pos/robinhood' },
   fetchImpl = fetch, now = () => Date.now(), windowH = DEFAULT_WINDOW_H, log = (m) => console.log(m),
+  // The errors it logs, to Sentry (apps/error-report.mjs): only the running service passes one, and only with SENTRY_DSN.
+  errorReport = null,
   // The case pages' byte budget (CASE_PAGES_BYTES); a test sets a small one to see it hold.
   casePagesBytes = CASE_PAGES_BYTES,
   publicOrigin = process.env.STOCKS_PUBLIC_ORIGIN || DEFAULT_PUBLIC_ORIGIN,
@@ -815,7 +818,9 @@ export function createStocksWeb ({
   // ⚠ A RAW ERROR NEVER REACHES A RESPONSE. A file system or fetch error can carry an internal path or a piece of a file;
   //   what is public is a fixed sentence, the original goes to the journal (once per change, not every refresh).
   const lastLogged = new Map()
-  const internal = (where, e, said) => { const m = String(e && e.message || e).slice(0, 300); if (lastLogged.get(where) !== m) { lastLogged.set(where, m); log(`[${where}] ${m}`) } return said }
+  // A report never fails its caller (apps/error-report.mjs); the guard here is for a reporter some caller passed.
+  const reportError = (where, e, o) => { try { errorReport?.report(where, e, o) } catch (_) { /* never */ } }
+  const internal = (where, e, said) => { const m = String(e && e.message || e).slice(0, 300); if (lastLogged.get(where) !== m) { lastLogged.set(where, m); log(`[${where}] ${m}`); reportError(where, e) } return said }
   const unavailable = (m) => Object.assign(new Error(m), { public: true }) // our own sentence: safe to show an MCP client
   // /status and /history are built from in-memory state that changes at most once a refresh: one build serves every
   // request for PAGE_CACHE_MS, so a client hammering them costs a map lookup, not a render.
@@ -3171,7 +3176,14 @@ export function createStocksWeb ({
     const writeHead = res.writeHead
     res.writeHead = function (status, ...rest) { if (status >= 400) for (const [h] of tdm) this.removeHeader(h); return writeHead.call(this, status, ...rest) }
     res.once('finish', () => { try { const p = String(req.url || '').split('?')[0]; timings.request(routeGroup(p.startsWith(BASE_PATH + '/') ? p.slice(BASE_PATH.length) : p, res.statusCode), performance.now() - t0, res.statusCode) } catch (_) { /* a timing never breaks an answer */ } })
-    route(req, res).catch((e) => { log('[stocks-web] ' + (e && e.stack || e)); if (!res.headersSent) send(res, 500, { error: 'internal error' }) })
+    route(req, res).catch((e) => {
+      log('[stocks-web] ' + (e && e.stack || e))
+      // The path's template only (pathTemplate in apps/error-report.mjs), never the raw path or the query.
+      let p = '/'
+      try { p = new URL(req.url, 'http://x').pathname } catch (_) { /* the template of nothing */ }
+      reportError('request', e, { route: p })
+      if (!res.headersSent) send(res, 500, { error: 'internal error' })
+    })
   })
   server.requestTimeout = 20_000
   server.headersTimeout = 10_000
@@ -3238,8 +3250,17 @@ export function systemdListenFd (env = process.env, pid = process.pid) {
 if (isEntryPoint(import.meta.url)) {
   // Every JSON-RPC call this run makes, by method, paid node or free (scripts/lib/rpc-usage.mjs): one [rpc-usage] line an hour.
   installRpcUsage({ service: 'stp-web', script: 'stocks-web', hourly: true })
+  // Errors to Sentry, only with SENTRY_DSN (the host's /etc/pos/sentry.env; apps/error-report.mjs). Never printed.
+  const errorReport = createErrorReporter({ dsn: process.env.SENTRY_DSN || null, release: releaseOf(path.join(path.dirname(fileURLToPath(import.meta.url)), '..')), environment: process.env.SENTRY_ENVIRONMENT || 'production', spoolDir: process.env.STP_ERRORS_DIR || null })
+  delete process.env.SENTRY_DSN // nothing this process starts or prints needs it
+  if (errorReport.enabled) {
+    // A crash is observed, never handled: Node ends the process as it would have, after the event is in the spool.
+    process.on('uncaughtExceptionMonitor', (e, origin) => errorReport.captureProcess(e, origin))
+    console.log('[errors] reporting errors to Sentry')
+    errorReport.flushSpool().catch(() => {})
+  }
   // The landing's live example is asked only by the running service; STP_LANDING_EXAMPLE=0 turns it off.
-  const app = createStocksWeb()
+  const app = createStocksWeb({ errorReport })
   app.example(process.env.STP_LANDING_EXAMPLE !== '0')
   // The code reader (code_fingerprint) runs in the service; STP_CODE_FINGERPRINT=off turns it off.
   app.code(process.env.STP_CODE_FINGERPRINT !== 'off')

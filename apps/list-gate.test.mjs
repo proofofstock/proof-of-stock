@@ -202,7 +202,7 @@ console.log('a restart, a stale mirror, no mirror')
 console.log('the production entry point')
 {
   const src = fs.readFileSync(new URL('./stocks-web.mjs', import.meta.url), 'utf8')
-  check('the server starts with no options, so with the locks on', /\n  const app = createStocksWeb\(\)\n/.test(src) && /\n  listLocks = true,\n/.test(src))
+  check('the server starts with no options, so with the locks on', /\n  const app = createStocksWeb\((\{ errorReport \})?\)\n/.test(src) && /\n  listLocks = true,\n/.test(src))
   check('no environment variable can switch the locks off', !/listLocks\s*=\s*process\.env/.test(src) && !/process\.env\.[A-Z_]*LIST_?LOCK/.test(src))
   check('no route reads the raw list to say listed: verdicts go through listedRecords; the passport is built only after its held check', !/reg\.records\.some\(/.test(src) && !/records: registries\.get\(c\)\?\.records/.test(src) && src.indexOf('if (held) return { status: 503,') < src.indexOf('registry: lr.raw,') && /\(listLocks \? null : reg\.records\)/.test(src) && /return registryFresh\(r\) \? r\.records : null/.test(src))
 }

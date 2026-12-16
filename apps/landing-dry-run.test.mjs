@@ -234,7 +234,7 @@ const tick = () => new Promise((resolve) => setImmediate(resolve))
 }
 check('the server asks through the same simulator as every caller, under a client key of its own, and only when told to',
   /let exampleOn = exampleOpts\.enabled === true\n\s+liveExample = createExample\(\{ enabled: \(\) => exampleOn, now, log, run: exampleOpts\.run \|\| \(\(\) => \{\n\s+const p = parseSimulate\(\{ \.\.\.EXAMPLE \}, \{ fromText: false \}\)\n\s+if \(p\.error\) throw new Error\(p\.error\)\n\s+return simulator\.run\(p\.input, \{ client: EXAMPLE_CLIENT \}\)/.test(server) && EXAMPLE_CLIENT === 'landing-example')
-check('the running service turns it on, and one setting on the host turns it off', /\n  const app = createStocksWeb\(\)\n  app\.example\(process\.env\.STP_LANDING_EXAMPLE !== '0'\)\n/.test(server) && /example \(on\) \{ exampleOn = on === true \},/.test(server))
+check('the running service turns it on, and one setting on the host turns it off', /\n  const app = createStocksWeb\((\{ errorReport \})?\)\n  app\.example\(process\.env\.STP_LANDING_EXAMPLE !== '0'\)\n/.test(server) && /example \(on\) \{ exampleOn = on === true \},/.test(server))
 {
   // The best exit (09.12): the venue of each leg is named, and the other exit is shown beside it when far apart.
   const sb = { result: 'ok', source: 'kyberswap', tokens_of: 'aerodrome', usd_back: 98.9, round_trip_cost: 0.011, block: null, exits: [{ source: 'aerodrome', result: 'ok', usd_back: 0.4 }, { source: 'kyberswap', result: 'ok', usd_back: 98.9 }] }

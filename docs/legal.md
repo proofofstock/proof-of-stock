@@ -243,6 +243,9 @@ these services; each is named so that a reader can check what leaves our host:
 - **GitHub**: the latest report of the public exam, at most every 30 minutes;
 - **Glama**: the score badge of our MCP connector, at most once an hour, so the footer can show it from this site
   instead of your browser asking Glama for it;
+- **Sentry**: our server's own errors, so we see a fault before a user reports it. An error report holds what failed and
+  where in our code, the kind of page or call (its path with every address and id replaced by a placeholder), and our
+  release; never an address, a query, a request body, a header, an IP or anything else about who asked;
 - **Telegram**: alerts about our own service, to us; and [@ProofofStockBot](https://t.me/ProofofStockBot), which reads
   the messages sent to it and answers them. It writes no message to disk, and a chat only as a keyed hash for the
   counts above; a chat's number is held in memory only to answer it and to limit how often it is answered.

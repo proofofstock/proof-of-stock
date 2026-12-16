@@ -1,0 +1,227 @@
+{
+  "_finding": "Owner, 16.12: the site's errors go to Sentry with no SDK. A buyer's address, a body, a query, a header, an IP, an RPC URL or key never leaves; a report never blocks or fails a request; at most 30 events a minute, one per error per five minutes; off without SENTRY_DSN.",
+  "target": "apps/error-report.mjs",
+  "runner": [
+    "node",
+    "apps/error-report.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "addresses are sent",
+      "find": "  s = s.replace(/0x[0-9a-f]{40,}/gi, '0x…')\n",
+      "replace": "",
+      "expect": "FAIL ...each said by its placeholder, and a time of day is left alone",
+      "_why": "The other rules still catch the address (defence in depth); the placeholder check names the missing one."
+    },
+    {
+      "name": "only lower-case addresses are redacted",
+      "find": "  s = s.replace(/0x[0-9a-f]{40,}/gi, '0x…')\n",
+      "replace": "  s = s.replace(/0x[0-9a-f]{40,}/g, '0x…')\n",
+      "expect": "FAIL upper-case hex is redacted too, as an address"
+    },
+    {
+      "name": "bare hex is sent",
+      "find": "  s = s.replace(/\\b[0-9a-f]{40,}\\b/gi, '<hex>')\n",
+      "replace": "",
+      "expect": "FAIL ...each said by its placeholder, and a time of day is left alone"
+    },
+    {
+      "name": "URLs are sent with their keys",
+      "find": "  s = s.replace(/\\b[a-z][a-z0-9+.-]*:\\/\\/[^\\s'\"<>`)\\]]+/gi, '<url>')\n",
+      "replace": "",
+      "expect": "FAIL addresses, transaction and list hashes, URLs with their keys, IPs, e-mail and query strings are gone"
+    },
+    {
+      "name": "IPv4 is sent",
+      "find": "  s = s.replace(/\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b/g, '<ip>')\n",
+      "replace": "",
+      "expect": "FAIL addresses, transaction and list hashes, URLs with their keys, IPs, e-mail and query strings are gone"
+    },
+    {
+      "name": "IPv6 is sent",
+      "find": "(x.includes('::') || (x.match(/:/g) || []).length >= 3 ? '<ip>' : x)",
+      "replace": "x",
+      "expect": "FAIL addresses, transaction and list hashes, URLs with their keys, IPs, e-mail and query strings are gone"
+    },
+    {
+      "name": "a time of day is taken for an IP",
+      "find": "(x.match(/:/g) || []).length >= 3 ? '<ip>' : x",
+      "replace": "(x.match(/:/g) || []).length >= 2 ? '<ip>' : x",
+      "expect": "FAIL ...each said by its placeholder, and a time of day is left alone"
+    },
+    {
+      "name": "e-mail is sent",
+      "find": "  s = s.replace(/[^\\s@'\"<>(),;]+@[^\\s@'\"<>(),;]+\\.[a-z]{2,}/gi, '<email>')\n",
+      "replace": "",
+      "expect": "FAIL addresses, transaction and list hashes, URLs with their keys, IPs, e-mail and query strings are gone"
+    },
+    {
+      "name": "long tokens are sent",
+      "find": "  s = s.replace(/\\b[A-Za-z0-9_-]{32,}\\b/g, '<redacted>')\n",
+      "replace": "",
+      "expect": "FAIL a long token with no scheme is redacted"
+    },
+    {
+      "name": "query strings are sent",
+      "find": "  s = s.replace(/\\?[^\\s'\"<>`]*/g, '')\n",
+      "replace": "",
+      "expect": "FAIL addresses, transaction and list hashes, URLs with their keys, IPs, e-mail and query strings are gone"
+    },
+    {
+      "name": "messages are not cut",
+      "find": "  return s.length > MAX_MESSAGE ? s.slice(0, MAX_MESSAGE) + '…' : s",
+      "replace": "  return s",
+      "expect": "FAIL a long token with no scheme is redacted, and the message is cut"
+    },
+    {
+      "name": "an address in the path is sent",
+      "find": "    if (/^0x[0-9a-f]{40}$/i.test(d)) return ':address'\n",
+      "replace": "",
+      "expect": "FAIL an address in the path is :address"
+    },
+    {
+      "name": "the query is kept in the template",
+      "find": "  const raw = String(p || '').split('?')[0].split('#')[0]",
+      "replace": "  const raw = String(p || '').split('#')[0]",
+      "expect": "FAIL an address in the path is :address, the query dropped"
+    },
+    {
+      "name": "any segment is kept",
+      "find": "    return ':param'\n  })",
+      "replace": "    return d\n  })",
+      "expect": "FAIL plain words stay; anything else a caller chose is :param"
+    },
+    {
+      "name": "frames carry the full path, home folder and all",
+      "find": "    file = own ? own[1].replace(/\\\\/g, '/') : file.startsWith('node:') ? file : path.basename(file)",
+      "replace": "    file = file.replace(/\\\\/g, '/')",
+      "expect": "FAIL frames oldest first"
+    },
+    {
+      "name": "the error's own fields go along",
+      "find": "    tags: { where: scrub(where).slice(0, 60) },\n  }",
+      "replace": "    tags: { where: scrub(where).slice(0, 60) },\n    extra: error && typeof error === 'object' ? { ...error } : {},\n  }",
+      "expect": "FAIL no address, key, URL or query in anything the event holds"
+    },
+    {
+      "name": "the raw route is sent",
+      "find": "  if (route) { ev.transaction = pathTemplate(route); ev.tags.route = ev.transaction }",
+      "replace": "  if (route) { ev.transaction = String(route); ev.tags.route = ev.transaction }",
+      "expect": "FAIL no address, key, URL or query in anything the event holds"
+    },
+    {
+      "name": "any release string is sent",
+      "find": "  if (release && /^[0-9a-f]{7,40}$/i.test(release)) ev.release = release",
+      "replace": "  if (release) ev.release = release",
+      "expect": "FAIL a release that is not a sha is left out"
+    },
+    {
+      "name": "any https host takes the errors",
+      "find": "  if (!m || !/(^|\\.)sentry\\.io$/i.test(m[2])) return null\n",
+      "replace": "  if (!m) return null\n",
+      "expect": "FAIL anything else is off, never a POST elsewhere"
+    },
+    {
+      "name": "a look-alike host takes the errors",
+      "find": "!/(^|\\.)sentry\\.io$/i.test(m[2])",
+      "replace": "!/sentry\\.io/i.test(m[2])",
+      "expect": "FAIL anything else is off, never a POST elsewhere"
+    },
+    {
+      "name": "no cap a minute",
+      "find": "    if (recent.length >= MAX_PER_MINUTE) { counts.dropped_rate++; return false }\n",
+      "replace": "",
+      "expect": "FAIL at most 30 events a minute"
+    },
+    {
+      "name": "the same error sent every time",
+      "find": "    if (last != null && t - last < FINGERPRINT_MS && t >= last) { counts.dropped_repeat++; return false }\n",
+      "replace": "",
+      "expect": "FAIL the same error (numbers aside) at most once per five minutes"
+    },
+    {
+      "name": "the numbers make an error new",
+      "find": ".replace(/\\d+/g, 'N')].join('|')",
+      "replace": "].join('|')",
+      "expect": "FAIL the same error (numbers aside) at most once per five minutes"
+    },
+    {
+      "name": "no cap on posts in flight",
+      "find": "    if (flying.size >= MAX_IN_FLIGHT) { counts.dropped_busy++; return false }\n",
+      "replace": "",
+      "expect": "FAIL at most 4 posts in flight"
+    },
+    {
+      "name": "no timeout on a post",
+      "find": "        signal: AbortSignal.timeout(SEND_TIMEOUT_MS),\n",
+      "replace": "",
+      "expect": "FAIL one POST to the envelope endpoint"
+    },
+    {
+      "name": "a redirect is followed",
+      "find": "        redirect: 'error',\n",
+      "replace": "",
+      "expect": "FAIL one POST to the envelope endpoint"
+    },
+    {
+      "name": "the key goes in the body",
+      "find": "  const envelope = (ev) => JSON.stringify({ event_id: ev.event_id, sent_at",
+      "replace": "  const envelope = (ev) => JSON.stringify({ dsn: String(dsn), event_id: ev.event_id, sent_at",
+      "expect": "FAIL one POST to the envelope endpoint, the key in the auth header only"
+    },
+    {
+      "name": "a fetch that throws at once reaches the caller",
+      "find": "    } catch (e) { p = Promise.reject(e) }\n",
+      "replace": "    } finally { /* nothing */ }\n",
+      "expect": "FAIL an ingest that throws at once"
+    },
+    {
+      "name": "a rejected post is left unhandled",
+      "find": "    }, (e) => { counts.failed++; say(`[errors] a report could not be sent: ${scrub(e && e.name || 'error')}`); return false })",
+      "replace": "    })",
+      "expect": "FAIL an ingest that rejects"
+    },
+    {
+      "name": "a refused post counts as sent",
+      "find": "      if (r && r.ok) { counts.sent++; return true }",
+      "replace": "      if (r) { counts.sent++; return true }",
+      "expect": "FAIL an ingest that answers 500"
+    },
+    {
+      "name": "a hostile error reaches the caller",
+      "find": "      } catch (_) { /* a report never fails its caller */ }",
+      "replace": "      } finally { /* nothing */ }",
+      "expect": "FAIL an error that throws when read"
+    },
+    {
+      "name": "off without a DSN still sends",
+      "find": "  if (!target) {\n",
+      "replace": "  if (false) {\n",
+      "expect": "FAIL enabled false, no POST"
+    },
+    {
+      "name": "a crash posts instead of spooling",
+      "find": "        if (!spoolDir) return\n        const ev",
+      "replace": "        if (!spoolDir) return\n        this.report(origin, error)\n        const ev",
+      "expect": "FAIL one file, already scrubbed, nothing posted"
+    },
+    {
+      "name": "the spool is sent as written",
+      "find": "            if (admit(clean)) { await post(clean); n++ }",
+      "replace": "            if (admit(ev)) { await post(ev); n++ }",
+      "expect": "FAIL the next start sends at most 10, scrubbed again"
+    },
+    {
+      "name": "the spool is never cleared",
+      "find": "        try { fs.unlinkSync(file) } catch (_) { /* gone already */ }\n",
+      "replace": "",
+      "expect": "FAIL the next start sends at most 10"
+    },
+    {
+      "name": "every spool file is sent",
+      "find": "          if (i < MAX_SPOOL) {",
+      "replace": "          if (true) {",
+      "expect": "FAIL the next start sends at most 10"
+    }
+  ]
+}

@@ -249,6 +249,29 @@ goes silent. POS's own bot needs no code change, only a new token in two places.
 restart stp-web`. systemd creates `/var/lib/stp-b20` owned by `pos`; nothing else is needed. Without it the site keeps
 the outbox in memory, and a restart forgets changes not yet told (`base.b20.durable` in `/api/status` says which).
 
+## Errors to Sentry (host step, once)
+
+Owner, 16.12: stp-web sends its own errors to Sentry (`apps/error-report.mjs`): a request that failed with a 500, an
+error it logs (a registry, a list or a file it could not read), and a crash. On only with `SENTRY_DSN`, in a root-only
+file systemd reads before the sandbox hides `/etc/pos`; the DSN is never in this repository, in the unit's
+`Environment=`, or printed. What an event holds and never holds is in that file's header: no buyer's address, query,
+body, header, IP or RPC URL. At most 30 events a minute, one per error per five minutes; a send that fails is dropped,
+never retried, and never touches the request.
+
+As root, after the release that carries it (the unit gains `EnvironmentFile=-/etc/pos/sentry.env` and the state
+directory `stp-errors`, for a crash's event until the next start sends it):
+
+```sh
+install -m 0600 -o root -g root /dev/null /etc/pos/sentry.env
+${EDITOR:-vi} /etc/pos/sentry.env           # one line: SENTRY_DSN=https://<key>@<org>.ingest.de.sentry.io/<project>
+install -m 0644 /opt/stp/current/deployment/systemd/stp-web.service /etc/systemd/system/stp-web.service
+systemctl daemon-reload && systemctl restart stp-web
+journalctl -u stp-web -n 50 | grep '\[errors\]'   # want: "[errors] reporting errors to Sentry"; the DSN is never in it
+```
+
+Off again: empty or remove the file and restart. A DSN that is not `https://<key>@<host>.sentry.io/<project>` is off
+too, never a POST elsewhere. The unit's address filter refuses only private ranges, so the ingest host needs no rule.
+
 ## A message for every paid pass (host step, once)
 
 Owner, 15.12: every pass paid in USDC is one Telegram message, "💵💵💵 Payment received: 0.01 USDC, a 10-minute pass

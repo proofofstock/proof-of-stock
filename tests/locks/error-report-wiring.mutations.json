@@ -1,0 +1,34 @@
+{
+  "_finding": "Owner, 16.12: the site's errors go to Sentry with no SDK. A buyer's address, a body, a query, a header, an IP, an RPC URL or key never leaves; a report never blocks or fails a request; at most 30 events a minute, one per error per five minutes; off without SENTRY_DSN.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/error-report.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a failed request is not reported",
+      "find": "      reportError('request', e, { route: p })\n",
+      "replace": "",
+      "expect": "FAIL a request that fails is still the 500 it was, and is reported under the path template"
+    },
+    {
+      "name": "a failed request is reported without its route",
+      "find": "      reportError('request', e, { route: p })\n",
+      "replace": "      reportError('request', e)\n",
+      "expect": "FAIL a request that fails is still the 500 it was, and is reported under the path template"
+    },
+    {
+      "name": "an error the site logs is not reported",
+      "find": "log(`[${where}] ${m}`); reportError(where, e) }",
+      "replace": "log(`[${where}] ${m}`) }",
+      "expect": "FAIL ...an error the site logs on its own"
+    },
+    {
+      "name": "a reporter that throws breaks the request",
+      "find": "  const reportError = (where, e, o) => { try { errorReport?.report(where, e, o) } catch (_) { /* never */ } }",
+      "replace": "  const reportError = (where, e, o) => { errorReport?.report(where, e, o) }",
+      "expect": "FAIL a reporter that throws: the site starts"
+    }
+  ]
+}
