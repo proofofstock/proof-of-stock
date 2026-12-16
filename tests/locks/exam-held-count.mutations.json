@@ -1,0 +1,58 @@
+{
+  "_finding": "Owner, 16.12: the exam counts the refusals of held new listings apart (refused_held), so the site can tell them from a failure.",
+  "target": "scripts/exam.mjs",
+  "runner": [
+    "node",
+    "scripts/exam.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "held refusals are not counted",
+      "find": "refusals++; if (r.body.held === true && HELD_BY_DESIGN.includes(r.body.reason) && issuerListed.has(c + part[named]) && heldRecently(r.body.held_since)) heldRefusals++",
+      "replace": "refusals++",
+      "expect": "FAIL ...and each is counted as held (refused_held)"
+    },
+    {
+      "name": "any named refusal is counted as held",
+      "find": "refusals++; if (r.body.held === true && HELD_BY_DESIGN.includes(r.body.reason) && issuerListed.has(c + part[named]) && heldRecently(r.body.held_since)) heldRefusals++",
+      "replace": "refusals++; heldRefusals++",
+      "expect": "FAIL a named refusal the site does not mark held is not counted as held"
+    },
+    {
+      "name": "the hold reason is not pinned",
+      "find": "r.body.held === true && HELD_BY_DESIGN.includes(r.body.reason)",
+      "replace": "r.body.held === true",
+      "expect": "FAIL a named refusal the site does not mark held is not counted as held"
+    },
+    {
+      "name": "a held look-alike counts as held",
+      "find": " && issuerListed.has(c + part[named])",
+      "replace": "",
+      "expect": "FAIL a held look-alike is not counted as held"
+    },
+    {
+      "name": "a stuck hold counts as held",
+      "find": " && heldRecently(r.body.held_since)",
+      "replace": "",
+      "expect": "FAIL a hold older than a week, or starting in the future"
+    },
+    {
+      "name": "a hold from the future counts as held",
+      "find": "t <= started + 10 * 60e3 && ",
+      "replace": "",
+      "expect": "FAIL a hold older than a week, or starting in the future"
+    },
+    {
+      "name": "a pinned hold reason is dropped",
+      "find": "const HELD_BY_DESIGN = ['newly_listed', 'listing_burst', 'chain_unconfirmed']",
+      "replace": "const HELD_BY_DESIGN = ['newly_listed']",
+      "expect": "FAIL each hold reason"
+    },
+    {
+      "name": "held: true is no longer required",
+      "find": "r.body.held === true && HELD_BY_DESIGN",
+      "replace": "HELD_BY_DESIGN",
+      "expect": "FAIL a named refusal the site does not mark held is not counted as held"
+    }
+  ]
+}

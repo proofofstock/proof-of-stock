@@ -56,13 +56,20 @@ export function summarizeExam (r, now) {
   // written before it has none, which is 0.
   const unasked = m.unasked == null ? 0 : count(m.unasked)
   if (unasked === undefined) return null
+  // Refusals of a new listing the site holds until it is checked on chain (metrics.refused_held, since 16.12): the site
+  // answering as designed. Still not counted as passed, but a run whose only gaps are these is a clean run. Never more
+  // than the refusals; a report written before it has none.
+  const held = m.refused_held == null ? 0 : count(m.refused_held)
+  if (held === undefined || held > (metrics.refused ?? 0)) return null
   const flat = [...Object.values(counts), ...Object.values(metrics).flatMap((v) => (v && typeof v === 'object' ? Object.values(v) : [v])), failures]
   if (flat.some((v) => v === undefined)) return null
   const total = counts.A + counts.B + counts.C + counts.D
   return {
     day: r.day, finished_at: new Date(finished).toISOString(), age_s: Math.max(0, Math.round((now - finished) / 1000)),
     // A conservative score: every refusal, every failure (a price replay too) and every token not asked counts against it.
-    total, passed: Math.max(0, total - metrics.refused - failures - unasked), failures_total: failures,
+    total, passed: Math.max(0, total - metrics.refused - failures - unasked), failures_total: failures, held, unasked,
+    // ...and never more than one in twenty of the set: a wave of holds is a site problem, not a design.
+    clean: failures === 0 && unasked === 0 && metrics.refused === held && held * 20 <= total,
     set: { counts, sha256: s.sha256 },
     metrics,
     report_url: EXAM_REPORTS_URL, report_day_url: `${EXAM_REPO}/blob/exam/reports/${r.day}.md`, rerun: 'node scripts/exam.mjs', repo: EXAM_REPO,

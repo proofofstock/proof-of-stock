@@ -129,7 +129,7 @@ function pagedSite (tokens, mode) {
 // was spent and every batch after it came back as the pass's 402, scored as a site failure. Now every call is paced by
 // the units the site charges, a 402 or 429 is waited out and asked again, and a held listing refuses only itself.
 // A site that keeps the free minute as stp-web does: a sliding 60 s of units on the exam's own clock, 402 past it.
-function meteredSite (tokens, { held = [], cap = 60, apiMinute = null, refuseFirst = 0, retryAfter = null, always = null } = {}) {
+function meteredSite (tokens, { held = [], unheld = [], stuck = [], holdLookalike = false, reasons = ['newly_listed'], cap = 60, apiMinute = null, refuseFirst = 0, retryAfter = null, always = null } = {}) {
   const { f } = pagedSite(tokens, 'paged')
   let t = 1_800_000_000_000
   const spent = [], log = []
@@ -154,8 +154,10 @@ function meteredSite (tokens, { held = [], cap = 60, apiMinute = null, refuseFir
     spent.push({ t, u: u_ })
     log.push({ t, status: 200, u: u_, path: u.pathname })
     const list = (u.searchParams.get('addresses') || '').split(',')
-    const h = u.searchParams.get('chain') === 'base' && list.find((x) => held.includes(x))
-    if (u.pathname.endsWith('/verify') && h) return withHeaders(json(503, { error: 'no verdict yet', reason: 'newly_listed', held: true, chain: u.searchParams.get('chain'), address: h }), { 'retry-after': '60' })
+    const h = u.searchParams.get('chain') === 'base' && (list.find((x) => held.includes(x)) || (holdLookalike && list.find((x) => x && !tokens.includes(x))))
+    if (u.pathname.endsWith('/verify') && h) return withHeaders(json(503, { error: 'no verdict yet', reason: reasons[held.indexOf(h) % reasons.length] ?? 'newly_listed', held: true, held_since: new Date(t - (stuck.includes(h) ? (stuck.indexOf(h) % 2 ? -2 : 9) : 1) * 86400e3).toISOString(), chain: u.searchParams.get('chain'), address: h }), { 'retry-after': '60' })
+    const o = u.searchParams.get('chain') === 'base' && list.find((x) => unheld.includes(x))
+    if (u.pathname.endsWith('/verify') && o) return withHeaders(json(503, { error: 'our mirror is out', reason: ['factory_check_unavailable', 'a_later_reason', 'newly_listed'][unheld.indexOf(o) % 3], held: unheld.indexOf(o) % 3 === 1, held_since: new Date(t).toISOString(), chain: u.searchParams.get('chain'), address: o }), { 'retry-after': '60' })
     return withHeaders(await f(url, init))
   }
   // The most units the site counted in any 60 s.
@@ -168,8 +170,42 @@ function meteredSite (tokens, { held = [], cap = 60, apiMinute = null, refuseFir
   let r = null, why = ''
   try { r = await runExam({ fetchImpl: s.fetchImpl, now: s.now, sleep: s.sleep }) } catch (e) { why = e.message }
   check('a long list is asked whole within the free minute: no call is refused for the rate', r && r.metrics.rate_refused === 0 && !s.log.some((x) => x.status === 402) && s.peak() <= 60, why || `rate_refused ${r?.metrics.rate_refused}, 402s ${s.log.filter((x) => x.status === 402).length}, peak ${s.peak()}`)
+  check('...and each is counted as held (refused_held), the site answering as designed', r && r.metrics.refused_held === held.length && r.metrics.refused_held === r.metrics.refused)
   check('...a held new listing refuses only itself, and its batch neighbours are answered', r && r.metrics.refused === held.length && r.metrics.unasked === 0 && r.failures_total === 0 && r.metrics.asked === Object.values(r.set.counts).reduce((x, y) => x + y, 0) - held.length, why || JSON.stringify({ refused: r?.metrics.refused, unasked: r?.metrics.unasked, failures: r?.failures.slice(0, 3) }))
   check('...and the run is an exam', r && !tooFewAsked(r), why)
+}
+{
+  // A named refusal the site does not mark held (our own mirror outage) is a refusal, never counted as held.
+  // unheld: our mirror outage (held false), a later reason marked held, and a pinned reason not marked held.
+  const tokens = big(300), held = [tokens[7]], unheld = [tokens[60], tokens[61], tokens[62]]
+  const s = meteredSite(tokens, { held, unheld })
+  let r = null, why = ''
+  try { r = await runExam({ fetchImpl: s.fetchImpl, now: s.now, sleep: s.sleep }) } catch (e) { why = e.message }
+  check('a named refusal the site does not mark held is not counted as held', r && r.metrics.refused === 4 && r.metrics.refused_held === 1, why || JSON.stringify({ refused: r?.metrics.refused, held: r?.metrics.refused_held }))
+}
+{
+  // A hold that began over a week ago is stuck: a refusal, never held by design.
+  const tokens = big(300), held = [tokens[7], tokens[8], tokens[9]], stuck = [tokens[8], tokens[9]]
+  const s = meteredSite(tokens, { held, stuck })
+  let r = null, why = ''
+  try { r = await runExam({ fetchImpl: s.fetchImpl, now: s.now, sleep: s.sleep }) } catch (e) { why = e.message }
+  check('a hold older than a week, or starting in the future, is not counted as held', r && r.metrics.refused === 3 && r.metrics.refused_held === 1, why || JSON.stringify({ refused: r?.metrics.refused, held: r?.metrics.refused_held }))
+}
+{
+  // Each hold reason of listing-hold.mjs counts as held.
+  const tokens = big(300), held = [tokens[7], tokens[8], tokens[9]]
+  const s = meteredSite(tokens, { held, reasons: ['newly_listed', 'listing_burst', 'chain_unconfirmed'] })
+  let r = null, why = ''
+  try { r = await runExam({ fetchImpl: s.fetchImpl, now: s.now, sleep: s.sleep }) } catch (e) { why = e.message }
+  check('each hold reason (new listing, a burst of listings, not yet confirmed on chain) counts as held', r && r.metrics.refused === 3 && r.metrics.refused_held === 3, why || JSON.stringify({ refused: r?.metrics.refused, held: r?.metrics.refused_held }))
+}
+{
+  // A look-alike the site holds (held: true, a pinned reason) is a refusal it should not have made: never held by design.
+  const tokens = big(300)
+  const s = meteredSite(tokens, { holdLookalike: true })
+  let r = null, why = ''
+  try { r = await runExam({ fetchImpl: s.fetchImpl, now: s.now, sleep: s.sleep }) } catch (e) { why = e.message }
+  check('a held look-alike is not counted as held', r && r.metrics.refused > 0 && r.metrics.refused_held === 0, why || JSON.stringify({ refused: r?.metrics.refused, held: r?.metrics.refused_held }))
 }
 {
   const s = meteredSite(big(30), { refuseFirst: 2 })

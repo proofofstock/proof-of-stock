@@ -159,8 +159,14 @@ export async function runExam ({ site = 'https://proofofstock.com', fetchImpl = 
   // A batch is refused whole (503) when one address in it gets no verdict: a new listing held (listing-hold.mjs) names
   // itself in the body. That address is the refusal; the rest are asked again in batches of 10, which cost what the 50
   // did, so one held listing never refuses its 49 neighbours (16.12: they were, and the unpaced retries spent the minute).
+  // The hold reasons of evm/core/stocks/listing-hold.mjs HOLD_REASONS, pinned here: a reason added later is not held.
+  const HELD_BY_DESIGN = ['newly_listed', 'listing_burst', 'chain_unconfirmed']
+  // ...and only for a token the issuer lists (group A): a held look-alike is a refusal the site should not have made.
+  const issuerListed = new Set(set.filter((x) => x.group === 'A').map((x) => x.chain + x.address))
+  // ...and only while the hold is young: one that names no start, starts in the future, or began over a week ago, is stuck, not by design.
+  const heldRecently = (since) => { const t = Date.parse(since); return Number.isFinite(t) && t <= started + 10 * 60e3 && started - t <= 7 * 86400e3 }
   const answers = new Map(), proofs = {}
-  let refusals = 0
+  let refusals = 0, heldRefusals = 0
   for (const c of Object.keys(ISSUERS)) {
     const addrs = [...new Set(set.filter((x) => x.chain === c).map((x) => x.address))]
     const queue = []
@@ -173,7 +179,9 @@ export async function runExam ({ site = 'https://proofofstock.com', fetchImpl = 
       if (r.status === 503) {
         const named = typeof r.body?.address === 'string' && r.body.reason !== 'registry_unavailable' ? part.indexOf(r.body.address.toLowerCase()) : -1
         if (named >= 0) {
-          refusals++
+          // Held by design only when the site says so (held: true, evm/core/stocks/verify.mjs): a new listing waiting out its
+          // window or its chain check. Any other named refusal (our mirror outage, a reason added later) is not held.
+          refusals++; if (r.body.held === true && HELD_BY_DESIGN.includes(r.body.reason) && issuerListed.has(c + part[named]) && heldRecently(r.body.held_since)) heldRefusals++
           answers.set(c + part[named], { refused: true })
           const rest = part.filter((_, j) => j !== named)
           const tens = []
@@ -189,7 +197,7 @@ export async function runExam ({ site = 'https://proofofstock.com', fetchImpl = 
     }
   }
   // 5. Score.
-  const m = { false_listed: 0, false_not_listed: 0, real_called_fake: 0, lookalikes: 0, lookalikes_caught: 0, minted_wrong: 0, refused: refusals, not_listed_while_refusing: 0, asked: 0, unasked: 0, rate_refused: 0 }
+  const m = { false_listed: 0, false_not_listed: 0, real_called_fake: 0, lookalikes: 0, lookalikes_caught: 0, minted_wrong: 0, refused: refusals, refused_held: heldRefusals, not_listed_while_refusing: 0, asked: 0, unasked: 0, rate_refused: 0 }
   for (const x of set) {
     const a = answers.get(x.chain + x.address)
     // No answer at all: the free minute stayed spent, or the site failed (that one is a failure too, above).

@@ -172,6 +172,17 @@ console.log('the public exam on the landing')
   const fns = ['examChip', 'examView'].map((n) => (js.match(new RegExp(`async function ${n} \\([^)]*\\) \\{[\\s\\S]*?\\n {2}\\}\\n`)) || [''])[0])
   check('...both read only our own api/exam, never GitHub from the browser (connect-src self)',fns.every((f) => /api\('api\/exam'\)/.test(f)) && !/githubusercontent|fetch\(['"`]https?:/.test(js) && /connect-src 'self'/.test(SECURITY_HEADERS['content-security-policy']))
   check('...and put everything in as text: no innerHTML anywhere in them', fns.every((f) => f && !/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(f)))
+  // The chip run on a stub element: green and "· N held" for a clean run whose only gaps are held listings, amber otherwise.
+  const chipOf = async (e) => {
+    const cls = new Set(), s = { textContent: '' }
+    const el = { hidden: true, title: '', querySelector: () => s, classList: { toggle: (c, on) => (on ? cls.add(c) : cls.delete(c)) }, removeAttribute () {} }
+    const run = new Function('$', 'api', 'fresh', 'shortDay', `return (${fns[0].trim()})`)(() => el, async () => e, () => true, (d) => d)
+    await run()
+    return { text: s.textContent, miss: cls.has('miss') }
+  }
+  const ex = (o) => ({ day: '2026-12-16', age_s: 60, total: 841, passed: 830, failures_total: 0, metrics: { refused: 11 }, held: 11, unasked: 0, clean: true, ...o })
+  const green = await chipOf(ex()), amber = await chipOf(ex({ clean: false, held: 0 })), full = await chipOf(ex({ passed: 841, held: 0, clean: undefined, metrics: { refused: 0 } }))
+  check('...the chip is green and says "· 11 held" when the only gaps are held new listings; amber when the run is not clean; plain when all passed', !green.miss && green.text === '830/841 \u00b7 11 held' && amber.miss && amber.text === '830/841' && !full.miss && full.text === '841/841', JSON.stringify({ green, amber, full }))
   check('...the chip stays hidden without a report from the last 36 hours', /EXAM_MAX_AGE_S = 36 \* 3600/.test(js) && /if \(!fresh\(e\)\) \{ el\.hidden = true; return \}/.test(fns[0]))
   check('...the command is in help, prints the metrics, the set hash and how to rerun it', /\['exam', '[^']+'\]/.test(js) && /if \(cmd === 'exam'\) return examView\(input\)/.test(js) && /set SHA-256/.test(fns[1]) && /rerun it yourself: /.test(fns[1]) && /false "listed"/.test(fns[1]))
   const exq = shown.find(([q]) => q === 'Has anyone audited it? Why trust it?')

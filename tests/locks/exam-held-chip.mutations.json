@@ -1,0 +1,28 @@
+{
+  "_finding": "Owner, 16.12: the exam chip is green when the only gaps are held new listings, and says how many are held.",
+  "target": "apps/stocks-web/app.js",
+  "runner": [
+    "node",
+    "apps/landing-faq.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the chip ignores a clean run and stays amber",
+      "find": "const ok = e.clean === true || (e.failures_total === 0 && e.passed === e.total)",
+      "replace": "const ok = e.failures_total === 0 && e.passed === e.total",
+      "expect": "FAIL ...the chip is green and says"
+    },
+    {
+      "name": "the chip stops saying how many are held",
+      "find": " + (e.held > 0 ? ' \\u00b7 ' + e.held + ' held' : '')",
+      "replace": "",
+      "expect": "FAIL ...the chip is green and says"
+    },
+    {
+      "name": "the chip drops the fallback for an older server",
+      "find": "const ok = e.clean === true || (e.failures_total === 0 && e.passed === e.total)",
+      "replace": "const ok = e.clean === true",
+      "expect": "FAIL ...the chip is green and says"
+    }
+  ]
+}

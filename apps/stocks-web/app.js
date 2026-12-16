@@ -888,8 +888,10 @@
     let e = null
     try { e = await api('api/exam') } catch (_) { /* hidden below */ }
     if (!fresh(e)) { el.hidden = true; return }
-    const ok = e.failures_total === 0 && e.passed === e.total
-    el.querySelector('.exam-s').textContent = e.passed + '/' + e.total
+    // Green when nothing failed and every token got an answer; refusals of new listings the site holds until checked on
+    // chain are the site answering as designed, so they are named ("· 11 held") and do not turn the chip amber.
+    const ok = e.clean === true || (e.failures_total === 0 && e.passed === e.total)
+    el.querySelector('.exam-s').textContent = e.passed + '/' + e.total + (e.held > 0 ? ' \u00b7 ' + e.held + ' held' : '')
     el.classList.toggle('miss', !ok)
     const said = `Daily public exam, ${shortDay(e.day)} (${e.day}): ${e.total} tokens with answers known from the issuers, ${e.failures_total} failure${e.failures_total === 1 ? '' : 's'}${e.metrics.refused ? `, ${e.metrics.refused} refused` : ''}. Opens the reports on GitHub.`
     // Its name is what it shows (Exam 12/12); the sentence is its description, so the name holds the words on it.

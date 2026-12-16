@@ -1,0 +1,34 @@
+{
+  "_finding": "Owner, 16.12: the exam chip is green when the only gaps are new listings the site holds until checked on chain, and says how many are held.",
+  "target": "apps/stocks-exam.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a run with an unasked token is called clean",
+      "find": "clean: failures === 0 && unasked === 0 && metrics.refused === held && held * 20 <= total,",
+      "replace": "clean: failures === 0 && metrics.refused === held && held * 20 <= total,",
+      "expect": "FAIL a run whose only gaps are held new listings is clean"
+    },
+    {
+      "name": "any refusal is called clean",
+      "find": "clean: failures === 0 && unasked === 0 && metrics.refused === held && held * 20 <= total,",
+      "replace": "clean: failures === 0 && unasked === 0 && held * 20 <= total,",
+      "expect": "FAIL a run whose only gaps are held new listings is clean"
+    },
+    {
+      "name": "more held than refused is accepted",
+      "find": "if (held === undefined || held > (metrics.refused ?? 0)) return null",
+      "replace": "if (held === undefined) return null",
+      "expect": "FAIL a run whose only gaps are held new listings is clean"
+    },
+    {
+      "name": "any number of holds is clean",
+      "find": " && held * 20 <= total,",
+      "replace": ",",
+      "expect": "FAIL a run whose only gaps are held new listings is clean"
+    }
+  ]
+}
