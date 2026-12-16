@@ -1,0 +1,40 @@
+{
+  "_finding": "16.12 (owner): the landing's \"$100 of NVDAc on Base\" block tells its story in motion, once, when it scrolls into view. The script is a file of its own on the page (CSP script-src 'self'), and /live-example is never indexed. Every open landing asks for it now and then (outside review of #569): a minute's public cache with an ETag, a 304 for an unchanged block, a cap per address.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/landing-ledger-motion.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the live block is kept for ten minutes",
+      "find": "      const headers = { 'cache-control': 'public, max-age=60', etag: liveTag.etag, 'x-robots-tag': 'noindex' }",
+      "replace": "      const headers = { 'cache-control': 'public, max-age=600', etag: liveTag.etag, 'x-robots-tag': 'noindex' }",
+      "expect": "FAIL with one it serves the very block the landing carries"
+    },
+    {
+      "name": "the script is not versioned in the page",
+      "find": ".replace('src=\"motion.js\"', `src=\"motion.js?v=${version('/motion.js')}\"`)",
+      "replace": "",
+      "expect": "FAIL served as its own file"
+    },
+    {
+      "name": "an unchanged block is sent whole again",
+      "find": ".includes(liveTag.etag)) return send(res, 304,",
+      "replace": ".includes('never')) return send(res, 304,",
+      "expect": "FAIL ...and asked again with that ETag, a 304"
+    },
+    {
+      "name": "no cap per address",
+      "find": "      if (liveAsks.over(clientIp(req))) return send(res, 429,",
+      "replace": "      if (false) return send(res, 429,",
+      "expect": "FAIL the server answers an ask over it with a 429"
+    },
+    {
+      "name": "a counter that never resets",
+      "find": "      if (!e || t - e.start >= windowMs) {",
+      "replace": "      if (!e) {",
+      "expect": "FAIL ...and a new minute starts afresh"
+    }
+  ]
+}

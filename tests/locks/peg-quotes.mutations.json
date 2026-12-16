@@ -1,0 +1,118 @@
+{
+  "_finding": "Lab quote job (16.12): executable quotes for the recorder's stock pools, apart from stp-peg. A pool listed by an aggregator is quoted only when its factory names it back (a contract can claim any factory); only pools against the chain's dollar stable; never past the daily cap of free-node requests; a stale recorder run is refused rather than quoted again. Outside review (16.12): one line is one block; a route belongs to the pool's own pair, not to the token it is listed under; sell legs are sized by the token's median pool price, not one pool's last trade; a negative discovery answer is asked again; an unreadable counter closes the day.",
+  "target": "scripts/stocks/peg-quotes.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/peg-quotes.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a pool's own factory() is trusted without the factory naming it back",
+      "find": "if (addrOf(ores[i]) !== x.p.pool) meta.pools[x.p.pool]",
+      "replace": "if (false) meta.pools[x.p.pool]",
+      "expect": "FAIL a run writes one quotes line per chain"
+    },
+    {
+      "name": "the daily cap is not checked",
+      "find": "      if (b.calls >= DAILY_CALL_CAP) return false\n",
+      "replace": "",
+      "expect": "FAIL the daily cap stops the run before a request"
+    },
+    {
+      "name": "pools against any quote asset are taken",
+      "find": "p.quote_symbol === stable.symbol && ",
+      "replace": "",
+      "expect": "FAIL targets: two or more pools against the stable"
+    },
+    {
+      "name": "a stale recorder run is quoted again",
+      "find": "  if (!(now - finished <= PEG_MAX_AGE_MS)) return { ok: false, reason: 'peg_stale' }\n",
+      "replace": "",
+      "expect": "FAIL last run: only the newest FINISHED run"
+    },
+    {
+      "name": "the run still being written is taken",
+      "find": "if (r.run_id === manifest.run_id) byToken",
+      "replace": "if (typeof r.run_id === 'string') byToken",
+      "expect": "FAIL last run: only the newest FINISHED run"
+    },
+    {
+      "name": "chunks are asked at latest, not at one block asked first",
+      "find": "    tag = '0x' + b.toString(16)\n",
+      "replace": "",
+      "expect": "FAIL chunks: never more than the chunk size"
+    },
+    {
+      "name": "the token a pool is listed under is not checked against the pool's pair",
+      "find": "t.token === stable || !pairOf(m).includes(t.token)",
+      "replace": "t.token === stable",
+      "expect": "FAIL a pool listed under a second token"
+    },
+    {
+      "name": "sell legs are sized by each pool's own last trade",
+      "find": "amountIn({ side, usd, price: sp,",
+      "replace": "amountIn({ side, usd, price: p.price_usd,",
+      "expect": "FAIL legs: a buy sends the stable in"
+    },
+    {
+      "name": "a negative discovery answer is kept for good",
+      "find": "(Number.isFinite(known.at) && t0 - known.at < NEGATIVE_RETRY_MS)",
+      "replace": "true",
+      "expect": "FAIL a pool found unquotable is asked again"
+    },
+    {
+      "name": "an unreadable counter restarts the day at zero",
+      "find": "&& dayOf(st.mtimeMs) === b.day) b = { day: b.day, calls: DAILY_CALL_CAP }",
+      "replace": "&& false) b = { day: b.day, calls: DAILY_CALL_CAP }",
+      "expect": "FAIL a pool found unquotable is asked again"
+    },
+    {
+      "name": "a finish in the future is taken as the newest run",
+      "find": "  if (finished - now > PEG_FUTURE_SLACK_MS) return { ok: false, reason: 'peg_future' }\n",
+      "replace": "",
+      "expect": "FAIL last run: only the newest FINISHED run"
+    },
+    {
+      "name": "every known pool is asked again on every run",
+      "find": "      if (fresh) { known.seen = t0; continue }\n",
+      "replace": "",
+      "expect": "FAIL a run writes one quotes line per chain"
+    },
+    {
+      "name": "the two-pool size is the mean of two last trades",
+      "find": "  return xs[(xs.length - 1) >> 1]",
+      "replace": "  return xs.length % 2 ? xs[xs.length >> 1] : (xs[(xs.length >> 1) - 1] + xs[xs.length >> 1]) / 2",
+      "expect": "FAIL sell size: the median"
+    },
+    {
+      "name": "the node is asked again after a refused chunk",
+      "find": "    if (lastErr) { out.push(",
+      "replace": "    if (false) { out.push(",
+      "expect": "FAIL chunks: never more than the chunk size"
+    },
+    {
+      "name": "Multicall3's block.number labels a Robinhood line",
+      "find": "L1_BLOCK_NUMBER.has(chain) || !okWords",
+      "replace": "!okWords",
+      "expect": "FAIL robinhood: a one-chunk line"
+    },
+    {
+      "name": "a cut day file is never flagged",
+      "find": "if (c.value && parsed.length && parsed[0].run_id === manifest.run_id) cut.value = true",
+      "replace": "",
+      "expect": "FAIL tail: a day file larger than the window"
+    },
+    {
+      "name": "yesterday's counter rewritten today closes today too, or a bad counter of today restarts it",
+      "find": "&& j.day !== b.day) && dayOf(st.mtimeMs)",
+      "replace": ") && dayOf(st.mtimeMs)",
+      "expect": "FAIL a pool found unquotable is asked again"
+    },
+    {
+      "name": "a refused batch with nothing quoted writes an ok line",
+      "find": "    if (info.chunk_errors && !status.quoted_legs) throw info.error\n",
+      "replace": "",
+      "expect": "FAIL chunks: never more than the chunk size"
+    }
+  ]
+}

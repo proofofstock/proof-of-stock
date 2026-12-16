@@ -1,0 +1,16 @@
+{
+  "_finding": "16.12 (owner): the landing's \"$100 of NVDAc on Base\" block tells its story in motion, once, when it scrolls into view. The count's digits sit out of the flow, so nothing shifts; under reduced motion everything shows at once.",
+  "target": "apps/stocks-web/style.css",
+  "runner": [
+    "node",
+    "apps/landing-ledger-motion-browser.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the count's digits take up room in the line",
+      "find": ".cmp-roll { position: absolute; left: 0; top: 0;",
+      "replace": ".cmp-roll { position: relative; left: 0; top: 0;",
+      "expect": "FAIL 390: no layout shift at all (CLS 0)"
+    }
+  ]
+}

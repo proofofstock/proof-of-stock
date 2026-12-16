@@ -237,11 +237,11 @@ console.log('the history archive')
     const { port: np } = await noCo.start(0, '127.0.0.1')
     const page = await (await fetch(`http://127.0.0.1:${np}/stocks/`)).text()
     await noCo.stop()
-    const w = (page.match(/<section class="board"[\s\S]*?<\/section>/) || [''])[0]
+    const w = (page.match(/<section class="board sec"[\s\S]*?<\/section>/) || [''])[0]
     check('the landing board leaves out the chain the page hides, even when that chain answers', w.includes('Open cases: 1 on Base. This week: 2 new events, 1 later listed by the issuer.'), w.slice(0, 300))
   }
   const landing = await (await get('/stocks/')).text()
-  const wall = (landing.match(/<section class="board"[\s\S]*?<\/section>/) || [''])[0]
+  const wall = (landing.match(/<section class="board sec"[\s\S]*?<\/section>/) || [''])[0]
   check('the landing arrives with the week\'s cases written in, not "Loading"', (wall.match(/<tr class="click"/g) || []).length === 2 && wall.includes(`<code>${Y.slice(0, 6)}…${Y.slice(-4)}</code>`) && wall.includes('<td>AAPLc<span class="board-why">') && wall.includes('Open cases: 1 on Base. This week: 2 new events, 1 later listed by the issuer.') && !/Loading the case archive/.test(wall), wall.slice(0, 300))
   const ri = await (await get('/stocks/api/history/registry?chain=base')).json()
   check('the registry index has no bodies', ri.count === 1 && ri.snapshots[0].records === 1 && !('body' in ri.snapshots[0]) && !('row' in ri.snapshots[0]))
@@ -1910,7 +1910,7 @@ console.log('source link')
     const icons = (html, cls) => [...html.matchAll(new RegExp(`<a class="${cls}" href="([^"]+)"`, 'g'))].map((m) => m[1])
     const order = JSON.stringify(['https://x.com/proofofstock', 'https://t.me/proofofstockchannel', GH])
     const siteOrder = JSON.stringify(['https://x.com/proofofstock', 'https://t.me/proofofstockchannel', 'https://t.me/ProofofStockBot', 'mailto:hello@proofofstock.com', GH])
-    const foot = (shown.home.match(/<footer class="site-foot foot">[\s\S]*?<\/footer>/) || [''])[0]
+    const foot = (shown.home.match(/<footer class="site-foot foot sec">[\s\S]*?<\/footer>/) || [''])[0]
     check('the site: X, Telegram, the bot, Email and GitHub are the last thing in the footer, not in the link row', JSON.stringify(icons(foot, 'foot-ic')) === siteOrder && /<\/span>\s*<\/span>\s*<\/div>\s*<\/footer>/.test(foot) && !/<a(?![^>]*exam-chip)[^>]*foot-link[^>]*github/.test(foot) && foot.lastIndexOf('foot-ic') > foot.indexOf('sf-bottom'))
     const dfoot = (shown.doc.match(/<footer class="dx-foot">[\s\S]*?<\/footer>/) || [''])[0]
     check('the docs: the same three icons at the bottom, each named for a screen reader', JSON.stringify(icons(dfoot, 'dx-ic')) === order && (dfoot.match(/aria-label="Proof of Stock[^"]*"><span class="i i-(x|tg|gh)" aria-hidden="true">/g) || []).length === 3)

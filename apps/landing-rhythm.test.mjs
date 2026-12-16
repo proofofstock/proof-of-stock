@@ -1,0 +1,79 @@
+// apps/landing-rhythm.test.mjs: the landing's rhythm, outside a browser (owner, 16.12: the blocks "run on like a train,
+// with no transitions"). apps/landing-rhythm-browser.test.mjs measures it at 390 and 1280; this holds the source:
+//   - one section scale: --sec-gap, 112-128 px wide and 64-72 px on a phone, set once and used by every .sec;
+//   - every top-level section opens with an eyebrow (aria-hidden, numbered by a CSS counter, so no number is written
+//     in the page) before its heading;
+//   - one divider, the same everywhere, in the theme's colours;
+//   - the page is whole without script: nothing in it is written held unseen, and only motion.js adds .sec-wait, never
+//     for prefers-reduced-motion;
+//   - the footer's compact layout.
+//
+// Run: node apps/landing-rhythm.test.mjs
+import fs from 'node:fs'
+import { findAcross } from '../evm/core/stocks/cross-chain.mjs'
+
+let passed = 0, failed = 0
+const check = (label, cond, detail) => { if (cond) { passed++; console.log('  ok   ' + label) } else { failed++; console.log('  FAIL ' + label + (detail ? ': ' + detail : '')) } }
+const read = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8')
+const html = read('./stocks-web/index.html'), css = read('./stocks-web/style.css'), js = read('./stocks-web/motion.js')
+const code = js.replace(/^\s*\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '')
+const block = css.slice(css.indexOf('/* Section rhythm'))
+
+console.log('one gap between sections')
+{
+  const wide = Number((css.match(/:root \{ --sec-gap: (\d+)px; \}/) || [])[1])
+  const phone = Number((css.match(/@media \(max-width: 760px\) \{ :root \{ --sec-gap: (\d+)px; \}/) || [])[1])
+  check('the gap is set once, 112-128 px on a wide screen and 64-72 px on a phone', wide >= 112 && wide <= 128 && phone >= 64 && phone <= 72 && css.split('--sec-gap:').length === 3, `${wide} ${phone}`)
+  check('every section takes it, after every section\'s own margin, so none keeps an old one', /\n\.sec \{ position: relative; margin-top: var\(--sec-gap\); \}/.test(block) && css.lastIndexOf('.sec {') > css.lastIndexOf('.faq {') && css.lastIndexOf('.sec {') > css.lastIndexOf('.foot {'))
+  const secs = [...html.matchAll(/<(section|div|footer) class="((?:[^"]* )?sec(?: [^"]*)?)"/g)].map((m) => m[2])
+  check('ten sections and the footer take it', secs.length === 11 && secs[secs.length - 1] === 'site-foot foot sec', secs.join(' | '))
+}
+
+console.log('each section opens the same way')
+{
+  // each .sec up to the next one: the section's group
+  const starts = [...html.matchAll(/\n {2}<(?:section|div|footer) class="(?:[^"]* )?sec[ "]/g)].map((m) => m.index)
+  const groups = starts.map((s, i) => html.slice(s, starts[i + 1] ?? html.length))
+  const open = groups.slice(0, -1)
+  const bad = open.filter((g) => !/<p class="sec-eye" aria-hidden="true">[A-Za-z -]+<\/p>\s*(?:<div class="(?:flow|dry|board)-head">\s*)?<h3[ >]/.test(g))
+  check('an eyebrow, then the heading, in every section but the footer', open.length === 10 && bad.length === 0, bad.map((g) => g.slice(0, 80)).join(' | '))
+  check('...with a lead line after the heading', open.every((g) => /<p class="sec-lead">|<p class="stance">|<div class="why-text">[\s\S]*?<\/h3>\s*<p>|<section class="pay sec"[\s\S]*?<\/h3>\s*<p>/.test(g)))
+  check('the eyebrows are numbered by a counter, never by digits in the page, and screen readers skip them', [...html.matchAll(/<p class="sec-eye" aria-hidden="true">([^<]*)<\/p>/g)].every((m) => !/\d/.test(m[1])) && /body \{ counter-reset: sec; \}/.test(block) && /\.sec-eye::before \{ counter-increment: sec; content: counter\(sec, decimal-leading-zero\) " · ";/.test(block))
+}
+
+console.log('one quiet divider')
+check('a 1 px line halfway down the gap, fading at both ends, on every section', /\.sec::after \{ content: ""; position: absolute; left: 0; right: 0; top: calc\(var\(--sec-gap\) \/ -2\); height: 1px; background: linear-gradient\(90deg, transparent, var\(--line\) \d+%, var\(--line\) \d+%, transparent\);/.test(block))
+check('the footer draws no second line of its own', /\.site-foot\.sec \{[^}]*border-top: 0;/.test(block))
+check('theme colours only', !/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i.test(block.split('/* The footer at about half')[0]))
+
+console.log('whole without script')
+check('nothing in the page is written held unseen', !/sec-wait|cmp-wait/.test(html))
+check('only the script holds a section unseen, and only until it comes in', /\n\.sec-wait \{ opacity: 0; \}/.test(block) && /once\(sec, sec, 'sec-wait'/.test(code) && /holder\.classList\.remove\(cls\)/.test(code))
+// Outside review of #569: a held section must never stay blank for a reader the observer does not serve.
+check('nothing is held for a program, a page opened scrolled or at a link, or a printed page', /!navigator\.webdriver && !NOT_A_READER\.test\(navigator\.userAgent \|\| ''\) &&\n\s*window\.scrollY === 0 && !location\.hash/.test(code) && /var NOT_A_READER = \/[^/\n]*bot[^/\n]*crawl[^/\n]*headless[^/\n]*screenshot[^/\n]*\/i/.test(code) && /window\.addEventListener\('beforeprint', function \(\) \{ stands\.forEach\(function \(f\) \{ f\(\) \}\) \}\)/.test(code))
+check('...and never for long: held only once it is close, and let stand after at most 1.5 s', /var HOLD_MAX_MS = (\d+)/.test(code) && Number(code.match(/var HOLD_MAX_MS = (\d+)/)[1]) <= 1500 && /holder\.classList\.add\(cls\)\n\s*timer = window\.setTimeout\(function \(\) \{ go\(false\) \}, HOLD_MAX_MS\)/.test(code) && /rootMargin: '0px 0px 15% 0px'/.test(code) && !/\n {4}holder\.classList\.add\(cls\)\n {4}var done/.test(code))
+check('never for prefers-reduced-motion, in the script and in the stylesheet', /var mayHold = canMove && !still\.matches && /.test(code) && /function revealSections \(\) \{\n {4}if \(!mayHold\) return/.test(code) && /@media \(prefers-reduced-motion: reduce\) \{ \.sec-wait \{ opacity: 1; \} \}/.test(block))
+check('a section rises by transform and opacity only, 12-16 px', /play\(sec, \[\{ opacity: 0, transform: 'translateY\((1[2-6])px\)' \}, \{ opacity: 1, transform: 'none' \}\]/.test(code))
+
+console.log('the footer')
+check('on a wide screen the brand stands beside the columns, the note and the line under both', /\.site-foot\.sec \{[^}]*display: grid; grid-template-columns: minmax\(0, 1fr\) minmax\(0, 2\.6fr\);/.test(block) && /\.site-foot \.foot-note, \.site-foot \.sf-bottom \{ grid-column: 1 \/ -1; \}/.test(block))
+check('a long column runs in two', /\.site-foot \.sf-col:has\(> :nth-child\(10\)\) \{ grid-column: span 2; display: grid; grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/.test(block))
+check('on a phone each column\'s links run on in a line under its head', /@media \(max-width: 640px\) \{[\s\S]*?\.site-foot \.sf-col \{ flex-direction: row; flex-wrap: wrap;/.test(block))
+
+console.log('the new lines say only what the code does')
+{
+  // Outside review of #569: the heads added on 16.12 are sentences on a page whose rule is that each is held to the code.
+  const lead = (h) => (html.match(new RegExp('<h3[^>]*>' + h + '</h3>\\s*<p class="sec-lead">([^<]*)</p>')) || [])[1] || ''
+  const check1 = lead('Check any token')
+  const rec = { symbol: 'TSLAc', name: 'Tesla, Inc.', address: '0x' + 'a'.repeat(40), ticker: 'TSLA' }
+  const q = (s) => findAcross({ base: { records: [rec] } }, s).matches.map((m) => m.match_quality).join()
+  check('"a ticker, a company name or a contract address": the search finds a share by its ticker and by its company\'s name, and the terminal takes an address',
+    check1 === 'A ticker, a company name or a contract address: every answer names its source and time.' && q('TSLA') !== '' && q('Tesla') === 'name' && /placeholder="[^"]*0x address[^"]*"/.test(html), check1)
+  const dry = lead('Before your agent signs, we run the exact swap on chain, and show if it would fail\\.')
+  const sim = read('../apps/stocks-simulate.mjs')
+  check('"would fill or would revert; when a source can\'t answer, unknown": the dry run answers unknown, with a reason, when a source cannot',
+    dry === 'Your agent’s buy goes in, the very swap runs on chain unsigned, and it would fill or it would revert; when a source can’t answer, the answer is unknown.' && /result: 'unknown', reason: 'timed_out'/.test(sim) && /result: 'unknown', reason: 'decimals_unavailable'/.test(sim), dry)
+}
+
+console.log(`\n${passed} passed, ${failed} failed`)
+process.exit(failed ? 1 : 0)

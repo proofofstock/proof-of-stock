@@ -35,7 +35,7 @@ const days = [{ day: '2026-11-16', manifest: 'anchors/manifest-2026-11-16.json',
 
 console.log('the page')
 const section = (html.match(/<section class="seal"[\s\S]*?<\/section>/) || [''])[0]
-check('the block sits between the stance and the board', html.indexOf('class="stance"') < html.indexOf('class="seal"') && html.indexOf('class="seal"') < html.indexOf('class="board"'))
+check('the block sits between the stance and the board', html.indexOf('class="stance"') < html.indexOf('class="seal"') && html.indexOf('class="seal"') < html.indexOf('class="board sec"'))
 check('it is hidden until the script has verified a seal', /<section class="seal" id="seal"[^>]* hidden>/.test(section))
 check('no inline script, style or handler in it: the CSP needs no change', !/<script|<style|\sstyle=|\son[a-z]+=/.test(section) && /script-src 'self'/.test(SECURITY_HEADERS['content-security-policy']) && /connect-src 'self'/.test(SECURITY_HEADERS['content-security-policy']))
 check('the script is loaded, served and versioned', /<script src="seal\.js" defer><\/script>/.test(html) && /'\/seal\.js': \['seal\.js'/.test(server) && /src="seal\.js\?v=/.test(server))

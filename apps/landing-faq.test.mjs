@@ -16,7 +16,7 @@ const check = (label, cond, detail) => {
 const html = fs.readFileSync(new URL('./stocks-web/index.html', import.meta.url), 'utf8')
 const unesc = (s) => s.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
 
-const section = (html.match(/<section class="faq"[\s\S]*?<\/section>/) || [''])[0]
+const section = (html.match(/<section class="faq sec"[\s\S]*?<\/section>/) || [''])[0]
 const shown = [...section.matchAll(/<details class="qa">\s*<summary>([^<]*)<\/summary>\s*<p>([^<]*)<\/p>\s*<\/details>/g)].map((m) => [unesc(m[1]), unesc(m[2])])
 const ldText = (section.match(/<script type="application\/ld\+json" id="faq-ld">([^<]*)<\/script>/) || [])[1]
 let ld = null
@@ -26,7 +26,7 @@ console.log('the questions')
 check('no "official site" question (more issuers to come)', !shown.some(([q]) => /official/i.test(q)))
 check('six to eight questions, each with an answer', shown.length >= 6 && shown.length <= 8 && shown.every(([q, a]) => q.endsWith('?') && a.length > 40), String(shown.length))
 check('the section has a heading and is reachable as #faq', /id="faq"/.test(section) && /aria-labelledby="faq-title"/.test(section) && /<h3 id="faq-title">/.test(section))
-check('it sits after the agents section and before the footer', html.indexOf('class="agents"') < html.indexOf('class="faq"') && html.indexOf('class="faq"') < html.indexOf('<footer class="site-foot foot">'))
+check('it sits after the agents section and before the footer', html.indexOf('class="agents sec"') < html.indexOf('class="faq sec"') && html.indexOf('class="faq sec"') < html.indexOf('<footer class="site-foot foot sec">'))
 
 console.log('what search engines read')
 check('the FAQPage JSON-LD parses', ld && ld['@type'] === 'FAQPage' && Array.isArray(ld.mainEntity))
@@ -49,7 +49,7 @@ check('no other contact than hello@', (all.match(/[\w.+-]+@[\w.-]+/g) || []).len
 
 console.log('the footer: the project\'s own profiles')
 {
-  const foot = (html.match(/<footer class="site-foot foot">[\s\S]*?<\/footer>/) || [''])[0]
+  const foot = (html.match(/<footer class="site-foot foot sec">[\s\S]*?<\/footer>/) || [''])[0]
   const { FOOT_COLUMNS } = await import('./stocks-nav.mjs')
   const mails = FOOT_COLUMNS.flatMap((c) => c.links).filter((l) => /^mailto:/.test(l.href))
   const links = [...foot.matchAll(/<a class="foot-ic" href="([^"]+)"([^>]*)>/g)].map((m) => [m[1], m[2]])
@@ -92,14 +92,14 @@ console.log('examples and captions say what they are')
 console.log('no Bankr line in the connect list')
 {
   // The Bankr catalog submission is closed (owner, 08.12: they will not take it), so the site no longer names or links it.
-  const agents = (html.match(/<section class="agents"[\s\S]*?<\/section>/) || [''])[0]
+  const agents = (html.match(/<section class="agents sec"[\s\S]*?<\/section>/) || [''])[0]
   check('the agents section names no Bankr skill and links no Bankr submission', !/Bankr/.test(agents) && !agents.includes('BankrBot/skills'))
 }
 
 console.log('the wall of findings')
 {
-  const board = (html.match(/<section class="board"[\s\S]*?<\/section>/) || [''])[0]
-  check('it sits between what it checks and why it matters, reachable as #findings', html.indexOf('class="checks"') < html.indexOf('class="board"') && html.indexOf('class="board"') < html.indexOf('class="why"') && /id="findings"/.test(board) && /aria-labelledby="board-title"/.test(board))
+  const board = (html.match(/<section class="board sec"[\s\S]*?<\/section>/) || [''])[0]
+  check('it sits between what it checks and why it matters, reachable as #findings', html.indexOf('class="checks"') < html.indexOf('class="board sec"') && html.indexOf('class="board sec"') < html.indexOf('class="why sec"') && /id="findings"/.test(board) && /aria-labelledby="board-title"/.test(board))
   check('...says what it is and is not', /A claim with evidence, not a verdict\./.test(board))
   check('...links nowhere outside the site: it must not advertise a fake', !/href="https?:/.test(board))
   const js = fs.readFileSync(new URL('./stocks-web/app.js', import.meta.url), 'utf8')
@@ -273,7 +273,7 @@ console.log('what kind of service this is, said once')
   const plain = stance.replace(/<[^>]*>/g, '')
   check('the page says it is centralised, and why that is the reason for the proofs', /centralized service/.test(plain) && /check it without us/.test(plain))
   check('...and says what the chain is for, which is not being trusted', /not here so that we can be trusted/.test(plain) && /cannot rewrite yesterday/.test(plain))
-  check('...where a reader meets it: after what we check, before what we flag', html.indexOf('class="checks"') < html.indexOf('class="stance"') && html.indexOf('class="stance"') < html.indexOf('class="board"'))
+  check('...where a reader meets it: after what we check, before what we flag', html.indexOf('class="checks"') < html.indexOf('class="stance"') && html.indexOf('class="stance"') < html.indexOf('class="board sec"'))
   const web = fs.readFileSync(new URL('./stocks-web.mjs', import.meta.url), 'utf8')
   const forAgents = (web.match(/head\.push\('## How to check us'[\s\S]*?\n\s*'',/) || [''])[0]
   check('the same sentence heads the section an agent reads, word for word', forAgents.includes('centralized service') && forAgents.includes('cannot rewrite yesterday'), forAgents.slice(0, 60))
@@ -346,14 +346,14 @@ console.log('the prompt waits with a cursor')
 
 console.log('connecting from Claude and ChatGPT')
 {
-  const agents = (html.match(/<section class="agents"[\s\S]*?<\/section>/) || [''])[0]
+  const agents = (html.match(/<section class="agents sec"[\s\S]*?<\/section>/) || [''])[0]
   const left = (agents.match(/^<section[^>]*>\s*<div>([\s\S]*?)<\/div>\s*<div class="code">/) || [])[1] || ''
   const text = (t) => t.replace(/<[^>]*>/g, '').replace(/&mdash;/g, '-')
   // Owner, 09.12: the column read as a wall of text beside the card, about twice its height. It keeps a heading, one
   // lead line, one counter line, at most three short points, and the tools folded away; the per-client steps live in
   // the card, a row each. Short is measured here, not promised: each point under 110 characters as read.
   const points = [...left.matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => m[1])
-  check('the column: a heading, one lead line, then at most three short points', /^\s*<h3>Ask it from your agent<\/h3>\s*<p>A public MCP server: no key, no account, read-only\.<\/p>\s*<ul class="agent-points">/.test(left) && points.length >= 1 && points.length <= 3 && points.every((t) => text(t).length < 110) && !/<ul class="connect"/.test(agents), points.map((t) => text(t).length).join())
+  check('the column: a heading, one lead line, then at most three short points', /^\s*<p class="sec-eye" aria-hidden="true">For agents<\/p>\s*<h3>Ask it from your agent<\/h3>\s*<p class="sec-lead">A public MCP server: no key, no account, read-only\.<\/p>\s*<ul class="agent-points">/.test(left) && points.length >= 1 && points.length <= 3 && points.every((t) => text(t).length < 110) && !/<ul class="connect"/.test(agents), points.map((t) => text(t).length).join())
   check('...the points: no wallet, a proof with every verdict, up to 50 addresses a call, each with its link', /^<b>It never touches your wallet:<\/b>.*href="#faq"/.test(points[0] || '') && /^<b>Every verdict carries its proof,?<\/b>.*href="docs\/how-to\/keep-a-receipt\.md"/.test(points[1] || '') && /^<b>Up to 50 addresses per call<\/b>.*href="docs\/reference\/tools\.md"/.test(points[2] || ''))
   // The 30-day agent count left this column for the counts card in the hero (owner, 09.12): one place for one number.
   check('...no counter line of its own: the agent count is the card\'s, in the hero', !/agents-line|agents-30d|How we count/.test(left) && html.includes('class="ts-cell ts-agents'))
@@ -418,7 +418,7 @@ check('...and the npm line installs the published package, which the page says h
 // and the README puts the exam score beside its title from the live site, never as a number written into git.
 console.log('plain words, and the exam beside the README title')
 {
-  const faq = (html.match(/<section class="faq"[\s\S]*?<\/section>/) || [''])[0]
+  const faq = (html.match(/<section class="faq sec"[\s\S]*?<\/section>/) || [''])[0]
   const ld = (html.match(/<script type="application\/ld\+json" id="faq-ld">([\s\S]*?)<\/script>/) || [, ''])[1]
   const said = 'each client gets 60 calls in any 60 seconds across the API and MCP: a passport counts as 3 calls, so about 20 passports a minute, and a batch of up to 10 addresses as one.'
   check('the FAQ says calls, not units, and the page and its FAQ markup say the same', faq.includes(said) && ld.includes(said) && !/\bunits?\b/.test(faq) && !/\bunits?\b/.test(ld))

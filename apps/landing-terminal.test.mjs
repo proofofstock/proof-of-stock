@@ -104,7 +104,7 @@ console.log('what opens it')
 console.log('the running strip')
 {
   const tape = (html.match(/\n {2}<div class="tape"[^>]*>\n[\s\S]*?\n {2}<\/div>\n/) || [''])[0]
-  check('it stands above the terminal, once', tape && html.split('<div class="tape"').length === 2 && html.indexOf('<div class="tape"') < html.indexOf('id="terminal"') && html.indexOf('<div class="tape"') > html.indexOf('<section class="flow"'))
+  check('it stands above the terminal, once', tape && html.split('<div class="tape"').length === 2 && html.indexOf('<div class="tape"') < html.indexOf('id="terminal"') && html.indexOf('<section class="flow sec"') > 0 && html.indexOf('<div class="tape"') > html.indexOf('<section class="flow sec"'))
   check('the label is gone, from the page and from the styles', !/tape-label/.test(html + css + js) && !/on-chain vs issuer<\/span>/i.test(html))
   check('the strip says what its numbers are, to a pointer and to a screen reader', /<div class="tape" role="group" aria-label="On-chain price vs the issuer's, live" title="On-chain price vs the issuer's">/.test(tape))
   check('every item says its token and its chain in full, so "rh" explains itself', /class: 'tape-item', 'data-key': tapeKey\(\{ c, r \}\), title: `\$\{r\.symbol\} on \$\{c === 'base' \? 'Base' : 'Robinhood Chain'\}: on-chain price vs the issuer's\. Opens its passport\.`/.test(js))
@@ -114,7 +114,7 @@ console.log('the running strip')
 console.log('the chips')
 {
   const at = (s) => html.indexOf(s)
-  const block = html.slice(at('<div class="term-try">'), at('<section class="dry" id="dry-run"'))
+  const block = html.slice(at('<div class="term-try">'), at('<section class="dry sec" id="dry-run"'))
   const runs = [...block.matchAll(/<button type="button" class="chip( wide-only)?" data-run="([^"]+)">([^<]+)<\/button>/g)].map((m) => m[2])
   check('they stand right under the terminal: the same eight, in the same order', /\n {2}<\/main>\n\n {2}<div class="term-try">\n/.test(html) && runs.join() === 'NVDA,TSLA,AAPL,MSTR,CRCL,now,impostors,help', runs.join())
   check('the hero has none, and its card is a picture with no link (owner, 10.12)', !/data-run|class="chip/.test(html.slice(at('<header class="hero">'), at('</header>'))) && /<div class="wire" role="img"/.test(html.slice(at('<header class="hero">'), at('</header>'))) && !/<a class="wire"/.test(html))

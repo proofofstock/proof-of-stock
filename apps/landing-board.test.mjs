@@ -95,7 +95,7 @@ console.log('the time column is the event time (owner, 27.11)')
 console.log('the page carries it')
 {
   const page = withBoard(html, boardOf(cases, { now: NOW }))
-  const board = (page.match(/<section class="board"[\s\S]*?<\/section>/) || [''])[0]
+  const board = (page.match(/<section class="board sec"[\s\S]*?<\/section>/) || [''])[0]
   check('the page is written with the rows, so a reader without scripts sees them', (board.match(/<tr class="click( closed)?"/g) || []).length === BOARD_LIMIT && !/Loading the case archive/.test(board))
   check('...and the counts sentence in place of "Loading"', board.includes('<p class="board-counts" id="board-counts">Open cases: 93 on Base, 7 on Robinhood Chain.'))
   check('...the token cells name contracts, and the script will write the names in', board.includes('<td><code>0x0000…0001</code></td>') && !board.includes('board-name"'))

@@ -1,0 +1,22 @@
+{
+  "_finding": "16.12 (owner): the landing's \"$100 of NVDAc on Base\" block tells its story in motion, once, when it scrolls into view. Every figure it counts is in the page as the answer's own text from the first paint, for screen readers, crawlers and readers without script.",
+  "target": "apps/stocks-dry-run.mjs",
+  "runner": [
+    "node",
+    "apps/landing-ledger-motion.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a counted figure is written as a zero, left for the script to fill in",
+      "find": "data-roll=\"${key}\">${esc(x)}</span>",
+      "replace": "data-roll=\"${key}\">0</span>",
+      "expect": "FAIL the tokens you get are written as text"
+    },
+    {
+      "name": "the sell-back step loses its place in the story",
+      "find": "rollNum('back', money(sb.usd_back)), roundTripWords(usd, sb.usd_back), ' cmp-step-back')",
+      "replace": "rollNum('back', money(sb.usd_back)), roundTripWords(usd, sb.usd_back))",
+      "expect": "FAIL \"You'd lose N¢\" is written as text, in the sell-back step"
+    }
+  ]
+}

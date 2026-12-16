@@ -14,7 +14,7 @@ let passed = 0, failed = 0
 const check = (label, cond, detail) => { if (cond) { passed++; console.log('  ok   ' + label) } else { failed++; console.log('  FAIL ' + label + (detail ? ': ' + detail : '')) } }
 const read = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8')
 const html = read('./stocks-web/index.html'), css = read('./stocks-web/style.css'), js = read('./stocks-web/flow.js'), server = read('./stocks-web.mjs'), worker = read('./stocks-web/sw.js'), rules = read('../evm/core/stocks/check-before-buy.mjs')
-const block = (html.match(/ {2}<section class="flow" id="how"[\s\S]*?\n {2}<\/section>\n/) || [''])[0]
+const block = (html.match(/ {2}<section class="flow sec" id="how"[\s\S]*?\n {2}<\/section>\n/) || [''])[0]
 const drawings = [...block.matchAll(/<svg class="flow-art flow-(flw|fln)"[\s\S]*?<\/svg>/g)].map((m) => m[0])
 const text = (s) => s.replace(/<desc[\s\S]*?<\/desc>|<title[\s\S]*?<\/title>|<!--[\s\S]*?-->/g, '').replace(/<[^>]+>/g, ' ').replace(/&#39;/g, '\'').replace(/\s+/g, ' ')
 const plan = ((block.match(/data-flow="([^"]*)"/) || [])[1] || '').split(' ').map((s) => s.split(':'))
@@ -28,7 +28,7 @@ const STATIONS = [
 ]
 
 console.log('the section on the page')
-check('there is one, right under the hero and right before the terminal and its ticker', block && html.split('<section class="flow"').length === 2 && html.slice(0, html.indexOf(block)).endsWith('\n  </header>\n\n') && /^\n(?: {2}<!--[\s\S]*?-->\n)? {2}<div class="tape" [^\n]*\n[^\n]*\n {2}<\/div>\n\n(?: {2}<!--[\s\S]*?-->\n)? {2}<main class="term idle" id="terminal"/.test(html.slice(html.indexOf(block) + block.length)))
+check('there is one, right under the hero and right before the terminal and its ticker', block && html.split('<section class="flow sec"').length === 2 && html.slice(0, html.indexOf(block)).endsWith('\n  </header>\n\n') && /^\n(?: {2}<div class="sec sec-head">\n {4}<p class="sec-eye" aria-hidden="true">[^<\n]+<\/p>\n {4}<h3>[^<\n]+<\/h3>\n {4}<p class="sec-lead">[^<\n]+<\/p>\n {2}<\/div>\n\n)?(?: {2}<!--[\s\S]*?-->\n)? {2}<div class="tape" [^\n]*\n[^\n]*\n {2}<\/div>\n\n(?: {2}<!--[\s\S]*?-->\n)? {2}<main class="term idle" id="terminal"/.test(html.slice(html.indexOf(block) + block.length)))
 check('it needs nothing the CSP forbids: no script, no inline style, no handler', !/<script|<style|\sstyle=|\son[a-z]+=/.test(block))
 check('it fetches nothing: no address of another site, no image, no font', !/https?:|\/\/|<image|<img|url\(|@import|xlink|<use/i.test(block))
 check('its one link stays on this site, and the page it names exists', [...block.matchAll(/href="([^"]*)"/g)].length === 1 && [...block.matchAll(/href="([^"]*)"/g)].every((m) => /^docs\/[a-z0-9/-]+\.md$/.test(m[1]) && fs.existsSync(new URL('../' + m[1], import.meta.url))))
@@ -65,7 +65,7 @@ check('an allow carries no reason: every rule held', plan.filter((p) => p[1] ===
 
 console.log('a picture, for everyone')
 check('each drawing is one image with a title and a description it points at', drawings.every((d) => { const p = /flow-(fl[wn])/.exec(d)[1]; return d.includes(`id="${p}" `) && d.includes(`role="img" aria-labelledby="${p}-t ${p}-d"`) && d.includes(`<title id="${p}-t">`) && d.includes(`<desc id="${p}-d">`) }))
-check('the section is named by its heading', /<section class="flow" id="how" aria-labelledby="flow-title">/.test(block) && block.includes('<h3 id="flow-title">How it works</h3>'))
+check('the section is named by its heading', /<section class="flow sec" id="how" aria-labelledby="flow-title">/.test(block) && block.includes('<h3 id="flow-title">How it works</h3>'))
 check('the drawing is whole without the script: nothing in it moves by itself, and what the script lights starts unseen', drawings.every((d) => !/<animate|<set /.test(d) && [...d.matchAll(/<(?:rect class="fl-(?:ping|glow)"|text class="fl-why") [^>]*>/g)].length === 9 && [...d.matchAll(/<(?:rect class="fl-(?:ping|glow)"|text class="fl-why") [^>]*>/g)].every((m) => m[0].includes('opacity="0"'))))
 check('a phone gets the upright drawing instead of the wide one', /\.flow-fln \{ display: none;/.test(css) && /@media \(max-width: 700px\) \{[^\n]*\.flow-flw \{ display: none; \} \.flow-fln \{ display: block; \}/.test(css) && /@media \(max-width: 860px\) \{ \.flow-cards \{ grid-template-columns: 1fr; \} \}/.test(css))
 {

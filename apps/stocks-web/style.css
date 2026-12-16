@@ -613,9 +613,7 @@ html:has(.tape) { scroll-padding-top: 72px; } /* the landing only: docs headings
    A reader who asked for less motion, or a browser without the script, gets the drawing as it stands. A phone gets
    the upright one. Every colour is the theme's. */
 .flow { max-width: var(--w-text); margin: 64px auto 0; }
-/* Second on the page, right under the hero, with the terminal after it (owner, 08.12). */
-.hero + .flow { margin-top: 8px; }
-.flow + .tape { margin-top: 56px; }
+/* Second on the page, under the hero, with the terminal after it (owner, 08.12); the gap above it is the sections' own. */
 .tape + .term { margin-top: 12px; }
 .term:focus:not(:focus-visible) { outline: none; }
 .flow-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0 0 14px; }
@@ -757,6 +755,17 @@ html:has(.tape) { scroll-padding-top: 72px; } /* the landing only: docs headings
 .cmp-sub { display: block; font: var(--fs-sm)/1.5 var(--sans); color: var(--dim); }
 .cmp-arrow { position: relative; height: 2px; margin: 44px 8px 0; background: var(--line); }
 .cmp-arrow::after { content: ""; position: absolute; right: -2px; top: -5px; border: 6px solid transparent; border-left-color: var(--accent-hi); border-right: 0; }
+/* What motion.js moves (owner, 16.12): the block is whole as written; the script plays it once, on transform and
+   opacity only. Until it plays, a part still below the screen is held unseen by .cmp-wait-*; a figure being counted is
+   made transparent under its aria-hidden digits (.cmp-roll), which sit out of the flow, so nothing shifts. */
+.cmp-arrow { transform-origin: left center; }
+.cmp-step-get, .cmp-step-back { min-width: 0; }
+.cmp-val { position: relative; display: inline-block; }
+.cmp-val.cmp-rolling { color: transparent; }
+.cmp-roll { position: absolute; left: 0; top: 0; white-space: nowrap; color: var(--text); font-variant-numeric: tabular-nums; pointer-events: none; }
+.cmp-glow { position: absolute; inset: -2px -6px; border-radius: 4px; background: color-mix(in srgb, var(--accent-hi) 22%, transparent); opacity: 0; pointer-events: none; }
+.cmp-wait-hero .cmp-step, .cmp-wait-hero .cmp-arrow, .cmp-wait-table .cmp-vs tbody tr { opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .cmp-wait-hero .cmp-step, .cmp-wait-hero .cmp-arrow, .cmp-wait-table .cmp-vs tbody tr { opacity: 1; } .cmp-roll, .cmp-glow { display: none; } .cmp-val.cmp-rolling { color: inherit; } }
 .cmp-vs { width: 100%; margin-top: 18px; border: 1px solid var(--line); border-radius: 8px; border-collapse: separate; border-spacing: 0; overflow: hidden; table-layout: fixed; }
 .cmp-vs th, .cmp-vs td { padding: 10px 18px; border-top: 1px solid var(--line); text-align: left; vertical-align: middle; font: var(--fs-body)/1.4 var(--sans); color: var(--text); min-width: 0; overflow-wrap: anywhere; }
 .cmp-vs thead th { border-top: 0; padding-top: 14px; padding-bottom: 14px; }
@@ -836,7 +845,7 @@ html:has(.tape) { scroll-padding-top: 72px; } /* the landing only: docs headings
   .cmp-big { font-size: var(--fs-2xl); }
   .cmp-big-say { font-size: var(--fs-lg); }
   .cmp-cap { margin-top: 6px; max-width: none; }
-  .cmp-arrow { width: 2px; height: 20px; margin: 10px 0 10px 8px; }
+  .cmp-arrow { width: 2px; height: 20px; margin: 10px 0 10px 8px; transform-origin: center top; }
   .cmp-arrow::after { right: auto; left: -5px; top: auto; bottom: -2px; border: 6px solid transparent; border-top-color: var(--accent-hi); border-bottom: 0; }
   .cmp-vs th, .cmp-vs td { padding: 9px 8px; font-size: var(--fs-sm); }
   .cmp-vs .cmp-ask { width: 38%; }
@@ -1166,3 +1175,53 @@ body.offline { display: grid; place-items: center; min-height: 100vh; }
 @media (max-width: 480px) { .ts-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 /* Spec C (apps/stocks-gap-badge.mjs): a badge beside a gap measured against the issuer's last close. */
 .mk-badge { display: inline-block; margin-left: 6px; padding: 0 6px; color: var(--warn); font: var(--fs-2xs)/1.6 var(--mono); border: 1px solid currentColor; border-radius: 999px; vertical-align: middle; white-space: nowrap; }
+
+/* Section rhythm (owner, 16.12: the blocks "run on like a train, with no transitions"). One gap between top-level
+   sections (.sec), clearly larger than any gap inside one, which stay tight. Each opens the same way: a small mono
+   eyebrow numbered by a counter, its heading, a one-line lead. Between two, one quiet divider: a line that fades at both
+   ends, halfway down the gap. motion.js fades each one in once as it enters view (.sec-wait holds it unseen until then;
+   without the script, or for prefers-reduced-motion, it is never added). Theme colours only. */
+:root { --sec-gap: 120px; }
+body { counter-reset: sec; }
+.sec { position: relative; margin-top: var(--sec-gap); }
+.sec::after { content: ""; position: absolute; left: 0; right: 0; top: calc(var(--sec-gap) / -2); height: 1px; background: linear-gradient(90deg, transparent, var(--line) 22%, var(--line) 78%, transparent); pointer-events: none; }
+.sec-head { max-width: var(--w-text); margin-left: auto; margin-right: auto; }
+.sec-eye { margin: 0 0 10px; font: 500 var(--fs-2xs)/1.4 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--accent-hi); }
+.sec-eye::before { counter-increment: sec; content: counter(sec, decimal-leading-zero) " · "; color: var(--faint); }
+.sec-head h3 { font: 700 var(--fs-h2)/1.2 var(--sans); margin: 0; }
+.sec-lead { margin: 8px 0 0; max-width: 64ch; font: var(--fs-body)/1.55 var(--sans); color: var(--dim); }
+.flow-head + .sec-lead { margin: -6px 0 14px; }
+.dry-head .sec-lead { margin: -10px 0 18px; }
+.board .sec-lead { margin-top: 4px; }
+.faq h3 + .sec-lead { margin: -6px 0 14px; }
+.sec-head + .tape, .sec-head + .checks { margin-top: 22px; }
+.sec-head + .stance { max-width: var(--w-text); margin: 10px auto 0; text-align: left; }
+.sec-wait { opacity: 0; }
+@media (max-width: 760px) { :root { --sec-gap: 68px; } .sec-head h3 { font-size: var(--fs-h3); } }
+@media (prefers-reduced-motion: reduce) { .sec-wait { opacity: 1; } }
+
+/* The footer at about half its old height (owner, 16.12): the brand beside the four columns on a wide screen; on a phone
+   each column's links run on in a line under its head instead of one under another. */
+.site-foot.sec { max-width: var(--w-text); border-top: 0; padding: 0 0 14px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2.6fr); gap: 0 40px; align-items: start; }
+.site-foot .sf-lead { margin: 0; align-items: flex-start; }
+.site-foot .sf-cols { gap: 18px 24px; }
+.site-foot .sf-col { gap: 5px; }
+.site-foot .foot-note, .site-foot .sf-bottom { grid-column: 1 / -1; }
+.site-foot .foot-note { margin-top: 22px; }
+.site-foot .sf-bottom { margin-top: 14px; padding-top: 12px; }
+/* A column longer than eight links runs in two, so no one column sets the footer's height. */
+@media (min-width: 641px) {
+  .site-foot .sf-cols { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .site-foot .sf-col:has(> :nth-child(10)) { grid-column: span 2; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: 5px 18px; }
+  .site-foot .sf-col:has(> :nth-child(10)) > .sf-head { grid-column: 1 / -1; }
+}
+@media (max-width: 900px) { .site-foot.sec { grid-template-columns: minmax(0, 1fr); } .site-foot .sf-lead { margin-bottom: 18px; } }
+@media (max-width: 640px) {
+  .site-foot.sec { padding: 0 2px 12px; }
+  .site-foot .sf-lead { margin-bottom: 14px; }
+  .site-foot .sf-cols { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .site-foot .sf-col { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; }
+  .site-foot .sf-head { flex-basis: 100%; margin: 0; }
+  .site-foot .foot-note { margin-top: 14px; font-size: var(--fs-xs); }
+  .site-foot .sf-bottom { flex-direction: row; align-items: center; margin-top: 12px; }
+}

@@ -170,7 +170,7 @@ export function x402Missing (env = process.env, has = createX402 != null) {
 }
 
 /** The landing's paid-pass block (apps/stocks-web/index.html), cut out where passes are off. */
-export const PAY_SECTION_RE = /\n  <section class="pay" id="pay"[\s\S]*?<\/section>\n/
+export const PAY_SECTION_RE = /\n  <section class="pay sec" id="pay"[\s\S]*?<\/section>\n/
 
 /** What the site says at startup in that case. One line, because an alert nobody reads is the same as silence. */
 export const X402_MISSING_LINE = '[x402] THE HOST NAMES A PAYEE OR A KEY FILE AND THE MODULE IS NOT IN THIS RELEASE: passes are off, every refusal is a plain 429. Put evm/core/stocks/x402.mjs under the host files directory (deployment/PUBLISHING.md) so a deploy carries it.'
@@ -232,6 +232,7 @@ const STATIC = Object.freeze({
   '/seal.js': ['seal.js', 'text/javascript; charset=utf-8'],
   '/ripples.js': ['ripples.js', 'text/javascript; charset=utf-8'],
   '/flow.js': ['flow.js', 'text/javascript; charset=utf-8'],
+  '/motion.js': ['motion.js', 'text/javascript; charset=utf-8'],
   '/api.js': ['api.js', 'text/javascript; charset=utf-8'],
   '/now.js': ['now.js', 'text/javascript; charset=utf-8'],
   '/demo.js': ['demo.js', 'text/javascript; charset=utf-8'],
@@ -325,6 +326,34 @@ export const CASE_PAGES_BYTES = 16 * 1024 * 1024
 // The Impostor Report's preview pictures (impostorCard): the most cases kept per list build, and fresh drawings a minute.
 export const CARD_CACHE_MAX = 300
 export const CARD_DRAWS_PER_MIN = 30
+/** How often one address may ask for the landing's live block in a minute: an open page asks every two minutes at most. */
+export const LIVE_EXAMPLE_PER_MIN = 20
+/** How many addresses the live block's counter keeps at once; past that the oldest window is dropped. */
+const ASK_COUNTER_KEYS_MAX = 10_000
+/**
+ * A count of asks per address in a fixed window: over(key) notes one ask and says whether it is past `max` in this
+ * window. Bounded: past ASK_COUNTER_KEYS_MAX addresses the oldest is forgotten.
+ * @param {number} max @param {number} windowMs @param {() => number} now
+ */
+export function askCounter (max, windowMs, now = Date.now) {
+  /** @type {Map<string, { start: number, n: number }>} */
+  const seen = new Map()
+  return {
+    over (key) {
+      const t = now()
+      let e = seen.get(key)
+      if (!e || t - e.start >= windowMs) {
+        if (e) seen.delete(key)
+        else if (seen.size >= ASK_COUNTER_KEYS_MAX) seen.delete(seen.keys().next().value)
+        e = { start: t, n: 0 }
+        seen.set(key, e)
+      }
+      e.n++
+      return e.n > max
+    },
+    size: () => seen.size
+  }
+}
 // The free minute: units in any RATE_WINDOW_S seconds, per client key. The owner may raise it for a while without a
 // deploy: STP_FREE_PER_MINUTE (61 to 600) until STP_FREE_UNTIL (an ISO time). Past that time, or with either missing or
 // malformed, it is FREE_PER_MINUTE again, read at each request, so a raise ends on its own.
@@ -790,7 +819,7 @@ export function createStocksWeb ({
   // Owner, 25.11: a browser kept the day-old agent-buy.mjs, still linking to KyberSwap, after the switch to Aerodrome.
   const GUARD_KEYS = Object.keys(STATIC).filter((k) => k.startsWith('/guard/'))
   const guardVersion = crypto.createHash('sha256').update(Buffer.concat(GUARD_KEYS.map((k) => static_[k].body))).digest('hex').slice(0, 12)
-  static_['/'].body = Buffer.from(String(static_['/'].body).replace('href="style.css"', `href="style.css?v=${version('/style.css')}"`).replace(/href="(fonts\/[a-z0-9-]+\.woff2)" as="font"/g, (m, p) => (STATIC['/' + p] ? `href="${p}?v=${version('/' + p)}" as="font"` : m)).replace('src="app.js"', `src="app.js?v=${version('/app.js')}"`).replace('src="beacon.js"', `src="beacon.js?v=${version('/beacon.js')}"`).replace('src="seal.js"', `src="seal.js?v=${version('/seal.js')}"`).replace('src="ripples.js"', `src="ripples.js?v=${version('/ripples.js')}"`).replace('src="flow.js"', `src="flow.js?v=${version('/flow.js')}"`).replace('src="pwa.js"', `src="pwa.js?v=${version('/pwa.js')}"`)
+  static_['/'].body = Buffer.from(String(static_['/'].body).replace('href="style.css"', `href="style.css?v=${version('/style.css')}"`).replace(/href="(fonts\/[a-z0-9-]+\.woff2)" as="font"/g, (m, p) => (STATIC['/' + p] ? `href="${p}?v=${version('/' + p)}" as="font"` : m)).replace('src="app.js"', `src="app.js?v=${version('/app.js')}"`).replace('src="beacon.js"', `src="beacon.js?v=${version('/beacon.js')}"`).replace('src="seal.js"', `src="seal.js?v=${version('/seal.js')}"`).replace('src="ripples.js"', `src="ripples.js?v=${version('/ripples.js')}"`).replace('src="flow.js"', `src="flow.js?v=${version('/flow.js')}"`).replace('src="motion.js"', `src="motion.js?v=${version('/motion.js')}"`).replace('src="pwa.js"', `src="pwa.js?v=${version('/pwa.js')}"`)
     // The one-click install buttons (apps/mcp-install-links.mjs) carry the same URL, encoded the way each client asks.
     .replace(/__MCP_ADD_[A-Z_]+?__/g, (k) => installPlaceholders(publicOrigin + publicPath + '/mcp')[k] ?? k)
     .replaceAll('__MCP_URL__', publicOrigin + publicPath + '/mcp').replaceAll('__VERSION__', appVersion).replaceAll('__RELEASED__', released)
@@ -1057,6 +1086,9 @@ export function createStocksWeb ({
   // One build per PAGE_CACHE_MS: the flag ages it shows are minutes and hours.
   const hideRh = String(static_['/'].body).includes('<body class="no-rh">')
   let liveExample = { html: () => null, held: () => null }
+  /** The ETag of the block /live-example last served, kept with the block it was worked out from. */
+  let liveTag = { html: null, etag: null }
+  const liveAsks = askCounter(LIVE_EXAMPLE_PER_MIN, 60e3, now)
   let boardCache = { at: -Infinity, board: null }
   function landingBoard () {
     cacheSeen('front board', now() - boardCache.at < PAGE_CACHE_MS)
@@ -2902,6 +2934,19 @@ export function createStocksWeb ({
     }
     // The side-by-side of the landing, alone on a 1200×675 page, for a picture (scripts/og/render-card.sh). It shows the
     // answer held for the landing and never asks for one of its own; not indexed, not in the sitemap.
+    // The landing's live block alone, for motion.js to put a fresh answer in an open page: the same block the landing
+    // carries now (a read notes that the held answer is due, as a view of the landing does), or 204 with none. Not
+    // indexed. Every open landing asks for it now and then (outside review of #569): a minute's public cache and an ETag,
+    // so an unchanged block is a 304, and a cap per address, LIVE_EXAMPLE_PER_MIN, past which it is a 429.
+    if (sub === '/live-example') {
+      if (liveAsks.over(clientIp(req))) return send(res, 429, 'slow down a little', 'text/plain; charset=utf-8', { 'cache-control': 'no-store', 'retry-after': '60', 'x-robots-tag': 'noindex' })
+      const html = liveExample.html()
+      if (!html) return send(res, 204, '', 'text/plain; charset=utf-8', { 'cache-control': 'public, max-age=60', 'x-robots-tag': 'noindex' })
+      if (liveTag.html !== html) liveTag = { html, etag: '"le-' + crypto.createHash('sha256').update(html).digest('hex').slice(0, 20) + '"' }
+      const headers = { 'cache-control': 'public, max-age=60', etag: liveTag.etag, 'x-robots-tag': 'noindex' }
+      if (String(req.headers['if-none-match'] || '').split(',').map((t) => t.trim().replace(/^W\//, '')).includes(liveTag.etag)) return send(res, 304, '', 'text/plain', headers)
+      return send(res, 200, html, 'text/html; charset=utf-8', headers)
+    }
     if (sub === '/compare-card') {
       const page = cardPage(String(static_['/'].body), { css: `style.css?v=${version('/style.css')}`, tagline: SITE_TAGLINE, host: new URL(site).host, liveHtml: liveExample.held() })
       if (!page) return send(res, 404, JSON.stringify({ error: 'not found' }), 'application/json; charset=utf-8')

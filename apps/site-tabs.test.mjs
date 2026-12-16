@@ -77,7 +77,7 @@ console.log('the bar fits: the button never hidden, the tabs never wrapped or sc
 console.log('the landing: the bar on top, the ticker right above the terminal, the install the button opens')
 {
   check('the landing has one placeholder for the bar, right after the background and before the hero', /<div class="bg"[^\n]*\n  <!--site-bar-->\n\n  <header class="hero">/.test(html) && html.split('<!--site-bar-->').length === 2)
-  const tape = html.indexOf('<div class="tape"'), how = html.indexOf('<section class="flow"'), term = html.indexOf('id="terminal"'), checks = html.indexOf('<section class="checks"')
+  const tape = html.indexOf('<div class="tape"'), how = html.indexOf('<section class="flow sec"'), term = html.indexOf('id="terminal"'), checks = html.indexOf('<section class="checks"')
   check('the ticker is still on the page (moved, not removed): under how it works, above the terminal, before the three checks', tape > 0 && term > 0 && tape > how && tape < term && term < checks, `how ${how}, tape ${tape}, terminal ${term}, checks ${checks}`)
   check('the ticker keeps what app.js fills: #tape inside a .tape-track', /<div class="tape-track"><div id="tape" class="tape-run"><\/div><\/div>/.test(html) && read('./stocks-web/app.js').includes("$('#tape')"))
   check('Robinhood Chain stays hidden on the landing', /<body class="no-rh">/.test(html))
@@ -86,7 +86,7 @@ console.log('the landing: the bar on top, the ticker right above the terminal, t
   check('no page says beta: not the landing footer, not the docs header', !/beta-tag|>beta</i.test(html) && !/beta-tag|>beta</i.test(read('./stocks-docs.mjs')))
   // The landing keeps its own lead (the brand, the links for agents) and its icons around the shared columns and line,
   // which the server writes in (stocks-web.mjs), so they are the same as on every other page.
-  const foot = (html.match(/<footer class="site-foot foot">[\s\S]*?<\/footer>/) || [''])[0]
+  const foot = (html.match(/<footer class="site-foot foot sec">[\s\S]*?<\/footer>/) || [''])[0]
   check('the landing footer: its lead (the brand only: no row of chips, owner 12.12), then the shared columns, the note, and the shared line before its icons', /<div class="sf-lead">\s*<div class="foot-brand">[\s\S]*?<\/div>\s*<\/div>\s*<\/div>\s*<!--site-foot-cols-->\s*<p class="foot-note">[\s\S]*<div class="sf-bottom">\s*<!--site-foot-line-->\s*<span class="foot-meta">/.test(foot), foot.slice(0, 200))
   // Owner, 09.12: an Email button beside X, Telegram, the bot and GitHub, the same size and stroke, to hello@.
   const mailSvg = decodeURIComponent((css.match(/\.i-mail \{ --i: url\("data:image\/svg\+xml,([^"]+)"\)/) || [])[1] || '')

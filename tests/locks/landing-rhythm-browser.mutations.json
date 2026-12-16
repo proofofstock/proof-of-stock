@@ -1,0 +1,64 @@
+{
+  "_finding": "16.12 (owner): the landing's blocks \"run on like a train, with no transitions\". One gap between sections, larger than any inside one; each opens with an eyebrow, a heading and a lead; one quiet divider; a section fades in once; the footer at about half its height. Measured in a browser at 390 and 1280.",
+  "target": "apps/stocks-web/style.css",
+  "runner": [
+    "node",
+    "apps/landing-rhythm-browser.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the sections run on again on a wide screen",
+      "find": ":root { --sec-gap: 120px; }",
+      "replace": ":root { --sec-gap: 40px; }",
+      "expect": "FAIL 1280: every section stands one gap below the last"
+    },
+    {
+      "name": "the sections run on again on a phone",
+      "find": "@media (max-width: 760px) { :root { --sec-gap: 68px; }",
+      "replace": "@media (max-width: 760px) { :root { --sec-gap: 28px; }",
+      "expect": "FAIL 390: every section stands one gap below the last"
+    },
+    {
+      "name": "a gap inside a section grows past the gap between them",
+      "find": ".sec-head + .tape, .sec-head + .checks { margin-top: 22px; }",
+      "replace": ".sec-head + .tape, .sec-head + .checks { margin-top: 140px; }",
+      "expect": "FAIL 1280: the gap between sections is larger than any gap inside one"
+    },
+    {
+      "name": "no divider between sections",
+      "find": ".sec::after { content: \"\"; position: absolute;",
+      "replace": ".sec::after { content: none; position: absolute;",
+      "expect": "FAIL 390: one quiet divider before each"
+    },
+    {
+      "name": "the long footer column runs in one again",
+      "find": ".site-foot .sf-col:has(> :nth-child(10)) { grid-column: span 2;",
+      "replace": ".site-foot .sf-col:has(> :nth-child(99)) { grid-column: span 2;",
+      "expect": "FAIL 1280: the footer stays under"
+    },
+    {
+      "name": "a phone's footer lists every link on its own line",
+      "find": "  .site-foot .sf-col { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; }\n",
+      "replace": "",
+      "expect": "FAIL 390: the footer stays under"
+    },
+    {
+      "name": "a section held unseen for good under reduced motion",
+      "find": "@media (prefers-reduced-motion: reduce) { .sec-wait { opacity: 1; } }",
+      "replace": "@media (prefers-reduced-motion: reduce) { .sec { opacity: 0; } }",
+      "expect": "FAIL 390: under reduced motion no section waits or moves"
+    },
+    {
+      "name": "the sections no longer take the gap",
+      "find": ".sec { position: relative; margin-top: var(--sec-gap); }",
+      "replace": ".sec { position: relative; }",
+      "expect": "FAIL 390: every section stands one gap below the last"
+    },
+    {
+      "name": "the gap between sections grows past its range",
+      "find": ":root { --sec-gap: 120px; }",
+      "replace": ":root { --sec-gap: 200px; }",
+      "expect": "FAIL 1280: every section stands one gap below the last"
+    }
+  ]
+}

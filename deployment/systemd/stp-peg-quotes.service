@@ -1,0 +1,55 @@
+# deployment/systemd/stp-peg-quotes.service: executable quotes ($100 and $1,000, buy and sell) for every stock pool the
+# recorder lists against the chain's stable (scripts/stocks/peg-quotes.mjs). Reads the newest stock-peg day file of each
+# chain read-only (ProtectSystem=strict), asks each chain's free public RPC through one Multicall3 per run, at most 500
+# requests a UTC day, and writes only /var/lib/pos/stock-peg-quotes. No key, no signing, no capability. A run that
+# cannot read or ask writes one status line there and exits 0. Apart from stp-peg on purpose: nothing the site, the
+# passport, the desk or the guard reads is touched (lab study, 16.12).
+[Unit]
+OnFailure=stp-alert@%n.service
+OnSuccess=stp-alert@ok:%n.service
+Description=Proof of Stock: executable pool quotes beside the peg readings
+After=stp-peg.service
+
+[Service]
+Type=oneshot
+User=pos
+Group=pos
+WorkingDirectory=/opt/stp/current
+Environment=STOCKS_ROOT_BASE=/var/lib/pos/base
+Environment=STOCKS_ROOT_ROBINHOOD=/var/lib/pos/robinhood
+ExecStart=/usr/bin/node scripts/stocks/peg-quotes.mjs --out=/var/lib/pos/stock-peg-quotes
+Nice=10
+TimeoutStartSec=5min
+MemoryMax=512M
+TasksMax=64
+LimitCORE=0
+UMask=0022
+ProtectProc=invisible
+ProcSubset=pid
+NoNewPrivileges=true
+CapabilityBoundingSet=
+ProtectSystem=strict
+StateDirectory=pos/stock-peg-quotes
+StateDirectoryMode=0755
+InaccessiblePaths=-/etc/pos -/etc/stp
+InaccessiblePaths=-/var/lib/stp-impostor-buyers
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @mount @reboot @swap @raw-io @module @debug @cpu-emulation @obsolete
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=stp-peg-quotes

@@ -1,0 +1,70 @@
+{
+  "_finding": "16.12 (owner): the landing's blocks \"run on like a train, with no transitions\". One gap between sections, larger than any inside one; each opens with an eyebrow, a heading and a lead; one quiet divider; a section fades in once; the footer at about half its height. The reveal is the shared motion utility: transform and opacity only, never for prefers-reduced-motion. Outside review of #569: a section is held unseen only just before it comes on screen, for 1.5 s at most, never for a program, a page opened at a link, or a printed page; and it fades in once.",
+  "target": "apps/stocks-web/motion.js",
+  "runner": [
+    "node",
+    "apps/landing-rhythm-browser.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a section rises by a layout property",
+      "find": "play(sec, [{ opacity: 0, transform: 'translateY(14px)' }",
+      "replace": "play(sec, [{ opacity: 0, transform: 'translateY(14px)', paddingTop: '14px' }",
+      "expect": "FAIL 390: each came in by fading and rising: transform and opacity only"
+    },
+    {
+      "name": "sections move for a reader who asked for less motion",
+      "find": "  var mayHold = canMove && !still.matches && ",
+      "replace": "  var mayHold = canMove && ",
+      "expect": "FAIL 390: under reduced motion no section waits or moves"
+    },
+    {
+      "name": "a section is never let in",
+      "find": "      holder.classList.remove(cls)\n      if (play) run()",
+      "replace": "      if (play) run()",
+      "expect": "FAIL 390: scrolled through, every section has come in"
+    },
+    {
+      "name": "a section fades in every time it comes back into view",
+      "find": "      if (done) return; done = true; seen.disconnect(); near.disconnect()",
+      "replace": "      done = true",
+      "expect": "FAIL 390: scrolled through a second time, no section fades in again"
+    },
+    {
+      "name": "a held section is never let stand on its own",
+      "find": "      timer = window.setTimeout(function () { go(false) }, HOLD_MAX_MS)",
+      "replace": "",
+      "expect": "FAIL a section just below the screen is held, and after 1.5 s it stands"
+    },
+    {
+      "name": "a printed page keeps its held sections blank",
+      "find": "  window.addEventListener('beforeprint', function () { stands.forEach(function (f) { f() }) })",
+      "replace": "",
+      "expect": "FAIL a page about to be printed lets every held section stand"
+    },
+    {
+      "name": "a headless browser is held like a reader",
+      "find": " && !NOT_A_READER.test(navigator.userAgent || '') &&",
+      "replace": " &&",
+      "expect": "FAIL a headless browser (a crawler, a screenshot tool), known by its name"
+    },
+    {
+      "name": "a page opened at a link holds like one opened at the top",
+      "find": "    window.scrollY === 0 && !location.hash",
+      "replace": "    window.scrollY === 0",
+      "expect": "FAIL ...even a link that has not moved the page"
+    },
+    {
+      "name": "a section held from the page's first paint, however far below",
+      "find": "    }, { rootMargin: '0px 0px 15% 0px' })",
+      "replace": "    }, { rootMargin: '0px 0px 100000px 0px' })",
+      "expect": "FAIL 390: at load a section on screen stands as it is, and one far below is not held"
+    },
+    {
+      "name": "a browser driven by a program is held like a reader",
+      "find": "canMove && !still.matches && !navigator.webdriver && ",
+      "replace": "canMove && !still.matches && ",
+      "expect": "FAIL ...and a browser driven by a program"
+    }
+  ]
+}

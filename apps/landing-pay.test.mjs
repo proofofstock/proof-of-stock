@@ -20,7 +20,7 @@ const html = read('./stocks-web/index.html'), css = read('./stocks-web/style.css
 const block = (html.match(PAY_SECTION_RE) || [''])[0]
 
 console.log('the block on the page')
-check('there is one paid-pass block, and it comes right before the questions', block && html.split(block).length === 2 && html.slice(html.indexOf(block) + block.length).startsWith('\n  <section class="faq"'))
+check('there is one paid-pass block, and it comes right before the questions', block && html.split(block).length === 2 && html.slice(html.indexOf(block) + block.length).startsWith('\n  <section class="faq sec"'))
 check('it needs nothing the CSP forbids: no inline style, script or handler', !/<script|<style|\sstyle=|\son[a-z]+=/.test(block))
 check('every class it uses is styled', [...new Set([...block.matchAll(/class="([^"]+)"/g)].flatMap((m) => m[1].split(/\s+/)))].filter((c) => c.startsWith('pay')).every((c) => css.includes('.' + c)))
 check('it links to the how-to and to the settled transaction on BaseScan, opened safely', block.includes('href="docs/how-to/pay-per-call.md"') && /href="https:\/\/basescan\.org\/tx\/0x[0-9a-f]{64}" target="_blank" rel="noopener noreferrer"/.test(block))

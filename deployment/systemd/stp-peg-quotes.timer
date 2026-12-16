@@ -1,0 +1,11 @@
+[Unit]
+Description=Proof of Stock: executable pool quotes every 15 minutes, five minutes after the peg readings
+
+[Timer]
+OnCalendar=*:12/15
+RandomizedDelaySec=30s
+Persistent=false
+Unit=stp-peg-quotes.service
+
+[Install]
+WantedBy=timers.target

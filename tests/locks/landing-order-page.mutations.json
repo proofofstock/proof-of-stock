@@ -14,14 +14,14 @@
     },
     {
       "name": "something is put between the hero and how it works",
-      "find": "  </header>\n\n  <section class=\"flow\" id=\"how\"",
-      "replace": "  </header>\n\n  <div class=\"x\"></div>\n\n  <section class=\"flow\" id=\"how\"",
+      "find": "  </header>\n\n  <section class=\"flow sec\" id=\"how\"",
+      "replace": "  </header>\n\n  <div class=\"x\"></div>\n\n  <section class=\"flow sec\" id=\"how\"",
       "expect": "FAIL nothing stands between the hero and how it works"
     },
     {
       "name": "the dry-run section moves above the terminal",
       "find": "  <main class=\"term idle\" id=\"terminal\"",
-      "replace": "  <section class=\"dry\" id=\"dry-run\"></section>\n  <main class=\"term idle\" id=\"terminal\"",
+      "replace": "  <section class=\"dry sec\" id=\"dry-run\"></section>\n  <main class=\"term idle\" id=\"terminal\"",
       "expect": "FAIL hero with the positioning line, how it works, the ticker, the terminal"
     }
   ]

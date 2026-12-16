@@ -1,0 +1,34 @@
+{
+  "_finding": "16.12 (owner): new code is typed. motion.js carries // @ts-check and passes tsc --checkJs --strict.",
+  "target": "apps/stocks-web/motion.js",
+  "runner": [
+    "node",
+    "apps/landing-ledger-motion.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a type error",
+      "find": "  var POLL_MS = 120e3\n",
+      "replace": "  var POLL_MS = '120e3'\n",
+      "expect": "FAIL it passes tsc --checkJs --strict"
+    },
+    {
+      "name": "the check is switched off",
+      "find": "// @ts-check\n// apps/stocks-web/motion.js",
+      "replace": "// apps/stocks-web/motion.js",
+      "expect": "FAIL it is type-checked"
+    },
+    {
+      "name": "the page asks as often when nothing changes",
+      "find": "wait = fresh ? POLL_MS : Math.min(wait * 2, POLL_MAX_MS)",
+      "replace": "wait = POLL_MS",
+      "expect": "FAIL it asks only while the tab is shown"
+    },
+    {
+      "name": "the page asks from a hidden tab",
+      "find": "if (asking || document.hidden ||",
+      "replace": "if (asking ||",
+      "expect": "FAIL it asks only while the tab is shown"
+    }
+  ]
+}

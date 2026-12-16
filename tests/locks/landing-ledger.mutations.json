@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "a missing sell-back is shown as $0 in the hero",
-      "find": "step('Sell straight back', bigSay('sell-back not available'), quoted ? 'it could not be read for this answer' : '')",
-      "replace": "step('Sell straight back', bigNum(money(0)), roundTripWords(usd, 0))",
+      "find": "step('Sell straight back', bigSay('sell-back not available'), quoted ? 'it could not be read for this answer' : '', ' cmp-step-back')",
+      "replace": "step('Sell straight back', bigNum(money(0)), roundTripWords(usd, 0), ' cmp-step-back')",
       "expect": "FAIL no sell-back: the hero says \"sell-back not available\""
     },
     {
@@ -56,8 +56,8 @@
     },
     {
       "name": "no premium is shown as no gap",
-      "find": ": 'No real share price to compare it with right now')",
-      "replace": ": premiumWords(0, 0))",
+      "find": ": 'No real share price to compare it with right now', ' cmp-step-get')",
+      "replace": ": premiumWords(0, 0), ' cmp-step-get')",
       "expect": "FAIL no premium: the hero says there is no real price to compare with"
     },
     {

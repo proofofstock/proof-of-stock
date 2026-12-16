@@ -113,6 +113,9 @@ function premiumWords (prem, ref) {
 
 const step = (lbl, big, cap = '', cls = '') => `<div class="cmp-step${cls}"><p class="cmp-lbl">${lbl}</p>${big}${cap ? `<p class="cmp-cap">${cap}</p>` : ''}</div>`
 const bigNum = (x, unit = '') => `<p class="cmp-big cmp-num">${esc(x)}${unit ? `<small> ${esc(unit)}</small>` : ''}</p>`
+/** A figure motion.js may count up to: the final value is the text, there from the first paint; the script only
+ *  lays aria-hidden digits over it for the count and takes them away again. `key` names it across a fresh answer. */
+const rollNum = (key, x, unit = '') => `<p class="cmp-big cmp-num"><span class="cmp-val" data-roll="${key}">${esc(x)}</span>${unit ? `<small> ${esc(unit)}</small>` : ''}</p>`
 const bigSay = (words) => `<p class="cmp-big cmp-big-say">${words}</p>`
 const ARROW = '<span class="cmp-arrow" aria-hidden="true"></span>'
 
@@ -120,22 +123,22 @@ const ARROW = '<span class="cmp-arrow" aria-hidden="true"></span>'
 function heroHtml (body, f, at) {
   const asked = `<p class="cmp-asked"><span class="cmp-q"><span class="cmp-prompt" aria-hidden="true">›</span> ${esc(dollars(EXAMPLE.usd))} of ${esc(EXAMPLE.token)} on Base</span>${body ? `<span class="cmp-live">Live</span><span class="cmp-when">answered <time datetime="${esc(new Date(Date.parse(body.generated_at)).toISOString())}">${esc(at)}</time></span>` : '<span class="cmp-when">no live answer on the page right now</span>'}</p>`
   if (!body) {
-    return `<div class="cmp-hero">${asked}<div class="cmp-flow">${step('You pay', bigNum(dollars(EXAMPLE.usd)), '', ' cmp-step-pay')}${ARROW}${step('You get', bigSay('the tokens, quoted live'), 'and how far that is from the real share price')}${ARROW}${step('Sell straight back', bigSay('the dollars back'), 'and what the round trip would cost you')}</div></div>`
+    return `<div class="cmp-hero">${asked}<div class="cmp-flow">${step('You pay', bigNum(dollars(EXAMPLE.usd)), '', ' cmp-step-pay')}${ARROW}${step('You get', bigSay('the tokens, quoted live'), 'and how far that is from the real share price', ' cmp-step-get')}${ARROW}${step('Sell straight back', bigSay('the dollars back'), 'and what the round trip would cost you', ' cmp-step-back')}</div></div>`
   }
   const { q, sb, usd, quoted, sold, sym, v, who } = f
   let get
   if (quoted) {
     const p = body.premium || {}
     const prem = num(p.effective_premium), ref = num(p.reference_usd)
-    get = step('You get', bigNum(amount(q.tokens_out), sym), prem != null && ref != null && ref > 0 ? premiumWords(prem, ref) : 'No real share price to compare it with right now')
+    get = step('You get', rollNum('get', amount(q.tokens_out), sym), prem != null && ref != null && ref > 0 ? premiumWords(prem, ref) : 'No real share price to compare it with right now', ' cmp-step-get')
   } else if (body.outcome === 'refused') {
-    get = step('You get', bigSay('no quote'), 'the answer refused this trade; why is in the proof below')
+    get = step('You get', bigSay('no quote'), 'the answer refused this trade; why is in the proof below', ' cmp-step-get')
   } else if (v.listed === false) {
-    get = step('You get', bigSay(`not on ${esc(who)}&#39;s list`), 'so no quote is given')
+    get = step('You get', bigSay(`not on ${esc(who)}&#39;s list`), 'so no quote is given', ' cmp-step-get')
   } else {
-    get = step('You get', bigSay('no quote for this size'), 'right now')
+    get = step('You get', bigSay('no quote for this size'), 'right now', ' cmp-step-get')
   }
-  const back = sold ? step('Sell straight back', bigNum(money(sb.usd_back)), roundTripWords(usd, sb.usd_back)) : step('Sell straight back', bigSay('sell-back not available'), quoted ? 'it could not be read for this answer' : '')
+  const back = sold ? step('Sell straight back', rollNum('back', money(sb.usd_back)), roundTripWords(usd, sb.usd_back), ' cmp-step-back') : step('Sell straight back', bigSay('sell-back not available'), quoted ? 'it could not be read for this answer' : '', ' cmp-step-back')
   return `<div class="cmp-hero">${asked}<div class="cmp-flow">${step('You pay', bigNum(Number.isInteger(usd) ? dollars(usd) : money(usd)), '', ' cmp-step-pay')}${ARROW}${get}${ARROW}${back}</div></div>`
 }
 
