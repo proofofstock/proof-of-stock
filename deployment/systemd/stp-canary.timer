@@ -1,0 +1,11 @@
+[Unit]
+Description=Proof of Stock: the live site in a browser every 30 minutes
+
+[Timer]
+OnCalendar=*:7/30
+RandomizedDelaySec=60s
+Persistent=true
+Unit=stp-canary.service
+
+[Install]
+WantedBy=timers.target

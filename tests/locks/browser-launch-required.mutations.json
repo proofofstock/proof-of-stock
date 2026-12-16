@@ -1,0 +1,16 @@
+{
+  "_finding": "Outside review of #568, 16.12: a browser test or a watchman that skipped says nothing and reads as green. Under POS_BROWSER_TEST=required the launcher never skips.",
+  "target": "apps/demo-browser-launch.mjs",
+  "runner": [
+    "node",
+    "apps/demo-browser-launch.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "CI skips even when the browser test is required",
+      "find": "  if (env.CI && env.POS_BROWSER_TEST !== 'required') { log(SKIP_LINE",
+      "replace": "  if (env.CI) { log(SKIP_LINE",
+      "expect": "FAIL two failures in CI with POS_BROWSER_TEST=required are a failure"
+    }
+  ]
+}

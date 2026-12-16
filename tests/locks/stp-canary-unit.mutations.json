@@ -1,0 +1,16 @@
+{
+  "_finding": "Owner, 16.12: the host canary runs every 30 minutes, holds no secret and reads none of our data.",
+  "target": "deployment/systemd/stp-canary.timer",
+  "runner": [
+    "node",
+    "scripts/stocks/host-canary.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "every two hours",
+      "find": "OnCalendar=*:7/30",
+      "replace": "OnCalendar=0/2:07",
+      "expect": "FAIL every 30 minutes"
+    }
+  ]
+}

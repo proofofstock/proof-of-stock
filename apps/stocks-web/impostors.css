@@ -46,7 +46,9 @@
 .ir-sort > span { color: var(--faint); font: 500 var(--fs-2xs)/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; margin-right: 2px; }
 
 /* The league table. */
-.ir-wrap { border: 1px solid var(--line); border-radius: 14px; background: var(--glass); overflow: hidden; }
+/* The table fits its box on a desktop (16.12: "Bought by" ran past a box that only clipped it). Should a row ever be
+   wider, the box scrolls sideways itself: a column is never cut, and the page never scrolls. */
+.ir-wrap { border: 1px solid var(--line); border-radius: 14px; background: var(--glass); overflow-x: auto; overflow-y: hidden; }
 .ir-table { width: 100%; border-collapse: collapse; font: var(--fs-table)/1.4 var(--sans); }
 .ir-table th { padding: 9px 12px; border-bottom: 1px solid var(--line); color: var(--faint); font: 500 var(--fs-2xs)/1.2 var(--mono); letter-spacing: .07em; text-transform: uppercase; text-align: left; white-space: nowrap; }
 .ir-table td { padding: 8px 12px; border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent); vertical-align: middle; }
@@ -70,6 +72,7 @@
 .ir-dep b { color: var(--warn); }
 .ir-seen { color: var(--dim); font: 500 var(--fs-sm)/1.2 var(--mono); white-space: nowrap; }
 .ir-bought { white-space: nowrap; font: 500 var(--fs-sm)/1.2 var(--mono); }
+.ir-bought .ir-sub { display: block; margin-top: 2px; }
 .ir-bought b { font-weight: 600; }
 .ir-go { text-align: right; white-space: nowrap; }
 .ir-go a { color: var(--accent-hi); font: 600 var(--fs-sm)/1 var(--sans); text-decoration: none; }
@@ -138,7 +141,8 @@
   .ir-fake code { display: inline; margin: 0 0 0 8px; }
   .ir-chain { grid-area: chain; font-size: var(--fs-sm); }
   .ir-seen { grid-area: seen; text-align: right; font-size: var(--fs-xs); }
-  .ir-bought { grid-area: bought; text-align: left !important; font-size: var(--fs-xs); }
+  .ir-bought { grid-area: bought; text-align: left !important; font-size: var(--fs-xs); white-space: normal; }
+  .ir-bought .ir-sub { display: inline; margin: 0 0 0 8px; }
   .ir-bought:not(:has(b)) { display: none; }
   .ir-kind, .ir-dep { display: none; }
   .ir-case { padding: 14px; }

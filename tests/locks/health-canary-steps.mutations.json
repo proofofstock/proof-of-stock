@@ -1,0 +1,34 @@
+{
+  "_finding": "Owner, 16.12: a canary alert names the check that failed. stp-health reads the failed steps of the newest failed run from GitHub's public jobs API (no token) and puts their names in canary:failed.",
+  "target": "scripts/stocks/health-check.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/health-canary.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the alert leaves the failed steps out",
+      "find": "${Array.isArray(failedSteps) && failedSteps.length ? ` Failed: ${failedSteps.join('; ')}.` : ''}",
+      "replace": "",
+      "expect": "FAIL ...and the alert names them"
+    },
+    {
+      "name": "a skipped step is read as failed",
+      "find": "st && STEP_NOT_PASSED.has(st.conclusion) && typeof st.name === 'string'",
+      "replace": "st && st.conclusion !== 'success' && typeof st.name === 'string'",
+      "expect": "FAIL the failed steps are read by name, and only those"
+    },
+    {
+      "name": "a run's id is taken as given",
+      "find": "id: Number.isSafeInteger(w.id) && w.id > 0 ? w.id : null,",
+      "replace": "id: w.id ?? null,",
+      "expect": "FAIL a run's id is kept only as a number"
+    },
+    {
+      "name": "a step killed by its timeout is not named",
+      "find": "const STEP_NOT_PASSED = new Set(['failure', 'timed_out', 'cancelled'])",
+      "replace": "const STEP_NOT_PASSED = new Set(['failure'])",
+      "expect": "FAIL a step killed by its timeout, or cancelled, is named too"
+    }
+  ]
+}

@@ -984,24 +984,76 @@ export function writeHeartbeat (file, now) {
 // public repository holds no more than it ever will (no secrets in a public repository), so on 01.12 it failed for hours
 // and nobody was told. CANARY_FAILED_IN_A_ROW completed runs that all failed is an alert: one can be GitHub's network.
 export const CANARY_RUNS_URL = 'https://api.github.com/repos/proofofstock/proof-of-stock/actions/workflows/canary.yml/runs?per_page=2&status=completed'
-export const CANARY_MAX_AGE_S = 24 * 3600
+// 12 h since 16.12 (owner, through the coordinator): GitHub runs the schedule hours apart, so this says only that it has
+// gone quiet for half a day; the host's own browser canary (hostCanaryChecks) is the one that answers within the hour.
+export const CANARY_MAX_AGE_S = 12 * 3600
 export const CANARY_FAILED_IN_A_ROW = 2
 /** @param runs the newest completed runs, newest first: [{ conclusion, url }]; null when not read */
-export function canaryChecks ({ newestAt = null, error = null, now, maxAgeS = CANARY_MAX_AGE_S, runs = null, inARow = CANARY_FAILED_IN_A_ROW }) {
+export function canaryChecks ({ newestAt = null, error = null, now, maxAgeS = CANARY_MAX_AGE_S, runs = null, inARow = CANARY_FAILED_IN_A_ROW, failedSteps = null }) {
   if (error) return []
   const t = Date.parse(newestAt)
   const old = !Number.isFinite(t) || (now - t) / 1000 > maxAgeS
-  const out = [{ key: 'canary:runs', bad: old, text: old ? `the outside canary has not completed a run ${Number.isFinite(t) ? 'since ' + new Date(t).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : 'at all'}: GitHub may have disabled its schedule, and the site is no longer watched from outside.` : 'the outside canary runs again.' }]
+  const out = [{ key: 'canary:runs', bad: old, text: old ? `the outside canary on GitHub has not completed a run ${Number.isFinite(t) ? 'since ' + new Date(t).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : 'at all'} (over ${Math.round(maxAgeS / 3600)} h): GitHub may have disabled its schedule. The host's browser canary still watches the site.` : 'the outside canary runs again.' }]
   if (Array.isArray(runs) && runs.length >= inARow) {
     const last = runs.slice(0, inARow), failed = last.every((r) => r && r.conclusion !== 'success')
     out.push({ key: 'canary:failed', bad: failed, text: failed
-      ? `the outside canary failed ${inARow} runs in a row (newest: ${last[0].conclusion || 'no conclusion'}${last[0].url ? ', ' + last[0].url : ''}). It checks the site as a stranger would: read what it says.`
+      ? `the outside canary failed ${inARow} runs in a row (newest: ${last[0].conclusion || 'no conclusion'}${last[0].url ? ', ' + last[0].url : ''}).${Array.isArray(failedSteps) && failedSteps.length ? ` Failed: ${failedSteps.join('; ')}.` : ''} It checks the site as a stranger would: read what it says.`
       : 'the outside canary passes again.' })
   }
   return out
 }
+/** The jobs of one run, from GitHub's public API (no token): their steps say which check failed (owner, 16.12). */
+export const canaryJobsUrl = (id) => `https://api.github.com/repos/proofofstock/proof-of-stock/actions/runs/${Number(id)}/jobs?per_page=10`
+/**
+ * The names of a run's failed steps, from GitHub's jobs answer: each canary check is a step named by what it looks at
+ * (.github/workflows/canary.yml), so the alert can say which one failed. Plain text only, short, at most five.
+ */
+// A step killed by its timeout or cancelled did not pass either: named too, with how it ended (outside review of #568).
+const STEP_NOT_PASSED = new Set(['failure', 'timed_out', 'cancelled'])
+export const canaryFailedSteps = (j) => {
+  if (!j || !Array.isArray(j.jobs)) return null
+  const names = j.jobs.flatMap((job) => (Array.isArray(job && job.steps) ? job.steps : [])).filter((st) => st && STEP_NOT_PASSED.has(st.conclusion) && typeof st.name === 'string')
+    .map((st) => (st.name.replace(/[^\x20-\x7e]/g, '').replace(/^Run /, '').slice(0, 100).trim() + (st.conclusion === 'failure' ? '' : ` (${st.conclusion === 'timed_out' ? 'timed out' : 'cancelled'})`))).filter((n) => n && !/^ \(/.test(n))
+  return [...new Set(names)].slice(0, 5)
+}
 /** The canary's newest completed runs from GitHub's public answer, newest first; a link outside the public repository is dropped. */
-export const canaryRunsOf = (j) => (j && Array.isArray(j.workflow_runs) ? j.workflow_runs.map((w) => ({ conclusion: typeof w.conclusion === 'string' ? w.conclusion : null, url: typeof w.html_url === 'string' && w.html_url.startsWith('https://github.com/proofofstock/proof-of-stock/') ? w.html_url : null })) : null)
+export const canaryRunsOf = (j) => (j && Array.isArray(j.workflow_runs) ? j.workflow_runs.map((w) => ({ conclusion: typeof w.conclusion === 'string' ? w.conclusion : null, id: Number.isSafeInteger(w.id) && w.id > 0 ? w.id : null, url: typeof w.html_url === 'string' && w.html_url.startsWith('https://github.com/proofofstock/proof-of-stock/') ? w.html_url : null })) : null)
+
+// The browser canary on the host (owner, 16.12: told within the hour when something does not work). stp-canary.timer runs
+// scripts/stocks/host-canary.mjs every 30 minutes; it writes what it found to one file, read here. Two checks: the file
+// older than HOST_CANARY_MAX_AGE_MS (or missing, or unreadable) means the canary stopped, so the site is not watched; a
+// fresh file with failed checks names each, with its URL and the reason. A stale file's failures are not told again:
+// they are from before it stopped.
+export const HOST_CANARY_STATE = '/var/lib/stp-canary/state.json'
+export const HOST_CANARY_MAX_AGE_MS = 90 * 60e3
+const plainText = (x, n) => String(x ?? '').replace(/[^\x20-\x7e]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n)
+/** The host canary's file: { state } or { error }. Never throws. */
+export function readHostCanary (file = process.env.STP_HOST_CANARY_STATE || HOST_CANARY_STATE) {
+  try {
+    const st = fs.statSync(file)
+    if (st.size > 64 * 1024) return { error: 'too large' }
+    const j = JSON.parse(fs.readFileSync(file, 'utf8'))
+    return j && typeof j === 'object' && !Array.isArray(j) ? { state: j } : { error: 'not an object' }
+  } catch (e) { return { error: e && e.code === 'ENOENT' ? 'missing' : 'unreadable' } }
+}
+// A state the canary did not write whole is never read as passing (outside review of #568): it must be an object with a
+// parseable `at`, a `checks` count above zero, and a `failed` array, or it counts as no run at all.
+export const hostCanaryWhole = (st) => !!st && typeof st === 'object' && !Array.isArray(st) && typeof st.at === 'string' && Number.isFinite(Date.parse(st.at)) && Number.isSafeInteger(st.checks) && st.checks > 0 && Array.isArray(st.failed)
+export function hostCanaryChecks ({ state = null, error = null, now, maxAgeMs = HOST_CANARY_MAX_AGE_MS }) {
+  const whole = !error && hostCanaryWhole(state)
+  const t = whole ? Date.parse(state.at) : NaN
+  const old = !whole || now - t > maxAgeMs
+  const out = [{ key: 'host-canary:stale', bad: old, text: old
+    ? `the host's browser canary has not finished a run ${Number.isFinite(t) ? 'since ' + new Date(t).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : error === 'missing' ? 'at all (no state file)' : 'that can be read'} (over ${Math.round(maxAgeMs / 60e3)} min): the site is not watched in a browser. Read journalctl -u stp-canary; stp-canary.timer may be stopped, or Chrome no longer starts.`
+    : "the host's browser canary runs again." }]
+  if (!old) {
+    const failed = state.failed.map((x) => (x && typeof x === 'object' ? x : { name: 'a failure the file could not describe', url: '' }))
+    out.push({ key: 'host-canary:failed', bad: failed.length > 0, text: failed.length
+      ? `the browser canary failed on the live site, twice a minute apart: ${failed.slice(0, 4).map((x) => `${plainText(x.name, 120)} (${plainText(x.url, 120)})${x.detail ? ': ' + plainText(x.detail, 160) : ''}`).join('; ')}${failed.length > 4 ? `; and ${failed.length - 4} more` : ''}.`
+      : 'the browser canary passes on the live site again.' })
+  }
+  return out
+}
 
 // The public exam (owner, 16.12): from 15.12 its daily run stopped at Coinbase's list and no report landed, the site hid
 // its exam and nobody was told. Two checks, both read with no token: the newest report's finished_at, from the public
@@ -1106,7 +1158,13 @@ if (isEntryPoint(import.meta.url)) {
   } catch (e) { notChecked.push('the timers (systemctl show failed: ' + String(e && e.code || e && e.name || 'error') + ')') }
   let canaryAt = null, canaryError = null, canaryRuns = null
   try { const r = await fetch(CANARY_RUNS_URL, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'proofofstock-health' }, signal: AbortSignal.timeout(10_000) }); if (r.ok) { const j = await r.json(); canaryAt = j && j.workflow_runs && j.workflow_runs[0] ? j.workflow_runs[0].created_at : null; canaryRuns = canaryRunsOf(j) } else canaryError = 'HTTP ' + r.status } catch (e) { canaryError = String(e && e.name || e) }
-  checks.push(...canaryChecks({ newestAt: canaryAt, error: canaryError, now, runs: canaryRuns }))
+  // Two failed in a row: which steps failed in the newest, one more call only then.
+  let canarySteps = null
+  if (canaryRuns && canaryRuns.length >= CANARY_FAILED_IN_A_ROW && canaryRuns.slice(0, CANARY_FAILED_IN_A_ROW).every((r) => r.conclusion !== 'success') && canaryRuns[0].id) {
+    try { const r = await fetch(canaryJobsUrl(canaryRuns[0].id), { headers: { accept: 'application/vnd.github+json', 'user-agent': 'proofofstock-health' }, signal: AbortSignal.timeout(10_000) }); if (r.ok) canarySteps = canaryFailedSteps(await r.json()) } catch (_) { /* the alert goes out without the names */ }
+  }
+  checks.push(...canaryChecks({ newestAt: canaryAt, error: canaryError, now, runs: canaryRuns, failedSteps: canarySteps }))
+  checks.push(...hostCanaryChecks({ ...readHostCanary(), now }))
   const examReport = await readExamReport()
   let examRuns = null, examRunsError = null
   try { const r = await fetch(EXAM_RUNS_URL, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'proofofstock-health' }, signal: AbortSignal.timeout(10_000) }); if (r.ok) examRuns = canaryRunsOf(await r.json()); else examRunsError = `HTTP ${r.status}` } catch (e) { examRunsError = String(e && e.name || e) }

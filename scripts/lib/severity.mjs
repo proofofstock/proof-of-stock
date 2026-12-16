@@ -76,6 +76,8 @@ export const ALERT_LEVELS = Object.freeze([
   ['canary', 'medium'], // the outside check itself (scripts/canary.mjs)
   ['canary:runs', 'medium'],
   ['canary:failed', 'medium'],
+  ['host-canary:stale', 'medium'], // the browser canary on the host (scripts/stocks/host-canary.mjs) stopped
+  ['host-canary:failed', 'medium'], // ...or a page of the live site does not work in a browser
   ['exam:stale', 'medium'], // the public exam (scripts/exam.mjs): no report past 36 h, the site hides it
   ['exam:failed', 'medium'],
   ['timer:*', 'medium'],

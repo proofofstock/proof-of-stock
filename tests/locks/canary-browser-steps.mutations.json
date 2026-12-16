@@ -1,0 +1,28 @@
+{
+  "_finding": "Owner, 16.12: \"put up watchmen, so that from now on I know when something does not work\". The outside canary runs the site in headless Chrome, one workflow step per check, each run even after a failed one, so stp-health can name the step that failed.",
+  "target": ".github/workflows/canary.yml",
+  "runner": [
+    "node",
+    "scripts/canary-browser.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the demo step is skipped once the program's canary failed",
+      "find": "      - name: 'browser: /demo picks NVIDIA, finds the original, simulates the buy, console clean'\n        if: ${{ !cancelled() }}\n",
+      "replace": "      - name: 'browser: /demo picks NVIDIA, finds the original, simulates the buy, console clean'\n",
+      "expect": "FAIL demo: a step named by what it looks at"
+    },
+    {
+      "name": "the /now check is dropped from the workflow",
+      "find": "        run: node scripts/canary-browser.mjs now\n",
+      "replace": "        run: node scripts/canary-browser.mjs exam\n",
+      "expect": "FAIL now: a step named by what it looks at"
+    },
+    {
+      "name": "the demo step may skip a browser that does not start",
+      "find": "        env:\n          POS_BROWSER_TEST: required\n        run: node scripts/canary-browser.mjs demo\n",
+      "replace": "        run: node scripts/canary-browser.mjs demo\n",
+      "expect": "FAIL demo: a step named by what it looks at"
+    }
+  ]
+}

@@ -32,4 +32,40 @@ jobs:
       # The canary reads the issuer lists through evm/core/stocks/registries.mjs, which imports @noble/hashes: without
       # the dependencies it stopped at ERR_MODULE_NOT_FOUND (10.12). Runtime ones only, from the lock, no install scripts.
       - run: npm ci --ignore-scripts --omit=dev --no-audit --no-fund
-      - run: node scripts/canary.mjs
+      # Each check is a step of its own, named by what it looks at: stp-health reads the failed steps' names from GitHub's
+      # public API and puts them in the alert (scripts/stocks/health-check.mjs canaryFailedSteps), and every step runs
+      # whatever the one before it did. The run's page has each failure's URL and detail as an annotation.
+      - name: 'site: answers, lists and proofs, read as a program'
+        run: node scripts/canary.mjs
+      # The same site in headless Chrome, the runner's own (scripts/canary-browser.mjs; owner, 16.12): a page that answers
+      # 200 can still not work in a browser, as /demo did for a week when its CSP refused the Base node the guard reads.
+      - name: 'browser: /demo picks NVIDIA, finds the original, simulates the buy, console clean'
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        env:
+          POS_BROWSER_TEST: required
+        run: node scripts/canary-browser.mjs demo
+      - name: 'browser: the terminal opens /?base=NVDAc and a typed TSLA'
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        env:
+          POS_BROWSER_TEST: required
+        run: node scripts/canary-browser.mjs terminal
+      - name: 'browser: / and /impostors fit 1280 px and 390 px'
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        env:
+          POS_BROWSER_TEST: required
+        run: node scripts/canary-browser.mjs overflow
+      - name: 'browser: the exam chip on / is filled and shown'
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        env:
+          POS_BROWSER_TEST: required
+        run: node scripts/canary-browser.mjs exam
+      - name: 'browser: /now ranks a token on every chain'
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        env:
+          POS_BROWSER_TEST: required
+        run: node scripts/canary-browser.mjs now

@@ -274,6 +274,37 @@ journalctl -u stp-web -n 50 | grep '\[errors\]'   # want: "[errors] reporting er
 Off again: empty or remove the file and restart. A DSN that is not `https://<key>@<host>.sentry.io/<project>` is off
 too, never a POST elsewhere. The unit's address filter refuses only private ranges, so the ingest host needs no rule.
 
+## The browser canary on the host (host step, once)
+
+Owner, 16.12: "so that from now on I know when something does not work", within half an hour. GitHub runs the public
+canary hours apart (its `canary:runs` alert waits 12 h), so the host runs the same browser checks itself:
+`stp-canary.timer` every 30 minutes runs `scripts/stocks/host-canary.mjs`, which opens the live site in headless
+Chrome as a visitor would (`scripts/canary-browser.mjs`: the Demo Agent with NVIDIA, the terminal, / and /impostors at
+1280 and 390 px, the exam chip, /now), asks a failed check once more a minute later, and writes
+`/var/lib/stp-canary/state.json`. `stp-health` reads that file on the same host and tells:
+
+- `host-canary:failed`: a check failed twice, a minute apart. The alert names each check, its URL and the reason (a
+  console error, a refused request such as `mainnet.base.org`, the agent's stop).
+- `host-canary:stale`: the file is older than 90 minutes, missing or unreadable. The timer stopped, or Chrome no longer
+  starts.
+
+So a page that stops working is told within about 45 minutes (the timer's half hour, a minute's retry, then the next
+`stp-health` pass). No token, no secret: the unit asks the public site what any browser asks, and reads none of our data.
+
+It must run on the host `stp-health` runs on, which reads the file. As root, after the release that carries it:
+
+```sh
+command -v google-chrome google-chrome-stable chromium chromium-browser   # one path wanted; none: install Chrome first
+# Google's deb, not the snap: a snap's Chromium does not start under the unit's sandbox.
+#   install the google-chrome-stable package from Google's apt repository (https://www.google.com/linux/linux_signing_key.pub)
+install -m 0644 /opt/stp/current/deployment/systemd/stp-canary.service /opt/stp/current/deployment/systemd/stp-canary.timer /etc/systemd/system/
+systemctl daemon-reload && systemctl enable --now stp-canary.timer
+systemctl start stp-canary.service; journalctl -u stp-canary -n 20 --no-pager   # want: "host canary: N passed, 0 failed"
+```
+
+Until the timer has run once, `stp-health` says `host-canary:stale` ("no state file"): that is the reminder to install
+it. Chrome at another path: `systemctl edit stp-canary.service` with `Environment=CHROME_BIN=/path/to/chrome`.
+
 ## A message for every paid pass (host step, once)
 
 Owner, 15.12: every pass paid in USDC is one Telegram message, "💵💵💵 Payment received: 0.01 USDC, a 10-minute pass

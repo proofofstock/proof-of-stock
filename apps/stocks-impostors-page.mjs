@@ -178,11 +178,28 @@ const theirs = (s) => (s ? `<span class="ir-theirs" translate="no" title="Writte
 /** A ticker /token/<T> can serve (apps/stocks-token-page.mjs TICKER_RE). */
 const TICKER = /^[A-Z0-9][A-Z0-9.-]{0,11}$/
 
-/** Who bought it, in words: "3 wallets · 2 real · $1,234" (the dollars the likely real ones paid), "no buy seen", or "not read". */
+/** Dollars in a table cell: "$3.20", "$842", "$12.3K", "$3.33M". The exact sum is in the case file and the JSON. */
+export function usdShort (x) {
+  if (!(typeof x === 'number' && Number.isFinite(x))) return '?'
+  if (x < 1000) return usdWords(x)
+  const [d, u] = x >= 1e9 ? [1e9, 'B'] : x >= 1e6 ? [1e6, 'M'] : [1e3, 'K']
+  const v = x / d
+  return '$' + (v >= 100 ? Math.round(v) : v >= 10 ? Math.round(v * 10) / 10 : Math.round(v * 100) / 100) + u
+}
+
+/**
+ * Who bought it. In the table, two short lines (16.12: one long line ran the column off the table's right edge): the
+ * wallets, then the likely real ones and their dollars, "5,555 real · $3.33M"; the case file says it in full.
+ * "0" when none was seen, "n/a" when no pool of it was read.
+ */
 function boughtCell (r, long = false) {
   if (r.buyers == null) return '<span class="ir-none">' + (long ? 'no pool of it read yet' : 'n/a') + '</span>'
   if (!(r.buyers > 0)) return long ? 'no purchase seen in its pools' : '0'
-  const line = long ? boughtLine(r) : `${r.buyers.toLocaleString('en-US')} wallet${r.buyers === 1 ? '' : 's'} · ` + (r.likely_real_buyers == null ? 'real: counting' : `${r.likely_real_buyers.toLocaleString('en-US')} real · ${usdWords(r.likely_real_usd ?? 0)}`)
+  if (!long) {
+    const real = r.likely_real_buyers == null ? 'real: counting' : `${r.likely_real_buyers.toLocaleString('en-US')} real · ${usdShort(r.likely_real_usd ?? 0)}`
+    return `<b class="bad">${esc(r.buyers.toLocaleString('en-US'))} wallet${r.buyers === 1 ? '' : 's'}</b><span class="ir-sub">${esc(real)}</span>`
+  }
+  const line = boughtLine(r)
   // The days are published only from a few wallets on (apps/stocks-impostor-buyers.mjs TIMES_MIN_BUYERS).
   // A second layer over the server's own (buyerStatsOf): whatever a row carries, the page says days, and only from
   // TIMES_MIN_BUYERS wallets on (pre-merge audit, 08.12).

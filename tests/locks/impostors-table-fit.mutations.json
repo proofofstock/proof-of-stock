@@ -1,0 +1,28 @@
+{
+  "_finding": "Owner, 16.12: on a ~1840 px window the /impostors table ran past its box, which cut 'Bought by' and the columns after it, while 'Copies' wrapped. The table fits its box at 1280 to 1920, scrolls inside its box rather than being cut, and fits 390.",
+  "target": "apps/stocks-web/impostors.css",
+  "runner": [
+    "node",
+    "apps/impostors-layout-browser.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the table's box clips again",
+      "find": "overflow-x: auto; overflow-y: hidden; }",
+      "replace": "overflow: hidden; }",
+      "expect": "FAIL /impostors at 1000: nothing in the table is cut by its box"
+    },
+    {
+      "name": "the bought cell is one long line again",
+      "find": ".ir-bought .ir-sub { display: block; margin-top: 2px; }",
+      "replace": ".ir-bought .ir-sub { margin-left: 6px; }",
+      "expect": "FAIL /impostors at 1280: the table fits its box whole"
+    },
+    {
+      "name": "the real ones sit beside the wallets on a desktop",
+      "find": ".ir-bought .ir-sub { display: block; margin-top: 2px; }",
+      "replace": ".ir-bought .ir-sub { margin-left: 6px; }",
+      "expect": "FAIL /impostors at 1280: \"Bought by\" stacks"
+    }
+  ]
+}

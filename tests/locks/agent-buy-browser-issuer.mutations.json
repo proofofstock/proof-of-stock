@@ -1,0 +1,16 @@
+{
+  "_finding": "Canary, 16.12: /demo asked Coinbase's list from the page, which the issuers' missing CORS headers make fail every time, and the CSP refused it in the console on every run that reached the quote. In a browser the example does not ask.",
+  "target": "packages/proofofstock-guard/examples/agent-buy.mjs",
+  "runner": [
+    "node",
+    "packages/proofofstock-guard/examples/agent-buy.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a browser asks the issuer again",
+      "find": "  if (inBrowser) return { status: 'unavailable' }\n",
+      "replace": "",
+      "expect": "FAIL a browser does not ask the issuer"
+    }
+  ]
+}

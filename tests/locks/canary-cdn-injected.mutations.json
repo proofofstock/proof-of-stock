@@ -1,0 +1,16 @@
+{
+  "_finding": "Owner, 16.12: Cloudflare's Web Analytics beacon was injected into every page at the edge and refused by the CSP. The injection is turned off; the canary says if it comes back.",
+  "target": "scripts/canary.mjs",
+  "runner": [
+    "node",
+    "scripts/canary.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the beacon is not looked for",
+      "find": "    const hit = CDN_INJECTED.find((x) => t.includes(x))",
+      "replace": "    const hit = null",
+      "expect": "FAIL the page check for an edge-injected script fails"
+    }
+  ]
+}

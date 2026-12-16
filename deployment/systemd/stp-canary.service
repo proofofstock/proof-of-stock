@@ -1,0 +1,55 @@
+# deployment/systemd/stp-canary.service: every 30 minutes, the live site in headless Chrome, as a visitor (owner, 16.12:
+# "so that from now on I know when something does not work"). scripts/stocks/host-canary.mjs runs every check of
+# scripts/canary-browser.mjs (the Demo Agent with NVIDIA, the terminal, the pages at a laptop's and a phone's width, the
+# exam chip, /now), a failed one once more a minute later, and writes what it found to /var/lib/stp-canary/state.json.
+# It alerts nobody itself: stp-health reads that file on its next pass and tells the owner (host-canary:failed, with the
+# check and its URL; host-canary:stale when the file is past 90 minutes). It reads none of our data and holds no secret:
+# it asks the public site, through Cloudflare, what any visitor's browser asks.
+# Chrome must be installed on the host (deployment/ALERTS.md says how to check); without it every run fails and says so.
+[Unit]
+Description=Proof of Stock: the live site in a browser, every 30 minutes
+After=network-online.target
+OnFailure=stp-alert@%n.service
+OnSuccess=stp-alert@ok:%n.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/stp/current
+Environment=STP_HOST_CANARY_STATE=/var/lib/stp-canary/state.json
+# Chrome writes its profile, crash reports and caches under the home directory and the temp directory: both are this
+# unit's own private /tmp, removed when it ends.
+Environment=HOME=/tmp
+ExecStart=/usr/bin/node scripts/stocks/host-canary.mjs
+User=pos
+Group=pos
+Nice=10
+NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+InaccessiblePaths=-/etc/pos -/etc/stp -/var/lib/pos -/var/lib/stp -/var/lib/stp-alerts -/var/lib/stp-x402 -/var/lib/stp-paid
+InaccessiblePaths=-/var/lib/stp-impostor-buyers
+ProtectHome=read-only
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+SystemCallArchitectures=native
+# Not set, on purpose: MemoryDenyWriteExecute (Chrome's JavaScript compiler writes code), RestrictNamespaces and
+# SystemCallFilter (Chrome runs with --no-sandbox, but its zygote and GPU process use calls outside @system-service).
+StateDirectory=stp-canary
+ReadWritePaths=/var/lib/stp-canary
+# Five checks, each its own browser, and a minute's wait before a failed one is asked again: a few minutes at most.
+TimeoutStartSec=10min
+MemoryMax=1G
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=stp-canary

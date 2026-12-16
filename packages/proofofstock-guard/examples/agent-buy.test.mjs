@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs'
 import { keccak_256 } from '@noble/hashes/sha3.js'
 import { withBaseRpc, honestFinal, transferLog, approvalLog } from './fake-base-rpc.mjs'
 import { encodeSwapCall, decodeSwapCall, swapPolicyRefusal, routePools, keccak256, KYBER_EXECUTOR, SWAP_SELECTOR } from './router-call.mjs'
-import { buyFlow, parseRequest, swapLink, approveUsdc, USDC_BASE, KYBER_ROUTER, SLIPPAGE_BPS, BASE_CHAIN_ID, BASE_ONLY, ROUTE_DEADLINE_S } from './agent-buy.mjs'
+import { buyFlow, issuerPrice, parseRequest, swapLink, approveUsdc, USDC_BASE, KYBER_ROUTER, SLIPPAGE_BPS, BASE_CHAIN_ID, BASE_ONLY, ROUTE_DEADLINE_S } from './agent-buy.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -519,6 +519,16 @@ console.log('outside review (12.12): the layout the selector names, the USDC\'s 
   }
   const strNav = await go({ request: 'buy $20 of SNDK', from: WALLET }, { issuer: () => ({ tokens: [{ contract_address: REAL, symbol: 'SNDKc', nav_price: 'abc' }] }) })
   check('an issuer price that is not a number does not throw', typeof strNav.code === 'number', String(strNav.code))
+}
+
+console.log('the issuer\'s price in a browser (canary, 16.12)')
+{
+  let asked = 0
+  const counting = async () => { asked++; return { ok: true, status: 200, json: async () => ({ tokens: [] }) } }
+  const r = await issuerPrice('base', '0x' + 'ab'.repeat(20), { fetchImpl: counting, inBrowser: true })
+  check('a browser does not ask the issuer (no CORS: the read could only fail, and the CSP said so in the console)', r.status === 'unavailable' && asked === 0, JSON.stringify(r) + ' asked ' + asked)
+  await issuerPrice('base', '0x' + 'ab'.repeat(20), { fetchImpl: counting, inBrowser: false })
+  check('...outside one it still reads the issuer\'s own list', asked === 1, String(asked))
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

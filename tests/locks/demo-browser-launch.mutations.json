@@ -8,13 +8,13 @@
   "mutations": [
     {
       "name": "the skip fires outside CI",
-      "find": "if (env.CI) {",
+      "find": "if (env.CI && env.POS_BROWSER_TEST !== 'required') {",
       "replace": "if (true) {",
       "expect": "FAIL two failures outside CI stay a failure, no skip"
     },
     {
       "name": "the skip never fires, even in CI",
-      "find": "if (env.CI) {",
+      "find": "if (env.CI && env.POS_BROWSER_TEST !== 'required') {",
       "replace": "if (false) {",
       "expect": "FAIL two failures in CI are a skip"
     },

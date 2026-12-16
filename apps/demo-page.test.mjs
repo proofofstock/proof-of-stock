@@ -47,7 +47,7 @@ console.log('the page itself')
   check('the script is a module, from this site', /<script type="module" src="demo\.js"><\/script>/.test(html))
 }
 
-console.log('the CSP: two more hosts, on this page only')
+console.log('the CSP: three more hosts, on this page only')
 {
   const base = directives(SECURITY_HEADERS['content-security-policy']), demo = directives(demoCsp(SECURITY_HEADERS['content-security-policy']))
   check('the hosts are the examples\' own, and the guard\'s: GeckoTerminal\'s search, KyberSwap\'s aggregator (the swap built for a wallet) and the Base node the guard reads the pause from', DEMO_HOSTS.join() === [new URL(GECKO).origin, new URL(KYBER).origin, new URL(BASE_RPC).origin].join() && DEMO_HOSTS.every((h) => /^https:\/\/[a-z0-9.-]+$/.test(h)))

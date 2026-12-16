@@ -1,0 +1,195 @@
+// apps/impostors-layout-browser.test.mjs: the /impostors table fits its box, and the header shows all of itself, at 1280,
+// 1440, 1840, 1920 and 390 px, and at 1000, where the table is wider than its box and the box must scroll (owner, 16.12: on a ~1840 px window the "Bought by" column ran off the right edge, cut by
+// the table's box, while "Copies" wrapped onto two lines; "Connect your agent" in the header was cut too).
+//
+// The page is the real one: impostorsPage's markup and the site's own stylesheets, served from the loopback with
+// made-up rows as long as the live ones (thousands of wallets, millions of dollars, a company-name copy, long symbols).
+// Checked at each width:
+//   - nothing reaches past the screen's edges (the page never scrolls sideways);
+//   - the table is no wider than its box: on a desktop it fits whole; where it cannot, its box scrolls, never the page,
+//     and nothing in it is cut by a box that only clips;
+//   - every link and button of the header is whole: inside the screen, and not cut by a box that clips it.
+// A headless Chrome (or Edge, or Chromium), as in apps/layout-overflow-browser.test.mjs; every request off the loopback
+// is failed before it is sent. With no browser the suite says SKIP and passes, unless POS_BROWSER_TEST=required.
+// POS_SHOTS_DIR=<dir> saves a screenshot per width there.
+//
+// Run: node apps/impostors-layout-browser.test.mjs
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import http from 'node:http'
+import { spawn } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { impostorsPage, reportRows } from './stocks-impostors-page.mjs'
+import { launchBrowser, CHROME_FLAGS } from './demo-browser-launch.mjs'
+import { chromeEnv, closeBrowser } from './browser-teardown.mjs'
+
+let passed = 0, failed = 0
+const failures = []
+const check = (label, cond, detail) => {
+  if (cond) { passed++; console.log('  ok   ' + label); return }
+  failed++; const l = '  FAIL ' + label + (detail ? ': ' + detail : ''); failures.push(l); console.log(l)
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+const CANDIDATES = [
+  process.env.CHROME_BIN,
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/snap/bin/chromium',
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+].filter(Boolean)
+const BROWSER = CANDIDATES.find((p) => { try { return fs.statSync(p).isFile() } catch (_) { return false } })
+if (!BROWSER || typeof WebSocket !== 'function') {
+  const why = !BROWSER ? 'no Chrome, Edge or Chromium found (set CHROME_BIN)' : 'this Node has no WebSocket'
+  if (process.env.POS_BROWSER_TEST === 'required') { console.log('  FAIL ' + why); process.exit(1) }
+  console.log(`  SKIP the browser test: ${why}\n\n0 passed, 0 failed`)
+  process.exit(0)
+}
+
+const WIDTHS = process.env.POS_WIDTHS ? process.env.POS_WIDTHS.split(',').map(Number) : [1280, 1440, 1840, 1920, 1000, 390]
+
+// ── made-up rows, as long as the live ones ────────────────────────────────────────────────────────────────────────────
+const NOW = Date.parse('2026-12-16T12:00:00Z')
+const REAL = '0xb200000000000000000000' + 'a1'.repeat(9)
+const TICKERS = ['NVDA', 'TSLA', 'GOOGL', 'BRK.B', 'AAPL', 'AMZN', 'MSFT', 'COIN', 'HOOD', 'CRCL', 'SNDK', 'PLTR']
+const items = TICKERS.map((t, i) => ({ address: '0x' + (i + 16).toString(16).padStart(2, '0').repeat(20), symbol: i % 3 === 0 ? `${t}c-OFFICIAL-TOKEN` : `${t}c`, name: i % 2 ? 'A long company name, Incorporated, Class A Common Stock' : t, kind: ['registry_symbol', 'registry_name', 'issuer_prefix'][i % 3], ticker: t, registry_symbol: `${t}c`, registry_address: REAL, first_seen_at: new Date(NOW - i * 86400e3).toISOString(), same_deployer_impostors: i % 4 ? 12 : 0 }))
+const bought = (a) => {
+  const i = items.findIndex((x) => x.address === a)
+  return { buyers: [7777, 41, 1, 0, 12034, 250][i % 6], buyers_distinct: true, buys: 9000, usd_spent: 3e6, lookalikes_bought: 1, likely_real_buyers: [5555, 30, 1, 0, 9876, null][i % 6], likely_real_distinct: true, likely_real_usd: [3333333.33, 1234.5, 3.2, 0, 12345678.9, null][i % 6], first_buy_at: '2026-12-01', last_buy_at: '2026-12-16', buys_complete: true }
+}
+const rows = reportRows({ chain: 'base', items, records: [{ address: REAL, symbol: 'NVDAc', name: 'NVIDIA' }], originalOf: () => ({ listed_address: REAL }), bought })
+const assets = { css: 'style.css', docsCss: 'docs.css', irCss: 'impostors.css', irJs: 'impostors.js', beacon: 'beacon.js' }
+const WEB = fileURLToPath(new URL('./stocks-web/', import.meta.url))
+const server = http.createServer((req, res) => {
+  const u = new URL(req.url, 'http://x')
+  if (u.pathname === '/impostors') {
+    const html = impostorsPage({ chains: { base: { rows }, robinhood: { rows: [] } }, origin: 'http://127.0.0.1', now: NOW, generatedAt: NOW, assets })
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(html)
+  }
+  const file = path.join(WEB, path.basename(u.pathname))
+  if (/\.(css|js|svg|woff2)$/.test(file) && fs.existsSync(file)) {
+    res.writeHead(200, { 'content-type': file.endsWith('.css') ? 'text/css' : file.endsWith('.js') ? 'text/javascript' : file.endsWith('.svg') ? 'image/svg+xml' : 'font/woff2' }); return res.end(fs.readFileSync(file))
+  }
+  res.writeHead(404); res.end()
+})
+await new Promise((r) => server.listen(0, '127.0.0.1', r))
+const PAGE = `http://127.0.0.1:${server.address().port}/impostors`
+
+// ── the browser, driven over the DevTools protocol ──────────────────────────────────────────────────────────────────
+let profile = null, proc = null, ws = null, nextId = 1
+const pending = new Map(), handlers = []
+async function connect () {
+  profile = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-impostors-chrome-'))
+  proc = spawn(BROWSER, [...CHROME_FLAGS, `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore', env: chromeEnv(profile) })
+  let exited = null
+  proc.on('exit', (c) => { exited = c }); proc.on('error', (e) => { exited = String(e) })
+  const file = path.join(profile, 'DevToolsActivePort')
+  for (let i = 0; i < 100 && !fs.existsSync(file) && exited === null; i++) await sleep(100)
+  if (!fs.existsSync(file)) throw new Error('ENOENT DevToolsActivePort' + (exited !== null ? ` (chrome exited: ${exited})` : ''))
+  const devPort = Number(fs.readFileSync(file, 'utf8').split('\n')[0])
+  const targets = await (await fetch(`http://127.0.0.1:${devPort}/json/list`)).json()
+  ws = new WebSocket(targets.find((t) => t.type === 'page').webSocketDebuggerUrl)
+  await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject })
+  ws.onmessage = (m) => {
+    const msg = JSON.parse(m.data)
+    if (msg.id && pending.has(msg.id)) { const { resolve, reject } = pending.get(msg.id); pending.delete(msg.id); msg.error ? reject(new Error(msg.error.message)) : resolve(msg.result) }
+    else if (msg.method) for (const h of handlers) h(msg)
+  }
+}
+const dropBrowser = async () => {
+  try { ws && ws.close() } catch (_) {}
+  ws = null
+  await closeBrowser(proc, profile)
+}
+const send = (method, params = {}) => new Promise((resolve, reject) => { const id = nextId++; pending.set(id, { resolve, reject }); ws.send(JSON.stringify({ id, method, params })) })
+const js = async (expr) => { const r = await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.text + ' ' + (r.exceptionDetails.exception?.description || '')); return r.result.value }
+const until = async (expr, ms = 15000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await js(expr)) return true; await sleep(100) } return false }
+
+// What is cut: an element past the screen, or past a box of its own that clips (overflow hidden or clip). A box that
+// scrolls holds what is in it whole, so it cuts nothing.
+const MEASURE = `(() => {
+  const W = document.documentElement.clientWidth
+  const name = (el) => el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (el.classList.length ? '.' + [...el.classList].join('.') : '')
+  const clippedBy = (el) => {
+    const r = el.getBoundingClientRect()
+    for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+      const ox = getComputedStyle(p).overflowX
+      if (ox === 'visible') continue
+      if (ox === 'auto' || ox === 'scroll') return null
+      const q = p.getBoundingClientRect()
+      if (r.left < q.left - 1 || r.right > q.right + 1) return name(p)
+    }
+    return null
+  }
+  const page = []
+  for (const el of document.querySelectorAll('body *')) {
+    const r = el.getBoundingClientRect()
+    if (!(r.width > 0 && r.height > 0) || (r.right <= W + 1 && r.left >= -1)) continue
+    let p = el.parentElement, held = false
+    while (p && p !== document.body) { const ox = getComputedStyle(p).overflowX; if (ox === 'auto' || ox === 'scroll') { held = true; break } p = p.parentElement }
+    if (!held) page.push(name(el) + ' ' + Math.round(r.left) + '..' + Math.round(r.right))
+  }
+  const wrap = document.querySelector('.ir-wrap'), table = document.querySelector('.ir-table')
+  const wox = wrap ? getComputedStyle(wrap).overflowX : null
+  const cells = [...document.querySelectorAll('.ir-table td, .ir-table th, .ir-table td *')]
+  // Cut by a box around it, or by itself: a box that clips whose own content is wider than it (text cut at its edge).
+  // An ellipsis is a cut that says so (the creator's own name, .ir-theirs, with the whole of it in its title): not counted.
+  const cut = [...cells.map((el) => [el, clippedBy(el)]).filter(([, c]) => c).map(([el, c]) => name(el) + ' cut by ' + c),
+    ...cells.filter((el) => { const cs = getComputedStyle(el), ox = cs.overflowX; return ox !== 'visible' && ox !== 'auto' && ox !== 'scroll' && cs.textOverflow !== 'ellipsis' && el.scrollWidth > el.clientWidth + 1 }).map((el) => name(el) + ' cuts its own text')]
+  // "Bought by": the likely real ones and their dollars sit under the wallets, never beside them, on a desktop.
+  const stacked = [...document.querySelectorAll('.ir-bought')].filter((td) => td.querySelector('.ir-sub')).every((td) => td.querySelector('.ir-sub').getBoundingClientRect().top >= td.querySelector('b').getBoundingClientRect().bottom - 1)
+  const bar = document.querySelector('header') || document.body
+  const head = [...bar.querySelectorAll('a, button')].filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden' })
+  const headCut = head.map((el) => { const r = el.getBoundingClientRect(); return r.left < -1 || r.right > W + 1 ? name(el) + ' past the screen' : clippedBy(el) ? name(el) + ' cut by ' + clippedBy(el) : el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== 'visible' ? name(el) + ' text cut' : null }).filter(Boolean)
+  return { stacked, inner: innerWidth, scrollWidth: document.documentElement.scrollWidth, page: page.slice(0, 6), n: page.length, fits: table && wrap ? table.getBoundingClientRect().width <= wrap.clientWidth + 1 : null, wox, cut: cut.slice(0, 6), head: head.length, headCut, kindLines: [...document.querySelectorAll('.ir-table td.ir-kind')].some((el) => { const rg = document.createRange(); rg.selectNodeContents(el); return new Set([...rg.getClientRects()].filter((q) => q.width > 0).map((q) => Math.round(q.top))).size > 1 }) }
+})()`
+
+try {
+  const launched = await launchBrowser({ launch: connect, cleanup: dropBrowser })
+  if (launched.skipped) { await dropBrowser(); server.close(); console.log('\n0 passed, 0 failed'); process.exit(0) }
+  if (!launched.ok) throw launched.error
+  await send('Page.enable'); await send('Runtime.enable')
+  await send('Fetch.enable', { patterns: [{ urlPattern: '*' }] })
+  handlers.push((msg) => {
+    if (msg.method !== 'Fetch.requestPaused') return
+    const u = new URL(msg.params.request.url)
+    if (u.hostname === '127.0.0.1') send('Fetch.continueRequest', { requestId: msg.params.requestId }).catch(() => {})
+    else send('Fetch.failRequest', { requestId: msg.params.requestId, errorReason: 'InternetDisconnected' }).catch(() => {})
+  })
+  for (const w of WIDTHS) {
+    const desktop = w >= 1280
+    console.log(`${w} px`)
+    await send('Emulation.setDeviceMetricsOverride', { width: w, height: 1000, deviceScaleFactor: 1, mobile: w < 768 })
+    await send('Page.navigate', { url: PAGE })
+    if (!await until(`document.readyState === 'complete' && !!document.querySelector('.ir-table tbody tr')`)) { check(`/impostors at ${w}: loads`, false); continue }
+    await js('document.fonts ? document.fonts.ready.then(() => true) : true')
+    await sleep(200)
+    const m = await js(MEASURE)
+    check(`/impostors at ${w}: as wide as the screen, nothing past its edges`, m.inner === w && m.scrollWidth <= w && m.n === 0, JSON.stringify({ inner: m.inner, sw: m.scrollWidth, page: m.page }))
+    check(`/impostors at ${w}: nothing in the table is cut by its box`, m.cut.length === 0, m.cut.join('; '))
+    if (desktop) check(`/impostors at ${w}: the table fits its box whole`, m.fits === true, JSON.stringify({ fits: m.fits, wox: m.wox }))
+    else check(`/impostors at ${w}: the table fits its box, or its box scrolls`, m.fits === true || m.wox === 'auto' || m.wox === 'scroll', JSON.stringify({ fits: m.fits, wox: m.wox }))
+    if (desktop) check(`/impostors at ${w}: "Copies" stays on one line`, m.kindLines === false)
+    if (desktop) check(`/impostors at ${w}: "Bought by" stacks: the real ones and their dollars under the wallets`, m.stacked === true)
+    check(`/impostors at ${w}: every link and button of the header is whole`, m.head > 0 && m.headCut.length === 0, `${m.head} links; ` + m.headCut.join('; '))
+    if (process.env.POS_SHOTS_DIR) {
+      const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false })
+      fs.mkdirSync(process.env.POS_SHOTS_DIR, { recursive: true })
+      fs.writeFileSync(path.join(process.env.POS_SHOTS_DIR, `impostors-${process.env.POS_SHOTS_TAG || 'shot'}-${w}.png`), Buffer.from(shot.data, 'base64'))
+      await js(`document.getElementById('table') ? document.getElementById('table').scrollIntoView() : document.querySelector('.ir-wrap').scrollIntoView()`)
+      await sleep(150)
+      const t = await send('Page.captureScreenshot', { format: 'png' })
+      fs.writeFileSync(path.join(process.env.POS_SHOTS_DIR, `impostors-${process.env.POS_SHOTS_TAG || 'shot'}-${w}-table.png`), Buffer.from(t.data, 'base64'))
+    }
+  }
+} catch (e) {
+  check('the browser run completed', false, String(e && e.stack || e).slice(0, 400))
+} finally {
+  await dropBrowser()
+  server.close()
+}
+
+console.log(`\n${passed} passed, ${failed} failed`)
+if (failed) { for (const l of failures) console.log(l); process.exit(1) }

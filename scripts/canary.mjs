@@ -9,7 +9,10 @@
 //     minutes later, since the issuer may have changed its list between our read and this one);
 //   - the passport's on-chain price evidence, called again at its block on the public RPC, returns the same bytes;
 //   - the old host (proofofstock.xyz) answers its machine paths itself, with no redirect (MACHINE_PATHS);
-//   - the badge reaches a browser private and with the cache time the server set (BADGE_MAX_AGE_S), not a CDN's.
+//   - the badge reaches a browser private and with the cache time the server set (BADGE_MAX_AGE_S), not a CDN's;
+//   - the page carries no script an edge injected (CDN_INJECTED): every page's CSP allows scripts from 'self' only, so
+//     Cloudflare's Web Analytics beacon, injected at the edge, was refused on every page with a console error (16.12).
+//     The site counts its own visits (beacon.js); the injection is turned off, and this says if it comes back.
 // Any failure exits non-zero: a red run, which the host's stp-health reads from GitHub and alerts on. The workflow gives
 // it no secrets (security audit, 08.12); run by hand with STP_ALERT_TELEGRAM_TOKEN and STP_ALERT_TELEGRAM_CHAT set, it
 // also sends one Telegram message (scripts/lib/alert.mjs).
@@ -103,6 +106,10 @@ const getJson = async (fetchImpl, url, init = {}) => {
  * @param {string} [o.oldHost]  the host whose machine paths must answer without a redirect (OLD_HOST)
  * @param {(ms: number) => Promise<void>} [o.wait]  the pause before a hash retry (six minutes on the real run)
  */
+/** Scripts an edge may inject into the HTML, which every page's CSP refuses (script-src 'self'). */
+export const CDN_INJECTED = Object.freeze(['static.cloudflareinsights.com', 'cloudflareinsights.com/beacon'])
+export const CDN_INJECTED_CHECK = 'the page carries no script an edge injected'
+
 export async function runCanary ({ site = 'https://proofofstock.com', oldHost = OLD_HOST, fetchImpl = globalThis.fetch, wait = (ms) => new Promise((r) => setTimeout(r, ms)), retryMs = 6 * 60e3 } = {}) {
   const out = []
   const run = async (name, fn) => { try { const d = await fn(); out.push({ name, ok: d === true || d?.ok === true, detail: d?.detail || '' }) } catch (e) { out.push({ name, ok: false, detail: String(e && e.message || e).slice(0, 200) }) } }
@@ -112,6 +119,12 @@ export async function runCanary ({ site = 'https://proofofstock.com', oldHost = 
     const r = await fetchImpl(S + '/', { signal: AbortSignal.timeout(20_000), headers: { 'user-agent': CANARY_UA } })
     const t = await r.text()
     return { ok: r.status === 200 && t.includes('Proof of Stock'), detail: `HTTP ${r.status}` }
+  })
+  await run(CDN_INJECTED_CHECK, async () => {
+    const r = await fetchImpl(S + '/', { signal: AbortSignal.timeout(20_000), headers: { 'user-agent': CANARY_UA } })
+    const t = await r.text()
+    const hit = CDN_INJECTED.find((x) => t.includes(x))
+    return { ok: r.status === 200 && !hit, detail: hit ? `${hit} is in the page: turn off Cloudflare's Web Analytics automatic setup for the zone (the CSP refuses it on every page)` : `HTTP ${r.status}` }
   })
   let status = null
   await run('status fresh', async () => {

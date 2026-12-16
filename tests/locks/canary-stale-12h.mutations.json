@@ -1,0 +1,16 @@
+{
+  "_finding": "Owner, 16.12 (through the coordinator): GitHub's canary is stale past 12 hours; the host canary answers within the hour.",
+  "target": "scripts/stocks/health-check.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/health-canary.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "back to a day",
+      "find": "export const CANARY_MAX_AGE_S = 12 * 3600",
+      "replace": "export const CANARY_MAX_AGE_S = 24 * 3600",
+      "expect": "FAIL GitHub's canary is stale past 12 hours"
+    }
+  ]
+}

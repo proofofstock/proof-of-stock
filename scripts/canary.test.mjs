@@ -4,7 +4,7 @@
 //
 // Run: node scripts/canary.test.mjs
 import fs from 'node:fs'
-import { runCanary, KNOWN, MACHINE_PATHS, OLD_HOST, BADGE_MAX_AGE_S } from './canary.mjs'
+import { runCanary, KNOWN, MACHINE_PATHS, OLD_HOST, BADGE_MAX_AGE_S, CDN_INJECTED_CHECK } from './canary.mjs'
 import { addressesSha256 } from '../evm/core/stocks/list-proof.mjs'
 import { toolsFor } from '../apps/stocks-mcp-http.mjs'
 
@@ -33,7 +33,7 @@ function world (broken = null, calls = []) {
     if (old === '/api/simulate') return broken === 'simulate-503' && post ? json(503, { error: 'busy' }) : json(400, { error: 'chain is required' })
     if (old === '/api/exam/badge.json') return broken === 'exam-500' ? json(500, {}) : json(200, { label: 'exam' })
     if (old && old.includes('agent-test')) return json(404, { error: 'not found' })
-    if (u === 'https://proofofstock.xyz/' || u === 'https://proofofstock.com/') return broken === 'page' ? json(502, {}) : { status: 200, ok: true, text: async () => '<title>Proof of Stock</title>' }
+    if (u === 'https://proofofstock.xyz/' || u === 'https://proofofstock.com/') return broken === 'page' ? json(502, {}) : { status: 200, ok: true, text: async () => '<title>Proof of Stock</title>' + (broken === 'cf-beacon' && u.endsWith('.com/') ? '<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon="{}"></script>' : '') }
     if (u.endsWith('/api/status')) { const s = { registry_age_s: broken === 'stale' ? 3600 : 60, newest_reading_age_s: 300 }; return json(200, { base: s, robinhood: s, payments: { enabled: true, paused_until: null } }) } // a non-chain key must not read as a broken chain (20.11)
     // Each host names its own frozen list. 'com-no-proof' breaks only .com's: the old host's check must not notice.
     const host = new URL(u).origin
@@ -86,6 +86,11 @@ for (const [b, name] of [['page', 'page'], ['stale', 'status fresh'], ['delisted
   const rs = await run(b)
   check(`fails, and only there, when: ${name}`, failing(rs).includes(name), JSON.stringify(failing(rs)))
 }
+// 16.12: Cloudflare's Web Analytics beacon was injected into every page at the edge and refused there by the CSP.
+{
+  const rs = await run('cf-beacon')
+  check('the page check for an edge-injected script fails, and only it, when Cloudflare\'s beacon is in the page', failing(rs).join() === CDN_INJECTED_CHECK, JSON.stringify(failing(rs)))
+}
 // The badge as a browser gets it (07.12, 16.12): private and no longer than the server's minute, listed and look-alike.
 const BADGE = 'the badge keeps the cache time the server sets'
 for (const b of ['badge-cdn-ttl', 'badge-no-cc', 'badge-public', 'badge-no-max-age', 'badge-no-private', 'badge-both', 'badge-lookalike-300', 'badge-listed-300', 'badge-503']) {
@@ -124,7 +129,7 @@ const wf = fs.readFileSync(new URL('../.github/workflows/canary.yml', import.met
 check('the workflow runs only in the public repository, on GitHub\'s runners, every 30 minutes', /if: github\.repository == 'proofofstock\/proof-of-stock'/.test(wf) && /runs-on: ubuntu-latest/.test(wf) && !/self-hosted/.test(wf) && /cron: '11,41 \* \* \* \*'/.test(wf))
 check('...names every action by its commit, reads only, and holds no secret and no bot token (stp-health alerts on its runs)', (wf.match(/uses: [^\n]+/g) || []).every((l) => /@[0-9a-f]{40}\b/.test(l)) && /permissions:\n {2}contents: read/.test(wf) && !/secrets\./.test(wf) && !/[0-9]{8,}:[A-Za-z0-9_-]{30,}/.test(wf))
 
-check('...installs the runtime dependencies from the lock, without install scripts, before it runs the canary (registries.mjs imports @noble/hashes)', /- run: npm ci --ignore-scripts --omit=dev[^\n]*\n\s*- run: node scripts\/canary\.mjs/.test(wf))
+check('...installs the runtime dependencies from the lock, without install scripts, before it runs the canary (registries.mjs imports @noble/hashes)', /- run: npm ci --ignore-scripts --omit=dev[^\n]*\n(?:\s*#[^\n]*\n)*\s*- name: [^\n]+\n\s*run: node scripts\/canary\.mjs\n/.test(wf))
 
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) { for (const x of failures) console.log(x); process.exit(1) }

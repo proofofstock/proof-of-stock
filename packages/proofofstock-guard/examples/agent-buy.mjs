@@ -425,10 +425,15 @@ export async function buyFlow ({ request, handed = null, from = null, onBehalfOf
  * The issuer's own price for a token, read from the issuer's public list by the agent itself: { status: 'ok', nav },
  * { status: 'none' } when the issuer lists it with no price (or does not list it), { status: 'unavailable' } when the
  * list cannot be read. Never throws.
+ *
+ * In a browser it is not asked at all: the issuers' APIs send no CORS headers, so the read could only fail, and on /demo
+ * its CSP refusal was a console error on every run that reached the quote (canary, 16.12). Unavailable, as it would be.
  */
-export async function issuerPrice (chain, address, { fetchImpl = globalThis.fetch } = {}) {
+const IN_BROWSER = typeof globalThis.window !== 'undefined' && typeof globalThis.document !== 'undefined'
+export async function issuerPrice (chain, address, { fetchImpl = globalThis.fetch, inBrowser = IN_BROWSER } = {}) {
   const issuer = ISSUER_OF[chain]
   if (!issuer) return { status: 'none' }
+  if (inBrowser) return { status: 'unavailable' }
   const r = await readIssuerList(issuer, { fetchImpl })
   if (!r || !r.list) return { status: 'unavailable' }
   const nav = r.navs ? Number(r.navs.get(String(address).toLowerCase())) : NaN

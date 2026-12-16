@@ -14,7 +14,9 @@ export async function launchBrowser ({ launch, env = process.env, log = console.
       if (i < attempts) log(`  retry: the browser did not start (${String(e && e.message || e).slice(0, 160)}), trying once more`)
     }
   }
-  if (env.CI) { log(SKIP_LINE + ` (${String(lastError && lastError.message || lastError).slice(0, 160)})`); return { ok: false, skipped: true, error: lastError } }
+  // POS_BROWSER_TEST=required (CI, the export run, the canary's workflow) never skips: a browser test or a watchman that
+  // skipped says nothing, and reads as green (outside review of #568, 16.12).
+  if (env.CI && env.POS_BROWSER_TEST !== 'required') { log(SKIP_LINE + ` (${String(lastError && lastError.message || lastError).slice(0, 160)})`); return { ok: false, skipped: true, error: lastError } }
   return { ok: false, skipped: false, error: lastError }
 }
 

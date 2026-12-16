@@ -13,10 +13,12 @@
 // moment the reader asks. A stock with no fake on the market today shows none.
 // ⚠ IT NEVER SIGNS AND HOLDS NO KEY. Nothing on this page asks a wallet for anything: it builds an unsigned transaction
 // for an address the reader types, and links to Aerodrome with the checked contract filled in. Signing is the reader's.
-// ⚠ ONE PAGE TALKS TO TWO OTHER HOSTS. The market search (GeckoTerminal) comes straight from the reader's browser, and
+// ⚠ ONE PAGE TALKS TO THREE OTHER HOSTS. The market search (GeckoTerminal) comes straight from the reader's browser, and
 // so, in the Developer view with the reader's own wallet only, does the route of the unsigned swap (KyberSwap). The
-// quote and the dry run are ours (/api/simulate), from this site. Only this page's CSP lets the two through (demoCsp);
-// every other page keeps connect-src 'self'.
+// guard reads Base itself before it allows a buy (its pause and the sequencer, guard 0.5.0) at its BASE_RPC, and the
+// buy reads the token's decimals there. The quote and the dry run are ours (/api/simulate), from this site. Only this
+// page's CSP lets the three through (demoCsp); every other page keeps connect-src 'self'. The demo is Base only, so
+// Robinhood Chain's RPC is not among them.
 //
 // Server-rendered so a reader that runs no script still reads what the agent does and why, step by step.
 

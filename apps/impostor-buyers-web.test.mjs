@@ -12,7 +12,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { impostorsPage, reportRows, sortRows, reportSummary, boughtSum } from './stocks-impostors-page.mjs'
+import { impostorsPage, reportRows, sortRows, reportSummary, boughtSum, usdShort } from './stocks-impostors-page.mjs'
 import { caseCard } from './stocks-impostor-card.mjs'
 import { TIMES_MIN_BUYERS, buyerStatsOf, boughtOf, boughtTotals, boughtLine, boughtShort, usdWords, NOT_READ, BUYERS_FILE } from './stocks-impostor-buyers.mjs'
 import { decodePng } from './stocks-png.mjs'
@@ -91,7 +91,10 @@ console.log('the rows, the order, the page')
   check('...and both when both were read', /bought look-alikes on Base and Robinhood Chain; /.test(both))
   check('...and "up to" when a wallet may count twice', /<b>up to 4 wallets bought/.test(page({ chains: { base: { rows, bought: { ...st.totals, buyers_distinct: false } } } })))
   check('...with a link to the money order', /href="impostors\?sort=money#table">Most bought first/.test(html))
-  check('a "Bought by" cell per row', html.includes('<td class="ir-bought n"><b class="bad">3 wallets · 2 real · $120</b></td>') && html.includes('<td class="ir-bought n">0</td>') && html.includes('<td class="ir-bought n"><span class="ir-none">n/a</span></td>'))
+  // Two short lines (16.12: one long line ran the column off the table's edge): the wallets, then the real ones.
+  check('...the second line has a rule of its own: under the wallets on a desktop, beside them on a phone', /\.ir-bought \.ir-sub \{ display: block;/.test(fs.readFileSync(new URL('./stocks-web/impostors.css', import.meta.url), 'utf8')) && /@media[^{]*max-width: 860px[\s\S]*\.ir-bought \.ir-sub \{ display: inline;/.test(fs.readFileSync(new URL('./stocks-web/impostors.css', import.meta.url), 'utf8')))
+  check('a "Bought by" cell per row', html.includes('<td class="ir-bought n"><b class="bad">3 wallets</b><span class="ir-sub">2 real · $120</span></td>') && html.includes('<td class="ir-bought n">0</td>') && html.includes('<td class="ir-bought n"><span class="ir-none">n/a</span></td>'))
+  check('...dollars in a cell are short, the exact sum stays in the case file', usdShort(3.2) === '$3.20' && usdShort(842) === '$842' && usdShort(1234.5) === '$1.23K' && usdShort(12345.6) === '$12.3K' && usdShort(3333333.33) === '$3.33M' && usdShort(123456789) === '$123M' && usdShort(2.5e9) === '$2.5B' && usdShort(NaN) === '?')
   check('the order is offered', /href="impostors\?sort=money#table"[^>]*>Most bought</.test(html))
   check('no header line when nobody bought', !/ir-lost/.test(impostorsPage({ chains: { base: { rows, bought: { buyers: 0, buys: 0, usd_spent: 0, lookalikes_bought: 0 } } }, origin: 'https://proofofstock.com', now: NOW, assets: { css: 'a', docsCss: 'b', irCss: 'c' } })))
   const caseHtml = page({ row: rows[0] })

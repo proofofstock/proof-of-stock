@@ -1,0 +1,16 @@
+{
+  "_finding": "Owner, 16.12: /demo could not check a single token. The guard reads Base itself before it allows a buy (0.5.0), and the page's CSP did not let it reach Base's RPC, so every listed token was chain_unreadable. The demo's CSP names the guard's own BASE_RPC.",
+  "target": "apps/stocks-demo-page.mjs",
+  "runner": [
+    "node",
+    "apps/demo-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the demo's CSP names an RPC of its own, not the guard's",
+      "find": "export const DEMO_HOSTS = Object.freeze([new URL(GECKO).origin, new URL(KYBER).origin, new URL(BASE_RPC).origin])",
+      "replace": "export const DEMO_HOSTS = Object.freeze([new URL(GECKO).origin, new URL(KYBER).origin, 'https://base.llamarpc.com'])",
+      "expect": "FAIL the hosts are the examples' own"
+    }
+  ]
+}

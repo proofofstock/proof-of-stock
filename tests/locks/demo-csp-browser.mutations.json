@@ -1,0 +1,16 @@
+{
+  "_finding": "Owner, 16.12: the Demo Agent runs its whole flow under the page's real CSP in a browser, and any violation fails it.",
+  "target": "apps/stocks-demo-page.mjs",
+  "runner": [
+    "node",
+    "apps/demo-csp-browser.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the demo's CSP drops Base's RPC",
+      "find": "export const DEMO_HOSTS = Object.freeze([new URL(GECKO).origin, new URL(KYBER).origin, new URL(BASE_RPC).origin])",
+      "replace": "export const DEMO_HOSTS = Object.freeze([new URL(GECKO).origin, new URL(KYBER).origin])",
+      "expect": "FAIL no CSP violation in the whole run"
+    }
+  ]
+}

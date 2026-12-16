@@ -77,7 +77,7 @@ console.log('once a day, the checks say they ran')
 console.log('the outside canary, watched from the host')
 {
   check('a run half a day ago is normal for GitHub: no alert', one(canaryChecks({ newestAt: new Date(NOW - 12 * 3600e3).toISOString(), now: NOW })).bad === false)
-  check('a whole day without one completed run: an alert, the site is no longer watched from outside', (() => { const c = one(canaryChecks({ newestAt: new Date(NOW - 26 * 3600e3).toISOString(), now: NOW })); return c.bad && /no longer watched/.test(c.text) })())
+  check('a whole day without one completed run: an alert: GitHub may have disabled its schedule', (() => { const c = one(canaryChecks({ newestAt: new Date(NOW - 26 * 3600e3).toISOString(), now: NOW })); return c.bad && /GitHub may have disabled its schedule/.test(c.text) })())
   check('no run at all is an alert too', one(canaryChecks({ newestAt: null, now: NOW })).bad === true)
   check('GitHub not answering is not news: no alert, no clear', canaryChecks({ error: 'HTTP 403', now: NOW }).length === 0)
 }
