@@ -92,7 +92,7 @@ try {
 console.log('the accessibility tree')
 {
   const html = read('./stocks-web/index.html'), css = read('./stocks-web/style.css'), demoCss = read('./stocks-web/demo.css'), docsCss = read('./stocks-web/docs.css')
-  const seal = read('./stocks-web/seal.js'), app = read('./stocks-web/app.js')
+  const app = read('./stocks-web/app.js')
   check('the chain switch is a group of buttons on a div, not a nav given role=group', /<div class="tabs" role="group" aria-label="Chain">/.test(html) && !/<nav[^>]*role="group"/.test(html))
   const dot = /\n\.dot \{([^}]*)\}/.exec(css)?.[1] || ''
   check('each window dot is a 24px target, the disc drawn inside it', /width: 24px/.test(dot) && /height: 24px/.test(dot) && /\.dot::before \{[^}]*inset: 5\.5px[^}]*background: var\(--dot\)/.test(css) && /\.dots \{[^}]*margin: -5\.5px/.test(css))
@@ -102,7 +102,6 @@ console.log('the accessibility tree')
   const chipOn = /\.dm-chip\[aria-pressed="true"\] span \{ color: (#[0-9a-f]{6}); \}/.exec(demoCss)?.[1]
   check('a chosen stock chip\'s ticker reads at 4.5:1 on the accent', !!chipOn && contrast(chipOn, v('accent')) >= 4.5, `${chipOn}`)
   check('a link inside a lede is underlined, not told apart by colour alone', /\nbody\.dx \.ap-sec-lede a, body\.dx \.ap-params a \{[^}]*text-decoration: underline/.test(docsCss) && /\nbody\.dx a \{ text-decoration: none; \}/.test(docsCss))
-  check('the seal\'s answer button is named by its own words, then what it does', !/answer\.setAttribute\('aria-label'/.test(seal) && /el\('span', rewritten \? ', put our answer back' : ', rewrite our answer to: Yes, genuine'\)/.test(seal) && /does\.className = 'vh'/.test(seal) && /\n\.vh \{[^}]*clip-path: inset\(50%\)/.test(css))
   check('the exam chip is named by what it shows; the sentence is its description', /el\.title = said\n\s*el\.removeAttribute\('aria-label'\)/.test(app) && !/el\.setAttribute\('aria-label', said\)/.test(app) && EXAM_CHIP_HTML.includes('<span class="exam-k">Exam</span> <span class="exam-n">· <span class="exam-s"></span></span>'))
 }
 

@@ -1,0 +1,34 @@
+{
+  "_finding": "16.12 (owner): the home cuts moved blocks off the landing, never deleted them. A link someone kept to an old place on the page (/#how, /#pay, /#seal) must still reach what it named: on the page, or on the page it moved to.",
+  "target": "apps/stocks-web/index.html",
+  "runner": [
+    "node",
+    "apps/landing-old-anchors.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the seal line loses its old id",
+      "find": "<p class=\"seal-line\" id=\"seal\">",
+      "replace": "<p class=\"seal-line\">",
+      "expect": "FAIL each one is still on the page"
+    },
+    {
+      "name": "a second h1",
+      "find": "<h3 id=\"faq-title\">",
+      "replace": "<h1 id=\"faq-title\">",
+      "expect": "FAIL the landing has exactly one h1"
+    },
+    {
+      "name": "the #how stub loses its page",
+      "find": " id=\"how\" data-moved=\"docs/explanation/how-it-works.md\"",
+      "replace": " id=\"how\"",
+      "expect": "FAIL #how is a stub"
+    },
+    {
+      "name": "#checks lost",
+      "find": "<details class=\"cmp-more cmp-checks\" id=\"checks\">",
+      "replace": "<details class=\"cmp-more cmp-checks\">",
+      "expect": "FAIL each one is still on the page"
+    }
+  ]
+}

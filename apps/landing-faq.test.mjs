@@ -86,7 +86,8 @@ console.log('examples and captions say what they are')
   // 09.12: a fixed "$188.42" beside the live answer's real price read as a contradiction. The static line names its token
   // and holds no figure; the server writes the current price and its age in (apps/stocks-price-example.mjs).
   check('the price example names its token and, as shipped, holds no figure', /<!--nav-ex--><div class="mini" aria-hidden="true"><span class="faint">NVDAc, for example:<\/span> the issuer's price/.test(html) && !/\d/.test((html.match(/<!--nav-ex-->[\s\S]*?<!--\/nav-ex-->/) || ['0'])[0].replace(/<[^>]+>/g, '')))
-  check('...and the two seal mosaics say which is the seal of the day and which is the record as shown', html.includes('<figcaption>Sealed that day</figcaption>') && html.includes('<figcaption>Seal of the record as shown</figcaption>'))
+  // 16.12 (home cuts): the seal's demo left the page; one line says what is sealed and links to how to check a seal.
+  check('...and the seal is one line that says what is sealed and links to checking a seal yourself', /<p class="seal-line" id="seal">[^\n]*timestamped into Bitcoin[^\n]*<a class="inline-link" href="docs\/how-to\/verify-an-anchor\.md">Check a seal yourself<\/a><\/p>/.test(html) && !html.includes('seal-card'))
 }
 
 console.log('no Bankr line in the connect list')
@@ -269,11 +270,11 @@ console.log('what kind of service this is, said once')
   // Owner, 16.11, after asking whether this could be sold as decentralised: it cannot, and the honest sentence is
   // stronger than the fashionable one. It is said on the page and to the agents that read llms.txt, in the same
   // words, so the two can never drift into two different positions.
-  const stance = (html.match(/<p class="stance">([\s\S]*?)<\/p>/) || [])[1] || ''
+  const stance = (html.match(/<span class="stance">([\s\S]*?)<\/span>/) || [])[1] || ''
   const plain = stance.replace(/<[^>]*>/g, '')
   check('the page says it is centralised, and why that is the reason for the proofs', /centralized service/.test(plain) && /check it without us/.test(plain))
   check('...and says what the chain is for, which is not being trusted', /not here so that we can be trusted/.test(plain) && /cannot rewrite yesterday/.test(plain))
-  check('...where a reader meets it: after what we check, before what we flag', html.indexOf('class="checks"') < html.indexOf('class="stance"') && html.indexOf('class="stance"') < html.indexOf('class="board sec"'))
+  check('...where a reader meets it: after what we check, opening the line on the seal, before what we flag', html.indexOf('class="checks"') < html.indexOf('class="stance"') && /<p class="seal-line" id="seal"><span class="stance">/.test(html) && html.indexOf('class="stance"') < html.indexOf('class="board sec"'))
   const web = fs.readFileSync(new URL('./stocks-web.mjs', import.meta.url), 'utf8')
   const forAgents = (web.match(/head\.push\('## How to check us'[\s\S]*?\n\s*'',/) || [''])[0]
   check('the same sentence heads the section an agent reads, word for word', forAgents.includes('centralized service') && forAgents.includes('cannot rewrite yesterday'), forAgents.slice(0, 60))

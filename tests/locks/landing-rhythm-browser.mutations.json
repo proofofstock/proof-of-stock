@@ -20,8 +20,8 @@
     },
     {
       "name": "a gap inside a section grows past the gap between them",
-      "find": ".sec-head + .tape, .sec-head + .checks { margin-top: 22px; }",
-      "replace": ".sec-head + .tape, .sec-head + .checks { margin-top: 140px; }",
+      "find": ".sec-head + .tape { margin-top: 22px; }",
+      "replace": ".sec-head + .tape { margin-top: 140px; }",
       "expect": "FAIL 1280: the gap between sections is larger than any gap inside one"
     },
     {

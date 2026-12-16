@@ -1,7 +1,10 @@
 {
   "_finding": "30.11: the tape, the board of findings and the seal are drawn above #mcp after the browser has jumped there, and grow by a screen or more; until the page has loaded the browser also re-applies its own jump over a script's. landingAnchors puts the section back under the bar while the page changes.",
   "target": "apps/stocks-web/app.js",
-  "runner": ["node", "apps/landing-anchors.test.mjs"],
+  "runner": [
+    "node",
+    "apps/landing-anchors.test.mjs"
+  ],
   "mutations": [
     {
       "name": "a change of height no longer puts the section back",
@@ -32,6 +35,12 @@
       "find": "      e.preventDefault()\n      if (u.hash !== here.hash)",
       "replace": "      if (u.hash !== here.hash)",
       "expect": "FAIL a click on #faq is handled from the first click"
+    },
+    {
+      "name": "an inherited name reaches the list of moved sections",
+      "find": "(!named && Object.prototype.hasOwnProperty.call(MOVED, key) && MOVED[key])",
+      "replace": "(!named && MOVED[key])",
+      "expect": "FAIL #constructor, a name every object inherits"
     }
   ]
 }

@@ -7,7 +7,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { boardOf, withBoard, age, shortAddress, BOARD_LIMIT, BOARD_EMPTY } from './stocks-board.mjs'
+import { boardOf, withBoard, age, shortAddress, BOARD_LIMIT, BOARD_SHOWN, BOARD_EMPTY } from './stocks-board.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const html = fs.readFileSync(path.join(HERE, 'stocks-web', 'index.html'), 'utf8')
@@ -71,7 +71,8 @@ for (const hideRh of [false, true]) {
 }
 {
   const server = boardOf(cases, { now: NOW })
-  check('at most the newest 24 events, newest first', server.rows.length === BOARD_LIMIT && server.rows[0].includes('0x0000…0001') && server.rows[1].includes('0x0000…0002'))
+  // Owner, 16.12: the landing shows the freshest three; the counts still read the newest 24 events; every case is on Impostors.
+  check('the freshest three of the newest 24 events, newest first', BOARD_SHOWN === 3 && BOARD_LIMIT === 24 && server.rows.length === BOARD_SHOWN && server.rows[0].includes('0x0000…0001') && server.rows[1].includes('0x0000…0002'))
   const said = server.rows.join('') + server.counts
   check('none of a creator\'s text is in the page: no symbol, no name, escaped or not', !/<code>(?!0x[0-9a-f]{4}…[0-9a-f]{4}<)|img|onerror|quoted|bold|Brien|Anthropic|Tokenized|board-name/.test(said) && server.rows[2].includes('<td><code>0x0000…0003</code></td>'), server.rows[2])
   check('...while what it copies, the issuer\'s own symbol, is said', server.rows[0].includes('<td>ANTc<span class="board-why">by name</span></td>') && server.rows[2].includes('<td>NVDAc<span class="board-why">by ticker</span></td>'))
@@ -96,7 +97,8 @@ console.log('the page carries it')
 {
   const page = withBoard(html, boardOf(cases, { now: NOW }))
   const board = (page.match(/<section class="board sec"[\s\S]*?<\/section>/) || [''])[0]
-  check('the page is written with the rows, so a reader without scripts sees them', (board.match(/<tr class="click( closed)?"/g) || []).length === BOARD_LIMIT && !/Loading the case archive/.test(board))
+  check('the page is written with the rows, so a reader without scripts sees them', (board.match(/<tr class="click( closed)?"/g) || []).length === BOARD_SHOWN && !/Loading the case archive/.test(board))
+  check('...and every other case is one link away, on Impostors', board.includes('<p class="board-all"><a class="inline-link" href="impostors">All on Impostors →</a></p>'))
   check('...and the counts sentence in place of "Loading"', board.includes('<p class="board-counts" id="board-counts">Open cases: 93 on Base, 7 on Robinhood Chain.'))
   check('...the token cells name contracts, and the script will write the names in', board.includes('<td><code>0x0000…0001</code></td>') && !board.includes('board-name"'))
   check('...the empty-state line stays hidden and blank while there are rows', board.includes('<p class="board-empty" id="board-empty" hidden></p>') && !board.includes(BOARD_EMPTY))

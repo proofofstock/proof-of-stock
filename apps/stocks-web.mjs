@@ -169,8 +169,9 @@ export function x402Missing (env = process.env, has = createX402 != null) {
   return asked && !has
 }
 
-/** The landing's paid-pass block (apps/stocks-web/index.html), cut out where passes are off. */
-export const PAY_SECTION_RE = /\n  <section class="pay sec" id="pay"[\s\S]*?<\/section>\n/
+/** The landing's paid-pass line in the agents section (apps/stocks-web/index.html; the three steps live in
+ *  docs/how-to/pay-per-call.md since 16.12), cut out where passes are off. */
+export const PAY_SECTION_RE = /\n {6}<p class="agent-pay" id="pay">[^\n]*<\/p>\n/
 
 /** What the site says at startup in that case. One line, because an alert nobody reads is the same as silence. */
 export const X402_MISSING_LINE = '[x402] THE HOST NAMES A PAYEE OR A KEY FILE AND THE MODULE IS NOT IN THIS RELEASE: passes are off, every refusal is a plain 429. Put evm/core/stocks/x402.mjs under the host files directory (deployment/PUBLISHING.md) so a deploy carries it.'
@@ -229,9 +230,7 @@ const STATIC = Object.freeze({
   '/docs.css': ['docs.css', 'text/css; charset=utf-8'],
   '/docs.js': ['docs.js', 'text/javascript; charset=utf-8'],
   '/beacon.js': ['beacon.js', 'text/javascript; charset=utf-8'],
-  '/seal.js': ['seal.js', 'text/javascript; charset=utf-8'],
   '/ripples.js': ['ripples.js', 'text/javascript; charset=utf-8'],
-  '/flow.js': ['flow.js', 'text/javascript; charset=utf-8'],
   '/motion.js': ['motion.js', 'text/javascript; charset=utf-8'],
   '/api.js': ['api.js', 'text/javascript; charset=utf-8'],
   '/now.js': ['now.js', 'text/javascript; charset=utf-8'],
@@ -819,7 +818,7 @@ export function createStocksWeb ({
   // Owner, 25.11: a browser kept the day-old agent-buy.mjs, still linking to KyberSwap, after the switch to Aerodrome.
   const GUARD_KEYS = Object.keys(STATIC).filter((k) => k.startsWith('/guard/'))
   const guardVersion = crypto.createHash('sha256').update(Buffer.concat(GUARD_KEYS.map((k) => static_[k].body))).digest('hex').slice(0, 12)
-  static_['/'].body = Buffer.from(String(static_['/'].body).replace('href="style.css"', `href="style.css?v=${version('/style.css')}"`).replace(/href="(fonts\/[a-z0-9-]+\.woff2)" as="font"/g, (m, p) => (STATIC['/' + p] ? `href="${p}?v=${version('/' + p)}" as="font"` : m)).replace('src="app.js"', `src="app.js?v=${version('/app.js')}"`).replace('src="beacon.js"', `src="beacon.js?v=${version('/beacon.js')}"`).replace('src="seal.js"', `src="seal.js?v=${version('/seal.js')}"`).replace('src="ripples.js"', `src="ripples.js?v=${version('/ripples.js')}"`).replace('src="flow.js"', `src="flow.js?v=${version('/flow.js')}"`).replace('src="motion.js"', `src="motion.js?v=${version('/motion.js')}"`).replace('src="pwa.js"', `src="pwa.js?v=${version('/pwa.js')}"`)
+  static_['/'].body = Buffer.from(String(static_['/'].body).replace('href="style.css"', `href="style.css?v=${version('/style.css')}"`).replace(/href="(fonts\/[a-z0-9-]+\.woff2)" as="font"/g, (m, p) => (STATIC['/' + p] ? `href="${p}?v=${version('/' + p)}" as="font"` : m)).replace('src="app.js"', `src="app.js?v=${version('/app.js')}"`).replace('src="beacon.js"', `src="beacon.js?v=${version('/beacon.js')}"`).replace('src="ripples.js"', `src="ripples.js?v=${version('/ripples.js')}"`).replace('src="motion.js"', `src="motion.js?v=${version('/motion.js')}"`).replace('src="pwa.js"', `src="pwa.js?v=${version('/pwa.js')}"`)
     // The one-click install buttons (apps/mcp-install-links.mjs) carry the same URL, encoded the way each client asks.
     .replace(/__MCP_ADD_[A-Z_]+?__/g, (k) => installPlaceholders(publicOrigin + publicPath + '/mcp')[k] ?? k)
     .replaceAll('__MCP_URL__', publicOrigin + publicPath + '/mcp').replaceAll('__VERSION__', appVersion).replaceAll('__RELEASED__', released)

@@ -13,7 +13,7 @@ const VERSION = '__SW_VERSION__'
 const STORE = 'pos-shell-' + VERSION
 const OFFLINE = 'offline.html'
 // The site's own files, by path under the worker's scope. Nothing else is ever stored.
-const SHELL = /^(?:style\.css|docs\.css|agent-test\.css|app\.js|docs\.js|api\.js|beacon\.js|seal\.js|ripples\.js|flow\.js|motion\.js|pwa\.js|offline\.html|manifest\.webmanifest|logo\.png|favicon\.svg|shield\.svg|icons\/[a-z0-9-]+\.png|fonts\/[a-z0-9-]+\.woff2)$/
+const SHELL = /^(?:style\.css|docs\.css|agent-test\.css|app\.js|docs\.js|api\.js|beacon\.js|ripples\.js|motion\.js|pwa\.js|offline\.html|manifest\.webmanifest|logo\.png|favicon\.svg|shield\.svg|icons\/[a-z0-9-]+\.png|fonts\/[a-z0-9-]+\.woff2)$/
 // The "no network" page and what it names. The server writes these two at the versions offline.html names them at, so
 // the page has its style and icon on the first offline visit too (outside review, 07.12).
 const PRECACHE = [OFFLINE, 'style.css', 'icons/icon-192.png']

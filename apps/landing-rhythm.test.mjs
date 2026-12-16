@@ -26,7 +26,7 @@ console.log('one gap between sections')
   check('the gap is set once, 112-128 px on a wide screen and 64-72 px on a phone', wide >= 112 && wide <= 128 && phone >= 64 && phone <= 72 && css.split('--sec-gap:').length === 3, `${wide} ${phone}`)
   check('every section takes it, after every section\'s own margin, so none keeps an old one', /\n\.sec \{ position: relative; margin-top: var\(--sec-gap\); \}/.test(block) && css.lastIndexOf('.sec {') > css.lastIndexOf('.faq {') && css.lastIndexOf('.sec {') > css.lastIndexOf('.foot {'))
   const secs = [...html.matchAll(/<(section|div|footer) class="((?:[^"]* )?sec(?: [^"]*)?)"/g)].map((m) => m[2])
-  check('ten sections and the footer take it', secs.length === 11 && secs[secs.length - 1] === 'site-foot foot sec', secs.join(' | '))
+  check('six sections and the footer take it (16.12, after the home cuts)', secs.length === 7 && secs[secs.length - 1] === 'site-foot foot sec', secs.join(' | '))
 }
 
 console.log('each section opens the same way')
@@ -35,9 +35,9 @@ console.log('each section opens the same way')
   const starts = [...html.matchAll(/\n {2}<(?:section|div|footer) class="(?:[^"]* )?sec[ "]/g)].map((m) => m.index)
   const groups = starts.map((s, i) => html.slice(s, starts[i + 1] ?? html.length))
   const open = groups.slice(0, -1)
-  const bad = open.filter((g) => !/<p class="sec-eye" aria-hidden="true">[A-Za-z -]+<\/p>\s*(?:<div class="(?:flow|dry|board)-head">\s*)?<h3[ >]/.test(g))
-  check('an eyebrow, then the heading, in every section but the footer', open.length === 10 && bad.length === 0, bad.map((g) => g.slice(0, 80)).join(' | '))
-  check('...with a lead line after the heading', open.every((g) => /<p class="sec-lead">|<p class="stance">|<div class="why-text">[\s\S]*?<\/h3>\s*<p>|<section class="pay sec"[\s\S]*?<\/h3>\s*<p>/.test(g)))
+  const bad = open.filter((g) => !/<p class="sec-eye" aria-hidden="true">[A-Za-z -]+<\/p>\s*(?:<div class="(?:dry|board)-head">\s*)?<h3[ >]/.test(g))
+  check('an eyebrow, then the heading, in every section but the footer', open.length === 6 && bad.length === 0, bad.map((g) => g.slice(0, 80)).join(' | '))
+  check('...with a lead line after the heading', open.every((g) => /<p class="sec-lead">|<div class="why-text">[\s\S]*?<\/h3>\s*<p>/.test(g)))
   check('the eyebrows are numbered by a counter, never by digits in the page, and screen readers skip them', [...html.matchAll(/<p class="sec-eye" aria-hidden="true">([^<]*)<\/p>/g)].every((m) => !/\d/.test(m[1])) && /body \{ counter-reset: sec; \}/.test(block) && /\.sec-eye::before \{ counter-increment: sec; content: counter\(sec, decimal-leading-zero\) " · ";/.test(block))
 }
 

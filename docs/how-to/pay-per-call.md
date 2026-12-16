@@ -5,6 +5,18 @@ and you would rather pay a small amount than wait. A pass is **0.01 USDC on Base
 minute**, ten times the free rate, bound to your client on the server. Nothing else changes: the same routes, the same
 answers, no account and no key. A sporadic reader never pays anything, and never sees a price.
 
+## In three steps
+
+1. **Ask.** Over the free limit the API answers `402 Payment Required` with the price, the payee and USDC on Base.
+2. **Pay.** The agent signs 0.01 USDC (`X-PAYMENT`); we pay the gas and settle it on chain.
+3. **Get.** `200`, and a pass: 10 minutes at ten times the free limit, which also opens batches of up to 150 addresses.
+
+The free tier stays free: up to 600 addresses a minute, 50 per call. The
+[first payment](https://basescan.org/tx/0xf6d0e92a6f3ce3e1dbc6e2649ff6538b02b290174ae07a7436d4fe985813fc64) settled
+on Base.
+
+## How it works
+
 The payment is [x402](https://www.x402.org) over HTTP, version 1 or 2. A request the limiter refuses answers **402**
 with the offer; your client retries the same request with the payment; the server verifies it, settles it on chain,
 serves that request, and keeps measuring your client against 600 units a minute until the pass ends. No further

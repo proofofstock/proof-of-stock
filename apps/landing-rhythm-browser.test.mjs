@@ -134,7 +134,7 @@ const MEASURE = `(() => {
     const h = s.querySelector('h3')
     const order = eye && h ? !!(eye.compareDocumentPosition(h) & 4) : false
     // the lead: the first line of text after the heading, in the section's group, within a short reach of it
-    const lead = h ? [...document.querySelectorAll('.sec-lead, .stance, .why-text > p, .pay > p')].some((l) => (h.compareDocumentPosition(l) & 4) && group.some((g) => g.contains(l)) && top(l) >= bot(h) - 1 && top(l) - bot(h) < 90) : false
+    const lead = h ? [...document.querySelectorAll('.sec-lead, .why-text > p')].some((l) => (h.compareDocumentPosition(l) & 4) && group.some((g) => g.contains(l)) && top(l) >= bot(h) - 1 && top(l) - bot(h) < 90) : false
     const after = getComputedStyle(s, '::after')
     out.push({ name: (s.id || s.className).slice(0, 30), foot: s.tagName === 'FOOTER', gap: p ? Math.round(top(s) - bot(p)) : null, inner, where: where.slice(0, 80), eye: !!eye, order, lead,
       divider: after.content !== 'none' && after.position === 'absolute' && after.height === '1px' && /linear-gradient\\(90deg, rgba\\(0, 0, 0, 0\\)/.test(after.backgroundImage) && /rgba\\(0, 0, 0, 0\\)\\)$/.test(after.backgroundImage) })
@@ -200,17 +200,17 @@ try {
     await sleep(200)
     const m = await js(MEASURE)
     const secs = m.secs, between = secs.filter((s) => s.gap != null)
-    check(`${w}: every section stands one gap below the last, ${rule.gap[0]}-${rule.gap[1]} px`, between.length >= 9 && between.every((s) => s.gap >= rule.gap[0] && s.gap <= rule.gap[1]), between.map((s) => `${s.name}:${s.gap}`).join(' '))
+    check(`${w}: every section stands one gap below the last, ${rule.gap[0]}-${rule.gap[1]} px`, between.length >= 6 && between.every((s) => s.gap >= rule.gap[0] && s.gap <= rule.gap[1]), between.map((s) => `${s.name}:${s.gap}`).join(' '))
     const gap = Math.min(...between.map((s) => s.gap))
     const loose = secs.filter((s) => s.inner >= gap)
     check(`${w}: the gap between sections is larger than any gap inside one`, loose.length === 0, loose.map((s) => `${s.name}: ${s.inner} (${s.where})`).join(' | '))
     const open = secs.filter((s) => !s.foot)
-    check(`${w}: each section opens the same way: an eyebrow, its heading, a one-line lead`, open.length >= 9 && open.every((s) => s.eye && s.order && s.lead), open.filter((s) => !(s.eye && s.order && s.lead)).map((s) => `${s.name} eye:${s.eye} order:${s.order} lead:${s.lead}`).join(' | '))
+    check(`${w}: each section opens the same way: an eyebrow, its heading, a one-line lead`, open.length >= 6 && open.every((s) => s.eye && s.order && s.lead), open.filter((s) => !(s.eye && s.order && s.lead)).map((s) => `${s.name} eye:${s.eye} order:${s.order} lead:${s.lead}`).join(' | '))
     check(`${w}: one quiet divider before each: a 1 px line fading at both ends`, secs.every((s) => s.divider), secs.filter((s) => !s.divider).map((s) => s.name).join())
     check(`${w}: scrolled through, every section has come in and none is held unseen`, await js(`!document.querySelector('.sec-wait') && [...document.querySelectorAll('.sec')].every((s) => getComputedStyle(s).opacity === '1')`))
     const anims = await js('window.__anims')
     const rises = anims.filter((a) => a.el.split(' ').includes('sec'))
-    check(`${w}: each came in by fading and rising: transform and opacity only`, rises.length >= 8 && rises.every((a) => a.props.every((p) => ['offset', 'opacity', 'transform', 'easing'].includes(p))), rises.length + ' ' + [...new Set(rises.flatMap((a) => a.props))].join())
+    check(`${w}: each came in by fading and rising: transform and opacity only`, rises.length >= 4 && rises.every((a) => a.props.every((p) => ['offset', 'opacity', 'transform', 'easing'].includes(p))), rises.length + ' ' + [...new Set(rises.flatMap((a) => a.props))].join())
     await js(SCROLL)
     await sleep(200)
     const again = (await js('window.__anims')).filter((a) => a.el.split(' ').includes('sec'))

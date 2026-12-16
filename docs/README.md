@@ -86,6 +86,8 @@ Every field, tool and route.
 
 Why it works the way it does.
 
+- [How it works](explanation/how-it-works.md): who asks, the four checks a request goes through, and the three
+  answers.
 - [Methodology](explanation/methodology.md): the sources and cadence of each layer, how "issuer-listed" and
   impostors are decided, how the premium is computed, market sessions, quarantine and known limitations.
 - [The issuer's on-chain transfer rules (B20)](explanation/methodology.md#b20-transfer-rules):

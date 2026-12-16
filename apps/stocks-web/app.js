@@ -1107,7 +1107,8 @@
     empty.textContent = ev.length ? '' : 'No new look-alikes flagged in the last 7 days.'
     empty.hidden = ev.length > 0
     rows.closest('.board-wrap').hidden = ev.length === 0 // no empty table head over the empty-state line
-    rows.replaceChildren(...ev.map((e) => {
+    // The freshest three, as the server writes them (apps/stocks-board.mjs BOARD_SHOWN); every case is on Impostors.
+    rows.replaceChildren(...ev.slice(0, 3).map((e) => {
       // The time of this event (the board is sorted by it); a close or a listing also says when the token was flagged.
       const since = e.event === 'opened' || !e.flagged_at ? null : h('span', { class: 'board-why' }, 'flagged ' + age(Math.round((Date.now() - Date.parse(e.flagged_at)) / 1000)))
       const tr = h('tr', { class: e.event === 'gone' ? 'click closed' : 'click', tabindex: '0' },
@@ -1342,12 +1343,16 @@
 // ---------- jumps to a section ----------
 // A link to /#mcp, #faq or any other id on the landing lands with the section right under the site bar (owner, 30.11:
 // "#mcp does not take you where it should"). The browser's own jump happens before the script has drawn the blocks
-// above (the tape, the board of findings, the seal), and they then grow by a screen or more; a smooth scroll aims at
+// above (the tape, the board of findings), and they then grow by a screen or more; a smooth scroll aims at
 // where the section was when it started. So: every jump is measured against the bar, and while the page is still being
 // drawn the target is put back under it each time the page changes height, until the reader scrolls, taps or types
 // themselves, or a few seconds pass. A link on the page to a section here is handled the same way, from the first click.
 ;(function () {
   function landingAnchors(win, opts) {
+    // Old links to sections that are now pages of their own (home cuts, 16.12). A stub on the page keeps the old id and
+    // names the page in data-moved (#how, the drawing of how it works); #pay, where the page carries no paid-pass line
+    // (a host without the payment module), has no stub and is sent on from here.
+    const MOVED = { pay: 'docs/how-to/pay-per-call.md' }
     const o = Object.assign({ settleMs: 10000, gap: 12 }, opts)
     const doc = win.document, root = doc.documentElement
     const reduce = Boolean(win.matchMedia && win.matchMedia('(prefers-reduced-motion: reduce)').matches)
@@ -1391,7 +1396,7 @@
     const go = (hash, smooth) => {
       const el = target(hash)
       holdOn(hash)
-      if (!el) return false // #seal before seal.js shows it: keep() lands it once it is there
+      if (!el) return false // a section not shown yet: keep() lands it once it is there
       pad()
       if (smooth && !reduce) {
         // The animation aims where the section is now; when it ends, keep() puts it where the section has got to.
@@ -1425,6 +1430,12 @@
       go(u.hash, true)
     })
     pad()
+    // A section that left the landing for a page of its own: its old link opens that page.
+    const named = target(win.location.hash)
+    // Only the list's own keys: #constructor, #toString or #__proto__ must never reach an inherited value (review of #570).
+    const key = String(win.location.hash || '').replace(/^#/, '')
+    const moved = (named && named.getAttribute && named.getAttribute('data-moved')) || (!named && Object.prototype.hasOwnProperty.call(MOVED, key) && MOVED[key])
+    if (moved) { win.location.replace(new URL(moved, doc.baseURI).href); return { go, offset, target } }
     if (win.location.hash) {
       // History restored a position of the reader's own: leave it.
       const nav = win.performance && win.performance.getEntriesByType ? win.performance.getEntriesByType('navigation')[0] : null

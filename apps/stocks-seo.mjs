@@ -104,6 +104,7 @@ export const SITEMAP_DOCS = Object.freeze([
   'how-to/compare-venues.md',
   'how-to/test-your-agent.md',
   'how-to/check-us.md',
+  'explanation/how-it-works.md',
   'explanation/methodology.md',
   'explanation/threat-model.md',
 ])

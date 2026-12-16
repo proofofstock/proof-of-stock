@@ -1,0 +1,58 @@
+{
+  "_finding": "16.12 (home cuts): the landing's How it works moved to docs/explanation/how-it-works.md. The words the landing-flow lock held (the four checks are the rules enforced, the three answers are the service's own, an unchecked rule is never an allow, nothing buys or signs, nothing called safe, no figure) are held on the doc page now (outside review of #570).",
+  "target": "docs/explanation/how-it-works.md",
+  "runner": [
+    "node",
+    "apps/how-it-works-doc.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the checks out of order",
+      "find": "3. **Liquidity and the sell-back.**",
+      "replace": "3. **Look-alikes first.**",
+      "expect": "FAIL the four checks, in order"
+    },
+    {
+      "name": "the answers out of the service's order",
+      "find": "comes back as `allow`, `deny` or `unknown`",
+      "replace": "comes back as `allow`, `unknown` or `deny`",
+      "expect": "FAIL the answers are the service's own three"
+    },
+    {
+      "name": "an unchecked rule may pass",
+      "find": "A rule that could not be checked is never an `allow`.",
+      "replace": "A rule that could not be checked is skipped.",
+      "expect": "FAIL a rule that could not be checked is never an allow"
+    },
+    {
+      "name": "allow is called safe",
+      "find": "The answer is `allow` when",
+      "replace": "The answer is `allow`, safe to buy, when",
+      "expect": "FAIL allow is never called safe"
+    },
+    {
+      "name": "the Buy part no longer says nothing here buys or signs",
+      "find": "nothing here buys or signs for you.",
+      "replace": "we handle the rest.",
+      "expect": "FAIL the Buy part says who buys and signs"
+    },
+    {
+      "name": "a figure appears",
+      "find": "4. **Look-alikes and pauses.**",
+      "replace": "4. **Look-alikes and pauses, in 200 ms.**",
+      "expect": "FAIL the four checks, in order"
+    },
+    {
+      "name": "a measurement in the prose",
+      "find": "A rule that could not be checked",
+      "replace": "In 99% of cases a rule that could not be checked",
+      "expect": "FAIL no figure that could be read as a measurement"
+    },
+    {
+      "name": "a link to a page that does not exist",
+      "find": "[Methodology](methodology.md)",
+      "replace": "[Methodology](method.md)",
+      "expect": "FAIL every link stays on this site"
+    }
+  ]
+}

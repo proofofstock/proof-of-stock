@@ -608,61 +608,8 @@ html:has(.tape) { scroll-padding-top: 72px; } /* the landing only: docs headings
 .mini .i { margin: 0 .25em; }
 .mini .ok { color: var(--ok); } .mini .bad { color: var(--bad); }
 .t-bad { color: var(--bad); } .t-warn { color: var(--warn); } .t-ok { color: var(--ok); }
-/* How it works (owner, 08.12): sample requests from who asks, along a rail through our four checks, to one of three
-   answers. The drawing is static markup and whole on its own; flow.js adds the dots, moving transform and opacity only.
-   A reader who asked for less motion, or a browser without the script, gets the drawing as it stands. A phone gets
-   the upright one. Every colour is the theme's. */
-.flow { max-width: var(--w-text); margin: 64px auto 0; }
-/* Second on the page, under the hero, with the terminal after it (owner, 08.12); the gap above it is the sections' own. */
 .tape + .term { margin-top: 12px; }
 .term:focus:not(:focus-visible) { outline: none; }
-.flow-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0 0 14px; }
-.flow-head h3 { font: 700 var(--fs-h2)/1.2 var(--sans); margin: 0; }
-.flow-tag { margin: 0; color: var(--faint); font-size: var(--fs-xs); letter-spacing: .08em; text-transform: uppercase; border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; }
-.flow-fig { margin: 0; padding: 18px 16px; background: color-mix(in srgb, var(--glass) 94%, transparent); border: 1px solid var(--line); border-radius: var(--radius); }
-.flow-art { display: block; width: 100%; height: auto; overflow: visible; }
-.flow-fln { display: none; max-width: 420px; margin: 0 auto; }
-.fl-wire { fill: none; stroke: var(--accent-hi); stroke-width: 1.5; stroke-dasharray: 2 6; stroke-linecap: round; opacity: .5; }
-.fl-wire.fl-ok { stroke: var(--ok); } .fl-wire.fl-bad { stroke: var(--bad); } .fl-wire.fl-warn { stroke: var(--warn); }
-.fl-rail { fill: none; stroke: color-mix(in srgb, var(--accent-hi) 45%, var(--line)); stroke-width: 2; }
-.fl-stem { fill: none; stroke: var(--line); stroke-width: 1.5; }
-.fl-st { fill: var(--glass); stroke: var(--accent-hi); stroke-width: 2; }
-.fl-node rect { fill: var(--glass-2); stroke: var(--line); }
-.fl-box { fill: var(--glass); stroke: color-mix(in srgb, var(--accent-hi) 55%, var(--line)); stroke-width: 1.5; }
-.fl-name { fill: var(--text); font: 600 var(--fs-body) var(--sans); }
-.fl-sub, .fl-why { fill: var(--dim); font: var(--fs-xs) var(--sans); }
-.fl-why { font: var(--fs-2xs) var(--mono); }
-.fl-brand { fill: var(--text); font: 700 var(--fs-h4) var(--sans); }
-.fl-check { fill: var(--text); font: var(--fs-md) var(--sans); }
-.fl-verdict { font: 600 var(--fs-body) var(--mono); transform-box: fill-box; transform-origin: center; }
-.fl-ok .fl-verdict, .fl-ok .fl-why { fill: var(--ok); } .fl-bad .fl-verdict, .fl-bad .fl-why { fill: var(--bad); } .fl-warn .fl-verdict, .fl-warn .fl-why { fill: var(--warn); }
-.fl-node .fl-ping { fill: color-mix(in srgb, var(--accent-hi) 14%, transparent); stroke: var(--accent-hi); }
-.fl-ok .fl-glow { fill: color-mix(in srgb, var(--ok) 16%, transparent); stroke: var(--ok); }
-.fl-bad .fl-glow { fill: color-mix(in srgb, var(--bad) 16%, transparent); stroke: var(--bad); }
-.fl-warn .fl-glow { fill: color-mix(in srgb, var(--warn) 16%, transparent); stroke: var(--warn); }
-.flow-fln .fl-name { font-size: var(--fs-md); } .flow-fln .fl-sub { font-size: var(--fs-xs); } .flow-fln .fl-verdict { font-size: var(--fs-md); } .flow-fln .fl-why { font: var(--fs-3xs) var(--sans); } .flow-fln .fl-check { font-size: var(--fs-md); }
-/* what flow.js adds: the dot in two colours, the mark a check shows as the dot reaches it, the ring an answer throws */
-.fl-live { pointer-events: none; }
-.fl-a, .fl-ghost { fill: var(--accent-hi); }
-.fl-b { opacity: 0; } .fl-a, .fl-b { transition: opacity .2s ease-out; }
-.fl-dec .fl-a { opacity: 0; } .fl-dec .fl-b { opacity: 1; }
-.fl-b.fl-ok, .fl-ok .fl-f-disc { fill: var(--ok); } .fl-b.fl-bad, .fl-bad .fl-f-disc { fill: var(--bad); } .fl-b.fl-warn, .fl-warn .fl-f-disc { fill: var(--warn); }
-.fl-mute .fl-f-disc { fill: var(--faint); }
-.fl-f-ring, .fl-pulse { fill: none; stroke-width: 1.5; stroke: var(--faint); transform-box: fill-box; transform-origin: center; }
-.fl-ok .fl-f-ring, .fl-pulse.fl-ok { stroke: var(--ok); } .fl-bad .fl-f-ring, .fl-pulse.fl-bad { stroke: var(--bad); } .fl-warn .fl-f-ring, .fl-pulse.fl-warn { stroke: var(--warn); }
-.fl-f-b { transform-box: fill-box; transform-origin: center; }
-.fl-f-g { fill: none; stroke: var(--ink); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-.fl-on .fl-check { opacity: .68; }
-.fl-on .fl-out { cursor: pointer; }
-.fl-on .fl-out:hover > rect:first-child { stroke: var(--faint); }
-.flow-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 12px; }
-.flow-card { background: color-mix(in srgb, var(--glass) 94%, transparent); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; }
-.flow-card .num { color: var(--accent-hi); font-size: var(--fs-xs); letter-spacing: .1em; text-transform: uppercase; }
-.flow-card h4 { font: 600 var(--fs-h3)/1.3 var(--sans); margin: 6px 0 8px; }
-.flow-card p { font: var(--fs-body)/1.6 var(--sans); color: var(--dim); margin: 0; }
-@media (max-width: 860px) { .flow-cards { grid-template-columns: 1fr; } }
-@media (max-width: 700px) { .flow { margin-top: 40px; } .flow-fig { padding: 12px 8px; } .flow-flw { display: none; } .flow-fln { display: block; } .flow-head h3 { font-size: var(--fs-h2); } }
-@media (prefers-reduced-motion: reduce) { .fl-live { display: none; } .fl-a, .fl-b { transition: none; } }
 /* What a real dry run means (owner, 08.12; one short loop since 11.12): the agent's buy goes in, the swap is run on chain,
    it would fill or revert. The loop moves only transform and opacity, and under reduced motion it stands still on its last
    frame: every step lit. The details are one expander; one real answer the server writes in follows (apps/stocks-dry-run.mjs). */
@@ -919,79 +866,8 @@ body.card-page { width: 1200px; height: 675px; min-height: 0; padding: 0; overfl
 /* The footer: brand and navigation on one row, the note, then rights, legal and the release. Links are quiet chips in
    the page's own style, not underlined text. */
 /* The wall of findings: the cases of the week, in the site's table style. */
-/* The one sentence that says what kind of service this is. It sits between what we check and what we flag, quiet:
-   it is a position, not a banner, and the proofs around it are what make it true (owner, 16.11). */
-.stance { max-width: 760px; margin: 28px auto 0; color: var(--dim); font: var(--fs-body)/1.7 var(--sans); text-align: center; }
-.stance b { color: var(--text); font-weight: 500; }
-/* The seal block (seal.js): one card. Top: a line of our record whose answer is visibly editable, and a lock that says
-   whether the seal still fits. Bottom strip of the same card: the seal as kept beside the record as it stands now. */
-.seal { max-width: var(--w-text); margin: 28px auto 0; }
-.seal-card { background: var(--glass); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; transition: border-color .3s; }
-.seal-card.broken { border-color: var(--bad); }
-.seal-top { padding: 22px 26px; display: flex; flex-direction: column; gap: 16px; }
-.seal-head { display: flex; justify-content: space-between; align-items: center; gap: 10px 12px; flex-wrap: wrap; }
-.seal-head h3 { margin: 0; font: 600 var(--fs-2xs)/1.3 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--accent-hi); }
-.seal-lock { display: inline-flex; align-items: center; gap: 7px; font: 600 var(--fs-2xs)/1 var(--mono); letter-spacing: .04em; padding: 7px 10px 7px 8px; border-radius: 999px; color: var(--ok); border: 1px solid color-mix(in srgb, var(--ok) 45%, transparent); background: color-mix(in srgb, var(--ok) 9%, transparent); transition: color .3s, border-color .3s, background .3s, opacity .3s, transform .3s; }
-.seal-lock svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.seal-lock .shackle { transition: transform .3s; transform-origin: 16px 10px; }
-.seal-lock.broken { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 50%, transparent); background: color-mix(in srgb, var(--bad) 10%, transparent); }
-.seal-lock.broken .shackle { transform: rotate(32deg) translateY(-1.5px); }
-.seal-lock.off { opacity: 0; transform: translateY(-4px); }
-.seal-rec { display: flex; flex-direction: column; gap: 10px; }
-.seal-rec > div { transition: opacity .4s, transform .4s; }
-.seal-rec > div.off { opacity: 0; transform: translateY(6px); }
-.seal-when { font: 400 var(--fs-sm)/1.6 var(--mono); color: var(--dim); }
-.seal-what { font: 700 var(--fs-lg)/1.5 var(--sans); }
-.seal-q { color: var(--dim); font-weight: 400; }
-.seal-token b { font-weight: 700; }
-.seal-token span { color: var(--dim); font-weight: 400; margin-left: .4em; overflow-wrap: anywhere; }
-.seal-token code { font: 400 var(--fs-code)/1 var(--mono); color: var(--faint); margin-left: .6em; white-space: nowrap; }
-/* The editable answer: it looks like a field, says so on hover, and beckons until the first click. */
-.seal-edit { position: relative; display: inline-flex; align-items: center; gap: .35em; font: inherit; color: var(--text); cursor: pointer; padding: .08em .42em .08em .5em; border-radius: 7px; background: color-mix(in srgb, var(--accent-hi) 12%, transparent); border: 1px dashed color-mix(in srgb, var(--accent-hi) 60%, transparent); transition: background .15s, border-color .15s, transform .15s; }
-.seal-edit svg { width: .78em; height: .78em; fill: none; stroke: var(--accent-hi); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
-.seal-edit:hover { background: color-mix(in srgb, var(--accent-hi) 24%, transparent); border-style: solid; transform: translateY(-1px); }
-.seal-edit:focus-visible, .seal-btn:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; }
-.seal-edit s { color: var(--faint); font-weight: 400; margin-right: .1em; }
 /* Read aloud and by agents, never drawn. */
 .vh { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.seal-edit.changed { color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, transparent); border: 1px solid color-mix(in srgb, var(--bad) 60%, transparent); }
-.seal-edit.changed svg { stroke: var(--bad); }
-/* The ping grows and fades on transform and opacity only, so the compositor draws it: a box-shadow ring repainted the
-   whole page every frame while the beacon showed (measured 08.12, site speed). */
-.seal-edit.beacon::after { content: ""; position: absolute; top: -5px; right: -5px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent-hi); }
-.seal-edit.beacon::before { content: ""; position: absolute; top: -5px; right: -5px; width: 10px; height: 10px; border-radius: 50%; background: color-mix(in srgb, var(--accent-hi) 70%, transparent); pointer-events: none; animation: seal-ping 1.5s ease-out infinite; }
-@keyframes seal-ping { 0% { transform: scale(1); opacity: 1; } 100% { transform: scale(3.4); opacity: 0; } }
-.seal-cta { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; min-height: 36px; }
-.seal-cta p { margin: 0; color: var(--accent-hi); font: 500 var(--fs-md)/1.4 var(--sans); }
-.seal-cta p.done { color: var(--dim); font-weight: 400; }
-.seal-cta p:empty { display: none; }
-.seal-btn { font: 500 var(--fs-md)/1.2 var(--sans); cursor: pointer; background: var(--accent); color: var(--on-accent); border: 0; border-radius: 8px; padding: 9px 14px; }
-.seal-btn.ghost { background: transparent; color: var(--dim); border: 1px solid var(--line); }
-.seal-btn.ghost:hover { color: var(--text); border-color: var(--dim); }
-.seal-strip { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; align-items: center; padding: 18px 26px; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--ok) 7%, var(--glass-2)); transition: background .3s; }
-.seal-strip.no { background: color-mix(in srgb, var(--bad) 9%, var(--glass-2)); }
-.seal-strip.idle { background: var(--glass-2); }
-.seal-cmp { display: flex; align-items: center; gap: 8px; }
-.seal-cmp figure { margin: 0; display: flex; flex-direction: column; gap: 4px; align-items: center; }
-.seal-cmp figcaption { font: 400 var(--fs-3xs)/1.2 var(--mono); color: var(--dim); text-transform: uppercase; letter-spacing: .06em; }
-.seal-eq { font: 700 var(--fs-xl)/1 var(--sans); color: var(--ok); width: 22px; text-align: center; margin-bottom: 14px; }
-.seal-strip.no .seal-eq { color: var(--bad); }
-.seal-mosaic { display: grid; grid-template-columns: repeat(8, 12px); gap: 2px; padding: 7px; border-radius: 9px; background: var(--glass); border: 1px solid var(--line); }
-.seal-mosaic i { width: 12px; height: 12px; border-radius: 2.5px; background: var(--line); transition: background .35s, transform .35s; }
-.seal-mosaic i.flip { transform: scale(.2) rotate(90deg); }
-.seal-strip.no #seal-now { border-color: var(--bad); }
-.seal-say strong { display: block; font: 700 var(--fs-h4)/1.3 var(--sans); color: var(--ok); }
-.seal-strip.no .seal-say strong { color: var(--bad); }
-.seal-strip.idle .seal-say strong { color: var(--text); }
-.seal-say span { display: block; color: var(--dim); font: 400 var(--fs-sm)/1.45 var(--sans); margin-top: 2px; }
-.seal-wire { padding: 16px 26px 18px; border-top: 1px solid var(--line); }
-.seal-wire-head { margin: 0 0 8px; font: 400 var(--fs-2xs)/1.2 var(--mono); color: var(--dim); text-transform: uppercase; letter-spacing: .08em; }
-.seal-wire code { display: block; font: 400 var(--fs-code)/1.5 var(--mono); color: var(--accent-hi); background: var(--glass); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; overflow-wrap: anywhere; }
-.seal-wire-say { margin: 8px 0 0; color: var(--dim); font: 400 var(--fs-sm)/1.45 var(--sans); }
-.seal-wire-say a, .seal-say a, .seal-note a { color: var(--dim); border-bottom: 1px dotted currentColor; text-decoration: none; }
-.seal-note { margin: 10px 0 0; color: var(--faint); font-size: var(--fs-sm); text-align: center; }
-@media (max-width: 640px) { .seal-strip { grid-template-columns: minmax(0, 1fr); } .seal-what { font-size: var(--fs-h3); } .seal-wire { padding: 14px 16px 16px; } .seal-wire code { font-size: var(--fs-code); } }
-@media (prefers-reduced-motion: reduce) { .seal-edit.beacon::before { animation: none; opacity: 0; } .seal-rec > div, .seal-lock, .seal-lock .shackle, .seal-mosaic i, .seal-edit { transition: none; } }
 .board { max-width: var(--w-text); margin: 56px auto 0; }
 .board-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px 18px; flex-wrap: wrap; }
 .board-head h3 { font: 700 var(--fs-h2)/1.2 var(--sans); margin: 0; }
@@ -1041,30 +917,6 @@ body.card-page { width: 1200px; height: 675px; min-height: 0; padding: 0; overfl
 .foot-legal:hover, .foot-legal:focus-visible { color: var(--accent-hi); border-bottom-color: var(--accent-hi); outline: none; }
 
 /* Questions: plain rows that open, the same window glass and line as the rest; no cards, no icons. */
-/* Paid passes (x402): what an agent does over the free limit. The figures are the module's: 0.01 USDC, 10 minutes,
-   600 calls a minute, 150 addresses a batch; the free tier is the limiter's (apps/stocks-web.mjs). */
-.pay { max-width: var(--w-text); margin: 64px auto 0; }
-.pay h3 { font: 700 var(--fs-h2)/1.2 var(--sans); margin: 0 0 12px; }
-.pay h3 em { font-style: normal; color: var(--accent-hi); }
-.pay > p { font: var(--fs-body)/1.65 var(--sans); color: var(--dim); margin: 0 0 18px; max-width: 760px; }
-.pay-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); background: var(--glass); border: 1px solid var(--line); border-radius: var(--radius) var(--radius) 0 0; overflow: hidden; }
-.pay-steps li { display: grid; gap: 8px; padding: 18px 20px; }
-.pay-steps li + li { border-left: 1px solid var(--line); }
-.pay-n { font: var(--fs-sm)/1 var(--mono); color: var(--faint); }
-.pay-big { font: 600 var(--fs-h3)/1.3 var(--mono); color: var(--text); }
-.pay-note { font: var(--fs-sm)/1.5 var(--sans); color: var(--dim); }
-.pay-warn { color: var(--warn); } .pay-hi { color: var(--accent-hi); } .pay-ok { color: var(--ok); }
-.pay-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; padding: 12px 20px; background: var(--glass); border: 1px solid var(--line); border-top: 0; border-radius: 0 0 var(--radius) var(--radius); }
-.pay-pill { font: 600 var(--fs-sm)/1 var(--mono); padding: 7px 12px; border-radius: 999px; text-decoration: none; }
-.pay-pill-ok { color: var(--ok); background: rgba(79, 209, 139, .10); border: 1px solid rgba(79, 209, 139, .40); }
-.pay-pill-ok:hover { background: rgba(79, 209, 139, .18); }
-.pay-pill-free { color: var(--accent-hi); background: rgba(77, 139, 255, .10); border: 1px solid rgba(77, 139, 255, .40); }
-@media (max-width: 760px) {
-  .pay { margin-top: 40px; }
-  .pay-steps { grid-template-columns: minmax(0, 1fr); }
-  .pay-steps li + li { border-left: 0; border-top: 1px solid var(--line); }
-  .pay-pill { white-space: normal; line-height: 1.4; }
-}
 .faq { max-width: var(--w-text); margin: 64px auto 0; }
 .faq h3 { font: 700 var(--fs-h2)/1.2 var(--sans); margin: 0 0 14px; }
 .qa { border-top: 1px solid var(--line); }
@@ -1190,12 +1042,10 @@ body { counter-reset: sec; }
 .sec-eye::before { counter-increment: sec; content: counter(sec, decimal-leading-zero) " · "; color: var(--faint); }
 .sec-head h3 { font: 700 var(--fs-h2)/1.2 var(--sans); margin: 0; }
 .sec-lead { margin: 8px 0 0; max-width: 64ch; font: var(--fs-body)/1.55 var(--sans); color: var(--dim); }
-.flow-head + .sec-lead { margin: -6px 0 14px; }
 .dry-head .sec-lead { margin: -10px 0 18px; }
 .board .sec-lead { margin-top: 4px; }
 .faq h3 + .sec-lead { margin: -6px 0 14px; }
-.sec-head + .tape, .sec-head + .checks { margin-top: 22px; }
-.sec-head + .stance { max-width: var(--w-text); margin: 10px auto 0; text-align: left; }
+.sec-head + .tape { margin-top: 22px; }
 .sec-wait { opacity: 0; }
 @media (max-width: 760px) { :root { --sec-gap: 68px; } .sec-head h3 { font-size: var(--fs-h3); } }
 @media (prefers-reduced-motion: reduce) { .sec-wait { opacity: 1; } }
@@ -1225,3 +1075,12 @@ body { counter-reset: sec; }
   .site-foot .foot-note { margin-top: 14px; font-size: var(--fs-xs); }
   .site-foot .sf-bottom { flex-direction: row; align-items: center; margin-top: 12px; }
 }
+/* The home's shorter blocks (owner, 16.12): the board's link to every case, the paid-pass line, the seal line, and the
+   checks folded under the $100 block. */
+.board-all { margin: 10px 0 0; font: var(--fs-sm)/1.5 var(--sans); }
+.agent-pay { margin: 14px 0 0; font: var(--fs-sm)/1.55 var(--sans); color: var(--dim); }
+.how-line { margin: 16px 2px 0; font: var(--fs-sm)/1.55 var(--sans); color: var(--dim); }
+.seal-line { margin: 16px 2px 0; font: var(--fs-sm)/1.55 var(--sans); color: var(--dim); }
+.seal-line .stance { color: var(--text); }
+.cmp-checks { margin-top: 12px; }
+.cmp-checks .checks { margin: 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; }

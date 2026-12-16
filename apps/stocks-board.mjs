@@ -6,8 +6,8 @@
  * (21.11) asked for the board to arrive as HTML. The script still redraws it on load and every 5 minutes, with
  * the click that opens a row's passport; this is the same board, said once before the script runs.
  *
- * It mirrors findingsBoard() in apps/stocks-web/app.js: the same 24 newest events of the 7-day window, the same labels,
- * the same counts sentence. apps/landing-board.test.mjs runs both on one input and holds them equal.
+ * It mirrors findingsBoard() in apps/stocks-web/app.js: the same 24 newest events of the 7-day window counted, the
+ * freshest BOARD_SHOWN of them shown, the same labels, the same counts sentence. apps/landing-board.test.mjs runs both on one input and holds them equal.
  *
  * One cell differs, on purpose. A token's symbol and name are its creator's text, and the page itself carries none of
  * it (apps/untrusted-text.test.mjs): a crawler or an agent reading the HTML gets no warning that a cell is a stranger's
@@ -17,6 +17,9 @@
  */
 
 export const BOARD_LIMIT = 24
+/** The rows the landing shows: the freshest few, with every case one link away on Impostors (owner, 16.12). The counts
+ *  sentence still reads all BOARD_LIMIT events. */
+export const BOARD_SHOWN = 3
 export const CHAIN_LABEL = { all: 'both', base: 'Base', robinhood: 'Robinhood Chain' }
 export const BOARD_STATUS = { opened: 'open', listed: 'later listed by the issuer: we were early or wrong', gone: 'closed', kind_changed: 'kind changed' }
 export const GONE_WHY = { imitated_left_list: 'closed: the stock it copied left the issuer\'s list', no_longer_matches: 'closed: no longer copies a listed stock', rule_narrowed: 'closed: our name rule was narrowed; the token did not change' }
@@ -55,7 +58,7 @@ export function boardOf (casesByChain, { now = Date.now(), hideRh = false } = {}
   const week = per.reduce((n, [, v]) => n + (v.count || 0), 0)
   const missed = ev.filter((e) => e.event === 'listed').length
   const counts = `Open cases: ${open}. This week: ${week} new event${week === 1 ? '' : 's'}${missed ? `, ${missed} later listed by the issuer` : ''}.`
-  const rows = ev.map((e) => {
+  const rows = ev.slice(0, BOARD_SHOWN).map((e) => {
     const copies = e.imitates_symbol || (e.kind === 'issuer_name_suffix' ? "the issuer's naming" : '?')
     const status = WITHHELD_STATUS[e.withheld] || (e.event === 'gone' && GONE_WHY[e.gone_reason]) || BOARD_STATUS[e.event] || e.event
     const since = (e.event === 'opened' || !e.flagged_at) ? '' : `<span class="board-why">flagged ${esc(age(Math.round((now - Date.parse(e.flagged_at)) / 1000)))}</span>`

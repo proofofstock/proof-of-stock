@@ -20,7 +20,13 @@ const html = read('./stocks-web/index.html'), css = read('./stocks-web/style.css
 const aero = read('./simulate/quote-aerodrome.mjs'), kyber = read('./simulate/quote-kyberswap.mjs'), sim = read('./simulate/sim-evm.mjs'), runner = read('./stocks-simulate.mjs')
 const proof = read('../evm/core/stocks/list-proof.mjs'), legal = read('../docs/legal.md'), docsHome = read('./stocks-docs.mjs')
 const code = (s) => s.replace(/^\s*\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '')
-const block = (html.match(/ {2}<section class="dry sec" id="dry-run"[\s\S]*?\n {2}<\/section>\n/) || [''])[0]
+// The section as served also carries, since the home cuts (16.12), the steps of what we check in a closed expander and the
+// one line each on how it works and on the seal: each is held by its own tests, so the rules below are the dry run's own, read without them.
+const section = (html.match(/ {2}<section class="dry sec" id="dry-run"[\s\S]*?\n {2}<\/section>\n/) || [''])[0]
+const checksMore = (section.match(/\n {4}<details class="cmp-more cmp-checks" id="checks">[\s\S]*?\n {4}<\/details>/) || [''])[0]
+const howLine = (section.match(/\n {4}<p class="how-line" id="how"[^\n]*<\/p>/) || [''])[0]
+const sealLine = (section.match(/\n {4}<p class="seal-line" id="seal">[^\n]*<\/p>/) || [''])[0]
+const block = section.replace(checksMore, '').replace(howLine, '').replace(sealLine, '')
 const hero = (html.match(/<p class="hero-run">[\s\S]*?<\/p>/) || [''])[0]
 const text = (s) => s.replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
 const says = (s) => text(block).includes(s)
@@ -38,7 +44,7 @@ check('nowhere does the page say it trades, buys or executes for the reader', !/
 check('the docs still promise our servers will never trade for you, and the legal page that the site and its tools enable no trading', docsHome.includes('Our servers never trade for you or touch your money.') && /The site, its API and its MCP tools enable no\s+trading/.test(legal) &&/signs, sends and returns no transaction/.test(legal))
 
 console.log('the section on the page')
-check('there is one, after how it works and the terminal and before what we check', block && html.split('<section class="dry sec"').length === 2 && html.indexOf('<section class="flow sec"') < html.indexOf('id="terminal"') && html.indexOf('id="terminal"') > 0 && html.indexOf('</main>') < html.indexOf(block) && /^\n(?: {2}<div class="sec sec-head">\n {4}<p class="sec-eye" aria-hidden="true">[^<\n]+<\/p>\n {4}<h3>[^<\n]+<\/h3>\n {4}<p class="sec-lead">[^<\n]+<\/p>\n {2}<\/div>\n\n) {2}<section class="checks"/.test(html.slice(html.indexOf(block) + block.length)))
+check('there is one, after the terminal and before the look-alikes, with what we check folded in it, how it works and the seal in one line each', section && checksMore && howLine && sealLine && html.split('<section class="dry sec"').length === 2 && !html.includes('<section class="flow') && html.indexOf('id="terminal"') > 0 && html.indexOf('</main>') < html.indexOf(section) && /^\n {2}<section class="board sec"/.test(html.slice(html.indexOf(section) + section.length)) && html.split('<section class="checks"').length === 2 && section.includes('<section class="checks"') && /<summary>What we check, step by step<\/summary>/.test(checksMore))
 check('it needs nothing the CSP forbids, and fetches nothing', !/<script|<style|\sstyle=|\son[a-z]+=|https?:|\/\/[a-z]|<img|url\(/i.test(block.replace(/<!--[\s\S]*?-->/g, '')))
 check('every class it uses is styled', [...new Set([...(block + hero).matchAll(/class="([^"]+)"/g)].flatMap((m) => m[1].split(/\s+/)))].filter((c) => /^dry|^hero-run|^cmp/.test(c)).every((c) => css.includes('.' + c)))
 const unasked = text(block).replaceAll('$100', '').replaceAll('&#8212;', '') + text(hero)

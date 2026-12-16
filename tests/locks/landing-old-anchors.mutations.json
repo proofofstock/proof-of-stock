@@ -1,0 +1,28 @@
+{
+  "_finding": "16.12 (owner): the home cuts moved blocks off the landing, never deleted them. A link someone kept to an old place on the page (/#how, /#pay, /#seal) must still reach what it named: on the page, or on the page it moved to.",
+  "target": "apps/stocks-web/app.js",
+  "runner": [
+    "node",
+    "apps/landing-old-anchors.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "#how's stub no longer followed",
+      "find": "named.getAttribute('data-moved')) ||",
+      "replace": "null) ||",
+      "expect": "FAIL a link is sent on by its stub"
+    },
+    {
+      "name": "#pay sent to a page that does not exist",
+      "find": "const MOVED = { pay: 'docs/how-to/pay-per-call.md' }",
+      "replace": "const MOVED = { pay: 'docs/how-to/pay.md' }",
+      "expect": "FAIL #how is a stub"
+    },
+    {
+      "name": "a link sent on from the list even when its section is on the page",
+      "find": "|| (!named && Object.prototype.hasOwnProperty.call(MOVED, key) && MOVED[key])",
+      "replace": "|| (Object.prototype.hasOwnProperty.call(MOVED, key) && MOVED[key])",
+      "expect": "FAIL a link is sent on by its stub"
+    }
+  ]
+}

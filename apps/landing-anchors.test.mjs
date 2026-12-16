@@ -44,7 +44,7 @@ function page({ hash = '', sticky = true, nav = 'navigate', sections }) {
   for (const [id, y, extra] of sections) els[id] = mk(id, y, extra)
   const win = {
     scrollY: 0,
-    location: { hash, href: 'https://site.test/' + hash, origin: 'https://site.test', pathname: '/', search: '' },
+    location: { hash, href: 'https://site.test/' + hash, origin: 'https://site.test', pathname: '/', search: '', replace: (u) => calls.push('replace:' + u) },
     performance: { getEntriesByType: () => [{ type: nav }] },
     matchMedia: () => ({ matches: false }),
     getComputedStyle: (el) => ({ position: el === bar ? (sticky ? 'sticky' : 'static') : 'static' }),
@@ -71,10 +71,11 @@ function page({ hash = '', sticky = true, nav = 'navigate', sections }) {
     }
   }
   const doc = {
+    baseURI: 'https://site.test/',
     documentElement: { style: {} },
     body: {},
     querySelector: (s) => (s === '.site-bar' ? bar : null),
-    getElementById: (id) => els[id] || null,
+    getElementById: (id) => (Object.hasOwn(els, id) ? els[id] : null),
     addEventListener: (t, f) => { (docListeners[t] ||= []).push(f) }
   }
   win.document = doc
@@ -144,10 +145,31 @@ if (landingAnchors) {
     const s = SECTIONS(); s.push(['seal', 1600, { hidden: true }])
     const p = page({ hash: '#seal', sections: s })
     p.start()
-    check('a section still hidden (#seal before seal.js) is not jumped to', p.win.scrollY === 0, String(p.win.scrollY))
+    check('a section still hidden (#seal before it is drawn) is not jumped to', p.win.scrollY === 0, String(p.win.scrollY))
     p.els.seal.hidden = false
     p.run(300) // no change of height reported: the timer finds it
     check('...and lands under the bar once it is shown', p.top('seal') === 72, String(p.top('seal')))
+  }
+  {
+    const s = SECTIONS(); s.push(['how', 900, { getAttribute: (a) => (a === 'data-moved' ? 'docs/explanation/how-it-works.md' : null) }])
+    const p = page({ hash: '#how', sections: s })
+    p.start()
+    check('#how, a stub naming the page its section moved to (16.12), opens that page instead', p.calls.join() === 'replace:https://site.test/docs/explanation/how-it-works.md' && p.win.scrollY === 0, JSON.stringify(p.calls))
+  }
+  {
+    const p = page({ hash: '#pay', sections: SECTIONS().filter(([id]) => id !== 'pay') })
+    p.start()
+    check('#pay on a page with no pass line opens how to pay', p.calls.join() === 'replace:https://site.test/docs/how-to/pay-per-call.md', JSON.stringify(p.calls))
+  }
+  for (const h of ['#constructor', '#toString', '#__proto__', '#hasOwnProperty', '#valueOf']) {
+    const p = page({ hash: h, sections: SECTIONS().filter(([id]) => id !== 'pay') })
+    p.start()
+    check(`${h}, a name every object inherits, is no moved section: nothing is opened`, !p.calls.some((c) => c.startsWith('replace:')), JSON.stringify(p.calls))
+  }
+  {
+    const p = page({ hash: '#pay', sections: SECTIONS() })
+    p.start()
+    check('...but where the pass line is on the page, the link lands on it', !p.calls.some((c) => c.startsWith('replace:')) && p.top('pay') === 72, JSON.stringify(p.calls))
   }
   {
     const s = SECTIONS(); s.push(['agent-apps', 3300, { hidden: true }])

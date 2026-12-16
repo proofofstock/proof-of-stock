@@ -104,7 +104,7 @@ console.log('what opens it')
 console.log('the running strip')
 {
   const tape = (html.match(/\n {2}<div class="tape"[^>]*>\n[\s\S]*?\n {2}<\/div>\n/) || [''])[0]
-  check('it stands above the terminal, once', tape && html.split('<div class="tape"').length === 2 && html.indexOf('<div class="tape"') < html.indexOf('id="terminal"') && html.indexOf('<section class="flow sec"') > 0 && html.indexOf('<div class="tape"') > html.indexOf('<section class="flow sec"'))
+  check('it stands above the terminal, once', tape && html.split('<div class="tape"').length === 2 && html.indexOf('<div class="tape"') < html.indexOf('id="terminal"') && html.indexOf('</header>') > 0 && html.indexOf('<div class="tape"') > html.indexOf('</header>'))
   check('the label is gone, from the page and from the styles', !/tape-label/.test(html + css + js) && !/on-chain vs issuer<\/span>/i.test(html))
   check('the strip says what its numbers are, to a pointer and to a screen reader', /<div class="tape" role="group" aria-label="On-chain price vs the issuer's, live" title="On-chain price vs the issuer's">/.test(tape))
   check('every item says its token and its chain in full, so "rh" explains itself', /class: 'tape-item', 'data-key': tapeKey\(\{ c, r \}\), title: `\$\{r\.symbol\} on \$\{c === 'base' \? 'Base' : 'Robinhood Chain'\}: on-chain price vs the issuer's\. Opens its passport\.`/.test(js))
