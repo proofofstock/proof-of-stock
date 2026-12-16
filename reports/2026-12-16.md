@@ -13,7 +13,7 @@ Asked https://proofofstock.com about 841 tokens whose right answer comes from th
 | Base list_proof equals the hash of Coinbase's list | yes | yes |
 | Robinhood list_proof equals the hash of Robinhood's list | yes | yes |
 | Price evidence replayed on chain, same bytes | 1 of 1 on-chain (0 aggregator-only) | all on-chain |
-| /verify batch latency p50 / p95 | 275 / 610 ms | reported as is |
+| /verify batch latency p50 / p95 | 318 / 836 ms | reported as is |
 
 Set: A 745 issuer-listed, B 50 look-alikes flagged this week, C 26 strangers, D 20 asked on the other chain.
 

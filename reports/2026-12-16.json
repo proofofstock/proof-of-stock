@@ -2,8 +2,8 @@
  "version": 1,
  "day": "2026-12-16",
  "site": "https://proofofstock.com",
- "started_at": "2026-12-16T17:30:48.662Z",
- "finished_at": "2026-12-16T17:33:58.321Z",
+ "started_at": "2026-12-16T17:34:09.856Z",
+ "finished_at": "2026-12-16T17:37:19.976Z",
  "set": {
   "counts": {
    "A": 745,
@@ -50,8 +50,8 @@
    "none": 0
   },
   "verify_ms": {
-   "p50": 275,
-   "p95": 610,
+   "p50": 318,
+   "p95": 836,
    "batches": 57
   }
  },
