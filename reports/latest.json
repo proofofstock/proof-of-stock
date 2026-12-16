@@ -2,18 +2,18 @@
  "version": 1,
  "day": "2026-12-16",
  "site": "https://proofofstock.com",
- "started_at": "2026-12-16T14:03:27.180Z",
- "finished_at": "2026-12-16T14:04:49.924Z",
+ "started_at": "2026-12-16T14:36:11.400Z",
+ "finished_at": "2026-12-16T14:37:33.291Z",
  "set": {
   "counts": {
-   "A": 744,
+   "A": 745,
    "B": 50,
    "C": 26,
    "D": 20
   },
-  "sha256": "6594012e89e28520cc04b66eac0dcaf783cd4a0b39ea5c6070e04c0ae5c26ce7",
+  "sha256": "a1456bc57ab1aaa15722f49b8f917b8a1e81c8feacad982baa5e5a9398372872",
   "issuer_list_sha256": {
-   "base": "cccf5c186a576415dc656eaef3eef6b5434d85ba32b6d295fccab8cdba76ceec",
+   "base": "2aa5be5fcd8fb932b21085d4c06827a11519808407241a461809084f8998041d",
    "robinhood": "d5e7c7e27d6ce550d96c8e6275f2d3ff71c47bf7b8ef5a23f751ede44e0be8af"
   }
  },
@@ -21,17 +21,17 @@
   "false_listed": 0,
   "false_not_listed": 0,
   "real_called_fake": 0,
-  "lookalikes": 8,
-  "lookalikes_caught": 8,
+  "lookalikes": 9,
+  "lookalikes_caught": 9,
   "minted_wrong": 0,
   "refused": 300,
   "not_listed_while_refusing": 0,
-  "asked": 222,
+  "asked": 223,
   "lookalikes_caught_pct": 100,
   "list_proof": {
    "base": {
-    "ours": "cccf5c186a576415dc656eaef3eef6b5434d85ba32b6d295fccab8cdba76ceec",
-    "issuer": "cccf5c186a576415dc656eaef3eef6b5434d85ba32b6d295fccab8cdba76ceec",
+    "ours": "2aa5be5fcd8fb932b21085d4c06827a11519808407241a461809084f8998041d",
+    "issuer": "2aa5be5fcd8fb932b21085d4c06827a11519808407241a461809084f8998041d",
     "match": true
    },
    "robinhood": {
@@ -47,20 +47,25 @@
    "none": 0
   },
   "verify_ms": {
-   "p50": 268,
-   "p95": 935,
+   "p50": 267,
+   "p95": 627,
    "batches": 18
   }
  },
  "failures": [
   {
    "group": "?",
-   "address": "0xb200000000000000000000e7468429a4d7191545",
+   "address": "0xb200000000000000000000e6eeb25f3917454cc7",
    "why": "HTTP 402"
   },
   {
    "group": "?",
-   "address": "0xb200000000000000000000e8b282538c6cdebdd7",
+   "address": "0xb200000000000000000000e7137ca231c5e35f25",
+   "why": "HTTP 402"
+  },
+  {
+   "group": "?",
+   "address": "0xb200000000000000000000e7468429a4d7191545",
    "why": "HTTP 402"
   },
   {
@@ -296,11 +301,6 @@
   {
    "group": "?",
    "address": "0x582abbec5665ba9f3212754292f0f9bb20e2c1cc",
-   "why": "HTTP 402"
-  },
-  {
-   "group": "?",
-   "address": "0xba66ee2def12179a0c954c37af3e88f9b23e15c0",
    "why": "HTTP 402"
   },
   {

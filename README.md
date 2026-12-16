@@ -1,26 +1,27 @@
 # Proof of Stock exam, 2026-12-16
 
-Asked https://proofofstock.com about 840 tokens whose right answer comes from the issuers, not from us. Set SHA-256 `6594012e89e28520cc04b66eac0dcaf783cd4a0b39ea5c6070e04c0ae5c26ce7`; rerun with `node scripts/exam.mjs`.
+Asked https://proofofstock.com about 841 tokens whose right answer comes from the issuers, not from us. Set SHA-256 `a1456bc57ab1aaa15722f49b8f917b8a1e81c8feacad982baa5e5a9398372872`; rerun with `node scripts/exam.mjs`.
 
 | Check | Result | Target |
 |---|---|---|
 | False "listed" (look-alikes, strangers, wrong chain) | 0 | 0 |
 | False "not listed" (tokens on the issuer list) | 0 | 0 |
 | A real token called a fake | 0 | 0 |
-| Look-alikes of the week flagged | 8 of 8 | all |
+| Look-alikes of the week flagged | 9 of 9 | all |
 | Coinbase "minted" agrees with total_supply | all | all |
 | Refused ("registry unavailable") | 300 | honest when it happens |
 | Base list_proof equals the hash of Coinbase's list | yes | yes |
 | Robinhood list_proof equals the hash of Robinhood's list | **no** | yes |
 | Price evidence replayed on chain, same bytes | 1 of 1 on-chain (0 aggregator-only) | all on-chain |
-| /verify batch latency p50 / p95 | 268 / 935 ms | reported as is |
+| /verify batch latency p50 / p95 | 267 / 627 ms | reported as is |
 
-Set: A 744 issuer-listed, B 50 look-alikes flagged this week, C 26 strangers, D 20 asked on the other chain.
+Set: A 745 issuer-listed, B 50 look-alikes flagged this week, C 26 strangers, D 20 asked on the other chain.
 
 ## Failures (318)
 
+- ? `0xb200000000000000000000e6eeb25f3917454cc7`: HTTP 402
+- ? `0xb200000000000000000000e7137ca231c5e35f25`: HTTP 402
 - ? `0xb200000000000000000000e7468429a4d7191545`: HTTP 402
-- ? `0xb200000000000000000000e8b282538c6cdebdd7`: HTTP 402
 - ? `0xb200000000000000000000e90b1ac2da02106417`: HTTP 402
 - ? `0xb200000000000000000000ebf10bd33ccb8e1ead`: HTTP 402
 - ? `0xb200000000000000000000ec3cd781acad151fdc`: HTTP 402
@@ -68,7 +69,6 @@ Set: A 744 issuer-listed, B 50 look-alikes flagged this week, C 26 strangers, D 
 - ? `0x1c35c2cbf07bae9a304b56a8e5fba064626869bc`: HTTP 402
 - ? `0xcc1bbf991874fb9bbbaecb98b0118df04f69eb3c`: HTTP 402
 - ? `0x582abbec5665ba9f3212754292f0f9bb20e2c1cc`: HTTP 402
-- ? `0xba66ee2def12179a0c954c37af3e88f9b23e15c0`: HTTP 402
 - ? `0xd95b44124e475743a7589e68f3d74008a5536d44`: HTTP 402
 - ? `0x1cdad396db64bda184d5182a97dd9b3c62100b7d`: HTTP 402
 - ? `0x44f6d488021f8233b9416294d1fe9b1fee28382d`: HTTP 402
