@@ -86,7 +86,7 @@
     },
     {
       "name": "an events answer is not confirmed",
-      "find": "agreed(chain, node, ctx, (n) => upgradeEvents(chain, n, watched, from, block), (s) => JSON.stringify([...s].sort()), { hostConfirms: false })",
+      "find": "agreed(chain, node, ctx, (n) => upgradeEvents(chain, n, watched, from, block), (s) => JSON.stringify([...s].sort()), { hostConfirms: false, why, firstFromAny: true })",
       "replace": "upgradeEvents(chain, node, watched, from, block)",
       "expect": "FAIL a free node that hides an upgrade event"
     },
@@ -116,8 +116,8 @@
     },
     {
       "name": "a confirmer behind is taken for a disagreement",
-      "find": "      try { r = await read(other) } catch (_) { counters.confirm_failed++; continue }",
-      "replace": "      try { r = await read(other) } catch (_) { counters.disagreed++; continue }",
+      "find": "      try { r = await read(other) } catch (e) { counters.confirm_failed++; why.confirm = e; continue }",
+      "replace": "      try { r = await read(other) } catch (e) { counters.disagreed++; why.confirm = e; continue }",
       "expect": "FAIL a confirmer behind the pinned block"
     },
     {

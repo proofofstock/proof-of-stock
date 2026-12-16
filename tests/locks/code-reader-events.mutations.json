@@ -38,8 +38,8 @@
     },
     {
       "name": "a logs failure carries the readings",
-      "find": "        counters.logs_failed++\n        full = true\n",
-      "replace": "        counters.logs_failed++\n        changed = new Set()\n",
+      "find": "        full = true\n      }\n      if (!full) {",
+      "replace": "        changed = new Set()\n      }\n      if (!full) {",
       "expect": "FAIL logs fail: the cycle reads every slot instead"
     },
     {

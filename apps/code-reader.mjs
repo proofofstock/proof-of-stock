@@ -72,7 +72,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { rpcUrlOf, ONCHAIN, NOT_YET, NOT_YET_TRIES, NOT_YET_PAUSE_MS } from '../scripts/stocks/onchain-pools.mjs'
-import { logsSpanFor, logsFitting } from '../scripts/stocks/rpc-operators.mjs'
+import { logsSpanFor, logsAddressesFor, logsFitting } from '../scripts/stocks/rpc-operators.mjs'
 import { DINARI_RPCS } from '../evm/core/stocks/registries.mjs'
 import { keccak256 } from '../evm/core/stocks/evm-tx.mjs'
 import { PROXY_SLOTS, PROXY_KINDS, BEACON_IMPLEMENTATION_CALL, FULL_READ_EVERY_S, FINGERPRINT_SCHEME, codeKeccak, hasDelegatecall, implementationOf, resolveProxy, fingerprintOf, carriedFingerprint } from '../evm/core/stocks/code-fingerprint.mjs'
@@ -114,6 +114,12 @@ const TOPIC_LIST = Object.values(UPGRADE_TOPICS)
  * kind is read every cycle: EIP-1822's setter emits CodeUpdated, and the pre-1967 slot and an unknown proxy promise none.
  */
 export const CARRIED_PROXY_KINDS = Object.freeze(['eip1967', 'eip1967_beacon'])
+/**
+ * The pause before a logs batch a free node refused as too many requests (HTTP 429) is asked once more (16.12: one such
+ * refusal from the second operator made a whole Base cycle read every slot). Asked once more only: a node that stays
+ * busy fails the read as before.
+ */
+export const LOGS_BUSY_PAUSE_MS = 5_000
 /** Calls per batch to a free node, and the least pause between two of its batches (see the header). */
 export const FREE_BATCH = 20
 export const FREE_PACE_MS = 1000
@@ -167,6 +173,14 @@ export function stateOf (chain, j) {
   }
 }
 
+/**
+ * Why an events read failed, in a closed word: the node behind the window (logs_behind), an answer that is not a list of
+ * logs (bad_answer), no second node agreeing (unconfirmed), two answers that differ (nodes_disagree), or a node's error
+ * or refusal (node_error). Never a node's own words, which may carry its address.
+ */
+export const LOGS_FAILURES = Object.freeze(['logs_behind', 'bad_answer', 'unconfirmed', 'nodes_disagree', 'node_error'])
+export const logsFailureOf = (e) => { const m = String(e?.message ?? ''); return LOGS_FAILURES.includes(m) ? m : 'node_error' }
+
 /** One JSON-RPC batch: each call's result (null on an error or no answer), with the errors' own words beside them. */
 async function batchCall (fetchImpl, url, calls) {
   let r
@@ -174,7 +188,7 @@ async function batchCall (fetchImpl, url, calls) {
     r = await fetchImpl(url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, signal: AbortSignal.timeout(RPC_TIMEOUT_MS),
       body: JSON.stringify(calls.map(([method, params], id) => ({ jsonrpc: '2.0', id, method, params }))) })
   } catch (_) { throw new Error('rpc_unreachable') }
-  if (!r || !r.ok) throw new Error('rpc_http')
+  if (!r || !r.ok) throw Object.assign(new Error('rpc_http'), { status: r ? r.status : null })
   const text = await r.text()
   if (text.length > MAX_ANSWER_BYTES) throw new Error('answer_too_large')
   let j
@@ -206,7 +220,10 @@ export function createCodeReader ({ fetchImpl, env = process.env, now = Date.now
   const readings = new Map() // chain -> { block, at, fullAt, byAddress: Map(address -> fingerprint) }
   const beacons = new Map() // chain|token -> its beacon last cycle: asked implementation() in the next read of the token
   const running = new Map() // chain -> Promise
-  const counters = { cycles: 0, full_reads: 0, event_reads: 0, failed: 0, node_failed: 0, logs_failed: 0, skipped_no_permit: 0, calls: 0, beacon_unanswered: 0, not_yet_retries: 0, reread_on_event: 0, confirmed: 0, confirm_failed: 0, disagreed: 0, unconfirmed: 0 }
+  // Why a chain's last events read failed, in a closed word (LOGS_FAILURES), and why its confirmation failed when it was
+  // not confirmed: shown in chainStatus, so a chain that reads in whole every cycle says why.
+  const logsFailure = new Map()
+  const counters = { cycles: 0, full_reads: 0, event_reads: 0, failed: 0, node_failed: 0, logs_failed: 0, skipped_no_permit: 0, calls: 0, beacon_unanswered: 0, not_yet_retries: 0, busy_retries: 0, reread_on_event: 0, confirmed: 0, confirm_failed: 0, disagreed: 0, unconfirmed: 0 }
   const usage = new Map() // chain -> { day, host: { method: n }, free: { method: n } }
   const key = (chain, a) => `${chain}|${a}`
   const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10)
@@ -341,9 +358,11 @@ export function createCodeReader ({ fetchImpl, env = process.env, now = Date.now
       // ⚠ The window starts REORG_DEPTH blocks below the last reading, so an event a reorg moved is still seen; an
       //   empty answer is confirmed by a second free node (agreed): one lying node cannot hide an upgrade.
       const from = Math.max(1, last.block + 1 - REORG_DEPTH)
-      try { changed = await agreed(chain, node, ctx, (n) => upgradeEvents(chain, n, watched, from, block), (s) => JSON.stringify([...s].sort()), { hostConfirms: false }) } catch (_) {
+      const why = {}
+      try { changed = await agreed(chain, node, ctx, (n) => upgradeEvents(chain, n, watched, from, block), (s) => JSON.stringify([...s].sort()), { hostConfirms: false, why, firstFromAny: true }) } catch (e) {
         // ⚠ No logs, no carrying: this cycle reads every slot instead, so no reading is moved on unread.
         counters.logs_failed++
+        logsFailure.set(chain, { reason: logsFailureOf(e), confirm: why.confirm ? logsFailureOf(why.confirm) : null, at: now() })
         full = true
       }
       if (!full) {
@@ -383,16 +402,37 @@ export function createCodeReader ({ fetchImpl, env = process.env, now = Date.now
     const changed = new Set()
     if (from > to || !watched.length) return changed
     const span = logsSpanFor(chain, node.url, LOGS_SPAN)
+    // ⚠ Groups as wide as the node's operator takes (logsAddressesFor: publicnode.com ten, 16.12), and batches no larger
+    //   than the node's own (its head and the window's block in each, so every part is checked against the window).
+    const per = logsAddressesFor(node.url, LOGS_ADDRESSES)
     const groups = []
-    for (let i = 0; i < watched.length; i += LOGS_ADDRESSES) groups.push(watched.slice(i, i + LOGS_ADDRESSES))
+    for (let i = 0; i < watched.length; i += per) groups.push(watched.slice(i, i + per))
+    const room = Math.max(1, (node.batch ?? CHUNK) - 2)
+    const pause = paceMs ?? node.paceMs ?? 0
     const ask = async (f, t) => {
+      const logs = []
+      for (let i = 0; i < groups.length; i += room) {
+        if (i > 0 && pause > 0) await new Promise((resolve) => setTimeout(resolve, pause))
+        logs.push(...await askPart(f, t, groups.slice(i, i + room)))
+      }
+      return logs
+    }
+    const askPart = async (f, t, groups) => {
       const hex = (n) => '0x' + n.toString(16)
       const calls = [['eth_blockNumber', []], ['eth_getBlockByNumber', [hex(t), false]], ...groups.map((g) => ['eth_getLogs', [{ fromBlock: hex(f), toBlock: hex(t), address: g, topics: [TOPIC_LIST] }]])]
       const headOf = (x) => (QTY.test(String(x)) ? Number(BigInt(x)) : -1)
       let got
+      let busy = false
       for (let attempt = 1; ; attempt++) {
         for (const [m] of calls) count(chain, node, m)
-        got = await batchCall(fetchImpl, node.url, calls)
+        try { got = await batchCall(fetchImpl, node.url, calls) } catch (e) {
+          if (e.status !== 429 || busy) throw e
+          busy = true
+          counters.busy_retries++
+          await new Promise((resolve) => setTimeout(resolve, paceMs ?? LOGS_BUSY_PAUSE_MS))
+          for (const [m] of calls) count(chain, node, m)
+          got = await batchCall(fetchImpl, node.url, calls)
+        }
         // A refusal is not asked again (a window too wide is narrowed by logsFitting); a node behind the window is.
         const refused = got.errors.some((m) => m != null && !NOT_YET.test(m))
         const behind = got.notYet || got[1] == null || headOf(got[0]) < t
@@ -444,8 +484,16 @@ export function createCodeReader ({ fetchImpl, env = process.env, now = Date.now
    * node is asked only to settle a disagreement, and a free node with no other free node on its chain is taken alone,
    * counted (the logs on a chain with one free node). Throws when no answer is agreed.
    */
-  async function agreed (chain, node, ctx, read, sig, { hostConfirms = true } = {}) {
-    const first = await read(node)
+  async function agreed (chain, node, ctx, read, sig, { hostConfirms = true, why = {}, firstFromAny = false } = {}) {
+    // `firstFromAny`: when the cycle's node fails this read, the next free node that answers it is the first answer
+    // instead (16.12: one node's refusal of the logs made every Base cycle read in whole). It still needs a second.
+    let first
+    try { first = await read(node) } catch (e) {
+      const next = firstFromAny && !node.host ? ctx.nodes.slice(ctx.nodes.indexOf(node) + 1).find((n) => !n.host) : null
+      if (!next) throw e
+      why.first = e
+      return agreed(chain, next, ctx, read, sig, { hostConfirms, why, firstFromAny })
+    }
     if (node.host) return first
     const i = ctx.nodes.indexOf(node)
     const others = [...ctx.nodes.slice(i + 1), ...ctx.nodes.slice(0, i)].sort((x, y) => Number(x.host) - Number(y.host))
@@ -454,7 +502,7 @@ export function createCodeReader ({ fetchImpl, env = process.env, now = Date.now
       if (other.host && !hostConfirms && answers.length === 1) continue
       if (other.host && !ctx.mayAskHost()) continue
       let r
-      try { r = await read(other) } catch (_) { counters.confirm_failed++; continue }
+      try { r = await read(other) } catch (e) { counters.confirm_failed++; why.confirm = e; continue }
       const s = sig(r)
       if (other.host) { if (answers.some(([x]) => x === s)) counters.confirmed++; else { counters.disagreed++; log(`[code] ${chain}: nodes_disagree`) } return r }
       const same = answers.find(([x]) => x === s)
@@ -573,10 +621,11 @@ export function createCodeReader ({ fetchImpl, env = process.env, now = Date.now
     get (chain, address) { return readings.get(chain)?.byAddress.get(String(address || '').toLowerCase()) || null },
     /** One chain for /api/status: its last reading and today's calls, by node and method. */
     chainStatus (chain) {
+      const logsOut = (c) => { const f = logsFailure.get(c); return f ? { reason: f.reason, confirm: f.confirm, at: new Date(f.at).toISOString() } : null }
       const r = readings.get(chain)
       // Which nodes there are, never their addresses: with one free node and no host's node, no reading is confirmed.
       const nodes = nodesOf(chain)
-      return { free_nodes: nodes.filter((n) => !n.host).length, host_node: nodes.some((n) => n.host), block: r ? r.block : null, read_at: r ? new Date(r.at).toISOString() : null, full_read_at: r ? new Date(r.fullAt).toISOString() : null, last_mode: r ? r.mode : null, last_by_host: r ? r.host : null, read_every_cycle: r ? r.everyCycle : null, ...usageOf(chain) }
+      return { free_nodes: nodes.filter((n) => !n.host).length, host_node: nodes.some((n) => n.host), block: r ? r.block : null, read_at: r ? new Date(r.at).toISOString() : null, full_read_at: r ? new Date(r.fullAt).toISOString() : null, last_mode: r ? r.mode : null, last_by_host: r ? r.host : null, read_every_cycle: r ? r.everyCycle : null, logs_failed_last: logsOut(chain), ...usageOf(chain) }
     },
     /** For the tests: the last cycle's block and time per chain, today's calls, and the counters. */
     status () { return { chains: Object.fromEntries([...readings].map(([c, r]) => [c, { block: r.block, read_at: new Date(r.at).toISOString(), full_read_at: new Date(r.fullAt).toISOString(), mode: r.mode, tokens: r.byAddress.size, read_every_cycle: r.everyCycle }])), usage: Object.fromEntries([...usage.keys()].map((c) => [c, usageOf(c)])), codes_held: codes.size, ...counters } },

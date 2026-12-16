@@ -72,6 +72,20 @@ export function logsRangeOf (chain, fallback, env = process.env) {
  */
 export const OPERATOR_LOGS_SPAN = Object.freeze({ 'drpc.org': Object.freeze({ robinhood: 100_000 }) })
 /**
+ * The most addresses an operator takes in one eth_getLogs, as its own refusal says. 16.12: publicnode.com answers a
+ * longer list with HTTP 403 "A maximum of 10 addresses is allowed", in a batch or alone, so every events read the code
+ * reader sent it in groups of a hundred failed, and Base read every slot every cycle. pocket.network, a gateway, routes
+ * to backends of which some refuse more than ten ("'address' filter exceeds the maximum of 10"), so it is held to ten
+ * as well. A caller groups no wider for either.
+ */
+export const OPERATOR_LOGS_ADDRESSES = Object.freeze({ 'publicnode.com': 10, 'pocket.network': 10 })
+/** The addresses in one eth_getLogs to `url`: at most `widest` (the caller's own cap), at most OPERATOR_LOGS_ADDRESSES. */
+export function logsAddressesFor (url, widest) {
+  const cap = OPERATOR_LOGS_ADDRESSES[operatorOf(url)]
+  return Number.isInteger(cap) ? Math.max(1, Math.min(widest, cap)) : widest
+}
+
+/**
  * The block span of one eth_getLogs to `url` on `chain`: at most `widest` (the caller's own cap), at most what its
  * operator serves (OPERATOR_LOGS_SPAN), and, for the host's own node (`own`), at most STP_LOGS_RANGE_<CHAIN>.
  */

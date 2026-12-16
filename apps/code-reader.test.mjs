@@ -11,7 +11,8 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { createCodeReader, FULL_READ_EVERY_MS, LOGS_GAP_MAX, LOGS_SPAN, REORG_DEPTH, UPGRADE_TOPICS, CODE_FREE_RPCS, CARRIED_PROXY_KINDS, FREE_BATCH, FREE_PACE_MS, stateOf } from './code-reader.mjs'
+import { logsAddressesFor, OPERATOR_LOGS_ADDRESSES } from '../scripts/stocks/rpc-operators.mjs'
+import { createCodeReader, LOGS_FAILURES, FULL_READ_EVERY_MS, LOGS_GAP_MAX, LOGS_SPAN, REORG_DEPTH, UPGRADE_TOPICS, CODE_FREE_RPCS, CARRIED_PROXY_KINDS, FREE_BATCH, FREE_PACE_MS, stateOf } from './code-reader.mjs'
 import { ONCHAIN } from '../scripts/stocks/onchain-pools.mjs'
 import { PROXY_SLOTS, BEACON_IMPLEMENTATION_CALL, CODE_FRESH_S, codeKeccak, bindingOf } from '../evm/core/stocks/code-fingerprint.mjs'
 
@@ -40,6 +41,7 @@ const fresh = () => ({
   lie: null, // { address, kind, value }: this node answers a slot that is not there
   lieCode: null, // { address, code }: this node answers code that is not there
   hideLogs: false, // this node answers every eth_getLogs with no event
+  maxAddresses: null, // more addresses than this in one eth_getLogs: HTTP 403 for the whole batch
 })
 const worlds = { [NODE]: fresh(), [RH]: fresh() }
 // Robinhood Chain: the same address as Base's implementation holds other code there.
@@ -54,6 +56,10 @@ const fetchImpl = async (url, init) => {
   httpCalls.push(url)
   if (down || w.down) throw new Error('down')
   const body = JSON.parse(init.body)
+  // An operator that takes at most so many addresses in one eth_getLogs answers a longer list with HTTP 403, batch and all.
+  if (w.maxAddresses != null && (Array.isArray(body) ? body : [body]).some((m) => m.method === 'eth_getLogs' && m.params[0].address.length > w.maxAddresses)) {
+    return { ok: false, status: 403, json: async () => ({}), text: async () => 'A maximum of 10 addresses is allowed' }
+  }
   const kindOf = (s) => Object.keys(PROXY_SLOTS).find((k) => PROXY_SLOTS[k] === s)
   const one = (m) => {
     log.push({ node: url, method: m.method, params: m.params })
@@ -514,6 +520,55 @@ console.log('a free node is asked in batches it answers whole (15.12)')
   const rb = createCodeReader({ fetchImpl: sized, env: { STP_RPC_BASE: NODE }, now: () => t, notYetPauseMs: 0, paceMs: 0, freeRpcs: { base: [{ url: FREE, batch: 3 }, { url: FREE2 }] } })
   await rb.refresh('base', ALL)
   check('...a node\'s own batch size is kept to: no batch to it is larger', sizes.length > 1 && sizes.every((n) => n <= 3) && rb.status().chains.base.mode === 'full', JSON.stringify(sizes))
+}
+
+console.log('Base carries by events: each operator asked in the groups it takes (16.12)')
+{
+  // Base every cycle in whole: publicnode.com refused the logs in groups of a hundred (HTTP 403, ten at most), and that
+  // refusal ended the events read before any other free node was asked.
+  const PN = 'https://base-rpc.publicnode.com', F3 = 'https://free3.test/base'
+  const many = Array.from({ length: 35 }, (_, i) => '0x' + (0xc000 + i).toString(16).padStart(40, '0'))
+  const world = () => { const w = fresh(); for (const a of many) { w.code[a] = proxyCode('01'); w.slot[a] = { eip1967: I1 } } w.head = 7000; return w }
+  worlds[PN] = world(); worlds[PN].maxAddresses = 10; worlds[FREE2] = world(); worlds[F3] = world()
+  const pnBatches = [] // the size of every logs batch publicnode got
+  const sized = async (url, init) => { const b = JSON.parse(init.body); if (String(url) === PN && Array.isArray(b) && b.some((m) => m.method === 'eth_getLogs')) pnBatches.push(b.length); return fetchImpl(url, init) }
+  const make = () => createCodeReader({ fetchImpl: sized, env: { STP_RPC_BASE: NODE }, now: () => t, notYetPauseMs: 0, paceMs: 0, freeRpcs: { base: [{ url: PN, batch: 5 }, { url: FREE2 }, { url: F3 }] } })
+  const step = async (r, list) => { for (const u of [PN, FREE2, F3, NODE]) worlds[u].head += 100; t += 300e3; log.length = 0; pnBatches.length = 0; await r.refresh('base', list) }
+  check('publicnode.com and pocket.network: ten addresses an eth_getLogs, every other operator the caller\'s own cap', logsAddressesFor(PN, 100) === 10 && logsAddressesFor(FREE2, 100) === 100 && OPERATOR_LOGS_ADDRESSES['publicnode.com'] === 10 && logsAddressesFor('https://base.api.pocket.network', 100) === 10)
+  const r = make()
+  worlds[NODE].head = 7000
+  await r.refresh('base', many)
+  await step(r, many)
+  const pnLogs = log.filter((x) => x.node === PN && x.method === 'eth_getLogs')
+  check('a cycle after a whole read carries by events on Base, no slot read, nothing asked of the host\'s node', r.status().chains.base.mode === 'events' && r.status().logs_failed === 0 && !log.some((x) => x.method === 'eth_getStorageAt') && !log.some((x) => x.node === NODE), JSON.stringify({ m: r.status().chains.base.mode, f: r.status().logs_failed, last: r.chainStatus('base').logs_failed_last }))
+  check('...publicnode asked every watched token, ten at most in one eth_getLogs, its batches no larger than its own', pnLogs.length === 4 && pnLogs.every((x) => x.params[0].address.length <= 10) && new Set(pnLogs.flatMap((x) => x.params[0].address)).size === many.length && pnBatches.length === 2 && pnBatches.every((n) => n <= 5), JSON.stringify(pnBatches))
+  check('...and confirmed by a second operator: the empty answer of one node is not taken alone', log.some((x) => x.node === FREE2 && x.method === 'eth_getLogs') && r.status().confirmed > 0)
+  check('...an upgrade event on a watched token is still seen through the groups of ten', await (async () => { for (const u of [PN, FREE2, F3]) worlds[u].events.push({ address: many[33], topic: UPGRADE_TOPICS[0] ?? Object.values(UPGRADE_TOPICS).flat()[0], block: worlds[u].head + 50 }); await step(r, many); return log.some((x) => x.method === 'eth_getStorageAt' && x.params[0] === many[33]) && !log.some((x) => x.method === 'eth_getStorageAt' && x.params[0] === many[0]) })())
+  // The confirming operator answers one logs batch "too many requests": that batch is asked once more, still by events.
+  let busyLeft = 1, busyStatus = 429, logsAsked2 = 0
+  const busyFetch = async (url, init) => { const b = JSON.parse(init.body); if (String(url) === FREE2 && busyLeft > 0 && Array.isArray(b) && b.some((m) => m.method === 'eth_getLogs')) { busyLeft--; logsAsked2++; return { ok: false, status: busyStatus, json: async () => ({}), text: async () => '' } } return sized(url, init) }
+  const rb2 = createCodeReader({ fetchImpl: busyFetch, env: { STP_RPC_BASE: NODE }, now: () => t, notYetPauseMs: 0, paceMs: 0, freeRpcs: { base: [{ url: PN, batch: 5 }, { url: FREE2 }] } })
+  await rb2.refresh('base', many)
+  await step(rb2, many)
+  check('a logs batch refused as too many requests (429) is asked once more: still by events, confirmed, the retry counted', rb2.status().chains.base.mode === 'events' && rb2.status().busy_retries === 1 && rb2.status().logs_failed === 0 && busyLeft === 0, JSON.stringify({ m: rb2.status().chains.base.mode, b: rb2.status().busy_retries, last: rb2.chainStatus('base').logs_failed_last }))
+  busyLeft = 2
+  await step(rb2, many)
+  check('...once only: a node still busy fails the read, and with no other operator the cycle reads every slot', rb2.status().chains.base.mode === 'full' && rb2.status().busy_retries === 2 && rb2.chainStatus('base').logs_failed_last?.reason === 'unconfirmed')
+  busyLeft = 2; busyStatus = 503; logsAsked2 = 0
+  await step(rb2, many)
+  check('...and only a 429: any other HTTP refusal (503) is not asked again, the read fails as before', logsAsked2 === 1 && busyLeft === 1 && rb2.status().busy_retries === 2 && rb2.status().chains.base.mode === 'full', JSON.stringify({ logsAsked2, b: rb2.status().busy_retries }))
+  // The cycle's node fails the logs read: the next free node answers it, and a third must agree.
+  worlds[PN].logsFail = true
+  await step(r, many)
+  check('the cycle\'s node fails the events read: the next free node answers, a third confirms, still by events', r.status().chains.base.mode === 'events' && log.some((x) => x.node === F3 && x.method === 'eth_getLogs') && r.status().logs_failed === 0, JSON.stringify(r.chainStatus('base').logs_failed_last))
+  // Only one free node left that answers: nothing is taken alone, the cycle reads in whole and says why.
+  worlds[F3].logsFail = true
+  await step(r, many)
+  const last = r.chainStatus('base').logs_failed_last
+  check('one free node answering alone: not taken, every slot read, and chainStatus says why in closed words', r.status().chains.base.mode === 'full' && r.status().logs_failed === 1 && last && last.reason === 'unconfirmed' && last.confirm === 'node_error' && LOGS_FAILURES.includes(last.reason) && !/https?:|test\//.test(JSON.stringify(last)), JSON.stringify(last))
+  check('...a node\'s own words never become a reason', ['logs_behind', 'bad_answer', 'unconfirmed', 'nodes_disagree', 'node_error'].join() === LOGS_FAILURES.join())
+  worlds[PN].logsFail = false; worlds[F3].logsFail = false
+  delete worlds[PN]; delete worlds[F3]
 }
 
 console.log('read-only')

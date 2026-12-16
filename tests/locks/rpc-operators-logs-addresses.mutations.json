@@ -1,0 +1,28 @@
+{
+  "_finding": "Node budget, 16.12: publicnode.com (and some backends of the pocket.network gateway) answer an eth_getLogs of more than ten addresses with HTTP 403, so the code reader's events read on Base always failed there. OPERATOR_LOGS_ADDRESSES holds the operator's own limit and logsAddressesFor applies it.",
+  "target": "scripts/stocks/rpc-operators.mjs",
+  "runner": [
+    "node",
+    "apps/code-reader.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "publicnode's limit forgotten",
+      "find": "export const OPERATOR_LOGS_ADDRESSES = Object.freeze({ 'publicnode.com': 10, 'pocket.network': 10 })",
+      "replace": "export const OPERATOR_LOGS_ADDRESSES = Object.freeze({})",
+      "expect": "FAIL publicnode.com and pocket.network: ten addresses"
+    },
+    {
+      "name": "the operator's cap not applied",
+      "find": "  return Number.isInteger(cap) ? Math.max(1, Math.min(widest, cap)) : widest",
+      "replace": "  return widest",
+      "expect": "FAIL publicnode.com and pocket.network: ten addresses"
+    },
+    {
+      "name": "pocket.network's limit forgotten",
+      "find": "'publicnode.com': 10, 'pocket.network': 10 })",
+      "replace": "'publicnode.com': 10 })",
+      "expect": "FAIL publicnode.com and pocket.network: ten addresses"
+    }
+  ]
+}

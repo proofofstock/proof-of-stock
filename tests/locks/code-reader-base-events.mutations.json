@@ -1,0 +1,58 @@
+{
+  "_finding": "Node budget, 16.12: Base read every slot every cycle and never carried by events. publicnode.com takes at most ten addresses in one eth_getLogs and answered the code reader's groups of a hundred with HTTP 403, and that one refusal ended the events read before any other free node was asked. Each operator is now asked in the groups it takes, in batches no larger than its own, the next free node answers when the cycle's node fails the read (a second still has to agree), and chainStatus gives the last failure in closed words. A logs batch a node refuses as too many requests (HTTP 429) is asked once more after a pause.",
+  "target": "apps/code-reader.mjs",
+  "runner": [
+    "node",
+    "apps/code-reader.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "groups of a hundred for every operator",
+      "find": "    const per = logsAddressesFor(node.url, LOGS_ADDRESSES)",
+      "replace": "    const per = LOGS_ADDRESSES",
+      "expect": "FAIL ...publicnode asked every watched token"
+    },
+    {
+      "name": "one batch whatever the node's size",
+      "find": "    const room = Math.max(1, (node.batch ?? CHUNK) - 2)",
+      "replace": "    const room = Math.max(1, groups.length)",
+      "expect": "FAIL ...publicnode asked every watched token"
+    },
+    {
+      "name": "the cycle's node failing the logs ends the events read",
+      "find": "      const next = firstFromAny && !node.host ? ctx.nodes.slice(ctx.nodes.indexOf(node) + 1).find((n) => !n.host) : null",
+      "replace": "      const next = null",
+      "expect": "FAIL the cycle's node fails the events read"
+    },
+    {
+      "name": "the next free node's answer is taken alone",
+      "find": "      return agreed(chain, next, ctx, read, sig, { hostConfirms, why, firstFromAny })",
+      "replace": "      return read(next)",
+      "expect": "FAIL one free node answering alone"
+    },
+    {
+      "name": "the failure is not kept for chainStatus",
+      "find": "        logsFailure.set(chain, { reason: logsFailureOf(e), confirm: why.confirm ? logsFailureOf(why.confirm) : null, at: now() })\n",
+      "replace": "",
+      "expect": "FAIL one free node answering alone"
+    },
+    {
+      "name": "a node's own words become the reason",
+      "find": "return LOGS_FAILURES.includes(m) ? m : 'node_error' }",
+      "replace": "return m }",
+      "expect": "FAIL one free node answering alone"
+    },
+    {
+      "name": "a busy logs batch is not asked again",
+      "find": "          if (e.status !== 429 || busy) throw e",
+      "replace": "          throw e",
+      "expect": "FAIL a logs batch refused as too many requests"
+    },
+    {
+      "name": "a non-429 HTTP refusal is asked again too",
+      "find": "          if (e.status !== 429 || busy) throw e",
+      "replace": "          if (busy) throw e",
+      "expect": "FAIL ...and only a 429"
+    }
+  ]
+}

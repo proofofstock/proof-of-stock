@@ -204,7 +204,8 @@ Each line is `[rpc-usage] {"service":...,"script":...,"chain":...,"paid":{method
 (stp-web's with `"window":"1h"`, and one more with `"window":"exit"` when it stops: the calls since its last hourly line,
 so a day's lines add up across restarts). stp-web's code reader also gives its own day on the host's node per chain in
 `/api/status` (`code_reader`, with `read_every_cycle`: the fingerprints of a proxy kind that emits no upgrade event,
-read again every refresh), and stp-health alerts when a chain's day passes its budget (`code-reader-budget:<chain>`).
+read again every refresh; `logs_failed_last`: why the last events read failed, in closed words, so a chain that reads every
+slot every cycle says why), and stp-health alerts when a chain's day passes its budget (`code-reader-budget:<chain>`).
 
 ## How it is closed
 
