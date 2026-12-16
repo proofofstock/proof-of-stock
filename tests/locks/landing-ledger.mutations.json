@@ -1,0 +1,136 @@
+{
+  "_finding": "Owner, 16.12 (prototype v2): the landing's side-by-side is a hero (you pay, you get, you sell straight back), seven plain questions beside a typical checker's, and the proof collapsed. Every number comes from the live answer; the loss is worked out from the dollars in and back; a field the answer lacks is said, never shown as a zero or a tick; the list hash is shown once and the gap is said once.",
+  "target": "apps/stocks-dry-run.mjs",
+  "runner": [
+    "node",
+    "apps/landing-dry-run.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a missing sell-back is shown as $0 in the hero",
+      "find": "step('Sell straight back', bigSay('sell-back not available'), quoted ? 'it could not be read for this answer' : '')",
+      "replace": "step('Sell straight back', bigNum(money(0)), roundTripWords(usd, 0))",
+      "expect": "FAIL no sell-back: the hero says \"sell-back not available\""
+    },
+    {
+      "name": "a missing sell-back gets a tick",
+      "find": "said(DASH, 'not available'),",
+      "replace": "said('✓', 'not available'),",
+      "expect": "FAIL no sell-back: the hero says"
+    },
+    {
+      "name": "no wallet gets a tick for the exact trade",
+      "find": "dry: !sim ? WALLET :",
+      "replace": "dry: !sim ? said('✓', 'with a wallet') :",
+      "expect": "FAIL ours: a tick with a short answer"
+    },
+    {
+      "name": "a gain is called a loss",
+      "find": "if (cents < 0) return `You'd <b>get ${say(-cents)} more</b> than you paid`",
+      "replace": "if (cents < 0) return `You'd <b>lose ${say(-cents)}</b>`",
+      "expect": "FAIL what the round trip leaves is said honestly"
+    },
+    {
+      "name": "a loss under a cent is rounded to nothing",
+      "find": "  if (paid > back) return 'You\\'d <b>lose less than 1¢</b>'\n",
+      "replace": "",
+      "expect": "FAIL what the round trip leaves is said honestly"
+    },
+    {
+      "name": "the loss is the round trip's percent, not the dollars",
+      "find": "const cents = Math.round((paid - back) * 100)",
+      "replace": "const cents = Math.round(paid - back)",
+      "expect": "FAIL the hero: you pay, you get"
+    },
+    {
+      "name": "below the real price is said as above",
+      "find": "${prem > 0 ? 'above' : 'below'}",
+      "replace": "above",
+      "expect": "FAIL another answer gives its own hero"
+    },
+    {
+      "name": "a gap that rounds to nothing is shown as 0.00%",
+      "find": "  if (Math.abs(prem) < 0.00005) return `That's <b>about the real share price</b>, ${r}`\n",
+      "replace": "",
+      "expect": "FAIL ...and a gap that rounds to nothing"
+    },
+    {
+      "name": "no premium is shown as no gap",
+      "find": ": 'No real share price to compare it with right now')",
+      "replace": ": premiumWords(0, 0))",
+      "expect": "FAIL no premium: the hero says there is no real price to compare with"
+    },
+    {
+      "name": "the issuer list's hash is shown again in the table",
+      "find": "issuer: lp ? said('✓', 'from the issuer list')",
+      "replace": "issuer: lp ? said('✓', 'from the issuer list ' + esc(lp.addresses_sha256 || ''))",
+      "expect": "FAIL ...the issuer list: whose, when it was read, and its hash once"
+    },
+    {
+      "name": "the gap is said again under the ruler",
+      "find": "${ruler(prem, limit)}",
+      "replace": "${ruler(prem, limit)}<p class=\"cmp-note\">${esc(verdict)}</p>",
+      "expect": "FAIL ...the ruler says in words where the fill sits"
+    },
+    {
+      "name": "a venue not read is drawn as a zero",
+      "find": "<span class=\"cmp-v-val\">${esc(code(l.reason) || code(l.result) || 'unknown')}</span>",
+      "replace": "<span class=\"cmp-v-val\">0 ${esc(sym)}</span>",
+      "expect": "FAIL ...every venue as the answer carries it"
+    },
+    {
+      "name": "the largest size is written in, not read",
+      "find": "fits up to at least <span class=\"cmp-num\">${esc(dollars(fits))}</span>",
+      "replace": "fits up to at least <span class=\"cmp-num\">$6,400</span>",
+      "expect": "FAIL none of the prototype's numbers"
+    },
+    {
+      "name": "a fit on the buy alone gets a tick",
+      "find": "q.fit === true && q.exit_measured === false ? said('~', 'by the buy alone')",
+      "replace": "q.fit === true && q.exit_measured === false ? said('✓', 'by the buy alone')",
+      "expect": "FAIL a fit on the quote alone is never a plain \"yes\""
+    },
+    {
+      "name": "a chip's name leaves out the hash",
+      "find": "aria-label=\"${esc(label)}: ${esc(full)}. Show in full and copy\"",
+      "replace": "aria-label=\"${esc(label)}\"",
+      "expect": "FAIL Proof: each quote's block and hash"
+    },
+    {
+      "name": "a mark is read aloud",
+      "find": "<span class=\"cmp-m ${MARKS[mark]}\" aria-hidden=\"true\">",
+      "replace": "<span class=\"cmp-m ${MARKS[mark]}\">",
+      "expect": "FAIL every mark is hidden from a screen reader"
+    },
+    {
+      "name": "the table is a grid of divs, not a table",
+      "find": "<tr><th scope=\"row\">${esc(r.q)}</th>",
+      "replace": "<tr><td>${esc(r.q)}</td>",
+      "expect": "FAIL the table is a real table"
+    },
+    {
+      "name": "the proof opens by itself",
+      "find": "<details class=\"cmp-more\">",
+      "replace": "<details class=\"cmp-more\" open>",
+      "expect": "FAIL a quoted answer gives three layers in order"
+    },
+    {
+      "name": "the quote's time is dropped",
+      "find": "num(q.age_s) != null ? `quoted ${esc(ageWords(q.age_s).replace(/ ago$/, ''))} before the answer` : 'quoted at a time not given'",
+      "replace": "'quoted'",
+      "expect": "FAIL Price: the size, the tokens and the price"
+    },
+    {
+      "name": "the answer's time leaves the hero",
+      "find": "<time datetime=",
+      "replace": "<time hidden datetime=",
+      "expect": "FAIL ...with the Live pill and the time"
+    },
+    {
+      "name": "the block without an answer gains a figure",
+      "find": "bigSay('the dollars back')",
+      "replace": "bigSay('$99 back')",
+      "expect": "FAIL the page carries the block the renderer gives without an answer"
+    }
+  ]
+}

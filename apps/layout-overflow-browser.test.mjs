@@ -1,4 +1,4 @@
-// apps/layout-overflow-browser.test.mjs: nothing on the landing or the docs is wider than the screen, at 320, 375, 768,
+// apps/layout-overflow-browser.test.mjs: nothing on the landing or the docs is wider than the screen, at 320, 375, 390, 768,
 // 1280 and 1920 px (owner, 09.12: the connect box "looks very bad on mobile and breaks the layout", its lines cut off
 // with side scrollbars on desktop too; the docs' category cards overflowed at 320-375).
 //
@@ -20,6 +20,7 @@ import { spawn } from 'node:child_process'
 import { createStocksWeb } from './stocks-web.mjs'
 import { launchBrowser, CHROME_FLAGS } from './demo-browser-launch.mjs'
 import { chromeEnv, closeBrowser } from './browser-teardown.mjs'
+import { ledgerAnswer } from './landing-ledger.fixture.mjs'
 
 let passed = 0, failed = 0
 const check = (label, cond, detail) => {
@@ -44,11 +45,20 @@ if (!BROWSER || typeof WebSocket !== 'function') {
   process.exit(0)
 }
 
-const WIDTHS = [320, 375, 768, 1280, 1920]
+const WIDTHS = [320, 375, 390, 768, 1280, 1920]
 
 // ── the app, on the loopback, with no network of its own ────────────────────────────────────────────────────────────
 const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-overflow-'))
-const app = createStocksWeb({ listLocks: false, roots: { base: empty, robinhood: empty }, fetchImpl: async () => { throw new Error('offline') }, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null })
+// The landing's side-by-side holds a live answer here (16.12: the hero, the table and the proof must fit a 390 px phone): a
+// synthetic one, with wide numbers and a long command, so the widest the block gets is what is measured.
+const WIDE = ledgerAnswer({
+  amount_in: { usd: 1000000, asset: 'USDC' },
+  quote: { ...ledgerAnswer().quote, tokens_out: 12345.6789, effective_price_usd: 81003.25 },
+  sizes: { ...ledgerAnswer().sizes, requested_usd: 1000000, max_fit_usd: 25000000 },
+  verdict: { ...ledgerAnswer().verdict, list_proof: { ...ledgerAnswer().verdict.list_proof, reproduce: 'curl -fsS https://issuer.example/' + 'a'.repeat(140) + ' | jq -r .tokens[] | sort | sha256sum', reproduce_unavailable: null } },
+})
+const app = createStocksWeb({ listLocks: false, roots: { base: empty, robinhood: empty }, fetchImpl: async () => { throw new Error('offline') }, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null,
+  example: { enabled: true, run: async () => ({ status: 200, body: WIDE }) } })
 const { port } = await app.start(0, '127.0.0.1')
 const ORIGIN = `http://127.0.0.1:${port}`
 const found = async (paths, marker) => {
@@ -56,7 +66,7 @@ const found = async (paths, marker) => {
   return null
 }
 const PAGES = [
-  { name: 'the landing', url: await found(['/stocks/', '/'], /id="mcp-json"/), ready: `!!document.getElementById('mcp-json')`, connect: true },
+  { name: 'the landing', url: await found(['/stocks/', '/'], /id="mcp-json"/), ready: `!!document.getElementById('mcp-json') && !!document.querySelector('.cmp-live')`, connect: true },
   { name: 'the docs home', url: await found(['/stocks/docs/', '/docs/'], /class="cats"/), ready: `!!document.querySelector('.cats')` },
   { name: 'a docs page with code', url: await found(['/stocks/docs/tutorials/connect-an-agent.md', '/docs/tutorials/connect-an-agent.md'], /<pre/), ready: `!!document.querySelector('main pre')` },
 ]
@@ -107,6 +117,10 @@ const MEASURE = `(() => {
 
 try {
   for (const p of PAGES) check(`the app serves ${p.name}`, p.url != null)
+  // The first view starts the example's ask and does not wait; a later one carries the answer.
+  let liveLedger = false
+  for (let i = 0; i < 50 && PAGES[0].url && !liveLedger; i++) { liveLedger = (await (await fetch(PAGES[0].url)).text()).includes('<span class="cmp-live">Live</span>'); if (!liveLedger) await sleep(50) }
+  check('the landing carries a live answer in its side-by-side, so the widths below measure the instruments too', liveLedger)
   const launched = await launchBrowser({ launch: connect, cleanup: dropBrowser })
   if (launched.skipped) { await dropBrowser(); await app.stop(); fs.rmSync(empty, { recursive: true, force: true }); console.log('\n0 passed, 0 failed'); process.exit(0) }
   if (!launched.ok) throw launched.error
@@ -132,6 +146,41 @@ try {
       check(`${p.name} at ${w}: as wide as the screen, nothing past its edges`, m.inner === w && m.scrollWidth <= w && m.n === 0, JSON.stringify(m))
       if (p.connect) check(`${p.name} at ${w}: no block of the connect box scrolls sideways`, m.scrolls.length === 0, m.scrolls.join(', '))
     }
+  }
+
+  // The side-by-side at 390 px with its proof open and every chip opened whole: the longest hashes still wrap inside the screen. A chip opens
+  // from the keyboard too, and under reduced motion the Live dot stands still.
+  if (PAGES[0].url) {
+    console.log('the side-by-side at 390 px, proof open, chips open')
+    await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 900, deviceScaleFactor: 1, mobile: true })
+    await send('Page.navigate', { url: PAGES[0].url })
+    await until(`document.readyState === 'complete' && !!document.querySelector('.cmp-live')`)
+    // The proof is closed until asked for, and a keyboard opens it.
+    check('the proof starts closed', await js(`!document.querySelector('details.cmp-more').open`))
+    await js(`document.querySelector('details.cmp-more > summary').focus(); true`)
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' })
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+    await sleep(100)
+    check('...and opens on Enter from the keyboard', await js(`document.querySelector('details.cmp-more').open === true`))
+    const n = await js(`(() => { const bs = [...document.querySelectorAll('.cmp-hash')]; bs.forEach((b) => b.setAttribute('aria-expanded', 'true')); return bs.length })()`)
+    await sleep(100)
+    const m = await js(MEASURE)
+    check('every chip opened, the page is still as wide as the screen and nothing is past its edges', n >= 3 && m.inner === 390 && m.scrollWidth <= 390 && m.n === 0, JSON.stringify({ n, ...m }))
+    const box = await js(`(() => { const r = document.getElementById('compare').getBoundingClientRect(); return { l: r.left, r: r.right, w: document.documentElement.clientWidth } })()`)
+    check('...and the side-by-side itself sits inside it', box.l >= 0 && box.r <= box.w, JSON.stringify(box))
+    // The hero, the table and the proof each clip at their rounded edge, so what runs past one would be cut, not
+    // scrolled: nothing in them may.
+    const cut = await js(`(() => ['.cmp-hero', '.cmp-vs', '.cmp-more'].flatMap((sel) => { const box = document.querySelector(sel); const L = box.getBoundingClientRect(); return [...box.querySelectorAll('*')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.right > L.right + 1 || r.left < L.left - 1) }).slice(0, 5).map((e) => sel + ' ' + e.tagName + '.' + e.className + ' ' + Math.round(e.getBoundingClientRect().right) + '/' + Math.round(L.right)) }))()`)
+    check('...and nothing in the hero, the table or the proof runs past its own edge, where it would be cut', cut.length === 0, cut.join(', '))
+    await js(`document.querySelectorAll('.cmp-hash').forEach((b) => b.setAttribute('aria-expanded', 'false')); document.querySelector('.cmp-hash').focus(); true`)
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' })
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+    await sleep(100)
+    check('a chip reached by the keyboard opens on Enter', await js(`document.activeElement && document.activeElement.classList.contains('cmp-hash') && document.activeElement.getAttribute('aria-expanded') === 'true'`))
+    await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+    await sleep(50)
+    check('under reduced motion the Live dot stands still', (await js(`getComputedStyle(document.querySelector('.cmp-live'), '::before').animationName`)) === 'none')
+    await send('Emulation.setEmulatedMedia', { features: [] })
   }
 
   // The copy buttons take the whole text, URL and all, though the URL now stands on a line of its own.

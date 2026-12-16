@@ -14,8 +14,8 @@
     },
     {
       "name": "a picture rule reaches into every .card",
-      "find": ".shot .dry-row { padding: 5px 0;",
-      "replace": ".card .dry-row { padding: 5px 0;",
+      "find": ".shot .cmp-vs { margin-top: 10px; }",
+      "replace": ".card .cmp-vs { margin-top: 10px; }",
       "expect": "FAIL the picture page borrows no class of the terminal"
     },
     {

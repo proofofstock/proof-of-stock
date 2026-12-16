@@ -1,5 +1,5 @@
 {
-  "_finding": "08.12: the landing's live example is one real answer shown as answered. It is asked at most once in ten minutes and never from a page view's own time, never shown once old, never with a wallet, and nothing in it is unescaped or invented.",
+  "_finding": "08.12: the landing's live example is one real answer shown as answered. It is asked at most once in ten minutes and never from a page view's own time, never shown once old, never with a wallet, and nothing in it is unescaped or invented. Since 16.12 it is shown in three layers: the hero, seven plain questions and the proof.",
   "target": "apps/stocks-dry-run.mjs",
   "runner": [
     "node",
@@ -43,22 +43,22 @@
       "expect": "FAIL a busy or refused ask shows nothing rather than an error"
     },
     {
-      "name": "the summary is written unescaped",
-      "find": "<p class=\"dry-live-say\">${esc(summary)}</p>",
-      "replace": "<p class=\"dry-live-say\">${summary}</p>",
-      "expect": "FAIL every character is escaped"
+      "name": "a venue's code is written unescaped",
+      "find": "<span class=\"cmp-v-val\">${esc(code(l.reason) || code(l.result) || 'unknown')}</span>",
+      "replace": "<span class=\"cmp-v-val\">${l.reason}</span>",
+      "expect": "FAIL ...and a venue's own words are never written into the page"
     },
     {
       "name": "a block is shown from a number alone",
-      "find": "return b && Number.isSafeInteger(b.number) && typeof b.hash === 'string' && HASH.test(b.hash)",
-      "replace": "return b && Number.isSafeInteger(b.number)",
-      "expect": "FAIL every character is escaped"
+      "find": "const blockOk = (b) => b && Number.isSafeInteger(b.number) && typeof b.hash === 'string' && HASH.test(b.hash)",
+      "replace": "const blockOk = (b) => b && Number.isSafeInteger(b.number)",
+      "expect": "FAIL a block named by its number alone is no block"
     },
     {
       "name": "a quote that does not fit the size no longer says so",
-      "find": "else if (q.fit === false) rows.push(",
-      "replace": "else if (q.fit === 0) rows.push(",
-      "expect": "FAIL a thin pool is shown as thin"
+      "find": "  else if (q.fit === false) html = ",
+      "replace": "  else if (q.fit === 0) html = ",
+      "expect": "FAIL a size that does not fit is a cross, and the proof says the round trip it failed"
     },
     {
       "name": "the example asks with a wallet",
@@ -70,19 +70,19 @@
       "name": "the card stops saying there is no dry run",
       "find": " · no wallet given, so quotes and no dry run",
       "replace": "",
-      "expect": "FAIL it says it is our own server's ask"
+      "expect": "FAIL ...the last line says it is our own server's ask"
     },
     {
       "name": "a dollar sign in the answer rewrites the page",
       "find": "return String(html).replace(EXAMPLE_SLOT, () => cardHtml)",
       "replace": "return String(html).replace(EXAMPLE_SLOT, cardHtml)",
-      "expect": "FAIL with an answer the card takes that place"
+      "expect": "FAIL with an answer the block takes that place"
     },
     {
-      "name": "the live card no longer says the dry run is not in it",
-      "find": "  rows.push(row('Dry run', ",
-      "replace": "  if (0) rows.push(row('Dry run', ",
-      "expect": "FAIL the live card says the dry run is not in it"
+      "name": "the proof no longer says the dry run is not in it",
+      "find": "  if (!sim) return slot('<b>not in this example</b>",
+      "replace": "  if (!sim) return ''\n  if (0) return slot('<b>not in this example</b>",
+      "expect": "FAIL Dry run: not in this example"
     },
     {
       "name": "the picture page asks for an answer of its own",
@@ -104,38 +104,38 @@
     },
     {
       "name": "the sell-back's venue is not named",
-      "find": "    const via = Object.hasOwn(VENUES, sb.source) ? ' via ' + VENUES[sb.source] : ''\n",
-      "replace": "    const via = ''\n",
-      "expect": "FAIL a quoted answer shows its sentence"
+      "find": "  const sellVia = sourceOf(sb.source) ? VENUES[sb.source] : null\n",
+      "replace": "  const sellVia = null\n",
+      "expect": "FAIL Sell-back: where from"
     },
     {
       "name": "the other exit is never shown beside it",
-      "find": "/ EXAMPLE.usd > EXITS_APART ?",
-      "replace": "/ EXAMPLE.usd > 1e9 ?",
-      "expect": "FAIL the card's sell-back names its venue, and the other exit beside it"
+      "find": "/ usd > EXITS_APART ?",
+      "replace": "/ usd > 1e9 ?",
+      "expect": "FAIL the sell-back names its venue, and the other exit beside it"
     },
     {
       "name": "the other exit is shown even when near",
-      "find": "/ EXAMPLE.usd > EXITS_APART ?",
-      "replace": "/ EXAMPLE.usd >= 0 ?",
+      "find": "/ usd > EXITS_APART ?",
+      "replace": "/ usd >= 0 ?",
       "expect": "FAIL ...and says one exit when the two are near"
     },
     {
       "name": "a venue it does not know is named",
-      "find": "x.source !== sb.source && Object.hasOwn(VENUES, x.source) && x.result === 'ok'",
+      "find": "x.source !== sb.source && sourceOf(x.source) && x.result === 'ok'",
       "replace": "x.source !== sb.source && x.result === 'ok'",
       "expect": "FAIL ...a venue it does not know is not named"
     },
     {
-      "name": "the unread other exit is not said on the card",
-      "find": "${unread ? esc(`; ${VENUES[unread.source]}'s exit not read`) : ''}",
+      "name": "the unread other exit is not said",
+      "find": "${unread ? esc(` ${VENUES[unread.source]}'s exit not read.`) : ''}",
       "replace": "",
       "expect": "FAIL ...and says when the other venue's exit was not read"
     },
     {
       "name": "a fit on the quote alone is shown as yes",
-      "find": "    if (q.fit === true && q.exit_measured === false) rows.push(",
-      "replace": "    if (false) rows.push(",
+      "find": "  if (q.fit === true && q.exit_measured === false) html = ",
+      "replace": "  if (false) html = ",
       "expect": "FAIL a fit on the quote alone is never a plain \"yes\""
     }
   ]

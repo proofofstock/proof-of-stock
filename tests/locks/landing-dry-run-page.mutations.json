@@ -94,7 +94,7 @@
       "name": "the place of the live answer is gone from the page",
       "find": "<!--cmp-live-->",
       "replace": "",
-      "expect": "FAIL the side-by-side stands in the section once"
+      "expect": "FAIL the page carries the block the renderer gives without an answer"
     },
     {
       "name": "something is put between the headline and the line",
@@ -109,22 +109,22 @@
       "expect": "FAIL the same words open the page description"
     },
     {
-      "name": "the identity check names a service",
-      "find": "<p class=\"cmp-sub\">what a token checker typically returns</p>",
-      "replace": "<p class=\"cmp-sub\">what SomeRival returns</p>",
-      "expect": "FAIL the left side is an identity check in general"
+      "name": "the checker's side names a service",
+      "find": "<th scope=\"col\" class=\"cmp-them\">Typical token checker</th>",
+      "replace": "<th scope=\"col\" class=\"cmp-them\">SomeRival</th>",
+      "expect": "FAIL the page carries the block the renderer gives without an answer"
     },
     {
-      "name": "a figure is written into the idle list",
-      "find": "<dd>tokens out and the price, for this size</dd>",
-      "replace": "<dd>0.51 tokens out</dd>",
-      "expect": "FAIL the side-by-side stands in the section once"
+      "name": "a figure is written into the ledger without an answer",
+      "find": "the dollars back</p>",
+      "replace": "$99 back</p>",
+      "expect": "FAIL the page carries the block the renderer gives without an answer"
     },
     {
       "name": "the question asks about another size",
-      "find": "<b>$100 of NVDAc on Base</b>",
-      "replace": "<b>$500 of NVDAc on Base</b>",
-      "expect": "FAIL one question heads both answers"
+      "find": "</span> $100 of NVDAc on Base</span>",
+      "replace": "</span> $500 of NVDAc on Base</span>",
+      "expect": "FAIL one question heads the block"
     },
     {
       "name": "the cards come back",

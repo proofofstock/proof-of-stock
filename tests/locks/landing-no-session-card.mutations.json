@@ -1,5 +1,5 @@
 {
-  "_finding": "Owner, 12.12: the landing's live example names no US session (no market closed, after-hours, pre-market or reference held); the session is said per token on the pages that show one. The API and MCP answers keep their summary as it is.",
+  "_finding": "Owner, 12.12: the landing's live example names no US session (no market closed, after-hours, pre-market or reference held); the session is said per token on the pages that show one. The API and MCP answers keep their summary as it is. Since 16.12 the block shows the answer's fields, not its sentence, and a limit not compared does not say why.",
   "target": "apps/stocks-dry-run.mjs",
   "runner": [
     "node",
@@ -7,22 +7,16 @@
   ],
   "mutations": [
     {
-      "name": "the card shows the answer's summary as sent",
-      "find": "  const summary = landingSummary(body)\n",
-      "replace": "  const summary = body.summary\n",
+      "name": "the block shows the answer's summary as sent",
+      "find": "return `<!--cmp-live--><div class=\"cmp-sim\" id=\"dry-live\">${heroHtml(body, f, at)}",
+      "replace": "return `<!--cmp-live--><div class=\"cmp-sim\" id=\"dry-live\">${body ? esc(body.summary) : ''}${heroHtml(body, f, at)}",
       "expect": "FAIL the card shows none of it"
     },
     {
-      "name": "an answer that cannot be rebuilt falls back to its own summary",
-      "find": "catch { return null }",
-      "replace": "catch { return body.summary }",
-      "expect": "FAIL an answer that carries the session but cannot be rebuilt gives no card"
-    },
-    {
-      "name": "only the market block counts as carrying the session",
-      "find": "if (!body.market && !body.context) return body.summary",
-      "replace": "if (!body.market) return body.summary",
-      "expect": "FAIL an answer that carries the session but cannot be rebuilt gives no card"
+      "name": "a limit not compared says the session's reason",
+      "find": ": `not compared with ${lim}`",
+      "replace": ": `not compared with ${lim} (${code(pc.within_refused)})`",
+      "expect": "FAIL a gap not compared with the limit says so, without the session's reason"
     }
   ]
 }

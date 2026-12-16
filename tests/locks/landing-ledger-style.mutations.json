@@ -1,0 +1,52 @@
+{
+  "_finding": "Owner, 16.12 (prototype v2): the side-by-side reads without its pictures, its proof and chips open from the keyboard, its one motion stops under reduced motion, it uses the site's fonts and tokens, and its mono text wraps on a 390 px phone.",
+  "target": "apps/stocks-web/style.css",
+  "runner": [
+    "node",
+    "apps/landing-dry-run.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the Live dot keeps moving under reduced motion",
+      "find": "@media (prefers-reduced-motion: reduce) { .cmp-live::before { animation: none; } }\n",
+      "replace": "",
+      "expect": "FAIL the Live dot is the one thing that moves"
+    },
+    {
+      "name": "the checker's words are hidden from a screen reader on a phone",
+      "find": "  .cmp-them .cmp-w { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }",
+      "replace": "  .cmp-them .cmp-w { display: none; }",
+      "expect": "FAIL on a phone the checker's words leave the screen"
+    },
+    {
+      "name": "a hash chip stops wrapping",
+      "find": "overflow-wrap: anywhere; word-break: break-all; }\n.cmp-hash:hover",
+      "replace": "white-space: nowrap; }\n.cmp-hash:hover",
+      "expect": "FAIL mono text in it wraps"
+    },
+    {
+      "name": "the big figures stop wrapping",
+      "find": "letter-spacing: -.03em; color: var(--text); overflow-wrap: anywhere; }",
+      "replace": "letter-spacing: -.03em; color: var(--text); white-space: nowrap; }",
+      "expect": "FAIL mono text in it wraps"
+    },
+    {
+      "name": "the block takes a system font",
+      "find": ".cmp-num { font-family: var(--mono);",
+      "replace": ".cmp-num { font-family: ui-monospace, monospace;",
+      "expect": "FAIL the block's rules use the site's fonts and colours"
+    },
+    {
+      "name": "the summary is not outlined when focused",
+      "find": ".cmp-more > summary:focus-visible { outline: 2px solid var(--accent-hi);",
+      "replace": ".cmp-more > summary:focus-visible { outline: none;",
+      "expect": "FAIL the proof opens from the keyboard"
+    },
+    {
+      "name": "a focused chip is not outlined",
+      "find": ".cmp-hash:focus-visible { outline: 2px solid var(--accent-hi);",
+      "replace": ".cmp-hash:focus-visible { outline: none;",
+      "expect": "FAIL the chips open and copy on a click, Enter or Space"
+    }
+  ]
+}

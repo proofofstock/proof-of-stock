@@ -1466,4 +1466,19 @@
     return true
   }
   trustCountUp(window)
+
+  // The side-by-side's proof chips (apps/stocks-dry-run.mjs chip): a hash is shown cut in the middle; a click, Enter or
+  // Space opens it whole, closes it again, and on opening copies it. The whole value is in the button's name either way.
+  document.addEventListener('click', (ev) => {
+    const b = ev.target instanceof Element ? ev.target.closest('.cmp-hash') : null
+    if (!b) return
+    const open = b.getAttribute('aria-expanded') !== 'true'
+    b.setAttribute('aria-expanded', String(open))
+    if (!open || !navigator.clipboard) return
+    const v = b.querySelector('.cmp-hash-v')
+    navigator.clipboard.writeText(v ? v.textContent : '').then(() => {
+      b.setAttribute('data-copied', '')
+      setTimeout(() => b.removeAttribute('data-copied'), 1200)
+    }, () => {})
+  })
 })()

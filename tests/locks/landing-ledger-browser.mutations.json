@@ -1,0 +1,16 @@
+{
+  "_finding": "Owner, 16.12: the side-by-side fits a 390 px phone with its proof open and every chip opened whole, and the proof and a chip open from the keyboard.",
+  "target": "apps/stocks-web/style.css",
+  "runner": [
+    "node",
+    "apps/layout-overflow-browser.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a hash chip stops wrapping",
+      "find": "overflow-wrap: anywhere; word-break: break-all; }\n.cmp-hash:hover",
+      "replace": "white-space: nowrap; }\n.cmp-hash:hover",
+      "expect": "FAIL ...and nothing in the hero, the table or the proof runs past its own edge"
+    }
+  ]
+}
