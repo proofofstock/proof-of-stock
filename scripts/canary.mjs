@@ -18,6 +18,7 @@
 import { isEntryPoint } from './lib/invoked-directly.mjs'
 import { alert } from './lib/alert.mjs'
 import { addressesSha256 } from '../evm/core/stocks/list-proof.mjs'
+import { readCoinbase } from '../evm/core/stocks/registries.mjs'
 
 // Known answers. A known token that changes for a real reason (delisted, the copy removed) shows here first: the
 // message says which, so the fixture can be updated.
@@ -29,8 +30,12 @@ export const KNOWN = Object.freeze({
   // PR instead of every canary run after the deploy.
   tools: Object.freeze(['check_before_buy', 'compare_venues', 'find_stock_token', 'get_address_on_date', 'get_data_freshness', 'get_stock_passport', 'list_largest_gaps', 'list_recent_impostors', 'list_recent_signals', 'list_stock_tokens', 'simulate_buy', 'verify_anchor', 'verify_stock_tokens']),
 })
+// Coinbase's list is read as the server reads it (evm/core/stocks/registries.mjs readCoinbase): every page, cursor by
+// cursor, all or nothing; a full last page with no cursor is kept only when a read at a smaller page holds the same
+// addresses. Read as one page of 500, a list that long could not be told from a cut one, so this check failed from
+// 15.12, when the list passed 500. A read that throws is no list: the check fails, never compares against a cut one.
 const ISSUERS = Object.freeze({
-  base: { url: 'https://api.coinbase.com/v1/tokenized-stocks?page_size=500', addresses: (b) => (Array.isArray(b?.tokens) && !b.next_page_token && b.tokens.length < 500 ? b.tokens.map((t) => t.contract_address) : null) },
+  base: { readAll: async (fetchImpl) => { try { return (await readCoinbase(fetchImpl, { chainId: 8453 })).map((r) => r.address) } catch (_) { return null } } },
   robinhood: { url: 'https://api.robinhood.com/rhj/assets', addresses: (b) => (Array.isArray(b?.assets) ? b.assets.map((a) => (Array.isArray(a.deployments) ? a.deployments : []).find((d) => String(d.chainId) === '4663')?.contractAddress).filter((x) => x != null) : null) },
 })
 
@@ -168,7 +173,7 @@ export async function runCanary ({ site = 'https://proofofstock.com', oldHost = 
     await run(`${c} list hash equals the issuer's`, async () => {
       const ours = proofs[c]?.addresses_sha256
       if (!ours) return { ok: false, detail: 'no list_proof to compare' }
-      const theirs = async () => { const r = await getJson(fetchImpl, ISSUERS[c].url); const a = ISSUERS[c].addresses(r.body); return a ? addressesSha256(a.map((address) => ({ address }))) : null }
+      const theirs = async () => { const a = ISSUERS[c].readAll ? await ISSUERS[c].readAll((url, init = {}) => fetchImpl(url, { ...init, headers: { ...(init.headers || {}), 'user-agent': CANARY_UA } })) : ISSUERS[c].addresses((await getJson(fetchImpl, ISSUERS[c].url)).body); return a ? addressesSha256(a.map((address) => ({ address }))) : null }
       let h = await theirs()
       if (h === ours) return true
       if (retryMs > 0) {

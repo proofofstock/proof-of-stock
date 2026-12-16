@@ -1,0 +1,40 @@
+{
+  "_finding": "Owner, 16.12: the public exam stopped on 15.12 when Coinbase's list passed one page of 500, and nobody was told. The exam and the canary read Coinbase as the server does, every page, all or nothing; stp-health alerts when the exam has no report from the last 36 hours or its newest run did not pass.",
+  "target": "scripts/exam.mjs",
+  "runner": [
+    "node",
+    "scripts/exam.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the exam reads one page of 500 again",
+      "find": "  base: { issuer: 'coinbase', readAll: async (fetchImpl) => (await readCoinbase(fetchImpl, { chainId: 8453 })).map((r) => ({ address: r.address, minted: r.supplied })) },",
+      "replace": "  base: { issuer: 'coinbase', url: 'https://api.coinbase.com/v1/tokenized-stocks?page_size=500', read: (b) => (Array.isArray(b?.tokens) && !b.next_page_token && b.tokens.length < 500 ? b.tokens.map((t) => ({ address: String(t.contract_address).toLowerCase(), minted: Number(t.total_supply) > 0 })) : null) },",
+      "expect": "FAIL a Coinbase list longer than one page is read whole"
+    },
+    {
+      "name": "the exam takes the first page as the list",
+      "find": "  base: { issuer: 'coinbase', readAll: async (fetchImpl) => (await readCoinbase(fetchImpl, { chainId: 8453 })).map((r) => ({ address: r.address, minted: r.supplied })) },",
+      "replace": "  base: { issuer: 'coinbase', url: 'https://api.coinbase.com/v1/tokenized-stocks?page_size=500', read: (b) => (Array.isArray(b?.tokens) ? b.tokens.map((t) => ({ address: String(t.contract_address).toLowerCase(), minted: Number(t.total_supply) > 0 })) : null) },",
+      "expect": "FAIL a Coinbase list longer than one page is read whole"
+    },
+    {
+      "name": "a refused list becomes an empty truth",
+      "find": "      try { list = await I.readAll(named) } catch (e) { why = String(e && e.message || e).slice(0, 200) }",
+      "replace": "      try { list = await I.readAll(named) } catch (e) { list = []; why = String(e && e.message || e).slice(0, 200) }",
+      "expect": "FAIL a full page with no cursor that a smaller read does not confirm is a cut list: no exam"
+    },
+    {
+      "name": "the exam no longer names itself to Coinbase",
+      "find": "  const named = (url, init = {}) => fetchImpl(url, { ...init, headers: { ...(init.headers || {}), 'user-agent': 'proofofstock-exam' } })",
+      "replace": "  const named = fetchImpl",
+      "expect": "FAIL the exam still names itself to Coinbase"
+    },
+    {
+      "name": "every Coinbase token taken as minted",
+      "find": "minted: r.supplied }",
+      "replace": "minted: true }",
+      "expect": "FAIL a truthful site scores perfect"
+    }
+  ]
+}

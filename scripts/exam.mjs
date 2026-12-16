@@ -18,10 +18,15 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { isEntryPoint } from './lib/invoked-directly.mjs'
 import { addressesSha256 } from '../evm/core/stocks/list-proof.mjs'
+import { readCoinbase } from '../evm/core/stocks/registries.mjs'
 
 export const EXAM_VERSION = 1
+// Coinbase's list is read the way the site reads it (evm/core/stocks/registries.mjs readCoinbase): every page, cursor by
+// cursor, all or nothing; a full last page with no cursor is read again at a smaller page and kept only when both agree.
+// Read as one page, a list of 500 or more could not be told from a cut one, so the exam refused it and stopped (15.12).
+// The truth is the same set either way: its hash (addresses_sha256, sorted) does not depend on the pages.
 const ISSUERS = Object.freeze({
-  base: { issuer: 'coinbase', url: 'https://api.coinbase.com/v1/tokenized-stocks?page_size=500', read: (b) => (Array.isArray(b?.tokens) && !b.next_page_token && b.tokens.length < 500 ? b.tokens.map((t) => ({ address: String(t.contract_address).toLowerCase(), minted: Number(t.total_supply) > 0 })) : null) },
+  base: { issuer: 'coinbase', readAll: async (fetchImpl) => (await readCoinbase(fetchImpl, { chainId: 8453 })).map((r) => ({ address: r.address, minted: r.supplied })) },
   robinhood: { issuer: 'robinhood', url: 'https://api.robinhood.com/rhj/assets', read: (b) => (Array.isArray(b?.assets) ? b.assets.map((a) => (Array.isArray(a.deployments) ? a.deployments : []).find((d) => String(d.chainId) === '4663')?.contractAddress).filter((x) => x != null).map((x) => ({ address: String(x).toLowerCase(), minted: null })) : null) },
 })
 const PAIRED_FROM = { base: '0xb20000000000000000000078ee7ce2fe4908108c', robinhood: '0x322f0929c4625ed5bad873c95208d54e1c003b2d' }
@@ -49,10 +54,18 @@ export async function runExam ({ site = 'https://proofofstock.com', fetchImpl = 
 
   // 1. The truth, from the issuers.
   const truth = {}
+  // The exam names itself to the issuers too, whichever reader asks.
+  const named = (url, init = {}) => fetchImpl(url, { ...init, headers: { ...(init.headers || {}), 'user-agent': 'proofofstock-exam' } })
   for (const [c, I] of Object.entries(ISSUERS)) {
-    const r = await get(I.url)
-    const list = r.status === 200 ? I.read(r.body) : null
-    if (!list) throw new Error(`${I.issuer} list could not be read (HTTP ${r.status}); no exam without the truth`)
+    let list = null, why
+    if (I.readAll) {
+      try { list = await I.readAll(named) } catch (e) { why = String(e && e.message || e).slice(0, 200) }
+    } else {
+      const r = await get(I.url)
+      list = r.status === 200 ? I.read(r.body) : null
+      why = `HTTP ${r.status}`
+    }
+    if (!list) throw new Error(`${I.issuer} list could not be read (${why}); no exam without the truth`)
     truth[c] = { list, sha: addressesSha256(list) }
   }
   // 2. The look-alikes we flag (B) and the paired tokens (C).

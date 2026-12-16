@@ -76,6 +76,8 @@ export const ALERT_LEVELS = Object.freeze([
   ['canary', 'medium'], // the outside check itself (scripts/canary.mjs)
   ['canary:runs', 'medium'],
   ['canary:failed', 'medium'],
+  ['exam:stale', 'medium'], // the public exam (scripts/exam.mjs): no report past 36 h, the site hides it
+  ['exam:failed', 'medium'],
   ['timer:*', 'medium'],
   ['unit:*', 'medium'], // a unit failed (scripts/stocks/notify-failure.mjs)
   ['restarts:*', 'medium'],

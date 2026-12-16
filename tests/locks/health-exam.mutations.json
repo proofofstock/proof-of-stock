@@ -1,0 +1,76 @@
+{
+  "_finding": "Owner, 16.12: the public exam stopped on 15.12 when Coinbase's list passed one page of 500, and nobody was told. The exam and the canary read Coinbase as the server does, every page, all or nothing; stp-health alerts when the exam has no report from the last 36 hours or its newest run did not pass.",
+  "target": "scripts/stocks/health-check.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/health-exam.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the age limit doubled",
+      "find": "    const old = !Number.isFinite(t) || now - t > maxAgeMs\n",
+      "replace": "    const old = !Number.isFinite(t) || now - t > maxAgeMs * 2\n",
+      "expect": "FAIL a report past 36 hours"
+    },
+    {
+      "name": "a report that cannot be dated passes",
+      "find": "    const old = !Number.isFinite(t) || now - t > maxAgeMs\n",
+      "replace": "    const old = Number.isFinite(t) && now - t > maxAgeMs\n",
+      "expect": "FAIL a report that cannot be dated"
+    },
+    {
+      "name": "any date string is taken",
+      "find": "typeof finishedAt === 'string' && EXAM_ISO.test(finishedAt) ? Date.parse(finishedAt) : NaN",
+      "replace": "typeof finishedAt === 'string' ? Date.parse(finishedAt) : NaN",
+      "expect": "FAIL a report that cannot be dated"
+    },
+    {
+      "name": "GitHub down reads as no report",
+      "find": "  if (!reportError) {\n",
+      "replace": "  if (true) {\n",
+      "expect": "FAIL GitHub not answering for the report"
+    },
+    {
+      "name": "two failed runs needed",
+      "find": "  if (Array.isArray(runs) && runs.length >= 1) {",
+      "replace": "  if (Array.isArray(runs) && runs.length >= 2) {",
+      "expect": "FAIL the newest run failed: an alert at once"
+    },
+    {
+      "name": "only a failure counts",
+      "find": "    const last = runs[0], failed = !last || last.conclusion !== 'success'",
+      "replace": "    const last = runs[0], failed = !last || last.conclusion === 'failure'",
+      "expect": "FAIL a cancelled or timed-out run counts as not passing"
+    },
+    {
+      "name": "the run is not linked",
+      "find": "${last && last.url ? ', ' + last.url : ''}",
+      "replace": "",
+      "expect": "FAIL the newest run failed: an alert at once"
+    },
+    {
+      "name": "a missing report is GitHub down",
+      "find": "    if (r.status === 404) return { finishedAt: null }\n",
+      "replace": "",
+      "expect": "FAIL ...a missing report (404) cannot be dated"
+    },
+    {
+      "name": "a redirect is followed",
+      "find": "fetchImpl(url, { redirect: 'error', headers: { accept: 'application/json', 'user-agent': 'proofofstock-health' }",
+      "replace": "fetchImpl(url, { headers: { accept: 'application/json', 'user-agent': 'proofofstock-health' }",
+      "expect": "FAIL the report read: finished_at only, no redirect followed"
+    },
+    {
+      "name": "no cap on the report",
+      "find": "    if (text.length > maxBytes) return { finishedAt: null }\n",
+      "replace": "",
+      "expect": "FAIL ...a body that is not JSON, or past the cap"
+    },
+    {
+      "name": "the checks are not run",
+      "find": "  checks.push(...examChecks({ finishedAt: examReport.finishedAt ?? null, reportError: examReport.error || null, runs: examRuns, now }))\n",
+      "replace": "",
+      "expect": "FAIL the health check runs both every pass"
+    }
+  ]
+}

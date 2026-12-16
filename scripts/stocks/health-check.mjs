@@ -40,6 +40,7 @@ import { auditDue, auditAll } from './peg-audit.mjs'
 import { redactUrls } from './rpc-operators.mjs'
 import { limitChecks, limitDigestLines, readLimits } from './limit-alerts.mjs'
 import { readTimers, timerChecks } from './timer-checks.mjs'
+import { EXAM_RAW_URL, EXAM_MAX_AGE_MS, EXAM_MAX_BYTES } from '../../apps/stocks-exam.mjs'
 
 export const THRESHOLDS = Object.freeze({
   registry_age_s: 900, // the site answers 503 for the chain past this (evm/core/stocks/verify.mjs REGISTRY_FRESH_S)
@@ -1002,6 +1003,53 @@ export function canaryChecks ({ newestAt = null, error = null, now, maxAgeS = CA
 /** The canary's newest completed runs from GitHub's public answer, newest first; a link outside the public repository is dropped. */
 export const canaryRunsOf = (j) => (j && Array.isArray(j.workflow_runs) ? j.workflow_runs.map((w) => ({ conclusion: typeof w.conclusion === 'string' ? w.conclusion : null, url: typeof w.html_url === 'string' && w.html_url.startsWith('https://github.com/proofofstock/proof-of-stock/') ? w.html_url : null })) : null)
 
+// The public exam (owner, 16.12): from 15.12 its daily run stopped at Coinbase's list and no report landed, the site hid
+// its exam and nobody was told. Two checks, both read with no token: the newest report's finished_at, from the public
+// exam branch (the site's own rule, EXAM_MAX_AGE_MS: past it the site answers 503 and hides the chip), and the exam
+// workflow's newest completed run from GitHub's public API. The exam runs once a day, so one failed run is an alert: it
+// could not run (an issuer list unreadable, the site down) or it found a wrong verdict, and the run says which.
+// Neither source answering is not news: no check either way.
+export const EXAM_REPORT_URL = EXAM_RAW_URL
+export const EXAM_RUNS_URL = 'https://api.github.com/repos/proofofstock/proof-of-stock/actions/workflows/exam.yml/runs?per_page=1&status=completed'
+const EXAM_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/
+/**
+ * @param finishedAt the newest report's finished_at; null when the report holds none it can be dated by
+ * @param reportError set when the report could not be read at all (GitHub not answering): no freshness check
+ * @param runs the newest completed runs of exam.yml, newest first: [{ conclusion, url }]; null when not read
+ */
+export function examChecks ({ finishedAt = null, reportError = null, runs = null, now, maxAgeMs = EXAM_MAX_AGE_MS }) {
+  const out = []
+  if (!reportError) {
+    const t = typeof finishedAt === 'string' && EXAM_ISO.test(finishedAt) ? Date.parse(finishedAt) : NaN
+    const old = !Number.isFinite(t) || now - t > maxAgeMs
+    const when = Number.isFinite(t) ? 'the newest finished ' + new Date(t).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : 'the newest cannot be dated'
+    out.push({ key: 'exam:stale', bad: old, text: old
+      ? `the public exam has no report from the last ${Math.round(maxAgeMs / 3600e3)} hours (${when}): the site answers 503 on /api/exam and hides its exam until one lands. Read the exam workflow's runs.`
+      : 'the public exam reports again.' })
+  }
+  if (Array.isArray(runs) && runs.length >= 1) {
+    const last = runs[0], failed = !last || last.conclusion !== 'success'
+    out.push({ key: 'exam:failed', bad: failed, text: failed
+      ? `the public exam's last run did not pass (${(last && last.conclusion) || 'no conclusion'}${last && last.url ? ', ' + last.url : ''}): it could not run, or it found a wrong verdict. Read the run.`
+      : 'the public exam passes again.' })
+  }
+  return out
+}
+/** The newest exam report's finished_at, read capped and without a redirect: { finishedAt } or { error }. Never throws. */
+export async function readExamReport ({ fetchImpl = fetch, url = EXAM_REPORT_URL, maxBytes = EXAM_MAX_BYTES } = {}) {
+  try {
+    const r = await fetchImpl(url, { redirect: 'error', headers: { accept: 'application/json', 'user-agent': 'proofofstock-health' }, signal: AbortSignal.timeout(10_000) })
+    // No report at all (the branch or the file gone) is a report that cannot be dated, not GitHub being down.
+    if (r.status === 404) return { finishedAt: null }
+    if (r.status !== 200) return { error: `HTTP ${r.status}` }
+    const text = await r.text()
+    if (text.length > maxBytes) return { finishedAt: null }
+    let j = null
+    try { j = JSON.parse(text) } catch (_) { return { finishedAt: null } }
+    return { finishedAt: j && typeof j.finished_at === 'string' ? j.finished_at : null }
+  } catch (e) { return { error: String(e && e.name || 'error') } }
+}
+
 if (isEntryPoint(import.meta.url)) {
   // Every JSON-RPC call this run makes, by method, paid node or free (scripts/lib/rpc-usage.mjs): one [rpc-usage] line when it exits.
   installRpcUsage({ service: 'stp-health', script: 'health-check' })
@@ -1059,11 +1107,17 @@ if (isEntryPoint(import.meta.url)) {
   let canaryAt = null, canaryError = null, canaryRuns = null
   try { const r = await fetch(CANARY_RUNS_URL, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'proofofstock-health' }, signal: AbortSignal.timeout(10_000) }); if (r.ok) { const j = await r.json(); canaryAt = j && j.workflow_runs && j.workflow_runs[0] ? j.workflow_runs[0].created_at : null; canaryRuns = canaryRunsOf(j) } else canaryError = 'HTTP ' + r.status } catch (e) { canaryError = String(e && e.name || e) }
   checks.push(...canaryChecks({ newestAt: canaryAt, error: canaryError, now, runs: canaryRuns }))
+  const examReport = await readExamReport()
+  let examRuns = null, examRunsError = null
+  try { const r = await fetch(EXAM_RUNS_URL, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'proofofstock-health' }, signal: AbortSignal.timeout(10_000) }); if (r.ok) examRuns = canaryRunsOf(await r.json()); else examRunsError = `HTTP ${r.status}` } catch (e) { examRunsError = String(e && e.name || e) }
+  checks.push(...examChecks({ finishedAt: examReport.finishedAt ?? null, reportError: examReport.error || null, runs: examRuns, now }))
   // Who the rate limit refused (scripts/stocks/limit-alerts.mjs): a partner key refused or near its limit, the free
   // minute refusing at a steady rate. Read from the file the site flushes every minute: names, ids and counts only.
   const limits = readLimits()
   checks.push(...limitChecks({ ...limits, now, alertState: smallState(process.env.STP_ALERT_STATE || '/var/lib/stp-alerts/state.json') }))
   if (canaryError) notChecked.push('the outside canary (GitHub: ' + canaryError + ')')
+  if (examReport.error) notChecked.push('the public exam\'s report (GitHub: ' + examReport.error + ')')
+  if (examRunsError) notChecked.push('the public exam\'s runs (GitHub: ' + examRunsError + ')')
   // simulate_buy and check_before_buy, live (scripts/stocks/simulate-probe.mjs): the probe's calls, only while the site
   // answers (a site that is down is its own alert, and every call would fail with it), then the faults the site counted,
   // read after the probe so a fault the probe met is told in the same run. Counts and reason codes only reach the journal.

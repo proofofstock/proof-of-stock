@@ -15,7 +15,7 @@ const check = (label, cond, detail) => {
 }
 const a = (n) => '0x' + String(n).repeat(40).slice(0, 40)
 const CB = [a(1), a(2), '0xb20000000000000000000078ee7ce2fe4908108c'], CB_NOSUPPLY = a(3), RH = [a(4)], IMP = a(5), PAIR = a(6)
-const json = (status, body) => ({ status, json: async () => body })
+const json = (status, body) => ({ status, ok: status >= 200 && status < 300, json: async () => body })
 const cbSha = addressesSha256([...CB, CB_NOSUPPLY].map((address) => ({ address }))), rhSha = addressesSha256(RH.map((address) => ({ address })))
 
 function site (lie = null) {
@@ -65,6 +65,64 @@ check('the report says what was asked, the set hash, every check and how to reru
 let threw = false
 try { await runExam({ fetchImpl: async () => json(503, {}), pauseMs: 0, sleep: async () => {} }) } catch (_) { threw = true }
 check('no exam without the truth: an issuer list that cannot be read stops it', threw)
+
+// 15.12: Coinbase's list passed 500 tokens. Read as one page of 500, a list that long could not be told from a cut one,
+// so the exam refused it and no report landed. It is read now as the site reads it: every page, cursor by cursor, and a
+// full last page with no cursor kept only when a read at a smaller page holds the same addresses.
+const big = (n) => Array.from({ length: n }, (_, i) => '0x' + (i + 1).toString(16).padStart(40, '0'))
+function pagedSite (tokens, mode) {
+  const base = site(null), cbProof = addressesSha256(tokens.map((address) => ({ address })))
+  let coinbaseReads = 0
+  const f = async (url, init = {}) => {
+    const u = new URL(String(url))
+    if (u.host === 'api.coinbase.com') {
+      coinbaseReads++
+      const size = Number(u.searchParams.get('page_size')), from = Number(u.searchParams.get('page_token') || 0)
+      // 'cut': the big page stops at its size with no cursor; a smaller page follows its cursors to the end.
+      const page = tokens.slice(from, from + size)
+      const more = mode === 'cut' && size >= 500 ? false : from + size < tokens.length
+      return json(200, { tokens: page.map((x) => ({ contract_address: x, total_supply: 1 })), ...(more ? { next_page_token: String(from + size) } : {}) })
+    }
+    if (u.pathname.endsWith('/verify') && u.searchParams.get('chain') === 'base') {
+      const results = u.searchParams.get('addresses').split(',').map((x) => ({ address: x, listed: tokens.includes(x), impostor: x === IMP ? { imitates_symbol: 'X' } : null, minted: tokens.includes(x) ? true : null, listed_on_other_chain: null }))
+      return json(200, { results, list_proof: { addresses_sha256: cbProof } })
+    }
+    // Base's tokens asked on Robinhood Chain (group D): not listed there, listed on Base.
+    if (u.pathname.endsWith('/verify') && u.searchParams.get('chain') === 'robinhood') {
+      const r = await (await base(url, init)).json()
+      for (const x of r.results) if (tokens.includes(x.address)) x.listed_on_other_chain = { chain: 'base' }
+      return json(200, r)
+    }
+    return base(url, init)
+  }
+  f.reads = () => coinbaseReads
+  return { f, cbProof }
+}
+{
+  const tokens = big(1234), { f, cbProof } = pagedSite(tokens, 'paged')
+  let r = null, why = ''
+  try { r = await runExam({ fetchImpl: f, pauseMs: 0, sleep: async () => {} }) } catch (e) { why = e.message }
+  check('a Coinbase list longer than one page is read whole, page by page', r && r.set.counts.A === tokens.length + RH.length && r.metrics.list_proof.base.issuer === cbProof && f.reads() === 3, why || `A ${r.set.counts.A}, reads ${f.reads()}`)
+  check('...and the exam scores it as before, with no failures', r && r.failures_total === 0 && r.metrics.false_not_listed === 0, why || JSON.stringify(r.metrics).slice(0, 300))
+}
+{
+  const { f } = pagedSite(big(1234), 'cut')
+  let why = null
+  try { await runExam({ fetchImpl: f, pauseMs: 0, sleep: async () => {} }) } catch (e) { why = e.message }
+  check('a full page with no cursor that a smaller read does not confirm is a cut list: no exam', /coinbase list could not be read \(coinbase: list_may_be_cut/.test(String(why)), String(why))
+}
+{
+  const tokens = big(500), { f, cbProof } = pagedSite(tokens, 'paged')
+  let r = null, why = ''
+  try { r = await runExam({ fetchImpl: f, pauseMs: 0, sleep: async () => {} }) } catch (e) { why = e.message }
+  check('a list of exactly one full page is kept once a smaller read confirms it', r && r.set.counts.A === 500 + RH.length && r.metrics.list_proof.base.issuer === cbProof && f.reads() === 6, why || `A ${r.set.counts.A}, reads ${f.reads()}`)
+}
+{
+  const seen = []
+  const f = async (url, init = {}) => { if (String(url).includes('api.coinbase.com')) seen.push(init.headers?.['user-agent']); return site(null)(url, init) }
+  try { await runExam({ fetchImpl: f, pauseMs: 0, sleep: async () => {} }) } catch (_) { /* the check below says it */ }
+  check('the exam still names itself to Coinbase', seen.length > 0 && seen.every((x) => x === 'proofofstock-exam'), seen.join())
+}
 
 const wf = fs.readFileSync(new URL('../.github/workflows/exam.yml', import.meta.url), 'utf8')
 check('the workflow runs daily in the public repository only, on GitHub\'s runners, actions by commit', /if: github\.repository == 'proofofstock\/proof-of-stock'/.test(wf) && /runs-on: ubuntu-latest/.test(wf) && !/self-hosted/.test(wf) && /cron:/.test(wf) && (wf.match(/uses: [^\n]+/g) || []).every((l) => /@[0-9a-f]{40}\b/.test(l)))

@@ -47,7 +47,16 @@ function world (broken = null, calls = []) {
       return { status: broken === 'badge-503' ? 503 : 200, ok: broken !== 'badge-503', headers: new Headers(cc ? { 'cache-control': cc } : {}), text: async () => '<svg/>' }
     }
     if (u.endsWith('/mcp')) return json(200, { result: { tools: (broken === 'mcp' ? KNOWN.tools.slice(1) : KNOWN.tools).map((name) => ({ name })) } })
-    if (u.startsWith('https://api.coinbase.com')) return json(200, { tokens: CB.map((contract_address) => ({ contract_address })) })
+    if (u.startsWith('https://api.coinbase.com')) {
+      // 'cb-paged': the list over pages of one, each with its cursor; 'cb-unreadable': a record with no address, so the
+      // server's reader throws.
+      if (broken === 'cb-paged') {
+        const from = Number(new URL(u).searchParams.get('page_token') || 0)
+        return json(200, { tokens: [{ contract_address: CB[from] }], ...(from + 1 < CB.length ? { next_page_token: String(from + 1) } : {}) })
+      }
+      if (broken === 'cb-unreadable') return json(200, { tokens: [{ contract_address: CB[0] }, { symbol: 'X' }] })
+      return json(200, { tokens: CB.map((contract_address) => ({ contract_address })) })
+    }
     if (u.startsWith('https://api.robinhood.com')) return json(200, { assets: RH.map((contractAddress) => ({ deployments: [{ chainId: 4663, contractAddress }] })) })
     if (u.includes('/api/passport')) return json(200, { latest: { price_evidence: { evidence: 'onchain', rpc: 'https://rpc.example', multicall: '0xca11', calldata: '0x1234', block_number: 100, return_data: '0xabcd' } } })
     if (u === 'https://rpc.example') { const b = JSON.parse(init.body); return json(200, { result: broken === 'replay' ? '0xdead' : (b.params[1] === '0x64' ? '0xabcd' : '0x') }) }
@@ -56,6 +65,18 @@ function world (broken = null, calls = []) {
 }
 const run = (broken, o = {}) => runCanary({ fetchImpl: world(broken), retryMs: 0, ...o })
 const failing = (rs) => rs.filter((r) => !r.ok).map((r) => r.name)
+
+// 15.12: Coinbase's list passed 500 and the canary's one-page read refused it, so the hash check failed every run. It is
+// read now with the server's own reader, every page, all or nothing (its cut-list rule is tested in exam.test.mjs).
+{
+  const LIST = "base list hash equals the issuer's"
+  const paged = await run('cb-paged')
+  check('a Coinbase list over more than one page is read whole: the hash check passes', !failing(paged).includes(LIST), JSON.stringify(failing(paged)))
+  const bad = await run('cb-unreadable')
+  check('a list the reader refuses is no list: the hash check fails, and only it, never the canary', failing(bad).join() === LIST, JSON.stringify(failing(bad)))
+  const src = fs.readFileSync(new URL('./canary.mjs', import.meta.url), 'utf8')
+  check('...through the server\'s own reader, never a one-page rule of its own', /import \{ readCoinbase \} from '\.\.\/evm\/core\/stocks\/registries\.mjs'/.test(src) && !/page_size=500/.test(src))
+}
 
 const ok = await run(null)
 const served = toolsFor(1).map((t) => t.name).sort()
