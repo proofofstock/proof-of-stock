@@ -2081,6 +2081,7 @@ console.log('the public exam: /api/exam')
     const aged = await ex()
     check('...and one that ages past 36 hours in memory stops being shown, without a new read', aged.r.status === 503 && /last 36 hours/.test(aged.text))
   }
+  check('a token the exam got no answer for is never counted as passed; a report from before the field reads as none unasked', summarizeExam(report({ metrics: { ...report().metrics, unasked: 40 } }), NOW)?.passed === 552 && summarizeExam(report(), NOW)?.passed === 592 && !summarizeExam(report({ metrics: { ...report().metrics, unasked: -1 } }), NOW) && !summarizeExam(report({ metrics: { ...report().metrics, unasked: 'x' } }), NOW))
   check('summarizeExam takes only version 1 with every field of its kind', summarizeExam(report(), NOW) && !summarizeExam({ ...report(), version: 2 }, NOW) && !summarizeExam(null, NOW) && !summarizeExam({ ...report(), set: null }, NOW))
   {
     let n = 0

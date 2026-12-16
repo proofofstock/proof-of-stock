@@ -1,0 +1,22 @@
+{
+  "_finding": "Coordinator, 16.12: tokens the exam got no answer for are never counted as passed on the site.",
+  "target": "apps/stocks-exam.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "unasked tokens counted as passed",
+      "find": "total - metrics.refused - failures - unasked)",
+      "replace": "total - metrics.refused - failures)",
+      "expect": "FAIL a token the exam got no answer for is never counted as passed"
+    },
+    {
+      "name": "a malformed unasked is accepted",
+      "find": "  if (unasked === undefined) return null\n",
+      "replace": "",
+      "expect": "FAIL a token the exam got no answer for is never counted as passed"
+    }
+  ]
+}

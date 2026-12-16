@@ -12,7 +12,7 @@
 //   C  strangers: the chains' own dollar and ETH tokens our pools pair with, and addresses derived from the date that
 //      were never deployed                                          -> listed: false, impostor null
 //   D  Base listed tokens asked on Robinhood Chain                  -> listed: false
-// Asked 50 at a time through GET /verify?addresses=, paced under the public rate limit.
+// Asked 50 at a time through GET /verify?addresses=, paced under the public rate limit by the units the site charges.
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
@@ -30,6 +30,52 @@ const ISSUERS = Object.freeze({
   robinhood: { issuer: 'robinhood', url: 'https://api.robinhood.com/rhj/assets', read: (b) => (Array.isArray(b?.assets) ? b.assets.map((a) => (Array.isArray(a.deployments) ? a.deployments : []).find((d) => String(d.chainId) === '4663')?.contractAddress).filter((x) => x != null).map((x) => ({ address: String(x).toLowerCase(), minted: null })) : null) },
 })
 const PAIRED_FROM = { base: '0xb20000000000000000000078ee7ce2fe4908108c', robinhood: '0x322f0929c4625ed5bad873c95208d54e1c003b2d' }
+// What the site charges a free client (apps/stocks-web.mjs limitGate): a call 1 unit, a passport 3, a batch of n addresses
+// ⌈n/10⌉, at most FREE_MINUTE_DEFAULT units in any 60 seconds unless /api says the free minute is raised. Past it the site
+// answers 402 (the pass's offer) or 429; a refused call costs nothing, so waiting the window out always lets it in again.
+export const UNITS = Object.freeze({ call: 1, passport: 3, batch: (n) => Math.max(1, Math.ceil(n / 10)) })
+export const FREE_MINUTE_DEFAULT = 60
+// The exam spends at most this share of the free minute, so a slow clock or a call it did not count never tips it over.
+export const MINUTE_SHARE = 0.8
+// A call refused for the rate is asked again after the site's Retry-After (60 s without one), this many times in all.
+export const RATE_TRIES = 3
+// ...and the whole run waits at most this long for the rate, so a site that stays over the minute fails the run well
+// inside the workflow's 20 minutes instead of being cut by its timeout with nothing said.
+export const RATE_WAIT_MAX_MS = 8 * 60_000
+// A run where more than half the set got no answer at all is no exam: it fails, and no report replaces the last one.
+export const UNASKED_MAX_SHARE = 0.5
+
+/** The free minute /api states (its "Free" tier), or null when the page does not say it plainly. */
+export function freeMinuteOf (html) {
+  const m = /class="ap-tier free"><span class="ap-tier-k">Free<\/span><b>(\d{1,4}) units<\/b>/.exec(String(html || ''))
+  const n = m ? Number(m[1]) : NaN
+  return Number.isInteger(n) && n >= 1 && n <= 600 ? n : null
+}
+
+/**
+ * Spends units under a sliding minute: take(u) waits until the units of the last 61 s plus u fit the budget. Its clock
+ * moves on by what it slept even when `now` does not (the tests' sleep returns at once), so it never spins.
+ */
+export function createPacer ({ perMinute = FREE_MINUTE_DEFAULT, now = Date.now, sleep, share = MINUTE_SHARE, windowMs = 61_000 } = {}) {
+  const budget = Math.max(1, Math.floor(perMinute * share)), spent = []
+  let ahead = -Infinity
+  const clock = () => Math.max(now(), ahead)
+  const wait = async (ms) => { const t = clock(); await sleep(ms); ahead = Math.max(ahead, t + ms) }
+  return {
+    budget,
+    wait,
+    async take (units) {
+      for (;;) {
+        while (spent.length && spent[0].at <= clock() - windowMs) spent.shift()
+        const used = spent.reduce((a, x) => a + x.u, 0)
+        if (!spent.length || used + units <= budget) { spent.push({ at: clock(), u: units }); return }
+        await wait(Math.max(1, spent[0].at + windowMs - clock()))
+      }
+    },
+  }
+}
+const retryAfterMs = (v) => { const n = Number(v); return Number.isFinite(n) && n >= 1 && n <= 600 ? n * 1000 : 60_000 }
+
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex')
 const pct = (n, d) => (d ? Math.round((n / d) * 10000) / 100 : null)
 
@@ -41,13 +87,28 @@ export function strangers (day, n = 10) {
 /**
  * @returns {Promise<object>} the report: { version, day, site, set: {...hashes, counts}, metrics, failures, timings }
  */
-export async function runExam ({ site = 'https://proofofstock.com', fetchImpl = globalThis.fetch, now = Date.now, pauseMs = 6000, replays = 10, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+export async function runExam ({ site = 'https://proofofstock.com', fetchImpl = globalThis.fetch, now = Date.now, replays = 10, perMinute = null, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   const S = site.replace(/\/+$/, '')
   const started = now(), day = new Date(started).toISOString().slice(0, 10)
   const get = async (url, init = {}) => {
     const t = now()
     const r = await fetchImpl(url, { signal: AbortSignal.timeout(30_000), headers: { accept: 'application/json', 'user-agent': 'proofofstock-exam' }, ...init })
-    return { status: r.status, body: await r.json().catch(() => null), ms: now() - t }
+    return { status: r.status, body: await r.json().catch(() => null), ms: now() - t, retryAfter: r.headers?.get?.('retry-after') ?? null }
+  }
+  // The site, asked within the free minute: every call paced by its units, and a 402 or 429 (the minute is spent) waited
+  // out and asked again, never scored. `rate: true` when it stayed refused.
+  let pacer = null, rateRefusals = 0, rateWaited = 0
+  const ask = async (url, units = UNITS.call) => {
+    for (let k = 1; ; k++) {
+      await pacer.take(units)
+      const r = await get(url)
+      if (r.status !== 402 && r.status !== 429) return r
+      rateRefusals++
+      const ms = retryAfterMs(r.retryAfter)
+      if (k >= RATE_TRIES || rateWaited + ms > RATE_WAIT_MAX_MS) return { ...r, rate: true }
+      rateWaited += ms
+      await pacer.wait(ms)
+    }
   }
   const failures = [], latencies = []
   const fail = (group, address, why) => failures.push({ group, address, why })
@@ -68,13 +129,21 @@ export async function runExam ({ site = 'https://proofofstock.com', fetchImpl = 
     if (!list) throw new Error(`${I.issuer} list could not be read (${why}); no exam without the truth`)
     truth[c] = { list, sha: addressesSha256(list) }
   }
+  // The free minute, as /api states it (a page, not metered); the default when it does not say.
+  let minute = Number.isInteger(perMinute) && perMinute > 0 ? perMinute : null
+  if (minute == null) {
+    try {
+      const r = await fetchImpl(S + '/api', { signal: AbortSignal.timeout(30_000), headers: { accept: 'text/html', 'user-agent': 'proofofstock-exam' } })
+      minute = r.status === 200 && typeof r.text === 'function' ? freeMinuteOf(await r.text()) : null
+    } catch (_) { minute = null }
+  }
+  pacer = createPacer({ perMinute: minute ?? FREE_MINUTE_DEFAULT, now, sleep })
   // 2. The look-alikes we flag (B) and the paired tokens (C).
-  const imp = (await get(S + '/api/impostors')).body?.chains || {}
+  const imp = (await ask(S + '/api/impostors')).body?.chains || {}
   const paired = {}
   for (const c of Object.keys(ISSUERS)) {
-    const p = await get(`${S}/api/passport?chain=${c}&address=${PAIRED_FROM[c]}`)
+    const p = await ask(`${S}/api/passport?chain=${c}&address=${PAIRED_FROM[c]}`, UNITS.passport)
     paired[c] = p.body?.sources?.pools_counted?.paired_with_addresses || []
-    await sleep(pauseMs)
   }
   // 3. The set.
   const set = []
@@ -86,27 +155,45 @@ export async function runExam ({ site = 'https://proofofstock.com', fetchImpl = 
   for (const t of truth.base.list.slice(0, 20)) set.push({ group: 'D', chain: 'robinhood', address: t.address, expect: { listed: false } })
   const setText = set.map((x) => `${x.group} ${x.chain} ${x.address}`).join('\n') + '\n'
 
-  // 4. Ask, 50 at a time per chain, paced.
+  // 4. Ask, 50 at a time per chain, paced by units.
+  // A batch is refused whole (503) when one address in it gets no verdict: a new listing held (listing-hold.mjs) names
+  // itself in the body. That address is the refusal; the rest are asked again in batches of 10, which cost what the 50
+  // did, so one held listing never refuses its 49 neighbours (16.12: they were, and the unpaced retries spent the minute).
   const answers = new Map(), proofs = {}
   let refusals = 0
   for (const c of Object.keys(ISSUERS)) {
     const addrs = [...new Set(set.filter((x) => x.chain === c).map((x) => x.address))]
-    for (let i = 0; i < addrs.length; i += 50) {
-      const part = addrs.slice(i, i + 50)
-      const r = await get(`${S}/verify?chain=${c}&addresses=${part.join(',')}`)
+    const queue = []
+    for (let i = 0; i < addrs.length; i += 50) queue.push(addrs.slice(i, i + 50))
+    while (queue.length) {
+      const part = queue.shift()
+      const r = await ask(`${S}/verify?chain=${c}&addresses=${part.join(',')}`, UNITS.batch(part.length))
+      if (r.rate) continue
       latencies.push(r.ms)
-      if (r.status === 503) { refusals += part.length; for (const a of part) answers.set(c + a, { refused: true }); continue }
+      if (r.status === 503) {
+        const named = typeof r.body?.address === 'string' && r.body.reason !== 'registry_unavailable' ? part.indexOf(r.body.address.toLowerCase()) : -1
+        if (named >= 0) {
+          refusals++
+          answers.set(c + part[named], { refused: true })
+          const rest = part.filter((_, j) => j !== named)
+          const tens = []
+          for (let j = 0; j < rest.length; j += 10) tens.push(rest.slice(j, j + 10))
+          queue.unshift(...tens)
+          continue
+        }
+        refusals += part.length; for (const a of part) answers.set(c + a, { refused: true }); continue
+      }
       if (r.status !== 200 || !Array.isArray(r.body?.results)) { for (const a of part) fail('?', a, `HTTP ${r.status}`); continue }
       proofs[c] = r.body.list_proof
       for (const x of r.body.results) answers.set(c + x.address, x)
-      if (i + 50 < addrs.length || c !== 'robinhood') await sleep(pauseMs)
     }
   }
   // 5. Score.
-  const m = { false_listed: 0, false_not_listed: 0, real_called_fake: 0, lookalikes: 0, lookalikes_caught: 0, minted_wrong: 0, refused: refusals, not_listed_while_refusing: 0, asked: 0 }
+  const m = { false_listed: 0, false_not_listed: 0, real_called_fake: 0, lookalikes: 0, lookalikes_caught: 0, minted_wrong: 0, refused: refusals, not_listed_while_refusing: 0, asked: 0, unasked: 0, rate_refused: 0 }
   for (const x of set) {
     const a = answers.get(x.chain + x.address)
-    if (!a) continue
+    // No answer at all: the free minute stayed spent, or the site failed (that one is a failure too, above).
+    if (!a) { m.unasked++; continue }
     if (a.refused) continue
     m.asked++
     if (x.expect.listed && a.listed !== true) { m.false_not_listed++; fail(x.group, x.address, 'on the issuer list, answered not listed') }
@@ -121,9 +208,8 @@ export async function runExam ({ site = 'https://proofofstock.com', fetchImpl = 
   const listProof = Object.fromEntries(Object.keys(ISSUERS).map((c) => [c, { ours: proofs[c]?.addresses_sha256 ?? null, issuer: truth[c].sha, match: proofs[c]?.addresses_sha256 === truth[c].sha }]))
   const replay = { tried: 0, onchain: 0, same_bytes: 0, none: 0 }
   for (const t of truth.base.list.filter((x) => x.minted).slice(0, replays)) {
-    const p = await get(`${S}/api/passport?chain=base&address=${t.address}`)
+    const p = await ask(`${S}/api/passport?chain=base&address=${t.address}`, UNITS.passport)
     const e = p.body?.latest?.price_evidence
-    await sleep(pauseMs / 2)
     if (!e) continue
     replay.tried++
     if (e.evidence !== 'onchain') { replay.none++; continue }
@@ -131,6 +217,7 @@ export async function runExam ({ site = 'https://proofofstock.com', fetchImpl = 
     const call = await get(e.rpc, { method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': 'proofofstock-exam' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_call', params: [{ to: e.multicall, data: e.calldata }, '0x' + Number(e.block_number).toString(16)] }) })
     if (call.body?.result === e.return_data) replay.same_bytes++; else fail('price', t.address, `evidence at block ${e.block_number} did not replay`)
   }
+  m.rate_refused = rateRefusals
   const sorted = [...latencies].sort((a, b) => a - b)
   const q = (p) => (sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))] : null)
   const counts = Object.fromEntries(['A', 'B', 'C', 'D'].map((g) => [g, set.filter((x) => x.group === g).length]))
@@ -141,6 +228,13 @@ export async function runExam ({ site = 'https://proofofstock.com', fetchImpl = 
     failures: failures.slice(0, 200), failures_total: failures.length,
     _set: setText,
   }
+}
+
+const setSize = (r) => Object.values(r.set.counts).reduce((a, b) => a + b, 0)
+/** Whether most of the set got no answer: then the run is no exam and publishes nothing. */
+export function tooFewAsked (r) {
+  const n = setSize(r)
+  return !n || r.metrics.unasked > n * UNASKED_MAX_SHARE
 }
 
 /** The report in words, for people: what was asked, what came back, what failed. */
@@ -156,7 +250,8 @@ export function reportMarkdown (r) {
     `| A real token called a fake | ${m.real_called_fake} | 0 |`,
     `| Look-alikes of the week flagged | ${m.lookalikes_caught} of ${m.lookalikes} | all |`,
     `| Coinbase "minted" agrees with total_supply | ${m.minted_wrong ? m.minted_wrong + ' wrong' : 'all'} | all |`,
-    `| Refused ("registry unavailable") | ${m.refused} | honest when it happens |`,
+    `| Refused ("registry unavailable", or a new listing held) | ${m.refused} | honest when it happens |`,
+    ...(m.unasked ? [`| Not asked (the free minute stayed spent, or the site failed) | ${m.unasked} | 0 |`] : []),
     `| Base list_proof equals the hash of Coinbase's list | ${yes(lp.base?.match)} | yes |`,
     `| Robinhood list_proof equals the hash of Robinhood's list | ${yes(lp.robinhood?.match)} | yes |`,
     `| Price evidence replayed on chain, same bytes | ${pe.same_bytes} of ${pe.onchain} on-chain (${pe.none} aggregator-only) | all on-chain |`,
@@ -171,6 +266,11 @@ if (isEntryPoint(import.meta.url)) {
   const arg = (k) => (process.argv.find((a) => a.startsWith(`--${k}=`)) || '').slice(k.length + 3) || null
   const out = arg('out') || 'exam'
   const r = await runExam({ site: arg('site') || 'https://proofofstock.com' })
+  if (tooFewAsked(r)) {
+    // No report: the last good one stays the site's, the run fails, and stp-health's exam:failed says so.
+    console.error(`the exam got no answer for ${r.metrics.unasked} of ${setSize(r)} tokens (${r.metrics.rate_refused} call(s) refused for the rate): no report`)
+    process.exit(1)
+  }
   fs.mkdirSync(out, { recursive: true })
   const { _set, ...report } = r
   fs.writeFileSync(path.join(out, `${r.day}.json`), JSON.stringify(report, null, 1) + '\n')

@@ -52,13 +52,17 @@ export function summarizeExam (r, now) {
     verify_ms: { p50: countOrNull(m.verify_ms?.p50), p95: countOrNull(m.verify_ms?.p95) },
   }
   const failures = count(r.failures_total)
+  // Tokens the exam got no answer for (scripts/exam.mjs metrics.unasked, since 16.12): never counted as passed. A report
+  // written before it has none, which is 0.
+  const unasked = m.unasked == null ? 0 : count(m.unasked)
+  if (unasked === undefined) return null
   const flat = [...Object.values(counts), ...Object.values(metrics).flatMap((v) => (v && typeof v === 'object' ? Object.values(v) : [v])), failures]
   if (flat.some((v) => v === undefined)) return null
   const total = counts.A + counts.B + counts.C + counts.D
   return {
     day: r.day, finished_at: new Date(finished).toISOString(), age_s: Math.max(0, Math.round((now - finished) / 1000)),
-    // A conservative score: every refusal and every failure (a price replay too) counts against a token.
-    total, passed: Math.max(0, total - metrics.refused - failures), failures_total: failures,
+    // A conservative score: every refusal, every failure (a price replay too) and every token not asked counts against it.
+    total, passed: Math.max(0, total - metrics.refused - failures - unasked), failures_total: failures,
     set: { counts, sha256: s.sha256 },
     metrics,
     report_url: EXAM_REPORTS_URL, report_day_url: `${EXAM_REPO}/blob/exam/reports/${r.day}.md`, rerun: 'node scripts/exam.mjs', repo: EXAM_REPO,

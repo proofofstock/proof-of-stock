@@ -1,0 +1,94 @@
+{
+  "_finding": "Coordinator, 16.12: after the exam ran again its report was degraded: one held new listing refused its whole batch, the exam asked on without a pause, the free minute was spent and the rest came back as the pass's offer, scored as site failures. The exam paces every call by the units the site charges, waits out a 402 or 429 and asks again, lets a held listing refuse only itself, and fails without a report when most of the set got no answer.",
+  "target": "scripts/exam.mjs",
+  "runner": [
+    "node",
+    "scripts/exam.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a rate refusal is returned at once, never waited out",
+      "find": "      if (r.status !== 402 && r.status !== 429) return r",
+      "replace": "      return r",
+      "expect": "FAIL a 402 for the rate is waited out"
+    },
+    {
+      "name": "a rate refusal is asked again without waiting",
+      "find": "      await pacer.wait(ms)",
+      "replace": "      void 0",
+      "expect": "FAIL a 402 for the rate is waited out"
+    },
+    {
+      "name": "Retry-After is ignored",
+      "find": "const retryAfterMs = (v) => { const n = Number(v); return Number.isFinite(n) && n >= 1 && n <= 600 ? n * 1000 : 60_000 }",
+      "replace": "const retryAfterMs = (v) => 60_000",
+      "expect": "FAIL ...and a Retry-After is honoured as the site gives it"
+    },
+    {
+      "name": "the pacer spends the whole minute",
+      "find": "export const MINUTE_SHARE = 0.8",
+      "replace": "export const MINUTE_SHARE = 1.2",
+      "expect": "FAIL a long list is asked whole within the free minute"
+    },
+    {
+      "name": "calls are not paced",
+      "find": "      await pacer.take(units)\n",
+      "replace": "",
+      "expect": "FAIL a long list is asked whole within the free minute"
+    },
+    {
+      "name": "a batch is charged as one unit",
+      "find": "batch: (n) => Math.max(1, Math.ceil(n / 10)) })",
+      "replace": "batch: (n) => 1 })",
+      "expect": "FAIL a long list is asked whole within the free minute"
+    },
+    {
+      "name": "a held listing refuses its whole batch again",
+      "find": "        if (named >= 0) {",
+      "replace": "        if (false) {",
+      "expect": "FAIL ...a held new listing refuses only itself"
+    },
+    {
+      "name": "a list the site cannot read is taken for a held listing",
+      "find": " && r.body.reason !== 'registry_unavailable' ? part",
+      "replace": " ? part",
+      "expect": "FAIL a list the site cannot read refuses its whole batch"
+    },
+    {
+      "name": "a stayed rate refusal is scored as a site failure",
+      "find": "      if (r.rate) continue\n",
+      "replace": "",
+      "expect": "FAIL a site that stays over the minute"
+    },
+    {
+      "name": "/api's free minute is not used",
+      "find": "  pacer = createPacer({ perMinute: minute ?? FREE_MINUTE_DEFAULT, now, sleep })",
+      "replace": "  pacer = createPacer({ perMinute: FREE_MINUTE_DEFAULT, now, sleep })",
+      "expect": "FAIL the pace follows the free minute /api states"
+    },
+    {
+      "name": "a run with most of the set unasked passes",
+      "find": "  return !n || r.metrics.unasked > n * UNASKED_MAX_SHARE",
+      "replace": "  return !n",
+      "expect": "FAIL a run with more than half the set unasked is no exam"
+    },
+    {
+      "name": "the run writes its report before it checks",
+      "find": "  if (tooFewAsked(r)) {",
+      "replace": "  if (false && tooFewAsked(r)) {",
+      "expect": "FAIL ...and such a run exits non-zero before it writes any report"
+    },
+    {
+      "name": "unasked tokens are not counted",
+      "find": "    if (!a) { m.unasked++; continue }",
+      "replace": "    if (!a) continue",
+      "expect": "FAIL a site that stays over the minute"
+    },
+    {
+      "name": "the run waits for the rate without end",
+      "find": "export const RATE_WAIT_MAX_MS = 8 * 60_000",
+      "replace": "export const RATE_WAIT_MAX_MS = Infinity",
+      "expect": "FAIL ...and the whole run waits at most 8 minutes for the rate"
+    }
+  ]
+}
