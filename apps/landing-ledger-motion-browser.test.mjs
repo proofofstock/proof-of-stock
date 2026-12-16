@@ -105,7 +105,7 @@ const SPY = `(() => {
   const orig = Element.prototype.animate
   Element.prototype.animate = function (frames, opts) {
     const props = [...new Set((Array.isArray(frames) ? frames : []).flatMap((f) => Object.keys(f)))]
-    window.__anims.push({ el: (this.className && typeof this.className === 'string' ? this.className : this.tagName), tag: this.tagName, props, delay: (opts && opts.delay) || 0 })
+    window.__anims.push({ el: (this.className && typeof this.className === 'string' ? this.className : this.tagName), tag: this.tagName, props, delay: (opts && opts.delay) || 0, at: performance.now() })
     return orig.call(this, frames, opts)
   }
   try {
@@ -118,6 +118,29 @@ const BOXES = `(() => [...document.querySelectorAll('#dry-live .cmp-step, #dry-l
 // The figure's own text, without the digits laid over it.
 const OWN = (k) => `(() => { const v = document.querySelector('[data-roll="${k}"]'); return v ? [...v.childNodes].filter((n) => n.nodeType === 3).map((n) => n.nodeValue).join('') : null })()`
 const SHOW = `document.getElementById('dry-live').scrollIntoView({ block: 'start' }); true`
+// Every frame, for each step whose figure counts: is its line on that figure seen, and are its words the answer's?
+// (lead, 16.12: such a line is held unseen until its count ends, and never written from a figure mid-count)
+const WATCH = `(() => {
+  const caps = [...document.querySelectorAll('#dry-live .cmp-step')].map((st) => ({ st, cap: st.querySelector('.cmp-cap'), val: st.querySelector('[data-roll]') })).filter((x) => x.cap && x.val)
+  const words = caps.map((x) => x.cap.textContent)
+  window.__watch = { frames: 0, counting: 0, bad: [] }
+  const tick = () => {
+    const w = window.__watch
+    w.frames++
+    caps.forEach((x, i) => {
+      const live = x.st.isConnected ? x : null
+      if (!live) return
+      const rolling = x.val.classList.contains('cmp-rolling')
+      const seen = Number(getComputedStyle(x.cap).opacity) > 0
+      if (rolling) w.counting++
+      if (rolling && seen) w.bad.push('seen while counting: ' + x.cap.textContent.trim())
+      if (x.cap.textContent !== words[i]) w.bad.push('words changed: ' + x.cap.textContent.trim())
+    })
+    if (w.frames < 400) requestAnimationFrame(tick)
+  }
+  requestAnimationFrame(tick)
+  return caps.length
+})()`
 
 let fresh = false
 try {
@@ -163,6 +186,7 @@ try {
     // The site's fonts are loaded first, so a font swapping in is not taken for the animation moving the layout.
     await js(`Promise.all([...document.fonts].map((f) => f.load().catch(() => null))).then(() => document.fonts.ready).then(() => true)`)
     const start = await js(BOXES)
+    const watched = await js(WATCH)
     await js(SHOW)
     await sleep(60)
     await sleep(640)
@@ -177,7 +201,13 @@ try {
     check(`${w}: every keyframe moves transform or opacity, nothing else`, anims.length > 10 && props.every((p) => ['offset', 'opacity', 'transform', 'easing'].includes(p)), props.join())
     const at = (sel) => anims.filter((a) => a.el.split(' ').includes(sel)).map((a) => a.delay)
     const pay = at('cmp-step-pay')[0], get = at('cmp-step-get')[0], back = at('cmp-step-back')[0], arrows = at('cmp-arrow'), cap = at('cmp-cap')
-    check(`${w}: the hero runs left to right: pay, arrow, get, arrow, sell back, then the loss`, pay === 0 && arrows.length === 2 && pay < arrows[0] && arrows[0] < get && get < arrows[1] && arrows[1] < back && cap.length === 1 && cap[0] > back && cap[0] <= 2400, JSON.stringify({ pay, arrows, get, back, cap }))
+    // Each step's line on its figure starts when its count ends (counts start 40 ms after their step and run 600 ms).
+    const t0 = (anims.find((a) => a.el.split(' ').includes('cmp-step-pay')) || {}).at || 0
+    const capAt = anims.filter((a) => a.el.split(' ').includes('cmp-cap')).map((a) => Math.round(a.at - t0))
+    check(`${w}: the hero runs left to right: pay, arrow, get, arrow, sell back, then the loss`, pay === 0 && arrows.length === 2 && pay < arrows[0] && arrows[0] < get && get < arrows[1] && arrows[1] < back && cap.length === 2 && cap.every((d) => d === 0) && capAt[0] >= get + 40 + 600 - 20 && capAt[1] >= back + 40 + 600 - 20 && capAt[1] <= 2400, JSON.stringify({ pay, arrows, get, back, capAt }))
+    const watch = await js('window.__watch')
+    check(`${w}: at every frame, a line on what a counted figure means is unseen while it counts, and its words are the answer's`, watched === 2 && watch.frames > 60 && watch.counting > 20 && watch.bad.length === 0, JSON.stringify({ watched, frames: watch.frames, counting: watch.counting, bad: watch.bad.slice(0, 3) }))
+    check(`${w}: ...and once counted, each line stands, seen`, await js(`[...document.querySelectorAll('#dry-live .cmp-cap')].every((c) => !c.classList.contains('cmp-settling') && getComputedStyle(c).opacity === '1')`))
     const rows = anims.filter((a) => a.tag === 'TR').map((a) => a.delay)
     const marks = anims.filter((a) => a.el.split(' ').includes('cmp-m')).map((a) => a.delay)
     check(`${w}: the rows come in one after another, about 60 ms apart`, rows.length === 7 && rows.every((d, i) => d === i * 60), rows.join())
@@ -201,6 +231,7 @@ try {
     await sleep(80)
     const s = await js(`(() => ({ anims: window.__anims.length, waiting: !!document.querySelector('.cmp-wait-hero, .cmp-wait-table, .cmp-roll, .cmp-rolling'), op: [...document.querySelectorAll('#dry-live .cmp-step, #dry-live .cmp-arrow, #dry-live .cmp-vs tbody tr')].map((e) => getComputedStyle(e).opacity).filter((o) => o !== '1').length, dot: getComputedStyle(document.querySelector('.cmp-live'), '::before').animationName }))()`)
     check(`${w}: under reduced motion nothing plays and the final values show at once`, s.anims === 0 && !s.waiting && s.op === 0 && s.dot === 'none' && (await js(OWN('get'))) === GET && (await js(OWN('back'))) === BACK, JSON.stringify(s))
+    check(`${w}: ...and so does each line on what a figure means, seen at once, in the answer's words`, await js(`[...document.querySelectorAll('#dry-live .cmp-cap')].every((c) => !c.classList.contains('cmp-settling') && getComputedStyle(c).opacity === '1') && document.querySelectorAll('#dry-live .cmp-cap').length === 2`))
   }
   await send('Emulation.setEmulatedMedia', { features: [] })
 
@@ -217,12 +248,15 @@ try {
     // The page asks again only after its interval; move its clock on, then bring the tab back to the front.
     await js(`(() => { const now = Date.now.bind(Date); Date.now = () => now() + 10 * 60e3; document.dispatchEvent(new Event('visibilitychange')); return true })()`)
     const swapped = await until(`document.querySelector('#dry-live .cmp-when time').getAttribute('datetime') !== ${JSON.stringify(before)}`, 5000)
+    const tickWatched = swapped ? await js(WATCH) : 0
     await sleep(120)
     const s = await js(`(() => ({ roll: !!document.querySelector('[data-roll="get"] .cmp-roll[aria-hidden="true"]'), glow: !!document.querySelector('[data-roll="get"] .cmp-glow'), backRoll: !!document.querySelector('[data-roll="back"] .cmp-roll') }))()`)
     check('a new time puts the fresh block in, its figures the new answer\'s at once', swapped && (await js(OWN('get'))) === GET2 && (await js(OWN('back'))) === BACK)
     check('the figure that changed ticks to its new value, lit for a moment', s.roll && s.glow, JSON.stringify(s))
     check('...and the one that did not change stays still', !s.backRoll, JSON.stringify(s))
     await sleep(1400)
+    const tw = await js('window.__watch')
+    check('while the changed figure ticks, its line is unseen, and its words are the new answer\'s', tickWatched === 2 && tw.counting > 3 && tw.bad.length === 0, JSON.stringify({ tickWatched, counting: tw.counting, bad: tw.bad.slice(0, 3) }))
     check('...and the tick ends on the new figure, with nothing left over', (await js(`!document.querySelector('.cmp-roll, .cmp-glow, .cmp-rolling')`)) && (await js(OWN('get'))) === GET2)
     check('the tick, too, moves transform and opacity only', (await js('window.__anims')).length > 0 && (await js('window.__anims')).every((a) => a.props.every((p) => ['offset', 'opacity', 'transform', 'easing'].includes(p))))
   }

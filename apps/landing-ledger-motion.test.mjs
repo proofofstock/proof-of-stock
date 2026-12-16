@@ -58,6 +58,10 @@ check('it takes back only the block it asked for: div#dry-live.cmp-sim, parsed i
 }
 check('the count\'s digits are aria-hidden and laid over the figure, never written into it', /roll\.setAttribute\('aria-hidden', 'true'\)/.test(code) && /val\.appendChild\(roll\)/.test(code) && !/val\.textContent =/.test(code) && !/\.nodeValue =/.test(code))
 check('it asks only while the tab is shown, at first every POLL_MS, and doubles the wait each time nothing is new, up to POLL_MAX_MS', /if \(asking \|\| document\.hidden \|\|/.test(code) && /var POLL_MS = 120e3/.test(code) && /var POLL_MAX_MS = 15 \* 60e3/.test(code) && /if \(Date\.now\(\) - lastAsk < wait\) return/.test(code) && /wait = fresh \? POLL_MS : Math\.min\(wait \* 2, POLL_MAX_MS\)/.test(code) && /cache: 'no-cache'/.test(code))
+// Lead, 16.12: a line that says what a counted figure means is never shown beside the figure still counting, and its
+// words are the server's: held unseen from the count's start, faded in on the frame it ends, never written here.
+check('the step\'s line on its figure waits for the count: held from its start, shown on the frame it ends', /var cap = step \? step\.querySelector\('\.cmp-cap'\) : null\n\s*if \(cap\) cap\.classList\.add\('cmp-settling'\)/.test(code) && /val\.classList\.remove\('cmp-rolling'\)\n\s*if \(cap\) \{\n\s*cap\.classList\.remove\('cmp-settling'\)\n\s*play\(cap, /.test(code))
+check('...and its words are never touched here: no text is written into it, none worked out from a figure', !/cap\.(?:textContent|innerText|nodeValue|data)\s*=|cap\.(?:append|prepend|replaceChildren|insertBefore|appendChild)\(/.test(code) && (code.match(/\.textContent = /g) || []).length === 2)
 check('nothing plays for prefers-reduced-motion', /if \(!canMove \|\| still\.matches\) return/.test(code) && (code.match(/still\.matches/g) || []).length >= 2)
 
 {
@@ -76,7 +80,8 @@ console.log('the stylesheet')
 {
   const own = css.split('\n').filter((l) => /\.cmp-(?:roll|glow|val|wait-|rolling)|cmp-step-get|cmp-step-back/.test(l)).join('\n')
   check('a part waits unseen only under .cmp-wait-*, which the script adds and takes away', /\.cmp-wait-hero \.cmp-step, \.cmp-wait-hero \.cmp-arrow, \.cmp-wait-table \.cmp-vs tbody tr \{ opacity: 0; \}/.test(css) && /classList\.add\(cls\)/.test(code) && /classList\.remove\(cls\)/.test(code))
-  check('under reduced motion everything shows at once and no digits are laid over', /@media \(prefers-reduced-motion: reduce\) \{ \.cmp-wait-hero \.cmp-step, \.cmp-wait-hero \.cmp-arrow, \.cmp-wait-table \.cmp-vs tbody tr \{ opacity: 1; \} \.cmp-roll, \.cmp-glow \{ display: none; \} \.cmp-val\.cmp-rolling \{ color: inherit; \} \}/.test(css))
+  check('under reduced motion everything shows at once and no digits are laid over', /@media \(prefers-reduced-motion: reduce\) \{ \.cmp-wait-hero \.cmp-step, \.cmp-wait-hero \.cmp-arrow, \.cmp-wait-table \.cmp-vs tbody tr \{ opacity: 1; \} \.cmp-roll, \.cmp-glow \{ display: none; \} \.cmp-val\.cmp-rolling \{ color: inherit; \} \.cmp-cap\.cmp-settling \{ opacity: 1; \} \}/.test(css))
+  check('a line on what a counted figure means is held unseen while it counts', /\n\.cmp-cap\.cmp-settling \{ opacity: 0; \}/.test(css))
   check('the digits and the glow sit out of the flow, so nothing shifts', /\.cmp-roll \{ position: absolute;/.test(css) && /\.cmp-glow \{ position: absolute;/.test(css) && /\.cmp-val \{ position: relative; display: inline-block; \}/.test(css))
   check('the arrows draw from their start: across on a wide screen, down on a phone', /\.cmp-arrow \{ transform-origin: left center; \}/.test(css) && /\.cmp-arrow \{ width: 2px; height: 20px; margin: 10px 0 10px 8px; transform-origin: center top; \}/.test(css))
   check('its colours are the theme\'s, never one of its own', own.length > 200 && !/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i.test(own) && !/#[0-9a-f]{3,8}\b|rgba?\(/i.test(code))

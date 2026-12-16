@@ -709,10 +709,12 @@ html:has(.tape) { scroll-padding-top: 72px; } /* the landing only: docs headings
 .cmp-step-get, .cmp-step-back { min-width: 0; }
 .cmp-val { position: relative; display: inline-block; }
 .cmp-val.cmp-rolling { color: transparent; }
+/* The line on what a counted figure means waits, unseen, until its figure has stopped counting (motion.js count). */
+.cmp-cap.cmp-settling { opacity: 0; }
 .cmp-roll { position: absolute; left: 0; top: 0; white-space: nowrap; color: var(--text); font-variant-numeric: tabular-nums; pointer-events: none; }
 .cmp-glow { position: absolute; inset: -2px -6px; border-radius: 4px; background: color-mix(in srgb, var(--accent-hi) 22%, transparent); opacity: 0; pointer-events: none; }
 .cmp-wait-hero .cmp-step, .cmp-wait-hero .cmp-arrow, .cmp-wait-table .cmp-vs tbody tr { opacity: 0; }
-@media (prefers-reduced-motion: reduce) { .cmp-wait-hero .cmp-step, .cmp-wait-hero .cmp-arrow, .cmp-wait-table .cmp-vs tbody tr { opacity: 1; } .cmp-roll, .cmp-glow { display: none; } .cmp-val.cmp-rolling { color: inherit; } }
+@media (prefers-reduced-motion: reduce) { .cmp-wait-hero .cmp-step, .cmp-wait-hero .cmp-arrow, .cmp-wait-table .cmp-vs tbody tr { opacity: 1; } .cmp-roll, .cmp-glow { display: none; } .cmp-val.cmp-rolling { color: inherit; } .cmp-cap.cmp-settling { opacity: 1; } }
 .cmp-vs { width: 100%; margin-top: 18px; border: 1px solid var(--line); border-radius: 8px; border-collapse: separate; border-spacing: 0; overflow: hidden; table-layout: fixed; }
 .cmp-vs th, .cmp-vs td { padding: 10px 18px; border-top: 1px solid var(--line); text-align: left; vertical-align: middle; font: var(--fs-body)/1.4 var(--sans); color: var(--text); min-width: 0; overflow-wrap: anywhere; }
 .cmp-vs thead th { border-top: 0; padding-top: 14px; padding-bottom: 14px; }

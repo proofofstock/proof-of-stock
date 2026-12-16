@@ -1,0 +1,34 @@
+{
+  "_finding": "Lead, 16.12: a line that says what a counted figure means (\"That's X% above the real share price\", \"You'd lose N¢\") is never seen beside its figure still counting; it is the server's words for the final figure, held unseen until the count ends, then faded in; with no motion it stands at once.",
+  "target": "apps/stocks-web/motion.js",
+  "runner": [
+    "node",
+    "apps/landing-ledger-motion-browser.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the line is seen while its figure counts",
+      "find": "    if (cap) cap.classList.add('cmp-settling')\n",
+      "replace": "",
+      "expect": "FAIL 1280: at every frame, a line on what a counted figure means is unseen while it counts"
+    },
+    {
+      "name": "the line is worked out from the figure mid-count",
+      "find": "      roll.textContent = format(fig, from + (fig.value - from) * e)",
+      "replace": "      roll.textContent = format(fig, from + (fig.value - from) * e)\n      if (cap) { var bb = cap.querySelector('b'); if (bb) bb.textContent = format(fig, from + (fig.value - from) * e) }",
+      "expect": "FAIL 1280: at every frame, a line on what a counted figure means is unseen while it counts, and its words are the answer's"
+    },
+    {
+      "name": "the line is never let go",
+      "find": "        cap.classList.remove('cmp-settling')\n",
+      "replace": "",
+      "expect": "FAIL 1280: ...and once counted, each line stands, seen"
+    },
+    {
+      "name": "the line comes in on a timer of its own, not when its count ends",
+      "find": "        play(cap, [{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], 0, 360)",
+      "replace": "        play(cap, [{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], 900, 360)",
+      "expect": "FAIL 1280: the hero runs left to right"
+    }
+  ]
+}

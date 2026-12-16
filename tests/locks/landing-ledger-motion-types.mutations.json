@@ -29,6 +29,18 @@
       "find": "if (asking || document.hidden ||",
       "replace": "if (asking ||",
       "expect": "FAIL it asks only while the tab is shown"
+    },
+    {
+      "name": "the count writes into the line on its figure",
+      "find": "      if (roll.parentNode) roll.parentNode.removeChild(roll)",
+      "replace": "      if (cap) cap.textContent = roll.textContent\n      if (roll.parentNode) roll.parentNode.removeChild(roll)",
+      "expect": "FAIL ...and its words are never touched here"
+    },
+    {
+      "name": "the line is not held from the count's start",
+      "find": "    if (cap) cap.classList.add('cmp-settling')",
+      "replace": "    if (cap && false) cap.classList.add('cmp-settling')",
+      "expect": "FAIL the step's line on its figure waits for the count"
     }
   ]
 }

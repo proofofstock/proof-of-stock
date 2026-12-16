@@ -17,6 +17,18 @@
       "find": ".cmp-glow { position: absolute; inset: -2px -6px; border-radius: 4px; background: color-mix(in srgb, var(--accent-hi) 22%, transparent);",
       "replace": ".cmp-glow { position: absolute; inset: -2px -6px; border-radius: 4px; background: #2a3f1a;",
       "expect": "FAIL its colours are the theme's"
+    },
+    {
+      "name": "a line on a counted figure is no longer held while it counts",
+      "find": "\n.cmp-cap.cmp-settling { opacity: 0; }",
+      "replace": "\n.cmp-cap.cmp-settling { opacity: 0.6; }",
+      "expect": "FAIL a line on what a counted figure means is held unseen while it counts"
+    },
+    {
+      "name": "under reduced motion a held line stays unseen",
+      "find": " .cmp-cap.cmp-settling { opacity: 1; } }",
+      "replace": " }",
+      "expect": "FAIL under reduced motion everything shows at once"
     }
   ]
 }

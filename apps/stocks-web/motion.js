@@ -8,7 +8,8 @@
 // is what a screen reader, a crawler and a reader without script get. This only tells the same story in about two
 // seconds, once, when the block scrolls into view:
 //   the hero, left to right: $100 appears; the arrow draws to YOU GET and the tokens count up from 0; the arrow draws to
-//   SELL STRAIGHT BACK and the dollars count up; "You'd lose N¢" comes in last;
+//   SELL STRAIGHT BACK and the dollars count up; each step's line on what its figure means comes in once its count
+//   ends, so "You'd lose N¢" comes in last;
 //   the table: the rows come in one after another, the checker's marks with them, then our marks pop in one by one.
 // And while the page is open it asks for the block again now and then: when the answer's time has changed, the new block
 // takes the old one's place, and each figure that changed ticks from its old value to its new one, lit for a moment.
@@ -16,6 +17,10 @@
 // ⚠ THE FIGURES IN THE PAGE ARE NEVER REWRITTEN BY THE COUNT. A count is aria-hidden digits laid over the real text
 //   (.cmp-roll), which is only made transparent while they run, and taken away after. The digits are worked out from
 //   the real text itself, so the count ends exactly on it.
+// ⚠ A LINE THAT SAYS WHAT A COUNTED FIGURE MEANS IS NEVER SHOWN BESIDE A FIGURE STILL COUNTING. "That's X% above the
+//   real share price" and "You'd lose N¢" (the step's .cmp-cap) are the server's words for the answer's final figures:
+//   while their figure counts they are held unseen (.cmp-settling), and they fade in on the frame the count ends. Their
+//   text is never touched or worked out here. Without motion there is no count, so they stand at once.
 // ⚠ TRANSFORM AND OPACITY ONLY, AND NOTHING MOVES THE LAYOUT. Every animation is the browser's own (Web Animations) on
 //   transform and opacity; the digits sit in a box taken out of the flow. CLS stays 0.
 // ⚠ NOTHING MOVES FOR prefers-reduced-motion: the block then stands as written, and a fresh answer is put in at once.
@@ -86,6 +91,9 @@
     var f = parseFigure(val.textContent || '')
     if (!f) return
     var fig = f
+    var step = val.closest('.cmp-step')
+    var cap = step ? step.querySelector('.cmp-cap') : null
+    if (cap) cap.classList.add('cmp-settling')
     var roll = document.createElement('span')
     roll.className = 'cmp-roll'
     roll.setAttribute('aria-hidden', 'true')
@@ -110,6 +118,10 @@
       if (k < 1) { window.requestAnimationFrame(frame); return }
       if (roll.parentNode) roll.parentNode.removeChild(roll)
       val.classList.remove('cmp-rolling')
+      if (cap) {
+        cap.classList.remove('cmp-settling')
+        play(cap, [{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], 0, 360)
+      }
     }
     window.requestAnimationFrame(frame)
   }
@@ -142,7 +154,6 @@
     play(b.querySelector('.cmp-step-back'), [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], 1320, 320)
     var back = rollOf(b, 'back')
     if (back) count(back, 0, 1360, false)
-    play(b.querySelector('.cmp-step-back .cmp-cap'), [{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], 1980, 360)
   }
 
   /**
