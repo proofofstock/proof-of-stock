@@ -1,0 +1,58 @@
+{
+  "_finding": "Coordinator, 16.12: /.well-known/mcp/server-card.json answered 404. The card follows SEP-2127 schema v1, is built from server.json and the live tools/list, and carries nothing the public list does not.",
+  "target": "apps/mcp-server-card.mjs",
+  "runner": [
+    "node",
+    "apps/mcp-server-card.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the tools move to the card's top level, where the SEP keeps them out",
+      "find": "  card._meta = { [SERVER_CARD_TOOLS_KEY]: tools.map((t) => ({ name: t.name, description: oneLineOf(t.description) })) }",
+      "replace": "  card._meta = { [SERVER_CARD_TOOLS_KEY]: tools.map((t) => ({ name: t.name, description: oneLineOf(t.description) })) }; card.tools = card._meta[SERVER_CARD_TOOLS_KEY]",
+      "expect": "FAIL only the schema's own fields at the top"
+    },
+    {
+      "name": "a tool's whole description instead of its first line",
+      "find": "description: oneLineOf(t.description) }))",
+      "replace": "description: t.description }))",
+      "expect": "FAIL ...each with one line"
+    },
+    {
+      "name": "a tool's input schema rides along",
+      "find": "({ name: t.name, description: oneLineOf(t.description) })",
+      "replace": "({ name: t.name, description: oneLineOf(t.description), inputSchema: t.inputSchema })",
+      "expect": "FAIL ...and nothing else per tool"
+    },
+    {
+      "name": "the version is written in, not read from server.json",
+      "find": "    version: sj.version,\n",
+      "replace": "    version: '0.0.0',\n",
+      "expect": "FAIL version is server.json's"
+    },
+    {
+      "name": "the endpoint is production's whatever the host",
+      "find": "url: `${origin}/mcp`",
+      "replace": "url: 'https://proofofstock.com/mcp'",
+      "expect": "FAIL one remote"
+    },
+    {
+      "name": "the $schema names another version",
+      "find": "schemas/v1/server-card.schema.json'",
+      "replace": "schemas/v0/server-card.schema.json'",
+      "expect": "FAIL $schema is the v1"
+    },
+    {
+      "name": "the card is not readable from another origin",
+      "find": "  'access-control-allow-origin': '*',\n  'access-control-allow-methods': 'GET',",
+      "replace": "  'access-control-allow-methods': 'GET',",
+      "expect": "FAIL ...readable from any origin"
+    },
+    {
+      "name": "the one line runs to the last sentence",
+      "find": "text.match(/^.*?[.?!](?=\\s|$)/)",
+      "replace": "text.match(/^.*[.?!](?=\\s|$)/)",
+      "expect": "FAIL a description is cut at its first sentence"
+    }
+  ]
+}

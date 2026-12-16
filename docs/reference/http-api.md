@@ -87,6 +87,13 @@ entry in the official MCP registry (by its own address) and links to `/server.js
 It is our own file: no MCP specification defines that path. `/server.json` is the file we publish to the registry,
 byte for byte.
 
+The MCP Server Card, as SEP-2127 (MCP Server Cards, schema v1) defines it, answers at `/.well-known/mcp/server-card.json`
+and at `/mcp/server-card`, the place the SEP recommends: the name, title, description and version from `/server.json`,
+the endpoint (`streamable-http` at `/mcp`) with the protocol versions the server speaks, and each tool of `tools/list`
+with the first sentence of its description, under `_meta["com.proofofstock/tools"]` (the SEP keeps tools out of the
+card's own fields). Plain JSON, or `application/mcp-server-card+json` when asked for; readable from any origin, cached
+for an hour, with an ETag that answers `If-None-Match` with a 304.
+
 ---
 
 ### `next` and `fix`

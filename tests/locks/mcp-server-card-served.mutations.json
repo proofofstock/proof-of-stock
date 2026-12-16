@@ -1,0 +1,46 @@
+{
+  "_finding": "Coordinator, 16.12: the site serves the MCP Server Card at both paths, with the SEP's ETag and preflight, and llms.txt and mcp.json link it.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/mcp-server-card.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "llms.txt stops linking the card",
+      "find": "    `- [MCP server card](${origin}/.well-known/mcp/server-card.json): the MCP Server Card (SEP-2127), also at ${origin}/mcp/server-card; name, version, endpoint and each tool in one line`,\n",
+      "replace": "",
+      "expect": "FAIL llms.txt links the card"
+    },
+    {
+      "name": "mcp.json stops pointing to the card",
+      "find": "    server_card: `${origin}/.well-known/mcp/server-card.json`,\n",
+      "replace": "",
+      "expect": "FAIL /.well-known/mcp.json points to it too"
+    },
+    {
+      "name": "the card leaves out a tool",
+      "find": "tools: toolsFor(24), origin: publicOrigin + publicPath, protocolVersions: SUPPORTED_VERSIONS",
+      "replace": "tools: toolsFor(24).slice(1), origin: publicOrigin + publicPath, protocolVersions: SUPPORTED_VERSIONS",
+      "expect": "FAIL the card names every tool"
+    },
+    {
+      "name": "a matching ETag is sent the whole card again",
+      "find": ".includes(mcpCard.etag)) return send(res, 304",
+      "replace": ".includes('\"never\"')) return send(res, 304",
+      "expect": "FAIL ...the same ETag back gets a 304"
+    },
+    {
+      "name": "the card's preflight falls to the GET-only refusal",
+      "find": "if (req.method === 'OPTIONS' && SERVER_CARD_PATHS.some(",
+      "replace": "if (false && SERVER_CARD_PATHS.some(",
+      "expect": "FAIL ...a CORS preflight"
+    },
+    {
+      "name": "the SEP's media type is never sent",
+      "find": "? SERVER_CARD_TYPE : 'application/json; charset=utf-8'",
+      "replace": "? 'application/json; charset=utf-8' : 'application/json; charset=utf-8'",
+      "expect": "FAIL ...a client that asks for application/mcp-server-card+json"
+    }
+  ]
+}

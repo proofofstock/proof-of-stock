@@ -29,7 +29,7 @@ function world (broken = null, calls = []) {
     const moved = old && ((broken === 'xyz-301' && old === '/denylist.json') || (broken === 'frozen-301' && old.startsWith('/api/list/')) || (broken === 'rh-frozen-301' && old.endsWith('c'.repeat(64) + '/addresses')) || (broken === 'mcp-308' && old === '/mcp' && post) || (broken === 'badge-301' && /^\/agent-test\/at_[0-9a-f]{32}\/badge\.svg$/.test(old)) || (broken === 'simulate-get-301' && old === '/api/simulate' && !post) || (broken === 'answers-308' && old.endsWith('/answers') && post))
     if (moved && init.redirect === 'manual') return { status: old === '/mcp' ? 308 : 301, ok: false, headers: new Headers({ location: 'https://proofofstock.com' + old }), json: async () => null, text: async () => '' }
     if (old && old.startsWith('/api/list/')) return { status: 200, ok: true, text: async () => CB.join('\n') + '\n' }
-    if (old === '/tokenlist.json' || old === '/denylist.json' || old === '/badge.svg' || old === '/.well-known/mcp-registry-auth' || old === '/.well-known/security.txt' || old === '/anchors/') return { status: 200, ok: true, text: async () => 'x' }
+    if (old === '/tokenlist.json' || old === '/denylist.json' || old === '/badge.svg' || old === '/.well-known/mcp-registry-auth' || old === '/.well-known/security.txt' || old === '/.well-known/mcp/server-card.json' || old === '/anchors/') return { status: 200, ok: true, text: async () => 'x' }
     if (old === '/api/simulate') return broken === 'simulate-503' && post ? json(503, { error: 'busy' }) : json(400, { error: 'chain is required' })
     if (old === '/api/exam/badge.json') return broken === 'exam-500' ? json(500, {}) : json(200, { label: 'exam' })
     if (old && old.includes('agent-test')) return json(404, { error: 'not found' })

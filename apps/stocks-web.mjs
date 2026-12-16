@@ -94,6 +94,7 @@ import { canonicalRegistry } from '../evm/core/stocks/history.mjs'
 import { isIsoTime } from '../scripts/lib/mcp-args.mjs'
 import { canonicalTool } from '../scripts/lib/mcp-tool-aliases.mjs'
 import { AGENT_REGISTRATION_PATH, AGENT_REGISTRATION_TEXT } from './erc8004.mjs'
+import { serverCard, servedCard, SERVER_CARD_PATHS, SERVER_CARD_HEADERS, SERVER_CARD_TYPE } from './mcp-server-card.mjs'
 import { createOldNameCounter } from './stocks-old-tool-names.mjs'
 import { statusPage, usageOf } from './stocks-status.mjs'
 import { trustStripOf, trustStripHtml, withTrustStrip, WINDOW_DAYS as STRIP_DAYS } from './stocks-trust-strip.mjs'
@@ -409,6 +410,7 @@ export function mcpDiscovery ({ origin, version, tools, openapi }) {
     tools_reference: `${origin}/docs/reference/tools.md`,
     registry: { name: MCP_REGISTRY_NAME, entry: MCP_REGISTRY_ENTRY, search: MCP_REGISTRY_SEARCH, earlier_name: 'xyz.proofofstock/proof-of-stock (our older domain, still ours)' },
     server_json: `${origin}/server.json`,
+    server_card: `${origin}/.well-known/mcp/server-card.json`,
     glama: GLAMA_PAGE,
     llms_txt: `${origin}/llms.txt`,
     openapi: openapi ? `${origin}/openapi.json` : null,
@@ -433,6 +435,7 @@ export function llmsTxt (docs, origin, version, passLine = null, { openapi = fal
     `- [MCP server](${origin}/mcp): Streamable HTTP, POST one JSON-RPC message, no key or account` + (docs.has('reference/tools.md') ? `; tools: ${origin}/docs/reference/tools.md` : '') + `. Its tools: ${toolsFor(24).map((x) => x.name).join(', ')}`,
     `- [Our entry in the official MCP registry](${MCP_REGISTRY_ENTRY}): ${MCP_REGISTRY_NAME}, one GET returns it; [the search](${MCP_REGISTRY_SEARCH}) also returns the earlier entries, named xyz.proofofstock, our older domain, still ours`,
     `- [MCP discovery](${origin}/.well-known/mcp.json): the endpoint, transport, tools and registry entry as JSON; [server.json](${origin}/server.json) as published to the registry`,
+    `- [MCP server card](${origin}/.well-known/mcp/server-card.json): the MCP Server Card (SEP-2127), also at ${origin}/mcp/server-card; name, version, endpoint and each tool in one line`,
     openapi ? `- [OpenAPI](${origin}/openapi.json): the paid HTTP routes, each with its x402 price` : null,
     `- [Live status](${origin}/api/status): JSON per chain, how old the issuer list, the price readings and the look-alike flags are, and any read that failed`,
     passLine,
@@ -755,6 +758,8 @@ export function createStocksWeb ({
     : null
   const llms = llmsTxt(docs, publicOrigin + publicPath, appVersion, passLine, { openapi: Boolean(openApi) })
   const mcpWellKnown = mcpDiscovery({ origin: publicOrigin + publicPath, version: appVersion, tools: toolsFor(24), openapi: Boolean(openApi) })
+  // The MCP Server Card (SEP-2127, apps/mcp-server-card.mjs): from server.json and the live tool list, built once.
+  const mcpCard = (() => { try { return servedCard(serverCard({ serverJson: JSON.parse(SERVER_JSON_TEXT), tools: toolsFor(24), origin: publicOrigin + publicPath, protocolVersions: SUPPORTED_VERSIONS })) } catch (_) { return null } })()
   // One file holds every page, so a relative link would resolve against /llms-full.txt and 404: each is made absolute
   // against its own page first. An in-page anchor (#x) points at that page's URL too.
   const absLinks = (k, t) => t.replace(/\]\((?!https?:|mailto:)([^)\s]+)\)/g, (m, href) => {
@@ -2565,6 +2570,8 @@ export function createStocksWeb ({
       const out = await agentTest.handle(req.method, url.pathname.slice(BASE_PATH.length), () => readJsonBody(req), clientKey(clientIp(req)))
       if (out) { const [s, b, extra = {}, raw] = out; return raw ? send(res, s, b, 'application/json; charset=utf-8', extra) : send(res, s, b, undefined, extra) }
     }
+    // The server card's CORS preflight (SEP-2127 lets a client send If-None-Match): before the GET-only rule.
+    if (req.method === 'OPTIONS' && SERVER_CARD_PATHS.some((p) => url.pathname === BASE_PATH + p)) return send(res, 204, '', 'text/plain', SERVER_CARD_HEADERS)
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, { error: 'method not allowed' }, undefined, { allow: 'GET, HEAD' })
     // A release that cannot read any issuer registry answers every lookup with 503: it must fail the deploy gate, not pass.
     if (url.pathname === '/healthz') {
@@ -2643,6 +2650,15 @@ export function createStocksWeb ({
     // Where the MCP server is, for an agent that looks there first (owner, 08.12: an agent once concluded we were not in
     // the registry). Our own shape, which says so; server.json is the registry's format, served as published.
     if (sub === '/.well-known/mcp.json') return send(res, 200, mcpWellKnown, undefined, { 'cache-control': 'public, max-age=3600', 'access-control-allow-origin': '*' })
+    // The MCP Server Card (SEP-2127): at <endpoint>/server-card, as the SEP recommends, and at the well-known path. Plain
+    // JSON unless the client asks for the SEP's media type; a matching If-None-Match gets a 304.
+    if (SERVER_CARD_PATHS.includes(sub)) {
+      if (!mcpCard) return send(res, 404, { error: 'not found' })
+      const cardHeaders = { ...SERVER_CARD_HEADERS, etag: mcpCard.etag, vary: 'Accept' }
+      if (String(req.headers['if-none-match'] || '').split(',').map((t) => t.trim().replace(/^W\//, '')).includes(mcpCard.etag)) return send(res, 304, '', 'text/plain', cardHeaders)
+      const cardType = String(req.headers.accept || '').includes(SERVER_CARD_TYPE) ? SERVER_CARD_TYPE : 'application/json; charset=utf-8'
+      return send(res, 200, mcpCard.body, cardType, cardHeaders)
+    }
     // Our ERC-8004 registration file (apps/erc8004.mjs): the agentURI of our entry in the Identity Registry on Robinhood
     // Chain, at the path the spec names for proving the endpoint domain is the agent's. Served as committed.
     if (sub === AGENT_REGISTRATION_PATH) return AGENT_REGISTRATION_TEXT ? send(res, 200, AGENT_REGISTRATION_TEXT, 'application/json; charset=utf-8', { 'cache-control': 'public, max-age=3600', 'access-control-allow-origin': '*' }) : send(res, 404, { error: 'not found' })
