@@ -10,7 +10,7 @@
       "name": "the CSP lets the page reach any host",
       "find": "`connect-src 'self' ${DEMO_HOSTS.join(' ')}`",
       "replace": "`connect-src *`",
-      "expect": "FAIL connect-src gains exactly those two"
+      "expect": "FAIL connect-src gains exactly those three"
     },
     {
       "name": "the page opens on the developer view, not plain words",
@@ -49,9 +49,9 @@
       "expect": "FAIL the wallet field sits in a developer-only block"
     },
     {
-      "name": "Base's RPC is let back into the CSP, though the page no longer reads the chain itself",
-      "find": "export const DEMO_HOSTS = Object.freeze([new URL(GECKO).origin, new URL(KYBER).origin])",
-      "replace": "export const DEMO_HOSTS = Object.freeze([new URL(GECKO).origin, new URL(KYBER).origin, 'https://mainnet.base.org'])",
+      "name": "the guard's Base node is dropped from the CSP again (every check unknown in a browser, 09.12 to 16.12)",
+      "find": "export const DEMO_HOSTS = Object.freeze([new URL(GECKO).origin, new URL(KYBER).origin, new URL(BASE_RPC).origin])",
+      "replace": "export const DEMO_HOSTS = Object.freeze([new URL(GECKO).origin, new URL(KYBER).origin])",
       "expect": "FAIL the hosts are the examples' own"
     },
     {

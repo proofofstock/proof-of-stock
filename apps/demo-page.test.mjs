@@ -8,6 +8,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { BASE_RPC } from '../packages/proofofstock-guard/index.mjs'
 import { createStocksWeb, SECURITY_HEADERS } from './stocks-web.mjs'
 import { demoPage, demoCsp, DEMO_HOSTS, DEMO_STOCKS, DEMO_AMOUNTS, VIEWS, STEPS } from './stocks-demo-page.mjs'
 import { TABS } from './stocks-nav.mjs'
@@ -49,8 +50,8 @@ console.log('the page itself')
 console.log('the CSP: two more hosts, on this page only')
 {
   const base = directives(SECURITY_HEADERS['content-security-policy']), demo = directives(demoCsp(SECURITY_HEADERS['content-security-policy']))
-  check('the hosts are the examples\' own: GeckoTerminal\'s search and KyberSwap\'s aggregator (the swap built for a wallet)', DEMO_HOSTS.join() === [new URL(GECKO).origin, new URL(KYBER).origin].join() && DEMO_HOSTS.every((h) => /^https:\/\/[a-z0-9.-]+$/.test(h)))
-  check('connect-src gains exactly those two', demo['connect-src'] === `'self' ${DEMO_HOSTS.join(' ')}`, demo['connect-src'])
+  check('the hosts are the examples\' own, and the guard\'s: GeckoTerminal\'s search, KyberSwap\'s aggregator (the swap built for a wallet) and the Base node the guard reads the pause from', DEMO_HOSTS.join() === [new URL(GECKO).origin, new URL(KYBER).origin, new URL(BASE_RPC).origin].join() && DEMO_HOSTS.every((h) => /^https:\/\/[a-z0-9.-]+$/.test(h)))
+  check('connect-src gains exactly those three', demo['connect-src'] === `'self' ${DEMO_HOSTS.join(' ')}`, demo['connect-src'])
   check('...and every other directive is the site\'s, unchanged', Object.keys(base).every((k) => k === 'connect-src' || base[k] === demo[k]) && Object.keys(demo).length === Object.keys(base).length)
 }
 

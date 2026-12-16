@@ -23,6 +23,7 @@
 import { siteBar, siteFoot } from './stocks-nav.mjs'
 import { KYBER } from '../packages/proofofstock-guard/examples/agent-buy.mjs'
 import { GECKO } from '../packages/proofofstock-guard/examples/agent-search.mjs'
+import { BASE_RPC } from '../packages/proofofstock-guard/index.mjs'
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 
@@ -37,8 +38,10 @@ export const DEMO_STOCKS = Object.freeze([
 ])
 /** The quick amounts under the field, in USDC (owner, 26.11). */
 export const DEMO_AMOUNTS = Object.freeze([10, 100, 1000, 10000])
-/** The only hosts outside ours the page may reach: the search, and the route of the unsigned swap. Taken from the examples. */
-export const DEMO_HOSTS = Object.freeze([new URL(GECKO).origin, new URL(KYBER).origin])
+/** The only hosts outside ours the page may reach: the search, the route of the unsigned swap, and the Base node the
+ * guard reads the issuer's pause and the sequencer from (guard 0.5.0, #388: without it every check came back unknown,
+ * 09.12 to 16.12). Taken from the examples and the guard, so they cannot drift. */
+export const DEMO_HOSTS = Object.freeze([new URL(GECKO).origin, new URL(KYBER).origin, new URL(BASE_RPC).origin])
 /** The site's CSP with connect-src widened to DEMO_HOSTS, and nothing else changed. */
 export const demoCsp = (csp) => csp.replace("connect-src 'self'", `connect-src 'self' ${DEMO_HOSTS.join(' ')}`)
 
