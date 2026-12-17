@@ -23,13 +23,30 @@
       "find": "const noStore = { ...cors, 'cache-control': 'private, no-store' }",
       "replace": "const noStore = { ...cors, 'cache-control': 'public, max-age=300' }",
       "expect": "FAIL paid: 200, never cached by anyone"
-    }
-  ,
+    },
     {
       "name": "a module that cannot name a pass's end sells the series",
       "find": "if (!x402.enabled || typeof x402.passUntil !== 'function') return send(",
       "replace": "if (!x402.enabled) return send(",
       "expect": "FAIL a payment module without passUntil does not sell the series"
+    },
+    {
+      "name": "a bare unpaid GET gets the 400, not the offer (x402scan cannot list the route)",
+      "find": "if (await passGate(req, res, { cors, why: `the history series is paid: a pass buys",
+      "replace": "if (false && await passGate(req, res, { cors, why: `the history series is paid: a pass buys",
+      "expect": "FAIL a bare unpaid GET, no query at all: the 402 offer first"
+    },
+    {
+      "name": "a request carrying a payment meets the early gate and pays for a bad question",
+      "find": "    if (pay && offerOnly) return false\n",
+      "replace": "",
+      "expect": "FAIL a bad range, an unknown token, a chain with no summary: refused before any payment"
+    },
+    {
+      "name": "the bare-GET offer quotes the question's own error again",
+      "find": "series credits; ask with chain, token and from (/openapi.json)`",
+      "replace": "series credits; this question is not one yet: ${parsed.error}`",
+      "expect": "FAIL a bare unpaid GET, no query at all: the 402 offer first, saying what to ask with"
     }
   ]
 }

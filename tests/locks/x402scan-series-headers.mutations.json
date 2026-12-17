@@ -14,9 +14,15 @@
     },
     {
       "name": "the series route no longer asks for a brief offer",
-      "find": "extensions: SERIES_BAZAAR, brief: true,",
-      "replace": "extensions: SERIES_BAZAAR,",
+      "find": "{ cors, why, extensions: SERIES_BAZAAR, brief: true, spent:",
+      "replace": "{ cors, why, extensions: SERIES_BAZAAR, spent:",
       "expect": "FAIL ...its offer still carries the Bazaar extension, and its error the reason without the pass terms"
+    },
+    {
+      "name": "the bare-GET offer is no longer brief",
+      "find": "ask with chain, token and from (/openapi.json)`, extensions: SERIES_BAZAAR, brief: true, offerOnly: true",
+      "replace": "ask with chain, token and from (/openapi.json)`, extensions: SERIES_BAZAAR, offerOnly: true",
+      "expect": "FAIL ...and so is the 402 to a bare or garbled GET"
     }
   ]
 }

@@ -2411,11 +2411,13 @@ export function createStocksWeb ({
   // rides in the PAYMENT-REQUIRED header, where every byte counts. 08.12: the series' 402 sent about 4.1 KB of response
   // headers, past the 4 KB nginx reads from the app by default (proxy_buffer_size), and nginx answered 502 instead, so
   // x402scan could not list the route. apps/history-series.test.mjs holds the headers under 3.75 KB.
-  async function passGate (req, res, { cors = {}, why, extensions = null, v2Body = false, spent = null, brief = false }) {
+  async function passGate (req, res, { cors = {}, why, extensions = null, v2Body = false, spent = null, brief = false, offerOnly = false }) {
     const key = clientKey(clientIp(req))
     if (x402.passActive(key) && !(spent && spent())) return false
     const noStore = { 'cache-control': 'no-store' }
     const pay = paymentOf(req)
+    // offerOnly: answer the 402 to a request that brings no payment, and leave one that does to the caller, untaken.
+    if (pay && offerOnly) return false
     if (!pay) {
       const resource = resourceOf(req), error = brief ? why : why + '; ' + x402.description
       // A route made to be bought (/api/pass) answers the v2 form in the body too: a v2 reader, or a catalogue that reads
@@ -2461,7 +2463,15 @@ export function createStocksWeb ({
     // Credits belong to a pass by its end time: a payment module that cannot say when a pass ends cannot sell them.
     if (!x402.enabled || typeof x402.passUntil !== 'function') return send(res, 404, { error: 'the history series is sold with paid passes, which are not enabled on this server' }, undefined, cors)
     const parsed = parseSeriesQuery(url.searchParams, { chains: Object.keys(CHAINS), now: now() })
-    if (parsed.status) return send(res, parsed.status, { error: parsed.error }, undefined, cors)
+    if (parsed.status) {
+      // An x402 catalogue (x402scan, 17.12) probes a paid route with no query at all and lists it only if the 402 comes
+      // first. So a request with no payment attached and no live pass gets the offer, with a fixed hint (never the
+      // query's own text: the reason rides in the PAYMENT-REQUIRED header, outside review); one that carries a payment
+      // or holds a pass still gets the 400 that names what is wrong, and nothing is taken for it.
+      // passGate lets a live pass through, and with offerOnly it takes no payment: a pass holder or a payer gets the 400.
+      if (await passGate(req, res, { cors, why: `the history series is paid: a pass buys ${seriesBudget.perPass} series credits; ask with chain, token and from (/openapi.json)`, extensions: SERIES_BAZAAR, brief: true, offerOnly: true })) return
+      return send(res, parsed.status, { error: parsed.error }, undefined, cors)
+    }
     const pre = series.precheck(parsed)
     if (pre.status) return send(res, pre.status, { error: pre.error }, undefined, { ...cors, ...(pre.status === 503 ? { 'retry-after': '300' } : {}) })
     const q = { ...parsed, cost: pre.cost }
