@@ -1,5 +1,5 @@
 {
-  "_finding": "Who bought the fake on /api/impostors and /impostors (owner, 08.12): every item carries its counts, each chain its totals, ?sort=money is an order, a torn buyers file keeps the last good copy.",
+  "_finding": "Who bought the fake on /api/impostors and /impostors (owner, 08.12; 17.12: totals only): no item carries its counts, each chain its totals, a torn buyers file keeps the last good copy, case pages cached under every input.",
   "target": "apps/stocks-web.mjs",
   "runner": [
     "node",
@@ -7,22 +7,16 @@
   ],
   "mutations": [
     {
-      "name": "/api/impostors items without who bought them",
-      "find": " : {}), ...boughtOf(stats, i.address) } }), older: FULL_ARCHIVE }",
-      "replace": " : {}) } }), older: FULL_ARCHIVE }",
-      "expect": "FAIL /api/impostors: each item carries who bought it"
+      "name": "/api/impostors items carry who bought them again",
+      "find": " : {}) } }), older: SUBSCRIBERS_ONLY }",
+      "replace": " : {}), ...(stats?.items?.get(i.address) || {}) } }), older: SUBSCRIBERS_ONLY }",
+      "expect": "FAIL /api/impostors: no item carries who bought it"
     },
     {
       "name": "a torn buyers file drops the last good copy",
       "find": "    } catch (_) { /* none yet, or unreadable: the last good copy stays */ }",
       "replace": "    } catch (_) { buyerStats.delete(chain) }",
       "expect": "FAIL a torn buyers file keeps the last good copy"
-    },
-    {
-      "name": "?sort=money is not an order",
-      "find": "['reach', 'money'].includes(url.searchParams.get('sort'))",
-      "replace": "['reach'].includes(url.searchParams.get('sort'))",
-      "expect": "FAIL ?sort=money: the most dollars first"
     },
     {
       "name": "the report's totals are the file's, not the published look-alikes'",
@@ -32,14 +26,14 @@
     },
     {
       "name": "a case page is built on every request",
-      "find": "casePages.get(`${m.version}|${chainF || ''}|${sort}|${row.chain}|${row.address}`, build)",
+      "find": "casePages.get(`${m.version}|${chainF || ''}|${sort}|${caseRow.chain}|${caseRow.address}${oldRow ? '|old' : ''}`, build)",
       "replace": "build()",
       "expect": "FAIL a case page is built once and served from the cache"
     },
     {
       "name": "a case page's key leaves out the order",
-      "find": "|${chainF || ''}|${sort}|${row.chain}|",
-      "replace": "|${chainF || ''}|${row.chain}|",
+      "find": "|${chainF || ''}|${sort}|${caseRow.chain}|",
+      "replace": "|${chainF || ''}|${caseRow.chain}|",
       "expect": "FAIL ...under a key of every input of its page: the order"
     },
     {
@@ -55,21 +49,15 @@
       "expect": "FAIL ...and the list's version: a new list is never served from an old case build"
     },
     {
-      "name": "a case with the whole table is kept",
-      "find": "(all ? build() : casePages.get(",
-      "replace": "(casePages.get(",
-      "expect": "FAIL a case with the whole table (?show=all) is served, never kept"
-    },
-    {
       "name": "the case pages are not bounded in bytes",
       "find": "maxBytes: casePagesBytes, ttlMs:",
       "replace": "maxBytes: Number.MAX_SAFE_INTEGER, ttlMs:",
-      "expect": "FAIL the case pages are bounded in bytes"
+      "expect": "FAIL one case page larger than the budget is served and not kept"
     },
     {
       "name": "a case page's key leaves out the look-alike",
-      "find": "|${sort}|${row.chain}|${row.address}`, build)",
-      "replace": "|${sort}|${row.chain}`, build)",
+      "find": "|${sort}|${caseRow.chain}|${caseRow.address}${oldRow",
+      "replace": "|${sort}|${caseRow.chain}${oldRow",
       "expect": "FAIL ...and the look-alike: two cases in the same chain and order are two pages"
     },
     {
@@ -83,6 +71,12 @@
       "find": "        impostor_buyers_ledger_bytes: buyerStats.get(c)?.ledger_bytes ?? null,",
       "replace": "        impostor_buyers_ledger_bytes: null,",
       "expect": "FAIL /api/status: how long since who-bought-the-fake moved on"
+    },
+    {
+      "name": "the version leaves out the totals",
+      "find": "[v.rows, v.bought, v.tally.length]",
+      "replace": "v.rows",
+      "expect": "FAIL ...and the list's version: a new list is never served from an old case build"
     }
   ]
 }

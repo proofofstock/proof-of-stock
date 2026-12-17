@@ -1,5 +1,5 @@
 // apps/impostors-layout-browser.test.mjs: the /impostors table fits its box, and the header shows all of itself, at 1280,
-// 1440, 1840, 1920, at 1000 (whole since the redesign, 17.12) and at 390 px, where each row is a card (owner, 16.12: on a ~1840 px window the "Bought by" column ran off the right edge, cut by
+// 1440, 1840, 1920, at 1000 (whole since the redesign and the two columns fewer, 17.12) and at 390 px, where each row is a card (owner, 16.12: on a ~1840 px window the "Bought by" column ran off the right edge, cut by
 // the table's box, while "Copies" wrapped onto two lines; "Connect your agent" in the header was cut too).
 //
 // The page is the real one: impostorsPage's markup and the site's own stylesheets, served from the loopback with
@@ -144,12 +144,14 @@ const MEASURE = `(() => {
   // An ellipsis is a cut that says so (the creator's own name, .ir-theirs, with the whole of it in its title): not counted.
   const cut = [...cells.map((el) => [el, clippedBy(el)]).filter(([, c]) => c).map(([el, c]) => name(el) + ' cut by ' + c),
     ...cells.filter((el) => { const cs = getComputedStyle(el), ox = cs.overflowX; return ox !== 'visible' && ox !== 'auto' && ox !== 'scroll' && cs.textOverflow !== 'ellipsis' && el.scrollWidth > el.clientWidth + 1 }).map((el) => name(el) + ' cuts its own text')]
-  // "Bought by": the likely real ones and their dollars sit under the wallets, never beside them, on a desktop.
-  const stacked = [...document.querySelectorAll('.ir-bought')].filter((td) => td.querySelector('.ir-sub')).every((td) => td.querySelector('.ir-sub').getBoundingClientRect().top >= td.querySelector('b').getBoundingClientRect().bottom - 1)
+  // No "Bought by" or "Same deployer" column since 17.12 (owner: counts are public, not who bought each look-alike).
+  const perRow = document.querySelectorAll('.ir-bought, .ir-dep').length
+  const subscribe = document.querySelector('#subscription')
+  const subWhole = Boolean(subscribe) && subscribe.getBoundingClientRect().right <= W + 1 && subscribe.scrollWidth <= subscribe.clientWidth + 1
   const bar = document.querySelector('header') || document.body
   const head = [...bar.querySelectorAll('a, button')].filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden' })
   const headCut = head.map((el) => { const r = el.getBoundingClientRect(); return r.left < -1 || r.right > W + 1 ? name(el) + ' past the screen' : clippedBy(el) ? name(el) + ' cut by ' + clippedBy(el) : el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== 'visible' ? name(el) + ' text cut' : null }).filter(Boolean)
-  return { stacked, inner: innerWidth, scrollWidth: document.documentElement.scrollWidth, page: page.slice(0, 6), n: page.length, fits: table && wrap ? table.getBoundingClientRect().width <= wrap.clientWidth + 1 : null, wox, cut: cut.slice(0, 6), head: head.length, headCut, kindLines: [...document.querySelectorAll('.ir-table td.ir-kind')].some((el) => { const rg = document.createRange(); rg.selectNodeContents(el); return new Set([...rg.getClientRects()].filter((q) => q.width > 0).map((q) => Math.round(q.top))).size > 1 }) }
+  return { perRow, subWhole, inner: innerWidth, scrollWidth: document.documentElement.scrollWidth, page: page.slice(0, 6), n: page.length, fits: table && wrap ? table.getBoundingClientRect().width <= wrap.clientWidth + 1 : null, wox, cut: cut.slice(0, 6), head: head.length, headCut, kindLines: [...document.querySelectorAll('.ir-table td.ir-kind')].some((el) => { const rg = document.createRange(); rg.selectNodeContents(el); return new Set([...rg.getClientRects()].filter((q) => q.width > 0).map((q) => Math.round(q.top))).size > 1 }) }
 })()`
 
 try {
@@ -186,8 +188,20 @@ try {
     if (whole) check(`/impostors at ${w}: the table fits its box whole`, m.fits === true, JSON.stringify({ fits: m.fits, wox: m.wox }))
     else check(`/impostors at ${w}: the table fits its box, or its box scrolls`, m.fits === true || m.wox === 'auto' || m.wox === 'scroll', JSON.stringify({ fits: m.fits, wox: m.wox }))
     if (desktop) check(`/impostors at ${w}: "Copies" stays on one line`, m.kindLines === false)
-    if (desktop) check(`/impostors at ${w}: "Bought by" stacks: the real ones and their dollars under the wallets`, m.stacked === true)
+    check(`/impostors at ${w}: no "Bought by" or "Same deployer" cell`, m.perRow === 0, String(m.perRow))
+    check(`/impostors at ${w}: the subscription box is whole`, m.subWhole === true)
     check(`/impostors at ${w}: every link and button of the header is whole`, m.head > 0 && m.headCut.length === 0, `${m.head} links; ` + m.headCut.join('; '))
+    // Should a row ever be wider than its box (a longer name, a bigger number): the table is made wider than its box on
+    // purpose, and the box must scroll it whole, holding its hidden labels inside, with the page still as wide as the
+    // screen. Since the redesign the table fits from 1000 up, so without this the scroll box went untested (17.12).
+    if (w > 860) {
+      await js(`(() => { const t = document.querySelector('.ir-table'), b = document.querySelector('.ir-wrap'); t.style.minWidth = (b.clientWidth + 400) + 'px'; return true })()`)
+      await sleep(100)
+      const s = await js(MEASURE)
+      check(`/impostors at ${w}, a row wider than its box: the box scrolls it, nothing in the table is cut`, s.fits === false && (s.wox === 'auto' || s.wox === 'scroll') && s.cut.length === 0, JSON.stringify({ fits: s.fits, wox: s.wox, cut: s.cut }))
+      check(`/impostors at ${w}, a row wider than its box: the page stays as wide as the screen`, s.inner === w && s.scrollWidth <= w && s.n === 0, JSON.stringify({ inner: s.inner, sw: s.scrollWidth, page: s.page }))
+      await js(`(() => { document.querySelector('.ir-table').style.minWidth = ''; return true })()`)
+    }
     if (process.env.POS_SHOTS_DIR) {
       const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false })
       fs.mkdirSync(process.env.POS_SHOTS_DIR, { recursive: true })

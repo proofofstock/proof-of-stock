@@ -50,9 +50,9 @@ function server () {
 function product () {
   const weeks = Array.from({ length: 8 }, (_, i) => {
     const first = dayOf(FIXTURE_NOW - (7 * (8 - i)) * DAY), last = dayOf(FIXTURE_NOW - (7 * (8 - i) - 6) * DAY)
-    return { first, last, days_with_data: 7, apps: 10 + i * 3, calls: 10000 + i * 999, answers: 5000 + i, warnings: 400 + i, warning_share: 0.08 + i / 100, by_class: [['impostor', 300], ['premium', 50], ['a-class-with-a-long-name', 7]], hosts: 3 + i, payers: 2 + i, payments: 10 + i, usdc: 12.5 + i, top_apps: [[LONG, 4000], ['claude-code', 3000], ['cursor', 999]], top_hosts: [['a-long-embedding-host.example.org', 7], ['b.example', 3]], top_payers: [{ wallet: '0x' + 'ab'.repeat(20), payments: 9, usdc: 9.99 }] }
+    return { first, last, days_with_data: 7, apps: 10 + i * 3, calls: 10000 + i * 999, answers: 5000 + i, warnings: 400 + i, warning_share: 0.08 + i / 100, by_class: [['impostor', 300], ['premium', 50], ['a-class-with-a-long-name', 7]], hosts: 3 + i, payers: 2 + i, payments: 10 + i, usdc: 12.5 + i, top_apps: [[LONG, 4000], ['claude-code', 3000], ['cursor', 999]], top_hosts: [['a-long-embedding-host.example.org', 7], ['b.example', 3]], top_payers: [{ wallet: '0x' + 'ab'.repeat(20), payments: 9, usdc: 9.99 }], fp_payers: 2, fp_payments: 5, fp_usdc: 0.05, fp_top: [{ wallet: '0x' + 'fe'.repeat(20), label: 'Bazaar autopay', payments: 4, usdc: 0.04 }, { wallet: '0x' + '37'.repeat(20), label: 'Checked Buyer', payments: 1, usdc: 0.01 }] }
   })
-  return productBlock({ weeks, payers: { configured: true, read_at: 1, payments: [], ours_left_out: 2, own_wallets: 1 } })
+  return productBlock({ weeks, payers: { configured: true, read_at: 1, payments: [], ours_left_out: 5, own_wallets: 3 } })
 }
 
 const ASSETS = { css: 'style.css', docsCss: 'docs.css' }

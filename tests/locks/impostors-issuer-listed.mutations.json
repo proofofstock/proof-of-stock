@@ -20,8 +20,8 @@
     },
     {
       "name": "/api/impostors reads impostors.json directly again",
-      "find": "        const { j, items, error } = publishedImpostors(c)\n        const recent",
-      "replace": "        const j = impostors.get(c), items = j?.items, error = j?.error || 'not loaded'\n        const recent",
+      "find": "        const { j, items, error } = publishedImpostors(c)\n        // The public window",
+      "replace": "        const j = impostors.get(c), items = j?.items, error = j?.error || 'not loaded'\n        // The public window",
       "expect": "FAIL /api/impostors does not name the issuer's own contract"
     },
     {
@@ -32,8 +32,8 @@
     },
     {
       "name": "the denylist reads impostors.json directly again",
-      "find": "items: pub[c].items, listedAddressOf",
-      "replace": "items: impostors.get(c).items, listedAddressOf",
+      "find": "items: publicWindow(pub[c].items, { now: now(), subscriber })",
+      "replace": "items: publicWindow(impostors.get(c).items, { now: now(), subscriber })",
       "expect": "FAIL the denylist does not name the issuer's own contract"
     }
   ]

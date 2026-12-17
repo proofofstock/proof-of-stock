@@ -77,6 +77,66 @@
       "find": "const payments = theirs.filter((p) => p.value >= minUsdc)",
       "replace": "const payments = theirs.filter(() => true)",
       "expect": "FAIL a transfer under the pass price is no payment, and is counted apart"
+    },
+    {
+      "name": "first-party payments are added to the external payers",
+      "find": "const pays = payments ? payments.filter((p) => p.at >= start && p.at < end) : null",
+      "replace": "const pays = payments ? [...payments, ...(firstParty || [])].filter((p) => p.at >= start && p.at < end) : null",
+      "expect": "FAIL first-party payments are counted apart, never into external payers"
+    },
+    {
+      "name": "first-party payments vanish instead of being shown apart",
+      "find": "const firstParty = all.filter((p) => ours.has(p.from) && p.value >= minUsdc)",
+      "replace": "const firstParty = all.filter(() => false)",
+      "expect": "FAIL our own payments are kept apart as first-party, with their label"
+    },
+    {
+      "name": "a first-party payer loses its label",
+      "find": "label: labelOf.get(p.from) || 'ours'",
+      "replace": "label: 'ours'",
+      "expect": "FAIL our own payments are kept apart as first-party, with their label"
+    },
+    {
+      "name": "the block hides the first-party list",
+      "find": "+ list(cur.fp_top.map(",
+      "replace": "+ list([].map(",
+      "expect": "FAIL the block shows first-party payers apart, labelled, and says they are not counted"
+    },
+    {
+      "name": "external payments count as first-party",
+      "find": "const firstParty = all.filter((p) => ours.has(p.from) && p.value >= minUsdc)",
+      "replace": "const firstParty = all.filter((p) => p.value >= minUsdc)",
+      "expect": "FAIL our own payments are kept apart as first-party, with their label"
+    },
+    {
+      "name": "our own dust counts as a first-party payment",
+      "find": "const firstParty = all.filter((p) => ours.has(p.from) && p.value >= minUsdc)",
+      "replace": "const firstParty = all.filter((p) => ours.has(p.from))",
+      "expect": "FAIL our own dust is no first-party payment either"
+    },
+    {
+      "name": "an unlabelled wallet of ours loses its name",
+      "find": "label: labelOf.get(p.from) || 'ours'",
+      "replace": "label: labelOf.get(p.from) || ''",
+      "expect": "FAIL a wallet of ours with no label is shown as \"ours\""
+    },
+    {
+      "name": "the external tile adds first-party payers",
+      "find": "tile('External payers', payKnown ? String(cur.payers)",
+      "replace": "tile('External payers', payKnown ? String(cur.payers + (cur.fp_payers || 0))",
+      "expect": "FAIL the external tile and list hold no first-party payer"
+    },
+    {
+      "name": "the external list shows first-party payers",
+      "find": "list((cur.top_payers || []).slice(0, 10)",
+      "replace": "list([...(cur.top_payers || []), ...(cur.fp_top || [])].slice(0, 10)",
+      "expect": "FAIL the external tile and list hold no first-party payer"
+    },
+    {
+      "name": "our own dust is not said",
+      "find": "ours_below_price: ownAll.length - firstParty.length",
+      "replace": "ours_below_price: 0",
+      "expect": "FAIL our own dust is no first-party payment either, and is counted apart"
     }
   ]
 }

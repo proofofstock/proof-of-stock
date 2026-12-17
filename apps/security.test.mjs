@@ -193,8 +193,8 @@ console.log('lists are a window; the archive is not a download')
   const { port } = await app.start(0, '127.0.0.1')
   const j = await (await fetch(`http://127.0.0.1:${port}/stocks/api/impostors?chain=base&limit=1000`)).json()
   const b = j.chains.base
-  check('/api/impostors: only tokens first seen in the last 7 days, at most 50, the counts whole', b.window_days === 7 && b.in_window === 60 && b.items.length === 50 && b.listed === 100 && b.items.every((i) => Date.parse(i.first_seen_at) >= NOW - 7 * 86400e3) && /on request/.test(b.older), JSON.stringify({ w: b.window_days, n: b.in_window, l: b.items?.length }))
-  check('no deployer address leaves the server; the count of its other impostors does', !JSON.stringify(j).includes('d'.repeat(40)) && b.items.filter((i) => i.same_deployer_impostors === 2).length === 3 && b.items.every((i) => !('deployer' in i)))
+  check('/api/impostors: only tokens first seen in the last 14 days, at most 50, the counts whole', b.window_days === 14 && b.in_window === 60 && b.items.length === 50 && b.listed === 100 && b.items.every((i) => Date.parse(i.first_seen_at) >= NOW - 14 * 86400e3) && /subscription/.test(b.older), JSON.stringify({ w: b.window_days, n: b.in_window, l: b.items?.length }))
+  check('no deployer address leaves the server, nor the count of its other impostors (owner, 17.12)', !JSON.stringify(j).includes('d'.repeat(40)) && b.items.every((i) => !('deployer' in i) && !('same_deployer_impostors' in i)))
   const call = async (args) => (await (await fetch(`http://127.0.0.1:${port}/stocks/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_recent_impostors', arguments: args } }) })).json()).result.structuredContent
   const r = await call({ chain: 'base', since: '2000-01-01T00:00:00Z' })
   check('MCP list_recent_impostors: an old since is the 7-day window; at most 50', r.count === 60 && r.items.length === 50 && r.window_days === 7)

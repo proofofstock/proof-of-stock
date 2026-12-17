@@ -17,12 +17,13 @@ import { replayCases, HISTORY_DIR } from '../evm/core/stocks/history.mjs'
 // ⚠ LISTS ARE A WINDOW, AN ADDRESS IS ALWAYS ANSWERED. The archive is what nobody else has, so a list shows only the
 //   last BULK_WINDOW_DAYS days of observed events, at most BULK_MAX at a time; backfilled cases are never listed. Any
 //   one address still gets its whole case (caseOf, carried by /verify and the passport), and the counts stay public.
-//   `since` reaches back CASES_FREE_DAYS days free; the older archive is sold with a pass (below).
+//   `since` reaches back CASES_FREE_DAYS days free; the older archive is the subscription's (below).
 export const BULK_WINDOW_DAYS = 7
 export const BULK_MAX = 50
 export const FULL_ARCHIVE = 'The full archive is available on request: hello@proofofstock.com'
 
-// ⚠ THE LAST CASES_FREE_DAYS DAYS ARE FREE, OLDER IS SOLD WITH A PASS (owner, 09.12). The dated archive cannot be
+// ⚠ THE LAST CASES_FREE_DAYS DAYS ARE FREE, OLDER IS THE SUBSCRIPTION'S (owner, 09.12; 17.12: 14 days, and a partner
+//   key, not the $0.01 pass: the owner will not sell the archive for a cent; apps/stocks-web.mjs olderGate). The dated archive cannot be
 //   rebuilt after the fact, so it is what the product sells: /api/history/cases answers `since` back to CASES_FREE_DAYS
 //   days without a pass, and anything older (an older `since`, any `until`) only with a live x402 pass, the same pass
 //   that buys the series. The registry snapshots stay free at any date: an old issuer list is the issuer's own data and
@@ -30,11 +31,15 @@ export const FULL_ARCHIVE = 'The full archive is available on request: hello@pro
 //   older events without a pass gets the 402 offer, never a shorter answer that would read as "nothing older".
 //   The store holds the free floor itself too (cases: `full` false), so a route that forgets the pass check still
 //   cannot hand out older rows.
-export const CASES_FREE_DAYS = 30
+export const CASES_FREE_DAYS = 14
 /** What a free answer says about the rest: these fields are documented in docs/reference/http-api.md#route-history. */
-export const OLDER_PASS = 'pass'
-export const OLDER_PASS_NOTE = `Events older than ${CASES_FREE_DAYS} days are served with a pass: GET /api/pass (x402), then ask again with since or until. One address's whole case stays free at /verify.`
+export const OLDER_PASS = 'subscription'
+export const OLDER_PASS_NOTE = `Events older than ${CASES_FREE_DAYS} days are kept for the subscription (a partner key in X-POS-Key; planned at $50 a month, write to hello@proofofstock.com). One address's whole case stays free at /verify.`
 export const freeFloor = (t) => t - CASES_FREE_DAYS * 86400e3
+/** How far back a partner key reaches (the subscription's window): the full archive is never served (owner, 17.12). */
+export const CASES_KEY_DAYS = 30
+export const keyFloor = (t) => t - CASES_KEY_DAYS * 86400e3
+export const BEYOND_KEY_NOTE = `A partner key reaches back ${CASES_KEY_DAYS} days; older case events are not served through the API. One address's whole case stays free at /verify.`
 
 // ⚠ THE ARCHIVE IS A RECORD, NOT A LICENCE TO CLAIM (outside audit, 08.12). A case closes only when the hourly collector
 //   writes its `listed` or `gone` row, so between an issuer listing a contract and that pass the archive still holds
@@ -125,7 +130,7 @@ export function createHistoryStore ({ roots, now = () => Date.now(), log = () =>
     const s = of(chain)
     const from = now() - BULK_WINDOW_DAYS * 86400e3
     const start = since ? Date.parse(since) : from
-    const t = full ? start : Math.max(freeFloor(now()), start)
+    const t = Math.max(full ? keyFloor(now()) : freeFloor(now()), start)
     const end = full && until ? Date.parse(until) : Infinity
     limit = Math.min(BULK_MAX, Math.max(1, limit))
     const list = s.events.filter((e) => e.source !== 'backfilled' && (!event || e.event === event) && Date.parse(e.at) >= t && Date.parse(e.at) < end).slice().reverse()
@@ -137,7 +142,7 @@ export function createHistoryStore ({ roots, now = () => Date.now(), log = () =>
     if (openOk === 0 && s.open.size && [...s.open.keys()].every((a) => g(a) === CLAIM.unchecked)) counts.open = null
     for (const e of s.events) { counts[e.event] = (counts[e.event] || 0) + 1; if (e.source === 'backfilled') counts.backfilled++ }
     const page = list.slice(0, limit)
-    const reach = full ? { pass: true, ...(end !== Infinity ? { until: new Date(end).toISOString() } : {}) } : { free_window_days: CASES_FREE_DAYS, free_from: new Date(freeFloor(now())).toISOString(), older: OLDER_PASS, older_note: OLDER_PASS_NOTE }
+    const reach = full ? { subscriber: true, subscriber_window_days: CASES_KEY_DAYS, subscriber_from: new Date(keyFloor(now())).toISOString(), beyond: BEYOND_KEY_NOTE, ...(end !== Infinity ? { until: new Date(end).toISOString() } : {}) } : { free_window_days: CASES_FREE_DAYS, free_from: new Date(freeFloor(now())).toISOString(), older: OLDER_PASS, older_note: OLDER_PASS_NOTE }
     return { chain, archive_started_at: s.startedAt, counts, window_days: BULK_WINDOW_DAYS, window_from: new Date(t).toISOString(), count: list.length, untrusted_text: UNTRUSTED_TEXT_NOTE, events: page.map((e) => gated(publicEvent(e), e, g)), ...reach, error: s.error }
   }
 

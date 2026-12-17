@@ -10,17 +10,15 @@
 // ⚠ NEVER A LOOK-ALIKE'S OWN TEXT. A picture is a sentence of ours that a repost carries anywhere, read by people and by
 //   models that read images. A look-alike appears by its contract address, what it copies (the issuer's symbol) and our
 //   own words; its symbol and name, its creator's text (evm/core/stocks/untrusted-text.mjs), are never drawn.
-// ⚠ NO DEPLOYER. Only the count of other listed look-alikes from the same deployer, as /api/impostors publishes it.
-// ⚠ NO BUYER. A case whose look-alike was bought carries one line of ours, "M LIKELY REAL BUYERS PAID $X" (11.12: the
-//   dollars of the likely real buyers only; boughtShort), from the
-//   counts /api/impostors publishes (apps/stocks-impostor-buyers.mjs); nothing else of who bought it is drawn.
+// ⚠ NO DEPLOYER AND NO BUYER (owner, 17.12). A case card draws no same-deployer count and nothing of who bought the
+//   look-alike: both are the subscription's (apps/stocks-impostors-public.mjs). Cards are drawn only for cases of the
+//   public window (the report's rows).
 // ⚠ The atlas holds printable ASCII and … · ×; a character outside it is drawn as '?' (apps/stocks-png.mjs).
 
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Canvas, loadAtlas } from './stocks-png.mjs'
-import { boughtShort } from './stocks-impostor-buyers.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 export const ASSET_DIR = path.join(HERE, 'stocks-web', 'og')
@@ -77,7 +75,8 @@ export function statBoxes () {
   return [0, 1, 2].map((i) => ({ x: pad + i * (w + s.gap), y: s.top, w, h: s.h }))
 }
 
-export const CASE_LABELS = Object.freeze({ left: ['Contract', 'Copies', 'First seen', 'Same deployer'], right: ['Contract', 'Symbol', 'Listed by', 'Name'] })
+// The fourth left label was "Same deployer" until 17.12: that count is the subscription's now (owner), so it is the chain.
+export const CASE_LABELS = Object.freeze({ left: ['Contract', 'Copies', 'First seen', 'Chain'], right: ['Contract', 'Symbol', 'Listed by', 'Name'] })
 export const STAT_LABELS = Object.freeze(['Look-alikes on the list', 'Flagged in the last 7 days', 'Stocks imitated'])
 
 let assets = null
@@ -133,13 +132,11 @@ export function caseCard ({ row, host, now, assets: a = cardAssets() }) {
   const { pad } = LAYOUT, L = LAYOUT.case
   header(c, { now })
   c.text('caps', `LOOK-ALIKE ON ${String(row.chain_label).toUpperCase()}`, pad, L.kicker, COLOURS.bad)
-  const bought = boughtShort(row)
-  const boughtW = bought ? Math.min(c.measure('caps', bought.toUpperCase()), W - pad * 2 - 360) : 0
-  c.text('display', cashtag(row.ticker || row.imitates), pad - 4, L.headline, COLOURS.text, { max: Math.min(L.stamp.x, W - pad - boughtW) - pad - 24 })
-  if (bought) c.text('caps', bought.toUpperCase(), W - pad, L.bought, COLOURS.bad, { align: 'right', max: W - pad * 2 - 360 })
+  // No "bought by" line any more (owner, 17.12): who bought one look-alike is the subscription's, the totals are on the page.
+  c.text('display', cashtag(row.ticker || row.imitates), pad - 4, L.headline, COLOURS.text, { max: Math.min(L.stamp.x, W - pad) - pad - 24 })
   const [left, right] = panelBoxes()
   const p = L.panels
-  const lv = [short(row.address), copiesWords(row.kind, row.imitates), day(row.first_seen_at), row.same_deployer == null ? 'not known' : row.same_deployer === 0 ? 'no other on the list' : `${row.same_deployer} more on the list`]
+  const lv = [short(row.address), copiesWords(row.kind, row.imitates), day(row.first_seen_at), String(row.chain_label || row.chain || '?')]
   const rv = row.real
     ? [short(row.real.address), row.real.symbol || '?', row.issuer_label, String(row.real.name || '?').replace(/\s+Robinhood Token$/i, '')]
     : ['not on the list now', row.imitates || '?', row.issuer_label, '?']

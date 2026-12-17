@@ -180,7 +180,7 @@ console.log('an impostor')
   check('200 and validates', status === 200 && validate(p), errorsOf())
   check('the not-in-registry shape: no issuer, no reference key, no latest, no series', p.in_registry === false && p.issuer === null && !('reference' in p) && p.latest === null && p.series === null)
   check('resembles names what it imitates', p.resembles.kind === 'registry_symbol' && p.resembles.registry_address === A)
-  check('impostor_listing carries the list entry, and the deployer address appears nowhere', p.impostor_listing.first_seen_at === '2026-11-09T08:00:00.000Z' && p.impostor_listing.same_deployer_impostors === 0 && !JSON.stringify(p).includes(DEPLOYER))
+  check('impostor_listing carries the list entry and nothing of its deployer: no address, no same-deployer count (owner, 17.12)', p.impostor_listing.first_seen_at === '2026-11-09T08:00:00.000Z' && Object.keys(p.impostor_listing).join() === 'first_seen_at' && !JSON.stringify(p).includes(DEPLOYER))
   check('notes is not_in_registry alone', JSON.stringify(p.notes) === '["not_in_registry"]')
 }
 

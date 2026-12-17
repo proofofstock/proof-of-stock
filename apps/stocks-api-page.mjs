@@ -60,7 +60,7 @@ export const HTTP_ROUTES = Object.freeze([
     ask: 'The history in one answer: per chain, the case counts, the 7-day window, the newest registry snapshot and where the full lists are.',
     example: (o) => `curl -s '${o}/api/history'` },
   { id: 'history-cases', path: '/api/history/cases', params: 'chain, event, since, until, limit', cost: 1, doc: 'route-history',
-    ask: 'The case log of the last 7 days, up to 50 events: each look-alike opened, changed, listed or gone, dated. Free back to 30 days with since; older events, and until, are served with a pass.',
+    ask: 'The case log of the last 7 days, up to 50 events: each look-alike opened, changed, listed or gone, dated. Free back to 14 days with since; older events, and until, are kept for the subscription (a partner key).',
     example: (o) => `curl -s '${o}/api/history/cases?chain=base&limit=5'` },
   { id: 'history-registry', path: '/api/history/registry', params: 'chain, date', cost: 1, doc: 'route-history',
     ask: 'The issuer list as it changed, or the one in force at the end of a given day.',

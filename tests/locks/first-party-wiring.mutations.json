@@ -1,0 +1,34 @@
+{
+  "_finding": "Owner, 17.12 (grow without wash trading): /stats is given our own wallets with their labels and the first-party payments, so the External payers tile never counts ours and the first-party list names them.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "our wallets are not passed as ours",
+      "find": "ownWallets: [...OUR_PAYERS, ...ownWalletsOf(process.env.STP_STATS_OWN_WALLETS)]",
+      "replace": "ownWallets: [...ownWalletsOf(process.env.STP_STATS_OWN_WALLETS)]",
+      "expect": "FAIL /stats counts one external payer, and our autopay and test wallet are not in it"
+    },
+    {
+      "name": "the labels are not passed",
+      "find": "labels: Object.fromEntries(FIRST_PARTY_PAYERS.map((p) => [p.wallet, p.label])), ",
+      "replace": "",
+      "expect": "FAIL ...they are listed apart as first-party, by their labels"
+    },
+    {
+      "name": "the first-party payments never reach the weeks",
+      "find": "firstParty: pay.configured && pay.read_at != null ? pay.first_party || [] : null",
+      "replace": "firstParty: null",
+      "expect": "FAIL ...they are listed apart as first-party, by their labels"
+    },
+    {
+      "name": "the payment state grows a payer count of its own",
+      "find": "return { enabled: true, settlement_wallet: x402.wallet || null,",
+      "replace": "return { enabled: true, payers_sold: 3, settlement_wallet: x402.wallet || null,",
+      "expect": "FAIL the tile is the only payer count on /stats, and the payment state counts no sales and names no payer of ours"
+    }
+  ]
+}

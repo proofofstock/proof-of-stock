@@ -54,18 +54,14 @@ buys 31 series credits beside its rate (a day with readings costs 1 by the day, 
 payment is the same as everywhere else on this page. What it serves and its price units:
 [the history dataset](../explanation/history-dataset.md) and [the reference](../reference/http-api.md#route-series).
 
-## The impostor case archive older than 30 days
+## The impostor case archive older than 14 days
 
-`GET /api/history/cases` is free for the last 30 days, and every free answer says so (`free_window_days`,
-`free_from`, `older: "pass"`). Case events older than 30 days (a `since` before the free window, or any `until`) are
-served only under a live pass: without one the request answers the same 402 offer as above, never a shorter answer.
-The registry snapshots (`/api/history/registry`) stay free at any date. A pass buys no separate credits here; it
-is the rate pass, and while it runs the older archive answers. One address's whole case stays free at any age, at
-`/verify`. Details: [the reference](../reference/http-api.md#route-history).
-
-```bash
-curl -s 'https://proofofstock.com/api/history/cases?chain=base&since=2026-11-10T00:00:00Z&until=2026-11-20T00:00:00Z'
-```
+`GET /api/history/cases` is free for the last 14 days, and every free answer says so (`free_window_days`,
+`free_from`, `older: "subscription"`). Since 17 Dec 2026 a pass no longer opens older case events: they are part
+of the $50-a-month subscription, served with its partner key (`X-POS-Key`) back to 30 days, never further, and
+without one the request answers `403` with where the rest is, never a shorter answer. The registry snapshots (`/api/history/registry`) stay free at
+any date, and one address's whole case stays free at any age, at `/verify`. Details:
+[the reference](../reference/http-api.md#route-history).
 
 ## With an x402 client library
 

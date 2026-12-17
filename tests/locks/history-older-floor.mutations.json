@@ -1,5 +1,5 @@
 {
-  "_finding": "Owner, 09.12: the case store holds the 30-day free floor itself, so a route that forgets the pass check still cannot hand out events older than 30 days; only a caller holding a pass (full) lifts it and may walk back with until.",
+  "_finding": "Owner, 09.12, narrowed 17.12: the case store holds the free floor itself (14 days since 17.12), so a route that forgets the key check still cannot hand out older events; only a caller the route let through (full) lifts it. Since 17.12 a partner key reaches back 30 days only (keyFloor): the older archive is never served to any key.",
   "target": "apps/stocks-history.mjs",
   "runner": [
     "node",
@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "the free floor is removed",
-      "find": "const t = full ? start : Math.max(freeFloor(now()), start)",
-      "replace": "const t = start",
+      "find": "    const t = Math.max(full ? keyFloor(now()) : freeFloor(now()), start)",
+      "replace": "    const t = Math.max(full ? keyFloor(now()) : 0, start)",
       "expect": "FAIL without full, an old since starts at the free floor and until is ignored"
     },
     {
@@ -19,10 +19,22 @@
       "expect": "FAIL without full, an old since starts at the free floor and until is ignored"
     },
     {
-      "name": "the free window is wider than 30 days",
-      "find": "export const CASES_FREE_DAYS = 30",
+      "name": "the free window is wider than 14 days",
+      "find": "export const CASES_FREE_DAYS = 14",
       "replace": "export const CASES_FREE_DAYS = 90",
-      "expect": "FAIL 402 for older data without a pass, no rows, never cached"
+      "expect": "FAIL 403 for older data without a key, no rows, never cached"
+    },
+    {
+      "name": "a key reaches the whole archive",
+      "find": "    const t = Math.max(full ? keyFloor(now()) : freeFloor(now()), start)",
+      "replace": "    const t = full ? start : Math.max(freeFloor(now()), start)",
+      "expect": "FAIL with full, the key's 30 days, newest first, and never older"
+    },
+    {
+      "name": "the key window is wider",
+      "find": "export const CASES_KEY_DAYS = 30",
+      "replace": "export const CASES_KEY_DAYS = 3650",
+      "expect": "FAIL with full, the key's 30 days, newest first, and never older"
     }
   ]
 }

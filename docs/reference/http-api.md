@@ -905,15 +905,13 @@ curl -s 'https://proofofstock.com/api/impostors?chain=base&limit=5'
     "base": {
       "generated_at": "2026-11-10T12:00:00Z",
       "counts": { "registry_symbol": 1, "issuer_name_suffix": 0, "registry_name": 0, "name_and_symbol": 0, "ticker": 0 },
-      "listed": 1,
+      "listed": 1, "new_last_7_days": 1, "window_days": 14, "in_window": 1,
+      "older": "The full list, older look-alikes and who bought each one are in the subscription ($50 a month): hello@proofofstock.com.",
       "note": "Tokens outside the issuer registry whose symbol or name claims an issuer token. A claim with evidence, not a verdict.",
       "items": [{
         "address": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "symbol": "NVDAc", "name": "NVIDIA Corporation", "kind": "registry_symbol",
         "ticker": "NVDA", "registry_symbol": "NVDAc", "registry_address": "0xb20000000000000000000078ee7ce2fe4908108c",
-        "first_seen_at": "2026-11-09T08:00:00.000Z", "same_deployer_impostors": 3,
-        "buyers": 6, "buys": 7, "usd_spent": 150.25, "likely_real_buyers": 2, "likely_real_buys": 2, "likely_real_usd": 40.5,
-        "left_out": { "creator": 1, "bot": 1, "round_trip": 2 }, "rereading": false, "first_buy_at": "2026-11-09",
-        "last_buy_at": "2026-11-10", "buys_complete": true
+        "first_seen_at": "2026-11-09T08:00:00.000Z"
       }],
       "bought": { "lookalikes_bought": 1, "buyers": 6, "buyers_distinct": true, "buys": 7, "usd_spent": 150.25, "likely_real_buyers": 2, "likely_real_distinct": true, "likely_real_buys": 2, "likely_real_usd": 40.5, "likely_real_pending": 0, "left_out": { "creator": 1, "bot": 1, "round_trip": 2 }, "as_of": "2026-11-10T12:05:00.000Z" }
     }
@@ -930,14 +928,10 @@ curl -s 'https://proofofstock.com/api/impostors?chain=base&limit=5'
 |---|---|
 | `counts` | tokens per resemblance kind, `ticker` included. Only `registry_symbol`, `issuer_name_suffix`, `registry_name` and `name_and_symbol` are listed in `items` |
 | `listed` | items in the file (capped at 20,000) |
-| `items` | tokens first seen in the last 7 days, strongest kind first, then newest `first_seen_at`; at most 50 |
-| `window_days`, `in_window`, `older` | the list's window (7), how many fall in it, and where the rest is |
-| `buyers`, `buys`, `usd_spent` | per item, who bought the fake: distinct wallets that bought it from a DEX pool, how many buys, and the dollars they paid into the pool. `null` when no pool of it has been found or read yet; `0` when it has a pool and nobody bought. Round trips, bots and the creator's own wallets count here: `usd_spent` is what went through the pool, not what anyone lost |
-| `likely_real_buyers`, `likely_real_buys`, `likely_real_usd` | per item, of those wallets the likely real buyers (since 11.12), their buys and the dollars they paid: a wallet is left out when it bought and sold the look-alike within an hour (either order), bought and sold in one block or traded it more than 50 times, or is the creator's (the sender of its creation transaction or else of its first mint, the deployer our dataset names, and wallets they sent it to in a plain transfer). `null` while the look-alike is read again for it (`rereading`), and in answers from before it |
-| `left_out` | per item, how many wallets each rule took from the likely real buyers: `{ "creator", "bot", "round_trip" }` (each wallet under the first that applies), or `null` like the fields above |
-| `first_buy_at`, `last_buy_at` | per item, the UTC days (`"2026-11-09"`, never the hour) of the first and the last of those buys, given only when at least 5 wallets bought it, `null` otherwise: with few buyers, a purchase time can point at one wallet on the chain in one lookup |
-| `buys_complete` | per item, `true` once its whole history has been read; `false` while the first runs are still reading back to its contract's first block (the counts then cover only part of it) |
-| `bought` | per chain, the same summed over every look-alike this route lists on that chain (all of them, not only the last 7 days; never one the issuer has listed since), with `as_of`, the last run that reached a node; `null` before the first run. `buyers` is distinct wallets across them when `buyers_distinct` is `true`; when a look-alike with purchases was left out, it is the per-item counts summed (a wallet in two counted twice) and `buyers_distinct` is `false`. The same for `likely_real_buyers` and `likely_real_distinct`, which is also `false` while `likely_real_pending` look-alikes with buyers have no second count yet; `likely_real_buyers` is `null` when none has one |
+| `new_last_7_days` | how many of the whole list were first seen in the last 7 days |
+| `items` | tokens first seen in the last 14 days, newest `first_seen_at` first; at most 50. Since 17 Dec 2026 the public list covers 14 days and carries no deployer, same-deployer count or purchase field per look-alike: the whole list, older look-alikes and who bought each one are the subscription's ($50 a month, `older`). One address is still answered at any age in `/verify`, `/api/verify` and the passport |
+| `window_days`, `in_window`, `older` | the list's window (14), how many fall in it, and where the rest is |
+| `bought` | per chain, who bought the fakes, summed over every look-alike this route lists on that chain (all of them, not only the last 14 days; never one the issuer has listed since), with `as_of`, the last run that reached a node; `null` before the first run. `buyers`, `buys`, `usd_spent`: distinct wallets that bought a look-alike from a DEX pool, their buys and the dollars they paid into the pool (round trips, bots and the creator's own wallets included: what went through the pool, not what anyone lost). `likely_real_buyers`, `likely_real_usd`: of those, the wallets that did not buy and sell within an hour, show no bot pattern (one block, more than 50 trades) and are not the creator's. `buyers` is distinct wallets when `buyers_distinct` is `true`; otherwise per-look-alike counts summed (a wallet in two counted twice). `left_out`: how many wallets each rule took out. `reading_history`: look-alikes whose purchase history is still being read back, while it is above 0 the totals are a lower bound. No count per look-alike is published |
 
 **How a buy is counted** (scripts/stocks/impostor-buyers.mjs, every hour, from the chain itself): a pool of the
 look-alike sends it out, and in the same transaction the pool is paid its other side. A pool is a contract whose
@@ -961,13 +955,7 @@ A chain with no list yet answers `{ "error": "not generated yet" }` in its slot,
 `Cache-Control: public, max-age=300`. 400 for an unknown `chain`.
 
 <a id="route-impostors-page"></a>
-**The same list for people: `/impostors`, the Impostor Report.** Every listed look-alike on both chains (not only the
-last 7 days), ranked: newest first, or `?sort=reach` (the most copied stocks first, then the look-alikes whose deployer
-made the most others), or `?sort=money` ("Most bought": the most dollars its likely real buyers paid first, then the most wallets).
-Each row and each case says how many wallets bought the look-alike and, of them, how many likely real buyers paid how much (no dollar figure for every wallet), and the report's header the
-totals of the chains whose purchases were read, from the fields above ("up to N wallets" when `buyers_distinct` is `false`). `?chain=base|robinhood` shows one chain, `?show=all` every row up to 500 (the first 12
-otherwise). `?token=0x…` opens one case beside the issuer's own token, with a title, a description and a picture of its
-own; an address not on the list gets the report, says so, and is not indexed. `/impostors/card.png` is the report's
+**The same list for people: `/impostors`, the Impostor Report.** The totals of both chains (look-alikes found, new this week, the wallets that bought them and what the likely real ones paid, with the time of the last read and a lower-bound note while history is still read back), and the look-alikes first seen in the last 14 days: newest first, or `?sort=reach` (the most copied stocks first). No row or case names a deployer, a same-deployer count or who bought it. "Show all" leads to the subscription ($50 a month: the full list, older look-alikes and who bought each one); `?show=all` and `?sort=money` no longer exist. A look-alike older than the window keeps its own page (`?token=`) with the bare verdict, at any age. The page says when the list was rebuilt, and says so when it is more than 3 hours old. `?chain=base|robinhood` shows one chain. `?token=0x…` opens one case beside the issuer's own token, with a title, a description and a picture of its own; a look-alike first seen before the window gets a short notice that its case is the subscription's (one address stays free in `/verify`) and is not indexed; an address not on the list gets the report, says so, and is not indexed. `/impostors/card.png` is the report's
 1200 by 630 link-preview picture and `/impostors/card.png?chain=…&token=0x…` a case's: drawn by the server from the
 same rows, never from a look-alike's own symbol or name, which the page shows only as marked data. The rows are this
 route's own items, as `publishedImpostors()` gives them, so the same checks hold: no deployer address, an original named
@@ -1040,13 +1028,13 @@ not a download.
 
 The dated archive (`/history` is the same for people). **A list shows the last 7 days of observed events, at most 50 rows; cases archived from the collector's earlier history are not listed.** Any one address keeps its whole case in `/verify` and `/api/passport` (`case`), and the counts cover the whole archive.
 
-**The last 30 days are free; older is sold with a pass.** `since` reaches back 30 days without a pass. Case events older than 30 days (a `since` before that, or any `until`) are served only under a live pass, the same x402 pass as everywhere else ([pay per call](../how-to/pay-per-call.md)). Without one, such a request answers `402` with the pass offer, never a shorter answer that would read as "nothing older"; where passes are off on a server, a `404` that says so. Paid answers carry `pass: true` and are `Cache-Control: private, no-store`. A free answer says where the rest is:
+**The last 14 days are free; older is the subscription's.** `since` reaches back 14 days without a key. Case events older than 14 days (a `since` before that, or any `until`) are served only with a partner key (`X-POS-Key`, the $50-a-month subscription; since 17 Dec 2026 an x402 pass no longer opens them), and a key reaches back 30 days, never further: the archive older than that is not served through the API to anyone. Without a key, such a request answers `403` with where the rest is, never a shorter answer that would read as "nothing older"; an invalid key answers `401`. A key's answers carry `subscriber: true`, `subscriber_window_days: 30`, `subscriber_from` and `beyond` (where its window ends), and are `Cache-Control: private, no-store`. A free answer says where the rest is:
 
 | Field | Meaning |
 |---|---|
-| `free_window_days` | `30`: how far back an answer reaches without a pass |
+| `free_window_days` | `14`: how far back an answer reaches without a key |
 | `free_from` | the ISO time the free window starts at, now |
-| `older` | `"pass"`: events before `free_from` are served with a pass |
+| `older` | `"subscription"`: events before `free_from` are served with a partner key |
 | `older_note` | the same in a sentence |
 | `window_from` | where this answer's list starts: `since`, or 7 days back by default (`window_days`) |
 
@@ -1080,8 +1068,8 @@ curl -s 'https://proofofstock.com/api/history/registry?chain=base&date=2026-11-1
 |---|---|---|
 | `chain` | both | `base` or `robinhood`; omitted: every chain, under `chains` |
 | `event` | cases | `opened`, `kind_changed`, `listed` or `gone` |
-| `since` | cases | an ISO time; events at or after it. Free back to 30 days; older than 30 days needs a pass |
-| `until` | cases | an ISO time, needs a pass: events before it, to walk the archive back 50 at a time |
+| `since` | cases | an ISO time; events at or after it. Free back to 14 days; older than 14 days needs a partner key |
+| `until` | cases | an ISO time, needs a partner key: events before it, to walk the archive back 50 at a time |
 | `limit` | cases | 1..50, default 50: the newest events. There is no paging; `count` says how many the window holds, and `since` and `event` narrow it |
 | `date` | registry | `YYYY-MM-DD`, needs `chain`: the snapshot in force at the end of that UTC day, with its full list |
 
@@ -1421,9 +1409,12 @@ them is withheld (500) rather than served. While the [kill switch](#kill-switch)
 <a id="route-denylist"></a>
 ## `GET /denylist.json`
 
-Every look-alike we flag right now, on both chains, as one file, for wallets, DEX front ends, trackers and security
-APIs that warn before a swap without asking per address. Free, any origin (`Access-Control-Allow-Origin: *`), cached
-for five minutes.
+The look-alikes we flag right now that were first seen in the last 14 days, on both chains, as one file, for wallets,
+DEX front ends, trackers and security APIs that warn before a swap without asking per address. Free, any origin
+(`Access-Control-Allow-Origin: *`), cached for five minutes. Since 17 Dec 2026 the free file covers 14 days; with a
+partner key (`X-POS-Key`, the $50-a-month subscription) it covers 30 days, answered `private, no-store`; no key is
+served older flags.
+Any one address, at any age, is still answered free by `/verify`.
 
 ```sh
 curl -sS https://proofofstock.com/denylist.json
@@ -1436,7 +1427,8 @@ its own shape and no `tokens` array.
 |---|---|
 | `format` | `pos-denylist/1` |
 | `warning` | what every address in the file is, in one sentence |
-| `sources.<chain>` | `chainId`, `flagged_at` (when that chain's flags were last computed, every hour) and `count` |
+| `sources.<chain>` | `chainId`, `flagged_at` (when that chain's flags were last computed, every hour), `count` (rows in this file) and, in the free file, `listed` (every flagged look-alike on the chain) |
+| `window_days` | `14` in the free file, `30` with a partner key; `history` says where the rest is |
 | `entries[]` | one per flagged address, newest first within a chain |
 | `entries[].address` | the look-alike's contract, lower case |
 | `entries[].imitates` | `symbol` and `ticker` of the issuer's token it copies, and `issuer_address`, that token's own contract (null while the list locks hold it). `null` when the flag copies no listed token in particular: an `issuer_name_suffix` name ("… Robinhood Token") that matches none of the issuer's tokens. Never an object of three nulls |

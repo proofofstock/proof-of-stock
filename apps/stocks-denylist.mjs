@@ -1,4 +1,9 @@
-// apps/stocks-denylist.mjs: every look-alike we flag RIGHT NOW, on both chains, as one file: /denylist.json.
+// apps/stocks-denylist.mjs: the look-alikes we flag right now, on both chains, as one file: /denylist.json.
+//
+// ⚠ THE PUBLIC FILE NAMES ONLY THE LAST PUBLIC_WINDOW_DAYS DAYS (owner, 17.12: no full list in public;
+//   apps/stocks-impostors-public.mjs). The caller hands in the window (publicWindow); `sources` still counts every
+//   open flag per chain (`listed`), so a reader knows how many the file leaves out. A partner key gets the whole list.
+//   Any one address is still answered free at /verify, whatever its age.
 //
 // For wallets, DEX front ends, trackers and security APIs that want to warn before a swap without asking us per address
 // (owner, 27.11: "free: the open look-alikes only"). The history, and a feed of what changed since a given time, are not
@@ -52,8 +57,11 @@ export function imitatesOf (i, listedAddressOf) {
  *                  is marked (decisionsUnread, not serialized) and denylistProblems withholds it, never "no decisions" }]
  * @param origin  the public origin, for the evidence links
  * @param at      when this file is answered (ISO)
+ * @param windowDays  the days the entries reach back (null: every open flag, for a partner key)
+ * @param older   what to say about the flags left out (the subscription), when windowDays is set
+ *  Each chain may carry `listed`: how many flags are open on it in all, the window's or not.
  */
-export function buildDenylist ({ chains, origin, at }) {
+export function buildDenylist ({ chains, origin, at, windowDays = null, older = null }) {
   const entries = []
   const counts = {}
   for (const c of chains) {
@@ -86,7 +94,8 @@ export function buildDenylist ({ chains, origin, at }) {
     warning: DENYLIST_WARNING,
     generated_at: at,
     // When each chain's list of flags was last computed (every hour): a reader can tell an old list from a new one.
-    sources: Object.fromEntries(chains.map((c) => [c.chain, { chainId: c.chainId, flagged_at: c.generated_at ?? null, count: counts[c.chain] }])),
+    sources: Object.fromEntries(chains.map((c) => [c.chain, { chainId: c.chainId, flagged_at: c.generated_at ?? null, count: counts[c.chain], ...(Number.isInteger(c.listed) ? { listed: c.listed } : {}) }])),
+    window_days: windowDays,
     kinds: {
       registry_symbol: 'uses the issuer token\'s exact symbol',
       issuer_name_suffix: 'names itself the way the issuer names its tokens',
@@ -96,7 +105,7 @@ export function buildDenylist ({ chains, origin, at }) {
     method: `${origin}/docs/explanation/methodology.md`,
     curation: CURATION,
     decisions: `${origin}${DECISIONS_PATH}`,
-    history: 'Only open flags are here. Closed cases, the dated archive and a feed of changes are available on request: hello@proofofstock.com',
+    history: windowDays != null && older ? `Only open flags first seen in the last ${windowDays} days are here. ${older}` : 'Only open flags are here. Closed cases, the dated archive and a feed of changes are available on request: hello@proofofstock.com',
     entries,
   }
   Object.defineProperty(d, 'decisionsUnread', { value: decisionsUnread, enumerable: false })

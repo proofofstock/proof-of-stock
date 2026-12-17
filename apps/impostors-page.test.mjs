@@ -56,7 +56,8 @@ let rows
   check('no deployer address in any row', !JSON.stringify(rows).includes(DEPLOYER) && rows.every((r) => !('deployer' in r)))
   check('the issuer\'s token beside it, from the issuer\'s own record', rows[0].real?.address === REAL.NVDA && rows[0].real.symbol === 'NVDAc' && rows[1].real?.symbol === 'TSLAc')
   check('an original that is not listed now is not named', rows[3].real === null && rows[3].imitates === 'OLDc')
-  check('the same-deployer count as published, null when unknown', rows[0].same_deployer === 2 && rows[3].same_deployer === null)
+  // The same-deployer count is the subscription's (owner, 17.12): a row never carries it, whatever the item holds.
+  check('no same-deployer count in any row, whatever the item holds', rows.every((r) => !('same_deployer' in r) && !('same_deployer_impostors' in r)))
   check('chain and issuer in words', rows[0].chain_label === 'Base' && rows[0].issuer_label === 'Coinbase')
 }
 
@@ -68,7 +69,7 @@ console.log('the figures and the order')
   check('newest first by default', sortRows(rows, 'recent', s.counts).map((r) => r.address).join() === [rows[0], rows[1], rows[2], rows[3]].map((r) => r.address).join())
   const reach = sortRows(rows, 'reach', s.counts)
   check('reach: the most copied stock first, then the newest', reach[0].ticker === 'NVDA' && reach[1].ticker === 'NVDA' && reach[0].address === rows[0].address)
-  check('links: chain, order, all, one case', reportHref({}) === 'impostors' && reportHref({ chain: 'base', sort: 'reach', all: true }) === 'impostors?chain=base&sort=reach&show=all' && reportHref({ chain: 'base', token: rows[0].address }) === `impostors?chain=base&token=${rows[0].address}`)
+  check('links: chain, order, one case; never ?show=all', reportHref({}) === 'impostors' && reportHref({ chain: 'base', sort: 'reach', all: true }) === 'impostors?chain=base&sort=reach' && reportHref({ chain: 'base', token: rows[0].address }) === `impostors?chain=base&token=${rows[0].address}`)
   check('a cashtag only for plain letters', cashtag('NVDA') === '$NVDA' && cashtag('BRK.B') === 'BRK.B' && cashtag(null) === '?')
 }
 
@@ -98,8 +99,8 @@ console.log('the page: tabs, limit, an empty or unchecked list')
   const assets = { css: 'a', docsCss: 'b', irCss: 'c', irJs: 'd' }
   const page = impostorsPage({ chains: { base: { rows: many }, robinhood: { rows: [] } }, origin: 'https://example.test', now: NOW, assets })
   const trs = (h) => (h.match(/<tr id="t-/g) || []).length
-  check(`the table fits a screen: ${ROWS_SHOWN} rows, then "Show all"`, trs(page) === ROWS_SHOWN && /Show all 30<\/a>/.test(page))
-  check('...and every row with ?show=all', trs(impostorsPage({ chains: { base: { rows: many }, robinhood: { rows: [] } }, all: true, origin: 'x', now: NOW, assets })) === 30)
+  check(`the table fits a screen: ${ROWS_SHOWN} rows, then "Show all" goes to the subscription`, trs(page) === ROWS_SHOWN && /<a href="#subscription">Show all: the subscription<\/a>/.test(page) && /<section class="ir-subscribe" id="subscription"/.test(page) && page.includes('mailto:hello@proofofstock.com'))
+  check('...and ?show=all never lifts the limit (owner, 17.12)', trs(impostorsPage({ chains: { base: { rows: many }, robinhood: { rows: [] } }, all: true, origin: 'x', now: NOW, assets })) === ROWS_SHOWN)
   // The home page's background behind the report (owner, 17.12): the same layers style.css draws, decoration only, its
   // rings script only when the server names it (a same-origin file: the CSP stays script-src 'self').
   check('the home page\'s background is on the page, hidden from a screen reader', /<body class="dx ir-page">\s*(<!--[\s\S]*?-->\s*)?<div class="bg" aria-hidden="true"><div class="bg-grid"><\/div><div class="bg-glow a"><\/div><div class="bg-glow b"><\/div><div class="bg-scan"><\/div><\/div>/.test(page))
@@ -128,7 +129,7 @@ console.log('the page: tabs, limit, an empty or unchecked list')
   const unread = impostorsPage({ chains: { base: { rows: [] }, robinhood: { error: 'stale' } }, tokenUnread: true, origin: 'x', now: NOW, assets })
   check('an address that cannot be checked is said so, and never "not on the list"', /cannot be checked against the look-alike list right now/.test(unread) && !/not on the look-alike list right now/.test(unread))
   check('an address not on the list is said so, never as a verdict', /not on the look-alike list right now\. Not being on it proves nothing/.test(impostorsPage({ chains: { base: { rows: [] } }, unknownToken: true, origin: 'x', now: NOW, assets })))
-  check('methodology in numbered notes, with the full rules linked', /<ol>[\s\S]*Same deployer[\s\S]*<\/ol>/.test(page) && page.includes('docs/explanation/methodology.md#how-impostors-are-detected'))
+  check('methodology in numbered notes, with the full rules linked', /<ol>[\s\S]*First seen[\s\S]*<\/ol>/.test(page) && !/Same deployer|Bought by/.test(page) && page.includes('docs/explanation/methodology.md#how-impostors-are-detected'))
   check('a line to cite it by', /<b>Cite as<\/b> Proof of Stock, <i>Impostor Report<\/i>, 8 Dec 2026, example\.test\/impostors/.test(impostorsPage({ chains: { base: { rows: [] } }, origin: 'https://example.test', now: NOW, generatedAt: NOW, assets })))
   const ADVICE = /\b(profit\w*|buy\w*|deals?|cheap\w*|opportunit\w*|undervalued|recommend\w*|should)\b/i
   check('facts, not advice', !ADVICE.test(page.replace(/<[^>]+>/g, ' ')))
@@ -233,7 +234,7 @@ console.log('served')
     const html = await r.text()
     check('GET /impostors: 200, a page under the site\'s CSP, kept a minute', r.status === 200 && r.headers.get('content-security-policy') === SECURITY_HEADERS['content-security-policy'] && r.headers.get('cache-control') === 'public, max-age=60')
     check('both chains\' look-alikes, never one the issuer lists since', html.includes(`t-${FAKE}`) && html.includes(`t-${RH_FAKE}`) && html.includes(`t-${FAKE2}`) && !html.includes(`t-${REAL.TSLA}`))
-    check('no deployer address anywhere, only the count', !html.includes(DEPLOYER) && /<td class="ir-dep n"><b>1<\/b><\/td>/.test(html))
+    check('no deployer address anywhere, and no same-deployer column', !html.includes(DEPLOYER) && !html.includes('ir-dep') && !/Same deployer/.test(html))
     const head = html.slice(0, html.indexOf('</head>'))
     check('its own canonical link, preview picture and JSON-LD', head.includes('<link rel="canonical" href="https://proofofstock.com/impostors">') && /<meta property="og:image" content="https:\/\/proofofstock\.com\/impostors\/card\.png\?v=[0-9a-f]{10}">/.test(head) && /application\/ld\+json/.test(head) && /twitter:card" content="summary_large_image"/.test(head))
     check('the head never carries a look-alike\'s text', !MARK.test(head) && !head.includes('NVDAc&lt;b'))

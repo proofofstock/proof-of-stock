@@ -1,5 +1,5 @@
 {
-  "_finding": "Who bought the fake on the Impostor Report page and its pictures (owner, 08.12): a row carries only the published fields; the money order; the header line only when someone bought; the picture's line only when N > 0.",
+  "_finding": "Who bought the fake on the Impostor Report (owner, 08.12; 17.12: totals only, nothing per look-alike): a row carries no purchase or same-deployer field; the header line only when someone bought, with both counts; the lower-bound note while history is still read back.",
   "target": "apps/stocks-impostors-page.mjs",
   "runner": [
     "node",
@@ -8,15 +8,9 @@
   "mutations": [
     {
       "name": "a row carries whatever the source holds",
-      "find": "  return { buyers: x.buyers ?? null,",
-      "replace": "  return { ...x, buyers: x.buyers ?? null,",
-      "expect": "FAIL each row carries who bought it, and nothing more"
-    },
-    {
-      "name": "the money order puts the unread first",
-      "find": "(b.likely_real_usd ?? -1) - (a.likely_real_usd ?? -1)",
-      "replace": "(b.likely_real_usd ?? 1e12) - (a.likely_real_usd ?? 1e12)",
-      "expect": "FAIL ?sort=money: the most dollars first, the unread last"
+      "find": "      first_seen_at: i.first_seen_at ?? null,\n    }\n  })",
+      "replace": "      first_seen_at: i.first_seen_at ?? null, ...i,\n    }\n  })",
+      "expect": "FAIL no row carries who bought it, or a same-deployer count"
     },
     {
       "name": "the header line when nobody bought",
@@ -37,22 +31,10 @@
       "expect": "FAIL ...and \"up to\" when a wallet may count twice"
     },
     {
-      "name": "the header leaves out what the second count leaves out",
-      "find": " ${esc(REAL_BUYERS_NOTE)} <a href",
-      "replace": " <a href",
-      "expect": "FAIL the header gives both counts"
-    },
-    {
-      "name": "the page gives a purchase time to the second",
-      "find": "[`first ${day(r.first_buy_at)}, last ${day(r.last_buy_at)}`]",
-      "replace": "[`first ${r.first_buy_at}, last ${r.last_buy_at}`]",
-      "expect": "FAIL the page itself says days, never the hour, whatever a row carries"
-    },
-    {
-      "name": "the page gives days under a few wallets",
-      "find": "r.first_buy_at && r.buyers >= TIMES_MIN_BUYERS ?",
-      "replace": "r.first_buy_at ?",
-      "expect": "FAIL ...and no day under a few wallets, whatever a row carries"
+      "name": "no lower-bound note while history is read back",
+      "find": "const floor = lost && lost.reading_history > 0",
+      "replace": "const floor = false",
+      "expect": "FAIL ...a lower bound while the history is read back, said so"
     }
   ]
 }

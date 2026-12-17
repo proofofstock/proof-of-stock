@@ -26,8 +26,8 @@
     },
     {
       "name": "the deployer rides along in a row",
-      "find": "      first_seen_at: i.first_seen_at ?? null,\n      ...pickBought(bought(i.address)),\n    }",
-      "replace": "      first_seen_at: i.first_seen_at ?? null,\n      ...pickBought(bought(i.address)),\n      deployer: i.deployer,\n    }",
+      "find": "      first_seen_at: i.first_seen_at ?? null,\n    }",
+      "replace": "      first_seen_at: i.first_seen_at ?? null,\n      deployer: i.deployer,\n    }",
       "expect": "FAIL no deployer address in any row"
     },
     {
@@ -38,8 +38,8 @@
     },
     {
       "name": "every row on one page: the table no longer fits a screen",
-      "find": "  const limit = all ? ROWS_MAX : ROWS_SHOWN",
-      "replace": "  const limit = ROWS_MAX",
+      "find": "  const limit = ROWS_SHOWN",
+      "replace": "  const limit = 500",
       "expect": "FAIL the table fits a screen: 12 rows, then \"Show all\""
     },
     {

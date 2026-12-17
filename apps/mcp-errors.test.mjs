@@ -52,7 +52,7 @@ const HTTP_ONLY = new Set([
   "'paid passes are not enabled'", // /api/pass
   "'no anchor directory on this server'", "'no anchor written yet'", '`no Base transaction in the last ${Math.min(days.length, 4)} anchors`', // /anchors/ routes
   "'too many requests, try again in a minute'", '`too many failed payments from this client; try again in ${waitM} minute${waitM === 1 ? \'\' : \'s\'}`', // the HTTP rate limit
-  '`${what} are sold with paid passes, which are not enabled on this server; the last ${CASES_FREE_DAYS} days are free`',
+  '`${what} are kept for the subscription; the last ${CASES_FREE_DAYS} days are free`', // /api/history/cases, older events without a partner key
   "'the history series is sold with paid passes, which are not enabled on this server'", "'the series could not be read; no credits were spent'",
   "'POST one JSON-RPC message; this server offers no SSE stream'", "'POST the arguments as a JSON body, with nothing in the URL'",
   "'method not allowed'", "'not found'", "'no such page'", "'internal error'", // HTTP framing

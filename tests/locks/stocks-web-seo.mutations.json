@@ -14,8 +14,8 @@
     },
     {
       "name": "an unknown address is indexed",
-      "find": "robots: named && !record && !impostor ? 'noindex' : undefined",
-      "replace": "robots: undefined",
+      "find": "robots: (named && !record && !impostor) || impostorOld ? 'noindex' : undefined",
+      "replace": "robots: impostorOld ? 'noindex' : undefined",
       "expect": "FAIL an address that is neither listed nor a listed impostor is noindex"
     },
     {

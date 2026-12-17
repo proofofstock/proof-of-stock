@@ -1,5 +1,5 @@
 {
-  "_finding": "Owner, 16.12: on a ~1840 px window the /impostors table ran past its box, which cut 'Bought by' and the columns after it, while 'Copies' wrapped. The table fits its box at 1280 to 1920, scrolls inside its box rather than being cut, and fits 390.",
+  "_finding": "Owner, 16.12: on a ~1840 px window the /impostors table ran past its box, which cut 'Bought by' and the columns after it, while 'Copies' wrapped. The table fits its box at 1280 to 1920, scrolls inside its box rather than being cut, and fits 390. Since the 17.12 redesign the table fits whole from 1000 up, so the test widens a row on purpose to keep the scroll box under watch. The \"Bought by\" column left the table on 17.12 (#588), and its two mutations with it; with two columns fewer the address beside the symbol fits too, so that mutation went as well.",
   "target": "apps/stocks-web/impostors.css",
   "runner": [
     "node",
@@ -10,31 +10,13 @@
       "name": "the table's box clips again",
       "find": "overflow-x: auto; overflow-y: hidden;\n",
       "replace": "overflow: hidden;\n",
-      "expect": "FAIL /impostors at 1000: nothing in the table is cut by its box"
-    },
-    {
-      "name": "the bought cell is one long line again",
-      "find": ".ir-bought .ir-sub { display: block; margin-top: 2px; }",
-      "replace": ".ir-bought .ir-sub { margin-left: 6px; }",
-      "expect": "FAIL /impostors at 1280: the table fits its box whole"
-    },
-    {
-      "name": "the real ones sit beside the wallets on a desktop",
-      "find": ".ir-bought .ir-sub { display: block; margin-top: 2px; }",
-      "replace": ".ir-bought .ir-sub { margin-left: 6px; }",
-      "expect": "FAIL /impostors at 1280: \"Bought by\" stacks"
-    },
-    {
-      "name": "the address sits beside the look-alike's symbol",
-      "find": ".ir-fake code { display: block; margin-top: 2px;",
-      "replace": ".ir-fake code { margin-left: 8px;",
-      "expect": "FAIL /impostors at 1280: the table fits its box whole"
+      "expect": "FAIL /impostors at 1000, a row wider than its box: the box scrolls it, nothing in the table is cut"
     },
     {
       "name": "the table's box is not the containing block of its hidden labels",
       "find": "  position: relative; }",
       "replace": "  }",
-      "expect": "FAIL /impostors at 1000: as wide as the screen"
+      "expect": "FAIL /impostors at 1000, a row wider than its box: the page stays as wide as the screen"
     }
   ]
 }

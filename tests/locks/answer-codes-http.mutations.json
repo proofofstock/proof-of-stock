@@ -56,8 +56,8 @@
     },
     {
       "name": "a search never looks for look-alikes",
-      "find": "    const impMatches = qq ? (publishedImpostors(c).items || [])",
-      "replace": "    const impMatches = false ? (publishedImpostors(c).items || [])",
+      "find": "    const impMatches = qq ? publicWindow(publishedImpostors(c).items || [], { now: now() })",
+      "replace": "    const impMatches = false ? publicWindow(publishedImpostors(c).items || [], { now: now() })",
       "expect": "FAIL a query that is exactly a look-alike's symbol is imitates / do_not_buy"
     },
     {

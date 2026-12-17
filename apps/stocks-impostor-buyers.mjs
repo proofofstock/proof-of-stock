@@ -66,11 +66,13 @@ export function boughtTotals (stats, addresses) {
   if (!stats) return null
   const shown = new Set([...(addresses || [])].map((a) => String(a || '').toLowerCase()))
   let lookalikes = 0; let buys = 0; let usd = 0; let summed = 0; let leftOut = false
-  let real = 0; let realBuys = 0; let realUsd = 0; let pending = 0; let unknown = 0
+  let real = 0; let realBuys = 0; let realUsd = 0; let pending = 0; let unknown = 0; let reading = 0
   const out = { creator: 0, bot: 0, round_trip: 0 }
   for (const [a, v] of stats.items) {
     if (!shown.has(a)) { if (v.buyers > 0 || v.buys > 0) leftOut = true; continue }
     if (v.buys > 0) lookalikes++
+    // Its purchase history is still being read back from the chain (the file's `complete` false): the sums are a floor.
+    if (v.buys_complete === false) reading++
     buys += v.buys || 0; usd += v.usd_spent || 0; summed += v.buyers || 0
     // The second count: a look-alike with buyers and none yet (read again, or an older file) is pending, never 0.
     if (v.likely_real_buyers == null) { if (v.buyers > 0) { if (v.rereading) pending++; else unknown++ } continue }
@@ -81,7 +83,7 @@ export function boughtTotals (stats, addresses) {
   // The file's distinct total of likely real buyers stands only when every shown look-alike has its count, as above.
   const realDistinct = distinct && !pending && !unknown && stats.totals.likely_real_buyers !== null
   return { lookalikes_bought: lookalikes, buyers: distinct ? stats.totals.buyers : summed, buyers_distinct: distinct, buys, usd_spent: Math.round(usd * 100) / 100,
-    likely_real_buyers: pending + unknown === 0 || real > 0 ? (realDistinct ? stats.totals.likely_real_buyers : real) : null, likely_real_distinct: realDistinct, likely_real_buys: realBuys, likely_real_usd: Math.round(realUsd * 100) / 100, likely_real_pending: pending + unknown, left_out: out,
+    likely_real_buyers: pending + unknown === 0 || real > 0 ? (realDistinct ? stats.totals.likely_real_buyers : real) : null, likely_real_distinct: realDistinct, likely_real_buys: realBuys, likely_real_usd: Math.round(realUsd * 100) / 100, likely_real_pending: pending + unknown, left_out: out, reading_history: reading,
     as_of: stats.as_of }
 }
 

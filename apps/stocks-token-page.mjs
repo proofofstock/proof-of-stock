@@ -286,6 +286,15 @@ ${shown.map((i) => `<tr><td>${esc(CHAIN_LABEL[i.chain] || i.chain)}</td><td><a h
 </table></div>${items.length > shown.length ? `<p class="nw-count">${items.length - shown.length} more in <a href="../impostors">the Impostor Report</a> and <a href="../api/impostors">/api/impostors</a>.</p>` : ''}`
 }
 
+// The bot's deep link for a ticker (owner, 17.12): the bot answers "/start <payload>" as if the ticker were sent
+// (scripts/stocks/tg-bot.mjs, fromStartPayload). Telegram allows A-Z, a-z, 0-9, _ and - only, so a dot goes as _; a
+// ticker that still does not fit gets the bare link.
+export const BOT = 'https://t.me/ProofofStockBot'
+export function botLink (ticker) {
+  const p = String(ticker ?? '').replace(/\./g, '_')
+  return /^[A-Za-z0-9_-]{1,64}$/.test(p) ? `${BOT}?start=${p}` : BOT
+}
+
 /** How to check a token before buying it: the same checks the passport makes, in steps a person can run. */
 function checkBlock (ticker) {
   const T = esc(ticker)
@@ -352,6 +361,7 @@ ${versions.map(versionCard).join('\n')}
       <h2>Known look-alikes of ${esc(T)}</h2>
       <p class="nw-count">Contracts we flagged because their symbol or name copies one of ${esc(T)}'s issuer tokens. None of them is on an issuer's list. Their own names are not repeated here.</p>
       ${lookalikeTable(T, lookalikes)}
+      <p class="tk-tg"><a href="${esc(botLink(T))}" target="_blank" rel="noopener noreferrer">Check ${esc(T)} in Telegram</a>: @ProofofStockBot answers with the issuer's own contract. Found a contract that calls itself ${esc(T)}? Send it there for the issuer's verdict.</p>
     </section>
     ${checkBlock(T)}
     <section class="tk-faq" id="faq">

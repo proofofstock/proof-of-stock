@@ -421,11 +421,10 @@
     },
     "impostor_listing": {
       "type": ["object", "null"],
-      "required": ["first_seen_at", "same_deployer_impostors"],
+      "required": ["first_seen_at"],
       "additionalProperties": false,
       "properties": {
-        "first_seen_at": { "$ref": "#/definitions/iso_time_or_null" },
-        "same_deployer_impostors": { "type": ["integer", "null"], "minimum": 0 }
+        "first_seen_at": { "$ref": "#/definitions/iso_time_or_null" }
       }
     },
     "issuer_like_address": {

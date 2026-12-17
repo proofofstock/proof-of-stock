@@ -16,6 +16,15 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
 - **Every not-listed answer says what it covers.** `checked_issuers` (the issuers of the lists that answer read, beside `registries_checked`) and, when the token is not listed, `coverage_note`: "Not on the issuer lists we check for Base (Coinbase, Dinari). A token from another issuer is not covered; this alone does not mean it is fake." On `/verify` (single, batch, receipt), `/api/passport` (schema v0.7.0, optional fields), `/api/find`, the verdict inside `simulate_buy` and `check_before_buy` (its evidence), and the words of the MCP tools. The list is built from the registries read, so a co-issuer list not read lately is left out and named. A look-alike keeps its own sentence ("looks like X, not X"). `listed` and `decision` do not change. The landing's FAQ answer says the same.
 
 ### Changed
+- **The Telegram bot is in sight, not only the footer's robot icon** (owner, 17.12). "Check a token in Telegram" beside
+  "Connect your agent" in the landing's hero (a text link; "Telegram bot" on a phone, so it stays on the button's row);
+  "Check a contract in Telegram" in the Impostor Report's share row (not in a single case's); "Check <TICKER> in
+  Telegram" under each `/token/<TICKER>` page's look-alikes, a deep link `t.me/ProofofStockBot?start=<TICKER>` (a dot
+  goes as `_`: `BRK_B`); and the docs' Quick start. No text promises an alert the bot does not send.
+  Lock: `apps/tg-bot-visible.test.mjs`.
+- **The bot answers a deep link** (owner, 17.12). `/start <payload>` is answered exactly as the ticker or the address
+  sent as a message (`_` read back as a dot). A payload outside Telegram's own rule (A-Z, a-z, 0-9, `_`, `-`, up to 64)
+  gets the help, asks the API nothing and is never echoed; usage still counts it as `start`.
 - **The landing's live example names no US session** (owner, 12.12). Its sentence is the answer's own lead rebuilt
   without the session's lines (no "market closed", after-hours, pre-market or held reference); the gap and every number
   stay, and an answer that cannot be rebuilt shows no card. The picture of where the gaps open is labelled "the issuer's

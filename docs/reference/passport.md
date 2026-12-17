@@ -694,7 +694,8 @@ kinds.
 | Field | Type | Null means | Example |
 |---|---|---|---|
 | `first_seen_at` | string or null | our dataset holds no first-seen time | `"2026-11-09T08:00:00.000Z"` |
-| `same_deployer_impostors` | integer or null | the deployer is not known yet | `3`: three other listed impostors come from the same deployer |
+
+Since 17 Dec 2026 it carries no same-deployer count, and a passport page of a look-alike first seen more than 14 days ago is not indexed.
 
 Non-null only when the token is not listed and its address is on the chain's impostor list (`impostors.json`, written
 every hour). That list holds only the strong kinds, `registry_symbol`, `issuer_name_suffix`, `registry_name` and `name_and_symbol`. So a token can have

@@ -14,13 +14,13 @@
     },
     {
       "name": "a case page keeps the report's canonical link",
-      "find": "        const canonical = site + '/' + reportHref({ chain: row ? row.chain : chainF, token: row ? row.address : null })",
-      "replace": "        const canonical = site + '/' + reportHref({ chain: row ? row.chain : chainF, token: null })",
+      "find": "        const canonical = site + '/' + reportHref({ chain: caseRow ? caseRow.chain : chainF, token: caseRow ? caseRow.address : null })",
+      "replace": "        const canonical = site + '/' + reportHref({ chain: caseRow ? caseRow.chain : chainF, token: null })",
       "expect": "FAIL one case by ?token=: its own title and canonical link"
     },
     {
       "name": "an address not on the list is indexed",
-      "find": "robots: tok && !row ? 'noindex' : undefined,",
+      "find": "robots: tok && !caseRow ? 'noindex' : undefined,",
       "replace": "robots: undefined,",
       "expect": "FAIL an address not on the list: the report, said so, not indexed"
     },
@@ -32,8 +32,8 @@
     },
     {
       "name": "an unknown token shares the report's cache key",
-      "find": "${all ? 'all' : ''}${tokState ? `&${tokState}` : ''}&x=",
-      "replace": "${all ? 'all' : ''}&x=",
+      "find": "&${sort}${tokState ? `&${tokState}` : ''}&x=",
+      "replace": "&${sort}&x=",
       "expect": "FAIL an address not on the list: the report, said so, not indexed"
     }
   ]

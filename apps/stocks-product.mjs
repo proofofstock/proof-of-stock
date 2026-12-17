@@ -7,9 +7,11 @@
 //                        share whose class is not ok (VERDICT_CLASSES), with the counts and the classes
 //   3. embedding sites   distinct hosts of pages that loaded our badge. The CDN answers repeat loads for hours without
 //                        asking us, so this counts sites, never views
-//   4. paying wallets    distinct wallets that paid our x402 payee in USDC on Base, and the payments, read from the
+//   4. external payers   distinct wallets that paid our x402 payee in USDC on Base, and the payments, read from the
 //                        chain's own Transfer logs (no count of ours to take on trust, nothing stored), less our own
-//                        and less any transfer under the pass price: anyone can send dust to an address
+//                        and less any transfer under the pass price: anyone can send dust to an address. Our own
+//                        payments (first-party: the Bazaar autopay, the Checked Buyer demo) are shown apart, labelled,
+//                        and never added to the external count (owner 17.12: no wash trading)
 //
 // Weeks end yesterday: a week with today in it would compare a part of a day with whole ones. The day files are read
 // once each and kept by size and time, so the page reads eight weeks without reading them again.
@@ -53,8 +55,9 @@ export function productDays ({ dir, days = WEEKS * 7, today, cache = new Map() }
  * payments that fell in it.
  * @param {{ day: string, product: object|null }[]} days  productDays(), oldest first, at least ending yesterday
  * @param {{ at: number, from: string, value: number }[]|null} payments  createPayers().snapshot().payments, or null
+ * @param {{ at: number, from: string, value: number, label: string }[]|null} firstParty  createPayers().snapshot().first_party, or null
  */
-export function weeksOf (days, { today, payments = null, weeks = WEEKS } = {}) {
+export function weeksOf (days, { today, payments = null, firstParty = null, weeks = WEEKS } = {}) {
   const byDay = new Map(days.map((d) => [d.day, d.product]))
   const end0 = Date.parse(today + 'T00:00:00Z') // the newest week ends just before today
   const out = []
@@ -73,8 +76,9 @@ export function weeksOf (days, { today, payments = null, weeks = WEEKS } = {}) {
     const answers = Object.values(verdicts).reduce((a, n) => a + n, 0)
     const warnings = answers - num(verdicts.ok)
     const pays = payments ? payments.filter((p) => p.at >= start && p.at < end) : null
-    const payers = pays ? new Map() : null
-    if (pays) for (const p of pays) { const r = payers.get(p.from) || { wallet: p.from, payments: 0, usdc: 0 }; r.payments++; r.usdc += num(p.value); payers.set(p.from, r) }
+    const payers = pays ? byWallet(pays) : null
+    const fpPays = firstParty ? firstParty.filter((p) => p.at >= start && p.at < end) : null
+    const fp = fpPays ? byWallet(fpPays) : null
     out.push({
       first: isoDay(start), last: isoDay(end - DAY_MS), days_with_data: withData,
       apps: apps.size, calls: [...apps.values()].reduce((a, n) => a + n, 0),
@@ -84,11 +88,30 @@ export function weeksOf (days, { today, payments = null, weeks = WEEKS } = {}) {
       hosts: hosts.size, top_hosts: [...hosts.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)),
       payers: payers ? payers.size : null, payments: pays ? pays.length : null,
       usdc: pays ? Math.round(pays.reduce((a, p) => a + num(p.value), 0) * 100) / 100 : null,
-      top_payers: payers ? [...payers.values()].sort((a, b) => b.payments - a.payments || b.usdc - a.usdc || (a.wallet < b.wallet ? -1 : 1)) : null,
+      top_payers: payers ? ranked(payers) : null,
+      fp_payers: fp ? fp.size : null, fp_payments: fpPays ? fpPays.length : null,
+      fp_usdc: fpPays ? Math.round(fpPays.reduce((a, p) => a + num(p.value), 0) * 100) / 100 : null,
+      fp_top: fp ? ranked(fp) : null,
     })
   }
   return out
 }
+
+/**
+ * @typedef {{ wallet: string, label?: string, payments: number, usdc: number }} PayerRow
+ * @param {{ from: string, value: number, label?: string }[]} pays
+ * @returns {Map<string, PayerRow>}
+ */
+function byWallet (pays) {
+  const m = new Map()
+  for (const p of pays) {
+    const r = m.get(p.from) || { wallet: p.from, ...(p.label ? { label: p.label } : {}), payments: 0, usdc: 0 }
+    r.payments++; r.usdc += num(p.value); m.set(p.from, r)
+  }
+  return m
+}
+/** @param {Map<string, PayerRow>} m @returns {PayerRow[]} */
+const ranked = (m) => [...m.values()].sort((a, b) => b.payments - a.payments || b.usdc - a.usdc || (a.wallet < b.wallet ? -1 : 1))
 
 // ---- paying wallets, from the chain ----------------------------------------------------------------------------------
 const ADDR_RE = /^0x[0-9a-f]{40}$/
@@ -115,11 +138,19 @@ export const PAUSE_MAX_MS = 2_000
  * kept in memory only. A payment is a transfer; its payer is the transfer's sender (an x402 payment moves the payer's
  * own USDC by their signed authorization, whoever submits it). Read when the page asks and at most every refreshMs;
  * a node that fails keeps what was read and says so.
+ * `ownWallets`: our wallets; their payments at or over the price are first-party, kept apart under `labels[wallet]`
+ * (else "ours"); under the price they are in neither list.
+ * @param {{ call: (method: string, params: unknown[]) => Promise<any>, payTo: string, ownWallets?: string[],
+ *   labels?: Record<string, string>, minUsdc?: number, now?: () => number, refreshMs?: number, lookbackDays?: number,
+ *   span?: number, blockS?: number, pauseMs?: number, waitMs?: number, sleep?: (ms: number) => Promise<void>,
+ *   log?: (line: string) => void }} opts
  */
-export function createPayers ({ call, payTo, ownWallets = [], minUsdc = 0, now = () => Date.now(), refreshMs = PAYERS_REFRESH_MS, lookbackDays = WEEKS * 7 + 1, span = LOG_SPAN, blockS = BASE_BLOCK_S, pauseMs = 200, waitMs = RATE_LIMIT_WAIT_MS, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = () => {} }) {
+export function createPayers ({ call, payTo, ownWallets = [], labels = {}, minUsdc = 0, now = () => Date.now(), refreshMs = PAYERS_REFRESH_MS, lookbackDays = WEEKS * 7 + 1, span = LOG_SPAN, blockS = BASE_BLOCK_S, pauseMs = 200, waitMs = RATE_LIMIT_WAIT_MS, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = () => {} }) {
   const to = String(payTo || '').toLowerCase()
   if (!ADDR_RE.test(to) || typeof call !== 'function') return { snapshot: () => ({ configured: false }), refresh: async () => null }
   const ours = new Set(ownWallets.map((w) => String(w).toLowerCase()))
+  /** @type {Map<string, string>} */
+  const labelOf = new Map(Object.entries(labels || {}).map(([w, l]) => [String(w).toLowerCase(), String(l)]))
   const transfers = new Map() // `${tx}:${logIndex}` -> { at, from, value }
   let scannedTo = null, readAt = null, error = null, inFlight = null, lastTry = -Infinity, step = span
   const toTopic = '0x' + to.slice(2).padStart(64, '0')
@@ -185,13 +216,18 @@ export function createPayers ({ call, payTo, ownWallets = [], minUsdc = 0, now =
     inFlight = refresh().catch((e) => { error = String(e && e.message || e).slice(0, 160); log(`[payers] ${error}`) }).finally(() => { inFlight = null })
   }
   return {
-    /** What was read so far, less our own wallets; starts a background read when it is old. */
+    /**
+     * What was read so far: `payments` are external payers' only; `first_party` are ours at or over the price, each
+     * with its label. Starts a background read when it is old.
+     */
     snapshot () {
       kick()
       const all = [...transfers.values()]
       const theirs = all.filter((p) => !ours.has(p.from))
       const payments = theirs.filter((p) => p.value >= minUsdc).sort((a, b) => a.at - b.at)
-      return { configured: true, payments, ours_left_out: all.length - theirs.length, below_price: theirs.length - payments.length, min_usdc: minUsdc, own_wallets: ours.size, read_at: readAt, error, reading: Boolean(inFlight) && readAt == null }
+      const firstParty = all.filter((p) => ours.has(p.from) && p.value >= minUsdc).sort((a, b) => a.at - b.at).map((p) => ({ ...p, label: labelOf.get(p.from) || 'ours' }))
+      const ownAll = all.filter((p) => ours.has(p.from))
+      return { configured: true, payments, first_party: firstParty, ours_left_out: ownAll.length, ours_below_price: ownAll.length - firstParty.length, below_price: theirs.length - payments.length, min_usdc: minUsdc, own_wallets: ours.size, read_at: readAt, error, reading: Boolean(inFlight) && readAt == null }
     },
     /** One read now, for the tests and for a check on the host. */
     refresh: () => { lastTry = now(); return refresh() },
@@ -241,19 +277,21 @@ export function productBlock ({ weeks, payers = null }) {
       weeks.map((w) => (has(w) && w.answers ? w.warning_share : null)), 'Warning share by week, eight weeks', 'warn'),
     tile('Embedding sites', has(cur) ? String(cur.hosts) : '·', `hosts, not views · ${trend(has(cur) ? cur.hosts : null, prevOf('hosts'))}`,
       weeks.map((w) => (has(w) ? w.hosts : null)), 'Sites that embedded the badge by week, eight weeks'),
-    tile('Paying wallets', payKnown ? String(cur.payers) : '·', !payOn ? 'passes are not sold on this server' : !payKnown ? (payers.error ? `chain not read: ${esc(payers.error)}` : 'reading the chain…') : `${cur.payments} payment${cur.payments === 1 ? '' : 's'} · ${cur.usdc} USDC · ${trend(cur.payers, prev ? prev.payers : null)}`,
-      weeks.map((w) => (payKnown ? w.payers : null)), 'Paying wallets by week, eight weeks', 'px-pay'),
+    tile('External payers', payKnown ? String(cur.payers) : '·', !payOn ? 'passes are not sold on this server' : !payKnown ? (payers.error ? `chain not read: ${esc(payers.error)}` : 'reading the chain…') : `${cur.payments} payment${cur.payments === 1 ? '' : 's'} · ${cur.usdc} USDC${cur.fp_payments ? ` · ${cur.fp_payments} first-party apart` : ''} · ${trend(cur.payers, prev ? prev.payers : null)}`,
+      weeks.map((w) => (payKnown ? w.payers : null)), 'External paying wallets by week, eight weeks', 'px-pay'),
   ].join('')
   const apps = list((cur.top_apps || []).slice(0, 10).map(([k, n]) => row(k, `${n} call${n === 1 ? '' : 's'}`)), 'no app called this week')
   const classes = list((cur.by_class || []).map(([c, n]) => row(CLASS_WORD[c] || c, `${n} · ${pct(cur.answers ? n / cur.answers : null)}`)), cur.answers ? 'no warning this week' : 'no answer this week')
   const hosts = list((cur.top_hosts || []).slice(0, 10).map(([h, n]) => row(h, `${n} day${n === 1 ? '' : 's'}`)), 'no site this week')
   const wallets = !payKnown ? `<p class="sx-none">${!payOn ? 'not configured' : payers.error ? 'not read' : 'reading'}</p>`
-    : list((cur.top_payers || []).slice(0, 10).map((p) => row(shortWallet(p.wallet), `${p.payments} · ${Math.round(p.usdc * 100) / 100} USDC`, shortWallet(p.wallet))), 'no payment this week')
-  const oursNote = payKnown ? `${num(payers.own_wallets)} wallet${num(payers.own_wallets) === 1 ? '' : 's'} of ours left out${num(payers.ours_left_out) ? ` (${num(payers.ours_left_out)} transfers)` : ''}${num(payers.below_price) ? ` · ${num(payers.below_price)} under the pass price` : ''}` : ''
+    : list((cur.top_payers || []).slice(0, 10).map((p) => row(shortWallet(p.wallet), `${p.payments} · ${Math.round(p.usdc * 100) / 100} USDC`, shortWallet(p.wallet))), 'no external payment this week')
+      + (cur.fp_top == null ? '' : `<p class="sx-leg">First-party, ours, not counted above</p>`
+      + list(cur.fp_top.map((p) => row(`${p.label || 'ours'} · ${shortWallet(p.wallet)}`, `${p.payments} · ${Math.round(p.usdc * 100) / 100} USDC`, shortWallet(p.wallet))), 'no first-party payment this week'))
+  const oursNote = payKnown ? `${num(payers.own_wallets)} wallet${num(payers.own_wallets) === 1 ? '' : 's'} of ours kept apart${num(payers.ours_left_out) ? ` (${num(payers.ours_left_out)} transfers in all${num(payers.ours_below_price) ? `, ${num(payers.ours_below_price)} of them under the pass price` : ''})` : ''}${num(payers.below_price) ? ` · ${num(payers.below_price)} under the pass price` : ''}` : ''
   const card = (title, body, sub) => `<section class="sx-card"><div class="sx-h"><h2>${esc(title)}</h2>${sub ? `<span class="sx-leg">${esc(sub)}</span>` : ''}</div>${body}</section>`
   return `<section class="px" aria-label="Product, per week">
     <div class="px-head"><h2>Product, per week</h2><span class="sx-leg">${esc(span)} UTC, 7 full days · arrows against the 7 before · lines: ${weeks.length} weeks${has(cur) && cur.days_with_data < 7 ? ` · ${cur.days_with_data} of 7 days have a file` : ''}</span></div>
     <div class="sx-kpis px-kpis">${tiles}</div>
-    <div class="sx-row c4">${card('Top apps by calls', apps, 'MCP client name, else the user agent’s first word')}${card('Warnings by class', classes, 'verify, passport, check_before_buy, simulate')}${card('Embedding sites', hosts, 'the badge; the CDN caches it 4 h, so hosts, not views')}${card('Paying wallets', wallets, oursNote || 'USDC to the x402 payee on Base')}</div>
+    <div class="sx-row c4">${card('Top apps by calls', apps, 'MCP client name, else the user agent’s first word')}${card('Warnings by class', classes, 'verify, passport, check_before_buy, simulate')}${card('Embedding sites', hosts, 'the badge; the CDN caches it 4 h, so hosts, not views')}${card('External payers', wallets, oursNote || 'USDC to the x402 payee on Base')}</div>
   </section>`
 }

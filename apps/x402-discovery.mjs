@@ -217,17 +217,17 @@ export function openApiOf ({ origin, priceUsd, passMinutes, passRate, freeRate, 
         ],
         docs: `${origin}/docs/reference/http-api.md#route-check-before-buy`,
       }),
-      // Free to a stranger for the last 30 days, so declared free (no catalogue probes it for a 402); events older than
-      // that answer the pass offer, the same pass as below (owner, 09.12).
+      // Free to a stranger for the last 14 days, so declared free (no catalogue probes it for a 402); events older than
+      // that are the subscription's, a partner key (owner, 17.12: not sold with the pass, not for cents).
       '/api/history/cases': freeGet({
         operationId: 'historyCases',
-        summary: 'Impostor case events: tokens flagged as look-alikes of tokenized stocks, newest first, the last 30 days free',
-        description: 'Free: 1 unit of the rate limit, the last 7 days by default and back to 30 days with since, at most 50 events. The answer carries free_window_days, free_from and older: "pass". Events older than 30 days (an older since, or until to walk the archive back) answer 402 with the x402 offer of a pass, and are served under a live pass.',
+        summary: 'Impostor case events: tokens flagged as look-alikes of tokenized stocks, newest first, the last 14 days free',
+        description: 'Free: 1 unit of the rate limit, the last 7 days by default and back to 14 days with since, at most 50 events. The answer carries free_window_days, free_from and older: "subscription". Events older than 14 days (an older since, or until to walk the archive back) are kept for the subscription: a partner key in X-POS-Key; without one, 403.',
         parameters: [
           { name: 'chain', in: 'query', schema: { type: 'string', enum: ['base', 'robinhood'] } },
           { name: 'event', in: 'query', schema: { type: 'string', enum: ['opened', 'kind_changed', 'listed', 'gone'] } },
           { name: 'since', in: 'query', schema: { type: 'string', format: 'date-time' } },
-          { name: 'until', in: 'query', schema: { type: 'string', format: 'date-time' }, description: 'needs a pass' },
+          { name: 'until', in: 'query', schema: { type: 'string', format: 'date-time' }, description: 'needs a partner key (the subscription)' },
           { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 50 } },
         ],
         docs: `${origin}/docs/reference/http-api.md#route-history`,

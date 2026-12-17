@@ -124,7 +124,7 @@ import { findAcross, sameStockElsewhere, overview, matrix, isinsOfTicker, didYou
 import { symbolLabel, nameLabel, UNTRUSTED_TEXT_NOTE } from '../evm/core/stocks/untrusted-text.mjs'
 import { createExamCache, EXAM_CHIP_HTML } from './stocks-exam.mjs'
 import { boardOf, withBoard, BOARD_LIMIT } from './stocks-board.mjs'
-import { rpcCaller, OUR_PAYERS } from './base-rpc.mjs'
+import { rpcCaller, OUR_PAYERS, FIRST_PARTY_PAYERS } from './base-rpc.mjs'
 import { passBazaar, seriesBazaar, openApiOf } from './x402-discovery.mjs'
 import { createAgentTest, readJsonBody } from './stocks-agent-test.mjs'
 import { createSimulator, passOfferOf } from './stocks-simulate.mjs'
@@ -147,7 +147,8 @@ import { resultPage, resultBadge, explainerPage } from './stocks-agent-test-page
 import { createSignals } from './stocks-signals.mjs'
 import { impostorsPage, reportRows, reportSummary, reportMeta, reportHref, CHAIN_LABEL } from './stocks-impostors-page.mjs'
 import { caseCard, reportCard } from './stocks-impostor-card.mjs'
-import { BUYERS_FILE, buyerStatsOf, boughtOf, boughtTotals } from './stocks-impostor-buyers.mjs'
+import { BUYERS_FILE, buyerStatsOf, boughtTotals } from './stocks-impostor-buyers.mjs'
+import { PUBLIC_WINDOW_DAYS, SUBSCRIBER_WINDOW_DAYS, SUBSCRIBERS_ONLY, BEYOND_SUBSCRIPTION, publicWindow, inPublicWindow, publicItem, tallyOf } from './stocks-impostors-public.mjs'
 import { createListingHold } from './stocks-listing-hold.mjs'
 import { heldError, WAITING_REASONS, HOLD_REASONS } from '../evm/core/stocks/listing-hold.mjs'
 
@@ -403,7 +404,7 @@ export const EXAMPLE_QUESTIONS = Object.freeze([
   [`Is this contract address the issuer's token?`, `GET {origin}/verify?chain=base&address=0x… or MCP verify_stock_tokens: listed, held (no verdict) or not listed, and a look-alike flag when it copies a listed token`],
   [`Which tokenized Tesla is the issuer's on Robinhood Chain?`, `GET {origin}/token/TSLA or MCP find_stock_token {"query":"TSLA","chain":"robinhood"}: the issuers' records only, never another contract`],
   [`How far is a stock token from the issuer's price right now?`, `MCP get_stock_passport {"chain":"base","address":"0x…"} or GET {origin}/api/passport?chain=base&address=0x…: the issuer's reference with its age, the deepest pool's price and the premium, by US market session`],
-  [`Are there fake copies of a stock token?`, `MCP list_recent_impostors {"chain":"base"} or GET {origin}/denylist.json: contracts whose symbol or name copies a listed token, with what each copies; /token/<TICKER> lists them per share`],
+  [`Are there fake copies of a stock token?`, `MCP list_recent_impostors {"chain":"base"} or GET {origin}/denylist.json: contracts whose symbol or name copies a listed token, first seen in the last ${PUBLIC_WINDOW_DAYS} days, with what each copies (any one address, whatever its age: check_before_buy or /verify); /token/<TICKER> lists them per share`],
   [`What would a $500 buy of this token get me, without signing anything?`, `MCP simulate_buy {"chain":"base","token":"0x…","usd":500}: a live quote and a dry run of the swap; check_before_buy adds ALLOW, DENY or UNKNOWN under your own limits`],
   [`Does the same share trade at a different premium on Base and on Robinhood Chain?`, `MCP compare_venues {"symbol":"NVDA"} or GET {origin}/api/matrix: each venue's premium over its own issuer's reference, side by side; not a price difference and not advice`],
 ])
@@ -475,8 +476,8 @@ export function llmsTxt (docs, origin, version, passLine = null, { openapi = fal
     docs.has('how-to/check-before-buy.md') ? `- [Allow or deny a purchase under your policy](${origin}/docs/how-to/check-before-buy.md): GET or POST ${origin}/api/check_before_buy, or the MCP tool check_before_buy; ALLOW, DENY or UNKNOWN with each rule's evidence, and no evidence means no ALLOW` : null,
     docs.has('reference/passport.md') ? `- [Issuer transfer rules (B20)](${origin}/docs/reference/passport.md#field-transfers): on Base, each listed token's transfer rules as the chain holds them, open, restricted or paused, on the passport and in simulate_buy` : null,
     `- [Token list](${origin}/tokenlist.json): the issuer-listed tokens that trade in a pool, as a Uniswap token list to import; never an impostor`,
-    `- [Look-alike list](${origin}/denylist.json): every look-alike flagged right now, on both chains, in one file, to warn before a swap; not a token list`,
-    `- [Impostor Report](${origin}/impostors): the same look-alikes for people, ranked and dated, each beside the issuer's real contract, with how many wallets bought it and, of them, how many likely real buyers (no round trip within an hour, no bot pattern, not the creator's) paid how many dollars (the same fields in /api/impostors: buyers, buys, usd_spent, likely_real_buyers, likely_real_usd, first_buy_at, last_buy_at, left_out; usd_spent counts round trips and is not a loss; never an address), and a picture for a link preview; one case: ${origin}/impostors?chain=base&token=0x…`,
+    `- [Look-alike list](${origin}/denylist.json): the look-alikes flagged in the last ${PUBLIC_WINDOW_DAYS} days, on both chains, in one file, with each chain's total, to warn before a swap; not a token list`,
+    `- [Impostor Report](${origin}/impostors): the counts of every look-alike, and those first seen in the last ${PUBLIC_WINDOW_DAYS} days by name, ranked and dated, each beside the issuer's real contract; how many wallets bought look-alikes and, of them, how many likely real buyers (no round trip within an hour, no bot pattern, not the creator's) paid how many dollars, as totals per chain (the same in /api/impostors \`bought\`; never per look-alike, never an address); older cases and the per-look-alike fields are the planned subscription; a picture for a link preview; one case: ${origin}/impostors?chain=base&token=0x…`,
     `- [Agent test](${origin}/agent-test): POST ${origin}/api/agent-test (no body needed) for six buying tasks graded against the issuers' own lists, with a result page and a badge; nothing is bought` + (docs.has('how-to/test-your-agent.md') ? `; how: ${origin}/docs/how-to/test-your-agent.md` : ''),
     `- [Demo Agent](${origin}/demo): an agent searches the market for a stock by name and Proof of Stock tells the original from the rest, live in the browser; nothing is signed`,
     docs.has('how-to/subscribe-to-signals.md') ? `- [Signal feed](${origin}/docs/how-to/subscribe-to-signals.md): GET ${origin}/api/signals, what changed as facts with evidence (listings, look-alikes, premium crossings, B20 rule changes); free an hour late, live and with signed webhooks for a partner key` : null,
@@ -967,12 +968,15 @@ export function createStocksWeb ({
       // A deployer's address is the collector's work and is not published; how many listed impostors share it is.
       const byDeployer = new Map()
       for (const i of j.items || []) if (i.deployer) byDeployer.set(i.deployer, (byDeployer.get(i.deployer) || 0) + 1)
-      const pub = (i) => { const { deployer, ...rest } = i; return { ...rest, symbol: symbolLabel(i.symbol), name: nameLabel(i.name), same_deployer_impostors: deployer ? byDeployer.get(deployer) - 1 : null } }
+      // The count is the subscription's (owner, 17.12): kept beside the items, never on them, so no route that hands an
+      // item out (a list, /verify, the passport) can carry it by accident (apps/stocks-impostors-public.mjs).
+      const sameDeployer = new Map((j.items || []).map((i) => [i.address, i.deployer ? byDeployer.get(i.deployer) - 1 : null]))
+      const pub = (i) => { const { deployer, ...rest } = i; return { ...rest, symbol: symbolLabel(i.symbol), name: nameLabel(i.name) } }
       const items = (j.items || []).map(pub)
       // asWritten is for resemblance() only (nameOf → buildPassport, which publishes labels); no route serializes it.
       const asWritten = new Map((j.items || []).map((i) => [i.address, { symbol: i.symbol ?? null, name: i.name ?? null }]))
       const flagged = new Set((j0.items || []).map((i) => String(i && i.address || '').toLowerCase()))
-      impostors.set(chain, { ...j, items, byAddress: new Map(items.map((i) => [i.address, i])), asWritten })
+      impostors.set(chain, { ...j, items, byAddress: new Map(items.map((i) => [i.address, i])), asWritten, sameDeployer })
       flagState.set(chain, { removedNow, flagged })
     } catch (e) { if (!impostors.get(chain)?.items) impostors.set(chain, { error: e.code === 'ENOENT' ? 'not generated yet' : internal(`impostors ${chain}`, e, 'unreadable') }) }
   }
@@ -1168,7 +1172,7 @@ export function createStocksWeb ({
       }
     }
     let meta = metaFor({})
-    let record = null, impostor = null
+    let record = null, impostor = null, impostorOld = false
     const named = Boolean(CHAINS[c] && ADDRESS.test(a))
     if (named) {
       record = freshRecords(c)?.find((r) => r.address === a) || null
@@ -1176,6 +1180,8 @@ export function createStocksWeb ({
       // The head and the link preview say "not the issuer's" only from the published list (publishedImpostors): never for a
       // held listing, a co-listed token, or while a list it is checked against is not fresh (post-deploy audit, 08.12).
       impostor = record ? null : publishedImpostors(c).items?.find((i) => i.address === a) || null
+      // An older look-alike's page still warns, but is not offered to search engines: no crawl walks the full list (17.12).
+      impostorOld = Boolean(impostor && !inPublicWindow(impostor, now()))
       meta = metaFor({ chain: c, record, latest, impostor })
     }
     const canonical = publicOrigin + publicPath + '/' + (record ? `?${c}=${encodeURIComponent(record.symbol)}` : named ? `?chain=${c}&address=${a}` : '')
@@ -1183,7 +1189,7 @@ export function createStocksWeb ({
     // of a contract nobody indexed, one per address that exists: not indexed.
     const jsonLd = named ? pageJsonLd({ site, url: canonical, title: meta.title, description: meta.description, logo: seo.logo }) : homeJsonLd({ site, version: appVersion, ...seo })
     // The session's banner (Spec C), from the server's clock: outside the regular session only.
-    return Buffer.from(withPriceExample(withExample(withTrustStrip(withBoard(injectMeta(static_['/'].body, meta, canonical, { ...seo, jsonLd, robots: named && !record && !impostor ? 'noindex' : undefined }), landingBoard()), landingStrip()), liveExample.html()), landingPrice()))
+    return Buffer.from(withPriceExample(withExample(withTrustStrip(withBoard(injectMeta(static_['/'].body, meta, canonical, { ...seo, jsonLd, robots: (named && !record && !impostor) || impostorOld ? 'noindex' : undefined }), landingBoard()), landingStrip()), liveExample.html()), landingPrice()))
   }
 
   // A docs page with its canonical link, preview and JSON-LD. The docs are fixed at start, so each page is built once.
@@ -1405,7 +1411,8 @@ export function createStocksWeb ({
       const { chains, missing, staleCo, readAt } = read
       const t = now()
       const versions = versionsOf({ ticker: T, chains, now: t, staleS: OVERVIEW_STALE_S })
-      const lookalikes = lookalikesOf({ ticker: T, versions, impostors: Object.fromEntries(Object.keys(chains).map((c) => [c, publishedImpostors(c).items || null])) })
+      // The share's look-alikes of the public window only (owner, 17.12); any one address is still checked free.
+      const lookalikes = lookalikesOf({ ticker: T, versions, impostors: Object.fromEntries(Object.keys(chains).map((c) => { const it = publishedImpostors(c).items; return [c, it ? publicWindow(it, { now: t }) : null] })) })
       const faq = tokenFaq({ ticker: T, versions, lookalikes, missing, staleCo })
       const dataAt = dataTime({ versions, listsReadAt: readAt })
       const listed = versions.filter((v) => v.status !== 'held')
@@ -1492,7 +1499,7 @@ export function createStocksWeb ({
     try { freshCo = inRegistry ? [] : coLists.freshOf(chain).fresh.map((l) => `${l.issuer}:${chain}`) } catch (_) { /* unread lists are named in coUnread */ }
     const imitated = p.resembles && p.resembles.kind !== 'ticker' ? (p.resembles.registry_symbol ?? null) : undefined
     const cov = coverageFields({ chain, registriesChecked: [`${CHAINS[chain].issuer}:${chain}`, ...freshCo], unread: coUnread, stale: Boolean(reg.error), listed: inRegistry, imitatesSymbol: p.resembles ? imitated : undefined })
-    return { status: 200, body: { ...p, chain, ...cov, links, sources, issuer_factory: factoryFact(chain, addr), issuer_like_address: inRegistry ? null : issuerLike(chain, addr, lr.trusted), list_proof: proofOf(chain, reg), same_stock_elsewhere: elsewhere, series_points: points, impostor_listing: listed ? { first_seen_at: listed.first_seen_at, same_deployer_impostors: listed.same_deployer_impostors ?? null } : null, ...(coUnread.length ? { co_registries_unavailable: coUnread } : {}), case: caseSummary(chain, addr), readings_loaded: Boolean(w.window), registry_age_s: Math.round((now() - reg.at) / 1000), ...bindingFor(chain, addr, reg.at) } }
+    return { status: 200, body: { ...p, chain, ...cov, links, sources, issuer_factory: factoryFact(chain, addr), issuer_like_address: inRegistry ? null : issuerLike(chain, addr, lr.trusted), list_proof: proofOf(chain, reg), same_stock_elsewhere: elsewhere, series_points: points, impostor_listing: listed ? { first_seen_at: listed.first_seen_at } : null, ...(coUnread.length ? { co_registries_unavailable: coUnread } : {}), case: caseSummary(chain, addr), readings_loaded: Boolean(w.window), registry_age_s: Math.round((now() - reg.at) / 1000), ...bindingFor(chain, addr, reg.at) } }
   }
 
   /**
@@ -1525,7 +1532,7 @@ export function createStocksWeb ({
   // the pass price is no payment: anyone can send dust to an address.
   const productCache = new Map()
   const payers = x402.enabled
-    ? createPayers({ payTo: x402Opts.payTo || process.env.STP_X402_PAY_TO, ownWallets: [...OUR_PAYERS, ...ownWalletsOf(process.env.STP_STATS_OWN_WALLETS)], minUsdc: Number(x402.priceUsd) || 0, now, log,
+    ? createPayers({ payTo: x402Opts.payTo || process.env.STP_X402_PAY_TO, ownWallets: [...OUR_PAYERS, ...ownWalletsOf(process.env.STP_STATS_OWN_WALLETS)], labels: Object.fromEntries(FIRST_PARTY_PAYERS.map((p) => [p.wallet, p.label])), minUsdc: Number(x402.priceUsd) || 0, now, log,
       call: baseCall || rpcCaller({ url: process.env.STP_RPC_BASE || 'https://mainnet.base.org', fetchImpl }), ...(baseCall ? { pauseMs: 0 } : {}) })
     : null
 
@@ -1914,18 +1921,35 @@ export function createStocksWeb ({
       const { j, items, error } = publishedImpostors(c)
       if (error) { chains[c] = { error }; continue }
       const stats = buyerStats.get(c)
-      chains[c] = { rows: reportRows({ chain: c, items, records: freshRecords(c) || [], originalOf, bought: (a) => boughtOf(stats, a) }), bought: boughtTotals(stats, items.map((i) => i.address)) }
+      // The table names the public window only; the figures count the whole list from its tally (no address in it); the
+      // buyers' totals are over every published look-alike (owner, 17.12: the counts stay, the lists shrink).
+      chains[c] = { rows: reportRows({ chain: c, items: publicWindow(items, { now: now() }), records: freshRecords(c) || [], originalOf }), tally: tallyOf(items), bought: boughtTotals(stats, items.map((i) => i.address)) }
       const g = Date.parse(j.generated_at)
       if (Number.isFinite(g)) times.push(g)
     }
     // "As of" is the oldest list shown: no row is newer than the list it came from.
     const generatedAt = times.length ? Math.min(...times) : null
-    // The version is of everything a picture draws: the rows whole, and the report's "this week" figure, which moves with
-    // the clock alone. Any change is a new version, so the pictures drawn are dropped and their links change.
+    // The version is of everything a page or picture draws: the rows whole, the report's "this week" figure, which moves
+    // with the clock alone, and (since 17.12, when the rows stopped carrying them) the totals: the buyers' and the size of
+    // the whole list. Any change is a new version, so the pictures and case pages built are dropped and their links change.
     const week = reportSummary(Object.values(chains).flatMap((c) => c.rows || []), { now: now() }).week
-    const version = crypto.createHash('sha256').update(JSON.stringify([week, Object.entries(chains).map(([c, v]) => [c, v.error ? 'x' : v.rows])])).digest('hex').slice(0, 10)
+    const version = crypto.createHash('sha256').update(JSON.stringify([week, Object.entries(chains).map(([c, v]) => [c, v.error ? 'x' : [v.rows, v.bought, v.tally.length]])])).digest('hex').slice(0, 10)
     reportModel = { at: now(), chains, generatedAt, version, cards: reportModel?.version === version ? reportModel.cards : new Map() }
     return reportModel
+  }
+  /**
+   * A look-alike on the published list that is older than the public window: its bare verdict, at any age (owner, 17.12:
+   * the fact and the verdict per token stay public, on its own page; buyers, deployer and history are the subscription's).
+   * The same row the table draws, from the same teaser fields (publicItem), so nothing more is on it than on a new case.
+   */
+  function olderRowOf (chain, address) {
+    for (const c of chain ? [chain] : Object.keys(CHAINS)) {
+      const { items, error } = publishedImpostors(c)
+      if (error) continue
+      const it = (items || []).find((i) => i.address === address)
+      if (it && !inPublicWindow(it, now())) return reportRows({ chain: c, items: [publicItem(it)], records: freshRecords(c) || [], originalOf })[0] || null
+    }
+    return null
   }
   /** The case a link names: a listed look-alike on the chain given, or on any chain when none is. */
   function reportRowOf (m, chain, address) {
@@ -2067,7 +2091,9 @@ export function createStocksWeb ({
     // From the published list only (publishedImpostors, as every list of look-alikes that leaves the process): its gate
     // (claimGateOf) drops any address on the issuer's list or a co-issuer's list of the chain, so a real token the
     // collector's ticker kind filed is never named here (review of #528 delta, 15.12, tested in not-listed-wording).
-    const impMatches = qq ? (publishedImpostors(c).items || []).filter((i) => typeof i?.symbol === 'string' && i.symbol.trim().toLowerCase() === qq && /^0x[0-9a-f]{40}$/i.test(String(i.address))).map((i) => ({ chain: c, address: i.address, imitates_symbol: i.registry_symbol || i.ticker || null })) : []
+    // The public window only (owner, 17.12): a search is a list, and walking every issuer symbol would hand out the whole
+    // one. An address asked about is still answered whatever its age (/verify, check_before_buy).
+    const impMatches = qq ? publicWindow(publishedImpostors(c).items || [], { now: now() }).filter((i) => typeof i?.symbol === 'string' && i.symbol.trim().toLowerCase() === qq && /^0x[0-9a-f]{40}$/i.test(String(i.address))).map((i) => ({ chain: c, address: i.address, imitates_symbol: i.registry_symbol || i.ticker || null })) : []
     // Listed here: an exact match ON THIS CHAIN, on its issuer's list or on a co-issuer list read fresh. Another issuer's
     // list unread gates misses only, never such a hit: /verify calls that token listed (review of #528 delta, 15.12). A
     // chain with only name matches, or none, while another chain holds the exact hit, keeps its unread lists said.
@@ -2447,13 +2473,17 @@ export function createStocksWeb ({
   const passFails = createFailTable({ now }) // client key -> { since, n }: failed purchases in the current window
 
   /**
-   * Case events older than CASES_FREE_DAYS days (/api/history/cases): a live pass goes
-   * through; without one, the pass offer (402); where passes are off, a 404 that says so, never the older rows free and
-   * never a silent shorter answer. Returns true when it has answered.
+   * Case events older than CASES_FREE_DAYS days (/api/history/cases): a valid partner key goes through; the x402 pass
+   * no longer does (owner, 17.12: the archive is the subscription's, not sold for cents). Without a key, a 403 that says
+   * where the rest is, never the older rows and never a silent shorter answer. Returns true when it has answered.
    */
   async function olderGate (req, res, cors, what) {
-    if (!x402.enabled) { send(res, 404, { error: `${what} are sold with paid passes, which are not enabled on this server; the last ${CASES_FREE_DAYS} days are free`, free_window_days: CASES_FREE_DAYS }, undefined, { ...cors, 'cache-control': 'no-store' }); return true }
-    return passGate(req, res, { cors, why: `${what} are sold with a pass; the last ${CASES_FREE_DAYS} days are free without one`, brief: true })
+    // The case archive is the subscription's (owner, 17.12: not sold for cents): a partner key opens it, a pass does not.
+    const k = signals.keys.fromRequest(req)
+    if (k && k.ok) return false
+    if (k && !k.ok) { send(res, k.status, { error: k.error }, undefined, { ...cors, 'cache-control': 'no-store' }); return true }
+    send(res, 403, { error: `${what} are kept for the subscription; the last ${CASES_FREE_DAYS} days are free`, free_window_days: CASES_FREE_DAYS, subscription: SUBSCRIBERS_ONLY }, undefined, { ...cors, 'cache-control': 'no-store' })
+    return true
   }
 
   /** GET /api/history/series: checked whole before any payment, then a pass with credits left, then the answer. */
@@ -2660,8 +2690,9 @@ export function createStocksWeb ({
       // As /verify (audit, 08.12): a minute at most, and never stored while a list's last read failed (its last good copy).
       return send(res, 200, t.body, undefined, { ...cors, 'cache-control': Object.keys(CHAINS).some((c) => registries.get(c)?.error) ? 'no-store' : 'public, max-age=60' })
     }
-    // Every look-alike flagged right now, both chains, one file (apps/stocks-denylist.mjs; owner, 27.11): free, any
-    // origin. Not a token list. Answered only when both chains' flag lists have been read.
+    // The look-alikes flagged right now, both chains, one file (apps/stocks-denylist.mjs; owner, 27.11): free, any
+    // origin. Not a token list. Answered only when both chains' flag lists have been read. Free: the public window only,
+    // with each chain's total; a partner key: every open flag (owner, 17.12).
     if (sub === DENYLIST_PATH) {
       const cors = { 'access-control-allow-origin': '*' }
       // A decisions log never read well: which rows were removed on dispute is not known, so no file (outside review, 15.12).
@@ -2670,11 +2701,15 @@ export function createStocksWeb ({
       const pub = Object.fromEntries(Object.keys(CHAINS).map((c) => [c, publishedImpostors(c)]))
       const unread = Object.keys(CHAINS).filter((c) => pub[c].error)
       if (unread.length) return send(res, 503, { error: `the ${unread.join(' and ')} list of flags could not be checked against the issuer list right now` }, undefined, { ...cors, 'retry-after': '60' })
-      const d = buildDenylist({ origin: publicOrigin + publicPath, at: new Date(now()).toISOString(), chains: Object.keys(CHAINS).map((c) => ({ chain: c, chainId: CHAINS[c].chainId, generated_at: pub[c].j.generated_at ?? null, items: pub[c].items, listedAddressOf: (a) => originalOf(c, a).listed_address, decisions: decisions.has(c) ? decisions.get(c) : undefined })) })
+      const key = signals.keys.fromRequest(req)
+      if (key && !key.ok) return send(res, key.status, { error: key.error }, undefined, { ...cors, 'cache-control': 'no-store' })
+      const subscriber = Boolean(key && key.ok)
+      const d = buildDenylist({ origin: publicOrigin + publicPath, at: new Date(now()).toISOString(), windowDays: subscriber ? SUBSCRIBER_WINDOW_DAYS : PUBLIC_WINDOW_DAYS, older: subscriber ? BEYOND_SUBSCRIPTION : SUBSCRIBERS_ONLY, chains: Object.keys(CHAINS).map((c) => ({ chain: c, chainId: CHAINS[c].chainId, generated_at: pub[c].j.generated_at ?? null, listed: pub[c].items.length, items: publicWindow(pub[c].items, { now: now(), subscriber }), listedAddressOf: (a) => originalOf(c, a).listed_address, decisions: decisions.has(c) ? decisions.get(c) : undefined })) })
       const problems = denylistProblems(d)
       if (problems.length) { log(`[denylist] ${problems.length} problems, first: ${problems[0]}`); return send(res, 500, { error: 'the list failed its own check and is withheld' }, undefined, cors) }
-      // A minute, as /verify: a flag the issuer has since listed leaves the file at the next minute (audit, 08.12).
-      return send(res, 200, d, undefined, { ...cors, 'cache-control': 'public, max-age=60' })
+      // A minute, as /verify: a flag the issuer has since listed leaves the file at the next minute (audit, 08.12). The
+      // whole list for a key is never shared by a cache.
+      return send(res, 200, d, undefined, { ...cors, 'cache-control': subscriber ? 'private, no-store' : 'public, max-age=60', vary: 'X-POS-Key' })
     }
     // The maintainers' decisions on disputed rows, every one, newest first (evm/core/stocks/denylist-decisions.mjs): the one
     // manual exception to the automatic rules, public like the list it changes.
@@ -2822,7 +2857,7 @@ export function createStocksWeb ({
       let product = ''
       try {
         const pay = payers ? payers.snapshot() : { configured: false }
-        product = productBlock({ weeks: weeksOf(productDays({ dir: analyticsOpts.dir ?? process.env.STP_ANALYTICS_DIR ?? null, today, cache: productCache }), { today, payments: pay.configured && pay.read_at != null ? pay.payments : null }), payers: pay })
+        product = productBlock({ weeks: weeksOf(productDays({ dir: analyticsOpts.dir ?? process.env.STP_ANALYTICS_DIR ?? null, today, cache: productCache }), { today, payments: pay.configured && pay.read_at != null ? pay.payments : null, firstParty: pay.configured && pay.read_at != null ? pay.first_party || [] : null }), payers: pay })
       } catch (e) { log(`[stats] product: ${String(e && e.message || e).slice(0, 160)}`) }
       const html = statsPage({ product, days: dailySummaries({ dir: analyticsOpts.dir ?? process.env.STP_ANALYTICS_DIR ?? null, days: 14, today: new Date(now()).toISOString().slice(0, 10) }), runs: Object.fromEntries(Object.keys(CHAINS).map((c) => [c, lastRuns(roots[c], 8, now())])), exam: (() => { const r = exam.get(); return r.status === 200 ? r.body : null })(), ignoring: analytics.ignoring, callers: analytics.callersToday({ checker: isCheckerName }), bot: readBotUsage(process.env.STP_TG_USAGE_SUMMARY || null), oldNames: oldNames.report(), server: (() => { try { return serverPanel(timings.days(7), { now: now(), uptimeS: Math.round(process.uptime()), since: timings.since() }) } catch (_) { return null } })(), restarts: (() => { try { return startsLine(timings.current()) } catch (_) { return '' } })(), lookalikes: (() => { try { return Object.fromEntries(Object.entries(impostorReport().chains).map(([c, v]) => [c, v.bought || null])) } catch (_) { return null } })(), now: now(), version: appVersion, assets: { css: `style.css?v=${version('/style.css')}`, docsCss: `docs.css?v=${version('/docs.css')}` } })
       return send(res, 200, html, 'text/html; charset=utf-8', { 'cache-control': 'no-store, private', 'x-robots-tag': 'noindex, nofollow' })
@@ -2896,21 +2931,24 @@ export function createStocksWeb ({
       return send(res, 200, page, 'text/html; charset=utf-8', { 'cache-control': 'public, max-age=60' })
     }
     // The Impostor Report (owner, 08.12): the published look-alike list as a page to share and cite, and its link-preview
-    // pictures. ?chain= filters, ?sort=reach orders, ?show=all lifts the row limit, ?token=0x… opens one case, with
+    // pictures. ?chain= filters, ?sort=reach orders, ?token=0x… opens one case of the public window, with
     // a head and a picture of its own. Only what /api/impostors publishes (apps/stocks-impostors-page.mjs).
     if (sub === '/impostors' || sub === '/impostors/card.png') {
       analytics.load(clientIp(req), req.headers, sub)
       const m = impostorReport()
       const qc = url.searchParams.get('chain')
       const chainF = CHAINS[qc] ? qc : null
-      const sort = ['reach', 'money'].includes(url.searchParams.get('sort')) ? url.searchParams.get('sort') : 'recent'
-      const all = url.searchParams.get('show') === 'all'
+      const sort = ['reach'].includes(url.searchParams.get('sort')) ? url.searchParams.get('sort') : 'recent'
       const tok = String(url.searchParams.get('token') || '').toLowerCase()
       const row = /^0x[0-9a-f]{40}$/.test(tok) ? reportRowOf(m, chainF, tok) : null
+      // A look-alike on the list but older than the public window: its own page with the bare verdict, never in the
+      // table, and its preview the report's picture (owner, 17.12). caseRow is the case either way.
+      const oldRow = tok && !row && /^0x[0-9a-f]{40}$/.test(tok) ? olderRowOf(chainF, tok) : null
+      const caseRow = row || oldRow
       // The chains a token not found could still be on and whose list was not read. Only with none is it "not on the
       // list"; otherwise the page says it cannot be checked, and the cache key says which (overnight audit, 09.12).
       const unread = (chainF ? [chainF] : Object.keys(CHAINS)).filter((c) => m.chains[c]?.error)
-      const tokState = tok && !row ? (unread.length ? 'unread' : 'unknown') : ''
+      const tokState = tok && !caseRow ? (unread.length ? 'unread' : 'unknown') : ''
       if (sub === '/impostors/card.png') {
         // With no chain's list read, the report's picture would draw an outage as "no look-alike": none is drawn, and
         // nothing is kept, so the picture is back as soon as a list is (overnight audit, 09.12).
@@ -2924,22 +2962,22 @@ export function createStocksWeb ({
         return send(res, 200, png, 'image/png', { 'cache-control': partial ? 'public, max-age=60' : 'public, max-age=600' })
       }
       const build = () => {
-        const html = impostorsPage({ chains: m.chains, chain: chainF, sort, all, row, unknownToken: tokState === 'unknown', tokenUnread: tokState === 'unread', origin: site, now: now(), generatedAt: m.generatedAt,
+        const html = impostorsPage({ chains: m.chains, chain: chainF, sort, row: caseRow, olderToken: Boolean(oldRow), unknownToken: tokState === 'unknown', tokenUnread: tokState === 'unread', origin: site, now: now(), generatedAt: m.generatedAt,
           assets: { css: `style.css?v=${version('/style.css')}`, docsCss: `docs.css?v=${version('/docs.css')}`, irCss: `impostors.css?v=${version('/impostors.css')}`, irJs: `impostors.js?v=${version('/impostors.js')}`, beacon: `beacon.js?v=${version('/beacon.js')}`, ripples: `ripples.js?v=${version('/ripples.js')}` } })
         // The page's own link: the report (per chain), or the case. A case's picture changes with the list, so its link does.
-        const canonical = site + '/' + reportHref({ chain: row ? row.chain : chainF, token: row ? row.address : null })
+        const canonical = site + '/' + reportHref({ chain: caseRow ? caseRow.chain : chainF, token: caseRow ? caseRow.address : null })
         const own = headOf(html)
         const { imageAlt } = reportMeta({ summary: reportSummary([], { now: now() }), row, chains: Object.keys(CHAINS) })
         const image = `${site}/impostors/card.png?${row ? `chain=${row.chain}&token=${row.address}&` : ''}v=${m.version}`
-        return withHead(html, { url: canonical, ...seo, image, imageAlt, robots: tok && !row ? 'noindex' : undefined, jsonLd: pageJsonLd({ site, url: canonical, title: own.title, description: own.description, logo: seo.logo }) })
+        return withHead(html, { url: canonical, ...seo, image, imageAlt, robots: tok && !caseRow ? 'noindex' : undefined, jsonLd: pageJsonLd({ site, url: canonical, title: own.title, description: own.description, logo: seo.logo }) })
       }
       // The report pages are few (chain × order × all) and cached as /status is; a case page is built from the cached rows.
       // A token not on the list gets the same page whatever it is (a notice, noindex, the report's canonical), so it is
       // cached once under its own key: walking made-up addresses never builds a page per request.
       // A real case is cached too (post-deploy audit, 08.12), by every input of its page and the report's version, so a
       // list that changed is never served from an old build.
-      // A case with ?show=all carries the whole table (hundreds of KB): built each time, never kept (pre-merge audit, 08.12).
-      const page = row ? (all ? build() : casePages.get(`${m.version}|${chainF || ''}|${sort}|${row.chain}|${row.address}`, build)) : cachedPage(`/impostors?${chainF || ''}&${sort}&${all ? 'all' : ''}${tokState ? `&${tokState}` : ''}&x=${Object.keys(m.chains).filter((c) => m.chains[c].error).join(',')}`, build)
+      // ?show=all is gone (owner, 17.12): "Show all" is the subscription; the parameter is ignored, never a longer table.
+      const page = caseRow ? casePages.get(`${m.version}|${chainF || ''}|${sort}|${caseRow.chain}|${caseRow.address}${oldRow ? '|old' : ''}`, build) : cachedPage(`/impostors?${chainF || ''}&${sort}${tokState ? `&${tokState}` : ''}&x=${Object.keys(m.chains).filter((c) => m.chains[c].error).join(',')}`, build)
       return send(res, 200, page, 'text/html; charset=utf-8', { 'cache-control': 'public, max-age=60' })
     }
     // The side-by-side of the landing, alone on a 1200×675 page, for a picture (scripts/og/render-card.sh). It shows the
@@ -3181,15 +3219,19 @@ export function createStocksWeb ({
     if (sub === '/api/impostors') {
       if (chain && !CHAINS[chain]) return send(res, 400, { error: `chain must be one of ${Object.keys(CHAINS).join(', ')}` })
       const limit = Math.min(BULK_MAX, Math.max(1, Number(url.searchParams.get('limit')) || 30))
-      const from = now() - BULK_WINDOW_DAYS * 86400e3
+      const t = now()
+      const week = t - BULK_WINDOW_DAYS * 86400e3
       const out = {}
       for (const c of Object.keys(CHAINS)) {
         if (chain && c !== chain) continue
         const { j, items, error } = publishedImpostors(c)
-        const recent = items ? items.filter((i) => i.first_seen_at && Date.parse(i.first_seen_at) >= from) : null
-        // Who bought each fake (scripts/stocks/impostor-buyers.mjs): counts, dollars and times, null where no run read one.
+        // The public window, newest first, no deployer or buyer field per look-alike (owner, 17.12;
+        // apps/stocks-impostors-public.mjs). The counts below are of the whole list.
+        const recent = items ? publicWindow(items, { now: t }).sort((a, b) => String(b.first_seen_at).localeCompare(String(a.first_seen_at))) : null
         const stats = buyerStats.get(c)
-        out[c] = items ? { generated_at: j.generated_at, counts: j.counts, listed: j.listed, note: j.note, untrusted_text: UNTRUSTED_TEXT_NOTE, bought: boughtTotals(stats, items.map((i) => i.address)), window_days: BULK_WINDOW_DAYS, in_window: recent.length, items: recent.slice(0, limit).map((i) => { const o = originalOf(c, i.registry_address); return { ...i, registry_address: o.listed_address, ...(o.listed_address_held ? { listed_address_held: o.listed_address_held } : {}), ...boughtOf(stats, i.address) } }), older: FULL_ARCHIVE } : { error }
+        out[c] = items ? { generated_at: j.generated_at, counts: j.counts, listed: j.listed, note: j.note, untrusted_text: UNTRUSTED_TEXT_NOTE, bought: boughtTotals(stats, items.map((i) => i.address)), bought_as_of: stats?.as_of ?? null,
+          new_last_7_days: items.filter((i) => Date.parse(String(i.first_seen_at)) >= week).length, window_days: PUBLIC_WINDOW_DAYS, in_window: recent.length,
+          items: recent.slice(0, limit).map((i) => { const o = originalOf(c, i.registry_address); return { ...i, registry_address: o.listed_address, ...(o.listed_address_held ? { listed_address_held: o.listed_address_held } : {}) } }), older: SUBSCRIBERS_ONLY } : { error }
       }
       // A chain whose list could not be checked is not cached (audit, 08.12, zA2); a checked list a minute, as /verify.
       // Asked for one chain whose list could not be checked, the answer is 503, not a 200 a cache or a client takes for a

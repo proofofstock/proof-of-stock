@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "the list is published as written",
-      "find": "symbol: symbolLabel(i.symbol), name: nameLabel(i.name), same_deployer_impostors",
-      "replace": "same_deployer_impostors",
+      "find": "return { ...rest, symbol: symbolLabel(i.symbol), name: nameLabel(i.name) } }",
+      "replace": "return { ...rest } }",
       "expect": "FAIL /api/impostors: labels, and the note before the items"
     },
     {

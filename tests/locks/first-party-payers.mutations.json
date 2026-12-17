@@ -1,0 +1,28 @@
+{
+  "_finding": "Owner, 17.12 (grow without wash trading): our own paying wallets are listed with a label in FIRST_PARTY_PAYERS, so /stats keeps them apart from external payers. A wallet dropped from the list would be counted as an external payer.",
+  "target": "apps/base-rpc.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-product.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the test wallet drops out of the first-party list",
+      "find": "  { wallet: '0x376a832d9827b157c9e7502e11af1e45c8224a88', label: 'test wallet', does: 'made the first purchase end to end' },\n",
+      "replace": "",
+      "expect": "FAIL the first-party wallets in the code: lowercase addresses, each labelled, exactly the test wallet, the autopay and Checked Buyer"
+    },
+    {
+      "name": "the Bazaar autopay is no longer ours",
+      "find": "  { wallet: '0xfe0e21f7e76621daf2715d066e923f0b5d9a80a3', label: 'Bazaar autopay', does: 'the monthly pass that keeps the CDP Bazaar listing live' },\n",
+      "replace": "",
+      "expect": "FAIL the first-party wallets in the code: lowercase addresses, each labelled, exactly the test wallet, the autopay and Checked Buyer"
+    },
+    {
+      "name": "a first-party wallet written in capitals never matches a payer",
+      "find": "{ wallet: '0x37ae2d86d16c47c081d95e80405b3d890aa176a2'",
+      "replace": "{ wallet: '0x37AE2D86D16C47C081D95E80405B3D890AA176A2'",
+      "expect": "FAIL the first-party wallets in the code: lowercase addresses, each labelled, exactly the test wallet, the autopay and Checked Buyer"
+    }
+  ]
+}

@@ -220,10 +220,11 @@ console.log('the history archive')
   check('filter by event and limit; count is the window, not the page', f.count === 2 && f.events.length === 1 && fo.count === 1 && fo.events[0].event === 'opened')
   check('there is no cursor: a cursor is ignored and nothing offers a next page', !('next' in f) && fc.events.length === 1 && fc.events[0].at === f.events[0].at && fc.events[0].event === f.events[0].event)
   const big = await (await get('/stocks/api/history/cases?chain=base&limit=500')).json()
-  check('a list is the last 7 days and at most 50 rows, whatever is asked, and says where the rest is', big.window_days === 7 && Date.parse(big.window_from) === NOW - 7 * 86400e3 && big.count === 2 && big.older === 'pass' && big.free_window_days === 30)
-  // Older than the free window, with passes off here: a 404 that says so, never a silently shorter answer.
+  check('a list is the last 7 days and at most 50 rows, whatever is asked, and says where the rest is', big.window_days === 7 && Date.parse(big.window_from) === NOW - 7 * 86400e3 && big.count === 2 && big.older === 'subscription' && big.free_window_days === 14)
+  // Older than the free window, without a partner key: a 403 that says where the rest is, never a silently shorter
+  // answer (owner, 17.12: the subscription's, whether or not payments are on).
   const old = await get('/stocks/api/history/cases?chain=base&since=2000-01-01T00:00:00Z', { headers: { 'x-real-ip': '198.51.100.209' } })
-  check('older than the free window, where passes are off: 404 that says so, no rows', old.status === 404 && /not enabled/.test((await old.json()).error))
+  check('older than the free window, without a key: 403 that says so, no rows', old.status === 403 && /kept for the subscription/.test((await old.json()).error))
   const s = await (await get('/stocks/api/history/cases?chain=base&since=2026-11-08T00:00:00Z')).json()
   check('since keeps later events only', s.count === 1)
   check('a bad event, since or chain is a 400', (await get('/stocks/api/history/cases?chain=base&event=x')).status === 400 && (await get('/stocks/api/history/cases?chain=base&since=nope')).status === 400 && (await get('/stocks/api/history/cases?chain=nope')).status === 400)
@@ -918,6 +919,44 @@ console.log('the product numbers, end to end')
   check('...and no row holds an address or the page\'s path', !rows.some((r) => /198\.51\.100|posts\/7/.test(JSON.stringify(r))))
   check('a server that sells no passes reads no chain for the paying wallets, and says passes are off', chainAsked.length === 0 && stats.includes('passes are not sold on this server'), chainAsked.join())
   check('/stats opens with "Product, per week"', /<section class="px" aria-label="Product, per week">/.test(stats) && stats.indexOf('Product, per week') < stats.indexOf('<div class="sx-kpis">'))
+}
+
+// External payers on /stats, wired end to end (owner, 17.12: grow without wash trading): the server reads the payee's
+// USDC Transfer logs and passes our own wallets (FIRST_PARTY_PAYERS) with their labels, so the tile counts only external
+// payers and the first-party list names ours. A stand-in chain answers the node calls.
+console.log('external payers and first-party, end to end')
+{
+  const { FIRST_PARTY_PAYERS } = await import('./base-rpc.mjs')
+  const pdir = tempDir('stp-fp-web-')
+  const PAYEE = '0x' + 'd6'.repeat(20), EXT = '0x' + '1e'.repeat(20)
+  const AUTOPAY = FIRST_PARTY_PAYERS.find((p) => p.label === 'Bazaar autopay').wallet
+  const TESTW = FIRST_PARTY_PAYERS.find((p) => p.label === 'test wallet').wallet
+  const HEAD = 5_000_000, HEAD_TS = Math.floor(NOW / 1000), DAY_B = 43200
+  const word = (a) => '0x' + a.slice(2).padStart(64, '0')
+  const logs = [[EXT, 10000n], [AUTOPAY, 10000n], [TESTW, 10000n]].map(([from, v], i) => ({
+    blockNumber: '0x' + (HEAD - 2 * DAY_B - i).toString(16), transactionHash: '0x' + String(i + 1).padStart(64, '0'), logIndex: '0x0',
+    data: '0x' + v.toString(16), topics: ['0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef', word(from), word(PAYEE)] }))
+  const chain = async (m) => (m === 'eth_blockNumber' ? '0x' + HEAD.toString(16) : m === 'eth_getBlockByNumber' ? { timestamp: '0x' + HEAD_TS.toString(16) } : m === 'eth_getLogs' ? logs : null)
+  const mod = () => ({ enabled: true, wallet: '0x' + '5e'.repeat(20), priceUsd: 0.01, passMinutes: 10, passRate: 600, description: 'a pass', pausedUntil: () => 0, accepts: () => null, passActive: () => false, passUntil: () => 0, purchase: async () => ({ ok: false }) })
+  const appF = createStocksWeb({ listLocks: false, listingHold: { enabled: false }, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl, now: () => NOW, log: () => {}, analytics: { dir: pdir, interfaces: () => ({}) }, exam: { url: null }, x402: { payTo: PAYEE }, x402Module: mod, baseCall: chain })
+  const { port: pf } = await appF.start(0, '127.0.0.1')
+  let page = '', payState = ''
+  try {
+    payState = await (await fetch(`http://127.0.0.1:${pf}/stocks/api/status/payments`)).text()
+    for (let i = 0; i < 40; i++) {
+      page = await (await fetch(`http://127.0.0.1:${pf}/stocks/stats`, { headers: { 'x-pos-stats': 'gate' } })).text()
+      if (!page.includes('reading the chain')) break
+      await new Promise((r) => setTimeout(r, 50))
+    }
+  } finally { await appF.stop(); fs.rmSync(pdir, { recursive: true, force: true }) }
+  const tileN = (page.match(/<span class="sx-kl">External payers<\/span><b class="sx-kn">([^<]*)<\/b>/) || [])[1]
+  const extPart = page.slice(page.indexOf('<h2>External payers</h2>'), page.indexOf('First-party, ours, not counted above'))
+  const short = (w) => `${w.slice(0, 6)}…${w.slice(-4)}`
+  check('/stats counts one external payer, and our autopay and test wallet are not in it', tileN === '1' && extPart.includes(short(EXT)) && !extPart.includes(short(AUTOPAY)) && !extPart.includes(short(TESTW)), `${tileN} ${extPart.length}`)
+  check('...they are listed apart as first-party, by their labels', page.includes(`Bazaar autopay · ${short(AUTOPAY)}`) && page.includes(`test wallet · ${short(TESTW)}`) && page.includes('2 first-party apart'))
+  check('...and no wallet is shown whole', ![EXT, AUTOPAY, TESTW].some((w) => page.toLowerCase().includes(w)))
+  const fpShort = FIRST_PARTY_PAYERS.map((p) => short(p.wallet).toLowerCase())
+  check('the tile is the only payer count on /stats, and the payment state counts no sales and names no payer of ours', (page.match(/<span class="sx-kl">[^<]*(?:payer|paying|sold|sales)[^<]*<\/span>/gi) || []).length === 1 && /"enabled":true/.test(payState) && !/payer|sold|sales/i.test(payState.replace(/"[a-z_]*unknown[a-z_]*"/g, '')) && !FIRST_PARTY_PAYERS.some((p) => payState.toLowerCase().includes(p.wallet) || payState.toLowerCase().includes(p.wallet.slice(2, 10))) && !fpShort.some((w) => payState.toLowerCase().includes(w)), payState.slice(0, 300))
 }
 
 console.log('passes off, the world of the day before')

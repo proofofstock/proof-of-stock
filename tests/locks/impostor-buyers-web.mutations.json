@@ -10,7 +10,7 @@
       "name": "an entry is passed through whole",
       "find": "    items.set(a, { buyers: count(v.buyers),",
       "replace": "    items.set(a, { ...v, buyers: count(v.buyers),",
-      "expect": "FAIL no address planted in the buyers file reaches /api/impostors, the report, a case, the denylist or llms.txt"
+      "expect": "FAIL only the published fields, whatever the file holds"
     },
     {
       "name": "the totals are passed through whole",

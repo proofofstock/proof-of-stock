@@ -10,7 +10,7 @@ import { createAnalytics, appLabel, verdictClassOf, verdictsOf, mcpVerdicts, ref
 import { productOfRows } from '../scripts/stocks/analytics-report.mjs'
 import { productDays, weeksOf, productBlock, createPayers, ownWalletsOf, shortWallet, LOG_SPAN_MIN, RATE_LIMIT_TRIES, RATE_LIMIT_WAIT_MS, PAUSE_MAX_MS } from './stocks-product.mjs'
 import { statsPage } from './stocks-stats.mjs'
-import { USDC_BASE, TRANSFER_TOPIC } from './base-rpc.mjs'
+import { USDC_BASE, TRANSFER_TOPIC, FIRST_PARTY_PAYERS, OUR_PAYERS } from './base-rpc.mjs'
 
 let passed = 0, failed = 0
 const check = (label, cond, detail) => { if (cond) { passed++; console.log('  ok   ' + label) } else { failed++; console.log('  FAIL ' + label + (detail ? ': ' + detail : '')) } }
@@ -150,18 +150,33 @@ check('warning share: answers that are not ok, over all, with the classes', cur.
 check('embedding sites: distinct hosts in the week', cur.hosts === 2 && prev.hosts === 1 && cur.top_hosts[0][0] === 'a.example' && cur.top_hosts[0][1] === 2)
 check('paying wallets: distinct payers and payments in the week', cur.payers === 2 && cur.payments === 3 && Math.abs(cur.usdc - 0.04) < 1e-9 && prev.payers === 1 && cur.top_payers[0].wallet === W2)
 check('a week with no file says so rather than zero', weeks[0].days_with_data === 0 && cur.days_with_data === 2)
+{
+  const AUTOPAY = '0x' + 'fe'.repeat(20)
+  const fp = [{ ...P('2026-12-14', AUTOPAY, 0.01), label: 'Bazaar autopay' }, { ...P('2026-12-15', AUTOPAY, 0.01), label: 'Bazaar autopay' }, { ...P('2026-12-04', AUTOPAY, 0.01), label: 'Bazaar autopay' }]
+  const fw = weeksOf(days, { today: TODAY, payments, firstParty: fp })
+  const fc = fw[fw.length - 1]
+  check('first-party payments are counted apart, never into external payers', fc.payers === 2 && fc.payments === 3 && fc.fp_payers === 1 && fc.fp_payments === 2 && Math.abs(fc.fp_usdc - 0.02) < 1e-9 && !fc.top_payers.some((r) => r.wallet === AUTOPAY))
+  check('a first-party payer keeps its label', fc.fp_top[0].label === 'Bazaar autopay' && fc.fp_top[0].wallet === AUTOPAY && fw[fw.length - 2].fp_payments === 1)
+  const fh = productBlock({ weeks: fw, payers: { configured: true, read_at: 1, payments, first_party: fp, ours_left_out: 3, own_wallets: 3 } })
+  const payTile = (h) => (h.match(/<span class="sx-kl">External payers<\/span><b class="sx-kn">([^<]*)<\/b>/) || [])[1]
+  const extPart = fh.slice(fh.indexOf('<h2>External payers</h2>'), fh.indexOf('First-party, ours, not counted above'))
+  check('the block shows first-party payers apart, labelled, and says they are not counted', fh.includes('2 first-party apart') && fh.includes('First-party, ours, not counted above') && fh.includes(`Bazaar autopay · ${shortWallet(AUTOPAY)}`))
+  check('the external tile and list hold no first-party payer', payTile(fh) === '2' && extPart.length > 0 && extPart.includes(shortWallet(W2)) && !extPart.includes(shortWallet(AUTOPAY)), `${payTile(fh)} ${extPart.length}`)
+  check('first-party not read: the list is absent, not "none"', !productBlock({ weeks: weeksOf(days, { today: TODAY, payments, firstParty: null }), payers: { configured: true, read_at: 1, payments, ours_left_out: 0, own_wallets: 1 } }).includes('First-party, ours'))
+  check('no first-party payment says so', productBlock({ weeks: weeksOf(days, { today: TODAY, payments, firstParty: [] }), payers: { configured: true, read_at: 1, payments, ours_left_out: 0, own_wallets: 1 } }).includes('no first-party payment this week'))
+}
 check('without a chain read, payments are unknown, not none', weeksOf(days, { today: TODAY, payments: null }).every((w) => w.payers === null))
 
 console.log('the block')
 {
   const html = productBlock({ weeks, payers: { configured: true, read_at: 1, payments, ours_left_out: 2, own_wallets: 1 } })
-  check('four tiles: calling apps, warning share, embedding sites, paying wallets', ['Calling apps', 'Warning share', 'Embedding sites', 'Paying wallets'].every((w) => html.includes(`<span class="sx-kl">${w}</span>`)))
+  check('four tiles: calling apps, warning share, embedding sites, external payers', ['Calling apps', 'Warning share', 'Embedding sites', 'External payers'].every((w) => html.includes(`<span class="sx-kl">${w}</span>`)))
   check('each number with its trend against the week before', /<b class="sx-kn">3<\/b>/.test(html) && html.includes('▲ +2 vs the week before') && html.includes('<b class="sx-kn">40%</b>') && html.includes('▲ +20 pt vs the week before'), html.match(/px-tr[^<]*/g)?.join(' | '))
   check('...and an eight-week line beside each', (html.match(/<svg class="px-spark"/g) || []).length === 4)
   check('the warning tile says the counts, and the classes are listed', html.includes('4 of 10 answers') && html.includes('impostor') && html.includes('premium over limit'))
   check('embeds say they count hosts, not views, because of the CDN\'s cache', /hosts, not views/.test(html) && /caches it 4 h/.test(html))
   check('wallets shortened, never whole', html.includes(shortWallet(W2)) && !html.includes(W2) && !html.includes(W1))
-  check('our own wallets are said to be left out', html.includes('1 wallet of ours left out (2 transfers)'))
+  check('our own wallets are said to be kept apart', html.includes('1 wallet of ours kept apart (2 transfers in all)'))
   check('top apps: at most ten', (() => { const many = weeksOf([{ day: '2026-12-16', product: prod(Array.from({ length: 14 }, (_, i) => [`app${i}`, 14 - i])) }], { today: TODAY }); const h = productBlock({ weeks: many }); return h.includes('app9') && !h.includes('app10') })())
   const evil = weeksOf([{ day: '2026-12-16', product: prod([['<img src=x onerror=alert(1)>', 1]], {}, [['"><b>', 1]]) }], { today: TODAY })
   const eh = productBlock({ weeks: evil })
@@ -175,13 +190,15 @@ console.log('the block')
 
 console.log('paying wallets, from the chain')
 {
-  const PAYTO = '0x' + 'd6'.repeat(20), OURS = '0x' + '99'.repeat(20)
+  const PAYTO = '0x' + 'd6'.repeat(20), OURS = '0x' + '99'.repeat(20), OURS2 = '0x' + '98'.repeat(20)
   const topic = (a) => '0x' + a.slice(2).padStart(64, '0')
   const HEAD = 1_000_000, HEAD_TS = Date.parse('2026-12-17T00:00:00Z') / 1000
   const logs = [
     { bn: HEAD - 43200, from: W1, value: 10000n }, // a day before the head
     { bn: HEAD - 43200 * 3, from: W2, value: 20000n },
     { bn: HEAD - 100, from: OURS, value: 10000n },
+    { bn: HEAD - 110, from: OURS2, value: 10000n }, // ours, with no label
+    { bn: HEAD - 120, from: OURS, value: 1n }, // our own dust: in neither list
     { bn: HEAD - 200, from: '0x' + '55'.repeat(20), value: 1n }, // dust: a millionth of a dollar
     { bn: HEAD - 10, from: W1, value: 10000n, to: '0x' + '77'.repeat(20) }, // to someone else: not ours
   ]
@@ -198,7 +215,7 @@ console.log('paying wallets, from the chain')
     }
     throw new Error('unexpected ' + method)
   }
-  const p = createPayers({ call, payTo: PAYTO, minUsdc: 0.01, ownWallets: [OURS.toUpperCase().replace('0X', '0x')], now: () => HEAD_TS * 1000, pauseMs: 0, lookbackDays: 7, span: 20000 })
+  const p = createPayers({ call, payTo: PAYTO, minUsdc: 0.01, ownWallets: [OURS.toUpperCase().replace('0X', '0x'), OURS2], labels: { [OURS.toUpperCase().replace('0X', '0x')]: 'Checked Buyer' }, now: () => HEAD_TS * 1000, pauseMs: 0, lookbackDays: 7, span: 20000 })
   let refreshErr = null
   try { await p.refresh() } catch (e) { refreshErr = e }
   const s = p.snapshot()
@@ -206,7 +223,13 @@ console.log('paying wallets, from the chain')
   check('a node that refuses the range gets a narrower one, and nothing is skipped', !refreshErr && asked.some(([f, t]) => t - f + 1 === 20000) && asked.filter(([f, t]) => t - f + 1 <= 5000).length > 0 && (() => { const ok = asked.filter(([f, t]) => t - f + 1 <= 5000).sort((a, b) => a[0] - b[0]); return ok.every((x, i) => i === 0 || x[0] === ok[i - 1][1] + 1) && ok[ok.length - 1][1] === HEAD })())
   check('a payment is the sender, its USDC, and its time counted back from the head at two seconds a block', s.payments.length === 2 && s.payments[1].from === W1 && s.payments[1].value === 0.01 && s.payments[1].at === (HEAD_TS - 86400) * 1000 && s.payments[0].from === W2)
   check('a transfer under the pass price is no payment, and is counted apart', s.below_price === 1 && !s.payments.some((x) => x.from === '0x' + '55'.repeat(20)))
-  check('our own wallets are left out and counted', s.ours_left_out === 1 && s.own_wallets === 1 && !s.payments.some((x) => x.from === OURS))
+  check('our own wallets are left out and counted', s.ours_left_out === 3 && s.own_wallets === 2 && !s.payments.some((x) => x.from === OURS || x.from === OURS2))
+  const fpOf = (w) => s.first_party.find((x) => x.from === w)
+  check('our own payments are kept apart as first-party, with their label', s.first_party.length === 2 && fpOf(OURS)?.label === 'Checked Buyer' && fpOf(OURS)?.value === 0.01 && !s.first_party.some((x) => !(x.from === OURS || x.from === OURS2)), JSON.stringify(s.first_party))
+  check('a wallet of ours with no label is shown as "ours"', fpOf(OURS2)?.label === 'ours')
+  check('our own dust is no first-party payment either, and is counted apart', s.first_party.every((x) => x.value >= 0.01) && s.ours_below_price === 1)
+  check('...and the note says so', productBlock({ weeks, payers: s }).includes('3 transfers in all, 1 of them under the pass price'))
+  check('the first-party wallets in the code: lowercase addresses, each labelled, exactly the test wallet, the autopay and Checked Buyer', FIRST_PARTY_PAYERS.every((x) => /^0x[0-9a-f]{40}$/.test(x.wallet) && x.label && x.does) && OUR_PAYERS.length === FIRST_PARTY_PAYERS.length && JSON.stringify([...OUR_PAYERS].sort()) === JSON.stringify(['0x376a832d9827b157c9e7502e11af1e45c8224a88', '0x37ae2d86d16c47c081d95e80405b3d890aa176a2', '0xfe0e21f7e76621daf2715d066e923f0b5d9a80a3']))
   check('a transfer to another address in the answer is not a payment to us', !s.payments.some((x) => x.at > (HEAD_TS - 100) * 1000))
   refuseWide = false
   asked.length = 0
@@ -228,7 +251,7 @@ console.log('paying wallets, from the chain')
     if (method === 'eth_getLogs' && busy > 0) { busy--; throw Object.assign(new Error('eth_getLogs: the node answered 429'), { status: 429 }) }
     return call(method, params)
   }
-  const rl = createPayers({ call: limited, payTo: PAYTO, minUsdc: 0.01, ownWallets: [OURS], now: () => HEAD_TS * 1000, pauseMs: 100, lookbackDays: 7, span: 20000, sleep: async (ms) => { slept.push(ms) } })
+  const rl = createPayers({ call: limited, payTo: PAYTO, minUsdc: 0.01, ownWallets: [OURS, OURS2], now: () => HEAD_TS * 1000, pauseMs: 100, lookbackDays: 7, span: 20000, sleep: async (ms) => { slept.push(ms) } })
   let rlErr = null
   try { await rl.refresh() } catch (e) { rlErr = e }
   const logCalls = asked.filter(([f, t]) => t - f + 1 === 20000)

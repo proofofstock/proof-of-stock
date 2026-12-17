@@ -127,11 +127,16 @@ wallets.
 4. **Paying wallets** (only where passes are sold; a server without them builds no node caller): distinct wallets
    that sent at least the pass price in USDC to the x402 payee on Base in the week, and the payments (anyone can send
    dust to an address; transfers under the price are counted apart, never as payments), read
-   from USDC's `Transfer` logs to the payee (`createPayers`) through the same node as the paid-passes block
-   (`STP_RPC_BASE`). Read in the background when the page is opened, at most every ten minutes, and kept in memory
-   only: a restart reads the eight weeks again. A wallet is shown shortened. Our own wallets are left out and counted:
-   the test wallet the paid-passes block already knows, plus `STP_STATS_OWN_WALLETS` (empty until the owner fills
-   it). Set it from your own terminal, on the host, in the same file as the ignore list:
+   from USDC's `Transfer` logs to the payee (`createPayers`) through the Base node (`STP_RPC_BASE`). This is the
+   only payer count on the page: the payment state (`/api/status/payments`, for stp-health) counts no sales and names
+   no payer since 12.12, so there is no second card that could count our own wallets as customers. Read in the background when the page is opened, at most every ten minutes, and kept in memory
+   only: a restart reads the eight weeks again. A wallet is shown shortened. The tile is **External payers**: our own
+   wallets are never in it. They are shown apart under the list, as **first-party**, each with its label, so our own
+   real usage is visible and said as ours (owner, 17.12: grow without wash trading). The labelled wallets are
+   `FIRST_PARTY_PAYERS` in `apps/base-rpc.mjs`: the test wallet, the Bazaar autopay (the monthly pass that keeps the
+   CDP Bazaar listing) and the Checked Buyer demo agent; any other wallet of ours goes in `STP_STATS_OWN_WALLETS`
+   (empty until the owner fills it), shown as "ours". Any payer number said in public is the external one; a
+   first-party number, if ever said, is said as ours, beside it, never added to it. Set it from your own terminal, on the host, in the same file as the ignore list:
 
    ```bash
    ssh -t <host> 'read -rp "Our wallets, comma separated: " W; printf "STP_STATS_OWN_WALLETS=%s

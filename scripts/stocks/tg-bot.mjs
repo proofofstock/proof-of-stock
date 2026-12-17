@@ -2,7 +2,8 @@
 // scripts/stocks/tg-bot.mjs: the Proof of Stock Telegram bot (owner, 23.11: "a bot, not just Telegram"). No LLM.
 //
 // Two jobs, one process:
-//   1. Answer. A person sends a contract address or a ticker (or /check <it>); the bot answers with the verdict in fixed
+//   1. Answer. A person sends a contract address or a ticker (or /check <it>, or opens t.me/ProofofStockBot?start=<it>,
+//      which arrives as /start <it>); the bot answers with the verdict in fixed
 //      words: ISSUER-LISTED, LOOK-ALIKE, NOT ON THE ISSUER'S LIST, UNAVAILABLE, plus, for a listed token, how far its
 //      on-chain price is from the issuer's and how old that reading is, and a link to the passport.
 //   2. Alert. Every ALERT_EVERY_MS it reads the newly opened look-alike cases on Base and posts each once to the alert
@@ -70,6 +71,17 @@ export const HELP = [
   link(SITE, 'proofofstock.com'),
 ].join('\n')
 
+// A deep link, t.me/ProofofStockBot?start=<payload> (owner, 17.12): Telegram sends it as "/start <payload>" and allows
+// only A-Z, a-z, 0-9, _ and -, up to 64 characters. The site writes a ticker's dot as _ (BRK.B → BRK_B); an address
+// goes as it is. Anything else is not a payload of ours: the help answers, and the payload is never echoed.
+export const START_PAYLOAD_RE = /^[A-Za-z0-9_-]{1,64}$/
+/** The query a /start payload stands for, or null when it is none of ours. */
+export function fromStartPayload (p) {
+  const t = String(p ?? '')
+  if (!START_PAYLOAD_RE.test(t)) return null
+  return ADDRESS_RE.test(t) ? t : t.replace(/_/g, '.')
+}
+
 /** Read the bot token from its credential file. Returns null when there is none. */
 export function loadToken (env = process.env) {
   const f = env.STP_TG_BOT_FILE || (env.CREDENTIALS_DIRECTORY ? path.join(env.CREDENTIALS_DIRECTORY, 'tg-bot') : null)
@@ -103,7 +115,14 @@ function verdictLine (chain, b) {
  */
 export async function replyFor (text, { api }) {
   let q = String(text || '').trim()
-  if (/^\/(start|help)\b/i.test(q)) return HELP
+  if (/^\/help\b/i.test(q)) return HELP
+  if (/^\/start\b/i.test(q)) {
+    // "/start" alone, or "/start@ProofofStockBot", or a payload that is not ours: the help. A good one is asked as if sent.
+    const m = q.match(/^\/start(?:@\w+)?\s+(\S+)$/i)
+    const asked = m ? fromStartPayload(m[1]) : null
+    if (!asked) return HELP
+    q = asked
+  }
   q = q.replace(/^\/check(@\w+)?\s*/i, '').trim()
   if (!q) return 'Send a contract address (0x…) or a ticker, e.g. /check NVDA.'
   if (ADDRESS_RE.test(q)) {
