@@ -75,7 +75,7 @@ import { createWindowCache, readingsOf, seriesPoints } from '../evm/core/stocks/
 import { metaFor, injectMeta, withHead, headOf, SITE_TAGLINE, SITE_HEADLINE } from '../evm/core/stocks/page-meta.mjs'
 import { robotsTxt, securityTxt, sitemapXml, sitemapUrls, docUrl, homeJsonLd, docJsonLd, pageJsonLd, tokenJsonLd } from './stocks-seo.mjs'
 import { uncheckedWords, tokenPage, notFoundPage, versionsOf, lookalikesOf, tokenFaq, dataTime, resolveTicker, tickerOf, titleOf, descriptionOf, shareName, TICKER_RE } from './stocks-token-page.mjs'
-import { createMcpHttp, mcpMessage, SUPPORTED_VERSIONS, MAX_VERIFY_BATCH, toolsFor, freshnessOf, GAPS_LIMIT } from './stocks-mcp-http.mjs'
+import { createMcpHttp, mcpMessage, SUPPORTED_VERSIONS, MAX_VERIFY_BATCH, toolsFor, withSignedArgs, freshnessOf, GAPS_LIMIT } from './stocks-mcp-http.mjs'
 import { siteBar, siteFootCols, siteFootLine } from './stocks-nav.mjs'
 import { installPlaceholders } from './mcp-install-links.mjs'
 import { buildTokenList, tokenListProblems, TOKEN_LIST_PATH } from './stocks-tokenlist.mjs'
@@ -147,9 +147,12 @@ import { resultPage, resultBadge, explainerPage } from './stocks-agent-test-page
 import { createSignals } from './stocks-signals.mjs'
 import { impostorsPage, reportRows, reportSummary, reportMeta, reportHref, CHAIN_LABEL } from './stocks-impostors-page.mjs'
 import { caseCard, reportCard } from './stocks-impostor-card.mjs'
+import { createTokenCards, tokenVerdict, verdictAlt } from './stocks-token-card.mjs'
 import { BUYERS_FILE, buyerStatsOf, boughtTotals } from './stocks-impostor-buyers.mjs'
 import { PUBLIC_WINDOW_DAYS, SUBSCRIBER_WINDOW_DAYS, SUBSCRIBERS_ONLY, BEYOND_SUBSCRIPTION, publicWindow, inPublicWindow, publicItem, tallyOf } from './stocks-impostors-public.mjs'
 import { createListingHold } from './stocks-listing-hold.mjs'
+import { createSignedVerdicts, createBlockHashes, identityOfBody, signedAskOf, sinceOf as keySinceOf, KEYS_PATH, SIGNED_ENV, KEY_SINCE_ENV } from './signed-verdicts.mjs'
+import { loadSignerCredential, keyErrorLine } from '../evm/core/stocks/verdict-key.mjs'
 import { heldError, WAITING_REASONS, HOLD_REASONS } from '../evm/core/stocks/listing-hold.mjs'
 
 // The paid-pass module is a host file, never a tracked one (owner, 15.11): this repository is exported to a public
@@ -318,6 +321,10 @@ export const SECURITY_HEADERS = Object.freeze({
 export const sharedResource = (type, extra) => extra['access-control-allow-origin'] === '*' || /^image\//.test(type)
 const REGISTRY_TTL_MS = 5 * 60e3
 export const NOT_FOUND_CACHED = 512 // /token 404s: how many distinct unknown words keep their suggestions
+/** Share pictures: how many tickers keep the inputs of their verdict for PAGE_CACHE_MS (only listed tickers get one). */
+export const CARD_INPUTS_CACHED = 2048
+/** A look-alike list older than this (three missed hourly runs of stp-impostors) is not drawn on a share picture. */
+export const LOOKALIKES_FRESH_S = 3 * 3600
 export const PAGE_CACHE_MS = 30e3 // /status and /history: one build per this long
 // Impostor Report case pages kept built at most (post-deploy audit, 08.12): a case is one of the listed look-alikes in
 // one chain filter, order and length, so its keys are bounded by the list but too many to keep every one.
@@ -532,7 +539,11 @@ export function paymentFormOk (header) {
   } catch (_) { return false }
 }
 
-export function batchUnits (raw) {
+/**
+ * The rate units of one MCP request. `signedOn`: this server signs verdicts, so check_before_buy's `signed` and `nonce`
+ * are its own arguments and cost nothing: the call is charged as the same call without them (apps/signed-verdicts.mjs).
+ */
+export function batchUnits (raw, { signedOn = false } = {}) {
   try {
     // The message the route already parsed, or its body (the tests, and a caller with no parse of its own).
     const m = typeof raw === 'string' ? JSON.parse(raw) : raw
@@ -543,11 +554,17 @@ export function batchUnits (raw) {
     // Arguments that do not parse cost 1, like any refused call: the extra units are charged only for a call that runs.
     if (name === 'simulate_buy') return parseSimulate(m.params.arguments ?? {}).error ? 1 : simulateUnits(m.params.arguments)
     // check_before_buy is simulate_buy's work and the passport's read: the same units (apps/stocks-check-before-buy.mjs).
-    if (name === 'check_before_buy') return parseCheck(m.params.arguments ?? {}).error ? 1 : checkUnits(m.params.arguments)
+    if (name === 'check_before_buy') {
+      const a = signedOn && m.params.arguments && typeof m.params.arguments === 'object' ? withoutSigned(m.params.arguments) : m.params.arguments
+      return parseCheck(a ?? {}).error ? 1 : checkUnits(a)
+    }
     const a = name === 'verify_stock_tokens' && m.params.arguments && m.params.arguments.addresses
     return Array.isArray(a) ? Math.max(1, Math.ceil(a.length / 10)) : 1
   } catch (_) { return 1 }
 }
+
+/** Arguments with a signed verdict's own two taken out: what the call is without asking for a signature. */
+export const withoutSigned = (a) => { if (!a || typeof a !== 'object' || Array.isArray(a)) return a; const { signed: _s, nonce: _n, ...rest } = a; return rest }
 
 /**
  * The rate-limit key of a client address. IPv6 clients are keyed by their /56, the block an ISP gives one customer: keyed
@@ -602,6 +619,9 @@ export function createStocksWeb ({
   // the host says POS_LAB=on in /etc/pos/web.env, set once the Access rule exists: a deploy alone never opens it.
   lab = process.env.POS_LAB === 'on',
   labDir = process.env.POS_LAB_DIR || '/var/lib/pos/lab',
+  // A share's link-preview picture (apps/stocks-token-card.mjs): { dir, assets }. dir keeps the pictures across restarts
+  // (STP_TOKEN_CARDS_DIR; unset, memory only); assets: null is a server with no picture, which keeps the shared og.png.
+  tokenCards: tokenCardsOpts = {},
   // The agent test (docs/agent-test-tz.md): its store, and a host file of ids hidden for abuse. A test passes its own dir.
   agentTestDir = process.env.STP_AGENT_TEST_DIR || '/var/lib/pos/agent-test',
   agentTestHidden = process.env.STP_AGENT_TEST_HIDDEN || null,
@@ -633,6 +653,10 @@ export function createStocksWeb ({
   // STP_HEALTH_HEARTBEAT; unset, where stp-health writes it by default, so a deploy alone serves it without a unit copy.
   // A host with no such file answers that there is none; a test passes its own file, or null.
   healthHeartbeat = process.env.STP_HEALTH_HEARTBEAT || '/var/lib/stp-alerts/alive.json',
+  // Signed verdicts (apps/signed-verdicts.mjs): { key, enabled, blockHashOf, engine, fetchImpl }. Unset, the key is read
+  // once from the pos-testnet-signer credential ($CREDENTIALS_DIRECTORY, never the environment), and signing is on only
+  // with STP_SIGNED_VERDICTS=1. Off, no answer changes unless it asks for a signature (then a 400, signing_off).
+  signedVerdicts: svOpts = {},
 } = {}) {
   const registries = new Map() // chain → { records, at, error }
   // Other issuers' lists on the same chains (Ondo on Robinhood Chain, Dinari on Base): read on their own clock, they only widen /verify and
@@ -842,6 +866,7 @@ export function createStocksWeb ({
   const tdmrep = tdmrepJson(site)
   const seo = { image: `${site}/og.png?v=${version('/og.png')}`, logo: `${site}/logo.png?v=${version('/logo.png')}`, manifest: `${site}/manifest.webmanifest`, touchIcon: `${site}/icons/apple-touch-icon.png?v=${version('/icons/apple-touch-icon.png')}` }
   const robots = robotsTxt(site, publicPath)
+  const tokenCards = createTokenCards({ dir: 'dir' in tokenCardsOpts ? tokenCardsOpts.dir : (process.env.STP_TOKEN_CARDS_DIR || null), host: new URL(site).host + (publicPath || ''), now, log, ...('assets' in tokenCardsOpts ? { assets: tokenCardsOpts.assets } : {}) })
   // The official MCP registry proves the domain by this file, and both proofofstock.com (the name com.proofofstock, from
   // 08.12) and proofofstock.xyz (the earlier xyz.proofofstock) serve it: the public half of the key the owner's publish
   // script signs with (scripts/mcp-registry-publish.sh). Only a well-formed line is served; otherwise 404.
@@ -1402,6 +1427,50 @@ export function createStocksWeb ({
     }
     return [...out]
   }
+  /** A share's verdict for its picture, with the link's signature and the alt text; null when it has no picture. */
+  function tokenCardOf ({ ticker, name, versions, lookalikes, missing, staleCo }) {
+    if (!tokenCards.enabled || !TICKER_RE.test(ticker)) return null
+    const verdict = tokenVerdict({ ticker, name, versions, lookalikes, missing, staleCo })
+    if (!verdict) return null
+    const { sig, at } = tokenCards.stampOf(verdict)
+    return { verdict, sig, alt: verdictAlt(verdict, at) }
+  }
+  /** The inputs of a share's verdict, from memory: the same reading its page is built from. Kept PAGE_CACHE_MS per ticker
+   *  (at most CARD_INPUTS_CACHED tickers), so a crawler walking card links costs a lookup, as the pages do. */
+  const cardInputs = new Map()
+  /** When each ticker's card inputs were last read again for a signature they did not give (CARD_RECHECK_MS). */
+  const cardRechecked = new Map()
+  const CARD_RECHECK_MS = 5e3
+  function tokenCardInputs (T) {
+    const hit = cardInputs.get(T)
+    if (hit && now() - hit.at < PAGE_CACHE_MS) return hit.input
+    const input = tokenCardInputsNow(T)
+    cardInputs.delete(T)
+    if (cardInputs.size >= CARD_INPUTS_CACHED) cardInputs.delete(cardInputs.keys().next().value)
+    cardInputs.set(T, { at: now(), input })
+    return input
+  }
+  function tokenCardInputsNow (T) {
+    const { chains, missing, staleCo } = tokenChains()
+    const versions = versionsOf({ ticker: T, chains, now: now(), staleS: OVERVIEW_STALE_S })
+    // Every chain, read or not, and each look-alike list only while it is fresh: a list its collector stopped writing
+    // is no list, so the picture says "not checked", never "No look-alike flagged" (outside audit, 17.12).
+    const lookalikes = cardLookalikesOf(T, versions)
+    return { ticker: T, name: shareName(versions), versions, lookalikes, missing, staleCo }
+  }
+  /** The look-alikes a share's picture counts, the page's link and the picture's route alike: every chain, read or not,
+   *  each list only while fresh. */
+  function cardLookalikesOf (T, versions) {
+    return lookalikesOf({ ticker: T, versions, impostors: Object.fromEntries(Object.keys(CHAINS).map((c) => [c, freshImpostorItems(c)])) })
+  }
+  /** A chain's published look-alikes of the public window, while its list is younger than LOOKALIKES_FRESH_S; null otherwise. */
+  function freshImpostorItems (c) {
+    const p = publishedImpostors(c)
+    const t = p.j ? Date.parse(p.j.generated_at) : NaN
+    // A time ahead of ours (a collector with a fast clock) is not fresh either: it could stay "fresh" while the list dies.
+    // The public window only (owner, 17.12): the page and its picture count what /impostors shows, never older cases.
+    return p.items && Number.isFinite(t) && t <= now() + 60e3 && now() - t <= LOOKALIKES_FRESH_S * 1000 ? publicWindow(p.items, { now: now() }) : null
+  }
   /** The page of one share, built from memory; cached like /now, so a crawler walking every ticker costs a lookup. */
   function tokenPageOf (T) {
     const read = tokenChains()
@@ -1411,8 +1480,9 @@ export function createStocksWeb ({
       const { chains, missing, staleCo, readAt } = read
       const t = now()
       const versions = versionsOf({ ticker: T, chains, now: t, staleS: OVERVIEW_STALE_S })
-      // The share's look-alikes of the public window only (owner, 17.12); any one address is still checked free.
-      const lookalikes = lookalikesOf({ ticker: T, versions, impostors: Object.fromEntries(Object.keys(chains).map((c) => { const it = publishedImpostors(c).items; return [c, it ? publicWindow(it, { now: t }) : null] })) })
+      // One look-alike rule for the page and its picture: every chain, each list only while fresh (outside audit, 17.12),
+      // and only the public window (owner, 17.12); any one address is still checked free.
+      const lookalikes = cardLookalikesOf(T, versions)
       const faq = tokenFaq({ ticker: T, versions, lookalikes, missing, staleCo })
       const dataAt = dataTime({ versions, listsReadAt: readAt })
       const listed = versions.filter((v) => v.status !== 'held')
@@ -1421,7 +1491,11 @@ export function createStocksWeb ({
       const title = titleOf(T, name, listed, missing), description = descriptionOf(T, name, listed, missing, staleCo)
       const assets = { css: `../style.css?v=${version('/style.css')}`, docsCss: `../docs.css?v=${version('/docs.css')}`, beacon: `../beacon.js?v=${version('/beacon.js')}` }
       const html = tokenPage({ ticker: T, versions, lookalikes, faq, dataAt, missing, staleCo, now: t, assets })
-      return withHead(html, { url, description, ...seo, jsonLd: tokenJsonLd({ site, url, ticker: T, title, description, logo: seo.logo, faq, dateModified: dataAt == null ? null : new Date(dataAt).toISOString() }) })
+      // The share's own picture, by the signature of its verdict: a changed verdict is a new link (apps/stocks-token-card.mjs).
+      // Without the picture's assets, or a ticker the cache cannot name, the site's shared picture as before.
+      const card = tokenCardOf({ ticker: T, name, versions, lookalikes: cardLookalikesOf(T, versions), missing, staleCo })
+      const image = card ? { image: `${site}/token/${encodeURIComponent(T)}/card.png?v=${card.sig}`, imageAlt: card.alt } : {}
+      return withHead(html, { url, description, ...seo, ...image, jsonLd: tokenJsonLd({ site, url, ticker: T, title, description, logo: seo.logo, faq, dateModified: dataAt == null ? null : new Date(dataAt).toISOString() }) })
     })
   }
 
@@ -2228,8 +2302,43 @@ export function createStocksWeb ({
       const rec = p.status === 200 && snap?.records ? snap.records.find((r) => r.address === a) : null
       return rec ? { ...p, current: currentOf(rec) } : p
     } })
+  // Signed verdicts (apps/signed-verdicts.mjs, docs/reference/signed-verdicts.md): off unless the host holds a key and
+  // sets STP_SIGNED_VERDICTS=1. The key is read once from its credential and never seen here again: only its address
+  // and its sign function. A key that is there but malformed turns signing off; the line logged is a fixed one
+  // (keyErrorLine), never the loader's own text, so no part of the file can reach the journal.
+  let verdictKey = null
+  if (svOpts.key !== undefined) verdictKey = svOpts.key
+  else { try { verdictKey = loadSignerCredential({ env: process.env }) } catch (e) { log(`[signed-verdicts] ${keyErrorLine(e)}; signing is off`) } }
+  // The lists a statement names: the chain's issuer list as read in `reg` (the snapshot the answer was decided against;
+  // stale once its last read failed or it is past its freshness), and each co-issuer list (apps/stocks-co-issuers.mjs).
+  const verdictListsOf = (chain, reg = registries.get(chain)) => {
+    const own = reg?.stamp && Number.isFinite(reg.at) ? [{ issuer: CHAINS[chain].issuer, listHash: '0x' + reg.stamp.addresses_sha256, readAtMs: reg.at, stale: Boolean(reg.error) || now() - reg.at > REGISTRY_FRESH_S * 1000 }] : []
+    return [...own, ...coLists.readsOf(chain)]
+  }
+  // The release's commit (scripts/deploy.sh writes .release-sha into the release directory); none in a checkout.
+  const releaseSha = () => { try { const t = fs.readFileSync(path.join(path.dirname(HERE), '.release-sha'), 'utf8').trim(); return /^[0-9a-f]{40}$/.test(t) ? t : null } catch (_) { return null } }
+  const signedVerdicts = createSignedVerdicts({
+    key: verdictKey, enabled: svOpts.enabled ?? process.env[SIGNED_ENV] === '1', now, listsOf: verdictListsOf,
+    blockHashOf: svOpts.blockHashOf || createBlockHashes({ fetchImpl: svOpts.fetchImpl || fetchImpl }),
+    // STP_VERDICT_KEY_SINCE: whole unix seconds, or unset for 0. Anything else (a date, a unit) turns signing off.
+    engine: svOpts.engine !== undefined ? svOpts.engine : releaseSha(), sinceS: keySinceOf(process.env[KEY_SINCE_ENV]),
+    keysUrl: `${publicOrigin}${publicPath}${KEYS_PATH}`, log,
+  })
+  verdictKey = null
+  /** The signed verdict of a check_before_buy answer: its code and policy, and the token's identity as /verify states it now. */
+  async function signCheckAnswer (body, nonce) {
+    const chain = body && body.chain
+    const raw = body && (body.token_address || body.token)
+    const token = typeof raw === 'string' ? raw.toLowerCase() : raw
+    if (!Object.hasOwn(CHAINS, chain) || typeof token !== 'string' || !/^0x[0-9a-f]{40}$/.test(token)) return signedVerdicts.sign({ chain, token: null })
+    // One snapshot: the identity and the lists the statement names come from the same registry read.
+    const reg = registries.get(chain)
+    const v = verifyOf(chain, token, reg)
+    const ok = v && v.status === 'ok'
+    return signedVerdicts.sign({ chain, token, code: body.code, identity: ok ? identityOfBody(v.body) : 'unknown', definite: ok && v.body.coverage_verdict === 'definite' && v.body.list_stale !== true, blockNumber: body.checked_block, policy: body.policy ?? null, nonce, lists: verdictListsOf(chain, reg) })
+  }
   // The tools as the MCP server lists them, for /api: one list, so the page cannot name a tool the server lacks.
-  const mcpTools = toolsFor(Math.min(PUBLIC_HOURS, windowH))
+  const mcpTools = withSignedArgs(toolsFor(Math.min(PUBLIC_HOURS, windowH)), signedVerdicts.on)
   let apiHtml = null
   let demoHtml = null
   const mcp = createMcpHttp({
@@ -2276,6 +2385,8 @@ export function createStocksWeb ({
     signals: (args) => signals.recent(args),
     // A ticker for get_stock_passport: the one rule every tool shares, over simulate_buy's own search (owner, 15.12).
     resolveTicker: (c, t) => resolveTokenArg(simData.find, c, t),
+    // Only when signing is on: the two tools then take `signed` and `nonce` (apps/signed-verdicts.mjs).
+    signed: signedVerdicts.on ? { verifyAll: (chain, bodies, nonce, reg) => signedVerdicts.forVerifyBodies(chain, bodies, nonce, reg), check: signCheckAnswer } : null,
     check: (args, ctx = {}) => checker.run(args, { ip: ctx.ip || null, charge: ctx.charge || null, startedAt: ctx.startedAt ?? null, partner: ctx.partner === true }),
     // simulate_buy or check_before_buy threw inside the MCP server: counted like the HTTP routes' (apps/route-faults.mjs).
     fault: (name) => faults.note('mcp:' + name, 'exception'),
@@ -2499,7 +2610,9 @@ export function createStocksWeb ({
       // query's own text: the reason rides in the PAYMENT-REQUIRED header, outside review); one that carries a payment
       // or holds a pass still gets the 400 that names what is wrong, and nothing is taken for it.
       // passGate lets a live pass through, and with offerOnly it takes no payment: a pass holder or a payer gets the 400.
-      if (await passGate(req, res, { cors, why: `the history series is paid: a pass buys ${seriesBudget.perPass} series credits (token-days); ask with chain, token and from (/openapi.json)`, extensions: SERIES_BAZAAR, brief: true, offerOnly: true })) return
+      // Only the bare probe (no query parameter at all) gets the offer: a question that is asked and malformed gets its
+      // 400 first, so no client pays for a request that could only ever be refused (outside review, 17.12).
+      if ([...url.searchParams.keys()].length === 0 && await passGate(req, res, { cors, why: `the history series is paid: a pass buys ${seriesBudget.perPass} series credits (token-days); ask with chain, token and from (/openapi.json)`, extensions: SERIES_BAZAAR, brief: true, offerOnly: true })) return
       return send(res, parsed.status, { error: parsed.error }, undefined, cors)
     }
     const pre = series.precheck(parsed)
@@ -2565,7 +2678,7 @@ export function createStocksWeb ({
     }
     if (typeof gate === 'function' && await gate()) return
     // A batch verify is several lookups: it counts one unit per ten addresses beyond the first ten.
-    const extra = batchUnits(msg) - 1
+    const extra = batchUnits(msg, { signedOn: signedVerdicts.on }) - 1
     const charge = {}
     if (extra > 0 && await limitGate(req, res, { units: extra, mcp: true, headers: MCP_HEADERS, charge })) return
     const { status, json } = await mcp.handle(raw, { ip: clientIp(req), charge, startedAt, partner: who.partner === true, msg })
@@ -2612,7 +2725,7 @@ export function createStocksWeb ({
     return send(res, r.status, withNextBody('simulate_buy', r, p.input), undefined, { ...SIM_HEADERS, ...(r.headers || {}) })
   }
 
-  const routeCheck = createCheckRoute({ checker, limitGate, readJsonBody, send, clientIp, now })
+  const routeCheck = createCheckRoute({ checker, limitGate, readJsonBody, send, clientIp, now, signed: signedVerdicts.on ? signCheckAnswer : null })
 
   async function route (req, res) {
     let url
@@ -2629,6 +2742,12 @@ export function createStocksWeb ({
     if (url.pathname === BASE_PATH + INDEX402_PATH) {
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, { error: 'method not allowed' }, undefined, { allow: 'GET, HEAD' })
       return INDEX402_HASH_RE.test(String(index402Hash || '').trim()) ? send(res, 200, String(index402Hash).trim().toLowerCase(), 'text/plain; charset=utf-8', { 'cache-control': 'public, max-age=60' }) : send(res, 404, { error: 'not found' })
+    }
+    // The verdict key file (docs/reference/signed-verdicts.md): the address that signs, only while this server signs. A
+    // verifier caches it at most MAX_KEYSET_CACHE_S; it is served for less. Off, a plain 404, as before.
+    if (url.pathname === BASE_PATH + KEYS_PATH && signedVerdicts.on) {
+      if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, { error: 'method not allowed' }, undefined, { allow: 'GET, HEAD' })
+      return send(res, 200, signedVerdicts.keySet(), undefined, { 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=300' })
     }
     if (url.pathname === BASE_PATH + '/mcp') return watched(faults, 'mcp', res, () => routeMcp(req, res))
     // Counted as they finish (apps/route-faults.mjs): an exception or a 5xx here is told by stp-health.
@@ -2811,6 +2930,11 @@ export function createStocksWeb ({
         // would then be a 400 (review, 19.11: chain=bogus with 51 addresses and X-PAYMENT bought a pass for nothing).
         const c = url.searchParams.get('chain')
         if (!CHAINS[c]) return send(res, 400, { error: `chain must be one of ${Object.keys(CHAINS).join(', ')}` }, undefined, cors)
+        // signed=1 and nonce (apps/signed-verdicts.mjs): refused with a 400 here, before any payment, when malformed or
+        // when this server does not sign (signing_off).
+        const sa = signedAskOf(url.searchParams, signedVerdicts.on)
+        if (sa.error) return send(res, 400, sa.error, undefined, cors)
+        const signedAsk = sa.ask, nonce = sa.nonce
         if (big && await passGate(req, res, { cors, why: `a batch of more than ${MAX_VERIFY_BATCH} addresses needs a pass` })) return
         if (await limitGate(req, res, { units: Math.ceil(list.length / 10), cors })) return
         // One registry snapshot for the whole batch and its one proof.
@@ -2821,11 +2945,13 @@ export function createStocksWeb ({
           if (r.status === 'unavailable') return send(res, 503, r.body, undefined, { ...cors, 'cache-control': 'no-store', 'retry-after': '60' })
           results.push(r.body)
         }
+        // Each result signed on its own: a statement names one token. Its fields go last, after the answer's own.
+        if (signedAsk) { const sv = await signedVerdicts.forVerifyBodies(c, results, nonce, reg); for (let i = 0; i < results.length; i++) results[i] = { ...results[i], ...sv[i] } }
         const proof = proofOf(c, reg)
         // valid_until: the batch holds as long as its shortest answer (each result carries its own, and its fingerprint).
         const body = { chain: c, count: results.length, listed: results.filter((r) => r.listed).length, impostors: results.filter((r) => r.impostor).length, results, list_proof: proof, valid_until: earliestValidUntil(results.map((r) => r.valid_until)), market: marketBlock(now()) }
         // A paid batch is never shared by a cache: a "cache everything" rule at the edge would hand it to unpaid clients.
-        return send(res, 200, withNextBody('verify_stock_tokens', { status: 200, body }, { chain: c }), undefined, { ...cors, 'cache-control': big ? 'private, no-store' : proof?.stale || results.some((x) => x.list_proof?.stale) ? 'no-store' : 'public, max-age=60' })
+        return send(res, 200, withNextBody('verify_stock_tokens', { status: 200, body }, { chain: c }), undefined, { ...cors, 'cache-control': big || signedAsk ? 'private, no-store' : proof?.stale || results.some((x) => x.list_proof?.stale) ? 'no-store' : 'public, max-age=60' })
       }
       if (await limitGate(req, res, { cors })) return
       // A bare /verify, with no address at all, is mostly a person who clicked a link: still a 400, but one that shows
@@ -2842,6 +2968,13 @@ export function createStocksWeb ({
       if (r.status === 'bad_address') return send(res, 400, bodyWithFix('verify_stock_tokens', 400, r.body), undefined, { 'access-control-allow-origin': '*' })
       if (r.status === 'unavailable') return send(res, 503, r.body, undefined, { 'access-control-allow-origin': '*', 'cache-control': 'no-store', 'retry-after': '60' })
       const proof = proofOf(c, reg)
+      // signed=1 (apps/signed-verdicts.mjs): only when this server signs. Its fields go after the answer's own, and a
+      // signed answer is never shared by a cache: it names a time and the caller's nonce.
+      const sa = signedAskOf(url.searchParams, signedVerdicts.on)
+      if (sa.error) return send(res, 400, sa.error, undefined, { 'access-control-allow-origin': '*' })
+      const signedFields = sa.ask ? (await signedVerdicts.forVerifyBodies(c, [r.body], sa.nonce, reg))[0] : null
+      if (signedFields && url.searchParams.get('receipt') === '1') return send(res, 200, { ...r.body, list_proof: r.body.list_proof ?? proof, receipt: makeReceipt({ body: r.body, proof: r.body.list_proof ?? proof, appVersion, at: now() }), ...signedFields }, undefined, { 'access-control-allow-origin': '*', 'cache-control': 'no-store' })
+      if (signedFields) return send(res, 200, withNextBody('verify_stock_tokens', { status: 200, body: { ...r.body, list_proof: r.body.list_proof ?? proof, ...signedFields } }, { chain: c }), undefined, { 'access-control-allow-origin': '*', 'cache-control': 'private, no-store' })
       // receipt=1: a receipt of this check to keep (evm/core/stocks/receipt.mjs); scripts/receipt-check.mjs checks it later.
       if (url.searchParams.get('receipt') === '1') return send(res, 200, { ...r.body, list_proof: r.body.list_proof ?? proof, receipt: makeReceipt({ body: r.body, proof: r.body.list_proof ?? proof, appVersion, at: now() }) }, undefined, { 'access-control-allow-origin': '*', 'cache-control': 'no-store' })
       const lp = r.body.list_proof ?? proof
@@ -2884,9 +3017,35 @@ export function createStocksWeb ({
     // look-alikes flagged for each. Built at most every PAGE_CACHE_MS and kept by a browser no longer than /api/overview.
     // One page per share (/token/NVDA): every issuer's version of it, server-rendered for a reader that runs no script.
     if (sub === '/token' || sub.startsWith('/token/')) {
-      if (req.method === 'GET') analytics.load(clientIp(req), req.headers, '/token')
       let word = ''
       try { word = decodeURIComponent(sub.slice('/token/'.length)) } catch (_) { word = '' }
+      // The share's picture (/token/NVDA/card.png): drawn once per verdict and kept (apps/stocks-token-card.mjs). Only a
+      // request on the signed link (?v= the verdict's signature, which only our own page names) may draw, so a crawler
+      // guessing links spends no drawing; any other gets a picture already kept. A share without its picture yet (over
+      // the drawing budget, no assets) gets the site's shared picture, never kept by a shared cache, so the next fetch
+      // can have its own. A word no issuer lists is a 404 (outside review, 17.12).
+      if (word.endsWith('/card.png')) {
+        if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, { error: 'method not allowed' }, undefined, { allow: 'GET, HEAD' })
+        const T = word.slice(0, -'/card.png'.length)
+        const input = TICKER_RE.test(T) ? tokenCardInputs(T) : null
+        if (!input || !input.versions.length) return send(res, 404, { error: 'not found' })
+        let card = tokenCardOf(input)
+        // The page and this handler cache their inputs apart (up to PAGE_CACHE_MS each): a signed link the cached inputs
+        // no longer give is checked once more against a fresh read before it gets the shared picture (outside audit, 17.12).
+        const v = url.searchParams.get('v')
+        // At most once per CARD_RECHECK_MS per ticker, so a loop of made-up signatures costs a lookup, not a read.
+        if (card && v && /^[0-9a-f]{16}$/.test(v) && v !== card.sig && !(now() - (cardRechecked.get(T) || -Infinity) < CARD_RECHECK_MS)) {
+          cardRechecked.set(T, now()); if (cardRechecked.size > CARD_INPUTS_CACHED) cardRechecked.delete(cardRechecked.keys().next().value)
+          try { const fresh = tokenCardInputsNow(T); cardInputs.set(T, { at: now(), input: fresh }); card = fresh.versions.length ? tokenCardOf(fresh) : null } catch (_) { /* the cached read stands */ }
+        }
+        const signed = Boolean(card && v === card.sig)
+        const got = card ? tokenCards.get(card.verdict, { draw: signed }) : null
+        if (got && card) return send(res, 200, got.png, 'image/png', { 'cache-control': signed ? 'public, max-age=86400' : 'public, max-age=300' })
+        const shared = static_['/og.png']
+        if (!shared) return send(res, 503, { error: 'the picture is not ready; try again in a minute' }, undefined, { 'retry-after': '60' })
+        return send(res, 200, shared.body, 'image/png', { 'cache-control': 'no-store' })
+      }
+      if (req.method === 'GET') analytics.load(clientIp(req), req.headers, '/token')
       const assets404 = { css: `../style.css?v=${version('/style.css')}`, docsCss: `../docs.css?v=${version('/docs.css')}` }
       const { chains, missing, staleCo } = tokenChains()
       const asTicker = /^[A-Za-z0-9.-]{1,16}$/.test(word)

@@ -1,0 +1,28 @@
+{
+  "_finding": "Owner rule 17.12: the signing switch reaches only stp-web, optional, and no unit in the repository carries the signer key or requires its credential (a host drop-in hands it over, so a missing file cannot stop the site).",
+  "target": "deployment/systemd/stp-web.service",
+  "runner": [
+    "node",
+    "deployment/layout.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the switch file made required",
+      "find": "EnvironmentFile=-/etc/pos/signed-verdicts.env",
+      "replace": "EnvironmentFile=/etc/pos/signed-verdicts.env",
+      "expect": "FAIL the signing switch reaches only stp-web"
+    },
+    {
+      "name": "the key written into the unit",
+      "find": "EnvironmentFile=-/etc/pos/signed-verdicts.env",
+      "replace": "EnvironmentFile=-/etc/pos/signed-verdicts.env\nEnvironment=STP_VERDICT_KEY=0x00",
+      "expect": "FAIL the signing switch reaches only stp-web"
+    },
+    {
+      "name": "the credential required by the unit",
+      "find": "EnvironmentFile=-/etc/pos/signed-verdicts.env",
+      "replace": "EnvironmentFile=-/etc/pos/signed-verdicts.env\nLoadCredential=pos-testnet-signer:/etc/pos/pos-testnet-signer.key",
+      "expect": "FAIL the signing switch reaches only stp-web"
+    }
+  ]
+}

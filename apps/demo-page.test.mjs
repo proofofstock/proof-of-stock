@@ -107,6 +107,9 @@ console.log('the script: the examples themselves, text only, no wallet')
   for (const [step, file] of [['search', search], ['candidates', search], ['verdicts', search], ['pick', search], ['find', buy], ['guard_real', buy], ['passport', buy], ['quote', buy], ['no_quote', buy], ['dry_run', buy], ['link', buy], ['built', buy], ['stop', buy]]) {
     check(`it draws the examples' ${step} step`, new RegExp(`\\b${step}: \\(e\\) =>`).test(js) && file.includes(`step('${step}'`))
   }
+  // Owner's alert, 17.12: GeckoTerminal limited the host's address, the search failed in the browser, and the agent
+  // stopped. A third party's outage is said, and the agent goes on to the issuer-listed search.
+  check('a market search that is out is drawn as out, marked for the canary, and the pick says so', /if \(e\.unavailable\) \{/.test(js) && /node\.dataset\.fallback = 'market_search'/.test(js) && /did not answer this browser: it limits how often one address may ask/.test(js) && /e\.how === 'market_search_unavailable' \? 'the market search did not answer'/.test(js) && /step\('candidates', \{ ticker, candidates: found, unavailable: searchDown \}\)/.test(search) && /searchDown \? 'market_search_unavailable' : 'issuer_search'/.test(search))
 }
 
 console.log('served')

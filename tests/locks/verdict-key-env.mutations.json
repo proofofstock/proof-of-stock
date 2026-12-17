@@ -1,0 +1,22 @@
+{
+  "_finding": "Owner rule 17.12 and the split agreed with the EAS session: one testnet signer key, read only as a systemd credential, never from the environment, and no error about it ever carries the file's content.",
+  "target": "evm/core/stocks/verdict-key.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/eip712.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a key in the environment is used",
+      "find": "  const dir = env.CREDENTIALS_DIRECTORY\n  if (!dir) return null\n",
+      "replace": "  const dir = env.CREDENTIALS_DIRECTORY\n  if (!dir && env.STP_VERDICT_KEY) return holdKey(Buffer.from(String(env.STP_VERDICT_KEY).slice(2), 'hex'))\n  if (!dir) return null\n",
+      "expect": "FAIL the key in the environment is never read: only the credential file"
+    },
+    {
+      "name": "a read error is repeated",
+      "find": "throw new Error(`the ${name} credential could not be read`)",
+      "replace": "throw new Error(`the ${name} credential could not be read: ${e.message}`)",
+      "expect": "FAIL an unreadable file throws without the error text"
+    }
+  ]
+}

@@ -48,6 +48,11 @@ EnvironmentFile=-/etc/pos/web.env
 # address, body, query, header, IP or RPC URL. A crash is written to STP_ERRORS_DIR, already scrubbed, and sent by the
 # next start.
 EnvironmentFile=-/etc/pos/sentry.env
+# Signed verdicts (apps/signed-verdicts.mjs, owner 17.12, test stage only): the switch STP_SIGNED_VERDICTS=1 and the
+# key's start STP_VERDICT_KEY_SINCE, no secret. The key itself is never in an environment: it is a credential, handed
+# over by a host drop-in with ImportCredential=pos-testnet-signer, from /etc/credstore (deployment/SIGNED-VERDICTS.md),
+# so a missing key file cannot stop this unit. Absent, nothing is signed; a request that asks is told signing_off.
+EnvironmentFile=-/etc/pos/signed-verdicts.env
 Environment=STP_ERRORS_DIR=/var/lib/stp-errors
 # The B20 outbox and baseline (apps/b20-reader.mjs): the changes seen, kept until stp-health has told them, and the
 # rules as last read, so a restart loses nothing. systemd creates /var/lib/stp-b20 for the unit.
@@ -82,7 +87,10 @@ Environment=STP_HEALTH_HEARTBEAT=/var/lib/stp-alerts/alive.json
 # payment alert: stp-paid-alert.timer sends each once to Telegram (scripts/stocks/paid-alert.mjs, owner, 15.12). This
 # process holds no bot token; that unit does. Empty until a pass is paid.
 Environment=STP_X402_PAID_OUTBOX=/var/lib/stp-paid/outbox.jsonl
-StateDirectory=stp-analytics stp-agent-test stp-b20 stp-signals stp-co-issuers stp-paid stp-code stp-errors
+# A share's link-preview picture (apps/stocks-token-card.mjs, 17.12): drawn once per verdict and kept here, so a restart
+# draws nothing it drew before. Pictures and an index of what each shows; no visitor data. Without it, memory only.
+Environment=STP_TOKEN_CARDS_DIR=/var/lib/stp-token-cards
+StateDirectory=stp-analytics stp-agent-test stp-b20 stp-signals stp-co-issuers stp-paid stp-code stp-errors stp-token-cards
 StateDirectoryMode=0700
 # The owner's RPC nodes (09.12): STP_RPC_<CHAIN>, STP_LOGS_RPC_<CHAIN>, STP_LOGS_RANGE_<CHAIN>, keyed URLs written by the
 # owner into a root-only file. systemd reads it before the sandbox hides /etc/pos; without it, the keyless nodes.

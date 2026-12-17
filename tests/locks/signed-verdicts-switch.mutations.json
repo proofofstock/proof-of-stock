@@ -1,0 +1,52 @@
+{
+  "_finding": "Spec 17.12 and the review of #598: signing is off unless the server's switch is on and the key is not the published test key; the MCP tools offer signed only while it is on; asking for a signature never changes what a call costs; asking while it is off is a 400 naming signing_off, never a 200 without the statement asked for; and signing never throws after the charge.",
+  "target": "apps/signed-verdicts.mjs",
+  "runner": [
+    "node",
+    "apps/signed-verdicts-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "signing on without the switch",
+      "find": "const on = Boolean(enabled && held && !published && sinceOk)",
+      "replace": "const on = Boolean(held && !published && sinceOk)",
+      "expect": "FAIL ...signed asked of a server that does not sign: 400, signing_off"
+    },
+    {
+      "name": "the published test key signs",
+      "find": "const on = Boolean(enabled && held && !published && sinceOk)",
+      "replace": "const on = Boolean(enabled && held && sinceOk)",
+      "expect": "FAIL the golden vectors' published test key never turns signing on, and the log says why"
+    },
+    {
+      "name": "a malformed STP_VERDICT_KEY_SINCE ignored",
+      "find": "const on = Boolean(enabled && held && !published && sinceOk)",
+      "replace": "const on = Boolean(enabled && held && !published)",
+      "expect": "FAIL STP_VERDICT_KEY_SINCE: whole seconds or unset; a date or a unit turns signing off"
+    },
+    {
+      "name": "asked while off: the answer without the statement",
+      "find": "  if (!on) return { error: { error: SIGNING_OFF_ERROR, signed_verdict_refused: 'signing_off' } }\n",
+      "replace": "  if (!on) return { ask: false, nonce: null }\n",
+      "expect": "FAIL ...signed asked of a server that does not sign: 400, signing_off"
+    },
+    {
+      "name": "a nonce without signed=1 ignored",
+      "find": "  if (signed !== '1') return { error: { error: signed == null ? 'nonce needs signed=1' : 'signed takes 1' } }\n",
+      "replace": "  if (signed !== '1') return { ask: false, nonce: null }\n",
+      "expect": "FAIL on: nonce needs signed=1: 400"
+    },
+    {
+      "name": "signing throws after the charge",
+      "find": "      log(`[signed-verdicts] refused: ${reason}`)\n      return refused(reason)\n",
+      "replace": "      throw e\n",
+      "expect": "FAIL a list reader that throws: a closed refusal, never a throw"
+    },
+    {
+      "name": "a miss asked again by every call",
+      "find": "    p.then((h) => { if (!h) {",
+      "replace": "    p.then((h) => { if (!h) { cache.delete(k);",
+      "expect": "FAIL a node answering another block number: no hash; every node asked once, and the miss is kept a while"
+    }
+  ]
+}

@@ -1,0 +1,76 @@
+{
+  "_finding": "Weekly digest, outside audit 17.12: each chain's age on its own, a chain left out named, wallets never summed across chains, an issue written whole and never overwritten unasked.",
+  "target": "scripts/outreach/impostor-digest.mjs",
+  "runner": [
+    "node",
+    "scripts/outreach/impostor-digest.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "only the newest chain's age judged",
+      "find": "&& num(chains[c].listed) != null && fresh(chains[c]))",
+      "replace": "&& num(chains[c].listed) != null)",
+      "expect": "FAIL a chain whose list is three weeks old is not read"
+    },
+    {
+      "name": "a chain left out of the answer is silent",
+      "find": "const all = [...new Set([...expected, ...Object.keys(chains)])]",
+      "replace": "const all = Object.keys(chains)",
+      "expect": "FAIL a chain the answer leaves out is named"
+    },
+    {
+      "name": "buyers summed across chains",
+      "find": "buyers: distinct ? most((x) => num(x.bought && x.bought.buyers)) : null,",
+      "replace": "buyers: sum((x) => num(x.bought && x.bought.buyers)),",
+      "expect": "FAIL buyers are never summed across chains"
+    },
+    {
+      "name": "an existing issue overwritten",
+      "find": "if (fs.existsSync(dir) && !replace) throw",
+      "replace": "if (false) throw",
+      "expect": "FAIL an issue already there is refused"
+    },
+    {
+      "name": "summary written before the cards",
+      "find": "draw(d, draft, new URL(origin).host)",
+      "replace": "fs.writeFileSync(path.join(draft, 'summary.json'), '{}'); draw(d, draft, new URL(origin).host)",
+      "expect": "FAIL the cards are drawn before summary.json exists"
+    },
+    {
+      "name": "rounded up",
+      "find": "if (x >= 1e6) return '$' + (Math.floor(x / 1e4) / 100)",
+      "replace": "if (x >= 1e6) return '$' + (Math.round(x / 1e4) / 100)",
+      "expect": "FAIL rounded down"
+    },
+    {
+      "name": "a list dated ahead counted as fresh",
+      "find": "&& t <= builtAt + 60e3 ",
+      "replace": "",
+      "expect": "FAIL a list dated a day ahead"
+    },
+    {
+      "name": "the build time defaults to the issue's day",
+      "find": "{ builtAt = Date.now(), chains: expected = CHAINS }",
+      "replace": "{ builtAt = now, chains: expected = CHAINS }",
+      "expect": "FAIL the build time is the real clock"
+    },
+    {
+      "name": "+N buyers across two chains",
+      "find": "const walletsComparable = d.read.length === 1 && ",
+      "replace": "const walletsComparable = ",
+      "expect": "FAIL two chains read"
+    },
+    {
+      "name": "an issue that appeared meanwhile is deleted",
+      "find": "if (fs.existsSync(dir)) { fs.rmSync(draft, { recursive: true, force: true }); throw new Error(`${dir} already holds an issue; --replace to draw it again`) }",
+      "replace": "fs.rmSync(dir, { recursive: true, force: true })",
+      "expect": "FAIL an issue that appeared while this one drew"
+    },
+    {
+      "name": "the command takes --out inside the repository",
+      "find": "if (insideRepo(out)) throw",
+      "replace": "if (false) throw",
+      "expect": "FAIL the command refuses --out"
+    }
+  ]
+}

@@ -349,6 +349,21 @@ export function createCoLists ({ chainIds, fetchImpl, now, log = () => {}, reade
     return { fresh: out, stale, held }
   }
 
+  /**
+   * Each co-issuer list of a chain as a signed verdict names it (evm/core/stocks/signed-verdict.mjs ListRead): the hash of
+   * its addresses, when it was last confirmed (a full read, or for an issuer with a change check its last good check),
+   * and stale when it may not decide an answer now. A list never read is left out (a missing list is never definite).
+   */
+  function readsOf (chain) {
+    const { fresh } = freshOf(chain)
+    return pairs().filter(([c]) => c === chain).map(([c, i]) => {
+      const s = state.get(`${c}:${i}`)
+      if (!s || !s.stamp || !Number.isFinite(s.at)) return null
+      const confirmed = checkOf(i) && Number.isFinite(s.checkedAt) ? Math.max(s.at, s.checkedAt) : s.at
+      return { issuer: i, listHash: '0x' + s.stamp.addresses_sha256, readAtMs: confirmed, stale: Boolean(s.error || s.checkError) || !fresh.some((l) => l.issuer === i) }
+    }).filter(Boolean)
+  }
+
   /** Every address any fresh co-issuer list names on a chain: a look-alike list never publishes one of these. */
   function addressesOf (chain) {
     const set = new Set()
@@ -383,5 +398,5 @@ export function createCoLists ({ chainIds, fetchImpl, now, log = () => {}, reade
   /** A co-issuer list by the hex of its registry_hash, for /api/list, or null. */
   const listByHash = (hex) => byHash.get(hex) || null
 
-  return { refresh, freshOf, answerableOf, proofOf, widenVerify, listingOf, heldOf, addressesOf, status, listByHash }
+  return { refresh, freshOf, answerableOf, proofOf, widenVerify, listingOf, heldOf, addressesOf, readsOf, status, listByHash }
 }

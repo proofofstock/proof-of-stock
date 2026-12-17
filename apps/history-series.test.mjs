@@ -168,6 +168,13 @@ const url = (o, s) => `${o}/api/history/series?${s}`
     const bare = await fetch(url(o, ''))
     const bareOffer = await bare.json()
     check('a bare unpaid GET, no query at all: the 402 offer first, saying what to ask with, nothing taken', bare.status === 402 && /history series is paid/.test(bareOffer.error) && /chain, token and from/.test(bareOffer.error) && f.state.purchases === 0, `${bare.status} ${JSON.stringify(bareOffer).slice(0, 200)}`)
+    // A question asked and malformed (a wrong token, a bad date) gets the 400 before any offer: paying on a 402 and
+    // resending it would buy a pass for a request that can only be refused.
+    const wrong = await fetch(url(o, `chain=base&token=nope&from=2026-11-10&to=2026-11-14`))
+    const wrongDate = await fetch(url(o, `chain=base&token=${TOKEN}&from=yesterday`))
+    check('an unpaid malformed question: the 400 first, never the 402 offer, nothing taken', wrong.status === 400 && wrongDate.status === 400 && !wrong.headers.get('payment-required') && f.state.purchases === 0, `${wrong.status} ${wrongDate.status}`)
+    const barePaid = await fetch(url(o, ''), { headers: { 'x-payment': 'p0' } })
+    check('a bare GET carrying a payment: the 400, and the payment is not taken', barePaid.status === 400 && f.state.purchases === 0, `${barePaid.status} ${f.state.purchases}`)
     const paid = await fetch(url(o, `chain=base&token=${TOKEN}&from=2026-11-10&to=2026-11-14`), { headers: { 'x-payment': 'p1' } })
     const body = await paid.json()
     check('paid: 200, never cached by anyone', paid.status === 200 && paid.headers.get('cache-control') === 'private, no-store' && f.state.purchases === 1)
@@ -256,9 +263,14 @@ console.log('the series in the x402 catalogues (outside audit, 07.12)')
     check('the series 402, status line and headers, stays under 3.9 KB, below the 4 KB nginx reads from the app by default', /^HTTP\/1\.1 402 /.test(head) && Buffer.byteLength(head) < 3994, String(Buffer.byteLength(head)))
     check('...its offer still carries the Bazaar extension, and its error the reason without the pass terms', JSON.stringify(offer?.extensions) === JSON.stringify(seriesBazaar()) && /history series is paid/.test(offer.error) && !offer.error.includes('pay 0.01 USDC'), offer?.error)
     // x402scan's own probe is a bare GET (17.12): its 402 is held to the same size, and its reason never carries the query.
-    const bare = await headOf(url(o, 'chain=%D0%B1&token=' + 'x'.repeat(3000)))
+    const garbled = await headOf(url(o, 'chain=%D0%B1&token=' + 'x'.repeat(3000)))
+    // The status line and headers (headOf keeps those), and the body from a whole GET: neither carries the query.
+    const garbledGet = await fetch(url(o, 'chain=%D0%B1&token=' + 'x'.repeat(3000)))
+    const garbledBody = await garbledGet.text()
+    check('a garbled question gets its 400, never the offer, and the 400 never echoes the query, in its headers or its body', /^HTTP\/1\.1 400 /.test(garbled) && !/xxxx|\u0431|%D0%B1/i.test(garbled) && garbledGet.status === 400 && garbledBody.length > 0 && !/xxxx|\u0431|%D0%B1/i.test(garbledBody), garbledBody.slice(0, 200))
+    const bare = await headOf(url(o, ''))
     const bareOffer = decode((/\r\npayment-required: ([^\r]*)/i.exec(bare) || [])[1])
-    check('...and so is the 402 to a bare or garbled GET, its error a fixed hint, never the query, without the pass terms', /^HTTP\/1\.1 402 /.test(bare) && Buffer.byteLength(bare) < 3994 && JSON.stringify(bareOffer?.extensions) === JSON.stringify(seriesBazaar()) && !/xxxx|\u0431/.test(bareOffer?.error || '') && !(bareOffer?.error || '').includes('pay 0.01'), String(Buffer.byteLength(bare)))
+    check('...and so is the 402 to the bare GET, its error a fixed hint, without the pass terms', /^HTTP\/1\.1 402 /.test(bare) && Buffer.byteLength(bare) < 3994 && JSON.stringify(bareOffer?.extensions) === JSON.stringify(seriesBazaar()) && !/xxxx|\u0431/.test(bareOffer?.error || '') && !(bareOffer?.error || '').includes('pay 0.01'), String(Buffer.byteLength(bare)))
   })
   // The example a catalogue shows is a call that works: the parameters /openapi.json gives pass the series' own check.
   const api = openApiOf({ origin: 'https://proofofstock.com', priceUsd: 0.01, passMinutes: 10, passRate: 600, freeRate: 60, version: '0' })
@@ -270,7 +282,7 @@ console.log('the series in the x402 catalogues (outside audit, 07.12)')
 console.log('the hooks and the page')
 {
   const server = read('./stocks-web.mjs')
-  const route = server.slice(server.indexOf('async function routeSeries'), server.indexOf('async function routeSeries') + 3000)
+  const route = server.slice(server.indexOf('async function routeSeries'), server.indexOf('async function routeSeries') + 4000)
   // The gate that takes a payment comes after both checks; the one before them (the 402 a catalogue's bare probe needs)
   // is called with offerOnly, so it can only offer, never take.
   const paidGate = route.indexOf('passGate(req, res, { cors, why, extensions: SERIES_BAZAAR, brief: true, spent:')

@@ -1,0 +1,40 @@
+{
+  "_finding": "Spec 17.12: the verify script exits 4 when it could not check, and the key address script never leaves the key in its environment. Review of #598: a flag whose value is missing is refused (exit 4), never read as no expectation; --expect-buy-ok makes exit 0 mean buy_ok; a key file that is not one, or anything that throws, is exit 4.",
+  "target": "scripts/verdict-check.mjs",
+  "runner": [
+    "node",
+    "scripts/verdict-check.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "could-not-check exits 1",
+      "find": "COULD_NOT_CHECK = 4",
+      "replace": "COULD_NOT_CHECK = 1",
+      "expect": "FAIL no such file: exit 4"
+    },
+    {
+      "name": "a flag with no value read as no expectation",
+      "find": "      if (typeof v !== 'string' || v === '' || v.startsWith('--')) return { error: `${a} needs a value` }\n",
+      "replace": "      if (typeof v !== 'string' || v === '') { i++; continue }\n",
+      "expect": "FAIL --expect-token with no value (at the end, empty as an unset shell variable gives it, or followed by a flag): exit 4, never a pass"
+    },
+    {
+      "name": "--expect-buy-ok not passed on",
+      "find": "expectBuyOk: o.expectBuyOk, ",
+      "replace": "",
+      "expect": "FAIL ...with --expect-buy-ok: exit 1, expect_buy_ok"
+    },
+    {
+      "name": "--allow-test-keys always on",
+      "find": "allowTestStage: o.allowTestStage })",
+      "replace": "allowTestStage: true })",
+      "expect": "FAIL the same statement without --allow-test-keys: exit 3, and it says why"
+    },
+    {
+      "name": "a bad key file is \"invalid\"",
+      "find": "  try { readKeySet(keys) } catch (_) { return { exit: COULD_NOT_CHECK, lines: ['could not check: the key file is not a key file (keyset_invalid)'] } }\n",
+      "replace": "",
+      "expect": "FAIL a key file that is JSON null: exit 4, never Node's own exit 1"
+    }
+  ]
+}

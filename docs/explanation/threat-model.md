@@ -169,6 +169,31 @@ live.
 rerun, and the archive is anchored. The point of all three is that we cannot quietly change our mind about what we
 said last month.
 
+<a id="signed-verdicts"></a>
+### Signed verdicts
+
+A [signed verdict](../reference/signed-verdicts.md) is an EIP-712 statement of one answer, signed with a key whose
+address is in our key file. It lets an agent keep, pass on or check in a contract what we said, without trusting the
+channel it came through. **A signature proves we said it, not that it is true.** What it does not cover:
+
+- **A taken host signs whatever it likes**, within the rules the format enforces (a list it declares stale can never
+  carry a definite verdict, but it can declare a stale list fresh). The answer to that is the same three locks as
+  above, plus revocation in the key file, which a verifier reads at most every 600 seconds. The key file is served by
+  the same host, so while the host is taken a revocation reaches only a verifier that pinned a copy of the key file;
+  a key file reachable without our host is a condition of a production key.
+- **The key lives in the web process.** While the key is a test key, the server that answers also signs. A separate
+  signing process, holding a key made offline, is a condition of any production key, and so is an outside review.
+- **Replay.** A statement is about a token, not a permit for one buyer: it names no wallet and no amount, and without
+  a nonce it can be shown again unchanged, by anyone, until it expires, at most 300 seconds after it was made. An agent
+  that needs one made for its own request sends a nonce and checks it (`--expect-nonce`).
+- **A wrong list is signed faithfully.** The statement names the hash of every list it was decided against, so a
+  wrong list can be found afterwards; it is not caught at signing.
+- **Clocks.** A verifier allows 30 seconds of skew, and its clock decides when a statement has expired.
+- **Today's key is a test key.** The key file says `stage: test`, and the verify script trusts such a key only with
+  `--allow-test-keys` (exit 3 otherwise). The golden vectors' key is public; the server refuses to sign with it.
+- **Exit 0 is not "buy".** A sound statement that says "do not buy" exits 0 too; a script that buys on the exit code
+  passes `--expect-buy-ok`.
+
 ## What we do not claim
 
 - Nothing here is investment advice, and "listed" is never "safe to buy": it says which contract is the issuer's, at a

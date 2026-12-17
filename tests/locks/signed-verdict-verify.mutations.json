@@ -1,0 +1,100 @@
+{
+  "_finding": "Spec 17.12: the verifier's closed exit codes. A revoked, retired, not yet active or unknown key, a keyId that is not the signer, a future-dated or expired statement, and a caller's expected token or chain each have their own answer, and none of them is 0.",
+  "target": "evm/core/stocks/signed-verdict.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/signed-verdict.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a revoked key still signs",
+      "find": "  if (k.status !== 'active' && k.status !== 'retired') return out('invalid', 'key_revoked', ctx)\n",
+      "replace": "",
+      "expect": "FAIL revoked after the statement: exit 1, key_revoked"
+    },
+    {
+      "name": "notBefore ignored",
+      "find": "  if (issuedAt < k.notBefore) return out('invalid', 'key_not_active', ctx)\n",
+      "replace": "",
+      "expect": "FAIL issued before the key's notBefore: 1"
+    },
+    {
+      "name": "a retired key still signs",
+      "find": "  if (k.notAfter !== null && issuedAt > k.notAfter) return out('invalid', 'key_retired', ctx)\n",
+      "replace": "",
+      "expect": "FAIL retired, issued after its end: 1, key_retired"
+    },
+    {
+      "name": "keyId not the signer",
+      "find": "  if (m.keyId !== signer) return out('invalid', 'R8_key_id', ctx)",
+      "replace": "",
+      "expect": "FAIL signed by one listed key, naming another listed key: 1, R8_key_id"
+    },
+    {
+      "name": "an unknown key is valid",
+      "find": "if (!k) return out('unknown_key', 'unknown_key', ctx)",
+      "replace": "if (!k) return out('valid', 'ok', ctx)",
+      "expect": "FAIL verdict: never 0"
+    },
+    {
+      "name": "future dated one second later",
+      "find": "if (issuedAt > BigInt(nowS) + BigInt(MAX_SKEW_S)) return",
+      "replace": "if (issuedAt > BigInt(nowS) + BigInt(MAX_SKEW_S) + 1n) return",
+      "expect": "FAIL issuedAt > now + MAX_SKEW_S: 1, future_dated"
+    },
+    {
+      "name": "expect token ignored",
+      "find": "  if (expectToken != null && String(expectToken).toLowerCase() !== m.token) return out('invalid', 'expect_token', ctx)\n",
+      "replace": "",
+      "expect": "FAIL --expect-token another address: 1"
+    },
+    {
+      "name": "expect chain ignored",
+      "find": "  if (expectChain != null && expectChain !== chain) return out('invalid', 'expect_chain', ctx)\n",
+      "replace": "",
+      "expect": "FAIL --expect-chain another chain: 1"
+    },
+    {
+      "name": "expiry one second later",
+      "find": "if (BigInt(nowS) > BigInt(m.expiresAt) + BigInt(MAX_SKEW_S)) return",
+      "replace": "if (BigInt(nowS) > BigInt(m.expiresAt) + BigInt(MAX_SKEW_S) + 1n) return",
+      "expect": "FAIL now = expiresAt + MAX_SKEW_S + 1: exit 2, expired"
+    },
+    {
+      "name": "an unknown key status read as a key",
+      "find": " || !KEY_STATUS.includes(e.status)",
+      "replace": "",
+      "expect": "FAIL a key status of \"reovked\": the key file is refused, never read as active"
+    },
+    {
+      "name": "a test-stage key file trusted by default",
+      "find": "  if (set.stage !== 'production' && !allowTestStage) return out('unknown_key', 'test_stage', ctx)\n",
+      "replace": "",
+      "expect": "FAIL a test-stage key file, test keys not allowed: exit 3, test_stage, the stage given"
+    },
+    {
+      "name": "the expected nonce not compared",
+      "find": "  if (expectNonce != null && String(expectNonce).toLowerCase() !== m.requestNonce) return out('invalid', 'expect_nonce', ctx)\n",
+      "replace": "",
+      "expect": "FAIL another nonce expected: 1, expect_nonce"
+    },
+    {
+      "name": "the expected policy not compared",
+      "find": "  if (expectPolicyHash != null && String(expectPolicyHash).toLowerCase() !== m.policyHash) return out('invalid', 'expect_policy', ctx)\n",
+      "replace": "",
+      "expect": "FAIL the policy hash expected: 0; another: 1, expect_policy"
+    },
+    {
+      "name": "buy_ok not required when asked",
+      "find": "  if (expectBuyOk && m.action !== 'buy_ok') return out('invalid', 'expect_buy_ok', ctx)\n",
+      "replace": "",
+      "expect": "FAIL expectBuyOk: buy_ok passes, do_not_buy is 1, expect_buy_ok"
+    },
+    {
+      "name": "a non-integer clock accepted",
+      "find": "  if (!Number.isSafeInteger(nowS) || nowS < 0) throw new TypeError('nowS must be whole unix seconds')\n",
+      "replace": "",
+      "expect": "FAIL now given as 1800000000.5: a TypeError, never a verdict"
+    }
+  ]
+}

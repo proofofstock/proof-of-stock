@@ -47,6 +47,7 @@ curl -s 'https://proofofstock.com/verify?chain=base&address=0xb20000000000000000
 - [`GET /api/denylist/decisions`](#route-denylist-decisions)
 - [The agent test](#route-agent-test)
 - [`GET /api/signals` and webhooks](#route-signals)
+- [`GET /.well-known/pos-verdict-keys.json`](#route-verdict-keys)
 - [Paid passes (x402)](#paid-passes)
 - [`GET /api/history/series`, paid](#route-series)
 - [Monitoring](#monitoring)
@@ -134,6 +135,8 @@ curl -s 'https://proofofstock.com/verify?chain=base&address=0xeeeeeeeeeeeeeeeeee
 | `address` | one of the two | `0x` + 40 hex |
 | `addresses` | one of the two | 1 to 50 addresses free, comma-separated, each `0x` + 40 hex. Costs ⌈n/10⌉ units of the rate limit, as MCP `verify_stock_tokens` does. 51 to 150 with a [paid pass](#paid-passes): without one the answer is the pass's 402, saying why; the verdicts are the same either way. More than 150 is a 400 (the batch is a GET, and 150 addresses are what fits the proxy's request line) |
 | `receipt` | no | `1`: with `address`, add a `receipt` to keep, never cached. See [Keep a receipt of a check](../how-to/keep-a-receipt.md) |
+| `signed` | no | `1`: add a `signed_verdict` to each answer, an EIP-712 statement signed by our key, never cached. Any other value is a 400. While this server does not sign, `signed` or `nonce` is a 400 with `signed_verdict_refused: "signing_off"`, before any payment. See [Keep a signed verdict](../how-to/keep-a-signed-verdict.md) |
+| `nonce` | no | only with `signed=1` (alone, a 400): a fresh random `0x` + 64 lower-case hex of your own, signed into the statement as `requestNonce`. It is published inside the statement: never a key |
 
 With `addresses` the answer is `{ chain, count, listed, impostors, results[], list_proof, valid_until }`: one result per address, in
 the order given, all decided against one read of the list, one `list_proof` for the batch, and the earliest `valid_until` of the results. `address` and
@@ -684,6 +687,8 @@ echoes it: it says `wallet_checked: true`.
 | `slippage_bps` | no | 1 to 500, default 50, for the quote's minimum received |
 | `wallet` | no | POST only. The buyer's **public** address. A 64-hex string anywhere in the arguments is refused, and not echoed |
 | `policy` | no | POST: an object. GET: its fields as query fields. The fields are below; any other name is refused, and so is a fixed rule's name |
+| `signed` | no | POST: `true` or `false`. GET: `1`. Adds a `signed_verdict` to a 200 answer while signing is on; see [Keep a signed verdict](../how-to/keep-a-signed-verdict.md). The rate cost is unchanged. While this server does not sign, `signed` or `nonce` is a 400 with `signed_verdict_refused: "signing_off"` |
+| `nonce` | no | only with `signed` (alone, a 400): a fresh random `0x` + 64 lower-case hex, signed into the statement as `requestNonce`; published inside it, so never a key |
 
 ### The rules
 
@@ -830,6 +835,14 @@ quote source over its share is a 503 with `Retry-After`, as on `/api/simulate`. 
 **Cost.** The same as `/api/simulate`: 10 units of the free minute, 15 with a wallet. The policy costs nothing. A refused call (400) costs 1 unit, as on MCP.
 
 ---
+
+<a id="route-verdict-keys"></a>
+## `GET /.well-known/pos-verdict-keys.json`
+
+The keys whose signatures a [signed verdict](./signed-verdicts.md) may carry, with each key's status and window. It
+is served only while signing is on (otherwise a 404), cached for 300 seconds, and readable from any origin. A
+verifier reads it at most every 600 seconds; the fields are in the [reference](./signed-verdicts.md#the-key-file).
+`stage` says `test` while the key is a test key: a test key's statement says what we answered, and nothing more.
 
 <a id="route-overview"></a>
 ## `GET /api/overview`

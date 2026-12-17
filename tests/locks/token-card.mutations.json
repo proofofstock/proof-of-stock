@@ -1,0 +1,76 @@
+{
+  "_finding": "Share pictures, outside audit 17.12: no all-clear from a list not read, a closed row status, the whole verdict in the signature, bounded redraws, no orphan pictures.",
+  "target": "apps/stocks-token-card.mjs",
+  "runner": [
+    "node",
+    "apps/token-card.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "an issuer list not read still gives a look-alike count",
+      "find": "&& Array.isArray(missing) && !missing.length && Array.isArray(staleCo)",
+      "replace": "&& Array.isArray(staleCo)",
+      "expect": "FAIL a chain whose issuer list is not read"
+    },
+    {
+      "name": "unset lists read as checked",
+      "find": ": ['Issuer lists']),",
+      "replace": ": []),",
+      "expect": "FAIL missing and staleCo unset read as not checked"
+    },
+    {
+      "name": "an unknown status kept as is",
+      "find": "status: ROW_STATUSES.includes(v.status) ? v.status : 'unknown'",
+      "replace": "status: v.status",
+      "expect": "FAIL a version of no known status"
+    },
+    {
+      "name": "the rows left out of the signature",
+      "find": "v.ticker, v.name, v.code, v.rows, v.more",
+      "replace": "v.ticker, v.name, v.code, v.more",
+      "expect": "FAIL the issuer rotating it to another contract is a new signature"
+    },
+    {
+      "name": "a lost picture redrawn without bound",
+      "find": "if (last !== undefined && tn >= last && tn - last < REDRAW_EVERY_MS) return null",
+      "replace": "",
+      "expect": "FAIL a verdict lost from memory is drawn again once"
+    },
+    {
+      "name": "a stale co-issuer list still gives a count",
+      "find": " && Array.isArray(staleCo) && !staleCo.length)",
+      "replace": ")",
+      "expect": "FAIL a co-issuer list not read"
+    },
+    {
+      "name": "an unread look-alike list leaves the colours green",
+      "find": "const allRead = !v.unchecked.length && v.lookalikes != null",
+      "replace": "const allRead = !v.unchecked.length",
+      "expect": "FAIL only the look-alike list unread"
+    },
+    {
+      "name": "a broken index throws its pictures away",
+      "find": "index.set(t, { sig: files[0].sig, at: Math.floor(files[0].at) })",
+      "replace": "fs.rmSync(path.join(/** @type {string} */ (dir), files[0].file), { force: true })",
+      "expect": "FAIL an index that does not parse"
+    },
+    {
+      "name": "the drawing ignores the tones",
+      "find": "  const tone = COLOURS[tones.badge]",
+      "replace": "  const tone = COLOURS.ok",
+      "expect": "FAIL the drawn badge bar is green when all is read"
+    },
+    {
+      "name": "a stale co-issuer list left out of what was not read",
+      "find": "...(Array.isArray(staleCo) ? staleCo.map((x) => `${ISSUER_LABEL[x.issuer] || x.issuer} on ${CHAIN_LABEL[x.chain] || x.chain}`) : ['Co-issuer lists']),",
+      "replace": "",
+      "expect": "FAIL a stale co-issuer list (Ondo on Robinhood Chain)"
+    },
+    {
+      "name": "row colour back to the old rule",
+      "find": "    const rowOk = tones.rows[i] === 'ok'",
+      "replace": "    const rowOk = r.status === 'listed' && !v.unchecked.length",
+      "expect": "FAIL the drawn row status is green"
+    }
+  ]
+}

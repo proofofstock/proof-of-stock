@@ -29,6 +29,7 @@
     "marked": "18.4.1"
   },
   "devDependencies": {
+    "@types/node": "22.20.8",
     "typescript": "5.9.3"
   }
 }

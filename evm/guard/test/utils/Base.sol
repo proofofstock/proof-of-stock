@@ -21,6 +21,7 @@ interface Vm {
     function etch(address, bytes calldata) external;
     function assume(bool) external pure;
     function addr(uint256) external pure returns (address);
+    function sign(uint256, bytes32) external pure returns (uint8, bytes32, bytes32);
     function label(address, string calldata) external;
     function envOr(string calldata, bool) external view returns (bool);
     function envOr(string calldata, string calldata) external view returns (string memory);

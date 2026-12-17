@@ -264,6 +264,8 @@ rule by rule, in the same order.
 | `slippage_bps` | no | 1 to 500, default 50 |
 | `wallet` | no | the buyer's **public** address: the dry run and the issuer's transfer rules for that wallet become rules too |
 | `policy` | no | an object of the fields below; any other name, and any fixed rule's name, is refused |
+| `signed` | no | `true`: the answer carries a `signed_verdict`. Offered only while signing is on; the cost is unchanged. Sent to a server that does not sign, -32602 naming `signing_off`, before any charge |
+| `nonce` | no | only with `signed: true` (alone, -32602): a fresh random `^0x[0-9a-f]{64}$`, signed in as `requestNonce`; published inside the statement, so never a key |
 
 | Policy field | Default | Rule |
 |---|---|---|
@@ -359,6 +361,8 @@ curl -s https://proofofstock.com/mcp -H 'content-type: application/json' \
 |---|---|---|---|
 | `chain` | string | yes | `base` or `robinhood` |
 | `addresses` | string[] | yes | 1 to 50 items, each `^0x[0-9a-fA-F]{40}$` |
+| `signed` | boolean | no | `true`: each result carries a `signed_verdict`. Offered only while signing is on; sent to a server that does not sign, -32602 naming `signing_off`. See [Keep a signed verdict](../how-to/keep-a-signed-verdict.md) |
+| `nonce` | string | no | only with `signed: true`: a fresh random `^0x[0-9a-f]{64}$`, signed into each statement as `requestNonce`; never a key |
 
 ### Output
 

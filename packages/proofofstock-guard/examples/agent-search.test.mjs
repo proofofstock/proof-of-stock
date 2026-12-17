@@ -145,8 +145,24 @@ console.log('a request in a person\'s words (owner, 25.11: "Tesla 7000$" was sea
   check('an amount with no stock: asked which stock, nothing bought', none.code === 2 && /which stock/.test(none.text))
 }
 
-console.log('anything unread stops it (exit 3)')
-for (const [label, over] of [['the market search', { gecko: () => ({ __status: 500 }) }], ['the batch check', { batch: () => ({ __status: 503 }) }], ['the issuer-listed search', { find: () => ({ __status: 503 }) }]]) {
+console.log('the market search out (a third party\'s, limited by address): said, and the issuer-listed search instead')
+// In a browser a limited search does not even show its 429: the answer carries no CORS header, so fetch throws.
+for (const [status, gecko] of [['429', () => ({ __status: 429 })], ['500', () => ({ __status: 500 })], ['nothing a browser may read (fetch throws)', () => new TypeError('Failed to fetch')]]) {
+  const r = await go({ query: 'Circle', ticker: 'CRCL' }, { gecko })
+  check(`a market search that answers ${status}: said as out, never as an empty market`, (stepOf(r, 'candidates') || {}).unavailable === true && (stepOf(r, 'candidates') || {}).candidates.length === 0 && (stepOf(r, 'pick') || {}).how === 'market_search_unavailable' && /did not answer/.test(r.text), JSON.stringify({ c: stepOf(r, 'candidates'), pick: stepOf(r, 'pick') }))
+  check('...then the original from the issuer-listed search, checked by the guard and quoted: the agent does not stop', r.calls.some((c) => c.url.includes('/api/find')) && stepOf(r, 'guard_real') && stepOf(r, 'guard_real').address === REAL && sims(r).length === 1 && simArgs(sims(r)[0]).token === REAL && r.code === 0, r.text)
+}
+{
+  const r = await go({ query: 'Circle', ticker: 'CRCL' }, { gecko: () => ({ __status: 429 }), find: () => ({ __status: 503 }) })
+  check('...and when the issuer-listed search is out too, it stops: exit 3, no quote', r.code === 3 && !sims(r).length && /issuer-listed search could not be read/.test(r.text), r.text)
+}
+{
+  const none = await go({ query: 'Circle', ticker: 'CRCL' }, { gecko: () => ({ data: [], included: [] }) })
+  check('a market search that answers with nothing is an empty market, not one that is out', stepOf(none, 'candidates').unavailable === false && stepOf(none, 'pick').how === 'issuer_search', JSON.stringify(stepOf(none, 'candidates')))
+}
+
+console.log('anything of ours unread stops it (exit 3)')
+for (const [label, over] of [['the batch check', { batch: () => ({ __status: 503 }) }], ['the issuer-listed search', { find: () => ({ __status: 503 }) }]]) {
   const r = await go({ query: 'Circle', ticker: label === 'the issuer-listed search' ? null : 'CRCL' }, over)
   check(`${label} unreadable: exit 3, no quote`, r.code === 3 && !sims(r).length && !r.calls.some((c) => c.url.includes('/routes')), r.text)
 }

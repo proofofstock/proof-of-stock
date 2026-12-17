@@ -1,0 +1,16 @@
+{
+  "_finding": "Spec 17.12: signing is off unless the server's switch is on, the MCP tools offer signed only while it is on, and asking for a signature never changes what a call costs.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/signed-verdicts-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "signed cbb charged as a parse failure",
+      "find": "const a = signedOn && m.params.arguments",
+      "replace": "const a = false && m.params.arguments",
+      "expect": "FAIL on: check_before_buy costs the same with or without signed"
+    }
+  ]
+}

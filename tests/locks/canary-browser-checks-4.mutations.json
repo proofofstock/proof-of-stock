@@ -1,0 +1,29 @@
+{
+  "_finding": "Owner's alerts, 17.12: GeckoTerminal limited the host's address, the Demo Agent's market search failed in the browser and the canary alerted on our site. The agent now says so and falls back to the issuer-listed search; the canary forgives the search's own refusal only after that fallback, never a refusal of Base's RPC, and notes the fallback on the passing line.",
+  "target": "scripts/canary-browser.mjs",
+  "runner": [
+    "node",
+    "scripts/canary-browser.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the search's refusal is forgiven with no fallback",
+      "find": "fellBack ? isSearchLimited : null",
+      "replace": "isSearchLimited",
+      "expect": "FAIL ...and the same refusal with no fallback said is a console error"
+    },
+    {
+      "name": "any refusal naming GeckoTerminal or Base's RPC is the search's",
+      "find": "SEARCH_LIMITED.some((re) => re.test(t))",
+      "replace": "/geckoterminal|mainnet/i.test(t)",
+      "expect": "FAIL ...never a refusal of Base's RPC, nor of another of GeckoTerminal's paths"
+    },
+    {
+      "name": "the fallback goes unnoted",
+      "find": "note: fellBack ? FELL_BACK : null",
+      "replace": "note: null",
+      "expect": "FAIL the market search limited, said, and the issuer-listed search instead"
+    }
+  ],
+  "timeoutMs": 420000
+}

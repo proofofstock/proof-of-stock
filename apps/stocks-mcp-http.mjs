@@ -55,6 +55,17 @@ export function toolsFor (maxHours) {
   return TOOL_ORDER.map((n) => byName.get(n))
 }
 
+/** The two arguments verify_stock_tokens and check_before_buy take only on a server that signs verdicts. */
+export const SIGNED_ARGS = Object.freeze({
+  signed: Object.freeze({ type: 'boolean', description: 'true: also return signed_verdict, a statement signed by Proof of Stock\'s published key (EIP-712, secp256k1) of this answer\'s verdict, block and the issuer lists read, valid for at most 300 s; it proves we said it, not that it is true. Keep it with the purchase. Costs nothing extra. Refused fields say why in signed_verdict_refused.' }),
+  nonce: Object.freeze({ type: 'string', pattern: '^0x[0-9a-f]{64}$', description: 'optional, with signed: true: a fresh random 32-byte value of your own (0x and 64 lower-case hex), carried inside the signature as requestNonce so you can tell the statement was made for this request. It is published inside the statement: never a key or a secret' }),
+})
+/** The tools with SIGNED_ARGS added to the two that sign, when `on`; the list unchanged, the same objects, when not. */
+export function withSignedArgs (tools, on) {
+  if (!on) return tools
+  return tools.map((t) => (t.name === 'verify_stock_tokens' || t.name === 'check_before_buy' ? { ...t, inputSchema: { ...t.inputSchema, properties: { ...t.inputSchema.properties, ...SIGNED_ARGS } } } : t))
+}
+
 function allTools (maxHours) {
   return [...TOOLS.map((t) => {
     const h = t.inputSchema && t.inputSchema.properties && t.inputSchema.properties.hours
@@ -492,7 +503,8 @@ export function mcpShapeError (raw) { return mcpMessage(raw).shape || null }
  */
 
 export function createMcpHttp (data) {
-  const tools = toolsFor(data.maxHours || 72)
+  // With signing on (data.signed), verify_stock_tokens and check_before_buy also take `signed` and `nonce`.
+  const tools = withSignedArgs(toolsFor(data.maxHours || 72), Boolean(data.signed))
   // Every answer opens with one plain sentence carrying its counts and verdict, then the JSON. A model that reads only
   // the start of a long answer (the Robinhood list is ~40 KB) must still get the numbers right: on 09.11 an agent
   // reported Robinhood's 203 tokens as "about 100".
@@ -548,6 +560,13 @@ export function createMcpHttp (data) {
       }
       // Awaited here, inside the try: returned bare, its rejection passed the catch below and the client got a plain HTTP
       // 500 instead of the tool's error (found by apps/route-faults.test.mjs, 05.12).
+      if (name === 'check_before_buy' && data.signed) {
+        // Signing on: the two arguments of a signed verdict are ours, taken out before the check's own parser, and the
+        // statement's fields go after the answer's own.
+        const { signed: ask, nonce = null, ...rest } = args
+        const check = data.check ? async (a, c) => { const r = await data.check(a, c); return ask === true && r && r.status === 200 ? { ...r, body: { ...r.body, ...await data.signed.check(r.body, nonce) } } : r } : undefined
+        return await checkToolCall(check, rest, ctx, { text, fail, passOffer: data.passOffer })
+      }
       if (name === 'check_before_buy') return await checkToolCall(data.check, args, ctx, { text, fail, passOffer: data.passOffer })
       if (name === 'find_stock_token') {
         const q = String(args.query || '').trim().slice(0, 64)
@@ -600,6 +619,9 @@ export function createMcpHttp (data) {
           if (!r || r.status !== 'ok') return fail(r?.body?.reason && r.body.error !== 'registry unavailable' ? `No verdict for ${addr(r.body.address)} on ${chain}: ${heldWhy(r.body.reason)} (${code(r.body.reason)}). No answer is given for the batch rather than a wrong one.` : `The ${chain} registry is unavailable right now (registry_age_s: ${num(r?.body?.registry_age_s)}). No answer is given rather than a wrong one; try again in a minute.`, r?.body?.reason && r.body.error !== 'registry unavailable' ? 'cannot_tell' : 'unavailable')
           results.push(r.body)
         }
+        // Each result signed on its own, when asked on a server that signs (apps/signed-verdicts.mjs), every one against
+        // the lists of the batch's one snapshot.
+        if (args.signed === true && data.signed) { const sv = await data.signed.verifyAll(args.chain, results, args.nonce ?? null, reg); for (let i = 0; i < results.length; i++) results[i] = { ...results[i], ...sv[i] } }
         const listed = results.filter((r) => r.listed)
         // ⚠ ANOTHER ISSUER'S LIST UNREAD (outside review of #457, 10.12): an address off the primary registry while a
         //   co-issuer list of the chain has not been read lately may be on that list (a real dShare, Dinari unread). It is
@@ -753,9 +775,19 @@ export function createMcpHttp (data) {
     // The caller's string is said back only when it has the form of a tool name (adversarial pass, 12.12).
     if (!tool) return error(-32602, /^[A-Za-z0-9_.-]{1,60}$/.test(p.name) ? `unknown tool: ${p.name}` : 'unknown tool')
     const args = p.arguments === undefined ? {} : p.arguments
-    // A private key is refused before anything else, and never echoed (docs/simulate-buy-tz.md §1).
+    // A signed verdict's two arguments (apps/signed-verdicts.mjs), before the schema's own check and before any charge:
+    // asked of a server that does not sign now, the refusal names signing_off rather than an unknown argument; a nonce
+    // signs nothing without signed: true.
+    const signedTool = (tool.name === 'verify_stock_tokens' || tool.name === 'check_before_buy') && args && typeof args === 'object' && !Array.isArray(args)
+    const offered = signedTool && Boolean(tool.inputSchema?.properties?.signed)
+    if (signedTool && !offered && (Object.hasOwn(args, 'signed') || Object.hasOwn(args, 'nonce'))) return error(-32602, `invalid arguments for ${tool.name}: this server does not sign verdicts now (signing_off); call it without signed and nonce`)
+    if (offered && Object.hasOwn(args, 'nonce') && args.signed !== true) return error(-32602, `invalid arguments for ${tool.name}: nonce needs signed: true`)
+    // A private key is refused before anything else, and never echoed (docs/simulate-buy-tz.md §1). The nonce is left
+    // out of that look: it is 32 bytes of hex by its definition, the very form of a key, and it is the caller's own
+    // random value that is signed into a public statement (the schema says never to put a key there).
+    const keyArgs = offered && Object.hasOwn(args, 'nonce') ? (({ nonce: _n, ...rest }) => rest)(args) : args
     if (tool.name === 'simulate_buy' && looksLikeKey(args)) return error(-32602, `invalid arguments for ${tool.name}: ${KEY_WARNING}`)
-    if (tool.name === 'check_before_buy' && keyIn(args)) return error(-32602, `invalid arguments for ${tool.name}: ${KEY_WARNING}`)
+    if (tool.name === 'check_before_buy' && keyIn(keyArgs)) return error(-32602, `invalid arguments for ${tool.name}: ${KEY_WARNING}`)
     const problem = invalid(tool.inputSchema, args)
     if (problem) return error(-32602, messageWithFix(tool.name, `invalid arguments for ${tool.name}: ${problem}`))
     return null

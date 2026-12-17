@@ -131,6 +131,12 @@
       "find": "e.code === 4 ? 'Unverified' : 'Stopped'",
       "replace": "'Stopped'",
       "expect": "FAIL an unverified buy (exit 4) is drawn as unverified"
+    },
+    {
+      "name": "the fallback is not marked for the canary",
+      "find": "node.dataset.fallback = 'market_search'",
+      "replace": "node.dataset.fallback = ''",
+      "expect": "FAIL a market search that is out is drawn as out, marked for the canary"
     }
   ]
 }

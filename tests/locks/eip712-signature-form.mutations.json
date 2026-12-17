@@ -1,0 +1,22 @@
+{
+  "_finding": "Spec 17.12: one signature per statement. A high-s twin or a v other than 27 or 28 is refused, and a held key never shows its bytes in any printed form.",
+  "target": "evm/core/stocks/eip712.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/eip712.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "high-s accepted (eip712)",
+      "find": "  if (s > HALF_N) throw fail('signature_high_s')\n",
+      "replace": "",
+      "expect": "FAIL high-s twin: signature_high_s"
+    },
+    {
+      "name": "any v accepted",
+      "find": "  if (v !== 27 && v !== 28) throw fail('signature_v')\n",
+      "replace": "",
+      "expect": "FAIL v 0"
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "_finding": "Spec 17.12: a signature is low-s only. The high-s twin of a valid signature (the same signer, a second form) is refused, so one statement has exactly one signature.",
+  "target": "evm/core/stocks/eip712.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/signed-verdict.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "high-s accepted",
+      "find": "  if (s > HALF_N) throw fail('signature_high_s')\n",
+      "replace": "",
+      "expect": "FAIL high-s twin: exit 1, signature_high_s"
+    }
+  ]
+}

@@ -31,12 +31,6 @@
       "expect": "FAIL candidates are the tokens carrying the ticker or the company"
     },
     {
-      "name": "a market search that failed reads as an empty market",
-      "find": "if (found == null) return stop(3, 'unavailable', 'The market search could not be read, so I do not buy.')",
-      "replace": "if (found == null) return stop(1, 'refused', 'No tokens.')",
-      "expect": "FAIL the market search unreadable: exit 3, no quote"
-    },
-    {
       "name": "the amount in the words is ignored",
       "find": "  if (intent.usd != null) usd = intent.usd\n",
       "replace": "",
@@ -53,6 +47,30 @@
       "find": "  [/^(tesla|\\u0442\\u0435\\u0441\\u043b)/, 'Tesla'],",
       "replace": "  [/^(tesla)/, 'Tesla'],",
       "expect": "FAIL the stock and the amount come apart"
+    },
+    {
+      "name": "a market search that failed reads as an empty market",
+      "find": "step('candidates', { ticker, candidates: found, unavailable: searchDown })",
+      "replace": "step('candidates', { ticker, candidates: found, unavailable: false })",
+      "expect": "FAIL a market search that answers 429: said as out, never as an empty market"
+    },
+    {
+      "name": "a third party's outage stops the agent",
+      "find": "  const found = searchDown ? [] : searched\n",
+      "replace": "  const found = searchDown ? [] : searched\n  if (searchDown) return stop(3, 'unavailable', 'The market search could not be read, so I do not buy.')\n",
+      "expect": "FAIL ...then the original from the issuer-listed search, checked by the guard and quoted: the agent does not stop"
+    },
+    {
+      "name": "an empty market is said as out",
+      "find": "const searchDown = searched == null",
+      "replace": "const searchDown = !searched || !searched.length",
+      "expect": "FAIL a market search that answers with nothing is an empty market, not one that is out"
+    },
+    {
+      "name": "the pick does not say the market search was out",
+      "find": "searchDown ? 'market_search_unavailable' : 'issuer_search'",
+      "replace": "'issuer_search'",
+      "expect": "FAIL a market search that answers 429: said as out"
     }
   ]
 }

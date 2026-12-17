@@ -1,0 +1,333 @@
+{
+  "note": "Golden vectors for signed verdicts. Signed with the published TEST-ONLY key keccak256(utf8(seed)); never a key we serve.",
+  "seed": "Proof of Stock verdict TEST-ONLY key, published, never for real use",
+  "test_key_address": "0x83155a2dad2d712a7e8bc31481b2adb57ca0aeec",
+  "keys": {
+    "version": 1,
+    "stage": "test",
+    "keys": [
+      {
+        "keyId": "0x83155a2dad2d712a7e8bc31481b2adb57ca0aeec",
+        "status": "active",
+        "notBefore": "1799913600",
+        "notAfter": null,
+        "revokedAt": null
+      }
+    ],
+    "issuedAt": "1800000000"
+  },
+  "vectors": [
+    {
+      "name": "base_listed",
+      "statement": {
+        "pos_verdict": 1,
+        "domain": {
+          "name": "Proof of Stock verdict",
+          "version": "1",
+          "chainId": 8453
+        },
+        "message": {
+          "verdict": "listed",
+          "code": "issuer_listed",
+          "action": "buy_ok",
+          "token": "0xabababababababababababababababababababab",
+          "blockNumber": "40000000",
+          "blockHash": "0xab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12",
+          "lists": [
+            {
+              "issuer": "coinbase",
+              "listHash": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "readAt": "1799999940",
+              "stale": false
+            },
+            {
+              "issuer": "dinari",
+              "listHash": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "readAt": "1799999940",
+              "stale": false
+            }
+          ],
+          "listStale": false,
+          "coverageVerdict": "definite",
+          "policyHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "engine": "0x0123456789abcdef0123456789abcdef01234567000000000000000000000000",
+          "issuedAt": "1800000000",
+          "expiresAt": "1800000300",
+          "keyId": "0x83155a2dad2d712a7e8bc31481b2adb57ca0aeec",
+          "requestNonce": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "notice": "Signed by Proof of Stock: what we answered, not a certification, audit or advice. Verify the token address."
+        },
+        "signature": "0xe9df6faf5db079cdf1c2285ef69058d85634f5a97fbc55fe79d9e95a75930a2129a256c7b5958fe711b8a1b34e0052f2930509f993eda1e278c8442761d629561b"
+      },
+      "domainSeparator": "0xbfa486efd09b2cba6e25add3ea7bec576c7cc9f6d76d76b4d8a61c0456485604",
+      "hashStruct": "0x2e642f9fa61002dda87700c631912b3992d672d812c869a5479ffbe113e9453d",
+      "digest": "0xe82bfc76c626bb6972972f143be8f6b26ac2fef73065c4b4a424dfe8871ff1ac",
+      "signer": "0x83155a2dad2d712a7e8bc31481b2adb57ca0aeec",
+      "nowS": "1800000000",
+      "expect": {
+        "exit": 0,
+        "reason": "ok"
+      }
+    },
+    {
+      "name": "base_not_listed",
+      "statement": {
+        "pos_verdict": 1,
+        "domain": {
+          "name": "Proof of Stock verdict",
+          "version": "1",
+          "chainId": 8453
+        },
+        "message": {
+          "verdict": "not_listed",
+          "code": "not_listed",
+          "action": "do_not_buy",
+          "token": "0xabababababababababababababababababababab",
+          "blockNumber": "40000000",
+          "blockHash": "0xab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12",
+          "lists": [
+            {
+              "issuer": "coinbase",
+              "listHash": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "readAt": "1799999940",
+              "stale": false
+            },
+            {
+              "issuer": "dinari",
+              "listHash": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "readAt": "1799999940",
+              "stale": false
+            }
+          ],
+          "listStale": false,
+          "coverageVerdict": "definite",
+          "policyHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "engine": "0x0123456789abcdef0123456789abcdef01234567000000000000000000000000",
+          "issuedAt": "1800000000",
+          "expiresAt": "1800000300",
+          "keyId": "0x83155a2dad2d712a7e8bc31481b2adb57ca0aeec",
+          "requestNonce": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "notice": "Signed by Proof of Stock: what we answered, not a certification, audit or advice. Verify the token address."
+        },
+        "signature": "0xd1ead2e9675c39bfd6155ee82920303c614eaa6ed2ff37423824fe321abef6963f16c442458ee6d2d9e26744160bbb57fa678900c63959af0f554ece7bd429981c"
+      },
+      "domainSeparator": "0xbfa486efd09b2cba6e25add3ea7bec576c7cc9f6d76d76b4d8a61c0456485604",
+      "hashStruct": "0x54e595818d675d72e641ecb5c37303bfe0f3b0bfb99557dd7d5a1f3780b10ec8",
+      "digest": "0xe6c8a2184526a94731b5c2bb7e1f45958250b59586930d313183b2a01d2304c1",
+      "signer": "0x83155a2dad2d712a7e8bc31481b2adb57ca0aeec",
+      "nowS": "1800000000",
+      "expect": {
+        "exit": 0,
+        "reason": "ok"
+      }
+    },
+    {
+      "name": "base_impostor",
+      "statement": {
+        "pos_verdict": 1,
+        "domain": {
+          "name": "Proof of Stock verdict",
+          "version": "1",
+          "chainId": 8453
+        },
+        "message": {
+          "verdict": "impostor",
+          "code": "imitates",
+          "action": "do_not_buy",
+          "token": "0xabababababababababababababababababababab",
+          "blockNumber": "40000000",
+          "blockHash": "0xab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12",
+          "lists": [
+            {
+              "issuer": "coinbase",
+              "listHash": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "readAt": "1799999940",
+              "stale": false
+            },
+            {
+              "issuer": "dinari",
+              "listHash": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "readAt": "1799999940",
+              "stale": false
+            }
+          ],
+          "listStale": false,
+          "coverageVerdict": "definite",
+          "policyHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "engine": "0x0123456789abcdef0123456789abcdef01234567000000000000000000000000",
+          "issuedAt": "1800000000",
+          "expiresAt": "1800000300",
+          "keyId": "0x83155a2dad2d712a7e8bc31481b2adb57ca0aeec",
+          "requestNonce": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "notice": "Signed by Proof of Stock: what we answered, not a certification, audit or advice. Verify the token address."
+        },
+        "signature": "0x3869cffd8f1c47fa04bf779a3f5b9adab04783a165eccae84e6e0a34818766043f1a486fb3e60eed7f631956610930f4e3a3b061d3204c021acc7e4362b8fb4e1b"
+      },
+      "domainSeparator": "0xbfa486efd09b2cba6e25add3ea7bec576c7cc9f6d76d76b4d8a61c0456485604",
+      "hashStruct": "0xf62f49260b637fad50ad02808d98c2b57611fa4d69b4451148300f733769a45b",
+      "digest": "0x9b4df17c5ad3d8e86a5e5c64f600ddc5754a1d6132345136732f805ef0293fc4",
+      "signer": "0x83155a2dad2d712a7e8bc31481b2adb57ca0aeec",
+      "nowS": "1800000000",
+      "expect": {
+        "exit": 0,
+        "reason": "ok"
+      }
+    },
+    {
+      "name": "base_cannot_tell_stale",
+      "statement": {
+        "pos_verdict": 1,
+        "domain": {
+          "name": "Proof of Stock verdict",
+          "version": "1",
+          "chainId": 8453
+        },
+        "message": {
+          "verdict": "unknown",
+          "code": "list_stale",
+          "action": "ask_again_later",
+          "token": "0xabababababababababababababababababababab",
+          "blockNumber": "40000000",
+          "blockHash": "0xab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12",
+          "lists": [
+            {
+              "issuer": "coinbase",
+              "listHash": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "readAt": "1799999940",
+              "stale": true
+            },
+            {
+              "issuer": "dinari",
+              "listHash": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "readAt": "1799999940",
+              "stale": false
+            }
+          ],
+          "listStale": true,
+          "coverageVerdict": "none",
+          "policyHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "engine": "0x0123456789abcdef0123456789abcdef01234567000000000000000000000000",
+          "issuedAt": "1800000000",
+          "expiresAt": "1800000300",
+          "keyId": "0x83155a2dad2d712a7e8bc31481b2adb57ca0aeec",
+          "requestNonce": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "notice": "Signed by Proof of Stock: what we answered, not a certification, audit or advice. Verify the token address."
+        },
+        "signature": "0xca210c776bd496cc6ce1a5fa1e49bd65ffffda20872fce8487472cd7b72f25e26c3b548864f1a4cae1b95ecb236c2fe1cfd4d569c5102f7fd96674e10a9d9a581c"
+      },
+      "domainSeparator": "0xbfa486efd09b2cba6e25add3ea7bec576c7cc9f6d76d76b4d8a61c0456485604",
+      "hashStruct": "0xb28f6078acd9bd69b9868489370fc578c2f445e8f3a70da012c01f29dfb3c8f1",
+      "digest": "0x7f2160cc7638ea540a0fa2be7239fa8605fd2d89c566c7f21aaa3c565784dbd4",
+      "signer": "0x83155a2dad2d712a7e8bc31481b2adb57ca0aeec",
+      "nowS": "1800000000",
+      "expect": {
+        "exit": 0,
+        "reason": "ok"
+      }
+    },
+    {
+      "name": "base_buy_allowed_policy",
+      "statement": {
+        "pos_verdict": 1,
+        "domain": {
+          "name": "Proof of Stock verdict",
+          "version": "1",
+          "chainId": 8453
+        },
+        "message": {
+          "verdict": "listed",
+          "code": "buy_allowed",
+          "action": "buy_ok",
+          "token": "0xabababababababababababababababababababab",
+          "blockNumber": "40000000",
+          "blockHash": "0xab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12",
+          "lists": [
+            {
+              "issuer": "coinbase",
+              "listHash": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "readAt": "1799999940",
+              "stale": false
+            },
+            {
+              "issuer": "dinari",
+              "listHash": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "readAt": "1799999940",
+              "stale": false
+            }
+          ],
+          "listStale": false,
+          "coverageVerdict": "definite",
+          "policyHash": "0x56978d2f1a9e0ca0b4269c1faa0e693a16361c1a6d21308dce4c7a9843ed88ed",
+          "engine": "0x0123456789abcdef0123456789abcdef01234567000000000000000000000000",
+          "issuedAt": "1800000000",
+          "expiresAt": "1800000300",
+          "keyId": "0x83155a2dad2d712a7e8bc31481b2adb57ca0aeec",
+          "requestNonce": "0x7777777777777777777777777777777777777777777777777777777777777777",
+          "notice": "Signed by Proof of Stock: what we answered, not a certification, audit or advice. Verify the token address."
+        },
+        "signature": "0x6895fcdb04a162640e5ca960c9ce443cb8aedd54d955604f6637efea0e6fee983a25b9dab030519dca5d835c2ded24e65b05215d573456bf520ae90f1679d88a1c"
+      },
+      "domainSeparator": "0xbfa486efd09b2cba6e25add3ea7bec576c7cc9f6d76d76b4d8a61c0456485604",
+      "hashStruct": "0x734253a2095adae41e9457fa3758ba58f8e5258727b753c49a851c2749f733d9",
+      "digest": "0x10d0746bb32e2ae9dacb101fcea9eca0e4fac25a71732901a62e823e62a13766",
+      "signer": "0x83155a2dad2d712a7e8bc31481b2adb57ca0aeec",
+      "nowS": "1800000000",
+      "expect": {
+        "exit": 0,
+        "reason": "ok"
+      }
+    },
+    {
+      "name": "robinhood_buy_denied",
+      "statement": {
+        "pos_verdict": 1,
+        "domain": {
+          "name": "Proof of Stock verdict",
+          "version": "1",
+          "chainId": 4663
+        },
+        "message": {
+          "verdict": "not_listed",
+          "code": "buy_denied",
+          "action": "do_not_buy",
+          "token": "0xabababababababababababababababababababab",
+          "blockNumber": "40000000",
+          "blockHash": "0xab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12",
+          "lists": [
+            {
+              "issuer": "ondo",
+              "listHash": "0xdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "readAt": "1799999940",
+              "stale": false
+            },
+            {
+              "issuer": "robinhood",
+              "listHash": "0xcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "readAt": "1799999940",
+              "stale": false
+            }
+          ],
+          "listStale": false,
+          "coverageVerdict": "definite",
+          "policyHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "engine": "0x0123456789abcdef0123456789abcdef01234567000000000000000000000000",
+          "issuedAt": "1800000000",
+          "expiresAt": "1800000300",
+          "keyId": "0x83155a2dad2d712a7e8bc31481b2adb57ca0aeec",
+          "requestNonce": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "notice": "Signed by Proof of Stock: what we answered, not a certification, audit or advice. Verify the token address."
+        },
+        "signature": "0x5797c01f7892b68f4a53ea5fdd93978a08dfbc8fbd97a700604b506268d9f7ca32210c90eaf6578afa1dd075f8f1493b5dd8f4b4a8813226d8544b94a59a29d81b"
+      },
+      "domainSeparator": "0x9aea332f1548dcbe429192f6c944ce7b6092f35a2bb115b843b5aca60f1564ba",
+      "hashStruct": "0x19984e95c51c746bb274cf8f0fb646fd5dcdcb27c5f693e59c0cfc6f870da470",
+      "digest": "0x5885db13e11de42b15e96f496bc92e8c8fbe1d7d6d8e79e6293048fbba451391",
+      "signer": "0x83155a2dad2d712a7e8bc31481b2adb57ca0aeec",
+      "nowS": "1800000000",
+      "expect": {
+        "exit": 0,
+        "reason": "ok"
+      }
+    }
+  ]
+}

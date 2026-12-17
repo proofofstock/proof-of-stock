@@ -58,6 +58,8 @@ Recipes for one task each.
   and the one JSON-RPC batch that tells whether the token still runs the code that was checked.
 - [Keep a receipt of a check](how-to/keep-a-receipt.md): `/verify?...&receipt=1` and `scripts/receipt-check.mjs`, to
   prove months later why a token was or was not listed.
+- [Keep a signed verdict](how-to/keep-a-signed-verdict.md): `signed=1` on `/verify`, `check_before_buy` and the MCP
+  tools, and `scripts/verdict-check.mjs`, to show what we answered to someone who does not trust the channel.
 - [Check that our data existed on a given day](how-to/verify-an-anchor.md): the daily OpenTimestamps anchors at
   `/anchors/`.
 - [Embed a badge](how-to/embed-a-badge.md): the verdict for one token as an image on your page or README,
@@ -72,6 +74,8 @@ Every field, tool and route.
 - [The passport](reference/passport.md): every field and note code.
 - [MCP tools](reference/tools.md): inputs and answers of each tool.
 - [HTTP API](reference/http-api.md): routes, status codes, caching and rate limits.
+- [Signed verdicts](reference/signed-verdicts.md): the EIP-712 types, closed enums, rules, key file, verify exit
+  codes and golden vectors.
 - [A quote for an amount and a trial buy, `/api/simulate`](reference/http-api.md#route-simulate): the verdict first,
   then for a listed token a live quote for that exact size, the premium over the issuer's reference, the sell-back and,
   with a wallet, a dry run of the swap; nothing is signed or sent. The same answer as the MCP tool

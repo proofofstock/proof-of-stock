@@ -1,0 +1,100 @@
+{
+  "_finding": "Spec 17.12 (signed verdict standard): every statement obeys rules R1 to R10, the fixed notice and a short life, checked the same by the signer and the verifier, so a definite verdict can never be signed over a stale or missing issuer list.",
+  "target": "evm/core/stocks/signed-verdict.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/signed-verdict.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the notice is not compared",
+      "find": "  if (m.notice !== NOTICE) return 'notice'\n",
+      "replace": "",
+      "expect": "FAIL one character: signer refuses, verifier 1"
+    },
+    {
+      "name": "the notice compared without case",
+      "find": "if (m.notice !== NOTICE) return 'notice'",
+      "replace": "if (String(m.notice).toLowerCase() !== NOTICE.toLowerCase()) return 'notice'",
+      "expect": "FAIL case only: signer refuses, verifier 1"
+    },
+    {
+      "name": "R10 zero values pass",
+      "find": "m.keyId === ZERO_ADDRESS) return 'R10_values'",
+      "replace": "m.keyId === ZERO_ADDRESS) void 0",
+      "expect": "FAIL a zero block hash: R10"
+    },
+    {
+      "name": "R10 a list read after issue passes",
+      "find": "Number(l.readAt) > issuedAt + MAX_SKEW_S)) return 'R10_values'",
+      "replace": "Number(l.readAt) > issuedAt + MAX_SKEW_S)) void 0",
+      "expect": "FAIL a list read after the statement: R10"
+    },
+    {
+      "name": "R9 lists unchecked",
+      "find": "!REQUIRED_LISTS[chain].includes(id))) return 'R9_lists'",
+      "replace": "!REQUIRED_LISTS[chain].includes(id))) void 0",
+      "expect": "FAIL a list from another chain's issuer set: R9"
+    },
+    {
+      "name": "R3 listStale unchecked",
+      "find": "if (m.listStale !== m.lists.some((l) => l.stale)) return 'R3_list_stale'",
+      "replace": "",
+      "expect": "FAIL listStale false while a list is stale: R3, signer and verifier"
+    },
+    {
+      "name": "R2 coverage unchecked",
+      "find": "!l.stale)))) return 'R2_coverage'",
+      "replace": "!l.stale)))) void 0",
+      "expect": "FAIL listed, a required co-issuer list missing: signer refuses"
+    },
+    {
+      "name": "R1 definite without coverage",
+      "find": "MAX_LIST_AGE_S[l.issuer]))) return 'R1_definite_without_coverage'",
+      "replace": "MAX_LIST_AGE_S[l.issuer]))) void 0",
+      "expect": "FAIL listed, coverage none: signer refuses"
+    },
+    {
+      "name": "R1 list age ignored",
+      "find": "Number(l.readAt) < issuedAt - MAX_LIST_AGE_S[l.issuer]",
+      "replace": "Number(l.readAt) < issuedAt - 10 * MAX_LIST_AGE_S[l.issuer]",
+      "expect": "FAIL listed, an old readAt: signer refuses"
+    },
+    {
+      "name": "R4 buy_ok for any verdict",
+      "find": "if (m.action === 'buy_ok' && m.verdict !== 'listed') return 'R4_allow_needs_listed'",
+      "replace": "",
+      "expect": "FAIL buy_ok with not_listed: R4"
+    },
+    {
+      "name": "R5 unknown may say buy",
+      "find": "(m.action === 'buy_ok' || m.action === 'do_not_buy')) return 'R5_unknown_action'",
+      "replace": "(m.action === 'buy_ok' || m.action === 'do_not_buy')) void 0",
+      "expect": "FAIL unknown with do_not_buy: R5"
+    },
+    {
+      "name": "R6 code and action unchecked",
+      "find": "if (ACTION_OF[m.code] !== m.action || !CODE_VERDICTS[m.code]?.includes(m.verdict)) return 'R6_code'",
+      "replace": "",
+      "expect": "FAIL every (code, action, verdict): the signer and the verifier sign exactly the published pairs"
+    },
+    {
+      "name": "R7 one second longer",
+      "find": "expiresAt - issuedAt > MAX_TTL_S) return 'R7_ttl'",
+      "replace": "expiresAt - issuedAt > MAX_TTL_S + 1) return 'R7_ttl'",
+      "expect": "FAIL TTL = MAX_TTL_S + 1: the signer refuses"
+    },
+    {
+      "name": "the signer skips the rules",
+      "find": "  const broken = ruleFault(chain, message)\n",
+      "replace": "  const broken = null\n",
+      "expect": "FAIL TTL 0: both refuse"
+    },
+    {
+      "name": "the verifier skips the rules",
+      "find": "  const broken = ruleFault(chain, m)\n",
+      "replace": "  const broken = null\n",
+      "expect": "FAIL ...and the verifier rejects it signed raw"
+    }
+  ]
+}

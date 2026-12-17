@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import net from 'node:net'
 import http from 'node:http'
-import { CHECK_NAMES, EXPECTED, KNOWN_NOISE, isNoise, lineOf, annotationOf, runBrowserCanary } from './canary-browser.mjs'
+import { CHECK_NAMES, EXPECTED, KNOWN_NOISE, isNoise, isSearchLimited, lineOf, annotationOf, runBrowserCanary } from './canary-browser.mjs'
 import { createStocksWeb } from '../apps/stocks-web.mjs'
 
 let passed = 0, failed = 0
@@ -23,6 +23,9 @@ const BEACON_LINE = "Loading the script 'https://static.cloudflareinsights.com/b
 check('only the refusal of Cloudflare\'s beacon is known noise (decided 16.12; scripts/canary.mjs fails on it on its own), as the browser logs it and as the page\'s CSP event says it', isNoise(BEACON_LINE) && isNoise(BEACON_LINE + ' @ https://proofofstock.com/demo') && isNoise('CSP refused script-src-elem https://static.cloudflareinsights.com/beacon.min.js/vce7018') && KNOWN_NOISE.length === 3)
 check('...never a refusal of Base\'s RPC, even one that names the beacon too', !isNoise("Connecting to 'https://mainnet.base.org/' violates the following Content Security Policy directive: \"connect-src 'self'\". (cloudflareinsights.com/beacon)") && !isNoise('CSP refused connect-src https://mainnet.base.org/') && !isNoise(BEACON_LINE.replace('The action', 'https://mainnet.base.org/ The action')))
 check('...nor a script from any other host, nor the beacon\'s host doing anything but load that script', !isNoise("Loading the script 'https://cdn.example.net/tag.js' violates the following Content Security Policy directive: \"script-src 'self'\".") && !isNoise("Connecting to 'https://static.cloudflareinsights.com/cdn-cgi/rum' violates the following Content Security Policy directive: \"connect-src 'self'\".") && !isNoise("Connecting to 'https://api.coinbase.com/v1/tokenized-stocks' violates") && !isNoise(''))
+const LIMITED = "Access to fetch at 'https://api.geckoterminal.com/api/v2/search/pools?query=NVDA&network=base&include=base_token,quote_token' from origin 'https://proofofstock.com' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource."
+check('the market search\'s limited answer, as the browser logs it, is told apart (forgiven only after a fallback, see the demo below), never as known noise', isSearchLimited(LIMITED) && isSearchLimited('Failed to load resource: net::ERR_FAILED @ https://api.geckoterminal.com/api/v2/search/pools?query=NVDA&network=base') && !isNoise(LIMITED))
+check('...never a refusal of Base\'s RPC, nor of another of GeckoTerminal\'s paths, nor one that names Base\'s RPC too', !isSearchLimited(LIMITED.replace('api.geckoterminal.com/api/v2/search/pools', 'mainnet.base.org/')) && !isSearchLimited(LIMITED.replace('/search/pools', '/networks/base/pools')) && !isSearchLimited(LIMITED + ' https://mainnet.base.org') && !isSearchLimited('Failed to load resource: net::ERR_FAILED @ https://mainnet.base.org/'))
 
 console.log('the workflow: one step per check, each run whatever the one before it did')
 const wf = fs.readFileSync(new URL('../.github/workflows/canary.yml', import.meta.url), 'utf8')
@@ -78,9 +81,15 @@ if (!hasBrowser) {
       '/demo': () => head + `<main><p id="dm-noscript">needs script</p><button class="dm-chip" data-ticker="NVDA">NVIDIA</button><button id="dm-run">run</button><button class="dm-view" data-view="trader">trader</button><ul id="dm-log"></ul><script>
           document.getElementById('dm-noscript').hidden = true
           const card = (who, tone, text) => '<li class="dm-card ' + tone + '"><span class="dm-who">' + who + '</span><div class="dm-body"><p>' + text + '</p></div></li>'
+          const m = ${JSON.stringify(mode.demo)}, fell = m.startsWith('fell-back')
           document.getElementById('dm-run').addEventListener('click', (e) => { e.target.disabled = true; setTimeout(() => {
-            document.getElementById('dm-log').insertAdjacentHTML('beforeend', card('Original', 'ok', 'The original: NVDAc, found by Proof of Stock.')
-              + (${JSON.stringify(mode.demo)} === 'good' ? card('Quote', 'ok', 'Proof of Stock\\'s simulated buy: inside my limit.') + card('Swap', 'sim', 'Swap simulated.')
+            // GeckoTerminal's limited answer, as the browser logs it: no CORS header (or, where noted, a line naming Base's RPC).
+            if (fell || m === 'limited-no-fallback') console.error("Access to fetch at 'https://api.geckoterminal.com/api/v2/search/pools?query=NVDA&network=base&include=base_token,quote_token' from origin 'https://proofofstock.com' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.")
+            if (m === 'fell-back-rpc') console.error("Access to fetch at 'https://mainnet.base.org/' from origin 'https://proofofstock.com' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.")
+            document.getElementById('dm-log').insertAdjacentHTML('beforeend', (fell ? '<li class="dm-card warn" data-fallback="market_search"><span class="dm-who">Found</span><div class="dm-body"><p>The market search did not answer this browser.</p></div></li>'
+                + card('Original', 'warn', 'With the market search out, I ask the issuer-listed search.') + (m === 'fell-back-stopped' ? card('Stopped', 'warn', 'The issuer-listed search could not be read, so I do not buy.') : card('Passport', 'ok', 'NVDAc, Issuer-listed.'))
+              : card('Original', 'ok', 'The original: NVDAc, found by Proof of Stock.'))
+              + (m === 'good' || m === 'limited-no-fallback' || m === 'fell-back' || m === 'fell-back-rpc' ? card('Quote', 'ok', 'Proof of Stock\\'s simulated buy: inside my limit.') + card('Swap', 'sim', 'Swap simulated.')
                 : card('Quote', 'warn', 'The simulated buy could not be made: busy.') + card('Stopped', 'warn', 'I stop here.')))
             e.target.disabled = false }, 200) })
         </script></main></body></html>`,
@@ -114,6 +123,19 @@ if (!hasBrowser) {
       check('/now with a section whose table has no rows is red for that chain, green for the one with rows', at(r, /ranks at least one token on base/).every((x) => x.ok) && at(r, /ranks at least one token on robinhood/).every((x) => !x.ok && x.detail === '0 rows') && r.find((x) => x.name === '/now lists both chains').ok, JSON.stringify(r))
       r = await quiet(['demo'])
       check('the Demo Agent with the quote, the swap simulated and nothing stopped: green', r.length === 3 && r.every((x) => x.ok), JSON.stringify(r))
+      mode.demo = 'fell-back'
+      let printed = []
+      r = await runBrowserCanary({ names: ['demo'], site: base, log: (l) => printed.push(l) })
+      check('the market search limited, said, and the issuer-listed search instead: green, its refusal in the console forgiven, the line noting the fallback', r.length === 3 && r.every((x) => x.ok) && printed.some((l) => /^ {2}ok {3}the Demo Agent finds NVIDIA's original.* · note: third-party search limited, fell back to the issuer-listed search$/.test(l)), JSON.stringify(r) + printed.join('\n'))
+      mode.demo = 'fell-back-stopped'
+      r = await quiet(['demo'])
+      check('...but when the fallback stops too, the original and the buy are red: our own search is no third party', at(r, /finds NVIDIA's original/).every((x) => !x.ok) && at(r, /reaches the simulated buy/).every((x) => !x.ok), JSON.stringify(r))
+      mode.demo = 'limited-no-fallback'
+      r = await quiet(['demo'])
+      check('...and the same refusal with no fallback said is a console error', at(r, /no console error/).length === 1 && at(r, /no console error/).every((x) => !x.ok && /geckoterminal/.test(x.detail)), JSON.stringify(r))
+      mode.demo = 'fell-back-rpc'
+      r = await quiet(['demo'])
+      check('...and after a fallback, a refusal of Base\'s RPC is still an error: only the search\'s own is forgiven', at(r, /no console error/).every((x) => !x.ok && /mainnet\.base\.org/.test(x.detail)), JSON.stringify(r))
       mode.demo = 'refused'
       r = await quiet(['demo'])
       check('..."The simulated buy could not be made", then a stop: the buy is red, words or not', at(r, /reaches the simulated buy/).length === 1 && at(r, /reaches the simulated buy/).every((x) => !x.ok), JSON.stringify(r))

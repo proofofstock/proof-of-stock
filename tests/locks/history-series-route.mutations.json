@@ -32,21 +32,39 @@
     },
     {
       "name": "a bare unpaid GET gets the 400, not the offer (x402scan cannot list the route)",
-      "find": "if (await passGate(req, res, { cors, why: `the history series is paid: a pass buys",
-      "replace": "if (false && await passGate(req, res, { cors, why: `the history series is paid: a pass buys",
+      "find": "&& await passGate(req, res, { cors, why: `the history series is paid: a pass buys",
+      "replace": "&& false && await passGate(req, res, { cors, why: `the history series is paid: a pass buys",
       "expect": "FAIL a bare unpaid GET, no query at all: the 402 offer first"
     },
     {
       "name": "a request carrying a payment meets the early gate and pays for a bad question",
       "find": "    if (pay && offerOnly) return false\n",
       "replace": "",
-      "expect": "FAIL a bad range, an unknown token, a chain with no summary: refused before any payment"
+      "expect": "FAIL a bare GET carrying a payment"
     },
     {
       "name": "the bare-GET offer quotes the question's own error again",
       "find": "series credits (token-days); ask with chain, token and from (/openapi.json)`",
       "replace": "series credits (token-days); this question is not one yet: ${parsed.error}`",
       "expect": "FAIL a bare unpaid GET, no query at all: the 402 offer first, saying what to ask with"
+    },
+    {
+      "name": "every malformed question offered the 402",
+      "find": "if ([...url.searchParams.keys()].length === 0 && await passGate(",
+      "replace": "if (await passGate(",
+      "expect": "FAIL an unpaid malformed question"
+    },
+    {
+      "name": "the 400 echoes the query",
+      "find": "      return send(res, parsed.status, { error: parsed.error }, undefined, cors)",
+      "replace": "      return send(res, parsed.status, { error: parsed.error, asked: url.search }, undefined, cors)",
+      "expect": "FAIL a garbled question gets its 400"
+    },
+    {
+      "name": "a header echoes the query",
+      "find": "      return send(res, parsed.status, { error: parsed.error }, undefined, cors)",
+      "replace": "      return send(res, parsed.status, { error: parsed.error }, undefined, { ...cors, 'x-asked': url.search.slice(0, 200) })",
+      "expect": "FAIL a garbled question gets its 400"
     },
     {
       "name": "the over-budget offer loses its price",

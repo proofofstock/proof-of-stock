@@ -41,8 +41,21 @@ export const KNOWN_NOISE = Object.freeze([
 // The page a console line came from is kept after ' @ ' (see the driver) and is not part of what is matched.
 export const isNoise = (text) => { const t = String(text || '').trim().replace(/ @ \S+$/, ''); return !!t && !/mainnet\.base\.org/i.test(t) && KNOWN_NOISE.some((re) => re.test(t)) }
 
-/** One check's result line. */
-export const lineOf = (name, url, ok, detail) => ok ? `  ok   ${name} (${url})` : `  FAIL ${name} (${url})${detail ? ': ' + String(detail).replace(/\s+/g, ' ').slice(0, 500) : ''}`
+// The Demo Agent's market search is GeckoTerminal's, from the visitor's browser, and GeckoTerminal limits how often one
+// address may ask (owner's alerts, 17.12: the host shares its address with other projects that ask it too). A limited
+// answer carries no CORS header, so the browser logs the refusal. That refusal, of that search only, is not an error
+// of our site when the agent said so and fell back to the issuer-listed search (the Found card's data-fallback); then
+// the agent's own checks decide. Without the fallback it stays an error, and a line naming Base's RPC is never this.
+const GECKO_SEARCH = "https://api\\.geckoterminal\\.com/api/v2/search/pools\\?[^\\s'\"@]*"
+export const SEARCH_LIMITED = Object.freeze([
+  new RegExp(`^Access to fetch at '${GECKO_SEARCH}' from origin '[^']+' has been blocked by CORS policy: [^\\n]*$`),
+  new RegExp(`^Failed to load resource: (?:net::ERR_FAILED|the server responded with a status of 429 \\(\\))? @ ${GECKO_SEARCH}$`),
+])
+export const isSearchLimited = (text) => { const t = String(text || '').trim(); return !!t && !/mainnet\.base\.org/i.test(t) && SEARCH_LIMITED.some((re) => re.test(t)) }
+export const FELL_BACK = 'third-party search limited, fell back to the issuer-listed search'
+
+/** One check's result line; a passing one may carry a note, as when the agent passed by its fallback. */
+export const lineOf = (name, url, ok, detail, note) => ok ? `  ok   ${name} (${url})${note ? ' · note: ' + note : ''}` : `  FAIL ${name} (${url})${detail ? ': ' + String(detail).replace(/\s+/g, ' ').slice(0, 500) : ''}`
 /** The same failure as a GitHub annotation: the run's page shows it, and the line names the check and the URL. */
 export const annotationOf = (name, url, detail) => `::error title=canary: ${name}::${url}${detail ? ' ' + String(detail).replace(/\s+/g, ' ').replace(/::/g, ': ').slice(0, 300) : ''}`
 
@@ -133,10 +146,13 @@ export const CHECKS = Object.freeze({
     // holds the words too): the Original card found, a Quote card inside the limit, the Swap card simulated, and no
     // card that stops the agent.
     const stopped = has('Stopped') || has('Unverified')
+    // The market search out and said so: the original comes from the issuer-listed search, the Original card is a warn
+    // that says so, and the rest of the run decides (outside the fallback, the Original card must be ok).
+    const fellBack = await b.js(`!!document.querySelector('#dm-log li.dm-card[data-fallback="market_search"]')`)
     return [
-      { name: N.demoOriginal, url, ok: has('Original', 'ok') && /NVDAc/.test(log) && !/Could not check|could not be made for every token/i.test(log), detail: (more ? more + ' · ' : '') + log.slice(0, 160) },
+      { name: N.demoOriginal, url, note: fellBack ? FELL_BACK : null, ok: (has('Original', 'ok') || (fellBack && has('Original', 'warn'))) && /NVDAc/.test(log) && !/Could not check|could not be made for every token/i.test(log), detail: (more ? more + ' · ' : '') + log.slice(0, 160) },
       { name: N.demoBuy, url, ok: has('Quote', 'ok') && has('Swap', 'sim') && !stopped, detail: (more ? more + ' · ' : '') + 'cards: ' + cards.map(([w, c]) => w + '(' + c.replace(/^dm-card\s*/, '') + ')').join(' ') + ' · ' + log.slice(-120) },
-      ...b.console(url, 'the Demo Agent'),
+      ...b.console(url, 'the Demo Agent', fellBack ? isSearchLimited : null),
     ]
   },
   // The terminal: a passport by link, then one typed, as a visitor would. Each read from its own answer in the log (the
@@ -261,7 +277,7 @@ async function driver ({ block = [] } = {}) {
     async type (text) { for (const ch of text) await send('Input.insertText', { text: ch }) },
     async enter () { await key('keyDown', 'Enter', 'Enter', 13); await key('keyUp', 'Enter', 'Enter', 13) },
     // The console since the page opened: no error, and no CSP refusal, other than KNOWN_NOISE.
-    console (url, who) { const bad = errors.filter((e) => !isNoise(e)); return [{ name: N.console(who), url, ok: bad.length === 0, detail: bad.slice(0, 3).join(' | ') }] },
+    console (url, who, also = null) { const bad = errors.filter((e) => !isNoise(e) && !(also && also(e))); return [{ name: N.console(who), url, ok: bad.length === 0, detail: bad.slice(0, 3).join(' | ') }] },
     // Requests the page made that were refused or failed since it opened, for a failure's detail.
     refused: () => refused.filter((r) => !isNoise(r)).slice(0, 4).join(' | '),
     close: drop,
@@ -280,7 +296,7 @@ export async function runBrowserCanary ({ names = CHECK_NAMES, site = SITE, bloc
   } catch (e) {
     results.push({ name: 'the browser starts', url: site, ok: false, detail: String(e && e.message || e) })
   } finally { if (b) await b.close() }
-  for (const r of results) { log(lineOf(r.name, r.url, r.ok, r.detail)); if (!r.ok && annotate) log(annotationOf(r.name, r.url, r.detail)) }
+  for (const r of results) { log(lineOf(r.name, r.url, r.ok, r.detail, r.note)); if (!r.ok && annotate) log(annotationOf(r.name, r.url, r.detail)) }
   return results
 }
 

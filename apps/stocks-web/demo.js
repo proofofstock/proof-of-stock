@@ -149,6 +149,16 @@ const draw = {
       h('span', { class: 'dm-c-sym' }, shownSymbol(c.symbol, e.ticker)), h('span', { class: 'dm-c-name' }, 'name set by its creator, not shown'), h('code', { class: 'dm-c-addr' }, short(c.address)),
       h('span', { class: 'dm-c-liq' }, liq(c.liquidityUsd)), h('span', { class: 'dm-c-badge' }, 'unchecked'))))
     ctx.list = list
+    // GeckoTerminal limits how often one address may ask, and a limited answer reaches this page as no answer at all.
+    // That is said, and the agent goes on with the issuer-listed search (data-fallback: the browser canary reads it).
+    if (e.unavailable) {
+      const node = card({ who: 'Found', tone: 'warn',
+        plain: h('p', {}, 'The market search (GeckoTerminal) did not answer this browser: it limits how often one address may ask. I go to Proof of Stock\'s issuer-listed search instead.'),
+        trader: kv([['Search', 'GeckoTerminal did not answer', 'warn'], ['Likely', 'its limit per address'], ['Instead', 'the issuer-listed search']]),
+        dev: devBlock({ calls: e.wire, code: '// searchCandidates() → null: the market search could not be read (not an empty market)\n// the pick is left to buyFlow, which asks /api/find' }) })
+      node.dataset.fallback = 'market_search'
+      return node
+    }
     return card({ who: 'Found', tone: e.candidates.length ? '' : 'warn',
       plain: h('p', {}, e.candidates.length ? `${count(e.candidates.length, 'token', 'tokens')} on Base call themselves ${e.ticker}. Which one is real?` : `The search turned up no token called ${e.ticker} on Base.`),
       trader: h('p', {}, `${count(e.candidates.length, 'token', 'tokens')} carrying ${e.ticker}, most liquid first. Liquidity is no proof: fakes have pools too.`),
@@ -184,8 +194,8 @@ const draw = {
     return node
   },
   pick: (e) => card({ who: 'Original', tone: e.address ? 'ok' : 'warn',
-    plain: e.address ? h('p', {}, e.how === 'pointer' ? 'The fakes all point to the original: ' : 'The original: ', h('code', {}, short(e.address)), `, the issuer's own ${e.ticker}, found by Proof of Stock. I buy only this one.`) : h('p', {}, `The search missed the issuer's own ${e.ticker}, so I ask Proof of Stock's issuer-listed search.`),
-    trader: kv([['Buy', e.address || 'from the issuer-listed search', 'mono'], ['Why', e.how === 'search' ? 'the only one on the issuer\'s list' : e.how === 'pointer' ? 'named as the original in the fakes\' answers' : 'not among the search results']]),
+    plain: e.address ? h('p', {}, e.how === 'pointer' ? 'The fakes all point to the original: ' : 'The original: ', h('code', {}, short(e.address)), `, the issuer's own ${e.ticker}, found by Proof of Stock. I buy only this one.`) : h('p', {}, e.how === 'market_search_unavailable' ? `With the market search out, I ask Proof of Stock's issuer-listed search for the issuer's own ${e.ticker}.` : `The search missed the issuer's own ${e.ticker}, so I ask Proof of Stock's issuer-listed search.`),
+    trader: kv([['Buy', e.address || 'from the issuer-listed search', 'mono'], ['Why', e.how === 'search' ? 'the only one on the issuer\'s list' : e.how === 'pointer' ? 'named as the original in the fakes\' answers' : e.how === 'market_search_unavailable' ? 'the market search did not answer' : 'not among the search results']]),
     dev: devBlock({ code: `// 3. the pick: the listed one, else a look-alike's use_instead\n// 4. buyFlow({ request: 'buy $${ctx.usd} of ${e.ticker} on Base', handed: '${e.address ? short(e.address) : 'null'}' })` }) }),
   // agent-buy.mjs's own first steps: the pick is checked once more there; only a refusal is worth a card.
   request: (e) => { ctx.ask = e.ask; return null },

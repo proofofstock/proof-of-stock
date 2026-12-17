@@ -164,11 +164,14 @@ export async function searchFlow ({ query, ticker = null, usd = 20, from = null,
   step('search', { query: q, usd: Number(usd), ticker, terms: termsFor({ ticker, name }) })
   say('agent', `Searching Base for tokens that call themselves ${q} (${ticker}).`)
 
-  // 1. The market search.
-  const found = await searchCandidates({ ticker, name }, { fetchImpl })
-  if (found == null) return stop(3, 'unavailable', 'The market search could not be read, so I do not buy.')
-  step('candidates', { ticker, candidates: found })
-  say('agent', `${found.length} token${found.length === 1 ? '' : 's'} on Base carry the name ${ticker}.`)
+  // 1. The market search. It is a third party's, and it limits how often one address may ask: when it cannot be read,
+  // that is said, never taken for an empty market, and the agent goes to the issuer-listed search for the original, as
+  // when the market search turns up none. A third party's outage never stops the agent; our own search's does.
+  const searched = await searchCandidates({ ticker, name }, { fetchImpl })
+  const searchDown = searched == null
+  const found = searchDown ? [] : searched
+  step('candidates', { ticker, candidates: found, unavailable: searchDown })
+  say('agent', searchDown ? 'The market search did not answer (it limits how often one address may ask). Going to the issuer-listed search instead.' : `${found.length} token${found.length === 1 ? '' : 's'} on Base carry the name ${ticker}.`)
 
   // 2. The guard, on all of them at once.
   let picked = null
@@ -184,7 +187,7 @@ export async function searchFlow ({ query, ticker = null, usd = 20, from = null,
     if (listed) picked = { address: listed.address, how: 'search' }
     else { const pointer = verdicts.find((v) => v.use_instead && ADDRESS.test(v.use_instead)); if (pointer) picked = { address: pointer.use_instead.toLowerCase(), how: 'pointer' } }
   }
-  step('pick', { ticker, address: picked ? picked.address : null, how: picked ? picked.how : 'issuer_search' })
+  step('pick', { ticker, address: picked ? picked.address : null, how: picked ? picked.how : searchDown ? 'market_search_unavailable' : 'issuer_search' })
   say('agent', picked ? `The issuer's own ${ticker} is ${picked.address}. Buying that one only.` : `The search did not turn up the issuer's own ${ticker}; asking the issuer-listed search.`)
 
   // 4. The buy: agent-buy.mjs, handed the original (or nothing: then it looks the ticker up itself).

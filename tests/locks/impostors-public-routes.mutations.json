@@ -44,8 +44,8 @@
     },
     {
       "name": "the share page takes the whole list",
-      "find": "return [c, it ? publicWindow(it, { now: t }) : null]",
-      "replace": "return [c, it || null]",
+      "find": "? publicWindow(p.items, { now: now() }) : null",
+      "replace": "? p.items : null",
       "expect": "FAIL /token/NVDA: its look-alikes from the window only"
     },
     {

@@ -1,0 +1,28 @@
+{
+  "_finding": "Review of #598: the held key takes bytes only and keeps its own copy, and a loading error reaches a log or a terminal only as one of its fixed lines, never as text from the key file or a library.",
+  "target": "evm/core/stocks/verdict-key.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/signed-verdict.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a string taken as a key",
+      "find": "  if (!(bytes instanceof Uint8Array)) throw new Error('the verdict key must be given as bytes')\n",
+      "replace": "",
+      "expect": "FAIL a string, an array or a view is refused: bytes only"
+    },
+    {
+      "name": "the caller's buffer aliased",
+      "find": "  const sk = Buffer.alloc(bytes.length)\n  sk.set(bytes)\n",
+      "replace": "  const sk = bytes\n",
+      "expect": "FAIL the held key is a copy: zeroing the caller's buffer changes nothing"
+    },
+    {
+      "name": "any loader text logged",
+      "find": "  return KEY_ERRORS.some((re) => re.test(m)) ? m : `the ${name} credential could not be loaded`",
+      "replace": "  return m || `the ${name} credential could not be loaded`",
+      "expect": "FAIL keyErrorLine: a fixed message passes; any other text becomes the fixed line"
+    }
+  ]
+}

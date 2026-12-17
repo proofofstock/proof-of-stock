@@ -22,6 +22,7 @@ import {
 import { resolveTokenArg, tickerRefusalBody, tickerRefusalSentence } from '../evm/core/stocks/ticker-arg.mjs'
 import { looksLikeKey, USD_MIN, USD_MAX, SLIPPAGE_MIN, SLIPPAGE_MAX, DEFAULT_SLIPPAGE_BPS, MAX_PREMIUM_MAX, SIMULATE_UNITS, SIMULATE_WALLET_UNITS } from '../evm/core/stocks/simulate.mjs'
 import { EXAMPLE_TOKEN } from '../scripts/stocks/passport-mcp.mjs'
+import { signedAskOf, NONCE, NONCE_ERROR, SIGNING_OFF_ERROR } from './signed-verdicts.mjs'
 
 export const CHECK_PATH = '/api/check_before_buy'
 export { TICKER_REFUSALS }
@@ -111,21 +112,44 @@ const CHECK_HEADERS = Object.freeze({ 'access-control-allow-origin': '*', 'acces
  * as an object). The same rules as /api/simulate: no wallet in a URL, nothing in the URL of a POST, a 1 KB JSON body.
  * @param {object} d  the site's own helpers: { checker, limitGate, readJsonBody, send, clientIp, now }
  */
-export function createCheckRoute ({ checker, limitGate, readJsonBody, send, clientIp, now = Date.now }) {
+// `signed`: null, or (answer body, nonce) → the signed verdict's fields, when this server signs (apps/signed-verdicts.mjs).
+// Then `signed` and `nonce` are this route's own arguments, taken out before the check's parser sees them and charged
+// nothing: the call costs what it costs without them. Null (this server does not sign now), either one is refused with
+// a 400 that names signing_off.
+export function createCheckRoute ({ checker, limitGate, readJsonBody, send, clientIp, now = Date.now, signed = null }) {
   return async function routeCheck (req, res, url) {
     const startedAt = now()
     if (req.method === 'OPTIONS') return send(res, 204, '', 'text/plain', CHECK_HEADERS)
     let raw, fromText = true
     // A refused call costs one unit, as on MCP (batchUnits): refusals are not a free way to probe the parser.
     const refuse = async (status, error) => { if (await limitGate(req, res, { units: 1, cors: CHECK_HEADERS })) return; return send(res, status, bodyWithFix('check_before_buy', status, { error }), undefined, CHECK_HEADERS) }
+    // A signature asked of a server that does not sign now: the same refusal, with its closed reason beside the words.
+    const refuseOff = async () => { if (await limitGate(req, res, { units: 1, cors: CHECK_HEADERS })) return; return send(res, 400, bodyWithFix('check_before_buy', 400, { error: SIGNING_OFF_ERROR, signed_verdict_refused: 'signing_off' }), undefined, CHECK_HEADERS) }
+    let signedAsk = false, nonce = null
     if (req.method === 'GET' || req.method === 'HEAD') {
       if (url.searchParams.has('wallet')) return refuse(400, WALLET_IN_URL)
-      raw = policyFromQuery(Object.fromEntries(url.searchParams))
+      const q = Object.fromEntries(url.searchParams)
+      // signed=1 and nonce: the same reading as /verify's (signedAskOf). Asked of a server that does not sign now: 400,
+      // signing_off, never the answer without the statement it asked for.
+      if (Object.hasOwn(q, 'signed') || Object.hasOwn(q, 'nonce')) {
+        const sa = signedAskOf(url.searchParams, Boolean(signed))
+        if (sa.error) return sa.error.signed_verdict_refused ? refuseOff() : refuse(400, sa.error.error)
+        signedAsk = sa.ask; nonce = sa.nonce; delete q.signed; delete q.nonce
+      }
+      raw = policyFromQuery(q)
     } else if (req.method === 'POST') {
       if (url.search) return refuse(400, 'POST the arguments as a JSON body, with nothing in the URL')
       const b = await readJsonBody(req, CHECK_MAX_BODY)
       if (b.status) return refuse(b.status, b.error)
       raw = b.json
+      if (raw && typeof raw === 'object' && !Array.isArray(raw) && (Object.hasOwn(raw, 'signed') || Object.hasOwn(raw, 'nonce'))) {
+        const { signed: ask, nonce: n, ...rest } = raw
+        if (!signed) return refuseOff()
+        if (ask !== undefined && typeof ask !== 'boolean') return refuse(400, 'signed must be true or false')
+        if (n !== undefined && ask !== true) return refuse(400, 'nonce needs signed: true')
+        if (n !== undefined && (typeof n !== 'string' || !NONCE.test(n))) return refuse(400, NONCE_ERROR)
+        signedAsk = ask === true; nonce = n ?? null; raw = rest
+      }
       fromText = false
     } else return send(res, 405, { error: 'method not allowed' }, undefined, { ...CHECK_HEADERS, allow: 'GET, HEAD, POST, OPTIONS' })
     const p = parseInput(raw, { fromText })
@@ -134,6 +158,7 @@ export function createCheckRoute ({ checker, limitGate, readJsonBody, send, clie
     const who = {}
     if (await limitGate(req, res, { units: unitsOf(raw), cors: CHECK_HEADERS, charge, who })) return
     const r = await checker.run(raw, { fromText, ip: clientIp(req), charge, startedAt, partner: who.partner === true })
+    if (signedAsk && r.status === 200) r.body = { ...r.body, ...await signed(r.body, nonce) }
     return send(res, r.status, withNextBody('check_before_buy', r, p.input), undefined, { ...CHECK_HEADERS, ...(r.headers || {}) })
   }
 }

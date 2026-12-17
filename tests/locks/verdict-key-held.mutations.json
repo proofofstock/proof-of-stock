@@ -1,0 +1,16 @@
+{
+  "_finding": "Spec 17.12: one signature per statement. A high-s twin or a v other than 27 or 28 is refused, and a held key never shows its bytes in any printed form.",
+  "target": "evm/core/stocks/verdict-key.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/eip712.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the held key shows itself",
+      "find": "  const shown = { address }\n",
+      "replace": "  const shown = { address, key: '0x' + sk.toString('hex') }\n",
+      "expect": "FAIL JSON, string and inspect forms carry no byte of the key"
+    }
+  ]
+}
