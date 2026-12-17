@@ -2469,7 +2469,7 @@ export function createStocksWeb ({
       // query's own text: the reason rides in the PAYMENT-REQUIRED header, outside review); one that carries a payment
       // or holds a pass still gets the 400 that names what is wrong, and nothing is taken for it.
       // passGate lets a live pass through, and with offerOnly it takes no payment: a pass holder or a payer gets the 400.
-      if (await passGate(req, res, { cors, why: `the history series is paid: a pass buys ${seriesBudget.perPass} series credits; ask with chain, token and from (/openapi.json)`, extensions: SERIES_BAZAAR, brief: true, offerOnly: true })) return
+      if (await passGate(req, res, { cors, why: `the history series is paid: a pass buys ${seriesBudget.perPass} series credits (token-days); ask with chain, token and from (/openapi.json)`, extensions: SERIES_BAZAAR, brief: true, offerOnly: true })) return
       return send(res, parsed.status, { error: parsed.error }, undefined, cors)
     }
     const pre = series.precheck(parsed)
@@ -2477,7 +2477,7 @@ export function createStocksWeb ({
     const q = { ...parsed, cost: pre.cost }
     const key = clientKey(clientIp(req))
     const until = () => x402.passUntil(key)
-    const why = `the history series is paid: this request takes ${q.cost} of the ${seriesBudget.perPass} series credits a pass buys`
+    const why = `the history series is paid: this request takes ${q.cost} of the ${seriesBudget.perPass} series credits a pass buys for ${x402.priceUsd} USDC`
     // Its 402 carries the Bazaar description of the call, as /api/pass's does: /openapi.json lists it as paid.
     if (await passGate(req, res, { cors, why, extensions: SERIES_BAZAAR, brief: true, spent: () => !seriesBudget.has(key, until(), q.cost) })) return
     if (await limitGate(req, res, { units: SERIES_UNITS, cors })) return

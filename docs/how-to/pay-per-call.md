@@ -47,7 +47,7 @@ description of the route. Paid, it answers what the pass is:
 With a live pass it answers the same without asking for anything. The route is listed for x402 catalogs at
 `https://proofofstock.com/openapi.json`. It costs no unit of the free minute.
 
-## The route sold only with a pass: the history series
+## History: the route sold only with a pass
 
 `GET /api/history/series` answers one token's recorded history over a range of days, and only under a pass: a pass
 buys 31 series credits beside its rate (a day with readings costs 1 by the day, 4 by the hour), and a new pass buys 31 more. The

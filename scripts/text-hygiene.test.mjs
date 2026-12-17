@@ -48,7 +48,7 @@ check(`no Cyrillic and no em or en dash in ${files.length} tracked files`, hits.
 // Windows path whose backslashes were eaten as escapes, so the counter wrote its hits into a directory of that mangled
 // name in the repository root, and "git add -A" swept it into the public export (removed 13.11). A top-level entry is
 // deliberate and rare, so the list of them is written out here: anything else is a stray.
-const TOP_LEVEL = new Set(['.gitattributes', '.github', '.gitignore', 'apps', 'CHANGELOG.md', 'changelog.d', 'denylist', 'deployment', 'docs', 'evm', 'LICENSE', 'package.json', 'package-lock.json', 'packages', 'README.md', 'schemas', 'scripts', 'SECURITY.md', 'server.json', 'tests'])
+const TOP_LEVEL = new Set(['.gitattributes', '.github', '.gitignore', 'apps', 'CHANGELOG.md', 'changelog.d', 'denylist', 'deployment', 'docs', 'evm', 'glama.json', 'LICENSE', 'package.json', 'package-lock.json', 'packages', 'README.md', 'schemas', 'scripts', 'SECURITY.md', 'server.json', 'tests'])
 const stray = [...new Set(files.map((f) => f.split('/')[0]))].filter((t) => !TOP_LEVEL.has(t))
 check('no stray entry in the repository root', stray.length === 0, stray.join(', '))
 // A claim or a token that proves something is ours belongs on the host, never here: this repository is exported to a
@@ -138,7 +138,8 @@ const LOOKS_LIKE = [
   [/\.ots$/i, 'an anchor proof downloaded from the site'],
 ]
 // denylist/decisions.jsonl is the maintainers' hand-written, public decisions log (11.12), changed by pull request: not run output.
-const ALLOWED = [/^tests\/.*\.jsonl$/, /^denylist\/decisions\.jsonl$/, /\.env\.example$/]
+// The root glama.json names the maintainers only (owner, 17.12); scripts/glama-json.test.mjs keeps any claim out of it.
+const ALLOWED = [/^tests\/.*\.jsonl$/, /^denylist\/decisions\.jsonl$/, /\.env\.example$/, /^glama\.json$/]
 const smell = []
 for (const f of files) {
   if (ALLOWED.some((a) => a.test(f))) continue

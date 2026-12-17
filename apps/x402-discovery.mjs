@@ -19,6 +19,8 @@
 // strings fails its schema. The server's description on x402scan is not taken from here: it is the page's own
 // <meta name="description">, scraped from the origin at registration (evm/core/stocks/page-meta.mjs).
 
+import { SERIES_CREDITS_PER_PASS } from './stocks-series.mjs'
+
 /** The one public contact, the address on every page and in security.txt. */
 export const CONTACT_EMAIL = 'hello@proofofstock.com'
 
@@ -139,12 +141,12 @@ const freeGet = ({ operationId, summary, description, parameters, docs }) => ({
  * the server's own configuration: the price, the pass and the free rate.
  */
 export function infraDescription ({ origin, priceUsd, passMinutes, passRate, freeRate }) {
-  return `Tokenized stock (RWA) pre-trade infrastructure for AI agents, on Base and Robinhood Chain. Issuer verification: is this contract the issuer's own token (Coinbase, Robinhood) or a look-alike, and how far is its price from the issuer's. simulate_buy: a live quote for a USD size and an unsigned dry run of the swap; nothing is signed or sent. check_before_buy: allow, deny or unknown under your policy, with each rule's evidence. Free at ${freeRate} units a minute; a pass lifts that to ${passRate} units a minute for ${passMinutes} minutes, for ${priceUsd} USDC on Base over x402, and buys credits for the paid history series and the impostor case archive older than 30 days. The API: ${origin}/docs/reference/http-api.md.`
+  return `Tokenized stock (RWA) pre-trade infrastructure for AI agents, on Base and Robinhood Chain. Issuer verification: is this contract the issuer's own token (Coinbase, Robinhood) or a look-alike, and how far is its price from the issuer's. simulate_buy: a live quote for a USD size and an unsigned dry run of the swap; nothing is signed or sent. check_before_buy: allow, deny or unknown under your policy, with each rule's evidence. Free at ${freeRate} units a minute; a pass lifts that to ${passRate} units a minute for ${passMinutes} minutes, for ${priceUsd} USDC on Base over x402, and with it History: ${SERIES_CREDITS_PER_PASS} token-days of one token's recorded premium and depth (GET /api/history/series), and the impostor case archive older than 30 days. The API: ${origin}/docs/reference/http-api.md.`
 }
 
 /** The x-guidance line: which route first, and when to pay. */
 function guidanceOf ({ priceUsd, passMinutes, passRate, freeRate }) {
-  return `Before an agent buys a tokenized stock: GET /api/check_before_buy (or /verify for the issuer check alone), then GET /api/simulate for a quote at your size. These are free at ${freeRate} units a minute and answer 402 with an x402 offer once the minute is spent. GET /api/pass buys a ${passMinutes}-minute pass at ${passRate} units a minute for ${priceUsd} USDC on Base; GET /api/history/series, one token's recorded premium and depth, is sold with a pass, as are impostor case events older than 30 days (GET /api/history/cases with an older since, or any until).`
+  return `Before an agent buys a tokenized stock: GET /api/check_before_buy (or /verify for the issuer check alone), then GET /api/simulate for a quote at your size. These are free at ${freeRate} units a minute and answer 402 with an x402 offer once the minute is spent. GET /api/pass buys a ${passMinutes}-minute pass at ${passRate} units a minute for ${priceUsd} USDC on Base; History, GET /api/history/series, is ${SERIES_CREDITS_PER_PASS} token-days of one token's recorded premium and depth for the same ${priceUsd} USDC, sold with a pass, as are impostor case events older than 30 days (GET /api/history/cases with an older since, or any until).`
 }
 
 /** /openapi.json: the paid routes with their price and 402, and the main free routes, for catalogues that read OpenAPI first. */
@@ -248,9 +250,9 @@ export function openApiOf ({ origin, priceUsd, passMinutes, passRate, freeRate, 
       '/api/history/series': {
         get: {
           operationId: 'historySeries',
-          summary: "Tokenized stock (RWA) history: one token's recorded premium and depth by day or by hour, sold with a pass",
+          summary: `History: ${SERIES_CREDITS_PER_PASS} token-days of one tokenized stock's (RWA) recorded premium and depth, by day or by hour, for ${priceUsd} USDC`,
           tags: ['RWA', 'Verification'],
-          description: `Bad input is refused first and costs nothing. Without a live pass this answers 402 with the x402 offer of a pass (${priceUsd} USDC on Base); a pass buys series credits beside its rate, a day costing 1 by the day or 4 by the hour.`,
+          description: `Without a live pass this answers 402 with the x402 offer of a pass (${priceUsd} USDC on Base), a bare request with no query included, so a catalogue's probe sees the offer. A pass buys ${SERIES_CREDITS_PER_PASS} series credits beside its rate, a day costing 1 by the day or 4 by the hour. A request that carries a payment or holds a pass gets 400 for bad input, and nothing is taken for it.`,
           externalDocs: { url: `${origin}/docs/reference/http-api.md#route-series` },
           parameters: [
             CHAIN_PARAM,

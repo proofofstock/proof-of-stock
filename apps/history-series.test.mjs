@@ -184,7 +184,9 @@ const url = (o, s) => `${o}/api/history/series?${s}`
     let left = hourly.credits.left, last = null
     while (left > 0) { last = await fetch(url(o, `chain=base&token=${TOKEN}&from=2026-11-10&to=2026-11-10`)); left = (await last.json()).credits?.left ?? -1 }
     const dry = await fetch(url(o, `chain=base&token=${TOKEN}&from=2026-11-10&to=2026-11-10`))
+    const dryBody = await dry.clone().json().catch(() => ({}))
     check('a live pass whose credits are spent is offered a new pass, not served', dry.status === 402 && f.state.purchases === 1, String(dry.status))
+    check('...and the offer names the credits and the price, from the config', JSON.stringify(dryBody).includes(`of the ${SERIES_CREDITS_PER_PASS} series credits a pass buys for 0.01 USDC`), JSON.stringify(dryBody).slice(0, 300))
     const replay = await fetch(url(o, `chain=base&token=${TOKEN}&from=2026-11-10&to=2026-11-14`), { headers: { 'x-payment': 'p2' } })
     check('paying again buys new credits', replay.status === 200 && (await replay.json()).credits.left === SERIES_CREDITS_PER_PASS - 5 && f.state.purchases === 2)
 
@@ -286,6 +288,9 @@ console.log('the hooks and the page')
   const doc = read('../docs/reference/http-api.md'), ds = read('../docs/explanation/history-dataset.md')
   check('the reference and the dataset page say a full request is about 0.01 USDC', [doc, ds].every((t) => t.includes('bout 0.01 USDC for a full request')))
   check('the reference and the dataset page state the same price units', [doc, ds].every((t) => t.includes(`${SERIES_CREDITS_PER_PASS} series credits`)) && doc.includes('<a id="route-series"></a>'))
+  const howTo = fs.readFileSync(new URL('../docs/how-to/pay-per-call.md', import.meta.url), 'utf8')
+  const stated = [...howTo.matchAll(/\b(\d+) (?:series credits|more\b)/g)].map((m) => Number(m[1]))
+  check('the pay-per-call guide states the module\'s credits, and no other count', stated.length >= 2 && stated.every((n) => n === SERIES_CREDITS_PER_PASS), stated)
   const unit = read('../deployment/systemd/stp-peg-daily.service')
   check('the job asks no network and reads no token dataset', /^PrivateNetwork=true$/m.test(unit) && !/token-dataset/.test(unit))
   // A store that is asked for hours reads only the one summary file of that day.

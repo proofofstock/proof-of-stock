@@ -44,9 +44,15 @@
     },
     {
       "name": "the bare-GET offer quotes the question's own error again",
-      "find": "series credits; ask with chain, token and from (/openapi.json)`",
-      "replace": "series credits; this question is not one yet: ${parsed.error}`",
+      "find": "series credits (token-days); ask with chain, token and from (/openapi.json)`",
+      "replace": "series credits (token-days); this question is not one yet: ${parsed.error}`",
       "expect": "FAIL a bare unpaid GET, no query at all: the 402 offer first, saying what to ask with"
+    },
+    {
+      "name": "the over-budget offer loses its price",
+      "find": "series credits a pass buys for ${x402.priceUsd} USDC`",
+      "replace": "series credits a pass buys`",
+      "expect": "FAIL ...and the offer names the credits and the price"
     }
   ]
 }
