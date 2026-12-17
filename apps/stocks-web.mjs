@@ -416,9 +416,9 @@ export const MCP_REGISTRY_NAME = (() => { try { return JSON.parse(SERVER_JSON_TE
 export const MCP_REGISTRY_ENTRY = `https://registry.modelcontextprotocol.io/v0.1/servers/${encodeURIComponent(MCP_REGISTRY_NAME)}/versions/latest`
 /** The search that finds it with its earlier entries (the registry's search is a substring of the name only). */
 export const MCP_REGISTRY_SEARCH = 'https://registry.modelcontextprotocol.io/v0.1/servers?search=proofofstock'
-/** Our connector page on Glama, which reads the registry. Glama keys it by the registry name; it moves to the com name
- * once Glama lists that one (deployment/PUBLISHING.md section 2). */
-export const GLAMA_PAGE = 'https://glama.ai/mcp/connectors/xyz.proofofstock/proof-of-stock'
+/** Our connector page on Glama, which reads the registry and keys it by the registry name: com.proofofstock since Glama
+ * listed it (the xyz page now says deprecated and points here, 17.12; deployment/PUBLISHING.md section 2). */
+export const GLAMA_PAGE = 'https://glama.ai/mcp/connectors/com.proofofstock/proof-of-stock'
 /** /.well-known/mcp.json: where the MCP server is and what it offers, for an agent that looks there first. No MCP spec
  * defines this path or shape (checked 08.12: SEP-2127 server cards live at <endpoint>/server-card and are still an
  * experimental extension), so it says what it is and points to the formats that are defined: server.json as published

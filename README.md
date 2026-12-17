@@ -8,7 +8,7 @@ server and an npm guard with a spending policy, free, no key.
 [![npm: @proofofstock/guard](https://img.shields.io/npm/v/@proofofstock/guard)](https://www.npmjs.com/package/@proofofstock/guard)
 [![npm provenance: @proofofstock/guard](https://img.shields.io/badge/npm-provenance-blue?logo=npm)](https://www.npmjs.com/package/@proofofstock/guard#provenance)
 [![Public exam](https://img.shields.io/endpoint?url=https%3A%2F%2Fproofofstock.com%2Fapi%2Fexam%2Fbadge.json)](https://github.com/proofofstock/proof-of-stock/tree/exam)
-[![Proof of Stock MCP connector: tool definition quality and endpoint health on Glama](https://glama.ai/mcp/connectors/xyz.proofofstock/proof-of-stock/badges/score.svg)](https://glama.ai/mcp/connectors/xyz.proofofstock/proof-of-stock)
+[![Proof of Stock MCP connector: tool definition quality and endpoint health on Glama](https://glama.ai/mcp/connectors/com.proofofstock/proof-of-stock/badges/score.svg)](https://glama.ai/mcp/connectors/com.proofofstock/proof-of-stock)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/proofofstock/proof-of-stock/badge)](https://scorecard.dev/viewer/?uri=github.com/proofofstock/proof-of-stock)
 
 <p align="center"><a href="https://proofofstock.com/demo"><img src="docs/assets/readme/demo-agent.gif" width="720" alt="The Demo Agent searches Base for Amazon, finds six tokens that call themselves AMZN, asks Proof of Stock which one Coinbase listed, and buys only that one in a simulated swap"></a><br><sub>Six tokens call themselves AMZN. The agent asks us which one the issuer listed, and buys only that one. <a href="https://proofofstock.com/demo">Try the Demo Agent</a>.</sub></p>

@@ -365,7 +365,7 @@ console.log('connecting from Claude and ChatGPT')
   check('...and they are the names the server lists, in its order', JSON.stringify(named) === JSON.stringify(toolsFor(24).map((t) => t.name)), named.join(','))
   // The site links to the server's Glama listing: the remote MCP servers list takes an entry only when the provider's own
   // website links there (owner, 05.12.2026). It sits with the tools, folded.
-  check('the MCP section links to its Glama listing', agents.includes('href="https://glama.ai/mcp/connectors/xyz.proofofstock/proof-of-stock"'))
+  check('the MCP section links to its Glama listing', agents.includes('href="https://glama.ai/mcp/connectors/com.proofofstock/proof-of-stock"'))
   // The rest of the path is one link away, so the link has to point at a page that exists and is the one checked at
   // the end of this block for the plans and the @ step (outside review, 15.11: an href proves nothing on its own).
   const gptHead = (agents.match(/<div class="code-head"><a class="head-link" href="([^"]+)"><span>ChatGPT[^<]*<\/span><\/a>/) || [])
