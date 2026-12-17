@@ -1,0 +1,35 @@
+{
+  "_finding": "Owner, 16.12: the browser canary must go red when /now ranks nothing on a chain, and its line must name the check and the URL. Split in three files on 17.12: one browser run takes over two minutes on the CI runners, and the 13 runs of one file outlasted a 30-minute lock shard.",
+  "target": "scripts/canary-browser.mjs",
+  "runner": [
+    "node",
+    "scripts/canary-browser.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the buy is read from its words",
+      "find": "ok: has('Quote', 'ok') && has('Swap', 'sim') && !stopped,",
+      "replace": "ok: /simulated buy|simulate_buy/i.test(log),",
+      "expect": "FAIL ...\"The simulated buy could not be made\""
+    },
+    {
+      "name": "the typed lookup is read from the whole page",
+      "find": "&& ${answer('TSLAc')}`, 30000)",
+      "replace": "&& /TSLAc/.test(document.body.innerText) && /Issuer-listed/.test(document.body.innerText)`, 30000)",
+      "expect": "FAIL ...a typed TSLA that could not be read"
+    },
+    {
+      "name": "anything naming the beacon is noise",
+      "find": "KNOWN_NOISE.some((re) => re.test(t))",
+      "replace": "/cloudflareinsights/.test(t)",
+      "expect": "FAIL ...nor a script from any other host"
+    },
+    {
+      "name": "the terminal's console check is not owed",
+      "find": "  terminal: [N.termLink, N.termTyped, N.console('the terminal')],\n",
+      "replace": "  terminal: [N.termLink, N.termTyped],\n",
+      "expect": "FAIL ...and every name a passing group gives is one it owes"
+    }
+  ],
+  "timeoutMs": 420000
+}

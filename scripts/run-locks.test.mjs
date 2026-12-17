@@ -60,14 +60,22 @@ if (shards.length === 1) {
   check('its shards are 1/n..n/n', JSON.stringify(shards[0]) === JSON.stringify(Array.from({ length: n }, (_, i) => `${i + 1}/${n}`)), JSON.stringify(shards[0]))
 }
 // Both CI files (this repository's workflow and the public one written by export-public.sh) give every lock shard 30 minutes
-// and run at least six of them (08.12: two shards of 20 min were cancelled when the suite grew; 11.12: four shards of
-// about 27 min of work each, after the stop at the required line, left too little room on a busy host).
+// and run at least ten of them (08.12: two shards of 20 min were cancelled when the suite grew; 11.12: four shards of
+// about 27 min of work each, after the stop at the required line, left too little room on a busy host; 17.12: six
+// shards of about 27 min were cut off at 30 once the locks had grown). The weighted plan for the shards a file runs
+// must fit its limit with room for a lock taking 1.7 times as long on a busy host, the median spread measured in CI.
+const busy = 1.7
+const plannedMax = (n) => {
+  const manifests = Object.fromEntries(all.map((f) => [f, JSON.parse(fs.readFileSync('tests/locks/' + f, 'utf8'))]))
+  return Math.max(...planShards(all, lockWeights(all, manifests, JSON.parse(fs.readFileSync('scripts/lock-weights.json', 'utf8'))), n).map((p) => p.seconds))
+}
 const pub = fs.readFileSync('scripts/export-public.sh', 'utf8')
 for (const [label, text] of [["this repository's CI", ci], ['the public CI', pub]]) {
   const m = /locks:[\s\S]*?timeout-minutes: (\d+)/.exec(text)
   check(`${label} gives a lock shard at least 30 minutes`, !!m && +m[1] >= 30, m ? m[1] : 'no locks job')
   const sh = /shard: \[([^\]]*)\]/.exec(text)
-  check(`${label} runs at least six lock shards`, !!sh && sh[1].split(',').length >= 6, sh ? sh[1] : 'no matrix')
+  check(`${label} runs at least ten lock shards`, !!sh && sh[1].split(',').length >= 10, sh ? sh[1] : 'no matrix')
+  check(`${label}: its largest shard, by the measured weights, fits the limit with room for a busy host`, !!m && !!sh && plannedMax(sh[1].split(',').length) * busy <= +m[1] * 60, m && sh ? `${(plannedMax(sh[1].split(',').length) / 60).toFixed(1)} min x ${busy} vs ${m[1]}` : '')
   check(`${label} keeps cancel-in-progress`, /cancel-in-progress: true/.test(text))
   // One red shard must not cancel the others: a lock let through in one would hide what the rest say (09.12).
   check(`${label} lets every lock shard finish (fail-fast: false)`, /locks:[\s\S]*?fail-fast: false/.test(text))

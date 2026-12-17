@@ -1,0 +1,35 @@
+{
+  "_finding": "Owner, 16.12: the browser canary must go red when /now ranks nothing on a chain, and its line must name the check and the URL. Split in three files on 17.12: one browser run takes over two minutes on the CI runners, and the 13 runs of one file outlasted a 30-minute lock shard.",
+  "target": "scripts/canary-browser.mjs",
+  "runner": [
+    "node",
+    "scripts/canary-browser.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a chain with no section passes",
+      "find": "ok: !!c && c[1] > 0,",
+      "replace": "ok: !c || c[1] > 0,",
+      "expect": "FAIL with no readings, /now ranks nothing"
+    },
+    {
+      "name": "the annotation lets a detail's :: through",
+      "find": ".replace(/::/g, ': ')",
+      "replace": "",
+      "expect": "FAIL ...and its GitHub annotation too"
+    },
+    {
+      "name": "any CSP refusal is noise",
+      "find": "export const isNoise = (text) => { const t",
+      "replace": "export const isNoise = (text) => { if (/violates|CSP refused/.test(String(text))) return true; const t",
+      "expect": "FAIL ...never a refusal of Base's RPC"
+    },
+    {
+      "name": "a box that clips a table cuts nothing",
+      "find": "      if (data && (ox === 'hidden' || ox === 'clip')) { const q",
+      "replace": "      if (false && (ox === 'hidden' || ox === 'clip')) { const q",
+      "expect": "FAIL the overflow check goes red on a table cut by its box"
+    }
+  ],
+  "timeoutMs": 420000
+}

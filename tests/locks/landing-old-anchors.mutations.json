@@ -7,7 +7,7 @@
   ],
   "mutations": [
     {
-      "name": "#how's stub no longer followed",
+      "name": "a stub's data-moved no longer followed",
       "find": "named.getAttribute('data-moved')) ||",
       "replace": "null) ||",
       "expect": "FAIL a link is sent on by its stub"
@@ -16,7 +16,7 @@
       "name": "#pay sent to a page that does not exist",
       "find": "const MOVED = { pay: 'docs/how-to/pay-per-call.md' }",
       "replace": "const MOVED = { pay: 'docs/how-to/pay.md' }",
-      "expect": "FAIL #how is a stub"
+      "expect": "FAIL ...and those pages exist under docs/"
     },
     {
       "name": "a link sent on from the list even when its section is on the page",

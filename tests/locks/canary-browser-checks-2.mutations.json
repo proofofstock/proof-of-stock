@@ -1,0 +1,35 @@
+{
+  "_finding": "Owner, 16.12: the browser canary must go red when /now ranks nothing on a chain, and its line must name the check and the URL. Split in three files on 17.12: one browser run takes over two minutes on the CI runners, and the 13 runs of one file outlasted a 30-minute lock shard.",
+  "target": "scripts/canary-browser.mjs",
+  "runner": [
+    "node",
+    "scripts/canary-browser.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "an empty /now table passes",
+      "find": "ok: !!c && c[1] > 0,",
+      "replace": "ok: !!c,",
+      "expect": "FAIL /now with a section whose table has no rows"
+    },
+    {
+      "name": "an element past the window is not read",
+      "find": "else if (!held && r.right > W + 1)",
+      "replace": "else if (false)",
+      "expect": "FAIL ...a page wider than the window is red"
+    },
+    {
+      "name": "a cell cutting its own text is not read",
+      "find": "else if (data && (cs.overflowX === 'hidden'",
+      "replace": "else if (false && (cs.overflowX === 'hidden'",
+      "expect": "FAIL ...a table cell that cuts its own text"
+    },
+    {
+      "name": "overflow measures whatever is on screen",
+      "find": "if (!await b.open(url, ready)) { out.push(",
+      "replace": "if (!await b.open(url, ready) && false) { out.push(",
+      "expect": "FAIL ...and a page that answers an error"
+    }
+  ],
+  "timeoutMs": 420000
+}
