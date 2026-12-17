@@ -113,6 +113,18 @@
       "find": "    if (info.chunk_errors && !status.quoted_legs) throw info.error\n",
       "replace": "",
       "expect": "FAIL chunks: never more than the chunk size"
+    },
+    {
+      "name": "a torn line of a run being written stops the read of the whole file",
+      "find": "try { out.push(JSON.parse(l)) } catch { /* the cut first line or a torn last one */ }",
+      "replace": "out.push(JSON.parse(l))",
+      "expect": "FAIL last run: read in the middle of a peg run being written"
+    },
+    {
+      "name": "a manifest line without finished_at names the newest run",
+      "find": " && Number.isFinite(Date.parse(r.finished_at))).pop()",
+      "replace": ").pop()",
+      "expect": "FAIL last run: read in the middle of a peg run being written"
     }
   ]
 }

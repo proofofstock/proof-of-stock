@@ -175,6 +175,9 @@ function shareBar ({ url, text, label }) {
 /** A look-alike's own text, shown as data: escaped, marked, never translated or read as ours. */
 const theirs = (s) => (s ? `<span class="ir-theirs" translate="no" title="Written by the token's creator">${esc(s)}</span>` : '<span class="ir-none">none</span>')
 
+/** A footnote marker: a link to the numbered note of the methodology that defines the thing. */
+const note = (n) => `<a class="ir-fn" href="#m-${n}" aria-label="Note ${n}">${n}</a>`
+
 /** A ticker /token/<T> can serve (apps/stocks-token-page.mjs TICKER_RE). */
 const TICKER = /^[A-Z0-9][A-Z0-9.-]{0,11}$/
 
@@ -278,7 +281,7 @@ function tableRow (r, n) {
  * @param {string} p.origin     the site, for the share links
  * @param {number} p.now
  * @param {number} [p.generatedAt] the newest list's time
- * @param {object} p.assets     { css, docsCss, irCss, irJs, beacon }
+ * @param {object} p.assets     { css, docsCss, irCss, irJs, beacon, ripples }
  */
 export function impostorsPage ({ chains, chain = null, sort = 'recent', all = false, row = null, unknownToken = false, tokenUnread = false, origin, now, generatedAt = null, assets }) {
   const names = Object.keys(chains)
@@ -322,7 +325,7 @@ export function impostorsPage ({ chains, chain = null, sort = 'recent', all = fa
   const table = ordered.length
     ? `<div class="ir-wrap"><table class="ir-table">
     <caption class="sr">Look-alike stock tokens${chain ? ` on ${esc(CHAIN_LABEL[chain] || chain)}` : ''}, ${sort === 'reach' ? 'by reach' : sort === 'money' ? 'most bought first' : 'newest first'}</caption>
-    <thead><tr><th scope="col" class="ir-n">#</th><th scope="col">Imitates</th><th scope="col">Look-alike</th><th scope="col">Chain</th><th scope="col">Copies</th><th scope="col" class="n" title="Other listed look-alikes from the same deployer">Same deployer</th><th scope="col" class="n" title="Distinct wallets that bought it from a DEX pool; of them, the likely real buyers and the dollars they paid">Bought by</th><th scope="col">First seen</th><th scope="col"><span class="sr">Case</span></th></tr></thead>
+    <thead><tr><th scope="col" class="ir-n">#</th><th scope="col">Imitates${note(2)}</th><th scope="col">Look-alike</th><th scope="col">Chain</th><th scope="col">Copies</th><th scope="col" class="n" title="Other listed look-alikes from the same deployer">Same deployer${note(4)}</th><th scope="col" class="n" title="Distinct wallets that bought it from a DEX pool; of them, the likely real buyers and the dollars they paid">Bought by${note(6)}</th><th scope="col">First seen${note(4)}</th><th scope="col"><span class="sr">Case</span></th></tr></thead>
     <tbody>
     ${ordered.slice(0, limit).map((r, i) => tableRow(r, i + 1)).join('\n    ')}
     </tbody>
@@ -347,8 +350,12 @@ export function impostorsPage ({ chains, chain = null, sort = 'recent', all = fa
   <link rel="stylesheet" href="${esc(assets.irCss)}">
   ${assets.irJs ? `<script src="${esc(assets.irJs)}" defer></script>` : ''}
   ${assets.beacon ? `<script src="${esc(assets.beacon)}" defer></script>` : ''}
+  ${assets.ripples ? `<script src="${esc(assets.ripples)}" defer></script>` : ''}
 </head>
 <body class="dx ir-page">
+  <!-- The home page's background (style.css .bg; owner, 17.12: "bring back the background"), with its rings along the
+       cursor (ripples.js). Decoration only. -->
+  <div class="bg" aria-hidden="true"><div class="bg-grid"></div><div class="bg-glow a"></div><div class="bg-glow b"></div><div class="bg-scan"></div></div>
   ${siteBar({ current: 'impostors' })}
   <main class="ir">
     <header class="ir-mast">
@@ -357,6 +364,7 @@ export function impostorsPage ({ chains, chain = null, sort = 'recent', all = fa
         <div>
           <h1>Impostor Report</h1>
           <p class="ir-dek">Contracts that pose as an issuer's stock token on ${esc(names.map((c) => CHAIN_LABEL[c] || c).join(' and '))}. None is on the issuer's own list; each copies a listed token's symbol, its name or the issuer's naming. Ranked, dated, and set beside the real contract.</p>
+          <p class="ir-meta"><span><b>Data as of</b><i>${esc(stamp(asOf))}, ${esc(utc(asOf).slice(11))}</i></span><span><b>Method</b><i>each contract against the issuer's own list, rebuilt every hour${note(1)}</i></span><span><b>Sources</b><i>${esc(names.map((c) => ISSUER_LABEL[c] || c).join(' and '))} issuer lists; reads from the chain</i></span></p>
         </div>
         <p class="ir-date"><span>As of</span><time datetime="${esc(new Date(asOf).toISOString())}">${esc(stamp(asOf))}</time><span>${esc(utc(asOf).slice(11))}</span></p>
       </div>
@@ -379,12 +387,12 @@ export function impostorsPage ({ chains, chain = null, sort = 'recent', all = fa
     <section class="ir-method" aria-labelledby="method-title">
       <h2 id="method-title">Methodology</h2>
       <ol>
-        <li>Every token contract our collector saw on the chain is compared with the issuer's own list: Coinbase's on Base, Robinhood's on Robinhood Chain. The list is rebuilt every hour.</li>
-        <li>A contract is listed when it is not on that list and its symbol is a listed, distinctive issuer symbol (<code>NVDAc</code>), its name ends the way the issuer names its tokens (<code>… Robinhood Token</code>), or its whole name is a listed company's name. A token that only borrows a bare ticker is counted, not listed.</li>
-        <li>A claim with evidence, not a verdict on intent. An address the issuer lists later, or another issuer lists, leaves the report when it is served; with the issuer's list not fresh, nothing is shown.</li>
-        <li><b>Same deployer</b>: how many other listed look-alikes came from the same deploying address: the sender of the contract's creation transaction (or else of its first mint), read from the chain, or the deployer our dataset names. The address itself is not published. <b>First seen</b>: when our collector first saw the contract.</li>
-        <li><b>Reach</b> ranks the most copied stocks first, then the look-alikes whose deployer made the most others.</li>
-        <li><b>Bought by</b>: distinct wallets that bought the look-alike from a DEX pool, read from the chain every hour: a pool sent it out and was paid in the same transaction. The wallet that ends up holding it counts, never a router it passed through; the deployer's own purchases do not count. Dollars: stablecoins at $1, ETH at its price when the hour's run read it. Of those wallets, the <b>likely real</b> ones did not get it from a pool and hand it back to one within an hour (bots and wash trades do, again and again), did not do both in one block or trade it more than 50 times, and are not the creator's: the address that created it, the deployer our dataset names, and wallets they sent it to. Only their dollars are shown: what every wallet paid counts round trips, and is not a loss. A real holder who sold within the hour is left out too, so the second number leans low. No wallet address is published. <b>Most bought</b> ranks by the likely real wallets' dollars.</li>
+        <li id="m-1">Every token contract our collector saw on the chain is compared with the issuer's own list: Coinbase's on Base, Robinhood's on Robinhood Chain. The list is rebuilt every hour.</li>
+        <li id="m-2">A contract is listed when it is not on that list and its symbol is a listed, distinctive issuer symbol (<code>NVDAc</code>), its name ends the way the issuer names its tokens (<code>… Robinhood Token</code>), or its whole name is a listed company's name. A token that only borrows a bare ticker is counted, not listed.</li>
+        <li id="m-3">A claim with evidence, not a verdict on intent. An address the issuer lists later, or another issuer lists, leaves the report when it is served; with the issuer's list not fresh, nothing is shown.</li>
+        <li id="m-4"><b>Same deployer</b>: how many other listed look-alikes came from the same deploying address: the sender of the contract's creation transaction (or else of its first mint), read from the chain, or the deployer our dataset names. The address itself is not published. <b>First seen</b>: when our collector first saw the contract.</li>
+        <li id="m-5"><b>Reach</b> ranks the most copied stocks first, then the look-alikes whose deployer made the most others.</li>
+        <li id="m-6"><b>Bought by</b>: distinct wallets that bought the look-alike from a DEX pool, read from the chain every hour: a pool sent it out and was paid in the same transaction. The wallet that ends up holding it counts, never a router it passed through; the deployer's own purchases do not count. Dollars: stablecoins at $1, ETH at its price when the hour's run read it. Of those wallets, the <b>likely real</b> ones did not get it from a pool and hand it back to one within an hour (bots and wash trades do, again and again), did not do both in one block or trade it more than 50 times, and are not the creator's: the address that created it, the deployer our dataset names, and wallets they sent it to. Only their dollars are shown: what every wallet paid counts round trips, and is not a loss. A real holder who sold within the hour is left out too, so the second number leans low. No wallet address is published. <b>Most bought</b> ranks by the likely real wallets' dollars.</li>
       </ol>
       <p>The full rules: <a href="docs/explanation/methodology.md#how-impostors-are-detected">how impostors are detected</a>. Every case, dated and append-only: <a href="history">History</a>.</p>
     </section>

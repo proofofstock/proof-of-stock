@@ -1,5 +1,5 @@
 // apps/impostors-layout-browser.test.mjs: the /impostors table fits its box, and the header shows all of itself, at 1280,
-// 1440, 1840, 1920 and 390 px, and at 1000, where the table is wider than its box and the box must scroll (owner, 16.12: on a ~1840 px window the "Bought by" column ran off the right edge, cut by
+// 1440, 1840, 1920, at 1000 (whole since the redesign, 17.12) and at 390 px, where each row is a card (owner, 16.12: on a ~1840 px window the "Bought by" column ran off the right edge, cut by
 // the table's box, while "Copies" wrapped onto two lines; "Connect your agent" in the header was cut too).
 //
 // The page is the real one: impostorsPage's markup and the site's own stylesheets, served from the loopback with
@@ -130,6 +130,9 @@ const MEASURE = `(() => {
   for (const el of document.querySelectorAll('body *')) {
     const r = el.getBoundingClientRect()
     if (!(r.width > 0 && r.height > 0) || (r.right <= W + 1 && r.left >= -1)) continue
+    // Decoration is not read, as in the canary (scripts/canary-browser.mjs OVERFLOW): the home page's background (.bg, 17.12)
+    // is aria-hidden, fixed and clips its glows by design; the page's own width is measured above all the same.
+    if (el.closest('[aria-hidden="true"]')) continue
     let p = el.parentElement, held = false
     while (p && p !== document.body) { const ox = getComputedStyle(p).overflowX; if (ox === 'auto' || ox === 'scroll') { held = true; break } p = p.parentElement }
     if (!held) page.push(name(el) + ' ' + Math.round(r.left) + '..' + Math.round(r.right))
@@ -163,6 +166,8 @@ try {
   })
   for (const w of WIDTHS) {
     const desktop = w >= 1280
+    // From 1000 up the table fits its box whole (17.12: the redesign brings the cells closer between 861 and 1100).
+    const whole = w >= 1000
     console.log(`${w} px`)
     await send('Emulation.setDeviceMetricsOverride', { width: w, height: 1000, deviceScaleFactor: 1, mobile: w < 768 })
     await send('Page.navigate', { url: PAGE })
@@ -178,7 +183,7 @@ try {
     const m = await js(MEASURE)
     check(`/impostors at ${w}: as wide as the screen, nothing past its edges`, m.inner === w && m.scrollWidth <= w && m.n === 0, JSON.stringify({ inner: m.inner, sw: m.scrollWidth, page: m.page }))
     check(`/impostors at ${w}: nothing in the table is cut by its box`, m.cut.length === 0, m.cut.join('; '))
-    if (desktop) check(`/impostors at ${w}: the table fits its box whole`, m.fits === true, JSON.stringify({ fits: m.fits, wox: m.wox }))
+    if (whole) check(`/impostors at ${w}: the table fits its box whole`, m.fits === true, JSON.stringify({ fits: m.fits, wox: m.wox }))
     else check(`/impostors at ${w}: the table fits its box, or its box scrolls`, m.fits === true || m.wox === 'auto' || m.wox === 'scroll', JSON.stringify({ fits: m.fits, wox: m.wox }))
     if (desktop) check(`/impostors at ${w}: "Copies" stays on one line`, m.kindLines === false)
     if (desktop) check(`/impostors at ${w}: "Bought by" stacks: the real ones and their dollars under the wallets`, m.stacked === true)

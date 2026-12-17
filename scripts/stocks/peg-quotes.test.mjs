@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { runPegQuotes, targetsOf, classifyPool, v4Route, amountIn, v2Out, lastPegRun, sizePrice, QSEL, STABLE, DAILY_CALL_CAP, SUBCALLS_PER_CHUNK, NEGATIVE_RETRY_MS } from './peg-quotes.mjs'
 import { decodeAggregate3Calldata, encodeAggregate3Result, args as abi, V2_FACTORIES, SEL } from './onchain-pools.mjs'
 import { UNISWAP, V4_KEYS, v4KeyOf, v4PoolId, SELECTORS as UNI } from '../../apps/simulate/quote-uniswap.mjs'
@@ -120,6 +121,38 @@ await test('last run: only the newest FINISHED run, never one the recorder is st
   assert.equal(lastPegRun(root, { now: NOW + 3 * 3600e3 }).reason, 'peg_stale')
   assert.equal(lastPegRun(root, { now: NOW - 3600e3 }).reason, 'peg_future')
   assert.equal(lastPegRun('/no/such/root', { now: NOW }).reason, 'peg_unreadable')
+})
+
+await test('last run: read in the middle of a peg run being written, the finished run is taken whole and nothing torn', () => {
+  // The quote job starts while stp-peg is still appending (its runs take minutes, its timer is *:7/15): the day file
+  // ends in a half-written row of the running run, and its manifest line may be half-written too.
+  const root = pegTree([pegRow('new', '2026-12-16T12:10:00Z', [pool(P3), pool(PM)]), pegRow('writing', '2026-12-16T12:15:00Z', [pool(P2)])], { unfinished: ['writing'] })
+  const dir = path.join(root, 'stock-peg')
+  const half = (o) => JSON.stringify(o).slice(0, 40)
+  fs.appendFileSync(path.join(dir, 'stock-peg-2026-12-16.jsonl'), half(pegRow('writing', '2026-12-16T12:16:00Z', [pool(P3)])))
+  fs.appendFileSync(path.join(dir, 'stock-peg-runs-2026-12-16.jsonl'), half({ run_id: 'writing', started_at: '2026-12-16T12:15:00Z', finished_at: '2026-12-16T12:18:00Z' }))
+  const r = lastPegRun(root, { now: NOW })
+  assert.equal(r.ok, true)
+  assert.equal(r.run_id, 'new')
+  assert.deepEqual(r.rows.map((x) => x.pools.top.map((p) => p.pair_address)), [[P3, PM]])
+  // A whole manifest line with no finish (the recorder's run row before it ends) names no run either.
+  fs.appendFileSync(path.join(dir, 'stock-peg-runs-2026-12-16.jsonl'), '\n' + JSON.stringify({ run_id: 'writing', started_at: '2026-12-16T12:15:00Z', finished_at: null }) + '\n')
+  const r2 = lastPegRun(root, { now: NOW })
+  assert.equal(r2.ok, true)
+  assert.equal(r2.run_id, 'new')
+})
+
+await test('the recorder writes every row of a run before the run\'s manifest line, which alone carries finished_at', () => {
+  // lastPegRun is safe to run beside stp-peg only because of this order in stock-peg.mjs: rows appended as they are
+  // read, the manifest appended once at the end. If the recorder ever wrote the manifest first, a reader could take a
+  // run with rows still missing.
+  const src = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'stock-peg.mjs'), 'utf8')
+  const rowsAt = src.indexOf('fs.appendFileSync(path.join(outDir, `stock-peg-${day(at)}.jsonl`)')
+  const finishedAt = src.indexOf('run.finished_at = new Date(finished).toISOString()')
+  const manifestAt = src.indexOf('fs.appendFileSync(path.join(outDir, `stock-peg-runs-${day(started)}.jsonl`)')
+  assert.ok(rowsAt > 0 && finishedAt > rowsAt && manifestAt > finishedAt, JSON.stringify({ rowsAt, finishedAt, manifestAt }))
+  assert.equal(src.split('stock-peg-runs-${').length - 1, 1, 'one place writes the manifest')
+  assert.match(src, /finished_at: null,/)
 })
 
 await test('classify: a pool is quoted only through the deployment its own factory() names', () => {

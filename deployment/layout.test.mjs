@@ -107,6 +107,17 @@ console.log('the watchdog on the other host')
   check('...every 5 minutes', values(timer, 'OnCalendar').join() === '*:0/5' && values(timer, 'Unit').join() === 'watchdog-pos.service')
 }
 
+console.log('the quote job and the peg readings')
+{
+  // *:M/S fires at M, M+S, ... within the hour; anything else is refused here, so a new form gets read by hand.
+  const minutes = (cal) => { const m = /^\*:(\d+)\/(\d+)$/.exec(cal); if (!m) return null; const out = []; for (let x = +m[1]; x < 60; x += +m[2]) out.push(x); return out }
+  const q = fs.readFileSync(path.join(UNITS_DIR, 'stp-peg-quotes.timer'), 'utf8')
+  const peg = minutes(values(fs.readFileSync(path.join(UNITS_DIR, 'stp-peg.timer'), 'utf8'), 'OnCalendar').join())
+  const quotes = minutes(values(q, 'OnCalendar').join())
+  check('stp-peg-quotes: never starts on a peg-reading minute (a peg run takes minutes, so this is no guard: the reader takes finished runs only, scripts/stocks/peg-quotes.test.mjs)', Array.isArray(peg) && Array.isArray(quotes) && quotes.length > 0 && quotes.every((x) => !peg.includes(x)), JSON.stringify({ peg, quotes }))
+  check('...at most 72 runs a day, so a day of runs fits under the 500-call cap', Array.isArray(quotes) && quotes.length * 24 <= 72 && values(q, 'Unit').join() === 'stp-peg-quotes.service')
+}
+
 console.log('the units that write our data')
 {
   for (const name of ['stp-peg.service', 'stp-impostors.service', 'stp-mirror.service']) {

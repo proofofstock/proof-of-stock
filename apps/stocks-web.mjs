@@ -2925,7 +2925,7 @@ export function createStocksWeb ({
       }
       const build = () => {
         const html = impostorsPage({ chains: m.chains, chain: chainF, sort, all, row, unknownToken: tokState === 'unknown', tokenUnread: tokState === 'unread', origin: site, now: now(), generatedAt: m.generatedAt,
-          assets: { css: `style.css?v=${version('/style.css')}`, docsCss: `docs.css?v=${version('/docs.css')}`, irCss: `impostors.css?v=${version('/impostors.css')}`, irJs: `impostors.js?v=${version('/impostors.js')}`, beacon: `beacon.js?v=${version('/beacon.js')}` } })
+          assets: { css: `style.css?v=${version('/style.css')}`, docsCss: `docs.css?v=${version('/docs.css')}`, irCss: `impostors.css?v=${version('/impostors.css')}`, irJs: `impostors.js?v=${version('/impostors.js')}`, beacon: `beacon.js?v=${version('/beacon.js')}`, ripples: `ripples.js?v=${version('/ripples.js')}` } })
         // The page's own link: the report (per chain), or the case. A case's picture changes with the list, so its link does.
         const canonical = site + '/' + reportHref({ chain: row ? row.chain : chainF, token: row ? row.address : null })
         const own = headOf(html)

@@ -1,8 +1,8 @@
 [Unit]
-Description=Proof of Stock: executable pool quotes every 15 minutes, five minutes after the peg readings
+Description=Proof of Stock: executable pool quotes every 20 minutes, never on a peg-reading minute (stp-peg.timer *:7/15), under the 500-call cap
 
 [Timer]
-OnCalendar=*:12/15
+OnCalendar=*:14/20
 RandomizedDelaySec=30s
 Persistent=false
 Unit=stp-peg-quotes.service

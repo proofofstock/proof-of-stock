@@ -89,6 +89,8 @@ const parseLines = (lines) => { const out = []; for (const l of lines) { if (!l.
  * The rows of the recorder's last FINISHED run. ⚠ The recorder takes minutes and appends its rows as it goes, so the
  * tail of its day file can be a run still in progress: the run is named by its manifest (stock-peg-runs-*, written
  * once the run has finished), and only that run's rows are taken. Only the files' tails are read.
+ * This, not the timer, is what makes a start beside a peg run safe: stock-peg.mjs appends every row before the run's
+ * manifest line, the only line with finished_at (checked in peg-quotes.test.mjs), and a torn line is skipped.
  */
 export function lastPegRun (root, { now = Date.now() } = {}) {
   const dir = path.join(root, 'stock-peg')

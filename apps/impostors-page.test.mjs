@@ -100,6 +100,14 @@ console.log('the page: tabs, limit, an empty or unchecked list')
   const trs = (h) => (h.match(/<tr id="t-/g) || []).length
   check(`the table fits a screen: ${ROWS_SHOWN} rows, then "Show all"`, trs(page) === ROWS_SHOWN && /Show all 30<\/a>/.test(page))
   check('...and every row with ?show=all', trs(impostorsPage({ chains: { base: { rows: many }, robinhood: { rows: [] } }, all: true, origin: 'x', now: NOW, assets })) === 30)
+  // The home page's background behind the report (owner, 17.12): the same layers style.css draws, decoration only, its
+  // rings script only when the server names it (a same-origin file: the CSP stays script-src 'self').
+  check('the home page\'s background is on the page, hidden from a screen reader', /<body class="dx ir-page">\s*(<!--[\s\S]*?-->\s*)?<div class="bg" aria-hidden="true"><div class="bg-grid"><\/div><div class="bg-glow a"><\/div><div class="bg-glow b"><\/div><div class="bg-scan"><\/div><\/div>/.test(page))
+  check('...its rings script only when the server names it', !/<script src="[^"]*ripples/.test(page) && /<script src="r\.js" defer><\/script>/.test(impostorsPage({ chains: { base: { rows: many }, robinhood: { rows: [] } }, origin: 'x', now: NOW, assets: { ...assets, ripples: 'r.js' } })))
+  // The research note (owner, 17.12): data as of, method and sources in one line; each footnote marker lands on a note.
+  check('the masthead says data as of, method and sources', /<p class="ir-meta"><span><b>Data as of<\/b><i>[^<]+UTC<\/i><\/span><span><b>Method<\/b>[\s\S]*?<span><b>Sources<\/b><i>Coinbase and Robinhood issuer lists; reads from the chain<\/i><\/span><\/p>/.test(page))
+  const marks = [...page.matchAll(/<a class="ir-fn" href="#(m-\d)"/g)].map((x) => x[1])
+  check('every footnote marker points at a numbered note on the page', marks.length >= 5 && marks.every((id) => page.includes(`<li id="${id}">`)), marks.join(','))
   check('chain tabs, the current one marked', /<a href="impostors#table" aria-current="page">All chains<\/a><a href="impostors\?chain=base#table">Base<\/a><a href="impostors\?chain=robinhood#table">Robinhood Chain<\/a>/.test(page))
   const err = impostorsPage({ chains: { base: { error: 'stale' }, robinhood: { error: 'stale' } }, origin: 'x', now: NOW, assets })
   check('a list that could not be checked shows no row and says why', trs(err) === 0 && /it is checked against a fresh issuer list first, and none is fresh/.test(err))
