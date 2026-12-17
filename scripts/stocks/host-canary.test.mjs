@@ -42,6 +42,7 @@ console.log('a pass: every check, a failed one asked once more a minute later')
   const silent = await hostCanary({ names: ['now', 'exam'], wait: async () => {}, run: async ({ names }) => (names[0] === 'now' ? [] : [{ name: EXPECTED.exam[0], url: 'u', ok: true }]) })
   check('a group that answers with nothing fails, each check it owes named', !silent.ok && silent.failed.map((f) => f.name).join() === EXPECTED.now.join() && silent.failed.every((f) => f.detail === 'the check gave no answer') && silent.checks === EXPECTED.now.length + 1, JSON.stringify(silent))
   const less = await hostCanary({ names: ['terminal'], wait: async () => {}, run: async () => [{ name: EXPECTED.terminal[0], url: 'u', ok: true }, { name: 'the terminal: no console error and no CSP refusal', url: 'u', ok: true }] })
+  check('...the console name it does give is one the terminal owes, so this is "less" and not another name', EXPECTED.terminal.includes('the terminal: no console error and no CSP refusal'), JSON.stringify(EXPECTED.terminal))
   check('...and one that answers with less (the typed lookup never ran) fails on what is missing', !less.ok && less.failed.map((f) => f.name).join() === EXPECTED.terminal[1], JSON.stringify(less.failed))
   let n4 = 0
   const late = await hostCanary({ names: ['now'], wait: async () => {}, run: async () => (++n4 === 1 ? [] : EXPECTED.now.map((name) => ({ name, url: 'u', ok: true }))) })
@@ -83,6 +84,16 @@ console.log('its file, and what stp-health tells of it')
   const hostile = hostCanaryChecks({ state: { at: fresh.at, checks: 14, failed: [{ name: 'the Demo Agent: no console error and no CSP refusal', url: 'https://proofofstock.com/demo', detail: "Loading the script 'https://evil.example/x.js' <a href=\"https://evil.example\">click</a> `code` " + 'y'.repeat(400) }] }, now: NOW })
   const said = by(hostile, 'host-canary:failed').text
   check('a console line on its way to Telegram: no markup, a stranger\'s host not a link, our site left as it is, capped', !/[<>`]/.test(said) && !/evil\.example/.test(said) && /evil\(\.\)example/.test(said) && /https:\/\/proofofstock\.com\/demo/.test(said) && said.length < 420, said)
+  // From the page to Telegram, end to end (outside review of #577): what the checks lift off a page (a screen's title,
+  // link and body, the answer block's text, the Demo Agent's cards) goes into a failure's detail, then through the state
+  // file, then through alertText. No dotted name that is not ours stays a name, no @handle stays one, and it is capped.
+  const PAGE_SAYS = 'Claim at www.free-stock.lol or scam.page.xyz/win, DM @support_desk, <b>now</b> `x` ' + 'z'.repeat(5000)
+  const st = await hostCanary({ names: ['demo'], expected: { demo: [] }, retryMs: 0, wait: async () => {}, now: () => NOW, run: async ({ site }) => [{ name: 'the Demo Agent reaches the simulated buy', url: site + '/demo', ok: false, detail: PAGE_SAYS }] })
+  check('...a page\'s words are capped in the state file itself, so a page cannot make it too large to read', st.failed.length === 1 && st.failed[0].detail.length <= 200 && JSON.stringify(st).length < 1024, JSON.stringify(st).length)
+  const toTg = by(hostCanaryChecks({ state: st, now: NOW }), 'host-canary:failed').text
+  check('...and reach Telegram with no live name, no @handle and no markup: www.<any>, any ending, a link\'s scheme broken', !/www\.|free-stock\.lol|scam\.page|page\.xyz|@support|[<>`]/.test(toTg) && /www\(\.\)free-stock\(\.\)lol/.test(toTg) && /\(at\)support_desk/.test(toTg) && toTg.length < 420, toTg)
+  const linked = by(hostCanaryChecks({ state: { ...st, failed: [{ name: 'x', url: 'https://evil.example/a', detail: 'see https://evil.example/b and evil.co\u043cm' }] }, now: NOW }), 'host-canary:failed').text
+  check('...a stranger\'s link loses its scheme as well as its dots, and a look-alike letter cannot hide a host', !/https:\/\/evil/.test(linked) && /https\[:\]\/\/evil\(\.\)example/.test(linked) && !/evil\.co/.test(linked), linked)
   check('both are told at once, as the other canary alerts are (medium)', levelOf('host-canary:failed') === 'medium' && levelOf('host-canary:stale') === 'medium')
   fs.rmSync(dir, { recursive: true, force: true })
 }

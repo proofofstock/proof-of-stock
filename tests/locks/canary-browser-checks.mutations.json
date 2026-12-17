@@ -71,6 +71,12 @@
       "find": "KNOWN_NOISE.some((re) => re.test(t))",
       "replace": "/cloudflareinsights/.test(t)",
       "expect": "FAIL ...nor a script from any other host"
+    },
+    {
+      "name": "the terminal's console check is not owed",
+      "find": "  terminal: [N.termLink, N.termTyped, N.console('the terminal')],\n",
+      "replace": "  terminal: [N.termLink, N.termTyped],\n",
+      "expect": "FAIL ...and every name a passing group gives is one it owes"
     }
   ],
   "timeoutMs": 420000

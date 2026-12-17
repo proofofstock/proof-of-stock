@@ -10,6 +10,10 @@ import { fileURLToPath } from 'node:url'
 let passed = 0, failed = 0
 const check = (label, cond, detail) => { if (cond) { passed++; console.log('  ok   ' + label) } else { failed++; console.log('  FAIL ' + label + (detail ? ': ' + detail : '')) } }
 const file = fileURLToPath(new URL('./demo-csp-browser.test.mjs', import.meta.url))
+// A real launch failure, and nothing else: the process exited 1 on its own (never killed by the timeout or a buffer, which
+// leave status null), a FAIL line says the browser run failed because the browser did not come up, no script error
+// crashed it first, and nothing says skip in any case (outside review of #577).
+const launchFailed = (status, out) => status === 1 && /^\s*FAIL the browser run[^\n]*(DevToolsActivePort|did not start)/m.test(out) && !/skip/i.test(out) && !/\b(TypeError|ReferenceError|SyntaxError|RangeError)\b/.test(out)
 const run = (extra) => {
   const env = { ...process.env, CI: 'true', CHROME_BIN: process.execPath, ...extra }
   if (!extra.POS_BROWSER_TEST) delete env.POS_BROWSER_TEST
@@ -23,7 +27,7 @@ check('...counting the checks that did run, never "0 passed, 0 failed"', /\n(\d+
 check('...and exits 0 only because none of them failed', skipped.status === 0 && !/\n {2}FAIL /.test(out), `exit ${skipped.status}`)
 
 const required = run({ POS_BROWSER_TEST: 'required' })
-check('with POS_BROWSER_TEST=required the same browser is a failure, never a skip', required.status !== 0 && !/skipped/.test(required.stdout || ''), `exit ${required.status}: ${(required.stdout || '').slice(-200)}`)
+check('with POS_BROWSER_TEST=required the same browser is a launch failure, never a skip or a crash', launchFailed(required.status, (required.stdout || '') + (required.stderr || '')), `exit ${required.status}: ${(required.stdout || '').slice(-200)}`)
 
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

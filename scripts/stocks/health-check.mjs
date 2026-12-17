@@ -1032,9 +1032,14 @@ const plainText = (x, n) => String(x ?? '').replace(/[^\x20-\x7e]/g, ' ').replac
 // service we name (its dots become "(.)", so Telegram does not make it a link), plain ASCII, and capped. Telegram gets
 // it with no parse mode (scripts/lib/alert.mjs).
 const OUR_HOSTS = /^(?:[a-z0-9-]+\.)*(?:proofofstock\.com|base\.org|coinbase\.com|cloudflareinsights\.com|github\.com|127\.0\.0\.1)$/i
+// Every dotted name that is not ours loses its dots, whatever its ending (www.<anything>, any top-level domain), and an
+// @name is broken, since Telegram links both (outside review of #577). Non-ASCII goes first, so a look-alike letter
+// cannot hide a host from the rule and then fall out as a space; only all-digit names (amounts, versions) keep their dots.
 export const alertText = (x, n) => plainText(String(x ?? '')
-  .replace(/<[^>\n]{0,300}>/g, ' ').replace(/[<>`]/g, ' ')
-  .replace(/\b(?:[a-z][a-z0-9+.-]*:\/\/)?((?:[a-z0-9-]+\.)+(?:[a-z]{2,24}|\d{1,3}))(?![a-z0-9-])/gi, (m, host) => (/[a-z]:\/\//i.test(m) || /\.(?:com|net|org|io|xyz|app|dev|co|me|info|link|site|online|ru|cn|top)$/i.test(host)) && !OUR_HOSTS.test(host) ? m.replace(/\./g, '(.)') : m), n)
+  .replace(/<[^>\n]{0,300}>/g, ' ').replace(/[<>`]/g, ' '), 64 * 1024)
+  .replace(/\b(?:[a-z][a-z0-9+.-]*:\/\/)?((?:[a-z0-9-]+\.)+[a-z0-9-]+)/gi, (m, host) => (/[a-z]/i.test(host) && !OUR_HOSTS.test(host) ? m.replace(/:\/\//, '[:]//').replace(/\./g, '(.)') : m))
+  .replace(/@(?=[a-z0-9_])/gi, '(at)')
+  .slice(0, n).trim()
 /** The host canary's file: { state } or { error }. Never throws. */
 export function readHostCanary (file = process.env.STP_HOST_CANARY_STATE || HOST_CANARY_STATE) {
   try {

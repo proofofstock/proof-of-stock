@@ -1,0 +1,17 @@
+{
+  "_finding": "Outside review of #577, 17.12: a suite that crashed on a dead browser, or was killed by a timeout, passed the off test's \"fails, never a skip\" check. It must fail as a launch failure.",
+  "target": "scripts/canary-browser.test.mjs",
+  "runner": [
+    "node",
+    "scripts/browser-off.test.mjs"
+  ],
+  "timeoutMs": 900000,
+  "mutations": [
+    {
+      "name": "the canary test crashes further down when its browser did not start",
+      "find": "    if (dead) throw Object.assign(new Error(dead.detail), { browserDead: true })\n",
+      "replace": "",
+      "expect": "FAIL scripts/canary-browser.test.mjs: ...with neither, a browser that will not start fails it as a launch failure"
+    }
+  ]
+}

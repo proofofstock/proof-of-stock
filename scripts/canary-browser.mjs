@@ -89,13 +89,15 @@ const N = Object.freeze({
   exam: 'the exam chip is on the landing, filled and shown',
   nowBoth: '/now lists both chains',
   nowRanks: (id) => `/now ranks at least one token on ${id}`,
+  console: (who) => `${who}: no console error and no CSP refusal`,
 })
 const FIT_PAGES = Object.freeze([['/', `!!document.getElementById('cmd')`, 'the terminal\'s prompt'], ['/impostors', `!!document.querySelector('table.ir-table tbody tr')`, 'the report\'s table with a row']])
 const FIT_WIDTHS = Object.freeze([1280, 390])
 const CHAINS = Object.freeze(['base', 'robinhood'])
 export const EXPECTED = Object.freeze({
-  demo: [N.demoOriginal, N.demoBuy],
-  terminal: [N.termLink, N.termTyped],
+  // The console checks too: a passing group answers every name here and no other (outside review of #577).
+  demo: [N.demoOriginal, N.demoBuy, N.console('the Demo Agent')],
+  terminal: [N.termLink, N.termTyped, N.console('the terminal')],
   overflow: FIT_PAGES.flatMap(([p]) => FIT_WIDTHS.map((w) => N.fits(p, w))),
   exam: [N.exam],
   now: [N.nowBoth, ...CHAINS.map(N.nowRanks)],
@@ -259,7 +261,7 @@ async function driver ({ block = [] } = {}) {
     async type (text) { for (const ch of text) await send('Input.insertText', { text: ch }) },
     async enter () { await key('keyDown', 'Enter', 'Enter', 13); await key('keyUp', 'Enter', 'Enter', 13) },
     // The console since the page opened: no error, and no CSP refusal, other than KNOWN_NOISE.
-    console (url, who) { const bad = errors.filter((e) => !isNoise(e)); return [{ name: `${who}: no console error and no CSP refusal`, url, ok: bad.length === 0, detail: bad.slice(0, 3).join(' | ') }] },
+    console (url, who) { const bad = errors.filter((e) => !isNoise(e)); return [{ name: N.console(who), url, ok: bad.length === 0, detail: bad.slice(0, 3).join(' | ') }] },
     // Requests the page made that were refused or failed since it opened, for a failure's detail.
     refused: () => refused.filter((r) => !isNoise(r)).slice(0, 4).join(' | '),
     close: drop,

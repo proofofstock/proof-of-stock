@@ -11,6 +11,19 @@
       "find": "    for (const l of failures) console.log(l)\n    console.log(`\\n${passed} passed, ${failed} failed (the browser part skipped)`); process.exit(failed ? 1 : 0)",
       "replace": "    console.log('\\n0 passed, 0 failed (the browser part skipped)'); process.exit(0)",
       "expect": "FAIL ...counting the checks that did run"
+    },
+    {
+      "name": "under required a browser that will not start says Skipped, capitalised, and exits 1",
+      "find": "  if (!launched.ok) throw launched.error\n",
+      "replace": "  if (!launched.ok) { console.log('  Skipped: no browser'); process.exit(1) }\n",
+      "expect": "FAIL with POS_BROWSER_TEST=required the same browser is a launch failure, never a skip or a crash"
+    },
+    {
+      "name": "under required a browser that will not start hangs until the timeout kills it",
+      "find": "  if (!launched.ok) throw launched.error\n",
+      "replace": "  if (!launched.ok) await new Promise((r) => setTimeout(r, 1e9))\n",
+      "expect": "FAIL with POS_BROWSER_TEST=required the same browser is a launch failure, never a skip or a crash"
     }
-  ]
+  ],
+  "timeoutMs": 400000
 }

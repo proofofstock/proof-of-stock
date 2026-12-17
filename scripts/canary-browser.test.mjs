@@ -48,6 +48,9 @@ if (!hasBrowser) {
   try {
     const lines = []
     const res = await runBrowserCanary({ names: ['now'], site: `http://127.0.0.1:${port}`, log: (l) => lines.push(l), annotate: true })
+    // A browser that did not start is a launch failure, said as one, never a crash further down (outside review of #577).
+    const dead = res.find((r) => r.name === 'the browser starts')
+    if (dead) throw Object.assign(new Error(dead.detail), { browserDead: true })
     const empties = res.filter((r) => /ranks at least one token/.test(r.name))
     check('with no readings, /now ranks nothing, and the canary fails on every chain', empties.length === 2 && empties.every((r) => !r.ok), JSON.stringify(res))
     check('...each failure line naming the chain\'s URL, with an annotation under it', lines.some((l) => /^ {2}FAIL \/now ranks at least one token on base \(http:\/\/127\.0\.0\.1:\d+\/now#base\): no section for it$/.test(l)) && lines.some((l) => l.startsWith('::error title=canary: /now ranks at least one token on robinhood::')), lines.join('\n'))
@@ -59,7 +62,7 @@ if (!hasBrowser) {
     const wide = '7,777 wallets · 5,555 real · $3,333,333.33 '.repeat(6)
     const passport = (sym, verdict) => `<div class="block"><div class="echo"><b></b><span>${sym.replace(/c$/, '')}</span></div><div class="card is-ok"><div class="cardhead"><div><h2>${sym} · made up</h2></div><span class="verdict">${verdict}</span></div></div></div>`
     const pages = {
-      '/': () => head + `<main><section id="log" class="log">${''}</section><form id="prompt"><input id="cmd"></form>`
+      '/': () => head + `<main><section id="log" class="log">${''}</section><form id="prompt"><input id="cmd"></form><span id="exam-chip">7777 checked</span>`
         + (mode.home === 'wide' ? '<div style="width:2000px;height:10px">wide</div>' : '')
         + (mode.home === 'self-cut' ? `<table><tr><td style="display:block;max-width:200px;overflow:hidden;white-space:nowrap">${wide}</td></tr></table>` : '')
         + `<script>
@@ -119,10 +122,19 @@ if (!hasBrowser) {
       mode.typed = 'unreadable'
       r = await quiet(['terminal'])
       check('...a typed TSLA that could not be read is red, though the NVDAc passport above still says Issuer-listed', at(r, /typed TSLA/).length === 1 && at(r, /typed TSLA/).every((x) => !x.ok && /could not be read/.test(x.detail)), JSON.stringify(r))
-      mode.demo = 'good'; mode.typed = 'good'; mode.impostors = 'scrolls'
-      const every = await quiet(CHECK_NAMES)
-      check('every name a group must answer is one its check gives (host-canary counts the rest missing)', Object.entries(EXPECTED).every(([g, names]) => names.every((n) => every.some((x) => x.name === n))) && Object.keys(EXPECTED).join() === CHECK_NAMES.join(), JSON.stringify(every.map((x) => x.name)))
+      mode.demo = 'good'; mode.typed = 'good'; mode.impostors = 'scrolls'; mode.now = 'both'
+      // Each group on its own, all green: it answers every name it owes, and no name it does not owe, so a check that
+      // stopped answering cannot go unseen by the host canary, which counts only what EXPECTED lists (outside review of #577).
+      const byGroup = {}
+      for (const g of CHECK_NAMES) byGroup[g] = await quiet([g])
+      const owed = Object.entries(EXPECTED).flatMap(([g, names]) => names.filter((n) => !byGroup[g] || !byGroup[g].some((x) => x.name === n)).map((n) => g + ': ' + n))
+      check('every name a group must answer is one its check gives (host-canary counts the rest missing)', owed.length === 0 && Object.keys(EXPECTED).join() === CHECK_NAMES.join(), JSON.stringify(owed))
+      const unlisted = CHECK_NAMES.flatMap((g) => byGroup[g].filter((x) => !(EXPECTED[g] || []).includes(x.name)).map((x) => g + ': ' + x.name))
+      check('...and every name a passing group gives is one it owes, the console checks among them', unlisted.length === 0 && CHECK_NAMES.every((g) => byGroup[g].every((x) => x.ok)), JSON.stringify({ unlisted, red: CHECK_NAMES.flatMap((g) => byGroup[g].filter((x) => !x.ok).map((x) => x.name)) }))
     } finally { site.close() }
+  } catch (e) {
+    if (!e.browserDead) throw e
+    check('the browser run: the browser starts', false, e.message)
   } finally {
     await app.stop()
     try { fs.rmSync(empty, { recursive: true, force: true }) } catch (_) {}

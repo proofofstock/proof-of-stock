@@ -26,6 +26,10 @@ const suites = files.filter((f) => !NOT_SUITES.has(f) && DRIVES.test(fs.readFile
 const KNOWN = ['apps/demo-browser.test.mjs', 'apps/demo-csp-browser.test.mjs', 'apps/impostors-layout-browser.test.mjs', 'apps/landing-ledger-motion-browser.test.mjs', 'apps/landing-rhythm-browser.test.mjs', 'apps/layout-overflow-browser.test.mjs', 'apps/stats-layout-browser.test.mjs', 'packages/buy-skill/buy-stock-token/scripts/page-browser.test.mjs', 'scripts/canary-browser.test.mjs']
 check('every browser suite known on 17.12 is found, and any new one with them', KNOWN.every((k) => suites.includes(k)), suites.join(' '))
 
+// A real launch failure, and nothing else: the process exited 1 on its own (never killed by the timeout or a buffer, which
+// leave status null), a FAIL line says the browser run failed because the browser did not come up, no script error
+// crashed it first, and nothing says skip in any case (outside review of #577).
+const launchFailed = (status, out) => status === 1 && /^\s*FAIL the browser run[^\n]*(DevToolsActivePort|did not start)/m.test(out) && !/skip/i.test(out) && !/\b(TypeError|ReferenceError|SyntaxError|RangeError)\b/.test(out)
 const run = (file, extra) => {
   const env = { ...process.env, CHROME_BIN: process.execPath, ...extra }
   for (const k of ['CI', 'POS_BROWSER_TEST']) if (!(k in extra)) delete env[k]
@@ -38,10 +42,10 @@ for (const f of suites) {
   check(`${f}: POS_BROWSER_TEST=off skips it, saying so, and passes, with a browser on the path`, off.status === 0 && /SKIP[^\n]*POS_BROWSER_TEST=off/.test(off.out) && !/\n {2}FAIL /.test(off.out), `exit ${off.status}: ${off.out.slice(-240)}`)
   // A browser that will not start, outside CI: a failure, never a skip; nothing but off makes it skip.
   const dead = run(f, {})
-  check(`${f}: ...with neither, a browser that will not start fails it, never a skip`, dead.status !== 0 && !/SKIP/.test(dead.out), `exit ${dead.status}: ${dead.out.slice(-240)}`)
+  check(`${f}: ...with neither, a browser that will not start fails it as a launch failure, never a skip or a crash`, launchFailed(dead.status, dead.out), `exit ${dead.status}: ${dead.out.slice(-240)}`)
   // ...and in CI under required, the same.
   const req = run(f, { POS_BROWSER_TEST: 'required', CI: 'true' })
-  check(`${f}: ...in CI under POS_BROWSER_TEST=required too`, req.status !== 0 && !/SKIP/.test(req.out), `exit ${req.status}: ${req.out.slice(-240)}`)
+  check(`${f}: ...in CI under POS_BROWSER_TEST=required too`, launchFailed(req.status, req.out), `exit ${req.status}: ${req.out.slice(-240)}`)
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

@@ -41,6 +41,24 @@
       "find": "${x.detail ? ': ' + alertText(x.detail, 160) : ''}",
       "replace": "${x.detail ? ': ' + String(x.detail) : ''}",
       "expect": "FAIL a console line on its way to Telegram"
+    },
+    {
+      "name": "only names with a listed ending lose their dots",
+      "find": "(/[a-z]/i.test(host) && !OUR_HOSTS.test(host)",
+      "replace": "(/\\.(?:com|net|org|io)$/i.test(host) && !OUR_HOSTS.test(host)",
+      "expect": "FAIL ...and reach Telegram with no live name"
+    },
+    {
+      "name": "an @handle reaches Telegram as one",
+      "find": "  .replace(/@(?=[a-z0-9_])/gi, '(at)')\n",
+      "replace": "",
+      "expect": "FAIL ...and reach Telegram with no live name"
+    },
+    {
+      "name": "a stranger's link keeps its scheme",
+      "find": "m.replace(/:\\/\\//, '[:]//').replace(/\\./g, '(.)')",
+      "replace": "m.replace(/\\./g, '(.)')",
+      "expect": "FAIL ...a stranger's link loses its scheme"
     }
   ]
 }

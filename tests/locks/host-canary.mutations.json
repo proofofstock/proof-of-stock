@@ -35,6 +35,12 @@
       "find": "const missing = (expected[group] || []).filter((n) => !got.some((r) => r.name === n))",
       "replace": "const missing = []",
       "expect": "FAIL a group that answers with nothing fails"
+    },
+    {
+      "name": "a page's words go into the state file uncapped",
+      "find": "detail: plain(r.detail, 200)",
+      "replace": "detail: String(r.detail ?? '')",
+      "expect": "FAIL ...a page's words are capped in the state file itself"
     }
   ]
 }
