@@ -261,8 +261,30 @@ try {
     check('...and the tick ends on the new figure, with nothing left over', (await js(`!document.querySelector('.cmp-roll, .cmp-glow, .cmp-rolling')`)) && (await js(OWN('get'))) === GET2)
     check('the tick, too, moves transform and opacity only', (await js('window.__anims')).length > 0 && (await js('window.__anims')).every((a) => a.props.every((p) => ['offset', 'opacity', 'transform', 'easing'].includes(p))))
   }
+  // Owner, 16.12: "on the phone, no animation in how it works". At 375x812, read at a reading pace, the $100 block
+  // never played: it had to show 40% of itself within 1.5 s of coming close. Now 120 px of it or its share, whichever
+  // first, and the wait is counted only while some of it shows and the reader is not scrolling.
+  console.log('a phone, read at a reading pace')
+  for (const pxs of [150, 60]) {
+    await send('Emulation.setDeviceMetricsOverride', { width: 375, height: 812, deviceScaleFactor: 1, mobile: true })
+    await send('Page.navigate', { url: 'about:blank' }); await until(`location.href === 'about:blank'`)
+    await send('Page.navigate', { url: LANDING })
+    if (!(await until(`document.readyState === 'complete' && !!document.querySelector('#dry-live .cmp-live')`))) { check(`${pxs} px/s: the landing loads`, false); continue }
+    await sleep(100)
+    // From well above the block, scroll down in small steps at this pace until its top is a third of the way up.
+    const from = await js(`(() => { const h = document.querySelector('#dry-live .cmp-hero'); const y = Math.max(0, h.getBoundingClientRect().top + scrollY - innerHeight * 1.4); scrollTo(0, y); return y })()`)
+    const to = await js(`Math.round(document.querySelector('#dry-live .cmp-hero').getBoundingClientRect().top + scrollY - innerHeight * 0.66)`)
+    await sleep(120)
+    const STEP_MS = 50, step = pxs * STEP_MS / 1000
+    for (let y = from; y < to; y += step) { await js(`scrollTo(0, ${Math.round(y)}); true`); await sleep(STEP_MS) }
+    await sleep(2600)
+    const hero = await js(`window.__anims.filter((a) => /cmp-step-(pay|get|back)/.test(a.el)).length`)
+    const rolled = await js(`window.__anims.length > 0 && !document.querySelector('.cmp-wait-hero, .cmp-roll')`)
+    check(`375 px at ${pxs} px/s: the $100 block plays: pay, get and sell back each come in, and it ends as written`, hero >= 3 && rolled, JSON.stringify({ hero, from, to }))
+  }
 } catch (e) {
   check('the browser run', false, e && e.message)
+
 } finally {
   await dropBrowser()
   await app.stop()

@@ -19,16 +19,22 @@
       "expect": "FAIL the landing has exactly one h1"
     },
     {
-      "name": "the #how stub loses its page",
-      "find": " id=\"how\" data-moved=\"docs/explanation/how-it-works.md\"",
-      "replace": " id=\"how\"",
-      "expect": "FAIL #how is a stub"
+      "name": "#how is on the page twice",
+      "find": "<p class=\"how-line\">",
+      "replace": "<p class=\"how-line\" id=\"how\">",
+      "expect": "FAIL #how is the drawing of how it works again"
     },
     {
       "name": "#checks lost",
       "find": "<details class=\"cmp-more cmp-checks\" id=\"checks\">",
       "replace": "<details class=\"cmp-more cmp-checks\">",
       "expect": "FAIL each one is still on the page"
+    },
+    {
+      "name": "the drawing loses #how",
+      "find": "<section class=\"flow sec\" id=\"how\"",
+      "replace": "<section class=\"flow sec\" id=\"how-it-works\"",
+      "expect": "FAIL #how is the drawing of how it works again"
     }
   ]
 }

@@ -610,6 +610,55 @@ html:has(.tape) { scroll-padding-top: 72px; } /* the landing only: docs headings
 .t-bad { color: var(--bad); } .t-warn { color: var(--warn); } .t-ok { color: var(--ok); }
 .tape + .term { margin-top: 12px; }
 .term:focus:not(:focus-visible) { outline: none; }
+/* How it works (owner, 08.12): sample requests from who asks, along a rail through our four checks, to one of three
+   answers. The drawing is static markup and whole on its own; flow.js adds the dots, moving transform and opacity only.
+   A reader who asked for less motion, or a browser without the script, gets the drawing as it stands. A phone gets
+   the upright one. Every colour is the theme's. */
+.flow { max-width: var(--w-text); margin: 64px auto 0; }
+/* Second on the page, under the hero, with the terminal after it (owner, 08.12); the gap above it is the sections' own. */
+.tape + .term { margin-top: 12px; }
+.term:focus:not(:focus-visible) { outline: none; }
+.flow-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0 0 14px; }
+.flow-head h3 { font: 700 var(--fs-h2)/1.2 var(--sans); margin: 0; }
+.flow-tag { margin: 0; color: var(--faint); font-size: var(--fs-xs); letter-spacing: .08em; text-transform: uppercase; border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; }
+.flow-fig { margin: 0; padding: 18px 16px; background: color-mix(in srgb, var(--glass) 94%, transparent); border: 1px solid var(--line); border-radius: var(--radius); }
+.flow-art { display: block; width: 100%; height: auto; overflow: visible; }
+.flow-fln { display: none; max-width: 420px; margin: 0 auto; }
+.fl-wire { fill: none; stroke: var(--accent-hi); stroke-width: 1.5; stroke-dasharray: 2 6; stroke-linecap: round; opacity: .5; }
+.fl-wire.fl-ok { stroke: var(--ok); } .fl-wire.fl-bad { stroke: var(--bad); } .fl-wire.fl-warn { stroke: var(--warn); }
+.fl-rail { fill: none; stroke: color-mix(in srgb, var(--accent-hi) 45%, var(--line)); stroke-width: 2; }
+.fl-stem { fill: none; stroke: var(--line); stroke-width: 1.5; }
+.fl-st { fill: var(--glass); stroke: var(--accent-hi); stroke-width: 2; }
+.fl-node rect { fill: var(--glass-2); stroke: var(--line); }
+.fl-box { fill: var(--glass); stroke: color-mix(in srgb, var(--accent-hi) 55%, var(--line)); stroke-width: 1.5; }
+.fl-name { fill: var(--text); font: 600 var(--fs-body) var(--sans); }
+.fl-sub, .fl-why { fill: var(--dim); font: var(--fs-xs) var(--sans); }
+.fl-why { font: var(--fs-2xs) var(--mono); }
+.fl-brand { fill: var(--text); font: 700 var(--fs-h4) var(--sans); }
+.fl-check { fill: var(--text); font: var(--fs-md) var(--sans); }
+.fl-verdict { font: 600 var(--fs-body) var(--mono); transform-box: fill-box; transform-origin: center; }
+.fl-ok .fl-verdict, .fl-ok .fl-why { fill: var(--ok); } .fl-bad .fl-verdict, .fl-bad .fl-why { fill: var(--bad); } .fl-warn .fl-verdict, .fl-warn .fl-why { fill: var(--warn); }
+.fl-node .fl-ping { fill: color-mix(in srgb, var(--accent-hi) 14%, transparent); stroke: var(--accent-hi); }
+.fl-ok .fl-glow { fill: color-mix(in srgb, var(--ok) 16%, transparent); stroke: var(--ok); }
+.fl-bad .fl-glow { fill: color-mix(in srgb, var(--bad) 16%, transparent); stroke: var(--bad); }
+.fl-warn .fl-glow { fill: color-mix(in srgb, var(--warn) 16%, transparent); stroke: var(--warn); }
+.flow-fln .fl-name { font-size: var(--fs-md); } .flow-fln .fl-sub { font-size: var(--fs-xs); } .flow-fln .fl-verdict { font-size: var(--fs-md); } .flow-fln .fl-why { font: var(--fs-3xs) var(--sans); } .flow-fln .fl-check { font-size: var(--fs-md); }
+/* what flow.js adds: the dot in two colours, the mark a check shows as the dot reaches it, the ring an answer throws */
+.fl-live { pointer-events: none; }
+.fl-a, .fl-ghost { fill: var(--accent-hi); }
+.fl-b { opacity: 0; } .fl-a, .fl-b { transition: opacity .2s ease-out; }
+.fl-dec .fl-a { opacity: 0; } .fl-dec .fl-b { opacity: 1; }
+.fl-b.fl-ok, .fl-ok .fl-f-disc { fill: var(--ok); } .fl-b.fl-bad, .fl-bad .fl-f-disc { fill: var(--bad); } .fl-b.fl-warn, .fl-warn .fl-f-disc { fill: var(--warn); }
+.fl-mute .fl-f-disc { fill: var(--faint); }
+.fl-f-ring, .fl-pulse { fill: none; stroke-width: 1.5; stroke: var(--faint); transform-box: fill-box; transform-origin: center; }
+.fl-ok .fl-f-ring, .fl-pulse.fl-ok { stroke: var(--ok); } .fl-bad .fl-f-ring, .fl-pulse.fl-bad { stroke: var(--bad); } .fl-warn .fl-f-ring, .fl-pulse.fl-warn { stroke: var(--warn); }
+.fl-f-b { transform-box: fill-box; transform-origin: center; }
+.fl-f-g { fill: none; stroke: var(--ink); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.fl-on .fl-check { opacity: .68; }
+.fl-on .fl-out { cursor: pointer; }
+.fl-on .fl-out:hover > rect:first-child { stroke: var(--faint); }
+@media (max-width: 700px) { .flow { margin-top: 40px; } .flow-fig { padding: 12px 8px; } .flow-flw { display: none; } .flow-fln { display: block; } .flow-head h3 { font-size: var(--fs-h2); } }
+@media (prefers-reduced-motion: reduce) { .fl-live { display: none; } .fl-a, .fl-b { transition: none; } }
 /* What a real dry run means (owner, 08.12; one short loop since 11.12): the agent's buy goes in, the swap is run on chain,
    it would fill or revert. The loop moves only transform and opacity, and under reduced motion it stands still on its last
    frame: every step lit. The details are one expander; one real answer the server writes in follows (apps/stocks-dry-run.mjs). */
@@ -1044,6 +1093,7 @@ body { counter-reset: sec; }
 .sec-eye::before { counter-increment: sec; content: counter(sec, decimal-leading-zero) " · "; color: var(--faint); }
 .sec-head h3 { font: 700 var(--fs-h2)/1.2 var(--sans); margin: 0; }
 .sec-lead { margin: 8px 0 0; max-width: 64ch; font: var(--fs-body)/1.55 var(--sans); color: var(--dim); }
+.flow-head + .sec-lead { margin: -6px 0 14px; }
 .dry-head .sec-lead { margin: -10px 0 18px; }
 .board .sec-lead { margin-top: 4px; }
 .faq h3 + .sec-lead { margin: -6px 0 14px; }

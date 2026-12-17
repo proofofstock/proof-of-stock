@@ -26,15 +26,15 @@
     },
     {
       "name": "a section fades in every time it comes back into view",
-      "find": "      if (done) return; done = true; seen.disconnect(); near.disconnect()",
-      "replace": "      done = true",
+      "find": "      if (done) return; done = true\n      seen.forEach(function (o) { o.disconnect() }); near.disconnect(); shown.disconnect()\n",
+      "replace": "      done = true\n",
       "expect": "FAIL 390: scrolled through a second time, no section fades in again"
     },
     {
       "name": "a held section is never let stand on its own",
-      "find": "      timer = window.setTimeout(function () { go(false) }, HOLD_MAX_MS)",
-      "replace": "",
-      "expect": "FAIL a section just below the screen is held, and after 1.5 s it stands"
+      "find": "    var wait = function () { window.clearTimeout(timer); timer = window.setTimeout(function () { go(false) }, HOLD_MAX_MS) }",
+      "replace": "    var wait = function () { window.clearTimeout(timer) }",
+      "expect": "FAIL ...and once a sliver of it shows with no scroll after, after 1.5 s it stands"
     },
     {
       "name": "a printed page keeps its held sections blank",
@@ -65,6 +65,24 @@
       "find": "canMove && !still.matches && !navigator.webdriver && ",
       "replace": "canMove && !still.matches && ",
       "expect": "FAIL ...and a browser driven by a program"
+    },
+    {
+      "name": "the wait starts only on a scroll, not on its first pixel showing",
+      "find": "      if (held && showing) wait()\n",
+      "replace": "",
+      "expect": "FAIL ...and once a sliver of it shows with no scroll after, after 1.5 s it stands"
+    },
+    {
+      "name": "one the reader jumps past stays held",
+      "find": "      if (el.getBoundingClientRect().bottom < 0) { go(false); return }\n",
+      "replace": "",
+      "expect": "FAIL ...and one the reader jumps past, above the screen, stands at once"
+    },
+    {
+      "name": "the old near-band timer: the wait is counted from coming close",
+      "find": "      window.addEventListener('scroll', moved, { passive: true })\n",
+      "replace": "      window.addEventListener('scroll', moved, { passive: true })\n      timer = window.setTimeout(function () { go(false) }, HOLD_MAX_MS)\n",
+      "expect": "FAIL a section just below the screen is held, and stays held while none of it shows"
     }
   ]
 }

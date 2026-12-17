@@ -172,8 +172,10 @@
     })
   }
 
-  /** The longest anything is held unseen, from the moment it is held: then it stands, whatever the observer did. */
+  /** The longest anything held stays unseen while some of it shows and the reader is not scrolling: then it stands. */
   var HOLD_MAX_MS = 1500
+  /** The $100 block plays once this much of it shows, or its share of it, whichever comes first (owner, 16.12). */
+  var SHOWN_PX = 120
   /** A reader that is a program (a crawler, a headless browser, a screenshot or preview tool). */
   var NOT_A_READER = /bot|crawl|spider|slurp|headless|lighthouse|preview|screenshot/i
   /**
@@ -190,12 +192,16 @@
   /**
    * Plays `run` once, when enough of `el` is on screen. On screen now it plays now when `onScreen` says so, else stands;
    * above the screen (the reader is past it) it does not play. Below the screen it is held unseen by `cls` on `holder`
-   * only once it is close (15% of the screen below it), and never for longer than HOLD_MAX_MS: then, or when the page is
-   * printed, it stands as written without playing.
+   * once it is close (15% of the screen below it). It plays as soon as any one of `when` says enough of it shows: for the
+   * $100 block that is 120 px of it or a share of it, whichever comes first, so neither its height nor the reader's pace
+   * decides whether it plays (owner, 16.12: on a phone, read at a reading pace, it never played: 40% of a tall block had to
+   * show within 1.5 s of it coming close). The wait is counted only while some of it shows: from its first pixel, and
+   * again from each scroll after, so a reader who keeps scrolling, however slowly, gets it played, and one who stops with
+   * it part-way in sees it stand, as written, HOLD_MAX_MS later. Passed by above, or printed, it stands at once.
    * @param {Element} el
    * @param {Element} holder  the element that carries the class
    * @param {string} cls  the class that holds it hidden until it plays
-   * @param {IntersectionObserverInit} when
+   * @param {IntersectionObserverInit[]} when  any one of these seeing it plays it
    * @param {boolean} onScreen
    * @param {() => void} run
    */
@@ -203,22 +209,37 @@
     var r = el.getBoundingClientRect()
     if (r.bottom < 0) return
     if (r.top < window.innerHeight) { if (onScreen) run(); return }
-    var done = false, timer = 0
+    var done = false, held = false, showing = false, timer = 0
+    var wait = function () { window.clearTimeout(timer); timer = window.setTimeout(function () { go(false) }, HOLD_MAX_MS) }
+    var moved = function () {
+      if (!held) return
+      if (el.getBoundingClientRect().bottom < 0) { go(false); return }
+      if (showing) wait()
+    }
     /** @param {boolean} play */
     var go = function (play) {
-      if (done) return; done = true; seen.disconnect(); near.disconnect()
+      if (done) return; done = true
+      seen.forEach(function (o) { o.disconnect() }); near.disconnect(); shown.disconnect()
+      window.removeEventListener('scroll', moved)
       window.clearTimeout(timer)
       holder.classList.remove(cls)
       if (play) run()
     }
-    var seen = new IntersectionObserver(function (es) { if (es.some(function (e) { return e.isIntersecting })) go(true) }, when)
+    var seen = when.map(function (w) {
+      return new IntersectionObserver(function (es) { if (es.some(function (e) { return e.isIntersecting })) go(true) }, w)
+    })
     var near = new IntersectionObserver(function (es) {
-      if (done || !es.some(function (e) { return e.isIntersecting })) return
-      near.disconnect()
+      if (done || held || !es.some(function (e) { return e.isIntersecting })) return
+      held = true
       holder.classList.add(cls)
-      timer = window.setTimeout(function () { go(false) }, HOLD_MAX_MS)
+      window.addEventListener('scroll', moved, { passive: true })
     }, { rootMargin: '0px 0px 15% 0px' })
-    seen.observe(el); near.observe(el)
+    // Its first pixel on screen starts the wait, however it got there: a scroll, or the page above it changing height.
+    var shown = new IntersectionObserver(function (es) {
+      showing = es.some(function (e) { return e.isIntersecting })
+      if (held && showing) wait()
+    }, { threshold: 0 })
+    seen.forEach(function (o) { o.observe(el) }); near.observe(el); shown.observe(el)
     stands.push(function () { go(false) })
   }
 
@@ -226,7 +247,7 @@
   function revealSections () {
     if (!mayHold) return
     all(document, '.sec').forEach(function (sec) {
-      once(sec, sec, 'sec-wait', { rootMargin: '0px 0px -8% 0px' }, false, function () {
+      once(sec, sec, 'sec-wait', [{ rootMargin: '0px 0px -8% 0px' }], false, function () {
         play(sec, [{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], 0, 560)
       })
     })
@@ -237,8 +258,8 @@
     if (!mayHold) return
     var hero = /** @type {HTMLElement | null} */ (b.querySelector('.cmp-hero'))
     var table = /** @type {HTMLElement | null} */ (b.querySelector('.cmp-vs'))
-    if (hero) once(hero, b, 'cmp-wait-hero', { threshold: 0.4 }, true, function () { playHero(b) })
-    if (table) once(table, b, 'cmp-wait-table', { threshold: 0.15 }, true, function () { playTable(b) })
+    if (hero) once(hero, b, 'cmp-wait-hero', [{ rootMargin: '0px 0px -' + SHOWN_PX + 'px 0px' }, { threshold: 0.4 }], true, function () { playHero(b) })
+    if (table) once(table, b, 'cmp-wait-table', [{ rootMargin: '0px 0px -' + SHOWN_PX + 'px 0px' }, { threshold: 0.15 }], true, function () { playTable(b) })
   }
 
   // ── a fresh answer ────────────────────────────────────────────────────────────────────────────────────────────────

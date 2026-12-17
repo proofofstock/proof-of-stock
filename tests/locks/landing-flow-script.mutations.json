@@ -1,0 +1,52 @@
+{
+  "_finding": "08.12: the script that moves dots through the landing's How it works picture must cost nothing and respect the reader: transform and opacity only, nothing with prefers-reduced-motion, a hidden tab or the picture off screen, and every dot removed.",
+  "target": "apps/stocks-web/flow.js",
+  "runner": [
+    "node",
+    "apps/landing-flow.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "it moves for a reader who asked for less motion",
+      "find": "seen && !document.hidden && !still.matches",
+      "replace": "seen && !document.hidden",
+      "expect": "FAIL nothing moves with prefers-reduced-motion"
+    },
+    {
+      "name": "it moves in a hidden tab",
+      "find": "seen && !document.hidden && !still.matches",
+      "replace": "seen && !still.matches",
+      "expect": "FAIL nothing moves while the tab is hidden"
+    },
+    {
+      "name": "it moves while off screen",
+      "find": "seen && !document.hidden && !still.matches",
+      "replace": "(seen || true) && !document.hidden && !still.matches",
+      "expect": "FAIL nothing moves while the picture is off screen"
+    },
+    {
+      "name": "a paint property is animated",
+      "find": "[{ opacity: 0 }, { opacity: 1, offset: 0.25 }, { opacity: 0 }], { duration: 620 }",
+      "replace": "[{ fill: 'red' }, { opacity: 0 }], { duration: 620 }",
+      "expect": "FAIL only transform and opacity ever move"
+    },
+    {
+      "name": "the dots are never removed",
+      "find": "if (dots.parentNode) live.removeChild(dots); ",
+      "replace": "",
+      "expect": "FAIL every dot removes itself"
+    },
+    {
+      "name": "a tap draws while the picture is switched off",
+      "find": "if (!on || (ev.type === 'pointerenter'",
+      "replace": "if ((ev.type === 'pointerenter'",
+      "expect": "FAIL and a tap then sends nothing"
+    },
+    {
+      "name": "a reason that is not a plain code is drawn anyway",
+      "find": " && /^[a-z_]*$/.test(e.why) })",
+      "replace": " })",
+      "expect": "FAIL a sample it cannot read is dropped"
+    }
+  ]
+}

@@ -26,7 +26,7 @@ console.log('one gap between sections')
   check('the gap is set once, 112-128 px on a wide screen and 64-72 px on a phone', wide >= 112 && wide <= 128 && phone >= 64 && phone <= 72 && css.split('--sec-gap:').length === 3, `${wide} ${phone}`)
   check('every section takes it, after every section\'s own margin, so none keeps an old one', /\n\.sec \{ position: relative; margin-top: var\(--sec-gap\); \}/.test(block) && css.lastIndexOf('.sec {') > css.lastIndexOf('.faq {') && css.lastIndexOf('.sec {') > css.lastIndexOf('.foot {'))
   const secs = [...html.matchAll(/<(section|div|footer) class="((?:[^"]* )?sec(?: [^"]*)?)"/g)].map((m) => m[2])
-  check('six sections and the footer take it (16.12, after the home cuts)', secs.length === 7 && secs[secs.length - 1] === 'site-foot foot sec', secs.join(' | '))
+  check('seven sections and the footer take it (16.12: after the home cuts, with how it works back)', secs.length === 8 && secs[secs.length - 1] === 'site-foot foot sec', secs.join(' | '))
 }
 
 console.log('each section opens the same way')
@@ -35,8 +35,8 @@ console.log('each section opens the same way')
   const starts = [...html.matchAll(/\n {2}<(?:section|div|footer) class="(?:[^"]* )?sec[ "]/g)].map((m) => m.index)
   const groups = starts.map((s, i) => html.slice(s, starts[i + 1] ?? html.length))
   const open = groups.slice(0, -1)
-  const bad = open.filter((g) => !/<p class="sec-eye" aria-hidden="true">[A-Za-z -]+<\/p>\s*(?:<div class="(?:dry|board)-head">\s*)?<h3[ >]/.test(g))
-  check('an eyebrow, then the heading, in every section but the footer', open.length === 6 && bad.length === 0, bad.map((g) => g.slice(0, 80)).join(' | '))
+  const bad = open.filter((g) => !/<p class="sec-eye" aria-hidden="true">[A-Za-z -]+<\/p>\s*(?:<div class="(?:flow|dry|board)-head">\s*)?<h3[ >]/.test(g))
+  check('an eyebrow, then the heading, in every section but the footer', open.length === 7 && bad.length === 0, bad.map((g) => g.slice(0, 80)).join(' | '))
   check('...with a lead line after the heading', open.every((g) => /<p class="sec-lead">|<div class="why-text">[\s\S]*?<\/h3>\s*<p>/.test(g)))
   check('the eyebrows are numbered by a counter, never by digits in the page, and screen readers skip them', [...html.matchAll(/<p class="sec-eye" aria-hidden="true">([^<]*)<\/p>/g)].every((m) => !/\d/.test(m[1])) && /body \{ counter-reset: sec; \}/.test(block) && /\.sec-eye::before \{ counter-increment: sec; content: counter\(sec, decimal-leading-zero\) " · ";/.test(block))
 }
@@ -51,7 +51,11 @@ check('nothing in the page is written held unseen', !/sec-wait|cmp-wait/.test(ht
 check('only the script holds a section unseen, and only until it comes in', /\n\.sec-wait \{ opacity: 0; \}/.test(block) && /once\(sec, sec, 'sec-wait'/.test(code) && /holder\.classList\.remove\(cls\)/.test(code))
 // Outside review of #569: a held section must never stay blank for a reader the observer does not serve.
 check('nothing is held for a program, a page opened scrolled or at a link, or a printed page', /!navigator\.webdriver && !NOT_A_READER\.test\(navigator\.userAgent \|\| ''\) &&\n\s*window\.scrollY === 0 && !location\.hash/.test(code) && /var NOT_A_READER = \/[^/\n]*bot[^/\n]*crawl[^/\n]*headless[^/\n]*screenshot[^/\n]*\/i/.test(code) && /window\.addEventListener\('beforeprint', function \(\) \{ stands\.forEach\(function \(f\) \{ f\(\) \}\) \}\)/.test(code))
-check('...and never for long: held only once it is close, and let stand after at most 1.5 s', /var HOLD_MAX_MS = (\d+)/.test(code) && Number(code.match(/var HOLD_MAX_MS = (\d+)/)[1]) <= 1500 && /holder\.classList\.add\(cls\)\n\s*timer = window\.setTimeout\(function \(\) \{ go\(false\) \}, HOLD_MAX_MS\)/.test(code) && /rootMargin: '0px 0px 15% 0px'/.test(code) && !/\n {4}holder\.classList\.add\(cls\)\n {4}var done/.test(code))
+check('...and never for long: held only once it is close, and let stand after at most 1.5 s of some of it showing with no scroll, or at once when passed by', /var HOLD_MAX_MS = (\d+)/.test(code) && Number(code.match(/var HOLD_MAX_MS = (\d+)/)[1]) <= 1500 && /var wait = function \(\) \{ window\.clearTimeout\(timer\); timer = window\.setTimeout\(function \(\) \{ go\(false\) \}, HOLD_MAX_MS\) \}/.test(code) && /if \(el\.getBoundingClientRect\(\)\.bottom < 0\) \{ go\(false\); return \}\n\s*if \(showing\) wait\(\)/.test(code) && /showing = es\.some\(function \(e\) \{ return e\.isIntersecting \}\)\n\s*if \(held && showing\) wait\(\)\n\s*\}, \{ threshold: 0 \}\)/.test(code) && /rootMargin: '0px 0px 15% 0px'/.test(code) && !/\n {4}holder\.classList\.add\(cls\)\n {4}var done/.test(code))
+// Owner, 16.12: on a phone, at a reading pace, the $100 block never played. It plays on 120 px of it or its share,
+// whichever comes first, and the wait is counted from its first pixel on screen, not from coming close.
+check('the $100 block plays once 120 px of it shows or its share, whichever first: its height and the reader\'s pace decide nothing', /var SHOWN_PX = 120\n/.test(code) && /once\(hero, b, 'cmp-wait-hero', \[\{ rootMargin: '0px 0px -' \+ SHOWN_PX \+ 'px 0px' \}, \{ threshold: 0\.4 \}\]/.test(code) && /once\(table, b, 'cmp-wait-table', \[\{ rootMargin: '0px 0px -' \+ SHOWN_PX \+ 'px 0px' \}, \{ threshold: 0\.15 \}\]/.test(code) && /var seen = when\.map\(/.test(code))
+check('...and coming close only holds it: no wait is counted before it shows', /held = true\n\s*holder\.classList\.add\(cls\)\n\s*window\.addEventListener\('scroll', moved, \{ passive: true \}\)\n\s*\}, \{ rootMargin: '0px 0px 15% 0px' \}\)/.test(code))
 check('never for prefers-reduced-motion, in the script and in the stylesheet', /var mayHold = canMove && !still\.matches && /.test(code) && /function revealSections \(\) \{\n {4}if \(!mayHold\) return/.test(code) && /@media \(prefers-reduced-motion: reduce\) \{ \.sec-wait \{ opacity: 1; \} \}/.test(block))
 check('a section rises by transform and opacity only, 12-16 px', /play\(sec, \[\{ opacity: 0, transform: 'translateY\((1[2-6])px\)' \}, \{ opacity: 1, transform: 'none' \}\]/.test(code))
 

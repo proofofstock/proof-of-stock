@@ -1350,7 +1350,8 @@
 ;(function () {
   function landingAnchors(win, opts) {
     // Old links to sections that are now pages of their own (home cuts, 16.12). A stub on the page keeps the old id and
-    // names the page in data-moved (#how, the drawing of how it works); #pay, where the page carries no paid-pass line
+    // names the page in data-moved (#how did so from 16.12 until its drawing came back the same day; none does now);
+    // #pay, where the page carries no paid-pass line
     // (a host without the payment module), has no stub and is sent on from here.
     const MOVED = { pay: 'docs/how-to/pay-per-call.md' }
     const o = Object.assign({ settleMs: 10000, gap: 12 }, opts)
