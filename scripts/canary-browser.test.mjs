@@ -32,10 +32,11 @@ check('...and still no secret in it', !/secrets\./.test(wf))
 
 console.log('a run against this app with no data')
 const CANDIDATES = [process.env.CHROME_BIN, 'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].filter(Boolean)
-const hasBrowser = CANDIDATES.some((p) => { try { return fs.statSync(p).isFile() } catch (_) { return false } }) && typeof WebSocket === 'function'
+// POS_BROWSER_TEST=off: no browser here, whatever is installed (the deploy gate on the host, scripts/deploy.sh).
+const hasBrowser = process.env.POS_BROWSER_TEST !== 'off' && CANDIDATES.some((p) => { try { return fs.statSync(p).isFile() } catch (_) { return false } }) && typeof WebSocket === 'function'
 if (!hasBrowser) {
   if (process.env.POS_BROWSER_TEST === 'required') check('a browser to run the canary in', false, 'none found (set CHROME_BIN)')
-  else console.log('  SKIP no Chrome, Edge or Chromium found (set CHROME_BIN)')
+  else console.log(`  SKIP ${process.env.POS_BROWSER_TEST === 'off' ? 'POS_BROWSER_TEST=off' : 'no Chrome, Edge or Chromium found (set CHROME_BIN)'}`)
 } else {
   const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-canary-browser-'))
   const port = await new Promise((resolve) => { const srv = net.createServer().listen(0, '127.0.0.1', () => { const p = srv.address().port; srv.close(() => resolve(p)) }) })

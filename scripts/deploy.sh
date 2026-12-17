@@ -21,8 +21,10 @@
 #   is and passes the hash; the archive (<incoming dir>.tar) is checked against it here and the release is unpacked from
 #   that archive, never copied from a directory anyone could have written into meanwhile. The hash is kept in the
 #   release as .release-archive-sha256.
-# ⚠ The gate runs the test suite without POS_BROWSER_TEST=required: the host has no Chromium, so the browser suite says SKIP
-#   here. It runs as required in the public repository's CI (scripts/export-public.sh), which every release passes first.
+# ⚠ The gate runs the test suite with POS_BROWSER_TEST=off: every browser suite says SKIP here, whatever is installed.
+#   The browser suites run as required in the public repository's CI (scripts/export-public.sh), which every release
+#   passes first. The host has Chrome since 17.12, for the host canary (stp-canary.service) only: a host that has a
+#   browser must not change the gate, whose fonts and user differ from CI's and would fail layouts that CI passes.
 set -eu
 
 BASE=${STP_BASE:-/opt/stp}
@@ -84,7 +86,7 @@ if [ ! -f "$REL/.release-sha" ]; then
   sh "$REL.tmp/scripts/host-files.sh" copy "$BASE" "$REL.tmp"
   ( cd "$REL.tmp" && npm ci --omit=dev --no-audit --no-fund --loglevel=error )
   echo "gate: npm test in the release"
-  ( cd "$REL.tmp" && npm test ) > "$BASE/gate-$SHORT.log" 2>&1 || { tail -30 "$BASE/gate-$SHORT.log"; echo "GATE FAILED: nothing switched"; exit 1; }
+  ( cd "$REL.tmp" && POS_BROWSER_TEST=off npm test ) > "$BASE/gate-$SHORT.log" 2>&1 || { tail -30 "$BASE/gate-$SHORT.log"; echo "GATE FAILED: nothing switched"; exit 1; }
   tail -1 "$BASE/gate-$SHORT.log"
   printf '%s\n' "$FULL" > "$REL.tmp/.release-sha"
   rm -rf "$REL"; mv "$REL.tmp" "$REL"

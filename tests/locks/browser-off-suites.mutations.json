@@ -1,0 +1,17 @@
+{
+  "_finding": "17.12: under POS_BROWSER_TEST=off (the deploy gate) every browser suite skips, whatever is installed.",
+  "target": "apps/impostors-layout-browser.test.mjs",
+  "runner": [
+    "node",
+    "scripts/browser-off.test.mjs"
+  ],
+  "timeoutMs": 300000,
+  "mutations": [
+    {
+      "name": "the impostors layout suite ignores off",
+      "find": "const BROWSER = process.env.POS_BROWSER_TEST === 'off' ? null : CANDIDATES.find(",
+      "replace": "const BROWSER = CANDIDATES.find(",
+      "expect": "FAIL apps/impostors-layout-browser.test.mjs: POS_BROWSER_TEST=off skips it"
+    }
+  ]
+}

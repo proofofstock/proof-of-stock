@@ -49,10 +49,11 @@ const CANDIDATES = [
   '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/snap/bin/chromium',
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
 ].filter(Boolean)
-const BROWSER = CANDIDATES.find((p) => { try { return fs.statSync(p).isFile() } catch (_) { return false } })
+// POS_BROWSER_TEST=off: no browser here, whatever is installed (the deploy gate on the host, scripts/deploy.sh).
+const BROWSER = process.env.POS_BROWSER_TEST === 'off' ? null : CANDIDATES.find((p) => { try { return fs.statSync(p).isFile() } catch (_) { return false } })
 const REQUIRED = process.env.POS_BROWSER_TEST === 'required' || process.argv.includes('--required')
 if (!BROWSER || typeof WebSocket !== 'function') {
-  const why = !BROWSER ? 'no Chrome, Edge or Chromium found (set CHROME_BIN)' : 'this Node has no WebSocket'
+  const why = !BROWSER ? (process.env.POS_BROWSER_TEST === 'off' ? 'POS_BROWSER_TEST=off' : 'no Chrome, Edge or Chromium found (set CHROME_BIN)') : 'this Node has no WebSocket'
   if (REQUIRED) { console.log('  FAIL ' + why); process.exit(1) }
   console.log(`  SKIP the browser test: ${why}\n\n0 passed, 0 failed`)
   process.exit(0)

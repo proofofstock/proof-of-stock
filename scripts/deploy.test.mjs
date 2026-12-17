@@ -38,7 +38,8 @@ console.log('ship.sh proves the tree: hashed here, checked there before it is un
 
 console.log('deploy.sh, statically')
 {
-  check('the gate is said to run without the browser suite required, and why', /POS_BROWSER_TEST=required: the host has no Chromium/.test(DEPLOY))
+  check('the gate runs npm test with POS_BROWSER_TEST=off: no browser suite on the host, even one that has Chrome (17.12)', /\( cd "\$REL\.tmp" && POS_BROWSER_TEST=off npm test \)/.test(DEPLOY) && DEPLOY.split('\n').filter((l) => !/^\s*(#|echo )/.test(l) && /npm test/.test(l)).every((l) => /POS_BROWSER_TEST=off npm test/.test(l)))
+  check('...and says why, and that a host with a browser must not change it', /a host that has a\n#\s+browser must not change the gate/.test(DEPLOY))
   check('a release is unpacked from the checked archive, never copied from the incoming directory', !/cp -a "\$SRC"/.test(DEPLOY) && DEPLOY.indexOf('sha256sum -c --status') > 0 && DEPLOY.indexOf('sha256sum -c --status') < DEPLOY.indexOf('tar -x -C "$REL.tmp" -f "$PRIV/archive.tar"'))
   check('...and the private copy is removed however the script ends', DEPLOY.indexOf(`trap '[ -z "$PRIV" ] || rm -rf "$PRIV"' EXIT`) > 0 && DEPLOY.indexOf(`trap '[ -z "$PRIV" ] || rm -rf "$PRIV"' EXIT`) < DEPLOY.indexOf('PRIV=$(mktemp -d'))
   check('...from one private copy, the same bytes checked and unpacked', /PRIV=\$\(mktemp -d "\$BASE\/\.archive\.XXXXXX"\)\n  cp "\$TAR" "\$PRIV\/archive\.tar"\n/.test(DEPLOY) && /sha256sum -c --status - \|\| \{ rm -rf "\$PRIV"/.test(DEPLOY) && !/tar -x -C "\$REL\.tmp" -f "\$TAR"/.test(DEPLOY))

@@ -1,0 +1,16 @@
+{
+  "_finding": "17.12: the host got Chrome for the host canary, and the deploy gate's npm test began running the browser suites there, where the fonts and user are not CI's. The gate sets POS_BROWSER_TEST=off, and every browser suite skips under it.",
+  "target": "scripts/deploy.sh",
+  "runner": [
+    "node",
+    "scripts/deploy.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the gate runs the browser suites",
+      "find": "( cd \"$REL.tmp\" && POS_BROWSER_TEST=off npm test )",
+      "replace": "( cd \"$REL.tmp\" && npm test )",
+      "expect": "FAIL the gate runs npm test with POS_BROWSER_TEST=off"
+    }
+  ]
+}
