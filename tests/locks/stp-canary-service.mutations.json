@@ -1,0 +1,28 @@
+{
+  "_finding": "Outside review of #568, 17.12: the browser canary runs Chrome with --no-sandbox, so it runs as its own user, holds no secret and sees no home.",
+  "target": "deployment/systemd/stp-canary.service",
+  "runner": [
+    "node",
+    "scripts/stocks/host-canary.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the canary runs as pos",
+      "find": "User=stp-canary\nGroup=stp-canary\n",
+      "replace": "User=pos\nGroup=pos\n",
+      "expect": "FAIL ...its environment is exactly"
+    },
+    {
+      "name": "the canary is given an environment file",
+      "find": "Environment=HOME=/tmp\n",
+      "replace": "Environment=HOME=/tmp\nEnvironmentFile=/etc/pos/alert.env\n",
+      "expect": "FAIL ...holds no secret"
+    },
+    {
+      "name": "the canary sees pos's home",
+      "find": "ProtectHome=yes",
+      "replace": "ProtectHome=read-only",
+      "expect": "FAIL ...its environment is exactly"
+    }
+  ]
+}

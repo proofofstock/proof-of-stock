@@ -169,9 +169,11 @@ try {
     if (!await until(`document.readyState === 'complete' && !!document.querySelector('.ir-table tbody tr')`)) { check(`/impostors at ${w}: loads`, false); continue }
     await js('document.fonts ? document.fonts.ready.then(() => true) : true')
     // Measured in the site's own fonts, the same on every machine, never a machine's fallback.
-    const fonts = await js(`[...document.fonts].filter((x) => x.status !== 'loaded').map((x) => x.family + ' ' + x.status)`)
-    const used = await js(`document.fonts.check('16px Onest') && document.fonts.check('16px "Martian Mono"')`)
-    check(`/impostors at ${w}: in the site's own fonts (Onest, Martian Mono), loaded`, used && !fonts.some((x) => / error$/.test(x)), fonts.join(', '))
+    // Each family declared by the page (@font-face) with a face loaded: document.fonts.check() alone is true for a family
+    // with no face at all (outside review of #580), so a stylesheet that stopped declaring them would pass.
+    const faces = await js(`[...document.fonts].map((x) => [x.family.replace(/["']/g, ''), x.status])`)
+    const own = ['Onest', 'Martian Mono'].every((fam) => faces.some(([f, st]) => f === fam && st === 'loaded'))
+    check(`/impostors at ${w}: in the site's own fonts (Onest, Martian Mono), declared and loaded`, own && !faces.some(([, st]) => st === 'error'), JSON.stringify(faces))
     await sleep(200)
     const m = await js(MEASURE)
     check(`/impostors at ${w}: as wide as the screen, nothing past its edges`, m.inner === w && m.scrollWidth <= w && m.n === 0, JSON.stringify({ inner: m.inner, sw: m.scrollWidth, page: m.page }))

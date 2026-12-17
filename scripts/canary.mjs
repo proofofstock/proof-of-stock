@@ -121,7 +121,9 @@ export async function runCanary ({ site = 'https://proofofstock.com', oldHost = 
     return { ok: r.status === 200 && t.includes('Proof of Stock'), detail: `HTTP ${r.status}` }
   })
   await run(CDN_INJECTED_CHECK, async () => {
-    const r = await fetchImpl(S + '/', { signal: AbortSignal.timeout(20_000), headers: { 'user-agent': CANARY_UA } })
+    // Asked as a browser asks for a page: Cloudflare injects only into a response to a request that accepts HTML (17.12:
+    // without the header the page came back clean while every visitor's console showed the refusal).
+    const r = await fetchImpl(S + '/', { signal: AbortSignal.timeout(20_000), headers: { 'user-agent': CANARY_UA, accept: 'text/html,application/xhtml+xml' } })
     const t = await r.text()
     const hit = CDN_INJECTED.find((x) => t.includes(x))
     return { ok: r.status === 200 && !hit, detail: hit ? `${hit} is in the page: turn off Cloudflare's Web Analytics automatic setup for the zone (the CSP refuses it on every page)` : `HTTP ${r.status}` }

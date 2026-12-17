@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import net from 'node:net'
 import http from 'node:http'
-import { CHECK_NAMES, KNOWN_NOISE, isNoise, lineOf, annotationOf, runBrowserCanary } from './canary-browser.mjs'
+import { CHECK_NAMES, EXPECTED, KNOWN_NOISE, isNoise, lineOf, annotationOf, runBrowserCanary } from './canary-browser.mjs'
 import { createStocksWeb } from '../apps/stocks-web.mjs'
 
 let passed = 0, failed = 0
@@ -19,7 +19,10 @@ check('five checks, the ones the owner asked for, in order', CHECK_NAMES.join() 
 check('a failure line names the check and the URL, and says why', lineOf('/now ranks at least one token on base', 'https://proofofstock.com/now#base', false, '0 rows') === '  FAIL /now ranks at least one token on base (https://proofofstock.com/now#base): 0 rows')
 const ann = annotationOf('x', 'https://proofofstock.com/demo', 'a::b\nc')
 check('...and its GitHub annotation too, on one line, with no second command smuggled in by the detail', ann.startsWith('::error title=canary: x::https://proofofstock.com/demo ') && ann.split('::').length === 3 && !ann.includes('\n'), ann)
-check('only Cloudflare\'s beacon is known noise (decided 16.12: turned off at the edge; scripts/canary.mjs fails on it on its own)', KNOWN_NOISE.length === 2 && isNoise("Loading the script 'https://static.cloudflareinsights.com/beacon.min.js/v1' violates") && !isNoise("Connecting to 'https://mainnet.base.org/' violates") && !isNoise("Connecting to 'https://api.coinbase.com/v1/tokenized-stocks' violates") && !isNoise("Loading the script 'https://cdn.example.net/tag.js' violates the following Content Security Policy directive: \"script-src 'self'\""))
+const BEACON_LINE = "Loading the script 'https://static.cloudflareinsights.com/beacon.min.js/vce7018' violates the following Content Security Policy directive: \"script-src 'self'\". Note that 'script-src-elem' was not explicitly set, so 'script-src' is used as a fallback. The action has been blocked."
+check('only the refusal of Cloudflare\'s beacon is known noise (decided 16.12; scripts/canary.mjs fails on it on its own), as the browser logs it and as the page\'s CSP event says it', isNoise(BEACON_LINE) && isNoise(BEACON_LINE + ' @ https://proofofstock.com/demo') && isNoise('CSP refused script-src-elem https://static.cloudflareinsights.com/beacon.min.js/vce7018') && KNOWN_NOISE.length === 3)
+check('...never a refusal of Base\'s RPC, even one that names the beacon too', !isNoise("Connecting to 'https://mainnet.base.org/' violates the following Content Security Policy directive: \"connect-src 'self'\". (cloudflareinsights.com/beacon)") && !isNoise('CSP refused connect-src https://mainnet.base.org/') && !isNoise(BEACON_LINE.replace('The action', 'https://mainnet.base.org/ The action')))
+check('...nor a script from any other host, nor the beacon\'s host doing anything but load that script', !isNoise("Loading the script 'https://cdn.example.net/tag.js' violates the following Content Security Policy directive: \"script-src 'self'\".") && !isNoise("Connecting to 'https://static.cloudflareinsights.com/cdn-cgi/rum' violates the following Content Security Policy directive: \"connect-src 'self'\".") && !isNoise("Connecting to 'https://api.coinbase.com/v1/tokenized-stocks' violates") && !isNoise(''))
 
 console.log('the workflow: one step per check, each run whatever the one before it did')
 const wf = fs.readFileSync(new URL('../.github/workflows/canary.yml', import.meta.url), 'utf8')
@@ -48,24 +51,77 @@ if (!hasBrowser) {
     const empties = res.filter((r) => /ranks at least one token/.test(r.name))
     check('with no readings, /now ranks nothing, and the canary fails on every chain', empties.length === 2 && empties.every((r) => !r.ok), JSON.stringify(res))
     check('...each failure line naming the chain\'s URL, with an annotation under it', lines.some((l) => /^ {2}FAIL \/now ranks at least one token on base \(http:\/\/127\.0\.0\.1:\d+\/now#base\): no section for it$/.test(l)) && lines.some((l) => l.startsWith('::error title=canary: /now ranks at least one token on robinhood::')), lines.join('\n'))
-    check('...and that the page lists neither chain', res.some((r) => r.name === '/now lists both chains' && !r.ok && r.detail === '[]'), JSON.stringify(res))
-    // The /impostors bug of 16.12, made small: a table wider than its box, the box clipping it. Then the fix: the box scrolls.
-    let wrap = 'hidden'
-    const rows = Array.from({ length: 4 }, (_, i) => `<tr><td>row ${i}</td><td style="white-space:nowrap">${'6,668 wallets · 4,109 real · $2,267,874.12 '.repeat(3)}</td></tr>`).join('')
-    const page = (p) => p === '/impostors'
-      ? `<!doctype html><html><head><meta name="viewport" content="width=device-width"></head><body style="margin:0"><main style="max-width:900px;margin:auto"><div class="ir-wrap" style="overflow-x:${wrap}"><table class="ir-table">${rows}</table></div></main></body></html>`
-      : '<!doctype html><html><head><meta name="viewport" content="width=device-width"></head><body><p>home</p></body></html>'
-    const site = http.createServer((req, res) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end(page(new URL(req.url, 'http://x').pathname)) })
+    check('...and that the page lists neither chain', res.some((r) => r.name === '/now lists both chains' && !r.ok), JSON.stringify(res))
+    // A made-up site on the loopback, small copies of the pages the checks read, each way a check must go red, and the
+    // way it stays green. Every lock on a check's rule is reachable from here (outside review of #568).
+    const mode = { home: 'fine', impostors: 'clipped', now: 'one-empty', demo: 'good', typed: 'good' }
+    const head = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>fixture</title></head><body style="margin:0">'
+    const wide = '7,777 wallets · 5,555 real · $3,333,333.33 '.repeat(6)
+    const passport = (sym, verdict) => `<div class="block"><div class="echo"><b></b><span>${sym.replace(/c$/, '')}</span></div><div class="card is-ok"><div class="cardhead"><div><h2>${sym} · made up</h2></div><span class="verdict">${verdict}</span></div></div></div>`
+    const pages = {
+      '/': () => head + `<main><section id="log" class="log">${''}</section><form id="prompt"><input id="cmd"></form>`
+        + (mode.home === 'wide' ? '<div style="width:2000px;height:10px">wide</div>' : '')
+        + (mode.home === 'self-cut' ? `<table><tr><td style="display:block;max-width:200px;overflow:hidden;white-space:nowrap">${wide}</td></tr></table>` : '')
+        + `<script>
+          const log = document.getElementById('log'), q = new URLSearchParams(location.search).get('base')
+          if (q) log.insertAdjacentHTML('beforeend', ${JSON.stringify(passport('NVDAc', 'Issuer-listed'))})
+          document.getElementById('prompt').addEventListener('submit', (e) => { e.preventDefault()
+            log.insertAdjacentHTML('beforeend', ${JSON.stringify(mode.typed)} === 'good' ? ${JSON.stringify(passport('TSLAc', 'Issuer-listed'))}
+              : '<div class="block"><div class="echo"><span>TSLA</span></div><p>TSLAc could not be read (HTTP 429)</p></div>') })
+        </script></main></body></html>`,
+      '/impostors': () => mode.impostors === 'down' ? null
+        : head + `<main style="max-width:900px;margin:auto"><div class="ir-wrap" style="overflow-x:${mode.impostors === 'clipped' ? 'hidden' : 'auto'}"><table class="ir-table"><tbody>${Array.from({ length: 4 }, (_, i) => `<tr><td>row ${i}</td><td style="white-space:nowrap">${wide}</td></tr>`).join('')}</tbody></table></div></main></body></html>`,
+      '/now': () => head + '<main>' + [['base', 2], ['robinhood', mode.now === 'one-empty' ? 0 : 1]].map(([id, n]) => `<section class="nw-chain" id="${id}"><table class="nw-now"><tbody>${'<tr><td>x</td></tr>'.repeat(n)}</tbody></table></section>`).join('') + '</main></body></html>',
+      '/demo': () => head + `<main><p id="dm-noscript">needs script</p><button class="dm-chip" data-ticker="NVDA">NVIDIA</button><button id="dm-run">run</button><button class="dm-view" data-view="trader">trader</button><ul id="dm-log"></ul><script>
+          document.getElementById('dm-noscript').hidden = true
+          const card = (who, tone, text) => '<li class="dm-card ' + tone + '"><span class="dm-who">' + who + '</span><div class="dm-body"><p>' + text + '</p></div></li>'
+          document.getElementById('dm-run').addEventListener('click', (e) => { e.target.disabled = true; setTimeout(() => {
+            document.getElementById('dm-log').insertAdjacentHTML('beforeend', card('Original', 'ok', 'The original: NVDAc, found by Proof of Stock.')
+              + (${JSON.stringify(mode.demo)} === 'good' ? card('Quote', 'ok', 'Proof of Stock\\'s simulated buy: inside my limit.') + card('Swap', 'sim', 'Swap simulated.')
+                : card('Quote', 'warn', 'The simulated buy could not be made: busy.') + card('Stopped', 'warn', 'I stop here.')))
+            e.target.disabled = false }, 200) })
+        </script></main></body></html>`,
+    }
+    const site = http.createServer((req, res) => {
+      const p = new URL(req.url, 'http://x').pathname, body = pages[p] ? pages[p]() : null
+      if (p === '/impostors' && !body) { res.writeHead(502, { 'content-type': 'text/html' }); res.end('<!doctype html><title>502</title><h1>502 Bad Gateway</h1>'); return }
+      res.writeHead(body ? 200 : 204, body ? { 'content-type': 'text/html' } : {}); res.end(body || '')
+    })
     await new Promise((r) => site.listen(0, '127.0.0.1', r))
     const base = `http://127.0.0.1:${site.address().port}`
+    const quiet = (names) => runBrowserCanary({ names, site: base, log: () => {} })
+    const at = (rs, re) => rs.filter((r) => re.test(r.name))
     try {
-      const cutRun = await runBrowserCanary({ names: ['overflow'], site: base, log: () => {} })
-      const imp = cutRun.filter((r) => r.url.endsWith('/impostors'))
-      check('the overflow check goes red on a table cut by its box (the /impostors bug), at both widths, naming the box', imp.length === 2 && imp.every((r) => !r.ok && /cut by div\.ir-wrap/.test(r.detail)), JSON.stringify(imp))
-      check('...while a page with nothing cut stays green', cutRun.filter((r) => r.url === base + '/').every((r) => r.ok), JSON.stringify(cutRun))
-      wrap = 'auto'
-      const held = await runBrowserCanary({ names: ['overflow'], site: base, log: () => {} })
-      check('...and the same table in a box that scrolls is held whole: green', held.every((r) => r.ok), JSON.stringify(held))
+      let r = await quiet(['overflow'])
+      check('the overflow check goes red on a table cut by its box (the /impostors bug), at both widths, naming the box', at(r, /^\/impostors fits/).length === 2 && at(r, /^\/impostors fits/).every((x) => !x.ok && /cut by div\.ir-wrap/.test(x.detail)), JSON.stringify(r))
+      check('...while a page with nothing cut stays green', at(r, /^\/ fits/).length === 2 && at(r, /^\/ fits/).every((x) => x.ok), JSON.stringify(r))
+      mode.impostors = 'scrolls'
+      r = await quiet(['overflow'])
+      check('...and the same table in a box that scrolls is held whole: green', r.length === 4 && r.every((x) => x.ok), JSON.stringify(r))
+      mode.home = 'wide'
+      r = await quiet(['overflow'])
+      check('...a page wider than the window is red, naming the element past the edge', at(r, /^\/ fits a 390/).every((x) => !x.ok && /page \d+ px in 390; div to 2000/.test(x.detail)) && at(r, /^\/ fits a 1280/).every((x) => !x.ok), JSON.stringify(at(r, /^\/ fits/)))
+      mode.home = 'self-cut'
+      r = await quiet(['overflow'])
+      check('...a table cell that cuts its own text, with no ellipsis to say so, is red', at(r, /^\/ fits a 1280/).every((x) => !x.ok && /td cuts its own text/.test(x.detail)), JSON.stringify(at(r, /^\/ fits/)))
+      mode.home = 'fine'; mode.impostors = 'down'
+      r = await quiet(['overflow'])
+      check('...and a page that answers an error, never the page it measures, is red too: "did not come up"', at(r, /^\/impostors fits/).length === 2 && at(r, /^\/impostors fits/).every((x) => !x.ok && /did not come up with the report's table/.test(x.detail)), JSON.stringify(r))
+      r = await quiet(['now'])
+      check('/now with a section whose table has no rows is red for that chain, green for the one with rows', at(r, /ranks at least one token on base/).every((x) => x.ok) && at(r, /ranks at least one token on robinhood/).every((x) => !x.ok && x.detail === '0 rows') && r.find((x) => x.name === '/now lists both chains').ok, JSON.stringify(r))
+      r = await quiet(['demo'])
+      check('the Demo Agent with the quote, the swap simulated and nothing stopped: green', r.length === 3 && r.every((x) => x.ok), JSON.stringify(r))
+      mode.demo = 'refused'
+      r = await quiet(['demo'])
+      check('..."The simulated buy could not be made", then a stop: the buy is red, words or not', at(r, /reaches the simulated buy/).length === 1 && at(r, /reaches the simulated buy/).every((x) => !x.ok), JSON.stringify(r))
+      r = await quiet(['terminal'])
+      check('the terminal: the linked passport and the typed one, each read from its own answer: green', at(r, /passport/).length === 2 && r.every((x) => x.ok), JSON.stringify(r))
+      mode.typed = 'unreadable'
+      r = await quiet(['terminal'])
+      check('...a typed TSLA that could not be read is red, though the NVDAc passport above still says Issuer-listed', at(r, /typed TSLA/).length === 1 && at(r, /typed TSLA/).every((x) => !x.ok && /could not be read/.test(x.detail)), JSON.stringify(r))
+      mode.demo = 'good'; mode.typed = 'good'; mode.impostors = 'scrolls'
+      const every = await quiet(CHECK_NAMES)
+      check('every name a group must answer is one its check gives (host-canary counts the rest missing)', Object.entries(EXPECTED).every(([g, names]) => names.every((n) => every.some((x) => x.name === n))) && Object.keys(EXPECTED).join() === CHECK_NAMES.join(), JSON.stringify(every.map((x) => x.name)))
     } finally { site.close() }
   } finally {
     await app.stop()

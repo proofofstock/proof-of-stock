@@ -59,6 +59,18 @@
       "find": "    </figure>\n",
       "replace": "    </figure>\n    <div class=\"flow-cards\"><article class=\"flow-card\"><h4>Guard</h4><p><a href=\"docs/how-to/check-before-buy.md\">Check before a buy</a></p></article></div>\n",
       "expect": "FAIL the drawing only: no cards under it"
+    },
+    {
+      "name": "a check is drawn off the rail",
+      "find": "<circle class=\"fl-st\" cx=\"456\" cy=\"150\"",
+      "replace": "<circle class=\"fl-st\" cx=\"456\" cy=\"170\"",
+      "expect": "FAIL flw: every check stands on the rail"
+    },
+    {
+      "name": "a wire on the phone leads from the wrong asker",
+      "find": "<path id=\"fln-i0\" class=\"fl-wire\" d=\"M60 64",
+      "replace": "<path id=\"fln-i0\" class=\"fl-wire\" d=\"M180 64",
+      "expect": "FAIL fln: each sample leaves from the asker it names"
     }
   ]
 }

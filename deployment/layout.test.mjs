@@ -75,7 +75,7 @@ console.log('every unit')
   check('the units are all here', ['stp-web.service', 'stp-peg.service', 'stp-impostors.service', 'stp-mirror.service', 'stp-anchor.service', 'stp-anchor-mirror.service', 'stp-health.service', 'stp-alert@.service', 'pos-backup.service'].every((u) => units[u]), Object.keys(units).join())
   for (const [name, text] of Object.entries(units)) {
     const user = values(text, 'User')
-    check(`${name}: runs as a dedicated user, never root`, user.length === 1 && ['pos', 'pos-backup'].includes(user[0]) && values(text, 'Group')[0] === user[0], user.join())
+    check(`${name}: runs as a dedicated user, never root`, user.length === 1 && (name === 'stp-canary.service' ? user[0] === 'stp-canary' : ['pos', 'pos-backup'].includes(user[0])) && values(text, 'Group')[0] === user[0], user.join())
     check(`${name}: the file system is read-only to it except what it names`, values(text, 'ProtectSystem').join() === 'strict' && values(text, 'NoNewPrivileges').join() === 'true')
     const writes = [...words(text, 'ReadWritePaths'), ...words(text, 'StateDirectory').map((d) => '/var/lib/' + d), ...words(text, 'CacheDirectory').map((d) => '/var/cache/' + d)]
     check(`${name}: writes nothing under /var/lib/stp or /root`, writes.every((p) => !OLD.test(p)), writes.join(' '))

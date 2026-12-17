@@ -35,6 +35,12 @@
       "find": "'--no-sandbox', ",
       "replace": "",
       "expect": "FAIL the runner flags are there"
+    },
+    {
+      "name": "CI skips even when the browser test is required",
+      "find": "if (env.CI && env.POS_BROWSER_TEST !== 'required') {",
+      "replace": "if (env.CI) {",
+      "expect": "FAIL two failures in CI with POS_BROWSER_TEST=required are a failure"
     }
   ]
 }

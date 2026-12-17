@@ -997,7 +997,7 @@ export function canaryChecks ({ newestAt = null, error = null, now, maxAgeS = CA
   if (Array.isArray(runs) && runs.length >= inARow) {
     const last = runs.slice(0, inARow), failed = last.every((r) => r && r.conclusion !== 'success')
     out.push({ key: 'canary:failed', bad: failed, text: failed
-      ? `the outside canary failed ${inARow} runs in a row (newest: ${last[0].conclusion || 'no conclusion'}${last[0].url ? ', ' + last[0].url : ''}).${Array.isArray(failedSteps) && failedSteps.length ? ` Failed: ${failedSteps.join('; ')}.` : ''} It checks the site as a stranger would: read what it says.`
+      ? `the outside canary failed ${inARow} runs in a row (newest: ${last[0].conclusion || 'no conclusion'}${last[0].url ? ', ' + last[0].url : ''}).${Array.isArray(failedSteps) && failedSteps.length ? ` Failed: ${failedSteps.slice(0, 6).map((x) => alertText(x, 120)).join('; ')}${failedSteps.length > 6 ? `; and ${failedSteps.length - 6} more` : ''}.` : ''} It checks the site as a stranger would: read what it says.`
       : 'the outside canary passes again.' })
   }
   return out
@@ -1027,6 +1027,14 @@ export const canaryRunsOf = (j) => (j && Array.isArray(j.workflow_runs) ? j.work
 export const HOST_CANARY_STATE = '/var/lib/stp-canary/state.json'
 export const HOST_CANARY_MAX_AGE_MS = 90 * 60e3
 const plainText = (x, n) => String(x ?? '').replace(/[^\x20-\x7e]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n)
+// Text a page or GitHub controls (a console line names the URL it refused; a step's name), on its way to Telegram
+// (outside review of #568): no markup (tags, angle brackets, backticks), no live link to a host that is not ours or a
+// service we name (its dots become "(.)", so Telegram does not make it a link), plain ASCII, and capped. Telegram gets
+// it with no parse mode (scripts/lib/alert.mjs).
+const OUR_HOSTS = /^(?:[a-z0-9-]+\.)*(?:proofofstock\.com|base\.org|coinbase\.com|cloudflareinsights\.com|github\.com|127\.0\.0\.1)$/i
+export const alertText = (x, n) => plainText(String(x ?? '')
+  .replace(/<[^>\n]{0,300}>/g, ' ').replace(/[<>`]/g, ' ')
+  .replace(/\b(?:[a-z][a-z0-9+.-]*:\/\/)?((?:[a-z0-9-]+\.)+(?:[a-z]{2,24}|\d{1,3}))(?![a-z0-9-])/gi, (m, host) => (/[a-z]:\/\//i.test(m) || /\.(?:com|net|org|io|xyz|app|dev|co|me|info|link|site|online|ru|cn|top)$/i.test(host)) && !OUR_HOSTS.test(host) ? m.replace(/\./g, '(.)') : m), n)
 /** The host canary's file: { state } or { error }. Never throws. */
 export function readHostCanary (file = process.env.STP_HOST_CANARY_STATE || HOST_CANARY_STATE) {
   try {
@@ -1049,7 +1057,7 @@ export function hostCanaryChecks ({ state = null, error = null, now, maxAgeMs = 
   if (!old) {
     const failed = state.failed.map((x) => (x && typeof x === 'object' ? x : { name: 'a failure the file could not describe', url: '' }))
     out.push({ key: 'host-canary:failed', bad: failed.length > 0, text: failed.length
-      ? `the browser canary failed on the live site, twice a minute apart: ${failed.slice(0, 4).map((x) => `${plainText(x.name, 120)} (${plainText(x.url, 120)})${x.detail ? ': ' + plainText(x.detail, 160) : ''}`).join('; ')}${failed.length > 4 ? `; and ${failed.length - 4} more` : ''}.`
+      ? `the browser canary failed on the live site, twice a minute apart: ${failed.slice(0, 4).map((x) => `${alertText(x.name, 120)} (${alertText(x.url, 120)})${x.detail ? ': ' + alertText(x.detail, 160) : ''}`).join('; ')}${failed.length > 4 ? `; and ${failed.length - 4} more` : ''}.`
       : 'the browser canary passes on the live site again.' })
   }
   return out

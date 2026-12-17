@@ -1,7 +1,8 @@
 // scripts/browser-off.test.mjs: POS_BROWSER_TEST=off, the deploy gate's setting (scripts/deploy.sh). Every browser
 // suite says SKIP and passes under it, whatever is installed: the host has Chrome since 17.12 (for the host canary), and
 // its fonts and user are not CI's. Under POS_BROWSER_TEST=required a browser that will not start is still a failure.
-// Each suite is run with CHROME_BIN naming a "browser" (Node itself), so only `off` can make it skip.
+// Each suite is run with CHROME_BIN naming a "browser" that will not start (Node itself): under off it skips and says
+// why; with neither setting, and in CI under required, it fails and never skips.
 // Run: node scripts/browser-off.test.mjs
 import fs from 'node:fs'
 import path from 'node:path'
@@ -16,22 +17,32 @@ const files = []
 const walk = (d) => { for (const n of fs.readdirSync(d)) { if (n === 'node_modules' || n.startsWith('.')) continue; const p = path.join(d, n); if (fs.statSync(p).isDirectory()) walk(p); else if (n.endsWith('.test.mjs')) files.push(p.split(path.sep).join('/')) } }
 walk('.')
 const self = 'scripts/browser-off.test.mjs'
-const suites = files.filter((f) => f !== self && f !== 'apps/demo-browser-launch.test.mjs' && /CHROME_FLAGS|launchBrowser|chrome\.exe|google-chrome/.test(fs.readFileSync(f, 'utf8')))
-check('the browser suites are found (nine as of 17.12)', suites.length >= 9, suites.join(' '))
+// Found by any way of driving a browser (Chrome's flags, the launcher, a browser's path or name, the DevTools protocol),
+// not by one spelling (outside review of #578), and never fewer than the ones known on 17.12.
+const DRIVES = /CHROME_FLAGS|launchBrowser|chrome\.exe|google-chrome|chromium|msedge|DevToolsActivePort|webSocketDebuggerUrl|remote-debugging|puppeteer|playwright/i
+// Not suites: the launcher's and the teardown's unit tests drive fakes; the two skip tests run a suite as a child.
+const NOT_SUITES = new Set([self, 'apps/demo-browser-launch.test.mjs', 'apps/browser-teardown.test.mjs', 'apps/demo-csp-browser-skip.test.mjs', 'packages/buy-skill/buy-stock-token/scripts/page-browser-cleanup.test.mjs'])
+const suites = files.filter((f) => !NOT_SUITES.has(f) && DRIVES.test(fs.readFileSync(f, 'utf8')))
+const KNOWN = ['apps/demo-browser.test.mjs', 'apps/demo-csp-browser.test.mjs', 'apps/impostors-layout-browser.test.mjs', 'apps/landing-ledger-motion-browser.test.mjs', 'apps/landing-rhythm-browser.test.mjs', 'apps/layout-overflow-browser.test.mjs', 'apps/stats-layout-browser.test.mjs', 'packages/buy-skill/buy-stock-token/scripts/page-browser.test.mjs', 'scripts/canary-browser.test.mjs']
+check('every browser suite known on 17.12 is found, and any new one with them', KNOWN.every((k) => suites.includes(k)), suites.join(' '))
 
 const run = (file, extra) => {
   const env = { ...process.env, CHROME_BIN: process.execPath, ...extra }
   for (const k of ['CI', 'POS_BROWSER_TEST']) if (!(k in extra)) delete env[k]
-  return spawnSync(process.execPath, [file], { env, encoding: 'utf8', timeout: 60_000 })
+  const r = spawnSync(process.execPath, [file], { env, encoding: 'utf8', timeout: 120_000 })
+  return { status: r.status, out: (r.stdout || '') + (r.stderr || '') }
 }
 for (const f of suites) {
-  const r = run(f, { POS_BROWSER_TEST: 'off' })
-  const out = (r.stdout || '') + (r.stderr || '')
-  check(`${f}: POS_BROWSER_TEST=off skips it and passes, with a browser on the path`, r.status === 0 && /SKIP/.test(out) && !/\n {2}FAIL /.test(out), `exit ${r.status}: ${out.slice(-240)}`)
+  // Under off: skipped for that reason and no other (a skip for any other reason is red here, outside review of #578).
+  const off = run(f, { POS_BROWSER_TEST: 'off' })
+  check(`${f}: POS_BROWSER_TEST=off skips it, saying so, and passes, with a browser on the path`, off.status === 0 && /SKIP[^\n]*POS_BROWSER_TEST=off/.test(off.out) && !/\n {2}FAIL /.test(off.out), `exit ${off.status}: ${off.out.slice(-240)}`)
+  // A browser that will not start, outside CI: a failure, never a skip; nothing but off makes it skip.
+  const dead = run(f, {})
+  check(`${f}: ...with neither, a browser that will not start fails it, never a skip`, dead.status !== 0 && !/SKIP/.test(dead.out), `exit ${dead.status}: ${dead.out.slice(-240)}`)
+  // ...and in CI under required, the same.
+  const req = run(f, { POS_BROWSER_TEST: 'required', CI: 'true' })
+  check(`${f}: ...in CI under POS_BROWSER_TEST=required too`, req.status !== 0 && !/SKIP/.test(req.out), `exit ${req.status}: ${req.out.slice(-240)}`)
 }
-
-const req = run('apps/demo-csp-browser.test.mjs', { POS_BROWSER_TEST: 'required', CI: 'true' })
-check('POS_BROWSER_TEST=required with a browser that will not start is still a failure, never a skip', req.status !== 0 && !/SKIP/.test(req.stdout || ''), `exit ${req.status}: ${(req.stdout || '').slice(-200)}`)
 
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

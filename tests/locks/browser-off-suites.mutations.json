@@ -5,13 +5,19 @@
     "node",
     "scripts/browser-off.test.mjs"
   ],
-  "timeoutMs": 300000,
+  "timeoutMs": 900000,
   "mutations": [
     {
       "name": "the impostors layout suite ignores off",
       "find": "const BROWSER = process.env.POS_BROWSER_TEST === 'off' ? null : CANDIDATES.find(",
       "replace": "const BROWSER = CANDIDATES.find(",
       "expect": "FAIL apps/impostors-layout-browser.test.mjs: POS_BROWSER_TEST=off skips it"
+    },
+    {
+      "name": "the impostors layout suite skips under off without saying why",
+      "find": "(process.env.POS_BROWSER_TEST === 'off' ? 'POS_BROWSER_TEST=off' : 'no Chrome, Edge or Chromium found (set CHROME_BIN)')",
+      "replace": "'no Chrome, Edge or Chromium found (set CHROME_BIN)'",
+      "expect": "FAIL apps/impostors-layout-browser.test.mjs: POS_BROWSER_TEST=off skips it, saying so"
     }
   ]
 }

@@ -26,8 +26,8 @@
     },
     {
       "name": "the alert leaves the URL out",
-      "find": "`${plainText(x.name, 120)} (${plainText(x.url, 120)})",
-      "replace": "`${plainText(x.name, 120)}",
+      "find": "`${alertText(x.name, 120)} (${alertText(x.url, 120)})",
+      "replace": "`${alertText(x.name, 120)}",
       "expect": "FAIL a fresh file with a failure"
     },
     {
@@ -35,6 +35,12 @@
       "find": "export const hostCanaryWhole = (st) => !!st && typeof st === 'object' && !Array.isArray(st) && typeof st.at === 'string' && Number.isFinite(Date.parse(st.at)) && Number.isSafeInteger(st.checks) && st.checks > 0 && Array.isArray(st.failed)",
       "replace": "export const hostCanaryWhole = (st) => !!st && typeof st === 'object' && Number.isFinite(Date.parse(st.at)) && Array.isArray(st.failed)",
       "expect": "FAIL a state of no checks count"
+    },
+    {
+      "name": "page text reaches Telegram as it is",
+      "find": "${x.detail ? ': ' + alertText(x.detail, 160) : ''}",
+      "replace": "${x.detail ? ': ' + String(x.detail) : ''}",
+      "expect": "FAIL a console line on its way to Telegram"
     }
   ]
 }

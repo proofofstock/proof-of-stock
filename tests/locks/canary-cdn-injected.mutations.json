@@ -11,6 +11,12 @@
       "find": "    const hit = CDN_INJECTED.find((x) => t.includes(x))",
       "replace": "    const hit = null",
       "expect": "FAIL the page check for an edge-injected script fails"
+    },
+    {
+      "name": "the page is asked for without accepting HTML",
+      "find": "headers: { 'user-agent': CANARY_UA, accept: 'text/html,application/xhtml+xml' } })",
+      "replace": "headers: { 'user-agent': CANARY_UA } })",
+      "expect": "FAIL the page check for an edge-injected script fails"
     }
   ]
 }

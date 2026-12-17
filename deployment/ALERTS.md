@@ -284,12 +284,15 @@ Chrome as a visitor would (`scripts/canary-browser.mjs`: the Demo Agent with NVI
 `/var/lib/stp-canary/state.json`. `stp-health` reads that file on the same host and tells:
 
 - `host-canary:failed`: a check failed twice, a minute apart. The alert names each check, its URL and the reason (a
-  console error, a refused request such as `mainnet.base.org`, the agent's stop).
+  console error, a refused request such as `mainnet.base.org`, the agent's stop). The reason is text the page controls: it reaches
+  Telegram as plain ASCII with no markup, capped, and a host that is not ours or a named service has its dots written
+  `(.)`, so it is not a link (`alertText` in `scripts/stocks/health-check.mjs`).
 - `host-canary:stale`: the file is older than 90 minutes, missing or unreadable. The timer stopped, or Chrome no longer
   starts.
 
 So a page that stops working is told within about 45 minutes (the timer's half hour, a minute's retry, then the next
-`stp-health` pass). No token, no secret: the unit asks the public site what any browser asks, and reads none of our data.
+`stp-health` pass). No token, no secret: the unit asks the public site what any browser asks, as its own user `stp-canary`, which owns
+nothing of ours.
 
 It must run on the host `stp-health` runs on, which reads the file. As root, after the release that carries it:
 
@@ -297,6 +300,9 @@ It must run on the host `stp-health` runs on, which reads the file. As root, aft
 command -v google-chrome google-chrome-stable chromium chromium-browser   # one path wanted; none: install Chrome first
 # Google's deb, not the snap: a snap's Chromium does not start under the unit's sandbox.
 #   install the google-chrome-stable package from Google's apt repository (https://www.google.com/linux/linux_signing_key.pub)
+# Its own user (Chrome runs with --no-sandbox; this user owns nothing of ours). It must be able to read the release:
+id stp-canary >/dev/null 2>&1 || useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin stp-canary
+sudo -u stp-canary test -r /opt/stp/current/scripts/stocks/host-canary.mjs && echo readable   # want: readable
 install -m 0644 /opt/stp/current/deployment/systemd/stp-canary.service /opt/stp/current/deployment/systemd/stp-canary.timer /etc/systemd/system/
 systemctl daemon-reload && systemctl enable --now stp-canary.timer
 systemctl start stp-canary.service; journalctl -u stp-canary -n 20 --no-pager   # want: "host canary: N passed, 0 failed"

@@ -20,16 +20,18 @@ Environment=STP_HOST_CANARY_STATE=/var/lib/stp-canary/state.json
 # unit's own private /tmp, removed when it ends.
 Environment=HOME=/tmp
 ExecStart=/usr/bin/node scripts/stocks/host-canary.mjs
-User=pos
-Group=pos
+# Its own user, not pos (outside review of #568): Chrome runs with --no-sandbox and reads pages that carry on-chain
+# strings, so a renderer escape lands as a user that owns nothing of ours, not as the one our data and secrets belong to.
+User=stp-canary
+Group=stp-canary
 Nice=10
 NoNewPrivileges=true
 CapabilityBoundingSet=
 AmbientCapabilities=
 ProtectSystem=strict
 InaccessiblePaths=-/etc/pos -/etc/stp -/var/lib/pos -/var/lib/stp -/var/lib/stp-alerts -/var/lib/stp-x402 -/var/lib/stp-paid
-InaccessiblePaths=-/var/lib/stp-impostor-buyers
-ProtectHome=read-only
+InaccessiblePaths=-/var/lib/stp-impostor-buyers -/var/lib/pos-backup -/var/backups
+ProtectHome=yes
 PrivateTmp=true
 PrivateDevices=true
 ProtectKernelTunables=true
@@ -43,9 +45,13 @@ RestrictSUIDSGID=true
 LockPersonality=true
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
 SystemCallArchitectures=native
-# Not set, on purpose: MemoryDenyWriteExecute (Chrome's JavaScript compiler writes code), RestrictNamespaces and
+# Not set, on purpose: an address filter (IPAddressDeny cannot keep loopback out without cutting the canary off from
+# its own Chrome, which it drives over 127.0.0.1), MemoryDenyWriteExecute (Chrome's JavaScript compiler writes code), RestrictNamespaces and
 # SystemCallFilter (Chrome runs with --no-sandbox, but its zygote and GPU process use calls outside @system-service).
 StateDirectory=stp-canary
+# stp-health (as pos) reads the state: the directory is open to read, the file is written 0644, and it holds only check
+# names, URLs and short reasons.
+StateDirectoryMode=0755
 ReadWritePaths=/var/lib/stp-canary
 # Five checks, each its own browser, and a minute's wait before a failed one is asked again: a few minutes at most.
 TimeoutStartSec=10min

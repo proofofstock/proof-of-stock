@@ -24,5 +24,6 @@
       "replace": "        run: node scripts/canary-browser.mjs demo\n",
       "expect": "FAIL demo: a step named by what it looks at"
     }
-  ]
+  ],
+  "timeoutMs": 420000
 }

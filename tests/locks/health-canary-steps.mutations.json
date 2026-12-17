@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "the alert leaves the failed steps out",
-      "find": "${Array.isArray(failedSteps) && failedSteps.length ? ` Failed: ${failedSteps.join('; ')}.` : ''}",
-      "replace": "",
+      "find": "${Array.isArray(failedSteps) && failedSteps.length ? ` Failed: ${failedSteps.slice(0, 6)",
+      "replace": "${false ? ` Failed: ${failedSteps.slice(0, 6)",
       "expect": "FAIL ...and the alert names them"
     },
     {
@@ -29,6 +29,12 @@
       "find": "const STEP_NOT_PASSED = new Set(['failure', 'timed_out', 'cancelled'])",
       "replace": "const STEP_NOT_PASSED = new Set(['failure'])",
       "expect": "FAIL a step killed by its timeout, or cancelled, is named too"
+    },
+    {
+      "name": "step names reach Telegram as they are, all of them",
+      "find": "failedSteps.slice(0, 6).map((x) => alertText(x, 120)).join('; ')",
+      "replace": "failedSteps.join('; ')",
+      "expect": "FAIL step names on their way to Telegram"
     }
   ]
 }

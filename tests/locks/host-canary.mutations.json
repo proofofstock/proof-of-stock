@@ -29,6 +29,12 @@
       "find": "    final = results.map((r) => (r.ok || !passedAgain.has(r.group + '\\u0000' + r.name) ? r : { ...r, ok: true }))",
       "replace": "    final = results.map((r) => (r.ok || (passedAgain.has(r.group + '\\u0000' + r.name) || !second.some((x) => x.name === r.name)) ? { ...r, ok: true } : r))",
       "expect": "FAIL ...and a second pass that could not ask it"
+    },
+    {
+      "name": "a group owes no check",
+      "find": "const missing = (expected[group] || []).filter((n) => !got.some((r) => r.name === n))",
+      "replace": "const missing = []",
+      "expect": "FAIL a group that answers with nothing fails"
     }
   ]
 }

@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { hostCanary, writeState, groupsOf } from './host-canary.mjs'
+import { EXPECTED } from '../canary-browser.mjs'
 import { hostCanaryChecks, readHostCanary, HOST_CANARY_MAX_AGE_MS } from './health-check.mjs'
 import { levelOf } from '../lib/severity.mjs'
 
@@ -21,22 +22,30 @@ console.log('a pass: every check, a failed one asked once more a minute later')
     if (n === 'demo') return [{ name: 'the Demo Agent finds NVIDIA\'s original', url: 'https://proofofstock.com/demo', ok: seen[n] > 1, detail: 'Could not check' }]
     if (n === 'now') return [{ name: '/now ranks at least one token on base', url: 'https://proofofstock.com/now#base', ok: false, detail: '0 rows‮' }]
     return [{ name: n, url: 'https://proofofstock.com/', ok: true }] }
-  const st = await hostCanary({ run, names: ['demo', 'terminal', 'now'], wait: async (ms) => { waits.push(ms) }, now: () => Date.parse('2026-12-16T18:00:00Z') })
+  const st = await hostCanary({ run, names: ['demo', 'terminal', 'now'], expected: {}, wait: async (ms) => { waits.push(ms) }, now: () => Date.parse('2026-12-16T18:00:00Z') })
   check('each check once, then only the failed ones again, after one wait of a minute', asked.join() === 'demo,terminal,now,demo,now' && waits.join() === '60000', asked.join() + ' / ' + waits.join())
   check('a check that passes when asked again is not a failure (one slow answer is not an alarm)', !st.failed.some((f) => /Demo Agent/.test(f.name)))
   check('...one that failed both times is, with its URL and the reason, in plain text', st.failed.length === 1 && st.failed[0].url === 'https://proofofstock.com/now#base' && st.failed[0].detail === '0 rows', JSON.stringify(st.failed))
   check('the pass is dated, counted, and not ok', st.at === '2026-12-16T18:00:00.000Z' && st.checks === 3 && st.ok === false)
-  const clean = await hostCanary({ run: async ({ names }) => [{ name: names[0], url: 'u', ok: true }], names: ['exam'], wait: async () => { throw new Error('no wait when all passed') } })
+  const clean = await hostCanary({ run: async ({ names }) => [{ name: names[0], url: 'u', ok: true }], names: ['exam'], expected: {}, wait: async () => { throw new Error('no wait when all passed') } })
   check('all passing: no second round, ok', clean.ok && clean.failed.length === 0)
   // Per check, not per group: in one group, A fails both times, B only the first; then a second pass that cannot start.
   let n2 = 0
-  const pair = await hostCanary({ names: ['demo'], wait: async () => {}, run: async () => (++n2 === 1
+  const pair = await hostCanary({ names: ['demo'], expected: {}, wait: async () => {}, run: async () => (++n2 === 1
     ? [{ name: 'A', url: 'u', ok: false, detail: 'first' }, { name: 'B', url: 'u', ok: false, detail: 'first' }, { name: 'C', url: 'u', ok: true }]
     : [{ name: 'A', url: 'u', ok: false, detail: 'second' }, { name: 'B', url: 'u', ok: true }, { name: 'C', url: 'u', ok: false, detail: 'only second' }]) })
   check('each check of a group counts on its own: failed both times is a failure, failed once is not', pair.failed.map((f) => f.name).join() === 'A' && pair.checks === 3, JSON.stringify(pair.failed))
   let n3 = 0
-  const dead = await hostCanary({ names: ['demo'], wait: async () => {}, run: async () => (++n3 === 1 ? [{ name: 'A', url: 'u', ok: false, detail: 'first' }] : [{ name: 'the browser starts', url: 'u', ok: false, detail: 'no Chrome' }]) })
+  const dead = await hostCanary({ names: ['demo'], expected: {}, wait: async () => {}, run: async () => (++n3 === 1 ? [{ name: 'A', url: 'u', ok: false, detail: 'first' }] : [{ name: 'the browser starts', url: 'u', ok: false, detail: 'no Chrome' }]) })
   check('...and a second pass that could not ask it (no browser) keeps the first failure: never cleared unconfirmed', dead.failed.map((f) => f.name).join() === 'A', JSON.stringify(dead.failed))
+  // A group that answers with nothing, or without one of the checks it owes, has not passed: by the real list.
+  const silent = await hostCanary({ names: ['now', 'exam'], wait: async () => {}, run: async ({ names }) => (names[0] === 'now' ? [] : [{ name: EXPECTED.exam[0], url: 'u', ok: true }]) })
+  check('a group that answers with nothing fails, each check it owes named', !silent.ok && silent.failed.map((f) => f.name).join() === EXPECTED.now.join() && silent.failed.every((f) => f.detail === 'the check gave no answer') && silent.checks === EXPECTED.now.length + 1, JSON.stringify(silent))
+  const less = await hostCanary({ names: ['terminal'], wait: async () => {}, run: async () => [{ name: EXPECTED.terminal[0], url: 'u', ok: true }, { name: 'the terminal: no console error and no CSP refusal', url: 'u', ok: true }] })
+  check('...and one that answers with less (the typed lookup never ran) fails on what is missing', !less.ok && less.failed.map((f) => f.name).join() === EXPECTED.terminal[1], JSON.stringify(less.failed))
+  let n4 = 0
+  const late = await hostCanary({ names: ['now'], wait: async () => {}, run: async () => (++n4 === 1 ? [] : EXPECTED.now.map((name) => ({ name, url: 'u', ok: true }))) })
+  check('...while a group silent once and whole a minute later passes (it was asked again)', late.ok && late.checks === EXPECTED.now.length, JSON.stringify(late))
   check('groups are the failed checks\' own', groupsOf([{ group: 'a', ok: true }, { group: 'b', ok: false }, { group: 'b', ok: false }]).join() === 'b')
 }
 
@@ -70,6 +79,10 @@ console.log('its file, and what stp-health tells of it')
   check('...an array on disk is read as no state at all', readHostCanary(path.join(dir, 'arr.json')).error === 'not an object')
   fs.writeFileSync(path.join(dir, 'blocker'), 'x')
   check('a state that cannot be written says so (exit 1, and stp-health then says stale)', writeState(path.join(dir, 'blocker', 'state.json'), fresh) === false)
+  // What a page controls reaches the owner's Telegram as plain, short text, with no live link to a stranger's host.
+  const hostile = hostCanaryChecks({ state: { at: fresh.at, checks: 14, failed: [{ name: 'the Demo Agent: no console error and no CSP refusal', url: 'https://proofofstock.com/demo', detail: "Loading the script 'https://evil.example/x.js' <a href=\"https://evil.example\">click</a> `code` " + 'y'.repeat(400) }] }, now: NOW })
+  const said = by(hostile, 'host-canary:failed').text
+  check('a console line on its way to Telegram: no markup, a stranger\'s host not a link, our site left as it is, capped', !/[<>`]/.test(said) && !/evil\.example/.test(said) && /evil\(\.\)example/.test(said) && /https:\/\/proofofstock\.com\/demo/.test(said) && said.length < 420, said)
   check('both are told at once, as the other canary alerts are (medium)', levelOf('host-canary:failed') === 'medium' && levelOf('host-canary:stale') === 'medium')
   fs.rmSync(dir, { recursive: true, force: true })
 }
@@ -82,7 +95,7 @@ console.log('the units')
   const lines = (t, k) => t.split('\n').filter((l) => l.startsWith(k + '=')).map((l) => l.slice(k.length + 1))
   check('every 30 minutes', lines(timer, 'OnCalendar').join() === '*:7/30' && lines(timer, 'Unit').join() === 'stp-canary.service')
   check('it runs the host canary and writes its own directory only, the file stp-health reads', lines(unit, 'ExecStart').join() === '/usr/bin/node scripts/stocks/host-canary.mjs' && lines(unit, 'StateDirectory').join() === 'stp-canary' && lines(unit, 'ReadWritePaths').join() === '/var/lib/stp-canary' && lines(unit, 'Environment').includes('STP_HOST_CANARY_STATE=/var/lib/stp-canary/state.json'))
-  check('...its environment is exactly its state file and a private home, as pos, read-only, no new privileges', lines(unit, 'Environment').sort().join() === 'HOME=/tmp,STP_HOST_CANARY_STATE=/var/lib/stp-canary/state.json' && lines(unit, 'User').join() === 'pos' && lines(unit, 'ProtectSystem').join() === 'strict' && lines(unit, 'NoNewPrivileges').join() === 'true' && lines(unit, 'PrivateTmp').join() === 'true', lines(unit, 'Environment').join())
+  check('...its environment is exactly its state file and a private home, as its own user stp-canary (not pos), no home, read-only, no new privileges', lines(unit, 'Environment').sort().join() === 'HOME=/tmp,STP_HOST_CANARY_STATE=/var/lib/stp-canary/state.json' && lines(unit, 'User').join() === 'stp-canary' && lines(unit, 'Group').join() === 'stp-canary' && lines(unit, 'ProtectHome').join() === 'yes' && lines(unit, 'ProtectSystem').join() === 'strict' && lines(unit, 'NoNewPrivileges').join() === 'true' && lines(unit, 'PrivateTmp').join() === 'true', lines(unit, 'Environment').join())
   check('...holds no secret: no environment file, no credential, and none of our data', !lines(unit, 'EnvironmentFile').length && !lines(unit, 'LoadCredential').length && ['-/etc/pos', '-/etc/stp', '-/var/lib/pos', '-/var/lib/stp-alerts', '-/var/lib/stp-impostor-buyers'].every((p) => lines(unit, 'InaccessiblePaths').join(' ').split(' ').includes(p)))
   check('stp-health reads the file where the canary writes it (its default), and is not given a way to write it', !/stp-canary/.test(lines(health, 'ReadWritePaths').join(' ')) && !lines(health, 'Environment').some((e) => e.startsWith('STP_HOST_CANARY_STATE=') && e !== 'STP_HOST_CANARY_STATE=/var/lib/stp-canary/state.json'))
 }

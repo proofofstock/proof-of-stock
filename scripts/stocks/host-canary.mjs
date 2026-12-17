@@ -17,7 +17,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { runBrowserCanary, CHECK_NAMES, SITE } from '../canary-browser.mjs'
+import { runBrowserCanary, CHECK_NAMES, EXPECTED, SITE } from '../canary-browser.mjs'
 
 export const HOST_CANARY_STATE = '/var/lib/stp-canary/state.json'
 export const RETRY_MS = 60e3
@@ -30,8 +30,14 @@ export const groupsOf = (results) => [...new Set(results.filter((r) => !r.ok).ma
  * One pass: every group, then the failed groups once more after retryMs; a check fails only if it failed both times.
  * @returns {{ at, site, ok, checks, failed: [{ name, url, detail }] }}
  */
-export async function hostCanary ({ run = runBrowserCanary, site = SITE, names = CHECK_NAMES, retryMs = RETRY_MS, wait = (ms) => new Promise((r) => setTimeout(r, ms)), now = () => Date.now(), log = () => {} } = {}) {
-  const tag = async (group) => (await run({ names: [group], site, log })).map((r) => ({ ...r, group }))
+export async function hostCanary ({ run = runBrowserCanary, site = SITE, names = CHECK_NAMES, expected = EXPECTED, retryMs = RETRY_MS, wait = (ms) => new Promise((r) => setTimeout(r, ms)), now = () => Date.now(), log = () => {} } = {}) {
+  // A group's answer, with every check it owes (EXPECTED) that it did not give counted as failed (outside review of
+  // #568): a group that answers with nothing, or with less, has not passed.
+  const tag = async (group) => {
+    const got = (await run({ names: [group], site, log })).map((r) => ({ ...r, group }))
+    const missing = (expected[group] || []).filter((n) => !got.some((r) => r.name === n))
+    return [...got, ...missing.map((name) => ({ name, url: site, ok: false, detail: 'the check gave no answer', group }))]
+  }
   const results = []
   for (const g of names) results.push(...await tag(g))
   // A check fails only if it failed both times, each check on its own (outside review of #568): a group asked again is

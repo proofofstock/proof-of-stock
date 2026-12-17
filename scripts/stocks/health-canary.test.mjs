@@ -31,6 +31,11 @@ const named = by(canaryChecks({ newestAt: RECENT, now: NOW, runs: [{ conclusion:
 check('...and the alert names them, with the run linked', named.bad && named.text.includes('Failed: browser: /demo picks NVIDIA') && named.text.includes('/now ranks') && named.text.includes(URL1), named.text)
 check('...a step name is plain text, cut short, at most five', canaryFailedSteps({ jobs: [{ steps: Array.from({ length: 8 }, (_, i) => ({ name: 'x\u202e'.repeat(80) + i, conclusion: 'failure' })) }] }).every((n) => n.length <= 100 && !/\u202e/.test(n)) && canaryFailedSteps({ jobs: [{ steps: Array.from({ length: 8 }, (_, i) => ({ name: 's' + i, conclusion: 'failure' })) }] }).length === 5)
 const hung = canaryFailedSteps({ jobs: [{ steps: [{ name: 'browser: /demo picks NVIDIA', conclusion: 'timed_out' }, { name: 'browser: /now ranks', conclusion: 'cancelled' }, { name: 'browser: the exam chip', conclusion: 'skipped' }, { name: 'site: answers', conclusion: 'success' }] }] })
+{
+  const many = canaryChecks({ newestAt: RECENT, now: NOW, runs: [{ id: 2, conclusion: 'failure' }, { id: 1, conclusion: 'failure' }], failedSteps: ['browser: <b>bold</b> `x`', ...Array.from({ length: 9 }, (_, i) => 'browser: step ' + i + ' at https://evil.example/' + i)] })
+  const t = many.find((c) => c.key === 'canary:failed').text
+  check('step names on their way to Telegram: no markup, no live link to a stranger\'s host, six at most and how many more', !/[<>`]/.test(t) && !/evil\.example/.test(t) && /and 4 more/.test(t), t)
+}
 check('a step killed by its timeout, or cancelled, is named too, with how it ended; a skipped one is not', JSON.stringify(hung) === JSON.stringify(['browser: /demo picks NVIDIA (timed out)', 'browser: /now ranks (cancelled)']), JSON.stringify(hung))
 check('...a jobs answer that is not one: no names, and the alert still goes out', canaryFailedSteps({}) === null && by(canaryChecks({ newestAt: RECENT, now: NOW, runs: [{ conclusion: 'failure' }, { conclusion: 'failure' }], failedSteps: null }), 'canary:failed').bad === true)
 const withId = canaryRunsOf({ workflow_runs: [{ id: 123, conclusion: 'failure' }, { id: '9; rm', conclusion: 'failure' }] })

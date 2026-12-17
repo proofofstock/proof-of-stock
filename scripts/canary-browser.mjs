@@ -29,9 +29,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 // What the console may say without failing a check: only what is known and decided. Cloudflare's Web Analytics beacon is
 // injected at the edge and refused by every page's CSP; it is to be turned off in Cloudflare, and scripts/canary.mjs
-// fails on its own check while it is there (CDN_INJECTED_CHECK), so it is not counted twice here.
-export const KNOWN_NOISE = Object.freeze([/static\.cloudflareinsights\.com/, /cloudflareinsights\.com\/beacon/])
-export const isNoise = (text) => KNOWN_NOISE.some((re) => re.test(String(text || '')))
+// fails on its own check while it is there (CDN_INJECTED_CHECK), so it is not counted twice here. Narrow on purpose
+// (outside review of #568): the refusal of that one script, as the browser words it or as the page's own CSP event
+// does, and nothing else; a line that names any other host, Base's RPC above all, is never noise.
+const BEACON = "https://static\\.cloudflareinsights\\.com/beacon\\.min\\.js(?:/[A-Za-z0-9._-]*)?"
+export const KNOWN_NOISE = Object.freeze([
+  new RegExp(`^Loading the script '${BEACON}' violates the following Content Security Policy directive: "script-src 'self'"\\.(?:(?!https?:)[^\\n])*$`),
+  new RegExp(`^CSP refused script-src(?:-elem)? ${BEACON}$`),
+  new RegExp(`^net::ERR_BLOCKED_BY_CLIENT ${BEACON}$|^csp GET ${BEACON}$`),
+])
+// The page a console line came from is kept after ' @ ' (see the driver) and is not part of what is matched.
+export const isNoise = (text) => { const t = String(text || '').trim().replace(/ @ \S+$/, ''); return !!t && !/mainnet\.base\.org/i.test(t) && KNOWN_NOISE.some((re) => re.test(t)) }
 
 /** One check's result line. */
 export const lineOf = (name, url, ok, detail) => ok ? `  ok   ${name} (${url})` : `  FAIL ${name} (${url})${detail ? ': ' + String(detail).replace(/\s+/g, ' ').slice(0, 500) : ''}`
@@ -45,7 +53,9 @@ export const annotationOf = (name, url, detail) => `::error title=canary: ${name
 // clip), or cutting its own text unless it says so with an ellipsis. A box that scrolls holds what is in it whole.
 // Decoration is not read: what is aria-hidden, and the landing's background and ticker tape, which clip by design.
 export const OVERFLOW = `(() => {
-  const W = innerWidth, out = []
+  // The device's width: a phone's browser widens its layout to fit a page that is too wide, so innerWidth can grow with
+  // the very overflow measured here.
+  const W = Math.min(innerWidth, screen.width || innerWidth), out = []
   const name = (e) => e.id ? '#' + e.id : e.tagName.toLowerCase() + (typeof e.className === 'string' && e.className ? '.' + e.className.split(' ')[0] : '')
   const shown = (e, r) => r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden'
   for (const e of document.body.querySelectorAll('*')) {
@@ -67,55 +77,95 @@ export const OVERFLOW = `(() => {
   return { page: document.documentElement.scrollWidth, window: W, out: [...new Set(out)].slice(0, 5), n: out.length }
 })()`
 
+// Every check's name, the ones each group must answer (scripts/stocks/host-canary.mjs counts one that is missing as a
+// failure: a group that says nothing has not passed). The console lines come on top of these.
+const N = Object.freeze({
+  demoOpens: 'the Demo Agent opens',
+  demoOriginal: 'the Demo Agent finds NVIDIA\'s original: NVDAc on the issuer\'s list, no "Could not check"',
+  demoBuy: 'the Demo Agent reaches the simulated buy: a good quote, then the swap simulated',
+  termLink: 'the terminal opens NVDAc\'s passport from a link, Issuer-listed',
+  termTyped: 'the terminal answers a typed TSLA with TSLAc\'s passport',
+  fits: (p, w) => `${p} fits a ${w} px window: nothing past its right edge`,
+  exam: 'the exam chip is on the landing, filled and shown',
+  nowBoth: '/now lists both chains',
+  nowRanks: (id) => `/now ranks at least one token on ${id}`,
+})
+const FIT_PAGES = Object.freeze([['/', `!!document.getElementById('cmd')`, 'the terminal\'s prompt'], ['/impostors', `!!document.querySelector('table.ir-table tbody tr')`, 'the report\'s table with a row']])
+const FIT_WIDTHS = Object.freeze([1280, 390])
+const CHAINS = Object.freeze(['base', 'robinhood'])
+export const EXPECTED = Object.freeze({
+  demo: [N.demoOriginal, N.demoBuy],
+  terminal: [N.termLink, N.termTyped],
+  overflow: FIT_PAGES.flatMap(([p]) => FIT_WIDTHS.map((w) => N.fits(p, w))),
+  exam: [N.exam],
+  now: [N.nowBoth, ...CHAINS.map(N.nowRanks)],
+})
+// What is on screen when a page did not come up, for the failure's detail.
+const SCREEN = `(document.title || 'no title') + ' · ' + location.href + ' · ' + (document.body ? document.body.innerText.slice(0, 120) : '')`
+// A card of the Demo Agent's conversation, by who speaks and its tone (apps/stocks-web/demo.js card()).
+const CARDS = `[...document.querySelectorAll('#dm-log li.dm-card')].map((li) => [((li.querySelector('.dm-who') || {}).textContent || '').trim(), li.className])`
+
 export const CHECKS = Object.freeze({
   // The Demo Agent, as the owner ran it on 16.12: NVIDIA, the original found, the buy simulated, nothing refused.
   async demo (b, site) {
     const url = site + '/demo'
     const ok = await b.open(url, `!!document.querySelector('.dm-chip[data-ticker="NVDA"]') && document.getElementById('dm-noscript').hidden`)
-    if (!ok) return [{ name: 'the Demo Agent opens', url, ok: false, detail: 'the page did not load its script' }]
+    if (!ok) return [{ name: N.demoOpens, url, ok: false, detail: 'the page did not load its script: ' + await b.js(SCREEN) }]
     await b.js(`document.querySelector('.dm-chip[data-ticker="NVDA"]').click()`)
     await b.js(`document.getElementById('dm-run').click()`)
     await b.until(`[...document.querySelectorAll('#dm-log li')].some((x) => /simulated buy|Dry run|could not be made|Could not check|stops/i.test(x.textContent))`, 60000)
     await b.until(`!document.getElementById('dm-run').disabled`, 60000)
     await sleep(500)
     const log = await b.js(`document.getElementById('dm-log').innerText`)
+    const cards = await b.js(CARDS)
     // When the agent stopped, the reason it was given, as the trader view shows it ("could not be read (the RPC answered
     // HTTP 429)", say): the line an alert needs to tell a node's outage from our own.
     let why = ''
-    if (/STOPPED|Could not check/i.test(log)) {
-      await b.js(`document.querySelector('.dm-view[data-view="trader"]').click()`); await sleep(300)
+    if (/STOPPED|Could not check/i.test(log) || cards.some(([w]) => w === 'Stopped' || w === 'Unverified')) {
+      await b.js(`document.querySelector('.dm-view[data-view="trader"]')?.click()`); await sleep(300)
       why = (await b.js(`document.getElementById('dm-log').innerText`)).split('\n').filter((l) => /could not be read|unreadable|HTTP \d{3}|answered|timed? ?out|Reason/i.test(l)).slice(0, 3).join(' / ')
     }
     const more = [b.refused() && 'requests refused: ' + b.refused(), why && 'reason: ' + why].filter(Boolean).join(' · ')
+    const has = (who, tone) => cards.some(([w, c]) => w === who && (!tone || c.split(/\s+/).includes(tone)))
+    // Success only, by the cards the page draws for it (outside review of #568: "The simulated buy could not be made"
+    // holds the words too): the Original card found, a Quote card inside the limit, the Swap card simulated, and no
+    // card that stops the agent.
+    const stopped = has('Stopped') || has('Unverified')
     return [
-      { name: 'the Demo Agent finds NVIDIA\'s original: NVDAc on the issuer\'s list, no "Could not check"', url, ok: /NVDAc/.test(log) && /Original/.test(log) && !/Could not check|could not be made for every token/i.test(log), detail: (more ? more + ' · ' : '') + log.slice(0, 160) },
-      { name: 'the Demo Agent reaches the simulated buy', url, ok: /simulated buy|simulate_buy/i.test(log), detail: (more ? more + ' · ' : '') + log.slice(-160) },
+      { name: N.demoOriginal, url, ok: has('Original', 'ok') && /NVDAc/.test(log) && !/Could not check|could not be made for every token/i.test(log), detail: (more ? more + ' · ' : '') + log.slice(0, 160) },
+      { name: N.demoBuy, url, ok: has('Quote', 'ok') && has('Swap', 'sim') && !stopped, detail: (more ? more + ' · ' : '') + 'cards: ' + cards.map(([w, c]) => w + '(' + c.replace(/^dm-card\s*/, '') + ')').join(' ') + ' · ' + log.slice(-120) },
       ...b.console(url, 'the Demo Agent'),
     ]
   },
-  // The terminal: a passport by link, then one typed, as a visitor would.
+  // The terminal: a passport by link, then one typed, as a visitor would. Each read from its own answer in the log (the
+  // newest block), not from the whole page: the passport before it stays on screen.
   async terminal (b, site) {
     const url = site + '/?base=NVDAc'
-    const ok = await b.open(url, `/Issuer-listed/.test(document.body.innerText) && /NVDAc/.test(document.body.innerText)`, 30000)
-    const out = [{ name: 'the terminal opens NVDAc\'s passport from a link, Issuer-listed', url, ok, detail: ok ? '' : (await b.js(`document.body.innerText`)).slice(0, 200) }]
+    const answer = (sym) => `(() => { const bs = document.querySelectorAll('#log .block'), a = bs[bs.length - 1]; if (!a) return false; const head = a.querySelector('.card .cardhead'); return !!head && new RegExp('^' + ${JSON.stringify(sym)} + '\\\\b').test((head.querySelector('h2') || {}).textContent || '') && /Issuer-listed/.test(head.textContent) })()`
+    const lastBlock = `(() => { const bs = document.querySelectorAll('#log .block'); return bs.length ? bs[bs.length - 1].innerText.slice(0, 200) : 'no answer in the log' })()`
+    const ok = await b.open(url, answer('NVDAc'), 30000)
+    const out = [{ name: N.termLink, url, ok, detail: ok ? '' : await b.js(lastBlock) }]
     if (ok) {
+      const before = await b.js(`document.querySelectorAll('#log .block').length`)
       await b.js(`(() => { const e = document.getElementById('cmd'); e.focus(); e.value = '' })()`)
       await b.type('TSLA'); await b.enter()
-      const t = await b.until(`/TSLAc/.test(document.body.innerText) && /Issuer-listed/.test(document.body.innerText)`, 30000)
-      out.push({ name: 'the terminal answers a typed TSLA with TSLAc\'s passport', url, ok: t, detail: t ? '' : 'no TSLAc passport within 30 s' })
+      const t = await b.until(`document.querySelectorAll('#log .block').length > ${before} && /TSLA/i.test((document.querySelector('#log .block:last-of-type .echo') || {}).textContent || '') && ${answer('TSLAc')}`, 30000)
+      out.push({ name: N.termTyped, url, ok: t, detail: t ? '' : await b.js(lastBlock) })
     }
     return [...out, ...b.console(url, 'the terminal')]
   },
-  // Nothing goes past the window, on the landing and on the Impostor Report, at a laptop's width and a phone's.
+  // Nothing goes past the window, on the landing and on the Impostor Report, at a laptop's width and a phone's. Measured
+  // only on the page itself, come up with what it is for (outside review of #568: an error page, a blank one or the
+  // page before it fits any window).
   async overflow (b, site) {
     const out = []
-    for (const p of ['/', '/impostors']) for (const w of [1280, 390]) {
+    for (const [p, ready, what] of FIT_PAGES) for (const w of FIT_WIDTHS) {
       const url = site + p
       await b.width(w)
-      await b.open(url, `document.readyState === 'complete'`)
+      if (!await b.open(url, ready)) { out.push({ name: N.fits(p, w), url, ok: false, detail: `the page did not come up with ${what}: ` + await b.js(SCREEN) }); continue }
       await sleep(800)
       const m = await b.js(OVERFLOW)
-      out.push({ name: `${p} fits a ${w} px window: nothing past its right edge`, url, ok: m.page <= m.window + 1 && m.n === 0, detail: `page ${m.page} px in ${m.window}; ${m.out.join(', ')}` })
+      out.push({ name: N.fits(p, w), url, ok: m.page <= Math.min(m.window, w) + 1 && m.n === 0, detail: `page ${m.page} px in ${Math.min(m.window, w)}; ${m.out.join(', ')}` })
     }
     await b.width(1280)
     return out
@@ -123,19 +173,19 @@ export const CHECKS = Object.freeze({
   // The exam chip on the landing: there, filled and shown (hidden means the page had no fresh exam result).
   async exam (b, site) {
     const url = site + '/'
-    await b.open(url, `document.readyState === 'complete'`)
+    if (!await b.open(url, `!!document.getElementById('cmd')`)) return [{ name: N.exam, url, ok: false, detail: 'the landing did not come up: ' + await b.js(SCREEN) }]
     const shown = await b.until(`(() => { const e = document.getElementById('exam-chip'); return !!e && !e.hidden && e.offsetParent !== null && /\\d/.test(e.textContent) })()`, 20000)
     const text = await b.js(`(() => { const e = document.getElementById('exam-chip'); return e ? (e.hidden ? 'hidden: ' : '') + e.textContent.trim() : 'no #exam-chip' })()`)
-    return [{ name: 'the exam chip is on the landing, filled and shown', url, ok: shown, detail: text }]
+    return [{ name: N.exam, url, ok: shown, detail: text }]
   },
   // /now ranks at least one token on every chain it lists.
   async now (b, site) {
     const url = site + '/now'
-    await b.open(url, `document.readyState === 'complete'`)
-    const chains = await b.js(`[...document.querySelectorAll('section.nw-chain')].map((s) => [s.id, s.querySelectorAll('table.nw-now tbody tr').length])`)
+    const up = await b.open(url, `!!document.querySelector('main')`)
+    const chains = up ? await b.js(`[...document.querySelectorAll('section.nw-chain')].map((s) => [s.id, s.querySelectorAll('table.nw-now tbody tr').length])`) : []
     return [
-      { name: '/now lists both chains', url, ok: ['base', 'robinhood'].every((c) => chains.some(([id]) => id === c)), detail: JSON.stringify(chains) },
-      ...['base', 'robinhood'].map((id) => { const c = chains.find(([x]) => x === id); return { name: `/now ranks at least one token on ${id}`, url: url + '#' + id, ok: !!c && c[1] > 0, detail: c ? `${c[1]} rows` : 'no section for it' } }),
+      { name: N.nowBoth, url, ok: up && CHAINS.every((c) => chains.some(([id]) => id === c)), detail: up ? JSON.stringify(chains) : 'the page did not come up: ' + await b.js(SCREEN) },
+      ...CHAINS.map((id) => { const c = chains.find(([x]) => x === id); return { name: N.nowRanks(id), url: url + '#' + id, ok: !!c && c[1] > 0, detail: c ? `${c[1]} rows` : 'no section for it' } }),
     ]
   },
 })
@@ -172,7 +222,7 @@ async function driver ({ block = [] } = {}) {
       else if (msg.method === 'Network.requestWillBeSent') requests.set(p.requestId, p.request.method + ' ' + p.request.url.slice(0, 120))
       else if (msg.method === 'Network.responseReceived' && p.response.status >= 400) refused.push(p.response.status + ' ' + (requests.get(p.requestId) || p.response.url))
       else if (msg.method === 'Network.loadingFailed' && !p.canceled) refused.push((p.blockedReason || p.errorText) + ' ' + (requests.get(p.requestId) || ''))
-      else if (msg.method === 'Log.entryAdded' && p.entry.level === 'error') errors.push(p.entry.text + (p.entry.url ? ' ' + p.entry.url : ''))
+      else if (msg.method === 'Log.entryAdded' && p.entry.level === 'error') errors.push(p.entry.text + (p.entry.url ? ' @ ' + p.entry.url : ''))
       else if (msg.method === 'Runtime.exceptionThrown') errors.push('uncaught: ' + (p.exceptionDetails.exception?.description || p.exceptionDetails.text))
       else if (msg.method === 'Runtime.consoleAPICalled' && p.type === 'error') errors.push(p.args.map((a) => a.value ?? a.description ?? '').join(' '))
     }
@@ -180,7 +230,7 @@ async function driver ({ block = [] } = {}) {
   const drop = async () => { try { ws && ws.close() } catch (_) {} ws = null; await closeBrowser(proc, profile) }
   // A canary that skips says nothing: the launcher is told this is not CI, so a browser that will not start fails.
   const launched = await launchBrowser({ launch: connect, cleanup: drop, env: {}, log: () => {} })
-  if (!launched.ok) throw launched.error
+  if (!launched.ok) throw launched.error || new Error('the browser did not start (' + (launched.skipped ? 'the launcher skipped it' : 'no reason') + ')')
   const send = (method, params = {}) => new Promise((resolve, reject) => { const id = nextId++; pending.set(id, { resolve, reject }); ws.send(JSON.stringify({ id, method, params })) })
   const js = async (expr) => { const r = await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.text); return r.result.value }
   const until = async (expr, ms = 15000) => { const t = Date.now(); while (Date.now() - t < ms) { try { if (await js(expr)) return true } catch (_) {} await sleep(200) } return false }
@@ -205,7 +255,7 @@ async function driver ({ block = [] } = {}) {
       if (loaded !== nav.loaderId) return false
       return until(`document.readyState === 'complete' && (${ready})`, Math.max(1000, ms - (Date.now() - t)))
     },
-    async width (w) { await send('Emulation.setDeviceMetricsOverride', { width: w, height: w < 600 ? 844 : 900, deviceScaleFactor: 1, mobile: w < 600 }) },
+    async width (w) { await send('Emulation.setDeviceMetricsOverride', { width: w, height: w < 600 ? 844 : 900, screenWidth: w, screenHeight: w < 600 ? 844 : 900, deviceScaleFactor: 1, mobile: w < 600 }) },
     async type (text) { for (const ch of text) await send('Input.insertText', { text: ch }) },
     async enter () { await key('keyDown', 'Enter', 'Enter', 13); await key('keyUp', 'Enter', 'Enter', 13) },
     // The console since the page opened: no error, and no CSP refusal, other than KNOWN_NOISE.

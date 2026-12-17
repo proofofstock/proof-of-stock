@@ -128,7 +128,13 @@ try {
   const csp = PAGE ? (await fetch(PAGE)).headers.get('content-security-policy') : null
   check('...under a CSP whose connect-src names Base\'s RPC', !!csp && new RegExp(`connect-src [^;]*${new URL(BASE_RPC).origin.replace(/[.]/g, '\\.')}`).test(csp), csp)
   const launched = await launchBrowser({ launch: connect, cleanup: dropBrowser })
-  if (launched.skipped) { await dropBrowser(); await app.stop(); fs.rmSync(empty, { recursive: true, force: true }); console.log('\n0 passed, 0 failed'); process.exit(0) }
+  // A skip (CI, a browser that would not start, not required) skips only the browser part: the checks above it stand,
+  // and a FAIL among them fails the file (outside review of #568: it printed 0/0 and exited 0 over two FAIL lines).
+  if (launched.skipped) {
+    await dropBrowser(); await app.stop(); fs.rmSync(empty, { recursive: true, force: true })
+    for (const l of failures) console.log(l)
+    console.log(`\n${passed} passed, ${failed} failed (the browser part skipped)`); process.exit(failed ? 1 : 0)
+  }
   if (!launched.ok) throw launched.error
   await send('Page.enable'); await send('Runtime.enable'); await send('Log.enable')
   // Every CSP refusal the page meets, from the page's own event and from the browser's log.

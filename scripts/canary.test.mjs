@@ -33,7 +33,7 @@ function world (broken = null, calls = []) {
     if (old === '/api/simulate') return broken === 'simulate-503' && post ? json(503, { error: 'busy' }) : json(400, { error: 'chain is required' })
     if (old === '/api/exam/badge.json') return broken === 'exam-500' ? json(500, {}) : json(200, { label: 'exam' })
     if (old && old.includes('agent-test')) return json(404, { error: 'not found' })
-    if (u === 'https://proofofstock.xyz/' || u === 'https://proofofstock.com/') return broken === 'page' ? json(502, {}) : { status: 200, ok: true, text: async () => '<title>Proof of Stock</title>' + (broken === 'cf-beacon' && u.endsWith('.com/') ? '<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon="{}"></script>' : '') }
+    if (u === 'https://proofofstock.xyz/' || u === 'https://proofofstock.com/') return broken === 'page' ? json(502, {}) : { status: 200, ok: true, text: async () => '<title>Proof of Stock</title>' + (broken === 'cf-beacon' && u.endsWith('.com/') && /text\/html/.test(new Headers(init.headers || {}).get('accept') || '') ? '<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon="{}"></script>' : '') }
     if (u.endsWith('/api/status')) { const s = { registry_age_s: broken === 'stale' ? 3600 : 60, newest_reading_age_s: 300 }; return json(200, { base: s, robinhood: s, payments: { enabled: true, paused_until: null } }) } // a non-chain key must not read as a broken chain (20.11)
     // Each host names its own frozen list. 'com-no-proof' breaks only .com's: the old host's check must not notice.
     const host = new URL(u).origin
@@ -87,6 +87,8 @@ for (const [b, name] of [['page', 'page'], ['stale', 'status fresh'], ['delisted
   check(`fails, and only there, when: ${name}`, failing(rs).includes(name), JSON.stringify(failing(rs)))
 }
 // 16.12: Cloudflare's Web Analytics beacon was injected into every page at the edge and refused there by the CSP.
+// The fake edge injects it only for a request that asks for HTML, as Cloudflare does (17.12: a fetch without that
+// header was never given it, so the check was blind).
 {
   const rs = await run('cf-beacon')
   check('the page check for an edge-injected script fails, and only it, when Cloudflare\'s beacon is in the page', failing(rs).join() === CDN_INJECTED_CHECK, JSON.stringify(failing(rs)))

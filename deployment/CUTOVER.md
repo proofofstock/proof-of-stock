@@ -58,6 +58,7 @@ ls -l /var/backups/pos-cutover
 ```sh
 useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin pos
 useradd --system --user-group --no-create-home --home-dir /var/lib/pos-backup --shell /usr/sbin/nologin pos-backup
+useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin stp-canary
 id pos; id pos-backup
 # pos must be able to read the release (root 0755): expect "ok"
 runuser -u pos -- test -r /opt/stp/current/apps/stocks-web.mjs && echo ok

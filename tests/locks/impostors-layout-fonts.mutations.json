@@ -11,7 +11,7 @@
       "name": "the test serves the fonts by their file name only",
       "find": "const file = path.join(WEB, path.normalize(decodeURIComponent(u.pathname)).replace(/^([/\\\\])+/, ''))",
       "replace": "const file = path.join(WEB, path.basename(u.pathname))",
-      "expect": "FAIL /impostors at 1280: in the site's own fonts"
+      "expect": "FAIL /impostors at 1280: in the site's own fonts (Onest, Martian Mono), declared and loaded"
     }
   ]
 }

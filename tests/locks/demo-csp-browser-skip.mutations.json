@@ -1,0 +1,16 @@
+{
+  "_finding": "Outside review of #568, 17.12: the demo CSP browser test's skip printed 0/0 and exited 0 over FAIL lines above it.",
+  "target": "apps/demo-csp-browser.test.mjs",
+  "runner": [
+    "node",
+    "apps/demo-csp-browser-skip.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a skip prints 0/0 and exits 0",
+      "find": "    for (const l of failures) console.log(l)\n    console.log(`\\n${passed} passed, ${failed} failed (the browser part skipped)`); process.exit(failed ? 1 : 0)",
+      "replace": "    console.log('\\n0 passed, 0 failed (the browser part skipped)'); process.exit(0)",
+      "expect": "FAIL ...counting the checks that did run"
+    }
+  ]
+}
