@@ -1,0 +1,22 @@
+{
+  "_finding": "Peg quote reader beside a running recorder (17.12, outside review of #575): lastPegRun takes a run only by its manifest line, so it is safe only while stock-peg.mjs appends every row of a run before that line, on every path. The tests run the real recorder (clean, and failing half-way on a full disk) and watch the order of its appends.",
+  "target": "scripts/stocks/stock-peg.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/peg-quotes.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the manifest is published after the first row, before the run has written the rest",
+      "find": "fs.appendFileSync(path.join(outDir, `stock-peg-${day(at)}.jsonl`), JSON.stringify(row) + '\\n')",
+      "replace": "fs.appendFileSync(path.join(outDir, `stock-peg-${day(at)}.jsonl`), JSON.stringify(row) + '\\n'); if (run.rows_written === 0) fs.appendFileSync(path.join(outDir, `stock-peg-runs-${day(started)}.jsonl`), JSON.stringify({ ...run, finished_at: new Date(now()).toISOString() }) + '\\n')",
+      "expect": "FAIL the recorder, run for real"
+    },
+    {
+      "name": "a run that fails half-way writes no manifest at all",
+      "find": "run.aborted = String(e && e.message || e).slice(0, 300)",
+      "replace": "throw e",
+      "expect": "FAIL ...and a run that fails half-way"
+    }
+  ]
+}

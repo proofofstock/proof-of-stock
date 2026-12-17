@@ -7,11 +7,12 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { runPegQuotes, targetsOf, classifyPool, v4Route, amountIn, v2Out, lastPegRun, sizePrice, QSEL, STABLE, DAILY_CALL_CAP, SUBCALLS_PER_CHUNK, NEGATIVE_RETRY_MS } from './peg-quotes.mjs'
 import { decodeAggregate3Calldata, encodeAggregate3Result, args as abi, V2_FACTORIES, SEL } from './onchain-pools.mjs'
 import { UNISWAP, V4_KEYS, v4KeyOf, v4PoolId, SELECTORS as UNI } from '../../apps/simulate/quote-uniswap.mjs'
 import { SLIPSTREAM } from '../../apps/simulate/quote-aerodrome.mjs'
+import { runStockPeg } from './stock-peg.mjs'
+import { COINBASE_URL } from '../../evm/core/stocks/registries.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -142,17 +143,70 @@ await test('last run: read in the middle of a peg run being written, the finishe
   assert.equal(r2.run_id, 'new')
 })
 
-await test('the recorder writes every row of a run before the run\'s manifest line, which alone carries finished_at', () => {
-  // lastPegRun is safe to run beside stp-peg only because of this order in stock-peg.mjs: rows appended as they are
-  // read, the manifest appended once at the end. If the recorder ever wrote the manifest first, a reader could take a
-  // run with rows still missing.
-  const src = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'stock-peg.mjs'), 'utf8')
-  const rowsAt = src.indexOf('fs.appendFileSync(path.join(outDir, `stock-peg-${day(at)}.jsonl`)')
-  const finishedAt = src.indexOf('run.finished_at = new Date(finished).toISOString()')
-  const manifestAt = src.indexOf('fs.appendFileSync(path.join(outDir, `stock-peg-runs-${day(started)}.jsonl`)')
-  assert.ok(rowsAt > 0 && finishedAt > rowsAt && manifestAt > finishedAt, JSON.stringify({ rowsAt, finishedAt, manifestAt }))
-  assert.equal(src.split('stock-peg-runs-${').length - 1, 1, 'one place writes the manifest')
-  assert.match(src, /finished_at: null,/)
+// lastPegRun is safe beside a running stp-peg only because the recorder appends every row of a run BEFORE the run's
+// manifest line, on every path: a clean run, and a run that fails half-way (it still writes its manifest, marked
+// aborted: "one row per run, ALWAYS"). These run the real recorder and watch the order its appends land in.
+async function recorderAppends ({ failOnRow = 0 } = {}) {
+  const root = tmp('pq-rec-')
+  const toks = ['a1', 'a2', 'a3'].map((h) => '0x' + h.repeat(20))
+  const body = (b) => ({ ok: true, status: 200, json: async () => b, arrayBuffer: async () => new TextEncoder().encode(JSON.stringify(b)).buffer })
+  const coinbase = body({ tokens: toks.map((a, i) => ({ contract_address: a, symbol: `T${i}c`, isin: `US${i}`, multiplier: '1', nav_price: '100', nav_price_updated_at: '2026-12-16T11:00:00Z', total_supply: '10' })) })
+  const pair = (a) => ({ pairAddress: '0x' + '12'.repeat(20), dexId: 'aerodrome', baseToken: { address: a }, quoteToken: { address: STABLE.base.address, symbol: 'USDC' }, priceUsd: '101', liquidity: { usd: 2_000_000 }, volume: { h24: 1000 } })
+  const fetchImpl = async (url) => {
+    const u = String(url)
+    if (u.startsWith(COINBASE_URL)) return coinbase
+    const m = u.match(/token-pairs\/v1\/[a-z]+\/(0x[0-9a-f]{40})$/)
+    if (m) return body([pair(m[1])])
+    return { ok: false, status: 404, json: async () => ({}), arrayBuffer: async () => new ArrayBuffer(0) }
+  }
+  const order = [] // { kind: 'row'|'manifest', run_id, finished_at }
+  const real = fs.appendFileSync
+  let rowsSeen = 0
+  fs.appendFileSync = function (file, data, ...rest) {
+    const base = path.basename(String(file))
+    if (/^stock-peg-\d{4}-\d{2}-\d{2}\.jsonl$/.test(base)) {
+      rowsSeen++
+      if (rowsSeen === failOnRow) throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' })
+      const r = JSON.parse(String(data)); order.push({ kind: 'row', run_id: r.run_id })
+    } else if (/^stock-peg-runs-\d{4}-\d{2}-\d{2}\.jsonl$/.test(base)) {
+      const r = JSON.parse(String(data)); order.push({ kind: 'manifest', run_id: r.run_id, finished_at: r.finished_at, aborted: r.aborted ?? null })
+    }
+    return real.call(this, file, data, ...rest)
+  }
+  let error = null
+  try {
+    // Its own env: the private raw store off and pointed inside the temporary root, whatever this process carries.
+    await runStockPeg({ chain: 'base', root, now: () => NOW, paceMs: 0, geckoPaceMs: 0, log: () => {}, onHistoryError: () => {}, fetchImpl,
+      env: { ...process.env, STP_RAW_SNAPSHOTS: '', STP_RAW_DIR: path.join(root, 'stp-raw') } })
+  } catch (e) { error = e } finally { fs.appendFileSync = real }
+  return { root, order, error }
+}
+const manifestAfterRows = (order) => {
+  const m = order.findIndex((x) => x.kind === 'manifest')
+  return m >= 0 && order.filter((x) => x.kind === 'manifest').length === 1 && order.every((x, i) => x.kind !== 'row' || (i < m && x.run_id === order[m].run_id))
+}
+
+await test('the recorder, run for real: every row of a run is appended before its one manifest line, the only line with finished_at', async () => {
+  const { root, order, error } = await recorderAppends()
+  assert.equal(error, null)
+  assert.equal(order.filter((x) => x.kind === 'row').length, 3, JSON.stringify(order))
+  assert.ok(manifestAfterRows(order), JSON.stringify(order))
+  assert.ok(Number.isFinite(Date.parse(order.at(-1).finished_at)))
+  const r = lastPegRun(root, { now: NOW + 60e3 })
+  assert.equal(r.ok, true)
+  assert.equal(r.rows.length, 3)
+})
+
+await test('...and a run that fails half-way (the disk fills on its second row) still writes its manifest only after the rows it did write', async () => {
+  const { root, order, error } = await recorderAppends({ failOnRow: 2 })
+  assert.equal(error, null, 'a failed write ends the run, it does not escape it')
+  assert.equal(order.filter((x) => x.kind === 'row').length, 1, JSON.stringify(order))
+  assert.ok(manifestAfterRows(order), JSON.stringify(order))
+  assert.match(String(order.at(-1).aborted), /ENOSPC/)
+  // The reader takes that run as it stands: its one row, nothing from a run still to come.
+  const r = lastPegRun(root, { now: NOW + 60e3 })
+  assert.equal(r.ok, true)
+  assert.equal(r.rows.length, 1)
 })
 
 await test('classify: a pool is quoted only through the deployment its own factory() names', () => {
