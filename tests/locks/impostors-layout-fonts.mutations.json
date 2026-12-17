@@ -1,0 +1,17 @@
+{
+  "_finding": "17.12: the layout test served the fonts by base name, they 404ed, and each machine measured its own fallback font: Linux CI failed where Windows passed, and the real layout went unmeasured.",
+  "target": "apps/impostors-layout-browser.test.mjs",
+  "runner": [
+    "node",
+    "apps/impostors-layout-browser.test.mjs"
+  ],
+  "timeoutMs": 300000,
+  "mutations": [
+    {
+      "name": "the test serves the fonts by their file name only",
+      "find": "const file = path.join(WEB, path.normalize(decodeURIComponent(u.pathname)).replace(/^([/\\\\])+/, ''))",
+      "replace": "const file = path.join(WEB, path.basename(u.pathname))",
+      "expect": "FAIL /impostors at 1280: in the site's own fonts"
+    }
+  ]
+}

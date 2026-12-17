@@ -48,7 +48,10 @@
 /* The league table. */
 /* The table fits its box on a desktop (16.12: "Bought by" ran past a box that only clipped it). Should a row ever be
    wider, the box scrolls sideways itself: a column is never cut, and the page never scrolls. */
-.ir-wrap { border: 1px solid var(--line); border-radius: 14px; background: var(--glass); overflow-x: auto; overflow-y: hidden; }
+.ir-wrap { border: 1px solid var(--line); border-radius: 14px; background: var(--glass); overflow-x: auto; overflow-y: hidden;
+  /* The containing block of what is positioned inside the table (the visually hidden labels, .sr): otherwise they sit
+     outside the box that scrolls and widen the page (17.12, at 1000). */
+  position: relative; }
 .ir-table { width: 100%; border-collapse: collapse; font: var(--fs-table)/1.4 var(--sans); }
 .ir-table th { padding: 9px 12px; border-bottom: 1px solid var(--line); color: var(--faint); font: 500 var(--fs-2xs)/1.2 var(--mono); letter-spacing: .07em; text-transform: uppercase; text-align: left; white-space: nowrap; }
 .ir-table td { padding: 8px 12px; border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent); vertical-align: middle; }
@@ -61,14 +64,16 @@
 .ir-imit b { font: 700 var(--fs-body)/1.2 var(--sans); }
 .ir-sub { color: var(--faint); font: 500 var(--fs-xs)/1.2 var(--mono); }
 .ir-fake { max-width: 320px; white-space: nowrap; }
-.ir-fake code { margin-left: 8px; color: var(--ir-red); font: 500 var(--fs-code)/1.3 var(--mono); }
+/* The look-alike's address under its symbol on a desktop, not beside it: in the site's own fonts the two side by side made
+   the table wider than its box at 1280 (17.12). */
+.ir-fake code { display: block; margin-top: 2px; color: var(--ir-red); font: 500 var(--fs-code)/1.3 var(--mono); }
 .ir-theirs { display: inline-block; max-width: 11em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; color: var(--text); font-weight: 500; }
 .ir-theirs::before, .ir-theirs::after { content: '"'; color: var(--faint); }
 .ir-none { color: var(--faint); }
 .ir-chain { white-space: nowrap; color: var(--dim); }
 .ir-dot { display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--base); vertical-align: 1px; }
 .ir-dot.robinhood { background: var(--rh); }
-.ir-kind { color: var(--dim); }
+.ir-kind { color: var(--dim); white-space: nowrap; }
 .ir-dep b { color: var(--warn); }
 .ir-seen { color: var(--dim); font: 500 var(--fs-sm)/1.2 var(--mono); white-space: nowrap; }
 .ir-bought { white-space: nowrap; font: 500 var(--fs-sm)/1.2 var(--mono); }

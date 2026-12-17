@@ -345,10 +345,12 @@ await test('a pool found unquotable is asked again after a day; a counter that c
   await runPegQuotes({ out, chains: ['base'], roots: { base: pegTree([pegRow('r2', new Date(later - 5 * 60e3).toISOString(), [pool(P3), pool(PF)])], { day: day2 }) }, fetchImpl: node.fetchImpl, now: () => later })
   assert.ok(node.seen.asked.slice(asked).some((c) => c.to === PF && c.data.slice(2, 10) === QSEL.factory), 'the disowned pool is asked again')
   assert.ok(node.seen.requests - before >= 2)
-  const today = new Date().toISOString().slice(0, 10)
+  // On a clock of its own, never the wall clock: a run five minutes before "now" falls on yesterday between 00:00 and
+  // 00:05 UTC, and the test failed when CI ran it then (17.12). T3 is a time of day where that cannot happen.
+  const t3 = Date.parse(day2 + 'T14:00:00Z'), today = new Date(t3).toISOString().slice(0, 10)
   for (const bad of ['{"calls":', JSON.stringify({ day: today, calls: null }), JSON.stringify({ day: today, calls: -3 })]) {
     fs.writeFileSync(path.join(out, 'budget.json'), bad)
-    const [s] = await runPegQuotes({ out, chains: ['base'], roots: { base: pegTree([pegRow('r3', new Date(Date.now() - 5 * 60e3).toISOString(), [pool(P3), pool(PM)])], { day: today }) }, fetchImpl: node.fetchImpl, now: () => Date.now() })
+    const [s] = await runPegQuotes({ out, chains: ['base'], roots: { base: pegTree([pegRow('r3', new Date(t3 - 5 * 60e3).toISOString(), [pool(P3), pool(PM)])], { day: today }) }, fetchImpl: node.fetchImpl, now: () => t3 })
     assert.equal(s.reason, 'cap_reached', bad)
   }
 })

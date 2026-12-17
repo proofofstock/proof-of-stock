@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "the table's box clips again",
-      "find": "overflow-x: auto; overflow-y: hidden; }",
-      "replace": "overflow: hidden; }",
+      "find": "overflow-x: auto; overflow-y: hidden;\n",
+      "replace": "overflow: hidden;\n",
       "expect": "FAIL /impostors at 1000: nothing in the table is cut by its box"
     },
     {
@@ -23,6 +23,18 @@
       "find": ".ir-bought .ir-sub { display: block; margin-top: 2px; }",
       "replace": ".ir-bought .ir-sub { margin-left: 6px; }",
       "expect": "FAIL /impostors at 1280: \"Bought by\" stacks"
+    },
+    {
+      "name": "the address sits beside the look-alike's symbol",
+      "find": ".ir-fake code { display: block; margin-top: 2px;",
+      "replace": ".ir-fake code { margin-left: 8px;",
+      "expect": "FAIL /impostors at 1280: the table fits its box whole"
+    },
+    {
+      "name": "the table's box is not the containing block of its hidden labels",
+      "find": "  position: relative; }",
+      "replace": "  }",
+      "expect": "FAIL /impostors at 1000: as wide as the screen"
     }
   ]
 }

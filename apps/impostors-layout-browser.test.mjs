@@ -69,8 +69,10 @@ const server = http.createServer((req, res) => {
     const html = impostorsPage({ chains: { base: { rows }, robinhood: { rows: [] } }, origin: 'http://127.0.0.1', now: NOW, generatedAt: NOW, assets })
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(html)
   }
-  const file = path.join(WEB, path.basename(u.pathname))
-  if (/\.(css|js|svg|woff2)$/.test(file) && fs.existsSync(file)) {
+  // The page's own path under stocks-web/, folders kept: its fonts are in fonts/ (17.12: a basename dropped the folder,
+  // the fonts 404ed, and each machine measured its own fallback font, so Linux CI failed where Windows passed).
+  const file = path.join(WEB, path.normalize(decodeURIComponent(u.pathname)).replace(/^([/\\])+/, ''))
+  if (file.startsWith(WEB) && /\.(css|js|svg|woff2)$/.test(file) && fs.existsSync(file)) {
     res.writeHead(200, { 'content-type': file.endsWith('.css') ? 'text/css' : file.endsWith('.js') ? 'text/javascript' : file.endsWith('.svg') ? 'image/svg+xml' : 'font/woff2' }); return res.end(fs.readFileSync(file))
   }
   res.writeHead(404); res.end()
@@ -166,6 +168,10 @@ try {
     await send('Page.navigate', { url: PAGE })
     if (!await until(`document.readyState === 'complete' && !!document.querySelector('.ir-table tbody tr')`)) { check(`/impostors at ${w}: loads`, false); continue }
     await js('document.fonts ? document.fonts.ready.then(() => true) : true')
+    // Measured in the site's own fonts, the same on every machine, never a machine's fallback.
+    const fonts = await js(`[...document.fonts].filter((x) => x.status !== 'loaded').map((x) => x.family + ' ' + x.status)`)
+    const used = await js(`document.fonts.check('16px Onest') && document.fonts.check('16px "Martian Mono"')`)
+    check(`/impostors at ${w}: in the site's own fonts (Onest, Martian Mono), loaded`, used && !fonts.some((x) => / error$/.test(x)), fonts.join(', '))
     await sleep(200)
     const m = await js(MEASURE)
     check(`/impostors at ${w}: as wide as the screen, nothing past its edges`, m.inner === w && m.scrollWidth <= w && m.n === 0, JSON.stringify({ inner: m.inner, sw: m.scrollWidth, page: m.page }))
