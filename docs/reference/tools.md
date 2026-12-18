@@ -183,6 +183,7 @@ action.
 | `refused` | error | `fix_arguments` | refused for another reason; the text says which |
 | `rate_limited` | error | `ask_again_later` | over the rate limit; wait for `Retry-After` |
 | `unavailable` | error | `ask_again_later` | the service cannot answer right now |
+| `simulation_timeout` | error | `ask_again_later` | `simulate_buy` or `check_before_buy` could not finish before its deadline (about 9 s from the request's arrival), so nothing was decided: no verdict, price or dry run. A 503 with `Retry-After`; ask again in a few seconds |
 | `payment_unknown` | error | `do_not_pay_again` | a payment was sent and its outcome is not known; the answer carries `request_id` (none from the proxy). Any failure of a request that carried a payment means the same, with or without this code: a CDN's 520/524, a dropped connection, a timeout. Send the same request again after 30 s, or `GET /api/pass` with no payment (200 while a pass is active); if it stays unknown, write to hello@proofofstock.com with the `request_id` |
 | `pass_no_credits` | error | `buy_pass` | the pass has no series credits left for this request; retrying does not help |
 | `payment_required` | error | `buy_pass` | an HTTP 402: the request is paid (x402); its body is x402's offer |
@@ -401,6 +402,7 @@ Each result:
 | `passport` | string | the page for this token |
 | `case` | object or null | the address never had an impostor case. `{ status, source, first_seen_at, flagged_at, archived_at, closed_at, events }` (`events` is a count); see [history](./http-api.md#route-history) |
 | `issuer_factory` | object or null | our chain mirror has not caught up. The second source beside the list: `created: true` with the `block`, `tx` and `log_index` of the issuer factory's event, or `created: false` with the `checked_to_block` it was checked to. On a token another issuer's list names (Ondo, Dinari): `applies: false`, `reason: "listed_by_other_issuer"`, never `created: false`. A listed result on the chain's own issuer's list needs the factory's creation (on another issuer's list the factory does not apply, and that issuer's own list decides); the fact alone never makes an address listed. [Fields](./passport.md#field-issuer_factory) |
+| `base_precompile` | object | Base only, absent on Robinhood Chain. Whether Coinbase's factory created the contract, recomputed on Base's own B20 factory precompile (`getB20Address(ASSET, factory, salt)` and `isB20Initialized`, two RPCs, one `block`): `state` `agree` ("created by Coinbase's factory at 0x4ba3…534d"), `sources_disagree` (the record is held: no verdict), `salt_unknown`, `unavailable` (the verdict as without it) or `not_checked`. It proves who created the contract, not who issues the stock. [Fields](./passport.md#field-base_precompile) |
 | `list_proof` | object or null | `GET /verify` only (MCP carries it once per answer): the issuer list the verdict was decided against, with a command to check it yourself. [Fields](./passport.md#field-list_proof) |
 | `impostor_list_truncated` | boolean | present and `true` only when the address is not listed, not flagged, and the impostor list was cut at its cap |
 | `valid_until` | string | never null. Do not act on this result after it: ask again. The earliest of five minutes ahead, the end of the list's freshness and the end of the code reading's. [Re-check before you sign](../how-to/re-check-before-signing.md) |
@@ -1041,7 +1043,7 @@ and the fields are described under [`/api/simulate`](./http-api.md#route-simulat
 A held record is reached by any name the search takes as exact (its symbol, bare ticker or ISIN) and gets its error
 as above; a name written exactly as a record's symbol wins over one found only by dropping Coinbase's trailing "c", for
 trusted and held records alike. `would_succeed` needs the wallet's net balance change in one eth_simulateV1 block
-around the swap: the stable down by exactly the amount asked, the token up by at least the minimum. The whole answer has one deadline (20 s): a part that has not finished is `unknown`, `timed_out`.
+around the swap: the stable down by exactly the amount asked, the token up by at least the minimum. The parts have one deadline (8 s): a part that has not finished is `unknown`, `timed_out`; an answer not ready by its hard deadline (about 9 s) is the error `simulation_timeout`, with nothing decided.
 
 A quote that could not be read, or a dry run that could not be judged, is not an error: it is `unknown` with a reason
 from a fixed list, and never a made-up number, `would_succeed` or `would_revert`.

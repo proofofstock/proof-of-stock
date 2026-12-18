@@ -1,0 +1,52 @@
+{
+  "_finding": "Owner, 18.12: on /scan a refused scan said \"could not reach the server\" and scrolled the page down, while the live nginx answered POST /api/scan with a 403. An error never moves the page, and a route of ours that refuses is not a connection that failed.",
+  "target": "apps/stocks-web/scan.js",
+  "runner": [
+    "node",
+    "apps/scan-page-browser.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the page scrolled to the scan before any result",
+      "find": "    phase.textContent = 'Reaching the chain…'\n",
+      "replace": "    phase.textContent = 'Reaching the chain…'\n    stage.scrollIntoView({ block: 'start', behavior: 'auto' })\n",
+      "expect": "FAIL a 403 from our route: \"not available right now\", and the page did not move"
+    },
+    {
+      "name": "a 403 said as a connection that failed",
+      "find": "status === 403 || status === 404 || status === 405 ?",
+      "replace": "false ?",
+      "expect": "FAIL a 403 from our route: \"not available right now\", and the page did not move"
+    },
+    {
+      "name": "a 405 not counted as a refusal of ours",
+      "find": "status === 403 || status === 404 || status === 405 ?",
+      "replace": "status === 403 || status === 404 ?",
+      "expect": "FAIL a 405 from our route: \"not available right now\", and the page did not move"
+    },
+    {
+      "name": "a request with no answer said as not available",
+      "find": "        : status === 0 ? 'The scan could not reach the server. Check the connection and try again.'\n",
+      "replace": "",
+      "expect": "FAIL a request that never got an answer: \"could not reach\", and the page did not move"
+    },
+    {
+      "name": "the verdict of a scan that read nothing scrolled to",
+      "find": "    if (kind !== 'error') bringIn(verdict)\n",
+      "replace": "    verdict.scrollIntoView({ block: 'start', behavior: 'auto' })\n",
+      "expect": "FAIL a scan that read no chain says so in its verdict, and the page did not move"
+    },
+    {
+      "name": "results off screen left there",
+      "find": "    if (kind !== 'error') bringIn(verdict)\n",
+      "replace": "",
+      "expect": "FAIL a scan with results shows its verdict on screen, the page brought down to it"
+    },
+    {
+      "name": "the page moved for results already in view",
+      "find": "  const bringIn = (e) => { const r = e.getBoundingClientRect(); if (r.top < 0 || r.bottom > window.innerHeight) e.scrollIntoView({ block: 'nearest', behavior: still() ? 'auto' : 'smooth' }) }\n",
+      "replace": "  const bringIn = (e) => { window.scrollBy(0, 200); e.scrollIntoView({ block: 'nearest', behavior: 'auto' }) }\n",
+      "expect": "FAIL ...and on a screen where the results are already in view, the page does not move"
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "target": "apps/graceful-stop.mjs",
+  "runner": ["node", "apps/graceful-restart.test.mjs"],
+  "mutations": [
+    {
+      "name": "a stop keeps accepting new connections",
+      "find": "    server.close(() => {})\n",
+      "replace": "\n",
+      "expect": "FAIL a stopped server takes no new connection"
+    },
+    {
+      "name": "no cap: a hung request holds the restart",
+      "find": "        if (ms >= drainMs) {",
+      "replace": "        if (false) {",
+      "expect": "FAIL past the cap a hung request is cut"
+    },
+    {
+      "name": "a payment is cut at the ordinary cap",
+      "find": "ms >= payDrainMs || !paying.has(res)",
+      "replace": "true",
+      "expect": "FAIL a request carrying a payment, past the ordinary cap, is waited for and finished"
+    },
+    {
+      "name": "in-flight answers keep their connection open",
+      "find": "    for (const res of live) if (!res.headersSent) res.shouldKeepAlive = false\n",
+      "replace": "\n",
+      "expect": "FAIL a request in flight is finished, with Connection: close"
+    }
+  ]
+}

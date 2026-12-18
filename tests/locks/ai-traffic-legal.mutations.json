@@ -1,0 +1,22 @@
+{
+  "_finding": "Owner, 18.12: docs/legal.md \"What we count\" says exactly what the new labels are: utm_source as a label from a fixed list, never the rest of the query; a crawler by its published name, never its full browser string.",
+  "target": "docs/legal.md",
+  "runner": [
+    "node",
+    "apps/ai-traffic.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the query promise is dropped",
+      "find": "never any other part of the address after the `?`",
+      "replace": "",
+      "expect": "FAIL docs/legal.md \"What we count\" says utm_source is kept as a label"
+    },
+    {
+      "name": "the user agent promise is dropped",
+      "find": "Never its full browser string.",
+      "replace": "",
+      "expect": "FAIL ...and that a crawler is kept by its published name"
+    }
+  ]
+}

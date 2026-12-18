@@ -830,6 +830,8 @@ console.log('x402 v2 on the wire, and the pass as a route')
     const d = api.info?.description || ''
     check('/openapi.json describes the infrastructure: issuer verification on both chains, simulate_buy, check_before_buy', api.info?.title === 'Proof of Stock' && /^Tokenized stock \(RWA\) pre-trade infrastructure for AI agents, on Base and Robinhood Chain\./.test(d) && /simulate_buy: a live quote for a USD size and an unsigned dry run of the swap/.test(d) && /check_before_buy/.test(d) && /Coinbase, Robinhood/.test(d), d)
     check('...with the terms the server runs on: the free rate, the pass rate and minutes, the price', d.includes('Free at 60 units a minute; a pass lifts that to 600 units a minute for 10 minutes, for 0.01 USDC on Base over x402') && /^Before an agent buys/.test(api.info?.['x-guidance'] || '') && api.info['x-guidance'].includes('0.01 USDC on Base'), d)
+    const gd = api.info?.['x-guidance'] || ''
+    check('...older impostor case events: a 30-day key, never sold with the pass, in the description and the guidance', [d, gd].every((x) => x.includes('older than 14 days') && x.includes('30-day key') && x.includes('the pass does not open them') && !/archive older than|as are impostor case events/.test(x)), JSON.stringify([d, gd]))
     check('...with our public contact email, which x402scan reads to verify ownership', api.info?.contact?.email === 'hello@proofofstock.com' && api.info.contact.url === 'https://proofofstock.com')
     const landing = await (await P('/')).text()
     const metaDesc = [...landing.matchAll(/<meta (?:name|property)="(?:description|og:description|twitter:description)" content="([^"]*)"/g)].map((m) => m[1])

@@ -119,11 +119,17 @@ export const FOOT_COLUMNS = Object.freeze([
     Object.freeze({ id: 'proofs', label: 'Proofs', href: 'docs/how-to/check-us.md' }),
     Object.freeze({ id: 'status', label: 'Status', href: 'status' }),
     Object.freeze({ id: 'history', label: 'History', href: 'history' }),
+    // The track record hub (owner, 18.12): one link for a partner; it summarizes /history, /status, the lists, the anchors.
+    Object.freeze({ id: 'record', label: 'Track record', href: 'record' }),
     // Where somebody looking for how to report a hole looks first (24.11): the security contact.
     Object.freeze({ id: 'security', label: 'Security', href: '.well-known/security.txt' }),
   ]) }),
   Object.freeze({ label: 'Company', links: Object.freeze([
-    Object.freeze({ id: 'legal', label: 'Legal', href: 'docs/legal.md' }),
+    // What costs what (/pricing) and the terms (/terms, docs/legal.md as a page; /legal moves there).
+    Object.freeze({ id: 'pricing', label: 'Pricing', href: 'pricing' }),
+    Object.freeze({ id: 'legal', label: 'Terms', href: 'terms' }),
+    // The short privacy policy (owner, 18.12), the long account being Legal.
+    Object.freeze({ id: 'privacy', label: 'Privacy', href: 'privacy' }),
     // The one public address, the same as security.txt, the FAQ and the docs give.
     Object.freeze({ id: 'contact', label: 'Contact', href: 'mailto:hello@proofofstock.com' }),
     Object.freeze({ id: 'x', label: 'X', href: 'https://x.com/proofofstock' }),

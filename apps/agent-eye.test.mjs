@@ -90,7 +90,7 @@ try {
   const fromDiscovery = new Set()
   for (const p of DISCOVERY) { const r = seen.get(ORIGIN + p); if (r?.status === 200) linksOf(r.body, r.type, ORIGIN + p).filter((l) => new URL(l).origin === ORIGIN).forEach((l) => fromDiscovery.add(l)) }
   // /token/<T> is built from the issuer lists, a chain read like /verify: with none read it is a 503 to retry.
-  const DATA = /^\/(verify|token\/|tokenlist\.json|denylist\.json|badge\.svg|api\/(?!status$))/
+  const DATA = /^\/(verify|token\/|tokenlist(-impostors)?\.json|denylist\.json|badge\.svg|api\/(?!status$))/
   const broken = []
   for (const l of fromDiscovery) {
     const p = new URL(l).pathname

@@ -1,0 +1,34 @@
+{
+  "_finding": "18.12: /pricing writes no price of its own. Every paid call and its price come from /openapi.json's x-payment-info, which shares the x402 configuration with the 402 answers; the 30-day key is KEY_TERMS, planned and not on sale.",
+  "target": "apps/stocks-pricing-page.mjs",
+  "runner": [
+    "node",
+    "apps/pricing-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a price is written in the page",
+      "find": "amount: String(price.amount),",
+      "replace": "amount: '0.01',",
+      "expect": "FAIL every paid call in /openapi.json is a row on /pricing"
+    },
+    {
+      "name": "a paid call is left out",
+      "find": "      if (!price) continue",
+      "replace": "      if (!price || p === '/api/pass') continue",
+      "expect": "FAIL every paid call in /openapi.json is a row on /pricing"
+    },
+    {
+      "name": "the key's terms are dropped",
+      "find": "  p(`For impostor case history older than the free window. ${esc(KEY_TERMS)}`),",
+      "replace": "  p('For impostor case history older than the free window.'),",
+      "expect": "FAIL the 30-day key: planned, not on sale"
+    },
+    {
+      "name": "the key reads as on sale",
+      "find": "30-day key: planned, not on sale yet",
+      "replace": "30-day key",
+      "expect": "FAIL the 30-day key: planned, not on sale"
+    }
+  ]
+}

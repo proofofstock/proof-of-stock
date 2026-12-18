@@ -1,0 +1,34 @@
+{
+  "_finding": "The /widget page says what the web server keeps, as the how-to does: the error log's line with the query, the reader's IP address, the host and the Referer, and the script tag's Referer caveat. apps/widget.test.mjs turns red when the page stops saying it, or promises again that a page's URL never reaches us.",
+  "target": "apps/stocks-widget-page.mjs",
+  "runner": [
+    "node",
+    "apps/widget.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the page drops only the host",
+      "find": "the reader's IP address, the host it was sent to and, when the browser sent one,",
+      "replace": "the reader's IP address and, when the browser sent one,",
+      "expect": "FAIL ...and where the error log keeps the query"
+    },
+    {
+      "name": "the page drops the Referer",
+      "find": ", the host it was sent to and, when the browser sent one, the Referer (the page it came from), for",
+      "replace": " and the host it was sent to, for",
+      "expect": "FAIL ...and where the error log keeps the query"
+    },
+    {
+      "name": "the page drops the refusals",
+      "find": "fails at the server or is refused for too many requests or connections is written",
+      "replace": "fails at the server is written",
+      "expect": "FAIL ...and where the error log keeps the query"
+    },
+    {
+      "name": "the page promises the page URL never reaches us again",
+      "find": "The frame is asked for with no Referer; the script tag sends none only with <code>referrerpolicy=\"no-referrer\"</code>, which the snippets above carry.",
+      "replace": "Never your page\\'s URL (the frame is sent with no referrer).",
+      "expect": "FAIL ...and the /widget page does not promise what the error log can break"
+    }
+  ]
+}

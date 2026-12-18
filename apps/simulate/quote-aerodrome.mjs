@@ -151,7 +151,7 @@ const QTY = /^0x[0-9a-fA-F]{1,64}$/
  * answer `unknown` (quote_empty) when nothing else answered: an unreadable reply is not an empty market. A deployment
  * whose pairing is not proved quotes nothing; when nothing else answered, that is `quoter_mismatch`.
  */
-export async function aerodromeQuote ({ fetchImpl, rpcUrl, tokenIn, tokenOut, amountIn, now = Date.now, withGasPrice = true, withMid = withGasPrice, deployments = SLIPSTREAM, unconfirmed = UNCONFIRMED_FACTORIES, retried = false, notYetPauseMs = NOT_YET_PAUSE_MS }) {
+export async function aerodromeQuote ({ fetchImpl, rpcUrl, tokenIn, tokenOut, amountIn, now = Date.now, withGasPrice = true, withMid = withGasPrice, deployments = SLIPSTREAM, unconfirmed = UNCONFIRMED_FACTORIES, retried = false, notYetPauseMs = NOT_YET_PAUSE_MS, at = null }) {
   const out = (o) => ({ source: 'aerodrome', quotedAt: now(), unconfirmed_factories: [...unconfirmed], ...o })
   const plans = deployments.map((d) => ({ d, meta: d.kind === 'metaquoter', spacings: spacingsOf(d.factory) })).filter((p) => p.spacings.length)
   if (!plans.length) return out({ result: 'unknown', reason: 'venue_unconfirmed' })
@@ -184,18 +184,28 @@ export async function aerodromeQuote ({ fetchImpl, rpcUrl, tokenIn, tokenOut, am
   // pool's mid included, so a block replaced between two reads can never pair one block's quote with another's mid. A
   // hash the node no longer holds as canonical is retried once from a fresh head; twice is rpc_unavailable.
   let res, metaCalls = [], metaRes = [], tag, baseFee, blockNumber
+  // `at`: a block already pinned for this answer (apps/simulate/head.mjs: { number, hash, baseFee }), read once and shared
+  // by the answer's quotes, so this one skips the two header reads. The quote is read at that block and names it, as if
+  // it had read the head itself. The retry after a hash the node no longer holds reads a fresh head, as before.
+  const given = !retried && at && Number.isSafeInteger(at.number) && at.number > 0 && /^0x[0-9a-f]{64}$/.test(low(at.hash)) ? at : null
   const readHead = async () => {
-    // The base fee from the block header, never from BASEFEE inside a fee-less eth_call (a node may report zero there).
-    const top = await rpc(fetchImpl, rpcUrl, 'eth_getBlockByNumber', ['latest', false])
-    if (!top || !QTY.test(String(top.number))) throw new Error('no head')
-    const want = BigInt(top.number) - BigInt(PIN_BEHIND)
-    if (want <= 0n) throw new Error('no head')
-    const head = await notYet(() => rpc(fetchImpl, rpcUrl, 'eth_getBlockByNumber', ['0x' + want.toString(16), false]), notYetPauseMs)
-    if (!head || !QTY.test(String(head.number)) || BigInt(head.number) !== want || !/^0x[0-9a-fA-F]{64}$/.test(String(head.hash))) throw new Error('no head')
-    tag = { blockHash: String(head.hash).toLowerCase(), requireCanonical: true }
-    // The block the quote was read at, said in the answer beside its hash: number and hash name one block.
-    blockNumber = Number(BigInt(head.number))
-    baseFee = QTY.test(String(head.baseFeePerGas)) ? BigInt(head.baseFeePerGas) : null
+    if (given) {
+      tag = { blockHash: low(given.hash), requireCanonical: true }
+      blockNumber = given.number
+      baseFee = typeof given.baseFee === 'bigint' && given.baseFee >= 0n ? given.baseFee : null
+    } else {
+      // The base fee from the block header, never from BASEFEE inside a fee-less eth_call (a node may report zero there).
+      const top = await rpc(fetchImpl, rpcUrl, 'eth_getBlockByNumber', ['latest', false])
+      if (!top || !QTY.test(String(top.number))) throw new Error('no head')
+      const want = BigInt(top.number) - BigInt(PIN_BEHIND)
+      if (want <= 0n) throw new Error('no head')
+      const head = await notYet(() => rpc(fetchImpl, rpcUrl, 'eth_getBlockByNumber', ['0x' + want.toString(16), false]), notYetPauseMs)
+      if (!head || !QTY.test(String(head.number)) || BigInt(head.number) !== want || !/^0x[0-9a-fA-F]{64}$/.test(String(head.hash))) throw new Error('no head')
+      tag = { blockHash: String(head.hash).toLowerCase(), requireCanonical: true }
+      // The block the quote was read at, said in the answer beside its hash: number and hash name one block.
+      blockNumber = Number(BigInt(head.number))
+      baseFee = QTY.test(String(head.baseFeePerGas)) ? BigInt(head.baseFeePerGas) : null
+    }
     const batch = async (cs) => {
       const raw = await notYet(() => rpc(fetchImpl, rpcUrl, 'eth_call', [{ to: MULTICALL3, data: encodeAggregate3(cs) }, tag]), notYetPauseMs)
       if (typeof raw !== 'string' || !/^0x([0-9a-fA-F]{2})*$/.test(raw)) throw new Error('unreadable')

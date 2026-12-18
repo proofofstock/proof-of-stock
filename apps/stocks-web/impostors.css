@@ -70,6 +70,16 @@
      outside the box that scrolls and widen the page (17.12, at 1000). */
   position: relative; }
 .ir-table { width: 100%; border-collapse: collapse; font: var(--fs-table)/1.4 var(--sans); }
+/* Set column widths (owner, 18.12): All chains, Base and Robinhood Chain hold different rows, and a table sized by its rows
+   moved every column at each switch. Fixed layout sizes the columns from the colgroup alone, so no tab moves them. */
+.ir-table { table-layout: fixed; }
+.ir-table .c-n { width: 4%; }
+.ir-table .c-imit { width: 21%; }
+.ir-table .c-fake { width: 24%; }
+.ir-table .c-chain { width: 15%; }
+.ir-table .c-kind { width: 14%; }
+.ir-table .c-seen { width: 13%; }
+.ir-table .c-go { width: 9%; }
 .ir-table th { padding: 12px 10px 8px; border-bottom: 1px solid color-mix(in srgb, var(--text) 45%, transparent); color: var(--dim); font: 500 var(--fs-2xs)/1.2 var(--mono); letter-spacing: .07em; text-transform: uppercase; text-align: left; white-space: nowrap; }
 .ir-table td { padding: 9px 10px; border-top: 1px solid color-mix(in srgb, var(--line) 80%, transparent); vertical-align: middle; }
 .ir-table tbody tr:first-child td { border-top: 0; }

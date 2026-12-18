@@ -1,0 +1,137 @@
+{
+  "_finding": "Owner, 18.12: the front page terminal scans a wallet (the route /scan uses, its budget and its privacy), prints the widget snippet /widget shows and lists the guides. The wallet must reach nothing but the scan's own POST body: no beacon, no URL, no other route.",
+  "target": "apps/stocks-web/app.js",
+  "runner": [
+    "node",
+    "apps/terminal-commands-browser.test.mjs",
+    "--required"
+  ],
+  "mutations": [
+    {
+      "name": "the counter told the wallet",
+      "find": "    else if (typed && SCAN_CMD.test(cmd)) act('command', 'scan')\n",
+      "replace": "    else if (typed && SCAN_CMD.test(cmd)) act('command', cmd)\n",
+      "expect": "FAIL no beacon carries a wallet"
+    },
+    {
+      "name": "the wallet put in the page address",
+      "find": "    const asked = want || 'both'\n",
+      "replace": "    const asked = want || 'both'\n    syncUrl({ q: w })\n",
+      "expect": "FAIL ...nor the page's address"
+    },
+    {
+      "name": "the wallet sent in the URL",
+      "find": "fetch('api/scan', { method: 'POST'",
+      "replace": "fetch('api/scan?wallet=' + w, { method: 'POST'",
+      "expect": "FAIL ...nor any request but the scan's own POST body"
+    },
+    {
+      "name": "a bad address sent to the server",
+      "find": "    if (!ADDRESS.test(w) || parts.length > 3 || (want && !['base', 'robinhood', 'both'].includes(want))) { out.append(line('That is not a wallet address.', 'err')); return usage() }\n",
+      "replace": "",
+      "expect": "FAIL a bad address gets a clear line and asks nothing of the server"
+    },
+    {
+      "name": "a busy chain not said",
+      "find": "(e.error === 'busy' ? 'the chain reader is busy' : ",
+      "replace": "(e.error === 'busy' ? 'the chain did not answer' : ",
+      "expect": "FAIL a busy chain gets a clear line, and nothing is called clean"
+    },
+    {
+      "name": "a refused scan not said",
+      "find": "refused.status === 429 ? 'A few scans a minute are free, and this one is past them: wait a minute and scan again.'",
+      "replace": "refused.status === 429 ? 'The scan could not reach the server.'",
+      "expect": "FAIL a refused scan (past the free minute) gets a clear line"
+    },
+    {
+      "name": "a link the server named drawn whatever it is",
+      "find": "  const safeHref = (u) => (typeof u === 'string' && u && (/^https:\\/\\//.test(u) || !/^([a-z][a-z0-9+.-]*:|\\/\\/)/i.test(u)) ? u : null)\n",
+      "replace": "  const safeHref = (u) => u\n",
+      "expect": "FAIL ...with the server's links, a link to /scan for the full view, and no link the server named that is not a page of the site"
+    },
+    {
+      "name": "no link to /scan",
+      "find": "go('scan', 'the full view on /scan')",
+      "replace": "line('the full view is on /scan')",
+      "expect": "FAIL ...with the server's links, a link to /scan for the full view, and no link the server named that is not a page of the site"
+    },
+    {
+      "name": "a scan not called a scan of the whole",
+      "find": "      : s.lookalike ? [s.lookalike === 1 ? 'A look-alike is in this wallet.'",
+      "replace": "      : s.lookalike ? [s.lookalike === 1 ? 'Something is in this wallet.'",
+      "expect": "FAIL ...and draws the verdict, each holding and its chain"
+    },
+    {
+      "name": "the snippet copied here instead of read",
+      "find": "    const code = termData().widget\n",
+      "replace": "    const code = '<script src=\"https://proofofstock.com/widget@1.js\" async></script>'\n",
+      "expect": "FAIL widget prints the snippet /widget shows first, exactly: its pinned version and SRI hash"
+    },
+    {
+      "name": "the guides read from somewhere else",
+      "find": "    const list = (termData().guides || [])",
+      "replace": "    const list = (termData().guides || []).slice(1)",
+      "expect": "FAIL guides lists every guide in GUIDES, by its question, with its link"
+    },
+    {
+      "name": "help without scan",
+      "find": "      ['scan 0x…', 'scan a wallet: original stock tokens or look-alikes'],\n",
+      "replace": "",
+      "expect": "FAIL help names scan, widget and guides"
+    },
+    {
+      "name": "a hidden command listed in help",
+      "find": "      ['clear', 'clear the screen'],\n",
+      "replace": "      ['clear', 'clear the screen'],\n      ['cowsay', 'a cow says it'],\n",
+      "expect": "FAIL ...and still none of the hidden commands"
+    },
+    {
+      "name": "a 403 said as a connection that failed",
+      "find": "refused.status === 403 || refused.status === 404 || refused.status === 405 ?",
+      "replace": "false ?",
+      "expect": "FAIL a route of ours that refuses (403) is not available right now, not a connection that failed"
+    },
+    {
+      "name": "a chain that was not read does not make the answer partial",
+      "find": "const partial = scanned.length < Object.keys(s.chains || {}).length || (s.unread || 0) > 0",
+      "replace": "const partial = (s.unread || 0) > 0",
+      "expect": "FAIL one of two chains busy: not the whole answer, never \"no tokenized stocks here\""
+    },
+    {
+      "name": "tokens that did not answer do not make the answer partial",
+      "find": "const partial = scanned.length < Object.keys(s.chains || {}).length || (s.unread || 0) > 0",
+      "replace": "const partial = scanned.length < Object.keys(s.chains || {}).length",
+      "expect": "FAIL tokens that did not answer: not the whole answer"
+    },
+    {
+      "name": "the answer is never partial",
+      "find": "const partial = scanned.length < Object.keys(s.chains || {}).length || (s.unread || 0) > 0",
+      "replace": "const partial = false",
+      "expect": "FAIL one of two chains busy: not the whole answer, never \"no tokenized stocks here\""
+    },
+    {
+      "name": "a scan that read nothing is not called a failed scan",
+      "find": "const verdict = !scanned.length || !whole ? [",
+      "replace": "const verdict = false ? [",
+      "expect": "FAIL a stream that ends before its summary: we could not scan"
+    },
+    {
+      "name": "a summary missing a count is taken as an answer",
+      "find": "const verdict = !scanned.length || !whole ? [",
+      "replace": "const verdict = !scanned.length ? [",
+      "expect": "FAIL a summary missing a count: we could not scan"
+    },
+    {
+      "name": "a wallet read in full with nothing held is not called empty",
+      "find": "          : !n ? ['No tokenized stocks here",
+      "replace": "          : false ? ['No tokenized stocks here",
+      "expect": "FAIL read in full with nothing held: no tokenized stocks here"
+    },
+    {
+      "name": "an all-original wallet is not called original",
+      "find": "            : s.unlisted || s.unknown ? [",
+      "replace": "            : true ? [",
+      "expect": "FAIL read in full with one original held: everything here is original"
+    }
+  ]
+}

@@ -4,7 +4,8 @@
 a Uniswap v4 hook before a buy, a vault before a deposit, a lending market before it lends the stock out. It is not
 the npm package `@proofofstock/guard` (`packages/proofofstock-guard`), which is an off-chain client of the HTTP API.
 
-Status: code and tests only. Not deployed anywhere. The order is testnet, then an outside audit, then mainnet.
+Status: **testnet only**, on Base Sepolia (below). Not on any mainnet. The order is testnet, then an outside audit, then
+mainnet.
 
 ## The trust statement
 
@@ -91,11 +92,73 @@ node scripts/live-check.mjs   # the precompile reads a fork cannot run, against 
 `node evm/guard/guard.test.mjs` (part of `npm test`) checks the pins against the addresses the service reads and runs
 `forge test` when Foundry is installed.
 
-## Deploy checklist (not done yet)
+## PosGuard on Base Sepolia (testnet)
 
-- A deployer key with testnet funds on each chain; the guardian a multisig, not the deployer.
-- At least two HALTER keys and one BEATER key, each a different account, granted through the delay.
+**TESTNET ONLY.** This deployment is for testing the contract in public. It protects nothing and nobody should
+integrate it. The tokens it lists are worthless test tokens, and it pins testnet stand-ins in place of the
+issuers' factories.
+
+| Contract (Base Sepolia, chain 84532) | Address |
+|---|---|
+| PosGuard (testnet) | [`0xAc9c9e13bB406632a33a928A88C6F9Ae19E71933`](https://base-sepolia.blockscout.com/address/0xAc9c9e13bB406632a33a928A88C6F9Ae19E71933) |
+| TestnetB20Issuer (stand-in for Coinbase's factory) | [`0xA1E72bE43d9cCEFf6CE8958cB85Ba416440DDceB`](https://base-sepolia.blockscout.com/address/0xA1E72bE43d9cCEFf6CE8958cB85Ba416440DDceB) |
+| TestnetDShareFactory (stand-in for Dinari's factory) | [`0xA83479080bd9e9a0A96f81D37Be25f305A12774B`](https://base-sepolia.blockscout.com/address/0xA83479080bd9e9a0A96f81D37Be25f305A12774B) |
+| Test dShare `TESTDS` (worthless) | [`0x806Cb7318048b02ad9ABae8809A5D23034D3f6d1`](https://base-sepolia.blockscout.com/address/0x806Cb7318048b02ad9ABae8809A5D23034D3f6d1) |
+| Test B20 `TESTB20` (worthless; created through Base's B20 precompile by the stand-in, salt 1, anchored) | [`0xb2000000000000000000008407498E75e530E220`](https://base-sepolia.blockscout.com/address/0xb2000000000000000000008407498E75e530E220) |
+| Guardian | `0x1Fc9a653A5922891EF32F327dAd6Ec49FE72a63f` |
+
+Blocks, transactions, compiler settings and the commit deployed are in
+[`evm/guard/deployments/base-sepolia.json`](../evm/guard/deployments/base-sepolia.json). Each contract's source is
+verified on [Sourcify](https://repo.sourcify.dev/84532/0xAc9c9e13bB406632a33a928A88C6F9Ae19E71933).
+
+What is pinned:
+
+| Pin | On Base Sepolia | On Base mainnet (later) |
+|---|---|---|
+| B20 factory | the real precompile `0xB20f000000000000000000000000000000000000` | the same |
+| B20 policy registry | the real precompile `0x8453000000000000000000000000000000000002` | the same |
+| Coinbase's factory | `TestnetB20Issuer`, a stand-in: Coinbase's factory is not on Base Sepolia | Coinbase's token factory |
+| Dinari's factory | `TestnetDShareFactory`, a stand-in: Dinari's factory is not on Base Sepolia | Dinari's DShareFactory |
+| Robinhood | none (Robinhood Chain only) | none |
+
+The stand-ins (`src/testnet/TestnetIssuers.sol`) have one owner, the deployer, who plays the issuer: only it can
+create or pause a token. `TestnetB20Issuer` creates real B20 tokens through Base's precompile, so the Coinbase path
+runs end to end here: `isB20`, the address derived from (ASSET, the factory, the salt), and the token's own
+`isPaused`. A local fork cannot run that path. The deploy script refuses any chain but Base Sepolia, and no mainnet
+deployment pins a stand-in.
+
+**What this deployment shows.** The contract as written runs on a real chain, against Base's real B20 precompile:
+- identity is read live, and a token that the pinned factory did not create is NOT_LISTED, even with the same name and
+  symbol;
+- keys can only restrict, and the guardian grants roles only after the delay;
+- a halt ends by time, and a missing beat reads STALE.
+
+Every transaction is public.
+
+**What it does not show.** That Coinbase's or Dinari's real factories behave like the stand-ins. Each stand-in copies
+the interface PosGuard reads, not the issuer's code or its keys; the fork tests against mainnet state cover the real
+factories. It also does not show that the beat and halt operations run reliably. That is the testnet period's job: 14 days of
+beats with no unplanned STALE, and four drills (a stolen halter, a stolen beater, a dead recorder, a reorg). Until
+then, the trust statement above describes the code, not a running service. The mainnet trust statement adds the
+issuer: its factory admin can still add a token to its own map. On this testnet the "issuer" is our deployer.
+
+Roles: the guardian is set at deployment. HALTER and BEATER keys are granted later through `proposeRole` and the
+48-hour delay; the deployer holds no role. Every key was created by the owner, and the deploy tools read none.
+
+```
+cd evm/guard
+node scripts/deploy-testnet.mjs dry-run                    # simulate on a Base Sepolia fork, nothing sent
+node scripts/deploy-testnet.mjs check                      # read-only calls against the live deployment
+POS_FORK=1 forge test --match-contract BaseSepoliaLive     # the live deployment, forked, read-only
+```
+
+## Deploy checklist (mainnet, not done)
+
+- Mainnet waits for the testnet period and an outside audit, with every finding closed or answered.
+- The guardian a multisig (2-of-3 hardware keys), tested with a revoke drill before the first grant.
+- At least two HALTER keys and one BEATER key, each a different account on its own host, granted through the delay.
+  Hot keys sit under systemd credentials, never in env files.
 - Pins per chain: Robinhood Chain gets the Robinhood factory and beacon; Base gets the B20 factory, the B20 policy
-  registry, Coinbase's factory and Dinari's factory. On a testnet without the issuer contracts, mocks stand in.
+  registry, Coinbase's factory and Dinari's factory.
 - A beat job and a halt runbook before anyone reads the contract.
 - A v4 hook address mined for its flag bits.

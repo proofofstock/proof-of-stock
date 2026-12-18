@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "a page load is counted whoever asks",
-      "find": "load (ip, headers, page) { if (off || ignored(ip, headers['user-agent'])) return;",
-      "replace": "load (ip, headers, page) { if (off) return;",
+      "find": "load (ip, headers, page, url = '') {\n      if (off || ignored(ip, headers['user-agent'])) return",
+      "replace": "load (ip, headers, page, url = '') {\n      if (off) return",
       "expect": "FAIL a configured address is not counted"
     },
     {

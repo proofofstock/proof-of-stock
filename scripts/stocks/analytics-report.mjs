@@ -11,6 +11,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { isEntryPoint } from '../lib/invoked-directly.mjs'
 import { isAnswerCode } from '../../evm/core/stocks/answer-codes.mjs'
+import { SOURCE_LABELS, BOT_GROUP, aiRefLabel } from '../../apps/stocks-analytics.mjs'
 
 const median = (a) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2 }
 const top = (m, n = 10) => [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, n)
@@ -37,18 +38,34 @@ export const isCheckerName = (name) => typeof name === 'string' && CHECKER_NAME.
  *             (isCheckerName) and a row with no app (a browser, a crawler) are left out, and so are their verdicts.
  *   verdicts  { class: answers } over the same calls
  *   embeds    [[host, loads]]: one per image and host and day as the row is written
+ *   referrals [[label, visitors]] (load rows since 18.12; null for a day whose load rows have no `src`): distinct
+ *             browser visitors of the day per label of where they came
+ *             from, the page URL's utm_source label (`src`) or, when it has none on the list, the AI assistant whose site
+ *             is the Referer's host (aiRefLabel of `ref_host`). One label per load, so a visit that carries both counts
+ *             once. A label off the closed lists is not counted: a row is read as written, never trusted.
+ *   bots      [[label, loads]]: page loads by a bot, by its crawler label (`bot`, load rows since 18.12)
  */
 export function productOfRows (rows) {
-  const apps = new Map(), verdicts = {}, embeds = new Map()
+  const apps = new Map(), verdicts = {}, embeds = new Map(), referrals = new Map(), bots = new Map()
+  let labelled = false // a load row of the day has the labels' fields: a day before 18.12 has none, and says so with null
   for (const r of rows) {
     if (!r || typeof r !== 'object') continue
+    if (r.kind === 'load') {
+      if ('src' in r) labelled = true
+      const src = typeof r.src === 'string' && SOURCE_LABELS.includes(r.src) ? r.src : null
+      const label = src && src !== 'other' ? src : aiRefLabel(typeof r.ref_host === 'string' ? r.ref_host : '') || src
+      // People only: a crawler that follows a link tagged utm_source=chatgpt.com is no referral (outside review, 18.12).
+      if (label && r.ua_class === 'browser' && typeof r.visitor === 'string') { if (!referrals.has(label)) referrals.set(label, new Set()); referrals.get(label).add(r.visitor) }
+      if (r.ua_class === 'bot' && typeof r.bot === 'string' && Object.hasOwn(BOT_GROUP, r.bot)) inc(bots, r.bot)
+      continue
+    }
     if (r.kind === 'embed') { if (typeof r.host === 'string' && r.host) embeds.set(r.host, 1); continue } // a host counts once a day
     const call = r.kind === 'api' || (r.kind === 'mcp' && (r.method === 'tools/call' || r.tool != null))
     if (!call || typeof r.app !== 'string' || !r.app || isCheckerName(r.app)) continue
     inc(apps, typeof r.net === 'string' && r.net ? `${r.app} · ${r.net}` : r.app)
     if (r.verdicts && typeof r.verdicts === 'object') for (const [c, n] of Object.entries(r.verdicts)) { const k = Math.floor(Number(n)); if (k > 0) verdicts[c] = (verdicts[c] || 0) + k }
   }
-  return { apps: top(apps, 1000), verdicts, embeds: top(embeds, 1000) }
+  return { apps: top(apps, 1000), verdicts, embeds: top(embeds, 1000), referrals: labelled ? top(new Map([...referrals].map(([k, v]) => [k, v.size])), 1000) : null, bots: labelled ? top(bots, 1000) : null }
 }
 
 /** One day's rows → its summary. Exported for the tests. */

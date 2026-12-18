@@ -1,0 +1,34 @@
+{
+  "_finding": "Owner via the coordinator, 18.12: Base's B20 factory precompile is cited as a source. A listing it contradicts (two RPCs, one block, getB20Address(ASSET, Coinbase's factory, salt) is not the token, or no B20 stub there) is held as sources_disagree, never green, and stp-health alerts; an unreachable precompile changes no verdict; a token with no salt pinned is salt_unknown, which holds nothing.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/b20-derivation-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a listing the precompile contradicts stays listed",
+      "find": "if (disagrees(f)) t = { trusted: false, reason: DISAGREE_REASON, evidence: { base_precompile: f } }",
+      "replace": "if (false) t = { trusted: false, reason: DISAGREE_REASON, evidence: { base_precompile: f } }",
+      "expect": "FAIL /verify: no verdict, held as sources_disagree"
+    },
+    {
+      "name": "/verify drops the field",
+      "find": "if (r.status === 'ok' || r.status === 'unavailable') { r.body.issuer_factory = factoryFact(chain, addr); Object.assign(r.body, precompileField(chain, addr)) }",
+      "replace": "if (r.status === 'ok' || r.status === 'unavailable') { r.body.issuer_factory = factoryFact(chain, addr) }",
+      "expect": "FAIL /verify: listed, base_precompile agree"
+    },
+    {
+      "name": "a new reading at the same block does not reach the list locks",
+      "find": "const key = `${dv ? 'dv' + dv.version : 'nodv'}|",
+      "replace": "const key = `${dv ? 'dv' + dv.block_hash : 'nodv'}|",
+      "expect": "FAIL ...and contradicted again by the next agreed read"
+    },
+    {
+      "name": "a held record is no longer read: it leaves the reads and its hold lifts",
+      "find": "derive: listedRecords('base')?.raw || []",
+      "replace": "derive: freshRecords('base') || []",
+      "expect": "FAIL /verify: no verdict, held as sources_disagree"
+    }
+  ]
+}

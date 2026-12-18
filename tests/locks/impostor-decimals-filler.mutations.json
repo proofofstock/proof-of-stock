@@ -1,0 +1,40 @@
+{
+  "_finding": "Coordinator, 18.12: /tokenlist-impostors.json answered 404 because a look-alike's decimals came only from the pool book. Decimals are now read from the chain with symbol and name (text_evidence) and by a bounded hourly filler (scripts/stocks/impostor-decimals.mjs), and /record and /history never link a list that does not answer 200. Each mutation below breaks one of those and its test must turn red.",
+  "target": "scripts/stocks/impostor-decimals.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/impostor-decimals.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "outside the public window asked",
+      "find": " || !inPublicWindow(it, now)) continue",
+      "replace": ") continue",
+      "expect": "FAIL only the public window"
+    },
+    {
+      "name": "no hard cap",
+      "find": "Math.min(DECIMALS_MAX_BUDGET, Math.floor(budget))",
+      "replace": "Math.floor(budget)",
+      "expect": "FAIL a budget past the hard cap"
+    },
+    {
+      "name": "no wait before a retry",
+      "find": "f.tries >= RETRY_TRIES || now - f.at < RETRY_AFTER_MS",
+      "replace": "f.tries >= RETRY_TRIES",
+      "expect": "FAIL a failed address waits"
+    },
+    {
+      "name": "no prune",
+      "find": "  for (const a of Object.keys(file.decimals)) if (!onList.has(a)) delete file.decimals[a]\n",
+      "replace": "",
+      "expect": "FAIL ...and the file keeps only what is on the list now"
+    },
+    {
+      "name": "the host's keyed node used",
+      "find": "rpcUrlOf(chain, {})",
+      "replace": "rpcUrlOf(chain, process.env)",
+      "expect": "FAIL the public node only"
+    }
+  ]
+}

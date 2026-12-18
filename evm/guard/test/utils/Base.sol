@@ -31,6 +31,10 @@ interface Vm {
     function cool(address) external;
     function load(address, bytes32) external view returns (bytes32);
     function recordLogs() external;
+    function chainId(uint256) external;
+    function readFile(string calldata) external view returns (string memory);
+    function parseJsonAddress(string calldata, string calldata) external pure returns (address);
+    function envOr(string calldata, address) external view returns (address);
     function getRecordedLogs() external returns (VmLog[] memory);
 }
 

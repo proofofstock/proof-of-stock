@@ -27,6 +27,7 @@
 import crypto from 'node:crypto'
 import { checksumAddress } from '../evm/core/stocks/evm-tx.mjs'
 import { ISSUER_LABEL, REGISTRY_FRESH_S } from '../evm/core/stocks/verify.mjs'
+import { CO_ISSUERS, coListFreshS } from '../evm/core/stocks/issuers.mjs'
 
 export const WIDGET_VERSION = 1
 /** The look-alike count's window, in days: the free tier's teaser (owner, 17.12). */
@@ -111,16 +112,30 @@ const ARG_ERRORS = Object.freeze({
 })
 
 /**
- * Whether the list an ok answer was decided against is fresh NOW: never assumed. The answer must carry its list's age
- * as a finite number within REGISTRY_FRESH_S, the list must not be flagged stale, and when the list's read time is
- * known it must be within the window at `now` too (an answer rendered late is judged at render time).
+ * How long the list that decided an answer stays fresh after its read: a co-issuer's list of this chain on that issuer's
+ * own cadence (issuers.mjs: Dinari's factory is read in full daily and checked for a change every 15 minutes, so its
+ * read time is up to a day old on a healthy list), every other list REGISTRY_FRESH_S. An issuer this chain does not
+ * co-list, or none, gets REGISTRY_FRESH_S: a wider window is never assumed.
  */
-function listFresh (b, lp, now) {
+export function listFreshS (chain, issuer) {
+  return typeof issuer === 'string' && Object.hasOwn(CO_ISSUERS, chain) && CO_ISSUERS[chain].includes(issuer) ? coListFreshS(issuer) : REGISTRY_FRESH_S
+}
+
+/**
+ * Whether the list an ok answer was decided against is fresh NOW: never assumed. The answer must carry its chain's list
+ * age as a finite number within REGISTRY_FRESH_S, the list must not be flagged stale, and when the list's read time is
+ * known it must be within that list's window (listFreshS) at `now` too (an answer rendered late is judged at render
+ * time). The wider window of a co-issuer is taken only when the answer says that issuer listed it: a proof from one
+ * list never vouches for an answer from another. The co-issuer's change check is the server's: it lists by that list
+ * only while coListIsFresh holds (its last check within the hour, no change seen), and `stale` says when a read failed.
+ */
+function listFresh (b, lp, now, chain) {
   if (lp?.stale === true) return false
   const age = b?.registry_age_s
   if (typeof age !== 'number' || !Number.isFinite(age) || age < 0 || age > REGISTRY_FRESH_S) return false
   const readAt = Date.parse(lp?.read_at)
-  return !Number.isFinite(readAt) || ((now - readAt) / 1000 <= REGISTRY_FRESH_S && readAt - now <= CLOCK_SKEW_MS)
+  const windowS = lp?.issuer != null && lp.issuer === b?.issuer ? listFreshS(chain, lp.issuer) : REGISTRY_FRESH_S
+  return !Number.isFinite(readAt) || ((now - readAt) / 1000 <= windowS && readAt - now <= CLOCK_SKEW_MS)
 }
 
 /**
@@ -176,7 +191,7 @@ export function widgetModel ({ args, result = null, listProof = null, ticker = n
   // ⚠ OLD DATA IS NEVER GREEN, RED OR GREY: the list the answer was decided against, past its freshness, flagged stale, or
   //   with no age at all.
   const lp = listProof || b.list_proof || null
-  if (!listFresh(b, lp, now)) {
+  if (!listFresh(b, lp, now, chain)) {
     const readAt = whenWords(lp?.read_at)
     return amber('Issuer list not fresh', `${readAt ? 'last read ' + readAt : 'not read lately'}; no verdict until it is read again`, { ...some, state: 'stale' })
   }

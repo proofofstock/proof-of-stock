@@ -1,0 +1,40 @@
+{
+  "_finding": "Owner, 18.12: /record is a hub with no data of its own; each block is a line computed from an existing source and a link to it. apps/track-record.test.mjs reads each source's own answer and requires the hub to say the same; each mutation below makes a line differ from its source or drops a link, and the test must turn red.",
+  "target": "apps/stocks-record.mjs",
+  "runner": [
+    "node",
+    "apps/track-record.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the hub counts backfilled cases as ours",
+      "find": "  const opened = cs.reduce((t, [, r]) => t + r.opened, 0)",
+      "replace": "  const opened = cs.reduce((t, [, r]) => t + r.opened + r.backfilled + 1, 0)",
+      "expect": "FAIL ...its look-alike line is /api/history's counts"
+    },
+    {
+      "name": "the hub hides our errors",
+      "find": "  const listed = cs.reduce((t, [, r]) => t + r.closed_listed, 0)",
+      "replace": "  const listed = 0",
+      "expect": "FAIL ...its look-alike line is /api/history's counts"
+    },
+    {
+      "name": "the hub counts days in span as days run",
+      "find": "the recorder ran on ${n(f.stats.days_recorded)} of",
+      "replace": "the recorder ran on ${n(f.stats.days_in_span)} of",
+      "expect": "FAIL ...its freshness line is /api/status's freshness_history"
+    },
+    {
+      "name": "the hub drops the anchors link",
+      "find": "{ id: 'anchors', title: 'Daily anchors', href: 'anchors/',",
+      "replace": "{ id: 'anchors', title: 'Daily anchors', href: 'status',",
+      "expect": "FAIL /record: a page with the five blocks"
+    },
+    {
+      "name": "the impostor list names the genuine token under another key",
+      "find": "extensions.impostorOf = checksumAddress(",
+      "replace": "extensions.genuine = checksumAddress(",
+      "expect": "FAIL the genuine token it imitates rides along as extensions.impostorOf"
+    }
+  ]
+}

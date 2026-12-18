@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { alert, REMIND_MS } from '../lib/alert.mjs'
-import { evaluate, lastRun, THRESHOLDS, CO_LIST_START_GRACE_S, sitemapChecks, SITEMAP_UNDATED_MAX } from './health-check.mjs'
+import { evaluate, lastRun, THRESHOLDS, CO_LIST_START_GRACE_S, sitemapChecks, SITEMAP_UNDATED_MAX, nginxChecks, fileSha256, NGINX_RELEASE_FILE } from './health-check.mjs'
 import { CO_LIST_RETRY_MS } from '../../evm/core/stocks/issuers.mjs'
 import { digestKind } from './alert-digest.mjs'
 import { shapeOf, mergeShapes, shapeChanges, OPTIONAL_PATHS } from '../../evm/core/stocks/shape.mjs'
@@ -214,14 +214,34 @@ console.log('the chain mirror of the issuer list')
 
 console.log('the sitemap dating')
 {
-  const at = (undated, extra = {}) => sitemapChecks({ dating: { built: true, at: '2026-12-18T00:00:00Z', tickers: 120, undated, error: undated ? 'TypeError' : null, age_s: 60, ...extra } })
-  check('no build yet, no answer, or another shape: no check', sitemapChecks({ dating: { built: false } }).length === 0 && sitemapChecks({ dating: null }).length === 0 && sitemapChecks({ dating: { built: true, undated: '4' } }).length === 0)
-  check('a few undated pages are an odd ticker, not an alert', at(SITEMAP_UNDATED_MAX)[0].bad === false && at(0)[0].bad === false && at(0)[0].key === 'stale:sitemap-dates')
-  const bad = at(SITEMAP_UNDATED_MAX + 1)[0]
-  check('more than a few: an alert with the count of all and the error\'s class', bad.bad === true && bad.key === 'stale:sitemap-dates' && bad.text.includes(`${SITEMAP_UNDATED_MAX + 1} of 120 ticker pages`) && bad.text.includes('TypeError'), bad.text)
-  check('every ticker undated is an alert', at(120)[0].bad === true)
-  check('an error class from the site is cut to a plain word', !/[<>]/.test(at(50, { error: '<b>' + 'x'.repeat(90) })[0].text))
-  check('told in the daily message, not at once', digestKind('stale:sitemap-dates') === 'state')
+  const at = (undated, extra = {}) => sitemapChecks({ dating: { built: true, at: '2026-12-18T00:00:00Z', tickers: 120, undated, error: undated ? 'TypeError' : null, age_s: 60, ...extra } }).find((c) => c.key === 'stale:sitemap-dates')
+  const read = (dating, siteUp = true) => sitemapChecks({ dating, siteUp }).find((c) => c.key === 'stale:sitemap-status')
+  check('no build yet: the dating reads, and there is nothing to count', read({ built: false })?.bad === false && sitemapChecks({ dating: { built: false } }).length === 1)
+  check('the site up but the dating not answering (or not JSON, or not 2xx): an alert, not silence', read(null)?.bad === true && /does not/.test(read(null).text), JSON.stringify(read(null)))
+  check('...and an answer in another shape is the same alert', read({ built: true, undated: '4', tickers: 120 })?.bad === true && read({ nope: 1 })?.bad === true && !sitemapChecks({ dating: { built: true, undated: '4' } }).some((c) => c.key === 'stale:sitemap-dates'))
+  check('the site down: no sitemap check at all (site:down tells it)', sitemapChecks({ dating: null, siteUp: false }).length === 0)
+  check('a build that reads clears the read alert', read({ built: true, tickers: 120, undated: 0 })?.bad === false)
+  check('a few undated pages are an odd ticker, not an alert', at(SITEMAP_UNDATED_MAX).bad === false && at(0).bad === false)
+  const bad = at(SITEMAP_UNDATED_MAX + 1)
+  check('more than a few: an alert with the count of all and the error\'s class', bad.bad === true && bad.text.includes(`${SITEMAP_UNDATED_MAX + 1} of 120 ticker pages`) && bad.text.includes('TypeError'), bad.text)
+  check('every ticker undated is an alert', at(120).bad === true)
+  check('an error class from the site is cut to a plain word', !/[<>]/.test(at(50, { error: '<b>' + 'x'.repeat(90) }).text))
+  check('told in the daily message, not at once', digestKind('stale:sitemap-dates') === 'state' && digestKind('stale:sitemap-status') === 'state')
+  const hsrc = fs.readFileSync(new URL('./health-check.mjs', import.meta.url), 'utf8')
+  check('health-check passes the site state to the sitemap checks', /checks\.push\(\.\.\.sitemapChecks\(\{ siteUp: Boolean\(status\), dating \}\)\)/.test(hsrc))
+}
+
+console.log('the live nginx config against the release')
+{
+  const a = 'a'.repeat(64), b = 'b'.repeat(64)
+  const same = nginxChecks({ live: a, release: a }), behind = nginxChecks({ live: a, release: b })
+  check('the same sha256: the check clears', same.length === 1 && same[0].key === 'nginx:config' && !same[0].bad)
+  check('...another: "nginx config behind the release", naming both files and how to install', behind[0].bad && /^nginx config behind the release/.test(behind[0].text) && behind[0].text.includes('/etc/nginx/sites-enabled/proofofstock.xyz') && behind[0].text.includes(NGINX_RELEASE_FILE) && /nginx -t/.test(behind[0].text))
+  check('...a file that could not be read is no check: neither an alert nor a pass', (() => { try { return nginxChecks({ live: null, release: b }) === null && nginxChecks({ live: a, release: 'x' }) === null } catch (_) { return false } })())
+  const rel = fileSha256(new URL('../../' + NGINX_RELEASE_FILE, import.meta.url))
+  check('the release\'s own file is read as its sha256', /^[0-9a-f]{64}$/.test(rel))
+  const src = fs.readFileSync(new URL('./health-check.mjs', import.meta.url), 'utf8')
+  check('the run reads both files and only reads them', /fileSha256\(f\)/.test(src) && /path\.join\(RELEASE_ROOT, NGINX_RELEASE_FILE\)/.test(src) && !/writeFileSync\([^)]*(NGINX|nginx)/.test(src))
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

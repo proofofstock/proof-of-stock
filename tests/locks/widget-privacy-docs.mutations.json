@@ -7,8 +7,8 @@
   ],
   "mutations": [
     {
-      "name": "the how-to forgets the refusals for too many connections",
-      "find": " or is refused for too many connections at once,",
+      "name": "the how-to forgets the refusals",
+      "find": " or is refused for too many requests or connections at once,",
       "replace": ",",
       "expect": "FAIL ...and where the error log keeps the query"
     },
@@ -17,6 +17,30 @@
       "find": "query included (so which token)",
       "replace": "(so which token)",
       "expect": "FAIL ...and where the error log keeps the query"
+    },
+    {
+      "name": "the how-to forgets the Referer the line carries",
+      "find": "the host it was sent to and, when the\n  browser sent one, the Referer (the page it came from), kept",
+      "replace": "the host it was sent to, kept",
+      "expect": "FAIL ...and where the error log keeps the query"
+    },
+    {
+      "name": "the how-to drops only the host",
+      "find": "with the reader's IP address, the host it was sent to and, when the\n  browser sent one,",
+      "replace": "with the reader's IP address and, when the\n  browser sent one,",
+      "expect": "FAIL ...and where the error log keeps the query"
+    },
+    {
+      "name": "the how-to drops only the reader's address",
+      "find": "with the reader's IP address, the host it was sent to",
+      "replace": "with the host it was sent to",
+      "expect": "FAIL ...and where the error log keeps the query"
+    },
+    {
+      "name": "the how-to's script-tag caveat goes",
+      "find": "The frame is asked for with no Referer; the script tag\n  sends none only with `referrerpolicy=\"no-referrer\"`.",
+      "replace": "Your page's URL never reaches us.",
+      "expect": "FAIL ...and the /widget page does not promise what the error log can break"
     }
   ]
 }

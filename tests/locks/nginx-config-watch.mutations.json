@@ -1,0 +1,28 @@
+{
+  "_finding": "Owner, 18.12: the live nginx on the host was two days behind the release, so POST /api/scan got nginx's 403. stp-health compares the live site file's sha256 with the release's and says \"nginx config behind the release\".",
+  "target": "scripts/stocks/health-check.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/health.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a config behind the release never told",
+      "find": "  const behind = live !== release\n",
+      "replace": "  const behind = false\n",
+      "expect": "FAIL ...another: \"nginx config behind the release\", naming both files and how to install"
+    },
+    {
+      "name": "a file that could not be read taken for a pass",
+      "find": "  if (!/^[0-9a-f]{64}$/.test(live || '') || !/^[0-9a-f]{64}$/.test(release || '')) return null\n",
+      "replace": "",
+      "expect": "FAIL ...a file that could not be read is no check: neither an alert nor a pass"
+    },
+    {
+      "name": "the alert does not say what to do",
+      "find": "answers nginx's 403 until the file is installed: cp, nginx -t, reload (deployment/RELEASING.md).",
+      "replace": "answers nginx's 403.",
+      "expect": "FAIL ...another: \"nginx config behind the release\", naming both files and how to install"
+    }
+  ]
+}

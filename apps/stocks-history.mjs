@@ -255,7 +255,10 @@ export function historyIndex ({ store, chains, now }) {
 const when = (iso, n) => `<time class="hs-date" datetime="${esc(iso)}">${esc(String(iso).slice(0, n).replace('T', ' '))}</time>`
 
 /** The /history page for people: one chain at a time, a summary, the newest cases and registry snapshots. */
-export function historyPage ({ store, chains, now, version, assets, explorers = {}, chain = null, showAll = false, origin = '', pools = null }) {
+// record (optional, apps/stocks-record.mjs): { caseAnchor(chain, address) -> { first_seen_at, opened_at, day, manifest } | null,
+// part(chain) -> { weeks, block } }: each case's first-seen time and the first anchor that holds it, the per-week counts
+// and the track record block. Without it the page is as it was.
+export function historyPage ({ store, chains, now, version, assets, explorers = {}, chain = null, showAll = false, origin = '', pools = null, record = null }) {
   const c = chains.includes(chain) ? chain : chains[0]
   const [chainName, issuer] = CHAIN[c] || [c, c]
   const cs = store.cases(c, { limit: BULK_MAX })
@@ -273,7 +276,10 @@ export function historyPage ({ store, chains, now, version, assets, explorers = 
     const how = e.source === 'backfilled' ? `<span class="hs-src" title="Archived from our collector's earlier history when the archive began; first seen ${esc(String(e.first_seen_at || '').slice(0, 10))}">from collector history</span>` : ''
     const href = `./?chain=${esc(c)}&amp;address=${esc(e.address)}`
     const at = e.source === 'backfilled' ? e.first_seen_at || e.at : e.at
-    return `<li class="hs-row" data-event="${esc(e.event)}" data-address="${esc(e.address)}" data-kind="${esc(e.kind)}">${when(at, 10)}<span class="hs-ev ${esc(e.event)}">${esc(word)}</span><span class="hs-what"><a href="${href}">${esc(e.symbol || '?')}</a> ${esc((KIND[e.kind] || (() => e.kind))(e))} &middot; ${addressOut(e, explorers[c])}${why}${nowNote} ${how}</span></li>`
+    // The case's first sight and its first anchor: provable, so a case cannot be dated earlier after the fact.
+    const ca = record ? record.caseAnchor(c, e.address) : null
+    const proof = !ca ? '' : ` <span class="hs-src rc-proof">${ca.first_seen_at ? `first seen ${esc(String(ca.first_seen_at).slice(0, 16).replace('T', ' '))} UTC · ` : ''}flagged ${esc(String(ca.opened_at).slice(0, 16).replace('T', ' '))} UTC · ${ca.manifest ? `<a href="${esc(ca.manifest)}" title="The anchor manifest that first holds this case">anchor ${esc(ca.day)}</a>` : `anchor ${esc(ca.day)} pending`}</span>`
+    return `<li class="hs-row" data-event="${esc(e.event)}" data-address="${esc(e.address)}" data-kind="${esc(e.kind)}">${when(at, 10)}<span class="hs-ev ${esc(e.event)}">${esc(word)}</span><span class="hs-what"><a href="${href}">${esc(e.symbol || '?')}</a> ${esc((KIND[e.kind] || (() => e.kind))(e))} &middot; ${addressOut(e, explorers[c])}${why}${nowNote} ${how}${proof}</span></li>`
   }).join('')
   const more = !showAll && inWindow > shownCases.length
     ? `<p class="hs-more"><a href="${self({ all: true })}">Show all ${esc(Math.min(inWindow, BULK_MAX))} of the last ${BULK_WINDOW_DAYS} days</a>${inWindow > BULK_MAX ? ` (the newest ${BULK_MAX} of ${esc(inWindow)})` : ''} · JSON: <a href="api/history/cases?chain=${esc(c)}">/api/history/cases?chain=${esc(c)}</a></p>`
@@ -292,6 +298,7 @@ export function historyPage ({ store, chains, now, version, assets, explorers = 
   <div class="hs-stats"><div><b>${esc(cs.counts.open ?? 'not checked')}</b><span>open cases</span></div><div><b>${esc(inWindow)}</b><span>case events, last ${BULK_WINDOW_DAYS} days</span></div><div><b>${esc(cs.counts.listed)}</b><span>later listed by ${esc(issuer)}</span></div><div><b>${esc(reg.count)}</b><span>registry snapshot${reg.count === 1 ? '' : 's'}${cs.archive_started_at ? ` since ${esc(cs.archive_started_at.slice(0, 10))}` : ''}</span></div></div>
   <h3>Look-alike cases, newest first${showAll ? '' : inWindow > CASES_SHOWN ? `: ${CASES_SHOWN} of ${esc(inWindow)}` : ''}</h3><ul class="hs-list">${evRows || `<li class="hs-empty">No new case in the last ${BULK_WINDOW_DAYS} days. The open cases counted above were first seen earlier. The impostor list is archived every hour.</li>`}</ul>${more}
   <h3>Registry snapshots${reg.count > REGISTRY_SHOWN ? `, the newest ${REGISTRY_SHOWN} of ${esc(reg.count)}` : ''}</h3><ul class="hs-list">${regRows || '<li class="hs-empty">No snapshot recorded yet.</li>'}</ul>${reg.count > REGISTRY_SHOWN ? `<p class="hs-more">Every snapshot: <a href="api/history/registry?chain=${esc(c)}">/api/history/registry?chain=${esc(c)}</a>; add <code>&amp;date=YYYY-MM-DD</code> for the full list in force that day.</p>` : ''}
+  ${record ? record.part(c).weeks : ''}
   ${poolPart}
 </section>`
   const machine = `<section class="hs-api" aria-label="For code"><h3>For code</h3><ul>
@@ -328,6 +335,7 @@ export function historyPage ({ store, chains, now, version, assets, explorers = 
     <p class="hs-lede">What each issuer listed, and which contracts copied its stock tokens' names, with dates. Append-only: a row is never rewritten.</p>
     ${tabs}
     ${section}
+    ${record ? record.part(c).block : ''}
     ${machine}
     <p class="st-note">Updated ${esc(new Date(now).toISOString().slice(0, 16).replace('T', ' '))} UTC · v${esc(version)} · "Not in the registry" is a fact about one list, not a verdict on a token.</p>
   </main>

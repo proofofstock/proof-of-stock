@@ -16,7 +16,7 @@
       "name": "no cap on names a day",
       "find": "if (Object.keys(table).length >= MAX_KEYS) key = 'other'; ",
       "replace": "",
-      "expect": "FAIL past 80 names a day"
+      "expect": "FAIL past 120 names a day"
     },
     {
       "name": "a timeout counted as an error",
@@ -44,7 +44,7 @@
     },
     {
       "name": "a made-up API word kept as a group",
-      "find": "return API_ROUTES.has(seg[2]) ? 'api/' + seg[2] : 'api/other'",
+      "find": "return apiGroupOf(p)",
       "replace": "return /^[a-z0-9_-]{1,32}$/.test(seg[2]) ? 'api/' + seg[2] : 'api/other'",
       "expect": "FAIL an address or any other word where a route should be is \"api/other\""
     },

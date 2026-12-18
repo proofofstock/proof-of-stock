@@ -1,0 +1,58 @@
+{
+  "_finding": "Owner via the coordinator, 18.12: Base's B20 factory precompile is cited as a source. A listing it contradicts (two RPCs, one block, getB20Address(ASSET, Coinbase's factory, salt) is not the token, or no B20 stub there) is held as sources_disagree, never green, and stp-health alerts; an unreachable precompile changes no verdict; a token with no salt pinned is salt_unknown, which holds nothing.",
+  "target": "evm/core/stocks/b20-derivation.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/b20-derivation.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "another address for the salt reads as created by the factory",
+      "find": "const made = t.initialized === true && t.derived === addr",
+      "replace": "const made = t.initialized === true",
+      "expect": "FAIL another address for that salt: sources_disagree"
+    },
+    {
+      "name": "an address with no B20 stub reads as created by the factory",
+      "find": "const made = t.initialized === true && t.derived === addr",
+      "replace": "const made = t.derived === addr",
+      "expect": "FAIL the right address but no B20 stub there: sources_disagree"
+    },
+    {
+      "name": "anything but agree counts as a disagreement",
+      "find": "export const disagrees = (fact) => Boolean(fact && fact.state === DISAGREE_REASON && fact.created_by_issuer_factory === false)",
+      "replace": "export const disagrees = (fact) => Boolean(fact && fact.state !== 'agree')",
+      "expect": "FAIL no salt pinned: salt_unknown, which never disagrees"
+    },
+    {
+      "name": "a stale reading is believed",
+      "find": "  if (stale) return none('unavailable', 'stale', { salt, ...at })\n",
+      "replace": "",
+      "expect": "FAIL unreachable (a stale reading)"
+    },
+    {
+      "name": "the prefix-only isB20 is asked instead of isB20Initialized",
+      "find": "isB20Initialized: '6a45ba98'",
+      "replace": "isB20Initialized: 'fa19b927'",
+      "expect": "FAIL getB20Address and isB20Initialized selectors recompute"
+    },
+    {
+      "name": "a salt table with one salt for two tokens is taken",
+      "find": "    if (seen.has(s)) throw new Error('salt table: one salt for two tokens')\n",
+      "replace": "",
+      "expect": "FAIL a good table of two passes"
+    },
+    {
+      "name": "a standing contradiction is lifted by a read that cannot say",
+      "find": "  if (!held || (cur.state !== 'unavailable' && cur.state !== 'salt_unknown')) return cur\n",
+      "replace": "  return cur\n",
+      "expect": "FAIL held, and the latest read cannot say"
+    },
+    {
+      "name": "0xb2 alone passes for Coinbase's prefix",
+      "find": "!a.startsWith(ISSUER_ADDRESS_PREFIX.base)",
+      "replace": "!a.startsWith('0xb2')",
+      "expect": "FAIL a good table of two passes"
+    }
+  ]
+}

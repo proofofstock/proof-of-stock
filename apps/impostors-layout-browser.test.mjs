@@ -61,12 +61,15 @@ const bought = (a) => {
   return { buyers: [7777, 41, 1, 0, 12034, 250][i % 6], buyers_distinct: true, buys: 9000, usd_spent: 3e6, lookalikes_bought: 1, likely_real_buyers: [5555, 30, 1, 0, 9876, null][i % 6], likely_real_distinct: true, likely_real_usd: [3333333.33, 1234.5, 3.2, 0, 12345678.9, null][i % 6], first_buy_at: '2026-12-01', last_buy_at: '2026-12-16', buys_complete: true }
 }
 const rows = reportRows({ chain: 'base', items, records: [{ address: REAL, symbol: 'NVDAc', name: 'NVIDIA' }], originalOf: () => ({ listed_address: REAL }), bought })
+// Robinhood Chain holds other rows, shorter, so a table sized by its rows would set its columns elsewhere on each tab.
+const RH = ['AMD', 'META', 'NFLX', 'SPY', 'QQQ', 'V'].map((t, i) => ({ address: '0x' + (i + 64).toString(16).padStart(2, '0').repeat(20), symbol: t, name: t + ' Inc', kind: ['registry_symbol', 'registry_name'][i % 2], ticker: t, registry_symbol: t, registry_address: REAL, first_seen_at: new Date(NOW - i * 43200e3).toISOString() }))
+const rhRows = reportRows({ chain: 'robinhood', items: RH, records: [{ address: REAL, symbol: 'AMD', name: 'AMD' }], originalOf: () => ({ listed_address: REAL }) })
 const assets = { css: 'style.css', docsCss: 'docs.css', irCss: 'impostors.css', irJs: 'impostors.js', beacon: 'beacon.js' }
 const WEB = fileURLToPath(new URL('./stocks-web/', import.meta.url))
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x')
   if (u.pathname === '/impostors') {
-    const html = impostorsPage({ chains: { base: { rows }, robinhood: { rows: [] } }, origin: 'http://127.0.0.1', now: NOW, generatedAt: NOW, assets })
+    const html = impostorsPage({ chains: { base: { rows }, robinhood: { rows: rhRows } }, chain: u.searchParams.get('chain') || null, origin: 'http://127.0.0.1', now: NOW, generatedAt: NOW, assets })
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(html)
   }
   // The page's own path under stocks-web/, folders kept: its fonts are in fonts/ (17.12: a basename dropped the folder,
@@ -151,7 +154,9 @@ const MEASURE = `(() => {
   const bar = document.querySelector('header') || document.body
   const head = [...bar.querySelectorAll('a, button')].filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden' })
   const headCut = head.map((el) => { const r = el.getBoundingClientRect(); return r.left < -1 || r.right > W + 1 ? name(el) + ' past the screen' : clippedBy(el) ? name(el) + ' cut by ' + clippedBy(el) : el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== 'visible' ? name(el) + ' text cut' : null }).filter(Boolean)
-  return { perRow, subWhole, inner: innerWidth, scrollWidth: document.documentElement.scrollWidth, page: page.slice(0, 6), n: page.length, fits: table && wrap ? table.getBoundingClientRect().width <= wrap.clientWidth + 1 : null, wox, cut: cut.slice(0, 6), head: head.length, headCut, kindLines: [...document.querySelectorAll('.ir-table td.ir-kind')].some((el) => { const rg = document.createRange(); rg.selectNodeContents(el); return new Set([...rg.getClientRects()].filter((q) => q.width > 0).map((q) => Math.round(q.top))).size > 1 }) }
+  // In a table of set column widths a cell's content may run on into the next column without widening the table.
+  const spill = [...document.querySelectorAll('.ir-table td, .ir-table th')].filter((el) => el.offsetParent && el.scrollWidth > el.clientWidth + 1).map((el) => name(el) + ' +' + (el.scrollWidth - el.clientWidth))
+  return { spill: spill.slice(0, 6), perRow, subWhole, inner: innerWidth, scrollWidth: document.documentElement.scrollWidth, page: page.slice(0, 6), n: page.length, fits: table && wrap ? table.getBoundingClientRect().width <= wrap.clientWidth + 1 : null, wox, cut: cut.slice(0, 6), head: head.length, headCut, kindLines: [...document.querySelectorAll('.ir-table td.ir-kind')].some((el) => { const rg = document.createRange(); rg.selectNodeContents(el); return new Set([...rg.getClientRects()].filter((q) => q.width > 0).map((q) => Math.round(q.top))).size > 1 }) }
 })()`
 
 try {
@@ -188,9 +193,25 @@ try {
     if (whole) check(`/impostors at ${w}: the table fits its box whole`, m.fits === true, JSON.stringify({ fits: m.fits, wox: m.wox }))
     else check(`/impostors at ${w}: the table fits its box, or its box scrolls`, m.fits === true || m.wox === 'auto' || m.wox === 'scroll', JSON.stringify({ fits: m.fits, wox: m.wox }))
     if (desktop) check(`/impostors at ${w}: "Copies" stays on one line`, m.kindLines === false)
+    // At every width: on a phone the rows are grids and the colgroup sets nothing, but a cell can still run past its box.
+    check(`/impostors at ${w}: no cell's content is wider than its column`, m.spill.length === 0, m.spill.join('; '))
     check(`/impostors at ${w}: no "Bought by" or "Same deployer" cell`, m.perRow === 0, String(m.perRow))
     check(`/impostors at ${w}: the 30-day key box is whole`, m.subWhole === true)
     check(`/impostors at ${w}: every link and button of the header is whole`, m.head > 0 && m.headCut.length === 0, `${m.head} links; ` + m.headCut.join('; '))
+    // The columns stand still across the chain tabs (owner, 18.12: "Look-alike" began at about x=375 on Robinhood Chain and
+    // x=388 on Base, and "Copies" and "First seen" moved too). Each head's left edge, on All chains, Base and Robinhood Chain.
+    if (w > 860) {
+      const edges = {}
+      for (const c of ['', 'base', 'robinhood']) {
+        await send('Page.navigate', { url: PAGE + (c ? '?chain=' + c : '') })
+        if (!await until(`document.readyState === 'complete' && !!document.querySelector('.ir-table tbody tr')`)) { edges[c || 'all'] = null; continue }
+        await js('document.fonts ? document.fonts.ready.then(() => true) : true')
+        await sleep(100)
+        edges[c || 'all'] = await js(`[...document.querySelectorAll('.ir-table thead th')].map((th) => Math.round(th.getBoundingClientRect().left * 2) / 2).join(',')`)
+      }
+      const vals = Object.values(edges)
+      check(`/impostors at ${w}: the columns stand still on All chains, Base and Robinhood Chain`, vals.every((v) => v && v === vals[0]), JSON.stringify(edges))
+    }
     // Should a row ever be wider than its box (a longer name, a bigger number): the table is made wider than its box on
     // purpose, and the box must scroll it whole, holding its hidden labels inside, with the page still as wide as the
     // screen. Since the redesign the table fits from 1000 up, so without this the scroll box went untested (17.12).

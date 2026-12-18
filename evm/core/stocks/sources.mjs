@@ -94,6 +94,12 @@ export const FIELD_SOURCES = Object.freeze({
     dinari: d('not_applicable', 'Dinari\'s list is its factory: no second source beside it'),
     ondo: d('not_applicable', 'Ondo\'s tokens do not come from the primary issuer\'s factory'),
   }),
+  base_precompile: Object.freeze({
+    coinbase: d('checked', 'Base\'s B20 factory precompile: the address recomputed from Coinbase\'s factory and its pinned salt, two RPC operators'),
+    dinari: d('not_applicable', 'Dinari\'s tokens do not come from Coinbase\'s factory'),
+    robinhood: d('not_applicable', 'no B20 precompile on Robinhood Chain'),
+    ondo: d('not_applicable', 'no B20 precompile on Robinhood Chain'),
+  }),
 })
 
 /** The declared basis of a rule on a chain, or null when none is declared. */

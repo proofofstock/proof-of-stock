@@ -8,6 +8,7 @@
 import { decodeAggregate3Calldata, encodeAggregate3Result, MULTICALL3 } from '../../scripts/stocks/onchain-pools.mjs'
 import { POLICY_REGISTRY, SCOPES, SEL, PAUSE_FEATURES } from '../../evm/core/stocks/b20.mjs'
 import { SEL_FEED, SEQUENCER_FEED, ORACLE_FEEDS } from '../../evm/core/stocks/chainlink.mjs'
+import { B20_FACTORY, ISSUER_FACTORY, VARIANT_ASSET, SEL_DERIVE } from '../../evm/core/stocks/b20-derivation.mjs'
 
 /** An ABI string return. */
 const abiString = (t) => { const hex = Buffer.from(t, 'utf8').toString('hex'); return '0x' + w(32) + w(t.length) + hex.padEnd(Math.ceil(hex.length / 64) * 64 || 0, '0') }
@@ -25,9 +26,13 @@ const scopeOf = Object.fromEntries(Object.entries(SCOPES).map(([k, v]) => [strip
  *   `sequencer: null` fails its call.
  * @param {object} o.kinds   id -> { type: allow|block|union|intersect, members?, children? }; 'unknown:<id>': what an
  *                           unknown id answers (true for an empty blocklist)
+ * @param {object} [o.factory] Base's B20 factory precompile (evm/core/stocks/b20-derivation.mjs): { made: { salt: address }
+ *   } the tokens Coinbase's factory created, by salt; `initialized` (an array) overrides which addresses carry the B20
+ *   stub (default: every address in made). getB20Address for any other (variant, sender, salt) gives an address no token
+ *   has. `st.failFactory` fails every factory call.
  */
-export function createB20Chain ({ tokens = {}, kinds = {}, oracles = {} } = {}) {
-  const st = { tokens, kinds, calls: [], batch: 0, failIds: new Set(), failAuth: new Set(), garbage: false,
+export function createB20Chain ({ tokens = {}, kinds = {}, oracles = {}, factory = { made: {} } } = {}) {
+  const st = { tokens, kinds, factory, failFactory: false, calls: [], batch: 0, failIds: new Set(), failAuth: new Set(), garbage: false,
     oracles: { feeds: oracles.feeds || {}, sequencer: oracles.sequencer === undefined ? { answer: 0, startedAt: 1_600_000_000 } : oracles.sequencer } }
   const round = (o) => '0x' + w(o.roundId ?? 1) + w(o.answer) + w(o.startedAt ?? o.updatedAt ?? 0) + w(o.updatedAt ?? o.startedAt ?? 0) + w(o.answeredInRound ?? o.roundId ?? 1)
   const base = (id) => BigInt(id) & ~INV
@@ -76,6 +81,20 @@ export function createB20Chain ({ tokens = {}, kinds = {}, oracles = {} } = {}) 
       if (f === SEL_FEED.description) return { success: true, data: abiString(o.description ?? feedRow.description) }
       if (f === SEL_FEED.decimals) return { success: true, data: '0x' + w(o.decimals ?? feedRow.decimals) }
       if (f === SEL_FEED.latestRoundData) return { success: true, data: round(o) }
+    }
+    if (to === B20_FACTORY && (f === SEL_DERIVE.isB20Initialized || f === SEL_DERIVE.getB20Address)) {
+      if (st.failFactory) return { success: false, data: '0x' }
+      const made = st.factory.made || {}
+      if (f === SEL_DERIVE.isB20Initialized) {
+        const a = '0x' + d.slice(8 + 24, 72)
+        st.calls.push({ batch: st.batch, kind: 'isB20Initialized', address: a })
+        const init = Array.isArray(st.factory.initialized) ? st.factory.initialized.includes(a) : Object.values(made).includes(a)
+        return { success: true, data: '0x' + w(init ? 1 : 0) }
+      }
+      const variant = Number(BigInt('0x' + d.slice(8, 72))), sender = '0x' + d.slice(72 + 24, 136), salt = BigInt('0x' + d.slice(136, 200)).toString()
+      st.calls.push({ batch: st.batch, kind: 'getB20Address', salt })
+      const hit = variant === VARIANT_ASSET && sender === ISSUER_FACTORY ? made[salt] : null
+      return { success: true, data: '0x' + w(0).slice(0, 24) + (hit ? hit.slice(2) : 'b2' + 'ee'.repeat(9) + BigInt(salt).toString(16).padStart(18, '0')) }
     }
     if (to === POLICY_REGISTRY && f === SEL.policyExists) {
       const id = BigInt('0x' + d.slice(8, 72)).toString()

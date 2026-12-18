@@ -3,7 +3,13 @@
 //   load  the server sent a page (/, a docs page, /history, /status), with the requester's class: browser, bot or tool,
 //         and `ref_host`, the host of the page that linked here from its Referer (host only: no path, no query, no
 //         port; null for none, an address or our own site). Since 10.12, so a day's spike can be traced to where it
-//         came from even when the visitors ran no script (the beacon's own ref_host counts people only)
+//         came from even when the visitors ran no script (the beacon's own ref_host counts people only).
+//         Since 18.12 (owner: tell AI-assistant traffic apart), two labels, each from a closed list and the same for
+//         everyone who sends it: `src`, the page URL's utm_source as a label from SOURCE_NAMES ("chatgpt",
+//         "perplexity"...; "other" for any value off the list, null for none), never the rest of the query; and for a
+//         bot, `bot`, its crawler's name from BOTS ("gptbot", "claudebot"...; "other" otherwise), never the user agent.
+//         A Referer host of an AI assistant's own site is already in ref_host; aiRefLabel() names it with the same
+//         labels when the counts are read. No new per-visitor field
 //   view / hide   apps/stocks-web/beacon.js: a page was shown, or hidden after N visible seconds
 //   act   an action on the page, as a KIND from ACTIONS (which button, which kind of search and whether it found
 //         anything, which question opened, how far down the page): never the text typed, never a position on screen
@@ -92,7 +98,7 @@ const CALLER_NAMES_MAX = 4
  */
 export const ACTIONS = Object.freeze({
   chip: /^(NVDA|TSLA|AAPL|MSTR|CRCL|now|impostors|help)$/, // the buttons under the headline (data-run)
-  command: /^(help|how|clear|now|matrix|impostors|exam|chain|pick|egg)$/, // typed into the terminal; egg: one of the hidden ones, never which
+  command: /^(help|how|clear|now|matrix|impostors|exam|chain|pick|egg|scan|widget|guides)$/, // typed into the terminal; egg: one of the hidden ones, never which; scan: never the wallet
   search: /^(ticker|name|isin):(none|one|many|error)$|^address:(listed|impostor|unlisted|error)$/,
   tab: /^(base|robinhood|all)$/,
   copy: /^(mcp-url|mcp-cc|mcp-gpt-url|mcp-json|address)$/,
@@ -105,6 +111,137 @@ export const ACTIONS = Object.freeze({
 })
 
 export const uaClass = (ua) => !ua ? 'tool' : BOT_UA.test(ua) ? 'bot' : /mozilla\//i.test(ua) ? 'browser' : 'tool'
+
+// ---- where a visit came from: AI assistants and crawlers (owner, 18.12) ---------------------------------------------
+// Every value below comes from a closed list, as ACTIONS and KNOWN_APPS do: a label the same for everyone who sends it,
+// never the text that was sent. Nothing here is per visitor.
+//
+// `src` on a load row: the page's utm_source query parameter, as a label. ChatGPT and other assistants mark their links
+// with ?utm_source=chatgpt.com and send no Referer, so without it their visits look like typed-in ones. Only the label
+// is written: "other" when a utm_source was there but is not on the list, null when there was none. The rest of the
+// query (every other parameter, and an unlisted utm_source's own text) is never written.
+const SOURCE_NAMES = Object.freeze({
+  chatgpt: ['chatgpt', 'chatgpt.com', 'chat.openai.com', 'openai', 'openai.com', 'chatgpt-search', 'searchgpt'],
+  perplexity: ['perplexity', 'perplexity.ai'],
+  claude: ['claude', 'claude.ai', 'anthropic', 'anthropic.com'],
+  gemini: ['gemini', 'gemini.google.com', 'bard', 'bard.google.com'],
+  copilot: ['copilot', 'copilot.com', 'copilot.microsoft.com', 'copilot.cloud.microsoft', 'm365copilot'],
+  grok: ['grok', 'grok.com', 'x.ai', 'xai'],
+  deepseek: ['deepseek', 'deepseek.com', 'chat.deepseek.com'],
+  mistral: ['mistral', 'mistral.ai', 'chat.mistral.ai', 'lechat', 'le chat', 'le-chat'],
+  'meta-ai': ['meta.ai', 'metaai', 'meta-ai'],
+  aistudio: ['aistudio', 'aistudio.google.com'],
+  you: ['you', 'you.com'],
+  phind: ['phind', 'phind.com'],
+  kagi: ['kagi', 'kagi.com'],
+  poe: ['poe', 'poe.com'],
+  qwen: ['qwen', 'chat.qwen.ai'],
+  kimi: ['kimi', 'kimi.com', 'kimi.ai'],
+  // Search engines: on the list so they read as themselves, but not AI assistants (SEARCH_SOURCES).
+  google: ['google', 'google.com'],
+  bing: ['bing', 'bing.com'],
+  duckduckgo: ['duckduckgo', 'duckduckgo.com', 'ddg', 'duck.ai'],
+})
+const SOURCE_BY_NAME = new Map(Object.entries(SOURCE_NAMES).flatMap(([label, names]) => names.map((n) => [n, label])))
+/** The longest utm_source read; a longer one is "other" (no name on the list is near it). */
+export const SOURCE_MAX = 64
+/** Every label `src` can hold, "other" included. */
+export const SOURCE_LABELS = Object.freeze([...Object.keys(SOURCE_NAMES), 'other'])
+/** Labels on the list that are search engines, not AI assistants: shown by name, left out of the AI count. */
+export const SEARCH_SOURCES = Object.freeze(new Set(['google', 'bing', 'duckduckgo']))
+/**
+ * The utm_source of a request's URL (a path with its query, a full URL, or URLSearchParams), as a label from
+ * SOURCE_NAMES; "other" when there is one off the list; null when there is none. Never the value itself.
+ */
+export function sourceLabel (url) {
+  let sp = null
+  if (url instanceof URLSearchParams) sp = url
+  else {
+    const s = String(url ?? '')
+    const q = s.indexOf('?')
+    if (q < 0) return null
+    try { sp = new URLSearchParams(s.slice(q + 1).replace(/#.*$/, '')) } catch { return null }
+  }
+  const v = sp.get('utm_source')
+  if (v == null) return null
+  // The value is the caller's: past SOURCE_MAX it is "other" before any pattern reads it, and the trailing slashes are
+  // cut by a loop, not a pattern that backtracks (outside review, 18.12: /\/+$/ on a long value was quadratic).
+  if (v.length > SOURCE_MAX) return 'other'
+  let n = v.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '')
+  while (n.endsWith('/')) n = n.slice(0, -1)
+  if (!n) return null
+  return SOURCE_BY_NAME.get(n) || 'other'
+}
+
+// The AI assistants' own sites, as a Referer's host shows them (load rows keep ref_host since 10.12): read with the
+// same labels as `src`, so a visit counts the same way whether the assistant sent a Referer or a utm_source.
+// Nothing new is written for this: the host is already in ref_host; this only names it.
+const AI_HOSTS = Object.freeze({
+  'chatgpt.com': 'chatgpt', 'chat.openai.com': 'chatgpt',
+  'perplexity.ai': 'perplexity',
+  'claude.ai': 'claude',
+  'gemini.google.com': 'gemini', 'bard.google.com': 'gemini',
+  'copilot.microsoft.com': 'copilot', 'copilot.cloud.microsoft': 'copilot', 'm365.cloud.microsoft': 'copilot',
+  'grok.com': 'grok',
+  'chat.deepseek.com': 'deepseek',
+  'chat.mistral.ai': 'mistral',
+  'meta.ai': 'meta-ai',
+  'aistudio.google.com': 'aistudio',
+  'you.com': 'you',
+  'phind.com': 'phind',
+  'poe.com': 'poe',
+  'chat.qwen.ai': 'qwen',
+  'kimi.com': 'kimi', 'kimi.moonshot.cn': 'kimi',
+  'duck.ai': 'duckduckgo',
+})
+/** An AI assistant's label for a Referer host (with or without www.), null for any other host. */
+export function aiRefLabel (host) {
+  const h = String(host ?? '').toLowerCase().replace(/^www\./, '')
+  return Object.hasOwn(AI_HOSTS, h) ? AI_HOSTS[h] : null
+}
+
+// `bot` on a load row whose ua_class is "bot": the crawler's name, from the token its vendor documents for its user
+// agent, as a label from this list; "other" for any other bot. The user agent itself is never written.
+// The earliest token in the user agent wins (botLabel); at the same place, the list's order, so a longer token sits
+// before one it begins with. group: ai (AI training, search or a user's
+// assistant fetching a page), search (a search engine), preview (a link preview), seo (an SEO index).
+// Google-Extended and Applebot-Extended are robots.txt tokens only (their crawlers fetch as Googlebot and Applebot):
+// listed so a fetch that does carry them is named, never relied on.
+export const BOTS = Object.freeze([
+  ['ChatGPT-User', 'chatgpt-user', 'ai'], ['OAI-SearchBot', 'oai-searchbot', 'ai'], ['GPTBot', 'gptbot', 'ai'],
+  ['Claude-User', 'claude-user', 'ai'], ['Claude-SearchBot', 'claude-searchbot', 'ai'], ['ClaudeBot', 'claudebot', 'ai'], ['anthropic-ai', 'anthropic-ai', 'ai'], ['Claude-Web', 'claude-web', 'ai'],
+  ['Perplexity-User', 'perplexity-user', 'ai'], ['PerplexityBot', 'perplexitybot', 'ai'],
+  ['Google-Extended', 'google-extended', 'ai'], ['Google-CloudVertexBot', 'google-cloudvertexbot', 'ai'], ['Gemini-Deep-Research', 'gemini-deep-research', 'ai'],
+  ['Applebot-Extended', 'applebot-extended', 'ai'],
+  ['meta-externalagent', 'meta-externalagent', 'ai'], ['meta-externalfetcher', 'meta-externalfetcher', 'ai'],
+  ['DuckAssistBot', 'duckassistbot', 'ai'], ['MistralAI-User', 'mistralai-user', 'ai'],
+  ['Bytespider', 'bytespider', 'ai'], ['CCBot', 'ccbot', 'ai'], ['Amazonbot', 'amazonbot', 'ai'],
+  ['cohere-training-data-crawler', 'cohere', 'ai'], ['cohere-ai', 'cohere', 'ai'], ['YouBot', 'youbot', 'ai'],
+  ['Diffbot', 'diffbot', 'ai'], ['AI2Bot', 'ai2bot', 'ai'], ['Timpibot', 'timpibot', 'ai'], ['ImagesiftBot', 'imagesiftbot', 'ai'],
+  ['PetalBot', 'petalbot', 'search'],
+  ['Googlebot', 'googlebot', 'search'], ['GoogleOther', 'googleother', 'search'], ['Google-InspectionTool', 'google-inspectiontool', 'search'],
+  ['Storebot-Google', 'googlebot', 'search'], ['AdsBot-Google', 'googlebot', 'search'],
+  ['bingbot', 'bingbot', 'search'], ['AdIdxBot', 'bingbot', 'search'], ['BingPreview', 'bingbot', 'search'],
+  ['Applebot', 'applebot', 'search'], ['DuckDuckBot', 'duckduckbot', 'search'], ['YandexBot', 'yandexbot', 'search'], ['YandexAdditional', 'yandexbot', 'search'],
+  ['Baiduspider', 'baiduspider', 'search'], ['SeznamBot', 'seznambot', 'search'], ['Qwantbot', 'qwantbot', 'search'], ['Sogou', 'sogou', 'search'], ['Yeti', 'naver', 'search'],
+  ['Twitterbot', 'twitterbot', 'preview'], ['LinkedInBot', 'linkedinbot', 'preview'], ['facebookexternalhit', 'facebook-preview', 'preview'], ['FacebookBot', 'facebookbot', 'preview'],
+  ['Slackbot', 'slackbot', 'preview'], ['Discordbot', 'discordbot', 'preview'], ['TelegramBot', 'telegrambot', 'preview'], ['WhatsApp', 'whatsapp', 'preview'],
+  ['AhrefsBot', 'ahrefsbot', 'seo'], ['SemrushBot', 'semrushbot', 'seo'], ['MJ12bot', 'mj12bot', 'seo'], ['DotBot', 'dotbot', 'seo'],
+].map(([token, label, group]) => Object.freeze({ token, label, group })))
+const BOT_MATCH = BOTS.map((b) => [new RegExp('(?<![a-z0-9])' + b.token.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&'), 'i'), b.label])
+/** Every label `bot` can hold, "other" included, and the group of each. */
+export const BOT_GROUP = Object.freeze(Object.fromEntries([...BOTS.map((b) => [b.label, b.group]), ['other', 'other']]))
+/**
+ * A crawler's label from its user agent; "other" when none on the list matches. Never the user agent. The token that
+ * comes first in the user agent wins, a tie going to the list's order: a crawler names itself first and may name
+ * another after it (outside review, 18.12: "TelegramBot (like TwitterBot)" was read as twitterbot).
+ */
+export function botLabel (ua) {
+  const u = String(ua ?? '').slice(0, 300)
+  let best = null, at = Infinity
+  for (const [re, label] of BOT_MATCH) { const m = re.exec(u); if (m && m.index < at) { best = label; at = m.index } }
+  return best || 'other'
+}
 
 // ---- what we never count -------------------------------------------------------------------------------------------
 // The server's own traffic, with nothing to configure: loopback (nginx talks to the app over it, so a request that
@@ -596,8 +733,16 @@ export function createAnalytics ({ dir = process.env.STP_ANALYTICS_DIR || null, 
     return { at: new Date(now()).toISOString(), visitor: visitor(ip, ua), ua_class: uaClass(ua), country: /^[A-Z]{2}$/.test(cc) && cc !== 'XX' ? cc : null }
   }
   return {
-    /** The server sent a page. */
-    load (ip, headers, page) { if (off || ignored(ip, headers['user-agent'])) return; const b = base(ip, headers); if (underCap(b.visitor, 0)) write({ kind: 'load', ...b, page, ref_host: loadRefHost(headers) }) },
+    /**
+     * The server sent a page. `url`: the request's path with its query (req.url), read for its utm_source label only
+     * (sourceLabel); the query itself is never written. A bot gets its crawler label (botLabel), never its user agent.
+     */
+    load (ip, headers, page, url = '') {
+      if (off || ignored(ip, headers['user-agent'])) return
+      const b = base(ip, headers)
+      if (!underCap(b.visitor, 0)) return
+      write({ kind: 'load', ...b, page, ref_host: loadRefHost(headers), src: sourceLabel(url), ...(b.ua_class === 'bot' ? { bot: botLabel(String(headers['user-agent'] || '').slice(0, 300)) } : {}) })
+    },
     /** A beacon from the page; hit is parseHit()'s result. */
     hit (ip, headers, hit) { if (off || ignored(ip, headers['user-agent'])) return; const b = base(ip, headers); if (underCap(b.visitor, 1)) write({ kind: hit.event, ...b, ...hit }) },
     /**

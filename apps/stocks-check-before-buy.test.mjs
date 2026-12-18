@@ -96,6 +96,11 @@ console.log('the order of the calls')
   const busy = site({ busy: true })
   const bz = await busy.checker.run({ chain: 'base', token: A, usd: 25 })
   check('a busy quote source is a 503 with Retry-After, not an unknown decision, and no passport is read', bz.status === 503 && bz.headers['retry-after'] === '2' && busy.calls.length === 1)
+  // A simulation that could not finish in time is the server's own 503 (cause, never reason): passed on as it is, to be
+  // asked again, never turned into a no-verdict decision about the token.
+  const late = site({ simStatus: 503, simBody: { error: 'the simulation could not finish in time', code: 'simulation_timeout', cause: 'simulation_timeout', retry_after_s: 2 } })
+  const lt = await late.checker.run({ chain: 'base', token: A, usd: 25 })
+  check('a simulation past its deadline is a 503 simulation_timeout, not a decision', lt.status === 503 && lt.body.code === 'simulation_timeout' && lt.body.decision === undefined, JSON.stringify(lt.body))
   const held = site({ simStatus: 503, simBody: { error: 'no verdict', reason: 'factory_conflict', address: A } })
   const h = await held.checker.run({ chain: 'base', token: A, usd: 25 })
   check('no verdict because the chain contradicts the list: a 200 deny, and no passport read', h.status === 200 && h.body.decision === 'deny' && held.calls.length === 1)

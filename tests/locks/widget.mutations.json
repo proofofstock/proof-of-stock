@@ -98,7 +98,7 @@
     },
     {
       "name": "freshness is not judged again when the card is drawn",
-      "find": "return !Number.isFinite(readAt) || ((now - readAt) / 1000 <= REGISTRY_FRESH_S && readAt - now <= CLOCK_SKEW_MS)",
+      "find": "return !Number.isFinite(readAt) || ((now - readAt) / 1000 <= windowS && readAt - now <= CLOCK_SKEW_MS)",
       "replace": "return true",
       "expect": "FAIL a fresh age in an answer drawn after its list went old is amber"
     },
@@ -224,8 +224,8 @@
     },
     {
       "name": "a read time far ahead of our clock still proves a fresh list",
-      "find": "((now - readAt) / 1000 <= REGISTRY_FRESH_S && readAt - now <= CLOCK_SKEW_MS)",
-      "replace": "(now - readAt) / 1000 <= REGISTRY_FRESH_S",
+      "find": "((now - readAt) / 1000 <= windowS && readAt - now <= CLOCK_SKEW_MS)",
+      "replace": "(now - readAt) / 1000 <= windowS",
       "expect": "FAIL a list read time a day ahead of our clock is no proof"
     },
     {

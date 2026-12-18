@@ -1,0 +1,34 @@
+{
+  "_finding": "Owner and coordinator, 18.12: the track record on /history and /status shows only what the service's own files hold, computed live. apps/track-record.test.mjs ties each figure to its source file; each mutation below makes a figure, a rule or a privacy line false and the test must turn red.",
+  "target": "apps/stocks-record.mjs",
+  "runner": [
+    "node",
+    "apps/track-record.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a close by the issuer's listing is not counted as our error",
+      "find": "      if (e.event === 'listed') { t.closed_listed++; bump(weekOf(et), 'closed_listed') }",
+      "replace": "      if (e.event === 'listed') { t.closed_gone++; bump(weekOf(et), 'closed_gone') }",
+      "expect": "FAIL a close because an issuer listed it"
+    },
+    {
+      "name": "backfilled cases counted as ours",
+      "find": "    const opened = evs.find((e) => e.event === 'opened' && e.source === 'observed')",
+      "replace": "    const opened = evs.find((e) => e.event === 'opened')",
+      "expect": "FAIL opened counts every case our run opened"
+    },
+    {
+      "name": "the anchor named for a day that has no manifest",
+      "find": "  return { day, manifest: anchorDays.has(day) ? `anchors/manifest-${day}.json` : null }",
+      "replace": "  return { day, manifest: `anchors/manifest-${day}.json` }",
+      "expect": "FAIL a day with no manifest yet"
+    },
+    {
+      "name": "weeks start on Sunday",
+      "find": "export const weekOf = (ms) => { const d = new Date(ms); return dayOf(ms - ((d.getUTCDay() + 6) % 7) * DAY_MS) }",
+      "replace": "export const weekOf = (ms) => { const d = new Date(ms); return dayOf(ms - d.getUTCDay() * DAY_MS) }",
+      "expect": "FAIL a week starts on Monday"
+    }
+  ]
+}

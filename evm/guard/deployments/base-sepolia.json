@@ -1,0 +1,80 @@
+{
+  "testnet": true,
+  "notice": "TESTNET ONLY. Base Sepolia. Not a mainnet deployment; the issuer contracts below are testnet stand-ins, not Coinbase or Dinari.",
+  "network": "base-sepolia",
+  "chain_id": 84532,
+  "rpc": "https://sepolia.base.org",
+  "commit": "bb8650ce46d16c365c8c4a80fce7b32c5e432118",
+  "compiler": {
+    "solc": "0.8.30",
+    "evm_version": "cancun",
+    "optimizer": true,
+    "optimizer_runs": 10000,
+    "bytecode_hash": "none",
+    "cbor_metadata": false
+  },
+  "deployed_at_block": 73420902,
+  "contracts": {
+    "PosGuard": {
+      "address": "0xac9c9e13bb406632a33a928a88c6f9ae19e71933",
+      "tx": "0xa14c3bf0c2d2dbab1a99c24cdc8ca6a862ba4e3f7c9fa6252c40882858b18065",
+      "block": 73420902,
+      "constructor_args": [
+        "(0x0000000000000000000000000000000000000000, 0x0000000000000000000000000000000000000000, 0xB20f000000000000000000000000000000000000, 0x8453000000000000000000000000000000000002, 0xA1E72bE43d9cCEFf6CE8958cB85Ba416440DDceB, 0xA83479080bd9e9a0A96f81D37Be25f305A12774B)",
+        "0x1Fc9a653A5922891EF32F327dAd6Ec49FE72a63f"
+      ],
+      "source": "src/PosGuard.sol"
+    },
+    "TestnetB20Issuer": {
+      "address": "0xa1e72be43d9cceff6ce8958cb85ba416440ddceb",
+      "tx": "0x0a7ed2380c571608f1a194b7bb4451d68e3430ea8da56955c5ac745099a0c1fb",
+      "block": 73420894,
+      "constructor_args": [
+        "0x1Abe9E7e407bDeA1E62693eB5E31BC0b40f1B55E"
+      ],
+      "source": "src/testnet/TestnetIssuers.sol",
+      "stands_in_for": "Coinbase token factory (pinned as CB_FACTORY)"
+    },
+    "TestnetDShareFactory": {
+      "address": "0xa83479080bd9e9a0a96f81d37be25f305a12774b",
+      "tx": "0x4e73a5906a4495443e514f0f68268d6477c95e264b79e21368a430127d8fe56f",
+      "block": 73420898,
+      "constructor_args": [
+        "0x1Abe9E7e407bDeA1E62693eB5E31BC0b40f1B55E"
+      ],
+      "source": "src/testnet/TestnetIssuers.sol",
+      "stands_in_for": "Dinari DShareFactory (pinned as DSHARE_FACTORY)"
+    }
+  },
+  "pins": {
+    "rh_factory": null,
+    "rh_beacon": null,
+    "b20_factory": "0xb20f000000000000000000000000000000000000",
+    "b20_policy_registry": "0x8453000000000000000000000000000000000002",
+    "cb_factory": "0xa1e72be43d9cceff6ce8958cb85ba416440ddceb",
+    "dshare_factory": "0xa83479080bd9e9a0a96f81d37be25f305a12774b"
+  },
+  "roles": {
+    "guardian": "0x1fc9a653a5922891ef32f327dad6ec49fe72a63f",
+    "deployer": "0x1abe9e7e407bdea1e62693eb5e31bc0b40f1b55e",
+    "halters_intended": [],
+    "beater_intended": null,
+    "note": "HALTER and BEATER are granted by the guardian through proposeRole, executable 48 hours later; none is granted at deployment."
+  },
+  "test_tokens": {
+    "dinari_standin": {
+      "address": "0x806cb7318048b02ad9abae8809a5d23034d3f6d1",
+      "tx": "0xd2856a4e35b0ad566a1404736eb9f0fe55e4e5d47d7091d64b5a5337818bc0d2",
+      "block": 73420906,
+      "symbol": "TESTDS"
+    },
+    "coinbase_standin": {
+      "address": "0xb2000000000000000000008407498e75e530e220",
+      "salt": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "tx": "0x3568e9d5c7b671903e4d9922e1f59580caba92e736d15e6a56d338575f3ba946",
+      "block": 73423709,
+      "anchor_tx": "0x9cd4a282cde7b54a281176c3f768d1988f975ef4d597ee4ff2c6dda781152c2b",
+      "symbol": "TESTB20"
+    }
+  }
+}

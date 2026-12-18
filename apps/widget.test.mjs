@@ -14,7 +14,8 @@ import zlib from 'node:zlib'
 import { createStocksWeb } from './stocks-web.mjs'
 import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL } from '../evm/core/stocks/registries.mjs'
 import { checksumAddress } from '../evm/core/stocks/evm-tx.mjs'
-import { widgetScript, widgetModel, widgetArgs, widgetFrame, lookalikeCount, sriOf, refreshOf, WIDGET_REFRESH_JITTER, WIDGET_BACKOFF_MAX, WIDGET_GZIP_MAX, WIDGET_PER_MIN, WIDGET_WINDOW_DAYS, WIDGET_VERSION, WIDGET_RATE_LIMITED, WIDGET_REFRESH_S, WIDGET_LOOKALIKE_STALE_H } from './stocks-widget.mjs'
+import { listFreshS, widgetScript, widgetModel, widgetArgs, widgetFrame, lookalikeCount, sriOf, refreshOf, WIDGET_REFRESH_JITTER, WIDGET_BACKOFF_MAX, WIDGET_GZIP_MAX, WIDGET_PER_MIN, WIDGET_WINDOW_DAYS, WIDGET_VERSION, WIDGET_RATE_LIMITED, WIDGET_REFRESH_S, WIDGET_LOOKALIKE_STALE_H } from './stocks-widget.mjs'
+import { REGISTRY_FRESH_S } from '../evm/core/stocks/verify.mjs'
 import { isBlocked } from '../deployment/cloudflare/killswitch/logic.mjs'
 
 let passed = 0, failed = 0
@@ -146,6 +147,23 @@ const staleFlag = widgetModel({ args, result: { status: 'ok', body: { ...okBody,
 check('a listed answer from a list whose last read failed is amber, never green', staleFlag.tone === 'amber' && staleFlag.state === 'stale' && /not fresh/.test(staleFlag.head), staleFlag.tone)
 const staleAge = widgetModel({ args, result: { status: 'ok', body: { ...okBody, registry_age_s: 3600, list_proof: {} } }, origin: PROD, now: now0 })
 check('...and one from a list older than the freshness window is amber too', staleAge.tone === 'amber' && staleAge.state === 'stale')
+// Each list on its own cadence (issuers.mjs): Dinari's factory is read in full every 23 hours and checked for a change
+// every 15 minutes, so a healthy Dinari list is up to a day old; Coinbase's list is read every few minutes.
+{
+  const D = '0x92ecf6' + 'cd'.repeat(17)
+  const dArgs = widgetArgs(new URLSearchParams(`chain=base&address=${D}`))
+  const dBody = (readAgoS, extra = {}) => ({ address: D, chain: 'base', listed: true, symbol: 'NVDA', issuer: 'dinari', registries_checked: ['coinbase:base', 'dinari:base'], checked_at: new Date(now0).toISOString(), registry_age_s: 30, list_proof: { issuer: 'dinari', stale: false, read_at: new Date(now0 - readAgoS * 1000).toISOString(), ...extra } })
+  const dm = (body) => widgetModel({ args: dArgs, result: { status: 'ok', body }, origin: PROD, now: now0 })
+  check('a Dinari list read 2 hours ago is fresh: green, by Dinari', listFreshS('base', 'dinari') === 24 * 3600 && dm(dBody(2 * 3600)).tone === 'green' && /Dinari/.test(dm(dBody(2 * 3600)).detail))
+  check('...read 23 hours 59 minutes ago, still green; past 24 hours, amber', dm(dBody(24 * 3600 - 60)).tone === 'green' && dm(dBody(24 * 3600 + 60)).tone === 'amber' && dm(dBody(24 * 3600 + 60)).state === 'stale')
+  check('...flagged stale (a read or a change check failed), amber however recent', dm(dBody(60, { stale: true })).tone === 'amber')
+  check('...and the chain\'s own list past its window still amber (registry_age_s is the chain issuer\'s)', dm({ ...dBody(60), registry_age_s: REGISTRY_FRESH_S + 1 }).tone === 'amber')
+  check('...a proof from another issuer\'s list never gets Dinari\'s window', dm({ ...dBody(2 * 3600), issuer: 'coinbase' }).tone === 'amber' && dm({ ...dBody(2 * 3600), list_proof: { ...dBody(2 * 3600).list_proof, issuer: undefined } }).tone === 'amber')
+  check('...nor a Dinari proof on a chain Dinari is not co-listed on', listFreshS('robinhood', 'dinari') === REGISTRY_FRESH_S && listFreshS('base', 'nobody') === REGISTRY_FRESH_S && listFreshS('base', '__proto__') === REGISTRY_FRESH_S && listFreshS('base', null) === REGISTRY_FRESH_S)
+  const cOld = widgetModel({ args, result: { status: 'ok', body: { ...okBody, list_proof: { issuer: 'coinbase', stale: false, read_at: new Date(now0 - (REGISTRY_FRESH_S + 60) * 1000).toISOString() } } }, origin: PROD, now: now0 })
+  check('a Coinbase list read past 15 minutes is still amber', listFreshS('base', 'coinbase') === REGISTRY_FRESH_S && REGISTRY_FRESH_S === 900 && cOld.tone === 'amber' && cOld.state === 'stale')
+  check('...and a Dinari read time a day ahead of our clock is no proof', dm(dBody(-86400)).tone === 'amber')
+}
 const unav = widgetModel({ args, result: { status: 'unavailable', body: { address: A } }, origin: PROD, now: now0 })
 check('an answer that could not be given is amber', unav.tone === 'amber' && unav.head === 'Registry unavailable')
 const imp = widgetModel({ args, result: { status: 'ok', body: { ...okBody, listed: false, symbol: 'NVDAc', impostor: { imitates_symbol: 'NVDAc' } } }, origin: PROD, now: now0 })
@@ -393,6 +411,7 @@ try {
   check('/widget shows the snippet with the SRI of the script this server serves', p.status === 200 && ph.includes(sriOf(b1)) && ph.includes(`${PROD}/widget@1.js`))
   check('...which is the frozen version 1 the docs publish: the hash of the bytes the route serves, the pinned one and the docs\' agree', sriOf(b1) === V1_SRI_PROD && 'sha384-' + crypto.createHash('sha384').update(Buffer.from(b1, 'utf8')).digest('base64') === V1_SRI_PROD && read('../docs/how-to/embed-the-widget.md').includes(V1_SRI_PROD) && (read('../docs/how-to/embed-the-widget.md').match(/sha384-[A-Za-z0-9+/=]+/g) || []).every((h) => h === V1_SRI_PROD))
   check('...and the demo page shows that same hash and no other', (ph.match(/sha384-[A-Za-z0-9+/=]+/g) || []).length > 0 && (ph.match(/sha384-[A-Za-z0-9+/=]+/g) || []).every((h) => h === V1_SRI_PROD))
+  check('...and its snippet and live cards ask for NVDAc, never the bare NVDA (Dinari\'s symbol on Base)', /data-ticker=(&quot;|")NVDAc\1/.test(ph) && !/data-ticker=(&quot;|")NVDA\1/.test(ph) && (ph.match(/data-ticker=(?:&quot;|")NVDAc/g) || []).length >= 3)
   check('...and lets its own live cards frame in: frame-src \'self\'', /frame-src 'self'/.test(p.headers.get('content-security-policy') || ''))
   check('...three live cards, at 280, 400 and 640 px', ['wg-w280', 'wg-w400', 'wg-w640'].every((c) => ph.includes(c)) && (ph.match(/data-pos-widget/g) || []).length >= 3)
   check('...never the word "checker"', !/checker/i.test(ph))
@@ -406,7 +425,9 @@ console.log('the docs and the kill switch')
 const how = read('../docs/how-to/embed-the-widget.md')
 const sri = sriOf(widgetScript(PROD))
 check('the how-to publishes the SRI hash of the script as served at proofofstock.com', how.includes(sri), sri)
+check('...and the /widget page does not promise what the error log can break: no "never your page\'s URL", the Referer caveat as the how-to says it', (() => { const pg = read('./stocks-widget-page.mjs'); return !/never your page's URL|never your page\\'s URL/.test(pg) && /The frame is asked for with no Referer; the script tag sends none only with/.test(pg) && /The frame is asked for with no Referer; the script tag\s+sends none only with/.test(how) })())
 check('...the CSP a host must allow', /script-src https:\/\/proofofstock\.com/.test(how) && /frame-src https:\/\/proofofstock\.com/.test(how))
+check('the demo and the how-to name Coinbase\'s NVDAc, never the bare NVDA that is Dinari\'s symbol on Base', !/data-ticker="NVDA"/.test(how) && how.includes('data-ticker="NVDAc"') && /`NVDA` there is Dinari's, whose symbol it is exactly/.test(how))
 check('...every state the card can take', ['Issuer-listed', 'Imitates', 'Not in the', 'Registry unavailable', 'Issuer list not fresh'].every((s) => how.includes(s)))
 {
   // The privacy text promises what the web server keeps: these lines turn red if the log format, the error log's level
@@ -439,15 +460,27 @@ check('...every state the card can take', ['Issuer-listed', 'Imitates', 'Not in 
     }
   }
   check('...and every server block sets one at its own level, so none falls back to nginx\'s own combined format', servers.length > 0 && servers.every((t) => /(?:^|[;\s])access_log\s+[^;]+;/.test(t)), `${servers.length} servers, ${servers.filter((t) => !/(?:^|[;\s])access_log\s/.test(t)).length} without`)
-  // The error log does write the whole request line (a failure at the server, a refusal for too many connections) at
-  // nginx's default level, and the conf keeps that level for its own operations. So the text must say so, unless the
-  // conf ever pins every error log (and the connection-limit refusals) at crit or above.
+  // Each server block sets its own error_log too: one without it inherits the host's (another file, another rotation,
+  // nginx's default level), which no check here would see.
+  const noErrorLog = servers.filter((t) => !/(?:^|[;\s])error_log\s+[^;]+;/.test(t)).length
+  check('...and every server block sets its own error_log, so none writes to the host\'s log under the host\'s rotation', servers.length > 0 && noErrorLog === 0, `${noErrorLog} of ${servers.length} without`)
+  // The error log does write the whole request line, with the host and the Referer (a failure at the server, a refusal
+  // for too many requests or connections), at nginx's default level, and the conf keeps that level for its own
+  // operations. So the texts must say so, unless every server pins its error log at crit or above and the conf has no
+  // limit_conn or limit_req at all (their refusals log at info to error only: nginx takes no higher level for them). A
+  // server with no error_log of its own counts as the default level.
   const QUIET = ['crit', 'alert', 'emerg']
   const errs = args('error_log')
-  const limitLevel = (args('limit_conn_log_level')[0] || ['error'])[0]
-  const errorKeepsQuery = errs.length === 0 || errs.some((a) => !QUIET.includes(a[1] || 'error')) || (/\blimit_conn\s/.test(noComments) && !QUIET.includes(limitLevel))
-  const said = (t) => /error log/.test(t) && /query included/.test(t) && /too many connections/.test(t)
-  check('...and where the error log keeps the query, the how-to and the /widget page say so, refusals for too many connections included', !errorKeepsQuery || (said(how) && said(page)), `errorKeepsQuery=${errorKeepsQuery}`)
+  const loud = (d) => { const lv = args(d).map((x) => x[0]); return lv.length === 0 || lv.some((x) => !QUIET.includes(x)) }
+  const errorKeepsQuery = errs.length === 0 || noErrorLog > 0 || errs.some((a) => !QUIET.includes(a[1] || 'error')) ||
+    (/(?:^|[;\s])limit_conn\s/.test(noComments) && loud('limit_conn_log_level')) || (/(?:^|[;\s])limit_req\s/.test(noComments) && loud('limit_req_log_level'))
+  // Each clause in the error-log sentence itself, not a word anywhere in the text: the one sentence that names the error
+  // log and the query.
+  const errSentence = (t) => (/[^.]*error log[^.]*query included[^.]*\./.exec(t.replace(/\s+/g, ' ')) || [''])[0]
+  const said = (t) => { const s = errSentence(t); return /too many requests or connections/.test(s) && /query included/.test(s) && /the reader's IP address, the host it was sent to and, when the browser sent one, the Referer \(the page it came from\)/.test(s) }
+  const legal = read('../docs/legal.md')
+  const legalSaid = /that line does hold the whole link, the search with it, the address your browser came from, the site's name it was sent to and, when your browser sent one, the page you came from\./.test(legal.replace(/\s+/g, ' ')) && /itself, or is refused for too many requests or connections at once/.test(legal.replace(/\s+/g, ' '))
+  check('...and where the error log keeps the query, the how-to, the /widget page and the legal page say so: the whole line, the host, the Referer, failures and refusals for too many requests or connections', !errorKeepsQuery || (said(how) && said(page) && legalSaid), `errorKeepsQuery=${errorKeepsQuery} how=${said(how)} page=${said(page)} legal=${legalSaid}`)
   // The rotation: comments are not rules; daily and nothing finer or coarser; rotate 2; and it rotates every file the
   // conf logs to, so no log keeps the host's default retention.
   const rotRules = rot.replace(/#[^\n]*/g, '')

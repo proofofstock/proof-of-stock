@@ -1,0 +1,40 @@
+{
+  "_finding": "Owner via the coordinator, 18.12: Base's B20 factory precompile is cited as a source. A listing it contradicts (two RPCs, one block, getB20Address(ASSET, Coinbase's factory, salt) is not the token, or no B20 stub there) is held as sources_disagree, never green, and stp-health alerts; an unreachable precompile changes no verdict; a token with no salt pinned is salt_unknown, which holds nothing. Outside audit of #642: a contradiction two RPCs agreed on stands until two RPCs agree, at a later block, that the factory created the address; the two RPCs' derivations are compared whole.",
+  "target": "apps/b20-reader.mjs",
+  "runner": [
+    "node",
+    "apps/b20-derivation-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the first RPC's derivation is trusted alone",
+      "find": "else if (JSON.stringify(dx[0].tokens) !== JSON.stringify(dx[1].tokens))",
+      "replace": "else if (false)",
+      "expect": "FAIL one RPC says created, the other not: still held"
+    },
+    {
+      "name": "an undecoded answer counts as not created",
+      "find": "      if (t.salt == null || t.derived == null || t.initialized == null) continue\n",
+      "replace": "",
+      "expect": "FAIL ...OK, never contradicted, stays listed"
+    },
+    {
+      "name": "the holds are not kept across a restart",
+      "find": "    if (!holdsFile) return\n",
+      "replace": "    return\n",
+      "expect": "FAIL after a restart with both nodes down: BAD still held"
+    },
+    {
+      "name": "a contradiction is never lifted",
+      "find": "      if (made) { if (holds.delete(a)) changed = true }",
+      "replace": "      if (made) { }",
+      "expect": "FAIL ...and a lifted hold stays lifted when the precompile goes dark after it"
+    },
+    {
+      "name": "a dark cycle is not counted",
+      "find": "      counters.derive_dark = undecoded ? (counters.derive_dark || 0) + 1 : 0",
+      "replace": "      counters.derive_dark = 0",
+      "expect": "FAIL three dark cycles: stp-health says the precompile is dark"
+    }
+  ]
+}

@@ -37,6 +37,7 @@ import { resemblances, prefixSelfCheck, RESEMBLANCE_KINDS, ADDRESS_SIGNAL_KINDS,
 import { CHAINS } from './stock-peg.mjs'
 import { recordCases, pendingCaseAddresses } from '../../evm/core/stocks/history.mjs'
 import { readTextEvidence } from './text-evidence.mjs'
+import { fillDecimals } from './impostor-decimals.mjs'
 import { validateV2 } from '../../schemas/v2/validate.mjs'
 import { dataRoot, tokenDataset as tokenDatasetOf } from './data-roots.mjs'
 import { runSweep, readSweep, sweptForList } from './symbol-sweep.mjs'
@@ -354,6 +355,12 @@ if (isEntryPoint(import.meta.url)) {
   writeAtomically(path.join(root, 'stock-peg', INTERNAL_FILE), internal)
   // Written every run, empty when nothing waits, so a carried-over token is never checked first twice.
   writeAtomically(path.join(root, 'stock-peg', DEFERRED_FILE), { generated_at: list.generated_at, chain, addresses: deferredAddresses })
+  // The decimals of the window's look-alikes, for /tokenlist-impostors.json (scripts/stocks/impostor-decimals.mjs): a
+  // bounded read each run. A failure here costs the token list only, never this run: a warning, not an alarm.
+  try {
+    const d = await fillDecimals({ root, chain, items: list.items })
+    console[d.error ? 'error' : 'log']('[stock-impostors] ' + (d.error ? 'WARN ' : '') + 'decimals ' + JSON.stringify({ chain, ...d }))
+  } catch (e) { console.error('[stock-impostors] WARN decimals not read: ' + String(e && e.message || e).slice(0, 200)) }
   if (list.deferred) console.error(`[stock-impostors] ${outcome.level === 'alarm' ? 'ALARM' : 'WARN'} ${chain}: the step deadline came first` + (outcome.level === 'alarm' ? ' a second run in a row' : '') + '; ' + JSON.stringify({ checked: list.checked, deferred: list.deferred }) + ' token(s) keep the last entry and are checked first next run; their cases stay open')
   console.log('[stock-impostors] ' + JSON.stringify({ chain, scanned: list.tokens_scanned, deferred: list.deferred, counts: list.counts, listed: list.listed, torn_files: list.torn_files, deployers_from_chain: internal.deployers_from_chain,
     prefix_check: internal.prefix_check.active ? 'on' : `off:${internal.prefix_check.reason}` }))

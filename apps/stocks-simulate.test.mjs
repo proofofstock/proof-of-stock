@@ -53,7 +53,10 @@ function siteData ({ verdict = 'listed', chain = 'base', passport = {} } = {}) {
     passport: async (c, a, s) => { seen.used.push(s); return { status: 200, body: { issuer: { symbol: 'TSLAc', minted: chain === 'base' ? true : null, paused: [], ...(passport.issuer || {}) }, reference: { kind: 'nav', price_usd: 100, updated_at: '2026-12-01T14:59:20Z', age_s: 40, halted: false }, latest: null, notes: [], market_now: { session: 'regular' } } } },
   }
 }
-const ONE_NODE = { STP_RPC_BASE_FALLBACK: 'off', STP_RPC_ROBINHOOD_FALLBACK: 'off' }
+// --own-head: every quote reads its own head, as with STP_SHARE_HEAD=off (the lock on quote-aerodrome.mjs's own head
+// read runs this way; the shared head of apps/simulate/head.mjs is locked with the default).
+const OWN_HEAD = process.argv.includes('--own-head') ? { STP_SHARE_HEAD: 'off' } : {}
+const ONE_NODE = { STP_RPC_BASE_FALLBACK: 'off', STP_RPC_ROBINHOOD_FALLBACK: 'off', ...OWN_HEAD }
 const inputOf = (o) => parseInput({ chain: 'base', token: T, usd: 25, ...o }).input
 async function run (wd, o = {}, { data = siteData({ chain: wd.chain }), client = 'c1', sim = null, paid = undefined } = {}) {
   // One node per chain here: the fake world answers every URL alike, so a fault it is told to make must stay a fault.

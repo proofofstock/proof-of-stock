@@ -1,0 +1,16 @@
+{
+  "_finding": "Owner, 18.12: /record is a hub with no data of its own; each block is a line computed from an existing source and a link to it. apps/track-record.test.mjs reads each source's own answer and requires the hub to say the same; each mutation below makes a line differ from its source or drops a link, and the test must turn red.",
+  "target": "apps/stocks-seo.mjs",
+  "runner": [
+    "node",
+    "apps/track-record.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the sitemap drops /record",
+      "find": "export const LIVE_PAGES = Object.freeze(['/record'])",
+      "replace": "export const LIVE_PAGES = Object.freeze([])",
+      "expect": "FAIL the sitemap lists /record"
+    }
+  ]
+}

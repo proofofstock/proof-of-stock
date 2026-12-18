@@ -1,0 +1,34 @@
+{
+  "_finding": "Coordinator, 18.12: the /widget demo showed amber 'Issuer list not fresh' on a healthy list. Dinari's list on Base is read in full every 23 hours (issuers.mjs CO_LIST_CADENCE) and the card held every list to REGISTRY_FRESH_S. The card now takes a co-issuer list's own window (listFreshS), only for the issuer the answer names and only on a chain that co-lists it.",
+  "target": "apps/stocks-widget.mjs",
+  "runner": [
+    "node",
+    "apps/widget.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "every list held to 15 minutes again",
+      "find": "const windowS = lp?.issuer != null && lp.issuer === b?.issuer ? listFreshS(chain, lp.issuer) : REGISTRY_FRESH_S",
+      "replace": "const windowS = REGISTRY_FRESH_S",
+      "expect": "FAIL a Dinari list read 2 hours ago is fresh"
+    },
+    {
+      "name": "a proof from one list vouches for an answer from another",
+      "find": "lp?.issuer != null && lp.issuer === b?.issuer ?",
+      "replace": "lp?.issuer != null ?",
+      "expect": "FAIL ...a proof from another issuer's list never gets Dinari's window"
+    },
+    {
+      "name": "any issuer named gets a co-issuer's window",
+      "find": "Object.hasOwn(CO_ISSUERS, chain) && CO_ISSUERS[chain].includes(issuer) ? coListFreshS(issuer)",
+      "replace": "true ? coListFreshS(issuer)",
+      "expect": "FAIL "
+    },
+    {
+      "name": "the chain's own list age no longer checked",
+      "find": "age < 0 || age > REGISTRY_FRESH_S) return false",
+      "replace": "age < 0) return false",
+      "expect": "FAIL "
+    }
+  ]
+}

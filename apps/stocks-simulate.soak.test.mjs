@@ -245,7 +245,9 @@ async function runCase (s) {
   const args = { chain: s.chain, token, usd: s.usd, ...(s.wallet !== 'none' ? { wallet: W } : {}), ...(s.slippage !== 'default' ? { slippage_bps: s.slippage } : {}), ...(s.maxPremium !== 'default' ? { max_premium: s.maxPremium } : {}) }
   const p = parseInput(args)
   if (p.error) return { threw: new Error('the soak built bad arguments: ' + p.error), args }
-  const sim = createSimulator({ data, fetchImpl: wd.fetchImpl, env: {}, now, log: () => {}, aggregatorPerS: s.kyberswap === 'busy_cap' ? 4 : null })
+  // The parts' deadline as it was before 18.12 (20 s): a 3 s slow aggregator on every leg of a wallet's answer passes 8 s,
+  // and what is held here is the retry rule, not the deadline (apps/stocks-simulate.test.mjs holds the deadline).
+  const sim = createSimulator({ data, fetchImpl: wd.fetchImpl, env: {}, now, log: () => {}, aggregatorPerS: s.kyberswap === 'busy_cap' ? 4 : null, budgetMs: 20_000 })
   try {
     const r = await sim.run(p.input, { client: 'soak' })
     return { r, outside: wd.requests.length, args }

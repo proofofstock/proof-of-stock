@@ -1,0 +1,24 @@
+{
+  "target": "apps/api-routes.mjs",
+  "runner": ["node", "apps/api-routes.test.mjs"],
+  "mutations": [
+    {
+      "name": "a real route drops out of the list and falls into api/other",
+      "find": "'/api/simulate', '/api/check_before_buy', ",
+      "replace": "'/api/simulate', ",
+      "expect": "FAIL every /api/ path the router answers has its own group"
+    },
+    {
+      "name": "the list names a route nothing answers",
+      "find": "'/api/pass', '/api/hit',",
+      "replace": "'/api/pass', '/api/hit', '/api/ghost',",
+      "expect": "FAIL the list names no route the router does not answer"
+    },
+    {
+      "name": "an id after a prefix becomes a key",
+      "find": "  for (const [prefix, group] of API_PREFIXES) if (s.startsWith(prefix)) return group\n",
+      "replace": "  for (const [prefix] of API_PREFIXES) if (s.startsWith(prefix)) return s.slice(1)\n",
+      "expect": "FAIL an id after a prefix is never a key"
+    }
+  ]
+}

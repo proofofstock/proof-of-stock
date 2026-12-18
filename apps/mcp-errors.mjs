@@ -65,7 +65,7 @@ export const OWN_ERRORS = [
 export const STATUS_ERROR = Object.freeze({ 400: 'the request was refused as given; check the arguments against the tool\'s input schema', 404: 'nothing is recorded for that', 429: 'too many requests; try again in a minute' })
 export const UNAVAILABLE = 'the service is unavailable right now; try again in a minute'
 // The sentence for each error code (evm/core/stocks/answer-codes.mjs). payment_unknown is built with its request id.
-export const CODE_SENTENCE = Object.freeze({ bad_arguments: STATUS_ERROR[400], not_found: STATUS_ERROR[404], refused: 'the request was refused', rate_limited: STATUS_ERROR[429], unavailable: UNAVAILABLE, pass_no_credits: PASS_NO_CREDITS, payment_required: 'this request is paid: buy a pass (x402) and send it again with the payment' })
+export const CODE_SENTENCE = Object.freeze({ bad_arguments: STATUS_ERROR[400], not_found: STATUS_ERROR[404], refused: 'the request was refused', rate_limited: STATUS_ERROR[429], unavailable: UNAVAILABLE, simulation_timeout: 'the simulation could not finish in time, so nothing was decided; ask again in a few seconds', pass_no_credits: PASS_NO_CREDITS, payment_required: 'this request is paid: buy a pass (x402) and send it again with the payment' })
 // ⚠ BY CODE, NOT BY PROSE (follow-up of #511). These codes are said in our fixed words whatever the body's text: a payment
 //   of unknown outcome must never read as "try again", a pass out of credits never as a busy server, a rate limit never
 //   as anything else. For the other codes an own sentence of the list above may say more precisely what to fix.

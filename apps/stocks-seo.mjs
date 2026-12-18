@@ -117,11 +117,14 @@ export const MAIN_SECTIONS = Object.freeze(['/', '/now', '/impostors', '/demo', 
 /** The sections whose content changes with the chain, not with a release: their lastmod is the day the sitemap is built. */
 const LIVE_SECTIONS = new Set(['/now', '/history', '/status'])
 /**
- * The other pages a person reads that change only with a release: the agent test's explainer and the widget page (the
+ * The other pages a person reads that change only with a release: the agent test's explainer, the widget page and the
+ * privacy policy, pricing and the terms (the
  * agent test's result pages are noindex and stay out). There is no /terminal page (the terminal is the home's #terminal)
  * and no case page without a query (/impostors?token=…), so neither is listed.
  */
-export const RELEASE_PAGES = Object.freeze(['/agent-test', '/widget'])
+export const RELEASE_PAGES = Object.freeze(['/agent-test', '/widget', '/privacy', '/pricing', '/terms'])
+/** Pages outside the sections whose content changes every day (the track record hub, computed live): lastmod is the build day. */
+export const LIVE_PAGES = Object.freeze(['/record'])
 /**
  * The docs a search result should lead to: how to connect, the reference, the how-tos an agent needs before it buys, and
  * how we work. The changelog and the legal page stay linked from the docs and crawlable, but out of the sitemap, so the
@@ -182,6 +185,7 @@ export function sitemapUrls ({ site, docs, released = null, today = null, ticker
     ...MAIN_SECTIONS.filter((p) => p !== '/docs/' || have.has('README.md'))
       .map((p) => ({ loc: site + p, lastmod: sectionDate(p) })),
     ...RELEASE_PAGES.map((p) => ({ loc: site + p, lastmod: released })),
+    ...LIVE_PAGES.map((p) => ({ loc: site + p, lastmod: today })),
     ...guides.map((g) => ({ loc: site + g.path, lastmod: g.lastmod || null })),
     ...SITEMAP_DOCS.filter((k) => have.has(k)).map((k) => ({ loc: docUrl(site, k), lastmod: released })),
     ...[...new Set(tickers)].filter(Boolean).sort().map((t) => ({ loc: `${site}/token/${encodeURIComponent(t)}`, lastmod: (tokenDates && tokenDates.get(t)) || null })),

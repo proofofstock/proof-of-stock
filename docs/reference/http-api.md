@@ -46,6 +46,7 @@ curl -s 'https://proofofstock.com/verify?chain=base&address=0xb20000000000000000
 - [`GET /api/exam`](#route-exam)
 - [`GET /anchors/`](#route-anchors)
 - [`GET /tokenlist.json`](#route-tokenlist)
+- [`GET /tokenlist-impostors.json`](#route-tokenlist-impostors)
 - [`GET /denylist.json`](#route-denylist)
 - [`GET /api/denylist/decisions`](#route-denylist-decisions)
 - [The agent test](#route-agent-test)
@@ -64,7 +65,7 @@ curl -s 'https://proofofstock.com/verify?chain=base&address=0xb20000000000000000
 | Methods | `GET` and `HEAD`, except `POST` on [the agent test](#route-agent-test), on [`/api/simulate`](#route-simulate) and [`/api/check_before_buy`](#route-check-before-buy) (with a wallet), on [`/api/scan_wallet`](#route-scan-wallet) and on [`/mcp`](./tools.md), and `POST` and `DELETE` on [the webhooks](#route-signals-webhooks). Any other method is refused by the proxy (403) |
 | Rate limit | 60 units in any 60 seconds per client IP (IPv6: per /56) across `/verify`, `/api/*` and `/mcp` together. A request costs 1 unit; `/api/passport` costs 3; [`/api/simulate`](#route-simulate) and [`/api/check_before_buy`](#route-check-before-buy) cost 10, or 15 with a wallet; [`/api/scan_wallet`](#route-scan-wallet) costs 15. The window slides by the second, so it is the same wherever a minute begins, and a refused request costs nothing. Over it: 429, `{ "error": "too many requests, try again in a minute" }`, `Retry-After: 60` (where paid passes are on, the refusal is instead a [402 that offers the pass](#paid-passes)). The proxy also caps 10 requests per second (burst 40) and 20 open connections per IP |
 | Not rate limited by the app | `/badge.svg`, `/tokenlist.json`, `/denylist.json`, `/anchors/`, the [agent test](#route-agent-test) (it has limits of its own), the pages and their assets |
-| Errors | JSON `{ "error": "<words>", "code": "<code>", "action": "<action>" }`: the [answer code and action](tools.md#answer-codes) to branch on (`bad_arguments`, `not_found`, `rate_limited`, `unavailable`, `payment_unknown` with its `request_id`, `pass_no_credits`, `payment_required`, `refused`); a 402 is x402's own body and reads as `payment_required` / `buy_pass`. A passport, a `/verify` result and `/api/find` carry their decision as `code` and `action` too. 400 bad input, 404 unknown path (`{ "error": "not found" }`), 503 no verdict (a registry not loaded yet or stale, a record [held by the list locks](#route-verify), or the [kill switch](#kill-switch)), 500 `{ "error": "internal error" }`. Error texts are fixed public sentences; internal causes are never returned. What the proxy answers itself (400, 403 a method, 404, 405, 413 a body over the cap, 414, 429 its per-second cap, 500 and 502 to 504 the app not answering) is the same shape with the code its status means; a 5xx of the proxy on a request that carried a payment (`X-PAYMENT` or `PAYMENT-SIGNATURE`) is `payment_unknown` / `do_not_pay_again` with the payment sentence and no `request_id`: the payment may have settled before the app failed, so never pay again on it |
+| Errors | JSON `{ "error": "<words>", "code": "<code>", "action": "<action>" }`: the [answer code and action](tools.md#answer-codes) to branch on (`bad_arguments`, `not_found`, `rate_limited`, `unavailable`, `simulation_timeout`, `payment_unknown` with its `request_id`, `pass_no_credits`, `payment_required`, `refused`); a 402 is x402's own body and reads as `payment_required` / `buy_pass`. A passport, a `/verify` result and `/api/find` carry their decision as `code` and `action` too. 400 bad input, 404 unknown path (`{ "error": "not found" }`), 503 no verdict (a registry not loaded yet or stale, a record [held by the list locks](#route-verify), or the [kill switch](#kill-switch)), 500 `{ "error": "internal error" }`. Error texts are fixed public sentences; internal causes are never returned. What the proxy answers itself (400, 403 a method, 404, 405, 413 a body over the cap, 414, 429 its per-second cap, 500 and 502 to 504 the app not answering) is the same shape with the code its status means; a 5xx of the proxy on a request that carried a payment (`X-PAYMENT` or `PAYMENT-SIGNATURE`) is `payment_unknown` / `do_not_pay_again` with the payment sentence and no `request_id`: the payment may have settled before the app failed, so never pay again on it |
 | Freshness | Every answer comes from memory. The server rereads the issuer registries and the readings every 300 s; nothing on the request path calls out, except [`/api/simulate`](#route-simulate) and [`/api/check_before_buy`](#route-check-before-buy), which ask an aggregator and a node for a live quote after the verdict from memory |
 | Units | as in the [passport](./passport.md#units): premium and spread are fractions, prices USD per token, ages integer seconds |
 | `chain` | `base` (Coinbase registry, chain id 8453) or `robinhood` (Robinhood registry, chain id 4663) |
@@ -170,6 +171,15 @@ event; `created: false` carries the `checked_to_block` it was checked to; the wh
 is catching up. On a token listed by another issuer (Ondo, Dinari) it is `{ "applies": false, "reason":
 "listed_by_other_issuer", ... }`: the chain's issuer's factory says nothing about another issuer's token. Fields: [`issuer_factory`](./passport.md#field-issuer_factory).
 
+On Base, `base_precompile` is a third source, read from Base's own infrastructure: Base's B20 factory precompile
+(`0xb20f…`) recomputes the token's address from Coinbase's factory and the token's pinned salt
+(`getB20Address(ASSET, factory, salt)`), with `isB20Initialized`, on two RPCs at one `block`. `state: "agree"` says
+"created by Coinbase's factory at 0x4ba3…534d"; it never says who issues the stock. When Coinbase's list names an address
+the precompile does not give for that factory and salt, the answer is the 503 below with `reason: "sources_disagree"`,
+never listed, until two RPCs agree at a later block that the factory created it. When the precompile cannot be read
+for a record it never contradicted, the answer is as without it, with `state: "unavailable"`. Fields:
+[`base_precompile`](./passport.md#field-base_precompile).
+
 **The list locks.** A record on the issuer's list counts as listed only when the chain backs it: the issuer's factory
 created that address, read from finalized blocks, and on Base a second RPC confirms it and the address carries
 Coinbase's pinned prefix `0xb200000000000000000000`. A record that fails is held: no verdict, a `503` with a `reason`
@@ -184,7 +194,7 @@ is still not listed. With `addresses`, one held address fails the whole batch wi
 | 400 | `chain must be one of base, robinhood` or `address must be 0x followed by 40 hex characters` | CORS |
 | 400 | with no `address` and no `addresses` at all: `{ "error", "example", "docs" }`, an error that shows one working request (`example`) and links this section (`docs`) | CORS |
 | 503 | `{ "error": "registry unavailable", "reason": "registry_unavailable", "registries_checked", "chain", "address", "registry_age_s", "checked_at" }`: the registry was never read, or was read more than 900 s ago. The `reason` (since 11.12) tells a client this from an outage of the site itself: the issuer's list is unread, so a guard refuses it whatever `failOpen` says | `Cache-Control: no-store`, `Retry-After: 60`, CORS |
-| 503 | `{ "error": "no verdict: the issuer list names this address, but the chain does not back it", "reason", "held_since", "registries_checked", "chain", "address", "registry_age_s", "checked_at", "issuer_factory" }`: the record is held by the list locks. `reason` is `issuer_prefix_mismatch` (on Base, no pinned prefix), `factory_check_unavailable` (no factory mirror we trust), `factory_conflict` (the factory never created it, or the chain took a creation back) or `awaiting_factory_confirmation` (a new listing not yet seen created, or not yet confirmed by the second RPC). `held_since` is when the address first appeared on the issuer's list, or null | `Cache-Control: no-store`, `Retry-After: 60`, CORS |
+| 503 | `{ "error": "no verdict: the issuer list names this address, but the chain does not back it", "reason", "held_since", "registries_checked", "chain", "address", "registry_age_s", "checked_at", "issuer_factory" }`: the record is held by the list locks. `reason` is `issuer_prefix_mismatch` (on Base, no pinned prefix), `factory_check_unavailable` (no factory mirror we trust), `factory_conflict` (the factory never created it, or the chain took a creation back), `awaiting_factory_confirmation` (a new listing not yet seen created, or not yet confirmed by the second RPC) or, on Base, `sources_disagree` (Base's B20 precompile, read on two RPCs at one block, does not give the address for Coinbase's factory and its salt; `base_precompile` carries its answer). `held_since` is when the address first appeared on the issuer's list, or null | `Cache-Control: no-store`, `Retry-After: 60`, CORS |
 | 503 | the same body for a new listing in its hold, with `error` saying which and `reason` one of `newly_listed` (on the issuer's list less than 6 hours, or since a time we do not know; a removed address added back is new again), `listing_burst` (one of more than K new addresses in one read: 50 for Coinbase, 20 for the others; held 24 hours, then the chain check) or `chain_unconfirmed` (two operators' nodes have not both shown the issuer's deployer creating it through the issuer's factory). When two operators' nodes both show its creation was not the issuer's, the `reason` is `factory_conflict`: the chain contradicts the list. Every hold answer carries `held: true` except `factory_check_unavailable` (our own mirror outage), so a client can refuse a hold reason it does not know yet. It also carries `listed_since` (when the address was added to the list, last if it was removed and added back, or null) and `hold_until` (for `newly_listed` and `listing_burst`: when that hold ends, if the chain check has passed by then). A new real listing becomes buyable after the hold ([methodology](../explanation/methodology.md#how-issuer-listed-is-decided)) | `Cache-Control: no-store`, `Retry-After: 60`, CORS |
 | 503 | from the [kill switch](#kill-switch), while it is tripped | |
 | 429 | rate limit | `Retry-After: 60`, CORS |
@@ -615,9 +625,14 @@ The answer, abridged (every number made up; the shape is the point):
   quoter (the Metaquoter) gives no gas estimate: `units` and `usd` are then `null`, never a made-up figure.
 - A ticker that names a record the list locks hold, by its symbol, bare ticker or ISIN, gets that record's 503; one
   that names a held and a trusted record at once is `ticker_ambiguous`, with both among the candidates.
-- The whole answer has one deadline, 20 s from the request's arrival (before the rate gate), below the proxy's: a part
-  that has not finished by then (the sell-back, the dry run) is `unknown` with `reason: "timed_out"`, the parts that
-  finished are answered, and no call of that answer starts after its deadline or after it is sent.
+- The parts have one deadline, 8 s from the request's arrival (before the rate gate; 20 s until 18.12): a part that has
+  not finished by then (the sell-back, the dry run) is `unknown` with `reason: "timed_out"`, the parts that finished
+  are answered, and no call of that answer starts after its deadline or after it is sent. An answer not assembled 1 s
+  later is not sent at all: it is the 503 `simulation_timeout` below. The sizes beside the one asked start no probe
+  after 4 s and say `complete: false` when they stopped early.
+- The quotes of one answer are read at one block, pinned once (2 blocks under the head) and shared by every quote of the
+  answer and of the answers that start within a second; the answer names that block in `quote.block`. Two answers
+  asking the same quote at the same moment share its one read.
 - On Robinhood Chain the swap KyberSwap builds is decoded before it is run: it must sell the stable, buy the checked
   token, pay the wallet and spend the amount asked (`build_mismatch` otherwise), through an entry point we decode
   (`build_unverified` otherwise). It must also be the route quoted: its input goes to a pool of that route or to its
@@ -682,7 +697,13 @@ The answer, abridged (every number made up; the shape is the point):
 | 413 / 415 | a POST body over 1 KB, or one not declared `application/json` | |
 | 429 | over the rate limit | `Retry-After: 60` |
 | 503 | no verdict: the registry is not loaded or stale, or a record [held by the list locks](#route-verify), with the same body and `reason` as `/verify`; no quote is made | `Retry-After: 60` |
-| 503 | `{ "error": "the quote source is busy; try again in a few seconds", "retry_after_s" }`: the server's shared cap on outgoing aggregator calls (on Robinhood Chain, when Uniswap's line has no quote either; otherwise, and on Base, only the aggregator's line is lost). Not the caller's fault, so never a 402: a pass cannot buy more of someone else's API. Only 3 units of the call are kept. The cap counts calls as they go out, after the cache; no client may send more than a quarter of a second's cap, so on Robinhood Chain a call whose sell-back or build finds the client's share used gets that part `aggregator_busy` | `Retry-After` |
+| 503 | `{ "error": "the chain node is busy; try again in a minute", "cause": "node_busy", "retry_after_s" }`: the server's cap on answers that ask a chain node, per minute; a share of it is kept for callers with a pass, and the answer to anyone else says so in `skip_queue`. Only 3 units of the call are kept | `Retry-After` |
+| 503 | `{ "error": "the simulation could not finish in time, so nothing was decided; ask again in a few seconds", "code": "simulation_timeout", "action": "ask_again_later", "cause": "simulation_timeout", "retry_after_s" }`: the answer was not ready by its hard deadline, about 9 s from the request's arrival. No verdict, price or dry run is sent half made. Only 3 units of the call are kept. A part that misses the parts' own deadline (8 s) inside an answer that is sent is `unknown` with `timed_out`, as before | `Retry-After: 2` |
+| 503 | `{ "error": "the quote source is busy; try again in a few seconds", "cause": "aggregator_busy", "retry_after_s" }`: the server's shared cap on outgoing aggregator calls (on Robinhood Chain, when Uniswap's line has no quote either; otherwise, and on Base, only the aggregator's line is lost). Not the caller's fault, so never a 402: a pass cannot buy more of someone else's API. Only 3 units of the call are kept. The cap counts calls as they go out, after the cache; no client may send more than a quarter of a second's cap, so on Robinhood Chain a call whose sell-back or build finds the client's share used gets that part `aggregator_busy` | `Retry-After` |
+
+A 503 of the server's own says why in `cause`: `node_busy`, `aggregator_busy` or `simulation_timeout`; each means only
+"ask again". `reason` on a 503 stays what `/verify` gives (a hold reason, `registry_unavailable`): a fact about the
+token, which `check_before_buy` turns into a no-verdict answer. A cause never does.
 
 Each call costs 10 units of the rate limit, 15 with a wallet: it reaches outside, and a free minute holds six of them.
 A refused call is answered before any outside call, so a stream of look-alikes costs the aggregator nothing. While the
@@ -1164,7 +1185,7 @@ not a download.
 <a id="route-history"></a>
 ## `GET /api/history`, `GET /api/history/cases` and `GET /api/history/registry`
 
-`GET /api/history` is the summary: per chain, the case counts, how many events the 7-day window holds, the newest registry snapshot (time, record count, hash) and the paths of the two lists below, and under `pools` how many pools are tracked, the week's pool event counts and the paths of [`/api/history/pools`](#route-history-pools). It carries no case rows. The `/history` page shows one chain at a time (`?chain=base|robinhood`), the newest 10 cases and 5 snapshots, and the rest of the window with `?show=all`; its `<head>` links this route and describes the lists as a JSON-LD `Dataset`.
+`GET /api/history` is the summary: per chain, the case counts (and under `cases.record` the cases our hourly run opened since the archive began, how many closed, how many were later named by an issuer's own list, which are our errors, and the same per week, Monday UTC; a case archived from the collector's earlier history is counted apart as `backfilled`), how many events the 7-day window holds, the newest registry snapshot (time, record count, hash) and the paths of the two lists below, and under `pools` how many pools are tracked, the week's pool event counts and the paths of [`/api/history/pools`](#route-history-pools). It carries no case rows. `track_record` says where the rest of the record is: the anchors, the impostor token list with its dated versions, and the accuracy lab's state (`measuring`, with the dates its first result is due, until a result exists). On the `/history` page each case shows when our collector first saw it, when our run flagged it, and the first [anchor](#route-anchors) that holds it: the manifest of the day its row was written, so a case cannot be dated earlier after the fact. The `/history` page shows one chain at a time (`?chain=base|robinhood`), the newest 10 cases and 5 snapshots, and the rest of the window with `?show=all`; its `<head>` links this route and describes the lists as a JSON-LD `Dataset`.
 
 The dated archive (`/history` is the same for people). **A list shows the last 7 days of observed events, at most 50 rows; cases archived from the collector's earlier history are not listed.** Any one address keeps its whole case in `/verify` and `/api/passport` (`case`), and the counts cover the whole archive.
 
@@ -1410,9 +1431,11 @@ The [signal feed](#route-signals)'s state is `GET /api/status/signals`, for moni
 | `impostors_age_s` | integer or null | seconds since that list was generated | the list is written every hour |
 | `wallet_scan` | object | the wallet scan on this chain: `targets` (tokens on its lists), `calls_per_scan` (node calls one scan of the chain makes), `budget_per_min` and `client_share` (the scans' node calls a minute, and the most one caller holds), and `unread_tokens` (each token whose `balanceOf` failed lately: `address`, `since`, the start of the clock hour of its first miss, and `misses_last_full_hour`, how many scans missed it in the last whole clock hour, and `failing_an_hour`, true once it has missed across an hour, or missed an hour or more ago with no answer seen since; it goes at the first clock hour a whole hour after its last miss once a scan has seen it answer, or when it leaves the lists). The tokens are as they stood when the current clock hour began, so nothing in them changes between two hours, whatever is scanned: what changes at the hour tells at most the hour in which some scan of the chain missed or read a token. No wallet is in it | stp-health alerts when `calls_per_scan` passes an eighth of `budget_per_min`, or a token's `failing_an_hour` is true |
 | `code_reader` | object or null | the code reader behind `code_fingerprint`: `free_nodes` and `host_node` (how many free nodes the chain has, and whether the host's node is set: with one free node and none, no reading is confirmed, so none is served), `block`, `read_at`, `full_read_at` (its last read of every slot), `last_mode` (`full` or `events`), `last_by_host` (boolean: whether the host's node answered the last reading), `read_every_cycle` (fingerprints of a proxy kind that emits no upgrade event, read again every refresh), `logs_failed_last` (null, or why its last events read failed and it read every slot instead: `reason` and, when no second node agreed, `confirm`, each one of `logs_behind`, `bad_answer`, `unconfirmed`, `nodes_disagree`, `node_error`, and `at`), and today's calls (UTC `day`): `host_calls` and `host_calls_by_method` to the host's own node, `free_calls` and `free_calls_by_method` to the free nodes | the reader is off |
+| `freshness_history` | object or null | the issuer list over time, from the recorder's run log (one row per run, every 15 minutes, each day's file anchored): `since`, `days_in_span`, `days_recorded` (days it ran), `days_list_read` (days it read the list whole), `runs`, `complete_reads`, `stale_stretches` (times the last complete read was older than 30 minutes, the alarm's own limit), `stale_minutes`, `longest_stale_minutes`, `stale_now`, `last_read_at`, `latest` (the newest stretches, `from`, `to` or null while it lasts, `minutes`) | no run recorded yet; `freshness_history_error` says why |
 
 `readings_age_s` says when the server last read the files; `newest_reading_age_s` says when the recorder last wrote
-one. `Cache-Control: no-store`. This route counts against the rate limit.
+one. `Cache-Control: no-store`. This route counts against the rate limit. The same freshness history, the site's own days answered (from its 30-day request counter) and the
+accuracy of the guard (measuring until its first result) are on the `/status` page.
 
 <a id="route-status-agents"></a>
 ### `GET /api/status/agents`
@@ -1536,7 +1559,8 @@ and 40 characters.
 
 **What is never in it: impostors.** A wallet that imports a token list adds every entry to its token picker, so a list
 of fakes in this format would put the fakes in front of people. Look-alikes are at [`/api/impostors`](#route-impostors),
-a JSON of warnings that no wallet imports as tokens.
+a JSON of warnings, and in a list of their own, [`/tokenlist-impostors.json`](#route-tokenlist-impostors), every entry
+tagged as a look-alike: never mixed into this one.
 
 **Version.** `timestamp` is when the oldest of the issuer lists was read; `version.minor` is that UTC day and
 `version.patch` the minute of it, so a client sees a newer version after every read.
@@ -1544,6 +1568,37 @@ a JSON of warnings that no wallet imports as tokens.
 **When an issuer list is stale.** 503, `{ "error": ... }`, `Retry-After: 60`: no list is built from an old copy, the
 same rule every verdict keeps. Before the list is served it is checked against the format's rules; a list that fails
 them is withheld (500) rather than served. While the [kill switch](#kill-switch) is tripped, `503` from the switch.
+
+---
+
+<a id="route-tokenlist-impostors"></a>
+## `GET /tokenlist-impostors.json`
+
+The look-alikes first seen in the last 14 days, on both chains, in the same token lists format, for a wallet, an
+aggregator or a risk feed to import **as a blocklist**, the way Uniswap's own unsupported-tokens list is published.
+Every entry carries `"tags": ["impostor"]`, defined in the list's own `tags`; `extensions.imitates` is the issuer
+symbol it copies, `extensions.impostorOf` the genuine token it imitates (the issuer's own contract, as tokenlists.org's lists of tokens to avoid name it), `extensions.first_seen` when our collector first saw
+it. It is the same window and the same publication gate as [`/denylist.json`](#route-denylist): an address missing from
+it is not cleared. Free, any origin, cached a minute.
+
+```sh
+curl -fsS https://proofofstock.com/tokenlist-impostors.json
+```
+
+**Decimals.** A token list entry needs its decimals, so only look-alikes whose `decimals()` the chain gave us are in it:
+read with `symbol()` and `name()` when a case opens (the case's `text_evidence.decimals`), by the hourly list run for
+the look-alikes of the window that lack it (`scripts/stocks/impostor-decimals.mjs`, a bounded number per run on the
+chain's public node, with a wait before an address that did not answer is asked again), or from the pool book. The rest
+are left out until read, and `/denylist.json` still names them. While none can be listed, `/record` and `/history` say
+"Impostor token list: filling" and link `/denylist.json` instead.
+
+**Version.** It moves only when the content does: a token removed bumps the major, one added the minor, any other
+change the patch, starting at 2.0.0; `timestamp` is when that version began. The dated history of versions is in
+[`/api/history`](#route-history) under `track_record.impostor_token_list.versions`.
+
+**When it is not served.** 503 while either chain's flags cannot be checked against its issuer list; 404 while no
+look-alike of the window can be listed with its decimals (the format asks for one entry at least); 500 if it fails its
+own format check.
 
 ---
 

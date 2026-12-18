@@ -1,0 +1,46 @@
+{
+  "_finding": "Owner, 18.12: a day's AI referrals count distinct visitors per label, from the utm_source label or an AI assistant's site as the Referer host, once per visit; crawler loads count per label. A label off the closed lists is never counted: a row is read as written, never trusted.",
+  "target": "scripts/stocks/analytics-report.mjs",
+  "runner": [
+    "node",
+    "apps/ai-traffic.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "an assistant's site as Referer is not counted",
+      "find": "aiRefLabel(typeof r.ref_host === 'string' ? r.ref_host : '') || src",
+      "replace": "src",
+      "expect": "FAIL referrals: distinct visitors per label"
+    },
+    {
+      "name": "any src a row holds is counted",
+      "find": "SOURCE_LABELS.includes(r.src) ? r.src : null",
+      "replace": "r.src",
+      "expect": "FAIL referrals: distinct visitors per label"
+    },
+    {
+      "name": "a visitor counts once per load, not once per day",
+      "find": "referrals.get(label).add(r.visitor)",
+      "replace": "referrals.get(label).add(r.visitor + Math.random())",
+      "expect": "FAIL referrals: distinct visitors per label"
+    },
+    {
+      "name": "any bot label a row holds is counted",
+      "find": "Object.hasOwn(BOT_GROUP, r.bot)",
+      "replace": "true",
+      "expect": "FAIL bots: page loads per crawler label"
+    },
+    {
+      "name": "a crawler on a tagged link counts as a referral",
+      "find": "if (label && r.ua_class === 'browser' && typeof r.visitor === 'string')",
+      "replace": "if (label && typeof r.visitor === 'string')",
+      "expect": "FAIL a crawler or a program on a tagged link is no referral"
+    },
+    {
+      "name": "a day before the labels reads as zero",
+      "find": "referrals: labelled ? top(",
+      "replace": "referrals: true ? top(",
+      "expect": "FAIL a day whose load rows predate the labels"
+    }
+  ]
+}

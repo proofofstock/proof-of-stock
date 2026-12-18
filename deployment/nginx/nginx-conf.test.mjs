@@ -267,5 +267,15 @@ console.log('the access log keeps no query string, Referer or User-Agent (host a
   check('...and each of the 7 server blocks logs its ordinary requests with pos_access', blocks.length === 7 && blocks.every((b) => /\n {4}access_log \/var\/log\/pos\/access\.log pos_access;/.test(b)))
 }
 
+console.log('no request is sent to the app twice (zero-drop restarts, 18.12)')
+{
+  // A restart is covered by the socket systemd holds (deployment/systemd/stp-web.socket) and the app's own drain
+  // (apps/graceful-stop.mjs), never by the proxy trying again: a POST that carries a payment, sent twice, could settle
+  // twice. nginx never retries a POST unless told `non_idempotent`; one upstream address leaves nothing to retry on.
+  check('the proxy is never told to send a POST again (no non_idempotent anywhere)', !/non_idempotent/.test(conf))
+  check('...and no location widens what it retries on', !/proxy_next_upstream\s/.test(conf))
+  check('...every proxied location goes to the one app address, no upstream group to fail over to', !/^\s*upstream\s/m.test(conf) && (conf.match(/proxy_pass http:\/\/(?!127\.0\.0\.1:3005\b)/g) || []).length === 0)
+}
+
 console.log(`\n${passed} passed, ${failed} failed`)
 process.exitCode = failed ? 1 : 0

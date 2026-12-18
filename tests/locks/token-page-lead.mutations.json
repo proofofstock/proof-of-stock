@@ -32,7 +32,7 @@
     },
     {
       "name": "none flagged speaks for the lists while a listing is held",
-      "find": "${versions.some((v) => v.status === 'held') ? '' : ` The issuer lists",
+      "find": "${held ? '' : ` The issuer lists",
       "replace": "${false ? '' : ` The issuer lists",
       "expect": "FAIL \"none flagged\" speaks for the lists only when no listing is held"
     },
@@ -83,6 +83,18 @@
       "find": "A contract we have not seen is neither cleared nor flagged here.",
       "replace": "A contract we have not seen is on none of those lists, so it is not authorized by those issuers.",
       "expect": "FAIL \"none flagged\" never rules on a contract it has not seen"
+    },
+    {
+      "name": "flagged look-alikes rule \"none is authorized\" while a listing is held",
+      "find": "${held ? '' : ` None of them is on",
+      "replace": "${false ? '' : ` None of them is on",
+      "expect": "FAIL flagged look-alikes: \"none is authorized\" only when no listing is held"
+    },
+    {
+      "name": "the held guard never sees a held listing",
+      "find": "held = versions.some((v) => v.status === 'held')",
+      "replace": "held = false",
+      "expect": "FAIL flagged look-alikes: \"none is authorized\" only when no listing is held"
     }
   ]
 }

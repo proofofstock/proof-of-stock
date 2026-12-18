@@ -269,19 +269,30 @@ export function anchorDays (dir) {
  * dropped and said so, rather than shown beside a hash it does not belong to.
  */
 export function anchorFor (dir, day) {
+  return anchorFrom({ read: (n) => fs.readFileSync(path.join(dir, n)), names: () => fs.readdirSync(dir) }, day)
+}
+
+/**
+ * The same, from any reader of the anchor files: `read(name)` gives a file's bytes or throws, `names()` the file names
+ * there are or throws. anchorFor reads the disk; the stdio MCP server (apps/stocks-mcp-stdio.mjs) reads the files the site
+ * publishes under /anchors/, held in memory, so an agent's own machine recomputes the hash and reads the proofs.
+ * @param {{ read: (name: string) => Buffer, names: () => string[] }} reader
+ * @param {string} day
+ */
+export function anchorFrom (reader, day) {
   if (!DAY_RE.test(day)) return null
   let bytes
-  try { bytes = fs.readFileSync(path.join(dir, `manifest-${day}.json`)) } catch (_) { return null }
+  try { bytes = reader.read(`manifest-${day}.json`) } catch (_) { return null }
   const digest = sha256(bytes)
   const prefix = `manifest-${day}.json.`
   let names = []
-  try { names = fs.readdirSync(dir).filter((n) => n.startsWith(prefix) && n.endsWith('.ots')).sort() } catch (_) {}
+  try { names = reader.names().filter((n) => n.startsWith(prefix) && n.endsWith('.ots')).sort() } catch (_) {}
   let checked = []
-  try { const c = JSON.parse(fs.readFileSync(path.join(dir, `btc-check-${day}.json`), 'utf8')); if (Array.isArray(c.checks)) checked = c.checks } catch (_) {}
+  try { const c = JSON.parse(reader.read(`btc-check-${day}.json`).toString('utf8')); if (Array.isArray(c.checks)) checked = c.checks } catch (_) {}
   const proofs = names.map((n) => {
     const out = { file: n, calendar: n.slice(prefix.length, -4), state: 'unreadable', bitcoin_block: null }
     try {
-      const proof = parseProof(fs.readFileSync(path.join(dir, n)))
+      const proof = parseProof(reader.read(n))
       // A proof is a proof OF SOMETHING. If it commits to other bytes than the manifest now holds, then the manifest
       // was changed after it was stamped, and presenting that Bitcoin block beside this hash would be the one thing
       // this service must never do. It is said as a fault, not quietly dropped.
@@ -308,7 +319,7 @@ export function anchorFor (dir, day) {
   // (review, 14.11): the field and the prose must not disagree.
   const asRead = (m) => (m && m.status === 'confirmed' && !(m.witnessed_by || []).length ? { ...m, status: 'in-block-unwitnessed' } : m)
   try {
-    const m = JSON.parse(fs.readFileSync(path.join(dir, `mirror-${day}.json`), 'utf8'))
+    const m = JSON.parse(reader.read(`mirror-${day}.json`).toString('utf8'))
     // Both the record and each entry in it have to name THIS manifest's hash. The record-level check alone would keep
     // publishing an entry written for other bytes if the record was later rewritten around it.
     if (m && m.sha256 === digest) {

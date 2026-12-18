@@ -1,7 +1,8 @@
 // apps/stocks-web/app.js: Proof of Stock as a terminal. Every value goes into the page as TEXT (textContent),
 // never as HTML: names of tokens outside the registry come from third parties and may contain markup.
 //
-//   run()       parses a command: help, how, now, matrix, fakes, exam, clear, both/base/robinhood, a number from the last list;
+//   run()       parses a command: help, how, now, matrix, fakes, exam, scan, widget, guides, clear, both/base/robinhood, a number
+//               from the last list;
 //               anything else is a search
 //   block()     adds a "command → answer" block to the feed; reveal() scrolls to it
 //   lookup()    searches (api/find); one match opens the passport, several give a numbered list
@@ -217,7 +218,9 @@
   // ---------- commands ----------
   // What the visitor did, as a kind, for our own counter (beacon.js; the server keeps only known kinds). Never the text.
   const act = (x, v) => { try { document.dispatchEvent(new CustomEvent('pos:act', { detail: { x, v } })) } catch (_) {} }
-  const COUNTED = { help: 'help', '?': 'help', how: 'how', clear: 'clear', cls: 'clear', now: 'now', matrix: 'matrix', fakes: 'impostors', impostors: 'impostors', exam: 'exam', both: 'chain', all: 'chain', base: 'chain', robinhood: 'chain' }
+  const COUNTED = { help: 'help', '?': 'help', how: 'how', clear: 'clear', cls: 'clear', now: 'now', matrix: 'matrix', fakes: 'impostors', impostors: 'impostors', exam: 'exam', both: 'chain', all: 'chain', base: 'chain', robinhood: 'chain', widget: 'widget', guides: 'guides' }
+  // scan takes a wallet after it: counted as the kind "scan" alone, never with what follows (owner, 18.12).
+  const SCAN_CMD = /^scan(\s|$)/
 
   function run (raw, typed = false) { // typed: written in the prompt; a button or a tab is counted as that control
     const input = String(raw || '').trim()
@@ -227,6 +230,7 @@
     hpos = past.length
     const cmd = input.toLowerCase()
     if (typed && COUNTED[cmd]) act('command', COUNTED[cmd])
+    else if (typed && SCAN_CMD.test(cmd)) act('command', 'scan')
     else if (typed && /^\d{1,2}$/.test(cmd) && lastList.length) act('command', 'pick')
     if (cmd === 'help' || cmd === '?') return help(input)
     if (cmd === 'how') return how(input)
@@ -235,6 +239,9 @@
     if (cmd === 'matrix') return matrixView(input)
     if (cmd === 'fakes' || cmd === 'impostors') return fakes(input)
     if (cmd === 'exam') return examView(input)
+    if (SCAN_CMD.test(cmd)) return scanWallet(input)
+    if (cmd === 'widget') return widgetView(input)
+    if (cmd === 'guides') return guidesView(input)
     if (cmd === 'both' || cmd === 'all' || CHAINS.includes(cmd)) {
       const c = cmd === 'both' ? 'all' : cmd
       setChain(c, true)
@@ -353,6 +360,9 @@
       ['impostors', 'tokens using a listed stock\'s name, not in the registry'],
       ['how', 'what this checks'],
       ['exam', 'the daily public exam: how the last one went'],
+      ['scan 0x…', 'scan a wallet: original stock tokens or look-alikes'],
+      ['widget', 'the embed snippet for your own token page'],
+      ['guides', 'the guides: one question each, answered with sources'],
       ['clear', 'clear the screen'],
     ]
     out.append(...rows.map(([k, v]) => h('div', { class: 'field' }, h('span', { class: 'k' }, k), h('span', { class: 'dots-fill' }), h('span', { class: 'v muted' }, v))))
@@ -366,6 +376,127 @@
       line('2. Reference. The issuer\'s price for one token and how old it is. It stops moving while the US market is closed.', 'muted'),
       line('3. Premium. How far the deepest on-chain pool is from that price, checked every 15 minutes.', 'muted'),
       line('Data with its time and source. Not advice.', 'faint'))
+  }
+
+  // ---------- scan, widget, guides (owner, 18.12) ----------
+  // What the server writes into the page for them (index.html #term-data, from apps/stocks-web.mjs): the widget's
+  // snippet as /widget shows it, worked out from the script this server serves, and the guides from GUIDES. Never a copy.
+  const termData = () => { try { return JSON.parse((document.getElementById('term-data') || {}).textContent || '{}') || {} } catch (_) { return {} } }
+  // A link the server named: a path on this site, or https. Anything else is drawn as text.
+  const safeHref = (u) => (typeof u === 'string' && u && (/^https:\/\//.test(u) || !/^([a-z][a-z0-9+.-]*:|\/\/)/i.test(u)) ? u : null)
+  const go = (href, text) => h('a', { class: 'btn link', href }, text, h('span', { class: 'i i-arrow', 'aria-hidden': 'true' }))
+  const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many)
+  const SCAN_CHAIN = { base: 'Base', robinhood: 'Robinhood Chain' }
+  const SCAN_ISSUER = { base: 'Coinbase', robinhood: 'Robinhood' }
+  const SCAN_TIMEOUT_MS = 45000
+  /**
+   * scan 0x… [base|robinhood|both]: the wallet scan behind /scan, through the same route (POST api/scan, the wallet in
+   * the JSON body), so the same budget and the same privacy: the wallet goes in no URL, no history entry of the page and
+   * no counter (the counter gets the kind "scan" alone). The answer is drawn as lines; /scan has the full view.
+   */
+  async function scanWallet (input) {
+    const out = block(input)
+    const parts = input.trim().split(/\s+/)
+    const w = parts[1] || '', want = (parts[2] || '').toLowerCase()
+    const usage = () => out.append(line('Scan takes a wallet: scan 0x followed by 40 characters (0-9, a-f), then base, robinhood or both if you like.', 'faint'), h('div', { class: 'actions' }, go('scan', 'scan on the full page')))
+    if (!w) { out.append(line('Give the wallet to scan.', 'err')); return usage() }
+    if (/\.eth$/i.test(w)) { out.append(line('Paste the 0x address itself: names like .eth are not looked up here.', 'err')); return usage() }
+    if (!ADDRESS.test(w) || parts.length > 3 || (want && !['base', 'robinhood', 'both'].includes(want))) { out.append(line('That is not a wallet address.', 'err')); return usage() }
+    const asked = want || 'both'
+    const wait = line('reading ' + (asked === 'both' ? 'Base and Robinhood Chain' : SCAN_CHAIN[asked]) + ' at one block: every issuer\'s stock token and every look-alike we know', 'faint typing')
+    out.append(wait)
+    const lines = []
+    let refused = null
+    const ctl = new AbortController()
+    const timer = setTimeout(() => ctl.abort(), SCAN_TIMEOUT_MS)
+    try {
+      const r = await fetch('api/scan', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ wallet: w, chain: asked }), credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', signal: ctl.signal })
+      if (!r.ok) {
+        let j = {}; try { j = await r.json() } catch (_) {}
+        refused = { status: r.status, error: typeof j.error === 'string' ? j.error : '' }
+      } else {
+        const rd = r.body.getReader(), dec = new TextDecoder()
+        let buf = ''
+        for (;;) {
+          const { done, value } = await rd.read()
+          if (done) break
+          buf += dec.decode(value, { stream: true })
+          let i
+          while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); if (l.trim()) { try { lines.push(JSON.parse(l)) } catch (_) {} } }
+        }
+      }
+    } catch (_) { if (!lines.length) refused = { status: 0, error: '' } } finally { clearTimeout(timer) }
+    wait.remove()
+    if (refused) {
+      out.append(line(refused.status === 429 ? 'A few scans a minute are free, and this one is past them: wait a minute and scan again.'
+        : refused.status === 400 && refused.error ? refused.error.replace(/^./, (c) => c.toUpperCase()) + '.'
+          // A route of ours that refuses is not a connection that failed (18.12: an nginx config older than the release
+          // answered POST /api/scan with its 403 until the release's config was installed).
+          : refused.status === 403 || refused.status === 404 || refused.status === 405 ? 'The scan is not available right now; try again later.'
+            : refused.status === 0 ? 'The scan could not reach the server. Check the connection and try again.'
+              : 'The scan did not work just now; try again in a minute.', 'err'))
+      return
+    }
+    const sum = lines.find((o) => o.t === 'done') || null
+    const errors = lines.filter((o) => o.t === 'chain_error')
+    const held = lines.filter((o) => o.t === 'holding')
+    const s = sum && !sum.error ? sum : { original: 0, lookalike: 0, unlisted: 0, unknown: 0, read: 0, unread: 0, chains: {} }
+    // The verdict as /scan words it (scan.js finish): nothing not read is ever called clean or empty.
+    const scanned = Object.entries(s.chains || {}).filter(([, c]) => !c.error).map(([c]) => SCAN_CHAIN[c] || c)
+    const partial = scanned.length < Object.keys(s.chains || {}).length || (s.unread || 0) > 0
+    const n = s.original + s.lookalike + s.unlisted + s.unknown
+    // A summary missing a count, or one that read nothing, is not an answer: never called clean (NaN would read as none).
+    const whole = [s.original, s.lookalike, s.unlisted, s.unknown, s.read].every(Number.isFinite) && s.read > 0
+    const verdict = !scanned.length || !whole ? ['We could not scan right now. Nothing was read, so nothing is called clean.', 'err']
+      : s.lookalike ? [s.lookalike === 1 ? 'A look-alike is in this wallet.' : s.lookalike + ' look-alikes are in this wallet.', 'err']
+        : partial ? ['Not the whole answer: we could not read everything we know on this wallet, so it is not called clean.', 'muted']
+          : !n ? ['No tokenized stocks here: none of the ' + s.read + ' stock tokens and look-alikes we know on ' + scanned.join(' and ') + '.', '']
+            : s.unlisted || s.unknown ? [s.original ? 'Original, with a token we cannot vouch for.' : 'Nothing we can vouch for.', 'muted']
+              : ['Everything here is original: ' + plural(s.original, 'tokenized stock', 'tokenized stocks') + ', each on its issuer\'s own list.', '']
+    out.append(line(verdict[0], verdict[1]))
+    const short = (a) => String(a || '').slice(0, 6) + '…' + String(a || '').slice(-4)
+    for (const o of held) {
+      const where = SCAN_CHAIN[o.chain] || o.chain
+      const links = []
+      const add = (u, t) => { const href = safeHref(u); if (href) links.push(h('a', { href }, t)) }
+      let k, v
+      if (o.state === 'original') { k = String(o.symbol || '?'); v = 'original, on ' + (o.issuer || SCAN_ISSUER[o.chain]) + '\'s list'; add(o.passport, 'passport') }
+      else if (o.state === 'lookalike') { k = 'look-alike'; v = (o.imitates ? 'imitates ' + o.imitates + ', ' : '') + 'not ' + SCAN_ISSUER[o.chain] + '\'s token: contract ' + short(o.address); add(o.original_passport, 'the real ' + (o.imitates || 'token')); add(o.report, 'report') }
+      else if (o.state === 'unlisted') { k = 'unlisted'; v = 'contract ' + short(o.address) + ': on neither list, not called a fake'; add(o.passport, 'passport') }
+      else { k = 'unknown'; v = 'contract ' + short(o.address) + ': cannot be confirmed yet, ask again later'; add(o.passport, 'passport') }
+      const val = h('span', { class: 'v' + (o.state === 'lookalike' ? ' err' : o.state === 'original' ? '' : ' muted') }, v + ' · ' + where + (o.amount ? ' · ' + o.amount : ''))
+      for (const a of links) val.append(' · ', a)
+      out.append(h('div', { class: 'field' }, h('span', { class: 'k' }, k), h('span', { class: 'dots-fill' }), val))
+    }
+    for (const e of errors) out.append(line((SCAN_CHAIN[e.chain] || e.chain) + ' was not scanned: ' + (e.error === 'busy' ? 'the chain reader is busy' : e.error === 'list_unavailable' ? 'the issuer\'s list or the look-alike list could not be read just now' : 'the chain did not answer') + '; try again in a minute.', 'err'))
+    if (s.unread) out.append(line(plural(s.unread, 'token', 'tokens') + ' did not answer the chain read, so ' + (s.unread === 1 ? 'it was' : 'they were') + ' not read.' + (s.unread_lookalikes ? ' A look-alike we flagged is among them: it may be in this wallet.' : ''), 'muted'))
+    if (scanned.length) out.append(line('Read ' + s.read + ' contracts on ' + scanned.join(' and ') + ' at one block. A token we have never seen is not read.', 'faint'))
+    out.append(h('div', { class: 'actions' }, go('scan', 'the full view on /scan')), line('The wallet went in the request body only: it is not stored, not logged and not in this page\'s address.', 'faint'))
+  }
+  /** widget: the snippet /widget shows first, exactly, with its pinned version and SRI hash, and the page itself. */
+  function widgetView (input) {
+    const out = block(input)
+    const code = termData().widget
+    if (typeof code !== 'string' || !code) { out.append(line('The snippet is on the widget page.', 'muted'), h('div', { class: 'actions' }, go('widget', 'the widget page'))); return }
+    out.append(line('The issuer\'s verdict on your own token page: one script tag and one div, pinned to version 1 with its SRI hash.', ''))
+    const text = h('code', null, code)
+    const btn = h('button', { type: 'button', class: 'embed-copy' }, 'copy')
+    btn.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(code); btn.textContent = 'copied'; softClick() } catch (_) {
+        const r = document.createRange(); r.selectNodeContents(text); const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r); btn.textContent = 'press Ctrl+C'
+      }
+    })
+    out.append(h('div', { class: 'embed-code' }, h('span', { class: 'embed-k' }, 'html'), text, btn))
+    out.append(line('Change data-ticker, or use data-address, for another token. No cookies and no reader profile.', 'faint'), h('div', { class: 'actions' }, go('widget', 'the widget page: live cards, the CSP to allow')))
+  }
+  /** guides: every guide by its question, with its link, as GUIDES holds them. */
+  function guidesView (input) {
+    const out = block(input)
+    const list = (termData().guides || []).filter((g) => g && typeof g.slug === 'string' && /^[a-z0-9-]+$/.test(g.slug) && typeof g.h1 === 'string')
+    if (!list.length) { out.append(h('div', { class: 'actions' }, go('guides/', 'the guides'))); return }
+    out.append(line('One question each, answered in the first paragraph, with the issuers\' own sources.', 'muted'))
+    list.forEach((g, i) => out.append(h('div', { class: 'field' }, h('span', { class: 'k' }, String(i + 1)), h('span', { class: 'dots-fill' }), h('span', { class: 'v' }, h('a', { href: 'guides/' + g.slug }, g.h1)))))
+    out.append(h('div', { class: 'actions' }, go('guides/', 'all guides')))
   }
 
   // ---------- search ----------

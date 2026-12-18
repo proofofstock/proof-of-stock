@@ -8,7 +8,7 @@
   "mutations": [
     {
       "name": "told at once",
-      "find": "|release|sitemap-dates)$/",
+      "find": "|release|sitemap-dates|sitemap-status)$/",
       "replace": "|release)$/",
       "expect": "FAIL told in the daily message, not at once"
     }

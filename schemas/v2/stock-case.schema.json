@@ -40,7 +40,8 @@
             "name_return": { "type": ["string", "null"], "pattern": "^0x[0-9a-f]*$" },
             "matches_collector": { "type": "boolean" },
             "reproduce": { "type": "string" },
-            "needs_archive_rpc": { "type": "boolean" }
+            "needs_archive_rpc": { "type": "boolean" },
+            "decimals": { "type": ["integer", "null"], "minimum": 0, "maximum": 255, "description": "what decimals() returned at the same block, null when it gave no uint8; absent on events written before 2026-12-19" }
           }
         }
       ]

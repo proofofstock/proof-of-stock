@@ -1,0 +1,22 @@
+{
+  "_finding": "Owner via the coordinator, 18.12: Base's B20 factory precompile is cited as a source. A listing it contradicts (two RPCs, one block, getB20Address(ASSET, Coinbase's factory, salt) is not the token, or no B20 stub there) is held as sources_disagree, never green, and stp-health alerts; an unreachable precompile changes no verdict; a token with no salt pinned is salt_unknown, which holds nothing.",
+  "target": "scripts/stocks/health-check.mjs",
+  "runner": [
+    "node",
+    "apps/b20-derivation-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "stp-health stays quiet on a contradicted listing",
+      "find": "put('b20:base:derivation', dv.sources_disagree > 0,",
+      "replace": "put('b20:base:derivation', false,",
+      "expect": "FAIL stp-health alerts at once"
+    },
+    {
+      "name": "a dark precompile is never told",
+      "find": "put('b20:base:derivation-dark', dv.dark_cycles >= DERIVE_DARK_CYCLES,",
+      "replace": "put('b20:base:derivation-dark', false,",
+      "expect": "FAIL three dark cycles: stp-health says the precompile is dark"
+    }
+  ]
+}

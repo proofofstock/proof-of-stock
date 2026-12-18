@@ -1,0 +1,22 @@
+{
+  "_finding": "Owner, 18.12: the site hands every page load's req.url to the counter, so a ChatGPT link's utm_source is seen; without it every src is null and AI traffic looks typed-in.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/ai-traffic.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the front page load drops req.url",
+      "find": "analytics.load(clientIp(req), req.headers, '/', req.url)",
+      "replace": "analytics.load(clientIp(req), req.headers, '/')",
+      "expect": "FAIL every page load in the site hands the counter its req.url"
+    },
+    {
+      "name": "a docs page load drops req.url",
+      "find": "analytics.load(clientIp(req), req.headers, '/docs/' + rel, req.url)",
+      "replace": "analytics.load(clientIp(req), req.headers, '/docs/' + rel)",
+      "expect": "FAIL every page load in the site hands the counter its req.url"
+    }
+  ]
+}

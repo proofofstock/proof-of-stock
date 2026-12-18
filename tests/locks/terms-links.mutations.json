@@ -1,0 +1,22 @@
+{
+  "_finding": "19.12 (review of #636): /terms is docs/legal.md, and its link to BACKUP.md pointed into deployment/, which the site does not serve, so it answered 404 from both pages while the test exempted it. A repository file is linked in the public repository; every link on /terms must open.",
+  "target": "docs/legal.md",
+  "runner": [
+    "node",
+    "apps/pricing-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the link points into deployment/ again",
+      "find": "[BACKUP.md](https://github.com/proofofstock/proof-of-stock/blob/main/deployment/BACKUP.md)",
+      "replace": "[BACKUP.md](../deployment/BACKUP.md)",
+      "expect": "FAIL ...and every one opens"
+    },
+    {
+      "name": "the link names a file the tree does not hold",
+      "find": "[BACKUP.md](https://github.com/proofofstock/proof-of-stock/blob/main/deployment/BACKUP.md)",
+      "replace": "[BACKUP.md](https://github.com/proofofstock/proof-of-stock/blob/main/deployment/BACKUPS.md)",
+      "expect": "FAIL a repository file is linked in the public repository"
+    }
+  ]
+}

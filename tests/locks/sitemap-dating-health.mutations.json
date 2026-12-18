@@ -23,6 +23,30 @@
       "find": ".replace(/[^\\w .:-]/g, '').slice(0, 40)",
       "replace": ".slice(0, 400)",
       "expect": "FAIL an error class from the site is cut to a plain word"
+    },
+    {
+      "name": "a dating that does not answer is silent again",
+      "find": "bad: !readable",
+      "replace": "bad: false",
+      "expect": "FAIL the site up but the dating not answering (or not JSON, or not 2xx): an alert, not silence"
+    },
+    {
+      "name": "another shape reads as fine",
+      "find": "const readable = Boolean(built || (dating && dating.built === false))",
+      "replace": "const readable = Boolean(dating)",
+      "expect": "FAIL ...and an answer in another shape is the same alert"
+    },
+    {
+      "name": "the site down also raises the read alert",
+      "find": "  if (!siteUp) return []\n",
+      "replace": "",
+      "expect": "FAIL the site down: no sitemap check at all (site:down tells it)"
+    },
+    {
+      "name": "stp-health never says whether the site is up",
+      "find": "sitemapChecks({ siteUp: Boolean(status), dating })",
+      "replace": "sitemapChecks({ siteUp: false, dating })",
+      "expect": "FAIL health-check passes the site state to the sitemap checks"
     }
   ]
 }

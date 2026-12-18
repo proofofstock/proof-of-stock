@@ -1,0 +1,34 @@
+{
+  "_finding": "Owner, 18.12: /privacy may say only what the code and the host config hold. apps/privacy-page.test.mjs ties each claim to its source; each mutation below makes a claim false and the test must turn red.",
+  "target": "apps/error-report.mjs",
+  "runner": [
+    "node",
+    "apps/privacy-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "e-mail addresses reach Sentry",
+      "find": "  s = s.replace(/[^\\s@'\"<>(),;]+@[^\\s@'\"<>(),;]+\\.[a-z]{2,}/gi, '<email>')\n",
+      "replace": "",
+      "expect": "FAIL ...and a message is scrubbed"
+    },
+    {
+      "name": "IPs reach Sentry",
+      "find": "  s = s.replace(/\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b/g, '<ip>')\n",
+      "replace": "",
+      "expect": "FAIL ...and a message is scrubbed"
+    },
+    {
+      "name": "IPv6 literals reach Sentry",
+      "find": "  s = s.replace(/[0-9a-f]*(?::[0-9a-f]*){2,}/gi, (x) => (x.includes('::') || (x.match(/:/g) || []).length >= 3 ? '<ip>' : x))\n",
+      "replace": "",
+      "expect": "FAIL with a DSN, an error with a request attached sends no"
+    },
+    {
+      "name": "an event carries the request an error holds",
+      "find": "    tags: { where: scrub(where).slice(0, 60) },",
+      "replace": "    tags: { where: scrub(where).slice(0, 60) },\n    request: error && error.request,",
+      "expect": "FAIL with a DSN, an error with a request attached sends no"
+    }
+  ]
+}

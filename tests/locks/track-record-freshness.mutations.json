@@ -1,0 +1,34 @@
+{
+  "_finding": "Owner and coordinator, 18.12: the track record on /history and /status shows only what the service's own files hold, computed live. apps/track-record.test.mjs ties each figure to its source file; each mutation below makes a figure, a rule or a privacy line false and the test must turn red.",
+  "target": "apps/stocks-record.mjs",
+  "runner": [
+    "node",
+    "apps/track-record.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a looser gap limit than the alarm's",
+      "find": "export const RECORD_GAP_S = 1800",
+      "replace": "export const RECORD_GAP_S = 3600",
+      "expect": "FAIL the gap limit is the alarm's own limit"
+    },
+    {
+      "name": "a failed read counted as a complete one",
+      "find": "rs.push([t, Boolean(r.registry && r.registry.complete === true)])",
+      "replace": "rs.push([t, true])",
+      "expect": "FAIL /api/status: freshness is the run files' rows"
+    },
+    {
+      "name": "a stretch still going is not said",
+      "find": "  if (ongoing) gaps.push(",
+      "replace": "  if (false) gaps.push(",
+      "expect": "FAIL a list still older than the limit now"
+    },
+    {
+      "name": "an empty run log read as a clean record",
+      "find": "error: runs.length ? null : 'no run log yet' })",
+      "replace": "error: null })",
+      "expect": "FAIL ...and a chain with no run log says so"
+    }
+  ]
+}

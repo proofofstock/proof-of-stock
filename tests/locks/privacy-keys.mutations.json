@@ -1,0 +1,16 @@
+{
+  "_finding": "Owner, 18.12: /privacy may say only what the code and the host config hold. apps/privacy-page.test.mjs ties each claim to its source; each mutation below makes a claim false and the test must turn red.",
+  "target": "apps/partner-keys.mjs",
+  "runner": [
+    "node",
+    "apps/privacy-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the key itself is stored",
+      "find": "record: { id, hash: hashKey(key), name:",
+      "replace": "record: { id, hash: hashKey(key), key, name:",
+      "expect": "FAIL a partner key's record holds its SHA-256, never the key"
+    }
+  ]
+}

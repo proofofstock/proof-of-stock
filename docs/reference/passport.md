@@ -165,6 +165,7 @@ with `listed_since` and `hold_until`): a new real listing becomes buyable after 
 | `sources` | object | | never null | [`sources`](#field-sources) |
 | `list_proof` | object or null | | before the first read of the list | [`list_proof`](#field-list_proof) |
 | `issuer_factory` | object or null | | while the chain mirror has not caught up, or is not built | [`issuer_factory`](#field-issuer_factory) |
+| `base_precompile` | object | Base only | never null on Base; absent on Robinhood Chain | [`base_precompile`](#field-base_precompile) |
 | `readings_loaded` | boolean | | never null. `false` until the server has loaded its readings window once; until then a listed token shows `latest: null` and `no_readings` | `true` |
 | `registry_age_s` | integer | seconds | never null | `120` |
 | `valid_until` | string | ISO time | never null. Do not act on this passport after it: ask again | [`code_fingerprint`](#field-code_fingerprint) |
@@ -784,6 +785,38 @@ On a token another issuer's list names (Ondo on Robinhood Chain, Dinari on Base)
 issuer's, which makes only its own tokens, so "not created" would say nothing. Such an answer carries
 `{ "applies": false, "reason": "listed_by_other_issuer", "factory_of", "listed_by", "source" }` instead, on `/verify`,
 MCP verify and the passport alike, never `created: false`.
+
+<a id="field-base_precompile"></a>
+## `base_precompile`
+
+Base only: did Coinbase's own factory create this contract, recomputed on Base's B20 factory precompile
+(`0xb20f000000000000000000000000000000000000`, live on Base since the Beryl upgrade, 25.06.2026)? A B20 token's address
+is fixed by `(variant, creator, salt)`: `getB20Address(ASSET, Coinbase's factory, salt)` gives one address, and only
+Coinbase's factory can create a token there. We read it, and `isB20Initialized(token)` (a B20 token was created at that
+address), on two RPCs of different operators at one block, beside the B20 transfer rules (`apps/b20-reader.mjs`). The
+salt of each listed token is pinned in `evm/core/stocks/b20-salts.json`, built from the precompile itself
+(`scripts/stocks/b20-salts.mjs`).
+
+It proves who created the contract, not who issues the stock: Base's precompile names no issuer, and `isB20` alone (the
+address prefix) or `isB20Initialized` alone is true for any B20 token anyone creates. It never makes a token listed.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `state` | string | `agree`: the precompile gives this address for Coinbase's factory and its salt. `sources_disagree`: Coinbase's list names it, but the precompile does not give it for that factory and salt (or no B20 token is there); the record is held, never listed. `salt_unknown`: no salt is pinned for it yet, which says nothing against it. `unavailable`: not read, or not readable (see `reason`); the verdict is what it would be without this source. `not_checked`: not on Coinbase's list, or on another issuer's |
+| `created_by_issuer_factory` | boolean or null | `true` with `agree`, `false` with `sources_disagree`, else `null` |
+| `b20_initialized` | boolean or null | `isB20Initialized(address)` at `block` |
+| `salt` | integer or null | the salt recomputed with |
+| `block`, `block_hash`, `read_at` | | the block both RPCs read, and its time |
+| `reason` | string or null | with `unavailable`: `not_read_yet`, `read_failed`, `single_source`, `rpc_disagree`, `stale`, `bad_answer`; with `not_checked`: `not_on_issuer_list`, `listed_by_other_issuer` |
+| `says` | string | always, one sentence, e.g. "Created by Coinbase's factory at 0x4ba3…534d: Base's B20 precompile gives this address for that factory and salt 82, at block N." |
+| `source`, `precompile`, `factory`, `variant` | | what was read: the precompile, Coinbase's factory (`0x4ba3e29e254f25e94e61c4c9d67b37027331534d`), `ASSET` |
+| `last_read` | object | only on a standing `sources_disagree` the latest read could not check again: `{ state, reason, block }` of that read |
+
+A record held as `sources_disagree` answers 503 on `/verify` and the passport, with this field as its evidence, and the
+health check alerts. The contradiction stands until two RPCs agree, at a later block, that the factory created the
+address: a read that cannot say (one RPC, two that disagree, calls that revert, a restart) never lifts it, and the
+field then keeps `sources_disagree` with `last_read` saying why. A record never contradicted keeps its verdict when the
+precompile cannot be read; the health check tells three such cycles in a row.
 
 <a id="field-code_fingerprint"></a>
 ## `valid_until`, `checked_block`, `code_fingerprint` and `code_fingerprint_status`

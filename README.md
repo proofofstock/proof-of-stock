@@ -132,6 +132,36 @@ claude mcp add --transport http proofofstock https://proofofstock.com/mcp
 
 Claude, ChatGPT, Cursor and raw JSON-RPC are covered in the [tutorial](docs/tutorials/connect-an-agent.md).
 
+### Local MCP server (stdio)
+
+The same fourteen tools as a local server on stdio, for a client that starts its servers as commands:
+
+```bash
+git clone https://github.com/proofofstock/proof-of-stock && cd proof-of-stock
+npm ci --omit=dev
+node apps/stocks-mcp-stdio.mjs      # or: npm run start:stdio
+```
+
+It needs no key, no data directory and no environment variable, and writes nothing to disk. The tool list, the
+schemas, the argument checks and the sentence each answer opens with are the HTTP server's own code
+([`apps/stocks-mcp-http.mjs`](apps/stocks-mcp-http.mjs)), run on your machine. The data comes from
+proofofstock.com's public API, under the same free limit as any client:
+
+- `verify_anchor` recomputes the manifest's SHA-256 and reads each Bitcoin proof here, from the published `/anchors/` files;
+  `get_data_freshness` is computed here from `/api/status`;
+- `check_before_buy`, `simulate_buy`, `scan_wallet`, `verify_stock_tokens`, `find_stock_token`, `get_stock_passport`,
+  `get_address_on_date` and `list_recent_signals` ask the JSON API and are judged and worded here;
+- `list_stock_tokens`, `list_largest_gaps`, `compare_venues` and `list_recent_impostors` are answered by the public API:
+  their call goes to `https://proofofstock.com/mcp` and its answer comes back as it is.
+
+Past the free limit the call comes back as the tool's error result (`isError: true`), opening with the site's own
+message: a 429 with `retry_after_s`, a paid call with the site's x402 offer in `structuredContent.x402` (its v2
+`PAYMENT-REQUIRED` header decoded in `structuredContent.payment_required`). **The local server holds no wallet and sends
+no payment, so it cannot buy a pass itself.** The site keys a pass by the caller's IP address (IPv6: its /56): a pass
+bought over x402 at `https://proofofstock.com/api/pass` from the same machine covers the local server's calls, and an
+agent that pays per call from its own wallet can also call `https://proofofstock.com/mcp` directly. A partner key, if
+you have one, goes in the optional `POS_KEY` variable and is sent as `X-POS-Key`; it is the only variable read.
+
 ## Check us, not just our answers
 
 An answer is worth something only if you do not have to take its word. Each of these works without trusting us, and

@@ -1,0 +1,22 @@
+{
+  "_finding": "Owner, 18.12: the counter keeps the terminal's scan, widget and guides as kinds, and nothing a scan was given.",
+  "target": "apps/stocks-analytics.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-analytics.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the kinds not kept",
+      "find": "|egg|scan|widget|guides)$/",
+      "replace": "|egg)$/",
+      "expect": "FAIL ...the terminal's scan, widget and guides as kinds; a scan's wallet in any shape is dropped"
+    },
+    {
+      "name": "a scan with its wallet kept",
+      "find": "|egg|scan|widget|guides)$/",
+      "replace": "|egg|scan.*|widget|guides)$/",
+      "expect": "FAIL ...the terminal's scan, widget and guides as kinds; a scan's wallet in any shape is dropped"
+    }
+  ]
+}

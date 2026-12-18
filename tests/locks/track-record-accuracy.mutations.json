@@ -1,0 +1,22 @@
+{
+  "_finding": "Owner and coordinator, 18.12: the track record on /history and /status shows only what the service's own files hold, computed live. apps/track-record.test.mjs ties each figure to its source file; each mutation below makes a figure, a rule or a privacy line false and the test must turn red.",
+  "target": "apps/stocks-record.mjs",
+  "runner": [
+    "node",
+    "apps/track-record.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "errors above the sample accepted",
+      "find": " || j.false_alarms + j.misses + j.unknown > j.sample",
+      "replace": "",
+      "expect": "FAIL errors that exceed the sample"
+    },
+    {
+      "name": "a fractional count accepted",
+      "find": "  const int = (v) => Number.isInteger(v) && v >= 0",
+      "replace": "  const int = (v) => Number.isFinite(v) && v >= 0",
+      "expect": "FAIL a count that is not a whole number"
+    }
+  ]
+}

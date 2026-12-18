@@ -59,7 +59,7 @@ console.log('the footer: the project\'s own profiles')
   // Where somebody looking for how to report a hole looks first: the footer, beside Legal (24.11).
   // Since 09.12 both are in the columns every page shows: Security under Trust, Legal under Company.
   const col = (label) => (FOOT_COLUMNS.find((c) => c.label === label) || { links: [] }).links
-  check('the footer links the security contact, security.txt, and Legal, in its columns', col('Trust').some((l) => l.label === 'Security' && l.href === '.well-known/security.txt') && col('Company').some((l) => l.label === 'Legal' && l.href === 'docs/legal.md'))
+  check('the footer links the security contact, security.txt, and the Terms, in its columns', col('Trust').some((l) => l.label === 'Security' && l.href === '.well-known/security.txt') && col('Company').some((l) => l.label === 'Terms' && l.href === 'terms'))
   check('each has a label a screen reader says, and its icon is hidden from it', links.every(([, at]) => /aria-label="[^"]+"/.test(at)) && (foot.match(/class="i i-(x|tg|bot|mail)" aria-hidden="true"/g) || []).length === 4)
   check('the outside ones open apart and pass no opener or referrer', links.filter(([h]) => h.startsWith('https:')).every(([, at]) => /target="_blank"/.test(at) && /rel="me noopener noreferrer"/.test(at)))
   const css = fs.readFileSync(new URL('./stocks-web/style.css', import.meta.url), 'utf8')

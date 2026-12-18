@@ -1,0 +1,39 @@
+{
+  "target": "apps/simulate/head.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-simulate-latency.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the shared head makes up a base fee when the header has none",
+      "find": "baseFee: QTY.test(String(head.baseFeePerGas)) ? BigInt(head.baseFeePerGas) : null",
+      "replace": "baseFee: QTY.test(String(head.baseFeePerGas)) ? BigInt(head.baseFeePerGas) : 10000000n",
+      "expect": "FAIL ...and none made up when the header has none"
+    },
+    {
+      "name": "the shared head names the block off by one",
+      "find": "return { number: Number(want), hash:",
+      "replace": "return { number: Number(want) + 1, hash:",
+      "expect": "FAIL the shared head is PIN_BEHIND (2) under latest"
+    },
+    {
+      "name": "the shared head is the head itself, not PIN_BEHIND under it",
+      "find": "  const want = BigInt(top.number) - BigInt(PIN_BEHIND)\n",
+      "replace": "  const want = BigInt(top.number)\n",
+      "expect": "FAIL the shared head is PIN_BEHIND (2) under latest"
+    },
+    {
+      "name": "a \"not here yet\" answer for the shared head is not asked again",
+      "find": "attempt >= NOT_YET_TRIES",
+      "replace": "attempt >= 1",
+      "expect": "FAIL a node not yet at the pinned block (null) is asked again"
+    },
+    {
+      "name": "a null for the shared head's block is not read as \"not here yet\"",
+      "find": "  if (j && !j.error && j.result === null && method === 'eth_getBlockByNumber') throw new Error('rpc: block not found')\n",
+      "replace": "",
+      "expect": "FAIL a node not yet at the pinned block (null) is asked again"
+    }
+  ]
+}

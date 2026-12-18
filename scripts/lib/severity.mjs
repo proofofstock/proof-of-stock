@@ -70,6 +70,9 @@ export const ALERT_LEVELS = Object.freeze([
   ['pools:*', 'medium'], // pools:state, pools:restore, pools:<chain>:read
   ['b20:base:blind', 'medium'], // passports say unknown until a read succeeds
   ['b20:base:pair', 'medium'],
+  ['b20:base:derivation', 'critical'], // a listing Base's B20 precompile contradicts: held as sources_disagree
+  ['b20:base:derivation-dark', 'medium'], // the precompile reads nothing: holds stand, new contradictions go unseen
+  ['b20:base:salts', 'low'], // a listed record with no salt pinned: the table wants a rebuild
   ['b20:state', 'medium'],
   ['b20:undelivered:*', 'medium'],
   ['token-streams:*', 'medium'],
@@ -90,6 +93,7 @@ export const ALERT_LEVELS = Object.freeze([
   ['disk:*', 'medium'],
   ['backup:*', 'medium'],
   ['anchor:daily', 'medium'],
+  ['nginx:config', 'medium'], // the live nginx site file is not the release's: a route it added may answer 403
   ['digest:state', 'medium'],
   ['watchdog:site', 'critical'], // scripts/watchdog/watchdog.mjs, from the other host
   ['watchdog:silent', 'medium'],

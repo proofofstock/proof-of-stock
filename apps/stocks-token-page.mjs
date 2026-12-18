@@ -305,8 +305,9 @@ export function tokenFaq ({ ticker, versions, lookalikes, missing: missingIn = n
   // "None flagged" holds only where every chain was read: a chain not checked has no look-alike list to speak for it.
   // It speaks for the lists and what we flagged, never for a contract we have not seen (outside review, 18.12).
   if (lookalikes && !lookalikes.unavailable.length && !uncheckedWords(missing, staleCo).length) {
-    const n = lookalikes.items.length
-    out.push({ q: `Are there ${T} tokens not authorized by the issuer?`, a: n ? `In the last ${PUBLIC_WINDOW_DAYS} days we have flagged ${n} look-alike${n === 1 ? '' : 's'}: contract${n === 1 ? '' : 's'} that cop${n === 1 ? 'ies' : 'y'} the symbol or name of one of ${T}'s issuer tokens. None of them is on an issuer's published list, so none is authorized by the issuer.` : `None flagged in the last ${PUBLIC_WINDOW_DAYS} days; an older look-alike can still be traded.${versions.some((v) => v.status === 'held') ? '' : ` The issuer lists we read name no ${T} token at an address not on this page. A contract we have not seen is neither cleared nor flagged here.`}` })
+    // A listing held with no verdict leaves the lists' answer open, flagged or not (outside review, 18.12): no ruling then.
+    const n = lookalikes.items.length, held = versions.some((v) => v.status === 'held')
+    out.push({ q: `Are there ${T} tokens not authorized by the issuer?`, a: n ? `In the last ${PUBLIC_WINDOW_DAYS} days we have flagged ${n} look-alike${n === 1 ? '' : 's'}: contract${n === 1 ? '' : 's'} that cop${n === 1 ? 'ies' : 'y'} the symbol or name of one of ${T}'s issuer tokens.${held ? '' : ` None of them is on an issuer's published list, so none is authorized by the issuer.`}` : `None flagged in the last ${PUBLIC_WINDOW_DAYS} days; an older look-alike can still be traded.${held ? '' : ` The issuer lists we read name no ${T} token at an address not on this page. A contract we have not seen is neither cleared nor flagged here.`}` })
   }
   return out.slice(0, 5)
 }

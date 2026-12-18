@@ -1,0 +1,22 @@
+{
+  "_finding": "Owner and coordinator, 18.12: the track record on /history and /status shows only what the service's own files hold, computed live. apps/track-record.test.mjs ties each figure to its source file; each mutation below makes a figure, a rule or a privacy line false and the test must turn red.",
+  "target": "apps/stocks-history.mjs",
+  "runner": [
+    "node",
+    "apps/track-record.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the first-seen time is left off a case",
+      "find": "${ca.first_seen_at ? `first seen ${esc(String(ca.first_seen_at).slice(0, 16).replace('T', ' '))} UTC · ` : ''}",
+      "replace": "",
+      "expect": "FAIL /history: the case links the anchor manifest"
+    },
+    {
+      "name": "the track record block is left off",
+      "find": "    ${record ? record.part(c).block : ''}\n",
+      "replace": "",
+      "expect": "FAIL ...the cases per week, and one Track record block"
+    }
+  ]
+}

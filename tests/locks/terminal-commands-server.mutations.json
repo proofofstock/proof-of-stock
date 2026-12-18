@@ -1,0 +1,23 @@
+{
+  "_finding": "Owner, 18.12: what the terminal prints for widget and guides comes from their own sources on the server, never a copy in the page script.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/terminal-commands-browser.test.mjs",
+    "--required"
+  ],
+  "mutations": [
+    {
+      "name": "another ticker than the one /widget shows first (18.12: NVDA after /widget moved to NVDAc)",
+      "find": "widget: widgetSnippet(origin, { ticker: DEMO_TICKER })",
+      "replace": "widget: widgetSnippet(origin, { ticker: 'NVDA' })",
+      "expect": "FAIL widget prints the snippet /widget shows first, exactly: its pinned version and SRI hash"
+    },
+    {
+      "name": "a guide left out",
+      "find": "guides: GUIDES.map((g) => ({ slug: g.slug, h1: g.h1 }))",
+      "replace": "guides: GUIDES.slice(0, -1).map((g) => ({ slug: g.slug, h1: g.h1 }))",
+      "expect": "FAIL guides lists every guide in GUIDES, by its question, with its link"
+    }
+  ]
+}

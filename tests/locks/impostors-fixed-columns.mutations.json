@@ -1,0 +1,28 @@
+{
+  "_finding": "Owner, 18.12: switching the /impostors tabs (All chains, Base, Robinhood Chain) moved the table's columns left and right, because the table was sized by the rows each tab holds. The columns now take set widths from the colgroup, so they stand still on every tab at 1280 and 1000, and no cell's content runs past its column. The spill check runs at every width, the phone too, where the rows are grids and a cell can still run past its box.",
+  "target": "apps/stocks-web/impostors.css",
+  "runner": [
+    "node",
+    "apps/impostors-layout-browser.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the table is sized by its rows again",
+      "find": ".ir-table { table-layout: fixed; }\n.ir-table .c-n { width: 4%; }\n.ir-table .c-imit { width: 21%; }\n.ir-table .c-fake { width: 24%; }\n.ir-table .c-chain { width: 15%; }\n.ir-table .c-kind { width: 14%; }\n.ir-table .c-seen { width: 13%; }\n.ir-table .c-go { width: 9%; }",
+      "replace": "",
+      "expect": "FAIL /impostors at 1000: the columns stand still on All chains, Base and Robinhood Chain"
+    },
+    {
+      "name": "the chain column is too narrow for its name",
+      "find": ".ir-table .c-chain { width: 15%; }",
+      "replace": ".ir-table .c-chain { width: 7%; }",
+      "expect": "FAIL /impostors at 1000: no cell's content is wider than its column"
+    },
+    {
+      "name": "on a phone the look-alike shares its line with the case link",
+      "find": "\"n imit go\" \"n fake fake\" \"n chain seen\"",
+      "replace": "\"n imit go\" \"n fake go\" \"n chain seen\"",
+      "expect": "FAIL /impostors at 390: no cell's content is wider than its column"
+    }
+  ]
+}

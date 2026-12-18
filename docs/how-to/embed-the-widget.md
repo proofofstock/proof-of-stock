@@ -15,7 +15,7 @@ By ticker, with the look-alike count:
 <script src="https://proofofstock.com/widget@1.js"
         integrity="sha384-LXi17ymla09JQZXEII+gSZZ6qAJB7+xD33f6GTi4OFRG1zFu81VeZrs4ORHCgRTy"
         crossorigin="anonymous" referrerpolicy="no-referrer" async></script>
-<div data-pos-widget data-chain="base" data-ticker="NVDA"></div>
+<div data-pos-widget data-chain="base" data-ticker="NVDAc"></div>
 ```
 
 By contract address, the verdict on that exact contract:
@@ -30,7 +30,7 @@ The script goes on the page once; each `<div data-pos-widget>` gets its own card
 |---|---|---|
 | `data-chain` | no, `base` by default | `base` or `robinhood` |
 | `data-address` | one of the two | the token's contract address, `0x` + 40 hex |
-| `data-ticker` | one of the two | the share's ticker (`NVDA`) or the issuer's symbol (`NVDAc`) |
+| `data-ticker` | one of the two | a symbol on an issuer's list: `NVDAc` is Coinbase's NVIDIA on Base, while `NVDA` there is Dinari's, whose symbol it is exactly |
 | `data-theme` | no, `auto` by default | `auto` (the reader's own setting), `dark` or `light` |
 
 The card fills the width of its container, from 280 px up, and sets its own height. A page that adds cards after it
@@ -40,7 +40,7 @@ loaded (a single-page app) asks for them with `document.dispatchEvent(new Event(
 
 | The card says | Colour | When |
 |---|---|---|
-| `Issuer-listed` · `NVDAc · Coinbase · Base` | green ✓ | the exact contract is on the issuer's own list, read in the last 15 minutes |
+| `Issuer-listed` · `NVDAc · Coinbase · Base` | green ✓ | the exact contract is on the issuer's own list, read in the last 15 minutes (Dinari's list on Base, read in full once a day: within the day, and checked for a change within the hour) |
 | `Imitates NVDAc` | red ✕ | a look-alike: not on the list, and it copies a listed token's symbol or name |
 | `Not in the Coinbase registry` | grey • | not on the list (not necessarily fake: another issuer's token is not on it either) |
 | `Issuer list not fresh` | amber ? | the list was not read lately: no verdict until it is, never a green from old data |
@@ -65,8 +65,10 @@ Listed says whose contract it is, not that its price is fair or that it is safe 
 - What we keep: like any web server, ours sees the IP address each card is asked from. Its access log keeps each
   request's IP address, time and path, never the query (so never which token), for three days, as for every page of
   the site. The error log is the exception: when a request fails at the server itself (a timeout, a dropped
-  connection, a restart) or is refused for too many connections at once, nginx writes that request's whole line there,
-  query included (so which token), kept the same three days. The address is also held in memory for the minute of
+  connection, a restart) or is refused for too many requests or connections at once, nginx writes that request's whole
+  line there, query included (so which token), with the reader's IP address, the host it was sent to and, when the
+  browser sent one, the Referer (the page it came from), kept the same three days. The frame is asked for with no Referer; the script tag
+  sends none only with `referrerpolicy="no-referrer"`. The address is also held in memory for the minute of
   the card's limit. No analytics row is written for a card. Nothing else is kept.
 - The frame is sandboxed (scripts and links in a new tab only; never your page's origin, never top navigation): your
   page's CSS and scripts cannot reach the card, and the card cannot reach your page.

@@ -171,7 +171,8 @@ export async function uniswapQuote ({ fetchImpl, rpcUrl, chain, tokenIn, tokenOu
     if (given) {
       tag = { blockHash: low(given.hash), requireCanonical: true }
       blockNumber = given.number
-      baseFee = null
+      // A head shared by the answer (apps/simulate/head.mjs) carries its base fee; a sell-back's own buy block does not.
+      baseFee = typeof given.baseFee === 'bigint' && given.baseFee >= 0n ? given.baseFee : null
       const raw = await notYet(() => rpc(fetchImpl, rpcUrl, 'eth_call', [{ to: MULTICALL3, data: encodeAggregate3(calls) }, tag]), notYetPauseMs)
       if (typeof raw !== 'string' || !/^0x([0-9a-fA-F]{2})*$/.test(raw)) throw new Error('unreadable')
       return decodeAggregate3Result(raw)

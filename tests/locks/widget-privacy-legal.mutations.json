@@ -1,0 +1,34 @@
+{
+  "_finding": "docs/legal.md says what the web server's error log keeps, as the widget's how-to does. apps/widget.test.mjs turns red when it stops saying the host and the page you came from are in that line.",
+  "target": "docs/legal.md",
+  "runner": [
+    "node",
+    "apps/widget.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the legal page forgets the page you came from",
+      "find": " the\nsite's name it was sent to and, when your browser sent one, the page you came from.",
+      "replace": " and the\nsite's name it was sent to.",
+      "expect": "FAIL ...and where the error log keeps the query"
+    },
+    {
+      "name": "the legal page forgets the refusals",
+      "find": "itself, or is refused for too many requests or connections at once, nginx",
+      "replace": "itself, nginx",
+      "expect": "FAIL ...and where the error log keeps the query"
+    },
+    {
+      "name": "the legal page drops only the site's name",
+      "find": "the address your browser came from, the\nsite's name it was sent to and,",
+      "replace": "the address your browser came from and,",
+      "expect": "FAIL ...and where the error log keeps the query"
+    },
+    {
+      "name": "the legal page drops only the reader's address",
+      "find": "the search with it, the address your browser came from, the\nsite's name",
+      "replace": "the search with it, the\nsite's name",
+      "expect": "FAIL ...and where the error log keeps the query"
+    }
+  ]
+}

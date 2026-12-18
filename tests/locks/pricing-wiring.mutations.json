@@ -1,0 +1,40 @@
+{
+  "_finding": "18.12: the server hands /pricing the x402 configuration, /openapi.json's paid routes and the limiter's own constants; /legal moves to /terms for good; /openapi.json names /terms.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/pricing-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the paid routes are not read from /openapi.json",
+      "find": "        paid: paidRoutesOf(openApi),\n",
+      "replace": "        paid: [],\n",
+      "expect": "FAIL every paid call in /openapi.json is a row on /pricing"
+    },
+    {
+      "name": "the pass is described by a copy",
+      "find": "pass: x402.enabled ? { passMinutes: x402.passMinutes, passRate: x402.passRate, priceUsd: x402.priceUsd } : null,",
+      "replace": "pass: x402.enabled ? { passMinutes: 10, passRate: 600, priceUsd: x402.priceUsd } : null,",
+      "expect": "FAIL the pass's minutes and rate are the x402 configuration's"
+    },
+    {
+      "name": "a free limit is a copy",
+      "find": "scanUnits: SCAN_UNITS, maxBatch: MAX_VERIFY_BATCH",
+      "replace": "scanUnits: 12, maxBatch: MAX_VERIFY_BATCH",
+      "expect": "FAIL the free limits are the limiter's constants"
+    },
+    {
+      "name": "/legal moves for now only",
+      "find": "if (sub === '/legal') { res.writeHead(301,",
+      "replace": "if (sub === '/legal') { res.writeHead(302,",
+      "expect": "FAIL /legal is a 301 to /terms"
+    },
+    {
+      "name": "/pricing is not in llms.txt",
+      "find": "    `- [Pricing](${origin}/pricing):",
+      "replace": "    `- [Prices](${origin}/pricing):",
+      "expect": "FAIL llms.txt lists /pricing and /terms"
+    }
+  ]
+}

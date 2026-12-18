@@ -1,0 +1,28 @@
+{
+  "_finding": "Owner and coordinator, 18.12: the track record on /history and /status shows only what the service's own files hold, computed live. apps/track-record.test.mjs ties each figure to its source file; each mutation below makes a figure, a rule or a privacy line false and the test must turn red.",
+  "target": "apps/stocks-record.mjs",
+  "runner": [
+    "node",
+    "apps/track-record.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a removal bumps only the minor",
+      "find": "const version = removed ? { major: v.major + 1, minor: 0, patch: 0 } : added",
+      "replace": "const version = removed ? { major: v.major, minor: v.minor + 1, patch: 0 } : added",
+      "expect": "FAIL a token removed: the major"
+    },
+    {
+      "name": "an unchanged list gets a new version",
+      "find": "  if (prev && prev.hash === hash) return prev\n",
+      "replace": "",
+      "expect": "FAIL nothing changed: the same version"
+    },
+    {
+      "name": "impostor entries untagged",
+      "find": "decimals: d, tags: [IMPOSTOR_TAG], extensions })",
+      "replace": "decimals: d, extensions })",
+      "expect": "FAIL every entry carries the impostor tag"
+    }
+  ]
+}

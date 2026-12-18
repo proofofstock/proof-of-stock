@@ -49,18 +49,24 @@ export function probeFit ({ result, back, usd, impact }) {
  * @param {string} [o.exitVenue]    the sell-back's venue (the best exit of the size asked); the buy's by default
  * @param {object} o.asked
  * @param {(usd: number) => Promise<object>} o.probe
+ * @param {() => boolean} [o.open]  whether a new probe may still start (the answer's time for sizes); past it, what was
+ *   found is said with `complete: false`
  */
-export async function sizesOf ({ venue, exitVenue = venue, asked, probe }) {
+export async function sizesOf ({ venue, exitVenue = venue, asked, probe, open = () => true }) {
   // Either leg through the aggregator makes the search an aggregator one, held to its call budget.
   const aggregator = venue === 'kyberswap' || exitVenue === 'kyberswap'
   const perProbe = (venue === 'kyberswap' ? 1 : 0) + (exitVenue === 'kyberswap' ? 1 : 0)
   let aggCalls = 0, rpcProbes = 0, complete = true
   const one = async (usd) => {
+    if (!open()) { complete = false; return null }
     if (aggregator && aggCalls + perProbe > MAX_AGGREGATOR_CALLS) { complete = false; return null }
     if (!aggregator && rpcProbes >= MAX_RPC_PROBES) { complete = false; return null }
-    const r = await probe(usd)
-    aggCalls += r && Number.isFinite(r.aggregatorCalls) ? r.aggregatorCalls : perProbe
+    // The budget is taken before the probe starts, so two probes read side by side never both fit in one probe's room;
+    // what the probe really spent replaces the reservation once it is known.
+    aggCalls += perProbe
     if (!aggregator) rpcProbes++
+    const r = await probe(usd)
+    aggCalls += (r && Number.isFinite(r.aggregatorCalls) ? r.aggregatorCalls : perProbe) - perProbe
     const f = probeFit({ ...r, usd })
     return { usd, result: r ? r.result : 'unknown', ...(r && r.reason ? { reason: r.reason } : {}), round_trip_cost: r && r.result === 'ok' && Number.isFinite(r.back) ? 1 - r.back / usd : null, pool_price_impact: r && Number.isFinite(r.impact) ? r.impact : null, fit: f.fit, unfit: f.unfit }
   }
@@ -68,7 +74,11 @@ export async function sizesOf ({ venue, exitVenue = venue, asked, probe }) {
   const askedRt = asked.result === 'ok' && Number.isFinite(asked.back) ? 1 - asked.back / asked.usd : null
   // The reference: the same venue at a tenth of the size. What it costs is what does not grow with size.
   const refUsd = referenceUsdOf(asked.usd)
-  const ref = refUsd < asked.usd ? await one(refUsd) : null
+  // When the size asked fits, the search's first probe (STEP times it) is made whatever the reference says, so the two
+  // are read side by side (latency audit, 18.12): the same probes as one after the other, in the time of one. The budget
+  // is taken for both before either starts. Otherwise the reference decides where the search down starts: first, alone.
+  const firstUp = askedFit.fit === true && asked.usd * STEP <= MAX_PROBE_USD ? cents(asked.usd * STEP) : null
+  const [ref, up0] = refUsd < asked.usd && firstUp != null ? await Promise.all([one(refUsd), one(firstUp)]) : [refUsd < asked.usd ? await one(refUsd) : null, undefined]
   const reference = ref ? { usd: ref.usd, result: ref.result, ...(ref.reason ? { reason: ref.reason } : {}), round_trip_cost: ref.round_trip_cost } : null
   const sizeCost = askedRt != null && reference && reference.round_trip_cost != null ? askedRt - reference.round_trip_cost : null
   // The search for the largest size that fits: up by STEP while it fits, or down by STEP until it does, then one step
@@ -80,7 +90,7 @@ export async function sizesOf ({ venue, exitVenue = venue, asked, probe }) {
   const stop = (p) => !p || p.fit == null
   if (askedFit.fit === true) {
     for (let usd = asked.usd * STEP; usd <= MAX_PROBE_USD; usd *= STEP) {
-      const p = await one(cents(usd)); if (p) probes.push(p)
+      const p = up0 !== undefined && usd === asked.usd * STEP ? up0 : await one(cents(usd)); if (p) probes.push(p)
       if (stop(p)) break
       if (p.fit) fitAt = p.usd; else { unfitAt = p.usd; break }
     }

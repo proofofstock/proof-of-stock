@@ -1,0 +1,34 @@
+{
+  "_finding": "Owner, 18.12: /stats \"AI assistants, per week\": AI referrals leave out search engines and \"other\"; AI crawlers count the \"ai\" group only; a week before the labels shows no number rather than zero; both tiles carry the eight-week line.",
+  "target": "apps/stocks-product.mjs",
+  "runner": [
+    "node",
+    "apps/ai-traffic.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "search engines count as AI",
+      "find": "k !== 'other' && !SEARCH_SOURCES.has(k)",
+      "replace": "k !== 'other'",
+      "expect": "FAIL AI referrals: assistants only"
+    },
+    {
+      "name": "every bot counts as an AI crawler",
+      "find": "[...bots].filter(([k]) => BOT_GROUP[k] === 'ai')",
+      "replace": "[...bots].filter(() => true)",
+      "expect": "FAIL AI crawlers: the \"ai\" group only"
+    },
+    {
+      "name": "a week before the labels shows zero",
+      "find": "ai_visits: withLabels ?",
+      "replace": "ai_visits: true ?",
+      "expect": "FAIL a week whose days predate the labels shows no number, not zero"
+    },
+    {
+      "name": "the AI tiles are not on the panel",
+      "find": "<div class=\"sx-kpis px-kpis\">${aiTiles}</div>",
+      "replace": "",
+      "expect": "FAIL the panel has an AI referrals tile and an AI crawlers tile"
+    }
+  ]
+}

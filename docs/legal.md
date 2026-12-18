@@ -102,6 +102,14 @@ asks no other host for anything. For each visit we keep:
   on screen for a second, what was copied, which kind of outside link was followed. Never the text typed, never a
   position on the screen, never a recording;
 - the country Cloudflare reports, and whether the requester looks like a browser, a bot or a tool;
+- whether a page was opened from an AI assistant or a search engine, as a short label from a fixed list: when the link
+  carried a `utm_source` (as ChatGPT's links do, `?utm_source=chatgpt.com`), the label for it, such as `chatgpt`,
+  `perplexity`, `claude`, `gemini` or `bing`, or `other` for any value not on the list. Never the value itself when it
+  is not on the list, and never any other part of the address after the `?`. A link from an assistant's own site
+  (chatgpt.com, perplexity.ai, claude.ai and the like) is already counted by its host name, as above;
+- for a crawler, its name from a fixed list of the names its vendor publishes (such as `GPTBot`, `ClaudeBot`,
+  `PerplexityBot`, `Googlebot`), or `other`. Never its full browser string. These labels are the same for everyone who
+  sends them, so they tell nobody apart;
 - for the MCP server, the method and the tool name, and for a tool call the code of its answer from a fixed list
   (such as `buy_allowed` or `bad_arguments`), never the arguments and never the rest of the answer, and the network the request came from: the
   number and name of the network's owner (its ASN, such as a cloud or internet provider, "AS64500 EXAMPLE-CLOUD"), looked
@@ -174,7 +182,7 @@ holds only one directory per chain, 0700, with the state file and the purchase l
 Telegram bot, and every other service of ours that runs as that user, would not be kept out by the modes alone: each is
 run so that the path does not exist for it. The one other service that reads it is our backup, which copies it with the
 rest of our data, encrypted on our server before it leaves (restic, to a storage bucket that sees only encrypted
-blocks; [BACKUP.md](../deployment/BACKUP.md)).
+blocks; [BACKUP.md](https://github.com/proofofstock/proof-of-stock/blob/main/deployment/BACKUP.md)).
 
 No buyer's address is published: none is written to any file we publish, any page, any picture, any API answer or any
 log line, and none is sold or shared. That rule stands whatever we keep.
@@ -199,8 +207,9 @@ web server, ours keeps a log. Since 8 December 2026 a line of it holds the addre
 and the path that was asked for, but not the part of the link after `?`, not the page you came from and not your
 browser's name. A search in the terminal travels in that part (`/?q=...`), so the words you typed there are not in
 the access log; a contract address that is part of the path itself still is. When a request fails at the server
-itself, nginx writes a line about it to a second file beside the first, and that line does hold the whole link, the
-search with it.
+itself, or is refused for too many requests or connections at once, nginx writes a line about it to a second file
+beside the first, and that line does hold the whole link, the search with it, the address your browser came from, the
+site's name it was sent to and, when your browser sent one, the page you came from.
 
 Those two files are this site's own, kept apart from every other log on the machine, and deleted after three days
 (`deployment/nginx/proofofstock.xyz.conf`, `deployment/nginx/logrotate-proofofstock`). We read them when something

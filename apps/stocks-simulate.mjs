@@ -41,6 +41,7 @@ import { assemble, refusalOf, minReceived, selectPrimary, selectOnly, yardstickR
 export const CACHE_SPARE_S = 5
 import { rpcUrlOf, rpcUrlsOf } from '../scripts/stocks/onchain-pools.mjs'
 import { nodeFailover } from './simulate/rpc-failover.mjs'
+import { createHeadReader } from './simulate/head.mjs'
 import { KYBER_ROUTER, swapLink } from '../packages/proofofstock-guard/examples/agent-buy.mjs'
 import { aerodromeQuote, encodeExactInputSingle, decodeAmountOut, SLIPSTREAM } from './simulate/quote-aerodrome.mjs'
 import { uniswapQuote, encodeExactInputSingle as encodeUniswapV3, UNISWAP, MIN_OUT_SWAPROUTER02, buyActorOf, sellActorsOf } from './simulate/quote-uniswap.mjs'
@@ -91,8 +92,39 @@ export const NODE_PAID_RESERVE_PCT = 20
 export const NODE_PAID_RESERVE_MAX_PCT = 80
 export const NODE_BUSY = 'the chain node is busy; try again in a minute'
 export const NODE_BUSY_RETRY_S = 30
-/** The whole answer's deadline, below the proxy's 25 s: what has not finished by then is `unknown` (timed_out). */
-export const ANSWER_BUDGET_MS = 20_000
+/**
+ * The parts' deadline, from the request's arrival: a part (a quote, a sell-back, the dry run) not finished by then is
+ * `unknown` (timed_out), and the parts that finished are answered as they are. 8 s (was 20 s until 18.12): an agent's
+ * tool call often gives up at 10 s, and an answer it never reads helps nobody. STP_SIMULATE_BUDGET_MS overrides it.
+ */
+export const ANSWER_BUDGET_MS = 8_000
+/**
+ * The hard deadline, HARD_GRACE_MS past the parts' one: an answer not assembled by then (something that no part's own
+ * deadline covers) is not sent half made. It is "could not finish in time", typed: code simulation_timeout, action
+ * ask_again_later, a 503 with Retry-After, and no verdict, price or dry run at all.
+ */
+export const HARD_GRACE_MS = 1_000
+export const SIMULATION_TIMEOUT = 'the simulation could not finish in time, so nothing was decided; ask again in a few seconds'
+export const TIMEOUT_RETRY_S = 2
+/**
+ * The sizes beside the one asked (apps/simulate/sizes.mjs) start no new probe after SIZES_BUDGET_MS from the request's
+ * arrival: what was found by then is said, with `complete: false`. They are a context, never the answer's verdict.
+ */
+export const SIZES_BUDGET_MS = 4_000
+/** The parts' deadline a host sets (STP_SIMULATE_BUDGET_MS, 2000 to 20000 ms), else ANSWER_BUDGET_MS; anything else refused at start. */
+export function budgetOf (env = process.env) {
+  const raw = env.STP_SIMULATE_BUDGET_MS
+  if (raw == null || raw === '') return ANSWER_BUDGET_MS
+  const n = /^\d+$/.test(String(raw).trim()) ? Number(String(raw).trim()) : NaN
+  if (!Number.isInteger(n) || n < 2_000 || n > 20_000) throw new Error('STP_SIMULATE_BUDGET_MS must be a whole number of milliseconds from 2000 to 20000')
+  return n
+}
+/**
+ * Why a simulate_buy answer is a 503 of the server's own (a cap, the clock), one closed list, said in `cause`. Never in
+ * `reason`: on a 503 that field is a fact about the token (verify's hold reason, registry_unavailable), and
+ * check_before_buy and the MCP tools turn it into a no-verdict decision. A cause is only "ask again".
+ */
+export const BUSY_CAUSES = Object.freeze(['node_busy', 'aggregator_busy', 'simulation_timeout'])
 /** The deadline the dry-run swap carries, in seconds from now: far past the simulated block's time. */
 export const SWAP_DEADLINE_S = 1200
 // What is cached: quotes only. A dry run is per wallet and per block, and is never served again.
@@ -126,7 +158,7 @@ export const CHAINS_SIM = Object.freeze({
  * @param {object} [o.env]       STP_RPC_BASE / STP_RPC_ROBINHOOD (scripts/stocks/onchain-pools.mjs), STP_AGGREGATOR_PER_S
  * @param {string} [o.origin]    the public site, for the links
  */
-export function createSimulator ({ data, fetchImpl, env = process.env, now = Date.now, log = () => {}, origin = 'https://proofofstock.com', aggregatorPerS = null, nodeAnswersPerMin = null, nodePaidReserve = null, paidPass = null, budgetMs = ANSWER_BUDGET_MS, sizeSearch = env.STP_SIZE_SEARCH !== 'off', uniswap = env.STP_UNISWAP_QUOTE !== 'off' } = {}) {
+export function createSimulator ({ data, fetchImpl, env = process.env, now = Date.now, log = () => {}, origin = 'https://proofofstock.com', aggregatorPerS = null, nodeAnswersPerMin = null, nodePaidReserve = null, paidPass = null, budgetMs = budgetOf(env), sizesMs = SIZES_BUDGET_MS, sizeSearch = env.STP_SIZE_SEARCH !== 'off', uniswap = env.STP_UNISWAP_QUOTE !== 'off', shareHead = env.STP_SHARE_HEAD !== 'off', notYetPauseMs } = {}) {
   const rawNode = nodeAnswersPerMin ?? env.STP_NODE_ANSWERS_PER_MIN
   const perMin = rawNode == null || rawNode === '' ? NODE_ANSWERS_PER_MIN : /^\d+$/.test(String(rawNode).trim()) ? Number(String(rawNode).trim()) : NaN
   if (!Number.isInteger(perMin) || perMin < 1 || perMin > NODE_ANSWERS_MAX) throw new Error(`STP_NODE_ANSWERS_PER_MIN must be a whole number from 1 to ${NODE_ANSWERS_MAX}`)
@@ -162,9 +194,20 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
   const decimals = new Map() // chain|address -> decimals, for the process's life
   let sec = -1, used = 0
   let byClient = new Map()
-  const counters = { aggregator_calls: 0, rpc_calls: 0, rpc_failovers: 0, node_busy: 0 }
+  const counters = { aggregator_calls: 0, rpc_calls: 0, rpc_failovers: 0, node_busy: 0, timeouts: 0, quotes_shared: 0 }
   // The nodes that failed lately, for this simulator: one is asked last until its cool-down ends (rpc-failover.mjs).
   const cooling = new Map()
+  // The block the quotes are read at, read once per chain and shared by every quote that starts within HEAD_REUSE_MS
+  // (apps/simulate/head.mjs). Its two reads go through the chain's nodes as a quote's own would, counted the same, but
+  // not through one answer's gate: a head another answer waits on is finished even when the answer that started it is.
+  const heads = createHeadReader({ now, ...(Number.isFinite(notYetPauseMs) ? { notYetPauseMs } : {}) })
+  const headFetch = new Map()
+  const headFetchOf = (chain) => {
+    if (!headFetch.has(chain)) headFetch.set(chain, nodeFailover((url, init) => { counters.rpc_calls++; return fetchImpl(url, init) }, rpcUrlsOf(chain, env), { now, cooling, onSwitch: () => { counters.rpc_failovers++ } }))
+    return headFetch.get(chain)
+  }
+  // A quote being read now, by key: a second answer asking the same quote meanwhile waits for it instead of asking again.
+  const inflight = new Map()
 
   /** One permit for one aggregator call now, for `client`: the whole cap first, then the client's share of it. */
   function permit (client) {
@@ -200,7 +243,17 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
     if (!CACHEABLE.has(kind)) return fresh()
     const hit = cache.get(key)
     if (hit && now() - hit.at < (QUOTE_TTL_S - CACHE_SPARE_S) * 1000) return { ...hit.value, cached: true }
-    const value = await fresh()
+    // The same quote already being read for another answer: that read's answer, once it comes (one read instead of two).
+    // Only an answer is shared: a read that came back unknown (its own answer's deadline may have cut it) or failed is
+    // read again here, under this answer's own deadline.
+    if (inflight.has(key)) {
+      const shared = await inflight.get(key).catch(() => null)
+      if (shared && shared.result && shared.result !== 'unknown') { counters.quotes_shared++; return { ...shared, cached: true } }
+    }
+    const p = fresh()
+    inflight.set(key, p)
+    let value
+    try { value = await p } finally { if (inflight.get(key) === p) inflight.delete(key) }
     // What could not be read is asked again next time: only an answer is kept.
     if (value && value.result && value.result !== 'unknown') {
       cache.set(key, { at: now(), value })
@@ -210,10 +263,16 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
   }
   const qKey = (chain, source, tokenIn, tokenOut, amountIn) => `${chain}|${source}|${tokenIn}|${tokenOut}|${amountIn}`
 
+  // The decimals being read now, by token: a second answer for the same token waits for that read.
+  const decimalsReading = new Map()
   async function tokenDecimals (f, chain, url, address) {
     const k = chain + '|' + address
     if (decimals.has(k)) return decimals.get(k)
-    const r = await rpcCall(f, url, 'eth_call', [{ to: address, data: '0x313ce567' }, 'latest'])
+    if (decimalsReading.has(k)) { const d = await decimalsReading.get(k).catch(() => null); if (d != null) return d }
+    const p = rpcCall(f, url, 'eth_call', [{ to: address, data: '0x313ce567' }, 'latest'])
+    decimalsReading.set(k, p.then((r) => (r.ok && typeof r.result === 'string' && /^0x[0-9a-fA-F]{64}$/.test(r.result) && Number(BigInt(r.result)) <= 36 ? Number(BigInt(r.result)) : null)))
+    let r
+    try { r = await p } finally { decimalsReading.delete(k) }
     const d = r.ok && typeof r.result === 'string' && /^0x[0-9a-fA-F]{64}$/.test(r.result) ? Number(BigInt(r.result)) : NaN
     if (!Number.isInteger(d) || d > 36) return null
     decimals.set(k, d)
@@ -226,7 +285,19 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
    */
   async function run (input, opts = {}) {
     const gate = { done: false, deadlineAt: Infinity }
-    try { return await answer(input, opts, gate) } finally { gate.done = true }
+    // The hard deadline (HARD_GRACE_MS past the parts'): from the request's arrival, as the parts' deadline is.
+    const startedAt = Number.isFinite(opts.startedAt) ? opts.startedAt : now()
+    const left = Math.max(0, startedAt + budgetMs + HARD_GRACE_MS - now())
+    let tm
+    const late = new Promise((resolve) => { tm = setTimeout(() => resolve(null), left) })
+    try {
+      const r = await Promise.race([answer(input, opts, gate), late])
+      if (r) return r
+      // Nothing half made is sent: no verdict, no price, no dry run. The work still running stops at its next call.
+      counters.timeouts++
+      logOnce('simulation_timeout', 'the answer', input.chain)
+      return { status: 503, timedOut: true, body: { error: SIMULATION_TIMEOUT, code: 'simulation_timeout', cause: 'simulation_timeout', retry_after_s: TIMEOUT_RETRY_S }, headers: { 'retry-after': String(TIMEOUT_RETRY_S) } }
+    } finally { clearTimeout(tm); gate.done = true }
   }
   async function answer (input, { client = 'anonymous', startedAt = null, paid = false } = {}, gate) {
     const { chain } = input
@@ -303,7 +374,7 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
     // From here the answer asks a node: one of the server's node answers of this minute, or busy (outside review, 09.12).
     // A paid caller (paid === true, set by the site only for a verified pass) may take the reserve; an anonymous one is told
     // in one line that paying skips the queue, where a pass is sold.
-    if (!nodePermit(paid)) { counters.node_busy++; return { status: 503, busy: true, body: { error: NODE_BUSY, retry_after_s: NODE_BUSY_RETRY_S, ...(paid !== true && skipQueue ? { skip_queue: skipQueue } : {}) }, headers: { 'retry-after': String(NODE_BUSY_RETRY_S) } } }
+    if (!nodePermit(paid)) { counters.node_busy++; return { status: 503, busy: true, body: { error: NODE_BUSY, cause: 'node_busy', retry_after_s: NODE_BUSY_RETRY_S, ...(paid !== true && skipQueue ? { skip_queue: skipQueue } : {}) }, headers: { 'retry-after': String(NODE_BUSY_RETRY_S) } } }
     const { url, label } = rpcUrlOf(chain, env)
     // On Robinhood Chain (no B20 reader) the token contract's own paused(), read for this answer at a pinned head: true
     // refuses the swap (transfers_paused), as the chain's pause does on Base. No answer goes on, said in
@@ -338,6 +409,11 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
     // 5 to 7. The quotes.
     // The chain's reads go to its next node when one cannot answer (outside QA and audit, 05.12). `fn` answers for `url`.
     const fn = nodeFailover(f, rpcUrlsOf(chain, env), { now, cooling, onSwitch: () => { counters.rpc_failovers++ } })
+    // The block every quote of this answer reads at, unless it is given one (a sell-back at its buy's block): read once,
+    // and only when a quote is actually read (a cached one needs none). One that cannot be read leaves each quote to read
+    // its own head, as before.
+    let pinP = null
+    const pin = () => (shareHead ? (pinP ??= heads.pinned(chain, headFetchOf(chain), url).catch(() => null)) : Promise.resolve(null))
     const stable = C.stable.address
     const amountIn = BigInt(Math.round(input.usd * 100)) * 10n ** BigInt(C.stable.decimals) / 100n
     if (chain === 'base') links.aerodrome = swapLink(address)
@@ -351,11 +427,11 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
       const others = [C.second, uniswap ? 'uniswap' : null].filter(Boolean).map((src) => ({ ...u, source: src }))
       return { status: 200, body: assemble({ ...parts, quote: u, second: others.length ? others : null, simulation: input.wallet ? strip(await noRun('no_quote')) : null, now: now() }) }
     }
-    const aeroQ = (tokenIn, tokenOut, amt, withGasPrice) => viaCache('quote', qKey(chain, 'aerodrome', tokenIn, tokenOut, amt), () => aerodromeQuote({ fetchImpl: fn, rpcUrl: url, tokenIn, tokenOut, amountIn: amt, now, withGasPrice }))
+    const aeroQ = (tokenIn, tokenOut, amt, withGasPrice) => viaCache('quote', qKey(chain, 'aerodrome', tokenIn, tokenOut, amt), async () => aerodromeQuote({ fetchImpl: fn, rpcUrl: url, tokenIn, tokenOut, amountIn: amt, now, withGasPrice, at: await pin() }))
     const kyberQ = (tokenIn, tokenOut, amt) => viaCache('quote', qKey(chain, 'kyberswap', tokenIn, tokenOut, amt), () => kyberQuote({ fetchImpl: f, chain, tokenIn, tokenOut, amountIn: amt, stock: address, now }))
     // Uniswap's line: an RPC read through the chain's node failover, pinned like Aerodrome's.
     // `at`: a block this answer already pinned (the line's own), so a sell-back is read where its buy was.
-    const uniQ = (tokenIn, tokenOut, amt, withGasPrice, at = null) => viaCache('quote', qKey(chain, 'uniswap', tokenIn, tokenOut, amt), () => uniswapQuote({ fetchImpl: fn, rpcUrl: url, chain, tokenIn, tokenOut, amountIn: amt, now, withGasPrice, at }))
+    const uniQ = (tokenIn, tokenOut, amt, withGasPrice, at = null) => viaCache('quote', qKey(chain, 'uniswap', tokenIn, tokenOut, amt), async () => uniswapQuote({ fetchImpl: fn, rpcUrl: url, chain, tokenIn, tokenOut, amountIn: amt, now, withGasPrice, at: at || await pin() }))
     const lineSources = LINES[chain].filter((src) => uniswap || src !== 'uniswap')
     let quote, second = null, selection = null
     // With a wallet on Base: the issuer's receiver and sender policies for that wallet, read at the pinned head beside
@@ -470,7 +546,7 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
         uniswap ? inTime(uniQ(stable, address, amountIn, true), lateQuote('uniswap')) : Promise.resolve(null),
       ])
       // The aggregator refused for the cap: the answer is "busy" unless Uniswap's line answered (since 10.12).
-      if (kyber.result === 'unknown' && kyber.reason === 'aggregator_busy' && !(uni && uni.result === 'ok')) return { status: 503, busy: true, body: { error: BUSY, retry_after_s: BUSY_RETRY_S }, headers: { 'retry-after': String(BUSY_RETRY_S) } }
+      if (kyber.result === 'unknown' && kyber.reason === 'aggregator_busy' && !(uni && uni.result === 'ok')) return { status: 503, busy: true, body: { error: BUSY, cause: 'aggregator_busy', retry_after_s: BUSY_RETRY_S }, headers: { 'retry-after': String(BUSY_RETRY_S) } }
       if (kyber.result === 'unknown' && kyber.reason === 'quote_mismatch') logOnce('quote_mismatch', 'kyberswap', chain)
       if (uni && uni.result === 'unknown') logOnce(uni.reason, 'uniswap', chain)
       await readWalletRule()
@@ -624,9 +700,9 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
         const amt = unitsOf(usd)
         let calls = 0
         const buy = venue === 'aerodrome'
-          ? await viaCache('quote', qKey(chain, 'aerodrome-mid', stable, address, amt), () => aerodromeQuote({ fetchImpl: fn, rpcUrl: url, tokenIn: stable, tokenOut: address, amountIn: amt, now, withGasPrice: false, withMid: true }))
+          ? await viaCache('quote', qKey(chain, 'aerodrome-mid', stable, address, amt), async () => aerodromeQuote({ fetchImpl: fn, rpcUrl: url, tokenIn: stable, tokenOut: address, amountIn: amt, now, withGasPrice: false, withMid: true, at: await pin() }))
           : venue === 'uniswap'
-            ? await viaCache('quote', qKey(chain, 'uniswap-mid', stable, address, amt), () => uniswapQuote({ fetchImpl: fn, rpcUrl: url, chain, tokenIn: stable, tokenOut: address, amountIn: amt, now, withGasPrice: false, withMid: true }))
+            ? await viaCache('quote', qKey(chain, 'uniswap-mid', stable, address, amt), async () => uniswapQuote({ fetchImpl: fn, rpcUrl: url, chain, tokenIn: stable, tokenOut: address, amountIn: amt, now, withGasPrice: false, withMid: true, at: await pin() }))
             : (calls++, await busyOnce(() => kyberQ(stable, address, amt)))
         if (!buy || buy.result !== 'ok') return { result: buy ? buy.result : 'unknown', reason: buy && buy.reason, aggregatorCalls: calls }
         const out = BigInt(buy.amountOut)
@@ -634,7 +710,9 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
         if (!sell || sell.result !== 'ok') return { result: sell ? (sell.result === 'no_route' ? 'no_route' : sell.result) : 'unknown', reason: sell && sell.reason, aggregatorCalls: calls }
         return { result: 'ok', back: Number(sell.amountOut) / sd, impact: Number.isFinite(buy.poolImpact) ? buy.poolImpact : null, aggregatorCalls: calls }
       }
-      return sizesOf({ venue, exitVenue, asked, probe })
+      // No new probe past the sizes' own budget (or the parts' deadline, if sooner): what was found is said, incomplete.
+      const sizesBy = Math.min(deadlineAt, (Number.isFinite(startedAt) ? startedAt : t0) + sizesMs)
+      return sizesOf({ venue, exitVenue, asked, probe, open: () => now() < sizesBy })
     }
   }
   // The answer's simulation without the cache flag, and with the caller's wallet taken out of any revert text or data a

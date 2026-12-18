@@ -1,5 +1,5 @@
 {
-  "_finding": "Owner, 17.12, and the outside review of 18.12: the widget's privacy text says the web server keeps the path, never the query or the Referer, for three days. These mutations take that away in the nginx conf; apps/widget.test.mjs must turn red for each. Review of 18.12 (delta-1165c2d2): the ${name} form, an access_log only inside a location, and a log file no rotation covers.",
+  "_finding": "Owner, 17.12, and the outside review of 18.12: the widget's privacy text says the web server keeps the path, never the query or the Referer, for three days. These mutations take that away in the nginx conf; apps/widget.test.mjs must turn red for each. Review of 18.12 (delta-1165c2d2): the ${name} form, an access_log only inside a location, and a log file no rotation covers. Review of 18.12 (review-9d228070): a server with no error_log of its own inherits the host's. Review of 18.12 (pr626): a commented-out error_log, or one only inside a location, is no server-level error_log.",
   "target": "deployment/nginx/proofofstock.xyz.conf",
   "runner": [
     "node",
@@ -47,6 +47,24 @@
       "find": "link like https://www.proofofstock.com/?q=... must not land in the shared log either.\n    access_log /var/log/pos/access.log pos_access;\n    error_log /var/log/pos/error.log;",
       "replace": "link like https://www.proofofstock.com/?q=... must not land in the shared log either.\n    access_log /var/log/pos/access.log pos_access;\n    error_log /var/log/pos/error-www.log;",
       "expect": "FAIL ...for every file the conf logs to"
+    },
+    {
+      "name": "a server block with no error_log of its own",
+      "find": "link like https://www.proofofstock.com/?q=... must not land in the shared log either.\n    access_log /var/log/pos/access.log pos_access;\n    error_log /var/log/pos/error.log;",
+      "replace": "link like https://www.proofofstock.com/?q=... must not land in the shared log either.\n    access_log /var/log/pos/access.log pos_access;",
+      "expect": "FAIL ...and every server block sets its own error_log"
+    },
+    {
+      "name": "a server's error_log commented out",
+      "find": "link like https://www.proofofstock.com/?q=... must not land in the shared log either.\n    access_log /var/log/pos/access.log pos_access;\n    error_log /var/log/pos/error.log;",
+      "replace": "link like https://www.proofofstock.com/?q=... must not land in the shared log either.\n    access_log /var/log/pos/access.log pos_access;\n    # error_log /var/log/pos/error.log;",
+      "expect": "FAIL ...and every server block sets its own error_log"
+    },
+    {
+      "name": "a server's error_log only inside a location",
+      "find": "link like https://www.proofofstock.com/?q=... must not land in the shared log either.\n    access_log /var/log/pos/access.log pos_access;\n    error_log /var/log/pos/error.log;",
+      "replace": "link like https://www.proofofstock.com/?q=... must not land in the shared log either.\n    access_log /var/log/pos/access.log pos_access;\n    location = /x { error_log /var/log/pos/error.log; }",
+      "expect": "FAIL ...and every server block sets its own error_log"
     }
   ]
 }

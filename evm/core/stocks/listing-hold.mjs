@@ -74,6 +74,11 @@ export function chainCheckEvidence (c) {
   }
 }
 /** The reasons that only mean "wait", never "something is wrong": no conflict alert counts them. */
+/**
+ * The reasons a held answer has a sentence of its own in heldError: the new-listing holds, and Base's B20 precompile
+ * contradicting the list (evm/core/stocks/b20-derivation.mjs). Every other reason is the list locks' own sentence.
+ */
+export const OWN_SENTENCE_REASONS = Object.freeze([...HOLD_REASONS, 'sources_disagree'])
 export const WAITING_REASONS = Object.freeze(['awaiting_factory_confirmation', 'newly_listed'])
 
 /** N: the hours a new listing waits (published in docs/explanation/methodology.md and the guard's README). */
@@ -208,5 +213,6 @@ export function heldError (reason) {
   if (reason === 'newly_listed') return 'no verdict yet: the issuer listed this address only recently, and a new listing is held before it is answered as listed'
   if (reason === 'listing_burst') return 'no verdict yet: this address came with an unusually large batch of new listings, which waits longer before it is answered as listed'
   if (reason === 'chain_unconfirmed') return 'no verdict: the chain has not shown, on two operators\' nodes, that the issuer created this address through its own factory'
+  if (reason === 'sources_disagree') return 'no verdict: Coinbase\'s list names this address, but Base\'s B20 precompile, read on two RPCs at one block, does not give it for Coinbase\'s factory and its salt'
   return 'no verdict: the issuer list names this address, but the chain does not back it'
 }

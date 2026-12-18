@@ -1,0 +1,22 @@
+{
+  "_finding": "18.12: the footer links Pricing and Terms.",
+  "target": "apps/stocks-nav.mjs",
+  "runner": [
+    "node",
+    "apps/pricing-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "no Pricing in the footer",
+      "find": "    Object.freeze({ id: 'pricing', label: 'Pricing', href: 'pricing' }),\n",
+      "replace": "",
+      "expect": "FAIL the footer links Pricing and Terms"
+    },
+    {
+      "name": "Terms still points at the docs page",
+      "find": "label: 'Terms', href: 'terms' }",
+      "replace": "label: 'Terms', href: 'docs/legal.md' }",
+      "expect": "FAIL the footer links Pricing and Terms"
+    }
+  ]
+}

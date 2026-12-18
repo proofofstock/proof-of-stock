@@ -1,0 +1,16 @@
+{
+  "_finding": "Coordinator, 18.12: the /widget demo showed amber 'Issuer list not fresh' on a healthy list. Dinari's list on Base is read in full every 23 hours (issuers.mjs CO_LIST_CADENCE) and the card held every list to REGISTRY_FRESH_S. The card now takes a co-issuer list's own window (listFreshS), only for the issuer the answer names and only on a chain that co-lists it.",
+  "target": "apps/stocks-widget-page.mjs",
+  "runner": [
+    "node",
+    "apps/widget.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the demo names the bare NVDA again",
+      "find": "export const DEMO_TICKER = 'NVDAc'",
+      "replace": "export const DEMO_TICKER = 'NVDA'",
+      "expect": "FAIL "
+    }
+  ]
+}

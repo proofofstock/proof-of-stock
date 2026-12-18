@@ -1,0 +1,22 @@
+{
+  "_finding": "Coordinator, 18.12: /tokenlist-impostors.json answered 404 because a look-alike's decimals came only from the pool book. Decimals are now read from the chain with symbol and name (text_evidence) and by a bounded hourly filler (scripts/stocks/impostor-decimals.mjs), and /record and /history never link a list that does not answer 200. Each mutation below breaks one of those and its test must turn red.",
+  "target": "scripts/stocks/text-evidence.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/text-evidence.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a uint256 taken as decimals",
+      "find": "return v <= 255n ? Number(v) : null",
+      "replace": "return Number(v)",
+      "expect": "FAIL decimals: a uint8 only"
+    },
+    {
+      "name": "decimals not kept with the case",
+      "find": "decimals: decodeDecimals(d)",
+      "replace": "decimals: null",
+      "expect": "FAIL ...and decimals(), in the same call"
+    }
+  ]
+}

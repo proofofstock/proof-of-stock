@@ -42,6 +42,7 @@ import { KYBER_ROUTER } from '../packages/proofofstock-guard/examples/agent-buy.
 import { SLIPSTREAM } from './simulate/quote-aerodrome.mjs'
 import { POLICY_REGISTRY, SCOPE_KEYS, ALWAYS_ALLOW, STALE_S, PAUSE_FEATURES, calldata, idOf, boolOf, accountsOf, allowedIn, changeText, pauseOf, snapshotOf, snapshotChanges, mergeSnapshot } from '../evm/core/stocks/b20.mjs'
 import { ORACLE_FEEDS, oracleCalls, decodeOracles } from '../evm/core/stocks/chainlink.mjs'
+import { deriveCalls, decodeDerivation, pinnedSalts } from '../evm/core/stocks/b20-derivation.mjs'
 
 /** Calls per aggregate3: a few hundred cheap precompile reads in one eth_call. */
 export const CHUNK = 200
@@ -65,6 +66,11 @@ export const CYCLE_PACE_BURST = 8
  * stand in; without one, the pair is asked as before.
  */
 export const RATE_LIMIT_COOL_MS = 60_000
+/**
+ * The derivation reads' own deadline (b20-derivation.mjs), shorter than the cycle's: they are awaited beside the
+ * transfer reads, and a factory call that hangs must not stretch every cycle of the transfer rules to its deadline.
+ */
+export const DERIVE_DEADLINE_MS = 30_000
 /** A whole cycle's deadline, well inside the 5-minute refresh. */
 export const CYCLE_DEADLINE_MS = 120_000
 /**
@@ -331,6 +337,17 @@ export async function readOracles ({ fetchImpl, url, head, deadline = Infinity, 
   return { block: head.number, block_hash: head.hash, read_at: head.time, error: null, source_state: null, oracles: decodeOracles(r, feeds) }
 }
 
+/**
+ * Whether Coinbase's factory created each token on Coinbase's list, recomputed on Base's B20 factory precompile
+ * (evm/core/stocks/b20-derivation.mjs): isB20Initialized and getB20Address(ASSET, factory, salt), at the same block as
+ * the tokens, on one RPC: { block, block_hash, read_at, error, source_state, tokens }. A throw is the caller's.
+ */
+export async function readDerivation ({ fetchImpl, url, head, addresses, salts = pinnedSalts(), deadline = Infinity, clock = () => Date.now(), pace = null, limits = null }) {
+  const { calls, layout } = deriveCalls(addresses, salts)
+  const r = calls.length ? await multicallAt(fetchImpl, url, calls, head.hash, { deadline, clock, pace, limits }) : []
+  return { block: head.number, block_hash: head.hash, read_at: head.time, error: null, source_state: null, tokens: decodeDerivation(r, layout) }
+}
+
 /** One event's id: its sequence, and a hash of what it says (token, kind, scope, account, block hash, from and to). */
 export const eventId = (seq, e) => `b20-${seq}-` + crypto.createHash('sha256').update(JSON.stringify([e.token, e.kind, e.scope ?? null, e.account ?? null, e.address ?? null, e.block_hash ?? null, e.from, e.to])).digest('hex').slice(0, 12)
 
@@ -391,24 +408,61 @@ export function createOutbox ({ dir = null, log = () => {}, write = null } = {})
  * @param {object} [o.env]       STP_LOGS_RPC_BASE / STP_VERIFY_RPC_BASE (the mirror's pair)
  * @param {string} [o.dir]       the outbox and baseline directory (STP_B20_DIR on the host)
  */
-export function createB20Reader ({ fetchImpl, env = process.env, now = () => Date.now(), mono = monoNow, log = () => {}, dir = null, write = null, paceMs = CYCLE_PACE_MS, paceBurst = CYCLE_PACE_BURST, limits = rateLimits } = {}) {
+export function createB20Reader ({ fetchImpl, env = process.env, now = () => Date.now(), mono = monoNow, log = () => {}, dir = null, write = null, paceMs = CYCLE_PACE_MS, paceBurst = CYCLE_PACE_BURST, limits = rateLimits, salts = null } = {}) {
   const readings = new Map() // token -> the reading published (agreed, or unknown with its reason)
   const outbox = createOutbox({ dir, log, write })
   let good = new Map(Object.entries(outbox.baseline())) // token -> the baseline snapshot, per scope
   const pauseAgree = new Map()
   // The oracle reading (Chainlink feeds and the sequencer): one per cycle, agreed by the same two RPCs at the same block.
   let oracles = null
+  // The derivation reading (b20-derivation.mjs): one per cycle, of every record on Coinbase's list (held ones too, so a
+  // listing it holds is read again and can come back), agreed by the same two RPCs at the same block.
+  let derivation = null, derivationSeq = 0
+  // Every new derivation reading carries the next `version`, so a reader of it (the list locks' cache) sees a change
+  // even at the same block.
+  const setDerivation = (x) => { derivation = x ? { ...x, version: ++derivationSeq } : null }
+  // ⚠ A CONTRADICTION IS STICKY (outside audit of #642, 18.12). Once two RPCs agreed, at one block, that Coinbase's
+  //   factory did not create a listed address, that answer stands until two RPCs agree, at a later block, that it did.
+  //   A reading that cannot say (one RPC, two that disagree, an undecodable answer, no salt, a stale or failed cycle)
+  //   never lifts it. Kept in `dir` (b20-derivation-holds.json), so a restart does not lift it either. An address that
+  //   leaves Coinbase's list leaves the holds: there is no listing left to hold.
+  const holdsFile = dir ? path.join(dir, 'b20-derivation-holds.json') : null
+  const holds = new Map() // address -> { salt, derived, initialized, block, block_hash, read_at }
+  if (holdsFile) {
+    try {
+      const j = JSON.parse(fs.readFileSync(holdsFile, 'utf8'))
+      for (const [a, h] of Object.entries(j && j.holds && typeof j.holds === 'object' ? j.holds : {})) {
+        if (/^0x[0-9a-f]{40}$/.test(a) && h && Number.isInteger(h.block) && Number.isFinite(h.read_at)) holds.set(a, { salt: Number.isSafeInteger(h.salt) ? h.salt : null, derived: typeof h.derived === 'string' ? h.derived : null, initialized: typeof h.initialized === 'boolean' ? h.initialized : null, block: h.block, block_hash: typeof h.block_hash === 'string' ? h.block_hash : null, read_at: h.read_at })
+      }
+    } catch (e) { if (e.code !== 'ENOENT') log('[b20] derivation_holds_unreadable') }
+  }
+  const saveHolds = () => {
+    if (!holdsFile) return
+    try { fs.mkdirSync(dir, { recursive: true }); const tmp = holdsFile + '.tmp'; fs.writeFileSync(tmp, JSON.stringify({ holds: Object.fromEntries(holds) }), { mode: 0o600 }); fs.renameSync(tmp, holdsFile) } catch (_) { log('[b20] derivation_holds_write_failed') }
+  }
+  /** Fold one agreed reading into the holds: a decoded "not created" holds, a decoded "created" lifts; nothing else moves. */
+  function foldHolds (reading, deriveList) {
+    let changed = false
+    const listed = new Set(deriveList)
+    for (const a of [...holds.keys()]) if (!listed.has(a)) { holds.delete(a); changed = true }
+    for (const [a, t] of Object.entries(reading.tokens || {})) {
+      if (t.salt == null || t.derived == null || t.initialized == null) continue
+      const made = t.initialized === true && t.derived === a
+      if (made) { if (holds.delete(a)) changed = true } else if (!holds.has(a)) { holds.set(a, { salt: t.salt, derived: t.derived, initialized: t.initialized, block: reading.block, block_hash: reading.block_hash, read_at: reading.read_at }); changed = true }
+    }
+    if (changed) saveHolds()
+  }
   let inFlight = null, last = null, lowCycles = 0, implausibleCycles = 0
   // third_stood_in: cycles in which the third RPC took the place of a pair RPC without a usable head (rpcSetOf);
   // third_streak: such cycles in a row, back to 0 when both of the pair give a usable head again. A pair that has lost
   // one RPC reads on, but one more failure leaves it blind: scripts/stocks/health-check.mjs tells a long streak.
-  const counters = { cycles: 0, failed: 0, changes: 0, last_ok_at: null, last_error: null, third_stood_in: 0, third_streak: 0, heads: null }
+  const counters = { cycles: 0, failed: 0, changes: 0, last_ok_at: null, last_error: null, third_stood_in: 0, third_streak: 0, heads: null, derive_dark: 0 }
   // A third RPC set to something refused is said once, by name of the variable only (its value may carry a key).
   if (thirdRefused(env)) log(`[b20] ${THIRD_ENV} refused: not an https URL; the pair reads alone`)
 
-  function refresh (records, { poolsOf = () => [] } = {}) {
+  function refresh (records, { poolsOf = () => [], derive = [] } = {}) {
     if (inFlight) return inFlight
-    inFlight = (async () => { try { await cycle(records || [], poolsOf) } finally { inFlight = null } })()
+    inFlight = (async () => { try { await cycle(records || [], poolsOf, derive || []) } finally { inFlight = null } })()
     return inFlight
   }
 
@@ -427,6 +481,7 @@ export function createB20Reader ({ fetchImpl, env = process.env, now = () => Dat
   /** A failed cycle: what is still current stays; everything else is unknown with `state`. */
   function failCycle (tokens, code, state = null, detail = null) {
     failOracles(state)
+    failDerivation(state)
     counters.failed++
     counters.last_error = code
     log(`[b20] read failed: ${code}${detail ? ' (' + detail + ')' : ''}`)
@@ -447,7 +502,16 @@ export function createB20Reader ({ fetchImpl, env = process.env, now = () => Dat
     oracles = { block: null, block_hash: null, read_at: t, error: state ? null : 'read_failed', source_state: state, oracles: null }
   }
 
-  async function cycle (records, poolsOf) {
+  /** A cycle that read no derivation: the last one stays while it is current, else it is unavailable with `state`. */
+  function failDerivation (state = null) {
+    counters.derive_dark = (counters.derive_dark || 0) + 1
+    const t = now()
+    const current = derivation && !derivation.error && !derivation.source_state && Number.isFinite(derivation.read_at) && t - derivation.read_at <= STALE_S * 1000 && (!Number.isFinite(derivation.expires_mono) || mono() <= derivation.expires_mono)
+    if (current) return
+    setDerivation({ block: null, block_hash: null, read_at: t, error: state ? null : 'read_failed', source_state: state, tokens: null })
+  }
+
+  async function cycle (records, poolsOf, derive = []) {
     counters.cycles++
     const start = now()
     const deadline = start + CYCLE_DEADLINE_MS
@@ -461,7 +525,8 @@ export function createB20Reader ({ fetchImpl, env = process.env, now = () => Dat
       for (const a of gone) next.delete(a)
       if (outbox.commit([], Object.fromEntries(next)).ok) good = next
     }
-    if (!tokens.length) return
+    const deriveList = [...new Set(derive.map((r) => low(typeof r === 'string' ? r : r?.address)).filter(Boolean))]
+    if (!tokens.length && !deriveList.length) return
     const pair = rpcPairOf(env)
     if (pair.length < 2) return failCycle(tokens, 'single_source', 'single_source')
     const urls = rpcSetOf(env)
@@ -519,9 +584,23 @@ export function createB20Reader ({ fetchImpl, env = process.env, now = () => Dat
     //    whole: a failure of theirs costs the tokens nothing, and is theirs alone (unknown, never a price).
     let ra, rb
     const oracleReads = Promise.all(used.map((x) => readOracles({ fetchImpl, url: x.url, head: common, ...readOpts }))).then((xs) => xs, () => null)
+    // The derivation beside them, compared whole like the oracles: a failure of its own is its own (unavailable).
+    const deriveOpts = { ...readOpts, deadline: Math.min(deadline, now() + DERIVE_DEADLINE_MS) }
+    const deriveReads = deriveList.length ? Promise.all(used.map((x) => readDerivation({ fetchImpl, url: x.url, head: common, addresses: deriveList, ...(salts ? { salts } : {}), ...deriveOpts }))).then((xs) => xs, () => null) : Promise.resolve(null)
     try {
       ;[ra, rb] = await Promise.all(used.map((x) => readTokens({ fetchImpl, url: x.url, tokens, head: common, ...readOpts })))
-    } catch (e) { await oracleReads; return failCycle(tokens, codeOf(e), 'single_source', e?.detail || null) }
+    } catch (e) { await Promise.all([oracleReads, deriveReads]); return failCycle(tokens, codeOf(e), 'single_source', e?.detail || null) }
+    const dx = await deriveReads
+    if (!deriveList.length) setDerivation(null)
+    else if (!dx) failDerivation('single_source')
+    else if (JSON.stringify(dx[0].tokens) !== JSON.stringify(dx[1].tokens)) { counters.derive_dark = (counters.derive_dark || 0) + 1; setDerivation({ block: common.number, block_hash: common.hash, read_at: common.time, error: null, source_state: 'rpc_disagree', tokens: null }) }
+    else {
+      foldHolds(dx[0], deriveList)
+      // A cycle in which a listed token with a salt could not be decoded is a dark one too: nothing was checked for it.
+      const undecoded = Object.values(dx[0].tokens).some((t) => t.salt != null && (t.derived == null || t.initialized == null))
+      counters.derive_dark = undecoded ? (counters.derive_dark || 0) + 1 : 0
+      setDerivation({ ...dx[0], sources: 2, expires_mono: mono() + Math.max(0, STALE_S * 1000 - (now() - common.time)) })
+    }
     const ox = await oracleReads
     if (!ox) failOracles('single_source')
     // Two answers at one block that differ: one of them is wrong, and the last agreed reading is not kept over it.
@@ -582,6 +661,10 @@ export function createB20Reader ({ fetchImpl, env = process.env, now = () => Dat
     get: (address) => readings.get(low(address)) || null,
     /** The last oracle reading (Chainlink feeds and the sequencer), agreed or unknown with its reason; null before any cycle. */
     oracles: () => oracles,
+    /** The last derivation reading (b20-derivation.mjs), agreed or unavailable with its reason; null before any cycle. */
+    derivation: () => derivation,
+    /** The standing contradiction of an address (see foldHolds), or null: it lifts only on a later agreed "created". */
+    derivationHold: (address) => holds.get(low(address)) || null,
     lastGood: (address) => good.get(low(address)) || null,
     /** Every token's baseline, per scope (snapshotOf): the probe wallet by its name only. */
     snapshots: () => Object.fromEntries(good),

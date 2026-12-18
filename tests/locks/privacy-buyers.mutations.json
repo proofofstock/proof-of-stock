@@ -1,0 +1,16 @@
+{
+  "_finding": "Owner, 18.12, and the outside review of #630: /privacy may say only what the code and the host config hold. apps/privacy-page.test.mjs ties each claim to its source; each mutation below makes a claim false and the test must turn red.",
+  "target": "apps/stocks-impostor-buyers.mjs",
+  "runner": [
+    "node",
+    "apps/privacy-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a buyer's address reaches what is published",
+      "find": "    items.set(a, { buyers: count(v.buyers),",
+      "replace": "    items.set(a, { buyer: v.buyer, buyers: count(v.buyers),",
+      "expect": "FAIL no buyer's address reaches what the site publishes"
+    }
+  ]
+}

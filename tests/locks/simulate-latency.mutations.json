@@ -1,0 +1,27 @@
+{
+  "target": "apps/stocks-simulate.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-simulate-latency.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the hard deadline answers what it has instead of a typed timeout",
+      "find": "      if (r) return r\n",
+      "replace": "      if (r || true) return r || { status: 200, body: { outcome: 'unknown' } }\n",
+      "expect": "FAIL past the hard deadline: a 503 coded simulation_timeout"
+    },
+    {
+      "name": "a node busy 503 without its cause",
+      "find": "error: NODE_BUSY, cause: 'node_busy',",
+      "replace": "error: NODE_BUSY,",
+      "expect": "FAIL the minute's node answers spent: cause node_busy"
+    },
+    {
+      "name": "a quote being read is asked again by a second answer",
+      "find": "    if (inflight.has(key)) {",
+      "replace": "    if (false) {",
+      "expect": "FAIL two answers at once for the same buy make the calls of one"
+    }
+  ]
+}

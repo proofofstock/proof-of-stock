@@ -32,7 +32,7 @@
     },
     {
       "name": "/scan is not counted as a page",
-      "find": "      analytics.load(clientIp(req), req.headers, '/scan')",
+      "find": "      analytics.load(clientIp(req), req.headers, '/scan', req.url)",
       "replace": "      void 0",
       "expect": "FAIL the visit counter has the page view and the scan's outcome as a kind"
     },

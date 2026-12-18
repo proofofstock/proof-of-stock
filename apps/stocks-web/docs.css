@@ -563,6 +563,8 @@ body.sx { --sx-gap: 12px; --sx-b0: color-mix(in srgb, var(--accent-hi) 30%, tran
 .nw-source { margin-top: 8px; }
 .nw-source a, .nw-tok a { color: var(--accent-hi); text-decoration: none; }
 .nw-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--glass); }
+.rc-wrap { margin: 0 0 14px; }
+.rc-proof a { color: var(--accent-hi); }
 .nw-table { width: 100%; border-collapse: collapse; font: var(--fs-table-dense)/1.45 var(--mono); }
 .nw-table th { text-align: left; color: var(--faint); font-weight: 400; padding: 9px 8px; vertical-align: bottom; border-bottom: 1px solid var(--line); white-space: nowrap; position: sticky; top: 0; background: var(--glass); }
 .nw-table th.n, .nw-table td.n { text-align: right; font-variant-numeric: tabular-nums; }

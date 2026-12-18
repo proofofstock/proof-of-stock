@@ -1,0 +1,40 @@
+{
+  "_finding": "Coordinator, 18.12: /tokenlist-impostors.json answered 404 because a look-alike's decimals came only from the pool book. Decimals are now read from the chain with symbol and name (text_evidence) and by a bounded hourly filler (scripts/stocks/impostor-decimals.mjs), and /record and /history never link a list that does not answer 200. Each mutation below breaks one of those and its test must turn red.",
+  "target": "apps/stocks-record.mjs",
+  "runner": [
+    "node",
+    "apps/track-record.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the hub links the impostor list while it fills",
+      "find": "impostorListPhrase({ impostors: false, denylist: lists.denylist })",
+      "replace": "`<a href=\"${IMPOSTOR_LIST_PATH.slice(1)}\">${IMPOSTOR_LIST_PATH}</a> has no entry it can serve right now`",
+      "expect": "FAIL /record never links to a path that does not answer 200"
+    },
+    {
+      "name": "the hub heading links the impostor list unconditionally",
+      "find": "lists.impostors ? IMPOSTOR_LIST_PATH.slice(1) : lists.denylist ? 'denylist.json' : 'history#track-record'",
+      "replace": "IMPOSTOR_LIST_PATH.slice(1)",
+      "expect": "FAIL no list answers: the hub links none"
+    },
+    {
+      "name": "no /denylist.json while it fills",
+      "find": "${denylist ? `; until then the look-alikes of the last 14 days are in <a href=\"denylist.json\">/denylist.json</a>` : ''}",
+      "replace": "",
+      "expect": "FAIL ...it says the list is filling"
+    },
+    {
+      "name": "/history links the impostor list unconditionally",
+      "find": "  if (impostors) return `<a href",
+      "replace": "  if (true) return `<a href",
+      "expect": "FAIL /history: the same"
+    },
+    {
+      "name": "the hub links /tokenlist.json while it is not served",
+      "find": "'/tokenlist.json is not served right now (an issuer list is not fresh)'",
+      "replace": "'<a href=\"tokenlist.json\">/tokenlist.json</a> is not served right now'",
+      "expect": "FAIL no list answers: the hub links none"
+    }
+  ]
+}

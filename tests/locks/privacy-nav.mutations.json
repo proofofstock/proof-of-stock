@@ -1,0 +1,16 @@
+{
+  "_finding": "Owner, 18.12: /privacy may say only what the code and the host config hold. apps/privacy-page.test.mjs ties each claim to its source; each mutation below makes a claim false and the test must turn red.",
+  "target": "apps/stocks-nav.mjs",
+  "runner": [
+    "node",
+    "apps/privacy-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the footer loses the Privacy link",
+      "find": "    Object.freeze({ id: 'privacy', label: 'Privacy', href: 'privacy' }),\n",
+      "replace": "",
+      "expect": "FAIL the footer links it"
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "_finding": "18.12: catalogues find /pricing and /terms: the footer links both, the sitemap lists both, /openapi.json names /terms as its terms of service.",
+  "target": "apps/x402-discovery.mjs",
+  "runner": [
+    "node",
+    "apps/pricing-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "/openapi.json names no terms",
+      "find": "      termsOfService: `${origin}/terms`,\n",
+      "replace": "",
+      "expect": "FAIL /openapi.json names /terms as its terms of service"
+    }
+  ]
+}

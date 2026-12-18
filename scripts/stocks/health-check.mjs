@@ -26,6 +26,7 @@
 // STOCKS_ROOT_ROBINHOOD, the token datasets from POS_TOKEN_DATASET_BASE and POS_TOKEN_DATASET_ROBINHOOD, defaults in
 // scripts/stocks/data-roots.mjs)
 import fs from 'node:fs'
+import crypto from 'node:crypto'
 import path from 'node:path'
 import { isEntryPoint } from '../lib/invoked-directly.mjs'
 import { installRpcUsage } from '../lib/rpc-usage.mjs'
@@ -93,6 +94,20 @@ export function evaluate ({ status, siteError = null, runs = {}, prevRuns = {}, 
     if (Number.isInteger(b20.third_streak)) {
       const degraded = b20.third_streak >= B20_PAIR_DEGRADED_CYCLES
       put('b20:base:pair', degraded, degraded ? `Base: one of the B20 reader's two RPCs has given no usable head for ${b20.third_streak} cycles in a row; the third RPC stands in. One more failure leaves the reader blind.` : 'Base: both RPCs of the B20 pair give a usable head again.')
+    }
+    // Base's B20 precompile against Coinbase's list (evm/core/stocks/b20-derivation.mjs): a listed record the precompile,
+    // read on two RPCs at one block, does not give for Coinbase's factory and its salt is held (sources_disagree). Told at
+    // once, like a list conflict: either the salt table is wrong or the chain contradicts the list. A listed record with no
+    // salt pinned is told in the daily message: the table wants a rebuild (scripts/stocks/b20-salts.mjs --write).
+    const dv = b20.derivation
+    if (dv && Number.isInteger(dv.sources_disagree)) {
+      put('b20:base:derivation', dv.sources_disagree > 0, dv.sources_disagree > 0
+        ? `Base: ${dv.sources_disagree} record(s) on Coinbase's list are not given by Base's B20 precompile for Coinbase's factory and their pinned salt (first ${dv.first_disagree || 'unknown'}, block ${dv.block ?? '?'}). They are held as sources_disagree, never green. Check the salt table, then the issuer's list.`
+        : 'Base: no record on Coinbase\'s list is contradicted by the B20 precompile any more.')
+      // Dark: the precompile checked nothing for some listed token for DERIVE_DARK_CYCLES cycles in a row (one RPC, two
+      // that disagree, calls that revert). A standing hold stays, but a new contradiction would not be seen.
+      if (Number.isInteger(dv.dark_cycles)) put('b20:base:derivation-dark', dv.dark_cycles >= DERIVE_DARK_CYCLES, dv.dark_cycles >= DERIVE_DARK_CYCLES ? `Base: the B20 precompile has not been read for every listed token for ${dv.dark_cycles} cycles in a row (state ${String(dv.state).slice(0, 20)}, ${dv.unavailable ?? '?'} record(s) unchecked). Holds already made stay; a new contradiction is not seen until it reads again.` : 'Base: the B20 precompile is read for every listed token again.')
+      if (Number.isInteger(dv.salt_unknown)) put('b20:base:salts', dv.salt_unknown > 0, dv.salt_unknown > 0 ? `Base: ${dv.salt_unknown} record(s) on Coinbase's list have no salt in evm/core/stocks/b20-salts.json, so the B20 precompile cannot recompute their address (salt_unknown, which holds nothing). Rebuild the table: node scripts/stocks/b20-salts.mjs --write, in a PR.` : 'Base: every listed record has a salt pinned again.')
     }
     put('b20:base:blind', blind, blind ? `Base: the B20 transfer rules have not been read from both RPCs ${Number.isFinite(okAt) ? 'for ' + Math.round((now - okAt) / 60000) + ' min' : 'since the site started'}${b20.last_error ? ' (' + String(b20.last_error).slice(0, 40) + ')' : ''}. Passports say unknown and no change is seen until a read succeeds.` : 'Base: the B20 transfer rules are read again.')
   }
@@ -426,6 +441,8 @@ export const B20_RETRY_WAIT_MAX_S = 30
 export const B20_RUN_BUDGET_MS = 60_000
 /** A reader whose last successful cycle is older than this is blind: four refresh cycles. */
 export const B20_BLIND_S = 20 * 60
+/** Cycles in a row in which Base's B20 precompile checked nothing for some listed token before stp-health tells it (15 min). */
+export const DERIVE_DARK_CYCLES = 3
 /** Cycles in a row (5 minutes each) in which the third RPC stood in for one of the B20 pair before the pair is told as degraded. */
 export const B20_PAIR_DEGRADED_CYCLES = 12
 
@@ -929,6 +946,25 @@ export function anchorChecks ({ newestDay, error = null, now, maxDays = ANCHOR_M
     : 'the daily anchoring runs again.' }]
 }
 
+// The site file nginx loads on the host (deployment/nginx/proofofstock.xyz.conf says how it is installed), and the
+// release's own copy. 18.12: the host's copy was two days behind, so POST /api/scan got nginx's 403 and /scan said it
+// could not reach the server. Both are only read.
+export const NGINX_SITE_FILE = '/etc/nginx/sites-enabled/proofofstock.xyz'
+export const NGINX_RELEASE_FILE = 'deployment/nginx/proofofstock.xyz.conf'
+/** A file's sha256, hex. Throws when it cannot be read. */
+export const fileSha256 = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
+/**
+ * The live nginx site file against the current release's: two sha256 values. One that could not be read is no check
+ * (null: the caller names it among what was not checked), never an alert and never a pass.
+ */
+export function nginxChecks ({ live, release, liveFile = NGINX_SITE_FILE }) {
+  if (!/^[0-9a-f]{64}$/.test(live || '') || !/^[0-9a-f]{64}$/.test(release || '')) return null
+  const behind = live !== release
+  return [{ key: 'nginx:config', bad: behind, text: behind
+    ? `nginx config behind the release: the live site file (${liveFile}, sha256 ${live.slice(0, 12)}…) is not this release's ${NGINX_RELEASE_FILE} (${release.slice(0, 12)}…). A route the release added answers nginx's 403 until the file is installed: cp, nginx -t, reload (deployment/RELEASING.md).`
+    : 'the live nginx config is the release\'s again.' }]
+}
+
 /** A backup run can succeed and then fail its check or prune: that error must not wait for the success to age. */
 export function backupErrorChecks ({ status }) {
   const err = status && status.last_error ? String(status.last_error).slice(0, 120) : null
@@ -952,16 +988,24 @@ export function restartChecks ({ counts = {}, prev = {} }) {
 export const SITEMAP_UNDATED_MAX = 3
 /**
  * The last sitemap build's dating (/api/status/sitemap, apps/stocks-web.mjs tokenDates): a ticker whose dating throws
- * gets no lastmod, and a throw for every ticker would drop them all without a word (outside review, 18.12). No build
- * yet, or an answer in another shape: no check.
+ * gets no lastmod, and a throw for every ticker would drop them all without a word (outside review, 18.12). The site up
+ * but the dating not answering, or answering in another shape, is a check gone blind and says so, as the faults and
+ * payments checks do (outside review, 18.12); the site down is site:down's. No build yet: only that read check.
  */
-export function sitemapChecks ({ dating }) {
-  if (!dating || dating.built !== true || !Number.isInteger(dating.undated) || !Number.isInteger(dating.tickers)) return []
+export function sitemapChecks ({ dating, siteUp = true }) {
+  if (!siteUp) return []
+  const built = dating && dating.built === true && Number.isInteger(dating.undated) && Number.isInteger(dating.tickers)
+  const readable = Boolean(built || (dating && dating.built === false))
+  const out = [{ key: 'stale:sitemap-status', bad: !readable, text: readable
+    ? 'the sitemap dating answers again.'
+    : 'the site answers, but /api/status/sitemap does not, or not in the shape this check reads: undated ticker pages are not being watched.' }]
+  if (!built) return out
   const bad = dating.undated > SITEMAP_UNDATED_MAX
   const why = String(dating.error || 'an error').replace(/[^\w .:-]/g, '').slice(0, 40)
-  return [{ key: 'stale:sitemap-dates', bad, text: bad
+  out.push({ key: 'stale:sitemap-dates', bad, text: bad
     ? `the last sitemap build left ${dating.undated} of ${dating.tickers} ticker pages without a lastmod: dating them threw (${why}). The web log has a [sitemap] line from the first build that did.`
-    : 'the sitemap dates its ticker pages again.' }]
+    : 'the sitemap dates its ticker pages again.' })
+  return out
 }
 
 /** The payments status: the site up but its payments status not answering is a check that went blind, not a pass. */
@@ -1190,6 +1234,15 @@ if (isEntryPoint(import.meta.url)) {
   let newestDay = null, anchorError = null
   try { newestDay = newestManifestDay(process.env.STP_ANCHOR_DIR || '/var/lib/stp-anchors') } catch (e) { anchorError = (e && e.code) || String(e) }
   checks.push(...anchorChecks({ newestDay, error: anchorError, now }))
+  let nginxNotChecked = null
+  {
+    const liveFile = process.env.STP_NGINX_SITE_FILE || NGINX_SITE_FILE
+    const sha = (f) => { try { return fileSha256(f) } catch (e) { return { error: (e && e.code) || 'unreadable' } } }
+    const live = sha(liveFile), release = sha(path.join(RELEASE_ROOT, NGINX_RELEASE_FILE))
+    const nc = nginxChecks({ live: typeof live === 'string' ? live : null, release: typeof release === 'string' ? release : null, liveFile })
+    if (nc) checks.push(...nc)
+    else nginxNotChecked = `the nginx config against the release (${typeof live === 'string' ? '' : liveFile + ': ' + live.error}${typeof live !== 'string' && typeof release !== 'string' ? ', ' : ''}${typeof release === 'string' ? '' : NGINX_RELEASE_FILE + ': ' + release.error})`
+  }
   const { execFileSync } = await import('node:child_process')
   const counts = {}
   for (const u of WATCHED_UNITS) { try { const v = execFileSync('systemctl', ['show', '-p', 'NRestarts', '--value', u], { encoding: 'utf8', timeout: 5000 }).trim(); counts[u] = /^\d+$/.test(v) ? Number(v) : null } catch (_) { counts[u] = null } }
@@ -1201,6 +1254,7 @@ if (isEntryPoint(import.meta.url)) {
   checks.push(...unitRecoveryChecks({ states: activeStates, siteUp: Boolean(status) }))
   // A timer that silently stopped firing (owner, 09.12): told at once (scripts/stocks/timer-checks.mjs).
   const notChecked = []
+  if (nginxNotChecked) notChecked.push(nginxNotChecked)
   try {
     const tc = timerChecks({ timers: readTimers(), now })
     checks.push(...tc.checks)
@@ -1249,8 +1303,8 @@ if (isEntryPoint(import.meta.url)) {
   const fc = faultChecks({ faults: faultsAnswer, prev: pst.faults, now: Date.now() })
   checks.push(...fc.checks)
   let dating = null
-  try { const r = await fetch(site + '/api/status/sitemap', { signal: AbortSignal.timeout(10_000) }); if (r.ok) dating = await r.json() } catch (_) { /* the site check says it is down */ }
-  checks.push(...sitemapChecks({ dating }))
+  try { const r = await fetch(site + '/api/status/sitemap', { signal: AbortSignal.timeout(10_000) }); if (r.ok) dating = await r.json() } catch (_) { /* not answering, or not JSON: sitemapChecks says so while the site is up */ }
+  checks.push(...sitemapChecks({ siteUp: Boolean(status), dating }))
   if (status && !faultsAnswer) notChecked.push('the faults simulate_buy served (/api/status/faults did not answer)')
   else if (faultsAnswer && !faultCounts(faultsAnswer)) notChecked.push('the faults simulate_buy served (/api/status/faults answered in a shape this check does not read)')
   // The counts in a row live in this file: one that cannot be written would make "two in a row" never come, silently.

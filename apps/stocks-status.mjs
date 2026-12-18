@@ -270,7 +270,8 @@ function proofsSection ({ chains, lists, anchor, heartbeat, now }) {
   return rows.length ? `<section class="st-chain st-proofs"><h2>Lists, feeds and proofs</h2>${rows.join('')}</section>` : ''
 }
 
-export function statusPage ({ chains, now, version, assets, usage = null, lists = undefined, anchor = undefined, agents = undefined, heartbeat = undefined }) {
+// record (optional): the HTML of the freshness history and the accuracy lab (apps/stocks-record.mjs statusRecordPart).
+export function statusPage ({ chains, now, version, assets, usage = null, lists = undefined, anchor = undefined, agents = undefined, heartbeat = undefined, record = '' }) {
   const { overall, rows } = statusOf(chains)
   const headline = { ok: 'All systems up to date', late: 'Some data is running late', down: 'Part of the data is not updating' }[overall]
   const sub = { ok: 'Issuer lists, prices, transfer rules and the impostor lists are all within their schedule.', late: 'The passport still answers; some numbers are older than usual.', down: 'The passport still answers, with older data where a part has stopped. Each answer carries its own age.' }[overall]
@@ -296,6 +297,7 @@ export function statusPage ({ chains, now, version, assets, usage = null, lists 
     <div class="st-hero ${overall}"><span class="st-dot big" aria-hidden="true"></span><div><h1>${esc(headline)}</h1><p>${esc(sub)}</p></div></div>
     <div class="st-grid">${byChain}</div>
     ${proofsSection({ chains, lists, anchor, heartbeat, now })}
+    ${record}
     ${usageSection(usage, agents, now)}
     <p class="st-note">Checked ${esc(new Date(now).toISOString().slice(0, 16).replace('T', ' '))} UTC · refreshes every minute · v${esc(version)} · for code: <a href="api/status">/api/status</a></p>
   </main>

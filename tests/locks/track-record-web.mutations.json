@@ -1,0 +1,34 @@
+{
+  "_finding": "Owner and coordinator, 18.12: the track record on /history and /status shows only what the service's own files hold, computed live. apps/track-record.test.mjs ties each figure to its source file; each mutation below makes a figure, a rule or a privacy line false and the test must turn red.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/track-record.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the impostor list leaves the public window",
+      "find": "[c, publicWindow(pub[c].items, { now: now() })]))\n    const decimals",
+      "replace": "[c, pub[c].items]))\n    const decimals",
+      "expect": "FAIL /tokenlist-impostors.json: the look-alike of the last"
+    },
+    {
+      "name": "/history drops each case's anchor",
+      "find": "historyPage({ store: history, pools: poolStore, record: historyRecord(), chain: hc,",
+      "replace": "historyPage({ store: history, pools: poolStore, chain: hc,",
+      "expect": "FAIL /history: the case links the anchor manifest"
+    },
+    {
+      "name": "/status drops the freshness history",
+      "find": "heartbeat: heartbeatAnswer(healthHeartbeat, now()), record: statusRecordPart(",
+      "replace": "heartbeat: heartbeatAnswer(healthHeartbeat, now()), recordOff: statusRecordPart(",
+      "expect": "FAIL /status: the freshness history and the accuracy section"
+    },
+    {
+      "name": "llms.txt drops the impostor list",
+      "find": "    `- [Impostor token list](${origin}/tokenlist-impostors.json):",
+      "replace": "    `- [Impostor token list](${origin}/x.json):",
+      "expect": "FAIL llms.txt names the hub, the impostor list"
+    }
+  ]
+}

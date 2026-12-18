@@ -1,0 +1,46 @@
+{
+  "_finding": "Owner, 18.12: /privacy may say only what the code and the host config hold. apps/privacy-page.test.mjs ties each claim to its source; each mutation below makes a claim false and the test must turn red.",
+  "target": "apps/stocks-privacy-page.mjs",
+  "runner": [
+    "node",
+    "apps/privacy-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the page says logs are kept a week",
+      "find": "export const LOG_DAYS = 3",
+      "replace": "export const LOG_DAYS = 7",
+      "expect": "FAIL the days the page says"
+    },
+    {
+      "name": "the page drops the error log's exception",
+      "find": "  p('The error log is the exception.",
+      "replace": "  p('The error log, too.",
+      "expect": "FAIL where the error log is at nginx's default level, the page names the exception"
+    },
+    {
+      "name": "the page forgets the session storage flag",
+      "find": " The home page keeps one flag in the tab\\'s session storage so its opening animation plays once per visit.",
+      "replace": "",
+      "expect": "FAIL ...as the page says"
+    },
+    {
+      "name": "the page names a field the log does not keep away",
+      "find": "never the page you came from (the Referer) and ",
+      "replace": "",
+      "expect": "FAIL ...never the query, the Referer or the browser's name, as the page says"
+    },
+    {
+      "name": "another contact address",
+      "find": "export const PRIVACY_CONTACT = 'hello@proofofstock.com'",
+      "replace": "export const PRIVACY_CONTACT = 'hello@proofofstock.xyz'",
+      "expect": "FAIL the contact is the one the site shows"
+    },
+    {
+      "name": "a link into Legal that lands nowhere",
+      "find": "more('who-our-servers-talk-to',",
+      "replace": "more('who-we-talk-to',",
+      "expect": "FAIL every link into Legal lands on a heading Legal has"
+    }
+  ]
+}

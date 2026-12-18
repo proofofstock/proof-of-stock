@@ -59,6 +59,8 @@ const HTTP_ONLY = new Set([
   '`the ${t.missing.join(\' and \')} issuer list has not been read in the last ${REGISTRY_FRESH_S / 60} minutes; no token list is given from an old copy`',
   "'the token list failed its own schema check and is withheld'", '`the ${unread.join(\' and \')} list of flags could not be checked against the issuer list right now`',
   "'the list failed its own check and is withheld'", "'no list with this hash: neither read recently nor in the archive'", // /tokenlist, /denylist, /lists
+  '`the ${t.missing.join(\' and \')} list of flags could not be checked against the issuer list right now`', "'the impostor token list failed its own schema check and is withheld'", // /tokenlist-impostors.json
+  '`no look-alike first seen in the last ${PUBLIC_WINDOW_DAYS} days can be listed with its decimals right now; a token list needs one entry at least`',
   "'give address or addresses, not both'", "'addresses needs at least one address'", '`addresses[${bad}] must be 0x followed by 40 hex characters`',
   '`give chain and address, for example ${example} (the route is described at ${docsUrl})`', // /api/verify query parsing
   "'paid passes are not enabled on this server'", "'date needs a chain'", "'until must be an ISO time'", "'event must be one of opened, kind_changed, listed, gone'",

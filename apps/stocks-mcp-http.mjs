@@ -32,10 +32,10 @@ import { PROMPTS, getPrompt } from './mcp-prompts.mjs'
 import { WALLET_VERDICTS } from './stocks-wallet-scan.mjs'
 import { TICKER, TICKER_REFUSALS, tickerToolResult, tickerBodyToolResult } from '../evm/core/stocks/ticker-arg.mjs'
 import { withNextResult, withFix, messageWithFix } from './next-steps-web.mjs'
-import { heldError, HOLD_REASONS } from '../evm/core/stocks/listing-hold.mjs'
+import { heldError, OWN_SENTENCE_REASONS } from '../evm/core/stocks/listing-hold.mjs'
 
 /** Why a record has no verdict, in the words verify gives: a new listing in its hold says so, never "the chain does not back it". */
-const heldWhy = (reason) => (HOLD_REASONS.includes(reason) ? heldError(reason).replace(/^no verdict( yet)?: /, '') : 'the issuer\'s list names it, but the chain does not back it')
+const heldWhy = (reason) => (OWN_SENTENCE_REASONS.includes(reason) ? heldError(reason).replace(/^no verdict( yet)?: /, '') : 'the issuer\'s list names it, but the chain does not back it')
 
 export const SUPPORTED_VERSIONS = Object.freeze(['2025-06-18', '2025-03-26', '2024-11-05'])
 

@@ -24,7 +24,7 @@
 import { siteBar, siteFoot } from './stocks-nav.mjs'
 import { cashtag, copiesWords, stamp } from './stocks-impostor-card.mjs'
 import { usdWords, REAL_BUYERS_NOTE, boughtFew, boughtSumShown, BOUGHT_MIN_LOOKALIKES } from './stocks-impostor-buyers.mjs'
-import { PUBLIC_WINDOW_DAYS, KEY_CONTACT, KEY_PRICE_USDC, KEY_INCLUDES } from './stocks-impostors-public.mjs'
+import { PUBLIC_WINDOW_DAYS, KEY_CONTACT, KEY_PRICE_USDC } from './stocks-impostors-public.mjs'
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 export const CHAIN_LABEL = Object.freeze({ base: 'Base', robinhood: 'Robinhood Chain' })
@@ -242,9 +242,8 @@ const ageWords = (s) => (s >= 5400 ? `${Math.round(s / 3600)} h` : `${Math.max(1
 function keyBox () {
   return `<section class="ir-key" id="key" aria-labelledby="key-title">
       <h2 id="key-title">Older look-alikes: a 30-day key</h2>
-      <p>This page names the look-alikes first seen in the last ${PUBLIC_WINDOW_DAYS} days, and counts all of them. A 30-day key, planned at ${KEY_PRICE_USDC} USDC as one x402 payment with no renewal and not on sale yet, opens:</p>
-      <ul>${KEY_INCLUDES.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
-      <p>To be told when it is on sale, or to try it early: <a href="mailto:${esc(KEY_CONTACT)}?subject=${encodeURIComponent('Impostor Report 30-day key')}">${esc(KEY_CONTACT)}</a>. Any one contract is still checked free, whatever its age, on the <a href="./">home page</a> or with <code>check_before_buy</code>, and up to 50 at once with <code>/api/verify?addresses=</code>.</p>
+      <p>The names and cases older than ${PUBLIC_WINDOW_DAYS} days, for 30 days: ${KEY_PRICE_USDC} USDC, one x402 payment with no renewal, not on sale yet. Write to <a href="mailto:${esc(KEY_CONTACT)}?subject=${encodeURIComponent('Impostor Report 30-day key')}">${esc(KEY_CONTACT)}</a>.</p>
+      <p>Any contract is checked free on the <a href="./">home page</a>, and up to 50 at once with <code>/api/verify?addresses=</code>.</p>
     </section>`
 }
 
@@ -334,7 +333,8 @@ export function impostorsPage ({ chains, chain = null, sort = 'recent', row = nu
   const table = ordered.length
     ? `<div class="ir-wrap"><table class="ir-table">
     <caption class="sr">Look-alike stock tokens first seen in the last ${PUBLIC_WINDOW_DAYS} days${chain ? ` on ${esc(CHAIN_LABEL[chain] || chain)}` : ''}, ${sort === 'reach' ? 'by reach' : 'newest first'}</caption>
-    <thead><tr><th scope="col" class="ir-n">#</th><th scope="col">Imitates${note(2)}</th><th scope="col">Look-alike${note(3)}</th><th scope="col">Chain</th><th scope="col">Copies${note(5)}</th><th scope="col">First seen${note(4)}</th><th scope="col"><span class="sr">Case</span></th></tr></thead>
+    <colgroup><col class="c-n"><col class="c-imit"><col class="c-fake"><col class="c-chain"><col class="c-kind"><col class="c-seen"><col class="c-go"></colgroup>
+    <thead><tr><th scope="col" class="ir-n">#</th><th scope="col">Imitates${note(2)}</th><th scope="col">Look-alike${note(2)}</th><th scope="col">Chain</th><th scope="col">Copies${note(2)}</th><th scope="col">First seen${note(3)}</th><th scope="col"><span class="sr">Case</span></th></tr></thead>
     <tbody>
     ${ordered.slice(0, limit).map((r, i) => tableRow(r, i + 1)).join('\n    ')}
     </tbody>
@@ -397,18 +397,16 @@ export function impostorsPage ({ chains, chain = null, sort = 'recent', row = nu
     <section class="ir-method" aria-labelledby="method-title">
       <h2 id="method-title">Methodology</h2>
       <ol>
-        <li id="m-1">Every token contract our collector saw on the chain is compared with the issuer's own list: Coinbase's on Base, Robinhood's on Robinhood Chain. The list is rebuilt every hour.</li>
-        <li id="m-2">A contract is listed when it is not on that list and its symbol is a listed, distinctive issuer symbol (<code>NVDAc</code>), its name ends the way the issuer names its tokens (<code>… Robinhood Token</code>), or its whole name is a listed company's name. A token that only borrows a bare ticker is counted, not listed.</li>
-        <li id="m-3">A claim with evidence, not a verdict on intent. An address the issuer lists later, or another issuer lists, leaves the report when it is served; with the issuer's list not fresh, nothing is shown.</li>
-        <li id="m-4"><b>First seen</b>: when our collector first saw the contract. The table names the look-alikes first seen in the last ${PUBLIC_WINDOW_DAYS} days; the figures count the whole list.</li>
-        <li id="m-5"><b>Reach</b> ranks the most copied stocks first, counted over the whole list, then the newest.</li>
-        <li id="m-6"><b>Who bought them</b>, the totals above: distinct wallets that bought a look-alike from a DEX pool, read from the chain every hour: a pool sent it out and was paid in the same transaction. The wallet that ends up holding it counts, never a router it passed through; the deployer's own purchases do not count. Dollars: stablecoins at $1, ETH at its price when the hour's run read it. Of those wallets, the <b>likely real</b> ones did not get it from a pool and hand it back to one within an hour (bots and wash trades do, again and again), did not do both in one block or trade it more than 50 times, and are not the creator's: the address that created it, the deployer our dataset names, and wallets they sent it to. Only their dollars are shown: what every wallet paid counts round trips, and is not a loss. A real holder who sold within the hour is left out too, so the second number leans low. No wallet address is published, and no count per look-alike. While the chain's history of purchases is still being read back, the totals are a lower bound, and the header says so.</li>
+        <li id="m-1">Each token contract is checked against the issuer's own list (Coinbase on Base, Robinhood on Robinhood Chain), rebuilt every hour.</li>
+        <li id="m-2">Listed when it is off that list and copies a listed symbol, the issuer's naming or a company's name: a claim with evidence, not a verdict on intent.</li>
+        <li id="m-3"><b>First seen</b>: when our collector saw it; the table names the last ${PUBLIC_WINDOW_DAYS} days, the figures count all. <b>Reach</b>: the most copied stocks first.</li>
+        <li id="m-4"><b>Who bought them</b>: wallets that bought from a DEX pool, and the likely real ones; fewer than 3 bought on a chain, no totals. No wallet address is published, and no count per look-alike.</li>
       </ol>
-      <p>The full rules: <a href="docs/explanation/methodology.md#how-impostors-are-detected">how impostors are detected</a>. Every case, dated and append-only: <a href="history">History</a>.</p>
+      <p>The full rules: <a href="docs/explanation/methodology.md#how-impostors-are-detected">how impostors are detected</a>.</p>
     </section>
     <section class="ir-data" aria-label="Data and citation">
-      <p><b>Data</b> <a href="api/impostors">/api/impostors</a> (JSON) · <a href="denylist.json">/denylist.json</a>: the look-alikes first seen in the last ${PUBLIC_WINDOW_DAYS} days, and the counts of all · free to reuse with a link. The rest: <a href="#key">a 30-day key</a>.</p>
-      <p><b>Case archive</b> <a href="history">History</a>: the cases of the last days, dated and append-only.</p>
+      <p><b>Data</b> <a href="api/impostors">/api/impostors</a> (JSON) · <a href="denylist.json">/denylist.json</a>: the last ${PUBLIC_WINDOW_DAYS} days, free to reuse with a link.</p>
+      <p><b>Case archive</b> <a href="history">History</a>, dated, append-only.</p>
       <p><b>Cite as</b> Proof of Stock, <i>Impostor Report</i>, ${esc(stamp(asOf).toLowerCase().replace(/^(\d+) (\w)/, (m, d, c) => `${Number(d)} ${c.toUpperCase()}`))}, ${esc(url.replace(/^https?:\/\//, ''))}</p>
     </section>
     <p class="st-note">Built ${esc(utc(now))} · rebuilt every few minutes · facts with their time and source, not advice. Proof of Stock never trades and never asks for a wallet.</p>

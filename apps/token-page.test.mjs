@@ -244,6 +244,9 @@ console.log('another address: "not authorized" only where that list was read and
   const whole = noneOf(v.filter((x) => x.status !== 'held'))
   check('"none flagged" speaks for the lists only when no listing is held', whole.includes('The issuer lists we read name no NVDA token at an address not on this page.') && noneOf(v).startsWith('None flagged in the last 14 days;') && !noneOf(v).includes('issuer lists we read'), noneOf(v))
   check('"none flagged" never rules on a contract it has not seen', !/not authorized|is on none of/.test(whole) && whole.includes('A contract we have not seen is neither cleared nor flagged here.'), whole)
+  const flagged = { items: [{ chain: 'base', address: '0x' + 'f7'.repeat(20) }], unavailable: [] }
+  const someOf = (vs) => tokenFaq({ ticker: 'NVDA', versions: vs, lookalikes: flagged, missing: [], staleCo: [] }).find((f) => /not authorized by the issuer\?$/.test(f.q))?.a || ''
+  check('flagged look-alikes: "none is authorized" only when no listing is held', someOf(v.filter((x) => x.status !== 'held')).endsWith('so none is authorized by the issuer.') && someOf(v).startsWith('In the last 14 days we have flagged 1 look-alike') && !/authorized|issuer's published list/.test(someOf(v)), someOf(v))
 }
 
 console.log('served')

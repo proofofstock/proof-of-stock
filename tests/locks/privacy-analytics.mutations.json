@@ -1,0 +1,28 @@
+{
+  "_finding": "Owner, 18.12, and the outside review of #630: /privacy may say only what the code and the host config hold. apps/privacy-page.test.mjs ties each claim to its source; each mutation below makes a claim false and the test must turn red.",
+  "target": "apps/stocks-analytics.mjs",
+  "runner": [
+    "node",
+    "apps/privacy-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "old visit files are never deleted",
+      "find": "      if (m && m[1] < cutoff) fs.rmSync(path.join(dir, f), { force: true })\n",
+      "replace": "",
+      "expect": "FAIL a visit day's file is deleted after"
+    },
+    {
+      "name": "an unlisted utm_source is kept as itself",
+      "find": "return SOURCE_BY_NAME.get(n) || 'other'",
+      "replace": "return SOURCE_BY_NAME.get(n) || n",
+      "expect": "FAIL a utm_source is kept as a label from a fixed list"
+    },
+    {
+      "name": "a crawler is kept by its user agent",
+      "find": "{ bot: botLabel(String(headers['user-agent'] || '').slice(0, 300)) }",
+      "replace": "{ bot: String(headers['user-agent'] || '').slice(0, 300) }",
+      "expect": "FAIL a crawler is kept by its published name"
+    }
+  ]
+}

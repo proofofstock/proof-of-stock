@@ -111,7 +111,9 @@ export function robinhoodHeadOf (sim, now) {
 // Pool life states (evm/core/stocks/pool-life.mjs) of a pool that already fell.
 export const POOL_DOWN_STATES = Object.freeze(['drained', 'gone'])
 /** The B20 reasons for an unread rule set that simulate_buy carries, and the list locks' reasons that contradict a listing. */
-export const CONTRADICTED = Object.freeze(['factory_conflict', 'issuer_prefix_mismatch'])
+// sources_disagree: two RPCs agreed at one block that Coinbase's factory did not create the listed address, on Base's B20
+// precompile (evm/core/stocks/b20-derivation.mjs): the chain contradicts the list, so deny, never "ask again later".
+export const CONTRADICTED = Object.freeze(['factory_conflict', 'issuer_prefix_mismatch', 'sources_disagree'])
 /** Why a rule is `ok: null`: a fixed enum, never free text. */
 export const UNKNOWN_REASONS = Object.freeze([
   'registry_unavailable', 'listing_not_backed_yet', 'not_reached', 'passport_unavailable', 'no_reference', 'reference_age_unknown',
@@ -358,7 +360,7 @@ function listedRule (sim, input) {
   const v = sim.verdict || {}
   const proof = listProofOf(sim)
   // checked_issuers and coverage_note (evm/core/stocks/coverage.mjs) ride with registries_checked: what a not_listed covers.
-  const ev = { registries_checked: v.registries_checked ?? null, checked_issuers: v.checked_issuers ?? null, ...(v.coverage_note ? { coverage_note: v.coverage_note } : {}), list_proof: proof }
+  const ev = { registries_checked: v.registries_checked ?? null, checked_issuers: v.checked_issuers ?? null, ...(v.coverage_note ? { coverage_note: v.coverage_note } : {}), list_proof: proof, ...(v.base_precompile ? { base_precompile: v.base_precompile } : {}) }
   // An answer about another address never reaches here: answerBound turns every rule to answer_mismatch first.
   // Listed by another issuer on this chain: not the chain's own issuer's listing, and not checked here. Unknown.
   const co = coListingOf(input, sim)
@@ -1038,7 +1040,7 @@ export function assembleNoVerdict ({ input, body, now, links = {} }) {
   const b = body || {}
   const contradicted = CONTRADICTED.includes(b.reason)
   const listed = b.reason && b.reason !== 'registry_unavailable'
-    ? r('issuer_listed', contradicted ? false : null, { value: null, evidence: { held_reason: b.reason, held_since: b.held_since ?? null, issuer_factory: b.issuer_factory ?? null }, reason: contradicted ? 'listing_contradicted' : 'listing_not_backed_yet' })
+    ? r('issuer_listed', contradicted ? false : null, { value: null, evidence: { held_reason: b.reason, held_since: b.held_since ?? null, issuer_factory: b.issuer_factory ?? null, ...(b.base_precompile ? { base_precompile: b.base_precompile } : {}) }, reason: contradicted ? 'listing_contradicted' : 'listing_not_backed_yet' })
     : r('issuer_listed', null, { evidence: { registry_age_s: b.registry_age_s ?? null }, reason: 'registry_unavailable' })
   const rules = [listed, ...RULE_NAMES.slice(1).map((n) => (enforcedOf(n, input.policy) ? notReached(n) : r(n, null, { reason: 'turned_off' })))].map((x) => ({ ...x, enforced: enforcedOf(x.rule, input.policy) }))
   const decision = decisionOf(rules)

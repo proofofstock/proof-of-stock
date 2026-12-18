@@ -1,0 +1,28 @@
+{
+  "_finding": "Coordinator, 18.12: /tokenlist-impostors.json answered 404 because a look-alike's decimals came only from the pool book. Decimals are now read from the chain with symbol and name (text_evidence) and by a bounded hourly filler (scripts/stocks/impostor-decimals.mjs), and /record and /history never link a list that does not answer 200. Each mutation below breaks one of those and its test must turn red.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/track-record.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the filler's file is not read",
+      "find": "new Map([...(impostorDecimalsBook.get(chain) || new Map()), ...caseDecimals(chain),",
+      "replace": "new Map([...caseDecimals(chain),",
+      "expect": "FAIL /tokenlist-impostors.json: the look-alike of the last"
+    },
+    {
+      "name": "the case's text_evidence decimals are not read",
+      "find": "new Map([...(impostorDecimalsBook.get(chain) || new Map()), ...caseDecimals(chain),",
+      "replace": "new Map([...(impostorDecimalsBook.get(chain) || new Map()),",
+      "expect": "FAIL ...its decimals from the chain"
+    },
+    {
+      "name": "the hub says the impostor list is served while it is not",
+      "find": "impostors: Boolean(impostorTokenList().body)",
+      "replace": "impostors: true",
+      "expect": "FAIL /history: the same"
+    }
+  ]
+}

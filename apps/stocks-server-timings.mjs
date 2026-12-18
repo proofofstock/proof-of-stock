@@ -20,13 +20,14 @@ import fs from 'node:fs'
 import path from 'node:path'
 import dc from 'node:diagnostics_channel'
 import { performance } from 'node:perf_hooks'
+import { apiGroupOf } from './api-routes.mjs'
 
 const WEBHOOK_HEADER = /(^|[\r\n,])\s*x-pos-signature\b/i
 export const SLOW_MS = 1000
 export const KEEP_DAYS = 30
 const FLUSH_MS = 5 * 60e3
 const LAG_TICK_MS = 100
-const MAX_KEYS = 80 // per table and day: past it, a new name counts as "other"
+const MAX_KEYS = 120 // per table and day: past it, a new name counts as "other"
 const MAX_STARTS = 48 // a day's start times kept; past it, the oldest go (the count of starts goes on)
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/
 const BASE = 2 ** 0.25
@@ -52,8 +53,8 @@ export function percentile (hist, q) {
 const PAGES = new Set(['impostors', 'token', 'docs', 'status', 'history', 'now', 'demo', 'api', 'agent-test', 'stats', 'compare-card', 'lab', 'guard', 'list', 'anchors', 'verify'])
 const STATIC_EXT = /\.(css|js|png|svg|woff2|webmanifest|ico|txt|xml|json|html)$/
 /** The group a request path (under the site's base path, no query) is counted in. A 404 is one group: a scanner's guesses never make new names. */
-// The API's own first words (apps/stocks-web.mjs). Anything else under /api/ is "api/other", whatever a caller sends.
-const API_ROUTES = new Set(['status', 'passport', 'find', 'overview', 'history', 'list', 'verify', 'impostors', 'matrix', 'archive', 'simulate', 'signals', 'agent-test', 'exam', 'pass', 'hit'])
+// The API's own routes, one group each, from the closed list the router is held to (apps/api-routes.mjs). Anything else
+// under /api/ is "api/other", whatever a caller sends.
 
 export function routeGroup (sub, status) {
   // Any refusal (400, 402, 404, 405, 429, …) is one group: a path made up by a caller never becomes a key of its own.
@@ -64,7 +65,7 @@ export function routeGroup (sub, status) {
   if (p === '/badge.svg') return 'badge'
   if (p.startsWith('/.well-known/')) return 'well-known'
   const seg = p.split('/')
-  if (seg[1] === 'api' && seg.length > 2) return API_ROUTES.has(seg[2]) ? 'api/' + seg[2] : 'api/other'
+  if (seg[1] === 'api' && seg.length > 2) return apiGroupOf(p)
   if (seg[1] === 'og' || /\.png$/.test(p)) return 'image'
   if (PAGES.has(seg[1])) return 'page/' + seg[1]
   if (seg.length === 2 && STATIC_EXT.test(p)) return 'static'

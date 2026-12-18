@@ -68,6 +68,10 @@ by design ([PUBLISHING.md](PUBLISHING.md) §1).
    (`git add -A CHANGELOG.md changelog.d`), as "Release 0.11.0" and open the PR.
 2. **Merge and deploy.** On the owner's go, once CI is green: merge, `git fetch`, then
    `STP_HOST=<host> sh scripts/ship.sh <sha>`. The site footer shows the new version.
+   **A release that touches `deployment/nginx/` needs the install step too**, on the owner's word: the deploy does not
+   copy it. Install the release's `proofofstock.xyz.conf` as its header says (`cp`, `nginx -t`, reload). Until then a
+   route it adds answers nginx's 403, and stp-health says `nginx config behind the release` (18.12: /scan was refused
+   this way for a day).
 3. **Export** the deployed commit to `proofofstock/proof-of-stock`, as after every deploy. The export folder holds its
    own `.git`: copy it with `tar cf - --exclude=./.git .`, never over the clone's history.
 4. **The GitHub release**, on the commit just exported:
@@ -106,6 +110,33 @@ by design ([PUBLISHING.md](PUBLISHING.md) §1).
     local, out of git, like every result.
 11. **Done** when four places name the release: the site footer, the latest GitHub release, the MCP registry, and npm
    for the guard's version (or the owner has been told it is staged). Until then the release is not finished.
+
+## A restart drops nothing
+
+Every deploy restarts `stp-web` (`scripts/deploy.sh`), several times a day. Nothing a caller sent is lost in it:
+
+- **The port is systemd's** (`deployment/systemd/stp-web.socket`, installed once by `deployment/CUTOVER.md` "Restarts
+  without a gap"). A connection that arrives while no process serves it waits in the socket's queue and is answered by
+  the next process.
+- **The old process stops well** (`apps/graceful-stop.mjs`): it stops accepting at once, finishes every request it took
+  (each answered with `Connection: close`), and exits. A request still running after `STP_DRAIN_MS` (10 s unset) is cut,
+  so one hung request cannot hold the restart, and the queue behind it, past nginx's 25 s; a request that carries an
+  x402 payment may run on to 140 s, under the unit's `TimeoutStopSec=150`, so a settlement is never cut halfway.
+- **Nothing is sent twice**: nginx never retries a POST (no `non_idempotent`, one app address, no upstream group;
+  `deployment/nginx/nginx-conf.test.mjs`), so a payment is settled by the process that took it or not at all.
+- **Proof**: `apps/graceful-restart.test.mjs` fires steady GETs and in-flight GETs, POSTs and a payment through a
+  restart (a process that never accepts holding the socket, as systemd does) and counts drops: none. Its control, a
+  process that exits at once, drops what it had in flight.
+
+No host step, once the socket is installed. To check it is, on the host:
+
+```sh
+systemctl is-active stp-web.socket                                   # active
+journalctl -u stp-web -n 50 --no-pager | grep 'socket from systemd'  # the server took the socket
+```
+
+If the socket is not active there, every restart refuses connections for the seconds the new process reads the
+registries (nginx answers 502): install it by `deployment/CUTOVER.md` "Restarts without a gap".
 
 ## When an alert fires
 

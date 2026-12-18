@@ -1,0 +1,28 @@
+{
+  "_finding": "18.12: /terms is docs/legal.md's own page word for word; its relative links are written for /terms so they answer as they do from the docs page.",
+  "target": "apps/stocks-terms-page.mjs",
+  "runner": [
+    "node",
+    "apps/pricing-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "links are left as written for the docs page",
+      "find": "      if (!href || SKIP.test(href)) return m",
+      "replace": "      return m",
+      "expect": "FAIL each of its links answers from /terms as it does from /docs/legal.md"
+    },
+    {
+      "name": "an in-page anchor is moved off the page",
+      "find": "const SKIP = /^(?:[a-z][a-z0-9+.-]*:|#|\\/)/i",
+      "replace": "const SKIP = /^(?:[a-z][a-z0-9+.-]*:|\\/)/i",
+      "expect": "FAIL an in-page anchor stays in the page"
+    },
+    {
+      "name": "the title still says Legal",
+      "find": "<title>Terms · Proof of Stock</title>",
+      "replace": "<title>Legal · Proof of Stock Docs</title>",
+      "expect": "FAIL its title says Terms"
+    }
+  ]
+}

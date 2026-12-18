@@ -1,0 +1,40 @@
+{
+  "_finding": "Owner, 18.12: /privacy may say only what the code and the host config hold. apps/privacy-page.test.mjs ties each claim to its source; each mutation below makes a claim false and the test must turn red.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/privacy-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a third-party script host in the CSP",
+      "find": "script-src 'self'; style-src 'self'; font-src 'self'",
+      "replace": "script-src 'self' https://cdn.example.com; style-src 'self'; font-src 'self'",
+      "expect": "FAIL the site's CSP"
+    },
+    {
+      "name": "a page widens the CSP to another host",
+      "find": "SECURITY_HEADERS['content-security-policy'] + \"; frame-src 'self'\"",
+      "replace": "SECURITY_HEADERS['content-security-policy'] + \"; frame-src 'self' https://ads.example.com\"",
+      "expect": "FAIL ...and no page adds another host to it"
+    },
+    {
+      "name": "/privacy is not served",
+      "find": "    if (sub === '/privacy') {",
+      "replace": "    if (sub === '/privacy-off') {",
+      "expect": "FAIL /privacy answers 200"
+    },
+    {
+      "name": "the simulated buy reads a wallet from the URL",
+      "find": "      if (url.searchParams.has('wallet')) return send(res, 400, { error: WALLET_IN_URL }, undefined, SIM_HEADERS)\n",
+      "replace": "",
+      "expect": "FAIL a wallet is never read from a link"
+    },
+    {
+      "name": "a log line writes the request's link",
+      "find": "      log('[scan] failed')",
+      "replace": "      log('[scan] failed ' + req.url)",
+      "expect": "FAIL no log call of ours names a request's link"
+    }
+  ]
+}

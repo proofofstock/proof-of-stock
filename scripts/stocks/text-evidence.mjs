@@ -1,5 +1,5 @@
 // scripts/stocks/text-evidence.mjs: the symbol() and name() a flagged contract returns on chain, at a pinned block, as
-// raw bytes (spec item G, docs ASSAY 1.4). A new case says "this token's symbol copies NVDAc"; until now that symbol came
+// raw bytes, and its decimals() as the number (spec item G, docs ASSAY 1.4). A new case says "this token's symbol copies NVDAc"; until now that symbol came
 // from our collector's files, with no block. Now a new case carries what the contract itself answered, the block, and
 // the command that asks it again.
 //
@@ -10,7 +10,7 @@
 import { multicall, pinBlock, rpcUrlOf, call, ONCHAIN } from './onchain-pools.mjs'
 import { normalizeUntrusted } from '../../evm/core/stocks/untrusted-text.mjs'
 
-const SYMBOL = '95d89b41', NAME = '06fdde03'
+const SYMBOL = '95d89b41', NAME = '06fdde03', DECIMALS = '313ce567'
 export const MAX_PER_RUN = 300
 
 /** ABI string (or bytes32) return data to text, for comparison only; null when it is neither. */
@@ -27,8 +27,16 @@ export function decodeText (hex) {
   return null
 }
 
+/** A decimals() return as the uint8 the token lists format takes, or null when it is not one. */
+export function decodeDecimals (r) {
+  const h = r && r.success ? String(r.data || '').replace(/^0x/, '') : ''
+  if (h.length !== 64 || !/^[0-9a-f]+$/i.test(h)) return null
+  const v = BigInt('0x' + h)
+  return v <= 255n ? Number(v) : null
+}
+
 /**
- * Read symbol() and name() of `addresses` at one block. Returns Map address -> evidence; empty when the chain cannot be
+ * Read symbol(), name() and decimals() of `addresses` at one block. Returns Map address -> evidence; empty when the chain cannot be
  * read (the caller then records no evidence). `collector`: Map address -> { symbol, name } as the collector saw them.
  */
 export async function readTextEvidence ({ chain, chainId = null, addresses, collector = new Map(), fetchImpl = fetch, env = process.env }) {
@@ -39,9 +47,9 @@ export async function readTextEvidence ({ chain, chainId = null, addresses, coll
   if (!cfg || !url || !list.length) return out
   try {
     const block = await pinBlock(fetchImpl, url)
-    const res = await multicall(fetchImpl, url, list.flatMap((a) => [call(a, SYMBOL), call(a, NAME)]), block.number)
+    const res = await multicall(fetchImpl, url, list.flatMap((a) => [call(a, SYMBOL), call(a, NAME), call(a, DECIMALS)]), block.number)
     list.forEach((a, i) => {
-      const s = res[2 * i], n = res[2 * i + 1]
+      const s = res[3 * i], n = res[3 * i + 1], d = res[3 * i + 2]
       const symbolReturn = s && s.success ? s.data : null, nameReturn = n && n.success ? n.data : null
       const seen = collector.get(a) || {}
       const same = (ret, text) => ret != null && normalizeUntrusted(decodeText(ret) || '') === normalizeUntrusted(text || '')
@@ -54,6 +62,8 @@ export async function readTextEvidence ({ chain, chainId = null, addresses, coll
         matches_collector: same(symbolReturn, seen.symbol) && same(nameReturn, seen.name),
         reproduce: `cast call --block ${block.number} ${a} 'symbol()(string)' --rpc-url ${label === 'public' ? url : '<an RPC for this chain>'}`,
         needs_archive_rpc: !cfg.archive,
+        // Kept with the case (coordinator, 19.12): a token list entry needs it, and the chain is the only source.
+        decimals: decodeDecimals(d),
       })
     })
   } catch (_) { return new Map() }

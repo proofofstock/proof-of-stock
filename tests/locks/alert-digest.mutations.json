@@ -14,7 +14,7 @@
     },
     {
       "name": "a bare prefix is enough",
-      "find": "/^stale:(npm-guard|mcp-registry|release|sitemap-dates)$/,",
+      "find": "/^stale:(npm-guard|mcp-registry|release|sitemap-dates|sitemap-status)$/,",
       "replace": "/^stale:/,",
       "expect": "FAIL only the exact keys"
     },

@@ -1,0 +1,28 @@
+{
+  "_finding": "Owner, 18.12: /privacy may say only what the code and the host config hold. apps/privacy-page.test.mjs ties each claim to its source; each mutation below makes a claim false and the test must turn red.",
+  "target": "deployment/nginx/proofofstock.xyz.conf",
+  "runner": [
+    "node",
+    "apps/privacy-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the access log writes the Referer",
+      "find": "log_format pos_access '$remote_addr [$time_local] \"$request_method $uri $server_protocol\" $status $body_bytes_sent';",
+      "replace": "log_format pos_access '$remote_addr [$time_local] \"$request_method $uri $server_protocol\" $status $body_bytes_sent \"$http_referer\"';",
+      "expect": "FAIL the access log's fields are the ones the page names"
+    },
+    {
+      "name": "the access log writes the whole request line",
+      "find": "log_format pos_access '$remote_addr [$time_local] \"$request_method $uri $server_protocol\"",
+      "replace": "log_format pos_access '$remote_addr [$time_local] \"$request\"",
+      "expect": "FAIL the access log's fields are the ones the page names"
+    },
+    {
+      "name": "a server block logs in nginx's combined format",
+      "find": "link like https://www.proofofstock.com/?q=... must not land in the shared log either.\n    access_log /var/log/pos/access.log pos_access;",
+      "replace": "link like https://www.proofofstock.com/?q=... must not land in the shared log either.\n    access_log /var/log/pos/access.log;",
+      "expect": "FAIL ...in every server block"
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "_finding": "Owner, 18.12: /privacy may say only what the code and the host config hold. apps/privacy-page.test.mjs ties each claim to its source; each mutation below makes a claim false and the test must turn red.",
+  "target": "apps/stocks-web/app.js",
+  "runner": [
+    "node",
+    "apps/privacy-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the home page keeps its flag in local storage",
+      "find": "try { store = win.sessionStorage;",
+      "replace": "try { store = win.localStorage;",
+      "expect": "FAIL nothing in local storage or IndexedDB"
+    },
+    {
+      "name": "a second session-storage flag",
+      "find": "      try { store.setItem('pos-intro', '1') } catch (e) { return }",
+      "replace": "      try { store.setItem('pos-intro', '1'); store.setItem('pos-seen', String(Date.now())) } catch (e) { return }",
+      "expect": "FAIL session storage: one flag"
+    },
+    {
+      "name": "a cookie set by the page",
+      "find": "      try { store.setItem('pos-intro', '1') } catch (e) { return }",
+      "replace": "      try { store.setItem('pos-intro', '1'); win.document.cookie = 'pos=1' } catch (e) { return }",
+      "expect": "FAIL no cookie set or read"
+    },
+    {
+      "name": "a cookie set by bracket access",
+      "find": "      try { store.setItem('pos-intro', '1') } catch (e) { return }",
+      "replace": "      try { store.setItem('pos-intro', '1'); win.document['cookie'] = 'pos=1' } catch (e) { return }",
+      "expect": "FAIL no cookie set or read"
+    }
+  ]
+}

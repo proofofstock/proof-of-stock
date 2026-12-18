@@ -1,0 +1,22 @@
+{
+  "_finding": "Owner, 18.12, and the outside review of #630: /privacy may say only what the code and the host config hold. apps/privacy-page.test.mjs ties each claim to its source; each mutation below makes a claim false and the test must turn red.",
+  "target": "scripts/stocks/tg-bot-usage.mjs",
+  "runner": [
+    "node",
+    "apps/privacy-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a day's chat hashes are never deleted",
+      "find": "      if (d < setFrom) { delete state.days[d].chats; sets.delete(d) }\n",
+      "replace": "",
+      "expect": "FAIL ...a day's hashes are gone after"
+    },
+    {
+      "name": "the chat's number itself is kept",
+      "find": "      s.add(chatHash(salt, chatId))",
+      "replace": "      s.add(String(chatId))",
+      "expect": "FAIL the bot's usage file holds counts by kind and hashes, never the chat's number"
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "_finding": "Owner, 18.12, and the outside review of #630: /privacy may say only what the code and the host config hold. apps/privacy-page.test.mjs ties each claim to its source; each mutation below makes a claim false and the test must turn red.",
+  "target": "apps/stocks-demo-page.mjs",
+  "runner": [
+    "node",
+    "apps/privacy-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the Demo Agent connects to a host it does not name",
+      "find": "`connect-src 'self' ${DEMO_HOSTS.join(' ')}`",
+      "replace": "`connect-src 'self' ${DEMO_HOSTS.join(' ')} https://ads.example.com`",
+      "expect": "FAIL every CSP the server sends"
+    }
+  ]
+}

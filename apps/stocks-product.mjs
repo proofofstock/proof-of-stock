@@ -13,12 +13,21 @@
 //                        payments (first-party: the Bazaar autopay, the Checked Buyer demo) are shown apart, labelled,
 //                        and never added to the external count (owner 17.12: no wash trading)
 //
+//
+// Under them, "AI assistants, per week" (owner, 18.12), from the load rows' closed labels (apps/stocks-analytics.mjs):
+//   AI referrals  browser visitors who came from an AI assistant, by the page URL's utm_source label or the assistant's own site
+//                 as the Referer's host, summed over the days (a visitor is a daily pseudonym, so a week cannot count
+//                 people, only visitor-days). Search engines and "other" are shown by name and left out of the number
+//   AI crawlers   page loads by an AI company's crawler or fetcher (BOTS group "ai"), with every crawler by name below
+// A week whose days predate the labels shows no number rather than a zero.
+//
 // Weeks end yesterday: a week with today in it would compare a part of a day with whole ones. The day files are read
 // once each and kept by size and time, so the page reads eight weeks without reading them again.
 import fs from 'node:fs'
 import path from 'node:path'
 import { productOfRows } from '../scripts/stocks/analytics-report.mjs'
 import { USDC_BASE, TRANSFER_TOPIC } from './base-rpc.mjs'
+import { SEARCH_SOURCES, BOT_GROUP } from './stocks-analytics.mjs'
 
 export const WEEKS = 8
 const DAY_MS = 864e5
@@ -63,8 +72,8 @@ export function weeksOf (days, { today, payments = null, firstParty = null, week
   const out = []
   for (let w = weeks - 1; w >= 0; w--) {
     const end = end0 - w * 7 * DAY_MS, start = end - 7 * DAY_MS
-    const apps = new Map(), verdicts = {}, hosts = new Map()
-    let withData = 0
+    const apps = new Map(), verdicts = {}, hosts = new Map(), referrals = new Map(), bots = new Map()
+    let withData = 0, withLabels = 0
     for (let t = start; t < end; t += DAY_MS) {
       const p = byDay.get(isoDay(t))
       if (!p) continue
@@ -72,7 +81,11 @@ export function weeksOf (days, { today, payments = null, firstParty = null, week
       for (const [k, n] of p.apps || []) apps.set(k, (apps.get(k) || 0) + num(n))
       for (const [c, n] of Object.entries(p.verdicts || {})) verdicts[c] = (verdicts[c] || 0) + num(n)
       for (const [h, n] of p.embeds || []) hosts.set(h, (hosts.get(h) || 0) + num(n))
+      if (Array.isArray(p.referrals) && Array.isArray(p.bots)) withLabels++
+      for (const [k, n] of Array.isArray(p.referrals) ? p.referrals : []) referrals.set(k, (referrals.get(k) || 0) + num(n))
+      for (const [k, n] of Array.isArray(p.bots) ? p.bots : []) bots.set(k, (bots.get(k) || 0) + num(n))
     }
+    const byCount = (m) => [...m.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
     const answers = Object.values(verdicts).reduce((a, n) => a + n, 0)
     const warnings = answers - num(verdicts.ok)
     const pays = payments ? payments.filter((p) => p.at >= start && p.at < end) : null
@@ -92,6 +105,12 @@ export function weeksOf (days, { today, payments = null, firstParty = null, week
       fp_payers: fp ? fp.size : null, fp_payments: fpPays ? fpPays.length : null,
       fp_usdc: fpPays ? Math.round(fpPays.reduce((a, p) => a + num(p.value), 0) * 100) / 100 : null,
       fp_top: fp ? ranked(fp) : null,
+      days_with_labels: withLabels,
+      ai_visits: withLabels ? [...referrals].filter(([k]) => k !== 'other' && !SEARCH_SOURCES.has(k)).reduce((a, [, n]) => a + n, 0) : null,
+      top_referrals: byCount(referrals),
+      ai_bot_loads: withLabels ? [...bots].filter(([k]) => BOT_GROUP[k] === 'ai').reduce((a, [, n]) => a + n, 0) : null,
+      bot_loads: withLabels ? [...bots.values()].reduce((a, n) => a + n, 0) : null,
+      top_bots: byCount(bots),
     })
   }
   return out
@@ -288,10 +307,25 @@ export function productBlock ({ weeks, payers = null }) {
       + (cur.fp_top == null ? '' : `<p class="sx-leg">First-party, ours, not counted above</p>`
       + list(cur.fp_top.map((p) => row(`${p.label || 'ours'} · ${shortWallet(p.wallet)}`, `${p.payments} · ${Math.round(p.usdc * 100) / 100} USDC`, shortWallet(p.wallet))), 'no first-party payment this week'))
   const oursNote = payKnown ? `${num(payers.own_wallets)} wallet${num(payers.own_wallets) === 1 ? '' : 's'} of ours kept apart${num(payers.ours_left_out) ? ` (${num(payers.ours_left_out)} transfers in all${num(payers.ours_below_price) ? `, ${num(payers.ours_below_price)} of them under the pass price` : ''})` : ''}${num(payers.below_price) ? ` · ${num(payers.below_price)} under the pass price` : ''}` : ''
+  const labelsOn = (w) => w && w.days_with_labels > 0
+  const aiTiles = [
+    tile('AI referrals', labelsOn(cur) ? String(cur.ai_visits) : '·', `visitor-days from an AI assistant · ${trend(labelsOn(cur) ? cur.ai_visits : null, labelsOn(prev) ? prev.ai_visits : null)}`,
+      weeks.map((w) => (labelsOn(w) ? w.ai_visits : null)), 'AI referrals by week, eight weeks'),
+    tile('AI crawlers', labelsOn(cur) ? String(cur.ai_bot_loads) : '·', `page loads by AI crawlers${labelsOn(cur) ? ` · ${cur.bot_loads} by all bots` : ''} · ${trend(labelsOn(cur) ? cur.ai_bot_loads : null, labelsOn(prev) ? prev.ai_bot_loads : null)}`,
+      weeks.map((w) => (labelsOn(w) ? w.ai_bot_loads : null)), 'Page loads by AI crawlers by week, eight weeks'),
+  ].join('')
+  const srcWord = (k) => (k === 'other' ? 'other (utm_source off the list)' : SEARCH_SOURCES.has(k) ? `${k} (search)` : k)
+  const refs = !labelsOn(cur) ? '<p class="sx-none">not counted before 18.12</p>'
+    : list((cur.top_referrals || []).slice(0, 12).map(([k, n]) => row(srcWord(k), `${n} visitor-day${n === 1 ? '' : 's'}`)), 'no labelled visit this week')
+  const crawlers = !labelsOn(cur) ? '<p class="sx-none">not counted before 18.12</p>'
+    : list((cur.top_bots || []).slice(0, 12).map(([k, n]) => row(`${k} · ${BOT_GROUP[k] || 'other'}`, `${n} load${n === 1 ? '' : 's'}`)), 'no bot this week')
   const card = (title, body, sub) => `<section class="sx-card"><div class="sx-h"><h2>${esc(title)}</h2>${sub ? `<span class="sx-leg">${esc(sub)}</span>` : ''}</div>${body}</section>`
   return `<section class="px" aria-label="Product, per week">
     <div class="px-head"><h2>Product, per week</h2><span class="sx-leg">${esc(span)} UTC, 7 full days · arrows against the 7 before · lines: ${weeks.length} weeks${has(cur) && cur.days_with_data < 7 ? ` · ${cur.days_with_data} of 7 days have a file` : ''}</span></div>
     <div class="sx-kpis px-kpis">${tiles}</div>
     <div class="sx-row c4">${card('Top apps by calls', apps, 'MCP client name, else the user agent’s first word')}${card('Warnings by class', classes, 'verify, passport, check_before_buy, simulate')}${card('Embedding sites', hosts, 'the badge; the CDN caches it 4 h, so hosts, not views')}${card('External payers', wallets, oursNote || 'USDC to the x402 payee on Base')}</div>
+    <div class="px-head px-ai"><h2>AI assistants, per week</h2><span class="sx-leg">same weeks · labels from closed lists only: utm_source, an assistant’s site as Referer host, a crawler’s user-agent token${labelsOn(cur) && cur.days_with_labels < 7 ? ` · ${cur.days_with_labels} of 7 days have labels` : ''}</span></div>
+    <div class="sx-kpis px-kpis">${aiTiles}</div>
+    <div class="sx-row c2">${card('AI referrals by source', refs, 'visitor-days per label; search engines and other shown, not counted as AI')}${card('Crawlers by name', crawlers, 'page loads per crawler label · group: ai, search, preview, seo')}</div>
   </section>`
 }

@@ -23,6 +23,15 @@
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e }
   const act = (v) => document.dispatchEvent(new CustomEvent('pos:act', { detail: { x: 'scan', v } }))
   const short = (a) => a.slice(0, 6) + '…' + a.slice(-4)
+  // The page moves only to show results, and only when they are off screen (owner, 18.12: an error scrolled it down).
+  const bringIn = (e) => { const r = e.getBoundingClientRect(); if (r.top < 0 || r.bottom > window.innerHeight) e.scrollIntoView({ block: 'nearest', behavior: still() ? 'auto' : 'smooth' }) }
+  // Why a scan was refused, in words: a route of ours that answers 403, 404 or 405 is not served right now (18.12: the
+  // live nginx was behind the release and refused POST /api/scan), not a connection that failed.
+  const refusedWords = (status, error) => status === 429 ? 'A few scans a minute are free, and this one is past them: wait a minute and scan again.'
+    : status === 400 && error ? error.replace(/^./, (c) => c.toUpperCase()) + '.'
+      : status === 403 || status === 404 || status === 405 ? 'The scan is not available right now; try again later.'
+        : status === 0 ? 'The scan could not reach the server. Check the connection and try again.'
+          : 'The scan did not work just now; try again in a minute.'
   // A token's symbol as the issuer writes it (NVDAc on Coinbase's list) and the share's ticker it names.
   const tickerOf = (s) => String(s || '').replace(/c$/, '')
 
@@ -168,7 +177,7 @@
     root.classList.remove('is-scanning'); root.classList.add('is-done', 'v-' + kind)
     again.hidden = false
     verdict.focus({ preventScroll: true })
-    verdict.scrollIntoView({ block: 'start', behavior: still() ? 'auto' : 'smooth' })
+    if (kind !== 'error') bringIn(verdict)
     act(kind)
   }
 
@@ -190,7 +199,6 @@
     stage.hidden = false
     phase.textContent = 'Reaching the chain…'
     count.textContent = ''
-    stage.scrollIntoView({ block: 'start', behavior: still() ? 'auto' : 'smooth' })
     const queue = [], errors = []
     let wake = null, ended = false
     let started = false // a line has come: a stream cut after it ends without its verdict, and is said so below
@@ -224,13 +232,14 @@
       if (!o) break
       if (o.t === 'refused') {
         stage.hidden = true; root.classList.remove('is-scanning')
-        showErr(o.status === 429 ? 'A few scans a minute are free, and this one is past them: wait a minute and scan again.' : o.status === 400 && o.error ? o.error.replace(/^./, (c) => c.toUpperCase()) + '.' : 'The scan could not reach the server. Check the connection and try again.')
+        showErr(refusedWords(o.status, o.error))
         act('error')
         refused = true
         break
       }
       if (o.t === 'chain') {
         const s = sceneFor(o.chain, o.targets)
+        bringIn(stage)
         phase.textContent = `Reading ${CHAIN[o.chain]}: the issuers' stock tokens and the look-alikes we know`
         count.textContent = `${o.targets} contracts`
         await sleep(STEP_MS.batch)

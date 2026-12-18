@@ -1,0 +1,76 @@
+{
+  "_finding": "Owner, 18.12: the counter tells AI-assistant traffic apart, by labels from closed lists only. A utm_source off the list is written as \"other\", never as itself; the rest of the query is never written; a bot is written as its crawler label, never its user agent; a browser or a tool gets no bot field; each label maps from what its vendor sends.",
+  "target": "apps/stocks-analytics.mjs",
+  "runner": [
+    "node",
+    "apps/ai-traffic.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "an unlisted utm_source is written as itself",
+      "find": "return SOURCE_BY_NAME.get(n) || 'other'",
+      "replace": "return SOURCE_BY_NAME.get(n) || n",
+      "expect": "FAIL a utm_source outside the list never reaches the file, only \"other\""
+    },
+    {
+      "name": "the query is written beside the label",
+      "find": "src: sourceLabel(url),",
+      "replace": "src: sourceLabel(url), query: String(url),",
+      "expect": "FAIL the rest of the query never reaches the file"
+    },
+    {
+      "name": "the user agent is written as the bot field",
+      "find": "{ bot: botLabel(String(headers['user-agent'] || '').slice(0, 300)) }",
+      "replace": "{ bot: String(headers['user-agent'] || '').slice(0, 300) }",
+      "expect": "FAIL the raw user agent never reaches the file"
+    },
+    {
+      "name": "every load gets a bot field",
+      "find": "...(b.ua_class === 'bot' ? { bot:",
+      "replace": "...(true ? { bot:",
+      "expect": "FAIL a browser load carries no bot field"
+    },
+    {
+      "name": "chatgpt.com is not on the list",
+      "find": "chatgpt: ['chatgpt', 'chatgpt.com',",
+      "replace": "chatgpt: ['chatgpt',",
+      "expect": "FAIL chatgpt.com and its spellings are \"chatgpt\""
+    },
+    {
+      "name": "a token matches inside a word",
+      "find": "new RegExp('(?<![a-z0-9])' + b.token",
+      "replace": "new RegExp(b.token",
+      "expect": "FAIL a label inside a word is not a match"
+    },
+    {
+      "name": "Applebot is tried before Applebot-Extended",
+      "find": "  ['Applebot-Extended', 'applebot-extended', 'ai'],",
+      "replace": "  ['Applebot', 'applebot', 'search'], ['Applebot-Extended', 'applebot-extended', 'ai'],",
+      "expect": "FAIL a longer token is tried before one it contains"
+    },
+    {
+      "name": "an assistant's site is not named",
+      "find": "return Object.hasOwn(AI_HOSTS, h) ? AI_HOSTS[h] : null",
+      "replace": "return null",
+      "expect": "FAIL an assistant's site is named with the same label"
+    },
+    {
+      "name": "a long utm_source is read whole",
+      "find": "  if (v.length > SOURCE_MAX) return 'other'\n",
+      "replace": "",
+      "expect": "FAIL a utm_source past"
+    },
+    {
+      "name": "the first token on the list wins, not the first in the user agent",
+      "find": "if (m && m.index < at)",
+      "replace": "if (m && at === Infinity)",
+      "expect": "FAIL the token a crawler names itself by wins"
+    },
+    {
+      "name": "a tool gets a bot field",
+      "find": "...(b.ua_class === 'bot' ? { bot:",
+      "replace": "...(b.ua_class !== 'browser' ? { bot:",
+      "expect": "FAIL load(): a browser and a tool never carry a bot field"
+    }
+  ]
+}

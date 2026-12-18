@@ -1,0 +1,15 @@
+{
+  "target": "apps/simulate/quote-aerodrome.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-simulate-latency.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the quotes read their own heads again",
+      "find": "      tag = { blockHash: low(given.hash), requireCanonical: true }\n      blockNumber = given.number\n      baseFee = typeof given.baseFee",
+      "replace": "      throw new Error('no head')\n      blockNumber = given.number\n      baseFee = typeof given.baseFee",
+      "expect": "FAIL an answer with its sell-back and its sizes reads the head once"
+    }
+  ]
+}

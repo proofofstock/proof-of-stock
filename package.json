@@ -16,10 +16,14 @@
   "engines": {
     "node": ">=20"
   },
+  "bin": {
+    "proof-of-stock-mcp": "apps/stocks-mcp-stdio.mjs"
+  },
   "scripts": {
     "test": "node scripts/run-tests.mjs",
     "locks": "node scripts/run-locks.mjs",
-    "start": "node apps/stocks-web.mjs"
+    "start": "node apps/stocks-web.mjs",
+    "start:stdio": "node apps/stocks-mcp-stdio.mjs"
   },
   "dependencies": {
     "@noble/curves": "2.5.0",

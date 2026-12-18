@@ -1,0 +1,142 @@
+{
+  "_finding": "Glama lists the public mirror only with a server it can build and run locally (18.12): a stdio entry that starts with no secrets, data or environment, lists exactly the HTTP server's tools, runs them over the public API and passes the site's free-tier refusals and x402 offer on unchanged. The outside audit of #634 (18.12): every JSON-API tool is held equal to the site's own /mcp answer, a refusal of the rate gate is the tool's error result, a batch's rows are matched by address, times are the site's, and the anchor's hash is recomputed, never a mirror's claim.",
+  "target": "apps/stocks-mcp-stdio.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-mcp-stdio.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "it writes a ready line on stderr",
+      "find": "if (isEntryPoint(import.meta.url)) serve(",
+      "replace": "if (isEntryPoint(import.meta.url)) process.stderr.write('ready\\n'), serve(",
+      "expect": "FAIL ...writing JSON-RPC lines only on stdout"
+    },
+    {
+      "name": "it needs a variable to start",
+      "find": "export const ORIGIN = 'https://proofofstock.com'",
+      "replace": "export const ORIGIN = process.env.HOME ? 'https://proofofstock.com' : (() => { throw new Error('no HOME') })()",
+      "expect": "FAIL it starts with an empty environment and answers initialize"
+    },
+    {
+      "name": "its hour window is not the site's",
+      "find": "export const MAX_HOURS = PUBLIC_WINDOW_H",
+      "replace": "export const MAX_HOURS = 72",
+      "expect": "FAIL tools/list equals the HTTP MCP server's tools/list"
+    },
+    {
+      "name": "the search is sent untrimmed",
+      "find": "q: String(args.query || '').trim().slice(0, 64)",
+      "replace": "q: String(args.query || '')",
+      "expect": "FAIL ...from one GET of the public route"
+    },
+    {
+      "name": "the public MCP route's answer keeps its own id",
+      "find": "return { ...r.body, id: msg.id }",
+      "replace": "return r.body",
+      "expect": "FAIL a tool answered by the public API is one tools/call"
+    },
+    {
+      "name": "the v2 header is not read",
+      "find": "const h = r.headers && r.headers.get('payment-required');",
+      "replace": "const h = null;",
+      "expect": "FAIL a paid tool gives the 402 information"
+    },
+    {
+      "name": "a 429 is said as no answer, its wait lost",
+      "find": "export const GATE_STATUSES = Object.freeze([401, 402, 429])",
+      "replace": "export const GATE_STATUSES = Object.freeze([401, 402])",
+      "expect": "FAIL a free-tier refusal (429) is passed on"
+    },
+    {
+      "name": "a request has no timeout",
+      "find": "        signal: AbortSignal.timeout(timeoutMs),\n",
+      "replace": "",
+      "expect": "FAIL a request that does not answer in time"
+    },
+    {
+      "name": "the 402 offer is dropped",
+      "find": "sc.x402 = rpc ? null : b",
+      "replace": "sc.x402 = null",
+      "expect": "FAIL a paid tool gives the 402 information"
+    },
+    {
+      "name": "a refusal of the rate gate is a protocol error, not the tool's result",
+      "find": "return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: message + tail }, { type: 'text', text: JSON.stringify(sc) }], structuredContent: sc, isError: true } }",
+      "replace": "return { jsonrpc: '2.0', id, error: { code: -32000, message, data: sc } }",
+      "expect": "FAIL a paid tool gives the 402 information"
+    },
+    {
+      "name": "the 402 does not say where a pass is bought",
+      "find": "    ? ` This local server sends no payment. A pass bought over x402 at ${PASS_URL} from this machine's IP address covers its calls; a partner key goes in POS_KEY.`\n",
+      "replace": "    ? ''\n",
+      "expect": "FAIL ...saying this server pays nothing and where a pass is bought"
+    },
+    {
+      "name": "the partner key is never sent",
+      "find": "const keyHeader = typeof key === 'string' && key.trim() ? { 'x-pos-key': key.trim() } : {}",
+      "replace": "const keyHeader = {}",
+      "expect": "FAIL a partner key, when given, goes in X-POS-Key"
+    },
+    {
+      "name": "a batch answer in another order is taken as it comes",
+      "find": "x.address.toLowerCase() === String(args.addresses[k]).toLowerCase())",
+      "replace": "true)",
+      "expect": "FAIL a batch answer whose rows do not match the addresses asked (in another order)"
+    },
+    {
+      "name": "the search's time is this machine's clock",
+      "find": "const at = madeAt(r)",
+      "replace": "const at = Date.now()",
+      "expect": "FAIL ...its time the site's (the Date header)"
+    },
+    {
+      "name": "the freshness is aged on this machine's clock",
+      "find": "return freshnessOf(r.body, siteNow(r) ?? now())",
+      "replace": "return freshnessOf(r.body, now())",
+      "expect": "FAIL the stdio answer equals the site's own /mcp answer: get_data_freshness"
+    },
+    {
+      "name": "a cache's Age is not counted",
+      "find": "return d + (Number.isFinite(age) && age > 0 ? age * 1000 : 0)",
+      "replace": "return d",
+      "expect": "FAIL the site's time of an answer counts the Age"
+    },
+    {
+      "name": "the anchor's hash is the mirror's claim",
+      "find": "day: a.day, sha256: a.sha256, root: 'bitcoin',",
+      "replace": "day: a.day, sha256: (() => { try { return JSON.parse(String(files.get(`mirror-${day}.json`))).sha256 || a.sha256 } catch (_) { return a.sha256 } })(), root: 'bitcoin',",
+      "expect": "FAIL ...and its hash is the one recomputed here, not the mirror's claim"
+    },
+    {
+      "name": "a bare verify_anchor takes the index's first day",
+      "find": ".map((/** @type {any} */ d) => d.day).sort().reverse()",
+      "replace": ".map((/** @type {any} */ d) => d.day)",
+      "expect": "FAIL ...a bare call is about the newest day"
+    },
+    {
+      "name": "a file that could not be read is dropped quietly",
+      "find": "              ...(unread.length ? { unread } : {}),\n",
+      "replace": "",
+      "expect": "FAIL ...and a file the index names that could not be read is said"
+    },
+    {
+      "name": "a listed tool goes unmapped",
+      "find": "'get_data_freshness', 'verify_anchor'])",
+      "replace": "'get_data_freshness'])",
+      "expect": "FAIL ...every tool it lists is mapped, once"
+    },
+    {
+      "name": "a passport is asked without its series",
+      "find": "series: args.include_series === true ? 1 : null",
+      "replace": "series: null",
+      "expect": "FAIL the stdio answer equals the site's own /mcp answer: get_stock_passport"
+    },
+    {
+      "name": "the scan's lead is lost",
+      "find": "return { status: 200, body: rest, lead: summary }",
+      "replace": "return { status: 200, body: rest, lead: null }",
+      "expect": "FAIL a scan's"
+    }
+  ]
+}

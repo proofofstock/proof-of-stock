@@ -24,6 +24,7 @@
         "symbol": { "type": ["string", "null"] },
         "impostor": { "type": ["object", "null"] },
         "issuer_factory": { "type": ["object", "null"] },
+        "base_precompile": { "type": ["object", "null"], "description": "Base only: whether Coinbase's factory created the contract, recomputed on Base's B20 factory precompile (state agree, sources_disagree, salt_unknown, unavailable or not_checked)" },
         "use_instead": { "type": ["string", "null"], "pattern": "^0x[0-9a-f]{40}$" },
         "list_proof": { "type": ["object", "null"] },
         "reason": { "enum": ["impostor", "not_listed", "not_minted", "paused", "paused_unknown", "ticker_not_exact", "ticker_ambiguous", "transfers_paused", "issuer_paused"] },

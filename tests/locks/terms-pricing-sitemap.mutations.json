@@ -1,0 +1,16 @@
+{
+  "_finding": "18.12: the sitemap lists /pricing and /terms.",
+  "target": "apps/stocks-seo.mjs",
+  "runner": [
+    "node",
+    "apps/pricing-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "not in the sitemap",
+      "find": "'/privacy', '/pricing', '/terms']",
+      "replace": "'/privacy']",
+      "expect": "FAIL the sitemap lists /pricing and /terms"
+    }
+  ]
+}

@@ -31,12 +31,6 @@
       "expect": "FAIL a successful answer that is not the Quoter"
     },
     {
-      "name": "the base fee is made up when the header has none",
-      "find": "    baseFee = QTY.test(String(head.baseFeePerGas)) ? BigInt(head.baseFeePerGas) : null",
-      "replace": "    baseFee = QTY.test(String(head.baseFeePerGas)) ? BigInt(head.baseFeePerGas) : 10000000n",
-      "expect": "FAIL the base fee comes from the block header"
-    },
-    {
       "name": "a failed getPool is read as no pool",
       "find": "    if (!pool) { unreadable++; return }",
       "replace": "    if (!pool) { const poolR = res[p.poolAt + (p.meta ? i : 2 * i)]; if (poolR && poolR.success) unreadable++; return }",
@@ -83,30 +77,6 @@
       "find": "    block_number: Number.isSafeInteger(blockNumber) ? blockNumber : null,\n",
       "replace": "",
       "expect": "FAIL the quote names the block it was read at"
-    },
-    {
-      "name": "the block number is read off by one",
-      "find": "blockNumber = Number(BigInt(head.number))",
-      "replace": "blockNumber = Number(BigInt(head.number)) + 1",
-      "expect": "FAIL the quote names the block it was read at"
-    },
-    {
-      "name": "the quote is read at the head itself, not PIN_BEHIND under it",
-      "find": "    const want = BigInt(top.number) - BigInt(PIN_BEHIND)\n",
-      "replace": "    const want = BigInt(top.number)\n",
-      "expect": "FAIL a node a block behind the one that named latest"
-    },
-    {
-      "name": "a \"not here yet\" answer is not asked again",
-      "find": "attempt >= NOT_YET_TRIES",
-      "replace": "attempt >= 1",
-      "expect": "FAIL a node that has not reached the pinned block yet"
-    },
-    {
-      "name": "a null for a block by number is not read as \"not here yet\"",
-      "find": "  if (j && !j.error && j.result === null && method === 'eth_getBlockByNumber') throw new Error('rpc: block not found')\n",
-      "replace": "",
-      "expect": "FAIL a node that has not reached the pinned block yet"
     },
     {
       "name": "the batch at the pinned hash is not asked again when the node has not got it",

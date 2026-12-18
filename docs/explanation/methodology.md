@@ -336,6 +336,26 @@ same rule above. The site reads the result and makes no outbound call for a name
   time, the token is kept without one until a later run reads it. The ceiling on kept tokens stops the cursor and
   raises an alarm; nothing over it is dropped quietly. (Post-deploy audit, 2026-12-09.)
 
+**The Impostor Report page** (`/impostors`) keeps its notes to one line each (owner, 2026-12-18). The rules they
+stand for, in full:
+
+- A flag is a claim with evidence, not a verdict on intent. An address the issuer lists later, or another issuer
+  lists, leaves the report when it is served; with the issuer's list not fresh, the page shows nothing.
+- **First seen** is when our collector first saw the contract. The table names the look-alikes first seen in the last
+  14 days; the figures count the whole list. **Reach** ranks the most copied stocks first, counted over the whole
+  list, then the newest.
+- **Who bought them**, the totals in the header: distinct wallets that bought a look-alike from a DEX pool, read from
+  the chain every hour: a pool sent it out and was paid in the same transaction. The wallet that ends up holding it
+  counts, never a router it passed through; the deployer's own purchases do not count. Dollars: stablecoins at $1, ETH
+  at its price when the hour's run read it. Of those wallets, the **likely real** ones did not get it from a pool and
+  hand it back to one within an hour (bots and wash trades do, again and again), did not do both in one block or trade
+  it more than 50 times, and are not the creator's: the address that created it, the deployer our dataset names, and
+  wallets they sent it to. Only their dollars are shown: what every wallet paid counts round trips, and is not a loss.
+  A real holder who sold within the hour is left out too, so the second number leans low. A chain with fewer than 3
+  bought look-alikes shows no totals, since a sum over one or two would be their own figures. No wallet address is
+  published, and no count per look-alike. While the chain's history of purchases is still being read back, the totals
+  are a lower bound, and the header says so.
+
 **Disputing a flag.** Rows are added and closed by these rules only. Every row of `/denylist.json` carries a
 `dispute` link (an e-mail with the address in the subject). The maintainers decide a dispute and record the decision in
 a dated, append-only log in the repository, `denylist/decisions.jsonl`, by an ordinary reviewed pull request (public at
@@ -526,7 +546,7 @@ answer it touches: [rules that hold with nothing to read](#evidence-exception). 
 
 | Claim | Evidence | Without it |
 |---|---|---|
-| `listed`, `in_registry` | [`list_proof`](../reference/passport.md#field-list_proof): the issuer list, its SHA-256 and a command to recompute it, and [`issuer_factory`](../reference/passport.md#field-issuer_factory): the factory's creation event. What you can recompute yourself is narrower than what the proof names, see below | no verdict: `/verify` answers 503 |
+| `listed`, `in_registry` | [`list_proof`](../reference/passport.md#field-list_proof): the issuer list, its SHA-256 and a command to recompute it, [`issuer_factory`](../reference/passport.md#field-issuer_factory): the factory's creation event, and on Base [`base_precompile`](../reference/passport.md#field-base_precompile): the address recomputed on Base's B20 precompile. What you can recompute yourself is narrower than what the proof names, see below | no verdict: `/verify` answers 503 |
 | `minted: true` | the issuer's own supply field (Coinbase `total_supply`) | `minted: null`. Robinhood reports no supply, so nothing here says a Robinhood token is minted |
 | `premium` | `latest.price_evidence`: the pool read at a block, with a command to repeat it ([how](#evidence-for-each-price)) | `price_evidence: { evidence: "none" }`: an aggregator alone priced it, so the premium is a figure with its source and time, not a proof |
 
@@ -545,6 +565,9 @@ The passport shows `latest.price_evidence` from 12.11. A reading recorded before
 - **The factory, in part.** `issuer_factory.created: true` names the factory's event (`block`, `tx`, `log_index`): any
   explorer shows it. `created: false` is an absence up to `checked_to_block`; checking it means reading every creation
   log of the factory, and the answer gives no command for that.
+- **Base's B20 precompile, all of it.** `base_precompile` names the `salt` and the `block`: `getB20Address(0,
+  0x4ba3e29e254f25e94e61c4c9d67b37027331534d, salt)` on `0xb20f000000000000000000000000000000000000`, asked of any Base
+  node at that block, gives the token's address, and `isB20Initialized(token)` gives true. Two calls, no trust in us.
 - **Ondo's list on Robinhood Chain: nothing.** Ondo publishes its list as a file, not an API we can point a command at,
   so its `list_proof` has `reproduce: null` and `reproduce_unavailable` says why, and no factory check is made for its
   tokens yet (`issuer_factory: null`).
@@ -602,6 +625,27 @@ What anyone can check today is the manifest's place in time, and the issuer list
 Keeping one answer, rather than checking the whole service, is a different thing:
 [Keep a receipt of a check](../how-to/keep-a-receipt.md).
 
+<a id="base-precompile"></a>
+## What we read from Base's own B20 precompiles
+
+B20 tokens run as precompiles inside Base's node (since the Beryl upgrade, mainnet 25.06.2026; docs.base.org,
+specifications/b20). We cite that infrastructure as a source and keep our reading beside it. Every read is an `eth_call`
+on two RPCs of different operators at one block, and none is a paid call:
+
+| Precompile | Call | What we take from it | Where it shows |
+|---|---|---|---|
+| B20 factory `0xb20f000000000000000000000000000000000000` | `getB20Address(ASSET, Coinbase's factory, salt)` and `isB20Initialized(token)` | whether Coinbase's factory created the token: only that factory can create a token at the address it gives | `base_precompile` on `/verify`, MCP verify and check, and the passport |
+| Policy registry `0x8453000000000000000000000000000000000002` | `policyExists`, `isAuthorized`, and on the token `policyId`, `isPaused` | the issuer's transfer rules and pauses | `latest.transfers`, `simulate_buy` ([below](#b20-transfer-rules)) |
+
+What the precompile does not say: who issues the stock. `isB20(token)` checks only the address prefix, and anyone may
+create a B20 token, so `isB20` or `isB20Initialized` alone is true for an impostor's B20 token too. We never read
+`isB20` for a verdict. The issuer's own list decides listed; the factory derivation can only take a listing back to "no
+verdict" (`sources_disagree`) when, at one block on two RPCs, the precompile does not give the listed address for
+Coinbase's factory and its pinned salt; that stands until two RPCs agree, at a later block, that the factory created
+it. When the precompile cannot be read for a record it never contradicted, the verdict is what it would be without it.
+Chainlink's feeds over Coinbase's tokens are prices (`oracles` on the passport), not a statement about who issued a
+token, and Chainlink publishes no product over B20 as such.
+
 <a id="b20-transfer-rules"></a>
 ## The issuer's on-chain transfer rules (B20)
 
@@ -629,6 +673,17 @@ journal; the chain is what a swap meets. When a token's rules change between two
 (sent by our health check, which holds the alert settings; the site itself holds none); it changes no verdict. A
 reading is as old as the block it was read at, by the block's own time. Robinhood Chain tokens are not B20, and their pause stays what Robinhood's
 list says.
+
+<a id="on-chain-guard"></a>
+## The on-chain guard (testnet only)
+
+Everything above is checked by our service, off chain. PosGuard is the same identity question asked on chain, by a
+contract, at the moment another contract calls it: it reads the issuer's own factory live, and our keys can only stop
+buying for a while, never make a token pass. It is deployed on **Base Sepolia, a testnet only**, for public testing
+before an outside audit. It protects nothing yet, its tokens are worthless test tokens, and it pins testnet stand-ins
+where Coinbase's and Dinari's factories would be. The testnet contract is
+`0xAc9c9e13bB406632a33a928A88C6F9Ae19E71933` on Base Sepolia. What it proves, what it does not, and every address are in
+`docs/guard-registry.md` ("PosGuard on Base Sepolia (testnet)") in the public repository. It is not on any mainnet.
 
 <a id="assumptions"></a>
 ## Assumptions
