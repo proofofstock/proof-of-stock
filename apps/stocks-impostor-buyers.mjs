@@ -87,6 +87,35 @@ export function boughtTotals (stats, addresses) {
     as_of: stats.as_of }
 }
 
+/**
+ * The fewest bought look-alikes a chain needs before its totals are published (owner, 18.12, "hide below 3"). A sum over
+ * one look-alike is that look-alike's own figure, and over two nearly so; under this a chain says "fewer than 3" and no
+ * figure. A chain where none was bought keeps its zeros: they say nothing about any one look-alike.
+ */
+export const BOUGHT_MIN_LOOKALIKES = 3
+export const BOUGHT_FEW_NOTE = `Fewer than ${BOUGHT_MIN_LOOKALIKES} look-alikes on this chain were bought, so its totals are not shown: a sum over one or two would be their own figures.`
+
+/** True when a chain's totals are over 1 or 2 bought look-alikes, so not published. */
+export function boughtFew (b) {
+  return Boolean(b) && Number.isInteger(b.lookalikes_bought) && b.lookalikes_bought > 0 && b.lookalikes_bought < BOUGHT_MIN_LOOKALIKES
+}
+
+/** A chain's totals as published: as they are, or "fewer than 3" with no figure in it. */
+export function boughtPublic (b) {
+  if (!boughtFew(b)) return b
+  return { fewer_than: BOUGHT_MIN_LOOKALIKES, note: BOUGHT_FEW_NOTE, as_of: b.as_of ?? null }
+}
+
+/**
+ * Whether the sum over several chains may be published. It may not when the chains hidden as few add up to 1 or 2
+ * bought look-alikes: the sum less the chains shown would be their figure again. So the overall total stays whenever
+ * no chain is hidden, or the hidden ones together pass the same floor.
+ */
+export function boughtSumShown (list) {
+  const few = (list || []).filter(boughtFew).reduce((s, b) => s + b.lookalikes_bought, 0)
+  return few === 0 || few >= BOUGHT_MIN_LOOKALIKES
+}
+
 /** "$1,234" (whole dollars from $10, cents under), for the page and the picture. */
 export function usdWords (x) {
   if (!(typeof x === 'number' && Number.isFinite(x))) return '?'

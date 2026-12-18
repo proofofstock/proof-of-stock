@@ -159,6 +159,12 @@
 .dm-cand.ok .dm-c-badge { color: #04130a; background: var(--ok); }
 .dm-cand.warn { border-left-color: var(--warn); }
 .dm-cand.warn .dm-c-badge { color: var(--warn); }
+/* The short list (owner, 17.12): a row it hides is hidden though .dm-cand is a grid, and the button counts the rest. */
+.dm-cand[hidden] { display: none; }
+.dm-more { align-self: flex-start; margin: 8px 0 0; padding: 7px 12px; border: 1px solid var(--glass-3, rgba(255,255,255,.14)); border-radius: 999px; color: var(--soft); background: var(--glass-2); font: 600 var(--fs-xs)/1.2 var(--mono); cursor: pointer; }
+.dm-more:hover { color: var(--text); }
+.dm-more:focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; }
+.dm-more[hidden] { display: none; }
 
 /* Proof of Stock's own card: the blue of the brand, and its credit */
 .dm-card.pos .dm-body { border-left-color: var(--accent-hi); background: color-mix(in srgb, var(--accent) 10%, var(--glass-2)); }

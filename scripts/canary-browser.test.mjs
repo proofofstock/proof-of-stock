@@ -77,6 +77,7 @@ if (!hasBrowser) {
         </script></main></body></html>`,
       '/impostors': () => mode.impostors === 'down' ? null
         : head + `<main style="max-width:900px;margin:auto"><div class="ir-wrap" style="overflow-x:${mode.impostors === 'clipped' ? 'hidden' : 'auto'}"><table class="ir-table"><tbody>${Array.from({ length: 4 }, (_, i) => `<tr><td>row ${i}</td><td style="white-space:nowrap">${wide}</td></tr>`).join('')}</tbody></table></div></main></body></html>`,
+      '/scan': () => head + '<main style="max-width:880px;margin:auto"><form><input id="sc-wallet"></form></main></body></html>',
       '/now': () => head + '<main>' + [['base', 2], ['robinhood', mode.now === 'one-empty' ? 0 : 1]].map(([id, n]) => `<section class="nw-chain" id="${id}"><table class="nw-now"><tbody>${'<tr><td>x</td></tr>'.repeat(n)}</tbody></table></section>`).join('') + '</main></body></html>',
       '/demo': () => head + `<main><p id="dm-noscript">needs script</p><button class="dm-chip" data-ticker="NVDA">NVIDIA</button><button id="dm-run">run</button><button class="dm-view" data-view="trader">trader</button><ul id="dm-log"></ul><script>
           document.getElementById('dm-noscript').hidden = true
@@ -88,8 +89,9 @@ if (!hasBrowser) {
             if (m === 'fell-back-rpc') console.error("Access to fetch at 'https://mainnet.base.org/' from origin 'https://proofofstock.com' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.")
             document.getElementById('dm-log').insertAdjacentHTML('beforeend', (fell ? '<li class="dm-card warn" data-fallback="market_search"><span class="dm-who">Found</span><div class="dm-body"><p>The market search did not answer this browser.</p></div></li>'
                 + card('Original', 'warn', 'With the market search out, I ask the issuer-listed search.') + (m === 'fell-back-stopped' ? card('Stopped', 'warn', 'The issuer-listed search could not be read, so I do not buy.') : card('Passport', 'ok', 'NVDAc, Issuer-listed.'))
+              : m === 'warn-original' ? card('Original', 'warn', 'The search missed the issuer\\'s own NVDA, so I ask the issuer-listed search.') + card('Passport', 'ok', 'NVDAc, Issuer-listed.')
               : card('Original', 'ok', 'The original: NVDAc, found by Proof of Stock.'))
-              + (m === 'good' || m === 'limited-no-fallback' || m === 'fell-back' || m === 'fell-back-rpc' ? card('Quote', 'ok', 'Proof of Stock\\'s simulated buy: inside my limit.') + card('Swap', 'sim', 'Swap simulated.')
+              + (m === 'good' || m === 'limited-no-fallback' || m === 'fell-back' || m === 'fell-back-rpc' || m === 'warn-original' ? card('Quote', 'ok', 'Proof of Stock\\'s simulated buy: inside my limit.') + card('Swap', 'sim', 'Swap simulated.')
                 : card('Quote', 'warn', 'The simulated buy could not be made: busy.') + card('Stopped', 'warn', 'I stop here.')))
             e.target.disabled = false }, 200) })
         </script></main></body></html>`,
@@ -109,7 +111,7 @@ if (!hasBrowser) {
       check('...while a page with nothing cut stays green', at(r, /^\/ fits/).length === 2 && at(r, /^\/ fits/).every((x) => x.ok), JSON.stringify(r))
       mode.impostors = 'scrolls'
       r = await quiet(['overflow'])
-      check('...and the same table in a box that scrolls is held whole: green', r.length === 4 && r.every((x) => x.ok), JSON.stringify(r))
+      check('...and the same table in a box that scrolls is held whole: green', r.length === 6 && r.every((x) => x.ok), JSON.stringify(r))
       mode.home = 'wide'
       r = await quiet(['overflow'])
       check('...a page wider than the window is red, naming the element past the edge', at(r, /^\/ fits a 390/).every((x) => !x.ok && /page \d+ px in 390; div to 2000/.test(x.detail)) && at(r, /^\/ fits a 1280/).every((x) => !x.ok), JSON.stringify(at(r, /^\/ fits/)))
@@ -136,6 +138,11 @@ if (!hasBrowser) {
       mode.demo = 'fell-back-rpc'
       r = await quiet(['demo'])
       check('...and after a fallback, a refusal of Base\'s RPC is still an error: only the search\'s own is forgiven', at(r, /no console error/).every((x) => !x.ok && /mainnet\.base\.org/.test(x.detail)), JSON.stringify(r))
+      // A warn Original card is a pass only after the market search fell back (outside review of #603): without the
+      // fallback's mark, the original was not found by the search, and the rest of the run going well does not change that.
+      mode.demo = 'warn-original'
+      r = await quiet(['demo'])
+      check('...a warn Original card with no fallback said is red, though NVDAc shows later and the buy is simulated', at(r, /finds NVIDIA's original/).length === 1 && at(r, /finds NVIDIA's original/).every((x) => !x.ok) && at(r, /reaches the simulated buy/).length === 1 && at(r, /reaches the simulated buy/).every((x) => x.ok), JSON.stringify(r))
       mode.demo = 'refused'
       r = await quiet(['demo'])
       check('..."The simulated buy could not be made", then a stop: the buy is red, words or not', at(r, /reaches the simulated buy/).length === 1 && at(r, /reaches the simulated buy/).every((x) => !x.ok), JSON.stringify(r))

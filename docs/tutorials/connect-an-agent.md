@@ -32,7 +32,7 @@ on Enterprise/Edu, an admin can grant it. Not on mobile.
 2. Select the plus button, then **Add custom MCP server**.
 3. Name it `Proof of Stock`. Under **Connection**, paste `https://proofofstock.com/mcp` as the server URL.
 4. For authentication, choose **No authentication**.
-5. Tick **I understand and want to continue**, then select **Create as a plugin**. You should see the thirteen tools.
+5. Tick **I understand and want to continue**, then select **Create as a plugin**. You should see the fourteen tools.
 6. Install the plugin. In a new chat, type `@` and pick it.
 
 ### Claude Code
@@ -96,8 +96,8 @@ curl -s https://proofofstock.com/mcp \
   -d '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | jq -r '.result.tools[].name'
 ```
 
-You should see thirteen names: `check_before_buy`, `verify_stock_tokens`, `find_stock_token`, `get_stock_passport`,
-`compare_venues`, `list_recent_impostors`, `verify_anchor`, `simulate_buy`, `list_largest_gaps`, `list_stock_tokens`,
+You should see fourteen names: `check_before_buy`, `verify_stock_tokens`, `find_stock_token`, `get_stock_passport`,
+`scan_wallet`, `compare_venues`, `list_recent_impostors`, `verify_anchor`, `simulate_buy`, `list_largest_gaps`, `list_stock_tokens`,
 `get_address_on_date`, `list_recent_signals` and `get_data_freshness`. Each is described in [the tools reference](../reference/tools.md).
 Six of them had shorter names before 08.12.2026 (`stock_passport`, `recent_impostors` and others); a client that still
 calls those gets the same answer; an old name goes only after 30 days in a row with no call by it, and not before

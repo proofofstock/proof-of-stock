@@ -4,8 +4,9 @@
 //                                  [--expect-token 0x…] [--expect-chain base|robinhood] [--expect-nonce 0x…]
 //                                  [--expect-buy-ok] [--allow-test-keys]
 //
-// --expect-buy-ok: exit 0 only for a statement whose action is buy_ok. Without it, exit 0 says the statement is ours and
-// sound, whatever it says: a valid "impostor, do_not_buy" exits 0 too. A script that buys on exit 0 passes it.
+// Exit 0 is kept for a valid statement whose action is buy_ok. A valid statement with any other action (an impostor,
+// do_not_buy, ask_human) is exit 5, so a script that buys on exit 0 fails closed without any flag.
+// --expect-buy-ok: a statement whose action is not buy_ok is invalid (exit 1, expect_buy_ok) instead of exit 5.
 // --expect-nonce: the nonce you sent with the request; a statement made for another request (or none) is invalid.
 // --allow-test-keys: trust a key file whose stage is "test". Without it such a key is unknown (exit 3, test_stage):
 // a test key has no standing, and the golden vectors' test key is public. Every key we serve today is a test key.
@@ -25,6 +26,8 @@
 //   3  unknown key: well formed, but the signer is not in the key file, or the key file is stage "test" and
 //      --allow-test-keys was not given
 //   4  could not check: a bad argument, the file or the key file could not be read, or anything else went wrong
+//   5  valid, not a buy: everything as for 0, but the action is not buy_ok (the statement is ours and sound, and it
+//      does not allow a buy)
 // A signature proves Proof of Stock said it, not that it is true. Node 20 or newer, no dependencies beyond the repo's.
 import fs from 'node:fs'
 import { verifyVerdict, readKeySet, CHAIN_IDS } from '../evm/core/stocks/signed-verdict.mjs'
@@ -32,6 +35,7 @@ import { isEntryPoint } from './lib/invoked-directly.mjs'
 
 export const DEFAULT_KEYS_URL = 'https://proofofstock.com/.well-known/pos-verdict-keys.json'
 export const COULD_NOT_CHECK = 4
+export const NOT_A_BUY = 5
 const KEYS_MAX_BYTES = 64 * 1024
 
 /** The statement inside whatever was saved: the statement, a signed_verdict, or an answer carrying one. */
@@ -119,7 +123,10 @@ async function check (argv, { fetchImpl = fetch, nowS = () => Math.floor(Date.no
   // A key file that is not one (null, an extra field, an unknown status or stage) says nothing about the statement.
   try { readKeySet(keys) } catch (_) { return { exit: COULD_NOT_CHECK, lines: ['could not check: the key file is not a key file (keyset_invalid)'] } }
   const r = verifyVerdict(statement, { keys, nowS: o.now != null ? Number(o.now) : nowS(), expectToken: o.expectToken, expectChain: o.expectChain, expectNonce: o.expectNonce, expectBuyOk: o.expectBuyOk, allowTestStage: o.allowTestStage })
-  const lines = [`${r.status} (exit ${r.exit}): ${r.reason}`]
+  // Valid and not buy_ok is its own exit, so exit 0 can only ever mean "valid, and it allows a buy" (outside review,
+  // 17.12). The library's own result stays 0 for any valid statement; only this command's exit code says it.
+  const exit = r.exit === 0 && statement.message.action !== 'buy_ok' ? NOT_A_BUY : r.exit
+  const lines = [`${r.status} (exit ${exit}): ${r.reason}`]
   if (r.signer) lines.push(`signer ${r.signer}${r.reason === 'test_stage' ? ', in a key file of stage "test" (pass --allow-test-keys to trust it)' : r.status === 'unknown_key' ? ', not in the key file' : ''}`)
   if (r.exit === 0 || r.exit === 2) {
     const m = statement.message
@@ -127,10 +134,10 @@ async function check (argv, { fetchImpl = fetch, nowS = () => Math.floor(Date.no
     lines.push(`block ${m.blockNumber} ${m.blockHash}; issued ${new Date(Number(m.issuedAt) * 1000).toISOString()}, expires ${new Date(Number(m.expiresAt) * 1000).toISOString()}`)
     lines.push(`lists: ${m.lists.map((l) => `${l.issuer} ${l.listHash.slice(0, 18)}… read ${new Date(Number(l.readAt) * 1000).toISOString()}${l.stale ? ' (stale)' : ''}`).join('; ') || 'none'}`)
     if (r.stage === 'test') lines.push('the key file says stage "test": a test key, with no standing beyond showing the format works')
-    if (m.action !== 'buy_ok') lines.push(`exit ${r.exit} says the statement is sound, not that it allows a buy: its action is ${m.action} (use --expect-buy-ok to require buy_ok)`)
+    if (m.action !== 'buy_ok') lines.push(`the statement is sound, and it does not allow a buy: its action is ${m.action}${exit === NOT_A_BUY ? ' (exit 5, never 0)' : ''}`)
     lines.push('A signature proves Proof of Stock said this, not that it is true. Check blockHash on a node of your own.')
   }
-  return { exit: r.exit, lines }
+  return { exit, lines }
 }
 
 if (isEntryPoint(import.meta.url)) {

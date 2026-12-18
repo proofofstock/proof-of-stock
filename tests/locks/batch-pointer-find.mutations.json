@@ -1,0 +1,16 @@
+{
+  "_finding": "Audit of #617: every /api/find answer points at the free batch check with its parameter. Dropping it must go red.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/impostors-public.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "/api/find drops the batch call",
+      "find": "or up to 50 at once with addresses=",
+      "replace": "or one at a time",
+      "expect": "FAIL ...and every search says it covers the window only and that no match is not clearance, found or not"
+    }
+  ]
+}

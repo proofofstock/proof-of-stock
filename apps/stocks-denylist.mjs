@@ -1,9 +1,11 @@
 // apps/stocks-denylist.mjs: the look-alikes we flag right now, on both chains, as one file: /denylist.json.
 //
-// ⚠ THE PUBLIC FILE NAMES ONLY THE LAST PUBLIC_WINDOW_DAYS DAYS (owner, 17.12: no full list in public;
-//   apps/stocks-impostors-public.mjs). The caller hands in the window (publicWindow); `sources` still counts every
-//   open flag per chain (`listed`), so a reader knows how many the file leaves out. A partner key gets the whole list.
-//   Any one address is still answered free at /verify, whatever its age.
+// ⚠ THE FILE IS PARTIAL, AND SAYS SO (owner, 17.12: no full list in public; the audit of #588: say it, never silently).
+//   Format pos-denylist/2: the free file names the look-alikes first seen in the last PUBLIC_WINDOW_DAYS days, a partner
+//   key's the last KEY_WINDOW_DAYS (apps/stocks-impostors-public.mjs), and every file carries, as required fields,
+//   `complete: false`, `window_days`, `window_from` and per chain `listed` (every open flag) and `left_out` (those this
+//   file does not name). The window is required: there is no call that builds the whole list. An address missing from
+//   the file is not cleared: /verify and check_before_buy answer any one address, at any age, free.
 //
 // For wallets, DEX front ends, trackers and security APIs that want to warn before a swap without asking us per address
 // (owner, 27.11: "free: the open look-alikes only"). The history, and a feed of what changed since a given time, are not
@@ -30,7 +32,9 @@ export const DENYLIST_PATH = '/denylist.json'
 /** The maintainers' decisions on disputed rows, as a public log. */
 export const DECISIONS_PATH = '/api/denylist/decisions'
 export const CURATION = 'Rows are added and closed by automatic rules only (published kinds, see method). The one manual exception is the maintainers\' decision on a dispute, made by a reviewed pull request to a dated, append-only log that is anchored daily with the data (decisions): remove takes a row out of this file and of every look-alike answer; keep leaves it, and the row says so. To dispute a row, write to the address in its dispute field.'
-export const DENYLIST_FORMAT = 'pos-denylist/1'
+export const DENYLIST_FORMAT = 'pos-denylist/2'
+/** What every file says about what it leaves out: required reading for a consumer of pos-denylist/2. */
+export const partialNote = (days) => `This file is partial: it names only the look-alikes first seen in the last ${days} days. An address missing from it is NOT cleared. Ask /api/verify (or the MCP tool check_before_buy), which answer for any address at any age, free; /api/verify?chain=<chain>&addresses=<a,b,...> checks up to 50 at once, free.`
 /** The published kinds: impostor.mjs's one list, imported (post-deploy audit, 09.12), never a copy here. */
 export const PUBLISHED_KINDS = STRONG_RESEMBLANCE_KINDS
 export const DENYLIST_WARNING = 'Every address in this file is NOT the issuer\'s own stock token: it claims to be one by its symbol or name and is not on the issuer\'s list. Do not import these as tokens. A flag is a claim with evidence, not a verdict on whoever created the token.'
@@ -57,11 +61,13 @@ export function imitatesOf (i, listedAddressOf) {
  *                  is marked (decisionsUnread, not serialized) and denylistProblems withholds it, never "no decisions" }]
  * @param origin  the public origin, for the evidence links
  * @param at      when this file is answered (ISO)
- * @param windowDays  the days the entries reach back (null: every open flag, for a partner key)
- * @param older   what to say about the flags left out (the subscription), when windowDays is set
- *  Each chain may carry `listed`: how many flags are open on it in all, the window's or not.
+ * @param windowDays  the days the entries reach back: required, a positive whole number (there is no whole-list file)
+ * @param older   what to say about the flags left out (where the rest is)
+ *  Each chain must carry `listed`: how many flags of the published kinds are open on it in all, the window's or not.
  */
-export function buildDenylist ({ chains, origin, at, windowDays = null, older = null }) {
+export function buildDenylist ({ chains, origin, at, windowDays, older }) {
+  if (!(Number.isInteger(windowDays) && windowDays > 0)) throw new Error('buildDenylist: windowDays is required (a positive whole number)')
+  const atMs = Date.parse(at)
   const entries = []
   const counts = {}
   for (const c of chains) {
@@ -94,8 +100,11 @@ export function buildDenylist ({ chains, origin, at, windowDays = null, older = 
     warning: DENYLIST_WARNING,
     generated_at: at,
     // When each chain's list of flags was last computed (every hour): a reader can tell an old list from a new one.
-    sources: Object.fromEntries(chains.map((c) => [c.chain, { chainId: c.chainId, flagged_at: c.generated_at ?? null, count: counts[c.chain], ...(Number.isInteger(c.listed) ? { listed: c.listed } : {}) }])),
+    sources: Object.fromEntries(chains.map((c) => [c.chain, { chainId: c.chainId, flagged_at: c.generated_at ?? null, count: counts[c.chain], listed: Number.isInteger(c.listed) ? c.listed : null, left_out: Number.isInteger(c.listed) && c.listed >= counts[c.chain] ? c.listed - counts[c.chain] : null }])),
+    complete: false,
     window_days: windowDays,
+    window_from: Number.isFinite(atMs) ? new Date(atMs - windowDays * 86400e3).toISOString() : null,
+    partial: partialNote(windowDays),
     kinds: {
       registry_symbol: 'uses the issuer token\'s exact symbol',
       issuer_name_suffix: 'names itself the way the issuer names its tokens',
@@ -105,7 +114,8 @@ export function buildDenylist ({ chains, origin, at, windowDays = null, older = 
     method: `${origin}/docs/explanation/methodology.md`,
     curation: CURATION,
     decisions: `${origin}${DECISIONS_PATH}`,
-    history: windowDays != null && older ? `Only open flags first seen in the last ${windowDays} days are here. ${older}` : 'Only open flags are here. Closed cases, the dated archive and a feed of changes are available on request: hello@proofofstock.com',
+    // Always the window's sentence (audit of #611): no file is the whole list, so none may read as one.
+    history: `Only open flags first seen in the last ${windowDays} days are here.${older ? ' ' + older : ''} An address missing from this file is not cleared.`,
     entries,
   }
   Object.defineProperty(d, 'decisionsUnread', { value: decisionsUnread, enumerable: false })
@@ -138,6 +148,16 @@ export function buildDecisionsLog ({ chains, origin, at }) {
 export function denylistProblems (d) {
   const p = []
   if (d?.format !== DENYLIST_FORMAT) p.push('format')
+  // Partial, and saying so: a reader of pos-denylist/2 can never take absence for "cleared" (audit of #588).
+  if (d?.complete !== false) p.push('complete: false')
+  if (!(Number.isInteger(d?.window_days) && d.window_days > 0)) p.push('window_days')
+  if (typeof d?.window_from !== 'string' || !Number.isFinite(Date.parse(d.window_from))) p.push('window_from')
+  if (typeof d?.partial !== 'string' || !d.partial.includes('NOT cleared')) p.push('partial note')
+  // Each chain's counts add up, and there is at least one chain (audit of #611): a `listed` below the rows the file
+  // names is a count taken at another moment, so the file is withheld rather than published as leaving nothing out.
+  const src = Object.entries(d?.sources || {})
+  if (!src.length) p.push('no chain in sources')
+  for (const [c, v] of src) if (!Number.isInteger(v?.listed) || !Number.isInteger(v?.left_out) || v.listed < 0 || v.left_out < 0 || v.left_out !== v.listed - v.count) p.push(`listed and left_out for ${c}`)
   if ('tokens' in (d || {})) p.push('a tokens array: this must never be importable as a token list')
   // Unread is not none: a list built without the decisions log is never answered as if no row had been disputed.
   if (!Array.isArray(d?.decisionsUnread) || d.decisionsUnread.length) p.push(`decisions log not read for ${(d?.decisionsUnread || ['an unknown chain']).join(' and ')}`)

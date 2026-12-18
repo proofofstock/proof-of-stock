@@ -144,7 +144,8 @@ export function createCheckRoute ({ checker, limitGate, readJsonBody, send, clie
       raw = b.json
       if (raw && typeof raw === 'object' && !Array.isArray(raw) && (Object.hasOwn(raw, 'signed') || Object.hasOwn(raw, 'nonce'))) {
         const { signed: ask, nonce: n, ...rest } = raw
-        if (!signed) return refuseOff()
+        // "signed": false alone asks for nothing: answered as without it, signing on or off (outside review, 17.12).
+        if (!signed && !(ask === false && n === undefined)) return refuseOff()
         if (ask !== undefined && typeof ask !== 'boolean') return refuse(400, 'signed must be true or false')
         if (n !== undefined && ask !== true) return refuse(400, 'nonce needs signed: true')
         if (n !== undefined && (typeof n !== 'string' || !NONCE.test(n))) return refuse(400, NONCE_ERROR)

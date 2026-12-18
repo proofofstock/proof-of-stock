@@ -16,8 +16,13 @@ check('the maintainers are GitHub logins', Array.isArray(j?.maintainers) && j.ma
 check('it holds no claim', !/glama_claim_/i.test(text))
 
 const ign = fs.readFileSync(new URL('../.gitignore', import.meta.url), 'utf8')
-check('every other glama*.json and claim file is still kept out of git', /^glama\*\.json$/m.test(ign) && /^glama_claim\*$/m.test(ign) && /^\*\.claim$/m.test(ign))
-check('only the root glama.json is let through', (ign.match(/^!.*glama.*$/gm) || []).map((l) => l.trim()).join() === '!/glama.json')
+// The public export carries a plain .gitignore that names nothing of ours (scripts/export-public.sh refuses one that
+// says "glama" or "claim") and has no scripts/public-deny.txt. There the ignore rules are not ours to check; what the
+// tree tracks still is, below.
+const isExport = !fs.existsSync(new URL('./public-deny.txt', import.meta.url))
+if (isExport) console.log('skip the ignore-rule checks: the public export has a plain .gitignore')
+if (!isExport) check('every other glama*.json and claim file is still kept out of git', /^glama\*\.json$/m.test(ign) && /^glama_claim\*$/m.test(ign) && /^\*\.claim$/m.test(ign))
+if (!isExport) check('only the root glama.json is let through', (ign.match(/^!.*glama.*$/gm) || []).map((l) => l.trim()).join() === '!/glama.json')
 
 // Asked of git itself, so line order and any wider negation count, not only the lines this file names.
 const root = new URL('..', import.meta.url)
@@ -33,7 +38,7 @@ const ignored = (p) => {
   return r.status === 0
 }
 if (inGit) check('git tracks the root glama.json', !ignored('glama.json'))
-if (inGit) for (const p of ['glama_claim.json', 'glama-claim.json', 'glama_claim_x', 'glama-verify.json', 'glama_mcp_claim.json',
+if (inGit && !isExport) for (const p of ['glama_claim.json', 'glama-claim.json', 'glama_claim_x', 'glama-verify.json', 'glama_mcp_claim.json',
   'public/glama.json', 'apps/glama.json', 'deployment/glama.json', 'x.claim', 'apps/x.claim']) {
   check(`git ignores ${p}`, ignored(p))
 }

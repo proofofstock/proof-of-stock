@@ -8,9 +8,15 @@
   "mutations": [
     {
       "name": "signed cbb charged as a parse failure",
-      "find": "const a = signedOn && m.params.arguments",
-      "replace": "const a = false && m.params.arguments",
+      "find": "const a = isObj && (signedOn ||",
+      "replace": "const a = isObj && (false ||",
       "expect": "FAIL on: check_before_buy costs the same with or without signed"
+    },
+    {
+      "name": "signed false while off charged as a refusal",
+      "find": "(signedOn || (args0.signed === false && !Object.hasOwn(args0, 'nonce')))",
+      "replace": "signedOn",
+      "expect": "FAIL off: check_before_buy with signed: false costs"
     }
   ]
 }

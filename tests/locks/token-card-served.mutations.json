@@ -29,6 +29,18 @@
       "find": "? publicWindow(p.items, { now: now() }) : null",
       "replace": "? p.items : null",
       "expect": "FAIL a look-alike first seen within 14 days is counted"
+    },
+    {
+      "name": "the signed link cached a day again",
+      "find": "if (got && card) return send(res, 200, got.png, 'image/png', { 'cache-control': 'public, max-age=300' })",
+      "replace": "if (got && card) return send(res, 200, got.png, 'image/png', { 'cache-control': signed ? 'public, max-age=86400' : 'public, max-age=300' })",
+      "expect": "FAIL the picture: a PNG, kept five minutes"
+    },
+    {
+      "name": "an unsigned link draws",
+      "find": "tokenCards.get(card.verdict, { draw: signed })",
+      "replace": "tokenCards.get(card.verdict, { draw: true })",
+      "expect": "FAIL an unsigned link to a picture not drawn yet draws nothing"
     }
   ]
 }

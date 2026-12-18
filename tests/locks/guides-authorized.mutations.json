@@ -1,0 +1,22 @@
+{
+  "_finding": "Owner, 17.12: the question asked is whether a token was issued with the issuer's permission. A guide says \"authorized\" only with what it means: on the issuer's own published list; the guide on authorized tokens links the Impostor Report as the list of tokens not authorized.",
+  "target": "apps/stocks-guides-content.mjs",
+  "runner": [
+    "node",
+    "apps/guides-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "authorized said without what it means",
+      "find": "answer: 'A tokenized stock is authorized by its issuer when its exact contract is on that issuer\\'s own published list:",
+      "replace": "answer: 'A tokenized stock is authorized by its issuer when its exact contract is on that issuer\\'s list:",
+      "expect": "FAIL every guide that says \"authorized\" says it means on the issuer's own published list"
+    },
+    {
+      "name": "the authorized guide does not link the Impostor Report",
+      "find": "we publish them in [the Impostor Report](/impostors).",
+      "replace": "we publish them in the Impostor Report.",
+      "expect": "FAIL the guide \"Which tokenized stocks are authorized by their issuer?\" links the Impostor Report as the list of tokens not authorized"
+    }
+  ]
+}

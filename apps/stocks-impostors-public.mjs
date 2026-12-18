@@ -1,7 +1,7 @@
 // @ts-check
-// apps/stocks-impostors-public.mjs: what of the look-alike list may be PUBLISHED, and what stays for subscribers
+// apps/stocks-impostors-public.mjs: what of the look-alike list may be PUBLISHED, and what needs a key
 // (owner, 17.12: publish only how many were found, not whole lists; the last 2 weeks are enough; no Same deployer,
-// no Bought by; "show all" leads to the subscription).
+// no Bought by; "show all" leads to the 30-day key, a pass and never a recurring plan: owner, 17.12, option 1).
 //
 // ⚠ PUBLICATION SHRINKS, COLLECTION DOES NOT. Every field of every look-alike is still collected and kept (impostors.json,
 //   the case archive, the buyers' counts). This module only decides what leaves the process to a reader without a key:
@@ -9,7 +9,7 @@
 //     - a LIST of look-alikes (the report's table, /api/impostors, /denylist.json, the per-share page, a search) names
 //       only those first seen in the last PUBLIC_WINDOW_DAYS days;
 //     - per look-alike, no deployer field and no buyer field (HIDDEN_ITEM_FIELDS), in a list or in a case;
-//     - a partner key (the planned $50 subscription) reaches back SUBSCRIBER_WINDOW_DAYS, never further: the full
+//     - a partner key (the 30-day key, planned at 50 USDC) reaches back KEY_WINDOW_DAYS, never further: the full
 //       history since collection began is kept by us and is not served to any key (owner, 17.12: three tiers).
 // ⚠ AN ADDRESS ASKED ABOUT IS ALWAYS ANSWERED. /verify, check_before_buy and the passport still say a contract is a
 //   look-alike whatever its age: that is the safety function, one address at a time, never a list.
@@ -17,32 +17,36 @@
 //   cannot keep an older look-alike or a hidden field that the others drop (apps/impostors-public.test.mjs walks them).
 // Pure: items and a clock in, items out.
 
-/** The days a public list reaches back: a look-alike first seen earlier is in the subscription, not in a public list. */
+/** The days a public list reaches back: a look-alike first seen earlier needs a key, it is not in a public list. */
 export const PUBLIC_WINDOW_DAYS = 14
 
-/** The days a partner key reaches back (the subscription: a rolling window). Older is never served by the API. */
-export const SUBSCRIBER_WINDOW_DAYS = 30
+/** The days a partner key reaches back (the 30-day key: a rolling window). Older is never served by the API. */
+export const KEY_WINDOW_DAYS = 30
 
-/** The contact for the subscription while there is no checkout (owner, 17.12). */
-export const SUBSCRIPTION_CONTACT = 'hello@proofofstock.com'
+/** The contact for the 30-day key while it is not on sale (owner, 17.12). */
+export const KEY_CONTACT = 'hello@proofofstock.com'
 
-/** The price asked, in US dollars a month (owner, 17.12). Nothing is billed yet: the page asks readers to write. */
-export const SUBSCRIPTION_USD_MONTH = 50
+/** The price of a 30-day key, in USDC, one payment with no renewal (owner, 17.12, option 1). Not on sale yet: the page asks readers to write. */
+export const KEY_PRICE_USDC = 50
 
-/** What the subscription is to hold, in the words the page and the API use. Planned, not sold yet: said so wherever shown. */
-export const SUBSCRIPTION_INCLUDES = Object.freeze([
-  `every look-alike of the last ${SUBSCRIBER_WINDOW_DAYS} days, live, with every field`,
-  'per look-alike: the same-deployer count and who bought it (wallets, the likely real ones, their dollars, by day)',
-  'the dated case events of the same window',
-  'a live feed and signed webhooks for the tickers you watch',
-  'a weekly report',
+/** What a 30-day key opens, in the words the page and the API use: today, and planned, said so wherever shown. */
+export const KEY_INCLUDES = Object.freeze([
+  `today, with a partner key: /denylist.json and the dated case events of the last ${KEY_WINDOW_DAYS} days`,
+  'today, with a partner key: the signal feed without its delay, and signed webhooks for the tickers you watch',
+  'not with the key: per look-alike, how many bought it and the same-deployer count; planned as a separate paid call per address (counts, never a wallet)',
 ])
 
-/** One sentence for an answer that stops at the window: where the rest is. */
-export const SUBSCRIBERS_ONLY = `Look-alikes first seen more than ${PUBLIC_WINDOW_DAYS} days ago, and per look-alike the same-deployer count and who bought it, are kept for the subscription (planned, $${SUBSCRIPTION_USD_MONTH} a month, the last ${SUBSCRIBER_WINDOW_DAYS} days in full): write to ${SUBSCRIPTION_CONTACT}. Any one address is still checked free at /verify.`
+/**
+ * What a 30-day key is, in one sentence every text that names it uses (audit of #617: one credential, one name, where
+ * it goes, what it is not). "30 days" is both how long it is valid and how far back it reaches.
+ */
+export const KEY_TERMS = `A 30-day key is a partner key sent in the X-POS-Key header, valid for ${KEY_WINDOW_DAYS} days and reaching back ${KEY_WINDOW_DAYS} days, planned at ${KEY_PRICE_USDC} USDC as one x402 payment with no renewal; the 0.01 USDC per-call pass does not open older records. Until it is on sale, write to ${KEY_CONTACT}; a partner key you already hold works the same.`
 
-/** One sentence for a subscriber's answer that stops at its window. */
-export const BEYOND_SUBSCRIPTION = `The subscription reaches back ${SUBSCRIBER_WINDOW_DAYS} days; older records are not served through the API. Any one address is still checked at /verify at any age.`
+/** One sentence for an answer that stops at the window: where the rest is. */
+export const KEY_ONLY = `Look-alikes first seen more than ${PUBLIC_WINDOW_DAYS} days ago are not in the free lists; they need a 30-day key. ${KEY_TERMS} Per look-alike, how many bought it and the same-deployer count are in no list, with or without a key. Any one address is still checked free at /verify, at any age, or up to 50 at once with /api/verify?chain=<chain>&addresses=<a,b,...>.`
+
+/** One sentence for a key holder's answer that stops at its window. */
+export const BEYOND_KEY = `This 30-day key (X-POS-Key) reaches back ${KEY_WINDOW_DAYS} days; older records are not served through the API to any key. Any one address is still checked at /verify at any age, or up to 50 at once with /api/verify?chain=<chain>&addresses=<a,b,...>.`
 
 /**
  * The fields a published look-alike never carries without a key: the deployer (an address, or how many others share
@@ -53,7 +57,20 @@ export const HIDDEN_ITEM_FIELDS = Object.freeze([
   'buyers', 'buys', 'usd_spent', 'unpriced_buys', 'likely_real_buyers', 'likely_real_buys', 'likely_real_usd', 'likely_real_unpriced_buys',
   'left_out', 'rereading', 'first_buy_at', 'last_buy_at', 'buys_complete', 'pools', 'complete',
 ])
-const HIDDEN = new Set(HIDDEN_ITEM_FIELDS)
+
+/**
+ * The fields a public list may carry, and nothing else (audit of #588: an allowlist, so a field the collector adds later,
+ * a deploy transaction or a first buyer, is never published by default). Every field of a real item is either here or
+ * in HIDDEN_ITEM_FIELDS; apps/impostors-public.test.mjs fails on one that is in neither.
+ */
+export const PUBLIC_ITEM_FIELDS = Object.freeze(['address', 'symbol', 'name', 'kind', 'ticker', 'registry_symbol', 'registry_address', 'first_seen_at'])
+const PUBLIC = new Set(PUBLIC_ITEM_FIELDS)
+
+/** A clock before 2026 is a broken one: a floor computed from it would put every look-alike ever seen in the window. */
+const EARLIEST_NOW = Date.UTC(2026, 0, 1)
+/** A first-seen time this far ahead of the clock is a broken one too: it is never "recent" for weeks to come. */
+const FUTURE_SKEW_MS = 86400e3
+const sane = (/** @type {number} */ now) => { if (!(typeof now === 'number' && Number.isFinite(now) && now >= EARLIEST_NOW)) throw new Error('the public window needs a real clock'); return now }
 
 /**
  * @typedef {{ address?: unknown, first_seen_at?: unknown, ticker?: unknown, registry_symbol?: unknown, [k: string]: unknown }} Item
@@ -61,7 +78,7 @@ const HIDDEN = new Set(HIDDEN_ITEM_FIELDS)
 
 /** The earliest first-seen time a public list names, for a clock reading `now` (ms). */
 export function windowFloor (/** @type {number} */ now) {
-  return now - PUBLIC_WINDOW_DAYS * 86400e3
+  return sane(now) - PUBLIC_WINDOW_DAYS * 86400e3
 }
 
 /**
@@ -73,22 +90,22 @@ export function windowFloor (/** @type {number} */ now) {
  */
 export function inPublicWindow (item, now) {
   const t = item && typeof item.first_seen_at === 'string' ? Date.parse(item.first_seen_at) : NaN
-  return Number.isFinite(t) && t >= windowFloor(now)
+  return Number.isFinite(t) && t >= windowFloor(now) && t <= now + FUTURE_SKEW_MS
 }
 
 /**
- * Whether a look-alike is inside a partner key's window: first seen in the last SUBSCRIBER_WINDOW_DAYS days.
+ * Whether a look-alike is inside a partner key's window: first seen in the last KEY_WINDOW_DAYS days.
  * @param {Item | null | undefined} item
  * @param {number} now
  * @returns {boolean}
  */
-export function inSubscriberWindow (item, now) {
+export function inKeyWindow (item, now) {
   const t = item && typeof item.first_seen_at === 'string' ? Date.parse(item.first_seen_at) : NaN
-  return Number.isFinite(t) && t >= now - SUBSCRIBER_WINDOW_DAYS * 86400e3
+  return Number.isFinite(t) && t >= sane(now) - KEY_WINDOW_DAYS * 86400e3 && t <= now + FUTURE_SKEW_MS
 }
 
 /**
- * A look-alike as a public list carries it: every field but the hidden ones.
+ * A look-alike as a public list carries it: the allowed fields only (PUBLIC_ITEM_FIELDS), never a hidden one.
  * @template {Item} T
  * @param {T} item
  * @returns {Item}
@@ -96,20 +113,20 @@ export function inSubscriberWindow (item, now) {
 export function publicItem (item) {
   /** @type {Item} */
   const out = {}
-  for (const [k, v] of Object.entries(item || {})) if (!HIDDEN.has(k)) out[k] = v
+  for (const [k, v] of Object.entries(item || {})) if (PUBLIC.has(k)) out[k] = v
   return out
 }
 
 /**
- * The public list from a published one: inside the window, hidden fields dropped. With `subscriber`, the items of
- * the subscriber's window as they are.
+ * The public list from a published one: inside the window, hidden fields dropped. With `keyed`, the items of
+ * a key's window, hidden fields dropped too: no list carries them, with or without a key (audit of #617).
  * @param {Item[] | null | undefined} items
- * @param {{ now: number, subscriber?: boolean }} o
+ * @param {{ now: number, keyed?: boolean }} o
  * @returns {Item[]}
  */
-export function publicWindow (items, { now, subscriber = false }) {
+export function publicWindow (items, { now, keyed = false }) {
   const xs = Array.isArray(items) ? items : []
-  if (subscriber) return xs.filter((i) => inSubscriberWindow(i, now))
+  if (keyed) return xs.filter((i) => inKeyWindow(i, now)).map(publicItem)
   return xs.filter((i) => inPublicWindow(i, now)).map(publicItem)
 }
 

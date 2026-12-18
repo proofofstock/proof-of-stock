@@ -1,0 +1,88 @@
+{
+  "_finding": "Search work (17.12): a ticker page opens with one sentence an answer engine can quote: the issuer-listed tokens at their contracts, when they were checked, and how many look-alikes copy the ticker.",
+  "target": "apps/stocks-token-page.mjs",
+  "runner": [
+    "node",
+    "apps/token-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the checked time is left out",
+      "find": "const checked = when ? `checked ${when}` : ''",
+      "replace": "const checked = ''",
+      "expect": "FAIL the first paragraph after the title answers which tokens are real, with each full contract"
+    },
+    {
+      "name": "a partial look-alike count reads as the whole",
+      "find": "const whole = !lookalikes.unavailable.length && !uncheckedWords(missing, staleCo).length",
+      "replace": "const whole = true",
+      "expect": "FAIL the first paragraph after the title answers which tokens are real, with each full contract"
+    },
+    {
+      "name": "authorized without what it means",
+      "find": "is on ${who}'s own published list, which is what authorized by the issuer means here.",
+      "replace": "is on ${who}'s own published list.",
+      "expect": "FAIL it asks whether a token is authorized by its issuer, and says authorized means on the issuer's own published list"
+    },
+    {
+      "name": "the lead counts a chain whose co-issuer list is stale",
+      "find": " && !staleCo.some((x) => x.chain === c))",
+      "replace": ")",
+      "expect": "FAIL the lead never counts look-alikes on a chain whose co-issuer list was not read lately"
+    },
+    {
+      "name": "none flagged speaks for the lists while a listing is held",
+      "find": "${versions.some((v) => v.status === 'held') ? '' : ` The issuer lists",
+      "replace": "${false ? '' : ` The issuer lists",
+      "expect": "FAIL \"none flagged\" speaks for the lists only when no listing is held"
+    },
+    {
+      "name": "the lead counts look-alikes on chains it does not name as counted",
+      "find": "const n = lookalikes.items.filter((i) => read.includes(i.chain)).length",
+      "replace": "const n = lookalikes.items.length",
+      "expect": "FAIL the lead counts only the look-alikes on the chains it names as counted"
+    },
+    {
+      "name": "Yes, authorized from a list not read lately",
+      "find": "if (listReadLately(first, missing, staleCo)) out.push",
+      "replace": "out.push",
+      "expect": "FAIL no \"Yes, authorized\" from a list not read lately"
+    },
+    {
+      "name": "another address ruled out past the issuer's other contracts",
+      "find": "if (others.length) return",
+      "replace": "if (false) return",
+      "expect": "FAIL with a held listing of the same issuer, the answer names it and rules out only addresses off the list"
+    },
+    {
+      "name": "only a held contract counts as the issuer's other contract",
+      "find": "x.issuer === v.issuer && x.address !== v.address)",
+      "replace": "x.issuer === v.issuer && x.address !== v.address && x.status === 'held')",
+      "expect": "FAIL a second listed contract of the same issuer is named, never ruled out"
+    },
+    {
+      "name": "the held contract called authorized",
+      "find": "(held for now with no verdict)",
+      "replace": "(held for now; it is authorized by the issuer)",
+      "expect": "FAIL a held listing is never called authorized"
+    },
+    {
+      "name": "the lead calls a version authorized from a list not read lately",
+      "find": "const authorized = listed.filter((v) => listReadLately(v, missing, staleCo))\n  const when",
+      "replace": "const authorized = listed\n  const when",
+      "expect": "FAIL no \"authorized\" from a list not read lately, in the lead or the first answer"
+    },
+    {
+      "name": "the first answer calls a version authorized from a list not read lately",
+      "find": "const authorized = listed.filter((v) => listReadLately(v, missing, staleCo))\n  const out",
+      "replace": "const authorized = listed\n  const out",
+      "expect": "FAIL no \"authorized\" from a list not read lately, in the lead or the first answer"
+    },
+    {
+      "name": "none flagged rules on unseen contracts again",
+      "find": "A contract we have not seen is neither cleared nor flagged here.",
+      "replace": "A contract we have not seen is on none of those lists, so it is not authorized by those issuers.",
+      "expect": "FAIL \"none flagged\" never rules on a contract it has not seen"
+    }
+  ]
+}

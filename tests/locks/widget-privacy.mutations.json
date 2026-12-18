@@ -1,0 +1,52 @@
+{
+  "_finding": "Owner, 17.12, and the outside review of 18.12: the widget's privacy text says the web server keeps the path, never the query or the Referer, for three days. These mutations take that away in the nginx conf; apps/widget.test.mjs must turn red for each. Review of 18.12 (delta-1165c2d2): the ${name} form, an access_log only inside a location, and a log file no rotation covers.",
+  "target": "deployment/nginx/proofofstock.xyz.conf",
+  "runner": [
+    "node",
+    "apps/widget.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a server block's access_log loses its format and falls back to combined (query and Referer)",
+      "find": "link like https://www.proofofstock.com/?q=... must not land in the shared log either.\n    access_log /var/log/pos/access.log pos_access;",
+      "replace": "link like https://www.proofofstock.com/?q=... must not land in the shared log either.\n    access_log /var/log/pos/access.log;",
+      "expect": "FAIL ...what it says the web server keeps holds"
+    },
+    {
+      "name": "the access log writes the whole request line",
+      "find": "log_format pos_access '$remote_addr [$time_local] \"$request_method $uri $server_protocol\"",
+      "replace": "log_format pos_access '$remote_addr [$time_local] \"$request\"",
+      "expect": "FAIL ...what it says the web server keeps holds"
+    },
+    {
+      "name": "a second quoted part adds the cookie",
+      "find": "$status $body_bytes_sent';\nlimit_conn_zone",
+      "replace": "$status $body_bytes_sent'\n    ' $http_cookie';\nlimit_conn_zone",
+      "expect": "FAIL ...what it says the web server keeps holds"
+    },
+    {
+      "name": "a server block with no access_log at all",
+      "find": "link like https://www.proofofstock.com/?q=... must not land in the shared log either.\n    access_log /var/log/pos/access.log pos_access;\n",
+      "replace": "link like https://www.proofofstock.com/?q=... must not land in the shared log either.\n",
+      "expect": "FAIL ...and every server block sets one"
+    },
+    {
+      "name": "a quoted part adds the Referer in the ${name} form",
+      "find": "$status $body_bytes_sent';\nlimit_conn_zone",
+      "replace": "$status $body_bytes_sent'\n    ' ${http_referer}';\nlimit_conn_zone",
+      "expect": "FAIL ...what it says the web server keeps holds"
+    },
+    {
+      "name": "a server block's access_log only inside a location",
+      "find": "link like https://www.proofofstock.com/?q=... must not land in the shared log either.\n    access_log /var/log/pos/access.log pos_access;\n    error_log /var/log/pos/error.log;",
+      "replace": "link like https://www.proofofstock.com/?q=... must not land in the shared log either.\n    location = /x { access_log /var/log/pos/access.log pos_access; }\n    error_log /var/log/pos/error.log;",
+      "expect": "FAIL ...and every server block sets one at its own level"
+    },
+    {
+      "name": "an error log written to a file no rotation covers",
+      "find": "link like https://www.proofofstock.com/?q=... must not land in the shared log either.\n    access_log /var/log/pos/access.log pos_access;\n    error_log /var/log/pos/error.log;",
+      "replace": "link like https://www.proofofstock.com/?q=... must not land in the shared log either.\n    access_log /var/log/pos/access.log pos_access;\n    error_log /var/log/pos/error-www.log;",
+      "expect": "FAIL ...for every file the conf logs to"
+    }
+  ]
+}

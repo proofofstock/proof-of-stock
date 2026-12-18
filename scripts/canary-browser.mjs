@@ -104,7 +104,10 @@ const N = Object.freeze({
   nowRanks: (id) => `/now ranks at least one token on ${id}`,
   console: (who) => `${who}: no console error and no CSP refusal`,
 })
-const FIT_PAGES = Object.freeze([['/', `!!document.getElementById('cmd')`, 'the terminal\'s prompt'], ['/impostors', `!!document.querySelector('table.ir-table tbody tr')`, 'the report\'s table with a row']])
+const FIT_PAGES = Object.freeze([['/', `!!document.getElementById('cmd')`, 'the terminal\'s prompt'], ['/impostors', `!!document.querySelector('table.ir-table tbody tr')`, 'the report\'s table with a row'],
+  // The wallet scan (owner, 17.12): its page with its address field, at both widths. The canary scans nothing: a scan
+  // would ask the host's node for a wallet's balances on every run.
+  ['/scan', `!!document.getElementById('sc-wallet')`, 'the scan\'s address field']])
 const FIT_WIDTHS = Object.freeze([1280, 390])
 const CHAINS = Object.freeze(['base', 'robinhood'])
 export const EXPECTED = Object.freeze({

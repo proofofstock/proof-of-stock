@@ -321,8 +321,9 @@ export function summarize (problems) {
   return `${problems.length} problem(s), first: ${f.chain} ${f.kind}${f.address ? ' ' + f.address : ''} (${f.detail})`
 }
 
-/** The routes that carry a verdict: blocked while tripped. Pages stay up and say nothing they did not say before. */
-export const BLOCKED = /^\/(?:verify|badge\.svg|tokenlist\.json|denylist\.json)(?:\/|$)|^\/api\/|^\/mcp(?:\/|$)|^\/agent-test\//
+/** The routes that carry a verdict: blocked while tripped (the widget's frame among them: it says "Issuer-listed" on
+ *  other people's pages). Pages stay up and say nothing they did not say before. */
+export const BLOCKED = /^\/(?:verify|badge\.svg|tokenlist\.json|denylist\.json)(?:\/|$)|^\/api\/|^\/mcp(?:\/|$)|^\/agent-test\/|^\/widget\//
 
 /**
  * The path as the origin will see it: percent-decoded segment by segment, runs of slashes collapsed, dot segments

@@ -1,0 +1,58 @@
+{
+  "_finding": "Audit of #588: a key's answer inside the free window was cached publicly; the public copies did not say they vary on the key; the denylist route must serve format 2.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/impostors-public.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a key's in-window history answer is cached publicly",
+      "find": "older || keyed ? { ...cors, 'cache-control': 'private, no-store' }",
+      "replace": "older ? { ...cors, 'cache-control': 'private, no-store' }",
+      "expect": "FAIL /api/history/cases asked with a key, inside the free window: private, no-store; without one: public, varying on the key"
+    },
+    {
+      "name": "the public history answer does not vary on the key",
+      "find": "{ ...cors, 'cache-control': 'public, max-age=300', vary: 'X-POS-Key' })",
+      "replace": "{ ...cors, 'cache-control': 'public, max-age=300' })",
+      "expect": "FAIL /api/history/cases asked with a key, inside the free window: private, no-store; without one: public, varying on the key"
+    },
+    {
+      "name": "the free denylist does not vary on the key",
+      "find": "'public, max-age=60', vary: 'X-POS-Key' })",
+      "replace": "'public, max-age=60' })",
+      "expect": "FAIL ...and the free copy says it varies on the key"
+    },
+    {
+      "name": "listed counts every item, the bare-ticker flag the file never names included",
+      "find": "listed: pub[c].items.filter((i) => PUBLISHED_KINDS.includes(i?.kind)).length",
+      "replace": "listed: pub[c].items.length",
+      "expect": "FAIL /denylist.json: the window only, the whole count beside it"
+    },
+    {
+      "name": "a search stops saying it covers the window only",
+      "find": ", impostors_searched: IMPOSTORS_SEARCHED })",
+      "replace": " })",
+      "expect": "FAIL ...and every search says it covers the window only and that no match is not clearance, found or not"
+    },
+    {
+      "name": "the search calls its window complete",
+      "find": "const IMPOSTORS_SEARCHED = Object.freeze({ window_days: PUBLIC_WINDOW_DAYS, complete: false,",
+      "replace": "const IMPOSTORS_SEARCHED = Object.freeze({ window_days: PUBLIC_WINDOW_DAYS, complete: true,",
+      "expect": "FAIL ...and every search says it covers the window only"
+    },
+    {
+      "name": "an older exact-symbol look-alike no longer decides the search",
+      "find": " || (cov?.impostor_matches_older || 0) > 0 }))",
+      "replace": " }))",
+      "expect": "FAIL ...a symbol whose only look-alike is older than the window is still imitates"
+    },
+    {
+      "name": "the search names the older look-alikes' addresses",
+      "find": "    const impMatches = qq ? publicWindow(publishedImpostors(c).items || [], { now: now() })",
+      "replace": "    const impMatches = qq ? (publishedImpostors(c).items || [])",
+      "expect": "FAIL /api/find: look-alikes from the window only"
+    }
+  ]
+}

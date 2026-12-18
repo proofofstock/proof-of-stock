@@ -1,0 +1,34 @@
+{
+  "_finding": "Search work (17.12): a ticker page's sitemap date comes from when its listing, verdict or look-alikes changed, never from a time after now, and the change clock moves only when the facts differ.",
+  "target": "apps/stocks-token-lastmod.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-token-lastmod.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a time after now is taken",
+      "find": "const ok = (t, now) => Number.isFinite(t) && t > 0 && t <= now",
+      "replace": "const ok = (t, now) => Number.isFinite(t) && t > 0",
+      "expect": "FAIL no time after now is ever taken"
+    },
+    {
+      "name": "the clock moves on every look",
+      "find": "if (hit.fp !== fp) { hit.fp = fp; hit.at = now() }",
+      "replace": "hit.fp = fp; hit.at = now()",
+      "expect": "FAIL the same facts again are no change"
+    },
+    {
+      "name": "a price is part of the facts",
+      "find": "const v = versions.map((x) => [x.chain, x.issuer, x.address, x.status,",
+      "replace": "const v = versions.map((x) => [x.chain, x.issuer, x.address, x.status, x.dex_price_usd,",
+      "expect": "FAIL a price that moved is the same facts"
+    },
+    {
+      "name": "a slice leaves out the same share under another symbol",
+      "find": "for (const isin of tickerIsins.get(T) || []) for (const t of isinTickers.get(isin) || []) tickers.add(t)",
+      "replace": "",
+      "expect": "FAIL every ticker: the same versions and look-alikes from its slice as from the whole lists"
+    }
+  ]
+}

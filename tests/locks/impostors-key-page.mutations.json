@@ -1,0 +1,22 @@
+{
+  "_finding": "Owner, 17.12 (option 1): the /impostors box where Show all was names a 30-day key, never a subscription.",
+  "target": "apps/stocks-impostors-page.mjs",
+  "runner": [
+    "node",
+    "apps/impostors-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the box heading says subscription",
+      "find": "<h2 id=\"key-title\">Older look-alikes: a 30-day key</h2>",
+      "replace": "<h2 id=\"key-title\">The full list is in the subscription</h2>",
+      "expect": "FAIL the key box: its anchor and heading, one payment, no renewal, the contact, the free batch, no plan by the month, and styled"
+    },
+    {
+      "name": "the box loses its anchor",
+      "find": "<section class=\"ir-key\" id=\"key\"",
+      "replace": "<section class=\"ir-key\" id=\"subscription\"",
+      "expect": "FAIL the key box: its anchor and heading, one payment, no renewal, the contact, the free batch, no plan by the month, and styled"
+    }
+  ]
+}

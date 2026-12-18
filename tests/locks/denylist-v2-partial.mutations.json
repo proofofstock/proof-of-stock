@@ -1,0 +1,76 @@
+{
+  "_finding": "Audit of #588 (blocker): /denylist.json became a 14-day window but kept format pos-denylist/1, so a reader could take a missing address for a cleared one. Format 2 makes the window explicit: complete false, window_days, window_from, the partial note and each chain's listed and left_out are required, and there is no build without a window.",
+  "target": "apps/stocks-denylist.mjs",
+  "runner": [
+    "node",
+    "apps/denylist.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the format stays 1",
+      "find": "export const DENYLIST_FORMAT = 'pos-denylist/2'",
+      "replace": "export const DENYLIST_FORMAT = 'pos-denylist/1'",
+      "expect": "FAIL format 2, complete: false, the window and its start"
+    },
+    {
+      "name": "the file calls itself complete",
+      "find": "    complete: false,\n",
+      "replace": "    complete: true,\n",
+      "expect": "FAIL format 2, complete: false, the window and its start"
+    },
+    {
+      "name": "a file that calls itself complete passes the check",
+      "find": "  if (d?.complete !== false) p.push('complete: false')\n",
+      "replace": "",
+      "expect": "FAIL a file that calls itself complete is a problem"
+    },
+    {
+      "name": "left_out is not counted",
+      "find": "left_out: Number.isInteger(c.listed) && c.listed >= counts[c.chain] ? c.listed - counts[c.chain] : null",
+      "replace": "left_out: 0",
+      "expect": "FAIL ...each chain says how many it has in all and how many the file leaves out"
+    },
+    {
+      "name": "a chain without left_out passes the check",
+      "find": "  for (const [c, v] of src) if (!Number.isInteger(v?.listed) || !Number.isInteger(v?.left_out) || v.listed < 0 || v.left_out < 0 || v.left_out !== v.listed - v.count) p.push(`listed and left_out for ${c}`)\n",
+      "replace": "",
+      "expect": "FAIL ...as is one without its window, its note or a chain's left_out"
+    },
+    {
+      "name": "a build without a window makes the whole list",
+      "find": "  if (!(Number.isInteger(windowDays) && windowDays > 0)) throw new Error('buildDenylist: windowDays is required (a positive whole number)')\n",
+      "replace": "",
+      "expect": "FAIL there is no whole-list file: a build without a window throws"
+    },
+    {
+      "name": "the note no longer says absence is not clearance",
+      "find": "An address missing from it is NOT cleared.",
+      "replace": "An address missing from it is cleared.",
+      "expect": "FAIL ...and the note says absence is not clearance, and where to ask"
+    },
+    {
+      "name": "a listed below the rows clamps to 0 again",
+      "find": "left_out: Number.isInteger(c.listed) && c.listed >= counts[c.chain] ? c.listed - counts[c.chain] : null",
+      "replace": "left_out: Number.isInteger(c.listed) ? Math.max(0, c.listed - counts[c.chain]) : null",
+      "expect": "FAIL ...a listed below the rows named gives no left_out and withholds the file, never left_out 0"
+    },
+    {
+      "name": "counts that do not add up pass the check",
+      "find": " || v.left_out !== v.listed - v.count)",
+      "replace": ")",
+      "expect": "FAIL ...as is a file with no chain, a negative count, or counts that do not add up"
+    },
+    {
+      "name": "a file with no chain passes the check",
+      "find": "  if (!src.length) p.push('no chain in sources')\n",
+      "replace": "",
+      "expect": "FAIL ...as is a file with no chain, a negative count, or counts that do not add up"
+    },
+    {
+      "name": "the history line reads as the whole list again",
+      "find": "    history: `Only open flags first seen in the last ${windowDays} days are here.${older ? ' ' + older : ''} An address missing from this file is not cleared.`,",
+      "replace": "    history: older ? `Only open flags first seen in the last ${windowDays} days are here. ${older}` : 'Only open flags are here.',",
+      "expect": "FAIL it says when each chain was flagged, and its history line names the window"
+    }
+  ]
+}

@@ -57,9 +57,9 @@ payment is the same as everywhere else on this page. What it serves and its pric
 ## The impostor case archive older than 14 days
 
 `GET /api/history/cases` is free for the last 14 days, and every free answer says so (`free_window_days`,
-`free_from`, `older: "subscription"`). Since 17 Dec 2026 a pass no longer opens older case events: they are part
-of the $50-a-month subscription, served with its partner key (`X-POS-Key`) back to 30 days, never further, and
-without one the request answers `403` with where the rest is, never a shorter answer. The registry snapshots (`/api/history/registry`) stay free at
+`free_from`, `older: "30_day_key"`). Since 17 Dec 2026 a pass no longer opens older case events: they are part
+of the 30-day key (planned: 50 USDC as one x402 payment, no renewal), served with its partner key (`X-POS-Key`)
+back to 30 days, never further, and without one the request answers `403` with where the rest is, never a shorter answer. The registry snapshots (`/api/history/registry`) stay free at
 any date, and one address's whole case stays free at any age, at `/verify`. Details:
 [the reference](../reference/http-api.md#route-history).
 

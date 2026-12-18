@@ -112,6 +112,38 @@ console.log('the script: the examples themselves, text only, no wallet')
   check('a market search that is out is drawn as out, marked for the canary, and the pick says so', /if \(e\.unavailable\) \{/.test(js) && /node\.dataset\.fallback = 'market_search'/.test(js) && /did not answer this browser: it limits how often one address may ask/.test(js) && /e\.how === 'market_search_unavailable' \? 'the market search did not answer'/.test(js) && /step\('candidates', \{ ticker, candidates: found, unavailable: searchDown \}\)/.test(search) && /searchDown \? 'market_search_unavailable' : 'issuer_search'/.test(search))
 }
 
+console.log('the list of tokens found, short (owner, 17.12)')
+{
+  // The very function the page runs, from its text: it uses nothing outside itself.
+  const src = (js.match(/^function shortList \(rows, given, max = 5\) \{[\s\S]*?^\}$/m) || [])[0]
+  check('the page shortens the list with one self-contained function', Boolean(src))
+  const shortList = src ? new Function(src + '\nreturn shortList')() : () => ({ shown: [], hidden: {}, total: -1, label: '' })
+  const V = (address, decision, symbol, allow = decision === 'listed') => ({ address, decision, symbol, allow })
+  // 18, most liquid first as the market search lists them: the original sixth, CRCLB repeated, one CRCLc look-alike late.
+  const list = [...Array.from({ length: 5 }, (_, i) => V('b' + i, 'impostor', 'CRCLB')), V('real', 'listed', 'CRCLc'), V('u1', 'not_listed', 'CRCL.D'),
+    ...Array.from({ length: 6 }, (_, i) => V('c' + i, 'impostor', 'CRCLB')), V('lc', 'impostor', 'crclc'), V('u2', 'wrong_stock', 'CRCLX'), V('d1', 'impostor', 'CRCL'), V('b9', 'impostor', 'CRCLB'), V('u3', 'not_listed', 'CRCL2')]
+  const short = (vs, ...more) => shortList(vs.map((v) => v.address), vs, ...more)
+  const r = short(list)
+  check('at most five rows show', list.length === 18 && r.shown.length === 5, JSON.stringify(r.shown))
+  check('...the original first', r.shown[0] === 'real')
+  check('...then three fakes, distinct symbols before repeats of one (CRCLc and CRCL before a second CRCLB)', r.shown.slice(1, 4).join() === 'b0,lc,d1', JSON.stringify(r.shown))
+  check('...then one that is neither', r.shown[4] === 'u1')
+  const hidden = list.filter((v) => !r.shown.includes(v.address))
+  check('the hidden count is the hidden rows, by kind, and says so', r.total === 13 && hidden.length === 13 && r.hidden.fake === hidden.filter((v) => v.decision === 'impostor').length && r.hidden.unlisted === 2 && r.label === '+13 more: 11 fake, 2 unlisted', JSON.stringify(r))
+  const few = short([V('real', 'listed', 'CRCLc'), V('f', 'impostor', 'CRCLc')])
+  check('five or fewer: all show and there is no button', few.shown.length === 2 && few.total === 0 && few.label === '')
+  const odd = short([...Array.from({ length: 7 }, (_, i) => V('o' + i, 'listed', 'CRCLc')), V('x', 'unknown', 'CRCL')])
+  check('...and the count holds whatever the kinds: originals past five and one not checked are counted too', odd.shown.length === 5 && odd.total === 3 && odd.label === '+3 more: 2 original, 1 not checked', JSON.stringify(odd))
+  // The rows decide, not the verdicts: a row with no verdict is counted as not checked, a verdict with no row is not
+  // counted at all, and a row judged twice is one row (outside review of #615).
+  const rowsOnly = shortList(['real', 'f1', 'f2', 'f3', 'u', 'gone1', 'gone2'], [V('real', 'listed', 'CRCLc'), V('f1', 'impostor', 'A'), V('f2', 'impostor', 'B'), V('f3', 'impostor', 'C'), V('u', 'not_listed', 'D'), V('u', 'not_listed', 'D'), V('ghost', 'impostor', 'E')])
+  check('the rows decide: a row with no verdict is counted, a verdict with no row is not, a row judged twice is one', rowsOnly.shown.join() === 'real,f1,f2,f3,u' && rowsOnly.total === 2 && rowsOnly.label === '+2 more: 2 not checked', JSON.stringify(rowsOnly))
+  check('...and the page passes the rows it drew', /shortList\(rows\.map\(\(r\) => r\.dataset\.address\), e\.verdicts\)/.test(js))
+  const capped = short(list, 3)
+  check('the cap is the cap: at three, three show and the rest are counted', capped.shown.length === 3 && capped.total === 15, JSON.stringify(capped))
+  check('the list is collapsed with a real button that says what it controls, and the card\'s own count stays the whole list\'s', /h\('button', \{ type: 'button', class: 'dm-more', 'aria-expanded': 'false', 'aria-controls': list\.id \}\)/.test(js) && /\$\{count\(e\.candidates\.length, 'token', 'tokens'\)\} on Base call themselves/.test(js) && /\.dm-cand\[hidden\] \{ display: none; \}/.test(read('stocks-web/demo.css')))
+}
+
 console.log('served')
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'demo-page-'))
 const app = createStocksWeb({ listLocks: false, roots: { base: path.join(root, 'b'), robinhood: path.join(root, 'r') }, fetchImpl: async () => ({ ok: false, status: 503, json: async () => ({}) }),

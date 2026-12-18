@@ -32,7 +32,7 @@
     },
     {
       "name": "a nonce without signed=1 ignored",
-      "find": "  if (signed !== '1') return { error: { error: signed == null ? 'nonce needs signed=1' : 'signed takes 1' } }\n",
+      "find": "  if (signed !== '1') return { error: { error: signed == null || signed === '0' ? 'nonce needs signed=1' : 'signed takes 1' } }\n",
       "replace": "  if (signed !== '1') return { ask: false, nonce: null }\n",
       "expect": "FAIL on: nonce needs signed=1: 400"
     },
@@ -47,6 +47,18 @@
       "find": "    p.then((h) => { if (!h) {",
       "replace": "    p.then((h) => { if (!h) { cache.delete(k);",
       "expect": "FAIL a node answering another block number: no hash; every node asked once, and the miss is kept a while"
+    },
+    {
+      "name": "signed=0 refused while off",
+      "find": "  if (params.get('signed') === '0' && !params.has('nonce') && params.getAll('signed').length === 1) return { ask: false, nonce: null }\n",
+      "replace": "",
+      "expect": "FAIL off: /verify with signed=0"
+    },
+    {
+      "name": "signed=0 with a nonce read as nothing asked",
+      "find": "params.get('signed') === '0' && !params.has('nonce') &&",
+      "replace": "params.get('signed') === '0' &&",
+      "expect": "FAIL ...signed=0 with a nonce: still refused"
     }
   ]
 }

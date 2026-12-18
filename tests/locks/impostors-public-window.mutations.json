@@ -1,5 +1,5 @@
 {
-  "_finding": "Owner, 17.12: the public look-alike lists name only the last 14 days and carry no deployer or buyer field per look-alike; the full list is the subscription's. One module decides it (apps/stocks-impostors-public.mjs). A partner key (tier 2) reaches back 30 days only: the full history stays ours (tier 3).",
+  "_finding": "Owner, 17.12: the public look-alike lists name only the last 14 days and carry no deployer or buyer field per look-alike; the full list is the 30-day key's. One module decides it (apps/stocks-impostors-public.mjs). A partner key (tier 2) reaches back 30 days only: the full history stays ours (tier 3).",
   "target": "apps/stocks-impostors-public.mjs",
   "runner": [
     "node",
@@ -16,7 +16,7 @@
       "name": "every look-alike is in the window",
       "find": "  return Number.isFinite(t) && t >= windowFloor(now)",
       "replace": "  return true",
-      "expect": "FAIL /api/impostors: only the last 14 days, newest first"
+      "expect": "FAIL /api/impostors: only the last 14 days, strongest kind first, then newest"
     },
     {
       "name": "a look-alike with no time counts as recent",
@@ -26,20 +26,20 @@
     },
     {
       "name": "the deployer is not hidden",
-      "find": "  'deployer', 'same_deployer_impostors', 'same_deployer',",
-      "replace": "  'same_deployer_impostors', 'same_deployer',",
+      "find": "export const PUBLIC_ITEM_FIELDS = Object.freeze(['address',",
+      "replace": "export const PUBLIC_ITEM_FIELDS = Object.freeze(['deployer', 'address',",
       "expect": "FAIL a published item carries none of the hidden fields"
     },
     {
       "name": "the same-deployer count is not hidden",
-      "find": "  'deployer', 'same_deployer_impostors', 'same_deployer',",
-      "replace": "  'deployer', 'same_deployer',",
+      "find": "export const PUBLIC_ITEM_FIELDS = Object.freeze(['address',",
+      "replace": "export const PUBLIC_ITEM_FIELDS = Object.freeze(['same_deployer_impostors', 'address',",
       "expect": "FAIL a published item carries none of the hidden fields"
     },
     {
       "name": "the buyer counts are not hidden",
-      "find": "  'buyers', 'buys', 'usd_spent',",
-      "replace": "  'buys', 'usd_spent',",
+      "find": "export const PUBLIC_ITEM_FIELDS = Object.freeze(['address',",
+      "replace": "export const PUBLIC_ITEM_FIELDS = Object.freeze(['buyers', 'address',",
       "expect": "FAIL a published item carries none of the hidden fields"
     },
     {
@@ -49,10 +49,10 @@
       "expect": "FAIL publicWindow: only the window, every item stripped"
     },
     {
-      "name": "everyone is a subscriber",
-      "find": "  if (subscriber) return xs.filter((i) => inSubscriberWindow(i, now))\n",
-      "replace": "  return xs.filter((i) => inSubscriberWindow(i, now))\n",
-      "expect": "FAIL /api/impostors: only the last 14 days, newest first"
+      "name": "everyone holds a key",
+      "find": "  if (keyed) return xs.filter((i) => inKeyWindow(i, now)).map(publicItem)\n",
+      "replace": "  return xs.filter((i) => inKeyWindow(i, now)).map(publicItem)\n",
+      "expect": "FAIL /api/impostors: only the last 14 days, strongest kind first, then newest"
     },
     {
       "name": "the tally names the address",
@@ -61,16 +61,22 @@
       "expect": "FAIL the tally counts every look-alike and names no address"
     },
     {
-      "name": "a subscriber gets the whole archive",
-      "find": "  if (subscriber) return xs.filter((i) => inSubscriberWindow(i, now))\n",
-      "replace": "  if (subscriber) return xs.slice()\n",
-      "expect": "FAIL ...a subscriber gets the last 30 days as they are, never older"
+      "name": "a key gets the whole archive",
+      "find": "  if (keyed) return xs.filter((i) => inKeyWindow(i, now)).map(publicItem)\n",
+      "replace": "  if (keyed) return xs.slice()\n",
+      "expect": "FAIL ...a key gets the last 30 days, hidden fields dropped too, never older"
     },
     {
-      "name": "the subscriber window is wider",
-      "find": "export const SUBSCRIBER_WINDOW_DAYS = 30",
-      "replace": "export const SUBSCRIBER_WINDOW_DAYS = 3650",
-      "expect": "FAIL ...a subscriber gets the last 30 days as they are, never older"
+      "name": "the key window is wider",
+      "find": "export const KEY_WINDOW_DAYS = 30",
+      "replace": "export const KEY_WINDOW_DAYS = 3650",
+      "expect": "FAIL ...a key gets the last 30 days, hidden fields dropped too, never older"
+    },
+    {
+      "name": "a key gets the hidden fields",
+      "find": "  if (keyed) return xs.filter((i) => inKeyWindow(i, now)).map(publicItem)\n",
+      "replace": "  if (keyed) return xs.filter((i) => inKeyWindow(i, now))\n",
+      "expect": "FAIL ...a key gets the last 30 days, hidden fields dropped too, never older"
     }
   ]
 }

@@ -220,11 +220,11 @@ console.log('the history archive')
   check('filter by event and limit; count is the window, not the page', f.count === 2 && f.events.length === 1 && fo.count === 1 && fo.events[0].event === 'opened')
   check('there is no cursor: a cursor is ignored and nothing offers a next page', !('next' in f) && fc.events.length === 1 && fc.events[0].at === f.events[0].at && fc.events[0].event === f.events[0].event)
   const big = await (await get('/stocks/api/history/cases?chain=base&limit=500')).json()
-  check('a list is the last 7 days and at most 50 rows, whatever is asked, and says where the rest is', big.window_days === 7 && Date.parse(big.window_from) === NOW - 7 * 86400e3 && big.count === 2 && big.older === 'subscription' && big.free_window_days === 14)
+  check('a list is the last 7 days and at most 50 rows, whatever is asked, and says where the rest is', big.window_days === 7 && Date.parse(big.window_from) === NOW - 7 * 86400e3 && big.count === 2 && big.older === '30_day_key' && big.free_window_days === 14)
   // Older than the free window, without a partner key: a 403 that says where the rest is, never a silently shorter
-  // answer (owner, 17.12: the subscription's, whether or not payments are on).
+  // answer (owner, 17.12: the 30-day key's, whether or not payments are on).
   const old = await get('/stocks/api/history/cases?chain=base&since=2000-01-01T00:00:00Z', { headers: { 'x-real-ip': '198.51.100.209' } })
-  check('older than the free window, without a key: 403 that says so, no rows', old.status === 403 && /kept for the subscription/.test((await old.json()).error))
+  check('older than the free window, without a key: 403 that says so, no rows', old.status === 403 && /need a 30-day key/.test((await old.json()).error))
   const s = await (await get('/stocks/api/history/cases?chain=base&since=2026-11-08T00:00:00Z')).json()
   check('since keeps later events only', s.count === 1)
   check('a bad event, since or chain is a 400', (await get('/stocks/api/history/cases?chain=base&event=x')).status === 400 && (await get('/stocks/api/history/cases?chain=base&since=nope')).status === 400 && (await get('/stocks/api/history/cases?chain=nope')).status === 400)
@@ -808,9 +808,17 @@ console.log('x402 v2 on the wire, and the pass as a route')
     // A free route a catalogue probed would answer 200 and be marked failed: each says it is free (`security: []`, which
     // x402scan skips without probing), names no price, and documents a 200.
     const free = Object.entries(api.paths || {}).filter(([, o]) => !o.get?.['x-payment-info'])
-    check('...and the main free routes, each declared free so no catalogue probes it for a 402', ['/verify', '/api/passport', '/api/simulate', '/api/check_before_buy'].every((p) => free.some(([f]) => f === p)) && free.every(([, o]) => Array.isArray(o.get?.security) && o.get.security.length === 0 && o.get.responses?.['200'] && !o.get.responses?.['402']), free.map(([p]) => p).join())
+    // The wallet scan is a POST (the wallet in the body, never a URL): its one operation is held to the same rule.
+    const opOf = (o) => o.get || o.post
+    check('...and the main free routes, each declared free so no catalogue probes it for a 402', ['/verify', '/api/passport', '/api/simulate', '/api/check_before_buy', '/api/scan_wallet'].every((p) => free.some(([f]) => f === p)) && free.every(([, o]) => Array.isArray(opOf(o)?.security) && opOf(o).security.length === 0 && opOf(o).responses?.["200"] && !opOf(o).responses?.["402"]), free.map(([p]) => p).join())
     const free402 = []
     for (const [p, o] of free) {
+      // A POST route is asked as its example body says (the wallet scan: no list is loaded here, so it reads no chain).
+      if (o.post) {
+        const ex = o.post.requestBody?.content?.['application/json']?.example
+        if ((await fetch(`http://127.0.0.1:${pp2}/stocks${p}`, { method: 'POST', headers: { 'x-real-ip': '198.51.100.8', 'content-type': 'application/json' }, body: JSON.stringify(ex) })).status === 402) free402.push(p)
+        continue
+      }
       const q = new URLSearchParams((o.get.parameters || []).filter((x) => x.in === 'query' && x.example != null).map((x) => [x.name, String(x.example)])).toString()
       if ((await P(p + '?' + q, { 'x-real-ip': '198.51.100.8' })).status === 402) free402.push(p)
     }
@@ -1037,7 +1045,7 @@ console.log('the public MCP endpoint')
   check('a notification is 202 with no body', note.status === 202 && (await note.text()) === '')
   const list = await (await rpc({ jsonrpc: '2.0', id: 3, method: 'tools/list' })).json()
   // simulate_buy is the one name with "buy" in it: a quote and a dry run that sign nothing (docs/simulate-buy-tz.md).
-  check('thirteen read-only tools, none of them trading', list.result.tools.length === 13 && list.result.tools.every((t) => t.annotations && t.annotations.readOnlyHint === true && t.annotations.destructiveHint === false) && !list.result.tools.some((t) => !['simulate_buy', 'check_before_buy'].includes(t.name) && /buy|sell|swap|trade/.test(t.name)))
+  check('fourteen read-only tools, none of them trading', list.result.tools.length === 14 && list.result.tools.every((t) => t.annotations && t.annotations.readOnlyHint === true && t.annotations.destructiveHint === false) && !list.result.tools.some((t) => !['simulate_buy', 'check_before_buy'].includes(t.name) && /buy|sell|swap|trade/.test(t.name)))
   const simTool = list.result.tools.find((t) => t.name === 'simulate_buy')
   check('tools/list carries simulate_buy with openWorldHint true and idempotentHint false, its description ending "Facts, not advice."', simTool && simTool.annotations.openWorldHint === true && simTool.annotations.idempotentHint === false && simTool.description.endsWith('Facts, not advice.'))
   check('...and the newest of them hands over an anchor, which is a read as well', list.result.tools.some((t) => t.name === 'verify_anchor' && t.annotations.readOnlyHint === true))
@@ -1985,8 +1993,8 @@ console.log('deployment')
   check('the vhost passes the client as X-Real-IP and clears X-Forwarded-For, cookies and auth', /X-Real-IP \$remote_addr/.test(vhost) && /X-Forwarded-For ""/.test(vhost) && /Cookie ""/.test(vhost) && /Authorization ""/.test(vhost))
   check('the domain root is the app\'s /stocks/, and dot-files are refused', /location \/ \{\s*limit_except GET HEAD \{ deny all; \}\s*proxy_pass http:\/\/127\.0\.0\.1:3005\/stocks\/;/.test(vhost) && /location ~ \/\\\. \{ return 404; \}/.test(vhost))
   check('the vhost sends /mcp to the app, which answers GET and DELETE with 405 and an oversized body with its own 413', /location = \/mcp \{\s*limit_except GET POST OPTIONS DELETE \{ deny all; \}\s*[^}]*?client_max_body_size 32k;\s*proxy_pass http:\/\/127\.0\.0\.1:3005\/stocks\/mcp;/.test(vhost))
-  // Four times per redirecting block: /api/simulate, /api/check_before_buy and /api/signals in locations of their own with a query-free log, and everything else.
-  check('www, the older names, plain http and the pages of proofofstock.xyz go to https://proofofstock.com', (vhost.match(/return 301 https:\/\/proofofstock\.com\$request_uri;/g) || []).length === 21 && !/return 301 https:\/\/proofofstock\.xyz/.test(vhost) && /server_name tickerproof\.xyz www\.tickerproof\.xyz;/.test(vhost) && /server_name stockofproof\.xyz www\.stockofproof\.xyz;/.test(vhost))
+  // Six times per redirecting block: /api/simulate, /api/check_before_buy, /api/signals, /api/scan and /api/scan_wallet in locations of their own with a query-free log, and everything else.
+  check('www, the older names, plain http and the pages of proofofstock.xyz go to https://proofofstock.com', (vhost.match(/return 301 https:\/\/proofofstock\.com\$request_uri;/g) || []).length === 31 && !/return 301 https:\/\/proofofstock\.xyz/.test(vhost) && /server_name tickerproof\.xyz www\.tickerproof\.xyz;/.test(vhost) && /server_name stockofproof\.xyz www\.stockofproof\.xyz;/.test(vhost))
   check('the older names still serve /mcp in place: a redirected POST is not followed', (vhost.match(/proxy_pass http:\/\/127\.0\.0\.1:3005\/stocks\/mcp;/g) || []).length === 4)
   check('the vhost allows GET and HEAD only, and rate limits', /limit_except GET HEAD \{ deny all; \}/.test(vhost) && /limit_req zone=stocks_req56/.test(vhost))
   check('every server block hides the nginx version on its own error pages', (vhost.match(/^server \{/gm) || []).length === (vhost.match(/^    server_tokens off;/gm) || []).length && /server_tokens off;/.test(vhost))

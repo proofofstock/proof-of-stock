@@ -20,6 +20,7 @@
 // <meta name="description">, scraped from the origin at registration (evm/core/stocks/page-meta.mjs).
 
 import { SERIES_CREDITS_PER_PASS } from './stocks-series.mjs'
+import { KEY_TERMS } from './stocks-impostors-public.mjs'
 
 /** The one public contact, the address on every page and in security.txt. */
 export const CONTACT_EMAIL = 'hello@proofofstock.com'
@@ -217,17 +218,33 @@ export function openApiOf ({ origin, priceUsd, passMinutes, passRate, freeRate, 
         ],
         docs: `${origin}/docs/reference/http-api.md#route-check-before-buy`,
       }),
+      // The wallet scan (apps/stocks-wallet-scan.mjs): POST only, the wallet in the body, never a URL.
+      '/api/scan_wallet': {
+        post: {
+          operationId: 'scanWallet',
+          summary: 'What a wallet holds in tokenized stocks, and whether any of it is a look-alike of the issuer\'s token',
+          description: 'Free: 15 units of the rate limit. Reads at one block the wallet\'s balance of every stock token on the issuers\' own lists and every flagged look-alike. Returns wallet_verdict (clean, lookalike, mixed, empty, or incomplete when a chain or a token could not be read) and per holding the ticker, token_address, listed and, for a look-alike, real_address. clean and empty are about the tokens we know: one never seen, or a look-alike flagged later, is not read, and each balance is that token\'s own contract\'s answer. The wallet is a 0x address (resolve an ENS name first) in the JSON body only, not stored or logged; a GET with a wallet in the URL is refused.',
+          tags: ['Verification'],
+          security: [],
+          requestBody: {
+            required: true,
+            content: { 'application/json': { schema: { type: 'object', required: ['wallet'], additionalProperties: false, properties: { wallet: ADDRESS, chain: { type: 'string', enum: ['base', 'robinhood', 'both'], default: 'both' } } }, example: { wallet: '0x000000000000000000000000000000000000dead', chain: 'base' } } },
+          },
+          externalDocs: { url: `${origin}/docs/reference/http-api.md#route-scan-wallet` },
+          responses: { 200: answer('The answer'), ...ERRORS },
+        },
+      },
       // Free to a stranger for the last 14 days, so declared free (no catalogue probes it for a 402); events older than
-      // that are the subscription's, a partner key (owner, 17.12: not sold with the pass, not for cents).
+      // that need a 30-day key, a partner key (owner, 17.12: not sold with the pass, not for cents).
       '/api/history/cases': freeGet({
         operationId: 'historyCases',
         summary: 'Impostor case events: tokens flagged as look-alikes of tokenized stocks, newest first, the last 14 days free',
-        description: 'Free: 1 unit of the rate limit, the last 7 days by default and back to 14 days with since, at most 50 events. The answer carries free_window_days, free_from and older: "subscription". Events older than 14 days (an older since, or until to walk the archive back) are kept for the subscription: a partner key in X-POS-Key; without one, 403.',
+        description: 'Free: 1 unit of the rate limit, the last 7 days by default and back to 14 days with since, at most 50 events. The answer carries free_window_days, free_from and older: "30_day_key". Events older than 14 days (an older since, or until to walk the archive back) need a 30-day key; without one, 403 with the field with_key. ' + KEY_TERMS,
         parameters: [
           { name: 'chain', in: 'query', schema: { type: 'string', enum: ['base', 'robinhood'] } },
           { name: 'event', in: 'query', schema: { type: 'string', enum: ['opened', 'kind_changed', 'listed', 'gone'] } },
           { name: 'since', in: 'query', schema: { type: 'string', format: 'date-time' } },
-          { name: 'until', in: 'query', schema: { type: 'string', format: 'date-time' }, description: 'needs a partner key (the subscription)' },
+          { name: 'until', in: 'query', schema: { type: 'string', format: 'date-time' }, description: 'needs a partner key (the 30-day key)' },
           { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 50 } },
         ],
         docs: `${origin}/docs/reference/http-api.md#route-history`,

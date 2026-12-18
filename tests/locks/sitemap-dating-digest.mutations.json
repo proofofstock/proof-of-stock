@@ -1,0 +1,16 @@
+{
+  "_finding": "Outside review, 18.12: a ticker whose sitemap dating throws gets no lastmod; a throw for every ticker dropped them all without a word. The build counts them, the site serves the count, stp-health alerts past a few. It is a state for the daily message, not an outage.",
+  "target": "scripts/stocks/alert-digest.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/health.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "told at once",
+      "find": "|release|sitemap-dates)$/",
+      "replace": "|release)$/",
+      "expect": "FAIL told in the daily message, not at once"
+    }
+  ]
+}

@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "/api/impostors items carry who bought them again",
-      "find": " : {}) } }), older: SUBSCRIBERS_ONLY }",
-      "replace": " : {}), ...(stats?.items?.get(i.address) || {}) } }), older: SUBSCRIBERS_ONLY }",
+      "find": " : {}) } }), older: KEY_ONLY }",
+      "replace": " : {}), ...(stats?.items?.get(i.address) || {}) } }), older: KEY_ONLY }",
       "expect": "FAIL /api/impostors: no item carries who bought it"
     },
     {

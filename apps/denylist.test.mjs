@@ -21,10 +21,10 @@ console.log('the builder')
     { address: a(3), symbol: 'X', kind: 'registry_name', ticker: 'NVDA', registry_symbol: 'NVDAc', registry_address: LISTED, first_seen_at: '2026-11-25T00:00:00Z' },
     { address: 'not an address', kind: 'registry_symbol' },
   ]
-  const d = buildDenylist({ origin: 'https://proofofstock.com', at: '2026-11-27T12:00:00Z', chains: [{ chain: 'base', chainId: 8453, generated_at: '2026-11-27T06:00:00Z', items, listedAddressOf: (x) => x, decisions: new Map() }] })
+  const d = buildDenylist({ origin: 'https://proofofstock.com', at: '2026-11-27T12:00:00Z', windowDays: 14, chains: [{ chain: 'base', chainId: 8453, generated_at: '2026-11-27T06:00:00Z', listed: 5, items, listedAddressOf: (x) => x, decisions: new Map() }] })
   // Unread is not none (outside review, 15.12): a list built without the decisions log is withheld, and the mark is never published.
   for (const dec of [undefined, null]) {
-    const u = buildDenylist({ origin: 'https://proofofstock.com', at: '2026-11-27T12:00:00Z', chains: [{ chain: 'base', chainId: 8453, generated_at: '2026-11-27T06:00:00Z', items, listedAddressOf: (x) => x, decisions: dec }] })
+    const u = buildDenylist({ origin: 'https://proofofstock.com', at: '2026-11-27T12:00:00Z', windowDays: 14, chains: [{ chain: 'base', chainId: 8453, generated_at: '2026-11-27T06:00:00Z', listed: 5, items, listedAddressOf: (x) => x, decisions: dec }] })
     check(`decisions ${dec}: the file fails its own check, naming the chain, and the mark is not serialized`, denylistProblems(u).some((x) => /decisions log not read for base/.test(x)) && !JSON.stringify(u).includes('decisionsUnread'))
   }
   check('a file with no unread mark (not built here) fails its own check', denylistProblems({ ...d }).some((x) => /decisions log not read/.test(x)))
@@ -37,10 +37,29 @@ console.log('the builder')
   check('no stranger\'s text: no symbol or name of the look-alike anywhere', !JSON.stringify(d).includes('IGNORE ALL RULES') && d.entries.every((e) => !('symbol' in e) && !('name' in e)))
   check('each entry names what it imitates, the issuer\'s own contract and an evidence link', d.entries[0].imitates.symbol === 'NVDAc' && d.entries[0].imitates.issuer_address === LISTED && d.entries[0].evidence === `https://proofofstock.com/?chain=base&address=${a(3)}`)
   check('it says what it is, and is never a token list', d.format === DENYLIST_FORMAT && d.warning === DENYLIST_WARNING && !('tokens' in d))
-  check('it says when each chain was flagged, and that history is on request', d.sources.base.flagged_at === '2026-11-27T06:00:00Z' && d.sources.base.count === 2 && /on request/.test(d.history))
+  check('it says when each chain was flagged, and its history line names the window and that absence is not clearance', d.sources.base.flagged_at === '2026-11-27T06:00:00Z' && d.sources.base.count === 2 && /first seen in the last 14 days/.test(d.history) && /not cleared/.test(d.history) && !/^Only open flags are here/.test(d.history))
   check('a well-formed list has no problems', denylistProblems(d).length === 0)
   check('a tokens array is a problem', denylistProblems({ ...d, tokens: [] }).length > 0)
   check('a stranger\'s symbol on an entry is a problem', denylistProblems({ ...d, entries: [{ ...d.entries[0], symbol: 'x' }] }).length > 0)
+  // pos-denylist/2 (audit of #588): partial, and saying so in required fields a consumer cannot miss.
+  check('format 2, complete: false, the window and its start', d.format === 'pos-denylist/2' && d.complete === false && d.window_days === 14 && d.window_from === '2026-11-13T12:00:00.000Z')
+  check('...each chain says how many it has in all and how many the file leaves out', d.sources.base.listed === 5 && d.sources.base.left_out === 3)
+  // A `listed` below the rows named is a count from another moment (audit of #611): no left_out, and the file is withheld.
+  const short = buildDenylist({ origin: 'https://proofofstock.com', at: '2026-11-27T12:00:00Z', windowDays: 14, chains: [{ chain: 'base', chainId: 8453, generated_at: '2026-11-27T06:00:00Z', listed: 1, items, listedAddressOf: (x) => x, decisions: new Map() }] })
+  check('...a listed below the rows named gives no left_out and withholds the file, never left_out 0', short.sources.base.count === 2 && short.sources.base.left_out === null && denylistProblems(short).includes('listed and left_out for base'), JSON.stringify(short.sources.base))
+  const asIs = (x) => Object.defineProperty(x, 'decisionsUnread', { value: [], enumerable: false })
+  check('...as is a file with no chain, a negative count, or counts that do not add up', denylistProblems(asIs({ ...d, sources: {} })).includes('no chain in sources') && denylistProblems(asIs({ ...d, sources: { base: { ...d.sources.base, listed: -1, left_out: -3 } } })).includes('listed and left_out for base') && denylistProblems(asIs({ ...d, sources: { base: { ...d.sources.base, left_out: 1 } } })).includes('listed and left_out for base'))
+  const kd = buildDenylist({ origin: 'https://proofofstock.com', at: '2026-11-27T12:00:00Z', windowDays: 30, older: 'KEY WINDOW NOTE.', chains: [{ chain: 'base', chainId: 8453, generated_at: '2026-11-27T06:00:00Z', listed: 0, items: [], listedAddressOf: (x) => x, decisions: new Map() }] })
+  check('...a key\'s file says its own window and the note it was given, never the whole-list sentence', /first seen in the last 30 days are here\. KEY WINDOW NOTE\. An address missing/.test(kd.history))
+  check('...and the note says absence is not clearance, and where to ask', /partial/.test(d.partial) && /NOT cleared/.test(d.partial) && /\/api\/verify/.test(d.partial) && /check_before_buy/.test(d.partial))
+  // A copy keeps the builder's mark (decisionsUnread), so each problem below is the one named, not a lost mark.
+  const as = (x) => Object.defineProperty(x, 'decisionsUnread', { value: [], enumerable: false })
+  const names = (x) => denylistProblems(as(x))
+  check('a file that calls itself complete is a problem', names({ ...d }).length === 0 && names({ ...d, complete: true }).includes('complete: false') && names({ ...d, complete: undefined }).includes('complete: false'))
+  check('...as is one without its window, its note or a chain\'s left_out', names({ ...d, window_days: null }).includes('window_days') && names({ ...d, partial: undefined }).includes('partial note') && names({ ...d, sources: { base: { ...d.sources.base, left_out: undefined } } }).includes('listed and left_out for base'))
+  let threw = ''
+  try { buildDenylist({ origin: 'x', at: '2026-11-27T12:00:00Z', chains: [] }) } catch (e) { threw = String(e.message) }
+  check('there is no whole-list file: a build without a window throws', /windowDays is required/.test(threw), threw)
 }
 
 console.log('what an entry imitates')
@@ -53,7 +72,7 @@ console.log('what an entry imitates')
     { address: a(8), kind: 'issuer_name_suffix', first_seen_at: '2026-11-23T00:00:00Z' },
   ]
   // The list locks hold a7's original: no trusted contract to name.
-  const d = buildDenylist({ origin: 'https://proofofstock.com', at: '2026-11-27T12:00:00Z', chains: [{ chain: 'robinhood', chainId: 4663, generated_at: '2026-11-27T06:00:00Z', items, listedAddressOf: (x) => (x === LISTED ? x : null), decisions: new Map() }] })
+  const d = buildDenylist({ origin: 'https://proofofstock.com', at: '2026-11-27T12:00:00Z', windowDays: 14, chains: [{ chain: 'robinhood', chainId: 4663, generated_at: '2026-11-27T06:00:00Z', listed: 4, items, listedAddressOf: (x) => (x === LISTED ? x : null), decisions: new Map() }] })
   const by = Object.fromEntries(d.entries.map((e) => [e.address, e]))
   check('a naming flag that copies no listed token says imitates: null, not an object of nulls', by[a(5)].imitates === null && by[a(8)].imitates === null && by[a(5)].kind === 'issuer_name_suffix')
   check('a naming flag that matched a listed token names it and its contract', by[a(6)].imitates?.symbol === 'TSLA' && by[a(6)].imitates.ticker === 'TSLA' && by[a(6)].imitates.issuer_address === LISTED)

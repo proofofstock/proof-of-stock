@@ -1,0 +1,28 @@
+{
+  "_finding": "The widget's privacy text says three days for the web server's logs, error log included. These mutations change the rotation; apps/widget.test.mjs must turn red for each.",
+  "target": "deployment/nginx/logrotate-proofofstock",
+  "runner": [
+    "node",
+    "apps/widget.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "rotate 8 behind a commented rotate 2",
+      "find": "    rotate 2\n",
+      "replace": "    # rotate 2\n    rotate 8\n",
+      "expect": "FAIL ...kept three days"
+    },
+    {
+      "name": "hourly instead of daily",
+      "find": "    daily\n",
+      "replace": "    hourly\n",
+      "expect": "FAIL ...kept three days"
+    },
+    {
+      "name": "the error log drops out of the rotation",
+      "find": "/var/log/pos/access.log\n/var/log/pos/error.log {",
+      "replace": "/var/log/pos/access.log {",
+      "expect": "FAIL ...for every file the conf logs to"
+    }
+  ]
+}

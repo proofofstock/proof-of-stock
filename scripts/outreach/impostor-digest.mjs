@@ -5,8 +5,7 @@
 //   node scripts/outreach/impostor-digest.mjs [--origin https://proofofstock.com] [--out <folder>] [--date YYYY-MM-DD] [--replace]
 //
 // It writes, into <out>/<date>/ (--out, else POS_DIGEST_OUT, else ~/pos-impostor-digest; always outside the repository):
-//   post-en.md, post-ru.md    the post, English first, then Russian (house rule for every post); the Russian words come
-//                             from <out>/ru-template.json, kept beside the drafts (this repository's text is Latin only)
+//   post-en.md                the post, in English only (owner, 18.12: no Russian on POS)
 //   card-x.png                1200 × 675, the X card
 //   card-square.png           1080 × 1080, the square card (Telegram, Instagram, LinkedIn)
 //   summary.json              the figures this issue was built from, with their time: the next issue's "since last week"
@@ -50,7 +49,7 @@ export const CHAINS = Object.freeze(['base', 'robinhood'])
  * The figures of one issue.
  * @typedef {object} Digest
  * @property {string} date            the day it was built, YYYY-MM-DD (UTC)
- * @property {string | null} generatedAt  the newest list's generated_at
+ * @property {string | null} generatedAt  the oldest generated_at of the lists read: an issue is as old as its oldest list
  * @property {string[]} read          chains whose list was read
  * @property {string[]} unread        chains whose list was not
  * @property {number} listed          look-alikes on the list
@@ -127,8 +126,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const day = (/** @type {string} */ d) => { const t = new Date(d + 'T00:00:00Z'); return `${MONTHS[t.getUTCMonth()]} ${t.getUTCDate()}` }
 
 /**
- * The words of a post in one language, with {placeholders} for the figures. English is here; the Russian one lives
- * beside the drafts (<out>/ru-template.json), outside the repository, whose text stays Latin (scripts/text-hygiene).
+ * The words of the post, with {placeholders} for the figures. English only: POS publishes no Russian (owner, 18.12).
  * @typedef {{ locale: string, months: string[], day: string, and: string, million: string, thousand: string,
  *   head: string, listed: string, week: string, paid: string, since: string, top: string, unread: string, cta: string }} Words
  */
@@ -136,31 +134,17 @@ const day = (/** @type {string} */ d) => { const t = new Date(d + 'T00:00:00Z');
 export const EN = Object.freeze({
   locale: 'en-US', months: MONTHS, day: '{month} {d}', and: ' and ', million: 'M', thousand: 'K',
   head: 'Impostor Report, week of {day}',
-  listed: '{listed} look-alike stock tokens on {where}{week}.',
+  // The owner's frame (17.12), in the words the token pages use (pos-search, #605): "authorized by the issuer" means on
+  // the issuer's own published list; a look-alike is never on it.
+  listed: '{listed} look-alike stock tokens on {where}{week}; none authorized.',
   week: ', {week} new this week',
   // A lower bound: the buyers' history is read back only so far (impostor data audit, 17.12).
   paid: 'At least {buyers} likely real buyers paid {usd}+ for them.',
   since: 'Since {since}: +{dusd}, +{dbuyers} buyers.',
   top: 'Most copied: {top}',
   unread: '{chains}: not read this week, not counted.',
-  cta: 'Check the contract, not the name: {link}',
+  cta: 'Buy what its issuer authorized: {link}',
 })
-const WORDS_KEYS = Object.keys(EN)
-const holes = (/** @type {string} */ t) => (t.match(/\{\w+\}/g) || []).sort().join()
-
-/** A language's words from a file; null when it is missing or not whole, or a line lost a {placeholder} the English
- *  one has (then that post is not drafted, rather than drafted without a figure). */
-export function wordsFrom (/** @type {unknown} */ j) {
-  if (!j || typeof j !== 'object') return null
-  const o = /** @type {Record<string, unknown>} */ (j)
-  if (!WORDS_KEYS.every((k) => k in o)) return null
-  if (!Array.isArray(o.months) || o.months.length !== 12 || !o.months.every((m) => typeof m === 'string')) return null
-  const keys = WORDS_KEYS.filter((k) => k !== 'months')
-  if (!keys.every((k) => typeof o[k] === 'string')) return null
-  if (!keys.every((k) => holes(/** @type {string} */ (o[k])) === holes(/** @type {Record<string, string>} */ (/** @type {unknown} */ (EN))[k]))) return null
-  return /** @type {Words} */ (o)
-}
-
 const fill = (/** @type {string} */ t, /** @type {Record<string, string>} */ v) => t.replace(/\{(\w+)\}/g, (m, k) => (k in v ? v[k] : m))
 
 /**
@@ -183,19 +167,19 @@ export function deltaOf (d, prev) {
  * @param {Digest} d
  * @param {ReturnType<typeof deltaOf>} delta
  * @param {string} link
- * @param {{ limit?: number }} [o]  X's 280 by default; the Russian post goes to Telegram, which has none
+ * @param {{ limit?: number }} [o]  X's 280 by default
  */
 export function postOf (w, d, delta, link, { limit = 280 } = {}) {
-  const num = (/** @type {number} */ x) => x.toLocaleString(w.locale).replace(/[\u00a0\u202f]/g, ' ')
+  const count = (/** @type {number} */ x) => x.toLocaleString(w.locale).replace(/[\u00a0\u202f]/g, ' ')
   const money = (/** @type {number} */ x) => usd(x).replace(/M$/, w.million).replace(/K$/, w.thousand)
   const dayOf = (/** @type {string} */ x) => { const t = new Date(x + 'T00:00:00Z'); return fill(w.day, { month: w.months[t.getUTCMonth()], d: String(t.getUTCDate()) }) }
   const chains = (/** @type {string[]} */ cs) => cs.map((c) => CHAIN_LABEL[c] || c).join(w.and)
   const out = [fill(w.head, { day: dayOf(d.date) }), '']
-  out.push(fill(w.listed, { listed: num(d.listed), where: chains(d.read), week: d.week != null ? fill(w.week, { week: num(d.week) }) : '' }))
+  out.push(fill(w.listed, { listed: count(d.listed), where: chains(d.read), week: d.week != null ? fill(w.week, { week: count(d.week) }) : '' }))
   // "At least N likely real buyers": said from two up (the words are plural) and only for dollars paid.
-  if (d.realBuyers != null && d.realUsd != null && d.realBuyers > 1 && d.realUsd >= 1) out.push(fill(w.paid, { buyers: num(d.realBuyers), usd: money(d.realUsd) }))
+  if (d.realBuyers != null && d.realUsd != null && d.realBuyers > 1 && d.realUsd >= 1) out.push(fill(w.paid, { buyers: count(d.realBuyers), usd: money(d.realUsd) }))
   // "+N buyers" only for a rise: buyers reclassified as bots since are no news, and never a "+-3".
-  if (delta && delta.realUsd != null && delta.realUsd >= 1 && delta.realBuyers != null && delta.realBuyers >= 0) out.push(fill(w.since, { since: dayOf(delta.since), dusd: money(delta.realUsd), dbuyers: num(delta.realBuyers) }))
+  if (delta && delta.realUsd != null && delta.realUsd >= 1 && delta.realBuyers != null && delta.realBuyers >= 0) out.push(fill(w.since, { since: dayOf(delta.since), dusd: money(delta.realUsd), dbuyers: count(delta.realBuyers) }))
   if (d.top.length) out.push(fill(w.top, { top: d.top.join(' ') }))
   if (d.unread.length) out.push(fill(w.unread, { chains: chains(d.unread) }))
   out.push('', fill(w.cta, { link }))
@@ -221,9 +205,9 @@ export function cardHtml (d, kind, host) {
   const font = (/** @type {string} */ f) => `data:font/woff2;base64,${fs.readFileSync(path.join(WEB, 'fonts', f)).toString('base64')}`
   const logo = `data:image/svg+xml;base64,${fs.readFileSync(path.join(WEB, 'favicon.svg')).toString('base64')}`
   const where = d.read.map((c) => CHAIN_LABEL[c] || c).join(' and ')
-  const lead = d.realUsd != null && d.realUsd >= 1 && d.realBuyers != null && d.realBuyers > 1 ? { big: usd(d.realUsd) + '+', small: `paid by at least ${n(d.realBuyers)} likely real buyers for stock tokens that are not the issuer's` } : { big: n(d.listed), small: `contracts pose as issuer stock tokens on ${where}` }
+  const lead = d.realUsd != null && d.realUsd >= 1 && d.realBuyers != null && d.realBuyers > 1 ? { big: usd(d.realUsd) + '+', small: `paid by at least ${n(d.realBuyers)} likely real buyers for stock tokens not authorized by their issuers` } : { big: n(d.listed), small: `contracts pose as issuer stock tokens on ${where}` }
   const tiles = [
-    [n(d.listed), 'Look-alikes on the list'],
+    [n(d.listed), 'Look-alikes, none authorized'],
     [d.week != null ? n(d.week) : 'n/a', 'New in the last 7 days'],
     [d.buyers != null ? n(d.buyers) : 'n/a', 'Buyer wallets, at least'],
     [d.realBuyers != null ? n(d.realBuyers) : 'n/a', 'Likely real buyers'],
@@ -256,7 +240,7 @@ body { position: relative; box-sizing: border-box; padding: ${sq ? 72 : 56}px; d
 <div class="tiles">${tiles.map(([v, l]) => `<div class="tile"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('')}</div>
 ${d.top.length ? `<div class="most"><span class="faint">MOST COPIED&nbsp;&nbsp;</span>${esc(d.top.join('  '))}</div>` : ''}
 ${d.unread.length ? `<div class="most red">${esc(d.unread.map((c) => CHAIN_LABEL[c] || c).join(' and '))} not read: not counted</div>` : ''}
-<div class="foot"><span class="dim">Check the contract, not the name.</span><span class="url">${esc(host)}/impostors</span></div>
+<div class="foot"><span class="dim">Buy what its issuer authorized.</span><span class="url">${esc(host)}/impostors</span></div>
 </body></html>`
 }
 
@@ -303,10 +287,10 @@ export function insideRepo (/** @type {string} */ out, root = ROOT, platform = p
 /**
  * Write one issue whole: drafted into <out>/.draft-<date>-<pid>, then moved to <out>/<date>. An issue already there is
  * refused unless `replace`. `draw` photographs the cards (drawCards; a test passes its own).
- * @param {{ d: Digest, out: string, origin: string, ru: Words | null, replace?: boolean, draw?: (d: Digest, dir: string, host: string) => void }} p
+ * @param {{ d: Digest, out: string, origin: string, replace?: boolean, draw?: (d: Digest, dir: string, host: string) => void }} p
  * @returns {string} the issue's folder
  */
-export function writeIssue ({ d, out, origin, ru, replace = false, draw = drawCards }) {
+export function writeIssue ({ d, out, origin, replace = false, draw = drawCards }) {
   const dir = path.join(out, d.date)
   if (fs.existsSync(dir) && !replace) throw new Error(`${dir} already holds an issue; --replace to draw it again`)
   fs.mkdirSync(out, { recursive: true })
@@ -317,7 +301,6 @@ export function writeIssue ({ d, out, origin, ru, replace = false, draw = drawCa
     const link = `${origin}/impostors`
     const delta = deltaOf(d, previousOf(out, d.date))
     fs.writeFileSync(path.join(draft, 'post-en.md'), postOf(EN, d, delta, link) + '\n')
-    if (ru) fs.writeFileSync(path.join(draft, 'post-ru.md'), postOf(ru, d, delta, link, { limit: Infinity }) + '\n')
     draw(d, draft, new URL(origin).host)
     // Last: the next issue's "since" is measured from an issue whose every file was written.
     fs.writeFileSync(path.join(draft, 'summary.json'), JSON.stringify(d, null, 2) + '\n')
@@ -363,10 +346,7 @@ async function main (argv) {
   // Each chain's list age is judged against now, the real time of this build, whatever day --date stamps.
   const d = digestOf(api, top, now, { builtAt: Date.now() })
   if (!d.read.length) throw new Error(`no chain's look-alike list was read, or each is older than ${MAX_LIST_AGE_MS / 3600e3} hours: no issue this week`)
-  let ru = null
-  try { ru = wordsFrom(JSON.parse(fs.readFileSync(path.join(out, 'ru-template.json'), 'utf8'))) } catch (_) { ru = null }
-  if (!ru) console.log(`no whole ${path.join(out, 'ru-template.json')}: the Russian post is not drafted`)
-  const dir = writeIssue({ d, out, origin, ru, replace: argv.includes('--replace') })
+  const dir = writeIssue({ d, out, origin, replace: argv.includes('--replace') })
   console.log(`wrote ${dir}: ${fs.readdirSync(dir).sort().join(', ')} (chains read: ${d.read.join(', ')}${d.unread.length ? `; not read: ${d.unread.join(', ')}` : ''})`)
 }
 

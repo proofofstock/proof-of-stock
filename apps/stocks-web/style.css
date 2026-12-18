@@ -438,7 +438,7 @@ a.btn { text-decoration: none; display: inline-block; }
 /* The site bar (apps/stocks-nav.mjs): the brand, four tabs and the call to connect an agent, on every page (owner, 09.12).
    Sticky on a desktop; on a phone it scrolls away with the page. Full width: the landing's body has a 16px gutter
    (12px on a phone) that the bar steps out of; the other pages (body.dx) have none. The call is never hidden. */
-.site-bar { position: sticky; top: 0; z-index: 30; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; grid-template-areas: "brand tabs extra cta";
+.site-bar { position: sticky; top: 0; z-index: 30; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; grid-template-areas: "brand tabs extra scan cta";
   align-items: center; gap: 18px; height: 60px; margin: 0 -16px; padding: 0 24px; font-family: var(--sans);
   background: color-mix(in srgb, #06080c 86%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); }
 .dx .site-bar { margin: 0; }
@@ -457,16 +457,32 @@ a.btn { text-decoration: none; display: inline-block; }
   white-space: nowrap; text-decoration: none; box-shadow: 0 6px 22px rgba(0, 82, 255, .3); transition: filter .15s, transform .15s; }
 .site-cta:hover { filter: brightness(1.12); transform: translateY(-1px); }
 .site-cta:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; }
+/* The wallet scan (apps/stocks-nav.mjs siteScan, owner 17.12): an action, not a sixth tab. A dark pill with a live radar
+   mark and a rim that runs from Base blue to the verdicts' green, quieter than the solid call beside it and louder than
+   the tabs. Its words shorten to "Scan" where the bar is tight; the link's name stays "Scan a wallet". */
+.site-scan { grid-area: scan; position: relative; display: inline-flex; align-items: center; gap: 9px; height: 38px; padding: 0 15px 0 11px; border-radius: 999px; color: var(--text); font: 600 var(--fs-md)/1 var(--sans);
+  white-space: nowrap; text-decoration: none; background: linear-gradient(var(--glass), var(--glass)) padding-box, linear-gradient(110deg, var(--accent-hi), var(--ok)) border-box; border: 1px solid transparent;
+  box-shadow: 0 0 0 0 rgba(79, 209, 139, 0), 0 4px 18px rgba(77, 139, 255, .16); transition: box-shadow .2s, transform .15s; }
+.site-scan:hover { box-shadow: 0 0 0 3px rgba(79, 209, 139, .14), 0 6px 24px rgba(77, 139, 255, .24); transform: translateY(-1px); }
+.site-scan:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; }
+.site-scan[aria-current="page"] { background: linear-gradient(color-mix(in srgb, var(--ok) 10%, var(--glass)), color-mix(in srgb, var(--ok) 10%, var(--glass))) padding-box, linear-gradient(110deg, var(--accent-hi), var(--ok)) border-box; }
+/* The radar: a ring with a sweep that turns, and a blip. Still under reduced motion. */
+.site-scan-radar { position: relative; width: 18px; height: 18px; flex: none; border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--ok) 70%, transparent);
+  background: radial-gradient(circle, var(--ok) 0 1.6px, transparent 2.2px), conic-gradient(from 0deg, transparent 0 270deg, color-mix(in srgb, var(--ok) 55%, transparent) 360deg); animation: site-scan-turn 2.4s linear infinite; }
+.site-scan-radar::after { content: ''; position: absolute; top: 2px; right: 2px; width: 3px; height: 3px; border-radius: 50%; background: var(--accent-hi); box-shadow: 0 0 4px var(--accent-hi); }
+@keyframes site-scan-turn { to { transform: rotate(360deg); } }
+.site-scan-short { display: none; }
+@media (prefers-reduced-motion: reduce) { .site-scan-radar { animation: none; } .site-scan { transition: none; } .site-scan:hover { transform: none; } }
 /* Four tabs and the call fit one row on every page down to 900px. Beside the docs search box they fit from 1100px;
    below that the search box takes a row of its own under them. Measured in a browser, 09.12. */
 @media (max-width: 1100px) {
-  .site-bar.has-extra { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "brand tabs cta" "extra extra extra"; height: auto; row-gap: 10px; padding-top: 11px; padding-bottom: 11px; }
+  .site-bar.has-extra { grid-template-columns: auto minmax(0, 1fr) auto auto; grid-template-areas: "brand tabs scan cta" "extra extra extra extra"; height: auto; row-gap: 10px; padding-top: 11px; padding-bottom: 11px; }
   .site-bar.has-extra .site-extra .dx-search { width: 100%; }
 }
 /* A narrow window and a phone: the brand and the call on the first row, the four tabs on a row of their own, never
    wrapped and never scrolled sideways. */
 @media (max-width: 900px) {
-  .site-bar, .site-bar.has-extra { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "brand cta" "tabs tabs" "extra extra"; height: auto; row-gap: 8px; padding-top: 11px; padding-bottom: 8px; }
+  .site-bar, .site-bar.has-extra { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "brand scan cta" "tabs tabs tabs" "extra extra extra"; height: auto; row-gap: 8px; padding-top: 11px; padding-bottom: 8px; }
   .site-bar .site-tabs { justify-content: space-between; }
   .site-bar .site-tab[aria-current="page"]::after { bottom: -9px; }
   .site-bar .site-extra:empty { display: none; }
@@ -477,6 +493,13 @@ a.btn { text-decoration: none; display: inline-block; }
   .site-tab { padding: 8px 10px; }
   .site-tab[aria-current="page"]::after { display: none; }
   .site-cta { height: 36px; padding: 0 12px; }
+}
+/* The scan beside the tabs and the call: "Scan" alone where the row is tight (measured in a browser, 17.12). On a phone
+   the brand and the call fill the first row, so the scan takes a row of its own under the tabs, the whole width. */
+@media (max-width: 1240px) and (min-width: 901px) { .site-scan-long { display: none; } .site-scan-short { display: inline; } .site-scan { padding: 0 14px 0 10px; } }
+@media (max-width: 560px) {
+  .site-bar, .site-bar.has-extra { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "brand cta" "tabs tabs" "scan scan" "extra extra"; }
+  .site-scan { justify-content: center; height: 40px; }
 }
 /* The narrowest phones: the logo alone says home (its link keeps the name for a screen reader). */
 @media (max-width: 360px) { .site-name { display: none; } .site-tab { padding: 8px 7px; font-size: var(--fs-sm); } }

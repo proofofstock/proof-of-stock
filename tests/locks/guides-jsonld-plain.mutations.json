@@ -1,0 +1,22 @@
+{
+  "_finding": "Outside review, 18.12: a guide's HowTo steps and FAQ went into JSON-LD as raw markdown (links, code marks, relative hrefs), not what the page reads.",
+  "target": "apps/stocks-seo.mjs",
+  "runner": [
+    "node",
+    "apps/guides-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a HowTo step's text is raw markdown",
+      "find": "text: plainText(s.text)",
+      "replace": "text: s.text",
+      "expect": "FAIL how-to-tell-a-fake-tokenized-stock: no markdown link or code mark in its JSON-LD text"
+    },
+    {
+      "name": "links are kept as markdown",
+      "find": ".replace(/\\[([^\\]]+)\\]\\(([^)\\s]+)\\)/g, '$1')",
+      "replace": "",
+      "expect": "FAIL how-to-tell-a-fake-tokenized-stock: no markdown link or code mark in its JSON-LD text"
+    }
+  ]
+}

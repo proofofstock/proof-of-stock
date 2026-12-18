@@ -1,0 +1,16 @@
+{
+  "_finding": "Audit of #617: the note on every history answer says older events need the 30-day key, where it goes, and that the 0.01 pass does not open them. A note that says a pass opens them must go red.",
+  "target": "apps/stocks-history.mjs",
+  "runner": [
+    "node",
+    "apps/history-older-pass.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the old-events note says the pass opens them",
+      "find": "export const OLDER_PASS_NOTE = `Events older than ${CASES_FREE_DAYS} days need a 30-day key. ${KEY_TERMS}",
+      "replace": "export const OLDER_PASS_NOTE = `Events older than ${CASES_FREE_DAYS} days need an x402 pass.",
+      "expect": "FAIL the default answer is the week, as before, and says the free window and what is older"
+    }
+  ]
+}

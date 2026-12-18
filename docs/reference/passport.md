@@ -695,7 +695,7 @@ kinds.
 |---|---|---|---|
 | `first_seen_at` | string or null | our dataset holds no first-seen time | `"2026-11-09T08:00:00.000Z"` |
 
-Since 17 Dec 2026 it carries no same-deployer count, and a passport page of a look-alike first seen more than 14 days ago is not indexed.
+Since 17 Dec 2026 it carries no same-deployer count, and a look-alike's passport page stays indexed at any age, like its `/impostors?token=` page: the fact and the verdict are public (owner, 17.12); neither is in the sitemap.
 
 Non-null only when the token is not listed and its address is on the chain's impostor list (`impostors.json`, written
 every hour). That list holds only the strong kinds, `registry_symbol`, `issuer_name_suffix`, `registry_name` and `name_and_symbol`. So a token can have

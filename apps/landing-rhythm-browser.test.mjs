@@ -189,13 +189,15 @@ try {
   for (const w of [390, 1280]) {
     console.log(`${w} px`)
     const rule = RULES[w]
-    await send('Emulation.setDeviceMetricsOverride', { width: w, height: 800, deviceScaleFactor: 1, mobile: w < 768 })
+    // A 390 px phone is 844 tall (iPhone 12 to 15); the bar on a phone has a row for "Scan a wallet" since 17.12.
+    const H = w < 768 ? 844 : 800
+    await send('Emulation.setDeviceMetricsOverride', { width: w, height: H, deviceScaleFactor: 1, mobile: w < 768 })
     await send('Page.navigate', { url: LANDING })
     if (!(await until(`document.readyState === 'complete' && !!document.querySelector('#dry-live')`))) { check(`${w}: the landing loads`, false); continue }
     await js(FONTS)
     await sleep(150)
     const atLoad = await js(`[...document.querySelectorAll('.sec')].map((s) => ({ top: s.getBoundingClientRect().top, held: s.classList.contains('sec-wait') }))`)
-    const onScreen = atLoad.filter((s) => s.top < 800), far = atLoad.filter((s) => s.top > 800 * 1.15)
+    const onScreen = atLoad.filter((s) => s.top < H), far = atLoad.filter((s) => s.top > H * 1.15)
     check(`${w}: at load a section on screen stands as it is, and one far below is not held either (a program that never scrolls sees it)`, onScreen.length >= 1 && onScreen.every((s) => !s.held) && far.length >= 3 && far.every((s) => !s.held), JSON.stringify(atLoad))
     await js(SCROLL)
     await sleep(200)

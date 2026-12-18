@@ -110,14 +110,14 @@
     },
     {
       "name": "check_before_buy no longer leads tools/list (the 12.12 order back)",
-      "find": "TOOL_ORDER = Object.freeze(['check_before_buy', 'verify_stock_tokens', 'find_stock_token', 'get_stock_passport', 'compare_venues',",
-      "replace": "TOOL_ORDER = Object.freeze(['verify_stock_tokens', 'find_stock_token', 'get_stock_passport', 'check_before_buy', 'compare_venues',",
+      "find": "TOOL_ORDER = Object.freeze(['check_before_buy', 'verify_stock_tokens', 'find_stock_token', 'get_stock_passport', 'scan_wallet', 'compare_venues',",
+      "replace": "TOOL_ORDER = Object.freeze(['verify_stock_tokens', 'find_stock_token', 'get_stock_passport', 'check_before_buy', 'scan_wallet', 'compare_venues',",
       "expect": "FAIL tools/list follows TOOL_ORDER and opens with check_before_buy, then the authenticity verdicts"
     },
     {
       "name": "the authenticity verdicts fall behind the rest of tools/list",
-      "find": "TOOL_ORDER = Object.freeze(['check_before_buy', 'verify_stock_tokens', 'find_stock_token', 'get_stock_passport', 'compare_venues',",
-      "replace": "TOOL_ORDER = Object.freeze(['check_before_buy', 'compare_venues', 'verify_stock_tokens', 'find_stock_token', 'get_stock_passport',",
+      "find": "TOOL_ORDER = Object.freeze(['check_before_buy', 'verify_stock_tokens', 'find_stock_token', 'get_stock_passport', 'scan_wallet', 'compare_venues',",
+      "replace": "TOOL_ORDER = Object.freeze(['check_before_buy', 'compare_venues', 'verify_stock_tokens', 'find_stock_token', 'get_stock_passport', 'scan_wallet',",
       "expect": "FAIL tools/list follows TOOL_ORDER and opens with check_before_buy, then the authenticity verdicts"
     },
     {

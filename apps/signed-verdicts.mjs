@@ -42,9 +42,11 @@ export const sinceOf = (v) => (v == null || v === '' ? 0 : /^[0-9]{1,12}$/.test(
 export function signedAskOf (params, on) {
   const has = params.has('signed') || params.has('nonce')
   if (!has) return { ask: false, nonce: null }
+  // signed=0 alone asks for nothing, on a server that signs or not (outside review, 17.12): never refused as signing_off.
+  if (params.get('signed') === '0' && !params.has('nonce') && params.getAll('signed').length === 1) return { ask: false, nonce: null }
   if (!on) return { error: { error: SIGNING_OFF_ERROR, signed_verdict_refused: 'signing_off' } }
   const signed = params.get('signed'), nonce = params.get('nonce')
-  if (signed !== '1') return { error: { error: signed == null ? 'nonce needs signed=1' : 'signed takes 1' } }
+  if (signed !== '1') return { error: { error: signed == null || signed === '0' ? 'nonce needs signed=1' : 'signed takes 1' } }
   if (nonce != null && !NONCE.test(nonce)) return { error: { error: NONCE_ERROR } }
   return { ask: true, nonce }
 }

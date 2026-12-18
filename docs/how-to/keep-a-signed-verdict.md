@@ -2,7 +2,7 @@
 
 When your agent buys a tokenized stock on our answer, it may later have to show what it was told. A
 [receipt](keep-a-receipt.md) lets anyone re-derive a verdict from the frozen issuer list. A **signed verdict** adds
-proof of who said it: a statement signed by Proof of Stock's published key, over the verdict, the token, the block, the
+proof of who said it: a statement signed by Proof of Stock's published key (a test-stage key today, see below), over the verdict, the token, the block, the
 issuer lists read and the time, that a contract can check too.
 
 **A signature proves we said it, not that it is true.** It is not a certification, an audit or advice, and it never
@@ -59,19 +59,20 @@ node scripts/verdict-check.mjs answer.json --expect-token 0x… --expect-chain r
 
 From [the repository](https://github.com/proofofstock/proof-of-stock); Node 20 or newer. Always pass
 `--expect-token` and `--expect-chain`: a valid statement about another token, or about the same address on the other
-chain, must not pass for the one you are buying. If a script buys on exit 0, pass `--expect-buy-ok` too: without it,
-exit 0 means only that the statement is ours and sound, and a sound "impostor, do not buy" exits 0 as well. Pass
+chain, must not pass for the one you are buying. Exit 0 means valid and `buy_ok`; a valid statement that does not
+allow a buy ("impostor, do not buy", "ask your human") is exit 5, never 0. With `--expect-buy-ok` it is exit 1 instead. Pass
 `--expect-nonce` with the nonce you sent. A flag left without its value (an unset shell variable) is exit 4.
 
 | exit | meaning |
 |---|---|
-| 0 | valid |
+| 0 | valid, and its action is `buy_ok` |
 | 1 | invalid (changed, malformed, a rule broken, a revoked key, not what you expected) |
 | 2 | expired, everything else valid: it was true of what we said, but it is older than 5 minutes |
 | 3 | signed by a key that is not in the key file, or a test key without `--allow-test-keys` |
 | 4 | could not check (a bad argument, a file or the key file unreadable or not a key file) |
+| 5 | valid, but its action is not `buy_ok`: what we said, soundly signed, and it does not allow a buy |
 
-Anything but 0 is no verdict. For an old statement, `--now <unix seconds>` checks it as of its own time: that tells you
+Anything but 0 is no go-ahead to buy; 5 is a verdict, and it says do not buy (or ask). For an old statement, `--now <unix seconds>` checks it as of its own time: that tells you
 it was valid then.
 
 Then check `blockHash` against `blockNumber` on a node of your own: a block that was reorganised out leaves the

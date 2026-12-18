@@ -1,0 +1,22 @@
+{
+  "_finding": "The error log keeps the whole request line at nginx's default level (a failure at the server, a refusal for too many connections). The how-to must say so; apps/widget.test.mjs turns red when it stops saying so.",
+  "target": "docs/how-to/embed-the-widget.md",
+  "runner": [
+    "node",
+    "apps/widget.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the how-to forgets the refusals for too many connections",
+      "find": " or is refused for too many connections at once,",
+      "replace": ",",
+      "expect": "FAIL ...and where the error log keeps the query"
+    },
+    {
+      "name": "the how-to drops the query from the error log's line",
+      "find": "query included (so which token)",
+      "replace": "(so which token)",
+      "expect": "FAIL ...and where the error log keeps the query"
+    }
+  ]
+}

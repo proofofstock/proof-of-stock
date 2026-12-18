@@ -23,9 +23,9 @@ console.log('regex locations')
   check('every regex location that holds a brace is quoted', bad.length === 0, bad.map(([n, l]) => n + ': ' + l.trim()).join(' | '))
   check('the agent-test API location is anchored to its exact routes', conf.includes('location ~ "^/api/agent-test(/at_[0-9a-f]{32}(/answers|/hide)?)?$" {'))
   // /mcp has its own form (GET POST OPTIONS DELETE) on each host; the agent-test API, /api/simulate,
-  // /api/check_before_buy and the signal feed's webhooks are the four others, on each of the two hosts that serve the
-  // site (.xyz and, since 28.11, .com).
-  check('POST is allowed nowhere else outside /mcp, the agent-test API, /api/simulate, /api/check_before_buy and the webhooks', (conf.match(/limit_except[^{]*\{/g) || []).filter((x) => /POST/.test(x) && !/POST OPTIONS DELETE/.test(x)).length === 8)
+  // /api/check_before_buy, the signal feed's webhooks and the wallet scan's two (/api/scan, /api/scan_wallet, 17.12) are
+  // the six others, on each of the two hosts that serve the site (.xyz and, since 28.11, .com).
+  check('POST is allowed nowhere else outside /mcp, the agent-test API, /api/simulate, /api/check_before_buy, the webhooks and the wallet scan', (conf.match(/limit_except[^{]*\{/g) || []).filter((x) => /POST/.test(x) && !/POST OPTIONS DELETE/.test(x)).length === 12)
   // The webhook routes: anchored to their exact paths, on both hosts, the one location besides /mcp that takes DELETE.
   const wh = 'location ~ "^/api/signals/webhooks(/wh_[0-9a-f]{16}(/test)?)?$" {\n        limit_except GET HEAD POST DELETE { deny all; }\n        client_max_body_size 4k;\n        proxy_pass http://127.0.0.1:3005/stocks$uri;'
   check('the webhook location is anchored to its exact routes, on .xyz and .com, with its own 4 KB body cap', conf.split(wh).length === 3)
@@ -100,6 +100,18 @@ console.log('simulate_buy: the wallet only in a body the logs never write (docs/
   const cbOdd = []
   for (const b of blocks) for (const path of ['/api/check_before_buy.json', '/api/check_before_buy/x', '/api/check_before_buyx']) if (!/return 404;/.test(lands(b, path)) || !/pos_simulate/.test(lands(b, path))) cbOdd.push((b.match(/server_name ([^;]+);/) || [])[1] + ' ' + path)
   check('/api/check_before_buy.json and /api/check_before_buy/x land in the quiet 404 location on every host, the exact path in its own', cbOdd.length === 0 && blocks.every((b) => /location = \/api\/check_before_buy/.test(lands(b, '/api/check_before_buy'))), cbOdd.join(' | '))
+  // The wallet scan takes a wallet the same way (apps/stocks-wallet-scan.mjs): each of its two paths with the same exact
+  // location, quiet log and 404 in place for anything else that starts with it, on every host.
+  for (const p of ['/api/scan', '/api/scan_wallet']) {
+    const re = new RegExp('location = ' + p.replace(/\//g, '\\/') + ' \\{[\\s\\S]*?\\n {4}\\}')
+    const own = (conf.match(re) || [''])[0]
+    check(p + ': an exact location that allows POST with a 1 KB body cap and proxies only its own path', /limit_except GET HEAD POST OPTIONS \{ deny all; \}/.test(own) && /client_max_body_size 1k;/.test(own) && own.includes('proxy_pass http://127.0.0.1:3005/stocks' + p + ';'))
+    const quiet = blocks.filter((b) => { const l = (b.match(re) || [''])[0]; return !l || !/access_log \/var\/log\/pos\/access\.log pos_simulate;/.test(l) || !/error_log \/var\/log\/pos\/error\.log emerg;/.test(l) })
+    check('every server block logs ' + p + ' without its query and with an emerg error log, redirects included', quiet.length === 0 && (conf.match(new RegExp('location = ' + p.replace(/\//g, '\\/') + ' \\{', 'g')) || []).length === 7 && blocks.every((b) => lands(b, p).includes('pos_simulate')), quiet.map((b) => (b.match(/server_name ([^;]+);/) || [])[1]).join(' | '))
+    const odd = []
+    for (const b of blocks) for (const x of [p + '.json', p + '/x']) if (!/return 404;/.test(lands(b, x)) || !/pos_simulate/.test(lands(b, x))) odd.push((b.match(/server_name ([^;]+);/) || [])[1] + ' ' + x)
+    check(p + '.json and ' + p + '/x land in the quiet 404 location on every host', odd.length === 0, odd.join(' | '))
+  }
   // The signal feed's query names the tokens a partner watches, and a key sent there by mistake would sit in it: the
   // exact path is logged without its query on every host, proxied GET-only where the site is served.
   const sgBad = blocks.filter((b) => {

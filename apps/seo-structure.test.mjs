@@ -33,7 +33,9 @@ const pick = (h, re) => { const m = h.match(re); return m ? text(m[1]) : null }
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'seo-structure-'))
 const baseRoot = path.join(root, 'base'), rhRoot = path.join(root, 'rh')
 for (const r of [baseRoot, rhRoot]) fs.mkdirSync(path.join(r, 'stock-peg'), { recursive: true })
-fs.writeFileSync(path.join(baseRoot, 'stock-peg', 'impostors.json'), JSON.stringify({ generated_at: '2026-11-08T12:00:00Z', chain: 'base', items: [] }))
+// One look-alike of NVDAc, first seen the day before: the ticker page's sitemap date is that day, not the build day.
+const F = '0x' + 'f1'.repeat(20)
+fs.writeFileSync(path.join(baseRoot, 'stock-peg', 'impostors.json'), JSON.stringify({ generated_at: '2026-11-08T12:00:00Z', chain: 'base', items: [{ address: F, symbol: 'NVDAc', name: 'NVIDIA', kind: 'registry_symbol', ticker: 'NVDA', registry_symbol: 'NVDAc', registry_address: A, first_seen_at: '2026-11-07T06:00:00Z' }] }))
 fs.writeFileSync(path.join(rhRoot, 'stock-peg', 'impostors.json'), JSON.stringify({ generated_at: '2026-11-08T12:00:00Z', chain: 'robinhood', items: [] }))
 const fetchImpl = async (url) => {
   const u = String(url)
@@ -43,20 +45,29 @@ const fetchImpl = async (url) => {
   if (u.startsWith(ROBINHOOD_PRICES_URL)) return ok({ quotes: [] })
   return { ok: false, status: 404, json: async () => ({}) }
 }
-const app = createStocksWeb({ listLocks: false, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl, now: () => NOW, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, coIssuers: { enabled: false }, b20: { enabled: false } })
+const app = createStocksWeb({ listingHold: { enabled: false }, listLocks: false, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl, now: () => NOW, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, coIssuers: { enabled: false }, b20: { enabled: false } })
 const { port } = await app.start(0, '127.0.0.1')
 const local = (loc) => `http://127.0.0.1:${port}/stocks${loc.slice(SITE.length)}`
 const get = (loc) => fetch(local(loc), { redirect: 'manual', headers: { accept: 'text/html' } })
 
 try {
   console.log('the sitemap')
+  const dating = async () => (await fetch(local(SITE + '/api/status/sitemap'))).json()
+  check('before any build, the sitemap dating says so', (await dating()).built === false)
   const sitemap = await (await get(SITE + '/sitemap.xml')).text()
+  const d = await dating()
+  check('after a build: how many ticker pages it dated and how many it left undated, with no ticker or address', d.built === true && d.tickers >= 2 && d.undated === 0 && d.error === null && Number.isInteger(d.age_s) && !/0x|NVDA|TSLA/.test(JSON.stringify(d)), JSON.stringify(d))
   const urls = [...sitemap.matchAll(/<url><loc>([^<]*)<\/loc>(?:<lastmod>([^<]*)<\/lastmod>)?<\/url>/g)].map((m) => ({ loc: text(m[1]), lastmod: m[2] || null }))
   check('it lists pages', urls.length > MAIN_SECTIONS.length)
   check('no URL in it carries a query (no ?base= passport)', !sitemap.includes('?base=') && urls.every((u) => !u.loc.includes('?')), urls.filter((u) => u.loc.includes('?')).map((u) => u.loc).join(' '))
   check('the site\'s sections come first, in the header\'s order', urls.slice(0, MAIN_SECTIONS.length).map((u) => u.loc).join() === MAIN_SECTIONS.map((p) => SITE + p).join(), urls.slice(0, 8).map((u) => u.loc).join(' '))
   check('each section has a lastmod', urls.slice(0, MAIN_SECTIONS.length).every((u) => /^\d{4}-\d{2}-\d{2}$/.test(u.lastmod || '')) || !/^## \[\d+\.\d+\.\d+\] - /m.test(fs.readFileSync(new URL('../CHANGELOG.md', import.meta.url), 'utf8')), JSON.stringify(urls.slice(0, 8)))
-  check('the live sections carry the day the sitemap is built', ['/now', '/impostors', '/history', '/status'].every((p) => urls.find((u) => u.loc === SITE + p)?.lastmod === '2026-11-08'))
+  check('the live sections carry the day the sitemap is built', ['/now', '/history', '/status'].every((p) => urls.find((u) => u.loc === SITE + p)?.lastmod === '2026-11-08'))
+  check('no lastmod is after the day the sitemap is built (a date in the future teaches a search engine to ignore the field)', urls.every((u) => !u.lastmod || u.lastmod <= '2026-11-08'), urls.filter((u) => u.lastmod > '2026-11-08').map((u) => u.loc + '=' + u.lastmod).join(' '))
+  check('the Impostor Report carries the day its newest look-alike was first seen', urls.find((u) => u.loc === SITE + '/impostors')?.lastmod === '2026-11-07')
+  check('a ticker page carries the day its listing or look-alikes last changed, not the build day', urls.find((u) => u.loc === SITE + '/token/NVDA')?.lastmod === '2026-11-07', JSON.stringify(urls.filter((u) => u.loc.includes('/token/'))))
+  check('the guides are listed, with the day each was checked', urls.some((u) => u.loc === SITE + '/guides/') && urls.filter((u) => u.loc.startsWith(SITE + '/guides/') && /^\d{4}-\d{2}-\d{2}$/.test(u.lastmod || '')).length >= 5)
+  check('robots.txt names the sitemap', (await (await get(SITE + '/robots.txt')).text()).includes(`Sitemap: ${SITE}/sitemap.xml`))
   check('the docs are the key pages, not every file: no changelog, no legal page', urls.some((u) => u.loc === SITE + '/docs/reference/tools.md') && !urls.some((u) => /changelog|legal/.test(u.loc)))
 
   console.log('every page in the sitemap')
@@ -65,7 +76,7 @@ try {
     const r = await get(u.loc)
     const h = await r.text()
     pages.push({
-      loc: u.loc, status: r.status, html: h,
+      loc: u.loc, status: r.status, html: h, xRobots: r.headers.get('x-robots-tag') || '',
       title: pick(h, /<title>([^<]*)<\/title>/), description: pick(h, /<meta name="description" content="([^"]*)">/),
       ogTitle: pick(h, /<meta property="og:title" content="([^"]*)">/), ogDescription: pick(h, /<meta property="og:description" content="([^"]*)">/),
       canonical: pick(h, /<link rel="canonical" href="([^"]*)">/),
@@ -73,6 +84,8 @@ try {
   }
   const bad = (f) => pages.filter((p) => !f(p)).map((p) => p.loc.slice(SITE.length) || '/').join(' ')
   check('answers 200', pages.every((p) => p.status === 200), bad((p) => p.status === 200))
+  // Search work, 17.12: a page a search engine is told not to index has no place in the sitemap.
+  check('none is noindex, by meta tag or by header', pages.every((p) => !/<meta name="robots" content="[^"]*noindex/.test(p.html) && !/noindex/.test(p.xRobots)), bad((p) => !/<meta name="robots" content="[^"]*noindex/.test(p.html) && !/noindex/.test(p.xRobots)))
   check('has a non-empty title and meta description', pages.every((p) => p.title?.trim() && p.description?.trim()), bad((p) => p.title?.trim() && p.description?.trim()))
   check('its title is unique in the sitemap', new Set(pages.map((p) => p.title)).size === pages.length, pages.map((p) => p.title).filter((t, i, a) => a.indexOf(t) !== i).join(' | '))
   check('its description is unique in the sitemap', new Set(pages.map((p) => p.description)).size === pages.length, pages.map((p) => p.description).filter((t, i, a) => a.indexOf(t) !== i).join(' | '))
@@ -95,6 +108,16 @@ try {
 } finally {
   await app.stop?.()
   fs.rmSync(root, { recursive: true, force: true })
+}
+
+console.log('the sitemap date is never worked out on a ticker page')
+{
+  // Outside review, 18.12: dating a share for the sitemap reads every list and the delistings; a ticker page that did it
+  // too would turn an SEO side-call's throw into a 500 on the product's main page. Only the sitemap build dates.
+  const src = fs.readFileSync(new URL('./stocks-web.mjs', import.meta.url), 'utf8')
+  const start = src.indexOf('function tokenPageOf (T)')
+  const body = start < 0 ? '' : src.slice(start, src.indexOf('\n  }\n', start))
+  check('tokenPageOf never calls the sitemap dating', body.length > 0 && !/tokenChangedDay|tokenDates|tokenFactsOf/.test(body), body.slice(0, 80))
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

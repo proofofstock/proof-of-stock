@@ -1,0 +1,22 @@
+{
+  "_finding": "Outside review, 18.12: a ticker whose sitemap dating throws gets no lastmod; a throw for every ticker dropped them all without a word. The build counts them, the site serves the count, stp-health alerts past a few.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/seo-structure.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the build keeps no count",
+      "find": "    sitemapDating = { at: new Date(t).toISOString(), tickers: tickers.length, undated, error }\n",
+      "replace": "",
+      "expect": "FAIL after a build: how many ticker pages it dated and how many it left undated, with no ticker or address"
+    },
+    {
+      "name": "the route serves nothing until asked",
+      "find": "d ? { built: true, ...d,",
+      "replace": "false ? { built: true, ...d,",
+      "expect": "FAIL after a build: how many ticker pages it dated and how many it left undated, with no ticker or address"
+    }
+  ]
+}

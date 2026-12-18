@@ -31,7 +31,7 @@ export const KNOWN = Object.freeze({
   // The tool names the server offers, sorted. Kept as a list here because the canary runs with no npm install and the
   // server code pulls in packages; canary.test.mjs checks this list against the server code, so adding a tool fails the
   // PR instead of every canary run after the deploy.
-  tools: Object.freeze(['check_before_buy', 'compare_venues', 'find_stock_token', 'get_address_on_date', 'get_data_freshness', 'get_stock_passport', 'list_largest_gaps', 'list_recent_impostors', 'list_recent_signals', 'list_stock_tokens', 'simulate_buy', 'verify_anchor', 'verify_stock_tokens']),
+  tools: Object.freeze(['check_before_buy', 'compare_venues', 'find_stock_token', 'get_address_on_date', 'get_data_freshness', 'get_stock_passport', 'list_largest_gaps', 'list_recent_impostors', 'list_recent_signals', 'list_stock_tokens', 'scan_wallet', 'simulate_buy', 'verify_anchor', 'verify_stock_tokens']),
 })
 // Coinbase's list is read as the server reads it (evm/core/stocks/registries.mjs readCoinbase): every page, cursor by
 // cursor, all or nothing; a full last page with no cursor is kept only when a read at a smaller page holds the same

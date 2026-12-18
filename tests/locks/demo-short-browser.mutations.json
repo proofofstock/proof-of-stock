@@ -1,0 +1,30 @@
+{
+  "_finding": "Owner, 17.12: on /demo the list of tokens found showed all eighteen rows, a whole phone screen of one fake. The list now shows five (the original first) and a button that shows the rest in place. Read in a real browser: the order on screen and the button's work are the page's, not the selection function's alone.",
+  "target": "apps/stocks-web/demo.js",
+  "runner": [
+    "node",
+    "apps/demo-short-browser.test.mjs",
+    "--browser-required"
+  ],
+  "mutations": [
+    {
+      "name": "the button does not open the list",
+      "find": "btn.addEventListener('click', () => { open = !open; paint() })",
+      "replace": "btn.addEventListener('click', () => { paint() })",
+      "expect": "FAIL Enter on the button shows every row, in place"
+    },
+    {
+      "name": "the rows to keep are not moved to the top",
+      "find": "        for (const a of [...pick.shown].reverse()) { const r = at(a); if (r) ctx.list.prepend(r) }\n",
+      "replace": "",
+      "expect": "FAIL ...the original first, on screen, marked as the original"
+    },
+    {
+      "name": "the button forgets what it controls",
+      "find": "'aria-controls': list.id })",
+      "replace": "})",
+      "expect": "FAIL ...a real button, collapsed, that names the list it controls"
+    }
+  ],
+  "timeoutMs": 300000
+}

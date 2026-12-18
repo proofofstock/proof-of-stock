@@ -3,7 +3,7 @@
 //   - every figure comes from the answer handed in (nothing written into the script), with the day stamped;
 //   - a chain not read is named and left out of the figures, never counted as zero;
 //   - the posts carry our words, the figures and cashtags only, and fit an X post; "since last week" from the last issue;
-//   - a second language comes from a words file beside the drafts (Russian, outside the repository), checked whole;
+//   - English only: no other language is drafted (owner, 18.12: no Russian on POS);
 //   - the cards are drawn at 1200 × 675 and 1080 × 1080; the script and this test pass tsc.
 //
 // Synthetic answers only. Run: node scripts/outreach/impostor-digest.test.mjs
@@ -12,7 +12,7 @@ import path from 'node:path'
 import os from 'node:os'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { digestOf, topFromPage, postOf, wordsFrom, EN, deltaOf, cardHtml, previousOf, usd, writeIssue, insideRepo, MAX_LIST_AGE_MS, BUYERS_METHOD } from './impostor-digest.mjs'
+import { digestOf, topFromPage, postOf, EN, deltaOf, cardHtml, previousOf, usd, writeIssue, insideRepo, MAX_LIST_AGE_MS, BUYERS_METHOD } from './impostor-digest.mjs'
 
 let passed = 0, failed = 0
 /** @type {string[]} */
@@ -61,19 +61,18 @@ console.log('the posts')
 {
   const d = digestOf(API, ['$GME', '$NVDA'], NOW, { builtAt: NOW })
   const en = postOf(EN, d, null, 'https://proofofstock.com/impostors')
-  // A second language as the drafts' folder holds it: a stand-in in Latin letters, since this repository's text is Latin.
-  const XX = wordsFrom({ ...EN, locale: 'de-DE', months: ['jan', 'feb', 'mar', 'apr', 'mai', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dez'], day: '{d}. {month}', and: ' und ', million: ' Mio', thousand: ' Tsd', head: 'Woche {day}', since: 'Seit {since}: +{dusd}, +{dbuyers}' })
-  const xx = XX ? postOf(XX, { ...d, listed: 3000 }, null, 'L') : ''
   check('English with the link and the cashtags', en.startsWith('Impostor Report, week of Dec 17') && en.includes('Most copied: $GME $NVDA') && en.endsWith('https://proofofstock.com/impostors'))
-  check('another language from its words file: its dates, separators, units and "and"', xx.startsWith('Woche 17. dez') && xx.includes('3.000 look-alike') && xx.includes('Base und Robinhood Chain') && xx.includes('$3 Tsd'), xx)
-  check('a words file missing a key, or with 11 months, or a line that lost a figure, is refused', wordsFrom({ ...EN, cta: undefined }) === null && wordsFrom({ ...EN, months: EN.months.slice(1) }) === null && wordsFrom(null) === null && wordsFrom({ ...EN, paid: 'At least {buyers} likely real buyers paid for them.' }) === null)
-  check('the figures as the site gives them', en.includes('300 look-alike stock tokens on Base and Robinhood Chain, 30 new this week.') && en.includes('At least 10 likely real buyers paid $3K+ for them.'))
+  check('the figures as the site gives them', en.includes('300 look-alike stock tokens on Base and Robinhood Chain, 30 new this week; none authorized.') && en.includes('At least 10 likely real buyers paid $3K+ for them.'))
+  // The owner's frame (17.12), in the token pages' word (pos-search, #605): a look-alike is not authorized by the issuer.
+  check('the post says the look-alikes are not authorized, and asks to buy what the issuer authorized', en.includes('; none authorized.') && en.includes('Buy what its issuer authorized: https://proofofstock.com/impostors') && !en.includes('Check the contract, not the name'), en)
+  const cardWords = cardHtml(d, 'x', 'proofofstock.com')
+  check('the card says the same: not authorized by their issuers, buy what its issuer authorized', cardWords.includes('not authorized by their issuers') && cardWords.includes('Buy what its issuer authorized.') && cardWords.includes('Look-alikes, none authorized') && !cardWords.includes('Check the contract, not the name'))
   check('fits an X post (a link counts 23)', en.replace('https://proofofstock.com/impostors', 'x'.repeat(23)).length <= 280, en.length)
   // Wallets are the largest chain's: "+N buyers" only between issues of one chain each, counted the same way.
   const one = digestOf({ chains: { base: API.chains.base } }, ['$GME'], NOW, { builtAt: NOW, chains: ['base'] })
   const prev = { ...one, date: '2026-12-10', realUsd: one.realUsd == null ? null : one.realUsd - 2001.5, realBuyers: (one.realBuyers ?? 0) - 5, buyers: 40, listed: 250 }
   const delta = deltaOf(one, prev)
-  check('since the last issue: the dollars and buyers added', delta?.realUsd === 2001.5 && delta.realBuyers === 5 && postOf(EN, one, delta, 'L').includes(', +5 buyers.') && XX !== null && postOf(XX, one, delta, 'L').includes(', +5'), postOf(EN, one, delta, 'L'))
+  check('since the last issue: the dollars and buyers added', delta?.realUsd === 2001.5 && delta.realBuyers === 5 && postOf(EN, one, delta, 'L').includes(', +5 buyers.'), postOf(EN, one, delta, 'L'))
   const two = deltaOf(d, { ...d, date: '2026-12-10', realUsd: 1000, realBuyers: 5 })
   check('two chains read: the dollars may change, but no "+N buyers" (overlap moves the largest chain\'s count either way)', two?.realBuyers === null && two.buyers === null && !postOf(EN, d, two, 'L').includes('buyers.'))
   check('an issue counted another way (no method: a sum) is no base for "+N buyers"', deltaOf(one, { ...prev, buyersMethod: undefined })?.realBuyers === null && one.buyersMethod === BUYERS_METHOD)
@@ -112,22 +111,23 @@ console.log('an issue is written whole, once')
     /** @type {string[]} */
     const order = []
     const draw = (/** @type {any} */ _d, /** @type {string} */ dir) => { for (const f of ['card-x.png', 'card-square.png']) { fs.writeFileSync(path.join(dir, f), Buffer.alloc(2000)); order.push(f) } check('the cards are drawn before summary.json exists', !fs.existsSync(path.join(dir, 'summary.json'))) }
-    const dir = writeIssue({ d, out, origin: 'https://proofofstock.com', ru: null, draw })
+    const dir = writeIssue({ d, out, origin: 'https://proofofstock.com', draw })
     check('written into <out>/<date>, every file, no draft left over', dir === path.join(out, '2026-12-17') && ['post-en.md', 'card-x.png', 'card-square.png', 'summary.json'].every((f) => fs.existsSync(path.join(dir, f))) && !fs.readdirSync(out).some((f) => f.startsWith('.draft')))
+    check('English only: the issue holds the English post and no other language (owner, 18.12)', fs.readdirSync(dir).filter((f) => f.startsWith('post-')).join() === 'post-en.md')
     let refused = ''
     const drawsBefore = order.length
-    try { writeIssue({ d: { ...d, listed: 1 }, out, origin: 'https://proofofstock.com', ru: null, draw }) } catch (e) { refused = String(e) }
+    try { writeIssue({ d: { ...d, listed: 1 }, out, origin: 'https://proofofstock.com', draw }) } catch (e) { refused = String(e) }
     check('an issue already there is refused before any drawing (a --date typo never rewrites last week)', refused.includes('already holds an issue') && order.length === drawsBefore && JSON.parse(fs.readFileSync(path.join(dir, 'summary.json'), 'utf8')).listed === 300)
-    writeIssue({ d: { ...d, listed: 7 }, out, origin: 'https://proofofstock.com', ru: null, draw, replace: true })
+    writeIssue({ d: { ...d, listed: 7 }, out, origin: 'https://proofofstock.com', draw, replace: true })
     check('...and replaced whole only with --replace', JSON.parse(fs.readFileSync(path.join(dir, 'summary.json'), 'utf8')).listed === 7)
     let failedDraw = ''
-    try { writeIssue({ d: { ...d, date: '2026-12-24' }, out, origin: 'https://proofofstock.com', ru: null, draw: () => { throw new Error('no browser') } }) } catch (e) { failedDraw = String(e) }
+    try { writeIssue({ d: { ...d, date: '2026-12-24' }, out, origin: 'https://proofofstock.com', draw: () => { throw new Error('no browser') } }) } catch (e) { failedDraw = String(e) }
     // A second run that finished first: its issue appears while this one draws. Never deleted, never overwritten.
     let raced = ''
-    try { writeIssue({ d: { ...d, date: '2026-12-31', listed: 2 }, out, origin: 'https://proofofstock.com', ru: null, draw: (a, b) => { draw(a, b); fs.mkdirSync(path.join(out, '2026-12-31')); fs.writeFileSync(path.join(out, '2026-12-31', 'summary.json'), '{"listed":1}') } }) } catch (e) { raced = String(e) }
+    try { writeIssue({ d: { ...d, date: '2026-12-31', listed: 2 }, out, origin: 'https://proofofstock.com', draw: (a, b) => { draw(a, b); fs.mkdirSync(path.join(out, '2026-12-31')); fs.writeFileSync(path.join(out, '2026-12-31', 'summary.json'), '{"listed":1}') } }) } catch (e) { raced = String(e) }
     check('an issue that appeared while this one drew is kept, not deleted', raced.includes('already holds an issue') && fs.readFileSync(path.join(out, '2026-12-31', 'summary.json'), 'utf8') === '{"listed":1}' && !fs.readdirSync(out).some((f) => f.startsWith('.draft')))
     let keptOld = ''
-    try { writeIssue({ d: { ...d, listed: 9 }, out, origin: 'https://proofofstock.com', ru: null, replace: true, draw: () => { throw new Error('no browser') } }) } catch (e) { keptOld = String(e) }
+    try { writeIssue({ d: { ...d, listed: 9 }, out, origin: 'https://proofofstock.com', replace: true, draw: () => { throw new Error('no browser') } }) } catch (e) { keptOld = String(e) }
     check('--replace with a card not drawn keeps the approved issue as it was', keptOld.includes('no browser') && JSON.parse(fs.readFileSync(path.join(dir, 'summary.json'), 'utf8')).listed === 7 && !fs.readdirSync(out).some((f) => f.startsWith('.old') || f.startsWith('.draft')))
     check('a card not drawn: no issue folder, no summary, no draft left', failedDraw.includes('no browser') && !fs.existsSync(path.join(out, '2026-12-24')) && !fs.readdirSync(out).some((f) => f.startsWith('.draft')))
   } finally { fs.rmSync(out, { recursive: true, force: true }) }

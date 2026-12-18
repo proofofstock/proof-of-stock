@@ -32,8 +32,8 @@
     },
     {
       "name": "the denylist reads impostors.json directly again",
-      "find": "items: publicWindow(pub[c].items, { now: now(), subscriber })",
-      "replace": "items: publicWindow(impostors.get(c).items, { now: now(), subscriber })",
+      "find": "items: publicWindow(pub[c].items, { now: now(), keyed })",
+      "replace": "items: publicWindow(impostors.get(c).items, { now: now(), keyed })",
       "expect": "FAIL the denylist does not name the issuer's own contract"
     }
   ]

@@ -1,0 +1,28 @@
+{
+  "_finding": "Outside review, 18.12: a ticker whose sitemap dating throws gets no lastmod; a throw for every ticker dropped them all without a word. The build counts them, the site serves the count, stp-health alerts past a few.",
+  "target": "scripts/stocks/health-check.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/health.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "never alerts",
+      "find": "const bad = dating.undated > SITEMAP_UNDATED_MAX",
+      "replace": "const bad = false",
+      "expect": "FAIL more than a few: an alert with the count of all and the error's class"
+    },
+    {
+      "name": "alerts on one odd ticker",
+      "find": "const bad = dating.undated > SITEMAP_UNDATED_MAX",
+      "replace": "const bad = dating.undated > 0",
+      "expect": "FAIL a few undated pages are an odd ticker, not an alert"
+    },
+    {
+      "name": "the site's error text goes out raw",
+      "find": ".replace(/[^\\w .:-]/g, '').slice(0, 40)",
+      "replace": ".slice(0, 400)",
+      "expect": "FAIL an error class from the site is cut to a plain word"
+    }
+  ]
+}

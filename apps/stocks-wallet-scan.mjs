@@ -1,0 +1,465 @@
+// apps/stocks-wallet-scan.mjs: the wallet scan behind /scan (owner, 17.12: "a scan that checks whether there are fakes
+// in the wallet"). A visitor pastes a wallet address; the server reads, on the chain, that wallet's balance of every
+// token this site knows on that chain (the issuers' own tokens and the look-alikes on the published list), and answers,
+// for each token the wallet holds, what /verify answers for it: the issuer's original, a look-alike of one, or neither.
+//
+// ⚠ THE WALLET IS NEVER KEPT, LOGGED OR PUBLISHED (owner rule: buyer addresses are never published). It arrives in a
+//   POST body (never a URL: the proxy writes request lines to its log), is used for this one answer and dropped. It is
+//   not in the answer (the page knows what it sent), not in a log line (failures are logged as fixed words, never a
+//   node's text, which could quote the call), not in the visit counter (the page reports only that a scan happened and
+//   its outcome as a kind: apps/stocks-analytics.mjs ACTIONS.scan), and never in a cache. Only the chain's node sees it,
+//   as it does for simulate_buy's dry run: the host's own node (STP_RPC_<CHAIN>), else the chain's public one.
+// ⚠ ONLY TOKENS WE KNOW. There is no indexer here: the wallet's balance is asked of every token on the chain's issuer
+//   lists (the chain's own and the co-issuers') and on its published look-alike list, nothing else. A token we have never
+//   seen is not read, and the answer says how many were read, so "nothing found" is never "nothing there".
+// ⚠ A LIST WE CANNOT READ IS NO ANSWER. A chain whose issuer list is not fresh, or whose look-alike list is not
+//   published, is not scanned: it answers `list_unavailable`, never "clean". A node that fails answers
+//   `node_unavailable`. The page says so for that chain, and calls nothing clean that was not read.
+// ⚠ IT COSTS THE VISITOR NOTHING. A scan takes SCAN_UNITS of the free minute, and its node calls come from the scans'
+//   own budget (createScanBudget), reserved per chain before the first call. Past the free minute it is a 429 to wait, never a 402 to pay.
+// ⚠ NEVER A LOOK-ALIKE'S OWN TEXT. A look-alike row names what it imitates (the issuer's symbol, from the issuer's list)
+//   and its contract address; its own symbol and name are its creator's words and are not sent.
+// ⚠ REAL PROGRESS. The answer is a stream of JSON lines, written as the work happens: the chain and how many tokens it
+//   will read, each batch of balances as it comes back, each holding with its verdict, then the end. The page animates
+//   from these lines, not from a timer.
+import { MULTICALL3, SEL, call, args, multicall, pinBlock, rpcUrlOf } from '../scripts/stocks/onchain-pools.mjs'
+
+const ADDRESS = /^0x[0-9a-fA-F]{40}$/
+/** What a scan costs of the free minute: a passport costs 3, simulate_buy with a wallet 15; a scan reads as much. */
+export const SCAN_UNITS = 15
+/** The largest body a scan request may have: a wallet and a chain. */
+export const SCAN_MAX_BODY = 512
+/** balanceOf calls per multicall: each batch is one node call, and one progress line. */
+export const SCAN_BATCH = 100
+/** The calls one chain's scan makes to the node: two to pin a block, one per batch, one for the decimals. */
+export const chainCalls = (targets, batch = SCAN_BATCH) => 2 + Math.ceil(targets / batch) + 1
+/**
+ * The scans' own budget of node calls a minute, apart from simulate_buy's node answers (audit of #595: one of those per
+ * chain did not cover a scan's several calls, and taking one per call would starve simulate_buy). The whole site's
+ * scans share it; past it a chain answers busy, never clean. STP_SCAN_NODE_CALLS_PER_MIN overrides it.
+ *
+ * Sized from what a scan costs, not guessed (delta audit of #595): a chain is chainCalls(its list) calls, so with the
+ * lists at about five hundred tokens on Base and two hundred on Robinhood Chain a scan of both chains is about fourteen
+ * calls, and 600 is about forty such scans a minute for the whole site. Each is one Multicall3 eth_call of up to
+ * SCAN_BATCH balanceOf reads, or a block read: ten a second at the most, well inside the host's keyed node. A list
+ * that grows raises a scan's cost: /api/status wallet_scan.calls_per_scan, and stp-health alerts past
+ * SCAN_COST_ALERT_SHARE of this budget (scripts/stocks/health-check.mjs). A scan stays possible past a client's share
+ * (a client holding nothing takes one whatever it costs); only a scan past the whole budget is busy for good.
+ */
+export const SCAN_NODE_CALLS_PER_MIN = 600
+export const SCAN_NODE_CALLS_MAX = 5000
+/**
+ * The most of the budget one client may hold in a minute: a quarter, like simulate_buy's aggregator share. One caller
+ * with a paid pass (40 scans a minute by units) would otherwise empty the budget for every other visitor and agent.
+ * A client holding nothing may still take one scan past it (createScanBudget), so the share never makes a scan impossible.
+ */
+export const SCAN_CLIENT_SHARE = 0.25
+/**
+ * The share of the budget one scan of one chain may cost before stp-health alerts: the list has grown. Half a client's
+ * share (delta audit of #595): at the share itself a client could take only one scan a minute, and the alert would come
+ * as callers start seeing busy, not before.
+ */
+export const SCAN_COST_ALERT_SHARE = SCAN_CLIENT_SHARE / 2
+/**
+ * A sliding minute of node calls: take(n, client) reserves n calls now, or answers false and reserves none. With a
+ * client, that client's calls of the minute stay within clientCap too, except that a client holding none may take one
+ * reservation past it: a scan that costs more than a share is then one a minute per client, never none. Calls leave the
+ * window 60 s after they were reserved, so the budget refills.
+ */
+export function createScanBudget ({ perMin = SCAN_NODE_CALLS_PER_MIN, share = SCAN_CLIENT_SHARE, now = Date.now } = {}) {
+  const raw = String(perMin ?? '').trim()
+  const cap = raw === '' ? SCAN_NODE_CALLS_PER_MIN : /^\d+$/.test(raw) ? Number(raw) : NaN
+  if (!Number.isInteger(cap) || cap < 1 || cap > SCAN_NODE_CALLS_MAX) throw new Error(`STP_SCAN_NODE_CALLS_PER_MIN must be a whole number from 1 to ${SCAN_NODE_CALLS_MAX}`)
+  const clientCap = Math.max(1, Math.floor(cap * share))
+  const taken = [] // [time, calls, client], oldest first
+  const byClient = new Map() // client -> calls in the window; a client leaves it with its last call
+  let used = 0
+  return {
+    cap,
+    clientCap,
+    take (n = 1, client = null) {
+      const t = now()
+      while (taken.length && t - taken[0][0] >= 60_000) {
+        const [, k, c] = taken.shift()
+        used -= k
+        if (c != null) { const left = (byClient.get(c) || 0) - k; if (left > 0) byClient.set(c, left); else byClient.delete(c) }
+      }
+      if (!(n > 0) || used + n > cap) return false
+      const held = client != null ? (byClient.get(client) || 0) : 0
+      if (client != null && held > 0 && held + n > clientCap) return false
+      taken.push([t, n, client]); used += n
+      if (client != null) byClient.set(client, (byClient.get(client) || 0) + n)
+      return true
+    },
+  }
+}
+/** The whole scan's time, every chain: past it, the chains not finished answer node_unavailable. */
+export const SCAN_BUDGET_MS = 25_000
+export const SCAN_CHAINS = Object.freeze(['base', 'robinhood'])
+/** The states a holding can be in. */
+export const STATES = Object.freeze(['original', 'lookalike', 'unlisted', 'unknown'])
+/** The chain errors, as codes the page words. */
+export const CHAIN_ERRORS = Object.freeze(['list_unavailable', 'node_unavailable', 'busy'])
+const ISSUER_LABEL = Object.freeze({ coinbase: 'Coinbase', robinhood: 'Robinhood', ondo: 'Ondo', dinari: 'Dinari' })
+
+/**
+ * The request: { wallet, chain } where chain is 'base', 'robinhood' or 'both' (unset: both). Returns { input } or
+ * { error }. The error never repeats what was sent.
+ */
+export function parseScan (raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { error: 'send a JSON object: {"wallet":"0x…","chain":"base"}' }
+  const extra = Object.keys(raw).filter((k) => k !== 'wallet' && k !== 'chain')
+  if (extra.length) return { error: 'only "wallet" and "chain" are read' }
+  const w = typeof raw.wallet === 'string' ? raw.wallet.trim() : ''
+  if (!w) return { error: 'paste a wallet address: 0x followed by 40 hex characters' }
+  if (!ADDRESS.test(w)) return { error: 'that is not a wallet address: it must be 0x followed by 40 hex characters' }
+  const c = raw.chain == null || raw.chain === '' ? 'both' : raw.chain
+  if (c !== 'both' && !SCAN_CHAINS.includes(c)) return { error: 'chain must be base, robinhood or both' }
+  return { input: { wallet: w.toLowerCase(), chains: c === 'both' ? [...SCAN_CHAINS] : [c] } }
+}
+
+/**
+ * Every token address one chain's scan reads, once each: the issuer lists' records (trusted and held alike: a held one
+ * is read and then answered "unknown"), then the published look-alikes.
+ * @param {object} p
+ * @param {string[]} p.listed     addresses on the chain's issuer lists
+ * @param {string[]} p.lookalikes addresses on the chain's published look-alike list
+ */
+export function scanTargets ({ listed = [], lookalikes = [] }) {
+  const out = [], seen = new Set()
+  for (const a of [...listed, ...lookalikes]) {
+    const x = String(a || '').toLowerCase()
+    if (!/^0x[0-9a-f]{40}$/.test(x) || seen.has(x)) continue
+    seen.add(x); out.push(x)
+  }
+  return out
+}
+
+/**
+ * What one chain's scan reads, or why it cannot be scanned: every list must have been read, or the chain is not scanned.
+ * A list that could not be read never stands in as an empty one (audit of #595): the chain's issuer list not fresh or
+ * failed, a co-issuer list on the chain stale, or the look-alike list not published, and the answer is list_unavailable.
+ * @param {object} p
+ * @param {object[]|null} p.issuer      the chain's issuer records (null: not read)
+ * @param {boolean} [p.issuerError]     the issuer list's last read failed
+ * @param {{fresh: object[], stale: object[]}|null} p.co  the co-issuer lists on the chain (null: not read)
+ * @param {{items?: object[], error?: string}} p.impostors  the published look-alike list
+ */
+export function chainTargetsOf ({ issuer, issuerError = false, co, impostors }) {
+  if (!Array.isArray(issuer) || issuerError) return { error: 'list_unavailable' }
+  if (!co || !Array.isArray(co.fresh) || (co.stale && co.stale.length)) return { error: 'list_unavailable' }
+  if (!impostors || impostors.error || !Array.isArray(impostors.items)) return { error: 'list_unavailable' }
+  return {
+    listed: [...issuer.map((r) => r.address), ...co.fresh.flatMap((l) => (l.records || []).map((r) => r.address))],
+    lookalikes: impostors.items.map((i) => i.address),
+  }
+}
+
+const balanceCall = (token, wallet) => call(token, SEL.balanceOf, args.addr(wallet))
+const decimalsCall = (token) => call(token, SEL.decimals)
+const uintOf = (r) => (r && r.success && /^0x[0-9a-fA-F]{64}/.test(r.data) ? BigInt(r.data.slice(0, 66)) : null)
+/** A balanceOf answer: exactly one word from a call that succeeded, else null (not read). */
+const balanceOf = (r) => (r && r.success && /^0x[0-9a-fA-F]{64}$/.test(r.data) ? BigInt(r.data) : null)
+
+/** A balance as text: whole units and up to four decimals, trailing zeros cut. Null when decimals are unknown. */
+export function amountText (raw, decimals) {
+  if (typeof raw !== 'bigint' || !Number.isInteger(decimals) || decimals < 0 || decimals > 36) return null
+  const base = 10n ** BigInt(decimals), whole = raw / base, frac = raw % base
+  let f = decimals ? frac.toString().padStart(decimals, '0').slice(0, 4).replace(/0+$/, '') : ''
+  if (whole === 0n && !f && raw > 0n) return '<0.0001'
+  return whole.toLocaleString('en-US') + (f ? '.' + f : '')
+}
+
+/**
+ * One holding's row from /verify's answer for it: its state and what the page shows. Never a look-alike's own text.
+ * @param {string} chain
+ * @param {string} address
+ * @param {{status:string, body:object}} v   verifyOf's answer
+ * @param {object} links { passport(chain, address), token(ticker), report(chain, address) }
+ */
+export function holdingOf (chain, address, v, links) {
+  const b = (v && v.body) || {}
+  if (v && v.status === 'ok' && b.listed) {
+    return { chain, address, state: 'original', symbol: b.symbol ?? null, name: b.name ?? null, issuer: ISSUER_LABEL[b.issuer] || b.issuer || null, passport: links.passport(chain, address) }
+  }
+  if (v && v.status === 'ok' && b.impostor) {
+    const orig = b.impostor.listed_address || null
+    return { chain, address, state: 'lookalike', imitates: b.impostor.imitates_symbol ?? null, original: orig, original_passport: orig ? links.passport(chain, orig) : null, report: links.report(chain, address), passport: links.passport(chain, address) }
+  }
+  if (v && v.status === 'ok') {
+    // On the look-alike list under a weak kind (a bare ticker borrowed), or listed on the other chain: not an issuer's
+    // token here, and not accused of copying one.
+    return { chain, address, state: 'unlisted', passport: links.passport(chain, address), ...(b.listed_on_other_chain ? { other_chain: b.listed_on_other_chain.chain } : {}) }
+  }
+  // Held (a new listing, the chain not yet confirming it) or the list went stale between the read and the verdict.
+  return { chain, address, state: 'unknown', reason: b.reason || 'registry_unavailable', passport: links.passport(chain, address) }
+}
+
+/**
+ * @param {object} o
+ * @param {object} o.data   { targetsOf(chain) → { listed, lookalikes } | { error }, verify(chain, address), links }
+ * @param {Function} o.fetchImpl
+ * @param {object} [o.env]  STP_RPC_<CHAIN>: the host's node; unset, the chain's public one
+ * @param {Function} [o.permit] permit(n, client): n node calls of the scans' budget, reserved; false: busy
+ * @param {number} [o.budgetPerMin] the budget behind permit, to log a list grown past its share of it
+ * @param {Function} [o.now]
+ * @param {Function} [o.log]
+ */
+export function createWalletScan ({ data, fetchImpl, env = process.env, permit = () => true, budgetPerMin = null, now = Date.now, log = () => {}, batch = SCAN_BATCH, budgetMs = SCAN_BUDGET_MS }) {
+  /**
+   * Scans each chain in turn, calling `emit` with one plain object per line of progress. Never throws: a chain that
+   * cannot be scanned emits its error and the next goes on. The wallet is in no line.
+   */
+  // Per chain, the tokens on its lists whose balanceOf did not answer lately, by address (public contracts, never a
+  // wallet): for /api/status and stp-health, and for one log line per token an hour (delta audit of #595).
+  // A token's entry is kept from its first miss until a scan has seen it answer and a whole hour has passed since its
+  // last miss: one good scan between two misses does not restart it, so a token a node fails every other scan still
+  // alerts; and it is never forgotten by age alone, so a chain nobody scans overnight does not report it answering again.
+  // What /api/status shows is fixed for each clock hour: it is worked out from what happened before the hour began, so
+  // nothing in it changes between two hours, whatever is scanned (delta audit of #595).
+  const unreadSeen = new Map() // chain -> { hour, shown, m: Map(address -> { since, last, answered, misses, logged }) }
+  const costLogged = new Map() // chain -> when its cost was last logged
+  const HOUR = 3600_000
+  /** The chain's record, its view for the clock hour of t taken first: from what happened before that hour only. */
+  function unreadOf (chain, t) {
+    let u = unreadSeen.get(chain)
+    if (!u) unreadSeen.set(chain, u = { hour: -Infinity, shown: [], m: new Map() })
+    const hour = Math.floor(t / HOUR) * HOUR
+    if (hour > u.hour) {
+      u.hour = hour
+      // An entry whose token was seen answering after its last miss, a whole hour or more before this hour began, goes.
+      for (const [a, e] of u.m) if (e.answered != null && hour - e.last >= HOUR) u.m.delete(a)
+      // failing_an_hour, for stp-health: by this snapshot, the token has failed for an hour, now and then across an hour
+      // of misses, or missed an hour or more ago with no answer seen since, scanned or not (delta audit of #595).
+      u.shown = [...u.m].map(([address, e]) => ({ address, since: new Date(Math.floor(e.since / HOUR) * HOUR).toISOString(), misses_last_full_hour: e.misses.filter((x) => x >= hour - HOUR && x < hour).length, failing_an_hour: e.last - e.since >= HOUR || (e.answered == null && hour - e.since >= HOUR) }))
+    }
+    return u
+  }
+  function noteUnread (chain, tokens, lookalikes, t) {
+    const { m } = unreadOf(chain, t)
+    for (const a of tokens) {
+      const e = m.get(a) || { since: t, last: t, answered: null, misses: [], logged: 0 }
+      e.last = t
+      e.answered = null
+      e.misses.push(t)
+      while (e.misses.length && (t - e.misses[0] >= 2 * HOUR || e.misses.length > 10_000)) e.misses.shift()
+      if (t - e.logged >= HOUR) { e.logged = t; log(`[scan] ${chain}: token ${a} did not answer balanceOf${lookalikes.includes(a) ? ' (a flagged look-alike)' : ''}; every scan of this chain is incomplete while it does not`) }
+      m.set(a, e)
+    }
+  }
+  /** The tokens a scan read: the first answer after a token's last miss is kept, for its entry to go an hour on. */
+  function noteAnswered (chain, targets, t) {
+    const { m } = unreadOf(chain, t)
+    for (const a of targets) {
+      const e = m.get(a)
+      if (e && e.answered == null) e.answered = t
+    }
+  }
+  /**
+   * For /api/status: what one scan of the chain costs now, and the tokens that did not answer lately: the hour of their
+   * first miss, how many scans missed them in the last whole clock hour, and whether they have failed for an hour. A
+   * token dropped from the lists goes, and stays gone while the lists cannot be read.
+   * The tokens are as they stood when the clock hour began, so nothing in them changes until the next hour: an exact
+   * time, a count that grows scan by scan, or a token that comes or goes on a scan would tell a stranger when someone
+   * scanned a wallet, and that is nobody else's to read. At the hour they tell at most that some scan of the chain, in
+   * an hour gone by, missed a token or read it (delta audit of #595).
+   */
+  function chainStatus (chain) {
+    const tg = data.targetsOf(chain)
+    const list = tg && !tg.error ? scanTargets(tg) : null
+    const u = unreadOf(chain, now())
+    const on = list ? new Set(list) : null
+    if (on) for (const [a] of u.m) if (!on.has(a)) u.m.delete(a)
+    return {
+      targets: list ? list.length : null,
+      calls_per_scan: list ? chainCalls(list.length, batch) : null,
+      unread_tokens: u.shown.filter((x) => u.m.has(x.address)),
+    }
+  }
+
+  async function run ({ wallet, chains, client = null }, emit) {
+    const deadline = now() + budgetMs
+    const summary = { original: 0, lookalike: 0, unlisted: 0, unknown: 0, read: 0, unread: 0, unread_lookalikes: 0, chains: {} }
+    // Every call of every chain asked for, reserved in one go before the first (delta audit of #595): a scan is held
+    // whole or refused whole, so a caller near its share never pays for one chain scanned and the other refused busy.
+    const plans = chains.map(planChain)
+    const cost = plans.reduce((s, p) => s + (p.error ? 0 : p.cost), 0)
+    const granted = cost > 0 && permit(cost, client)
+    for (const plan of plans) {
+      const chain = plan.chain
+      const r = await scanChain(plan, wallet, emit, deadline, granted)
+      summary.chains[chain] = r.error ? { error: r.error } : { read: r.read, held: r.rows.length, unread: r.unread.length, unread_lookalikes: r.unreadLookalikes.length }
+      if (r.error) continue
+      summary.read += r.read
+      summary.unread += r.unread.length
+      summary.unread_lookalikes += r.unreadLookalikes.length
+      for (const row of r.rows) summary[row.state]++
+    }
+    emit({ t: 'done', ...summary })
+    return summary
+  }
+
+  /** What one chain's scan reads and costs, or why it cannot be scanned: nothing is asked of the node yet. */
+  function planChain (chain) {
+    const tg = data.targetsOf(chain)
+    if (!tg || tg.error) return { chain, error: 'list_unavailable' }
+    // Every token, never a slice: a look-alike at the end of a long list is read like the first (audit of #595).
+    const targets = scanTargets(tg)
+    if (!targets.length) return { chain, error: 'list_unavailable' }
+    const url = rpcUrlOf(chain, env).url
+    if (!url) return { chain, error: 'node_unavailable' }
+    // Every call this chain's scan makes to the node, reserved before the first one, so a scan never stops halfway for
+    // want of budget: pinning a block is two calls (the head, then the block behind it), each batch one, decimals one.
+    const cost = chainCalls(targets.length, batch)
+    // A list grown past its share of the budget is said in the log once an hour too, not only by stp-health.
+    if (budgetPerMin && cost > budgetPerMin * SCAN_COST_ALERT_SHARE && now() - (costLogged.get(chain) || 0) >= HOUR) {
+      costLogged.set(chain, now())
+      log(`[scan] ${chain}: one scan costs ${cost} of the ${budgetPerMin} node calls a minute; the lists have grown`)
+    }
+    return { chain, tg, targets, url, cost }
+  }
+
+  async function scanChain (plan, wallet, emit, deadline, granted) {
+    const { chain } = plan
+    const fail = (error) => { emit({ t: 'chain_error', chain, error }); return { error } }
+    if (plan.error) return fail(plan.error)
+    if (!granted) return fail('busy')
+    if (now() > deadline) return fail('node_unavailable')
+    const { tg, targets, url } = plan
+    const held = [], unread = []
+    try {
+      const block = await pinBlock(fetchImpl, url)
+      emit({ t: 'chain', chain, targets: targets.length, listed: tg.listed.length, lookalikes: tg.lookalikes.length })
+      for (let i = 0; i < targets.length; i += batch) {
+        if (now() > deadline) throw new Error('budget')
+        const part = targets.slice(i, i + batch)
+        const res = await multicall(fetchImpl, url, part.map((t) => balanceCall(t, wallet)), block.number)
+        // `hits`: where in the chain's list each holding of this batch sits, so the page lights that contract.
+        const hits = [], miss = []
+        part.forEach((t, k) => {
+          const v = balanceOf(res[k])
+          // A balanceOf that reverts or answers anything but one word is no answer: that token is not read, and the
+          // chain is not called clean (a hostile contract could hide itself this way: audit of #595).
+          if (v == null) { unread.push(t); miss.push(i + k) } else if (v > 0n) { held.push({ address: t, raw: v }); hits.push(i + k) }
+        })
+        emit({ t: 'read', chain, done: Math.min(i + batch, targets.length), of: targets.length, hits, ...(miss.length ? { unread: miss } : {}) })
+      }
+      if (held.length) {
+        if (now() > deadline) throw new Error('budget')
+        const dec = await multicall(fetchImpl, url, held.map((h) => decimalsCall(h.address)), block.number)
+        held.forEach((h, k) => { const d = uintOf(dec[k]); h.decimals = d != null && d <= 36n ? Number(d) : null })
+      }
+    } catch (_) {
+      // A fixed word: a node's text may quote the call, and the call holds the wallet.
+      log(`[scan] ${chain}: node_unavailable`)
+      return fail('node_unavailable')
+    }
+    // Which tokens did not answer, by address (public contracts, never the wallet): the answer names them, the flagged
+    // look-alikes among them apart, since one of those may be in this wallet. The log names them too, once an hour each.
+    const flagged = new Set(tg.lookalikes.map((a) => String(a).toLowerCase()))
+    const unreadLookalikes = unread.filter((a) => flagged.has(a))
+    noteAnswered(chain, targets.filter((a) => !unread.includes(a)), now())
+    if (unread.length) {
+      noteUnread(chain, unread, unreadLookalikes, now())
+      emit({ t: 'unread', chain, tokens: unread, ...(unreadLookalikes.length ? { lookalikes: unreadLookalikes } : {}) })
+    }
+    const rows = []
+    for (const h of held) {
+      const row = { ...holdingOf(chain, h.address, data.verify(chain, h.address), data.links), amount: amountText(h.raw, h.decimals) }
+      rows.push(row)
+      emit({ t: 'holding', ...row })
+    }
+    return { read: targets.length - unread.length, rows, unread, unreadLookalikes }
+  }
+
+  return { run, chainStatus }
+}
+
+// ---- the answer for a program: /api/scan_wallet and the MCP tool scan_wallet ----------------------------------------
+
+/** What each holding state means to a program, in the closed identity codes every tool uses (evm/core/stocks/answer-codes.mjs). */
+export const HOLDING_CODE = Object.freeze({ original: 'issuer_listed', lookalike: 'imitates', unlisted: 'not_listed', unknown: 'cannot_tell' })
+/**
+ * The wallet's verdict, one word, a closed list. `incomplete` wins over clean, empty and mixed whenever a chain asked for
+ * was not scanned or a token on it did not answer: a scan never says clean or empty about what it did not read (audit of
+ * #595). A look-alike found is still `lookalike`, with `complete: false` beside it. No chain scanned: `unavailable`.
+ */
+export const WALLET_VERDICTS = Object.freeze(['clean', 'lookalike', 'mixed', 'empty', 'incomplete', 'unavailable'])
+export const SCAN_KNOWN_LIMIT = 'Only tokens we know are read: every stock token on the issuers\' own lists and every look-alike we had flagged when the scan ran, on the chains scanned, at one block. A token we have never seen, or a look-alike flagged later, is not read, so "empty" and "clean" are about those tokens, not the whole wallet. Each balance is the answer of that token\'s own contract: one that does not answer is counted as not read and makes the verdict incomplete; one that answers falsely cannot be told from here.'
+
+/** The verdict from a scan's summary: the one rule the page, the API and the MCP tool share. */
+export function walletVerdictOf (sum, asked = Object.keys(sum.chains || {})) {
+  const scanned = asked.filter((c) => sum.chains?.[c] && !sum.chains[c].error)
+  if (!scanned.length) return 'unavailable'
+  if (sum.lookalike) return 'lookalike'
+  if (scanned.length < asked.length || sum.unread > 0) return 'incomplete'
+  const n = sum.original + sum.unlisted + sum.unknown
+  return !n ? 'empty' : sum.unlisted || sum.unknown ? 'mixed' : 'clean'
+}
+
+/**
+ * One JSON answer from a scan's lines, for a program. The wallet is not in it: the caller sent it and knows it.
+ * @param {object[]} lines  what run() emitted, in order
+ * @param {object}   sum    what run() returned
+ * @param {object}   o      { checkedAt: ISO string, url(relative link) → absolute }
+ */
+export function scanAnswer (lines, sum, { checkedAt, url = (x) => x } = {}) {
+  const holdings = lines.filter((l) => l.t === 'holding').map((h) => {
+    const row = {
+      chain: h.chain,
+      ticker: h.state === 'original' ? h.symbol : h.state === 'lookalike' ? h.imitates : null,
+      token_address: h.address,
+      listed: h.state === 'original' ? true : h.state === 'unknown' ? null : false,
+      state: h.state,
+      code: HOLDING_CODE[h.state],
+      amount: h.amount ?? null,
+    }
+    if (h.state === 'original') Object.assign(row, { name: h.name ?? null, issuer: h.issuer ?? null })
+    if (h.state === 'lookalike') Object.assign(row, { imitates: h.imitates ?? null, real_address: h.original ?? null, real_passport: h.original_passport ? url(h.original_passport) : null, report: h.report ? url(h.report) : null })
+    if (h.state === 'unlisted' && h.other_chain) row.listed_on_other_chain = h.other_chain
+    if (h.state === 'unknown') row.reason = h.reason ?? null
+    row.passport = h.passport ? url(h.passport) : null
+    return row
+  })
+  const unreadOf = (c) => lines.filter((l) => l.t === 'unread' && l.chain === c).flatMap((l) => l.tokens)
+  const chains = {}
+  const unreadLookalikesOf = (c) => lines.filter((l) => l.t === 'unread' && l.chain === c).flatMap((l) => l.lookalikes || [])
+  for (const [c, v] of Object.entries(sum.chains || {})) chains[c] = v.error ? { scanned: false, error: v.error } : { scanned: true, read: v.read, held: v.held, unread: unreadOf(c), unread_lookalikes: unreadLookalikesOf(c) }
+  const verdict = walletVerdictOf(sum)
+  return {
+    wallet_verdict: verdict,
+    complete: Object.values(chains).every((v) => v.scanned) && !(sum.unread > 0),
+    not_scanned: Object.keys(chains).filter((c) => !chains[c].scanned),
+    counts: { original: sum.original, lookalike: sum.lookalike, unlisted: sum.unlisted, unknown: sum.unknown, read: sum.read, unread: sum.unread || 0, unread_lookalikes: sum.unread_lookalikes || 0 },
+    holdings,
+    chains,
+    checked_at: checkedAt,
+    known_limit: SCAN_KNOWN_LIMIT,
+  }
+}
+
+const CHAIN_WORD = { base: 'Base', robinhood: 'Robinhood Chain' }
+/** One sentence for the answer's lead, from its verdict and counts: what a model reads first. Hedged as the scan is. */
+export function scanLead (a) {
+  const c = a.counts
+  const plural = (k, one, many) => `${k} ${k === 1 ? one : many}`
+  const gaps = [...a.not_scanned.map((x) => `${CHAIN_WORD[x] || x} was not scanned`), ...(c.unread ? [`${plural(c.unread, 'token', 'tokens')} did not answer`] : [])]
+  const gap = gaps.length ? ` ${gaps.join('; ')}, so this is not the whole answer (see chains).` : ''
+  const known = ' among the tokens we know (a token we have never seen, or a look-alike flagged after this scan, is not read)'
+  if (a.wallet_verdict === 'unavailable') return 'No chain could be scanned just now; no verdict is given. Try again in a minute.'
+  if (a.wallet_verdict === 'lookalike') return `This wallet holds ${plural(c.lookalike, 'look-alike', 'look-alikes')} of a tokenized stock: not the issuer's token (see real_address for the real one).${c.original ? ' ' + plural(c.original, 'other holding is', 'other holdings are') + ' on the issuer\'s own list.' : ''}${gap}`
+  if (a.wallet_verdict === 'incomplete') {
+    // Never worded like clean (delta audit of #595): what was read is counted whole, the tokens with no verdict included,
+    // and a flagged look-alike that did not answer is said to be possibly in this wallet. No "no look-alike" here.
+    const nov = c.unlisted + c.unknown
+    const read = [`${plural(c.original, 'holding', 'holdings')} on an issuer's own list`, ...(nov ? [`${plural(nov, 'token', 'tokens')} on no issuer's list, with no verdict`] : [])].join(' and ')
+    const flagged = c.unread_lookalikes ? ` ${plural(c.unread_lookalikes, 'flagged look-alike', 'flagged look-alikes')} did not answer and may be in this wallet (see chains).` : ''
+    return `No verdict for the whole wallet:${gap.replace(/, so this is not the whole answer \(see chains\)\.$/, '.')} Of what was read: ${read}.${flagged} A look-alike among what was not read is not ruled out.`
+  }
+  if (a.wallet_verdict === 'empty') return `This wallet holds none of the ${c.read} stock tokens and look-alikes we know on the chains scanned; a token we have never seen, or a look-alike flagged after this scan, is not read.`
+  if (a.wallet_verdict === 'mixed') return `${c.original ? plural(c.original, 'holding is', 'holdings are') + ' on the issuer\'s own list; ' : ''}${plural(c.unlisted + c.unknown, 'is', 'are')} not on an issuer's list and not on our look-alike list: no verdict for ${c.unlisted + c.unknown === 1 ? 'it' : 'them'}.`
+  return `Every tokenized stock read in this wallet is on its issuer's own list: ${plural(c.original, 'holding', 'holdings')}, no look-alike${known}.`
+}
+
+/** For a test: the multicall target, so a fake node can answer it. */
+export const SCAN_MULTICALL = MULTICALL3

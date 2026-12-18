@@ -1,0 +1,34 @@
+{
+  "_finding": "Audit of #588: the page's freshness failed open on a missing list time (today's date, no stale line). It now says the age is not known.",
+  "target": "apps/stocks-impostors-page.mjs",
+  "runner": [
+    "node",
+    "apps/impostors-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "an unreadable list time says nothing",
+      "find": "    ...(!listTimeOk && shown.some((c) => !chains[c].error) ? [",
+      "replace": "    ...(false ? [",
+      "expect": "FAIL a list whose time cannot be read says its age is not known; one with a time does not"
+    },
+    {
+      "name": "a list time is not checked for being a number",
+      "find": "typeof generatedAt === 'number' && Number.isFinite(generatedAt) && ",
+      "replace": "Boolean(generatedAt) && ",
+      "expect": "FAIL ...as does one whose time is a string, years ahead, 0 or NaN"
+    },
+    {
+      "name": "a list time years ahead is taken as fresh",
+      "find": " && generatedAt <= now + 3600e3\n",
+      "replace": "\n",
+      "expect": "FAIL ...as does one whose time is a string, years ahead, 0 or NaN"
+    },
+    {
+      "name": "a list time of 0 or before 2026 is taken",
+      "find": "generatedAt >= Date.UTC(2026, 0, 1) && ",
+      "replace": "",
+      "expect": "FAIL ...as does one whose time is a string, years ahead, 0 or NaN"
+    }
+  ]
+}

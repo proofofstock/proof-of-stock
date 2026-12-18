@@ -1,0 +1,94 @@
+{
+  "_finding": "Owner, 17.12: the wallet scan's route, POST /api/scan. The wallet travels in a JSON body only, never a URL; a scan is free, so past the free minute it is a 429 to wait, never a 402 to pay; the answer streams and is kept nowhere; the page view and the scan's outcome are counted as kinds, never the wallet.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/wallet-scan.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a wallet in the URL is read",
+      "find": "    if (url.search) return send(res, 400, { error: 'send the wallet in a JSON body, with nothing in the URL' }, undefined, SCAN_HEADERS)",
+      "replace": "    if (url.search && false) return send(res, 400, { error: 'send the wallet in a JSON body, with nothing in the URL' }, undefined, SCAN_HEADERS)",
+      "expect": "FAIL a wallet in the URL is refused: the body only"
+    },
+    {
+      "name": "no free allowance: a scan is never rate-limited",
+      "find": "    if (limited(clientIp(req), SCAN_UNITS, charge)) return send(res, 429,",
+      "replace": "    if (false) return send(res, 429,",
+      "expect": "FAIL past the free minute: a 429 to wait a minute, never a 402"
+    },
+    {
+      "name": "the stream may be kept by a cache",
+      "find": "  const SCAN_HEADERS = Object.freeze({ 'cache-control': 'no-store' })",
+      "replace": "  const SCAN_HEADERS = Object.freeze({ 'cache-control': 'public, max-age=60' })",
+      "expect": "FAIL a clean wallet: 200, a stream of lines kept nowhere, every holding an original"
+    },
+    {
+      "name": "the wallet is logged when a scan starts",
+      "find": "    const charge = {}\n    if (limited(clientIp(req), SCAN_UNITS, charge))",
+      "replace": "    log('[scan] ' + p.input.wallet)\n    const charge = {}\n    if (limited(clientIp(req), SCAN_UNITS, charge))",
+      "expect": "FAIL no scanned wallet in any log line"
+    },
+    {
+      "name": "/scan is not counted as a page",
+      "find": "      analytics.load(clientIp(req), req.headers, '/scan')",
+      "replace": "      void 0",
+      "expect": "FAIL the visit counter has the page view and the scan's outcome as a kind"
+    },
+    {
+      "name": "the look-alike list is not read for a scan",
+      "find": "impostors: publishedImpostors(c) })",
+      "replace": "impostors: { items: [] } })",
+      "expect": "FAIL a look-alike: called one, naming what it imitates, linking the real token and the Impostor Report"
+    },
+    {
+      "name": "the agent route reads a wallet from the URL",
+      "find": "      if (url.searchParams.has('wallet') || url.searchParams.has('address')) return send(res, 400, { error: SCAN_IN_URL, ...codeFields('bad_arguments') }, undefined, SCAN_API_HEADERS)",
+      "replace": "      if (url.searchParams.has('address')) return send(res, 400, { error: SCAN_IN_URL + ' ' + url.searchParams.get('address'), ...codeFields('bad_arguments') }, undefined, SCAN_API_HEADERS)",
+      "expect": "FAIL API, a wallet in a GET URL: 400 with the reason, the wallet not said back, the node not asked"
+    },
+    {
+      "name": "the agent route is not metered",
+      "find": "    if (await limitGate(req, res, { units: SCAN_UNITS, cors: SCAN_API_HEADERS, charge })) return\n",
+      "replace": "",
+      "expect": "FAIL API, past the free minute: refused like any route (429 where no pass is sold)"
+    },
+    {
+      "name": "no usage row for an agent scan",
+      "find": "if (req.method === 'POST') countUse(req, res, 'scan_wallet'); ",
+      "replace": "",
+      "expect": "FAIL an agent's scan leaves an api row with the route name only, and an MCP row with the tool name only"
+    },
+    {
+      "name": "scan_wallet costs one unit over MCP",
+      "find": "return parseScan({ wallet: a.wallet, chain: a.chain }).error ? 1 : SCAN_UNITS }",
+      "replace": "return 1 }",
+      "expect": "FAIL MCP: scan_wallet costs what the page's scan does"
+    },
+    {
+      "name": "the page scan holds no client share",
+      "find": "      const sum = await walletScan.run({ ...p.input, client: clientKey(clientIp(req)) }, emit)",
+      "replace": "      const sum = await walletScan.run({ ...p.input, client: null }, emit)",
+      "expect": "FAIL one client holds at most a quarter of the scans' budget, on the page's scan and the program's"
+    },
+    {
+      "name": "the program scan holds no client share",
+      "find": "    try { r = await scanForAgent(p.input, { charge, client: clientKey(clientIp(req)) }) } catch (_) {",
+      "replace": "    try { r = await scanForAgent(p.input, { charge }) } catch (_) {",
+      "expect": "FAIL one client holds at most a quarter of the scans' budget, on the page's scan and the program's"
+    },
+    {
+      "name": "the scan cost not in /api/status",
+      "find": "        wallet_scan: { ...walletScan.chainStatus(c), budget_per_min: scanBudget.cap, client_share: scanBudget.clientCap },\n",
+      "replace": "",
+      "expect": "FAIL /api/status gives each chain's scan cost and the budget, and no wallet"
+    },
+    {
+      "name": "the MCP scan keyed apart from the HTTP routes",
+      "find": "      return scanForAgent(p.input, { charge: ctx.charge || null, units: SCAN_UNITS - 1, client: clientKey(ctx.ip) })",
+      "replace": "      return scanForAgent(p.input, { charge: ctx.charge || null, units: SCAN_UNITS - 1, client: null })",
+      "expect": "FAIL MCP: scan_wallet holds the same share, keyed as the HTTP routes key the caller; another caller still scans"
+    }
+  ]
+}

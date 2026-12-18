@@ -1,0 +1,28 @@
+{
+  "_finding": "Owner, 17.12: the wallet scan opened to agents as the MCP tool scan_wallet, beside the authenticity tools, read-only, its description saying when to call it; never the word checker.",
+  "target": "apps/stocks-mcp-http.mjs",
+  "runner": [
+    "node",
+    "apps/wallet-scan.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "scan_wallet answers with no summary first",
+      "find": "        return text(r.body, r.lead)\n      }\n      if (name === 'verify_stock_tokens') {",
+      "replace": "        return text(r.body)\n      }\n      if (name === 'verify_stock_tokens') {",
+      "expect": "FAIL MCP: a look-alike wallet: wallet_verdict lookalike, the real address, the summary first"
+    },
+    {
+      "name": "scan_wallet not read-only",
+      "find": "annotations: { title: 'Scan a wallet for look-alike stock tokens', ...READ_ONLY },",
+      "replace": "annotations: { title: 'Scan a wallet for look-alike stock tokens', ...READ_ONLY, readOnlyHint: false },",
+      "expect": "FAIL MCP: scan_wallet in tools/list, by name, read-only, beside the authenticity tools"
+    },
+    {
+      "name": "any 200 passed on as a verdict",
+      "find": "        if (!r.body || !WALLET_VERDICTS.includes(r.body.wallet_verdict) || r.body.wallet_verdict === 'unavailable') return fail('The scan gave no verdict; try again in a minute.', 'unavailable')\n",
+      "replace": "",
+      "expect": "FAIL a 200 whose verdict is not on the closed list is no answer: an error, never passed on"
+    }
+  ]
+}

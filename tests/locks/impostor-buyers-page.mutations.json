@@ -14,8 +14,8 @@
     },
     {
       "name": "the header line when nobody bought",
-      "find": "  const lostLine = lost && lost.buyers > 0\n",
-      "replace": "  const lostLine = lost\n",
+      "find": "  const lostLine = !lost ? fewLine : lost.buyers > 0\n",
+      "replace": "  const lostLine = !lost ? fewLine : true\n",
       "expect": "FAIL no header line when nobody bought"
     },
     {

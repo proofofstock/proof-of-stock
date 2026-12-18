@@ -71,6 +71,36 @@
       "find": "if (insideRepo(out)) throw",
       "replace": "if (false) throw",
       "expect": "FAIL the command refuses --out"
+    },
+    {
+      "name": "the post drops not authorized",
+      "find": "{week}; none authorized.',",
+      "replace": "{week}.',",
+      "expect": "FAIL the post says the look-alikes are not authorized"
+    },
+    {
+      "name": "the call to action back to the old words",
+      "find": "  cta: 'Buy what its issuer authorized: {link}',",
+      "replace": "  cta: 'Check the contract, not the name: {link}',",
+      "expect": "FAIL the post says the look-alikes are not authorized"
+    },
+    {
+      "name": "the card footer back to the old words",
+      "find": "<span class=\"dim\">Buy what its issuer authorized.</span>",
+      "replace": "<span class=\"dim\">Check the contract, not the name.</span>",
+      "expect": "FAIL the card says the same"
+    },
+    {
+      "name": "the card lead loses not authorized",
+      "find": "for stock tokens not authorized by their issuers",
+      "replace": "for stock tokens that are not the issuer's",
+      "expect": "FAIL the card says the same"
+    },
+    {
+      "name": "a Russian post drafted again",
+      "find": "    fs.writeFileSync(path.join(draft, 'post-en.md'), postOf(EN, d, delta, link) + '\\n')",
+      "replace": "    fs.writeFileSync(path.join(draft, 'post-en.md'), postOf(EN, d, delta, link) + '\\n')\n    fs.writeFileSync(path.join(draft, 'post-ru.md'), postOf(EN, d, delta, link) + '\\n')",
+      "expect": "FAIL English only"
     }
   ]
 }

@@ -612,6 +612,17 @@ body.sx { --sx-gap: 12px; --sx-b0: color-mix(in srgb, var(--accent-hi) 30%, tran
 .tk-tg { margin: 14px 0 0; max-width: 820px; color: var(--dim); font: var(--fs-sm)/1.6 var(--mono); }
 .tk-faq h3 { font: 600 var(--fs-h3)/1.4 var(--sans); margin: 14px 0 4px; }
 .tk-faq p { color: var(--dim); margin: 0; max-width: 820px; overflow-wrap: anywhere; }
+/* The guides (/guides/, apps/stocks-guides.mjs): the ticker page's blocks, and a table whose cells wrap. */
+.gd-main section > p, .gd-main section > ul, .gd-steps { color: var(--dim); max-width: 820px; line-height: 1.6; }
+.gd-steps { padding-left: 20px; }
+.gd-steps li { margin: 0 0 8px; }
+.gd-table caption { caption-side: bottom; text-align: left; color: var(--faint); padding: 8px; font-size: var(--fs-sm); }
+.gd-table td, .gd-table th[scope="row"] { white-space: normal; vertical-align: top; padding: 8px; }
+.gd-table code { font-size: inherit; }
+.gd-list { list-style: none; padding: 0; max-width: 820px; }
+.gd-list li { margin: 0 0 14px; }
+.gd-list .nw-sub { display: block; color: var(--dim); }
+.gd-related { color: var(--dim); }
 @media (max-width: 760px) {
   .tk-grid { grid-template-columns: minmax(0, 1fr); }
   .tk-fakes td { white-space: normal; word-break: break-all; }
@@ -688,3 +699,15 @@ body.sx { --sx-gap: 12px; --sx-b0: color-mix(in srgb, var(--accent-hi) 30%, tran
   .prose pre code { color: #1a2030; }
   .fn-kind { color: #fff; }
 }
+
+/* /widget (apps/stocks-widget-page.mjs): the live cards at the three widths a partner's column is likely to be. */
+.wg-grid { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
+.wg-cell { margin: 0; flex: none; max-width: 100%; }
+.wg-cell figcaption { margin: 0 0 8px; color: var(--dim); font: 600 var(--fs-2xs)/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+.wg-w280 { width: 280px; } .wg-w400 { width: 400px; } .wg-w640 { width: 640px; }
+.wg-wait { margin: 0; padding: 14px; border: 1px dashed var(--hair); border-radius: 10px; color: var(--dim); font: var(--fs-sm)/1.4 var(--sans); }
+.wg-says { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin: 0 0 18px; }
+.wg-s { display: grid; gap: 6px; padding: 14px 16px; border: 1px solid var(--hair); border-left: 4px solid var(--t); border-radius: 10px; }
+.wg-s b { color: var(--t); font: 700 var(--fs-h4)/1.25 var(--sans); }
+.wg-s span { color: var(--soft); font: var(--fs-sm)/1.5 var(--sans); }
+.wg-s.green { --t: var(--ok); } .wg-s.red { --t: var(--bad); } .wg-s.grey { --t: var(--dim); } .wg-s.amber { --t: var(--warn); }

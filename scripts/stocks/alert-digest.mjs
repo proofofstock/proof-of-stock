@@ -21,7 +21,7 @@ const CHAIN = '(base|robinhood)'
 /** Checks whose state (bad, then cleared) is told in the daily message. Exact keys, never a bare prefix. */
 export const DIGEST_STATES = Object.freeze([
   new RegExp(`^lone-pool:${CHAIN}$`), new RegExp(`^disagree:${CHAIN}$`), new RegExp(`^dexscreener:${CHAIN}$`), new RegExp(`^slow:${CHAIN}$`),
-  /^stale:(npm-guard|mcp-registry|release)$/, /^b20:base:pair$/,
+  /^stale:(npm-guard|mcp-registry|release|sitemap-dates)$/, /^b20:base:pair$/,
 ])
 /**
  * Checks that are one-off events (a new key each time, never cleared): told once, in the daily message. The peg audit of

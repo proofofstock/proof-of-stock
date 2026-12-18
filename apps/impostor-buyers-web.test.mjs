@@ -13,7 +13,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { impostorsPage, reportRows, sortRows, reportSummary, boughtSum } from './stocks-impostors-page.mjs'
 import { caseCard } from './stocks-impostor-card.mjs'
-import { TIMES_MIN_BUYERS, buyerStatsOf, boughtOf, boughtTotals, boughtLine, boughtShort, usdWords, NOT_READ, BUYERS_FILE } from './stocks-impostor-buyers.mjs'
+import { TIMES_MIN_BUYERS, buyerStatsOf, boughtOf, boughtTotals, boughtLine, boughtShort, usdWords, NOT_READ, BUYERS_FILE, BOUGHT_MIN_LOOKALIKES, boughtFew, boughtPublic, boughtSumShown } from './stocks-impostor-buyers.mjs'
 import { decodePng } from './stocks-png.mjs'
 import { lookalikeBuyersCard } from './stocks-stats.mjs'
 import { createStocksWeb, CASE_PAGES_BYTES } from './stocks-web.mjs'
@@ -71,6 +71,12 @@ console.log('the file, read field by field')
   const pend = boughtTotals(rereading, [FAKE])
   check('...the totals say how many fakes are still being counted, and never call none 0', pend.likely_real_buyers === null && pend.likely_real_pending === 1)
   check('dollars in words', usdWords(1234567.4) === '$1,234,567' && usdWords(0) === '$0.00')
+  // Hide below 3 (owner, 18.12): a chain's totals over 1 or 2 bought look-alikes are their own figures.
+  const fewOf = (n) => ({ lookalikes_bought: n, buyers: 5 * n, buyers_distinct: true, buys: 6 * n, usd_spent: 7 * n, likely_real_buyers: n, likely_real_usd: n, left_out: { creator: 1, bot: 0, round_trip: 0 }, reading_history: 0, as_of: '2026-12-08T11:30:00.000Z' })
+  const hid = boughtPublic(fewOf(2))
+  check('a chain with 1 or 2 bought look-alikes publishes "fewer than 3" and no figure', BOUGHT_MIN_LOOKALIKES === 3 && boughtFew(fewOf(1)) && boughtFew(fewOf(2)) && JSON.stringify(Object.keys(hid).sort()) === '["as_of","fewer_than","note"]' && hid.fewer_than === 3 && /Fewer than 3/.test(hid.note) && !/[0-9]/.test(hid.note.replace('3', '')), JSON.stringify(hid))
+  check('...from 3 on, and with none bought, the totals as they are', boughtPublic(fewOf(3)).buyers === 15 && !boughtFew(fewOf(0)) && boughtPublic(fewOf(0)).buyers === 0 && boughtPublic(null) === null)
+  check('a sum over chains stays unless the hidden chains together are 1 or 2: the sum less the shown ones would be theirs', boughtSumShown([fewOf(3), fewOf(0)]) && boughtSumShown([fewOf(2), fewOf(1)]) && !boughtSumShown([fewOf(3), fewOf(1)]) && !boughtSumShown([fewOf(1), null]) && boughtSumShown([fewOf(4), fewOf(5)]))
 }
 
 console.log('the rows, the page: totals only (owner, 17.12)')
@@ -84,13 +90,22 @@ console.log('the rows, the page: totals only (owner, 17.12)')
   check('?sort=money is no order of the page any more', asked.map((r) => r.address).join() === sortRows(rows, 'recent', reportSummary(rows, { now: NOW }).counts).map((r) => r.address).join())
   const sum = boughtSum([{ buyers: 2, buys: 3, usd_spent: 1.5, lookalikes_bought: 1, reading_history: 2, as_of: '2026-12-08T11:00:00Z' }, null, { buyers: 1, buys: 1, usd_spent: 2, lookalikes_bought: 1, as_of: '2026-12-08T10:00:00Z' }])
   check('totals over chains add up, with the look-alikes still read back and the older time', JSON.stringify(sum) === JSON.stringify({ buyers: 3, buyers_distinct: true, buys: 4, usd_spent: 3.5, lookalikes_bought: 2, likely_real_buyers: null, likely_real_distinct: false, likely_real_usd: 0, likely_real_pending: 0, reading_history: 2, as_of: '2026-12-08T10:00:00Z' }) && boughtSum([null]) === null, JSON.stringify(sum))
-  const tot = { ...st.totals, as_of: st.as_of, likely_real_distinct: true, likely_real_usd: 9120.8, likely_real_pending: 0 }
+  const tot = { ...st.totals, lookalikes_bought: 3, as_of: st.as_of, likely_real_distinct: true, likely_real_usd: 9120.8, likely_real_pending: 0 }
   const page = (o) => impostorsPage({ chains: { base: { rows, bought: tot }, robinhood: { rows: [] } }, origin: 'https://proofofstock.com', now: NOW, assets: { css: 'a', docsCss: 'b', irCss: 'c' }, ...o })
   const html = page({})
-  check('the header gives both counts, the dollars for the likely real buyers only', /<p class="ir-lost"><b>4 wallets bought look-alikes on Base; of them, 3 likely real buyers paid \$9,121<\/b>: 6 purchases of 2 fakes, read from the chain, as of 2026-12-08 11:30 UTC\./.test(html), (html.match(/<p class="ir-lost">[^\n]*/) || [''])[0].slice(0, 300))
+  check('the header gives both counts, the dollars for the likely real buyers only', /<p class="ir-lost"><b>4 wallets bought look-alikes on Base; of them, 3 likely real buyers paid \$9,121<\/b>: 6 purchases of 3 fakes, read from the chain, as of 2026-12-08 11:30 UTC\./.test(html), (html.match(/<p class="ir-lost">[^\n]*/) || [''])[0].slice(0, 300))
   const both = page({ chains: { base: { rows, bought: tot }, robinhood: { rows: [], bought: { lookalikes_bought: 0, buyers: 0, buyers_distinct: true, buys: 0, usd_spent: 0 } } } })
   check('...and both when both were read', /bought look-alikes on Base and Robinhood Chain; /.test(both))
-  check('...and "up to" when a wallet may count twice', /<b>up to 4 wallets bought/.test(page({ chains: { base: { rows, bought: { ...st.totals, buyers_distinct: false } } } })))
+  check('...and "up to" when a wallet may count twice', /<b>up to 4 wallets bought/.test(page({ chains: { base: { rows, bought: { ...st.totals, lookalikes_bought: 3, buyers_distinct: false } } } })))
+  // Hide below 3 on the page: one chain filtered, all chains with the shown one taken away, and two hidden that pass together.
+  const lostOf = (h) => (h.match(/<p class="ir-lost[^"]*">[^\n]*/) || [''])[0]
+  const rhFew = { lookalikes_bought: 1, buyers: 2, buyers_distinct: true, buys: 2, usd_spent: 55.5, as_of: st.as_of }
+  const oneFew = page({ chains: { robinhood: { rows: [], bought: rhFew } } })
+  check('the page, one chain with 1 or 2 bought: "fewer than 3", no figure', /class="ir-lost ir-few">Fewer than 3 look-alikes were bought on Robinhood Chain/.test(oneFew) && !/wallets? bought look-alikes/.test(oneFew) && !/\$55/.test(oneFew), lostOf(oneFew))
+  const mixed = page({ chains: { base: { rows, bought: tot }, robinhood: { rows: [], bought: rhFew } } })
+  check('...all chains, one hidden and one shown: no sum either, the shown chain on its own tab', /ir-few">Fewer than 3 look-alikes were bought on Robinhood Chain[^<]*Each other chain's totals are on its own tab\./.test(mixed) && !/wallets? bought look-alikes/.test(mixed), lostOf(mixed))
+  const twoFew = page({ chains: { base: { rows, bought: { ...tot, lookalikes_bought: 2 } }, robinhood: { rows: [], bought: rhFew } } })
+  check('...two hidden that come to 3 together: the sum stays, and says their own totals are not shown', /<b>6 wallets bought look-alikes on Base and Robinhood Chain/.test(twoFew) && /ir-few">Fewer than 3 were bought on each of Base and Robinhood Chain, so their own totals are not shown; they are in this sum\./.test(twoFew), lostOf(twoFew))
   check('...a lower bound while the history is read back, said so', /ir-floor">A lower bound: the purchase history of 2 look-alikes is still being read back/.test(page({ chains: { base: { rows, bought: { ...tot, reading_history: 2 } } } })) && !/ir-floor/.test(html))
   check('no money order, no "Bought by" cell', !/sort=money/.test(html) && !/Most bought/.test(html) && !/ir-bought/.test(html) && !/Bought by/.test(html))
   check('no header line when nobody bought', !/ir-lost/.test(impostorsPage({ chains: { base: { rows, bought: { buyers: 0, buys: 0, usd_spent: 0, lookalikes_bought: 0 } } }, origin: 'https://proofofstock.com', now: NOW, assets: { css: 'a', docsCss: 'b', irCss: 'c' } })))
@@ -127,7 +142,8 @@ console.log('served')
   const it = (a, t, sym, reg, day) => ({ address: a, symbol: sym, name: 'X', kind: 'registry_symbol', ticker: t, registry_symbol: sym, registry_address: reg, first_seen_at: `2026-12-0${day}T10:00:00Z`, deployer: PLANTED[2] })
   fs.writeFileSync(path.join(dir('base'), 'impostors.json'), JSON.stringify({ generated_at: '2026-12-08T11:23:00Z', chain: 'base', counts: {}, items: [it(FAKE, 'NVDA', 'NVDAc', REAL.NVDA, 7), it(FAKE2, 'TSLA', 'TSLAc', REAL.TSLA, 6), it(FAKE3, 'NVDA', 'NVDAc', REAL.NVDA, 5)] }))
   fs.writeFileSync(path.join(dir('robinhood'), 'impostors.json'), JSON.stringify({ generated_at: '2026-12-08T11:23:00Z', chain: 'robinhood', counts: {}, items: [{ address: RH_FAKE, symbol: 'NVDA', name: 'NVIDIA Robinhood Token', kind: 'issuer_name_suffix', ticker: 'NVDA', registry_symbol: 'NVDA', registry_address: RH_REAL, first_seen_at: '2026-12-08T09:00:00Z', deployer: null }] }))
-  fs.writeFileSync(path.join(dir('base'), BUYERS_FILE), JSON.stringify(FILE))
+  // Served, three published look-alikes bought (hide below 3): FAKE2 a buy with no wallet counted, the totals otherwise FILE's.
+  fs.writeFileSync(path.join(dir('base'), BUYERS_FILE), JSON.stringify({ ...FILE, items: { ...FILE.items, [FAKE2]: { ...FILE.items[FAKE2], buys: 1 } } }))
   const app = createStocksWeb({ listLocks: false, roots, fetchImpl, now: () => clock, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, coIssuers: { enabled: false } })
   const { port } = await app.start(0, '127.0.0.1')
   const get = (u) => fetch(`http://127.0.0.1:${port}/stocks${u}`, { headers: { accept: 'text/html' } })
@@ -146,7 +162,7 @@ console.log('served')
     check('?sort=money: no money order is served', !/Most bought/.test(pages[2]) && !/ir-bought/.test(pages[2]))
     // The file's totals name a look-alike the list does not (PLANTED[0]): only the published ones are summed, a wallet in
     // two of them counted twice, so "up to" (pre-merge audit, 08.12).
-    check('the report header: the published look-alikes\' totals, not the file\'s', /class="ir-lost"><b>up to 4 wallets bought look-alikes on Base; of them, up to 3 likely real buyers paid \$9,121<\/b>: 6 purchases of 2 fakes/.test(pages[1]), (pages[1].match(/<p class="ir-lost">[^\n]*/) || [''])[0])
+    check('the report header: the published look-alikes\' totals, not the file\'s', /class="ir-lost"><b>up to 4 wallets bought look-alikes on Base; of them, up to 3 likely real buyers paid \$9,121<\/b>: 7 purchases of 3 fakes/.test(pages[1]), (pages[1].match(/<p class="ir-lost">[^\n]*/) || [''])[0])
     check('the case: no purchase line', pages[3].includes(`t-${FAKE}`) && !/bought this fake/.test(pages[3]))
     // A case page is cached like the report (post-deploy audit, 08.12): the same case again is the same build.
     const held = app.casePagesHeld()
@@ -181,13 +197,22 @@ console.log('served')
     await app.refreshAll()
     const again = await (await get('/api/impostors?chain=base')).json()
     check('a torn buyers file keeps the last good copy', again.chains.base.bought && again.chains.base.bought.buyers === 4)
-    fs.writeFileSync(path.join(dir('base'), BUYERS_FILE), JSON.stringify(buyersFile({ [FAKE]: { buyers: 7, buys: 9, usd_spent: 10, complete: true } }, { buyers: 7 })))
+    fs.writeFileSync(path.join(dir('base'), BUYERS_FILE), JSON.stringify(buyersFile({ [FAKE]: { buyers: 5, buys: 6, usd_spent: 10, complete: true }, [FAKE2]: { buyers: 1, buys: 1, usd_spent: 1, complete: true }, [FAKE3]: { buyers: 1, buys: 2, usd_spent: 1, complete: true } }, { buyers: 7 })))
     await app.refreshAll()
     const newer = await (await get('/api/impostors?chain=base')).json()
     clock = NOW + 31e3
     const rebuilt = await (await get(`/impostors?chain=base&token=${FAKE3}&sort=reach`)).text()
     check('...and the list\'s version: a new list is never served from an old case build', /<b>7 wallets bought look-alikes on Base/.test(rebuilt), (rebuilt.match(/<p class="ir-lost">[^\n]*/) || [''])[0].slice(0, 200))
     check('...and a new good file replaces it at the next refresh', newer.chains.base.bought.buyers === 7)
+    // Hide below 3, served: Robinhood Chain with one bought look-alike.
+    fs.writeFileSync(path.join(dir('robinhood'), BUYERS_FILE), JSON.stringify({ ...buyersFile({ [RH_FAKE]: { buyers: 2, buys: 2, usd_spent: 55.5, complete: true } }, { buyers: 2 }), chain: 'robinhood' }))
+    await app.refreshAll()
+    clock = NOW + 62e3
+    const rhApi = await (await get('/api/impostors')).json()
+    const rb = rhApi.chains.robinhood.bought
+    check('/api/impostors: a chain with 1 or 2 bought look-alikes says "fewer than 3", no figure; the other chain as it was', rb && rb.fewer_than === 3 && !('buyers' in rb) && !('usd_spent' in rb) && !JSON.stringify(rb).includes('55.5') && rhApi.chains.base.bought.buyers === 7, JSON.stringify(rb))
+    const allPage = await (await get('/impostors')).text(), rhPage = await (await get('/impostors?chain=robinhood')).text(), basePage = await (await get('/impostors?chain=base')).text()
+    check('...the report: no sum the shown chain could be taken from, the Robinhood tab "fewer than 3", the Base tab its own totals', /ir-few">Fewer than 3 look-alikes were bought on Robinhood Chain/.test(allPage) && !/wallets? bought look-alikes/.test(allPage) && /ir-few">Fewer than 3/.test(rhPage) && !/\$55/.test(rhPage) && /<b>7 wallets bought look-alikes on Base/.test(basePage), (allPage.match(/<p class="ir-lost[^\n]*/) || [''])[0].slice(0, 200))
   } finally {
     await app.stop()
     fs.rmSync(tmp, { recursive: true, force: true })

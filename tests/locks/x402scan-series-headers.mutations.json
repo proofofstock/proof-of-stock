@@ -22,7 +22,7 @@
       "name": "the bare-GET offer is no longer brief",
       "find": "ask with chain, token and from (/openapi.json)`, extensions: SERIES_BAZAAR, brief: true, offerOnly: true",
       "replace": "ask with chain, token and from (/openapi.json)`, extensions: SERIES_BAZAAR, offerOnly: true",
-      "expect": "FAIL ...and so is the 402 to a bare or garbled GET"
+      "expect": "FAIL ...and so is the 402 to the bare GET"
     }
   ]
 }

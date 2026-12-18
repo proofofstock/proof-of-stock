@@ -12,8 +12,8 @@
 // ⚠ THE LAST PUBLIC_WINDOW_DAYS DAYS ONLY, AND NO DEPLOYER OR BUYER FIELD PER LOOK-ALIKE (owner, 17.12;
 //   apps/stocks-impostors-public.mjs). The table and the cases name only look-alikes first seen in the window, with no
 //   same-deployer count and no "bought by". The figures stay counts of the whole list, from `tally` (no address in it),
-//   and the buyers' totals stay as /api/impostors publishes them. Older cases, and the per-look-alike fields, are the
-//   subscription's: the page says so where "Show all" was, and a link to an older case gets a stub, noindex.
+//   and the buyers' totals stay as /api/impostors publishes them. Older cases, and the per-look-alike fields, need a
+//   key: the page says so where "Show all" was, and a link to an older case gets a stub, noindex.
 // ⚠ NO BUYER ADDRESS. Who bought the fakes is the chains' totals only (apps/stocks-impostor-buyers.mjs).
 // ⚠ A LOOK-ALIKE'S OWN TEXT ONLY AS DATA, IN THE TABLE AND THE CASE. Its symbol and name are its creator's words
 //   (evm/core/stocks/untrusted-text.mjs): shown as their labels, escaped, marked as the creator's, and never in a sentence
@@ -23,14 +23,14 @@
 
 import { siteBar, siteFoot } from './stocks-nav.mjs'
 import { cashtag, copiesWords, stamp } from './stocks-impostor-card.mjs'
-import { usdWords, REAL_BUYERS_NOTE } from './stocks-impostor-buyers.mjs'
-import { PUBLIC_WINDOW_DAYS, SUBSCRIPTION_CONTACT, SUBSCRIPTION_USD_MONTH, SUBSCRIPTION_INCLUDES } from './stocks-impostors-public.mjs'
+import { usdWords, REAL_BUYERS_NOTE, boughtFew, boughtSumShown, BOUGHT_MIN_LOOKALIKES } from './stocks-impostor-buyers.mjs'
+import { PUBLIC_WINDOW_DAYS, KEY_CONTACT, KEY_PRICE_USDC, KEY_INCLUDES } from './stocks-impostors-public.mjs'
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 export const CHAIN_LABEL = Object.freeze({ base: 'Base', robinhood: 'Robinhood Chain' })
 export const ISSUER_LABEL = Object.freeze({ base: 'Coinbase', robinhood: 'Robinhood' })
 const ADDRESS = /^0x[0-9a-f]{40}$/
-/** Rows the table shows: the newest of the public window; the rest is the subscription's. */
+/** Rows the table shows: the newest of the public window; the rest needs a key. */
 export const ROWS_SHOWN = 12
 /** What "new" means in the figures, as /api/impostors's window. */
 export const WEEK_DAYS = 7
@@ -100,7 +100,7 @@ export function reportSummary (rows, { now }) {
 /**
  * The rows in an order. recent: first seen, newest first. reach: the most copied stocks first (how many listed
  * look-alikes imitate the same stock, over the whole list), then the newest. Nothing orders by who bought it or by
- * deployer: those are the subscription's (owner, 17.12).
+ * deployer: those need a key (owner, 17.12).
  */
 export function sortRows (rows, sort, counts) {
   const seen = (r) => { const t = Date.parse(r.first_seen_at); return Number.isFinite(t) ? t : 0 }
@@ -238,13 +238,13 @@ function tableRow (r, n) {
 /** "3 h", "45 min": an age in words. */
 const ageWords = (s) => (s >= 5400 ? `${Math.round(s / 3600)} h` : `${Math.max(1, Math.round(s / 60))} min`)
 
-/** Where "Show all" was: what the subscription holds, planned, and whom to write to (owner, 17.12). */
-function subscriptionBox () {
-  return `<section class="ir-subscribe" id="subscription" aria-labelledby="sub-title">
-      <h2 id="sub-title">The full list is in the subscription</h2>
-      <p>This page names the look-alikes first seen in the last ${PUBLIC_WINDOW_DAYS} days, and counts all of them. A subscription, planned at $${SUBSCRIPTION_USD_MONTH} a month and not on sale yet, is to hold:</p>
-      <ul>${SUBSCRIPTION_INCLUDES.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
-      <p>To be told when it opens, or to try it early: <a href="mailto:${esc(SUBSCRIPTION_CONTACT)}?subject=${encodeURIComponent('Impostor Report subscription')}">${esc(SUBSCRIPTION_CONTACT)}</a>. Any one contract is still checked free, whatever its age, on the <a href="./">home page</a> or with <code>check_before_buy</code>.</p>
+/** Where "Show all" was: what a 30-day key opens, and whom to write to (owner, 17.12). */
+function keyBox () {
+  return `<section class="ir-key" id="key" aria-labelledby="key-title">
+      <h2 id="key-title">Older look-alikes: a 30-day key</h2>
+      <p>This page names the look-alikes first seen in the last ${PUBLIC_WINDOW_DAYS} days, and counts all of them. A 30-day key, planned at ${KEY_PRICE_USDC} USDC as one x402 payment with no renewal and not on sale yet, opens:</p>
+      <ul>${KEY_INCLUDES.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+      <p>To be told when it is on sale, or to try it early: <a href="mailto:${esc(KEY_CONTACT)}?subject=${encodeURIComponent('Impostor Report 30-day key')}">${esc(KEY_CONTACT)}</a>. Any one contract is still checked free, whatever its age, on the <a href="./">home page</a> or with <code>check_before_buy</code>, and up to 50 at once with <code>/api/verify?addresses=</code>.</p>
     </section>`
 }
 
@@ -289,18 +289,27 @@ export function impostorsPage ({ chains, chain = null, sort = 'recent', row = nu
     [summary.stocks.toLocaleString('en-US'), 'Stocks imitated', ''],
     [top ? cashtag(top.ticker) : 'none', top ? `Most copied: ${top.count} look-alike${top.count === 1 ? '' : 's'}` : 'Most copied', ''],
   ]
-  const asOf = generatedAt || now
+  // A list time is used only when it is a number of this era and not ahead of the page's clock by more than an hour
+  // (audit of #611): a string, a 2030 time from a jumped clock or 0 is unknown, never a fresh-looking date.
+  const listTimeOk = typeof generatedAt === 'number' && Number.isFinite(generatedAt) && generatedAt >= Date.UTC(2026, 0, 1) && generatedAt <= now + 3600e3
+  const asOf = listTimeOk ? generatedAt : now
   // Freshness, said on the page (owner, 17.12: the data must always be new and current): the list's own time, and a
   // notice when it or the buyers' counts have not moved on for as long as health-check alarms at.
-  const listAge = generatedAt ? Math.max(0, Math.round((now - generatedAt) / 1000)) : null
+  const listAge = listTimeOk ? Math.max(0, Math.round((now - generatedAt) / 1000)) : null
   // Only the chains whose purchases were read are named: a chain with no file yet adds nothing to the sum (audit, 08.12).
   const read = shown.filter((c) => chains[c].bought)
-  const lost = boughtSum(read.map((c) => chains[c].bought))
+  // Hide below 3 (owner, 18.12): a chain with 1 or 2 bought look-alikes gives no figure, and neither does a sum from
+  // which the chains shown could be taken away to leave one (apps/stocks-impostor-buyers.mjs boughtSumShown).
+  const few = read.filter((c) => boughtFew(chains[c].bought))
+  const lost = boughtSumShown(read.map((c) => chains[c].bought)) ? boughtSum(read.map((c) => chains[c].bought)) : null
   const buyersAt = lost && lost.as_of ? Date.parse(lost.as_of) : NaN
   const buyersAge = Number.isFinite(buyersAt) ? Math.max(0, Math.round((now - buyersAt) / 1000)) : null
   const stale = [
     ...(listAge != null && listAge > LIST_STALE_S ? [`The look-alike list was last rebuilt ${ageWords(listAge)} ago. It is rebuilt every hour, so its collection is behind and the figures are as of then.`] : []),
     ...(lost && buyersAge != null && buyersAge > BUYERS_STALE_S ? [`Who bought the look-alikes was last read ${ageWords(buyersAge)} ago. It is read every hour, so those counts are behind.`] : []),
+    // An unreadable time fails closed (audit of #588): never today's date over figures of unknown age.
+    ...(!listTimeOk && shown.some((c) => !chains[c].error) ? ['The time of the look-alike list cannot be read, so how current it is is not known; the date above is the time of this page, not of the list.'] : []),
+    ...(lost && !Number.isFinite(buyersAt) ? ['The time of the last purchase read cannot be read, so how current the buyers\' counts are is not known.'] : []),
   ]
   const where = read.map((c) => CHAIN_LABEL[c] || c).join(' and ')
   // Two counts (11.12): the wallets that bought, and of them the likely real buyers, the dollars for the second only.
@@ -314,8 +323,13 @@ export function impostorsPage ({ chains, chain = null, sort = 'recent', row = nu
   const floor = lost && lost.reading_history > 0
     ? ` <span class="ir-sub ir-floor">A lower bound: the purchase history of ${esc(lost.reading_history.toLocaleString('en-US'))} look-alike${lost.reading_history === 1 ? ' is' : 's is'} still being read back from the chain.</span>`
     : ''
-  const lostLine = lost && lost.buyers > 0
-    ? `<p class="ir-lost"><b>${lost.buyers_distinct ? '' : 'up to '}${esc(lost.buyers.toLocaleString('en-US'))} wallet${lost.buyers === 1 ? '' : 's'} bought look-alikes on ${esc(where)}; ${esc(realWords(lost))}</b>: ${esc(lost.buys.toLocaleString('en-US'))} purchase${lost.buys === 1 ? '' : 's'} of ${esc(lost.lookalikes_bought.toLocaleString('en-US'))} fake${lost.lookalikes_bought === 1 ? '' : 's'}, read from the chain${Number.isFinite(buyersAt) ? `, as of ${esc(utc(buyersAt))}` : ''}. <span class="ir-sub">${esc(REAL_BUYERS_NOTE)}</span>${floor}</p>`
+  const fewWhere = few.map((c) => CHAIN_LABEL[c] || c).join(' and ')
+  const fewLine = few.length && !lost
+    ? `<p class="ir-lost ir-few">Fewer than ${BOUGHT_MIN_LOOKALIKES} look-alikes were bought on ${esc(fewWhere)}, so who bought them is not shown as a total here: a sum over one or two would be their own figures.${few.length < read.length ? ' Each other chain\'s totals are on its own tab.' : ''}</p>`
+    : ''
+  const fewSub = few.length && lost ? ` <span class="ir-sub ir-few">Fewer than ${BOUGHT_MIN_LOOKALIKES} were bought on each of ${esc(fewWhere)}, so their own totals are not shown; they are in this sum.</span>` : ''
+  const lostLine = !lost ? fewLine : lost.buyers > 0
+    ? `<p class="ir-lost"><b>${lost.buyers_distinct ? '' : 'up to '}${esc(lost.buyers.toLocaleString('en-US'))} wallet${lost.buyers === 1 ? '' : 's'} bought look-alikes on ${esc(where)}; ${esc(realWords(lost))}</b>: ${esc(lost.buys.toLocaleString('en-US'))} purchase${lost.buys === 1 ? '' : 's'} of ${esc(lost.lookalikes_bought.toLocaleString('en-US'))} fake${lost.lookalikes_bought === 1 ? '' : 's'}, read from the chain${Number.isFinite(buyersAt) ? `, as of ${esc(utc(buyersAt))}` : ''}. <span class="ir-sub">${esc(REAL_BUYERS_NOTE)}</span>${fewSub}${floor}</p>`
     : ''
   const table = ordered.length
     ? `<div class="ir-wrap"><table class="ir-table">
@@ -326,7 +340,7 @@ export function impostorsPage ({ chains, chain = null, sort = 'recent', row = nu
     </tbody>
   </table></div>`
     : `<p class="ir-empty">${errors.length === shown.length ? 'The list cannot be shown right now: it is checked against a fresh issuer list first, and none is fresh.' : `No look-alike was first seen in the last ${PUBLIC_WINDOW_DAYS} days.`}</p>`
-  const more = '<a href="#subscription">Show all: the subscription</a>'
+  const more = '<a href="#key">Show all: a 30-day key</a>'
   const meta = reportMeta({ summary, row, chains: names, read: listed })
   return `<!doctype html>
 <html lang="en">
@@ -366,7 +380,7 @@ export function impostorsPage ({ chains, chain = null, sort = 'recent', row = nu
       ${shareBar({ url, text: shareText({ summary, chains: names, read: listed }), label: 'Share the report', bot: true })}
     </header>
     ${row ? caseFile({ row, url: caseUrl, text: shareText({ summary, row, chains: names }) }) : ''}
-    ${olderToken ? `<p class="ir-notice ir-older">First seen more than ${PUBLIC_WINDOW_DAYS} days ago, so it is not in the table, which names the last ${PUBLIC_WINDOW_DAYS} days. The verdict above stands at any age; who bought it and its dated case events are in <a href="#subscription">the subscription</a>.</p>` : ''}
+    ${olderToken ? `<p class="ir-notice ir-older">First seen more than ${PUBLIC_WINDOW_DAYS} days ago, so it is not in the table, which names the last ${PUBLIC_WINDOW_DAYS} days. The verdict above stands at any age; its dated case events need <a href="#key">a 30-day key</a>, and who bought it is in no list.</p>` : ''}
     ${unknownToken ? '<p class="ir-notice">That address is not on the look-alike list right now. Not being on it proves nothing: check the contract itself on the home page.</p>' : ''}
     ${tokenUnread ? '<p class="ir-notice">That address cannot be checked against the look-alike list right now: the list of the chain it could be on is not shown. Check the contract itself on the home page.</p>' : ''}
     <section class="ir-figs" aria-label="Figures">
@@ -379,7 +393,7 @@ export function impostorsPage ({ chains, chain = null, sort = 'recent', row = nu
     ${errors.length && errors.length < shown.length ? `<p class="ir-notice">${esc(errors.map((c) => CHAIN_LABEL[c] || c).join(' and '))}: not shown right now. The list is checked against a fresh issuer list first.</p>` : ''}
     ${table}
     <p class="ir-more">${ordered.length ? `${esc(Math.min(limit, ordered.length).toLocaleString('en-US'))} of the ${esc(ordered.length.toLocaleString('en-US'))} first seen in the last ${PUBLIC_WINDOW_DAYS} days shown${sort === 'reach' ? ', most copied stocks first' : ', newest first'}. ` : ''}${more}</p>
-    ${subscriptionBox()}
+    ${keyBox()}
     <section class="ir-method" aria-labelledby="method-title">
       <h2 id="method-title">Methodology</h2>
       <ol>
@@ -393,7 +407,7 @@ export function impostorsPage ({ chains, chain = null, sort = 'recent', row = nu
       <p>The full rules: <a href="docs/explanation/methodology.md#how-impostors-are-detected">how impostors are detected</a>. Every case, dated and append-only: <a href="history">History</a>.</p>
     </section>
     <section class="ir-data" aria-label="Data and citation">
-      <p><b>Data</b> <a href="api/impostors">/api/impostors</a> (JSON) · <a href="denylist.json">/denylist.json</a>: the look-alikes first seen in the last ${PUBLIC_WINDOW_DAYS} days, and the counts of all · free to reuse with a link. The rest: <a href="#subscription">the subscription</a>.</p>
+      <p><b>Data</b> <a href="api/impostors">/api/impostors</a> (JSON) · <a href="denylist.json">/denylist.json</a>: the look-alikes first seen in the last ${PUBLIC_WINDOW_DAYS} days, and the counts of all · free to reuse with a link. The rest: <a href="#key">a 30-day key</a>.</p>
       <p><b>Case archive</b> <a href="history">History</a>: the cases of the last days, dated and append-only.</p>
       <p><b>Cite as</b> Proof of Stock, <i>Impostor Report</i>, ${esc(stamp(asOf).toLowerCase().replace(/^(\d+) (\w)/, (m, d, c) => `${Number(d)} ${c.toUpperCase()}`))}, ${esc(url.replace(/^https?:\/\//, ''))}</p>
     </section>

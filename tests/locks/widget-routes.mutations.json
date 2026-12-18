@@ -1,0 +1,52 @@
+{
+  "_finding": "Owner, 17.12: the widget's routes. The frame must be framable by any site and its verdict cached a minute at most, an amber one never; the JSON and the script go to any origin; both routes have their own limit outside the API's minute; the widget takes no Referer.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/widget.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "an amber frame is cached",
+      "find": "return out(200, m, m.tone === 'amber' ? 'no-store' : 'private, max-age=60')",
+      "replace": "return out(200, m, 'private, max-age=60')",
+      "expect": "FAIL ...and is not stored"
+    },
+    {
+      "name": "the frame keeps X-Frame-Options: DENY",
+      "find": "'content-security-policy': WIDGET_FRAME_CSP, 'x-frame-options': null,",
+      "replace": "'content-security-policy': WIDGET_FRAME_CSP,",
+      "expect": "FAIL any site may frame it: frame-ancestors *, no X-Frame-Options"
+    },
+    {
+      "name": "the script is not shared cross-origin, so SRI fails",
+      "find": "return send(res, 200, widgetJs, 'text/javascript; charset=utf-8', { 'cache-control': 'public, max-age=3600', 'access-control-allow-origin': '*' })",
+      "replace": "return send(res, 200, widgetJs, 'text/javascript; charset=utf-8', { 'cache-control': 'public, max-age=3600' })",
+      "expect": "FAIL ...to any origin (CORS *, cross-origin resource policy), as SRI needs"
+    },
+    {
+      "name": "the widget has no limit of its own",
+      "find": "      if (widgetAsks.over(clientIp(req))) return out(429,",
+      "replace": "      if (false) return out(429,",
+      "expect": "FAIL past 240 a minute from one address: 429, amber, not stored"
+    },
+    {
+      "name": "the look-alike count is not read from the published list",
+      "find": "lookalikeCount(pub.items || null,",
+      "replace": "lookalikeCount(null,",
+      "expect": "FAIL by ticker: the issuer's token, green, with its look-alikes counted and linked"
+    },
+    {
+      "name": "the JSON answer loses its content type",
+      "find": "        : send(res, status, m, 'application/json; charset=utf-8', { ...cors, 'cache-control': cache })",
+      "replace": "        : send(res, status, m, 'text/plain', { ...cors, 'cache-control': cache })",
+      "expect": "FAIL ...kept a minute at most, in the reader's browser only, with no search engine listing it"
+    },
+    {
+      "name": "a frame past the limit is a JSON body, not a card",
+      "find": "if (widgetAsks.over(clientIp(req))) return out(429, widgetModel({ args, limited: true, origin: site, now: now() }), 'no-store')",
+      "replace": "if (widgetAsks.over(clientIp(req))) return send(res, 429, { error: 'rate_limited' })",
+      "expect": "FAIL ...the frame past the limit too"
+    }
+  ]
+}

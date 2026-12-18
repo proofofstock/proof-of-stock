@@ -133,6 +133,43 @@ const VERDICT = {
 const verdictOf = (v) => VERDICT[v.decision] || { tone: 'warn', badge: () => 'Could not check' }
 const liq = (n) => (n >= 1e6 ? '$' + (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? '$' + Math.round(n / 1e3) + 'K' : '$' + Math.round(n))
 const count = (n, one, many) => `${n} ${n === 1 ? one : many}`
+
+// ── the list of tokens found, short (owner, 17.12: 18 rows of the same fake filled a phone's screen) ──────────────
+// At most SHORT_MAX rows show: the original first, then up to three fakes (distinct symbols before repeats of one), then
+// one token that is neither. A button under them counts the rest by kind and shows the whole list in place. The card's
+// own count stays the whole list's. Display only: the agent, the guard and the buy see every token as before.
+// Self-contained on purpose: apps/demo-page.test.mjs runs this very function from this file's text.
+// `rows`: the addresses of the rows the list holds, as drawn. A row is kept, hidden and counted by its own address: one
+// with no verdict (or two verdicts for one row) cannot leave a row hidden and uncounted (outside review of #615).
+function shortList (rows, given, max = 5) {
+  const verdicts = rows.map((a) => given.find((v) => v && v.address === a) || { address: a })
+  const kind = (v) => (v.allow || v.decision === 'listed' ? 'original' : v.decision === 'impostor' ? 'fake' : v.decision === 'not_listed' || v.decision === 'wrong_stock' ? 'unlisted' : 'unchecked')
+  const of = (k) => verdicts.filter((v) => kind(v) === k)
+  const seen = new Set(), distinct = [], repeats = []
+  for (const v of of('fake')) { const sym = String(v.symbol || '').toUpperCase(); (seen.has(sym) ? repeats : distinct).push(v); seen.add(sym) }
+  const shown = of('original').slice(0, max)
+  shown.push(...[...distinct, ...repeats].slice(0, Math.max(0, Math.min(3, max - shown.length))))
+  shown.push(...[...of('unlisted'), ...of('unchecked')].slice(0, Math.max(0, Math.min(1, max - shown.length))))
+  const hidden = { original: 0, fake: 0, unlisted: 0, unchecked: 0 }
+  for (const v of verdicts) if (!shown.includes(v)) hidden[kind(v)]++
+  const total = verdicts.length - shown.length
+  const words = [['original', 'original'], ['fake', 'fake'], ['unlisted', 'unlisted'], ['unchecked', 'not checked']].filter(([k]) => hidden[k]).map(([k, w]) => `${hidden[k]} ${w}`)
+  return { shown: shown.map((v) => v.address), hidden, total, label: total > 0 ? `+${total} more: ${words.join(', ')}` : '' }
+}
+let listSeq = 0
+// The button that shows the rest of a list and hides it again: a real button, aria-expanded, aria-controls the list.
+function moreButton (list) {
+  const btn = h('button', { type: 'button', class: 'dm-more', 'aria-expanded': 'false', 'aria-controls': list.id })
+  let open = false, keep = new Set(), label = ''
+  const paint = () => {
+    for (const row of list.children) row.hidden = !open && !keep.has(row.dataset.address)
+    btn.setAttribute('aria-expanded', String(open))
+    btn.textContent = open ? 'Show fewer' : label
+    btn.hidden = !label
+  }
+  btn.addEventListener('click', () => { open = !open; paint() })
+  return { btn, set (shown, text) { keep = new Set(shown); label = text; paint() } }
+}
 /** A stranger's symbol, shown only when it reads like the ticker itself (CRCLc, TSLA.D, TSLAX); anything else is its
  * creator's word and stays hidden (outside review, 25.11: an offensive symbol came up for Tesla). */
 const shownSymbol = (s, ticker) => (new RegExp(`^${String(ticker).replace(/[^A-Z0-9]/gi, '')}[A-Za-z.]{0,3}$`, 'i').test(String(s || '')) ? String(s) : '•••')
@@ -149,6 +186,11 @@ const draw = {
       h('span', { class: 'dm-c-sym' }, shownSymbol(c.symbol, e.ticker)), h('span', { class: 'dm-c-name' }, 'name set by its creator, not shown'), h('code', { class: 'dm-c-addr' }, short(c.address)),
       h('span', { class: 'dm-c-liq' }, liq(c.liquidityUsd)), h('span', { class: 'dm-c-badge' }, 'unchecked'))))
     ctx.list = list
+    // Before the check, the most liquid five show; the verdicts pick the five to keep (see verdicts below).
+    list.id = 'dm-cands-' + (++listSeq)
+    ctx.more = moreButton(list)
+    const more = e.candidates.length - 5
+    ctx.more.set(e.candidates.slice(0, 5).map((c) => c.address), more > 0 ? `+${more} more, not checked yet` : '')
     // GeckoTerminal limits how often one address may ask, and a limited answer reaches this page as no answer at all.
     // That is said, and the agent goes on with the issuer-listed search (data-fallback: the browser canary reads it).
     if (e.unavailable) {
@@ -163,7 +205,7 @@ const draw = {
       plain: h('p', {}, e.candidates.length ? `${count(e.candidates.length, 'token', 'tokens')} on Base call themselves ${e.ticker}. Which one is real?` : `The search turned up no token called ${e.ticker} on Base.`),
       trader: h('p', {}, `${count(e.candidates.length, 'token', 'tokens')} carrying ${e.ticker}, most liquid first. Liquidity is no proof: fakes have pools too.`),
       dev: devBlock({ calls: e.wire }),
-      extra: e.candidates.length ? list : null })
+      extra: e.candidates.length ? [list, ctx.more.btn] : null })
   },
   verdicts: (e) => {
     const n = { listed: 0, impostor: 0, other: 0 }
@@ -182,11 +224,20 @@ const draw = {
         const row = ctx.list && ctx.list.querySelector(`[data-address="${v.address}"]`)
         if (!row) continue
         const d = verdictOf(v)
-        // The row being judged is on screen: the list sits above this card and may have scrolled away.
-        row.scrollIntoView({ block: 'nearest', behavior: PACE ? 'smooth' : 'auto' })
         row.classList.add(d.tone); row.querySelector('.dm-c-badge').textContent = d.badge(v)
-        if (v.allow) { row.querySelector('.dm-c-name').textContent = v.name || ''; ctx.list.prepend(row) }
+        if (v.allow) row.querySelector('.dm-c-name').textContent = v.name || ''
+        // The row being judged is on screen: the list sits above this card and may have scrolled away. A row the short
+        // list hides turns at once, unseen.
+        if (row.hidden) continue
+        row.scrollIntoView({ block: 'nearest', behavior: PACE ? 'smooth' : 'auto' })
         await sleep(PACE ? 320 : 0)
+      }
+      // Then the five to keep, in their order (the original first), and the rest counted by kind under them.
+      if (ctx.list) {
+        const rows = [...ctx.list.children], at = (a) => rows.find((r) => r.dataset.address === a)
+        const pick = shortList(rows.map((r) => r.dataset.address), e.verdicts)
+        for (const a of [...pick.shown].reverse()) { const r = at(a); if (r) ctx.list.prepend(r) }
+        if (ctx.more) ctx.more.set(pick.shown, pick.label)
       }
       summary.hidden = false; if (note) note.hidden = false
       summary.scrollIntoView({ block: 'nearest', behavior: PACE ? 'smooth' : 'auto' })

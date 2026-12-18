@@ -14,7 +14,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { createStocksWeb } from './stocks-web.mjs'
-import { tokenVerdict, verdictSig, createTokenCards, tokenCard, tokenCardAssets, verdictAlt, VERDICT_CODES, lookalikeWords, uncheckedWords, W, H, LAYOUT, COLUMN_LABELS, DRAWS_PER_MIN, REDRAW_EVERY_MS, MEM_MAX, cardTones, TICKER_RE as CARD_TICKER_RE } from './stocks-token-card.mjs'
+import { tokenVerdict, verdictSig, createTokenCards, tokenCard, tokenCardAssets, verdictAlt, VERDICT_CODES, lookalikeWords, uncheckedWords, W, H, LAYOUT, COLUMN_LABELS, DRAWS_PER_MIN, REDRAW_EVERY_MS, MEM_MAX, cardTones, COLOURS, TICKER_RE as CARD_TICKER_RE } from './stocks-token-card.mjs'
 import { TICKER_RE as PAGE_TICKER_RE } from './stocks-token-page.mjs'
 import { decodePng } from './stocks-png.mjs'
 import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL } from '../evm/core/stocks/registries.mjs'
@@ -67,6 +67,18 @@ console.log('the verdict')
   const coStale = tv({ ticker: 'NVDA', name: 'NVIDIA', versions: [ver('listed')], lookalikes: NONE, staleCo: [{ chain: 'robinhood', issuer: 'ondo' }] })
   check('a stale co-issuer list (Ondo on Robinhood Chain) is in what was not read: badge and rows amber', coStale !== null && coStale.unchecked.some((u) => u.startsWith('Ondo')) && cardTones(coStale).badge === 'warn' && barOf(coStale) === '#f5b94a', coStale && coStale.unchecked)
   check('the drawn row status is green when all is read, amber when only the look-alike list is not, or a co-issuer list', rowTone(base) === 'ok' && rowTone(lookUnread) === 'warn' && rowTone(coStale) === 'warn', [rowTone(base), rowTone(lookUnread), rowTone(coStale)])
+  // A co-issuer source not read at all (staleCo not an array), every other list read: no count, the badge amber.
+  const coUnread = tokenVerdict({ ticker: 'NVDA', name: 'NVIDIA', versions: [ver('listed')], lookalikes: NONE, missing: [] })
+  check('the co-issuer source not read at all, every other list read: "Co-issuer lists" not checked, no count, badge amber', coUnread !== null && coUnread.unchecked.join() === 'Co-issuer lists' && coUnread.lookalikes === null && cardTones(coUnread).badge === 'warn' && barOf(coUnread) === '#f5b94a', coUnread && [coUnread.unchecked.join(), barOf(coUnread)])
+  // "None flagged" covers the public window only, so the look-alike line is never drawn green (outside audit, 17.12).
+  const lineGreen = (/** @type {any} */ v) => {
+    const img = decodePng(/** @type {Buffer} */ (tokenCard({ verdict: v, host: 'proofofstock.com', at: NOW }))); let ok = 0
+    for (let y = LAYOUT.lookalikes - 24; y < LAYOUT.lookalikes + 6; y++) for (let x = Math.floor(img.width / 2); x < img.width; x++) {
+      const i = (y * img.width + x) * 3; if ('#' + [...img.data.subarray(i, i + 3)].map((q) => q.toString(16).padStart(2, '0')).join('') === COLOURS.ok) ok++
+    }
+    return ok
+  }
+  check('"None flagged in the last 14 days" is not drawn green', base?.lookalikes === 0 && lineGreen(base) === 0, String(lineGreen(base)))
   check('the drawn badge bar is green when all is read, amber when only the look-alike list is not', barOf(base) === '#4fd18b' && barOf(lookUnread) === '#f5b94a', [barOf(base), barOf(lookUnread)])
   check('only the look-alike list unread: the badge and the rows amber, never green', lookUnread !== null && lookUnread.lookalikes === null && lookUnread.unchecked.length === 0 && cardTones(lookUnread).badge === 'warn' && cardTones(lookUnread).rows.every((x) => x === 'warn'), lookUnread && cardTones(lookUnread))
   const priced = tv({ ticker: 'NVDA', name: 'NVIDIA', versions: [{ ...ver('listed'), premium: 0.05, dex_price_usd: 190 }], lookalikes: NONE })
@@ -75,7 +87,7 @@ console.log('the verdict')
   if (!base || !priced || !flagged || !unread) throw new Error('verdicts expected')
   check('a price is not in the signature: a moving premium never redraws the picture', verdictSig(base) === verdictSig(priced))
   check('a new look-alike, or a chain not read, is a new signature', verdictSig(flagged) !== verdictSig(base) && verdictSig(unread) !== verdictSig(base))
-  check('a look-alike list not given is "not checked", never a zero', tv({ ticker: 'NVDA', versions: [ver('listed')], lookalikes: { items: [], unavailable: ['base'] } })?.lookalikes === null && lookalikeWords(null).includes('not checked') && lookalikeWords(0) === 'No look-alike flagged' && lookalikeWords(2) === '2 look-alikes flagged')
+  check('a look-alike list not given is "not checked", never a zero', tv({ ticker: 'NVDA', versions: [ver('listed')], lookalikes: { items: [], unavailable: ['base'] } })?.lookalikes === null && lookalikeWords(null).includes('not checked') && lookalikeWords(0) === 'None flagged in the last 14 days' && lookalikeWords(1) === '1 look-alike flagged in the last 14 days' && lookalikeWords(2) === '2 look-alikes flagged in the last 14 days')
   check('with one chain\'s look-alikes not given, a count from the other is not drawn as the whole', tv({ ticker: 'NVDA', versions: [ver('listed')], lookalikes: { items: [{}, {}, {}], unavailable: ['base'] } })?.lookalikes === null)
   check('no look-alike answer at all is no count, never a zero', tv({ ticker: 'NVDA', versions: [ver('listed')] })?.lookalikes === null)
   // Outside audit, 17.12: a caller that says nothing of the lists has not checked them; a chain whose issuer list is not
@@ -85,7 +97,7 @@ console.log('the verdict')
   check('a co-issuer list not read (Ondo on Robinhood Chain): no look-alike count either', tv({ ticker: 'NVDA', versions: [ver('listed')], lookalikes: NONE, staleCo: [{ chain: 'robinhood', issuer: 'ondo' }] })?.lookalikes === null)
   const hidden = tv({ ticker: 'NVDA', versions: [1, 2, 3, 4].map((i) => ({ ...ver('listed'), address: '0x' + String(i).repeat(40) })).concat([{ ...ver('weird'), address: '0x' + '5'.repeat(40) }]), lookalikes: NONE })
   check('a version of no known status past the rows drawn still keeps the badge from green', hidden?.more === 2 && hidden.unchecked.includes('A version'))
-  check('a chain whose issuer list is not read: no look-alike count, never "No look-alike flagged"', tv({ ticker: 'NVDA', versions: [ver('listed')], lookalikes: NONE, missing: ['robinhood'] })?.lookalikes === null)
+  check('a chain whose issuer list is not read: no look-alike count, never "None flagged in the last 14 days"', tv({ ticker: 'NVDA', versions: [ver('listed')], lookalikes: NONE, missing: ['robinhood'] })?.lookalikes === null)
   check('a version of no known status: alone, no picture; beside a listed one, its row says not checked', v(['unknown']) === undefined && tv({ ticker: 'NVDA', versions: [ver('listed'), ver('weird', 'robinhood', R)], lookalikes: NONE })?.rows[1].status === 'unknown')
   // The signature is of the whole verdict: the code, and every row's chain, address and status.
   const sigOf = (/** @type {any[]} */ vs) => { const x = tv({ ticker: 'NVDA', name: 'NVIDIA', versions: vs, lookalikes: NONE }); return x ? verdictSig(x) : '' }
@@ -97,7 +109,7 @@ console.log('the verdict')
   check('lists not read: one by name, more by count, on a line of their own', uncheckedWords(['Robinhood Chain']) === 'Robinhood Chain not checked now' && uncheckedWords(['Base', 'Ondo on Robinhood Chain']) === '2 lists not checked now')
   const many = tv({ ticker: 'NVDA', versions: [1, 2, 3, 4, 5].map((i) => ({ ...ver('listed'), address: '0x' + String(i).repeat(40) })), lookalikes: NONE })
   check('more versions than rows: three drawn and the rest counted', many?.rows.length === 3 && many.more === 2)
-  check('the alt text says the verdict, the look-alikes and the day', verdictAlt(flagged, NOW) === 'NVDA (NVIDIA) stock tokens: Issuer-listed on Base. 1 look-alike flagged. As of 08 Nov 2026.', verdictAlt(flagged, NOW))
+  check('the alt text says the verdict, the look-alikes and the day', verdictAlt(flagged, NOW) === 'NVDA (NVIDIA) stock tokens: Issuer-listed on Base. 1 look-alike flagged in the last 14 days. As of 08 Nov 2026.', verdictAlt(flagged, NOW))
   const png = tokenCard({ verdict: flagged, host: 'proofofstock.com', at: NOW })
   // No contract address is drawn (outside audit, 17.12: a shortened one is forged by a vanity address): two verdicts
   // that differ only in the address draw the same pixels, and the background has no Contract column.
@@ -141,6 +153,13 @@ console.log('the cache: once per verdict, on disk')
     t += 61e3
     const later = tick('CCC')
     check('a minute later the budget is back', later && capped.get(later)?.drawn === true)
+    // The clock steps back an hour with the budget spent: the stamps ahead of it are no longer the last minute's.
+    const stepped = createTokenCards({ dir: null, host: 'proofofstock.com', now: () => t, draw, drawsPerMin: 2 })
+    for (const T of ['DDA', 'DDB']) { const v = tick(T); if (v) stepped.get(v) }
+    t -= 3600e3
+    const back = tick('DDC')
+    check('a clock stepped back does not keep the budget spent', back && stepped.get(back)?.drawn === true)
+    t += 3600e3
     const bad = tv({ ticker: '../x', versions: [ver('listed')], lookalikes: NONE })
     const before = fs.readdirSync(dir).sort().join()
     check('a ticker the cache cannot name is never a file name: nothing drawn, the folder unchanged', bad && again.get(bad) === null && fs.readdirSync(dir).sort().join() === before)
@@ -194,10 +213,10 @@ console.log('served')
     const tw = (html.match(/<meta name="twitter:image" content="([^"]+)">/) || [])[1] || ''
     const m = /^https:\/\/proofofstock\.com\/token\/NVDA\/card\.png\?v=([0-9a-f]{16})$/.exec(og)
     check('og:image is the share\'s own picture, by its verdict\'s signature, and twitter:image the same', m && tw === og, og)
-    check('its alt names the verdict and the day; the card is a large summary', /<meta property="og:image:alt" content="NVDA \(NVIDIA\) stock tokens: Issuer-listed on Base\. No look-alike flagged\. As of 08 Nov 2026\.">/.test(html) && html.includes('<meta name="twitter:card" content="summary_large_image">'))
+    check('its alt names the verdict and the day; the card is a large summary', /<meta property="og:image:alt" content="NVDA \(NVIDIA\) stock tokens: Issuer-listed on Base\. None flagged in the last 14 days\. As of 08 Nov 2026\.">/.test(html) && html.includes('<meta name="twitter:card" content="summary_large_image">'))
     const r = await get(`/token/NVDA/card.png?v=${m ? m[1] : ''}`)
     const png = Buffer.from(await r.arrayBuffer())
-    check('the picture: a PNG, kept a day by its signed link', r.status === 200 && r.headers.get('content-type') === 'image/png' && r.headers.get('cache-control') === 'public, max-age=86400' && png.subarray(1, 4).toString() === 'PNG')
+    check('the picture: a PNG, kept five minutes even by its signed link, so a worse verdict is not held a day in caches', r.status === 200 && r.headers.get('content-type') === 'image/png' && r.headers.get('cache-control') === 'public, max-age=300' && png.subarray(1, 4).toString() === 'PNG')
     check('drawn once and kept: the folder holds it', fs.readdirSync(cardsDir).some((f) => f === `NVDA-${m ? m[1] : ''}.png`))
     const stale = await get('/token/NVDA/card.png?v=0000000000000000')
     const plainLink = await get('/token/NVDA/card.png')
@@ -219,7 +238,7 @@ console.log('served')
   } finally {
     await plain.stop()
   }
-  // Outside audit, 17.12: a list not read never gives "No look-alike flagged". (a) The look-alike lists stopped being
+  // Outside audit, 17.12: a list not read never gives "None flagged in the last 14 days". (a) The look-alike lists stopped being
   // written six hours ago; the issuer's name carries characters HTML must escape. (b) Robinhood's list cannot be read.
   /** @param {(url: string) => any} f @param {object} [extra] */
   const altOf = async (f, extra = {}) => {
@@ -234,32 +253,32 @@ console.log('served')
   }
   try {
   const staleAlt = await altOf(odd)
-  check('look-alike lists six hours old: the alt says not checked, never "No look-alike flagged"', staleAlt.includes('Look-alikes: not checked') && !staleAlt.includes('No look-alike flagged'), staleAlt)
+  check('look-alike lists six hours old: the alt says not checked, never "None flagged in the last 14 days"', staleAlt.includes('Look-alikes: not checked') && !staleAlt.includes('None flagged in the last 14 days'), staleAlt)
   check('an issuer name with HTML in it is escaped in og:image:alt', staleAlt.includes('A&quot;B&lt;C&gt;&amp;D'), staleAlt)
   for (const r of [baseRoot, rhRoot]) {
     const f = path.join(r, 'stock-peg', 'impostors.json')
     fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), generated_at: '2026-11-08T12:00:00Z' }))
   }
   const freshAgain = await altOf(odd)
-  check('...and once they are fresh again, the count is drawn: "No look-alike flagged"', freshAgain.includes('No look-alike flagged'), freshAgain)
+  check('...and once they are fresh again, the count is drawn: "None flagged in the last 14 days"', freshAgain.includes('None flagged in the last 14 days'), freshAgain)
   // The public window (owner, 17.12): the page and its picture count look-alikes first seen in the last 14 days only.
   const bf = path.join(baseRoot, 'stock-peg', 'impostors.json'), baseWas = fs.readFileSync(bf, 'utf8')
   const lk = (/** @type {string} */ hex, /** @type {string} */ seen) => ({ address: '0x' + hex.repeat(20), ticker: 'NVDA', kind: 'symbol', first_seen_at: seen })
   fs.writeFileSync(bf, JSON.stringify({ ...JSON.parse(baseWas), items: [lk('e1', '2026-11-07T00:00:00Z'), lk('e2', '2026-10-01T00:00:00Z')] }))
   const windowed = await altOf(odd)
-  check('a look-alike first seen within 14 days is counted, one older than that is not (the public window)', windowed.includes('1 look-alike flagged'), windowed)
+  check('a look-alike first seen within 14 days is counted, one older than that is not (the public window)', windowed.includes('1 look-alike flagged in the last 14 days'), windowed)
   fs.writeFileSync(bf, baseWas)
   // Base's look-alike list fresh, Robinhood Chain's stopped: every chain's list is asked, so not checked.
   const rf = path.join(rhRoot, 'stock-peg', 'impostors.json')
   fs.writeFileSync(rf, JSON.stringify({ ...JSON.parse(fs.readFileSync(rf, 'utf8')), generated_at: '2026-11-08T08:00:00Z' }))
   const oneStale = await altOf(odd)
-  check('one chain\'s look-alike list stale, the other fresh: not checked, never a count', oneStale.includes('Look-alikes: not checked') && !oneStale.includes('No look-alike flagged'), oneStale)
+  check('one chain\'s look-alike list stale, the other fresh: not checked, never a count', oneStale.includes('Look-alikes: not checked') && !oneStale.includes('None flagged in the last 14 days'), oneStale)
   fs.writeFileSync(rf, JSON.stringify({ ...JSON.parse(fs.readFileSync(rf, 'utf8')), generated_at: '2026-11-08T16:00:00Z' }))
   const ahead = await altOf(odd)
   check('a look-alike list dated two hours ahead of our clock: not fresh, not checked', ahead.includes('Look-alikes: not checked'), ahead)
   fs.writeFileSync(rf, JSON.stringify({ ...JSON.parse(fs.readFileSync(rf, 'utf8')), generated_at: '2026-11-08T12:00:00Z' }))
   const rhDown = await altOf(async (/** @type {unknown} */ url) => String(url).startsWith(ROBINHOOD_ASSETS_URL) ? { ok: false, status: 503, json: async () => ({}) } : fetchImpl(url))
-  check('Robinhood\'s issuer list not read: not checked, never "No look-alike flagged"', rhDown.includes('Robinhood Chain not checked') && !rhDown.includes('No look-alike flagged'), rhDown)
+  check('Robinhood\'s issuer list not read: not checked, never "None flagged in the last 14 days"', rhDown.includes('Robinhood Chain not checked') && !rhDown.includes('None flagged in the last 14 days'), rhDown)
   // A cache folder that cannot be used as is: an index that does not parse (rebuilt from its pictures), and a path that
   // is a file. The page and its picture still answer.
   const broken = path.join(root, 'broken')

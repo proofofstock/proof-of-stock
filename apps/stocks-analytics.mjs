@@ -58,7 +58,7 @@ import crypto from 'node:crypto'
 import { isAnswerCode } from '../evm/core/stocks/answer-codes.mjs'
 
 export const BOT_UA = /bot|crawl|spider|slurp|preview|curl|wget|python|go-http|headless|httpx|axios|node-fetch|undici|scan|monitor|uptime|facebookexternalhit|whatsapp|telegram|discord|slack|embedly|okhttp|java\/|libwww|zgrab|masscan|nuclei|lighthouse|pingdom/i
-const PAGE = /^\/(|history|status|docs\/(?:[A-Za-z0-9_.-]+\/){0,3}[A-Za-z0-9_.-]{1,80})$/
+const PAGE = /^\/(|history|status|scan|docs\/(?:[A-Za-z0-9_.-]+\/){0,3}[A-Za-z0-9_.-]{1,80})$/
 const ADDRESS = /^0x[0-9a-f]{40}$/
 const SYMBOL = /^[A-Za-z0-9.]{1,12}$/
 const HOST = /^[a-z0-9.-]{1,80}$/
@@ -100,6 +100,8 @@ export const ACTIONS = Object.freeze({
   section: /^(checks|findings|why|agents|faq|foot)$/, // scrolled into view, once per page view
   out: /^(gecko|explorer|github|registry|other)$/, // a link to another site
   board: /^open$/, // a row of the wall of findings opened its passport
+  // How a wallet scan ended (/scan, scan.js): the outcome's kind only, never the wallet or a token.
+  scan: /^(clean|lookalike|mixed|empty|incomplete|error)$/,
 })
 
 export const uaClass = (ua) => !ua ? 'tool' : BOT_UA.test(ua) ? 'bot' : /mozilla\//i.test(ua) ? 'browser' : 'tool'
@@ -125,7 +127,7 @@ export const API_CLIENT = (ua) => /^proofofstock-guard\//i.test(ua) ? 'guard' : 
 // The API routes whose answer is a check of a token (the "ran a check" count, apps/stocks-agent-count.mjs, owner 11.12):
 // /verify, /api/passport, /api/check_before_buy, /api/simulate. The rest (find, lists, history...) read data, not a check.
 export const CHECK_ROUTES = Object.freeze(new Set(['verify', 'passport', 'check', 'simulate']))
-const API_ROUTES = new Set(['verify', 'find', 'passport', 'overview', 'impostors', 'matrix', 'history', 'list', 'badge', 'archive', 'check', 'simulate'])
+const API_ROUTES = new Set(['verify', 'find', 'passport', 'overview', 'impostors', 'matrix', 'history', 'list', 'badge', 'archive', 'check', 'simulate', 'scan_wallet'])
 
 // ---- which app called, and what it was told (the product numbers, owner 08.12) ---------------------------------------
 // Crawlers and link previews: no app of anybody's. Narrower than BOT_UA on purpose: curl, python, node-fetch and axios

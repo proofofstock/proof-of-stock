@@ -1,7 +1,10 @@
 {
   "_finding": "A ticker page (/token/<TICKER>) is what an answer engine quotes as 'which tokens are real': every issuer's version of the share and no other contract, a verdict only where the chain backs the listing, a gap only from a current reading, a look-alike only by its contract (never its creator's text or its deployer), and a FAQ that is the page's own words.",
   "target": "apps/stocks-token-page.mjs",
-  "runner": ["node", "apps/token-page.test.mjs"],
+  "runner": [
+    "node",
+    "apps/token-page.test.mjs"
+  ],
   "mutations": [
     {
       "name": "an hour-old reading is shown as the current gap",
@@ -56,6 +59,42 @@
       "find": "return out.slice(0, 5)",
       "replace": "return out.slice(0, 2)",
       "expect": "FAIL 3 to 5 questions"
+    },
+    {
+      "name": "the page says none right now for the window",
+      "find": "None flagged${unavailable.length ? ' on the other chains' : ''} in the last ${PUBLIC_WINDOW_DAYS} days.",
+      "replace": "None flagged${unavailable.length ? ' on the other chains' : ''} right now.",
+      "expect": "FAIL no look-alike in the window"
+    },
+    {
+      "name": "the answer says none right now for the window",
+      "find": "`None flagged in the last ${PUBLIC_WINDOW_DAYS} days; an older look-alike can still be traded.",
+      "replace": "`None flagged right now.",
+      "expect": "FAIL no look-alike in the window"
+    },
+    {
+      "name": "the count loses its window",
+      "find": "a: n ? `In the last ${PUBLIC_WINDOW_DAYS} days we have flagged",
+      "replace": "a: n ? `We have flagged",
+      "expect": "FAIL ...and a count says its window too"
+    },
+    {
+      "name": "a staleCo left out read as no co-issuer list stale",
+      "find": "if (!Array.isArray(missingIn) || !Array.isArray(staleCoIn)) return { missing: Object.keys(CHAIN_LABEL), staleCo: [] }\n  return { missing: missingIn, staleCo: staleCoIn }",
+      "replace": "if (!Array.isArray(missingIn)) return { missing: Object.keys(CHAIN_LABEL), staleCo: [] }\n  return { missing: missingIn, staleCo: Array.isArray(staleCoIn) ? staleCoIn : [] }",
+      "expect": "FAIL staleCo left out: no look-alike answer"
+    },
+    {
+      "name": "a list field not given read as read",
+      "find": "return { missing: Object.keys(CHAIN_LABEL), staleCo: [] }",
+      "replace": "return { missing: Array.isArray(missingIn) ? missingIn : [], staleCo: Array.isArray(staleCoIn) ? staleCoIn : [] }",
+      "expect": "FAIL no list field given"
+    },
+    {
+      "name": "the page skips the fail-closed read",
+      "find": "export function tokenPage ({ ticker, versions, lookalikes, faq, dataAt, missing: missingIn = null, staleCo: staleCoIn = null, now, assets }) {\n  const { missing, staleCo } = listsRead(missingIn, staleCoIn)",
+      "replace": "export function tokenPage ({ ticker, versions, lookalikes, faq, dataAt, missing: missingIn = null, staleCo: staleCoIn = null, now, assets }) {\n  const missing = missingIn || [], staleCo = staleCoIn || []",
+      "expect": "FAIL ...and the page"
     }
   ]
 }

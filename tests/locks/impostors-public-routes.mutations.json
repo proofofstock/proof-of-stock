@@ -14,33 +14,33 @@
     },
     {
       "name": "/api/impostors takes the whole list",
-      "find": "        const recent = items ? publicWindow(items, { now: t }).sort(",
-      "replace": "        const recent = items ? items.slice().sort(",
-      "expect": "FAIL /api/impostors: only the last 14 days, newest first"
+      "find": "        const recent = items ? publicWindow(items, { now: t }) : null",
+      "replace": "        const recent = items ? items.slice() : null",
+      "expect": "FAIL /api/impostors: only the last 14 days, strongest kind first, then newest"
     },
     {
       "name": "the denylist is whole for everyone",
-      "find": "items: publicWindow(pub[c].items, { now: now(), subscriber })",
-      "replace": "items: publicWindow(pub[c].items, { now: now(), subscriber: true })",
+      "find": "items: publicWindow(pub[c].items, { now: now(), keyed })",
+      "replace": "items: publicWindow(pub[c].items, { now: now(), keyed: true })",
       "expect": "FAIL /denylist.json: the window only"
     },
     {
       "name": "the denylist ignores a valid key",
-      "find": "      const subscriber = Boolean(key && key.ok)\n",
-      "replace": "      const subscriber = false\n",
-      "expect": "FAIL ...with a partner key: the subscription"
+      "find": "      const keyed = Boolean(key && key.ok)\n",
+      "replace": "      const keyed = false\n",
+      "expect": "FAIL ...with a partner key: its 30 days"
     },
     {
       "name": "the denylist takes a bad key as none",
-      "find": "      if (key && !key.ok) return send(res, key.status, { error: key.error }, undefined, { ...cors, 'cache-control': 'no-store' })\n      const subscriber",
-      "replace": "      const subscriber",
+      "find": "      if (key && !key.ok) return send(res, key.status, { error: key.error }, undefined, { ...cors, 'cache-control': 'no-store' })\n      const keyed",
+      "replace": "      const keyed",
       "expect": "FAIL ...a key that is not one: its 401, no list"
     },
     {
       "name": "the whole denylist may be cached",
-      "find": "'cache-control': subscriber ? 'private, no-store' : 'public, max-age=60', vary: 'X-POS-Key'",
+      "find": "'cache-control': keyed ? 'private, no-store' : 'public, max-age=60', vary: 'X-POS-Key'",
       "replace": "'cache-control': 'public, max-age=60', vary: 'X-POS-Key'",
-      "expect": "FAIL ...with a partner key: the subscription"
+      "expect": "FAIL ...with a partner key: its 30 days"
     },
     {
       "name": "the share page takes the whole list",
@@ -61,16 +61,22 @@
       "expect": "FAIL an older look-alike keeps its own page: the verdict, indexed, never in the table"
     },
     {
-      "name": "an older look-alike's page is indexed",
-      "find": "robots: (named && !record && !impostor) || impostorOld ? 'noindex' : undefined",
-      "replace": "robots: (named && !record && !impostor) ? 'noindex' : undefined",
-      "expect": "FAIL ...its page still warns, and is not indexed; a recent one's is"
+      "name": "an older look-alike's passport page is hidden from search engines",
+      "find": "robots: named && !record && !impostor ? 'noindex' : undefined",
+      "replace": "robots: (named && !record && !impostor) || (impostor && !inPublicWindow(impostor, now())) ? 'noindex' : undefined",
+      "expect": "FAIL ...its page still warns and stays indexed, as a recent one's does"
     },
     {
       "name": "an older look-alike gets a picture of its own",
       "find": "const png = impostorCard(m, row)",
       "replace": "const png = impostorCard(m, caseRow)",
       "expect": "FAIL ...and its picture is the report's, never a case picture"
+    },
+    {
+      "name": "the history 403 offers a subscription again",
+      "find": "with_key: KEY_ONLY }",
+      "replace": "with_key: KEY_ONLY, note: 'part of the monthly subscription' }",
+      "expect": "FAIL no page or answer here offers a subscription or a monthly price"
     }
   ]
 }

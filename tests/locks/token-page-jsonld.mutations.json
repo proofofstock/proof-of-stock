@@ -10,7 +10,8 @@
       "name": "the FAQ's answer is not the page's answer",
       "find": "acceptedAnswer: { '@type': 'Answer', text: f.a }",
       "replace": "acceptedAnswer: { '@type': 'Answer', text: f.q }",
-      "expect": "FAIL JSON-LD: a FAQPage of the same questions and answers"
+      "expect": "FAIL JSON-LD: a FAQPage of the same questions and answers",
+      "occurrences": 1
     },
     {
       "name": "the breadcrumb ends at the home page",
@@ -20,7 +21,7 @@
     },
     {
       "name": "the ticker pages are not in the sitemap",
-      "find": "    ...[...new Set(tickers)].filter(Boolean).sort().map((t) => ({ loc: `${site}/token/${encodeURIComponent(t)}` })),\n",
+      "find": "    ...[...new Set(tickers)].filter(Boolean).sort().map((t) => ({ loc: `${site}/token/${encodeURIComponent(t)}`, lastmod: (tokenDates && tokenDates.get(t)) || null })),\n",
       "replace": "",
       "expect": "FAIL one /token page per ticker, once; the passports by short link are not listed (a query URL, SEO structure 12.12)"
     }

@@ -1,0 +1,28 @@
+{
+  "_finding": "Search work (17.12): a guide carries the day its facts were checked, the site's disclaimer, and its questions in the page in the same words as its FAQPage.",
+  "target": "apps/stocks-guides.mjs",
+  "runner": [
+    "node",
+    "apps/guides-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the checked line is dropped",
+      "find": "<p class=\"st-note\">Checked on <time",
+      "replace": "<p class=\"st-note\">Updated <time",
+      "expect": "FAIL how-to-tell-a-fake-tokenized-stock: a \"Checked on\" line with its date"
+    },
+    {
+      "name": "the disclaimer is dropped",
+      "find": "<p class=\"nw-never\">${esc(GUIDE_DISCLAIMER)}</p>\n  </main>\n  ${siteFoot({ root })}\n</body>\n</html>`\n}\n\n/** The guides index",
+      "replace": "</main>\n  ${siteFoot({ root })}\n</body>\n</html>`\n}\n\n/** The guides index",
+      "expect": "FAIL how-to-tell-a-fake-tokenized-stock: the disclaimer, no advice, never \"checker\""
+    },
+    {
+      "name": "the questions are not shown on the page",
+      "find": "${g.faq.map((f) => `      <h3>${esc(f.q)}</h3>\\n      <p>${esc(f.a)}</p>`).join('\\n')}",
+      "replace": "",
+      "expect": "FAIL how-to-tell-a-fake-tokenized-stock: three to five questions, each on the page in the same words"
+    }
+  ]
+}

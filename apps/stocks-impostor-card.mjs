@@ -11,7 +11,7 @@
 //   models that read images. A look-alike appears by its contract address, what it copies (the issuer's symbol) and our
 //   own words; its symbol and name, its creator's text (evm/core/stocks/untrusted-text.mjs), are never drawn.
 // ⚠ NO DEPLOYER AND NO BUYER (owner, 17.12). A case card draws no same-deployer count and nothing of who bought the
-//   look-alike: both are the subscription's (apps/stocks-impostors-public.mjs). Cards are drawn only for cases of the
+//   look-alike: both stay off the free lists (apps/stocks-impostors-public.mjs). Cards are drawn only for cases of the
 //   public window (the report's rows).
 // ⚠ The atlas holds printable ASCII and … · ×; a character outside it is drawn as '?' (apps/stocks-png.mjs).
 
@@ -75,7 +75,7 @@ export function statBoxes () {
   return [0, 1, 2].map((i) => ({ x: pad + i * (w + s.gap), y: s.top, w, h: s.h }))
 }
 
-// The fourth left label was "Same deployer" until 17.12: that count is the subscription's now (owner), so it is the chain.
+// The fourth left label was "Same deployer" until 17.12: that count stays off the free lists now (owner), so it is the chain.
 export const CASE_LABELS = Object.freeze({ left: ['Contract', 'Copies', 'First seen', 'Chain'], right: ['Contract', 'Symbol', 'Listed by', 'Name'] })
 export const STAT_LABELS = Object.freeze(['Look-alikes on the list', 'Flagged in the last 7 days', 'Stocks imitated'])
 
@@ -132,7 +132,7 @@ export function caseCard ({ row, host, now, assets: a = cardAssets() }) {
   const { pad } = LAYOUT, L = LAYOUT.case
   header(c, { now })
   c.text('caps', `LOOK-ALIKE ON ${String(row.chain_label).toUpperCase()}`, pad, L.kicker, COLOURS.bad)
-  // No "bought by" line any more (owner, 17.12): who bought one look-alike is the subscription's, the totals are on the page.
+  // No "bought by" line any more (owner, 17.12): who bought one look-alike stays off the free lists, the totals are on the page.
   c.text('display', cashtag(row.ticker || row.imitates), pad - 4, L.headline, COLOURS.text, { max: Math.min(L.stamp.x, W - pad) - pad - 24 })
   const [left, right] = panelBoxes()
   const p = L.panels

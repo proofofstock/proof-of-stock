@@ -29,6 +29,7 @@ import { ownErrorOf, busyTailOf } from './mcp-errors.mjs'
 import { noVerdict, decisionCodeOf, searchCodeOf, isAnswerCode, ACTION_OF, codeFields } from '../evm/core/stocks/answer-codes.mjs'
 export { ownError } from './mcp-errors.mjs'
 import { PROMPTS, getPrompt } from './mcp-prompts.mjs'
+import { WALLET_VERDICTS } from './stocks-wallet-scan.mjs'
 import { TICKER, TICKER_REFUSALS, tickerToolResult, tickerBodyToolResult } from '../evm/core/stocks/ticker-arg.mjs'
 import { withNextResult, withFix, messageWithFix } from './next-steps-web.mjs'
 import { heldError, HOLD_REASONS } from '../evm/core/stocks/listing-hold.mjs'
@@ -44,7 +45,7 @@ export const SUPPORTED_VERSIONS = Object.freeze(['2025-06-18', '2025-03-26', '20
  * before a purchase. Until 15.12 the authenticity checks led (12.12), and agents about to buy took them for the whole
  * answer.
  */
-export const TOOL_ORDER = Object.freeze(['check_before_buy', 'verify_stock_tokens', 'find_stock_token', 'get_stock_passport', 'compare_venues', 'list_recent_impostors', 'verify_anchor', 'simulate_buy', 'list_largest_gaps', 'list_stock_tokens', 'get_address_on_date', 'list_recent_signals', 'get_data_freshness'])
+export const TOOL_ORDER = Object.freeze(['check_before_buy', 'verify_stock_tokens', 'find_stock_token', 'get_stock_passport', 'scan_wallet', 'compare_venues', 'list_recent_impostors', 'verify_anchor', 'simulate_buy', 'list_largest_gaps', 'list_stock_tokens', 'get_address_on_date', 'list_recent_signals', 'get_data_freshness'])
 
 /** The tools as this server offers them: the site holds `maxHours` of readings, so the passport's window says so. */
 export function toolsFor (maxHours) {
@@ -57,7 +58,7 @@ export function toolsFor (maxHours) {
 
 /** The two arguments verify_stock_tokens and check_before_buy take only on a server that signs verdicts. */
 export const SIGNED_ARGS = Object.freeze({
-  signed: Object.freeze({ type: 'boolean', description: 'true: also return signed_verdict, a statement signed by Proof of Stock\'s published key (EIP-712, secp256k1) of this answer\'s verdict, block and the issuer lists read, valid for at most 300 s; it proves we said it, not that it is true. Keep it with the purchase. Costs nothing extra. Refused fields say why in signed_verdict_refused.' }),
+  signed: Object.freeze({ type: 'boolean', description: 'true: also return signed_verdict, an EIP-712 statement (secp256k1) of this answer\'s verdict, block and the issuer lists read, valid for at most 300 s. Signed today by a TEST-STAGE key with no standing (the key file says "stage": "test"; verdict-check needs --allow-test-keys); a production key will be announced. It proves we said it, not that it is true. Costs nothing extra. Refused fields say why in signed_verdict_refused.' }),
   nonce: Object.freeze({ type: 'string', pattern: '^0x[0-9a-f]{64}$', description: 'optional, with signed: true: a fresh random 32-byte value of your own (0x and 64 lower-case hex), carried inside the signature as requestNonce so you can tell the statement was made for this request. It is published inside the statement: never a key or a secret' }),
 })
 /** The tools with SIGNED_ARGS added to the two that sign, when `on`; the list unchanged, the same objects, when not. */
@@ -80,6 +81,8 @@ function allTools (maxHours) {
 const READ_ONLY = Object.freeze({ readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false })
 const CHAINS_ENUM = ['base', 'robinhood']
 export const MAX_VERIFY_BATCH = 50
+// scan_wallet's example: the well-known burn address, nobody's wallet.
+export const SCAN_EXAMPLE_WALLET = '0x000000000000000000000000000000000000dead'
 /**
  * The safety layer for trading agents (docs/stocks-truth-layer-tz.md W1): check addresses before buying, and see new
  * look-alikes. They answer from the site's memory, so they live on the HTTP server only, not the stdio one.
@@ -90,6 +93,14 @@ export const SAFETY_TOOLS = Object.freeze([
     description: 'Call before buying, quoting or listing a tokenized stock whose contract address you hold: is each address the issuer\'s real token, or a look-alike? Returns per address listed true or false, the real address when it is an impostor, and the issuer list it was checked against. The lists: Base, Coinbase\'s; robinhood, Robinhood\'s and Ondo\'s own list there too. Up to 50 addresses per call. An address on Ondo\'s list is listed with issuer ondo on that list alone (no factory check for it yet); registries_checked names every list an answer was decided against. listed=true needs the exact address on the issuer\'s list and the chain backing it: the issuer\'s factory created it (finalized blocks; on Base also a second RPC and Coinbase\'s pinned address prefix). A listed record the chain does not back yet, or contradicts, gets no verdict: the call fails, naming the address and its reason, and a brand-new listing turns listed some minutes after its creation. listed=false means "not in this issuer\'s registry", not "fake" (it may be another issuer\'s token); impostor is set only when the token copies a listed symbol or the issuer\'s naming, and then listed_address is the real one. If the registry cannot be read the call fails rather than answering false. Use it when you already hold addresses; to get the official address from a ticker or company name use find_stock_token, and for one address in depth (prices, premium, its case) get_stock_passport. An address of the wrong form refuses the whole call before any is checked. Costs one unit of the rate limit per ten addresses. Each answer carries valid_until (at most 5 minutes ahead): ask again after it, never buy on an older answer. A listed token\x27s answer also carries code_fingerprint, read at checked_block: keccak256 of the token\x27s runtime code and, for a proxy, the slot that names its target (EIP-1967, its beacon, EIP-1822 or the legacy OpenZeppelin slot), the implementation and keccak256 of its code. Before you sign, send one JSON-RPC batch to your own node: eth_getCode(token), eth_getStorageAt(token, code_fingerprint.slot), for a beacon eth_call implementation() on code_fingerprint.beacon, and eth_getCode(implementation); keccak256 each code and compare. Any difference means the contract changed since this check: do not sign, check again. code_fingerprint_status is read, unavailable or off: with no fingerprint the answer is not bound to the code, so read eth_getCode yourself or check again right before signing. A proxy of "unknown" delegates through no slot followed here: its fingerprint covers the proxy\x27s own code only. Facts, not advice.',
     inputSchema: { type: 'object', properties: { chain: { type: 'string', enum: CHAINS_ENUM, description: 'which chain and issuer list to check: base (Coinbase\'s list) or robinhood (Robinhood Chain: Robinhood\'s list, and Ondo\'s own list there)' }, addresses: { type: 'array', minItems: 1, maxItems: MAX_VERIFY_BATCH, items: { type: 'string', pattern: '^0x[0-9a-fA-F]{40}$' }, description: 'the token contract addresses to check, 1 to 50, each 0x and 40 hex digits' } }, required: ['chain', 'addresses'], additionalProperties: false, examples: [{ chain: EXAMPLE_TOKEN.chain, addresses: [EXAMPLE_TOKEN.address] }] },
     annotations: { title: 'Verify stock token addresses', ...READ_ONLY },
+  },
+  // The wallet scan (/scan, owner 17.12: open it to agents). The wallet is the caller's to send; it is read on the chain
+  // and kept nowhere: not in a log line, a visit row or the answer (apps/stocks-wallet-scan.mjs).
+  {
+    name: 'scan_wallet',
+    description: 'Call when you are given a wallet and need to know what it holds in tokenized stocks: is any of it a look-alike, or is each the issuer\'s own token? Returns wallet_verdict (clean, lookalike, mixed, empty or incomplete) and per holding the ticker, token_address, listed true or false and, for a look-alike, real_address. Reads at one block the wallet\'s balance of every stock token on the issuers\' own lists and every look-alike we have flagged, on Base, Robinhood Chain or both. clean and empty are about the tokens we know: a token we have never seen, or a look-alike flagged after the scan, is not read, and each balance is that token\'s own contract\'s answer. incomplete: a chain asked for, or a token on it, could not be read, so no clean or empty is given. Read-only: nothing to sign, no key; the wallet is not stored, logged or said back. Pass a 0x address: resolve an ENS name first. A claim about lists, not advice. Costs 15 units of the free minute.',
+    inputSchema: { type: 'object', properties: { wallet: { type: 'string', pattern: '^0x[0-9a-fA-F]{40}$', description: 'the wallet address to scan: 0x followed by 40 hex characters (not an ENS name)' }, chain: { type: 'string', enum: [...CHAINS_ENUM, 'both'], description: 'which chain to scan: base, robinhood or both (the default)' } }, required: ['wallet'], additionalProperties: false, examples: [{ wallet: SCAN_EXAMPLE_WALLET, chain: 'base' }] },
+    annotations: { title: 'Scan a wallet for look-alike stock tokens', ...READ_ONLY },
   },
   {
     name: 'list_recent_impostors',
@@ -608,6 +619,14 @@ export function createMcpHttp (data) {
             ? `No issuer-listed token on ${CHAIN_NAME[args.chain]} has that exact ticker or ISIN. ${total} ${total === 1 ? 'matches' : 'match'} by brand, company name or ticker prefix instead (see match_quality)${staleFind}: ${names}. Check that this is the company meant.${r.more ? ` Showing ${n}.` : ''}`
             : `No issuer-listed token on ${CHAIN_NAME[args.chain]} matches that query by ticker, ISIN or company name.${coverOf(r.coverage_note) ? ' ' + coverOf(r.coverage_note).replace(/^Not on the issuer lists we check/, 'The search reads only the list we check') : ''}${r.did_you_mean?.length ? ` Nearest issuer-listed ${r.did_you_mean.length === 1 ? 'token' : 'tokens'} by spelling, to search again (see did_you_mean): ${r.did_you_mean.map((m) => sym(m.symbol)).join(', ')}.` : ''} The query is in the answer as \`query\`. That says nothing about tokens outside the registry: check a contract address with get_stock_passport.`) + coWords, findCode)
       }
+      if (name === 'scan_wallet') {
+        const r = data.scanWallet ? await data.scanWallet(args, ctx) : { status: 503, body: { error: 'scan_wallet is not available on this server' } }
+        if (r.status === 400) return fail(r.body.error, 'bad_arguments')
+        if (r.status !== 200) return fail(r.body?.error || 'No chain could be scanned just now; no verdict is given.', 'unavailable')
+        // Only a verdict from the closed list is an answer: anything else is no verdict, never passed on as one.
+        if (!r.body || !WALLET_VERDICTS.includes(r.body.wallet_verdict) || r.body.wallet_verdict === 'unavailable') return fail('The scan gave no verdict; try again in a minute.', 'unavailable')
+        return text(r.body, r.lead)
+      }
       if (name === 'verify_stock_tokens') {
         const chain = CHAIN_NAME[args.chain]
         const results = []
@@ -780,6 +799,9 @@ export function createMcpHttp (data) {
     // signs nothing without signed: true.
     const signedTool = (tool.name === 'verify_stock_tokens' || tool.name === 'check_before_buy') && args && typeof args === 'object' && !Array.isArray(args)
     const offered = signedTool && Boolean(tool.inputSchema?.properties?.signed)
+    // signed: false alone asks for nothing: on a server that does not sign it is dropped from the call's own arguments
+    // (the object the schema check and the tool both read), so it is answered as without it (outside review, 17.12).
+    if (signedTool && !offered && args.signed === false && !Object.hasOwn(args, 'nonce')) delete args.signed
     if (signedTool && !offered && (Object.hasOwn(args, 'signed') || Object.hasOwn(args, 'nonce'))) return error(-32602, `invalid arguments for ${tool.name}: this server does not sign verdicts now (signing_off); call it without signed and nonce`)
     if (offered && Object.hasOwn(args, 'nonce') && args.signed !== true) return error(-32602, `invalid arguments for ${tool.name}: nonce needs signed: true`)
     // A private key is refused before anything else, and never echoed (docs/simulate-buy-tz.md §1). The nonce is left

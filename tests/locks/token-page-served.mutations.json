@@ -20,8 +20,8 @@
     },
     {
       "name": "the sitemap leaves the ticker pages out",
-      "find": ", tickers: listedTickers() }))",
-      "replace": " }))",
+      "find": "const tickers = listedTickers()",
+      "replace": "const tickers = []",
       "expect": "FAIL the sitemap lists one page per listed share, and no passport by its query link"
     },
     {

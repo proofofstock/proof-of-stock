@@ -1,12 +1,12 @@
 // apps/history-older-pass.test.mjs: the dated case archive is free for CASES_FREE_DAYS days; older events are the
-// subscription's, opened by a partner key (owner, 17.12: 14 days, and not sold for cents with the x402 pass any more;
+// 30-day key's, opened by a partner key (owner, 17.12: 14 days, and not sold for cents with the x402 pass any more;
 // before that, 09.12: 30 days and a pass). Synthetic rows only: no reading of the real archive is in this file.
 //
 // What must hold:
-//   - a free answer reaches back CASES_FREE_DAYS days and says so (free_window_days, free_from, older: 'subscription');
+//   - a free answer reaches back CASES_FREE_DAYS days and says so (free_window_days, free_from, older: '30_day_key');
 //   - asking for older events (an older since, any until) without a key is a 403 that says where the rest is, never a
 //     shorter answer; an x402 pass does not open them, and buys nothing; a bad key is its 401;
-//   - with a partner key it reaches back CASES_KEY_DAYS (the subscription's window), never cached by anyone, with or
+//   - with a partner key it reaches back CASES_KEY_DAYS (the 30-day key's window), never cached by anyone, with or
 //     without payments switched on; the archive older than that is never served to any key (owner, 17.12: tier 3);
 //   - the registry snapshots stay free at any date: an old issuer list is the issuer's own data, receipts check
 //     against it, and /api/list/<hash> serves any snapshot the index names (audit of #442, 09.12);
@@ -20,6 +20,7 @@ import path from 'node:path'
 import { createStocksWeb } from './stocks-web.mjs'
 import { createHistoryStore, CASES_FREE_DAYS, CASES_KEY_DAYS } from './stocks-history.mjs'
 import { newKey, writeKeysFile } from './partner-keys.mjs'
+import { MAX_VERIFY_BATCH } from './stocks-mcp-http.mjs'
 import { COINBASE_URL } from '../evm/core/stocks/registries.mjs'
 
 let passed = 0, failed = 0
@@ -62,9 +63,9 @@ const fakeX402 = () => {
   })
   return { mod, state }
 }
-// A partner key, issued as the owner would: the subscription's key.
+// A partner key, issued as the owner would: a 30-day key.
 const keysDir = path.join(tmp, 'keys')
-const issued = newKey({ name: 'Subscriber', now: NOW })
+const issued = newKey({ name: 'Key holder', now: NOW })
 writeKeysFile(keysDir, { keys: [issued.record] })
 const KEY = { 'x-pos-key': issued.key }
 const serve = async (x402Module, fn) => {
@@ -80,9 +81,13 @@ console.log('the store holds the free floor')
   const store = createHistoryStore({ roots, now: () => NOW, log: () => {} })
   store.refresh?.('base')
   const free = store.cases('base', { since: '2000-01-01T00:00:00Z', until: '2026-11-01T00:00:00Z' })
-  check('without full, an old since starts at the free floor and until is ignored', JSON.stringify(addrs(free).sort()) === JSON.stringify([MID, NEW].sort()) && Date.parse(free.window_from) === FREE_FROM && free.older === 'subscription', JSON.stringify(addrs(free)))
+  check('without full, an old since starts at the free floor and until is ignored', JSON.stringify(addrs(free).sort()) === JSON.stringify([MID, NEW].sort()) && Date.parse(free.window_from) === FREE_FROM && free.older === '30_day_key', JSON.stringify(addrs(free)))
   const full = store.cases('base', { since: '2000-01-01T00:00:00Z', full: true })
-  check('with full, the key\'s 30 days, newest first, and never older', CASES_KEY_DAYS === 30 && JSON.stringify(addrs(full)) === JSON.stringify([NEW, MID, KEYED]) && full.subscriber === true && full.subscriber_window_days === 30 && /not served/.test(full.beyond) && !('older' in full), JSON.stringify(addrs(full)))
+  // A key's request reaching before its window is clamped and says so (audit of #588), never a bare "no cases".
+  const inside = store.cases('base', { since: new Date(NOW - 20 * 86400e3).toISOString(), full: true })
+  const sept = store.cases('base', { since: '2026-09-01T00:00:00Z', until: '2026-10-01T00:00:00Z', full: true })
+  check('a key asking before its window: beyond_window true; inside it: false', full.beyond_window === true && inside.beyond_window === false && sept.beyond_window === true && sept.count === 0, JSON.stringify([full.beyond_window, inside.beyond_window, sept.beyond_window]))
+  check('with full, the key\'s 30 days, newest first, and never older', CASES_KEY_DAYS === 30 && JSON.stringify(addrs(full)) === JSON.stringify([NEW, MID, KEYED]) && full.keyed === true && full.key_window_days === 30 && /not served/.test(full.beyond) && !('older' in full), JSON.stringify(addrs(full)))
 }
 
 console.log('free: the last 14 days, saying where the rest is')
@@ -91,7 +96,7 @@ console.log('free: the last 14 days, saying where the rest is')
   await serve(f.mod, async (o) => {
     const week = await fetch(`${o}/api/history/cases?chain=base`)
     const wb = await week.json()
-    check('the default answer is the week, as before, and says the free window and what is older', week.status === 200 && JSON.stringify(addrs(wb)) === JSON.stringify([NEW]) && wb.window_days === 7 && wb.free_window_days === CASES_FREE_DAYS && Date.parse(wb.free_from) === FREE_FROM && wb.older === 'subscription' && /partner key/.test(wb.older_note) && /\$50/.test(wb.older_note), JSON.stringify(wb).slice(0, 300))
+    check('the default answer is the week, as before, and says the free window and what is older', week.status === 200 && JSON.stringify(addrs(wb)) === JSON.stringify([NEW]) && wb.window_days === 7 && wb.free_window_days === CASES_FREE_DAYS && Date.parse(wb.free_from) === FREE_FROM && wb.older === '30_day_key' && /30-day key/.test(wb.older_note) && /X-POS-Key/.test(wb.older_note) && /50 USDC/.test(wb.older_note) && /does not open/.test(wb.older_note) && !/subscri|a month/i.test(wb.older_note), JSON.stringify(wb).slice(0, 300))
     check('...and it may be cached: it is the same for everyone', week.headers.get('cache-control') === 'public, max-age=300')
     const month = await fetch(`${o}/api/history/cases?chain=base&since=${new Date(FREE_FROM).toISOString()}`)
     const mb = await month.json()
@@ -100,7 +105,7 @@ console.log('free: the last 14 days, saying where the rest is')
     console.log('older without a key: where the rest is')
     const old = await fetch(`${o}/api/history/cases?chain=base&since=2026-09-01T00:00:00Z`)
     const ob = await old.json()
-    check('403 for older data without a key, no rows, never cached', old.status === 403 && !('events' in ob) && /older than 14 days are kept for the subscription/.test(ob.error) && ob.free_window_days === 14 && /\$50/.test(ob.subscription) && old.headers.get('cache-control') === 'no-store' && f.state.purchases === 0, `${old.status} ${JSON.stringify(ob).slice(0, 200)}`)
+    check('403 for older data without a key, no rows, never cached', old.status === 403 && !('events' in ob) && /older than 14 days need a 30-day key/.test(ob.error) && ob.free_window_days === 14 && /50 USDC/.test(ob.with_key) && !/subscri/i.test(JSON.stringify(ob)) && old.headers.get('cache-control') === 'no-store' && f.state.purchases === 0, `${old.status} ${JSON.stringify(ob).slice(0, 200)}`)
     const both = await fetch(`${o}/api/history/cases?since=2026-09-01T00:00:00Z`)
     check('...the same without a chain', both.status === 403)
     const until = await fetch(`${o}/api/history/cases?chain=base&until=2026-12-01T00:00:00Z`)
@@ -128,12 +133,34 @@ console.log('free: the last 14 days, saying where the rest is')
     check('/history and /api/history stay free', hp.status === 200 && hi.status === 200)
     check('nothing free was paid for', f.state.purchases === 0)
 
-    console.log('with a partner key: the subscription\'s 30 days')
+    console.log('with a partner key: its 30 days')
     const paid = await fetch(`${o}/api/history/cases?chain=base&since=2026-09-01T00:00:00Z`, { headers: KEY })
     const pb = await paid.json()
-    check('a key: every event of its 30 days, never cached by anyone, never the archive older than that', paid.status === 200 && JSON.stringify(addrs(pb)) === JSON.stringify([NEW, MID, KEYED]) && pb.subscriber === true && paid.headers.get('cache-control') === 'private, no-store' && f.state.purchases === 0, `${paid.status} ${JSON.stringify(addrs(pb))}`)
+    check('a key: every event of its 30 days, never cached by anyone, never the archive older than that', paid.status === 200 && JSON.stringify(addrs(pb)) === JSON.stringify([NEW, MID, KEYED]) && pb.keyed === true && paid.headers.get('cache-control') === 'private, no-store' && f.state.purchases === 0, `${paid.status} ${JSON.stringify(addrs(pb))}`)
     const back = await (await fetch(`${o}/api/history/cases?chain=base&since=2000-01-01T00:00:00Z&until=${encodeURIComponent(at[MID])}`, { headers: KEY })).json()
     check('...until walks back inside the window, and stops at its floor', JSON.stringify(addrs(back)) === JSON.stringify([KEYED]), JSON.stringify(addrs(back)))
+  })
+}
+
+console.log('the free batch, and a pass really bought')
+{
+  const f = fakeX402()
+  await serve(f.mod, async (o) => {
+    // The free batch the notes send agents to (audit of #617): the route and its parameters as named, 50 free with
+    // payments on, 51 never free. Then a pass really bought (the 51 batch) is presented to older events: still a 403.
+    const addrs50 = Array.from({ length: 51 }, (_, i) => '0x' + (i + 1).toString(16).padStart(40, '0'))
+    const b50 = await fetch(`${o}/api/verify?chain=base&addresses=${addrs50.slice(0, MAX_VERIFY_BATCH).join(',')}`)
+    const b50b = await b50.json()
+    check(`the free batch: ${MAX_VERIFY_BATCH} addresses on /api/verify?chain=&addresses= answer one verdict each, nothing bought`, b50.status === 200 && b50b.results?.length === MAX_VERIFY_BATCH && f.state.purchases === 0, `${b50.status} ${b50b.results?.length} ${f.state.purchases}`)
+    const b51 = await fetch(`${o}/api/verify?chain=base&addresses=${addrs50.join(',')}`)
+    check(`...${MAX_VERIFY_BATCH + 1} without a payment is not free: the pass's 402, no answers`, b51.status === 402 && !('results' in await b51.json()) && f.state.purchases === 0, String(b51.status))
+    const b51p = await fetch(`${o}/api/verify?chain=base&addresses=${addrs50.join(',')}`, { headers: { 'x-payment': 'p-batch' } })
+    check('...and with one, the pass is bought and the batch answered', b51p.status === 200 && f.state.purchases === 1, `${b51p.status} ${f.state.purchases}`)
+    // The OpenAPI document (served with payments on) describes older events in the key's own terms, no broken sentence.
+    const oa = await (await fetch(`${o}/openapi.json`)).text()
+    check('/openapi.json: the cases route states the 30-day key\'s terms and never a subscription', oa.includes('need a 30-day key; without one, 403 with the field with_key') && oa.includes('X-POS-Key') && oa.includes('no renewal') && !/subscri|are need/i.test(oa), oa.length)
+    const withPass = await fetch(`${o}/api/history/cases?chain=base&since=2026-09-01T00:00:00Z`)
+    check('a client holding a live x402 pass still gets the 403 for older events, and buys nothing more', withPass.status === 403 && !('events' in await withPass.json()) && f.state.purchases === 1, String(withPass.status))
   })
 }
 
@@ -143,7 +170,12 @@ await serve(null, async (o) => {
   const b = await r.json()
   check('older data where passes are off: still a 403 without a key, never the rows free', r.status === 403 && !('events' in b))
   const k = await fetch(`${o}/api/history/cases?chain=base&since=2026-09-01T00:00:00Z`, { headers: KEY })
-  check('...and its 30 days with one: a key needs no payments', k.status === 200 && addrs(await k.json()).length === 3)
+  const kb = await k.json()
+  check('...and its 30 days with one: a key needs no payments, never cached, saying it is the key\'s answer', k.status === 200 && addrs(kb).length === 3 && k.headers.get('cache-control') === 'private, no-store' && kb.keyed === true, String(k.headers.get('cache-control')))
+  // A key holder's key id with a wrong secret (audit of #588): the id alone never opens the window.
+  const forged = issued.key.slice(0, -6) + (issued.key.endsWith('AAAAAA') ? 'BBBBBB' : 'AAAAAA')
+  const fk = await fetch(`${o}/api/history/cases?chain=base&since=2026-09-01T00:00:00Z`, { headers: { 'x-pos-key': forged } })
+  check('...a real key id with a wrong secret: 401, no rows', fk.status === 401 && !('events' in await fk.json()), String(fk.status))
   const w = await fetch(`${o}/api/history/cases?chain=base`)
   check('...the free window still answers', w.status === 200)
 })
@@ -154,7 +186,11 @@ console.log('the documents')
   const legal = read('../docs/legal.md')
   check('legal keeps "free to read and to quote" and adds the bulk redistribution line', /free to read and to quote with its time and source/.test(legal) && legal.includes('Bulk redistribution of the data, or building a competing list from it, needs our written permission.'))
   const ref = read('../docs/reference/http-api.md'), pay = read('../docs/how-to/pay-per-call.md')
-  check('the reference and pay-per-call name the free window and the subscription for older events', [ref, pay].every((t) => t.includes('free_window_days') && /older than 14 days/.test(t) && /partner key/.test(t) && !/older than 30 days/.test(t)))
+  check('the reference and pay-per-call name the free window and the 30-day key for older events', [ref, pay].every((t) => t.includes('free_window_days') && /older than 14 days/.test(t) && /partner key/.test(t) && !/older than 30 days/.test(t)))
+  // The route's own section names the fields the server sends and no recurring plan (audit of #617). The webhooks
+  // section further down keeps its technical "subscription"; this slice is the history route only.
+  const hist = ref.slice(ref.indexOf('<a id="route-history"'), ref.indexOf('<a id=', ref.indexOf('<a id="route-history"') + 10))
+  check('...the history section names the 30-day key, keyed, key_window_days, key_from, with_key and "30_day_key", and never a subscription', hist.length > 500 && ['30-day key', '`keyed', 'key_window_days', '`key_from`', '`with_key`', '30_day_key'].every((w) => hist.includes(w)) && !/subscri|a month/i.test(hist) && !/subscri|a month/i.test(pay.replace(/a month of one token/g, '')), hist.slice(0, 80))
 }
 
 fs.rmSync(tmp, { recursive: true, force: true })

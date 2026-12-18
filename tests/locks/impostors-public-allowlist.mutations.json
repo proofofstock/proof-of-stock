@@ -1,0 +1,52 @@
+{
+  "_finding": "Audit of #588: publicItem stripped a named list, so a field the collector adds later would be published by default; a broken clock or a future first-seen time could widen the window.",
+  "target": "apps/stocks-impostors-public.mjs",
+  "runner": [
+    "node",
+    "apps/impostors-public.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a field on neither list (a creator) is published",
+      "find": "  for (const [k, v] of Object.entries(item || {})) if (PUBLIC.has(k)) out[k] = v",
+      "replace": "  for (const [k, v] of Object.entries(item || {})) if (PUBLIC.has(k) || k === 'creator') out[k] = v",
+      "expect": "FAIL a field on neither list (a deploy tx, a first buyer, a creator) is never published"
+    },
+    {
+      "name": "the deployer joins the allowlist",
+      "find": "export const PUBLIC_ITEM_FIELDS = Object.freeze(['address',",
+      "replace": "export const PUBLIC_ITEM_FIELDS = Object.freeze(['deployer', 'address',",
+      "expect": "FAIL a published item carries none of the hidden fields, and keeps the rest"
+    },
+    {
+      "name": "any clock is accepted",
+      "find": "if (!(typeof now === 'number' && Number.isFinite(now) && now >= EARLIEST_NOW)) throw new Error('the public window needs a real clock'); return now",
+      "replace": "return now",
+      "expect": "FAIL a clock of 0, negative, NaN, a string or before 2026 throws, never lets the whole list in"
+    },
+    {
+      "name": "a future first-seen time is recent",
+      "find": "  return Number.isFinite(t) && t >= windowFloor(now) && t <= now + FUTURE_SKEW_MS",
+      "replace": "  return Number.isFinite(t) && t >= windowFloor(now)",
+      "expect": "FAIL ...and a first-seen time days ahead of the clock is out of the window"
+    },
+    {
+      "name": "buys joins the allowlist",
+      "find": "export const PUBLIC_ITEM_FIELDS = Object.freeze(['address',",
+      "replace": "export const PUBLIC_ITEM_FIELDS = Object.freeze(['buys', 'address',",
+      "expect": "FAIL a published item carries none of the hidden fields, and keeps the rest"
+    },
+    {
+      "name": "usd_spent joins the allowlist",
+      "find": "export const PUBLIC_ITEM_FIELDS = Object.freeze(['address',",
+      "replace": "export const PUBLIC_ITEM_FIELDS = Object.freeze(['usd_spent', 'address',",
+      "expect": "FAIL a published item carries none of the hidden fields, and keeps the rest"
+    },
+    {
+      "name": "same_deployer joins the allowlist",
+      "find": "export const PUBLIC_ITEM_FIELDS = Object.freeze(['address',",
+      "replace": "export const PUBLIC_ITEM_FIELDS = Object.freeze(['same_deployer', 'address',",
+      "expect": "FAIL a published item carries none of the hidden fields, and keeps the rest"
+    }
+  ]
+}

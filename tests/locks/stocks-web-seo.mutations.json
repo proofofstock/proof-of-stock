@@ -14,14 +14,14 @@
     },
     {
       "name": "an unknown address is indexed",
-      "find": "robots: (named && !record && !impostor) || impostorOld ? 'noindex' : undefined",
-      "replace": "robots: impostorOld ? 'noindex' : undefined",
+      "find": "robots: named && !record && !impostor ? 'noindex' : undefined",
+      "replace": "robots: undefined",
       "expect": "FAIL an address that is neither listed nor a listed impostor is noindex"
     },
     {
       "name": "the sitemap forgets the listed shares",
-      "find": ", tickers: listedTickers() }))",
-      "replace": ", tickers: [] }))",
+      "find": "const tickers = listedTickers()",
+      "replace": "const tickers = []",
       "expect": "FAIL ...and one page per listed share, from the registries in memory"
     },
     {

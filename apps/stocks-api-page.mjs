@@ -10,6 +10,7 @@
 
 import { siteBar, siteFoot } from './stocks-nav.mjs'
 import { SIMULATE_UNITS, SIMULATE_WALLET_UNITS } from '../evm/core/stocks/simulate.mjs'
+import { SCAN_UNITS } from './stocks-wallet-scan.mjs'
 import { SERIES_MAX_DAYS, SERIES_COST_PER_DAY, SERIES_CREDITS_PER_PASS, SERIES_UNITS, SERIES_SINCE } from './stocks-series.mjs'
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -47,6 +48,12 @@ export const HTTP_ROUTES = Object.freeze([
   { id: 'check-wallet', method: 'POST', path: '/api/check_before_buy', params: 'chain, token, usd, wallet, policy', cost: SIMULATE_WALLET_UNITS, doc: 'route-check-before-buy',
     ask: 'The same with the buyer\'s public wallet, in a JSON body only: the dry run of that swap and the issuer\'s transfer rules for that wallet become rules too. Never send a private key.',
     example: (o) => `curl -sS -X POST ${o}/api/check_before_buy -H 'content-type: application/json' -d '{"chain": "base", "token": "${EXAMPLE_ADDRESS}", "usd": 25, "wallet": "0x...", "policy": {"require_dry_run": true}}'` },
+  { id: 'scan-wallet', method: 'POST', path: '/api/scan_wallet', params: 'wallet, chain', cost: SCAN_UNITS, doc: 'route-scan-wallet',
+    ask: 'What a wallet holds in tokenized stocks, and whether any of it is a look-alike: each holding with its ticker, whether it is on the issuer\'s list and, for a look-alike, the real token\'s address. The wallet in a JSON body only; it is not stored or logged.',
+    example: (o) => `curl -sS -X POST ${o}/api/scan_wallet -H 'content-type: application/json' -d '{"wallet": "0x...", "chain": "base"}'` },
+  { id: 'scan-page', method: 'POST', path: '/api/scan', params: 'wallet, chain', cost: SCAN_UNITS, doc: 'route-scan',
+    ask: 'The same scan as the /scan page reads it: a stream of JSON lines as each batch is read, each holding with its verdict, then the end. Past the free minute a wait, never a payment; programs call /api/scan_wallet.',
+    example: (o) => `curl -sN -X POST ${o}/api/scan -H 'content-type: application/json' -d '{"wallet": "0x...", "chain": "base"}'` },
   { id: 'overview', path: '/api/overview', params: 'chain', cost: 1, doc: 'route-overview',
     ask: 'Per chain, the tokens whose on-chain price sits furthest from the issuer\'s, as of the latest reading (every 15 minutes, not a live quote).',
     example: (o) => `curl -s '${o}/api/overview?chain=base'` },
@@ -60,7 +67,7 @@ export const HTTP_ROUTES = Object.freeze([
     ask: 'The history in one answer: per chain, the case counts, the 7-day window, the newest registry snapshot and where the full lists are.',
     example: (o) => `curl -s '${o}/api/history'` },
   { id: 'history-cases', path: '/api/history/cases', params: 'chain, event, since, until, limit', cost: 1, doc: 'route-history',
-    ask: 'The case log of the last 7 days, up to 50 events: each look-alike opened, changed, listed or gone, dated. Free back to 14 days with since; older events, and until, are kept for the subscription (a partner key).',
+    ask: 'The case log of the last 7 days, up to 50 events: each look-alike opened, changed, listed or gone, dated. Free back to 14 days with since; older events, and until, need a 30-day key (a partner key in X-POS-Key).',
     example: (o) => `curl -s '${o}/api/history/cases?chain=base&limit=5'` },
   { id: 'history-registry', path: '/api/history/registry', params: 'chain, date', cost: 1, doc: 'route-history',
     ask: 'The issuer list as it changed, or the one in force at the end of a given day.',
@@ -83,6 +90,9 @@ export const HTTP_ROUTES = Object.freeze([
   { id: 'badge', path: '/badge.svg', params: 'chain, address', cost: 0, doc: 'route-badge',
     ask: 'A badge for your own page: issuer-listed, a look-alike, not listed. Cached at the edge and outside the limit. Every token\'s passport offers its badge to copy: see docs/how-to/embed-a-badge.md.',
     example: (o) => `<img src="${o}/badge.svg?chain=base&address=${EXAMPLE_ADDRESS}" alt="Proof of Stock">` },
+  { id: 'widget', path: '/api/widget', params: 'chain, address or ticker', cost: 0, doc: 'route-widget',
+    ask: 'The verdict as the widget shows it on a partner\'s token page: issuer-listed, a look-alike, not listed, or amber when the list is not fresh, with the full checksummed address and, for a ticker, the look-alikes of the last 14 days counted. It has its own limit per client address, outside the API\'s free minute (240 a minute); past it, a 429 with an amber card. The drop-in card: see /widget and docs/how-to/embed-the-widget.md.',
+    example: (o) => `curl -s '${o}/api/widget?chain=base&ticker=NVDA'` },
   { id: 'anchors', path: '/anchors/', params: '', cost: 0, doc: 'route-anchors',
     ask: 'A daily record of our data files, timestamped in Bitcoin (OpenTimestamps) so it cannot be rewritten later: the manifests and their proofs; /anchors/<file> serves each one. An anchor timestamps what we said and when, not that it was true. If our server were compromised, a wrong answer would be anchored too; that is why the guard re-checks the issuer\'s source.',
     example: (o) => `curl -s '${o}/anchors/'` },
@@ -140,6 +150,7 @@ export const TOOL_INFO = Object.freeze({
   compare_venues: { cost: 1, ask: 'The same share on both chains we cover: each chain\'s premium over its own issuer, and the gap between the two.', args: { symbol: 'NVDA' } },
   verify_anchor: { cost: 1, ask: 'Proof that a day\'s record has not changed: its Bitcoin proof and the mirror transactions.', args: {} },
   list_largest_gaps: { cost: 1, ask: 'The landing board: the listed tokens whose on-chain price sits furthest from the issuer\'s, with when each was read.', args: { chain: 'base' } },
+  scan_wallet: { cost: SCAN_UNITS, ask: 'What a wallet holds in tokenized stocks, and whether any of it is a look-alike: each holding listed or not, and a look-alike\'s real token. The wallet is not stored or logged.', args: { wallet: '0x000000000000000000000000000000000000dead', chain: 'base' } },
   get_data_freshness: { cost: 1, ask: 'When each issuer list and pool price was last read, and whether it is late: the facts of /status.', args: {} },
   simulate_buy: { cost: SIMULATE_UNITS, ask: 'What a dollar amount would get right now for that exact size, after the verdict: the quote, the effective premium against your limit, the sell-back and, with a public wallet, a dry run of that swap. Nothing is signed. ' + SIMULATE_WALLET_UNITS + ' units with a wallet.', args: { chain: 'base', token: EXAMPLE_ADDRESS, usd: 25 } },
   list_recent_signals: { cost: 1, ask: 'What changed lately, as facts with evidence (listings, look-alikes, premium crossings, rule changes): the free view, an hour late.', args: { chain: 'base' } },

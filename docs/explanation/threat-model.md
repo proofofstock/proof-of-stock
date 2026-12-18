@@ -191,8 +191,8 @@ channel it came through. **A signature proves we said it, not that it is true.**
 - **Clocks.** A verifier allows 30 seconds of skew, and its clock decides when a statement has expired.
 - **Today's key is a test key.** The key file says `stage: test`, and the verify script trusts such a key only with
   `--allow-test-keys` (exit 3 otherwise). The golden vectors' key is public; the server refuses to sign with it.
-- **Exit 0 is not "buy".** A sound statement that says "do not buy" exits 0 too; a script that buys on the exit code
-  passes `--expect-buy-ok`.
+- **A sound "do not buy".** A valid statement that does not allow a buy is exit 5, never 0, so a script that buys on
+  exit 0 fails closed; it still proves only what we said.
 
 ## What we do not claim
 

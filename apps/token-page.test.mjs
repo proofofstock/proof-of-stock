@@ -87,15 +87,46 @@ const la = lookalikesOf({ ticker: 'NVDA', versions: v, impostors: impostorItems 
 }
 
 console.log('answer first, and the FAQ the page shows')
-const faq = tokenFaq({ ticker: 'NVDA', versions: v, lookalikes: la })
+const faq = tokenFaq({ ticker: 'NVDA', versions: v, lookalikes: la, missing: [], staleCo: [] })
 const dataAt = dataTime({ versions: v, listsReadAt: [NOW - 60e3] })
-const page = tokenPage({ ticker: 'NVDA', versions: v, lookalikes: la, faq, dataAt, now: NOW, assets: { css: '../style.css?v=1', docsCss: '../docs.css?v=1' } })
+const page = tokenPage({ ticker: 'NVDA', versions: v, lookalikes: la, faq, dataAt, missing: [], staleCo: [], now: NOW, assets: { css: '../style.css?v=1', docsCss: '../docs.css?v=1' } })
+{
+  // The look-alikes are the public window only (owner, 17.12): the page never says "none" for longer than it covers.
+  const empty = { items: [], unavailable: [] }
+  const ans = (tokenFaq({ ticker: 'NVDA', versions: v, lookalikes: empty, missing: [], staleCo: [] }).find((x) => x.q.endsWith('tokens not authorized by the issuer?')) || {}).a || ''
+  const ansSome = (tokenFaq({ ticker: 'NVDA', versions: v, lookalikes: { items: la.items, unavailable: [] }, missing: [], staleCo: [] }).find((x) => x.q.endsWith('tokens not authorized by the issuer?')) || {}).a || ''
+  const emptyPage = tokenPage({ ticker: 'NVDA', versions: v, lookalikes: empty, faq, dataAt, missing: [], staleCo: [], now: NOW, assets: { css: 'a', docsCss: 'b' } })
+  check('no look-alike in the window: the answer and the page say "in the last 14 days", never "right now"', /^None flagged in the last 14 days; an older look-alike can still be traded\./.test(ans) && emptyPage.includes('None flagged in the last 14 days.') && !/None flagged right now/.test(ans + emptyPage), ans)
+  check('...and a count says its window too', la.items.length === 1 && ansSome.startsWith('In the last 14 days we have flagged'), ansSome)
+  // A caller that passes neither list field has not read the lists (outside audit, 18.12): no "none flagged", and the
+  // "which are real" answer rules nothing out.
+  const blind = tokenFaq({ ticker: 'NVDA', versions: v, lookalikes: empty })
+  const blindReal = (blind.find((x) => x.q.startsWith('Which')) || {}).a || ''
+  check('no list field given: no look-alike answer at all, and no other contract ruled out', !blind.some((x) => x.q.startsWith('Are there fake')) && /were not checked/.test(blindReal) && !/Any other contract/.test(blindReal) && !/On (Base|Robinhood Chain), any other/.test(blindReal), blindReal)
+  const blindPage = tokenPage({ ticker: 'NVDA', versions: v, lookalikes: empty, faq: blind, dataAt, now: NOW, assets: { css: 'a', docsCss: 'b' } })
+  check('...and the page given no list field says the lists were not read', /were not checked/.test(blindPage) && !/Any other contract that calls itself NVDA/.test(blindPage))
+  // Only one of the two given (outside audit of #618, 18.12): the other is of unknown state, so still nothing is clean.
+  for (const [label, given] of [['staleCo left out', { missing: [] }], ['missing left out', { staleCo: [] }]]) {
+    const f = tokenFaq({ ticker: 'NVDA', versions: v, lookalikes: empty, ...given })
+    const real = (f.find((x) => x.q.startsWith('Which')) || {}).a || ''
+    check(`${label}: no look-alike answer, nothing ruled out`, !f.some((x) => x.q.startsWith('Are there')) && /were not checked/.test(real) && !/Any other contract/.test(real), real)
+    const pg = tokenPage({ ticker: 'NVDA', versions: v, lookalikes: empty, faq: f, dataAt, ...given, now: NOW, assets: { css: 'a', docsCss: 'b' } })
+    check(`...and the page with ${label} says the lists were not read`, /were not checked/.test(pg) && !/Any other contract that calls itself NVDA/.test(pg))
+  }
+}
 {
   const first = (page.match(/<h1>[\s\S]*?<\/h1>\s*<p class="tk-answer">([\s\S]*?)<\/p>/) || [])[1] || ''
-  check('the first paragraph after the title answers which tokens are real, with each full contract', /^NVIDIA \(NVDA\) has 3 issuer-listed tokens we check\./.test(first) && first.includes(`NVDAc on Base is Coinbase&#39;s tokenized NVIDIA share; its contract is ${A}.`) && first.includes(`NVDA on Robinhood Chain is Robinhood&#39;s tokenized NVIDIA share; its contract is ${R}.`) && first.includes(O), first.slice(0, 300))
+  check('the first paragraph after the title answers which tokens are real, with each full contract', first.startsWith(`NVDA&#39;s tokens authorized by their issuers are NVDAc by Coinbase on Base at ${A}, `) && first.includes(`NVDA by Robinhood on Robinhood Chain at ${R}`) && first.includes(`by Ondo on Robinhood Chain at ${O}`) && / \(on the issuer&#39;s own published list, checked 8 Nov 2026, 13:59 UTC\); 1 look-alike flagged in the last 14 days, not authorized by the issuer, copies NVDA on Base, the only chains whose look-alikes could be counted\./.test(first) && first.includes(`NVDAc on Base is Coinbase&#39;s tokenized NVIDIA share; its contract is ${A}.`) && first.includes(`NVDA on Robinhood Chain is Robinhood&#39;s tokenized NVIDIA share; its contract is ${R}.`) && first.includes(O), first.slice(0, 300))
   check('the held listing is said held, never as the issuer\'s token', first.includes(`is on Coinbase&#39;s list at ${H}, but the chain does not back that listing yet`))
   check('3 to 5 questions', faq.length >= 3 && faq.length <= 5, String(faq.length))
-  check('the questions ask is it real, its contract and its gap', faq.some((f) => /^Which NVDA stock tokens are real\?$/.test(f.q)) && faq.some((f) => /^What is the contract address of NVDAc on Base\?$/.test(f.q)) && faq.some((f) => /^How far is NVDAc from its reference price\?$/.test(f.q)))
+  check('the questions ask is it real, its contract and its gap', faq.some((f) => /^Which NVDA stock tokens are authorized by their issuer\?$/.test(f.q)) && faq.some((f) => /^What is the contract address of NVDAc on Base\?$/.test(f.q)) && faq.some((f) => /^How far is NVDAc from its reference price\?$/.test(f.q)))
+  // Owner, 17.12: the question asked is "was it issued with the issuer's permission?". "Authorized" only for a token on the
+  // issuer's own published list, saying that this is what it means; never for a held listing.
+  const auth = faq.find((f) => f.q === 'Is NVDAc on Base authorized by Coinbase?')
+  check('it asks whether a token is authorized by its issuer, and says authorized means on the issuer\'s own published list', auth && auth.a.startsWith(`Yes, at ${A}: that exact contract is on Coinbase's own published list, which is what authorized by the issuer means here.`) && /which is what authorized by the issuer means here/.test(faq[0].a), auth && auth.a)
+  // Whole answers (outside review, 17.12): the only answer that may name the held address is the "Yes" one, word for word.
+  const heldYes = `Yes, at ${A}: that exact contract is on Coinbase's own published list, which is what authorized by the issuer means here. Coinbase's list on Base also names ${H} (held for now with no verdict). A token with the same symbol at an address not on that list is not authorized by Coinbase.`
+  check('a held listing is never called authorized', !first.split(/(?<=\.) /).some((x) => x.includes(H) && /authorized/.test(x)) && faq.every((f) => !f.a.includes(H) || f.a === heldYes), faq.map((f) => f.a).filter((a) => a.includes(H)).join(' | '))
   check('the gap answer is the reading\'s own numbers', faq.find((f) => /How far/.test(f.q)).a === 'On Base, NVDAc trades at $181.00, +0.56% against Coinbase\'s reference price of $180.00 (the reference is 2 h old; read 15 min ago).')
   const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
   check('every question and answer is on the page, in the same words', faq.every((f) => page.includes(`<h3>${esc(f.q)}</h3>`) && page.includes(`<p>${esc(f.a)}</p>`)))
@@ -147,13 +178,13 @@ console.log('a chain not checked: no answer rules out what it may hold')
 {
   const vb = v.filter((x) => x.chain === 'base')
   const lb = lookalikesOf({ ticker: 'NVDA', versions: vb, impostors: { base: impostorItems.base } })
-  const fm = tokenFaq({ ticker: 'NVDA', versions: vb, lookalikes: lb, missing: ['robinhood'] })
-  const real = fm.find((f) => /are real\?$/.test(f.q)).a
+  const fm = tokenFaq({ ticker: 'NVDA', versions: vb, lookalikes: lb, missing: ['robinhood'], staleCo: [] })
+  const real = fm.find((f) => /authorized by their issuer\?$/.test(f.q)).a
   check('the "which are real" answer names the chain not checked, and rules out others only on the chains read', real.includes('Robinhood Chain was not checked') && real.includes('On Base, any other contract that calls itself NVDA is not one of these issuers\' tokens.') && !real.includes('Any other contract'), real)
-  check('no "none flagged" answer while a chain is not checked', !fm.some((f) => /fake/.test(f.q)))
-  const none = tokenFaq({ ticker: 'TSLA', versions: [], lookalikes: { items: [], unavailable: [] }, missing: ['robinhood'] })[0].a
+  check('no "none flagged" answer while a chain is not checked', !fm.some((f) => /not authorized/.test(f.q)))
+  const none = tokenFaq({ ticker: 'TSLA', versions: [], lookalikes: { items: [], unavailable: [] }, missing: ['robinhood'], staleCo: [] })[0].a
   check('with nothing found on the chains read, the answer still says a chain was not checked', none.includes('Robinhood Chain was not checked'), none)
-  const pm = tokenPage({ ticker: 'NVDA', versions: vb, lookalikes: lb, faq: fm, dataAt, missing: ['robinhood'], now: NOW, assets: { css: 'a', docsCss: 'b' } })
+  const pm = tokenPage({ ticker: 'NVDA', versions: vb, lookalikes: lb, faq: fm, dataAt, missing: ['robinhood'], staleCo: [], now: NOW, assets: { css: 'a', docsCss: 'b' } })
   const first = (pm.match(/<p class="tk-answer">([\s\S]*?)<\/p>/) || [])[1] || ''
   check('the first paragraph says so too, never the unqualified sentence', first.includes('Robinhood Chain was not checked') && !first.includes('Any other contract'), first)
   const listedB = vb.filter((x) => x.status !== 'held')
@@ -167,17 +198,52 @@ console.log('a co-issuer list not read lately is a list not checked')
   const vb = v.filter((x) => x.chain === 'base')
   const lb = lookalikesOf({ ticker: 'NVDA', versions: vb, impostors: { base: impostorItems.base } })
   const ONDO_STALE = [{ chain: 'robinhood', issuer: 'ondo' }]
-  const fc = tokenFaq({ ticker: 'NVDA', versions: vb, lookalikes: lb, staleCo: ONDO_STALE })
-  const real = fc.find((f) => /are real\?$/.test(f.q)).a
+  const fc = tokenFaq({ ticker: 'NVDA', versions: vb, lookalikes: lb, staleCo: ONDO_STALE, missing: [] })
+  const real = fc.find((f) => /authorized by their issuer\?$/.test(f.q)).a
   check('the "which are real" answer names the co-issuer list not checked, and rules out others only where every list was read', real.includes('Ondo\'s list on Robinhood Chain was not checked') && real.includes('On Base, any other contract') && !real.includes('Any other contract'), real)
-  check('no "none flagged" answer while a co-issuer list is not checked', !fc.some((f) => /fake/.test(f.q)))
-  const none = tokenFaq({ ticker: 'AMD', versions: [], lookalikes: { items: [], unavailable: [] }, staleCo: ONDO_STALE })[0].a
+  check('no "none flagged" answer while a co-issuer list is not checked', !fc.some((f) => /not authorized/.test(f.q)))
+  const none = tokenFaq({ ticker: 'AMD', versions: [], lookalikes: { items: [], unavailable: [] }, staleCo: ONDO_STALE, missing: [] })[0].a
   check('with nothing found, the answer still names the co-issuer list not checked', none.includes('Ondo\'s list on Robinhood Chain was not checked'), none)
-  const pc = tokenPage({ ticker: 'NVDA', versions: vb, lookalikes: lb, faq: fc, dataAt, staleCo: ONDO_STALE, now: NOW, assets: { css: 'a', docsCss: 'b' } })
+  const pc = tokenPage({ ticker: 'NVDA', versions: vb, lookalikes: lb, faq: fc, dataAt, staleCo: ONDO_STALE, missing: [], now: NOW, assets: { css: 'a', docsCss: 'b' } })
   const first = (pc.match(/<p class="tk-answer">([\s\S]*?)<\/p>/) || [])[1] || ''
   check('the first paragraph names it too', first.includes('Ondo&#39;s list on Robinhood Chain was not checked') && !first.includes('Any other contract'), first)
   check('the description names it', descriptionOf('NVDA', 'NVIDIA', vb, [], ONDO_STALE).includes('Ondo\'s list on Robinhood Chain not checked right now.'))
+  // Outside review, 17.12: the first sentence is the one an answer engine quotes; a chain whose co-issuer list was not
+  // read lately is not a chain whose look-alikes were counted.
+  check('the lead never counts look-alikes on a chain whose co-issuer list was not read lately', first.includes('copies NVDA on Base, the only chains whose look-alikes could be counted'), first.slice(0, 400))
+  // Its count too: a look-alike on that chain may be the co-issuer's new contract, so it is not counted as not authorized.
+  const lr = lookalikesOf({ ticker: 'NVDA', versions: vb, impostors: { base: impostorItems.base, robinhood: [{ address: '0x' + 'e1'.repeat(20), ticker: 'NVDA', registry_address: R, kind: 'registry_symbol', first_seen_at: '2026-11-07T07:00:00Z' }] } })
+  const pr = tokenPage({ ticker: 'NVDA', versions: vb, lookalikes: lr, faq: fc, dataAt, staleCo: ONDO_STALE, missing: [], now: NOW, assets: { css: 'a', docsCss: 'b' } })
+  const firstR = (pr.match(/<p class="tk-answer">([\s\S]*?)<\/p>/) || [])[1] || ''
+  check('the lead counts only the look-alikes on the chains it names as counted', lr.items.length === 2 && firstR.includes('1 look-alike flagged in the last 14 days, not authorized by the issuer, copies NVDA on Base, the only chains'), firstR.slice(0, 500))
   check('a chain not read at all is named once, not again for its co-issuer list', uncheckedWords(['robinhood'], ONDO_STALE).join('|') === 'Robinhood Chain')
+}
+
+console.log('another address: "not authorized" only where that list was read and names nothing else')
+{
+  const vb = v.filter((x) => x.chain === 'base' && x.status !== 'held')
+  const yes = (f) => f.find((x) => /^Is NVDAc on Base authorized by Coinbase\?$/.test(x.q)).a
+  const fresh = yes(tokenFaq({ ticker: 'NVDA', versions: vb, lookalikes: null, missing: [], staleCo: [] }))
+  check('with Coinbase\'s list read and nothing held, another address is not authorized', fresh.endsWith('A token with the same symbol at any other address is not on Coinbase\'s list, so it is not authorized by Coinbase.'), fresh)
+  const asked = (o) => tokenFaq({ ticker: 'NVDA', versions: vb, lookalikes: null, missing: [], staleCo: [], ...o }).some((x) => /^Is NVDAc on Base authorized by Coinbase\?$/.test(x.q))
+  check('no "Yes, authorized" from a list not read lately', asked({}) && !asked({ staleCo: [{ chain: 'base', issuer: 'coinbase' }] }) && !asked({ missing: ['base'] }))
+  const held = yes(tokenFaq({ ticker: 'NVDA', versions: v, lookalikes: null, missing: [], staleCo: [] }))
+  check('with a held listing of the same issuer, the answer names it and rules out only addresses off the list', held.includes(`Coinbase's list on Base also names ${H} (held for now with no verdict).`) && !held.includes('any other address'), held)
+  // An issuer can list two contracts on one chain: the second is on its list whatever its status, never "not authorized".
+  const B2 = '0x' + 'b2'.repeat(20)
+  const two = yes(tokenFaq({ ticker: 'NVDA', versions: [...vb, { ...vb[0], address: B2 }], lookalikes: null, missing: [], staleCo: [] }))
+  check('a second listed contract of the same issuer is named, never ruled out', two.includes(`Coinbase's list on Base also names ${B2}.`) && !two.includes('any other address'), two)
+  // Outside review, 18.12: the lead and the "which are authorized" answer say "authorized" only from a list read lately.
+  for (const o of [{ missing: ['base'], staleCo: [] }, { missing: [], staleCo: [{ chain: 'base', issuer: 'coinbase' }] }]) {
+    const f = tokenFaq({ ticker: 'NVDA', versions: vb, lookalikes: null, ...o })
+    const lead = tokenPage({ ticker: 'NVDA', versions: vb, lookalikes: { items: [], unavailable: [] }, faq: f, dataAt, ...o, now: NOW, assets: { css: 'a', docsCss: 'b' } }).match(/<p class="tk-answer">([\s\S]*?)<\/p>/)[1]
+    check(`no "authorized" from a list not read lately, in the lead or the first answer (${o.missing.length ? 'chain not read' : 'issuer list stale'})`, lead.startsWith('NVDA has no token confirmed as authorized by its issuer right now: the issuer list it is on was not read lately') && !/tokens? authorized by (its|their) issuers? (is|are)/.test(lead) && f[0].a.startsWith('No NVDA token is confirmed as authorized by its issuer right now.') && !/which is what authorized/.test(f[0].a), lead.slice(0, 200) + ' | ' + f[0].a)
+  }
+  const all = { items: [], unavailable: [] }
+  const noneOf = (vs) => tokenFaq({ ticker: 'NVDA', versions: vs, lookalikes: all, missing: [], staleCo: [] }).find((f) => /not authorized by the issuer\?$/.test(f.q))?.a || ''
+  const whole = noneOf(v.filter((x) => x.status !== 'held'))
+  check('"none flagged" speaks for the lists only when no listing is held', whole.includes('The issuer lists we read name no NVDA token at an address not on this page.') && noneOf(v).startsWith('None flagged in the last 14 days;') && !noneOf(v).includes('issuer lists we read'), noneOf(v))
+  check('"none flagged" never rules on a contract it has not seen', !/not authorized|is on none of/.test(whole) && whole.includes('A contract we have not seen is neither cleared nor flagged here.'), whole)
 }
 
 console.log('served')

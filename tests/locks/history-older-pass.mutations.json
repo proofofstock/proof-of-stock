@@ -1,5 +1,5 @@
 {
-  "_finding": "Owner, 09.12 and 17.12: the dated impostor case archive cannot be rebuilt after the fact; events older than 14 days are the subscription's, opened by a partner key and never by the x402 pass, while the last 14 days, one address's whole case and the registry snapshots stay free.",
+  "_finding": "Owner, 09.12 and 17.12: the dated impostor case archive cannot be rebuilt after the fact; events older than 14 days are the 30-day key's, opened by a partner key and never by the x402 pass, while the last 14 days, one address's whole case and the registry snapshots stay free.",
   "target": "apps/stocks-web.mjs",
   "runner": [
     "node",
@@ -20,8 +20,8 @@
     },
     {
       "name": "the paid answer may be cached",
-      "find": "older ? { ...cors, 'cache-control': 'private, no-store' } : { ...cors, 'cache-control': 'public, max-age=300' }",
-      "replace": "{ ...cors, 'cache-control': 'public, max-age=300' }",
+      "find": "older || keyed ? { ...cors, 'cache-control': 'private, no-store' } : { ...cors, 'cache-control': 'public, max-age=300', vary: 'X-POS-Key' }",
+      "replace": "{ ...cors, 'cache-control': 'public, max-age=300', vary: 'X-POS-Key' }",
       "expect": "FAIL a key: every event of its 30 days, never cached by anyone"
     },
     {

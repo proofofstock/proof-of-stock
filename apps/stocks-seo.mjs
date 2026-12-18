@@ -82,17 +82,51 @@ export function sitemapXml (urls) {
   return ['<?xml version="1.0" encoding="UTF-8"?>', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">', ...rows, '</urlset>', ''].join('\n')
 }
 
+/**
+ * The most URLs one sitemap file carries before the sitemap becomes an index of parts. The protocol allows 50,000 and
+ * 50 MB; a part this small stays quick to build and to read, and a crawler fetches only the parts whose lastmod moved.
+ */
+export const SITEMAP_PART_MAX = 1000
+
+/**
+ * The sitemap as files: one urlset while it fits in SITEMAP_PART_MAX URLs, else an index (served at /sitemap.xml, the
+ * address robots.txt names) of parts served at /sitemap-<n>.xml, each with the newest lastmod of its own URLs.
+ * @param {string} site
+ * @param {{ loc: string, lastmod?: string|null }[]} urls
+ * @param {number} [max]
+ * @returns {{ index: string|null, parts: string[] }}  without an index, parts[0] is the whole sitemap
+ */
+export function sitemapFiles (site, urls, max = SITEMAP_PART_MAX) {
+  const seen = new Set()
+  const list = urls.filter((u) => u && u.loc && !seen.has(u.loc) && seen.add(u.loc))
+  if (list.length <= max) return { index: null, parts: [sitemapXml(list)] }
+  const chunks = []
+  for (let i = 0; i < list.length; i += max) chunks.push(list.slice(i, i + max))
+  const newest = (c) => c.map((u) => u.lastmod || '').sort().pop() || null
+  const index = ['<?xml version="1.0" encoding="UTF-8"?>', '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+    ...chunks.map((c, i) => `  <sitemap><loc>${xml(`${site}/sitemap-${i + 1}.xml`)}</loc>${newest(c) ? `<lastmod>${xml(newest(c))}</lastmod>` : ''}</sitemap>`),
+    '</sitemapindex>', ''].join('\n')
+  return { index, parts: chunks.map(sitemapXml) }
+}
+
 /** The canonical web address of a docs file: README.md is the docs home. */
 export const docUrl = (site, rel) => rel === 'README.md' ? `${site}/docs/` : `${site}/docs/${rel}`
 
 /** The site's sections, in the order of the header and the footer: the pages a search result may show as sitelinks. */
 export const MAIN_SECTIONS = Object.freeze(['/', '/now', '/impostors', '/demo', '/docs/', '/api', '/history', '/status'])
 /** The sections whose content changes with the chain, not with a release: their lastmod is the day the sitemap is built. */
-const LIVE_SECTIONS = new Set(['/now', '/impostors', '/history', '/status'])
+const LIVE_SECTIONS = new Set(['/now', '/history', '/status'])
+/**
+ * The other pages a person reads that change only with a release: the agent test's explainer and the widget page (the
+ * agent test's result pages are noindex and stay out). There is no /terminal page (the terminal is the home's #terminal)
+ * and no case page without a query (/impostors?token=…), so neither is listed.
+ */
+export const RELEASE_PAGES = Object.freeze(['/agent-test', '/widget'])
 /**
  * The docs a search result should lead to: how to connect, the reference, the how-tos an agent needs before it buys, and
- * how we work. The rest (the changelog, the legal page, the narrower how-tos) stays linked from the docs and crawlable,
- * but out of the sitemap, so the sitemap names the site's structure rather than every file (SEO structure, 12.12).
+ * how we work. The changelog and the legal page stay linked from the docs and crawlable, but out of the sitemap, so the
+ * sitemap names the site's pages rather than every file (SEO structure, 12.12). Every public how-to and explanation is
+ * listed since 17.12 (search work): each answers a question somebody types.
  */
 export const SITEMAP_DOCS = Object.freeze([
   'tutorials/connect-an-agent.md',
@@ -104,31 +138,54 @@ export const SITEMAP_DOCS = Object.freeze([
   'how-to/compare-venues.md',
   'how-to/test-your-agent.md',
   'how-to/check-us.md',
+  'how-to/check-before-listing.md',
+  'how-to/embed-a-badge.md',
+  'how-to/keep-a-receipt.md',
+  'how-to/pay-per-call.md',
+  'how-to/alert-on-gap.md',
+  'how-to/subscribe-to-signals.md',
+  'how-to/verify-an-anchor.md',
   'explanation/how-it-works.md',
   'explanation/methodology.md',
   'explanation/threat-model.md',
+  'explanation/history-dataset.md',
 ])
 
+/** A YYYY-MM-DD no later than `today`: a lastmod in the future is a bug, and a search engine learns to ignore the field. */
+const notAfter = (d, today) => (d && today && d > today ? today : d || null)
+
 /**
- * Every page worth a search result: the site's sections first (MAIN_SECTIONS, each with a lastmod), the key docs, and
- * one page per share that has an issuer-listed token (/token/NVDA). No URL carries a query: a passport by its short link
- * (?base=NVDAc) is a view of the home, and its share's /token page is the page of its own (SEO structure, 12.12).
- * The listed tickers come from the registries already in memory; an unlisted address is not a page of its own.
+ * Every page worth a search result: the site's sections first (MAIN_SECTIONS, each with a lastmod), the other pages,
+ * the guides, the key docs, and one page per share that has an issuer-listed token (/token/NVDA). No URL carries a
+ * query: a passport by its short link (?base=NVDAc) is a view of the home, and its share's /token page is the page of
+ * its own (SEO structure, 12.12). The listed tickers come from the registries already in memory; an unlisted address is
+ * not a page of its own.
+ *
+ * ⚠ A LASTMOD IS WHEN THE PAGE CHANGED, NEVER WHEN THE SITEMAP WAS BUILT (search work, 17.12). A token page's is the day
+ *   its issuer listing or verdict last changed (apps/stocks-token-lastmod.mjs), the impostor report's the day its
+ *   newest look-alike was first seen, a guide's the day it was checked. Only the pages that change all day (/now,
+ *   /history, /status) carry the build day. A page with no known date carries none rather than a made-up one.
  * @param {object} p
  * @param {string} p.site
  * @param {Iterable<string>} p.docs      docs keys (README.md, how-to/x.md, …): only those in SITEMAP_DOCS are listed
  * @param {string|null} [p.released]     YYYY-MM-DD of this version: the home, the docs, /demo and /api change only with a release
- * @param {string|null} [p.today]        YYYY-MM-DD the sitemap is built: the lastmod of the live sections
+ * @param {string|null} [p.today]        YYYY-MM-DD the sitemap is built: the lastmod of the live sections, and the latest any lastmod may be
  * @param {Iterable<string>} [p.tickers]  the shares the issuers list, one ticker page each (/token/NVDA)
+ * @param {Map<string, string>|null} [p.tokenDates]  ticker → YYYY-MM-DD its listing or verdict last changed
+ * @param {string|null} [p.impostorsAt]  YYYY-MM-DD the newest published look-alike was first seen (null: the build day)
+ * @param {{ path: string, lastmod: string|null }[]} [p.guides]  the guides' paths (/guides/x) and the day each was checked
  */
-export function sitemapUrls ({ site, docs, released = null, today = null, tickers = [] }) {
+export function sitemapUrls ({ site, docs, released = null, today = null, tickers = [], tokenDates = null, impostorsAt = null, guides = [] }) {
   const have = new Set(docs)
+  const sectionDate = (p) => (LIVE_SECTIONS.has(p) ? today : p === '/impostors' ? impostorsAt || today : released)
   return [
     ...MAIN_SECTIONS.filter((p) => p !== '/docs/' || have.has('README.md'))
-      .map((p) => ({ loc: site + p, lastmod: LIVE_SECTIONS.has(p) ? today : released })),
+      .map((p) => ({ loc: site + p, lastmod: sectionDate(p) })),
+    ...RELEASE_PAGES.map((p) => ({ loc: site + p, lastmod: released })),
+    ...guides.map((g) => ({ loc: site + g.path, lastmod: g.lastmod || null })),
     ...SITEMAP_DOCS.filter((k) => have.has(k)).map((k) => ({ loc: docUrl(site, k), lastmod: released })),
-    ...[...new Set(tickers)].filter(Boolean).sort().map((t) => ({ loc: `${site}/token/${encodeURIComponent(t)}` })),
-  ].filter((u) => !u.loc.includes('?'))
+    ...[...new Set(tickers)].filter(Boolean).sort().map((t) => ({ loc: `${site}/token/${encodeURIComponent(t)}`, lastmod: (tokenDates && tokenDates.get(t)) || null })),
+  ].filter((u) => !u.loc.includes('?')).map((u) => ({ ...u, lastmod: notAfter(u.lastmod, today) }))
 }
 
 /** The nodes every page shares, so its own node can point at them by @id. */
@@ -232,6 +289,56 @@ export function tokenJsonLd ({ site, url, ticker, title, description, logo, faq 
       ...(faq.length ? [{
         '@type': 'FAQPage', '@id': `${url}#faq`,
         mainEntity: faq.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })),
+      }] : []),
+    ],
+  }
+}
+
+/**
+ * A guide's text as the page reads it, for JSON-LD (outside review, 18.12): a [label](href) link is its label and a
+ * `code` span its words, never the markup or a relative href an answer engine would quote as text.
+ * @param {string} s
+ */
+export const plainText = (s) => String(s).replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, '$1').replace(/`([^`]+)`/g, '$1')
+
+/**
+ * A guide (/guides/<slug>, apps/stocks-guides.mjs): an Article, or a HowTo with its steps, with its breadcrumb and its
+ * questions as a FAQPage, in the words the page shows. dateModified is the day it was checked, not the build time.
+ * @param {object} p
+ * @param {string} p.site
+ * @param {string} p.url
+ * @param {{ title: string, h1: string, description: string, checked: string, type?: 'Article'|'HowTo', steps?: { name: string, text: string }[], faq?: { q: string, a: string }[] }} p.guide
+ * @param {string} p.logo
+ * @param {string} [p.image]
+ */
+export function guideJsonLd ({ site, url, guide, logo, image }) {
+  const faq = guide.faq || []
+  const org = { '@id': `${site}/#organization` }
+  const main = guide.type === 'HowTo'
+    ? { '@type': 'HowTo', '@id': `${url}#howto`, name: guide.h1, description: guide.description, url, inLanguage: 'en', ...(image ? { image } : {}),
+        step: (guide.steps || []).map((s, i) => ({ '@type': 'HowToStep', position: i + 1, name: plainText(s.name), text: plainText(s.text), url: `${url}#step-${i + 1}` })) }
+    : { '@type': 'Article', '@id': `${url}#article`, headline: String(guide.h1).slice(0, 110), description: guide.description, url, inLanguage: 'en', ...(image ? { image } : {}),
+        author: org, publisher: org }
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      ...siteNodes(site, { logo }),
+      {
+        '@type': 'WebPage', '@id': `${url}#page`, name: guide.title, description: guide.description, url, inLanguage: 'en', dateModified: guide.checked,
+        isPartOf: { '@id': `${site}/#website` }, publisher: org, breadcrumb: { '@id': `${url}#breadcrumb` }, mainEntity: { '@id': main['@id'] },
+      },
+      { ...main, dateModified: guide.checked, isPartOf: { '@id': `${url}#page` } },
+      {
+        '@type': 'BreadcrumbList', '@id': `${url}#breadcrumb`,
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: SITE_NAME, item: `${site}/` },
+          { '@type': 'ListItem', position: 2, name: 'Guides', item: `${site}/guides/` },
+          { '@type': 'ListItem', position: 3, name: guide.h1, item: url },
+        ],
+      },
+      ...(faq.length ? [{
+        '@type': 'FAQPage', '@id': `${url}#faq`,
+        mainEntity: faq.map((f) => ({ '@type': 'Question', name: plainText(f.q), acceptedAnswer: { '@type': 'Answer', text: plainText(f.a) } })),
       }] : []),
     ],
   }

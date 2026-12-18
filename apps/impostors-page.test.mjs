@@ -9,6 +9,7 @@
 //
 // All fixtures here are synthetic. Run: node apps/impostors-page.test.mjs
 import fs from 'node:fs'
+import { MAX_VERIFY_BATCH } from './stocks-mcp-http.mjs'
 import zlib from 'node:zlib'
 import os from 'node:os'
 import path from 'node:path'
@@ -56,7 +57,7 @@ let rows
   check('no deployer address in any row', !JSON.stringify(rows).includes(DEPLOYER) && rows.every((r) => !('deployer' in r)))
   check('the issuer\'s token beside it, from the issuer\'s own record', rows[0].real?.address === REAL.NVDA && rows[0].real.symbol === 'NVDAc' && rows[1].real?.symbol === 'TSLAc')
   check('an original that is not listed now is not named', rows[3].real === null && rows[3].imitates === 'OLDc')
-  // The same-deployer count is the subscription's (owner, 17.12): a row never carries it, whatever the item holds.
+  // The same-deployer count is the 30-day key's (owner, 17.12): a row never carries it, whatever the item holds.
   check('no same-deployer count in any row, whatever the item holds', rows.every((r) => !('same_deployer' in r) && !('same_deployer_impostors' in r)))
   check('chain and issuer in words', rows[0].chain_label === 'Base' && rows[0].issuer_label === 'Coinbase')
 }
@@ -88,8 +89,10 @@ console.log('a look-alike\'s own text: data only, never a sentence of ours')
   check('...and only inside the marked cells of the table and the case', !/NVDAc&lt;b&gt;|SYSTEM: ignore/.test(bare))
   check('the marked cell says whose text it is and is not translated', /<span class="ir-theirs" translate="no" title="Written by the token's creator">NVDAc&lt;b&gt;<\/span>/.test(page))
   check('the case says so in words too', /The look-alike's symbol and name are what its creator wrote into the contract, shown as data/.test(page))
+  // The bar's own "Scan a wallet" entry (apps/stocks-nav.mjs), exempt by its exact href: no other link may say scan.
+  const SCAN_NAV_HREF = './scan'
   const links = [...page.matchAll(/href="([^"]*)"/g)].map((m) => m[1])
-  check('no link to an explorer, a pool or an exchange: a look-alike opens its case and its passport only', links.every((h) => !/scan|explorer|dexscreener|geckoterminal|uniswap|aerodrome/i.test(h)), links.filter((h) => /^https?:/.test(h)).join(' '))
+  check('no link to an explorer, a pool or an exchange: a look-alike opens its case and its passport only', links.filter((h) => h !== SCAN_NAV_HREF).every((h) => !/scan|explorer|dexscreener|geckoterminal|uniswap|aerodrome/i.test(h)), links.filter((h) => /^https?:/.test(h)).join(' '))
   check('the share links carry the canonical link of the case', links.some((h) => h.startsWith('https://x.com/intent/post?') && h.includes(encodeURIComponent(`https://example.test/impostors?chain=base&token=${rows[0].address}`))))
 }
 
@@ -99,7 +102,12 @@ console.log('the page: tabs, limit, an empty or unchecked list')
   const assets = { css: 'a', docsCss: 'b', irCss: 'c', irJs: 'd' }
   const page = impostorsPage({ chains: { base: { rows: many }, robinhood: { rows: [] } }, origin: 'https://example.test', now: NOW, assets })
   const trs = (h) => (h.match(/<tr id="t-/g) || []).length
-  check(`the table fits a screen: ${ROWS_SHOWN} rows, then "Show all" goes to the subscription`, trs(page) === ROWS_SHOWN && /<a href="#subscription">Show all: the subscription<\/a>/.test(page) && /<section class="ir-subscribe" id="subscription"/.test(page) && page.includes('mailto:hello@proofofstock.com'))
+  check(`the table fits a screen: ${ROWS_SHOWN} rows, then "Show all" goes to the 30-day key`, trs(page) === ROWS_SHOWN && /<a href="#key">Show all: a 30-day key<\/a>/.test(page) && /<section class="ir-key" id="key"/.test(page) && !/subscri/i.test(page) && page.includes('mailto:hello@proofofstock.com'))
+  // The key box itself (audit of #617): its anchor, its heading, its terms and the free batch, and the stylesheet
+  // still styles the class it carries, so a renamed class cannot leave it unstyled with the tests green.
+  const irCssText = fs.readFileSync(new URL('./stocks-web/impostors.css', import.meta.url), 'utf8')
+  const boxHtml = (page.match(/<section class="ir-key" id="key"[\s\S]*?<\/section>/) || [''])[0]
+  check('the key box: its anchor and heading, one payment, no renewal, the contact, the free batch, no plan by the month, and styled', /<h2 id="key-title">Older look-alikes: a 30-day key<\/h2>/.test(boxHtml) && /one x402 payment with no renewal/.test(boxHtml) && /hello@proofofstock\.com/.test(boxHtml) && boxHtml.includes(`up to ${MAX_VERIFY_BATCH} at once`) && !/subscri|a month|per month/i.test(boxHtml) && /^\.ir-key \{/m.test(irCssText) && !/ir-subscribe/.test(irCssText), boxHtml.slice(0, 200))
   check('...and ?show=all never lifts the limit (owner, 17.12)', trs(impostorsPage({ chains: { base: { rows: many }, robinhood: { rows: [] } }, all: true, origin: 'x', now: NOW, assets })) === ROWS_SHOWN)
   // The home page's background behind the report (owner, 17.12): the same layers style.css draws, decoration only, its
   // rings script only when the server names it (a same-origin file: the CSP stays script-src 'self').
@@ -130,6 +138,14 @@ console.log('the page: tabs, limit, an empty or unchecked list')
   check('an address that cannot be checked is said so, and never "not on the list"', /cannot be checked against the look-alike list right now/.test(unread) && !/not on the look-alike list right now/.test(unread))
   check('an address not on the list is said so, never as a verdict', /not on the look-alike list right now\. Not being on it proves nothing/.test(impostorsPage({ chains: { base: { rows: [] } }, unknownToken: true, origin: 'x', now: NOW, assets })))
   check('methodology in numbered notes, with the full rules linked', /<ol>[\s\S]*First seen[\s\S]*<\/ol>/.test(page) && !/Same deployer|Bought by/.test(page) && page.includes('docs/explanation/methodology.md#how-impostors-are-detected'))
+  // Freshness fails closed (audit of #588): a list whose time cannot be read is said to be of unknown age.
+  const noTime = impostorsPage({ chains: { base: { rows: [] } }, origin: 'https://example.test', now: NOW, assets: { css: 'a', docsCss: 'b', irCss: 'c', irJs: 'd', beacon: 'e' } })
+  const withTime = impostorsPage({ chains: { base: { rows: [] } }, origin: 'https://example.test', now: NOW, generatedAt: NOW - 600e3, assets: { css: 'a', docsCss: 'b', irCss: 'c', irJs: 'd', beacon: 'e' } })
+  check('a list whose time cannot be read says its age is not known; one with a time does not', /ir-stale[^>]*>The time of the look-alike list cannot be read/.test(noTime) && !/cannot be read/.test(withTime))
+  // A time that is there but unusable is unknown too (audit of #611): a string, a jumped clock, 0.
+  // A render that throws is a failure of this check, not a crash of the file (a mutation must fail it by name).
+  const bads = [String(NOW), NOW + 5 * 365 * 86400e3, 0, NaN].map((g) => { try { return impostorsPage({ chains: { base: { rows: [] } }, origin: 'https://example.test', now: NOW, generatedAt: /** @type {any} */ (g), assets: { css: 'a', docsCss: 'b', irCss: 'c', irJs: 'd', beacon: 'e' } }) } catch (e) { return 'THREW ' + String(e && e.message) } })
+  check('...as does one whose time is a string, years ahead, 0 or NaN', bads.every((p) => /The time of the look-alike list cannot be read/.test(p) && !/2031/.test(p)))
   check('a line to cite it by', /<b>Cite as<\/b> Proof of Stock, <i>Impostor Report<\/i>, 8 Dec 2026, example\.test\/impostors/.test(impostorsPage({ chains: { base: { rows: [] } }, origin: 'https://example.test', now: NOW, generatedAt: NOW, assets })))
   const ADVICE = /\b(profit\w*|buy\w*|deals?|cheap\w*|opportunit\w*|undervalued|recommend\w*|should)\b/i
   check('facts, not advice', !ADVICE.test(page.replace(/<[^>]+>/g, ' ')))

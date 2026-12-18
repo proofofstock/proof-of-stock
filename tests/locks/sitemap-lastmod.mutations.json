@@ -1,0 +1,31 @@
+{
+  "_finding": "Search work (17.12): 741 ticker pages had no lastmod and the live sections carried the build day. A lastmod is when the page changed, never the build day of a page that did not change and never a day in the future; past SITEMAP_PART_MAX URLs the sitemap is an index of parts.",
+  "target": "apps/stocks-seo.mjs",
+  "runner": ["node", "apps/stocks-seo.test.mjs"],
+  "mutations": [
+    {
+      "name": "a lastmod in the future is kept",
+      "find": ".map((u) => ({ ...u, lastmod: notAfter(u.lastmod, today) }))",
+      "replace": "",
+      "expect": "FAIL no lastmod is after the day the sitemap is built"
+    },
+    {
+      "name": "every ticker page carries the build day",
+      "find": "lastmod: (tokenDates && tokenDates.get(t)) || null",
+      "replace": "lastmod: today",
+      "expect": "FAIL a ticker page carries the day its listing or verdict changed, not the build day"
+    },
+    {
+      "name": "the Impostor Report carries the build day",
+      "find": "p === '/impostors' ? impostorsAt || today : released",
+      "replace": "p === '/impostors' ? today : released",
+      "expect": "FAIL the Impostor Report carries the day its newest look-alike was first seen"
+    },
+    {
+      "name": "the sitemap is never split",
+      "find": "if (list.length <= max) return { index: null, parts: [sitemapXml(list)] }",
+      "replace": "return { index: null, parts: [sitemapXml(list)] }",
+      "expect": "FAIL past the part size the sitemap is an index of parts, each URL in exactly one"
+    }
+  ]
+}

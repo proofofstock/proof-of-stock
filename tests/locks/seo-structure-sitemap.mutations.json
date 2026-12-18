@@ -19,15 +19,15 @@
       "expect": "FAIL the site's sections come first, in the header's order"
     },
     {
-      "name": "the live sections dated by the release",
-      "find": "lastmod: LIVE_SECTIONS.has(p) ? today : released",
-      "replace": "lastmod: released",
+      "name": "the live sections carry no build day",
+      "find": "const sectionDate = (p) => (LIVE_SECTIONS.has(p) ? today : p === '/impostors' ? impostorsAt || today : released)",
+      "replace": "const sectionDate = (p) => (LIVE_SECTIONS.has(p) ? null : p === '/impostors' ? impostorsAt || today : released)",
       "expect": "FAIL the live sections carry the day the sitemap is built"
     },
     {
       "name": "every doc file back in the sitemap",
-      "find": "'explanation/threat-model.md',\n])",
-      "replace": "'explanation/threat-model.md',\n  'legal.md',\n  'changelog.md',\n])",
+      "find": "'explanation/history-dataset.md',\n])",
+      "replace": "'explanation/history-dataset.md',\n  'legal.md',\n  'changelog.md',\n])",
       "expect": "FAIL the docs are the key pages, not every file: no changelog, no legal page"
     },
     {

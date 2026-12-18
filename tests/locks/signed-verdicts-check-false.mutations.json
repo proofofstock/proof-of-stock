@@ -1,0 +1,19 @@
+{
+  "_finding": "Outside review of #598, 17.12: on a server that does not sign, check_before_buy's POST with signed: false alone asks for nothing and is answered as without it, while signed: true or a nonce stays a 400 naming signing_off.",
+  "target": "apps/stocks-check-before-buy.mjs",
+  "runner": ["node", "apps/signed-verdicts-web.test.mjs"],
+  "mutations": [
+    {
+      "name": "signed false refused while off",
+      "find": "        if (!signed && !(ask === false && n === undefined)) return refuseOff()",
+      "replace": "        if (!signed) return refuseOff()",
+      "expect": "FAIL off: check_before_buy POST with signed: false"
+    },
+    {
+      "name": "signed false with a nonce answered while off",
+      "find": "        if (!signed && !(ask === false && n === undefined)) return refuseOff()",
+      "replace": "        if (!signed && ask !== false) return refuseOff()",
+      "expect": "FAIL ...POST with signed: false and a nonce: still signing_off"
+    }
+  ]
+}

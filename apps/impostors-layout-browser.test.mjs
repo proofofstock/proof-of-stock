@@ -146,8 +146,8 @@ const MEASURE = `(() => {
     ...cells.filter((el) => { const cs = getComputedStyle(el), ox = cs.overflowX; return ox !== 'visible' && ox !== 'auto' && ox !== 'scroll' && cs.textOverflow !== 'ellipsis' && el.scrollWidth > el.clientWidth + 1 }).map((el) => name(el) + ' cuts its own text')]
   // No "Bought by" or "Same deployer" column since 17.12 (owner: counts are public, not who bought each look-alike).
   const perRow = document.querySelectorAll('.ir-bought, .ir-dep').length
-  const subscribe = document.querySelector('#subscription')
-  const subWhole = Boolean(subscribe) && subscribe.getBoundingClientRect().right <= W + 1 && subscribe.scrollWidth <= subscribe.clientWidth + 1
+  const keyBox = document.querySelector('#key')
+  const subWhole = Boolean(keyBox) && keyBox.getBoundingClientRect().right <= W + 1 && keyBox.scrollWidth <= keyBox.clientWidth + 1
   const bar = document.querySelector('header') || document.body
   const head = [...bar.querySelectorAll('a, button')].filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden' })
   const headCut = head.map((el) => { const r = el.getBoundingClientRect(); return r.left < -1 || r.right > W + 1 ? name(el) + ' past the screen' : clippedBy(el) ? name(el) + ' cut by ' + clippedBy(el) : el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== 'visible' ? name(el) + ' text cut' : null }).filter(Boolean)
@@ -189,7 +189,7 @@ try {
     else check(`/impostors at ${w}: the table fits its box, or its box scrolls`, m.fits === true || m.wox === 'auto' || m.wox === 'scroll', JSON.stringify({ fits: m.fits, wox: m.wox }))
     if (desktop) check(`/impostors at ${w}: "Copies" stays on one line`, m.kindLines === false)
     check(`/impostors at ${w}: no "Bought by" or "Same deployer" cell`, m.perRow === 0, String(m.perRow))
-    check(`/impostors at ${w}: the subscription box is whole`, m.subWhole === true)
+    check(`/impostors at ${w}: the 30-day key box is whole`, m.subWhole === true)
     check(`/impostors at ${w}: every link and button of the header is whole`, m.head > 0 && m.headCut.length === 0, `${m.head} links; ` + m.headCut.join('; '))
     // Should a row ever be wider than its box (a longer name, a bigger number): the table is made wider than its box on
     // purpose, and the box must scroll it whole, holding its hidden labels inside, with the page still as wide as the

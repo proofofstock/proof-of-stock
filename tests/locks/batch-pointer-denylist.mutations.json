@@ -1,0 +1,16 @@
+{
+  "_finding": "Audit of #617: every list that stops points at the free batch check. The /denylist.json partial note names /api/verify with addresses= and its cap; dropping it must go red.",
+  "target": "apps/stocks-denylist.mjs",
+  "runner": [
+    "node",
+    "apps/impostors-public.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the denylist partial note drops the batch call",
+      "find": "/api/verify?chain=<chain>&addresses=<a,b,...> checks up to 50 at once, free.",
+      "replace": "/api/verify checks more at once.",
+      "expect": "FAIL /denylist.json: the window, its stated partial note naming the free batch check, and no hidden field"
+    }
+  ]
+}

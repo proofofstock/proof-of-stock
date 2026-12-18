@@ -64,6 +64,8 @@ Recipes for one task each.
   `/anchors/`.
 - [Embed a badge](how-to/embed-a-badge.md): the verdict for one token as an image on your page or README,
   from the token's passport or by hand.
+- [Embed the widget](how-to/embed-the-widget.md): one script tag puts the issuer's verdict, the full contract address
+  and the look-alike count on your own token pages; no cookies, no tracking, works under a strict CSP.
 - [Test your agent](how-to/test-your-agent.md): six buying tasks graded against the issuers' own lists, a result page and a
   badge for your users, and `scripts/agent-test-check.mjs` to check a result without trusting us.
 
@@ -87,7 +89,7 @@ Every field, tool and route.
 - [The token list, `/tokenlist.json`](reference/http-api.md#route-tokenlist): the issuer-listed tokens that trade in a
   pool, as a Uniswap token list for a wallet or DEX front end to import.
 - [The look-alike list, `/denylist.json`](reference/http-api.md#route-denylist): the look-alikes flagged right now
-  and first seen in the last 14 days (all of them with a partner key), in one file, for a wallet or security API to
+  and first seen in the last 14 days (30 days with a partner key; the file says it is partial), in one file, for a wallet or security API to
   warn before a swap.
 
 ## Explanation
@@ -106,6 +108,8 @@ Why it works the way it does.
 
 ## Also
 
+- [Guides](https://proofofstock.com/guides/): short answers to the questions people ask about tokenized stocks: how to
+  tell a fake one from the issuer's, where each issuer lists its contracts, and what a look-alike token is.
 - [The Demo Agent](https://proofofstock.com/demo): an agent searches the market for a stock by name and Proof of
   Stock tells the original from the rest, live in the browser; nothing is signed.
 - [Threat model](explanation/threat-model.md): who this service does not trust and what it does about each of them,

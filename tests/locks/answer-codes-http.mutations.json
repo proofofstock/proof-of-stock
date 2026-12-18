@@ -32,25 +32,25 @@
     },
     {
       "name": "a search by name on the web is do not buy",
-      "find": "codeFields(searchCodeOf(cov || {}, { exact: found.match === 'exact' || coExactOf(cov).length > 0, matches: found.matches.length + (cov?.co_issuer_matches?.length || 0), imitates: (cov?.impostor_matches?.length || 0) > 0 }))",
+      "find": "codeFields(searchCodeOf(cov || {}, { exact: found.match === 'exact' || coExactOf(cov).length > 0, matches: found.matches.length + (cov?.co_issuer_matches?.length || 0), imitates: (cov?.impostor_matches?.length || 0) > 0 || (cov?.impostor_matches_older || 0) > 0 }))",
       "replace": "codeFields(decisionCodeOf(cov || {}, found.match === 'exact' && found.matches.length > 0))",
       "expect": "FAIL /api/find: matches by name or prefix and no exact hit are name_match / check_before_buy"
     },
     {
       "name": "a one-chain search has no market block",
-      "find": "return { ...s.cov, ...extra(s.coMatches, s.impMatches), market } }",
-      "replace": "return { ...s.cov, ...extra(s.coMatches, s.impMatches) } }",
+      "find": "return { ...s.cov, ...extra(s.coMatches, s.impMatches, s.impOlder), market } }",
+      "replace": "return { ...s.cov, ...extra(s.coMatches, s.impMatches, s.impOlder) } }",
       "expect": "FAIL /api/find: an exact match is issuer_listed, none is not_listed"
     },
     {
       "name": "a search across chains has no market block",
-      "find": "coverage_by_chain: byChain, ...extra(Object.values(per).flatMap((s) => s.coMatches), Object.values(per).flatMap((s) => s.impMatches)), market }",
-      "replace": "coverage_by_chain: byChain, ...extra(Object.values(per).flatMap((s) => s.coMatches), Object.values(per).flatMap((s) => s.impMatches)) }",
+      "find": "coverage_by_chain: byChain, ...extra(Object.values(per).flatMap((s) => s.coMatches), Object.values(per).flatMap((s) => s.impMatches), Object.values(per).reduce((n, s) => n + s.impOlder, 0)), market }",
+      "replace": "coverage_by_chain: byChain, ...extra(Object.values(per).flatMap((s) => s.coMatches), Object.values(per).flatMap((s) => s.impMatches), Object.values(per).reduce((n, s) => n + s.impOlder, 0)) }",
       "expect": "FAIL /api/find across chains: name matches are name_match, none is not_listed, an exact one issuer_listed"
     },
     {
       "name": "a look-alike named exactly loses to name matches on the web",
-      "find": "imitates: (cov?.impostor_matches?.length || 0) > 0 }))",
+      "find": "imitates: (cov?.impostor_matches?.length || 0) > 0 || (cov?.impostor_matches_older || 0) > 0 }))",
       "replace": "imitates: false }))",
       "expect": "FAIL a query that is exactly a look-alike's symbol is imitates / do_not_buy"
     },

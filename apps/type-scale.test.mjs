@@ -54,7 +54,10 @@ console.log('pages rendered by the server bring no sizes of their own')
 const pagesDir = new URL('./', import.meta.url)
 const pageMods = fs.readdirSync(pagesDir).filter((f) => /^stocks-.*\.mjs$/.test(f) && !f.endsWith('.test.mjs'))
 // font-size= on an <svg> <text> (a badge, a share card) is a drawing's own unit, not page type.
-const inline = pageMods.filter((f) => /style="[^"]*font|<style[\s>]/.test(fs.readFileSync(new URL(f, pagesDir), 'utf8')))
+// The widget's frame (stocks-widget.mjs) is no page of this site: it is drawn inside other sites' pages, loads no file
+// of ours and carries its one style inline, pinned by hash in its own CSP. It has its own type, on its own scale.
+const FRAMES = new Set(['stocks-widget.mjs'])
+const inline = pageMods.filter((f) => !FRAMES.has(f) && /style="[^"]*font|<style[\s>]/.test(fs.readFileSync(new URL(f, pagesDir), 'utf8')))
 check('no page template carries an inline font style or a <style> block', pageMods.length > 10 && inline.length === 0, inline.join(','))
 
 console.log('docs prose: one step larger, on purpose')

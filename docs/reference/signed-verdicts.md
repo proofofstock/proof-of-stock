@@ -196,23 +196,26 @@ From [the repository](https://github.com/proofofstock/proof-of-stock); Node 20 o
 is never used. `--now <unix>` checks as of another time. A flag whose value is missing (an unset shell variable) is
 exit 4, never "no expectation".
 
-- `--expect-buy-ok`: exit 0 only for `action = buy_ok`. **Without it, exit 0 means the statement is ours and sound,
-  whatever it says**: a valid `impostor`, `do_not_buy` statement exits 0 too. A script that buys on exit 0 passes it.
+- Exit 0 is only ever a valid statement with `action = buy_ok`. A valid statement with any other action is exit 5, so
+  a script that buys on exit 0 fails closed with no flag. `--expect-buy-ok` turns that 5 into 1 (`expect_buy_ok`).
 - `--expect-nonce`: the nonce you sent; a statement made for another request, or with none, is invalid
   (`expect_nonce`).
 - `--allow-test-keys`: trust a key file whose `stage` is `test`. Every key served today is one.
 
 | exit | meaning |
 |---|---|
-| 0 | valid: signature, key, every rule, not expired |
+| 0 | valid: signature, key, every rule, not expired, and `action = buy_ok` |
 | 1 | invalid: malformed, an unknown enum, an extra or missing field, a bad or high-s signature, a wrong notice, a rule broken, a revoked key, issued more than 30 s in the future, or `--expect-*` not matched |
 | 2 | expired: everything else valid, and now > `expiresAt` + 30 |
 | 3 | unknown key: well formed, and the signature recovers an address that is not in the key file, or the key file is `stage: "test"` and `--allow-test-keys` was not given (`test_stage`) |
 | 4 | could not check: a missing or bad argument, the file or the key file could not be read, a key file that is not one, or anything else that went wrong |
+| 5 | valid, not a buy: everything as for 0, but the action is not `buy_ok` (`do_not_buy`, `ask_again_later`, `ask_human` and the rest) |
 
 The checks run in a fixed order so a worse fault is never hidden by a milder one: the shape, the signer, the key known
-(else 3), the key revoked or out of its window, the notice and every rule, the clock and the expectations, and expiry
-last. An invalid statement is 1 even when it has also expired.
+(else 3), the key revoked or out of its window, the notice and every rule, the clock and the expectations, expiry, and
+the action last. An invalid statement is 1 even when it has also expired; an expired one is 2 whatever its action. The
+library's `verifyVerdict` (and the golden vectors' expected exit) say 0 for any valid statement; the action is read by
+the command, and by a contract's `allowsBuy`.
 
 `--expect-token` and `--expect-chain` exist because the likeliest misuse is a valid statement about token A shown while
 buying token B. Always pass both.

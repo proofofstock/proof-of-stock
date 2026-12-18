@@ -1,0 +1,19 @@
+{
+  "_finding": "The case picture draws nothing of who bought one look-alike (owner, 17.12; the audit of #588 found the old card lock deleted with no replacement). A card handed a row with buyer fields must be byte-for-byte the card of the same row without them.",
+  "target": "apps/stocks-impostor-card.mjs",
+  "runner": ["node", "apps/impostor-buyers-web.test.mjs"],
+  "mutations": [
+    {
+      "name": "a bought line is drawn again from the row",
+      "find": "  // No \"bought by\" line any more (owner, 17.12): who bought one look-alike stays off the free lists, the totals are on the page.\n",
+      "replace": "  if (row.buyers) c.text('caps', `${row.buyers} WALLETS BOUGHT THIS FAKE`, W - pad, LAYOUT.case.bought, COLOURS.bad, { align: 'right' })\n",
+      "expect": "FAIL the case picture draws no purchase line"
+    },
+    {
+      "name": "the copies cell says who bought it",
+      "find": "copiesWords(row.kind, row.imitates), day(row.first_seen_at)",
+      "replace": "(row.buyers ? `${row.buyers} buyers` : copiesWords(row.kind, row.imitates)), day(row.first_seen_at)",
+      "expect": "FAIL the case picture draws no purchase line"
+    }
+  ]
+}

@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { alert, REMIND_MS } from '../lib/alert.mjs'
-import { evaluate, lastRun, THRESHOLDS, CO_LIST_START_GRACE_S } from './health-check.mjs'
+import { evaluate, lastRun, THRESHOLDS, CO_LIST_START_GRACE_S, sitemapChecks, SITEMAP_UNDATED_MAX } from './health-check.mjs'
 import { CO_LIST_RETRY_MS } from '../../evm/core/stocks/issuers.mjs'
 import { digestKind } from './alert-digest.mjs'
 import { shapeOf, mergeShapes, shapeChanges, OPTIONAL_PATHS } from '../../evm/core/stocks/shape.mjs'
@@ -61,6 +61,18 @@ console.log('the health rules')
   check('the code reader within its budget on the host\'s node: quiet, and the check clears', (() => { const c = coded({ ...day, host_calls: THRESHOLDS.code_reader_host_calls_day }); return bad(c).length === 0 && c.some((x) => x.key === 'code-reader-budget:base' && !x.bad) })())
   check('...over its budget: code-reader-budget, naming the day and the methods', (() => { const c = coded({ ...day, host_calls: THRESHOLDS.code_reader_host_calls_day + 1 }); const a = c.find((x) => x.key === 'code-reader-budget:base'); return bad(c).join() === 'code-reader-budget:base' && /2026-11-12/.test(a.text) && /eth_getStorageAt 3/.test(a.text) })())
   check('...a site without the field, or the reader off: no check at all', !evaluate({ status: { base: { ...fresh, code_reader: null }, robinhood: fresh }, runs: {}, now: NOW }).some((x) => x.key.startsWith('code-reader')) && !evaluate({ status: { base: { ...fresh }, robinhood: fresh }, runs: {}, now: NOW }).some((x) => x.key.startsWith('code-reader')) && !('code_reader' in fresh))
+  // The wallet scan (delta audit of #595): a scan's cost against the scans' budget, and tokens that do not answer.
+  const scanned = (ws) => evaluate({ status: { base: { ...fresh, wallet_scan: ws }, robinhood: fresh }, runs: {}, now: NOW })
+  const ws0 = { targets: 700, calls_per_scan: 10, budget_per_min: 600, client_share: 150, unread_tokens: [] }
+  check('a wallet scan within its share of the node budget, every token answering: quiet, and both checks clear', (() => { const c = scanned(ws0); return bad(c).length === 0 && c.some((x) => x.key === 'scan-cost:base' && !x.bad) && c.some((x) => x.key === 'scan-unread:base' && !x.bad) })())
+  check('...one scan past a quarter of the budget: scan-cost, naming the cost and the knob', (() => { const c = scanned({ ...ws0, targets: 15000, calls_per_scan: 153 }); const a = c.find((x) => x.key === 'scan-cost:base'); return bad(c).join() === 'scan-cost:base' && /153 node calls/.test(a.text) && /STP_SCAN_NODE_CALLS_PER_MIN/.test(a.text) })())
+  check('...past an eighth, below a client\'s quarter: scan-cost already, before any caller sees busy', bad(scanned({ ...ws0, targets: 7800, calls_per_scan: 80 })).join() === 'scan-cost:base')
+  const tok = '0x' + 'ab'.repeat(20)
+  check('...a token not answering balanceOf for over an hour: scan-unread, naming the contract', (() => { const c = scanned({ ...ws0, unread_tokens: [{ address: tok, since: new Date(NOW - 2 * 3600e3).toISOString(), misses_last_full_hour: 9 }] }); const a = c.find((x) => x.key === 'scan-unread:base'); return bad(c).join() === 'scan-unread:base' && a.text.includes(tok + ' 9 misses in the last whole hour since 10:00 UTC') })())
+  // What the server sends for a first miss at 11:50, read at 12:00: since 11:00, a whole hour back, one miss.
+  check('...for under an hour: quiet (a node\'s bad minute), though since, the hour of the miss, is an hour back', bad(scanned({ ...ws0, unread_tokens: [{ address: tok, since: new Date(NOW - 3600e3).toISOString(), misses_last_full_hour: 1 }] })).length === 0)
+  check('...the server\'s own failing_an_hour decides: true alerts with since only an hour back, false is quiet with since long back', bad(scanned({ ...ws0, unread_tokens: [{ address: tok, since: new Date(NOW - 3600e3).toISOString(), misses_last_full_hour: 0, failing_an_hour: true }] })).join() === 'scan-unread:base' && bad(scanned({ ...ws0, unread_tokens: [{ address: tok, since: new Date(NOW - 5 * 3600e3).toISOString(), misses_last_full_hour: 0, failing_an_hour: false }] })).length === 0)
+  check('...a site without the field: no scan check at all', !evaluate({ status: { base: fresh, robinhood: fresh }, runs: {}, now: NOW }).some((x) => x.key.startsWith('scan-')))
   check('the site not answering is an alert', bad(evaluate({ status: null, siteError: 'ECONNREFUSED', runs: {}, now: NOW })).includes('site:down'))
   const old = evaluate({ status: { base: { ...fresh, registry_age_s: THRESHOLDS.registry_age_s + 1 }, robinhood: fresh }, runs: {}, now: NOW })
   check('an issuer list older than 15 minutes is an alert that says the site answers "unavailable", never "not listed"', bad(old).join() === 'registry:base' && /never "not listed"/.test(old.find((c) => c.key === 'registry:base').text))
@@ -198,6 +210,18 @@ console.log('the chain mirror of the issuer list')
   said.length = 0
   mirrorChecks(put, 'Base', 'base', undefined, now)
   check('...and a chain without a mirror says nothing', said.length === 0)
+}
+
+console.log('the sitemap dating')
+{
+  const at = (undated, extra = {}) => sitemapChecks({ dating: { built: true, at: '2026-12-18T00:00:00Z', tickers: 120, undated, error: undated ? 'TypeError' : null, age_s: 60, ...extra } })
+  check('no build yet, no answer, or another shape: no check', sitemapChecks({ dating: { built: false } }).length === 0 && sitemapChecks({ dating: null }).length === 0 && sitemapChecks({ dating: { built: true, undated: '4' } }).length === 0)
+  check('a few undated pages are an odd ticker, not an alert', at(SITEMAP_UNDATED_MAX)[0].bad === false && at(0)[0].bad === false && at(0)[0].key === 'stale:sitemap-dates')
+  const bad = at(SITEMAP_UNDATED_MAX + 1)[0]
+  check('more than a few: an alert with the count of all and the error\'s class', bad.bad === true && bad.key === 'stale:sitemap-dates' && bad.text.includes(`${SITEMAP_UNDATED_MAX + 1} of 120 ticker pages`) && bad.text.includes('TypeError'), bad.text)
+  check('every ticker undated is an alert', at(120)[0].bad === true)
+  check('an error class from the site is cut to a plain word', !/[<>]/.test(at(50, { error: '<b>' + 'x'.repeat(90) })[0].text))
+  check('told in the daily message, not at once', digestKind('stale:sitemap-dates') === 'state')
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

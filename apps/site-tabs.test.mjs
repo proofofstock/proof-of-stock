@@ -50,7 +50,7 @@ console.log('the bar itself')
   check('every class the bar and the footer use is styled in style.css, which every page loads', [...new Set([...(bar + siteFoot()).matchAll(/class="([^"]+)"/g)].flatMap((m) => m[1].split(/\s+/)))].every((c) => new RegExp('\\.' + c + '[\\s{.:,\\[]').test(css)))
   check('the current tab is told to screen readers, not only drawn', /\.site-tab\[aria-current="page"\]/.test(css) && bar.includes('aria-current="page"'))
   // Owner, 09.12: a footer of four columns and one line, the same on every page.
-  const COLS = 'Product: Now, Impostors, Demo Agent, Check a token | Developers: Docs, API reference, Token list, Look-alike list, MCP tools, llms.txt, Connect your agent, Badge, Agent test | Trust: How we check, Proofs, Status, History, Security | Company: Legal, Contact, X, Telegram'
+  const COLS = 'Product: Now, Impostors, Demo Agent, Check a token, Guides | Developers: Docs, API reference, Token list, Look-alike list, MCP tools, llms.txt, Connect your agent, Badge, Widget, Agent test | Trust: How we check, Proofs, Status, History, Security | Company: Legal, Contact, X, Telegram'
   check('the footer: four columns in the owner\'s order, each with its links', FOOT_COLUMNS.map((c) => `${c.label}: ${c.links.map((l) => l.label).join(', ')}`).join(' | ') === COLS)
   check('the footer\'s bottom line', FOOT_LINE === '© Proof of Stock · Built on Base' && siteFoot().includes('<span class="sf-copy">© Proof of Stock · Built on Base</span>'))
   const company = Object.fromEntries(FOOT_COLUMNS[3].links.map((l) => [l.label, l.href]))
@@ -67,8 +67,10 @@ console.log('the bar fits: the button never hidden, the tabs never wrapped or sc
   // shown. One row from 901px (from 1101px beside the docs search box); below that the tabs take a row of their own.
   check('the button is never hidden by a rule', !/\.site-cta \{[^}]*display: none/.test(css) && !/\.site-cta[^{]*\{[^}]*visibility: hidden/.test(css))
   check('the tabs never wrap and never scroll sideways', /\.site-tabs \{[^}]*flex-wrap: nowrap;/.test(css) && !/\.site-tabs \{[^}]*overflow-x: auto/.test(css) && !/\.site-tabs \{ flex-wrap: wrap/.test(css))
-  check('below 900px the brand and the button share a row and the tabs take their own', /@media \(max-width: 900px\) \{\n  \.site-bar, \.site-bar\.has-extra \{ grid-template-columns: minmax\(0, 1fr\) auto; grid-template-areas: "brand cta" "tabs tabs" "extra extra";/.test(css))
-  check('beside the docs search box below 1100px the search takes a row under the tabs and the button', /@media \(max-width: 1100px\) \{\n  \.site-bar\.has-extra \{ grid-template-columns: auto minmax\(0, 1fr\) auto; grid-template-areas: "brand tabs cta" "extra extra extra";/.test(css))
+  check('below 900px the brand, the scan and the button share a row and the tabs take their own', /@media \(max-width: 900px\) \{\n  \.site-bar, \.site-bar\.has-extra \{ grid-template-columns: minmax\(0, 1fr\) auto auto; grid-template-areas: "brand scan cta" "tabs tabs tabs" "extra extra extra";/.test(css))
+  check('on a phone the scan takes a row of its own under the tabs, the whole width', /@media \(max-width: 560px\) \{\n  \.site-bar, \.site-bar\.has-extra \{ grid-template-columns: minmax\(0, 1fr\) auto; grid-template-areas: "brand cta" "tabs tabs" "scan scan" "extra extra"; \}/.test(css))
+  check('the scan is never hidden by a rule, and its words shorten only where the row is tight', !/\.site-scan \{[^}]*display: none/.test(css) && /@media \(max-width: 1240px\) and \(min-width: 901px\) \{ \.site-scan-long \{ display: none; \} \.site-scan-short \{ display: inline; \}/.test(css))
+  check('beside the docs search box below 1100px the search takes a row under the tabs, the scan and the button', /@media \(max-width: 1100px\) \{\n  \.site-bar\.has-extra \{ grid-template-columns: auto minmax\(0, 1fr\) auto auto; grid-template-areas: "brand tabs scan cta" "extra extra extra extra";/.test(css))
   check('on the narrowest phones the logo stands alone and the tabs tighten, so all four fit at 320px', /@media \(max-width: 360px\) \{ \.site-name \{ display: none; \} \.site-tab \{ padding: 8px 7px; font-size: var\(--fs-sm\); \} \}/.test(css))
   check('on a phone the bar scrolls away with the page', /@media \(max-width: 760px\) \{\n  \.site-bar, \.site-bar\.has-extra \{ position: static;/.test(css))
   check('docs: the sticky sidebar starts below the taller bar between a phone and a wide window', /@media \(max-width: 1100px\) and \(min-width: 901px\) \{ \.dx-side \{ top: 109px;/.test(docsCss) && /@media \(max-width: 900px\) and \(min-width: 761px\) \{ \.dx-side \{ top: 144px;/.test(docsCss))
@@ -131,6 +133,9 @@ try {
     const set = JSON.stringify({ home: abs(brandOf(bar) || '#none', p), tabs: tabs.map((t) => `${t.label}=${abs(t.href, p)}`), cta: cta && `${cta.text}=${abs(cta.href, p)}` })
     sets.set(p, set)
     check(`${p}: the four tabs in order and the button`, tabs.map((t) => t.label).join(',') === OWNER_TABS && cta?.text === '+ Connect your agent', set)
+    // The wallet scan (owner, 17.12): its entry on every page, between the tabs and the button, to /scan.
+    const scanA = (bar.match(/<a class="site-scan" href="([^"]*)"/) || [])[1]
+    check(`${p}: the "Scan a wallet" entry, between the tabs and the button, to /scan`, scanA && abs(scanA, p) === '/stocks/scan' && bar.indexOf('site-tabs') < bar.indexOf('site-scan') && bar.indexOf('site-scan') < bar.indexOf('site-cta'), String(scanA))
     check(`${p}: ${current || 'no tab'} marked, and only it`, tabs.filter((t) => t.current).map((t) => t.label).join() === (current ? TABS.find((t) => t.id === current).label : ''))
     // The footer set: each column's name and its links' words and targets as a browser resolves them, and the line.
     const footers = page.match(/<footer class="site-foot[ "]/g) || []

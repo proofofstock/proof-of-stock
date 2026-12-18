@@ -1,0 +1,46 @@
+{
+  "_finding": "Delta audit of #595: a wallet scan whose cost grows past its share of the node budget, or a token whose balanceOf stops answering, must reach the owner through stp-health before scans only answer busy or incomplete.",
+  "target": "scripts/stocks/health-check.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/health.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a heavy scan never told",
+      "find": "        const heavy = ws.calls_per_scan > ws.budget_per_min * SCAN_COST_ALERT_SHARE\n",
+      "replace": "        const heavy = ws.calls_per_scan > ws.budget_per_min\n",
+      "expect": "FAIL ...one scan past a quarter of the budget: scan-cost, naming the cost and the knob"
+    },
+    {
+      "name": "a token not answering never told",
+      "find": "        const stuck = ws.unread_tokens.filter((u) => typeof u.failing_an_hour === 'boolean' ? u.failing_an_hour : now - Date.parse(u.since) >= THRESHOLDS.scan_unread_token_s * 1000 + 3600_000)\n",
+      "replace": "        const stuck = []\n",
+      "expect": "FAIL ...a token not answering balanceOf for over an hour: scan-unread, naming the contract"
+    },
+    {
+      "name": "one failed read is an alert",
+      "find": "        const stuck = ws.unread_tokens.filter((u) => typeof u.failing_an_hour === 'boolean' ? u.failing_an_hour : now - Date.parse(u.since) >= THRESHOLDS.scan_unread_token_s * 1000 + 3600_000)\n",
+      "replace": "        const stuck = ws.unread_tokens\n",
+      "expect": "FAIL ...for under an hour: quiet (a node's bad minute), though since, the hour of the miss, is an hour back"
+    },
+    {
+      "name": "the hour since stands for not added",
+      "find": "        const stuck = ws.unread_tokens.filter((u) => typeof u.failing_an_hour === 'boolean' ? u.failing_an_hour : now - Date.parse(u.since) >= THRESHOLDS.scan_unread_token_s * 1000 + 3600_000)\n",
+      "replace": "        const stuck = ws.unread_tokens.filter((u) => typeof u.failing_an_hour === 'boolean' ? u.failing_an_hour : now - Date.parse(u.since) >= THRESHOLDS.scan_unread_token_s * 1000)\n",
+      "expect": "FAIL ...for under an hour: quiet (a node's bad minute), though since, the hour of the miss, is an hour back"
+    },
+    {
+      "name": "the server's failing_an_hour ignored",
+      "find": "        const stuck = ws.unread_tokens.filter((u) => typeof u.failing_an_hour === 'boolean' ? u.failing_an_hour : now - Date.parse(u.since) >= THRESHOLDS.scan_unread_token_s * 1000 + 3600_000)\n",
+      "replace": "        const stuck = ws.unread_tokens.filter((u) => now - Date.parse(u.since) >= THRESHOLDS.scan_unread_token_s * 1000 + 3600_000)\n",
+      "expect": "FAIL ...the server's own failing_an_hour decides: true alerts with since only an hour back, false is quiet with since long back"
+    },
+    {
+      "name": "the cost alert at a client's share",
+      "find": "        const heavy = ws.calls_per_scan > ws.budget_per_min * SCAN_COST_ALERT_SHARE\n",
+      "replace": "        const heavy = ws.calls_per_scan > ws.budget_per_min * SCAN_COST_ALERT_SHARE * 2\n",
+      "expect": "FAIL ...past an eighth, below a client's quarter: scan-cost already, before any caller sees busy"
+    }
+  ]
+}

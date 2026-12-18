@@ -1,6 +1,6 @@
 # MCP tools
 
-Thirteen read-only tools on a public MCP server. None of them trades, and none signs anything for a caller: the two that
+Fourteen read-only tools on a public MCP server. None of them trades, and none signs anything for a caller: the two that
 reach outside, [`simulate_buy`](#tool-simulate_buy) and [`check_before_buy`](#tool-check_before_buy), which runs it,
 ask an aggregator and a node for a quote and a dry run, and return no transaction. (The project
 holds two keys, on its own host: one writes nothing but our daily anchor, see [`verify_anchor`](#tool-verify_anchor);
@@ -24,6 +24,7 @@ schema carries an `examples` entry with a real listed token (Coinbase's TSLAc on
 - [`verify_stock_tokens`](#tool-verify_stock_tokens)
 - [`find_stock_token`](#tool-find_stock_token)
 - [`get_stock_passport`](#tool-get_stock_passport)
+- [`scan_wallet`](#tool-scan_wallet)
 - [`check_before_buy`](#tool-check_before_buy)
 - [`compare_venues`](#tool-compare_venues)
 - [`list_recent_impostors`](#tool-list_recent_impostors)
@@ -264,7 +265,7 @@ rule by rule, in the same order.
 | `slippage_bps` | no | 1 to 500, default 50 |
 | `wallet` | no | the buyer's **public** address: the dry run and the issuer's transfer rules for that wallet become rules too |
 | `policy` | no | an object of the fields below; any other name, and any fixed rule's name, is refused |
-| `signed` | no | `true`: the answer carries a `signed_verdict`. Offered only while signing is on; the cost is unchanged. Sent to a server that does not sign, -32602 naming `signing_off`, before any charge |
+| `signed` | no | `true`: the answer carries a `signed_verdict`, signed today by a test-stage key with no standing. Offered only while signing is on; the cost is unchanged. `true` sent to a server that does not sign is -32602 naming `signing_off`, before any charge; `false` alone asks for nothing and is answered as without it |
 | `nonce` | no | only with `signed: true` (alone, -32602): a fresh random `^0x[0-9a-f]{64}$`, signed in as `requestNonce`; published inside the statement, so never a key |
 
 | Policy field | Default | Rule |
@@ -361,7 +362,7 @@ curl -s https://proofofstock.com/mcp -H 'content-type: application/json' \
 |---|---|---|---|
 | `chain` | string | yes | `base` or `robinhood` |
 | `addresses` | string[] | yes | 1 to 50 items, each `^0x[0-9a-fA-F]{40}$` |
-| `signed` | boolean | no | `true`: each result carries a `signed_verdict`. Offered only while signing is on; sent to a server that does not sign, -32602 naming `signing_off`. See [Keep a signed verdict](../how-to/keep-a-signed-verdict.md) |
+| `signed` | boolean | no | `true`: each result carries a `signed_verdict`, signed today by a test-stage key with no standing. Offered only while signing is on; `true` sent to a server that does not sign is -32602 naming `signing_off`, `false` alone is answered as without it. See [Keep a signed verdict](../how-to/keep-a-signed-verdict.md) |
 | `nonce` | string | no | only with `signed: true`: a fresh random `^0x[0-9a-f]{64}$`, signed into each statement as `requestNonce`; never a key |
 
 ### Output
@@ -619,6 +620,51 @@ fraction (`0.0025`).
 
 24 hours of readings. Readings are recorded every 900 s; `latest` is a recorded reading, not a live quote. Past the
 window `latest` is `null` and `notes` has `reading_stale`.
+
+---
+
+<a id="tool-scan_wallet"></a>
+## `scan_wallet`
+
+**When to call it:** Call when you are given a wallet and need to know what it holds in tokenized stocks: is any of it a look-alike, or is each the issuer's own token? Returns wallet_verdict (clean, lookalike, mixed, empty or incomplete) and per holding the ticker, token_address, listed true or false and, for a look-alike, real_address.
+
+**Example arguments:** `{"wallet":"0x000000000000000000000000000000000000dead","chain":"base"}`
+
+What a wallet holds in tokenized stocks, and whether any of it is a look-alike. At one block, it reads the wallet's
+balance of every stock token on the issuers' own lists and every look-alike on [our published list](./http-api.md#route-impostors),
+on Base, Robinhood Chain or both (`chain`: `base`, `robinhood` or `both`, the default). Each token held is then
+judged exactly as [`verify_stock_tokens`](#tool-verify_stock_tokens) judges it. The same scan is on the site at
+[/scan](https://proofofstock.com/scan), and over HTTP as [`POST /api/scan_wallet`](./http-api.md#route-scan-wallet).
+
+```bash
+curl -s https://proofofstock.com/mcp -H 'content-type: application/json' \
+  -d '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"scan_wallet","arguments":{"wallet":"0x000000000000000000000000000000000000dead","chain":"base"}}}'
+```
+
+### Output
+
+`structuredContent` (and the JSON text block) carries the answer below; the first text block is its `summary`.
+
+| Field | Meaning |
+|---|---|
+| `wallet_verdict` | A closed list. `clean`: every holding read is on its issuer's own list. `lookalike`: at least one holding is on our look-alike list (it stands even when the scan is not complete). `mixed`: a holding is on neither list, or its listing is held (no verdict for it). `empty`: none of the known tokens is held. `incomplete`: a chain asked for was not scanned, or a token on it did not answer, so neither `clean` nor `empty` is given. `clean` and `empty` are always about the tokens we know, read at one block |
+| `complete`, `not_scanned` | `complete` is `false` when a chain asked for could not be scanned or a token on it did not answer; `not_scanned` names the chains, and `chains` says why (`list_unavailable`, `node_unavailable`, `busy`) |
+| `chains.<chain>.unread`, `counts.unread` | The tokens whose own contract gave no balance (a revert, or an answer that is not one word): not read, and the verdict is `incomplete` |
+| `chains.<chain>.unread_lookalikes`, `counts.unread_lookalikes` | Those of them on our look-alike list: one may be in this wallet, and the summary says so |
+| `holdings[]` | One per token held: `chain`, `ticker`, `token_address`, `listed` (`true`, `false`, or `null` when the listing is held), `state` (`original`, `lookalike`, `unlisted`, `unknown`), `code` (`issuer_listed`, `imitates`, `not_listed`, `cannot_tell`), `amount` (in whole tokens, a string) and `passport`. A look-alike adds `imitates`, `real_address` (the issuer's real token), `real_passport` and `report`. A look-alike's own symbol and name are never given: they are its creator's text |
+| `known_limit` | Only tokens we know are read. A token we have never seen, or a look-alike flagged after the scan, is not read, so `clean` and `empty` are about those tokens, not the whole wallet. Each balance is the answer of that token's own contract: one that does not answer makes the verdict `incomplete`; one that answers falsely cannot be told from here |
+
+### Errors
+
+A wallet that is not `0x` and 40 hex characters is refused by the schema (`bad_arguments`): an ENS name must be resolved by the caller first. No chain scanned (the
+lists not fresh, the node not answering, or the node busy): `isError`, `code: "unavailable"`, and the units go back.
+**Busy** means the scans' own budget of node calls this minute is spent, or this caller already holds a quarter of it (a
+caller holding nothing may always take one scan): every chain asked for is reserved together, so a busy scan reads no
+chain. Slow down to a scan or two a minute and ask again.
+
+### Limits
+
+15 units of the free minute, as [`simulate_buy`](#tool-simulate_buy) with a wallet. **The wallet.** It is sent in a JSON body only, never a URL: a URL is written to request logs, so a `GET` that carries `wallet` or `address` is refused (400) with the reason, and nothing from the URL is said back. The wallet is read on the chain through our own node and kept nowhere: not in a log line, a visit count or the answer (the caller knows it). A usage row records that a scan was asked, never of what.
 
 ---
 

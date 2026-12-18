@@ -1,0 +1,270 @@
+// scan.js: /scan, the wallet scan (apps/stocks-scan-page.mjs). Sends the wallet to POST api/scan in a JSON body and
+// draws the answer as it streams in (apps/stocks-wallet-scan.mjs): the contracts read in batches, each holding found,
+// compared with the issuer's list, then its verdict, then the whole wallet's.
+//
+// The drawing follows the stream: a batch of contracts lights when the server has read it, a row appears when its
+// balance came back, its verdict when the server sent it. Each step is held on screen for a moment so an eye can follow
+// it (STEP_MS), never longer than the work and never by a timer of its own. Under prefers-reduced-motion every step is
+// drawn at once.
+//
+// The wallet goes in one request body and nowhere else: not the page's address, not the history, not the visit counter
+// (which is told only that a scan ended, and how, as a kind: clean, lookalike, mixed, empty, error).
+(() => {
+  const $ = (id) => document.getElementById(id)
+  const root = $('sc'), form = $('sc-form'), input = $('sc-wallet'), go = $('sc-go'), err = $('sc-err')
+  if (!root || !form || !window.fetch) return
+  const stage = $('sc-stage'), phase = $('sc-phase'), count = $('sc-count'), scope = $('sc-scope'), verdict = $('sc-verdict'), rows = $('sc-rows'), foot = $('sc-foot'), again = $('sc-again')
+  const still = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches
+  const ADDRESS = /^0x[0-9a-fA-F]{40}$/
+  const CHAIN = { base: 'Base', robinhood: 'Robinhood Chain' }
+  const ISSUER_OF = { base: 'Coinbase', robinhood: 'Robinhood' }
+  const STEP_MS = { batch: 260, found: 320, compare: 420, verdict: 260 }
+  const sleep = (ms) => (still() ? Promise.resolve() : new Promise((r) => setTimeout(r, ms)))
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e }
+  const act = (v) => document.dispatchEvent(new CustomEvent('pos:act', { detail: { x: 'scan', v } }))
+  const short = (a) => a.slice(0, 6) + '…' + a.slice(-4)
+  // A token's symbol as the issuer writes it (NVDAc on Coinbase's list) and the share's ticker it names.
+  const tickerOf = (s) => String(s || '').replace(/c$/, '')
+
+  // ---- the form ----------------------------------------------------------------------------------------------------
+  const showErr = (m) => { err.textContent = m; err.hidden = !m; input.setAttribute('aria-invalid', m ? 'true' : 'false') }
+  input.addEventListener('input', () => { if (!err.hidden) showErr('') })
+  let running = false
+  form.addEventListener('submit', (e) => {
+    e.preventDefault()
+    if (running) return
+    const w = input.value.trim()
+    if (!w) return showErr('Paste a wallet address first: 0x followed by 40 characters.')
+    if (/\.eth$/i.test(w)) return showErr('Paste the 0x address itself: names like .eth are not looked up here.')
+    if (!ADDRESS.test(w)) return showErr('That is not a wallet address: it should be 0x followed by 40 characters (0-9, a-f).')
+    showErr('')
+    const chain = (form.querySelector('input[name="chain"]:checked') || {}).value || 'both'
+    run(w, chain)
+  })
+  $('sc-again-btn').addEventListener('click', () => { stage.hidden = true; again.hidden = true; root.classList.remove('is-scanning', 'is-done'); input.value = ''; input.focus() })
+
+  // ---- the scene: one grid per chain, a cell per contract read ----------------------------------------------------------
+  const scenes = new Map() // chain → { box, cells, of, done, hits: [], pending: [] }
+  function sceneFor (chain, of) {
+    const box = el('div', 'sc-chain-scope')
+    box.dataset.chain = chain
+    const head = el('div', 'sc-scope-head')
+    head.append(el('span', 'sc-scope-chain', CHAIN[chain]), el('span', 'sc-scope-n', `0 / ${of}`))
+    box.append(head)
+    const s = { chain, box, of, done: 0, n: head.lastChild, cells: [], pending: [] }
+    {
+      const grid = el('div', 'sc-grid')
+      // One cell per contract read: what the server reads is what lights.
+      const frag = document.createDocumentFragment()
+      for (let i = 0; i < of; i++) frag.append(el('i', 'sc-cell'))
+      grid.append(frag)
+      grid.style.setProperty('--n', String(of))
+      s.cells = grid.children
+      box.append(grid)
+    }
+    scope.append(box)
+    scenes.set(chain, s)
+    return s
+  }
+  async function drawBatch (s, from, to, hits, miss = []) {
+    s.done = to
+    s.n.textContent = `${to} / ${s.of}`
+    phase.textContent = `Reading ${CHAIN[s.chain]}: ${to} of ${s.of} contracts`
+    {
+      for (let i = from; i < to; i++) { const c = s.cells[i]; if (c) { c.classList.add('read'); c.style.setProperty('--d', String((i - from) / Math.max(1, to - from))) } }
+      for (const h of hits) s.cells[h] && s.cells[h].classList.add('hit')
+      for (const m of miss) s.cells[m] && s.cells[m].classList.add('miss')
+    }
+    await sleep(STEP_MS.batch)
+  }
+
+  // ---- the rows ------------------------------------------------------------------------------------------------------
+  const CHECK = '<svg viewBox="0 0 40 40" class="sc-mark" aria-hidden="true"><circle class="sc-mark-ring" cx="20" cy="20" r="17"/><path class="sc-mark-tick" d="M12.5 20.5l5 5 10-11"/></svg>'
+  const CROSS = '<svg viewBox="0 0 40 40" class="sc-mark" aria-hidden="true"><path class="sc-mark-ring" d="M13 4h14l9 9v14l-9 9H13l-9-9V13z"/><path class="sc-mark-tick" d="M14.5 14.5l11 11M25.5 14.5l-11 11"/></svg>'
+  const QUERY = '<svg viewBox="0 0 40 40" class="sc-mark" aria-hidden="true"><circle class="sc-mark-ring" cx="20" cy="20" r="17"/><path class="sc-mark-tick" d="M15.5 16a4.5 4.5 0 1 1 6.3 4.1c-1.2.6-1.8 1.4-1.8 2.7v1M20 28.6v.2"/></svg>'
+  const DOT = '<svg viewBox="0 0 40 40" class="sc-mark" aria-hidden="true"><circle class="sc-mark-ring" cx="20" cy="20" r="17"/><path class="sc-mark-tick" d="M13 20h14"/></svg>'
+  function placeholder (chain) {
+    const li = el('li', 'sc-row is-reading')
+    li.dataset.chain = chain
+    li.innerHTML = '<span class="sc-row-mark"><span class="sc-spin" aria-hidden="true"></span></span><span class="sc-row-main"><span class="sc-sk sc-sk-t"></span><span class="sc-sk sc-sk-n"></span></span><span class="sc-row-state"></span>'
+    li.querySelector('.sc-row-state').textContent = 'Balance found · reading the token'
+    rows.append(li)
+    return li
+  }
+  const link = (href, text, cls = 'sc-link') => { const a = el('a', cls, text); a.href = href; return a }
+  function fill (li, h) {
+    const mark = li.querySelector('.sc-row-mark'), main = li.querySelector('.sc-row-main'), state = li.querySelector('.sc-row-state')
+    li.className = 'sc-row is-' + h.state
+    main.textContent = ''
+    const chainTag = el('span', 'sc-tag sc-tag-chain', CHAIN[h.chain])
+    if (h.state === 'original') {
+      mark.innerHTML = CHECK
+      const t = el('span', 'sc-row-t'); t.append(el('b', 'sc-tick', tickerOf(h.symbol) || '?'), el('span', 'sc-sym', h.symbol || ''))
+      const n = el('span', 'sc-row-n', h.name || '');
+      main.append(t, n)
+      state.textContent = ''
+      state.append(el('span', 'sc-state-word', 'Original'), el('span', 'sc-state-sub', `on ${h.issuer || ISSUER_OF[h.chain]}'s list`))
+      li.append(meta(h, chainTag, [link(h.passport, 'Passport')]))
+    } else if (h.state === 'lookalike') {
+      mark.innerHTML = CROSS
+      const t = el('span', 'sc-row-t'); t.append(el('b', 'sc-tick', h.imitates ? 'Imitates ' + h.imitates : 'Copies an issuer\'s naming'))
+      main.append(t, el('span', 'sc-row-n', `Not ${ISSUER_OF[h.chain]}'s token: contract ${short(h.address)}`))
+      state.textContent = ''
+      state.append(el('span', 'sc-state-word', 'Look-alike'), el('span', 'sc-state-sub', 'not on the issuer\'s list'))
+      const links = [link(h.report, 'In the Impostor Report')]
+      if (h.original_passport) links.unshift(link(h.original_passport, 'The real ' + (h.imitates || 'token')))
+      li.append(meta(h, chainTag, links))
+    } else if (h.state === 'unlisted') {
+      mark.innerHTML = DOT
+      main.append(el('b', 'sc-tick', 'Not on an issuer\'s list'), el('span', 'sc-row-n', `Contract ${short(h.address)}: not called a fake, and not a stock token we can vouch for`))
+      state.textContent = ''
+      state.append(el('span', 'sc-state-word', 'Unlisted'), el('span', 'sc-state-sub', h.other_chain ? `listed on ${CHAIN[h.other_chain]}, not here` : 'neither original nor flagged'))
+      li.append(meta(h, chainTag, [link(h.passport, 'Passport')]))
+    } else {
+      mark.innerHTML = QUERY
+      main.append(el('b', 'sc-tick', 'Cannot be confirmed yet'), el('span', 'sc-row-n', `Contract ${short(h.address)}: ${/^newly_listed|listing_burst|chain_unconfirmed|awaiting/.test(h.reason || '') ? 'a new listing, still being checked' : 'the issuer\'s list could not be read just now'}`))
+      state.textContent = ''
+      state.append(el('span', 'sc-state-word', 'Unknown'), el('span', 'sc-state-sub', 'ask again later'))
+      li.append(meta(h, chainTag, [link(h.passport, 'Passport')]))
+    }
+  }
+  function meta (h, chainTag, links) {
+    const m = el('span', 'sc-row-meta')
+    m.append(chainTag)
+    if (h.amount) m.append(el('span', 'sc-amt', h.amount))
+    for (const a of links) m.append(a)
+    return m
+  }
+
+  // ---- the verdict ---------------------------------------------------------------------------------------------------
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
+  function finish (sum, errors) {
+    const n = sum.original + sum.lookalike + sum.unlisted + sum.unknown
+    const scanned = Object.entries(sum.chains || {}).filter(([, c]) => !c.error).map(([c]) => CHAIN[c])
+    const asked = Object.keys(sum.chains || {}).length, unread = sum.unread || 0
+    // Not everything asked for was read: never clean or empty about it (audit of #595); a look-alike found still says so.
+    const partial = scanned.length < asked || unread > 0
+    let kind, title, sub
+    if (!scanned.length) { kind = 'error'; title = 'We could not scan right now.'; sub = 'Nothing was read, so nothing is called clean. Try again in a minute.' }
+    else if (sum.lookalike) { kind = 'lookalike'; title = sum.lookalike === 1 ? 'A look-alike is in this wallet.' : `${sum.lookalike} look-alikes are in this wallet.`; sub = `${plural(sum.lookalike, 'token copies', 'tokens copy')} a real stock and ${sum.lookalike === 1 ? 'is' : 'are'} not the issuer's. ${sum.original ? plural(sum.original, 'other is', 'others are') + ' original.' : ''}` }
+    else if (partial) { kind = 'incomplete'; title = 'Not the whole answer.'; sub = `We could not read everything we know on this wallet, so it is not called clean. ${sum.original ? 'Of what was read, ' + plural(sum.original, 'token is', 'tokens are') + ' on the issuer\'s own list' + (sum.unlisted + sum.unknown ? ', and ' + plural(sum.unlisted + sum.unknown, 'is', 'are') + ' on neither list' : '') + '.' : sum.unlisted + sum.unknown ? 'Of what was read, ' + plural(sum.unlisted + sum.unknown, 'token is', 'tokens are') + ' on neither list.' : 'Nothing was found in what was read.'} Scan again in a minute.` }
+    else if (!n) { kind = 'empty'; title = 'No tokenized stocks here.'; sub = `This wallet holds none of the ${sum.read} stock tokens and look-alikes we know on ${scanned.join(' and ')}. A token we have never seen, or a look-alike flagged later, is not read.` }
+    else if (sum.unlisted || sum.unknown) { kind = 'mixed'; title = sum.original ? 'Original, with a token we cannot vouch for.' : 'Nothing we can vouch for.'; sub = `${sum.original ? plural(sum.original, 'token is', 'tokens are') + ' on the issuer\'s own list; ' : ''}${plural(sum.unlisted + sum.unknown, 'is', 'are')} not, and ${sum.unlisted + sum.unknown === 1 ? 'is' : 'are'} not on our look-alike list either.` }
+    else { kind = 'clean'; title = 'Everything here is original.'; sub = `${plural(sum.original, 'tokenized stock', 'tokenized stocks')}, each on its issuer's own list. No look-alike among the tokens we know.` }
+    verdict.className = 'sc-verdict is-' + kind
+    verdict.textContent = ''
+    const seal = el('span', 'sc-seal'); seal.setAttribute('aria-hidden', 'true')
+    seal.innerHTML = kind === 'clean' ? CHECK : kind === 'lookalike' ? CROSS : kind === 'empty' ? DOT : QUERY
+    const words = el('div', 'sc-verdict-words'); words.append(el('p', 'sc-verdict-t', title), el('p', 'sc-verdict-s', sub))
+    verdict.append(seal, words)
+    verdict.hidden = false
+    const notes = []
+    for (const [c, e] of errors) notes.push(`${CHAIN[c]} was not scanned: ${e === 'busy' ? 'the chain reader is busy' : e === 'list_unavailable' ? 'the issuer\'s list or the look-alike list could not be read just now' : 'the chain did not answer'}; try again in a minute.`)
+    if (unread) notes.push(`${plural(unread, 'token', 'tokens')} did not answer the chain read (${unread === 1 ? 'its' : 'their'} own contract gave no balance), so ${unread === 1 ? 'it was' : 'they were'} not read.${sum.unread_lookalikes ? ' ' + (sum.unread_lookalikes === 1 ? 'One of them is a look-alike we flagged: it may be in this wallet.' : sum.unread_lookalikes + ' of them are look-alikes we flagged: they may be in this wallet.') : ''}`)
+    if (scanned.length) notes.push(`Read ${sum.read} contracts on ${scanned.join(' and ')} at one block: every issuer's stock token and every look-alike we have flagged. A token we have never seen is not read.`)
+    foot.textContent = notes.join(' ')
+    phase.textContent = kind === 'error' ? 'Scan stopped.' : 'Scan finished.'
+    count.textContent = ''
+    root.classList.remove('is-scanning'); root.classList.add('is-done', 'v-' + kind)
+    again.hidden = false
+    verdict.focus({ preventScroll: true })
+    verdict.scrollIntoView({ block: 'start', behavior: still() ? 'auto' : 'smooth' })
+    act(kind)
+  }
+
+  // ---- the run: read the stream into a queue, draw the queue ---------------------------------------------------------
+  // The longest a scan may take before the page gives up on it: the server's budget and some time to answer.
+  const SCAN_TIMEOUT_MS = 45000
+  async function run (wallet, chain) {
+    running = true
+    try { await scan(wallet, chain) } catch (_) {
+      stage.hidden = true; root.classList.remove('is-scanning')
+      showErr('The scan stopped. Try again.')
+    } finally { running = false; go.disabled = false }
+  }
+  async function scan (wallet, chain) {
+    go.disabled = true
+    root.classList.remove('is-done', 'v-clean', 'v-lookalike', 'v-mixed', 'v-empty', 'v-incomplete', 'v-error')
+    root.classList.add('is-scanning')
+    scenes.clear(); scope.textContent = ''; rows.textContent = ''; verdict.hidden = true; foot.textContent = ''; again.hidden = true
+    stage.hidden = false
+    phase.textContent = 'Reaching the chain…'
+    count.textContent = ''
+    stage.scrollIntoView({ block: 'start', behavior: still() ? 'auto' : 'smooth' })
+    const queue = [], errors = []
+    let wake = null, ended = false
+    let started = false // a line has come: a stream cut after it ends without its verdict, and is said so below
+    const push = (o) => { if (o.t !== 'refused') started = true; queue.push(o); if (wake) { wake(); wake = null } }
+    const next = async () => { while (!queue.length && !ended) await new Promise((r) => { wake = r }); return queue.shift() }
+    const ctl = new AbortController()
+    const timer = setTimeout(() => ctl.abort(), SCAN_TIMEOUT_MS)
+    const reader = (async () => {
+      try {
+        const r = await fetch('api/scan', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ wallet, chain }), credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', signal: ctl.signal })
+        if (!r.ok) {
+          let j = {}; try { j = await r.json() } catch (_) {}
+          push({ t: 'refused', status: r.status, error: j.error || '' })
+          return
+        }
+        const rd = r.body.getReader(), dec = new TextDecoder()
+        let buf = ''
+        for (;;) {
+          const { done, value } = await rd.read()
+          if (done) break
+          buf += dec.decode(value, { stream: true })
+          let i
+          while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 1); if (line.trim()) { try { push(JSON.parse(line)) } catch (_) {} } }
+        }
+      } catch (_) { if (!started) push({ t: 'refused', status: 0, error: '' }) } finally { clearTimeout(timer); ended = true; if (wake) { wake(); wake = null } }
+    })()
+    let sum = null, refused = false
+    const waiting = new Map() // chain → placeholders in the order their holdings will come
+    for (;;) {
+      const o = await next()
+      if (!o) break
+      if (o.t === 'refused') {
+        stage.hidden = true; root.classList.remove('is-scanning')
+        showErr(o.status === 429 ? 'A few scans a minute are free, and this one is past them: wait a minute and scan again.' : o.status === 400 && o.error ? o.error.replace(/^./, (c) => c.toUpperCase()) + '.' : 'The scan could not reach the server. Check the connection and try again.')
+        act('error')
+        refused = true
+        break
+      }
+      if (o.t === 'chain') {
+        const s = sceneFor(o.chain, o.targets)
+        phase.textContent = `Reading ${CHAIN[o.chain]}: the issuers' stock tokens and the look-alikes we know`
+        count.textContent = `${o.targets} contracts`
+        await sleep(STEP_MS.batch)
+        void s
+      } else if (o.t === 'read') {
+        const s = scenes.get(o.chain)
+        if (!s) continue
+        const from = s.done
+        await drawBatch(s, from, o.done, o.hits || [], o.unread || [])
+        const list = waiting.get(o.chain) || []
+        for (const _ of o.hits || []) { list.push(placeholder(o.chain)); await sleep(STEP_MS.found) }
+        waiting.set(o.chain, list)
+        count.textContent = rows.children.length ? plural(rows.children.length, 'holding', 'holdings') + ' found' : ''
+      } else if (o.t === 'holding') {
+        const list = waiting.get(o.chain) || []
+        const li = list.shift() || placeholder(o.chain)
+        phase.textContent = `Comparing with ${ISSUER_OF[o.chain]}'s own list and the look-alike list`
+        li.classList.add('is-comparing')
+        li.querySelector('.sc-row-state').textContent = 'Comparing with the issuer\'s list'
+        await sleep(STEP_MS.compare)
+        fill(li, o)
+        await sleep(STEP_MS.verdict)
+      } else if (o.t === 'chain_error') {
+        errors.push([o.chain, o.error])
+        const s = scenes.get(o.chain) || sceneFor(o.chain, 0)
+        s.box.classList.add('is-failed')
+      } else if (o.t === 'done') {
+        sum = o
+      }
+    }
+    await reader
+    if (refused) return
+    // No end line (the connection cut, the time ran out): nothing is called clean, the scan is said to have stopped.
+    if (!sum || sum.error) finish({ original: 0, lookalike: 0, unlisted: 0, unknown: 0, read: 0, unread: 0, chains: {} }, errors)
+    else finish(sum, errors)
+  }
+})()

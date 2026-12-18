@@ -32,6 +32,13 @@ export const TABS = Object.freeze([
 /** The one primary button: the one-click MCP install on the landing (#402, #446). */
 export const CTA = Object.freeze({ label: 'Connect your agent', href: '#mcp' })
 
+/**
+ * The wallet scan (owner, 17.12: a funnel in the bar's empty right side): an action, drawn as one, between the tabs and
+ * the call. A visitor pastes a wallet and sees whether the stock tokens in it are the issuers' own (/scan). Plain words,
+ * never "checker" (owner rule).
+ */
+export const SCAN = Object.freeze({ id: 'scan', label: 'Scan a wallet', short: 'Scan', href: 'scan' })
+
 /** Which tab a docs page (its path under docs/) is under: all of them are under Docs since 09.12. */
 export const tabOfDoc = () => 'docs'
 
@@ -48,6 +55,17 @@ export function siteTabs ({ current, root = './' }) {
 }
 
 /**
+ * The scan's entry in the bar: a radar mark and the words, marked as the page when /scan is open. The short word is for
+ * the narrow widths, where the bar's CSS shows it instead (the link's name stays the whole phrase).
+ * @param {object} p
+ * @param {string|null} p.current
+ * @param {string} [p.root]
+ */
+export function siteScan ({ current, root = './' }) {
+  return `<a class="site-scan" href="${esc(root + SCAN.href)}" aria-label="${esc(SCAN.label)}"${current === SCAN.id ? ' aria-current="page"' : ''}><span class="site-scan-radar" aria-hidden="true"></span><span class="site-scan-long" aria-hidden="true">${esc(SCAN.label)}</span><span class="site-scan-short" aria-hidden="true">${esc(SCAN.short)}</span></a>`
+}
+
+/**
  * The whole bar: the brand (home), the tabs, an optional slot (the docs search box) and the call to connect an agent.
  * @param {object} p
  * @param {string|null} p.current
@@ -58,6 +76,7 @@ export function siteBar ({ current, root = './', extra = '' }) {
   return `<header class="site-bar${extra ? ' has-extra' : ''}">
     <a class="site-brand" href="${esc(root)}" aria-label="Proof of Stock, home"><span class="site-logo" aria-hidden="true"></span><span class="site-name">Proof of Stock</span></a>
     ${siteTabs({ current, root })}${extra ? `\n    <div class="site-extra">${extra}</div>` : ''}
+    ${siteScan({ current, root })}
     <a class="site-cta" href="${esc(root + CTA.href)}"><span aria-hidden="true">+</span> ${esc(CTA.label)}</a>
   </header>`
 }
@@ -75,6 +94,8 @@ export const FOOT_COLUMNS = Object.freeze([
     Object.freeze({ id: 'demo', label: 'Demo Agent', href: 'demo' }),
     // The check on the home page: the terminal where a person pastes an address or a ticker.
     Object.freeze({ id: 'check', label: 'Check a token', href: '#terminal' }),
+    // Short answers to the questions people type about tokenized stocks (search work, 17.12): apps/stocks-guides.mjs.
+    Object.freeze({ id: 'guides', label: 'Guides', href: 'guides/' }),
   ]) }),
   Object.freeze({ label: 'Developers', links: Object.freeze([
     Object.freeze({ id: 'docs', label: 'Docs', href: 'docs/' }),
@@ -89,6 +110,8 @@ export const FOOT_COLUMNS = Object.freeze([
     Object.freeze({ id: 'connect', label: 'Connect your agent', href: '#mcp' }),
     // The verdict on an address as an image to embed (/badge.svg), by its how-to.
     Object.freeze({ id: 'badge', label: 'Badge', href: 'docs/how-to/embed-a-badge.md', title: '/badge.svg: the verdict on an address as an image to embed' }),
+    // The same verdict as a card on a partner's own token page (/widget, apps/stocks-widget-page.mjs).
+    Object.freeze({ id: 'widget', label: 'Widget', href: 'widget', title: 'widget.js: the verdict as a card on your own token pages' }),
     Object.freeze({ id: 'agent-test', label: 'Agent test', href: 'agent-test' }),
   ]) }),
   Object.freeze({ label: 'Trust', links: Object.freeze([

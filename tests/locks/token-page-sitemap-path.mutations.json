@@ -1,0 +1,16 @@
+{
+  "_finding": "Outside review, 18.12: a ticker page dated itself for the sitemap on every render, reading every list and the delistings; a throw there would turn the main page into a 500. Only the sitemap build dates a share.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/seo-structure.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the ticker page dates itself for the sitemap again",
+      "find": "      const lookalikes = cardLookalikesOf(T, versions)\n      const faq = tokenFaq",
+      "replace": "      const lookalikes = cardLookalikesOf(T, versions)\n      tokenChangedDay(T, { versions, lookalikes }, t)\n      const faq = tokenFaq",
+      "expect": "FAIL tokenPageOf never calls the sitemap dating"
+    }
+  ]
+}

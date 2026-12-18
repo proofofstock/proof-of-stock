@@ -1,0 +1,16 @@
+{
+  "_finding": "Owner 18.12, \"hide below 3\", on /api/impostors: each chain's bought goes through boughtPublic.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/impostor-buyers-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the API publishes a chain's bought as it is",
+      "find": "bought: boughtPublic(boughtTotals(stats, items.map((i) => i.address))), bought_as_of:",
+      "replace": "bought: boughtTotals(stats, items.map((i) => i.address)), bought_as_of:",
+      "expect": "FAIL /api/impostors: a chain with 1 or 2 bought look-alikes says \"fewer than 3\", no figure; the other chain as it was"
+    }
+  ]
+}

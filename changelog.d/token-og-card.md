@@ -7,7 +7,7 @@
   - At most 20 fresh drawings a minute. Past that, or without the picture's assets, the site's shared picture as before.
   - No contract address is drawn: a shortened one can be matched by a vanity address, and a screenshot of the card would
     then vouch for a fake. The address stays on the page, where it can be copied.
-  - "No look-alike flagged" is drawn only when every chain's issuer list and every chain's look-alike list (younger than
+  - "None flagged in the last 14 days" is drawn only when every chain's issuer list and every chain's look-alike list (younger than
     three hours) was read; otherwise the line says not checked and the badge is never green.
   - A picture lost from memory or disk is drawn again at most once every ten minutes per share.
 - **A weekly Impostor Report digest, drafted for the owner** (`scripts/outreach/impostor-digest.mjs`): the post in

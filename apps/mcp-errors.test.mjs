@@ -52,10 +52,10 @@ const HTTP_ONLY = new Set([
   "'paid passes are not enabled'", // /api/pass
   "'no anchor directory on this server'", "'no anchor written yet'", '`no Base transaction in the last ${Math.min(days.length, 4)} anchors`', // /anchors/ routes
   "'too many requests, try again in a minute'", '`too many failed payments from this client; try again in ${waitM} minute${waitM === 1 ? \'\' : \'s\'}`', // the HTTP rate limit
-  '`${what} are kept for the subscription; the last ${CASES_FREE_DAYS} days are free`', // /api/history/cases, older events without a partner key
+  '`${what} need a 30-day key; the last ${CASES_FREE_DAYS} days are free`', // /api/history/cases, older events without a partner key
   "'the history series is sold with paid passes, which are not enabled on this server'", "'the series could not be read; no credits were spent'",
   "'POST one JSON-RPC message; this server offers no SSE stream'", "'POST the arguments as a JSON body, with nothing in the URL'",
-  "'method not allowed'", "'not found'", "'the picture is not ready; try again in a minute'", "'no such page'", "'internal error'", // HTTP framing
+  "'method not allowed'", "'not found'", "'the picture is not ready; try again in a minute'", "'no such page'", "'no such guide'", "'internal error'", // HTTP framing
   '`the ${t.missing.join(\' and \')} issuer list has not been read in the last ${REGISTRY_FRESH_S / 60} minutes; no token list is given from an old copy`',
   "'the token list failed its own schema check and is withheld'", '`the ${unread.join(\' and \')} list of flags could not be checked against the issuer list right now`',
   "'the list failed its own check and is withheld'", "'no list with this hash: neither read recently nor in the archive'", // /tokenlist, /denylist, /lists
@@ -66,6 +66,8 @@ const HTTP_ONLY = new Set([
   '`webhooks need a partner key in the ${KEY_HEADER} header; ask hello@proofofstock.com`', // /api/signals/webhooks
   "'pass address or ticker, not both'", "'ticker must be 1 to 16 letters, digits, dots or dashes (TSLA, TSLAc or an ISIN); with a company name, ask /api/find for the address'", // /api/passport?ticker= (the MCP tool says its own)
   "'date must be YYYY-MM-DD'", // history.registry: the archive tool checks the date first
+  // The wallet scan's routes (/api/scan for the page, /api/scan_wallet for programs): the MCP tool scan_wallet says its own.
+  "'POST {\"wallet\":\"0x…\",\"chain\":\"base\"} as a JSON body'", "'send the wallet in a JSON body, with nothing in the URL'", "'a scan reads the chain for you, and a few a minute are free; wait a minute and scan again'", "'scan_failed'", "'POST {\"wallet\":\"0x…\",\"chain\":\"base\"} as a JSON body; chain may be base, robinhood or both'", "'the scan failed; try again in a minute'",
 ])
 // None by prefix: the payment of unknown outcome and the pass out of credits are on the MCP list (outside review of #511).
 const HTTP_ONLY_PREFIX = []

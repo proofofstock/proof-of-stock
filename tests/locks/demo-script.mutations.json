@@ -137,6 +137,36 @@
       "find": "node.dataset.fallback = 'market_search'",
       "replace": "node.dataset.fallback = ''",
       "expect": "FAIL a market search that is out is drawn as out, marked for the canary"
+    },
+    {
+      "name": "the fakes ignore the cap",
+      "find": "Math.min(3, max - shown.length)",
+      "replace": "3",
+      "expect": "FAIL the cap is the cap"
+    },
+    {
+      "name": "the original is not put first",
+      "find": "  const shown = of('original').slice(0, max)\n",
+      "replace": "  const shown = []\n",
+      "expect": "FAIL ...the original first"
+    },
+    {
+      "name": "repeats of one symbol come before distinct fakes",
+      "find": "shown.push(...[...distinct, ...repeats].slice(",
+      "replace": "shown.push(...of('fake').slice(",
+      "expect": "FAIL ...then three fakes, distinct symbols before repeats of one"
+    },
+    {
+      "name": "a hidden original is not counted",
+      "find": "  for (const v of verdicts) if (!shown.includes(v)) hidden[kind(v)]++",
+      "replace": "  for (const v of verdicts) if (!shown.includes(v) && kind(v) !== 'original') hidden[kind(v)]++",
+      "expect": "FAIL ...and the count holds whatever the kinds"
+    },
+    {
+      "name": "the short list counts verdicts, not the rows drawn",
+      "find": "  const verdicts = rows.map((a) => given.find((v) => v && v.address === a) || { address: a })\n",
+      "replace": "  const verdicts = given\n",
+      "expect": "FAIL the rows decide"
     }
   ]
 }

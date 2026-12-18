@@ -1,0 +1,20 @@
+{
+  "_finding": "Search work (17.12): every page the sitemap lists answers 200 and none is noindex, by meta tag or by header.",
+  "target": "apps/stocks-guides.mjs",
+  "runner": ["node", "apps/seo-structure.test.mjs"],
+  "mutations": [
+    {
+      "name": "a listed page is noindex",
+      "find": "<meta name=\"theme-color\" content=\"#050608\">",
+      "replace": "<meta name=\"robots\" content=\"noindex\"><meta name=\"theme-color\" content=\"#050608\">",
+      "occurrences": 2,
+      "expect": "FAIL none is noindex, by meta tag or by header"
+    },
+    {
+      "name": "a listed page is not served",
+      "find": "export const guideOf = (slug) => GUIDES.find((g) => g.slug === slug) || null",
+      "replace": "export const guideOf = (slug) => null",
+      "expect": "FAIL answers 200"
+    }
+  ]
+}

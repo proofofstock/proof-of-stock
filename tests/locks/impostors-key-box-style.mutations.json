@@ -1,0 +1,16 @@
+{
+  "_finding": "Audit of #617: the key box carries class ir-key; the stylesheet must style that class, or the box renders unstyled with every test green.",
+  "target": "apps/stocks-web/impostors.css",
+  "runner": [
+    "node",
+    "apps/impostors-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the stylesheet loses the key box class",
+      "find": ".ir-key { margin: 18px 0 0;",
+      "replace": ".ir-subscribe { margin: 18px 0 0;",
+      "expect": "FAIL the key box: its anchor and heading, one payment, no renewal, the contact, the free batch, no plan by the month, and styled"
+    }
+  ]
+}

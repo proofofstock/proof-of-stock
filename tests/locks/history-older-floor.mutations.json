@@ -35,6 +35,12 @@
       "find": "export const CASES_KEY_DAYS = 30",
       "replace": "export const CASES_KEY_DAYS = 3650",
       "expect": "FAIL with full, the key's 30 days, newest first, and never older"
+    },
+    {
+      "name": "a key's request before its window says nothing",
+      "find": "const beyondWindow = full && ((since != null && start < kf) || (end !== Infinity && end <= kf))",
+      "replace": "const beyondWindow = false",
+      "expect": "FAIL a key asking before its window: beyond_window true; inside it: false"
     }
   ]
 }

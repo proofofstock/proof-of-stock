@@ -3,7 +3,7 @@
 //
 // Run: node apps/stocks-seo.test.mjs
 
-import { robotsTxt, AI_CRAWLERS, sitemapXml, sitemapUrls, MAIN_SECTIONS, SITEMAP_DOCS, docUrl, homeJsonLd, docJsonLd, pageJsonLd, CONTACT_EMAIL } from './stocks-seo.mjs'
+import { robotsTxt, AI_CRAWLERS, sitemapXml, sitemapUrls, sitemapFiles, SITEMAP_PART_MAX, RELEASE_PAGES, MAIN_SECTIONS, SITEMAP_DOCS, docUrl, homeJsonLd, docJsonLd, pageJsonLd, CONTACT_EMAIL } from './stocks-seo.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -48,6 +48,21 @@ console.log('sitemap')
   check('XML is escaped and each URL is listed once', x.includes('<loc>https://proofofstock.com/?a=1&amp;b=&lt;2&gt;</loc>') && (x.match(/<url>/g) || []).length === 2 && x.includes('<lastmod>2026-11-11</lastmod>'))
   check('the urlset is the sitemaps.org one', /^<\?xml version="1\.0" encoding="UTF-8"\?>\n<urlset xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9">\n/.test(x) && x.trimEnd().endsWith('</urlset>'))
   check('no released date and no build day, no lastmod', !sitemapXml(sitemapUrls({ site: SITE, docs: ['README.md', 'reference/tools.md'] })).includes('lastmod'))
+  // Search work, 17.12: a lastmod is when the page changed, never in the future, never the build day for a page that did not change.
+  const dated = sitemapUrls({ site: SITE, docs: ['README.md', 'reference/tools.md'], released: '2026-12-20', today: '2026-12-17', tickers: ['NVDA', 'TSLA'], tokenDates: new Map([['NVDA', '2026-12-01'], ['TSLA', '2027-01-01']]), impostorsAt: '2026-12-15', guides: [{ path: '/guides/', lastmod: '2026-12-17' }, { path: '/guides/x', lastmod: '2026-12-10' }] })
+  const at = (p) => dated.find((u) => u.loc === SITE + p)?.lastmod
+  check('no lastmod is after the day the sitemap is built: a release dated ahead and a token date ahead both become that day', dated.every((u) => !u.lastmod || u.lastmod <= '2026-12-17') && at('/') === '2026-12-17' && at('/token/TSLA') === '2026-12-17', JSON.stringify(dated.filter((u) => u.lastmod > '2026-12-17')))
+  check('a ticker page carries the day its listing or verdict changed, not the build day', at('/token/NVDA') === '2026-12-01')
+  check('a ticker page with no known date carries none', sitemapUrls({ site: SITE, docs: [], today: '2026-12-17', tickers: ['AMD'], tokenDates: new Map() }).find((u) => u.loc.endsWith('/token/AMD')).lastmod === null)
+  check('the Impostor Report carries the day its newest look-alike was first seen; /now, /history and /status the build day', at('/impostors') === '2026-12-15' && ['/now', '/history', '/status'].every((p) => at(p) === '2026-12-17'))
+  check('the agent test\'s explainer is listed (its result pages are not), and each guide with the day it was checked', RELEASE_PAGES.includes('/agent-test') && dated.some((u) => u.loc === SITE + '/agent-test') && dated.some((u) => u.loc === SITE + '/widget') && at('/guides/x') === '2026-12-10' && at('/guides/') === '2026-12-17')
+  check('there is no /terminal page and no case page to list', !dated.some((u) => /\/terminal|\/agent-test\/|token=/.test(u.loc)))
+  const many = Array.from({ length: 2501 }, (_, i) => ({ loc: `${SITE}/token/T${i}`, lastmod: i === 5 ? '2026-12-09' : '2026-12-01' }))
+  const split = sitemapFiles(SITE, many, 1000)
+  check('past the part size the sitemap is an index of parts, each URL in exactly one', split.index && split.parts.length === 3 && split.parts.reduce((n, x) => n + (x.match(/<url>/g) || []).length, 0) === 2501 && /<sitemapindex xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9">/.test(split.index))
+  check('...the index names each part by its absolute URL with the newest lastmod of its own URLs', split.index.includes(`<sitemap><loc>${SITE}/sitemap-1.xml</loc><lastmod>2026-12-09</lastmod></sitemap>`) && split.index.includes(`<loc>${SITE}/sitemap-3.xml</loc>`))
+  const one = sitemapFiles(SITE, many.slice(0, 10))
+  check('under the part size it is one urlset and no index', one.index === null && one.parts.length === 1 && one.parts[0].includes('<urlset') && SITEMAP_PART_MAX >= 1000 && SITEMAP_PART_MAX <= 50000)
   check('docUrl: README.md is the docs home', docUrl(SITE, 'README.md') === SITE + '/docs/' && docUrl(SITE, 'legal.md') === SITE + '/docs/legal.md')
 }
 

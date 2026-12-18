@@ -23,6 +23,12 @@
       "find": "    if (signedTool && !offered && (Object.hasOwn(args, 'signed') || Object.hasOwn(args, 'nonce'))) return error(",
       "replace": "    if (false) return error(",
       "expect": "FAIL off: verify_stock_tokens over MCP with signed: -32602 naming signing_off"
+    },
+    {
+      "name": "signed false refused while off",
+      "find": "    if (signedTool && !offered && args.signed === false && !Object.hasOwn(args, 'nonce')) delete args.signed\n",
+      "replace": "",
+      "expect": "FAIL off: verify_stock_tokens over MCP with signed: false"
     }
   ]
 }

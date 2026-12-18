@@ -71,6 +71,30 @@
       "find": "    const rowOk = tones.rows[i] === 'ok'",
       "replace": "    const rowOk = r.status === 'listed' && !v.unchecked.length",
       "expect": "FAIL the drawn row status is green"
+    },
+    {
+      "name": "a co-issuer source not read at all left out of what was not read",
+      "find": "x.chain}`) : ['Co-issuer lists']),",
+      "replace": "x.chain}`) : []),",
+      "expect": "FAIL the co-issuer source not read at all"
+    },
+    {
+      "name": "none flagged claimed without its window",
+      "find": "if (n === 0) return `None flagged ${span}`",
+      "replace": "if (n === 0) return 'No look-alike flagged'",
+      "expect": "FAIL a look-alike list not given is \"not checked\", never a zero"
+    },
+    {
+      "name": "none flagged drawn green",
+      "find": "v.lookalikes == null ? COLOURS.warn : COLOURS.dim",
+      "replace": "v.lookalikes == null ? COLOURS.warn : COLOURS.ok",
+      "expect": "FAIL \"None flagged in the last 14 days\" is not drawn green"
+    },
+    {
+      "name": "draw stamps ahead of the clock kept",
+      "find": "if (tn - draws[i] > 60e3 || draws[i] > tn) draws.splice(i, 1)",
+      "replace": "if (tn - draws[i] > 60e3) draws.splice(i, 1)",
+      "expect": "FAIL a clock stepped back does not keep the budget spent"
     }
   ]
 }

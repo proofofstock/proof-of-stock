@@ -1,0 +1,244 @@
+{
+  "_finding": "Owner, 17.12: the widget goes on other people's token pages before the outreach letters. It must never say green on a list that is not fresh, never send us anything of the host page but the chain, the address or ticker and the theme, never load anything from a third party, never print a shortened address as identity, and stay under 10 KB gzipped.",
+  "target": "apps/stocks-widget.mjs",
+  "runner": [
+    "node",
+    "apps/widget.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a stale list_proof no longer turns the card amber",
+      "find": "  if (lp?.stale === true) return false\n  const age",
+      "replace": "  const age",
+      "expect": "FAIL a listed answer from a list whose last read failed is amber, never green"
+    },
+    {
+      "name": "a list past the freshness window is still green",
+      "find": "age < 0 || age > REGISTRY_FRESH_S) return false",
+      "replace": "age < 0) return false",
+      "expect": "FAIL ...and one from a list older than the freshness window is amber too"
+    },
+    {
+      "name": "an unavailable answer is shown green",
+      "find": "const amber = (head, detail, extra = {}) => ({ ...base, state: 'unavailable', tone: 'amber',",
+      "replace": "const amber = (head, detail, extra = {}) => ({ ...base, state: 'unavailable', tone: 'green',",
+      "expect": "FAIL an answer that could not be given is amber"
+    },
+    {
+      "name": "the script sends the host page's URL",
+      "find": "    if (t != null) q += '&ticker=' + encodeURIComponent(t)\n",
+      "replace": "    if (t != null) q += '&ticker=' + encodeURIComponent(t)\n    q += '&page=' + encodeURIComponent(document.URL)\n",
+      "expect": "FAIL nothing of the host page reaches it"
+    },
+    {
+      "name": "the script sends the host's cookies",
+      "find": "    if (t != null) q += '&ticker=' + encodeURIComponent(t)\n",
+      "replace": "    if (t != null) q += '&ticker=' + encodeURIComponent(t)\n    q += '&c=' + encodeURIComponent(document.cookie)\n",
+      "expect": "FAIL nothing of the host page reaches it"
+    },
+    {
+      "name": "the frame is asked for with the host's referrer",
+      "find": "    f.referrerPolicy = 'no-referrer'\n",
+      "replace": "",
+      "expect": "FAIL the frame is asked for with no referrer"
+    },
+    {
+      "name": "the frame may act as the host's origin",
+      "find": "export const WIDGET_SANDBOX = 'allow-scripts allow-popups allow-popups-to-escape-sandbox'",
+      "replace": "export const WIDGET_SANDBOX = 'allow-scripts allow-popups allow-popups-to-escape-sandbox allow-same-origin allow-top-navigation'",
+      "expect": "FAIL the frame is sandboxed without same-origin, top navigation or forms"
+    },
+    {
+      "name": "the script loads a third party",
+      "find": "  document.addEventListener('pos-widget:scan', scan)\n",
+      "replace": "  document.addEventListener('pos-widget:scan', scan)\n  fetch('https://stats.example.com/hit')\n",
+      "expect": "FAIL it fetches nothing itself"
+    },
+    {
+      "name": "the frame's style loads a font from a third party",
+      "find": "html,body{background:var(--bg);color:var(--fg);font:13px/1.4 system-ui,",
+      "replace": "@import url(https://fonts.example.com/x.css);html,body{background:var(--bg);color:var(--fg);font:13px/1.4 system-ui,",
+      "expect": "FAIL ...its style loads nothing: no url(), no @import, no address"
+    },
+    {
+      "name": "the card prints a shortened address",
+      "find": "<code id=\"addr\" title=\"The full contract address\">${esc(m.address)}</code>",
+      "replace": "<code id=\"addr\" title=\"The full contract address\">${esc(m.address.slice(0, 6) + '…' + m.address.slice(-4))}</code>",
+      "expect": "FAIL the frame for a listed token is green, with the full checksummed address and a copy button"
+    },
+    {
+      "name": "the address is shown lowercased, not checksummed",
+      "find": "const addr = ADDRESS.test(asked) ? checksumAddress(asked) : null",
+      "replace": "const addr = ADDRESS.test(asked) ? asked : null",
+      "expect": "FAIL ...and its full checksummed address"
+    },
+    {
+      "name": "the look-alike count reaches past the free window",
+      "find": "  const from = now - WIDGET_WINDOW_DAYS * 86400e3\n",
+      "replace": "  const from = now - 3650 * 86400e3\n",
+      "expect": "FAIL it counts look-alikes of this token first seen in the last 14 days, no older"
+    },
+    {
+      "name": "the size cap is lifted past 10 KB",
+      "find": "export const WIDGET_GZIP_MAX = 10 * 1024",
+      "replace": "export const WIDGET_GZIP_MAX = 10 * 1024 * 0 + 1000",
+      "expect": "FAIL it is under 1000 bytes gzipped"
+    },
+    {
+      "name": "the frame's CSP allows inline code without a hash",
+      "find": "export const WIDGET_FRAME_CSP = `default-src 'none'; style-src ${sha(FRAME_CSS)}; script-src ${sha(FRAME_JS)};",
+      "replace": "export const WIDGET_FRAME_CSP = `default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline';",
+      "expect": "FAIL ...its own CSP loads nothing: default-src none, style and script by hash only"
+    },
+    {
+      "name": "an answer with no list age counts as fresh",
+      "find": "if (typeof age !== 'number' || !Number.isFinite(age) || age < 0 || age > REGISTRY_FRESH_S) return false",
+      "replace": "if (Number.isFinite(age) && age > REGISTRY_FRESH_S) return false",
+      "expect": "FAIL an answer with no list age, a null one or a non-number one is amber"
+    },
+    {
+      "name": "freshness is not judged again when the card is drawn",
+      "find": "return !Number.isFinite(readAt) || ((now - readAt) / 1000 <= REGISTRY_FRESH_S && readAt - now <= CLOCK_SKEW_MS)",
+      "replace": "return true",
+      "expect": "FAIL a fresh age in an answer drawn after its list went old is amber"
+    },
+    {
+      "name": "an ok answer on hold gets a verdict",
+      "find": "if (b.held === true || ticker?.held === true) return amber(",
+      "replace": "if (false) return amber(",
+      "expect": "FAIL an ok answer on hold is amber, listed or flagged"
+    },
+    {
+      "name": "an answer about another address is shown",
+      "find": "if (String(b.address || '').toLowerCase() !== asked || (b.chain != null && b.chain !== chain)) return amber(",
+      "replace": "if (false) return amber(",
+      "expect": "FAIL an answer about another address is amber"
+    },
+    {
+      "name": "a verdict from no list read is grey",
+      "find": "if (!checked.length) return amber(",
+      "replace": "if (false) return amber(",
+      "expect": "FAIL an ok answer from no list read is amber, never grey"
+    },
+    {
+      "name": "a chain is looked up through the prototype",
+      "find": "  if (!own(WIDGET_CHAINS, chain)) return { theme, error: 'bad_chain' }",
+      "replace": "  if (!WIDGET_CHAINS[chain]) return { theme, error: 'bad_chain' }",
+      "expect": "FAIL a chain that is a property of every object is no chain"
+    },
+    {
+      "name": "any ticker refusal is grey",
+      "find": "if (ticker.refusal !== 'ticker_not_exact' || !proven) return amber(",
+      "replace": "if (false) return amber(",
+      "expect": "FAIL ...any other refusal, or a stale list behind it, is amber"
+    },
+    {
+      "name": "past the limit the card says it is embedded wrong",
+      "find": "  if (limited) return amber(",
+      "replace": "  if (false) return amber(",
+      "expect": "FAIL past the limit: amber, \"Too many checks just now\""
+    },
+    {
+      "name": "a stalled look-alike list still counts 0",
+      "find": "if (generatedAt !== undefined && (!Number.isFinite(g) || now - g > WIDGET_LOOKALIKE_STALE_H * 3600e3)) return { error: 'stale' }",
+      "replace": "",
+      "expect": "FAIL a list not written in the last 48 hours is no count"
+    },
+    {
+      "name": "the card never asks again",
+      "find": "<body data-refresh=\"${refreshOf(m)}\"${backsOff(m) ? ' data-backoff' : ''}>",
+      "replace": "<body>",
+      "expect": "FAIL the frame asks again"
+    },
+    {
+      "name": "the tone is printed unchecked",
+      "find": "<div class=\"c ${esc(own(MARK, m.tone) ? m.tone : 'amber')}\"",
+      "replace": "<div class=\"c ${m.tone}\"",
+      "expect": "FAIL no markup from any field reaches the page"
+    },
+    {
+      "name": "removed cards are kept and resized",
+      "find": "      if (frames[i].isConnected === false) { frames.splice(i, 1); continue }\n",
+      "replace": "",
+      "expect": "FAIL a card the page took away is forgotten"
+    },
+    {
+      "name": "the banner prints the origin raw",
+      "find": "const shown = String(origin).replace(/\\/+$/, '').replace(/[^A-Za-z0-9:/.@_-]/g, '')",
+      "replace": "const shown = String(origin).replace(/\\/+$/, '')",
+      "expect": "FAIL the banner comment cannot be broken out of by an odd origin"
+    },
+    {
+      "name": "a ticker's grey needs no fresh list proof",
+      "find": "const proven = listProof && listProof.stale !== true && Number.isFinite(readAt) && (now - readAt) / 1000 <= REGISTRY_FRESH_S && readAt - now <= CLOCK_SKEW_MS",
+      "replace": "const proven = listProof?.stale !== true",
+      "expect": "FAIL ...but with no list proof, no read time, or a list read past the window at drawing time, amber"
+    },
+    {
+      "name": "a wrong embed asks again every minute",
+      "find": "  if (m.error) return WIDGET_REFRESH_S.embed\n",
+      "replace": "",
+      "expect": "FAIL a wrong embed never asks again"
+    },
+    {
+      "name": "a card past the limit does not back off",
+      "find": "  if (m.error === WIDGET_RATE_LIMITED || m.error === 'ticker_ambiguous') return WIDGET_REFRESH_S.limited\n",
+      "replace": "",
+      "expect": "FAIL a wrong embed never asks again; a card past the limit, or an ambiguous ticker, backs off"
+    },
+    {
+      "name": "a refresh of 0 sets a 0-ms timer",
+      "find": "if(r>0&&r<=86400)setTimeout(",
+      "replace": "if(r>=0)setTimeout(",
+      "expect": "FAIL the frame's own code, run: a wrong embed (data-refresh 0) sets no timer and never reloads"
+    },
+    {
+      "name": "every card asks on the same beat (no jitter)",
+      "find": "*(1-${WIDGET_REFRESH_JITTER}+2*${WIDGET_REFRESH_JITTER}*Math.random())",
+      "replace": "",
+      "expect": "FAIL every wait is spread at random"
+    },
+    {
+      "name": "a card past the limit never doubles its wait",
+      "find": "*Math.pow(2,k)",
+      "replace": "",
+      "expect": "FAIL a card past the limit backs off: 300 s, 600, 1200"
+    },
+    {
+      "name": "the back-off has no cap",
+      "find": "k=w?Math.min(+w[1]+1,${WIDGET_BACKOFF_MAX}):0",
+      "replace": "k=w?+w[1]+1:0",
+      "expect": "FAIL a card past the limit backs off: 300 s, 600, 1200, then stays at the cap"
+    },
+    {
+      "name": "an answer does not start the back-off over",
+      "find": "else if(w)window.name='';",
+      "replace": "",
+      "expect": "FAIL ...and once an answer comes, the next refusal starts at 300 s again"
+    },
+    {
+      "name": "the card past the limit is not marked to back off",
+      "find": "${backsOff(m) ? ' data-backoff' : ''}",
+      "replace": "",
+      "expect": "FAIL a card past the limit backs off"
+    },
+    {
+      "name": "a read time far ahead of our clock still proves a fresh list",
+      "find": "((now - readAt) / 1000 <= REGISTRY_FRESH_S && readAt - now <= CLOCK_SKEW_MS)",
+      "replace": "(now - readAt) / 1000 <= REGISTRY_FRESH_S",
+      "expect": "FAIL a list read time a day ahead of our clock is no proof"
+    },
+    {
+      "name": "a ticker's grey believes a read time a day ahead",
+      "find": "(now - readAt) / 1000 <= REGISTRY_FRESH_S && readAt - now <= CLOCK_SKEW_MS\n",
+      "replace": "(now - readAt) / 1000 <= REGISTRY_FRESH_S\n",
+      "expect": "FAIL a list read time a day ahead of our clock is no proof"
+    },
+    {
+      "name": "every amber card backs off",
+      "find": "export const backsOff = (m) => m.tone === 'amber' && m.error === WIDGET_RATE_LIMITED",
+      "replace": "export const backsOff = (m) => m.tone === 'amber'",
+      "expect": "FAIL ...only a card past the limit backs off"
+    }
+  ]
+}

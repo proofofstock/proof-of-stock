@@ -1,0 +1,28 @@
+{
+  "_finding": "Outside review, 18.12: a ticker whose sitemap dating throws gets no lastmod; a throw for every ticker dropped them all without a word. The build counts them, the site serves the count, stp-health alerts past a few.",
+  "target": "apps/stocks-token-lastmod.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-token-lastmod.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a ticker that throws is not counted",
+      "find": "undated++; error ??=",
+      "replace": "error ??=",
+      "expect": "FAIL ...and is counted, with the error's class, never its message"
+    },
+    {
+      "name": "the error's message is kept, address and all",
+      "find": "String(e && e.name || 'Error')",
+      "replace": "String(e && e.message || 'Error')",
+      "expect": "FAIL ...and is counted, with the error's class, never its message"
+    },
+    {
+      "name": "a ticker that throws gets a made-up date",
+      "find": "      return [T, null]",
+      "replace": "      return [T, '1970-01-01']",
+      "expect": "FAIL one that throws gets no date; the rest keep theirs"
+    }
+  ]
+}

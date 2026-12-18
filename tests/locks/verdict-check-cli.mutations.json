@@ -35,6 +35,12 @@
       "find": "  try { readKeySet(keys) } catch (_) { return { exit: COULD_NOT_CHECK, lines: ['could not check: the key file is not a key file (keyset_invalid)'] } }\n",
       "replace": "",
       "expect": "FAIL a key file that is JSON null: exit 4, never Node's own exit 1"
+    },
+    {
+      "name": "a valid non-buy exits 0",
+      "find": "const exit = r.exit === 0 && statement.message.action !== 'buy_ok' ? NOT_A_BUY : r.exit",
+      "replace": "const exit = r.exit",
+      "expect": "FAIL a valid statement that does not allow a buy: exit 5"
     }
   ]
 }

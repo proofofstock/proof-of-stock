@@ -22,7 +22,7 @@
 //   vanity address in hours, and a screenshot of the card would then vouch for a fake; the whole address is unreadable
 //   in a preview. The picture shows the ticker, the issuers, the chains and our verdict; the address is on the page,
 //   where it can be copied. The address stays in the verdict, so a contract the issuer rotates is a new link.
-// ⚠ NO ALL-CLEAR FROM A LIST NOT READ. "No look-alike flagged" is drawn only when every chain's issuer list and every
+// ⚠ NO ALL-CLEAR FROM A LIST NOT READ. "None flagged in the last 14 days" is drawn only when every chain's issuer list and every
 //   chain's look-alike list was read lately; otherwise the line says not checked, and the badge is never green.
 
 import fs from 'node:fs'
@@ -68,6 +68,7 @@ const ISSUER_LABEL = Object.freeze(/** @type {Record<string, string>} */ ({ coin
 /** What the cache accepts as a ticker, and so as part of a file name: the page's own, one regex for both. */
 export { TICKER_RE } from './stocks-token-page.mjs'
 import { TICKER_RE } from './stocks-token-page.mjs'
+import { PUBLIC_WINDOW_DAYS } from './stocks-impostors-public.mjs'
 
 /**
  * The verdict, a closed set (trust rigor, 12.12: closed enums, never free text in a field a machine reads):
@@ -166,11 +167,15 @@ export function uncheckedWords (/** @type {string[]} */ u) {
   return u.length === 1 ? `${u[0]} not checked now` : `${u.length} lists not checked now`
 }
 
-/** The look-alike line under the badge, in our words. */
+/**
+ * The look-alike line under the badge, in our words. The count covers look-alikes first seen in the public window only
+ * (owner, 17.12), so the words say so: an older look-alike still traded is not in it (outside audit, 17.12).
+ */
 export function lookalikeWords (/** @type {number | null} */ n) {
   if (n == null) return 'Look-alikes: not checked right now'
-  if (n === 0) return 'No look-alike flagged'
-  return n === 1 ? '1 look-alike flagged' : `${n} look-alikes flagged`
+  const span = `in the last ${PUBLIC_WINDOW_DAYS} days`
+  if (n === 0) return `None flagged ${span}`
+  return n === 1 ? `1 look-alike flagged ${span}` : `${n} look-alikes flagged ${span}`
 }
 
 /** What the picture says, for og:image:alt and twitter:image:alt. */
@@ -361,7 +366,9 @@ export function createTokenCards ({ dir = null, host, now = Date.now, assets: a 
       // A clock stepped back is no reason to wait: only a redraw in the last REDRAW_EVERY_MS, by this clock, holds.
       if (last !== undefined && tn >= last && tn - last < REDRAW_EVERY_MS) return null
     } else redrawn.delete(t) // a new verdict starts with no redraw held against it
-    while (draws.length && tn - draws[0] > 60e3) draws.shift()
+    // Stamps older than a minute go, and so do stamps ahead of this clock: a clock stepped back (NTP, a suspend) would
+    // otherwise keep them as the last minute's and refuse every drawing until it passed them (outside audit, 17.12).
+    for (let i = draws.length - 1; i >= 0; i--) if (tn - draws[i] > 60e3 || draws[i] > tn) draws.splice(i, 1)
     if (draws.length >= drawsPerMin) return null
     draws.push(tn)
     if (e && e.sig === sig) { redrawn.set(t, tn); if (redrawn.size > 5000) redrawn.delete(/** @type {string} */ (redrawn.keys().next().value)) }

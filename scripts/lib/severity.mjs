@@ -59,6 +59,10 @@ export const ALERT_LEVELS = Object.freeze([
   ['impostor-buyers-ledger:*', 'medium'],
   // The code reader's day on the host's node past its budget (scripts/stocks/health-check.mjs): the bill, not a verdict.
   ['code-reader-budget:*', 'medium'],
+  // The wallet scan (scripts/stocks/health-check.mjs): a scan grown past its share of the node budget, or a token whose
+  // balanceOf does not answer. Scans then say busy or incomplete, never a wrong clean: degraded, not wrong.
+  ['scan-cost:*', 'medium'],
+  ['scan-unread:*', 'medium'],
   ['dexscreener:*', 'medium'],
   ['rpc:*', 'medium'],
   ['disagree:*', 'medium'],

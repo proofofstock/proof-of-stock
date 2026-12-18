@@ -1,0 +1,28 @@
+{
+  "_finding": "Outside audit of #595: the scan page must never say clean or empty about a chain or token it did not read, must give up after a time, and must never be left running.",
+  "target": "apps/stocks-web/scan.js",
+  "runner": [
+    "node",
+    "apps/wallet-scan.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a partial scan called clean",
+      "find": "    else if (partial) {",
+      "replace": "    else if (false) {",
+      "expect": "FAIL a chain not scanned or a token unread makes the page say incomplete, after a look-alike and before empty and clean"
+    },
+    {
+      "name": "no time limit",
+      "find": "    const timer = setTimeout(() => ctl.abort(), SCAN_TIMEOUT_MS)",
+      "replace": "    const timer = 0",
+      "expect": "FAIL the request gives up after a time, by an AbortController"
+    },
+    {
+      "name": "a stream with no end left as it is",
+      "find": "    if (!sum || sum.error) finish({ original: 0,",
+      "replace": "    if (sum && sum.error) finish({ original: 0,",
+      "expect": "FAIL a stream that ends without its last line is said to have stopped, nothing called clean"
+    }
+  ]
+}

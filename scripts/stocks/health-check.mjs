@@ -15,6 +15,7 @@
 //     with a cursor kept beside the alert state and told in batches (sendB20Events below); and whether the B20 reader is
 //     blind (evaluate). The site holds no bot token; this job does.
 //   - every stp-*/pos-* timer's last firing against its own schedule (scripts/stocks/timer-checks.mjs).
+//   - how many ticker pages the last sitemap build left without a lastmod (/api/status/sitemap, sitemapChecks below).
 // At the end of every pass it writes the time into a small heartbeat file (writeHeartbeat below), which the site serves
 // at /api/status/heartbeat for the watchdog on the other host (scripts/watchdog/watchdog.mjs).
 // And, over the network, what lives outside the repository (outsideChecks below): the guard's latest version on npm, the
@@ -33,6 +34,7 @@ import { LEVELS } from '../lib/severity.mjs'
 import { dataRoot, tokenDataset } from './data-roots.mjs'
 import { readStatus } from '../ops/pos-backup.mjs'
 import { changeText } from '../../evm/core/stocks/b20.mjs'
+import { SCAN_COST_ALERT_SHARE } from '../../apps/stocks-wallet-scan.mjs'
 import { isMajor, eventLine } from '../../evm/core/stocks/pool-life.mjs'
 import { runDigest, digestFile } from './alert-digest.mjs'
 import { runProbe, probeChecks, probeLine, probeStateFile, readProbeState, writeProbeState, faultChecks, faultCounts } from './simulate-probe.mjs'
@@ -56,6 +58,9 @@ export const THRESHOLDS = Object.freeze({
   // code_reader.host_calls). It reads through the free nodes first and the host's node only when they all fail, so a day
   // past this is free nodes down for hours, or a reader reading every slot again: either way the host's bill grows.
   code_reader_host_calls_day: 100_000,
+  // A token whose balanceOf has not answered the wallet scan for this long makes every scan of its chain incomplete
+  // (apps/stocks-wallet-scan.mjs): someone looks at the contract. One failed read is a node's bad minute, not this.
+  scan_unread_token_s: 3600,
 })
 // How long after the site starts a co-issuer list it has never read is not told (the co-list check in evaluate): longer
 // than one read cycle, the read itself (about two minutes for Dinari) and one retry after a failed first read
@@ -134,6 +139,22 @@ export function evaluate ({ status, siteError = null, runs = {}, prevRuns = {}, 
         const big = Number.isFinite(s.impostor_buyers_ledger_bytes) && s.impostor_buyers_ledger_bytes > THRESHOLDS.impostor_buyers_ledger_bytes
         if (s.impostor_buyers_ledger_bytes !== undefined) put(`impostor-buyers-ledger:${c}`, big, big ? `${n}: the private ledger of look-alike purchases is ${(s.impostor_buyers_ledger_bytes / 1024 ** 3).toFixed(1)} GiB. It is kept whole: check the host's disk and that the backup still takes it.` : `${n}: the private ledger of look-alike purchases is under its size again.`)
         put(`impostor-buyers:${c}`, bOld, bOld ? `${n}: who bought the look-alikes has not moved on ${s.impostor_buyers_age_s == null ? 'since it started' : 'for ' + Math.round(s.impostor_buyers_age_s / 3600) + ' h'} (it reads every hour). The counts on /impostors are frozen; see the stp-impostors journal.` : `${n}: who bought the look-alikes is read again.`)
+      }
+      // The wallet scan (delta audit of #595): a chain whose one scan costs past half a client's share of the scans'
+      // node budget, because its lists grew, leaves each caller few scans a minute and goes busy for good once it passes
+      // the whole budget; and a token whose balanceOf keeps failing makes scans of the chain incomplete. Both are told
+      // before anyone sees only busy or incomplete.
+      const ws = s.wallet_scan
+      if (ws && Number.isFinite(ws.calls_per_scan) && Number.isFinite(ws.budget_per_min)) {
+        const heavy = ws.calls_per_scan > ws.budget_per_min * SCAN_COST_ALERT_SHARE
+        put(`scan-cost:${c}`, heavy, heavy ? `${n}: one wallet scan of this chain now costs ${ws.calls_per_scan} node calls (${ws.targets} tokens on its lists), past an eighth of the scans' ${ws.budget_per_min} a minute. Each caller gets few scans a minute, and past the whole budget every scan of this chain answers busy: raise STP_SCAN_NODE_CALLS_PER_MIN.` : `${n}: a wallet scan of this chain is within its share of the node budget again.`)
+      }
+      if (ws && Array.isArray(ws.unread_tokens)) {
+        // The server decides it on its own hour snapshot (failing_an_hour): an hour of misses, or a miss an hour back with
+        // no answer since, so a token goes on alerting through a night with no scan, and a short failure that answered
+        // does not. A server without the field: `since`, the start of the clock hour of the first miss, plus that hour.
+        const stuck = ws.unread_tokens.filter((u) => typeof u.failing_an_hour === 'boolean' ? u.failing_an_hour : now - Date.parse(u.since) >= THRESHOLDS.scan_unread_token_s * 1000 + 3600_000)
+        put(`scan-unread:${c}`, stuck.length > 0, stuck.length ? `${n}: ${stuck.length === 1 ? 'a token' : stuck.length + ' tokens'} on the scan's lists ${stuck.length === 1 ? 'has' : 'have'} failed balanceOf, now and then or always, for over an hour (${stuck.slice(0, 5).map((u) => String(u.address).slice(0, 42) + (Number.isFinite(u.misses_last_full_hour) ? ` ${u.misses_last_full_hour} misses in the last whole hour` : '') + ` since ${String(u.since).slice(11, 16)} UTC`).join(', ')}), so wallet scans of this chain say incomplete. See the stp-web journal for [scan] lines and look at the contract.` : `${n}: every token on the scan's lists has answered balanceOf for an hour again.`)
       }
       // The code reader's day on the host's node (node budget, 14.12). A site without the field, or with the reader off: no check.
       const cr = s.code_reader
@@ -927,6 +948,22 @@ export function restartChecks ({ counts = {}, prev = {} }) {
   })
 }
 
+/** More ticker pages than this left undated by one sitemap build is a dating that throws, not one odd ticker. */
+export const SITEMAP_UNDATED_MAX = 3
+/**
+ * The last sitemap build's dating (/api/status/sitemap, apps/stocks-web.mjs tokenDates): a ticker whose dating throws
+ * gets no lastmod, and a throw for every ticker would drop them all without a word (outside review, 18.12). No build
+ * yet, or an answer in another shape: no check.
+ */
+export function sitemapChecks ({ dating }) {
+  if (!dating || dating.built !== true || !Number.isInteger(dating.undated) || !Number.isInteger(dating.tickers)) return []
+  const bad = dating.undated > SITEMAP_UNDATED_MAX
+  const why = String(dating.error || 'an error').replace(/[^\w .:-]/g, '').slice(0, 40)
+  return [{ key: 'stale:sitemap-dates', bad, text: bad
+    ? `the last sitemap build left ${dating.undated} of ${dating.tickers} ticker pages without a lastmod: dating them threw (${why}). The web log has a [sitemap] line from the first build that did.`
+    : 'the sitemap dates its ticker pages again.' }]
+}
+
 /** The payments status: the site up but its payments status not answering is a check that went blind, not a pass. */
 export function paymentsReadChecks ({ siteUp, answered, payments }) {
   const out = [{ key: 'payments:unreadable', bad: siteUp && !answered, text: siteUp && !answered ? 'the site answers, but its payments status does not: the pass checks are not running.' : 'the payments status answers again.' }]
@@ -1211,6 +1248,9 @@ if (isEntryPoint(import.meta.url)) {
   try { const r = await fetch(site + '/api/status/faults', { signal: AbortSignal.timeout(10_000) }); if (r.ok) faultsAnswer = await r.json() } catch (_) { /* the site check says it is down */ }
   const fc = faultChecks({ faults: faultsAnswer, prev: pst.faults, now: Date.now() })
   checks.push(...fc.checks)
+  let dating = null
+  try { const r = await fetch(site + '/api/status/sitemap', { signal: AbortSignal.timeout(10_000) }); if (r.ok) dating = await r.json() } catch (_) { /* the site check says it is down */ }
+  checks.push(...sitemapChecks({ dating }))
   if (status && !faultsAnswer) notChecked.push('the faults simulate_buy served (/api/status/faults did not answer)')
   else if (faultsAnswer && !faultCounts(faultsAnswer)) notChecked.push('the faults simulate_buy served (/api/status/faults answered in a shape this check does not read)')
   // The counts in a row live in this file: one that cannot be written would make "two in a row" never come, silently.

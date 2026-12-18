@@ -437,6 +437,9 @@ await test('a pool found unquotable is asked again after a day; a counter that c
   const t3 = Date.parse(day2 + 'T14:00:00Z'), today = new Date(t3).toISOString().slice(0, 10)
   for (const bad of ['{"calls":', JSON.stringify({ day: today, calls: null }), JSON.stringify({ day: today, calls: -3 })]) {
     fs.writeFileSync(path.join(out, 'budget.json'), bad)
+    // The recorder dates an unreadable counter by the file's mtime, so the file is dated on the test's clock too: on the
+    // wall clock this check passed only on the day the test was written (failed the 18.12 gate).
+    fs.utimesSync(path.join(out, 'budget.json'), new Date(t3 - 60e3), new Date(t3 - 60e3))
     const [s] = await runPegQuotes({ out, chains: ['base'], roots: { base: pegTree([pegRow('r3', new Date(t3 - 5 * 60e3).toISOString(), [pool(P3), pool(PM)])], { day: today }) }, fetchImpl: node.fetchImpl, now: () => t3 })
     assert.equal(s.reason, 'cap_reached', bad)
   }

@@ -1,0 +1,31 @@
+{
+  "_finding": "Outside audit of #595: the wallet scan routes take a POST at nginx, in their own quiet exact locations; production refuses a POST anywhere else.",
+  "target": "deployment/nginx/proofofstock.xyz.conf",
+  "runner": [
+    "node",
+    "deployment/nginx/nginx-conf.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "/api/scan refuses POST",
+      "find": "        limit_except GET HEAD POST OPTIONS { deny all; }\n        client_max_body_size 1k;\n        proxy_pass http://127.0.0.1:3005/stocks/api/scan;",
+      "replace": "        limit_except GET HEAD { deny all; }\n        client_max_body_size 1k;\n        proxy_pass http://127.0.0.1:3005/stocks/api/scan;",
+      "occurrences": 2,
+      "expect": "FAIL /api/scan: an exact location that allows POST with a 1 KB body cap and proxies only its own path"
+    },
+    {
+      "name": "/api/scan_wallet refuses POST",
+      "find": "        limit_except GET HEAD POST OPTIONS { deny all; }\n        client_max_body_size 1k;\n        proxy_pass http://127.0.0.1:3005/stocks/api/scan_wallet;",
+      "replace": "        limit_except GET HEAD { deny all; }\n        client_max_body_size 1k;\n        proxy_pass http://127.0.0.1:3005/stocks/api/scan_wallet;",
+      "occurrences": 2,
+      "expect": "FAIL /api/scan_wallet: an exact location that allows POST with a 1 KB body cap and proxies only its own path"
+    },
+    {
+      "name": "/api/scan_wallet logged with its query",
+      "find": "    location = /api/scan_wallet {\n        access_log /var/log/pos/access.log pos_simulate;",
+      "replace": "    location = /api/scan_wallet {\n        access_log /var/log/pos/access.log;",
+      "occurrences": 7,
+      "expect": "FAIL every server block logs /api/scan_wallet without its query and with an emerg error log, redirects included"
+    }
+  ]
+}

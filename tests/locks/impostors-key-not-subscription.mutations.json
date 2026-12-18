@@ -1,0 +1,40 @@
+{
+  "_finding": "Owner, 17.12 (option 1, pass not subscription): older look-alikes are offered as a 30-day key, one x402 payment with no renewal; no public answer or page about look-alikes offers a recurring plan, and every list that stops points at the free batch check.",
+  "target": "apps/stocks-impostors-public.mjs",
+  "runner": [
+    "node",
+    "apps/impostors-public.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the key terms offer a monthly plan again",
+      "find": "planned at ${KEY_PRICE_USDC} USDC as one x402 payment with no renewal;",
+      "replace": "planned at ${KEY_PRICE_USDC} USDC a month as an x402 subscription;",
+      "expect": "FAIL the sentence names the 30-day key, its one payment, the contact and the free check, never a recurring plan"
+    },
+    {
+      "name": "the key terms stop saying the 0.01 pass does not open older records",
+      "find": " the 0.01 USDC per-call pass does not open older records.",
+      "replace": " any x402 pass opens older records.",
+      "expect": "FAIL the sentence names the 30-day key, its one payment, the contact and the free check, never a recurring plan"
+    },
+    {
+      "name": "the key holder's sentence says subscription",
+      "find": "export const BEYOND_KEY = `This 30-day key (X-POS-Key) reaches back",
+      "replace": "export const BEYOND_KEY = `This subscription (X-POS-Key) reaches back",
+      "expect": "FAIL the sentence names the 30-day key, its one payment, the contact and the free check, never a recurring plan"
+    },
+    {
+      "name": "the free list promises who bought it with the key",
+      "find": " Per look-alike, how many bought it and the same-deployer count are in no list, with or without a key.",
+      "replace": " Per look-alike, who bought it comes with the key.",
+      "expect": "FAIL ...and no key text promises who bought a look-alike: that is in no list, with or without a key"
+    },
+    {
+      "name": "the free list drops the batch call",
+      "find": ", or up to 50 at once with /api/verify?chain=<chain>&addresses=<a,b,...>.`\n\n/** One sentence for a key holder",
+      "replace": ".`\n\n/** One sentence for a key holder",
+      "expect": "FAIL ...the key holder's sentence and the list's both name the header and the batch call with its parameter"
+    }
+  ]
+}

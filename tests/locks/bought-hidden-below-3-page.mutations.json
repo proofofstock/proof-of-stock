@@ -1,0 +1,22 @@
+{
+  "_finding": "Owner 18.12, \"hide below 3\", on /impostors: the sum over chains is gated by boughtSumShown, and a hidden chain is said as \"fewer than 3\".",
+  "target": "apps/stocks-impostors-page.mjs",
+  "runner": [
+    "node",
+    "apps/impostor-buyers-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the page sums without the gate",
+      "find": "  const lost = boughtSumShown(read.map((c) => chains[c].bought)) ? boughtSum(read.map((c) => chains[c].bought)) : null\n",
+      "replace": "  const lost = boughtSum(read.map((c) => chains[c].bought))\n",
+      "expect": "FAIL the page, one chain with 1 or 2 bought: \"fewer than 3\", no figure"
+    },
+    {
+      "name": "the sum stops saying its chains are hidden",
+      "find": "  const fewSub = few.length && lost ?",
+      "replace": "  const fewSub = false ?",
+      "expect": "FAIL ...two hidden that come to 3 together: the sum stays, and says their own totals are not shown"
+    }
+  ]
+}

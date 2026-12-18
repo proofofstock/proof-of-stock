@@ -21,6 +21,7 @@ import { escapeHtml as esc, SITE_TITLE } from '../evm/core/stocks/page-meta.mjs'
 import { marketBlock } from '../evm/core/stocks/market-block.mjs'
 import { gapBadgeHtml } from './stocks-gap-badge.mjs'
 import { HOLD_REASONS } from '../evm/core/stocks/listing-hold.mjs'
+import { PUBLIC_WINDOW_DAYS } from './stocks-impostors-public.mjs'
 
 export const CHAIN_LABEL = Object.freeze({ base: 'Base', robinhood: 'Robinhood Chain' })
 export const ISSUER_LABEL = Object.freeze({ coinbase: 'Coinbase', robinhood: 'Robinhood', ondo: 'Ondo', dinari: 'Dinari' })
@@ -202,6 +203,56 @@ function answerOf (v, name) {
   return `${v.symbol} on ${where} is ${who}'s ${what}; its contract is ${v.address}${v.status === 'paused' ? `, and ${who} reports it paused (${v.paused.join(', ')})` : v.paused === null ? `; ${who}'s list publishes no pause state for it, so whether it is paused is unknown here` : ''}.`
 }
 
+const checkedWords = (ms) => (Number.isFinite(ms) ? new Date(ms).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'UTC' }) + ' UTC' : null)
+
+/**
+ * The page's first sentence, the one an answer engine quotes (search work, 17.12): which tokens are authorized by their
+ * issuer, at which contracts, when that was checked, and how many look-alikes we flagged. The question people ask is
+ * "was this token issued with the issuer's permission?" (owner, 17.12). "Authorized" is said only of a token on the
+ * issuer's own published list, and the sentence says that this is what it means. A count of look-alikes is given as a
+ * whole only when every chain's list was read; otherwise it says on which chains it was counted.
+ */
+export function leadSentence ({ ticker, versions, lookalikes, dataAt = null, missing: missingIn = null, staleCo: staleCoIn = null }) {
+  // As in tokenFaq (listsRead): either list state left out is lists of unknown state, so every chain counts as not read.
+  const { missing, staleCo } = listsRead(missingIn, staleCoIn)
+  const T = String(ticker).toUpperCase()
+  // "Authorized"" only from a list read lately (outside review, 18.12): a list not read lately confirms nothing.
+  const listed = versions.filter((v) => v.status !== 'held')
+  const authorized = listed.filter((v) => listReadLately(v, missing, staleCo))
+  const when = checkedWords(dataAt)
+  const checked = when ? `checked ${when}` : ''
+  const head = authorized.length
+    ? `${T}'s ${authorized.length === 1 ? 'token' : 'tokens'} authorized by ${authorized.length === 1 ? 'its issuer is' : 'their issuers are'} ${authorized.map((v) => `${v.symbol} by ${ISSUER_LABEL[v.issuer] || v.issuer} on ${CHAIN_LABEL[v.chain] || v.chain} at ${v.address}`).reduce((acc, x, i, a) => acc + (i === 0 ? '' : i === a.length - 1 ? (a.length > 2 ? ', and ' : ' and ') : ', ') + x, '')} (on the issuer's own published list${checked ? `, ${checked}` : ''})`
+    : listed.length
+      ? `${T} has no token confirmed as authorized by its issuer right now: the issuer list${listed.length === 1 ? ' it is' : 's they are'} on ${listed.length === 1 ? 'was' : 'were'} not read lately${checked ? ` (${checked})` : ''}`
+      : `${T} has no token authorized by its issuer with a verdict right now${checked ? ` (${checked})` : ''}`
+  if (!lookalikes) return head + '.'
+  const whole = !lookalikes.unavailable.length && !uncheckedWords(missing, staleCo).length
+  const read = Object.keys(CHAIN_LABEL).filter((c) => !lookalikes.unavailable.includes(c) && !missing.includes(c) && !staleCo.some((x) => x.chain === c))
+  // Counted only on the chains named as counted (outside review, 17.12): a look-alike on a chain with a list not read
+  // lately may be that issuer's new contract, so it is neither counted nor called not authorized here.
+  const n = lookalikes.items.filter((i) => read.includes(i.chain)).length
+  const count = n === 0 ? `no look-alike of ${T} was flagged in the last ${PUBLIC_WINDOW_DAYS} days` : `${n} look-alike${n === 1 ? '' : 's'} flagged in the last ${PUBLIC_WINDOW_DAYS} days, not authorized by the issuer, cop${n === 1 ? 'ies' : 'y'} ${T}`
+  if (!whole && !read.length) return `${head}; no chain's look-alikes could be counted.`
+  return `${head}; ${count}${whole ? '' : ` on ${chainsWords(read)}, the only chains whose look-alikes could be counted`}.`
+}
+
+/** Whether an issuer's list on a chain was read lately: neither the chain's lists nor that co-issuer's list is stale. */
+const listReadLately = (v, missing = [], staleCo = []) => !missing.includes(v.chain) && !staleCo.some((x) => x.chain === v.chain && x.issuer === v.issuer)
+
+/**
+ * What the FAQ may say of the same symbol at another address (outside review, 17.12). Asked only of a list read lately.
+ * "Not authorized" is said only of an address that list does not name: every other contract it names for the ticker,
+ * listed or held, is named first (an issuer can list two contracts on one chain; a held one is on the list too).
+ */
+function otherAddressWords (v, versions) {
+  const who = ISSUER_LABEL[v.issuer] || v.issuer
+  const where = CHAIN_LABEL[v.chain] || v.chain
+  const others = versions.filter((x) => x !== v && x.chain === v.chain && x.issuer === v.issuer && x.address !== v.address)
+  if (others.length) return `${who}'s list on ${where} also names ${others.map((x) => x.status === 'held' ? `${x.address} (held for now with no verdict)` : x.address).join(' and ')}. A token with the same symbol at an address not on that list is not authorized by ${who}.`
+  return `A token with the same symbol at any other address is not on ${who}'s list, so it is not authorized by ${who}.`
+}
+
 /** The gap of a version in words, or why there is none. */
 function gapWords (v) {
   const who = ISSUER_LABEL[v.issuer] || v.issuer
@@ -211,31 +262,51 @@ function gapWords (v) {
 }
 
 /**
+ * What a caller says of the lists, read fail-closed (outside audit, 18.12): only when it gives both, `missing` (issuer
+ * lists not read) and `staleCo` (co-issuer lists not fresh), are they taken as given. Either one left out is a list of
+ * unknown state, so every chain counts as not read and nothing is ruled out or called clean.
+ * @param {unknown} missingIn @param {unknown} staleCoIn
+ * @returns {{ missing: string[], staleCo: { chain: string, issuer: string }[] }}
+ */
+export function listsRead (missingIn, staleCoIn) {
+  if (!Array.isArray(missingIn) || !Array.isArray(staleCoIn)) return { missing: Object.keys(CHAIN_LABEL), staleCo: [] }
+  return { missing: missingIn, staleCo: staleCoIn }
+}
+
+/**
  * The questions the page answers, in the words the page shows: 3 to 5, from the values above. The same list becomes the
  * FAQPage in the JSON-LD (apps/stocks-seo.mjs tokenJsonLd).
  */
-export function tokenFaq ({ ticker, versions, lookalikes, missing = [], staleCo = [] }) {
+export function tokenFaq ({ ticker, versions, lookalikes, missing: missingIn = null, staleCo: staleCoIn = null }) {
+  const { missing, staleCo } = listsRead(missingIn, staleCoIn)
   const T = String(ticker).toUpperCase()
   const name = shareName(versions)
   const listed = versions.filter((v) => v.status !== 'held')
+  // "Authorized" only from a list read lately (outside review, 18.12), here as in the lead and the "Yes" below.
+  const authorized = listed.filter((v) => listReadLately(v, missing, staleCo))
   const out = []
   out.push({
-    q: `Which ${T} stock tokens are real?`,
-    a: listed.length
-      ? `${listed.length === 1 ? 'One token is' : `${listed.length} tokens are`} on an issuer's own list: ${listed.map((v) => `${v.symbol} by ${ISSUER_LABEL[v.issuer] || v.issuer} on ${CHAIN_LABEL[v.chain] || v.chain} (${v.address})`).join('; ')}. ${othersSentence(T, missing, staleCo)}`
-      : `No ${T} token is on an issuer's list with a verdict right now${versions.length ? '; the listings named are held: new, or not backed by the chain yet' : ''}.${uncheckedWords(missing, staleCo).length ? ` ${othersSentence(T, missing, staleCo)}` : ''}`,
+    q: `Which ${T} stock tokens are authorized by their issuer?`,
+    a: authorized.length
+      ? `${authorized.length === 1 ? 'One token is' : `${authorized.length} tokens are`} on an issuer's own published list, which is what authorized by the issuer means here: ${authorized.map((v) => `${v.symbol} by ${ISSUER_LABEL[v.issuer] || v.issuer} on ${CHAIN_LABEL[v.chain] || v.chain} (${v.address})`).join('; ')}. ${othersSentence(T, missing, staleCo)}`
+      : listed.length
+        ? `No ${T} token is confirmed as authorized by its issuer right now. ${othersSentence(T, missing, staleCo)}`
+        : `No ${T} token is on an issuer's list with a verdict right now${versions.length ? '; the listings named are held: new, or not backed by the chain yet' : ''}.${uncheckedWords(missing, staleCo).length ? ` ${othersSentence(T, missing, staleCo)}` : ''}`,
   })
-  const first = listed[0]
+  const first = authorized[0] || listed[0]
   if (first) {
     out.push({ q: `What is the contract address of ${first.symbol} on ${CHAIN_LABEL[first.chain] || first.chain}?`, a: answerOf(first, name) })
-    out.push({ q: `Is ${first.symbol} on ${CHAIN_LABEL[first.chain] || first.chain} issued by ${ISSUER_LABEL[first.issuer] || first.issuer}?`, a: `Yes, at ${first.address} only: that exact contract is on ${ISSUER_LABEL[first.issuer] || first.issuer}'s own list. A token with the same symbol at any other address is not ${ISSUER_LABEL[first.issuer] || first.issuer}'s.` })
+    const who = ISSUER_LABEL[first.issuer] || first.issuer
+    // "Yes" only from a list read lately (outside review, 17.12): a list not read lately confirms nothing.
+    if (listReadLately(first, missing, staleCo)) out.push({ q: `Is ${first.symbol} on ${CHAIN_LABEL[first.chain] || first.chain} authorized by ${who}?`, a: `Yes, at ${first.address}: that exact contract is on ${who}'s own published list, which is what authorized by the issuer means here. ${otherAddressWords(first, versions)}` })
     const priced = listed.find((v) => v.premium != null) || first
     out.push({ q: `How far is ${priced.symbol} from its reference price?`, a: gapWords(priced) })
   }
   // "None flagged" holds only where every chain was read: a chain not checked has no look-alike list to speak for it.
+  // It speaks for the lists and what we flagged, never for a contract we have not seen (outside review, 18.12).
   if (lookalikes && !lookalikes.unavailable.length && !uncheckedWords(missing, staleCo).length) {
     const n = lookalikes.items.length
-    out.push({ q: `Are there fake ${T} tokens?`, a: n ? `We have flagged ${n} contract${n === 1 ? '' : 's'} that cop${n === 1 ? 'ies' : 'y'} the symbol or name of one of ${T}'s issuer tokens; none of them is on an issuer's list.` : `None flagged right now. A contract that is not one of the addresses above is still not an issuer's ${T} token.` })
+    out.push({ q: `Are there ${T} tokens not authorized by the issuer?`, a: n ? `In the last ${PUBLIC_WINDOW_DAYS} days we have flagged ${n} look-alike${n === 1 ? '' : 's'}: contract${n === 1 ? '' : 's'} that cop${n === 1 ? 'ies' : 'y'} the symbol or name of one of ${T}'s issuer tokens. None of them is on an issuer's published list, so none is authorized by the issuer.` : `None flagged in the last ${PUBLIC_WINDOW_DAYS} days; an older look-alike can still be traded.${versions.some((v) => v.status === 'held') ? '' : ` The issuer lists we read name no ${T} token at an address not on this page. A contract we have not seen is neither cleared nor flagged here.`}` })
   }
   return out.slice(0, 5)
 }
@@ -276,7 +347,8 @@ function versionCard (v) {
 function lookalikeTable (ticker, lookalikes) {
   const { items, unavailable } = lookalikes
   const missing = unavailable.length ? `<p class="nw-count">The look-alike list for ${esc(unavailable.map((c) => CHAIN_LABEL[c] || c).join(' and '))} cannot be given right now: the issuer list it is checked against was not read lately.</p>` : ''
-  if (!items.length) return `${missing}<p class="nw-empty">None flagged${unavailable.length ? ' on the other chains' : ''} right now.</p>`
+  // The list is the public window only (owner, 17.12): the words never claim more than it covers (outside audit, 17.12).
+  if (!items.length) return `${missing}<p class="nw-empty">None flagged${unavailable.length ? ' on the other chains' : ''} in the last ${PUBLIC_WINDOW_DAYS} days. Any address can still be checked on its own.</p>`
   const shown = items.slice(0, LOOKALIKES_SHOWN)
   return `${missing}<div class="nw-wrap"><table class="nw-table tk-fakes">
   <thead><tr><th scope="col">Chain</th><th scope="col">Contract (not the issuer's)</th><th scope="col">What it copies</th><th scope="col">First seen</th></tr></thead>
@@ -322,16 +394,15 @@ function checkBlock (ticker) {
  * @param {number} p.now
  * @param {object} p.assets        { css, docsCss, beacon }
  */
-export function tokenPage ({ ticker, versions, lookalikes, faq, dataAt, missing = [], staleCo = [], now, assets }) {
+export function tokenPage ({ ticker, versions, lookalikes, faq, dataAt, missing: missingIn = null, staleCo: staleCoIn = null, now, assets }) {
+  const { missing, staleCo } = listsRead(missingIn, staleCoIn)
   const T = String(ticker).toUpperCase()
   // The session (Spec C): the page's banner from the clock, each version's badge from its own reference's time.
   versions = versions.map((v) => ({ ...v, market: marketBlock(now, { referenceUpdatedAt: Number.isFinite(v.reference_age_s) ? new Date(now - v.reference_age_s * 1000).toISOString() : null }) }))
   const name = shareName(versions)
   const listed = versions.filter((v) => v.status !== 'held')
   const head = name ? `${esc(name)} (${esc(T)})` : esc(T)
-  const answer = `<p class="tk-answer">${listed.length
-    ? `${head} has ${listed.length === 1 ? 'one issuer-listed token' : `${listed.length} issuer-listed tokens`} we check.`
-    : `${head} has no issuer-listed token with a verdict right now.`} ${versions.map((v) => esc(answerOf(v, name))).join(' ')} ${esc(othersSentence(T, missing, staleCo))}</p>`
+  const answer = `<p class="tk-answer">${esc(leadSentence({ ticker: T, versions, lookalikes, dataAt, missing, staleCo }))} ${versions.map((v) => esc(answerOf(v, name))).join(' ')} ${esc(othersSentence(T, missing, staleCo))}</p>`
   return `<!doctype html>
 <html lang="en">
 <head>
